@@ -82,13 +82,15 @@ template can't be read doesn't fire). `resolveMachine` gives the Machine as it r
   inherits. Resolved again when the run starts, so a parent's tightened rules apply at once.
 - **dailyRuns**: the lowest along the chain. **model**: its own, else the nearest ancestor's.
 - **trigger** and **enabled**: always its own. A Machine without a trigger is a template: it never
-  fires, has no on/off switch, and the Machines tab says "Only as a template for other Machines"
-  (`TEMPLATE_WHEN`).
+  fires, has no on/off switch, and runs only through its children: the Machines tab says "Runs
+  through the N Machines below", and elsewhere it reads "Only through Machines that inherit from
+  this one" (`TEMPLATE_WHEN`).
 
 Cycles, a Machine extending itself, chains deeper than 4 (`MAX_EXTENDS_DEPTH`) and missing parents
 are refused on create and update (`extendsProblem`); a chain that breaks later (a parent deleted)
-stops the child from firing, and its page says why. The Machines tab draws each family as a tree,
-with "Inherits from <name>" on each child, and a Machine's page shows the goal it inherits and who
+stops the child from firing, and its page says why. The Machines tab draws each family as a tree:
+each child indents under its parent with an elbow connector (a child whose parent isn't on the tab
+says "Inherits from a shared Machine"), and a Machine's page shows the goal it inherits and who
 inherits from it. The form keeps `extends`, and keeps a recordWritten trigger as it is.
 
 ## The maintainer family

@@ -577,7 +577,7 @@ export const watchedWords = (t: Extract<MachineTrigger, { type: 'recordWritten' 
   `When ${WATCHED[t.collection] ?? `a new ${t.collection}`}${t.match ? ` with ${Object.entries(t.match).map(([k, v]) => `${k} ${v}`).join(', ')}` : ''} arrives`
 
 /** When a template (a Machine without a trigger) runs, in words, for the Machines tab, the chat's card and approval questions. */
-export const TEMPLATE_WHEN = 'Only as a template for other Machines'
+export const TEMPLATE_WHEN = 'Only through Machines that inherit from this one'
 
 /** How many Machines a chain of `extends` may climb: a child, its parent, and up to three more. */
 export const MAX_EXTENDS_DEPTH = 4

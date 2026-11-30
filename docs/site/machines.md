@@ -39,7 +39,7 @@ A Machine (the child) can inherit from another of your agent's Machines (the par
 - **Changes** to the parent apply on each child's next run.
 - A chain goes at most four Machines up.
 
-**Templates:** set a parent's **When** to **Only as a template for other Machines** and put the shared rules in the parent. Templates never run by themselves. [Machines](/agent/machines) shows each child under the parent.
+**A parent that only shares rules:** set its **When** to **Only through Machines that inherit from this one** and put the shared rules in it. It never runs by itself. [Machines](/agent/machines) shows each child indented under its parent.
 
 ## Choose what a Machine may do
 

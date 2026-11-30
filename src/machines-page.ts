@@ -96,6 +96,12 @@ const CSS =
   '.m-row a.m-open-row:focus-visible{outline:none}.m-row:has(a.m-open-row:focus-visible){outline:1.5px solid var(--fg);outline-offset:-1.5px}' +
   '.m-row .m-sw{position:relative;z-index:1;flex:none;display:flex;margin:0}.m-row .m-sw-gap{flex:none;width:2.25rem}' +
   '.m-off a.m-open-row{color:var(--muted)}' +
+  // A Machine that inherits sits under its parent, indented, with an elbow from the parent's line;
+  // the line runs on past it to the next sibling, and stops at the last one.
+  '.m-kid>.m-row{padding-left:calc(var(--s-2) + var(--d) * 1.75rem)}' +
+  '.m-kid>.m-row::before{content:"";position:absolute;left:calc(var(--s-2) + (var(--d) - 1) * 1.75rem + .55rem);top:calc(-1 * var(--hairline));bottom:calc(-1 * var(--hairline));border-left:var(--hairline) solid var(--line)}' +
+  '.m-kid.m-last>.m-row::before{bottom:50%}' +
+  '.m-kid>.m-row::after{content:"";position:absolute;left:calc(var(--s-2) + (var(--d) - 1) * 1.75rem + .55rem);top:50%;width:.8rem;border-top:var(--hairline) solid var(--line)}' +
   // A switch that couldn't save says so beside it, briefly (FORMS_JS).
   '.m-sw-err{flex:none;font-size:var(--t-sm);color:var(--red)}' +
   // On a phone the name wraps instead of being cut short beside the next run and switch.
@@ -328,11 +334,12 @@ export function machinesPage(v: MachinesView): Page {
   const byUri = new Map<string, Row<Machine>>(sorted.map((m) => [m.uri, m]))
   const parentOf = (m: MachineSummary) => (m.value.extends && m.value.extends.uri !== m.uri && byUri.has(m.value.extends.uri) ? m.value.extends.uri : undefined)
   const drawn = new Set<string>()
-  const ordered: MachineSummary[] = []
-  const walk = (m: MachineSummary, depth = 0) => {
+  const ordered: { m: MachineSummary; depth: number; last: boolean }[] = []
+  const walk = (m: MachineSummary, depth = 0, last = true) => {
     drawn.add(m.uri)
-    ordered.push(m)
-    if (depth < 4) for (const c of sorted.filter((c) => parentOf(c) === m.uri && !drawn.has(c.uri))) walk(c, depth + 1)
+    ordered.push({ m, depth, last })
+    const kids = depth < 4 ? sorted.filter((c) => parentOf(c) === m.uri && !drawn.has(c.uri)) : []
+    kids.forEach((c, i) => walk(c, depth + 1, i === kids.length - 1))
   }
   for (const m of sorted.filter((m) => !parentOf(m))) walk(m)
   // Machines in a loop have no root; list them anyway so none goes missing.
@@ -340,16 +347,19 @@ export function machinesPage(v: MachinesView): Page {
 
   // Times in the list are short and in the owner's zone; with none known yet, they say UTC.
   const at = (t: string | number) => listWhen(t, v.zone, v.zoneKnown, v.now)
-  const row = (m: MachineSummary) => {
+  const row = ({ m, depth, last }: { m: MachineSummary; depth: number; last: boolean }) => {
     const parent = m.value.extends ? byUri.get(m.value.extends.uri) : undefined
+    const kids = sorted.filter((c) => parentOf(c) === m.uri).length
     const t = m.value.trigger
     const on = !!t && m.value.enabled === true
     // A repeating schedule that already started reads as its cadence; the next run goes on the right.
     const next = nextScheduledRun(t, v.now)
     const fires = t?.type === 'schedule' && t.intervalSeconds && Date.parse(t.startsAt) <= v.now ? cadence(t.intervalSeconds) : firesWhen(t, v.zone)
+    // A child drawn under its parent needs no "Inherits from"; one whose parent lives elsewhere says so.
+    // A Machine with no trigger runs only through the Machines below.
     const sub = [
-      ...(m.value.extends ? [parent ? `Inherits from ${parent.value.name}` : 'Inherits from a shared template'] : []),
-      fires,
+      ...(m.value.extends && !parent ? ['Inherits from a shared Machine'] : []),
+      !t && kids ? `Runs through the ${kids === 1 ? 'Machine' : `${n(kids)} Machines`} below` : fires,
       ...(m.value.trigger ? [modelName(m.value.model, v)] : []),
     ].join(' · ')
     const broken = resolveMachine(m, sorted).error
@@ -360,9 +370,9 @@ export function machinesPage(v: MachinesView): Page {
     const onMeta = next !== undefined ? `Next run ${at(next)}` : m.last ? `Last run ${at(m.last.wakeup.value.createdAt)}` : t ? 'No runs yet' : ''
     const meta = off ? 'Off' : on ? onMeta : m.last ? `Last run ${at(m.last.wakeup.value.createdAt)}` : ''
     // The whole row opens the Machine (its link covers the row); the switch sits above that link, in a
-    // form of its own, so turning a Machine on or off never opens it. A template has no switch.
+    // form of its own, so turning a Machine on or off never opens it. One without a trigger has no switch.
     return (
-      `<li id="m-${esc(m.rkey)}"><div class="k-row m-row${off ? ' m-off' : ''}"${t ? ` data-on="${esc(onMeta)}"` : ''}><span class="k-main"><a class="k-title m-open-row" href="${machineHref(b, m.rkey)}">${esc(m.value.name)}</a><span class="k-sub">${esc(sub)}</span></span>` +
+      `<li id="m-${esc(m.rkey)}"${depth ? ` class="m-kid${last ? ' m-last' : ''}" style="--d:${depth}"` : ''}><div class="k-row m-row${off ? ' m-off' : ''}"${t ? ` data-on="${esc(onMeta)}"` : ''}><span class="k-main"><a class="k-title m-open-row" href="${machineHref(b, m.rkey)}">${esc(m.value.name)}</a><span class="k-sub">${esc(sub)}</span></span>` +
       `${meta || t ? `<span class="k-meta">${esc(meta)}</span>` : ''}${state}${t ? rowSwitch(machineHref(b, m.rkey), m) : '<span class="m-sw-gap" aria-hidden="true"></span>'}${CHEVRON}</div></li>`
     )
   }
@@ -435,7 +445,7 @@ export function machinePage(v: MachineView): Page {
   const about: [string, string][] = []
   if (m.value.trigger) about.push(['Runs', `<span>${n(m.runsToday)} of ${n(m.value.dailyRuns)} today</span>`])
   if (m.charged !== undefined) about.push(['Last 30 days', `<span>$${m.charged.toFixed(2)}</span>`])
-  if (m.value.extends) about.push(['Inherits from', parent ? link(parent) : '<span>A shared template</span>'])
+  if (m.value.extends) about.push(['Inherits from', parent ? link(parent) : '<span>A shared Machine</span>'])
   if (kids.length) about.push(['Inherited by', `<span>${kids.map(link).join(', ')}</span>`])
   if (m.value.madeBy === 'agent') about.push(['Set up by', `<span>${esc(v.agent)}</span>`])
 
