@@ -8,7 +8,7 @@ You need an invite link. Languid is invite-only for now: ask [cameron.stream](ht
 
 ## 1. Sign up
 
-Open your invite link and pick a handle, the name you sign in with, and a password. This makes you a new account on languid.ai, with a handle like `you.languid.ai`. The link works once. Save the password somewhere safe; there's no email reset yet.
+Open your invite link and pick a handle, the name you sign in with, and a password. This makes you a new account on languid.ai, with a handle like `you.languid.ai`. The link works once. Save the password somewhere safe; there's no email reset yet. The email field is optional: Languid uses it to tell you when your credit is running low ([more](notifications.md#add-your-account-email)).
 
 A Bluesky account can sign in only once it's invited, so a new person starts from an invite link.
 

@@ -2851,7 +2851,7 @@ export function terminalConfirmPage(
 }
 
 /** The sign-up form an owner invite links to. POST /signup redirects straight to the PDS to sign in, so form-action must allow it. */
-export function signupPage(code: string, domain: string, origin: string, attempt: { error?: string; handle?: string; status?: number; test?: boolean; password?: string } = {}): Page {
+export function signupPage(code: string, domain: string, origin: string, attempt: { error?: string; handle?: string; status?: number; test?: boolean; password?: string; email?: string; emailOn?: boolean } = {}): Page {
   return page(
     attempt.status ?? 200,
     'Languid',
@@ -2866,6 +2866,10 @@ export function signupPage(code: string, domain: string, origin: string, attempt
       `autocomplete="username" autocapitalize="none" spellcheck="false" minlength="3" required>` +
       `<span class="muted">${esc(domain)}</span></span></label>` +
       `<label>Password<input type="${attempt.test ? 'text' : 'password'}" name="password" aria-label="Password" autocomplete="new-password" minlength="10"${attempt.password ? ` value="${esc(attempt.password)}"` : ''} required></label>` +
+      (attempt.emailOn
+        ? `<label>Email <span class="muted">(optional)</span><input type="email" name="email" aria-label="Email" autocomplete="email" maxlength="254" placeholder="you@example.com" value="${esc(attempt.email ?? '')}"></label>` +
+          `<p class="muted">For your account: credit running low, and news about your account. Only you can see it.</p>`
+        : '') +
       `<p class="notice" role="note">Languid is in alpha. When Languid moves to the Spaces beta, accounts and data made during the alpha may be deleted.</p>` +
       `<button>Make my account</button></form>` +
       `<p class="muted">3–20 characters: a–z, 0–9 and inner hyphens. Password at least 10 characters; there's no email reset yet, so save it.</p>` +

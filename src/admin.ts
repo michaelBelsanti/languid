@@ -44,7 +44,7 @@ export interface AdminView {
   openInvites: number
   notice?: { text: string; error?: boolean }
   /** A new invite's sign-up link, shown once, right after it's made. */
-  invite?: { url: string; expiresAt: string; budgetUsd?: number; uses?: number; qr?: { svg: string; png: string } }
+  invite?: { url: string; expiresAt: string; budgetUsd?: number; uses?: number; qr?: { svg: string; png: string }; /** Whether the link went out by email. */ emailed?: string }
   /** A new Test onboarding link, shown once. */
   testLink?: string
   /** How many test owners there are (left out of `owners` and the funnel). */
@@ -202,7 +202,7 @@ export function adminPage(v: AdminView): Page {
   const notice = v.notice ? `<p class="notice${v.notice.error ? ' error' : ''}" role="${v.notice.error ? 'alert' : 'status'}">${esc(v.notice.text)}</p>` : ''
   const invite = v.invite
     ? `<section class="notice" role="status"><p><b>New invite</b> (${v.invite.budgetUsd === undefined ? 'unlimited' : `${money(v.invite.budgetUsd)} budget`}, ` +
-      `expires ${esc(v.invite.expiresAt.slice(0, 10))}). Shown once, works ${(v.invite.uses ?? 1) > 1 ? `for ${v.invite.uses} people` : 'once'}:</p><p class="link"><code>${esc(v.invite.url)}</code></p>${v.invite.qr ? qrFigure(v.invite.qr) : ''}</section>`
+      `expires ${esc(v.invite.expiresAt.slice(0, 10))}). Shown once, works ${(v.invite.uses ?? 1) > 1 ? `for ${v.invite.uses} people` : 'once'}:</p><p class="link"><code>${esc(v.invite.url)}</code></p>${v.invite.emailed ? `<p>${esc(v.invite.emailed)}</p>` : ''}${v.invite.qr ? qrFigure(v.invite.qr) : ''}</section>`
     : ''
   const table = v.owners.length
     ? `<div class="owners-wrap"><table class="owners"><thead><tr><th>Owner</th><th>Agents</th><th>Spent</th><th>Budget</th>${v.sandboxes ? '<th>Cloud</th>' : ''}<th>Change</th></tr></thead><tbody>${v.owners.map((o) => row(o, v.sandboxes)).join('')}</tbody></table></div>`
@@ -212,7 +212,7 @@ export function adminPage(v: AdminView): Page {
     'Admin · Languid',
     ADMIN_CSS +
       `<h1>Admin</h1>` +
-      `<p><a href="/admin/signups">Sign-ups</a> · <a href="/admin/control">Control room</a> · <a href="/admin/logs">Logs</a> · <a href="/admin/analytics">Analytics</a> · <a href="/admin/feedback">Feedback</a> · <a href="/admin/messages">Messages</a> · <a href="/admin/system">Agent notes</a></p>` +
+      `<p><a href="/admin/signups">Sign-ups</a> · <a href="/admin/control">Control room</a> · <a href="/admin/logs">Logs</a> · <a href="/admin/analytics">Analytics</a> · <a href="/admin/feedback">Feedback</a> · <a href="/admin/messages">Messages</a> · <a href="/admin/system">Agent notes</a> · <a href="/admin/email">Email</a></p>` +
       `<p class="muted">Invited owners and their spend on the service's model keys. Their own ChatGPT or Anthropic keys don't count.</p>` +
       notice +
       invite +
@@ -228,6 +228,7 @@ export function adminPage(v: AdminView): Page {
       `<label for="invite-uses">People it signs up</label><input id="invite-uses" type="text" name="uses" inputmode="numeric" value="1">` +
       `<label for="invite-days">Link good for (days)</label><input id="invite-days" type="text" name="days" inputmode="numeric" value="7">` +
       `<label for="invite-label">Where it's going <span class="muted">(optional, shown on Sign-ups)</span></label><input id="invite-label" type="text" name="label" maxlength="60" placeholder="Bluesky, Nov 30">` +
+      `<label for="invite-email">Email it to <span class="muted">(optional)</span></label><input id="invite-email" type="email" name="email" maxlength="254" autocomplete="off" placeholder="friend@example.com">` +
       `<p><button>Make invite link</button></p></form>` +
       `<p class="muted">${v.openInvites} sign-up${v.openInvites === 1 ? '' : 's'} left on open invites.</p>` +
       `<h2>Test onboarding</h2>` +
@@ -568,6 +569,55 @@ export function adminSystemPage(v: AdminSystemView): Page {
       (v.builtIn ? '' : `<form method="post" action="/admin/system">${hidden('action', 'builtIn')}<button class="small">Go back to the built-in text</button></form>`) +
       `<h2>Versions</h2>` +
       versions,
+    { path: '/admin', app: true },
+  )
+}
+
+export interface AdminEmailView {
+  /** Whether comail is set up, so anything can be sent. */
+  configured: boolean
+  from?: string
+  /** Emails sent in the last hour and day, and the guard's limits. */
+  counts: { hour: number; day: number }
+  limits: { hourly: number; daily: number }
+  /** Owners with a confirmed account email. */
+  withEmail: number
+  owners: number
+  alpha: { subject: string; text: string; recipients: number; sent: number }
+  /** The admin's own account email, for a test send. */
+  self?: string
+  notice?: { text: string; error?: boolean }
+}
+
+/** `/admin/email`: what account email goes out, the warm-up counts, and the one-time alpha notice (preview, test, send). */
+export function adminEmailPage(v: AdminEmailView): Page {
+  const notice = v.notice ? `<p class="notice${v.notice.error ? ' error' : ''}" role="${v.notice.error ? 'alert' : 'status'}">${esc(v.notice.text)}</p>` : ''
+  const a = v.alpha
+  return page(
+    200,
+    'Email · Admin · Languid',
+    ADMIN_CSS +
+      '<style>.mail pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.875rem;border:1px solid var(--line);border-radius:.5rem;padding:.75rem;max-width:40rem}.mail form{margin:.5rem 0}.mail label.check{display:flex;gap:.5rem;align-items:center}.mail label.check input{width:auto;margin:0}</style>' +
+      `<h1>Email</h1>` +
+      `<p><a href="/admin">Admin</a></p>` +
+      notice +
+      `<p class="muted">Account email only: invite links from Admin, address confirmations, credit running low (at $1 or less) and credit used up, once per credit total, and the alpha notice below. Nothing about approvals, tasks or Machines.</p>` +
+      `<h2>Sending</h2>` +
+      (v.configured
+        ? `<p>From ${esc(v.from ?? '')}. Sent ${v.counts.hour} in the last hour (limit ${v.limits.hourly}) and ${v.counts.day} today (limit ${v.limits.daily}); the counts restart with the service. ${v.withEmail} of ${v.owners} owner${v.owners === 1 ? '' : 's'} have a confirmed account email.</p>`
+        : `<p>comail isn't set up on this service, so nothing is sent.</p>`) +
+      `<h2>Alpha notice</h2>` +
+      `<div class="mail"><p class="muted">Sent once per account, only from here. ${a.recipients} ${a.recipients === 1 ? 'person has' : 'people have'} an account email and haven't had it; ${a.sent} already had it.</p>` +
+      `<pre>Subject: ${esc(a.subject)}\n\n${esc(a.text)}</pre>` +
+      (v.self
+        ? `<form method="post" action="/admin/email">${hidden('action', 'alpha-test')}<button class="small">Send a test to ${esc(v.self)}</button></form>`
+        : `<p class="muted">Add your own account email on <a href="/settings/notifications">Notifications</a> to send yourself a test.</p>`) +
+      (v.configured && a.recipients
+        ? `<form method="post" action="/admin/email">${hidden('action', 'alpha-send')}${hidden('count', String(a.recipients))}` +
+          `<label class="check"><input type="checkbox" name="sure" value="1" required> Send to ${a.recipients} ${a.recipients === 1 ? 'person' : 'people'} now</label>` +
+          `<p><button>Send the alpha notice</button></p></form>`
+        : '') +
+      `</div>`,
     { path: '/admin', app: true },
   )
 }

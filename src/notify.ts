@@ -35,6 +35,9 @@ export interface NotifySettings {
     codeExpiresAt?: string
     codeSentAt?: string
     tries?: number
+    /** sha256 of the token in a confirm link (sign-up sends one), until it's opened. */
+    linkHash?: string
+    linkExpiresAt?: string
   }
   push?: PushDevice[]
 }
@@ -118,6 +121,37 @@ export async function sendEmail(cfg: ComailConfig, msg: { to: string; subject: s
   if (Array.isArray(j?.rejected) && j.rejected.length && !(j?.accepted ?? []).length) throw new SendError('email not sent: the address was rejected')
 }
 
+/**
+ * Every email the service sends, in one count: languid.ai's sending domain is warming up (at most 100 an
+ * hour and 1,000 a day at comail), so the service stays well under that. In memory: a restart starts the
+ * count over, which the margin covers.
+ */
+export class MailGuard {
+  private sent: number[] = []
+  readonly hourly: number
+  readonly daily: number
+  constructor(hourly = 60, daily = 600) {
+    this.hourly = hourly
+    this.daily = daily
+  }
+  /** Why an email can't go now, or undefined (and the send is counted). */
+  take(now = Date.now()): string | undefined {
+    this.sent = this.sent.filter((t) => t > now - 24 * 3600_000)
+    if (this.sent.filter((t) => t > now - 3600_000).length >= this.hourly) return 'Languid has sent its email for this hour. Try again later.'
+    if (this.sent.length >= this.daily) return 'Languid has sent its email for today. Try again tomorrow.'
+    this.sent.push(now)
+    return undefined
+  }
+  /** Emails counted in the last hour and day. */
+  counts(now = Date.now()) {
+    const day = this.sent.filter((t) => t > now - 24 * 3600_000)
+    return { hour: day.filter((t) => t > now - 3600_000).length, day: day.length }
+  }
+}
+
+/** The service's one guard. */
+export const mailGuard = new MailGuard()
+
 /** Start verifying `address`: store it sealed with a fresh code, and return the code to send. */
 export function startEmailVerification(state: State, did: string, address: string, now = Date.now()): string {
   const s = editSettings(state, did)
@@ -141,9 +175,34 @@ export function finishEmailVerification(state: State, did: string, code: string,
     return "That code doesn't match."
   }
   e.verifiedAt = new Date(now).toISOString()
+  delete e.linkHash
+  delete e.linkExpiresAt
   delete e.codeHash
   delete e.codeExpiresAt
   delete e.tries
+  return undefined
+}
+
+/** Start verifying `address` with a link (sign-up has no page to type a code on): returns the link's token, good for 7 days. */
+export function startEmailLink(state: State, did: string, address: string, now = Date.now()): string {
+  const token = crypto.randomBytes(24).toString('base64url')
+  editSettings(state, did).email = { address: seal(address), linkHash: hash(token), linkExpiresAt: new Date(now + 7 * 86_400_000).toISOString() }
+  return token
+}
+
+/** Open a confirm link: the owner whose address it verified, or undefined when it's unknown or expired. */
+export function confirmEmailLink(state: State, token: string, now = Date.now()): string | undefined {
+  if (!/^[A-Za-z0-9_-]{32}$/.test(token)) return undefined
+  const h = hash(token)
+  for (const [did, s] of Object.entries(state.notify ?? {})) {
+    const e = s.email
+    if (!e?.linkHash || e.linkHash.length !== h.length || !crypto.timingSafeEqual(Buffer.from(e.linkHash), Buffer.from(h))) continue
+    if (!e.linkExpiresAt || Date.parse(e.linkExpiresAt) < now) return undefined
+    e.verifiedAt = new Date(now).toISOString()
+    delete e.linkHash
+    delete e.linkExpiresAt
+    return did
+  }
   return undefined
 }
 
@@ -334,6 +393,8 @@ export const CHANNELS: Channel[] = [
     async send(d, n) {
       const to = emailOf(settingsOf(d.state, d.did))!
       const base = new URL(n.url).origin
+      const held = mailGuard.take()
+      if (held) throw new SendError(held, true)
       await sendEmail(comailConfig(d.env)!, { to, subject: `${n.from}: ${n.title}`, text: `${n.text}\n\nOpen the conversation: ${n.url}\n\nYou get these because you turned on email notifications. Turn them off: ${base}/settings/notifications` }, d.fetch)
     },
   },

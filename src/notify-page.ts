@@ -13,7 +13,8 @@ export interface NotifyView {
   /** Each bot with its agent's display name (never the handle). */
   discord: { bots: { agent: string; name: string }[]; on: boolean }
   telegram: { linked: { agent: string; name: string }[]; on: boolean }
-  email: { configured: boolean; address?: string; verified: boolean; pending: boolean; on: boolean }
+  /** The owner's account email (src/account-email.ts), which agents' email notifications also use. `linkSent`: sign-up sent a confirm link. */
+  email: { configured: boolean; address?: string; verified: boolean; pending: boolean; on: boolean; linkSent?: boolean }
   /** `key`: a hash of the device's push endpoint, so this browser can tell whether it's one of them. */
   push: { configured: boolean; publicKey?: string; devices: { id: string; label: string; createdAt: string; key?: string }[]; on: boolean }
   /** The viewer's time zone, for when each browser was added. */
@@ -58,21 +59,24 @@ export function notifyPage(v: NotifyView): Page {
     : note(`Link your account on <a href="/telegram">Telegram</a> first.`)
 
   const e = v.email
-  let email: string
-  if (!e.configured) email = note('Not available here yet.')
+  let account: string
+  if (!e.configured) account = ''
   else if (e.verified)
-    email =
-      row(toggle('email', 'email', e.on) + `<span>${esc(e.address ?? '')}</span>` + (e.on ? testButton('email') : '')) +
-      form('email-remove', '<button class="k-quiet">Remove</button>')
+    account = row(`<span>${esc(e.address ?? '')}</span>` + form('email-remove', '<button class="k-quiet">Remove</button>'))
   else if (e.pending)
-    email =
+    account =
       form('email-verify', `<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required placeholder="123456" aria-label="Code"><button class="small">Verify</button>`, 'ntf-row') +
       note(`Enter the code we sent to ${esc(e.address ?? '')}.`) +
       form('email-remove', '<button class="k-quiet">Use another address</button>')
+  else if (e.linkSent)
+    account =
+      note(`Open the link we sent to ${esc(e.address ?? '')} to confirm it.`) +
+      row(form('email-add', `${hidden('email', e.address ?? '')}<button class="small">Send a code instead</button>`) + form('email-remove', '<button class="k-quiet">Use another address</button>'))
   else
-    email =
+    account =
       form('email-add', `<input type="email" name="email" autocomplete="email" required maxlength="254" placeholder="you@example.com" aria-label="Email address"><button class="small">Send code</button>`, 'ntf-row') +
       note('We send a code to confirm the address.')
+  const email = e.verified ? row(toggle('email', 'email', e.on) + note('Your agents email your account email') + (e.on ? testButton('email') : '')) : note('Add your account email first.')
 
   const p = v.push
   let browser: string
@@ -118,6 +122,7 @@ export function notifyPage(v: NotifyView): Page {
       CSS +
       `<div class="k-head"><div><h1>Notifications</h1><p>Where your agents reach you when something needs you.</p></div></div>` +
       notice(v.notice) +
+      (e.configured ? section('Account email', `${account}<p class="k-tip">Languid emails you here about your account, such as credit running low. Only you can see it.</p>`) : '') +
       section('Channels', channels) +
       devices +
       `<script src="/notify.js" defer></script>`,

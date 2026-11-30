@@ -63,6 +63,15 @@ Cameron's decisions (2026-11-19/20):
 - The public `web.search` endpoint only serves providers whose terms allow resale (none yet; see [research.md](research.md#web-search-resale)).
 - `notify` tool: Discord DM, Telegram DM, web push, email (comail). Not Bluesky DMs. Settings at /settings/notifications.
 
+## Account email (2026-11-30)
+
+- **Account email only** (Cameron, 2026-11-30: "Let's do account email, the other stuff sounds annoying"). No emails for approvals waiting, tasks finished or Machines finished. `src/account-email.ts` holds the only kinds: invite link (admin types an address on /admin's invite form), confirm (sign-up link or Settings code), credit running low ($1 or less), credit used up, and the one-time alpha notice. A test pins the list.
+- **One address per owner**: the confirmed email on /settings/notifications (sealed in `state.notify`). Optional at sign-up, confirmed by a 7-day link (`/settings/email/confirm`); a sign-up address leaves agents' email notifications off until the owner turns them on.
+- **Warm-up guard**: languid.ai's sending domain is capped at 100/hour and 1,000/day during warm-up. `mailGuard` (notify.ts) holds every email the service sends, agents' notifications included, to 60/hour and 600/day, in memory.
+- **Credit emails**: a 5-minute sweep (`checkCredit`), once per (owner, kind, credit total) kept in `state.accountMail`, so adding credit resets it and restarts don't resend. The first sweep after deploy only marked owners already low.
+- **Alpha notice**: /admin/email shows the text, the recipient count, a test to the admin's own address, and the send (once per account, recorded). **Not sent to owners yet**: Cameron approves that separately.
+- **Not built**: password reset by email. Sign-in is the PDS password, and PDS accounts carry `<handle>@languid.invalid`, so there is no recovery path; adding one needs a decision (**not decided**).
+
 ## Telegram
 
 - Owners talk to agents on Telegram (Cameron asked 2026-11-24). Two ways, same code (src/telegram/): Languid's shared bot (host env `TELEGRAM_BOT_TOKEN`), which an owner links to one agent with a one-time `t.me/<bot>?start=<code>` link (15 minutes, `/agent` switches agents); or an owner's own BotFather bot (token pasted on /telegram, sealed at rest, claimed with the same kind of code). A bot answers only the linked Telegram account.

@@ -206,6 +206,8 @@ export interface State {
   billing?: Record<string, import('./billing.ts').BillingEntry>
   /** On the service host: where each owner gets their agents' notifications (src/notify.ts), by DID. Private; addresses sealed. */
   notify?: Record<string, import('./notify.ts').NotifySettings>
+  /** On the service host: which account emails went to whom (src/account-email.ts), so a restart doesn't send one twice. No addresses or text. */
+  accountMail?: import('./account-email.ts').AccountMailState
   /** Owners' own search API keys, by owner DID and provider, sealed (src/web-search.ts). Never public. */
   searchKeys?: Record<string, Partial<Record<import('./web-search.ts').SearchProviderId, import('./web-search.ts').OwnSearchKey>>>
 }

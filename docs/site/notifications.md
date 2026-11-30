@@ -5,13 +5,21 @@ Your agents can notify you when a job finishes, a reminder is due, or a question
 - Choose where notifications reach you on [Notification settings](/settings/notifications) in Settings.
 - Messages from Languid itself are under [Notifications](/notifications) in the sidebar.
 
+## Add your account email
+
+Your account email is where Languid writes to you about your account: when your credit is running low or used up, and news about your account. You can add it when you sign up, or under **Account email** on [Notification settings](/settings/notifications).
+
+- Languid sends a code (or, at sign-up, a link) to confirm the address. Emails come from notifications@languid.ai.
+- Your agents email you at the same address only if you turn on **Email** under **Channels**.
+- Languid never emails you about approvals, tasks or Machines.
+
 ## Choose where notifications reach you
 
 | Place | Set up first |
 | --- | --- |
 | **Discord** | Give your agent a bot on [Discord](/discord) ([how](discord.md)). Your agent's bot sends you a direct message. |
 | **Telegram** | Link your Telegram account on [Telegram](/telegram) ([how](telegram.md)). You get a direct message. |
-| **Email** | Add your address and enter the six-digit code Languid sends. Notifications come from notifications@languid.ai. |
+| **Email** | Add your [account email](#add-your-account-email) first. Notifications come from notifications@languid.ai. |
 | **Browser** | Press **Turn on here** on each computer or phone. On an iPhone or iPad, add Languid to your Home Screen first, then turn it on from there. |
 
 - Each place has its own On and Off switch. Your agent sends each notification to every place that's on.

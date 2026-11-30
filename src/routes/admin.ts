@@ -5,6 +5,8 @@ import { COMP, grantCredit, isActive, isComp, isPlan } from '../billing.ts'
 import { failedSignups, firstSessionOf, type Funnel, type FunnelEvent, funnelRows } from '../funnel.ts'
 import { findOwnerDid, inviteRef, MAX_INVITE_USES, newOwnerInvite, openInviteUses, ownerSummary, parseDollars } from '../owners.ts'
 import { saveState } from '../state.ts'
+import { inviteEmail, type MailDeps, sendAccountEmail } from '../account-email.ts'
+import { validEmail } from '../notify.ts'
 import { summarizeUsage } from '../usage.ts'
 import type { Visit, Visits } from '../visits.ts'
 import { notFoundPage, simplePage } from '../web.ts'
@@ -35,12 +37,13 @@ export interface AdminDeps {
   /** Count an agent's messages and Machines; `open`: open its store if it isn't already. */
   agentActivity: (name: string, open: boolean) => Promise<AgentActivity>
   feedbackItems: (o: { limit?: number }) => Promise<InboxItem[]>
+  accountMail: MailDeps
 }
 
 export function adminRoutes(ctx: PageCtx, deps: AdminDeps): Route[] {
   const { opts, readState, reads, log, signIn, webSession, pageLimit, tooMany, readText, writePage, takeNotice, seeOtherWithNotice } = ctx
   const MAX_BODY = ctx.maxBody
-  const { agentsOf, afterBilling, deleteTestOwners, funnel, sandboxes, ops, opsSpace, ownerByHandle, sharesUsage, visits, agentActivity, feedbackItems } = deps
+  const { agentsOf, afterBilling, deleteTestOwners, funnel, sandboxes, ops, opsSpace, ownerByHandle, sharesUsage, visits, agentActivity, feedbackItems, accountMail } = deps
 
   async function adminRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = ctx.logins ? webSession(req.headers.cookie) : undefined
@@ -108,6 +111,8 @@ export function adminRoutes(ctx: PageCtx, deps: AdminDeps): Route[] {
         if (!Number.isInteger(days) || days < 1 || days > 90) return back('The link can last 1 to 90 days.', true)
         const uses = Number((form.get('uses') ?? '').trim() || '1')
         if (!Number.isInteger(uses) || uses < 1 || uses > MAX_INVITE_USES) return back(`One link can sign up 1 to ${MAX_INVITE_USES} people.`, true)
+        const to = (form.get('email') ?? '').trim()
+        if (to && !validEmail(to)) return back("That doesn't look like an email address.", true)
         const state = readState()
         const label = (form.get('label') ?? '').trim().slice(0, 60) || undefined
         const { code, invite } = newOwnerInvite(state, { ttlDays: days, budgetUsd, uses, label })
@@ -116,7 +121,8 @@ export function adminRoutes(ctx: PageCtx, deps: AdminDeps): Route[] {
         // Shown in this response, never put in a redirect's URL: the code is the invite.
         const base = 'origin' in signIn ? signIn.origin : (opts.url ?? '')
         const link = `${base}/signup?code=${code}`
-        const p = await view({ invite: { url: link, expiresAt: invite.expiresAt, budgetUsd, uses, qr: await inviteQr(link) } })
+        const emailed = to ? await sendAccountEmail(accountMail, 'invite', to, inviteEmail(link, invite.expiresAt)) : undefined
+        const p = await view({ invite: { url: link, expiresAt: invite.expiresAt, budgetUsd, uses, qr: await inviteQr(link), ...(emailed ? { emailed: emailed.error ? `Not emailed: ${emailed.error}` : `Emailed to ${to}.` } : {}) } })
         return writePage(req, res, { ...p, headers: { ...p.headers, 'cache-control': 'no-store' } })
       }
       if (action === 'give' || action === 'take') {

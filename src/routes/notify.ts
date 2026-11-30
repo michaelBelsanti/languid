@@ -1,7 +1,8 @@
 // /settings/notifications: where the owner's agents notify them, and the browser push endpoints.
 import type http from 'node:http'
 import { notifyPage } from '../notify-page.ts'
-import { addPushDevice, type ChannelDeps, type ChannelId, CHANNELS, comailConfig, emailOf, emailVerified, finishEmailVerification, isOn, notice, type PendingNotices, pushKey, removeEmail, removePushDevice, sendEmail, setOn, settingsOf, startEmailVerification, validEmail, vapidKeys } from '../notify.ts'
+import { addPushDevice, type ChannelDeps, type ChannelId, CHANNELS, comailConfig, confirmEmailLink, emailOf, emailVerified, finishEmailVerification, isOn, notice, type PendingNotices, pushKey, removeEmail, removePushDevice, setOn, settingsOf, startEmailVerification, validEmail, vapidKeys } from '../notify.ts'
+import { confirmCodeEmail, type MailDeps, sendAccountEmail } from '../account-email.ts'
 import { SEARCH_ACTIONS } from '../search-settings.ts'
 import { displayNameOf, saveState } from '../state.ts'
 import { simplePage } from '../web.ts'
@@ -18,12 +19,28 @@ export interface NotifyDeps {
   channelDeps: (did: string, agent: string) => ChannelDeps
   serviceOrigin: () => string
   agentsOf: (state: StateView, did: string) => string[]
+  accountMail: MailDeps
 }
 
 export function notifyRoutes(ctx: PageCtx, deps: NotifyDeps): Route[] {
-  const { opts, readState, reads, log, webSession, pageLimit, tooMany, readText, readJson, writePage, seeOther, sendJson, takeNotice, seeOtherWithNotice, zoneOf } = ctx
+  const { readState, reads, log, webSession, pageLimit, tooMany, readText, readJson, writePage, seeOther, sendJson, takeNotice, seeOtherWithNotice, zoneOf } = ctx
   const MAX_BODY = ctx.maxBody
-  const { pendingNotices, discord, telegram, channelDeps, serviceOrigin, agentsOf } = deps
+  const { pendingNotices, discord, telegram, channelDeps, serviceOrigin, agentsOf, accountMail } = deps
+
+  /** `/settings/email/confirm?t=`: the link sign-up emails. The token alone proves the inbox, so it works signed out too. */
+  async function confirmRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
+    const retry = pageLimit(ip, undefined)
+    if (retry) return tooMany(res, retry)
+    if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Open the link from your email.</p>'))
+    const state = readState()
+    const did = confirmEmailLink(state, url.searchParams.get('t') ?? '')
+    // Agents' notifications by email stay off until the owner turns them on: sign-up asked only for an account email.
+    if (did) setOn(state, did, 'email', false)
+    if (!did) return writePage(req, res, simplePage(400, 'Link expired', '<p>This link has expired or was already used. Add your email again on <a href="/settings/notifications">Notifications</a> in Settings.</p>'))
+    saveState(state)
+    log(`${reads.view().owners?.[did]?.handle ?? did} confirmed their account email`)
+    return writePage(req, res, simplePage(200, 'Email confirmed', '<p>Your account email is confirmed. Change it any time on <a href="/settings/notifications">Notifications</a> in Settings.</p>'))
+  }
 
   /** /settings/notifications: where the owner's agents notify them. */
   async function notifyRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
@@ -91,7 +108,8 @@ export function notifyRoutes(ctx: PageCtx, deps: NotifyDeps): Route[] {
           const address = (form.get('email') ?? '').trim()
           if (!validEmail(address)) return back({ text: "That doesn't look like an email address.", error: true })
           const code = startEmailVerification(state, who.did, address)
-          await sendEmail(cfg, { to: address, subject: `Your Languid code: ${code}`, text: `Your code is ${code}. Enter it on ${serviceOrigin()}/settings/notifications to get your agents' notifications by email. It expires in 15 minutes.\n\nIf you didn't ask for this, ignore this email.`, category: 'verification' }, opts.notifyFetch ?? fetch)
+          const sent = await sendAccountEmail({ ...accountMail, cfg }, 'confirm', address, confirmCodeEmail(code, serviceOrigin()))
+          if (sent.error) return back({ text: sent.error, error: true })
           saveState(state)
           return back({ text: `Sent a code to ${address}.` })
         }
@@ -101,7 +119,7 @@ export function notifyRoutes(ctx: PageCtx, deps: NotifyDeps): Route[] {
           if (err) return back({ text: err, error: true })
           setOn(state, who.did, 'email', true)
           saveState(state)
-          log(`${who.handle} verified an email address for notifications`)
+          log(`${who.handle} confirmed their account email`)
           return back({ text: 'Email confirmed.' })
         }
         if (action === 'email-remove') {
@@ -125,7 +143,8 @@ export function notifyRoutes(ctx: PageCtx, deps: NotifyDeps): Route[] {
           const settingsUrl = `${serviceOrigin()}/settings/notifications`
           if (ch === 'email') {
             const to = emailOf(settingsOf(deps.state, who.did))!
-            await sendEmail(comailConfig()!, { to, subject: 'Languid can reach you here', text: 'When something needs you, your agents will email this address.\n\nLanguid' }, opts.notifyFetch ?? fetch)
+            const sent = await sendAccountEmail(accountMail, 'confirm', to, { subject: 'Languid can reach you here', text: 'When something needs you, your agents will email this address.\n\nLanguid' })
+            if (sent.error) return back({ text: sent.error, error: true })
           } else if (ch === 'push') await channel.send(deps, notice(agent, name, '', 'When something needs you, your agents will reach you here.', settingsUrl))
           else await channel.send(deps, notice(agent, name, 'Test notification from Languid', 'Notifications from your agents arrive here.', settingsUrl))
           return back({ text: `Test sent. Check ${ch === 'email' ? 'your inbox' : ch === 'push' ? 'this device' : channel.name}.` })
@@ -148,7 +167,7 @@ export function notifyRoutes(ctx: PageCtx, deps: NotifyDeps): Route[] {
       notifyPage({
         discord: { bots: bots(), on: isOn(settings, 'discord') },
         telegram: { linked: telegram.list(who.did).filter((b) => b.linked).map((b) => ({ agent: b.agent, name: nameOf(b.agent) || b.username })), on: isOn(settings, 'telegram') },
-        email: { configured: !!comailConfig(), address: emailOf(settings), verified: emailVerified(settings), pending: !!settings?.email?.codeHash, on: isOn(settings, 'email') },
+        email: { configured: !!comailConfig(), address: emailOf(settings), verified: emailVerified(settings), pending: !!settings?.email?.codeHash, linkSent: !!settings?.email?.linkHash, on: isOn(settings, 'email') },
         push: { configured: !!vk, publicKey: vk?.publicKey, devices: (settings?.push ?? []).map((d) => ({ id: d.id, label: d.label, createdAt: d.createdAt, key: pushKey(settings, d.id) })), on: isOn(settings, 'push') },
         zone: zoneOf(req),
         ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
@@ -157,6 +176,7 @@ export function notifyRoutes(ctx: PageCtx, deps: NotifyDeps): Route[] {
   }
 
   return [
+    { match: (url) => url.pathname === '/settings/email/confirm', handle: confirmRequest },
     { match: (url) => url.pathname === '/settings/notifications' || url.pathname === '/settings/notifications/push' || url.pathname === '/notifications/pending', handle: notifyRequest },
   ]
 }

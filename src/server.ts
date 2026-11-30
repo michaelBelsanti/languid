@@ -91,7 +91,8 @@ import { INCLUDED_HOURS, ModalSandboxes, modalConfigured, SANDBOX_COMPUTER, type
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from './images.ts'
 import { autoRefusal, chargeCheck, opsMessage as autoOpsMessage, review as autoApprove, type AutoVerdict } from './auto-approve.ts'
 import { chargeSearch, checkSearchKey, languidSearch, SEARCH_PROVIDERS, FETCH_MAX_CHARS, FetchError, ownSearchKey, ownSearchKeys, pickableById, providerById, providersFor, removeSearchKey, saveSearchKey, SearchError, SearchKeyError, searchProviderFor, searchRefusal, webFetch, webSearch, type SearchResult } from './web-search.ts'
-import { CHANNELS, deliver, isOn, notice, NotifyLimiter, PendingNotices, removePushDevice, settingsOf, type ChannelDeps } from './notify.ts'
+import { CHANNELS, comailConfig, deliver, isOn, notice, NotifyLimiter, PendingNotices, removePushDevice, settingsOf, startEmailLink, validEmail, type ChannelDeps } from './notify.ts'
+import { checkCredit, confirmLinkEmail, sendAccountEmail, type MailDeps } from './account-email.ts'
 import { NOTIFY_JS, SW_JS } from './notify-page.ts'
 import { SEARCH_ACTIONS } from './search-settings.ts'
 import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_SECONDS, transcribe, transcribeRefusal } from './transcribe.ts'
@@ -156,6 +157,7 @@ import { invalid, notWaiting, XrpcHttpError } from './xrpc-error.ts'
 import type { PageCtx, Route } from './routes/ctx.ts'
 import type { ApprovalAnswerInput, ApprovalListParams, GetCompletionParams, VoiceTranscribeInput, WebFetchParams, WebSearchParams } from './lexicon-input.ts'
 import { adminRoutes } from './routes/admin.ts'
+import { adminEmailRoutes } from './routes/admin-email.ts'
 import { adminOpsRoutes } from './routes/admin-ops.ts'
 import { adminControlRoutes } from './routes/admin-control.ts'
 import { usageRoutes } from './routes/usage.ts'
@@ -291,6 +293,8 @@ export interface ServeOptions {
   limits?: LimitOptions | false
   /** Wakeup polling interval; false disables the automatic worker (manual tick still works). */
   wakeups?: { intervalMs?: number } | false
+  /** false: no credit-running-low emails (src/account-email.ts). On only when comail is set up. */
+  creditEmails?: false
   /** false: record no error reports (src/telemetry.ts). */
   telemetry?: false
   /** Write the service's ops events to the ops space (src/ops.ts). `languid serve` turns it on; tests leave it off. */
@@ -3122,6 +3126,27 @@ export function createService(opts: ServeOptions) {
       if (removePushDevice(st, did, id)) saveState(st)
     },
   })
+  /** Account email (src/account-email.ts): the service's comail sender, and telemetry with the kind and outcome only. */
+  const accountMailDeps: MailDeps = {
+    fetch: opts.notifyFetch ?? fetch,
+    telemetry: (kind, outcome, detail) => {
+      if (opts.ops) ops.event({ level: outcome === 'sent' || outcome === 'off' ? 'info' : 'warn', kind: 'other', message: `account email ${kind}: ${outcome}${detail && outcome !== 'off' ? ` (${detail})` : ''}` })
+    },
+  }
+  /** Email owners whose credit just ran low or out, once per crossing (src/account-email.ts checkCredit). */
+  let creditCheckBusy = false
+  async function checkCreditEmails() {
+    if (creditCheckBusy || !comailConfig()) return
+    creditCheckBusy = true
+    try {
+      const r = await checkCredit({ read: readState, save: saveState, origin: serviceOrigin(), deps: accountMailDeps })
+      if (r.marked) log(`account email: ${r.marked} credit crossing(s), ${r.sent} emailed`)
+    } catch (e) {
+      log(`account email: credit check failed: ${e instanceof Error ? e.message : String(e)}`)
+    } finally {
+      creditCheckBusy = false
+    }
+  }
   async function notifyOwner(agent: string, title: string, text: string): Promise<{ sent: string[]; note: string }> {
     const entry = reads.agent(agent)
     if (!entry) throw new Error('no such agent')
@@ -3676,6 +3701,7 @@ export function createService(opts: ServeOptions) {
     }
   }
   let sailTimer: ReturnType<typeof setInterval> | undefined
+  let creditEmailTimer: ReturnType<typeof setInterval> | undefined
   let sailReconciling: Promise<void> | undefined
   /** Poll Sail for unsettled deferred completions so billing never depends on clients calling getCompletion. */
   const reconcileCompletions = () => {
@@ -8290,7 +8316,7 @@ export function createService(opts: ServeOptions) {
       if (!invite) return gone()
       // A test sign-up comes filled in: a fresh handle and a password to copy for the sign-in step.
       const test = invite.invite.test ? { test: true, handle: `test-${crypto.randomBytes(4).toString('hex').slice(0, 6)}`, password: crypto.randomBytes(9).toString('base64url') } : {}
-      return page(signupPage(code, await ownerDomain(), signIn.origin, test))
+      return page(signupPage(code, await ownerDomain(), signIn.origin, { ...test, emailOn: !!comailConfig() }))
     }
     if (req.method !== 'POST') return page(notFoundPage(url.pathname))
     const retry = limit('signIn', ip)
@@ -8302,13 +8328,15 @@ export function createService(opts: ServeOptions) {
     const domain = await ownerDomain()
     const typed = (form.get('handle') ?? '').trim().toLowerCase().replace(/^@/, '')
     const label = typed.endsWith(domain) ? typed.slice(0, -domain.length) : typed
+    const email = comailConfig() ? (form.get('email') ?? '').trim() : ''
     const again = (error: string, status = 400) => {
       // No account, so no DID: the invite stands in for the owner (src/funnel.ts).
       const invite = findOwnerInvite(reads.view(), code)
       if (invite && !invite.invite.test && reads.owner()) void funnel.record('sign-up-failed', signupOwner(invite.key), { handle: label.slice(0, 40), detail: scrub(error, 300) })
-      return page(signupPage(code, domain, signIn.origin, { error, handle: label, status, test: invite?.invite.test }))
+      return page(signupPage(code, domain, signIn.origin, { error, handle: label, status, test: invite?.invite.test, email, emailOn: !!comailConfig() }))
     }
     if (!findOwnerInvite(reads.view(), code)) return gone()
+    if (email && !validEmail(email)) return again("That doesn't look like an email address. Leave it blank to skip it.")
     if (!HANDLE_LABEL.test(label) || label.includes('--')) return again('Handles are 3 to 20 characters: a–z, 0–9, and hyphens in the middle.')
     if (password.length < MIN_PASSWORD) return again(`Passwords need at least ${MIN_PASSWORD} characters.`)
     const handle = `${label}${domain}`
@@ -8353,9 +8381,15 @@ export function createService(opts: ServeOptions) {
         },
       }
       if (found.invite.budgetUsd !== undefined) after.creditGrants = { ...after.creditGrants, [`invite:${did}`]: { did, usd: found.invite.budgetUsd, source: 'invite', at: new Date().toISOString() } }
+      // Their account email, confirmed by a link: there's no page to type a code on mid-sign-up.
+      const emailToken = email ? startEmailLink(after, did, email) : undefined
       saveState(after)
       log(`sign-up: ${handle} (${did})${found.invite.test ? ' (test)' : ''}${found.invite.budgetUsd !== undefined ? `, budget $${found.invite.budgetUsd}` : ''}`)
       funnelStep('signed-up', did)
+      if (emailToken) {
+        const link = `${(signIn as { origin: string }).origin}/settings/email/confirm?t=${emailToken}`
+        void sendAccountEmail(accountMailDeps, 'confirm', email, confirmLinkEmail(link)).then((r) => r.error && log(`sign-up: ${handle}'s confirm email not sent: ${r.error}`))
+      }
       // Remembered for a day so this browser coming back to the spent link gets its sign-in step (gone()).
       const secure = (signIn as { origin: string }).origin.startsWith('https:')
       const made = `${SIGNED_UP_COOKIE}=${handle}; Path=/signup; Max-Age=86400; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`
@@ -9272,7 +9306,7 @@ export function createService(opts: ServeOptions) {
     ...billingRoutes(pageCtx, { sandboxes, sandboxStarting, sandboxHours, runnerKey, hub }),
     ...discordRoutes(pageCtx, { discord, agentComputers, attachComputer, detachComputer, currentAgent }),
     ...telegramRoutes(pageCtx, telegram),
-    ...notifyRoutes(pageCtx, { pendingNotices, discord, telegram, channelDeps, serviceOrigin, agentsOf }),
+    ...notifyRoutes(pageCtx, { pendingNotices, discord, telegram, channelDeps, serviceOrigin, agentsOf, accountMail: accountMailDeps }),
     ...notificationsRoutes(pageCtx, { opsMessages }),
     ...inboxRoutes(pageCtx, { store, answerApproval, ownerApprovals }),
     ...usageRoutes(pageCtx, {
@@ -9297,6 +9331,7 @@ export function createService(opts: ServeOptions) {
     }),
     ...adminControlRoutes(pageCtx, { runs, hub, health, ops, bootedAt }),
     ...feedbackRoutes(pageCtx, { agentsOf, submitFeedback, shareFeedback, isShared: async (a) => !!(await (await telemetryOf(a)).existingSharing())?.share }),
+    ...adminEmailRoutes(pageCtx, { accountMail: accountMailDeps, serviceOrigin }),
     ...adminOpsRoutes(pageCtx, { ops, opsMessages, systemNote, pushSystemNote, feedbackItems, triageFeedback, maintainerDids, sharedWith }),
     ...analyticsRoutes(pageCtx, { analytics }),
     ...productAnalyticsRoutes(pageCtx, {
@@ -9307,7 +9342,7 @@ export function createService(opts: ServeOptions) {
       },
       origin: () => serviceOrigin(),
     }),
-    ...adminRoutes(pageCtx, { agentsOf, afterBilling, deleteTestOwners, funnel, sandboxes, ops, opsSpace, ownerByHandle, sharesUsage, visits, agentActivity, feedbackItems }),
+    ...adminRoutes(pageCtx, { agentsOf, afterBilling, deleteTestOwners, funnel, sandboxes, ops, opsSpace, ownerByHandle, sharesUsage, visits, agentActivity, feedbackItems, accountMail: accountMailDeps }),
   ]
 
   const dispatch = async (req: http.IncomingMessage, res: http.ServerResponse, send: (status: number, body: unknown) => void) => {
@@ -9874,6 +9909,10 @@ export function createService(opts: ServeOptions) {
         sailTimer.unref()
         void reconcileCompletions()
       }
+      if (opts.creditEmails !== false && comailConfig()) {
+        creditEmailTimer = setInterval(() => { void checkCreditEmails() }, 5 * 60_000)
+        creditEmailTimer.unref()
+      }
       if (opts.wakeups !== false) {
         wakeupTimer = setInterval(() => { void tickWakeups() }, Math.max(1000, opts.wakeups?.intervalMs ?? 30000))
         wakeupTimer.unref()
@@ -9954,6 +9993,7 @@ export function createService(opts: ServeOptions) {
       siteHost.close()
       if (wakeupTimer) clearInterval(wakeupTimer)
       if (sailTimer) clearInterval(sailTimer)
+      if (creditEmailTimer) clearInterval(creditEmailTimer)
       wakeupAbort.abort()
       discord.stopAll()
       await ticking
