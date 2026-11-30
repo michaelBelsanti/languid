@@ -177,7 +177,9 @@ export interface SessionOptions {
   /** The window of the model the client runs turns on, when that isn't the agent's (local inference). */
   contextWindow?: number
   /** A Machine run (src/machines.ts): scripts work under its narrowed policy, and there are no computers. */
-  machine?: { policy: Policy }
+  machine?: { policy: Policy; record?: StrongRef }
+  /** The run's approval mode (ask, auto, allow, deny), kept with each reply's permissions snapshot. */
+  approval?: string
   /** Notes for this turn only, told once (the maintainer's replies to the agent's feedback). */
   notices?: string[]
   /** Commit a recoverable chat reply and its entire tool batch together. */
@@ -197,6 +199,8 @@ export interface Sender {
  */
 /** Transcript order (src/work.ts): an assistant message sorts right after the newest message its context had. */
 import { transcriptKey } from './work.ts'
+import { snapshotBytes, SnapshotCache, toolDeclaration, usdMicros, type CallOutcome, type SnapshotKind, type Snapshot, type StepContext, type StepEnv } from './trace.ts'
+import { languidVersion } from './telemetry.ts'
 export { transcriptKey }
 
 /** Keep the newest formatted messages that fit within `maxChars`, cutting on message boundaries. */
@@ -370,6 +374,10 @@ export class AgentStore {
   mcp?: McpProvider
   /** MCP calls the owner approved, by tool call id, until they run. */
   private mcpApproved = new Set<string>()
+  /** Snapshots stored lately (src/trace.ts), by sha256, so a repeat uploads nothing. */
+  private snapshots = new SnapshotCache()
+  /** Who decided each call, by call id, until its result is written (and kept with it). */
+  private decisions = new Map<string, CallOutcome>()
   /** URLs this agent's searches returned lately (sameUrlKey form): web_fetch opens these without asking. */
   searchedUrls = new Set<string>()
   /**
@@ -1650,8 +1658,14 @@ export class AgentStore {
       // MCP tools: the tool's mode, then the owner. Without anyone to ask, a tool that asks doesn't run.
       if (!rec) return 'unknown tool call (its assistant message was not recorded)'
       const d = this.mcp.decide(toolName, rec.value.argumentsJson)
-      if (!d || d.effect === 'deny') return `not allowed: ${d?.reason ?? 'unknown MCP tool'}`
-      if (d.effect === 'allow') return undefined
+      if (!d || d.effect === 'deny') {
+        this.noteDecision(toolCallId, { by: 'rule', approved: false, reason: d?.reason ?? 'unknown MCP tool' })
+        return `not allowed: ${d?.reason ?? 'unknown MCP tool'}`
+      }
+      if (d.effect === 'allow') {
+        this.noteDecision(toolCallId, { by: 'rule', approved: true, reason: d.reason })
+        return undefined
+      }
       if (!approve) return `${d.reason}, and this session can't ask your owner`
       const ok = await approve(rec.value)
       if (ok !== true) return typeof ok === 'string' ? ok : 'the owner denied this tool call'
@@ -1992,7 +2006,78 @@ export class AgentStore {
     return rec
   }
 
-  async persistAssistant(thread: string, msg: AssistantMessage, session: SessionOptions = {}, extra: { wakeup?: StrongRef; contextEnd?: string } = {}) {
+  /**
+   * Note who decided whether a call ran (src/trace.ts). Kept on the call's result when it's written.
+   * Merged with what was noted before, so the Auto judge's verdict stays when the owner then decides.
+   */
+  noteDecision(callId: string, d: CallOutcome) {
+    const prior = this.decisions.get(callId)
+    this.decisions.delete(callId)
+    this.decisions.set(callId, { ...(prior?.auto ? { auto: prior.auto } : {}), ...d })
+    // Calls that never get a result (a script's asks) mustn't pile up.
+    while (this.decisions.size > 500) this.decisions.delete(this.decisions.keys().next().value as string)
+  }
+
+  /** What decides whether calls run, as of now: the run's mode, the script policy, each computer's rules and each MCP tool's mode. No URLs or secrets. */
+  permissionsSnapshot(session: SessionOptions = {}): unknown {
+    const mcp = this.mcpRecord() as { servers?: { slug?: string; tools?: Record<string, { mode?: string }> }[] } | undefined
+    return {
+      approval: session.approval ?? null,
+      policy: session.machine?.policy ?? this.policy(),
+      computers: Object.fromEntries([...this.permissions].map(([k, r]) => {
+        const { serviceProof: _p, updatedAt: _u, ...rules } = r.value
+        return [k, rules]
+      })),
+      mcp: Object.fromEntries((mcp?.servers ?? []).map((sv) => [sv.slug ?? '', Object.fromEntries(Object.entries(sv.tools ?? {}).map(([t, v]) => [t, v?.mode ?? 'ask']))])),
+    }
+  }
+
+  /** Store one snapshot as a private blob, unless it was stored lately; undefined if the upload fails (the reply is written anyway). */
+  private async snapshot(kind: SnapshotKind, value: unknown): Promise<Snapshot | undefined> {
+    const { sha256, bytes } = snapshotBytes(kind, value)
+    let blob = this.snapshots.get(sha256)
+    if (!blob) {
+      // After a restart: a recent reply may have stored it already.
+      for (let i = this.messages.length - 1, n = 0; i >= 0 && n < 200 && !blob; i--, n++) {
+        const c = this.messages[i].value.context
+        const s = c?.system?.sha256 === sha256 ? c.system : c?.tools?.sha256 === sha256 ? c.tools : c?.permissions?.sha256 === sha256 ? c.permissions : undefined
+        if (s) blob = s.blob
+      }
+    }
+    if (!blob) {
+      try {
+        blob = (await this.session.upload<{ blob: BlobRef }>('com.atproto.repo.uploadBlob', bytes, 'application/json')).blob
+      } catch {
+        return undefined
+      }
+    }
+    this.snapshots.set(sha256, blob)
+    return { sha256, blob }
+  }
+
+  /** A reply's context record (src/trace.ts) from the request it answered: the system message the model got, and the session. */
+  async stepContext(system: { content?: unknown; toolsAdded?: { name: string; description?: string; parameters?: unknown }[] } | undefined, session: SessionOptions, env: StepEnv = {}): Promise<StepContext> {
+    const text = typeof system?.content === 'string' ? system.content : Array.isArray(system?.content) ? system.content.map((c: any) => (c?.type === 'text' ? c.text : '')).join('') : ''
+    const [sys, tools, permissions] = await Promise.all([
+      system ? this.snapshot('system', text) : undefined,
+      system ? this.snapshot('tools', (system.toolsAdded ?? []).map(toolDeclaration)) : undefined,
+      this.snapshot('permissions', this.permissionsSnapshot(session)),
+    ])
+    const version = languidVersion()
+    const e: StepEnv = {
+      date: new Date().toISOString(),
+      ...(version ? { harness: version } : {}),
+      ...(session.from?.via ? { via: session.from.via } : {}),
+      ...(session.computer ? { computer: session.computer } : {}),
+      ...(session.cwd ? { cwd: session.cwd } : {}),
+      ...(session.machine?.record ? { machine: session.machine.record } : {}),
+      ...(session.approval ? { approval: session.approval } : {}),
+      ...env,
+    }
+    return { ...(sys ? { system: sys } : {}), ...(tools ? { tools } : {}), ...(permissions ? { permissions } : {}), env: e }
+  }
+
+  async persistAssistant(thread: string, msg: AssistantMessage, session: SessionOptions = {}, extra: { wakeup?: StrongRef; contextEnd?: string; context?: StepContext; requestAt?: number; latencyMs?: number } = {}) {
     const hooks = this.hooksFor(thread)
     hooks.onAssistantDone?.(msg)
     const parts: MessagePart[] = []
@@ -2019,6 +2104,21 @@ export class AgentStore {
     }
     if (extra.wakeup) message.wakeup = extra.wakeup
     if (extra.contextEnd) message.contextEnd = extra.contextEnd
+    if (extra.context) message.context = extra.context
+    const effort = (msg as { thinkingLevel?: unknown }).thinkingLevel
+    if (typeof effort === 'string' && effort) message.reasoningEffort = effort
+    // The provider's list price for the call, and what the metered wrapper charged (src/owners.ts).
+    const cost = usdMicros((msg.usage as { cost?: { total?: number } } | undefined)?.cost?.total)
+    if (cost) message.costUsdMicros = cost
+    const charge = (msg as { languidCharge?: { cost: number; charged: number } }).languidCharge
+    if (charge) {
+      message.costUsdMicros = usdMicros(charge.cost)
+      message.chargedUsdMicros = usdMicros(charge.charged)
+    }
+    if (extra.requestAt) {
+      message.requestStartedAt = new Date(extra.requestAt).toISOString()
+      message.latencyMs = Math.max(0, Math.round(extra.latencyMs ?? Date.now() - extra.requestAt))
+    }
     if (this.blocks.size) message.blocks = [...this.blocks.values()].map((b) => ({ label: b.rkey, cid: b.cid })).sort((a, b) => (a.label < b.label ? -1 : 1))
     if (msg.errorMessage) message.errorMessage = msg.errorMessage
     const toolCalls = msg.stopReason === 'error' || msg.stopReason === 'aborted' ? [] : msg.content.filter((b): b is PiToolCall => b.type === 'toolCall')
@@ -2112,6 +2212,11 @@ export class AgentStore {
     if (nested) {
       result.nestedCalls = nested
       this.nestedCalls.delete(msg.toolCallId)
+    }
+    const decision = this.decisions.get(msg.toolCallId)
+    if (decision) {
+      result.decision = decision
+      this.decisions.delete(msg.toolCallId)
     }
     const rec = await this.create<ToolResult>(NSID.toolResult, result, !!this.chatIntent(thread))
     this.results.push(rec)

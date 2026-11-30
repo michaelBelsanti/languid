@@ -3,6 +3,8 @@
 // atproto's data model has no floats, so anything that may hold arbitrary
 // JSON from a model (tool arguments, tool schemas) is stored as a JSON string.
 
+import type { CallOutcome, StepContext } from './trace.ts'
+
 export const NSID = {
   /** No longer written: the agent's name, once public. Existing copies are deleted (`languid admin privatize`). */
   agentProfile: 'ai.languid.agent.profile',
@@ -542,6 +544,20 @@ export interface Message {
   stopReason?: string
   errorMessage?: string
   usage?: { input: number; output: number; cacheRead: number; cacheWrite: number }
+  /**
+   * Assistant only: what the model call saw (src/trace.ts): the system prompt, tools and permissions
+   * as hashed private blobs, and the values that shaped the request. Absent on older messages and on
+   * replies a client reported (pi's local inference).
+   */
+  context?: StepContext
+  /** Assistant only: the reasoning effort asked for (off, minimal, low, medium, high, xhigh). */
+  reasoningEffort?: string
+  /** Assistant only: what the call cost at the provider's list price, and what the owner was charged, in millionths of a dollar. */
+  costUsdMicros?: number
+  chargedUsdMicros?: number
+  /** Assistant only: when the model request started, and how long it took to answer (ms). */
+  requestStartedAt?: string
+  latencyMs?: number
   createdAt: string
 }
 
@@ -581,6 +597,8 @@ export interface ToolResult {
   isError: boolean
   /** xrpc tool only: the methods its script called, in order. */
   nestedCalls?: NestedCall[]
+  /** Who decided whether the call ran (the owner, the Auto judge, a rule or the run's mode). Absent when nothing had to decide. */
+  decision?: CallOutcome
   startedAt: string
   finishedAt: string
 }

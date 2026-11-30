@@ -613,7 +613,7 @@ export class ThreadTurn {
     this.active = true
     this.machine = machine
     // A Machine run is a conversation like any other, working on its goal under its own policy.
-    this.options = machine ? { ...options, machine: { policy: machine.policy } } : options
+    this.options = machine ? { ...options, machine: { policy: machine.policy, ...(machine.wakeup.value.kind === 'machine' ? { record: machine.wakeup.value.source } : {}) } } : options
     this.steps = 0
     this.aborted = false
     this.failed = new FailureTally()
@@ -737,6 +737,7 @@ export class ThreadTurn {
         const messages = h.compileTranscript(this.thread, this.tools, this.options).filter((m: any) => LLM_ROLES.has(m.role))
         const hooks = () => h.hooksFor(this.thread) as HarnessHooks
         let message: AssistantMessage
+        let lane: string | undefined
         try {
           const step = await advance(
             {
@@ -759,16 +760,24 @@ export class ThreadTurn {
             MANAGED_MARKUP,
           )
           message = step.message
+          lane = step.lane
         } catch (e) {
           if (!(e instanceof StepError)) throw e
           message = e.output
         }
+        const latencyMs = Date.now() - this.requestAt
         Object.assign(message, { thinkingLevel: level })
+        // What this call saw, for trajectory exports (src/trace.ts): stored once per distinct prompt.
+        const requested = `${model.provider}/${model.id}`
+        const context = await h.stepContext(messages[0]?.role === 'system' ? messages[0] : undefined, this.options, {
+          ...(lane ? { lane } : {}),
+          ...(message.provider && message.model && `${message.provider}/${message.model}` !== requested ? { requested } : {}),
+        })
         this.lastAssistant = message
         const calls = message.content.filter((c): c is ToolCall => c.type === 'toolCall')
         const failed = message.stopReason === 'error' || message.stopReason === 'aborted'
         // The reply that calls nothing completes a Machine run: it names the wakeup.
-        await h.persistAssistant(this.thread, message, this.options, { contextEnd: this.contextEnd, ...(m && !failed && !calls.length ? { wakeup: ref(m.wakeup) } : {}) })
+        await h.persistAssistant(this.thread, message, this.options, { contextEnd: this.contextEnd, context, requestAt: this.requestAt, latencyMs, ...(m && !failed && !calls.length ? { wakeup: ref(m.wakeup) } : {}) })
         if (failed) return
         if (calls.length) await this.runCalls(message, calls, signal)
         // One call failed the same way REPEAT_STOP times: end the run rather than ask again.

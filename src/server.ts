@@ -1893,6 +1893,7 @@ export function createService(opts: ServeOptions) {
      */
     const autoReview = async (call: { callId: string; tool: string; argumentsJson: string }): Promise<boolean> => {
       const v = await autoCheck(h, run.owner, th, call, `run ${run.id}`)
+      h.noteDecision(call.callId, { by: 'auto', approved: v.decision === 'approved', reason: v.reason, auto: { decision: v.decision, reason: v.reason } })
       if (v.decision !== 'approved') return false
       tally.note('auto', call.tool)
       push({ type: 'decision', id: call.callId, approved: true, reason: 'approved by Auto' })
@@ -1937,21 +1938,28 @@ export function createService(opts: ServeOptions) {
       // rule refuses the call whatever the run's mode, an allow rule runs it. The rest go by the
       // mode: asked about, all allowed (the chat's "allow all"), or denied.
       approve: async (call: { callId: string; tool: string; argumentsJson: string; assignedComputer?: string }, signal?: AbortSignal) => {
+        // Who decided, kept on the call's result (src/trace.ts): the owner, the Auto judge, a rule or the mode.
+        const decided = async (by: 'owner' | 'rule' | 'mode', r: boolean | string | Promise<boolean | string>): Promise<boolean | string> => {
+          const v = await r
+          h.noteDecision(call.callId, { by, approved: v === true, ...(typeof v === 'string' ? { reason: v.slice(0, 300) } : {}) })
+          return v
+        }
+        const owner = (r: Promise<boolean | string>) => decided('owner', r)
         // Sharing is only ever the owner's own yes to this question: never "allow all" or a rule.
-        if (call.tool === 'feedback_share') return approval === 'ask' || approval === 'auto' ? ask(call, signal) : 'only your owner can agree to share, and this run cannot prompt for approval; they can share from your settings page'
+        if (call.tool === 'feedback_share') return approval === 'ask' || approval === 'auto' ? owner(ask(call, signal)) : 'only your owner can agree to share, and this run cannot prompt for approval; they can share from your settings page'
         // An MCP tool that asks (its mode decided before this, in the store): Auto never approves it.
-        if (h.mcp?.has(call.tool)) return approval === 'allow' ? true : approval === 'deny' ? NO_ONE_ASKED : ask(call, signal)
+        if (h.mcp?.has(call.tool)) return approval === 'allow' ? decided('mode', true) : approval === 'deny' ? decided('mode', NO_ONE_ASKED) : owner(ask(call, signal))
         const rule = h.decideCall(call)
-        if (rule.effect === 'deny') return `not allowed: ${rule.reason} (the owner's rules)`
+        if (rule.effect === 'deny') return decided('rule', `not allowed: ${rule.reason} (the owner's rules)`)
         // The owner's standing allow rules are for their own chats: a run an app or an MCP client
         // started goes by its mode (asking, or refusing when there's no one to ask).
-        if (rule.effect === 'allow' && standingRules) return true
-        if (approval === 'allow') return true
-        if (approval === 'auto') return (await autoReview(call)) ? true : o.machine && scriptAsk(call.callId) ? askLater(call) : ask(call, signal)
+        if (rule.effect === 'allow' && standingRules) return decided('rule', true)
+        if (approval === 'allow') return decided('mode', true)
+        if (approval === 'auto') return (await autoReview(call)) ? true : o.machine && scriptAsk(call.callId) ? askLater(call) : owner(ask(call, signal))
         // A Machine's script can't wait on the owner: its sandbox has a time limit and they may be away for hours.
         if (approval === 'ask' && o.machine && scriptAsk(call.callId)) return askLater(call)
         // Nobody said no: the client started the run with nobody to ask. Say so, rather than "the owner denied it".
-        return approval === 'ask' ? ask(call, signal) : NO_ONE_ASKED
+        return approval === 'ask' ? owner(ask(call, signal)) : decided('mode', NO_ONE_ASKED)
       },
     }
     const releaseThread = () => {
@@ -1968,7 +1976,7 @@ export function createService(opts: ServeOptions) {
         for (;;) {
           // A Machine run works its wakeup until a reply names it; messages after that are a conversation.
           const machine = o.machine && pendingWakeups([o.machine.run.wakeup], h.liveMessages(th)).length ? o.machine.run : undefined
-          const answered = await turn.run({ ...runSession, durableChat: o.durable }, { resume, machine })
+          const answered = await turn.run({ ...runSession, durableChat: o.durable, approval }, { resume, machine })
           resume = false
           if (answered && !stopped && title && !h.pending(th) && !queues.count(key)) {
             await Promise.race([title, new Promise((r) => setTimeout(r, TITLE_WAIT_MS).unref?.())])

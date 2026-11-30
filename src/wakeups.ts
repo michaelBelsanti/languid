@@ -316,7 +316,11 @@ export async function performWakeup(h: Harness, wakeup: SpaceRecord<Wakeup>, sig
   abort.throwIfAborted()
   const messages = h.compileTranscript(wakeup.value.thread, [])
   // One step (src/step.ts), through a lane like every other run.
+  const requestAt = Date.now()
   const step = await advance({ thread: wakeup.value.thread, latency: 'soon', model: h.model(), context: { messages }, maxTokens: 1024, signal: abort, options: { [REMOTE_OK]: 'soon' } }, h.lanesFor?.() ?? [directLane(h.models, MANAGED_MARKUP)], MANAGED_MARKUP)
   if (step.next !== 'done') throw new Error('wakeup worker does not execute tools')
-  await h.persistAssistant(wakeup.value.thread, step.message, {}, { wakeup: ref(wakeup) })
+  const latencyMs = Date.now() - requestAt
+  const first = messages[0] as { role: string } | undefined
+  const context = await h.stepContext(first?.role === 'system' ? (first as Parameters<typeof h.stepContext>[0]) : undefined, {}, { lane: step.lane })
+  await h.persistAssistant(wakeup.value.thread, step.message, {}, { wakeup: ref(wakeup), context, requestAt, latencyMs })
 }

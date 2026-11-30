@@ -201,6 +201,8 @@ export function meteredModels(models: Models, did: string, readState: () => Stat
         if (!cost && !usage.input && !usage.output) return
         const state = readState()
         const o = state.owners?.[did]
+        // Kept on the reply's record (src/store.ts persistAssistant), which is written after this runs.
+        Object.assign(message, { languidCharge: { cost, charged: o ? charged : 0 } })
         if (o && charged) {
           o.spentUsd = (o.spentUsd ?? 0) + charged
           o.providerCostUsd = (o.providerCostUsd ?? 0) + cost
