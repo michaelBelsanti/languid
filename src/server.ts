@@ -48,7 +48,7 @@ import { stateReader, type StateView } from './state-access.ts'
 import { moveRules } from './approvals.ts'
 import { bashCommand, parseCommands, RULE_TOOLS, suggestCommand, type ComputerRules } from './permissions.ts'
 import { hashToken, RunnerHub } from './hub.ts'
-import { ACCOUNTS_COOKIE, atprotoProtocol, cookie, LoginError, Logins, oauthOrigin, SESSION_COOKIE, type OAuthProtocol, type Page } from './oauth.ts'
+import { ACCOUNTS_COOKIE, atprotoProtocol, cookie, LoginError, Logins, oauthKeysFromEnv, oauthOrigin, SESSION_COOKIE, type OAuthProtocol, type Page } from './oauth.ts'
 import { computerPage, computersPage, type ComputerRow, type Invite } from './computers.ts'
 import { freeName, inviteId, inviteOpen, MAX_TTL_MINUTES, newJoinCode, parseLabels, parseTtl, parseUses, spendInvite, type InviteEntry, type JoinToken, type Labels } from './enroll.ts'
 import { agentSettingsPage, SETTINGS_LIMITS, tabOf } from './agent-settings.ts'
@@ -4765,6 +4765,8 @@ export function createService(opts: ServeOptions) {
         resolver: state.pds,
         plc: process.env.LANGUID_PLC,
         allowHttp: state.pds.startsWith('http:'),
+        // Signing keys make Languid a confidential client, whose sign-ins last far longer (oauth.ts oauthKeysFromEnv).
+        keys: oauthKeysFromEnv(),
       })
     logins = new Logins({
       protocol,
@@ -9644,7 +9646,7 @@ export function createService(opts: ServeOptions) {
     const page = (p: Page) => writePage(req, res, p)
     const browser = url.pathname === '/oauth/login' || url.pathname === '/oauth/callback' || url.pathname === '/oauth/login/decide' || url.pathname === '/oauth/login/handle' || url.pathname.startsWith('/oauth/web/')
     // Client metadata is fetched by authorization servers, often, for every sign-in: not limited.
-    if (!(req.method === 'GET' && url.pathname === '/oauth/client-metadata.json')) {
+    if (!(req.method === 'GET' && (url.pathname === '/oauth/client-metadata.json' || url.pathname === '/oauth/jwks.json'))) {
       const starting = req.method === 'POST' && (url.pathname === '/oauth/login/start' || url.pathname === '/oauth/web/start' || url.pathname === '/oauth/login/handle')
       const retry = limit(starting ? 'signIn' : 'oauth', ip)
       if (retry) {
@@ -9703,6 +9705,8 @@ export function createService(opts: ServeOptions) {
         return res.end()
       }
       if (req.method === 'GET' && url.pathname === '/oauth/client-metadata.json') return send(200, logins.metadata())
+      // The public halves of the client's signing keys, which authorization servers check its token requests against.
+      if (req.method === 'GET' && url.pathname === '/oauth/jwks.json') return send(200, protocol?.jwks?.() ?? { keys: [] })
       if (req.method === 'POST' && url.pathname === '/oauth/login/start') return send(200, logins.start((await readJson(req, MAX_BODY.register)).handle))
       if (req.method === 'POST' && url.pathname === '/oauth/login/poll') {
         const { login, secret } = await readJson(req, MAX_BODY.register)

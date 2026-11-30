@@ -20,7 +20,7 @@ import { isSealed, seal, unseal } from './secrets.ts'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { NodeOAuthClient, type NodeSavedSession, type NodeSavedState } from '@atproto/oauth-client-node'
+import { JoseKey, NodeOAuthClient, type NodeSavedSession, type NodeSavedState } from '@atproto/oauth-client-node'
 import { XrpcError, type AgentSession, type PdsCall } from './atproto/xrpc.ts'
 import { NSID } from './records.ts'
 import { timedPds } from './request-timing.ts'
@@ -99,6 +99,8 @@ export interface OAuthProtocol {
   act(did: string): Promise<PdsCall>
   /** The same sign-in as an agent session (calls, blob uploads and downloads), for an account that runs itself as an agent. */
   agent?(did: string): Promise<AgentSession>
+  /** The public signing keys of a confidential client, for /oauth/jwks.json; none for a public one. */
+  jwks?(): { keys: Record<string, unknown>[] }
   /** Drop (and revoke) the owner's OAuth session. */
   forget(did: string): Promise<void>
 }
@@ -137,7 +139,24 @@ export function oauthOrigin(serviceUrl: string): { origin: string; loopback: boo
   return { origin: u.origin, loopback: false }
 }
 
-export function clientMetadata(origin: string, loopback: boolean) {
+/**
+ * Languid's OAuth signing keys (LANGUID_OAUTH_KEYS): a JSON list of private ES256 JWKs, each with a
+ * `kid`, newest first. With them, a public (non-loopback) service is a confidential client
+ * (`private_key_jwt`): it signs every token request, and hosts let its sign-ins last far longer than a
+ * public client's (about two weeks). New sign-ins use the first key; a sign-in stays bound to the key
+ * it was made or upgraded with, so a key is kept (and published) after a newer one is added, until
+ * the sign-ins made with it are gone. `scripts/oauth-key.ts` adds one. Without any, the client is public.
+ */
+export function oauthKeysFromEnv(raw = process.env.LANGUID_OAUTH_KEYS): Record<string, unknown>[] {
+  if (!raw?.trim()) return []
+  const keys = JSON.parse(raw) as unknown
+  if (!Array.isArray(keys) || !keys.every((k) => k && typeof k === 'object' && typeof (k as { kid?: unknown }).kid === 'string' && typeof (k as { d?: unknown }).d === 'string')) {
+    throw new Error('LANGUID_OAUTH_KEYS must be a JSON list of private JWKs, each with a kid')
+  }
+  return keys as Record<string, unknown>[]
+}
+
+export function clientMetadata(origin: string, loopback: boolean, confidential = false) {
   const redirect = `${origin}/oauth/callback`
   const client_id = loopback
     ? `http://localhost?${new URLSearchParams({ redirect_uri: redirect, scope: SELF_AGENT_SCOPE })}`
@@ -152,10 +171,21 @@ export function clientMetadata(origin: string, loopback: boolean) {
     scope: SELF_AGENT_SCOPE,
     response_types: ['code'] as ['code'],
     application_type: (loopback ? 'native' : 'web') as 'native' | 'web',
-    token_endpoint_auth_method: 'none' as const,
+    // A loopback client is always public.
+    ...(confidential && !loopback
+      ? { token_endpoint_auth_method: 'private_key_jwt' as const, token_endpoint_auth_signing_alg: 'ES256', jwks_uri: `${origin}/oauth/jwks.json` }
+      : { token_endpoint_auth_method: 'none' as const }),
     dpop_bound_access_tokens: true,
   }
 }
+
+/**
+ * How long after start the session store keeps sign-ins the client would drop after a failed refresh.
+ * Authorization servers cache client metadata (Bluesky's for 10 minutes), so right after the client
+ * becomes confidential a refresh can fail on a stale copy and would otherwise lose the sign-in. The
+ * refresh token isn't used up by a refusal, so the next try works.
+ */
+const KEEP_SESSIONS_MS = 15 * 60_000
 
 /**
  * A small JSON-file key/value store (0600), for the OAuth client's state and sessions. Entries older
@@ -227,13 +257,35 @@ function fileStore<T>(file: string, ttlMs?: number) {
  * `resolver` is an XRPC host that resolves handles (the service's PDS); `plc` overrides the PLC
  * directory and `allowHttp` permits an http PDS, both for the dev stack.
  */
-export function atprotoProtocol(opts: { origin: string; loopback: boolean; dir: string; resolver: string; plc?: string; allowHttp?: boolean }): OAuthProtocol {
+export function atprotoProtocol(opts: { origin: string; loopback: boolean; dir: string; resolver: string; plc?: string; allowHttp?: boolean; keys?: Record<string, unknown>[] }): OAuthProtocol {
+  const keys = opts.loopback ? [] : (opts.keys ?? [])
+  const metadata = clientMetadata(opts.origin, opts.loopback, keys.length > 0)
   const sessions = fileStore<NodeSavedSession>(path.join(opts.dir, 'sessions.json'))
+  const started = Date.now()
+  let forgetting = new Set<string>()
+  // A sign-in made while the client was public moves to the current key on its next refresh: hosts
+  // allow a public sign-in to become confidential, and the refresh then binds it to that key.
+  const current = keys[0]?.kid as string | undefined
+  const sessionStore = {
+    async get(did: string) {
+      const s = await sessions.get(did)
+      if (s && current && (!s.authMethod || s.authMethod.method === 'none')) {
+        return { ...s, authMethod: { method: 'private_key_jwt' as const, kid: current } }
+      }
+      return s
+    },
+    set: (did: string, value: NodeSavedSession) => sessions.set(did, value),
+    async del(did: string) {
+      if (!forgetting.has(did) && current && Date.now() - started < KEEP_SESSIONS_MS) return
+      await sessions.del(did)
+    },
+  }
   const locks = new Map<string, Promise<unknown>>()
   const client = new NodeOAuthClient({
-    clientMetadata: clientMetadata(opts.origin, opts.loopback) as any,
+    clientMetadata: metadata as any,
+    ...(keys.length ? { keyset: keys.map((k) => new JoseKey({ ...k, alg: 'ES256', key_ops: ['sign'] } as never)) } : {}),
     stateStore: fileStore<NodeSavedState>(path.join(opts.dir, 'state.json'), LOGIN_TTL_MS),
-    sessionStore: sessions,
+    sessionStore,
     handleResolver: opts.resolver,
     allowHttp: opts.allowHttp,
     ...(opts.plc ? { plcDirectoryUrl: opts.plc } : {}),
@@ -254,6 +306,7 @@ export function atprotoProtocol(opts: { origin: string; loopback: boolean; dir: 
   }
   return {
     metadata: () => client.clientMetadata,
+    jwks: () => client.jwks as unknown as { keys: Record<string, unknown>[] },
     authorize: (handle, state, scope = OAUTH_SCOPE) => client.authorize(handle, { state, scope }),
     // The same resolver the OAuth client uses (the service's PDS resolves any handle).
     async resolve(handle) {
@@ -294,8 +347,13 @@ export function atprotoProtocol(opts: { origin: string; loopback: boolean; dir: 
       }
     },
     async forget(did) {
-      await client.revoke(did).catch(() => {})
-      await sessions.del(did).catch(() => {})
+      forgetting = new Set(forgetting).add(did)
+      try {
+        await client.revoke(did).catch(() => {})
+        await sessions.del(did).catch(() => {})
+      } finally {
+        forgetting.delete(did)
+      }
     },
   }
 }

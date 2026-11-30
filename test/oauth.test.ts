@@ -38,6 +38,33 @@ test('oauthOrigin accepts only loopback or HTTPS on 443', async () => {
   assert.equal(clientMetadata('https://languid.ai', false).client_id, 'https://languid.ai/oauth/client-metadata.json')
 })
 
+test('with signing keys, a public service is a confidential client and publishes only the public halves', async () => {
+  const { execFileSync } = await import('node:child_process')
+  const { clientMetadata, oauthKeysFromEnv, atprotoProtocol } = await import('../src/oauth.ts')
+  const once = execFileSync(process.execPath, ['scripts/oauth-key.ts'], { input: '' }).toString()
+  const twice = execFileSync(process.execPath, ['scripts/oauth-key.ts'], { input: once }).toString()
+  const keys = oauthKeysFromEnv(twice)
+  assert.equal(keys.length, 2, 'a new key goes first; the old one stays for the sign-ins made with it')
+  assert.equal(keys[1].kid, oauthKeysFromEnv(once)[0].kid)
+  assert.deepEqual(oauthKeysFromEnv(''), [])
+  assert.throws(() => oauthKeysFromEnv('[{"kty":"EC"}]'))
+  const m = clientMetadata('https://languid.ai', false, true)
+  assert.equal(m.token_endpoint_auth_method, 'private_key_jwt')
+  assert.equal((m as { jwks_uri?: string }).jwks_uri, 'https://languid.ai/oauth/jwks.json')
+  assert.equal(clientMetadata('http://127.0.0.1:2590', true, true).token_endpoint_auth_method, 'none', 'a loopback client is always public')
+  assert.equal(clientMetadata('https://languid.ai', false).token_endpoint_auth_method, 'none')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-oauth-keys-'))
+  try {
+    const p = atprotoProtocol({ origin: 'https://languid.ai', loopback: false, dir, resolver: 'https://bsky.social', keys })
+    const jwks = p.jwks!().keys
+    assert.deepEqual(jwks.map((k) => k.kid), keys.map((k) => k.kid))
+    assert.ok(jwks.every((k) => k.d === undefined && k.crv === 'P-256'), 'no private part is published')
+    assert.equal((p.metadata() as { token_endpoint_auth_method: string }).token_endpoint_auth_method, 'private_key_jwt')
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('sign-in gives a session scoped to its owner', { skip: skipWithoutStack(up) }, async (t) => {
   process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-oauth-'))
   process.env.LANGUID_MAX_AGENTS_PER_OWNER = '1'
