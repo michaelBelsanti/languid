@@ -3755,7 +3755,7 @@ export function createService(opts: ServeOptions) {
       speed: job.speed,
       ...(done ? { text: r.text } : {}),
       ...(done && r.usage ? { usage: r.usage } : {}),
-      ...(costUsd !== undefined ? { chargedUsd: costUsd } : {}),
+      ...(costUsd !== undefined ? { chargedUsd: costUsd, chargedUsdMicros: Math.round(costUsd * 1_000_000) } : {}),
       ...(r.status === 'failed' || r.status === 'incomplete' ? { error: r.error ?? r.status } : {}),
     }
   }
@@ -3969,6 +3969,7 @@ export function createService(opts: ServeOptions) {
       stopReason: r.stopReason,
       usage: { inputTokens: u?.input ?? 0, cachedTokens: u?.cacheRead ?? 0, outputTokens: u?.output ?? 0 },
       chargedUsd: charged,
+      chargedUsdMicros: Math.round(charged * 1_000_000),
     }
   }
 

@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "procedure",
-      "description": "One model call, billed to the owner's credit at the provider's list price plus 5% (chargedUsd in the output, US dollars, when billed) and shown in usage under the agent. asap runs on Together and answers in the call. balanced and flex run on Sail Research, cost less, and return an id to poll with ai.languid.model.getCompletion. Prompts and answers aren't stored on the service. Owner only.",
+      "description": "One model call, billed to the owner's credit at the provider's list price plus 5% (chargedUsdMicros in the output, and chargedUsd in dollars, when billed) and shown in usage under the agent. asap runs on Together and answers in the call. balanced and flex run on Sail Research, cost less, and return an id to poll with ai.languid.model.getCompletion. Prompts and answers aren't stored on the service. Owner only.",
       "input": {
         "encoding": "application/json",
         "schema": {
@@ -79,6 +79,10 @@
         {
           "name": "InferenceFailed",
           "description": "502: the model call failed."
+        },
+        {
+          "name": "RateLimitExceeded",
+          "description": "429: too many calls at once (asap), too many balanced or flex calls still waiting, or too many requests; wait for one to finish, or for Retry-After when it's set."
         }
       ]
     },
@@ -153,7 +157,13 @@
           "ref": "#usage"
         },
         "error": {
-          "type": "string"
+          "type": "string",
+          "description": "With failed and incomplete: why the call didn't finish."
+        },
+        "chargedUsdMicros": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "What the call cost the owner, in millionths of a US dollar: the provider's list price plus 5%. With asap, always. With balanced and flex, only in the one answer that billed the ended call; the service also checks unbilled calls in the background, so it can bill first and no answer carries it. Shown in usage either way. The same answer has chargedUsd, the amount in dollars as a JSON number (lexicons have no type for fractions)."
         }
       }
     },
