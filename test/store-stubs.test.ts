@@ -212,3 +212,22 @@ test('a turn refuses a thread whose cut is past its latest summary (history it w
   store.summaries.length = 0
   assert.throws(() => store.compileMessages('t'), /hydrate\(\) first/)
 })
+
+test("when the history starts at a reply, the cut is the newest message that reply's context had; full and tail reads together leave no cut", async () => {
+  const { store } = fixture({ c: 8 })
+  const msgs = store.messages
+  // msgs[5] (a reply) answered with msgs[3] the newest in its context; msgs[4] came in meanwhile and sorts after it: live.
+  msgs[5].value.contextEnd = msgs[3].rkey
+  store.summaries.push({ uri: 'at://x/s/1', cid: 'c', rkey: '3s0001', value: { thread: 'c', firstKept: msgs[5].rkey, summary: 's', messageCount: 3, tokensBefore: 1, trigger: 'threshold', provider: 'p', model: 'm', createdAt: new Date(T0).toISOString() } } as never)
+  store.touchThread('c', T0 + 2 * HOUR)
+  store.stubIdle(HOUR, () => false, T0 + 2 * HOUR)
+  assert.deepEqual([...store.partlyStubbed()], [['c', msgs[3].rkey]])
+  assert.deepEqual(store.messages.map((m) => m.value.parts.length), [1, 1, 0, 1, 1, 1, 1, 1], 'msgs[3] and msgs[4] stay whole')
+  // Quiet; then a full and a tail read at once: the end state is all whole, no cut left behind.
+  store.stubIdle(HOUR, () => false, Date.now() + 2 * HOUR)
+  assert.deepEqual(store.stubbedThreads(), ['c'])
+  await Promise.all([store.hydrate('c'), store.hydrateTail('c')])
+  assert.deepEqual(store.stubbedThreads(), [])
+  assert.deepEqual([...store.partlyStubbed()], [])
+  assert.ok(store.messages.every((m) => m.value.parts.length === 1))
+})

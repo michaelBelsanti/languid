@@ -1811,7 +1811,8 @@ export function createService(opts: ServeOptions) {
     else {
       // A task does what the thread that started it asked: what the owner said there is the request.
       const asked = h.threads.find((t) => t.rkey === th)?.value.parent?.thread ?? th
-      await h.hydrateTail(asked)
+      // The owner's latest message may be older than the latest summary: read all of it.
+      await h.hydrate(asked)
       const latest = h.messages.findLast((m) => m.value.thread === asked && m.value.role === 'user' && m.value.author === owner)
       const request = latest ? latest.value.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n') : ''
       v = await autoApprove({ tool: call.tool, argumentsJson: call.argumentsJson, request })

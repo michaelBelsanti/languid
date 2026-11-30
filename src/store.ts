@@ -572,6 +572,19 @@ export class AgentStore {
     return this.stubbed.has(thread) || this.cutAt.has(thread)
   }
 
+  /**
+   * Where a thread's history can be cut: its latest summary's first kept message, or, when that is a
+   * reply, the newest message its context had (contextEnd). A user message newer than that but older
+   * than the reply sorts after the reply in transcript order (liveMessages), so it is live, not history.
+   */
+  private historyCut(thread: string): string | undefined {
+    const first = this.latestSummary(thread)?.value.firstKept
+    if (!first) return undefined
+    const m = this.messages.find((x) => x.rkey === first)
+    const end = m?.value.role === 'assistant' ? m.value.contextEnd : undefined
+    return end !== undefined && end < first ? end : first
+  }
+
   /** Whether a record is one of a partly stubbed thread's stubs: before its cut. */
   private beforeCut(collection: string, rec: Rec<{ thread: string; call?: string }>, cut: string): boolean {
     return (collection === NSID.toolResult ? (rec.value.call ?? rec.rkey) : rec.rkey) < cut
@@ -595,6 +608,9 @@ export class AgentStore {
    */
   async hydrateTail(thread: string): Promise<void> {
     this.touchThread(thread)
+    // A cut past where the history now starts would leave live records as stubs: read it all instead.
+    const cut = this.cutAt.get(thread)
+    if (cut !== undefined && cut > (this.historyCut(thread) ?? '')) return this.hydrate(thread)
     if (!this.stubbed.has(thread)) return
     await this.readOnce(`${thread}|tail`, () => this.readBodies(thread, 'tail'))
   }
@@ -680,7 +696,7 @@ export class AgentStore {
     const started = Date.now()
     const all = this.stubbed.has(thread)
     const oldCut = this.cutAt.get(thread)
-    const tailCut = level === 'tail' && all ? this.latestSummary(thread)?.value.firstKept : undefined
+    const tailCut = level === 'tail' && all ? this.historyCut(thread) : undefined
     // Which records are stubs now, and which of them this read brings back.
     const stub = (c: string, r: Rec<{ thread: string; call?: string }>) => all || (oldCut !== undefined && this.beforeCut(c, r, oldCut))
     const want = (c: string, r: Rec<{ thread: string; call?: string }>) => stub(c, r) && !(tailCut !== undefined && this.beforeCut(c, r, tailCut))
@@ -731,7 +747,8 @@ export class AgentStore {
     if (level === 'full') {
       this.stubbed.delete(thread)
       this.cutAt.delete(thread)
-    } else if (all) {
+    } else if (all && this.stubbed.has(thread)) {
+      // (A full read that finished meanwhile has made it all whole already: no cut then.)
       this.stubbed.delete(thread)
       if (tailCut !== undefined) this.cutAt.set(thread, tailCut)
     }
@@ -775,7 +792,7 @@ export class AgentStore {
         quiet.add(thread)
         continue
       }
-      const cut = this.latestSummary(thread)?.value.firstKept
+      const cut = this.historyCut(thread)
       if (cut && this.cutAt.get(thread) !== cut && at - (this.fullUsedAt.get(thread) ?? 0) >= idleMs) cuts.set(thread, cut)
     }
     if (!quiet.size && !cuts.size) return 0
@@ -836,14 +853,20 @@ export class AgentStore {
     const messages: Rec<Message>[] = []
     // The oldest message so far of each thread and role in a quiet thread: it keeps its head until an older one turns up.
     const heads = new Map<string, Rec<Message>>()
+    // Where each thread's history can be cut (historyCut): the summary's first kept message, or the
+    // newest message its context had when that is a reply. Pages come newest first, so the first kept
+    // message is seen before anything older than it.
+    const cuts = new Map<string, string>()
+    const cutOf = (thread: string) => cuts.get(thread) ?? this.latestSummary(thread)?.value.firstKept
     for (let cursor: string | undefined, first = true; first || cursor; first = false) {
       const page = await this.repo.page<Message>(NSID.message, cursor)
       for (const r of page.records) {
         const thread = r.value.thread
         if (!newest.has(thread)) newest.set(thread, Date.parse(r.value.createdAt) || 0)
         const rec = r as Rec<Message>
+        if (r.rkey === this.latestSummary(thread)?.value.firstKept && r.value.role === 'assistant' && r.value.contextEnd !== undefined && r.value.contextEnd < r.rkey) cuts.set(thread, r.value.contextEnd)
         // A thread in use keeps its history before its latest summary as stubs (hydrate reads it back).
-        const cut = whole.has(thread) ? undefined : this.latestSummary(thread)?.value.firstKept
+        const cut = whole.has(thread) ? undefined : cutOf(thread)
         const older = !quiet(thread) && cut !== undefined && r.rkey < cut
         if (quiet(thread) || older) {
           const key = `${thread}|${r.value.role}`
