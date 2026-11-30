@@ -4768,6 +4768,11 @@ export function createService(opts: ServeOptions) {
         // Signing keys make Languid a confidential client, whose sign-ins last far longer (oauth.ts oauthKeysFromEnv).
         keys: oauthKeysFromEnv(),
       })
+    if (!opts.oauth) {
+      // Which kind of OAuth client this is, by key ids only (never key material).
+      const kids = (protocol.jwks?.().keys ?? []).map((k) => String(k.kid))
+      log(kids.length ? `oauth: confidential client, signing keys ${kids.join(', ')}` : `oauth: public client${process.env.LANGUID_OAUTH_KEYS === undefined ? '' : ` (LANGUID_OAUTH_KEYS is set, ${process.env.LANGUID_OAUTH_KEYS.length} characters, but holds no keys)`}`)
+    }
     logins = new Logins({
       protocol,
       origin: where.origin,
