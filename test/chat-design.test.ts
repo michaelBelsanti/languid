@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ago, agentHead, agentNest, APP_NAV, appNav, chatPage, feedbackHtml, NAV_JS, NAV_NEST, settingsNav, settingsSidebar, type ChatView } from '../src/web.ts'
+import { ago, agentHead, agentNest, APP_NAV, appNav, chatPage, feedbackHtml, NAV_JS, NAV_NEST, settingsNav, settingsSidebar, STYLE_CSS, STYLE_HREF, type ChatView } from '../src/web.ts'
+
+/** A page as the browser styles it: the shared stylesheet it links (src/static-css.ts), in its place. */
+const styled = (body: unknown) => String(body).replace(`<link rel="stylesheet" href="${STYLE_HREF}">`, () => `<style>${STYLE_CSS}</style>`)
 
 const view: ChatView = {
   agent: 'scout', handle: 'scout.test', model: 'test/model', models: [],
@@ -8,7 +11,7 @@ const view: ChatView = {
 }
 
 test('feedback icons inherit theme-aware button colors without extra dimming', () => {
-  const html = String(chatPage(view).body)
+  const html = styled(chatPage(view).body)
   assert.match(html, /\.feedback>button\{[^}]*color:var\(--muted\)/)
   assert.match(html, /\.feedback svg\{[^}]*color:inherit;fill:none;stroke:currentColor/)
   assert.doesNotMatch(html, /#log>\.feedback\{[^}]*opacity:/)
@@ -16,7 +19,7 @@ test('feedback icons inherit theme-aware button colors without extra dimming', (
 })
 
 test('a new thread opens on one greeting: who the agent is, and nothing else', () => {
-  const html = String(chatPage({
+  const html = styled(chatPage({
     ...view, computers: [{ name: 'clipper', online: true }, { name: 'attic', online: false }], budget: { budgetUsd: 5, spentUsd: 1.5 },
   }).body)
   assert.match(html, /<section class="empty" aria-label="New thread"><h2>scout<\/h2><p class="handle">scout\.test<\/p><\/section>/)
@@ -37,7 +40,7 @@ test('a new thread opens on one greeting: who the agent is, and nothing else', (
 })
 
 test('an agent with a display name is called by it, with its handle under it', () => {
-  const html = String(chatPage({ ...view, displayName: 'Scout <3' }).body)
+  const html = styled(chatPage({ ...view, displayName: 'Scout <3' }).body)
   assert.match(html, /<h2>Scout &#60;3<\/h2><p class="handle">scout\.test<\/p>/)
   assert.match(html, /<span class="tb-sub" title="scout\.test">Scout &#60;3<\/span>/)
   assert.match(html, /placeholder="Message Scout &#60;3…"/)
@@ -45,13 +48,13 @@ test('an agent with a display name is called by it, with its handle under it', (
 })
 
 test('with no computer there is nothing to allow: no permissions pill, and no mention of one', () => {
-  const html = String(chatPage(view).body)
+  const html = styled(chatPage(view).body)
   assert.doesNotMatch(html, /id="approval"/)
   assert.doesNotMatch(html, /Allow all/)
 })
 
 test('with a computer, the composer has a permissions pill that starts at Ask first', () => {
-  const html = String(chatPage({ ...view, computers: [{ name: 'box', online: true }] }).body)
+  const html = styled(chatPage({ ...view, computers: [{ name: 'box', online: true }] }).body)
   assert.match(html, /<button type="button" role="menuitem" class="row" id="approval" [^>]*data-value="ask"[^>]*>.*?<b>Permissions<\/b><span>Ask first<\/span>/)
   assert.match(html, /<div class="menu" id="approval-menu" role="listbox" aria-label="Permissions" hidden>/)
   assert.match(html, /data-value="ask" data-label="Ask first" aria-selected="true"/)
@@ -59,7 +62,7 @@ test('with a computer, the composer has a permissions pill that starts at Ask fi
 })
 
 test('a thread with messages is named in the bar over the chat, with the agent and its details', () => {
-  const html = String(chatPage({ ...view, thread: 't', items: [{ role: 'user', text: 'hi', at: '2026-11-14T00:00:00Z' }] }).body)
+  const html = styled(chatPage({ ...view, thread: 't', items: [{ role: 'user', text: 'hi', at: '2026-11-14T00:00:00Z' }] }).body)
   assert.match(html, /<header class="thread-bar"><label[^>]+aria-label="Menu"[^>]*>[^]*?<\/label><div class="tb-main"><h1><button type="button" class="title-edit" data-thread="t"/)
   assert.match(html, /<span class="tb-sub" title="scout\.test">scout<\/span><\/div><a class="tb-feedback" href="\/feedback\?from=%2Fagents%2Fscout" data-feedback aria-haspopup="dialog" aria-expanded="false" title="Send feedback" aria-label="Send feedback"><svg/)
   assert.doesNotMatch(html, /class="tb-new"/)
@@ -67,7 +70,7 @@ test('a thread with messages is named in the bar over the chat, with the agent a
 })
 
 test('existing threads retain transcript, history links, and approval controls', () => {
-  const html = String(chatPage({
+  const html = styled(chatPage({
     ...view, agent: 'scout<&', thread: 'thread-1',
     threads: [{ rkey: 'thread-1', title: 'Hello', name: 'A <thought>', preview: 'A <thought>', updatedAt: '2026-11-14T00:00:00Z' }],
     items: [{ role: 'user', text: 'Keep this conversation', at: '2026-11-14T00:00:00Z' }],
@@ -89,7 +92,7 @@ test('existing threads retain transcript, history links, and approval controls',
 })
 
 test('a thread the owner named shows its name instead of its first message', () => {
-  const html = String(chatPage({
+  const html = styled(chatPage({
     ...view, thread: 'thread-1',
     threads: [{ rkey: 'thread-1', title: 'deploy script', name: 'deploy script', preview: 'fix the deploy script', updatedAt: '2026-11-14T00:00:00Z' }],
     items: [],
@@ -101,7 +104,7 @@ test('a thread the owner named shows its name instead of its first message', () 
 test('threads are listed in a panel on the left, newest first, with how long ago', () => {
   const now = Date.now()
   const iso = (msAgo: number) => new Date(now - msAgo).toISOString()
-  const html = String(chatPage({
+  const html = styled(chatPage({
     ...view, thread: 'b',
     threads: [
       { rkey: 'b', title: 'B', name: 'Second <one>', preview: 'Second <one>', updatedAt: iso(5 * 60_000) },
@@ -134,7 +137,7 @@ test('threads are listed in a panel on the left, newest first, with how long ago
   assert.match(panel, /<li><a href="\/agents\/scout\?thread=a"[^>]*><span class="t">Named by hand<\/span><time[^>]*>3h<\/time><\/a><button type="button" class="rename" data-thread="a"/)
   assert.ok(panel.indexOf('thread=b') < panel.indexOf('thread=a'))
   // A new thread marks the panel's New link as the page you're on.
-  assert.match(String(chatPage(view).body), /<a class="item new on" href="\/agents\/scout\?new" aria-current="page">/)
+  assert.match(styled(chatPage(view).body), /<a class="item new on" href="\/agents\/scout\?new" aria-current="page">/)
 })
 
 test('ago reads like a list, not a clock', () => {
@@ -152,7 +155,7 @@ test('a turn folds its work into one line; what comes after its last call is the
   const call = (id: string, intention: string, output?: string, isError?: boolean) =>
     ({ id, tool: 'grep', arguments: JSON.stringify({ pattern: 'x', call_intention: intention }), computer: 'box', output, isError })
   const at = '2026-11-14T00:00:00Z'
-  const html = String(chatPage({
+  const html = styled(chatPage({
     ...view, thread: 't',
     items: [
       { role: 'user', text: 'look around', at },
@@ -176,7 +179,7 @@ test('a turn folds its work into one line; what comes after its last call is the
 })
 
 test('a question about a call on a computer offers Always allow, and saved rules are listed under Permissions', () => {
-  const html = String(chatPage({
+  const html = styled(chatPage({
     ...view, computers: [{ name: 'box', online: true }], thread: 'thread-1',
     threads: [{ rkey: 'thread-1', title: 'Hi', name: 'Hi', preview: 'Hi', updatedAt: '2026-11-14T00:00:00Z' }],
     items: [{ role: 'user', text: 'hi', at: '2026-11-14T00:00:00Z' }],
@@ -190,7 +193,7 @@ test('a question about a call on a computer offers Always allow, and saved rules
 })
 
 test('the composer is a narrow pill: + leads it, Mic and Send end it, and it squares up when it grows', () => {
-  const html = String(chatPage({ ...view, voice: true }).body)
+  const html = styled(chatPage({ ...view, voice: true }).body)
   assert.match(html, /<div class="card" id="card"><div class="tray" id="tray" hidden><\/div><button type="button" class="plus" id="plus" aria-haspopup="menu" aria-expanded="false" aria-controls="plus-menu"[^>]*>[^]*?<\/button><input type="file" id="attach-file" accept="image\/png,image\/jpeg,image\/gif,image\/webp" multiple hidden><textarea/)
   // The bar holds only the mic, Send and Stop: the mic beside Send, and Stop in Send's place during a run.
   assert.match(html, /<div class="bar"><button type="button" id="mic" class="mic"[^]*?<button type="submit" class="send"[^]*?<button type="button" id="stop" class="send stop"[^]*?<\/button><\/div><\/div>/)
@@ -200,7 +203,7 @@ test('the composer is a narrow pill: + leads it, Mic and Send end it, and it squ
 })
 
 test('the + menu holds Add image and permissions; the model and computer sit in a line under the box', () => {
-  const html = String(chatPage({ ...view, computers: [{ name: 'box', online: true }] }).body)
+  const html = styled(chatPage({ ...view, computers: [{ name: 'box', online: true }] }).body)
   const plus = html.match(/<div class="menu plus-menu" id="plus-menu" role="menu"[^>]*hidden>([^]*?)<\/div><div class="ctx">([^]*?)<\/div><div class="menu" id="model-menu"/)
   assert.ok(plus, 'the + menu, then the line under the box, then the other menus')
   const rows = [...plus![1].matchAll(/<button type="button" role="menuitem" class="row" id="([a-z]+)"[^>]*>[^]*?<b>([^<]+)<\/b>/g)].map((m) => [m[1], m[2]])
@@ -208,7 +211,7 @@ test('the + menu holds Add image and permissions; the model and computer sit in 
   assert.deepEqual([...plus![2].matchAll(/<button type="button" class="ctx-btn" id="([a-z]+)"/g)].map((m) => m[1]), ['model', 'computer'])
   assert.doesNotMatch(html, /class="pill"/)
   // Without computers, the + menu is Add image alone and the line holds only the model.
-  const bare = String(chatPage({ ...view, computers: [] }).body)
+  const bare = styled(chatPage({ ...view, computers: [] }).body)
   assert.doesNotMatch(bare, /id="computer"|id="approval"/)
   assert.match(bare, /<div class="ctx"><button type="button" class="ctx-btn" id="model"/)
   assert.match(bare, /<b>Add image<\/b><\/button><\/div><div class="ctx">/)
@@ -217,12 +220,12 @@ test('the + menu holds Add image and permissions; the model and computer sit in 
 test('a reply row carries a copy button beside 👍/👎, outside the pill button rule', () => {
   const row = feedbackHtml('3abc')
   assert.match(row, /data-verdict="bad"[^]*<button type="button" data-copy aria-label="Copy reply" title="Copy"><svg /)
-  const html = String(chatPage(view).body)
+  const html = styled(chatPage(view).body)
   assert.match(html, /button:not\(\[class\]\):not\(\[data-verdict\]\):not\(\[data-copy\]\)/)
 })
 
 test('wide, the chat sits in the middle of the window and the sidebar stays at the left edge, as on every app page', () => {
-  const html = String(chatPage(view).body)
+  const html = styled(chatPage(view).body)
   assert.match(html, /body\.wide\{margin-left:calc\(16rem \+ max\(0rem,\(100% - 16rem - 43rem\)\/2\)\);padding-top:0\}/)
   assert.doesNotMatch(html, /body\.wide \.app-nav\.thread-panel\{left:/)
 })
@@ -230,7 +233,7 @@ test('wide, the chat sits in the middle of the window and the sidebar stays at t
 test('the sidebar is flat and keeps still: one row shape, no Agent heading, the threads alone scroll', () => {
   const now = Date.now()
   const threads = Array.from({ length: 120 }, (_, i) => ({ rkey: `t${i}`, title: '', name: `Thread ${i}`, preview: '', updatedAt: new Date(now - i * 60_000).toISOString() }))
-  const html = String(chatPage({ ...view, thread: 't3', threads }).body)
+  const html = styled(chatPage({ ...view, thread: 't3', threads }).body)
   const panel = html.slice(html.indexOf(NAV_NEST[0]), html.indexOf(NAV_NEST[1]))
   // Up to 100 threads in one list, no "N more" toggle, and a count of the rest.
   assert.doesNotMatch(panel, /more-threads|<details/)
@@ -302,18 +305,18 @@ test('an agent page has its name, handle and computers, and one tab rail over it
   assert.match(head, /^<div class="agent-head"><h1>Scout<\/h1><p class="meta">scout\.test · Works on clipper<\/p><\/div><nav class="tab-rail" aria-label="Agent pages">/)
   assert.deepEqual([...head.matchAll(/<a href="\/agents\/scout\/([a-z]+)"[^>]*>([^<]+)<\/a>/g)].map((m) => m[2]), ['Memory', 'Machines', 'Activity', 'Standards', 'Records', 'Settings'])
   assert.match(head, /<a href="\/agents\/scout\/machines" aria-current="page">Machines<\/a>/)
-  assert.match(String(chatPage(view).body), /\.tab-rail\{display:flex;[^}]*overflow-x:auto/)
+  assert.match(styled(chatPage(view).body), /\.tab-rail\{display:flex;[^}]*overflow-x:auto/)
 })
 
 test('the top bar and composer keep still: the chat page has no rubber-band overscroll to pull them off the edges', () => {
-  const html = String(chatPage(view).body)
+  const html = styled(chatPage(view).body)
   assert.match(html, /html,body\{overscroll-behavior:none\}/)
   assert.match(html, /\.thread-bar\{position:sticky;top:0/)
   assert.match(html, /form\.composer\{position:sticky;bottom:0/)
 })
 
 test('wide, the top bar has no line under it', () => {
-  const html = String(chatPage(view).body)
+  const html = styled(chatPage(view).body)
   assert.doesNotMatch(html, /\.thread-bar::after/)
   assert.match(html, /@media\(min-width:48rem\)\{body\.wide\{[^}]*\}html:has\(body\.wide\)\{overflow-x:clip\}\.thread-bar\{border-bottom:0\}\}/)
 })
@@ -324,13 +327,13 @@ test('the megaphone opens a feedback box that sends JSON and stays on the page',
   assert.match(NAV_JS, /'content-type': 'application\/json', accept: 'application\/json'/)
   assert.match(NAV_JS, /e\.key === 'Enter' && !e\.shiftKey/)
   assert.doesNotMatch(NAV_JS, /innerHTML/, 'all text goes in as text')
-  const html = String(chatPage(view).body)
+  const html = styled(chatPage(view).body)
   assert.match(html, /\.fb-pop\{position:fixed/)
   assert.match(html, /@media\(max-width:47\.99rem\)\{\.fb-pop\.sheet\{/)
 })
 
 test('the composer is an outlined field with nothing behind it, and a folded call is one muted line', () => {
-  const html = String(chatPage(view).body)
+  const html = styled(chatPage(view).body)
   assert.match(html, /form\.composer\{position:sticky;bottom:0;[^}]*background:var\(--bg\)\}/)
   assert.doesNotMatch(html, /linear-gradient\(to bottom,transparent,var\(--bg\)/)
   assert.match(html, /border:1px solid var\(--muted\);box-shadow:var\(--shadow\);transition:border-color \.12s ease-out\}/)

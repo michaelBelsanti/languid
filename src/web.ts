@@ -1174,7 +1174,7 @@ function headers(formAction = "'self'", script: boolean | 'only' = false, microp
   return {
     'content-type': 'text/html; charset=utf-8',
     'cache-control': 'no-store',
-    'content-security-policy': `default-src 'none'; style-src 'unsafe-inline'; img-src ${images}; font-src 'self'; manifest-src 'self'; form-action ${formAction}; base-uri 'none'; frame-ancestors 'none'${scripts}`,
+    'content-security-policy': `default-src 'none'; style-src 'self' 'unsafe-inline'; img-src ${images}; font-src 'self'; manifest-src 'self'; form-action ${formAction}; base-uri 'none'; frame-ancestors 'none'${scripts}`,
     // Not no-referrer: that makes browsers send "Origin: null" on forms, and the service checks Origin.
     'referrer-policy': 'same-origin',
     'x-content-type-options': 'nosniff',
@@ -1187,6 +1187,18 @@ function headers(formAction = "'self'", script: boolean | 'only' = false, microp
 }
 
 const DESCRIPTION = 'An AI agent for the Atmosphere: Bluesky and the other apps built on atproto.'
+
+/**
+ * The stylesheet every page shares, served as its own file (/static/app.<hash>.css, src/server.ts) so a browser
+ * fetches it once and keeps it: inlined, it was ~109 KB of every page. Its address carries a hash of its
+ * contents, so a change gets a new address and nobody keeps an old copy. A page's own CSS stays inline after it.
+ */
+export const STYLE_CSS = STYLE
+/** A stylesheet's address: a hash of its contents, so different CSS is never served from an address a browser cached. */
+export const styleHref = (css: string) => `/static/app.${crypto.createHash('sha256').update(css).digest('hex').slice(0, 10)}.css`
+export const STYLE_HREF = styleHref(STYLE)
+/** In the head, before any page's own <style>, so the cascade is as it was when they were one sheet. Render-blocking, so no flash. */
+const STYLE_LINK = `<link rel="stylesheet" href="${STYLE_HREF}">`
 
 const PRELOAD =
   (FRANKLIN_HREF ? `<link rel="preload" href="${FRANKLIN_HREF}" as="font" type="font/ttf" crossorigin>` : `<link rel="preload" href="${INTER_HREF}" as="font" type="font/woff2" crossorigin>`) +
@@ -2079,7 +2091,7 @@ export function page(
     `<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">` +
     `<title>${esc(title)}</title>${shareMeta(opts.share)}` +
     `<link rel="icon" href="${FAVICON_HREF}" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon.png"><link rel="manifest" href="/manifest.webmanifest">` +
-    `${PRELOAD}<style>${STYLE}</style>`
+    `${PRELOAD}${STYLE_LINK}`
   if (opts.app) {
     // The sidebar's agents and account are the signed-in owner's: the server fills APP_NAV in as it sends the page.
     const crumb = title.replace(/ · Languid$/, '') || 'Home'
@@ -2114,7 +2126,7 @@ export function page(
       `<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">` +
       `<title>${esc(title)}</title>${shareMeta(opts.share)}` +
       `<link rel="icon" href="${FAVICON_HREF}" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon.png"><link rel="manifest" href="/manifest.webmanifest">` +
-      `${PRELOAD}<style>${STYLE}${opts.style ?? ''}</style>${opts.wide || opts.bodyClass ? `<body class="${opts.wide ? 'wide' : esc(opts.bodyClass!)}">` : ''}` +
+      `${PRELOAD}${STYLE_LINK}${opts.style ? `<style>${opts.style}</style>` : ''}${opts.wide || opts.bodyClass ? `<body class="${opts.wide ? 'wide' : esc(opts.bodyClass!)}">` : ''}` +
       `<header><a class="mark" href="/">${LOGO}` +
       `<span><b>Languid</b><span class="path">${esc(opts.path ?? '/')}</span></span></a><nav>${opts.nav ?? NAV}</nav></header><hr>` +
       `<main>${main}</main>${opts.footer === false ? '' : '<footer>Languid · <a href="/">Home</a> · <a href="/docs">Docs</a></footer>'}</html>`,
@@ -2467,7 +2479,7 @@ export function aboutFlowPage(v: { step: AboutStep; state: AboutState; agent: st
   const head =
     `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">` +
     `<title>Getting to know you · Languid</title><meta name="description" content="${esc(DESCRIPTION)}">` +
-    `<link rel="icon" href="${FAVICON_HREF}" type="image/svg+xml">${PRELOAD}<style>${STYLE}${WELCOME_STYLE}${ABOUT_STYLE}</style><body class="welcome">`
+    `<link rel="icon" href="${FAVICON_HREF}" type="image/svg+xml">${PRELOAD}${STYLE_LINK}<style>${WELCOME_STYLE}${ABOUT_STYLE}</style><body class="welcome">`
   return { status: v.error ? 400 : 200, headers: headers(), body: head + top + `<main class="ab">${body}</main></html>` }
 }
 
@@ -2787,7 +2799,7 @@ export function welcomePage(v: {
 const welcomeHead = () =>
   `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">` +
   `<title>Welcome · Languid</title><meta name="description" content="${esc(DESCRIPTION)}">` +
-  `<link rel="icon" href="${FAVICON_HREF}" type="image/svg+xml">${PRELOAD}<style>${STYLE}${WELCOME_STYLE}</style><body class="welcome">`
+  `<link rel="icon" href="${FAVICON_HREF}" type="image/svg+xml">${PRELOAD}${STYLE_LINK}<style>${WELCOME_STYLE}</style><body class="welcome">`
 
 /**
  * The welcome page while the first agent is made: the service sends this at once, makes the agent,

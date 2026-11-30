@@ -86,6 +86,7 @@ import type { McpFetch, McpTool as RemoteTool } from './mcp-client.ts'
 import { LATEST_NEWS, NEWS_COOKIE, NEWS_PATH, newsPage, newsUnread } from './news-page.ts'
 import { recordUsage, runSource, withSource } from './usage.ts'
 import { requestMemo, serverTiming, timeRequest } from './request-timing.ts'
+import { STYLE_PATH, styleResponse } from './static-css.ts'
 import { applyStripeEvent, isActive, PLANS, stripeConfig, stripeWebhookSigner, subscriptionEventOwner, type BillingEntry } from './billing.ts'
 import { POLL_MS, RemoteSteps, spawnModalStepWorker, workerAuthorized } from './remote-steps.ts'
 import { INCLUDED_HOURS, ModalSandboxes, modalConfigured, SANDBOX_COMPUTER, type SandboxProvider } from './sandboxes.ts'
@@ -9601,6 +9602,12 @@ export function createService(opts: ServeOptions) {
     if (url.pathname === '/icon.png' && (req.method === 'GET' || req.method === 'HEAD')) {
       res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400', 'x-content-type-options': 'nosniff' })
       return res.end(req.method === 'HEAD' ? undefined : APP_ICON)
+    }
+    // The stylesheet every page links (src/static-css.ts): at an address that carries its hash, cached for good.
+    if (STYLE_PATH.test(url.pathname) && (req.method === 'GET' || req.method === 'HEAD')) {
+      const css = await styleResponse(url.pathname, req.headers['accept-encoding'])
+      res.writeHead(200, css.headers)
+      return res.end(req.method === 'HEAD' ? undefined : css.body)
     }
     // The page font. Its URL carries a hash of the file, so it can be cached for good.
     const font = Object.hasOwn(FONT_FILES, url.pathname) ? FONT_FILES[url.pathname] : undefined

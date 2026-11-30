@@ -2,7 +2,7 @@
 
 The design system for Languid's interface and copy. Read it before you change anything a person sees: a page, a control, an icon, a sentence of UI or docs copy.
 
-The tokens live in `src/web.ts` (`SCALE`, `TOKENS_LIGHT`, `TOKENS_DARK`, `FOOT_AND_SHELL`). Every page shares them; use the variables, never raw values. The visual reference with live components is [design-system.html](design-system.html) (open it in a browser; also published as the [Foot and shell artifact](https://claude.ai/artifact/PtrhkQKbnw2vQnkG6AkrFd)). Where it and the code differ, this page says which one wins.
+The tokens live in `src/web.ts` (`SCALE`, `TOKENS_LIGHT`, `TOKENS_DARK`, `FOOT_AND_SHELL`). Every page shares them, in one stylesheet (`STYLE`) that pages link from `/static/app.<hash>.css` rather than inline (`src/static-css.ts`); a page's own CSS goes inline after it; use the variables, never raw values. The visual reference with live components is [design-system.html](design-system.html) (open it in a browser; also published as the [Foot and shell artifact](https://claude.ai/artifact/PtrhkQKbnw2vQnkG6AkrFd)). Where it and the code differ, this page says which one wins.
 
 ## Four rules
 
