@@ -17,7 +17,7 @@ import { clampThinkingLevel, createInitialSystemMessage, normalizeContext, PI_AT
 import { MANAGED_MARKUP } from './owners.ts'
 import { REMOTE_OK } from './remote-steps.ts'
 import { advance, directLane, StepError, type Lane } from './step.ts'
-import { explainToolError, FailureTally, invalidFields, REPEAT_STOP, REPEAT_WARN, repeatWarning, ToolLoopError, type FailureKind, type ToolFailure, type ToolLoop } from './tool-failures.ts'
+import { errorCause, explainToolError, FailureTally, invalidFields, REPEAT_STOP, REPEAT_WARN, repeatWarning, ToolLoopError, type FailureKind, type ToolFailure, type ToolLoop } from './tool-failures.ts'
 import type { Session } from './atproto/xrpc.ts'
 import {
   cachedSummaryPrompt,
@@ -813,7 +813,8 @@ export class ThreadTurn {
         const n = this.failed.note(r.toolName, true, text)
         const k = kinds.get(r.toolCallId) ?? { kind: 'error' as const }
         const model = this.lastAssistant
-        this.h.onToolFailed?.({ thread: this.thread, tool: r.toolName, ...k, repeat: n, provider: model?.provider, model: model?.model })
+        const cause = k.kind === 'error' ? errorCause(text) : undefined
+        this.h.onToolFailed?.({ thread: this.thread, tool: r.toolName, ...k, ...(cause ? { cause } : {}), repeat: n, provider: model?.provider, model: model?.model })
         if (n >= REPEAT_STOP && !this.loop && k.kind !== 'aborted') this.loop = new ToolLoopError({ tool: r.toolName, count: n, error: text })
         else if (n >= REPEAT_WARN && k.kind !== 'aborted') r = { ...r, content: [...(r.content ?? []), { type: 'text', text: repeatWarning(r.toolName, n) }] } as ToolResultMessage
       } else this.failed.note(r.toolName, false)

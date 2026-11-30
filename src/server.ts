@@ -1211,7 +1211,7 @@ export function createService(opts: ServeOptions) {
         // Failed tool calls: tool, kind and rejected argument names only, never arguments or results.
         st.onToolFailed = (e) => {
           const fields = e.fields?.length ? ` (${e.fields.join(', ')})` : ''
-          ops.event({ level: 'info', kind: 'tool', subject: entry.name, message: `${e.tool} failed: ${e.kind}${fields}${e.repeat > 1 ? `, ${e.repeat} in a row` : ''} on ${e.provider ?? '?'}/${e.model ?? '?'}` })
+          ops.event({ level: 'info', kind: 'tool', subject: entry.name, message: `${e.tool} failed: ${e.kind}${e.cause ? ` (${e.cause})` : ''}${fields}${e.repeat > 1 ? `, ${e.repeat} in a row` : ''} on ${e.provider ?? '?'}/${e.model ?? '?'}` })
         }
         st.onToolLoop = (e) => {
           const message = `run stopped: ${e.tool} failed ${e.count} times in a row the same way on ${e.provider ?? '?'}/${e.model ?? '?'}`

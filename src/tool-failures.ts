@@ -18,8 +18,29 @@ export interface ToolFailure {
   /** How many times in a row this call failed this way in the run. */
   repeat: number
   fields?: string[]
+  /** What broke, as a fixed word (errorCause), for an `error`: never the error's own text. */
+  cause?: string
   provider?: string
   model?: string
+}
+
+/**
+ * A failed call's error as one fixed word for ops, so /admin/logs?kind=tool says why without carrying
+ * the error's text (which can quote paths, URLs or output): an HTTP status, or timeout, network,
+ * not-found, denied, rate-limited, too-large; undefined when nothing fits.
+ */
+export function errorCause(error: string): string | undefined {
+  const e = errorHead(error).slice(0, 2000)
+  if (/\b429\b|rate.?limit|too many requests/i.test(e)) return 'rate-limited'
+  if (/timed? ?out|timeout|deadline exceeded/i.test(e)) return 'timeout'
+  if (/ENOTFOUND|ECONNREFUSED|ECONNRESET|EAI_AGAIN|ETIMEDOUT|socket hang up|fetch failed|network error/i.test(e)) return 'network'
+  const status = /\b(?:HTTP|status(?: code)?|error)[ :]*\(?([45]\d\d)\b|\(([45]\d\d)\)|^([45]\d\d)\b/i.exec(e)
+  if (status) return `http-${status[1] ?? status[2] ?? status[3]}`
+  if (/too large|too long|exceeds? (the )?(max|limit)|payload/i.test(e)) return 'too-large'
+  if (/not found|no such file|ENOENT|does not exist|unknown (record|thread|agent)/i.test(e)) return 'not-found'
+  if (/permission|denied|forbidden|unauthori[sz]ed|EACCES|not allowed/i.test(e)) return 'denied'
+  if (/exit(ed)? (with )?code [1-9]|exit status [1-9]/i.test(e)) return 'nonzero-exit'
+  return undefined
 }
 
 /** A run stopped because one call kept failing the same way. */

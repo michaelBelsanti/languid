@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { explainToolError, FailureTally, invalidFields, loopStopText, REPEAT_STOP, REPEAT_WARN, repeatWarning } from '../src/tool-failures.ts'
+import { errorCause, explainToolError, FailureTally, invalidFields, loopStopText, REPEAT_STOP, REPEAT_WARN, repeatWarning } from '../src/tool-failures.ts'
 import { threadToolSpecs } from '../src/tools.ts'
 
 const VALIDATION = 'Validation failed for tool "send_message":\n  - to: missing\n\nReceived arguments:\n{\n  "text": "a private reply"\n}'
@@ -52,4 +52,18 @@ test('the chat folds calls that failed the same way in a row into one line', asy
     call('e', 'send_message', 'Tool send_message not found'),
   ])
   assert.deepEqual(runs.map((r) => r.map((c) => c.id)), [['a'], ['b', 'c', 'd'], ['e']])
+})
+
+test('a failed call tells ops why in one fixed word, never its text', () => {
+  assert.equal(errorCause('The operation was aborted due to timeout'), 'timeout')
+  assert.equal(errorCause('fetch failed: getaddrinfo ENOTFOUND example.invalid'), 'network')
+  assert.equal(errorCause('XRPC error (403): Forbidden'), 'http-403')
+  assert.equal(errorCause('status 502 from https://example.com/a/b'), 'http-502')
+  assert.equal(errorCause('rate limited, try later'), 'rate-limited')
+  assert.equal(errorCause('ENOENT: no such file or directory, open /home/x/secret.txt'), 'not-found')
+  assert.equal(errorCause('permission denied'), 'denied')
+  assert.equal(errorCause('command exited with code 2'), 'nonzero-exit')
+  assert.equal(errorCause('the model said something odd'), undefined)
+  // Arguments pi-ai quotes after a validation error are the model's content: never read.
+  assert.equal(errorCause('Validation failed\n  Received arguments: {"q":"timeout 404"}'), undefined)
 })
