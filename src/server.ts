@@ -5496,8 +5496,10 @@ export function createService(opts: ServeOptions) {
     const display = (form.get('name') ?? '').replace(/\s+/g, ' ').trim().slice(0, 64)
     const name = handleFromName(form.get('handle') || display)
     const prompt = firstJobPrompt(job, task)
-    const back = (message: string) => {
+    const back = (message: string, failure?: string) => {
       const shown = message.slice(0, 200)
+      // A Start the form turned back is a failed first agent too, so the funnel and /admin/signups show it.
+      if (failure) funnelStep('first-agent-failed', who.did, { detail: failure, when: until('first-agent') })
       issueNotice(who.did, '/', 'error', shown)
       return `/?${new URLSearchParams({ job, ...(task ? { task } : {}), ...(display ? { name: display } : {}), ...(name ? { handle: name } : {}), error: shown })}`
     }
@@ -5505,11 +5507,11 @@ export function createService(opts: ServeOptions) {
       seeOther(res, location)
     }
     if (reads.agentNamesOf(who.did).length || !prompt) return redirect('/')
-    if (!display) return redirect(back('Give your agent a name.'))
-    if (!handleShapeOk(name)) return redirect(back('A handle uses lowercase letters, numbers and single dashes, starting with a letter.'))
+    if (!display) return redirect(back('Give your agent a name.', 'form: no name'))
+    if (!handleShapeOk(name)) return redirect(back('A handle uses lowercase letters, numbers and single dashes, starting with a letter.', 'form: handle shape'))
     if (!handleFree(reads.view(), name)) {
       const near = freeHandleNear(reads.view(), name)
-      return redirect(back(`The handle ${name} is taken.${near ? ` Try ${near}.` : ''}`))
+      return redirect(back(`The handle ${name} is taken.${near ? ` Try ${near}.` : ''}`, 'form: handle taken'))
     }
     res.writeHead(200, wakingHeaders())
     res.write(wakingStart(display))
@@ -9825,7 +9827,10 @@ export function createService(opts: ServeOptions) {
       if (!who) {
         return seeOther(res, '/')
       }
-      if (!logins.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
+      if (!logins.sameOrigin(req.headers.origin)) {
+        if (!reads.agentNamesOf(who.did).length) funnelStep('first-agent-failed', who.did, { detail: 'form: not from this origin', when: until('first-agent') })
+        return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
+      }
       const form = new URLSearchParams(await readText(req, MAX_BODY.register))
       const job = form.get('job')
       if (isFirstJob(job)) return firstAgentRequest(who, form, job, res)
