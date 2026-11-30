@@ -51,7 +51,7 @@ The runner on each of your [computers](computers.md) can start MCP servers there
 }
 ```
 
-Or manage the file with the [`languid mcp` commands](commands.md#manage-mcp-servers-on-a-computer):
+Or manage the file with the [`languid mcp` commands](commands.md#run-mcp-servers-on-this-computer):
 
 ```sh
 languid mcp add notes -- npx -y @modelcontextprotocol/server-filesystem ~/notes

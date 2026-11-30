@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 159, date: '2026-11-30', title: 'Every languid command, in one place', body: 'Commands now lists every languid command an owner uses, with its flags: scheduled prompts (languid wakeups), error reports (languid errors), join codes for many computers, languid models and more. Commands for running your own Languid server have their own page, Server commands.', href: '/docs/commands' },
   { n: 158, date: '2026-11-30', title: 'Model API answers say the cost in whole numbers', body: 'An answer from ai.languid.model.complete or getCompletion that charged you now has chargedUsdMicros, what you paid in millionths of a dollar, next to chargedUsd in dollars. Both are in the published lexicon now, with the 429 RateLimitExceeded error you get when too many requests are running or waiting at once.', href: '/docs/model-api#get-an-answer-later-for-less' },
   { n: 157, date: '2026-11-30', title: 'Online computers get a tag', body: 'On Computers, a computer that’s online now shows an Online tag, matching the Offline one. On a phone, the dots between facts on Model connections and in the Inbox no longer hang at the end of a line.', href: '/computers' },
   { n: 156, date: '2026-11-30', title: 'Faster pages', body: 'Pages open faster, most of all for agents with long histories: What’s new, your agent’s chat and your agent’s Settings do much less work each time they load, and Settings makes fewer requests for your agent’s records.', href: '/docs/agents#use-the-browser-chat' },

@@ -1,12 +1,23 @@
 # Commands
 
-Every `languid` command an owner uses. `languid --help` lists them all, including the self-hosting commands `init` and `serve`, and `languid help <command>` shows one. `languid admin --help` lists the commands for whoever runs a Languid server.
+Every `languid` command an owner uses, from a terminal on your own computer. `languid --help` lists them, and `languid help <command>` shows one. Commands for running your own Languid server are on [Server commands](server-commands.md).
+
+## Sign in and switch accounts
+
+| command | what it does |
+|---|---|
+| `@LOGIN@` | Sign in this terminal. It opens your browser. `--url <address>` signs in to another Languid, such as your own |
+| `languid whoami` | Who you're signed in as, and your agents |
+| `languid logout [handle]` | Sign out. Without a handle, the account you're using now |
+| `languid account list` | Every account signed in on this computer. `*` marks the one in use |
+| `languid account use [handle]` | Switch to another signed-in account. Without a handle, it asks which |
+| `languid --as <handle> <command>` | Run one command as another signed-in account, without switching |
 
 ## Update Languid
 
 | command | what it does |
 |---|---|
-| `languid --version` | Show this installation's client release |
+| `languid --version` | Show this installation's client release. `-v` does the same |
 | `languid update --check` | Check for a newer stable release, changing nothing |
 | `languid update` | Install the newer stable release and restart this computer's runners |
 
@@ -20,17 +31,20 @@ See [Agents and memory](agents.md#use-the-browser-chat) and [Threads](agents.md#
 
 | command | what it does |
 |---|---|
-| `languid` | Open the agent you used last, or make your first one |
-| `languid chat <agent>` | Open an agent in pi, in the folder you're in |
-| `languid chat <agent> --computer <name>` | The same, with tools running on another [computer](computers.md) |
-| `languid run <agent> <prompt>` | Run one prompt without pi and print the reply, in a new thread |
-| `languid run <agent> -c <prompt>` | The same, continuing the latest thread |
-| `languid run <agent> --auto <prompt>` | The same, with [Auto](computers.md#let-a-model-approve-safe-actions-auto) approving safe actions. The rest wait in your [Inbox](/inbox) |
+| `languid` | Open the agent you used last, or sign in and make your first one |
+| `languid chat [agent]` | Open an agent in pi, the terminal chat, in the folder you're in. Without a name, the agent you used last |
+| `languid chat <agent> --computer <name>` | The same, with commands and file changes on another [computer](computers.md) |
+| `languid run <agent> <prompt>` | Send one message without pi and print the reply, in a new thread |
 
-- `languid run` reads stdin when you give no prompt: `languid run scout -c <<< "and the tests?"`
-- `languid run` can't stop to ask you, so commands (`bash`) and file changes (`edit`, `write`) don't run unless you add `--yes` or `--auto`. `--yes` never approves using an outside service that needs your OK.
-- Anything after the agent's name in `languid chat` goes to pi: `languid chat scout -c` continues the last pi session in this folder.
-- When pi asks for your OK, pick **Allow once**, **Always allow** (outside services) or **Deny** in pi, or answer in your [Inbox](/inbox). Closing pi cancels them.
+`languid run` flags:
+
+- `-c` continues the latest thread; `--thread <id>` continues a chosen one.
+- `--computer <name>` runs commands on another computer.
+- `--yes` lets commands (`bash`) and file changes (`edit`, `write`) run. `languid run` can't stop to ask you, so without `--yes` or `--auto` they don't run. `--yes` never approves an outside service that needs your OK.
+- `--auto` lets [Auto](computers.md#let-a-model-approve-safe-actions-auto) approve safe actions. The rest wait in your [Inbox](/inbox).
+- With no prompt, `languid run` reads it from stdin: `languid run scout -c <<< "and the tests?"`
+
+Anything after the agent's name in `languid chat` goes to pi: `languid chat scout -c` continues the last pi session in this folder. When pi asks for your OK, pick **Allow once**, **Always allow** (outside services) or **Deny** in pi, or answer in your [Inbox](/inbox). Closing pi cancels them.
 
 ## Manage agents
 
@@ -42,11 +56,26 @@ See [Make an agent](agents.md#make-an-agent), [Models](models.md) and [App passw
 | `languid agent list` | Your agents, with their handles and models |
 | `languid agent model <agent>` | Show the agent's model |
 | `languid agent model <agent> <provider/id>` | Change the agent's model |
-| `languid agent app-password list <agent>` | List the agent's app passwords, with creation dates |
-| `languid agent app-password create <agent> <name>` | Create an app password and print it once (in your own terminal) |
+| `languid models [filter]` | List the model IDs this copy of `languid` knows, as `provider/id`. A filter keeps the IDs that contain it |
+| `languid agent app-password list <agent>` | List the agent's app passwords, with the dates you made them |
+| `languid agent app-password create <agent> <name>` | Make an app password and print it once, in your own terminal |
 | `languid agent app-password revoke <agent> <name>` | [Revoke an app password](app-passwords.md#review-or-revoke-a-password) |
-| `languid agent export <agent>` | Every thread as an [ATIF trajectory](trajectories.md), one per line |
-| `languid thread export <agent> <thread>` | One thread as an [ATIF trajectory](trajectories.md), its tasks inside |
+| `languid agent export <agent>` | Print every thread as an [ATIF trajectory](trajectories.md), one per line |
+| `languid thread export <agent> <thread>` | Print one thread as an [ATIF trajectory](trajectories.md), its tasks inside |
+
+## Schedule prompts and job reviews
+
+These commands make [Machines](machines.md) that can't run commands or use tools: your agent reads the prompt and answers. Change or remove them on the agent's **Machines** tab too.
+
+| command | what it does |
+|---|---|
+| `languid wakeups add <agent> --at <time> <prompt>` | Run a prompt once at `<time>`, a date and time such as `2026-12-01T09:00:00Z`. `--every <seconds>` repeats it |
+| `languid wakeups list <agent>` | The agent's schedules, Machines and their runs, as JSON |
+| `languid wakeups disable <agent> <id>` | Stop a schedule from running. `enable` turns it back on |
+| `languid wakeups delete <agent> <id>` | Delete a schedule |
+| `languid wakeups jobs <agent> on` | Have your agent look over each finished background job and tell you what needs you. `off` stops it |
+
+A schedule's `<id>` is its `rkey` in `languid wakeups list`.
 
 ## Set what runs without asking
 
@@ -54,59 +83,73 @@ The same rules as [Settings → Computers](/agent/settings?tab=computers#rules).
 
 | command | what it does |
 |---|---|
-| `languid permissions <agent>` | Show every rule |
+| `languid permissions <agent>` | Show every rule. `--json` prints them as JSON |
 | `languid permissions tool <agent> <computer> bash\|edit\|write ask\|allow\|deny` | Make a tool ask first, run without asking, or never run |
-| `languid permissions command <agent> <computer> allow\|deny\|remove <command…>` | Allow or deny a bash command by its first words |
+| `languid permissions command <agent> <computer> allow\|deny\|remove <command…>` | Allow or deny a bash command by its first words, or remove that rule |
 | `languid permissions reset <agent> <computer>` | Ask before every `bash`, `edit` and `write` there again |
 | `languid permissions service <agent> <service>` | Approve an outside service (such as `api.delve.town`) so your agent can use it signed in. Add `--ask` or `--remove` |
-| `languid permissions write <agent> <collection>` | Let scripts write one kind of data. Add `--rkey`, `--repo`, `--ask` or `--remove` |
-| `languid permissions policy <agent> [file\|-] [--default]` | Print, replace or reset the full script rules as JSON |
+| `languid permissions write <agent> <collection>` | Let scripts write one kind of data. Add `--rkey`, `--repo self\|network`, `--ask` or `--remove` |
+| `languid permissions policy <agent> [file\|-]` | Print the full script rules as JSON, or replace them from a file or stdin (`-`). `--default` puts back the default rules |
 
-## Manage computers
+## Connect this and other computers
 
-See [Computers](computers.md), or manage them on [Computers](/computers).
+See [Computers](computers.md), or manage them on [Computers](/computers). The runner is the small program that lets your agents use a computer.
 
 | command | what it does |
 |---|---|
-| `languid computer setup` | Let your agents use this computer, starting its runner now and at login |
+| `languid computer setup` | Let your agents use this computer, starting its runner now and at login. Add `--name <name>`, `--agent <a,b>`, or `--yes` to skip the question |
 | `languid computer list` | Your computers, and whether each is connected |
-| `languid computer attach <name> --agent <a,b>` | Let agents use a computer you've already set up |
-| `languid computer remove <name>` | Remove a computer and revoke its runner |
+| `languid computer attach <name> --agent <a,b>` | Let more agents use a computer you've already connected |
+| `languid computer remove <name>` | Remove a computer from every agent and stop its runner working |
+| `languid computer invite` | Print a command that connects one more computer within 15 minutes. `--agent <a,b>` picks agents; `--ttl` sets the time limit in minutes (`30`), hours (`12h`) or days (`7d`), up to `30d` |
+| `languid computer invite --uses <n\|unlimited>` | Make a [join code for many computers](computers.md#connect-many-computers-with-one-code). `--label key=value`, repeated, labels each computer |
+| `languid computer tokens` | Your join codes for many computers. `--json` prints them as JSON |
+| `languid computer tokens revoke <id>` | [Stop a join code working](computers.md#revoke-a-join-code). Computers that joined keep working |
+| `languid computer join <address> [code]` | On a new computer: connect it with a code from `invite`, or from `LANGUID_JOIN_CODE`. Add `--name <name>` or `--yes` |
 | `languid computer run` | Start this computer's runner by hand |
+| `languid computer service` | On Linux with systemd: keep a joined computer's runner going in the background and at boot |
+| `languid computer tray` | Show the snail icon in the tray, on a Linux desktop or Windows |
 
-## Manage MCP servers on a computer
+On a Linux server, `join` keeps the runner going in the background and at boot ([which user it runs as](computers.md#which-user-the-runner-runs-as-on-a-linux-server)). `--foreground` keeps it in this terminal.
+
+## Run MCP servers on this computer
 
 See [MCP tools](tools.md). Turn on their tools in [Settings → Tools](/agent/settings?tab=tools#mcp-local).
 
 | command | what it does |
 |---|---|
-| `languid mcp add <name> -- <command…>` | Add an MCP server this computer starts for your agents, or its URL on this computer or your tailnet |
-| `languid mcp list` | The servers in `~/.languid/mcp.json` |
+| `languid mcp add <name> -- <command…>` | Add an MCP server this computer starts for your agents. Give a URL after `--` for a server on this computer or your tailnet |
+| `languid mcp list` | The servers in `~/.languid/mcp.json`. `--json` prints them as JSON |
 | `languid mcp remove <name>` | Stop offering a server |
-| `languid mcp import [--yes]` | Copy servers from Claude Desktop, Claude Code, Cursor and VS Code, after you say yes |
+| `languid mcp import` | Copy servers from Claude Desktop, Claude Code, Cursor and VS Code, after you say yes. `--yes` skips the question |
 
-## Sign in and connect accounts
+## Connect model accounts
+
+See [Connect an account from a terminal](models.md#connect-an-account-from-a-terminal).
 
 | command | what it does |
 |---|---|
-| `@LOGIN@` | Sign in this terminal |
-| `languid whoami` | Who you're signed in as, and your agents |
-| `languid logout` | Sign out |
-| `languid account list` | Every account signed in on this computer |
-| `languid account use <handle>` | Switch to another signed-in account |
-| `languid --as <handle> <command>` | Run one command as another account, without switching |
-| `languid connect` | Your [model connections](models.md#connect-an-account-from-a-terminal): ChatGPT, Grok, Claude, OpenRouter |
-| `languid connect <chatgpt\|grok\|claude\|openrouter>` | Connect one: a code for ChatGPT and Grok, an API key for Claude and OpenRouter |
-| `languid disconnect <name>` | Disconnect one |
-| `languid connect server <name> --url <address>` | Add [your own model server](models.md#connect-your-own-model-server), or change a saved one by its name. Add `--models a,b`, `--bearer`, `--context N`, `--max-tokens N`, `--thinking` or `--images` as needed |
+| `languid connect` | Your model connections: ChatGPT, Grok, Claude, OpenRouter and your own servers |
+| `languid connect <chatgpt\|grok\|claude\|openrouter>` | Connect one: a code to approve for ChatGPT and Grok, an API key for Claude and OpenRouter (typed, or piped in) |
+| `languid disconnect <chatgpt\|grok\|claude\|openrouter>` | Disconnect one |
+| `languid connect server <name> --url <address>` | Add [your own model server](models.md#connect-your-own-model-server). Languid sends it a test message first |
+| `languid connect server <name>` | Change a server you've saved |
 | `languid disconnect server <name>` | Remove one of your own servers |
 
-## Report a problem
+`connect server` flags: `--models a,b`, `--context <tokens>`, `--max-tokens <tokens>`, `--thinking`, `--images`, and `--bearer` to send the key in an `Authorization: Bearer` header (`--x-api-key` switches back). When changing a server, `--no-thinking` and `--no-images` turn those off, and `--new-key` asks for a new key.
+
+## Share error reports and report a problem
 
 | command | what it does |
 |---|---|
-| `languid report ["what went wrong"]` | Send Languid a problem report from this computer |
-| `languid report --logs` | The same, with this computer's Languid logs if you say yes |
+| `languid errors [agent]` | Your agent's error reports, and whether you share them with Languid's maintainer. `--json` prints them as JSON |
+| `languid errors share <agent>` | Share your agent's error reports so they can be fixed. Messages and memory stay private |
+| `languid errors stop <agent>` | Stop sharing them |
+| `languid errors clear <agent>` | Delete your agent's error reports |
+| `languid report ["what went wrong"]` | Send Languid a problem report from this computer. It asks whether to add this computer's Languid logs |
+| `languid report --logs` | The same, adding the logs without asking |
+
+See [what Languid's error reports contain](computers.md#what-languids-error-reports-contain).
 
 ## Commands inside pi
 

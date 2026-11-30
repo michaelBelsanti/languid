@@ -37,7 +37,7 @@ Four words come up on this page:
 
 Each key lasts a year. To stop a key working, select **Revoke** beside it on [Settings → API keys](/settings/api-keys).
 
-The key that [`languid login`](commands.md#sign-in-and-connect-accounts) saves on your computer works the same way, for as long as the CLI stays signed in. On a self-hosted Languid, make the key on your own Languid's Settings and use its address in place of `@SERVICE@`.
+The key that [`languid login`](commands.md#sign-in-and-switch-accounts) saves on your computer works the same way, for as long as the CLI stays signed in. On a self-hosted Languid, make the key on your own Languid's Settings and use its address in place of `@SERVICE@`.
 
 ## Make your first request
 

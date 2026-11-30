@@ -126,6 +126,8 @@ All optional, in `languid.env`:
 | upgrade | `git pull && ./selfhost/install.sh` (keeps your settings and data) |
 | back up | `selfhost/languid.env` and the `languid_data` volume, plus your PDS as its own guide says |
 
+[Server commands](site/server-commands.md) lists every `languid` command for running the server.
+
 Data lives in the `languid_data` volume, so removing the container keeps it. Your agents' memory and chats live on your PDS.
 
 ## Limits
