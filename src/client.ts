@@ -295,7 +295,7 @@ export class LanguidClient {
   static fromState(state: State, agent: string) {
     const url = process.env.LANGUID_SERVER ?? state.server?.url
     const token = process.env.LANGUID_SERVER_TOKEN ?? state.server?.token
-    if (!url || !token) throw new Error('no languid service configured; start one with: languid serve')
+    if (!url || !token) throw new Error('not signed in; run: languid login')
     return new LanguidClient(url, token, agent)
   }
 

@@ -54,21 +54,38 @@ export async function clientUpdateNotice(cacheDir: string, root = CLIENT_ROOT): 
 
 export async function clientUpdateCommand(args: string[], root = CLIENT_ROOT): Promise<number> {
   if (args.includes('--help') || args.includes('-h')) {
-    console.log('languid update [--check]\n  Check for a stable client release, or install it explicitly. Restarts managed runners; reopen terminal chats afterward.\n  Developer checkouts are never overwritten.'); return 0
+    console.log('languid update [--check]\n  Install the newest stable release of languid, and restart this computer\'s runners. Reopen terminal chats afterward.\n  --check only checks. Copies of languid run from a git checkout are left alone.'); return 0
   }
-  if (args.some(a => a !== '--check') || args.length > 1) { console.error('usage: languid update [--check]'); return 1 }
+  const unknown = args.find((a) => a !== '--check')
+  if (unknown || args.length > 1) { console.error(`languid update: ${unknown ? `unknown option ${unknown}` : 'too many options'}\nusage: languid update [--check]`); return 2 }
+  const check = args.includes('--check')
   const installed = installedClient(root)
-  if (!installed && !args.includes('--check')) {
-    console.error('This is a development or legacy/unmanaged installation; it will not be overwritten.\nUpdate its checkout yourself, or rerun your service’s installer once to adopt versioned updates.'); return 1
+  if (!installed && !check) {
+    const service = releaseService()
+    console.error(`languid update only updates copies of languid that the installer set up, and this one runs from a git checkout or an older install.\n` +
+      `  A git checkout: run git pull, then pnpm install.\n` +
+      `  An older install: run the install command once, and languid update works from then on:\n` +
+      `    ${process.platform === 'win32' ? `irm ${service}/install.ps1 | iex` : `curl -fsSL ${service}/install | sh`}`)
+    return 1
   }
+  const service = installed?.service ?? releaseService()
   try {
-    const service = installed?.service ?? process.env.LANGUID_SERVER ?? 'https://languid.ai'
-    const release = await latestClient(service)
-    console.log(`Installed: ${installed?.version ?? 'development / unmanaged'}; latest stable: ${release.version}`)
-    if (args.includes('--check')) return 0
-    if (!newerVersion(release.version, installed!.version)) {
-      if (release.version === installed!.version && (release.revision !== installed!.revision || release.sha256 !== installed!.sha256)) throw new Error('the service changed an existing release version; refusing to overwrite it')
-      console.log('No newer client release.'); return 0
+    let release: DownloadableRelease
+    try {
+      release = await latestClient(service)
+    } catch (e) {
+      throw new Error(updateCheckFailure(e, service), { cause: e })
+    }
+    const newer = !installed || newerVersion(release.version, installed.version)
+    if (check) {
+      if (!installed) console.log(`The newest stable release is ${release.version}. This copy runs from a git checkout or an older install.`)
+      else if (newer) console.log(`Languid ${release.version} is available (you have ${installed.version}). Install it with: languid update`)
+      else console.log(`Languid ${installed.version} is the newest release.`)
+      return 0
+    }
+    if (!newer) {
+      if (release.version === installed!.version && (release.revision !== installed!.revision || release.sha256 !== installed!.sha256)) throw new Error(`the service lists a different build under the same version (${release.version}), so nothing was installed. Run languid report so it can be fixed`)
+      console.log(`Languid ${installed!.version} is the newest release; nothing to update.`); return 0
     }
     const kind = process.platform === 'win32' ? 'ps1' : 'sh'
     const template = fs.readFileSync(path.join(root, 'scripts', `install.${kind}`), 'utf8')
@@ -77,15 +94,31 @@ export async function clientUpdateCommand(args: string[], root = CLIENT_ROOT): P
     try {
       const file = path.join(temporary, `install.${kind}`)
       fs.writeFileSync(file, script, { mode: 0o600 })
-      console.log(`Installing ${release.version}; managed runners may restart. Existing terminal chats keep their old code until reopened.`)
+      console.log(`Updating languid from ${installed!.version} to ${release.version}. This computer's runners restart; terminal chats keep the old version until you reopen them.`)
       const env = { ...process.env, LANGUID_NO_LOGIN: '1', LANGUID_SERVER: installed!.service, LANGUID_APP_DIR: root, LANGUID_BIN_DIR: installed!.binDir, LANGUID_TARBALL: release.tarball, LANGUID_RELEASE_VERSION: release.version, LANGUID_RELEASE_REVISION: release.revision, LANGUID_RELEASE_SHA256: release.sha256 }
       const child = process.platform === 'win32'
         ? spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file], { stdio: 'inherit', env })
         : spawnSync('/bin/sh', [file], { stdio: 'inherit', env })
       if (child.error) throw child.error
-      if (child.status !== 0) throw new Error(`installer failed (${child.signal ?? child.status}); see its output above`)
+      if (child.status !== 0) throw new Error(`the installer stopped with an error (${child.signal ?? `exit ${child.status}`}); its output is above. ${installed!.version} is still installed. Try again, or run languid report`)
       console.log(`Updated to ${release.version}. Reopen terminal chats to use it.`)
       return 0
     } finally { fs.rmSync(temporary, { recursive: true, force: true }) }
   } catch (e: any) { console.error(`languid update: ${e.message}`); return 1 }
+}
+
+/** Where releases come from when this copy has no install record. */
+function releaseService(): string {
+  try { return releaseUrl(process.env.LANGUID_SERVER ?? 'https://languid.ai') } catch { return 'https://languid.ai' }
+}
+
+/** Why checking for a release failed, and what to do. */
+export function updateCheckFailure(e: unknown, service: string): string {
+  const host = URL.canParse(service) ? new URL(service).host : service
+  const message = e instanceof Error ? e.message : String(e)
+  if (e instanceof Error && e.name === 'TimeoutError') return `${host} didn't answer the update check in time. Check your internet connection and try again`
+  if (e instanceof TypeError && message === 'fetch failed') return `couldn't reach ${host} to check for updates. Check your internet connection and try again`
+  const status = /HTTP \d+/.exec(message)?.[0]
+  if (status) return `${host} couldn't answer the update check (${status}). Try again in a minute`
+  return `couldn't check for updates: ${message}`
 }

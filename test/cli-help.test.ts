@@ -22,7 +22,8 @@ test('logged-out client help omits admin commands but explicit admin help remain
   }
   const invalid = run('--not-an-option')
   assert.equal(invalid.status, 2, invalid.stderr)
-  assert.match(invalid.stderr, /languid login/)
+  assert.match(invalid.stderr, /unknown option --not-an-option/)
+  assert.match(invalid.stderr, /languid help lists every command/)
   assert.doesNotMatch(invalid.stderr, /languid admin/)
 
   const admin = run('admin', '--help')

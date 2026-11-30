@@ -43,7 +43,7 @@ test('notices only check once a day and never install; checks/refusals leave fil
     fs.writeFileSync(path.join(root, '.git'), 'gitdir: ../developer')
     assert.equal(installedClient(root), undefined)
     assert.equal(await clientUpdateCommand([], root), 1); assert.equal(calls, 2, 'developer updates are refused before network access')
-    assert.equal(await clientUpdateCommand(['--force'], root), 1)
+    assert.equal(await clientUpdateCommand(['--force'], root), 2)
     fs.rmSync(path.join(root, '.git')); fs.rmSync(path.join(root, 'client-install.json'))
     assert.equal(await clientUpdateNotice(cache, root), undefined, 'legacy installs never auto-check')
     assert.equal(await clientUpdateCommand([], root), 1, 'unmanaged installs cannot be overwritten')

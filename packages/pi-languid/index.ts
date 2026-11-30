@@ -38,6 +38,7 @@ import { formatApprovalPrompt, formatStreamToolApprovalPrompt } from '../../src/
 import { recordWhenFree } from '../../src/pi-busy.ts'
 import { WakeWatcher } from '../../src/pi-wake.ts'
 import { loadState, savedLogins, type State } from '../../src/state.ts'
+import { describeError } from '../../src/cli-errors.ts'
 import { callIntention, PI_TOOLS, TOOL_SPECS, withoutIntention, type PiToolName } from '../../src/tools.ts'
 import { footerLine, statusLine } from './status.ts'
 import { agentSummary, type AgentSummary } from './agent-summary.ts'
@@ -70,6 +71,7 @@ function deadline<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
   return Promise.race([p, late]).finally(() => clearTimeout(timer))
 }
 const LANGUID_TOOLS = TOOL_SPECS.map((s) => s.name)
+const NOT_ATTACHED = 'languid: this chat isn\'t connected to an agent; start one with: languid chat <agent>'
 const BLOCK_TOOLS = TOOL_SPECS.filter((s) => s.executor === 'harness').map((s) => s.name)
 
 /**
@@ -82,7 +84,7 @@ const BLOCK_TOOLS = TOOL_SPECS.filter((s) => s.executor === 'harness').map((s) =
 export function clientForAgent(state: State, agent: string, env: NodeJS.ProcessEnv = process.env): LanguidClient {
   if (env.LANGUID_SERVER_TOKEN) {
     const url = env.LANGUID_SERVER || state.server?.url
-    if (!url) throw new Error('no languid service configured; start one with: languid serve')
+    if (!url) throw new Error('not signed in; run: languid login')
     return new LanguidClient(url, env.LANGUID_SERVER_TOKEN, agent)
   }
   const as = env.LANGUID_AS
@@ -95,7 +97,7 @@ export function clientForAgent(state: State, agent: string, env: NodeJS.ProcessE
   }
   const url = env.LANGUID_SERVER ?? state.server?.url
   const token = env.LANGUID_SERVER_TOKEN ?? state.server?.token
-  if (!url || !token) throw new Error('no languid service configured; start one with: languid serve')
+  if (!url || !token) throw new Error('not signed in; run: languid login')
   return new LanguidClient(url, token, agent)
 }
 
@@ -127,6 +129,8 @@ export default function languid(pi: ExtensionAPI) {
   })
 
   let client: LanguidClient | undefined
+  /** A failure in plain words, with what to do next (src/cli-errors.ts). */
+  const errorText = (e: unknown) => describeError(e, { service: client?.url })
   registerToolIntentStatus(pi, () => !!client)
   let agent: string | undefined
   let selectedAgent: AgentSummary | undefined
@@ -482,7 +486,7 @@ export default function languid(pi: ExtensionAPI) {
    * calls use, not pi's own on this computer.
    */
   async function connectFlow(args: string, ctx: ExtensionContext) {
-    if (!client) return ctx.ui.notify('not attached; start pi with --languid <agent>', 'info')
+    if (!client) return ctx.ui.notify(NOT_ATTACHED, 'info')
     const c = client
     const all = await c.listConnections()
     let id = args.trim() ? connectionId(args) : undefined
@@ -520,7 +524,7 @@ export default function languid(pi: ExtensionAPI) {
       await refreshModels().catch(() => undefined)
       ctx.ui.notify(`languid: connected ${conn.name}${conn.hint ? ` with the key ending ${conn.hint}` : ''}. /model lists its models.`, 'info')
     } catch (e) {
-      ctx.ui.notify(`languid: ${current.name} didn't connect: ${(e as Error).message}`, 'error')
+      ctx.ui.notify(`languid: ${current.name} didn't connect: ${errorText(e)}`, 'error')
     }
   }
 
@@ -546,7 +550,7 @@ export default function languid(pi: ExtensionAPI) {
       const m = /^\/login(?:\s+(.*))?$/.exec(ctx.ui.getEditorText().trim())
       if (!m) return undefined
       ctx.ui.setEditorText('')
-      void connectFlow(m[1] ?? '', ctx).catch((e) => ctx.ui.notify(`languid: ${e.message}`, 'error'))
+      void connectFlow(m[1] ?? '', ctx).catch((e) => ctx.ui.notify(`languid: ${errorText(e)}`, 'error'))
       return { consume: true }
     })
   }
@@ -642,8 +646,8 @@ export default function languid(pi: ExtensionAPI) {
       detach()
       disableTools()
       // The notice scrolls away; the status line keeps saying this session isn't the agent.
-      if (ctx.hasUI) ctx.ui.setStatus('languid', `${name}${ctx.ui.theme.fg('muted', ' | ')}${ctx.ui.theme.fg('error', `not attached: ${e.message}`)}`)
-      ctx.ui.notify(`languid: could not attach to "${name}": ${e.message}. This session runs pi on its own; restart pi to try again.`, 'error')
+      if (ctx.hasUI) ctx.ui.setStatus('languid', `${name}${ctx.ui.theme.fg('muted', ' | ')}${ctx.ui.theme.fg('error', `not attached: ${errorText(e)}`)}`)
+      ctx.ui.notify(`languid: could not attach to "${name}": ${errorText(e)}. This chat isn't connected to your agent; quit and run languid chat again to retry.`, 'error')
     }
   })
 
@@ -684,7 +688,7 @@ export default function languid(pi: ExtensionAPI) {
       await client.setModel(event.model.id.slice(0, slash), event.model.id.slice(slash + 1))
       agentModel = event.model.id
     } catch (e: any) {
-      ctx.ui.notify(`languid: could not save model: ${e.message}`, 'error')
+      ctx.ui.notify(`languid: could not save model: ${errorText(e)}`, 'error')
     }
   })
 
@@ -696,7 +700,7 @@ export default function languid(pi: ExtensionAPI) {
     try {
       await c.setReasoning(event.level)
     } catch (e) {
-      ctx.ui.notify(`languid: could not save the reasoning level: ${e instanceof Error ? e.message : String(e)}`, 'error')
+      ctx.ui.notify(`languid: could not save the reasoning level: ${errorText(e)}`, 'error')
     }
   })
 
@@ -731,7 +735,7 @@ export default function languid(pi: ExtensionAPI) {
         },
       }
     } catch (e: any) {
-      ctx.ui.notify(`languid: compaction failed: ${e.message}`, 'error')
+      ctx.ui.notify(`languid: compaction failed: ${errorText(e)}`, 'error')
       return { cancel: true }
     }
   })
@@ -767,7 +771,7 @@ export default function languid(pi: ExtensionAPI) {
         void refreshStatus(ctx)
       }
     } catch (e: any) {
-      ctx.ui.notify(`languid: failed to record ${msg.role} message: ${e.message}`, 'error')
+      ctx.ui.notify(`languid: failed to record ${msg.role} message: ${errorText(e)}`, 'error')
     }
   })
 
@@ -821,7 +825,7 @@ export default function languid(pi: ExtensionAPI) {
           ctx.ui.notify(`languid: ${tool} on ${computer} now runs without asking, from pi or the web (/approvals to undo)`, 'info')
         } catch (e: any) {
           sessionAllowed.add(pairKey(computer, tool))
-          ctx.ui.notify(`languid: could not save the rule (${e.message}); allowed for this session`, 'warning')
+          ctx.ui.notify(`languid: could not save the rule (${errorText(e)}); allowed for this session`, 'warning')
         }
       }
       return picked === ONCE || picked === SESSION || picked === ALWAYS
@@ -833,13 +837,13 @@ export default function languid(pi: ExtensionAPI) {
 
   /** Save the agent's permissions mode, shared with the web chat, and use it from the next call. */
   async function setMode(mode: ApprovalMode, ctx: ExtensionContext) {
-    if (!client || !agent) return ctx.ui.notify('not attached; start pi with --languid <agent>', 'info')
+    if (!client || !agent) return ctx.ui.notify(NOT_ATTACHED, 'info')
     const c = client
     try {
       await c.setApproval(mode)
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e)
-      const reason = /MethodNotImplemented|not implemented/i.test(message) ? 'the service needs an update for this' : message
+      const reason = /MethodNotImplemented|not implemented/i.test(message) ? 'the service needs an update for this' : errorText(e)
       return ctx.ui.notify(`languid: could not change permissions: ${reason}`, 'error')
     }
     if (client !== c) return
@@ -855,7 +859,7 @@ export default function languid(pi: ExtensionAPI) {
       return items.length ? items : null
     },
     handler: async (args, ctx) => {
-      if (!client || !agent) return ctx.ui.notify('not attached; start pi with --languid <agent>', 'info')
+      if (!client || !agent) return ctx.ui.notify(NOT_ATTACHED, 'info')
       const typed = args.trim().toLowerCase()
       if (typed) {
         const mode = typed === 'allow all' ? 'allow' : (MODES as readonly string[]).includes(typed) ? (typed as ApprovalMode) : undefined
@@ -877,7 +881,7 @@ export default function languid(pi: ExtensionAPI) {
   pi.registerCommand('approvals', {
     description: 'languid: show or remove tool approvals (which computer tools run without asking)',
     handler: async (_args, ctx) => {
-      if (!agent || !client) return ctx.ui.notify('not attached; start pi with --languid <agent>', 'info')
+      if (!agent || !client) return ctx.ui.notify(NOT_ATTACHED, 'info')
       const name = agent
       const c = client
       for (;;) {
@@ -916,7 +920,7 @@ export default function languid(pi: ExtensionAPI) {
   pi.registerCommand('threads', {
     description: 'languid: switch to another of the agent\'s threads ("new" starts one)',
     handler: async (args, ctx) => {
-      if (!client || !agent) return ctx.ui.notify('not attached; start pi with --languid <agent>', 'info')
+      if (!client || !agent) return ctx.ui.notify(NOT_ATTACHED, 'info')
       const c = client
       const name = agent
       if (args.trim() === 'new') return void (await ctx.newSession())
@@ -946,7 +950,7 @@ export default function languid(pi: ExtensionAPI) {
   pi.registerCommand('rename', {
     description: "languid: name this thread (shows in /threads and the web picker)",
     handler: async (args, ctx) => {
-      if (!client || !agent) return ctx.ui.notify('not attached; start pi with --languid <agent>', 'info')
+      if (!client || !agent) return ctx.ui.notify(NOT_ATTACHED, 'info')
       const c = client
       if (!thread) return ctx.ui.notify('languid: this thread starts with your first message; send one, then rename it', 'info')
       const current = threadInfo?.title ?? ''
@@ -966,7 +970,7 @@ export default function languid(pi: ExtensionAPI) {
         void refreshStatus(ctx)
         ctx.ui.notify(`languid: named this thread "${saved.title}"`, 'info')
       } catch (e: any) {
-        ctx.ui.notify(`languid: could not rename the thread: ${e.message}`, 'error')
+        ctx.ui.notify(`languid: could not rename the thread: ${errorText(e)}`, 'error')
       }
     },
   })
@@ -974,7 +978,7 @@ export default function languid(pi: ExtensionAPI) {
   pi.registerCommand('languid', {
     description: 'languid agent: status, or "blocks" to show its blocks',
     handler: async (args, ctx) => {
-      if (!client) return ctx.ui.notify('not attached; start pi with --languid <agent>', 'info')
+      if (!client) return ctx.ui.notify(NOT_ATTACHED, 'info')
       const info = await client.describe()
       if (args.trim() === 'blocks') {
         const text = info.blocks

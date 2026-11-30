@@ -1,6 +1,6 @@
 # Commands
 
-Every `languid` command an owner uses. `languid --help` lists them all, including the self-hosting commands `init` and `serve`; `languid admin --help` lists the commands for whoever runs a Languid server.
+Every `languid` command an owner uses. `languid --help` lists them all, including the self-hosting commands `init` and `serve`, and `languid help <command>` shows one. `languid admin --help` lists the commands for whoever runs a Languid server.
 
 ## Update Languid
 

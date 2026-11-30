@@ -11,34 +11,29 @@ import os from 'node:os'
 import path from 'node:path'
 import readline from 'node:readline/promises'
 import { installCommand, joinCodeArgv, labelText, MAX_TTL_MINUTES, parseLabels, parseTtl, parseUses } from './enroll.ts'
-import { parseArgs } from 'node:util'
+import { parseArgs, type ParseArgsOptionsConfig } from 'node:util'
+// The harness, models, service, runner, manager and web modules load where they're used (await import):
+// together they take most of a second to load, and chat, help and most commands need none of them.
 import { SpaceRepo } from './atproto/space.ts'
-import { Session, XrpcError, xrpc } from './atproto/xrpc.ts'
-import { Harness } from './harness.ts'
+import { Session, xrpc } from './atproto/xrpc.ts'
 import type { FeedbackSink } from './store.ts'
-import { createModels } from './models.ts'
 import { runnerPlist, runnerService } from './launch-agent.ts'
 import { appPath, ensureMacApp, installAppRunner, runnersDir, snailPaths } from './mac-app.ts'
 import { errorEvent } from './ops.ts'
-import { adoptOwner, agentSession, checkAgentName, createAgent, deleteAccount, restoreAgent, ensureOwner, findOrphans, handleDomain, installationAuthority, rehandle } from './manager.ts'
-import { migrateAuthority } from './migrate.ts'
 import { NSID, spaceAgentLexicon, spaceOwnerLexicon } from './records.ts'
-import { connect, register, RunnerRevoked } from './runner.ts'
-import { JobManager } from './jobs.ts'
-import { createService, localClientUrl } from './server.ts'
 import { tailnetSelf } from './tailscale.ts'
 import { LanguidClient } from './client.ts'
 import { CONNECTION_IDS, connectDevice, connectionId, connectionLine, KEY_PAGES, serverLine } from './connect.ts'
 import { connectivityGuidance, requireChatService } from './service-health.ts'
 import { languidVersion, scrub } from './telemetry.ts'
+import { describeError, isExpected, isNetworkError } from './cli-errors.ts'
 import { clientUpdateNotice, installedClient } from './client-update.ts'
 import { RISK_DOCS, RISK_LINES, RISK_TITLE } from './computer-risk.ts'
 import { reportComputerError, scriptError, sendProblemReport } from './computer-report.ts'
 import { autostartEntry, autostartFile, linuxLogDir, runTray, TRAY_NAME } from './tray.ts'
-import { SNAIL_ROWS } from './banner.ts'
+import { c, commandHelp, fullUsage, helpTopic, unknownCommand, unknownOption } from './cli-usage.ts'
 import { Bus } from './dbus.ts'
 import { computerName, currentLogin, DEFAULT_SERVICE, findLogin, forgetLogin, getAgent, home, loadState, registrations, savedLogins, saveState, setRunner, updateState, useLogin, type SavedLogin } from './state.ts'
-import { callIntention, callSummary } from './web.ts'
 
 const ROOT = path.resolve(import.meta.dirname, '..')
 /** Exit status of a runner whose token was revoked; service managers don't restart it. */
@@ -203,158 +198,14 @@ function privateLog(file: string): string {
   return file
 }
 
-const c = {
-  dim: (s: string) => `\x1b[2m${s}\x1b[0m`,
-  cyan: (s: string) => `\x1b[36m${s}\x1b[0m`,
-  yellow: (s: string) => `\x1b[33m${s}\x1b[0m`,
-  red: (s: string) => `\x1b[31m${s}\x1b[0m`,
-  green: (s: string) => `\x1b[32m${s}\x1b[0m`,
-  bold: (s: string) => `\x1b[1m${s}\x1b[0m`,
+/** A command languid doesn't have: printed with the one meant, exit 2. */
+class UnknownCommand extends Error {
+  command: string
+  constructor(command: string) {
+    super(`unknown command "${command}"`)
+    this.command = command
+  }
 }
-
-const COMMANDS: Record<string, string[]> = {
-  update: ['languid update [--check]                       explicitly install the latest stable client (or only check)', 'languid --version                             show this installation’s client release'],
-  chat: [
-    'languid [chat] [agent] [pi options…]          talk to an agent in pi, from any directory (default: the last agent used)',
-    '    tools run on this computer when it is set up (languid computer setup); --computer <name> picks another',
-  ],
-  login: [
-    'languid login [handle] [--url service-url]    sign in with your atproto account (opens a browser; languid.ai unless --url)',
-    'languid logout [handle]                       end a sign-in (default: the current account)',
-    'languid whoami                                who this computer is signed in as, and their agents',
-  ],
-  connect: [
-    'languid connect [chatgpt|grok|claude|openrouter]   connect a model account for your agents (no name: list them)',
-    '    ChatGPT and Grok: approve a code on the provider\'s page; Claude and OpenRouter: paste an API key (or pipe it in)',
-    'languid disconnect <chatgpt|grok|claude|openrouter>   disconnect it',
-    'languid connect server <name> --url <address> [--models a,b] [--bearer] [--context N] [--max-tokens N] [--thinking] [--images]',
-    '    add your own model server that speaks Anthropic\'s Messages API (paste its key, or pipe it in); Languid sends it a test message first',
-    '    with the name of a saved server: change it (--no-thinking, --no-images, --x-api-key turn things back; --new-key asks for a new key)',
-    'languid disconnect server <name>                   remove one of your own servers',
-  ],
-  account: [
-    'languid account list                          the accounts signed in here; * marks the current one',
-    'languid account use [handle]                  switch to another signed-in account (asks which without a handle)',
-    '    any command: --as <handle> runs as another signed-in account, without switching',
-  ],
-  init: [
-    'languid init [owner-handle]             create the owner account (default: $USER.<PDS handle domain>)',
-    'languid init --existing <handle>        make an account you already have on the PDS the owner, with an app password',
-    '                                        (asked for, or LANGUID_OWNER_APP_PASSWORD, or piped in)',
-  ],
-  agent: [
-    'languid agent create <name> [--model provider/id]',
-    'languid agent model <name> [provider/id]     show or change the model',
-    'languid agent app-password list <agent>',
-    'languid agent app-password create|revoke <agent> <name>',
-    'languid agent list',
-    'languid agent export <agent> [--format atif]   every conversation as an ATIF trajectory, one JSON per line',
-  ],
-  run: [
-    'languid run <agent> [prompt…] [-c | --thread rkey] [--computer name] [--yes | --auto]',
-    '    one headless run; prompt from arguments or stdin; new thread unless -c (latest) or --thread',
-    '    commands and file changes don\'t run unless you add --yes (runs them all) or --auto (runs safe steps you asked for and sends the rest to your Inbox)',
-  ],
-  serve: [
-    'languid serve [--host 127.0.0.1] [--port 2590] [--url public-url] [--tailnet]   run the languid service',
-    '    --url (or LANGUID_URL): the address computers and clients use; --tailnet: listen on this node\'s tailnet address',
-  ],
-  computer: [
-    'languid computer setup [--name n] [--agent a,b] [--yes]    make this computer run tools: register it and start its runner at login (macOS/Linux); --yes accepts what that saves without asking',
-    'languid computer invite [--agent a,b] [--ttl 15]   one-time join command for a computer without the owner token',
-    '    --uses <n|unlimited> [--ttl 7d] [--label env=prod]…   a reusable code for many computers (up to 30d); each gets the labels',
-    'languid computer tokens [revoke <id>]               list your reusable join codes, or stop one working',
-    'languid computer join <service-url> [code] [--name n] [--yes] [--foreground]   (new computer) register and start its runner (or set LANGUID_JOIN_CODE)',
-    '    on a systemd server it installs a service (a system unit as root); --foreground keeps it in this terminal',
-    'languid computer service                           (joined Linux computer) run its runner as a systemd service',
-    'languid computer run                               (joined computer) start its runner again',
-    'languid computer tray                              show the tray icon (Linux desktop, Windows); setup starts it, and login starts it again',
-    'languid computer list                              registered computers and whether they are connected',
-    'languid computer attach <name> --agent a,b          let existing agents use a registered computer',
-    'languid computer remove <name>                     forget a computer: its record in every agent and its token',
-  ],
-  mcp: [
-    'languid mcp add <name> -- <command…>         a local MCP server this computer starts for your agents (or a URL on this computer or tailnet)',
-    'languid mcp list                              the servers in ~/.languid/mcp.json',
-    'languid mcp remove <name>                     stop offering a server',
-    'languid mcp import [--yes]                    copy servers from Claude Desktop, Claude Code, Cursor and VS Code (asks first)',
-    '    turn their tools on in the agent\'s settings, under Tools',
-  ],
-  wakeups: [
-    'languid wakeups add <agent> --at ISO-time [--every seconds] <prompt…>   schedule one bounded, tool-free review',
-    'languid wakeups list <agent>                       schedules and wakeup records as JSON',
-    'languid wakeups enable|disable <agent> <schedule-rkey>   enable or disable future occurrences',
-    'languid wakeups delete <agent> <schedule-rkey>     delete a schedule for good',
-    'languid wakeups jobs <agent> on|off                 opt into reviews of completed background jobs',
-  ],
-  permissions: [
-    'languid permissions <agent> [--json]        every rule: what runs without asking on each computer, record writes, script rules',
-    'languid permissions tool <agent> <computer> bash|edit|write ask|allow|deny   ask first (the default), always allow, or never allow',
-    'languid permissions command <agent> <computer> allow|deny|remove <command…>   a bash command, by its first words, that runs without asking or never',
-    'languid permissions reset <agent> <computer>          back to asking before every bash, edit and write there',
-    'languid permissions write <agent> <collection> [--rkey k] [--repo self|network] [--ask] [--remove]   let scripts create, put and delete records there',
-    'languid permissions service <agent> <service> [--ask] [--remove]   let scripts make authenticated XRPC calls to an ATProto service (or "pds")',
-    'languid permissions policy <agent> [file|-] [--default]   print the script rules as JSON, replace them from a file or stdin, or reset them',
-    '    the same rules as the agent\'s settings page; needs the service',
-  ],
-  errors: [
-    'languid errors <agent> [--json]           the agent\'s error reports, and whether they\'re shared with languid\'s maintainer',
-    'languid errors share <agent>             share the agent\'s error reports so they can be fixed (messages and memory stay private)',
-    'languid errors stop <agent>              stop sharing them',
-    'languid errors clear <agent>             delete the agent\'s error reports',
-    'languid errors inbox [--json]            error reports and agent feedback other owners shared with you',
-  ],
-  feedback: [
-    'languid feedback [--kind bug|idea|other] [--open] [--status open|resolved|all] [--limit n] [--json]',
-    '                                         feedback agents shared with the maintainer, newest first; --open: no reply yet; --status: triage state; --limit: at most 200 (the default)',
-    'languid feedback reply <agent> <rkey> --status fixed|wontfix|needs-info|noted [--version vNNN] "<text>"',
-    '                                         answer it; the agent sees the answer on the next turn (installation owner only)',
-  ],
-  report: [
-    'languid report ["what went wrong"] [--logs]   send Languid a problem report from this computer, with this computer\'s Languid logs if you say yes',
-  ],
-  eval: [
-    'languid eval add <agent> <case.json | dir>…        add cases to the agent, keyed by file name',
-    'languid eval save <agent> <thread> [--at <message>] --note "…" [--bad] [--holdout]   save a moment in a conversation as a case',
-    'languid eval run <agent> [case…] [--suite <uri> [--trust]] [--trials 3] [--concurrency auto|n] [--model provider/id] [--judge provider/id]',
-    '                                                   run cases, each trial in a scratch copy of the agent',
-    'languid eval gate <agent> [--trials 3]             your gated cases and the holdout; fails unless all pass',
-    'languid eval list <agent>                          the agent\'s cases and recent runs',
-    'languid eval show <agent> <run>                    one run, trial by trial',
-    'languid eval judge <agent> [provider/model]        show or set the agent\'s judge model (--default: for every agent)',
-    'languid eval export <agent> [--run <key>] [--since date] [--pairs] [--holdout]   trials as JSONL, for training',
-    'languid eval holdout add <agent> <case.json | dir>…   held-out cases the agent can\'t read',
-  ],
-  models: ['languid models [filter]                   list available models (provider/id)'],
-  thread: ['languid thread export <agent> <thread> [--format atif]   one conversation as an ATIF trajectory (JSON), its tasks embedded'],
-  records: ['languid records <agent> [collection] [--json] [--public]'],
-  blocks: ['languid blocks <agent>'],
-  admin: [
-    'languid admin invite-owner --budget <usd> | --unlimited [--uses 1] [--model provider/id] [--days 7]   sign-up link for new owners (--uses: how many)',
-    'languid admin owners                     invited owners, their agents, and what their model calls have cost',
-    'languid admin signups [hours]            who signed up lately (default 48 h) and each step they reached',
-    'languid admin budget <handle> <usd|unlimited>  set an invited owner\'s model budget',
-    'languid admin prune [--yes]               delete PDS accounts this installation does not know about',
-    'languid admin summaries [--since <date>] [--trigger idle] [--json]   conversation summaries across agents: when, why, tokens and cache reads (no content)',
-    'languid admin restore-agent [<name>]      list deleted agents, or restore one within the grace period',
-    'languid admin rehandle [--yes]            move this installation\'s accounts to the PDS\'s first handle domain (DIDs stay)',
-    'languid admin migrate-authority <agent> [--apply]   move an agent\'s space under the owner\'s own DID (dry run without --apply)',
-    'languid admin publish-lexicon            publish the agent space type from the owner\'s account (sign-in needs it resolvable)',
-    'languid admin publish-lexicon eval       publish the eval lexicons (ai.languid.eval.*) from the owner\'s account',
-  ],
-}
-/** The snail with the name beside it, for the top of the usage. */
-const BANNER = [SNAIL_ROWS[0], `${SNAIL_ROWS[1]}  Languid`, SNAIL_ROWS[2]]
-
-/** The banner, on a terminal at least 40 columns wide; nothing when piped or narrow. */
-function banner(): string {
-  if (!process.stdout.isTTY || (process.stdout.columns ?? 0) < 40) return ''
-  return `${BANNER.map((l) => l.replace('Languid', c.bold('Languid'))).join('\n')}\n\n`
-}
-
-// Keep server administration discoverable through explicit `admin --help`, not client help.
-const CLIENT_COMMANDS = Object.entries(COMMANDS).filter(([name]) => name !== 'admin').flatMap(([, lines]) => lines)
-const USAGE = `languid — atproto-native agent hosting\n\n${CLIENT_COMMANDS.map((l) => `  ${l}`).join('\n')}\n`
 
 /** A mistake in how the CLI was invoked: printed with the relevant usage, exit 2. */
 class UsageError extends Error {
@@ -452,7 +303,7 @@ async function parseModel(spec: string, cmd: string) {
   const [provider, ...rest] = spec.split('/')
   const model = rest.join('/')
   if (!provider || !model) throw new UsageError(`model must be provider/id, e.g. anthropic/claude-sonnet-5-5`, cmd)
-  const models = await createModels()
+  const models = await (await import('./models.ts')).createModels()
   if (models.getModel(provider as any, model)) return { provider, model }
   const ids = models.getModels(provider as any).map((m) => m.id)
   if (!ids.length) {
@@ -474,7 +325,7 @@ async function makeAgent(state: ReturnType<typeof loadState>, name: string, mode
     const made = await clientFromState(state, '').createAgent(name, model)
     return { name: made.name ?? name, handle: made.handle, did: made.did, space: made.space }
   }
-  const a = await createAgent(state, name, { model })
+  const a = await (await import('./manager.ts')).createAgent(state, name, { model })
   return { name: a.name, handle: a.agent.handle, did: a.agent.did, space: a.space }
 }
 
@@ -485,14 +336,19 @@ async function ownerAgents(state: ReturnType<typeof loadState>): Promise<string[
 
 /** ownerAgents, or undefined when the service couldn't say. */
 async function ownerAgentsOrUnknown(state: ReturnType<typeof loadState>): Promise<string[] | undefined> {
-  if (state.owner) return Object.keys(state.agents)
-  const { url, token } = activeServer(state)
-  if (!url || !token) return undefined
   try {
-    return (await xrpc<{ agents: string[] }>(url, 'ai.languid.session.get', { headers: { authorization: `Bearer ${token}` } })).agents ?? []
+    return await fetchOwnerAgents(state)
   } catch {
     return undefined
   }
+}
+
+/** The owner's agents, from the service for a signed-in computer; fails with why it couldn't say. */
+async function fetchOwnerAgents(state: ReturnType<typeof loadState>): Promise<string[]> {
+  if (state.owner) return Object.keys(state.agents)
+  const { url, token } = activeServer(state)
+  if (!url || !token) throw new Error('not signed in; run: languid login')
+  return (await xrpc<{ agents?: string[] }>(url, 'ai.languid.session.get', { headers: { authorization: `Bearer ${token}` } })).agents ?? []
 }
 
 /**
@@ -500,7 +356,8 @@ async function ownerAgentsOrUnknown(state: ReturnType<typeof loadState>): Promis
  * Without a terminal to ask in, say what to run instead.
  */
 async function pickAgent(state: ReturnType<typeof loadState>): Promise<string> {
-  const agents = await ownerAgents(state)
+  // Fails when the service can't say, so a sign-in that ran out isn't taken for having no agents.
+  const agents = await fetchOwnerAgents(state)
   if (agents.length === 1) return agents[0]
   if (!process.stdin.isTTY || !process.stdout.isTTY) {
     throw new UsageError(
@@ -541,7 +398,7 @@ async function askNewAgent(state: ReturnType<typeof loadState>, rl: readline.Int
     const name = (await rl.question('Name: ')).trim()
     if (!name) continue
     try {
-      checkAgentName(name)
+      ;(await import('./manager.ts')).checkAgentName(name)
     } catch {
       console.log(c.red('  Use a lowercase letter, then lowercase letters, digits or dashes (up to 31), like scout or night-owl.'))
       continue
@@ -730,9 +587,17 @@ async function accountCommand(state: ReturnType<typeof loadState>, rest: string[
  * Uses the pi pinned in this checkout, so the extension and pi always match.
  */
 async function chatCommand(args: string[]) {
-  const state = loadState()
+  let state = loadState()
+  if (!activeServer(state).token) {
+    // Signed out: sign in here when someone is at the terminal, as bare `languid` does.
+    if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error('not signed in; run: languid login')
+    console.log('Sign in to Languid first.\n')
+    await loginCommand(state, undefined, undefined)
+    console.log()
+    state = loadState()
+  }
   const { url } = activeServer(state)
-  if (!url) throw new Error(`no languid service configured in ${home()}/state.json; start one with: languid serve`)
+  if (!url) throw new Error('not signed in; run: languid login')
   await requireChatService(url)
   const named = args[0] && !args[0].startsWith('-') ? args[0] : undefined
   const rest = named ? args.slice(1) : args
@@ -743,7 +608,11 @@ async function chatCommand(args: string[]) {
   try {
     info = await clientFromState(state, agent).describe()
   } catch (e: any) {
-    if (e?.error !== 'AgentNotFound') throw new Error(`cannot open ${agent}: ${e.message}`)
+    if (e?.error !== 'AgentNotFound') {
+      // A sign-in that ran out, or a service that's down, reads best on its own.
+      if (e?.status === 401 || e?.status >= 500 || !isExpected(e) || isNetworkError(e)) throw e
+      throw new Error(`cannot open ${agent}: ${describeError(e)}`)
+    }
     if (named) {
       const agents = await ownerAgents(state)
       throw new UsageError(
@@ -1420,6 +1289,72 @@ function printPermissions(name: string, p: Awaited<ReturnType<LanguidClient['get
   console.log(c.dim('change them with languid permissions tool|command|service|write|policy, or on the settings page'))
 }
 
+/** languid's own options; chat passes its options to pi. */
+const CLI_OPTIONS = {
+  model: { type: 'string' },
+  trials: { type: 'string' },
+  concurrency: { type: 'string' },
+  judge: { type: 'string' },
+  note: { type: 'string' },
+  bad: { type: 'boolean', default: false },
+  holdout: { type: 'boolean', default: false },
+  suite: { type: 'string' },
+  since: { type: 'string' },
+  trigger: { type: 'string' },
+  run: { type: 'string' },
+  pairs: { type: 'boolean', default: false },
+  trust: { type: 'boolean', default: false },
+  name: { type: 'string' },
+  port: { type: 'string' },
+  host: { type: 'string' },
+  url: { type: 'string' },
+  models: { type: 'string' },
+  bearer: { type: 'boolean' },
+  'x-api-key': { type: 'boolean' },
+  'new-key': { type: 'boolean', default: false },
+  context: { type: 'string' },
+  'max-tokens': { type: 'string' },
+  thinking: { type: 'boolean' },
+  'no-thinking': { type: 'boolean' },
+  images: { type: 'boolean' },
+  'no-images': { type: 'boolean' },
+  'insecure-http': { type: 'boolean', default: false },
+  tailnet: { type: 'boolean', default: false },
+  agent: { type: 'string' },
+  ttl: { type: 'string', default: '15' },
+  label: { type: 'string', multiple: true },
+  foreground: { type: 'boolean', default: false },
+  days: { type: 'string' },
+  at: { type: 'string' },
+  every: { type: 'string' },
+  budget: { type: 'string' },
+  unlimited: { type: 'boolean' },
+  uses: { type: 'string' },
+  limit: { type: 'string' },
+  new: { type: 'boolean', default: false },
+  existing: { type: 'boolean', default: false },
+  thread: { type: 'string' },
+  computer: { type: 'string' },
+  continue: { type: 'boolean', short: 'c', default: false },
+  yes: { type: 'boolean', default: false },
+  auto: { type: 'boolean', default: false },
+  logs: { type: 'boolean', default: false },
+  apply: { type: 'boolean', default: false },
+  json: { type: 'boolean', default: false },
+  kind: { type: 'string' },
+  open: { type: 'boolean', default: false },
+  status: { type: 'string' },
+  version: { type: 'string' },
+  rkey: { type: 'string' },
+  repo: { type: 'string' },
+  ask: { type: 'boolean', default: false },
+  remove: { type: 'boolean', default: false },
+  default: { type: 'boolean', default: false },
+  public: { type: 'boolean', default: false },
+  format: { type: 'string' },
+  help: { type: 'boolean', short: 'h', default: false },
+} as const satisfies ParseArgsOptionsConfig
+
 async function main() {
   const argv = takeAs(process.argv.slice(2))
   // Requests to the service report tries it didn't answer (src/client-retry.ts); `serve` is the service.
@@ -1436,76 +1371,13 @@ async function main() {
     parsed = parseArgs({
     args: joinCodeArgv(argv),
     allowPositionals: true,
-    options: {
-      model: { type: 'string' },
-      trials: { type: 'string' },
-      concurrency: { type: 'string' },
-      judge: { type: 'string' },
-      note: { type: 'string' },
-      bad: { type: 'boolean', default: false },
-      holdout: { type: 'boolean', default: false },
-      suite: { type: 'string' },
-      since: { type: 'string' },
-      trigger: { type: 'string' },
-      run: { type: 'string' },
-      pairs: { type: 'boolean', default: false },
-      trust: { type: 'boolean', default: false },
-      name: { type: 'string' },
-      port: { type: 'string' },
-      host: { type: 'string' },
-      url: { type: 'string' },
-      models: { type: 'string' },
-      bearer: { type: 'boolean' },
-      'x-api-key': { type: 'boolean' },
-      'new-key': { type: 'boolean', default: false },
-      context: { type: 'string' },
-      'max-tokens': { type: 'string' },
-      thinking: { type: 'boolean' },
-      'no-thinking': { type: 'boolean' },
-      images: { type: 'boolean' },
-      'no-images': { type: 'boolean' },
-      'insecure-http': { type: 'boolean', default: false },
-      tailnet: { type: 'boolean', default: false },
-      agent: { type: 'string' },
-      ttl: { type: 'string', default: '15' },
-      label: { type: 'string', multiple: true },
-      foreground: { type: 'boolean', default: false },
-      days: { type: 'string' },
-      at: { type: 'string' },
-      every: { type: 'string' },
-      budget: { type: 'string' },
-      unlimited: { type: 'boolean' },
-      uses: { type: 'string' },
-      limit: { type: 'string' },
-      new: { type: 'boolean', default: false },
-      existing: { type: 'boolean', default: false },
-      thread: { type: 'string' },
-      computer: { type: 'string' },
-      continue: { type: 'boolean', short: 'c', default: false },
-      yes: { type: 'boolean', default: false },
-      auto: { type: 'boolean', default: false },
-      logs: { type: 'boolean', default: false },
-      apply: { type: 'boolean', default: false },
-      json: { type: 'boolean', default: false },
-      format: { type: 'string' },
-      kind: { type: 'string' },
-      open: { type: 'boolean', default: false },
-      status: { type: 'string' },
-      version: { type: 'string' },
-      rkey: { type: 'string' },
-      repo: { type: 'string' },
-      ask: { type: 'boolean', default: false },
-      remove: { type: 'boolean', default: false },
-      default: { type: 'boolean', default: false },
-      public: { type: 'boolean', default: false },
-      help: { type: 'boolean', short: 'h', default: false },
-    },
+    options: CLI_OPTIONS,
   })
   } catch (e: any) {
     const raw = process.argv.slice(2).find((a) => !a.startsWith('-'))
-    const cmd = raw === 'machine' ? 'computer' : raw
-    const msg = String(e.message).split('. ')[0].replace(/\.$/, '')
-    throw new UsageError(msg.charAt(0).toLowerCase() + msg.slice(1), cmd && COMMANDS[cmd] ? cmd : undefined)
+    const unknown = /Unknown option '([^']+)'/.exec(String(e.message))?.[1]
+    const msg = unknown ? unknownOption(unknown, Object.keys(CLI_OPTIONS)) : String(e.message).split('. ')[0].replace(/\.$/, '')
+    throw new UsageError(msg.charAt(0).toLowerCase() + msg.slice(1), helpTopic(raw))
   }
   const { values, positionals } = parsed
   const [rawCommand, ...rest] = positionals
@@ -1513,8 +1385,13 @@ async function main() {
   const cmd = rawCommand === 'machine' ? 'computer' : rawCommand
   const state = loadState()
 
-  if (!cmd || (values.help && !COMMANDS[cmd])) return console.log(banner() + USAGE)
-  if (values.help) return console.log(COMMANDS[cmd].map((l) => `  ${l}`).join('\n'))
+  if (!cmd || (values.help && !helpTopic(cmd))) return console.log(fullUsage())
+  if (values.help) return console.log(commandHelp(helpTopic(cmd)!))
+  if (cmd === 'help') {
+    const topic = helpTopic(rest[0])
+    if (rest[0] && !topic) throw new UnknownCommand(rest[0])
+    return console.log(topic ? commandHelp(topic) : fullUsage())
+  }
 
   switch (cmd) {
     case 'init': {
@@ -1526,13 +1403,13 @@ async function main() {
         }
         const appPassword = await readAppPassword(`App password for ${handle} (make one in your account's settings): `)
         if (!appPassword) throw new UsageError('an app password is required (or set LANGUID_OWNER_APP_PASSWORD)', 'init')
-        const owner = await adoptOwner(state, handle, appPassword)
+        const owner = await (await import('./manager.ts')).adoptOwner(state, handle, appPassword)
         console.log(`owner ${owner.handle} ${owner.did}`)
         console.log(c.dim('sign in with your own handle and password. next: languid agent create <name>'))
         return
       }
       const user = (process.env.USER ?? 'owner').toLowerCase().replace(/[^a-z0-9-]/g, '')
-      const domain = await handleDomain(state.pds)
+      const domain = await (await import('./manager.ts')).handleDomain(state.pds)
       const handle = rest[0] ?? `${user}${domain}`
       if (!handle.endsWith(domain) || !/^[a-z0-9][a-z0-9-]*$/.test(handle.slice(0, -domain.length))) {
         throw new UsageError(`"${handle}" is not a valid handle on ${state.pds}; use <name>${domain} (e.g. ${user}${domain})`, 'init')
@@ -1544,7 +1421,7 @@ async function main() {
         console.log(`owner ${state.owner.handle} ${state.owner.did} (already exists)`)
         return
       }
-      const owner = await ensureOwner(state, handle)
+      const owner = await (await import('./manager.ts')).ensureOwner(state, handle)
       console.log(`owner ${owner.handle} ${owner.did}`)
       // Shown once: the owner signs in with it, and state.json keeps it sealed when LANGUID_SECRET_KEY is set.
       console.log(`password ${owner.password}`)
@@ -1592,7 +1469,7 @@ async function main() {
           return
         }
         const entry = requireAgent(state, rest[1], 'agent')
-        const h = new Harness(state, entry, await agentSession(state, entry), await createModels())
+        const h = new (await import('./harness.ts')).Harness(state, entry, await (await import('./manager.ts')).agentSession(state, entry), await (await import('./models.ts')).createModels())
         await h.load()
         if (!m) {
           console.log(`${entry.name} uses ${h.config.provider}/${h.config.model}`)
@@ -1615,8 +1492,10 @@ async function main() {
       }
       if (rest[0] === 'list') {
         // A signed-in computer keeps no agents of its own: ask the service for the owner's.
-        if (!state.owner && (await serviceUp(state))) {
-          const names = await ownerAgents(state)
+        const signedInOnly = !state.owner && !Object.keys(state.agents).length
+        if (signedInOnly && !activeServer(state).token) throw new Error('not signed in; run: languid login')
+        if (signedInOnly || (!state.owner && (await serviceUp(state)))) {
+          const names = await fetchOwnerAgents(state)
           if (!names.length) return console.log(c.dim('no agents yet; create one with: languid agent create <name>'))
           const infos = await Promise.all(names.map((n) => clientFromState(state, n).describe().catch(() => undefined)))
           names.forEach((n, i) => {
@@ -1653,6 +1532,7 @@ async function main() {
       if (remote) {
         const client = clientFromState(state, name)
         client.via = 'cli'
+        const { callIntention, callSummary } = await import('./web.ts')
         const result = await client.runToCompletion(prompt, {
           thread: values.thread,
           continue: values.continue || undefined,
@@ -1676,7 +1556,7 @@ async function main() {
       }
       const entry = getAgent(state, name)
       let inText = false
-      const harness = new Harness(state, entry, await agentSession(state, entry), await createModels(), {
+      const harness = new (await import('./harness.ts')).Harness(state, entry, await (await import('./manager.ts')).agentSession(state, entry), await (await import('./models.ts')).createModels(), {
         onTextDelta: (d) => {
           inText = true
           process.stdout.write(d)
@@ -1716,7 +1596,7 @@ async function main() {
       const host = values.host ?? (ts ? ts.ipv4 : '127.0.0.1')
       const url = values.url ?? process.env.LANGUID_URL ?? (ts ? `http://${ts.dnsName}:${port}` : `http://${host}:${port}`)
       // What clients on this computer use: not a public URL, whose proxy refuses the installation token.
-      const clientUrl = localClientUrl(url, host, port, ts?.dnsName)
+      const clientUrl = (await import('./server.ts')).localClientUrl(url, host, port, ts?.dnsName)
       // The installation's own token. A login session's token (lgs_…) in state.server is a client's, not this.
       const prior = state.server?.token.startsWith('lgs_') ? undefined : state.server?.token
       const token = process.env.LANGUID_SERVER_TOKEN || state.serviceToken || prior || crypto.randomBytes(32).toString('base64url')
@@ -1727,7 +1607,7 @@ async function main() {
         delete state.login
       }
       saveState(state)
-      const svc = createService({
+      const svc = (await import('./server.ts')).createService({
         host,
         port,
         token,
@@ -1874,7 +1754,7 @@ async function main() {
 
     case 'models': {
       const filter = (rest[0] ?? '').toLowerCase()
-      const all = (await createModels()).getModels().map((m) => `${m.provider}/${m.id}`)
+      const all = (await (await import('./models.ts')).createModels()).getModels().map((m) => `${m.provider}/${m.id}`)
       const shown = all.filter((id) => id.toLowerCase().includes(filter))
       for (const id of shown) console.log(id)
       if (!shown.length) console.log(c.dim(`no models match "${filter}"`))
@@ -1889,7 +1769,7 @@ async function main() {
         const rows: Record<string, unknown>[] = []
         for (const entry of Object.values(state.agents)) {
           try {
-            const repo = new SpaceRepo(await agentSession(state, entry), entry.space)
+            const repo = new SpaceRepo(await (await import('./manager.ts')).agentSession(state, entry), entry.space)
             for (const r of await repo.list<any>(NSID.summary)) {
               const v = r.value
               if (v.createdAt < since || (trigger && v.trigger !== trigger)) continue
@@ -1913,13 +1793,13 @@ async function main() {
           for (const d of gone) console.log(`${d.name}\t${d.agent.handle}\tdeleted ${d.deletedAt.slice(0, 10)}, gone for good after ${d.purgeAfter.slice(0, 10)}`)
           return
         }
-        await restoreAgent(state, name)
+        await (await import('./manager.ts')).restoreAgent(state, name)
         console.log(`restored ${name}; the owner sees ${name} again`)
         return
       }
       if (rest[0] === 'rehandle') {
-        const domain = await handleDomain(state.pds)
-        const plan = await rehandle(state, domain, false)
+        const domain = await (await import('./manager.ts')).handleDomain(state.pds)
+        const plan = await (await import('./manager.ts')).rehandle(state, domain, false)
         if (!plan.length) return console.log(`every account already has a ${domain} handle`)
         for (const m of plan) console.log(`  ${m.from.padEnd(32)} → ${m.to}  ${c.dim(m.did)}`)
         if (!values.yes) {
@@ -1928,7 +1808,7 @@ async function main() {
           rl.close()
           if (ans.trim().toLowerCase() !== 'y') return console.log('nothing changed')
         }
-        await rehandle(state, domain, true)
+        await (await import('./manager.ts')).rehandle(state, domain, true)
         console.log(`changed ${plan.length} handle(s); restart the languid service so it signs in with the new ones`)
         return
       }
@@ -1967,7 +1847,7 @@ async function main() {
       }
       if (rest[0] === 'migrate-authority') {
         const entry = requireAgent(state, rest[1], 'admin')
-        const r = await migrateAuthority(state, entry.name, values.apply)
+        const r = await (await import('./migrate.ts')).migrateAuthority(state, entry.name, values.apply)
         const auth = r.authority
         console.log(`${r.applied ? 'migrated' : c.bold('dry run:')} ${r.agent}`)
         console.log(`  from       ${r.oldSpace}`)
@@ -1989,7 +1869,7 @@ async function main() {
         return
       }
       if (rest[0] !== 'prune') throw new UsageError(rest[0] ? `unknown subcommand "admin ${rest[0]}"` : 'missing subcommand', 'admin')
-      const orphans = await findOrphans(state)
+      const orphans = await (await import('./manager.ts')).findOrphans(state)
       if (!orphans.length) return console.log(`no unknown accounts on ${state.pds}`)
       console.log(`${orphans.length} account(s) on ${state.pds} not in ${home()}/state.json:`)
       for (const o of orphans) console.log(`  ${o.handle.padEnd(28)} ${c.dim(o.did)}`)
@@ -1999,7 +1879,7 @@ async function main() {
         rl.close()
         if (ans.trim().toLowerCase() !== 'y') return console.log('nothing deleted')
       }
-      for (const o of orphans) await deleteAccount(state.pds, o.did)
+      for (const o of orphans) await (await import('./manager.ts')).deleteAccount(state.pds, o.did)
       console.log(`deleted ${orphans.length} account(s)`)
       return
     }
@@ -2028,9 +1908,9 @@ async function main() {
       const evals = await import('./evals.ts')
       // Evals are written as the owner (the authority of the agent's space, and a member of it); the
       // agent's session copies the agent into each trial's scratch space.
-      const owner = await installationAuthority(state)
+      const owner = await (await import('./manager.ts')).installationAuthority(state)
       if (owner.did !== entry.owner) throw new UsageError(`${entry.name} belongs to another owner; run its evals from its page on the service`, cmd)
-      const agent = await agentSession(state, entry)
+      const agent = await (await import('./manager.ts')).agentSession(state, entry)
       const mine = new SpaceRepo(owner, entry.space)
       const readers = { owner, agent }
       const trials = Number(values.trials ?? 3)
@@ -2120,7 +2000,7 @@ async function main() {
         if (!lines.length) console.error(c.dim('no trials to export'))
         return
       }
-      const models = await createModels()
+      const models = await (await import('./models.ts')).createModels()
       const actors = { authority: owner, agent, writer: owner }
       if (sub === 'gate') {
         const cases = await evals.gateCases(readers, entry)
@@ -2156,7 +2036,7 @@ async function main() {
 
     case 'records': {
       const entry = requireAgent(state, rest[0], cmd)
-      const session = await agentSession(state, entry)
+      const session = await (await import('./manager.ts')).agentSession(state, entry)
       const collection = rest[1]
       let records: { collection: string; rkey: string; value: any }[]
       if (values.public) {
@@ -2182,7 +2062,7 @@ async function main() {
 
     case 'blocks': {
       const entry = requireAgent(state, rest[0], cmd)
-      const session = await agentSession(state, entry)
+      const session = await (await import('./manager.ts')).agentSession(state, entry)
       for (const r of await new SpaceRepo(session, entry.space).list(NSID.block)) {
         const b = r.value
         console.log(`${c.bold(b.label)} ${c.dim(`${b.pinned ? 'pinned' : 'unpinned'} · ${b.value.length}/${b.limit} · ${b.description}`)}`)
@@ -2193,14 +2073,14 @@ async function main() {
     }
 
     default:
-      throw new UsageError(`unknown command "${cmd}"`)
+      throw new UnknownCommand(cmd)
   }
 }
 
 /** `languid connect` and `languid disconnect`: the owner's model connections on the service (src/connect.ts). */
 async function connectCommand(state: ReturnType<typeof loadState>, cmd: string, rest: string[], values: ServerFlags = {}) {
   const { url, token } = activeServer(state)
-  if (!url || !token) throw new UsageError('not signed in; run: languid login', cmd)
+  if (!url || !token) throw new Error('not signed in; run: languid login')
   const client = clientFromState(state, '')
   if (!rest[0]) {
     if (cmd === 'disconnect') throw new UsageError(`which one? ${CONNECTION_IDS.join(', ')}, or server <name>`, cmd)
@@ -2336,7 +2216,7 @@ async function computerCommand(state: ReturnType<typeof loadState>, rest: string
     validateServiceUrl(serviceUrl, { insecureHttp: values['insecure-http'] })
     // Same notice as setup. Without a terminal to ask in, it refuses unless --yes (deploy/fly passes it).
     if (!(await confirmConnect(serviceUrl, values.yes))) return console.log(c.dim('this computer is not connected'))
-    const res = await register(serviceUrl, code, values.name)
+    const res = await (await import('./runner.ts')).register(serviceUrl, code, values.name)
     const reg = { name: res.name, token: res.token, serviceUrl }
     console.log(`registered "${res.name}" for ${res.agents.join(', ') || 'no agents'}`)
     // As root on a systemd server: a system unit running as an unprivileged user, with the token in that user's home.
@@ -2504,7 +2384,7 @@ async function setupComputer(state: ReturnType<typeof loadState>, values: any) {
     if (!(await confirmConnect(client.url, values.yes))) return console.log(c.dim('this computer is not connected'))
     const agents = values.agent ? String(values.agent).split(',').map((a: string) => a.trim()).filter(Boolean) : undefined
     const inv = await client.inviteComputer(agents, 5)
-    const res = await register(client.url, inv.code, values.name ?? computer?.name)
+    const res = await (await import('./runner.ts')).register(client.url, inv.code, values.name ?? computer?.name)
     computer = { name: res.name, token: res.token }
     console.log(`registered "${res.name}" for ${res.agents.join(', ') || 'no agents'}`)
   }
@@ -2847,11 +2727,11 @@ async function runComputer(state: ReturnType<typeof loadState>) {
     const log = (s: string) => console.log(stamp(), regs.length > 1 ? `${c.dim(`[${who}]`)} ${s}` : s)
     log(`runner "${r.name}" polling ${r.serviceUrl} for tool calls${r.handle ? ` for ${r.handle}` : ''}`)
     // Each account's background jobs report to its own service.
-    const jobs = r.did ? new JobManager(path.join(home(), `jobs-${crypto.createHash('sha256').update(r.did + r.serviceUrl).digest('hex').slice(0, 8)}`)) : undefined
+    const jobs = r.did ? new (await import('./jobs.ts')).JobManager(path.join(home(), `jobs-${crypto.createHash('sha256').update(r.did + r.serviceUrl).digest('hex').slice(0, 8)}`)) : undefined
     try {
-      await connect({ serviceUrl: r.serviceUrl, token: r.token, log, jobs, ...(idleS > 0 ? { idleExitMs: idleS * 1000 } : {}) })
+      await (await import('./runner.ts')).connect({ serviceUrl: r.serviceUrl, token: r.token, log, jobs, ...(idleS > 0 ? { idleExitMs: idleS * 1000 } : {}) })
     } catch (e) {
-      if (!(e instanceof RunnerRevoked)) {
+      if (!(e instanceof (await import('./runner.ts')).RunnerRevoked)) {
         await reportComputerError('runner', e, { targets: [r] })
         throw e
       }
@@ -2895,26 +2775,6 @@ function summarize(collection: string, v: any): string {
   }
 }
 
-function describeError(e: any): string {
-  // fetch() failures hide the useful part (ECONNREFUSED etc.) in e.cause.
-  const cause = e?.cause
-  if (e instanceof TypeError && e.message === 'fetch failed') {
-    const code = cause?.code ?? cause?.errors?.[0]?.code
-    const addr = cause?.address ? `${cause.address}:${cause.port}` : loadState().pds
-    if (code === 'ECONNREFUSED') return `cannot reach ${addr} (connection refused). Is the dev stack up? Run: ./dev/stack up`
-    return `request failed: ${cause?.message ?? code ?? 'unknown network error'}`
-  }
-  if (e instanceof XrpcError) {
-    const taken = e.message.match(/Handle already taken: (\S+)/)
-    if (taken) {
-      return `the handle ${taken[1]} is already registered on this PDS, but not by this installation.\n` +
-        `  Choose another name, or see leftover accounts with: languid admin prune`
-    }
-    return e.message
-  }
-  return e?.message ?? String(e)
-}
-
 const isCliEntry = (() => {
   if (!process.argv[1]) return false
   try {
@@ -2927,15 +2787,25 @@ const isCliEntry = (() => {
 
 if (isCliEntry) {
   main().catch(async (e) => {
-    if (e instanceof UsageError) {
-      console.error(`${c.red('error:')} ${e.message}\n`)
-      const lines = e.cmd ? COMMANDS[e.cmd] : CLIENT_COMMANDS
-      console.error(`usage:\n${lines.map((l) => `  ${l}`).join('\n')}`)
+    if (e instanceof UnknownCommand) {
+      console.error(unknownCommand(e.command))
       process.exit(2)
     }
-    console.error(`${c.red('error:')} ${describeError(e)}`)
+    if (e instanceof UsageError) {
+      console.error(`${c.red('error:')} ${e.message}\n`)
+      const topic = helpTopic(e.cmd)
+      console.error(topic ? `usage:\n${commandHelp(topic)}` : c.dim('languid help lists every command.'))
+      process.exit(2)
+    }
+    let service: string | undefined
+    try {
+      service = activeServer(loadState()).url
+    } catch {
+      // An unreadable state file: describe the error without the service's address.
+    }
+    console.error(`${c.red('error:')} ${describeError(e, { service })}`)
     // Plain Errors are our own messages; anything else (TypeError, …) is likely a bug.
-    const bug = e?.constructor !== Error && !(e instanceof XrpcError) && !(e instanceof TypeError && e.message === 'fetch failed')
+    const bug = !isExpected(e)
     if (process.env.LANGUID_DEBUG) console.error(e)
     else if (bug) console.error(c.dim('(set LANGUID_DEBUG=1 for a stack trace)'))
     if (bug) await reportCrash(e).catch(() => {})

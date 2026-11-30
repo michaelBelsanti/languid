@@ -1,0 +1,268 @@
+// The languid CLI's usage text, help and unknown-command hints. Kept free of heavy imports so
+// src/cli.ts can answer `languid --help`, `languid help <command>` and typos without loading the
+// rest of the CLI (src/main.ts), which takes over a second.
+
+import { SNAIL_ROWS } from './banner.ts'
+
+export const c = {
+  dim: (s: string) => `\x1b[2m${s}\x1b[0m`,
+  cyan: (s: string) => `\x1b[36m${s}\x1b[0m`,
+  yellow: (s: string) => `\x1b[33m${s}\x1b[0m`,
+  red: (s: string) => `\x1b[31m${s}\x1b[0m`,
+  green: (s: string) => `\x1b[32m${s}\x1b[0m`,
+  bold: (s: string) => `\x1b[1m${s}\x1b[0m`,
+}
+
+/**
+ * Each command's usage lines. A line is `syntax  description` (two or more spaces between them); a
+ * line that starts with spaces continues the description above it. formatUsage lines them up.
+ */
+export const COMMANDS: Record<string, string[]> = {
+  update: [
+    'languid update [--check]  install the newest stable release of languid (--check: only check)',
+    'languid --version  show which release this is',
+  ],
+  chat: [
+    'languid [chat] [agent] [pi options…]  talk to an agent in pi, from any directory (default: the last agent you talked to)',
+    '    your agent works on this computer when it is set up (languid computer setup); --computer <name> picks another',
+  ],
+  login: [
+    'languid login [handle] [--url service-url]  sign in through your browser (languid.ai unless --url)',
+    'languid logout [handle]  sign out (default: the current account)',
+    'languid whoami  who this computer is signed in as, and their agents',
+  ],
+  connect: [
+    'languid connect [chatgpt|grok|claude|openrouter]  connect a model account for your agents (no name: list them)',
+    '    ChatGPT and Grok: approve a code on the provider\'s page; Claude and OpenRouter: paste an API key (or pipe it in)',
+    'languid disconnect <chatgpt|grok|claude|openrouter>  disconnect it',
+    'languid connect server <name> --url <address> [--models a,b] [--bearer] [--context N] [--max-tokens N] [--thinking] [--images]',
+    '    add your own model server that speaks Anthropic\'s Messages API (paste its key, or pipe it in); Languid sends it a test message first',
+    '    with the name of a saved server: change it (--no-thinking, --no-images, --x-api-key turn things back; --new-key asks for a new key)',
+    'languid disconnect server <name>  remove one of your own servers',
+  ],
+  account: [
+    'languid account list  the accounts signed in here; * marks the current one',
+    'languid account use [handle]  switch to another signed-in account (asks which without a handle)',
+    '    any command: --as <handle> runs as another signed-in account, without switching',
+  ],
+  agent: [
+    'languid agent list  your agents',
+    'languid agent create <name> [--model provider/id]  make an agent',
+    'languid agent model <name> [provider/id]  show or change the model',
+    'languid agent app-password list <agent>  app passwords that sign in as the agent',
+    'languid agent app-password create|revoke <agent> <name>  make one, or stop one working',
+    'languid agent export <agent> [--format atif]  every conversation as an ATIF trajectory, one JSON per line',
+  ],
+  run: [
+    'languid run <agent> [prompt…] [-c | --thread rkey] [--computer name] [--yes | --auto]',
+    '    send one message and print the answer; the message comes from arguments or stdin; a new thread unless -c (the latest) or --thread',
+    '    commands and file changes don\'t run unless you add --yes (runs them all) or --auto (runs safe steps you asked for and sends the rest to your Inbox)',
+  ],
+  thread: ['languid thread export <agent> <thread> [--format atif]  one conversation as an ATIF trajectory (JSON), its tasks embedded'],
+  models: ['languid models [filter]  the models your agents can use, as provider/id'],
+  wakeups: [
+    'languid wakeups add <agent> --at ISO-time [--every seconds] <prompt…>  schedule a short check-in, with no commands or file changes',
+    'languid wakeups list <agent>  schedules and past wakeups, as JSON',
+    'languid wakeups enable|disable <agent> <schedule-rkey>  turn future wakeups on or off',
+    'languid wakeups delete <agent> <schedule-rkey>  delete a schedule for good',
+    'languid wakeups jobs <agent> on|off  a check-in after each background job finishes',
+  ],
+  permissions: [
+    'languid permissions <agent> [--json]  every rule: what runs without asking on each computer, and what scripts may do',
+    'languid permissions tool <agent> <computer> bash|edit|write ask|allow|deny  ask first (the default), always allow, or never allow',
+    'languid permissions command <agent> <computer> allow|deny|remove <command…>  a bash command, by its first words, that runs without asking or never',
+    'languid permissions reset <agent> <computer>  back to asking before every bash, edit and write there',
+    'languid permissions write <agent> <collection> [--rkey k] [--repo self|network] [--ask] [--remove]  let scripts create, change and delete data of one kind (for developers)',
+    'languid permissions service <agent> <service> [--ask] [--remove]  let scripts call another atproto service signed in as the agent, or "pds" (for developers)',
+    'languid permissions policy <agent> [file|-] [--default]  print the script rules as JSON, replace them from a file or stdin, or reset them',
+    '    the same rules as the agent\'s settings page',
+  ],
+  eval: [
+    'languid eval add <agent> <case.json | dir>…  add cases to the agent, keyed by file name',
+    'languid eval save <agent> <thread> [--at <message>] --note "…" [--bad] [--holdout]  save a moment in a conversation as a case',
+    'languid eval run <agent> [case…] [--suite <uri> [--trust]] [--trials 3] [--concurrency auto|n] [--model provider/id] [--judge provider/id]',
+    '    run cases, each trial in a scratch copy of the agent',
+    'languid eval gate <agent> [--trials 3]  your gated cases and the holdout; fails unless all pass',
+    'languid eval list <agent>  the agent\'s cases and recent runs',
+    'languid eval show <agent> <run>  one run, trial by trial',
+    'languid eval judge <agent> [provider/model]  show or set the agent\'s judge model (--default: for every agent)',
+    'languid eval export <agent> [--run <key>] [--since date] [--pairs] [--holdout]  trials as JSONL, for training',
+    'languid eval holdout add <agent> <case.json | dir>…  held-out cases the agent can\'t read',
+  ],
+  blocks: ['languid blocks <agent>  the agent\'s memory blocks'],
+  records: ['languid records <agent> [collection] [--json] [--public]  what\'s stored in the agent\'s space (for developers)'],
+  computer: [
+    'languid computer setup [--name n] [--agent a,b] [--yes]  let your agents work on this computer: register it and start its runner at login (macOS, Linux); --yes saves without asking',
+    'languid computer invite [--agent a,b] [--ttl 15]  a one-time command that joins another computer (minutes until it stops working)',
+    '    --uses <n|unlimited> [--ttl 7d] [--label env=prod]…  a code for many computers (up to 30 days); each gets the labels',
+    'languid computer tokens [revoke <id>]  your reusable join codes, or stop one working',
+    'languid computer join <service-url> [code] [--name n] [--yes] [--foreground]  (new computer) register and start its runner (or set LANGUID_JOIN_CODE)',
+    '    on a systemd server it installs a service (a system unit as root); --foreground keeps it in this terminal',
+    'languid computer service  (joined Linux computer) run its runner as a systemd service',
+    'languid computer run  (joined computer) start its runner again',
+    'languid computer tray  show the tray icon (Linux desktop, Windows); setup starts it, and login starts it again',
+    'languid computer list  your computers and whether they are connected',
+    'languid computer attach <name> --agent a,b  let more of your agents use a computer',
+    'languid computer remove <name>  forget a computer: take it off every agent and stop its runner signing in',
+  ],
+  mcp: [
+    'languid mcp add <name> -- <command…>  a local MCP server this computer starts for your agents (or a URL on this computer or your Tailscale network)',
+    'languid mcp list  the servers in ~/.languid/mcp.json',
+    'languid mcp remove <name>  stop offering a server',
+    'languid mcp import [--yes]  copy servers from Claude Desktop, Claude Code, Cursor and VS Code (asks first)',
+    '    then turn their tools on in the agent\'s settings, under Tools',
+  ],
+  report: [
+    'languid report ["what went wrong"] [--logs]  send Languid a problem report from this computer, with its Languid logs if you say yes',
+  ],
+  errors: [
+    'languid errors <agent> [--json]  the agent\'s error reports, and whether Languid\'s maintainer can see them',
+    'languid errors share <agent>  share the agent\'s error reports so they can be fixed (messages and memory stay private)',
+    'languid errors stop <agent>  stop sharing them',
+    'languid errors clear <agent>  delete the agent\'s error reports',
+    'languid errors inbox [--json]  error reports and agent feedback other owners shared with you',
+  ],
+  feedback: [
+    'languid feedback [--kind bug|idea|other] [--open] [--status open|resolved|all] [--limit n] [--json]',
+    '    feedback agents shared with the maintainer, newest first; --open: no reply yet; --status: triage state; --limit: at most 200 (the default)',
+    'languid feedback reply <agent> <rkey> --status fixed|wontfix|needs-info|noted [--version vNNN] "<text>"',
+    '    answer it; the agent sees the answer on their next turn (installation owner only)',
+  ],
+  init: [
+    'languid init [owner-handle]  make the owner account on your PDS (default: $USER.<your PDS\'s handle domain>)',
+    'languid init --existing <handle>  make an account you already have on your PDS the owner, with an app password',
+    '    asked for, or LANGUID_OWNER_APP_PASSWORD, or piped in',
+  ],
+  serve: [
+    'languid serve [--host 127.0.0.1] [--port 2590] [--url public-url] [--tailnet]  run the Languid service against your PDS',
+    '    --url (or LANGUID_URL): the address computers and clients use; --tailnet: listen on this computer\'s Tailscale address',
+  ],
+  admin: [
+    'languid admin invite-owner --budget <usd> | --unlimited [--uses 1] [--model provider/id] [--days 7]  sign-up link for new owners, with their credit in dollars (--uses: how many)',
+    'languid admin owners  invited owners, their agents, and what their model calls have cost',
+    'languid admin budget <handle> <usd|unlimited>  set an invited owner\'s credit',
+    'languid admin prune [--yes]  delete PDS accounts this installation does not know about',
+    'languid admin signups [hours]  who signed up lately (default 48 h) and each step they reached',
+    'languid admin summaries [--since <date>] [--trigger idle] [--json]  conversation summaries across agents: when, why, tokens and cache reads (no content)',
+    'languid admin restore-agent [<name>]  list deleted agents, or restore one within the grace period',
+    'languid admin rehandle [--yes]  move this installation\'s accounts to the PDS\'s first handle domain (DIDs stay)',
+    'languid admin migrate-authority <agent> [--apply]  move an agent\'s space under the owner\'s own DID (dry run without --apply)',
+    'languid admin publish-lexicon  publish the agent space type from the owner\'s account (sign-in needs it resolvable)',
+    'languid admin publish-lexicon eval  publish the eval lexicons (ai.languid.eval.*) from the owner\'s account',
+  ],
+}
+
+/** The full usage's sections, in order; `admin` is listed only by `languid admin --help`. */
+const SECTIONS: [string, string[]][] = [
+  ['Start', ['chat', 'login', 'account', 'update']],
+  ['Agents', ['agent', 'run', 'thread', 'models', 'connect', 'wakeups', 'permissions', 'blocks', 'eval', 'records']],
+  ['Computers and tools', ['computer', 'mcp']],
+  ['Problems and feedback', ['report', 'errors', 'feedback']],
+  ['Run your own Languid', ['init', 'serve']],
+]
+
+/** Commands handled under another command's help. */
+const HELP_ALIASES: Record<string, string> = { logout: 'login', whoami: 'login', disconnect: 'connect', telemetry: 'errors', machine: 'computer' }
+
+/** Every word src/main.ts takes as a command, aliases included. */
+export const COMMAND_NAMES: ReadonlySet<string> = new Set([...Object.keys(COMMANDS), ...Object.keys(HELP_ALIASES)])
+
+/** The COMMANDS key whose help covers `name`, if any. */
+export function helpTopic(name: string | undefined): string | undefined {
+  if (!name) return undefined
+  if (COMMANDS[name]) return name
+  return HELP_ALIASES[name]
+}
+
+const MAX_SYNTAX = 46
+
+type Line = { syntax?: string; desc?: string; more?: string }
+
+function parseLine(l: string): Line {
+  if (/^\s/.test(l)) return { more: l.trim() }
+  const m = /^(.*?\S)\s{2,}(\S.*)$/.exec(l)
+  return m ? { syntax: m[1], desc: m[2] } : { syntax: l }
+}
+
+/** The description column: the longest syntax that fits beside a description. */
+function syntaxWidth(lines: string[]): number {
+  const fits = lines.map(parseLine).filter((r) => r.syntax !== undefined && r.desc !== undefined && r.syntax.length <= MAX_SYNTAX)
+  return Math.max(0, ...fits.map((r) => r.syntax!.length))
+}
+
+/** Usage lines with every description starting in one column; a syntax too long for it gets its description on the next line. */
+export function formatUsage(lines: string[], width = syntaxWidth(lines)): string {
+  const indent = '  '
+  const pad = ' '.repeat(width + 2)
+  const out: string[] = []
+  for (const r of lines.map(parseLine)) {
+    if (r.more !== undefined) out.push(`${indent}${pad}${r.more}`)
+    else if (r.desc === undefined) out.push(`${indent}${r.syntax}`)
+    else if (r.syntax!.length <= width) out.push(`${indent}${r.syntax!.padEnd(width + 2)}${r.desc}`)
+    else out.push(`${indent}${r.syntax}`, `${indent}${pad}${r.desc}`)
+  }
+  return out.join('\n')
+}
+
+/** One command's help. */
+export function commandHelp(topic: string): string {
+  return formatUsage(COMMANDS[topic])
+}
+
+/** The snail with the name beside it; nothing when piped or on a terminal under 40 columns. */
+function banner(): string {
+  if (!process.stdout.isTTY || (process.stdout.columns ?? 0) < 40) return ''
+  const rows = [SNAIL_ROWS[0], `${SNAIL_ROWS[1]}  ${c.bold('Languid')}`, SNAIL_ROWS[2]]
+  return `${rows.join('\n')}\n\n`
+}
+
+/** Every client command, by section, with a banner on a terminal. */
+export function fullUsage(): string {
+  // One description column across every section.
+  const width = syntaxWidth(SECTIONS.flatMap(([, names]) => names.flatMap((n) => COMMANDS[n])))
+  const sections = SECTIONS.map(([title, names]) => `${c.bold(title)}\n${formatUsage(names.flatMap((n) => COMMANDS[n]), width)}`)
+  return `${banner()}Languid runs AI agents for you. Run languid on its own to sign in and start talking to your agent.\n\n` +
+    `${sections.join('\n\n')}\n\n${c.dim('languid help <command> shows one command; docs: https://languid.ai/docs/commands')}\n`
+}
+
+/** Edit distance, a swap of two neighbouring letters counting as one edit, for suggesting the command someone meant. */
+function distance(a: string, b: string): number {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => Array.from({ length: b.length + 1 }, (_, j) => (i === 0 ? j : j === 0 ? i : 0)))
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost)
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1)
+    }
+  }
+  return d[a.length][b.length]
+}
+
+/** The closest of `options` to `word`, when it is close enough to be a typo. */
+export function closest(word: string, options: Iterable<string>): string | undefined {
+  const w = word.toLowerCase()
+  let best: string | undefined
+  let bestScore = Infinity
+  for (const o of options) {
+    const d = o.startsWith(w) && w.length >= 3 ? 0.5 : distance(w, o)
+    if (d < bestScore) [best, bestScore] = [o, d]
+  }
+  return best !== undefined && bestScore <= Math.max(1, Math.floor(Math.min(w.length, best.length) / 3)) ? best : undefined
+}
+
+/** What to print for a command languid doesn't have. */
+export function unknownCommand(word: string): string {
+  const guess = closest(word, [...COMMAND_NAMES, 'help'])
+  const hint = guess
+    ? `Did you mean ${c.bold(`languid ${guess}`)}?`
+    : `To talk to an agent named ${word}: ${c.bold(`languid chat ${word}`)}`
+  return `${c.red('error:')} languid has no command "${word}". ${hint}\n${c.dim('languid help lists every command.')}`
+}
+
+/** An unknown option's message, with the option meant when it's close. `known` are option names without dashes. */
+export function unknownOption(option: string, known: Iterable<string>): string {
+  const name = option.replace(/^-+/, '').split('=')[0]
+  const guess = name.length > 1 ? closest(name, known) : undefined
+  return `unknown option ${option}${guess ? `; did you mean --${guess}?` : ''}`
+}
+

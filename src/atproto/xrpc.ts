@@ -6,10 +6,15 @@ import { tracked, type RetryLedger } from '../client-retry.ts'
 export class XrpcError extends Error {
   status: number
   error?: string
+  /** The method called, and the service's own message, if it sent one. */
+  nsid: string
+  detail?: string
   constructor(nsid: string, status: number, error?: string, message?: string) {
     super(`${nsid}: ${status} ${error ?? ''} ${message ?? ''}`.trim())
     this.status = status
     this.error = error
+    this.nsid = nsid
+    this.detail = message
   }
 }
 
