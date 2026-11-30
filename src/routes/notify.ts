@@ -4,7 +4,7 @@ import { notifyPage } from '../notify-page.ts'
 import { addPushDevice, type ChannelDeps, type ChannelId, CHANNELS, comailConfig, confirmEmailLink, emailOf, emailVerified, finishEmailVerification, isOn, notice, type PendingNotices, pushKey, removeEmail, removePushDevice, setOn, settingsOf, startEmailVerification, validEmail, vapidKeys } from '../notify.ts'
 import { confirmCodeEmail, type MailDeps, sendAccountEmail } from '../account-email.ts'
 import { SEARCH_ACTIONS } from '../search-settings.ts'
-import { displayNameOf, saveState } from '../state.ts'
+import { displayNameOf, saveState, updateState } from '../state.ts'
 import { simplePage } from '../web.ts'
 import type { DiscordBots } from '../discord/bots.ts'
 import type { TelegramBots } from '../telegram/bots.ts'
@@ -111,9 +111,10 @@ export function notifyRoutes(ctx: PageCtx, deps: NotifyDeps): Route[] {
           const sent = await sendAccountEmail({ ...accountMail, cfg }, 'confirm', address, confirmCodeEmail(code, serviceOrigin()))
           if (sent.error) return back({ text: sent.error, error: true })
           // The send can take seconds: write the new code into a fresh copy of state, not the one read before it.
-          const fresh = readState()
-          fresh.notify = { ...fresh.notify, [who.did]: { ...fresh.notify?.[who.did], email: state.notify![who.did].email } }
-          saveState(fresh)
+          const email = state.notify![who.did].email
+          updateState(state, (fresh) => {
+            fresh.notify = { ...fresh.notify, [who.did]: { ...fresh.notify?.[who.did], email } }
+          })
           return back({ text: `Sent a code to ${address}.` })
         }
         if (action === 'email-verify') {

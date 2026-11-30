@@ -43,7 +43,7 @@ import { ChatGPTConnections, CODEX, renewingChatGPT, withOwnerChatGPT, XAI, type
 import { codexSpeeds } from './codex-speeds.ts'
 import { type Connection, pushRecent } from './model-groups.ts'
 import { isVia, now, NSID, onboardingMemory, languidSystemMemory, SYSTEM_DESCRIPTION, aboutAnswers, aboutSettled, ownerProfileMemory, parseOwnerProfile, withOwnerAnswers, type OwnerProfile, type ApprovalRequest, type ChatIntent, type ComputerNode, type MessagePart, type Schedule, type ToolCall, type Wakeup, type Machine } from './records.ts'
-import { DEFAULT_SERVICE, displayNameOf, getAgent, home, loadState, peekState as peekStateOnDisk, saveState, type PendingTask, type State } from './state.ts'
+import { DEFAULT_SERVICE, displayNameOf, getAgent, home, loadState, peekState as peekStateOnDisk, saveState, updateState, type PendingTask, type State } from './state.ts'
 import { stateReader, type StateView } from './state-access.ts'
 import { moveRules } from './approvals.ts'
 import { bashCommand, parseCommands, RULE_TOOLS, suggestCommand, type ComputerRules } from './permissions.ts'
@@ -6526,9 +6526,9 @@ export function createService(opts: ServeOptions) {
             await moveHandle(s.pds, entry.agent, handle)
             // Write the new handle into fresh state: a copy read before the PDS calls would undo what
             // was saved meanwhile (a revoked key, a sign-out).
-            const fresh = readState()
-            if (fresh.agents[name]) fresh.agents[name].agent.handle = handle
-            saveState(fresh)
+            updateState(s, (fresh) => {
+              if (fresh.agents[name]) fresh.agents[name].agent.handle = handle
+            })
             h.entry.agent.handle = handle
             h.handles.set(h.entry.agent.did, handle)
             log(`${who.handle} moved ${name} from ${before} to ${handle} from settings`)
