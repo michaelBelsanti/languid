@@ -1178,7 +1178,7 @@ function headers(formAction = "'self'", script: boolean | 'only' = false, microp
   }
 }
 
-const DESCRIPTION = 'AI made simple.'
+const DESCRIPTION = 'An AI agent for the Atmosphere: Bluesky and the other apps built on atproto.'
 
 const PRELOAD =
   (FRANKLIN_HREF ? `<link rel="preload" href="${FRANKLIN_HREF}" as="font" type="font/ttf" crossorigin>` : `<link rel="preload" href="${INTER_HREF}" as="font" type="font/woff2" crossorigin>`) +

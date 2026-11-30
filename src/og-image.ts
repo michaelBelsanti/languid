@@ -16,12 +16,12 @@ export interface CardPage {
 
 const W = 1200
 const H = 630
-// Paper and ink (docs/design-system.md).
-const PAPER = '#faf9f6'
-const INK = '#1c1a17'
-const INK2 = '#2f2c28'
-const MUTED = '#59544d'
-const LINE = '#d6d0c5'
+// Paper and ink in dark mode (docs/design-system.md, TOKENS_DARK in web.ts): cards are dark (Cameron, 2026-11-30).
+const PAPER = '#131210'
+const INK = '#d3cec5'
+const INK2 = '#b5afa5'
+const MUTED = '#8a847b'
+const LINE = '#3a3631'
 
 // satori can't read variable fonts, so these are static cuts of src/fonts' own files, made with
 // `fonttools varLib.instancer <font>.ttf wght=400 -o <font>-400.ttf` (and wght=500 for Libre Franklin).

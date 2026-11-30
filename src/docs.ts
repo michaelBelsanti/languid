@@ -94,7 +94,8 @@ export function docCardAt(pathname: string): DocPage | undefined {
   return DOC_PAGES.find((p) => p.slug === slug)
 }
 
-const cardHref = (p: DocPage) => `/docs/${p.slug || 'index'}.png`
+// `?v=` changes when the card's look does, so Bluesky and others fetch it again instead of reusing a cached one.
+const cardHref = (p: DocPage) => `/docs/${p.slug || 'index'}.png?v=dark`
 const cardTitle = (p: DocPage) => (p.slug ? p.title : 'Languid docs')
 const cardSection = (p: DocPage) => (p.slug ? p.section : 'Docs')
 
