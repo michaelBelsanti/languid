@@ -43,3 +43,29 @@ test(`readState() is for writes: at most ${READ_STATE_CEILING} calls in src`, ()
   }
   assert.ok(count <= READ_STATE_CEILING, `${count} readState() calls in src (at most ${READ_STATE_CEILING}): use the read accessors in src/state-access.ts where nothing is written back`)
 })
+
+test('peekState stats the file once per turn of the event loop; saveState and the next turn see changes', async () => {
+  const os = await import('node:os')
+  const before = process.env.LANGUID_HOME
+  process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-peek-'))
+  try {
+    const { loadState, peekState, saveState } = await import('../src/state.ts')
+    const st = loadState()
+    st.pds = 'http://one.test'
+    saveState(st)
+    assert.equal(peekState().pds, 'http://one.test')
+    // Our own save shows at once.
+    saveState({ ...st, pds: 'http://two.test' })
+    assert.equal(peekState().pds, 'http://two.test')
+    // Another process's write shows from the next turn.
+    const file = path.join(process.env.LANGUID_HOME, 'state.json')
+    fs.writeFileSync(file + '.x', JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), pds: 'http://three.test' }))
+    fs.renameSync(file + '.x', file)
+    await new Promise((r) => setImmediate(r))
+    assert.equal(peekState().pds, 'http://three.test')
+  } finally {
+    fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
+    if (before === undefined) delete process.env.LANGUID_HOME
+    else process.env.LANGUID_HOME = before
+  }
+})

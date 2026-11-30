@@ -280,6 +280,8 @@ export function loadState(): State {
 }
 
 let peeked: { version: string; state: State } | undefined
+/** The state file peekState has stat'ed in this turn of the event loop. */
+let checked: string | undefined
 
 /**
  * The state on disk for reading only: parsed and unsealed once per version of the file (its inode,
@@ -289,15 +291,21 @@ let peeked: { version: string; state: State } | undefined
  * thread (2026-11-24: about 3 s of a blocked event loop after each boot).
  */
 export function peekState(): State {
+  const f = file()
+  // Checked already in this turn of the event loop: a page asks dozens of times (every agent link), and a
+  // stat each time was most of what reading cost. saveState clears it; another process's write shows next turn.
+  if (checked === f && peeked) return peeked.state
   let version: string
   try {
-    const st = fs.statSync(file(), { bigint: true })
-    version = `${st.ino}:${st.size}:${st.mtimeNs}`
+    const st = fs.statSync(f, { bigint: true })
+    version = `${f}:${st.ino}:${st.size}:${st.mtimeNs}`
   } catch (e: any) {
     if (e.code !== 'ENOENT') throw e
     return loadState()
   }
   if (peeked?.version !== version) peeked = { version, state: loadState() }
+  if (checked === undefined) setImmediate(() => (checked = undefined))
+  checked = f
   return peeked.state
 }
 
@@ -309,6 +317,7 @@ export function saveState(state: State) {
   try {
     fs.writeFileSync(tmp, JSON.stringify(mapSecrets(state, seal), null, 2), { mode: 0o600 })
     fs.renameSync(tmp, target)
+    checked = undefined
   } catch (e) {
     try {
       fs.rmSync(tmp, { force: true })
