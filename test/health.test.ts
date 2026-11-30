@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { alertFileStore, cpuShare, Gate, Health, parseProcStat, slowByDesign, type HealthEvent } from '../src/health.ts'
+import { alertFileStore, cpuShare, Gate, Health, parseProcStat, RunMarker, slowByDesign, uncleanExitMessage, type HealthEvent, type MemorySample } from '../src/health.ts'
 import { routeOf } from '../src/discord/gateway.ts'
 
 const stat = (user: number, system: number, idle: number, steal: number) => `cpu  ${user} 0 ${system} ${idle} 0 0 0 ${steal} 0 0\ncpu0 1 2 3 4\n`
@@ -193,4 +193,49 @@ test('the hour between notes survives a restart', () => {
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('memory: each minute keeps RSS and heap, and a heap over 80% of its limit is one ops event per five minutes, never sent', () => {
+  let now = Date.parse('2026-11-29T05:00:00Z')
+  let mem: MemorySample = { rssMb: 300, heapUsedMb: 200, heapLimitMb: 494 }
+  const events: HealthEvent[] = []
+  const alerts: string[] = []
+  const minutes: number[] = []
+  const h = new Health({ event: (e) => events.push(e), alert: (t) => alerts.push(t), clock: () => now, readStat: () => undefined, loopDelay: () => undefined, memory: () => mem, onMinute: (m) => minutes.push(m.heapUsedMb!) })
+  h.tick()
+  assert.equal(events.length, 0)
+  assert.deepEqual({ rss: h.minutes()[0].rssMb, heap: h.minutes()[0].heapUsedMb, limit: h.minutes()[0].heapLimitMb }, { rss: 300, heap: 200, limit: 494 })
+  mem = { rssMb: 610, heapUsedMb: 450, heapLimitMb: 494 }
+  now += 60_000
+  h.tick()
+  now += 60_000
+  h.tick()
+  assert.equal(events.length, 1)
+  assert.equal(events[0].kind, 'stall')
+  assert.equal(events[0].message, 'memory: the heap used 450 MB of its 494 MB limit (RSS 610 MB)')
+  assert.deepEqual(alerts, [])
+  assert.deepEqual(minutes, [200, 450, 450])
+})
+
+test('a run marker left behind means the last process died without stopping; a clean stop leaves none', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-marker-'))
+  const file = path.join(dir, 'running.json')
+  let now = Date.parse('2026-11-29T05:07:42Z')
+  const first = new RunMarker(file, () => now)
+  assert.equal(first.start('74d73185e7cf'), undefined)
+  now += 21 * 60_000
+  first.beat({ rssMb: 640, heapUsedMb: 480, heapLimitMb: 494 })
+  // The process aborts here: nothing clears the marker.
+  now += 60_000
+  const second = new RunMarker(file, () => now)
+  const prior = second.start('74d73185e7cf')!
+  assert.equal(prior.startedAt, '2026-11-29T05:07:42.000Z')
+  assert.equal(prior.lastAt, '2026-11-29T05:28:42.000Z')
+  assert.equal(uncleanExitMessage(prior), 'the previous process (74d73185e7cf), up since 2026-11-29T05:07:42.000Z, ended without stopping after 2026-11-29T05:28:42.000Z; its last minute had the heap at 480 of 494 MB, RSS 640 MB: a crash, abort or kill, likely out of memory')
+  second.clear()
+  assert.equal(fs.existsSync(file), false)
+  const third = new RunMarker(file, () => now)
+  assert.equal(third.start(), undefined)
+  assert.match(uncleanExitMessage({ pid: 1, startedAt: 'a', lastAt: 'b' }), /^the previous process, up since a, ended without stopping after b: a crash, abort or kill$/)
+  fs.rmSync(dir, { recursive: true, force: true })
 })

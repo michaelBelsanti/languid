@@ -13,6 +13,7 @@
 
 import fs from 'node:fs'
 import { monitorEventLoopDelay } from 'node:perf_hooks'
+import v8 from 'node:v8'
 
 export const THRESHOLDS = {
   /** The event loop was blocked this long at least once in a minute. */
@@ -28,6 +29,8 @@ export const THRESHOLDS = {
   cpuWindowMin: 15,
   /** A Discord message waited this long for typing or a reply. */
   discordFirstMs: 10_000,
+  /** The V8 heap used this share of its limit at the end of a minute (exit 134 when it runs out). */
+  heapPct: 80,
 }
 
 export const SIGNAL_GAP_MS = 5 * 60_000
@@ -44,7 +47,19 @@ export function slowByDesign(method: string): boolean {
   return /(^|\.)(model|web|voice)\./.test(method) || /\.(poll|stream|wait|execute|transcribe)$/.test(method) || method === 'ai.languid.runner.result'
 }
 
-export type Signal = 'loop' | 'lock' | 'request' | 'steal' | 'cpu' | 'discord' | 'discord-api'
+export type Signal = 'loop' | 'lock' | 'request' | 'steal' | 'cpu' | 'discord' | 'discord-api' | 'memory'
+
+/** The process's memory in MB: resident set, V8 heap used, and the heap's limit. */
+export interface MemorySample {
+  rssMb: number
+  heapUsedMb: number
+  heapLimitMb: number
+}
+
+const MB = 1024 * 1024
+export function memorySample(): MemorySample {
+  return { rssMb: Math.round(process.memoryUsage.rss() / MB), heapUsedMb: Math.round(process.memoryUsage().heapUsed / MB), heapLimitMb: Math.round(v8.getHeapStatistics().heap_size_limit / MB) }
+}
 
 export interface HealthMinute {
   at: string
@@ -62,6 +77,9 @@ export interface HealthMinute {
   discordApiRetries: number
   discordApiFailures: number
   clientRetries: number
+  rssMb?: number
+  heapUsedMb?: number
+  heapLimitMb?: number
 }
 
 export interface HealthEvent {
@@ -148,6 +166,10 @@ export interface HealthOptions {
   lastAlert?: { read: () => number | undefined; write: (at: number) => void }
   /** Loop delay for the minute, instead of perf_hooks' histogram (tests). */
   loopDelay?: () => { p99Ms: number; maxMs: number } | undefined
+  /** The process's memory, instead of process.memoryUsage (tests). */
+  memory?: () => MemorySample | undefined
+  /** Called with each minute once it closes: the run marker (RunMarker.beat) keeps the last memory sample. */
+  onMinute?: (m: HealthMinute) => void
 }
 
 export class Health {
@@ -285,6 +307,11 @@ export class Health {
       m.userSysPct = Math.round(share.userSysPct * 10) / 10
       m.stealPct = Math.round(share.stealPct * 10) / 10
     }
+    let mem: MemorySample | undefined
+    try {
+      mem = this.opts.memory ? this.opts.memory() : memorySample()
+    } catch {}
+    if (mem) Object.assign(m, mem)
     this.done.push(m)
     if (this.done.length > MINUTES) this.done.shift()
     this.cur = blank(this.clock())
@@ -298,7 +325,13 @@ export class Health {
       const avg = window.reduce((a, b) => a + b!, 0) / window.length
       if (avg > this.t.cpuAvgPct) this.stall('cpu', `CPU averaged ${avg.toFixed(1)}% busy over ${this.t.cpuWindowMin} minutes, near the shared-CPU baseline (6.25%)`)
     }
+    if (mem && mem.heapLimitMb > 0 && (100 * mem.heapUsedMb) / mem.heapLimitMb > this.t.heapPct) {
+      this.stall('memory', `the heap used ${mem.heapUsedMb} MB of its ${mem.heapLimitMb} MB limit (RSS ${mem.rssMb} MB)`, {}, false)
+    }
     for (const key of [...this.clients.keys()]) this.flushClient(key)
+    try {
+      this.opts.onMinute?.(m)
+    } catch {}
   }
 
   /** Finished minutes, oldest first, and the one in progress. */
@@ -354,4 +387,75 @@ export class Health {
       return undefined
     }
   }
+}
+
+/** What a running service last said about itself, in RunMarker's file. */
+export interface RunMarkerState {
+  pid: number
+  version?: string
+  startedAt: string
+  lastAt: string
+  rssMb?: number
+  heapUsedMb?: number
+  heapLimitMb?: number
+}
+
+/**
+ * A file that says the service is running, removed when it stops on purpose (a deploy's SIGTERM).
+ * Found at the next start, it means the last process died without stopping: an abort (exit 134, the
+ * V8 heap ran out), a kill or a power loss, none of which can log anything themselves. It keeps the
+ * last minute's memory, so the ops event can say whether memory was the likely cause.
+ */
+export class RunMarker {
+  private file: string
+  private state?: RunMarkerState
+  private clock: () => number
+  constructor(file: string, clock: () => number = Date.now) {
+    this.file = file
+    this.clock = clock
+  }
+
+  /** The marker an earlier process left behind, if any (then removed), and a fresh one for this one. */
+  start(version?: string): RunMarkerState | undefined {
+    let prior: RunMarkerState | undefined
+    try {
+      const v = JSON.parse(fs.readFileSync(this.file, 'utf8'))
+      if (v && typeof v.startedAt === 'string') prior = v
+    } catch {}
+    const at = new Date(this.clock()).toISOString()
+    this.state = { pid: process.pid, ...(version ? { version } : {}), startedAt: at, lastAt: at }
+    this.write()
+    return prior
+  }
+
+  /** A minute closed: keep its time and memory. */
+  beat(m: Partial<MemorySample>) {
+    if (!this.state) return
+    this.state.lastAt = new Date(this.clock()).toISOString()
+    if (m.rssMb !== undefined) this.state.rssMb = m.rssMb
+    if (m.heapUsedMb !== undefined) this.state.heapUsedMb = m.heapUsedMb
+    if (m.heapLimitMb !== undefined) this.state.heapLimitMb = m.heapLimitMb
+    this.write()
+  }
+
+  /** Stopping on purpose: no marker, so the next start doesn't call it a crash. */
+  clear() {
+    this.state = undefined
+    try {
+      fs.rmSync(this.file, { force: true })
+    } catch {}
+  }
+
+  private write() {
+    try {
+      fs.writeFileSync(this.file, JSON.stringify(this.state), { mode: 0o600 })
+    } catch {}
+  }
+}
+
+/** The ops message for a process that ended without stopping (RunMarker.start's result). */
+export function uncleanExitMessage(prior: RunMarkerState): string {
+  const mem = prior.heapUsedMb !== undefined && prior.heapLimitMb ? `; its last minute had the heap at ${prior.heapUsedMb} of ${prior.heapLimitMb} MB, RSS ${prior.rssMb ?? '?'} MB` : ''
+  const nearLimit = prior.heapUsedMb !== undefined && prior.heapLimitMb && prior.heapUsedMb / prior.heapLimitMb > 0.8 ? ', likely out of memory' : ''
+  return `the previous process${prior.version ? ` (${prior.version})` : ''}, up since ${prior.startedAt}, ended without stopping after ${prior.lastAt}${mem}: a crash, abort or kill${nearLimit}`
 }

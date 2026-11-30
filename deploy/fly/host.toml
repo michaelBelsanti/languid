@@ -11,6 +11,10 @@ primary_region = "sjc"
 
 [env]
   LANGUID_ROLE = "host"
+  # V8 sizes the heap from the machine's RAM: 494 MB on this 1 GB machine, and the host aborted (exit 134)
+  # when it ran out on 2026-11-29. 576 MB is a little more room while leaving ~100 MB for the rest of
+  # the process, tailscaled and the kernel; /admin/logs?kind=stall shows "memory:" when it nears it.
+  NODE_OPTIONS = "--max-old-space-size=576"
   LANGUID_HOME = "/data/nimbus"
   # Persisted, so the node keeps its tailnet name (nimbus-host) across restarts.
   TS_STATE_DIR = "/data/tailscale"

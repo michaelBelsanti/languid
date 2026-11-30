@@ -72,7 +72,7 @@ import { DiscordBots } from './discord/bots.ts'
 import { TelegramBots } from './telegram/bots.ts'
 import { maybeProfileBoot } from './boot-profile.ts'
 import { StallProfiler } from './stall-profile.ts'
-import { BOOT_GRACE_MS, Health } from './health.ts'
+import { BOOT_GRACE_MS, Health, RunMarker, uncleanExitMessage } from './health.ts'
 import { observeRest } from './discord/gateway.ts'
 import { CLIENT_HEADER, parseClient, parseRetried, RETRIED_HEADER } from './client-retry.ts'
 import { OpsMessages } from './messages.ts'
@@ -169,7 +169,7 @@ import { billingRoutes } from './routes/billing.ts'
 import { discordRoutes } from './routes/discord.ts'
 import { telegramRoutes } from './routes/telegram.ts'
 import { isSpaceUri } from './space-uri.ts'
-import { AgentTelemetry, clientReport, errorReport, feedbackRecord, replyRecord, scrub, setTelemetryRecipient, TELEMETRY_RECIPIENT, TelemetryError, type ErrorReport, type FeedbackItem, type Source } from './telemetry.ts'
+import { AgentTelemetry, clientReport, errorReport, feedbackRecord, languidVersion, replyRecord, scrub, setTelemetryRecipient, TELEMETRY_RECIPIENT, TelemetryError, type ErrorReport, type FeedbackItem, type Source } from './telemetry.ts'
 import { isAdmin } from './admins.ts'
 import type { AgentActivity } from './signups.ts'
 
@@ -520,7 +520,10 @@ export function createService(opts: ServeOptions) {
   // Stall signals (src/health.ts): ops events only, on /admin/control and /admin/logs?kind=stall. They
   // used to send the installation owner an Inbox note at most hourly, which filled Cameron's
   // Notifications (2026-11-27: "A _lot_ of these"); service health belongs to ops, not a person's Inbox.
-  const health = new Health({ event: (ev) => ops.event(ev) })
+  // A file saying the service is running (src/health.ts RunMarker): found at boot, the last process died
+  // without stopping (exit 134 is V8 out of heap), which nothing in that process could log.
+  const runMarker = opts.ops && !opts.state ? new RunMarker(path.join(home(), 'running.json')) : undefined
+  const health = new Health({ event: (ev) => ops.event(ev), onMinute: (m) => runMarker?.beat(m) })
   // Archive the stall notes sent before that, once they're loaded (a no-op when there are none).
   const STALL_TITLE = 'The service stalled'
   setTimeout(() => {
@@ -9965,6 +9968,8 @@ export function createService(opts: ServeOptions) {
         analytics.start()
         void analytics.seed()
         ops.event({ level: 'info', kind: 'boot', message: `started${process.env.FLY_MACHINE_ID ? ` on ${process.env.FLY_MACHINE_ID}` : ''}` })
+        const prior = runMarker?.start(languidVersion())
+        if (prior) ops.event({ level: 'error', kind: 'crash', message: uncleanExitMessage(prior) })
         void ops.flush()
         // Name what blocks the loop (src/stall-profile.ts), from after boot's own busy minute.
         if (!opts.state) {
@@ -9998,6 +10003,7 @@ export function createService(opts: ServeOptions) {
      */
     interruptRuns: async (reason: string, ms = 4000) => {
       threadState.shuttingDown = true
+      runMarker?.clear()
       const going = runs.list().filter((r) => r.status === 'running')
       // Each run resumes from its records on the next boot. Messages the owner queued that the run
       // hadn't taken yet live only in memory: write them into their threads so they aren't lost.

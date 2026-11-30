@@ -277,13 +277,14 @@ export function healthPanel(h: NonNullable<ControlInput['health']>): string {
   const rows = h.minutes.slice(-15).reverse()
   const over = (v: number | undefined, limit: number) => (v !== undefined && v > limit ? ' err' : '')
   const table = rows.length
-    ? `<div class="owners-wrap"><table class="owners cr"><thead><tr><th>Minute (UTC)</th><th>Loop p99</th><th>Loop max</th><th>Lock wait</th><th>Slow calls</th><th>Busy</th><th>Steal</th><th>Discord first</th><th>Client retries</th></tr></thead><tbody>` +
+    ? `<div class="owners-wrap"><table class="owners cr"><thead><tr><th>Minute (UTC)</th><th>Loop p99</th><th>Loop max</th><th>Lock wait</th><th>Slow calls</th><th>Busy</th><th>Steal</th><th>Heap</th><th>RSS</th><th>Discord first</th><th>Client retries</th></tr></thead><tbody>` +
       rows
         .map(
           (m) =>
             `<tr><td class="name">${esc(m.at.slice(11, 16))}</td><td class="num">${ms(m.loopP99Ms)}</td><td class="num${over(m.loopMaxMs, t.loopMaxMs)}">${ms(m.loopMaxMs)}</td>` +
             `<td class="num${over(m.lockWaitMaxMs, t.lockWaitMs)}">${m.lockWaitMaxMs ? ms(m.lockWaitMaxMs) : '·'}</td><td class="num${m.slowRequests ? ' err' : ''}">${m.slowRequests || '·'}</td>` +
             `<td class="num">${pc(m.userSysPct)}</td><td class="num${over(m.stealPct, t.stealPct)}">${pc(m.stealPct)}</td>` +
+            `<td class="num${m.heapUsedMb !== undefined && m.heapLimitMb && (100 * m.heapUsedMb) / m.heapLimitMb > t.heapPct ? ' err' : ''}">${m.heapUsedMb !== undefined ? `${m.heapUsedMb} / ${m.heapLimitMb} MB` : '·'}</td><td class="num">${m.rssMb !== undefined ? `${m.rssMb} MB` : '·'}</td>` +
             `<td class="num${over(m.discordFirstMaxMs, t.discordFirstMs)}">${m.discordReplies ? ms(m.discordFirstMaxMs) : '·'}</td><td class="num">${m.clientRetries || '·'}</td></tr>`,
         )
         .join('') +
@@ -297,7 +298,7 @@ export function healthPanel(h: NonNullable<ControlInput['health']>): string {
     : `<p class="muted">No stalls or client retries since this process started.</p>`
   return (
     `<h2>Health</h2>` +
-    `<p class="muted">Sampled every minute by this process. A stall is logged when the event loop is blocked over ${ms(t.loopMaxMs)}, a request waits over ${ms(t.lockWaitMs)} for an agent's lock, a call takes over ${ms(t.slowRequestMs)} (not long-polls or remote commands), steal is over ${t.stealPct}% for a minute, busy CPU averages over ${t.cpuAvgPct}% for ${t.cpuWindowMin} minutes, a Discord message waits over ${ms(t.discordFirstMs)} for typing or a reply, or Discord's API fails. Each signal at most every 5 minutes; your Inbox gets one note an hour at most. All of them: <a href="/admin/logs?kind=stall">stall</a> · <a href="/admin/logs?kind=client-retry">client-retry</a>.</p>` +
+    `<p class="muted">Sampled every minute by this process. A stall is logged when the event loop is blocked over ${ms(t.loopMaxMs)}, a request waits over ${ms(t.lockWaitMs)} for an agent's lock, a call takes over ${ms(t.slowRequestMs)} (not long-polls or remote commands), steal is over ${t.stealPct}% for a minute, busy CPU averages over ${t.cpuAvgPct}% for ${t.cpuWindowMin} minutes, a Discord message waits over ${ms(t.discordFirstMs)} for typing or a reply, Discord's API fails, or the heap is over ${t.heapPct}% of its limit at the end of a minute. Each signal at most every 5 minutes, in the ops log only. All of them: <a href="/admin/logs?kind=stall">stall</a> · <a href="/admin/logs?kind=client-retry">client-retry</a>.</p>` +
     table +
     events
   )
