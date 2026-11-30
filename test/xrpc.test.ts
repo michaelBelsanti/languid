@@ -286,10 +286,14 @@ test('xrpc scripts read records and edit blocks under the agent policy', { skip:
   assert.equal(JSON.parse(asked[0].argumentsJson).call_intention, 'create a com.example.ask record in the private space')
   // A script that stops while its question is open (its time limit, here a stop) aborts the wait, so
   // the question is withdrawn, and its output says the call didn't run and may be made again.
+  // It stops once the question is open, not after a fixed delay: a slow machine may not have asked yet.
   let withdrawn = false
-  fresh.hooks.approve = (_call, signal) => new Promise((resolve) => signal?.addEventListener('abort', () => ((withdrawn = true), resolve(false)), { once: true }))
   const stop = new AbortController()
-  setTimeout(() => stop.abort(), 50)
+  fresh.hooks.approve = (_call, signal) =>
+    new Promise((resolve) => {
+      signal?.addEventListener('abort', () => ((withdrawn = true), resolve(false)), { once: true })
+      setTimeout(() => stop.abort(), 10)
+    })
   const stopped = await runScript(fresh, `return await tools.com_atproto_repo_createRecord({ collection: 'com.example.ask', record: { n: 3 } })`, stop.signal, undefined, xrpcCall.value.callId)
   assert.equal(stopped.isError, true)
   assert.equal(withdrawn, true)
