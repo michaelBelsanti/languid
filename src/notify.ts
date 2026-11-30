@@ -8,6 +8,7 @@
 // Web pushes carry no payload, so the push service sees nothing: the browser's service worker asks
 // the service for the text (GET /notifications/pending, with the owner's session) and shows it.
 
+import type { StateView } from './state-access.ts'
 import crypto from 'node:crypto'
 import { isSealed, seal, unseal } from './secrets.ts'
 import type { State } from './state.ts'
@@ -30,6 +31,8 @@ export interface NotifySettings {
     /** Sealed. */
     address: string
     verifiedAt?: string
+    /** Sealed: a new address waiting on its code or link. `address` stays in use until then. */
+    pending?: string
     /** sha256 of the code we sent, until it's entered. */
     codeHash?: string
     codeExpiresAt?: string
@@ -68,6 +71,9 @@ export function editSettings(state: State, did: string): NotifySettings {
 }
 
 export const emailOf = (s?: NotifySettings): string | undefined => (s?.email?.address ? reveal(s.email.address) : undefined)
+/** The address a code or link went to and isn't confirmed yet: a new one while the old stays in use, or the first. */
+export const unconfirmedEmailOf = (s?: NotifySettings): string | undefined =>
+  s?.email?.pending ? reveal(s.email.pending) : s?.email && !s.email.verifiedAt ? emailOf(s) : undefined
 export const isOn = (s: NotifySettings | undefined, ch: ChannelId) => !s?.off?.includes(ch)
 
 export function setOn(state: State, did: string, ch: ChannelId, on: boolean) {
@@ -124,7 +130,8 @@ export async function sendEmail(cfg: ComailConfig, msg: { to: string; subject: s
 /**
  * Every email the service sends, in one count: languid.ai's sending domain is warming up (at most 100 an
  * hour and 1,000 a day at comail), so the service stays well under that. In memory: a restart starts the
- * count over, which the margin covers.
+ * count over, which the margin covers. A third of each limit is kept for account email (codes, confirm
+ * links, credit): agents' notifications and test sends (`shared`) stop short of it.
  */
 export class MailGuard {
   private sent: number[] = []
@@ -134,11 +141,12 @@ export class MailGuard {
     this.hourly = hourly
     this.daily = daily
   }
-  /** Why an email can't go now, or undefined (and the send is counted). */
-  take(now = Date.now()): string | undefined {
+  /** Why an email can't go now, or undefined (and the send is counted). `shared`: not account email. */
+  take(now = Date.now(), shared = false): string | undefined {
     this.sent = this.sent.filter((t) => t > now - 24 * 3600_000)
-    if (this.sent.filter((t) => t > now - 3600_000).length >= this.hourly) return 'Languid has sent its email for this hour. Try again later.'
-    if (this.sent.length >= this.daily) return 'Languid has sent its email for today. Try again tomorrow.'
+    const keep = (n: number) => (shared ? Math.round(n / 3) : 0)
+    if (this.sent.filter((t) => t > now - 3600_000).length >= this.hourly - keep(this.hourly)) return 'Languid has sent its email for this hour. Try again later.'
+    if (this.sent.length >= this.daily - keep(this.daily)) return 'Languid has sent its email for today. Try again tomorrow.'
     this.sent.push(now)
     return undefined
   }
@@ -152,6 +160,26 @@ export class MailGuard {
 /** The service's one guard. */
 export const mailGuard = new MailGuard()
 
+/**
+ * Where an address being confirmed goes: in place of an unconfirmed one, or beside a confirmed one
+ * (`pending`), which stays in use until the new one is confirmed.
+ */
+function addressFields(prev: NotifySettings['email'], address: string): { address: string; verifiedAt?: string; pending?: string } {
+  return prev?.verifiedAt ? { address: prev.address, verifiedAt: prev.verifiedAt, pending: seal(address) } : { address: seal(address) }
+}
+
+/** A code or link was confirmed: a pending address takes over from the old one. */
+function confirmed(e: NonNullable<NotifySettings['email']>, now: number) {
+  if (e.pending) e.address = e.pending
+  delete e.pending
+  e.verifiedAt = new Date(now).toISOString()
+  delete e.linkHash
+  delete e.linkExpiresAt
+  delete e.codeHash
+  delete e.codeExpiresAt
+  delete e.tries
+}
+
 /** Start verifying `address`: store it sealed with a fresh code, and return the code to send. */
 export function startEmailVerification(state: State, did: string, address: string, now = Date.now()): string {
   const s = editSettings(state, did)
@@ -159,8 +187,15 @@ export function startEmailVerification(state: State, did: string, address: strin
   // One code a minute per owner, whatever the address, so changing it each time doesn't get around this.
   if (prev?.codeSentAt && now - Date.parse(prev.codeSentAt) < 60_000) throw new SendError('A code went out under a minute ago. Check your inbox, or try again shortly.')
   const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0')
-  s.email = { address: seal(address), codeHash: hash(`${did}:${code}`), codeExpiresAt: new Date(now + 15 * 60_000).toISOString(), codeSentAt: new Date(now).toISOString(), tries: 0 }
+  s.email = { ...addressFields(prev, address), codeHash: hash(`${did}:${code}`), codeExpiresAt: new Date(now + 15 * 60_000).toISOString(), codeSentAt: new Date(now).toISOString(), tries: 0 }
   return code
+}
+
+/** Stop changing to a new address: the confirmed one stays, and the code or link sent to the new one stops working. */
+export function cancelEmailChange(state: State, did: string) {
+  const e = state.notify?.[did]?.email
+  if (!e?.verifiedAt) return
+  state.notify![did].email = { address: e.address, verifiedAt: e.verifiedAt, ...(e.codeSentAt ? { codeSentAt: e.codeSentAt } : {}) }
 }
 
 /** Check a code the owner entered. Returns an error sentence, or undefined when it verified. */
@@ -175,36 +210,35 @@ export function finishEmailVerification(state: State, did: string, code: string,
     e.tries = (e.tries ?? 0) + 1
     return "That code doesn't match."
   }
-  e.verifiedAt = new Date(now).toISOString()
-  delete e.linkHash
-  delete e.linkExpiresAt
-  delete e.codeHash
-  delete e.codeExpiresAt
-  delete e.tries
+  confirmed(e, now)
   return undefined
 }
 
 /** Start verifying `address` with a link (sign-up has no page to type a code on): returns the link's token, good for 7 days. */
 export function startEmailLink(state: State, did: string, address: string, now = Date.now()): string {
   const token = crypto.randomBytes(24).toString('base64url')
-  editSettings(state, did).email = { address: seal(address), linkHash: hash(token), linkExpiresAt: new Date(now + 7 * 86_400_000).toISOString() }
+  const s = editSettings(state, did)
+  s.email = { ...addressFields(s.email, address), linkHash: hash(token), linkExpiresAt: new Date(now + 7 * 86_400_000).toISOString() }
   return token
 }
 
-/** Open a confirm link: the owner whose address it verified, or undefined when it's unknown or expired. */
-export function confirmEmailLink(state: State, token: string, now = Date.now()): string | undefined {
+/** The owner a confirm link is for, if it's known and not expired. Changes nothing. */
+export function emailLinkOwner(state: Pick<StateView, 'notify'>, token: string, now = Date.now()): string | undefined {
   if (!/^[A-Za-z0-9_-]{32}$/.test(token)) return undefined
   const h = hash(token)
   for (const [did, s] of Object.entries(state.notify ?? {})) {
     const e = s.email
     if (!e?.linkHash || e.linkHash.length !== h.length || !crypto.timingSafeEqual(Buffer.from(e.linkHash), Buffer.from(h))) continue
-    if (!e.linkExpiresAt || Date.parse(e.linkExpiresAt) < now) return undefined
-    e.verifiedAt = new Date(now).toISOString()
-    delete e.linkHash
-    delete e.linkExpiresAt
-    return did
+    return e.linkExpiresAt && Date.parse(e.linkExpiresAt) >= now ? did : undefined
   }
   return undefined
+}
+
+/** Use a confirm link: the owner whose address it verified, or undefined when it's unknown or expired. */
+export function confirmEmailLink(state: State, token: string, now = Date.now()): string | undefined {
+  const did = emailLinkOwner(state, token, now)
+  if (did) confirmed(state.notify![did].email!, now)
+  return did
 }
 
 export const emailVerified = (s?: NotifySettings) => !!s?.email?.verifiedAt
@@ -343,6 +377,23 @@ export class NotifyLimiter {
   }
 }
 
+/** Test emails per owner: a few an hour, so pressing Test can't use up the service's email. */
+export class TestEmailLimiter {
+  private sent = new Map<string, number[]>()
+  readonly hourly: number
+  constructor(hourly = 3) {
+    this.hourly = hourly
+  }
+  /** Why `did` can't send a test now, or undefined (and the test is counted). */
+  take(did: string, now = Date.now()): string | undefined {
+    const times = (this.sent.get(did) ?? []).filter((t) => t > now - 3600_000)
+    if (times.length >= this.hourly) return `You've sent ${this.hourly} test emails in the last hour. Try again later.`
+    times.push(now)
+    this.sent.set(did, times)
+    return undefined
+  }
+}
+
 // ---- channels -----------------------------------------------------------------------------------
 
 export interface ChannelDeps {
@@ -394,7 +445,7 @@ export const CHANNELS: Channel[] = [
     async send(d, n) {
       const to = emailOf(settingsOf(d.state, d.did))!
       const base = new URL(n.url).origin
-      const held = mailGuard.take()
+      const held = mailGuard.take(Date.now(), true)
       if (held) throw new SendError(held, true)
       await sendEmail(comailConfig(d.env)!, { to, subject: `${n.from}: ${n.title}`, text: `${n.text}\n\nOpen the conversation: ${n.url}\n\nYou get these because you turned on email notifications. Turn them off: ${base}/settings/notifications` }, d.fetch)
     },

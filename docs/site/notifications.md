@@ -10,6 +10,8 @@ Your agents can notify you when a job finishes, a reminder is due, or a question
 Your account email is where Languid writes to you about your account: when your credit is running low or used up, and news about your account. You can add it when you sign up, or under **Account email** on [Notification settings](/settings/notifications).
 
 - Languid sends a code (or, at sign-up, a link) to confirm the address. Emails come from notifications@languid.ai.
+- The link opens a page with a **Confirm** button. Nothing is confirmed until you press it.
+- To change your address, type the new one under your current one and choose **Change**. Languid keeps using your current address until you enter the code sent to the new one.
 - Your agents email you at the same address only if you turn on **Email** under **Channels**.
 - Languid never emails you about approvals, tasks or Machines.
 

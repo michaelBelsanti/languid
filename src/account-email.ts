@@ -103,6 +103,8 @@ export interface MailDeps {
   cfg?: ComailConfig
   guard?: MailGuard
   fetch?: typeof fetch
+  /** Not account email (a test send): it stops short of the part of the limit kept for account email. */
+  shared?: boolean
   /** One line per send: kind and outcome, never the address or text. */
   telemetry?: (kind: AccountMailKind, outcome: SendOutcome, detail?: string) => void
 }
@@ -115,7 +117,7 @@ export async function sendAccountEmail(deps: MailDeps, kind: AccountMailKind, to
     return { outcome, ...(error ? { error } : {}) }
   }
   if (!cfg) return done('off', "Email isn't available on this service yet.")
-  const held = (deps.guard ?? mailGuard).take()
+  const held = (deps.guard ?? mailGuard).take(Date.now(), deps.shared)
   if (held) return done('limited', held)
   try {
     await sendEmail(cfg, { to, subject: email.subject, text: email.text, category: kind }, deps.fetch ?? fetch)

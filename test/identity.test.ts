@@ -61,10 +61,11 @@ test('isPrivateAddress and guardedFetch block IPv4-mapped IPv6 hex forms and res
     'fec0::1', // fec0::/10 deprecated site-local
     '64:ff9b:1::7f00:1', // 64:ff9b:1::/48 local-use NAT64
     '2002:7f00:0001::1', // 2002::/16 6to4
+    '2001:0:4136:e378:8000:63bf:3fff:fdd2', // 2001::/32 Teredo
   ]
   for (const addr of blocked) assert.equal(isPrivateAddress(addr), true, `expected ${addr} to be blocked`)
 
-  const allowed = ['8.8.8.8', '1.1.1.1', '2606:4700::1111', '::ffff:1.1.1.1', '::ffff:101:101']
+  const allowed = ['8.8.8.8', '1.1.1.1', '2606:4700::1111', '::ffff:1.1.1.1', '::ffff:101:101', '2001:4860:4860::8888']
   for (const addr of allowed) assert.equal(isPrivateAddress(addr), false, `expected ${addr} to be allowed`)
 
   for (const url of [

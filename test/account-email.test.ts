@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { test } from 'node:test'
 import { ACCOUNT_MAIL_KINDS, ALPHA_NOTICE_LINE, ALPHA_PERIOD, alphaNoticeEmail, alphaRecipients, checkCredit, creditCrossings, markSent, sendAccountEmail, unmarkSent, wasSent } from '../src/account-email.ts'
-import { confirmEmailLink, emailVerified, MailGuard, startEmailLink, startEmailVerification, finishEmailVerification } from '../src/notify.ts'
+import { cancelEmailChange, confirmEmailLink, emailLinkOwner, emailOf, emailVerified, MailGuard, startEmailLink, startEmailVerification, finishEmailVerification, TestEmailLimiter, unconfirmedEmailOf } from '../src/notify.ts'
 import type { State } from '../src/state.ts'
 
 const cfg = { key: 'k', did: 'did:plc:brand', from: 'notifications@languid.ai' }
@@ -37,6 +37,49 @@ test('only account kinds exist: nothing for approvals, tasks or Machines', () =>
   // No other code path emails owners: the notification channel is the agents' own notify tool.
   const src = fs.readFileSync(new URL('../src/account-email.ts', import.meta.url), 'utf8')
   assert.doesNotMatch(src.replace(/^\/\/.*$/gm, ''), /approval|task finished|machine finished/i)
+})
+
+test('MailGuard keeps a third of its limits for account email', () => {
+  const g = new MailGuard(6, 60)
+  for (let i = 0; i < 4; i++) assert.equal(g.take(i, true), undefined)
+  assert.match(g.take(10, true)!, /this hour/, 'notifications and tests stop at two thirds')
+  assert.equal(g.take(11), undefined, 'account email still goes')
+  assert.equal(g.take(12), undefined)
+  assert.match(g.take(13)!, /this hour/)
+})
+
+test('test emails: a few an hour per owner', () => {
+  const l = new TestEmailLimiter(3)
+  for (let i = 0; i < 3; i++) assert.equal(l.take('did:a', i), undefined)
+  assert.match(l.take('did:a', 10)!, /3 test emails/)
+  assert.equal(l.take('did:b', 10), undefined)
+  assert.equal(l.take('did:a', 3600_001), undefined)
+})
+
+test('a new address waits for its code or link; the confirmed one stays in use until then', () => {
+  const state = baseState()
+  const first = startEmailVerification(state, 'did:a', 'old@mail.test', 0)
+  assert.equal(finishEmailVerification(state, 'did:a', first, 1000), undefined)
+  const code = startEmailVerification(state, 'did:a', 'new@mail.test', 120_000)
+  assert.equal(emailOf(state.notify!['did:a']), 'old@mail.test')
+  assert.ok(emailVerified(state.notify!['did:a']))
+  assert.equal(unconfirmedEmailOf(state.notify!['did:a']), 'new@mail.test')
+  assert.equal(finishEmailVerification(state, 'did:a', code === '000000' ? '111111' : '000000', 121_000), "That code doesn't match.")
+  assert.equal(emailOf(state.notify!['did:a']), 'old@mail.test')
+  assert.equal(finishEmailVerification(state, 'did:a', code, 122_000), undefined)
+  assert.equal(emailOf(state.notify!['did:a']), 'new@mail.test')
+  assert.equal(unconfirmedEmailOf(state.notify!['did:a']), undefined)
+  // Cancelling keeps the confirmed address, and the code sent to the new one stops working.
+  const other = startEmailVerification(state, 'did:a', 'other@mail.test', 300_000)
+  cancelEmailChange(state, 'did:a')
+  assert.equal(emailOf(state.notify!['did:a']), 'new@mail.test')
+  assert.equal(finishEmailVerification(state, 'did:a', other, 301_000), 'Add your email address first.')
+  assert.throws(() => startEmailVerification(state, 'did:a', 'x@mail.test', 320_000), /under a minute/, 'cancelling keeps the cooldown')
+  // A link works the same way.
+  const token = startEmailLink(state, 'did:a', 'linked@mail.test', 400_000)
+  assert.equal(emailOf(state.notify!['did:a']), 'new@mail.test')
+  assert.equal(confirmEmailLink(state, token, 401_000), 'did:a')
+  assert.equal(emailOf(state.notify!['did:a']), 'linked@mail.test')
 })
 
 test('MailGuard holds sends past the hourly and daily limits', () => {
@@ -170,6 +213,8 @@ test('confirm link: verifies once, refuses expired and unknown tokens', () => {
   const token = startEmailLink(state, 'did:a', 'a@mail.test', 0)
   assert.equal(emailVerified(state.notify!['did:a']), false)
   assert.equal(confirmEmailLink(state, 'x'.repeat(32), 1000), undefined)
+  assert.equal(emailLinkOwner(state, token, 1000), 'did:a')
+  assert.equal(emailVerified(state.notify!['did:a']), false, 'looking a link up changes nothing')
   assert.equal(confirmEmailLink(state, token, 1000), 'did:a')
   assert.equal(emailVerified(state.notify!['did:a']), true)
   assert.equal(confirmEmailLink(state, token, 2000), undefined)

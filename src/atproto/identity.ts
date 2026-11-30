@@ -37,6 +37,7 @@ for (const [addr, bits] of [
   ['::', 96], // unspecified (::/128), loopback (::1/128), and deprecated IPv4-compatible (::/96)
   ['::ffff:0:0:0', 96], // IPv4-translated (RFC 2765)
   ['100::', 64], // discard-only (RFC 6666)
+  ['2001::', 32], // Teredo
   ['2002::', 16], // 6to4
   ['fc00::', 7],
   ['fe80::', 10],

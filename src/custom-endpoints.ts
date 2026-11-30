@@ -87,7 +87,21 @@ export interface EndpointInput {
 }
 
 /** Whether this install lets owners add http:// and private-network servers (self-hosting only). */
-export const allowLocalUrls = (env: NodeJS.ProcessEnv = process.env) => /^(1|true|yes)$/i.test(env.LANGUID_ALLOW_LOCAL_MODEL_URLS ?? '')
+let warnedLocalOnFly = false
+/**
+ * Whether owners' servers may be on local or private addresses (LANGUID_ALLOW_LOCAL_MODEL_URLS, for a
+ * self-hosted Languid next to its model server). Never on Fly (FLY_APP_NAME set): that's the hosted
+ * service, where it would let any owner reach the host's private network. There it's ignored, with a warning.
+ */
+export function allowLocalUrls(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (!/^(1|true|yes)$/i.test(env.LANGUID_ALLOW_LOCAL_MODEL_URLS ?? '')) return false
+  if (!env.FLY_APP_NAME) return true
+  if (!warnedLocalOnFly) {
+    warnedLocalOnFly = true
+    console.error('LANGUID_ALLOW_LOCAL_MODEL_URLS is ignored on Fly: owners\' model servers must be on public addresses there')
+  }
+  return false
+}
 
 /**
  * The server's root URL from what the owner pasted: with or without a trailing /v1 or /v1/messages,

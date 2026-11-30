@@ -98,12 +98,21 @@ test('/admin/email, invite emails and the confirm link', async (t) => {
   assert.equal((await post('/admin', { action: 'invite', usd: '5', email: 'nope' })).status, 303)
   assert.equal(sent.length, before)
 
-  // Sign-up's confirm link: confirms once, signed out, and leaves agents' email notifications off.
-  const ok = await fetch(`${url}/settings/email/confirm?t=${token}`)
+  // Sign-up's confirm link: opening it only shows a Confirm button (a mail scanner opening it confirms nothing).
+  const opened = await fetch(`${url}/settings/email/confirm?t=${token}`)
+  assert.equal(opened.status, 200)
+  assert.match(await opened.text(), new RegExp(`<form method="post" action="/settings/email/confirm"><input type="hidden" name="t" value="${token}">`))
+  assert.equal(loadState().notify?.['did:plc:new']?.email?.verifiedAt, undefined)
+  const confirm = (origin: string) => fetch(`${url}/settings/email/confirm`, { method: 'POST', redirect: 'manual', headers: { origin, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ t: token }) })
+  assert.equal((await confirm('https://elsewhere.test')).status, 403)
+  assert.equal(loadState().notify?.['did:plc:new']?.email?.verifiedAt, undefined)
+  // The button confirms once, signed out, and leaves agents' email notifications off.
+  const ok = await confirm(url)
   assert.equal(ok.status, 200)
   assert.match(await ok.text(), /Email confirmed/)
   const after = loadState().notify?.['did:plc:new']
   assert.ok(after?.email?.verifiedAt)
   assert.deepEqual(after?.off, ['email'])
+  assert.equal((await confirm(url)).status, 400)
   assert.equal((await fetch(`${url}/settings/email/confirm?t=${token}`)).status, 400)
 })

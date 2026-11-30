@@ -19,6 +19,7 @@ import {
   type Reply,
   normalizeBaseUrl,
   parseModelIds,
+  allowLocalUrls,
 } from '../src/custom-endpoints.ts'
 import { REMOTE_OK } from '../src/remote-steps.ts'
 import type { Api, Model } from '@earendil-works/pi-ai'
@@ -35,6 +36,12 @@ type Ctx = Parameters<ModelRuntime["streamSimple"]>[1] & Parameters<ReturnType<t
 const ctx = (c: object) => c as unknown as Ctx
 
 const KEY = 'test-key-' + 'z9'.repeat(12)
+
+test('local model server addresses can be allowed on a self-hosted service, never on Fly', () => {
+  assert.equal(allowLocalUrls({}), false)
+  assert.equal(allowLocalUrls({ LANGUID_ALLOW_LOCAL_MODEL_URLS: '1' }), true)
+  assert.equal(allowLocalUrls({ LANGUID_ALLOW_LOCAL_MODEL_URLS: '1', FLY_APP_NAME: 'languid-nimbus' }), false)
+})
 
 test('server addresses: /v1 and /v1/messages come off, https and public names only on the hosted service', () => {
   assert.equal(normalizeBaseUrl('https://models.example.com'), 'https://models.example.com')

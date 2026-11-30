@@ -14,7 +14,7 @@ export interface NotifyView {
   discord: { bots: { agent: string; name: string }[]; on: boolean }
   telegram: { linked: { agent: string; name: string }[]; on: boolean }
   /** The owner's account email (src/account-email.ts), which agents' email notifications also use. `linkSent`: sign-up sent a confirm link. */
-  email: { configured: boolean; address?: string; verified: boolean; pending: boolean; on: boolean; linkSent?: boolean }
+  email: { configured: boolean; address?: string; verified: boolean; pending: boolean; on: boolean; linkSent?: boolean; /** A new address waiting on its code or link; `address` stays in use until then. */ newAddress?: string }
   /** `key`: a hash of the device's push endpoint, so this browser can tell whether it's one of them. */
   push: { configured: boolean; publicKey?: string; devices: { id: string; label: string; createdAt: string; key?: string }[]; on: boolean }
   /** The viewer's time zone, for when each browser was added. */
@@ -61,8 +61,17 @@ export function notifyPage(v: NotifyView): Page {
   const e = v.email
   let account: string
   if (!e.configured) account = ''
+  else if (e.verified && e.newAddress && e.pending)
+    account =
+      row(`<span>${esc(e.address ?? '')}</span>` + form('email-remove', '<button class="k-quiet">Remove</button>')) +
+      form('email-verify', `<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required placeholder="123456" aria-label="Code"><button class="small">Verify</button>`, 'ntf-row') +
+      note(`Enter the code we sent to ${esc(e.newAddress)}. Until then, Languid keeps using ${esc(e.address ?? '')}.`) +
+      form('email-cancel', `<button class="k-quiet">Keep ${esc(e.address ?? '')}</button>`)
   else if (e.verified)
-    account = row(`<span>${esc(e.address ?? '')}</span>` + form('email-remove', '<button class="k-quiet">Remove</button>'))
+    account =
+      row(`<span>${esc(e.address ?? '')}</span>` + form('email-remove', '<button class="k-quiet">Remove</button>')) +
+      form('email-add', `<input type="email" name="email" autocomplete="email" required maxlength="254" placeholder="new@example.com" aria-label="New email address"><button class="small">Change</button>`, 'ntf-row') +
+      note('We send a code to the new address, and keep using this one until you enter it.')
   else if (e.pending)
     account =
       form('email-verify', `<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required placeholder="123456" aria-label="Code"><button class="small">Verify</button>`, 'ntf-row') +
