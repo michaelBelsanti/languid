@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 149, date: '2026-11-30', title: 'Your own server keeps its key at its address', body: 'When you change a saved model server’s address, paste its API key again. Languid only sends a saved key to the address you saved it for, so a changed address can’t receive it.', href: '/docs/models#connect-your-own-model-server' },
   { n: 148, date: '2026-11-30', title: 'Just say hello to a new agent', body: 'When you make your first agent, you can pick Just say hello: your agent introduces themselves and suggests a few things to try, with nothing to set up. It comes first if you said you’re just looking around. On phones, the box for your agent’s name now sits right above Start.', href: '/docs/quickstart' },
   { n: 147, date: '2026-11-30', title: 'Account email', body: 'You can add an email address to your account, when you sign up or on Notification settings. Languid writes to it about your account only: when your credit is running low, when it is used up, and news about your account. Your agents email you there only if you turn on Email notifications.', href: '/docs/notifications#add-your-account-email' },
   { n: 146, date: '2026-11-30', title: 'Task results show up in languid chat by themselves', body: 'When a task your agent started in languid chat finishes, your agent’s answer to it now appears in the chat on its own, as it does in the web chat. Before, it only turned up after you typed something. Run languid update to get it.', href: '/docs/agents#tasks' },
