@@ -108,6 +108,7 @@ test('Settings, About you shows the answers, what agents know, and a way to chan
   assert.match(String(reauth.headers['content-security-policy']), /form-action 'self' https:/)
   const signup = signupPage('code', '.languid.ai', 'https://languid.ai')
   assert.match(String(signup.headers['content-security-policy']), /form-action 'self' https:/)
+  assert.match(String(signup.body), /may be deleted\.<\/p><button>Make my account<\/button>/)
 })
 
 test('the answers steer Home and the first jobs', () => {

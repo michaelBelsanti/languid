@@ -595,7 +595,7 @@ const STYLE = [
   '.box{position:relative;border:2px solid var(--line);border-radius:12px;padding:1.4rem 1rem 1rem;margin:2.5rem 0 1.5rem}',
   '.box-title{position:absolute;top:-.85rem;left:.75rem;background:var(--bg);padding:0 .5rem;font-weight:600}',
   'form.signin{display:flex;gap:.5rem;flex-wrap:wrap}',
-  'form.signup{display:grid;gap:.9rem}form.signup label{display:block}form.signup input{display:block;width:100%;margin-top:.3rem}form.signup .handle{display:flex;align-items:center;gap:.5rem;margin-top:.3rem}form.signup .handle input{margin:0}form.signup button{justify-self:start}',
+  'form.signup{display:grid;gap:.9rem}form.signup label{display:block}form.signup input{display:block;width:100%;margin-top:.3rem}form.signup .handle{display:flex;align-items:center;gap:.5rem;margin-top:.3rem}form.signup .handle input{margin:0}form.signup button{justify-self:start}form.signup .notice{margin:0;padding:.1rem 0 .1rem 1rem}',
   'input{font:inherit;flex:1 1 14rem;min-width:0;padding:.5rem .75rem;border:2px solid var(--fg);border-radius:12px;background:var(--bg);color:var(--fg)}',
   // The first languid.ai's bevelled buttons: lighter on the top and left, darker on the bottom and right.
   'button{font:inherit;padding:.5rem 1rem;border:2px solid;border-radius:12px;background:transparent;color:var(--fg);cursor:pointer;' +
@@ -2866,6 +2866,7 @@ export function signupPage(code: string, domain: string, origin: string, attempt
       `autocomplete="username" autocapitalize="none" spellcheck="false" minlength="3" required>` +
       `<span class="muted">${esc(domain)}</span></span></label>` +
       `<label>Password<input type="${attempt.test ? 'text' : 'password'}" name="password" aria-label="Password" autocomplete="new-password" minlength="10"${attempt.password ? ` value="${esc(attempt.password)}"` : ''} required></label>` +
+      `<p class="notice" role="note">Languid is in alpha. When Languid moves to the Spaces beta, accounts and data made during the alpha may be deleted.</p>` +
       `<button>Make my account</button></form>` +
       `<p class="muted">3–20 characters: a–z, 0–9 and inner hyphens. Password at least 10 characters; there's no email reset yet, so save it.</p>` +
       `</section>`,
