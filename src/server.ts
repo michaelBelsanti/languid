@@ -249,7 +249,12 @@ interface Caller {
   handle?: string
   /** For sessions: the state key, so the session can be ended. */
   session?: string
+  /** A named key from Settings → API keys: it can't make credentials that outlive it, or act as an admin. */
+  apiKey?: true
 }
+
+const browserSessionRequired = (what: string) =>
+  new XrpcHttpError(403, 'BrowserSessionRequired', `an API key can't ${what}; sign in on the web, or use languid login, to do this`)
 
 type Handler = (input: any, caller: Caller) => Promise<unknown>
 
@@ -443,6 +448,9 @@ export const LEGACY_METHODS = {
   remove: 'ai.languid.machine.remove',
   register: 'ai.languid.machine.register',
 } as const
+
+/** Methods that make a credential that can outlive the key that asks: a named API key can't call them. */
+export const BROWSER_ONLY_METHODS = new Set<string>(['ai.languid.computer.invite', LEGACY_METHODS.invite, APP_PASSWORD_NSIDS.create])
 
 /**
  * The address clients on the service's own computer should use. A public URL goes through a proxy,
@@ -2868,6 +2876,7 @@ export function createService(opts: ServeOptions) {
   // Inviting owners and setting their budgets: the installation owner only.
   const requireInstallOwner = (caller: Caller) => {
     if (!isAdmin(caller.did, reads.installOwner())) throw new XrpcHttpError(403, 'Forbidden', 'only the installation owner or an admin can do this')
+    if (caller.apiKey) throw browserSessionRequired('use admin methods')
   }
   const usd = (v: unknown, what: string) => {
     if (v === undefined || v === null) return undefined
@@ -9429,7 +9438,7 @@ export function createService(opts: ServeOptions) {
     const usable = session && (session.kind === undefined || (route === 'mcp' && session.kind === 'mcp'))
     if (!session || !usable || Date.parse(session.expiresAt) <= Date.now()) return undefined
     sawOwner(session.did)
-    return { did: session.did, handle: session.handle, via: 'session', session: key }
+    return { did: session.did, handle: session.handle, via: 'session', session: key, ...(session.name !== undefined && session.kind === undefined ? { apiKey: true as const } : {}) }
   }
 
   /** Model calls and runs spend the service's model credentials: a tighter limit, and a cap on concurrent streams. */
@@ -9981,6 +9990,10 @@ export function createService(opts: ServeOptions) {
       (nsid === 'ai.languid.agent.create' ? limit('createAgent', caller.did) : 0)
     if (retry) return tooMany(res, retry)
     if (nsid === APP_PASSWORD_NSIDS.create || nsid === APP_PASSWORD_NSIDS.list || nsid === APP_PASSWORD_NSIDS.revoke) res.setHeader('cache-control', 'no-store')
+    if (caller.apiKey && BROWSER_ONLY_METHODS.has(nsid)) {
+      const e = browserSessionRequired('make join codes or app passwords, which would outlive it')
+      return send(e.status, { error: e.error, message: e.message })
+    }
     noteClientRetry(req, nsid, caller.did)
     const started = Date.now()
     if (nsid === 'ai.languid.tool.stream' && req.method === 'POST') {

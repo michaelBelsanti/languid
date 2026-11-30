@@ -48,7 +48,8 @@ const freePort = () =>
 
 test('an owner creates a key on Settings, signs in with it, and revokes it', { skip: skipWithoutStack(up) }, async (t) => {
   process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-api-keys-'))
-  const { loadState } = await import('../src/state.ts')
+  const { loadState, saveState } = await import('../src/state.ts')
+  const { hashToken } = await import('../src/hub.ts')
   const { ensureOwner, deleteAccount } = await import('../src/manager.ts')
   const { createService } = await import('../src/server.ts')
 
@@ -112,6 +113,29 @@ test('an owner creates a key on Settings, signs in with it, and revokes it', { s
   assert.equal(who.status, 200)
   assert.equal((await who.json()).did, alice.did)
   assert.deepEqual((await (await keys('GET')).json()).keys.map((k: { name: string }) => k.name), ['Nightly report'])
+
+  // A key can't make credentials that outlive it, or use admin methods (this owner is the admin); a CLI sign-in can.
+  const xrpc = (k: string, nsid: string, body?: unknown) =>
+    fetch(`${url}/xrpc/${nsid}`, body === undefined ? { headers: { authorization: `Bearer ${k}` } } : { method: 'POST', headers: { authorization: `Bearer ${k}`, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  for (const [nsid, body] of [['ai.languid.computer.invite', {}], ['ai.languid.machine.invite', {}], ['ai.languid.agent.createAppPassword', { agent: 'x', name: 'n' }], ['ai.languid.admin.listOwners', undefined]] as const) {
+    const r = await xrpc(key, nsid, body)
+    assert.equal(r.status, 403, nsid)
+    const j = await r.json()
+    assert.equal(j.error, 'BrowserSessionRequired', nsid)
+    assert.match(j.message, /sign in on the web/)
+  }
+  // Answering approvals and changing permissions stay open to keys: these fail on their input, not on the key.
+  for (const nsid of ['ai.languid.approval.answer', 'ai.languid.agent.setPolicy', 'ai.languid.agent.setApproval']) {
+    const r = await xrpc(key, nsid, { agent: 'nobody' })
+    assert.notEqual((await r.json()).error, 'BrowserSessionRequired', nsid)
+    assert.notEqual(r.status, 401, nsid)
+  }
+  const cli = `lgs_${crypto.randomBytes(32).toString('base64url')}`
+  const withCli = loadState()
+  withCli.sessions = { ...withCli.sessions, [hashToken(cli)]: { did: alice.did, handle: alice.handle, createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 3600_000).toISOString() } }
+  saveState(withCli)
+  assert.equal((await xrpc(cli, 'ai.languid.admin.listOwners')).status, 200)
+  assert.equal((await xrpc(cli, 'ai.languid.computer.invite', {})).status, 200)
   assert.equal((await keys('DELETE', { id: view.id })).status, 200)
   assert.equal((await me(key)).status, 401)
   assert.ok(!logs.join('\n').includes(key))

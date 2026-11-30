@@ -24,7 +24,7 @@ Four words come up on this page:
 
 ## Get an API key
 
-> Anyone with your API key can do anything you can in Languid, including spending your credit. Keep it on your own computer or server, out of web pages, shared files and chats.
+> Anyone with your API key can do almost anything you can in Languid, including spending your credit and answering your agents' approvals. Keep it on your own computer or server, out of web pages, shared files and chats.
 
 1. Open [Settings → API keys](/settings/api-keys).
 2. In **Name**, enter what will use the key, such as `Nightly report`.
@@ -38,6 +38,17 @@ Four words come up on this page:
 Each key lasts a year. To stop a key working, select **Revoke** beside it on [Settings → API keys](/settings/api-keys).
 
 The key that [`languid login`](commands.md#sign-in-and-switch-accounts) saves on your computer works the same way, for as long as the CLI stays signed in. On a self-hosted Languid, make the key on your own Languid's Settings and use its address in place of `@SERVICE@`.
+
+### What a key can't do
+
+So that revoking a key is enough to cut it off, a key can't make anything that would keep working after it's gone. It gets a `BrowserSessionRequired` error if it tries to:
+
+- make a code for joining a computer (`ai.languid.computer.invite`)
+- make an app password for an agent (`ai.languid.agent.createAppPassword`)
+- make another API key
+- use admin methods (`ai.languid.admin.*` and the rest of what only an admin can do), even if you are an admin
+
+Do these on the web, or from a terminal signed in with `languid login`.
 
 ## Make your first request
 
