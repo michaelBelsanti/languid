@@ -248,6 +248,7 @@ const COMMANDS: Record<string, string[]> = {
     'languid agent app-password list <agent>',
     'languid agent app-password create|revoke <agent> <name>',
     'languid agent list',
+    'languid agent export <agent> [--format atif]   every conversation as an ATIF trajectory, one JSON per line',
   ],
   run: [
     'languid run <agent> [prompt…] [-c | --thread rkey] [--computer name] [--yes | --auto]',
@@ -325,6 +326,7 @@ const COMMANDS: Record<string, string[]> = {
     'languid eval holdout add <agent> <case.json | dir>…   held-out cases the agent can\'t read',
   ],
   models: ['languid models [filter]                   list available models (provider/id)'],
+  thread: ['languid thread export <agent> <thread> [--format atif]   one conversation as an ATIF trajectory (JSON), its tasks embedded'],
   records: ['languid records <agent> [collection] [--json] [--public]'],
   blocks: ['languid blocks <agent>'],
   admin: [
@@ -1485,6 +1487,7 @@ async function main() {
       logs: { type: 'boolean', default: false },
       apply: { type: 'boolean', default: false },
       json: { type: 'boolean', default: false },
+      format: { type: 'string' },
       kind: { type: 'string' },
       open: { type: 'boolean', default: false },
       status: { type: 'string' },
@@ -1599,6 +1602,15 @@ async function main() {
         const before = `${h.config.provider}/${h.config.model}`
         await h.setModel(m.provider, m.model)
         console.log(`${entry.name}: ${before} → ${m.provider}/${m.model}`)
+        return
+      }
+      if (rest[0] === 'export') {
+        // JSONL, one trajectory per conversation; tasks are embedded in the conversation that started them.
+        if (!rest[1]) throw new UsageError('use agent export <agent> [--format atif]', 'agent')
+        if (values.format !== undefined && values.format !== 'atif') throw new UsageError('the only format is atif', 'agent')
+        if (!(await serviceUp(state))) throw new UsageError('agent export needs a running languid service', 'agent')
+        const client = clientFromState(state, rest[1])
+        for (const t of await client.listThreads()) process.stdout.write(JSON.stringify(await client.exportTrajectory(t.rkey)) + '\n')
         return
       }
       if (rest[0] === 'list') {
@@ -2132,6 +2144,14 @@ async function main() {
       console.log(c.dim(out.uri))
       if (out.run.status !== 'completed' || out.run.summary.passAll < 1000) process.exitCode = 1
       return
+    }
+
+    case 'thread': {
+      const [action, name, thread] = rest
+      if (action !== 'export' || !name || !thread) throw new UsageError('use thread export <agent> <thread>', cmd)
+      if (values.format !== undefined && values.format !== 'atif') throw new UsageError('the only format is atif', cmd)
+      if (!(await serviceUp(state))) throw new UsageError('thread export needs a running languid service', cmd)
+      return console.log(JSON.stringify(await clientFromState(state, name).exportTrajectory(thread), null, 2))
     }
 
     case 'records': {

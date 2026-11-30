@@ -31,11 +31,11 @@ Open your agent's [Records page](/agent/records) (`/agents/<handle>/records`). L
 | `ai.languid.agent.config` | `self` | model, system prompt, compaction settings, script policy |
 | `ai.languid.memory.block` | label | a [memory block](agents.md#memory-blocks): `value`, `description`, `limit`, `pinned`, `readOnly`, optional `subject` DID |
 | `ai.languid.conversation.thread` | TID | a thread's title; a [task](agents.md#tasks) thread's `parent` names its main thread and call |
-| `ai.languid.conversation.message` | TID | one turn: `parts` (text, thinking, images), `author` DID, `via`; model and usage on assistant turns |
+| `ai.languid.conversation.message` | TID | one turn: `parts` (text, thinking, images), `author` DID, `via`; on assistant turns, model, usage, cost, reasoning effort, timing, and `context`: what the call saw (below) |
 | `ai.languid.conversation.summary` | TID | stands in for a thread's messages before `firstKept` |
 | `ai.languid.tool.definition` | tool name | a tool your agent can call |
 | `ai.languid.tool.call` | TID | one call: tool, `argumentsJson`, and its assigned computer |
-| `ai.languid.tool.result` | TID | the call's output, `isError`, timing, and the methods a script called |
+| `ai.languid.tool.result` | TID | the call's output, `isError`, timing, the methods a script called, and `decision`: who allowed or refused it (you, Auto, a rule, or the run's mode) |
 | `ai.languid.tool.job` | job ID | a background command, its status and last output lines |
 | `ai.languid.approval.request` | TID | a call waiting for your yes, and its expiry ([Approvals](approvals.md), [lexicon](../../lexicons/ai.languid.approval.request.json)) |
 | `ai.languid.tool.approval` | the request's | your answer, who gave it, and through which app ([lexicon](../../lexicons/ai.languid.tool.approval.json)) |
@@ -50,6 +50,8 @@ Open your agent's [Records page](/agent/records) (`/agents/<handle>/records`). L
 | `ai.languid.eval.case`, `.suite`, `.run`, `.result` | slug or TID | your agent's [evals](../evals.md) |
 
 An `ai.languid.run` has `kind` (chat, helper for a task, machine, wakeup), `via`, `thread`, `model`, `status`, `error`, times, `durationMs`, tokens, cost in millionths of a dollar, `toolCalls`, `approvals` and up to 50 `events`. List them with `GET /xrpc/ai.languid.run.listRuns?agent=<name>` (`limit`, `cursor`).
+
+An assistant message's `context` holds the system prompt, tools and permissions that the model call saw, each as `{ sha256, blob }`: a private blob of canonical JSON in your agent's space, and its sha256. Calls that saw the same prompt share one blob. `context.env` names the Languid version, app, computer, Machine, lane and approval mode. [Export trajectories](trajectories.md) puts it all in one file per thread.
 
 ## Other spaces
 

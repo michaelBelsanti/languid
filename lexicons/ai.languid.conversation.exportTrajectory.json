@@ -1,0 +1,30 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.conversation.exportTrajectory",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "One of the caller's agent's threads as an ATIF v1.8 trajectory (Harbor's Agent Trajectory Interchange Format), its task threads embedded as subagent_trajectories. Each step carries the system prompt, tools and permissions its model call saw where they were kept. Owner only.",
+      "parameters": {
+        "type": "params",
+        "required": ["agent", "thread"],
+        "properties": {
+          "agent": { "type": "string", "description": "The agent's name." },
+          "thread": { "type": "string", "description": "The thread's record key." },
+          "format": { "type": "string", "knownValues": ["atif"], "description": "The only format is atif, the default." }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": ["trajectory"],
+          "properties": {
+            "trajectory": { "type": "unknown", "description": "The ATIF trajectory, as JSON." }
+          }
+        }
+      },
+      "errors": [{ "name": "AgentNotFound" }, { "name": "ThreadNotFound" }]
+    }
+  }
+}

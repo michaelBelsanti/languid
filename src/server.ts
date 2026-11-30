@@ -2733,6 +2733,13 @@ export function createService(opts: ServeOptions) {
     },
     // The agent's threads, most recently active first (pi's /threads).
     'ai.languid.thread.list': async ({ agent }, caller) => ({ threads: (await store(agent, caller.did)).threadList({ runs: true }) }),
+    // A thread as an ATIF trajectory (src/atif.ts), its task threads embedded: the owner's only, like every private read.
+    'ai.languid.conversation.exportTrajectory': async ({ agent, thread, format }, caller) => {
+      if (format !== undefined && format !== 'atif') throw invalid('format must be atif')
+      const h = await store(agent, caller.did)
+      if (typeof thread !== 'string' || !h.threads.some((t) => t.rkey === thread)) throw new XrpcHttpError(404, 'ThreadNotFound', 'no such thread')
+      return { trajectory: await h.exportTrajectory(thread) }
+    },
     // What pi's idle watcher asks (as the chat page asks /tasks): tasks out from a thread, and the
     // service-side run answering in it now (a finished task's result waking it, say).
     'ai.languid.thread.activity': async ({ agent, thread }, caller) => {

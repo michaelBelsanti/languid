@@ -174,6 +174,14 @@ test('approvals are records, answered over XRPC, and outlive a restart', { skip:
   assert.equal(fs.existsSync(denied), false)
   assert.equal((await fresh()).approvalOf(asked2.request.split('/').pop())!.value.approved, false)
   assert.equal((await fresh()).approvalOf(asked2.request.split('/').pop())!.value.via, 'web')
+  // Who decided is kept on each call's result (src/trace.ts), for trajectory exports.
+  {
+    const h = await fresh()
+    const decision = (thread: string) => h.results.find((r) => r.value.thread === thread)?.value.decision
+    assert.deepEqual(decision(started.thread), { by: 'owner', approved: true })
+    assert.equal(decision(second.thread)?.by, 'owner')
+    assert.equal(decision(second.thread)?.approved, false)
+  }
   const emptyInbox = await (await fetch(`${url}/inbox`, { headers: { cookie } })).text()
   assert.match(emptyInbox, /<h1(?: class="dup")?>Inbox<\/h1>/)
   assert.doesNotMatch(emptyInbox, /Nothing waits on you|<ul class="inbox">/)

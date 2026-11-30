@@ -1,4 +1,5 @@
 import type { ConnectionId, OwnServer, ProviderConnection } from './connect.ts'
+import type { AtifTrajectory } from './atif.ts'
 import { APP_PASSWORD_NSIDS, type AppPasswordInfo, type CreatedAppPassword } from './app-passwords.ts'
 // Client for the languid service (src/server.ts). Holds no agent credentials:
 // only the service URL and the owner's bearer token.
@@ -447,6 +448,11 @@ export class LanguidClient {
   /** The agent's threads, most recently active first. */
   async listThreads() {
     return (await this.get<{ threads: ThreadInfo[] }>('ai.languid.thread.list', {})).threads
+  }
+
+  /** A thread as an ATIF trajectory, its task threads embedded (docs/site/trajectories.md). */
+  async exportTrajectory(thread: string) {
+    return (await this.get<{ trajectory: AtifTrajectory }>('ai.languid.conversation.exportTrajectory', { thread, format: 'atif' })).trajectory
   }
 
   /** Tasks out from a thread, and the service-side run answering in it now ('' for none). */

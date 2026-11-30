@@ -45,6 +45,8 @@ See [Make an agent](agents.md#make-an-agent), [Models](models.md) and [App passw
 | `languid agent app-password list <agent>` | List the agent's app passwords, with creation dates |
 | `languid agent app-password create <agent> <name>` | Create an app password and print it once (in your own terminal) |
 | `languid agent app-password revoke <agent> <name>` | [Revoke an app password](app-passwords.md#review-or-revoke-a-password) |
+| `languid agent export <agent>` | Every thread as an [ATIF trajectory](trajectories.md), one per line |
+| `languid thread export <agent> <thread>` | One thread as an [ATIF trajectory](trajectories.md), its tasks inside |
 
 ## Set what runs without asking
 

@@ -201,6 +201,7 @@ export interface Sender {
 import { transcriptKey } from './work.ts'
 import { snapshotBytes, SnapshotCache, toolDeclaration, usdMicros, type CallOutcome, type SnapshotKind, type Snapshot, type StepContext, type StepEnv } from './trace.ts'
 import { languidVersion } from './telemetry.ts'
+import { toAtif, type AtifSource, type AtifTrajectory } from './atif.ts'
 export { transcriptKey }
 
 /** Keep the newest formatted messages that fit within `maxChars`, cutting on message boundaries. */
@@ -2057,7 +2058,7 @@ export class AgentStore {
 
   /** A reply's context record (src/trace.ts) from the request it answered: the system message the model got, and the session. */
   async stepContext(system: { content?: unknown; toolsAdded?: { name: string; description?: string; parameters?: unknown }[] } | undefined, session: SessionOptions, env: StepEnv = {}): Promise<StepContext> {
-    const text = typeof system?.content === 'string' ? system.content : Array.isArray(system?.content) ? system.content.map((c: any) => (c?.type === 'text' ? c.text : '')).join('') : ''
+    const text = typeof system?.content === 'string' ? system.content : Array.isArray(system?.content) ? (system.content as { type?: string; text?: string }[]).map((c) => (c?.type === 'text' ? c.text ?? '' : '')).join('') : ''
     const [sys, tools, permissions] = await Promise.all([
       system ? this.snapshot('system', text) : undefined,
       system ? this.snapshot('tools', (system.toolsAdded ?? []).map(toolDeclaration)) : undefined,
@@ -2075,6 +2076,63 @@ export class AgentStore {
       ...env,
     }
     return { ...(sys ? { system: sys } : {}), ...(tools ? { tools } : {}), ...(permissions ? { permissions } : {}), env: e }
+  }
+
+  /** Parsed snapshot blobs lately read for exports, by CID. */
+  private snapshotReads = new Map<string, { kind?: string; value?: unknown }>()
+
+  /** A snapshot blob (src/trace.ts) parsed, read from the agent's space; undefined if it's gone or unreadable. */
+  async readSnapshot(cid: string): Promise<{ kind?: string; value?: unknown } | undefined> {
+    const at = this.snapshotReads.get(cid)
+    if (at) return at
+    try {
+      const { data } = await this.session.download('com.atproto.space.getBlob', { space: this.repo.space, repo: this.repo.repo, cid })
+      const v = JSON.parse(data.toString('utf8'))
+      this.snapshotReads.set(cid, v)
+      while (this.snapshotReads.size > 32) this.snapshotReads.delete(this.snapshotReads.keys().next().value as string)
+      return v
+    } catch {
+      return undefined
+    }
+  }
+
+  /** Everything src/atif.ts needs to export `thread` and its task threads, snapshots read. */
+  async trajectorySource(thread: string): Promise<AtifSource> {
+    const threads = new Set([thread])
+    for (let grew = true; grew; ) {
+      grew = false
+      for (const t of this.threads) if (t.value.parent && threads.has(t.value.parent.thread) && !threads.has(t.rkey)) threads.add(t.rkey), (grew = true)
+    }
+    const messages = this.messages.filter((m) => threads.has(m.value.thread))
+    const cids = new Set<string>()
+    for (const m of messages) for (const sn of [m.value.context?.system, m.value.context?.tools, m.value.context?.permissions]) if (sn?.blob?.ref?.$link) cids.add(sn.blob.ref.$link)
+    const snapshots = new Map<string, { kind?: string; value?: unknown }>()
+    for (const cid of cids) {
+      const v = await this.readSnapshot(cid)
+      if (v) snapshots.set(cid, v)
+    }
+    const version = languidVersion()
+    return {
+      agent: { name: this.entry.name, did: this.entry.agent.did, ...(version ? { version } : {}) },
+      threads: this.threads.filter((t) => threads.has(t.rkey)),
+      messages,
+      calls: this.calls.filter((c) => threads.has(c.value.thread)),
+      results: this.results.filter((r) => threads.has(r.value.thread)),
+      summaries: this.summaries.filter((x) => threads.has(x.value.thread)),
+      wakeups: this.recordsOf<Wakeup>(NSID.wakeup).filter((w) => threads.has(w.value.thread)),
+      runs: this.recordsOf<RunRecord>(NSID.run).filter((r) => threads.has(r.value.thread)),
+      approvalRequests: this.approvalRequests().filter((r) => threads.has(r.value.thread)),
+      approvals: this.recordsOf<ToolApproval>(NSID.toolApproval),
+      evalCases: this.recordsOf(NSID.evalCase),
+      snapshots,
+      reconstructedSystem: this.renderSystemPrompt({}, thread),
+    }
+  }
+
+  /** The thread (an rkey) as an ATIF trajectory, its task threads embedded (src/atif.ts). */
+  async exportTrajectory(thread: string): Promise<AtifTrajectory> {
+    if (!this.threads.some((t) => t.rkey === thread)) throw new Error(`no thread ${thread}`)
+    return toAtif(await this.trajectorySource(thread), thread)
   }
 
   async persistAssistant(thread: string, msg: AssistantMessage, session: SessionOptions = {}, extra: { wakeup?: StrongRef; contextEnd?: string; context?: StepContext; requestAt?: number; latencyMs?: number } = {}) {

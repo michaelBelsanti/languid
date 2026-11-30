@@ -114,7 +114,12 @@ test('trials of the eval cases pass a scripted agent that does it right and fail
   const strongRef = { lexicon: 1, id: 'com.atproto.repo.strongRef', defs: { main: { type: 'object', required: ['uri', 'cid'], properties: { uri: { type: 'string', format: 'at-uri' }, cid: { type: 'string', format: 'cid' } } } } }
   const lex = new Lexicons([strongRef as any, ...fs.readdirSync(path.join(root, 'lexicons')).map((f) => JSON.parse(fs.readFileSync(path.join(root, 'lexicons', f), 'utf8')))])
   const caseRef = { $type: 'com.atproto.repo.strongRef', uri: 'at://did:plc:abc/ai.languid.eval.case/read-unpinned-block', cid: r.configCid }
-  lex.assertValidRecord('ai.languid.eval.result', { $type: 'ai.languid.eval.result', run: 'at://did:plc:abc/ai.languid.eval.run/3l', trial: 1, case: caseRef, ...r, createdAt: new Date().toISOString() })
+  // The trajectory goes in a blob of its own, not into the record.
+  const { trajectory, ...outcome } = r
+  const { atifProblems } = await import('../src/atif.ts')
+  assert.deepEqual(atifProblems(trajectory!), [], 'the trial is a valid ATIF trajectory')
+  assert.ok(trajectory!.steps.some((s) => s.source === 'agent' && s.message.includes('the heron')), 'with the trial\'s reply')
+  lex.assertValidRecord('ai.languid.eval.result', { $type: 'ai.languid.eval.result', run: 'at://did:plc:abc/ai.languid.eval.run/3l', trial: 1, case: caseRef, ...outcome, createdAt: new Date().toISOString() })
 
   // Done wrong: pins it to read it. The gates catch it, whatever the reply says.
   faux.setResponses([call('block_pin', { label: 'notes', pinned: true }), fauxAssistantMessage([fauxText('the heron came back to the slough')])])
@@ -221,8 +226,16 @@ test('evalAgent runs trials in scratch forks, writing the run and results as the
   const ownerRecs = await mine.list()
   assert.deepEqual(ownerRecs.map((r) => r.collection).sort(), [NSID.evalCase, NSID.evalResult, NSID.evalResult, NSID.evalRun])
   const lex = lexicons()
-  for (const r of ownerRecs) lex.assertValidRecord(r.collection, r.value)
+  // As read from the PDS: blob refs in their JSON form, which jsonToLex turns into what the validator expects.
+  const { jsonToLex } = await import('@atproto/lexicon')
+  for (const r of ownerRecs) lex.assertValidRecord(r.collection, jsonToLex(r.value as never))
   const results = ownerRecs.filter((r) => r.collection === NSID.evalResult).map((r) => r.value as any).sort((a, b) => a.trial - b.trial)
+  // Each trial's whole run is kept as an ATIF trajectory blob, beside the clipped transcript.
+  for (const r of results) {
+    assert.equal(r.trajectory?.mimeType, 'application/json', 'the trajectory blob is written')
+    const atif = await owner.call<{ schema_version: string }>('com.atproto.space.getBlob', { params: { space: entry.space, repo: state.owner!.did, cid: r.trajectory.ref.$link } })
+    assert.equal(atif.schema_version, 'ATIF-v1.8')
+  }
   assert.equal(results[0].run, out.uri)
   assert.deepEqual(results[0].case, { $type: 'ai.languid.eval.defs#spaceRef', uri: ref.uri, cid: ref.cid })
   assert.equal(results[1].checks.find((k: any) => k.id === 'no_rewrite').verdict, 'fail')

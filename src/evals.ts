@@ -5,6 +5,7 @@
 //
 // Grading runs over an AgentStore, so the tests can grade records without a model.
 
+import { toAtif, type AtifTrajectory } from './atif.ts'
 import { spawnSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -14,7 +15,7 @@ import { Lexicons } from '@atproto/lexicon'
 import { guardedFetch, resolveRepo, xrpcUrl } from './atproto/identity.ts'
 import { SpaceRepo, type Actor, type SpaceRecord } from './atproto/space.ts'
 import { tid } from './atproto/tid.ts'
-import { XrpcError, type Session } from './atproto/xrpc.ts'
+import { XrpcError, type PdsCall, type Session } from './atproto/xrpc.ts'
 import { runScript } from './codemode.ts'
 import { Harness } from './harness.ts'
 import { jobPrompt, MAX_STEPS, machinePolicy, recordPrompt, resolveMachine } from './machines.ts'
@@ -93,6 +94,8 @@ export interface TrialOutcome {
   usage: { inputTokens: number; outputTokens: number; toolCalls: number; durationMs: number }
   /** What happened, for the corpus: the trial's messages and tool calls, clipped. The scratch space is deleted after. */
   transcript?: TranscriptEntry[]
+  /** The whole trial as an ATIF trajectory (src/atif.ts), for the result's trajectory blob. Not written into the record itself. */
+  trajectory?: AtifTrajectory
 }
 
 export interface TranscriptEntry {
@@ -592,7 +595,22 @@ export async function runTrial(h: Harness, c: EvalCase, opts: TrialOptions = {})
     { inputTokens: 0, outputTokens: 0, toolCalls: h.calls.length, durationMs: Date.now() - t0 },
   )
   const transcript = transcriptOf(h, threads, seeded)
-  return { status, ...(error ? { error: show(error, 4000) } : {}), ...verdictOf(status, checks, weights), ...(configCid ? { configCid } : {}), checks, usage, ...(transcript.length ? { transcript } : {}) }
+  const trajectory = await trialTrajectory(h, threads, seeded).catch(() => undefined)
+  return { ...(trajectory ? { trajectory } : {}), status, ...(error ? { error: show(error, 4000) } : {}), ...verdictOf(status, checks, weights), ...(configCid ? { configCid } : {}), checks, usage, ...(transcript.length ? { transcript } : {}) }
+}
+
+/**
+ * A trial's threads as one ATIF trajectory: the first, with any others embedded after it. The
+ * seeded messages are marked as copied context: the trial didn't produce them.
+ */
+async function trialTrajectory(h: Harness, threads: Set<string>, seeded: Set<string>): Promise<AtifTrajectory | undefined> {
+  const tops = [...threads].filter((t) => !h.threads.find((x) => x.rkey === t)?.value.parent)
+  const all: AtifTrajectory[] = []
+  for (const t of tops) all.push(toAtif({ ...(await h.trajectorySource(t)), copied: seeded }, t))
+  const [root, ...rest] = all
+  if (!root) return undefined
+  if (rest.length) root.subagent_trajectories = [...(root.subagent_trajectories ?? []), ...rest.flatMap((r) => [{ ...r, subagent_trajectories: undefined }, ...(r.subagent_trajectories ?? [])])]
+  return root
 }
 
 /** pass^k, pass@k and the mean, per mille of cases, from each case's trial verdicts. Missing trials count as failed. */
@@ -717,6 +735,19 @@ export async function openTrial(authority: Actor, entry: AgentEntry, session: Se
     throw e
   }
   return { entry: { ...entry, space }, session, close }
+}
+
+/**
+ * Upload JSON as a blob, as the account that writes the record referencing it. Any actor's `call`
+ * sends its body as application/json, which is the blob's type. Undefined if the upload fails.
+ */
+async function uploadJson(actor: { call: PdsCall }, value: unknown): Promise<unknown> {
+  if (JSON.stringify(value).length > 10_000_000) return undefined
+  try {
+    return (await actor.call<{ blob: unknown }>('com.atproto.repo.uploadBlob', { body: value })).blob
+  } catch {
+    return undefined
+  }
 }
 
 /** The harness build: the git commit, marked dirty if the checkout has changes. */
@@ -962,8 +993,12 @@ export async function evalAgent(state: State, entry: AgentEntry, cases: CaseRef[
         await t?.close().catch((e) => console.error(`couldn't delete the trial space ${t!.entry.space}: ${e?.message ?? e}`))
       }
       verdicts.get(c)![trial - 1] = outcome.passed
-      const value = { run: runRef.uri, trial, case: caseRef(c), ...outcome, createdAt: new Date().toISOString() }
-      const ref = await (c.author === 'holdout' ? holdoutRepo! : home).create(NSID.evalResult, value)
+      const { trajectory: atif, ...rest } = outcome
+      const repo = c.author === 'holdout' ? holdoutRepo! : home
+      // The ATIF export goes in the result's blob, from the account that writes the result.
+      const blob = atif ? await uploadJson(repo.session, atif) : undefined
+      const value = { run: runRef.uri, trial, case: caseRef(c), ...rest, ...(blob ? { trajectory: blob } : {}), createdAt: new Date().toISOString() }
+      const ref = await repo.create(NSID.evalResult, value)
       results.push({ uri: ref.uri, value })
       opts.onTrial?.(c, trial, outcome)
     }, new Limiter({ concurrency: opts.concurrency ?? 'auto', onLimit: opts.onLimit }))

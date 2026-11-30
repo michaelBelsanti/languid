@@ -204,6 +204,33 @@ test('tasks return at once, run on child threads, wake their thread with the res
   const delivered = h2.messages.filter((m) => m.value.thread === run2.thread && m.value.task).map((m) => /Did (\d)\./.exec(m.value.parts.map((p: any) => p.text ?? '').join(''))?.[1])
   assert.deepEqual(delivered.sort(), ['1', '2', '3', '4', '5', '6'])
 
+  // ---- the thread exports as an ATIF trajectory: what each call saw, and the task embedded ----
+  {
+    const { atifProblems } = await import('../src/atif.ts')
+    const traj = await client.exportTrajectory(run1.thread)
+    const ex = (x: { extra?: Record<string, unknown> } | undefined, k: string) => x?.extra?.[k]
+    assert.deepEqual(atifProblems(traj), [], 'a valid trajectory')
+    assert.equal(traj.schema_version, 'ATIF-v1.8')
+    assert.equal(traj.steps[0].source, 'system', 'the system prompt the first call saw comes first')
+    assert.ok(!ex(traj.steps[0], 'reconstructed'), 'from the snapshot, not rebuilt')
+    assert.ok(traj.agent.tool_definitions?.some((d) => d.type === 'function' && d.function.name === 'task'), 'the tools offered, in OpenAI shape')
+    const agentSteps = traj.steps.filter((x) => x.source === 'agent')
+    assert.ok(agentSteps.every((x) => /^[0-9a-f]{64}$/.test(String(ex(x, 'system_sha256'))) && ex(x, 'tools_sha256') && ex(x, 'permissions_sha256')), 'every call names its snapshots')
+    const call = agentSteps.find((x) => x.tool_calls?.length)!
+    const res = call.observation!.results[0]
+    assert.equal(res.source_call_id, call.tool_calls![0].tool_call_id)
+    assert.deepEqual(res.subagent_trajectory_ref, [{ trajectory_id: child, session_id: child }])
+    assert.ok(traj.subagent_trajectories?.some((x) => x.trajectory_id === child && x.steps.some((y) => y.source === 'agent' && y.message === 'The answer is 42.')), 'the task is embedded')
+    assert.ok(traj.steps.some((x) => x.source === 'user' && ex(x, 'task_result') === child), 'its result wakes the thread')
+    assert.ok((agentSteps[0].metrics?.prompt_tokens ?? -1) >= 0)
+    assert.ok((ex(agentSteps[0], 'env') as { date?: string }).date, 'env is kept')
+    // The same prompt and tools are stored once: the replies share blobs.
+    const h = await fresh()
+    const ctx = h.messages.filter((m) => m.value.thread === run1.thread && m.value.role === 'assistant').map((m) => m.value.context!)
+    assert.equal(new Set(ctx.map((c) => c.tools!.blob.ref.$link)).size, new Set(ctx.map((c) => c.tools!.sha256)).size, 'one blob per distinct tool list')
+    await assert.rejects(client.exportTrajectory('nope'), /no such thread/)
+  }
+
   // ---- the settings page counts task threads and deletes them, behind a confirm ----
   const ownerWeb = `lgs_${crypto.randomBytes(32).toString('base64url')}`
   {
