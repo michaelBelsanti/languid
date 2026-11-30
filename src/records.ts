@@ -1,4 +1,5 @@
-// ai.languid.* record types. Draft shapes; no published lexicons yet.
+// ai.languid.* record types. The conversation and tool records have published lexicons in lexicons/
+// (ai.languid.conversation.*, ai.languid.tool.*); keep them in step (test/chat-lexicons.test.ts).
 //
 // atproto's data model has no floats, so anything that may hold arbitrary
 // JSON from a model (tool arguments, tool schemas) is stored as a JSON string.

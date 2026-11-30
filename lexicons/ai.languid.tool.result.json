@@ -1,0 +1,165 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.tool.result",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "tid",
+      "description": "The outcome of an ai.languid.tool.call. It lives in the agent's private space (at://<owner DID>/space/ai.languid.space.agent/<agent>/<member DID>/<collection>/<rkey>), so only the owner and the agent can read it.",
+      "record": {
+        "type": "object",
+        "required": [
+          "thread",
+          "call",
+          "callId",
+          "tool",
+          "output",
+          "isError",
+          "startedAt",
+          "finishedAt"
+        ],
+        "properties": {
+          "serviceProof": {
+            "type": "string",
+            "description": "The Languid service's proof that it wrote this record, so it can trust the record when it resumes a run. Other apps can leave it out."
+          },
+          "thread": {
+            "type": "string",
+            "description": "Record key of the ai.languid.conversation.thread."
+          },
+          "call": {
+            "type": "string",
+            "description": "Record key of the ai.languid.tool.call."
+          },
+          "callId": {
+            "type": "string",
+            "description": "The model provider's id for the call."
+          },
+          "tool": {
+            "type": "string",
+            "description": "The tool's name."
+          },
+          "computer": {
+            "type": "string",
+            "description": "Record key of the computer that ran it."
+          },
+          "output": {
+            "type": "string",
+            "description": "The output as text."
+          },
+          "content": {
+            "type": "array",
+            "description": "Output with images, in order: text and image parts only. Absent on text-only and older results.",
+            "items": {
+              "type": "ref",
+              "ref": "ai.languid.conversation.defs#part"
+            }
+          },
+          "isError": {
+            "type": "boolean",
+            "description": "The call failed or was refused."
+          },
+          "nestedCalls": {
+            "type": "array",
+            "description": "xrpc tool only: the methods its script called, in order.",
+            "items": {
+              "type": "ref",
+              "ref": "#nestedCall"
+            }
+          },
+          "decision": {
+            "type": "ref",
+            "ref": "#decision"
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "datetime"
+          },
+          "finishedAt": {
+            "type": "string",
+            "format": "datetime"
+          }
+        }
+      }
+    },
+    "nestedCall": {
+      "type": "object",
+      "description": "One method an xrpc tool script called.",
+      "required": [
+        "method",
+        "argumentsJson",
+        "status",
+        "durationMs"
+      ],
+      "properties": {
+        "method": {
+          "type": "string",
+          "format": "nsid"
+        },
+        "argumentsJson": {
+          "type": "string",
+          "description": "Its arguments as JSON, cut short past 2000 characters."
+        },
+        "status": {
+          "type": "string",
+          "knownValues": [
+            "ok",
+            "error",
+            "denied"
+          ]
+        },
+        "error": {
+          "type": "string"
+        },
+        "durationMs": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How long it took, in milliseconds."
+        }
+      }
+    },
+    "decision": {
+      "type": "object",
+      "description": "Who decided whether the call ran. Absent when nothing had to decide.",
+      "required": [
+        "by",
+        "approved"
+      ],
+      "properties": {
+        "by": {
+          "type": "string",
+          "knownValues": [
+            "owner",
+            "auto",
+            "rule",
+            "mode"
+          ],
+          "description": "owner: they answered. auto: Languid's Auto judge approved it. rule: the owner's standing rules or an MCP tool's mode. mode: the run's mode (allow all, or nobody to ask)."
+        },
+        "approved": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": "string",
+          "description": "Why, in a few words."
+        },
+        "auto": {
+          "type": "object",
+          "description": "The Auto judge's verdict when it looked at the call, even if the owner then decided.",
+          "required": [
+            "decision",
+            "reason"
+          ],
+          "properties": {
+            "decision": {
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  }
+}

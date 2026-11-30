@@ -1,0 +1,95 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.tool.call",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "tid",
+      "description": "A tool the agent called in an assistant message. Its outcome is an ai.languid.tool.result that names this record key in `call`. It lives in the agent's private space (at://<owner DID>/space/ai.languid.space.agent/<agent>/<member DID>/<collection>/<rkey>), so only the owner and the agent can read it.",
+      "record": {
+        "type": "object",
+        "required": [
+          "thread",
+          "message",
+          "callId",
+          "index",
+          "tool",
+          "argumentsJson",
+          "createdAt"
+        ],
+        "properties": {
+          "serviceProof": {
+            "type": "string",
+            "description": "The Languid service's proof that it wrote this record, so it can trust the record when it resumes a run. Other apps can leave it out."
+          },
+          "thread": {
+            "type": "string",
+            "description": "Record key of the ai.languid.conversation.thread."
+          },
+          "message": {
+            "type": "string",
+            "description": "Record key of the assistant ai.languid.conversation.message that made the call."
+          },
+          "callId": {
+            "type": "string",
+            "description": "The model provider's id for the call."
+          },
+          "index": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Its place among the message's tool calls, from 0."
+          },
+          "tool": {
+            "type": "string",
+            "description": "The tool's name."
+          },
+          "argumentsJson": {
+            "type": "string",
+            "description": "The arguments, as a JSON string (the atproto data model has no fractions, and arguments may hold any JSON)."
+          },
+          "placement": {
+            "type": "ref",
+            "ref": "#placement"
+          },
+          "assignedComputer": {
+            "type": "string",
+            "description": "Record key of the computer the call went to. Absent for tools the Languid service runs itself."
+          },
+          "cwd": {
+            "type": "string",
+            "description": "The working directory it ran in on that computer."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "datetime"
+          }
+        }
+      }
+    },
+    "placement": {
+      "type": "object",
+      "description": "Which of the owner's computers may run the call.",
+      "required": [
+        "mode"
+      ],
+      "properties": {
+        "mode": {
+          "type": "string",
+          "knownValues": [
+            "pinned",
+            "preferred",
+            "any"
+          ],
+          "description": "pinned: only these. preferred: these first. any: any connected computer."
+        },
+        "computers": {
+          "type": "array",
+          "description": "Record keys of ai.languid.computer.node records. Absent on records written before Nov 15, 2026, which have `machines` instead.",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

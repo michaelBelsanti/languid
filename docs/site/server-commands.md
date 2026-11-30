@@ -85,3 +85,5 @@ These change accounts on the PDS, and run only on the computer with the service'
 | `languid admin migrate-authority <agent>` | Show how the agent's space would move under the owner's own DID. `--apply` moves it |
 | `languid admin publish-lexicon` | Publish the agent and owner space types from the owner's account. The service does this itself when it starts |
 | `languid admin publish-lexicon eval` | Publish the eval lexicons (`ai.languid.eval.*`) from the owner's account |
+| `languid admin publish-lexicon conversation` | Publish the conversation lexicons (`ai.languid.conversation.*`) from the owner's account |
+| `languid admin publish-lexicon tool` | Publish the tool lexicons (`ai.languid.tool.*`) from the owner's account |

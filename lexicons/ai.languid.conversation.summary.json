@@ -1,0 +1,75 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.conversation.summary",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "tid",
+      "description": "A summary of a thread's earlier messages. In the model's context it stands in for every message before `firstKept`; the messages themselves stay. Each summary folds in the one before it. It lives in the agent's private space (at://<owner DID>/space/ai.languid.space.agent/<agent>/<member DID>/<collection>/<rkey>), so only the owner and the agent can read it.",
+      "record": {
+        "type": "object",
+        "required": [
+          "thread",
+          "firstKept",
+          "summary",
+          "messageCount",
+          "tokensBefore",
+          "trigger",
+          "provider",
+          "model",
+          "createdAt"
+        ],
+        "properties": {
+          "thread": {
+            "type": "string",
+            "description": "Record key of the ai.languid.conversation.thread."
+          },
+          "firstKept": {
+            "type": "string",
+            "description": "Record key of the first message kept word for word."
+          },
+          "summary": {
+            "type": "string"
+          },
+          "messageCount": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many messages it covers, counting those earlier summaries covered."
+          },
+          "tokensBefore": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Estimated tokens in the context before summarizing."
+          },
+          "trigger": {
+            "type": "string",
+            "knownValues": [
+              "threshold",
+              "manual",
+              "overflow",
+              "idle"
+            ],
+            "description": "What started it: the context passing its limit, the owner, a call that overflowed, or the thread sitting idle."
+          },
+          "provider": {
+            "type": "string",
+            "description": "The provider of the model that wrote it."
+          },
+          "model": {
+            "type": "string",
+            "description": "The model that wrote it."
+          },
+          "usage": {
+            "type": "ref",
+            "ref": "ai.languid.conversation.defs#usage",
+            "description": "The tokens writing it used."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "datetime"
+          }
+        }
+      }
+    }
+  }
+}

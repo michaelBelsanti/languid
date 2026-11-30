@@ -362,7 +362,7 @@ Methods (`src/methods.ts`):
 | `ai.languid.computer.node` | computer name | agent space (see below); `ai.languid.machine.node` until Nov 15, moved when the service opens the agent |
 | `ai.languid.computer.permissions` | computer name | agent space |
 
-Shapes are in `src/records.ts`. There are no published lexicons yet; `src/methods.ts` describes the xrpc methods' inputs and outputs as JSON Schema. Arbitrary model JSON (tool arguments, schemas) is stored as JSON strings, because the atproto data model has no floats.
+Shapes are in `src/records.ts`. The conversation and tool records have lexicons in `lexicons/` (shared types in `ai.languid.conversation.defs`; `test/chat-lexicons.test.ts` checks them against those shapes), published with `languid admin publish-lexicon conversation` and `publish-lexicon tool`; message parts carry `type`, not `$type`, so the lexicon has one part object rather than a union. `src/methods.ts` describes the xrpc methods' inputs and outputs as JSON Schema. Arbitrary model JSON (tool arguments, schemas) is stored as JSON strings, because the atproto data model has no floats.
 
 ## What the Spaces alpha does and doesn't give us
 

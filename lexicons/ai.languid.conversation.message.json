@@ -1,0 +1,268 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.conversation.message",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "tid",
+      "description": "One turn in a conversation thread: the owner's (role user) or the agent's (role assistant). An assistant turn's tool calls are ai.languid.tool.call records that name this record key. It lives in the agent's private space (at://<owner DID>/space/ai.languid.space.agent/<agent>/<member DID>/<collection>/<rkey>), so only the owner and the agent can read it.",
+      "record": {
+        "type": "object",
+        "required": [
+          "thread",
+          "role",
+          "author",
+          "parts",
+          "createdAt"
+        ],
+        "properties": {
+          "serviceProof": {
+            "type": "string",
+            "description": "The Languid service's proof that it wrote this record, so it can trust the record when it resumes a run. Other apps can leave it out."
+          },
+          "thread": {
+            "type": "string",
+            "description": "Record key of the ai.languid.conversation.thread."
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "user",
+              "assistant"
+            ]
+          },
+          "author": {
+            "type": "string",
+            "format": "did",
+            "description": "Who wrote the turn: the owner, or the agent for its replies."
+          },
+          "via": {
+            "type": "string",
+            "maxLength": 64,
+            "knownValues": [
+              "cli",
+              "pi",
+              "web",
+              "api"
+            ],
+            "description": "User turns: the app the turn came through. A label the app sets, not proof of who sent it (that is `author`)."
+          },
+          "clientMessageId": {
+            "type": "string",
+            "description": "User turns: the app's own key for this message, so sending it twice doesn't start two turns."
+          },
+          "task": {
+            "type": "string",
+            "description": "A task's result, sent into the thread that started it: the task thread's record key."
+          },
+          "wakeup": {
+            "type": "ref",
+            "ref": "ai.languid.conversation.defs#spaceRef",
+            "description": "The ai.languid.run.wakeup this reply answers. Absent on turns started by a person."
+          },
+          "parts": {
+            "type": "array",
+            "description": "The content, in order.",
+            "items": {
+              "type": "ref",
+              "ref": "ai.languid.conversation.defs#part"
+            }
+          },
+          "contextEnd": {
+            "type": "string",
+            "description": "Assistant turns: record key of the newest message the reply saw. A user message after it arrived while the reply was being written, and still needs an answer."
+          },
+          "blocks": {
+            "type": "array",
+            "description": "Assistant turns: the memory blocks the agent had when it replied, each by label and CID.",
+            "items": {
+              "type": "object",
+              "required": [
+                "label",
+                "cid"
+              ],
+              "properties": {
+                "label": {
+                  "type": "string"
+                },
+                "cid": {
+                  "type": "string",
+                  "format": "cid"
+                }
+              }
+            }
+          },
+          "api": {
+            "type": "string",
+            "description": "Assistant turns: the API the model was called through."
+          },
+          "provider": {
+            "type": "string",
+            "description": "Assistant turns: the model provider."
+          },
+          "model": {
+            "type": "string",
+            "description": "Assistant turns: the model that wrote the reply."
+          },
+          "stopReason": {
+            "type": "string",
+            "knownValues": [
+              "stop",
+              "length",
+              "toolUse",
+              "error",
+              "aborted"
+            ],
+            "description": "Assistant turns: why the model stopped."
+          },
+          "errorMessage": {
+            "type": "string",
+            "description": "Assistant turns: what went wrong, when the call failed."
+          },
+          "usage": {
+            "type": "ref",
+            "ref": "ai.languid.conversation.defs#usage",
+            "description": "Assistant turns: the tokens the call used."
+          },
+          "context": {
+            "type": "ref",
+            "ref": "#stepContext",
+            "description": "Assistant turns: what the model call saw. Absent on older replies, and on replies an app ran on its own model."
+          },
+          "reasoningEffort": {
+            "type": "string",
+            "knownValues": [
+              "off",
+              "minimal",
+              "low",
+              "medium",
+              "high",
+              "xhigh"
+            ],
+            "description": "Assistant turns: the reasoning effort asked for."
+          },
+          "costUsdMicros": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Assistant turns: what the call cost at the provider's list price, in millionths of a US dollar."
+          },
+          "chargedUsdMicros": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Assistant turns: what the owner was charged for it, in millionths of a US dollar."
+          },
+          "requestStartedAt": {
+            "type": "string",
+            "format": "datetime",
+            "description": "Assistant turns: when the model request started."
+          },
+          "latencyMs": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Assistant turns: how long the model took to answer, in milliseconds."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "datetime"
+          }
+        }
+      }
+    },
+    "stepContext": {
+      "type": "object",
+      "description": "What one model call saw. The system prompt, tools and permissions are private blobs of canonical JSON, so the same prompt always has the same hash.",
+      "properties": {
+        "system": {
+          "type": "ref",
+          "ref": "#snapshot",
+          "description": "The system prompt."
+        },
+        "tools": {
+          "type": "ref",
+          "ref": "#snapshot",
+          "description": "The tools offered to the model."
+        },
+        "permissions": {
+          "type": "ref",
+          "ref": "#snapshot",
+          "description": "The permission rules in force."
+        },
+        "env": {
+          "type": "ref",
+          "ref": "#stepEnv"
+        }
+      }
+    },
+    "snapshot": {
+      "type": "object",
+      "description": "A private blob and the hex SHA-256 of its bytes.",
+      "required": [
+        "sha256",
+        "blob"
+      ],
+      "properties": {
+        "sha256": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "blob": {
+          "type": "blob",
+          "accept": [
+            "application/json"
+          ]
+        }
+      }
+    },
+    "stepEnv": {
+      "type": "object",
+      "description": "Values that shaped the request besides the prompt, tools and permissions. Never secrets.",
+      "properties": {
+        "date": {
+          "type": "string",
+          "format": "datetime",
+          "description": "When the request started, which is also the date the prompt told the model."
+        },
+        "harness": {
+          "type": "string",
+          "description": "The Languid service build that made the request."
+        },
+        "via": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "The app the turn came through."
+        },
+        "computer": {
+          "type": "string",
+          "description": "The computer the session worked on."
+        },
+        "cwd": {
+          "type": "string",
+          "description": "Its working directory."
+        },
+        "machine": {
+          "type": "ref",
+          "ref": "ai.languid.conversation.defs#spaceRef",
+          "description": "The Machine whose run this is, at the version that ran."
+        },
+        "lane": {
+          "type": "string",
+          "description": "The inference lane that answered."
+        },
+        "requested": {
+          "type": "string",
+          "description": "The model asked for, as provider/id, when the answer named another (an alias)."
+        },
+        "approval": {
+          "type": "string",
+          "knownValues": [
+            "ask",
+            "auto",
+            "allow",
+            "deny"
+          ],
+          "description": "The run's approval mode."
+        }
+      }
+    }
+  }
+}

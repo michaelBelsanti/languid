@@ -1819,19 +1819,21 @@ async function main() {
           const where = state.login ? `you're signed in as ${state.login.handle}, but ` : ''
           throw new Error(`${where}publish-lexicon runs where the installation owner is, on the service's host (e.g. fly ssh console -a <service-app> -C "languid admin publish-lexicon"); the service also publishes it itself when it starts`)
         }
-        if (rest[1] === 'eval') {
-          // The eval lexicons, from lexicons/ai.languid.eval.*.json, before any case goes in a public repo.
+        if (rest[1] === 'eval' || rest[1] === 'conversation' || rest[1] === 'tool') {
+          // A group of lexicons from lexicons/ai.languid.<group>.*.json: the eval ones (before any case goes in a
+          // public repo), or the conversation and tool records, for other apps to read an agent's chats.
+          const group = rest[1]
           const owner = state.owner
           const session = await Session.login(state.pds, owner.did, owner.password)
           const dir = path.join(ROOT, 'lexicons')
-          const files = fs.readdirSync(dir).filter((f) => f.startsWith('ai.languid.eval.') && f.endsWith('.json')).sort()
+          const files = fs.readdirSync(dir).filter((f) => f.startsWith(`ai.languid.${group}.`) && f.endsWith('.json')).sort()
           for (const f of files) {
             const doc = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'))
             const out = await session.call('com.atproto.repo.putRecord', { body: { repo: owner.did, collection: 'com.atproto.lexicon.schema', rkey: doc.id, record: { $type: 'com.atproto.lexicon.schema', ...doc } } })
             console.log(`published ${out.uri}`)
           }
           console.log('for others to resolve them:')
-          console.log(`  DNS      TXT _lexicon.eval.languid.ai  "did=${owner.did}"`)
+          console.log(`  DNS      TXT _lexicon.${group}.languid.ai  "did=${owner.did}"`)
           return
         }
         await publishLexicon(state, true, spaceOwnerLexicon()).then((r) => console.log(`${r.changed ? 'published' : 'already current:'} ${r.uri}`))

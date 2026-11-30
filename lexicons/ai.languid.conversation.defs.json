@@ -1,0 +1,141 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.conversation.defs",
+  "description": "Shared types for Languid's conversation and tool records. Numbers are whole numbers: the atproto data model has no fractions.",
+  "defs": {
+    "spaceRef": {
+      "type": "object",
+      "description": "A record in a private space, at one version. Like com.atproto.repo.strongRef, but a space record's URI (at://<authority DID>/space/<type>/<key>/<member DID>/<collection>/<rkey>) isn't a valid at-uri, so strongRef can't hold it.",
+      "required": [
+        "uri",
+        "cid"
+      ],
+      "properties": {
+        "uri": {
+          "type": "string",
+          "format": "uri"
+        },
+        "cid": {
+          "type": "string",
+          "format": "cid"
+        }
+      }
+    },
+    "part": {
+      "type": "object",
+      "description": "One piece of a message or tool output. `type` says which: text has `text`; thinking (the model's reasoning before it answered) has `thinking` and maybe `signature` and `redacted`; image has `mimeType`, `size`, and `image` or, on older images, `sha256`. Parts carry `type` rather than $type, so this is one object, not a union.",
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "knownValues": [
+            "text",
+            "thinking",
+            "image"
+          ]
+        },
+        "text": {
+          "type": "string",
+          "description": "text: the text."
+        },
+        "thinking": {
+          "type": "string",
+          "description": "thinking: the reasoning. Empty when the provider hid it."
+        },
+        "signature": {
+          "type": "string",
+          "description": "thinking: the provider's signature over the reasoning, sent back with later turns so it can check them."
+        },
+        "redacted": {
+          "type": "boolean",
+          "description": "thinking: the provider hid the reasoning; `signature` holds it in encrypted form."
+        },
+        "mimeType": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "image: its media type."
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "image: its size in bytes."
+        },
+        "image": {
+          "type": "blob",
+          "accept": [
+            "image/*"
+          ],
+          "description": "image: the image. A blob only this private record points to, so it's as private as the space (read it with com.atproto.space.getBlob)."
+        },
+        "sha256": {
+          "type": "string",
+          "description": "image, older records: the hex SHA-256 of bytes the Languid service kept itself, instead of a blob."
+        }
+      }
+    },
+    "usage": {
+      "type": "object",
+      "description": "Tokens a model call used.",
+      "required": [
+        "input",
+        "output",
+        "cacheRead",
+        "cacheWrite"
+      ],
+      "properties": {
+        "input": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Input tokens not read from the cache."
+        },
+        "output": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Output tokens, reasoning included."
+        },
+        "cacheRead": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Input tokens read from the prompt cache."
+        },
+        "cacheWrite": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Input tokens written to the prompt cache."
+        }
+      }
+    },
+    "model": {
+      "type": "object",
+      "description": "A model, by provider and id.",
+      "required": [
+        "provider",
+        "id"
+      ],
+      "properties": {
+        "provider": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "id": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "reasoning": {
+          "type": "string",
+          "knownValues": [
+            "off",
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "xhigh"
+          ],
+          "description": "How hard it reasons: off, minimal, low, medium, high or xhigh."
+        }
+      }
+    }
+  }
+}

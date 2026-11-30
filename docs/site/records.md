@@ -30,13 +30,13 @@ Open your agent's [Records page](/agent/records) (`/agents/<handle>/records`). L
 |---|---|---|
 | `ai.languid.agent.config` | `self` | model, system prompt, compaction settings, script policy |
 | `ai.languid.memory.block` | label | a [memory block](agents.md#memory-blocks): `value`, `description`, `limit`, `pinned`, `readOnly`, optional `subject` DID |
-| `ai.languid.conversation.thread` | TID | a thread's title; a [task](agents.md#tasks) thread's `parent` names its main thread and call |
-| `ai.languid.conversation.message` | TID | one turn: `parts` (text, thinking, images), `author` DID, `via`; on assistant turns, model, usage, cost, reasoning effort, timing, and `context`: what the call saw (below) |
-| `ai.languid.conversation.summary` | TID | stands in for a thread's messages before `firstKept` |
+| `ai.languid.conversation.thread` | TID | a thread's title; a [task](agents.md#tasks) thread's `parent` names its main thread and call ([lexicon](../../lexicons/ai.languid.conversation.thread.json)) |
+| `ai.languid.conversation.message` | TID | one turn: `parts` (text, thinking, images), `author` DID, `via`; on assistant turns, model, usage, cost, reasoning effort, timing, and `context`: what the call saw (below) ([lexicon](../../lexicons/ai.languid.conversation.message.json)) |
+| `ai.languid.conversation.summary` | TID | stands in for a thread's messages before `firstKept` ([lexicon](../../lexicons/ai.languid.conversation.summary.json)) |
 | `ai.languid.tool.definition` | tool name | a tool your agent can call |
-| `ai.languid.tool.call` | TID | one call: tool, `argumentsJson`, and its assigned computer |
-| `ai.languid.tool.result` | TID | the call's output, `isError`, timing, the methods a script called, and `decision`: who allowed or refused it (you, Auto, a rule, or the run's mode) |
-| `ai.languid.tool.job` | job ID | a background command, its status and last output lines |
+| `ai.languid.tool.call` | TID | one call: tool, `argumentsJson`, and its assigned computer ([lexicon](../../lexicons/ai.languid.tool.call.json)) |
+| `ai.languid.tool.result` | TID | the call's output, `isError`, timing, the methods a script called, and `decision`: who allowed or refused it (you, Auto, a rule, or the run's mode) ([lexicon](../../lexicons/ai.languid.tool.result.json)) |
+| `ai.languid.tool.job` | job ID | a background command, its status and last output lines ([lexicon](../../lexicons/ai.languid.tool.job.json)) |
 | `ai.languid.approval.request` | TID | a call waiting for your yes, and its expiry ([Approvals](approvals.md), [lexicon](../../lexicons/ai.languid.approval.request.json)) |
 | `ai.languid.tool.approval` | the request's | your answer, who gave it, and through which app ([lexicon](../../lexicons/ai.languid.tool.approval.json)) |
 | `ai.languid.computer.node` | computer name | a [computer](computers.md) your agent may use |

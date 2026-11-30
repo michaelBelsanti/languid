@@ -1,0 +1,94 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.conversation.thread",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "tid",
+      "description": "A conversation between the owner and their agent. Its messages are ai.languid.conversation.message records that name this record key in `thread`. It lives in the agent's private space (at://<owner DID>/space/ai.languid.space.agent/<agent>/<member DID>/<collection>/<rkey>), so only the owner and the agent can read it.",
+      "record": {
+        "type": "object",
+        "required": [
+          "title",
+          "createdAt"
+        ],
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "The thread's name."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "datetime"
+          },
+          "named": {
+            "type": "boolean",
+            "description": "The owner renamed it, so apps show `title` rather than a preview of the first message."
+          },
+          "autoTitled": {
+            "type": "boolean",
+            "description": "The Languid service wrote the title from the first message."
+          },
+          "model": {
+            "type": "ref",
+            "ref": "ai.languid.conversation.defs#model",
+            "description": "The model this thread uses. Absent: the agent's own."
+          },
+          "ephemeral": {
+            "type": "boolean",
+            "description": "A one-off thread, deleted when its run ends. Apps don't list it."
+          },
+          "archivedAt": {
+            "type": "string",
+            "format": "datetime",
+            "description": "When the owner archived it. Lists leave it out until a newer message arrives."
+          },
+          "idleCompaction": {
+            "type": "boolean",
+            "description": "false: the owner turned off summarizing this thread while it sits idle."
+          },
+          "parent": {
+            "type": "object",
+            "description": "Set on a task's thread: the thread and tool call that started the task. Apps don't list these threads on their own.",
+            "required": [
+              "thread",
+              "call"
+            ],
+            "properties": {
+              "thread": {
+                "type": "string",
+                "description": "Record key of the thread that started the task."
+              },
+              "call": {
+                "type": "string",
+                "description": "Record key of the ai.languid.tool.call that started it."
+              },
+              "wake": {
+                "type": "boolean",
+                "description": "The task ran on its own and its result came back to that thread as a message."
+              }
+            }
+          },
+          "awaiting": {
+            "type": "object",
+            "description": "The agent needs the owner (a question, a decision, something only they can do). It holds until the owner writes in the thread after `since`.",
+            "required": [
+              "since",
+              "need"
+            ],
+            "properties": {
+              "since": {
+                "type": "string",
+                "format": "datetime"
+              },
+              "need": {
+                "type": "string",
+                "description": "What the agent needs, in its words."
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
