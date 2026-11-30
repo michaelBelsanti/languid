@@ -7079,13 +7079,17 @@ export function createService(opts: ServeOptions) {
       return { machine: record }
     })
   }
+  /** The 404 for a missing Machine; the wakeup methods (ScheduleNotFound) say wakeup, the word their callers use. */
+  function machineNotFound(code: string) {
+    return new XrpcHttpError(404, code, code === 'ScheduleNotFound' ? "that wakeup doesn't exist, or belongs to another agent" : 'no such Machine')
+  }
   async function updateMachine(h: Store, rkey: unknown, input: any, owner: string, notFound = 'MachineNotFound') {
     if (typeof rkey !== 'string' || !rkey) throw invalid('rkey is required')
     if (input?.model !== undefined && input.model !== null) await checkMachineModel(owner, input.model)
     return withLock(h.entry.name, async () => {
       await migrated(h)
       const m = await h.repo.get<Machine>(NSID.machine, rkey)
-      if (!m || !h.controlTrusted(m)) throw new XrpcHttpError(404, notFound, 'no such Machine')
+      if (!m || !h.controlTrusted(m)) throw machineNotFound(notFound)
       let value: Machine
       try { value = validateMachine(input, owner, m.value) } catch (e: any) { throw invalid(e.message) }
       const problem = extendsProblem(m.uri, value, h.recordsOf<Machine>(NSID.machine))
@@ -7103,7 +7107,7 @@ export function createService(opts: ServeOptions) {
     return withLock(h.entry.name, async () => {
       await migrated(h)
       const gone = await h.repo.get<Machine>(NSID.machine, rkey)
-      if (!gone) throw new XrpcHttpError(404, notFound, 'no such Machine')
+      if (!gone) throw machineNotFound(notFound)
       // The Machines that inherit from it stop running: say which.
       const stopped = inheritors(gone.uri, h.recordsOf<Machine>(NSID.machine)).map((m) => m.value.name)
       await h.repo.delete(NSID.machine, rkey)

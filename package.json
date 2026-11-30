@@ -8,7 +8,6 @@
     "languid": "node src/cli.ts",
     "init": "node src/cli.ts init",
     "agent": "node src/cli.ts agent",
-    "runner": "node src/cli.ts runner",
     "records": "node src/cli.ts records",
     "blocks": "node src/cli.ts blocks",
     "pi": "packages/pi-languid/node_modules/.bin/pi -e ./packages/pi-languid --languid"

@@ -137,7 +137,7 @@ test('wakeups fire on time from the CLI, stay silent when disabled, and serve ev
   // Deleting a schedule removes its record; it never fires, and another agent can't delete it.
   const doomed = (await ca.createSchedule({ prompt: 'Deleted before running.', startsAt: hourAgo })).schedule
   await assert.rejects(cb.deleteSchedule(doomed.rkey), /ScheduleNotFound/)
-  await assert.rejects(languid('wakeups', 'delete', b.name, doomed.rkey), /ScheduleNotFound|no such schedule|no such Machine/)
+  await assert.rejects(languid('wakeups', 'delete', b.name, doomed.rkey), /that wakeup doesn't exist, or belongs to another agent/)
   await languid('wakeups', 'delete', a.name, doomed.rkey)
   assert.ok(!(await ca.listWakeups()).schedules.some((s) => s.rkey === doomed.rkey))
   assert.equal(await new SpaceRepo(await agentSession(state, a), a.space).get(NSID.machine, doomed.rkey), null, 'gone from the PDS')
