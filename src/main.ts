@@ -330,6 +330,7 @@ const COMMANDS: Record<string, string[]> = {
   admin: [
     'languid admin invite-owner --budget <usd> | --unlimited [--uses 1] [--model provider/id] [--days 7]   sign-up link for new owners (--uses: how many)',
     'languid admin owners                     invited owners, their agents, and what their model calls have cost',
+    'languid admin signups [hours]            who signed up lately (default 48 h) and each step they reached',
     'languid admin budget <handle> <usd|unlimited>  set an invited owner\'s model budget',
     'languid admin prune [--yes]               delete PDS accounts this installation does not know about',
     'languid admin summaries [--since <date>] [--trigger idle] [--json]   conversation summaries across agents: when, why, tokens and cache reads (no content)',
@@ -998,8 +999,8 @@ const dollars = (v: string, flag: string) => {
   return n
 }
 
-/** `languid admin invite-owner | owners | budget`: through the service, as the installation owner. */
-async function ownerAdmin(state: ReturnType<typeof loadState>, rest: string[], values: { budget?: string; unlimited?: boolean; model?: string; days?: string; uses?: string }) {
+/** `languid admin invite-owner | owners | signups | budget`: through the service, as the installation owner. */
+async function ownerAdmin(state: ReturnType<typeof loadState>, rest: string[], values: { budget?: string; unlimited?: boolean; model?: string; days?: string; uses?: string; json?: boolean }) {
   const client = clientFromState(state, '')
   if (rest[0] === 'invite-owner') {
     const slash = values.model?.indexOf('/') ?? -1
@@ -1019,6 +1020,21 @@ async function ownerAdmin(state: ReturnType<typeof loadState>, rest: string[], v
       inv.model ? `new agents use ${inv.model.provider}/${inv.model.model}` : undefined,
     ].filter(Boolean)
     console.log(c.dim(`${(inv.uses ?? 1) > 1 ? `${inv.uses} uses` : 'one use'}; ${extras.join(', ')}`))
+    return
+  }
+  if (rest[0] === 'signups') {
+    const hours = rest[1] ? Number(rest[1]) : undefined
+    if (hours !== undefined && !(hours > 0)) throw new UsageError('languid admin signups [hours]', 'admin')
+    const r = await client.listSignups(hours)
+    if (values.json) return console.log(JSON.stringify(r, null, 2))
+    const t = (iso: string) => iso.replace('T', ' ').slice(5, 16)
+    if (!r.owners.length) console.log(c.dim(`no sign-ups since ${t(r.since)} UTC`))
+    for (const o of r.owners) {
+      console.log(`${c.bold(o.handle)}  signed up ${t(o.createdAt)}${o.lastSeenAt ? `, last seen ${t(o.lastSeenAt)}` : ''}  ${o.agents.join(', ') || c.dim('no agents')}`)
+      for (const s of o.steps) console.log(`  ${t(s.at)}  ${s.step}${s.detail ? c.dim(`  ${s.detail}`) : ''}`)
+      for (const p of o.problems) console.log(c.yellow(`  ${t(p.at)}  ${p.level}${p.count ? ` x${p.count}` : ''}: ${p.message}`))
+    }
+    for (const f of r.failedSignUps) console.log(c.yellow(`failed sign-up ${t(f.at)} ${f.handle ?? ''}${f.detail ? `: ${f.detail}` : ''}`))
     return
   }
   if (rest[0] === 'owners') {
@@ -1854,7 +1870,7 @@ async function main() {
     }
 
     case 'admin': {
-      if (rest[0] === 'invite-owner' || rest[0] === 'owners' || rest[0] === 'budget') return ownerAdmin(state, rest, values)
+      if (rest[0] === 'invite-owner' || rest[0] === 'owners' || rest[0] === 'signups' || rest[0] === 'budget') return ownerAdmin(state, rest, values)
       if (rest[0] === 'summaries') {
         const since = typeof values.since === 'string' ? values.since : '1970-01-01'
         const trigger = typeof values.trigger === 'string' ? values.trigger : undefined

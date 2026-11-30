@@ -185,6 +185,7 @@ Make invites on `/admin`, signed in as the installation owner, or from the servi
 ```sh
 languid admin invite-owner --budget 10 --uses 1 --days 7   # prints the link
 languid admin owners                                        # who signed up, their agents, and what they've spent
+languid admin signups [hours]                               # who signed up lately (default 48 h), each sign-up step they reached, problems logged (--json)
 languid admin budget alice.<domain> 20                      # set someone's credit; unlimited removes the cap
 ```
 

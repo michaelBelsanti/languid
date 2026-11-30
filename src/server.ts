@@ -145,7 +145,7 @@ import type { ElicitAction } from './mcp-elicit.ts'
 import { tid } from './atproto/tid.ts'
 import { CLIENT_ERRORS_JS, CLIENT_ERRORS_PATH, clientErrorEvent } from './client-errors.ts'
 import { routeTemplate, Visits } from './visits.ts'
-import { firstSessionOf, Funnel, signupOwner, type FunnelEvent, type FunnelStep } from './funnel.ts'
+import { failedSignups, firstSessionOf, Funnel, signupOwner, type FunnelEvent, type FunnelStep } from './funnel.ts'
 import { computerEvent, errorEvent, OpsLog, opsLogText, OpsSpace, reportEvent } from './ops.ts'
 import { Analytics } from './analytics/index.ts'
 import { ANALYTICS_NS, funnelAnalytics, LANGUID_EVENTS } from './analytics-events.ts'
@@ -3211,6 +3211,36 @@ export function createService(opts: ServeOptions) {
     const owners = Object.entries(state.owners ?? {}).map(([did, o]) => ({ ...ownerSummary(did, o), agents: agentsOf(state, did) }))
     const invites = Object.values(state.ownerInvites ?? {}).filter((v) => Date.parse(v.expiresAt) > Date.now())
     return { owners, openInvites: invites.length }
+  }
+
+  // `languid admin signups`: owners who signed up in the last `hours` (default 48) with every funnel
+  // step they reached and the warnings and errors logged about them or their agents. Counts and
+  // times only, like /admin/signups. Installation owner only.
+  queries['ai.languid.admin.listSignups'] = async ({ hours }, caller) => {
+    requireInstallOwner(caller)
+    const h = Math.min(24 * 90, Math.max(1, Number(hours) || 48))
+    const since = new Date(Date.now() - h * 3600_000).toISOString()
+    const state = reads.view()
+    const [events, opsEvents] = await Promise.all([funnel.list(), ops.list().then((x) => x.events)])
+    const owners = Object.entries(state.owners ?? {})
+      .filter(([, o]) => !o.test && o.createdAt >= since)
+      .sort(([, a], [, b]) => a.createdAt.localeCompare(b.createdAt))
+      .map(([did, o]) => {
+        const agents = agentsOf(state, did)
+        const subjects = new Set([did, ...agents, ...agents.map((n) => state.agents[n]?.agent.did).filter(Boolean)])
+        return {
+          did, handle: o.handle, createdAt: o.createdAt,
+          ...(o.lastSeenAt ? { lastSeenAt: o.lastSeenAt } : {}),
+          ...(o.invite ? { invite: o.invite } : {}),
+          agents,
+          steps: events.filter((e) => e.owner === did).map((e) => ({ step: e.step, at: e.createdAt, ...(e.detail ? { detail: e.detail } : {}) })),
+          problems: opsEvents
+            .filter((e) => (e.level === 'error' || e.level === 'warn') && e.subject && subjects.has(e.subject) && (e.lastAt ?? e.createdAt) >= since)
+            .map((e) => ({ level: e.level, at: e.createdAt, message: e.message.slice(0, 300), ...(e.count && e.count > 1 ? { count: e.count } : {}) })),
+        }
+      })
+    const failedSignUps = failedSignups(events).filter((e) => e.createdAt >= since).map((e) => ({ at: e.createdAt, ...(e.handle ? { handle: e.handle } : {}), ...(e.detail ? { detail: e.detail } : {}) }))
+    return { since, owners, failedSignUps }
   }
 
   const procedures: Record<string, Handler> = {

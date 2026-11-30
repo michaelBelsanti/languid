@@ -172,6 +172,7 @@ export interface RecordedCall {
   auto?: { approved: boolean; reason: string; rule?: string }
 }
 
+export type SignupSummary = { did: string; handle: string; createdAt: string; lastSeenAt?: string; invite?: string; agents: string[]; steps: { step: string; at: string; detail?: string }[]; problems: { level: string; at: string; message: string; count?: number }[] }
 export type OwnerSummary = { did: string; handle: string; createdAt: string; budgetUsd?: number; spentUsd: number; model?: { provider: string; model: string }; agents?: string[] }
 
 export class LanguidClient {
@@ -631,6 +632,11 @@ export class LanguidClient {
   /** Invited owners, what they've spent, and how many invites are still open (installation owner only). */
   listOwners() {
     return xrpc<{ owners: OwnerSummary[]; openInvites: number }>(this.url, 'ai.languid.admin.listOwners', { headers: this.headers, ledger: this.ledger })
+  }
+
+  /** Who signed up in the last `hours`, each funnel step they reached and the problems logged about them (installation owner only). */
+  listSignups(hours?: number) {
+    return xrpc<{ since: string; owners: SignupSummary[]; failedSignUps: { at: string; handle?: string; detail?: string }[] }>(this.url, 'ai.languid.admin.listSignups', { params: hours ? { hours: String(hours) } : {}, headers: this.headers, ledger: this.ledger })
   }
 
   /** Set an invited owner's model budget in US dollars, or remove it with 'unlimited' (installation owner only). */
