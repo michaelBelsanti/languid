@@ -448,6 +448,11 @@ export class LanguidClient {
     return (await this.get<{ threads: ThreadInfo[] }>('ai.languid.thread.list', {})).threads
   }
 
+  /** Tasks out from a thread, and the service-side run answering in it now ('' for none). */
+  async threadActivity(thread: string) {
+    return this.get<{ pending: number; run: string; last?: string }>('ai.languid.thread.activity', { thread })
+  }
+
   async createThread(title?: string) {
     return (await this.post<{ thread: string }>('ai.languid.thread.create', { title })).thread
   }

@@ -132,7 +132,23 @@ test('tasks return at once, run on child threads, wake their thread with the res
   faux.setResponses(Array(200).fill(brain))
 
   // ---- task returns at once; the result wakes the thread, which answers it ----
+  const { WakeWatcher } = await import('../src/pi-wake.ts')
   const run1 = await client.run('what is the answer?', {})
+  // pi, idle in that thread, shows the woken run's answer on its own (no message typed).
+  const piShown: string[] = []
+  const watcher = new WakeWatcher({
+    thread: () => run1.thread,
+    activity: (th) => client.threadActivity(th),
+    getRun: (run, since) => client.getRun(run, since),
+    idle: () => true,
+    show: (text) => piShown.push(text),
+    // Not faster: the owner's rate limit (600 a minute) would refuse it.
+    fastMs: 250,
+    slowMs: 250,
+    runPollMs: 250,
+  })
+  watcher.start()
+  t.after(() => watcher.stop())
   const done1 = await until(run1.run)
   assert.equal(done1.status, 'done', done1.error)
   const [taskResult] = results(done1)
@@ -151,6 +167,17 @@ test('tasks return at once, run on child threads, wake their thread with the res
   assert.equal(woke[0].value.via, 'task')
   assert.equal(woke[0].value.author, scout.agent.did)
   assert.equal(loadState().tasks, undefined, 'nothing is left to deliver')
+  // The result wakes the thread with a run of its own, or joins the starting run if that is still going
+  // (here, the run stands in for what the owner typed; pi's own turns aren't service-side runs).
+  await eventually("pi's idle watcher showing the answer", async () => piShown.at(-1) === 'It is 42.')
+  await new Promise((r) => setTimeout(r, 600))
+  assert.equal(piShown.filter((x) => x === 'It is 42.').length, 1, `pi shows the woken answer once: ${JSON.stringify(piShown)}`)
+  watcher.stop()
+  const activity = await client.threadActivity(run1.thread)
+  assert.equal(activity.pending, 0)
+  assert.equal(activity.run, '')
+  assert.ok(activity.last, 'the latest run is named')
+  await assert.rejects(client.threadActivity('nope'), /no such thread/)
   assert.match(taskSaw, /You are working on a task for your thread/)
   assert.match(taskSaw, /Find the answer to the question\./)
   for (const name of ['task', 'send_message', 'dismiss', 'discord_channels']) assert.ok(!taskTools.includes(name), `a task has no ${name}`)

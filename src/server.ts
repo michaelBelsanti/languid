@@ -2708,6 +2708,15 @@ export function createService(opts: ServeOptions) {
     },
     // The agent's threads, most recently active first (pi's /threads).
     'ai.languid.thread.list': async ({ agent }, caller) => ({ threads: (await store(agent, caller.did)).threadList({ runs: true }) }),
+    // What pi's idle watcher asks (as the chat page asks /tasks): tasks out from a thread, and the
+    // service-side run answering in it now (a finished task's result waking it, say).
+    'ai.languid.thread.activity': async ({ agent, thread }, caller) => {
+      const h = await store(agent, caller.did)
+      if (typeof thread !== 'string' || !h.threads.some((t) => t.rkey === thread)) throw new XrpcHttpError(404, 'ThreadNotFound', 'no such thread')
+      const pending = (reads.view().tasks ?? []).filter((t) => t.agent === agent && t.parent === thread).length
+      const last = runs.list().findLast((r) => r.agent === agent && r.thread === thread)?.id ?? ''
+      return { pending, run: runs.activeFor(agent, thread)?.id ?? '', last }
+    },
     // Models this service can call (it has credentials for their provider). Clients offer these
     // for an agent's model; calls themselves go through ai.languid.model.stream.
     // Registered computers and whether their runners are connected.

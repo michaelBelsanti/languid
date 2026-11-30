@@ -36,6 +36,7 @@ import { CONNECTION_IDS, connectDevice, connectHint, connectionId, connectionLin
 import { createAssistantMessageEventStream, type AssistantMessageEventStream } from '@earendil-works/pi-ai'
 import { formatApprovalPrompt, formatStreamToolApprovalPrompt } from '../../src/pi-approval.ts'
 import { recordWhenFree } from '../../src/pi-busy.ts'
+import { WakeWatcher } from '../../src/pi-wake.ts'
 import { loadState, savedLogins, type State } from '../../src/state.ts'
 import { callIntention, PI_TOOLS, TOOL_SPECS, withoutIntention, type PiToolName } from '../../src/tools.ts'
 import { footerLine, statusLine } from './status.ts'
@@ -175,6 +176,17 @@ export default function languid(pi: ExtensionAPI) {
   let threadStale = false
   let statusTimer: ReturnType<typeof setInterval> | undefined
   let refreshing = false
+  /** Shows what the agent answers in this thread while pi is idle (a finished task waking it, say). */
+  let watcher: WakeWatcher | undefined
+
+  /** The agent's answer from a service-side run, shown in the transcript as its message (labelled with its name). */
+  function showReply(text: string) {
+    if (!text) return
+    // A custom message: shown at once while idle (after the turn while one runs), and never recorded,
+    // since message_end only records user, assistant and tool messages. The model's context comes from
+    // the service, which already holds this answer.
+    pi.sendMessage({ customType: agent ?? 'languid', content: text, display: true }, { triggerTurn: false })
+  }
 
   async function refreshStatus(ctx: ExtensionContext) {
     const c = client
@@ -300,6 +312,8 @@ export default function languid(pi: ExtensionAPI) {
     approvalMode = 'ask'
     clearInterval(statusTimer)
     statusTimer = undefined
+    watcher?.stop()
+    watcher = undefined
     agentComputers = []
     threadInfo = undefined
     threadStale = false
@@ -594,7 +608,23 @@ export default function languid(pi: ExtensionAPI) {
       statusTimer = setInterval(() => void refreshStatus(ctx), STATUS_POLL_MS)
       statusTimer.unref()
     }
+    watcher = new WakeWatcher({
+      thread: () => thread,
+      resumed: thread,
+      activity: (th) => c.threadActivity(th),
+      getRun: (run, since) => c.getRun(run, since),
+      idle: () => ctx.isIdle(),
+      show: (text) => {
+        if (client === c) showReply(text)
+      },
+    })
+    watcher.start()
   }
+
+  // A turn that ends may have started a task: watch for its result closely for a while.
+  pi.on('agent_end', async () => {
+    watcher?.kick()
+  })
 
   pi.on('session_start', async (_event, ctx) => {
     detach()
@@ -713,18 +743,22 @@ export default function languid(pi: ExtensionAPI) {
     try {
       const c = client
       const th = await ensureThread(ctx)
+      let waitedRun: string | undefined
       // A run on the service (a finished task's result being answered) may hold the thread: wait for it
       // instead of dropping what was typed (src/pi-busy.ts). Only user turns wait; pi's own turns can't race.
       const res = msg.role !== 'user'
         ? await c.recordMessage(th, msg, session(), approvalMode)
         : await recordWhenFree(() => c.recordMessage(th, msg, session(), approvalMode), {
             getRun: (run, since) => c.getRun(run, since),
-            onWait: () => {
+            onWait: (run) => {
+              // Claimed here, the idle watcher won't show this run's answer too (or already is).
+              waitedRun = run && watcher ? (watcher.claim(run) ? run : '') : run
               if (ctx.hasUI) ctx.ui.setStatus('languid-wait', ctx.ui.theme.fg('muted', `${agent ?? 'your agent'} is answering something else in this thread; your message goes next…`))
             },
-            onRunEnd: (_st, text) => {
+            onRunEnd: (st, text) => {
               if (ctx.hasUI) ctx.ui.setStatus('languid-wait', undefined)
-              if (text) ctx.ui.notify(`languid: ${agent ?? 'your agent'} answered first (a finished task, most likely):\n${text.length > 1200 ? text.slice(0, 1200) + '…' : text}`, 'info')
+              // pi's own turn has started, so a message would land after its answer: say it here, now.
+              if (text && st.run === waitedRun) ctx.ui.notify(`languid: ${agent ?? 'your agent'} answered first (a finished task, most likely):\n${text.length > 1200 ? text.slice(0, 1200) + '…' : text}`, 'info')
             },
           }).finally(() => { if (ctx.hasUI) ctx.ui.setStatus('languid-wait', undefined) })
       for (const call of res.calls ?? []) calls.set(call.callId, call)
