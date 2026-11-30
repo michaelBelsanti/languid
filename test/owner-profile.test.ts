@@ -119,6 +119,12 @@ test('the answers steer Home and the first jobs', () => {
   assert.equal(jobsFor().length, jobsFor('home').length)
   // Just looking around starts with a hello, which sets up no schedule.
   assert.equal(jobsFor('look')[0], 'hello')
+  // Work on my repo leads for work and for anyone who writes code; with no answers, a hello and the repo come first.
+  assert.equal(jobsFor('job')[0], 'code')
+  assert.deepEqual(jobsFor('look', true).slice(0, 2), ['hello', 'code'])
+  assert.equal(jobsFor('home', true)[0], 'code')
+  assert.deepEqual(jobsFor().slice(0, 2), ['hello', 'code'])
+  assert.equal(new Set(jobsFor('home', true)).size, jobsFor().length)
   assert.equal(staticSuggestions({ name: 'Basil', goal: 'biz' })[1].machine!.name, 'Weekly progress check')
   assert.equal(staticSuggestions({ name: 'Basil', goal: 'home' })[1].machine!.weekday, 0)
   assert.equal(staticSuggestions({ name: 'Basil', goal: 'job' })[1].text, 'Every weekday morning, brief me on my day')

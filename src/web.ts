@@ -2592,6 +2592,13 @@ export const FIRST_JOBS = {
     icon: '<rect x="3.5" y="4.5" width="17" height="11.5" rx="2"/><path d="M9 20h6M12 16v4"/>',
     prompt: "Help me with my computer. Walk me through connecting it, then ask what needs doing, like tidying files, freeing up space or fixing something that's broken.",
   },
+  // For developers. The agent can't see their files until a computer is connected, so the prompt says so.
+  code: {
+    title: 'Work on my repo',
+    line: 'Connect your computer, then read, change and test code together.',
+    icon: '<path d="M8.5 7.5 4 12l4.5 4.5M15.5 7.5 20 12l-4.5 4.5M13.5 5l-3 14"/>',
+    prompt: "Help me work on a code repository. You can't see my files until I connect my computer, so first give me the exact steps to connect it. Then ask which repo and what I'd like done. If I'd rather not connect yet, I can paste code here and we start with that.",
+  },
   // For someone just looking around: no schedule to set up, just a first conversation.
   hello: {
     title: 'Just say hello',
@@ -2602,17 +2609,23 @@ export const FIRST_JOBS = {
 } as const
 export type FirstJob = keyof typeof FIRST_JOBS | 'other'
 
-/** The first jobs in the order that fits what they want help with (Getting to know you); every job, still. */
-export function jobsFor(goal?: AboutGoal): (keyof typeof FIRST_JOBS)[] {
+/**
+ * The first jobs in the order that fits what they want help with (Getting to know you); every job, still. `coder` (they
+ * write code, or work in engineering) puts Work on my repo first, after Just say hello for someone just looking around.
+ * With no answers, Just say hello and Work on my repo come first.
+ */
+export function jobsFor(goal?: AboutGoal, coder = false): (keyof typeof FIRST_JOBS)[] {
   const order: Record<AboutGoal, (keyof typeof FIRST_JOBS)[]> = {
-    job: ['day', 'plan', 'computer', 'remind', 'learn', 'habit'],
-    biz: ['plan', 'day', 'remind', 'computer', 'learn', 'habit'],
+    job: ['code', 'day', 'plan', 'computer', 'remind', 'learn', 'habit'],
+    biz: ['plan', 'code', 'day', 'remind', 'computer', 'learn', 'habit'],
     home: ['plan', 'remind', 'habit', 'day', 'learn', 'computer'],
     learn: ['learn', 'habit', 'remind', 'plan', 'day', 'computer'],
-    look: ['hello', 'day', 'remind', 'learn', 'plan', 'habit', 'computer'],
+    look: ['hello', 'code', 'day', 'remind', 'learn', 'plan', 'habit', 'computer'],
   }
   const all = Object.keys(FIRST_JOBS) as (keyof typeof FIRST_JOBS)[]
-  const first = goal ? order[goal].filter((k) => all.includes(k)) : []
+  // No answers (they skipped the questions): a hello and the repo first, as for someone looking around.
+  let first = (goal ? order[goal] : order.look.slice(0, 2)).filter((k) => all.includes(k))
+  if (coder) first = [...(goal === 'look' || !goal ? (['hello'] as const) : []), 'code', ...first.filter((k) => k !== 'code' && k !== 'hello')]
   return [...first, ...all.filter((k) => !first.includes(k))]
 }
 /** The longest "something else" a new owner can type as their first job. */
@@ -2710,6 +2723,8 @@ export function welcomePage(v: {
   notice?: string
   /** What they want help with first (Getting to know you): the jobs that fit it come first. */
   goal?: AboutGoal
+  /** They write code or work in engineering (Getting to know you): Work on my repo comes first. */
+  coder?: boolean
 }): Page {
   const meet = v.step === 'meet' && !!v.job && (v.job !== 'other' || !!v.task?.trim())
   const dots = (on: number) => `<span class="wl-steps" aria-label="Step ${on} of 2"><i class="on"></i><i${on > 1 ? ' class="on"' : ''}></i></span>`
@@ -2728,7 +2743,7 @@ export function welcomePage(v: {
     `<div><dt>Remembers</dt><dd>What matters after each chat</dd></div></dl></div>`
   let main: string
   if (!meet) {
-    const chips = jobsFor(v.goal)
+    const chips = jobsFor(v.goal, v.coder)
       .map((k) => `<a class="wl-chip" href="/?job=${k}">${WELCOME_ICON(FIRST_JOBS[k].icon)}${esc(FIRST_JOBS[k].title)}</a>`)
       .join('')
     main =

@@ -5607,10 +5607,13 @@ export function createService(opts: ServeOptions) {
         }
         const model = await defaultModelFor(who.did, state).catch(() => undefined)
         const label = model ? (await (await ownerModels(who.did)).getAvailable()).find((m) => m.provider === model.provider && m.id === model.model)?.name : undefined
-        const goal = aboutAnswers(await ownerProfileOf(who.did).catch(() => undefined))?.goal
+        const answers = aboutAnswers(await ownerProfileOf(who.did).catch(() => undefined))
+        const goal = answers?.goal
+        const coder = answers?.tech === 'full' || !!answers?.picks.includes('Engineering')
         return writePage(req, res, welcomePage({
           step, name, handle, domain, suggestions: suggestedNames(state),
           ...(goal ? { goal } : {}),
+          ...(coder ? { coder } : {}),
           ...(job ? { job } : {}),
           ...(task ? { task } : {}),
           ...(label ? { model: label } : {}),

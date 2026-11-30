@@ -56,6 +56,10 @@ test('a handle comes from the name', () => {
 
 test('a job becomes the first message', () => {
   assert.equal(firstJobPrompt('plan'), FIRST_JOBS.plan.prompt)
+  // The agent has no files until a computer is connected: the repo job says so and asks for the steps first.
+  assert.match(FIRST_JOBS.code.prompt, /can't see my files until I connect my computer/)
+  assert.match(FIRST_JOBS.code.prompt, /exact steps to connect/)
+  assert.match(welcomePage({ step: 'job', name: '', goal: 'learn', coder: true }).body.toString(), /<div class="wl-chips"><a class="wl-chip" href="\/\?job=code">/)
   assert.doesNotMatch(FIRST_JOBS.hello.prompt, /every|each (day|week|morning)|remind/i, 'a hello sets up no schedule')
   assert.equal(firstJobPrompt('other', '  Find me a recipe  '), 'Find me a recipe')
   assert.equal(firstJobPrompt('other', ' '), undefined)
