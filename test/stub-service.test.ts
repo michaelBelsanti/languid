@@ -55,3 +55,43 @@ test('a stubbed thread is read back from the PDS for a turn, its context and sea
   assert.match(seen, /Remember the code word periwinkle/, 'the stubbed messages were read back for the turn')
   assert.match(seen, /Noted: the code word is periwinkle/)
 })
+
+test('a long stubbed thread is read back whole by paging the real PDS', { skip: skipWithoutStack(up) }, async (t) => {
+  process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-stub-long-'))
+  const { loadState } = await import('../src/state.ts')
+  const { ensureOwner, createAgent, deleteAccount, agentSession } = await import('../src/manager.ts')
+  const { createService } = await import('../src/server.ts')
+  const { LanguidClient } = await import('../src/client.ts')
+  const { SpaceRepo } = await import('../src/atproto/space.ts')
+  const { NSID } = await import('../src/records.ts')
+  const state = loadState()
+  const suffix = crypto.randomBytes(3).toString('hex')
+  await ensureOwner(state, `stubl${suffix}.test`)
+  const entry = await createAgent(state, `l${suffix}`)
+  const faux = fauxProvider({ tokensPerSecond: 10000 })
+  const models = createModels()
+  models.setProvider(faux.provider)
+  const token = crypto.randomBytes(16).toString('hex')
+  const svc = createService({ host: '127.0.0.1', port: 0, token, models: async () => models, wakeups: false, stubIdleMs: 50, log: () => undefined })
+  const client = new LanguidClient(`http://127.0.0.1:${((await svc.listen()).address() as { port: number }).port}`, token, entry.name)
+  t.after(async () => {
+    await svc.close()
+    for (const did of [entry.agent.did, ...Object.values(state.authorities ?? {}).map((a) => a.did), state.owner!.did]) await deleteAccount(pds, did)
+    fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
+  })
+  await client.setModel(faux.provider.id, faux.getModel().id)
+  const thread = await client.createThread('a long chat')
+  // 70 turns written straight to the space: more than hydrate reads one by one, so it pages.
+  const repo = new SpaceRepo(await agentSession(state, entry), entry.space)
+  for (let i = 0; i < 70; i++) {
+    const role = i % 2 ? 'assistant' : 'user'
+    await repo.create(NSID.message, { thread, role, author: role === 'user' ? state.owner!.did : entry.agent.did, parts: [{ type: 'text', text: `line ${i} of the long chat` }], ...(role === 'assistant' ? { stopReason: 'stop', provider: faux.provider.id, model: faux.getModel().id } : {}), createdAt: new Date(Date.now() - (70 - i) * 1000).toISOString() })
+  }
+  await client.listThreads()
+  await new Promise((r) => setTimeout(r, 120))
+  await svc.tickWakeups()
+  assert.deepEqual(svc.stubbedThreads(entry.name), [thread])
+  const ctx = JSON.stringify(await client.getContext(thread))
+  for (const i of [0, 1, 35, 68, 69]) assert.match(ctx, new RegExp(`line ${i} of the long chat`))
+  assert.deepEqual(svc.stubbedThreads(entry.name), [])
+})

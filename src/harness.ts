@@ -334,6 +334,7 @@ export class Harness extends AgentStore {
 
   /** Compact the thread if its next request would be over the threshold. */
   async compactIfNeeded(thread: string, signal?: AbortSignal, contextWindow?: number): Promise<CompactResult | undefined> {
+    await this.prepareThread(thread)
     const limits = this.compactionSettings(contextWindow, thread)
     if (!limits || this.contextTokens(thread) <= limits.threshold) return undefined
     return this.compact(thread, { trigger: 'threshold', signal, contextWindow })

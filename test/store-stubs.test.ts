@@ -63,7 +63,7 @@ test('idle threads become stubs: bodies go, pointers stay; a busy or recently us
   assert.ok(store.results.filter((r) => r.value.thread === 'quiet').every((r) => r.value.output === '' && r.value.call))
   assert.ok(store.messages.filter((m) => m.value.thread !== 'quiet').every((m) => m.value.parts.length === 1), 'the others keep bodies')
   // A model call on a stubbed thread refuses rather than send empty turns.
-  assert.throws(() => store.compileMessages('quiet'), /hydrate\(\) it first/)
+  assert.throws(() => store.compileMessages('quiet'), /prepareThread\(\) first/)
   assert.equal(store.stubIdle(HOUR, () => false, T0 + 2 * HOUR + 1), 1, 'busy no more: stubbed next time')
   assert.equal(store.stubIdle(HOUR, () => false, T0 + 3 * HOUR), 1, 'used no more')
   assert.equal(store.stubIdle(HOUR, () => false, T0 + 4 * HOUR), 0, 'nothing left')
@@ -107,4 +107,32 @@ test('search reads stubbed threads from the PDS; block calls keep their label; a
   assert.deepEqual(store.stubbedThreads().sort(), ['chat', 'run'])
   await store.prepareThread('run')
   assert.deepEqual(store.stubbedThreads(), [], 'the run and the conversation it reviews')
+})
+
+test('a long thread is whole after hydrate even if the PDS pages out of order, and records deleted meanwhile leave memory', async () => {
+  const { store } = fixture({ long: 40 })
+  store.stubIdle(HOUR, () => false, T0 + 2 * HOUR)
+  // Pages oldest first (the order the code mustn't rely on), and one message deleted on the PDS.
+  const oldest = store.messages[0].rkey
+  store.repo.page = (async () => ({ records: [] })) as never
+  const realGet = store.repo.get.bind(store.repo)
+  store.repo.get = (async (collection: string, rkey: string) => (collection === NSID.message && rkey === oldest ? null : realGet(collection, rkey))) as never
+  await store.hydrate('long')
+  assert.equal(store.isStubbed('long'), false)
+  assert.equal(store.messages.some((m) => m.rkey === oldest), false, 'gone from the PDS, gone from memory')
+  assert.ok(store.messages.every((m) => m.value.parts.length === 1), 'every message whole')
+  assert.ok(store.calls.every((c) => c.value.argumentsJson.startsWith('{"command"')))
+  assert.ok(store.results.every((r) => r.value.output.startsWith('output')))
+})
+
+test("an agent's own record reads make the records whole first", async () => {
+  const { store } = fixture({ a: 3, b: 3 })
+  store.stubIdle(HOUR, () => false, T0 + 2 * HOUR)
+  const call = store.calls.find((c) => c.value.thread === 'b')!
+  await store.hydrateRecords(NSID.toolCall, call.rkey)
+  assert.deepEqual(store.stubbedThreads(), ['a'], 'one record: its thread')
+  await store.hydrateRecords(NSID.agentConfig)
+  assert.deepEqual(store.stubbedThreads(), ['a'], 'not a collection stubs touch')
+  await store.hydrateRecords(NSID.message)
+  assert.deepEqual(store.stubbedThreads(), [], 'a listing: every thread')
 })

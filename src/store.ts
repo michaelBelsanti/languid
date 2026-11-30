@@ -570,7 +570,12 @@ export class AgentStore {
    * Machine run in it reviews (compileMessages reads the source conversation, conversationText).
    */
   async prepareThread(thread: string): Promise<void> {
-    const sources = new Set<string>([thread])
+    await this.hydrateAll([thread, ...this.reviewedThreads(thread)])
+  }
+
+  /** The conversations a Machine run in `thread` reviews: compiling it reads them (conversationText). */
+  reviewedThreads(thread: string): string[] {
+    const sources = new Set<string>()
     for (const r of this.otherRecords.get(NSID.wakeup) ?? []) {
       const w = r.value as Wakeup
       if (w.thread !== thread) continue
@@ -582,7 +587,25 @@ export class AgentStore {
         if (m) sources.add(m.value.thread)
       }
     }
-    await this.hydrateAll(sources)
+    sources.delete(thread)
+    return [...sources]
+  }
+
+  /**
+   * Make whole what an agent's own record reads (getRecord, listRecords, searchRecords) are about to
+   * return: the record's thread for one rkey, every stubbed thread for a listing of messages, calls or results.
+   */
+  async hydrateRecords(collection: string | undefined, rkey?: string): Promise<void> {
+    if (!this.stubbed.size) return
+    const bodies = [NSID.message, NSID.toolCall, NSID.toolResult] as string[]
+    if (collection !== undefined && !bodies.includes(collection)) return
+    if (collection !== undefined && rkey !== undefined) {
+      const list: Rec<{ thread: string }>[] = collection === NSID.message ? this.messages : collection === NSID.toolCall ? this.calls : this.results
+      const r = list.find((x) => x.rkey === rkey)
+      if (r) await this.hydrate(r.value.thread)
+      return
+    }
+    await this.hydrateAll(this.stubbedThreads())
   }
 
   /** An image part in a stubbed thread's messages, by id, read from the PDS page by page and not kept. */
@@ -640,8 +663,25 @@ export class AgentStore {
         } while (cursor)
       }
     }
-    // Records the PDS no longer has stay as stubs; nothing reads them as whole.
+    // Whatever paging didn't reach, one by one; a record the PDS no longer has leaves memory too.
+    for (const [collection, recs] of wanted) {
+      for (const rkey of [...recs.keys()]) {
+        const r = await this.repo.get(collection, rkey)
+        if (r) fill(collection, r)
+        else this.forgetStub(collection, rkey)
+      }
+    }
     this.stubbed.delete(thread)
+  }
+
+  /** Drop a stubbed record the PDS doesn't have any more. */
+  private forgetStub(collection: string, rkey: string) {
+    if (collection === NSID.message) this.messages = this.messages.filter((m) => m.rkey !== rkey)
+    else if (collection === NSID.toolCall) {
+      const gone = this.calls.find((c) => c.rkey === rkey)
+      this.calls = this.calls.filter((c) => c.rkey !== rkey)
+      if (gone && this.callsById.get(gone.value.callId) === gone) this.callsById.delete(gone.value.callId)
+    } else if (collection === NSID.toolResult) this.results = this.results.filter((r) => r.rkey !== rkey)
   }
 
   /**
@@ -2822,7 +2862,7 @@ export class AgentStore {
   /** The thread as model messages: its latest summary (if any), then the messages after it. */
   compileMessages(thread: string, attachmentRefs = false): PiMessage[] {
     // A model call must never see a thread whose bodies are stubs: it would read as empty turns.
-    if (this.stubbed.has(thread)) throw new Error(`thread ${thread}'s records aren't loaded: hydrate() it first`)
+    for (const t of [thread, ...(this.stubbed.size ? this.reviewedThreads(thread) : [])]) if (this.stubbed.has(t)) throw new Error(`thread ${t}'s records aren't loaded: prepareThread() first`)
     const summary = this.latestSummary(thread)
     const out: PiMessage[] = summary ? [summaryMessage(summary.value.summary, summary.value.messageCount, summary.value.createdAt)] : []
     if (!summary) {

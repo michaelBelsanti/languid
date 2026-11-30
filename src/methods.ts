@@ -197,6 +197,7 @@ const listRecords: Method = {
   async run(args, ctx) {
     const collection = need(args, 'collection')
     if (isSelf(args?.repo)) {
+      await ctx.store.hydrateRecords(collection)
       const p = page(ctx.store.spaceRecords().get(collection) ?? [], (r) => r.rkey, args)
       return { records: p.items.map((r) => asRecord(r, false)), ...(p.cursor ? { cursor: p.cursor } : {}) }
     }
@@ -222,6 +223,7 @@ const getRecord: Method = {
     const collection = need(args, 'collection')
     const rkey = need(args, 'rkey')
     if (isSelf(args?.repo)) {
+      await ctx.store.hydrateRecords(collection, rkey)
       const r = ctx.store.spaceRecords().get(collection)?.find((x) => x.rkey === rkey)
       if (!r) throw new Error(`RecordNotFound: no ${collection} record "${rkey}" in your space`)
       return asRecord(r, true)
@@ -260,6 +262,7 @@ const searchRecords: Method = {
     const where = args?.where
     if (where !== undefined && (typeof where !== 'object' || where === null || Array.isArray(where))) throw new Error('where must be an object')
     const text = typeof args?.text === 'string' && args.text ? args.text.toLowerCase() : undefined
+    await ctx.store.hydrateRecords(typeof args?.collection === 'string' ? args.collection : undefined)
     const all = ctx.store.spaceRecords()
     const collections = typeof args?.collection === 'string' ? [args.collection] : [...all.keys()]
     const hits: SpaceRecord[] = []

@@ -858,7 +858,13 @@ export function createService(opts: ServeOptions) {
    */
   const stubIdleThreads = (h: Harness) => {
     const name = h.entry.name
-    h.stubIdle(opts.stubIdleMs ?? STUB_IDLE_MS, (t) => runs.busy(name, t) || pickingUp.has(runKey(name, t)) || queues.list(runKey(name, t)).length > 0 || h.turnRunning(t) || parked(h, t))
+    // A thread admitted for chat recovery is checked against its records' proofs, which need whole values.
+    const admitted = reads.view().chatAdmissions ?? {}
+    const busy = (t: string) => runs.busy(name, t) || pickingUp.has(runKey(name, t)) || queues.list(runKey(name, t)).length > 0 || h.turnRunning(t) || parked(h, t) || !!admitted[chatAdmissionKey(h.entry.space, t)]
+    // A Machine run reads the conversation it reviews on every step: that stays whole while the run does.
+    const held = new Set<string>()
+    for (const t of h.threads) if (busy(t.rkey)) for (const r of h.reviewedThreads(t.rkey)) held.add(r)
+    h.stubIdle(opts.stubIdleMs ?? STUB_IDLE_MS, (t) => held.has(t) || busy(t))
   }
   let chatRecoveryTimer: ReturnType<typeof setTimeout> | undefined
   const hub = new RunnerHub(() => peekState().runners)
@@ -2272,6 +2278,8 @@ export function createService(opts: ServeOptions) {
     if (runs.busy(name, th) || threadState.stopping || !pickingUp.claim(key)) return
     let release: (() => void) | undefined
     try {
+      // The checkpoint checks its records' proofs, over their whole values.
+      await h.hydrate(th)
       const checkpoint = h.chatCheckpoint(intent)
       if (!checkpoint || (!checkpoint.pending && !checkpoint.toolReply)) {
         await withLock(name, () => h.retireChatIntent(th))
