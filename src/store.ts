@@ -552,6 +552,8 @@ export class AgentStore {
       return
     }
     this.configTrusted = false
+    // Nor can its approval mode: computer tools ask, whatever it says.
+    if (this.config.approval !== undefined) this.config = { ...this.config, approval: undefined }
     console.error(`${this.entry.name}: ${NSID.agentConfig} has no proof from the service; its policy's allow rules ask instead`)
   }
 
@@ -640,11 +642,16 @@ export class AgentStore {
   /**
    * Write the config with the service's proof. A config the service didn't write keeps a policy that
    * can't widen anything: sealing it as it is would make that policy count, so unless the owner gave
-   * a policy now (`trusted`), its allow rules are written as asks.
+   * a policy now (`trusted`), its allow rules are written as asks; and unless they gave an approval
+   * mode now (`approvalGiven`), it goes back to asking.
    */
-  private async putConfig(config: AgentConfig, opts: { trusted?: boolean } = {}) {
+  private async putConfig(config: AgentConfig, opts: { trusted?: boolean; approvalGiven?: boolean } = {}) {
     let next = withCanonicalModel(config)
     if (!this.configTrusted && !opts.trusted && next.policy !== undefined) next = { ...next, policy: askInsteadOfAllow(next.policy) }
+    if (!this.configTrusted && !opts.approvalGiven && next.approval !== undefined) {
+      const { approval: _a, ...rest } = next
+      next = rest
+    }
     const sealed = this.sealControl(NSID.agentConfig, 'self', next)
     const { uri, cid } = await this.repo.put(NSID.agentConfig, 'self', { ...sealed })
     this.config = sealed
@@ -907,8 +914,8 @@ export class AgentStore {
     return this.exclusive(async () => {
       const next: Record<string, unknown> = { ...this.config, ...patch, updatedAt: now() }
       for (const key of Object.keys(next)) if (next[key] === undefined) delete next[key]
-      // A policy given now is the owner's (through the service), so it counts as given.
-      await this.putConfig(next as unknown as AgentConfig, { trusted: 'policy' in patch })
+      // A policy or approval mode given now is the owner's (through the service), so it counts as given.
+      await this.putConfig(next as unknown as AgentConfig, { trusted: 'policy' in patch, approvalGiven: 'approval' in patch })
     })
   }
 

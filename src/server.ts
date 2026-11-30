@@ -4067,8 +4067,12 @@ export function createService(opts: ServeOptions) {
     }
   }
 
-  /** The invites still usable now: expired and used-up ones are dropped whenever invites are written. */
-  const openInvites = (state: State) => Object.fromEntries(Object.entries(state.invites ?? {}).filter(([, v]) => inviteOpen(v)))
+  /**
+   * The invites still usable now: expired and used-up ones are dropped whenever invites are written,
+   * and any still kept by the code itself (from before Nov 23) are kept by its hash from then on.
+   */
+  const openInvites = (state: State) =>
+    Object.fromEntries(Object.entries(state.invites ?? {}).filter(([, v]) => inviteOpen(v)).map(([k, v]) => [/^[0-9a-f]{64}$/.test(k) ? k : hashToken(k), v]))
   /** Change the join codes on disk: the one read-modify-write for making and revoking them. Drops spent ones. */
   const editInvites = (change: (invites: Record<string, InviteEntry>) => void) => {
     const state = readState()
