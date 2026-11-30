@@ -18,7 +18,7 @@ import { MANAGED_MARKUP } from './owners.ts'
 import { REMOTE_OK } from './remote-steps.ts'
 import { advance, directLane, StepError, type Lane } from './step.ts'
 import { errorCause, explainToolError, FailureTally, invalidFields, REPEAT_STOP, REPEAT_WARN, repeatWarning, ToolLoopError, type FailureKind, type ToolFailure, type ToolLoop } from './tool-failures.ts'
-import type { Session } from './atproto/xrpc.ts'
+import type { AgentSession } from './atproto/xrpc.ts'
 import {
   cachedSummaryPrompt,
   chunkBudget,
@@ -140,7 +140,7 @@ export class Harness extends AgentStore {
     return notes
   }
 
-  constructor(state: State, entry: AgentEntry, session: Session, models: Models, hooks: HarnessHooks = {}) {
+  constructor(state: State, entry: AgentEntry, session: AgentSession, models: Models, hooks: HarnessHooks = {}) {
     super(state, entry, session, hooks)
     // Tools go strict where the provider can take them (strict-tools.ts).
     this.models = strictModels(models)

@@ -62,6 +62,22 @@ export async function xrpc<T = any>(
   return data as T
 }
 
+/**
+ * How the service acts as an agent on its PDS: a password session (an agent account this installation
+ * made), or the OAuth session of an account that runs itself as an agent (src/oauth.ts). The store,
+ * harness and telemetry take either.
+ */
+export interface AgentSession {
+  readonly did: string
+  // biome-ignore lint/suspicious/noExplicitAny: as Session.call: callers read PDS answers loosely
+  call<T = any>(nsid: string, opts?: { params?: Record<string, unknown>; body?: unknown; method?: 'GET' | 'POST'; headers?: Headers; signal?: AbortSignal }): Promise<T>
+  /** Upload raw bytes (com.atproto.repo.uploadBlob): the body is the bytes, not JSON. */
+  // biome-ignore lint/suspicious/noExplicitAny: as Session.upload
+  upload<T = any>(nsid: string, data: Uint8Array, contentType: string): Promise<T>
+  /** A query that answers with bytes (com.atproto.space.getBlob), and their content type. */
+  download(nsid: string, params: Record<string, string>): Promise<{ data: Buffer; contentType: string }>
+}
+
 export interface SessionData {
   did: string
   handle: string
@@ -70,7 +86,7 @@ export interface SessionData {
 }
 
 /** A password session against a PDS, with transparent token refresh. */
-export class Session {
+export class Session implements AgentSession {
   service: string
   data: SessionData
 

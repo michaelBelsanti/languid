@@ -21,7 +21,7 @@ import type { Authority } from './manager.ts'
 import { NSID } from './records.ts'
 import { execute, type RunRequest, type RunResponse } from './runner.ts'
 import type { AgentEntry, State } from './state.ts'
-import type { Session } from './atproto/xrpc.ts'
+import type { AgentSession } from './atproto/xrpc.ts'
 
 /** The computer a factory trial works on. */
 export const WORKSPACE = 'workspace'
@@ -348,7 +348,7 @@ export interface FactoryTrialOptions {
  * One trial: fork the agent, give the fork the workspace computer, send the brief, grade what it
  * left. Never throws for the agent's failures; they're in the outcome.
  */
-export async function runFactoryTrial(state: State, authority: Authority, entry: AgentEntry, session: Session, s: LoadedSpec, key: string, opts: FactoryTrialOptions): Promise<FactoryOutcome> {
+export async function runFactoryTrial(state: State, authority: Authority, entry: AgentEntry, session: AgentSession, s: LoadedSpec, key: string, opts: FactoryTrialOptions): Promise<FactoryOutcome> {
   const workspace = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `languid-factory-${s.slug}-`)))
   const empty = { inputTokens: 0, outputTokens: 0, toolCalls: 0, durationMs: 0 }
   let outcome: TrialOutcome = { status: 'error', error: 'did not start', passed: false, checks: [], usage: empty }

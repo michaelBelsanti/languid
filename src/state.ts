@@ -23,8 +23,18 @@ export interface AgentEntry {
    * app.bsky.actor.profile, kept here so pages needn't fetch it. Unset means its name.
    */
   displayName?: string
+  /** The agent's account. For a self agent, the owner's own account, with no password: the service acts through its OAuth sign-in. */
   agent: Account
   owner: string // owner DID
+  /**
+   * The owner runs their own account as this agent (Run this account as an agent): `agent.did` is
+   * `owner`, the account is on the owner's own PDS (`pds`), and the service writes as it through the
+   * owner's OAuth sign-in (SELF_AGENT_SCOPE), never a password. Its handle, profile and account are
+   * the owner's: Languid never changes, deactivates or deletes them.
+   */
+  self?: true
+  /** A self agent's PDS, from its sign-in. */
+  pds?: string
   /**
    * The agent's space. Its authority is the owner's own DID:
    * at://<owner DID>/space/ai.languid.space.agent/<name>.
@@ -93,6 +103,8 @@ export interface OwnerEntry {
   test?: boolean
   /** The invite they signed up with: the start of its hash (owners.ts inviteRef). Kept from 2026-11-30. */
   invite?: string
+  /** They came in by signing in with their own account, with no invite (open sign-in): no credit to start. */
+  open?: true
 }
 
 export interface SessionEntry {

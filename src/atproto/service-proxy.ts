@@ -15,7 +15,7 @@ import dns from 'node:dns'
 import http from 'node:http'
 import https from 'node:https'
 import { checkHost, didDocument, IdentityError, isPrivateAddress, PLC_URL, xrpcUrl } from './identity.ts'
-import { XrpcError, type Session } from './xrpc.ts'
+import { XrpcError, type AgentSession } from './xrpc.ts'
 
 const HANDLE = /^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/
 const PLC_DID = /^did:plc:[a-z2-7]{24}$/
@@ -267,7 +267,7 @@ async function directServiceCall(
 export type AuthMode = 'proxy' | 'service-auth' | 'none'
 
 export interface AuthenticatedXrpcOptions {
-  session: Session
+  session: AgentSession
   localPds: string
   nsid: string
   target: ServiceTarget

@@ -14,7 +14,7 @@
 
 import crypto from 'node:crypto'
 import fs from 'node:fs'
-import { Session, XrpcError, xrpc, type PdsCall } from './atproto/xrpc.ts'
+import { Session, XrpcError, xrpc, type AgentSession, type PdsCall } from './atproto/xrpc.ts'
 import { SpaceRepo } from './atproto/space.ts'
 import { NSID, now, ONBOARDING_DESCRIPTION, ONBOARDING_LABEL, type AgentConfig, type Block } from './records.ts'
 import { type Account, type AgentEntry, type State, saveState, updateState } from './state.ts'
@@ -97,8 +97,11 @@ export async function deactivateAgent(state: State, name: string, at = new Date(
   if (!entry) throw new Error(`no agent named "${name}"`)
   if (isOpsAgent(state, name)) throw new Error(OPS_AGENT_KEPT)
   const purgeAfter = new Date(at.getTime() + DELETE_GRACE_DAYS * 86400000)
-  const session = await Session.login(state.pds, entry.agent.did, entry.agent.password)
-  await session.call('com.atproto.server.deactivateAccount', { body: { deleteAfter: purgeAfter.toISOString() } })
+  // A self agent's account is the owner's own: deleting the agent leaves it alone.
+  if (!entry.self) {
+    const session = await Session.login(state.pds, entry.agent.did, entry.agent.password)
+    await session.call('com.atproto.server.deactivateAccount', { body: { deleteAfter: purgeAfter.toISOString() } })
+  }
   updateState(state, (s) => {
     const e = s.agents[name]
     if (!e) return
@@ -114,8 +117,11 @@ export async function restoreAgent(state: State, name: string) {
   const gone = state.deletedAgents?.[name]
   if (!gone) throw new Error(`no deleted agent named "${name}"`)
   if (state.agents[name]) throw new Error(`an agent named "${name}" exists`)
-  const session = await Session.login(state.pds, gone.agent.did, gone.agent.password)
-  await session.call('com.atproto.server.activateAccount', { method: 'POST' })
+  if (gone.self && Object.values(state.agents).some((a) => a.self && a.agent.did === gone.agent.did)) throw new Error(`${gone.agent.handle} already runs as another agent`)
+  if (!gone.self) {
+    const session = await Session.login(state.pds, gone.agent.did, gone.agent.password)
+    await session.call('com.atproto.server.activateAccount', { method: 'POST' })
+  }
   updateState(state, (s) => {
     const d = s.deletedAgents?.[name]
     if (!d) return
@@ -130,7 +136,8 @@ export async function purgeDeletedAgents(state: State, now = new Date()) {
   const purged: string[] = []
   for (const [name, d] of Object.entries(state.deletedAgents ?? {})) {
     if (Date.parse(d.purgeAfter) > now.getTime()) continue
-    for (const a of [d.agent, d.authority]) {
+    // A self agent's account is the owner's; its space stays on their PDS for them to keep or delete.
+    for (const a of d.self ? [] : [d.agent, d.authority]) {
       if (!a || a.did === state.ops?.did || a.did === state.owner?.did) continue
       try {
         await deleteAccount(state.pds, a.did)
@@ -179,9 +186,10 @@ export function knownAccounts(state: State): Account[] {
     state.owner,
     state.ops,
     ...Object.values(state.authorities ?? {}),
-    ...Object.values(state.agents).flatMap((a) => [a.agent, a.authority]),
+    // Self agents' accounts are their owners', on their own PDSes: never this installation's.
+    ...Object.values(state.agents).flatMap((a) => (a.self ? [] : [a.agent, a.authority])),
     // Deleted agents' accounts are deactivated, not gone, until their grace period ends.
-    ...Object.values(state.deletedAgents ?? {}).flatMap((a) => [a.agent, a.authority]),
+    ...Object.values(state.deletedAgents ?? {}).flatMap((a) => (a.self ? [] : [a.agent, a.authority])),
   ].filter((a): a is Account => !!a && !seen.has(a.did) && !!seen.add(a.did))
 }
 
@@ -540,7 +548,74 @@ export async function adoptOpsAgent(state: State, opts: { model: { provider: str
   return made ? entry : undefined
 }
 
-export async function agentSession(state: StateView, entry: AgentView) {
+/** How the service acts as a self agent: its owner's OAuth sign-in (server.ts sets it; the CLI has none). */
+let selfAgentSession: ((did: string) => Promise<AgentSession>) | undefined
+export function setSelfAgentSessions(fn: ((did: string) => Promise<AgentSession>) | undefined) {
+  selfAgentSession = fn
+}
+
+export async function agentSession(state: StateView, entry: AgentView): Promise<AgentSession> {
+  if (entry.self) {
+    if (!selfAgentSession) throw new Error(`${entry.agent.handle} runs as an agent through its own sign-in, which only the Languid service holds`)
+    return selfAgentSession(entry.agent.did)
+  }
   // By DID: a handle can change under a running store (settings), and the DID can't.
   return Session.login(state.pds, entry.agent.did, entry.agent.password)
+}
+
+/** An agent's name for an account that runs itself as one: its handle with dashes for dots, cut to fit (cameron.stream: cameron-stream). */
+export function selfAgentName(handle: string): string {
+  const base = handle.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^[^a-z]+/, '').replace(/-+$/, '').slice(0, 31).replace(/-+$/, '')
+  return base || 'agent'
+}
+
+/**
+ * Run an owner's own account as an agent: the agent's DID is theirs, and its space is under their DID
+ * on their PDS with them as its one member. `session` is their OAuth sign-in with SELF_AGENT_SCOPE.
+ * Nothing goes on this installation's PDS and no public record is written: the account's public repo
+ * is theirs. The agent writes its private state (config, blocks, tool definitions) as createAgent does.
+ */
+export async function createSelfAgent(
+  state: State,
+  name: string,
+  opts: {
+    owner: { did: string; handle: string }
+    session: AgentSession
+    pds?: string
+    model?: { provider: string; model: string }
+    ownerAbout?: string
+    onboarding?: string
+  },
+): Promise<AgentEntry> {
+  const { owner, session } = opts
+  if (session.did !== owner.did) throw new Error('a self agent acts as its owner')
+  if (state.agents[name]) throw new Error(`Agent "${name}" already exists`)
+  if (state.deletedAgents?.[name]) throw new Error(`Agent "${name}" was deleted and can be restored until ${state.deletedAgents[name].purgeAfter.slice(0, 10)}; choose another name`)
+  checkAgentName(name)
+  const already = Object.values(state.agents).find((a) => a.self && a.agent.did === owner.did)
+  if (already) throw new Error(`${owner.handle} already runs as the agent "${already.name}"`)
+  const authority: Authority = { did: owner.did, call: (nsid, o) => session.call(nsid, o) }
+  // Reopening keeps what's there: running the account as an agent again picks up its old space.
+  const space = await openAgentSpace(authority, name, [owner.did]).catch((e: unknown) => {
+    if (e instanceof XrpcError) throw new Error(`can't make a space as ${owner.handle}: ${e.message}. Their PDS has to support atproto Spaces.`)
+    throw e
+  })
+  const repo = new SpaceRepo(session, space)
+  const t = now()
+  if (!(await repo.get(NSID.agentConfig, 'self'))) {
+    const model = opts.model ?? installDefaultModel() ?? DEFAULT_MODEL
+    const config: AgentConfig = { ...model, systemPrompt: DEFAULT_SYSTEM_PROMPT, createdAt: t, updatedAt: t }
+    const create = (collection: string, rkey: string, value: object) => ({ op: 'create' as const, collection, rkey, value: { $type: collection, ...value } })
+    const writes = [
+      create(NSID.agentConfig, 'self', config),
+      ...initialBlocks(name, owner.did, owner.did, opts.ownerAbout, opts.onboarding).map((b) => create(NSID.block, b.label, b)),
+      ...toolDefinitionRecords().map((d) => create(NSID.toolDefinition, d.name, d)),
+    ]
+    for (let i = 0; i < writes.length; i += 100) await repo.applyWrites(writes.slice(i, i + 100))
+  }
+  const entry: AgentEntry = { name, agent: { did: owner.did, handle: owner.handle, password: '' }, owner: owner.did, space, self: true, ...(opts.pds ? { pds: opts.pds } : {}) }
+  updateState(state, (s) => {
+    s.agents[name] = entry
+  })
+  return entry
 }

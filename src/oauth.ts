@@ -21,10 +21,10 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { NodeOAuthClient, type NodeSavedSession, type NodeSavedState } from '@atproto/oauth-client-node'
-import { XrpcError, type PdsCall } from './atproto/xrpc.ts'
+import { XrpcError, type AgentSession, type PdsCall } from './atproto/xrpc.ts'
 import { NSID } from './records.ts'
 import { timedPds } from './request-timing.ts'
-import { esc, notInvitedPage, sentence, simplePage, terminalConfirmPage, terminalHandlePage, type Page } from './web.ts'
+import { esc, noSpacesPage, notInvitedPage, sentence, simplePage, terminalConfirmPage, terminalHandlePage, type Page } from './web.ts'
 
 export type { Page }
 
@@ -47,6 +47,31 @@ export const OAUTH_SCOPE = [
   `space:${NSID.spaceOwner}?skey=self&collection=${NSID.ownerProfile}&action=read_self&action=create&action=update&manage=create&manage=update`,
   `repo:${NSID.ownerProfile}?action=delete`,
 ].join(' ')
+
+/** The `space:` grant that lets the service write as the account itself in its agent spaces: everything an agent writes there. */
+export const SELF_AGENT_SPACE_SCOPE = `space:${NSID.spaceAgent}?action=read_self&action=create&action=update&action=delete`
+
+/**
+ * An account that runs itself as an agent (Settings → Run this account as an agent) grants more: the
+ * service writes the agent's records into its own repo of the agent space (SELF_AGENT_SPACE_SCOPE),
+ * uploads the agent's blobs, and writes the agent's public records (a post the owner approved, a
+ * site) to the account's public repo, as a delegated agent account's password lets it. Asked for only
+ * by accounts that run themselves as agents; everyone else signs in with OAUTH_SCOPE.
+ */
+export const SELF_AGENT_SCOPE = [OAUTH_SCOPE, SELF_AGENT_SPACE_SCOPE, 'blob:*/*', 'repo:*'].join(' ')
+
+/** Whether a granted scope covers the `space:` permissions: a PDS without Spaces drops them (bsky.social did, 2026-11-30). */
+export const grantsSpaces = (scope: string) => scope.split(' ').some((s) => s.startsWith('space:'))
+/**
+ * Whether a granted scope lets the service run the account as an agent: writes in its agent spaces
+ * beyond approvals, blobs, and its public repo. Read loosely, since an authorization server may write
+ * a grant back in its own normal form.
+ */
+export const grantsSelfAgent = (scope: string) => {
+  const parts = scope.split(' ')
+  const space = parts.some((s) => s.startsWith(`space:${NSID.spaceAgent}`) && !s.includes('collection=') && s.includes('action=create'))
+  return space && parts.some((s) => s.startsWith('blob')) && parts.some((s) => s === 'repo:*' || s.startsWith('repo:*?'))
+}
 const FLOW_COOKIE = 'languid_login'
 /** A browser's signed-in session (web sign-in): a session token, the same kind the CLI gets. */
 export const SESSION_COOKIE = 'languid_session'
@@ -64,12 +89,16 @@ const HANDLE = /^(did:(plc|web):[a-zA-Z0-9._:%-]+|[a-zA-Z0-9][a-zA-Z0-9.-]{1,252
 /** The OAuth half that talks to the owner's PDS; replaced by a fake in tests. */
 export interface OAuthProtocol {
   metadata(): unknown
-  authorize(handle: string, state: string): Promise<URL>
+  /** Where to send the browser to sign in; `scope` defaults to OAUTH_SCOPE. */
+  authorize(handle: string, state: string, scope?: string): Promise<URL>
   /** The DID a handle names, or null when it names no account. Optional: without it, sign-in goes straight to the PDS. */
   resolve?(handle: string): Promise<string | null>
-  callback(params: URLSearchParams): Promise<{ did: string; state: string | null }>
+  /** Who signed in. `scope` is what their PDS granted, and `pds` its URL, when the protocol knows them (a fake may not). */
+  callback(params: URLSearchParams): Promise<{ did: string; state: string | null; scope?: string; pds?: string }>
   /** Make calls as a signed-in owner on their PDS, within the scope they granted. Fails with LoginError 401 when their sign-in has lapsed. */
   act(did: string): Promise<PdsCall>
+  /** The same sign-in as an agent session (calls, blob uploads and downloads), for an account that runs itself as an agent. */
+  agent?(did: string): Promise<AgentSession>
   /** Drop (and revoke) the owner's OAuth session. */
   forget(did: string): Promise<void>
 }
@@ -111,7 +140,7 @@ export function oauthOrigin(serviceUrl: string): { origin: string; loopback: boo
 export function clientMetadata(origin: string, loopback: boolean) {
   const redirect = `${origin}/oauth/callback`
   const client_id = loopback
-    ? `http://localhost?${new URLSearchParams({ redirect_uri: redirect, scope: OAUTH_SCOPE })}`
+    ? `http://localhost?${new URLSearchParams({ redirect_uri: redirect, scope: SELF_AGENT_SCOPE })}`
     : `${origin}/oauth/client-metadata.json`
   return {
     client_id,
@@ -119,7 +148,8 @@ export function clientMetadata(origin: string, loopback: boolean) {
     client_uri: origin,
     redirect_uris: [redirect] as [string],
     grant_types: ['authorization_code', 'refresh_token'] as ['authorization_code', 'refresh_token'],
-    scope: OAUTH_SCOPE,
+    // Everything any sign-in may ask for; each asks for its own part (OAUTH_SCOPE, or SELF_AGENT_SCOPE).
+    scope: SELF_AGENT_SCOPE,
     response_types: ['code'] as ['code'],
     application_type: (loopback ? 'native' : 'web') as 'native' | 'web',
     token_endpoint_auth_method: 'none' as const,
@@ -215,9 +245,16 @@ export function atprotoProtocol(opts: { origin: string; loopback: boolean; dir: 
       return run
     },
   })
+  async function restore(did: string) {
+    try {
+      return await client.restore(did)
+    } catch {
+      throw new LoginError(401, 'your sign-in with your atproto account has lapsed; sign in again with: languid login')
+    }
+  }
   return {
     metadata: () => client.clientMetadata,
-    authorize: (handle, state) => client.authorize(handle, { state, scope: OAUTH_SCOPE }),
+    authorize: (handle, state, scope = OAUTH_SCOPE) => client.authorize(handle, { state, scope }),
     // The same resolver the OAuth client uses (the service's PDS resolves any handle).
     async resolve(handle) {
       const r = await fetch(`${opts.resolver}/xrpc/com.atproto.identity.resolveHandle?handle=${encodeURIComponent(handle)}`, { signal: AbortSignal.timeout(5000) })
@@ -228,31 +265,32 @@ export function atprotoProtocol(opts: { origin: string; loopback: boolean; dir: 
     },
     async callback(params) {
       const { session, state } = await client.callback(params)
-      return { did: session.did, state: state ?? null }
+      const info = await session.getTokenInfo(false).catch(() => undefined)
+      return { did: session.did, state: state ?? null, ...(info ? { scope: info.scope, pds: info.aud } : {}) }
     },
     async act(did) {
-      let session: Awaited<ReturnType<typeof client.restore>>
-      try {
-        session = await client.restore(did)
-      } catch {
-        throw new LoginError(401, 'your sign-in with your atproto account has lapsed; sign in again with: languid login')
-      }
-      return async (nsid, opts = {}) => {
-        const query = new URLSearchParams()
-        for (const [k, v] of Object.entries(opts.params ?? {})) if (v !== undefined && v !== null) query.set(k, String(v))
-        const res = await timedPds(() => session.fetchHandler(`/xrpc/${nsid}${query.size ? `?${query}` : ''}`, {
-          method: opts.body !== undefined ? 'POST' : 'GET',
-          ...(opts.body !== undefined ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(opts.body) } : {}),
-        }))
-        const text = await res.text()
-        let data: any = {}
-        try {
-          data = text ? JSON.parse(text) : {}
-        } catch {
-          data = { message: text }
-        }
-        if (!res.ok) throw new XrpcError(nsid, res.status, data.error, data.message)
-        return data
+      const session = await restore(did)
+      return (nsid, opts = {}) => oauthCall(session, nsid, opts)
+    },
+    async agent(did) {
+      const session = await restore(did)
+      return {
+        did,
+        call: (nsid, opts = {}) => oauthCall(session, nsid, opts),
+        async upload(nsid, data, contentType) {
+          const res = await timedPds(() => session.fetchHandler(`/xrpc/${nsid}`, { method: 'POST', headers: { 'content-type': contentType }, body: data as BodyInit }))
+          const out = (await res.json().catch(() => ({}))) as { error?: string; message?: string }
+          if (!res.ok) throw new XrpcError(nsid, res.status, out.error, out.message)
+          return out as never
+        },
+        async download(nsid, params) {
+          const res = await timedPds(() => session.fetchHandler(`/xrpc/${nsid}?${new URLSearchParams(params)}`, { method: 'GET' }))
+          if (!res.ok) {
+            const err = (await res.json().catch(() => ({}))) as { error?: string; message?: string }
+            throw new XrpcError(nsid, res.status, err.error, err.message)
+          }
+          return { data: Buffer.from(await res.arrayBuffer()), contentType: res.headers.get('content-type') ?? 'application/octet-stream' }
+        },
       }
     },
     async forget(did) {
@@ -260,6 +298,35 @@ export function atprotoProtocol(opts: { origin: string; loopback: boolean; dir: 
       await sessions.del(did).catch(() => {})
     },
   }
+}
+
+type OAuthSessionLike = { fetchHandler(pathname: string, init?: RequestInit): Promise<Response> }
+
+/** One XRPC call through an OAuth session (DPoP and token refresh are the session's). Fails with XrpcError. */
+async function oauthCall(session: OAuthSessionLike, nsid: string, opts: { params?: Record<string, unknown>; body?: unknown; method?: 'GET' | 'POST'; headers?: Record<string, string>; signal?: AbortSignal } = {}) {
+  const query = new URLSearchParams()
+  for (const [k, v] of Object.entries(opts.params ?? {})) {
+    if (Array.isArray(v)) {
+      for (const item of v) if (item !== undefined && item !== null) query.append(k, String(item))
+    } else if (v !== undefined && v !== null) query.set(k, String(v))
+  }
+  const method = opts.method ?? (opts.body !== undefined ? 'POST' : 'GET')
+  const headers: Record<string, string> = { ...opts.headers, ...(opts.body !== undefined ? { 'content-type': 'application/json' } : {}) }
+  const res = await timedPds(() => session.fetchHandler(`/xrpc/${nsid}${query.size ? `?${query}` : ''}`, {
+    method,
+    headers,
+    ...(opts.body !== undefined ? { body: JSON.stringify(opts.body) } : {}),
+    ...(opts.signal ? { signal: opts.signal } : {}),
+  }))
+  const text = await res.text()
+  let data: any = {}
+  try {
+    data = text ? JSON.parse(text) : {}
+  } catch {
+    data = { message: text }
+  }
+  if (!res.ok) throw new XrpcError(nsid, res.status, data.error, data.message)
+  return data
 }
 
 /** A sign-in started (sent to the PDS), failed, or finished (`signed-in`: the PDS said who it is). */
@@ -292,6 +359,8 @@ interface Login {
   reason?: string
   /** Web sign-in: the page on this service to land on afterwards, such as an app's approval page. */
   next?: string
+  /** Web sign-in to run the account itself as an agent: asks for SELF_AGENT_SCOPE, then `selfAgent` makes the agent. */
+  intent?: 'self-agent'
 }
 
 /** A path on this service to return to after a web sign-in; anything else (another host, `//x`) is dropped. */
@@ -340,6 +409,9 @@ export class Logins {
   private origin: string
   private secure: boolean
   private allowed: (did: string) => boolean
+  private admit?: (who: { did: string; handle: string }) => boolean
+  private agentScope?: (did: string) => boolean
+  private selfAgent?: (who: { did: string; handle: string; pds?: string }) => Promise<string>
   private mint: (did: string, handle: string, kind: 'cli' | 'web') => { token: string; expiresAt: string }
   private keep?: (cookieHeader: string | undefined, did: string) => string[]
   private file?: string
@@ -349,6 +421,15 @@ export class Logins {
     protocol: OAuthProtocol
     origin: string
     allowed: (did: string) => boolean
+    /**
+     * Open sign-in: an account `allowed` refuses may still come in on the web, if its PDS supports
+     * Spaces. Called once, after it signed in; true when it's now an owner. Without it, invite-only.
+     */
+    admit?: (who: { did: string; handle: string }) => boolean
+    /** Whether a DID runs itself as an agent, so its sign-ins keep asking for SELF_AGENT_SCOPE and don't narrow its grant. */
+    agentScope?: (did: string) => boolean
+    /** Run a signed-in account as an agent (a self-agent sign-in): make it, and say where to go. Throws LoginError to show a reason. */
+    selfAgent?: (who: { did: string; handle: string; pds?: string }) => Promise<string>
     mint: (did: string, handle: string, kind: 'cli' | 'web') => { token: string; expiresAt: string }
     /** On a web sign-in, the cookies that keep the browser's other accounts signed in beside the new one. */
     keep?: (cookieHeader: string | undefined, did: string) => string[]
@@ -361,6 +442,9 @@ export class Logins {
     this.origin = opts.origin
     this.secure = opts.origin.startsWith('https:')
     this.allowed = opts.allowed
+    this.admit = opts.admit
+    this.agentScope = opts.agentScope
+    this.selfAgent = opts.selfAgent
     this.mint = opts.mint
     this.keep = opts.keep
     this.file = opts.file
@@ -480,13 +564,14 @@ export class Logins {
    * A browser starts a web login from the sign-in form on `/`: bind this browser to it and send it to
    * the PDS. The form must come from this service's own page.
    */
-  async startWeb(handle: unknown, originHeader: string | undefined, next?: unknown): Promise<Page> {
+  async startWeb(handle: unknown, originHeader: string | undefined, next?: unknown, intent?: Login['intent']): Promise<Page> {
     if (!this.sameOrigin(originHeader)) throw new LoginError(403, "this sign-in didn't come from this service's own page")
     const h = parseHandle(handle)
     this.reserve()
     // Before the trip to the PDS: a handle that names nobody, or an account this service won't let in,
     // gets its answer here, before anyone types a password on their PDS. A resolver that's down falls
     // through to the PDS as before.
+    let resolved: string | undefined
     if (this.protocol.resolve) {
       let did: string | null | undefined
       try {
@@ -498,15 +583,17 @@ export class Logins {
         this.emit({ type: 'failed', kind: 'web', handle: h, reason: `${h} resolves to no account` })
         throw new LoginError(400, handleNotFound(h), 'not-found')
       }
-      if (did && !this.allowed(did)) {
+      // With open sign-in, anyone may try: whether their PDS supports Spaces is known once they're back.
+      if (did && !this.allowed(did) && !this.admit) {
         this.emit({ type: 'failed', kind: 'web', handle: h, did, reason: `${did} is not invited to this Languid service` })
         throw new LoginError(403, `There's no Languid account for ${h} yet.`, 'not-invited')
       }
+      resolved = did ?? undefined
     }
-    const l: Login = { id: rand(16), kind: 'web', secretHash: '', code: '', handle: h, createdAt: Date.now(), status: 'pending', browser: rand(), state: rand(), next: returnPath(next) }
+    const l: Login = { id: rand(16), kind: 'web', secretHash: '', code: '', handle: h, createdAt: Date.now(), status: 'pending', browser: rand(), state: rand(), next: returnPath(next), ...(intent ? { intent } : {}) }
     let to: URL
     try {
-      to = await this.protocol.authorize(h, l.state!)
+      to = await this.protocol.authorize(h, l.state!, await this.scopeFor(h, resolved, intent))
     } catch (e: any) {
       const reason = `could not start sign-in for ${h}: ${e?.message ?? e}`
       this.emit({ type: 'failed', kind: 'web', handle: h, reason })
@@ -519,12 +606,25 @@ export class Logins {
     return { status: 303, headers: { location: to.toString(), 'set-cookie': this.setCookie(l.browser!, LOGIN_TTL_MS / 1000), 'cache-control': 'no-store' }, body: '' }
   }
 
+  /**
+   * The scope a sign-in asks for: SELF_AGENT_SCOPE to run the account as an agent, or for an account
+   * that already does (a narrower grant would replace its broader one and stop its agent); else
+   * OAUTH_SCOPE. `did` when known; otherwise the handle is resolved, if it can be.
+   */
+  private async scopeFor(handle: string, did?: string, intent?: Login['intent']): Promise<string> {
+    if (intent === 'self-agent') return SELF_AGENT_SCOPE
+    if (!this.agentScope) return OAUTH_SCOPE
+    if (!did && handle.startsWith('did:')) did = handle
+    if (!did && this.protocol.resolve) did = (await this.protocol.resolve(handle).catch(() => null)) ?? undefined
+    return did && this.agentScope(did) ? SELF_AGENT_SCOPE : OAUTH_SCOPE
+  }
+
   /** Where to send this login's browser to sign in at its PDS. */
   private async toPds(l: Login, status: number, headers: Record<string, string> = {}): Promise<Page> {
     l.state = rand()
     let to: URL
     try {
-      to = await this.protocol.authorize(l.handle, l.state)
+      to = await this.protocol.authorize(l.handle, l.state, await this.scopeFor(l.handle))
     } catch (e: any) {
       throw new LoginError(400, `could not start sign-in for ${l.handle}: ${e?.message ?? e}`)
     }
@@ -633,10 +733,21 @@ export class Logins {
       throw new LoginError(400, "sign-in didn't finish. Try again.")
     }
     const clearFlow = this.setCookie('', 0)
-    if (!this.allowed(result.did)) {
+    // A PDS without Spaces drops the space: permissions it doesn't know and signs the account in with
+    // the rest. Nothing here works without them, so say so, and keep nothing of theirs.
+    if (result.scope !== undefined && !grantsSpaces(result.scope)) {
+      l.did = result.did
+      this.fail(l, `${result.did}'s PDS${result.pds ? ` (${result.pds})` : ''} doesn't support Spaces`)
+      await this.protocol.forget(result.did).catch(() => undefined)
+      if (l.kind === 'cli') throw new LoginError(403, `${l.handle}'s PDS doesn't support atproto Spaces yet, which Languid keeps everything in. Sign in again once it does.`)
+      this.pending.delete(l.id)
+      this.save()
+      return noSpacesPage({ handle: l.handle, did: result.did, ...(result.pds ? { pds: result.pds } : {}) }, { 'set-cookie': clearFlow })
+    }
+    if (!this.allowed(result.did) && !(l.kind === 'web' && this.admit?.({ did: result.did, handle: l.handle }))) {
       l.did = result.did
       this.fail(l, `${result.did} is not invited to this Languid service`)
-      if (l.kind === 'cli') throw new LoginError(403, l.reason!)
+      if (l.kind === 'cli') throw new LoginError(403, this.admit ? `${l.handle} has no Languid account yet. Sign in on the web first: ${this.origin}` : l.reason!)
       this.pending.delete(l.id)
       this.save()
       return notInvitedPage({ handle: l.handle, did: result.did }, { 'set-cookie': clearFlow })
@@ -646,11 +757,26 @@ export class Logins {
     if (l.kind === 'web') {
       this.pending.delete(l.id)
       this.save()
+      let next = l.next
+      if (l.intent === 'self-agent') {
+        try {
+          if (!this.selfAgent) throw new LoginError(400, "this service can't run an account as an agent")
+          if (result.scope !== undefined && !grantsSelfAgent(result.scope)) throw new LoginError(403, `${l.handle}'s PDS didn't grant what an agent needs (writing its own records and blobs). Nothing was set up.`)
+          next = returnPath(await this.selfAgent({ did: l.did, handle: l.handle, ...(result.pds ? { pds: result.pds } : {}) })) ?? next
+        } catch (e: unknown) {
+          const page = Logins.errorPage(e instanceof LoginError ? e : new LoginError(400, `couldn't run ${l.handle} as an agent: ${e instanceof Error ? e.message : String(e)}`))
+          // Still signed in: the agent wasn't made, the sign-in itself went through.
+          const kept = this.keep?.(cookieHeader, l.did) ?? []
+          const { token, expiresAt } = this.mint(l.did, l.handle, 'web')
+          const maxAge = Math.max(0, Math.floor((Date.parse(expiresAt) - Date.now()) / 1000))
+          return { ...page, headers: { ...page.headers, 'set-cookie': [clearFlow, this.sessionCookie(token, maxAge), ...kept] } }
+        }
+      }
       // The account signed in before (adding another) stays signed in, behind the new one.
       const kept = this.keep?.(cookieHeader, l.did) ?? []
       const { token, expiresAt } = this.mint(l.did, l.handle, 'web')
       const maxAge = Math.max(0, Math.floor((Date.parse(expiresAt) - Date.now()) / 1000))
-      return { status: 303, headers: { location: `${this.origin}${l.next ?? '/'}`, 'set-cookie': [clearFlow, this.sessionCookie(token, maxAge), ...kept], 'cache-control': 'no-store' }, body: '' }
+      return { status: 303, headers: { location: `${this.origin}${next ?? '/'}`, 'set-cookie': [clearFlow, this.sessionCookie(token, maxAge), ...kept], 'cache-control': 'no-store' }, body: '' }
     }
     l.status = 'signed-in'
     this.save()

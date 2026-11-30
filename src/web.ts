@@ -1996,15 +1996,27 @@ export function appsPage(mcpUrl: string): Page {
 }
 
 /** New agent, on its own page (the switcher's last row): a name, and Make. */
-export function newAgentPage(error?: string): Page {
+export function newAgentPage(error?: string, self?: { handle: string; running?: string }): Page {
   return page(
     200,
     'New agent · Languid',
     `<h1>New agent</h1><p class="lede">Name your new agent. You can change the display name later.</p>` +
       (error ? `<p class="notice error" role="alert">${esc(error)}</p>` : '') +
       `<form class="new" id="new-agent" method="post" action="/agents/new" style="display:flex;gap:var(--s-2);max-width:26rem">` +
-      `<input id="new-name" name="name" placeholder="For example, Scout" aria-label="New agent’s name" autocomplete="off" spellcheck="false" required style="flex:1;min-width:0"><button class="k-primary">Make agent</button></form>`,
+      `<input id="new-name" name="name" placeholder="For example, Scout" aria-label="New agent’s name" autocomplete="off" spellcheck="false" required style="flex:1;min-width:0"><button class="k-primary">Make agent</button></form>` +
+      (self ? selfAgentSection(self) : ''),
     { app: true },
+  )
+}
+
+/** New agent's second way: the signed-in account itself as the agent (POST /agents/self), or a link to it once it is one. */
+function selfAgentSection(self: { handle: string; running?: string }): string {
+  const h = esc(self.handle)
+  if (self.running) return `<h2>Your account as an agent</h2><p><b>${h}</b> already runs as an agent. <a href="${esc(agentBase(self.running))}">Open it</a>.</p>`
+  return (
+    `<h2>Run your own account as an agent</h2>` +
+    `<p>Your agent works as <b>${h}</b>: anything your agent posts comes from your account, and everything else stays private in your account’s Spaces. Your account’s host asks you to allow it first.</p>` +
+    `<form method="post" action="/agents/self"><button>Run ${h} as an agent</button></form>`
   )
 }
 
@@ -2187,8 +2199,11 @@ export function landingPage(
     `<section class="hero" id="sign-in"><p class="lede">For Bluesky and the other apps built on atproto.</p>` +
       `<h1>An AI agent for the Atmosphere</h1>${form}` +
       // How a new person gets in (src/server.ts signupRequest): an invite link makes a new account on this
-      // service's PDS, with a handle and password. Any other account, Bluesky's included, gets in only once invited.
-      (INVITES_FROM
+      // service's PDS, with a handle and password. With open sign-in, any account whose host has Spaces
+      // signs in; otherwise any other account, Bluesky's included, gets in only once invited.
+      (process.env.LANGUID_OPEN_SIGNIN === '1'
+        ? `<p class="invite">New here? Sign in with your Bluesky or other atproto account. Languid needs your account’s host to support atproto Spaces, which come to the standard atproto server in a beta from December 1.${INVITES_FROM ? ` Until your host has them, ask ${bluesky(INVITES_FROM)} on Bluesky for an invite link: it makes you a ${esc(handleExample.slice(1))} account with a handle and password.` : ''}</p>`
+        : INVITES_FROM
         ? `<p class="invite">New here? Languid is invite-only for now. Ask ${bluesky(INVITES_FROM)} on Bluesky for an invite link: it makes you a ${esc(handleExample.slice(1))} account with a handle and password. A Bluesky account signs in only once it's invited.</p>`
         : '') +
       `</section>` +
@@ -2674,6 +2689,7 @@ const WELCOME_STYLE = [
   '.wl-acts{display:flex;flex-wrap:wrap;align-items:center;gap:1rem 1.4rem;margin-top:2rem}',
   '.wl-acts button{background:var(--fg);color:var(--bg);border-color:var(--fg);padding:.6rem 1.5rem;font-size:1rem}.wl-acts button:hover{background:var(--fg);color:var(--bg);opacity:.86}',
   '.wl-fine{color:var(--faint);font-size:.88rem;margin:1.5rem 0 0}',
+  '.wl-self button{background:none;border:0;padding:0;font:inherit;color:var(--fg);text-decoration:underline;text-underline-offset:.2em;cursor:pointer;min-height:0}',
   // While the agent is made (a few seconds): the snail, winding, and its name.
   '.wl-wake{align-items:center;text-align:center}.wl-wake h1{font-size:clamp(1.8rem,4vw,2.4rem);margin-top:1.75rem}',
   '.wl-snail{width:5.5rem;height:auto;color:var(--fg)}.wl-snail path{vector-effect:non-scaling-stroke;stroke-width:2.5px}',
@@ -2705,6 +2721,8 @@ export function welcomePage(v: {
   error?: string
   /** A status line, like the last agent having just been deleted. */
   notice?: string
+  /** Their own handle, offered as the agent itself (Run my account as an agent), when sign-in can do that. */
+  selfHandle?: string
 }): Page {
   // There's no job to pick (Cameron, 2026-11-30: it made people choose too early): naming the agent is
   // the only step, and Start opens the chat with the agent saying hello.
@@ -2737,7 +2755,11 @@ export function welcomePage(v: {
     `<div class="wl-acts"><button>Start</button></div>` +
     `<p class="wl-fine">Pick another model or connect a computer later, in settings.</p></div>` +
     card +
-    `</form></main>`
+    `</form>` +
+    (v.selfHandle
+      ? `<form class="wl-fine wl-self" method="post" action="/agents/self">Your agent can also be your own account, ${esc(v.selfHandle)}, posting and acting as you. <button>Run my account as an agent</button></form>`
+      : '') +
+    `</main>`
   return { status: v.error ? 400 : 200, headers: headers("'self'", true), body: welcomeHead() + top + main + `<script src="${WELCOME_JS_HREF}" defer></script>` + '</html>' }
 }
 
@@ -3068,6 +3090,32 @@ export function notInvitedPage(who: { handle: string; did: string }, extra: Reco
         ? `<p>Ask ${bluesky(INVITES_FROM)} on Bluesky for an invite, and send this account ID:</p>`
         : `<p>Send this account ID to whoever runs the service:</p>`) +
       `<pre><code>${esc(who.did)}</code></pre>` +
+      `<p><a href="/">Back</a></p>`,
+    { headers: extra },
+  )
+}
+
+/** Where an account is hosted, as a person would say it: Bluesky's own hosts are "Bluesky", others their host name. */
+export function accountHost(pds: string | undefined): string | undefined {
+  if (!pds) return undefined
+  try {
+    const host = new URL(pds).hostname
+    return host === 'bsky.social' || host.endsWith('.host.bsky.network') ? 'Bluesky' : host
+  } catch {
+    return undefined
+  }
+}
+
+/** A web sign-in from an account whose host doesn't support Spaces yet: signed in, and nothing Languid can do for it. */
+export function noSpacesPage(who: { handle: string; did: string; pds?: string }, extra: Record<string, string | string[]> = {}): Page {
+  const host = accountHost(who.pds)
+  return page(
+    200,
+    'Languid',
+    `<h2>Your account can’t use Languid yet</h2>` +
+      `<p>You signed in as <b>${esc(who.handle)}</b>${host ? `, which is hosted by <b>${esc(host)}</b>` : ''}. That host doesn’t support atproto Spaces yet. Languid keeps an agent’s memory and conversations private in Spaces, so there’s nothing it can do for this account until the host turns them on.</p>` +
+      `<p>Spaces come to the standard atproto server in a public beta from December 1. Once your host has updated, sign in again. If you run your own server, update it to a release with Spaces.</p>` +
+      `<p>Languid kept nothing from this sign-in.</p>` +
       `<p><a href="/">Back</a></p>`,
     { headers: extra },
   )

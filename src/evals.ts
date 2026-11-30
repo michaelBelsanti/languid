@@ -15,7 +15,7 @@ import { Lexicons } from '@atproto/lexicon'
 import { guardedFetch, resolveRepo, xrpcUrl } from './atproto/identity.ts'
 import { SpaceRepo, type Actor, type SpaceRecord } from './atproto/space.ts'
 import { tid } from './atproto/tid.ts'
-import { XrpcError, type PdsCall, type Session } from './atproto/xrpc.ts'
+import { XrpcError, type PdsCall, type AgentSession } from './atproto/xrpc.ts'
 import { runScript } from './codemode.ts'
 import { Harness } from './harness.ts'
 import { jobPrompt, MAX_STEPS, machinePolicy, recordPrompt, resolveMachine } from './machines.ts'
@@ -632,7 +632,7 @@ export const FORKED: string[] = [NSID.agentConfig, NSID.block, NSID.toolDefiniti
 /** A scratch space holding a fork of the agent, for one trial. */
 export interface Trial {
   entry: AgentEntry
-  session: Session
+  session: AgentSession
   close(): Promise<void>
 }
 
@@ -666,7 +666,7 @@ export function hasForkChanges(c?: ForkChanges): boolean {
  * Fork the agent into a new space under the same owner, with the same members. Nothing else is
  * created: no account, no DID. Computers aren't copied, so the trial can't reach a real one.
  */
-export async function openTrial(authority: Actor, entry: AgentEntry, session: Session, key: string, changes: ForkChanges = {}): Promise<Trial> {
+export async function openTrial(authority: Actor, entry: AgentEntry, session: AgentSession, key: string, changes: ForkChanges = {}): Promise<Trial> {
   const space = await openAgentSpace(authority, `${entry.name}.eval.${key}`, [entry.owner, entry.agent.did])
   const close = async () => {
     // The agent's records go first (as the agent), then the space and the authority's repo in it.
@@ -912,7 +912,7 @@ export interface EvalOptions {
  */
 export interface EvalActors {
   authority: Actor
-  agent: Session
+  agent: AgentSession
   writer: Actor
 }
 

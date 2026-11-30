@@ -4,13 +4,13 @@ Sign up and talk to your first agent in your browser. You don't install anything
 
 > Languid is early alpha. Keep anything important or sensitive away from it for now.
 
-You need an invite link. Languid is invite-only for now: ask [cameron.stream](https://bsky.app/profile/cameron.stream) on Bluesky for one.
+Sign in with your Bluesky or other atproto account, or with an invite link. Your account's host has to support atproto Spaces, which come to the standard atproto server in a beta from December 1. If your host doesn't have them yet, ask [cameron.stream](https://bsky.app/profile/cameron.stream) on Bluesky for an invite link.
 
 ## 1. Sign up
 
 Open your invite link and pick a handle, the name you sign in with, and a password. This makes you a new account on languid.ai, with a handle like `you.languid.ai`. The link works once. Save the password somewhere safe; there's no email reset yet. The email field is optional: Languid uses it to tell you when your credit is running low ([more](notifications.md#add-your-account-email)).
 
-A Bluesky account can sign in only once it's invited, so a new person starts from an invite link.
+An account you already have signs in at [languid.ai](/) with no invite, once its host supports Spaces. It starts with no credit: [add credit](/settings/credits) or [connect your own model account](models.md) before your first chat. You can also [run that account as your agent](agents.md#run-your-own-account-as-an-agent).
 
 ## 2. Make your first agent
 

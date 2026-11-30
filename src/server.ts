@@ -23,7 +23,7 @@ import { getSupportedThinkingLevels, type AssistantMessage, type Model, type Mod
 import { DEFAULT_REASONING, Harness, type MachineRun } from './harness.ts'
 import { IDLE_LIMITS, idleCompactionDue, idleSettings } from './compaction.ts'
 import { APP_PASSWORD_NAME_HELP, APP_PASSWORD_NSIDS, APP_PASSWORD_OPERATIONS, appPasswordName, manageAppPasswords, type AppPasswordOperation } from './app-passwords.ts'
-import { adoptOpsAgent, agentSession, checkHandle, createAccount, createAgent, DELETE_GRACE_DAYS, deactivateAgent, deleteAccount, handleDomain, installationAuthority, isOpsAgent, knownAccounts, moveHandle, normalizeAgentName, OPS_AGENT, OPS_AGENT_KEPT, opsAuthority, purgeDeletedAgents, resolveHandle } from './manager.ts'
+import { adoptOpsAgent, agentSession, checkHandle, createAccount, createAgent, createSelfAgent, DELETE_GRACE_DAYS, deactivateAgent, deleteAccount, handleDomain, installationAuthority, isOpsAgent, knownAccounts, moveHandle, normalizeAgentName, OPS_AGENT, OPS_AGENT_KEPT, opsAuthority, purgeDeletedAgents, resolveHandle, selfAgentName, setSelfAgentSessions } from './manager.ts'
 import { casePage, evalsPage, type EvalRunRow } from './eval-page.ts'
 import type { ToolStreamEvent } from './tool-stream.ts'
 import type { Actor } from './atproto/space.ts'
@@ -270,6 +270,8 @@ const FIRST_CHAT_WINDOW_MS = 30 * 60_000
 const MAX_OTHER_ACCOUNTS = 5
 /** Agents a signed-in owner may have. Each one is an account on the PDS and a DID on the PLC directory, which is permanent. */
 const MAX_AGENTS_PER_OWNER = Number(process.env.LANGUID_MAX_AGENTS_PER_OWNER ?? 5)
+/** Anyone with an atproto account on a PDS with Spaces may sign in and become an owner, with no credit. Off: invite-only. */
+const OPEN_SIGNIN = process.env.LANGUID_OPEN_SIGNIN === '1'
 
 export interface ServeOptions {
   host: string
@@ -700,7 +702,8 @@ export function createService(opts: ServeOptions) {
   /** Spaces owners shared before the ops account was the destination now share with it (AgentTelemetry.follow). */
   async function followFeedbackDestination() {
     if (!(await feedbackDestination())) return
-    for (const name of Object.keys(reads.view().agents)) {
+    for (const [name, entry] of Object.entries(reads.view().agents)) {
+      if (entry.self) continue
       try {
         if (await (await telemetryOf(name)).follow(reads.pds())) log(`${name}'s shared error reports and feedback now go to ${TELEMETRY_RECIPIENT()}`)
       } catch (e: any) {
@@ -817,6 +820,8 @@ export function createService(opts: ServeOptions) {
     if (!t) {
       t = (async () => {
         const entry = reads.requireAgent(agent)
+        // Its space would be another space type on the owner's own PDS, which their sign-in doesn't cover.
+        if (entry.self) throw new XrpcHttpError(400, 'NotAvailable', 'Error reports and feedback aren’t kept for an agent that runs as your own account yet.')
         return new AgentTelemetry(await agentSession(reads.view(), entry), entry.owner ?? reads.installOwner())
       })()
       telemetries.set(agent, t)
@@ -1522,6 +1527,23 @@ export function createService(opts: ServeOptions) {
 
   /** The OAuth client, when sign-in is on. Also how the service acts as a signed-in owner (creating their agents' spaces). */
   let protocol: OAuthProtocol | undefined
+  // A self agent acts through its owner's OAuth sign-in (manager.ts agentSession).
+  setSelfAgentSessions(async (did) => {
+    if (!protocol?.agent) throw new XrpcHttpError(403, 'OwnerUnavailable', "this service can't act as that account without its sign-in")
+    try {
+      return await protocol.agent(did)
+    } catch (e) {
+      if (e instanceof LoginError) throw new XrpcHttpError(401, 'OwnerSignInRequired', `${e.message}. The agent that runs as this account can't work until then.`)
+      throw e
+    }
+  })
+  /**
+   * Whether to offer an owner Run this account as an agent: they signed in with OAuth (the installation
+   * owner's account is one this service holds a password for, and runs no self agent).
+   */
+  const selfAgentOffer = (who: { did: string }) => !!protocol?.agent && who.did !== installOwner(reads.view())
+  /** Whether an account runs itself as an agent: its OAuth grant is what the agent works through. */
+  const runsAsAgent = (did: string) => Object.values(reads.view().agents).some((a) => a.self && a.agent.did === did)
 
   /** Where new owners stop (src/funnel.ts): kept in the ops space. */
   const funnel = new Funnel(() => opsSpace.open(), log, (e) => {
@@ -3102,6 +3124,7 @@ export function createService(opts: ServeOptions) {
     if (!entry || !caller.did || caller.via === 'app' || (entry.owner ?? installOwner(state)) !== caller.did) {
       throw new XrpcHttpError(404, 'AgentNotFound', 'No agent found.')
     }
+    if (entry.self) throw new XrpcHttpError(403, 'Forbidden', 'This agent is your own account. Make app passwords where your account is hosted.')
     if (operation === 'create' && isOpsAgent(state, entry.name)) {
       throw new XrpcHttpError(403, 'Forbidden', "App passwords can't be created for the ops account.")
     }
@@ -3660,7 +3683,7 @@ export function createService(opts: ServeOptions) {
       saveState(state)
       // The last session of this owner: also give up the access they granted to their agent spaces.
       const now = Date.now()
-      if (!Object.values(state.sessions ?? {}).some((v) => v.did === caller.did && Date.parse(v.expiresAt) > now)) await protocol?.forget(caller.did)
+      if (!Object.values(state.sessions ?? {}).some((v) => v.did === caller.did && Date.parse(v.expiresAt) > now) && !runsAsAgent(caller.did)) await protocol?.forget(caller.did)
       return {}
     },
     // Create an agent for the caller: its account on this PDS, its space under the caller's own DID.
@@ -4751,6 +4774,23 @@ export function createService(opts: ServeOptions) {
         const st = reads.view()
         return did === installOwner(st) || isAdmin(did, installOwner(st)) || !!st.owners?.[did] || Object.values(st.agents).some((a) => a.owner === did) || (st.allowedDids ?? []).includes(did)
       },
+      // Open sign-in (LANGUID_OPEN_SIGNIN=1): anyone whose PDS supports Spaces comes in as an owner
+      // with no credit; they add credit or connect their own model account to chat.
+      ...(OPEN_SIGNIN
+        ? {
+            admit: ({ did, handle }: { did: string; handle: string }) => {
+              updateState(readState(), (s) => {
+                if (s.owners?.[did]) return
+                s.owners = { ...s.owners, [did]: { handle, createdAt: new Date().toISOString(), budgetUsd: 0, spentUsd: 0, open: true } }
+              })
+              log(`sign-up (open sign-in): ${handle} (${did})`)
+              funnelStep('signed-up', did)
+              return true
+            },
+          }
+        : {}),
+      agentScope: runsAsAgent,
+      selfAgent: async (who) => agentBase(await makeSelfAgent(who)),
       mint: (did, handle, kind) => {
         const token = `lgs_${crypto.randomBytes(32).toString('base64url')}`
         const st = readState()
@@ -5471,13 +5511,16 @@ export function createService(opts: ServeOptions) {
 
   /** An agent's display name, on its public profile and in state, keeping the rest of the profile. */
   async function nameAgent(h: Store, name: string, wanted: string) {
-    const session = await agentSession(reads.view(), h.entry)
-    const old = await session
-      .call('com.atproto.repo.getRecord', { params: { repo: session.did, collection: 'app.bsky.actor.profile', rkey: 'self' } })
-      .then((r: any) => r.value as Record<string, unknown>)
-      .catch(() => ({}) as Record<string, unknown>)
-    const { displayName: _, ...rest } = old
-    await session.call('com.atproto.repo.putRecord', { body: { repo: session.did, collection: 'app.bsky.actor.profile', rkey: 'self', record: { ...rest, $type: 'app.bsky.actor.profile', displayName: wanted } } })
+    // A self agent's profile is its owner's own: the name stays in Languid.
+    if (!h.entry.self) {
+      const session = await agentSession(reads.view(), h.entry)
+      const old = await session
+        .call('com.atproto.repo.getRecord', { params: { repo: session.did, collection: 'app.bsky.actor.profile', rkey: 'self' } })
+        .then((r: any) => r.value as Record<string, unknown>)
+        .catch(() => ({}) as Record<string, unknown>)
+      const { displayName: _, ...rest } = old
+      await session.call('com.atproto.repo.putRecord', { body: { repo: session.did, collection: 'app.bsky.actor.profile', rkey: 'self', record: { ...rest, $type: 'app.bsky.actor.profile', displayName: wanted } } })
+    }
     const s = readState()
     if (s.agents[name]) {
       s.agents[name].displayName = wanted
@@ -5595,6 +5638,54 @@ export function createService(opts: ServeOptions) {
       funnelStep('first-agent', caller.did, { detail: entry.name })
       return { name: entry.name, did: entry.agent.did, handle: entry.agent.handle, space: entry.space }
     }))
+  }
+
+  /**
+   * Run a signed-in owner's own account as an agent (Run this account as an agent): its space under
+   * their DID on their PDS, written through their OAuth sign-in, which must carry SELF_AGENT_SCOPE.
+   * Returns the agent's name; an account that already runs as one gets that one.
+   */
+  function makeSelfAgent(caller: { did: string; handle: string; pds?: string }) {
+    return withLock(`agent.create:${caller.did}`, async () => {
+      const state = readState()
+      const existing = Object.values(state.agents).find((a) => a.self && a.agent.did === caller.did)
+      if (existing) return existing.name
+      if (!protocol?.agent) throw new XrpcHttpError(400, 'SignInOff', 'this service has sign-in off, so it cannot act as your account')
+      const own = caller.did === installOwner(state)
+      const deletedCount = Object.values(state.deletedAgents ?? {}).filter((a) => a.owner === caller.did).length
+      if (!own && agentsOf(state, caller.did).length + deletedCount >= MAX_AGENTS_PER_OWNER) {
+        throw new XrpcHttpError(403, 'AgentLimit', `you have ${MAX_AGENTS_PER_OWNER} agents, the most this service allows`)
+      }
+      // Its name is its key here and its space's key on the owner's PDS; the handle stays theirs.
+      const base = selfAgentName(caller.handle)
+      let name = base
+      for (let i = 2; Object.hasOwn(state.agents, name) || Object.hasOwn(state.deletedAgents ?? {}, name); i++) name = `${base.slice(0, 28).replace(/-+$/, '')}-${i}`
+      return withLock(name, async () => {
+        let entry
+        try {
+          const session = await protocol!.agent!(caller.did)
+          const profile = await ownerProfileOf(caller.did)
+          const first = agentsOf(state, caller.did).length === 0
+          const onboarding = 'origin' in signIn ? onboardingMemory({ origin: signIn.origin, install: installCommand(signIn.origin), sandboxes: !!sandboxes, first }) : undefined
+          entry = await createSelfAgent(state, name, {
+            owner: { did: caller.did, handle: caller.handle },
+            session,
+            ...(caller.pds ? { pds: caller.pds } : {}),
+            model: await defaultModelFor(caller.did, state),
+            ...(profile ? { ownerAbout: ownerProfileMemory(profile) } : {}),
+            ...(onboarding ? { onboarding } : {}),
+          })
+        } catch (e: unknown) {
+          const message = e instanceof Error ? e.message : String(e)
+          log(`self agent ${name} for ${caller.did} failed: ${message}`)
+          if (e instanceof LoginError || e instanceof XrpcHttpError) throw e.status === 401 || e instanceof LoginError ? new XrpcHttpError(401, 'OwnerSignInRequired', message) : e
+          throw new XrpcHttpError(400, 'AgentNotCreated', message)
+        }
+        log(`self agent ${entry.name} (${entry.agent.did}) made for ${caller.handle} in ${entry.space}`)
+        funnelStep('first-agent', caller.did, { detail: entry.name })
+        return entry.name
+      })
+    })
   }
 
   /** The calls an owner's agents wait on their yes for, newest first: the Inbox, and the top of Home. */
@@ -5853,6 +5944,7 @@ export function createService(opts: ServeOptions) {
           ...(budget ? { credit: Math.max(0, budget.budgetUsd - budget.spentUsd) } : {}),
           ...(failed ? { error: failed } : {}),
           ...(deleted ? { notice: `Deleted ${deleted}. Its account can be restored for ${DELETE_GRACE_DAYS} days; ask the Languid maintainer.` } : {}),
+          ...(selfAgentOffer(who) ? { selfHandle: who.handle } : {}),
         }))
       }
       // The onboarding step: until they say what they use Languid for (or skip it), and whenever they come back to it.
@@ -6760,15 +6852,18 @@ export function createService(opts: ServeOptions) {
           if ([...new Intl.Segmenter().segment(wanted)].length > L.displayName) return back({ text: `A name can be at most ${L.displayName} characters.`, error: true }, 'name')
           const before = reads.agent(name)?.displayName ?? ''
           if (wanted === before) return back({ text: 'No change to the name.' }, 'name')
-          // Its public profile keeps whatever else is there (a description, an avatar); only displayName changes.
-          const session = await agentSession(reads.view(), h.entry)
-          const old = await session
-            .call('com.atproto.repo.getRecord', { params: { repo: session.did, collection: 'app.bsky.actor.profile', rkey: 'self' } })
-            .then((r: any) => r.value as Record<string, unknown>)
-            .catch(() => ({}) as Record<string, unknown>)
-          const { displayName: _, ...rest } = old
-          const record = { ...rest, $type: 'app.bsky.actor.profile', ...(wanted ? { displayName: wanted } : {}) }
-          await session.call('com.atproto.repo.putRecord', { body: { repo: session.did, collection: 'app.bsky.actor.profile', rkey: 'self', record } })
+          // Its public profile keeps whatever else is there (a description, an avatar); only displayName
+          // changes. A self agent's profile is its owner's own: the name stays in Languid.
+          if (!h.entry.self) {
+            const session = await agentSession(reads.view(), h.entry)
+            const old = await session
+              .call('com.atproto.repo.getRecord', { params: { repo: session.did, collection: 'app.bsky.actor.profile', rkey: 'self' } })
+              .then((r: any) => r.value as Record<string, unknown>)
+              .catch(() => ({}) as Record<string, unknown>)
+            const { displayName: _, ...rest } = old
+            const record = { ...rest, $type: 'app.bsky.actor.profile', ...(wanted ? { displayName: wanted } : {}) }
+            await session.call('com.atproto.repo.putRecord', { body: { repo: session.did, collection: 'app.bsky.actor.profile', rkey: 'self', record } })
+          }
           const s = readState()
           if (s.agents[name]) {
             if (wanted) s.agents[name].displayName = wanted
@@ -6782,6 +6877,7 @@ export function createService(opts: ServeOptions) {
         }
         if (action === 'handle') {
           if (isOpsAgent(reads.view(), name)) return back({ text: OPS_AGENT_KEPT, error: true }, 'handle')
+          if (h.entry.self) return back({ text: 'This agent’s handle is your own account’s. Change it where your account is hosted.', error: true }, 'handle')
           // A new label under the PDS's handle domain. The DID stays; the PDS updates its DID document.
           const domain = await handleDomain(reads.pds())
           let label = (form.get('handle') ?? '').trim().toLowerCase().replace(/^@/, '')
@@ -7827,7 +7923,8 @@ export function createService(opts: ServeOptions) {
     const b = { agent: name, handle: h.entry.agent.handle }
     const actorOf = async (r: RepoRef): Promise<Actor> => (r.role === 'agent' ? h.session : await (owner ??= ownerActor(who.did)))
     const rowsOf = (r: RepoRef) => spaceRows(name, () => actorOf(r), m.space, r.did)
-    const members = (where: Where) => [repoOf(m, where, m.agentRepo.did)!, repoOf(m, where, m.ownerRepo.did)!]
+    // A self agent is its owner: one repo, listed once.
+    const members = (where: Where) => (m.agentRepo.did === m.ownerRepo.did ? [repoOf(m, where, m.agentRepo.did)!] : [repoOf(m, where, m.agentRepo.did)!, repoOf(m, where, m.ownerRepo.did)!])
     const listing = async (): Promise<Listing> => Promise.all(members('space').map(async (repo) => ({ repo, rows: await rowsOf(repo).catch(() => []) })))
     const publicCall = async (nsid: string, params: Record<string, unknown>) => {
       const at = await resolveRepo(String(params.repo), pds)
@@ -9580,7 +9677,8 @@ export function createService(opts: ServeOptions) {
           saveState(state)
           log(`sign-out (web): ${who.handle} (${who.did})`)
           const now = Date.now()
-          if (!Object.values(state.sessions ?? {}).some((v) => v.did === who.did && Date.parse(v.expiresAt) > now)) {
+          // An account that runs as an agent keeps its grant: the agent works on while nobody's signed in.
+          if (!Object.values(state.sessions ?? {}).some((v) => v.did === who.did && Date.parse(v.expiresAt) > now) && !runsAsAgent(who.did)) {
             await protocol?.forget(who.did)
           }
         }
@@ -9842,6 +9940,23 @@ export function createService(opts: ServeOptions) {
       }
       return seeOther(res, location)
     }
+    // Run this account as an agent: sign in again at the account's PDS, asking for what an agent needs
+    // (SELF_AGENT_SCOPE); the callback makes the agent (makeSelfAgent) and opens it.
+    if (url.pathname === '/agents/self' && req.method === 'POST' && logins) {
+      const who = webSession(req.headers.cookie)
+      const retry = pageLimit(ip, who)
+      if (retry) return tooMany(res, retry)
+      if (!who) return seeOther(res, '/')
+      if (!logins.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
+      const running = Object.values(reads.view().agents).find((a) => a.self && a.agent.did === who.did)
+      if (running) return seeOther(res, agentBase(running.name))
+      try {
+        return writePage(req, res, await logins.startWeb(who.handle, req.headers.origin, undefined, 'self-agent'))
+      } catch (e: unknown) {
+        const shown = (e instanceof LoginError ? sentence(e.message) : "Couldn't open your account's sign-in page. Try again in a minute.").slice(0, 200)
+        return seeOther(res, `/agents/new?error=${encodeURIComponent(shown)}`)
+      }
+    }
     // New agent, from the switcher's last row: its own page with one field.
     if (url.pathname === '/agents/new' && (req.method === 'GET' || req.method === 'HEAD') && logins) {
       const who = webSession(req.headers.cookie)
@@ -9849,7 +9964,8 @@ export function createService(opts: ServeOptions) {
         return seeOther(res, '/')
       }
       const error = takeNotice(who.did, '/agents/new', 'error', url.searchParams.get('error')?.slice(0, 200), req.method === 'GET')
-      return writePage(req, res, newAgentPage(error))
+      const running = Object.values(reads.view().agents).find((a) => a.self && a.agent.did === who.did)
+      return writePage(req, res, newAgentPage(error, selfAgentOffer(who) ? { handle: who.handle, ...(running ? { running: running.name } : {}) } : undefined))
     }
     // The welcome page's handle check: whether a handle is free here, and a nearby one when it isn't.
     if (url.pathname === '/agents/available' && req.method === 'GET' && logins) {

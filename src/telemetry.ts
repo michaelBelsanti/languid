@@ -22,7 +22,7 @@ import os from 'node:os'
 import { installedClient } from './client-update.ts'
 import { SpaceRepo, type SpaceRecord } from './atproto/space.ts'
 import { tid } from './atproto/tid.ts'
-import { XrpcError, type Session } from './atproto/xrpc.ts'
+import { XrpcError, type AgentSession } from './atproto/xrpc.ts'
 import { resolveRepo } from './atproto/identity.ts'
 import { NSID, now } from './records.ts'
 import { sameSpaceUri } from './space-uri.ts'
@@ -272,7 +272,7 @@ export interface TelemetryStatus {
  * never turned into a second error.
  */
 export class AgentTelemetry {
-  session: Session
+  session: AgentSession
   ownerDid: string
   space: string
   repo: SpaceRepo
@@ -281,7 +281,7 @@ export class AgentTelemetry {
   recentWrites: { at: number; key: string }[] = []
   static MAX_PER_HOUR = 60
 
-  constructor(session: Session, ownerDid: string) {
+  constructor(session: AgentSession, ownerDid: string) {
     this.session = session
     this.ownerDid = ownerDid
     this.space = telemetrySpaceRef(session.did)

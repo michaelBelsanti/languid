@@ -23,6 +23,9 @@ primary_region = "sjc"
   TS_EPHEMERAL = "false"
   LANGUID_PDS = "https://pds.languid.ai"
   LANGUID_URL = "https://languid.ai"
+  # Open sign-in (Cameron, 2026-11-30): any atproto account whose host supports Spaces signs in and
+  # becomes an owner with no credit; one without Spaces is told so. Off (unset): invite-only.
+  LANGUID_OPEN_SIGNIN = "1"
   # Fly's proxy puts the client's address here; rate limits key on it, and it marks requests as public.
   LANGUID_CLIENT_IP_HEADER = "fly-client-ip"
   # Agents' static sites (src/sites.ts) are served on this host, never on languid.ai itself.

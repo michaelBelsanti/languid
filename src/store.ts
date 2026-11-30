@@ -26,7 +26,7 @@ import {
 import { SpaceRepo, type Actor, type SpaceRecord } from './atproto/space.ts'
 import { parseSpaceUri } from './space-uri.ts'
 import type { Models } from '@earendil-works/pi-ai'
-import { XrpcError, type Session } from './atproto/xrpc.ts'
+import { XrpcError, type AgentSession } from './atproto/xrpc.ts'
 import { tid } from './atproto/tid.ts'
 import {
   NSID,
@@ -410,7 +410,7 @@ export function approverRecords<T>(records: Rec<T>[], did: string): Rec<T>[] {
 export class AgentStore {
   state: State
   entry: AgentEntry
-  session: Session
+  session: AgentSession
   repo: SpaceRepo
   hooks: StoreHooks
   /** Where send_message goes beyond the thread's own client. Set by the service. */
@@ -517,7 +517,7 @@ export class AgentStore {
     return next
   }
 
-  constructor(state: State, entry: AgentEntry, session: Session, hooks: StoreHooks = {}) {
+  constructor(state: State, entry: AgentEntry, session: AgentSession, hooks: StoreHooks = {}) {
     this.state = state
     this.entry = entry
     this.session = session

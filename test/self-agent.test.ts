@@ -1,0 +1,207 @@
+// Open sign-in and self agents: any atproto account may sign in on the web (LANGUID_OPEN_SIGNIN=1); one
+// whose PDS has no Spaces is told so and kept nothing of; one that runs itself as an agent becomes an
+// agent whose DID is its own, written through its OAuth sign-in (a fake, standing in with a password
+// session on the dev PDS). Needs the dev stack.
+
+import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import net from 'node:net'
+import os from 'node:os'
+import path from 'node:path'
+import { test } from 'node:test'
+import { skipWithoutStack } from './stack.ts'
+
+const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
+const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
+
+const freePort = () =>
+  new Promise<number>((resolve) => {
+    const s = net.createServer().listen(0, '127.0.0.1', () => {
+      const { port } = s.address() as net.AddressInfo
+      s.close(() => resolve(port))
+    })
+  })
+
+test('self-agent scope asks for what an agent writes, and spots a PDS without Spaces', async () => {
+  const { OAUTH_SCOPE, SELF_AGENT_SCOPE, grantsSpaces, grantsSelfAgent, clientMetadata } = await import('../src/oauth.ts')
+  assert.ok(SELF_AGENT_SCOPE.startsWith(`${OAUTH_SCOPE} `), 'everything an owner grants, and more')
+  assert.ok(SELF_AGENT_SCOPE.includes('space:ai.languid.space.agent?action=read_self&action=create&action=update&action=delete'))
+  assert.equal(clientMetadata('https://languid.ai', false).scope, SELF_AGENT_SCOPE)
+  // bsky.social (2026-11-30) granted only what it knows: the space: permissions dropped.
+  assert.equal(grantsSpaces('atproto repo:ai.languid.owner.profile?action=delete'), false)
+  assert.equal(grantsSpaces(OAUTH_SCOPE), true)
+  assert.equal(grantsSelfAgent(OAUTH_SCOPE), false)
+  assert.equal(grantsSelfAgent(SELF_AGENT_SCOPE), true)
+  const { welcomePage } = await import('../src/web.ts')
+  assert.match(welcomePage({ name: '', selfHandle: 'cameron.stream' }).body, /cameron\.stream, posting and acting as you\. <button>Run my account as an agent<\/button>/)
+  assert.doesNotMatch(welcomePage({ name: '' }).body, /Run my account/)
+  const { selfAgentName } = await import('../src/manager.ts')
+  assert.equal(selfAgentName('cameron.stream'), 'cameron-stream')
+  assert.equal(selfAgentName('42.example.com'), 'example-com')
+  assert.equal(selfAgentName('a-very-long-handle-name.on.some.custom.domain.example'), 'a-very-long-handle-name-on-some')
+})
+
+test('open sign-in, no Spaces, and running an account as its own agent', { skip: skipWithoutStack(up) }, async (t) => {
+  process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-self-'))
+  process.env.LANGUID_OPEN_SIGNIN = '1'
+  const { loadState } = await import('../src/state.ts')
+  const { createAccount, ensureOwner, deleteAccount, agentSession } = await import('../src/manager.ts')
+  const { Session } = await import('../src/atproto/xrpc.ts')
+  const { SpaceRepo } = await import('../src/atproto/space.ts')
+  const { AgentStore } = await import('../src/store.ts')
+  const { NSID } = await import('../src/records.ts')
+  const { OAUTH_SCOPE, SELF_AGENT_SCOPE } = await import('../src/oauth.ts')
+  const { parseSpaceUri } = await import('../src/space-uri.ts')
+  const { createService } = await import('../src/server.ts')
+
+  const sfx = crypto.randomBytes(3).toString('hex')
+  const state = loadState()
+  await ensureOwner(state, `so${sfx}.test`)
+  // Bob: an account of his own that nobody invited (here on the same PDS; the service holds no password for it).
+  const bobAccount = await createAccount(pds, `sb${sfx}.test`)
+  const bob = { handle: bobAccount.handle, did: bobAccount.did }
+  // Carol: an account on a PDS without Spaces (bsky.social today).
+  const carol = { handle: 'carol.bsky.social', did: 'did:plc:carolcarolcarolcarolcaro' }
+
+  const asked = new Map<string, { handle: string; scope: string }>()
+  const forgotten: string[] = []
+  const oauth = {
+    metadata: () => ({ client_id: 'fake' }),
+    authorize: async (handle: string, st: string, scope = OAUTH_SCOPE) => {
+      asked.set(st, { handle, scope })
+      return new URL(`https://pds.invalid/oauth/authorize?state=${st}`)
+    },
+    resolve: async (handle: string) => [bob, carol].find((p) => p.handle === handle)?.did ?? null,
+    callback: async (params: URLSearchParams) => {
+      const st = params.get('state') ?? ''
+      const a = asked.get(st)
+      const who = [bob, carol].find((p) => p.handle === a?.handle)
+      if (!who || !a) throw new Error('unknown state')
+      if (who === carol) return { did: carol.did, state: st, scope: 'atproto repo:ai.languid.owner.profile?action=delete', pds: 'https://enoki.us-east.host.bsky.network' }
+      return { did: who.did, state: st, scope: a.scope, pds }
+    },
+    // Stands in for bob's OAuth session.
+    act: async (did: string) => {
+      assert.equal(did, bob.did)
+      const s = await Session.login(pds, bobAccount.did, bobAccount.password)
+      return (nsid: string, o?: Parameters<typeof s.call>[1]) => s.call(nsid, o)
+    },
+    agent: async (did: string) => {
+      assert.equal(did, bob.did)
+      return Session.login(pds, bobAccount.did, bobAccount.password)
+    },
+    forget: async (did: string) => void forgotten.push(did),
+  }
+  const port = await freePort()
+  const url = `http://127.0.0.1:${port}`
+  const svc = createService({ host: '127.0.0.1', port, token: crypto.randomBytes(16).toString('hex'), url, oauth, telemetry: false, wakeups: false, discord: false, telegram: false })
+  await svc.listen()
+  t.after(async () => {
+    await svc.close()
+    delete process.env.LANGUID_OPEN_SIGNIN
+    for (const did of [bob.did, state.owner!.did]) await deleteAccount(pds, did).catch(() => undefined)
+    fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
+  })
+
+  const form = (body: Record<string, string>, cookie = '') => ({
+    method: 'POST',
+    redirect: 'manual' as const,
+    headers: { 'content-type': 'application/x-www-form-urlencoded', origin: url, ...(cookie ? { cookie } : {}) },
+    body: new URLSearchParams(body),
+  })
+  /** The PDS round trip, from a redirect to it: the callback's response. */
+  async function back(started: Response, cookie = '') {
+    assert.equal(started.status, 303, await started.clone().text())
+    const st = new URL(started.headers.get('location')!).searchParams.get('state')!
+    const flow = started.headers.get('set-cookie')!.split(';')[0]
+    return { st, res: await fetch(`${url}/oauth/callback?state=${st}&code=x`, { redirect: 'manual', headers: { cookie: [flow, cookie].filter(Boolean).join('; ') } }) }
+  }
+  const sessionOf = (res: Response) => res.headers.getSetCookie().find((c) => c.startsWith('languid_session=') && !c.startsWith('languid_session=;'))?.split(';')[0]
+
+  // Carol signs in, and is told her account's host has no Spaces; no session, and her grant is given up.
+  const c = await back(await fetch(`${url}/oauth/web/start`, form({ handle: carol.handle })))
+  assert.equal(c.res.status, 200)
+  const carolPage = await c.res.text()
+  assert.match(carolPage, /can’t use Languid yet/)
+  assert.match(carolPage, /hosted by <b>Bluesky<\/b>/)
+  assert.equal(sessionOf(c.res), undefined)
+  assert.deepEqual(forgotten, [carol.did])
+  assert.equal(loadState().owners?.[carol.did], undefined)
+
+  // Bob, never invited, signs in (open sign-in): an owner with no credit, asked only for an owner's grant.
+  const b = await back(await fetch(`${url}/oauth/web/start`, form({ handle: bob.handle })))
+  assert.equal(asked.get(b.st)?.scope, OAUTH_SCOPE)
+  assert.equal(b.res.status, 303)
+  let cookie = sessionOf(b.res)!
+  assert.ok(cookie)
+  const owner = loadState().owners?.[bob.did]
+  assert.equal(owner?.budgetUsd, 0)
+  assert.equal(owner?.open, true)
+
+  // New agent offers his own account; running it asks his PDS for the agent's grant, then makes the agent.
+  const page = await (await fetch(`${url}/agents/new`, { headers: { cookie } })).text()
+  assert.match(page, /Run your own account as an agent/)
+  const self = await back(await fetch(`${url}/agents/self`, form({}, cookie)), cookie)
+  assert.equal(asked.get(self.st)?.scope, SELF_AGENT_SCOPE)
+  assert.equal(self.res.status, 303, await self.res.clone().text())
+  assert.equal(new URL(self.res.headers.get('location')!).pathname, `/agents/${bob.handle}`)
+  // Signing in again replaced the browser's session.
+  cookie = sessionOf(self.res)!
+  assert.ok(cookie)
+  const name = `sb${sfx}-test`
+  const entry = loadState().agents[name]
+  assert.ok(entry, `agents: ${Object.keys(loadState().agents)}`)
+  assert.equal(entry.self, true)
+  assert.equal(entry.agent.did, bob.did)
+  assert.equal(entry.owner, bob.did)
+  assert.equal(entry.agent.password, '')
+  assert.equal(parseSpaceUri(entry.space)?.spaceDid ?? entry.space.split('/')[2], bob.did)
+  // Its private state is in bob's own repo of the space; nothing public was written.
+  const bobSession = await Session.login(pds, bobAccount.did, bobAccount.password)
+  const repo = new SpaceRepo(bobSession, entry.space)
+  assert.ok(await repo.get(NSID.agentConfig, 'self'))
+  const pub = await bobSession.call('com.atproto.repo.listRecords', { params: { repo: bob.did, collection: NSID.agentOwner } })
+  assert.deepEqual(pub.records, [])
+
+  // A second time opens the same agent; signing in again keeps asking for the agent's grant.
+  const again = await fetch(`${url}/agents/self`, form({}, cookie))
+  assert.equal(again.status, 303)
+  assert.equal(again.headers.get('location'), `/agents/${bob.handle}`)
+  const re = await back(await fetch(`${url}/oauth/web/start`, form({ handle: bob.handle })))
+  assert.equal(asked.get(re.st)?.scope, SELF_AGENT_SCOPE, "a narrower sign-in would replace the agent's grant")
+
+  // The service loads and shows the agent, acting through the sign-in.
+  for (const tab of ['', '/memory', '/records', '/settings']) {
+    const res = await fetch(`${url}/agents/${bob.handle}${tab}`, { headers: { cookie } })
+    assert.equal(res.status, 200, `${tab}: ${res.status}`)
+    await res.text()
+  }
+  const live = loadState()
+  const session = await agentSession(live, live.agents[name])
+  assert.equal(session.did, bob.did)
+
+  // Approvals: the owner is the agent, and the agent's own writes still can't answer anything.
+  const h = new AgentStore(live, live.agents[name], session)
+  h.approverActor = async () => ({ did: bob.did, call: (nsid, o) => bobSession.call(nsid, o) })
+  await h.load()
+  assert.deepEqual(h.approvers(), [bob.did])
+  await assert.rejects(h.putOtherRecord(NSID.toolApproval, 'x', { approved: true }, false), /written only by languid/)
+  const req = await h.writeApprovalRequest({ thread: 't', call: { uri: 'at://x/y/c', cid: 'c' }, tool: 'bash', arguments: '{}', expiresAt: '2999-01-01T00:00:00Z', createdAt: new Date().toISOString() })
+  assert.equal(h.requestOpen(req), true)
+  await h.writeApproval(req, { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved: true, by: bob.did, via: 'test', createdAt: new Date().toISOString() }, { did: bob.did, call: (nsid, o) => bobSession.call(nsid, o) })
+  assert.equal(h.approvalOf(req.rkey)?.value.approved, true)
+
+  // Signing out keeps the grant the agent works through.
+  forgotten.length = 0
+  const out = await fetch(`${url}/oauth/web/logout`, form({}, cookie))
+  assert.equal(out.status, 303)
+  assert.deepEqual(forgotten, [])
+
+  // Deleting the agent leaves bob's account alone.
+  const { deactivateAgent } = await import('../src/manager.ts')
+  await deactivateAgent(loadState(), name)
+  const still = await Session.login(pds, bobAccount.did, bobAccount.password)
+  const status = await still.call('com.atproto.server.getSession')
+  assert.notEqual(status.active, false)
+})
