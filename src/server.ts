@@ -1811,7 +1811,7 @@ export function createService(opts: ServeOptions) {
     else {
       // A task does what the thread that started it asked: what the owner said there is the request.
       const asked = h.threads.find((t) => t.rkey === th)?.value.parent?.thread ?? th
-      await h.hydrate(asked)
+      await h.hydrateTail(asked)
       const latest = h.messages.findLast((m) => m.value.thread === asked && m.value.role === 'user' && m.value.author === owner)
       const request = latest ? latest.value.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n') : ''
       v = await autoApprove({ tool: call.tool, argumentsJson: call.argumentsJson, request })
@@ -2704,7 +2704,7 @@ export function createService(opts: ServeOptions) {
     const push = (e: NewRunEvent) => run.events.push({ seq: run.events.length, ...e } as RunEvent)
     let launched = false
     try {
-      await h.hydrate(th)
+      await h.hydrateTail(th)
       for (const [callId, outcome] of outcomes) {
         if (toolReply && threadState.stopping) return
         const call = approvedCalls.get(callId)
@@ -3772,7 +3772,7 @@ export function createService(opts: ServeOptions) {
       const call = s.getCall(callId)
       if (!call) throw invalid(`tool call ${callId} was not recorded; record its assistant message first`)
       if (call.value.tool !== tool) throw invalid(`tool call ${callId} is ${call.value.tool}, not ${tool}`)
-      await s.hydrate(call.value.thread)
+      await s.hydrateTail(call.value.thread)
       const blocked = s.callProblem(callId, tool)
       if (blocked) return { output: blocked, isError: true }
       if (tool === 'feedback_share' && approved !== true) return { output: 'the owner did not agree to share', isError: true }
@@ -4546,7 +4546,7 @@ export function createService(opts: ServeOptions) {
     if (!call || call.uri !== recorded?.uri || call.cid !== recorded?.cid || !asksForMethods(call.value.tool)) {
       throw invalid('record a method tool call before starting its interactive execution')
     }
-    await h.hydrate(call.value.thread)
+    await h.hydrateTail(call.value.thread)
     const current = () => !threadState.shuttingDown && h.getCall(callId) === call && h.liveMessages(call.value.thread).at(-1)?.rkey === call.value.message
       && !h.results.some((r) => r.value.call === call.rkey) && !runs.busy(h.entry.name, call.value.thread)
     if (!current()) throw new XrpcHttpError(409, 'ToolNotCurrent', 'this recorded tool call is no longer current')
@@ -8609,7 +8609,8 @@ export function createService(opts: ServeOptions) {
     const threads = h.threadList()
     const wanted = url.searchParams.get('thread')
     const thread = url.searchParams.has('new') ? undefined : wanted ? requireThread(h, wanted) : threads[0]?.rkey
-    if (thread) await h.prepareThread(thread)
+    // The chat shows all of it, before the latest summary too.
+    if (thread) await Promise.all([h.hydrate(thread), h.prepareThread(thread)])
     const r = thread ? runs.activeFor(name, thread) : undefined
     const live = r && r.status === 'running' ? r : undefined
     const approvals = new Map<string, Extract<RunEvent, { type: 'approval' }>>()
@@ -10316,6 +10317,8 @@ export function createService(opts: ServeOptions) {
     loadedAgents: () => [...stores.keys()],
     /** An agent's threads kept as stubs now (tests). */
     stubbedThreads: (agent: string) => loadedStores.get(agent)?.stubbedThreads() ?? [],
+    /** An agent's threads whose history before their latest summary is stubs (tests). */
+    partlyStubbed: (agent: string) => [...(loadedStores.get(agent)?.partlyStubbed().keys() ?? [])],
     reconcileCompletions,
     listen: () => new Promise<http.Server>((resolve) => server.listen(opts.port, opts.host, () => {
       if (!opts.state) maybeProfileBoot(home(), log)

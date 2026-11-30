@@ -36,13 +36,13 @@ function fixture(perThread: Record<string, number>) {
       const at = new Date(T0 + n * 1000).toISOString()
       const msg = { thread, role: i % 2 ? 'assistant' : 'user', author: 'did:plc:owner', parts: [{ type: 'text', text: `${thread} says ${'x'.repeat(200)} #${i}` }], stopReason: i % 2 ? 'stop' : undefined, createdAt: at }
       const call = { thread, message: rkey, callId: `call-${rkey}`, index: 0, tool: 'bash', argumentsJson: JSON.stringify({ command: `echo ${i}` }), createdAt: at }
-      const result = { thread, call: `c${rkey}`, callId: `call-${rkey}`, tool: 'bash', output: `output ${i} ${'y'.repeat(300)}`, isError: false, startedAt: at, finishedAt: at }
+      const result = { thread, call: `${rkey}c`, callId: `call-${rkey}`, tool: 'bash', output: `output ${i} ${'y'.repeat(300)}`, isError: false, startedAt: at, finishedAt: at }
       put(NSID.message, rkey, msg)
-      put(NSID.toolCall, `c${rkey}`, call)
-      put(NSID.toolResult, `r${rkey}`, result)
+      put(NSID.toolCall, `${rkey}c`, call)
+      put(NSID.toolResult, `${rkey}r`, result)
       store.messages.push({ uri: `at://x/${NSID.message}/${rkey}`, cid: `cid-${rkey}`, rkey, value: structuredClone(msg) } as never)
-      store.calls.push({ uri: `at://x/${NSID.toolCall}/c${rkey}`, cid: `cid-c${rkey}`, rkey: `c${rkey}`, value: structuredClone(call) } as never)
-      store.results.push({ uri: `at://x/${NSID.toolResult}/r${rkey}`, cid: `cid-r${rkey}`, rkey: `r${rkey}`, value: structuredClone(result) } as never)
+      store.calls.push({ uri: `at://x/${NSID.toolCall}/${rkey}c`, cid: `cid-${rkey}c`, rkey: `${rkey}c`, value: structuredClone(call) } as never)
+      store.results.push({ uri: `at://x/${NSID.toolResult}/${rkey}r`, cid: `cid-${rkey}r`, rkey: `${rkey}r`, value: structuredClone(result) } as never)
     }
   }
   return { store, reads }
@@ -167,4 +167,48 @@ test('loading pages the history newest first and keeps quiet threads as stubs fr
     assert.ok(b.messages.filter((m) => m.value.thread === t).every((m) => m.value.parts.length === 1), t)
     assert.ok(b.calls.filter((c) => c.value.thread === t).every((c) => c.value.argumentsJson.startsWith('{')), t)
   }
+})
+
+test('a thread in use keeps only its history before the latest summary as stubs; a turn reads back only the tail', async () => {
+  const { store, reads } = fixture({ long: 10 })
+  const msgs = store.messages.filter((m) => m.value.thread === 'long')
+  const cut = msgs[6].rkey
+  store.summaries.push({ uri: 'at://x/s/1', cid: 'c', rkey: '3s0001', value: { thread: 'long', firstKept: cut, summary: 'earlier: the long chat', messageCount: 6, tokensBefore: 1000, trigger: 'threshold', provider: 'p', model: 'm', createdAt: new Date(T0 + HOUR).toISOString() } } as never)
+  // In use (a turn a minute ago), but nobody has looked at its whole history.
+  store.touchThread('long', T0 + 2 * HOUR - 60_000)
+  assert.equal(store.stubIdle(HOUR, () => false, T0 + 2 * HOUR), 0, 'not quiet: nothing stubbed whole')
+  assert.deepEqual([...store.partlyStubbed()], [['long', cut]])
+  const parts = store.messages.filter((m) => m.value.thread === 'long').map((m) => m.value.parts.length)
+  assert.deepEqual(parts, [1, 1, 0, 0, 0, 0, 1, 1, 1, 1], 'before the cut: heads only; from it on: whole')
+  assert.ok(store.calls.filter((c) => c.value.thread === 'long').every((c) => (c.rkey < cut ? c.value.argumentsJson === '' : c.value.argumentsJson !== '')))
+  assert.ok(store.results.filter((r) => r.value.thread === 'long').every((r) => (r.value.call < cut ? r.value.output === '' : r.value.output !== '')))
+  // A turn compiles the summary and what follows it: no read needed.
+  const compiled = JSON.stringify(store.compileMessages('long'))
+  assert.match(compiled, /earlier: the long chat/)
+  assert.match(compiled, /long says x+ #9/)
+  await store.hydrateTail('long')
+  assert.equal(reads.get + reads.page, 0, 'the tail is in memory already')
+  // Quiet now: all stubbed. A turn brings back only the tail (from the cut on), not the history.
+  assert.equal(store.stubIdle(HOUR, () => false, Date.now() + 2 * HOUR), 1)
+  await store.hydrateTail('long')
+  assert.equal(store.isStubbed('long'), false)
+  assert.deepEqual([...store.partlyStubbed()], [['long', cut]])
+  assert.equal(reads.get, 12, 'four messages, their calls and results')
+  assert.match(JSON.stringify(store.compileMessages('long')), /long says x+ #6/)
+  // Scrollback reads all of it.
+  await store.hydrate('long')
+  assert.deepEqual([...store.partlyStubbed()], [])
+  assert.ok(store.messages.every((m) => m.value.parts.length === 1))
+})
+
+test('a turn refuses a thread whose cut is past its latest summary (history it would need is stubs)', () => {
+  const { store } = fixture({ t: 6 })
+  const msgs = store.messages
+  store.summaries.push({ uri: 'at://x/s/1', cid: 'c', rkey: '3s0001', value: { thread: 't', firstKept: msgs[4].rkey, summary: 's', messageCount: 4, tokensBefore: 1, trigger: 'threshold', provider: 'p', model: 'm', createdAt: new Date(T0).toISOString() } } as never)
+  store.touchThread('t', T0 + 2 * HOUR)
+  store.stubIdle(HOUR, () => false, T0 + 2 * HOUR)
+  assert.ok(store.compileMessages('t').length > 0)
+  // The summary is gone (deleted): compiling would need the stubbed history.
+  store.summaries.length = 0
+  assert.throws(() => store.compileMessages('t'), /hydrate\(\) first/)
 })
