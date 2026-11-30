@@ -114,15 +114,16 @@ export function osLabel(os?: string): string {
 
 const href = (name: string) => `/computers/${encodeURIComponent(name)}`
 
-/** Only what needs the owner: offline, never joined, or joined the old way. */
+/** Where the computer stands: online, offline, never joined, or joined the old way. Online gets a tag too, so the column reads the same either way. */
 function stateTag(c: ComputerRow): string {
   if (c.legacy) return tag('Join again', 'bad')
   if (!c.registered) return tag('Not joined')
-  return c.online ? '' : tag('Offline')
+  return c.online ? tag('Online', 'on') : tag('Offline')
 }
 
+/** When an offline computer was last seen (an online one says so in its tag). */
 function lastSeen(c: ComputerRow, zone: string): string {
-  if (c.online) return 'Online now'
+  if (c.online) return ''
   return c.lastSeenAt ? shortWhen(c.lastSeenAt, zone) : ''
 }
 

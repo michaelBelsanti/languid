@@ -4,8 +4,22 @@
 
 import { esc } from './web.ts'
 
+/**
+ * A run of short facts with a "·" between them that never hangs at a line end: each item carries its dot
+ * in front, and the dot that would start a line falls into a clipped gutter. An item too long for a line
+ * wraps under itself. Pages without KIT_CSS add DOTS_CSS to their own styles.
+ */
+export const DOTS_CSS =
+  '.k-dots{display:block;overflow:hidden;min-width:0}.k-dots>span{display:block;margin-left:-.9em}' +
+  '.k-dots>span>span{display:inline-block;box-sizing:border-box;max-width:100%;padding-left:.9em;text-indent:-.9em}' +
+  '.k-dots>span>span::before{content:"\\00b7";display:inline-block;width:.9em;text-indent:0;text-align:center;color:var(--muted)}'
+
+/** Items are HTML; empty ones are dropped. */
+export const dots = (items: string[]) => `<span class="k-dots"><span>${items.filter(Boolean).map((i) => `<span>${i}</span>`).join('')}</span></span>`
+
 export const KIT_CSS =
   '<style>' +
+  DOTS_CSS +
   // Head: the title, one line under it, and the page's own actions on the right.
   '.k-head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:var(--s-3) var(--s-5);margin:0 0 var(--s-6)}' +
   '.app-body>main .k-head h1{margin:0;font-size:var(--d-lg);line-height:1.1}.k-head p{margin:var(--s-2) 0 0;color:var(--muted);font-size:var(--t-md)}' +

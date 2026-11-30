@@ -93,7 +93,7 @@ Settings and app pages are lists to scan. Each fact gets a row; words go only wh
 - **Section.** A small uppercase label with an optional link or note at its right end. No intro paragraphs; one muted tip under the list if needed.
 - **List row.** Hairlines between rows, 56px tall: an initial or icon, a title, one muted line under it, meta on the right, then a chevron when the row opens something. The whole row is one link. Empty lists say so in one short line.
 - **Label/value list.** A 10rem muted label and its value; a value can hold a small inline form. Stacks on phones.
-- **Status tag.** A small pill with a shape: a filled dot for on, a ring for off, a cross in red text for broken. Never colour alone. Show a tag only when the state needs the owner; a healthy row needs none.
+- **Status tag.** A small pill with a shape: a filled dot for on, a ring for off, a cross in red text for broken. Never colour alone. Show a tag only when the state needs the owner; a healthy row needs none. The exception is a list whose rows are mostly about presence (Computers): there Online gets its own on tag, so online and offline rows line up.
 - **Next step.** One ink-outlined box with one line and its filled button, for the single thing the owner should do next (link an account, sign in).
 - **Option tiles.** Two ways to do one thing, side by side, each with a Comfortaa title, one line and its control. A lone option has no tile around it. Setup steps never sit in a bordered box (Cameron, 2026-11-26).
 - **Fold-away steps.** Setup that most people skip sits in a `<details>`, as numbered steps with a short form at the end.

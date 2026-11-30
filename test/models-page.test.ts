@@ -17,7 +17,7 @@ const base: ModelsView = {
 test('Model connections opens with what powers your agents, then one row and one status per connection', () => {
   const empty = modelsPage(base)
   assert.match(empty, /<h2>What your agents run on<\/h2>/)
-  assert.match(empty, /Inkling 2 Small, on your Languid credit · <span class="k-note">\$3\.20 of credit left/)
+  assert.ok(empty.includes('<span class="k-dots"><span><span>Inkling 2 Small, on your Languid credit</span><span><span class="k-note">$3.20 of credit left</span></span><span><a class="k-note" href="/billing">Billing</a></span></span></span>'))
   assert.match(empty, /None yet\. Connect one below/)
   assert.match(empty, /Off\. Add a search key below\./)
   // Setup folds away: no open forms on a fresh page.

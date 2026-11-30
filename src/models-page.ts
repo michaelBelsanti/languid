@@ -6,7 +6,7 @@
 import { ownServerSection } from './own-server-section.ts'
 import type { EndpointView } from './custom-endpoints.ts'
 import { type SearchSettingsView, webSearchSection } from './search-settings.ts'
-import { CHEVRON, KIT_CSS, kv, section, tag } from './ui-kit.ts'
+import { CHEVRON, dots, KIT_CSS, kv, section, tag } from './ui-kit.ts'
 import { esc } from './web.ts'
 
 export type PlanStatus = { status: 'disconnected' | 'pending' | 'connected' | 'expired' | 'error'; code?: string; url?: string }
@@ -147,9 +147,9 @@ function summary(v: ModelsView): string {
   if (v.claude.status === 'connected') own.push('Claude key')
   if (v.openrouter.status === 'connected') own.push('OpenRouter key')
   for (const e of v.servers) own.push(e.name)
-  const credit = s.creditLeft === undefined ? '' : ` · <span class="k-note">$${s.creditLeft.toFixed(2)} of credit left · <a href="/billing">Billing</a></span>`
+  const left = s.creditLeft === undefined ? [] : [`<span class="k-note">$${s.creditLeft.toFixed(2)} of credit left</span>`, '<a class="k-note" href="/billing">Billing</a>']
   const rows: [string, string][] = []
-  if (s.house) rows.push(['Included', `${esc(s.house)}, on your Languid credit${credit}`])
+  if (s.house) rows.push(['Included', dots([`${esc(s.house)}, on your Languid credit`, ...left])])
   rows.push(['Your connections', own.length ? esc(own.join(', ')) : '<span class="k-note">None yet. Connect one below to use other models.</span>'])
   rows.push(['Web search', s.search ? esc(s.search) : '<span class="k-note">Off. Add a search key below.</span>'])
   return `<div class="m-now">${kv(rows)}</div>` + `<p class="k-tip">Pick a model for each chat from the Model menu under the message box. Models from your connections are billed by whoever provides them and spend no Languid credit.</p>`

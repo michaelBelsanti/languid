@@ -98,7 +98,7 @@ test('owners see, assign and remove their computers in the browser', { skip: ski
   // The computer, online, working for the agent: a row on the list, and its own page with the agents.
   let html = await view()
   assert.match(html, /<a class="k-row" href="\/computers\/box"><span class="k-av" aria-hidden="true"><svg[^>]*>.*?<\/svg><\/span><span class="k-main"><span class="k-title">box<\/span>/)
-  assert.match(html, /Online now/)
+  assert.match(html, /<span class="k-tag on"><i aria-hidden="true"><\/i>Online<\/span>/)
   assert.doesNotMatch(html, /Offline/)
   const page = async () => (await fetch(`${url}/computers/box`, { headers: { cookie, accept: 'text/html' } })).text()
   assert.match(await page(), new RegExp(`name="agent" value="${entry.name}" checked`))

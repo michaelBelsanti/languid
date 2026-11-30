@@ -4,6 +4,7 @@
 // Messages from Languid live on Notifications (src/notifications-page.ts).
 
 import { CHANGE_CARD_CSS, changeEvidenceHtml } from './change-card.ts'
+import { dots, DOTS_CSS } from './ui-kit.ts'
 import { formFields, formHtml } from './mcp-elicit.ts'
 import { agentBase, argsHtml, callIntention, esc, ICON_NEEDS_YOU, lowerFirst, mcpSub, page, type Page } from './web.ts'
 
@@ -35,6 +36,7 @@ type Notice = { text: string; error?: boolean }
 const CSS =
   '<style>' +
   '.inbox{list-style:none;margin:var(--s-4) 0 0;padding:0;display:flex;flex-direction:column;gap:var(--s-4)}' +
+  DOTS_CSS +
   '.inbox .approval .where{margin:0 0 .45rem;font-size:var(--t-xs);color:var(--muted)}.inbox .approval .where a{color:inherit}' +
   '.inbox .approval .buttons form{margin:0}' +
   // Deny is quiet text beside Allow, as in the chat.
@@ -92,6 +94,9 @@ export function approvalsList(items: PendingApproval[], o: { action: string; now
   const form = (a: PendingApproval, act: 'allow' | 'always' | 'deny', inner: string, cls = '') =>
     `<form method="post" action="${esc(o.action)}">${(uris.get(a.uri) ?? [a.uri]).map((u) => hidden('request', u)).join('')}${hidden('agent', a.agent)}${hidden('action', act)}${o.back ? hidden('back', o.back) : ''}` +
     `<button${cls ? ` class="${cls}"` : ''}>${inner}</button></form>`
+  /** Agent and thread as one link; the dot inside it is held to both words so it never ends a line. */
+  const threadLink = (a: PendingApproval, href: string) => `<a href="${esc(href)}">${esc(a.agentName)}&nbsp;·&nbsp;${esc(a.threadTitle || 'Untitled thread')}</a>`
+  const whereLine = (items: string[], at: string) => `<p class="where">${dots([...items, `<time datetime="${esc(at)}">${esc(ago(at, o.now))}</time>`])}</p>`
   const serviceDisplay = (s: string) => (s === 'pds' ? 'your agent’s own account' : s.startsWith('did:web:') ? s.slice('did:web:'.length) : s)
   /** A server's question: its message (escaped, marked as the server's), then the form or the link. Answers go to /inbox. */
   const question = (a: PendingApproval) => {
@@ -120,7 +125,7 @@ export function approvalsList(items: PendingApproval[], o: { action: string; now
     }
     return (
       `<li><div class="approval"><p class="need">${ICON_NEEDS_YOU}Needs you</p>` +
-      `<p class="where"><a href="${esc(`${agentBase(a.agent)}?thread=${encodeURIComponent(a.thread)}`)}">${esc(a.agentName)} · ${esc(a.threadTitle || 'Untitled thread')}</a> · <time datetime="${esc(a.createdAt)}">${esc(ago(a.createdAt, o.now))}</time></p>` +
+      whereLine([threadLink(a, `${agentBase(a.agent)}?thread=${encodeURIComponent(a.thread)}`)], a.createdAt) +
       `<p class="q">${esc(server)} asks you, for ${esc(a.agentName)}’s call to ${esc(a.mcp?.tool ?? a.tool)}:</p>` +
       `<p class="said">${esc(e.message)}</p>` +
       body +
@@ -135,13 +140,13 @@ export function approvalsList(items: PendingApproval[], o: { action: string; now
     const base = agentBase(a.agent)
     const thread = `${base}?thread=${encodeURIComponent(a.thread)}`
     const where = a.machine
-      ? `${esc(a.agentName)} · <a href="${esc(`${base}/machines/${encodeURIComponent(a.machine.rkey)}`)}">${esc(a.machine.name || 'Machine')}</a> · <a href="${esc(thread)}">Open the run</a>`
-      : `<a href="${esc(thread)}">${esc(a.agentName)} · ${esc(a.threadTitle || 'Untitled thread')}</a>`
+      ? [esc(a.agentName), `<a href="${esc(`${base}/machines/${encodeURIComponent(a.machine.rkey)}`)}">${esc(a.machine.name || 'Machine')}</a>`, `<a href="${esc(thread)}">Open the run</a>`]
+      : [threadLink(a, thread)]
     const evidence = changeEvidenceHtml(a.tool, a.arguments, base)
     if (evidence) {
       return (
         `<li><div class="approval ccard"><p class="need">${ICON_NEEDS_YOU}Proposed change${many}</p>` +
-        `<p class="where">${where} · <time datetime="${esc(a.createdAt)}">${esc(ago(a.createdAt, o.now))}</time></p>` +
+        whereLine(where, a.createdAt) +
         evidence +
         `<div class="buttons">${form(a, 'allow', 'Apply change', 'yes')}${form(a, 'deny', 'Decline', 'no')}</div></div></li>`
       )
@@ -149,7 +154,7 @@ export function approvalsList(items: PendingApproval[], o: { action: string; now
     const always = a.always?.service ? form(a, 'always', `Always allow <code>${esc(serviceDisplay(a.always.service))}</code>`) : a.always?.mcp ? form(a, 'always', 'Always allow') : ''
     return (
       `<li><div class="approval"><p class="need">${ICON_NEEDS_YOU}Needs you${many}</p>` +
-      `<p class="where">${where} · <time datetime="${esc(a.createdAt)}">${esc(ago(a.createdAt, o.now))}</time></p>` +
+      whereLine(where, a.createdAt) +
       `<p class="q">${esc(a.agentName)} would like to ${intention ? esc(lowerFirst(intention)) : `run ${esc(a.tool)}`}</p>` +
       `<p class="sub">${a.mcp ? mcpSub(a.mcp) : `${esc(a.tool)}${a.computer ? ` on ${esc(a.computer)}` : ''}`}</p>` +
       argsHtml(a.tool, a.arguments) +
