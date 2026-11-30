@@ -98,6 +98,20 @@ export function clientForAgent(state: State, agent: string, env: NodeJS.ProcessE
   return new LanguidClient(url, token, agent)
 }
 
+/** The commands the chat header lists under the agent. */
+export const HEADER_COMMANDS: [string, string][] = [
+  ['/threads', 'switch conversations'],
+  ['/model', 'choose a model'],
+  ['/permissions', 'ask first, auto or allow all'],
+  ['/approvals', 'what runs without asking'],
+]
+
+/** Pads each command to the longest one plus two spaces, so a longer command can't run into its description. */
+export function commandColumns(rows: [string, string][]): [string, string][] {
+  const width = Math.max(...rows.map(([command]) => command.length)) + 2
+  return rows.map(([command, description]) => [command.padEnd(width), description])
+}
+
 export default function languid(pi: ExtensionAPI) {
   pi.registerFlag('languid', { description: 'Attach to a languid agent by name', type: 'string' })
   pi.registerFlag('computer', { description: 'languid: the computer the agent works on (a computer name)', type: 'string' })
@@ -304,13 +318,8 @@ export default function languid(pi: ExtensionAPI) {
           // Pi resets the title after session_start; reapply it when the header renders.
           const sessionName = pi.getSessionName()
           ctx.ui.setTitle(['languid', name, sessionName, path.basename(ctx.cwd)].filter(Boolean).join(' - '))
-          const commands = [
-            ['/threads', 'switch conversations'],
-            ['/model', 'choose a model'],
-            ['/permissions', 'ask first, auto or allow all'],
-            ['/approvals', 'what runs without asking'],
-          ].map(([command, description]) =>
-            theme.fg('text', command.padEnd(12)) + theme.fg('muted', description),
+          const commands = commandColumns(HEADER_COMMANDS).map(([command, description]) =>
+            theme.fg('text', command) + theme.fg('muted', description),
           ).join('\n')
           const hints = expanded ? [
             keyHint('app.interrupt', 'interrupt'),

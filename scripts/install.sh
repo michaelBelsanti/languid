@@ -4,6 +4,8 @@
 # Needs Node 22.18 or newer, curl and tar. No git, no pnpm: the code comes as a tarball, and
 # the pinned pnpm runs through npx. The code goes in ~/.languid/app, a `languid` command in
 # ~/.local/bin (as root: /opt/languid/app and /usr/local/bin). Running it again updates both.
+# LANGUID_APP_DIR and LANGUID_BIN_DIR move them; a custom LANGUID_BIN_DIR is never added to your
+# shell profile (it only prints the export line), so a test install can't take over `languid`.
 # Then, on a first install from a terminal, it signs you in (LANGUID_NO_LOGIN=1 skips that).
 #
 # With a join code it joins this computer instead of signing in, without asking:
@@ -175,27 +177,35 @@ if [ -z "$first" ]; then
   fi
 fi
 
-# Put ~/.local/bin on PATH for new shells, once.
+# Put ~/.local/bin on PATH for new shells, once. Only the default: a LANGUID_BIN_DIR the caller chose
+# (a test install, say) never goes in their shell profile, where it would shadow the real `languid`.
 BIN_Q=$(sh_quote "$BIN")
 case ":$PATH:" in
   *":$BIN:"*) onpath=yes ;;
   *)
     onpath=
-    case "${SHELL:-}" in
-      */zsh) rc="$HOME/.zshrc" ;;
-      */bash) [ "$(uname)" = Darwin ] && rc="$HOME/.bash_profile" || rc="$HOME/.bashrc" ;;
-      *) rc="$HOME/.profile" ;;
-    esac
-    line="export PATH=$BIN_Q:\"\$PATH\"  # languid"
-    if ! grep -qsF -- "$line" "$rc"; then
-      printf '\n%s\n' "$line" >> "$rc"
-      say "added $BIN to PATH in $rc"
+    if [ -n "${LANGUID_BIN_DIR:-}" ]; then
+      say "$BIN is not on PATH; to use it there, add this to your shell profile: export PATH=$BIN_Q:\"\$PATH\""
+    else
+      case "${SHELL:-}" in
+        */zsh) rc="$HOME/.zshrc" ;;
+        */bash) [ "$(uname)" = Darwin ] && rc="$HOME/.bash_profile" || rc="$HOME/.bashrc" ;;
+        *) rc="$HOME/.profile" ;;
+      esac
+      line="export PATH=$BIN_Q:\"\$PATH\"  # languid"
+      if ! grep -qsF -- "$line" "$rc"; then
+        printf '\n%s\n' "$line" >> "$rc"
+        say "added $BIN to PATH in $rc"
+      fi
     fi
     ;;
 esac
 
 newshell=
-[ -n "$onpath" ] || newshell="open a new terminal (or run: export PATH=$BIN_Q:\"\$PATH\"), then "
+if [ -z "$onpath" ]; then
+  if [ -n "${LANGUID_BIN_DIR:-}" ]; then newshell="run: export PATH=$BIN_Q:\"\$PATH\", then "
+  else newshell="open a new terminal (or run: export PATH=$BIN_Q:\"\$PATH\"), then "; fi
+fi
 if [ -n "$JOIN_CODE" ]; then
   # Join instead of signing in. --yes: this one-liner is the owner's go-ahead. The code goes in the
   # environment, never on a command line. stdin is the rest of this script when piped, so not theirs.

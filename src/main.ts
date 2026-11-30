@@ -766,6 +766,8 @@ async function chatCommand(args: string[]) {
   const pi = path.join(pkg, 'node_modules/.bin/pi')
   if (!fs.existsSync(pi)) throw new Error(`pi is not installed in ${pkg}; run pnpm install in ${ROOT}`)
   const childEnv: NodeJS.ProcessEnv = { ...process.env }
+  // Languid pins pi and has its own client update notice; pi's "run pi update" banner would point at the wrong updater.
+  childEnv.PI_SKIP_VERSION_CHECK ??= '1'
   if (asLogin) {
     childEnv.LANGUID_AS = asLogin.did
     childEnv.LANGUID_SERVER = asLogin.url

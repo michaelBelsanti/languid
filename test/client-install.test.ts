@@ -27,6 +27,8 @@ test('Unix installer verifies archives, records version, locks, and restores fai
     const env = { ...process.env, PATH: `${mocks}${path.delimiter}${path.dirname(process.execPath)}${path.delimiter}${process.env.PATH}`, HOME: home, LANGUID_APP_DIR: app, LANGUID_BIN_DIR: bin, LANGUID_NO_LOGIN: '1', FIXTURE_ARCHIVE: archive }
     const run = (extra = {}) => spawnSync('/bin/sh', [script], { env: { ...env, ...extra }, encoding: 'utf8' })
     const first = run(); assert.equal(first.status, 0, first.stderr)
+    // A custom LANGUID_BIN_DIR off PATH is printed, never written into the shell profile.
+    assert.match(first.stdout, /is not on PATH; .*export PATH=/); assert.ok(!['.zshrc', '.bashrc', '.bash_profile', '.profile'].some((f) => fs.existsSync(path.join(home, f))))
     const metadata = JSON.parse(fs.readFileSync(path.join(app, 'client-install.json'), 'utf8'))
     assert.equal(metadata.version, release.version); assert.equal(metadata.sha256, release.sha256); assert.equal(metadata.binDir, bin)
     assert.equal(spawnSync('/bin/sh', [path.join(bin, 'languid')], { encoding: 'utf8' }).stdout.trim(), 'fixture client')
@@ -37,6 +39,10 @@ test('Unix installer verifies archives, records version, locks, and restores fai
     fs.mkdirSync(app + '.install.lock'); const locked = run(); assert.notEqual(locked.status, 0); assert.match(locked.stderr, /another installer/); fs.rmdirSync(app + '.install.lock')
     const update = run(); assert.equal(update.status, 0, update.stderr); assert.ok(!fs.existsSync(path.join(app, 'keep')))
     assert.ok(!fs.existsSync(app + '.install.lock'))
+    // The default bin directory does go on PATH in the shell's rc file, once.
+    for (let i = 0; i < 2; i++) { const plain = run({ LANGUID_BIN_DIR: '', SHELL: '/bin/zsh' }); assert.equal(plain.status, 0, plain.stderr) }
+    assert.equal(fs.readFileSync(path.join(home, '.zshrc'), 'utf8').match(/# languid$/gm)?.length, 1)
+    assert.match(fs.readFileSync(path.join(home, '.zshrc'), 'utf8'), /\.local\/bin/)
   } finally { fs.rmSync(dir, { recursive: true, force: true }) }
 })
 test('Windows installer verifies before extraction and records the same installation fields', () => {

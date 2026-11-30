@@ -63,7 +63,7 @@ This opens a chat with your agent in [pi](https://pi.dev), a chat app that runs 
 
 | What you see | What to do |
 | --- | --- |
-| `languid: command not found` | Open a new terminal. The installer adds `~/.local/bin` to your PATH, which only new terminals see. |
+| `languid: command not found` | Open a new terminal. The installer adds `~/.local/bin` to your PATH, which only new terminals see. If you chose another directory with `LANGUID_BIN_DIR`, the installer leaves your shell profile alone and prints the `export PATH=…` line to add yourself. |
 | `needs Node 22.18 or newer` | Install a newer [Node](https://nodejs.org/en/download), then run the install command again. |
 | **This link timed out** in the browser | Go back to the terminal: it prints a new link and opens it. If you closed the terminal, run `@LOGIN@` again, or keep using Languid in the browser. |
 | You've been signed out | Sign-ins last 30 days. In the browser, sign in again at [languid.ai](/). In a terminal, run `@LOGIN@`. |
