@@ -56,7 +56,7 @@ export function describeCall(req: PolicyRequest): string {
   return `${verb} a ${what} record in ${req.repo === 'self' ? 'the private space' : 'the public repo'}`
 }
 
-function sandboxTool(m: Method, store: AgentStore, getPolicy: () => Policy, calls: NestedCall[], turn: Set<string> | undefined, signal: AbortSignal | undefined, callId: string | undefined, asked: { n: number }, approve?: ScriptApproval | null): CodemodeTool {
+function sandboxTool(m: Method, store: AgentStore, getPolicy: () => Policy, calls: NestedCall[], turn: Set<string> | undefined, signal: AbortSignal | undefined, callId: string | undefined, asked: Asked, approve?: ScriptApproval | null): CodemodeTool {
   const allowed = (req: PolicyRequest) => decide(getPolicy(), req).effect === 'allow'
   return {
     name: m.nsid,
@@ -97,7 +97,14 @@ function sandboxTool(m: Method, store: AgentStore, getPolicy: () => Policy, call
       if (effect === 'approve') {
         const shown = (await m.approval?.((args ?? {}) as Record<string, unknown>, store)) ?? { intention: describeCall(req), args }
         const n = ++asked.n
+        asked.waiting.add(m.nsid)
         const ok = await store.approveScriptCall(callId, n, m.nsid, shown.intention, shown.args, callSignal, approve)
+        // Still listed when the script stopped first, so its output can say the call didn't run.
+        if (!callSignal.aborted) asked.waiting.delete(m.nsid)
+        if (ok !== true && callSignal.aborted) {
+          finish('denied', `${reason}; the script stopped before the owner answered, so it didn't run`)
+          throw new Error('the script stopped before your owner answered')
+        }
         if (ok !== true) {
           const why = `${reason}; not approved: ${ok}`
           finish('denied', why)
@@ -132,12 +139,18 @@ export async function callMethod(store: AgentStore, nsid: string, args: unknown,
   if (!m) return { error: `no method ${nsid}`, calls: [] }
   const calls: NestedCall[] = []
   const getPolicy = policy ? () => policy : () => store.policy()
-  const tool = sandboxTool(m, store, getPolicy, calls, undefined, signal, callId, { n: 0 }, approve)
+  const tool = sandboxTool(m, store, getPolicy, calls, undefined, signal, callId, { n: 0, waiting: new Set() }, approve)
   try {
     return { value: await tool.execute(args as any, { signal: signal ?? new AbortController().signal } as any), calls }
   } catch (e: any) {
     return { error: String(e?.message ?? e), calls }
   }
+}
+
+/** A script's approval asks: how many, and the methods still waiting on the owner. */
+interface Asked {
+  n: number
+  waiting: Set<string>
 }
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s)
@@ -158,7 +171,7 @@ export interface ScriptOutcome {
 export async function runScript(store: AgentStore, code: unknown, signal?: AbortSignal, turn?: Set<string>, callId?: string, policy?: Policy, approve?: ScriptApproval | null): Promise<ScriptOutcome> {
   if (typeof code !== 'string' || !code.trim()) return { text: 'code is required: the body of an async JavaScript function', isError: true, calls: [] }
   const calls: NestedCall[] = []
-  const asked = { n: 0 }
+  const asked: Asked = { n: 0, waiting: new Set() }
   const initialPolicy = policy ?? store.policy()
   const getPolicy = policy ? () => policy : () => store.policy()
   const tools = visibleMethods(initialPolicy).map((m) => sandboxTool(m, store, getPolicy, calls, turn, signal, callId, asked, approve))
@@ -191,7 +204,15 @@ export async function runScript(store: AgentStore, code: unknown, signal?: Abort
     const r = await sandbox.execute(code, { signal })
     const parts = r.output.map((o) => (o.type === 'text' ? o.text : '[image]'))
     if (r.ok && r.value !== undefined) parts.push(JSON.stringify(r.value))
+    // Read before close() settles the waits: the methods whose approval was still open when it stopped.
+    const unanswered = [...asked.waiting]
     if (!r.ok) parts.push(`${r.error.kind} error: ${r.error.stack ?? r.error.message}`)
+    if (!r.ok && unanswered.length) {
+      parts.push(
+        `Your owner hadn't answered the approval for ${unanswered.join(', ')} when the script stopped, so ${unanswered.length > 1 ? 'those calls' : 'that call'} didn't run, nothing was created or changed by ${unanswered.length > 1 ? 'them' : 'it'}, and the question was withdrawn from their Inbox. ` +
+          "It's safe to make the call again later, which asks again; don't retry it in a loop. If your owner is away, tell them what you wanted to do instead.",
+      )
+    }
     let text = parts.join('\n')
     if (!text) text = '(no output: use text(value) or return a value)'
     if (text.length > MAX_SCRIPT_OUTPUT) {

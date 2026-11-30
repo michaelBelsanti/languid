@@ -418,6 +418,8 @@ const NO_ANSWER = 'the owner was asked, and there was no answer in time'
 /** "Not now" on a Machine suggestion card: the decision's reason, and what the agent hears. */
 const NOT_NOW = 'not now'
 const NOT_NOW_ANSWER = "your owner said not now. Don't suggest a Machine again in this thread"
+/** Why a script's question was withdrawn: the script stopped (its time limit, or the run was stopped) before the owner answered. */
+const SCRIPT_STOPPED = 'the script stopped before your owner answered'
 
 type NewRunEvent = RunEvent extends infer E ? (E extends RunEvent ? Omit<E, 'seq'> : never) : never
 
@@ -1806,9 +1808,9 @@ export function createService(opts: ServeOptions) {
       const service = always?.service ? ` Always allow there saves ${always.service.replace(/^did:web:/, '')}, and later runs make this call without asking.` : ''
       return `${open ? 'your owner was already asked' : 'your owner was asked'} in their Inbox, and a Machine run can't wait inside a script, so this call didn't run.${service} Don't retry it in this run.`
     }
-    const ask = (call: { callId: string; tool: string; argumentsJson: string; assignedComputer?: string }) =>
+    const ask = (call: { callId: string; tool: string; argumentsJson: string; assignedComputer?: string }, signal?: AbortSignal) =>
       new Promise<boolean | string>((resolve) => {
-        if (stopped) return resolve(false)
+        if (stopped || signal?.aborted) return resolve(false)
         // Asked already (before a restart, or by the run that came before): the owner's answer stands,
         // and an open question is waited on, not asked twice.
         const prior = priorRequest(h, call.callId)
@@ -1824,8 +1826,9 @@ export function createService(opts: ServeOptions) {
           }
           approvals.delete(call.callId)
           clearTimeout(timer)
+          signal?.removeEventListener('abort', withdraw)
           if (request) approvalWaiters.dropRun(request)
-          tally.note(approved ? 'approved' : reason === 'no answer in time' ? 'no_answer' : 'denied', call.tool)
+          tally.note(approved ? 'approved' : reason === 'no answer in time' || reason === SCRIPT_STOPPED ? 'no_answer' : 'denied', call.tool)
           push({ type: 'decision', id: call.callId, approved, ...(reason ? { reason } : {}) })
           const outcome = approved ? true : reason === 'no answer in time' ? NO_ANSWER : reason === NOT_NOW ? NOT_NOW_ANSWER : false
           // Take a model stream again before going on (queued behind the owner's other runs).
@@ -1843,6 +1846,10 @@ export function createService(opts: ServeOptions) {
         // Unref'd: a process on its way out (a restart) doesn't wait on a question; its record outlives it.
         const expires = approvalExpiry()
         const timer = expiryTimer(expires, () => answer(false, 'no answer in time'))
+        // A script that stops waiting (its time limit) can't make the call any more: withdraw the
+        // question, so the Inbox doesn't offer an Allow that would do nothing.
+        const withdraw = () => answer(false, SCRIPT_STOPPED)
+        signal?.addEventListener('abort', withdraw, { once: true })
         approvals.set(call.callId, answer)
         tally.note('asked', call.tool)
         const always = alwaysRuleFor(call.tool, call.argumentsJson, call.assignedComputer)
@@ -1911,22 +1918,22 @@ export function createService(opts: ServeOptions) {
       // The owner's rules for the computer decide first, even in a run with no one to ask: a deny
       // rule refuses the call whatever the run's mode, an allow rule runs it. The rest go by the
       // mode: asked about, all allowed (the chat's "allow all"), or denied.
-      approve: async (call: { callId: string; tool: string; argumentsJson: string; assignedComputer?: string }) => {
+      approve: async (call: { callId: string; tool: string; argumentsJson: string; assignedComputer?: string }, signal?: AbortSignal) => {
         // Sharing is only ever the owner's own yes to this question: never "allow all" or a rule.
-        if (call.tool === 'feedback_share') return approval === 'ask' || approval === 'auto' ? ask(call) : 'only your owner can agree to share, and this run cannot prompt for approval; they can share from your settings page'
+        if (call.tool === 'feedback_share') return approval === 'ask' || approval === 'auto' ? ask(call, signal) : 'only your owner can agree to share, and this run cannot prompt for approval; they can share from your settings page'
         // An MCP tool that asks (its mode decided before this, in the store): Auto never approves it.
-        if (h.mcp?.has(call.tool)) return approval === 'allow' ? true : approval === 'deny' ? NO_ONE_ASKED : ask(call)
+        if (h.mcp?.has(call.tool)) return approval === 'allow' ? true : approval === 'deny' ? NO_ONE_ASKED : ask(call, signal)
         const rule = h.decideCall(call)
         if (rule.effect === 'deny') return `not allowed: ${rule.reason} (the owner's rules)`
         // The owner's standing allow rules are for their own chats: a run an app or an MCP client
         // started goes by its mode (asking, or refusing when there's no one to ask).
         if (rule.effect === 'allow' && standingRules) return true
         if (approval === 'allow') return true
-        if (approval === 'auto') return (await autoReview(call)) ? true : o.machine && scriptAsk(call.callId) ? askLater(call) : ask(call)
+        if (approval === 'auto') return (await autoReview(call)) ? true : o.machine && scriptAsk(call.callId) ? askLater(call) : ask(call, signal)
         // A Machine's script can't wait on the owner: its sandbox has a time limit and they may be away for hours.
         if (approval === 'ask' && o.machine && scriptAsk(call.callId)) return askLater(call)
         // Nobody said no: the client started the run with nobody to ask. Say so, rather than "the owner denied it".
-        return approval === 'ask' ? ask(call) : NO_ONE_ASKED
+        return approval === 'ask' ? ask(call, signal) : NO_ONE_ASKED
       },
     }
     const releaseThread = () => {

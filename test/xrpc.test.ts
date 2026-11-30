@@ -284,6 +284,17 @@ test('xrpc scripts read records and edit blocks under the agent policy', { skip:
   assert.deepEqual(asked.map((c) => c.callId), [`${xrpcCall.value.callId}.1`, `${xrpcCall.value.callId}.2`])
   assert.equal(asked[0].tool, 'com.atproto.repo.createRecord')
   assert.equal(JSON.parse(asked[0].argumentsJson).call_intention, 'create a com.example.ask record in the private space')
+  // A script that stops while its question is open (its time limit, here a stop) aborts the wait, so
+  // the question is withdrawn, and its output says the call didn't run and may be made again.
+  let withdrawn = false
+  fresh.hooks.approve = (_call, signal) => new Promise((resolve) => signal?.addEventListener('abort', () => ((withdrawn = true), resolve(false)), { once: true }))
+  const stop = new AbortController()
+  setTimeout(() => stop.abort(), 50)
+  const stopped = await runScript(fresh, `return await tools.com_atproto_repo_createRecord({ collection: 'com.example.ask', record: { n: 3 } })`, stop.signal, undefined, xrpcCall.value.callId)
+  assert.equal(stopped.isError, true)
+  assert.equal(withdrawn, true)
+  assert.match(stopped.text, /hadn't answered the approval for com\.atproto\.repo\.createRecord when the script stopped, so that call didn't run/)
+  assert.match(stopped.text, /safe to make the call again later/)
   delete fresh.hooks.approve
 
   // Agents created before the xrpc tool have the block_load hint in their prompt; loading updates it.

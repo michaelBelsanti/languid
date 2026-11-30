@@ -146,7 +146,8 @@ export interface StoreHooks {
   onToolResult?: (result: ToolResult) => void
   /** Called before running a non-read-only computer tool. Return false to deny. */
   /** Whether a call that changes a computer may run: true, or false or a reason it may not. */
-  approve?: (call: ToolCall) => Promise<boolean | string>
+  /** `signal` (a script's call): aborted when the script stops waiting, for example at its time limit; the question is withdrawn then. */
+  approve?: (call: ToolCall, signal?: AbortSignal) => Promise<boolean | string>
   /** A background job ended (exited, stopped, timed out or lost). */
   onJobEnd?: (job: ToolJob, id: string) => void
 }
@@ -1639,7 +1640,7 @@ export class AgentStore {
     const approve = rec && this.hooksFor(rec.value.thread).approve
     if (!rec || !approve) return unavailable
     const { placement: _p, assignedComputer: _c, cwd: _w, ...call } = rec.value
-    const ok = await approve({ ...call, callId: `${rec.value.callId}.${n}`, tool: method, argumentsJson })
+    const ok = await approve({ ...call, callId: `${rec.value.callId}.${n}`, tool: method, argumentsJson }, signal)
     return ok === true ? true : typeof ok === 'string' ? ok : 'the owner denied it'
   }
 
