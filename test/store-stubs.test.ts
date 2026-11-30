@@ -50,12 +50,14 @@ function fixture(perThread: Record<string, number>) {
 
 test('idle threads become stubs: bodies go, pointers stay; a busy or recently used thread keeps its bodies', () => {
   const { store } = fixture({ quiet: 4, busy: 4, used: 4 })
+  store.messages[1].value.blocks = [{ label: 'human', cid: 'bafy-block' }]
   store.touchThread('used', T0 + 2 * HOUR)
   const stubbed = store.stubIdle(HOUR, (t) => t === 'busy', T0 + 2 * HOUR)
   assert.equal(stubbed, 1)
   assert.deepEqual(store.stubbedThreads(), ['quiet'])
   const quiet = store.messages.filter((m) => m.value.thread === 'quiet')
   assert.ok(quiet.every((m) => m.value.role && m.value.createdAt && m.value.author), 'pointers kept')
+  assert.equal(quiet[1].value.blocks, undefined, 'the blocks each reply saw are dropped too')
   // The first message and first reply keep the start of their text (thread lists preview it); the rest keep none.
   assert.deepEqual(quiet.map((m) => m.value.parts.length), [1, 1, 0, 0])
   assert.equal(store.threadList().find((t) => t.rkey === 'quiet')?.preview, `quiet says ${'x'.repeat(200)}`.slice(0, 80))

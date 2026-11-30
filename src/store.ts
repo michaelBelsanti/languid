@@ -308,7 +308,9 @@ export function stubMessage(v: Message, head = false): Message {
       }
     }
   }
-  return { ...v, parts }
+  // `blocks` (each memory block's CID at the time) was 37 MB of the stubs on 2026-11-30; only a case saved from a reply reads it.
+  const { blocks: _b, ...rest } = v
+  return { ...rest, parts }
 }
 /** How much of a head message's text a stub keeps: its thread's first message and first reply, and a Machine run's reply (threadList's preview reads 4000). */
 const STUB_HEAD_CHARS = 4000
