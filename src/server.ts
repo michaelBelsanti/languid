@@ -138,7 +138,7 @@ import { issueAction } from './ops-issues.ts'
 import { indexAgent, WorkIndex } from './work-index.ts'
 import { blockChanges, suggestedMachine, extendsProblem, maintainerMachines, ERROR_TRIAGE_DAILY_RUNS, ERROR_TRIAGE_GOAL, ERROR_TRIAGE_TRIGGER, resolveMachine, type WatchedRecord, DEFAULT_DAILY_RUNS, JOB_REVIEW_GOAL, machineEdits, MEMORY_MACHINE, mayOf, machinePolicy, migrateLegacy, MAX_STEPS, NEVER_EXPIRES, opsStarterMachines, parked, permissionsFrom, runNote, runsToday, validateMachine, type MachineCardFields } from './machines.ts'
 import { machineUsage, USAGE_DAYS } from './usage.ts'
-import { chatKind, runKey, Runs, RunTally, runRecord, runTotals, withRunTally, type RunOutcome, type RunRecord } from './runs.ts'
+import { chatKind, RUN_TRIM_AFTER_MS, runKey, Runs, RunTally, trimRunEvents, runRecord, runTotals, withRunTally, type RunOutcome, type RunRecord } from './runs.ts'
 import { ThreadState } from './thread-state.ts'
 import { McpTaskWatch, type ParkedMcpTask } from './mcp-tasks.ts'
 import type { ElicitAction } from './mcp-elicit.ts'
@@ -378,6 +378,8 @@ interface Run {
   via?: string
   /** Queued messages the run ended without taking (stopped, failed): the chat puts them back in the composer. */
   unsent?: { id: string; text: string }[]
+  /** Its long event fields were shortened (trimRunEvents), RUN_TRIM_AFTER_MS after it finished. */
+  trimmed?: boolean
 }
 
 /**
@@ -1764,6 +1766,11 @@ export function createService(opts: ServeOptions) {
     run.via = typeof via === 'string' && via ? via : 'api'
     runs.start(run)
     runs.prune(MAX_RUNS_KEPT)
+    for (const r of runs.list()) {
+      if (r.trimmed || r.status === 'running' || !r.finishedAt || Date.now() - Date.parse(r.finishedAt) < RUN_TRIM_AFTER_MS) continue
+      trimRunEvents(r.events)
+      r.trimmed = true
+    }
     const push = (e: NewRunEvent) => run.events.push({ seq: run.events.length, ...e } as RunEvent)
     /** What this go of the run uses, for its ai.languid.run record (src/runs.ts). */
     const tally = new RunTally()
@@ -6795,6 +6802,7 @@ export function createService(opts: ServeOptions) {
             discord.forgetAgent(name)
             telegram.forgetAgent(name)
             stores.delete(name)
+            loadedStores.delete(name)
             storeSpaces.delete(name)
             telemetries.delete(name)
             wakeupRetry.delete(name)
@@ -7458,8 +7466,11 @@ export function createService(opts: ServeOptions) {
     if (hit && Date.now() - hit.at < 20_000) return hit.rows
     const rows = actor().then((a) => new SpaceRepo(a, space, repo).list()).then((rs) => rs.map((r) => ({ collection: r.collection, rkey: r.rkey, cid: r.cid, value: r.value })))
     rows.catch(() => spaceListings.delete(key))
-    spaceListings.set(key, { at: Date.now(), rows })
-    if (spaceListings.size > 200) spaceListings.delete(spaceListings.keys().next().value!)
+    const entry = { at: Date.now(), rows }
+    spaceListings.set(key, entry)
+    // Each entry is a whole space's records: let it go when it goes stale, not when 20 newer keys push it out.
+    setTimeout(() => spaceListings.get(key) === entry && spaceListings.delete(key), 20_000).unref()
+    if (spaceListings.size > 20) spaceListings.delete(spaceListings.keys().next().value!)
     return rows
   }
 
@@ -7902,6 +7913,7 @@ export function createService(opts: ServeOptions) {
             discord.forgetAgent(name)
             telegram.forgetAgent(name)
             stores.delete(name)
+            loadedStores.delete(name)
             storeSpaces.delete(name)
             telemetries.delete(name)
             wakeupRetry.delete(name)

@@ -280,8 +280,41 @@ export interface EvalHost {
   applyChange?(runKey: string): Promise<{ applied: string[]; run: string }>
 }
 
-/** How much image data (base64 characters) an agent keeps in memory. */
-const IMAGE_CACHE_CHARS = 48 * 1024 * 1024
+/**
+ * How much image data (base64 characters) the process keeps in memory, for all agents together. It
+ * was 48 MB per agent, and agents' stores live as long as the process, so agents with screenshots
+ * could hold hundreds of MB between them on the 1 GB host. 96 MB still holds two busy threads' images.
+ */
+export const IMAGE_CACHE_CHARS = 96 * 1024 * 1024
+
+/** Image bytes (base64) by space and blob CID, newest last; shared by every AgentStore (IMAGE_CACHE_CHARS). */
+const imageCache = new Map<string, string>()
+let imageCacheChars = 0
+
+/** Keep an image, then drop the oldest until the total fits (never the one just kept). */
+export function cacheImageData(key: string, base64: string, limit = IMAGE_CACHE_CHARS) {
+  const had = imageCache.get(key)
+  if (had !== undefined) {
+    imageCache.delete(key)
+    imageCacheChars -= had.length
+  }
+  imageCache.set(key, base64)
+  imageCacheChars += base64.length
+  for (const [k, v] of imageCache) {
+    if (imageCacheChars <= limit || k === key) break
+    imageCache.delete(k)
+    imageCacheChars -= v.length
+  }
+}
+
+export function cachedImageData(key: string): string | undefined {
+  return imageCache.get(key)
+}
+
+/** The cache's size, for tests and the control room. */
+export function imageCacheSize(): { images: number; chars: number } {
+  return { images: imageCache.size, chars: imageCacheChars }
+}
 const JOB_ID_RE = /^job_[0-9a-f]+$/
 const MAX_EARLY_ENDS = 200
 const EARLY_END_TTL_MS = 10 * 60_000
@@ -294,8 +327,6 @@ export class AgentStore {
   entry: AgentEntry
   session: Session
   repo: SpaceRepo
-  /** Image bytes (base64) by blob CID: the agent's PDS has them, this only saves fetching them for every model call. */
-  private imageCache = new Map<string, string>()
   hooks: StoreHooks
   /** Where send_message goes beyond the thread's own client. Set by the service. */
   messenger?: Messenger
@@ -2255,22 +2286,14 @@ export class AgentStore {
     return p.image?.ref?.$link ?? p.sha256
   }
 
+  /** Image bytes by blob CID: the agent's PDS has them, this only saves fetching them for every model call. */
   private cacheImage(cid: string, base64: string) {
-    this.imageCache.delete(cid)
-    this.imageCache.set(cid, base64)
-    // Keep the newest ones, up to IMAGE_CACHE_CHARS: a thread's images, not every image the agent was ever sent.
-    let total = 0
-    for (const v of this.imageCache.values()) total += v.length
-    for (const [k, v] of this.imageCache) {
-      if (total <= IMAGE_CACHE_CHARS || k === cid) break
-      this.imageCache.delete(k)
-      total -= v.length
-    }
+    cacheImageData(`${this.repo.space}|${cid}`, base64)
   }
 
   /** An image's bytes as base64 if they're at hand (fetched, or kept by the service), else undefined. */
   cachedImage(p: Extract<MessagePart, { type: 'image' }>): string | undefined {
-    if (p.image) return this.imageCache.get(p.image.ref.$link)
+    if (p.image) return cachedImageData(`${this.repo.space}|${p.image.ref.$link}`)
     return p.sha256 ? loadImage(p.sha256) : undefined
   }
 

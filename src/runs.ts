@@ -165,6 +165,29 @@ export function runTotals(runs: RunRecord[]) {
 // it, its approval mode) that are not part of what getRun returns. In memory only: a restart loses
 // them, and interruptRuns/pickUpRuns carry what has to go on.
 
+/** How long a finished run keeps its events whole: after that its thread's records hold the full text. */
+export const RUN_TRIM_AFTER_MS = 10 * 60_000
+/** The most characters a finished run's event field keeps once trimmed. */
+export const RUN_EVENT_CHARS = 2_000
+
+/**
+ * Shorten a finished run's tool outputs and arguments in place (its text, the reply, stays whole). The service
+ * keeps the last 200 runs in memory, and whole tool outputs in them came to tens of MB; anyone
+ * reading a run this old reads the thread instead. Returns the characters dropped.
+ */
+export function trimRunEvents(events: object[], max = RUN_EVENT_CHARS): number {
+  let dropped = 0
+  for (const e of events as Record<string, unknown>[]) {
+    for (const field of ['output', 'arguments']) {
+      const v = e[field]
+      if (typeof v !== 'string' || v.length <= max) continue
+      e[field] = `${v.slice(0, max)}… [${v.length - max} more characters, in the thread's records]`
+      dropped += v.length - max
+    }
+  }
+  return dropped
+}
+
 /** The key of an agent's thread: one active run per key. */
 export const runKey = (agent: string, thread: string) => `${agent}/${thread}`
 

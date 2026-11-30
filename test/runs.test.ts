@@ -2,7 +2,7 @@
 // tallies while it goes, the record it leaves, and how a page of them reads.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { currentRun, RUN_EVENTS, runKey, Runs, RunTally, runRecord, runTotals, withRunTally, type RunRecord } from '../src/runs.ts'
+import { currentRun, RUN_EVENT_CHARS, RUN_EVENTS, runKey, Runs, RunTally, runRecord, runTotals, trimRunEvents, withRunTally, type RunRecord } from '../src/runs.ts'
 import { activityPage, costText, duration, matches, parseFilter, startedBy, tokens } from '../src/activity-page.ts'
 import { usageTag } from '../src/usage.ts'
 
@@ -126,4 +126,20 @@ test('live runs: controls and the approvals waiting on the owner', async () => {
   runs.dropControls('r')
   assert.equal(runs.controls('r'), undefined)
   assert.equal(runs.approvalsWaiting('r'), 0)
+})
+
+test("a finished run's long tool outputs and arguments are trimmed; its text and short fields stay whole", () => {
+  const long = 'x'.repeat(5000)
+  const events = [
+    { seq: 0, type: 'text', text: long },
+    { seq: 1, type: 'tool_call', id: 'c', tool: 'bash', arguments: long },
+    { seq: 2, type: 'tool_result', id: 'c', tool: 'bash', output: long, isError: false },
+    { seq: 3, type: 'tool_result', id: 'd', tool: 'ls', output: 'short', isError: false },
+  ]
+  assert.equal(trimRunEvents(events, 100), 2 * 4900)
+  assert.equal(events[0].text, long)
+  assert.equal(events[1].arguments, `${'x'.repeat(100)}… [4900 more characters, in the thread's records]`)
+  assert.equal(events[2].output?.startsWith('x'.repeat(100) + '…'), true)
+  assert.equal(events[3].output, 'short')
+  assert.equal(trimRunEvents(events, RUN_EVENT_CHARS), 0)
 })
