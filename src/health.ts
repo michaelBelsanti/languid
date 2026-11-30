@@ -310,7 +310,9 @@ export class Health {
     let mem: MemorySample | undefined
     try {
       mem = this.opts.memory ? this.opts.memory() : memorySample()
-    } catch {}
+    } catch {
+      // No memory figures this minute.
+    }
     if (mem) Object.assign(m, mem)
     this.done.push(m)
     if (this.done.length > MINUTES) this.done.shift()
@@ -331,7 +333,9 @@ export class Health {
     for (const key of [...this.clients.keys()]) this.flushClient(key)
     try {
       this.opts.onMinute?.(m)
-    } catch {}
+    } catch {
+      // The marker is best effort.
+    }
   }
 
   /** Finished minutes, oldest first, and the one in progress. */
@@ -421,7 +425,9 @@ export class RunMarker {
     try {
       const v = JSON.parse(fs.readFileSync(this.file, 'utf8'))
       if (v && typeof v.startedAt === 'string') prior = v
-    } catch {}
+    } catch {
+      // None, or unreadable: nothing to report.
+    }
     const at = new Date(this.clock()).toISOString()
     this.state = { pid: process.pid, ...(version ? { version } : {}), startedAt: at, lastAt: at }
     this.write()
@@ -443,13 +449,17 @@ export class RunMarker {
     this.state = undefined
     try {
       fs.rmSync(this.file, { force: true })
-    } catch {}
+    } catch {
+      // Best effort.
+    }
   }
 
   private write() {
     try {
       fs.writeFileSync(this.file, JSON.stringify(this.state), { mode: 0o600 })
-    } catch {}
+    } catch {
+      // Best effort.
+    }
   }
 }
 
