@@ -63,6 +63,19 @@ test('a long thread is due once it has been quiet for the minutes after a finish
   assert.equal(idleCompactionDue(quiet(), s, at, 'a'), true)
 })
 
+test('parked calls given as a function are looked for only once the cheap checks pass', () => {
+  const s = idleSettings({}, true)
+  let asked = 0
+  const parked = (v: boolean) => () => (asked++, v)
+  assert.equal(idleCompactionDue(quiet({ parked: parked(false) }), s, at - 3 * 60_000), false, 'not quiet long enough')
+  assert.equal(idleCompactionDue(quiet({ parked: parked(false), last: { rkey: 'b', role: 'assistant', stopReason: 'toolUse', createdAt: '2026-11-19T12:00:00Z' } }), s, at), false)
+  assert.equal(idleCompactionDue(quiet({ parked: parked(false) }), s, at, 'b'), false, 'tried already')
+  assert.equal(asked, 0)
+  assert.equal(idleCompactionDue(quiet({ parked: parked(true) }), s, at), false)
+  assert.equal(idleCompactionDue(quiet({ parked: parked(false) }), s, at), true)
+  assert.equal(asked, 2)
+})
+
 test('a client on a smaller local model shrinks the window; it never grows it', () => {
   const model = { contextWindow: 200_000 } as any
   const own = compactionSettings({} as any, model)

@@ -254,8 +254,8 @@ export interface IdleThread {
   automated: boolean
   /** A turn is running in it. */
   running: boolean
-  /** Calls in it wait for the owner's answer. */
-  parked: boolean
+  /** Calls waiting on the owner; a function is asked only once the cheap checks pass (it sorts the thread). */
+  parked: boolean | (() => boolean)
   /** Its latest live message. */
   last?: { rkey: string; role: 'user' | 'assistant'; stopReason?: string; createdAt: string }
   /** When the model request behind the latest reply started (ms), if this process saw it; else the reply's createdAt counts. */
@@ -271,12 +271,13 @@ export interface IdleThread {
  * already attempted after, so one quiet stretch gets at most one try.
  */
 export function idleCompactionDue(t: IdleThread, s: IdleSettings, at = Date.now(), tried?: string): boolean {
-  if (!s.enabled || t.ephemeral || t.idleCompaction === false || t.automated || t.running || t.parked) return false
+  if (!s.enabled || t.ephemeral || t.idleCompaction === false || t.automated || t.running || t.parked === true) return false
   const last = t.last
   if (!last || last.role !== 'assistant' || last.stopReason !== 'stop') return false
   if (tried === last.rkey) return false
   if (at - (t.requestAt ?? Date.parse(last.createdAt)) < s.minutes * 60_000) return false
   if (t.summarizedAt && Date.parse(t.summarizedAt) >= Date.parse(last.createdAt)) return false
+  if (typeof t.parked === 'function' && t.parked()) return false
   return t.contextTokens >= s.minTokens
 }
 

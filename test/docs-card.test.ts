@@ -21,6 +21,8 @@ test('a card is a 1200×630 PNG, drawn once', async () => {
   assert.equal(png.readUInt32BE(16), 1200)
   assert.equal(png.readUInt32BE(20), 630)
   assert.equal(await docCard(doc, ORIGIN), png)
+  // resvg's musl check reads process.report; without the network section it doesn't block the loop on the host.
+  assert.equal((process.report as { excludeNetwork?: boolean }).excludeNetwork, true)
 })
 
 test("a docs page shares its own title, line and card", () => {

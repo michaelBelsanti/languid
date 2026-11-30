@@ -101,6 +101,9 @@ const cardSection = (p: DocPage) => (p.slug ? p.section : 'Docs')
 
 /** A page's link card, as PNG. */
 export async function docCard(doc: DocPage, origin: string): Promise<Buffer> {
+  // resvg's loader asks process.report whether libc is musl; on the host that report lists the network
+  // interfaces and blocked the event loop for 0.3-1s (stall profiles, 2026-11-28 to 30). It needs only the header.
+  if (process.report) (process.report as { excludeNetwork?: boolean }).excludeNetwork = true
   const { cardPng } = await import('./og-image.ts')
   return cardPng({ title: cardTitle(doc), section: cardSection(doc), description: doc.description, address: `${new URL(origin).host}${href(doc)}` })
 }

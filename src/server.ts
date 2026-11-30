@@ -997,13 +997,16 @@ export function createService(opts: ServeOptions) {
           const settings = idleSettings(h.config, hostedModel(h.entry.owner, model), h.compactionSettings(undefined, thread)?.threshold)
           if (!settings.enabled) continue
           const last = lastOf.get(thread)
+          let parked: boolean | undefined
           const candidate = {
             // A finished task is read, not continued: no idle summaries for it either.
             ephemeral: t.value.ephemeral || !!t.value.parent,
             idleCompaction: t.value.idleCompaction,
             automated: !!h.wakeupOf(thread),
             running: runs.busy(name, thread) || h.turnRunning(thread),
-            parked: h.parkedCalls(thread).length > 0,
+            // Asked only for a thread that passes the cheap checks: finding parked calls sorts the thread's
+            // messages, and this runs for every thread of every agent each sweep (stall profiles, 2026-11-30).
+            parked: () => (parked ??= h.parkedCalls(thread).length > 0),
             ...(last ? { last: { rkey: last.rkey, role: last.value.role, stopReason: last.value.stopReason, createdAt: last.value.createdAt } } : {}),
             requestAt: h.lastRequestAt(thread),
             summarizedAt: h.latestSummary(thread)?.value.createdAt,
