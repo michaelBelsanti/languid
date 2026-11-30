@@ -56,6 +56,7 @@ test('a handle comes from the name', () => {
 
 test('a job becomes the first message', () => {
   assert.equal(firstJobPrompt('plan'), FIRST_JOBS.plan.prompt)
+  assert.doesNotMatch(FIRST_JOBS.hello.prompt, /every|each (day|week|morning)|remind/i, 'a hello sets up no schedule')
   assert.equal(firstJobPrompt('other', '  Find me a recipe  '), 'Find me a recipe')
   assert.equal(firstJobPrompt('other', ' '), undefined)
   assert.ok(isFirstJob('habit') && !isFirstJob('write') && isFirstJob('other') && !isFirstJob('toString') && !isFirstJob(undefined))

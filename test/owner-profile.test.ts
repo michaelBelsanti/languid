@@ -117,6 +117,8 @@ test('Settings, About you shows the answers, what agents know, and a way to chan
 test('the answers steer Home and the first jobs', () => {
   assert.deepEqual(jobsFor('learn').slice(0, 2), ['learn', 'habit'])
   assert.equal(jobsFor().length, jobsFor('home').length)
+  // Just looking around starts with a hello, which sets up no schedule.
+  assert.equal(jobsFor('look')[0], 'hello')
   assert.equal(staticSuggestions({ name: 'Basil', goal: 'biz' })[1].machine!.name, 'Weekly progress check')
   assert.equal(staticSuggestions({ name: 'Basil', goal: 'home' })[1].machine!.weekday, 0)
   assert.equal(staticSuggestions({ name: 'Basil', goal: 'job' })[1].text, 'Every weekday morning, brief me on my day')

@@ -2588,6 +2588,13 @@ export const FIRST_JOBS = {
     icon: '<rect x="3.5" y="4.5" width="17" height="11.5" rx="2"/><path d="M9 20h6M12 16v4"/>',
     prompt: "Help me with my computer. Walk me through connecting it, then ask what needs doing, like tidying files, freeing up space or fixing something that's broken.",
   },
+  // For someone just looking around: no schedule to set up, just a first conversation.
+  hello: {
+    title: 'Just say hello',
+    line: 'Meet your agent and see what they can do.',
+    icon: '<path d="M5 5.5h14a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5h-8l-4.5 3.5v-3.5H5A1.5 1.5 0 0 1 3.5 15V7A1.5 1.5 0 0 1 5 5.5z"/>',
+    prompt: "Hi! Introduce yourself in a few sentences. Tell me what you can do for me here, suggest three things we could try together right now, and ask me which one I'd like to start with.",
+  },
 } as const
 export type FirstJob = keyof typeof FIRST_JOBS | 'other'
 
@@ -2598,7 +2605,7 @@ export function jobsFor(goal?: AboutGoal): (keyof typeof FIRST_JOBS)[] {
     biz: ['plan', 'day', 'remind', 'computer', 'learn', 'habit'],
     home: ['plan', 'remind', 'habit', 'day', 'learn', 'computer'],
     learn: ['learn', 'habit', 'remind', 'plan', 'day', 'computer'],
-    look: ['day', 'remind', 'learn', 'plan', 'habit', 'computer'],
+    look: ['hello', 'day', 'remind', 'learn', 'plan', 'habit', 'computer'],
   }
   const all = Object.keys(FIRST_JOBS) as (keyof typeof FIRST_JOBS)[]
   const first = goal ? order[goal].filter((k) => all.includes(k)) : []
@@ -2652,6 +2659,8 @@ const WELCOME_STYLE = [
   '.wl-card input.nm{display:block;width:100%;height:auto;line-height:1.5;padding:.1em 0 .12em;overflow:visible;color:var(--fg);border:0;border-bottom:1.5px solid var(--fg);border-radius:0;background:none}',
   '.wl-card input.nm:focus{outline:none;border-bottom-style:dashed}',
   '.wl-card input.nm::placeholder{color:var(--faint);text-transform:none}',
+  // Phones: the card with the name box comes before Start, and the name fits the card.
+  '@media (max-width:52rem){.wl-name{display:flex;flex-direction:column;align-items:stretch;gap:0}.wl-name>div:not(.wl-card){display:contents}.wl-name .wl-card{order:1;margin-top:2rem;align-self:center}.wl-name .error,.wl-name .notice,.wl-name .wl-acts,.wl-name .wl-fine{order:2}.wl-card .nm{font-size:1.9rem}}',
   '.wl-handle{display:flex;align-items:baseline;flex-wrap:wrap;gap:0;margin:-.35rem 0 .2rem;font-size:.95rem;color:var(--muted)}',
   '.wl-card .wl-handle input{font:inherit;color:var(--fg);background:none;border:0;border-bottom:1px dashed transparent;border-radius:0;height:auto;line-height:1.5;padding:0;margin:0;min-width:4ch;max-width:100%;flex:none}',
   '.wl-card .wl-handle input:hover{border-bottom-color:var(--line)}.wl-card .wl-handle input:focus{outline:none;border-bottom-color:var(--fg)}.wl-card .wl-handle input::placeholder{color:var(--faint)}',
@@ -2741,7 +2750,7 @@ export function welcomePage(v: {
       `<div class="wl-acts"><button>Start</button></div>` +
       `<p class="wl-fine">Pick another model or connect a computer later, in settings.</p></div>` +
       card(
-        `<input class="nm" id="agent-name" name="name" aria-label="Your agent's name" placeholder="Your agent’s name" value="${esc(display)}" maxlength="64" autocomplete="off" spellcheck="false" required>` +
+        `<input class="nm" id="agent-name" name="name" aria-label="Your agent's name" placeholder="Type a name" value="${esc(display)}" maxlength="64" autocomplete="off" spellcheck="false" required>` +
           `<p class="wl-handle"><input id="agent-handle" name="handle" aria-label="Handle" placeholder="handle" value="${esc(handle)}" maxlength="31" autocomplete="off" autocapitalize="none" spellcheck="false"><span>${esc(v.domain ?? '')}</span></p>` +
           `<p class="wl-handle-status" aria-live="polite"></p>`,
       ) +
