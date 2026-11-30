@@ -2,6 +2,7 @@
 // alpha endpoints are not in a published @atproto/api yet.
 
 import { tracked, type RetryLedger } from '../client-retry.ts'
+import { timedPds } from '../request-timing.ts'
 
 export class XrpcError extends Error {
   status: number
@@ -38,7 +39,7 @@ export async function xrpc<T = any>(
   }
   const method = opts.method ?? (opts.body !== undefined ? 'POST' : 'GET')
   // Calls to the languid service count the tries it didn't answer (src/client-retry.ts); PDS calls pass no ledger.
-  const res = await tracked(
+  const res = await timedPds(() => tracked(
     opts.ledger,
     nsid,
     (retry) => {
@@ -47,7 +48,7 @@ export async function xrpc<T = any>(
       return fetch(url, { method, headers, signal: opts.signal, body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined })
     },
     (r) => r.status,
-  )
+  ))
   const text = await res.text()
   let data: any = {}
   if (text) {
@@ -112,11 +113,11 @@ export class Session {
   /** Upload raw bytes (com.atproto.repo.uploadBlob): the body is the bytes, not JSON. */
   async upload<T = any>(nsid: string, data: Uint8Array, contentType: string): Promise<T> {
     return this.authed(async (token) => {
-      const res = await fetch(new URL(`/xrpc/${nsid}`, this.service), {
+      const res = await timedPds(() => fetch(new URL(`/xrpc/${nsid}`, this.service), {
         method: 'POST',
         headers: { authorization: `Bearer ${token}`, 'content-type': contentType },
         body: data as BodyInit,
-      })
+      }))
       const out: any = await res.json().catch(() => ({}))
       if (!res.ok) throw new XrpcError(nsid, res.status, out.error, out.message)
       return out as T
@@ -126,7 +127,7 @@ export class Session {
   /** A query that answers with bytes (com.atproto.space.getBlob), and their content type. */
   async download(nsid: string, params: Record<string, string>): Promise<{ data: Buffer; contentType: string }> {
     return this.authed(async (token) => {
-      const res = await fetch(`${new URL(`/xrpc/${nsid}`, this.service)}?${new URLSearchParams(params)}`, { headers: { authorization: `Bearer ${token}` } })
+      const res = await timedPds(() => fetch(`${new URL(`/xrpc/${nsid}`, this.service)}?${new URLSearchParams(params)}`, { headers: { authorization: `Bearer ${token}` } }))
       if (!res.ok) {
         const err: any = await res.json().catch(() => ({}))
         throw new XrpcError(nsid, res.status, err.error, err.message)

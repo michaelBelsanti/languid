@@ -18,11 +18,25 @@ export function osOf(userAgent: string | undefined): HomeOs {
   return 'mac'
 }
 
+/** One hour formatter per zone: making one costs more than the rest of Home's greeting. Only real zones are kept. */
+const hourFormats = new Map<string, Intl.DateTimeFormat>()
+function hourFormat(zone: string): Intl.DateTimeFormat {
+  let f = hourFormats.get(zone)
+  if (!f) {
+    // Throws for a string that isn't a zone, so nothing is kept for it.
+    f = new Intl.DateTimeFormat('en-US', { hour: 'numeric', hourCycle: 'h23', timeZone: zone })
+    // Zones match in any case, so spellings are many: start over past a few hundred.
+    if (hourFormats.size >= 500) hourFormats.clear()
+    hourFormats.set(zone, f)
+  }
+  return f
+}
+
 /** "Morning", "Afternoon" or "Evening" at `now` in `zone` (an IANA zone; UTC when it isn't one). */
 export function partOfDay(now: number, zone: string): 'Morning' | 'Afternoon' | 'Evening' {
   let hour = new Date(now).getUTCHours()
   try {
-    hour = Number(new Intl.DateTimeFormat('en-US', { hour: 'numeric', hourCycle: 'h23', timeZone: zone }).format(new Date(now)))
+    hour = Number(hourFormat(zone).format(new Date(now)))
   } catch {}
   return hour >= 4 && hour < 12 ? 'Morning' : hour >= 12 && hour < 18 ? 'Afternoon' : 'Evening'
 }

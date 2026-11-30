@@ -179,7 +179,9 @@ export function newsUnread(seen: string | undefined): boolean {
   return !(Number.isInteger(n) && n >= LATEST_NEWS)
 }
 
-const day = (d: string) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
+// One formatter: toLocaleDateString builds a new Intl.DateTimeFormat per call, which cost ~0.1 ms per entry.
+const DAY = new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
+const day = (d: string) => DAY.format(new Date(d + 'T12:00:00Z'))
 
 const CSS =
   '<style>' +
@@ -189,13 +191,11 @@ const CSS =
   '.app-body>main .news h2{margin:0 0 .35rem;font-size:1.15rem}.news h2 a{color:inherit}.news p{margin:0}' +
   '</style>'
 
+/** The list never changes while the service runs, so it is rendered once. */
+let list: string | undefined
+const newsList = () =>
+  (list ??= `<ol class="news">${NEWS.map((e) => `<li><time datetime="${esc(e.date)}">${esc(day(e.date))}</time><h2><a href="${esc(e.href)}"${e.href.startsWith('/docs') ? ' target="_blank" rel="noopener"' : ''}>${esc(e.title)}</a></h2><p>${esc(e.body)}</p></li>`).join('')}</ol>`)
+
 export function newsPage(): Page {
-  return page(
-    200,
-    'What’s new · Languid',
-    CSS +
-      `<h1>What’s new</h1>` +
-      `<ol class="news">${NEWS.map((e) => `<li><time datetime="${esc(e.date)}">${esc(day(e.date))}</time><h2><a href="${esc(e.href)}"${e.href.startsWith('/docs') ? ' target="_blank" rel="noopener"' : ''}>${esc(e.title)}</a></h2><p>${esc(e.body)}</p></li>`).join('')}</ol>`,
-    { path: NEWS_PATH, app: true, settings: true },
-  )
+  return page(200, 'What’s new · Languid', CSS + `<h1>What’s new</h1>` + newsList(), { path: NEWS_PATH, app: true, settings: true })
 }

@@ -179,13 +179,14 @@ export function budgetRefusal(state: StateView, did: string, model: { provider?:
  * each call's cost is added to what they've spent when it ends (also when it fails or is stopped).
  * Every call, on the owner's own key too, is added to their usage (usage.ts) under `agent`.
  */
-export function meteredModels(models: Models, did: string, readState: () => State, saveState: (s: State) => void, log: (msg: string) => void = () => {}, ownerFunded: (model: { provider: string }) => boolean = () => false, agent = ''): Models {
+export function meteredModels(models: Models, did: string, readState: () => State, saveState: (s: State) => void, log: (msg: string) => void = () => {}, ownerFunded: (model: { provider: string }) => boolean = () => false, agent = '', peek: () => StateView = readState): Models {
   const streamSimple: Models['streamSimple'] = (model, context, options) => {
     const ownKey = ownerFunded(model)
     // Our own GPUs (models.ts selfHostedInkling): already paid for, so free and never refused for budget.
     const flat = !ownKey && flatRate(model)
     if (!ownKey && !flat) {
-      const refusal = budgetRefusal(readState(), did, model as any)
+      // A read-only check on every call: the shared view (peekState), not a decrypted copy.
+      const refusal = budgetRefusal(peek(), did, model as any)
       if (refusal) throw new BudgetError(refusal)
     }
     // What the call is for (run, Machine, source), as it is now: the result arrives later.

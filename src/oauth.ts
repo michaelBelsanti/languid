@@ -23,6 +23,7 @@ import path from 'node:path'
 import { NodeOAuthClient, type NodeSavedSession, type NodeSavedState } from '@atproto/oauth-client-node'
 import { XrpcError, type PdsCall } from './atproto/xrpc.ts'
 import { NSID } from './records.ts'
+import { timedPds } from './request-timing.ts'
 import { esc, notInvitedPage, sentence, simplePage, terminalConfirmPage, terminalHandlePage, type Page } from './web.ts'
 
 export type { Page }
@@ -236,10 +237,10 @@ export function atprotoProtocol(opts: { origin: string; loopback: boolean; dir: 
       return async (nsid, opts = {}) => {
         const query = new URLSearchParams()
         for (const [k, v] of Object.entries(opts.params ?? {})) if (v !== undefined && v !== null) query.set(k, String(v))
-        const res = await session.fetchHandler(`/xrpc/${nsid}${query.size ? `?${query}` : ''}`, {
+        const res = await timedPds(() => session.fetchHandler(`/xrpc/${nsid}${query.size ? `?${query}` : ''}`, {
           method: opts.body !== undefined ? 'POST' : 'GET',
           ...(opts.body !== undefined ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(opts.body) } : {}),
-        })
+        }))
         const text = await res.text()
         let data: any = {}
         try {

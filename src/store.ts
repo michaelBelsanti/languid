@@ -328,6 +328,20 @@ export function imageCacheSize(): { images: number; chars: number } {
 }
 const JOB_ID_RE = /^job_[0-9a-f]+$/
 const MAX_EARLY_ENDS = 200
+/** How much of a thread's first message threadList tidies for its 80-character preview. */
+const PREVIEW_SCAN = 4000
+/** A thread's preview from its first message, worked out once per message value (every sidebar lists them). */
+const previews = new WeakMap<Message, { preview: string; pasted: boolean }>()
+function previewOf(m: Message, text: string) {
+  let got = previews.get(m)
+  if (!got) {
+    // The preview is 80 characters: tidying the first few thousand is plenty, however long the message.
+    const preview = stripTempPaths(text.slice(0, PREVIEW_SCAN)).slice(0, 80)
+    got = { preview, pasted: !preview && (hasTempPath(text) || m.parts.some((p) => p.type === 'image')) }
+    previews.set(m, got)
+  }
+  return got
+}
 const EARLY_END_TTL_MS = 10 * 60_000
 const MAX_JOB_COMMAND_CHARS = 4_000
 const MAX_JOB_LOG_PATH_CHARS = 1_024
@@ -1187,15 +1201,20 @@ export class AgentStore {
         .map((p) => p.text)
         .join(' ')
     const automated = o.runs ? undefined : new Set(this.recordsOf<Wakeup>(NSID.wakeup).map((r) => r.value.thread))
+    // Every thread's messages in one pass, in order (filtering all messages per thread was threads × messages).
+    const byThread = new Map<string, Rec<Message>[]>()
+    for (const m of this.messages) {
+      const list = byThread.get(m.value.thread)
+      if (list) list.push(m)
+      else byThread.set(m.value.thread, [m])
+    }
     return this.threads
       // Task threads (tasks, one-offs) are kept, but lists leave them out.
       .filter((t) => !t.value.ephemeral && !t.value.parent && !automated?.has(t.rkey))
       .map((t) => {
-        const msgs = this.messages.filter((m) => m.value.thread === t.rkey)
+        const msgs = byThread.get(t.rkey) ?? []
         const first = msgs.find((m) => m.value.role === 'user')
-        const firstText = first ? raw(first) : ''
-        const preview = stripTempPaths(firstText).slice(0, 80)
-        const pasted = !preview && (hasTempPath(firstText) || !!first?.value.parts.some((p) => p.type === 'image'))
+        const { preview, pasted } = first ? previewOf(first.value, raw(first)) : { preview: '', pasted: false }
         // An auto-title written from a pasted image's path doesn't count as a name.
         const named = t.value.named === true && !(t.value.autoTitled && hasTempPath(t.value.title))
         return {

@@ -85,6 +85,7 @@ import { isMcpName, MAX_SERVERS as MAX_MCP_SERVERS, MCP_MODES, modeOf, slugFor, 
 import type { McpFetch, McpTool as RemoteTool } from './mcp-client.ts'
 import { LATEST_NEWS, NEWS_COOKIE, NEWS_PATH, newsPage, newsUnread } from './news-page.ts'
 import { recordUsage, runSource, withSource } from './usage.ts'
+import { requestMemo, serverTiming, timeRequest } from './request-timing.ts'
 import { applyStripeEvent, isActive, PLANS, stripeConfig, stripeWebhookSigner, subscriptionEventOwner, type BillingEntry } from './billing.ts'
 import { POLL_MS, RemoteSteps, spawnModalStepWorker, workerAuthorized } from './remote-steps.ts'
 import { INCLUDED_HOURS, ModalSandboxes, modalConfigured, SANDBOX_COMPUTER, type SandboxProvider } from './sandboxes.ts'
@@ -1164,7 +1165,7 @@ export function createService(opts: ServeOptions) {
           throw new XrpcHttpError(404, 'AgentNotFound', `no agent named "${agent}"`)
         }
         // Model calls are metered against the agent's owner (their budget, if they have one).
-        const models = meteredModels(await ownerModels(entry.owner ?? installOwner(state)), entry.owner ?? installOwner(state), readState, saveState, log, (m) => ownerFunded(entry.owner ?? installOwner(state), m), entry.name)
+        const models = meteredModels(await ownerModels(entry.owner ?? installOwner(state)), entry.owner ?? installOwner(state), readState, saveState, log, (m) => ownerFunded(entry.owner ?? installOwner(state), m), entry.name, reads.view)
         const st = new Harness(state, entry, await agentSession(state, entry), models)
         st.chatProof = chatProof(recoverySecret, entry.space, entry.agent.did)
         // Notes from Languid every agent carries, synced into the agent's space on load (records.ts).
@@ -4797,10 +4798,13 @@ export function createService(opts: ServeOptions) {
       }
       body = body.replace(APP_NAV, () => nav)
     }
-    const hdrs =
-      isHttps && !('strict-transport-security' in headers)
-        ? { ...headers, 'strict-transport-security': 'max-age=31536000; includeSubDomains' }
-        : headers
+    const timing = serverTiming()
+    const hdrs = {
+      ...headers,
+      ...(isHttps && !('strict-transport-security' in headers) ? { 'strict-transport-security': 'max-age=31536000; includeSubDomains' } : {}),
+      // How long the page took here and how many PDS calls it made (src/request-timing.ts), for the browser's network panel.
+      ...(timing ? { 'server-timing': timing } : {}),
+    }
     res.writeHead(p.status, hdrs)
     res.end(req.method === 'HEAD' ? undefined : body)
   }
@@ -4919,8 +4923,10 @@ export function createService(opts: ServeOptions) {
    * An agent on a model its owner can't run (a key removed, a model gone from the catalog) moves to
    * the default a new agent would get, so no page ever offers a dead model. Returns the models it checked.
    */
+  /** The models an owner can run, worked out once per page (Home asks once per agent; the chat twice). */
+  const availableOnce = (did: string) => requestMemo(`available:${did}`, async () => (await ownerModels(did)).getAvailable())
   async function keepRunnable(h: Harness, did: string) {
-    const available = await (await ownerModels(did)).getAvailable()
+    const available = await availableOnce(did)
     const runs = (provider: string, id: string) => available.some((m) => m.provider === provider && m.id === id)
     if (!runs(h.config.provider, h.config.model)) {
       const to = await defaultModelFor(did, reads.view())
@@ -5600,7 +5606,7 @@ export function createService(opts: ServeOptions) {
         const name = (query.get('name') ?? '').replace(/\s+/g, ' ').trim().slice(0, 64)
         const handle = handleFromName(query.get('handle') || name)
         const step = job && (job !== 'other' || task?.trim()) ? 'meet' : 'job'
-        const domain = step === 'meet' ? await handleDomain(state.pds).catch(() => '') : ''
+        const domain = step === 'meet' ? await ownerDomain().catch(() => '') : ''
         if (req.method === 'GET') {
           if (step === 'job') funnelStep('first-agent-form-opened', who.did, { when: until('first-agent') })
           else funnelStep('onboarding-step', who.did, { detail: `job: ${job}`, when: until('first-agent') })
@@ -5657,6 +5663,21 @@ export function createService(opts: ServeOptions) {
   /** A thread's messages as the chat page shows them, with each assistant turn's tool calls and results. */
   function chatItems(h: Harness, thread: string, viewer: string): { items: ChatItem[]; hidden: number } {
     const all: ChatItem[] = []
+    // This thread's calls by message, and their results by call: one pass over each, not one per message and call.
+    const mine = new Set<string>()
+    for (const m of h.messages) if (m.value.thread === thread && m.value.role !== 'user') mine.add(m.rkey)
+    const callsOf = new Map<string, Harness['calls']>()
+    for (const c of h.calls) {
+      if (!mine.has(c.value.message)) continue
+      const list = callsOf.get(c.value.message)
+      if (list) list.push(c)
+      else callsOf.set(c.value.message, [c])
+    }
+    const wanted = new Set<string>()
+    for (const list of callsOf.values()) for (const c of list) wanted.add(c.rkey)
+    const resultOf = new Map<string, Harness['results'][number]>()
+    // The first result for a call wins, as find() did.
+    for (const r of h.results) if (wanted.has(r.value.call) && !resultOf.has(r.value.call)) resultOf.set(r.value.call, r)
     for (const m of h.messages) {
       if (m.value.thread !== thread) continue
       const text = m.value.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n').trim()
@@ -5670,11 +5691,10 @@ export function createService(opts: ServeOptions) {
         all.push({ role: 'user', text, at: m.value.createdAt, ...(from ? { from } : {}), ...(images.length ? { images } : {}), ...(task ? { task } : {}) })
         continue
       }
-      const calls = h.calls
-        .filter((c) => c.value.message === m.rkey)
+      const calls = [...(callsOf.get(m.rkey) ?? [])]
         .sort((a, b) => a.value.index - b.value.index)
         .map((c) => {
-          const r = h.results.find((r) => r.value.call === c.rkey)
+          const r = resultOf.get(c.rkey)
           return {
             id: c.value.callId,
             tool: c.value.tool,
@@ -6973,8 +6993,8 @@ export function createService(opts: ServeOptions) {
       )
     }
 
-    await refreshRunners(h)
     const models = await keepRunnable(h, who.did)
+    // Lists the agent's computers from the PDS (a second refreshRunners here listed them twice).
     const computers = await agentComputers(who.did, name)
     const telemetry = await telemetryOf(name).then((t) => t.status()).catch((e: any) => {
       log(`${name}'s error reports unreadable: ${e?.message ?? e}`)
@@ -6991,7 +7011,7 @@ export function createService(opts: ServeOptions) {
         ...(reads.agent(name)?.displayName ? { displayName: reads.agent(name)!.displayName } : {}),
         handle: h.entry.agent.handle,
         ...(isOpsAgent(reads.view(), name) ? { opsAccount: true } : {}),
-        handleDomain: await handleDomain(reads.pds()).catch(() => h.entry.agent.handle.slice(h.entry.agent.handle.indexOf('.'))),
+        handleDomain: await ownerDomain().catch(() => h.entry.agent.handle.slice(h.entry.agent.handle.indexOf('.'))),
         did: h.entry.agent.did,
         ...(url.searchParams.get('tab') ? { tab: url.searchParams.get('tab')! } : {}),
         model: { provider: h.config.provider, id: h.config.model },
@@ -8023,7 +8043,9 @@ export function createService(opts: ServeOptions) {
   function currentAgent(names: string[], cookies: string | undefined): string | undefined {
     const remembered = cookie(cookies, AGENT_COOKIE)
     if (remembered && names.includes(remembered)) return remembered
-    return [...names].sort((a, b) => (loadedStores.get(b)?.threadList()[0]?.updatedAt ?? '').localeCompare(loadedStores.get(a)?.threadList()[0]?.updatedAt ?? ''))[0]
+    // Each agent's latest activity once, not twice per comparison.
+    const latest = new Map(names.map((n) => [n, loadedStores.get(n)?.threadList()[0]?.updatedAt ?? '']))
+    return [...names].sort((a, b) => latest.get(b)!.localeCompare(latest.get(a)!))[0]
   }
 
   /** /settings/tools: the current agent's Tools settings, so docs and messages can link one address for every owner. */
@@ -8292,7 +8314,7 @@ export function createService(opts: ServeOptions) {
 
   /** How the chat draws Machine cards and lines for an owner: their zone, the agent's model, and each model's name and cost of a typical run in credit. */
   async function machineCardContext(h: Harness, did: string, zone: string): Promise<MachineCardContext> {
-    const available = await (await ownerModels(did)).getAvailable()
+    const available = await availableOnce(did)
     return {
       zone,
       now: Date.now(),
@@ -10011,7 +10033,7 @@ export function createService(opts: ServeOptions) {
       res.end(JSON.stringify(body))
     }
     try {
-      await dispatch(req, res, send)
+      await timeRequest(() => dispatch(req, res, send), req.method === 'GET' || req.method === 'HEAD')
     } catch (e: any) {
       if (res.headersSent || res.destroyed) return
       if (e?.code === 'ERR_INVALID_URL') {
