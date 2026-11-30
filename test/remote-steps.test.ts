@@ -126,6 +126,16 @@ test('a model error from the worker comes back as a StepError carrying the faile
   }
 })
 
+test("a marked step for an owner's own server runs here, never on a worker", async () => {
+  let spawns = 0
+  const steps = new RemoteSteps({ spawn: async () => void spawns++, claimWaitMs: 30 })
+  const { models, local } = fakeModels()
+  const step = await advance({ thread: 't', latency: 'soon', model: { provider: 'custom-abc', id: 'm' }, context: { messages: [] }, options: { [REMOTE_OK]: true } }, [directLane(steps.wrap(models), 0)], 0)
+  assert.equal(step.message.content[0].text, 'local')
+  assert.equal(spawns, 0)
+  assert.equal(local[0][REMOTE_OK], undefined)
+})
+
 test('a step no worker claims runs in-process', async () => {
   let spawns = 0
   const steps = new RemoteSteps({ spawn: async () => void spawns++, claimWaitMs: 30 })

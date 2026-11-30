@@ -311,6 +311,10 @@ test('saving with an id changes that server: same provider id, key kept unless a
   await assert.rejects(endpoints.save('alice', { name: 'Gateway', baseUrl: srv.url, models: 'broken' }, rt, first.id), /no such model/)
   assert.deepEqual(endpoints.list('alice')[0].models.map((m) => m.id), ['b-model'])
   await assert.rejects(endpoints.save('alice', { name: 'X', baseUrl: srv.url, models: 'a' }, rt, 'gone'), /isn’t saved/)
+  // The saved key never follows the server to a new address.
+  const posts = srv.seen.length
+  await assert.rejects(endpoints.save('alice', { name: 'Gateway', baseUrl: srv.url.replace('127.0.0.1', 'localhost'), models: 'b-model' }, rt, first.id), /Paste the key again/)
+  assert.equal(srv.seen.length, posts, 'nothing was sent to the new address')
   assert.equal(endpoints.find('alice', 'gateway')?.id, first.id)
   assert.equal(endpoints.find('alice', first.provider)?.id, first.id)
 })

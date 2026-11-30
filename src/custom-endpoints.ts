@@ -245,10 +245,23 @@ export function errorText(status: number, body: string, key: string): string {
   return msg ? `${status}: ${msg}` : `${status}`
 }
 
+/** The response body as text, refusing it as soon as it passes `max` bytes rather than after buffering it all. */
 async function readCapped(res: Response, max = 1_000_000): Promise<string> {
-  const text = await res.text()
-  if (text.length > max) throw new Error('the server sent too much')
-  return text
+  if (!res.body) return ''
+  const reader = res.body.getReader()
+  const chunks: Uint8Array[] = []
+  let size = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    size += value.byteLength
+    if (size > max) {
+      await reader.cancel().catch(() => undefined)
+      throw new Error('the server sent too much')
+    }
+    chunks.push(value)
+  }
+  return Buffer.concat(chunks).toString('utf8')
 }
 
 /**
@@ -558,7 +571,10 @@ export class CustomEndpoints {
     if (!name) throw new EndpointError('Give the server a name, such as Home GPU.')
     if (name.length > 60) throw new EndpointError('Keep the name under 60 characters.')
     const baseUrl = normalizeBaseUrl(input.baseUrl, { allowLocal: this.allowLocal, selfOrigins: this.selfOrigins() })
-    const key = (input.key ?? '').trim() || (existing ? unseal(existing.key) : '')
+    const typedKey = (input.key ?? '').trim()
+    // The saved key goes only to the address it was saved for: a new address needs the key typed again.
+    if (existing && !typedKey && new URL(baseUrl).origin !== new URL(existing.baseUrl).origin) throw new EndpointError('Paste the key again when you change the server’s address.')
+    const key = typedKey || (existing ? unseal(existing.key) : '')
     if (!key) throw new EndpointError('Paste the server’s API key.')
     if (key.length > 2000 || /[\s\x00-\x1f\x7f]/.test(key)) throw new EndpointError('That key has spaces or line breaks in it. Paste only the key.')
     const auth: AuthStyle = input.auth === 'bearer' ? 'bearer' : 'x-api-key'

@@ -115,6 +115,13 @@ export class RemoteSteps {
         if (prop !== 'streamSimple' || typeof v !== 'function') return v
         return (model: Model<Api>, context: Context, options?: ModelsSimpleStreamOptions) => {
           if (!(options as Record<string, unknown> | undefined)?.[REMOTE_OK]) return v.call(target, model, context, options)
+          // An owner's own server (custom-endpoints.ts) is only ever called from the host, through its
+          // guarded fetch: a worker would call the owner's URL unchecked. The prefix is CUSTOM_PREFIX's.
+          if (model?.provider?.startsWith('custom-')) {
+            const { [REMOTE_OK]: _, ...rest } = options as Record<string, unknown>
+            this.stats.local++
+            return v.call(target, model, context, rest)
+          }
           if (this.now() < this.pausedUntil) {
             const { [REMOTE_OK]: _, ...rest } = options as Record<string, unknown>
             this.stats.local++
