@@ -819,14 +819,10 @@ export class AgentStore {
       this.calls = byRkey(of<ToolCall>(NSID.toolCall)).map((r) => ({ ...r, value: upgradeToolCall(r.value) }))
       this.results = byRkey(of<ToolResult>(NSID.toolResult)).map((r) => ({ ...r, value: upgradeToolResult(r.value) }))
     } else {
-      // Threads that recovery or an open question reads whole, whatever their age: chat intents (proofs
-      // over whole records) and approval requests nobody has answered yet.
-      const answered = new Set(of(NSID.toolApproval).map((r) => r.rkey))
-      const whole = new Set<string>([...of(NSID.chatIntent).map((r) => r.rkey), ...of<{ thread: string }>(NSID.approvalRequest).filter((r) => !answered.has(r.rkey)).map((r) => r.value.thread)])
-      const b = await this.loadBodies(quietMs, whole)
-      this.messages = byRkey(b.messages)
-      this.calls = byRkey(b.calls)
-      this.results = byRkey(b.results)
+      // Read below, once the approvals are known.
+      this.messages = []
+      this.calls = []
+      this.results = []
     }
     this.summaries = byRkey(of<Summary>(NSID.summary))
     this.jobs = new Map(of<ToolJob>(NSID.toolJob).map((r) => [r.rkey, { ...r, value: upgradeToolJob(r.value) }]))
@@ -840,6 +836,16 @@ export class AgentStore {
       this.otherRecords.set(r.collection, list)
     }
     await this.refreshApprovals().catch((e: unknown) => console.error(`${this.entry.name}: approvals not read: ${e instanceof Error ? e.message : String(e)}`))
+    if (quietMs !== undefined) {
+      // Threads that recovery or an open question reads whole, whatever their age: chat intents (proofs
+      // over whole records) and approval requests still open (answers live in the approvers' repos).
+      const whole = new Set<string>([...of(NSID.chatIntent).map((r) => r.rkey), ...this.approvalRequests().filter((r) => this.requestOpen(r)).map((r) => r.value.thread)])
+      const b = await this.loadBodies(quietMs, whole)
+      this.messages = byRkey(b.messages)
+      this.calls = byRkey(b.calls)
+      this.results = byRkey(b.results)
+      this.callsById = new Map(this.calls.map((c) => [c.value.callId, c]))
+    }
     await this.trustConfig()
     await this.migrateConfig()
     await this.migrateBlocks()
