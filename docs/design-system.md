@@ -53,6 +53,9 @@ Section labels, table heads and eyebrows: `--t-xs`, medium, uppercase, 0.08em tr
 - Chat: a 40rem column (`body.wide` 43rem with `--s-5` gutters) centered in the space right of the sidebar; the top bar has no hairline under it, only its paper background (Cameron, 2026-11-24). Turns are `--s-4` apart, with `--s-2` more where the speaker changes; paragraphs and lists `--s-3`. Reactions are `--control-sm` pills `--s-1` apart, `--s-2` under their reply, icons on the text edge. The composer's controls are `--control` tall inside `--s-1` of padding, `--s-3` above it and `--s-5` below. The box is a Field: a 1px `--muted` outline that turns ink while you type, no fill and no fade behind it (Cameron, 2026-11-27).
 - Radii: `--r-pill` (999px) for controls, badges and nav items; `--r-block` (12px) for code and diffs; `--r-panel` (18px) for the message box, menus and the owner's own messages.
 - Every button, input and select is `--control` (32px) or `--control-sm` (28px) tall, in `--t-sm`.
+- On a touch screen (`pointer:coarse`) a control smaller than that (a text button, a switch, a composer pill) keeps its look but gets a finger-sized hit area, from padding and an equal negative margin or an `::after` overlay (2026-11-30).
+- Phone pages never widen past the screen: a phone zooms the whole page out to fit. Long names in table cells truncate (`width:100%;max-width:0` on the cell) and code in running text breaks (`overflow-wrap:break-word`). `test/chat-mobile-layout.test.ts` checks `innerWidth` stays the device width.
+- A menu with a search box doesn't focus it on a touch screen, so the keyboard stays down until they tap it.
 - Strokes: `--hairline` (1px) for dividers and control edges; `--stroke` (1.5px) for icons, glyphs and focus rings.
 
 ## Components

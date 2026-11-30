@@ -126,7 +126,9 @@ const CSS =
   '.usage .empty{padding:var(--s-6) 0;color:var(--muted);border-top:var(--hairline) solid var(--hair)}' +
   '.usage .foot{margin-top:var(--s-6);font-size:var(--t-xs);color:var(--muted)}' +
   '@media (max-width:40rem){.usage .stats{grid-template-columns:1fr 1fr}.usage .stat:nth-child(3){padding-left:0;border-left:0}.usage .stat:nth-child(n+3){border-top:var(--hairline) solid var(--hair)}' +
-  '.usage .hide-sm{display:none}.usage td.name{width:auto}.usage .model{max-width:8rem}}' +
+  '.usage .hide-sm{display:none}.usage .model{max-width:8rem}' +
+  // A long model or reason name truncates instead of widening the table past the screen.
+  '.usage td.name{width:100%;max-width:0;min-width:0}}' +
   '</style>'
 
 /** Dollars: cents when it's at least a cent, otherwise enough digits to show it isn't nothing. */

@@ -431,6 +431,8 @@ const SYSTEM = [
   ':is(.msg.user,form.composer .card,form.composer .menu){border-radius:var(--r-panel)}',
   ':is(.app-nav a.item,.threads a,.thread-panel .threads a,.docs-toc a,form.composer .opt,.md .code-copy,.cmd .copy){border-radius:var(--r-pill)}',
   ':not(pre)>code,.md code,article.docs :not(pre)>code{border-radius:6px}',
+  // A long URL or identifier in running text breaks rather than widening a phone's page.
+  ':is(p,li,dd,blockquote)>code{overflow-wrap:break-word}',
   // Nav and meta text.
   '.app-nav,.thread-panel,.docs-toc{font-size:var(--t-sm)}',
   ':is(.thread-panel .threads time,.tb-sub,.chat-meta,details.tool .tool-name,details.calls>summary .count,.thread-panel .more,.empty .facts){font-size:var(--t-xs)}',
@@ -1148,7 +1150,9 @@ const STYLE = [
     '@media(prefers-reduced-motion:reduce){@view-transition{navigation:none}}',
   // Touch screens: iOS zooms the page into any field under 16px, so fields are at least that; header links get a finger-sized height.
   '@media(pointer:coarse){input:not([type=checkbox],[type=radio],[type=range],[type=file],[type=hidden]),select,textarea{font-size:max(1rem,1em)!important}' +
-    ':is(body.landing,body.docs) header nav a{display:inline-flex;align-items:center;min-height:2.75rem}.docs-pages>summary{padding:.6rem 0;margin:-.6rem 0}}',
+    ':is(body.landing,body.docs) header nav a{display:inline-flex;align-items:center;min-height:2.75rem}.docs-pages>summary{padding:.6rem 0;margin:-.6rem 0}' +
+    // The composer's model and computer pills look the same but take a finger-sized tap (text buttons and switches: KIT_CSS).
+    'form.composer .ctx-btn{position:relative}form.composer .ctx-btn::after{content:"";position:absolute;inset:-.5rem 0 -.6rem}}',
   '@media(hover:none){.approval .buttons .yes::after,.approval .buttons [data-approve=no]::after{display:none}}',
 ].join('')
 
@@ -4260,8 +4264,11 @@ export const CHAT_JS = String.raw`(() => {
         search.value = ''
         for (const g of list.querySelectorAll('[data-expanded]')) g.removeAttribute('data-expanded')
         filter()
-        search.focus()
-      } else (options().find((o) => o.getAttribute('aria-selected') === 'true') || options()[0])?.focus()
+      }
+      // On a touch screen, focusing the search box would raise the keyboard over the list: focus the choice instead
+      // and let them tap the box to search.
+      if (search && !globalThis.matchMedia?.('(pointer:coarse)').matches) search.focus()
+      else (options().find((o) => o.getAttribute('aria-selected') === 'true') || options()[0])?.focus()
     }
     pill.addEventListener('click', () => (list.hidden ? open() : close(true)))
     // Safari (and some Chromium builds) don't focus a button on click: pressing one sends focus to

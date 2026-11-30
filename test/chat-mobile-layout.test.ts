@@ -3,6 +3,9 @@ import { test } from 'node:test'
 import { chromium } from 'playwright-core'
 import { HOME_STYLE, homeMain } from '../src/home-page.ts'
 import { machinesPage } from '../src/machines-page.ts'
+import { docAt, docsPage } from '../src/docs.ts'
+import { usagePage } from '../src/usage-page.ts'
+import { recordUsage, summarizeUsage } from '../src/usage.ts'
 import { APP_NAV, CHAT_JS, FONT_FILES, NAV_JS, NAV_NEST, agentNest, appNav, chatPage, page as renderPage, type ChatView } from '../src/web.ts'
 
 // Run with CHROME=/path/to/chromium node --test test/chat-mobile-layout.test.ts.
@@ -372,4 +375,34 @@ test('mobile app shell uses a single-row bar and slide-over drawer across Home a
   assert.equal(await page.locator('.app-nav').getByRole('link', { name: 'New thread', exact: true }).first().isVisible(), true)
   await page.locator('.app-nav .nav-close').tap()
   assert.equal(await page.locator('#nav-open').isChecked(), false)
+})
+
+test('Usage tables and docs inline code fit a phone without zooming the page out', { skip: !process.env.CHROME }, async (t) => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROME })
+  t.after(() => browser.close())
+  const state = {} as Parameters<typeof recordUsage>[0]
+  const at = new Date().toISOString()
+  recordUsage(state, 'did:x', { at, agent: 'scout', model: 'openrouter/nvidia/llama-3.3-nemotron-super-49b-v1.5-long-name', input: 1000, output: 100, cached: 0, cost: 0.03, charged: 0.0315 })
+  const pages: Record<string, string> = {
+    '/usage': String(usagePage({ range: 7, summary: summarizeUsage(state, 'did:x', 7), agentNames: {}, markupPct: 5 }).body).replace(APP_NAV, ''),
+    '/docs/api': String(docsPage(docAt('/docs/api')!.doc, 'https://languid.ai').body),
+  }
+  for (const [path, html] of Object.entries(pages)) {
+    for (const width of [360, 390]) {
+      const page = await browser.newPage({ viewport: { width, height: 800 }, isMobile: true, hasTouch: true })
+      await page.route('http://chat.test/**', async (route) => {
+        const p = new URL(route.request().url()).pathname
+        const font = FONT_FILES[p]
+        if (font) return route.fulfill({ contentType: font.type, body: font.data })
+        return p === path ? route.fulfill({ contentType: 'text/html', body: html }) : route.fulfill({ status: 404 })
+      })
+      await page.goto('http://chat.test' + path)
+      await page.evaluate(() => document.fonts.ready.then(() => undefined))
+      // A phone widens its layout viewport (zooming out) to fit anything wider than the screen.
+      const layout = await page.evaluate(() => ({ inner: innerWidth, doc: document.documentElement.scrollWidth }))
+      assert.equal(layout.inner, width, `${path} widened the layout viewport at ${width}px`)
+      assert.ok(layout.doc <= width, `${path} is ${layout.doc}px wide at ${width}px`)
+      await page.close()
+    }
+  }
 })

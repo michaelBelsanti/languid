@@ -184,6 +184,8 @@ const CSS =
   'nav.tabs a{flex:none;padding:.3rem .7rem;border-radius:var(--r-pill);color:var(--ink2);text-decoration:none;font-size:var(--t-sm);white-space:nowrap}' +
   'nav.tabs a:hover{background:var(--tint);color:var(--fg)}nav.tabs a[aria-current]{background:var(--tint2);color:var(--fg)}' +
   '.handle-domain{color:var(--muted)}' +
+  // On a phone the handle, its domain and Save share one row, as Display name's field and Save do.
+  '@media(max-width:47.99rem){.field>input[name=handle]{flex:1 1 6rem;min-width:0}}' +
   '.mcp-tools{list-style:none;padding:0;margin:.5rem 0}' +
   '.mcp-tools li{display:flex;flex-wrap:wrap;gap:var(--s-2) var(--s-3);align-items:center;justify-content:space-between;padding:var(--s-3) 0;border-bottom:var(--hairline) solid var(--hair);text-indent:0;padding-left:0}' +
   '.mcp-tools li::before{content:none}.mcp-tools li:last-child{border-bottom:none}' +

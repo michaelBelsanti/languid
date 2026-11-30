@@ -81,6 +81,8 @@ export const KIT_CSS =
   '.k-sw[aria-checked=true] .track{background:var(--fg)}.k-sw[aria-checked=true] .track::after{left:calc(100% - 1rem);background:var(--bg)}.k-sw[aria-checked=false] .lbl{color:var(--muted)}' +
   '.k-sw:focus-visible{outline:1.5px solid var(--fg);outline-offset:3px;border-radius:var(--r-pill)}' +
   '.k-danger{max-width:46rem;margin:var(--s-7) 0 0;padding-top:var(--s-4);border-top:var(--hairline) solid var(--hair)}.k-danger form{margin:0}' +
+  // On a touch screen, text buttons and switches look the same but take a finger-sized tap.
+  '@media(pointer:coarse){.app-body>main :is(button.k-quiet,button.k-sw){padding-block:.6rem;margin-block:-.6rem}}' +
   '</style>'
 
 export const CHEVRON = '<svg class="k-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10 7 5 5-5 5"/></svg>'
