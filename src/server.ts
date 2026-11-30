@@ -5488,7 +5488,7 @@ export function createService(opts: ServeOptions) {
 
   /**
    * The welcome page's Start: the agent waking up goes out at once, then the service makes the agent
-   * with its memory Machine, sends the first job as its first message, and ends the page by moving
+   * with its memory Machine, sends the first message (a hello unless an older link named a job), and ends the page by moving
    * the browser to that chat (or back to the form, with the reason).
    */
   async function firstAgentRequest(who: { did: string; handle: string }, form: URLSearchParams, job: FirstJob, res: http.ServerResponse) {
@@ -5834,28 +5834,19 @@ export function createService(opts: ServeOptions) {
           return res.end()
         }
       }
-      // No agent yet: only the welcome flow, full screen, to a first agent and its first chat.
+      // No agent yet: only the welcome page, full screen: name the agent, then straight into its first chat.
       if (!names.length) {
         const rawJob = query.get('job')
         const job = isFirstJob(rawJob) ? rawJob : undefined
         const task = job === 'other' ? (query.get('task') ?? '').slice(0, FIRST_TASK_MAX) : undefined
         const name = (query.get('name') ?? '').replace(/\s+/g, ' ').trim().slice(0, 64)
         const handle = handleFromName(query.get('handle') || name)
-        const step = job && (job !== 'other' || task?.trim()) ? 'meet' : 'job'
-        const domain = step === 'meet' ? await ownerDomain().catch(() => '') : ''
-        if (req.method === 'GET') {
-          if (step === 'job') funnelStep('first-agent-form-opened', who.did, { when: until('first-agent') })
-          else funnelStep('onboarding-step', who.did, { detail: `job: ${job}`, when: until('first-agent') })
-        }
+        const domain = await ownerDomain().catch(() => '')
+        if (req.method === 'GET') funnelStep('first-agent-form-opened', who.did, { when: until('first-agent') })
         const model = await defaultModelFor(who.did, state).catch(() => undefined)
         const label = model ? (await (await ownerModels(who.did)).getAvailable()).find((m) => m.provider === model.provider && m.id === model.model)?.name : undefined
-        const answers = aboutAnswers(await ownerProfileOf(who.did).catch(() => undefined))
-        const goal = answers?.goal
-        const coder = answers?.tech === 'full' || !!answers?.picks.includes('Engineering')
         return writePage(req, res, welcomePage({
-          step, name, handle, domain, suggestions: suggestedNames(state),
-          ...(goal ? { goal } : {}),
-          ...(coder ? { coder } : {}),
+          name, handle, domain, suggestions: suggestedNames(state),
           ...(job ? { job } : {}),
           ...(task ? { task } : {}),
           ...(label ? { model: label } : {}),

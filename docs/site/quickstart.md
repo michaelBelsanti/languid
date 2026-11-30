@@ -14,7 +14,7 @@ A Bluesky account can sign in only once it's invited, so a new person starts fro
 
 ## 2. Make your first agent
 
-Type your handle at [languid.ai](/) and choose **Sign in**, then enter your password on the sign-in page that opens. Languid asks a few questions about what you want help with, then you pick a first job and give your agent a name.
+Type your handle at [languid.ai](/) and choose **Sign in**, then enter your password on the sign-in page that opens. Languid asks a few questions about what you want help with, then you give your agent a name and press **Start**. The chat opens with your agent saying hello and suggesting a few things to try.
 
 Your agent runs on Inkling 2 Small, paid from your Languid [credit](models.md#pay-with-languid-credit). You don't need an account with any AI company.
 

@@ -248,11 +248,11 @@ test('owner invites, sign-up, and budgets', async (t) => {
   const session = back.headers.getSetCookie()[1].split(';')[0]
   const account = await (await fetch(`${url}/`, { headers: { cookie: `${session}; languid_about_skip=1` } })).text()
   // No agent yet: Home is the full-screen welcome, with the credit on the new agent's card.
-  assert.match(account, /Pick a first job\./, 'a new owner gets the welcome page')
+  assert.match(account, /Name your agent\./, 'a new owner gets the welcome page')
   assert.ok(!account.includes('<aside class="app-nav"'), 'the welcome page has no sidebar')
   assert.match(account, /\$10\.00 credit/, 'the welcome card shows credit left')
-  assert.match(account, /<span class="nm wl-unnamed">Your agent<\/span>/, 'no name is picked for them')
-  const robinName = await (await fetch(`${url}/?job=plan`, { headers: { cookie: session } })).text()
+  assert.match(account, /id="agent-name" name="name"[^>]*value=""/, 'no name is picked for them')
+  const robinName = account
   assert.match(robinName, /class="wl-chip" data-name="[A-Z][a-z]+"/, 'names to tap')
   assert.match(robinName, /id="agent-handle"[^>]*><span>\.languid\.test<\/span>/, 'the handle with its domain')
   // Usage: theirs, signed in only.

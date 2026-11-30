@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 165, date: '2026-11-30', title: 'Straight to your first chat', body: 'Making your first agent no longer starts with picking a job. You name your agent, press Start, and the chat opens with your agent saying hello and suggesting a few things to try, from what you told Languid about yourself.', href: '/docs/quickstart' },
   { n: 164, date: '2026-11-30', title: 'Your answers are yours', body: 'When you allow or deny something your agent asked, Languid now saves your answer in your own account, and your agent goes by that record. Any app you use can answer by writing the same record. If answering says to sign in again, sign out and back in, and allow Languid to save your answers.', href: '/docs/approvals#answer-by-writing-a-record' },
   { n: 163, date: '2026-11-30', title: 'Lighter pages', body: 'Every page used to carry the same styles with it. Now your browser downloads them once and keeps them, so each page you open is about a fifth of the size it was and shows up sooner, most of all on a phone connection.', href: '/docs/agents#use-the-browser-chat' },
   { n: 162, date: '2026-11-30', title: 'Bigger buttons on a phone', body: 'On a phone or tablet, buttons, fields, menus and template choices are a little taller, so they’re easier to tap. On an agent’s Settings, General, Threads, Tools and the other sections are in one menu under the agent’s tabs instead of a second row that scrolls sideways.', href: '/agent/settings' },

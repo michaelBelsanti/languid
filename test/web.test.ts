@@ -305,15 +305,15 @@ test('landing page and web sign-in', async (t) => {
   const bobSession = b.back.headers.getSetCookie()[1].split(';')[0]
   const bobHome = await (await home(bobSession)).text()
   assert.match(bobHome, /<title>Welcome · Languid<\/title>/)
-  assert.match(bobHome, /Pick a first job\./)
+  assert.match(bobHome, /Name your agent\./)
+  assert.ok(!bobHome.includes('Pick a first job'), 'no job to pick')
   assert.ok(!bobHome.includes('<aside class="app-nav"'), 'the welcome page has no sidebar')
   assert.match(bobHome, /<form method="post" action="\/oauth\/web\/logout">/, 'a new owner can still sign out')
-  // Step one: no name picked yet. Step two: names to tap, an empty name, and the handle with the PDS's domain.
-  assert.match(bobHome, /<span class="nm wl-unnamed">Your agent<\/span>/)
-  const nameStep = await fetch(`${url}/?job=plan`, { headers: { cookie: bobSession } })
+  // One step: names to tap, an empty name, and the handle with the PDS's domain.
+  const nameStep = await fetch(`${url}/`, { headers: { cookie: bobSession } })
   assert.match(nameStep.headers.get('content-security-policy')!, /script-src 'self'; connect-src 'self'/)
   const nameHtml = await nameStep.text()
-  assert.match(nameHtml, /Your agent’s handle comes from the name, and you can change it\./)
+  assert.match(nameHtml, /name="job" value="hello"/)
   assert.ok((nameHtml.match(/class="wl-chip"/g) ?? []).length >= 3, 'suggested names')
   assert.doesNotMatch(nameHtml, /data-name="Scout"/, 'a taken name is not suggested')
   assert.match(nameHtml, /id="agent-name" name="name"[^>]*value=""/)
@@ -408,7 +408,7 @@ test('landing page and web sign-in', async (t) => {
   }
 
   // An expired browser session doesn't open them either.
-  assert.match(await (await home(bobSession)).text(), /Pick a first job\./, 'still signed in (Bob has no agent, so the welcome page)')
+  assert.match(await (await home(bobSession)).text(), /Name your agent\./, 'still signed in (Bob has no agent, so the welcome page)')
   // Bob's first agent: a handle that's taken comes back with a free one to try; then "Basil Bot" makes basil-bot, named as typed.
   const first = (body: Record<string, string>) =>
     fetch(`${url}/agents/new`, { method: 'POST', redirect: 'manual', headers: { cookie: bobSession, origin: url, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ job: 'plan', ...body }) })

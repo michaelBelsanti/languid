@@ -2568,8 +2568,9 @@ export const WELCOME_JS = String.raw`(() => {
 export const WELCOME_JS_HREF = `/welcome.js?v=${crypto.createHash('sha256').update(WELCOME_JS).digest('hex').slice(0, 10)}`
 
 /**
- * The first jobs a new owner picks from on the welcome page. The pick becomes their agent's first
- * message, sent for them, so the chat opens with the reply already arriving.
+ * First messages for a new owner's first agent, sent for them so the chat opens with the reply already
+ * arriving. The welcome page always sends `hello` (there's no job to pick since 2026-11-30); the others
+ * still work from older `/?job=` links.
  */
 export const FIRST_JOBS = {
   day: {
@@ -2620,30 +2621,11 @@ export const FIRST_JOBS = {
     title: 'Just say hello',
     line: 'Meet your agent and see what they can do.',
     icon: '<path d="M5 5.5h14a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5h-8l-4.5 3.5v-3.5H5A1.5 1.5 0 0 1 3.5 15V7A1.5 1.5 0 0 1 5 5.5z"/>',
-    prompt: "Hi! Introduce yourself in a few sentences. Tell me what you can do for me here, suggest three things we could try together right now, and ask me which one I'd like to start with.",
+    prompt: "Hi! Introduce yourself in a few sentences and tell me what you can do for me here. Using what you already know about me, suggest three things we could try together right now, and ask me which one I'd like to start with, or what's on my mind instead.",
   },
 } as const
 export type FirstJob = keyof typeof FIRST_JOBS | 'other'
 
-/**
- * The first jobs in the order that fits what they want help with (Getting to know you); every job, still. `coder` (they
- * write code, or work in engineering) puts Work on my repo first, after Just say hello for someone just looking around.
- * With no answers, Just say hello and Work on my repo come first.
- */
-export function jobsFor(goal?: AboutGoal, coder = false): (keyof typeof FIRST_JOBS)[] {
-  const order: Record<AboutGoal, (keyof typeof FIRST_JOBS)[]> = {
-    job: ['code', 'day', 'plan', 'computer', 'remind', 'learn', 'habit'],
-    biz: ['plan', 'code', 'day', 'remind', 'computer', 'learn', 'habit'],
-    home: ['plan', 'remind', 'habit', 'day', 'learn', 'computer'],
-    learn: ['learn', 'habit', 'remind', 'plan', 'day', 'computer'],
-    look: ['hello', 'code', 'day', 'remind', 'learn', 'plan', 'habit', 'computer'],
-  }
-  const all = Object.keys(FIRST_JOBS) as (keyof typeof FIRST_JOBS)[]
-  // No answers (they skipped the questions): a hello and the repo first, as for someone looking around.
-  let first = (goal ? order[goal] : order.look.slice(0, 2)).filter((k) => all.includes(k))
-  if (coder) first = [...(goal === 'look' || !goal ? (['hello'] as const) : []), 'code', ...first.filter((k) => k !== 'code' && k !== 'hello')]
-  return [...first, ...all.filter((k) => !first.includes(k))]
-}
 /** The longest "something else" a new owner can type as their first job. */
 export const FIRST_TASK_MAX = 500
 
@@ -2653,11 +2635,6 @@ export function firstJobPrompt(job: FirstJob, task?: string): string | undefined
   return FIRST_JOBS[job]?.prompt
 }
 export const isFirstJob = (v: unknown): v is FirstJob => v === 'other' || (typeof v === 'string' && Object.hasOwn(FIRST_JOBS, v))
-
-const WELCOME_ICON = (paths: string) =>
-  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`
-const WELCOME_BACK = WELCOME_ICON('<path d="M19 12H5M11 6l-6 6 6 6"/>')
-const WELCOME_PLUS = WELCOME_ICON('<path d="M12 5v14M5 12h14"/>')
 
 const WELCOME_STYLE = [
   'body.welcome{max-width:none;margin:0;padding:0;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column}',
@@ -2670,24 +2647,15 @@ const WELCOME_STYLE = [
   '@media (max-width:52rem){.wl-grid{grid-template-columns:minmax(0,1fr);gap:2.5rem}.wl{justify-content:flex-start;padding-top:2rem}}',
   `.wl h1{font-family:${DISPLAY};font-weight:400;font-size:clamp(2.1rem,4.6vw,3.2rem);line-height:1.08;letter-spacing:0;margin:0;text-wrap:balance}`,
   '.wl-eyebrow{display:inline-flex;align-items:center;gap:.4rem;color:var(--muted);font-size:.92rem;margin:0 0 .9rem;text-decoration:none}',
-  'a.wl-eyebrow:hover{color:var(--fg)}.wl-eyebrow svg{width:1rem;height:1rem}',
   '.wl-lede{color:var(--ink2);font-size:1.08rem;max-width:30rem;margin:1rem 0 0}',
   '.wl .error{margin:1.25rem 0 0;padding:.1rem 0 .1rem .8rem;color:var(--fg)}',
   '.wl .notice{margin:1.25rem 0 0;color:var(--muted)}',
-  // Step one: the jobs as pills.
-  '.wl-chips{display:flex;flex-wrap:wrap;gap:.6rem;margin-top:2rem}',
+  // Suggested names as pills.
   '.wl-chip{display:inline-flex;align-items:center;gap:.5rem;height:2.6rem;padding:0 1.1rem 0 .9rem;border:1px solid var(--line);border-radius:999px;color:var(--fg);text-decoration:none;font-size:.95rem;white-space:nowrap}',
   'a.wl-chip:hover,a.wl-chip:focus-visible{border-color:var(--fg);background:var(--tint);color:var(--fg)}',
-  '.wl-chip svg{width:1.15rem;height:1.15rem;flex:none}',
-  '.wl-else{border-style:dashed;color:var(--muted);margin:0;padding-right:.3rem;max-width:100%}.wl-else:focus-within{border-style:solid;border-color:var(--fg);color:var(--fg)}',
-  '.wl-else input{border:0;border-radius:0;padding:0;background:none;font:inherit;color:var(--fg);width:8.5rem;min-width:0;flex:1}.wl-else input:focus{outline:none}.wl-else input::placeholder{color:var(--muted)}',
-  '.wl-else:focus-within input{width:16rem}',
-  '.wl-else button{display:none;height:2rem;padding:0 .9rem;font-size:.85rem;background:var(--fg);color:var(--bg);border-color:var(--fg)}.wl-else button:hover{background:var(--fg);color:var(--bg);opacity:.86}',
-  '.wl-else:focus-within button,.wl-else input:not(:placeholder-shown)+button{display:inline-flex;align-items:center}',
   // The card: the agent as it takes shape.
   '.wl-card{border:1px solid var(--line);border-radius:var(--r-panel);padding:1.75rem;width:100%;max-width:23rem;justify-self:center}',
   '.wl-card .hd{display:flex;align-items:center;justify-content:space-between;gap:1rem}.wl-card .hd .logo{width:2.3rem;height:auto;top:0}.wl-card .st{color:var(--muted);font-size:.85rem}',
-  '.wl-card .wl-unnamed{color:var(--faint)}',
   `.wl-card .nm{display:block;font-family:${DISPLAY};font-size:2.3rem;line-height:1.3;margin:1rem 0 .9rem;overflow-wrap:anywhere}`,
   '.wl-card input.nm{display:block;width:100%;height:auto;line-height:1.5;padding:.1em 0 .12em;overflow:visible;color:var(--fg);border:0;border-bottom:1.5px solid var(--fg);border-radius:0;background:none}',
   '.wl-card input.nm:focus{outline:none;border-bottom-style:dashed}',
@@ -2702,7 +2670,7 @@ const WELCOME_STYLE = [
   `.wl-suggest .wl-chip{height:2.3rem;padding:0 1rem;font-family:${DISPLAY}}`,
   '.wl-card dl{margin:0;display:grid}.wl-card dl div{display:flex;justify-content:space-between;align-items:baseline;gap:1rem;border-top:1px solid var(--hair);padding:.65rem 0 0;margin-top:.65rem}',
   '.wl-card dt{color:var(--muted);font-size:.92rem;flex:none}.wl-card dd{margin:0;text-align:right;font-size:.92rem;min-width:0;overflow-wrap:anywhere}.wl-card dd.none{color:var(--faint)}',
-  // Step two: name and start.
+  // Start.
   '.wl-acts{display:flex;flex-wrap:wrap;align-items:center;gap:1rem 1.4rem;margin-top:2rem}',
   '.wl-acts button{background:var(--fg);color:var(--bg);border-color:var(--fg);padding:.6rem 1.5rem;font-size:1rem}.wl-acts button:hover{background:var(--fg);color:var(--bg);opacity:.86}',
   '.wl-fine{color:var(--faint);font-size:.88rem;margin:1.5rem 0 0}',
@@ -2714,12 +2682,11 @@ const WELCOME_STYLE = [
 ].join('')
 
 /**
- * What an owner with no agents sees at `/`: a full-screen flow to their first agent, with no sidebar.
- * Step one picks a first job; step two names the agent (one is ready) on a card beside the form and
- * starts it. Making the agent sends the job as its first message and opens the chat.
+ * What an owner with no agents sees at `/`: a full-screen page to their first agent, with no sidebar.
+ * They name the agent on a card beside the form and press Start, which makes the agent, sends a hello
+ * as its first message for them and opens the chat.
  */
 export function welcomePage(v: {
-  step: 'job' | 'meet'
   /** The name they typed (or tapped), if any. */
   name: string
   /** The handle label, from the name unless they edited it. */
@@ -2728,8 +2695,9 @@ export function welcomePage(v: {
   suggestions?: string[]
   /** The handle domain, such as `.languid.ai`. */
   domain?: string
+  /** The first message sent for them: a hello unless an older link named a job. */
   job?: FirstJob
-  /** What they typed under "Something else". */
+  /** What an older "Something else" link carried as the first message. */
   task?: string
   /** The model a new agent gets, by name, and the credit that pays for it. */
   model?: string
@@ -2737,63 +2705,40 @@ export function welcomePage(v: {
   error?: string
   /** A status line, like the last agent having just been deleted. */
   notice?: string
-  /** What they want help with first (Getting to know you): the jobs that fit it come first. */
-  goal?: AboutGoal
-  /** They write code or work in engineering (Getting to know you): Work on my repo comes first. */
-  coder?: boolean
 }): Page {
-  const meet = v.step === 'meet' && !!v.job && (v.job !== 'other' || !!v.task?.trim())
-  const dots = (on: number) => `<span class="wl-steps" aria-label="Step ${on} of 2"><i class="on"></i><i${on > 1 ? ' class="on"' : ''}></i></span>`
+  // There's no job to pick (Cameron, 2026-11-30: it made people choose too early): naming the agent is
+  // the only step, and Start opens the chat with the agent saying hello.
+  const job: FirstJob = v.job && (v.job !== 'other' || v.task?.trim()) ? v.job : 'hello'
   const top =
-    `<header class="wl-top"><a class="mark" href="/">${LOGO}<b>Languid</b></a>${dots(meet ? 2 : 1)}` +
+    `<header class="wl-top"><a class="mark" href="/">${LOGO}<b>Languid</b></a>` +
     `<form method="post" action="/oauth/web/logout"><button>Sign out</button></form></header>`
   const error = (v.notice ? `<p class="notice" role="status">${esc(v.notice)}</p>` : '') + (v.error ? `<p class="error" role="alert">${esc(v.error)}</p>` : '')
-  const jobLabel = !v.job ? '' : v.job === 'other' ? (v.task ?? '').trim() : FIRST_JOBS[v.job].title
-  const shortJob = jobLabel.length > 48 ? `${jobLabel.slice(0, 47)}…` : jobLabel
   const display = v.name.trim()
-  const card = (name: string) =>
-    `<div class="wl-card"><div class="hd">${LOGO}<span class="st">${meet ? 'Ready' : 'Waiting for a job'}</span></div>${name}<dl>` +
-    `<div><dt>First job</dt><dd${meet ? '' : ' class="none"'}>${meet ? esc(shortJob) : 'Pick one'}</dd></div>` +
+  const query = `/?${job === 'hello' ? '' : `job=${encodeURIComponent(job)}${job === 'other' ? `&task=${encodeURIComponent(v.task ?? '')}` : ''}&`}`
+  const chips = (v.suggestions ?? [])
+    .map((n) => `<a class="wl-chip" data-name="${esc(n)}" href="${esc(`${query}name=${encodeURIComponent(n)}`)}">${esc(n)}</a>`)
+    .join('')
+  const handle = v.handle ?? handleFromName(v.name)
+  const card =
+    `<div class="wl-card"><div class="hd">${LOGO}<span class="st">Ready</span></div>` +
+    `<input class="nm" id="agent-name" name="name" aria-label="Your agent's name" placeholder="Type a name" value="${esc(display)}" maxlength="64" autocomplete="off" spellcheck="false" required>` +
+    `<p class="wl-handle"><input id="agent-handle" name="handle" aria-label="Handle" placeholder="handle" value="${esc(handle)}" maxlength="31" autocomplete="off" autocapitalize="none" spellcheck="false"><span>${esc(v.domain ?? '')}</span></p>` +
+    `<p class="wl-handle-status" aria-live="polite"></p><dl>` +
     (v.model ? `<div><dt>Model</dt><dd>${esc(v.model)}</dd></div>` : '') +
     (v.credit !== undefined ? `<div><dt>Paid from</dt><dd>$${v.credit.toFixed(2)} credit</dd></div>` : '') +
     `<div><dt>Remembers</dt><dd>What matters after each chat</dd></div></dl></div>`
-  let main: string
-  if (!meet) {
-    const chips = jobsFor(v.goal, v.coder)
-      .map((k) => `<a class="wl-chip" href="/?job=${k}">${WELCOME_ICON(FIRST_JOBS[k].icon)}${esc(FIRST_JOBS[k].title)}</a>`)
-      .join('')
-    main =
-      `<main class="wl"><div class="wl-grid"><div><p class="wl-eyebrow">Your first agent</p><h1>Pick a first job.</h1>` +
-      `<p class="wl-lede">Your agent starts right away and learns the rest as you talk.</p>${error}` +
-      `<div class="wl-chips">${chips}<form class="wl-chip wl-else" method="get" action="/"><input type="hidden" name="job" value="other">${WELCOME_PLUS}` +
-      `<input name="task" aria-label="Something else" placeholder="Something else" maxlength="${FIRST_TASK_MAX}" autocomplete="off" value="${esc(v.task ?? '')}" required><button>Next</button></form></div></div>` +
-      card(`<span class="nm wl-unnamed">Your agent</span>`) +
-      `</div></main>`
-  } else {
-    const back = `/?job=${encodeURIComponent(v.job!)}${v.job === 'other' ? `&task=${encodeURIComponent(v.task ?? '')}` : ''}`
-    const chips = (v.suggestions ?? [])
-      .map((n) => `<a class="wl-chip" data-name="${esc(n)}" href="${esc(`${back}&name=${encodeURIComponent(n)}`)}">${esc(n)}</a>`)
-      .join('')
-    const handle = v.handle ?? handleFromName(v.name)
-    main =
-      `<main class="wl"><form method="post" action="/agents/new" class="wl-grid wl-name"><input type="hidden" name="job" value="${esc(v.job!)}">` +
-      (v.job === 'other' ? `<input type="hidden" name="task" value="${esc(v.task ?? '')}">` : '') +
-      `<div><a class="wl-eyebrow" href="/">${WELCOME_BACK}${esc(shortJob)}</a><h1>Name your agent.</h1>` +
-      `<p class="wl-lede">Pick a name or type your own on the card. Your agent’s handle comes from the name, and you can change it.</p>` +
-      (chips ? `<div class="wl-suggest" aria-label="Suggested names">${chips}</div>` : '') +
-      error +
-      `<div class="wl-acts"><button>Start</button></div>` +
-      `<p class="wl-fine">Pick another model or connect a computer later, in settings.</p></div>` +
-      card(
-        `<input class="nm" id="agent-name" name="name" aria-label="Your agent's name" placeholder="Type a name" value="${esc(display)}" maxlength="64" autocomplete="off" spellcheck="false" required>` +
-          `<p class="wl-handle"><input id="agent-handle" name="handle" aria-label="Handle" placeholder="handle" value="${esc(handle)}" maxlength="31" autocomplete="off" autocapitalize="none" spellcheck="false"><span>${esc(v.domain ?? '')}</span></p>` +
-          `<p class="wl-handle-status" aria-live="polite"></p>`,
-      ) +
-      `</form></main>`
-  }
-  // The name step runs /welcome.js (suggestions, the handle preview and its check); step one runs nothing.
-  const script = meet ? `<script src="${WELCOME_JS_HREF}" defer></script>` : ''
-  return { status: v.error ? 400 : 200, headers: headers("'self'", meet), body: welcomeHead() + top + main + script + '</html>' }
+  const main =
+    `<main class="wl"><form method="post" action="/agents/new" class="wl-grid wl-name"><input type="hidden" name="job" value="${esc(job)}">` +
+    (job === 'other' ? `<input type="hidden" name="task" value="${esc(v.task ?? '')}">` : '') +
+    `<div><p class="wl-eyebrow">Your first agent</p><h1>Name your agent.</h1>` +
+    `<p class="wl-lede">Pick a name or type your own on the card. Press Start and your agent says hello. You can change the handle under the name.</p>` +
+    (chips ? `<div class="wl-suggest" aria-label="Suggested names">${chips}</div>` : '') +
+    error +
+    `<div class="wl-acts"><button>Start</button></div>` +
+    `<p class="wl-fine">Pick another model or connect a computer later, in settings.</p></div>` +
+    card +
+    `</form></main>`
+  return { status: v.error ? 400 : 200, headers: headers("'self'", true), body: welcomeHead() + top + main + `<script src="${WELCOME_JS_HREF}" defer></script>` + '</html>' }
 }
 
 const welcomeHead = () =>

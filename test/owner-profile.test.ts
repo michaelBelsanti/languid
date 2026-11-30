@@ -9,7 +9,7 @@ import { Lexicons } from '@atproto/lexicon'
 import { decide, DEFAULT_POLICY, parsePolicy } from '../src/policy.ts'
 import { aboutAnswers, aboutSettled, ownerProfileMemory, ownerProfileSummary, parseOwnerProfile, withOwnerAnswers } from '../src/records.ts'
 import { staticSuggestions } from '../src/home-suggest.ts'
-import { aboutFlowPage, aboutStateFrom, aboutYouPage, jobsFor, signupPage } from '../src/web.ts'
+import { aboutFlowPage, aboutStateFrom, aboutYouPage, signupPage } from '../src/web.ts'
 
 const t = '2026-11-18T21:00:00.000Z'
 
@@ -114,17 +114,7 @@ test('Settings, About you shows the answers, what agents know, and a way to chan
   assert.match(String(signup.body), /may be deleted\.<\/p><button>Make my account<\/button>/)
 })
 
-test('the answers steer Home and the first jobs', () => {
-  assert.deepEqual(jobsFor('learn').slice(0, 2), ['learn', 'habit'])
-  assert.equal(jobsFor().length, jobsFor('home').length)
-  // Just looking around starts with a hello, which sets up no schedule.
-  assert.equal(jobsFor('look')[0], 'hello')
-  // Work on my repo leads for work and for anyone who writes code; with no answers, a hello and the repo come first.
-  assert.equal(jobsFor('job')[0], 'code')
-  assert.deepEqual(jobsFor('look', true).slice(0, 2), ['hello', 'code'])
-  assert.equal(jobsFor('home', true)[0], 'code')
-  assert.deepEqual(jobsFor().slice(0, 2), ['hello', 'code'])
-  assert.equal(new Set(jobsFor('home', true)).size, jobsFor().length)
+test('the answers steer Home', () => {
   assert.equal(staticSuggestions({ name: 'Basil', goal: 'biz' })[1].machine!.name, 'Weekly progress check')
   assert.equal(staticSuggestions({ name: 'Basil', goal: 'home' })[1].machine!.weekday, 0)
   assert.equal(staticSuggestions({ name: 'Basil', goal: 'job' })[1].text, 'Every weekday morning, brief me on my day')
