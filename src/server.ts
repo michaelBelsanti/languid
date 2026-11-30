@@ -134,7 +134,7 @@ import {
 } from './mcp.ts'
 import { asksForMethods, specByName, takesLock, withoutIntention } from './tools.ts'
 import { DESKTOP_TOOLS } from './desktop.ts'
-import { listWakeupInputs, pendingWakeups, performWakeup, reconcileWakeups, ref, type OpLog, type RecordWatch } from './wakeups.ts'
+import { FULL_LIST_MS, listWakeupInputs, nextSweepAt, pendingWakeups, performWakeup, reconcileWakeups, ref, type OpLog, type RecordWatch } from './wakeups.ts'
 import { issueAction } from './ops-issues.ts'
 import { indexAgent, WorkIndex } from './work-index.ts'
 import { blockChanges, inheritors, suggestedMachine, extendsProblem, maintainerMachines, ERROR_TRIAGE_DAILY_RUNS, ERROR_TRIAGE_GOAL, ERROR_TRIAGE_TRIGGER, resolveMachine, type WatchedRecord, DEFAULT_DAILY_RUNS, DEFAULT_QUIET_MINUTES, JOB_REVIEW_GOAL, machineEdits, MEMORY_MACHINE, mayOf, machinePolicy, migrateLegacy, MAX_STEPS, NEVER_EXPIRES, opsStarterMachines, parked, permissionsFrom, runNote, runsToday, validateMachine, type MachineCardFields } from './machines.ts'
@@ -509,6 +509,33 @@ export function createService(opts: ServeOptions) {
     index: workIndex,
     onFallback: (reason, { ops: n }) => ops.event({ level: 'info', kind: 'work-index', message: `op log check fell back to a full listing (${reason}, ${n} ops)`, subject: name }),
   })
+  /**
+   * Whether the sweep must load an agent that isn't in memory: the index says so (sweepDue), or its
+   * space changed since the index last read it, checked on the op log at most every FULL_LIST_MS (a
+   * write the index missed: a crash between a write and its indexing, or a writer other than this service).
+   * The first sweep after a start checks every one, whatever the index's last check.
+   */
+  const opLogCheckedHere = new Set<string>()
+  async function unloadedSweepDue(name: string): Promise<boolean> {
+    const entry = reads.agent(name)
+    if (!entry) return false
+    const space = entry.space
+    const member = entry.agent.did
+    if (workIndex.sweepDue(space)) return true
+    const checked = workIndex.checkedAt(space, member)
+    if (opLogCheckedHere.has(space) && checked !== undefined && Date.now() - checked < FULL_LIST_MS) return false
+    opLogCheckedHere.add(space)
+    const rev = workIndex.rev(space, member)
+    if (!rev) return true
+    try {
+      const { ops: changed } = await new SpaceRepo(await agentSession(reads.view(), entry), space).opsSince(rev, { excludeValues: true, max: 1 })
+      if (changed.length) return true
+      workIndex.touch(space, member)
+      return false
+    } catch {
+      return true
+    }
+  }
   /** Messages from Languid in owners' Inboxes (src/messages.ts), kept in the ops space. */
   const opsMessages = new OpsMessages(() => opsSpace.open(), log)
   /** The languid-system block's text (src/system-note.ts): edited on /admin/system, kept in the ops space, the code's text until then. */
@@ -872,7 +899,12 @@ export function createService(opts: ServeOptions) {
       }
       for (const name of Object.keys(reads.view().agents)) {
         if (wakeupAbort.signal.aborted) return
-        await idleCompaction(name)
+        // An agent not in memory is loaded only when the index says it may have something to start
+        // (src/work-index.ts sweepDue): unfinished work, a Machine coming due, or no verdict yet. Idle
+        // summaries are for threads still in the provider's cache, so only for agents already loaded.
+        if (!stores.has(name)) {
+          if (!(await unloadedSweepDue(name))) continue
+        } else await idleCompaction(name)
         if ((wakeupRetry.get(name)?.after ?? 0) > Date.now()) continue
         try {
           // Reading the space is slow; do it before taking the lock chat turns wait on.
@@ -885,6 +917,10 @@ export function createService(opts: ServeOptions) {
             adoptAllParked(h)
             const pending = await reconcileWakeups(h, Date.now(), h === before ? listing : undefined, opLog)
             indexAgent(workIndex, h)
+            workIndex.setSweep(
+              h.entry.space,
+              nextSweepAt({ owner: h.entry.owner, machines: h.recordsOf<Machine>(NSID.machine), wakeups: h.recordsOf<Wakeup>(NSID.wakeup), messages: h.messages, threads: h.threads, legacySchedules: listing.schedules.length, wakeOnJobEnd: h.config.wakeOnJobEnd }, Date.now()),
+            )
             // A Machine turned off starts none of the runs it had waiting (a failing one's retries included).
             const off = new Set(h.recordsOf<Machine>(NSID.machine).filter((m) => m.value.enabled !== true).map((m) => m.uri))
             // The first one that can go: not running already, not waiting on the owner's answer, and its Machine on.
@@ -1494,6 +1530,9 @@ export function createService(opts: ServeOptions) {
   /** When an owner last used the service: written to state at most every five minutes each. */
   const lastSeenWritten = new Map<string, number>()
   function sawOwner(did: string) {
+    // Their pages read their agents' records from memory (the sidebar's Inbox count and threads, Home):
+    // start loading any that the sweep left out of memory, so the pages after this one have them.
+    for (const name of reads.agentNamesOf(did)) if (!stores.has(name)) void store(name, null).catch(() => undefined)
     const t = Date.now()
     if (t - (lastSeenWritten.get(did) ?? 0) < LAST_SEEN_EVERY_MS) return
     lastSeenWritten.set(did, t)
@@ -10072,6 +10111,8 @@ export function createService(opts: ServeOptions) {
   return {
     server,
     tickWakeups,
+    /** The agents whose records are in memory now (tests). */
+    loadedAgents: () => [...stores.keys()],
     reconcileCompletions,
     listen: () => new Promise<http.Server>((resolve) => server.listen(opts.port, opts.host, () => {
       if (!opts.state) maybeProfileBoot(home(), log)

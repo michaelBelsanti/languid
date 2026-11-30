@@ -20,6 +20,7 @@ export interface IndexedThread {
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS repos (space TEXT NOT NULL, repo TEXT NOT NULL, rev TEXT NOT NULL, checked_at INTEGER NOT NULL, PRIMARY KEY (space, repo));
 CREATE TABLE IF NOT EXISTS threads (space TEXT NOT NULL, thread TEXT NOT NULL, kind TEXT NOT NULL, head TEXT NOT NULL, latency TEXT NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (space, thread));
+CREATE TABLE IF NOT EXISTS sweeps (space TEXT PRIMARY KEY, next_at INTEGER NOT NULL, always INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 `
 
 export class WorkIndex {
@@ -86,9 +87,29 @@ export class WorkIndex {
     return rows.map((r) => ({ thread: r.thread, kind: r.kind, head: r.head, latency: r.latency, updatedAt: r.updated_at }))
   }
 
+  /** When the wakeup sweep must next look at a space whose agent isn't loaded (src/wakeups.ts nextSweepAt). Times and a flag only. */
+  setSweep(space: string, next: { at: number; always: boolean }, at = Date.now()) {
+    this.db.prepare('INSERT INTO sweeps (space, next_at, always, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT (space) DO UPDATE SET next_at = excluded.next_at, always = excluded.always, updated_at = excluded.updated_at').run(space, Math.round(next.at), next.always ? 1 : 0, at)
+  }
+
+  sweep(space: string): { at: number; always: boolean } | undefined {
+    const row = this.db.prepare('SELECT next_at, always FROM sweeps WHERE space = ?').get(space) as { next_at: number; always: number } | undefined
+    return row && { at: row.next_at, always: row.always === 1 }
+  }
+
+  /**
+   * Whether the sweep must load a space's agent: no row yet (never swept, or the index was deleted),
+   * triggers it can't time, its next time has come, or a thread with unfinished work.
+   */
+  sweepDue(space: string, at = Date.now()): boolean {
+    const s = this.sweep(space)
+    if (!s || s.always || s.at <= at) return true
+    return this.threads(space).length > 0
+  }
+
   /** Every space the index holds anything for. */
   spaces(): string[] {
-    const rows = this.db.prepare('SELECT space FROM repos UNION SELECT space FROM threads').all() as { space: string }[]
+    const rows = this.db.prepare('SELECT space FROM repos UNION SELECT space FROM threads UNION SELECT space FROM sweeps').all() as { space: string }[]
     return rows.map((r) => r.space)
   }
 
@@ -96,6 +117,7 @@ export class WorkIndex {
   purge(space: string) {
     this.db.prepare('DELETE FROM repos WHERE space = ?').run(space)
     this.db.prepare('DELETE FROM threads WHERE space = ?').run(space)
+    this.db.prepare('DELETE FROM sweeps WHERE space = ?').run(space)
   }
 
   close() {

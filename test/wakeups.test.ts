@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { dueAt, occurrenceKey, validateSchedule, reconcileWakeups, pendingWakeups, listWakeupInputs } from '../src/wakeups.ts'
+import { dueAt, nextSweepAt, occurrenceKey, validateSchedule, reconcileWakeups, pendingWakeups, listWakeupInputs, SWEEP_CHECK_MAX_MS } from '../src/wakeups.ts'
 import { AgentStore } from '../src/store.ts'
-import { NSID, type Schedule } from '../src/records.ts'
+import { NSID, type Machine, type Message, type Schedule, type Wakeup } from '../src/records.ts'
+import type { SpaceRecord } from '../src/atproto/space.ts'
 
 const after = Date.parse('2026-11-15T00:00:00Z')
 const schedule: Schedule = { prompt: 'Review notes', startsAt: '2026-11-14T09:00:00Z', intervalSeconds: 3600, enabled: true, authorizedBy: 'did:plc:owner', createdAt: '2026-11-14T08:00:00Z' }
@@ -164,4 +165,31 @@ test('remember merges a batch by rkey and keeps each list sorted', () => {
   assert.deepEqual(s.threads.map((m: any) => m.rkey), ['t'])
   s.remember([r(NSID.wakeup, 'a')])
   assert.deepEqual(s.recordsOf(NSID.wakeup).map((m: any) => m.rkey), ['a', 'z'])
+})
+
+test('the next sweep of an agent comes from its Machines: the next occurrence, a conversation settling, or every tick', () => {
+  const now = Date.parse('2026-11-30T12:00:00Z')
+  const owner = 'did:plc:owner'
+  const machine = (rkey: string, trigger: unknown, over: Record<string, unknown> = {}) => ({ uri: `at://x/${NSID.machine}/${rkey}`, cid: 'c', collection: NSID.machine, rkey, value: { name: rkey, goal: 'g', enabled: true, authorizedBy: owner, createdAt: '2026-11-01T00:00:00Z', trigger, ...over } }) as unknown as SpaceRecord<Machine>
+  const message = (rkey: string, thread: string, createdAt: string) => ({ uri: `at://x/${NSID.message}/${rkey}`, cid: 'c', collection: NSID.message, rkey, value: { thread, role: 'assistant', stopReason: 'stop', parts: [], createdAt } }) as unknown as SpaceRecord<Message>
+  const base = { owner, machines: [], wakeups: [], messages: [], threads: [] }
+  // Nothing: the safety net only.
+  assert.deepEqual(nextSweepAt(base, now), { at: now + SWEEP_CHECK_MAX_MS, always: false })
+  // Hourly from 09:30: the next is 12:30. A future start is its own next time.
+  assert.deepEqual(nextSweepAt({ ...base, machines: [machine('h', { type: 'schedule', startsAt: '2026-11-30T09:30:00Z', intervalSeconds: 3600 })] }, now), { at: Date.parse('2026-11-30T12:30:00Z'), always: false })
+  assert.equal(nextSweepAt({ ...base, machines: [machine('f', { type: 'schedule', startsAt: '2026-11-30T14:00:00Z' })] }, now).at, Date.parse('2026-11-30T14:00:00Z'))
+  // A one-off already past, an off Machine, someone else's, a template: none set a time.
+  for (const m of [machine('o', { type: 'schedule', startsAt: '2026-11-30T11:00:00Z' }), machine('off', { type: 'schedule', startsAt: '2026-11-30T12:05:00Z' }, { enabled: false }), machine('them', { type: 'schedule', startsAt: '2026-11-30T12:05:00Z' }, { authorizedBy: 'did:plc:else' }), machine('t', undefined)]) {
+    assert.equal(nextSweepAt({ ...base, machines: [m] }, now).at, now + SWEEP_CHECK_MAX_MS, m.rkey)
+  }
+  // threadSettled: the latest message of a conversation settles quietMinutes later; automated threads don't count.
+  const settled = machine('s', { type: 'threadSettled', quietMinutes: 30 })
+  const messages = [message('3a', 'chat', '2026-11-30T11:40:00Z'), message('3b', 'chat', '2026-11-30T11:50:00Z'), message('3c', 'old', '2026-11-30T10:00:00Z'), message('3d', 'machine-run', '2026-11-30T11:59:00Z')]
+  const wakeups = [{ uri: 'w', cid: 'c', collection: NSID.wakeup, rkey: 'w', value: { thread: 'machine-run' } }] as unknown as SpaceRecord<Wakeup>[]
+  assert.equal(nextSweepAt({ ...base, machines: [settled], messages, wakeups }, now).at, Date.parse('2026-11-30T12:20:00Z'))
+  // Records written elsewhere and job ends can't be timed: every tick. So do leftover schedules.
+  assert.equal(nextSweepAt({ ...base, machines: [machine('r', { type: 'recordWritten', collection: 'x.y' })] }, now).always, true)
+  assert.equal(nextSweepAt({ ...base, machines: [machine('j', { type: 'jobEnd' })] }, now).always, true)
+  assert.equal(nextSweepAt({ ...base, legacySchedules: 1 }, now).always, true)
+  assert.equal(nextSweepAt({ ...base, wakeOnJobEnd: true }, now).always, true)
 })

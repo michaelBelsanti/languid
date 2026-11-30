@@ -324,3 +324,57 @@ export async function performWakeup(h: Harness, wakeup: SpaceRecord<Wakeup>, sig
   const context = await h.stepContext(first?.role === 'system' ? (first as Parameters<typeof h.stepContext>[0]) : undefined, {}, { lane: step.lane })
   await h.persistAssistant(wakeup.value.thread, step.message, {}, { wakeup: ref(wakeup), context, requestAt, latencyMs })
 }
+
+/** The longest an agent nobody uses goes between sweeps: a safety net, should a time be worked out wrong. */
+export const SWEEP_CHECK_MAX_MS = 6 * 3600_000
+
+/** When an agent needs the wakeup sweep again, worked out from its records right after a sweep (SweepIndex). */
+export interface NextSweep {
+  /** Epoch ms of the next time it can have something to start. */
+  at: number
+  /** Swept every tick: it has triggers no time can be worked out for (records written elsewhere, job ends). */
+  always: boolean
+}
+
+/**
+ * When the sweep must look at this agent next, if nothing writes to it meanwhile (a write goes through
+ * its store, which the sweep always sweeps): its schedule Machines' next occurrence, the moment a
+ * conversation settles for a threadSettled Machine, or every tick for triggers time can't predict. At
+ * most SWEEP_CHECK_MAX_MS ahead. Unfinished work (a pending wakeup, a parked call) is in the work index.
+ */
+export function nextSweepAt(
+  input: { owner?: string; machines: SpaceRecord<Machine>[]; wakeups: SpaceRecord<Wakeup>[]; messages: SpaceRecord<Message>[]; threads: SpaceRecord<Thread>[]; legacySchedules?: number; wakeOnJobEnd?: unknown },
+  time: number,
+): NextSweep {
+  let at = time + SWEEP_CHECK_MAX_MS
+  if (input.legacySchedules || input.wakeOnJobEnd !== undefined) return { at: time, always: true }
+  const automated = new Set(input.wakeups.map((w) => w.value.thread))
+  for (const t of input.threads) if (t.value.ephemeral || t.value.parent) automated.add(t.rkey)
+  for (const m of input.machines) {
+    if (m.value.enabled !== true || m.value.authorizedBy !== input.owner) continue
+    const trigger = m.value.trigger
+    if (!trigger) continue
+    if (trigger.type === 'recordWritten' || trigger.type === 'jobEnd') return { at: time, always: true }
+    if (trigger.type === 'schedule') {
+      const start = Date.parse(trigger.startsAt)
+      if (!Number.isFinite(start)) continue
+      const step = trigger.intervalSeconds === undefined ? undefined : trigger.intervalSeconds * 1000
+      // The first occurrence after now (the sweep that just ran handled any at or before it).
+      const next = start > time ? start : step && step >= 60_000 ? start + (Math.floor((time - start) / step) + 1) * step : undefined
+      if (next !== undefined) at = Math.min(at, next)
+    } else if (trigger.type === 'threadSettled') {
+      const quietMs = (trigger.quietMinutes ?? 30) * 60_000
+      const last = new Map<string, SpaceRecord<Message>>()
+      for (const msg of input.messages) {
+        if (automated.has(msg.value.thread)) continue
+        const prev = last.get(msg.value.thread)
+        if (!prev || msg.rkey > prev.rkey) last.set(msg.value.thread, msg)
+      }
+      for (const msg of last.values()) {
+        const settles = Date.parse(msg.value.createdAt) + quietMs
+        if (Number.isFinite(settles) && settles > time) at = Math.min(at, settles)
+      }
+    }
+  }
+  return { at, always: false }
+}
