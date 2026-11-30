@@ -41,7 +41,7 @@ Decided by Cameron, 2026-11-26 (design: "Analytics on Spaces: design pass" doc):
 
 ## Control room (/admin/control)
 
-Reads only host state, host memory and the ops space, never agent spaces. Panels: Now, Models and cache, Compaction, Runs (last 200 in memory, reset each deploy), Ops events, Health. Gap: lasting run stats need a counts-only daily rollup of run records into the ops space.
+Reads only host state, host memory and the ops space, never agent spaces. Panels: Now, Models and cache, Compaction, Runs (last 200 in memory, reset each deploy), Ops events, Health (per minute: loop, locks, slow calls, CPU, steal, heap and RSS). Gap: lasting run stats need a counts-only daily rollup of run records into the ops space.
 
 ## Feedback from agents
 
