@@ -71,6 +71,7 @@ import { SPACE_COLLECTIONS } from './methods.ts'
 import type { McpProvider } from './mcp-host.ts'
 import { askInsteadOfAllow, DEFAULT_POLICY, parsePolicy, withBuiltins, type Policy } from './policy.ts'
 import { agentShellProblem, decideCall, emptyRules, NO_RULES, type CallDecision, type ComputerRules } from './permissions.ts'
+import { withCanonicalModel } from './model-aliases.ts'
 import { DESKTOP_INTRO, HELPER_EXCLUDED, intentionProblem, METHOD_TOOLS, piTools, PROMPT_MIGRATIONS, specByName, takesLock, withoutIntention } from './tools.ts'
 
 /** How send_message reaches people outside the thread's own client (the Discord bots). */
@@ -354,7 +355,10 @@ export class AgentStore {
     return this.callsById.get(toolCallId)?.value.thread
   }
 
+  /** The agent's config, with its model as named now (model-aliases.ts); the next write saves it so. */
   config!: AgentConfig
+  /** The config record exactly as stored, for its proof. */
+  private storedConfig!: AgentConfig
   blocks = new Map<string, Rec<Block>>()
   computers = new Map<string, Rec<ComputerNode>>()
   /** What runs without asking, by computer name (ai.languid.computer.permissions). */
@@ -408,7 +412,8 @@ export class AgentStore {
     const of = <T>(c: string) => all.filter((r) => r.collection === c) as Rec<T>[]
     const cfg = of<AgentConfig>(NSID.agentConfig)[0]
     if (!cfg) throw new Error(`agent ${this.entry.name} has no ${NSID.agentConfig} record`)
-    this.config = cfg.value
+    this.storedConfig = cfg.value
+    this.config = withCanonicalModel(cfg.value)
     this.configRef = { uri: cfg.uri, cid: cfg.cid }
     this.blocks = new Map(of<Block>(NSID.block).map((r) => [r.rkey, r]))
     this.computers = new Map(of<ComputerNode>(NSID.computer).map((r) => [r.rkey, r]))
@@ -540,7 +545,7 @@ export class AgentStore {
 
   /** The config record: adopted, or kept with a policy that can only ask or take away. */
   private async trustConfig() {
-    const cfg: Rec<object> = { uri: '', cid: '', collection: NSID.agentConfig, rkey: 'self', value: this.config }
+    const cfg: Rec<object> = { uri: '', cid: '', collection: NSID.agentConfig, rkey: 'self', value: this.storedConfig }
     if (this.controlTrusted(cfg)) return
     if (this.adoptUnsignedRecords && this.chatProof && !(this.config as { serviceProof?: string }).serviceProof) {
       await this.exclusive(() => this.putConfig({ ...this.config }, { trusted: true }))
@@ -638,11 +643,12 @@ export class AgentStore {
    * a policy now (`trusted`), its allow rules are written as asks.
    */
   private async putConfig(config: AgentConfig, opts: { trusted?: boolean } = {}) {
-    let next = config
+    let next = withCanonicalModel(config)
     if (!this.configTrusted && !opts.trusted && next.policy !== undefined) next = { ...next, policy: askInsteadOfAllow(next.policy) }
     const sealed = this.sealControl(NSID.agentConfig, 'self', next)
     const { uri, cid } = await this.repo.put(NSID.agentConfig, 'self', { ...sealed })
     this.config = sealed
+    this.storedConfig = sealed
     this.configRef = { uri, cid }
     this.configTrusted = true
   }
@@ -650,7 +656,7 @@ export class AgentStore {
   /** Every record in the agent's space, by collection, as of this store's copy. */
   spaceRecords(): Map<string, Rec<unknown>[]> {
     const out = new Map<string, Rec<unknown>[]>()
-    if (this.configRef) out.set(NSID.agentConfig, [{ ...this.configRef, collection: NSID.agentConfig, rkey: 'self', value: this.config }])
+    if (this.configRef) out.set(NSID.agentConfig, [{ ...this.configRef, collection: NSID.agentConfig, rkey: 'self', value: this.storedConfig }])
     out.set(NSID.block, [...this.blocks.values()])
     out.set(NSID.computer, [...this.computers.values()])
     out.set(NSID.computerPermissions, [...this.permissions.values()])

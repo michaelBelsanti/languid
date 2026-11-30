@@ -2,7 +2,7 @@
   "rules": {
     "correctness/noUnusedVariables": 17,
     "suspicious/noEmptyBlockStatements": 261,
-    "suspicious/noExplicitAny": 1458
+    "suspicious/noExplicitAny": 1456
   },
   "files": {
     "packages/pi-languid/index.ts": {
@@ -599,7 +599,7 @@
       "suspicious/noExplicitAny": 6
     },
     "test/strict-tools.test.ts": {
-      "suspicious/noExplicitAny": 46
+      "suspicious/noExplicitAny": 44
     },
     "test/telegram-link.test.ts": {
       "suspicious/noExplicitAny": 1

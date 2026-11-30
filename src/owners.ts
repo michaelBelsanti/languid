@@ -15,6 +15,7 @@ import crypto from 'node:crypto'
 import type { Models } from '@earendil-works/pi-ai'
 import { hashToken } from './hub.ts'
 import { flatRate } from './models.ts'
+import { canonicalModelId, canonicalModelRef } from './model-aliases.ts'
 import type { OwnerEntry, State } from './state.ts'
 import { recordUsage, usageTag } from './usage.ts'
 import type { StateView } from './state-access.ts'
@@ -109,7 +110,8 @@ export function guestModels(env: NodeJS.ProcessEnv = process.env): string[] | un
  * may always run them on the service's keys.
  */
 export function houseModels(env: NodeJS.ProcessEnv = process.env): string[] {
-  const list = (env.LANGUID_HOUSE_MODELS ?? '').split(',').map((p) => p.trim()).filter(Boolean)
+  // An old id (model-aliases.ts) still names its model.
+  const list = (env.LANGUID_HOUSE_MODELS ?? '').split(',').map((p) => canonicalModelId(p.trim())).filter(Boolean)
   if (list.length) return list
   const d = guestDefaultModel(env)
   return d ? [`${d.provider}/${d.model}`] : []
@@ -121,21 +123,28 @@ export function houseModels(env: NodeJS.ProcessEnv = process.env): string[] {
  */
 export function onLanguidKeys(model: { provider?: string; id?: string }, house = houseModels()): boolean {
   // A service that names no picks (a self-hosted install, a dev stack) doesn't limit its own keys.
-  return !house.length || house.includes(`${model.provider}/${model.id}`)
+  return !house.length || house.includes(canonicalModelId(`${model.provider}/${model.id}`))
 }
 
 /** Whether a guest may run `model` on the service's keys. */
 export function guestMayUse(model: { provider?: string; id?: string }, prefixes = guestModels(), house = houseModels()): boolean {
   if (!prefixes) return true
-  const name = `${model.provider}/${model.id}`
+  const name = canonicalModelId(`${model.provider}/${model.id}`)
   return house.includes(name) || prefixes.some((p) => name.startsWith(p))
+}
+
+/** A `provider/model` setting as a ModelRef, an old id (model-aliases.ts) read as its new one. */
+function modelRefOf(v: string | undefined): ModelRef | undefined {
+  const slash = v?.indexOf('/') ?? -1
+  if (!v || slash <= 0) return undefined
+  const c = canonicalModelRef(v.slice(0, slash), v.slice(slash + 1))
+  return { provider: c.provider, model: c.id }
 }
 
 /** The model new agents of people other than the installation owner get when nothing else names one: LANGUID_GUEST_MODEL, as provider/model. */
 export function guestDefaultModel(env: NodeJS.ProcessEnv = process.env): ModelRef | undefined {
   const v = env.LANGUID_GUEST_MODEL?.trim()
-  const slash = v?.indexOf('/') ?? -1
-  return v && slash > 0 ? { provider: v.slice(0, slash), model: v.slice(slash + 1) } : undefined
+  return modelRefOf(v)
 }
 
 /**
@@ -145,8 +154,7 @@ export function guestDefaultModel(env: NodeJS.ProcessEnv = process.env): ModelRe
  */
 export function installDefaultModel(env: NodeJS.ProcessEnv = process.env): ModelRef | undefined {
   const v = env.LANGUID_DEFAULT_MODEL?.trim()
-  const slash = v?.indexOf('/') ?? -1
-  return v && slash > 0 ? { provider: v.slice(0, slash), model: v.slice(slash + 1) } : undefined
+  return modelRefOf(v)
 }
 
 /** Why `did` may not call `model` now, or undefined if they may. */

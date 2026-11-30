@@ -64,7 +64,9 @@ test('Languid’s keys run only Languid’s picks, for everyone; own keys are no
   t.after(() => { if (guestBefore !== undefined) process.env.LANGUID_GUEST_MODEL = guestBefore })
   assert.equal(onLanguidKeys(opus), true)
   assert.equal(budgetRefusal(state, 'did:guest', opus), undefined)
-  process.env.LANGUID_HOUSE_MODELS = 'together/thinkingmachines/Inkling-2-Small,together/deepseek-ai/DeepSeek-V4.1-Flash'
+  process.env.LANGUID_HOUSE_MODELS = 'languid/inkling-2-small,together/deepseek-ai/DeepSeek-V4.1-Flash'
+  // By its id, and by its old one (src/model-aliases.ts).
+  assert.equal(onLanguidKeys({ ...inkling, provider: 'languid', id: 'inkling-2-small' }), true)
   assert.equal(onLanguidKeys(inkling), true)
   assert.equal(onLanguidKeys(opus), false)
   assert.equal(budgetRefusal(state, 'did:guest', inkling), undefined)

@@ -25,7 +25,7 @@ Endpoint: `https://cpfiffer--inkling-serve.us-east.modal.run/v1`. It's OpenAI-co
 
 ## Languid
 
-Two host secrets switch it on: `LANGUID_INKLING_BASE_URL` and `LANGUID_INKLING_API_KEY`. `demo.sh` sets them in the secrets source with `just secrets set` and stages them on the host. The model keeps its id (`together/thinkingmachines/Inkling-2-Small`), so agents and the default model don't change, and calls to it are recorded at $0 and never refused for budget. See `selfHostedInkling` and `flatRate` in `src/models.ts`.
+Two host secrets switch it on: `LANGUID_INKLING_BASE_URL` and `LANGUID_INKLING_API_KEY`. `demo.sh` sets them in the secrets source with `just secrets set` and stages them on the host. The model keeps its id (`languid/inkling-2-small`, called upstream as `together/thinkingmachines/Inkling-2-Small`), so agents and the default model don't change, and calls to it are recorded at $0 and never refused for budget. See `selfHostedInkling` and `flatRate` in `src/models.ts`.
 
 To switch back to Together by hand:
 

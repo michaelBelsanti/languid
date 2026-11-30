@@ -15,7 +15,7 @@ Your agent works from the first message with nothing to set up: new agents run o
 
 | model | id |
 |---|---|
-| Inkling 2 Small | `together/thinkingmachines/Inkling-2-Small` |
+| Inkling 2 Small | `languid/inkling-2-small` |
 
 - New agents start on Inkling 2 Small.
 - The model pickers list it first, under **Picked by Languid**.

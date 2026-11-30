@@ -6,6 +6,7 @@
 
 import { DEFAULT_DAILY_RUNS, DEFAULT_QUIET_MINUTES, improvementTemplate, mayOf, MEMORY_MACHINE, memoryConsolidator, resolveMachine, TEMPLATE_WHEN, watchedWords, type BlockChange } from './machines.ts'
 import type { Machine, MachineTrigger, Wakeup } from './records.ts'
+import { canonicalModelId } from './model-aliases.ts'
 import { cadence, UNITS, when, zones } from './schedules-page.ts'
 import { shortWhen } from './activity-page.ts'
 import { CHEVRON, KIT_CSS, kv, notice, section, tag } from './ui-kit.ts'
@@ -219,11 +220,12 @@ function machineForm(v: { agentModel: string; models: ModelOption[]; zone: strin
   const keep = own?.type === 'recordWritten' ? own : undefined
   const none = !!m.createdAt && !own
   const may = mayOf(m)
-  const model = m.model ? `${m.model.provider}/${m.model.id}` : ''
+  // A Machine saved with an old id (model-aliases.ts) shows, and saves again, as the id it is now.
+  const model = m.model ? canonicalModelId(`${m.model.provider}/${m.model.id}`) : ''
   const known = new Set(v.models.map((o) => o.value))
   const modelOptions =
     `<option value=""${model ? '' : ' selected'}>Your agent’s model (${esc(v.agentModel)})</option>` +
-    (model && !known.has(model) ? `<option value="${esc(model)}" selected>${esc(m.model!.id)}</option>` : '') +
+    (model && !known.has(model) ? `<option value="${esc(model)}" selected>${esc(model.slice(model.indexOf('/') + 1))}</option>` : '') +
     v.models.map((o) => `<option value="${esc(o.value)}"${o.value === model ? ' selected' : ''}>${esc(o.label)}</option>`).join('')
   const scheduled = t.type === 'schedule'
   const start = scheduled ? Date.parse(t.startsAt) : v.now + 3600000 - (v.now % 3600000)

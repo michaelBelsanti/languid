@@ -14,8 +14,10 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { createAssistantMessageEventStream, type Api, type AssistantMessage, type AssistantMessageEvent, type Model, type Models } from '@earendil-works/pi-ai'
 import { getAgentDir, ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { codexSpeeds } from './codex-speeds.ts'
+import { canonicalModelRef, INKLING, isInkling, UPSTREAM_INKLING } from './model-aliases.ts'
 
 /**
  * Models served by a built-in provider that pi's bundled catalog doesn't have yet, as models.json
@@ -37,12 +39,11 @@ export const EXTRA_MODELS: Record<string, Record<string, unknown>[]> = {
   ],
 }
 
-/** The house Inkling 2 Small, as `provider/model`. */
-export const INKLING = 'together/thinkingmachines/Inkling-2-Small'
+export { canonicalModelId, canonicalModelIds, canonicalModelRef, INKLING, isInkling, MODEL_ALIASES, UPSTREAM_INKLING } from './model-aliases.ts'
 
 /**
  * Inkling 2 Small on our own GPUs (infra/modal): when LANGUID_INKLING_BASE_URL and
- * LANGUID_INKLING_API_KEY are set, the house Inkling keeps its provider and id but is served from
+ * LANGUID_INKLING_API_KEY are set, the house Inkling (UPSTREAM_INKLING) is served from
  * that OpenAI-compatible URL instead of Together's, and calls to it cost nobody anything (flatRate).
  */
 export function selfHostedInkling(env: NodeJS.ProcessEnv = process.env): { baseUrl: string; headers: Record<string, string>; contextWindow: number } | undefined {
@@ -56,8 +57,7 @@ export function selfHostedInkling(env: NodeJS.ProcessEnv = process.env): { baseU
 /**
  * Inkling 2 Small on Modal's pay-per-token shared Model API (Cameron, 2026-11-26: off Together, so
  * hosted credit isn't spent at Together). When LANGUID_MODAL_INFERENCE_URL and MODAL_INFERENCE_API_KEY
- * (a Modal proxy token, `wk-….ws-…`) are set, the house Inkling keeps its provider and id but is
- * served from Modal. Modal's price is Together's ($0.30 in, $1.00 out, $0.03 cached per million), so
+ * (a Modal proxy token, `wk-….ws-…`) are set, the house Inkling (UPSTREAM_INKLING) is served from Modal. Modal's price is Together's ($0.30 in, $1.00 out, $0.03 cached per million), so
  * the cost above and what owners pay stay the same. Unset either to go back to Together.
  */
 export function modalInkling(env: NodeJS.ProcessEnv = process.env): { baseUrl: string; headers: Record<string, string> } | undefined {
@@ -74,7 +74,7 @@ export function inklingRoute(env: NodeJS.ProcessEnv = process.env): 'self-hosted
 
 /** Whether calls to `model` are paid for at a flat rate (our own GPUs), so are free to whoever makes them. */
 export function flatRate(model: { provider?: string; id?: string }, env: NodeJS.ProcessEnv = process.env): boolean {
-  return `${model.provider}/${model.id}` === INKLING && !!selfHostedInkling(env)
+  return isInkling(model) && !!selfHostedInkling(env)
 }
 
 /**
@@ -132,6 +132,97 @@ let runtime: Promise<ModelRuntime> | undefined
 
 export function createModels(): Promise<ModelRuntime> {
   // The ChatGPT plan's Fast and Ultrafast speeds as models of their own (codex-speeds.ts).
-  runtime ??= ModelRuntime.create({ modelsPath: mergedModelsPath() }).then(codexSpeeds)
+  runtime ??= ModelRuntime.create({ modelsPath: mergedModelsPath() }).then(codexSpeeds).then(languidModels)
   return runtime
+}
+
+const [INKLING_PROVIDER, INKLING_ID] = [INKLING.slice(0, INKLING.indexOf('/')), INKLING.slice(INKLING.indexOf('/') + 1)]
+
+const isUpstream = (m: { provider?: string; id?: string } | undefined) => m?.provider === UPSTREAM_INKLING.provider && m?.id === UPSTREAM_INKLING.id
+
+/** The upstream Inkling as Languid shows it: `languid/inkling-2-small`. */
+function asInkling<M extends Model<Api>>(m: M): M {
+  return { ...m, provider: INKLING_PROVIDER, id: INKLING_ID }
+}
+
+function relabelList(list: readonly Model<Api>[], provider?: string): Model<Api>[] {
+  return list.map((m) => (isUpstream(m) ? asInkling(m) : m)).filter((m) => !provider || m.provider === provider)
+}
+
+/** An assistant message from the upstream Inkling, labelled as INKLING (in place). */
+function relabelMessage(m: AssistantMessage | undefined): void {
+  if (m && isUpstream({ provider: m.provider, id: m.model })) Object.assign(m, { provider: INKLING_PROVIDER, model: INKLING_ID })
+}
+
+function relabelEvent(e: AssistantMessageEvent): AssistantMessageEvent {
+  const x = e as AssistantMessageEvent & { partial?: AssistantMessage; message?: AssistantMessage; error?: AssistantMessage }
+  relabelMessage(x.partial)
+  relabelMessage(x.message)
+  relabelMessage(x.error)
+  return e
+}
+
+const STREAMS = new Set(['stream', 'streamSimple'])
+const COMPLETES = new Set(['complete', 'completeSimple'])
+const BY_PROVIDER = new Set(['hasConfiguredAuth', 'checkAuth', 'getAuth', 'isUsingOAuth', 'isUsingSubscription', 'getProviderAuthStatus', 'getProvider', 'getRegisteredProviderConfig'])
+
+/**
+ * `models` with the house Inkling listed and found as `languid/inkling-2-small` (and still found by its
+ * old id, `together/thinkingmachines/Inkling-2-Small`), and calls to it sent as UPSTREAM_INKLING, with
+ * the answer labelled `languid/inkling-2-small` again. Pricing, routing and keys are the upstream's.
+ */
+export function languidModels<T extends Models>(models: T): T {
+  return new Proxy(models, {
+    get(target, prop) {
+      const v = Reflect.get(target, prop, target)
+      if (typeof v !== 'function') return v
+      if (prop === 'getModel' || prop === 'getPhysicalModel') return (provider: string, id: string) => {
+        const c = canonicalModelRef(provider, id)
+        if (`${c.provider}/${c.id}` !== INKLING) return v.call(target, provider, id)
+        const up = v.call(target, UPSTREAM_INKLING.provider, UPSTREAM_INKLING.id)
+        return up ? asInkling(up) : undefined
+      }
+      if (prop === 'getModels') return (provider?: string) => {
+        if (provider === INKLING_PROVIDER) return relabelList(v.call(target, UPSTREAM_INKLING.provider), provider)
+        return relabelList(v.call(target, provider), provider)
+      }
+      if (prop === 'getAvailable') return async (provider?: string, ...rest: unknown[]) => {
+        if (provider === INKLING_PROVIDER) return relabelList(await v.call(target, UPSTREAM_INKLING.provider, ...rest), provider)
+        return relabelList(await v.call(target, provider, ...rest), provider)
+      }
+      if (prop === 'getAvailableSnapshot') return () => relabelList(v.call(target))
+      // Keys and sign-in for `languid` are the upstream provider's.
+      if (typeof prop === 'string' && BY_PROVIDER.has(prop)) return (provider: unknown, ...rest: unknown[]) => {
+        if (provider === INKLING_PROVIDER) return v.call(target, UPSTREAM_INKLING.provider, ...rest)
+        if (provider && typeof provider === 'object' && (provider as Model<Api>).provider === INKLING_PROVIDER) return v.call(target, upstream(provider as Model<Api>), ...rest)
+        return v.call(target, provider, ...rest)
+      }
+      if (typeof prop === 'string' && STREAMS.has(prop)) return (model: Model<Api>, context: unknown, options?: unknown) => {
+        if (!isInkling(model)) return v.call(target, model, context, options)
+        const inner = v.call(target, upstream(model), context, options) as AsyncIterable<AssistantMessageEvent>
+        const out = createAssistantMessageEventStream()
+        void (async () => {
+          try {
+            for await (const e of inner) out.push(relabelEvent(e))
+          } catch (e) {
+            out.push({ type: 'error', reason: 'error', error: { role: 'assistant', content: [], api: model.api, provider: INKLING_PROVIDER, model: INKLING_ID, usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }, stopReason: 'error', errorMessage: (e as Error)?.message ?? String(e), timestamp: Date.now() } as AssistantMessage })
+          }
+          out.end()
+        })()
+        return out
+      }
+      if (typeof prop === 'string' && COMPLETES.has(prop)) return async (model: Model<Api>, context: unknown, options?: unknown) => {
+        if (!isInkling(model)) return v.call(target, model, context, options)
+        const m = (await v.call(target, upstream(model), context, options)) as AssistantMessage
+        relabelMessage(m)
+        return m
+      }
+      return v.bind(target)
+    },
+  })
+}
+
+/** The model a call to INKLING goes out as: the same settings, under the upstream provider and id. */
+function upstream<M extends Model<Api>>(model: M): M {
+  return isInkling(model) ? { ...model, provider: UPSTREAM_INKLING.provider, id: UPSTREAM_INKLING.id } : model
 }

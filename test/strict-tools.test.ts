@@ -30,7 +30,7 @@ async function payloadFor(model: Model<any>, e: NodeJS.ProcessEnv = env): Promis
   return body
 }
 
-const inkling = (await runtime()).getModel('together' as any, 'thinkingmachines/Inkling-2-Small')!
+const inkling = (await runtime()).getModel('languid' as never, 'inkling-2-small')!
 
 test('the house Inkling on our own GPUs gets strict tools, call_intention required', async () => {
   const body = await payloadFor(inkling)
@@ -67,7 +67,7 @@ test('Inkling and DeepSeek V4.1 Flash on Together get strict tools too; other To
 
 test('a provider that refuses strict tools is asked again without them', async () => {
   const { createAssistantMessageEventStream } = await import('@earendil-works/pi-ai')
-  const inkling = (await runtime()).getModel('together' as any, 'thinkingmachines/Inkling-2-Small')!
+  const inkling = (await runtime()).getModel('languid' as never, 'inkling-2-small')!
   const calls: boolean[] = []
   const base = { role: 'assistant', content: [], api: inkling.api, provider: inkling.provider, model: inkling.id, usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }, timestamp: 0 }
   const fake = {

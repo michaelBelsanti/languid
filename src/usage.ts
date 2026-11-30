@@ -9,6 +9,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import type { State } from './state.ts'
 import type { RunKind, RunRecord, RunTally } from './runs.ts'
 import type { StateView } from './state-access.ts'
+import { canonicalModelId } from './model-aliases.ts'
 
 /**
  * Why a charge happened, as the Usage page groups it. Every charge has one: a run sets it from its
@@ -111,7 +112,7 @@ export function recordUsage(state: State, did: string, call: UsageCall, opts: { 
   if (!call.source && !tag?.source && !call.machine && !tag?.machine && !opts.fallback) untagged++
   const machine = call.machine ?? tag?.machine
   const source = call.source ?? tag?.source ?? (machine ? 'machine' : fallback)
-  call = { ...call, source, ...(machine ? { machine } : {}) }
+  call = { ...call, model: canonicalModelId(call.model), source, ...(machine ? { machine } : {}) }
   const all = (state.usage ??= {})
   const u = (all[did] ??= { days: {}, recent: [] })
   const day = call.at.slice(0, 10)
@@ -137,7 +138,7 @@ export function topRun(agent: string, r: RunRecord): TopRun {
     thread: r.thread,
     ...(r.machine ? { machine: r.machine } : {}),
     ...(r.via ? { via: r.via } : {}),
-    model: r.model,
+    model: canonicalModelId(r.model),
     status: r.status,
     durationMs: r.durationMs,
     calls: r.modelCalls ?? 0,
@@ -211,9 +212,11 @@ export function summarizeUsage(state: StateView, did: string, days: number, now 
         const a = agents.get(agent) ?? zero()
         add(a, t, t.calls)
         agents.set(agent, a)
-        const m = models.get(model) ?? zero()
+        // Rows saved under an old id (model-aliases.ts) count under the model's id now.
+        const id = canonicalModelId(model)
+        const m = models.get(id) ?? zero()
         add(m, t, t.calls)
-        models.set(model, m)
+        models.set(id, m)
       }
     }
     return { day, totals }
@@ -295,6 +298,6 @@ export function summarizeUsage(state: StateView, did: string, days: number, now 
     runCounts,
     runsKnown: !!runRecords,
     ...(since && since.slice(0, 10) > range[0] ? { sourcesSince: since } : {}),
-    recent: (u?.recent ?? []).filter((c) => c.at.slice(0, 10) >= range[0]),
+    recent: (u?.recent ?? []).filter((c) => c.at.slice(0, 10) >= range[0]).map((c) => ({ ...c, model: canonicalModelId(c.model) })),
   }
 }

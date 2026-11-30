@@ -28,7 +28,7 @@ import { casePage, evalsPage, type EvalRunRow } from './eval-page.ts'
 import type { ToolStreamEvent } from './tool-stream.ts'
 import type { Actor } from './atproto/space.ts'
 import { XrpcError, type PdsCall } from './atproto/xrpc.ts'
-import { createModels, flatRate, INKLING } from './models.ts'
+import { canonicalModelId, canonicalModelIds, canonicalModelRef, createModels, flatRate, INKLING, UPSTREAM_INKLING } from './models.ts'
 import { CHECK_TRIALS, checkCostUsd, checkOutcome, standardsCheckPage, type CheckChange } from './standards-check.ts'
 import { CHANGE_CARD_TOOLS, changeCard } from './change-card.ts'
 import { MACHINE_CARD_TOOLS, machineCard, typicalRunCost, type MachineCardContext, type MachineLine } from './machine-card.ts'
@@ -576,7 +576,7 @@ export function createService(opts: ServeOptions) {
   const noteRecentModel = (did: string, value: string) => {
     const state = readState()
     const prefs = ((state.preferences ??= {})[did] ??= {})
-    prefs.recentModels = pushRecent(prefs.recentModels, value)
+    prefs.recentModels = pushRecent(canonicalModelIds(prefs.recentModels), canonicalModelId(value))
     saveState(state)
   }
   // One owner's calls to one provider refused on sign-in several times in a row: one ops error, so
@@ -3334,7 +3334,8 @@ export function createService(opts: ServeOptions) {
       if (model !== undefined && (typeof model?.provider !== 'string' || typeof model?.model !== 'string')) throw invalid('model must be { provider, model }')
       if (model && !(await getModels()).getModel(model.provider as any, model.model)) throw invalid(`unknown model ${model.provider}/${model.model}`)
       const state = readState()
-      const { code, invite } = newOwnerInvite(state, { ttlDays: days, budgetUsd: budget, model, uses })
+      const named = model && canonicalModelRef(model.provider, model.model)
+      const { code, invite } = newOwnerInvite(state, { ttlDays: days, budgetUsd: budget, model: named && { provider: named.provider, model: named.id }, uses })
       saveState(state)
       log(`owner invite made (expires ${invite.expiresAt}${invite.budgetUsd !== undefined ? `, budget $${invite.budgetUsd}` : ''})`)
       const base = 'origin' in where ? where.origin : opts.url
@@ -3610,13 +3611,15 @@ export function createService(opts: ServeOptions) {
         throw invalid('invalid provider or model')
       }
       const available = await (await ownerModels(caller.did)).getAvailable()
-      if (!available.some((m) => m.provider === provider && m.id === model)) {
+      // An old id (model-aliases.ts) is saved as the id it is now.
+      const to = canonicalModelRef(provider, model)
+      if (!available.some((m) => m.provider === to.provider && m.id === to.id)) {
         throw invalid(`this service can't call ${provider}/${model}`)
       }
       return withLock(s.entry.name, async () => {
-        await s.setModel(provider, model)
+        await s.setModel(to.provider, to.id)
         if (reasoning !== undefined) await s.setReasoning(reasoning)
-        return { model: { provider, id: model, reasoning: s.config.reasoning ?? DEFAULT_REASONING } }
+        return { model: { provider: to.provider, id: to.id, reasoning: s.config.reasoning ?? DEFAULT_REASONING } }
       })
     },
   }
@@ -3818,10 +3821,14 @@ export function createService(opts: ServeOptions) {
       return sailFinished(id, state.completions[id], r)
     }
     if (typeof input?.model !== 'string' || !input.model.trim()) throw invalid('model is a Together model id, e.g. deepseek-ai/DeepSeek-V4.1-Flash')
-    const id = input.model.trim().replace(/^together\//, '')
+    const asked = input.model.trim()
+    const id = asked.replace(/^together\//, '')
     const models = await getModels()
-    const model = models.getModel('together', id)
+    // Languid's own id for Inkling (languid/inkling-2-small) too; it's called on Together's entry.
+    const model = canonicalModelId(asked) === INKLING ? models.getModel(UPSTREAM_INKLING.provider, UPSTREAM_INKLING.id) : models.getModel('together', id)
     if (!model) throw invalid(`${id} isn't a Together model this service knows`)
+    /** The model as Languid names it: `languid/inkling-2-small` for Inkling by either id. */
+    const name = `${model.provider}/${model.id}`
     if (!(model.cost?.input > 0 || model.cost?.output > 0)) throw invalid(`${id} has no Together price, so it can't be billed`)
     const auth = await models.getAuth('together').catch(() => undefined)
     if (!auth) throw new XrpcHttpError(501, 'NotConfigured', 'inference is not set up on this service')
@@ -3846,7 +3853,7 @@ export function createService(opts: ServeOptions) {
       end()
     }
     if (r.stopReason === 'error' || r.stopReason === 'aborted') {
-      log(`ai.languid.model.complete ${agent} together/${id} failed: ${r.errorMessage ?? r.stopReason}`)
+      log(`ai.languid.model.complete ${agent} ${name} failed: ${r.errorMessage ?? r.stopReason}`)
       throw new XrpcHttpError(502, 'InferenceFailed', 'the model call failed; try again')
     }
     const u = r.usage
@@ -3858,12 +3865,12 @@ export function createService(opts: ServeOptions) {
       o.spentUsd = (o.spentUsd ?? 0) + charged
       o.providerCostUsd = (o.providerCostUsd ?? 0) + cost
     }
-    recordUsage(state, caller.did, { at: new Date().toISOString(), agent, model: `together/${id}`, input: u?.input ?? 0, output: u?.output ?? 0, cached: u?.cacheRead ?? 0, cost, charged, source: 'api' })
+    recordUsage(state, caller.did, { at: new Date().toISOString(), agent, model: name, input: u?.input ?? 0, output: u?.output ?? 0, cached: u?.cacheRead ?? 0, cost, charged, source: 'api' })
     saveState(state)
-    log(`ai.languid.model.complete ${agent} together/${id} ${r.stopReason}`)
+    log(`ai.languid.model.complete ${agent} ${name} ${r.stopReason}`)
     return {
       text: r.content.filter((c) => c.type === 'text').map((c: any) => c.text).join(''),
-      model: `together/${id}`,
+      model: name,
       speed: 'asap',
       stopReason: r.stopReason,
       usage: { inputTokens: u?.input ?? 0, cachedTokens: u?.cacheRead ?? 0, outputTokens: u?.output ?? 0 },
@@ -4798,7 +4805,11 @@ export function createService(opts: ServeOptions) {
    */
   async function defaultModelFor(did: string, state: StateView): Promise<{ provider: string; model: string } | undefined> {
     const available = await (await ownerModels(did)).getAvailable()
-    const callable = (m?: { provider: string; model: string }) => (m && available.some((a) => a.provider === m.provider && a.id === m.model) ? m : undefined)
+    const callable = (m?: { provider: string; model: string }) => {
+      // Saved by an old id (model-aliases.ts): offered as the id it is now.
+      const c = m && canonicalModelRef(m.provider, m.model)
+      return c && available.some((a) => a.provider === c.provider && a.id === c.id) ? { provider: c.provider, model: c.id } : undefined
+    }
     const ref = (v: string) => (v.indexOf('/') > 0 ? { provider: v.slice(0, v.indexOf('/')), model: v.slice(v.indexOf('/') + 1) } : undefined)
     return callable(state.owners?.[did]?.model) ??
       houseModels().map((v) => callable(ref(v))).find(Boolean) ??
@@ -5371,7 +5382,7 @@ export function createService(opts: ServeOptions) {
       modelValue = `${h.config.provider}/${h.config.model}`
       // The menu under Home's box: the current model, Languid's picks and recent choices, as the chat's menu opens short.
       const named = new Map(runnable.map((m) => [`${m.provider}/${m.id}`, m.name]))
-      const values = [...new Set([modelValue, ...houseModels(), ...(state.preferences?.[did]?.recentModels ?? [])])]
+      const values = [...new Set([modelValue, ...houseModels(), ...canonicalModelIds(state.preferences?.[did]?.recentModels)])]
       modelChoices = values.filter((x) => x === modelValue || named.has(x)).slice(0, 8).map((x) => ({ value: x, name: x === modelValue ? model! : named.get(x)! }))
       approval = h.config.approval
     } catch (e: any) {
@@ -5745,8 +5756,9 @@ export function createService(opts: ServeOptions) {
       }
       if (req.method === 'POST' && rest.length === 1 && rest[0] === 'model-favorite') {
         own()
-        const { value, favorite } = await readJson(req, MAX_BODY.register)
-        if (typeof value !== 'string' || !value.includes('/') || value.length > 512 || typeof favorite !== 'boolean') throw invalid('a model value and favorite boolean are required')
+        const { value: asked, favorite } = await readJson(req, MAX_BODY.register)
+        if (typeof asked !== 'string' || !asked.includes('/') || asked.length > 512 || typeof favorite !== 'boolean') throw invalid('a model value and favorite boolean are required')
+        const value = canonicalModelId(asked)
         if (favorite) {
           const available = await (await ownerModels(caller.did)).getAvailable()
           if (!available.some((m) => `${m.provider}/${m.id}` === value)) throw invalid(`this service can't call ${value}`)
@@ -5755,7 +5767,7 @@ export function createService(opts: ServeOptions) {
         const state = readState()
         const preferences = (state.preferences ??= {})
         const prefs = (preferences[caller.did] ??= {})
-        const models = new Set(prefs.favoriteModels ?? [])
+        const models = new Set(canonicalModelIds(prefs.favoriteModels))
         if (favorite) models.add(value)
         else models.delete(value)
         if (models.size > 200) throw invalid('at most 200 favorite models')
@@ -6365,7 +6377,7 @@ export function createService(opts: ServeOptions) {
       const section = change.kind === 'model' ? 'model' : 'instructions'
       if (!cases.length) return back({ text: 'There are no standards to check against yet.', error: true }, section)
       const available = await (await ownerModels(who.did)).getAvailable()
-      const tested = change.kind === 'model' ? change.value : `${h.config.provider}/${h.config.model}`
+      const tested = change.kind === 'model' ? canonicalModelId(change.value) : `${h.config.provider}/${h.config.model}`
       const m = available.find((x) => `${x.provider}/${x.id}` === tested)
       const priced = m && connectionOf(who.did, m) === 'languid' && !flatRate(m) && m.cost && (m.cost.input || m.cost.output)
       const steps = cases.reduce((n, c) => n + c.value.steps.length, 0)
@@ -6451,7 +6463,7 @@ export function createService(opts: ServeOptions) {
           })
         }
         if (action === 'model') {
-          const value = form.get('model') ?? ''
+          const value = canonicalModelId(form.get('model') ?? '')
           const at = value.indexOf('/')
           const provider = value.slice(0, at)
           const model = value.slice(at + 1)
@@ -6784,7 +6796,7 @@ export function createService(opts: ServeOptions) {
             log(`${who.handle} changed ${name}'s system prompt after a standards check (${rkey})`)
             return back({ text: 'Saved the instructions. They apply from the next turn.' }, 'instructions')
           }
-          const value = String(r.value.target?.model ?? '')
+          const value = canonicalModelId(String(r.value.target?.model ?? ''))
           const at = value.indexOf('/')
           const available = await (await ownerModels(who.did)).getAvailable()
           const m = available.find((x) => `${x.provider}/${x.id}` === value)
@@ -6821,7 +6833,7 @@ export function createService(opts: ServeOptions) {
       const tried: { uri: string }[] = (r.value.cases ?? []).filter((c: any) => evals.authorOfRef(c, h.entry) === 'owner')
       const total = tried.length + (r.value.holdout?.cases ?? 0)
       const available = await (await ownerModels(who.did)).getAvailable()
-      const nameOf = (value: string) => available.find((x) => `${x.provider}/${x.id}` === value)?.name ?? value
+      const nameOf = (value: string) => available.find((x) => `${x.provider}/${x.id}` === canonicalModelId(value))?.name ?? value
       const reasoning = url.searchParams.get('reasoning') ?? undefined
       const change: CheckChange =
         typeof r.value.changes?.systemPrompt === 'string'
@@ -6880,7 +6892,7 @@ export function createService(opts: ServeOptions) {
         model: { provider: h.config.provider, id: h.config.model },
         reasoning: h.config.reasoning ?? DEFAULT_REASONING,
         models: models.map((m) => ({ provider: m.provider, id: m.id, name: m.name, contextWindow: m.contextWindow, connection: connectionOf(who.did, m) })),
-        recentModels: [...(reads.preferences(who.did)?.recentModels ?? [])],
+        recentModels: canonicalModelIds(reads.preferences(who.did)?.recentModels),
         houseModels: houseModels(),
         systemPrompt: h.config.systemPrompt,
         compaction: h.config.compaction ?? {},
@@ -8117,7 +8129,8 @@ export function createService(opts: ServeOptions) {
       zone,
       now: Date.now(),
       agentModel: `${h.config.provider}/${h.config.model}`,
-      model: (value) => {
+      model: (saved) => {
+        const value = canonicalModelId(saved)
         const slash = value.indexOf('/')
         const m = available.find((x) => x.provider === value.slice(0, slash) && x.id === value.slice(slash + 1))
         const cost = m?.cost
@@ -8183,7 +8196,8 @@ export function createService(opts: ServeOptions) {
       displayName: displayNameOf(state.agents[name] ?? h.entry),
       handle: h.entry.agent.handle,
       model: (() => {
-        const own = thread ? h.threads.find((t) => t.rkey === thread)?.value.model : undefined
+        const saved = thread ? h.threads.find((t) => t.rkey === thread)?.value.model : undefined
+        const own = saved && canonicalModelRef(saved.provider, saved.id)
         return own && available.some((m) => m.provider === own.provider && m.id === own.id) ? `${own.provider}/${own.id}` : `${h.config.provider}/${h.config.model}`
       })(),
       reasoning: (() => {
@@ -8198,8 +8212,8 @@ export function createService(opts: ServeOptions) {
         ...(m.input?.includes('image') ? { image: true } : {}),
         ...(m.reasoning ? { levels: getSupportedThinkingLevels(m) } : {}),
       })),
-      favoriteModels: [...(state.preferences?.[caller.did]?.favoriteModels ?? [])],
-      recentModels: [...(state.preferences?.[caller.did]?.recentModels ?? [])],
+      favoriteModels: canonicalModelIds(state.preferences?.[caller.did]?.favoriteModels),
+      recentModels: canonicalModelIds(state.preferences?.[caller.did]?.recentModels),
       houseModels: houseModels(),
       voice: canTranscribe(),
       autoApproval: autoRefusal(state, caller.did) ? 'no_credit' : 'on',
