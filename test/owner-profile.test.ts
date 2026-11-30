@@ -41,6 +41,9 @@ test("the owner block says what they told Languid, in the agent's voice, with la
   assert.match(ownerProfileMemory({ goal: 'home', picks: ['Money'], tech: 'some', createdAt: t, updatedAt: t }), /At home, they'd like help with money\.\n- Some technical language is fine\. I explain a new term the first time I use it\./)
   assert.match(ownerProfileMemory({ goal: 'learn', picks: ['A language'], text: 'Japanese', createdAt: t, updatedAt: t }), /They're learning a language\.\n- In their words: “Japanese”/)
   assert.match(ownerProfileMemory({ goal: 'look', picks: ['Owning my data'], createdAt: t, updatedAt: t }), /What caught their eye: owning my data\./)
+  // "My job" on the question is the owner's job, never the agent's.
+  assert.match(ownerProfileMemory({ goal: 'job', picks: [], createdAt: t, updatedAt: t }), /They want help first with their job\./)
+  assert.match(ownerProfileMemory({ goal: 'look', picks: [], createdAt: t, updatedAt: t }), /They're just looking around for now\./)
   // Old answers still say something.
   assert.match(ownerProfileMemory({ use: 'personal', createdAt: t, updatedAt: t }), /life at home/)
   assert.equal(ownerProfileMemory({ skippedAt: t, createdAt: t, updatedAt: t }), '')

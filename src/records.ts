@@ -178,7 +178,9 @@ export function ownerProfileMemory(p: OwnerProfile): string {
   const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1)
   const list = (xs: string[]) => xs.map(lower).join(', ')
   const picks = a.picks.filter((x) => x !== 'Something else')
-  const lines = [`- They want help first with ${lower(ABOUT_GOALS[a.goal][0])}.`]
+  // In the agent's voice: "my job" on the question is the owner's job here.
+  const goal = { job: '- They want help first with their job.', biz: '- They want help first with a business or side project.', home: '- They want help first with life at home.', learn: '- They want help first with learning something.', look: "- They're just looking around for now." }[a.goal]
+  const lines = [goal]
   if (picks.length)
     lines.push(
       {
