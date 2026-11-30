@@ -11,10 +11,10 @@ primary_region = "sjc"
 
 [env]
   LANGUID_ROLE = "host"
-  # V8 sizes the heap from the machine's RAM: 494 MB on this 1 GB machine, and the host aborted (exit 134)
-  # when it ran out on 2026-11-29. 576 MB is a little more room while leaving ~100 MB for the rest of
-  # the process, tailscaled and the kernel; /admin/logs?kind=stall shows "memory:" when it nears it.
-  NODE_OPTIONS = "--max-old-space-size=576"
+  # V8 sizes the heap from the machine's RAM (494 MB on 1 GB), and the host aborted (exit 134) when it
+  # ran out on 2026-11-29. On 2 GB, 1536 MB leaves ~500 MB for buffers, tailscaled and the kernel;
+  # /admin/logs?kind=stall shows "memory:" when the heap nears it.
+  NODE_OPTIONS = "--max-old-space-size=1536"
   LANGUID_HOME = "/data/nimbus"
   # Persisted, so the node keeps its tailnet name (nimbus-host) across restarts.
   TS_STATE_DIR = "/data/tailscale"
@@ -66,6 +66,7 @@ primary_region = "sjc"
 
 [[vm]]
   # Turns mostly wait on model APIs: over Nov 16-19 it peaked at 453 MB and 16% of one core.
-  # shared-cpu-1x with 1 GB is about $6/mo (a dedicated core was $32).
+  # shared-cpu-1x with 1 GB is about $6/mo (a dedicated core was $32). 2 GB since 2026-11-30 (Cameron),
+  # after a heap abort: every agent's store stays loaded until the state-on-demand rework lands.
   size = "shared-cpu-1x"
-  memory = "1gb"
+  memory = "2gb"
