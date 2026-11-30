@@ -570,6 +570,8 @@ const STYLE = [
   // Ink and paper (the Foot and shell design): the same tokens on every page, the chat's included.
   `:root,:is(body.wide,body.docs){color-scheme:light dark;${SCALE};${TOKENS_LIGHT}}`,
   `@media (prefers-color-scheme:dark){:root,:is(body.wide,body.docs){${TOKENS_DARK}}}`,
+  // Touch screens: controls are 44px (40px small) so every button, field and pill takes a finger; the look is the same (2026-11-30).
+  '@media(pointer:coarse){:root,:is(body.wide,body.docs){--control:2.75rem;--control-sm:2.5rem}}',
   `@font-face{font-family:Inter;src:url(${INTER_HREF}) format("woff2");font-weight:100 900;font-display:swap}`,
   DISPLAY_HREF ? `@font-face{font-family:Comfortaa;src:url(${DISPLAY_HREF}) format("truetype");font-weight:300 700;font-display:swap}` : '',
   FRANKLIN_HREF ? `@font-face{font-family:"Libre Franklin";src:url(${FRANKLIN_HREF}) format("truetype");font-weight:100 900;font-display:swap}` : '',
@@ -1132,7 +1134,7 @@ const STYLE = [
     'form.composer .menu-search{font-size:1rem;height:2.5rem}' +
     'body .approval .buttons{gap:var(--s-2)}body .approval .buttons button:not([data-control]):not([data-control]){height:2.25rem;padding:0 var(--s-4);font-size:var(--t-sm)}' +
     '.approval .buttons .yes::after,.approval .buttons [data-approve=no]::after{display:none}' +
-    '.feedback>button{width:2.25rem;height:2.25rem}' +
+    '.feedback>button{width:max(2.25rem,var(--control-sm));height:max(2.25rem,var(--control-sm))}' +
     'body :is(input:is([type=text],[type=number],[type=url],[type=password],[type=search],[type=email],[type=tel],[type=date],[type=time],[type=datetime-local],:not([type])),select,textarea){font-size:1rem}' +
     '}',
   '@media(prefers-color-scheme:dark) and (max-width:47.99rem){.nav-scrim{background:rgb(0 0 0/.55)}}',
@@ -1152,7 +1154,9 @@ const STYLE = [
   '@media(pointer:coarse){input:not([type=checkbox],[type=radio],[type=range],[type=file],[type=hidden]),select,textarea{font-size:max(1rem,1em)!important}' +
     ':is(body.landing,body.docs) header nav a{display:inline-flex;align-items:center;min-height:2.75rem}.docs-pages>summary{padding:.6rem 0;margin:-.6rem 0}' +
     // The composer's model and computer pills look the same but take a finger-sized tap (text buttons and switches: KIT_CSS).
-    'form.composer .ctx-btn{position:relative}form.composer .ctx-btn::after{content:"";position:absolute;inset:-.5rem 0 -.6rem}}',
+    'form.composer .ctx-btn{position:relative}form.composer .ctx-btn::after{content:"";position:absolute;inset:-.5rem 0 -.6rem}' +
+    // At 44px the top bar's buttons need no extra ring of space.
+    'body .thread-bar .nav-toggle,body .chat-meta summary{width:var(--control);height:var(--control)}}',
   '@media(hover:none){.approval .buttons .yes::after,.approval .buttons [data-approve=no]::after{display:none}}',
 ].join('')
 

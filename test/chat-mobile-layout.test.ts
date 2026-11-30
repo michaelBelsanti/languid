@@ -2,12 +2,13 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { chromium } from 'playwright-core'
 import { HOME_STYLE, homeMain } from '../src/home-page.ts'
+import { agentSettingsPage } from '../src/agent-settings.ts'
 import { machinesPage } from '../src/machines-page.ts'
 import { modelsPage } from '../src/models-page.ts'
 import { docAt, docsPage } from '../src/docs.ts'
 import { usagePage } from '../src/usage-page.ts'
 import { recordUsage, summarizeUsage } from '../src/usage.ts'
-import { APP_NAV, CHAT_JS, FONT_FILES, NAV_JS, NAV_NEST, agentNest, appNav, chatPage, page as renderPage, type ChatView } from '../src/web.ts'
+import { APP_NAV, CHAT_JS, FONT_FILES, NAV_JS, NAV_NEST, agentHead, agentNest, appNav, chatPage, page as renderPage, type ChatView } from '../src/web.ts'
 
 // Run with CHROME=/path/to/chromium node --test test/chat-mobile-layout.test.ts.
 test('a long thread title truncates without widening the mobile chat', { skip: !process.env.CHROME }, async (t) => {
@@ -444,4 +445,38 @@ test('a "·" between facts never ends a line on a phone (Model connections)', { 
     if (width === 320) assert.ok(items.some((it, i) => i > 0 && it.startsLine), 'the facts wrap at 320px')
     await page.close()
   }
+})
+
+test('agent Settings on a phone: one row of tabs, sections in a menu, controls finger-sized', { skip: !process.env.CHROME }, async (t) => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROME })
+  t.after(() => browser.close())
+  const html = String(agentSettingsPage({
+    agent: 'scout', handle: 'scout.test', handleDomain: '.test', did: 'did:plc:x', tab: 'tools', model: { provider: 'languid', id: 'inkling' },
+    models: [{ provider: 'languid', id: 'inkling', name: 'Inkling' }], systemPrompt: '', compaction: {}, wakeOnJobEnd: false, computers: [], rules: [], blocks: [], defaultPolicy: '{}', writeRules: [],
+  }).body).replace(APP_NAV, '').replace(/<!--languid:agent-head:([a-z]+)-->/, (_m, tab) => agentHead('scout', tab, { handle: 'scout.test' }))
+  const open = async (o: { width: number; touch: boolean }) => {
+    const page = await browser.newPage({ viewport: { width: o.width, height: 800 }, isMobile: o.touch, hasTouch: o.touch })
+    await page.route('http://chat.test/**', async (route) => {
+      const p = new URL(route.request().url()).pathname
+      const font = FONT_FILES[p]
+      if (font) return route.fulfill({ contentType: font.type, body: font.data })
+      return p === '/agents/scout/settings' ? route.fulfill({ contentType: 'text/html', body: html }) : route.fulfill({ status: 404 })
+    })
+    await page.goto('http://chat.test/agents/scout/settings')
+    return page
+  }
+  const phone = await open({ width: 390, touch: true })
+  assert.equal(await phone.locator('nav.tabs').isVisible(), false, 'no second sideways row on a phone')
+  const pick = phone.locator('.tabs-pick>summary')
+  assert.match(await pick.innerText(), /Tools/)
+  assert.ok((await pick.boundingBox())!.height >= 44 - 0.5, 'the menu is a 44px control')
+  await pick.click()
+  assert.equal(await phone.locator('.tabs-pick nav a').count(), 6)
+  assert.equal(await phone.locator('.tabs-pick nav a[aria-current]').innerText(), 'Tools')
+  const heights = await phone.locator('main :is(button,input[type=text],select):visible').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height).filter((h) => h > 0))
+  assert.ok(heights.length && heights.every((h) => h >= 39.5), `touch controls are at least 40px: ${heights.join(', ')}`)
+  const desk = await open({ width: 1200, touch: false })
+  assert.equal(await desk.locator('nav.tabs').isVisible(), true, 'desktop keeps the pill row')
+  assert.equal(await desk.locator('.tabs-pick').isVisible(), false)
+  assert.equal(await desk.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--control').trim()), '2rem', 'desktop controls stay 32px')
 })

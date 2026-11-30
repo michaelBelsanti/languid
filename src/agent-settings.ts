@@ -183,6 +183,12 @@ const CSS =
   'nav.tabs{display:flex;gap:2px;margin:0;overflow-x:auto;scrollbar-width:none}nav.tabs::-webkit-scrollbar{display:none}' +
   'nav.tabs a{flex:none;padding:.3rem .7rem;border-radius:var(--r-pill);color:var(--ink2);text-decoration:none;font-size:var(--t-sm);white-space:nowrap}' +
   'nav.tabs a:hover{background:var(--tint);color:var(--fg)}nav.tabs a[aria-current]{background:var(--tint2);color:var(--fg)}' +
+  '.tabs-pick{display:none;position:relative;width:fit-content}' +
+  '.tabs-pick>summary{display:inline-flex;align-items:center;gap:var(--s-2);height:var(--control);padding:0 var(--s-3) 0 var(--s-4);border:var(--hairline) solid var(--muted);border-radius:var(--r-pill);font-size:var(--t-sm);color:var(--fg);cursor:pointer;list-style:none}' +
+  '.tabs-pick>summary::-webkit-details-marker{display:none}.tabs-pick>summary .k-chev{width:16px;height:16px;transform:rotate(90deg);transition:transform var(--fast) ease-out}.tabs-pick[open]>summary .k-chev{transform:rotate(-90deg)}' +
+  '.tabs-pick>nav{position:absolute;z-index:30;top:calc(100% + var(--s-1));left:0;min-width:12rem;display:flex;flex-direction:column;padding:var(--s-1);background:var(--bg);border:var(--hairline) solid var(--fg);border-radius:var(--r-panel)}' +
+  '.tabs-pick>nav a{display:flex;align-items:center;min-height:var(--control);padding:0 var(--s-3);border-radius:var(--r-pill);color:var(--ink2);text-decoration:none;font-size:var(--t-sm)}.tabs-pick>nav a:hover{background:var(--tint);color:var(--fg)}.tabs-pick>nav a[aria-current]{background:var(--tint2);color:var(--fg)}' +
+  '@media(max-width:47.99rem){nav.tabs{display:none}.tabs-pick{display:block}}' +
   '.handle-domain{color:var(--muted)}' +
   // On a phone the handle, its domain and Save share one row, as Display name's field and Save do.
   '@media(max-width:47.99rem){.field>input[name=handle]{flex:1 1 6rem;min-width:0}}' +
@@ -717,6 +723,8 @@ export function agentSettingsPage(v: SettingsView): Page {
     CSS +
       AGENT_HEAD('settings') +
       `<nav class="tabs" aria-label="Settings">${SETTINGS_TABS.map((x) => `<a href="${action}?tab=${x.id}"${x.id === tab.id ? ' aria-current="page"' : ''}>${x.label}</a>`).join('')}</nav>` +
+      // On a phone the agent's tab rail is the one row of tabs; Settings' own sections are a menu under it.
+      `<details class="tabs-pick"><summary aria-label="Settings section: ${tab.label}"><span>${tab.label}</span>${CHEVRON}</summary><nav aria-label="Settings">${SETTINGS_TABS.map((x) => `<a href="${action}?tab=${x.id}"${x.id === tab.id ? ' aria-current="page"' : ''}>${x.label}</a>`).join('')}</nav></details>` +
       noticeHtml(v.notice) +
       tab.sections.map((id) => cards[id]).join(''),
     { path: `${base}/settings`, app: true, script: tab.id === 'general' },
