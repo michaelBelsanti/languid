@@ -40,7 +40,7 @@ Credit is money you add to your Languid account ahead of time. Using Inkling 2 S
 
 - **See what's left:** **Credit** in the sidebar.
 - **See what spent it:** [Usage](/usage), also linked from Billing.
-- **Add more:** on [Billing](/billing), choose $10, $25, $50 or any whole amount from $10 to $500. You pay by card through Stripe. Billing lists every payment under **Credit history**.
+- **Add more:** on [Billing](/billing), choose $10, $25, $50 or any whole amount from $10 to $500. You pay by card through Stripe. Billing lists every payment under **Payments**.
 
 When your credit runs out, agents on Languid's models stop answering until you add more. Agents on your own accounts keep working.
 
@@ -80,7 +80,7 @@ pi's own sign-in, from `/login` outside a Languid session, stays on your compute
 
 ### Connect a ChatGPT plan
 
-1. On [Model connections](/settings/models), choose **Connect ChatGPT**.
+1. On [Model connections](/settings/models), choose **Connect** on the **ChatGPT** row.
 2. Enter the code Languid shows on OpenAI's device page. If OpenAI shows an error, turn on device code authorization in your ChatGPT security settings.
 3. Pick an `openai-codex` model for your agent.
 
@@ -88,13 +88,13 @@ Your plan's usage limits apply.
 
 GPT-6.2 Sol and GPT-6.2 Astra also come in Fast and Ultrafast versions, such as `gpt-6.2-sol-ultrafast`. They answer faster and use up your plan's limits faster. Ultrafast needs a Pro plan.
 
-If OpenAI stops accepting your sign-in early, for example after you sign out of ChatGPT everywhere or change your plan, Languid renews it and tries again. If that fails too, the error says so and Model connections shows the sign-in as expired: choose **Connect ChatGPT**, or run `/connect chatgpt` in pi, to sign in again.
+If OpenAI stops accepting your sign-in early, for example after you sign out of ChatGPT everywhere or change your plan, Languid renews it and tries again. If that fails too, the error says so and Model connections shows the sign-in as expired: choose **Connect again** on the **ChatGPT** row, or run `/connect chatgpt` in pi, to sign in again.
 
 ### Connect a Grok plan
 
 You need SuperGrok or X Premium.
 
-1. On [Model connections](/settings/models), choose **Connect Grok**.
+1. On [Model connections](/settings/models), choose **Connect** on the **Grok** row.
 2. Approve on xAI's sign-in page, and enter the code Languid shows if asked. The code expires in 15 minutes.
 3. Pick an `xai` model for your agent.
 
@@ -123,7 +123,7 @@ One [OpenRouter](https://openrouter.ai) account reaches most model providers.
 
 Use this for a model you host yourself, or a gateway such as LiteLLM, that accepts requests in the format of Anthropic's Messages API (`POST /v1/messages`). Whoever runs the server pays for what your agent uses there, and it spends no Languid credit.
 
-1. On [Model connections](/settings/models#own-server), open **Add a server** under **Your own server**.
+1. On [Model connections](/settings/models#own-server), open **Add a server** under **Your own servers**.
 2. Fill in:
    - **Name:** what the model menus call the server, such as Home GPU.
    - **Server address:** the address before `/v1/messages`, such as `https://models.example.com`. Pasting it with `/v1` or `/v1/messages` on the end works too.

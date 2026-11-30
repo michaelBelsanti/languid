@@ -243,14 +243,14 @@ Record every Spaces rename or workaround the new image needs in [context/spaces-
 
 ## Day to day
 
-The `justfile` at the repo root has recipes for languid.ai's apps (`just` lists them); set `host_app`, `runner_app` and `pds_app` at its top to yours. Deploys refuse to run from anything but a clean, committed `main`.
+The `justfile` at the repo root has recipes for languid.ai's apps (`just` lists them); set `host_app` and `pds_app` at its top to yours. Deploys refuse to run from anything but a clean, committed `main`.
 
 | task | command |
 |---|---|
-| test, then deploy the service, the Fly runner and this computer's runner | `just deploy` |
-| only the service / a Fly runner / the PDS | `just deploy-host` / `just deploy-runner [app]` / `just deploy-pds` |
+| test, then deploy the service and restart this computer's runner | `just deploy` |
+| only the service / the PDS | `just deploy-host` / `just deploy-pds` |
 | the service, runners and computers at a glance | `just status` |
-| logs | `just logs host` (or `runner`, `pds`, `local`) |
+| logs | `just logs host` (or `pds`, `local`) |
 | a languid command on the service host | `just remote agent list` |
 | stage an app's secrets | `just secrets host <service-app>` |
 | invite someone | `languid admin invite-owner --budget 10`, or `/admin` |

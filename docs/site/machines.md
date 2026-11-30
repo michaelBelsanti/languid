@@ -13,6 +13,10 @@ Add, turn on or turn off Machines on [Machines](/agent/machines): each one has a
 
 Each Machine runs at most 50 times a day by default. Change this with **Daily limit** on the Machine.
 
+## When a run fails
+
+A run can fail, for example when the model's provider is out of credit. Your agent's Machines then wait 1 minute before trying again, and each failure in a row doubles the wait, up to 1 hour. The wait ends when a run finishes, or when you answer a question in your [Inbox](/inbox). Each failed run shows its error on [Activity](/agent/activity).
+
 ## Ask your agent to set up a Machine
 
 Ask in the chat, for example: "Every morning at 8, summarize what changed in my notes." Your agent shows the Machine as a card, and nothing runs until you approve it. Your agent also asks before changing or deleting a Machine, and [Machines](/agent/machines) marks the ones your agent set up.

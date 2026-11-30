@@ -33,7 +33,7 @@ With `asap`, the response has the answer in `text`, the amount of text the model
    GET /xrpc/ai.languid.model.getCompletion?id=<id>
    ```
 
-3. Repeat step 2 until `status` is `completed`. Until then it's `queued` or `in_progress`. The finished response has the answer in `text`.
+3. Repeat step 2 while `status` is `queued` or `in_progress`. When it's `completed`, the answer is in `text`. A request that ends `failed`, `incomplete` or `cancelled` doesn't finish; `failed` and `incomplete` say why in `error`.
 
 > Sail keeps the answer for 10 minutes after you first read it. Save it on your side.
 

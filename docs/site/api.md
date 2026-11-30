@@ -37,4 +37,6 @@ curl @SERVICE@/xrpc/ai.languid.session.get -H "Authorization: Bearer $LANGUID_AP
 | `402 BudgetExhausted` | Your credit ran out. | Add credit on [Billing](/billing). |
 | `403 SearchUnavailable` | You have no search key of your own. | Add one on [Model connections](/settings/models). |
 | `429 RateLimitExceeded` | Too many requests at once. | Wait the number of seconds in the `Retry-After` header, then try again. |
-| `503 ProviderBusy` | The model is full at that speed. | Try again, or pick a slower speed. |
+| `404 CompletionNotFound` | Languid has no request of yours under that `id`, or its answer expired 10 minutes after you first read it. | Send the request again. |
+| `502 InferenceFailed`, `SearchFailed`, `FetchFailed`, `TranscriptionFailed` | The model, search service, page or speech service failed. | Try again. |
+| `503 ProviderBusy` | At `balanced` or `flex`, the model is full. | Try again, or pick a slower speed. |

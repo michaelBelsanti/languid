@@ -224,7 +224,7 @@ A never rule beats an always rule, and anything no rule covers asks.
 | --- | --- | --- |
 | Browser chat | **Permissions** → **Allow all** | Until you change it. Saved on your agent, so pi follows it too. |
 | pi | `/permissions allow` | Same setting as the browser chat |
-| `languid run` | `--yes` (`--languid-yes` for pi) | That run only |
+| `languid run` | `--yes` (`--languid-yes` for pi). Outside services that need your OK still don't run | That run only |
 
 ## Let a model approve safe actions (Auto)
 

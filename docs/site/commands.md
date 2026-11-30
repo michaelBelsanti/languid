@@ -1,6 +1,6 @@
 # Commands
 
-Every `languid` command an owner uses. `languid --help` lists them all, including self-hosting commands.
+Every `languid` command an owner uses. `languid --help` lists them all, including the self-hosting commands `init` and `serve`; `languid admin --help` lists the commands for whoever runs a Languid server.
 
 ## Update Languid
 
@@ -25,9 +25,10 @@ See [Agents and memory](agents.md#use-the-browser-chat) and [Threads](agents.md#
 | `languid chat <agent> --computer <name>` | The same, with tools running on another [computer](computers.md) |
 | `languid run <agent> <prompt>` | Run one prompt without pi and print the reply, in a new thread |
 | `languid run <agent> -c <prompt>` | The same, continuing the latest thread |
+| `languid run <agent> --auto <prompt>` | The same, with [Auto](computers.md#let-a-model-approve-safe-actions-auto) approving safe actions. The rest wait in your [Inbox](/inbox) |
 
 - `languid run` reads stdin when you give no prompt: `languid run scout -c <<< "and the tests?"`
-- `languid run` can't stop to ask you, so commands (`bash`) and file changes (`edit`, `write`) don't run unless you add `--yes`. `--yes` never approves using an outside service that needs your OK.
+- `languid run` can't stop to ask you, so commands (`bash`) and file changes (`edit`, `write`) don't run unless you add `--yes` or `--auto`. `--yes` never approves using an outside service that needs your OK.
 - Anything after the agent's name in `languid chat` goes to pi: `languid chat scout -c` continues the last pi session in this folder.
 - When pi asks for your OK, pick **Allow once**, **Always allow** (outside services) or **Deny** in pi, or answer in your [Inbox](/inbox). Closing pi cancels them.
 
