@@ -310,3 +310,33 @@ test('an off Machine never fires, and turned back on it skips what came due whil
   // Turning on again when it's already on doesn't move enabledAt.
   assert.equal(validateMachine({ enabled: true }, OWNER, { ...hourly, enabled: true }).enabledAt, undefined)
 })
+
+test('deleting a Machine others inherit from names them in the question, since they stop running', async () => {
+  const { inheritors, stopsOnDelete } = await import('../src/machines.ts')
+  const { machinePage } = await import('../src/machines-page.ts')
+  const { MACHINE_METHODS } = await import('../src/methods.ts')
+  const root = rec('root', { trigger: null })
+  const a = rec('Triage', { extends: { uri: root.uri } })
+  const b = rec('Error triage', { extends: { uri: root.uri } })
+  const grandchild = rec('deep', { extends: { uri: a.uri } })
+  const all = [root, a, b, grandchild]
+  assert.deepEqual(inheritors(root.uri, all).map((m) => m.value.name), ['Triage', 'Error triage'])
+  assert.equal(stopsOnDelete(['Triage', 'Error triage']), 'Triage and Error triage inherit from this Machine and will stop running.')
+  assert.equal(stopsOnDelete(['Triage']), 'Triage inherits from this Machine and will stop running.')
+  assert.equal(stopsOnDelete([]), undefined)
+
+  // The web page's delete question.
+  const row = (r: typeof root) => ({ ...r, rkey: r.uri.split('/').pop()!, runsToday: 0 })
+  const view = { agent: 'ops', handle: 'ops.languid.ai', agentModel: 'm/x', models: [], zone: 'UTC', now: T0 }
+  const ask = machinePage({ ...view, machine: row(root), runs: [], family: all.map(row), confirm: true }).body
+  assert.match(ask, /Delete root for good\? Triage and Error triage inherit from this Machine and will stop running\./)
+  const lone = machinePage({ ...view, machine: row(b), runs: [], family: all.map(row), confirm: true }).body
+  assert.match(lone, /Delete Error triage for good\?<\/span>/)
+
+  // The agent's delete asks with the same words.
+  const del = MACHINE_METHODS.find((m) => m.nsid === 'ai.languid.machine.delete')!
+  const store = { recordsOf: () => all.map(row) } as unknown as Parameters<NonNullable<typeof del.approval>>[1]
+  assert.deepEqual((await del.approval!({ rkey: 'root' }, store)).args, { rkey: 'root', warning: 'Triage and Error triage inherit from this Machine and will stop running.' })
+  assert.deepEqual((await del.approval!({ rkey: 'Triage' }, store)).args, { rkey: 'Triage', warning: 'deep inherits from this Machine and will stop running.' })
+  assert.deepEqual((await del.approval!({ rkey: 'deep' }, store)).args, { rkey: 'deep' })
+})

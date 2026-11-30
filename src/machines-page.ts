@@ -4,7 +4,7 @@
 // switch, details, recent runs (each linking to its thread), its settings, and delete last.
 // Built on the page kit (src/ui-kit.ts). Plain forms, no script.
 
-import { DEFAULT_DAILY_RUNS, DEFAULT_QUIET_MINUTES, improvementTemplate, mayOf, MEMORY_MACHINE, memoryConsolidator, resolveMachine, TEMPLATE_WHEN, watchedWords, type BlockChange } from './machines.ts'
+import { DEFAULT_DAILY_RUNS, DEFAULT_QUIET_MINUTES, improvementTemplate, stopsOnDelete, mayOf, MEMORY_MACHINE, memoryConsolidator, resolveMachine, TEMPLATE_WHEN, watchedWords, type BlockChange } from './machines.ts'
 import type { Machine, MachineTrigger, Wakeup } from './records.ts'
 import { canonicalModelId } from './model-aliases.ts'
 import { cadence, UNITS, when, zones } from './schedules-page.ts'
@@ -496,7 +496,7 @@ export function machinePage(v: MachineView): Page {
   }
 
   const danger = v.confirm
-    ? `<div class="m-ask"><span>Delete ${esc(m.value.name)} for good?</span><a class="k-quiet" href="${at}">Keep</a><form method="post" action="${at}">${hidden('action', 'delete')}<button class="small k-danger-go">Delete</button></form></div>`
+    ? `<div class="m-ask"><span>Delete ${esc(m.value.name)} for good?${kids.length ? ` ${esc(stopsOnDelete(kids.map((k) => k.value.name)) ?? '')}` : ''}</span><a class="k-quiet" href="${at}">Keep</a><form method="post" action="${at}">${hidden('action', 'delete')}<button class="small k-danger-go">Delete</button></form></div>`
     : `<a class="k-quiet" href="${at}?delete=1#delete">Delete ${esc(m.value.name)}</a>`
 
   return page(

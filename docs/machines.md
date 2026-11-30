@@ -92,7 +92,9 @@ stops the child from firing, and its page says why. The Machines tab draws each 
 each child indents under its parent with an elbow connector (a child whose parent isn't on the tab
 says "Inherits from a shared Machine"), and a Machine's page shows the goal it inherits and who
 inherits from it (a child whose parent is gone says "A Machine that's gone" under Inherits from).
-The form keeps `extends`, and keeps a recordWritten trigger as it is.
+Deleting a Machine others inherit from names them in the question (the web page's confirm and the
+agent's approval, `stopsOnDelete`), since they stop running, and `machine.delete` returns their
+names as `stopped`. The form keeps `extends`, and keeps a recordWritten trigger as it is.
 
 ## The maintainer family
 

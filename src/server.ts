@@ -136,7 +136,7 @@ import { DESKTOP_TOOLS } from './desktop.ts'
 import { listWakeupInputs, pendingWakeups, performWakeup, reconcileWakeups, ref, type OpLog, type RecordWatch } from './wakeups.ts'
 import { issueAction } from './ops-issues.ts'
 import { indexAgent, WorkIndex } from './work-index.ts'
-import { blockChanges, suggestedMachine, extendsProblem, maintainerMachines, ERROR_TRIAGE_DAILY_RUNS, ERROR_TRIAGE_GOAL, ERROR_TRIAGE_TRIGGER, resolveMachine, type WatchedRecord, DEFAULT_DAILY_RUNS, DEFAULT_QUIET_MINUTES, JOB_REVIEW_GOAL, machineEdits, MEMORY_MACHINE, mayOf, machinePolicy, migrateLegacy, MAX_STEPS, NEVER_EXPIRES, opsStarterMachines, parked, permissionsFrom, runNote, runsToday, validateMachine, type MachineCardFields } from './machines.ts'
+import { blockChanges, inheritors, suggestedMachine, extendsProblem, maintainerMachines, ERROR_TRIAGE_DAILY_RUNS, ERROR_TRIAGE_GOAL, ERROR_TRIAGE_TRIGGER, resolveMachine, type WatchedRecord, DEFAULT_DAILY_RUNS, DEFAULT_QUIET_MINUTES, JOB_REVIEW_GOAL, machineEdits, MEMORY_MACHINE, mayOf, machinePolicy, migrateLegacy, MAX_STEPS, NEVER_EXPIRES, opsStarterMachines, parked, permissionsFrom, runNote, runsToday, validateMachine, type MachineCardFields } from './machines.ts'
 import { machineUsage, USAGE_DAYS } from './usage.ts'
 import { chatKind, RUN_TRIM_AFTER_MS, runKey, Runs, RunTally, trimRunEvents, runRecord, runTotals, withRunTally, type RunOutcome, type RunRecord } from './runs.ts'
 import { ThreadState } from './thread-state.ts'
@@ -7081,10 +7081,13 @@ export function createService(opts: ServeOptions) {
     if (typeof rkey !== 'string' || !rkey) throw invalid('rkey is required')
     return withLock(h.entry.name, async () => {
       await migrated(h)
-      if (!(await h.repo.get(NSID.machine, rkey))) throw new XrpcHttpError(404, notFound, 'no such Machine')
+      const gone = await h.repo.get<Machine>(NSID.machine, rkey)
+      if (!gone) throw new XrpcHttpError(404, notFound, 'no such Machine')
+      // The Machines that inherit from it stop running: say which.
+      const stopped = inheritors(gone.uri, h.recordsOf<Machine>(NSID.machine)).map((m) => m.value.name)
       await h.repo.delete(NSID.machine, rkey)
       h.forget(NSID.machine, rkey)
-      return {}
+      return stopped.length ? { stopped } : {}
     })
   }
   /**

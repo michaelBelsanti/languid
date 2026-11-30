@@ -14,7 +14,7 @@ import type { SpaceRecord } from './atproto/space.ts'
 import { tid } from './atproto/tid.ts'
 import { NSID, type Machine } from './records.ts'
 // Used only inside calls: machines.ts imports this file, so nothing of it is read at load.
-import { machineCardFields, machineQuestion } from './machines.ts'
+import { inheritors, machineCardFields, machineQuestion, stopsOnDelete } from './machines.ts'
 import { buildRoot, filesOf, gzip, MAX_SITE_FILES, siteChanged, siteNameOf, siteUrl, SITE_NSID, type BlobRef, type SiteRecord } from './sites.ts'
 import { XRPC_CALL_METHOD, type MethodShape, type PolicyRequest } from './policy.ts'
 import { HOURLY_LIMIT, MAX_TEXT, MAX_TITLE } from './notify.ts'
@@ -1045,10 +1045,16 @@ const deleteMachine: Method = {
   kind: 'procedure',
   description: 'Delete one of your Machines for good. Runs it already made stay. To pause one instead, update it with enabled: false. Your owner is asked first.',
   input: obj({ rkey: str('The Machine\'s record key, from listMachines') }, ['rkey']),
-  output: obj({}),
+  output: obj({ stopped: { type: 'array', items: { type: 'string' }, description: 'Machines that inherited from it and stop running now' } }),
   target: machineTarget,
   shape: machineShape,
-  approval: (args, store) => ({ intention: `delete the Machine ${machineName(store, args?.rkey)}`, args: { rkey: args?.rkey } }),
+  // The question names the Machines that inherit from it, since deleting it stops them.
+  approval: (args, store) => {
+    const all = store.recordsOf<Machine>(NSID.machine)
+    const m = typeof args?.rkey === 'string' ? all.find((r) => r.rkey === args.rkey) : undefined
+    const warning = m ? stopsOnDelete(inheritors(m.uri, all).map((k) => k.value.name)) : undefined
+    return { intention: `delete the Machine ${machineName(store, args?.rkey)}`, args: { rkey: args?.rkey, ...(warning ? { warning } : {}) } }
+  },
   async run(args, ctx) {
     return machineHost(ctx).delete(need(args, 'rkey'))
   },

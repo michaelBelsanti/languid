@@ -579,6 +579,18 @@ export const watchedWords = (t: Extract<MachineTrigger, { type: 'recordWritten' 
 /** When a template (a Machine without a trigger) runs, in words, for the Machines tab, the chat's card and approval questions. */
 export const TEMPLATE_WHEN = 'Only through Machines that inherit from this one'
 
+/** The Machines that inherit straight from `uri`: deleting it stops them (a broken chain doesn't fire). */
+export function inheritors<T extends { uri: string; value: Pick<Machine, 'name' | 'extends'> }>(uri: string, machines: T[]): T[] {
+  return machines.filter((m) => m.uri !== uri && m.value.extends?.uri === uri)
+}
+
+/** What a delete stops, for its question: "Triage and Error triage inherit from this Machine and will stop running." */
+export function stopsOnDelete(names: string[]): string | undefined {
+  if (!names.length) return undefined
+  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+  return `${list} ${names.length === 1 ? 'inherits' : 'inherit'} from this Machine and will stop running.`
+}
+
 /** How many Machines a chain of `extends` may climb: a child, its parent, and up to three more. */
 export const MAX_EXTENDS_DEPTH = 4
 
