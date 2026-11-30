@@ -898,7 +898,7 @@ export class TelegramBots {
       try {
         waiting = await this.host.answer(b.run, b.callId, approved, always)
       } catch (err: any) {
-        return reply(`Couldn't save that rule: ${err?.message ?? err}`.slice(0, 200))
+        return reply(`Couldn't answer: ${err?.message ?? err}`.slice(0, 200))
       }
     }
     if (!b || !waiting) {

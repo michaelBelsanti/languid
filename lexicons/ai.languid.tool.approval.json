@@ -5,7 +5,7 @@
     "main": {
       "type": "record",
       "key": "any",
-      "description": "The owner's answer to an ai.languid.approval.request, under the request's own record key, so a request has at most one. Written by the service on the owner's behalf; agent scripts can't write it. A denial also ends the call with an error result saying the owner denied it.",
+      "description": "The owner's answer to an ai.languid.approval.request, under the request's own record key, in the owner's own repo of the agent's space. Any app that writes this record as the owner answers the request (Languid's Inbox, Discord, Telegram and ai.languid.space.putRecord write it this way); a record in any other repo, the agent's included, answers nothing. A denial also ends the call with an error result saying the owner denied it.",
       "record": {
         "type": "object",
         "required": [
@@ -19,7 +19,8 @@
         "properties": {
           "request": {
             "type": "ref",
-            "ref": "#strongRef"
+            "ref": "#strongRef",
+            "description": "The request this answers: its URI and CID. Only the URI has to match."
           },
           "call": {
             "type": "ref",

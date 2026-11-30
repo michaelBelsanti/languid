@@ -734,7 +734,7 @@ export class DiscordBots {
       try {
         waiting = await this.host.answer(b.run, b.callId, approved, always)
       } catch (err: any) {
-        return reply({ type: 4, data: { content: `Couldn't save that rule: ${err?.message ?? err}`, flags: 64 } })
+        return reply({ type: 4, data: { content: `Couldn't answer: ${err?.message ?? err}`, flags: 64 } })
       }
     }
     if (!b || !waiting) {

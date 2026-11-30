@@ -2,7 +2,7 @@
   "rules": {
     "correctness/noUnusedVariables": 17,
     "suspicious/noEmptyBlockStatements": 261,
-    "suspicious/noExplicitAny": 1456
+    "suspicious/noExplicitAny": 1455
   },
   "files": {
     "packages/pi-languid/index.ts": {
@@ -139,7 +139,7 @@
     },
     "src/main.ts": {
       "suspicious/noEmptyBlockStatements": 6,
-      "suspicious/noExplicitAny": 38
+      "suspicious/noExplicitAny": 37
     },
     "src/manager.ts": {
       "suspicious/noEmptyBlockStatements": 1,

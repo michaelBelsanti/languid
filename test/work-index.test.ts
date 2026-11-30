@@ -95,7 +95,7 @@ function fakeRepo() {
 
 function harness(repo: any) {
   const h: any = Object.create(AgentStore.prototype)
-  Object.assign(h, { repo, messages: [], threads: [], calls: [], results: [], summaries: [], removed: 0, otherRecords: new Map(), config: {}, entry: { owner: 'did:plc:owner', space: SPACE } })
+  Object.assign(h, { repo, messages: [], threads: [], calls: [], results: [], summaries: [], removed: 0, otherRecords: new Map(), approverAnswers: new Map(), config: {}, entry: { owner: 'did:plc:owner', space: SPACE } })
   return h
 }
 

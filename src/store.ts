@@ -24,6 +24,7 @@ import {
   type UserMessage,
 } from '@earendil-works/pi-ai'
 import { SpaceRepo, type Actor, type SpaceRecord } from './atproto/space.ts'
+import { parseSpaceUri } from './space-uri.ts'
 import type { Models } from '@earendil-works/pi-ai'
 import { XrpcError, type Session } from './atproto/xrpc.ts'
 import { tid } from './atproto/tid.ts'
@@ -347,6 +348,19 @@ const MAX_JOB_COMMAND_CHARS = 4_000
 const MAX_JOB_LOG_PATH_CHARS = 1_024
 const MAX_JOB_TAIL_CHARS = 8_000
 
+/**
+ * Until Nov 30 the service wrote the owner's answers into the agent's own repo, with its proof. Those
+ * still answer the requests they answered (asked before this time), so nothing settled reopens; no
+ * request asked since can be answered that way. The service no longer writes there, and the agent
+ * can't make the proof.
+ */
+export const LEGACY_APPROVALS_BEFORE = '2026-12-01T12:00:00Z'
+
+/** The records of `did`'s repo that its space URI says `did` wrote: anything else in a listing is ignored. */
+export function approverRecords<T>(records: Rec<T>[], did: string): Rec<T>[] {
+  return records.filter((r) => parseSpaceUri(r.uri)?.authorDid === did)
+}
+
 export class AgentStore {
   state: State
   entry: AgentEntry
@@ -494,6 +508,7 @@ export class AgentStore {
       list.push(r)
       this.otherRecords.set(r.collection, list)
     }
+    await this.refreshApprovals().catch((e: unknown) => console.error(`${this.entry.name}: approvals not read: ${e instanceof Error ? e.message : String(e)}`))
     await this.trustConfig()
     await this.migrateConfig()
     await this.migrateBlocks()
@@ -582,7 +597,7 @@ export class AgentStore {
   }
 
   /** Records whose authority comes from the service: kept only with its proof (or adopted once, see adoptUnsignedRecords). */
-  static readonly SIGNED = new Set<string>([NSID.machine, NSID.toolApproval])
+  static readonly SIGNED = new Set<string>([NSID.machine])
 
   private async trustSignedRecords() {
     const adopt = this.adoptUnsignedRecords && !!this.chatProof
@@ -1812,15 +1827,63 @@ export class AgentStore {
     return this.approvalRequests().find((r) => r.rkey === rkey)
   }
 
-  /** The owner's answer to a request: the tool.approval under the request's record key. */
-  approvalOf(requestRkey: string): Rec<ToolApproval> | undefined {
-    const answer = this.recordedApproval(requestRkey)
-    // Only the service records the owner's answers: one without its proof answers nothing.
-    return answer && this.controlTrusted(answer) ? answer : undefined
+  // ---- approvals: records the owner writes -------------------------------------------------------
+  //
+  // An answer to an approval request is an ai.languid.tool.approval record under the request's record
+  // key, in the repo of one of the agent's approvers (its owner) in the agent's space: whoever wrote
+  // it there (Languid's Inbox, Discord, a key, or any app of the owner's) answered. The PDS keeps each
+  // member to its own repo, so the agent can't answer for its owner; nothing in the agent's own repo
+  // answers anything. The agent can't read another member's repo on the Spaces alpha, so the service
+  // reads the approvers' repos as them (`approverActor`).
+
+  /** The DIDs whose tool.approval records answer this agent's requests: its owner. */
+  approvers(): string[] {
+    const owner = this.entry.owner ?? this.state.owner?.did
+    return owner ? [owner] : []
   }
 
-  private recordedApproval(requestRkey: string): Rec<ToolApproval> | undefined {
-    return ((this.otherRecords.get(NSID.toolApproval) ?? []) as Rec<ToolApproval>[]).find((r) => r.rkey === requestRkey)
+  /** How the service reads and writes as an approver (store.ts can't: the owner's sign-in is the service's). */
+  approverActor?: (did: string) => Promise<Actor>
+
+  /** Approvers' answers, by the request's record key. */
+  private approverAnswers = new Map<string, Rec<ToolApproval>>()
+
+  /**
+   * Read every approver's tool.approval records again. Returns the ones not seen before (written
+   * outside this store: another app of the owner's, or the owner's own script).
+   */
+  async refreshApprovals(): Promise<Rec<ToolApproval>[]> {
+    if (!this.approverActor) return []
+    const fresh: Rec<ToolApproval>[] = []
+    const next = new Map<string, Rec<ToolApproval>>()
+    for (const did of this.approvers()) {
+      const repo = new SpaceRepo(await this.approverActor(did), this.entry.space, did)
+      const listed = await repo.list<ToolApproval>(NSID.toolApproval)
+      for (const r of approverRecords(listed as Rec<ToolApproval>[], did)) {
+        if (!this.approverAnswers.has(r.rkey)) fresh.push(r)
+        next.set(r.rkey, r)
+      }
+    }
+    // An answer this store just wrote may not be listed yet: keep it.
+    for (const [k, r] of this.approverAnswers) if (!next.has(k)) next.set(k, r)
+    this.approverAnswers = next
+    return fresh
+  }
+
+  /**
+   * The owner's answer to a request: an approver's tool.approval under the request's record key,
+   * naming that request. Requests asked before approvals moved to the owner's repo keep the answer the
+   * service wrote then, in the agent's repo with its proof (LEGACY_APPROVALS_BEFORE): such requests
+   * never expire, and their answers would otherwise come back as open questions.
+   */
+  approvalOf(requestRkey: string): Rec<ToolApproval> | undefined {
+    const request = this.approvalRequest(requestRkey)
+    if (!request) return undefined
+    const answer = this.approverAnswers.get(requestRkey)
+    if (answer) return answer.value.request?.uri === request.uri ? answer : undefined
+    if (!(Date.parse(request.value.createdAt) < Date.parse(LEGACY_APPROVALS_BEFORE))) return undefined
+    const old = ((this.otherRecords.get(NSID.toolApproval) ?? []) as Rec<ToolApproval>[]).find((r) => r.rkey === requestRkey)
+    return old && !!(old.value as { serviceProof?: string }).serviceProof && this.controlTrusted(old) && old.value.request?.uri === request.uri ? old : undefined
   }
 
   /** Neither answered nor past its expiry. (Whether anything still waits on it is the service's to say.) */
@@ -1840,17 +1903,27 @@ export class AgentStore {
     return rec
   }
 
-  /** Record the owner's answer under the request's key. Fails if the request already has one. */
-  async writeApproval(request: Rec<ApprovalRequest>, value: ToolApproval): Promise<Rec<ToolApproval>> {
+  /**
+   * Record an approver's answer under the request's key, written as them (`as`) into their own repo of
+   * the agent's space. Fails if the request already has an answer.
+   */
+  async writeApproval(request: Rec<ApprovalRequest>, value: ToolApproval, as: Actor): Promise<Rec<ToolApproval>> {
+    if (!this.approvers().includes(as.did)) throw new Error("only the agent's owner answers its approval requests")
     if (this.approvalOf(request.rkey)) throw new Error('that request was already answered')
-    if (this.chatProof) value = this.attest(NSID.toolApproval, request.rkey, value)
-    // A record the service didn't write may hold the key: the owner's answer replaces it.
-    const { uri, cid } = this.recordedApproval(request.rkey)
-      ? await this.repo.put(NSID.toolApproval, request.rkey, { $type: NSID.toolApproval, ...value } as Record<string, unknown>)
-      : await this.repo.create(NSID.toolApproval, { ...value } as Record<string, unknown>, request.rkey)
+    const { uri, cid } = await new SpaceRepo(as, this.entry.space).put(NSID.toolApproval, request.rkey, { ...value } as Record<string, unknown>)
     const rec = { uri, cid, collection: NSID.toolApproval, rkey: request.rkey, value }
-    this.remember([rec])
+    this.approverAnswers.set(request.rkey, rec)
     return rec
+  }
+
+  /** Every approver's answer this store knows of. */
+  approverApprovals(): Rec<ToolApproval>[] {
+    return [...this.approverAnswers.values()]
+  }
+
+  /** An approver's answer the service saw written elsewhere: from now on it answers its request. */
+  noteApproval(rec: Rec<ToolApproval>) {
+    this.approverAnswers.set(rec.rkey, rec)
   }
 
   /**
@@ -1916,7 +1989,7 @@ export class AgentStore {
       if (parked.has(c.rkey)) continue
       const request = this.chatRequestFor(c)
       const answer = request && this.approvalOf(request.rkey)
-      const text = answer && this.authenticChatRecord(answer) && answer.value.approved === false ? 'Not run: the owner denied this call.'
+      const text = answer && answer.value.approved === false ? 'Not run: the owner denied this call.'
         : request && !answer && !this.chatApprovalReleased?.(thread, c.rkey, 'check') ? 'Not run: the owner was asked, and there was no answer in time.'
         : 'Interrupted: the outcome is unknown. Verify what happened before considering another attempt; repeating this call could duplicate its effects.'
       await this.persistToolResult(thread, {
@@ -2141,7 +2214,7 @@ export class AgentStore {
       wakeups: this.recordsOf<Wakeup>(NSID.wakeup).filter((w) => threads.has(w.value.thread)),
       runs: this.recordsOf<RunRecord>(NSID.run).filter((r) => threads.has(r.value.thread)),
       approvalRequests: this.approvalRequests().filter((r) => threads.has(r.value.thread)),
-      approvals: this.recordsOf<ToolApproval>(NSID.toolApproval),
+      approvals: this.approverApprovals(),
       evalCases: this.recordsOf(NSID.evalCase),
       snapshots,
       reconstructedSystem: this.renderSystemPrompt({}, thread),

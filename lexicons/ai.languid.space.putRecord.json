@@ -1,0 +1,77 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.space.putRecord",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Publish a record as the owner, into the owner's own repo of an agent's space: the same record any app of the owner's could write to their PDS. Only collections whose records are the owner's word: ai.languid.tool.approval, under the request's record key, answers that request and wakes what waits on it. Owner only.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "agent",
+            "collection",
+            "rkey",
+            "record"
+          ],
+          "properties": {
+            "agent": {
+              "type": "string"
+            },
+            "collection": {
+              "type": "string",
+              "format": "nsid",
+              "knownValues": [
+                "ai.languid.tool.approval"
+              ]
+            },
+            "rkey": {
+              "type": "string",
+              "maxLength": 512,
+              "description": "For a tool.approval, the request's record key."
+            },
+            "record": {
+              "type": "unknown",
+              "description": "For a tool.approval: request ({uri}), approved, and optionally always and via. The service fills in call, by and createdAt."
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "uri",
+            "cid"
+          ],
+          "properties": {
+            "uri": {
+              "type": "string",
+              "format": "at-uri"
+            },
+            "cid": {
+              "type": "string",
+              "format": "cid"
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "NotWaiting",
+          "description": "409: no such request, it doesn't match request.uri, or it already has an answer."
+        },
+        {
+          "name": "SignInAgain",
+          "description": "403: the service can't write as the owner (a lapsed sign-in, or one from before Languid asked to save answers). Sign in again."
+        },
+        {
+          "name": "AgentNotFound",
+          "description": "404: no such agent of the caller's."
+        }
+      ]
+    }
+  }
+}

@@ -133,7 +133,7 @@ export function harnessRecords(h: AgentStore): AgentRecords {
     calls: h.calls,
     results: h.results,
     requests: h.approvalRequests(),
-    approvals: h.recordsOf(NSID.toolApproval),
+    approvals: h.approverApprovals(),
     wakeups: h.recordsOf(NSID.wakeup),
     summaries: h.summaries,
   } as unknown as AgentRecords

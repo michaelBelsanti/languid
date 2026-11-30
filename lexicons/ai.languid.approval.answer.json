@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "procedure",
-      "description": "Answer a waiting call: writes the owner's ai.languid.tool.approval and wakes the run. A denial ends the call with an error result. Owner only.",
+      "description": "Answer a waiting call: writes the owner's ai.languid.tool.approval as them, into their own repo of the agent's space, and wakes the run. A denial ends the call with an error result. Owner only.",
       "input": {
         "encoding": "application/json",
         "schema": {
@@ -75,6 +75,10 @@
         {
           "name": "AgentNotFound",
           "description": "404: no such agent of the caller's."
+        },
+        {
+          "name": "SignInAgain",
+          "description": "403: the service can't write as the owner (a lapsed sign-in, or one from before Languid asked to save answers). Sign in again."
         }
       ]
     }

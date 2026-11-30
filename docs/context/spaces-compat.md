@@ -48,6 +48,11 @@ Bluesky's [Nov 13 post](https://atproto.com/blog/getting-ready-for-the-spaces-pu
 7. Whether the PDSls patch is still needed (does PDSls read `space` now?) and still applies.
 8. Owners on other PDSes: an owner on a different, updated PDS signs in and gets an agent whose account is on ours. That has never been tested; add a second PDS to the dev stack to try it.
 9. Whether bare `space:` grants pick up new type collections without re-consent on the beta PDS.
+10. Owner-authored approvals (2026-11-30, `store.ts` approvers): an answer counts only when it's an `ai.languid.tool.approval` in the owner's own repo of the agent space. Re-check on the beta:
+    - A member still can't write another member's repo. On the alpha, the agent's `putRecord` with `repo=<owner>` gets `403 Forbidden` (`test/owner-approvals.test.ts`).
+    - Whether a member can read another member's repo. On the alpha it can't: `listRecords` with `repo=<owner>` from the agent's session gets `RepoNotFound`, so the service reads approvals with the owner's own session (`read_self`). If the beta lets members read, `approverActor` reads can move to the agent's session. If reads need the space credential flow, they need it too.
+    - The author segment. `approverRecords` checks `parseSpaceUri(uri).authorDid`, the 4th path segment in both forms (`at://<space>/space/<type>/<skey>/<author>/…` and `at:space/<space>/<type>/<skey>/<author>/…`). So flipping `SPACE_URI_FORM` needs no change there. Confirm the beta still puts the author there.
+    - That the grant `space:ai.languid.space.agent?collection=ai.languid.tool.approval&action=create&action=update` is accepted and allows the write. A real consent flow checked this on the alpha dev stack, with `PDS_LEXICON_AUTHORITY_DID` pointed at a dev account that published the space types.
 10. The scope param name (`authority` vs `spaceDid`).
 
 ## Log

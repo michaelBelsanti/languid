@@ -30,9 +30,11 @@ export type { Page }
 
 /**
  * `atproto` identifies the owner. The first `space:` permission is for agent spaces under the owner's
- * own DID (the default authority, `self`) and nothing else: create them and manage their members.
- * Its only data action is `read_self`, the narrowest there is; the agent, not the owner, writes
- * records. The second is the owner's own private space (skey `self`), where the service keeps the
+ * own DID (the default authority, `self`) and nothing else: create them and manage their members, and
+ * read the owner's own records there (`read_self`, the narrowest read). The second lets the service
+ * write the owner's answers to approval requests as them, into their own repo of an agent space: only
+ * ai.languid.tool.approval (store.ts approvers). The agent writes everything else. The third is the
+ * owner's own private space (skey `self`), where the service keeps the
  * owner profile for them: create it, add the owner as its member, and read and write that one
  * collection. `repo:` allows only deleting the profile's old public copy (it was public until Nov 19).
  * The authorization server must be able to resolve both space types' lexicons (records.ts) or it
@@ -41,6 +43,7 @@ export type { Page }
 export const OAUTH_SCOPE = [
   'atproto',
   `space:${NSID.spaceAgent}?action=read_self&manage=create&manage=update`,
+  `space:${NSID.spaceAgent}?collection=${NSID.toolApproval}&action=create&action=update`,
   `space:${NSID.spaceOwner}?skey=self&collection=${NSID.ownerProfile}&action=read_self&action=create&action=update&manage=create&manage=update`,
   `repo:${NSID.ownerProfile}?action=delete`,
 ].join(' ')

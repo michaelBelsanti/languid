@@ -140,6 +140,9 @@ The response is `{}`, or `{ "rule": … }` when you send `always: true` ([full s
 | `via` | Your app's name, saved with the answer so you can see later which app gave it. 1 to 64 characters. Default `"xrpc"`. |
 | `409 NotWaiting` | Unknown, answered, expired, or nothing waits on it. Drop it. |
 | `400` | `approved` isn't a boolean, `always` comes with `approved: false`, or the request has no rule to save. |
+| `403 SignInAgain` | Languid can't save the answer in your account: your sign-in lapsed, or it's from before Languid asked to save answers. Sign in again. |
+
+An answer is a record in your own account, so you can also give it without Languid's methods ([Answer by writing a record](#answer-by-writing-a-record)).
 
 ### Save an Always allow rule
 
@@ -153,6 +156,56 @@ Offer it only when the request has `always`. `always: true` approves and saves a
 | `{ "service": … }` | Your agent's signed-in requests to that service | `{ tool, service }` |
 
 The rule also approves any other waiting actions in the run that it covers. Data your agent's scripts save has no `always`: allow it under [Data scripts can save](/agent/settings?tab=permissions#writes).
+
+## Answer by writing a record
+
+An answer is an `ai.languid.tool.approval` record that you write, in your own repo of your agent's space. Your agent goes by that record, whatever wrote it: Languid's Inbox, Discord, Telegram, `approval.answer`, or any app of yours that can write to your account. A record in any other repo answers nothing, your agent's own included, so your agent can't answer for you.
+
+Write it with your own atproto session. An app that signs people in needs this permission for it:
+
+```
+space:ai.languid.space.agent?collection=ai.languid.tool.approval&action=create
+```
+
+```http
+POST /xrpc/com.atproto.space.putRecord   (to your PDS, as you)
+{
+  "space": "at://did:plc:you/space/ai.languid.space.agent/scout",
+  "repo": "did:plc:you",
+  "collection": "ai.languid.tool.approval",
+  "rkey": "3n2mivd4nlscu",
+  "record": {
+    "$type": "ai.languid.tool.approval",
+    "request": { "uri": "at://…/ai.languid.approval.request/3n2mivd4nlscu", "cid": "bafy…" },
+    "call": { "uri": "at://…/ai.languid.tool.call/3n2mivd4nlr2k", "cid": "bafy…" },
+    "approved": true,
+    "by": "did:plc:you",
+    "via": "my-app",
+    "createdAt": "2026-11-30T19:00:00.000Z"
+  }
+}
+```
+
+| Field | What to put |
+|---|---|
+| `rkey` | The request's record key: the last part of its URI. |
+| `request` | The request's `uri` and `cid`, from `approval.list`. The `uri` must match. |
+| `call` | The request's `call`. |
+| `approved` | `true` to allow, `false` to deny. |
+| `always` | Optional. With `approved: true`, also saves the request's [Always allow rule](#save-an-always-allow-rule). |
+| `by`, `via`, `createdAt` | Your DID, your app's name, and the time. |
+
+Languid notices the record within a few seconds while a run waits on it, and within about 30 seconds otherwise. A request has one answer: the first record under its key.
+
+If your app holds only a Languid key, `ai.languid.space.putRecord` writes the same record for you, as you ([schema](../../lexicons/ai.languid.space.putRecord.json)). Languid fills in `call`, `by` and `createdAt`:
+
+```http
+POST /xrpc/ai.languid.space.putRecord
+{ "agent": "scout", "collection": "ai.languid.tool.approval", "rkey": "3n2mivd4nlscu",
+  "record": { "request": { "uri": "at://…/ai.languid.approval.request/3n2mivd4nlscu" }, "approved": true, "via": "my-app" } }
+```
+
+The response has the record's `uri` and `cid`, or the same errors as `approval.answer`.
 
 ## Build a page that answers approvals
 

@@ -18,7 +18,8 @@ const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => fals
 test('a Machine run is a conversation in the turn loop: its tools, the same asks, a named wakeup, a step limit, resume', { skip: skipWithoutStack(up), timeout: 60_000 }, async (t) => {
   process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-machine-turn-'))
   const { loadState } = await import('../src/state.ts')
-  const { createAgent, ensureOwner, agentSession, deleteAccount } = await import('../src/manager.ts')
+  const { createAgent, ensureOwner, agentSession, deleteAccount, installationAuthority } = await import('../src/manager.ts')
+  const { SpaceRepo } = await import('../src/atproto/space.ts')
   const { Harness } = await import('../src/harness.ts')
   const { NSID } = await import('../src/records.ts')
   const { DEFAULT_POLICY } = await import('../src/policy.ts')
@@ -43,6 +44,9 @@ test('a Machine run is a conversation in the turn loop: its tools, the same asks
       return answer
     },
   })
+  // The owner's answers are their records, in their own repo of the space (store.ts approvers).
+  const owner = await installationAuthority(state)
+  h.approverActor = async () => owner
   await h.load()
   if (!h.blocks.has('notes')) await h.createBlock('notes', 'Notes', '', true)
   const machineUri = `at://${entry.agent.did}/${NSID.machine}/m${sfx}`
@@ -129,7 +133,7 @@ test('a Machine run is a conversation in the turn loop: its tools, the same asks
     const call = h.calls.find((c) => c.value.thread === thread)!
     await h.repo.put(NSID.approvalRequest, `q${sfx}`, { $type: NSID.approvalRequest, thread, call: { uri: call.uri, cid: call.cid }, tool: 'block_append', arguments: call.value.argumentsJson, expiresAt: '9999-12-31T23:59:59.000Z', createdAt: new Date().toISOString() })
     const req = (await h.repo.get(NSID.approvalRequest, `q${sfx}`))!
-    await h.repo.put(NSID.toolApproval, `q${sfx}`, { $type: NSID.toolApproval, request: { uri: req.uri, cid: req.cid }, call: { uri: call.uri, cid: call.cid }, approved: true, by: entry.owner ?? state.owner!.did, via: 'test', createdAt: new Date().toISOString() })
+    await new SpaceRepo(owner, entry.space).put(NSID.toolApproval, `q${sfx}`, { $type: NSID.toolApproval, request: { uri: req.uri, cid: req.cid }, call: { uri: call.uri, cid: call.cid }, approved: true, by: owner.did, via: 'test', createdAt: new Date().toISOString() })
     await h.load()
     faux.setResponses([fauxAssistantMessage([fauxText('Done after the restart.')])])
     await h.turn(thread).run({}, { machine: { wakeup, policy: asks, maxSteps: MAX_STEPS } })

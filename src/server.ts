@@ -42,7 +42,7 @@ import { AuthStreaks } from './auth-streaks.ts'
 import { ChatGPTConnections, CODEX, renewingChatGPT, withOwnerChatGPT, XAI, type Connection as SubscriptionConnection } from './chatgpt.ts'
 import { codexSpeeds } from './codex-speeds.ts'
 import { type Connection, pushRecent } from './model-groups.ts'
-import { isVia, now, NSID, onboardingMemory, languidSystemMemory, SYSTEM_DESCRIPTION, aboutAnswers, aboutSettled, ownerProfileMemory, parseOwnerProfile, withOwnerAnswers, type OwnerProfile, type ApprovalRequest, type ChatIntent, type ComputerNode, type MessagePart, type Schedule, type ToolCall, type Wakeup, type Machine } from './records.ts'
+import { isVia, now, NSID, onboardingMemory, languidSystemMemory, SYSTEM_DESCRIPTION, aboutAnswers, aboutSettled, ownerProfileMemory, parseOwnerProfile, withOwnerAnswers, type OwnerProfile, type ApprovalRequest, type ToolApproval, type ChatIntent, type ComputerNode, type MessagePart, type Schedule, type ToolCall, type Wakeup, type Machine } from './records.ts'
 import { DEFAULT_SERVICE, displayNameOf, getAgent, home, loadState, peekState as peekStateOnDisk, saveState, updateState, type PendingTask, type State } from './state.ts'
 import { stateReader, type StateView } from './state-access.ts'
 import { moveRules } from './approvals.ts'
@@ -320,6 +320,8 @@ export interface ServeOptions {
   approvalTimeoutMs?: number
   /** Sail deferred-completion reconciliation interval in ms; false disables automatic polling. */
   sailReconcileMs?: number | false
+  /** How often to look for approvals the owner wrote outside Languid, in ms (pollApprovals); false: never (tests). */
+  approvalPollMs?: number | false
   /** Speech to text (default transcribe.ts, Whisper on Together); tests pass a fake. */
   transcribe?: (audio: Buffer, mimeType: string) => Promise<{ text: string; seconds: number }>
   /** Web search and fetch (default web-search.ts); tests pass fakes. */
@@ -449,6 +451,9 @@ export const LEGACY_METHODS = {
   remove: 'ai.languid.machine.remove',
   register: 'ai.languid.machine.register',
 } as const
+
+/** Collections the owner writes into their own repo of an agent's space (ai.languid.space.putRecord): their word, not the agent's. */
+export const OWNER_COLLECTIONS: readonly string[] = [NSID.toolApproval]
 
 /** Methods that make a credential that can outlive the key that asks: a named API key can't call them. */
 export const BROWSER_ONLY_METHODS = new Set<string>(['ai.languid.computer.invite', LEGACY_METHODS.invite, APP_PASSWORD_NSIDS.create])
@@ -846,6 +851,7 @@ export function createService(opts: ServeOptions) {
   const hub = new RunnerHub(() => peekState().runners)
   const wakeupAbort = new AbortController()
   let wakeupTimer: ReturnType<typeof setInterval> | undefined
+  let approvalTimer: ReturnType<typeof setInterval> | undefined
   let ticking: Promise<void> | undefined
   const wakeupRetry = new Map<string, { after: number; failures: number }>()
   /** Hold the agent's wakeups back after a failure: 1, 2, 4… minutes, at most an hour. Returns the failure count. */
@@ -1213,6 +1219,8 @@ export function createService(opts: ServeOptions) {
         const models = meteredModels(await ownerModels(entry.owner ?? installOwner(state)), entry.owner ?? installOwner(state), readState, saveState, log, (m) => ownerFunded(entry.owner ?? installOwner(state), m), entry.name, reads.view)
         const st = new Harness(state, entry, await agentSession(state, entry), models)
         st.chatProof = chatProof(recoverySecret, entry.space, entry.agent.did)
+        // Approvals are the owner's records, in their own repo of the space: read and written as them.
+        st.approverActor = approverActor
         // Notes from Languid every agent carries, synced into the agent's space on load (records.ts).
         await systemNote.load()
         st.system = systemBlock()
@@ -2344,6 +2352,112 @@ export function createService(opts: ServeOptions) {
   }
 
   /**
+   * Who the service acts as to read and write an agent's approvals: its owner (ownerActor), kept for
+   * a few minutes so polling for answers doesn't sign in again each time.
+   */
+  const approverActors = new Map<string, { actor: Promise<Actor>; at: number }>()
+  function approverActor(did: string): Promise<Actor> {
+    const hit = approverActors.get(did)
+    if (hit && Date.now() - hit.at < 10 * 60_000) return hit.actor
+    const actor = ownerActor(did)
+    approverActors.set(did, { actor, at: Date.now() })
+    actor.catch(() => approverActors.delete(did))
+    return actor
+  }
+
+  /**
+   * Write the owner's answer as the owner, into their repo of the agent's space. There's no other way
+   * to answer: when the service can't write as them (a lapsed sign-in, or one from before Languid asked
+   * to write approvals), answering fails and says to sign in again.
+   */
+  async function writeAnswer(h: Harness, req: SpaceRecord<ApprovalRequest>, value: ToolApproval) {
+    const owner = h.approvers()[0]
+    if (!owner) throw new XrpcHttpError(403, 'SignInAgain', 'Sign in again to answer. This agent has no owner to answer as.')
+    let actor: Actor
+    try {
+      actor = await approverActor(owner)
+    } catch (e: unknown) {
+      throw new XrpcHttpError(403, 'SignInAgain', `Sign in again to answer. ${sentence(e instanceof Error ? e.message : String(e))}`)
+    }
+    try {
+      return await h.writeApproval(req, value, actor)
+    } catch (e: unknown) {
+      if (e instanceof XrpcError && (e.status === 401 || e.status === 403)) {
+        approverActors.delete(owner)
+        throw new XrpcHttpError(403, 'SignInAgain', 'Sign in again to answer. Languid now saves your answers in your own account, and your sign-in is from before it asked to.')
+      }
+      throw e
+    }
+  }
+
+  /**
+   * An answer the owner wrote outside Languid (another app of theirs, their own script): wake whatever
+   * waits on its request, as answerApproval does after writing one. A yes with `always` also saves the
+   * rule the request offers, as Always allow does.
+   */
+  async function deliverRecorded(h: Harness, rec: SpaceRecord<ToolApproval>) {
+    const req = h.approvalRequest(rec.rkey)
+    if (!req || rec.value.request?.uri !== req.uri || answering.has(req.uri)) return
+    const approved = rec.value.approved === true
+    const always = approved && rec.value.always === true
+    const by = { by: typeof rec.value.by === 'string' ? rec.value.by : h.approvers()[0] ?? '', via: typeof rec.value.via === 'string' ? rec.value.via : 'record' }
+    log(`${h.entry.name}: ${approved ? 'approved' : 'denied'} ${req.uri} by a record written outside Languid (${by.via})`)
+    if (req.value.elicitation) return mcpTaskWatch.wake(h.entry.name)
+    const service = always ? req.value.always?.service : undefined
+    if (req.value.machine && !approvalWaiters.run(req.uri)) {
+      if (service) await allowService(h, service)
+      wakeupRetry.delete(h.entry.name)
+      setTimeout(() => void tickWakeups(), 0).unref?.()
+      return
+    }
+    const externalWake = approvalWaiters.stream(req.uri)
+    if (externalWake) {
+      if (service) await allowService(h, service)
+      return externalWake(approved)
+    }
+    const waiter = approvalWaiters.run(req.uri)
+    const r = waiter && runs.get(waiter.run)
+    const wake = waiter && runs.controls(waiter.run)?.approvals.get(waiter.callId)
+    if (!waiter || !r || !wake) return
+    if (always && req.value.always && (req.value.computer || req.value.always.service || req.value.always.mcp)) {
+      await saveAlways(h, r, waiter.callId, by)
+      return
+    }
+    wake(approved)
+  }
+
+  /**
+   * Answers written outside Languid reach the run waiting on them: the owner's repo is read every few
+   * seconds for agents with a run or stream waiting on an answer, and every 30 seconds for agents with
+   * only open requests (a Machine's, in the Inbox). Agents with nothing open aren't read.
+   */
+  let approvalPolls = 0
+  let approvalPolling = false
+  async function pollApprovals() {
+    if (approvalPolling) return
+    approvalPolling = true
+    approvalPolls++
+    try {
+      for (const h of loadedStores.values()) {
+        const open = h.approvalRequests().filter((r) => h.requestOpen(r))
+        if (!open.length) continue
+        const live = open.some((r) => approvalWaiters.run(r.uri) || approvalWaiters.stream(r.uri))
+        if (!live && approvalPolls % 10 !== 0) continue
+        let fresh: SpaceRecord<ToolApproval>[]
+        try {
+          fresh = await h.refreshApprovals()
+        } catch (e: unknown) {
+          log(`${h.entry.name}: approvals not read: ${e instanceof Error ? e.message : String(e)}`)
+          continue
+        }
+        for (const rec of fresh) await deliverRecorded(h, rec).catch((e: unknown) => log(`${h.entry.name}: answer ${rec.uri} not delivered: ${e instanceof Error ? e.message : String(e)}`))
+      }
+    } finally {
+      approvalPolling = false
+    }
+  }
+
+  /**
    * The owner answers an approval request (the web chat, Discord, ai.languid.approval.answer): write
    * their ai.languid.tool.approval, then wake the run waiting on it. Refused (409 NotWaiting) when the
    * request is unknown, already answered, past its expiry, or nothing waits on it any more. `always`
@@ -2366,7 +2480,7 @@ export function createService(opts: ServeOptions) {
       const content = action === 'accept' && form ? JSON.stringify(o.elicit!.content) : undefined
       if (content && content.length > 40_000) throw invalid('those answers are too long')
       await answering.during(requestUri, () =>
-        h.writeApproval(req, { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved: action === 'accept', by: o.by, via: o.via, elicitation: { action, ...(content ? { content } : {}) }, createdAt: now() }),
+        writeAnswer(h, req, { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved: action === 'accept', by: o.by, via: o.via, elicitation: { action, ...(content ? { content } : {}) }, createdAt: now() }),
       )
       mcpTaskWatch.wake(h.entry.name)
       return {}
@@ -2381,7 +2495,7 @@ export function createService(opts: ServeOptions) {
       if (o.always && !service) throw invalid("there's no rule to save for this call")
       await answering.during(requestUri, async () => {
         if (service) await allowService(h, service)
-        await h.writeApproval(req, { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved, ...(service ? { always: true } : {}), by: o.by, via: o.via, createdAt: now() })
+        await writeAnswer(h, req, { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved, ...(service ? { always: true } : {}), by: o.by, via: o.via, createdAt: now() })
       })
       if (service) {
         wakeupRetry.delete(h.entry.name)
@@ -2396,7 +2510,7 @@ export function createService(opts: ServeOptions) {
     if (externalWake) {
       if (o.always && !approved) throw invalid('always goes with approved: true')
       if (o.always && !req.value.always?.service) throw invalid("there's no rule to save for this call")
-      await answering.during(requestUri, () => h.writeApproval(req, { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved, ...(o.always ? { always: true } : {}), by: o.by, via: o.via, createdAt: now() }))
+      await answering.during(requestUri, () => writeAnswer(h, req, { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved, ...(o.always ? { always: true } : {}), by: o.by, via: o.via, createdAt: now() }))
       if (o.always && req.value.always?.service) {
         const service = req.value.always.service
         await allowService(h, service)
@@ -2412,7 +2526,7 @@ export function createService(opts: ServeOptions) {
     if (!waiter || !r || !wake) throw notWaiting('nothing waits on it any more (its run ended, or a restart stopped the script that asked)')
     if (o.always && !approved) throw invalid('always goes with approved: true')
     if (o.always && !(req.value.always && (req.value.computer || req.value.always.service || req.value.always.mcp))) throw invalid("there's no rule to save for this call")
-    await answering.during(requestUri, () => h.writeApproval(req, { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved, ...(o.always ? { always: true } : {}), by: o.by, via: o.via, createdAt: now() }))
+    await answering.during(requestUri, () => writeAnswer(h, req, { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved, ...(o.always ? { always: true } : {}), by: o.by, via: o.via, createdAt: now() }))
     if (o.always) return { rule: await saveAlways(h, r, waiter.callId, o) }
     if (approved && o.edits) h.approvalEdits.set(waiter.callId, o.edits)
     wake(approved, !approved && o.notNow ? NOT_NOW : undefined)
@@ -2690,7 +2804,7 @@ export function createService(opts: ServeOptions) {
         if (!allowedNow) continue
         const req = e.request ? h.approvalRequest(e.request.slice(e.request.lastIndexOf('/') + 1)) : undefined
         if (req && h.requestOpen(req) && !answering.has(req.uri)) {
-          await h.writeApproval(req, { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved: true, by: by.by, via: by.via, createdAt: now() }).catch((err: any) => log(`approval for ${req.uri} not written: ${err?.message ?? err}`))
+          await writeAnswer(h, req, { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved: true, by: by.by, via: by.via, createdAt: now() }).catch((err: any) => log(`approval for ${req.uri} not written: ${err?.message ?? err}`))
         }
         waiting.get(e.id)?.(true, reason)
       }
@@ -2707,7 +2821,7 @@ export function createService(opts: ServeOptions) {
       // The rule answers this one too: record that, as the owner's yes.
       const req = e.request ? h.approvalRequest(e.request.slice(e.request.lastIndexOf('/') + 1)) : undefined
       if (req && h.requestOpen(req) && !answering.has(req.uri)) {
-        await h.writeApproval(req, { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved: true, by: by.by, via: by.via, createdAt: now() }).catch((err: any) => log(`approval for ${req.uri} not written: ${err?.message ?? err}`))
+        await writeAnswer(h, req, { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved: true, by: by.by, via: by.via, createdAt: now() }).catch((err: any) => log(`approval for ${req.uri} not written: ${err?.message ?? err}`))
       }
       waiting.get(e.id)?.(true, reason)
     }
@@ -3675,6 +3789,28 @@ export function createService(opts: ServeOptions) {
       const out = await answerApproval(h, request, approved, { always: always === true, by: caller.did, via: (via as string | undefined) ?? 'xrpc' })
       log(`${h.entry.name}: ${approved ? 'approved' : 'denied'} ${request}${out.rule ? ' (always)' : ''} via ${via ?? 'xrpc'}`)
       return out.rule ? { rule: out.rule } : {}
+    },
+    // Publish a record as the owner, into their own repo of the agent's space: what any app of theirs
+    // could write to their PDS itself. Only collections whose records are the owner's word (OWNER_COLLECTIONS):
+    // a tool.approval answers the request under the same record key and wakes what waits on it.
+    'ai.languid.space.putRecord': async ({ agent, collection, rkey, record }: { agent?: unknown; collection?: unknown; rkey?: unknown; record?: unknown }, caller) => {
+      const h = await store(agent, caller.did)
+      if (typeof collection !== 'string' || !OWNER_COLLECTIONS.includes(collection)) throw invalid(`collection must be one of: ${OWNER_COLLECTIONS.join(', ')}`)
+      if (typeof rkey !== 'string' || !/^[A-Za-z0-9._:~-]{1,512}$/.test(rkey)) throw invalid('rkey is the record key: for a tool.approval, the request\'s')
+      if (!record || typeof record !== 'object' || Array.isArray(record)) throw invalid('record must be an object')
+      const r = record as Record<string, unknown>
+      const req = h.approvalRequest(rkey)
+      const asked = r.request as { uri?: unknown } | undefined
+      if (!req || asked?.uri !== req.uri) throw notWaiting(`no approval request ${rkey} in ${h.entry.name}'s space with that request.uri`)
+      if (typeof r.approved !== 'boolean') throw invalid('approved must be true or false')
+      if (r.always !== undefined && typeof r.always !== 'boolean') throw invalid('always must be true or false')
+      if (h.approvalOf(rkey)) throw notWaiting('it was already answered')
+      const via = typeof r.via === 'string' && r.via && r.via.length <= 64 ? r.via : 'xrpc'
+      const value: ToolApproval = { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved: r.approved, ...(r.always === true && r.approved ? { always: true } : {}), by: caller.did, via, createdAt: now() }
+      const rec = await writeAnswer(h, req, value)
+      await deliverRecorded(h, rec)
+      log(`${h.entry.name}: ${value.approved ? 'approved' : 'denied'} ${req.uri} by putRecord via ${via}`)
+      return { uri: rec.uri, cid: rec.cid }
     },
     // A one-time code a new computer passes to ai.languid.computer.register (`languid computer join`).
     // With `uses` (a number, or "unlimited"), a reusable code for many computers, up to 30 days, with optional `labels`.
@@ -10134,6 +10270,10 @@ export function createService(opts: ServeOptions) {
         creditEmailTimer = setInterval(() => { void checkCreditEmails() }, 5 * 60_000)
         creditEmailTimer.unref()
       }
+      if (opts.approvalPollMs !== false) {
+        approvalTimer = setInterval(() => { void pollApprovals() }, Math.max(500, opts.approvalPollMs ?? 3000))
+        approvalTimer.unref()
+      }
       if (opts.wakeups !== false) {
         wakeupTimer = setInterval(() => { void tickWakeups() }, Math.max(1000, opts.wakeups?.intervalMs ?? 30000))
         wakeupTimer.unref()
@@ -10216,6 +10356,7 @@ export function createService(opts: ServeOptions) {
       health.stop()
       siteHost.close()
       if (wakeupTimer) clearInterval(wakeupTimer)
+      if (approvalTimer) clearInterval(approvalTimer)
       if (sailTimer) clearInterval(sailTimer)
       if (creditEmailTimer) clearInterval(creditEmailTimer)
       wakeupAbort.abort()

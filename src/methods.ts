@@ -86,7 +86,7 @@ export const SPACE_COLLECTIONS: Record<string, string> = {
   [NSID.wakeup]: 'automated inputs; assistant messages link back with wakeup URI and CID',
   [NSID.run]: 'your runs: what started each, model, duration, tokens, cost, approvals and how it ended; `thread` is the thread rkey',
   [NSID.approvalRequest]: 'calls that asked your owner first; `call` is the tool.call',
-  [NSID.toolApproval]: "your owner's answers to them, under the request's rkey",
+  [NSID.toolApproval]: "your owner's answers to them, under the request's rkey: in your owner's own repo of this space, not yours, so you can't list or write them",
 }
 
 const LIST_LIMIT = 20

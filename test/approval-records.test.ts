@@ -28,7 +28,8 @@ const freePort = () =>
 test('approvals are records, answered over XRPC, and outlive a restart', { skip: skipWithoutStack(up) }, async (t) => {
   process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-approvals-'))
   const { loadState, saveState } = await import('../src/state.ts')
-  const { createAgent, ensureOwner, deleteAccount, agentSession } = await import('../src/manager.ts')
+  const { createAgent, ensureOwner, deleteAccount, agentSession, installationAuthority } = await import('../src/manager.ts')
+  const { parseSpaceUri } = await import('../src/space-uri.ts')
   const { connect, register } = await import('../src/runner.ts')
   const { createService } = await import('../src/server.ts')
   const { LanguidClient } = await import('../src/client.ts')
@@ -97,6 +98,9 @@ test('approvals are records, answered over XRPC, and outlive a restart', { skip:
   /** The agent's records as a fresh process sees them. */
   async function fresh() {
     const h = new Harness(loadState(), entry, await agentSession(loadState(), entry), models)
+    // Answers are the owner's records, in their repo of the space: read as them, as the service does.
+    const owner = await installationAuthority(loadState())
+    h.approverActor = async () => owner
     await h.load()
     return h
   }
@@ -143,9 +147,12 @@ test('approvals are records, answered over XRPC, and outlive a restart', { skip:
   assert.equal(req1.value.tool, 'bash')
   assert.equal(req1.value.thread, started.thread)
   const answer1 = h1.approvalOf(req1.rkey)!
-  assert.equal(answer1.uri, asked.request.replace(NSID.approvalRequest, NSID.toolApproval), 'the answer sits under the request\'s key')
+  // The answer sits under the request's key, in the owner's own repo of the space, written as them.
+  assert.equal(answer1.uri.split('/').pop(), req1.rkey)
+  assert.equal(parseSpaceUri(answer1.uri)?.authorDid, state.owner!.did)
+  assert.equal(parseSpaceUri(answer1.uri)?.collection, NSID.toolApproval)
   const { serviceProof, ...ownerAnswer } = answer1.value
-  assert.match(serviceProof!, /^[\w-]{43}$/)
+  assert.equal(serviceProof, undefined, 'no proof: who wrote it is what counts')
   assert.deepEqual({ ...ownerAnswer, $type: undefined, createdAt: '' }, { $type: undefined, request: { uri: req1.uri, cid: req1.cid }, call: req1.value.call, approved: true, by: state.owner!.did, via: 'test-app', createdAt: '' })
 
   // A denial is a record too, and the agent hears the owner said no.
@@ -174,6 +181,7 @@ test('approvals are records, answered over XRPC, and outlive a restart', { skip:
   assert.equal(fs.existsSync(denied), false)
   assert.equal((await fresh()).approvalOf(asked2.request.split('/').pop())!.value.approved, false)
   assert.equal((await fresh()).approvalOf(asked2.request.split('/').pop())!.value.via, 'web')
+  assert.equal(parseSpaceUri((await fresh()).approvalOf(asked2.request.split('/').pop())!.uri)?.authorDid, state.owner!.did, 'the Inbox writes the answer as the owner')
   // Who decided is kept on each call's result (src/trace.ts), for trajectory exports.
   {
     const h = await fresh()
@@ -308,6 +316,41 @@ test('approvals are records, answered over XRPC, and outlive a restart', { skip:
     client.via = 'api'
   })
 
+  // ---- any app can answer: a record written as the owner into their repo wakes the run ----
+  {
+    const askedIn = (st: { events: { type: string; request?: string }[] }) => st.events.find((e) => e.type === 'approval') as { request: string } | undefined
+    const { SpaceRepo } = await import('../src/atproto/space.ts')
+    const owner = await installationAuthority(loadState())
+    const outside = path.join(dir, 'outside')
+    faux.setResponses([touch(outside, 'Make a file someone else approves'), fauxAssistantMessage([fauxText('Made it.')])])
+    const fourth = await client.run('make another', { computer: 'box', approval: 'ask' })
+    const ask4 = askedIn(await until(fourth.run, (st) => !!askedIn(st)))
+    const req4 = (await fresh()).approvalRequest(ask4!.request.split('/').pop()!)!
+    // Straight to the PDS, as the owner's own app would: no Languid method involved.
+    await new SpaceRepo(owner, entry.space).put(NSID.toolApproval, req4.rkey, { request: { uri: req4.uri, cid: req4.cid }, call: req4.value.call, approved: true, by: owner.did, via: 'my-app', createdAt: new Date().toISOString() })
+    const done4 = await until(fourth.run, (st) => st.status !== 'running')
+    assert.equal(done4.status, 'done', done4.error)
+    assert.ok(fs.existsSync(outside), 'the call the outside record approved ran')
+
+    // ai.languid.space.putRecord publishes the same record for a client that holds only a Languid key.
+    const viaPut = path.join(dir, 'via-put')
+    faux.setResponses([touch(viaPut, 'Make a file approved by putRecord'), fauxAssistantMessage([fauxText('Made it.')])])
+    const fifth = await client.run('and another', { computer: 'box', approval: 'ask' })
+    const ask5 = askedIn(await until(fifth.run, (st) => !!askedIn(st)))
+    const put = (body: unknown, key = token) => fetch(`${url}/xrpc/ai.languid.space.putRecord`, { method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    const rkey5 = ask5!.request.split('/').pop()
+    assert.equal((await put({ agent: entry.name, collection: NSID.block, rkey: rkey5, record: {} })).status, 400, 'only the owner\'s collections')
+    assert.equal((await put({ agent: entry.name, collection: NSID.toolApproval, rkey: rkey5, record: { request: { uri: ask4!.request }, approved: true } })).status, 409, 'it must name its request')
+    assert.equal((await put({ agent: entry.name, collection: NSID.toolApproval, rkey: rkey5, record: { request: { uri: ask5!.request }, approved: true } }, bobToken)).status, 404, "not someone else's agent")
+    const ok = await put({ agent: entry.name, collection: NSID.toolApproval, rkey: rkey5, record: { request: { uri: ask5!.request }, approved: true, via: 'put-test' } })
+    assert.equal(ok.status, 200)
+    assert.equal(parseSpaceUri((await ok.json()).uri)?.authorDid, state.owner!.did)
+    const done5 = await until(fifth.run, (st) => st.status !== 'running')
+    assert.equal(done5.status, 'done', done5.error)
+    assert.ok(fs.existsSync(viaPut))
+    assert.equal((await put({ agent: entry.name, collection: NSID.toolApproval, rkey: rkey5, record: { request: { uri: ask5!.request }, approved: false } })).status, 409, 'answered once')
+  }
+
   // ---- a restart while it waits: the question is picked up, and the answer lets the agent go on ----
   const parked = path.join(dir, 'parked')
   faux.setResponses([touch(parked, 'Make a file across a restart')])
@@ -318,8 +361,14 @@ test('approvals are records, answered over XRPC, and outlive a restart', { skip:
   svc = serve(1500)
   await svc.listen()
   await online()
-  const [after] = await client.listApprovals(third.thread)
-  assert.equal(after?.uri, asked3.request, 'the question is still open after the restart')
+  // The new process picks the question up as it loads the agent (the owner's answers are read first).
+  let after: Awaited<ReturnType<typeof client.listApprovals>>[number] | undefined
+  for (let i = 0; i < 100 && !after?.run; i++) {
+    ;[after] = await client.listApprovals(third.thread)
+    if (!after?.run) await new Promise((r) => setTimeout(r, 50))
+  }
+  assert.ok(after, 'the question is still open after the restart')
+  assert.equal(after.uri, asked3.request)
   assert.notEqual(after.run, third.run, 'a new run waits with it')
   const resumed = (await client.getRun(after.run!, 0)) as any
   assert.equal(resumed.status, 'running')
@@ -351,7 +400,7 @@ test('approvals are records, answered over XRPC, and outlive a restart', { skip:
 test('the approval lexicons are valid, and describe what the service writes', async () => {
   const { Lexicons } = await import('@atproto/lexicon')
   const read = (f: string) => JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'lexicons', f), 'utf8'))
-  const lex = new Lexicons(['ai.languid.approval.request', 'ai.languid.tool.approval', 'ai.languid.approval.list', 'ai.languid.approval.answer'].map((id) => read(`${id}.json`)))
+  const lex = new Lexicons(['ai.languid.approval.request', 'ai.languid.tool.approval', 'ai.languid.approval.list', 'ai.languid.approval.answer', 'ai.languid.space.putRecord'].map((id) => read(`${id}.json`)))
   const ref = { uri: 'at://did:plc:owner/space/ai.languid.space.agent/af19710/did:plc:agent/ai.languid.tool.call/3n2mfyvlmvk4d', cid: 'bafyreibhsjwgnyx6j3fbctolocdhpk7glj6u74g5ud2djwht2lczzfrogq' }
   const at = new Date().toISOString()
   lex.assertValidRecord('ai.languid.approval.request', { $type: 'ai.languid.approval.request', thread: '3n2mfyvlmvk4c', call: ref, tool: 'bash', arguments: '{"command":"ls"}', intention: 'List', computer: 'box', always: { command: 'ls' }, expiresAt: at, createdAt: at })
