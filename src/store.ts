@@ -311,6 +311,12 @@ export function cachedImageData(key: string): string | undefined {
   return imageCache.get(key)
 }
 
+/** Empty the cache: a fresh process, for tests. */
+export function clearImageCache() {
+  imageCache.clear()
+  imageCacheChars = 0
+}
+
 /** The cache's size, for tests and the control room. */
 export function imageCacheSize(): { images: number; chars: number } {
   return { images: imageCache.size, chars: imageCacheChars }

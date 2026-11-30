@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { AgentStore } from '../src/store.ts'
+import { AgentStore, clearImageCache } from '../src/store.ts'
 import { execute } from '../src/runner.ts'
 import { MAX_IMAGE_BYTES } from '../src/images.ts'
 
@@ -12,6 +12,8 @@ const message: any = { rkey: 'm1', value: { role: 'assistant', thread: 'thread',
 const call: any = { rkey: 'c1', value: { thread: 'thread', message: 'm1', callId: 'read1', tool: 'read', index: 0, argumentsJson: '{}', createdAt: '2026-11-20T08:21:00Z' } }
 
 function fixture(blobs = new Map<string, Buffer>()) {
+  // A fixture is a fresh process: the image cache is the process's (src/store.ts), and these blob ids repeat.
+  clearImageCache()
   let downloads = 0
   let uploads = 0
   const session: any = {
