@@ -534,6 +534,8 @@ export class AgentStore {
   private hydrating = new Map<string, Promise<void>>()
   /** When each thread's records were last used or written in this process (epoch ms). */
   private usedAt = new Map<string, number>()
+  /** Told of each read-back: how many records, how long, and whether it paged (the service logs slow ones). */
+  onHydrated?: (e: { thread: string; records: number; ms: number; paged: boolean }) => void
 
   /** Note that a thread is in use, so stubIdle leaves its bodies alone for a while. */
   touchThread(thread: string, at = Date.now()) {
@@ -629,6 +631,7 @@ export class AgentStore {
   }
 
   private async readBodies(thread: string) {
+    const started = Date.now()
     const wanted = new Map<string, Map<string, Rec<unknown>>>([
       [NSID.message, new Map(this.messages.filter((m) => m.value.thread === thread).map((r) => [r.rkey, r]))],
       [NSID.toolCall, new Map(this.calls.filter((c) => c.value.thread === thread).map((r) => [r.rkey, r]))],
@@ -642,7 +645,8 @@ export class AgentStore {
       wanted.get(collection)!.delete(rec.rkey)
     }
     const count = [...wanted.values()].reduce((n, m) => n + m.size, 0)
-    if (count <= HYDRATE_ONE_BY_ONE) {
+    const paged = count > HYDRATE_ONE_BY_ONE
+    if (!paged) {
       // A short thread: read each record.
       const jobs = [...wanted].flatMap(([collection, recs]) => [...recs.keys()].map((rkey) => ({ collection, rkey })))
       for (let i = 0; i < jobs.length; i += 8) {
@@ -672,6 +676,11 @@ export class AgentStore {
       }
     }
     this.stubbed.delete(thread)
+    try {
+      this.onHydrated?.({ thread, records: count, ms: Date.now() - started, paged })
+    } catch {
+      // Only a report.
+    }
   }
 
   /** Drop a stubbed record the PDS doesn't have any more. */

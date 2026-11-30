@@ -864,7 +864,8 @@ export function createService(opts: ServeOptions) {
     // A Machine run reads the conversation it reviews on every step: that stays whole while the run does.
     const held = new Set<string>()
     for (const t of h.threads) if (busy(t.rkey)) for (const r of h.reviewedThreads(t.rkey)) held.add(r)
-    h.stubIdle(opts.stubIdleMs ?? STUB_IDLE_MS, (t) => held.has(t) || busy(t))
+    const n = h.stubIdle(opts.stubIdleMs ?? STUB_IDLE_MS, (t) => held.has(t) || busy(t))
+    if (n) log(`${name}: ${n} quiet thread(s) kept as stubs (${h.stubbedThreads().length} in all)`)
   }
   let chatRecoveryTimer: ReturnType<typeof setTimeout> | undefined
   const hub = new RunnerHub(() => peekState().runners)
@@ -1449,6 +1450,10 @@ export function createService(opts: ServeOptions) {
         await importSavedRules(st)
         // Threads quiet for a while keep only stubs from the start (a deploy loads every record once).
         stubIdleThreads(st)
+        st.onHydrated = (e) => {
+          if (e.ms >= 1000) log(`${agent}: read back thread ${e.thread} (${e.records} records${e.paged ? ', paged' : ''}) in ${(e.ms / 1000).toFixed(1)}s`)
+          if (e.ms >= 5000) health.request('hydrate', e.ms)
+        }
         // Older threads from before auto-titling worked get names once, a little after the load.
         if (!reads.agent(agent)?.titlesBackfilled) setTimeout(() => void backfillTitles(st).catch((e: any) => log(`title backfill ${agent} failed: ${e?.message ?? e}`)), 15_000).unref()
         return st
