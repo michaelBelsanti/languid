@@ -2689,7 +2689,9 @@ const WELCOME_STYLE = [
   '.wl-acts{display:flex;flex-wrap:wrap;align-items:center;gap:1rem 1.4rem;margin-top:2rem}',
   '.wl-acts button{background:var(--fg);color:var(--bg);border-color:var(--fg);padding:.6rem 1.5rem;font-size:1rem}.wl-acts button:hover{background:var(--fg);color:var(--bg);opacity:.86}',
   '.wl-fine{color:var(--faint);font-size:.88rem;margin:1.5rem 0 0}',
-  '.wl-self button{background:none;border:0;padding:0;font:inherit;color:var(--fg);text-decoration:underline;text-underline-offset:.2em;cursor:pointer;min-height:0}',
+  // A text button: past the kit's button rules (design-system: specificity), so it sits in the sentence.
+  'body .wl-self button:not([data-control]):not([data-control]):not([data-control]){display:inline;height:auto;min-height:0;margin:0;padding:0;border:0;border-radius:0;background:none;font:inherit;color:var(--fg);text-decoration:underline;text-underline-offset:.2em;cursor:pointer}',
+  'body .wl-self button:hover{background:none;color:var(--fg);opacity:.75}',
   // While the agent is made (a few seconds): the snail, winding, and its name.
   '.wl-wake{align-items:center;text-align:center}.wl-wake h1{font-size:clamp(1.8rem,4vw,2.4rem);margin-top:1.75rem}',
   '.wl-snail{width:5.5rem;height:auto;color:var(--fg)}.wl-snail path{vector-effect:non-scaling-stroke;stroke-width:2.5px}',
