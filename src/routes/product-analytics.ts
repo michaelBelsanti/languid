@@ -120,6 +120,11 @@ export function productAnalyticsRoutes(ctx: PageCtx, deps: ProductAnalyticsDeps)
     const retry = owner ? limit('owner', owner) : limit('authFailures', ip)
     if (retry) return tooMany(res, retry)
     if (!owner) return sendJson(res, 401, { type: 'authentication_error', code: 'not_signed_in', detail: 'Send Authorization: Bearer with your Languid sign-in key, or sign in.' })
+    // A browser's session cookie changes things only from Languid's own pages, as JSON.
+    if (!req.headers.authorization && req.method !== 'GET' && req.method !== 'HEAD') {
+      if (!ctx.logins?.sameOrigin(req.headers.origin)) return sendJson(res, 403, { type: 'authentication_error', code: 'wrong_origin', detail: 'Send this request from Languid, or with Authorization: Bearer.' })
+      if (req.method === 'POST' && !/^application\/json(;|$)/i.test(req.headers['content-type'] ?? '')) return sendJson(res, 415, { type: 'validation_error', code: 'unsupported_media_type', detail: 'Send JSON.' })
+    }
     const parts = url.pathname.replace(/\/+$/, '').split('/').slice(3) // after /api/analytics
     try {
       if (parts[0] !== 'projects') return sendJson(res, 404, { type: 'validation_error', code: 'not_found', detail: `Nothing at ${url.pathname}.` })

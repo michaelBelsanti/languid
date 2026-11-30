@@ -6524,7 +6524,11 @@ export function createService(opts: ServeOptions) {
             if (!entry) return back({ text: 'That failed. Try again.', error: true }, 'handle')
             const before = entry.agent.handle
             await moveHandle(s.pds, entry.agent, handle)
-            saveState(s)
+            // Write the new handle into fresh state: a copy read before the PDS calls would undo what
+            // was saved meanwhile (a revoked key, a sign-out).
+            const fresh = readState()
+            if (fresh.agents[name]) fresh.agents[name].agent.handle = handle
+            saveState(fresh)
             h.entry.agent.handle = handle
             h.handles.set(h.entry.agent.did, handle)
             log(`${who.handle} moved ${name} from ${before} to ${handle} from settings`)
