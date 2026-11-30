@@ -63,6 +63,8 @@ export interface MachinesView {
   /** Show New Machine (its own page) instead of the list. */
   creating?: boolean
   notice?: Notice
+  /** Why the form didn't save, shown beside its button; `template` then holds what the owner typed. */
+  formError?: string
 }
 
 export interface MachineView {
@@ -84,6 +86,9 @@ export interface MachineView {
   inheritedGoal?: string
   /** Why it can't run (its chain of Machines is broken), when it can't. */
   broken?: string
+  /** What the owner typed into Settings when it didn't save, and why. */
+  draft?: Partial<Machine>
+  formError?: string
 }
 
 const CSS =
@@ -106,10 +111,18 @@ const CSS =
   // A switch that couldn't save says so beside it, briefly (FORMS_JS).
   '.m-sw-err{flex:none;font-size:var(--t-sm);color:var(--red)}' +
   // On a phone the name wraps instead of being cut short beside the next run and switch.
-  '@media(max-width:47.99rem){.m-row .k-title{white-space:normal;overflow-wrap:anywhere}.m-row .k-meta{white-space:normal;text-align:right;max-width:7.5rem}}' +
+  // On a phone the name and what it does get the row's width: when it runs next and any tag go on a
+  // line under them, and the switch and chevron sit at the right of both lines.
+  '@media(max-width:47.99rem){.m-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;column-gap:var(--s-2);row-gap:var(--s-1)}' +
+  '.m-row>.k-main{grid-column:1/3;grid-row:1}.m-row .k-title,.m-row .k-sub{white-space:normal;overflow-wrap:anywhere}' +
+  '.m-row>.k-meta{grid-column:1;grid-row:2}.m-row>.k-tag{grid-column:2;grid-row:2;justify-self:start}' +
+  '.m-row>:is(.m-sw,.m-sw-gap){grid-column:3;grid-row:1/3}.m-row>.k-chev{grid-column:4;grid-row:1/3}.m-row>.m-sw-err{grid-column:1/3;grid-row:3}' +
+  '.m-row>.k-meta:empty{display:none}}' +
   // Recent runs: the time, then a line of what the run did, and the closing note under it.
   '.m-run{min-width:0}.m-line{margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-1) var(--s-3)}.m-line .m-open{margin-left:auto}' +
-  '@media(max-width:47.99rem){.k-log>li{grid-template-columns:6rem minmax(0,1fr)}}' +
+  '.k-log time{white-space:nowrap}@media(max-width:47.99rem){.k-log>li{grid-template-columns:7.25rem minmax(0,1fr)}}' +
+  // A problem with the form, beside its button.
+  '.m-form .m-err{margin:var(--s-4) 0 0;color:var(--red);font-size:var(--t-sm)}' +
   '.m-note{margin:var(--s-1) 0 0;color:var(--muted);line-height:1.45;overflow-wrap:anywhere}' +
   '.goal{margin:0;padding:var(--s-3) var(--s-2);border-top:var(--hairline) solid var(--hair);border-bottom:var(--hairline) solid var(--hair);white-space:pre-wrap;overflow-wrap:anywhere;font-size:var(--t-sm);line-height:1.55;max-width:46rem}' +
   // Starting points for a new Machine: small option chips, the chosen one in ink.
@@ -214,7 +227,7 @@ export function zoneName(z: string, now = Date.now()): string {
 }
 
 /** The fields of a Machine, new or to edit, as label/value rows. Posts to `action`. */
-function machineForm(v: { agentModel: string; models: ModelOption[]; zone: string; zoneKnown?: boolean; now: number }, action: string, m: Partial<Machine>, submit: string): string {
+function machineForm(v: { agentModel: string; models: ModelOption[]; zone: string; zoneKnown?: boolean; now: number }, action: string, m: Partial<Machine>, submit: string, error?: string): string {
   const own = m.trigger
   const t = own ?? MEMORY_MACHINE.trigger
   const keep = own?.type === 'recordWritten' ? own : undefined
@@ -282,6 +295,7 @@ function machineForm(v: { agentModel: string; models: ModelOption[]; zone: strin
       ['Can', canRows],
       ['Daily limit', `<span class="inline"><input id="m-daily" type="number" name="dailyRuns" min="1" max="1000" value="${m.dailyRuns ?? DEFAULT_DAILY_RUNS}"> runs a day</span>`, 'm-daily'],
     ]) +
+    (error ? `<p class="m-err">${esc(error)}</p>` : '') +
     `<p class="m-acts"><button class="k-primary">${esc(submit)}</button></p>` +
     `</form>`
   )
@@ -401,7 +415,7 @@ export function machinesPage(v: MachinesView): Page {
   const chosen = v.template ? undefined : TEMPLATES.find(([k]) => k === start)
   const starts =
     `<p class="starts" aria-label="Start from">` +
-    TEMPLATES.map(([k, label, about]) => `<a href="${b}/machines?new${k === 'memory' ? '' : `&#38;start=${k}`}" title="${esc(about)}"${k === start ? ' aria-current="true"' : ''}>${esc(label)}</a>`).join('') +
+    TEMPLATES.map(([k, label, about]) => `<a href="${b}/machines?new${k === 'memory' ? '' : `&#38;start=${k}`}" title="${esc(about)}"${chosen?.[0] === k ? ' aria-current="true"' : ''}>${esc(label)}</a>`).join('') +
     `</p>` +
     (chosen ? `<p class="m-about">${esc(chosen[2])}</p>` : '')
   return page(
@@ -414,7 +428,7 @@ export function machinesPage(v: MachinesView): Page {
       (v.creating
         ? `<section class="k-sec" id="new"><p class="k-crumb"><a href="${b}/machines">Machines</a></p><div class="k-head m-new-head"><div><h2>New Machine</h2><p>Start from a template, then change anything.</p></div></div>` +
           starts +
-          machineForm(v, `${b}/machines`, template, 'Add Machine') +
+          machineForm(v, `${b}/machines`, template, 'Add Machine', v.formError) +
           `</section>`
         : `<div id="list">` +
           section(
@@ -426,6 +440,22 @@ export function machinesPage(v: MachinesView): Page {
           `</div>`),
     { path: `${b}/machines`, app: true, script: true },
   )
+}
+
+/**
+ * A problem saving the form, in the form's words. Validation speaks in field names for the API
+ * ("dailyRuns must be …"); the page names what the owner sees.
+ */
+export function formProblem(message: string): string {
+  const m = message.replace(/^InvalidRequest:\s*/, '')
+  if (/^name must/.test(m)) return 'Give the Machine a name of up to 200 characters.'
+  if (/^goal must/.test(m)) return 'Write a goal of up to 8,000 characters.'
+  if (/^quietMinutes must/.test(m)) return 'Pick a quiet time from 1 minute to 10,080 minutes (a week).'
+  if (/^startsAt must/.test(m)) return 'Pick a start date and time.'
+  if (/^intervalSeconds must/.test(m)) return 'Repeat from every minute to every 366 days.'
+  if (/^dailyRuns must/.test(m)) return 'Set a daily limit from 1 to 1,000 runs.'
+  if (/isn't a model you can run here$/.test(m)) return 'That model isn’t one you can run here. Pick another.'
+  return m
 }
 
 export function machinePage(v: MachineView): Page {
@@ -447,7 +477,8 @@ export function machinePage(v: MachineView): Page {
   const about: [string, string][] = []
   if (m.value.trigger) about.push(['Runs', `<span>${n(m.runsToday)} of ${n(m.value.dailyRuns)} today</span>`])
   if (m.charged !== undefined) about.push(['Last 30 days', `<span>$${m.charged.toFixed(2)}</span>`])
-  if (m.value.extends) about.push(['Inherits from', parent ? link(parent) : '<span>A shared Machine</span>'])
+  // A parent that isn't here is shared from elsewhere, or gone when the chain is broken.
+  if (m.value.extends) about.push(['Inherits from', parent ? link(parent) : `<span>${v.broken ? 'A Machine that’s gone' : 'A shared Machine'}</span>`])
   if (kids.length) about.push(['Inherited by', `<span>${kids.map(link).join(', ')}</span>`])
   if (m.value.madeBy === 'agent') about.push(['Set up by', `<span>${esc(v.agent)}</span>`])
 
@@ -485,7 +516,7 @@ export function machinePage(v: MachineView): Page {
       (m.value.trigger || v.runs.length
         ? `<div id="runs">${section('Recent runs', v.runs.length ? `<ul class="k-log">${v.runs.map(run).join('')}</ul>` : `<p class="k-empty">None yet.</p>`)}</div>`
         : '') +
-      `<div id="edit">${section('Settings', machineForm(v, at, m.value, 'Save'))}</div>` +
+      `<div id="edit">${section('Settings', machineForm(v, at, v.draft ?? m.value, 'Save', v.formError))}</div>` +
       `<div class="k-danger" id="delete">${danger}</div>`,
     { path: at, app: true, script: true },
   )

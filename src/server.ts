@@ -56,7 +56,7 @@ import { APP_PASSWORD_JS, APP_PASSWORD_JS_HREF } from './agent-password-page.ts'
 import { API_KEYS_JS, API_KEYS_JS_HREF, apiKeyName, apiKeysPage, createApiKey, listApiKeys, revokeApiKey, API_KEY_NAME_MAX } from './api-keys.ts'
 import { correctionPrompt, MEMORY_JS, memoryPage } from './memory-page.ts'
 import { UNITS, validZone, zonedToIso } from './schedules-page.ts'
-import { listWhen, machinePage, machinesPage, nextScheduledRun } from './machines-page.ts'
+import { formProblem, listWhen, machinePage, machinesPage, nextScheduledRun } from './machines-page.ts'
 import { HOME_JS, osOf, ownerName, partOfDay, type HomeView } from './home-page.ts'
 import { settle, staticSuggestions, writeSuggestions, type Suggestion } from './home-suggest.ts'
 import { ACTIVITY_PAGE_SIZE, activityPage, matches, parseFilter } from './activity-page.ts'
@@ -136,7 +136,7 @@ import { DESKTOP_TOOLS } from './desktop.ts'
 import { listWakeupInputs, pendingWakeups, performWakeup, reconcileWakeups, ref, type OpLog, type RecordWatch } from './wakeups.ts'
 import { issueAction } from './ops-issues.ts'
 import { indexAgent, WorkIndex } from './work-index.ts'
-import { blockChanges, suggestedMachine, extendsProblem, maintainerMachines, ERROR_TRIAGE_DAILY_RUNS, ERROR_TRIAGE_GOAL, ERROR_TRIAGE_TRIGGER, resolveMachine, type WatchedRecord, DEFAULT_DAILY_RUNS, JOB_REVIEW_GOAL, machineEdits, MEMORY_MACHINE, mayOf, machinePolicy, migrateLegacy, MAX_STEPS, NEVER_EXPIRES, opsStarterMachines, parked, permissionsFrom, runNote, runsToday, validateMachine, type MachineCardFields } from './machines.ts'
+import { blockChanges, suggestedMachine, extendsProblem, maintainerMachines, ERROR_TRIAGE_DAILY_RUNS, ERROR_TRIAGE_GOAL, ERROR_TRIAGE_TRIGGER, resolveMachine, type WatchedRecord, DEFAULT_DAILY_RUNS, DEFAULT_QUIET_MINUTES, JOB_REVIEW_GOAL, machineEdits, MEMORY_MACHINE, mayOf, machinePolicy, migrateLegacy, MAX_STEPS, NEVER_EXPIRES, opsStarterMachines, parked, permissionsFrom, runNote, runsToday, validateMachine, type MachineCardFields } from './machines.ts'
 import { machineUsage, USAGE_DAYS } from './usage.ts'
 import { chatKind, RUN_TRIM_AFTER_MS, runKey, Runs, RunTally, trimRunEvents, runRecord, runTotals, withRunTally, type RunOutcome, type RunRecord } from './runs.ts'
 import { ThreadState } from './thread-state.ts'
@@ -7210,11 +7210,35 @@ export function createService(opts: ServeOptions) {
       res.end()
     }
     const h = await store(name, who.did)
+    /** What both pages need: the Machines with their runs, waiting answers and cost, and the form's choices. */
+    const viewOf = async (notice: { notice?: { text: string; error?: boolean } }) => {
+      const machines = await machinesOf(h)
+      const spent = machineUsage(reads.view(), who.did, name, 30)
+      // Runs waiting on the owner's answer in the Inbox, per Machine.
+      const waiting = new Map<string, number>()
+      for (const r of pendingRequests(h)) if (r.value.machine && !r.value.elicitation) waiting.set(r.value.machine.uri, (waiting.get(r.value.machine.uri) ?? 0) + 1)
+      const summary = (m: (typeof machines)[number]) => ({ ...m, waiting: waiting.get(m.uri) ?? 0, ...(spent.has(m.rkey) ? { charged: spent.get(m.rkey)!.charged } : {}) })
+      const models = (await keepRunnable(h, who.did)).map((m) => ({ value: `${m.provider}/${m.id}`, label: m.name ?? `${m.provider}/${m.id}` }))
+      let agentModel = h.config.model
+      try {
+        agentModel = h.models.getModel(h.config.provider as any, h.config.model)?.name || agentModel
+      } catch {}
+      const common = { agent: name, handle: h.entry.agent.handle, agentModel, models, zone, zoneKnown, now: Date.now(), ...notice }
+      /** One Machine's page, with what it inherits and why it can't run, when it can't. */
+      const one = (m: (typeof machines)[number], extra: { confirm?: boolean; draft?: Partial<Machine>; formError?: string } = {}) => {
+        const { machine: eff, error: broken } = resolveMachine(m, machines)
+        const inheritedGoal = eff.parents?.length ? eff.goal.slice(0, eff.goal.length - m.value.goal.length).trim() : undefined
+        return machinePage({ ...common, machine: summary(m), runs: m.runs, family: machines, ...(inheritedGoal ? { inheritedGoal } : {}), ...(broken ? { broken } : {}), ...extra })
+      }
+      return { machines, summary, common, one }
+    }
     if (req.method === 'POST') {
       if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
       if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))
       const form = new URLSearchParams(await readText(req, 64 * 1024))
       const action = form.get('action') ?? ''
+      /** The agent's Machines as last read. */
+      const machinesNow = () => h.recordsOf<Machine>(NSID.machine)
       const wantsJson = /application\/json/.test(req.headers.accept ?? '')
       const json = (status: number, body: unknown) => {
         res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
@@ -7225,20 +7249,57 @@ export function createService(opts: ServeOptions) {
           const when = form.get('when')
           let trigger: any
           let tz: Record<string, string> = {}
+          /** What the owner typed, for the form shown again when it doesn't save. */
+          const typed = (): Partial<Machine> => {
+            const model = form.get('model') ?? ''
+            const slash = model.indexOf('/')
+            const old = rkey ? machinesNow().find((x) => x.rkey === rkey)?.value : undefined
+            const quiet = Number(form.get('quiet'))
+            const t =
+              trigger === undefined
+                ? when === 'quiet'
+                  ? { type: 'threadSettled' as const, quietMinutes: Number.isFinite(quiet) ? quiet : DEFAULT_QUIET_MINUTES }
+                  : when === 'job'
+                    ? { type: 'jobEnd' as const }
+                    : old?.trigger
+                : (trigger ?? undefined)
+            const may = permissionsFrom({ editMemory: form.has('editMemory'), askMemory: form.has('askMemory'), readRecords: form.has('readRecords'), searchWeb: form.has('searchWeb'), notify: form.has('notify'), runEvals: form.has('runEvals'), proposeChanges: form.has('proposeChanges') })
+            const runs = Number(form.get('dailyRuns'))
+            return {
+              ...(old ?? {}),
+              name: form.get('name') ?? '',
+              goal: form.get('goal') ?? '',
+              trigger: t,
+              model: model && slash > 0 ? { provider: model.slice(0, slash), id: model.slice(slash + 1) } : undefined,
+              permissions: may,
+              dailyRuns: Number.isFinite(runs) && runs > 0 ? runs : DEFAULT_DAILY_RUNS,
+              // The form reads a Machine with a creation time and no trigger as "only through Machines that inherit from this one".
+              ...(when === 'none' && !old ? { createdAt: new Date().toISOString() } : {}),
+            }
+          }
+          // The form comes back with what was typed and why it didn't save, beside its button.
+          const failed = async (text: string) => {
+            const err = { text, error: true }
+            const { machines, summary, common, one } = await viewOf({ notice: err })
+            const m = rkey ? machines.find((x) => x.rkey === rkey) : undefined
+            if (rkey && !m) return back(err, list, 'list')
+            const p = m ? one(m, { draft: typed(), formError: text }) : machinesPage({ ...common, machines: machines.map(summary), template: typed(), creating: true, formError: text })
+            return writePage(req, res, { ...p, status: 400 })
+          }
           if (when === 'quiet') trigger = { type: 'threadSettled', quietMinutes: Number(form.get('quiet')) }
           else if (when === 'job') trigger = { type: 'jobEnd' }
           // Kept as it is: a trigger the form can't make (set over XRPC, or a recordWritten starter template).
           else if (when === 'keep' && rkey) trigger = undefined
           else if (when === 'keep' && !rkey && form.get('recordCollection')) {
             const col = form.get('recordCollection')!
-            if (col !== NSID.evalCase && col !== NSID.evalRun) return back({ text: 'Pick when it runs.', error: true }, path, 'new')
+            if (col !== NSID.evalCase && col !== NSID.evalRun) return failed('Pick when it runs.')
             let match: Record<string, string> | undefined
             const rawMatch = form.get('recordMatch')
             if (rawMatch) {
               try {
                 match = JSON.parse(rawMatch)
               } catch {
-                return back({ text: 'Invalid trigger filter.', error: true }, path, 'new')
+                return failed('Pick when it runs.')
               }
             }
             trigger = { type: 'recordWritten', collection: col, ...(match ? { match } : {}) }
@@ -7246,16 +7307,19 @@ export function createService(opts: ServeOptions) {
           else if (when === 'none') trigger = null
           else if (when === 'schedule') {
             const picked = form.get('zone') ?? ''
-            if (!validZone(picked)) return back({ text: 'Pick a time zone.', error: true }, path, rkey ? 'edit' : 'new')
-            const startsAt = zonedToIso(form.get('at') ?? '', picked)
-            if (!startsAt) return back({ text: 'Pick a start date and time.', error: true }, path, rkey ? 'edit' : 'new')
             const repeat = form.get('repeat') === 'every'
             const unit = form.get('unit') ?? ''
             const k = Number(form.get('every'))
-            if (repeat && (!Object.hasOwn(UNITS, unit) || !Number.isSafeInteger(k) || k < 1)) return back({ text: 'Repeat every whole number of minutes, hours, days or weeks.', error: true }, path, rkey ? 'edit' : 'new')
+            const every = repeat && Object.hasOwn(UNITS, unit) && Number.isSafeInteger(k) && k >= 1 ? { intervalSeconds: k * UNITS[unit as keyof typeof UNITS] } : {}
+            const startsAt = validZone(picked) ? zonedToIso(form.get('at') ?? '', picked) : undefined
+            // Shown again as typed when something here is off.
+            trigger = { type: 'schedule', startsAt: startsAt ?? new Date().toISOString(), ...every }
+            if (!validZone(picked)) return failed('Pick a time zone.')
+            if (!startsAt) return failed('Pick a start date and time.')
+            if (repeat && !every.intervalSeconds) return failed('Repeat every whole number of minutes, hours, days or weeks.')
             trigger = { type: 'schedule', startsAt, ...(repeat ? { intervalSeconds: k * UNITS[unit as keyof typeof UNITS] } : {}) }
             tz = { 'set-cookie': `languid_tz=${encodeURIComponent(picked)}; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly${isHttps ? '; Secure' : ''}` }
-          } else return back({ text: 'Pick when it runs.', error: true }, path, rkey ? 'edit' : 'new')
+          } else return failed('Pick when it runs.')
           const model = form.get('model') ?? ''
           const slash = model.indexOf('/')
           const input = {
@@ -7275,14 +7339,19 @@ export function createService(opts: ServeOptions) {
               }) ?? null,
             dailyRuns: Number(form.get('dailyRuns') || DEFAULT_DAILY_RUNS),
           }
-          if (rkey) {
-            await updateMachine(h, rkey, input, who.did)
-            log(`${who.handle} changed ${name}'s Machine ${rkey}`)
-            return back({ text: 'Saved.' }, path, undefined, tz)
+          try {
+            if (rkey) {
+              await updateMachine(h, rkey, input, who.did)
+              log(`${who.handle} changed ${name}'s Machine ${rkey}`)
+              return back({ text: 'Saved.' }, path, undefined, tz)
+            }
+            const made = await createMachine(h, input, who.did)
+            log(`${who.handle} added a Machine for ${name}`)
+            return back({ text: 'Added.' }, list, made.machine ? `m-${encodeURIComponent(made.machine.rkey)}` : 'list', tz)
+          } catch (e) {
+            if (!(e instanceof XrpcHttpError)) throw e
+            return failed(sentence(formProblem(e.message)))
           }
-          const made = await createMachine(h, input, who.did)
-          log(`${who.handle} added a Machine for ${name}`)
-          return back({ text: 'Added.' }, list, made.machine ? `m-${encodeURIComponent(made.machine.rkey)}` : 'list', tz)
         }
         if ((action === 'on' || action === 'off') && rkey) {
           const { machine } = await updateMachine(h, rkey, { enabled: action === 'on' }, who.did)
@@ -7307,28 +7376,15 @@ export function createService(opts: ServeOptions) {
       }
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the forms on the page.</p>'))
-    const machines = await machinesOf(h)
-    const spent = machineUsage(reads.view(), who.did, name, 30)
-    // Runs waiting on the owner's answer in the Inbox, per Machine.
-    const waiting = new Map<string, number>()
-    for (const r of pendingRequests(h)) if (r.value.machine && !r.value.elicitation) waiting.set(r.value.machine.uri, (waiting.get(r.value.machine.uri) ?? 0) + 1)
-    const summary = (m: (typeof machines)[number]) => ({ ...m, waiting: waiting.get(m.uri) ?? 0, ...(spent.has(m.rkey) ? { charged: spent.get(m.rkey)!.charged } : {}) })
-    const models = (await keepRunnable(h, who.did)).map((m) => ({ value: `${m.provider}/${m.id}`, label: m.name ?? `${m.provider}/${m.id}` }))
     const consume = req.method === 'GET'
     const done = takeNotice(who.did, url.pathname, 'done', url.searchParams.get('done'), consume)
     const error = takeNotice(who.did, url.pathname, 'error', url.searchParams.get('error'), consume)
     const notice = error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}
-    let agentModel = h.config.model
-    try {
-      agentModel = h.models.getModel(h.config.provider as any, h.config.model)?.name || agentModel
-    } catch {}
-    const common = { agent: name, handle: h.entry.agent.handle, agentModel, models, zone, zoneKnown, now: Date.now(), ...notice }
+    const { machines, summary, common, one } = await viewOf(notice)
     if (rkey) {
       const m = machines.find((x) => x.rkey === rkey)
       if (!m) return writePage(req, res, notFoundPage(url.pathname))
-      const { machine: eff, error: broken } = resolveMachine(m, machines)
-      const inheritedGoal = eff.parents?.length ? eff.goal.slice(0, eff.goal.length - m.value.goal.length).trim() : undefined
-      return writePage(req, res, machinePage({ ...common, machine: summary(m), runs: m.runs, family: machines, ...(inheritedGoal ? { inheritedGoal } : {}), ...(broken ? { broken } : {}), ...(url.searchParams.get('delete') ? { confirm: true } : {}) }))
+      return writePage(req, res, one(m, url.searchParams.get('delete') ? { confirm: true } : {}))
     }
     const rawStart = url.searchParams.get('start')
     // A Machine Home suggested: its name, goal and schedule fill in New Machine.

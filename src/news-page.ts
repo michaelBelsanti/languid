@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 150, date: '2026-11-30', title: 'Machine forms keep what you typed', body: 'When a Machine doesn’t save, the form now comes back with what you typed and says what to change next to its Save button. Before, it started over and the reason could be out of view. On a phone, long Machine names no longer squeeze into a narrow column.', href: '/agent/machines' },
   { n: 149, date: '2026-11-30', title: 'Your own server keeps its key at its address', body: 'When you change a saved model server’s address, paste its API key again. Languid only sends a saved key to the address you saved it for, so a changed address can’t receive it.', href: '/docs/models#connect-your-own-model-server' },
   { n: 148, date: '2026-11-30', title: 'Just say hello to a new agent', body: 'When you make your first agent, you can pick Just say hello: your agent introduces themselves and suggests a few things to try, with nothing to set up. It comes first if you said you’re just looking around. On phones, the box for your agent’s name now sits right above Start.', href: '/docs/quickstart' },
   { n: 147, date: '2026-11-30', title: 'Account email', body: 'You can add an email address to your account, when you sign up or on Notification settings. Languid writes to it about your account only: when your credit is running low, when it is used up, and news about your account. Your agents email you there only if you turn on Email notifications.', href: '/docs/notifications#add-your-account-email' },

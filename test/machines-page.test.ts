@@ -11,8 +11,9 @@ import { test } from 'node:test'
 import { skipWithoutStack } from './stack.ts'
 import { createModels, fauxProvider, fauxAssistantMessage, fauxText } from '@earendil-works/pi-ai'
 import { cadence, nextRun, zonedToIso } from '../src/schedules-page.ts'
-import { machinePage, machinesPage, type MachineRun, type MachineSummary } from '../src/machines-page.ts'
+import { formProblem, machinePage, machinesPage, type MachineRun, type MachineSummary } from '../src/machines-page.ts'
 import { MEMORY_MACHINE, validateMachine } from '../src/machines.ts'
+import type { Machine } from '../src/records.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
@@ -95,6 +96,32 @@ test('Machines pages render source thread, changed blocks, No changes, and closi
   assert.match(detailHtml, /<span>No changes<\/span>/)
 })
 
+test('a form that does not save keeps what was typed, in its own words; a gone parent is not called shared', () => {
+  const now = Date.parse('2026-11-19T12:00:00Z')
+  const common = { agent: 'scout', handle: 'scout.languid.ai', agentModel: 'faux/m', models: [], zone: 'UTC', zoneKnown: true, now }
+  const mem = validateMachine(MEMORY_MACHINE, 'did:plc:owner')
+  const row = (rkey: string, value: Machine, x: Partial<MachineSummary> = {}): MachineSummary => ({ rkey, uri: `at://space/m/${rkey}`, value, runsToday: 0, ...x })
+
+  // Validation's field names become the form's words.
+  assert.equal(formProblem('dailyRuns must be a whole number from 1 to 1000'), 'Set a daily limit from 1 to 1,000 runs.')
+  assert.equal(formProblem('intervalSeconds must be an integer between 60 and 31622400'), 'Repeat from every minute to every 366 days.')
+  assert.equal(formProblem("a Machine can't inherit from itself"), "a Machine can't inherit from itself")
+
+  // What was typed, the reason by the button, and no template chosen.
+  const typed = machinesPage({ ...common, machines: [], creating: true, template: { name: 'Typed', goal: 'Mine', trigger: { type: 'jobEnd' } }, formError: 'Pick a time zone.' }).body
+  assert.match(typed, /value="Typed"/)
+  assert.match(typed, /<p class="m-err">Pick a time zone\.<\/p><p class="m-acts">/)
+  assert.doesNotMatch(typed, /aria-current="true"/)
+  const draft = machinePage({ ...common, machine: row('m', mem), runs: [], draft: { ...mem, name: 'Renamed' }, formError: 'Set a daily limit from 1 to 1,000 runs.' }).body
+  assert.match(draft, /<h2 class="sub-title">Memory<\/h2>/)
+  assert.match(draft, /id="m-name" name="name" required maxlength="200" value="Renamed"/)
+
+  // A child whose parent is gone says so; one whose parent lives elsewhere is shared.
+  const orphan = row('a', { ...validateMachine({ name: 'Alpha', goal: 'x', trigger: { type: 'jobEnd' } }, 'did:plc:owner'), extends: { uri: 'at://space/m/root' } })
+  assert.match(machinePage({ ...common, machine: orphan, runs: [], family: [orphan], broken: 'the Machine it inherits from is gone' }).body, /<dt>Inherits from<\/dt><dd><span>A Machine that’s gone<\/span>/)
+  assert.match(machinePage({ ...common, machine: orphan, runs: [], family: [orphan] }).body, /<span>A shared Machine<\/span>/)
+})
+
 test('owners manage Machines on the Machines tab', { skip: skipWithoutStack(up) }, async (t) => {
   process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-machines-page-'))
   const { loadState, saveState } = await import('../src/state.ts')
@@ -158,7 +185,7 @@ test('owners manage Machines on the Machines tab', { skip: skipWithoutStack(up) 
     const r = await fetch(to, { method: 'POST', redirect: 'manual', headers: { cookie, origin, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body) })
     const set = r.headers.getSetCookie().find((c) => c.startsWith('languid_tz='))
     if (set) tz = set.split(';')[0]
-    return { status: r.status, location: new URL(r.headers.get('location') ?? '/', url) }
+    return { status: r.status, location: new URL(r.headers.get('location') ?? '/', url), html: r.status === 303 ? '' : await r.text() }
   }
   const machines = async () => (await client.listMachines()).machines
   const keeper = { action: 'save', name: 'Memory', goal: 'Keep memory current.', when: 'quiet', quiet: '30', model: '', editMemory: 'on', readRecords: 'on', dailyRuns: '50' }
@@ -212,12 +239,19 @@ test('owners manage Machines on the Machines tab', { skip: skipWithoutStack(up) 
   const morning = (await machines()).find((m) => m.value.name === 'Morning')!
   assert.deepEqual(morning.value.trigger, { $type: 'ai.languid.machine#schedule', type: 'schedule', startsAt: '2026-01-01T08:00:00.000Z', intervalSeconds: 7200 })
   assert.equal(morning.value.permissions, undefined, 'nothing checked: no tools')
-  r = await post({ ...keeper, when: 'schedule', at: 'soon', zone: 'UTC', repeat: 'once' })
-  assert.match(r.location.searchParams.get('error') ?? '', /start date/)
-  r = await post({ ...keeper, goal: '  ' })
-  assert.match(r.location.searchParams.get('error') ?? '', /goal/i)
+  // A form that doesn't save comes back with what was typed and why, beside its button.
+  r = await post({ ...keeper, name: 'Typed name', when: 'schedule', at: 'soon', zone: 'UTC', repeat: 'once' })
+  assert.equal(r.status, 400)
+  assert.match(r.html, /<p class="m-err">Pick a start date and time\.<\/p>/)
+  assert.match(r.html, /name="name" required maxlength="200" value="Typed name"/)
+  assert.match(r.html, /name="when" value="schedule" checked/)
+  r = await post({ ...keeper, name: 'Typed name', goal: '  ' })
+  assert.equal(r.status, 400)
+  assert.match(r.html, /<p class="m-err">Write a goal of up to 8,000 characters\.<\/p>/)
+  assert.match(r.html, /name="editMemory" checked/)
   r = await post({ ...keeper, model: 'nobody/nothing' })
-  assert.match(r.location.searchParams.get('error') ?? '', /isn't a model you can run/)
+  assert.match(r.html, /<p class="m-err">That model isn’t one you can run here\. Pick another\.<\/p>/)
+  assert.equal((await machines()).length, 2, 'nothing saved')
 
   ;({ html } = await view())
   assert.match(html, /After a conversation goes quiet for 30 minutes/)
@@ -270,6 +304,12 @@ test('owners manage Machines on the Machines tab', { skip: skipWithoutStack(up) 
   // Edit: one that asks first before editing memory, with its own daily limit.
   r = await post({ ...keeper, name: 'Keeper', askMemory: 'on', dailyRuns: '3' }, `${list}/${mk.rkey}`)
   assert.equal(r.location.searchParams.get('done'), 'Saved.')
+  // A save that fails on its own page keeps the typed edits.
+  r = await post({ ...keeper, name: 'Renamed', dailyRuns: '5000' }, `${list}/${mk.rkey}`)
+  assert.equal(r.status, 400)
+  assert.match(r.html, /<p class="m-err">Set a daily limit from 1 to 1,000 runs\.<\/p>/)
+  assert.match(r.html, /name="name" required maxlength="200" value="Renamed"/)
+  assert.match(r.html, /<h2 class="sub-title">Keeper<\/h2>/, 'the saved name stays in the heading')
   const edited = (await machines()).find((m) => m.rkey === mk.rkey)!
   assert.equal(edited.value.name, 'Keeper')
   assert.equal(edited.value.dailyRuns, 3)

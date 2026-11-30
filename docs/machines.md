@@ -91,7 +91,8 @@ are refused on create and update (`extendsProblem`); a chain that breaks later (
 stops the child from firing, and its page says why. The Machines tab draws each family as a tree:
 each child indents under its parent with an elbow connector (a child whose parent isn't on the tab
 says "Inherits from a shared Machine"), and a Machine's page shows the goal it inherits and who
-inherits from it. The form keeps `extends`, and keeps a recordWritten trigger as it is.
+inherits from it (a child whose parent is gone says "A Machine that's gone" under Inherits from).
+The form keeps `extends`, and keeps a recordWritten trigger as it is.
 
 ## The maintainer family
 
@@ -137,6 +138,10 @@ or its deadline goes on from its records at the next sweep. Out of steps, the se
 run with a note saying so. Runs go in the background, one per wakeup thread, under the owner's
 rate, concurrent-stream and budget limits like a chat turn. Their model calls are counted to the
 Machine too (`usage.machines`), shown as cost on the Machine's page.
+
+The tab's forms post plainly. A save that doesn't validate comes back as the page itself (400) with
+what the owner typed and the reason beside the button, in the form's words (`formProblem` maps
+validation's field names, such as `dailyRuns`).
 
 The form's "May" checkboxes: **Edit memory** (`ai.languid.memory.*Block`, allow, or approve with
 "Ask me first"), **Read records** (getRecord, listRecords, describeRepo, searchRecords),
