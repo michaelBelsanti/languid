@@ -66,6 +66,9 @@ resolve_slot() {
 }
 
 compose() { docker compose -p "$project" -f dev/compose.yaml "$@"; }
+# compose reads the whole file, the PLC volume included, even to stop a stack; stopping mounts nothing,
+# so only `up` needs plc_modules' real path.
+compose_stop() { LANGUID_PLC_MODULES=${LANGUID_PLC_MODULES:-/nonexistent} compose "$@"; }
 
 # The PLC's npm dependencies, installed once per lockfile in the cache and shared by every stack.
 plc_modules() {
@@ -265,7 +268,7 @@ watch() {
     now=$(date +%s)
     if (( now - $(mtime .dev/stack.activity) >= idle_min * 60 )); then
       echo "$(date '+%F %T') idle $idle_min minutes; stopping $project"
-      compose down >/dev/null 2>&1 || true
+      compose_stop down >/dev/null 2>&1 || true
       break
     fi
   done
@@ -282,7 +285,7 @@ case "${1:-}" in
     resolve_slot
     if watchdog_alive; then kill "$(cat .dev/watchdog.pid)" 2>/dev/null || true; fi
     rm -f .dev/watchdog.pid
-    compose down ;;
+    compose_stop down ;;
   # Stop and unregister the stack of another checkout, before removing that worktree: dev/stack forget <path>
   forget)
     target=$(cd "${2:?usage: dev/stack forget <worktree>}" && pwd -P)
@@ -304,6 +307,6 @@ case "${1:-}" in
     resolve_slot
     read -r -p "Delete all dev identities and data in .dev? [y/N] " ok
     [[ $ok == y ]] || exit 1
-    compose down; rm -rf .dev; echo "Removed .dev" ;;
+    compose_stop down; rm -rf .dev; echo "Removed .dev" ;;
   *) echo "Usage: dev/stack {up|down|status|gc|forget <worktree>|env|logs|ps|reset} [--quiet]" >&2; exit 2 ;;
 esac
