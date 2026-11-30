@@ -124,6 +124,24 @@ export class SpaceRepo {
     return { ops, commit: commit!, complete: true }
   }
 
+  /** Every record's collection and rkey, without values (cheap: for finding which collections a space has). */
+  async keys(): Promise<{ collection: string; rkey: string }[]> {
+    const out: { collection: string; rkey: string }[] = []
+    let cursor: string | undefined
+    do {
+      let page: { records?: { collection: string; rkey: string }[]; cursor?: string }
+      try {
+        page = await this.session.call('com.atproto.space.listRecords', { params: { space: this.space, repo: this.repo, cursor, limit: 1000, excludeValues: true } })
+      } catch (e) {
+        if (e instanceof XrpcError && e.error === 'RepoNotFound') return out
+        throw e
+      }
+      for (const r of page.records ?? []) out.push({ collection: r.collection, rkey: r.rkey })
+      cursor = page.records?.length ? page.cursor : undefined
+    } while (cursor)
+    return out
+  }
+
   /**
    * One page of a collection's records, newest first (the PDS orders by URI, descending, and rkeys are
    * TIDs), and the cursor for the page before it. For reading back from the newest without listing all.

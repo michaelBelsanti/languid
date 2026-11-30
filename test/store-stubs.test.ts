@@ -138,3 +138,33 @@ test("an agent's own record reads make the records whole first", async () => {
   await store.hydrateRecords(NSID.message)
   assert.deepEqual(store.stubbedThreads(), [], 'a listing: every thread')
 })
+
+test('loading pages the history newest first and keeps quiet threads as stubs from the start, with their heads', async () => {
+  const { store } = fixture({ quiet: 6, active: 4, asked: 4 })
+  const whole = { m: structuredClone(store.messages), c: structuredClone(store.calls), r: structuredClone(store.results) }
+  // "active" spoke a minute ago; "asked" is quiet but has a question open (kept whole).
+  const now = T0 + 2 * HOUR
+  for (const m of store.messages) if (m.value.thread === 'active') m.value.createdAt = new Date(now - 60_000).toISOString()
+  // What the PDS holds: the records as they are now.
+  const pds = { m: structuredClone(store.messages), c: structuredClone(store.calls), r: structuredClone(store.results) }
+  const lists = new Map<string, typeof pds.m>([[NSID.message, pds.m], [NSID.toolCall, pds.c as never], [NSID.toolResult, pds.r as never]])
+  let pages = 0
+  store.repo.page = (async (collection: string, cursor?: string) => {
+    pages++
+    const all = [...(lists.get(collection) ?? [])].sort((a, b) => (a.rkey < b.rkey ? 1 : -1)).filter((r) => !cursor || r.rkey < cursor)
+    const records = all.slice(0, 5)
+    return { records: structuredClone(records), ...(all.length > 5 ? { cursor: records.at(-1)!.uri.split('/').pop() } : {}) }
+  }) as never
+  const b = await (store as never as { loadBodies: (q: number, w: Set<string>, at: number) => Promise<{ messages: typeof whole.m; calls: typeof whole.c; results: typeof whole.r }> }).loadBodies(HOUR, new Set(['asked']), now)
+  assert.ok(pages > 6, 'paged')
+  assert.deepEqual(store.stubbedThreads(), ['quiet'])
+  const quiet = b.messages.filter((m) => m.value.thread === 'quiet').sort((x, y) => (x.rkey < y.rkey ? -1 : 1))
+  // The first user message and first reply keep their heads; later ones keep nothing.
+  assert.deepEqual(quiet.map((m) => m.value.parts.length), [1, 1, 0, 0, 0, 0])
+  assert.ok(b.calls.filter((c) => c.value.thread === 'quiet').every((c) => c.value.argumentsJson === ''))
+  assert.ok(b.results.filter((r) => r.value.thread === 'quiet').every((r) => r.value.output === ''))
+  for (const t of ['active', 'asked']) {
+    assert.ok(b.messages.filter((m) => m.value.thread === t).every((m) => m.value.parts.length === 1), t)
+    assert.ok(b.calls.filter((c) => c.value.thread === t).every((c) => c.value.argumentsJson.startsWith('{')), t)
+  }
+})

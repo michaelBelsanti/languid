@@ -1438,6 +1438,8 @@ export function createService(opts: ServeOptions) {
         st.adoptUnsignedControl = !reads.agent(agent)?.controlSigned
         // So are its config, Machines and approval answers (adopted on a later pass, so separately).
         st.adoptUnsignedRecords = !reads.agent(agent)?.recordsSigned
+        // Quiet threads load as stubs, page by page (src/store.ts loadBodies): never a whole history at once.
+        st.stubQuietOnLoad = opts.stubIdleMs ?? STUB_IDLE_MS
         await st.load()
         if (st.adoptUnsignedControl || st.adoptUnsignedRecords) {
           const fresh = readState()

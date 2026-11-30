@@ -734,8 +734,74 @@ export class AgentStore {
     return quiet.size
   }
 
+  /**
+   * Messages, calls and results, read page by page newest first. A thread whose newest message is older
+   * than `quietMs` (and isn't in `whole`) is kept as stubs as each page arrives, with the same heads
+   * stubIdle keeps: so a long history is never in memory whole while it loads.
+   */
+  private async loadBodies(quietMs: number, whole: Set<string>, at = Date.now()) {
+    const newest = new Map<string, number>()
+    const quiet = (thread: string) => !whole.has(thread) && at - (newest.get(thread) ?? 0) >= quietMs
+    const messages: Rec<Message>[] = []
+    // The oldest message so far of each thread and role in a quiet thread: it keeps its head until an older one turns up.
+    const heads = new Map<string, Rec<Message>>()
+    for (let cursor: string | undefined, first = true; first || cursor; first = false) {
+      const page = await this.repo.page<Message>(NSID.message, cursor)
+      for (const r of page.records) {
+        const thread = r.value.thread
+        if (!newest.has(thread)) newest.set(thread, Date.parse(r.value.createdAt) || 0)
+        const rec = r as Rec<Message>
+        if (quiet(thread)) {
+          const key = `${thread}|${r.value.role}`
+          // An older one of the same thread and role: the one before it loses its head (a Machine run's reply keeps it).
+          const prev = heads.get(key)
+          if (prev && !(prev.value.role === 'assistant' && prev.value.wakeup)) prev.value = stubMessage(prev.value)
+          heads.set(key, rec)
+          rec.value = stubMessage(r.value, true)
+          this.stubbed.add(thread)
+        }
+        messages.push(rec)
+      }
+      cursor = page.cursor
+    }
+    const calls: Rec<ToolCall>[] = []
+    for (let cursor: string | undefined, first = true; first || cursor; first = false) {
+      const page = await this.repo.page<ToolCall>(NSID.toolCall, cursor)
+      for (const r of page.records) {
+        const value = upgradeToolCall(r.value)
+        calls.push({ ...r, value: this.stubbed.has(value.thread) ? stubCall(value) : value })
+      }
+      cursor = page.cursor
+    }
+    const results: Rec<ToolResult>[] = []
+    for (let cursor: string | undefined, first = true; first || cursor; first = false) {
+      const page = await this.repo.page<ToolResult>(NSID.toolResult, cursor)
+      for (const r of page.records) {
+        const value = upgradeToolResult(r.value)
+        results.push({ ...r, value: this.stubbed.has(value.thread) ? stubResult(value) : value })
+      }
+      cursor = page.cursor
+    }
+    return { messages, calls, results }
+  }
+
+  /**
+   * Set by the service: load() reads messages, calls and results page by page, newest first, and keeps
+   * threads quiet this long (ms) as stubs from the start, so loading never holds a whole history at
+   * once. Unset (CLI, evals): everything is loaded whole, as before.
+   */
+  stubQuietOnLoad?: number
+
   async load() {
-    const all = await this.repo.list()
+    const bodyCollections = new Set<string>([NSID.message, NSID.toolCall, NSID.toolResult])
+    const quietMs = this.stubQuietOnLoad
+    let all: SpaceRecord[]
+    if (quietMs === undefined) all = await this.repo.list()
+    else {
+      // Everything but the bodies' collections, each listed whole: they are small.
+      const collections = new Set((await this.repo.keys()).map((k) => k.collection))
+      all = (await Promise.all([...collections].filter((c) => !bodyCollections.has(c)).map((c) => this.repo.list(c)))).flat()
+    }
     const of = <T>(c: string) => all.filter((r) => r.collection === c) as Rec<T>[]
     const cfg = of<AgentConfig>(NSID.agentConfig)[0]
     if (!cfg) throw new Error(`agent ${this.entry.name} has no ${NSID.agentConfig} record`)
@@ -747,9 +813,21 @@ export class AgentStore {
     this.permissions = new Map(of<ComputerPermissions>(NSID.computerPermissions).map((r) => [r.rkey, r]))
     const byRkey = <T>(xs: Rec<T>[]) => xs.sort((a, b) => (a.rkey < b.rkey ? -1 : a.rkey > b.rkey ? 1 : 0))
     this.threads = byRkey(of<Thread>(NSID.thread))
-    this.messages = byRkey(of<Message>(NSID.message))
-    this.calls = byRkey(of<ToolCall>(NSID.toolCall)).map((r) => ({ ...r, value: upgradeToolCall(r.value) }))
-    this.results = byRkey(of<ToolResult>(NSID.toolResult)).map((r) => ({ ...r, value: upgradeToolResult(r.value) }))
+    this.stubbed = new Set()
+    if (quietMs === undefined) {
+      this.messages = byRkey(of<Message>(NSID.message))
+      this.calls = byRkey(of<ToolCall>(NSID.toolCall)).map((r) => ({ ...r, value: upgradeToolCall(r.value) }))
+      this.results = byRkey(of<ToolResult>(NSID.toolResult)).map((r) => ({ ...r, value: upgradeToolResult(r.value) }))
+    } else {
+      // Threads that recovery or an open question reads whole, whatever their age: chat intents (proofs
+      // over whole records) and approval requests nobody has answered yet.
+      const answered = new Set(of(NSID.toolApproval).map((r) => r.rkey))
+      const whole = new Set<string>([...of(NSID.chatIntent).map((r) => r.rkey), ...of<{ thread: string }>(NSID.approvalRequest).filter((r) => !answered.has(r.rkey)).map((r) => r.value.thread)])
+      const b = await this.loadBodies(quietMs, whole)
+      this.messages = byRkey(b.messages)
+      this.calls = byRkey(b.calls)
+      this.results = byRkey(b.results)
+    }
     this.summaries = byRkey(of<Summary>(NSID.summary))
     this.jobs = new Map(of<ToolJob>(NSID.toolJob).map((r) => [r.rkey, { ...r, value: upgradeToolJob(r.value) }]))
     this.callsById = new Map(this.calls.map((c) => [c.value.callId, c]))
