@@ -126,6 +126,7 @@ test('email codes: right code verifies, wrong ones count, expiry', () => {
   const code = startEmailVerification(state, 'did:a', 'me@mail.test', 0)
   assert.match(code, /^\d{6}$/)
   assert.throws(() => startEmailVerification(state, 'did:a', 'me@mail.test', 1000), /under a minute/)
+  assert.throws(() => startEmailVerification(state, 'did:a', 'other@mail.test', 1000), /under a minute/, 'a new address each time waits too')
   assert.equal(finishEmailVerification(state, 'did:a', '000000' === code ? '111111' : '000000', 1000), "That code doesn't match.")
   assert.equal(finishEmailVerification(state, 'did:a', code, 1000), undefined)
   assert.ok(emailVerified(state.notify['did:a']))

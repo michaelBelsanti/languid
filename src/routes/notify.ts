@@ -110,7 +110,10 @@ export function notifyRoutes(ctx: PageCtx, deps: NotifyDeps): Route[] {
           const code = startEmailVerification(state, who.did, address)
           const sent = await sendAccountEmail({ ...accountMail, cfg }, 'confirm', address, confirmCodeEmail(code, serviceOrigin()))
           if (sent.error) return back({ text: sent.error, error: true })
-          saveState(state)
+          // The send can take seconds: write the new code into a fresh copy of state, not the one read before it.
+          const fresh = readState()
+          fresh.notify = { ...fresh.notify, [who.did]: { ...fresh.notify?.[who.did], email: state.notify![who.did].email } }
+          saveState(fresh)
           return back({ text: `Sent a code to ${address}.` })
         }
         if (action === 'email-verify') {

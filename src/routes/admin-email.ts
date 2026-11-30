@@ -1,6 +1,6 @@
 // /admin/email: account email's warm-up counts, and the one-time alpha notice (preview, a test to the admin, the send). Installation owner only.
 import type http from 'node:http'
-import { accountEmail, ALPHA_PERIOD, alphaNoticeEmail, alphaRecipients, alphaSentCount, type MailDeps, markSent, sendAccountEmail, unmarkSent } from '../account-email.ts'
+import { accountEmail, ALPHA_PERIOD, alphaNoticeEmail, alphaRecipients, alphaSentCount, type MailDeps, markSent, sendAccountEmail, unmarkSent, wasSent } from '../account-email.ts'
 import { adminEmailPage } from '../admin.ts'
 import { isAdmin } from '../admins.ts'
 import { comailConfig, mailGuard } from '../notify.ts'
@@ -66,7 +66,8 @@ export function adminEmailRoutes(ctx: PageCtx, deps: AdminEmailDeps): Route[] {
           let held = ''
           for (const o of due) {
             const to = accountEmail(reads.view(), o.did)
-            if (!to) continue
+            // Another press of Send may have reached them while this one waited on the last send.
+            if (!to || wasSent(reads.view(), o.did, 'alpha-notice', ALPHA_PERIOD)) continue
             edit((s) => markSent(s, o.did, 'alpha-notice', ALPHA_PERIOD))
             const r = await sendAccountEmail(deps.accountMail, 'alpha-notice', to, email())
             if (r.outcome === 'sent') {

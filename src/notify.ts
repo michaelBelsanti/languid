@@ -156,7 +156,8 @@ export const mailGuard = new MailGuard()
 export function startEmailVerification(state: State, did: string, address: string, now = Date.now()): string {
   const s = editSettings(state, did)
   const prev = s.email
-  if (prev?.codeSentAt && now - Date.parse(prev.codeSentAt) < 60_000 && emailOf(s) === address) throw new SendError('A code went out under a minute ago. Check your inbox, or try again shortly.')
+  // One code a minute per owner, whatever the address, so changing it each time doesn't get around this.
+  if (prev?.codeSentAt && now - Date.parse(prev.codeSentAt) < 60_000) throw new SendError('A code went out under a minute ago. Check your inbox, or try again shortly.')
   const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0')
   s.email = { address: seal(address), codeHash: hash(`${did}:${code}`), codeExpiresAt: new Date(now + 15 * 60_000).toISOString(), codeSentAt: new Date(now).toISOString(), tries: 0 }
   return code
