@@ -21,6 +21,20 @@ The atproto Spaces API is still moving: the alpha renamed methods and fields bet
 - Still no `swapRecord`/`swapCommit`. Space type lexicons unchanged. `listSpaces` rows are `space` plus `repoRev`, `data`, `spaceRev`.
 - Bluesky's own PDSes (2026-12-01) run a build without Spaces that only publishes KEM keys; they don't serve the beta yet.
 
+## Moving pds.languid.ai (approved by Cameron 2026-12-01; window not set)
+
+The tools, rehearsed end to end on 2026-12-01 against a local alpha PDS with an installation owner's agent (blob, owner-written approval), an OAuth owner's agent and owner space, a self agent and the ops spaces: every record, member list and blob came back, service proofs stayed valid, owners signed in to their agents.
+
+1. Notify owners (/admin/messages) a day ahead.
+2. Snapshot the PDS volume.
+3. Host: `fly secrets set LANGUID_SPACES_MOVE=export`. The host starts in move mode (`src/spaces-move-serve.ts`): no service, a maintenance page, health passing. It reads every space it can act in into `<home>/spaces-move` (password accounts, and owners' and self agents' OAuth sign-ins; owners can't `listSpaces`, so the spaces in state stand in). If any account can't be read (a lapsed sign-in), it fails with NOT SAFE TO MOVE THE PDS: those spaces would be lost. `LANGUID_SPACES_MOVE_ALLOW_SKIP=1` accepts that. Check `<home>/spaces-move/log.txt`.
+4. PDS: point `pds.toml` at `pds-beta.Dockerfile`, set `PDS_DROP_ALPHA_SPACES=1`, deploy. Its entrypoint (`pds-drop-alpha-spaces.mjs`) drops the alpha's spaces tables and their migration rows once (marker file), then the beta migrates; its sweep publishes KEM keys to plc.directory. Without the variable, the beta image refuses to start on alpha data.
+5. Host: `LANGUID_SPACES_MOVE=import`. It makes the spaces again (same type, key, policy, members), writes every repo back (`applyWrites`, blobs re-uploaded), rewrites alpha URIs in values, re-signs records whose service proof was valid (the proof binds the space URI), maps changed CIDs in records that name them, rewrites `state.json` and the agents' public `agent.owner` links, and drops the work index. Re-runnable.
+6. Unset `LANGUID_SPACES_MOVE` and `PDS_DROP_ALPHA_SPACES`; check an owner's agent and a turn.
+7. Rollback: restore the snapshot, `pds.toml` back to `pds.Dockerfile`, unset the variables. The host speaks both forms; if the import ran, put back `<home>/spaces-move/state.before-import.json` as `state.json`.
+
+The official guide (atproto.com/guides/spaces, read 2026-12-01) agrees with the above and doesn't cover alpha-to-beta, app passwords, KEM keys or host rollout; the spec page still points to the proposal.
+
 ## Renames and workarounds we carry
 
 | What | Upstream | What we do | Where | Remove when |

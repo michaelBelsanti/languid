@@ -1597,6 +1597,11 @@ async function main() {
       const ts = values.tailnet ? await tailnetSelf() : undefined
       // --host overrides the address to listen on (--tailnet --host 0.0.0.0: everywhere, with the tailnet name).
       const host = values.host ?? (ts ? ts.ipv4 : '127.0.0.1')
+      // Moving space data from a Spaces alpha PDS to the beta: only that, then a maintenance page (src/spaces-move-serve.ts).
+      if (process.env.LANGUID_SPACES_MOVE) {
+        await (await import('./spaces-move-serve.ts')).serveSpacesMove(process.env.LANGUID_SPACES_MOVE, host, port)
+        return await new Promise<never>(() => undefined)
+      }
       const url = values.url ?? process.env.LANGUID_URL ?? (ts ? `http://${ts.dnsName}:${port}` : `http://${host}:${port}`)
       // What clients on this computer use: not a public URL, whose proxy refuses the installation token.
       const clientUrl = (await import('./server.ts')).localClientUrl(url, host, port, ts?.dnsName)

@@ -1,0 +1,17 @@
+# The Spaces beta PDS (stock image 0.4.600, the digest dev/compose.yaml pins), with its data on a Fly volume.
+# NOT deployed yet: pds.languid.ai still runs pds.Dockerfile (the alpha). The move is planned in
+# docs/context/spaces-compat.md; pds.toml switches to this file in that window.
+FROM ghcr.io/bluesky-social/pds@sha256:56a265473c54e76aa69902f73a6ec6eb44d90b49a40526a725bcf69ec3e22f93
+# PDSls compatibility: listSpaces rows name their space `space`; PDSls still reads `uri`, so send both.
+# Fails the build if the target moved. Remove once PDSls reads `space`.
+RUN set -e; files=$(find / -xdev -path '*@atproto/pds/dist/api/com/atproto/space/listSpaces.js' 2>/dev/null); \
+    test -n "$files"; \
+    for f in $files; do \
+      sed -i 's/space: space\.uri,/space: space.uri, uri: space.uri,/' "$f"; \
+      grep -q 'uri: space.uri' "$f" || { echo "listSpaces patch failed: $f" >&2; exit 1; }; \
+    done
+COPY deploy/fly/pds-drop-alpha-spaces.mjs /app/pds-drop-alpha-spaces.mjs
+# Refuse to start the beta on alpha data unless the move says so (it would half-migrate silently);
+# with PDS_DROP_ALPHA_SPACES=1, drop the alpha's spaces tables first (once).
+ENTRYPOINT ["/bin/sh", "-c", "mkdir -p /pds/blocks && node /app/pds-drop-alpha-spaces.mjs /pds && exec dumb-init -- \"$@\"", "--"]
+CMD ["node", "--enable-source-maps", "index.ts"]
