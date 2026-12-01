@@ -123,6 +123,14 @@ Docs structure (Cameron, 2026-11-24): sections Get started, Your agent, Computer
 
 Add an entry for every user-facing change at the top of `NEWS` in `src/news-page.ts` (next `n`, YYYY-MM-DD date). Every entry needs an `href` to a docs section or app page ("all of these need links out", 2026-11-20); if no docs section fits, write one. A test checks docs anchors. Seen state is a browser cookie only.
 
+## The front page and quiet pages
+
+Cameron, 2026-12-01, on the Atmosphere sign-in ("too loud and ugly"):
+
+- **No atproto or Bluesky on the front page.** People don't know what atproto is, and think Bluesky is the protocol. Say what Languid does for the person instead ("Your agent, everywhere."). Docs can name them where it helps.
+- **Keep pages quiet.** No helper text under fields, no shadow text explaining what a control does. A handle field and its button need nothing else; extra paths (a server address, another host) work without being announced.
+- **Don't add UI text when changing a page.** Cut text rather than pile it on. A new path gets one plain control (a secondary button), not a sentence and a disclosure.
+
 ## Voice and marketing
 
 - The voice source for public copy is Cameron's intro post; ask him for it if you're writing something long.

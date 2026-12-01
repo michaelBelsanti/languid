@@ -9792,7 +9792,7 @@ export function createService(opts: ServeOptions) {
         try {
           return page(await logins.startServer(server, req.headers.origin, true))
         } catch (e) {
-          if (e instanceof LoginError) return page(landingPage(signIn, { error: e.message, status: e.status, server }))
+          if (e instanceof LoginError) return page(landingPage(signIn, { error: e.message, status: e.status }))
           throw e
         }
       }

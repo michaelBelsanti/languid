@@ -10,7 +10,7 @@ Sign in with your Bluesky account or any other atproto account. No invite needed
 
 At [languid.ai](/), type your handle, such as `alice.bsky.social` or your own domain, and choose **Sign in**. As you type, Languid suggests accounts with their pictures; pick yours to sign in straight away. Your account's host opens and asks you to sign in there and allow Languid. If you don't know your handle, type your host's address instead, such as `https://bsky.social`, and pick your account there.
 
-No atproto account yet? Choose **Create an account on Bluesky** under the sign-in box, or open **Create it on another server** and type the server's address. You make the account there and come straight back to Languid, signed in.
+No account yet? Choose **Create an account** under the sign-in box. You make an account on Bluesky and come straight back to Languid, signed in. To make it on another server instead, sign up there first, then sign in here with your new handle.
 
 Your account's host has to support atproto Spaces. Bluesky's hosts do, and so does the standard atproto server from release 0.4.600. If yours doesn't, signing in says so, and Languid keeps nothing from the sign-in.
 

@@ -1200,7 +1200,7 @@ function headers(formAction = "'self'", script: boolean | 'only' | 'signin' = fa
   }
 }
 
-const DESCRIPTION = 'An AI agent for the Atmosphere: Bluesky and the other apps built on atproto.'
+const DESCRIPTION = 'An AI agent for the Atmosphere: your agent, everywhere.'
 
 /**
  * The stylesheet every page shares, served as its own file (/static/app.<hash>.css, src/server.ts) so a browser
@@ -2183,7 +2183,7 @@ function signInForm(handle: string): string {
   return (
     `<form class="signin" method="post" action="/oauth/web/start">` +
     `<div class="handle-box"><span class="at" aria-hidden="true">@</span>` +
-    `<input name="handle" id="handle" aria-label="Your handle" aria-describedby="handle-hint" placeholder="handle" value="${esc(handle)}" ` +
+    `<input name="handle" id="handle" aria-label="Your handle" placeholder="handle" value="${esc(handle)}" ` +
     `role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="handle-list" ` +
     `autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required>` +
     `<ul class="suggest" id="handle-list" role="listbox" aria-label="Accounts" hidden></ul></div>` +
@@ -2192,19 +2192,11 @@ function signInForm(handle: string): string {
 }
 
 /**
- * A new atproto account, made at a server of the person's choosing (Bluesky's unless they change it),
- * and then signed in here (POST /oauth/web/create, OAuth prompt=create).
+ * A new account for someone who has none: one quiet button that opens Bluesky's sign-up (OAuth
+ * prompt=create) and comes back signed in. POST /oauth/web/create takes `server` for another host.
  */
-function createAccountForm(server: string | undefined): string {
-  const other = server && server !== 'bsky.social'
-  return (
-    `<form class="create" method="post" action="/oauth/web/create"><p>New to the Atmosphere? ` +
-    `<button class="link" name="server" value="bsky.social">Create an account on Bluesky</button>, then come straight back.</p></form>` +
-    `<details class="create-other"${other ? ' open' : ''}><summary>Create it on another server</summary>` +
-    `<form class="signin" method="post" action="/oauth/web/create">` +
-    `<input name="server" aria-label="Server address" placeholder="pds.example.com" value="${esc(other ? server : '')}" autocapitalize="none" autocorrect="off" spellcheck="false" required>` +
-    `<button>Create account</button></form></details>`
-  )
+function createAccountForm(): string {
+  return `<form class="create" method="post" action="/oauth/web/create"><button>Create an account</button></form>`
 }
 
 /**
@@ -2213,7 +2205,7 @@ function createAccountForm(server: string | undefined): string {
  */
 export function landingPage(
   signIn: { origin: string } | { reason: string } | { elsewhere: string },
-  attempt: { error?: string; handle?: string; status?: number; add?: boolean; note?: string; notInvited?: boolean; server?: string } = {},
+  attempt: { error?: string; handle?: string; status?: number; add?: boolean; note?: string; notInvited?: boolean } = {},
 ): Page {
   let form: string
   let formAction: string | undefined
@@ -2228,9 +2220,8 @@ export function landingPage(
       (attempt.error ? `<p class="error" role="alert">${esc(sentence(attempt.error))}${attempt.notInvited && !INVITES_FROM ? ' Ask whoever runs this service for an invite.' : ''}</p>` : '') +
       (attempt.note ? `<p class="note" role="status">${esc(attempt.note)}</p>` : '') +
       signInForm(attempt.handle ?? '') +
-      `<p class="hint" id="handle-hint">Your handle from Bluesky or any other Atmosphere app. A server’s address works too.</p>` +
       // Open sign-in: anyone with an atproto account comes in, so a new person can make one on the way.
-      (process.env.LANGUID_OPEN_SIGNIN === '1' ? createAccountForm(attempt.server) : '')
+      (process.env.LANGUID_OPEN_SIGNIN === '1' ? createAccountForm() : '')
   } else {
     form = `<p class="muted">Sign-in isn't available on this service: ${esc(signIn.reason)}.</p>`
   }
@@ -2247,7 +2238,7 @@ export function landingPage(
   return page(
     attempt.status ?? 200,
     'Languid',
-    `<section class="hero" id="sign-in"><p class="lede">For Bluesky and the other apps built on atproto.</p>` +
+    `<section class="hero" id="sign-in"><p class="lede">Your agent, everywhere.</p>` +
       `<h1>An AI agent for the Atmosphere</h1>${form}` +
       // Without open sign-in (a self-hosted install), a new person gets in with an invite link (src/server.ts signupRequest).
       (process.env.LANGUID_OPEN_SIGNIN !== '1' && 'origin' in signIn
@@ -2275,12 +2266,12 @@ const LANDING_POINTS: [icon: string, title: string, text: string][] = [
   [
     '<circle cx="12" cy="12" r="7.5"/><path d="M4.5 12h15M12 4.5c2 2.1 3 4.6 3 7.5s-1 5.4-3 7.5c-2-2.1-3-4.6-3-7.5s1-5.4 3-7.5z"/>',
     'An agent for the Atmosphere',
-    'Your agent has their own atproto account and handle, and reads and posts on Bluesky and other atproto apps under that account.',
+    'Your agent has their own account and handle, and reads and posts in the apps you use under their own name.',
   ],
   [
     '<path d="M12 4.5 19.5 8.5 12 12.5 4.5 8.5z"/><path d="M4.5 12.5 12 16.5l7.5-4M4.5 16 12 20l7.5-4"/>',
     'Context from all your apps',
-    'Languid is built to read your data from many apps through one atproto account. Your agent\'s memory lives in a private space you own.',
+    'Languid is built to read your data from all your apps through one account. Your agent\'s memory lives in a private space you own.',
   ],
   [
     '<circle cx="12" cy="12" r="7.5"/><path d="M12 8v4l2.5 2.5"/>',
@@ -2305,7 +2296,7 @@ const LANDING_POINTS: [icon: string, title: string, text: string][] = [
   [
     '<path d="M12 4.5c.6 3.6 2.4 5.4 6 6-3.6.6-5.4 2.4-6 6-.6-3.6-2.4-5.4-6-6 3.6-.6 5.4-2.4 6-6z"/><path d="M18 16.5c.2 1.1.8 1.7 1.9 1.9-1.1.2-1.7.8-1.9 1.9-.2-1.1-.8-1.7-1.9-1.9 1.1-.2 1.7-.8 1.9-1.9z"/>',
     'Use the model you like',
-    'Start on Inkling 2 Small with the credit your invite includes. Bring your own ChatGPT plan, Anthropic key or OpenRouter account any time.',
+    'Start on Inkling 2 Small with Languid credit. Bring your own ChatGPT plan, Anthropic key or OpenRouter account any time.',
   ],
   [
     '<path d="M9 7 4 12l5 5M15 7l5 5-5 5"/>',
@@ -2333,18 +2324,10 @@ const LANDING_STYLE = [
   '.hero form.signin{margin-top:var(--s-4);gap:var(--s-2);flex-wrap:nowrap;width:100%;max-width:26rem}',
   '.hero form.signin input{flex:1;min-width:0;height:var(--control);font-size:var(--t-sm)}',
   '.hero .error{margin:var(--s-4) 0 0;padding:var(--s-1) var(--s-3);border-left:var(--stroke) solid var(--red)}',
-  '.hero .invite,.hero .hint{margin:0;font-size:var(--t-sm);color:var(--muted)}',
-  '.hero .hint{margin-top:calc(var(--s-3) - var(--s-5))}',
-  '.hero form.create p{margin:0;font-size:var(--t-sm);color:var(--ink2)}',
-  // A text button: it reads as a link in the sentence, and the field's height is not its business.
-  '.hero form.create button.link{all:unset;cursor:pointer;color:var(--fg);text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:.2em}',
-  '.hero form.create button:hover{text-decoration-color:var(--fg)}.hero form.create button:focus-visible{outline:1.5px solid var(--fg);outline-offset:3px;border-radius:2px}',
-  '@media(pointer:coarse){.hero form.create button{padding-block:.6rem;margin-block:-.6rem}}',
-  '.hero .create-other{margin-top:calc(var(--s-3) - var(--s-5));font-size:var(--t-sm);color:var(--muted);width:100%;max-width:26rem}',
-  '.hero .create-other summary{cursor:pointer;width:max-content}.hero .create-other summary:hover{color:var(--fg)}',
-  '.hero .create-other form.signin{margin-top:var(--s-3)}',
-  '.hero .create-other form.signin>button{background:transparent;color:var(--fg);border-color:var(--line)}',
-  '.hero .create-other form.signin>button:hover{background:var(--tint);opacity:1}',
+  '.hero .invite{margin:0;font-size:var(--t-sm);color:var(--muted)}',
+  // The one other button: an outline pill under Sign in, the field's height.
+  '.hero form.create{margin-top:calc(var(--s-3) - var(--s-5))}',
+  '.hero form.create button{border-color:var(--line)}.hero form.create button:hover{background:var(--tint)}',
   '.hero .note{margin:var(--s-4) 0 0;padding:var(--s-1) var(--s-3);border-left:var(--stroke) solid var(--line)}',
   '.scene{margin:clamp(2rem,6vw,4rem) 0 0;color:var(--fg)}',
   '.scene svg{display:block;width:100%;height:auto}',
