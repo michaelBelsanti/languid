@@ -19,7 +19,8 @@ The atproto Spaces API is still moving: the alpha renamed methods and fields bet
 - **KEM keys:** every account gets `#atproto_kem` in its DID doc; the PDS's sweep publishes them for accounts whose rotation key it holds. `com.atproto.server.reserveKemKey` exists only from the beta on (how the host detects it).
 - **Rate limits:** space writes have their own `space-write-hour` (5,000 points) and `-day` (35,000).
 - Still no `swapRecord`/`swapCommit`. Space type lexicons unchanged. `listSpaces` rows are `space` plus `repoRev`, `data`, `spaceRev`.
-- Bluesky's own PDSes (2026-12-01) run a build without Spaces that only publishes KEM keys; they don't serve the beta yet.
+- **Bluesky's own PDSes serve the beta** (probed 2026-12-01 15:30 UTC on `enoki.us-east.host.bsky.network`, version `fe4a2fe4`, cameron.stream's host): every method we call exists under the same name and params, `space` refs take only the `at:space/` form, and accounts have `#atproto_kem` keys. `com.atproto.server.reserveKemKey` there needs entryway service auth. The authorization server is the entryway (`bsky.social`), whose metadata still lists only `atproto` and the `transition:` scopes, yet accepts `space:` and `repo:` permissions.
+- **Space type resolution is DNS-only off our PDS.** bsky.social looks up `ai.languid.space.*` through `_lexicon.space.languid.ai` (TXT `did=<owner DID>`, the account that publishes the `com.atproto.lexicon.schema` records). Without it every authorization request carrying a `space:` permission comes back `error=invalid_scope`, `error_description=Unable to retrieve space declarations`, before the sign-in screen. pds.languid.ai never needed the record, so it was missing until 2026-12-01. The service warns at start when the TXT record is missing (`src/main.ts`), and the sign-in page now shows a host's `error_description` (`hostError`, `src/oauth.ts`).
 
 ## Moving pds.languid.ai (done 2026-12-01, 07:27–07:39 UTC)
 
@@ -97,6 +98,7 @@ Bluesky's [Nov 13 post](https://atproto.com/blog/getting-ready-for-the-spaces-pu
 
 Add a line per change, newest first.
 
+- 2026-12-01: Bluesky's PDSes serve the beta; bsky.social sign-ins need the `_lexicon.space.languid.ai` TXT record.
 - 2026-12-01: Atmosphere Groups (phase 1): what we rely on from org.atgrp and the reference group-host; notify registration for the agent's inbox and group spaces.
 
 - 2026-12-01: pds.languid.ai moved to the beta.

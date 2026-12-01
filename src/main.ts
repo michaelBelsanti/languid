@@ -1696,6 +1696,13 @@ async function main() {
             (err) => console.log(c.yellow(`could not publish the space type ${lexicon.id}: ${err instanceof Error ? err.message : err}`)),
           )
         }
+        // Other hosts' sign-in servers (bsky.social) find the space types only through DNS; without the
+        // TXT record every sign-in there ends with "Unable to retrieve space declarations".
+        const authority = spaceAgentLexicon().id.split('.').slice(0, -1).reverse().join('.')
+        import('node:dns/promises').then((dns) => dns.resolveTxt(`_lexicon.${authority}`)).then(
+          (rows) => rows.some((r) => r.join('') === `did=${state.owner!.did}`) || console.log(c.yellow(`_lexicon.${authority} has no TXT "did=${state.owner!.did}": sign-ins from other PDSes will fail`)),
+          () => console.log(c.yellow(`_lexicon.${authority} has no TXT "did=${state.owner!.did}": sign-ins from other PDSes will fail`)),
+        )
       }
       console.log(c.dim(`clients on this computer find it via ${home()}/state.json`))
       return // server keeps the process alive

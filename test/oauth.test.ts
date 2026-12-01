@@ -276,3 +276,11 @@ test('sign-in gives a session scoped to its owner', { skip: skipWithoutStack(up)
   saveState(st)
   assert.equal((await get(done.token, 'ai.languid.session.get')).status, 401)
 })
+
+test('a sign-in server error on the callback shows its own words', async () => {
+  const { hostError } = await import('../src/oauth.ts')
+  assert.equal(hostError(new URLSearchParams({ code: 'x', state: 'y' })), undefined)
+  const msg = hostError(new URLSearchParams({ iss: 'https://bsky.social', state: 'x', error: 'invalid_scope', error_description: 'Unable to retrieve space declarations' }))
+  assert.equal(msg, 'The sign-in at bsky.social ended with an error: “Unable to retrieve space declarations” (invalid_scope). Try again.')
+  assert.match(hostError(new URLSearchParams({ error: 'server_error' }))!, /^The sign-in at your account's server ended with an error: server_error\./)
+})

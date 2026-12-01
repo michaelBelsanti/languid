@@ -61,6 +61,19 @@ export const SELF_AGENT_SPACE_SCOPE = `space:${NSID.spaceAgent}?action=read_self
  */
 export const SELF_AGENT_SCOPE = [OAUTH_SCOPE, SELF_AGENT_SPACE_SCOPE, 'blob:*/*', 'repo:*'].join(' ')
 
+/**
+ * The error an authorization server put on the callback (`error`, `error_description`, `iss`), as a
+ * sentence for the sign-in page, or undefined when there is none.
+ */
+export function hostError(params: URLSearchParams): string | undefined {
+  const code = params.get('error')
+  if (!code) return undefined
+  const iss = params.get('iss')
+  const host = iss && URL.canParse(iss) ? new URL(iss).host : "your account's server"
+  const detail = (params.get('error_description') ?? '').replace(/\s+/g, ' ').trim().slice(0, 300)
+  return `The sign-in at ${host} ended with an error: ${detail ? `“${detail}” (${code.slice(0, 60)})` : code.slice(0, 60)}. Try again.`
+}
+
 /** Whether a granted scope covers the `space:` permissions: a PDS without Spaces drops them (bsky.social did, 2026-11-30). */
 export const grantsSpaces = (scope: string) => scope.split(' ').some((s) => s.startsWith('space:'))
 /**
@@ -791,6 +804,12 @@ export class Logins {
     if (!l || l.status !== 'pending') {
       this.emit({ type: 'failed', kind: l?.kind ?? 'web', handle: l?.handle ?? '', reason: l ? `came back to a sign-in that was ${l.status}` : 'came back to a sign-in this service no longer had' })
       throw new LoginError(400, 'this sign-in timed out or was started in another browser. Sign in again.')
+    }
+    // The account's sign-in server sent back an error instead of a code: show its words, not a guess.
+    const returned = hostError(params)
+    if (returned) {
+      this.fail(l, `sign-in failed: ${returned}`)
+      throw new LoginError(400, returned)
     }
     let result
     try {
