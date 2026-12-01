@@ -820,7 +820,9 @@ const STYLE = [
   '.feedback .row button{padding:.3rem .85rem;font-size:.85rem}',
   '.feedback .row button:first-of-type{margin-left:auto}',
   '.feedback form .error{margin:0;font-size:.85rem}',
-  '.feedback .said{font-size:.85rem;color:var(--muted)}',
+  '.feedback .said{margin-left:.375rem;font-size:var(--t-sm);color:var(--muted)}.feedback .said a{color:inherit}',
+  '.feedback .said button.link{border:0;padding:0;height:auto;background:none;font:inherit;color:inherit;cursor:pointer;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:.2em}.feedback .said button.link:hover{color:var(--fg)}',
+  '.feedback form label{margin:0;font-size:var(--t-sm);color:var(--fg)}',
   // Assistant text after chat.js renders its markdown.
   '.msg.md{white-space:normal}',
   '.md>:first-child{margin-top:0}.md>:last-child{margin-bottom:0}',
@@ -3671,8 +3673,8 @@ const THUMB_DOWN = 'M7 13V4H4v9zM7 13l4 8a2 2 0 0 0 3-2l-1-5h6a2 2 0 0 0 2-2.3l-
 export function feedbackHtml(rkey: string): string {
   return (
     `<div class="feedback" data-message="${esc(rkey)}">` +
-    `<button type="button" data-verdict="good" aria-label="Good reply: save as a standard" title="Good: save as a standard">${ICON_UP}</button>` +
-    `<button type="button" data-verdict="bad" aria-label="Wrong reply: save as a standard" title="Wrong: save as a standard">${ICON_DOWN}</button>` +
+    `<button type="button" data-verdict="good" aria-label="Good reply" title="Good reply">${ICON_UP}</button>` +
+    `<button type="button" data-verdict="bad" aria-label="Bad reply" title="Bad reply">${ICON_DOWN}</button>` +
     `<button type="button" data-copy aria-label="Copy reply" title="Copy">${ICON_COPY}</button></div>`
   )
 }
@@ -5005,13 +5007,13 @@ export const CHAT_JS = String.raw`(() => {
   function feedbackNode(rkey) {
     const d = el('div', 'feedback')
     d.dataset.message = rkey
-    for (const [verdict, shape, label] of [['good', UP, 'Good reply: save as a standard'], ['bad', DOWN, 'Wrong reply: save as a standard']]) {
+    for (const [verdict, shape, label] of [['good', UP, 'Good reply'], ['bad', DOWN, 'Bad reply']]) {
       const b = d.appendChild(el('button'))
       b.type = 'button'
       b.dataset.verdict = verdict
       b.appendChild(thumb(shape))
       b.setAttribute('aria-label', label)
-      b.title = verdict === 'good' ? 'Good: save as a standard' : 'Wrong: save as a standard'
+      b.title = label
     }
     const c = d.appendChild(el('button'))
     c.type = 'button'
@@ -5052,39 +5054,54 @@ export const CHAT_JS = String.raw`(() => {
     box.querySelector('.said')?.remove()
     box.classList.add('open')
     const f = box.appendChild(el('form'))
+    const who = root.dataset.name || root.dataset.agent
+    const label = f.appendChild(el('label', '', verdict === 'good' ? 'What was good?' : 'What should ' + who + ' have done instead?'))
     const note = f.appendChild(el('textarea'))
     note.name = 'note'
-    note.placeholder = verdict === 'good' ? 'What was good about it? (optional)' : 'What would a better reply do?'
-    note.setAttribute('aria-label', note.placeholder)
+    note.id = 'fb-' + box.dataset.message
+    label.htmlFor = note.id
     note.maxLength = 2000
     const row = f.appendChild(el('div', 'row'))
-    const hold = row.appendChild(el('label'))
-    const check = hold.appendChild(el('input'))
-    check.type = 'checkbox'
-    check.name = 'holdout'
-    hold.append(' Hold out, so your agent never sees this standard')
+    const reset = () => {
+      box.classList.remove('open')
+      for (const x of box.querySelectorAll(':scope > button[data-verdict]')) x.setAttribute('aria-pressed', 'false')
+    }
     const cancel = row.appendChild(el('button', 'quiet', 'Cancel'))
     cancel.type = 'button'
     cancel.addEventListener('click', () => {
       f.remove()
-      box.classList.remove('open')
-      for (const x of box.querySelectorAll(':scope > button[data-verdict]')) x.setAttribute('aria-pressed', 'false')
+      reset()
     })
-    const save = row.appendChild(el('button', 'primary', 'Save as a standard'))
+    const save = row.appendChild(el('button', 'primary', 'Send feedback'))
     save.type = 'submit'
     save.style.marginLeft = '0'
     f.addEventListener('submit', async (sub) => {
       sub.preventDefault()
       save.disabled = true
       try {
-        const r = await api('/evals/save', { thread, message: box.dataset.message, verdict, note: note.value, holdout: check.checked })
+        // Feedback always goes to the holdout: the owner's own test, which the agent never reads.
+        const r = await api('/evals/save', { thread, message: box.dataset.message, verdict, note: note.value, holdout: true })
         f.remove()
         box.classList.remove('open')
         const said = box.appendChild(el('span', 'said'))
-        said.append('Saved as ' + (r.holdout ? 'a held-out standard. ' : 'a standard. '))
-        const a = said.appendChild(el('a', '', 'See standards'))
-        a.href = base + '/standards'
-        if (r.changedBlocks && r.changedBlocks.length) said.append(' Blocks changed since this reply: ' + r.changedBlocks.join(', ') + '.')
+        said.setAttribute('role', 'status')
+        said.append('Thanks. ' + who + ' will work on this overnight. ')
+        const undo = said.appendChild(el('button', 'link', 'Undo'))
+        undo.type = 'button'
+        said.append(' · ')
+        const view = said.appendChild(el('a', '', 'View'))
+        view.href = base + '/standards/cases/' + encodeURIComponent(r.case) + (r.holdout ? '?by=holdout' : '')
+        undo.addEventListener('click', async () => {
+          undo.disabled = true
+          try {
+            await api('/evals/delete', { case: r.case, holdout: r.holdout })
+            said.remove()
+            reset()
+          } catch (err) {
+            undo.disabled = false
+            said.replaceChildren('Couldn’t undo: ' + err.message + ' ', undo)
+          }
+        })
       } catch (err) {
         save.disabled = false
         let p = f.querySelector('.error') || f.appendChild(el('p', 'error'))

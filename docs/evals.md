@@ -65,7 +65,7 @@ Add case files to an agent with `languid eval add <agent> <file | dir>…`. The 
 
 Most good cases come from real use. When an agent gets something right or wrong, save that moment as a case:
 
-- **In the web chat**, every agent reply has 👍 and 👎. Choose one, say what good looks like ("should have checked the calendar first", "two sentences would do"), and choose **Save as a case**. Tick **Hold out** to put it in the holdout instead.
+- **In the web chat**, every agent reply has 👍 and 👎. Choose one, say what good looks like ("should have checked the calendar first", "two sentences would do"), and choose **Send feedback**. Feedback from the chat always goes to the holdout (below); `languid eval save` without `--holdout` saves a case the agent can read.
 - **From the terminal**, `languid eval save <agent> <thread> [--at <message>] --note "…" [--bad]`.
 
 The case is built from the conversation up to that message:
@@ -157,7 +157,7 @@ Self-runs spend the owner's model credit. Each agent has a daily trial budget on
 
 An agent that writes its own tests and grades its own changes will drift towards passing whatever it wrote. Two things stop that.
 
-**The holdout** is a separate space, `<agent>.holdout`, with the owner as its only member. The agent can't read its cases, and their results are written there too. A run that includes them keeps only their summary. Add to it with `languid eval holdout add <agent> <file | dir>…`, or by ticking **Hold out** when you save a reply (`--holdout` from the terminal).
+**The holdout** is a separate space, `<agent>.holdout`, with the owner as its only member. The agent can't read its cases, and their results are written there too. A run that includes them keeps only their summary. Add to it with `languid eval holdout add <agent> <file | dir>…`, or with 👍/👎 in the chat, which always saves there (`--holdout` from the terminal).
 
 **The gate** decides whether a change the agent made to itself can stay:
 

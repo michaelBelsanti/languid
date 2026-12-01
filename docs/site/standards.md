@@ -7,9 +7,10 @@ Open [Standards](/agent/standards) from the menu under your agent's name to see 
 ## Add a standard
 
 1. Under any reply, click 👍 if it was good or 👎 if it was wrong.
-2. Say what was good, or what your agent should have done.
-3. To keep your agent from seeing the standard, tick **Hold out**. Held-out standards test whether your agent does well without having studied the answer.
-4. Click **Save as a standard**. Languid keeps the conversation up to that reply, your note, and your agent's [memory](agents.md#memory-blocks) as it was.
+2. Say what was good, or what your agent should have done instead.
+3. Click **Send feedback**. Languid keeps the conversation up to that reply, your note, and your agent's [memory](agents.md#memory-blocks) as it was. **Undo** right after takes it back, and **View** opens its page.
+
+Feedback is always held out: your agent never sees it, so it shows whether your agent really learned rather than studied the answer.
 
 Your agent can write standards too. The gate (below) counts only the standards you wrote and the held-out ones.
 
@@ -20,7 +21,7 @@ Your agent can write standards too. The gate (below) counts only the standards y
 | **Check all** | Runs every standard a few times (**Trials per standard**) on a copy of your agent. Real conversations and memory stay as they are. |
 | **Run the gate** | Checks the standards you wrote and the held-out ones. The gate passes only when every trial passes. Run it before you change the model or instructions. |
 
-Each standard's page shows what the standard asks, how it's graded, and every trial with its transcript.
+Each piece of feedback has its own page: your note, the reply you flagged, and **Check now**, which runs it against your agent now. **Developer details** at the foot show what the check asks, how it's graded, and every trial with its transcript.
 
 ## What checks cost, and how to limit them
 

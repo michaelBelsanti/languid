@@ -6379,6 +6379,20 @@ export function createService(opts: ServeOptions) {
         log(`chat: ${who.handle} saved ${name}'s message ${message} as ${holdout === true ? 'a held-out ' : 'a '}case (${verdict})`)
         return send(200, { case: saved.rkey, holdout: holdout === true, changedBlocks: saved.changedBlocks })
       }
+      if (req.method === 'POST' && rest.length === 2 && rest[0] === 'evals' && rest[1] === 'delete') {
+        // Undo under a reply: delete the case the owner just saved from it (only a saved one, by its key).
+        own()
+        const { case: key, holdout } = await readJson(req, MAX_BODY.register)
+        if (typeof key !== 'string' || !/^saved-[a-zA-Z0-9._:~-]{1,500}$/.test(key)) throw invalid('case must be a saved case key')
+        const h = await store(name, caller.did)
+        const evals = await import('./evals.ts')
+        const { SpaceRepo } = await import('./atproto/space.ts')
+        const owner = await ownerActor(caller.did)
+        await new SpaceRepo(owner, holdout === true ? evals.holdoutSpace(h.entry) : h.entry.space).delete(NSID.evalCase, key)
+        if (holdout !== true) invalidateWatch(name, NSID.evalCase)
+        log(`chat: ${who.handle} deleted ${name}'s ${holdout === true ? 'held-out ' : ''}case ${key}`)
+        return send(200, { case: key, deleted: true })
+      }
       if (req.method === 'POST' && rest.length === 2 && rest[0] === 'approvals' && rest[1] === 'revoke') {
         own()
         const { computer, tool } = await readJson(req, MAX_BODY.register)
@@ -8109,6 +8123,32 @@ export function createService(opts: ServeOptions) {
   }
 
   /**
+   * Where a case saved from the chat came from, for its page: the conversation (and its title, while it's
+   * still there), the owner's verdict and note, and the reply they marked, as the judge's rubric quotes it.
+   */
+  type SavedCase = {
+    origin: { thread?: { uri?: string }; verdict?: string; note?: string; changedBlocks?: string[] }
+    steps?: { checks?: { grader?: { rubric?: unknown } }[] }[]
+  }
+  function savedOrigin(c: SavedCase, threads: { rkey: string; value: { title?: string } }[]) {
+    const thread: string | undefined = c.origin.thread?.uri?.split('/').pop()
+    const title = thread ? threads.find((t) => t.rkey === thread)?.value.title?.trim() : undefined
+    const found = c.steps?.[0]?.checks?.find((x) => typeof x.grader?.rubric === 'string')?.grader?.rubric
+    const rubric = typeof found === 'string' ? found : ''
+    const at = rubric.indexOf('Original reply:\n')
+    const end = rubric.lastIndexOf('\n\nPass ')
+    const reply = at >= 0 && end > at ? rubric.slice(at + 'Original reply:\n'.length, end).trim() : ''
+    return {
+      ...(thread ? { thread } : {}),
+      ...(title ? { threadTitle: title } : {}),
+      verdict: c.origin.verdict,
+      ...(c.origin.note ? { note: c.origin.note } : {}),
+      ...(reply ? { reply } : {}),
+      ...(c.origin.changedBlocks ? { changedBlocks: c.origin.changedBlocks } : {}),
+    }
+  }
+
+  /**
    * `/agents/<name>/standards` (evals in the code): the agent's cases and runs, one run trial by trial, its eval settings,
    * and starting a run or the gate. Runs go in the background, written as the owner.
    */
@@ -8134,7 +8174,9 @@ export function createService(opts: ServeOptions) {
       const form = new URLSearchParams(await readText(req, MAX_BODY.register))
       const action = form.get('action') ?? ''
       // A run started from a case's page goes back there, with the run's results on it.
-      if (form.get('back') === 'case' && form.get('case')) backTo = `${path}/cases/${encodeURIComponent(form.get('case')!)}`
+      const byForm = form.get('by')
+      const caseBy = byForm === 'agent' || byForm === 'holdout' ? byForm : 'owner'
+      if (form.get('back') === 'case' && form.get('case')) backTo = `${path}/cases/${encodeURIComponent(form.get('case')!)}${caseBy === 'owner' ? '' : `?by=${caseBy}`}`
       try {
         if (action === 'settings') {
           const judge = form.get('judge') ?? ''
@@ -8154,7 +8196,12 @@ export function createService(opts: ServeOptions) {
           if (!Number.isInteger(trials) || trials < 1 || trials > 10) return back({ text: 'Trials per case must be 1 to 10.', error: true })
           const only = form.get('case')
           const gate = action === 'gate'
-          const cases = gate ? await evals.gateCases(readers, h.entry) : await evals.agentCases(readers, h.entry, { only: only ? [only] : [] })
+          // One case from its page names who wrote it, so a held-out one (the owner's feedback) runs too.
+          const cases = gate
+            ? await evals.gateCases(readers, h.entry)
+            : only && byForm
+              ? await evals.agentCases(readers, h.entry, { only: [only], holdout: caseBy === 'holdout', authors: [caseBy] })
+              : await evals.agentCases(readers, h.entry, { only: only ? [only] : [] })
           if (!cases.length) return back({ text: gate ? 'There are no gated or held-out standards to check.' : 'There are no standards to check.', error: true })
           let started!: (uri: string) => void
           let failed!: (e: unknown) => void
@@ -8168,7 +8215,19 @@ export function createService(opts: ServeOptions) {
             .finally(() => invalidateWatch(name, NSID.evalRun))
           const run = (await uri).split('/').pop()!
           log(`${who.handle} started ${gate ? 'the gate' : `a run of ${cases.length} case(s)`} for ${name} (${run})`)
+          if (form.get('back') === 'case') return back({ text: `Checking now, ${trials} trial${trials === 1 ? '' : 's'}. Reload to see how it went.` }, { run })
           return back({ text: `Started: ${cases.length} standard${cases.length === 1 ? '' : 's'}, ${trials} trial${trials === 1 ? '' : 's'} each. Reload to see results.` }, { run })
+        }
+        if (action === 'delete') {
+          // The owner's own cases and the holdout; the agent's cases are the agent's to delete.
+          const key = form.get('case') ?? ''
+          if (!key || caseBy === 'agent') return back({ text: 'Only your own feedback can be deleted here.', error: true })
+          const repo = caseBy === 'holdout' ? new SpaceRepo(owner, evals.holdoutSpace(h.entry), h.entry.owner) : new SpaceRepo(owner, h.entry.space, h.entry.owner)
+          await repo.delete(NSID.evalCase, key)
+          if (caseBy === 'owner') invalidateWatch(name, NSID.evalCase)
+          log(`${who.handle} deleted ${name}'s ${caseBy === 'holdout' ? 'held-out ' : ''}case ${key}`)
+          backTo = path
+          return back({ text: 'Deleted the feedback.' })
         }
         return back({ text: 'Unknown action.', error: true })
       } catch (e: any) {
@@ -8259,6 +8318,7 @@ export function createService(opts: ServeOptions) {
         res,
         casePage({
           agent: name,
+          displayName: displayNameOf(h.entry),
           handle: h.entry.agent.handle,
           rkey: k.rkey,
           author: k.author as 'owner' | 'agent' | 'holdout',
@@ -8285,9 +8345,8 @@ export function createService(opts: ServeOptions) {
               }
             }),
           })),
-          ...(c.origin
-            ? { origin: { ...(c.origin.thread?.uri ? { thread: c.origin.thread.uri.split('/').pop() } : {}), verdict: c.origin.verdict, ...(c.origin.note ? { note: c.origin.note } : {}), ...(c.origin.changedBlocks ? { changedBlocks: c.origin.changedBlocks } : {}) } }
-            : {}),
+          ...(c.createdAt ? { createdAt: c.createdAt } : {}),
+          ...(c.origin ? { origin: savedOrigin(c, h.threads) } : {}),
           trials: trialsOf(k.uri).map(({ x, run }) => ({
             run: run.rkey,
             createdAt: run.value.createdAt,

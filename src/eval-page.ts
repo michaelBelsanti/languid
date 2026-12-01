@@ -2,6 +2,7 @@
 // cases it's held to (the owner's, its own, and how many are held out), its recent runs with pass^k, one run trial by
 // trial, and its eval settings. Plain forms, no script, like the settings page.
 
+import { KIT_CSS, section } from './ui-kit.ts'
 import { AGENT_HEAD, agentBase, esc, page, type Page } from './web.ts'
 
 type Notice = { text: string; error?: boolean }
@@ -292,6 +293,8 @@ export interface CaseTrialView {
 
 export interface CaseView {
   agent: string
+  /** The agent's name as the owner sees it. */
+  displayName?: string
   handle: string
   rkey: string
   author: 'owner' | 'agent' | 'holdout'
@@ -304,8 +307,9 @@ export interface CaseView {
   seed: { collection: string; count: number }[]
   history: { role: string; text: string }[]
   steps: { thread?: string; turns: string[]; machine?: { rkey?: string; name?: string; thread?: string; afterMessage?: string; record?: { collection: string; rkey: string }; prompt?: string }; checks: CaseCheckView[] }[]
-  /** Saved from a conversation: which, and what the owner said. */
-  origin?: { thread?: string; verdict?: string; note?: string; changedBlocks?: string[] }
+  createdAt?: string
+  /** Saved from a conversation: which (and its title), what the owner said, and the reply they marked. */
+  origin?: { thread?: string; threadTitle?: string; verdict?: string; note?: string; reply?: string; changedBlocks?: string[] }
   trials: CaseTrialView[]
   notice?: Notice
 }
@@ -319,6 +323,17 @@ const CASE_CSS =
   '.call{font-size:.82rem;margin:.25rem 0 .25rem .9rem}.call code{font-size:.78rem}' +
   'details.tx{margin:.4rem 0 0;flex-basis:100%}details.tx summary{cursor:pointer;color:var(--muted);font-size:.85rem}' +
   '.check{padding:.5rem 0;border-bottom:1px solid var(--line)}.check:last-child{border-bottom:none}' +
+  // The owner's view: their words as the title, the reply they marked, how it's used, then Check now and Delete.
+  '.app-body>main h2.cp-title{margin:var(--s-1) 0 var(--s-2);font-size:var(--d-md);line-height:1.25;overflow-wrap:anywhere}' +
+  '.cp-meta{margin:0 0 var(--s-6);font-size:var(--t-sm);color:var(--muted)}.cp-meta a{color:inherit}' +
+  '.cp-reply{margin:0;padding:var(--s-3) var(--s-4);border:var(--hairline) solid var(--line);border-radius:var(--r-block);white-space:pre-wrap;overflow-wrap:anywhere;font-size:var(--t-sm);line-height:1.6;max-height:24rem;overflow:auto}' +
+  '.cp-use{margin:0;font-size:var(--t-md)}' +
+  '.k-row.cp-acts{max-width:46rem;min-height:0;padding:0;margin:0 0 var(--s-6);flex-wrap:wrap}.cp-acts .k-do form{display:flex;align-items:center;gap:var(--s-3)}.cp-acts .cp-cost{font-size:var(--t-sm);color:var(--muted)}' +
+  '.cp-acts .k-main{flex:1 1 auto}.cp-acts.asking .k-main{flex-basis:100%;order:-1}' +
+  'details.cp-dev{max-width:46rem;margin:var(--s-6) 0 0;border-top:var(--hairline) solid var(--hair);padding-top:var(--s-3)}' +
+  'details.cp-dev>summary{cursor:pointer;width:fit-content;font-size:var(--t-sm);color:var(--muted)}details.cp-dev>summary:hover{color:var(--fg)}' +
+  'details.cp-dev[open]>summary{margin-bottom:var(--s-3)}' +
+  '.app-body>main details.cp-dev h3{margin:var(--s-5) 0 var(--s-2);font-size:var(--t-xs);font-weight:var(--w-medium);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}' +
   '</style>'
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s)
@@ -337,37 +352,86 @@ function transcriptHtml(t: CaseTrialView['transcript']): string {
     .join('')
 }
 
+/** Trials a Check now runs: the same as the Standards page's default. */
+const CHECK_NOW_TRIALS = 3
+
+const day = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
+
 export function casePage(v: CaseView): Page {
   const base = agentBase(v.agent)
   const evalsHref = `${base}/standards`
+  const who = v.displayName || v.agent
   const passed = v.trials.filter((t) => t.passed).length
+  const mine = v.author !== 'agent'
+  const caseFields = hidden('case', v.rkey) + hidden('by', v.author) + hidden('back', 'case')
 
-  const about =
-    `<section class="card"><h2>About</h2>` +
-    (v.description ? `<div class="prose">${esc(v.description)}</div>` : '') +
+  // Written from the owner's side: their own words are the title, then the reply they marked.
+  const note = v.origin?.note?.trim()
+  const title = note ? `“${note}”` : v.name.replace(/^(👍|👎)\s*/u, '')
+  const thread = v.origin?.thread
+    ? `<a href="${base}?thread=${encodeURIComponent(v.origin.thread)}">${esc(v.origin.threadTitle || 'a conversation')}</a>`
+    : ''
+  const meta =
+    `<p class="cp-meta">${mine ? 'You' : esc(who)}${v.createdAt ? `, ${esc(day(v.createdAt))}` : ''}` +
+    (thread ? ` · from ${thread}` : '') +
+    `</p>`
+
+  const reply = v.origin?.reply
+    ? section(v.origin.verdict === 'good' ? 'The reply you liked' : 'The reply you flagged', `<div class="cp-reply">${esc(v.origin.reply)}</div>`)
+    : ''
+
+  const use =
+    v.author === 'holdout'
+      ? `Private test. ${esc(who)} never sees this, so it shows whether ${esc(who)} really learned.`
+      : v.author === 'agent'
+        ? `${esc(who)} wrote this test to check their own work. It doesn’t count when you check a change to ${esc(who)}.`
+        : `Shared test. ${esc(who)} can read this and learn from it${v.gated ? `, and a change to ${esc(who)} has to pass it` : ''}.`
+  const how = section('How it’s used', `<p class="cp-use">${use}</p>`)
+
+  const acts =
+    `<div class="k-row cp-acts">` +
+    `<span class="k-do"><form method="post" action="${evalsHref}">${hidden('action', 'run')}${caseFields}${hidden('trials', String(CHECK_NOW_TRIALS))}` +
+    `<button class="k-primary">Check now</button><span class="cp-cost">Uses model credit</span></form></span>` +
+    (mine
+      ? `<span class="k-main"><span class="k-sub k-ask">Delete this feedback?</span></span>` +
+        `<span class="k-do"><button type="button" class="k-quiet" data-ask>Delete feedback</button></span>` +
+        `<span class="k-do k-ask"><button type="button" class="k-quiet" data-cancel>Cancel</button>` +
+        `<form method="post" action="${evalsHref}">${hidden('action', 'delete')}${caseFields}<button class="small k-danger-go">Delete</button></form></span>`
+      : '') +
+    `</div>`
+
+  const trialRow = (t: CaseTrialView) =>
+    `<li><span class="what"><a href="${evalsHref}?run=${encodeURIComponent(t.run)}">${esc(when(t.createdAt))}</a> <span class="muted">trial ${t.trial}</span>${t.gate ? '<span class="tag">gate</span>' : ''}` +
+    `<small>${esc(t.model)} · ${esc(t.status)} · ${Math.round(t.durationMs / 1000)}s${t.score !== undefined ? ` · advisory score ${pct(t.score)}` : ''}${t.error ? ` · ${esc(clip(t.error, 200))}` : ''}</small></span>` +
+    `<b class="${t.passed ? 'pass' : 'fail'}">${t.passed ? 'pass' : 'fail'}</b>` +
+    (t.checks.length
+      ? `<ul class="checks">${t.checks.map((k) => `<li><span class="${k.verdict === 'pass' ? 'pass' : k.verdict === 'fail' ? 'fail' : 'muted'}">${esc(k.verdict)}</span> ${k.description ? esc(k.description) : `<span class="id">${esc(k.id)}</span>`}${k.advisory ? ' <span class="muted">(advisory)</span>' : ''}${k.reason ? ` <span class="muted">${esc(clip(k.reason, 400))}</span>` : ''}</li>`).join('')}</ul>`
+      : '') +
+    (t.transcript.length ? `<details class="tx"><summary>Transcript</summary>${transcriptHtml(t.transcript)}</details>` : '') +
+    `</li>`
+  const trials = v.trials.length
+    ? section('Checks so far', `<ul class="rows">${v.trials.map(trialRow).join('')}</ul>`, `<span>${passed} of ${v.trials.length} passed</span>`).replace('<section class="k-sec"', '<section class="k-sec" id="trials"')
+    : ''
+
+  // ---- developer details: the case as stored and run, folded away.
+  const facts =
     `<dl class="kv">` +
     `<dt>Key</dt><dd><code>${esc(v.rkey)}</code></dd>` +
-    `<dt>Written by</dt><dd>${v.author === 'agent' ? esc(v.agent) : v.author === 'holdout' ? `you, held out (${esc(v.agent)} can’t read it)` : 'you'}</dd>` +
-    `<dt>Counts for the gate</dt><dd>${v.author === 'agent' ? `no: written by ${esc(v.agent)}` : v.gated ? 'yes' : 'no: every check is advisory'}</dd>` +
+    `<dt>Written by</dt><dd>${v.author === 'agent' ? esc(who) : v.author === 'holdout' ? `you, held out (${esc(who)} can’t read it)` : 'you'}</dd>` +
+    `<dt>Counts for the gate</dt><dd>${v.author === 'agent' ? `no: written by ${esc(who)}` : v.author === 'holdout' || v.gated ? 'yes' : 'no: every check is advisory'}</dd>` +
     (v.tags.length ? `<dt>Tags</dt><dd>${v.tags.map(esc).join(', ')}</dd>` : '') +
     (v.limits ? `<dt>Limits</dt><dd>${[v.limits.seconds ? `${v.limits.seconds}s a step` : '', v.limits.toolCalls ? `${v.limits.toolCalls} tool calls a step` : ''].filter(Boolean).join(', ') || 'defaults'}</dd>` : '') +
-    (v.trials.length ? `<dt>Trials so far</dt><dd>${passed} of ${v.trials.length} passed</dd>` : '') +
-    `</dl></section>`
-
-  const origin = v.origin
-    ? `<section class="card"><h2>Where it came from</h2>` +
-      `<p>Saved from ${v.origin.thread ? `<a href="${base}?thread=${encodeURIComponent(v.origin.thread)}">a conversation</a>` : 'a conversation'}, marked <b>${esc(v.origin.verdict ?? '')}</b>.</p>` +
-      (v.origin.note ? `<div class="prose">${esc(v.origin.note)}</div>` : '') +
-      (v.origin.changedBlocks?.length ? `<p class="muted">Blocks changed since that reply: ${esc(v.origin.changedBlocks.join(', '))}. The standard runs on their current values.</p>` : '') +
-      `</section>`
-    : ''
+    `</dl>` +
+    (v.description && !v.origin ? `<div class="prose">${esc(v.description)}</div>` : '') +
+    (v.origin?.changedBlocks?.length ? `<p class="muted">Blocks changed since the reply: ${esc(v.origin.changedBlocks.join(', '))}. The check runs on their current values.</p>` : '') +
+    `<form method="post" action="${evalsHref}" class="field">${hidden('action', 'run')}${caseFields}` +
+    `<label for="trials">Trials</label><input type="number" id="trials" name="trials" min="1" max="10" value="${CHECK_NOW_TRIALS}"> <button class="small">Run</button></form>`
 
   const setup =
     v.seed.length || v.history.length
-      ? `<section class="card"><h2>Starting point</h2>` +
-        (v.seed.length ? `<p class="muted">The copy of ${esc(v.agent)} starts with ${v.seed.map((s) => `${s.count} <code>${esc(s.collection)}</code>`).join(', ')}.</p>` : '') +
-        (v.history.length ? `<details class="tx"><summary>The conversation so far (${v.history.length} message${v.history.length === 1 ? '' : 's'})</summary>${transcriptHtml(v.history)}</details>` : '') +
-        `</section>`
+      ? `<h3>Starting point</h3>` +
+        (v.seed.length ? `<p class="muted">The copy of ${esc(who)} starts with ${v.seed.map((s) => `${s.count} <code>${esc(s.collection)}</code>`).join(', ')}.</p>` : '') +
+        (v.history.length ? `<details class="tx"><summary>The conversation so far (${v.history.length} message${v.history.length === 1 ? '' : 's'})</summary>${transcriptHtml(v.history)}</details>` : '')
       : ''
 
   const checkHtml = (k: CaseCheckView) =>
@@ -380,53 +444,35 @@ export function casePage(v: CaseView): Page {
     `<dl class="kv">` +
     `<dt>Machine</dt><dd><code>${esc(m.rkey ?? m.name ?? '')}</code></dd>` +
     (m.thread ? `<dt>Conversation</dt><dd><code>${esc(m.thread)}</code>${m.afterMessage ? ` <span class="muted">(after <code>${esc(m.afterMessage)}</code>)</span>` : ''}</dd>` : '') +
-    (m.record ? `<dt>Trigger record</dt><dd><code>${esc(`${m.record.collection}/${m.record.rkey}`)}</code></dd>` : '') +
+    (m.record ? `<dt>Trigger</dt><dd><code>${esc(`${m.record.collection}/${m.record.rkey}`)}</code></dd>` : '') +
     `</dl>` +
     (m.prompt ? `<div class="turn"><div class="who">Prompt override</div><div class="prose">${esc(m.prompt)}</div></div>` : '')
   const steps = v.steps
     .map(
       (s, i) =>
-        `<section class="card"><h2>${v.steps.length > 1 ? `Step ${i + 1}` : s.machine ? 'What runs' : 'What it asks'}${s.thread === 'new' ? ' <span class="tag">new thread</span>' : ''}${s.machine ? ' <span class="tag">Machine</span>' : ''}</h2>` +
+        `<h3>${v.steps.length > 1 ? `Step ${i + 1}` : s.machine ? 'What runs' : 'What it asks'}${s.thread === 'new' ? ' <span class="tag">new thread</span>' : ''}${s.machine ? ' <span class="tag">Machine</span>' : ''}</h3>` +
         (s.machine ? machineStepHtml(s.machine) : s.turns.map((t) => `<div class="turn"><div class="who">Message</div><div class="prose">${esc(t)}</div></div>`).join('')) +
-        (s.checks.length ? `<h2 style="margin-top:1rem">Checks</h2>${s.checks.map(checkHtml).join('')}` : '<p class="muted">No checks in this step.</p>') +
-        `</section>`,
+        (s.checks.length ? `<h3>Checks</h3>${s.checks.map(checkHtml).join('')}` : '<p class="muted">No checks in this step.</p>'),
     )
     .join('')
 
-  const trialRow = (t: CaseTrialView) =>
-    `<li><span class="what"><a href="${evalsHref}?run=${encodeURIComponent(t.run)}">${esc(when(t.createdAt))}</a> <span class="muted">trial ${t.trial}</span>${t.gate ? '<span class="tag">gate</span>' : ''}` +
-    `<small>${esc(t.model)} · ${esc(t.status)} · ${Math.round(t.durationMs / 1000)}s${t.score !== undefined ? ` · advisory score ${pct(t.score)}` : ''}${t.error ? ` · ${esc(clip(t.error, 200))}` : ''}</small></span>` +
-    `<b class="${t.passed ? 'pass' : 'fail'}">${t.passed ? 'pass' : 'fail'}</b>` +
-    (t.checks.length
-      ? `<ul class="checks">${t.checks.map((k) => `<li><span class="${k.verdict === 'pass' ? 'pass' : k.verdict === 'fail' ? 'fail' : 'muted'}">${esc(k.verdict)}</span> ${k.description ? esc(k.description) : `<span class="id">${esc(k.id)}</span>`}${k.advisory ? ' <span class="muted">(advisory)</span>' : ''}${k.reason ? ` <span class="muted">${esc(clip(k.reason, 400))}</span>` : ''}</li>`).join('')}</ul>`
-      : '') +
-    (t.transcript.length ? `<details class="tx"><summary>Transcript</summary>${transcriptHtml(t.transcript)}</details>` : '') +
-    `</li>`
-  const trials =
-    `<section class="card" id="trials"><h2>Trials</h2>` +
-    (v.trials.length ? `<ul class="rows">${v.trials.map(trialRow).join('')}</ul>` : '<p>Not run yet.</p>') +
-    `</section>`
-
-  const run =
-    v.author === 'holdout'
-      ? ''
-      : `<form method="post" action="${evalsHref}" class="field">${hidden('action', 'run')}${hidden('case', v.rkey)}${hidden('back', 'case')}` +
-        `<label for="trials">Trials</label><input type="number" id="trials" name="trials" min="1" max="10" value="3"> <button class="small">Run</button> <span class="muted">Spends model credit.</span></form>`
+  const dev = `<details class="cp-dev"><summary>Developer details</summary>${facts}${setup}${steps}</details>`
 
   return page(
     200,
-    `${v.name} · Languid`,
-    CSS +
+    `${title} · Languid`,
+    KIT_CSS +
+      CSS +
       CASE_CSS +
       AGENT_HEAD('standards') +
-      `<p class="sub-crumbs"><a href="${evalsHref}">Standards</a> /</p><h2 class="sub-title">${esc(v.name)}</h2>` +
+      `<p class="sub-crumbs"><a href="${evalsHref}">Feedback</a> /</p><h2 class="cp-title">${esc(title)}</h2>` +
+      meta +
       noticeHtml(v.notice) +
-      run +
-      about +
-      origin +
-      setup +
-      steps +
-      trials,
+      reply +
+      how +
+      acts +
+      trials +
+      dev,
     { path: `${base}/standards/cases/${encodeURIComponent(v.rkey)}`, app: true },
   )
 }

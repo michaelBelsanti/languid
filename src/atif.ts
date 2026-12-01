@@ -36,7 +36,7 @@ export interface AtifSource {
   runs?: Rec<RunRecord>[]
   approvalRequests?: Rec<ApprovalRequest>[]
   approvals?: Rec<ToolApproval>[]
-  /** ai.languid.eval.case records: those saved from a reply ("Save as a standard") are joined to it. */
+  /** ai.languid.eval.case records: those saved from a reply ("Send feedback") are joined to it. */
   evalCases?: Rec<{ origin?: { message?: { uri?: string }; verdict?: string; note?: string } }>[]
   /** Snapshot blobs by CID, parsed: { kind, value }. */
   snapshots: Map<string, { kind?: string; value?: unknown }>
