@@ -361,6 +361,11 @@ export interface AgentConfig {
   wakeOnJobEnd?: boolean
   /** Whether computer tools that change things ask first (`ask`, absent), run without asking (`allow`) or go to a classifier (`auto`): set in the chat's + menu and on the agent's Settings. */
   approval?: 'ask' | 'allow' | 'auto'
+  /**
+   * Sites web_fetch opens without asking (src/fetch-domains.ts): hosts, or "*.example.com" for subdomains. Only the
+   * owner adds them (Settings, or "Always allow" on a fetch); counted only in a config the service sealed.
+   */
+  fetchDomains?: string[]
   /** Evals (docs/evals.md): the judge model for judgeChecks, as provider/model, and how many trials a day the agent may start itself (default 50). */
   evals?: { judge?: string; dailyTrials?: number }
   createdAt: string
@@ -728,7 +733,7 @@ export interface ApprovalRequest {
   intention?: string
   computer?: string
   /** The rule "Always allow" would save, when one fits. */
-  always?: { command?: string; service?: string; mcp?: boolean }
+  always?: { command?: string; service?: string; domain?: string; mcp?: boolean }
   /** An MCP tool's call: the server, the tool, and where it acts (a host, or a computer). */
   mcp?: { server: string; tool: string; where: string; local?: boolean }
   /** A Machine run's ask: the Machine. Such requests wait until answered (expiresAt is far off). */

@@ -839,7 +839,7 @@ export class TelegramBots {
     }
   }
 
-  private async ask(e: TelegramEntry, run: string, place: Place, ev: { id: string; tool: string; arguments: string; machine?: string; always?: { command?: string; service?: string } }) {
+  private async ask(e: TelegramEntry, run: string, place: Place, ev: { id: string; tool: string; arguments: string; machine?: string; always?: { command?: string; service?: string; domain?: string } }) {
     const id = crypto.randomBytes(6).toString('base64url')
     const intention = callIntention(ev.arguments)
     const detail = callDetail(ev.tool, ev.arguments)
@@ -849,7 +849,7 @@ export class TelegramBots {
     const row = [
       { text: 'Allow', callback_data: `l:${id}:y` },
       // Saves a rule (see the agent's settings page), so it says exactly what it will allow.
-      ...(ev.always && (ev.machine || ev.always.service) ? [{ text: alwaysLabel(ev.tool, ev.machine, ev.always.command, ev.always.service), callback_data: `l:${id}:a` }] : []),
+      ...(ev.always && (ev.machine || ev.always.service || ev.always.domain) ? [{ text: alwaysLabel(ev.tool, ev.machine, ev.always.command, ev.always.service ?? ev.always.domain), callback_data: `l:${id}:a` }] : []),
       { text: 'Deny', callback_data: `l:${id}:n` },
     ]
     const m = await this.api(this.tokenOf(e), 'sendMessage', { chat_id: place.chat, ...(place.topic ? { message_thread_id: place.topic } : {}), text: html, parse_mode: 'HTML', reply_markup: { inline_keyboard: row.length > 2 ? [[row[0], row[2]], [row[1]]] : [row] } })

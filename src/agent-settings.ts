@@ -62,6 +62,8 @@ export interface SettingsView {
   writeRules: PolicyRule[]
   /** The authenticated-service rules in its policy (see isServiceRule), in order. */
   serviceRules?: PolicyRule[]
+  /** Sites web_fetch opens without asking (src/fetch-domains.ts), newest first. */
+  fetchDomains?: string[]
   /** How many task threads it has: tasks' and one-off ones, which thread lists leave out. */
   taskThreads?: number
   /** Threads the owner archived, newest first: restored or deleted from the Threads tab. */
@@ -124,7 +126,7 @@ export const SETTINGS_TABS = [
   { id: 'threads', label: 'Threads', sections: ['archived', 'long-threads', 'jobs', 'tasks'] },
   { id: 'computers', label: 'Computers', sections: ['computers', 'rules'] },
   { id: 'tools', label: 'Tools', sections: ['mcp', 'mcp-local'] },
-  { id: 'permissions', label: 'Permissions', sections: ['approval', 'services', 'writes', 'scripts'] },
+  { id: 'permissions', label: 'Permissions', sections: ['approval', 'sites', 'services', 'writes', 'scripts'] },
   { id: 'advanced', label: 'Advanced', sections: ['errors', 'about', 'delete'] },
 ] as const
 
@@ -434,6 +436,24 @@ export function agentSettingsPage(v: SettingsView): Page {
     ) +
     `</section>`
 
+  // ---- sites web_fetch reads without asking (src/fetch-domains.ts)
+  const sites = v.fetchDomains ?? []
+  const sitesCard =
+    `<section class="card" id="sites"><h2>Sites ${esc(shown)} reads without asking</h2>` +
+    `<p class="muted">Any other site asks you first, unless the link came from you or a search.</p>` +
+    (sites.length
+      ? `<ul class="rows">` +
+        sites.map((d) => `<li><span class="what"><code>${esc(d)}</code></span>` + form('site-remove', hidden('domain', d) + `<button class="k-quiet">Remove</button>`) + `</li>`).join('') +
+        `</ul>`
+      : `<p class="muted">None yet.</p>`) +
+    form(
+      'site-add',
+      `<div class="num"><label for="site-host">Site</label><input id="site-host" name="domain" placeholder="github.com" spellcheck="false" autocapitalize="off" required>` +
+        `<small>A host like <code>github.com</code>, or <code>*.example.com</code> for its subdomains.</small></div>` +
+        `<div class="field"><button class="small">Allow site</button></div>`,
+    ) +
+    `</section>`
+
   // ---- authenticated services (ai.languid.xrpc.call)
   const serviceRules = v.serviceRules ?? []
   const serviceList = serviceRules.length
@@ -698,6 +718,7 @@ export function agentSettingsPage(v: SettingsView): Page {
     mcp: mcpCard,
     'mcp-local': mcpLocalCard,
     approval: approvalCard,
+    sites: sitesCard,
     services: servicesCard,
     writes: writesCard,
     scripts: policyCard,

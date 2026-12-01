@@ -2772,7 +2772,7 @@ export const FIRST_JOBS = {
     title: 'Watch a project for me',
     line: 'A short note each morning on what changed.',
     icon: '<path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.5"/>',
-    prompt: "Keep an eye on a project for me. Ask me which project, like a GitHub repo, a changelog or a status page, then set up a Machine that reads it each morning and sends me a short note on new releases, issues or changes worth knowing about. Read it once now so I can see what the note will look like.",
+    prompt: "Keep an eye on a project for me. Ask me which project, like a GitHub repo, a changelog or a status page, then set up a Machine that reads it each morning and sends me a short note on new releases, issues or changes worth knowing about. Read it once now so I can see what the note will look like. Tell me the first morning run asks me once in my Inbox, where Always allow lets every later run read that site without asking.",
   },
   // For someone just looking around: no schedule to set up, just a first conversation.
   hello: {
@@ -3503,7 +3503,7 @@ export interface ChatView {
   /** Tasks started in this thread whose results haven't come back yet: the page waits for them. */
   tasks?: number
   /** A run still going on this thread: render its calls and approvals, then poll from `since`. */
-  run?: { id: string; since: number; calls?: ChatCall[]; approvals: { id: string; tool: string; arguments: string; computer?: string; always?: { command?: string; service?: string; mcp?: boolean }; mcp?: { server: string; tool: string; where: string; local?: boolean } }[] }
+  run?: { id: string; since: number; calls?: ChatCall[]; approvals: { id: string; tool: string; arguments: string; computer?: string; always?: { command?: string; service?: string; domain?: string; mcp?: boolean }; mcp?: { server: string; tool: string; where: string; local?: boolean } }[] }
   /** Another run of this agent's, on another thread. */
   budget?: { budgetUsd: number; spentUsd: number }
   /** How Machine cards and lines show times, models and cost (src/machine-card.ts). */
@@ -3817,12 +3817,13 @@ function repeatHtml(run: ChatCall[]): string {
 /** The question about one call: the agent's intention in its own words, where it runs, and the exact command. chat.js renders the same markup. */
 /** "Always allow": this call, and from now on the rule it offers (a bash command, tool on a computer, or ATProto service). */
 const serviceDisplay = (s: string) => (s === 'pds' ? 'your agent’s own account' : s.startsWith('did:web:') ? s.slice('did:web:'.length) : s)
-const alwaysButton = (agent: string, tool: string, computer: string | undefined, always: { command?: string; service?: string; mcp?: boolean }) => {
+const alwaysButton = (agent: string, tool: string, computer: string | undefined, always: { command?: string; service?: string; domain?: string; mcp?: boolean }) => {
   if (always.mcp) return `<button type="button" data-approve="always" title="${esc(`Allow, and from now on let ${agent} run ${tool} without asking`)}">Always allow</button>`
   if (always.service) {
     const label = serviceDisplay(always.service)
     return `<button type="button" data-approve="always" title="${esc(`Allow, and from now on let ${agent} make authenticated XRPC calls to ${label} without asking`)}">Always allow <code>${esc(label)}</code></button>`
   }
+  if (always.domain) return `<button type="button" data-approve="always" title="${esc(`Allow, and from now on let ${agent} read ${always.domain} without asking`)}">Always allow <code>${esc(always.domain)}</code></button>`
   const command = always.command
   return `<button type="button" data-approve="always" title="${esc(`Allow, and from now on let ${agent} run ${command ? `“${command}”` : tool} on ${computer} without asking`)}">${command ? `Always allow <code>${esc(command)}</code>` : 'Always allow'}</button>`
 }
@@ -3835,7 +3836,7 @@ export const mcpSub = (m: { server: string; tool: string; where: string; local?:
 const allowAllButton = (tool: string) =>
   tool === 'feedback_share' || CHANGE_CARD_TOOLS.has(tool) ? '' : `<button type="button" data-approve="all" title="Allow this and every other call for the rest of this run, and set Permissions to Allow all">Allow all</button>`
 
-export function approvalHtml(run: string, agent: string, a: { id: string; tool: string; arguments: string; computer?: string; always?: { command?: string; service?: string; mcp?: boolean }; mcp?: { server: string; tool: string; where: string; local?: boolean } }, machine?: MachineCardContext, base?: string): string {
+export function approvalHtml(run: string, agent: string, a: { id: string; tool: string; arguments: string; computer?: string; always?: { command?: string; service?: string; domain?: string; mcp?: boolean }; mcp?: { server: string; tool: string; where: string; local?: boolean } }, machine?: MachineCardContext, base?: string): string {
   // An agent's Machine create or update is a Machine card (src/machine-card.ts).
   const card = machine && machineCardHtml(run, a, machine)
   if (card) return card
@@ -3849,7 +3850,7 @@ export function approvalHtml(run: string, agent: string, a: { id: string; tool: 
     `<p class="sub">${a.mcp ? mcpSub(a.mcp) : `${esc(TOOL_LABEL[a.tool] ?? a.tool)}${a.computer ? ` on ${esc(a.computer)}` : ''}`}</p>` +
     argsHtml(a.tool, a.arguments) +
     `<div class="buttons"><button type="button" class="yes" data-approve="yes">Allow</button>` +
-    (a.always && (a.computer || a.always.service || a.always.mcp) ? alwaysButton(agent, a.tool, a.computer, a.always) : '') +
+    (a.always && (a.computer || a.always.service || a.always.domain || a.always.mcp) ? alwaysButton(agent, a.tool, a.computer, a.always) : '') +
     allowAllButton(a.tool) +
     `<button type="button" data-approve="no">Deny</button></div></div>`
   )
@@ -5557,10 +5558,14 @@ export const CHAT_JS = String.raw`(() => {
     no.dataset.approve = 'no'
     buttons.append(yes)
     // As alwaysButton in web.ts.
-    if (e.always && (e.computer || e.always.service || e.always.mcp)) {
+    if (e.always && (e.computer || e.always.service || e.always.domain || e.always.mcp)) {
       const always = el('button', null, 'Always allow')
       if (e.always.mcp) {
         always.title = 'Allow, and from now on let ' + agentName + ' run ' + e.tool + ' without asking'
+      } else if (e.always.domain) {
+        always.textContent = 'Always allow '
+        always.appendChild(el('code', null, e.always.domain))
+        always.title = 'Allow, and from now on let ' + agentName + ' read ' + e.always.domain + ' without asking'
       } else if (e.always.service) {
         const label = e.always.service === 'pds' ? 'your agent’s own account' : e.always.service.startsWith('did:web:') ? e.always.service.slice(8) : e.always.service
         always.textContent = 'Always allow '

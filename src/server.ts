@@ -16,6 +16,9 @@
 //     compare-and-swap, so a single writer is what keeps block edits from
 //     overwriting each other.
 
+import { hostAllowed, hostOf, normalizeDomain, withDomain } from './fetch-domains.ts'
+/** The web fetch method: its Always allow saves the site. */
+const WEB_FETCH_METHOD = 'ai.languid.web.fetch'
 import crypto from 'node:crypto'
 import http from 'node:http'
 import path from 'node:path'
@@ -415,6 +418,8 @@ const APPROVAL_MODES: readonly string[] = ['deny', 'allow', 'ask', 'auto']
 export interface AlwaysRule {
   command?: string
   service?: string
+  /** A web fetch: Always for that site (the agent's fetchDomains, src/fetch-domains.ts). */
+  domain?: string
   /** An MCP tool: Always for that one tool. */
   mcp?: boolean
 }
@@ -427,6 +432,14 @@ export function alwaysRuleFor(tool: string, argumentsJson: string, computer?: st
     try {
       const parsed = JSON.parse(argumentsJson)
       return { service: parseServiceTarget(parsed?.service).canonical }
+    } catch {
+      return undefined
+    }
+  }
+  if (tool === WEB_FETCH_METHOD) {
+    try {
+      const domain = normalizeDomain(hostOf(String(JSON.parse(argumentsJson)?.url ?? '')))
+      return domain ? { domain } : undefined
     } catch {
       return undefined
     }
@@ -1965,13 +1978,15 @@ export function createService(opts: ServeOptions) {
       const machineUri = o.machine?.record?.uri
       const same = (r: SpaceRecord<ApprovalRequest>) =>
         r.value.machine?.uri === machineUri && (r.value.method ?? r.value.tool) === call.tool &&
-        (always?.service ? r.value.always?.service === always.service : r.value.arguments === call.argumentsJson)
+        (always?.service ? r.value.always?.service === always.service : always?.domain ? r.value.always?.domain === always.domain : r.value.arguments === call.argumentsJson)
       const open = machineUri ? h.approvalRequests().find((r) => same(r) && h.requestOpen(r)) : undefined
       if (!open) {
         await writeRequest(h, call, always, approvalExpiry(), o.machine?.record).catch((e: unknown) => log(`run ${run.id}: approval request for ${call.callId} not written: ${e instanceof Error ? e.message : String(e)}`))
         tally.note('asked', call.tool)
       }
-      const service = always?.service ? ` Always allow there saves ${always.service.replace(/^did:web:/, '')}, and later runs make this call without asking.` : ''
+      const service = always?.service
+        ? ` Always allow there saves ${always.service.replace(/^did:web:/, '')}, and later runs make this call without asking.`
+        : always?.domain ? ` Always allow there saves ${always.domain}, and later runs read it without asking.` : ''
       return `${open ? 'your owner was already asked' : 'your owner was asked'} in their Inbox, and a Machine run can't wait inside a script, so this call didn't run.${service} Don't retry it in this run.`
     }
     const ask = (call: { callId: string; tool: string; argumentsJson: string; assignedComputer?: string }, signal?: AbortSignal) =>
@@ -2501,8 +2516,10 @@ export function createService(opts: ServeOptions) {
     log(`${h.entry.name}: ${approved ? 'approved' : 'denied'} ${req.uri} by a record written outside Languid (${by.via})`)
     if (req.value.elicitation) return mcpTaskWatch.wake(h.entry.name)
     const service = always ? req.value.always?.service : undefined
+    const domain = always ? req.value.always?.domain : undefined
     if (req.value.machine && !approvalWaiters.run(req.uri)) {
       if (service) await allowService(h, service)
+      if (domain) await allowDomain(h, domain)
       wakeupRetry.delete(h.entry.name)
       setTimeout(() => void tickWakeups(), 0).unref?.()
       return
@@ -2510,13 +2527,14 @@ export function createService(opts: ServeOptions) {
     const externalWake = approvalWaiters.stream(req.uri)
     if (externalWake) {
       if (service) await allowService(h, service)
+      if (domain) await allowDomain(h, domain)
       return externalWake(approved)
     }
     const waiter = approvalWaiters.run(req.uri)
     const r = waiter && runs.get(waiter.run)
     const wake = waiter && runs.controls(waiter.run)?.approvals.get(waiter.callId)
     if (!waiter || !r || !wake) return
-    if (always && req.value.always && (req.value.computer || req.value.always.service || req.value.always.mcp)) {
+    if (always && req.value.always && (req.value.computer || req.value.always.service || req.value.always.domain || req.value.always.mcp)) {
       await saveAlways(h, r, waiter.callId, by)
       return
     }
@@ -2588,16 +2606,19 @@ export function createService(opts: ServeOptions) {
     if (req.value.machine && !approvalWaiters.run(requestUri)) {
       // "Always allow" on a script's call to a service also saves the service for later runs.
       const service = o.always ? req.value.always?.service : undefined
+      // "Always allow <site>" on a fetch: the owner's own answer adds the site to the agent's list.
+      const domain = o.always ? req.value.always?.domain : undefined
       if (o.always && !approved) throw invalid('always goes with approved: true')
-      if (o.always && !service) throw invalid("there's no rule to save for this call")
+      if (o.always && !service && !domain) throw invalid("there's no rule to save for this call")
       await answering.during(requestUri, async () => {
         if (service) await allowService(h, service)
-        await writeAnswer(h, req, { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved, ...(service ? { always: true } : {}), by: o.by, via: o.via, createdAt: now() })
+        if (domain) await allowDomain(h, domain)
+        await writeAnswer(h, req, { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved, ...(service || domain ? { always: true } : {}), by: o.by, via: o.via, createdAt: now() })
       })
-      if (service) {
+      if (service || domain) {
         wakeupRetry.delete(h.entry.name)
         setTimeout(() => void tickWakeups(), 0).unref?.()
-        return { rule: { tool: req.value.method ?? req.value.tool, service } }
+        return { rule: { tool: req.value.method ?? req.value.tool, ...(service ? { service } : {}), ...(domain ? { domain } : {}) } }
       }
       wakeupRetry.delete(h.entry.name)
       setTimeout(() => void tickWakeups(), 0).unref?.()
@@ -2606,13 +2627,19 @@ export function createService(opts: ServeOptions) {
     const externalWake = approvalWaiters.stream(requestUri)
     if (externalWake) {
       if (o.always && !approved) throw invalid('always goes with approved: true')
-      if (o.always && !req.value.always?.service) throw invalid("there's no rule to save for this call")
+      if (o.always && !req.value.always?.service && !req.value.always?.domain) throw invalid("there's no rule to save for this call")
       await answering.during(requestUri, () => writeAnswer(h, req, { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved, ...(o.always ? { always: true } : {}), by: o.by, via: o.via, createdAt: now() }))
       if (o.always && req.value.always?.service) {
         const service = req.value.always.service
         await allowService(h, service)
         externalWake(approved)
         return { rule: { tool: req.value.method ?? req.value.tool, service } }
+      }
+      if (o.always && req.value.always?.domain) {
+        const domain = req.value.always.domain
+        await allowDomain(h, domain)
+        externalWake(approved)
+        return { rule: { tool: req.value.method ?? req.value.tool, domain } }
       }
       externalWake(approved)
       return {}
@@ -2622,7 +2649,7 @@ export function createService(opts: ServeOptions) {
     const wake = waiter && runs.controls(waiter.run)?.approvals.get(waiter.callId)
     if (!waiter || !r || !wake) throw notWaiting('nothing waits on it any more (its run ended, or a restart stopped the script that asked)')
     if (o.always && !approved) throw invalid('always goes with approved: true')
-    if (o.always && !(req.value.always && (req.value.computer || req.value.always.service || req.value.always.mcp))) throw invalid("there's no rule to save for this call")
+    if (o.always && !(req.value.always && (req.value.computer || req.value.always.service || req.value.always.domain || req.value.always.mcp))) throw invalid("there's no rule to save for this call")
     await answering.during(requestUri, () => writeAnswer(h, req, { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved, ...(o.always ? { always: true } : {}), by: o.by, via: o.via, createdAt: now() }))
     if (o.always) return { rule: await saveAlways(h, r, waiter.callId, o) }
     if (approved && o.edits) h.approvalEdits.set(waiter.callId, o.edits)
@@ -2859,6 +2886,14 @@ export function createService(opts: ServeOptions) {
   }
 
   /** Approve an ATProto service in the agent's policy so future GET and POST calls to it run without asking. */
+  /** Add a site to the agent's fetchDomains: only ever from its owner's own answer or Settings, never from Auto. */
+  async function allowDomain(h: Harness, domain: string) {
+    await withLock(h.entry.name, async () => {
+      const next = withDomain(h.fetchDomains(), domain, true)
+      if (JSON.stringify(next) !== JSON.stringify(h.fetchDomains())) await h.updateConfig({ fetchDomains: next })
+    })
+  }
+
   async function allowService(h: Harness, service: string) {
     const rule = serviceRule(service, 'allow')
     await withLock(h.entry.name, async () => {
@@ -2876,10 +2911,33 @@ export function createService(opts: ServeOptions) {
    * Save the rule an approval's "Always allow" offers, then allow that call and every other call in
    * the run waiting on something the rules now allow. Returns the rule saved.
    */
-  async function saveAlways(h: Harness, r: Run, id: string, by: { by: string; via: string }): Promise<{ computer?: string; tool: string; command?: string; service?: string; mcp?: boolean }> {
+  async function saveAlways(h: Harness, r: Run, id: string, by: { by: string; via: string }): Promise<{ computer?: string; tool: string; command?: string; service?: string; domain?: string; mcp?: boolean }> {
     const asked = r.events.find((e) => e.type === 'approval' && e.id === id) as Extract<RunEvent, { type: 'approval' }> | undefined
-    if (!asked?.always || (!asked.computer && !asked.always.service && !asked.always.mcp)) throw invalid("there's no rule to save for this call")
+    if (!asked?.always || (!asked.computer && !asked.always.service && !asked.always.domain && !asked.always.mcp)) throw invalid("there's no rule to save for this call")
     const waiting = runs.controls(r.id)?.approvals
+    if (asked.always.domain) {
+      // The site goes on the agent's list; this fetch runs, and so does every other in the run waiting on that site.
+      const domain = asked.always.domain
+      await allowDomain(h, domain)
+      const reason = `from now on, ${domain} opens without asking`
+      waiting?.get(id)?.(true, reason)
+      for (const e of [...r.events]) {
+        if (e.type !== 'approval' || e.id === id || !waiting?.has(e.id) || e.tool !== WEB_FETCH_METHOD) continue
+        let host: string | undefined
+        try {
+          host = hostOf(String(JSON.parse(e.arguments)?.url ?? ''))
+        } catch {
+          host = undefined
+        }
+        if (!hostAllowed(host, h.fetchDomains())) continue
+        const req = e.request ? h.approvalRequest(e.request.slice(e.request.lastIndexOf('/') + 1)) : undefined
+        if (req && h.requestOpen(req) && !answering.has(req.uri)) {
+          await writeAnswer(h, req, { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved: true, by: by.by, via: by.via, createdAt: now() }).catch((err: unknown) => log(`approval for ${req.uri} not written: ${err instanceof Error ? err.message : String(err)}`))
+        }
+        waiting.get(e.id)?.(true, reason)
+      }
+      return { tool: asked.tool, domain }
+    }
     if (asked.always.mcp) {
       // Always for this one MCP tool, saved in the agent's signed record. The call runs either way: the owner said yes.
       const saved = await (h.mcp?.allowAlways(asked.tool) ?? Promise.resolve(false)).catch((e: any) => (log(`${h.entry.name}: MCP mode not saved: ${e?.message ?? e}`), false))
@@ -6548,7 +6606,7 @@ export function createService(opts: ServeOptions) {
           const { id, approved, always, edits, notNow } = await readJson(req, MAX_BODY.register)
           const { rule } = await answerCall(await store(name, caller.did), r, id, approved === true, always === true, { by: caller.did, via: 'web' }, { edits, notNow: notNow === true })
           if (rule) {
-            log(`chat: ${who.handle} always allowed ${rule.service ? serviceLabel(rule.service) : `${rule.command ? `\`${rule.command}\`` : rule.tool} on ${rule.computer}`} for ${name} (run ${r.id})`)
+            log(`chat: ${who.handle} always allowed ${rule.service ? serviceLabel(rule.service) : rule.domain ? rule.domain : `${rule.command ? `\`${rule.command}\`` : rule.tool} on ${rule.computer}`} for ${name} (run ${r.id})`)
             return send(200, { rule })
           }
           log(`chat: ${who.handle} ${approved === true ? 'approved' : 'denied'} ${id} in run ${r.id}`)
@@ -6760,7 +6818,7 @@ export function createService(opts: ServeOptions) {
       if (!r || !runs.controls(run)?.approvals.has(callId)) return false
       try {
         const { rule } = await answerCall(await store(r.agent, r.owner), r, callId, approved, !!always && approved, { by: r.owner, via: 'discord' })
-        if (rule) log(`discord: always allowed ${rule.service ? serviceLabel(rule.service) : `${rule.command ? `\`${rule.command}\`` : rule.tool} on ${rule.computer}`} for ${r.agent} (run ${r.id})`)
+        if (rule) log(`discord: always allowed ${rule.service ? serviceLabel(rule.service) : rule.domain ? rule.domain : `${rule.command ? `\`${rule.command}\`` : rule.tool} on ${rule.computer}`} for ${r.agent} (run ${r.id})`)
         return true
       } catch (e: any) {
         if (e instanceof XrpcHttpError && e.status === 409) return false
@@ -6803,7 +6861,7 @@ export function createService(opts: ServeOptions) {
       if (!r || !runs.controls(run)?.approvals.has(callId)) return false
       try {
         const { rule } = await answerCall(await store(r.agent, r.owner), r, callId, approved, !!always && approved, { by: r.owner, via: 'telegram' })
-        if (rule) log(`telegram: always allowed ${rule.service ? serviceLabel(rule.service) : `${rule.command ? `\`${rule.command}\`` : rule.tool} on ${rule.computer}`} for ${r.agent} (run ${r.id})`)
+        if (rule) log(`telegram: always allowed ${rule.service ? serviceLabel(rule.service) : rule.domain ? rule.domain : `${rule.command ? `\`${rule.command}\`` : rule.tool} on ${rule.computer}`} for ${r.agent} (run ${r.id})`)
         return true
       } catch (e: any) {
         if (e instanceof XrpcHttpError && e.status === 409) return false
@@ -7276,6 +7334,22 @@ export function createService(opts: ServeOptions) {
           log(`${who.handle} set ${name}'s script policy (${policy.rules.length} rules) from settings`)
           return back({ text: same ? 'Script permissions saved: they match the default.' : `Script permissions saved: ${policy.rules.length} rules.` }, 'scripts')
         }
+        if (action === 'site-add' || action === 'site-remove') {
+          // The agent's sites web_fetch opens without asking: the owner's own list, from Settings.
+          const domain = normalizeDomain(form.get('domain'))
+          if (!domain) return back({ text: 'Not saved: type a site, like github.com or *.example.com.', error: true }, 'sites')
+          const add = action === 'site-add'
+          try {
+            await withLock(h.entry.name, async () => {
+              const next = withDomain(h.fetchDomains(), domain, add)
+              await h.updateConfig({ fetchDomains: next.length ? next : undefined })
+            })
+          } catch (e: unknown) {
+            return back({ text: `Not saved: ${(e instanceof Error ? e.message : String(e)).replace(/^./, (c) => c.toLowerCase())}.`, error: true }, 'sites')
+          }
+          log(`${who.handle} ${add ? 'allowed' : 'removed'} ${domain} for ${name}'s web fetches from settings`)
+          return back({ text: add ? `Saved. ${name} reads ${domain} without asking.` : `Removed: ${domain} asks you first again.` }, 'sites')
+        }
         if (action === 'service-add' || action === 'service-remove') {
           const sameRule = (r: object, json: string | null) => {
             try {
@@ -7577,6 +7651,7 @@ export function createService(opts: ServeOptions) {
         defaultPolicy: JSON.stringify(DEFAULT_POLICY, null, 2),
         writeRules: h.policy().rules.filter(isWriteRule),
         serviceRules: h.policy().rules.filter(isServiceRule),
+        fetchDomains: h.fetchDomains(),
         taskThreads: h.taskThreads().length,
         archivedThreads: h.threadList({ archived: true }).filter((t) => t.archived).map((t) => ({ rkey: t.rkey, name: t.name, updatedAt: t.updatedAt, archivedAt: t.archivedAt ?? t.updatedAt })),
         ...(url.searchParams.get('tab') === 'tools' ? { mcp: await mcpView(h, who.did, computers) } : {}),

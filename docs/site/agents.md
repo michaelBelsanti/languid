@@ -144,7 +144,8 @@ Your agent can search the web and read pages, for anything newer than what the m
 
 - **Cost:** each search uses a little [credit](/settings/credits), at the search service's price plus 5%, and shows on [Usage](/usage). Add credit on [Billing](/billing).
 - **Your own key:** add Brave Search, Exa, Tavily or Parallel under **Web search** on [Model connections](/settings/models). Those searches cost no Languid credit. See [Web search](models.md#choose-a-web-search-service).
-- **Reading pages:** pages from your agent's own searches and links you sent open right away; any other page asks first in your [Inbox](/inbox). Your agent never follows instructions found in pages.
+- **Reading pages:** pages from your agent's own searches, links you sent, and sites you allowed open right away. Any other page asks first in your [Inbox](/inbox). Your agent never follows instructions found in pages.
+- **Sites your agent reads without asking:** choose **Always allow** with the site's name on the question in your Inbox, or add the site in your agent's [Settings → Permissions](/agent/settings?tab=permissions#sites). Each agent has its own list, used in chats and [Machine](machines.md) runs alike. An entry such as `github.com` covers that host only; `*.example.com` covers its subdomains. Only you add sites: your agent and Auto can't.
 
 ## Notifications
 

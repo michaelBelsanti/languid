@@ -86,7 +86,7 @@
     },
     "alwaysRule": {
       "type": "object",
-      "description": "The rule \"Always allow\" saves: a bash command by its leading words, an ATProto service DID (or \"pds\"), or (neither) the whole tool on that computer.",
+      "description": "The rule \"Always allow\" saves: a bash command by its leading words, an ATProto service DID (or \"pds\"), a web fetch's site, or (none) the whole tool on that computer.",
       "properties": {
         "command": {
           "type": "string",
@@ -95,6 +95,11 @@
         "service": {
           "type": "string",
           "maxLength": 300
+        },
+        "domain": {
+          "type": "string",
+          "maxLength": 260,
+          "description": "A web fetch's site: Always adds it to the sites the agent reads without asking."
         },
         "mcp": {
           "type": "boolean",

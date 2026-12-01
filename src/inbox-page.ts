@@ -22,7 +22,7 @@ export interface PendingApproval {
   arguments: string
   computer?: string
   /** The rule "Always allow" would save, when one fits (e.g. approving an ATProto service once). */
-  always?: { command?: string; service?: string; mcp?: boolean }
+  always?: { command?: string; service?: string; domain?: string; mcp?: boolean }
   /** An MCP tool's call: its server, tool, and where it acts. */
   mcp?: { server: string; tool: string; where: string; local?: boolean }
   /** A Machine's ask: the Machine (its record key and name) whose run waits on it, with no time limit. */
@@ -152,7 +152,7 @@ export function approvalsList(items: PendingApproval[], o: { action: string; now
         `<div class="buttons">${form(a, 'allow', 'Apply change', 'yes')}${form(a, 'deny', 'Decline', 'no')}</div></div></li>`
       )
     }
-    const always = a.always?.service ? form(a, 'always', `Always allow <code>${esc(serviceDisplay(a.always.service))}</code>`) : a.always?.mcp ? form(a, 'always', 'Always allow') : ''
+    const always = a.always?.service ? form(a, 'always', `Always allow <code>${esc(serviceDisplay(a.always.service))}</code>`) : a.always?.domain ? form(a, 'always', `Always allow <code>${esc(a.always.domain)}</code>`) : a.always?.mcp ? form(a, 'always', 'Always allow') : ''
     return (
       `<li><div class="approval"><p class="need">${ICON_NEEDS_YOU}Needs you${many}</p>` +
       whereLine(where, a.createdAt) +

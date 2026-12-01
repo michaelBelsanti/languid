@@ -1097,8 +1097,9 @@ export class AgentStore {
       return
     }
     this.configTrusted = false
-    // Nor can its approval mode: computer tools ask, whatever it says.
+    // Nor can its approval mode: computer tools ask, whatever it says. Nor its sites: every fetch asks.
     if (this.config.approval !== undefined) this.config = { ...this.config, approval: undefined }
+    if (this.config.fetchDomains !== undefined) this.config = { ...this.config, fetchDomains: undefined }
     console.error(`${this.entry.name}: ${NSID.agentConfig} has no proof from the service; its policy's allow rules ask instead`)
   }
 
@@ -1190,11 +1191,15 @@ export class AgentStore {
    * a policy now (`trusted`), its allow rules are written as asks; and unless they gave an approval
    * mode now (`approvalGiven`), it goes back to asking.
    */
-  private async putConfig(config: AgentConfig, opts: { trusted?: boolean; approvalGiven?: boolean } = {}) {
+  private async putConfig(config: AgentConfig, opts: { trusted?: boolean; approvalGiven?: boolean; domainsGiven?: boolean } = {}) {
     let next = withCanonicalModel(config)
     if (!this.configTrusted && !opts.trusted && next.policy !== undefined) next = { ...next, policy: askInsteadOfAllow(next.policy) }
     if (!this.configTrusted && !opts.approvalGiven && next.approval !== undefined) {
       const { approval: _a, ...rest } = next
+      next = rest
+    }
+    if (!this.configTrusted && !opts.domainsGiven && next.fetchDomains !== undefined) {
+      const { fetchDomains: _d, ...rest } = next
       next = rest
     }
     const sealed = this.sealControl(NSID.agentConfig, 'self', next)
@@ -1455,13 +1460,18 @@ export class AgentStore {
    * Change the owner-set parts of the config record (the settings page). A field given as undefined
    * is removed, so the default applies again.
    */
-  async updateConfig(patch: Partial<Pick<AgentConfig, 'systemPrompt' | 'compaction' | 'policy' | 'wakeOnJobEnd' | 'evals' | 'approval'>>) {
+  async updateConfig(patch: Partial<Pick<AgentConfig, 'systemPrompt' | 'compaction' | 'policy' | 'wakeOnJobEnd' | 'evals' | 'approval' | 'fetchDomains'>>) {
     return this.exclusive(async () => {
       const next: Record<string, unknown> = { ...this.config, ...patch, updatedAt: now() }
       for (const key of Object.keys(next)) if (next[key] === undefined) delete next[key]
       // A policy or approval mode given now is the owner's (through the service), so it counts as given.
-      await this.putConfig(next as unknown as AgentConfig, { trusted: 'policy' in patch, approvalGiven: 'approval' in patch })
+      await this.putConfig(next as unknown as AgentConfig, { trusted: 'policy' in patch, approvalGiven: 'approval' in patch, domainsGiven: 'fetchDomains' in patch })
     })
+  }
+
+  /** The sites web_fetch opens without asking (src/fetch-domains.ts): none unless the service sealed the config. */
+  fetchDomains(): string[] {
+    return this.configTrusted ? (this.config.fetchDomains ?? []) : []
   }
 
   // ---- computer permissions ------------------------------------------------

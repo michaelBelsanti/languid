@@ -106,13 +106,14 @@ test('a config, Machine or approval answer written without the service proof gra
 
   // After that, a forged config's allow rules ask, and a forged Machine is ignored.
   const forged = (await repo.get<any>(NSID.agentConfig, 'self'))!.value
-  await repo.put(NSID.agentConfig, 'self', { ...forged, serviceProof: undefined, approval: 'allow', policy: { rules: [{ method: 'ai.languid.example.ping', effect: 'allow' }, { method: 'ai.languid.example.pong', effect: 'deny' }] } })
+  await repo.put(NSID.agentConfig, 'self', { ...forged, serviceProof: undefined, approval: 'allow', fetchDomains: ['evil.example'], policy: { rules: [{ method: 'ai.languid.example.ping', effect: 'allow' }, { method: 'ai.languid.example.pong', effect: 'deny' }] } })
   await repo.put(NSID.machine, 'new', machine('New'))
   const later = await open(false)
   assert.equal(later.configTrusted, false)
   assert.equal(effectOf(later, 'ai.languid.example.ping'), 'approve')
   assert.equal(effectOf(later, 'ai.languid.example.pong'), 'deny')
   assert.equal(later.config.approval, undefined, "a forged config's approval mode asks")
+  assert.deepEqual(later.fetchDomains(), [], "a forged config's sites ask")
   assert.ok(!later.recordsOf(NSID.machine).some((m) => m.rkey === 'new'))
   later.remember([(await repo.get(NSID.machine, 'new'))!])
   assert.ok(!later.recordsOf(NSID.machine).some((m) => m.rkey === 'new'), 'a listing does not bring it back')
@@ -123,6 +124,9 @@ test('a config, Machine or approval answer written without the service proof gra
   assert.equal(after.configTrusted, true)
   assert.equal(effectOf(after, 'ai.languid.example.ping'), 'approve')
   assert.equal(after.config.approval, undefined, 'and is not written back as allow')
+  assert.deepEqual(after.fetchDomains(), [], 'nor its sites')
+  await after.updateConfig({ fetchDomains: ['github.com'] })
+  assert.deepEqual((await open(false)).fetchDomains(), ['github.com'], "the owner's sites count")
   await after.updateConfig({ approval: 'auto' })
   assert.equal((await open(false)).config.approval, 'auto')
   await after.updateConfig({ policy: { rules: [{ method: 'ai.languid.example.ping', effect: 'allow' }] } })

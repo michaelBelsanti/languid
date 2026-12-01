@@ -330,4 +330,36 @@ test('a Memory reviews a settled conversation, parks on the owner, and goes on o
   assert.equal(results.length, 1, logs.join('\n'))
   assert.doesNotMatch(results[0], /approval|owner/)
   assert.equal((await client.listApprovals()).length, 0)
+
+  // A Machine reads a page on a site the owner never allowed (Watch a project for me): it asks once in the Inbox, with
+  // Always allow for the site; the owner's Always allow puts it on the agent's list, and later runs read it without asking.
+  const watch = async (name: string) => {
+    results.length = 0
+    faux.setResponses([
+      () => fauxAssistantMessage([fauxToolCall('web_fetch', { call_intention: 'Read the releases', url: 'https://releases.invalid/acme/widget' })], { stopReason: 'toolUse' }),
+      (context) => {
+        results.push(JSON.stringify(context.messages.at(-1)))
+        return fauxAssistantMessage([fauxText('Done.')])
+      },
+    ])
+    const m = (await client.createMachine({ name, goal: 'Read https://releases.invalid/acme/widget and tell me what is new.', trigger: { type: 'schedule', startsAt: new Date(Date.now() - 60_000).toISOString(), intervalSeconds: 3600 }, permissions: { rules: [{ method: 'ai.languid.web.fetch', effect: 'allow' }] } })).machine
+    await svc.tickWakeups()
+    for (let i = 0; i < 100 && !results.length; i++) await new Promise((r) => setTimeout(r, 50))
+    return m
+  }
+  await watch('Watch')
+  assert.equal(results.length, 1, logs.join('\n'))
+  assert.match(results[0], /your owner was asked in their Inbox/)
+  const [siteAsk] = await client.listApprovals()
+  assert.equal(siteAsk?.always?.domain, 'releases.invalid', logs.join('\n'))
+  const inbox3 = await (await fetch(`${url}/inbox`, { headers: { cookie: `languid_session=${ownerWeb}` } })).text()
+  assert.match(inbox3.slice(inbox3.indexOf(siteAsk.uri)), /Always allow <code>releases\.invalid<\/code>/)
+  await client.answerApproval(siteAsk.uri, true, { always: true, via: 'test' })
+  assert.equal((await client.listApprovals()).length, 0)
+  const settings = await (await fetch(`${url}/agents/${encodeURIComponent(h.entry.name)}/settings?tab=permissions`, { headers: { cookie: `languid_session=${ownerWeb}` } })).text()
+  assert.match(settings, /<code>releases\.invalid<\/code>/, "the site is on the agent's list in Settings")
+  await watch('Watch 2')
+  assert.equal(results.length, 1, logs.join('\n'))
+  assert.doesNotMatch(results[0], /your owner was asked|approval/)
+  assert.equal((await client.listApprovals()).length, 0)
 })
