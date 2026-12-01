@@ -11,12 +11,11 @@ RUN set -e; files=$(find / -xdev -path '*@atproto/pds/dist/api/com/atproto/space
       grep -q 'uri: space.uri' "$f" || { echo "listSpaces patch failed: $f" >&2; exit 1; }; \
     done
 COPY deploy/fly/pds-drop-alpha-spaces.mjs /app/pds-drop-alpha-spaces.mjs
-# Languid's look on the sign-in pages: append pds-theme.css to the UI's stylesheet and update its hash in
-# the bundle manifest (the page's CSP allows the stylesheet by that hash). Fails the build if the layout moved.
+# Languid's look on the sign-in pages: pds-theme.css in each page's inline style (pds-theme.mjs). Fails
+# the build if the provider's code moved.
 COPY deploy/fly/pds-theme.css /app/pds-theme.css
-RUN set -e; dir=$(dirname "$(find / -xdev -path '*oauth-provider-ui/dist/bundle-manifest.json' | head -1)"); \
-    test -d "$dir"; \
-    node -e 'const fs=require("fs"),c=require("crypto"),d=process.argv[1],m=JSON.parse(fs.readFileSync(d+"/bundle-manifest.json"));let n=0;for(const[f,a]of Object.entries(m)){if(a.mime!=="text/css")continue;fs.appendFileSync(d+"/"+f,"\n"+fs.readFileSync("/app/pds-theme.css","utf8"));a.sha256=c.createHash("sha256").update(fs.readFileSync(d+"/"+f)).digest("base64");n++}if(!n)throw new Error("no stylesheet in the manifest");fs.writeFileSync(d+"/bundle-manifest.json",JSON.stringify(m,null,2));console.log("themed",n,"stylesheet(s)")' "$dir"
+COPY deploy/fly/pds-theme.mjs /app/pds-theme.mjs
+RUN node /app/pds-theme.mjs
 # Refuse to start the beta on alpha data unless the move says so (it would half-migrate silently);
 # with PDS_DROP_ALPHA_SPACES=1, drop the alpha's spaces tables first (once).
 ENTRYPOINT ["/bin/sh", "-c", "mkdir -p /pds/blocks && node /app/pds-drop-alpha-spaces.mjs /pds && exec dumb-init -- \"$@\"", "--"]
