@@ -2,18 +2,31 @@
 
 The atproto Spaces API is still moving: the alpha renamed methods and fields between builds, and the beta (December 1) may change more. This page tracks the build we pin, every difference from upstream we work around, and what to re-check on each upgrade (Cameron, 2026-11-26: "Make sure to keep track of that"). Update it in the same commit as any PDS image bump or Spaces workaround.
 
-## Pinned build
+## Pinned builds
 
-- **Image:** `ghcr.io/bluesky-social/atproto@sha256:1b3113b40eac2581b8f928bcec8840c8a0912c3a3d90bf3b965a775f8a97067a`, the spaces-alpha release of 2026-11-12. Dev (`dev/compose.yaml`) and hosted (`deploy/fly/pds.Dockerfile`) pin the same digest. Upgrade steps are in [../hosting.md](../hosting.md#upgrading-the-pds-image).
-- **Methods we call:** `com.atproto.space.{applyWrites, clearRecords, createRecord, createSpace, deleteRecord, deleteSpace, getBlob, getLatestCommit, getRecord, getSpace, listRecords, listRepoOps, putRecord}` and `com.atproto.memberspace.{listMembers, putMembers, removeMembers}`. `com.atproto.memberspace.policy` is a record type (the `policy` on `createSpace`), not a method.
-- **Check:** `test/spaces-compat.test.ts` scans `src/` for every quoted Spaces method and asks the dev PDS for each one. It fails if the pinned PDS lacks a method the code calls. It runs in `just check`, so a PDS bump that drops or renames a method fails there before it ships.
+- **Dev:** the Spaces beta, `ghcr.io/bluesky-social/pds@sha256:56a265473c54e76aa69902f73a6ec6eb44d90b49a40526a725bcf69ec3e22f93` (tag `0.4.600`, `@atproto/pds` 0.6.0, atproto PR #6031, 2026-11-30) in `dev/compose.yaml`.
+- **Hosted (pds.languid.ai):** still the spaces-alpha image `ghcr.io/bluesky-social/atproto@sha256:1b3113b40eac2581b8f928bcec8840c8a0912c3a3d90bf3b965a775f8a97067a` (revision `b27a037c`, 2026-11-12) in `deploy/fly/pds.Dockerfile`, until its migration (below). The host speaks both: it asks its PDS at start (`detectSpaceUriForm`, `src/space-uri.ts`).
+- **Methods we call:** `com.atproto.space.{applyWrites, clearRecords, createRecord, createSpace, deleteRecord, deleteSpace, getBlob, getLatestCommit, getRecord, getSpace, listRecords, listRepoOps, putRecord}` and `com.atproto.memberspace.{listMembers, putMembers, removeMembers}`. `com.atproto.memberspace.policy` is a record type (the `policy` on `createSpace`), not a method. All exist on the beta with the same params.
+- **Check:** `test/spaces-compat.test.ts` scans `src/` for every quoted Spaces method and asks the dev PDS for each one. `test/cross-pds.test.ts` runs an owner and an agent on two PDSes when `LANGUID_PDS2` is set (upstream's `start:multi-pds` fixture; see [runbook.md](runbook.md)).
+
+## Alpha to beta (verified 2026-12-01 from source, alpha `b27a037c` against beta `fd0f815a`)
+
+- **No in-place upgrade.** The beta squashed the alpha's migrations and reused their numbers (account DB `008`-`010`, actor store `002`). On alpha data the beta starts, treats them as done and never creates its own tables (`no such table: spaces_migration_state`). Accounts, passwords, DIDs, public repos, blobs and OAuth state are in tables both share; only space data must be moved. The alpha's own migration index said released DBs were incompatible.
+- **URIs:** the beta parses only `at:space/<did>/<type>/<skey>[/<author>/<collection>/<rkey>]`; `space-ref` params refuse the alpha form.
+- **App passwords:** every space and memberspace method requires a full session (`ACCESS_FULL`): `400 InvalidToken Bad token scope` for an app password. OAuth sessions are unaffected. `languid init --existing` takes the account's password.
+- **Scopes:** the grammar is unchanged and `authority=` stayed (the `spaceDid` rename didn't land). A bare `space:<type>` grant comes back expanded with `collection=` for every collection the type declares, at issue and at every refresh; `grantsSelfAgent` reads that.
+- **Repos per PDS:** each member's repo of a space is on its own PDS; the authority's PDS is the space host. The service reads each repo with its author's own session, so an owner on another PDS needs no space credential (`test/cross-pds.test.ts`). The credential flow (`getDelegationToken` → `authorizeSpaceSync` → signed, MAC-verified reads) works across PDSes through `@atproto/lex-space` 0.1.0's `SpaceReader`; it needs a `read` grant, which `OAUTH_SCOPE` doesn't ask for.
+- **KEM keys:** every account gets `#atproto_kem` in its DID doc; the PDS's sweep publishes them for accounts whose rotation key it holds. `com.atproto.server.reserveKemKey` exists only from the beta on (how the host detects it).
+- **Rate limits:** space writes have their own `space-write-hour` (5,000 points) and `-day` (35,000).
+- Still no `swapRecord`/`swapCommit`. Space type lexicons unchanged. `listSpaces` rows are `space` plus `repoRev`, `data`, `spaceRev`.
+- Bluesky's own PDSes (2026-12-01) run a build without Spaces that only publishes KEM keys; they don't serve the beta yet.
 
 ## Renames and workarounds we carry
 
 | What | Upstream | What we do | Where | Remove when |
 | --- | --- | --- | --- | --- |
 | `listSpaces` row field | 2026-11-12 alpha renamed `spaceView.uri` to `space` | Patch the hosted PDS to send both `space` and `uri`, because PDSls still reads `uri`. The image build fails if the patch target moves. | `deploy/fly/pds.Dockerfile` | PDSls reads `space` |
-| Space URI syntax | Alpha: `at://<did>/space/<type>/<skey>`. Expected for beta: `at:space/<did>/<type>/<skey>` | We write the alpha form (`SPACE_URI_FORM = 'alpha'`) and read both. Refs are built and taken apart only in `src/space-uri.ts`, `agentSpaceRef`, `spaceAuthorityDid` and `SpaceRepo`. | `src/space-uri.ts` | Flip to `'new'` once the pinned PDS speaks `at:space/` |
+| Space URI syntax | Alpha: `at://<did>/space/<type>/<skey>`. Beta: `at:space/<did>/<type>/<skey>` | The host writes its PDS's form (`spaceUriForm()`, detected at start) and reads both; calls send `space` in the current form (`spaceArgsInForm`). Refs are built only by `formatSpaceUri`. | `src/space-uri.ts` | Drop the alpha form once pds.languid.ai is on the beta |
 | No compare-and-swap on space writes | Alpha has no `swapRecord` on `putRecord` and no `swapCommit` on `applyWrites` | Serialize writes per (space, repo) in the harness. | `src/atproto/space.ts`, `src/harness.ts` | Upstream adds swaps; keep serializing anyway until tested |
 | `listSpaces` coverage | Lists only spaces the account is authority of or has written to | Don't rely on it to find an agent's space; the service keeps the ref in state. | `src/manager.ts` | Not a bug, a property to keep in mind |
 | Space type lexicons | The authorization server resolves `ai.languid.space.agent` and `ai.languid.space.owner` to show the `space:` consent screen | The service republishes both at start (`languid admin publish-lexicon` by hand). Without them, sign-in fails. | `src/records.ts` | Permanent |
@@ -59,6 +72,7 @@ Bluesky's [Nov 13 post](https://atproto.com/blog/getting-ready-for-the-spaces-pu
 
 Add a line per change, newest first.
 
+- 2026-12-01: dev stack on the beta (PDS 0.4.600); the host detects the URI form; cross-PDS and self-agent flows tested on `start:multi-pds`; existing owners use the account password.
 - 2026-11-27: compared with the atproto.how Spaces field guide; added the field guide check and checklist items 9–10.
 - 2026-11-26: added this page and `test/spaces-compat.test.ts`.
 - 2026-11-18: added the PDSls `uri` patch to the hosted PDS image.

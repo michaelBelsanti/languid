@@ -24,6 +24,10 @@ Hosted secrets live in a Bitwarden Secrets Manager project, the one source for e
 - Self-hosted Inkling 2 Small on Modal (vLLM on B300:4) exists for demos only and is **off**. Runbook: `infra/modal/README.md`, control: `infra/modal/demo.sh on|off|status`. It costs tens of dollars an hour and cold start takes about 34 minutes. **Never turn it on without Cameron's OK.** Unset `LANGUID_INKLING_BASE_URL` means Inkling goes through Modal's per-token shared endpoint when `LANGUID_MODAL_INFERENCE_URL` and `MODAL_INFERENCE_API_KEY` are set, otherwise Together (`inklingRoute` in `src/models.ts`).
 - Needs Blackwell GPUs (H200 won't work); B300 scheduled where multi-GPU B200 didn't.
 
+## Two PDSes (cross-PDS tests)
+
+`test/cross-pds.test.ts` needs two Spaces PDSes sharing a PLC. Upstream's fixture runs them: `npm i @atproto/dev-env@0.7.28` (pin `@atproto/pds` to the dev image's version with an `overrides` entry), then `node node_modules/@atproto/dev-env/dist/bin-multi-pds.js 2`. It binds fixed ports (PLC 2582, pds1 2583) that clash with dev stacks, so run it in its own container and the test in that container's network namespace: `docker run --network container:<fixture> -v $PWD:$PWD -w $PWD -e LANGUID_PDS=http://localhost:2583 -e LANGUID_PDS2=http://localhost:<pds2 port> -e LANGUID_PLC=http://localhost:2582 -e LANGUID_PDS_ADMIN_PASSWORD=admin-pass node:22 node --test test/cross-pds.test.ts`. The fixture's PDSes resolve every lexicon from its `lex-authority.test` account (password `hunter2`): publish `ai.languid.space.*` there before an OAuth sign-in. Its OAuth server refuses client ids on local TLDs such as `.test`.
+
 ## DNS
 
 Cameron wants agents to manage DNS and dislikes Namecheap; moving DNS to Cloudflare was recommended. **Not decided.**
