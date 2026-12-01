@@ -141,7 +141,7 @@ export function approvalsList(items: PendingApproval[], o: { action: string; now
     const base = agentBase(a.agent)
     const thread = `${base}?thread=${encodeURIComponent(a.thread)}`
     const where = a.machine
-      ? [esc(a.agentName), `<a href="${esc(`${base}/machines/${encodeURIComponent(a.machine.rkey)}`)}">${esc(a.machine.name || 'Machine')}</a>`, `<a href="${esc(thread)}">Open the run</a>`]
+      ? [esc(a.agentName), `<a href="${esc(`${base}/wakeups/${encodeURIComponent(a.machine.rkey)}`)}">${esc(a.machine.name || 'Wake-up')}</a>`, `<a href="${esc(thread)}">Open the run</a>`]
       : [threadLink(a, thread)]
     const evidence = changeEvidenceHtml(a.tool, a.arguments, base)
     if (evidence) {

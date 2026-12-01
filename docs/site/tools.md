@@ -36,7 +36,7 @@ Example servers:
 - **Always allow** on a question sets that one tool to **Always**.
 - **Always allow read-only** sets every tool the server marks read-only to **Always**. The server decides that mark, so check the list before you use it.
 - [Auto](computers.md#let-a-model-approve-safe-actions-auto) never approves an MCP tool: each use waits in your [Inbox](/inbox). **Allow all** in a chat covers MCP tools for the rest of that run.
-- [Machines](machines.md) don't get MCP tools.
+- [Wake-ups](wakeups.md) don't get MCP tools.
 
 ## Servers on your computer
 

@@ -91,7 +91,7 @@ export const PUBLIC_READ_RULES: PolicyRule[] = ['did:web:public.api.bsky.app', '
  * Default policy: read repos, edit own blocks, rename own conversation threads, run evals on itself,
  * write records for other atproto apps (actor.rpg, app.bsky.*, ...) to its own space or public
  * repo, asking the owner before each write, upload the blobs those records reference, publish
- * static sites, asking once per publish, and set up its own Machines, asking once per change. The
+ * static sites, asking once per publish, and set up its own wake-ups, asking once per change. The
  * floor still refuses generic writes to ai.languid.* and foreign repos.
  */
 export const DEFAULT_POLICY: Policy = {
@@ -109,7 +109,8 @@ export const DEFAULT_POLICY: Policy = {
     // Static sites (src/sites.ts): listing is a read; publishing or taking one down asks, once per call.
     { method: 'ai.languid.site.list', effect: 'allow' },
     { method: 'ai.languid.site.*', collection: 'place.wisp.fs', effect: 'approve' },
-    // Machines (src/machines.ts): listing is a read; setting one up, changing or deleting it asks.
+    // Wake-ups (src/machines.ts): listing is a read; setting one up, changing or deleting it asks.
+    // Each rule also covers the other name (ai.languid.wakeups.*, METHOD_ALIASES).
     { method: 'ai.languid.machine.listMachines', effect: 'allow' },
     { method: 'ai.languid.machine.*', repo: 'self', collection: 'ai.languid.machine', effect: 'approve' },
     // The web (src/web-search.ts): searching is allowed; web.fetch asks first for URLs that didn't come
@@ -157,6 +158,20 @@ const FLOOR_METHODS = [
 /** Collections only the service writes; generic record writes to them are refused (case-insensitively). */
 const isServiceCollection = (collection: string) => collection.toLowerCase().startsWith('ai.languid.')
 
+/**
+ * Methods with two names (wake-ups were Machines until 2026-12-01): a rule naming either one decides
+ * both, so policies written for ai.languid.machine.* cover ai.languid.wakeups.* and the other way round.
+ */
+const WAKEUP_NAMES: [string, string][] = [
+  ['ai.languid.wakeups.list', 'ai.languid.machine.listMachines'],
+  ['ai.languid.wakeups.create', 'ai.languid.machine.create'],
+  ['ai.languid.wakeups.update', 'ai.languid.machine.update'],
+  ['ai.languid.wakeups.delete', 'ai.languid.machine.delete'],
+]
+export const METHOD_ALIASES: Record<string, string> = Object.fromEntries(WAKEUP_NAMES.flatMap(([a, b]) => [[a, b], [b, a]]))
+/** Whether a rule's method glob matches `method` or its other name. */
+const methodMatches = (pattern: string, method: string) => glob(pattern, method) || (Object.hasOwn(METHOD_ALIASES, method) && glob(pattern, METHOD_ALIASES[method]))
+
 export function glob(pattern: string, value: string): boolean {
   const re = new RegExp(`^${pattern.split('*').map((p) => p.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`)
   return re.test(value)
@@ -192,7 +207,7 @@ export function floor(req: PolicyRequest): string | undefined {
 }
 
 function matches(rule: PolicyRule, req: PolicyRequest): boolean {
-  if (!glob(rule.method, req.method)) return false
+  if (!methodMatches(rule.method, req.method)) return false
   if (rule.repo && rule.repo !== req.repo) return false
   if (rule.collection !== undefined && (req.collection === undefined || !glob(rule.collection, req.collection))) return false
   if (rule.rkey !== undefined && (req.rkey === undefined || !glob(rule.rkey, req.rkey))) return false
@@ -244,7 +259,7 @@ export function visible(policy: Policy, method: string, shape: MethodShape = ANY
   if (policy.within && !visible(policy.within, method, shape)) return false
   if (floorMethod(method)) return false
   for (const rule of policy.rules) {
-    if (!glob(rule.method, method)) continue
+    if (!methodMatches(rule.method, method)) continue
     if ((rule.collection !== undefined || rule.rkey !== undefined) && !shape.collection) continue
     if ((rule.service !== undefined || rule.xrpc !== undefined) && !shape.service) continue
     if (rule.repo && !shape.repos.includes(rule.repo)) continue

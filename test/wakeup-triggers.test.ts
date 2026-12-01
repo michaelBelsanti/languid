@@ -1,11 +1,11 @@
-// Machine inheritance (extends), the recordWritten trigger, and ai.languid.ops.issue (docs/machines.md).
+// Wake-up triggers (recordWritten), ai.languid.ops.issue, and flattening the inheritance wake-ups
+// had when they were Machines (flattenInherited; docs/wakeups.md).
 
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import {
-  cacheTemplate,
-  extendsProblem,
+  flattenInherited,
   machinePolicy,
   machineToolNames,
   maintainerMachines,
@@ -15,91 +15,27 @@ import {
   recordBatch,
   recordFires,
   recordKey,
-  resolveMachine,
   toolEffect,
   validateMachine,
   validateTrigger,
 } from '../src/machines.ts'
 import { issueAction, validateIssue } from '../src/ops-issues.ts'
-import { decide, DEFAULT_POLICY } from '../src/policy.ts'
+import { DEFAULT_POLICY, narrow as narrowPolicy } from '../src/policy.ts'
 import { NSID, type Machine } from '../src/records.ts'
 import { reconcileWakeups } from '../src/wakeups.ts'
 
 const OWNER = 'did:plc:owner'
 const T0 = Date.parse('2026-11-24T10:00:00Z')
 const iso = (ms: number) => new Date(ms).toISOString()
-const uri = (k: string) => `at://did:plc:owner/space/ai.languid.space.agent/a/did:plc:agent/ai.languid.machine/${k}`
-const rec = (k: string, over: any) => ({ uri: uri(k), cid: `cid${k}xxxxxxxx`, value: { ...validateMachine({ name: k, goal: `${k} goal`, trigger: { type: 'jobEnd' }, ...over }, OWNER), createdAt: iso(T0), ...(over.extends ? { extends: over.extends } : {}) } as Machine })
+const rec = (k: string, over: Record<string, unknown>) => ({ uri: `at://space/${NSID.machine}/${k}`, cid: `cid${k}xxxxxxxx`, value: { ...validateMachine({ name: k, goal: `${k} goal`, trigger: { type: 'jobEnd' }, ...over }, OWNER), createdAt: iso(T0) } as Machine })
 
-test('a child gets its ancestors’ goals first, the lowest cap, and its own model or the nearest one', () => {
-  const root = rec('root', { trigger: null, dailyRuns: 10, model: { provider: 'together', id: 'inkling' } })
-  const mid = rec('mid', { trigger: null, extends: { uri: root.uri }, dailyRuns: 40 })
-  const leaf = rec('leaf', { extends: { uri: mid.uri }, dailyRuns: 30 })
-  const all = [root, mid, leaf]
-  const { machine, error } = resolveMachine(leaf, all)
-  assert.equal(error, undefined)
-  assert.equal(machine.goal, 'root goal\n\nmid goal\n\nleaf goal')
-  assert.equal(machine.dailyRuns, 10)
-  assert.deepEqual(machine.model, { provider: 'together', id: 'inkling' })
-  assert.deepEqual(machine.parents?.map((p) => p.name), ['mid', 'root'])
-  // Its own model wins.
-  const own = rec('own', { extends: { uri: root.uri }, model: { provider: 'openai', id: 'x' } })
-  assert.deepEqual(resolveMachine(own, [...all, own]).machine.model, { provider: 'openai', id: 'x' })
-  // A Machine that extends nothing is itself.
-  assert.equal(resolveMachine(root, all).machine, root.value)
-  // Changing the parent changes the child's next resolution.
-  root.value.goal = 'new root goal'
-  assert.match(resolveMachine(leaf, all).machine.goal, /^new root goal/)
-})
-
-test('cycles, chains deeper than 4 and missing parents are refused', () => {
-  const a = rec('a', { extends: { uri: uri('b') } })
-  const b = rec('b', { extends: { uri: uri('a') } })
-  assert.match(resolveMachine(a, [a, b]).error!, /loop/)
-  assert.match(extendsProblem(a.uri, a.value, [b])!, /loop/)
-  assert.match(extendsProblem(a.uri, { ...a.value, extends: { uri: a.uri } }, [])!, /itself/)
-  const chain = [rec('m0', { trigger: null })]
-  for (let i = 1; i <= 5; i++) chain.push(rec(`m${i}`, { extends: { uri: chain[i - 1].uri } }))
-  assert.equal(resolveMachine(chain[4], chain).error, undefined, 'four levels up is fine')
-  assert.match(resolveMachine(chain[5], chain).error!, /more than 4/)
-  assert.match(resolveMachine(rec('orphan', { extends: { uri: uri('gone') } }), []).error!, /gone/)
-  // A template in another repo: unread until fetched, then used at its pinned CID.
-  const remote = { uri: 'at://did:plc:other/ai.languid.machine/tpl', cid: 'bafyreitemplate1' }
-  const child = rec('child', { extends: remote })
-  assert.match(resolveMachine(child, [child]).error!, /could not be read/)
-  assert.equal(extendsProblem(child.uri, child.value, []), undefined, 'saving waits for the fetch')
-  cacheTemplate(remote, { ...rec('tpl', { trigger: null }).value, goal: 'shared goal' })
-  assert.match(resolveMachine(child, [child]).machine.goal, /^shared goal\n\nchild goal$/)
-})
-
-test('rules are the intersection: a child can only narrow what its parent allows', () => {
-  const read = { method: 'com.atproto.repo.getRecord', effect: 'allow' as const }
-  const parent = rec('p', { trigger: null, permissions: { rules: [read, { method: 'ai.languid.memory.*Block', effect: 'approve' }] } })
-  const widen = rec('w', { extends: { uri: parent.uri }, permissions: permissionsFrom({ editMemory: true, notify: true }) })
-  const policy = machinePolicy(DEFAULT_POLICY, resolveMachine(widen, [parent, widen]).machine)
-  const req = (method: string, collection?: string) => ({ method, repo: 'self' as const, collection, write: true })
-  // The child says allow, the parent says ask: it asks. The parent never allowed notify: denied.
-  assert.equal(decide(policy, req('ai.languid.memory.appendBlock', NSID.block)).effect, 'approve')
-  assert.equal(decide(policy, req('ai.languid.notify.send')).effect, 'deny')
-  // The child allows no reads, so none.
-  assert.equal(decide(policy, { method: 'com.atproto.repo.getRecord', repo: 'self', write: false }).effect, 'deny')
-  // A child with no rules of its own gets exactly what it inherits.
-  const plain = rec('plain', { extends: { uri: parent.uri } })
-  const p2 = machinePolicy(DEFAULT_POLICY, resolveMachine(plain, [parent, plain]).machine)
-  assert.equal(decide(p2, { method: 'com.atproto.repo.getRecord', repo: 'self', write: false }).effect, 'allow')
-  // A parent with no permissions leaves its children no tools.
-  const bare = rec('bare', { trigger: null })
-  const kid = rec('kid', { extends: { uri: bare.uri }, permissions: permissionsFrom({ readRecords: true }) })
-  assert.deepEqual(machineToolNames(machinePolicy(DEFAULT_POLICY, resolveMachine(kid, [bare, kid]).machine)), [])
-})
-
-test('validateMachine takes extends and template triggers; recordWritten validates its collection and match', () => {
-  const t = validateMachine({ name: 'T', goal: 'g', trigger: null, extends: uri('x') }, OWNER)
-  assert.equal(t.trigger, undefined)
-  assert.deepEqual(t.extends, { uri: uri('x') })
-  assert.equal(validateMachine({ extends: null }, OWNER, t).extends, undefined)
-  assert.throws(() => validateMachine({ name: 'T', goal: 'g', trigger: { type: 'jobEnd' }, extends: 'https://example.com' }, OWNER), /extends/)
+test('validateMachine refuses extends and needs a trigger; recordWritten validates its collection and match', () => {
+  assert.throws(() => validateMachine({ name: 'T', goal: 'g', trigger: { type: 'jobEnd' }, extends: { uri: 'at://x/ai.languid.machine/y' } }, OWNER), /extends is no longer supported/)
+  // null clears what an old record had.
+  const old = { ...validateMachine({ name: 'T', goal: 'g', trigger: { type: 'jobEnd' } }, OWNER), extends: { uri: 'at://x/ai.languid.machine/y' } }
+  assert.equal(validateMachine({ extends: null }, OWNER, old).extends, undefined)
   assert.throws(() => validateMachine({ name: 'T', goal: 'g' }, OWNER), /trigger/)
+  assert.throws(() => validateMachine({ name: 'T', goal: 'g', trigger: null }, OWNER), /trigger/)
   assert.deepEqual(validateTrigger({ type: 'recordWritten', collection: 'ai.languid.ops.event', match: { level: 'error' } }), {
     $type: 'ai.languid.machine#recordWritten',
     type: 'recordWritten',
@@ -120,18 +56,19 @@ function space() {
     async list(c?: string) { return [...records.values()].filter((r) => !c || r.collection === c).sort((a, b) => a.rkey.localeCompare(b.rkey)) },
     async get(c: string, k: string) { return records.get(`${c}/${k}`) ?? null },
     async applyWrites(writes: any[]) { for (const w of writes) records.set(`${w.collection}/${w.rkey}`, wrap(w.collection, w.rkey, w.value)) },
+    async put(c: string, k: string, value: any) { const r = wrap(c, k, value); records.set(`${c}/${k}`, r); return { uri: r.uri, cid: r.cid } },
+    async delete(c: string, k: string) { records.delete(`${c}/${k}`) },
   }
   const put = (c: string, k: string, value: any) => { const r = wrap(c, k, value); records.set(`${c}/${k}`, r); return r }
   const all = (c: string) => [...records.values()].filter((r) => r.collection === c)
-  const harness = () => ({ repo, config: {}, entry: { owner: OWNER }, remember() {}, forget() {}, policy: () => DEFAULT_POLICY }) as any
+  const harness = () => ({ repo, config: {}, entry: { owner: OWNER }, remember() {}, forget() {}, policy: () => DEFAULT_POLICY, controlTrusted: () => true, seal: (_c: string, _k: string, v: any) => v }) as any
   return { put, all, harness }
 }
 
 test('recordWritten fires once per new matching record, keyed by Machine and record, with no backfill', async () => {
   const s = space()
-  const parent = s.put(NSID.machine, 'p', { ...validateMachine({ name: 'Parent', goal: 'Parent rules.', trigger: null, dailyRuns: 2 }, OWNER), createdAt: iso(T0) })
   const m = s.put(NSID.machine, 'm', {
-    ...validateMachine({ name: 'Watcher', goal: 'Look at it.', trigger: { type: 'recordWritten', collection: 'ai.languid.ops.event', match: { level: 'error' } }, extends: { uri: parent.uri } }, OWNER),
+    ...validateMachine({ name: 'Watcher', goal: 'Look at it.', trigger: { type: 'recordWritten', collection: 'ai.languid.ops.event', match: { level: 'error' } }, dailyRuns: 2 }, OWNER),
     createdAt: iso(T0),
   })
   s.put('ai.languid.ops.event', 'old', { level: 'error', message: 'before', createdAt: iso(T0 - 1000) })
@@ -142,17 +79,21 @@ test('recordWritten fires once per new matching record, keyed by Machine and rec
   assert.equal(rest.length, 0, 'no backfill, and the filter holds')
   assert.equal(w.rkey, recordKey(m.uri, e1.uri))
   assert.deepEqual(w.value.subject, { uri: e1.uri, cid: e1.cid })
-  assert.match(w.value.prompt, /^Parent rules\.\n\nLook at it\./, 'inherited goal first')
+  assert.match(w.value.prompt, /^Look at it\./)
   assert.match(w.value.prompt, /untrusted/)
   // The same record rewritten (an ops event's count going up) is not new.
   s.put('ai.languid.ops.event', 'e1', { level: 'error', message: 'boom', count: 3, createdAt: iso(T0 + 2000) })
   await reconcileWakeups(s.harness(), later + 1000)
   assert.equal(s.all(NSID.wakeup).length, 1)
-  // The parent's lower cap applies: 2 a day in all.
+  // Its cap applies: 2 a day in all.
   for (let i = 0; i < 3; i++) s.put('ai.languid.ops.event', `n${i}`, { level: 'error', message: `n${i}`, createdAt: iso(T0 + 3000 + i) })
   await reconcileWakeups(s.harness(), later + 2000)
   assert.equal(s.all(NSID.wakeup).length, 2)
-  // The template itself never runs.
+  // A record still naming a parent (not flattened yet) and an old template never run.
+  s.put(NSID.machine, 'kid', { ...m.value, name: 'Kid', extends: { uri: m.uri } })
+  s.put(NSID.machine, 'tpl', { ...m.value, name: 'Template', trigger: undefined })
+  s.put('ai.languid.ops.event', 'n9', { level: 'error', message: 'n9', createdAt: iso(T0 + 9000) })
+  await reconcileWakeups(s.harness(), later + 3000)
   assert.ok(s.all(NSID.wakeup).every((x) => x.value.source.uri === m.uri))
 })
 
@@ -198,21 +139,21 @@ test('recordFires needs a createdAt after the Machine and every match field equa
   assert.equal(recordFires(t, r({ kind: 'bug', createdAt: iso(T0 - 1) }), iso(T0)), false)
 })
 
-test('ops_issue: only for maintainer agents, and only where the Machine’s own rules allow it', () => {
-  const { parent, children } = maintainerMachines()
-  const p = rec('maint', parent)
-  const [triage] = children(p.uri).map((c, i) => rec(`c${i}`, c))
-  assert.equal(p.value.name, MAINTAINER_TEMPLATE)
-  assert.equal(p.value.trigger, undefined)
+test('ops_issue: only for maintainer agents, and only where the wake-up’s own rules allow it', () => {
+  const [triage, errors] = maintainerMachines().map((c, i) => rec(`c${i}`, c))
+  assert.deepEqual([triage.value.name, errors.value.name], ['Triage', 'Error triage'])
   assert.equal(triage.value.enabled, false)
-  const policy = machinePolicy(DEFAULT_POLICY, resolveMachine(triage, [p, triage]).machine)
+  assert.equal(errors.value.enabled, true)
+  // Each carries the maintainer's rules first, then its own job.
+  for (const m of [triage, errors]) assert.match(m.value.goal, /^You help maintain Languid\./)
+  const policy = machinePolicy(DEFAULT_POLICY, triage.value)
   const feedback = { inbox: true, opsLog: true, issues: true }
   const tools = machineToolNames(policy, feedback)
   assert.ok(tools.includes('ops_issue'))
   assert.ok(!tools.some((t) => /^block_(?!read)|web_/.test(t)), 'no memory edits or web')
   assert.ok(tools.includes('notify'), 'may tell the owner about a serious new problem')
   assert.equal(toolEffect(policy, 'ops_issue', feedback), 'allow')
-  // Not a maintainer agent: no tool. A Machine whose rules don't name it: no tool.
+  // Not a maintainer agent: no tool. A wake-up whose rules don't name it: no tool.
   assert.ok(!machineToolNames(policy, { inbox: true }).includes('ops_issue'))
   const other = rec('o', { permissions: permissionsFrom({ readRecords: true }) })
   assert.ok(!machineToolNames(machinePolicy(DEFAULT_POLICY, other.value), feedback).includes('ops_issue'))
@@ -245,45 +186,12 @@ test('ai.languid.ops.issue validates, links duplicates, and matches its lexicon'
   const [k] = rows.keys()
   assert.match(await issueAction(repo, 'did:plc:ops', { action: 'update', rkey: k, status: 'fixed' }), /updated/)
   assert.match(await issueAction(repo, 'did:plc:ops', { action: 'list', status: 'fixed' }), /Billing label/)
-  // The machine lexicon names the new trigger and extends.
+  // The record lexicon names the trigger, keeps extends (deprecated) so old records validate, and permissions.within.
   const machineLex = JSON.parse(readFileSync(new URL('../lexicons/ai.languid.machine.json', import.meta.url), 'utf8'))
   assert.ok(machineLex.defs.main.record.properties.trigger.refs.includes('#recordWritten'))
-  assert.ok(!machineLex.defs.main.record.required.includes('trigger'))
   assert.equal(machineLex.defs.main.record.properties.extends.ref, '#machineRef')
-})
-
-// Copy rule (docs/context/copy.md, Cameron 2026-11-24): never "it"/"its" for an agent, and for
-// Machines and templates the copy names the thing or addresses the reader. No contrastive phrasing.
-test('the inheritance copy never says "it" or "its"', async () => {
-  const { machinePage, machinesPage } = await import('../src/machines-page.ts')
-  const { NEWS } = await import('../src/news-page.ts')
-  const pronoun = /\b(it|its|it's)\b/i
-  const contrastive = /\b(instead of|rather than)\b|, not /i
-  const root = rec('root', { trigger: null, permissions: { rules: [{ method: 'com.atproto.repo.getRecord', effect: 'allow' }, { method: 'x.y.z', effect: 'allow' }] } })
-  const kid = rec('kid', { extends: { uri: root.uri }, trigger: { type: 'recordWritten', collection: 'ai.languid.ops.event', match: { level: 'error' } } })
-  const row = (r: any) => ({ ...r, rkey: r.uri.split('/').pop(), runsToday: 0 })
-  const view = { agent: 'ops', handle: 'ops.languid.ai', agentModel: 'm/x', models: [], zone: 'UTC', now: T0 }
-  const strings: string[] = [
-    resolveMachine(rec('a', { extends: { uri: uri('b') } }), [rec('b', { extends: { uri: uri('a') } })]).error!,
-    resolveMachine(rec('orphan', { extends: { uri: uri('gone') } }), []).error!,
-    resolveMachine(rec('far', { extends: { uri: 'at://did:plc:x/ai.languid.machine/t', cid: 'bafyreinothere1' } }), []).error!,
-    extendsProblem(root.uri, { ...root.value, extends: { uri: root.uri } }, [])!,
-  ]
-  const text = (html: string) => html.replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>|<textarea[\s\S]*?<\/textarea>/g, '').replace(/<[^>]+>/g, '\n').split('\n').map((s) => s.trim()).filter(Boolean)
-  const list = text(machinesPage({ ...view, machines: [row(root), row(kid)] as any }).body)
-  const page = text(machinePage({ ...view, machine: row(kid) as any, runs: [], family: [row(root), row(kid)] as any, inheritedGoal: 'root goal' }).body)
-  const tpl = text(machinePage({ ...view, machine: row(root) as any, runs: [], family: [row(root), row(kid)] as any, broken: 'the parent Machine is gone' }).body)
-  for (const s of [...list, ...page, ...tpl]) if (/inherit|template|Machine|ops event|Background work/i.test(s)) strings.push(s)
-  strings.push(NEWS.find((e) => e.title === 'Machines that inherit')!.body)
-  // The ops agent's maintainer family: owners see these names and goals on the Machines tab.
-  const family = maintainerMachines()
-  for (const m of [family.parent, ...family.children(root.uri)]) strings.push(m.name, m.goal)
-  const docs = readFileSync(new URL('../docs/site/machines.md', import.meta.url), 'utf8')
-  strings.push(docs.slice(docs.indexOf('## Machines that inherit'), docs.indexOf('## What a Machine may do')))
-  for (const s of strings.filter(Boolean)) {
-    assert.doesNotMatch(s, pronoun, s)
-    assert.doesNotMatch(s, contrastive, s)
-  }
+  assert.match(machineLex.defs.main.record.properties.extends.description, /^Deprecated/)
+  assert.equal(machineLex.defs.permissions.properties.within.items.ref, '#ruleList')
 })
 
 test('an off Machine never fires, and turned back on it skips what came due while it was off', async () => {
@@ -311,32 +219,69 @@ test('an off Machine never fires, and turned back on it skips what came due whil
   assert.equal(validateMachine({ enabled: true }, OWNER, { ...hourly, enabled: true }).enabledAt, undefined)
 })
 
-test('deleting a Machine others inherit from names them in the question, since they stop running', async () => {
-  const { inheritors, stopsOnDelete } = await import('../src/machines.ts')
-  const { machinePage } = await import('../src/machines-page.ts')
-  const { MACHINE_METHODS } = await import('../src/methods.ts')
-  const root = rec('root', { trigger: null })
-  const a = rec('Triage', { extends: { uri: root.uri } })
-  const b = rec('Error triage', { extends: { uri: root.uri } })
-  const grandchild = rec('deep', { extends: { uri: a.uri } })
-  const all = [root, a, b, grandchild]
-  assert.deepEqual(inheritors(root.uri, all).map((m) => m.value.name), ['Triage', 'Error triage'])
-  assert.equal(stopsOnDelete(['Triage', 'Error triage']), 'Triage and Error triage inherit from this Machine and will stop running.')
-  assert.equal(stopsOnDelete(['Triage']), 'Triage inherits from this Machine and will stop running.')
-  assert.equal(stopsOnDelete([]), undefined)
 
-  // The web page's delete question.
-  const row = (r: typeof root) => ({ ...r, rkey: r.uri.split('/').pop()!, runsToday: 0 })
-  const view = { agent: 'ops', handle: 'ops.languid.ai', agentModel: 'm/x', models: [], zone: 'UTC', now: T0 }
-  const ask = machinePage({ ...view, machine: row(root), runs: [], family: all.map(row), confirm: true }).body
-  assert.match(ask, /Delete root for good\? Triage and Error triage inherit from this Machine and will stop running\./)
-  const lone = machinePage({ ...view, machine: row(b), runs: [], family: all.map(row), confirm: true }).body
-  assert.match(lone, /Delete Error triage for good\?<\/span>/)
+test('flattenInherited writes what each wake-up inherited into it, then deletes the maintainer template', async () => {
+  const s = space()
+  const read = { method: 'com.atproto.repo.getRecord', effect: 'allow' as const }
+  const notify = { method: 'ai.languid.notify.send', effect: 'allow' as const }
+  const tpl = s.put(NSID.machine, 'tpl', { ...validateMachine({ name: MAINTAINER_TEMPLATE, goal: 'Maintainer rules.', trigger: { type: 'jobEnd' }, permissions: { rules: [read, notify] }, dailyRuns: 40, model: { provider: 'languid', id: 'inkling' } }, OWNER), trigger: undefined, createdAt: iso(T0) })
+  const kid = (k: string, over: Record<string, unknown>) =>
+    s.put(NSID.machine, k, { ...validateMachine({ name: k, goal: `${k} goal.`, trigger: { type: 'recordWritten', collection: 'ai.languid.telemetry.feedback' }, ...over }, OWNER), extends: { uri: tpl.uri }, createdAt: iso(T0) })
+  // Triage: no permissions of its own (got exactly the template's), a higher cap than the template's.
+  kid('Triage', { dailyRuns: 30, enabled: false })
+  // A child with its own rules got only what both allowed, and its own model.
+  kid('Narrow', { dailyRuns: 100, permissions: { rules: [notify] }, model: { provider: 'openai', id: 'x' } })
+  // A grandchild: goals root first, all three caps.
+  const mid = s.put(NSID.machine, 'mid', { ...validateMachine({ name: 'Mid', goal: 'Mid goal.', trigger: { type: 'jobEnd' }, dailyRuns: 20 }, OWNER), trigger: undefined, extends: { uri: tpl.uri }, createdAt: iso(T0) })
+  s.put(NSID.machine, 'deep', { ...validateMachine({ name: 'Deep', goal: 'Deep goal.', trigger: { type: 'jobEnd' }, dailyRuns: 50 }, OWNER), extends: { uri: mid.uri }, createdAt: iso(T0) })
+  // A broken chain never ran: flattened to its own fields and turned off.
+  s.put(NSID.machine, 'orphan', { ...validateMachine({ name: 'Orphan', goal: 'Orphan goal.', trigger: { type: 'jobEnd' } }, OWNER), extends: { uri: `at://space/${NSID.machine}/gone` }, createdAt: iso(T0) })
+  // Untouched: one that never inherited.
+  const plain = s.put(NSID.machine, 'plain', { ...validateMachine({ name: 'Plain', goal: 'Plain.', trigger: { type: 'jobEnd' } }, OWNER), createdAt: iso(T0) })
 
-  // The agent's delete asks with the same words.
-  const del = MACHINE_METHODS.find((m) => m.nsid === 'ai.languid.machine.delete')!
-  const store = { recordsOf: () => all.map(row) } as unknown as Parameters<NonNullable<typeof del.approval>>[1]
-  assert.deepEqual((await del.approval!({ rkey: 'root' }, store)).args, { rkey: 'root', warning: 'Triage and Error triage inherit from this Machine and will stop running.' })
-  assert.deepEqual((await del.approval!({ rkey: 'Triage' }, store)).args, { rkey: 'Triage', warning: 'deep inherits from this Machine and will stop running.' })
-  assert.deepEqual((await del.approval!({ rkey: 'deep' }, store)).args, { rkey: 'deep' })
+  // What each could do before, worked out the old way (each ancestor's rules narrowing in turn).
+  const changed = await flattenInherited(s.harness())
+  assert.deepEqual(changed.sort(), ['Deep', 'Mid', 'Narrow', 'Orphan', 'Triage', MAINTAINER_TEMPLATE].sort())
+  const get = (k: string) => s.all(NSID.machine).find((r) => r.rkey === k)?.value as Machine
+  assert.equal(get('tpl'), undefined, 'the maintainer template is deleted')
+  assert.ok(s.all(NSID.machine).every((r) => !r.value.extends), 'nothing inherits any more')
+
+  const triage = get('Triage')
+  assert.equal(triage.goal, 'Maintainer rules.\n\nTriage goal.')
+  assert.deepEqual(triage.permissions, { rules: [read, notify] })
+  assert.equal(triage.dailyRuns, 30)
+  assert.deepEqual(triage.model, { provider: 'languid', id: 'inkling' })
+  assert.equal(triage.enabled, false, 'on or off stays as it was')
+  assert.deepEqual(machineToolNames(machinePolicy(DEFAULT_POLICY, triage)).sort(), ['block_read', 'notify', 'xrpc'])
+
+  const narrow = get('Narrow')
+  assert.deepEqual(narrow.permissions, { rules: [notify], within: [{ rules: [read, notify] }] })
+  assert.equal(narrow.dailyRuns, 40, 'the lower cap')
+  assert.deepEqual(narrow.model, { provider: 'openai', id: 'x' })
+  // Exactly what the old chain gave: the template's rules narrowing the agent's, then its own.
+  const before = narrowPolicy(narrowPolicy(DEFAULT_POLICY, [read, notify]), [notify])
+  assert.deepEqual(machineToolNames(machinePolicy(DEFAULT_POLICY, narrow)), machineToolNames(before))
+  assert.ok(!machineToolNames(machinePolicy(DEFAULT_POLICY, narrow)).includes('block_read'), 'only what both allowed')
+
+  const deep = get('deep')
+  assert.equal(deep.goal, 'Maintainer rules.\n\nMid goal.\n\nDeep goal.')
+  assert.equal(deep.dailyRuns, 20)
+  assert.equal(deep.permissions, undefined, 'Mid had no permissions, so no tools, as before')
+  assert.equal(get('mid').trigger, undefined, 'a flattened template keeps no trigger, so it still never runs')
+
+  const orphan = get('orphan')
+  assert.equal(orphan.goal, 'Orphan goal.')
+  assert.equal(orphan.enabled, false)
+  assert.deepEqual(get('plain'), plain.value)
+
+  // Run again: nothing left to do.
+  assert.deepEqual(await flattenInherited(s.harness()), [])
+})
+
+test('a template other than the maintainer one stays stored after its children are flattened', async () => {
+  const s = space()
+  const tpl = s.put(NSID.machine, 'tpl', { ...validateMachine({ name: 'Shared rules', goal: 'Rules.', trigger: { type: 'jobEnd' } }, OWNER), trigger: undefined, createdAt: iso(T0) })
+  s.put(NSID.machine, 'kid', { ...validateMachine({ name: 'Kid', goal: 'Kid.', trigger: { type: 'jobEnd' } }, OWNER), extends: { uri: tpl.uri }, createdAt: iso(T0) })
+  assert.deepEqual(await flattenInherited(s.harness()), ['Kid'])
+  assert.ok(s.all(NSID.machine).some((r) => r.rkey === 'tpl'))
 })

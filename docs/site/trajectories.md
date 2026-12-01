@@ -31,7 +31,7 @@ Call `GET /xrpc/ai.languid.conversation.exportTrajectory?agent=<name>&thread=<ke
 | Step | From | Holds |
 |---|---|---|
 | `system` | the system prompt | the exact prompt the model was sent. A new system step appears whenever the prompt changes, for example when the date changes. |
-| `user` | your message, a Machine's prompt, or a finished task's result | the text, who sent it and from which app |
+| `user` | your message, a wake-up's message, or a finished task's result | the text, who sent it and from which app |
 | `agent` | one model call | the answer, its reasoning text, the reasoning effort, each tool your agent used with its arguments and output, tokens, and cost in US dollars |
 
 `agent.tool_definitions` lists the tools the model was offered, in OpenAI's function format.
@@ -40,7 +40,7 @@ Languid adds what ATIF has no field for under `extra`:
 
 - **Who allowed each action.** `tool_calls[].extra.decision` says whether you answered, the Auto check approved it, one of your rules decided, or the run allowed everything. Auto's own verdict is kept even when you then answered.
 - **What the model saw.** `system_sha256`, `tools_sha256` and `permissions_sha256` on each agent step identify the prompt, tool list and permissions of that call. `extra.permission_snapshots` at the top holds each permissions version: the approval mode, the script rules, each computer's rules and each MCP tool's setting.
-- **Where it ran.** `extra.env` names the Languid version, the app the message came from, the computer and folder, the Machine and the model asked for. `extra.run` names the run the step belongs to and how it ended.
+- **Where it ran.** `extra.env` names the Languid version, the app the message came from, the computer and folder, the wake-up and the model asked for. `extra.run` names the run the step belongs to and how it ended.
 - **How it went.** `extra.outcome` marks a reply you stopped, one that failed, and one you saved as a [standard](standards.md), with your note.
 - **Cost and timing.** `metrics.cost_usd` is the model's list price for the call, `metrics.extra.charged_usd` what your credit paid, and `extra.latency_ms` how long the model took to answer.
 

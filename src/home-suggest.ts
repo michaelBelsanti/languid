@@ -26,28 +26,28 @@ const clip = (s: string, n: number) => {
 export const GOAL_MACHINES: Record<AboutGoal, Suggestion> = {
   job: {
     text: 'Every weekday morning, brief me on my day',
-    sub: 'Set up as a Machine',
+    sub: 'Set up as a wake-up',
     machine: { name: 'Morning brief', goal: 'Write me a short brief for the workday ahead: what I asked you to keep track of, what’s due, and anything waiting on me. Keep it to a few lines.', every: 'day', hour: 8 },
   },
   biz: {
     text: 'Every Monday at 9, check in on how my project is going',
-    sub: 'Set up as a Machine',
+    sub: 'Set up as a wake-up',
     machine: { name: 'Weekly progress check', goal: 'Look back at the past week of my project with me: what moved, what’s stuck, and the one next step that matters most. Ask me what changed if you don’t know.', every: 'week', hour: 9, weekday: 1 },
   },
   home: {
     text: 'Every Sunday evening, plan the week ahead with me',
-    sub: 'Set up as a Machine',
+    sub: 'Set up as a wake-up',
     machine: { name: 'Week ahead', goal: 'Help me plan the week ahead: what’s coming up, errands, bills and anything I asked you to remember. Keep it short and practical.', every: 'week', hour: 18, weekday: 0 },
   },
   learn: {
     text: 'Every evening, give me something short to practice',
-    sub: 'Set up as a Machine',
+    sub: 'Set up as a wake-up',
     machine: { name: 'Daily practice', goal: 'Give me one short practice exercise for what I’m learning, a little harder than last time, and tell me how yesterday’s went if I answered.', every: 'day', hour: 19 },
   },
   look: {
     text: 'Every morning, tell me what you did overnight',
-    sub: 'Set up as a Machine',
-    machine: { name: 'Overnight report', goal: 'Write me a short note on what you did since yesterday morning: threads, Machine runs and anything waiting on me.', every: 'day', hour: 8 },
+    sub: 'Set up as a wake-up',
+    machine: { name: 'Overnight report', goal: 'Write me a short note on what you did since yesterday morning: threads, wake-ups and anything waiting on me.', every: 'day', hour: 8 },
   },
 }
 
@@ -103,7 +103,7 @@ export function parseSuggestions(raw: string): Suggestion[] | undefined {
       const weekday = Number.isInteger(m.weekday) && m.weekday >= 0 && m.weekday <= 6 ? m.weekday : 1
       out.push({
         text,
-        sub: 'Set up as a Machine',
+        sub: 'Set up as a wake-up',
         machine: { name: clip(typeof m.name === 'string' && m.name.trim() ? m.name : text, 60), goal: clip(m.goal, 2000), every, ...(every === 'hour' ? {} : { hour }), ...(every === 'week' ? { weekday } : {}) },
       })
     } else out.push({ text, sub: clip(typeof s.sub === 'string' ? s.sub : '', 50) })

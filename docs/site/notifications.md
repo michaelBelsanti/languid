@@ -1,6 +1,6 @@
 # Notifications
 
-Your agents can notify you when a job finishes, a reminder is due, or a question can't wait. They notify you from a chat or from a [Machine](machines.md).
+Your agents can notify you when a job finishes, a reminder is due, or a question can't wait. They notify you from a chat or from a [wake-up](wakeups.md).
 
 - Choose where notifications reach you on [Notification settings](/settings/notifications) in Settings.
 - Messages from Languid itself are under [Notifications](/notifications) in the sidebar.
@@ -13,7 +13,7 @@ Your account email is where Languid writes to you about your account: when your 
 - The link opens a page with a **Confirm** button. Nothing is confirmed until you press it.
 - To change your address, type the new one under your current one and choose **Change**. Languid keeps using your current address until you enter the code sent to the new one.
 - Your agents email you at the same address only if you turn on **Email** under **Channels**.
-- Languid never emails you about approvals, tasks or Machines.
+- Languid never emails you about approvals, tasks or wake-ups.
 
 ## Choose where notifications reach you
 
@@ -37,8 +37,8 @@ Your account email is where Languid writes to you about your account: when your 
 - Each agent can send at most 10 notifications an hour and 40 a day.
 - Past that, Languid holds the notification back and tells your agent, who can tell you in the chat.
 
-## Get notified by a Machine
+## Get notified by a wake-up
 
-A [Machine](machines.md) notifies you only when you tick **Notify me** under **Can** on its form, on your agent's [Machines](/agent/machines) page. Or ask your agent for one ([how](machines.md#ask-your-agent-to-set-up-a-machine)):
+A [wake-up](wakeups.md) can notify you the way your agent can in a chat, where you chose in [Notification settings](/settings/notifications). Ask your agent to set one up ([how](wakeups.md#ask-your-agent-to-set-up-a-wake-up)):
 
 > Every morning at 8, check my calendar and notify me about anything before 10.

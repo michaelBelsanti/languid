@@ -246,7 +246,7 @@ export class LanguidClient {
     return this.get<{ runs: SpaceRecord<RunRecord>[]; cursor?: string }>('ai.languid.run.listRuns', params)
   }
 
-  /** The agent's Machines (docs/machines.md), each with its runs today and latest run. */
+  /** The agent's Machines (docs/wakeups.md), each with its runs today and latest run. */
   listMachines() {
     return this.get<{ machines: (SpaceRecord<Machine> & { runsToday: number; lastRun?: { uri: string; thread: string; createdAt: string; status: 'done' | 'waiting' | 'pending' } })[] }>('ai.languid.machine.listMachines')
   }

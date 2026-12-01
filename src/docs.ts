@@ -35,9 +35,9 @@ export const DOC_PAGES: DocPage[] = [
   { slug: 'windows', title: 'Windows', section: 'Get started', file: 'docs/site/windows.md', description: 'Set up Languid on a Windows PC: make your account, install the CLI and tray, connect the computer, and use Languid MCP.' },
   { slug: 'agents', title: 'Agents and memory', section: 'Your agent', file: 'docs/site/agents.md', description: 'What an agent is: threads, memory blocks, pinning, and instructions.' },
   { slug: 'models', title: 'Models', section: 'Your agent', file: 'docs/site/models.md', description: "Choose an agent's model: Languid's hosted models on your credit, or your own ChatGPT or Grok plan, Anthropic key or OpenRouter account." },
-  { slug: 'machines', title: 'Machines', section: 'Your agent', file: 'docs/site/machines.md', description: 'Background work your agent does on a schedule or after a conversation, and asking your agent to set one up.' },
+  { slug: 'wakeups', title: 'Wake-ups', section: 'Your agent', file: 'docs/site/wakeups.md', description: 'Your agent wakes up on its own: at a time you pick or when something changes, with a message to work on. Asking your agent to set one up.' },
   { slug: 'standards', title: 'Standards', section: 'Your agent', file: 'docs/site/standards.md', description: 'Save what good looks like from a conversation, and check your agent against it before you change anything.' },
-  { slug: 'notifications', title: 'Notifications', section: 'Your agent', file: 'docs/site/notifications.md', description: 'Let your agents reach you on Discord, Telegram, by email or in your browser, from a chat or a Machine.' },
+  { slug: 'notifications', title: 'Notifications', section: 'Your agent', file: 'docs/site/notifications.md', description: 'Let your agents reach you on Discord, Telegram, by email or in your browser, from a chat or a wake-up.' },
   { slug: 'computers', title: 'Computers', section: 'Computers and tools', file: 'docs/site/computers.md', description: 'Let your agents read files and run commands on your computers, and choose what they may do without asking.' },
   { slug: 'claude-code', title: 'Claude Code', section: 'Computers and tools', file: 'docs/site/claude-code.md', description: 'Let your agent run Claude Code on your computers, on your own Claude plan.' },
   { slug: 'tools', title: 'MCP tools', section: 'Computers and tools', file: 'docs/site/tools.md', description: 'Give your agent tools from other services and from your own computer through MCP, and choose which ones ask first.' },
@@ -81,6 +81,16 @@ const href = (p: DocPage) => (p.slug ? `/docs/${p.slug}` : '/docs')
 const mdHref = (p: DocPage) => `/docs/${p.slug || 'index'}.md`
 
 /** The page at a path under /docs (`/docs`, `/docs/computers`), and whether it asks for the Markdown. */
+/** Docs pages that moved: old slug → new (Machines became Wake-ups, 2026-12-01). /docs/<old> redirects, its .md and card too. */
+export const DOC_REDIRECTS: Record<string, string> = { machines: 'wakeups' }
+
+/** Where an old docs address now lives (`/docs/machines` → `/docs/wakeups`), keeping .md, .png and the rest. */
+export function docRedirect(pathname: string): string | undefined {
+  const m = /^\/docs\/([a-z-]+)((?:\.md|\.png)?\/?)$/.exec(pathname)
+  const to = m && Object.hasOwn(DOC_REDIRECTS, m[1]) ? DOC_REDIRECTS[m[1]] : undefined
+  return to && `/docs/${to}${m![2].replace(/\/$/, '')}`
+}
+
 export function docAt(pathname: string): { doc: DocPage; markdown: boolean } | undefined {
   const m = /^\/docs(?:\/([a-z-]+?))?(\.md)?\/?$/.exec(pathname)
   if (!m) return undefined
@@ -90,7 +100,7 @@ export function docAt(pathname: string): { doc: DocPage; markdown: boolean } | u
   return doc && { doc, markdown: !!m[2] }
 }
 
-/** The docs page whose link card is at a path (`/docs/machines.png`, `/docs/index.png` for /docs). */
+/** The docs page whose link card is at a path (`/docs/wakeups.png`, `/docs/index.png` for /docs). */
 export function docCardAt(pathname: string): DocPage | undefined {
   const m = /^\/docs\/([a-z-]+)\.png$/.exec(pathname)
   if (!m) return undefined

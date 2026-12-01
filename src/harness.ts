@@ -233,7 +233,7 @@ export class Harness extends AgentStore {
     const blocked = this.callProblem(toolCallId, toolName)
     if (blocked) return blocked
     const effect = toolEffect(policy, toolName, this.feedback)
-    if (effect === 'deny') return `Not run: this Machine may not use ${toolName}.`
+    if (effect === 'deny') return `Not run: this wake-up may not use ${toolName}.`
     // Method tools (eval_propose, web_*, notify) ask through their method, as in any conversation,
     // so the owner sees the method's own card (an eval proposal's evidence, say).
     if (effect !== 'approve' || METHOD_TOOLS[toolName]) return undefined

@@ -5,15 +5,15 @@
     "main": {
       "type": "record",
       "key": "tid",
-      "description": "A background worker on one agent, set up by its owner or by the agent with the owner's approval. Each firing materializes an ai.languid.run.wakeup (kind machine) and runs the agent on the goal in that wakeup's thread, with only the tools its permissions leave after the agent's own policy. Written only by the service: for the owner, or for the agent through its ai.languid.machine.* script methods once the owner approves. A Machine may extend another (extends); one without a trigger is a template that only the Machines extending it run.",
+      "description": "A wake-up (once called a Machine): a time or an event plus a message (goal) on one agent, set up by its owner or by the agent with the owner's approval. Each firing materializes an ai.languid.run.wakeup (kind machine) and runs the agent on the goal in that wakeup's thread, with only the tools its permissions leave after the agent's own policy. Written only by the service: for the owner, or for the agent through its ai.languid.machine.* script methods once the owner approves. Inheritance (extends) is deprecated: the service flattens such records at startup, and one without a trigger never runs.",
       "record": {
         "type": "object",
         "required": ["name", "goal", "dailyRuns", "enabled", "authorizedBy", "createdAt"],
         "properties": {
           "name": { "type": "string", "minLength": 1, "maxLength": 200 },
           "goal": { "type": "string", "minLength": 1, "maxLength": 8000, "description": "What each run works on, 1-8000 UTF-8 bytes." },
-          "trigger": { "type": "union", "refs": ["#threadSettled", "#schedule", "#jobEnd", "#recordWritten"], "closed": true, "description": "Absent: a template. It never runs on its own; Machines that extend it do." },
-          "extends": { "type": "ref", "ref": "#machineRef", "description": "The Machine it inherits from: another of the agent's Machines by URI (read live, so a change to it applies on the child's next run), or a template in another repo pinned by CID. A run gets the parent's goal before its own, only what both sets of permissions allow, the lower daily cap, and its own model or else the parent's. Cycles and chains deeper than 4 are refused." },
+          "trigger": { "type": "union", "refs": ["#threadSettled", "#schedule", "#jobEnd", "#recordWritten"], "closed": true, "description": "Absent: an old template; it never runs." },
+          "extends": { "type": "ref", "ref": "#machineRef", "description": "Deprecated (2026-12-01): kept so old records still validate. The service writes what a record inherited into it (goal, permissions as within, model, dailyRuns) and clears this field." },
           "model": { "type": "ref", "ref": "#modelRef", "description": "Absent: the agent's model. Languid's credit pays only for Languid's picks, as in chat." },
           "permissions": { "type": "ref", "ref": "#permissions", "description": "Absent: the run has no tools." },
           "dailyRuns": { "type": "integer", "minimum": 1, "maximum": 1000, "default": 50, "description": "Runs it may start per UTC day." },
@@ -88,8 +88,14 @@
       "description": "Policy rules, as in the agent config's policy. They only narrow it: a call runs only if both allow it, asks if either asks.",
       "required": ["rules"],
       "properties": {
-        "rules": { "type": "array", "maxLength": 100, "items": { "type": "ref", "ref": "#rule" } }
+        "rules": { "type": "array", "maxLength": 100, "items": { "type": "ref", "ref": "#rule" } },
+        "within": { "type": "array", "maxLength": 8, "description": "Rule lists from Machines an old record inherited from, root first, kept when it was flattened. Each narrows too.", "items": { "type": "ref", "ref": "#ruleList" } }
       }
+    },
+    "ruleList": {
+      "type": "object",
+      "required": ["rules"],
+      "properties": { "rules": { "type": "array", "maxLength": 100, "items": { "type": "ref", "ref": "#rule" } } }
     },
     "rule": {
       "type": "object",

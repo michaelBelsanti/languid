@@ -49,6 +49,8 @@ export interface SettingsView {
   /** What compaction works out to with the current model, if it is known. */
   limits?: CompactionSettings
   wakeOnJobEnd: boolean
+  /** Whether the agent updates memory after conversations go quiet (its memory wake-up is on). */
+  memoryAfter?: boolean
   /** Whether computer tools that change things ask first, run, or go to a classifier (the agent's config). Absent: ask. */
   approval?: 'ask' | 'allow' | 'auto'
   computers: { name: string; online: boolean; allowed: boolean }[]
@@ -123,7 +125,7 @@ export const SETTINGS_LIMITS = {
 /** The settings page's tabs, each a few cards; save handlers send the owner back to a card's tab. */
 export const SETTINGS_TABS = [
   { id: 'general', label: 'General', sections: ['name', 'handle', 'app-passwords', 'model', 'instructions'] },
-  { id: 'threads', label: 'Threads', sections: ['archived', 'long-threads', 'jobs', 'tasks'] },
+  { id: 'threads', label: 'Threads', sections: ['memory', 'archived', 'long-threads', 'jobs', 'tasks'] },
   { id: 'computers', label: 'Computers', sections: ['computers', 'rules'] },
   { id: 'tools', label: 'Tools', sections: ['mcp', 'mcp-local'] },
   { id: 'permissions', label: 'Permissions', sections: ['approval', 'sites', 'services', 'writes', 'scripts'] },
@@ -318,6 +320,17 @@ export function agentSettingsPage(v: SettingsView): Page {
         `<div class="num"><label for="idle-minutes">Minutes of quiet</label>` +
         `<input id="idle-minutes" name="idleMinutes" type="number" inputmode="numeric" min="${IDLE_LIMITS.minutes.min}" max="${IDLE_LIMITS.minutes.max}" step="1" placeholder="${DEFAULT_IDLE_MINUTES} (default)" value="${idle?.minutes ?? ''}">` +
         `<small>The default summarizes while the provider still has the conversation cached.</small></div>` +
+        `<p><button class="small">Save</button></p>`,
+    ) +
+    `</section>`
+
+  // ---- memory after conversations (the agent's memory wake-up, src/machines.ts MEMORY_MACHINE)
+  const memoryCard =
+    `<section class="card" id="memory"><h2>Memory</h2>` +
+    form(
+      'memory',
+      `<label class="choice"><input type="checkbox" name="memoryAfter" value="on"${v.memoryAfter ? ' checked' : ''}>` +
+        `<span>Update memory after conversations<small>When a conversation has been quiet for 30 minutes, ${esc(shown)} saves what’s worth remembering to <a href="${base}/memory">memory</a>.</small></span></label>` +
         `<p><button class="small">Save</button></p>`,
     ) +
     `</section>`
@@ -710,6 +723,7 @@ export function agentSettingsPage(v: SettingsView): Page {
     model: modelCard,
     instructions: promptCard,
     'long-threads': compactionCard,
+    memory: memoryCard,
     jobs: jobsCard,
     archived: archivedCard,
     tasks: tasksCard,

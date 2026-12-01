@@ -143,7 +143,7 @@ import { DESKTOP_TOOLS } from './desktop.ts'
 import { FULL_LIST_MS, listWakeupInputs, nextSweepAt, pendingWakeups, performWakeup, reconcileWakeups, ref, type OpLog, type RecordWatch } from './wakeups.ts'
 import { issueAction } from './ops-issues.ts'
 import { indexAgent, WorkIndex } from './work-index.ts'
-import { blockChanges, inheritors, suggestedMachine, extendsProblem, maintainerMachines, ERROR_TRIAGE_DAILY_RUNS, ERROR_TRIAGE_GOAL, ERROR_TRIAGE_TRIGGER, resolveMachine, type WatchedRecord, DEFAULT_DAILY_RUNS, DEFAULT_QUIET_MINUTES, JOB_REVIEW_GOAL, machineEdits, MEMORY_MACHINE, mayOf, machinePolicy, migrateLegacy, MAX_STEPS, NEVER_EXPIRES, opsStarterMachines, parked, permissionsFrom, runNote, runsToday, validateMachine, type MachineCardFields } from './machines.ts'
+import { AGENT_OWN, blockChanges, CHANGE_OPTIONS, flattenInherited, isMemoryMachine, listedWakeup, suggestedMachine, maintainerMachines, ERROR_TRIAGE_DAILY_RUNS, ERROR_TRIAGE_TRIGGER, type WatchedRecord, JOB_REVIEW_GOAL, machineEdits, MEMORY_MACHINE, mayOf, machinePolicy, migrateLegacy, MAX_STEPS, NEVER_EXPIRES, parked, runNote, runsToday, validateMachine, type MachineCardFields } from './machines.ts'
 import { machineUsage, USAGE_DAYS } from './usage.ts'
 import { chatKind, RUN_TRIM_AFTER_MS, runKey, Runs, RunTally, trimRunEvents, runRecord, runTotals, withRunTally, type RunOutcome, type RunRecord } from './runs.ts'
 import { ThreadState } from './thread-state.ts'
@@ -455,9 +455,9 @@ export function alwaysRuleFor(tool: string, argumentsJson: string, computer?: st
 const NO_ONE_ASKED = 'no one was asked: this run was started with changes denied (approval "deny"); start it with approval "ask" or "allow"'
 /** What a call the owner never answered gets as its result. */
 const NO_ANSWER = 'the owner was asked, and there was no answer in time'
-/** "Not now" on a Machine suggestion card: the decision's reason, and what the agent hears. */
+/** "Not now" on a wake-up suggestion card: the decision's reason, and what the agent hears. */
 const NOT_NOW = 'not now'
-const NOT_NOW_ANSWER = "your owner said not now. Don't suggest a Machine again in this thread"
+const NOT_NOW_ANSWER = "your owner said not now. Don't suggest a wake-up again in this thread"
 /** Why a script's question was withdrawn: the script stopped (its time limit, or the run was stopped) before the owner answered. */
 const SCRIPT_STOPPED = 'the script stopped before your owner answered'
 
@@ -792,23 +792,14 @@ export function createService(opts: ServeOptions) {
     records.catch(() => watchCache.delete(key))
     return records
   }
-  /** A record in a public repo (a Machine template another account publishes), with its CID. */
-  async function publicRecord(uri: string): Promise<{ value: any; cid: string } | undefined> {
-    const m = /^at:\/\/(did:[a-z]+:[A-Za-z0-9._:%-]+)\/([A-Za-z0-9.-]+)\/([A-Za-z0-9._:~-]+)$/.exec(uri)
-    if (!m) return undefined
-    const pds = reads.pds()
-    const at = await resolveRepo(m[1], pds)
-    const r = await guardedFetch(xrpcUrl(at.pds, 'com.atproto.repo.getRecord', { repo: at.did, collection: m[2], rkey: m[3] }), [new URL(pds).origin])
-    return typeof r?.cid === 'string' ? { value: r.value, cid: r.cid } : undefined
-  }
   /** The ops log as text, for the maintainer's agents' ops_log tool (src/ops.ts opsLogText). */
   async function opsLogFor(query: Parameters<typeof opsLogText>[0]): Promise<string> {
     if (query.mode === 'funnel') return opsLogText(query, { events: [], fromMemory: false }, await funnel.list())
     return opsLogText(query, await ops.list(), undefined)
   }
   /**
-   * The ops account as an agent of the installation owner (adoptOpsAgent), with its starter
-   * Machines, switched off. Once: a no-op when the agent exists. Best effort, at boot.
+   * The ops account as an agent of the installation owner (adoptOpsAgent). Once: a no-op when the
+   * agent exists. Best effort, at boot. Its wake-ups come from ensureMaintainerMachines.
    */
   async function ensureOpsAgent() {
     const owner = reads.owner()
@@ -821,39 +812,32 @@ export function createService(opts: ServeOptions) {
     if (!entry) return
     log(`ops agent: ${entry.agent.handle} (${entry.agent.did}) is now an agent of ${owner.handle}, on ${model.provider}/${model.model}`)
     ops.event({ level: 'info', kind: 'other', subject: OPS_AGENT, message: `the ops account is now an agent of the installation owner, on ${model.provider}/${model.model}` })
-    const h = await store(OPS_AGENT, owner.did)
-    for (const m of opsStarterMachines(model)) {
-      await createMachine(h, m, owner.did).catch((e: any) => log(`ops agent: Machine "${m.name}" not made: ${e?.message ?? e}`))
-    }
   }
   /**
-   * The ops agent's maintainer family (maintainerMachines): the "Languid maintainer" template and
-   * Triage and Error triage extending it, switched off. Once: skipped when any of them is there.
+   * The ops agent's wake-ups (maintainerMachines): Triage, off, and Error triage, on, each carrying the
+   * maintainer's rules. Once: skipped when either is there (a template family made before wake-ups
+   * was flattened into them when the agent loaded: flattenInherited).
    */
   async function ensureMaintainerMachines() {
     const owner = reads.owner()
     if (!owner || !reads.agent(OPS_AGENT)) return
     const h = await store(OPS_AGENT, owner.did)
-    const { parent, children } = maintainerMachines({ provider: INKLING.slice(0, INKLING.indexOf('/')), id: INKLING.slice(INKLING.indexOf('/') + 1) })
-    const names = new Set([parent.name, ...children('at://x/ai.languid.machine/x').map((c) => c.name)])
+    const wanted = maintainerMachines({ provider: INKLING.slice(0, INKLING.indexOf('/')), id: INKLING.slice(INKLING.indexOf('/') + 1) })
     const existing = await withLock(OPS_AGENT, () => migrated(h))
-    if (existing.some((m) => names.has(m.value.name))) {
+    if (existing.some((m) => wanted.some((w) => w.name === m.value.name))) {
       // Made before Error triage was batched and on (Cameron, 2026-11-26): bring it up to date once.
       // Later changes (switching it off, a new goal) are left alone, since the trigger is batched then.
       const triage = existing.find((m) => m.value.name === 'Error triage' && m.value.trigger?.type === 'recordWritten' && !m.value.trigger.quietMinutes)
       if (!triage) return
-      const template = existing.find((m) => m.value.name === parent.name && !m.value.trigger)
-      if (template) await updateMachine(h, template.rkey, { goal: parent.goal, permissions: parent.permissions }, owner.did)
-      await updateMachine(h, triage.rkey, { goal: ERROR_TRIAGE_GOAL, trigger: ERROR_TRIAGE_TRIGGER, dailyRuns: ERROR_TRIAGE_DAILY_RUNS, enabled: true }, owner.did)
+      const errorTriage = wanted.find((w) => w.name === 'Error triage')!
+      await updateMachine(h, triage.rkey, { goal: errorTriage.goal, permissions: errorTriage.permissions, trigger: ERROR_TRIAGE_TRIGGER, dailyRuns: ERROR_TRIAGE_DAILY_RUNS, enabled: true }, owner.did)
       log('ops agent: Error triage now runs once per burst of errors and may notify; switched on')
       return
     }
     // Inkling 2 Small when the owner can run it; otherwise the agent's own model.
     const make = (input: any) => createMachine(h, input, owner.did).catch(() => createMachine(h, { ...input, model: undefined }, owner.did))
-    const made = (await make(parent)).machine
-    if (!made) return
-    for (const c of children(made.uri)) await make(c).catch((e: any) => log(`ops agent: Machine "${c.name}" not made: ${e?.message ?? e}`))
-    log(`ops agent: made the ${parent.name} template with Triage (off) and Error triage (on)`)
+    for (const w of wanted) await make(w).catch((e: any) => log(`ops agent: wake-up "${w.name}" not made: ${e?.message ?? e}`))
+    log('ops agent: made Triage (off) and Error triage (on)')
   }
   function telemetryOf(agent: string): Promise<AgentTelemetry> {
     let t = telemetries.get(agent)
@@ -1470,12 +1454,11 @@ export function createService(opts: ServeOptions) {
             })
           },
         }
-        // What recordWritten Machines watch: the agent's own space, and for the maintainer's agents the
-        // ops space and the feedback shared with Languid. Templates other repos publish, read once each.
+        // What recordWritten wake-ups watch: the agent's own space, and for the maintainer's agents the
+        // ops space and the feedback shared with Languid.
         const maintainer = (entry.owner ?? installOwner(state)) === installOwner(state) && !!installOwner(state)
         Object.assign(st, {
           watchRecords: (collection: string) => watchedRecords(st, collection, maintainer),
-          fetchTemplate: (uri: string) => publicRecord(uri),
         } satisfies RecordWatch)
         // The agent's own Machines (ai.languid.machine.* in scripts): the owner's checks, once they approved.
         const machineOwner = () => reads.agent(agent)?.owner ?? entry.owner ?? reads.installOwner()
@@ -1501,6 +1484,10 @@ export function createService(opts: ServeOptions) {
           }
         }
         await importSavedRules(st)
+        // Wake-ups that inherited from other Machines get what they inherited written into them, once (src/machines.ts).
+        await flattenInherited(st)
+          .then((names) => names.length && log(`${agent}: flattened inherited wake-ups: ${names.join(', ')}`))
+          .catch((e: any) => log(`${agent}: flattening inherited wake-ups failed: ${e?.message ?? e}`))
         // Threads quiet for a while keep only stubs from the start (a deploy loads every record once).
         stubIdleThreads(st)
         st.onHydrated = (e) => {
@@ -1987,7 +1974,7 @@ export function createService(opts: ServeOptions) {
       const service = always?.service
         ? ` Always allow there saves ${always.service.replace(/^did:web:/, '')}, and later runs make this call without asking.`
         : always?.domain ? ` Always allow there saves ${always.domain}, and later runs read it without asking.` : ''
-      return `${open ? 'your owner was already asked' : 'your owner was asked'} in their Inbox, and a Machine run can't wait inside a script, so this call didn't run.${service} Don't retry it in this run.`
+      return `${open ? 'your owner was already asked' : 'your owner was asked'} in their Inbox, and a wake-up run can't wait inside a script, so this call didn't run.${service} Don't retry it in this run.`
     }
     const ask = (call: { callId: string; tool: string; argumentsJson: string; assignedComputer?: string }, signal?: AbortSignal) =>
       new Promise<boolean | string>((resolve) => {
@@ -2197,10 +2184,9 @@ export function createService(opts: ServeOptions) {
   async function launchMachine(h: Harness, w: SpaceRecord<Wakeup>): Promise<Run | undefined> {
     const name = h.entry.name
     const th = w.value.thread
-    const machines = h.recordsOf<Machine>(NSID.machine)
-    const own = machines.find((m) => m.uri === w.value.source.uri)
-    // With what it inherits, read now: a parent's rules changed since the firing apply to this run.
-    const machine = own && { ...own, value: resolveMachine(own, machines).machine }
+    const own = h.recordsOf<Machine>(NSID.machine).find((m) => m.uri === w.value.source.uri)
+    // Read now: rules changed since the firing apply to this run.
+    const machine = own
     const key = w.value.source.uri.slice(w.value.source.uri.lastIndexOf('/') + 1)
     if (limit('model', h.entry.owner)) throw new Error('owner model rate limit reached')
     // As a chat turn: the model must have credentials, and Languid's credit pays only for its picks.
@@ -2683,7 +2669,7 @@ export function createService(opts: ServeOptions) {
    * override the agent's: only for a Machine create or update, and only a Machine the service would take.
    */
   function cardEdits(asked: { tool: string; arguments: string } | undefined, raw: unknown, owner: string): Record<string, unknown> {
-    if (!asked || !MACHINE_CARD_TOOLS.has(asked.tool)) throw invalid('only a Machine suggestion can be edited')
+    if (!asked || !MACHINE_CARD_TOOLS.has(asked.tool)) throw invalid('only a wake-up suggestion can be edited')
     let edits: Record<string, unknown>
     let fields: MachineCardFields | undefined
     try {
@@ -3028,12 +3014,8 @@ export function createService(opts: ServeOptions) {
       return { runs, ...(all.length > n ? { cursor: runs.at(-1)!.rkey } : {}) }
     },
     // Not ai.languid.machine.list: that's the old name of ai.languid.computer.list (LEGACY_METHODS).
-    'ai.languid.machine.listMachines': async ({ agent }, caller) => {
-      const machines = await machinesOf(await store(agent, caller.did))
-      return {
-        machines: machines.map(({ runs, last, ...m }) => ({ ...m, ...(last ? { lastRun: { uri: last.wakeup.uri, thread: last.wakeup.value.thread, createdAt: last.wakeup.value.createdAt, status: last.status } } : {}) })),
-      }
-    },
+    'ai.languid.machine.listMachines': async ({ agent }, caller) => listWakeups(agent, caller.did),
+    'ai.languid.wakeups.list': async ({ agent }, caller) => listWakeups(agent, caller.did),
     'ai.languid.agent.describe': async ({ agent }, caller) => {
       const s = await store(agent, caller.did)
       await refreshRunners(s)
@@ -3787,7 +3769,12 @@ export function createService(opts: ServeOptions) {
       if (model !== undefined && (typeof model?.provider !== 'string' || typeof model?.model !== 'string')) throw invalid('model must be { provider, model }')
       return makeAgent(caller, name, model, { skipRateLimit: true })
     },
-    // Machines (docs/machines.md), for the owner. Agents have their own script methods of the same names (src/methods.ts), which ask the owner first.
+    // Machines (docs/wakeups.md), for the owner. Agents have their own script methods of the same names (src/methods.ts), which ask the owner first.
+    // ai.languid.wakeups.* are the names now; without permissions a new wake-up may do what the agent may.
+    // The ai.languid.machine.* names keep their old meaning (no permissions: no tools).
+    'ai.languid.wakeups.create': async ({ agent, ...input }, caller) => createMachine(await store(agent, caller.did), input.permissions === undefined || input.permissions === null ? { ...input, permissions: AGENT_OWN } : input, caller.did),
+    'ai.languid.wakeups.update': async ({ agent, rkey, ...input }, caller) => updateMachine(await store(agent, caller.did), rkey, input.permissions === null ? { ...input, permissions: AGENT_OWN } : input, caller.did),
+    'ai.languid.wakeups.delete': async ({ agent, rkey }, caller) => deleteMachine(await store(agent, caller.did), rkey),
     'ai.languid.machine.create': async ({ agent, ...input }, caller) => createMachine(await store(agent, caller.did), input, caller.did),
     'ai.languid.machine.update': async ({ agent, rkey, ...input }, caller) => updateMachine(await store(agent, caller.did), rkey, input, caller.did),
     'ai.languid.machine.delete': async ({ agent, rkey }, caller) => deleteMachine(await store(agent, caller.did), rkey),
@@ -5171,8 +5158,8 @@ export function createService(opts: ServeOptions) {
         }
         // Pages other than its chat list its latest threads too, when its records are loaded.
         const sideNest = nest ?? (agent ? agentNest(agent, loadedStores.get(agent)?.threadList() ?? [], null) : undefined)
-        // The Machines row's count: the agent's Machines that are on, when its records are loaded.
-        const machines = agent ? (loadedStores.get(agent)?.recordsOf<Machine>(NSID.machine).filter((m) => m.value.enabled === true && m.value.trigger).length ?? 0) : 0
+        // The Wake-ups row's count: the agent's listed wake-ups that are on, when its records are loaded.
+        const machines = agent ? (loadedStores.get(agent)?.recordsOf<Machine>(NSID.machine).filter((m) => m.value.enabled === true && listedWakeup(m.value)).length ?? 0) : 0
         // An account Settings page gets the Settings sidebar in place of the app's (no agent or threads) and, for a phone, its
         // sub-nav over the page, with Finish setup while setup isn't done.
         if (body.includes(SETTINGS_NAV)) {
@@ -5746,7 +5733,7 @@ export function createService(opts: ServeOptions) {
   async function setupFirstAgent(who: { did: string; handle: string }, name: string, display: string, prompt: string): Promise<string | undefined> {
     const h = await store(name, who.did)
     await nameAgent(h, name, display).catch((e: any) => log(`first agent ${name}: display name not set: ${e?.message ?? e}`))
-    await createMachine(h, { ...MEMORY_MACHINE }, who.did).catch((e: any) => log(`first agent ${name}: memory Machine not made: ${e?.message ?? e}`))
+    await createMachine(h, { ...MEMORY_MACHINE }, who.did).catch((e: any) => log(`first agent ${name}: memory after conversations not made: ${e?.message ?? e}`))
     const mode = await applyPace(h, who.did)
     try {
       const started = await startRun({ did: who.did, handle: who.handle, via: 'session' }, { agent: name, prompt, via: 'web' }, mode)
@@ -7282,7 +7269,12 @@ export function createService(opts: ServeOptions) {
         if (action === 'jobs') {
           const on = form.get('wakeOnJobEnd') === 'on'
           await setJobWakeups(h, on, who.did)
-          return back({ text: on ? 'Saved: it looks over jobs when they finish.' : "Saved: it won't look over finished jobs." }, 'jobs')
+          return back({ text: on ? `Saved: ${name} looks over jobs when they finish.` : `Saved: ${name} won’t look over finished jobs.` }, 'jobs')
+        }
+        if (action === 'memory') {
+          const on = form.get('memoryAfter') === 'on'
+          await setMemoryAfter(h, on, who.did)
+          return back({ text: on ? `Saved: ${name} updates memory after conversations.` : `Saved: ${name} won’t update memory after conversations.` }, 'memory')
         }
         if (action === 'computers') {
           const wanted = new Set(form.getAll('computer'))
@@ -7643,7 +7635,10 @@ export function createService(opts: ServeOptions) {
           }
         })(),
         limits: h.compactionSettings(),
-        wakeOnJobEnd: (await withLock(h.entry.name, () => migrated(h))).some((m) => m.value.trigger?.type === 'jobEnd' && m.value.enabled),
+        ...(await (async () => {
+          const ms = await withLock(h.entry.name, () => migrated(h))
+          return { wakeOnJobEnd: ms.some((m) => m.value.trigger?.type === 'jobEnd' && m.value.enabled), memoryAfter: ms.some((m) => isMemoryMachine(m.value) && m.value.enabled) }
+        })()),
         ...(h.config.approval ? { approval: h.config.approval } : {}),
         computers,
         rules: computers.filter((c) => c.allowed).map((c) => ({ computer: c.name, rules: h.rulesFor(c.name) })),
@@ -7685,8 +7680,7 @@ export function createService(opts: ServeOptions) {
     await checkMachineModel(owner, value.model)
     return withLock(h.entry.name, async () => {
       const key = tid()
-      const problem = extendsProblem(`${h.repo.space}/${h.repo.repo}/${NSID.machine}/${key}`, value, await migrated(h))
-      if (problem) throw invalid(problem)
+      await migrated(h)
       await h.repo.create(NSID.machine, { $type: NSID.machine, ...h.seal(NSID.machine, key, value) }, key)
       const record = await h.repo.get<Machine>(NSID.machine, key)
       if (record) h.remember([record])
@@ -7695,7 +7689,7 @@ export function createService(opts: ServeOptions) {
   }
   /** The 404 for a missing Machine; the wakeup methods (ScheduleNotFound) say wakeup, the word their callers use. */
   function machineNotFound(code: string) {
-    return new XrpcHttpError(404, code, code === 'ScheduleNotFound' ? "that wakeup doesn't exist, or belongs to another agent" : 'no such Machine')
+    return new XrpcHttpError(404, code, code === 'ScheduleNotFound' ? "that wakeup doesn't exist, or belongs to another agent" : 'no such wake-up')
   }
   async function updateMachine(h: Store, rkey: unknown, input: any, owner: string, notFound = 'MachineNotFound') {
     if (typeof rkey !== 'string' || !rkey) throw invalid('rkey is required')
@@ -7706,8 +7700,6 @@ export function createService(opts: ServeOptions) {
       if (!m || !h.controlTrusted(m)) throw machineNotFound(notFound)
       let value: Machine
       try { value = validateMachine(input, owner, m.value) } catch (e: any) { throw invalid(e.message) }
-      const problem = extendsProblem(m.uri, value, h.recordsOf<Machine>(NSID.machine))
-      if (problem) throw invalid(problem)
       const sealed = h.seal(NSID.machine, rkey, value)
       const ref = await h.repo.put(NSID.machine, rkey, { $type: NSID.machine, ...sealed })
       const record = { ...m, ...ref, value: sealed }
@@ -7722,11 +7714,9 @@ export function createService(opts: ServeOptions) {
       await migrated(h)
       const gone = await h.repo.get<Machine>(NSID.machine, rkey)
       if (!gone) throw machineNotFound(notFound)
-      // The Machines that inherit from it stop running: say which.
-      const stopped = inheritors(gone.uri, h.recordsOf<Machine>(NSID.machine)).map((m) => m.value.name)
       await h.repo.delete(NSID.machine, rkey)
       h.forget(NSID.machine, rkey)
-      return stopped.length ? { stopped } : {}
+      return {}
     })
   }
   /**
@@ -7783,6 +7773,13 @@ export function createService(opts: ServeOptions) {
       return { ...m, runsToday: runsToday(m, wakeups, time), ...(mine[0] ? { last: runOf(m, mine[0]) } : {}), runs: mine.slice(0, 20).map((w) => runOf(m, w)) }
     })
   }
+  /** ai.languid.wakeups.list (and its old name, ai.languid.machine.listMachines). */
+  async function listWakeups(agent: string, did: string) {
+    const machines = await machinesOf(await store(agent, did))
+    return {
+      machines: machines.map(({ runs: _r, last, ...m }) => ({ ...m, ...(last ? { lastRun: { uri: last.wakeup.uri, thread: last.wakeup.value.thread, createdAt: last.wakeup.value.createdAt, status: last.status } } : {}) })),
+    }
+  }
   /** A Machine as an old schedule record, for ai.languid.run.list. */
   const asSchedule = (m: SpaceRecord<Machine>) => {
     const t = m.value.trigger as Extract<Machine['trigger'], { type: 'schedule' }>
@@ -7793,6 +7790,13 @@ export function createService(opts: ServeOptions) {
     if (typeof input?.prompt !== 'string' || !input.prompt.trim() || Buffer.byteLength(input.prompt, 'utf8') > 8000) throw invalid('prompt must be 1-8000 UTF-8 bytes')
     const { machine } = await createMachine(h, { name: 'Schedule', goal: input.prompt, trigger: { type: 'schedule', startsAt: input.startsAt, intervalSeconds: input.intervalSeconds }, ...(input.enabled === undefined ? {} : { enabled: input.enabled }) }, owner)
     return { schedule: machine && asSchedule(machine), machine }
+  }
+  /** Settings' Update memory after conversations: the agent's memory wake-ups on (making one if there's none) or off. */
+  async function setMemoryAfter(h: Store, enabled: boolean, owner: string) {
+    const memory = (await withLock(h.entry.name, () => migrated(h))).filter((m) => isMemoryMachine(m.value))
+    if (enabled && !memory.length) return createMachine(h, { ...MEMORY_MACHINE }, owner)
+    for (const m of memory) if (m.value.enabled !== enabled) await updateMachine(h, m.rkey, { enabled }, owner)
+    return {}
   }
   /** ai.languid.run.setJobWakeups: turn job review Machines on (making one if there's none) or off. */
   async function setJobWakeups(h: Store, enabled: boolean, owner: string) {
@@ -7849,13 +7853,13 @@ export function createService(opts: ServeOptions) {
     }))
   }
 
-  /** `/agents/<name>/machines` and `/agents/<name>/machines/<rkey>`: the Machines tab, and one Machine. */
+  /** `/agents/<name>/wakeups` and `/agents/<name>/wakeups/<rkey>`: the Wake-ups page, and one wake-up. */
   async function machinesRequest(name: string, rkey: string | undefined, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = signedInPage(req, res, ip, true)
     if (!who) return
     const known = reads.agent(name)
     if (!known || known.owner !== who.did) return writePage(req, res, notFoundPage(url.pathname))
-    const list = `${agentBase(name)}/machines`
+    const list = `${agentBase(name)}/wakeups`
     const path = rkey ? `${list}/${encodeURIComponent(rkey)}` : list
     const cookieZone = /(?:^|;\s*)languid_tz=([^;]+)/.exec(req.headers.cookie ?? '')?.[1]
     let zone = 'UTC'
@@ -7864,7 +7868,7 @@ export function createService(opts: ServeOptions) {
     const back = (notice: { text: string; error?: boolean }, to = path, anchor?: string, headers: Record<string, string> = {}) => {
       issueNotice(who.did, to, notice.error ? 'error' : 'done', notice.text)
       const q = new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })
-      // A problem with New Machine goes back to New Machine.
+      // A problem with New wake-up goes back to New wake-up.
       if (anchor === 'new' && !rkey) q.set('new', '')
       res.writeHead(303, { location: `${to}?${q}${anchor ? `#${anchor}` : ''}`, 'cache-control': 'no-store', ...headers })
       res.end()
@@ -7883,13 +7887,10 @@ export function createService(opts: ServeOptions) {
       try {
         agentModel = h.models.getModel(h.config.provider as any, h.config.model)?.name || agentModel
       } catch {}
-      const common = { agent: name, handle: h.entry.agent.handle, agentModel, models, zone, zoneKnown, now: Date.now(), ...notice }
-      /** One Machine's page, with what it inherits and why it can't run, when it can't. */
-      const one = (m: (typeof machines)[number], extra: { confirm?: boolean; draft?: Partial<Machine>; formError?: string } = {}) => {
-        const { machine: eff, error: broken } = resolveMachine(m, machines)
-        const inheritedGoal = eff.parents?.length ? eff.goal.slice(0, eff.goal.length - m.value.goal.length).trim() : undefined
-        return machinePage({ ...common, machine: summary(m), runs: m.runs, family: machines, ...(inheritedGoal ? { inheritedGoal } : {}), ...(broken ? { broken } : {}), ...extra })
-      }
+      // The ops agent's form also offers its ops space and shared feedback under When something changes.
+      const common = { agent: name, handle: h.entry.agent.handle, agentModel, models, zone, zoneKnown, now: Date.now(), ...(h.feedback?.inbox ? { maintainer: true } : {}), ...notice }
+      /** One wake-up's page. */
+      const one = (m: (typeof machines)[number], extra: { confirm?: boolean; draft?: Partial<Machine>; formError?: string } = {}) => machinePage({ ...common, machine: summary(m), runs: m.runs, ...extra })
       return { machines, summary, common, one }
     }
     if (req.method === 'POST') {
@@ -7909,32 +7910,19 @@ export function createService(opts: ServeOptions) {
           const when = form.get('when')
           let trigger: any
           let tz: Record<string, string> = {}
+          const old = rkey ? machinesNow().find((x) => x.rkey === rkey)?.value : undefined
+          const change = CHANGE_OPTIONS.find((o) => o.key === form.get('change') && (!o.maintainer || !!h.feedback?.inbox))
           /** What the owner typed, for the form shown again when it doesn't save. */
           const typed = (): Partial<Machine> => {
             const model = form.get('model') ?? ''
             const slash = model.indexOf('/')
-            const old = rkey ? machinesNow().find((x) => x.rkey === rkey)?.value : undefined
-            const quiet = Number(form.get('quiet'))
-            const t =
-              trigger === undefined
-                ? when === 'quiet'
-                  ? { type: 'threadSettled' as const, quietMinutes: Number.isFinite(quiet) ? quiet : DEFAULT_QUIET_MINUTES }
-                  : when === 'job'
-                    ? { type: 'jobEnd' as const }
-                    : old?.trigger
-                : (trigger ?? undefined)
-            const may = permissionsFrom({ editMemory: form.has('editMemory'), askMemory: form.has('askMemory'), readRecords: form.has('readRecords'), searchWeb: form.has('searchWeb'), notify: form.has('notify'), runEvals: form.has('runEvals'), proposeChanges: form.has('proposeChanges') })
-            const runs = Number(form.get('dailyRuns'))
             return {
               ...(old ?? {}),
               name: form.get('name') ?? '',
               goal: form.get('goal') ?? '',
-              trigger: t,
+              trigger: trigger === undefined ? (when === 'change' ? change?.trigger : old?.trigger) : (trigger ?? undefined),
               model: model && slash > 0 ? { provider: model.slice(0, slash), id: model.slice(slash + 1) } : undefined,
-              permissions: may,
-              dailyRuns: Number.isFinite(runs) && runs > 0 ? runs : DEFAULT_DAILY_RUNS,
-              // The form reads a Machine with a creation time and no trigger as "only through Machines that inherit from this one".
-              ...(when === 'none' && !old ? { createdAt: new Date().toISOString() } : {}),
+              ...(old ? {} : { enabled: form.has('enabled') }),
             }
           }
           // The form comes back with what was typed and why it didn't save, beside its button.
@@ -7946,26 +7934,12 @@ export function createService(opts: ServeOptions) {
             const p = m ? one(m, { draft: typed(), formError: text }) : machinesPage({ ...common, machines: machines.map(summary), template: typed(), creating: true, formError: text })
             return writePage(req, res, { ...p, status: 400 })
           }
-          if (when === 'quiet') trigger = { type: 'threadSettled', quietMinutes: Number(form.get('quiet')) }
-          else if (when === 'job') trigger = { type: 'jobEnd' }
-          // Kept as it is: a trigger the form can't make (set over XRPC, or a recordWritten starter template).
-          else if (when === 'keep' && rkey) trigger = undefined
-          else if (when === 'keep' && !rkey && form.get('recordCollection')) {
-            const col = form.get('recordCollection')!
-            if (col !== NSID.evalCase && col !== NSID.evalRun) return failed('Pick when it runs.')
-            let match: Record<string, string> | undefined
-            const rawMatch = form.get('recordMatch')
-            if (rawMatch) {
-              try {
-                match = JSON.parse(rawMatch)
-              } catch {
-                return failed('Pick when it runs.')
-              }
-            }
-            trigger = { type: 'recordWritten', collection: col, ...(match ? { match } : {}) }
-          }
-          else if (when === 'none') trigger = null
-          else if (when === 'schedule') {
+          // Kept as it is: a trigger the form can't make (memory after conversations, a job, a filter set over XRPC).
+          if (when === 'keep' && rkey) trigger = undefined
+          else if (when === 'change') {
+            if (!change) return failed('Pick what changes.')
+            trigger = change.trigger
+          } else if (when === 'schedule') {
             const picked = form.get('zone') ?? ''
             const repeat = form.get('repeat') === 'every'
             const unit = form.get('unit') ?? ''
@@ -7987,26 +7961,17 @@ export function createService(opts: ServeOptions) {
             goal: form.get('goal') ?? '',
             ...(trigger === undefined ? {} : { trigger }),
             model: model && slash > 0 ? { provider: model.slice(0, slash), id: model.slice(slash + 1) } : null,
-            permissions:
-              permissionsFrom({
-                editMemory: form.has('editMemory'),
-                askMemory: form.has('askMemory'),
-                readRecords: form.has('readRecords'),
-                searchWeb: form.has('searchWeb'),
-                notify: form.has('notify'),
-                runEvals: form.has('runEvals'),
-                proposeChanges: form.has('proposeChanges'),
-              }) ?? null,
-            dailyRuns: Number(form.get('dailyRuns') || DEFAULT_DAILY_RUNS),
           }
           try {
             if (rkey) {
+              // What it may do stays as it is: the form has no permissions.
               await updateMachine(h, rkey, input, who.did)
-              log(`${who.handle} changed ${name}'s Machine ${rkey}`)
+              log(`${who.handle} changed ${name}'s wake-up ${rkey}`)
               return back({ text: 'Saved.' }, path, undefined, tz)
             }
-            const made = await createMachine(h, input, who.did)
-            log(`${who.handle} added a Machine for ${name}`)
+            // A new one may do what the agent may (AGENT_OWN), like any run of the agent's.
+            const made = await createMachine(h, { ...input, permissions: AGENT_OWN, enabled: form.has('enabled') }, who.did)
+            log(`${who.handle} added a wake-up for ${name}`)
             return back({ text: 'Added.' }, list, made.machine ? `m-${encodeURIComponent(made.machine.rkey)}` : 'list', tz)
           } catch (e) {
             if (!(e instanceof XrpcHttpError)) throw e
@@ -8015,7 +7980,7 @@ export function createService(opts: ServeOptions) {
         }
         if ((action === 'on' || action === 'off') && rkey) {
           const { machine } = await updateMachine(h, rkey, { enabled: action === 'on' }, who.did)
-          log(`${who.handle} turned ${action} ${name}'s Machine ${rkey}`)
+          log(`${who.handle} turned ${action} ${name}'s wake-up ${rkey}`)
           // The switch's background save (FORMS_JS): what the row shows now, and no page to load.
           if (wantsJson) {
             const next = machine.value.enabled === true ? nextScheduledRun(machine.value.trigger, Date.now()) : undefined
@@ -8025,12 +7990,12 @@ export function createService(opts: ServeOptions) {
         }
         if (action === 'delete' && rkey) {
           await deleteMachine(h, rkey)
-          log(`${who.handle} deleted ${name}'s Machine ${rkey}`)
+          log(`${who.handle} deleted ${name}'s wake-up ${rkey}`)
           return back({ text: 'Deleted.' }, list, 'list')
         }
         return back({ text: 'Unknown action.', error: true })
       } catch (e: any) {
-        if (!(e instanceof XrpcHttpError)) log(`machines ${action} for ${name} failed: ${e?.stack ?? e}`)
+        if (!(e instanceof XrpcHttpError)) log(`wake-ups ${action} for ${name} failed: ${e?.stack ?? e}`)
         if (wantsJson) return json(e instanceof XrpcHttpError ? e.status : 500, { error: sentence(e?.message ?? 'That didn’t save. Try again.') })
         return back({ text: sentence(e?.message ?? 'That failed. Try again.'), error: true }, path, rkey ? (action === 'save' ? 'edit' : undefined) : 'new')
       }
@@ -8047,20 +8012,15 @@ export function createService(opts: ServeOptions) {
       return writePage(req, res, one(m, url.searchParams.get('delete') ? { confirm: true } : {}))
     }
     const rawStart = url.searchParams.get('start')
-    // A Machine Home suggested: its name, goal and schedule fill in New Machine.
+    // A wake-up Home suggested: its name, message and schedule fill in New wake-up.
     if (rawStart === 'suggested') {
       const q = url.searchParams
       const template = suggestedMachine({ name: q.get('name') ?? '', goal: q.get('goal') ?? '', every: q.get('every') ?? '', hour: q.get('hour'), weekday: q.get('weekday') }, zone, Date.now())
-      return writePage(req, res, machinesPage({ ...common, machines: machines.map(summary), start: 'blank', template, creating: true }))
+      return writePage(req, res, machinesPage({ ...common, machines: machines.map(summary), template, creating: true }))
     }
-    // Anything else, including old ?start=keeper links, starts from Memory.
-    const start =
-      rawStart === 'blank' || rawStart === 'consolidator' || rawStart === 'case-writer' || rawStart === 'fixer' || rawStart === 'gatekeeper' || rawStart === 'model-scout'
-        ? rawStart
-        : 'memory'
-    // New Machine is a page of its own (?new, or a template link); the tab itself is the list.
+    // New wake-up is a page of its own (?new; older ?start= template links land there too); the page itself is the list.
     const creating = url.searchParams.has('new') || rawStart !== null
-    return writePage(req, res, machinesPage({ ...common, machines: machines.map(summary), start, creating }))
+    return writePage(req, res, machinesPage({ ...common, machines: machines.map(summary), creating }))
   }
 
   /** Resolves with the run once it has ended (or is gone), checking once a second. */
@@ -8442,7 +8402,7 @@ export function createService(opts: ServeOptions) {
             ...(v.changes.systemPrompt !== undefined ? ['the system prompt'] : []),
             ...(v.changes.reasoning !== undefined ? [`reasoning (${v.changes.reasoning})`] : []),
             ...(v.changes.blocks ?? []).map((b: { label: string }) => `block ${b.label}`),
-            ...(v.changes.machines ?? []).map((m: { rkey: string }) => `Machine ${m.rkey}`),
+            ...(v.changes.machines ?? []).map((m: { rkey: string }) => `Wake-up ${m.rkey}`),
           ]
         : undefined
       return {
@@ -10457,7 +10417,12 @@ export function createService(opts: ServeOptions) {
       if (retry) return tooMany(res, retry)
       const origin = 'origin' in signIn ? signIn.origin : opts.url ?? DEFAULT_SERVICE
       // Loaded on the first docs request, so the CLI (which imports this file) never loads marked.
-      const { docAt, docCard, docCardAt, docMarkdown, docsPage, llmsTxt } = await import('./docs.ts')
+      const { docAt, docCard, docCardAt, docMarkdown, docRedirect, docsPage, llmsTxt } = await import('./docs.ts')
+      const moved = docRedirect(url.pathname)
+      if (moved) {
+        res.writeHead(301, { location: `${moved}${url.search}`, 'cache-control': 'public, max-age=86400' })
+        return res.end()
+      }
       const card = docCardAt(url.pathname)
       if (card) {
         const png = await docCard(card, origin)
@@ -10611,13 +10576,15 @@ export function createService(opts: ServeOptions) {
     }
     if (url.pathname === '/settings/tools' && (req.method === 'GET' || req.method === 'HEAD')) return toolsSettingsRequest(req, res, ip)
     // The docs link to "your agent's" pages (/agent/settings?tab=tools): the current agent's, as /settings/tools picks it.
-    const agentPage = /^\/agent(?:\/(settings|memory|machines|activity|records|standards))?\/?$/.exec(url.pathname)
+    const agentPage = /^\/agent(?:\/(settings|memory|wakeups|machines|activity|records|standards))?\/?$/.exec(url.pathname)
     if (agentPage && (req.method === 'GET' || req.method === 'HEAD')) {
       const who = logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined
       const retry = pageLimit(ip, who)
       if (retry) return tooMany(res, retry)
       const agent = who ? currentAgent(reads.agentNamesOf(who.did), req.headers.cookie) : undefined
-      return seeOther(res, agent ? `${agentBase(agent)}${agentPage[1] ? `/${agentPage[1]}` : ''}${url.search}` : '/')
+      // Machines became Wake-ups (2026-12-01).
+      const page = agentPage[1] === 'machines' ? 'wakeups' : agentPage[1]
+      return seeOther(res, agent ? `${agentBase(agent)}${page ? `/${page}` : ''}${url.search}` : '/')
     }
     if (url.pathname === NEWS_PATH) {
       const who = signedInPage(req, res, ip, true)
@@ -10669,14 +10636,16 @@ export function createService(opts: ServeOptions) {
       } catch {}
       return memoryRequest(name, url, req, res, ip)
     }
-    // The Schedules page became the Machines tab.
-    const schedulesOf = /^\/agents\/([^/]+)\/schedules$/.exec(url.pathname)?.[1]
-    if (schedulesOf) {
-      let name = schedulesOf
+    // The Schedules page became the Machines tab, and Machines became Wake-ups (2026-12-01): old links,
+    // a wake-up's own page among them, move for good. A form posted from a page loaded before keeps its method (308).
+    const oldWakeups = /^\/agents\/([^/]+)\/(?:schedules|machines(\/[^/]+)?)$/.exec(url.pathname)
+    if (oldWakeups) {
+      let name = oldWakeups[1]
       try {
-        name = decodeURIComponent(schedulesOf)
+        name = decodeURIComponent(oldWakeups[1])
       } catch {}
-      res.writeHead(301, { location: `${agentBase(name)}/machines`, 'cache-control': 'no-store' })
+      const getting = req.method === 'GET' || req.method === 'HEAD'
+      res.writeHead(getting ? 301 : 308, { location: `${agentBase(name)}/wakeups${oldWakeups[2] ?? ''}${url.search}`, 'cache-control': 'no-store' })
       return res.end()
     }
     const activityOfPath = /^\/agents\/([^/]+)\/activity$/.exec(url.pathname)
@@ -10687,7 +10656,7 @@ export function createService(opts: ServeOptions) {
       } catch {}
       return activityRequest(name, url, req, res, ip)
     }
-    const machinesOfPath = /^\/agents\/([^/]+)\/machines(?:\/([^/]+))?$/.exec(url.pathname)
+    const machinesOfPath = /^\/agents\/([^/]+)\/wakeups(?:\/([^/]+))?$/.exec(url.pathname)
     if (machinesOfPath) {
       let name = ''
       let rkey: string | undefined

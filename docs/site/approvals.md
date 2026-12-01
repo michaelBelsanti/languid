@@ -20,7 +20,7 @@ Requests your agent's scripts make to Bluesky's public AppView (`public.api.bsky
 - **Deny:** the action doesn't run, and your agent sees that you said no.
 - **No answer yet:** the action waits in your Inbox for as long as it takes. It never times out, and a restart doesn't end the wait.
 
-Each request can be answered once. If Languid restarts while an action waits, your agent carries on in a new run once you answer. A question from one of your agent's scripts ends instead, marked interrupted. A script waits up to five minutes for your answer; if it stops first, its question leaves your Inbox, the action doesn't happen, and your agent is told it can ask again. In a [Machine](machines.md) run, a script's question doesn't wait at all: the call fails right away, the question stays in your Inbox (once per Machine and service, or site), and **Always allow** lets later runs make the call. Developers can read how requests and answers are stored in [Records](records.md).
+Each request can be answered once. If Languid restarts while an action waits, your agent carries on in a new run once you answer. A question from one of your agent's scripts ends instead, marked interrupted. A script waits up to five minutes for your answer; if it stops first, its question leaves your Inbox, the action doesn't happen, and your agent is told it can ask again. In a [wake-up](wakeups.md) run, a script's question doesn't wait at all: the call fails right away, the question stays in your Inbox (once per wake-up and service, or site), and **Always allow** lets later runs make the call. Developers can read how requests and answers are stored in [Records](records.md).
 
 ## Sign people in with OAuth
 

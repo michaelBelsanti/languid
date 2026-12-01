@@ -28,7 +28,7 @@ Every new atproto app is one your agent can use with no new integration. Elsewhe
 
 ### Your agent's data has a published format
 
-Memory, threads, every command and its output, Machines and approvals are typed records with published schemas ([lexicons](https://atproto.com/specs/lexicon)). They live in a private [space](https://atproto.com/blog/atproto-spaces-alpha) under your own atproto account, and you and your agent are its only members. See [Records](records.md).
+Memory, threads, every command and its output, wake-ups and approvals are typed records with published schemas ([lexicons](https://atproto.com/specs/lexicon)). They live in a private [space](https://atproto.com/blog/atproto-spaces-alpha) under your own atproto account, and you and your agent are its only members. See [Records](records.md).
 
 The web chat, pi (the terminal chat), the Discord and Telegram bots and the [MCP server](mcp.md) are all clients of that same data, which is why every one of them reaches the same agent. You can write another, and you can browse everything on your agent's [Records page](/agent/records).
 
@@ -73,7 +73,7 @@ Private data in a space is protected by who can read it, and isn't end-to-end en
 | Subagents | [Tasks](agents.md#tasks) | Cursor Cloud Agents | Yes | Yes | Yes |
 | Models | Inkling 2 Small on credit; your ChatGPT or Grok plan, Anthropic key or OpenRouter | Chosen by xAI | Any | Any, including local | Any, including local |
 | Where commands run | Your [computers](computers.md), or a rented cloud sandbox | A shared cloud desktop, or your desktop | Your computers or Letta's sandboxes | The computer it's installed on | Local, Docker, SSH or cloud sandboxes |
-| Background work | [Machines](machines.md), which can inherit rules and be checked against [standards](standards.md) | Routines | Schedules | Schedules | Schedules |
+| Background work | [Wake-ups](wakeups.md), which start your agent on a schedule or when something changes, with [standards](standards.md) to check the results | Routines | Schedules | Schedules | Schedules |
 | Chat apps | [Discord](discord.md), [Telegram](telegram.md) | Slack, Teams, X | Slack, Telegram, Discord, WhatsApp, Signal | WhatsApp, Telegram, Discord, Slack, Teams, iMessage, Signal and more | Telegram, Discord, Slack, WhatsApp, Signal, email |
 | Price | Model price plus 5% on [credit](models.md#pay-with-languid-credit); no charge on your own key | $30 to $200 a month | Free, or $20 a month | Free; you pay the model | Free; you pay the model |
 

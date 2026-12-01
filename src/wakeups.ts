@@ -11,7 +11,7 @@ import { REMOTE_OK } from './remote-steps.ts'
 import { advance, directLane } from './step.ts'
 import { MANAGED_MARKUP } from './owners.ts'
 import type { WorkIndex } from './work-index.ts'
-import { awaitingOwner, batchPrompt, jobKey, jobPrompt, loadTemplates, migrateLegacy, recordBatch, recordFires, recordKey, recordPrompt, resolveMachine, runsToday, settledConversations, settledKey, type WatchedRecord } from './machines.ts'
+import { awaitingOwner, batchPrompt, jobKey, jobPrompt, migrateLegacy, recordBatch, recordFires, recordKey, recordPrompt, runsToday, settledConversations, settledKey, type WatchedRecord } from './machines.ts'
 import { NSID, now, type Machine, type Message, type Schedule, type StrongRef, type Thread, type ToolJob, type Wakeup } from './records.ts'
 
 export const ref = (r: SpaceRecord): StrongRef => ({ uri: r.uri, cid: r.cid })
@@ -57,24 +57,21 @@ export interface WakeupListing {
 }
 
 /**
- * Where a harness finds the records recordWritten Machines watch, and the templates in other repos
- * they extend. The service sets these (the agent's own space, plus the ops space and shared feedback
- * for the maintainer's agents); without them, only the agent's own space is watched and no template
- * in another repo can be read.
+ * Where a harness finds the records recordWritten wake-ups watch. The service sets it (the agent's own
+ * space, plus the ops space and shared feedback for the maintainer's agents); without it, only the
+ * agent's own space is watched.
  */
 export interface RecordWatch {
   watchRecords?(collection: string): Promise<WatchedRecord[]>
-  fetchTemplate?(uri: string): Promise<{ value: any; cid: string } | undefined>
 }
 
 /** The collections the agent's enabled recordWritten Machines watch. */
 const watchedCollections = (machines: SpaceRecord<Machine>[]) =>
   [...new Set(machines.filter((m) => m.value.enabled === true && m.value.trigger?.type === 'recordWritten').map((m) => (m.value.trigger as { collection: string }).collection))]
 
-/** Read what recordWritten Machines watch, and fetch the templates Machines extend. Best effort: a collection that can't be read is left out. */
+/** Read what recordWritten wake-ups watch. Best effort: a collection that can't be read is left out. */
 async function watchInputs(h: Harness, machines: SpaceRecord<Machine>[]): Promise<Map<string, WatchedRecord[]>> {
   const w = h as unknown as RecordWatch
-  if (w.fetchTemplate && machines.some((m) => m.value.extends?.cid)) await loadTemplates(machines, w.fetchTemplate.bind(w)).catch(() => {})
   const out = new Map<string, WatchedRecord[]>()
   for (const c of watchedCollections(machines)) {
     try {
@@ -247,12 +244,11 @@ export async function reconcileWakeups(h: Harness, time = Date.now(), listing?: 
   for (const m of [...machines].sort((a, b) => a.rkey.localeCompare(b.rkey))) {
     if (m.value.enabled !== true) continue
     if (m.value.authorizedBy !== h.entry.owner) continue
-    // A template (no trigger) never runs on its own. A Machine runs with what it inherits, read now,
-    // so a changed parent changes its children's next runs; one whose chain is broken doesn't run.
+    // An old template (no trigger) never runs. One still naming a parent waits for flattenInherited
+    // (src/machines.ts, when its agent loads): run alone, it would miss the goal and rules it inherited.
     const trigger = m.value.trigger
-    if (!trigger) continue
-    const { machine: eff, error } = resolveMachine(m, machines)
-    if (error) continue
+    if (!trigger || m.value.extends) continue
+    const eff = m.value
     let left = (eff.dailyRuns ?? 50) - runsToday(m, wakeups, time)
     if (left <= 0) continue
     const goal = eff.goal

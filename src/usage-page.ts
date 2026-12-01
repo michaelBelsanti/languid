@@ -18,8 +18,8 @@ export const SOURCE_LABELS: Record<UsageSource, string> = {
   discord: 'Discord messages',
   telegram: 'Telegram messages',
   task: 'Tasks',
-  machine: 'Machines',
-  schedule: 'Scheduled wakeups',
+  machine: 'Wake-ups',
+  schedule: 'Old schedules',
   pi: 'Command line',
   compaction: 'Chat summaries',
   idle: 'Summaries of quiet chats',
@@ -36,13 +36,13 @@ export const SOURCE_LABELS: Record<UsageSource, string> = {
 
 /** What each source is and when it happens: the tooltip on its row. */
 export const SOURCE_HELP: Record<UsageSource, string> = {
-  before: 'Languid started keeping a reason for each request on Nov 27, 2026 at 00:21 UTC. These earlier requests weren’t part of a chat, task, Machine run or scheduled wakeup in your agents’ history, so their reason is unknown: for example pi on your computer, chat titles and summaries.',
+  before: 'Languid started keeping a reason for each request on Nov 27, 2026 at 00:21 UTC. These earlier requests weren’t part of a chat, task, wake-up run or old schedule in your agents’ history, so their reason is unknown: for example pi on your computer, chat titles and summaries.',
   chat: 'Your agent answering messages you send in Languid, pi or an app.',
   discord: 'Your agent answering messages in Discord, from you or anyone who can message them there.',
   telegram: 'Your agent answering messages in Telegram, from you or anyone who can message them there.',
   task: 'Work your agent handed to a helper while answering you.',
-  machine: 'Machines running on their schedule or trigger, with nobody chatting.',
-  schedule: 'Wakeups your agent set for later, which run with nobody chatting.',
+  machine: 'Wake-ups running on their own, with nobody chatting.',
+  schedule: 'Schedules from before wake-ups, which ran with nobody chatting.',
   pi: 'pi on your computer, using your agent’s model.',
   compaction: 'Summaries of long chats, written when a chat gets too long for the model to read at once.',
   idle: 'Summaries Languid writes of long chats that have gone quiet, so the next message is quicker and cheaper. Turn them off in Settings.',
@@ -232,7 +232,7 @@ function bySource(v: UsageView): string {
   return breakdown('What spent it', rows, s.total) + `<p class="note">Turn off summaries of quiet chats, chat titles and ideas on Home in <a href="${BACKGROUND_SETTINGS}">Settings</a>.</p>`
 }
 
-const machineLabel = (v: UsageView, agent: string, rkey: string) => `${v.machineNames?.[`${agent}/${rkey}`] ?? 'Machine'} · ${v.agentNames[agent] ?? agent}`
+const machineLabel = (v: UsageView, agent: string, rkey: string) => `${v.machineNames?.[`${agent}/${rkey}`] ?? 'Wake-up'} · ${v.agentNames[agent] ?? agent}`
 
 /** How much a source did: runs (when known), requests, tokens, and money when any was spent. */
 function activity(v: UsageView, name: UsageSource, t: UsageTotals): string {
@@ -268,15 +268,15 @@ function alone(v: UsageView): string {
   if (unattended.length) {
     lines.push(`<b>With nobody chatting</b> ${esc(rangeSpan(v.range))}: ${unattended.map((x) => `${esc(SOURCE_LABELS[x.name])}: ${esc(activity(v, x.name, x.totals))}`).join('; ')}.`)
   } else if (s.runsKnown && !runsAlone) {
-    lines.push(`<b>Nothing ran with nobody chatting</b> ${esc(rangeSpan(v.range))}: no Machine runs, scheduled wakeups or summaries of quiet chats.`)
+    lines.push(`<b>Nothing ran with nobody chatting</b> ${esc(rangeSpan(v.range))}: no wake-up runs, old schedules or summaries of quiet chats.`)
   } else if (s.runsKnown) {
-    lines.push(`<b>With nobody chatting</b> ${esc(rangeSpan(v.range))}: ${runsAlone.toLocaleString('en-US')} Machine run${runsAlone === 1 ? '' : 's'} and scheduled wakeups, which used no model.`)
+    lines.push(`<b>With nobody chatting</b> ${esc(rangeSpan(v.range))}: ${runsAlone.toLocaleString('en-US')} wake-up run${runsAlone === 1 ? '' : 's'} and old schedules, which used no model.`)
   } else {
-    lines.push(`<b>No requests from Machines, scheduled wakeups or summaries of quiet chats</b> ${esc(rangeSpan(v.range))}.`)
+    lines.push(`<b>No requests from wake-ups, old schedules or summaries of quiet chats</b> ${esc(rangeSpan(v.range))}.`)
   }
   const channels = by(CHANNELS)
   if (channels.length) lines.push(`<b>Started from outside Languid</b>, by you or anyone who can message your agents: ${channels.map((x) => `${esc(SOURCE_LABELS[x.name])}: ${esc(activity(v, x.name, x.totals))}`).join('; ')}.`)
-  if (s.sourcesSince) lines.push(`Languid has kept a reason for every request since ${esc(dateLabel(s.sourcesSince, v.zone ?? 'UTC'))}. Before that, chats, tasks, Machines and scheduled wakeups come from your agents’ history, and the rest shows as “${esc(SOURCE_LABELS.before)}”.`)
+  if (s.sourcesSince) lines.push(`Languid has kept a reason for every request since ${esc(dateLabel(s.sourcesSince, v.zone ?? 'UTC'))}. Before that, chats, tasks, wake-ups and old schedules come from your agents’ history, and the rest shows as “${esc(SOURCE_LABELS.before)}”.`)
   lines.push(`Turn off summaries of quiet chats, chat titles and ideas on Home in <a href="${BACKGROUND_SETTINGS}">Settings</a>.`)
   return `<div class="alone">${lines.map((l) => `<p>${l}</p>`).join('')}</div>`
 }
@@ -302,11 +302,11 @@ function clock(iso: string, zone: string): string {
 const VIA: Record<string, string> = { discord: 'Discord', telegram: 'Telegram', mcp: 'MCP', cli: 'Command line', api: 'App', app: 'App', memory: 'Memory correction' }
 
 /** Runs come from these sources; a run is one of them. */
-const RUN_LABELS: Partial<Record<UsageSource, string>> = { chat: 'Chat', discord: 'Discord message', telegram: 'Telegram message', task: 'Task', machine: 'Machine', schedule: 'Scheduled wakeup' }
+const RUN_LABELS: Partial<Record<UsageSource, string>> = { chat: 'Chat', discord: 'Discord message', telegram: 'Telegram message', task: 'Task', machine: 'Wake-up', schedule: 'Old schedule' }
 
 /** What started a run, in words. */
 function runSourceText(v: UsageView, r: TopRun): string {
-  if (r.source === 'machine' && r.machine) return v.machineNames?.[`${r.agent}/${r.machine}`] ? `Machine: ${v.machineNames[`${r.agent}/${r.machine}`]}` : 'Machine'
+  if (r.source === 'machine' && r.machine) return v.machineNames?.[`${r.agent}/${r.machine}`] ? `Wake-up: ${v.machineNames[`${r.agent}/${r.machine}`]}` : 'Wake-up'
   if (r.source === 'chat' && r.via && VIA[r.via]) return `Chat from ${VIA[r.via]}`
   return RUN_LABELS[r.source] ?? SOURCE_LABELS[r.source] ?? 'Run'
 }

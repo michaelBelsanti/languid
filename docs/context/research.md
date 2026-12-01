@@ -4,7 +4,7 @@ Findings from earlier research, so you don't redo it. Nothing here is decided un
 
 ## Harness and RLM plan (2026-11-21)
 
-From a paper on harness design, proposed order: Machine evals and scale variants (root vs sub-call token split) first; then an RLM mode (batched `ai.languid.llm.query` sub-calls plus a `context` global in the xrpc sandbox, consolidator as map-reduce); stubs; sub-call grading; tail-recursive tasks (eval-gated); root-only corpus. Not started; waiting on Cameron.
+From a paper on harness design, proposed order: Wake-up evals and scale variants (root vs sub-call token split) first; then an RLM mode (batched `ai.languid.llm.query` sub-calls plus a `context` global in the xrpc sandbox, consolidator as map-reduce); stubs; sub-call grading; tail-recursive tasks (eval-gated); root-only corpus. Not started; waiting on Cameron.
 
 ## Web search resale
 

@@ -48,13 +48,13 @@ When your credit runs out, agents on Languid's models stop answering until you a
 
 [Usage](/usage) shows today or the last 7, 30 or 90 days:
 
-- **What ran with nobody chatting:** how many times Machines and scheduled wakeups ran, and the requests and tokens they and summaries of quiet chats used, also on your own key. Work started from Discord or Telegram, by you or anyone who can message your agents, gets a line of its own.
-- **What spent it:** chats, Discord and Telegram messages, tasks, each Machine, scheduled wakeups, the command line, apps, and the small requests Languid makes to a model for you: chat titles, summaries of long chats, ideas on Home, Auto's checks, voice messages and web search. Hover over a reason to see what it is.
+- **What ran with nobody chatting:** how many times wake-ups ran, and the requests and tokens they and summaries of quiet chats used, also on your own key. Work started from Discord or Telegram, by you or anyone who can message your agents, gets a line of its own.
+- **What spent it:** chats, Discord and Telegram messages, tasks, each wake-up, the command line, apps, and the small requests Languid makes to a model for you: chat titles, summaries of long chats, ideas on Home, Auto's checks, voice messages and web search. Hover over a reason to see what it is.
 - **By agent and by model:** how many requests each made, how much text went in and out, how much was reused at a lower price, and what you paid. Text is counted in tokens, the pieces of text a model reads and writes and charges by. Requests on your own key show **Your key** and cost no credit.
-- **What cost most each day:** up to five pieces of work a day, in your time zone, with the agent, what started the work (a chat, a task, a Machine or a scheduled wakeup), the model, tokens and cost. Each links to its thread and the agent's Activity.
+- **What cost most each day:** up to five pieces of work a day, in your time zone, with the agent, what started the work (a chat, a task or a wake-up), the model, tokens and cost. Each links to its thread and the agent's Activity.
 - **Cloud sandbox:** hours used this month. The sandbox and volume are monthly plans paid by card, and spend no credit.
 
-Requests from before November 27, 2026 have no reason kept. For those, Usage takes chats, tasks, Machines and scheduled wakeups from your agents' history, and shows the rest as **Before Nov 27 (no reason kept)**. **Other** is for requests Languid couldn't give a reason, and should stay empty.
+Requests from before November 27, 2026 have no reason kept. For those, Usage takes chats, tasks and wake-ups from your agents' history, and shows the rest as **Before Nov 27 (no reason kept)**. **Other** is for requests Languid couldn't give a reason, and should stay empty.
 
 ### Turn off work Languid does for you
 

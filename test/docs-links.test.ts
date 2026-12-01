@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
-import { DOC_PAGES, docAt, docMarkdown, renderDoc } from '../src/docs.ts'
+import { DOC_PAGES, docAt, docMarkdown, docRedirect, renderDoc } from '../src/docs.ts'
 
 const root = path.resolve(import.meta.dirname, '..')
 const ORIGIN = 'https://languid.test'
@@ -14,7 +14,7 @@ const ORIGIN = 'https://languid.test'
 const APP_PAGES = new Set([
   '/', '/home', '/profile', '/about', '/settings', '/settings/apps', '/settings/api-keys', '/feedback', '/inbox', '/computers', '/billing', '/usage', '/discord', '/telegram', '/notifications', '/whats-new', '/signup', '/install', '/llms.txt', '/mcp', '/what-we-collect', '/analytics',
   '/settings/models', '/settings/credits', '/settings/notifications', '/settings/groups', '/settings/chatgpt', '/settings/tools',
-  '/agent', '/agent/settings', '/agent/memory', '/agent/machines', '/agent/activity', '/agent/records', '/agent/standards',
+  '/agent', '/agent/settings', '/agent/memory', '/agent/wakeups', '/agent/machines', '/agent/activity', '/agent/records', '/agent/standards',
 ])
 
 const ids = new Map<string, Set<string>>()
@@ -34,6 +34,9 @@ function broken(href: string, from: string): string | undefined {
   const url = new URL(href, `${ORIGIN}${from}`)
   if (url.origin !== ORIGIN) return undefined
   if (url.pathname.startsWith('/docs')) {
+    // A page that moved (old What's new entries link /docs/machines): the redirect lands on its new page; old headings are gone.
+    const moved = docRedirect(url.pathname)
+    if (moved) return docAt(moved) ? undefined : `${url.pathname} redirects to ${moved}, which isn't a page`
     const at = docAt(url.pathname)
     if (!at) return `no docs page at ${url.pathname}`
     const id = url.hash.slice(1)

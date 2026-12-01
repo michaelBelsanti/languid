@@ -14,7 +14,7 @@ import type { SpaceRecord } from './atproto/space.ts'
 import { tid } from './atproto/tid.ts'
 import { NSID, type Machine } from './records.ts'
 // Used only inside calls: machines.ts imports this file, so nothing of it is read at load.
-import { inheritors, machineCardFields, machineQuestion, stopsOnDelete } from './machines.ts'
+import { AGENT_OWN, machineCardFields, machineQuestion } from './machines.ts'
 import { buildRoot, filesOf, gzip, MAX_SITE_FILES, siteChanged, siteNameOf, siteUrl, SITE_NSID, type BlobRef, type SiteRecord } from './sites.ts'
 import { XRPC_CALL_METHOD, type MethodShape, type PolicyRequest } from './policy.ts'
 import { HOURLY_LIMIT, MAX_TEXT, MAX_TITLE } from './notify.ts'
@@ -83,7 +83,7 @@ export const SPACE_COLLECTIONS: Record<string, string> = {
   [NSID.toolDefinition]: 'definitions of your tools',
   [NSID.computer]: 'computers that run your computer tools',
   [NSID.toolJob]: 'background jobs and their outcomes',
-  [NSID.machine]: 'Machines: background work set up on you, by your owner or by you (ai.languid.machine.create); each run has its own thread',
+  [NSID.machine]: 'Wake-ups: a time or an event plus a message that starts a run of yours, set up by your owner or by you (ai.languid.wakeups.create); each run has its own thread',
   [NSID.wakeup]: 'automated inputs; assistant messages link back with wakeup URI and CID',
   [NSID.run]: 'your runs: what started each, model, duration, tokens, cost, approvals and how it ended; `thread` is the thread rkey',
   [NSID.approvalRequest]: 'calls that asked your owner first; `call` is the tool.call',
@@ -781,12 +781,12 @@ const startRun: Method = {
         machines: {
           type: 'array',
           items: obj({
-            rkey: str('Machine rkey to modify on the scratch copies'),
+            rkey: str('Wake-up rkey to modify on the scratch copies'),
             goal: str('New goal to try'),
             permissions: { type: ['object', 'null'], description: 'Policy { rules } to try, or null for no tools' },
             model: { type: ['object', 'null'], description: '{ provider, id } to try, or null for the agent\'s model' },
           }, ['rkey']),
-          description: 'Machine edits to try on the scratch copies',
+          description: 'Wake-up edits to try on the scratch copies',
         },
       }),
     },
@@ -899,7 +899,7 @@ const proposeChange: Method = {
   nsid: 'ai.languid.eval.proposeChange',
   kind: 'procedure',
   description:
-    'Propose applying the exact changes (system prompt, model, reasoning, blocks, or Machine edits) verified by a completed eval run. Your owner sees the service-verified eval and holdout results alongside the proposed change and chooses whether to apply it.',
+    'Propose applying the exact changes (system prompt, model, reasoning, blocks, or wake-up edits) verified by a completed eval run. Your owner sees the service-verified eval and holdout results alongside the proposed change and chooses whether to apply it.',
   input: obj({
     run: str('URI or rkey of a completed ai.languid.eval.run that tested the changes (ideally a passing gate run)'),
     summary: str('Short explanation (1-2 sentences) of what changed and why'),
@@ -929,14 +929,16 @@ const proposeChange: Method = {
 
 export const EVAL_METHODS: Method[] = [listCases, getCase, putCase, deleteCase, listRuns, startRun, getRun, proposeChange]
 
-// ---- Machines (docs/machines.md) --------------------------------------------
-// The agent can set up background work on itself, as its owner can on the Machines tab. Each change
-// asks the owner once (the default policy), and a Machine's permissions only narrow the agent's own
-// policy, so nothing the agent sets up can do more than the agent itself.
+// ---- Wake-ups (docs/wakeups.md) --------------------------------------------
+// The agent can set up wake-ups on itself, as its owner can on the Wake-ups page. Each change asks the
+// owner once (the default policy), and a wake-up's permissions only narrow the agent's own policy, so
+// nothing the agent sets up can do more than the agent itself. The ai.languid.wakeups.* names are the
+// documented ones; ai.languid.machine.* (from when wake-ups were Machines) work the same, and a policy
+// rule for either name covers both (METHOD_ALIASES, src/policy.ts).
 
 const machineHost = (ctx: MethodContext) => {
   const host = ctx.store.machineHost
-  if (!host) throw new Error("Machines can't be set up from here (only in the service)")
+  if (!host) throw new Error("Wake-ups can't be set up from here (only in the service)")
   return host
 }
 const machineTarget = (args: any) => ({ repo: 'self' as const, collection: NSID.machine, rkey: typeof args?.rkey === 'string' && args.rkey ? args.rkey : undefined, write: true })
@@ -947,19 +949,16 @@ const machineName = (store: AgentStore, rkey: unknown) => {
 }
 
 const triggerSchema: Schema = {
-  type: ['object', 'null'],
+  type: 'object',
   description:
-    'When it runs. { type: "threadSettled", quietMinutes } after a conversation of yours goes quiet (default 30 minutes), skipping conversations waiting on your owner (wait_for_owner) unless includeAwaiting is true; ' +
-    '{ type: "schedule", startsAt, intervalSeconds? } once at startsAt (ISO time with a timezone), or every intervalSeconds (60 or more) from it; ' +
-    '{ type: "jobEnd" } when one of your background jobs finishes; ' +
-    '{ type: "recordWritten", collection, match? } once for each new record of that collection in your space (made after the Machine), optionally only those whose top-level text fields equal match; { type: "recordWritten", collection, match?, quietMinutes } instead runs once for a burst of them, after quietMinutes (1-1440) with none new. ' +
-    'null: a template that never runs on its own; Machines that extend it do.',
+    'When it wakes you. { type: "schedule", startsAt, intervalSeconds? } once at startsAt (ISO time with a timezone), or every intervalSeconds (60 or more) from it; ' +
+    '{ type: "recordWritten", collection, match? } once for each new record of that collection in your space (made after the wake-up), optionally only those whose top-level text fields equal match, ' +
+    'for example ai.languid.eval.case (a standard is saved) or ai.languid.eval.run with match { status: "completed" }; { type: "recordWritten", collection, match?, quietMinutes } instead runs once for a burst of them, after quietMinutes (1-1440) with none new.',
   properties: {
-    type: { type: 'string', enum: ['threadSettled', 'schedule', 'jobEnd', 'recordWritten'] },
+    type: { type: 'string', enum: ['schedule', 'recordWritten'] },
     collection: str('recordWritten: the collection NSID to watch'),
     match: { type: 'object', description: 'recordWritten: up to 4 top-level fields and the text each must equal' },
-    includeAwaiting: { type: 'boolean', description: 'threadSettled: also run on conversations waiting on your owner' },
-    quietMinutes: int('threadSettled: minutes of quiet (default 30); recordWritten: batch, minutes with no new record (1-1440)', 1, 10080, 30),
+    quietMinutes: int('recordWritten: batch, minutes with no new record (1-1440)', 1, 1440),
     startsAt: str('schedule: first run, ISO time with a timezone'),
     intervalSeconds: int('schedule: seconds between runs; omit to run once', 60, 31622400),
   },
@@ -967,35 +966,28 @@ const triggerSchema: Schema = {
 }
 const machineFields: Record<string, Schema> = {
   name: str('A short name, 1-200 characters, shown to your owner'),
-  goal: str('What each run does, written to yourself: you get it as the run\'s instructions, with no other context (and, for threadSettled, the conversation that went quiet). Up to 8000 bytes.'),
+  goal: str('The message you get when it wakes you, written to yourself: you get it as the run\'s instructions, with no other context (and, for recordWritten, the new records). Up to 8000 bytes.'),
   trigger: triggerSchema,
   model: { type: ['object', 'null'], description: 'The model runs use, { provider, id }, one your owner can run in the chat. Omit for your own model. Your owner\'s Languid credit pays only for the models it covers; others need their own key.', properties: { provider: { type: 'string' }, id: { type: 'string' } }, required: ['provider', 'id'] },
   permissions: {
     type: ['object', 'null'],
     description:
-      `What runs may call, as policy rules like yours: { rules: [{ method, collection?, repo?, effect }] }, first match wins. They only narrow your own policy: a call runs only if both allow it, and asks your owner if either says approve. ` +
-      `Omit for a run with no tools (it just thinks and replies). Edit memory: { method: "ai.languid.memory.*Block", effect: "allow" } (or "approve" to ask first). Read records: allow com.atproto.repo.getRecord, com.atproto.repo.listRecords and ai.languid.memory.searchRecords. ` +
-      'Search the web: allow ai.languid.web.* (runs read only pages their searches found). Notify your owner: allow ai.languid.notify.send. Runs never get computers, Discord messages or helpers, and a script in a run that needs approval is refused, since nobody watches runs live.',
+      'Omit it: a run may do what you may in a chat (your own policy). To allow less, give policy rules like yours: { rules: [{ method, collection?, repo?, effect }] }, first match wins; they only narrow your own policy. ' +
+      'Runs never get computers, Discord or Telegram messages or helpers, and a script in a run that needs approval is refused, since nobody watches runs live. null on update: back to what you may.',
     properties: { rules: { type: 'array', items: { type: 'object' } } },
     required: ['rules'],
-  },
-  extends: {
-    type: ['object', 'null'],
-    description:
-      'The Machine it inherits from: { uri } of another of your Machines (or { uri, cid } of a template another account publishes). Each run gets that Machine\'s goal before its own, may do only what both allow, ' +
-      'runs at most the lower of their daily limits, and uses its own model or else the inherited one. A change to the parent applies to every child on its next run. At most 4 levels. null stops inheriting.',
-    properties: { uri: { type: 'string' }, cid: { type: 'string' } },
-    required: ['uri'],
   },
   dailyRuns: int('Most runs it may start per UTC day', 1, 1000, 50),
   enabled: { type: 'boolean', description: 'Off: it keeps its settings and doesn\'t run. Default on.' },
 }
-const machineOut: Schema = obj({ machine: obj({ uri: str('Machine URI'), rkey: str('Its record key'), value: { type: 'object', description: 'The ai.languid.machine record' } }) }, ['machine'])
+const machineOut: Schema = obj({ machine: obj({ uri: str('Wake-up URI'), rkey: str('Its record key'), value: { type: 'object', description: 'The wake-up (an ai.languid.machine record; goal is its message)' } }) }, ['machine'])
+/** Without permissions, a new wake-up may do what the agent may; null on update means the same. */
+const withOwnPermissions = (args: Record<string, unknown> | undefined, creating: boolean) => (creating ? (args?.permissions === undefined || args.permissions === null ? { ...args, permissions: AGENT_OWN } : args) : args?.permissions === null ? { ...args, permissions: AGENT_OWN } : args)
 
 const listMachines: Method = {
-  nsid: 'ai.languid.machine.listMachines',
+  nsid: 'ai.languid.wakeups.list',
   kind: 'query',
-  description: 'List your Machines (background work set up on you, by your owner or by you), each with its settings, runs started today and latest run.',
+  description: 'List your wake-ups (set up on you by your owner or by you), each with its settings, runs started today and latest run.',
   input: obj({}),
   output: obj({ machines: { type: 'array', items: { type: 'object' } } }, ['machines']),
   target: () => ({ repo: 'self', collection: NSID.machine, write: false }),
@@ -1006,65 +998,86 @@ const listMachines: Method = {
 }
 
 const createMachine: Method = {
-  nsid: 'ai.languid.machine.create',
+  nsid: 'ai.languid.wakeups.create',
   kind: 'procedure',
   description:
-    'Set up a Machine: background work you do on your own, on a trigger, each run in a thread of its own. Your owner is asked first and sees it on your Machines tab. ' +
-    'Use one for work that should keep happening without your owner asking: a daily digest, tidying memory after conversations, checking on jobs. ' +
+    'Set up a wake-up: when it fires, its message arrives in a thread of its own and you work on it as in any conversation. Your owner is asked first and sees it on your Wake-ups page. ' +
+    'Use one for work that should keep happening without your owner asking: a morning brief, a weekly check on a project, a look at each new standard. ' +
     'Runs cost what a conversation of yours would.',
   input: obj(machineFields, ['name', 'goal', 'trigger']),
   output: machineOut,
   target: machineTarget,
   shape: machineShape,
-  approval: (args) => ({ intention: `set up the Machine "${String(args?.name ?? '').slice(0, 200)}"`, args: { ...machineQuestion(args), kind: 'machine', fields: machineCardFields(args) } }),
+  approval: (args) => ({ intention: `set up the wake-up "${String(args?.name ?? '').slice(0, 200)}"`, args: { ...machineQuestion(args), kind: 'machine', fields: machineCardFields(args) } }),
   ownerEdits: true,
   async run(args, ctx) {
     const thread = ctx.callId ? ctx.store.getCall?.(ctx.callId)?.value.thread : undefined
-    return machineHost(ctx).create(args, thread && ctx.callId ? { thread, call: ctx.callId } : undefined)
+    return machineHost(ctx).create(withOwnPermissions(args, true), thread && ctx.callId ? { thread, call: ctx.callId } : undefined)
   },
 }
 
 const updateMachine: Method = {
-  nsid: 'ai.languid.machine.update',
+  nsid: 'ai.languid.wakeups.update',
   kind: 'procedure',
-  description: 'Change one of your Machines: give its rkey and only the fields to change. model: null goes back to your own model; permissions: null takes its tools away; enabled: false turns it off. Your owner is asked first.',
-  input: obj({ rkey: str('The Machine\'s record key, from listMachines'), ...machineFields }, ['rkey']),
+  description: 'Change one of your wake-ups: give its rkey and only the fields to change. model: null goes back to your own model; enabled: false turns it off. Your owner is asked first.',
+  input: obj({ rkey: str('The wake-up\'s record key, from ai.languid.wakeups.list'), ...machineFields }, ['rkey']),
   output: machineOut,
   target: machineTarget,
   shape: machineShape,
   approval: (args, store) => {
     const { rkey: _r, ...rest } = args ?? {}
     const existing = typeof args?.rkey === 'string' ? store.recordsOf<Machine>(NSID.machine).find((r) => r.rkey === args.rkey)?.value : undefined
-    return { intention: `change the Machine ${machineName(store, args?.rkey)}`, args: { ...machineQuestion(rest), kind: 'machine', fields: machineCardFields(rest, existing) } }
+    return { intention: `change the wake-up ${machineName(store, args?.rkey)}`, args: { ...machineQuestion(rest), kind: 'machine', fields: machineCardFields(rest, existing) } }
   },
   ownerEdits: true,
   async run(args, ctx) {
     const { rkey: _r, ...input } = args ?? {}
-    return machineHost(ctx).update(need(args, 'rkey'), input)
+    return machineHost(ctx).update(need(args, 'rkey'), withOwnPermissions(input, false))
   },
 }
 
 const deleteMachine: Method = {
-  nsid: 'ai.languid.machine.delete',
+  nsid: 'ai.languid.wakeups.delete',
   kind: 'procedure',
-  description: 'Delete one of your Machines for good. Runs it already made stay. To pause one instead, update it with enabled: false. Your owner is asked first.',
-  input: obj({ rkey: str('The Machine\'s record key, from listMachines') }, ['rkey']),
-  output: obj({ stopped: { type: 'array', items: { type: 'string' }, description: 'Machines that inherited from it and stop running now' } }),
+  description: 'Delete one of your wake-ups for good. Runs it already made stay. To pause one instead, update it with enabled: false. Your owner is asked first.',
+  input: obj({ rkey: str('The wake-up\'s record key, from ai.languid.wakeups.list') }, ['rkey']),
+  output: obj({}),
   target: machineTarget,
   shape: machineShape,
-  // The question names the Machines that inherit from it, since deleting it stops them.
-  approval: (args, store) => {
-    const all = store.recordsOf<Machine>(NSID.machine)
-    const m = typeof args?.rkey === 'string' ? all.find((r) => r.rkey === args.rkey) : undefined
-    const warning = m ? stopsOnDelete(inheritors(m.uri, all).map((k) => k.value.name)) : undefined
-    return { intention: `delete the Machine ${machineName(store, args?.rkey)}`, args: { rkey: args?.rkey, ...(warning ? { warning } : {}) } }
-  },
+  approval: (args, store) => ({ intention: `delete the wake-up ${machineName(store, args?.rkey)}`, args: { rkey: args?.rkey } }),
   async run(args, ctx) {
     return machineHost(ctx).delete(need(args, 'rkey'))
   },
 }
 
-export const MACHINE_METHODS: Method[] = [listMachines, createMachine, updateMachine, deleteMachine]
+/** The names from when wake-ups were Machines: the same methods, kept for agents and scripts that use them. */
+export const MACHINE_ALIASES: Record<string, string> = {
+  'ai.languid.machine.listMachines': 'ai.languid.wakeups.list',
+  'ai.languid.machine.create': 'ai.languid.wakeups.create',
+  'ai.languid.machine.update': 'ai.languid.wakeups.update',
+  'ai.languid.machine.delete': 'ai.languid.wakeups.delete',
+}
+const WAKEUP_METHODS = [listMachines, createMachine, updateMachine, deleteMachine]
+export const MACHINE_METHODS: Method[] = [
+  ...WAKEUP_METHODS,
+  ...Object.entries(MACHINE_ALIASES).map(([old, now]) => {
+    const m = WAKEUP_METHODS.find((x) => x.nsid === now)!
+    // The old names keep their old meaning for permissions: omitted, the run has no tools.
+    const run: Method['run'] =
+      now === 'ai.languid.wakeups.create'
+        ? async (args, ctx) => {
+            const thread = ctx.callId ? ctx.store.getCall?.(ctx.callId)?.value.thread : undefined
+            return machineHost(ctx).create(args, thread && ctx.callId ? { thread, call: ctx.callId } : undefined)
+          }
+        : now === 'ai.languid.wakeups.update'
+          ? async (args, ctx) => {
+              const { rkey: _r, ...input } = args ?? {}
+              return machineHost(ctx).update(need(args, 'rkey'), input)
+            }
+          : m.run
+    return { ...m, nsid: old, run, description: `The old name of ${now}, from when wake-ups were called Machines. ${m.description}` }
+  }),
+]
 
 // ---- web search, fetch and notifications (src/web-search.ts, src/notify.ts) ----------------------
 // They reach outside the agent's space, through the service: the web, and the owner's own channels.

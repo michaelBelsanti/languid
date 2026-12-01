@@ -63,7 +63,7 @@ import { labelText } from './enroll.ts'
 import { noRunners, type RunnerPool } from './hub.ts'
 import { loadImage, IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from './images.ts'
 import type { JobReport } from './jobs.ts'
-import { awaitingOwner, machineInput, machinePolicy, machinesContext, machineToolNames, resolveMachine } from './machines.ts'
+import { awaitingOwner, machineInput, machinePolicy, machinesContext, machineToolNames } from './machines.ts'
 import type { ToolContent } from './runner.ts'
 import { updateState, type AgentEntry, type State } from './state.ts'
 import { sameUrlKey, untrusted, type FetchedPage, type SearchResult } from './web-search.ts'
@@ -3150,7 +3150,7 @@ export class AgentStore {
           const machine = this.recordsOf<Machine>(NSID.machine).find((m) => m.uri === w.source.uri)
           const after = this.previousReviewedSubject(r as Rec<Wakeup>)
           const conversation = w.subject?.uri.includes(`/${NSID.message}/`) ? this.conversationText(w.subject, { after }) : undefined
-          const tools = !!machine && machineToolNames(machinePolicy(this.policy(), resolveMachine(machine, this.recordsOf<Machine>(NSID.machine)).machine), this.feedback).length > 0
+          const tools = !!machine && machineToolNames(machinePolicy(this.policy(), machine.value), this.feedback).length > 0
           out.push({ role: 'user', content: machineInput(w, { name: machine?.value.name, tools, ...(conversation ? { conversation } : {}) }), timestamp: Date.parse(w.createdAt) })
           continue
         }

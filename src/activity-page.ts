@@ -1,13 +1,13 @@
 // An agent's Activity tab (`/agents/<name>/activity`): its runs, newest first, from its
 // ai.languid.run records (src/runs.ts). Each row says when, what started it, how it ended, the
 // model, how long it took, what it used and cost, and links to its thread. A summary of the last
-// 30 days sits on top; filters narrow to chats, helpers, Machines or failures. Plain links, no script.
+// 30 days sits on top; filters narrow to chats, helpers, wake-ups or failures. Plain links, no script.
 
 import type { RunRecord } from './runs.ts'
 import { AGENT_HEAD, esc, page, type Page } from './web.ts'
 
 export const ACTIVITY_PAGE_SIZE = 50
-export const FILTERS = { all: 'All', chat: 'Chats', helper: 'Tasks', machine: 'Machines', failed: 'Failed' } as const
+export const FILTERS = { all: 'All', chat: 'Chats', helper: 'Tasks', machine: 'Wake-ups', failed: 'Failed' } as const
 export type ActivityFilter = keyof typeof FILTERS
 
 export interface ActivityRun {
@@ -50,7 +50,7 @@ const VIA: Record<string, string> = { web: 'Chat', discord: 'Discord', mcp: 'MCP
 export function startedBy(r: RunRecord, machines: Map<string, string>): string {
   if (r.kind === 'helper') return 'Task'
   if (r.kind === 'wakeup') return 'Scheduled'
-  if (r.kind === 'machine') return r.machine && machines.has(r.machine) ? `Machine: ${machines.get(r.machine)}` : 'Machine'
+  if (r.kind === 'machine') return r.machine && machines.has(r.machine) ? `Wake-up: ${machines.get(r.machine)}` : 'Wake-up'
   return VIA[r.via ?? ''] ?? 'App'
 }
 

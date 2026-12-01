@@ -70,7 +70,7 @@ test('Machine template choices wrap as whole chips on a phone', { skip: !process
   t.after(() => browser.close())
   const html = String(machinesPage({
     agent: 'scout', handle: 'scout.test', agentModel: 'test/model', models: [], machines: [],
-    zone: 'UTC', now: Date.parse('2026-11-22T00:00:00Z'), start: 'blank', creating: true,
+    zone: 'UTC', now: Date.parse('2026-11-22T00:00:00Z'), creating: true,
   }).body).replace(APP_NAV, '')
   const page = await browser.newPage({ viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true })
   await page.route('http://chat.test/**', async (route) => {

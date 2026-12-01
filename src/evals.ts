@@ -18,7 +18,7 @@ import { tid } from './atproto/tid.ts'
 import { XrpcError, type PdsCall, type AgentSession } from './atproto/xrpc.ts'
 import { runScript } from './codemode.ts'
 import { Harness } from './harness.ts'
-import { jobPrompt, MAX_STEPS, machinePolicy, recordPrompt, resolveMachine } from './machines.ts'
+import { jobPrompt, MAX_STEPS, machinePolicy, recordPrompt } from './machines.ts'
 import { isRateLimit, Limiter, runPool } from './pool.ts'
 import { agentSpaceRef, openAgentSpace } from './manager.ts'
 import { METHODS } from './methods.ts'
@@ -414,19 +414,12 @@ export async function runTrial(h: Harness, c: EvalCase, opts: TrialOptions = {})
         : allMachines.find((m) => m.value.name === ms.name) ?? allMachines.find((m) => m.value.name.toLowerCase() === ms.name?.toLowerCase())
       if (!target) {
         status = 'error'
-        error = `step ${i + 1}: Machine ${ms.rkey ?? ms.name ?? '(unnamed)'} not found`
+        error = `step ${i + 1}: wake-up ${ms.rkey ?? ms.name ?? '(unnamed)'} not found`
         skip(`the step ended: error (${show(error, 200)})`)
         stopped = true
         continue
       }
-      const resolved = resolveMachine(target, allMachines)
-      if (resolved.error) {
-        status = 'error'
-        error = `step ${i + 1}: Machine ${target.rkey}: ${resolved.error}`
-        skip(`the step ended: error (${show(error, 200)})`)
-        stopped = true
-        continue
-      }
+      const resolved = { machine: target.value }
       let subject: StrongRef | undefined
       let sourceThread: string | undefined
       let prompt = ms.prompt ?? resolved.machine.goal
@@ -728,7 +721,7 @@ export async function openTrial(authority: Actor, entry: AgentEntry, session: Ag
       })
     }
     for (const m of changes.machines ?? []) {
-      if (!copiedMachines.has(m.rkey)) throw new Error(`no Machine "${m.rkey}" to change`)
+      if (!copiedMachines.has(m.rkey)) throw new Error(`no wake-up "${m.rkey}" to change`)
     }
   } catch (e) {
     await close().catch(() => {})
@@ -1330,10 +1323,10 @@ export function evalRunEvidence(
     changes.machines = v.changes.machines
     for (const m of v.changes.machines) {
       const name = machineNames?.get(m.rkey)
-      labels.push(name ? `Machine "${name}"` : `Machine ${m.rkey}`)
+      labels.push(name ? `Wake-up "${name}"` : `Wake-up ${m.rkey}`)
     }
   }
-  if (!labels.length) throw new Error(`run ${run.rkey} did not test any changes to instructions, model, reasoning, blocks, or Machines`)
+  if (!labels.length) throw new Error(`run ${run.rkey} did not test any changes to instructions, model, reasoning, blocks, or wake-ups`)
   const summary = verifiedSummary(v.summary)
   const holdout = verifiedSummary(v.holdout)
   const gate = v.gate === true

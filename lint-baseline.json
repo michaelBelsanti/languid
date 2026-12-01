@@ -1,8 +1,8 @@
 {
   "rules": {
     "correctness/noUnusedVariables": 17,
-    "suspicious/noEmptyBlockStatements": 261,
-    "suspicious/noExplicitAny": 1455
+    "suspicious/noEmptyBlockStatements": 260,
+    "suspicious/noExplicitAny": 1443
   },
   "files": {
     "packages/pi-languid/index.ts": {
@@ -135,7 +135,7 @@
     },
     "src/machines.ts": {
       "suspicious/noEmptyBlockStatements": 2,
-      "suspicious/noExplicitAny": 14
+      "suspicious/noExplicitAny": 12
     },
     "src/main.ts": {
       "suspicious/noEmptyBlockStatements": 6,
@@ -260,7 +260,7 @@
     },
     "src/server.ts": {
       "suspicious/noEmptyBlockStatements": 31,
-      "suspicious/noExplicitAny": 183
+      "suspicious/noExplicitAny": 182
     },
     "src/service-auth.ts": {
       "suspicious/noExplicitAny": 3
@@ -316,8 +316,8 @@
       "suspicious/noExplicitAny": 2
     },
     "src/wakeups.ts": {
-      "suspicious/noEmptyBlockStatements": 2,
-      "suspicious/noExplicitAny": 3
+      "suspicious/noEmptyBlockStatements": 1,
+      "suspicious/noExplicitAny": 2
     },
     "src/web-search.ts": {
       "suspicious/noEmptyBlockStatements": 1,
@@ -484,16 +484,8 @@
     "test/machine-card.test.ts": {
       "suspicious/noExplicitAny": 9
     },
-    "test/machine-extends.test.ts": {
-      "suspicious/noEmptyBlockStatements": 2,
-      "suspicious/noExplicitAny": 17
-    },
     "test/machine-turn.test.ts": {
       "suspicious/noExplicitAny": 5
-    },
-    "test/machines-page.test.ts": {
-      "suspicious/noEmptyBlockStatements": 3,
-      "suspicious/noExplicitAny": 2
     },
     "test/machines.test.ts": {
       "suspicious/noEmptyBlockStatements": 2,
@@ -537,7 +529,7 @@
     },
     "test/ops-agent.test.ts": {
       "suspicious/noEmptyBlockStatements": 4,
-      "suspicious/noExplicitAny": 7
+      "suspicious/noExplicitAny": 4
     },
     "test/ops.test.ts": {
       "suspicious/noEmptyBlockStatements": 1,
@@ -641,9 +633,17 @@
     "test/voice-xrpc.test.ts": {
       "suspicious/noExplicitAny": 3
     },
+    "test/wakeup-triggers.test.ts": {
+      "suspicious/noEmptyBlockStatements": 2,
+      "suspicious/noExplicitAny": 12
+    },
     "test/wakeups-e2e.test.ts": {
       "suspicious/noEmptyBlockStatements": 3,
       "suspicious/noExplicitAny": 13
+    },
+    "test/wakeups-page.test.ts": {
+      "suspicious/noEmptyBlockStatements": 3,
+      "suspicious/noExplicitAny": 2
     },
     "test/wakeups-server.test.ts": {
       "suspicious/noExplicitAny": 6

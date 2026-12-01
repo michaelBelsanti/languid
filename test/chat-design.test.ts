@@ -303,10 +303,10 @@ test('a Settings page\'s sidebar is Back to app and the Settings groups, with no
 })
 
 test('an agent page has its name, handle and computers, and one tab rail over its six pages', () => {
-  const head = agentHead('scout', 'machines', { displayName: 'Scout', handle: 'scout.test', computers: [{ name: 'clipper', online: true }] })
+  const head = agentHead('scout', 'wakeups', { displayName: 'Scout', handle: 'scout.test', computers: [{ name: 'clipper', online: true }] })
   assert.match(head, /^<div class="agent-head"><h1>Scout<\/h1><p class="meta">scout\.test · Works on clipper<\/p><\/div><nav class="tab-rail" aria-label="Agent pages">/)
-  assert.deepEqual([...head.matchAll(/<a href="\/agents\/scout\/([a-z]+)"[^>]*>([^<]+)<\/a>/g)].map((m) => m[2]), ['Memory', 'Machines', 'Activity', 'Standards', 'Records', 'Settings'])
-  assert.match(head, /<a href="\/agents\/scout\/machines" aria-current="page">Machines<\/a>/)
+  assert.deepEqual([...head.matchAll(/<a href="\/agents\/scout\/([a-z]+)"[^>]*>([^<]+)<\/a>/g)].map((m) => m[2]), ['Memory', 'Wake-ups', 'Activity', 'Standards', 'Records', 'Settings'])
+  assert.match(head, /<a href="\/agents\/scout\/wakeups" aria-current="page">Wake-ups<\/a>/)
   assert.match(styled(chatPage(view).body), /\.tab-rail\{display:flex;[^}]*overflow-x:auto/)
 })
 

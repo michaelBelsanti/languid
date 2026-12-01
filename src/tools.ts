@@ -273,7 +273,7 @@ export const TOOL_SPECS: Spec[] = [
     executor: 'harness',
     description:
       'Mark this conversation as waiting on your owner. Call it when your reply asks them a question, needs their decision, or needs something only they can do before you can go on; then end your turn with that question. ' +
-      'The conversation shows Needs you until they write in it again, and Machines that run when a conversation goes quiet leave it alone until then. Don\'t call it for an optional offer ("want me to…?") that you can go on without.',
+      'The conversation shows Needs you until they write in it again, and memory after conversations leaves it alone until then. Don\'t call it for an optional offer ("want me to…?") that you can go on without.',
     parameters: obj({ need: str('What you need from them, in a few words, such as "pick a launch date"') }, ['need']),
   },
   {
@@ -438,7 +438,7 @@ export const TOOL_SPECS: Spec[] = [
     executor: 'harness',
     locks: false,
     description:
-      'Propose applying the exact changes (system prompt, model, reasoning, memory blocks, or Machine edits) verified by a completed eval run. ' +
+      'Propose applying the exact changes (system prompt, model, reasoning, memory blocks, or wake-up edits) verified by a completed eval run. ' +
       'Run your proposed changes through ai.languid.eval.startRun (ideally with gate: true) first, then call eval_propose with that run\'s URI or rkey and a short summary. ' +
       'Your owner sees the service-verified eval results and chooses whether to apply the change.',
     parameters: obj(

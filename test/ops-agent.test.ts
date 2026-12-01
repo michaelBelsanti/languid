@@ -9,7 +9,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { machineToolNames, opsStarterMachines, permissionsFrom, toolEffect, validateMachine } from '../src/machines.ts'
+import { machineToolNames, permissionsFrom, toolEffect } from '../src/machines.ts'
 import { opsLogText, type OpsEvent } from '../src/ops.ts'
 import { DEFAULT_POLICY, floor, narrow, XRPC_CALL_METHOD } from '../src/policy.ts'
 import { MAINTAINER_TOOLS } from '../src/tools.ts'
@@ -70,19 +70,6 @@ test('ops_log is a maintainer tool, and Machines with tools on maintainer agents
   assert.equal(toolEffect(memory, 'ops_log', sink), 'deny')
   assert.equal(toolEffect(memory, 'ops_log', maintainer), 'allow')
   assert.ok(!machineToolNames(narrow(DEFAULT_POLICY, [{ method: '*', effect: 'deny' }]), maintainer).includes('ops_log'), 'a Machine granted nothing stays tool-free')
-})
-
-test('the starter Machines are off, on the model given, and valid', () => {
-  const machines = opsStarterMachines({ provider: 'together', model: 'thinkingmachines/Inkling-2-Small' }, NOW)
-  assert.deepEqual(machines.map((m) => m.name), ['Bug triage', 'Feedback digest', 'Stall watch'])
-  for (const m of machines) {
-    const v = validateMachine(m, 'did:plc:owner')
-    assert.equal(v.enabled, false, m.name)
-    assert.deepEqual(v.model, { provider: 'together', id: 'thinkingmachines/Inkling-2-Small' })
-    assert.ok(Date.parse((v.trigger as any).startsAt) > NOW)
-  }
-  assert.deepEqual(machines.map((m) => (m.trigger as any).intervalSeconds), [86_400, 7 * 86_400, 3_600])
-  assert.equal(new Date((machines[1].trigger as any).startsAt).getUTCDay(), 1, 'the digest runs on Mondays')
 })
 
 test('memberspace management is blocked by the policy floor', () => {

@@ -1,6 +1,7 @@
-// An agent's Machines tab: its owner adds Machines (from Memory or blank), turns them off and
-// on, edits and deletes them at /agents/<name>/machines, and sees each one's runs. The old schedules
-// page sends them here. Real Spaces PDS, faux inference.
+// An agent's Wake-ups page: its owner adds wake-ups (Name, When, Message, Model, On), turns them off
+// and on, edits and deletes them at /agents/<name>/wakeups, and sees each one's runs. The old
+// Machines and Schedules pages send them here, and memory after conversations is a setting.
+// Real Spaces PDS, faux inference.
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -12,7 +13,7 @@ import { skipWithoutStack } from './stack.ts'
 import { createModels, fauxProvider, fauxAssistantMessage, fauxText } from '@earendil-works/pi-ai'
 import { cadence, nextRun, zonedToIso } from '../src/schedules-page.ts'
 import { formProblem, machinePage, machinesPage, type MachineRun, type MachineSummary } from '../src/machines-page.ts'
-import { MEMORY_MACHINE, validateMachine } from '../src/machines.ts'
+import { AGENT_OWN, MEMORY_MACHINE, validateMachine } from '../src/machines.ts'
 import type { Machine } from '../src/records.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
@@ -35,7 +36,7 @@ test('form times read in the picked zone, cadences read plainly, next runs follo
   assert.equal(nextRun({ ...s, enabled: false }, false, 0), undefined)
 })
 
-test('Machines pages render source thread, changed blocks, No changes, and closing note', () => {
+test('Wake-ups pages render source thread, changed blocks, No changes, and closing note', () => {
   const mVal = validateMachine(MEMORY_MACHINE, 'did:plc:owner')
   const runEdited: MachineRun = {
     wakeup: { rkey: 'w1', uri: 'at://space/w/w1', value: { source: { uri: 'at://space/m/mk', cid: 'c' }, kind: 'machine', scheduledFor: '2026-11-19T10:30:00.000Z', prompt: 'Keep.', thread: 'wt1', sourceThread: 'chat1', createdAt: '2026-11-19T10:30:00.000Z' } },
@@ -55,37 +56,52 @@ test('Machines pages render source thread, changed blocks, No changes, and closi
     tracksMemory: true,
     note: 'Nothing worth keeping.',
   }
-  const machine: MachineSummary = { rkey: 'mk', uri: 'at://space/m/mk', value: mVal, runsToday: 2, last: runEdited }
+  // Memory after conversations is a setting: the list leaves it out, so the list here shows a daily wake-up.
+  const daily = validateMachine({ name: 'Brief', goal: 'Brief me.', trigger: { type: 'schedule', startsAt: '2026-11-01T08:00:00Z', intervalSeconds: 86400 }, permissions: AGENT_OWN }, 'did:plc:owner')
+  const machine: MachineSummary = { rkey: 'mk', uri: 'at://space/m/mk', value: daily, runsToday: 2, last: runEdited }
+  const memory: MachineSummary = { rkey: 'mem', uri: 'at://space/m/mem', value: mVal, runsToday: 0 }
   const common = { agent: 'scout', handle: 'scout.languid.ai', agentModel: 'faux/m', models: [], zone: 'UTC', now: Date.parse('2026-11-19T12:00:00Z') }
 
-  const listHtml = machinesPage({ ...common, machines: [machine] }).body
-  assert.ok(listHtml.includes('<a class="k-title m-open-row" href="/agents/scout/machines/mk">'), listHtml)
-  assert.match(listHtml, /<span class="k-meta">Last run Nov 19, 10:30 AM UTC<\/span>/)
-  // Each Machine with a trigger has a switch beside its row's link, never inside it.
-  assert.match(listHtml, /<form class="m-sw" method="post" action="\/agents\/scout\/machines\/mk" data-switch data-no-busy data-name="Memory"><input type="hidden" name="action" value="off">/)
-  assert.match(listHtml, /role="switch" aria-checked="true" aria-label="Turn off Memory"/)
+  const listHtml = machinesPage({ ...common, machines: [machine, memory] }).body
+  assert.ok(listHtml.includes('<a class="k-title m-open-row" href="/agents/scout/wakeups/mk">'), listHtml)
+  assert.doesNotMatch(listHtml, /wakeups\/mem/, 'memory after conversations is a setting, not a listed wake-up')
+  assert.match(listHtml, /<span class="k-meta">Next run Nov 20, 8:00 AM UTC<\/span>/)
+  assert.match(listHtml, /Every day · faux\/m/)
+  // Each wake-up has a switch beside its row's link, never inside it.
+  assert.match(listHtml, /<form class="m-sw" method="post" action="\/agents\/scout\/wakeups\/mk" data-switch data-no-busy data-name="Brief"><input type="hidden" name="action" value="off">/)
+  assert.match(listHtml, /role="switch" aria-checked="true" aria-label="Turn off Brief"/)
   assert.doesNotMatch(listHtml, /<a [^>]*>(?:(?!<\/a>).)*<form/s)
   // Off: the row says so in place of when it runs, muted, and its switch turns it on.
-  const offHtml = machinesPage({ ...common, machines: [{ ...machine, value: { ...mVal, enabled: false } }] }).body
+  const offHtml = machinesPage({ ...common, machines: [{ ...machine, value: { ...daily, enabled: false } }] }).body
   assert.match(offHtml, /class="k-row m-row m-off"/)
   assert.match(offHtml, /<span class="k-meta">Off<\/span>/)
   assert.doesNotMatch(offHtml, /<span class="k-meta">(?:Next|Last) run/)
   // It keeps what it says while on, for a switch flipped back on in the page.
-  assert.match(offHtml, /data-on="Last run Nov 19, 10:30 AM UTC"/)
-  assert.match(offHtml, /aria-checked="false" aria-label="Turn on Memory"/)
-  // A template has no switch.
-  const tplHtml = machinesPage({ ...common, machines: [{ ...machine, value: { ...mVal, trigger: undefined } }] }).body
+  assert.match(offHtml, /data-on="Next run Nov 20, 8:00 AM UTC"/)
+  assert.match(offHtml, /aria-checked="false" aria-label="Turn on Brief"/)
+  // An old template (no trigger) isn't listed.
+  const tplHtml = machinesPage({ ...common, machines: [{ ...machine, value: { ...daily, trigger: undefined } }] }).body
   assert.doesNotMatch(tplHtml, /role="switch"/)
+  assert.match(tplHtml, /Your agent wakes up on its own/)
   assert.match(machinesPage({ ...common, machines: [{ ...machine, waiting: 3 }] }).body, />3 runs waiting on you</)
-  // The tab is the list: New Machine is a page of its own.
+  // The page is the list: New wake-up is a page of its own.
   assert.doesNotMatch(listHtml, /name="name" required/)
-  assert.match(listHtml, /<a class="k-btn k-primary" href="\/agents\/scout\/machines\?new">New Machine<\/a>/)
+  assert.match(listHtml, /<a class="k-btn k-primary" href="\/agents\/scout\/wakeups\?new">New wake-up<\/a>/)
 
-  const consolidatorHtml = machinesPage({ ...common, machines: [], start: 'consolidator', creating: true }).body
-  assert.match(consolidatorHtml, /name="name" required maxlength="200" value="Memory consolidator"/)
-  assert.match(consolidatorHtml, /name="when" value="schedule" checked/)
-  assert.match(consolidatorHtml, /name="editMemory" checked/)
-  assert.match(consolidatorHtml, /name="readRecords" checked/)
+  // New wake-up: Name, When, Message, Model and On; no permissions, templates or daily limit.
+  const newHtml = machinesPage({ ...common, machines: [], creating: true }).body
+  assert.deepEqual([...newHtml.matchAll(/<dt>(?:<label for="[^"]+">)?([^<]+)/g)].map((m) => m[1]), ['Name', 'When', 'Message', 'Model', 'On'])
+  assert.match(newHtml, /name="when" value="schedule" checked>On a schedule/)
+  assert.match(newHtml, /name="when" value="change">When something changes/)
+  assert.match(newHtml, /<option value="standard">A standard is saved<\/option>/)
+  assert.doesNotMatch(newHtml, /Shared feedback arrives/, 'the ops space only for the maintainer')
+  assert.match(machinesPage({ ...common, machines: [], creating: true, maintainer: true }).body, /<option value="feedback">Shared feedback arrives<\/option>/)
+  assert.match(newHtml, /id="m-on" type="checkbox" name="enabled" checked/)
+  assert.doesNotMatch(newHtml, /editMemory|readRecords|dailyRuns|Memory consolidator|Case writer|starts/)
+  // A trigger the form can't make shows as it is and stays.
+  const kept = machinePage({ ...common, machine: memory, runs: [] }).body
+  assert.match(kept, /name="when" value="keep" checked>After a conversation goes quiet for 30 minutes/)
+  assert.doesNotMatch(kept, /name="enabled"/, 'its switch is at the top')
 
   const detailHtml = machinePage({ ...common, machine, runs: [runNoop, runEdited] }).body
   assert.ok(detailHtml.includes('Reviewed <a href="/agents/scout?thread=chat1">SQLite decision</a>'), detailHtml)
@@ -96,7 +112,7 @@ test('Machines pages render source thread, changed blocks, No changes, and closi
   assert.match(detailHtml, /<span>No changes<\/span>/)
 })
 
-test('a form that does not save keeps what was typed, in its own words; a gone parent is not called shared', () => {
+test('a form that does not save keeps what was typed, in its own words', () => {
   const now = Date.parse('2026-11-19T12:00:00Z')
   const common = { agent: 'scout', handle: 'scout.languid.ai', agentModel: 'faux/m', models: [], zone: 'UTC', zoneKnown: true, now }
   const mem = validateMachine(MEMORY_MACHINE, 'did:plc:owner')
@@ -105,9 +121,9 @@ test('a form that does not save keeps what was typed, in its own words; a gone p
   // Validation's field names become the form's words.
   assert.equal(formProblem('dailyRuns must be a whole number from 1 to 1000'), 'Set a daily limit from 1 to 1,000 runs.')
   assert.equal(formProblem('intervalSeconds must be an integer between 60 and 31622400'), 'Repeat from every minute to every 366 days.')
-  assert.equal(formProblem("a Machine can't inherit from itself"), "a Machine can't inherit from itself")
+  assert.equal(formProblem('goal must be 1-8000 UTF-8 bytes'), 'Write a message of up to 8,000 characters.')
 
-  // What was typed, the reason by the button, and no template chosen.
+  // What was typed and the reason by the button.
   const typed = machinesPage({ ...common, machines: [], creating: true, template: { name: 'Typed', goal: 'Mine', trigger: { type: 'jobEnd' } }, formError: 'Pick a time zone.' }).body
   assert.match(typed, /value="Typed"/)
   assert.match(typed, /<p class="m-err">Pick a time zone\.<\/p><p class="m-acts">/)
@@ -116,13 +132,9 @@ test('a form that does not save keeps what was typed, in its own words; a gone p
   assert.match(draft, /<h2 class="sub-title">Memory<\/h2>/)
   assert.match(draft, /id="m-name" name="name" required maxlength="200" value="Renamed"/)
 
-  // A child whose parent is gone says so; one whose parent lives elsewhere is shared.
-  const orphan = row('a', { ...validateMachine({ name: 'Alpha', goal: 'x', trigger: { type: 'jobEnd' } }, 'did:plc:owner'), extends: { uri: 'at://space/m/root' } })
-  assert.match(machinePage({ ...common, machine: orphan, runs: [], family: [orphan], broken: 'the Machine it inherits from is gone' }).body, /<dt>Inherits from<\/dt><dd><span>A Machine that’s gone<\/span>/)
-  assert.match(machinePage({ ...common, machine: orphan, runs: [], family: [orphan] }).body, /<span>A shared Machine<\/span>/)
 })
 
-test('owners manage Machines on the Machines tab', { skip: skipWithoutStack(up) }, async (t) => {
+test('owners manage wake-ups on the Wake-ups page', { skip: skipWithoutStack(up) }, async (t) => {
   process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-machines-page-'))
   const { loadState, saveState } = await import('../src/state.ts')
   const { ensureOwner, createAgent, deleteAccount } = await import('../src/manager.ts')
@@ -173,8 +185,8 @@ test('owners manage Machines on the Machines tab', { skip: skipWithoutStack(up) 
   await client.setModel(faux.provider.id, faux.getModel().id)
 
   // Agent pages are at the agent's full handle; its bare name is the older form.
-  const list = `${url}/agents/${entry.agent.handle}/machines`
-  const shortList = `${url}/agents/${entry.name}/machines`
+  const list = `${url}/agents/${entry.agent.handle}/wakeups`
+  const shortList = `${url}/agents/${entry.name}/wakeups`
   const owner = `languid_session=${ownerWeb}`
   let tz = ''
   const view = async (path = list, cookie = owner) => {
@@ -188,76 +200,80 @@ test('owners manage Machines on the Machines tab', { skip: skipWithoutStack(up) 
     return { status: r.status, location: new URL(r.headers.get('location') ?? '/', url), html: r.status === 303 ? '' : await r.text() }
   }
   const machines = async () => (await client.listMachines()).machines
-  const keeper = { action: 'save', name: 'Memory', goal: 'Keep memory current.', when: 'quiet', quiet: '30', model: '', editMemory: 'on', readRecords: 'on', dailyRuns: '50' }
+  const brief = { action: 'save', name: 'Brief', goal: 'Brief me.', when: 'schedule', at: '2026-01-01T00:00', zone: 'UTC', repeat: 'every', every: '1', unit: 'days', model: '', enabled: 'on' }
 
-  // The old page sends people here. Signed out: to the front page. Someone else: not found, and their forms change nothing.
-  assert.equal((await view(`${url}/agents/${entry.agent.handle}/schedules`)).location, `/agents/${entry.agent.handle}/machines`)
+  // The old pages send people here for good, a wake-up's own page and the query too; a form posted
+  // from a page loaded before keeps its method.
+  const handle = entry.agent.handle
+  assert.equal((await view(`${url}/agents/${handle}/schedules`)).status, 301)
+  assert.equal((await view(`${url}/agents/${handle}/schedules`)).location, `/agents/${handle}/wakeups`)
+  assert.equal((await view(`${url}/agents/${handle}/machines`)).location, `/agents/${handle}/wakeups`)
+  assert.equal((await view(`${url}/agents/${handle}/machines?new`)).location, `/agents/${handle}/wakeups?new`)
+  assert.equal((await view(`${url}/agents/${handle}/machines/abc`)).location, `/agents/${handle}/wakeups/abc`)
+  const posted = await fetch(`${url}/agents/${handle}/machines/abc`, { method: 'POST', redirect: 'manual', headers: { cookie: owner, origin: url, 'content-type': 'application/x-www-form-urlencoded' }, body: 'action=off' })
+  assert.equal(posted.status, 308)
+  assert.equal(posted.headers.get('location'), `/agents/${handle}/wakeups/abc`)
+  assert.equal((await view(`${url}/agent/machines`)).location, `/agents/${handle}/wakeups`)
+  assert.equal((await view(`${url}/docs/machines`)).status, 301)
+  assert.equal((await view(`${url}/docs/machines`)).location, '/docs/wakeups')
+  assert.equal((await view(`${url}/docs/machines.md`)).location, '/docs/wakeups.md')
+  assert.equal((await view(`${url}/docs/wakeups`)).status, 200)
   // Older links by name: their owner is sent to the handle form, query and all; anyone else isn't told the handle.
-  assert.equal((await view(`${url}/agents/${entry.name}/schedules`)).location, `/agents/${entry.agent.handle}/schedules`)
-  assert.equal((await view(`${shortList}?start=blank`)).status, 301)
-  assert.equal((await view(`${shortList}?start=blank`)).location, `/agents/${entry.agent.handle}/machines?start=blank`)
-  assert.equal((await view(`${url}/agents/${entry.name}`)).location, `/agents/${entry.agent.handle}`)
+  assert.equal((await view(`${shortList}?new`)).status, 301)
+  assert.equal((await view(`${shortList}?new`)).location, `/agents/${handle}/wakeups?new`)
   assert.equal((await view(shortList, `languid_session=${otherWeb}`)).status, 404)
-  assert.equal((await view(`${url}/agents/${entry.agent.handle.toUpperCase()}/machines`)).location, `/agents/${entry.agent.handle}/machines`)
-  assert.equal((await view(`${url}/agents/nobody.example.com/machines`)).status, 404)
-  // A trailing slash goes to the page without one, for anyone; the short name only becomes the handle for its owner.
-  assert.equal((await view(`${list}/`)).location, `/agents/${entry.agent.handle}/machines`)
-  assert.equal((await view(`${shortList}/`)).location, `/agents/${entry.agent.handle}/machines`)
-  assert.equal((await view(`${shortList}/`, `languid_session=${otherWeb}`)).location, `/agents/${entry.name}/machines`)
+  assert.equal((await view(`${url}/agents/nobody.example.com/wakeups`)).status, 404)
+  assert.equal((await view(`${list}/`)).location, `/agents/${handle}/wakeups`)
   assert.equal((await fetch(list, { redirect: 'manual' })).status, 303)
-  assert.equal((await view(list, `languid_session=${otherWeb}`)).status, 404)
-  assert.equal((await post(keeper, list, `languid_session=${otherWeb}`)).status, 404)
-  assert.equal((await post(keeper, list, owner, 'https://evil.invalid')).status, 403)
+  assert.equal((await post(brief, list, `languid_session=${otherWeb}`)).status, 404)
+  assert.equal((await post(brief, list, owner, 'https://evil.invalid')).status, 403)
   assert.equal((await machines()).length, 0)
 
   let { status, html } = await view()
   assert.equal(status, 200)
-  assert.match(html, /<a href="[^"]+\/machines" aria-current="page">Machines<\/a>/)
-  // Empty: one heading, one sentence, one wide New Machine.
-  assert.match(html, /<div class="k-zero">.*<h2>No Machines yet<\/h2><p>A Machine runs your agent on a schedule or after a conversation, like a morning brief\.<\/p><a class="k-zero-go" href="[^"]+\/machines\?new">New Machine<\/a><\/div>/)
-  assert.doesNotMatch(html, /name="name" required/, 'the tab is the list')
-  // New Machine, a page of its own, starts from Memory; Blank starts empty.
-  html = (await view(`${list}?new`)).html
-  assert.match(html, /name="name" required maxlength="200" value="Memory"/)
-  assert.match(html, /name="editMemory" checked/)
-  assert.match((await view(`${list}?start=blank`)).html, /name="name" required maxlength="200" value=""/)
+  assert.match(html, /<a href="[^"]+\/wakeups" aria-current="page">Wake-ups<\/a>/)
+  assert.match(html, /<div class="k-zero">.*<h2>Your agent wakes up on its own<\/h2><p>A wake-up is a time or a change plus a message, like a brief every morning at 8\.<\/p><a class="k-zero-go" href="[^"]+\/wakeups\?new">New wake-up<\/a><\/div>/)
+  assert.doesNotMatch(html, /name="name" required/, 'the page is the list')
+  assert.match((await view(`${list}?new`)).html, /name="name" required maxlength="200" value=""/)
 
-  // A form posted to the older form still works.
-  let r = await post(keeper, shortList)
+  // A schedule one, in the owner's time zone; the zone is remembered. It may do what the agent may.
+  let r = await post({ ...brief, zone: 'America/Los_Angeles', every: '2', unit: 'hours' })
   assert.equal(r.status, 303)
-  assert.equal(r.location.pathname, `/agents/${entry.agent.handle}/machines`)
-  assert.equal(r.location.searchParams.get('done'), 'Added.')
-  const mk = (await machines()).find((m) => m.value.name === 'Memory')!
-  assert.deepEqual(mk.value.trigger, { $type: 'ai.languid.machine#threadSettled', type: 'threadSettled', quietMinutes: 30 })
-  assert.equal(mk.value.model, undefined, "the agent's model")
-  assert.ok(mk.value.permissions!.rules.some((x) => x.method === 'ai.languid.memory.*Block' && x.effect === 'allow'))
-  assert.equal(mk.value.dailyRuns, 50)
-
-  // A schedule one, in the owner's time zone; the zone is remembered.
-  r = await post({ action: 'save', name: 'Morning', goal: 'Look around.', when: 'schedule', at: '2026-01-01T00:00', zone: 'America/Los_Angeles', repeat: 'every', every: '2', unit: 'hours', model: '', dailyRuns: '5' })
   assert.equal(r.location.searchParams.get('done'), 'Added.')
   assert.equal(tz, 'languid_tz=America%2FLos_Angeles')
-  const morning = (await machines()).find((m) => m.value.name === 'Morning')!
+  const morning = (await machines()).find((m) => m.value.name === 'Brief')!
   assert.deepEqual(morning.value.trigger, { $type: 'ai.languid.machine#schedule', type: 'schedule', startsAt: '2026-01-01T08:00:00.000Z', intervalSeconds: 7200 })
-  assert.equal(morning.value.permissions, undefined, 'nothing checked: no tools')
+  assert.deepEqual(morning.value.permissions, AGENT_OWN)
+  assert.equal(morning.value.enabled, true)
+  assert.equal(morning.value.model, undefined, "the agent's model")
+  assert.equal(morning.value.dailyRuns, 50)
+  // When something changes, made off.
+  r = await post({ action: 'save', name: 'Standards', goal: 'Look at the new standard.', when: 'change', change: 'standard', model: '' })
+  assert.equal(r.location.searchParams.get('done'), 'Added.')
+  const watcher = (await machines()).find((m) => m.value.name === 'Standards')!
+  assert.deepEqual(watcher.value.trigger, { $type: 'ai.languid.machine#recordWritten', type: 'recordWritten', collection: 'ai.languid.eval.case' })
+  assert.equal(watcher.value.enabled, false)
+  // Only what the form offers.
+  r = await post({ action: 'save', name: 'Feedback', goal: 'Triage.', when: 'change', change: 'anything', model: '' })
+  assert.equal(r.status, 400)
+  assert.match(r.html, /<p class="m-err">Pick what changes\.<\/p>/)
   // A form that doesn't save comes back with what was typed and why, beside its button.
-  r = await post({ ...keeper, name: 'Typed name', when: 'schedule', at: 'soon', zone: 'UTC', repeat: 'once' })
+  r = await post({ ...brief, name: 'Typed name', at: 'soon', repeat: 'once' })
   assert.equal(r.status, 400)
   assert.match(r.html, /<p class="m-err">Pick a start date and time\.<\/p>/)
   assert.match(r.html, /name="name" required maxlength="200" value="Typed name"/)
   assert.match(r.html, /name="when" value="schedule" checked/)
-  r = await post({ ...keeper, name: 'Typed name', goal: '  ' })
+  r = await post({ ...brief, goal: '  ' })
   assert.equal(r.status, 400)
-  assert.match(r.html, /<p class="m-err">Write a goal of up to 8,000 characters\.<\/p>/)
-  assert.match(r.html, /name="editMemory" checked/)
-  r = await post({ ...keeper, model: 'nobody/nothing' })
+  assert.match(r.html, /<p class="m-err">Write a message of up to 8,000 characters\.<\/p>/)
+  r = await post({ ...brief, model: 'nobody/nothing' })
   assert.match(r.html, /<p class="m-err">That model isn’t one you can run here\. Pick another\.<\/p>/)
   assert.equal((await machines()).length, 2, 'nothing saved')
 
   ;({ html } = await view())
-  assert.match(html, /After a conversation goes quiet for 30 minutes/)
   assert.match(html, /Every 2 hours/)
-  assert.match(html, /No runs yet/)
+  assert.match(html, /When a standard is saved/)
+  assert.match(html, /<span class="k-meta">Off<\/span>/)
 
   // The schedule one runs on the next sweep; its run links to its thread.
   await svc.tickWakeups()
@@ -265,16 +281,14 @@ test('owners manage Machines on the Machines tab', { skip: skipWithoutStack(up) 
   assert.equal(run.value.kind, 'machine')
   const at = `${list}/${morning.rkey}`
   ;({ html } = await view(at))
-  assert.match(html, /<h2 class="sub-title">Morning<\/h2>/)
-  assert.match(html, /1 of 5 today/)
-  assert.ok(html.includes(`href="/agents/${entry.agent.handle}?thread=${run.value.thread}">Open thread</a>`), html)
+  assert.match(html, /<h2 class="sub-title">Brief<\/h2>/)
+  assert.match(html, /1 of 50 today/)
+  assert.ok(html.includes(`href="/agents/${handle}?thread=${run.value.thread}">Open thread</a>`), html)
 
   // Off and on, from the list.
   r = await post({ action: 'off', back: 'list' }, at)
   assert.equal(r.location.searchParams.get('done'), 'Off.')
   assert.equal((await machines()).find((m) => m.rkey === morning.rkey)!.value.enabled, false)
-  ;({ html } = await view())
-  assert.match(html, /<span class="k-meta">Off<\/span>/)
   assert.match((await view(at)).html, /role="switch" aria-checked="false"/)
   await post({ action: 'on', back: 'list' }, at)
   assert.equal((await machines()).find((m) => m.rkey === morning.rkey)!.value.enabled, true)
@@ -288,38 +302,63 @@ test('owners manage Machines on the Machines tab', { skip: skipWithoutStack(up) 
   assert.equal(f.status, 200)
   assert.match(f.type ?? '', /application\/json/)
   assert.deepEqual(f.body, { enabled: false, meta: 'Off' })
-  assert.equal((await machines()).find((m) => m.rkey === morning.rkey)!.value.enabled, false)
   f = await flip('on')
   assert.equal(f.body.enabled, true)
   assert.match(f.body.meta ?? '', /^Next run /)
-  assert.equal((await machines()).find((m) => m.rkey === morning.rkey)!.value.enabled, true)
-  // A Machine that isn't there: an error in JSON, not a page.
   f = await flip('off', `${list}/nope`)
   assert.equal(f.status, 404)
   assert.equal(typeof f.body.error, 'string')
-  // The pages allow the fetch (connect-src) and mark the switch for it.
   const listPage = await fetch(list, { headers: { cookie: owner, accept: 'text/html' } })
   assert.match(listPage.headers.get('content-security-policy') ?? '', /connect-src 'self'/)
-  assert.match(await listPage.text(), /<form class="m-sw" method="post" action="[^"]+" data-switch data-no-busy data-name="Morning">/)
+  assert.match(await listPage.text(), /<form class="m-sw" method="post" action="[^"]+" data-switch data-no-busy data-name="Brief">/)
 
-  // Edit: one that asks first before editing memory, with its own daily limit.
-  r = await post({ ...keeper, name: 'Keeper', askMemory: 'on', dailyRuns: '3' }, `${list}/${mk.rkey}`)
+  // Edit keeps what it may do: the form has no permissions. A narrower one set over XRPC stays narrow.
+  await client.updateMachine(morning.rkey, { permissions: { rules: [{ method: 'ai.languid.notify.send', effect: 'allow' }] } })
+  r = await post({ ...brief, name: 'Morning brief', every: '1', unit: 'days' }, at)
   assert.equal(r.location.searchParams.get('done'), 'Saved.')
-  // A save that fails on its own page keeps the typed edits.
-  r = await post({ ...keeper, name: 'Renamed', dailyRuns: '5000' }, `${list}/${mk.rkey}`)
-  assert.equal(r.status, 400)
-  assert.match(r.html, /<p class="m-err">Set a daily limit from 1 to 1,000 runs\.<\/p>/)
-  assert.match(r.html, /name="name" required maxlength="200" value="Renamed"/)
-  assert.match(r.html, /<h2 class="sub-title">Keeper<\/h2>/, 'the saved name stays in the heading')
-  const edited = (await machines()).find((m) => m.rkey === mk.rkey)!
-  assert.equal(edited.value.name, 'Keeper')
-  assert.equal(edited.value.dailyRuns, 3)
-  assert.ok(edited.value.permissions!.rules.some((x) => x.method === 'ai.languid.memory.*Block' && x.effect === 'approve'))
-  assert.match((await view(`${list}/${mk.rkey}`)).html, /name="askMemory" checked/)
+  const edited = (await machines()).find((m) => m.rkey === morning.rkey)!
+  assert.equal(edited.value.name, 'Morning brief')
+  assert.equal((edited.value.trigger as { intervalSeconds?: number }).intervalSeconds, 86400)
+  assert.deepEqual(edited.value.permissions, { rules: [{ method: 'ai.languid.notify.send', effect: 'allow' }] })
+  // "keep" leaves a trigger the form can't make as it is.
+  r = await post({ action: 'save', name: 'Standards', goal: 'Look again.', when: 'keep', model: '' }, `${list}/${watcher.rkey}`)
+  assert.equal(r.location.searchParams.get('done'), 'Saved.')
+  assert.equal((await machines()).find((m) => m.rkey === watcher.rkey)!.value.trigger?.type, 'recordWritten')
+
+  // Memory after conversations: a setting on the agent's Settings page, its wake-up not listed.
+  const settings = `${url}/agents/${handle}/settings`
+  const setMemory = (on: boolean) => post({ action: 'memory', ...(on ? { memoryAfter: 'on' } : {}) }, settings)
+  assert.doesNotMatch((await view(`${settings}?tab=threads`)).html, /name="memoryAfter" value="on" checked/)
+  r = await setMemory(true)
+  assert.match(r.location.searchParams.get('done') ?? '', /updates memory after conversations/)
+  const mem = (await machines()).filter((m) => m.value.name === MEMORY_MACHINE.name)
+  assert.equal(mem.length, 1)
+  assert.equal(mem[0].value.enabled, true)
+  assert.equal(mem[0].value.trigger?.type, 'threadSettled')
+  assert.match((await view(`${settings}?tab=threads`)).html, /name="memoryAfter" value="on" checked/)
+  assert.doesNotMatch((await view()).html, /m-open-row"[^>]*>Memory<\/a>/, 'not on the Wake-ups page')
+  await setMemory(false)
+  assert.equal((await machines()).find((m) => m.rkey === mem[0].rkey)!.value.enabled, false)
+  await setMemory(true)
+  assert.equal((await machines()).filter((m) => m.value.name === MEMORY_MACHINE.name).length, 1, 'turned back on, not made again')
+
+  // The owner's XRPC: ai.languid.wakeups.* are the names now, ai.languid.machine.* still work.
+  const xrpc = (nsid: string, body?: unknown) =>
+    fetch(`${url}/xrpc/${nsid}${body ? '' : `?agent=${entry.name}`}`, { method: body ? 'POST' : 'GET', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) }).then(async (x) => ({ status: x.status, body: await x.json() }))
+  const listed = await xrpc('ai.languid.wakeups.list')
+  assert.equal(listed.status, 200)
+  assert.deepEqual(listed.body.machines.map((m: { rkey: string }) => m.rkey).sort(), (await machines()).map((m) => m.rkey).sort())
+  const made = await xrpc('ai.languid.wakeups.create', { agent: entry.name, name: 'Via XRPC', goal: 'Hi.', trigger: { type: 'schedule', startsAt: '2030-01-01T00:00:00Z' } })
+  assert.equal(made.status, 200)
+  assert.deepEqual(made.body.machine.value.permissions, AGENT_OWN, 'the new name: what the agent may')
+  const old = await xrpc('ai.languid.machine.create', { agent: entry.name, name: 'Old name', goal: 'Hi.', trigger: { type: 'schedule', startsAt: '2030-01-01T00:00:00Z' } })
+  assert.equal(old.status, 200)
+  assert.equal(old.body.machine.value.permissions, undefined, 'the old name keeps its meaning: no tools')
+  assert.equal((await xrpc('ai.languid.wakeups.delete', { agent: entry.name, rkey: old.body.machine.rkey })).status, 200)
 
   // Delete asks first, without a dialog.
   ;({ html } = await view(`${at}?delete=1`))
-  assert.match(html, /Delete Morning for good\?/)
+  assert.match(html, /Delete Morning brief for good\?/)
   r = await post({ action: 'delete' }, at)
   assert.equal(r.location.searchParams.get('done'), 'Deleted.')
   assert.ok(!(await machines()).some((m) => m.rkey === morning.rkey))
