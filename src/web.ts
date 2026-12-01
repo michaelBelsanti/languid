@@ -2696,6 +2696,20 @@ export const FIRST_JOBS = {
     icon: '<path d="M8.5 7.5 4 12l4.5 4.5M15.5 7.5 20 12l-4.5 4.5M13.5 5l-3 14"/>',
     prompt: "Help me work on a code repository. You can't see my files until I connect my computer, so first give me the exact steps to connect it. Then ask which repo and what I'd like done. If I'd rather not connect yet, I can paste code here and we start with that.",
   },
+  // Web research: needs only web search and fetch, so it works before any computer is connected.
+  research: {
+    title: 'Compare options for me',
+    line: 'Search the web, compare the top few and pick one.',
+    icon: '<circle cx="11" cy="11" r="6"/><path d="m15.5 15.5 4 4"/>',
+    prompt: "Help me choose between options, like libraries, tools, services or hosting. Ask me what I'm deciding and what matters to me, then search the web, compare the top three in a short table and tell me which you'd pick and why, with links.",
+  },
+  // A Machine that reads public pages each morning: no computer needed.
+  watch: {
+    title: 'Watch a project for me',
+    line: 'A short note each morning on what changed.',
+    icon: '<path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.5"/>',
+    prompt: "Keep an eye on a project for me. Ask me which project, like a GitHub repo, a changelog or a status page, then set up a Machine that reads it each morning and sends me a short note on new releases, issues or changes worth knowing about. Read it once now so I can see what the note will look like.",
+  },
   // For someone just looking around: no schedule to set up, just a first conversation.
   hello: {
     title: 'Just say hello',
@@ -2715,7 +2729,9 @@ export function firstJobPrompt(job: FirstJob, task?: string): string | undefined
   return FIRST_JOBS[job]?.prompt
 }
 /** The ideas under the welcome page's box, in order: each fills the box with its title. */
-export const WELCOME_IDEAS = ['code', 'hello', 'computer'] as const
+// Only jobs that work with nothing connected (web search and fetch, memory, Machines): a new owner has no computer yet
+// (Cameron, 2026-12-01). Work on my repo and Work on my computer still work from older links.
+export const WELCOME_IDEAS = ['hello', 'research', 'watch'] as const
 
 /**
  * What the welcome page's box sends as the first message: empty is a hello, an idea's title (as the idea filled it in)
@@ -2849,7 +2865,7 @@ export function welcomePage(v: {
     `<div><h1>Meet your agent.</h1>` +
     where +
     `<div class="wl-first"><label class="wl-ask" for="first-task">What should <span data-agent-name="your agent">${esc(display || 'your agent')}</span> do first?</label>` +
-    `<textarea id="first-task" name="task" rows="3" maxlength="${FIRST_TASK_MAX}" placeholder="Find out why the tests fail in my repo">${esc(prefill)}</textarea>` +
+    `<textarea id="first-task" name="task" rows="3" maxlength="${FIRST_TASK_MAX}" placeholder="Compare Postgres hosts for a side project and pick one">${esc(prefill)}</textarea>` +
     `<div class="wl-ideas" aria-label="Ideas">${ideas}</div></div>` +
     error +
     `<div class="wl-acts"><button>Start</button></div></div>` +

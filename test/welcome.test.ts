@@ -23,7 +23,7 @@ test('the welcome page is one screen: a named agent, one optional box, three ide
   // One box for the first message, named after the agent, and three ideas that fill it.
   assert.match(html, /<label class="wl-ask" for="first-task">What should <span data-agent-name="your agent">Fern<\/span> do first\?<\/label>/)
   assert.match(html, /<textarea id="first-task" name="task" rows="3" maxlength="500" placeholder="[^"]+"><\/textarea>/)
-  assert.deepEqual([...html.matchAll(/class="wl-idea" data-fill="([^"]+)"/g)].map((m) => m[1]), ['Work on my repo', 'Just say hello', 'Work on my computer'])
+  assert.deepEqual([...html.matchAll(/class="wl-idea" data-fill="([^"]+)"/g)].map((m) => m[1]), ['Just say hello', 'Compare options for me', 'Watch a project for me'])
   assert.equal([...html.matchAll(/<button(?! type="button")/g)].length, 2, 'Start (and Sign out) are the only submit buttons')
   assert.match(html, /\$5\.00 credit/)
   assert.ok(!html.includes('<aside class="app-nav"'), 'no sidebar')

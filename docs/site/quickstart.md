@@ -20,7 +20,7 @@ If you have an invite link, open it to make a new account on languid.ai with a h
 
 ## 2. Make your first agent
 
-Once you're signed in, Languid shows your new agent with a free name already filled in. Change the name if you like, or choose **Another name**. Say what your agent should do first, such as "Work on my repo", or leave the box empty, and press **Start**. The chat opens with your agent answering. An empty box gets a hello and a few things to try.
+Once you're signed in, Languid shows your new agent with a free name already filled in. Change the name if you like, or choose **Another name**. Say what your agent should do first, such as "Compare options for me", or leave the box empty, and press **Start**. The chat opens with your agent answering. An empty box gets a hello and a few things to try.
 
 To tell your agents about yourself, such as how technical to be and when to ask you first, open **Settings → About you**. Every question there is optional.
 
