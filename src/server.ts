@@ -8997,6 +8997,7 @@ export function createService(opts: ServeOptions) {
    * and adds its DID to the owners who may sign in. The invite is used up only when that works.
    */
   async function signupRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
+    const openSignup = process.env.LANGUID_OPEN_SIGNIN === '1'
     const page = (p: Page) => writePage(req, res, p)
     if (!logins || !('origin' in signIn)) return page(simplePage(404, 'No sign-up', `<p>This service doesn't offer sign-up: ${esc('reason' in signIn ? signIn.reason : 'sign-in is off')}.</p>`))
     // A spent link opened again by the person who just used it (Back after a failed PDS sign-in, a
@@ -9012,6 +9013,8 @@ export function createService(opts: ServeOptions) {
       const retry = limit('pages', ip)
       if (retry) return tooMany(res, retry)
       const code = url.searchParams.get('code') ?? ''
+      // Open sign-in: anyone may make an account here, no invite (Create an account on the landing).
+      if (!code && openSignup) return page(signupPage('', await ownerDomain(), signIn.origin, { emailOn: !!comailConfig(), open: true }))
       const invite = findOwnerInvite(reads.view(), code)
       if (!invite) return gone()
       // A test sign-up comes filled in: a fresh handle and a password to copy for the sign-in step.
@@ -9033,9 +9036,10 @@ export function createService(opts: ServeOptions) {
       // No account, so no DID: the invite stands in for the owner (src/funnel.ts).
       const invite = findOwnerInvite(reads.view(), code)
       if (invite && !invite.invite.test && reads.owner()) void funnel.record('sign-up-failed', signupOwner(invite.key), { handle: label.slice(0, 40), detail: scrub(error, 300) })
-      return page(signupPage(code, domain, signIn.origin, { error, handle: label, status, test: invite?.invite.test, email, emailOn: !!comailConfig() }))
+      return page(signupPage(code, domain, signIn.origin, { error, handle: label, status, test: invite?.invite.test, email, emailOn: !!comailConfig(), open: !code && openSignup }))
     }
-    if (!findOwnerInvite(reads.view(), code)) return gone()
+    const open = !code && openSignup
+    if (!open && !findOwnerInvite(reads.view(), code)) return gone()
     if (email && !validEmail(email)) return again("That doesn't look like an email address. Leave it blank to skip it.")
     if (!HANDLE_LABEL.test(label) || label.includes('--')) return again('Handles are 3 to 20 characters: a–z, 0–9, and hyphens in the middle.')
     if (password.length < MIN_PASSWORD) return again(`Passwords need at least ${MIN_PASSWORD} characters.`)
@@ -9050,18 +9054,22 @@ export function createService(opts: ServeOptions) {
     return withLock(`signup:${handle}`, async () => {
       // Take the invite first, so two submissions of one link can't both make accounts; put it back if this fails.
       const state = readState()
-      const found = findOwnerInvite(state, code)
-      if (!found) return gone()
+      const found = open ? undefined : findOwnerInvite(state, code)
+      if (!open && !found) return gone()
       if (state.agents[label] || state.deletedAgents?.[label]) return again(`${handle} is taken.`, 409)
-      takeOwnerInvite(state, found.key)
-      saveState(state)
+      if (found) {
+        takeOwnerInvite(state, found.key)
+        saveState(state)
+      }
       let did: string
       try {
         did = (await createAccount(state.pds, handle, password)).did
       } catch (e: any) {
-        const back = readState()
-        returnOwnerInvite(back, found.key, found.invite)
-        saveState(back)
+        if (found) {
+          const back = readState()
+          returnOwnerInvite(back, found.key, found.invite)
+          saveState(back)
+        }
         const message = String(e?.message ?? e)
         log(`sign-up as ${handle} failed: ${message}`)
         if (/handle/i.test(message) && /taken|exists|unavailable/i.test(message)) return again(`${handle} is taken.`, 409)
@@ -9071,20 +9079,23 @@ export function createService(opts: ServeOptions) {
       const after = readState()
       after.owners = {
         ...after.owners,
-        [did]: {
-          handle,
-          createdAt: new Date().toISOString(),
-          ...(found.invite.budgetUsd !== undefined ? { budgetUsd: found.invite.budgetUsd, spentUsd: 0 } : {}),
-          ...(found.invite.model ? { model: found.invite.model } : {}),
-          ...(found.invite.test ? { test: true } : {}),
-          invite: inviteRef(found.key),
-        },
+        // Without an invite, the same owner open sign-in makes: no credit until they add some.
+        [did]: !found
+          ? { handle, createdAt: new Date().toISOString(), budgetUsd: 0, spentUsd: 0, open: true }
+          : {
+              handle,
+              createdAt: new Date().toISOString(),
+              ...(found.invite.budgetUsd !== undefined ? { budgetUsd: found.invite.budgetUsd, spentUsd: 0 } : {}),
+              ...(found.invite.model ? { model: found.invite.model } : {}),
+              ...(found.invite.test ? { test: true } : {}),
+              invite: inviteRef(found.key),
+            },
       }
-      if (found.invite.budgetUsd !== undefined) after.creditGrants = { ...after.creditGrants, [`invite:${did}`]: { did, usd: found.invite.budgetUsd, source: 'invite', at: new Date().toISOString() } }
+      if (found && found.invite.budgetUsd !== undefined) after.creditGrants = { ...after.creditGrants, [`invite:${did}`]: { did, usd: found.invite.budgetUsd, source: 'invite', at: new Date().toISOString() } }
       // Their account email, confirmed by a link: there's no page to type a code on mid-sign-up.
       const emailToken = email ? startEmailLink(after, did, email) : undefined
       saveState(after)
-      log(`sign-up: ${handle} (${did})${found.invite.test ? ' (test)' : ''}${found.invite.budgetUsd !== undefined ? `, budget $${found.invite.budgetUsd}` : ''}`)
+      log(`sign-up: ${handle} (${did})${!found ? ' (open)' : `${found.invite.test ? ' (test)' : ''}${found.invite.budgetUsd !== undefined ? `, budget $${found.invite.budgetUsd}` : ''}`}`)
       funnelStep('signed-up', did)
       if (emailToken) {
         const link = `${(signIn as { origin: string }).origin}/settings/email/confirm?t=${emailToken}`

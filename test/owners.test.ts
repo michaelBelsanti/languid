@@ -165,6 +165,29 @@ test('owner invites, sign-up, and budgets', async (t) => {
   assert.equal(owner?.handle, 'robin.languid.test')
   assert.equal(owner?.budgetUsd, 10)
   assert.deepEqual(owner?.model, { provider: 'openrouter', model: 'deepseek/deepseek-v4-flash' })
+
+  // Open sign-in: Create an account needs no invite. The stepped card, then the same way in; no credit until they add some.
+  process.env.LANGUID_OPEN_SIGNIN = '1'
+  try {
+    const openForm = await (await fetch(`${url}/signup`, { headers: html })).text()
+    assert.match(openForm, /<ol class="steps" aria-label="Steps"><li aria-current="step">/)
+    assert.match(openForm, /<h1>Create an account<\/h1>/)
+    assert.doesNotMatch(openForm, /name="code"/)
+    const openDone = await fetch(`${url}/signup`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded', origin: url }, body: new URLSearchParams({ handle: 'wren', password: 'correct horse battery' }) })
+    assert.equal(openDone.status, 303)
+    assert.equal(new URL(openDone.headers.get('location')!).host, 'pds.invalid')
+    const wren = pds.accounts.get('wren.languid.test')!
+    assert.deepEqual(loadState().owners?.[wren.did], { ...loadState().owners?.[wren.did], handle: 'wren.languid.test', budgetUsd: 0, spentUsd: 0, open: true })
+  } finally {
+    delete process.env.LANGUID_OPEN_SIGNIN
+    // Out of the owner counts below.
+    const st = loadState()
+    const w = pds.accounts.get('wren.languid.test')
+    if (w && st.owners) delete st.owners[w.did]
+    saveState(st)
+  }
+  // Without open sign-in, no invite is no sign-up.
+  assert.equal((await fetch(`${url}/signup`, { headers: html })).status, 410)
   // The docs: linked from every page's header, with this service's own URL in the commands.
   const docs = await fetch(`${url}/docs/quickstart`)
   assert.equal(docs.status, 200)

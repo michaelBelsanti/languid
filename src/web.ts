@@ -600,6 +600,29 @@ const STYLE = [
   '.box{position:relative;border:2px solid var(--line);border-radius:12px;padding:1.4rem 1rem 1rem;margin:2.5rem 0 1.5rem}',
   '.box-title{position:absolute;top:-.85rem;left:.75rem;background:var(--bg);padding:0 .5rem;font-weight:600}',
   'form.signin{display:flex;gap:.5rem;flex-wrap:wrap}',
+  // The stepped card (flowPage): a rail of steps beside one pane, a footer bar with Back and the one filled button.
+  '.flow{display:grid;grid-template-columns:12.5rem minmax(0,1fr);max-width:46rem;margin:clamp(1.5rem,7vw,4.5rem) auto 0;border:1px solid var(--line);border-radius:var(--r-panel);background:var(--bg)}',
+  '.flow .steps{list-style:none;margin:0;padding:var(--s-5) var(--s-3);display:grid;align-content:start;gap:var(--s-1);border-right:var(--hairline) solid var(--hair)}',
+  '.flow .steps li{display:flex;align-items:center;gap:var(--s-2);min-height:var(--control);padding:0 var(--s-3);border-radius:var(--r-pill);font-size:var(--t-sm);color:var(--muted);text-indent:0}.flow .steps li::before{content:none}',
+  '.flow .steps li[aria-current=step]{background:var(--tint2);color:var(--fg);font-weight:var(--w-medium)}',
+  '.flow .steps .n{display:grid;place-items:center;flex:none;width:1.25rem;height:1.25rem;border:1px solid currentColor;border-radius:50%;font-size:var(--t-xs);line-height:1}',
+  '.flow .steps .done .n{border-color:var(--fg);background:var(--fg);color:var(--bg)}.flow .steps .n svg{width:.8rem;height:.8rem}',
+  '.flow .pane{display:flex;flex-direction:column;gap:var(--s-4);min-width:0;padding:var(--s-6) var(--s-6) 0}',
+  `.flow .pane h1{margin:0;font-family:${DISPLAY};font-weight:var(--w-regular);font-size:var(--d-md);line-height:1.2}`,
+  '.flow .pane>p{margin:0;color:var(--ink2);font-size:var(--t-md)}',
+  '.flow .pane .error{margin:0;padding:var(--s-1) var(--s-3);border-left:var(--stroke) solid var(--red)}',
+  '.flow .field{display:grid;gap:var(--s-1);font-size:var(--t-sm);color:var(--ink2)}',
+  '.flow .field .opt{color:var(--muted)}.flow .affix>span{flex:none}',
+  '.flow .affix{position:relative;display:flex;align-items:center;height:var(--control);border:1px solid var(--muted);border-radius:var(--r-pill);padding:0 var(--s-3);gap:.15em;color:var(--muted);font-size:var(--t-sm)}',
+  '.flow .affix:focus-within{border-color:var(--fg)}',
+  '.flow .affix input,.flow form .affix input{flex:1;min-width:0;width:0;height:100%;border:0;padding:0;margin:0;background:none;border-radius:0;outline:none;font-size:var(--t-sm);color:var(--fg)}',
+  '.flow .affix .suggest{top:calc(100% + var(--s-1))}',
+  '.flow .flow-foot{display:flex;align-items:center;justify-content:space-between;gap:var(--s-3);margin:var(--s-2) calc(-1 * var(--s-6)) 0;padding:var(--s-4) var(--s-6);border-top:var(--hairline) solid var(--hair)}',
+  '.flow .flow-foot a{color:var(--muted);font-size:var(--t-sm);text-decoration:none}.flow .flow-foot a:hover{color:var(--fg)}',
+  '.flow .flow-foot button{background:var(--fg);color:var(--bg);border-color:var(--fg)}.flow .flow-foot button:hover{opacity:.86}',
+  '.flow .flow-foot kbd{font:inherit;opacity:.6;margin-left:var(--s-1)}',
+  '@media(max-width:40rem){.flow{grid-template-columns:1fr;margin-top:var(--s-4)}.flow .steps{display:flex;justify-content:space-between;padding:var(--s-2);border-right:0;border-bottom:var(--hairline) solid var(--hair)}.flow .steps li{flex:none;padding:0 var(--s-2);font-size:var(--t-xs)}.flow .pane{padding:var(--s-5) var(--s-4) 0}.flow .flow-foot{margin-inline:calc(-1 * var(--s-4));padding-inline:var(--s-4)}}',
+  '@media(hover:none){.flow .flow-foot kbd{display:none}}',
   // The handle field: an @ inside its left edge, and the account suggestions under it (signInForm).
   '.handle-box{position:relative;display:flex;flex:1 1 14rem;min-width:0}',
   '.handle-box .at{position:absolute;left:var(--s-3);top:50%;transform:translateY(-52%);color:var(--muted);font-size:var(--t-sm);pointer-events:none}',
@@ -2178,6 +2201,40 @@ export function setHandleExample(domain: string) {
   handleExample = domain.startsWith('.') ? domain : `.${domain}`
 }
 
+/** The two paths in: signing in with an account, or making one here first. Both end on the agent. */
+const SIGN_IN_STEPS = ['Sign in', 'Allow Languid', 'Your agent']
+const CREATE_STEPS = ['Create account', 'Sign in', 'Your agent']
+
+/**
+ * A stepped card: the steps in a rail (done ones checked, the current one marked), and a pane that is
+ * one form, ending in a footer bar with Back and the one filled button (Enter submits it).
+ */
+function flowPage(o: { title: string; steps: string[]; current: number; body: string; action: string; submit: string; back?: string; status?: number; formAction?: string; script?: 'signin' }): Page {
+  const rail = o.steps
+    .map((name, i) => `<li${i < o.current ? ' class="done"' : ''}${i === o.current ? ' aria-current="step"' : ''}><span class="n" aria-hidden="true">${i < o.current ? ICON_CHECK : i + 1}</span>${esc(name)}</li>`)
+    .join('')
+  return page(
+    o.status ?? 200,
+    `${o.title} · Languid`,
+    `<div class="flow"><ol class="steps" aria-label="Steps">${rail}</ol>` +
+      `<form class="pane" method="post" action="${esc(o.action)}">${o.body}` +
+      `<div class="flow-foot"><a href="${esc(o.back ?? '/')}">Back</a><button>${esc(o.submit)}<kbd aria-hidden="true">↵</kbd></button></div></form></div>` +
+      (o.script ? `<script src="${DOCS_JS_HREF}" defer></script>` : ''),
+    { formAction: o.formAction, nav: '', path: '', footer: false, ...(o.script ? { script: o.script } : {}) },
+  )
+}
+
+/** The handle field inside a stepped card: a label, an @, and the suggestions as you type. */
+function flowHandleField(handle: string): string {
+  return (
+    `<label class="field" for="handle">Handle<span class="affix handle-box"><span aria-hidden="true">@</span>` +
+    `<input name="handle" id="handle" placeholder="you.example.com" value="${esc(handle)}" ` +
+    `role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="handle-list" ` +
+    `autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required>` +
+    `<ul class="suggest" id="handle-list" role="listbox" aria-label="Accounts" hidden></ul></span></label>`
+  )
+}
+
 /**
  * The handle field: an @ before it, and suggestions from /oauth/typeahead as you type (docs.js), each
  * with its avatar, name and handle. A combobox: arrows move through them, Enter or a click signs in as
@@ -2187,7 +2244,7 @@ function signInForm(handle: string): string {
   return (
     `<form class="signin" method="post" action="/oauth/web/start">` +
     `<div class="handle-box"><span class="at" aria-hidden="true">@</span>` +
-    `<input name="handle" id="handle" aria-label="Your handle" placeholder="handle" value="${esc(handle)}" ` +
+    `<input name="handle" id="handle" aria-label="Your handle" placeholder="you.example.com" value="${esc(handle)}" ` +
     `role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="handle-list" ` +
     `autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required>` +
     `<ul class="suggest" id="handle-list" role="listbox" aria-label="Accounts" hidden></ul></div>` +
@@ -2196,11 +2253,11 @@ function signInForm(handle: string): string {
 }
 
 /**
- * A new account for someone who has none: one quiet button that opens Bluesky's sign-up (OAuth
- * prompt=create) and comes back signed in. POST /oauth/web/create takes `server` for another host.
+ * A new account for someone who has none: one quiet button to /signup, which makes it on this
+ * service's own server and then signs in. (POST /oauth/web/create makes one at another host; no UI.)
  */
 function createAccountForm(): string {
-  return `<form class="create" method="post" action="/oauth/web/create"><button>Create an account</button></form>`
+  return `<form class="create" method="get" action="/signup"><button>Create an account</button></form>`
 }
 
 /**
@@ -2229,13 +2286,19 @@ export function landingPage(
   } else {
     form = `<p class="muted">Sign-in isn't available on this service: ${esc(signIn.reason)}.</p>`
   }
-  if (attempt.add)
-    return page(
-      attempt.status ?? 200,
-      'Languid',
-      `<section class="box" id="sign-in"><div class="box-title">Add another account</div>${form}</section><p class="muted"><a href="/">Back</a></p><script src="${DOCS_JS_HREF}" defer></script>`,
-      { formAction, nav: '', path: '', footer: false, script: 'signin' },
-    )
+  if (attempt.add && 'origin' in signIn)
+    return flowPage({
+      title: 'Add another account',
+      steps: SIGN_IN_STEPS,
+      current: 0,
+      status: attempt.status,
+      action: '/oauth/web/start',
+      submit: 'Sign in',
+      formAction,
+      script: 'signin',
+      body: `<h1>Add another account</h1>` + (attempt.error ? `<p class="error" role="alert">${esc(sentence(attempt.error))}</p>` : '') + flowHandleField(attempt.handle ?? ''),
+    })
+  if (attempt.add) return page(attempt.status ?? 200, 'Languid', form, { nav: '', path: '', footer: false })
   const origin = 'origin' in signIn ? signIn.origin : DEFAULT_SERVICE
   const install = installCommand(origin)
   const nav = `<a href="/docs">Docs</a>` + (SOURCE_URL ? `<a href="${esc(SOURCE_URL)}">Source</a>` : '')
@@ -2973,7 +3036,27 @@ export function terminalConfirmPage(
 }
 
 /** The sign-up form an owner invite links to. POST /signup redirects straight to the PDS to sign in, so form-action must allow it. */
-export function signupPage(code: string, domain: string, origin: string, attempt: { error?: string; handle?: string; status?: number; test?: boolean; password?: string; email?: string; emailOn?: boolean } = {}): Page {
+export function signupPage(code: string, domain: string, origin: string, attempt: { error?: string; handle?: string; status?: number; test?: boolean; password?: string; email?: string; emailOn?: boolean; open?: boolean } = {}): Page {
+  // Without an invite (Create an account on the landing): the stepped card, three fields, nothing else.
+  if (attempt.open)
+    return flowPage({
+      title: 'Create an account',
+      steps: CREATE_STEPS,
+      current: 0,
+      status: attempt.status,
+      action: '/signup',
+      submit: 'Create account',
+      formAction: toPds(origin),
+      body:
+        `<h1>Create an account</h1>` +
+        (attempt.error ? `<p class="error" role="alert">${esc(attempt.error)}</p>` : '') +
+        `<label class="field" for="handle">Handle<span class="affix"><span aria-hidden="true">@</span><input name="handle" id="handle" placeholder="you" value="${esc(attempt.handle ?? '')}" ` +
+        `autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" minlength="3" maxlength="20" required><span>${esc(domain)}</span></span></label>` +
+        (attempt.emailOn
+          ? `<label class="field" for="email"><span>Email <span class="opt">(optional)</span></span><span class="affix"><input type="email" name="email" id="email" autocomplete="email" maxlength="254" value="${esc(attempt.email ?? '')}"></span></label>`
+          : '') +
+        `<label class="field" for="password">Password<span class="affix"><input type="password" name="password" id="password" autocomplete="new-password" minlength="10" required></span></label>`,
+    })
   return page(
     attempt.status ?? 200,
     'Languid',
