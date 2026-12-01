@@ -140,8 +140,9 @@ import {
 } from './mcp.ts'
 import { asksForMethods, GROUP_POSTS, specByName, takesLock, withoutIntention } from './tools.ts'
 import { DESKTOP_TOOLS } from './desktop.ts'
-import { FULL_LIST_MS, listWakeupInputs, nextSweepAt, pendingWakeups, performWakeup, reconcileWakeups, ref, type OpLog, type RecordWatch } from './wakeups.ts'
+import { fireNow, FULL_LIST_MS, listWakeupInputs, nextSweepAt, pendingWakeups, performWakeup, reconcileWakeups, ref, type OpLog, type RecordWatch } from './wakeups.ts'
 import { issueAction } from './ops-issues.ts'
+import { deliveryOf, hookFor, hookHash, hookIdOf, newHookId, openHookId, sealHookId, WEBHOOK_MAX_BODY, webhookPrompt } from './webhooks.ts'
 import { indexAgent, WorkIndex } from './work-index.ts'
 import { AGENT_OWN, blockChanges, CHANGE_OPTIONS, flattenInherited, isMemoryMachine, listedWakeup, suggestedMachine, maintainerMachines, ERROR_TRIAGE_DAILY_RUNS, ERROR_TRIAGE_TRIGGER, type WatchedRecord, JOB_REVIEW_GOAL, machineEdits, MEMORY_MACHINE, mayOf, machinePolicy, migrateLegacy, MAX_STEPS, NEVER_EXPIRES, parked, runNote, runsToday, validateMachine, type MachineCardFields } from './machines.ts'
 import { machineUsage, USAGE_DAYS } from './usage.ts'
@@ -7684,8 +7685,82 @@ export function createService(opts: ServeOptions) {
       await h.repo.create(NSID.machine, { $type: NSID.machine, ...h.seal(NSID.machine, key, value) }, key)
       const record = await h.repo.get<Machine>(NSID.machine, key)
       if (record) h.remember([record])
+      syncHook(h.entry.name, key, value.trigger)
       return { machine: record }
     })
+  }
+  /**
+   * A wake-up's link (src/webhooks.ts) follows its trigger: one is made when it runs when its link is
+   * called and has none, and dropped when it no longer does (or is deleted). `fresh` makes a new one,
+   * so the old link stops working.
+   */
+  function syncHook(agent: string, rkey: string, trigger: Machine['trigger'] | undefined, fresh = false) {
+    const had = hookFor(peekState().webhooks, agent, rkey)
+    const wants = trigger?.type === 'webhook'
+    if (wants && had && !fresh) return
+    if (!wants && !had) return
+    updateState(readState(), (s) => {
+      const hooks = (s.webhooks ??= {})
+      for (const [k, e] of Object.entries(hooks)) if (e.agent === agent && e.rkey === rkey) delete hooks[k]
+      if (wants) {
+        const id = newHookId()
+        hooks[hookHash(id)] = { agent, rkey, id: sealHookId(id), createdAt: new Date().toISOString() }
+      }
+    })
+  }
+  /** A wake-up's link as its page shows it, when it has one. */
+  function hookUrlOf(agent: string, rkey: string): string | undefined {
+    const had = hookFor(peekState().webhooks, agent, rkey)
+    if (!had) return undefined
+    try {
+      return `${'origin' in signIn ? signIn.origin : (opts.url ?? DEFAULT_SERVICE)}/hooks/${openHookId(had[1].id)}`
+    } catch {
+      return undefined
+    }
+  }
+  /** Requests with no delivery id, by wake-up and body, in the last 10 minutes: the same one again runs once. */
+  const hookBodies = new Map<string, number>()
+  /**
+   * POST /hooks/<id>: a request to a wake-up's link starts one run, with the body after its message as
+   * untrusted data. 202 once it's queued (the sweep starts it, with the usual backoff); 404 for a link
+   * that isn't there or a wake-up that's off; 413 over 32 KB; 429 past its daily limit.
+   */
+  async function hookRequest(id: string, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
+    const reply = (status: number, body: Record<string, unknown>, headers: Record<string, string> = {}) => {
+      res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', ...headers })
+      res.end(JSON.stringify(body))
+    }
+    if (req.method !== 'POST') return reply(405, { error: 'MethodNotAllowed', message: 'send a POST' }, { allow: 'POST' })
+    const retry = limit('pages', ip)
+    if (retry) return tooMany(res, retry)
+    const entry = peekState().webhooks?.[hookHash(id)]
+    const notFound = () => reply(404, { error: 'NotFound', message: 'no wake-up at this link, or it is off' })
+    if (!entry || !reads.agent(entry.agent)) return notFound()
+    let body: string
+    try {
+      body = await readText(req, WEBHOOK_MAX_BODY)
+    } catch (e) {
+      if (e instanceof XrpcHttpError) return reply(e.status, { error: e.error, message: e.message })
+      throw e
+    }
+    const h = await store(entry.agent, null)
+    const out = await withLock(entry.agent, async () => {
+      const m = h.recordsOf<Machine>(NSID.machine).find((x) => x.rkey === entry.rkey)
+      if (!m || !h.controlTrusted(m) || m.value.trigger?.type !== 'webhook' || m.value.enabled !== true || m.value.authorizedBy !== h.entry.owner) return 'gone' as const
+      if (runsToday(m, h.recordsOf<Wakeup>(NSID.wakeup), Date.now()) >= m.value.dailyRuns) return 'full' as const
+      const d = deliveryOf(m.uri, req.headers, body, Date.now(), hookBodies)
+      if (d.repeat) return 'repeat' as const
+      const header = (n: string) => (typeof req.headers[n] === 'string' ? (req.headers[n] as string).slice(0, 100) : undefined)
+      const prompt = webhookPrompt(m.value.goal, { method: 'POST', contentType: header('content-type'), event: header('x-github-event') ?? header('x-event'), delivery: d.delivery?.slice(0, 100) }, body)
+      return (await fireNow(h, d.key, m, prompt)) ? ('queued' as const) : ('repeat' as const)
+    })
+    if (out === 'gone') return notFound()
+    if (out === 'full') return reply(429, { error: 'RateLimitExceeded', message: 'this wake-up has run as many times today as its daily limit allows' }, { 'retry-after': '3600' })
+    if (out === 'queued') {
+      log(`wake-up link for ${entry.agent}/${entry.rkey}: queued a run`)
+      setTimeout(() => void tickWakeups(), 0).unref?.()
+    }
+    return reply(202, { ok: true, ...(out === 'repeat' ? { repeat: true } : {}) })
   }
   /** The 404 for a missing Machine; the wakeup methods (ScheduleNotFound) say wakeup, the word their callers use. */
   function machineNotFound(code: string) {
@@ -7704,6 +7779,7 @@ export function createService(opts: ServeOptions) {
       const ref = await h.repo.put(NSID.machine, rkey, { $type: NSID.machine, ...sealed })
       const record = { ...m, ...ref, value: sealed }
       h.remember([record])
+      syncHook(h.entry.name, rkey, value.trigger)
       return { machine: record }
     })
   }
@@ -7716,6 +7792,7 @@ export function createService(opts: ServeOptions) {
       if (!gone) throw machineNotFound(notFound)
       await h.repo.delete(NSID.machine, rkey)
       h.forget(NSID.machine, rkey)
+      syncHook(h.entry.name, rkey, undefined)
       return {}
     })
   }
@@ -7890,7 +7967,10 @@ export function createService(opts: ServeOptions) {
       // The ops agent's form also offers its ops space and shared feedback under When something changes.
       const common = { agent: name, handle: h.entry.agent.handle, agentModel, models, zone, zoneKnown, now: Date.now(), ...(h.feedback?.inbox ? { maintainer: true } : {}), ...notice }
       /** One wake-up's page. */
-      const one = (m: (typeof machines)[number], extra: { confirm?: boolean; draft?: Partial<Machine>; formError?: string } = {}) => machinePage({ ...common, machine: summary(m), runs: m.runs, ...extra })
+      const one = (m: (typeof machines)[number], extra: { confirm?: boolean; draft?: Partial<Machine>; formError?: string } = {}) => {
+        const hookUrl = m.value.trigger?.type === 'webhook' ? hookUrlOf(name, m.rkey) : undefined
+        return machinePage({ ...common, machine: summary(m), runs: m.runs, ...(hookUrl ? { hookUrl } : {}), ...extra })
+      }
       return { machines, summary, common, one }
     }
     if (req.method === 'POST') {
@@ -7939,7 +8019,8 @@ export function createService(opts: ServeOptions) {
           else if (when === 'change') {
             if (!change) return failed('Pick what changes.')
             trigger = change.trigger
-          } else if (when === 'schedule') {
+          } else if (when === 'webhook') trigger = { type: 'webhook' }
+          else if (when === 'schedule') {
             const picked = form.get('zone') ?? ''
             const repeat = form.get('repeat') === 'every'
             const unit = form.get('unit') ?? ''
@@ -7972,6 +8053,8 @@ export function createService(opts: ServeOptions) {
             // A new one may do what the agent may (AGENT_OWN), like any run of the agent's.
             const made = await createMachine(h, { ...input, permissions: AGENT_OWN, enabled: form.has('enabled') }, who.did)
             log(`${who.handle} added a wake-up for ${name}`)
+            // One started by a link opens on its own page, where the link is to copy.
+            if (made.machine && trigger?.type === 'webhook') return back({ text: 'Added. Copy its link below.' }, `${list}/${encodeURIComponent(made.machine.rkey)}`, undefined, tz)
             return back({ text: 'Added.' }, list, made.machine ? `m-${encodeURIComponent(made.machine.rkey)}` : 'list', tz)
           } catch (e) {
             if (!(e instanceof XrpcHttpError)) throw e
@@ -7987,6 +8070,13 @@ export function createService(opts: ServeOptions) {
             return json(200, { enabled: machine.value.enabled === true, meta: machine.value.enabled !== true ? 'Off' : next !== undefined ? `Next run ${listWhen(next, zone, zoneKnown, Date.now())}` : null })
           }
           return back({ text: action === 'on' ? 'On.' : 'Off.' }, form.get('back') === 'machine' ? path : list, form.get('back') === 'machine' ? undefined : `m-${encodeURIComponent(rkey)}`)
+        }
+        if (action === 'new-link' && rkey) {
+          const m = machinesNow().find((x) => x.rkey === rkey)
+          if (!m || m.value.trigger?.type !== 'webhook') return back({ text: 'This wake-up isn’t started by a link.', error: true })
+          syncHook(name, rkey, m.value.trigger, true)
+          log(`${who.handle} made a new link for ${name}'s wake-up ${rkey}`)
+          return back({ text: 'New link made. The old one no longer works.' })
         }
         if (action === 'delete' && rkey) {
           await deleteMachine(h, rkey)
@@ -10594,6 +10684,8 @@ export function createService(opts: ServeOptions) {
       return writePage(req, res, p)
     }
     if (url.pathname === '/stripe/webhook') return stripeWebhook(req, res, ip)
+    const hookId = hookIdOf(url.pathname)
+    if (hookId) return hookRequest(hookId, req, res, ip)
     if (url.pathname === '/errors') return sharedErrorsRequest(url, req, res, ip)
     // Agent pages live at /agents/<handle>/...; the routes below go by name, so a handle is swapped for its agent's name
     // here. An older /agents/<name>/... link, opened by its owner, is sent to the handle form; other methods (the chat's

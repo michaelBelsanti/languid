@@ -12,7 +12,7 @@
         "properties": {
           "name": { "type": "string", "minLength": 1, "maxLength": 200 },
           "goal": { "type": "string", "minLength": 1, "maxLength": 8000, "description": "What each run works on, 1-8000 UTF-8 bytes." },
-          "trigger": { "type": "union", "refs": ["#threadSettled", "#schedule", "#jobEnd", "#recordWritten"], "closed": true, "description": "Absent: an old template; it never runs." },
+          "trigger": { "type": "union", "refs": ["#threadSettled", "#schedule", "#jobEnd", "#recordWritten", "#webhook"], "closed": true, "description": "Absent: an old template; it never runs." },
           "extends": { "type": "ref", "ref": "#machineRef", "description": "Deprecated (2026-12-01): kept so old records still validate. The service writes what a record inherited into it (goal, permissions as within, model, dailyRuns) and clears this field." },
           "model": { "type": "ref", "ref": "#modelRef", "description": "Absent: the agent's model. Languid's credit pays only for Languid's picks, as in chat." },
           "permissions": { "type": "ref", "ref": "#permissions", "description": "Absent: the run has no tools." },
@@ -65,6 +65,14 @@
         "collection": { "type": "string", "format": "nsid", "maxLength": 200 },
         "match": { "type": "unknown", "description": "Up to 4 top-level field names, each with the text the record's field must equal." },
         "quietMinutes": { "type": "integer", "minimum": 1, "maximum": 1440, "description": "Batch: wait until no new matching record has landed for this many minutes (or the oldest waiting one is 4 times that old), then fire once for all of them." }
+      }
+    },
+    "webhook": {
+      "type": "object",
+      "description": "A request to the wake-up's secret link (POST /hooks/<id> on the service). The service keeps the link, sealed, and never writes it to the record. Each request starts one run, with its body (32 KB at most) after the goal as untrusted data; a delivery id (X-GitHub-Delivery, X-Delivery-Id) or the same body within 10 minutes runs once.",
+      "required": ["type"],
+      "properties": {
+        "type": { "type": "string", "const": "webhook" }
       }
     },
     "machineRef": {

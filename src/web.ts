@@ -1778,7 +1778,17 @@ export const FORMS_JS = String.raw`(() => {
       b.style.minWidth = ''
     }
   }
-  // A switch (form[data-switch], a Machine's on/off) flips at once and saves in the background; the page
+  // A Copy button (button[data-copy-text], a wake-up's link) puts its text on the clipboard and says so for a moment.
+  document.addEventListener('click', (e) => {
+    const b = e.target instanceof Element ? e.target.closest('button[data-copy-text]') : null
+    if (!b || !navigator.clipboard) return
+    navigator.clipboard.writeText(b.dataset.copyText || '').then(() => {
+      const was = b.textContent
+      b.textContent = 'Copied'
+      setTimeout(() => { b.textContent = was }, 1500)
+    }, () => {})
+  })
+  // A switch (form[data-switch], a wake-up's on/off) flips at once and saves in the background; the page
   // doesn't reload. The reply says what the row shows now; a failure flips it back and says so beside it.
   document.addEventListener('submit', (e) => {
     const form = e.target

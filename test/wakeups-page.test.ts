@@ -97,7 +97,7 @@ test('Wake-ups pages render source thread, changed blocks, No changes, and closi
   assert.doesNotMatch(newHtml, /Shared feedback arrives/, 'the ops space only for the maintainer')
   assert.match(machinesPage({ ...common, machines: [], creating: true, maintainer: true }).body, /<option value="feedback">Shared feedback arrives<\/option>/)
   assert.match(newHtml, /id="m-on" type="checkbox" name="enabled" checked/)
-  assert.doesNotMatch(newHtml, /editMemory|readRecords|dailyRuns|Memory consolidator|Case writer|starts/)
+  assert.doesNotMatch(newHtml, /editMemory|readRecords|dailyRuns|Memory consolidator|Case writer|class="starts"/)
   // A trigger the form can't make shows as it is and stays.
   const kept = machinePage({ ...common, machine: memory, runs: [] }).body
   assert.match(kept, /name="when" value="keep" checked>After a conversation goes quiet for 30 minutes/)

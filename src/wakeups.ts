@@ -177,6 +177,27 @@ function merged(h: Harness, l: WakeupListing) {
 }
 
 /**
+ * One wake-up run, now, for a request to its link (src/webhooks.ts): a wakeup under `key` with a thread
+ * of its own, written in one transaction as the sweep writes them. False when `key` already exists
+ * (the same delivery again). The sweep starts it like any other.
+ */
+export async function fireNow(h: Harness, key: string, machine: SpaceRecord<Machine>, prompt: string): Promise<boolean> {
+  if (h.recordsOf<Wakeup>(NSID.wakeup).some((w) => w.rkey === key) || (await h.repo.get<Wakeup>(NSID.wakeup, key))) return false
+  const thread = tid()
+  const createdAt = now()
+  const value: Wakeup = { source: ref(machine), kind: 'machine', scheduledFor: createdAt, prompt, thread, createdAt }
+  const threadValue: Thread = { title: machine.value.name, createdAt, ...(machine.value.model ? { model: { provider: machine.value.model.provider, id: machine.value.model.id } } : {}) }
+  await h.repo.applyWrites([
+    { op: 'create', collection: NSID.thread, rkey: thread, value: { $type: NSID.thread, ...threadValue } },
+    { op: 'create', collection: NSID.wakeup, rkey: key, value: { $type: NSID.wakeup, ...value } },
+  ])
+  const [w, t] = await Promise.all([h.repo.get<Wakeup>(NSID.wakeup, key), h.repo.get(NSID.thread, thread)])
+  if (!w || !t) throw new Error('wakeup transaction was not readable')
+  h.remember([w, t])
+  return true
+}
+
+/**
  * Called only while holding the service's per-agent lock. Also repairs caches after ambiguous writes.
  * With a listing from listWakeupInputs (taken before the lock, so slow reads don't hold up chat), it
  * works from the harness's records; without one, it reads everything now.

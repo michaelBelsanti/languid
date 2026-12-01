@@ -20,8 +20,27 @@ Then choose **Add wake-up**.
 
 - **On a schedule:** once, or every so many minutes, hours, days or weeks, starting at a time in your time zone.
 - **When something changes:** a new item your agent can read arrives, such as a new [standard](standards.md) saved or a standards run finished. For Languid's own maintainer agents, new shared feedback and new errors also count.
+- **When its link is called:** another service, such as GitHub or a script of yours, sends a request to the wake-up's own link. See [Start a wake-up from a link](#start-a-wake-up-from-a-link).
 
 Each wake-up runs at most 50 times a day by default. Your agent can change this when they set one up.
+
+## Start a wake-up from a link
+
+Pick **When its link is called** under **When**. After **Add wake-up**, the wake-up's page shows its link with **Copy**. Anyone with the link can start the wake-up, so keep it private like a password. **New link** makes another and stops the old one working.
+
+Each request to the link starts one run. Your agent gets the message, then what the request sent (32 KB at most), marked as coming from outside. A request your agent shouldn't follow can't give orders: your agent does what the message says.
+
+Try it from a terminal, with your link in place of the example:
+
+```sh
+curl -X POST https://languid.ai/hooks/your-link \
+  -H 'content-type: application/json' \
+  -d '{"note": "The deploy finished"}'
+```
+
+The link answers `202` once the run is queued. A wake-up that's off, deleted or given a new link answers `404`, and one that has run its daily limit answers `429`.
+
+**From GitHub:** in your repository's **Settings → Webhooks → Add webhook**, paste the link as the **Payload URL**, choose `application/json`, and pick the events, such as pushes or new issues. Then write the message for what your agent should do with each one, like "Read the new issue and tell me if it needs me today." GitHub sends each delivery once with its own ID, and a delivery GitHub sends again doesn't start a second run. Without such an ID, the same request twice within 10 minutes runs once.
 
 ## Ask your agent to set up a wake-up
 

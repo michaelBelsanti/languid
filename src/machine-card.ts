@@ -77,6 +77,7 @@ export function machineWhen(t: MachineTrigger | undefined, zone: string): string
   }
   if (t.type === 'threadSettled') return `When a conversation goes quiet for ${t.quietMinutes} minute${t.quietMinutes === 1 ? '' : 's'}`
   if (t.type === 'jobEnd') return 'When a background job finishes'
+  if (t.type === 'webhook') return 'When its link is called'
   const start = Date.parse(t.startsAt)
   const p = parts(start, zone)
   const s = t.intervalSeconds

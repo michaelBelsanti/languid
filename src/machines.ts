@@ -338,7 +338,7 @@ export function maintainerMachines(model?: { provider: string; id: string }) {
   ]
 }
 
-const TRIGGER_TYPES = { threadSettled: 'ai.languid.machine#threadSettled', schedule: 'ai.languid.machine#schedule', jobEnd: 'ai.languid.machine#jobEnd', recordWritten: 'ai.languid.machine#recordWritten' } as const
+const TRIGGER_TYPES = { threadSettled: 'ai.languid.machine#threadSettled', schedule: 'ai.languid.machine#schedule', jobEnd: 'ai.languid.machine#jobEnd', recordWritten: 'ai.languid.machine#recordWritten', webhook: 'ai.languid.machine#webhook' } as const
 const NSID_RE = /^[a-zA-Z][a-zA-Z0-9-]*(\.[a-zA-Z0-9-]+){2,}$/
 
 export function validateTrigger(t: any): MachineTrigger {
@@ -356,6 +356,7 @@ export function validateTrigger(t: any): MachineTrigger {
     return { $type: TRIGGER_TYPES.schedule, type, startsAt: new Date(t.startsAt).toISOString(), ...(t.intervalSeconds === undefined ? {} : { intervalSeconds: t.intervalSeconds }) }
   }
   if (type === 'jobEnd') return { $type: TRIGGER_TYPES.jobEnd, type }
+  if (type === 'webhook') return { $type: TRIGGER_TYPES.webhook, type }
   if (type === 'recordWritten') {
     const collection = typeof t.collection === 'string' ? t.collection.trim() : ''
     if (!NSID_RE.test(collection) || collection.length > 200) throw new Error('collection must be a collection NSID, like ai.languid.telemetry.feedback')
@@ -374,7 +375,7 @@ export function validateTrigger(t: any): MachineTrigger {
     if (q !== undefined && q !== null && (!Number.isSafeInteger(q) || q < 1 || q > 1440)) throw new Error('quietMinutes must be a whole number from 1 to 1440')
     return { $type: TRIGGER_TYPES.recordWritten, type, collection, ...(match ? { match } : {}), ...(typeof q === 'number' ? { quietMinutes: q } : {}) }
   }
-  throw new Error('trigger.type must be threadSettled, schedule, jobEnd or recordWritten')
+  throw new Error('trigger.type must be schedule, recordWritten, webhook, threadSettled or jobEnd')
 }
 
 /**
@@ -450,6 +451,7 @@ export function triggerWords(t: MachineTrigger | undefined): string {
   }
   if (t.type === 'threadSettled') return `after a conversation goes quiet for ${t.quietMinutes} minute${t.quietMinutes === 1 ? '' : 's'}`
   if (t.type === 'jobEnd') return 'when a background job finishes'
+  if (t.type === 'webhook') return 'when its link is called'
   if (t.intervalSeconds === undefined) return `once, at ${t.startsAt}`
   const s = t.intervalSeconds
   const [k, unit] = s % 86400 === 0 ? [s / 86400, 'day'] : s % 3600 === 0 ? [s / 3600, 'hour'] : s % 60 === 0 ? [s / 60, 'minute'] : [s, 'second']
@@ -587,7 +589,7 @@ export function machinesContext(policy: Policy, machines: Pick<Machine, 'name' |
     '<wakeups>',
     'A wake-up is a time or an event plus a message: when it fires, the message arrives in a thread of its own and you work on it as in any conversation. Your wake-ups now:',
     ...(shown.length ? shown.map((m) => `- "${m.name.replace(/\s+/g, ' ').slice(0, 200)}": runs ${triggerWords(m.trigger)}${m.enabled ? '' : ' (off)'}`) : ['- none yet']),
-    'Suggest a wake-up by calling ai.languid.wakeups.create from the xrpc tool (name, goal: the message you get, trigger: { type: "schedule", startsAt, intervalSeconds? } or { type: "recordWritten", collection }). Your owner sees it as a suggestion card in this thread and sets it up, edits it, or says not now; the call returns once they decide.',
+    'Suggest a wake-up by calling ai.languid.wakeups.create from the xrpc tool (name, goal: the message you get, trigger: { type: "schedule", startsAt, intervalSeconds? }, { type: "recordWritten", collection } or { type: "webhook" } for a link another service calls, which your owner copies from the wake-up\'s page). Your owner sees it as a suggestion card in this thread and sets it up, edits it, or says not now; the call returns once they decide.',
     'Suggest one when your owner asks for the same kind of work again, says "every", "each morning", "whenever" or "keep an eye on", or after a one-off that would plainly repeat. Write one sentence saying why first, then make the call.',
     'At most one suggestion per thread, and never in the middle of a task: finish the work first. Never suggest one that duplicates a wake-up above; change that one with ai.languid.wakeups.update instead. When your owner says not now, don\'t suggest a wake-up again in this thread.',
     '</wakeups>',

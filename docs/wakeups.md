@@ -73,6 +73,21 @@ The form has **Name**, **When** (On a schedule, When something changes), **Messa
 - **jobEnd** (engine-internal): a background job finishes after the record was made (job review).
   Key: sha256 of `[machine.uri, job.uri, job.cid, finishedAt]`.
 
+- **webhook** ("When its link is called", src/webhooks.ts): a `POST /hooks/<id>` to the wake-up's
+  secret link. The id is 32 random bytes (base64url). The record never holds it: the host keeps
+  `state.webhooks[sha256(id)] = { agent, rkey, id: sealed, createdAt }`, sealed with
+  `LANGUID_SECRET_KEY` (src/secrets.ts), so neither the agent's space nor a copy of the state file
+  alone gives a working link. The link follows the trigger (`syncHook` in src/server.ts): made when a
+  wake-up gets this trigger, dropped when it changes or is deleted, and replaced on **New link**. A
+  request is read up to 32 KB (413 over), then, under the agent lock: 404 unless the wake-up is there,
+  trusted, on and still a webhook; 429 past its daily cap; then the wakeup key is sha256 of
+  `[machine.uri, "delivery", id]` from `X-GitHub-Delivery`, `X-Delivery-Id` or `X-Request-Id`, so a
+  redelivery never runs twice, or else of the body and time, with the same body within 10 minutes
+  answered as a repeat (kept in memory). `fireNow` (src/wakeups.ts) writes the thread and wakeup in
+  one transaction; the reply is 202 and a sweep starts the run, with the usual backoff. The prompt is
+  the message, then the request's event, content type and delivery id, then the body in
+  `<webhook_body>`, labeled untrusted. The sweep never fires these itself.
+
 The cap counts the wake-up's wakeups made since UTC midnight; what's left waits for tomorrow.
 
 ## Migration

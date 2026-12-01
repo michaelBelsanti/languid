@@ -482,6 +482,8 @@ export type MachineTrigger =
   | { $type?: 'ai.languid.machine#jobEnd'; type: 'jobEnd' }
   /** A new record of `collection` lands in a space the agent can read; `match` filters on its top-level text fields. */
   | { $type?: 'ai.languid.machine#recordWritten'; type: 'recordWritten'; collection: string; match?: Record<string, string>; quietMinutes?: number }
+  /** A request to the wake-up's secret link (POST /hooks/<id>, src/webhooks.ts); the host keeps the link, never the record. */
+  | { $type?: 'ai.languid.machine#webhook'; type: 'webhook' }
 
 /**
  * A background worker on one agent: each firing runs the agent on `goal` in a thread of its own,

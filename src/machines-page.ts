@@ -81,6 +81,8 @@ export interface MachineView {
   confirm?: boolean
   notice?: Notice
   maintainer?: boolean
+  /** Its link, when it runs when its link is called (src/webhooks.ts). */
+  hookUrl?: string
   /** What the owner typed into Settings when it didn't save, and why. */
   draft?: Partial<Machine>
   formError?: string
@@ -133,6 +135,7 @@ const CSS =
   '.m-form .m-acts{margin:var(--s-5) 0 0}' +
   '@media(max-width:47.99rem){.m-form .m-sub{padding-left:1.5rem}.m-form .m-sub select[name=zone]{max-width:100%}.m-form input[type=datetime-local]{flex:1 1 12rem}}' +
   '.app-body>main a.k-quiet{color:var(--muted);text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:.2em;font-size:var(--t-sm)}.app-body>main a.k-quiet:hover{color:var(--red)}' +
+  '.m-hook{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2)}.m-hook code{font-size:var(--t-sm);overflow-wrap:anywhere;min-width:0;max-width:100%}.m-hook form{margin:0}' +
   '.k-danger .m-ask{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2) var(--s-4);font-size:var(--t-sm)}.k-danger .m-ask button.k-quiet{color:var(--red)}' +
   '</style>'
 
@@ -145,6 +148,7 @@ export function firesWhen(t: MachineTrigger | undefined, zone: string): string {
   if (!t || t.type === 'recordWritten') return machineWhen(t, zone)
   if (t.type === 'threadSettled') return `After a conversation goes quiet for ${n(t.quietMinutes)} minute${t.quietMinutes === 1 ? '' : 's'}`
   if (t.type === 'jobEnd') return 'When a job finishes'
+  if (t.type === 'webhook') return 'When its link is called'
   return t.intervalSeconds === undefined ? `Once, ${when(t.startsAt, zone)}` : `${cadence(t.intervalSeconds)} from ${when(t.startsAt, zone)}`
 }
 
@@ -217,7 +221,7 @@ export function zoneName(z: string, now = Date.now()): string {
 function machineForm(v: { agentModel: string; models: ModelOption[]; zone: string; zoneKnown?: boolean; now: number; maintainer?: boolean }, action: string, m: Partial<Machine>, submit: string, error?: string): string {
   const own = m.trigger
   const change = changeOptionOf(own)
-  const keep = own && own.type !== 'schedule' && !change ? own : undefined
+  const keep = own && own.type !== 'schedule' && own.type !== 'webhook' && !change ? own : undefined
   const changes = CHANGE_OPTIONS.filter((o) => !o.maintainer || v.maintainer || o === change)
   // A Machine saved with an old id (model-aliases.ts) shows, and saves again, as the id it is now.
   const model = m.model ? canonicalModelId(`${m.model.provider}/${m.model.id}`) : ''
@@ -240,7 +244,7 @@ function machineForm(v: { agentModel: string; models: ModelOption[]; zone: strin
     `<div class="m-choices m-when" role="radiogroup" aria-label="When">` +
     (keep ? opt(`${radio('keep', true)}${esc(firesWhen(keep, v.zone))}`) : '') +
     opt(
-      `${radio('schedule', !keep && !change)}On a schedule`,
+      `${radio('schedule', !keep && !change && own?.type !== 'webhook')}On a schedule`,
       `<div class="m-sub">` +
         `<select name="repeat" aria-label="Repeats"><option value="every"${repeats ? ' selected' : ''}>Every</option><option value="once"${repeats ? '' : ' selected'}>Once</option></select>` +
         `<input class="m-every" type="number" name="every" min="1" value="${every.k}" aria-label="How many"><select class="m-every" name="unit" aria-label="Unit">${unitOptions}</select>` +
@@ -252,13 +256,14 @@ function machineForm(v: { agentModel: string; models: ModelOption[]; zone: strin
       `${radio('change', !!change)}When something changes`,
       `<div class="m-sub"><select name="change" aria-label="What changes">${changes.map((o) => `<option value="${esc(o.key)}"${o === change ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select></div>`,
     ) +
+    opt(`${radio('webhook', own?.type === 'webhook')}When its link is called`, `<div class="m-sub"><span>Another service, like GitHub, starts it with a request to a link of its own.</span></div>`) +
     `</div>`
   return (
     `<form class="m-form" method="post" action="${action}">${hidden('action', 'save')}` +
     fields([
       ['Name', `<input id="m-name" name="name" required maxlength="200" value="${esc(m.name ?? '')}">`, 'm-name'],
       ['When', whenRows],
-      ['Message', `<textarea id="m-goal" name="goal" required maxlength="8000" placeholder="What your agent gets when it wakes up, like: Write me a short brief for the day ahead.">${esc(m.goal ?? '')}</textarea>`, 'm-goal'],
+      ['Message', `<textarea id="m-goal" name="goal" required maxlength="8000" placeholder="The message your agent gets, like: Write me a short brief for the day ahead.">${esc(m.goal ?? '')}</textarea>`, 'm-goal'],
       ['Model', `<select id="m-model" name="model">${modelOptions}</select>`, 'm-model'],
       ...(m.createdAt ? [] : ([['On', `<label class="inline"><input id="m-on" type="checkbox" name="enabled"${m.enabled === false ? '' : ' checked'}> Runs when it’s due</label>`, 'm-on']] as [string, string, string][])),
     ]) +
@@ -394,6 +399,16 @@ export function machinePage(v: MachineView): Page {
   if (m.value.trigger) about.push(['Runs', `<span>${n(m.runsToday)} of ${n(m.value.dailyRuns)} today</span>`])
   if (m.charged !== undefined) about.push(['Last 30 days', `<span>$${m.charged.toFixed(2)}</span>`])
   if (m.value.madeBy === 'agent') about.push(['Set up by', `<span>${esc(v.agent)}</span>`])
+  // The link that starts it: Copy, and New link to stop the old one working.
+  if (m.value.trigger?.type === 'webhook') {
+    about.push([
+      'Link',
+      v.hookUrl
+        ? `<span class="m-hook"><code id="m-hook">${esc(v.hookUrl)}</code><button type="button" class="small" data-copy-text="${esc(v.hookUrl)}">Copy</button>` +
+          `<form method="post" action="${at}">${hidden('action', 'new-link')}<button class="small k-quiet">New link</button></form></span>`
+        : `<span class="m-hook"><span>No link yet.</span><form method="post" action="${at}">${hidden('action', 'new-link')}<button class="small">Make a link</button></form></span>`,
+    ])
+  }
 
   const run = (r: MachineRun) => {
     const parts: string[] = []
