@@ -213,7 +213,7 @@ test('owners manage Machines on the Machines tab', { skip: skipWithoutStack(up) 
   let { status, html } = await view()
   assert.equal(status, 200)
   assert.match(html, /<a href="[^"]+\/machines" aria-current="page">Machines<\/a>/)
-  assert.match(html, /None yet\./)
+  assert.match(html, /No Machines yet\./)
   assert.doesNotMatch(html, /name="name" required/, 'the tab is the list')
   // New Machine, a page of its own, starts from Memory; Blank starts empty.
   html = (await view(`${list}?new`)).html
@@ -266,7 +266,7 @@ test('owners manage Machines on the Machines tab', { skip: skipWithoutStack(up) 
   ;({ html } = await view(at))
   assert.match(html, /<h2 class="sub-title">Morning<\/h2>/)
   assert.match(html, /1 of 5 today/)
-  assert.ok(html.includes(`href="/agents/${entry.agent.handle}?thread=${run.value.thread}">Open</a>`), html)
+  assert.ok(html.includes(`href="/agents/${entry.agent.handle}?thread=${run.value.thread}">Open thread</a>`), html)
 
   // Off and on, from the list.
   r = await post({ action: 'off', back: 'list' }, at)

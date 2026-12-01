@@ -237,7 +237,7 @@ export function computersPage(v: ComputersView): Page {
     'Computers · Languid',
     KIT_CSS +
       CSS +
-      `<div class="k-head"><div><h1>Computers</h1><p>Where your agents read files and run commands.</p></div><div class="k-acts"><a class="cm-docs" href="/docs/computers">Docs</a></div></div>` +
+      `<div class="k-head"><div><h1>Computers</h1></div><div class="k-acts"><a class="cm-docs" href="/docs/computers">Docs</a></div></div>` +
       notice(v.notice) +
       (none ? section('Add a computer', add) : section('Your computers', list) + section('Add a computer', add)) +
       tokensSection(v.tokens ?? [], zone) +
@@ -268,7 +268,7 @@ export function computerPage(v: ComputerView): Page {
             `<span class="k-main"><span class="k-title">${esc(names[a] ?? a)}</span>${v.handles?.[a] ? `<span class="k-sub">${esc(v.handles[a])}</span>` : ''}</span></label></li>`,
         )
         .join('') +
-      `</ul><p class="cm-save"><button class="small">Save</button></p></form><p class="k-tip">Checked agents may read files and run commands here.</p>`
+      `</ul><p class="cm-save"><button class="small">Save</button></p></form>`
     : `<p class="k-empty">No agents yet.</p>`
 
   return page(

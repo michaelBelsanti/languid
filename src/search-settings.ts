@@ -37,8 +37,7 @@ export function webSearchSection(s: SearchSettingsView): string {
     ? `<li><label class="k-row off"><input type="radio" name="provider" value="languid" disabled><span class="k-main"><span class="k-title">Languid</span><span class="k-sub">Searching on Languid credit isn't set up on this server yet.</span></span><span class="k-meta">not available</span></label></li>`
     : ''
   const picker = s.providers.length
-    ? form('search-provider', `<ul class="k-list">${off}${s.providers.map(choice).join('')}</ul><p class="m-save"><button>Save</button></p>`) +
-      `<p class="k-tip">Your agents search with this. Languid bills each search to your credit; your own keys cost nothing.</p>`
+    ? form('search-provider', `<ul class="k-list">${off}${s.providers.map(choice).join('')}</ul><p class="m-save"><button>Save</button></p>`)
     : (off ? `<ul class="k-list">${off}</ul>` : '') + `<p class="k-tip">Add a key below to turn on web search.</p>`
   const ownList = s.all.filter((x) => s.own[x.id])
   const addable = s.all.filter((x) => !s.own[x.id])
@@ -61,5 +60,5 @@ export function webSearchSection(s: SearchSettingsView): string {
     ? `<p class="k-notice error" role="alert">Your Languid credit has run out, so your agents can't search. <a href="/billing">Add credit on Billing</a>, or add your own key below.</p>`
     : ''
   return `<div id="search">${section('Web search', notice(s.notice) + credit + picker)}</div>` +
-    `<div id="search-keys">${section('Search keys', (keyRows ? `<ul class="k-list">${keyRows}</ul>` : '') + add + `<p class="k-tip">Your own key costs no Languid credit, and apps you sign in to can search with it too.</p>`)}</div>`
+    `<div id="search-keys">${section('Search keys', (keyRows ? `<ul class="k-list">${keyRows}</ul>` : '') + add)}</div>`
 }

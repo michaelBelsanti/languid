@@ -245,7 +245,7 @@ test('tasks return at once, run on child threads, wake their thread with the res
   assert.ok(chat.includes(`?thread=${child}`), 'the chat links the task thread')
   const settings = `${url}/agents/${scout.agent.handle}/settings`
   const tab = await (await fetch(`${settings}?tab=threads`, { headers: { cookie } })).text()
-  assert.match(tab, /You have 7 task threads/)
+  assert.match(tab, /Delete 7 task threads/)
   const post = (body: Record<string, string>) =>
     fetch(settings, { method: 'POST', redirect: 'manual', headers: { cookie, origin: url, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body) })
   assert.match((await post({ action: 'delete-tasks' })).headers.get('location')!, /error=/, 'nothing is deleted without the confirm')

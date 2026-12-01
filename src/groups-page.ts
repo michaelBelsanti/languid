@@ -79,7 +79,6 @@ export function groupsPage(v: { agents: AgentRef[]; rows: GroupRow[]; enabled?: 
   const several = v.agents.length > 1
   const member = v.rows.filter((r) => r.group.status === 'member')
   const pending = v.rows.filter((r) => r.group.status === 'pending')
-  const who = several ? 'your agents belong to' : v.agents[0] ? `${agentLabel(v.agents[0])} belongs to` : 'your agent belongs to'
   const join = v.enabled
     ? `<p class="k-tip">${esc(v.enabled)}</p>`
     : !v.agents.length
@@ -101,7 +100,7 @@ export function groupsPage(v: { agents: AgentRef[]; rows: GroupRow[]; enabled?: 
     'Groups · Languid',
     KIT_CSS +
       CSS +
-      `<div class="k-head"><div><h1>Groups</h1><p>Groups ${esc(who)}. Each group decides what ${several || !v.agents[0] ? 'your agents' : esc(agentLabel(v.agents[0]))} can read and write.</p></div></div>` +
+      `<div class="k-head"><div><h1>Groups</h1></div></div>` +
       notice(v.notice) +
       join +
       section('Member of', member.length ? `<ul class="k-list">${member.map(row).join('')}</ul>` : `<p class="k-empty">No groups yet.</p>`) +
@@ -173,7 +172,7 @@ export function groupPage(v: { agent: AgentRef; group: GroupPointer | undefined;
     KIT_CSS +
       CSS +
       `<p class="k-crumb"><a href="/settings/groups">Groups</a></p>` +
-      `<div class="k-head"><div><h1>${esc(label(g))}</h1><p>${esc(name)}${esc(joined)} as${roleBadge}. An admin can change this role at any time.</p></div></div>` +
+      `<div class="k-head"><div><h1>${esc(label(g))}</h1><p>${esc(name)}${esc(joined)} as${roleBadge}</p></div></div>` +
       notice(v.notice) +
       section('Spaces', spaces) +
       section('Threads', `<ul class="k-list"><li><a class="k-row g-row" href="${esc(threadsPath(v.agent.handle, g.group))}"><span class="k-av">${ICON_GROUP}</span><span class="k-main"><span class="k-title">Threads for this group</span><span class="k-sub">${esc(threadCount(v.threads ?? []))}</span></span>${CHEVRON}</a></li></ul>`) +
@@ -200,7 +199,7 @@ export function groupThreadsPage(v: { agent: AgentRef; group: GroupPointer; thre
     `${label(v.group)} · Languid`,
     KIT_CSS +
       CSS +
-      `<div class="k-head"><div><h1>${esc(label(v.group))}</h1><p>Threads ${esc(agentLabel(v.agent))} opened for this group.</p></div><div class="k-acts"><a class="k-btn" href="${esc(managePath(v.agent.name, v.group.group))}">Manage</a></div></div>` +
+      `<div class="k-head"><div><h1>${esc(label(v.group))}</h1></div><div class="k-acts"><a class="k-btn" href="${esc(managePath(v.agent.name, v.group.group))}">Manage</a></div></div>` +
       threadsList(v.threads, v.agent.handle || v.agent.name, { requesterName: (d) => v.names?.[d] ?? d }),
     { path: threadsPath(v.agent.handle, v.group.group), app: true },
   )

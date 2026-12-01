@@ -138,7 +138,7 @@ export function billingPage(v: BillingView): Page {
     'Billing · Languid',
     KIT_CSS +
       CSS +
-      `<div class="k-head"><div><h1>Billing</h1><p>Model credit and monthly plans. Stripe emails a receipt for every payment.</p></div></div>` +
+      `<div class="k-head"><div><h1>Billing</h1></div></div>` +
       notice(v.notice) +
       next +
       section('Model credit', credit, `<span>Provider price + ${v.markupPct}%</span>`) +

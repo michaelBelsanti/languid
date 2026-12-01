@@ -164,7 +164,6 @@ export function activityPage(v: ActivityView): Page {
     `Activity · Languid`,
     CSS +
       AGENT_HEAD('activity') +
-      `<p class="lede">Every run your agent has made, newest first.</p>` +
       `<p class="month"><span>Last 30 days</span><b>${m.runs.toLocaleString('en-US')} ${m.runs === 1 ? 'run' : 'runs'}</b>` +
       (m.failed ? `<b>${m.failed.toLocaleString('en-US')} failed</b>` : '') +
       (m.tokens ? `<b>${tokens(m.tokens)}</b>` : '') +

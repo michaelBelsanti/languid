@@ -229,7 +229,7 @@ function bySource(v: UsageView): string {
       for (const m of s.byMachine) rows.push({ name: `${m.agent}/${m.machine}`, label: machineLabel(v, m.agent, m.machine), cls: '', totals: m.totals, sub: true })
     }
   }
-  return breakdown('What spent it', rows, s.total) + `<p class="note">Hover over a reason to see what it is. Turn off summaries of quiet chats, chat titles and ideas on Home in <a href="${BACKGROUND_SETTINGS}">Settings</a>.</p>`
+  return breakdown('What spent it', rows, s.total) + `<p class="note">Turn off summaries of quiet chats, chat titles and ideas on Home in <a href="${BACKGROUND_SETTINGS}">Settings</a>.</p>`
 }
 
 const machineLabel = (v: UsageView, agent: string, rkey: string) => `${v.machineNames?.[`${agent}/${rkey}`] ?? 'Machine'} · ${v.agentNames[agent] ?? agent}`

@@ -72,15 +72,15 @@ export function apiKeysPage(serviceUrl: string): Page {
   return page(
     200,
     'API keys · Languid',
-    `<h1>API keys</h1><p class="lede">Use an API key to send your agents messages and use Languid’s services from your own code.</p>` +
+    `<h1>API keys</h1>` +
       `<style>${ROWS_STYLE}</style><section id="api-keys"><h2>Your keys</h2>` +
       '<p class="muted">Anyone with a key can do almost anything you can in Languid, but it can’t make join codes, app passwords or more keys, or use admin methods. Give each script its own key, so you can revoke one without breaking the others. Keys last a year.</p>' +
       '<p role="status" data-status></p><p class="notice error" role="alert" data-error hidden></p>' +
       '<button type="button" class="small" data-retry hidden>Reload keys</button>' +
       '<ul class="rows" aria-label="API keys" data-list></ul>' +
       '<form method="post" autocomplete="off" hidden><div class="field"><label for="api-key-name">Name</label>' +
-      `<input id="api-key-name" required maxlength="${API_KEY_NAME_MAX}" aria-describedby="api-key-name-help" autocomplete="off" placeholder="For example, Nightly report">` +
-      `<button class="small">Create key</button></div><small class="muted" id="api-key-name-help">Name it after the script or server that uses it, in up to ${API_KEY_NAME_MAX} characters.</small></form>` +
+      `<input id="api-key-name" required maxlength="${API_KEY_NAME_MAX}" autocomplete="off" placeholder="For example, Nightly report">` +
+      `<button class="small">Create key</button></div></form>` +
       '<section class="notice" data-reveal hidden><h3 tabindex="-1">Your new API key</h3>' +
       '<p>Copy this key now. Languid shows it once.</p>' +
       `<div class="cmd"><pre><code></code></pre><button type="button" class="copy" aria-label="Copy key" hidden>${COPY_INNER}</button></div>` +

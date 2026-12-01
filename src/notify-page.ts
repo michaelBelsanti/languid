@@ -120,7 +120,7 @@ export function notifyPage(v: NotifyView): Page {
                 form('push-remove', `${hidden('device', x.id)}<button class="k-quiet">Remove</button>`) +
                 `</div></li>`,
             )
-            .join('')}</ul><p class="k-tip">Alerts arrive even when Languid is closed.</p>`,
+            .join('')}</ul>`,
         )
       : ''
 
@@ -129,9 +129,9 @@ export function notifyPage(v: NotifyView): Page {
     'Notifications · Languid',
     KIT_CSS +
       CSS +
-      `<div class="k-head"><div><h1>Notifications</h1><p>Where your agents reach you when something needs you.</p></div></div>` +
+      `<div class="k-head"><div><h1>Notifications</h1></div></div>` +
       notice(v.notice) +
-      (e.configured ? section('Account email', `${account}<p class="k-tip">Languid emails you here about your account, such as credit running low. Only you can see it.</p>`) : '') +
+      (e.configured ? section('Account email', account) : '') +
       section('Channels', channels) +
       devices +
       `<script src="/notify.js" defer></script>`,

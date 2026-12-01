@@ -243,11 +243,9 @@ export function memoryPage(v: MemoryView): Page {
 
   const body =
     `<section class="mem" id="pinned"><h2>Pinned</h2>` +
-    `<p class="why">In full, every turn.</p>` +
     (pinned.length ? `<ul class="blocks">${pinned.map(block).join('')}</ul>` : `<p class="none">Nothing pinned.</p>`) +
     `</section>` +
     `<section class="mem" id="unpinned"><h2>Not pinned</h2>` +
-    `<p class="why">Listed by name and description. ${esc(v.agent)} reads one when needed.</p>` +
     (rest.length ? `<ul class="blocks">${rest.map(block).join('')}</ul>` : `<p class="none">${v.blocks.length ? 'Every block is pinned.' : 'No blocks yet.'}</p>`) +
     `</section>`
 
@@ -256,7 +254,6 @@ export function memoryPage(v: MemoryView): Page {
     `Memory · Languid`,
     CSS +
       AGENT_HEAD('memory') +
-      `<p class="lede">What your agent remembers across threads. Your agent writes these; you choose what's pinned.</p>` +
       tally +
       (v.notice ? `<p class="notice${v.notice.error ? ' error' : ''}" role="${v.notice.error ? 'alert' : 'status'}">${esc(v.notice.text)}</p>` : '') +
       body +

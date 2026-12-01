@@ -134,8 +134,8 @@ function backgroundSection(b: ModelsView['background']): string {
       row('autoTitle', b.autoTitle, 'Auto-title chats', 'Name each new chat from its first message, and name older chats that have no name, once per agent.') +
       row('idleSummaries', b.idleSummaries, 'Summarize quiet chats', 'Summarize a long chat on Languid’s models once it has gone quiet, so your next message there is quicker and costs less. With this off, a long chat is summarized when you next write in it.') +
       row('homeIdeas', b.homeIdeas, 'Ideas on Home', 'Write three ideas for what to ask next on Home, once a day per agent when you open Home. With this off, Home shows the same general ideas every day.') +
-      `</ul><p class="m-save"><button>Save</button></p></form>` +
-      `<p class="k-tip">Small requests to a model that run without you asking, on your credit or your own key. <a href="/usage">Usage</a> shows what each one spent.</p>`,
+      `</ul><p class="m-save"><button>Save</button></p></form>`,
+    '<a href="/usage">Usage</a>',
   ) + `</div>`
 }
 
@@ -152,7 +152,7 @@ function summary(v: ModelsView): string {
   if (s.house) rows.push(['Included', dots([`${esc(s.house)}, on your Languid credit`, ...left])])
   rows.push(['Your connections', own.length ? esc(own.join(', ')) : '<span class="k-note">None yet. Connect one below to use other models.</span>'])
   rows.push(['Web search', s.search ? esc(s.search) : '<span class="k-note">Off. Add a search key below.</span>'])
-  return `<div class="m-now">${kv(rows)}</div>` + `<p class="k-tip">Pick a model for each chat from the Model menu under the message box. Models from your connections are billed by whoever provides them and spend no Languid credit.</p>`
+  return `<div class="m-now">${kv(rows)}</div>`
 }
 
 /** The page's main column. */
@@ -165,7 +165,7 @@ export function modelsPage(v: ModelsView): string {
   const servers = ownServerSection({ servers: v.servers, allowLocal: v.allowLocal, ...(v.serverError ? { error: v.serverError.error, input: v.serverError.input } : {}) })
   return KIT_CSS + MODELS_CSS +
     `<div class="m-page">` +
-    `<div class="k-head"><div><h1>Model connections</h1><p>The models your agents can use, and who pays for them.</p></div><div class="k-acts"><a href="/docs/models#bring-your-own-account">Docs</a></div></div>` +
+    `<div class="k-head"><div><h1>Model connections</h1></div><div class="k-acts"><a href="/docs/models#bring-your-own-account">Docs</a></div></div>` +
     section('What your agents run on', summary(v)) +
     section('Plans', plans) +
     section('API keys', keys, '<span>Billed by the provider</span>') +

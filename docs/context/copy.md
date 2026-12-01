@@ -130,6 +130,7 @@ Cameron, 2026-12-01, on the Atmosphere sign-in ("too loud and ugly"):
 - **No atproto or Bluesky on the front page.** People don't know what atproto is, and think Bluesky is the protocol. Say what Languid does for the person instead ("Your agent, everywhere."). Docs can name them where it helps.
 - **Keep pages quiet.** No helper text under fields, no shadow text explaining what a control does. A handle field and its button need nothing else; extra paths (a server address, another host) work without being announced.
 - **Don't add UI text when changing a page.** Cut text rather than pile it on. A new path gets one plain control (a secondary button), not a sentence and a disclosure.
+- **No explanatory sentences where UI can show it** (Cameron, 2026-12-01: "Each run works in a thread of its own while you're away" on Machines was "meaningless copy"). Treat any sentence that explains how something works as a placeholder: work out what it means, then show it with a status tag, a last-run or next-run value, a link to the thing, a label, a count or an empty state with one action, or delete it. Page heads get no subtitle that restates the title. Don't replace prose with other prose. Keep short sentences that state a cost or a risk the reader must see before acting.
 
 ## Voice and marketing
 

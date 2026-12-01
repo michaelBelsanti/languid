@@ -123,7 +123,6 @@ export function recordsIndexPage(v: IndexView): Page {
     v,
     'Records',
     '',
-    `<p class="lede">Everything your agent keeps, as records.</p>` +
       `<form class="find" method="get" action="${base}/records"><input name="uri" placeholder="at://…" aria-label="Go to an AT URI" autocomplete="off" spellcheck="false"><button>Go</button></form>` +
       notice(v.notice) +
       `<div class="repos">${repos}</div>`,

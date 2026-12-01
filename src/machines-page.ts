@@ -426,15 +426,14 @@ export function machinesPage(v: MachinesView): Page {
       AGENT_HEAD('machines') +
       notice(v.notice) +
       (v.creating
-        ? `<section class="k-sec" id="new"><p class="k-crumb"><a href="${b}/machines">Machines</a></p><div class="k-head m-new-head"><div><h2>New Machine</h2><p>Start from a template, then change anything.</p></div></div>` +
+        ? `<section class="k-sec" id="new"><p class="k-crumb"><a href="${b}/machines">Machines</a></p><div class="k-head m-new-head"><div><h2>New Machine</h2></div></div>` +
           starts +
           machineForm(v, `${b}/machines`, template, 'Add Machine', v.formError) +
           `</section>`
         : `<div id="list">` +
           section(
             'Machines',
-            (ordered.length ? `<ul class="k-list">${ordered.map(row).join('')}</ul>` : `<p class="k-empty">None yet. A Machine runs on a schedule or when something happens, in a thread of its own.</p>`) +
-              (ordered.length ? `<p class="k-tip">Each run works in a thread of its own while you’re away.</p>` : '') +
+            (ordered.length ? `<ul class="k-list">${ordered.map(row).join('')}</ul>` : `<p class="k-empty">No Machines yet.</p>`) +
               `<p class="m-new"><a class="k-btn k-primary" href="${b}/machines?new">New Machine</a></p>`,
           ) +
           `</div>`),
@@ -488,7 +487,7 @@ export function machinePage(v: MachineView): Page {
     if (r.sourceThread) parts.push(`<span>Reviewed <a href="${b}?thread=${encodeURIComponent(r.sourceThread.rkey)}">${esc(r.sourceThread.title)}</a></span>`)
     const changes = renderChanges(r, v.agent)
     if (changes) parts.push(`<span>${changes}</span>`)
-    parts.push(`<a class="m-open" href="${b}?thread=${encodeURIComponent(r.wakeup.value.thread)}">Open</a>`)
+    parts.push(`<a class="m-open" href="${b}?thread=${encodeURIComponent(r.wakeup.value.thread)}">Open thread</a>`)
     return (
       `<li><time datetime="${esc(r.wakeup.value.createdAt)}">${esc(shortWhen(r.wakeup.value.createdAt, v.zone, v.now))}</time>` +
       `<div class="m-run"><p class="m-line">${parts.join('')}</p>${r.note ? `<p class="m-note">${esc(r.note)}</p>` : ''}</div></li>`
@@ -509,9 +508,9 @@ export function machinePage(v: MachineView): Page {
       notice(v.broken ? { text: `${m.value.name} doesn't run: ${v.broken}.`, error: true } : undefined) +
       notice(v.notice) +
       (about.length
-        ? section('Details', kv(about) + (kids.length ? `<p class="k-tip">Machines that inherit from ${esc(m.value.name)} get this goal first and may do only what ${esc(m.value.name)} allows.</p>` : ''))
+        ? section('Details', kv(about))
         : '') +
-      (v.inheritedGoal ? section('Inherited goal', `<p class="goal">${esc(v.inheritedGoal)}</p><p class="k-tip">Each run starts with this goal.</p>`) : '') +
+      (v.inheritedGoal ? section('Inherited goal', `<p class="goal">${esc(v.inheritedGoal)}</p>`) : '') +
       // A template never runs; it has no runs to list.
       (m.value.trigger || v.runs.length
         ? `<div id="runs">${section('Recent runs', v.runs.length ? `<ul class="k-log">${v.runs.map(run).join('')}</ul>` : `<p class="k-empty">None yet.</p>`)}</div>`

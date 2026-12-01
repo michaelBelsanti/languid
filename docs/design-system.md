@@ -89,7 +89,8 @@ Everything is sorted by whom it's about: you, your agent, or Languid (Cameron, 2
 
 Settings and app pages are lists to scan. Each fact gets a row; words go only where a row needs them. If a page reads like a paragraph, turn it into rows. The pieces live in `src/ui-kit.ts` (`KIT_CSS`, `tag()`, `section()`, `kv()`, `notice()`); build new pages from them.
 
-- **Head.** The title, one muted line under it, and the page's own actions on the right. A crumb above it on detail pages.
+- **Head.** The title and the page's own actions on the right; under the title, at most one muted line of facts (a status, an OS, a count), never a sentence explaining the page. A crumb above it on detail pages.
+- **No explaining.** A sentence that says how something works is a placeholder for UI: a tag, a value, a link, a label, a count or an empty state. Show the meaning that way or cut the sentence ([copy.md](context/copy.md#the-front-page-and-quiet-pages)).
 - **One row of tabs on a phone.** An agent's tab rail is the only sideways row. A page's own sections under it (agent Settings: General, Threads, …) become a pill menu that names the current section and lists the rest; on desktop they stay a row of pills (2026-11-30).
 - **Section.** A small uppercase label with an optional link or note at its right end. No intro paragraphs; one muted tip under the list if needed.
 - **List row.** Hairlines between rows, 56px tall: an initial or icon, a title, one muted line under it, meta on the right, then a chevron when the row opens something. The whole row is one link. Empty lists say so in one short line.

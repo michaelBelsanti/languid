@@ -185,7 +185,6 @@ export function inboxPage(v: { items: PendingApproval[]; invites?: InviteCard[];
     200,
     'Inbox · Languid',
     `<h1>Inbox</h1>` +
-      `<p class="lede">Allow or deny what your agents ask to do, and answer what their tools ask you.</p>` +
       (v.notice ? `<p class="notice${v.notice.error ? ' error' : ''}" role="${v.notice.error ? 'alert' : 'status'}">${esc(v.notice.text)}</p>` : '') +
       inviteCards(invites, { now: v.now }) +
       (v.items.length ? approvalsList(v.items, { action: '/inbox', now: v.now }) : invites.length ? CSS : '<p class="muted">Nothing is waiting on you.</p>'),

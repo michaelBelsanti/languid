@@ -271,8 +271,7 @@ export function agentSettingsPage(v: SettingsView): Page {
     optgroup('Recent', recent, inRecent) +
     CONNECTIONS.map((c) => optgroup(c.label, v.models.filter((m) => (m.connection ?? 'languid') === c.id), false)).join('')
   const modelCard =
-    `<section class="card" id="model"><h2>Model</h2>` +
-    `<p class="muted">New threads start on this; a thread can pick another in the chat.</p>` +
+    `<section class="card" id="model"><h2>Model for new threads</h2>` +
     form('model', `<div class="field"><select name="model" aria-label="Model">${modelOptions}</select>` +
       `<select name="reasoning" aria-label="Reasoning" title="Reasoning, for models that can">` +
       ['off', 'low', 'medium', 'high'].map((k) => `<option value="${k}"${k === (v.reasoning ?? 'medium') ? ' selected' : ''}>${k === 'off' ? 'No reasoning' : `${k.charAt(0).toUpperCase()}${k.slice(1)} reasoning`}</option>`).join('') +
@@ -282,11 +281,10 @@ export function agentSettingsPage(v: SettingsView): Page {
   // ---- instructions
   const promptCard =
     `<section class="card" id="instructions"><h2>Instructions</h2>` +
-    `<p class="muted">What ${esc(shown)} reads at the start of every turn. Up to ${n(SETTINGS_LIMITS.systemPrompt)} characters.</p>` +
     form(
       'prompt',
       `<textarea name="systemPrompt" rows="14" maxlength="${SETTINGS_LIMITS.systemPrompt}" aria-label="System prompt" required>${esc(v.systemPrompt)}</textarea>` +
-        `<p><button class="small">Save</button> <span class="muted">${n(v.systemPrompt.length)} characters now</span></p>`,
+        `<p><button class="small">Save</button> <span class="muted">${n(v.systemPrompt.length)} of ${n(SETTINGS_LIMITS.systemPrompt)} characters</span></p>`,
     ) +
     `</section>`
 
@@ -300,7 +298,6 @@ export function agentSettingsPage(v: SettingsView): Page {
   const idleOn = idle?.enabled ?? !!v.idleDefault
   const compactionCard =
     `<section class="card" id="long-threads"><h2>Long threads</h2>` +
-    `<p class="muted">Older messages are summarized as a thread nears the context window. Every message stays in the thread.</p>` +
     effective +
     form(
       'compaction',
@@ -316,7 +313,6 @@ export function agentSettingsPage(v: SettingsView): Page {
       'idle-compaction',
       `<label class="choice"><input type="checkbox" name="idleEnabled" value="on"${idleOn ? ' checked' : ''}>` +
         `<span>Compact quiet conversations<small>When a long conversation goes quiet, your agent summarizes it so picking it back up costs less.</small></span></label>` +
-        `<p class="muted">${v.idleDefault ? `On by default with ${esc(currentModel?.name ?? current)}, since that model runs on Languid's credit.` : `Off by default with ${esc(currentModel?.name ?? current)}, since that model runs on your own connection.`}</p>` +
         `<div class="num"><label for="idle-minutes">Minutes of quiet</label>` +
         `<input id="idle-minutes" name="idleMinutes" type="number" inputmode="numeric" min="${IDLE_LIMITS.minutes.min}" max="${IDLE_LIMITS.minutes.max}" step="1" placeholder="${DEFAULT_IDLE_MINUTES} (default)" value="${idle?.minutes ?? ''}">` +
         `<small>The default summarizes while the provider still has the conversation cached.</small></div>` +
@@ -340,7 +336,6 @@ export function agentSettingsPage(v: SettingsView): Page {
   const threadsWord = `${n(tasks)} task thread${tasks === 1 ? '' : 's'}`
   const tasksCard = tasks
     ? `<section class="card" id="tasks"><h2>Task threads</h2>` +
-      `<p class="muted">You have ${threadsWord}: tasks ${esc(shown)} started, and one-off runs such as memory corrections. They stay out of the thread list and ${esc(shown)} can still read them.</p>` +
       form(
         'delete-tasks',
         `<label class="choice"><input type="checkbox" name="confirm" value="yes" required><span>Delete ${threadsWord} and every message, tool call and result in them<small>This can't be undone.</small></span></label>` +
@@ -387,7 +382,6 @@ export function agentSettingsPage(v: SettingsView): Page {
     : `<p class="muted">No computers yet. <a href="/computers">Add one</a>.</p>`
   const computersCard =
     `<section class="card" id="computers"><h2>Computers</h2>` +
-    `<p class="muted">Where ${esc(shown)} may read files and run commands.</p>` +
     computerList +
     `</section>`
 
@@ -431,7 +425,6 @@ export function agentSettingsPage(v: SettingsView): Page {
     `<label class="choice"><input type="radio" name="approval" value="${value}"${value === mode ? ' checked' : ''}><span>${label}<small>${help}</small></span></label>`
   const approvalCard =
     `<section class="card" id="approval"><h2>When ${esc(shown)} changes things</h2>` +
-    `<p class="muted">Commands and file changes on your computers. The chat’s Permissions menu and <code>/permissions</code> in pi set the same thing.</p>` +
     form(
       'approval',
       modeChoice('ask', 'Ask first', `${esc(shown)} asks you every time.`) +
@@ -650,7 +643,6 @@ export function agentSettingsPage(v: SettingsView): Page {
   const remote = mcp.servers.filter((s) => s.url)
   const mcpCard =
     `<section class="card" id="mcp"><h2>MCP servers</h2>` +
-    `<p class="k-tip">Tools ask you first unless you pick Always. New tools start at Never.</p>` +
     (mcp.tampered ? `<p class="notice error" role="alert">These settings weren't saved by Languid, so every server is off. Save each server's tools again to turn them back on.</p>` : '') +
     (remote.length ? `<ul class="k-list mcp-list">${remote.map(serverBlock).join('')}</ul>` : '') +
     form(
