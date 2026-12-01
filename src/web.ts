@@ -2632,13 +2632,26 @@ export const handleShapeOk = (h: string) => /^[a-z][a-z0-9-]{0,30}$/.test(h) && 
  * edited on its own, and a quiet check says whether the handle is free.
  */
 export const WELCOME_JS = String.raw`(() => {
+  // The first message step: an idea fills the box, Enter starts (Shift+Enter for a new line).
+  const box = document.querySelector('#first-task')
+  if (box) {
+    for (const idea of document.querySelectorAll('.wl-ideas button[data-fill]')) {
+      idea.addEventListener('click', () => { box.value = idea.dataset.fill; box.focus() })
+    }
+    box.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); box.form.requestSubmit() }
+    })
+  }
   const form = document.querySelector('form.wl-name')
   if (!form) return
+  // Hosted by: picking an option closes its menu (the row's text follows the pick in CSS).
+  const host = form.querySelector('details.wl-host-menu')
+  if (host) for (const r of host.querySelectorAll('input[name=where]')) r.addEventListener('change', () => { host.open = false; const f = form.querySelector(r.value === 'existing' ? '#agent-account' : '#agent-name'); if (f && r.value !== 'self') f.focus() })
   const name = form.querySelector('#agent-name'), handle = form.querySelector('#agent-handle'), status = form.querySelector('.wl-handle-status')
-  const shown = document.querySelectorAll('[data-agent-name]')
+  if (!name || !handle) return
   let manual = handle.value !== '' && handle.value !== slug(name.value)
   function slug(v) {
-    let s = v.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+    let s = v.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
     if (s && !/^[a-z]/.test(s)) s = 'a-' + s
     return s.slice(0, 31).replace(/-+$/, '')
   }
@@ -2662,9 +2675,7 @@ export const WELCOME_JS = String.raw`(() => {
     }, 300)
   }
   function syncName() {
-    const v = name.value.trim()
-    for (const el of shown) el.textContent = v || el.dataset.agentName
-    if (!manual) { handle.value = slug(v); fit(); check() }
+    if (!manual) { handle.value = slug(name.value.trim()); fit(); check() }
   }
   // The handle input is as wide as its text, so the domain sits right after it.
   const pen = document.createElement('canvas').getContext('2d')
@@ -2693,16 +2704,6 @@ export const WELCOME_JS = String.raw`(() => {
       name.value = names[(at + 1) % names.length]
       manual = false
       syncName()
-    })
-  }
-  // The first-message box: an idea fills it, Enter starts (Shift+Enter for a new line).
-  const box = form.querySelector('#first-task')
-  if (box) {
-    for (const idea of form.querySelectorAll('.wl-ideas button[data-fill]')) {
-      idea.addEventListener('click', () => { box.value = idea.dataset.fill; box.focus() })
-    }
-    box.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit() }
     })
   }
   fit()
@@ -2816,46 +2817,55 @@ const WELCOME_STYLE = [
   `.wl-top .mark b{font-family:${DISPLAY};font-weight:400;font-size:1.15rem}`,
   '.wl-steps{display:flex;gap:.4rem}.wl-steps i{width:1.6rem;height:2px;border-radius:2px;background:var(--line)}.wl-steps i.on{background:var(--fg)}',
   '.wl-top form{margin:0}.wl-top button{border:0;padding:.3rem 0;color:var(--muted);font-size:.9rem;background:none}.wl-top button:hover{color:var(--fg);background:none}',
-  '.wl{flex:1;display:flex;flex-direction:column;justify-content:center;width:100%;max-width:64rem;margin:0 auto;padding:1rem max(1.5rem,env(safe-area-inset-right)) 10vh max(1.5rem,env(safe-area-inset-left))}',
-  '.wl-grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);align-items:center;gap:3rem 4rem}',
-  '@media (max-width:52rem){.wl-grid{grid-template-columns:minmax(0,1fr);gap:2.5rem}.wl{justify-content:flex-start;padding-top:2rem}}',
-  `.wl h1{font-family:${DISPLAY};font-weight:400;font-size:clamp(2.1rem,4.6vw,3.2rem);line-height:1.08;letter-spacing:0;margin:0;text-wrap:balance}`,
-  '.wl .error{margin:1.25rem 0 0;padding:.1rem 0 .1rem .8rem;color:var(--fg)}',
-  '.wl .notice{margin:1.25rem 0 0;color:var(--muted)}',
-  // The card: the agent as it takes shape.
-  '.wl-card{border:1px solid var(--line);border-radius:var(--r-panel);padding:1.75rem;width:100%;max-width:23rem;justify-self:center}',
-  '.wl-card .hd{display:flex;align-items:center;justify-content:space-between;gap:1rem}.wl-card .hd .logo{width:2.3rem;height:auto;top:0}',
-  '.wl-shuffle{color:var(--muted);font-size:.85rem;text-decoration:none}.wl-shuffle:hover,.wl-shuffle:focus-visible{color:var(--fg)}',
-  // Their own account instead of a new one: the card shows it, and the new-account fields and the box step aside.
-  '.wl-own{display:none}.wl-own .nm{font-size:1.6rem}.wl-own .wl-handle{margin:0 0 .6rem}',
-  '.wl-name:has(input[name=where][value=self]:checked) .wl-new,.wl-name:has(input[name=where][value=self]:checked) .wl-shuffle,.wl-name:has(input[name=where][value=self]:checked) .wl-first{display:none}',
-  '.wl-name:has(input[name=where][value=self]:checked) .wl-own{display:block}',
-  // Where the account lives: quiet one-line choices.
-  '.wl-where{border:0;margin:1.6rem 0 0;padding:0;display:flex;flex-wrap:wrap;gap:.4rem 1.4rem}.wl-where legend{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}',
-  '.wl-where label{display:inline-flex;align-items:center;gap:.5rem;font-size:.95rem;color:var(--ink2);cursor:pointer}.wl-where label:has(input:checked){color:var(--fg)}.wl-where input{margin:0;accent-color:var(--fg)}',
-  'body .wl-where label input[type=radio]:not([data-control]):not([data-control]){width:1rem;height:1rem;min-width:0;min-height:0;margin:0;padding:0;flex:none;border-radius:50%}.wl-where label span{white-space:nowrap}',
+  '.wl{flex:1;display:flex;flex-direction:column;justify-content:center;width:100%;max-width:58rem;margin:0 auto;padding:1rem max(1.5rem,env(safe-area-inset-right)) 8vh max(1.5rem,env(safe-area-inset-left))}',
+  `.wl h1{font-family:${DISPLAY};font-weight:400;font-size:clamp(1.8rem,3.6vw,2.5rem);line-height:1.15;letter-spacing:0;margin:0;text-wrap:balance}`,
+  '.wl .error{margin:1rem 0 0;color:var(--fg)}',
+  '.wl .notice{margin:1rem 0 0;color:var(--muted)}',
+  // One framed panel: the steps on the left, one question on the right, Back and Next at its foot.
+  '.wl-panel{display:grid;grid-template-columns:13rem minmax(0,1fr);border:1px solid var(--line);border-radius:var(--r-panel);min-height:30rem}',
+  '.wl-rail{list-style:none;margin:0;padding:1.75rem 1.25rem;display:flex;flex-direction:column;gap:.35rem;border-right:1px solid var(--hair)}',
+  '.wl-rail li{display:flex;align-items:center;gap:.65rem;padding:.5rem .6rem;border-radius:10px;color:var(--muted);font-size:.95rem}.wl-rail li::before{content:none}',
+  '.wl-rail .dot{flex:none;display:grid;place-items:center;width:1.25rem;height:1.25rem;border:1.5px solid var(--line);border-radius:50%}.wl-rail .dot svg{width:.8rem;height:.8rem}',
+  '.wl-rail .done .dot{background:var(--fg);border-color:var(--fg);color:var(--bg)}.wl-rail .now{background:var(--tint);color:var(--fg)}.wl-rail .now .dot{border-color:var(--fg)}',
+  '.wl-count{display:none;margin:0 0 1rem;color:var(--muted);font-size:.88rem}',
+  '.wl-body{display:flex;flex-direction:column;min-width:0}',
+  '.wl-q{flex:1;display:flex;flex-direction:column;justify-content:center;width:100%;max-width:30rem;margin:0 auto;padding:2.5rem 1.5rem 1.5rem}',
+  '.wl-foot{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:1rem 1.5rem;border-top:1px solid var(--hair)}',
+  '.wl-foot a{color:var(--muted);text-decoration:none;font-size:var(--t-sm)}.wl-foot a:hover{color:var(--fg)}',
+  'body .wl-foot button:not([data-control]):not([data-control]){display:inline-flex;align-items:center;gap:.5rem;height:2.5rem;padding:0 1.25rem;border-radius:var(--r-pill);background:var(--fg);color:var(--bg);border-color:var(--fg);font-size:var(--t-md)}.wl-foot button:hover{opacity:.86}',
+  '.wl-foot button kbd{font:inherit;font-size:.85em;opacity:.7}',
+  // The name: big, underlined, with its handle under it.
+  `.wl-q input.nm{display:block;width:100%;height:auto;margin:1.5rem 0 .6rem;font-family:${DISPLAY};font-size:2.1rem;line-height:1.5;padding:.1em 0 .12em;color:var(--fg);border:0;border-bottom:1.5px solid var(--fg);border-radius:0;background:none}`,
+  '.wl-q input.nm:focus{outline:none;border-bottom-style:dashed}.wl-q input.nm::placeholder{color:var(--faint)}',
+  '.wl-handle{display:flex;align-items:baseline;flex-wrap:wrap;gap:0;margin:0;font-size:.95rem;color:var(--muted)}',
+  '.wl-q .wl-handle input{font:inherit;color:var(--fg);background:none;border:0;border-bottom:1px dashed transparent;border-radius:0;height:auto;line-height:1.5;padding:0;margin:0;min-width:4ch;max-width:100%;flex:none}',
+  '.wl-q .wl-handle input:hover{border-bottom-color:var(--line)}.wl-q .wl-handle input:focus{outline:none;border-bottom-color:var(--fg)}',
+  '.wl-namerow{display:flex;align-items:baseline;justify-content:space-between;gap:1rem}.wl-shuffle{color:var(--muted);font-size:.85rem;text-decoration:none;white-space:nowrap}.wl-shuffle:hover,.wl-shuffle:focus-visible{color:var(--fg)}',
+  '.wl-handle-status{min-height:1.2rem;margin:.2rem 0 0;font-size:.82rem;color:var(--faint)}.wl-handle-status[data-state=ok]{color:var(--ink2)}.wl-handle-status[data-state=bad]{color:var(--red)}',
+  // Where the account lives: one quiet row, and a menu to change it.
+  '.wl-host{position:relative;display:flex;align-items:center;justify-content:space-between;gap:1rem;margin:1.5rem 0 0;padding:.8rem 1rem;border:1px solid var(--hair);border-radius:12px}',
+  '.wl-host .says{display:none;min-width:0}.wl-host .says.new{display:block}.wl-host .says b{display:block;font-weight:500}.wl-host .says span{color:var(--muted);font-size:var(--t-sm)}',
+  '.wl-name:has(input[name=where][value=existing]:checked) .says.new,.wl-name:has(input[name=where][value=self]:checked) .says.new{display:none}',
+  '.wl-name:has(input[name=where][value=existing]:checked) .says.existing,.wl-name:has(input[name=where][value=self]:checked) .says.self{display:block}',
+  '.wl-host-menu{flex:none}.wl-host-menu summary{list-style:none;cursor:pointer;color:var(--muted);font-size:var(--t-sm);padding:.3rem .7rem;border:1px solid var(--line);border-radius:var(--r-pill)}.wl-host-menu summary::-webkit-details-marker{display:none}.wl-host-menu summary:hover,.wl-host-menu[open] summary{color:var(--fg);border-color:var(--fg)}',
+  '.wl-host-menu .menu{position:absolute;right:0;top:calc(100% + .4rem);z-index:5;width:min(22rem,calc(100vw - 3rem));padding:.35rem;border:1px solid var(--line);border-radius:12px;background:var(--bg);box-shadow:0 8px 28px rgba(0,0,0,.12)}',
+  '.wl-host-menu label{display:grid;grid-template-columns:minmax(0,1fr) 1rem;gap:.1rem .75rem;padding:.6rem .7rem;border-radius:8px;cursor:pointer}.wl-host-menu label:hover{background:var(--tint)}',
+  '.wl-host-menu label b{font-weight:500}.wl-host-menu label span{grid-column:1;color:var(--muted);font-size:var(--t-sm)}.wl-host-menu label svg{grid-column:2;grid-row:1;width:1rem;height:1rem;visibility:hidden}.wl-host-menu label:has(input:checked) svg{visibility:visible}',
+  '.wl-host-menu input{position:absolute;opacity:0;pointer-events:none}.wl-host-menu label:has(input:focus-visible){outline:1.5px solid var(--fg);outline-offset:-1.5px}',
+  // What each choice shows: a new name here, an account they own, or their own account.
+  '.wl-only-existing,.wl-only-self{display:none}',
+  '.wl-name:has(input[name=where][value=existing]:checked) .wl-only-new,.wl-name:has(input[name=where][value=self]:checked) .wl-only-new{display:none}',
+  '.wl-name:has(input[name=where][value=existing]:checked) .wl-only-existing,.wl-name:has(input[name=where][value=self]:checked) .wl-only-self{display:block}',
+  `.wl-own{margin:1.5rem 0 .6rem;font-family:${DISPLAY};font-size:1.8rem;line-height:1.4;overflow-wrap:anywhere}`,
+  '.wl-q .wl-only-existing input{display:block;width:100%;margin:1.5rem 0 .4rem;font-size:1.05rem}.wl-only-existing p{margin:0;color:var(--muted);font-size:var(--t-sm)}',
   // What the agent does first: one box, and a few ideas that fill it.
-  '.wl-first{margin-top:1.6rem}.wl-ask{display:block;font-size:1.02rem;color:var(--ink2);margin:0 0 .6rem}',
-  '.wl-first textarea{display:block;width:100%;min-height:5.5rem;padding:.75rem 1rem;font-size:1rem;line-height:1.5;resize:vertical}',
+  '.wl-q textarea{display:block;width:100%;min-height:6rem;margin:1.5rem 0 0;padding:.75rem 1rem;font-size:1rem;line-height:1.5;resize:vertical}',
   '.wl-ideas{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.75rem}',
   'body .wl-ideas button:not([data-control]):not([data-control]):not([data-control]){height:2rem;margin:0;padding:0 .85rem;border:1px solid var(--line);border-radius:var(--r-pill);background:none;color:var(--muted);font-size:var(--t-sm);line-height:1}',
   'body .wl-ideas button:hover,body .wl-ideas button:focus-visible{border-color:var(--fg);color:var(--fg);background:var(--tint)}',
-  `.wl-card .nm{display:block;font-family:${DISPLAY};font-size:2.3rem;line-height:1.3;margin:1rem 0 .9rem;overflow-wrap:anywhere}`,
-  '.wl-card input.nm{display:block;width:100%;height:auto;line-height:1.5;padding:.1em 0 .12em;overflow:visible;color:var(--fg);border:0;border-bottom:1.5px solid var(--fg);border-radius:0;background:none}',
-  '.wl-card input.nm:focus{outline:none;border-bottom-style:dashed}',
-  '.wl-card input.nm::placeholder{color:var(--faint);text-transform:none}',
-  // Phones: the heading, the card with the name, then the box and Start; the name fits the card.
-  '@media (max-width:52rem){.wl-name{display:flex;flex-direction:column;align-items:stretch;gap:0}.wl-name>div:not(.wl-card){display:contents}.wl-name .wl-card{order:1;margin-top:1.6rem;align-self:center}.wl-name .wl-first{order:2}.wl-name .error,.wl-name .notice,.wl-name .wl-acts{order:3}.wl-card .nm{font-size:1.9rem}.wl-acts{margin-top:1.5rem}}',
-  '.wl-handle{display:flex;align-items:baseline;flex-wrap:wrap;gap:0;margin:-.35rem 0 .2rem;font-size:.95rem;color:var(--muted)}',
-  '.wl-card .wl-handle input{font:inherit;color:var(--fg);background:none;border:0;border-bottom:1px dashed transparent;border-radius:0;height:auto;line-height:1.5;padding:0;margin:0;min-width:4ch;max-width:100%;flex:none}',
-  '.wl-card .wl-handle input:hover{border-bottom-color:var(--line)}.wl-card .wl-handle input:focus{outline:none;border-bottom-color:var(--fg)}.wl-card .wl-handle input::placeholder{color:var(--faint)}',
-  '.wl-handle-status{min-height:1.2rem;margin:0 0 .6rem;font-size:.82rem;color:var(--faint)}.wl-handle-status[data-state=ok]{color:var(--ink2)}.wl-handle-status[data-state=bad]{color:var(--red)}',
-  '.wl-card dl{margin:0;display:grid}.wl-card dl div{display:flex;justify-content:space-between;align-items:baseline;gap:1rem;border-top:1px solid var(--hair);padding:.65rem 0 0;margin-top:.65rem}',
-  '.wl-card dt{color:var(--muted);font-size:.92rem;flex:none}.wl-card dd{margin:0;text-align:right;font-size:.92rem;min-width:0;overflow-wrap:anywhere}.wl-card dd.none{color:var(--faint)}',
-  // Start.
-  '.wl-acts{display:flex;flex-wrap:wrap;align-items:center;gap:1rem 1.4rem;margin-top:2rem}',
-  '.wl-acts button{background:var(--fg);color:var(--bg);border-color:var(--fg);padding:.6rem 1.5rem;font-size:1rem}.wl-acts button:hover{background:var(--fg);color:var(--bg);opacity:.86}',
-  '.wl-fine{color:var(--faint);font-size:.88rem;margin:1.5rem 0 0}',
+  '.wl-fine{color:var(--faint);font-size:.85rem;margin:1rem 0 0}',
+  // Phones: no panel, the rail becomes "Step 1 of 2" over the question.
+  '@media (max-width:44rem){.wl{justify-content:flex-start;padding-top:.5rem}.wl-panel{display:block;border:0;min-height:0}.wl-rail{display:none}.wl-count{display:block}.wl-q{padding:0;max-width:none}.wl-foot{padding:1.5rem 0 0;border:0}.wl-q input.nm{font-size:1.8rem}}',
   // While the agent is made (a few seconds): the snail, winding, and its name.
   '.wl-wake{align-items:center;text-align:center}.wl-wake h1{font-size:clamp(1.8rem,4vw,2.4rem);margin-top:1.75rem}',
   '.wl-snail{width:5.5rem;height:auto;color:var(--fg)}.wl-snail path{vector-effect:non-scaling-stroke;stroke-width:2.5px}',
@@ -2863,23 +2873,35 @@ const WELCOME_STYLE = [
   '@media (prefers-reduced-motion:reduce){.wl-snail .spiral{animation:none}}',
 ].join('')
 
+/** Where a new owner's first agent lives: a new account Languid hosts, an account they already have, or their own. */
+export type AgentHome = 'new' | 'existing' | 'self'
+export const isAgentHome = (v: unknown): v is AgentHome => v === 'new' || v === 'existing' || v === 'self'
+
+const ICON_TICK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5.5 12.5 4 4 9-9"/></svg>'
+
 /**
- * What an owner with no agents sees at `/`: a full-screen page to their first agent, with no sidebar.
- * They name the agent on a card beside the form and press Start, which makes the agent, sends a hello
- * as its first message for them and opens the chat.
+ * What an owner with no agents sees at `/`: two short steps in one panel, with no sidebar (Cameron, 2026-12-01, after
+ * Colibri's onboarding). Name: a free name filled in and where the account lives (Hosted by Languid, Change). First
+ * message: one optional box and three ideas, then Start, which makes the agent, sends the first message for them and
+ * opens the chat. Each step is a plain form, so Enter, Enter gets a new owner to a chat with no script.
  */
 export function welcomePage(v: {
-  /** The name they typed (or tapped), if any. */
+  /** Which step: the name (default) or the first message. */
+  step?: 'name' | 'first'
+  /** The name they typed (or tapped), if any; else the first suggestion. */
   name: string
   /** The handle label, from the name unless they edited it. */
   handle?: string
-  /** Names to tap: short words free on this service. */
+  /** Free names to shuffle through. */
   suggestions?: string[]
   /** The handle domain, such as `.languid.ai`. */
   domain?: string
+  /** Where the agent's account lives, and for `existing` the account's handle. */
+  where?: AgentHome
+  account?: string
   /** The first message sent for them: a hello unless an older link named a job. */
   job?: FirstJob
-  /** What an older "Something else" link carried as the first message. */
+  /** What they typed for the first message (or an older "Something else" link carried). */
   task?: string
   /** The model a new agent gets, by name, and the credit that pays for it. */
   model?: string
@@ -2887,53 +2909,81 @@ export function welcomePage(v: {
   error?: string
   /** A status line, like the last agent having just been deleted. */
   notice?: string
-  /** Their own handle, offered as the agent itself (Run my account as an agent), when sign-in can do that. */
+  /** Their own handle, offered as the agent itself (Use my own account), when sign-in can do that. */
   selfHandle?: string
+  /** Whether an account they already have can be their agent (needs sign-in with Spaces). */
+  linkOffer?: boolean
 }): Page {
-  // There's no job to pick (Cameron, 2026-11-30: it made people choose too early): naming the agent is
-  // the only step, and Start opens the chat with the agent saying hello.
   const job: FirstJob = v.job && (v.job !== 'other' || v.task?.trim()) ? v.job : 'hello'
+  const where: AgentHome = v.where === 'self' && v.selfHandle ? 'self' : v.where === 'existing' && v.linkOffer ? 'existing' : 'new'
+  const step = v.step === 'first' ? 'first' : 'name'
   const top =
     `<header class="wl-top"><a class="mark" href="/">${LOGO}<b>Languid</b></a>` +
     `<form method="post" action="/oauth/web/logout"><button>Sign out</button></form></header>`
   const error = (v.notice ? `<p class="notice" role="status">${esc(v.notice)}</p>` : '') + (v.error ? `<p class="error" role="alert">${esc(v.error)}</p>` : '')
   const display = v.name.trim() || v.suggestions?.[0] || ''
   const handle = v.handle ?? handleFromName(display)
-  // What the box starts with: what an older link or a turned-back Start carried, else nothing (a hello).
-  const prefill = job === 'hello' ? '' : job === 'other' ? (v.task ?? '') : FIRST_JOBS[job].title
-  const names = v.suggestions ?? []
-  const nextName = names.length ? names[(names.indexOf(display) + 1) % names.length] : undefined
-  const shuffle = nextName
-    ? `<a class="wl-shuffle" href="${esc(`/?name=${encodeURIComponent(nextName)}`)}" data-names="${esc(names.join(','))}">Another name</a>`
-    : ''
-  const card =
-    `<div class="wl-card"><div class="hd">${LOGO}${shuffle}</div>` +
-    `<div class="wl-new"><input class="nm" id="agent-name" name="name" aria-label="Your agent's name" placeholder="Type a name" value="${esc(display)}" maxlength="64" autocomplete="off" spellcheck="false" required>` +
-    `<p class="wl-handle"><input id="agent-handle" name="handle" aria-label="Handle" placeholder="handle" value="${esc(handle)}" maxlength="31" autocomplete="off" autocapitalize="none" spellcheck="false"><span>${esc(v.domain ?? '')}</span></p>` +
-    `<p class="wl-handle-status" aria-live="polite"></p></div>` +
-    (v.selfHandle ? `<div class="wl-own"><span class="nm">${esc(v.selfHandle)}</span><p class="wl-handle">Posts and acts as you</p></div>` : '') +
-    `<dl>` +
-    (v.model ? `<div><dt>Model</dt><dd>${esc(v.model)}</dd></div>` : '') +
-    (v.credit !== undefined ? `<div><dt>Paid from</dt><dd>$${v.credit.toFixed(2)} credit</dd></div>` : '') +
-    `<div><dt>Remembers</dt><dd>What matters after each chat</dd></div></dl></div>`
-  // Where the agent's account lives, when there's more than one choice: a new handle here (the default) or their own account.
-  const where = v.selfHandle
-    ? `<fieldset class="wl-where"><legend>Account</legend>` +
-      `<label><input type="radio" name="where" value="new" checked><span>New account on Languid</span></label>` +
-      `<label><input type="radio" name="where" value="self"><span>Your own account (${esc(v.selfHandle)})</span></label></fieldset>`
-    : ''
-  const ideas = WELCOME_IDEAS.map((k) => `<button type="button" class="wl-idea" data-fill="${esc(FIRST_JOBS[k].title)}">${esc(FIRST_JOBS[k].title)}</button>`).join('')
-  const main =
-    `<main class="wl"><form method="post" action="/agents/new" class="wl-grid wl-name"><input type="hidden" name="job" value="hello">` +
-    `<div><h1>Meet your agent.</h1>` +
-    where +
-    `<div class="wl-first"><label class="wl-ask" for="first-task">What should <span data-agent-name="your agent">${esc(display || 'your agent')}</span> do first?</label>` +
-    `<textarea id="first-task" name="task" rows="3" maxlength="${FIRST_TASK_MAX}" placeholder="Compare Postgres hosts for a side project and pick one">${esc(prefill)}</textarea>` +
-    `<div class="wl-ideas" aria-label="Ideas">${ideas}</div></div>` +
-    error +
-    `<div class="wl-acts"><button>Start</button></div></div>` +
-    card +
-    `</form></main>`
+  const account = (v.account ?? '').trim()
+  // What the box holds: what they typed, or an older link's job.
+  const typed = job === 'hello' ? (v.task ?? '') : job === 'other' ? (v.task ?? '') : FIRST_JOBS[job].title
+  const hidden = (fields: [string, string][]) => fields.filter(([, val]) => val).map(([k, val]) => `<input type="hidden" name="${esc(k)}" value="${esc(val)}">`).join('')
+  const carried: [string, string][] = [['name', display], ['handle', handle], ['where', where === 'new' ? '' : where], ['account', where === 'existing' ? account : '']]
+  const at = step === 'name' ? 0 : 1
+  const rail =
+    `<ol class="wl-rail" aria-label="Steps"><li class="done"><span class="dot">${ICON_TICK}</span>Sign in</li>` +
+    ['Name', 'First message'].map((label, i) => `<li class="${i < at ? 'done' : i === at ? 'now' : ''}"${i === at ? ' aria-current="step"' : ''}><span class="dot">${i < at ? ICON_TICK : ''}</span>${label}</li>`).join('') +
+    `</ol>`
+  const count = `<p class="wl-count">Step ${at + 1} of 2</p>`
+  let body: string
+  if (step === 'name') {
+    const names = v.suggestions ?? []
+    const nextName = names.length ? names[(names.indexOf(display) + 1) % names.length] : undefined
+    const shuffle = nextName ? `<a class="wl-shuffle" href="${esc(`/?name=${encodeURIComponent(nextName)}`)}" data-names="${esc(names.join(','))}">Another name</a>` : ''
+    const option = (value: AgentHome, label: string, line: string) =>
+      `<label><input type="radio" name="where" value="${value}"${value === where ? ' checked' : ''}><b>${esc(label)}</b>${ICON_TICK}<span>${esc(line)}</span></label>`
+    const hosts = 1 + (v.linkOffer ? 1 : 0) + (v.selfHandle ? 1 : 0)
+    const host =
+      `<div class="wl-host"><div class="says new"><b>Hosted by Languid</b><span>Languid runs the account</span></div>` +
+      (v.linkOffer ? `<div class="says existing"><b>An account you own</b><span>You sign in to it when you press Start</span></div>` : '') +
+      (v.selfHandle ? `<div class="says self"><b>Your own account</b><span>Your agent posts and acts as ${esc(v.selfHandle)}</span></div>` : '') +
+      (hosts > 1
+        ? `<details class="wl-host-menu"><summary>Change</summary><div class="menu" role="radiogroup" aria-label="Where your agent's account lives">` +
+          option('new', 'Languid hosts it', 'Nothing to set up.') +
+          (v.linkOffer ? option('existing', 'Use an account I own', 'Sign in as an account on a server with Spaces support.') : '') +
+          (v.selfHandle ? option('self', `Use my own account (${v.selfHandle})`, 'Your agent posts and acts as you.') : '') +
+          `</div></details>`
+        : `<input type="hidden" name="where" value="new">`) +
+      `</div>`
+    body =
+      `<form method="get" action="/" class="wl-body wl-name"><input type="hidden" name="s" value="first">${hidden([['job', job === 'hello' ? '' : job], ['task', v.task ?? '']])}` +
+      `<div class="wl-q">${count}<h1>Meet your agent.</h1>` +
+      `<div class="wl-only-new"><input class="nm" id="agent-name" name="name" aria-label="Your agent's name" placeholder="Type a name" value="${esc(display)}" maxlength="64" autocomplete="off" spellcheck="false">` +
+      `<div class="wl-namerow"><p class="wl-handle"><input id="agent-handle" name="handle" aria-label="Handle" placeholder="handle" value="${esc(handle)}" maxlength="31" autocomplete="off" autocapitalize="none" spellcheck="false"><span>${esc(v.domain ?? '')}</span></p>${shuffle}</div>` +
+      `<p class="wl-handle-status" aria-live="polite"></p></div>` +
+      (v.linkOffer
+        ? `<div class="wl-only-existing"><input type="text" id="agent-account" name="account" aria-label="The account's handle" placeholder="Handle, like helper.example.com" value="${esc(account)}" autocomplete="off" autocapitalize="none" spellcheck="false">` +
+          `<p>Its server has to support Spaces. Your agent goes by that account’s name.</p></div>`
+        : '') +
+      (v.selfHandle ? `<div class="wl-only-self"><p class="wl-own">${esc(v.selfHandle)}</p></div>` : '') +
+      host +
+      error +
+      `</div><div class="wl-foot"><span></span><button>Next <kbd aria-hidden="true">↵</kbd></button></div></form>`
+  } else {
+    const who = where === 'self' ? (v.selfHandle ?? 'your agent') : where === 'existing' ? account || 'your agent' : display || 'your agent'
+    const back = `/?${new URLSearchParams([...carried.filter(([, val]) => val), ...(v.task ? [['task', v.task] as [string, string]] : [])])}`
+    const ideas = WELCOME_IDEAS.map((k) => `<button type="button" class="wl-idea" data-fill="${esc(FIRST_JOBS[k].title)}">${esc(FIRST_JOBS[k].title)}</button>`).join('')
+    const credit = v.credit !== undefined ? `$${v.credit.toFixed(2)} credit` : ''
+    const paid = v.model
+      ? `<p class="wl-fine">${esc(cap(who))} runs on ${esc(v.model)}${credit ? `, paid from your ${credit}` : ''}.</p>`
+      : credit ? `<p class="wl-fine">Paid from your ${credit}.</p>` : ''
+    body =
+      `<form method="post" action="/agents/new" class="wl-body wl-start"><input type="hidden" name="job" value="hello">${hidden(carried)}` +
+      `<div class="wl-q">${count}<h1><label for="first-task">What should ${esc(who)} do first?</label></h1>` +
+      `<textarea id="first-task" name="task" rows="3" maxlength="${FIRST_TASK_MAX}" placeholder="Compare Postgres hosts for a side project and pick one" autofocus>${esc(typed)}</textarea>` +
+      `<div class="wl-ideas" aria-label="Ideas">${ideas}</div>${paid}${error}</div>` +
+      `<div class="wl-foot"><a href="${esc(back)}">Back</a><button>Start <kbd aria-hidden="true">↵</kbd></button></div></form>`
+  }
+  const main = `<main class="wl"><div class="wl-panel">${rail}${body}</div></main>`
   return { status: v.error ? 400 : 200, headers: headers("'self'", true), body: welcomeHead() + top + main + `<script src="${WELCOME_JS_HREF}" defer></script>` + '</html>' }
 }
 

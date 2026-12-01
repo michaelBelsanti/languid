@@ -213,7 +213,8 @@ test('owners manage Machines on the Machines tab', { skip: skipWithoutStack(up) 
   let { status, html } = await view()
   assert.equal(status, 200)
   assert.match(html, /<a href="[^"]+\/machines" aria-current="page">Machines<\/a>/)
-  assert.match(html, /No Machines yet\./)
+  // Empty: one heading, one sentence, one wide New Machine.
+  assert.match(html, /<div class="k-zero">.*<h2>No Machines yet<\/h2><p>A Machine runs your agent on a schedule or after a conversation, like a morning brief\.<\/p><a class="k-zero-go" href="[^"]+\/machines\?new">New Machine<\/a><\/div>/)
   assert.doesNotMatch(html, /name="name" required/, 'the tab is the list')
   // New Machine, a page of its own, starts from Memory; Blank starts empty.
   html = (await view(`${list}?new`)).html

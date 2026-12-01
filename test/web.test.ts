@@ -429,7 +429,7 @@ test('landing page and web sign-in', async (t) => {
   const backHtml = await (await fetch(takenAt, { headers: { cookie: bobSession } })).text()
   assert.match(backHtml, /is taken\. Try scout-2\./)
   assert.match(backHtml, /name="name"[^>]*value="Scout"/)
-  assert.match(backHtml, />Plan my week<\/textarea>/, "the first message stays in the box")
+  assert.match(backHtml, /<input type="hidden" name="job" value="plan">/, 'the first message goes along to the next step')
   const made = await first({ name: '  Basil Bot ', handle: '' })
   assert.equal(made.status, 200)
   // This test's PDS is down, so making the account fails after the waking page; the way back keeps the name as typed and its handle.

@@ -111,3 +111,22 @@ export const section = (label: string, body: string, aside = '') => `<section cl
 export const kv = (rows: [string, string][]) => `<dl class="k-kv">${rows.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${v}</dd></div>`).join('')}</dl>`
 
 export const notice = (n?: { text: string; error?: boolean }) => (n ? `<p class="k-notice${n.error ? ' error' : ''}" role="${n.error ? 'alert' : 'status'}">${esc(n.text)}</p>` : '')
+
+/**
+ * An empty page's one thing to do (Cameron, 2026-12-01, after Colibri): a round icon, one line saying what's missing, one
+ * sentence on what goes here, and one wide button. `icon` is the inside of a 24×24 line icon.
+ */
+export function emptyState(o: { icon: string; title: string; line: string; action?: { href: string; label: string } }): string {
+  return (
+    `<style>${EMPTY_CSS}</style><div class="k-zero"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${o.icon}</svg></span>` +
+    `<h2>${esc(o.title)}</h2><p>${esc(o.line)}</p>` +
+    (o.action ? `<a class="k-zero-go" href="${esc(o.action.href)}">${esc(o.action.label)}</a>` : '') +
+    `</div>`
+  )
+}
+const EMPTY_CSS =
+  '.k-zero{display:flex;flex-direction:column;align-items:center;text-align:center;gap:var(--s-2);max-width:24rem;margin:var(--s-7) auto;padding:var(--s-4) 0}' +
+  '.k-zero .ic{display:grid;place-items:center;width:3.5rem;height:3.5rem;margin-bottom:var(--s-2);border-radius:50%;background:var(--tint);color:var(--fg)}.k-zero .ic svg{width:1.5rem;height:1.5rem}' +
+  '.k-zero h2{margin:0;font-size:var(--t-lg);font-weight:500}.k-zero p{margin:0;color:var(--muted);font-size:var(--t-sm)}' +
+  'body .k-zero a.k-zero-go{display:flex;align-items:center;justify-content:center;align-self:stretch;height:2.75rem;margin-top:var(--s-3);border-radius:var(--r-pill);background:var(--fg);color:var(--bg);text-decoration:none;font-size:var(--t-md)}' +
+  'body .k-zero a.k-zero-go:hover{opacity:.86;color:var(--bg)}'

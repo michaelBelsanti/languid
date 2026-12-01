@@ -4,7 +4,7 @@
 // Messages from Languid live on Notifications (src/notifications-page.ts).
 
 import { CHANGE_CARD_CSS, changeEvidenceHtml } from './change-card.ts'
-import { dots, DOTS_CSS } from './ui-kit.ts'
+import { dots, DOTS_CSS, emptyState } from './ui-kit.ts'
 import { inviteCards, type InviteCard } from './groups-page.ts'
 import { formFields, formHtml } from './mcp-elicit.ts'
 import { agentBase, argsHtml, callIntention, esc, ICON_NEEDS_YOU, lowerFirst, mcpSub, page, type Page } from './web.ts'
@@ -187,7 +187,7 @@ export function inboxPage(v: { items: PendingApproval[]; invites?: InviteCard[];
     `<h1>Inbox</h1>` +
       (v.notice ? `<p class="notice${v.notice.error ? ' error' : ''}" role="${v.notice.error ? 'alert' : 'status'}">${esc(v.notice.text)}</p>` : '') +
       inviteCards(invites, { now: v.now }) +
-      (v.items.length ? approvalsList(v.items, { action: '/inbox', now: v.now }) : invites.length ? CSS : '<p class="muted">Nothing is waiting on you.</p>'),
+      (v.items.length ? approvalsList(v.items, { action: '/inbox', now: v.now }) : invites.length ? CSS : emptyState({ icon: '<path d="M4 13.5 6.5 5h11l2.5 8.5V19H4z"/><path d="M4 13.5h4.5l1 2h5l1-2H20"/>', title: 'Nothing is waiting on you', line: 'When your agent needs your OK for a step, the request shows up here.', action: { href: '/', label: 'Go to Home' } })),
     { path: '/inbox', app: true },
   )
 }

@@ -32,7 +32,7 @@ test('stateReader: accessors read the state peek returns, without copying it', (
 // readState() decrypts and deep-copies the whole state file on every call; it is for read-modify-write
 // paths only. Code that only reads uses the accessors in src/state-access.ts. Lower the ceiling when you
 // move a call off readState(); raise it only for a path that writes what it read back.
-const READ_STATE_CEILING = 76
+const READ_STATE_CEILING = 77 // +1: makeLinkedAgent writes the new agent entry (createLinkedAgent)
 
 test(`readState() is for writes: at most ${READ_STATE_CEILING} calls in src`, () => {
   const src = path.join(import.meta.dirname, '..', 'src')

@@ -33,6 +33,12 @@ export interface AgentEntry {
    * the owner's: Languid never changes, deactivates or deletes them.
    */
   self?: true
+  /**
+   * With `self`: the account is a separate one the owner already had, on any PDS (An account you already have), signed in
+   * with SELF_AGENT_SCOPE for the agent, so `agent.did` is not `owner`. Its space is under the owner's DID with both as
+   * members, as for any agent; like a self agent, Languid never changes, deactivates or deletes the account.
+   */
+  linked?: true
   /** A self agent's PDS, from its sign-in. */
   pds?: string
   /**

@@ -452,7 +452,16 @@ interface Login {
   /** Web sign-in: the page on this service to land on afterwards, such as an app's approval page. */
   next?: string
   /** Web sign-in to run the account itself as an agent: asks for SELF_AGENT_SCOPE, then `selfAgent` makes the agent. */
-  intent?: 'self-agent'
+  intent?: 'self-agent' | 'link-agent'
+  /** A link-agent sign-in: the signed-in owner whose agent the account becomes. */
+  owner?: string
+  /** A self- or link-agent sign-in from the welcome page: the first message to send the new agent. */
+  setup?: AgentSetup
+}
+
+/** What the welcome page hands an agent made at the end of a sign-in: its first message. */
+export interface AgentSetup {
+  prompt?: string
 }
 
 /** A path on this service to return to after a web sign-in; anything else (another host, `//x`) is dropped. */
@@ -518,7 +527,8 @@ export class Logins {
   private allowed: (did: string) => boolean
   private admit?: (who: { did: string; handle: string }) => boolean
   private agentScope?: (did: string) => boolean
-  private selfAgent?: (who: { did: string; handle: string; pds?: string }) => Promise<string>
+  private selfAgent?: (who: { did: string; handle: string; pds?: string }, setup?: AgentSetup) => Promise<string>
+  private linkAgent?: (who: { did: string; handle: string; pds?: string }, owner: string, setup?: AgentSetup) => Promise<string>
   private mint: (did: string, handle: string, kind: 'cli' | 'web') => { token: string; expiresAt: string }
   private keep?: (cookieHeader: string | undefined, did: string) => string[]
   private file?: string
@@ -536,7 +546,9 @@ export class Logins {
     /** Whether a DID runs itself as an agent, so its sign-ins keep asking for SELF_AGENT_SCOPE and don't narrow its grant. */
     agentScope?: (did: string) => boolean
     /** Run a signed-in account as an agent (a self-agent sign-in): make it, and say where to go. Throws LoginError to show a reason. */
-    selfAgent?: (who: { did: string; handle: string; pds?: string }) => Promise<string>
+    selfAgent?: (who: { did: string; handle: string; pds?: string }, setup?: AgentSetup) => Promise<string>
+    /** Run an account the owner already has as their agent (a link-agent sign-in): make it, and say where to go. The owner stays signed in. */
+    linkAgent?: (who: { did: string; handle: string; pds?: string }, owner: string, setup?: AgentSetup) => Promise<string>
     mint: (did: string, handle: string, kind: 'cli' | 'web') => { token: string; expiresAt: string }
     /** On a web sign-in, the cookies that keep the browser's other accounts signed in beside the new one. */
     keep?: (cookieHeader: string | undefined, did: string) => string[]
@@ -552,6 +564,7 @@ export class Logins {
     this.admit = opts.admit
     this.agentScope = opts.agentScope
     this.selfAgent = opts.selfAgent
+    this.linkAgent = opts.linkAgent
     this.mint = opts.mint
     this.keep = opts.keep
     this.file = opts.file
@@ -671,7 +684,8 @@ export class Logins {
    * A browser starts a web login from the sign-in form on `/`: bind this browser to it and send it to
    * the PDS. The form must come from this service's own page.
    */
-  async startWeb(handle: unknown, originHeader: string | undefined, next?: unknown, intent?: Login['intent']): Promise<Page> {
+  async startWeb(handle: unknown, originHeader: string | undefined, next?: unknown, intent?: Login['intent'], owner?: string, setup?: AgentSetup): Promise<Page> {
+    if (intent === 'link-agent' && !owner) throw new LoginError(400, 'sign in first')
     if (!this.sameOrigin(originHeader)) throw new LoginError(403, "this sign-in didn't come from this service's own page")
     const h = parseHandle(handle)
     if (!h.startsWith('did:') && !h.includes('.')) throw new LoginError(400, `Type your whole handle, including the part after the dot, like ${h}.bsky.social.`, 'not-found')
@@ -692,13 +706,13 @@ export class Logins {
         throw new LoginError(400, handleNotFound(h), 'not-found')
       }
       // With open sign-in, anyone may try: whether their PDS supports Spaces is known once they're back.
-      if (did && !this.allowed(did) && !this.admit) {
+      if (did && intent !== 'link-agent' && !this.allowed(did) && !this.admit) {
         this.emit({ type: 'failed', kind: 'web', handle: h, did, reason: `${did} is not invited to this Languid service` })
         throw new LoginError(403, `There's no Languid account for ${h} yet.`, 'not-invited')
       }
       resolved = did ?? undefined
     }
-    const l: Login = { id: rand(16), kind: 'web', secretHash: '', code: '', handle: h, createdAt: Date.now(), status: 'pending', browser: rand(), state: rand(), next: returnPath(next), ...(intent ? { intent } : {}) }
+    const l: Login = { id: rand(16), kind: 'web', secretHash: '', code: '', handle: h, createdAt: Date.now(), status: 'pending', browser: rand(), state: rand(), next: returnPath(next), ...(intent ? { intent } : {}), ...(intent === 'link-agent' ? { owner } : {}), ...(intent && setup?.prompt ? { setup: { prompt: setup.prompt.slice(0, 2000) } } : {}) }
     let to: URL
     try {
       to = await this.protocol.authorize(h, l.state!, await this.scopeFor(h, resolved, intent))
@@ -744,7 +758,7 @@ export class Logins {
    * OAUTH_SCOPE. `did` when known; otherwise the handle is resolved, if it can be.
    */
   private async scopeFor(handle: string, did?: string, intent?: Login['intent']): Promise<string> {
-    if (intent === 'self-agent') return SELF_AGENT_SCOPE
+    if (intent === 'self-agent' || intent === 'link-agent') return SELF_AGENT_SCOPE
     if (!this.agentScope) return OAUTH_SCOPE
     if (!did && handle.startsWith('did:')) did = handle
     if (!did && this.protocol.resolve) did = (await this.protocol.resolve(handle).catch(() => null)) ?? undefined
@@ -884,6 +898,24 @@ export class Logins {
       this.save()
       return noSpacesPage({ handle: l.handle, did: result.did, ...(result.pds ? { pds: result.pds } : {}) }, { 'set-cookie': clearFlow })
     }
+    // An account the owner already has, signed in to run as their agent: it never becomes an owner or gets a session,
+    // and the owner who started it stays signed in in this browser.
+    if (l.intent === 'link-agent' && l.kind === 'web') {
+      this.pending.delete(l.id)
+      this.save()
+      try {
+        if (!this.linkAgent || !l.owner) throw new LoginError(400, "this service can't run another account as your agent")
+        if (result.did === l.owner) throw new LoginError(400, 'That’s the account you signed in with. Choose Your own account to run it as your agent.')
+        if (result.scope !== undefined && !grantsSelfAgent(result.scope)) throw new LoginError(403, `${l.handle}'s PDS didn't grant what an agent needs (writing its own records and blobs). Nothing was set up.`)
+        const next = returnPath(await this.linkAgent({ did: result.did, handle: l.handle, ...(result.pds ? { pds: result.pds } : {}) }, l.owner, l.setup)) ?? '/'
+        return { status: 303, headers: { location: `${this.origin}${next}`, 'set-cookie': clearFlow, 'cache-control': 'no-store' }, body: '' }
+      } catch (e: unknown) {
+        // The agent's account isn't kept signed in when nothing was made of it.
+        await this.protocol.forget(result.did).catch(() => undefined)
+        const page = Logins.errorPage(e instanceof LoginError ? e : new LoginError(400, `couldn't run ${l.handle} as your agent: ${e instanceof Error ? e.message : String(e)}`))
+        return { ...page, headers: { ...page.headers, 'set-cookie': clearFlow } }
+      }
+    }
     if (!this.allowed(result.did) && !(l.kind === 'web' && this.admit?.({ did: result.did, handle: l.handle }))) {
       l.did = result.did
       this.fail(l, `${result.did} is not invited to this Languid service`)
@@ -902,7 +934,7 @@ export class Logins {
         try {
           if (!this.selfAgent) throw new LoginError(400, "this service can't run an account as an agent")
           if (result.scope !== undefined && !grantsSelfAgent(result.scope)) throw new LoginError(403, `${l.handle}'s PDS didn't grant what an agent needs (writing its own records and blobs). Nothing was set up.`)
-          next = returnPath(await this.selfAgent({ did: l.did, handle: l.handle, ...(result.pds ? { pds: result.pds } : {}) })) ?? next
+          next = returnPath(await this.selfAgent({ did: l.did, handle: l.handle, ...(result.pds ? { pds: result.pds } : {}) }, l.setup)) ?? next
         } catch (e: unknown) {
           const page = Logins.errorPage(e instanceof LoginError ? e : new LoginError(400, `couldn't run ${l.handle} as an agent: ${e instanceof Error ? e.message : String(e)}`))
           // Still signed in: the agent wasn't made, the sign-in itself went through.

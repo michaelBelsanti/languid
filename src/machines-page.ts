@@ -9,7 +9,7 @@ import type { Machine, MachineTrigger, Wakeup } from './records.ts'
 import { canonicalModelId } from './model-aliases.ts'
 import { cadence, UNITS, when, zones } from './schedules-page.ts'
 import { shortWhen } from './activity-page.ts'
-import { CHEVRON, KIT_CSS, kv, notice, section, tag } from './ui-kit.ts'
+import { CHEVRON, emptyState, KIT_CSS, kv, notice, section, tag } from './ui-kit.ts'
 import { AGENT_HEAD, agentBase, esc, page, type Page } from './web.ts'
 
 type Notice = { text: string; error?: boolean }
@@ -431,11 +431,14 @@ export function machinesPage(v: MachinesView): Page {
           machineForm(v, `${b}/machines`, template, 'Add Machine', v.formError) +
           `</section>`
         : `<div id="list">` +
-          section(
-            'Machines',
-            (ordered.length ? `<ul class="k-list">${ordered.map(row).join('')}</ul>` : `<p class="k-empty">No Machines yet.</p>`) +
-              `<p class="m-new"><a class="k-btn k-primary" href="${b}/machines?new">New Machine</a></p>`,
-          ) +
+          (ordered.length
+            ? section('Machines', `<ul class="k-list">${ordered.map(row).join('')}</ul>` + `<p class="m-new"><a class="k-btn k-primary" href="${b}/machines?new">New Machine</a></p>`)
+            : emptyState({
+                icon: '<circle cx="12" cy="12" r="7.5"/><path d="M12 8v4l2.5 2.5"/>',
+                title: 'No Machines yet',
+                line: 'A Machine runs your agent on a schedule or after a conversation, like a morning brief.',
+                action: { href: `${b}/machines?new`, label: 'New Machine' },
+              })) +
           `</div>`),
     { path: `${b}/machines`, app: true, script: true },
   )

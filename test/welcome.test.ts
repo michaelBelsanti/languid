@@ -5,45 +5,61 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { FIRST_JOBS, firstJobFromText, firstJobPrompt, WELCOME_IDEAS, handleFromName, handleShapeOk, isFirstJob, wakingEnd, wakingStart, welcomePage } from '../src/web.ts'
 
-test('the welcome page is one screen: a named agent, one optional box, three ideas and Start', () => {
-  const page = welcomePage({ name: '', suggestions: ['Fern', 'Wren', 'Moss'], domain: '.languid.ai', model: 'Inkling 2 Small', credit: 5 })
+test('the welcome page is two short steps in one panel: a name, then an optional first message', () => {
+  const base = { name: '', suggestions: ['Fern', 'Wren', 'Moss'], domain: '.languid.ai', model: 'Inkling 2 Small', credit: 5 }
+  const page = welcomePage(base)
   const html = page.body.toString()
-  assert.ok(!html.includes('Pick a first job') && !html.includes('Name your agent'), 'no job picker, no naming step')
-  assert.ok(!html.includes('<span class="wl-steps'), 'no step dots')
+  assert.ok(!html.includes('Pick a first job') && !html.includes('class="wl-chip'), 'no job picker, no name chips')
+  assert.ok(!html.includes('<aside class="app-nav"'), 'no sidebar')
+  // The rail: Sign in done, Name now, First message to come; on a phone, "Step 1 of 2".
+  assert.match(html, /<ol class="wl-rail" aria-label="Steps"><li class="done">.*?Sign in<\/li><li class="now" aria-current="step">.*?Name<\/li><li class="">.*?First message<\/li><\/ol>/)
+  assert.match(html, /<p class="wl-count">Step 1 of 2<\/p>/)
   assert.match(html, /<h1>Meet your agent\.<\/h1>/)
-  assert.match(html, /action="\/agents\/new"/)
-  assert.match(html, /name="job" value="hello"/)
-  // The name starts filled in with the first free suggestion, so Start works with no typing.
+  // Step one is a plain GET form to step two: the name starts filled in with the first free suggestion.
+  assert.match(html, /<form method="get" action="\/" class="wl-body wl-name"><input type="hidden" name="s" value="first">/)
   assert.match(html, /id="agent-name" name="name"[^>]*value="Fern"/)
   assert.match(html, /id="agent-handle" name="handle"[^>]*value="fern"/)
   assert.match(html, /<span>\.languid\.ai<\/span>/)
-  // Another name: the next suggestion without a script, all of them with one.
   assert.match(html, /<a class="wl-shuffle" href="\/\?name=Wren" data-names="Fern,Wren,Moss">Another name<\/a>/)
-  assert.ok(!html.includes('class="wl-chip'), 'no name chips')
-  // One box for the first message, named after the agent, and three ideas that fill it.
-  assert.match(html, /<label class="wl-ask" for="first-task">What should <span data-agent-name="your agent">Fern<\/span> do first\?<\/label>/)
-  assert.match(html, /<textarea id="first-task" name="task" rows="3" maxlength="500" placeholder="[^"]+"><\/textarea>/)
-  assert.deepEqual([...html.matchAll(/class="wl-idea" data-fill="([^"]+)"/g)].map((m) => m[1]), ['Just say hello', 'Compare options for me', 'Watch a project for me'])
-  assert.equal([...html.matchAll(/<button(?! type="button")/g)].length, 2, 'Start (and Sign out) are the only submit buttons')
-  assert.match(html, /\$5\.00 credit/)
-  assert.ok(!html.includes('<aside class="app-nav"'), 'no sidebar')
-  assert.ok(!html.includes('name="where"'), 'one place for the account: no choice')
+  // Hosted by Languid, with no menu when there's nothing else to pick.
+  assert.match(html, /<b>Hosted by Languid<\/b><span>Languid runs the account<\/span>/)
+  assert.ok(!html.includes('<details class="wl-host-menu"'))
+  assert.match(html, /<button>Next <kbd aria-hidden="true">↵<\/kbd><\/button>/)
   assert.match(html, /<script src="\/welcome\.js\?v=[0-9a-f]{10}" defer><\/script>/)
   assert.match(String(page.headers['content-security-policy']), /script-src 'self'; connect-src 'self'/)
-  // A typed name keeps its case on the card; the handle is its slug unless they edited it.
+  // Change: Languid hosts it (picked), an account they own, their own account.
+  const all = welcomePage({ ...base, selfHandle: 'me.bsky.social', linkOffer: true }).body.toString()
+  assert.match(all, /<details class="wl-host-menu"><summary>Change<\/summary>/)
+  assert.match(all, /<input type="radio" name="where" value="new" checked><b>Languid hosts it<\/b>.*?<span>Nothing to set up\.<\/span>/)
+  assert.match(all, /<input type="radio" name="where" value="existing"><b>Use an account I own<\/b>.*?<span>Sign in as an account on a server with Spaces support\.<\/span>/)
+  assert.match(all, /<input type="radio" name="where" value="self"><b>Use my own account \(me\.bsky\.social\)<\/b>.*?<span>Your agent posts and acts as you\.<\/span>/)
+  assert.match(all, /id="agent-account" name="account"/)
+  const mine = welcomePage({ ...base, linkOffer: true, where: 'existing', account: 'helper.example.com' }).body.toString()
+  assert.match(mine, /name="where" value="existing" checked>/)
+  assert.match(mine, /name="account"[^>]*value="helper\.example\.com"/)
+  assert.match(mine, /<b>An account you own<\/b><span>You sign in to it when you press Start<\/span>/)
+  // A typed name keeps its case; the handle is its slug unless they edited it.
   const typed = welcomePage({ name: 'Basil Bot' }).body.toString()
   assert.match(typed, /name="name"[^>]*value="Basil Bot"/)
   assert.match(typed, /name="handle"[^>]*value="basil-bot"/)
   assert.match(welcomePage({ name: 'Basil Bot', handle: 'herb' }).body.toString(), /name="handle"[^>]*value="herb"/)
+  // Step two: the question names the agent, one optional box, three ideas, Back and Start.
+  const first = welcomePage({ ...base, step: 'first', name: 'Basil Bot', handle: 'herb', task: 'Hi' }).body.toString()
+  assert.match(first, /<li class="done">.*?Name<\/li><li class="now" aria-current="step">.*?First message/)
+  assert.match(first, /Step 2 of 2/)
+  assert.match(first, /<form method="post" action="\/agents\/new" class="wl-body wl-start"><input type="hidden" name="job" value="hello"><input type="hidden" name="name" value="Basil Bot"><input type="hidden" name="handle" value="herb">/)
+  assert.match(first, /<h1><label for="first-task">What should Basil Bot do first\?<\/label><\/h1>/)
+  assert.match(first, /<textarea id="first-task" name="task" rows="3" maxlength="500" placeholder="[^"]+" autofocus>Hi<\/textarea>/)
+  assert.deepEqual([...first.matchAll(/class="wl-idea" data-fill="([^"]+)"/g)].map((m) => m[1]), ['Just say hello', 'Compare options for me', 'Watch a project for me'])
+  assert.match(first, /<a href="\/\?name=Basil\+Bot&#38;handle=herb&#38;task=Hi">Back<\/a><button>Start/)
+  assert.match(first, /Basil Bot runs on Inkling 2 Small, paid from your \$5\.00 credit\./)
+  // Their own account: the question names it, and the choice goes along.
+  const own = welcomePage({ ...base, step: 'first', where: 'self', selfHandle: 'me.bsky.social' }).body.toString()
+  assert.match(own, /What should me\.bsky\.social do first\?/)
+  assert.match(own, /<input type="hidden" name="where" value="self">/)
   // An older link (or a turned-back Start) puts its job or words back in the box.
-  assert.match(welcomePage({ name: '', job: 'plan' }).body.toString(), /name="task"[^>]*>Plan my week<\/textarea>/)
-  assert.match(welcomePage({ name: '', job: 'other', task: 'Sort my <inbox>' }).body.toString(), /name="task"[^>]*>Sort my &#60;inbox&#62;<\/textarea>/)
-  assert.match(welcomePage({ name: '', job: 'other', task: ' ' }).body.toString(), /name="task"[^>]*><\/textarea>/)
-  // Their own account is a choice when sign-in can run it as an agent; a new account is the default.
-  const own = welcomePage({ name: 'Fern', selfHandle: 'me.bsky.social' }).body.toString()
-  assert.match(own, /<input type="radio" name="where" value="new" checked><span>New account on Languid<\/span>/)
-  assert.match(own, /<input type="radio" name="where" value="self"><span>Your own account \(me\.bsky\.social\)<\/span>/)
-  assert.ok(!own.includes('action="/agents/self"'), 'one form')
+  assert.match(welcomePage({ name: '', step: 'first', job: 'plan' }).body.toString(), /name="task"[^>]*>Plan my week<\/textarea>/)
+  assert.match(welcomePage({ name: '', step: 'first', job: 'other', task: 'Sort my <inbox>' }).body.toString(), /name="task"[^>]*>Sort my &#60;inbox&#62;<\/textarea>/)
 })
 
 test('the box becomes the first message: empty is a hello, an idea is its job, anything else as typed', () => {

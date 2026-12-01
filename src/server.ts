@@ -23,7 +23,7 @@ import { getSupportedThinkingLevels, type AssistantMessage, type Model, type Mod
 import { DEFAULT_REASONING, Harness, type MachineRun } from './harness.ts'
 import { IDLE_LIMITS, idleCompactionDue, idleSettings } from './compaction.ts'
 import { APP_PASSWORD_NAME_HELP, APP_PASSWORD_NSIDS, APP_PASSWORD_OPERATIONS, appPasswordName, manageAppPasswords, type AppPasswordOperation } from './app-passwords.ts'
-import { adoptOpsAgent, agentSession, checkHandle, createAccount, createAgent, createSelfAgent, DELETE_GRACE_DAYS, deactivateAgent, deleteAccount, ensureBotLabel, handleDomain, installationAuthority, isOpsAgent, knownAccounts, moveHandle, normalizeAgentName, OPS_AGENT, OPS_AGENT_KEPT, opsAuthority, purgeDeletedAgents, resolveHandle, selfAgentName, setSelfAgentSessions } from './manager.ts'
+import { adoptOpsAgent, agentSession, checkHandle, createAccount, createAgent, createLinkedAgent, createSelfAgent, DELETE_GRACE_DAYS, deactivateAgent, deleteAccount, ensureBotLabel, handleDomain, installationAuthority, isOpsAgent, knownAccounts, moveHandle, normalizeAgentName, OPS_AGENT, OPS_AGENT_KEPT, opsAuthority, purgeDeletedAgents, resolveHandle, selfAgentName, setSelfAgentSessions } from './manager.ts'
 import { casePage, evalsPage, type EvalRunRow } from './eval-page.ts'
 import type { ToolStreamEvent } from './tool-stream.ts'
 import type { Actor } from './atproto/space.ts'
@@ -48,7 +48,7 @@ import { stateReader, type StateView } from './state-access.ts'
 import { moveRules } from './approvals.ts'
 import { bashCommand, parseCommands, RULE_TOOLS, suggestCommand, type ComputerRules } from './permissions.ts'
 import { hashToken, RunnerHub } from './hub.ts'
-import { ACCOUNTS_COOKIE, atprotoProtocol, cookie, LoginError, Logins, oauthKeysFromEnv, oauthOrigin, SESSION_COOKIE, type OAuthProtocol, type Page } from './oauth.ts'
+import { ACCOUNTS_COOKIE, atprotoProtocol, cookie, LoginError, Logins, oauthKeysFromEnv, oauthOrigin, SESSION_COOKIE, type AgentSetup, type OAuthProtocol, type Page } from './oauth.ts'
 import { computerPage, computersPage, type ComputerRow, type Invite } from './computers.ts'
 import { freeName, inviteId, inviteOpen, MAX_TTL_MINUTES, newJoinCode, parseLabels, parseTtl, parseUses, spendInvite, type InviteEntry, type JoinToken, type Labels } from './enroll.ts'
 import { agentSettingsPage, SETTINGS_LIMITS, tabOf } from './agent-settings.ts'
@@ -99,7 +99,7 @@ import { NOTIFY_JS, SW_JS } from './notify-page.ts'
 import { SEARCH_ACTIONS } from './search-settings.ts'
 import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_SECONDS, transcribe, transcribeRefusal } from './transcribe.ts'
 import { publishedClientRelease } from './client-release.ts'
-import { ago, aboutYouPage, setHandleExample, accountPage, FIRST_TASK_MAX, firstJobFromText, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, WELCOME_JS, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, AGENT_COOKIE, agentBase, agentNest, setAgentHandles, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, NAV_JS, FORMS_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, APP_ICON, appManifest, COLOR_SCHEME_HINT, suggestedAgentBase, type ChatCall, type ChatItem, installCommandWindows, appsPage, newAgentPage, SETTINGS_NAV, settingsNav, settingsSidebar, agentHead, type AgentTab, aboutFlowPage, aboutStateFrom, ABOUT_STEPS, type AboutState, type AboutStep } from './web.ts'
+import { ago, aboutYouPage, setHandleExample, accountPage, FIRST_TASK_MAX, firstJobFromText, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, WELCOME_JS, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, isAgentHome, AGENT_COOKIE, agentBase, agentNest, setAgentHandles, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, NAV_JS, FORMS_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, APP_ICON, appManifest, COLOR_SCHEME_HINT, suggestedAgentBase, type ChatCall, type ChatItem, installCommandWindows, appsPage, newAgentPage, SETTINGS_NAV, settingsNav, settingsSidebar, agentHead, type AgentTab, aboutFlowPage, aboutStateFrom, ABOUT_STEPS, type AboutState, type AboutStep } from './web.ts'
 import { budgetLeft, budgetRefusal, BudgetError, managedPrice, onLanguidKeys, MAX_INVITE_USES, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, installDefaultModel, houseModels, findOwnerDid, findOwnerInvite, HANDLE_LABEL, inviteRef, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { chatAdmissionKey, chatProof, chatProofSecret, validChatProof } from './chat-proof.ts'
@@ -4841,7 +4841,15 @@ export function createService(opts: ServeOptions) {
           }
         : {}),
       agentScope: runsAsAgent,
-      selfAgent: async (who) => agentBase(await makeSelfAgent(who)),
+      selfAgent: async (who, setup) => {
+        const first = agentsOf(reads.view(), who.did).length === 0
+        const name = await makeSelfAgent(who)
+        // From the welcome page: the first agent's memory Machine and first message, as for a new account.
+        if (!first && !setup?.prompt) return agentBase(name)
+        const thread = await setupFirstAgent(who, name, who.handle, setup?.prompt || firstJobPrompt('hello')!).catch(() => undefined)
+        return thread ? `${agentBase(name)}?thread=${encodeURIComponent(thread)}` : agentBase(name)
+      },
+      linkAgent: async (who, owner, setup) => makeLinkedAgent(who, owner, setup?.prompt),
       mint: (did, handle, kind) => {
         const token = `lgs_${crypto.randomBytes(32).toString('base64url')}`
         const st = readState()
@@ -5663,11 +5671,11 @@ export function createService(opts: ServeOptions) {
   }
 
   /** Run the owner's own account as an agent: sign in again at their PDS for what an agent needs; a failure goes back to `back`. */
-  async function startSelfAgent(who: { did: string; handle: string }, req: http.IncomingMessage, res: http.ServerResponse, back: '/' | '/agents/new') {
+  async function startSelfAgent(who: { did: string; handle: string }, req: http.IncomingMessage, res: http.ServerResponse, back: '/' | '/agents/new', setup?: AgentSetup) {
     const running = Object.values(reads.view().agents).find((a) => a.self && a.agent.did === who.did)
     if (running) return seeOther(res, agentBase(running.name))
     try {
-      return writePage(req, res, await logins!.startWeb(who.handle, req.headers.origin, undefined, 'self-agent'))
+      return writePage(req, res, await logins!.startWeb(who.handle, req.headers.origin, undefined, 'self-agent', undefined, setup))
     } catch (e: unknown) {
       const shown = (e instanceof LoginError ? sentence(e.message) : "Couldn't open your account's sign-in page. Try again in a minute.").slice(0, 200)
       issueNotice(who.did, back, 'error', shown)
@@ -5791,6 +5799,68 @@ export function createService(opts: ServeOptions) {
         return entry.name
       })
     })
+  }
+
+  /**
+   * An account the owner already has, on any PDS, run as their agent (the link-agent sign-in's end): its space under the
+   * owner's DID, written by the agent through its own OAuth sign-in. A first agent gets the welcome's memory Machine and
+   * hello. Returns where to go: the chat.
+   */
+  async function makeLinkedAgent(agent: { did: string; handle: string; pds?: string }, ownerDid: string, prompt?: string): Promise<string> {
+    const state = reads.view()
+    const ownerHandle = state.owners?.[ownerDid]?.handle ?? (ownerDid === state.owner?.did ? state.owner.handle : ownerDid)
+    const existing = Object.values(state.agents).find((a) => a.agent.did === agent.did)
+    if (existing) {
+      if (existing.owner !== ownerDid) throw new LoginError(403, `${agent.handle} already runs as someone else’s agent.`)
+      return agentBase(existing.name)
+    }
+    if (state.owners?.[agent.did] || agent.did === state.owner?.did) throw new LoginError(400, `${agent.handle} signs in to Languid as an owner. Pick an account that doesn’t.`)
+    if (!protocol?.agent) throw new LoginError(400, "this service has sign-in off, so it can't act as another account")
+    const name = await withLock(`agent.create:${ownerDid}`, async () => {
+      const st = readState()
+      const deletedCount = Object.values(st.deletedAgents ?? {}).filter((a) => a.owner === ownerDid).length
+      if (ownerDid !== installOwner(st) && agentsOf(st, ownerDid).length + deletedCount >= MAX_AGENTS_PER_OWNER) throw new LoginError(403, `You have ${MAX_AGENTS_PER_OWNER} agents, the most this service allows.`)
+      const base = selfAgentName(agent.handle)
+      let n = base
+      for (let i = 2; Object.hasOwn(st.agents, n) || Object.hasOwn(st.deletedAgents ?? {}, n); i++) n = `${base.slice(0, 28).replace(/-+$/, '')}-${i}`
+      return withLock(n, async () => {
+        let ownerCall: PdsCall
+        try {
+          ownerCall = await protocol!.act(ownerDid)
+        } catch (e: unknown) {
+          throw new LoginError(401, `Sign out and sign in again as ${ownerHandle}, then add the account. ${e instanceof Error ? e.message : ''}`.trim())
+        }
+        const session = await protocol!.agent!(agent.did)
+        const profile = await ownerProfileOf(ownerDid)
+        const first = agentsOf(st, ownerDid).length === 0
+        const onboarding = 'origin' in signIn ? onboardingMemory({ origin: signIn.origin, install: installCommand(signIn.origin), sandboxes: !!sandboxes, first }) : undefined
+        const entry = await createLinkedAgent(st, n, {
+          owner: { did: ownerDid, handle: ownerHandle, call: ownerCall },
+          agent: { did: agent.did, handle: agent.handle },
+          session,
+          ...(agent.pds ? { pds: agent.pds } : {}),
+          model: await defaultModelFor(ownerDid, st),
+          ...(profile ? { ownerAbout: ownerProfileMemory(profile) } : {}),
+          ...(onboarding ? { onboarding } : {}),
+        }).catch((e: unknown) => {
+          const message = e instanceof Error ? e.message : String(e)
+          log(`linked agent ${n} (${agent.did}) for ${ownerDid} failed: ${message}`)
+          throw new LoginError(400, sentence(message))
+        })
+        log(`linked agent ${entry.name} (${agent.did}, ${agent.handle}) made for ${ownerDid} in ${entry.space}`)
+        funnelStep('first-agent', ownerDid, { detail: entry.name })
+        return entry.name
+      })
+    })
+    const first = agentsOf(reads.view(), ownerDid).length === 1
+    if (!first && !prompt) return agentBase(name)
+    // Its name is the account's own display name, else its handle.
+    const display = await protocol.agent(agent.did)
+      .then((s) => s.call<{ value?: { displayName?: unknown } }>('com.atproto.repo.getRecord', { params: { repo: agent.did, collection: 'app.bsky.actor.profile', rkey: 'self' } }))
+      .then((r) => (typeof r.value?.displayName === 'string' && r.value.displayName.trim() ? r.value.displayName.trim().slice(0, 64) : agent.handle))
+      .catch(() => agent.handle)
+    const thread = await setupFirstAgent({ did: ownerDid, handle: ownerHandle }, name, display, prompt || firstJobPrompt('hello')!).catch(() => undefined)
+    return thread ? `${agentBase(name)}?thread=${encodeURIComponent(thread)}` : agentBase(name)
   }
 
   /** The calls an owner's agents wait on their yes for, newest first: the Inbox, and the top of Home. */
@@ -6045,7 +6115,15 @@ export function createService(opts: ServeOptions) {
       if (!names.length) {
         const rawJob = query.get('job')
         const job = isFirstJob(rawJob) ? rawJob : undefined
-        const task = job === 'other' ? (query.get('task') ?? '').slice(0, FIRST_TASK_MAX) : undefined
+        // What they typed for the first message, carried between the two steps (or an older "Something else" link).
+        const task = !job || job === 'hello' || job === 'other' ? (query.get('task') ?? '').slice(0, FIRST_TASK_MAX) || undefined : undefined
+        const rawWhere = query.get('where')
+        const where = isAgentHome(rawWhere) ? rawWhere : undefined
+        const account = (query.get('account') ?? '').trim().replace(/^@/, '').slice(0, 253)
+        const linkOffer = !!protocol?.agent
+        // An account they own needs its handle before the first message.
+        const needsAccount = query.get('s') === 'first' && where === 'existing' && linkOffer && !account
+        const step = query.get('s') === 'first' && !needsAccount ? 'first' : 'name'
         const suggestions = await suggestedNames(state)
         // The name starts filled in with a free one, so Start works with no typing.
         const name = (query.get('name') ?? '').replace(/\s+/g, ' ').trim().slice(0, 64) || suggestions[0] || ''
@@ -6055,12 +6133,15 @@ export function createService(opts: ServeOptions) {
         const model = await defaultModelFor(who.did, state).catch(() => undefined)
         const label = model ? (await (await ownerModels(who.did)).getAvailable()).find((m) => m.provider === model.provider && m.id === model.model)?.name : undefined
         return writePage(req, res, welcomePage({
-          name, handle, domain, suggestions,
+          step, name, handle, domain, suggestions, linkOffer,
+          ...(where ? { where } : {}),
+          ...(account ? { account } : {}),
+          ...(needsAccount ? { error: 'Type the handle of the account you own.' } : {}),
           ...(job ? { job } : {}),
           ...(task ? { task } : {}),
           ...(label ? { model: label } : {}),
           ...(budget ? { credit: Math.max(0, budget.budgetUsd - budget.spentUsd) } : {}),
-          ...(failed ? { error: failed } : {}),
+          ...(failed && !needsAccount ? { error: failed } : {}),
           ...(deleted ? { notice: `Deleted ${deleted}. Its account can be restored for ${DELETE_GRACE_DAYS} days; ask the Languid maintainer.` } : {}),
           ...(selfAgentOffer(who) ? { selfHandle: who.handle } : {}),
         }))
@@ -10165,7 +10246,25 @@ export function createService(opts: ServeOptions) {
       const form = new URLSearchParams(await readText(req, MAX_BODY.register))
       const job = form.get('job')
       // The welcome page's Account choice: their own account goes through the self-agent sign-in.
-      if (form.get('where') === 'self' && selfAgentOffer(who)) return startSelfAgent(who, req, res, reads.agentNamesOf(who.did).length ? '/agents/new' : '/')
+      const firstOwn = !reads.agentNamesOf(who.did).length
+      // The first message from the welcome page goes along through the account's sign-in.
+      const boxed = firstJobFromText(form.get('task'))
+      const setup = isFirstJob(job) ? { prompt: firstJobPrompt(job === 'hello' || job === 'other' ? boxed.job : job, boxed.task) } : undefined
+      if (form.get('where') === 'self' && selfAgentOffer(who)) return startSelfAgent(who, req, res, firstOwn ? '/' : '/agents/new', setup)
+      // An account they already own, on any server: sign in to it for the agent; the owner stays signed in.
+      if (form.get('where') === 'existing' && protocol?.agent) {
+        const account = (form.get('account') ?? '').trim().replace(/^@/, '').slice(0, 253)
+        const back = (error: string) => {
+          issueNotice(who.did, '/', 'error', error)
+          return seeOther(res, firstOwn ? `/?${new URLSearchParams({ where: 'existing', ...(account ? { account } : {}), error })}` : `/agents/new?error=${encodeURIComponent(error)}`)
+        }
+        if (!account) return back('Type the handle of the account you own.')
+        try {
+          return writePage(req, res, await logins.startWeb(account, req.headers.origin, undefined, 'link-agent', who.did, setup))
+        } catch (e: unknown) {
+          return back((e instanceof LoginError ? sentence(e.message) : `Couldn't open ${account}'s sign-in page. Try again in a minute.`).slice(0, 200))
+        }
+      }
       if (isFirstJob(job)) return firstAgentRequest(who, form, job, res)
       const name = normalizeAgentName(form.get('name') ?? '')
       let location = '/'

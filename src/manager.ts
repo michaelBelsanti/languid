@@ -587,6 +587,62 @@ export async function adoptOpsAgent(state: State, opts: { model: { provider: str
   return made ? entry : undefined
 }
 
+/**
+ * Run an account the owner already has, on any PDS, as their agent (An account you already have): `session` is that
+ * account's OAuth sign-in with SELF_AGENT_SCOPE, `owner` acts through the owner's own sign-in. The space is under the
+ * owner's DID with both as members, as createAgent makes it; the agent writes its public owner link and its private state
+ * with its own session. Nothing goes on this installation's PDS, and the account stays the owner's to keep.
+ */
+export async function createLinkedAgent(
+  state: State,
+  name: string,
+  opts: {
+    owner: { did: string; handle: string; call: PdsCall }
+    agent: { did: string; handle: string }
+    session: AgentSession
+    pds?: string
+    model?: { provider: string; model: string }
+    ownerAbout?: string
+    onboarding?: string
+  },
+): Promise<AgentEntry> {
+  const { owner, agent, session } = opts
+  if (session.did !== agent.did) throw new Error('the sign-in is for another account')
+  if (agent.did === owner.did) throw new Error('that is your own account: choose Your own account instead')
+  if (state.agents[name]) throw new Error(`Agent "${name}" already exists`)
+  if (state.deletedAgents?.[name]) throw new Error(`Agent "${name}" was deleted and can be restored until ${state.deletedAgents[name].purgeAfter.slice(0, 10)}; choose another name`)
+  checkAgentName(name)
+  const already = Object.values(state.agents).find((a) => a.agent.did === agent.did)
+  if (already) throw new Error(`${agent.handle} already runs as the agent "${already.name}"`)
+  const authority: Authority = { did: owner.did, call: owner.call }
+  // Reopening keeps what's there: linking the account again picks up its old space.
+  const space = await openAgentSpace(authority, name, [owner.did, agent.did]).catch((e: unknown) => {
+    if (e instanceof XrpcError) throw new Error(`can't make a space as ${owner.handle}: ${e.message}. Your PDS has to support atproto Spaces.`)
+    throw e
+  })
+  const t = now()
+  // The one public record on the agent's side: the owner link, as every agent has.
+  await session.call('com.atproto.repo.putRecord', { body: { repo: agent.did, collection: NSID.agentOwner, rkey: 'self', record: { $type: NSID.agentOwner, owner: owner.did, space, createdAt: t } } })
+  await ensureBotLabel(session).catch(() => undefined)
+  const repo = new SpaceRepo(session, space)
+  if (!(await repo.get(NSID.agentConfig, 'self'))) {
+    const model = opts.model ?? installDefaultModel() ?? DEFAULT_MODEL
+    const config: AgentConfig = { ...model, systemPrompt: DEFAULT_SYSTEM_PROMPT, createdAt: t, updatedAt: t }
+    const create = (collection: string, rkey: string, value: object) => ({ op: 'create' as const, collection, rkey, value: { $type: collection, ...value } })
+    const writes = [
+      create(NSID.agentConfig, 'self', config),
+      ...initialBlocks(name, agent.did, owner.did, opts.ownerAbout, opts.onboarding).map((b) => create(NSID.block, b.label, b)),
+      ...toolDefinitionRecords().map((d) => create(NSID.toolDefinition, d.name, d)),
+    ]
+    for (let i = 0; i < writes.length; i += 100) await repo.applyWrites(writes.slice(i, i + 100))
+  }
+  const entry: AgentEntry = { name, agent: { did: agent.did, handle: agent.handle, password: '' }, owner: owner.did, space, self: true, linked: true, ...(opts.pds ? { pds: opts.pds } : {}) }
+  updateState(state, (s) => {
+    s.agents[name] = entry
+  })
+  return entry
+}
+
 /** How the service acts as a self agent: its owner's OAuth sign-in (server.ts sets it; the CLI has none). */
 let selfAgentSession: ((did: string) => Promise<AgentSession>) | undefined
 export function setSelfAgentSessions(fn: ((did: string) => Promise<AgentSession>) | undefined) {
