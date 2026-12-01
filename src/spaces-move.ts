@@ -279,8 +279,30 @@ export async function importSpaces(actors: MoveActor[], dir: string, log: (s: st
     } catch (e) {
       if (!(e instanceof XrpcError && e.error === 'RepoNotFound')) throw e
     }
-    for (let i = 0; i < records.length; i += 100) {
-      const batch = records.slice(i, i + 100)
+    // Batches of at most 100 records and about 64 KB of JSON (the PDS caps a request's body).
+    const batches: ExportedRecord[][] = []
+    let size = 0
+    for (const r of records) {
+      const n = JSON.stringify(r.value).length
+      const last = batches.at(-1)
+      if (!last || last.length >= 100 || size + n > 64_000) {
+        batches.push([r])
+        size = n
+      } else {
+        last.push(r)
+        size += n
+      }
+    }
+    for (const batch of batches) {
+      if (batch.length === 1 && JSON.stringify(batch[0].value).length > 64_000) {
+        // One big record: put it on its own.
+        const r = batch[0]
+        const out = await actor.session.call('com.atproto.space.putRecord', {
+          body: { space, repo: actor.did, collection: r.collection, rkey: r.rkey, record: resign({ space: repo.space, value: r.value }, { space, value: toNewForm(r.value) as Record<string, unknown> }, r.collection, r.rkey) },
+        })
+        if (out?.cid && out.cid !== r.cid) cids.set(r.cid, out.cid)
+        continue
+      }
       const out = await actor.session.call('com.atproto.space.applyWrites', {
         body: {
           space,
