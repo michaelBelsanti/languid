@@ -33,6 +33,11 @@ test('self-agent scope asks for what an agent writes, and spots a PDS without Sp
   assert.equal(grantsSpaces(OAUTH_SCOPE), true)
   assert.equal(grantsSelfAgent(OAUTH_SCOPE), false)
   assert.equal(grantsSelfAgent(SELF_AGENT_SCOPE), true)
+  // The Spaces beta writes a bare space: grant back with the collections its type declares.
+  const expanded = (scope: string) => scope.replace(`space:${'ai.languid.space.agent'}?action=read_self&action=create`, 'space:ai.languid.space.agent?collection=ai.languid.memory.block&collection=ai.languid.tool.approval&action=read_self&action=create')
+  assert.notEqual(expanded(SELF_AGENT_SCOPE), SELF_AGENT_SCOPE)
+  assert.equal(grantsSelfAgent(expanded(SELF_AGENT_SCOPE)), true)
+  assert.equal(grantsSelfAgent(expanded(OAUTH_SCOPE)), false, 'the owner grant stays an owner grant')
   const { welcomePage } = await import('../src/web.ts')
   assert.match(welcomePage({ name: '', selfHandle: 'cameron.stream' }).body, /cameron\.stream, posting and acting as you\. <button>Run my account as an agent<\/button>/)
   assert.doesNotMatch(welcomePage({ name: '' }).body, /Run my account/)

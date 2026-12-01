@@ -66,11 +66,21 @@ export const grantsSpaces = (scope: string) => scope.split(' ').some((s) => s.st
 /**
  * Whether a granted scope lets the service run the account as an agent: writes in its agent spaces
  * beyond approvals, blobs, and its public repo. Read loosely, since an authorization server may write
- * a grant back in its own normal form.
+ * a grant back in its own normal form: the Spaces beta expands a bare `space:` grant to the
+ * collections the space type declares, at issue and at every refresh.
  */
 export const grantsSelfAgent = (scope: string) => {
   const parts = scope.split(' ')
-  const space = parts.some((s) => s.startsWith(`space:${NSID.spaceAgent}`) && !s.includes('collection=') && s.includes('action=create'))
+  const space = parts.some((s) => {
+    if (s !== `space:${NSID.spaceAgent}` && !s.startsWith(`space:${NSID.spaceAgent}?`)) return false
+    const params = new URLSearchParams(s.slice(s.indexOf('?') + 1))
+    const collections = params.getAll('collection')
+    const actions = params.getAll('action')
+    // No actions named means the defaults, create among them.
+    const creates = actions.length === 0 || actions.includes('create')
+    // The owner's approvals-only grant names just that collection; an agent's covers the type's.
+    return creates && (collections.length === 0 || collections.includes('*') || collections.some((c) => c !== NSID.toolApproval))
+  })
   return space && parts.some((s) => s.startsWith('blob')) && parts.some((s) => s === 'repo:*' || s.startsWith('repo:*?'))
 }
 const FLOW_COOKIE = 'languid_login'
