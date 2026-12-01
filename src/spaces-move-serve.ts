@@ -24,7 +24,7 @@ import { home, loadState, previousSpacesOf, saveState, type State } from './stat
 export const moveDir = () => path.join(home(), 'spaces-move')
 
 /** Every account the installation acts as on its own PDS: password accounts, and OAuth sign-ins of owners and self agents. */
-export async function moveActors(state: State, protocol: OAuthProtocol | undefined, log: (s: string) => void): Promise<MoveActor[]> {
+export async function moveActors(state: State, protocol: OAuthProtocol | undefined, log: (s: string) => void, missed: string[] = []): Promise<MoveActor[]> {
   const out: MoveActor[] = []
   const seen = new Set<string>()
   for (const a of knownAccounts(state)) {
@@ -53,6 +53,7 @@ export async function moveActors(state: State, protocol: OAuthProtocol | undefin
       out.push({ did, label, session: await protocol.agent(did) })
     } catch (e) {
       log(`${label}: ${e instanceof Error ? e.message : e} (left for their next sign-in)`)
+      missed.push(label)
     }
   }
   return out
@@ -126,7 +127,8 @@ export async function serveSpacesMove(mode: string, host: string, port: number) 
   try {
     const state = loadState()
     const form = await detectSpaceUriForm(state.pds, { tries: 10 })
-    const actors = await moveActors(state, protocolFor(state), log)
+    const missed: string[] = []
+    const actors = await moveActors(state, protocolFor(state), log, missed)
     log(`${mode}: ${actors.length} accounts, PDS ${state.pds} (${form})`)
     if (mode === 'export') {
       if (form !== 'alpha') throw new Error('the PDS is not a Spaces alpha: nothing to export')
@@ -134,8 +136,9 @@ export async function serveSpacesMove(mode: string, host: string, port: number) 
       const m = await exportSpaces(actors, dir, state.pds, log, knownSpaces(state))
       log(`exported ${m.spaces.length} spaces, ${m.repos.length} repos, ${m.repos.reduce((n, r) => n + r.records, 0)} records, ${Object.keys(m.blobTypes).length} blobs; skipped ${m.skipped.length} accounts`)
       // Their spaces would be lost with the alpha's tables: don't go on unless that's decided.
-      if (m.skipped.length && process.env.LANGUID_SPACES_MOVE_ALLOW_SKIP !== '1') {
-        throw new Error(`NOT SAFE TO MOVE THE PDS: ${m.skipped.length} accounts couldn't be read (${m.skipped.map((x) => x.label).join(', ')}). Set LANGUID_SPACES_MOVE_ALLOW_SKIP=1 to accept losing their space data`)
+      const unread = [...missed, ...m.skipped.map((x) => x.label)]
+      if (unread.length && process.env.LANGUID_SPACES_MOVE_ALLOW_SKIP !== '1') {
+        throw new Error(`NOT SAFE TO MOVE THE PDS: ${unread.length} accounts couldn't be read (${unread.join(', ')}). Set LANGUID_SPACES_MOVE_ALLOW_SKIP=1 to accept losing their space data`)
       }
     } else if (mode === 'import') {
       if (form !== 'new') throw new Error('the PDS is not on the Spaces beta yet')

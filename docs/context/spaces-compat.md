@@ -5,7 +5,7 @@ The atproto Spaces API is still moving: the alpha renamed methods and fields bet
 ## Pinned builds
 
 - **Dev:** the Spaces beta, `ghcr.io/bluesky-social/pds@sha256:56a265473c54e76aa69902f73a6ec6eb44d90b49a40526a725bcf69ec3e22f93` (tag `0.4.600`, `@atproto/pds` 0.6.0, atproto PR #6031, 2026-11-30) in `dev/compose.yaml`.
-- **Hosted (pds.languid.ai):** still the spaces-alpha image `ghcr.io/bluesky-social/atproto@sha256:1b3113b40eac2581b8f928bcec8840c8a0912c3a3d90bf3b965a775f8a97067a` (revision `b27a037c`, 2026-11-12) in `deploy/fly/pds.Dockerfile`, until its migration (below). The host speaks both: it asks its PDS at start (`detectSpaceUriForm`, `src/space-uri.ts`).
+- **Hosted (pds.languid.ai):** the same beta image, `deploy/fly/pds-beta.Dockerfile`, since 2026-12-01 07:32 UTC (moved as below). `deploy/fly/pds.Dockerfile` is the old alpha image, kept for a rollback until the snapshots expire (2026-12-06); delete it after. The host still speaks both forms (`detectSpaceUriForm`, `src/space-uri.ts`); drop the alpha form once nobody self-hosts on an alpha.
 - **Methods we call:** `com.atproto.space.{applyWrites, clearRecords, createRecord, createSpace, deleteRecord, deleteSpace, getBlob, getLatestCommit, getRecord, getSpace, listRecords, listRepoOps, putRecord}` and `com.atproto.memberspace.{listMembers, putMembers, removeMembers}`. `com.atproto.memberspace.policy` is a record type (the `policy` on `createSpace`), not a method. All exist on the beta with the same params.
 - **Check:** `test/spaces-compat.test.ts` scans `src/` for every quoted Spaces method and asks the dev PDS for each one. `test/cross-pds.test.ts` runs an owner and an agent on two PDSes when `LANGUID_PDS2` is set (upstream's `start:multi-pds` fixture; see [runbook.md](runbook.md)).
 
@@ -21,9 +21,9 @@ The atproto Spaces API is still moving: the alpha renamed methods and fields bet
 - Still no `swapRecord`/`swapCommit`. Space type lexicons unchanged. `listSpaces` rows are `space` plus `repoRev`, `data`, `spaceRev`.
 - Bluesky's own PDSes (2026-12-01) run a build without Spaces that only publishes KEM keys; they don't serve the beta yet.
 
-## Moving pds.languid.ai (approved by Cameron 2026-12-01; window not set)
+## Moving pds.languid.ai (done 2026-12-01, 07:27–07:39 UTC)
 
-The tools, rehearsed end to end on 2026-12-01 against a local alpha PDS with an installation owner's agent (blob, owner-written approval), an OAuth owner's agent and owner space, a self agent and the ops spaces: every record, member list and blob came back, service proofs stayed valid, owners signed in to their agents.
+Done on 2026-12-01 with Cameron's go-ahead, at night with nobody active and no notice sent: 59 spaces, 60 repos, 44,069 records, 79 blobs; every agent's repo checked afterwards. Four owners whose sign-ins had lapsed (no agents) lost their owner-space profile record; it's in PDS snapshot `vs_l0ezJOaZKwKwU3O4q8X0J4y` until 2026-12-06 (host: `vs_qwKjJBn3xx8lhzxbb2zlPO5l`). The first import hit `413 PayloadTooLarge` on `applyWrites` and was re-run after batching by size. The tools were rehearsed end to end the same day against a local alpha PDS with an installation owner's agent (blob, owner-written approval), an OAuth owner's agent and owner space, a self agent and the ops spaces: every record, member list and blob came back, service proofs stayed valid, owners signed in to their agents.
 
 1. Notify owners (/admin/messages) a day ahead.
 2. Snapshot the PDS volume.
@@ -86,6 +86,7 @@ Bluesky's [Nov 13 post](https://atproto.com/blog/getting-ready-for-the-spaces-pu
 
 Add a line per change, newest first.
 
+- 2026-12-01: pds.languid.ai moved to the beta.
 - 2026-12-01: dev stack on the beta (PDS 0.4.600); the host detects the URI form; cross-PDS and self-agent flows tested on `start:multi-pds`; existing owners use the account password.
 - 2026-11-27: compared with the atproto.how Spaces field guide; added the field guide check and checklist items 9–10.
 - 2026-11-26: added this page and `test/spaces-compat.test.ts`.
