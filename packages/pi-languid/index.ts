@@ -37,6 +37,7 @@ import { createAssistantMessageEventStream, type AssistantMessageEventStream } f
 import { formatApprovalPrompt, formatStreamToolApprovalPrompt } from '../../src/pi-approval.ts'
 import { recordWhenFree } from '../../src/pi-busy.ts'
 import { WakeWatcher } from '../../src/pi-wake.ts'
+import { languidFlag, saveModels, savedModels } from '../../src/pi-models.ts'
 import { loadState, savedLogins, type State } from '../../src/state.ts'
 import { describeError } from '../../src/cli-errors.ts'
 import { callIntention, PI_TOOLS, TOOL_SPECS, withoutIntention, type PiToolName } from '../../src/tools.ts'
@@ -469,12 +470,14 @@ export default function languid(pi: ExtensionAPI) {
 
   // pi picks a model before session_start attaches, and warns "No models available" when it finds
   // none: with no local sign-in, that's every Languid session. A stand-in model until attach
-  // registers the service's quiets it; attach then selects the agent's model.
-  if (process.argv.some((a) => a === '--languid' || a.startsWith('--languid='))) {
+  // registers the service's quiets it; attach then selects the agent's model. The agent's models from
+  // its last attach come too, so a resumed session gets its model back (src/pi-models.ts).
+  const flagAgent = languidFlag(process.argv)
+  if (flagAgent !== undefined) {
     registerLanguidProvider('http://localhost', [{
       provider: 'languid', id: 'connecting', name: 'Languid', reasoning: false, input: ['text'],
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 200_000, maxTokens: 32_000,
-    } as ServiceModel])
+    } as ServiceModel, ...(flagAgent ? savedModels(flagAgent) : [])])
   }
 
   /** The owner's model connections, refreshed into the model list once one changes. */
@@ -587,6 +590,7 @@ export default function languid(pi: ExtensionAPI) {
 
     // Model calls go through the service: offer its models as provider "languid" and select the agent's.
     registerLanguidProvider(c.url, models)
+    saveModels(name, models)
     agentModel = `${info.model.provider}/${info.model.id}`
     const local = pi.getFlag('languid-local')
     if (typeof local === 'string' && local) {
