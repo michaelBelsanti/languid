@@ -8,7 +8,7 @@ app = "languid-pds"
 primary_region = "sjc"
 
 [build]
-  dockerfile = "pds.Dockerfile"
+  dockerfile = "pds-beta.Dockerfile"
 
 [env]
   PDS_HOSTNAME = "pds.languid.ai"
@@ -20,6 +20,8 @@ primary_region = "sjc"
   PDS_INVITE_REQUIRED = "true"
   PDS_CRAWLERS = ""
   LOG_ENABLED = "true"
+  # Publish accounts' KEM keys right away rather than spread over a window (upstream's later default).
+  PDS_SPACES_MIGRATION_JITTER_WINDOW_MS = "0"
 
 [mounts]
   source = "pds_data"
