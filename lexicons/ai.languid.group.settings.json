@@ -1,0 +1,54 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.group.settings",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "any",
+      "description": "The owner's settings for one group their agent is in, in the agent's private space, keyed by the group's DID.",
+      "record": {
+        "type": "object",
+        "required": [
+          "group",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "group": {
+            "type": "string",
+            "description": "The group.",
+            "format": "did"
+          },
+          "readEverything": {
+            "type": "boolean",
+            "default": false,
+            "description": "Hand every new message in the main space to the agent, not only messages that mention the agent."
+          },
+          "dailyCapCents": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000,
+            "description": "The most credit, in US cents, the runs this group starts may spend a day (UTC). Absent: no cap."
+          },
+          "mainSpace": {
+            "type": "string",
+            "description": "The space the agent coordinates in, when the owner picked one.",
+            "format": "uri"
+          },
+          "coordinator": {
+            "type": "string",
+            "description": "The agent's coordinator thread for the group (record key)."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "datetime"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "datetime"
+          }
+        }
+      }
+    }
+  }
+}

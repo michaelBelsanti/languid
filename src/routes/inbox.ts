@@ -2,6 +2,7 @@
 import type http from 'node:http'
 import { serviceLabel } from '../atproto/service-proxy.ts'
 import { inboxPage, type PendingApproval } from '../inbox-page.ts'
+import type { InviteCard } from '../groups-page.ts'
 import { sentence, simplePage } from '../web.ts'
 import { XrpcHttpError } from '../xrpc-error.ts'
 import type { Harness } from '../harness.ts'
@@ -13,11 +14,13 @@ export interface InboxDeps {
   store: (agent: unknown, owner: string | null) => Promise<Harness>
   answerApproval: (h: Harness, requestUri: unknown, approved: boolean, o: { always?: boolean; by: string; via: string; elicit?: { action: ElicitAction; content?: Record<string, unknown> } }) => Promise<unknown>
   ownerApprovals: (did: string) => Promise<PendingApproval[]>
+  /** Invites to groups waiting for the owner's agents (src/groups-service.ts). */
+  invites?: (did: string) => Promise<InviteCard[]>
 }
 
 export function inboxRoutes(ctx: PageCtx, deps: InboxDeps): Route[] {
   const { reads, log, signedInPage, readText, writePage, seeOther, issueNotice, takeNotice } = ctx
-  const { store, answerApproval, ownerApprovals } = deps
+  const { store, answerApproval, ownerApprovals, invites } = deps
 
   async function inboxRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = signedInPage(req, res, ip, true)
@@ -94,11 +97,11 @@ export function inboxRoutes(ctx: PageCtx, deps: InboxDeps): Route[] {
       }
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the buttons on the page.</p>'))
-    const items = await ownerApprovals(who.did)
+    const [items, waitingInvites] = await Promise.all([ownerApprovals(who.did), invites ? invites(who.did).catch(() => []) : Promise.resolve([])])
     const consume = req.method === 'GET'
     const done = takeNotice(who.did, '/inbox', 'done', url.searchParams.get('done'), consume)
     const error = takeNotice(who.did, '/inbox', 'error', url.searchParams.get('error'), consume)
-    return writePage(req, res, inboxPage({ items, now: Date.now(), notice: error ? { text: error, error: true } : done ? { text: done } : undefined }))
+    return writePage(req, res, inboxPage({ items, invites: waitingInvites, now: Date.now(), notice: error ? { text: error, error: true } : done ? { text: done } : undefined }))
   }
 
   return [

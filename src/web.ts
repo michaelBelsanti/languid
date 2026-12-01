@@ -12,6 +12,7 @@ import { publishedClientRelease, renderClientInstaller } from './client-release.
 import { diffLines, diffWordsWithSpace } from 'diff'
 import { checkPrice } from './auto-approve.ts'
 import { DEFAULT_SERVICE } from './state.ts'
+import { groupsEnabled } from './groups.ts'
 import { RISK_DOCS, RISK_LINES, RISK_TITLE } from './computer-risk.ts'
 import { CONNECTION_SHOWN, CONNECTIONS, type Connection, HOUSE_LABEL, makerOf, RECENT_SHOWN } from './model-groups.ts'
 import { errorHead } from './tool-failures.ts'
@@ -1660,6 +1661,8 @@ export const NAV_JS_HREF = `/nav.js?v=${crypto.createHash('sha256').update(NAV_J
 /** Languid's icons: a 24px grid and the mark's round line (see the Foot and shell design). */
 const ICON_NAV = (body: string) =>
   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`
+/** Two people: a group (Atmosphere groups the agent is in). */
+export const ICON_GROUP = ICON_NAV('<circle cx="9" cy="9" r="3"/><circle cx="16.5" cy="10" r="2.3"/><path d="M3.5 19c.6-3 2.8-4.5 5.5-4.5s4.9 1.5 5.5 4.5M15 14.6c2.6-.2 4.6 1.2 5.2 4"/>')
 /** The asking icon: a question mark that starts as a curl of shell. The alert for anything waiting on its owner. */
 export const ICON_NEEDS_YOU = ICON_NAV('<path d="M12.2 9.3c-.7 0-1-.9-.4-1.3.9-.6 2.3-.1 2.4 1.1.1 1.6-1.6 2-3.1 1.6C9.4 10.2 8.6 8.3 9.4 6.6 10.3 4.9 12.5 4.3 14.4 5 16.6 5.8 17.4 8.4 16.3 10.4c-.8 1.4-2.3 1.9-3.4 2.7-.6.5-.8 1.1-.8 1.9"/><circle cx="12.1" cy="18.6" r=".9" fill="currentColor" stroke="none"/>')
 /**
@@ -1884,7 +1887,7 @@ export function agentTabOf(path: string, agent: string): AgentTab | undefined {
  * and at the foot what covers every agent: Notifications, Send feedback, Settings and who's signed in. The current agent is
  * the one whose page this is, or the last one opened (agent), or the first.
  */
-export function appNav(v: { handle: string; agents: { name: string; displayName?: string; handle: string; state?: AgentState }[]; path: string; agent?: string; admin?: boolean; nest?: string; creditUsd?: number; accounts?: { did: string; handle: string }[]; inbox?: number; notices?: number; news?: boolean; machines?: number }): string {
+export function appNav(v: { handle: string; agents: { name: string; displayName?: string; handle: string; state?: AgentState }[]; path: string; agent?: string; admin?: boolean; nest?: string; creditUsd?: number; accounts?: { did: string; handle: string }[]; inbox?: number; notices?: number; news?: boolean; machines?: number; groups?: { label: string; href: string; waiting?: number }[] }): string {
   const current = (href: string, exact = false) => (exact ? v.path === href : v.path === href || v.path.startsWith(href + '/')) ? ' aria-current="page"' : ''
   const waiting = v.inbox ?? 0
   const item = (href: string, icon: string, label: string, exact = false) => `<a class="item" href="${esc(href)}"${current(href, exact)}>${icon}${esc(label)}</a>`
@@ -1921,6 +1924,8 @@ export function appNav(v: { handle: string; agents: { name: string; displayName?
     // Home lists what needs their decision (the Inbox has the full list), so its row carries that count.
     item('/', NAV_HOME, 'Home', true).replace('"/">', v.path === '/inbox' ? '"/" aria-current="page">' : '"/">').replace('</a>', waiting ? `<span class="state count" title="${waiting} waiting on you">${ICON_NEEDS_YOU}${waiting}</span></a>` : '</a>') +
     machines +
+    // The groups the agent is in: each opens its threads there, with how many wait on someone.
+    (v.groups ?? []).map((g) => `<a class="item" href="${esc(g.href)}"${current(g.href)}>${ICON_GROUP}${esc(g.label)}${g.waiting ? `<span class="state count" title="${g.waiting} waiting on someone">${ICON_NEEDS_YOU}${g.waiting}</span>` : ''}</a>`).join('') +
     (cur ? `<div class="nest" id="nav-nest">${newRow}</div>` + (threads.includes('<li') ? `<h2>Threads</h2>` : '') + `<div class="nest">${threads}</div>` : '') +
     // At the foot, what covers every agent: messages from Languid, feedback, Settings and who's signed in.
     `<div class="nav-foot">` +
@@ -1941,7 +1946,7 @@ function settingsGroups(o: { admin?: boolean; news?: boolean }): [string, Settin
   const l = (href: string, label: string, more: Partial<SettingsLink> = {}): SettingsLink => ({ href, label, ...more })
   return [
     ['Account', [l('/profile', 'About you'), l('/settings/notifications', 'Notifications')]],
-    ['Connections', [l('/settings/models', 'Models'), l('/computers', 'Computers'), l('/discord', 'Discord'), l('/telegram', 'Telegram'), l('/settings/apps', 'Apps'), l('/settings/api-keys', 'API keys'), l('/analytics', 'Product analytics')]],
+    ['Connections', [...(groupsEnabled().on ? [l('/settings/groups', 'Groups')] : []), l('/settings/models', 'Models'), l('/computers', 'Computers'), l('/discord', 'Discord'), l('/telegram', 'Telegram'), l('/settings/apps', 'Apps'), l('/settings/api-keys', 'API keys'), l('/analytics', 'Product analytics')]],
     ['Money', [l('/usage', 'Usage'), l('/billing', 'Billing')]],
     ['Languid', [l('/whats-new', 'What’s new', { extra: o.news ? '<span class="dot" title="Something new since you last looked"></span>' : '' }), l('/docs', 'Docs', { ext: true }), ...(o.admin ? [l('/admin', 'Admin')] : [])]],
   ]

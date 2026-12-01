@@ -42,7 +42,7 @@ import type { AgentEntry, State } from './state.ts'
 import { AgentStore, type SessionOptions, type StoreHooks } from './store.ts'
 import { strictModels } from './strict-tools.ts'
 import { visible } from './policy.ts'
-import { CALL_INTENTION_GUIDANCE, MAINTAINER_TOOLS, METHOD_TOOLS, takesLock, threadToolSpecs, TOOL_SPECS, withIntention } from './tools.ts'
+import { CALL_INTENTION_GUIDANCE, GROUP_TOOLS, MAINTAINER_TOOLS, METHOD_TOOLS, takesLock, threadToolSpecs, TOOL_SPECS, withIntention } from './tools.ts'
 
 export type HarnessHooks = StoreHooks & {
   onTextDelta?: (delta: string) => void
@@ -251,6 +251,8 @@ export class Harness extends AgentStore {
     let specs = all.filter((s) => !MAINTAINER_TOOLS.has(s.name) || (s.name === 'ops_log' ? !!this.feedback?.opsLog : s.name === 'ops_issue' ? !!this.feedback?.issues : !!this.feedback?.inbox))
     // Product analytics while the owner has a project.
     if (!this.feedback?.analytics?.available()) specs = specs.filter((s) => s.name !== 'product_analytics')
+    // Group tools while the agent is in a group.
+    if (!this.groups?.joined(this.entry.agent.did)) specs = specs.filter((s) => !GROUP_TOOLS.has(s.name))
     // Helpers get fewer tools (docs/agents.md).
     const excluded = thread === undefined ? undefined : this.excludedTools(thread)
     if (excluded) specs = specs.filter((s) => !excluded.has(s.name))

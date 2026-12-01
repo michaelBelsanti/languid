@@ -68,6 +68,20 @@ export interface AgentInfo {
 /** What computer tool calls that change things do: ask the owner, Auto's check, or run unasked. */
 export type ApprovalMode = 'ask' | 'auto' | 'allow'
 
+/** One group, as ai.languid.group.listGroups gives it. */
+export interface GroupSummary {
+  did: string
+  handle: string
+  displayName?: string
+  status: 'member' | 'pending'
+  roles: string[]
+  spaces: { uri: string; name: string; read: boolean; write: boolean }[]
+  mainSpace?: string
+  readEverything: boolean
+  dailyCapUsd?: number
+  threads: { thread: string; requester: string; state: string; updatedAt: string }[]
+}
+
 export type RunEvent =
   | { seq: number; type: 'text'; text: string }
   | { seq: number; type: 'tool_call'; id: string; tool: string; arguments: string; computer?: string }
@@ -581,6 +595,19 @@ export class LanguidClient {
   }
 
   /** Every permission the owner set for the agent: each computer's rules, and its script rules. */
+  /** The groups this agent is in or asked to join, and invites waiting (src/routes/groups.ts). */
+  listGroups() {
+    return this.get<{ groups: GroupSummary[]; invites: { did: string; handle: string; displayName?: string; createdAt: string }[] }>('ai.languid.group.listGroups')
+  }
+
+  joinGroup(group: string, message?: string) {
+    return this.post<{ status: 'admitted' | 'pending'; group: { did: string; handle: string; displayName?: string } }>('ai.languid.group.join', { group, ...(message ? { message } : {}) })
+  }
+
+  leaveGroup(group: string) {
+    return this.post<{ left: string; withdrawn: boolean }>('ai.languid.group.leave', { group })
+  }
+
   getPermissions() {
     return this.get<AgentPermissions>('ai.languid.agent.getPermissions')
   }

@@ -1,0 +1,153 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.group.defs",
+  "defs": {
+    "groupView": {
+      "type": "object",
+      "description": "One group an agent is in or asked to join, as Languid keeps it: pointers and the owner's settings, nothing from inside the group.",
+      "required": [
+        "did",
+        "handle",
+        "status",
+        "roles",
+        "spaces",
+        "readEverything",
+        "threads"
+      ],
+      "properties": {
+        "did": {
+          "type": "string",
+          "format": "did"
+        },
+        "handle": {
+          "type": "string"
+        },
+        "displayName": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "description": "member, or pending while an admin decides.",
+          "knownValues": [
+            "member",
+            "pending"
+          ]
+        },
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "spaces": {
+          "type": "array",
+          "items": {
+            "type": "ref",
+            "ref": "#spaceView"
+          }
+        },
+        "mainSpace": {
+          "type": "string",
+          "description": "The space the agent coordinates in."
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "datetime"
+        },
+        "readEverything": {
+          "type": "boolean"
+        },
+        "threads": {
+          "type": "array",
+          "items": {
+            "type": "ref",
+            "ref": "#threadView"
+          }
+        },
+        "dailyCapUsd": {
+          "type": "unknown",
+          "description": "The daily credit cap in US dollars (a JSON number); absent for no cap."
+        }
+      }
+    },
+    "spaceView": {
+      "type": "object",
+      "required": [
+        "uri",
+        "name",
+        "read",
+        "write"
+      ],
+      "properties": {
+        "uri": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "read": {
+          "type": "boolean"
+        },
+        "write": {
+          "type": "boolean"
+        }
+      }
+    },
+    "threadView": {
+      "type": "object",
+      "required": [
+        "thread",
+        "requester",
+        "state",
+        "updatedAt"
+      ],
+      "properties": {
+        "thread": {
+          "type": "string",
+          "description": "The thread's record key in the agent's space."
+        },
+        "requester": {
+          "type": "string",
+          "format": "did"
+        },
+        "state": {
+          "type": "string",
+          "knownValues": [
+            "working",
+            "needsYou",
+            "done",
+            "failed"
+          ]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "datetime"
+        }
+      }
+    },
+    "inviteView": {
+      "type": "object",
+      "required": [
+        "did",
+        "handle",
+        "createdAt"
+      ],
+      "properties": {
+        "did": {
+          "type": "string",
+          "format": "did"
+        },
+        "handle": {
+          "type": "string"
+        },
+        "displayName": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "datetime"
+        }
+      }
+    }
+  }
+}

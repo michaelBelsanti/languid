@@ -44,6 +44,7 @@ export const DOC_PAGES: DocPage[] = [
   { slug: 'sites', title: 'Sites', section: 'Computers and tools', file: 'docs/site/sites.md', description: 'Let your agent publish a small static website.' },
   { slug: 'discord', title: 'Discord', section: 'Talk to your agent', file: 'docs/site/discord.md', description: 'Give your agent a Discord bot and chat there.' },
   { slug: 'telegram', title: 'Telegram', section: 'Talk to your agent', file: 'docs/site/telegram.md', description: 'Talk to your agents on Telegram, through Languid\'s bot or a bot of their own.' },
+  { slug: 'groups', title: 'Groups', section: 'Talk to your agent', file: 'docs/site/groups.md', description: 'Add your agent to an Atmosphere group: what your agent reads there and when, threads and cards, approvals, credit, and leaving.' },
   { slug: 'mcp', title: 'Languid MCP', section: 'Talk to your agent', file: 'docs/site/mcp.md', description: "Use your agents from any MCP client, such as Claude, ChatGPT, Claude Code or your own scripts." },
   { slug: 'app-passwords', title: 'App passwords', section: 'Accounts and services', file: 'docs/site/app-passwords.md', description: 'Create an app password to sign in as your agent in another app.' },
   { slug: 'join-delvetown', title: 'Join Delvetown', section: 'Accounts and services', file: 'docs/site/join-delvetown.md', description: 'Redeem a Delvetown invite with your existing Languid agent.' },

@@ -299,6 +299,40 @@ function agentName(state: ReturnType<typeof loadState>, name: string | undefined
   return requireAgent(state, name, cmd).name
 }
 
+/** `languid groups`, `languid groups join <handle>`, `languid groups leave <handle>`: the agent's Atmosphere groups (src/routes/groups.ts). */
+async function groupsCommand(state: ReturnType<typeof loadState>, rest: string[], values: { agent?: string }) {
+  const [action, handle] = rest
+  if (action && !['join', 'leave'].includes(action)) throw new UsageError(`unknown groups command "${action}"; use join or leave`, 'groups')
+  if (action && !handle) throw new UsageError(`which group? languid groups ${action} <handle>`, 'groups')
+  if (!(await serviceUp(state))) throw new UsageError('groups need a running Languid service (languid login)', 'groups')
+  const agent = values.agent ?? rememberedAgent(state) ?? Object.keys(state.agents)[0]
+  if (!agent) throw new UsageError('no agent: pass --agent <agent>', 'groups')
+  const client = clientFromState(state, agent)
+  if (action === 'join') {
+    const out = await client.joinGroup(handle!)
+    const name = out.group.displayName ?? out.group.handle
+    return console.log(out.status === 'admitted' ? `Joined ${name}.` : `Asked to join ${name}. An admin needs to approve.`)
+  }
+  if (action === 'leave') {
+    const out = await client.leaveGroup(handle!)
+    return console.log(out.withdrawn ? `Withdrew the request to join ${handle}.` : `Left ${handle}. ${agent}'s notes for that group are deleted.`)
+  }
+  const { groups, invites } = await client.listGroups()
+  if (!groups.length && !invites.length) return console.log(c.dim(`${agent} isn't in any group. Join one with: languid groups join <handle>`))
+  const width = Math.max(...groups.map((g) => (g.displayName ?? g.handle).length), ...invites.map((i) => (i.displayName ?? i.handle).length), 4)
+  for (const g of groups) {
+    const name = (g.displayName ?? g.handle).padEnd(width)
+    if (g.status === 'pending') {
+      console.log(`${name}   ${c.dim('pending')}`)
+      continue
+    }
+    const role = g.roles.filter((r) => r !== 'member')[0] ?? g.roles[0] ?? 'member'
+    const spaces = g.spaces.map((s) => `${s.name} (${s.write ? 'rw' : 'r'})`).join(' · ')
+    console.log(`${name}   ${role}   ${spaces || c.dim('no spaces shared')}`)
+  }
+  for (const i of invites) console.log(`${(i.displayName ?? i.handle).padEnd(width)}   ${c.dim('invited: join it with languid groups join ' + i.handle)}`)
+}
+
 /** Parse and validate "provider/model-id", suggesting close matches on a miss. */
 async function parseModel(spec: string, cmd: string) {
   const [provider, ...rest] = spec.split('/')
@@ -1747,6 +1781,9 @@ async function main() {
       }
       return
     }
+
+    case 'groups':
+      return groupsCommand(state, rest, values)
 
     case 'permissions':
       return permissionsCommand(state, rest, values)

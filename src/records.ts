@@ -59,6 +59,8 @@ export const NSID = {
   telemetryFeedbackReply: 'ai.languid.telemetry.feedbackReply',
   /** The agent's MCP servers and tool modes (src/mcp-config.ts), rkey "self". Only the service writes it, signed. */
   mcpServers: 'ai.languid.mcp.servers',
+  /** The owner's settings for one group the agent is in (src/groups-service.ts), rkey: the group's DID. */
+  groupSettings: 'ai.languid.group.settings',
 } as const
 
 /**

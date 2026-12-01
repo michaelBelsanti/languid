@@ -1,0 +1,38 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.group.decline",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Turn down a group's invite to the agent. Owner only.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "agent",
+            "group"
+          ],
+          "properties": {
+            "agent": {
+              "type": "string",
+              "description": "The agent's name."
+            },
+            "group": {
+              "type": "string",
+              "description": "The group: its handle or DID."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "InviteNotFound"
+        },
+        {
+          "name": "GroupsOff"
+        }
+      ]
+    }
+  }
+}

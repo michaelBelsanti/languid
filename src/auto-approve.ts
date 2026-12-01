@@ -86,6 +86,8 @@ const BASH_RULES: [string, RegExp][] = [
 /** Why a call always goes to the owner, or undefined when the classifier may decide it. */
 export function hardRule(tool: string, argumentsJson: string): string | undefined {
   if (tool === 'feedback_share') return 'sharing'
+  // A post into a group sends a message to people: the owner's call (src/groups-service.ts).
+  if (tool === 'group_post' || tool === 'group_ask') return 'send'
   // An MCP server's tool acts as the owner somewhere else: only the owner says yes (src/mcp-host.ts).
   if (isMcpName(tool)) return 'mcp'
   // An xrpc script's record write (a post, a delete, a record in someone's app): always the owner's call.

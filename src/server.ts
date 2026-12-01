@@ -23,7 +23,7 @@ import { getSupportedThinkingLevels, type AssistantMessage, type Model, type Mod
 import { DEFAULT_REASONING, Harness, type MachineRun } from './harness.ts'
 import { IDLE_LIMITS, idleCompactionDue, idleSettings } from './compaction.ts'
 import { APP_PASSWORD_NAME_HELP, APP_PASSWORD_NSIDS, APP_PASSWORD_OPERATIONS, appPasswordName, manageAppPasswords, type AppPasswordOperation } from './app-passwords.ts'
-import { adoptOpsAgent, agentSession, checkHandle, createAccount, createAgent, createSelfAgent, DELETE_GRACE_DAYS, deactivateAgent, deleteAccount, handleDomain, installationAuthority, isOpsAgent, knownAccounts, moveHandle, normalizeAgentName, OPS_AGENT, OPS_AGENT_KEPT, opsAuthority, purgeDeletedAgents, resolveHandle, selfAgentName, setSelfAgentSessions } from './manager.ts'
+import { adoptOpsAgent, agentSession, checkHandle, createAccount, createAgent, createSelfAgent, DELETE_GRACE_DAYS, deactivateAgent, deleteAccount, ensureBotLabel, handleDomain, installationAuthority, isOpsAgent, knownAccounts, moveHandle, normalizeAgentName, OPS_AGENT, OPS_AGENT_KEPT, opsAuthority, purgeDeletedAgents, resolveHandle, selfAgentName, setSelfAgentSessions } from './manager.ts'
 import { casePage, evalsPage, type EvalRunRow } from './eval-page.ts'
 import type { ToolStreamEvent } from './tool-stream.ts'
 import type { Actor } from './atproto/space.ts'
@@ -103,6 +103,8 @@ import { ago, aboutYouPage, setHandleExample, accountPage, FIRST_TASK_MAX, first
 import { budgetLeft, budgetRefusal, BudgetError, managedPrice, onLanguidKeys, MAX_INVITE_USES, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, installDefaultModel, houseModels, findOwnerDid, findOwnerInvite, HANDLE_LABEL, inviteRef, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { chatAdmissionKey, chatProof, chatProofSecret, validChatProof } from './chat-proof.ts'
+import { createGroups } from './groups-service.ts'
+import { GroupIndex, groupsEnabled } from './groups.ts'
 import { AgentStore, needsApproval, transcriptKey, type AgentLink, type RunningWork, type Sender, type SessionOptions, type ScriptApproval } from './store.ts'
 import {
   ACCESS_TTL_MS,
@@ -133,7 +135,7 @@ import {
   str,
   type McpTool,
 } from './mcp.ts'
-import { asksForMethods, specByName, takesLock, withoutIntention } from './tools.ts'
+import { asksForMethods, GROUP_POSTS, specByName, takesLock, withoutIntention } from './tools.ts'
 import { DESKTOP_TOOLS } from './desktop.ts'
 import { FULL_LIST_MS, listWakeupInputs, nextSweepAt, pendingWakeups, performWakeup, reconcileWakeups, ref, type OpLog, type RecordWatch } from './wakeups.ts'
 import { issueAction } from './ops-issues.ts'
@@ -164,6 +166,8 @@ import { adminOpsRoutes } from './routes/admin-ops.ts'
 import { adminControlRoutes } from './routes/admin-control.ts'
 import { usageRoutes } from './routes/usage.ts'
 import { inboxRoutes } from './routes/inbox.ts'
+import { groupMethods, groupNotice, groupRoutes } from './routes/groups.ts'
+import { threadsPath, type InviteCard } from './groups-page.ts'
 import { feedbackRoutes } from './routes/feedback.ts'
 import { notificationsRoutes } from './routes/notifications.ts'
 import { notifyRoutes } from './routes/notify.ts'
@@ -486,6 +490,26 @@ export function createService(opts: ServeOptions) {
   const reads = stateReader(peekState)
   const recoverySecret = chatProofSecret(opts.token)
   const log = opts.log ?? (() => {})
+  /** Agents whose bot self-label was checked this process. */
+  const botLabelled = new Set<string>()
+  /** Agents in Atmosphere groups (src/groups-service.ts): off unless LANGUID_GROUPS=1 on a Spaces beta PDS (groupsEnabled). */
+  const groups = createGroups({
+    index: new GroupIndex(),
+    secret: recoverySecret,
+    localPds: () => reads.view().pds,
+    origin: () => process.env.LANGUID_GROUPS_NOTIFY_URL || opts.url,
+    log: (line) => log(line),
+    agentByDid: (did) => {
+      const a = Object.values(reads.view().agents).find((x) => x.agent.did === did)
+      return a ? { name: a.name, owner: a.owner ?? reads.installOwner() ?? '', did: a.agent.did, handle: a.agent.handle } : undefined
+    },
+    store: (agent) => store(agent, null),
+    session: async (agent) => (await store(agent, null)).session,
+    withLock: (agent, fn) => withLock(agent, fn),
+    startRun: (owner, input, approval) => startRun({ did: owner, via: 'token' }, { ...input, via: 'group' }, approval),
+    startTask: (agent, from, args) => startTask(agent, from, args),
+    ownerOf: (agent) => reads.agent(agent)?.owner ?? reads.installOwner() ?? '',
+  })
   /** The ops space (src/ops.ts): the service's own log and the sign-up funnel, on the ops account. */
   const opsSpace = new OpsSpace({
     account: () => opsAuthority(readState),
@@ -913,6 +937,8 @@ export function createService(opts: ServeOptions) {
     if (ticking) return ticking
     // Parked MCP tasks are polled beside the sweep, never holding it up.
     void mcpTaskWatch.tick()
+    // Notice registrations for groups' spaces and agents' inboxes run out: renew the ones that are about to (no reads from any group).
+    if (groupsEnabled().on) void groups.renew().catch((e: unknown) => log(`groups: renewing failed: ${e instanceof Error ? e.message : e}`))
     ticking = (async () => {
       if (Date.now() - lastPurge > 3600000) {
         lastPurge = Date.now()
@@ -1310,6 +1336,12 @@ export function createService(opts: ServeOptions) {
           fetch: (_agent, url, maxChars, signal) => fetchFor(url, maxChars, signal),
         }
         st.notifyHost = { send: (agent, title, text) => notifyOwner(agent, title, text) }
+        // Every agent account carries the bot self-label (once a process, in the background); a self agent's profile is its owner's.
+        if (!entry.self && !botLabelled.has(entry.agent.did)) {
+          botLabelled.add(entry.agent.did)
+          void ensureBotLabel(st.session).then((wrote) => wrote && log(`${entry.name}: added the bot label to the profile`), (e: unknown) => log(`${entry.name}: bot label not added: ${e instanceof Error ? e.message : e}`))
+        }
+        if (groupsEnabled().on) st.groups = { joined: (did) => groups.joined(did), run: (tool, h, thread, call, params) => groups.run(tool, h as Harness, thread, call, params) }
         st.mcp = new AgentMcp({
           owner: entry.owner ?? installOwner(state),
           agentDid: entry.agent.did,
@@ -2064,6 +2096,8 @@ export function createService(opts: ServeOptions) {
         if (call.tool === 'feedback_share') return approval === 'ask' || approval === 'auto' ? owner(ask(call, signal)) : 'only your owner can agree to share, and this run cannot prompt for approval; they can share from your settings page'
         // An MCP tool that asks (its mode decided before this, in the store): Auto never approves it.
         if (h.mcp?.has(call.tool)) return approval === 'allow' ? decided('mode', true) : approval === 'deny' ? decided('mode', NO_ONE_ASKED) : owner(ask(call, signal))
+        // A post into a group the thread doesn't work for is out of its scope: only the owner says yes, whatever the mode.
+        if (GROUP_POSTS.has(call.tool) && !groups.inScope(h.entry.agent.did, th, call.argumentsJson)) return approval === 'deny' ? decided('mode', NO_ONE_ASKED) : owner(ask(call, signal))
         const rule = h.decideCall(call)
         if (rule.effect === 'deny') return decided('rule', `not allowed: ${rule.reason} (the owner's rules)`)
         // The owner's standing allow rules are for their own chats: a run an app or an MCP client
@@ -2408,6 +2442,8 @@ export function createService(opts: ServeOptions) {
       expiresAt: new Date(expires).toISOString(),
       createdAt: now(),
     }
+    // A group task waiting on its owner: its card in the group says so (src/groups-service.ts).
+    void groups.threadWaiting(h.entry.name, h.entry.agent.did, rec.value.thread)
     return h.writeApprovalRequest(value, attest)
   }
 
@@ -4061,6 +4097,13 @@ export function createService(opts: ServeOptions) {
   }
   // Start a ChatGPT or Grok sign-in: the answer carries the device code once the provider sends it.
   // Poll ai.languid.connection.list until it says connected, expired or error.
+  // Groups (src/routes/groups.ts): ai.languid.group.{listGroups, getGroup, join, leave, decline, update}.
+  {
+    const g = groupMethods({ groups, ownAgent, agentDid: (agent) => reads.agent(agent)!.agent.did, store: (agent) => store(agent, null) })
+    Object.assign(queries, g.queries)
+    Object.assign(procedures, g.procedures)
+  }
+
   procedures['ai.languid.connection.start'] = async (input, caller) => {
     const id = connectionId(input?.provider)
     if (id !== 'chatgpt' && id !== 'grok') throw invalid(`${id} connects with an API key; use ai.languid.connection.setKey`)
@@ -5068,7 +5111,14 @@ export function createService(opts: ServeOptions) {
           const setup = !setupDone(state, who.did, names)
           nav = settingsSidebar({ handle: who.handle, path, admin, news, setup, creditUsd, accounts })
           body = body.replace(SETTINGS_NAV, () => settingsNav(path, { admin, news, setup }))
-        } else nav = appNav({ handle: who.handle, agents, path, agent, admin, nest: sideNest, creditUsd, accounts, inbox, notices, news, machines })
+        } else {
+          // The current agent's groups (src/groups-service.ts), from the pointer index: no reads from any group.
+          const did = agent ? state.agents[agent]?.agent.did : undefined
+          const sideGroups = did && groupsEnabled().on
+            ? groups.index.groups(did).filter((g) => g.status === 'member').map((g) => ({ label: g.displayName ?? g.handle, href: threadsPath(state.agents[agent!].agent.handle, g.group), waiting: (g.cards ?? []).filter((c) => c.state === 'needsYou').length }))
+            : []
+          nav = appNav({ handle: who.handle, agents, path, agent, admin, nest: sideNest, creditUsd, accounts, inbox, notices, news, machines, groups: sideGroups })
+        }
         // An agent's page gets its head: name, handle, computers and the tab rail.
         const head = /<!--languid:agent-head:([a-z]+)-->/.exec(body)
         if (head && here && names.includes(here)) {
@@ -5696,6 +5746,25 @@ export function createService(opts: ServeOptions) {
   }
 
   /** The calls an owner's agents wait on their yes for, newest first: the Inbox, and the top of Home. */
+  /** The signed-in owner's agents, as the Groups pages list them. */
+  function groupAgentsOf(owner: string) {
+    const state = reads.view()
+    return agentsOf(state, owner).map((name) => ({ name, did: state.agents[name].agent.did, handle: state.agents[name].agent.handle, ...(displayNameOf(state.agents[name]) ? { displayName: displayNameOf(state.agents[name]) } : {}) }))
+  }
+
+  /** Invites waiting for the owner's agents, for the Inbox: pointers from the index, the message and what the role offers read from the group's host. */
+  async function ownerInvites(owner: string): Promise<InviteCard[]> {
+    if (!groupsEnabled().on) return []
+    const out: InviteCard[] = []
+    for (const agent of groupAgentsOf(owner)) {
+      for (const inv of Object.values(groups.index.of(agent.did).invites)) {
+        const [message, view] = await Promise.all([groups.inviteMessage(agent.name, inv.group).catch(() => undefined), groups.preview(agent.name, inv.group).catch(() => undefined)])
+        out.push({ agent, group: inv.group, handle: inv.handle, ...(inv.displayName ? { displayName: inv.displayName } : {}), ...(message ? { message } : {}), ...(view ? { roles: view.roles, spaces: view.spaces } : {}), createdAt: inv.createdAt })
+      }
+    }
+    return out
+  }
+
   async function ownerApprovals(did: string): Promise<PendingApproval[]> {
     const state = reads.view()
     const items: PendingApproval[] = []
@@ -9129,6 +9198,7 @@ export function createService(opts: ServeOptions) {
         `Task ${child.rkey} started. It works on its own, in a thread of its own. When it ends, its result wakes this thread as a new message, however long that takes. ` +
         `Carry on with other work, or end your turn if there is nothing else to do now.\n\nTask thread: ${child.rkey}`,
       isError: false,
+      thread: child.rkey,
     }
   }
 
@@ -9211,6 +9281,7 @@ export function createService(opts: ServeOptions) {
             ? `Task ${child} ("${title}") failed: ${r.error ?? 'unknown error'}.${reply ? ' This is what it said so far.' : ''}`
             : `Task ${child} ("${title}") finished.${reply ? ' Its reply:' : ' It ended without a reply.'}`
       const text = [head, reply, `Task thread: ${child}`].filter(Boolean).join('\n\n')
+      void groups.taskEnded(agent, child, !!failure || !!r?.stopped || r?.status === 'error')
       const from = { did: h.entry.agent.did, via: 'task' }
       const end = limiter ? await limiter.waitStream(t.owner, wakeupAbort.signal) : () => {}
       if (!end) return
@@ -9813,7 +9884,8 @@ export function createService(opts: ServeOptions) {
     ...telegramRoutes(pageCtx, telegram),
     ...notifyRoutes(pageCtx, { pendingNotices, discord, telegram, channelDeps, serviceOrigin, agentsOf, accountMail: accountMailDeps }),
     ...notificationsRoutes(pageCtx, { opsMessages }),
-    ...inboxRoutes(pageCtx, { store, answerApproval, ownerApprovals }),
+    ...inboxRoutes(pageCtx, { store, answerApproval, ownerApprovals, invites: ownerInvites }),
+    ...groupRoutes(pageCtx, { groups, agentsOf: groupAgentsOf, store: (agent) => store(agent, null) }),
     ...usageRoutes(pageCtx, {
       agentsOf,
       runs: async (agent, did) => {
@@ -10325,6 +10397,13 @@ export function createService(opts: ServeOptions) {
       return writePage(req, res, notFoundPage(url.pathname))
     }
     const nsid = url.pathname.startsWith('/xrpc/') ? url.pathname.slice(6) : ''
+    // Group hosts and PDSes tell Languid of changes to spaces an agent registered for: no session, the registered token instead.
+    if ((nsid === 'com.atproto.space.notifySpaceUpdate' || nsid === 'com.atproto.space.confirmRegistration') && req.method === 'POST') {
+      const retry = limit('pages', ip)
+      if (retry) return tooMany(res, retry)
+      const out = await groupNotice(groups, nsid, await readJson(req, 64 * 1024))
+      return send(out.status, out.body)
+    }
     let caller = authenticate(req.headers.authorization, req)
     // An app calling through the owner's PDS: a service token for one method (service-auth.ts).
     const bearer = (req.headers.authorization ?? '').match(/^Bearer (\S+)$/)?.[1]

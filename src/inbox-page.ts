@@ -5,6 +5,7 @@
 
 import { CHANGE_CARD_CSS, changeEvidenceHtml } from './change-card.ts'
 import { dots, DOTS_CSS } from './ui-kit.ts'
+import { inviteCards, type InviteCard } from './groups-page.ts'
 import { formFields, formHtml } from './mcp-elicit.ts'
 import { agentBase, argsHtml, callIntention, esc, ICON_NEEDS_YOU, lowerFirst, mcpSub, page, type Page } from './web.ts'
 
@@ -178,14 +179,16 @@ export function messageBody(text: string): string {
     .join('')
 }
 
-export function inboxPage(v: { items: PendingApproval[]; now: number; notice?: Notice }): Page {
+export function inboxPage(v: { items: PendingApproval[]; invites?: InviteCard[]; now: number; notice?: Notice }): Page {
+  const invites = v.invites ?? []
   return page(
     200,
     'Inbox · Languid',
     `<h1>Inbox</h1>` +
       `<p class="lede">Allow or deny what your agents ask to do, and answer what their tools ask you.</p>` +
       (v.notice ? `<p class="notice${v.notice.error ? ' error' : ''}" role="${v.notice.error ? 'alert' : 'status'}">${esc(v.notice.text)}</p>` : '') +
-      (v.items.length ? approvalsList(v.items, { action: '/inbox', now: v.now }) : '<p class="muted">Nothing is waiting on you.</p>'),
+      inviteCards(invites, { now: v.now }) +
+      (v.items.length ? approvalsList(v.items, { action: '/inbox', now: v.now }) : invites.length ? '' : '<p class="muted">Nothing is waiting on you.</p>'),
     { path: '/inbox', app: true },
   )
 }

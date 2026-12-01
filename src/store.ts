@@ -73,7 +73,7 @@ import type { McpProvider } from './mcp-host.ts'
 import { askInsteadOfAllow, DEFAULT_POLICY, parsePolicy, withBuiltins, type Policy } from './policy.ts'
 import { agentShellProblem, decideCall, emptyRules, NO_RULES, type CallDecision, type ComputerRules } from './permissions.ts'
 import { withCanonicalModel } from './model-aliases.ts'
-import { DESKTOP_INTRO, HELPER_EXCLUDED, intentionProblem, METHOD_TOOLS, piTools, PROMPT_MIGRATIONS, specByName, takesLock, withoutIntention } from './tools.ts'
+import { DESKTOP_INTRO, GROUP_POSTS, HELPER_EXCLUDED, intentionProblem, METHOD_TOOLS, piTools, PROMPT_MIGRATIONS, specByName, takesLock, withoutIntention } from './tools.ts'
 
 /** How send_message reaches people outside the thread's own client (the Discord bots). */
 export interface WebHost {
@@ -99,6 +99,12 @@ export interface Messenger {
   destinations(agent: string): Promise<string>
   /** Whether the agent has a Discord bot, and whether `thread` talks on Discord (its plain text isn't shown there). */
   reach?(agent: string, thread: string): { bot: boolean; discordThread: boolean }
+}
+
+/** Groups the agent is in (src/groups-service.ts): whether it's in any, and its group tools. */
+export interface GroupsHost {
+  joined(agentDid: string): boolean
+  run(tool: string, store: AgentStore, thread: string, callId: string, params: Record<string, unknown>): Promise<ToolOutcome>
 }
 
 /** The agent's feedback, and sharing it once the owner agrees (src/telemetry.ts). */
@@ -163,6 +169,8 @@ type Rec<T> = SpaceRecord<T>
 export function needsApproval(toolName: string): boolean {
   // Sharing error reports and feedback is the owner's choice: always asked, never a standing rule.
   if (toolName === 'feedback_share') return true
+  // A post into a group is sending: asked unless the agent runs on Allow all (src/groups-service.ts).
+  if (GROUP_POSTS.has(toolName)) return true
   const spec = specByName.get(toolName)
   return spec?.executor === 'computer' && !spec.readOnly
 }
@@ -445,6 +453,7 @@ export class AgentStore {
   webHost?: WebHost
   /** Notifications to the owner's channels (src/notify.ts). Absent outside the service. */
   notifyHost?: NotifyHost
+  groups?: GroupsHost
   /** The agent's MCP tools (src/mcp-host.ts). Set by the service; absent elsewhere. */
   mcp?: McpProvider
   /** MCP calls the owner approved, by tool call id, until they run. */
@@ -1845,6 +1854,11 @@ export class AgentStore {
       if (thread && this.excludedTools(thread)?.has(name)) return { text: `${name} isn't available in this thread.`, isError: true }
     }
     if (name === 'task') return this.runTask(toolCallId, params)
+    if (name.startsWith('group_')) {
+      const thread = this.callsById.get(toolCallId)?.value.thread
+      if (!this.groups || !thread) return { text: 'Groups are off on this service.', isError: true }
+      return this.groups.run(name, this, thread, toolCallId, params ?? {})
+    }
     if (name === 'dismiss') return { text: 'dismissed: no answer will be sent', isError: false }
     if (name === 'wait_for_owner') {
       const thread = this.callsById.get(toolCallId)?.value.thread

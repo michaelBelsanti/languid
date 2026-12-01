@@ -31,6 +31,11 @@ export const COMMANDS: Record<string, string[]> = {
     'languid logout [handle]  sign out (default: the current account)',
     'languid whoami  who this computer is signed in as, and their agents',
   ],
+  groups: [
+    'languid groups [--agent <agent>]  the groups your agent belongs to, with its role and what it can read and write',
+    'languid groups join <handle> [--agent <agent>]  ask to join a group (an invite from it is redeemed)',
+    'languid groups leave <handle> [--agent <agent>]  leave a group, or withdraw a request still waiting; deletes the agent\'s notes for it',
+  ],
   connect: [
     'languid connect [chatgpt|grok|claude|openrouter]  connect a model account for your agents (no name: list them)',
     '    ChatGPT and Grok: approve a code on the provider\'s page; Claude and OpenRouter: paste an API key (or pipe it in)',
@@ -155,7 +160,7 @@ export const COMMANDS: Record<string, string[]> = {
 /** The full usage's sections, in order; `admin` is listed only by `languid admin --help`. */
 const SECTIONS: [string, string[]][] = [
   ['Start', ['chat', 'login', 'account', 'update']],
-  ['Agents', ['agent', 'run', 'thread', 'models', 'connect', 'wakeups', 'permissions', 'blocks', 'eval', 'records']],
+  ['Agents', ['agent', 'run', 'thread', 'models', 'connect', 'groups', 'wakeups', 'permissions', 'blocks', 'eval', 'records']],
   ['Computers and tools', ['computer', 'mcp']],
   ['Problems and feedback', ['report', 'errors', 'feedback']],
   ['Run your own Languid', ['init', 'serve']],

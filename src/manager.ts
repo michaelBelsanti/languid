@@ -473,6 +473,8 @@ export async function createAgent(
       body: { repo: s.did, collection, rkey, record: { $type: collection, ...record } },
     })
   await putPublic(agentSession, NSID.agentOwner, 'self', { owner: owner.did, space, createdAt: t })
+  // Agents say they're bots, so apps (and group apps) can mark them.
+  await ensureBotLabel(agentSession).catch(() => undefined)
   // The owner's half of the link goes in the owner's public repo. Only the installation owner's:
   // a signed-in owner grants nothing on their repo.
   if (local) {
@@ -498,6 +500,28 @@ export async function createAgent(
   ]
   for (let i = 0; i < writes.length; i += 100) await repo.applyWrites(writes.slice(i, i + 100))
   return entry
+}
+
+/**
+ * The `bot` self-label on an agent account's profile (com.atproto.label.defs#selfLabels), keeping the
+ * rest of the profile. Apps read it to show the account is an agent. Never for a self agent: that
+ * profile is its owner's own. Returns whether it wrote.
+ */
+export async function ensureBotLabel(session: AgentSession): Promise<boolean> {
+  const where = { repo: session.did, collection: 'app.bsky.actor.profile', rkey: 'self' }
+  const old = await session
+    .call<{ value?: Record<string, unknown> }>('com.atproto.repo.getRecord', { params: where })
+    .then((r) => r.value ?? {})
+    .catch((e) => {
+      if (e instanceof XrpcError && (e.error === 'RecordNotFound' || e.status === 400)) return {} as Record<string, unknown>
+      throw e
+    })
+  const labels = old.labels as { $type?: string; values?: { val?: unknown }[] } | undefined
+  const values = Array.isArray(labels?.values) ? labels.values : []
+  if (values.some((v) => v?.val === 'bot')) return false
+  const record = { ...old, $type: 'app.bsky.actor.profile', labels: { $type: 'com.atproto.label.defs#selfLabels', values: [...values, { val: 'bot' }] } }
+  await session.call('com.atproto.repo.putRecord', { body: { ...where, record } })
+  return true
 }
 
 /** The ops agent's name: the service's ops account, adopted as an agent of the installation owner. */
