@@ -39,6 +39,17 @@ Decided by Cameron, 2026-11-26 (design: "Analytics on Spaces: design pass" doc):
 - **Public.** `/what-we-collect` renders the registry; linked from About you → Sharing and docs/site/how-it-works.md.
 - **Later**: retention cohorts, per-subject timeline, an agent query tool, user-held mode, deleting one person's events on request.
 
+## Runtime meter (src/meter.ts)
+
+What each agent costs Languid to run, beyond model spend (which `usage.ts` has): per owner, agent and UTC day in `state.json` (`state.meter`), counts only, 90 days kept.
+
+- **Steps**: every model call the service marks with `STEP_OPTION` (chat turns, tasks and Machine runs in harness.ts, schedule wakeups, a client's `model.stream`), counted in `meteredModels`, failed ones too. Not set inside `advance()`, since remote step workers call it on unmetered models. Tokens are split into hosted (Languid's keys) and own key; titles and compaction count tokens only.
+- **Runs** by kind (chat and tasks, wakeups, Machine runs), their wall time, and tool calls by placement (service, the owner's runner, the cloud sandbox), counted when the run record is written.
+- **Sandbox seconds** per owner (not per agent) when a sandbox stops, paid for or not; **transcription seconds** per agent.
+- **Storage**: once a day per agent, after a run, the bytes of its records as JSON and of the blobs they refer to, and whether its space is on Languid's PDS or the owner's own (`pds` on the agent entry). Stubbed threads hold no bodies in memory, so a sample taken while any are stubbed is marked `partial` (a lower bound).
+- **Cost estimate**: on the service host, `languid admin costs --from 2026-11-01 --to 2026-12-01 --service-usd <Fly service + Modal step workers> --pds-usd <Fly PDS> --modal-usd <Modal sandboxes> [--json]`. The service bill is shared by steps, the PDS bill by bytes on Languid's PDS (owners on their own PDS take none), the sandbox bill by sandbox seconds and then among an owner's agents by their sandbox tool calls. Model, search and voice spend stay at provider cost in /usage.
+- **Fair use**: runtime is free within a daily step limit per agent (Cameron, 2026-11-26). `LANGUID_FAIR_USE_STEPS` sets it; unset means no limit. The check is in `meteredModels`, before a step's model call (chat shows the message; `model.stream` answers 429 `FairUseLimit`); the installation owner is exempt. The number is **not decided**.
+
 ## Control room (/admin/control)
 
 Reads only host state, host memory and the ops space, never agent spaces. Panels: Now, Models and cache, Compaction, Runs (last 200 in memory, reset each deploy), Ops events, Health (per minute: loop, locks, slow calls, CPU, steal, heap and RSS). Gap: lasting run stats need a counts-only daily rollup of run records into the ops space.

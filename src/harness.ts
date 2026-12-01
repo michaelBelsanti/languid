@@ -16,6 +16,7 @@ import type { AgentTool, ThinkingLevel } from '@earendil-works/pi-agent-core'
 import { clampThinkingLevel, createInitialSystemMessage, normalizeContext, PI_ATTRIBUTION, validateToolArguments, type AssistantMessage, type Model, type Models, type Tool, type ToolCall, type ToolResultMessage } from '@earendil-works/pi-ai'
 import { MANAGED_MARKUP } from './owners.ts'
 import { REMOTE_OK } from './remote-steps.ts'
+import { STEP_OPTION } from './meter.ts'
 import { advance, directLane, StepError, type Lane } from './step.ts'
 import { errorCause, explainToolError, FailureTally, invalidFields, REPEAT_STOP, REPEAT_WARN, repeatWarning, ToolLoopError, type FailureKind, type ToolFailure, type ToolLoop } from './tool-failures.ts'
 import type { AgentSession } from './atproto/xrpc.ts'
@@ -764,7 +765,8 @@ export class ThreadTurn {
               // A Machine with no tools makes one short reply, as schedules did; one with tools gets room to work.
               ...(m ? { maxTokens: this.tools.length ? MACHINE_MAX_TOKENS : 1024 } : {}),
               signal,
-              options: { identity: { attribution: PI_ATTRIBUTION }, transport: 'auto', [REMOTE_OK]: m ? 'soon' : 'now' },
+              // STEP_OPTION: counted as a step, after the fair-use check (meter.ts).
+              options: { identity: { attribution: PI_ATTRIBUTION }, transport: 'auto', [REMOTE_OK]: m ? 'soon' : 'now', [STEP_OPTION]: true },
               onEvent: (e) => {
                 if (e.type === 'text_delta') hooks().onTextDelta?.(e.delta)
                 else if (e.type === 'thinking_delta') hooks().onThinkingDelta?.(e.delta)

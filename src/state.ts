@@ -224,6 +224,8 @@ export interface State {
   creditGrants?: Record<string, import('./billing.ts').CreditGrant>
   /** On the service host: what each owner's model calls used, by day, agent and model (usage.ts). */
   usage?: Record<string, import('./usage.ts').OwnerUsage>
+  /** On the service host: what each owner's agents used of the service itself (steps, runs, tool calls, sandbox time, storage), by day (meter.ts). Counts only. */
+  meter?: Record<string, import('./meter.ts').OwnerMeter>
   /** On the service host: each owner's subscriptions (cloud sandbox, volume) and Stripe Customer, by DID. See billing.ts. */
   billing?: Record<string, import('./billing.ts').BillingEntry>
   /** On the service host: where each owner gets their agents' notifications (src/notify.ts), by DID. Private; addresses sealed. */

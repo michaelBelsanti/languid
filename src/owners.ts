@@ -18,6 +18,7 @@ import { flatRate } from './models.ts'
 import { canonicalModelId, canonicalModelRef } from './model-aliases.ts'
 import type { OwnerEntry, State } from './state.ts'
 import { recordUsage, usageTag } from './usage.ts'
+import { FairUseError, fairUseLimit, fairUseRefusal, meterCall, meterStep, STEP_OPTION } from './meter.ts'
 import type { StateView } from './state-access.ts'
 
 export type ModelRef = { provider: string; model: string }
@@ -178,9 +179,24 @@ export function budgetRefusal(state: StateView, did: string, model: { provider?:
  * The service's models, metered for one owner: calls are refused once their budget is spent, and
  * each call's cost is added to what they've spent when it ends (also when it fails or is stopped).
  * Every call, on the owner's own key too, is added to their usage (usage.ts) under `agent`.
+ *
+ * Every call also goes into the owner's runtime meter (meter.ts): one the service marks as a step
+ * (STEP_OPTION) counts as a step, failed or not, and is refused once the agent has taken today's
+ * fair-use steps (LANGUID_FAIR_USE_STEPS, when set); other calls count their tokens only.
  */
 export function meteredModels(models: Models, did: string, readState: () => State, saveState: (s: State) => void, log: (msg: string) => void = () => {}, ownerFunded: (model: { provider: string }) => boolean = () => false, agent = '', peek: () => StateView = readState): Models {
-  const streamSimple: Models['streamSimple'] = (model, context, options) => {
+  const streamSimple: Models['streamSimple'] = (model, context, opts) => {
+    let options = opts
+    const step = !!(options as Record<string, unknown> | undefined)?.[STEP_OPTION]
+    if (step) {
+      const { [STEP_OPTION]: _, ...rest } = options as Record<string, unknown>
+      options = rest as typeof opts
+      const limit = fairUseLimit()
+      const view = limit ? peek() : undefined
+      // The installation owner (no owner entry) has no step limit, as with credit.
+      const tooMany = limit && view?.owners?.[did] ? fairUseRefusal(view, did, agent, limit) : undefined
+      if (tooMany) throw new FairUseError(tooMany)
+    }
     const ownKey = ownerFunded(model)
     // Our own GPUs (models.ts selfHostedInkling): already paid for, so free and never refused for budget.
     const flat = !ownKey && flatRate(model)
@@ -193,36 +209,58 @@ export function meteredModels(models: Models, did: string, readState: () => Stat
     const tag = usageTag.getStore()
     const stream = models.streamSimple(model, context, options)
     const done: Promise<any> | undefined = typeof (stream as any)?.result === 'function' ? stream.result() : undefined
+    let counted = false
+    /** Change the state and save it: one read and one write for the meter and usage together. */
+    const update = (fn: (state: State) => void) => {
+      const state = readState()
+      fn(state)
+      saveState(state)
+    }
     done
       ?.then((message) => {
         const usage = message?.usage
-        if (!usage) return
-        const cost = !flat && typeof usage.cost?.total === 'number' && usage.cost.total > 0 ? usage.cost.total : 0
+        const toks = { input: usage?.input ?? 0, output: usage?.output ?? 0, cached: usage?.cacheRead ?? 0, ownKey }
+        const cost = usage && !flat && typeof usage.cost?.total === 'number' && usage.cost.total > 0 ? usage.cost.total : 0
         const charged = ownKey ? 0 : managedPrice(cost)
-        if (!cost && !usage.input && !usage.output) return
-        const state = readState()
-        const o = state.owners?.[did]
-        // Kept on the reply's record (src/store.ts persistAssistant), which is written after this runs.
-        Object.assign(message, { languidCharge: { cost, charged: o ? charged : 0 } })
-        if (o && charged) {
-          o.spentUsd = (o.spentUsd ?? 0) + charged
-          o.providerCostUsd = (o.providerCostUsd ?? 0) + cost
-        }
-        recordUsage(state, did, {
-          at: new Date().toISOString(),
-          agent,
-          model: `${model.provider}/${model.id}`,
-          input: usage.input ?? 0,
-          output: usage.output ?? 0,
-          cached: usage.cacheRead ?? 0,
-          cost,
-          // An owner without a budget entry (the installation owner) isn't charged.
-          charged: o ? charged : 0,
-          ...(ownKey ? { ownKey: true } : {}),
-        }, { tag })
-        saveState(state)
+        const used = !!usage && !!(cost || toks.input || toks.output)
+        if (!step && !used) return
+        update((state) => {
+          if (step) {
+            meterStep(state, did, agent, { ...toks, failed: message?.stopReason === 'error' || message?.stopReason === 'aborted' })
+            counted = true
+          } else meterCall(state, did, agent, toks)
+          if (!used) return
+          const o = state.owners?.[did]
+          // Kept on the reply's record (src/store.ts persistAssistant), which is written after this runs.
+          Object.assign(message, { languidCharge: { cost, charged: o ? charged : 0 } })
+          if (o && charged) {
+            o.spentUsd = (o.spentUsd ?? 0) + charged
+            o.providerCostUsd = (o.providerCostUsd ?? 0) + cost
+          }
+          recordUsage(state, did, {
+            at: new Date().toISOString(),
+            agent,
+            model: `${model.provider}/${model.id}`,
+            input: toks.input,
+            output: toks.output,
+            cached: toks.cached,
+            cost,
+            // An owner without a budget entry (the installation owner) isn't charged.
+            charged: o ? charged : 0,
+            ...(ownKey ? { ownKey: true } : {}),
+          }, { tag })
+        })
       })
-      .catch((e) => log(`metering a model call for ${did} failed: ${e?.message ?? e}`))
+      .catch((e) => {
+        log(`metering a model call for ${did} failed: ${e?.message ?? e}`)
+        // A stream that rejects is a failed step all the same.
+        if (!step || counted) return
+        try {
+          update((state) => meterStep(state, did, agent, { input: 0, output: 0, cached: 0, ownKey, failed: true }))
+        } catch (err) {
+          log(`metering a failed step for ${did} failed: ${err instanceof Error ? err.message : err}`)
+        }
+      })
     return stream
   }
   return new Proxy(models, {

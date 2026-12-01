@@ -8,6 +8,7 @@ import { tid } from './atproto/tid.ts'
 import type { Harness } from './harness.ts'
 import { openWakeups } from './work.ts'
 import { REMOTE_OK } from './remote-steps.ts'
+import { STEP_OPTION } from './meter.ts'
 import { advance, directLane } from './step.ts'
 import { MANAGED_MARKUP } from './owners.ts'
 import type { WorkIndex } from './work-index.ts'
@@ -335,7 +336,7 @@ export async function performWakeup(h: Harness, wakeup: SpaceRecord<Wakeup>, sig
   const messages = h.compileTranscript(wakeup.value.thread, [])
   // One step (src/step.ts), through a lane like every other run.
   const requestAt = Date.now()
-  const step = await advance({ thread: wakeup.value.thread, latency: 'soon', model: h.model(), context: { messages }, maxTokens: 1024, signal: abort, options: { [REMOTE_OK]: 'soon' } }, h.lanesFor?.() ?? [directLane(h.models, MANAGED_MARKUP)], MANAGED_MARKUP)
+  const step = await advance({ thread: wakeup.value.thread, latency: 'soon', model: h.model(), context: { messages }, maxTokens: 1024, signal: abort, options: { [REMOTE_OK]: 'soon', [STEP_OPTION]: true } }, h.lanesFor?.() ?? [directLane(h.models, MANAGED_MARKUP)], MANAGED_MARKUP)
   if (step.next !== 'done') throw new Error('wakeup worker does not execute tools')
   const latencyMs = Date.now() - requestAt
   const first = messages[0] as { role: string } | undefined

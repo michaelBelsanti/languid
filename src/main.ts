@@ -35,6 +35,7 @@ import { c, commandHelp, fullUsage, helpTopic, unknownCommand, unknownOption } f
 import { Bus } from './dbus.ts'
 import { computerName, currentLogin, DEFAULT_SERVICE, findLogin, forgetLogin, getAgent, home, loadState, registrations, savedLogins, saveState, setRunner, updateState, useLogin, type SavedLogin } from './state.ts'
 import { detectSpaceUriForm } from './space-uri.ts'
+import { billsFrom, costReport, estimateCosts } from './meter.ts'
 
 const ROOT = path.resolve(import.meta.dirname, '..')
 /** Exit status of a runner whose token was revoked; service managers don't restart it. */
@@ -1342,6 +1343,11 @@ const CLI_OPTIONS = {
   holdout: { type: 'boolean', default: false },
   suite: { type: 'string' },
   since: { type: 'string' },
+  from: { type: 'string' },
+  to: { type: 'string' },
+  'service-usd': { type: 'string' },
+  'pds-usd': { type: 'string' },
+  'modal-usd': { type: 'string' },
   trigger: { type: 'string' },
   run: { type: 'string' },
   pairs: { type: 'boolean', default: false },
@@ -1829,6 +1835,19 @@ async function main() {
 
     case 'admin': {
       if (rest[0] === 'invite-owner' || rest[0] === 'owners' || rest[0] === 'signups' || rest[0] === 'budget') return ownerAdmin(state, rest, values)
+      if (rest[0] === 'costs') {
+        let bills
+        try {
+          bills = billsFrom(values)
+        } catch (e) {
+          throw new UsageError((e as Error).message, 'admin')
+        }
+        const estimate = estimateCosts(state, bills)
+        if (values.json) return console.log(JSON.stringify(estimate, null, 2))
+        const names = Object.fromEntries(Object.entries(state.owners ?? {}).map(([did, o]) => [did, o.handle]))
+        if (!estimate.agents.length) return console.log(c.dim(`nothing metered from ${bills.from} to ${bills.to}; the meter fills on the service host as agents run`))
+        return console.log(costReport(estimate, names))
+      }
       if (rest[0] === 'summaries') {
         const since = typeof values.since === 'string' ? values.since : '1970-01-01'
         const trigger = typeof values.trigger === 'string' ? values.trigger : undefined

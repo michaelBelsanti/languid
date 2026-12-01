@@ -3,6 +3,7 @@
 import type { State } from './state.ts'
 import { budgetLeft, managedPrice } from './owners.ts'
 import { recordUsage } from './usage.ts'
+import { meterTranscription } from './meter.ts'
 import type { StateView } from './state-access.ts'
 
 /** The model, as usage shows it. */
@@ -62,5 +63,6 @@ export function chargeTranscription(state: State, did: string, agent: string, se
     o.providerCostUsd = (o.providerCostUsd ?? 0) + cost
   }
   recordUsage(state, did, { at: now.toISOString(), agent, model: TRANSCRIBE_MODEL, input: 0, output: 0, cached: 0, cost, charged, source: 'voice' })
+  meterTranscription(state, did, agent, seconds, now)
   return charged
 }

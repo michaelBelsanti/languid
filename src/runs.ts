@@ -12,6 +12,7 @@
 // Records are kept: they are the agent's history. About 1 KB each.
 
 import { usageTag, type UsageSource } from './usage.ts'
+import { placementOf, type Placement } from './meter.ts'
 import { scrub } from './telemetry.ts'
 
 export type RunKind = 'chat' | 'helper' | 'machine' | 'wakeup'
@@ -73,6 +74,8 @@ export class RunTally {
   charged = 0
   ownKey = false
   toolCalls = 0
+  /** Tool calls by where they ran (meter.ts). */
+  tools: Record<Placement, number> = { runner: 0, sandbox: 0, service: 0 }
   model?: string
   approvals = { asked: 0, approved: 0, denied: 0, auto: 0 }
   unanswered = 0
@@ -90,8 +93,10 @@ export class RunTally {
     this.model = c.model
   }
 
-  tool() {
+  /** A tool call, placed on `computer` (none: the service runs it). */
+  tool(computer?: string) {
     this.toolCalls++
+    this.tools[placementOf(computer)]++
   }
 
   note(type: RunEventType, tool?: string, at = new Date()) {

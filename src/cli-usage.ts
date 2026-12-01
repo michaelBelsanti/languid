@@ -160,6 +160,7 @@ export const COMMANDS: Record<string, string[]> = {
   admin: [
     'languid admin invite-owner --budget <usd> | --unlimited [--uses 1] [--model provider/id] [--days 7]  sign-up link for new owners, with their credit in dollars (--uses: how many)',
     'languid admin owners  invited owners, their agents, and what their model calls have cost',
+    'languid admin costs [--from <day>] [--to <day>] [--service-usd n] [--pds-usd n] [--modal-usd n] [--json]  on the service host: steps, tool calls, sandbox time and storage per agent, with the bills spread over them',
     'languid admin budget <handle> <usd|unlimited>  set an invited owner\'s credit',
     'languid admin prune [--yes]  delete PDS accounts this installation does not know about',
     'languid admin signups [hours]  who signed up lately (default 48 h) and each step they reached',

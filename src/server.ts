@@ -89,6 +89,7 @@ import { isMcpName, MAX_SERVERS as MAX_MCP_SERVERS, MCP_MODES, modeOf, slugFor, 
 import type { McpFetch, McpTool as RemoteTool } from './mcp-client.ts'
 import { LATEST_NEWS, NEWS_COOKIE, NEWS_PATH, newsPage, newsUnread } from './news-page.ts'
 import { recordUsage, runSource, withSource } from './usage.ts'
+import { FairUseError, measureRecords, meterRun, meterSandbox, meterStorage, STEP_OPTION, storageDue, storageLocation } from './meter.ts'
 import { requestMemo, serverTiming, timeRequest } from './request-timing.ts'
 import { STYLE_PATH, styleResponse } from './static-css.ts'
 import { applyStripeEvent, isActive, PLANS, stripeConfig, stripeWebhookSigner, subscriptionEventOwner, type BillingEntry } from './billing.ts'
@@ -1044,7 +1045,7 @@ export function createService(opts: ServeOptions) {
                 status: failure !== undefined ? (wakeupAbort.signal.aborted ? 'stopped' : 'error') : 'done',
                 ...(failure !== undefined ? { error: failure } : {}),
                 startedAt,
-              }))
+              }), tally)
             }
             wakeupRetry.delete(name)
             log(`wakeup ${w.rkey} completed for ${name}`)
@@ -1852,8 +1853,25 @@ export function createService(opts: ServeOptions) {
   }
 
   /** Write a run's record in the background; one that can't be written is logged and dropped. */
-  function writeRunRecord(h: Harness, rec: RunRecord) {
+  function writeRunRecord(h: Harness, rec: RunRecord, tally?: RunTally) {
     void h.writeRun(rec).catch((e: any) => log(`${h.entry.name}: run record for ${rec.thread} not written: ${e?.message ?? e}`))
+    meterRunEnd(h, rec, tally)
+  }
+
+  /** Count a run that ended to its agent's runtime (meter.ts), and sample what the agent stores once a day while it's loaded. */
+  function meterRunEnd(h: Harness, rec: RunRecord, tally?: RunTally) {
+    try {
+      const owner = h.entry.owner
+      const agent = h.entry.name
+      const state = readState()
+      meterRun(state, owner, agent, { kind: rec.kind, durationMs: rec.durationMs, tools: tally?.tools ?? { service: rec.toolCalls } })
+      if (storageDue(state, owner, agent)) {
+        meterStorage(state, owner, agent, { location: storageLocation(h.entry.pds, state.pds), ...measureRecords(h.allRecords()), ...(h.stubbedThreads().length ? { partial: true } : {}) })
+      }
+      saveState(state)
+    } catch (e) {
+      log(`${h.entry.name}: metering run ${rec.thread} failed: ${e instanceof Error ? e.message : e}`)
+    }
   }
 
   /**
@@ -2078,7 +2096,7 @@ export function createService(opts: ServeOptions) {
       // Only the web chat offers 👍/👎; other clients see the events they always have.
       onAssistantSaved: (rkey: string, hasText: boolean) => via === 'web' && hasText && push({ type: 'saved', message: rkey }),
       onToolCall: (call: any) => {
-        tally.tool()
+        tally.tool(call.assignedComputer)
         push({ type: 'tool_call', id: call.callId, tool: call.tool, arguments: call.argumentsJson, computer: call.assignedComputer, machine: call.assignedComputer })
       },
       onToolResult: (r: any) => push({ type: 'tool_result', id: r.callId, tool: r.tool, output: r.output, isError: r.isError }),
@@ -2169,7 +2187,7 @@ export function createService(opts: ServeOptions) {
         runs.dropControls(run.id)
         log(`run ${run.id} ${stopped ? 'stopped' : run.status}${run.error ? `: ${run.error}` : ''}`)
         const outcome: RunOutcome = stopped ? 'stopped' : run.status === 'error' ? 'error' : tally.unanswered ? 'waiting' : 'done'
-        writeRunRecord(h, runRecord(tally, { kind: o.machine ? 'machine' : chatKind(via), ...(o.machine ? { machine: o.machine.key } : typeof via === 'string' && via ? { via } : {}), thread: th, model: `${model.provider}/${model.id}`, status: outcome, error: run.error, startedAt, finishedAt: run.finishedAt }))
+        writeRunRecord(h, runRecord(tally, { kind: o.machine ? 'machine' : chatKind(via), ...(o.machine ? { machine: o.machine.key } : typeof via === 'string' && via ? { via } : {}), thread: th, model: `${model.provider}/${model.id}`, status: outcome, error: run.error, startedAt, finishedAt: run.finishedAt }), tally)
         // A task's run ended: its result wakes the thread that started it (deliverTask).
         if (taskEntry(name, th)) void deliverTask(name, th)
       }
@@ -4789,9 +4807,12 @@ export function createService(opts: ServeOptions) {
         signal: abort.signal,
         reasoning: typeof input.reasoning === 'string' ? input.reasoning : undefined,
         identity: input.identity,
+        // A client's turn (pi in a terminal) steps here instead of through advance(): a step all the same (meter.ts).
+        [STEP_OPTION]: true,
       } as any))
     } catch (e: any) {
       if (e instanceof BudgetError) return send(402, { error: 'BudgetExhausted', message: e.message })
+      if (e instanceof FairUseError) return send(429, { error: 'FairUseLimit', message: e.message })
       if (e instanceof XrpcHttpError) return send(e.status, { error: e.error, message: e.message })
       log(`ai.languid.model.stream failed: ${e?.stack ?? e}`)
       reportError(input?.agent, 'service', e, { method: 'ai.languid.model.stream' })
@@ -4976,6 +4997,7 @@ export function createService(opts: ServeOptions) {
       const startedMs = Date.parse(sb.startedAt)
       if (Number.isFinite(startedMs) && startedMs <= nowMs) {
         addSandboxSeconds(sb, (nowMs - startedMs) / 1000)
+        meterSandbox(state, did, (nowMs - startedMs) / 1000)
       }
       delete sb.startedAt
       changed = true
@@ -5026,11 +5048,13 @@ export function createService(opts: ServeOptions) {
             sandboxRunning.delete(did)
             const after = readState()
             const sb = after.billing?.[did]?.sandbox as SandboxBilling | undefined
+            // Its uptime, whether or not it's paid for: what Modal bills Languid (meter.ts).
+            meterSandbox(after, did, (Date.now() - run.startedAt) / 1000)
             if (sb) {
               addSandboxSeconds(sb, (Date.now() - run.startedAt) / 1000)
               if (sb.startedAt === startedAtIso) delete sb.startedAt
-              saveState(after)
             }
+            saveState(after)
             log(`cloud sandbox for ${did} stopped`)
           })
         })().finally(() => sandboxStarting.delete(did))

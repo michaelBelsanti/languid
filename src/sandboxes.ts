@@ -17,9 +17,10 @@
 
 import crypto from 'node:crypto'
 import { ModalClient, type App, type Image } from 'modal'
+import { SANDBOX_COMPUTER_NAME } from './meter.ts'
 
 /** The computer's name, the same for every owner. */
-export const SANDBOX_COMPUTER = 'languid-cloud'
+export const SANDBOX_COMPUTER = SANDBOX_COMPUTER_NAME
 export const MODAL_APP = 'languid-sandboxes'
 export const WORKSPACE = '/workspace'
 /** The user tools run as, and its uid: not root. */

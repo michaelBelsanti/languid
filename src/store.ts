@@ -1316,6 +1316,16 @@ export class AgentStore {
     return ((this.otherRecords.get(NSID.wakeup) ?? []) as Rec<Wakeup>[]).find((w) => w.value.thread === thread)
   }
 
+  /**
+   * Every record the store holds, for measuring what the agent stores (meter.ts). Its config is left
+   * out (one small record). A stubbed thread's records are here without their bodies: see stubbedThreads().
+   */
+  *allRecords(): Iterable<{ value: unknown }> {
+    for (const m of [this.blocks, this.computers, this.permissions, this.jobs]) yield* m.values()
+    for (const l of [this.threads, this.messages, this.calls, this.results, this.summaries]) yield* l as Iterable<{ value: unknown }>
+    for (const l of this.otherRecords.values()) yield* l
+  }
+
   /** Records of a collection the store keeps as is (machines, wakeups, approvals...). */
   recordsOf<T>(collection: string): Rec<T>[] {
     return (this.otherRecords.get(collection) ?? []) as Rec<T>[]
