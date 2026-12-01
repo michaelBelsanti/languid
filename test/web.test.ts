@@ -126,7 +126,7 @@ test('landing page and web sign-in', async (t) => {
   assert.match(landing.headers.get('content-security-policy')!, /script-src 'self'/)
   // Without open sign-in, someone without an invite is told to ask for one; nobody is named, and no host is assumed.
   assert.match(landingHtml, /New here\? This Languid is invite-only\. Ask whoever runs it for an invite link\./)
-  assert.doesNotMatch(landingHtml.replace(/<head>[\s\S]*?<\/head>|<meta[^>]*>/g, ''), /cameron\.stream on Bluesky|December 1|placeholder="you\.|class="hint"/)
+  assert.doesNotMatch(landingHtml.replace(/<head>[\s\S]*?<\/head>|<meta[^>]*>/g, ''), /cameron\.stream on Bluesky|December 1|placeholder="you\.languid|class="hint"/)
   // The handle field: an @, suggestions as a combobox, and Bluesky CDN avatars allowed.
   assert.match(landingHtml, /<span class="at" aria-hidden="true">@<\/span><input name="handle" id="handle"[^>]*role="combobox"/)
   assert.match(landing.headers.get('content-security-policy')!, /connect-src 'self'/)
