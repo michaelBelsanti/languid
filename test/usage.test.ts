@@ -136,15 +136,15 @@ test('before reasons were kept, the agents\' run history says why; Discord runs 
   assert.equal(s.unattended.calls, 16)
   assert.deepEqual(s.byMachine.map((m) => [m.machine, m.totals.calls]), [['m1', 12]])
   const html = usagePage({ range: 30, summary: s, agentNames: { blip: 'blip' }, markupPct: 5, machineNames: { 'blip/m1': 'Digest' }, zone: 'UTC' }).body
-  assert.match(html, /<b>With nobody chatting<\/b> last 30 days: Machines: 1 run, 12 requests, 1\.3k tokens; Scheduled wakeups: 1 run, 4 requests, 440 tokens\./)
+  assert.match(html, /<b>With nobody chatting<\/b> last 30 days: Wake-ups: 1 run, 12 requests, 1\.3k tokens; Old schedules: 1 run, 4 requests, 440 tokens\./)
   assert.match(html, /Started from outside Languid<\/b>, by you or anyone who can message your agents: Discord messages: 1 run, 10 requests/)
   assert.match(html, /Turn off summaries of quiet chats, chat titles and ideas on Home in <a href="\/settings\/models#background">Settings/)
-  assert.match(html, /title="The three ideas on Home|title="Machines running on their schedule/)
+  assert.match(html, /title="The three ideas on Home|title="Wake-ups running on their own/)
   assert.doesNotMatch(html, /Nothing ran/)
   // Without the history, the page doesn't claim nothing ran.
   const blind = usagePage({ range: 30, summary: summarizeUsage(state, 'did:x', 30, new Date('2026-11-27T12:00:00Z')), agentNames: {}, markupPct: 5 }).body
   assert.doesNotMatch(blind, /Nothing ran/)
-  assert.match(blind, /No requests from Machines, scheduled wakeups or summaries of quiet chats/)
+  assert.match(blind, /No requests from wake-ups, old schedules or summaries of quiet chats/)
 })
 
 test('calls from before reasons were kept count as Before, so reasons add up to the total; untagged calls after that are Other', async () => {
@@ -177,13 +177,13 @@ test('the page says what ran with nobody chatting, why it spent, and the costlie
   const view = (range: number, extra: object = {}) =>
     usagePage({ range, summary: summarizeUsage(state, 'did:x', range, new Date(), history), agentNames: { scout: 'Scout' }, markupPct: 5, machineNames: { 'scout/m1': 'Morning digest' }, zone: 'America/Denver', ...extra }).body
   const html = view(7)
-  assert.match(html, /<b>With nobody chatting<\/b> last 7 days: Machines: 1 run, 1 request, 1\.1k tokens, \$0\.40; Summaries of quiet chats: 1 request, 1\.1k tokens, \$0\.10\./)
+  assert.match(html, /<b>With nobody chatting<\/b> last 7 days: Wake-ups: 1 run, 1 request, 1\.1k tokens, \$0\.40; Summaries of quiet chats: 1 request, 1\.1k tokens, \$0\.10\./)
   assert.match(html, /What spent it/)
   assert.match(html, /Morning digest · Scout/)
   assert.match(html, /Nobody chatting/)
   assert.match(html, /What cost most each day<span>up to 5 a day, costliest first, times in America\/Denver/)
   assert.match(html, /href="\/agents\/scout\/activity"/)
-  assert.match(html, /href="\/agents\/scout\?thread=th1">Machine: Morning digest<\/a>/)
+  assert.match(html, /href="\/agents\/scout\?thread=th1">Wake-up: Morning digest<\/a>/)
   assert.match(html, /800 reused/)
   assert.match(view(1), /href="\/usage\?days=1" aria-current="page">Today/)
   assert.doesNotMatch(view(1), /per day/, 'no chart for one day')

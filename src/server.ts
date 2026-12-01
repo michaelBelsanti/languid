@@ -5138,8 +5138,8 @@ export function createService(opts: ServeOptions) {
         // The Inbox's count: calls of the owner's agents waiting on their yes right now.
         let inbox = 0
         for (const c of runs.active()) if (names.includes(c.agent)) inbox += runs.approvalsWaiting(c.id)
-        // And Machine runs parked on a question, which wait in records with no run.
-        for (const name of names) inbox += loadedStores.get(name)?.approvalRequests().filter((r) => r.value.machine && r.value.n === undefined && loadedStores.get(name)!.requestOpen(r)).length ?? 0
+        // And wake-up runs parked on a question, which wait in records with no run (one with a live run is counted above).
+        for (const name of names) inbox += loadedStores.get(name)?.approvalRequests().filter((r) => r.value.machine && r.value.n === undefined && !runs.busy(name, r.value.thread) && loadedStores.get(name)!.requestOpen(r)).length ?? 0
         // Messages from Languid they haven't opened count on the Notifications row (only once the ops account exists).
         const notices = state.ops ? opsMessages.unread(who.did, state.owners?.[who.did]?.createdAt) : 0
         const path = new URL(req.url ?? '/', 'http://x').pathname

@@ -142,16 +142,18 @@ test('the ops account becomes an agent of the installation owner, once, and is k
   const config = await repo.get(NSID.agentConfig, 'self')
   assert.match(config!.value.systemPrompt, /operations agent/)
   assert.match((await repo.get(NSID.block, 'persona'))!.value.value, /operations agent/)
-  // The maintainer family (the "Languid maintainer" template and its children) may land alongside them.
-  const starters = ['Bug triage', 'Feedback digest', 'Stall watch']
-  const startersIn = (ms: { value: { name: string } }[]) => ms.map((m) => m.value.name).filter((n) => starters.includes(n)).sort()
+  // Its wake-ups: Triage (off) and Error triage (on), each with the maintainer's rules; no template, no starters.
+  const wanted = ['Error triage', 'Triage']
+  const names = (ms: { value: { name: string } }[]) => ms.map((m) => m.value.name).sort()
   let machines: any[] = []
-  for (let i = 0; i < 100 && startersIn(machines).length < 3; i++) {
+  for (let i = 0; i < 100 && names(machines).length < 2; i++) {
     machines = await repo.list(NSID.machine)
-    if (startersIn(machines).length < 3) await new Promise((r) => setTimeout(r, 100))
+    if (names(machines).length < 2) await new Promise((r) => setTimeout(r, 100))
   }
-  assert.deepEqual(startersIn(machines), starters)
-  assert.ok(machines.filter((m) => starters.includes(m.value.name)).every((m) => m.value.enabled === false), 'all off')
+  assert.deepEqual(names(machines), wanted)
+  assert.equal(machines.find((m) => m.value.name === 'Triage').value.enabled, false)
+  assert.equal(machines.find((m) => m.value.name === 'Error triage').value.enabled, true)
+  assert.ok(machines.every((m) => !m.value.extends && /^You help maintain Languid/.test(m.value.goal)))
 
   // Again: nothing new.
   assert.equal(await adoptOpsAgent(loadState(), { model: { provider: 'together', model: 'thinkingmachines/Inkling-2-Small' } }), undefined)

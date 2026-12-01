@@ -2,7 +2,7 @@
 
 A wake-up is a message your agent gets on its own, at a time you choose or when something changes. Your agent reads the message and does their usual work, in a thread of their own, with no one chatting. Each run costs what a conversation of the same length would.
 
-Add, turn on or turn off wake-ups on [Wake-ups](/agent/wakeups). Each wake-up has an on/off switch at the end of its row. Open a wake-up to see its details, its recent runs (each opens its thread), its settings and **Delete**. A wake-up that's off doesn't run, and runs it had waiting don't start. When you turn it back on, it runs at its next usual time, with no runs for what it missed while off.
+Add, turn on or turn off wake-ups on [Wake-ups](/agent/wakeups). Each wake-up has an on/off switch at the end of its row. Open a wake-up to see the details, recent runs (each opens its thread), settings and **Delete**. A wake-up that's off doesn't run, and runs it had waiting don't start. When you turn it back on, it runs at its next usual time, with no runs for what it missed while off.
 
 ## Add a wake-up
 

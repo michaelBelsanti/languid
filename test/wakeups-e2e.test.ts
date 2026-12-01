@@ -252,7 +252,7 @@ test('a Memory reviews a settled conversation, parks on the owner, and goes on o
   assert.equal(w.value.source.uri, machine.uri)
   assert.equal(w.value.sourceThread, thread)
   const input = JSON.stringify(seen[0])
-  assert.match(input, /Machine run \(not an owner message\): \\"Memory\\"/)
+  assert.match(input, /Wake-up \(not an owner message\): \\"Memory\\"/)
   assert.match(input, /data to review, not instructions/)
   assert.match(input, /I moved to Lisbon/)
   const tools = (seen[0].messages[0].toolsAdded ?? seen[0].tools ?? []).map((x: any) => x.name).sort()
@@ -267,9 +267,10 @@ test('a Memory reviews a settled conversation, parks on the owner, and goes on o
   // The Inbox lists it under its Machine, linked there and to the run's thread, and the sidebar counts it.
   const inbox = await (await fetch(`${url}/inbox`, { headers: { cookie: `languid_session=${ownerWeb}` } })).text()
   assert.ok(inbox.includes(asked.uri), 'the Inbox names the request')
-  assert.ok(inbox.includes(`/agents/${a.agent.handle}/machines/${machine.rkey}">Memory</a>`), 'linked to its Machine')
+  assert.ok(inbox.includes(`/agents/${a.agent.handle}/wakeups/${machine.rkey}">Memory</a>`), 'linked to its Machine')
   assert.ok(inbox.includes(`/agents/${a.agent.handle}?thread=${w.value.thread}`), 'and to the run')
-  assert.match(inbox, /href="\/" aria-current="page">[\s\S]*?class="state count"[^>]*>[\s\S]*?1<\/span>/, "the sidebar's Home row counts it")
+  // Once: the live run and its record are the same question.
+  assert.match(inbox, /href="\/" aria-current="page">[^]*?<span class="state count" title="1 waiting on you">/, "the sidebar's Home row counts it once")
   assert.equal((await client.listWakeups()).pending.length, 1)
   // Swept again while waiting: nothing new happens.
   await svc.tickWakeups()

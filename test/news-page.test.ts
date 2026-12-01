@@ -5,7 +5,7 @@ import { test } from 'node:test'
 import { LATEST_NEWS, NEWS, newsPage, newsUnread } from '../src/news-page.ts'
 import { appNav } from '../src/web.ts'
 import fs from 'node:fs'
-import { docAt, renderDoc } from '../src/docs.ts'
+import { docAt, renderDoc, docRedirect } from '../src/docs.ts'
 
 test('entries are newest first with unique, rising numbers', () => {
   const ns = NEWS.map((e) => e.n)
@@ -38,6 +38,12 @@ test('every entry links to a docs section that exists, or a page in the app', ()
       continue
     }
     const [path, id] = e.href.split('#')
+    // A page that moved (Machines became Wake-ups): the old link redirects to the new page; its old headings are gone.
+    const moved = docRedirect(path)
+    if (moved) {
+      assert.ok(docAt(moved), `${e.title}: ${path} redirects to ${moved}, which isn't a page`)
+      continue
+    }
     const doc = docAt(path)?.doc
     assert.ok(doc, `${e.title}: no docs page at ${path}`)
     if (id) assert.ok(renderDoc(fs.readFileSync(doc!.file, 'utf8')).html.includes(`id="${id}"`), `${e.title}: no #${id} on ${path}`)

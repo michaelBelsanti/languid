@@ -259,12 +259,12 @@ test('the sidebar is the agent card, Home, Machines, New thread and threads, wit
   const nav = appNav({ handle: 'me.test', agents, path: '/agents/scout', creditUsd: 4.5, admin: true, news: true, nest, inbox: 2, notices: 3, machines: 2 })
   // The agent card first, then the agent's own rows: Home (decisions counted), Machines (on counted), New thread, Threads.
   assert.ok(nav.indexOf('class="agent-row agent-card"') < nav.indexOf('href="/"'))
-  assert.match(nav, /<\/details><\/div><a class="item" href="\/"><svg[^]*?Home<span class="state count" title="2 waiting on you">[^]*?2<\/span><\/a><a class="item" href="\/agents\/scout\/machines"><svg[^]*?Machines<span class="n" title="2 on">2<\/span><\/a><div class="nest" id="nav-nest"><a class="item new" href="\/agents\/scout\?new">[^<]*<svg[^]*?New thread<\/a><a class="item find" href="\/agents\/scout\?find" data-find data-base="\/agents\/scout" aria-haspopup="dialog"><svg[^]*?Search threads<kbd>⌘K<\/kbd><\/a><\/div><h2>Threads<\/h2><div class="nest"><ul class="threads">/)
+  assert.match(nav, /<\/details><\/div><a class="item" href="\/"><svg[^]*?Home<span class="state count" title="2 waiting on you">[^]*?2<\/span><\/a><a class="item" href="\/agents\/scout\/wakeups"><svg[^]*?Wake-ups<span class="n" title="2 on">2<\/span><\/a><div class="nest" id="nav-nest"><a class="item new" href="\/agents\/scout\?new">[^<]*<svg[^]*?New thread<\/a><a class="item find" href="\/agents\/scout\?find" data-find data-base="\/agents\/scout" aria-haspopup="dialog"><svg[^]*?Search threads<kbd>⌘K<\/kbd><\/a><\/div><h2>Threads<\/h2><div class="nest"><ul class="threads">/)
   assert.doesNotMatch(nav, /href="\/inbox"/)
   // Machines is marked on every Machines page; the agent's name isn't, there.
-  for (const path of ['/agents/scout/machines', '/agents/scout/machines/abc']) {
+  for (const path of ['/agents/scout/wakeups', '/agents/scout/wakeups/abc']) {
     const m = appNav({ handle: 'me.test', agents, path })
-    assert.match(m, /<a class="item" href="\/agents\/scout\/machines" aria-current="page">/)
+    assert.match(m, /<a class="item" href="\/agents\/scout\/wakeups" aria-current="page">/)
     assert.doesNotMatch(m, /agent-name[^>]*aria-current/)
   }
   // On the Inbox, Home is the row marked.

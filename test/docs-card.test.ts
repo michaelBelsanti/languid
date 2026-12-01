@@ -7,11 +7,13 @@ import { DOC_PAGES, docCard, docCardAt, docsPage } from '../src/docs.ts'
 const ORIGIN = 'https://languid.test'
 
 test('card paths find their page, and nothing else', () => {
-  assert.equal(docCardAt('/docs/machines.png')?.slug, 'machines')
+  assert.equal(docCardAt('/docs/wakeups.png')?.slug, 'wakeups')
   assert.equal(docCardAt('/docs/index.png')?.slug, '')
   assert.equal(docCardAt('/docs/nope.png'), undefined)
-  assert.equal(docCardAt('/docs/machines'), undefined)
-  assert.equal(docCardAt('/docs/../machines.png'), undefined)
+  assert.equal(docCardAt('/docs/wakeups'), undefined)
+  assert.equal(docCardAt('/docs/../wakeups.png'), undefined)
+  // The old page's card is gone with the page: /docs/machines.png redirects (docRedirect).
+  assert.equal(docCardAt('/docs/machines.png'), undefined)
 })
 
 test('a card is a 1200×630 PNG, drawn once', async () => {
@@ -26,10 +28,10 @@ test('a card is a 1200×630 PNG, drawn once', async () => {
 })
 
 test("a docs page shares its own title, line and card", () => {
-  const doc = DOC_PAGES.find((p) => p.slug === 'machines')!
+  const doc = DOC_PAGES.find((p) => p.slug === 'wakeups')!
   const body = docsPage(doc, ORIGIN).body
-  assert.match(body, /<meta property="og:title" content="Machines · Languid docs">/)
-  assert.match(body, new RegExp(`<meta property="og:image" content="${ORIGIN}/docs/machines\\.png\\?v=dark">`))
+  assert.match(body, /<meta property="og:title" content="Wake-ups · Languid docs">/)
+  assert.match(body, new RegExp(`<meta property="og:image" content="${ORIGIN}/docs/wakeups\\.png\\?v=dark">`))
   assert.match(body, /<meta name="twitter:card" content="summary_large_image">/)
   assert.ok(body.includes(`<meta name="description" content="${doc.description}">`))
   assert.equal(body.match(/property="og:title"/g)?.length, 1)

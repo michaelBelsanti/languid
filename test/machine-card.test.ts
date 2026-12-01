@@ -22,14 +22,14 @@ const ctx = (runUsd?: number): MachineCardContext => ({
 const weekly = { name: 'Spaces weekly', goal: 'Check what changed in atproto Spaces & send a summary.', trigger: { type: 'schedule', startsAt: '2026-11-30T09:00:00-08:00', intervalSeconds: 604800 }, permissions: { rules: [{ method: 'ai.languid.web.*', effect: 'allow' }, { method: 'ai.languid.notify.send', effect: 'allow' }] } }
 const asked = (tool: string, input: any, existing?: any) => ({ id: 'call1.1', tool, arguments: JSON.stringify({ ...machineQuestion(input), kind: 'machine', fields: machineCardFields(input, existing), call_intention: 'set up the Machine' }) })
 
-test('a Machine create asks with a card: the Machine in words, its cost, and Set up, Edit, Not now', () => {
-  const html = machineCardHtml('run1', asked('ai.languid.machine.create', weekly), ctx(0.004))!
+test('a wake-up create asks with a card: the wake-up in words, its cost, and Set up, Edit, Not now', () => {
+  const html = machineCardHtml('run1', asked('ai.languid.wakeups.create', weekly), ctx(0.004))!
   assert.match(html, /class="approval mcard" data-id="call1\.1" data-run="run1" data-machine="create"/)
-  assert.match(html, /<svg[^>]*>.*<\/svg>Suggested Machine<\/p>/)
+  assert.match(html, /<svg[^>]*>.*<\/svg>Suggested wake-up<\/p>/)
   assert.match(html, /<h3 class="mc-name">Spaces weekly<\/h3>/)
   assert.match(html, /<p class="mc-goal">Check what changed in atproto Spaces &amp; send a summary\.<\/p>/)
   assert.match(html, /<dt>Runs<\/dt><dd>Mondays at 9:00<\/dd>/)
-  assert.match(html, /<dt>May<\/dt><dd><span class="badge">Search the web<\/span><span class="badge">Notify you<\/span><\/dd>/)
+  assert.doesNotMatch(html, /<dt>May<\/dt>/, 'what a run may do is what the agent may')
   assert.match(html, /<dt>Model<\/dt><dd>Inkling 2 Small<\/dd>/)
   // Weekly: a run, and about four a month.
   assert.match(html, /<dt>Cost<\/dt><dd>About \$0\.004 a run · \$0\.017 a month<\/dd>/)
@@ -40,8 +40,9 @@ test('a Machine create asks with a card: the Machine in words, its cost, and Set
   assert.match(html, /name="at" value="2026-11-30T09:00"/)
   assert.match(html, /<option value="every" selected>Every<\/option>/)
   assert.match(html, /<option value="weeks" selected>weeks<\/option>/)
-  assert.match(html, /name="searchWeb" checked/)
-  assert.doesNotMatch(html, /name="editMemory" checked/)
+  assert.match(html, /<option value="schedule" selected>On a schedule<\/option>/)
+  assert.match(html, /name="goal" rows="4" maxlength="8000" required>Check what changed/)
+  assert.doesNotMatch(html, /name="searchWeb"|name="editMemory"/)
 })
 
 test('the card leaves cost out on the owner\'s own key, and says what an update changes', () => {
@@ -49,10 +50,11 @@ test('the card leaves cost out on the owner\'s own key, and says what an update 
   const html = machineCardHtml('run1', asked('ai.languid.machine.create', quiet), ctx())!
   assert.doesNotMatch(html, /Cost/)
   assert.match(html, /<dd>When a conversation goes quiet for 30 minutes<\/dd>/)
-  assert.match(html, /<dt>May<\/dt><dd>Only reply<\/dd>/)
+  // A trigger the card can't make stays as the agent asked, unless the owner picks a schedule.
+  assert.match(html, /<option value="keep" selected>When a conversation goes quiet for 30 minutes<\/option><option value="schedule">On a schedule<\/option>/)
   const existing = { ...quiet, dailyRuns: 50, enabled: true, authorizedBy: 'did:plc:o', createdAt: '2026-11-01T00:00:00Z', trigger: validateTrigger(quiet.trigger) }
   const update = machineCardHtml('run1', asked('ai.languid.machine.update', { name: 'Memory' }, existing), ctx(0.01))!
-  assert.match(update, /Machine change<\/p>/)
+  assert.match(update, /Wake-up change<\/p>/)
   assert.match(update, /<h3 class="mc-name">Memory<\/h3>/)
   assert.match(update, /<p class="mc-was">Was Keeper<\/p>/)
   assert.match(update, />Save<\/button>/)
@@ -61,13 +63,13 @@ test('the card leaves cost out on the owner\'s own key, and says what an update 
 })
 
 test('approvalHtml draws the card for Machine questions and the generic question for everything else', () => {
-  const card = approvalHtml('run1', 'wren', asked('ai.languid.machine.create', weekly), ctx())
+  const card = approvalHtml('run1', 'wren', asked('ai.languid.wakeups.create', weekly), ctx())
   assert.match(card, /mcard/)
   const other = approvalHtml('run1', 'wren', { id: 'c2', tool: 'bash', arguments: JSON.stringify({ command: 'ls', call_intention: 'List files' }) }, ctx())
   assert.doesNotMatch(other, /mcard/)
   assert.match(other, />Allow<\/button>/)
   // Inbox and Discord keep reading the question in words, without the card's fields.
-  const detail = callDetail('ai.languid.machine.create', asked('ai.languid.machine.create', weekly).arguments)
+  const detail = callDetail('ai.languid.machine.create', asked('ai.languid.wakeups.create', weekly).arguments)
   assert.doesNotMatch(detail, /fields|kind/)
   assert.match(detail, /^runs: every 7 days from/m)
   assert.match(detail, /^may: search the web, notify you$/m)
@@ -115,15 +117,16 @@ test('a card the owner edited runs the method with their fields over the agent\'
   assert.match(out.calls[0].argumentsJson, /Owner name/)
 })
 
-test('the system prompt lists the agent\'s Machines and says when to suggest one, only when it may set them up', () => {
+test('the system prompt lists the agent\'s wake-ups and says when to suggest one, only when it may set them up', () => {
   const machines = [{ name: 'Memory', trigger: validateTrigger({ type: 'threadSettled' }), enabled: true }, { name: 'Digest', trigger: validateTrigger({ type: 'jobEnd' }), enabled: false }]
   const text = machinesContext(DEFAULT_POLICY, machines)!
-  assert.match(text, /^<machines>/)
-  assert.match(text, /- "Memory": runs after a conversation goes quiet for 30 minutes\n- "Digest": runs when a background job finishes \(off\)/)
-  assert.match(text, /ai\.languid\.machine\.create/)
+  assert.match(text, /^<wakeups>/)
+  // Memory after conversations is a setting, not listed.
+  assert.match(text, /Your wake-ups now:\n- "Digest": runs when a background job finishes \(off\)\n/)
+  assert.match(text, /ai\.languid\.wakeups\.create/)
   assert.match(text, /"every", "each morning", "whenever" or "keep an eye on"/)
   assert.match(text, /At most one suggestion per thread, and never in the middle of a task/)
-  assert.match(text, /not now, don't suggest a Machine again in this thread/)
+  assert.match(text, /not now, don't suggest a wake-up again in this thread/)
   assert.match(machinesContext(DEFAULT_POLICY, [])!, /- none yet/)
   const allowed = parsePolicy({ rules: [{ method: 'ai.languid.machine.*', collection: NSID.machine, effect: 'allow' }] })
   assert.ok(machinesContext(allowed, []))
@@ -131,7 +134,7 @@ test('the system prompt lists the agent\'s Machines and says when to suggest one
   assert.equal(machinesContext(denied, machines), undefined)
 })
 
-test('a Machine set up from the thread keeps a line: next run, runs, cost so far, its last two runs', () => {
+test('a wake-up set up from the thread keeps a line: next run, runs, cost so far, its last two runs', () => {
   const now = Date.parse('2026-11-23T12:00:00Z')
   const html = machineLineHtml(
     {
@@ -151,7 +154,7 @@ test('a Machine set up from the thread keeps a line: next run, runs, cost so far
   assert.match(html, /<a class="when" href="\/agents\/wren\.languid\.ai\?thread=w3">Nov 16<\/a><span class="note">Sent you: blob limits raised to 50 MB<\/span><span class="cost">\$0\.004<\/span>/)
   assert.match(html, /No changes/)
   assert.doesNotMatch(html, /First look/)
-  assert.match(html, /<a class="open" href="\/agents\/wren\.languid\.ai\/machines\/m1">Open<\/a>/)
+  assert.match(html, /<a class="open" href="\/agents\/wren\.languid\.ai\/wakeups\/m1">Open<\/a>/)
   const off = machineLineHtml({ rkey: 'm1', call: 'c', name: 'x', enabled: false, runs: 0, trigger: validateTrigger({ type: 'jobEnd' }), recent: [] }, '/a', 'UTC', now)
   assert.match(off, /<p class="m">Off · 0 runs<\/p>/)
 })

@@ -54,7 +54,7 @@ test('an agent sets up a Machine after one approval that shows it in words', asy
   assert.equal(out.isError, false, out.text)
   assert.equal(asked.length, 1)
   assert.equal(asked[0].method, 'ai.languid.machine.create')
-  assert.equal(asked[0].intention, 'set up the Machine "Morning digest"')
+  assert.equal(asked[0].intention, 'set up the wake-up "Morning digest"')
   const { kind, fields, ...words } = asked[0].args
   assert.deepEqual(words, { name: 'Morning digest', goal: 'Summarize yesterday.', runs: 'every day from 2026-11-21T16:00:00.000Z', may: 'edit memory (asks you first)' })
   // The chat draws it as a Machine card from these (src/machine-card.ts).
@@ -71,12 +71,12 @@ test('changes and deletes name the Machine; listing never asks', async () => {
   assert.equal(asked.length, 0)
   assert.equal((await run(store, `return await tools.ai_languid_machine_update({ rkey: 'm1', enabled: false })`)).isError, false)
   const { kind, fields, ...words } = asked.at(-1)!.args
-  assert.deepEqual({ ...asked.at(-1), args: words }, { method: 'ai.languid.machine.update', intention: 'change the Machine "Morning digest"', args: { enabled: false } })
+  assert.deepEqual({ ...asked.at(-1), args: words }, { method: 'ai.languid.machine.update', intention: 'change the wake-up "Morning digest"', args: { enabled: false } })
   assert.equal(kind, 'machine')
   assert.equal(fields.of, 'Morning digest')
   assert.deepEqual(done.at(-1), ['update', 'm1', { enabled: false }])
   assert.equal((await run(store, `return await tools.ai_languid_machine_delete({ rkey: 'm1' })`)).isError, false)
-  assert.equal(asked.at(-1)!.intention, 'delete the Machine "Morning digest"')
+  assert.equal(asked.at(-1)!.intention, 'delete the wake-up "Morning digest"')
   assert.deepEqual(done.at(-1), ['delete', 'm1'])
 })
 

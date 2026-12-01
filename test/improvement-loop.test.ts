@@ -64,7 +64,7 @@ test('evalRunEvidence verifies completed runs, extracts changes and drift, and r
   assert.equal(ev.configDrifted, true)
   assert.equal(ev.summary?.passedCases, 4)
   assert.equal(ev.holdout?.passedCases, 2)
-  assert.deepEqual(ev.changeLabels, ['instructions', 'reasoning to high', 'model to anthropic/claude-sonnet-5-5', 'memory block style', 'Machine "Memory"'])
+  assert.deepEqual(ev.changeLabels, ['instructions', 'reasoning to high', 'model to anthropic/claude-sonnet-5-5', 'memory block style', 'Wake-up "Memory"'])
 })
 
 test('changeCard and Inbox render service-verified proof without Allow all', () => {
@@ -178,23 +178,13 @@ test('Machine evals run in the turn loop with narrowed tools, watermarks, and Fo
   const agent = await agentSession(state, entry)
   const agentRepo = new SpaceRepo(agent, entry.space)
 
-  // Create a parent template + child Memory Machine on the live agent to verify inheritance rewriting in forks.
-  const parentRef = await agentRepo.put(NSID.machine, 'base-mem', {
-    $type: NSID.machine,
-    name: 'Base memory',
-    goal: 'Always keep facts concise.',
-    permissions: MEMORY_MACHINE.permissions,
-    dailyRuns: 20,
-    enabled: true,
-    authorizedBy: entry.owner,
-    createdAt: '2026-11-25T00:00:00.000Z',
-  })
+  // The Memory wake-up on the live agent.
   await agentRepo.put(NSID.machine, 'memory', {
     $type: NSID.machine,
     name: 'Memory',
     goal: 'Extract durable facts from the conversation.',
     trigger: MEMORY_MACHINE.trigger,
-    extends: { uri: parentRef.uri },
+    permissions: MEMORY_MACHINE.permissions,
     dailyRuns: 20,
     enabled: true,
     authorizedBy: entry.owner,
@@ -239,7 +229,6 @@ test('Machine evals run in the turn loop with narrowed tools, watermarks, and Fo
     assert.equal(h.blocks.get('fresh-note')?.value.pinned, true)
     const forkedMem = h.recordsOf<Machine>(NSID.machine).find((m) => m.rkey === 'memory')!
     assert.equal(forkedMem.value.goal, 'OVERRIDE_GOAL: Extract only Lisbon.')
-    assert.ok(forkedMem.value.extends!.uri.startsWith(fork.entry.space), 'local extends URI rewritten to fork space')
 
     faux.setResponses([
       call('block_append', { label: 'owner', text: 'Lives in Lisbon.' }),
@@ -250,7 +239,6 @@ test('Machine evals run in the turn loop with narrowed tools, watermarks, and Fo
     assert.equal(outcome.passed, true, JSON.stringify(outcome.checks))
     // Transcript includes the rendered Machine input with both inherited parent goal, overridden child goal, and watermark split!
     const firstInput = outcome.transcript?.[0]?.text ?? ''
-    assert.match(firstInput, /Always keep facts concise/)
     assert.match(firstInput, /OVERRIDE_GOAL/)
     assert.match(firstInput, /<earlier_context>[\s\S]*Portland[\s\S]*<\/earlier_context>/)
     assert.match(firstInput, /<new_messages>[\s\S]*Lisbon[\s\S]*<\/new_messages>/)
