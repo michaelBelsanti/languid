@@ -20,6 +20,12 @@ primary_region = "sjc"
   PDS_INVITE_REQUIRED = "true"
   PDS_CRAWLERS = ""
   LOG_ENABLED = "true"
+  # Bluesky's AppView and moderation service, as Bluesky's own PDS setup configures them. Without them
+  # the PDS has no app.bsky.* routes (getPreferences and the rest), so the Bluesky app can't sign in.
+  PDS_BSKY_APP_VIEW_URL = "https://api.bsky.app"
+  PDS_BSKY_APP_VIEW_DID = "did:web:api.bsky.app"
+  PDS_REPORT_SERVICE_URL = "https://mod.bsky.app"
+  PDS_REPORT_SERVICE_DID = "did:plc:ar7c4by46qjdydhdevvrndac"
   # Publish accounts' KEM keys right away rather than spread over a window (upstream's later default).
   PDS_SPACES_MIGRATION_JITTER_WINDOW_MS = "0"
 
