@@ -3003,7 +3003,7 @@ export class AgentStore {
       return parts.join('\n')
     }
     parts.push('<computers>')
-    if (this.computers.size === 0) parts.push('No computers registered. Computer tools will fail.')
+    if (this.computers.size === 0) parts.push('None connected yet, so you have no file or shell tools. Your owner can connect a computer on the Computers page (/computers).')
     for (const [key, m] of this.computers) {
       const status = this.runners.online(key) ? '' : ' [offline]'
       const caps = this.runners.desktop?.(key) ? [...m.value.capabilities, 'desktop'] : m.value.capabilities

@@ -52,17 +52,18 @@ test('service negotiates Pi tools in model.stream', { skip: skipWithoutStack(up)
   await client.recordMessage(thread, { role: 'user', content: 'hello', timestamp: Date.now() })
   const label = { ...faux.getModel(), provider: 'languid', id: `${faux.provider.id}/${faux.getModel().id}` } as any
 
-  // 1. Old Pi client sending a subset of tools: server does not offer task or block_read.
+  // 1. Old Pi client sending a subset of tools: server does not offer task or block_read, nor
+  // computer tools while the agent has no computer.
   faux.setResponses([
     (ctx) => {
       const names = (((ctx.messages[0] as any)?.toolsAdded ?? []) as any[]).map((tool) => tool.name)
-      assert.deepEqual(names.sort(), ['ls', 'read'])
+      assert.deepEqual(names.sort(), ['xrpc'])
       assert.ok(!names.includes('task'))
       assert.ok(!names.includes('block_read'))
       return fauxAssistantMessage('subset ok')
     },
   ])
-  const subset = await client.streamModel(label, thread, { tools: ['read', 'ls', 'feedback_inbox'] }).result()
+  const subset = await client.streamModel(label, thread, { tools: ['read', 'ls', 'xrpc', 'feedback_inbox'] }).result()
   assert.equal(subset.stopReason, 'stop', subset.errorMessage ?? '')
 
   // 2. Omitted tools (e.g. client 1.1.0): post-1.1.0 tools are withheld.

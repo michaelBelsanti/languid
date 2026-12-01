@@ -4786,7 +4786,8 @@ export function createService(opts: ServeOptions) {
         }
         const supported = new Set<string>(input.tools)
         tools = offered.filter((t) => supported.has(t.name))
-        if (offered.length > 0 && tools.length === 0) {
+        // Incompatible: the client knows none of the service's tools. (Knowing only computer tools while the agent has no computer isn't.)
+        if (offered.length > 0 && tools.length === 0 && !input.tools.some((n: string) => specByName.has(n))) {
           throw new XrpcHttpError(400, 'IncompatibleClient', 'this client does not support any tools offered by the service; run `languid update` and restart pi')
         }
       } else {
