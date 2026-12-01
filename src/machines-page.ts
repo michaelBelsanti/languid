@@ -131,7 +131,7 @@ const CSS =
   '.app-body>main .m-form .m-sub select{min-width:0}.app-body>main .m-form .m-sub select[name=repeat]{width:6.5rem}.app-body>main .m-form .m-sub select[name=unit]{width:7.5rem}.app-body>main .m-form .m-sub select[name=zone]{width:16rem;max-width:100%}' +
   '.m-form .m-when .m-opt:not(:has(>label>input:checked))>.m-sub{display:none}' +
   '.m-form .m-sub:has(select[name=repeat] option[value=once]:checked)>.m-every{display:none}' +
-  '.m-form .inline{display:inline-flex;gap:var(--s-2);align-items:center;font-size:var(--t-sm)}' +
+  '.m-form .inline{display:inline-flex;gap:var(--s-2);align-items:center;font-size:var(--t-sm)}.m-form label.inline{min-height:var(--control)}' +
   '.m-form .m-acts{margin:var(--s-5) 0 0}' +
   '@media(max-width:47.99rem){.m-form .m-sub{padding-left:1.5rem}.m-form .m-sub select[name=zone]{max-width:100%}.m-form input[type=datetime-local]{flex:1 1 12rem}}' +
   '.app-body>main a.k-quiet{color:var(--muted);text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:.2em;font-size:var(--t-sm)}.app-body>main a.k-quiet:hover{color:var(--red)}' +
