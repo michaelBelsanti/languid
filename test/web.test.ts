@@ -316,11 +316,13 @@ test('landing page and web sign-in', async (t) => {
   assert.ok(!bobHome.includes('Pick a first job'), 'no job to pick')
   assert.ok(!bobHome.includes('<aside class="app-nav"'), 'the welcome page has no sidebar')
   assert.match(bobHome, /<form method="post" action="\/oauth\/web\/logout">/, 'a new owner can still sign out')
-  // One screen: a free name filled in (another a click away), and the handle with the PDS's domain.
+  // Step one, Name: a free name filled in (another a click away), and the handle with the PDS's domain; Next goes to step two.
   const nameStep = await fetch(`${url}/`, { headers: { cookie: bobSession } })
   assert.match(nameStep.headers.get('content-security-policy')!, /script-src 'self'; connect-src 'self'/)
   const nameHtml = await nameStep.text()
-  assert.match(nameHtml, /name="job" value="hello"/)
+  assert.match(nameHtml, /<form method="get" action="\/" class="wl-body wl-name"><input type="hidden" name="s" value="first">/)
+  // Step two posts the first message, a hello unless they type something.
+  assert.match(await (await fetch(`${url}/?s=first`, { headers: { cookie: bobSession } })).text(), /<form method="post" action="\/agents\/new" class="wl-body wl-start"><input type="hidden" name="job" value="hello">/)
   const offered = /data-names="([^"]+)"/.exec(nameHtml)![1].split(',')
   assert.ok(offered.length >= 3, 'suggested names')
   assert.ok(!offered.includes('Scout'), 'a taken name is not suggested')
