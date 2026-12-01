@@ -20,7 +20,7 @@ import type { FeedbackSink } from './store.ts'
 import { runnerPlist, runnerService } from './launch-agent.ts'
 import { appPath, ensureMacApp, installAppRunner, runnersDir, snailPaths } from './mac-app.ts'
 import { errorEvent } from './ops.ts'
-import { NSID, spaceAgentLexicon, spaceOwnerLexicon } from './records.ts'
+import { NSID, spaceAgentLexicon, spaceOwnerLexicon, type Block } from './records.ts'
 import { tailnetSelf } from './tailscale.ts'
 import { LanguidClient } from './client.ts'
 import { CONNECTION_IDS, connectDevice, connectionId, connectionLine, KEY_PAGES, serverLine } from './connect.ts'
@@ -219,6 +219,8 @@ class UsageError extends Error {
 
 function requireAgent(state: ReturnType<typeof loadState>, name: string | undefined, cmd: string) {
   const known = Object.keys(state.agents)
+  // A signed-in computer keeps no agents of its own: the command reads the PDS directly, so it runs only where the service does.
+  if (!known.length && !state.owner && activeServer(state).token) throw new UsageError(`languid ${cmd} runs only on the computer that hosts your Languid service`, cmd)
   const hint = known.length ? `known agents: ${known.join(', ')}` : 'no agents yet; create one with: languid agent create <name>'
   if (!name) throw new UsageError(`missing <agent> argument (${hint})`, cmd)
   if (!state.agents[name]) throw new UsageError(`no agent named "${name}" (${hint})`, cmd)
@@ -294,8 +296,13 @@ async function askShare(agent: string): Promise<true | string> {
 }
 
 /** An agent name: known locally, or (when a service is up) left for the service to check. */
-function agentName(state: ReturnType<typeof loadState>, name: string | undefined, cmd: string, remote: boolean) {
+async function agentName(state: ReturnType<typeof loadState>, name: string | undefined, cmd: string, remote: boolean) {
   if (remote && name) return name
+  if (remote && !state.owner) {
+    // Signed in from another computer: the agents are the service's, not this computer's state.
+    const known = await fetchOwnerAgents(state)
+    throw new UsageError(`missing <agent> argument (${known.length ? `your agents: ${known.join(', ')}` : 'no agents yet; create one with: languid agent create <name>'})`, cmd)
+  }
   return requireAgent(state, name, cmd).name
 }
 
@@ -1016,7 +1023,7 @@ async function errorsCommand(state: ReturnType<typeof loadState>, rest: string[]
     for (const { r, who } of all) console.log(line(r, who))
     return
   }
-  const name = agentName(state, args[0] ?? rememberedAgent(state), cmd, true)
+  const name = await agentName(state, args[0] ?? rememberedAgent(state), cmd, true)
   const client = clientFromState(state, name)
   if (sub === 'share' || sub === 'stop') {
     const { sharing } = await client.setErrorSharing(sub === 'share')
@@ -1187,7 +1194,7 @@ async function permissionsCommand(state: ReturnType<typeof loadState>, rest: str
   const args = sub ? rest.slice(1) : rest
   if (!args[0]) throw new UsageError('missing <agent> argument', cmd)
   if (!(await serviceUp(state))) throw new UsageError('permissions needs a running languid service', cmd)
-  const name = agentName(state, args[0], cmd, true)
+  const name = await agentName(state, args[0], cmd, true)
   const client = clientFromState(state, name)
   const perms = await client.getPermissions()
   const rulesOf = (computer: string) => perms.computers.find((c) => c.computer === computer)?.rules ?? { allow: [], deny: [], allowCommands: [], denyCommands: [] }
@@ -1497,7 +1504,7 @@ async function main() {
         const m = rest[2] ? await parseModel(rest[2], 'agent') : undefined
         // The service is the single writer: go through it when it's running, so its cache stays right.
         if (await serviceUp(state)) {
-          const name = agentName(state, rest[1], 'agent', true)
+          const name = await agentName(state, rest[1], 'agent', true)
           const client = clientFromState(state, name)
           const before = (await client.describe()).model
           if (!m) return console.log(`${name} uses ${before.provider}/${before.id}`)
@@ -1533,8 +1540,14 @@ async function main() {
         if (signedInOnly && !activeServer(state).token) throw new Error('not signed in; run: languid login')
         if (signedInOnly || (!state.owner && (await serviceUp(state)))) {
           const names = await fetchOwnerAgents(state)
-          if (!names.length) return console.log(c.dim('no agents yet; create one with: languid agent create <name>'))
+          if (!names.length) return console.log(values.json ? '[]' : c.dim('no agents yet; create one with: languid agent create <name>'))
           const infos = await Promise.all(names.map((n) => clientFromState(state, n).describe().catch(() => undefined)))
+          if (values.json) {
+            return console.log(JSON.stringify(names.map((n, i) => {
+              const a = infos[i]
+              return a ? { name: n, handle: a.handle, did: a.did, model: `${a.model.provider}/${a.model.id}`, computers: a.computers } : { name: n }
+            }), null, 2))
+          }
           names.forEach((n, i) => {
             const a = infos[i]
             console.log(a ? `${n}\t${a.handle}\t${a.model.provider}/${a.model.id}\t${a.did}` : n)
@@ -1542,6 +1555,7 @@ async function main() {
           return
         }
         const agents = Object.values(state.agents)
+        if (values.json) return console.log(JSON.stringify(agents.map((a) => ({ name: a.name, did: a.agent.did, space: a.space })), null, 2))
         if (!agents.length) console.log(c.dim('no agents yet; create one with: languid agent create <name>'))
         for (const a of agents) console.log(`${a.name}\t${a.agent.did}\t${a.space}`)
         return
@@ -1551,7 +1565,7 @@ async function main() {
 
     case 'run': {
       const remote = await serviceUp(state)
-      const name = agentName(state, rest[0], cmd, remote)
+      const name = await agentName(state, rest[0], cmd, remote)
       let prompt = rest.slice(1).join(' ').trim()
       // No prompt arguments: read it from stdin (a pipe or heredoc avoids shell quoting).
       if (!prompt && !process.stdin.isTTY) {
@@ -2082,7 +2096,21 @@ async function main() {
 
     case 'thread': {
       const [action, name, thread] = rest
-      if (action !== 'export' || !name || !thread) throw new UsageError('use thread export <agent> <thread>', cmd)
+      if (action === 'list') {
+        if (!(await serviceUp(state))) throw new UsageError('thread list needs a running languid service', cmd)
+        const agent = await agentName(state, name, cmd, true)
+        const threads = await clientFromState(state, agent).listThreads()
+        if (values.json) return console.log(JSON.stringify(threads, null, 2))
+        if (!threads.length) return console.log(c.dim(`${agent} has no threads yet`))
+        const limit = values.limit ? Number(values.limit) : 20
+        if (!Number.isInteger(limit) || limit < 1) throw new UsageError('--limit takes a whole number above 0', cmd)
+        for (const t of threads.slice(0, limit)) {
+          console.log(`${c.cyan(t.rkey)}  ${c.dim(t.updatedAt.slice(0, 16).replace('T', ' '))}  ${c.dim(`${t.messages} msg`.padStart(7))}  ${t.name.replace(/\s+/g, ' ').slice(0, 80)}`)
+        }
+        if (threads.length > limit) console.log(c.dim(`${threads.length - limit} older; --limit ${threads.length} shows all`))
+        return
+      }
+      if (action !== 'export' || !name || !thread) throw new UsageError(action === 'export' ? 'use thread export <agent> <thread>' : 'use thread list <agent> or thread export <agent> <thread>', cmd)
       if (values.format !== undefined && values.format !== 'atif') throw new UsageError('the only format is atif', cmd)
       if (!(await serviceUp(state))) throw new UsageError('thread export needs a running languid service', cmd)
       return console.log(JSON.stringify(await clientFromState(state, name).exportTrajectory(thread), null, 2))
@@ -2115,10 +2143,17 @@ async function main() {
     }
 
     case 'blocks': {
-      const entry = requireAgent(state, rest[0], cmd)
-      const session = await (await import('./manager.ts')).agentSession(state, entry)
-      for (const r of await new SpaceRepo(session, entry.space).list(NSID.block)) {
-        const b = r.value
+      let blocks: Block[]
+      // Signed in from another computer: the service reads them; on the service's host, the PDS.
+      if (!state.owner && (await serviceUp(state))) {
+        blocks = (await clientFromState(state, await agentName(state, rest[0], cmd, true)).describe()).blocks
+      } else {
+        const entry = requireAgent(state, rest[0], cmd)
+        const session = await (await import('./manager.ts')).agentSession(state, entry)
+        blocks = (await new SpaceRepo(session, entry.space).list(NSID.block)).map((r) => r.value as Block)
+      }
+      if (values.json) return console.log(JSON.stringify(blocks, null, 2))
+      for (const b of blocks) {
         console.log(`${c.bold(b.label)} ${c.dim(`${b.pinned ? 'pinned' : 'unpinned'} · ${b.value.length}/${b.limit} · ${b.description}`)}`)
         console.log(b.value || c.dim('(empty)'))
         console.log()

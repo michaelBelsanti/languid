@@ -4,13 +4,25 @@
 
 import { SNAIL_ROWS } from './banner.ts'
 
+/**
+ * Colour on a terminal; plain text when output goes to a pipe or file, or NO_COLOR is set, so
+ * `languid … | grep` and saved output carry no escape codes. FORCE_COLOR turns it back on.
+ */
+export function colorOn(env: NodeJS.ProcessEnv = process.env, tty = process.stdout.isTTY): boolean {
+  if (env.FORCE_COLOR !== undefined && env.FORCE_COLOR !== '0') return true
+  if (env.NO_COLOR) return false
+  return !!tty
+}
+
+const paint = (code: string) => (s: string) => (colorOn() ? `\x1b[${code}m${s}\x1b[0m` : s)
+
 export const c = {
-  dim: (s: string) => `\x1b[2m${s}\x1b[0m`,
-  cyan: (s: string) => `\x1b[36m${s}\x1b[0m`,
-  yellow: (s: string) => `\x1b[33m${s}\x1b[0m`,
-  red: (s: string) => `\x1b[31m${s}\x1b[0m`,
-  green: (s: string) => `\x1b[32m${s}\x1b[0m`,
-  bold: (s: string) => `\x1b[1m${s}\x1b[0m`,
+  dim: paint('2'),
+  cyan: paint('36'),
+  yellow: paint('33'),
+  red: paint('31'),
+  green: paint('32'),
+  bold: paint('1'),
 }
 
 /**
@@ -51,7 +63,7 @@ export const COMMANDS: Record<string, string[]> = {
     '    any command: --as <handle> runs as another signed-in account, without switching',
   ],
   agent: [
-    'languid agent list  your agents',
+    'languid agent list [--json]  your agents',
     'languid agent create <name> [--model provider/id]  make an agent',
     'languid agent model <name> [provider/id]  show or change the model',
     'languid agent app-password list <agent>  app passwords that sign in as the agent',
@@ -63,7 +75,10 @@ export const COMMANDS: Record<string, string[]> = {
     '    send one message and print the answer; the message comes from arguments or stdin; a new thread unless -c (the latest) or --thread',
     '    commands and file changes don\'t run unless you add --yes (runs them all) or --auto (runs safe steps you asked for and sends the rest to your Inbox)',
   ],
-  thread: ['languid thread export <agent> <thread> [--format atif]  one conversation as an ATIF trajectory (JSON), its tasks embedded'],
+  thread: [
+    'languid thread list <agent> [--limit 20] [--json]  the agent\'s conversations, most recent first, with the rkey --thread takes',
+    'languid thread export <agent> <thread> [--format atif]  one conversation as an ATIF trajectory (JSON), its tasks embedded',
+  ],
   models: ['languid models [filter]  the models your agents can use, as provider/id'],
   wakeups: [
     'languid wakeups add <agent> --at ISO-time [--every seconds] <prompt…>  schedule a short check-in, with no commands or file changes',
@@ -94,7 +109,7 @@ export const COMMANDS: Record<string, string[]> = {
     'languid eval export <agent> [--run <key>] [--since date] [--pairs] [--holdout]  trials as JSONL, for training',
     'languid eval holdout add <agent> <case.json | dir>…  held-out cases the agent can\'t read',
   ],
-  blocks: ['languid blocks <agent>  the agent\'s memory blocks'],
+  blocks: ['languid blocks <agent> [--json]  the agent\'s memory blocks'],
   records: ['languid records <agent> [collection] [--json] [--public]  what\'s stored in the agent\'s space (for developers)'],
   computer: [
     'languid computer setup [--name n] [--agent a,b] [--yes]  let your agents work on this computer: register it and start its runner at login (macOS, Linux); --yes saves without asking',

@@ -38,7 +38,7 @@ See [Agents and memory](agents.md#use-the-browser-chat) and [Threads](agents.md#
 
 `languid run` flags:
 
-- `-c` continues the latest thread; `--thread <id>` continues a chosen one.
+- `-c` continues the latest thread; `--thread <id>` continues a chosen one (`languid thread list <agent>` shows their IDs).
 - `--computer <name>` runs commands on another computer.
 - `--yes` lets commands (`bash`) and file changes (`edit`, `write`) run. `languid run` can't stop to ask you, so without `--yes` or `--auto` they don't run. `--yes` never approves an outside service that needs your OK.
 - `--auto` lets [Auto](computers.md#let-a-model-approve-safe-actions-auto) approve safe actions. The rest wait in your [Inbox](/inbox).
@@ -53,7 +53,8 @@ See [Make an agent](agents.md#make-an-agent), [Models](models.md) and [App passw
 | command | what it does |
 |---|---|
 | `languid agent create <name>` | Make an agent. `--model provider/id` picks the model |
-| `languid agent list` | Your agents, with their handles and models |
+| `languid agent list` | Your agents, with their handles and models. `--json` prints them as JSON |
+| `languid blocks <agent>` | The agent's memory blocks. `--json` prints them as JSON |
 | `languid agent model <agent>` | Show the agent's model |
 | `languid agent model <agent> <provider/id>` | Change the agent's model |
 | `languid models [filter]` | List the model IDs this copy of `languid` knows, as `provider/id`. A filter keeps the IDs that contain it |
@@ -61,6 +62,7 @@ See [Make an agent](agents.md#make-an-agent), [Models](models.md) and [App passw
 | `languid agent app-password create <agent> <name>` | Make an app password and print it once, in your own terminal |
 | `languid agent app-password revoke <agent> <name>` | [Revoke an app password](app-passwords.md#review-or-revoke-a-password) |
 | `languid agent export <agent>` | Print every thread as an [ATIF trajectory](trajectories.md), one per line |
+| `languid thread list <agent>` | The agent's threads, most recent first, with the ID `--thread` takes. `--limit <n>` shows more; `--json` prints them all as JSON |
 | `languid thread export <agent> <thread>` | Print one thread as an [ATIF trajectory](trajectories.md), its tasks inside |
 
 ## Schedule prompts and job reviews

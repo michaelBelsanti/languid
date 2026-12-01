@@ -7,7 +7,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { XrpcError } from '../src/atproto/xrpc.ts'
 import { describeError, isExpected } from '../src/cli-errors.ts'
-import { closest, COMMAND_NAMES, COMMANDS, formatUsage, fullUsage, helpTopic, unknownCommand, unknownOption } from '../src/cli-usage.ts'
+import { closest, colorOn, COMMAND_NAMES, COMMANDS, formatUsage, fullUsage, helpTopic, unknownCommand, unknownOption } from '../src/cli-usage.ts'
 import { updateCheckFailure } from '../src/client-update.ts'
 
 const cli = path.resolve(import.meta.dirname, '../src/cli.ts')
@@ -159,4 +159,20 @@ test('a sign-in the service no longer accepts says to sign in again', async (t) 
     })
     assert.equal(stderr.trim(), 'error: your sign-in has run out or was ended. Sign in again: languid login', args.join(' '))
   }
+})
+
+test('colour only on a terminal, off with NO_COLOR, on again with FORCE_COLOR', () => {
+  assert.equal(colorOn({}, true), true)
+  assert.equal(colorOn({}, false), false)
+  assert.equal(colorOn({ NO_COLOR: '1' }, true), false)
+  assert.equal(colorOn({ FORCE_COLOR: '1' }, false), true)
+  assert.equal(colorOn({ FORCE_COLOR: '0' }, true), true)
+  assert.equal(colorOn({ FORCE_COLOR: '0', NO_COLOR: '1' }, true), false)
+  // Piped, an unknown command's message has no escape codes.
+  const env = { ...process.env, LANGUID_HOME: os.tmpdir(), NO_COLOR: '', FORCE_COLOR: '' }
+  delete env.NO_COLOR
+  delete env.FORCE_COLOR
+  const r = spawnSync(process.execPath, [cli, 'nosuchcommand'], { encoding: 'utf8', env })
+  assert.match(r.stderr, /languid has no command "nosuchcommand"/)
+  assert.doesNotMatch(r.stderr, /\x1b\[/)
 })
