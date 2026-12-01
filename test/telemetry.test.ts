@@ -213,7 +213,7 @@ test('owners share error reports with the recipient, and stop', { skip: skipWith
   assert.match((await owner.feedbackInbox({ status: 'resolved' })).text, /Status: resolved/)
   assert.doesNotMatch((await owner.feedbackInbox({ status: 'open' })).text, /private maintainer note/)
   const olderOpen = (await owner.feedbackInbox({ status: 'open', limit: 1 })).text
-  assert.match(olderOpen, /Reference: at:\/\//, 'filter before limiting: a newer resolved report must not hide older open feedback')
+  assert.match(olderOpen, /Reference: at:space\//, 'filter before limiting: a newer resolved report must not hide older open feedback')
   assert.ok(!olderOpen.includes(sharedFeedback.uri), 'the resolved reference is excluded')
   await assert.rejects(owner.feedbackInbox({ status: 'delivered' }), /status must be open or resolved/)
   assert.ok(!(await asRecipient.listSharedErrors()).agents[0].feedback!.some((f) => JSON.stringify(f).includes('private maintainer note')), 'shared reports never contain maintainer notes')

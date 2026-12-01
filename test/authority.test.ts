@@ -40,10 +40,10 @@ test('agents get spaces under their owner\'s own DID; old-layout agents migrate'
   made.push(a1.agent.did)
   assert.equal(state.authorities, undefined, 'no authority account is made')
   assert.equal(a1.authority, undefined)
-  assert.equal(a1.space, `at://${owner.did}/space/${NSID.spaceAgent}/a${sfx}`)
+  assert.equal(a1.space, `at:space/${owner.did}/${NSID.spaceAgent}/a${sfx}`)
   const a2 = await m.createAgent(state, `b${sfx}`, { model })
   made.push(a2.agent.did)
-  assert.equal(a2.space, `at://${owner.did}/space/${NSID.spaceAgent}/b${sfx}`)
+  assert.equal(a2.space, `at:space/${owner.did}/${NSID.spaceAgent}/b${sfx}`)
   assert.equal(loadState().agents[`b${sfx}`].space, a2.space, 'the agent is saved')
   await assert.rejects(m.createAgent(state, `a${sfx}`, { model }), /already exists/)
   // The owner governs the space.
@@ -103,7 +103,7 @@ test('agents get spaces under their owner\'s own DID; old-layout agents migrate'
   // Dry run: reports, changes nothing.
   const dry = await migrateAuthority(state, name, false)
   assert.equal(dry.applied, false)
-  assert.equal(dry.newSpace, `at://${owner.did}/space/${NSID.spaceAgent}/${name}`)
+  assert.equal(dry.newSpace, `at:space/${owner.did}/${NSID.spaceAgent}/${name}`)
   assert.equal(dry.authority.did, owner.did)
   assert.equal(dry.repos.length, 1, 'only the agent has records')
   assert.equal(dry.repos[0].counts[NSID.message], beforeMessages.length)

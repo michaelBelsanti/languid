@@ -247,7 +247,7 @@ test('sign-in gives a session scoped to its owner', { skip: skipWithoutStack(up)
   await assert.rejects(bobClient.createAgent('Not A Name'), /AgentNotCreated/)
   const bobAgent = await bobClient.createAgent(`bb${sfx}`)
   made.push(bobAgent.did)
-  assert.equal(bobAgent.space, `at://${bob.did}/space/${NSID.spaceAgent}/bb${sfx}`)
+  assert.equal(bobAgent.space, `at:space/${bob.did}/${NSID.spaceAgent}/bb${sfx}`)
   assert.equal(loadState().authorities, undefined, 'no authority account is made')
   assert.deepEqual((await get(bobToken, 'ai.languid.session.get')).body.agents, [`bb${sfx}`])
   const bobs = new LanguidClient(url, bobToken, `bb${sfx}`)
@@ -261,7 +261,7 @@ test('sign-in gives a session scoped to its owner', { skip: skipWithoutStack(up)
   // The installation's own token creates agents for the installation owner, with no limit.
   const own = await new LanguidClient(url, token, '').createAgent(`oc${sfx}`)
   made.push(own.did)
-  assert.equal(own.space, `at://${alice.did}/space/${NSID.spaceAgent}/oc${sfx}`)
+  assert.equal(own.space, `at:space/${alice.did}/${NSID.spaceAgent}/oc${sfx}`)
 
   // Signing out ends the session; the installation token can't be signed out.
   const out = await fetch(`${url}/xrpc/ai.languid.session.delete`, { method: 'POST', headers: { authorization: `Bearer ${bobToken}` }, body: '{}' })

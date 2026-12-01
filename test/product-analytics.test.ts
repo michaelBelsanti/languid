@@ -56,7 +56,7 @@ test('product analytics: a project is a space of the owner\'s, written by the op
   assert.equal(p.name, 'My app')
   assert.match(p.id, /^[a-z][a-z2-7]{9}$/)
   assert.match(p.key, /^lpk_[A-Za-z0-9_-]{24}$/)
-  assert.equal(p.space, `at://did:plc:owner/space/${PROJECT_SPACE_TYPE}/${p.id}`)
+  assert.equal(p.space, `at:space/did:plc:owner/${PROJECT_SPACE_TYPE}/${p.id}`)
   const made = calls.find((c) => c.nsid === 'com.atproto.space.createSpace')
   assert.equal(made?.did, 'did:plc:owner')
   const members = calls.find((c) => c.nsid === 'com.atproto.memberspace.putMembers')?.body as { members: { did: string; write: boolean }[] }

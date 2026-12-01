@@ -42,7 +42,7 @@ const oneOf = <T extends string>(v: unknown, name: string, values: readonly T[])
   return v as T
 }
 const atUri = (v: string, name: string) => {
-  if (!/^at:\/\/\S+$/.test(v) || v.length > 1000) throw new Error(`${name} must be an at:// URI`)
+  if (!/^at:(\/\/|space\/)\S+$/.test(v) || v.length > 1000) throw new Error(`${name} must be an at:// or at:space/ URI`)
   return v
 }
 

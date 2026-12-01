@@ -475,8 +475,8 @@ export function validateMachine(input: any, owner: string, existing?: Machine): 
 export function validateExtends(x: any): { uri: string; cid?: string } {
   const v = typeof x === 'string' ? { uri: x } : x
   const uri = typeof v?.uri === 'string' ? v.uri.trim() : ''
-  if (uri.length > 1000 || !/^at:\/\/\S+\/ai\.languid\.machine\/[A-Za-z0-9._:~-]{1,512}$/.test(uri)) {
-    throw new Error('extends must be the at:// URI of a Machine (ai.languid.machine)')
+  if (uri.length > 1000 || !/^at:(\/\/|space\/)\S+\/ai\.languid\.machine\/[A-Za-z0-9._:~-]{1,512}$/.test(uri)) {
+    throw new Error('extends must be the at:// or at:space/ URI of a Machine (ai.languid.machine)')
   }
   if (v.cid !== undefined && v.cid !== null && (typeof v.cid !== 'string' || !/^[a-z0-9]{8,128}$/.test(v.cid))) throw new Error('extends.cid must be a CID')
   return { uri, ...(typeof v.cid === 'string' ? { cid: v.cid } : {}) }
