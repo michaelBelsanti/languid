@@ -17,7 +17,7 @@ Languid's bot serves every agent and shows Languid's name. A bot of your own sho
 
 1. In Telegram, open [BotFather](https://t.me/BotFather) and send **/newbot**. Use your agent's name.
 2. Copy the token BotFather sends.
-3. On [Telegram](/telegram), paste the token and pick the agent.
+3. On [Telegram](/telegram), choose **Add a bot**, paste the token and pick the agent, then choose **Add bot**.
 4. On the bot's page, tap **Link Telegram**, then press **Start** in Telegram.
 
 Languid sets up the rest: group access, and threads as topics in your direct messages.

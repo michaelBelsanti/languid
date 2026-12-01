@@ -11,7 +11,7 @@ import { test } from 'node:test'
 import { createModels } from '@earendil-works/pi-ai'
 import { hashToken } from '../src/hub.ts'
 import { saveState, type State } from '../src/state.ts'
-import { telegramBotPage, telegramPage } from '../src/telegram/page.ts'
+import { telegramBotPage, telegramNewPage, telegramPage } from '../src/telegram/page.ts'
 
 test('Link Telegram is a link that redirects to t.me with a fresh code, for the owner only', async (t) => {
   const oldHome = process.env.LANGUID_HOME
@@ -66,6 +66,20 @@ test('Link Telegram is a link that redirects to t.me with a fresh code, for the 
   const shared = await get('/telegram/link?agent=first')
   assert.equal(shared.status, 303)
   assert.match(shared.headers.get('location')!, /^\/telegram\?error=/)
+
+  // Add a bot is its own page; a bad form comes back to it with the reason.
+  const list = await (await get('/telegram')).text()
+  assert.match(list, /<a class="k-btn k-primary" href="\/telegram\/new">Add a bot<\/a>/)
+  assert.doesNotMatch(list, /<summary>Set up/)
+  const add = await get('/telegram/new?agent=first')
+  assert.equal(add.status, 200)
+  const addHtml = await add.text()
+  assert.match(addHtml, /<form method="post" action="\/telegram\/new"/)
+  assert.match(addHtml, /<option value="first" selected>/)
+  const bad = await fetch(`${url}/telegram/new`, { method: 'POST', redirect: 'manual', headers: { cookie: `languid_session=${aliceToken}`, origin: url, 'content-type': 'application/x-www-form-urlencoded' }, body: 'agent=nobody&token=x' })
+  assert.equal(bad.status, 303)
+  assert.match(bad.headers.get('location')!, /^\/telegram\/new/)
+  assert.equal((await get('/telegram/new', '')).headers.get('location'), '/')
 })
 
 test('the pages link instead of posting, and only /telegram may send a form to t.me', () => {
@@ -77,4 +91,7 @@ test('the pages link instead of posting, and only /telegram may send a form to t
   const list = telegramPage({ rows: [], agents: [{ name: 'first', handle: 'first.test' }], shared: { username: 'LanguidBot' } })
   assert.match(String(list.body), /<form method="get" action="\/telegram\/link"/)
   assert.match(String(list.headers['content-security-policy']), /form-action 'self' https:\/\/t\.me;/)
+  const add = telegramNewPage({ agents: [{ name: 'first', handle: 'first.test' }] })
+  assert.match(String(add.body), /href="https:\/\/t\.me\/BotFather"/)
+  assert.match(String(add.body), /<button class="k-primary">Add bot<\/button>/)
 })

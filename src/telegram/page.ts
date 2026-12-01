@@ -79,38 +79,61 @@ export function telegramPage(v: TelegramView): Page {
         .join('') +
       `</ul>`
     : ''
-  const none = `<p>Make an agent first.</p>`
   const shared = v.shared
-    ? `<div class="k-opt"><h3>Languid’s bot</h3><p>Ready now. Pick an agent, then press Start in Telegram.</p>` +
-      (v.agents.length
-        ? `<form method="get" action="/telegram/link">${agentSelect(v.agents, undefined, 'link-agent')}<button class="k-primary">Open Telegram</button></form>`
-        : none) +
-      `</div>`
+    ? section(
+        'Languid’s bot',
+        v.agents.length
+          ? `<form method="get" action="/telegram/link" class="k-inline">${agentSelect(v.agents, undefined, 'link-agent')}<button class="k-primary">Open Telegram</button></form>` +
+              `<p class="k-tip">Ready now. Pick an agent, then press Start in Telegram.</p>`
+          : `<p class="k-empty">Make an agent first.</p>`,
+      )
     : ''
-  const own =
-    `<div class="k-opt"><h3>Your own bot</h3><p>Shows your agent’s name and picture. Takes two minutes.</p>` +
-    (v.agents.length
-      ? `<details${v.shared ? '' : ' open'}><summary>Set up</summary>` +
-        `<ol class="k-steps">` +
-        `<li><span>Send <code>/newbot</code> to <a href="https://t.me/BotFather" target="_blank" rel="noopener">BotFather</a>.</span></li>` +
-        `<li><span>Paste the token BotFather sends.</span></li>` +
-        `<li><span>Tap Link Telegram on the next page.</span></li>` +
-        `</ol>` +
-        `<form method="post" action="/telegram" class="k-form">${hidden('action', 'add')}` +
-        `<label for="token">Bot token</label><input id="token" name="token" type="password" autocomplete="off" placeholder="123456:ABC…" required>` +
-        `<label for="agent">Agent</label>${agentSelect(v.agents)}` +
-        `<button${v.shared ? '' : ' class="k-primary"'}>Add bot</button></form></details>`
-      : none) +
-    `</div>`
+  // One filled button per page: Languid's bot's Open Telegram when there is one, else Add a bot.
+  const add = `<a class="k-btn${v.shared ? '' : ' k-primary'}" href="/telegram/new">Add a bot</a>`
   return page(
     200,
     'Telegram · Languid',
     KIT_CSS +
-      `<div class="k-head"><div><h1>Telegram</h1><p>Chat with your agents from Telegram. Only you can talk to them there.</p></div></div>` +
+      `<div class="k-head"><div><h1>Telegram</h1><p>Chat with your agents from Telegram. Only you can talk to them there.</p></div><div class="k-acts">${add}</div></div>` +
       notice(v.notice) +
-      (rows ? section('Connected', rows, v.shared ? '<span>Send /agent in Telegram to switch</span>' : '') : '') +
-      section('Connect', `<div class="k-opts">${shared}${own}</div>`),
+      section('Connected', rows || `<p class="k-empty">Nothing connected yet.</p>`, rows && v.shared ? '<span>Send /agent in Telegram to switch</span>' : '') +
+      shared,
     { path: '/telegram', app: true, settings: true, formAction: "'self' https://t.me" },
+  )
+}
+
+// ---- add a bot -------------------------------------------------------------
+
+export interface TelegramNewView {
+  agents: Agent[]
+  /** The agent to pick first. */
+  agent?: string
+  notice?: Notice
+}
+
+/** /telegram/new: make a bot with BotFather, paste its token, pick the agent. */
+export function telegramNewPage(v: TelegramNewView): Page {
+  const body = v.agents.length
+    ? `<ol class="k-steps tg-steps">` +
+      `<li><span>Open <a href="https://t.me/BotFather" target="_blank" rel="noopener">@BotFather</a> in Telegram and send <code>/newbot</code>.</span></li>` +
+      `<li><span>Pick a name and a username for the bot.</span></li>` +
+      `<li><span>Paste the token BotFather sends you.</span></li>` +
+      `</ol>` +
+      `<form method="post" action="/telegram/new" class="k-form tg-add">` +
+      `<label for="token">Bot token</label><input id="token" name="token" type="password" autocomplete="off" placeholder="123456:ABC…" required autofocus>` +
+      `<label for="agent">Agent</label>${agentSelect(v.agents, v.agent)}` +
+      `<button class="k-primary">Add bot</button></form>`
+    : `<p class="k-empty">Make an agent first.</p>`
+  return page(
+    200,
+    'Add a bot · Telegram · Languid',
+    KIT_CSS +
+      `<style>.tg-steps{margin:0 0 var(--s-5)}.tg-steps>li{font-size:var(--t-md)}.tg-add{max-width:24rem}.tg-add select{max-width:none}</style>` +
+      `<p class="k-crumb"><a href="/telegram">Telegram</a> /</p>` +
+      `<div class="k-head"><div><h1>Add a bot</h1><p>A Telegram bot with your agent’s name and picture.</p></div></div>` +
+      notice(v.notice) +
+      body,
+    { path: '/telegram', app: true, settings: true },
   )
 }
 

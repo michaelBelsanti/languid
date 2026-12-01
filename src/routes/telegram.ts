@@ -2,9 +2,9 @@
 import type http from 'node:http'
 import { UserError } from '../discord/bots.ts'
 import type { TelegramBots } from '../telegram/bots.ts'
-import { keyFromPath, telegramBotPage, telegramPage } from '../telegram/page.ts'
+import { keyFromPath, telegramBotPage, telegramNewPage, telegramPage } from '../telegram/page.ts'
 import { notFoundPage, simplePage } from '../web.ts'
-import type { PageCtx, Route } from './ctx.ts'
+import type { PageCtx, Route, WebSession } from './ctx.ts'
 
 export function telegramRoutes(ctx: PageCtx, telegram: TelegramBots): Route[] {
   const { reads, log, signedInPage, issueNotice, seeOther, seeOtherWithNotice, writePage, readText, takeNotice, zoneOf, handleOf, limit, tooMany } = ctx
@@ -30,6 +30,32 @@ export function telegramRoutes(ctx: PageCtx, telegram: TelegramBots): Route[] {
     return send(200)
   }
 
+
+  async function addBot(url: URL, req: http.IncomingMessage, res: http.ServerResponse, who: WebSession) {
+    const mine = reads.agentNamesOf(who.did)
+    const back = (notice: { text: string; error?: boolean }, to = url.pathname) => seeOtherWithNotice(res, who.did, to, notice)
+    if (req.method === 'POST') {
+      if (!ctx.logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
+      if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))
+      const form = new URLSearchParams(await readText(req, MAX_BODY.register))
+      const agent = form.get('agent') ?? ''
+      if (!mine.includes(agent)) return back({ text: `You have no agent named ${agent}.`, error: true })
+      try {
+        const bot = await telegram.add(who.did, form.get('token') ?? '', agent)
+        log(`${who.handle} added Telegram bot ${bot.username} for ${agent}`)
+        return back({ text: `Added @${bot.username} for ${handleOf(agent)}. Next, tap Link Telegram to connect your Telegram account.` }, `/telegram/${bot.key}`)
+      } catch (e) {
+        if (!(e instanceof UserError)) log(`/telegram/new failed: ${e instanceof Error ? e.stack : e}`)
+        return back({ text: e instanceof UserError ? e.message : 'That failed. Try again.', error: true })
+      }
+    }
+    if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the form on the page.</p>'))
+    const consume = req.method === 'GET'
+    const error = takeNotice(who.did, url.pathname, 'error', url.searchParams.get('error'), consume)
+    const agents = mine.map((name) => ({ name, handle: handleOf(name) }))
+    const want = url.searchParams.get('agent') ?? undefined
+    return writePage(req, res, telegramNewPage({ agents, ...(want && mine.includes(want) ? { agent: want } : {}), ...(error ? { notice: { text: error, error: true } } : {}) }))
+  }
 
   async function telegramRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = signedInPage(req, res, ip)
@@ -64,6 +90,8 @@ export function telegramRoutes(ctx: PageCtx, telegram: TelegramBots): Route[] {
         return seeOther(res, `${from}?error=${encodeURIComponent(text)}`)
       }
     }
+    // /telegram/new: add an own bot from BotFather. Errors come back here with the form.
+    if (url.pathname === '/telegram/new') return addBot(url, req, res, who)
     // /telegram lists the links and bots; /telegram/<key> is one of them.
     const seg = /^\/telegram\/([\w-]{1,40})$/.exec(url.pathname)?.[1]
     const key = seg ? keyFromPath(seg) : undefined
@@ -81,13 +109,7 @@ export function telegramRoutes(ctx: PageCtx, telegram: TelegramBots): Route[] {
       const agent = form.get('agent') ?? ''
       const mine = reads.agentNamesOf(who.did)
       try {
-        if (!key) {
-          if (action !== 'add') return back({ text: 'Unknown action.', error: true })
-          if (!mine.includes(agent)) return back({ text: `You have no agent named ${agent}.`, error: true })
-          const bot = await telegram.add(who.did, form.get('token') ?? '', agent)
-          log(`${who.handle} added Telegram bot ${bot.username} for ${agent}`)
-          return back({ text: `Added @${bot.username} for ${handleOf(agent)}. Next, tap Link Telegram to connect your Telegram account.` }, `/telegram/${bot.key}`)
-        }
+        if (!key) return back({ text: 'Unknown action.', error: true })
         const current = telegram.list(who.did).find((b) => b.key === key)
         if (!current) return back({ text: 'There is no such bot.', error: true }, '/telegram')
         if (action === 'agent') {
