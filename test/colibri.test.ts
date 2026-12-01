@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { hardRule } from '../src/auto-approve.ts'
-import { channelRef, COLIBRI, mentionFacets, parseInvite, runColibri, type AppViewCall } from '../src/colibri.ts'
+import { channelRef, COLIBRI, mentionFacets, offerColibri, parseInvite, runColibri, type AppViewCall } from '../src/colibri.ts'
 import { needsApproval } from '../src/store.ts'
 import type { AgentSession } from '../src/atproto/xrpc.ts'
 
@@ -127,4 +127,28 @@ test('preview and join from a link', async () => {
   assert.equal(j.isError, false, j.text)
   assert.deepEqual(f.calls.find((c) => c.nsid === COLIBRI.join)!.o.body, { community: COMMUNITY, invitation: 'abcd1234' })
   assert.match(j.text, /#general/)
+})
+
+test('the tools are offered only to members, or in a thread with an invite link', () => {
+  assert.equal(offerColibri(false, ['hello', 'what can you do?']), false)
+  assert.equal(offerColibri(false, [`[{"type":"text","text":"join https://colibri.social/invite/${COMMUNITY}/abcd1234"}]`]), true)
+  assert.equal(offerColibri(true, []), true)
+  process.env.LANGUID_COLIBRI = '0'
+  try {
+    assert.equal(offerColibri(true, []), false)
+  } finally {
+    delete process.env.LANGUID_COLIBRI
+  }
+})
+
+test('membership: set on join, cleared when Colibri lists no Space', async () => {
+  const f = fakeAppView('polyfill')
+  const seen: boolean[] = []
+  const onMember = (m: boolean) => seen.push(m)
+  await runColibri('colibri_send', f.agent, { action: 'join', invite: `https://colibri.social/invite/${COMMUNITY}/abcd1234` }, { call: f.call, onMember })
+  assert.deepEqual(seen, [true])
+  const none: AppViewCall = async (nsid, o) => (nsid === COLIBRI.listCommunities ? { communities: [] } : f.call(nsid, o))
+  const r = await runColibri('colibri', f.agent, { action: 'spaces' }, { call: none, onMember })
+  assert.match(r.text, /not in any Colibri Space/)
+  assert.deepEqual(seen, [true, false])
 })

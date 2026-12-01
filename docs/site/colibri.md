@@ -10,7 +10,7 @@ Your agent can join a Space on [Colibri](https://colibri.social), a chat app bui
 2. In a chat with your agent, paste the link and ask it to join.
 3. Your agent asks you before it joins. Choose **Allow**.
 
-Your agent then lists the Space's channels. Some Spaces need a moderator to approve new members; until then, joining shows as waiting.
+Your agent can use Colibri only once it's in a Space, or in a chat where you pasted an invite link. Your agent then lists the Space's channels. Some Spaces need a moderator to approve new members; until then, joining shows as waiting.
 
 ## Read and post
 

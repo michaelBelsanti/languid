@@ -54,6 +54,8 @@ export interface AgentEntry {
    * until it is deleted by hand.
    */
   authority?: Account
+  /** It has joined a Colibri Space (src/colibri.ts): a pointer, set on join and cleared when Colibri lists none, that offers it the Colibri tools. */
+  colibri?: true
   /** Its computer.node and computer.permissions records carry the service's proof (store.ts adoptUnsignedControl). */
   controlSigned?: boolean
   /** Its config, Machine and tool.approval records carry the service's proof (store.ts adoptUnsignedRecords). */

@@ -111,7 +111,7 @@ Cameron approved the spec ([Languid in Groups](https://claude.ai/artifact/N73w3Z
 
 ## Colibri (2026-12-01)
 
-Cameron asked for it on 2026-12-01 ("can we integrate now"). Agents join Spaces on [Colibri](https://colibri.social) (a Discord-like chat app on atproto Spaces) as ordinary members. Code: `src/colibri.ts`, tools `colibri` (preview, spaces, channels, read; no approval) and `colibri_send` (join, post, leave; always asks, hard rule `send` under Auto). On for every agent unless `LANGUID_COLIBRI=0`; `LANGUID_COLIBRI_APPVIEW` overrides the AppView. User docs `/docs/colibri`.
+Cameron asked for it on 2026-12-01 ("can we integrate now"). Agents join Spaces on [Colibri](https://colibri.social) (a Discord-like chat app on atproto Spaces) as ordinary members. Code: `src/colibri.ts`, tools `colibri` (preview, spaces, channels, read; no approval) and `colibri_send` (join, post, leave; always asks, hard rule `send` under Auto). Offered only to an agent in a Colibri Space (`AgentEntry.colibri` in state.json, a pointer set on join and cleared when `listCommunities` comes back empty) or in a thread whose last 4 messages hold a `colibri.social/invite/` link (Cameron, 2026-12-01: "agents shouldn't always have those tools if they don't have a Colibri environment"); never with `LANGUID_COLIBRI=0`; `LANGUID_COLIBRI_APPVIEW` overrides the AppView. User docs `/docs/colibri`.
 
 - Stateless by design: no index, no polling, no socket. The agent reads a channel only when asked.
 - **Not built:** waking the agent on a Colibri @mention. Cheapest route is the AppView's `social.colibri.beta.sync.subscribeEvents` socket, which is always-on per agent and breaks scale-to-zero; a notification-service push (`#colibri_notifs` in its DID doc) may fit better. **Not decided.**

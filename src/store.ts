@@ -65,7 +65,7 @@ import { loadImage, IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from './images.ts
 import type { JobReport } from './jobs.ts'
 import { awaitingOwner, machineInput, machinePolicy, machinesContext, machineToolNames, resolveMachine } from './machines.ts'
 import type { ToolContent } from './runner.ts'
-import type { AgentEntry, State } from './state.ts'
+import { updateState, type AgentEntry, type State } from './state.ts'
 import { sameUrlKey, untrusted, type FetchedPage, type SearchResult } from './web-search.ts'
 import { callMethod, renderXrpcContext, runScript } from './codemode.ts'
 import { SPACE_COLLECTIONS } from './methods.ts'
@@ -1497,6 +1497,28 @@ export class AgentStore {
     return this.rulesFor(computer).allow.includes(tool)
   }
 
+  /** Whether the agent is in a Colibri Space (src/colibri.ts): the pointer that offers it the Colibri tools, kept in state.json. */
+  setColibriMember(member: boolean) {
+    if (!!this.entry.colibri === member) return
+    const set = (e: AgentEntry | undefined) => {
+      if (!e) return
+      if (member) e.colibri = true
+      else delete e.colibri
+    }
+    set(this.entry)
+    try {
+      updateState(this.state, (s) => set(s.agents[this.entry.name]))
+    } catch {
+      // A client without the service's state: the pointer lives in memory for this process.
+    }
+  }
+
+  /** The text of the thread's last few messages, for deciding which tools a turn is offered. */
+  recentText(thread: string, n = 4): string[] {
+    if (!this.messages) return []
+    return this.liveMessages(thread).slice(-n).map((m) => JSON.stringify(m.value.parts ?? []))
+  }
+
   /** Every always-allow rule, by computer then tool. */
   alwaysAllowed(): { computer: string; tool: string }[] {
     return [...this.permissions.keys()].sort().flatMap((computer) => this.rulesFor(computer).allow.map((tool) => ({ computer, tool })))
@@ -1867,7 +1889,7 @@ export class AgentStore {
       if (thread && this.excludedTools(thread)?.has(name)) return { text: `${name} isn't available in this thread.`, isError: true }
     }
     if (name === 'task') return this.runTask(toolCallId, params)
-    if (name === 'colibri' || name === 'colibri_send') return runColibri(name, { did: this.entry.agent.did, session: this.session, pds: this.state.pds }, params ?? {}, { signal })
+    if (name === 'colibri' || name === 'colibri_send') return runColibri(name, { did: this.entry.agent.did, session: this.session, pds: this.state.pds }, params ?? {}, { signal, onMember: (m) => this.setColibriMember(m) })
     if (name.startsWith('group_')) {
       const thread = this.callsById.get(toolCallId)?.value.thread
       if (!this.groups || !thread) return { text: 'Groups are off on this service.', isError: true }

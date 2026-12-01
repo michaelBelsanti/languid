@@ -113,15 +113,38 @@ interface Channel { space: string; type: string; name?: string; description?: st
 interface Message { uri: string; text?: string; createdAt?: string; author?: { did?: string; handle?: string; displayName?: string; isBot?: boolean }; parent?: { uri?: string } }
 interface Invitation { invitation?: { active?: boolean; expiresAt?: string }; community?: Community }
 
+export interface ColibriOptions {
+  call?: AppViewCall
+  signal?: AbortSignal
+  /** Told whether the agent is in any Colibri Space, when a call shows it: true on a join, false when Colibri lists none. */
+  onMember?: (member: boolean) => void
+}
+
+/** An invite link in text: what lets an agent with no Colibri Space yet see the Colibri tools. */
+export const COLIBRI_INVITE = /colibri\.social\/invite\//i
+
+/**
+ * Whether an agent is offered the Colibri tools in a thread: it's in a Colibri Space (the pointer
+ * set on join, `AgentEntry.colibri`), or one of the thread's last few messages has an invite link,
+ * so a first join works. Otherwise it sees neither tool (Cameron, 2026-12-01).
+ */
+export function offerColibri(member: boolean, recent: string[]): boolean {
+  if (!colibriEnabled()) return false
+  return member || recent.some((t) => COLIBRI_INVITE.test(t))
+}
+
 export class ColibriError extends Error {}
 
 /** The Colibri tools for one agent. `call` reaches the AppView; tests pass their own. */
-export function colibriTools(agent: ColibriAgent, opts: { call?: AppViewCall; signal?: AbortSignal } = {}) {
+export function colibriTools(agent: ColibriAgent, opts: ColibriOptions = {}) {
+  const member = (m: boolean) => opts.onMember?.(m)
   const call: AppViewCall = opts.call ?? ((nsid, o) => appViewCall(agent, nsid, { ...o, signal: opts.signal }))
 
   async function communities(): Promise<Community[]> {
     const r = (await call(COLIBRI.listCommunities, { method: 'GET' })) as { communities?: Community[] }
-    return r.communities ?? []
+    const all = r.communities ?? []
+    if (!all.length) member(false)
+    return all
   }
 
   /** A community the agent is in, by DID, handle or name. */
@@ -217,6 +240,7 @@ export function colibriTools(agent: ColibriAgent, opts: { call?: AppViewCall; si
     }
     if (!community) throw new ColibriError('That invite names no Space. Use the whole link.')
     const r = (await call(COLIBRI.join, { method: 'POST', body: { community, ...(inv.code ? { invitation: inv.code } : {}) } })) as { status?: string }
+    member(true)
     if (r?.status === 'pending') return `Asked to join ${community}. A moderator has to approve it; check again later with colibri action "spaces".`
     let tail = ''
     try {
@@ -230,6 +254,8 @@ export function colibriTools(agent: ColibriAgent, opts: { call?: AppViewCall; si
   async function leave(space: unknown): Promise<string> {
     const c = await pickCommunity(space)
     await call(COLIBRI.leave, { method: 'POST', body: { community: c.did } })
+    // The last Space left: the agent stops being offered the Colibri tools (communities() says so).
+    await communities().catch(() => undefined)
     return `Left ${c.name}.`
   }
 
@@ -280,7 +306,7 @@ export function appViewCall(agent: ColibriAgent, nsid: string, o: { method: 'GET
 }
 
 /** Runs one of the two Colibri tools. */
-export async function runColibri(tool: 'colibri' | 'colibri_send', agent: ColibriAgent, params: Record<string, unknown>, opts: { call?: AppViewCall; signal?: AbortSignal } = {}): Promise<{ text: string; isError: boolean }> {
+export async function runColibri(tool: 'colibri' | 'colibri_send', agent: ColibriAgent, params: Record<string, unknown>, opts: ColibriOptions = {}): Promise<{ text: string; isError: boolean }> {
   const t = colibriTools(agent, opts)
   const action = String(params.action ?? '')
   try {
