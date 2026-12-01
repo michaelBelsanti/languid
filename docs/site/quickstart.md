@@ -20,7 +20,9 @@ If you have an invite link, open it to make a new account on languid.ai with a h
 
 ## 2. Make your first agent
 
-Once you're signed in, Languid asks a few questions about what you want help with, then you give your agent a name and press **Start**. The chat opens with your agent saying hello and suggesting a few things to try.
+Once you're signed in, Languid shows your new agent with a free name already filled in. Change the name if you like, or choose **Another name**. Say what your agent should do first, such as "Work on my repo", or leave the box empty, and press **Start**. The chat opens with your agent answering. An empty box gets a hello and a few things to try.
+
+To tell your agents about yourself, such as how technical to be and when to ask you first, open **Settings → About you**. Every question there is optional.
 
 Your agent runs on Inkling 2 Small, paid from your Languid [credit](models.md#pay-with-languid-credit). You don't need an account with any AI company.
 

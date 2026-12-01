@@ -42,7 +42,7 @@ import { AuthStreaks } from './auth-streaks.ts'
 import { ChatGPTConnections, CODEX, renewingChatGPT, withOwnerChatGPT, XAI, type Connection as SubscriptionConnection } from './chatgpt.ts'
 import { codexSpeeds } from './codex-speeds.ts'
 import { type Connection, pushRecent } from './model-groups.ts'
-import { isVia, now, NSID, onboardingMemory, languidSystemMemory, SYSTEM_DESCRIPTION, aboutAnswers, aboutSettled, ownerProfileMemory, parseOwnerProfile, withOwnerAnswers, type OwnerProfile, type ApprovalRequest, type ToolApproval, type ChatIntent, type ComputerNode, type MessagePart, type Schedule, type ToolCall, type Wakeup, type Machine } from './records.ts'
+import { isVia, now, NSID, onboardingMemory, languidSystemMemory, SYSTEM_DESCRIPTION, aboutAnswers, PACE_APPROVAL, ownerProfileMemory, parseOwnerProfile, withOwnerAnswers, type OwnerProfile, type ApprovalRequest, type ToolApproval, type ChatIntent, type ComputerNode, type MessagePart, type Schedule, type ToolCall, type Wakeup, type Machine } from './records.ts'
 import { DEFAULT_SERVICE, displayNameOf, getAgent, home, loadState, peekState as peekStateOnDisk, saveState, updateState, type PendingTask, type State } from './state.ts'
 import { stateReader, type StateView } from './state-access.ts'
 import { moveRules } from './approvals.ts'
@@ -99,7 +99,7 @@ import { NOTIFY_JS, SW_JS } from './notify-page.ts'
 import { SEARCH_ACTIONS } from './search-settings.ts'
 import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_SECONDS, transcribe, transcribeRefusal } from './transcribe.ts'
 import { publishedClientRelease } from './client-release.ts'
-import { ago, aboutYouPage, setHandleExample, accountPage, FIRST_TASK_MAX, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, WELCOME_JS, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, AGENT_COOKIE, agentBase, agentNest, setAgentHandles, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, NAV_JS, FORMS_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, APP_ICON, appManifest, COLOR_SCHEME_HINT, suggestedAgentBase, type ChatCall, type ChatItem, installCommandWindows, appsPage, newAgentPage, SETTINGS_NAV, settingsNav, settingsSidebar, agentHead, type AgentTab, aboutFlowPage, aboutStateFrom, ABOUT_STEPS, type AboutState, type AboutStep } from './web.ts'
+import { ago, aboutYouPage, setHandleExample, accountPage, FIRST_TASK_MAX, firstJobFromText, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, WELCOME_JS, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, AGENT_COOKIE, agentBase, agentNest, setAgentHandles, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, NAV_JS, FORMS_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, APP_ICON, appManifest, COLOR_SCHEME_HINT, suggestedAgentBase, type ChatCall, type ChatItem, installCommandWindows, appsPage, newAgentPage, SETTINGS_NAV, settingsNav, settingsSidebar, agentHead, type AgentTab, aboutFlowPage, aboutStateFrom, ABOUT_STEPS, type AboutState, type AboutStep } from './web.ts'
 import { budgetLeft, budgetRefusal, BudgetError, managedPrice, onLanguidKeys, MAX_INVITE_USES, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, installDefaultModel, houseModels, findOwnerDid, findOwnerInvite, HANDLE_LABEL, inviteRef, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { chatAdmissionKey, chatProof, chatProofSecret, validChatProof } from './chat-proof.ts'
@@ -1214,8 +1214,6 @@ export function createService(opts: ServeOptions) {
   const executingCalls = new Set<string>()
   /** The owner of things recorded before sign-in existed. */
   const installOwner = (state: StateView) => state.owner?.did ?? ''
-  /** Set when an owner skips Home's What brings you to Languid? step. */
-  const ABOUT_SKIP_COOKIE = 'languid_about_skip'
   /** The handle a browser just signed up as, so a spent sign-up link sends it back to signing in. */
   const SIGNED_UP_COOKIE = 'languid_signed_up'
   setAgentHandles((name) => reads.agent(name)?.agent.handle)
@@ -5418,35 +5416,32 @@ export function createService(opts: ServeOptions) {
       const rawStep = q.get('s')
       const step = (ABOUT_STEPS as readonly string[]).includes(rawStep ?? '') ? (rawStep as AboutStep) : 'goal'
       const st = aboutStateFrom(q)
-      // A follow-up with nothing picked can't go on: back to it, with a word.
-      const needsPick = step !== 'goal' && step !== 'follow' && st.goal && !st.picks.length && !st.text
+      // Every question is optional: Next with nothing picked just goes on.
       if (req.method === 'GET') {
         if (step === 'goal' && !q.has('goal')) funnelStep('about-opened', who.did, { when: until('onboarded') })
-        funnelStep('about-step', who.did, { detail: needsPick ? 'follow' : step, when: until('onboarded') })
+        funnelStep('about-step', who.did, { detail: step, when: until('onboarded') })
       }
-      return writePage(req, res, aboutFlowPage({ step: needsPick ? 'follow' : step, state: st, agent: agentName, next: nextOf(q), ...(needsPick ? { error: 'Pick one to go on.' } : {}) }))
+      return writePage(req, res, aboutFlowPage({ step, state: st, agent: agentName, next: nextOf(q) }))
     }
     if (req.method !== 'POST') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the buttons on the page.</p>'))
     if (!logins.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
     const form = new URLSearchParams(await readText(req, MAX_BODY.register))
     const next = nextOf(form)
-    const secure = 'origin' in signIn && signIn.origin.startsWith('https:')
-    const seen = `${ABOUT_SKIP_COOKIE}=1; Path=/; Max-Age=${365 * 86400}; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`
     try {
-      if (form.get('action') === 'skip') {
+      const st = aboutStateFrom(form)
+      // Nothing answered at all is a skip.
+      if (form.get('action') === 'skip' || !aboutAnswers({ ...st, createdAt: '', updatedAt: '' })) {
         const saved = await saveOwnerAnswers(who.did, 'skip')
         funnelStep('about-skipped', who.did, { detail: saved.goal ?? '', when: until('onboarded') })
         funnelStep('onboarded', who.did, { detail: 'skipped' })
-        res.writeHead(303, { location: next, 'set-cookie': seen, 'cache-control': 'no-store' })
+        res.writeHead(303, { location: next, 'cache-control': 'no-store' })
         return res.end()
       }
-      const st = aboutStateFrom(form)
-      if (!st.goal) return seeOther(res, `/about${next === '/' ? '' : '?next=/profile'}`)
       const saved = await saveOwnerAnswers(who.did, st)
-      funnelStep('about-done', who.did, { detail: st.goal, when: until('onboarded') })
-      funnelStep('onboarded', who.did, { detail: st.goal })
+      funnelStep('about-done', who.did, { detail: st.goal ?? '', when: until('onboarded') })
+      funnelStep('onboarded', who.did, { detail: st.goal ?? 'answered' })
       await teachAgents(who.did, saved)
-      res.writeHead(303, { location: next === '/profile' ? '/profile?saved' : next, 'set-cookie': seen, 'cache-control': 'no-store' })
+      res.writeHead(303, { location: next === '/profile' ? '/profile?saved' : next, 'cache-control': 'no-store' })
       return res.end()
     } catch (e: any) {
       const st = aboutStateFrom(form)
@@ -5466,7 +5461,7 @@ export function createService(opts: ServeOptions) {
         ? { $type: NSID.ownerProfile, ...(keep ?? {}), skippedAt: t, createdAt: prev?.createdAt || t, updatedAt: t }
         : {
             $type: NSID.ownerProfile,
-            goal: answers.goal,
+            ...(answers.goal ? { goal: answers.goal } : {}),
             ...(answers.picks.length ? { picks: answers.picks } : {}),
             ...(answers.text ? { text: answers.text } : {}),
             ...(answers.tech ? { tech: answers.tech } : {}),
@@ -5486,7 +5481,7 @@ export function createService(opts: ServeOptions) {
     const saved = parseOwnerProfile(record)!
     ownerProfiles.set(did, saved)
     ownerProfileRetry.delete(did)
-    log(`owner profile of ${did}: ${answers === 'skip' ? 'skipped' : `${saved.goal}${saved.tech ? `, ${saved.tech}` : ''}`}`)
+    log(`owner profile of ${did}: ${answers === 'skip' ? 'skipped' : `${saved.goal ?? 'no goal'}${saved.tech ? `, ${saved.tech}` : ''}`}`)
     return saved
   }
 
@@ -5498,6 +5493,11 @@ export function createService(opts: ServeOptions) {
     for (const name of reads.agentNamesOf(did)) {
       try {
         const h = await store(name, did)
+        // The check-in answer is the agent's Permissions mode (Ask first or Auto).
+        if (profile.pace) {
+          const approval = PACE_APPROVAL[profile.pace]
+          if ((h.config.approval ?? 'ask') !== approval) await withLock(name, () => h.updateConfig({ approval: approval === 'ask' ? undefined : approval }))
+        }
         const rec = h.blocks.get('owner')
         if (!rec || rec.value.readOnly) continue
         const value = withOwnerAnswers(rec.value.value, text, rec.value.limit)
@@ -5550,14 +5550,33 @@ export function createService(opts: ServeOptions) {
     return !Object.hasOwn(state.agents, h) && !(state.deletedAgents && Object.hasOwn(state.deletedAgents, h))
   }
 
-  /** Names to tap on the welcome page: short words whose handles are free here, a different few each time. */
-  function suggestedNames(state: StateView, count = 6): string[] {
+  /** Whether a handle label is taken on the PDS itself (an account Languid's state doesn't know), by label, for a few minutes. */
+  const pdsHandleSeen = new Map<string, { taken: boolean; at: number }>()
+  /** Whether a handle label is free here and on the PDS. When the PDS can't be asked, the state's answer stands (creating the agent checks again). */
+  async function handleFreeOnPds(state: StateView, h: string): Promise<boolean> {
+    if (!handleFree(state, h)) return false
+    const seen = pdsHandleSeen.get(h)
+    if (seen && Date.now() - seen.at < 5 * 60_000) return !seen.taken
+    try {
+      const taken = !!(await resolveHandle(reads.pds(), `${h}${await ownerDomain()}`))
+      if (pdsHandleSeen.size > 2000) pdsHandleSeen.clear()
+      pdsHandleSeen.set(h, { taken, at: Date.now() })
+      return !taken
+    } catch (e: unknown) {
+      log(`handle ${h}: the PDS couldn't say whether it's free: ${e instanceof Error ? e.message : String(e)}`)
+      return true
+    }
+  }
+
+  /** Names for the welcome page: short words whose handles are free here and on the PDS, a different few each time. */
+  async function suggestedNames(state: StateView, count = 8): Promise<string[]> {
     const free = READY_NAMES.filter((n) => handleFree(state, n))
     for (let i = free.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1))
       ;[free[i], free[j]] = [free[j], free[i]]
     }
-    return free.slice(0, count).map((n) => n.charAt(0).toUpperCase() + n.slice(1))
+    const checked = await Promise.all(free.slice(0, count + 4).map(async (n) => ((await handleFreeOnPds(state, n)) ? n : undefined)))
+    return checked.filter((n): n is string => !!n).slice(0, count).map((n) => n.charAt(0).toUpperCase() + n.slice(1))
   }
 
   /** A free handle near `h`, to suggest when `h` is taken. */
@@ -5594,8 +5613,11 @@ export function createService(opts: ServeOptions) {
    * with its memory Machine, sends the first message (a hello unless an older link named a job), and ends the page by moving
    * the browser to that chat (or back to the form, with the reason).
    */
-  async function firstAgentRequest(who: { did: string; handle: string }, form: URLSearchParams, job: FirstJob, res: http.ServerResponse) {
-    const task = job === 'other' ? (form.get('task') ?? '').slice(0, FIRST_TASK_MAX) : undefined
+  async function firstAgentRequest(who: { did: string; handle: string }, form: URLSearchParams, asked: FirstJob, res: http.ServerResponse) {
+    // The welcome page's box: empty is a hello, an idea's title is that job, anything else goes as typed.
+    const fromBox = asked === 'hello' || asked === 'other' ? firstJobFromText(form.get('task')) : { job: asked }
+    const job = fromBox.job
+    const task = fromBox.task
     const display = (form.get('name') ?? '').replace(/\s+/g, ' ').trim().slice(0, 64)
     const name = handleFromName(form.get('handle') || display)
     const prompt = firstJobPrompt(job, task)
@@ -5631,13 +5653,36 @@ export function createService(opts: ServeOptions) {
     res.end(wakingEnd(location))
   }
 
+  /** A new agent's Permissions mode from the owner's check-in answer in About you, if they gave one. Best effort; returns the mode. */
+  async function applyPace(h: Store, did: string): Promise<'ask' | 'auto'> {
+    const pace = aboutAnswers(await ownerProfileOf(did).catch(() => undefined))?.pace
+    const approval = pace ? PACE_APPROVAL[pace] : 'ask'
+    if (approval !== 'ask' && (h.config.approval ?? 'ask') !== approval)
+      await withLock(h.entry.name, () => h.updateConfig({ approval })).catch((e: unknown) => log(`${h.entry.name}: Permissions mode not set: ${e instanceof Error ? e.message : String(e)}`))
+    return approval
+  }
+
+  /** Run the owner's own account as an agent: sign in again at their PDS for what an agent needs; a failure goes back to `back`. */
+  async function startSelfAgent(who: { did: string; handle: string }, req: http.IncomingMessage, res: http.ServerResponse, back: '/' | '/agents/new') {
+    const running = Object.values(reads.view().agents).find((a) => a.self && a.agent.did === who.did)
+    if (running) return seeOther(res, agentBase(running.name))
+    try {
+      return writePage(req, res, await logins!.startWeb(who.handle, req.headers.origin, undefined, 'self-agent'))
+    } catch (e: unknown) {
+      const shown = (e instanceof LoginError ? sentence(e.message) : "Couldn't open your account's sign-in page. Try again in a minute.").slice(0, 200)
+      issueNotice(who.did, back, 'error', shown)
+      return seeOther(res, `${back}?error=${encodeURIComponent(shown)}`)
+    }
+  }
+
   /** After a first agent is made: its display name, its memory Machine and its first message. Each is best effort. Returns the thread. */
   async function setupFirstAgent(who: { did: string; handle: string }, name: string, display: string, prompt: string): Promise<string | undefined> {
     const h = await store(name, who.did)
     await nameAgent(h, name, display).catch((e: any) => log(`first agent ${name}: display name not set: ${e?.message ?? e}`))
     await createMachine(h, { ...MEMORY_MACHINE }, who.did).catch((e: any) => log(`first agent ${name}: memory Machine not made: ${e?.message ?? e}`))
+    const mode = await applyPace(h, who.did)
     try {
-      const started = await startRun({ did: who.did, handle: who.handle, via: 'session' }, { agent: name, prompt, via: 'web' }, 'ask')
+      const started = await startRun({ did: who.did, handle: who.handle, via: 'session' }, { agent: name, prompt, via: 'web' }, mode)
       return started.thread
     } catch (e: any) {
       log(`first agent ${name}: first message not sent: ${e?.message ?? e}`)
@@ -5833,7 +5878,7 @@ export function createService(opts: ServeOptions) {
     const first = threads[0]
     const age = first ? ago(first.updatedAt, now) : ''
     const answers = aboutAnswers(ownerProfiles.get(did))
-    const fallback = staticSuggestions({ name, ...(answers ? { goal: answers.goal } : {}), ...(first ? { latest: { name: first.name, ago: age === 'now' ? 'just now' : /^\d/.test(age) ? `${age} ago` : age } } : {}) })
+    const fallback = staticSuggestions({ name, ...(answers?.goal ? { goal: answers.goal } : {}), ...(first ? { latest: { name: first.name, ago: age === 'now' ? 'just now' : /^\d/.test(age) ? `${age} ago` : age } } : {}) })
     let day = new Date(now).toISOString().slice(0, 10)
     try { day = new Intl.DateTimeFormat('en-CA', { timeZone: zone }).format(new Date(now)) } catch {}
     // Turned off: the fixed ideas, with no request to a model.
@@ -5994,29 +6039,23 @@ export function createService(opts: ServeOptions) {
       const deleted = takeNotice(who.did, '/', 'deleted', query.get('deleted')?.slice(0, 80), consume)
       const failed = takeNotice(who.did, '/', 'error', query.get('error')?.slice(0, 200), consume)
       const names = agentsOf(state, who.did)
-      // Getting to know you comes first: new owners land there after sign-in, and owners who never answered or skipped
-      // are sent there once (a cookie remembers it in this browser; answering or skipping is kept in their profile).
-      if (req.method === 'GET' && ![...query.keys()].length && cookie(req.headers.cookie, ABOUT_SKIP_COOKIE) === undefined) {
-        const profile = await ownerProfileOf(who.did)
-        if (profile !== undefined && !aboutSettled(profile)) {
-          const secure = signIn.origin.startsWith('https:')
-          res.writeHead(303, { location: '/about', 'set-cookie': `${ABOUT_SKIP_COOKIE}=1; Path=/; Max-Age=${365 * 86400}; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`, 'cache-control': 'no-store' })
-          return res.end()
-        }
-      }
+      // Getting to know you (/about) is never on the way in (Cameron, 2026-12-01: "a super intimidating first page to get
+      // after signing in"): it's in Settings, About you.
       // No agent yet: only the welcome page, full screen: name the agent, then straight into its first chat.
       if (!names.length) {
         const rawJob = query.get('job')
         const job = isFirstJob(rawJob) ? rawJob : undefined
         const task = job === 'other' ? (query.get('task') ?? '').slice(0, FIRST_TASK_MAX) : undefined
-        const name = (query.get('name') ?? '').replace(/\s+/g, ' ').trim().slice(0, 64)
+        const suggestions = await suggestedNames(state)
+        // The name starts filled in with a free one, so Start works with no typing.
+        const name = (query.get('name') ?? '').replace(/\s+/g, ' ').trim().slice(0, 64) || suggestions[0] || ''
         const handle = handleFromName(query.get('handle') || name)
         const domain = await ownerDomain().catch(() => '')
         if (req.method === 'GET') funnelStep('first-agent-form-opened', who.did, { when: until('first-agent') })
         const model = await defaultModelFor(who.did, state).catch(() => undefined)
         const label = model ? (await (await ownerModels(who.did)).getAvailable()).find((m) => m.provider === model.provider && m.id === model.model)?.name : undefined
         return writePage(req, res, welcomePage({
-          name, handle, domain, suggestions: suggestedNames(state),
+          name, handle, domain, suggestions,
           ...(job ? { job } : {}),
           ...(task ? { task } : {}),
           ...(label ? { model: label } : {}),
@@ -10114,12 +10153,15 @@ export function createService(opts: ServeOptions) {
       }
       const form = new URLSearchParams(await readText(req, MAX_BODY.register))
       const job = form.get('job')
+      // The welcome page's Account choice: their own account goes through the self-agent sign-in.
+      if (form.get('where') === 'self' && selfAgentOffer(who)) return startSelfAgent(who, req, res, reads.agentNamesOf(who.did).length ? '/agents/new' : '/')
       if (isFirstJob(job)) return firstAgentRequest(who, form, job, res)
       const name = normalizeAgentName(form.get('name') ?? '')
       let location = '/'
       try {
         if (!name) throw new Error('Give it a name.')
         await makeAgent(who, name)
+        await applyPace(await store(name, who.did), who.did).catch(() => 'ask')
         location = agentBase(name)
       } catch (e: any) {
         if (e instanceof XrpcHttpError && e.status === 429) return tooMany(res, (e as any).retryAfter ?? 60, e.message)
@@ -10140,14 +10182,7 @@ export function createService(opts: ServeOptions) {
       if (retry) return tooMany(res, retry)
       if (!who) return seeOther(res, '/')
       if (!logins.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
-      const running = Object.values(reads.view().agents).find((a) => a.self && a.agent.did === who.did)
-      if (running) return seeOther(res, agentBase(running.name))
-      try {
-        return writePage(req, res, await logins.startWeb(who.handle, req.headers.origin, undefined, 'self-agent'))
-      } catch (e: unknown) {
-        const shown = (e instanceof LoginError ? sentence(e.message) : "Couldn't open your account's sign-in page. Try again in a minute.").slice(0, 200)
-        return seeOther(res, `/agents/new?error=${encodeURIComponent(shown)}`)
-      }
+      return startSelfAgent(who, req, res, '/agents/new')
     }
     // New agent, from the switcher's last row: its own page with one field.
     if (url.pathname === '/agents/new' && (req.method === 'GET' || req.method === 'HEAD') && logins) {
@@ -10169,7 +10204,7 @@ export function createService(opts: ServeOptions) {
       const h = (url.searchParams.get('handle') ?? '').trim().toLowerCase()
       if (!handleShapeOk(h)) return json(200, { available: false })
       const state = reads.view()
-      if (handleFree(state, h)) return json(200, { available: true })
+      if (await handleFreeOnPds(state, h)) return json(200, { available: true })
       const suggestion = freeHandleNear(state, h)
       return json(200, suggestion ? { available: false, suggestion } : { available: false })
     }

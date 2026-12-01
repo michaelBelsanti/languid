@@ -7,9 +7,9 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { Lexicons } from '@atproto/lexicon'
 import { decide, DEFAULT_POLICY, parsePolicy } from '../src/policy.ts'
-import { aboutAnswers, aboutSettled, ownerProfileMemory, ownerProfileSummary, parseOwnerProfile, withOwnerAnswers } from '../src/records.ts'
+import { aboutAnswers, aboutSettled, PACE_APPROVAL, ownerProfileMemory, ownerProfileSummary, parseOwnerProfile, withOwnerAnswers } from '../src/records.ts'
 import { staticSuggestions } from '../src/home-suggest.ts'
-import { aboutFlowPage, aboutStateFrom, aboutYouPage, signupPage } from '../src/web.ts'
+import { aboutFlowPage, aboutStateFrom, aboutYouPage, signupPage, type AboutState, type AboutStep } from '../src/web.ts'
 
 const t = '2026-11-18T21:00:00.000Z'
 
@@ -89,15 +89,41 @@ test('the flow works without a script: each screen is a form that carries the an
   assert.match(follow, /<a href="\/about\?s=goal&#38;goal=biz&#38;pick=Running\+it&#38;text=A\+bakery">Back<\/a>/)
   assert.match(page('follow', { goal: 'job', picks: [] }), /<input type="checkbox" name="pick" value="Engineering">/)
   assert.match(page('tech', st, 'Basil'), /How technical should Basil be with you\?[^]*<button name="tech" value="plain"><b>Plain words, please<\/b>/)
-  assert.match(page('pace', { ...st, tech: 'plain' }, 'Basil'), /How should Basil check in\?[^]*name="pace" value="go"/)
+  // The check-in question is the agent's Permissions mode, said plainly, with where to change it.
+  const pace = page('pace', { ...st, tech: 'plain' }, 'Basil')
+  assert.match(pace, /When should Basil ask first\?[^]*<button name="pace" value="ask"><b>Ask before acting<\/b><span>You approve each command, file change or message before it runs\.<\/span>/)
+  assert.match(pace, /name="pace" value="go"><b>Go ahead with small steps<\/b>/)
+  assert.match(pace, /You can change this any time in your agent’s Settings, under Permissions\./)
+  assert.deepEqual(PACE_APPROVAL, { ask: 'ask', go: 'auto' })
   assert.match(page('more', st), /<textarea name="more" aria-label="Anything else" maxlength="500">/)
   // The last screen shows exactly what the agent will know, and saves with a POST.
   const review = page('review', { ...st, tech: 'plain', pace: 'go' }, 'Basil')
   assert.match(review, /Here’s what Basil will know\./)
   assert.match(review, /<div class="knows">What my owner told Languid about themselves:\n- They want help first with a business or side project\./)
   assert.match(review, /<form method="post" action="\/about"><input type="hidden" name="action" value="save"><input type="hidden" name="goal" value="biz">/)
-  // A screen past the first without a goal starts over.
-  assert.match(page('tech', { picks: [] }), /What do you want help with first\?/)
+})
+
+test('every question is optional: Next with nothing picked goes on, with no error', () => {
+  const page = (step: AboutStep, state: AboutState) => String(aboutFlowPage({ step, state, agent: 'Basil', next: '/' }).body)
+  // The answer screens have a Next that keeps the answers so far and picks nothing.
+  assert.match(page('goal', { picks: [] }), /<a class="ab-next" href="\/about\?s=follow">Next<\/a>/)
+  assert.match(page('tech', { goal: 'look', picks: [] }), /<a class="ab-next" href="\/about\?s=pace&#38;goal=look">Next<\/a>/)
+  assert.match(page('pace', { picks: [] }), /<a class="ab-next" href="\/about\?s=more">Next<\/a>/)
+  // With no goal there's no follow-up: it goes straight on to how technical, and Back skips it too.
+  const tech = page('follow', { picks: [] })
+  assert.match(tech, /How technical should Basil be with you\?/)
+  assert.match(tech, /<a href="\/about\?s=goal">Back<\/a>/)
+  // A follow-up with nothing picked, and every later screen, shows no error.
+  for (const step of ['follow', 'tech', 'pace', 'more', 'review'] as const) {
+    const html = page(step, { goal: 'look', picks: [] })
+    assert.doesNotMatch(html, /Pick one to go on|role="alert"/, step)
+  }
+  // The review with nothing answered still saves (as a skip) and says so plainly.
+  assert.match(page('review', { picks: [] }), /<div class="knows">Nothing yet\. You can tell your agent anything in chat\.<\/div>/)
+  // Answers without a goal still reach the agent.
+  assert.equal(ownerProfileMemory({ tech: 'full', pace: 'ask', createdAt: t, updatedAt: t }), 'What my owner told Languid about themselves:\n- I can be fully technical: code, commands and jargon are welcome.\n- I check in before doing anything big.')
+  assert.equal(parseOwnerProfile({ pace: 'go', createdAt: t, updatedAt: t })?.pace, 'go')
+  assert.equal(ownerProfileSummary({ tech: 'full', createdAt: t, updatedAt: t }), '')
 })
 
 test('Settings, About you shows the answers, what agents know, and a way to change them', () => {

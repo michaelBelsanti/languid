@@ -660,7 +660,7 @@ const STYLE = [
   '.app-nav .who :is(.acct,.act){all:unset;box-sizing:border-box;width:100%;display:flex;align-items:center;gap:.55rem;padding:.42rem .55rem;border-radius:var(--r-pill);font-size:var(--t-sm);color:var(--fg);cursor:pointer;text-decoration:none}',
   '.app-nav .who :is(button.acct,.act):hover{background:var(--tint2)}.app-nav .who :is(button.acct,.act):focus-visible{outline:1.5px solid var(--fg);outline-offset:-1.5px}',
   '.app-nav .who .acct.current{cursor:default;font-weight:500}.app-nav .who .acct.current svg{color:var(--fg)}',
-  '.app-nav .who summary{position:relative}.app-nav .who .bal{flex:none;color:var(--muted);font-variant-numeric:tabular-nums}.app-nav .who .bal.out{color:var(--fg);font-weight:600}',
+  '.app-nav .who summary{position:relative}.app-nav .who .bal{flex:none;color:var(--muted);font-variant-numeric:tabular-nums}.app-nav .who a.bal.add{color:var(--muted);text-decoration:none;font-size:var(--t-sm);line-height:1.5;padding:0 .55rem;border:1px solid var(--line);border-radius:var(--r-pill)}.app-nav .who a.bal.add:hover{color:var(--fg);border-color:var(--fg)}',
   '.app-nav .who summary>.dot{position:absolute;left:calc(.6rem + 1.4rem - 5px);top:.3rem;width:7px;height:7px;border-radius:50%;background:var(--fg);box-shadow:0 0 0 2px var(--bg)}',
   '.app-nav .who .menu{max-height:calc(100dvh - 5rem);overflow-y:auto}',
   '.app-nav .nav-foot{position:sticky;bottom:-1rem;z-index:3;margin:auto -.75rem -1rem;padding:var(--s-1) .75rem 1rem;background:var(--bg)}',
@@ -970,6 +970,7 @@ const STYLE = [
   'form.composer .pill .pill-note{color:var(--muted)}',
   'form.composer .menu-more{display:block;width:100%;margin:0;padding:.45rem .65rem;border:0;border-radius:12px;background:transparent;color:var(--muted);font:inherit;font-size:.82rem;text-align:left;cursor:pointer}',
   'form.composer .menu-more:hover,form.composer .menu-more:focus-visible{background:var(--tint);color:var(--fg);outline:0}',
+  'form.composer .menu-connect{display:block;margin:.3rem 0 0;padding:.5rem .65rem;border-top:1px solid var(--hair);color:var(--muted);font-size:.82rem;text-decoration:none}form.composer .menu-connect:hover,form.composer .menu-connect:focus-visible{color:var(--fg);background:var(--tint);outline:0}',
   'form.composer .menu-empty{padding:.6rem .65rem;color:var(--muted);font-size:.9rem}',
   'form.composer .menu [hidden]{display:none}',
   'form.composer .model-row{display:flex;align-items:center}',
@@ -2076,7 +2077,8 @@ const NAV_OUT = ICON_NAV('<path d="M14 4.5H6a.5.5 0 0 0-.5.5v14a.5.5 0 0 0 .5.5h
 function accountMenu(handle: string, others: { did: string; handle: string }[], more: { creditUsd?: number } = {}): string {
   const initial = (h: string) => `<span class="avatar" aria-hidden="true">${esc((h.match(/[a-z0-9]/i)?.[0] ?? '?').toUpperCase())}</span>`
   const out = more.creditUsd !== undefined && more.creditUsd <= 0
-  const credit = more.creditUsd === undefined ? '' : `<span class="bal${out ? ' out' : ''}" title="Credit">${out ? 'Out of credit' : `$${more.creditUsd.toFixed(2)}`}</span>`
+  // No credit left: a quiet Add credit to Billing (Cameron, 2026-12-01: no alarm), else the balance.
+  const credit = more.creditUsd === undefined ? '' : out ? `<a class="bal add" href="/billing">Add credit</a>` : `<span class="bal" title="Credit">$${more.creditUsd.toFixed(2)}</span>`
   return (
     `<details class="who"><summary title="${esc(handle)}">${initial(handle)}<span class="handle">${esc(handle)}</span>${credit}${NAV_CHEVRON}</summary>` +
     `<div class="menu">` +
@@ -2472,6 +2474,8 @@ const ABOUT_STYLE = [
   'body .ab .row button:not([data-control]):not([data-control]){height:2.5rem;padding:0 1.5rem;border-radius:var(--r-pill);background:var(--fg);color:var(--bg);border-color:var(--fg);font-size:var(--t-md)}.ab .row button:hover{opacity:.86}',
   '.ab .knows{margin:1.4rem 0 0;padding:1rem 1.2rem;border-radius:var(--r-block);background:var(--box);white-space:pre-wrap;font-size:var(--t-sm);line-height:1.6;color:var(--ink2)}',
   '.ab .error{margin:1rem 0 0;color:var(--fg)}',
+  '.ab .ab-note{font-size:var(--t-sm);margin:1rem 0 0}',
+  '.ab .row a.ab-next{color:var(--fg)}',
   '.wl-top .ab-skip{margin:0}body .wl-top .ab-skip button:not([data-control]):not([data-control]){height:auto;padding:.3rem 0;border:0;background:none;color:var(--muted);font-size:.9rem}.wl-top .ab-skip button:hover{color:var(--fg)}',
   '.wl-steps.ab-dots i{width:.4rem;height:.4rem;border-radius:50%}',
 ].join('')
@@ -2484,24 +2488,26 @@ const ABOUT_STYLE = [
 export function aboutFlowPage(v: { step: AboutStep; state: AboutState; agent: string; next: string; error?: string }): Page {
   const st = v.state
   let step: AboutStep = v.step
-  if (step !== 'goal' && !st.goal) step = 'goal'
+  // Every question is optional: with no goal there's no follow-up to ask.
+  if (step === 'follow' && !st.goal) step = 'tech'
   const at = ABOUT_STEPS.indexOf(step)
   const hidden = (fields: [string, string][]) => fields.map(([k, val]) => `<input type="hidden" name="${esc(k)}" value="${esc(val)}">`).join('')
   const nextField: [string, string][] = v.next !== '/' ? [['next', v.next]] : []
   const back = (to: AboutStep) => `/about?${new URLSearchParams([['s', to], ...aboutQuery(st), ...nextField])}`
-  const prev = at > 0 ? ABOUT_STEPS[at - 1] : undefined
+  const prev = at > 0 ? (ABOUT_STEPS[at - 1] === 'follow' && !st.goal ? 'goal' : ABOUT_STEPS[at - 1]) : undefined
   const backLink = prev ? `<a href="${esc(back(prev))}">Back</a>` : '<span></span>'
   const dots = `<span class="wl-steps ab-dots" aria-label="Question ${at + 1} of ${ABOUT_STEPS.length}">${ABOUT_STEPS.map((_, i) => `<i${i <= at ? ' class="on"' : ''}></i>`).join('')}</span>`
   const top =
     `<header class="wl-top"><a class="mark" href="/">${LOGO}<b>Languid</b></a>${dots}` +
     `<form class="ab-skip" method="post" action="/about"><input type="hidden" name="action" value="skip">${hidden(nextField)}<button>Skip</button></form></header>`
   const err = v.error ? `<p class="error" role="alert">${esc(v.error)}</p>` : ''
-  const opts = (key: string, list: Record<string, readonly [string, string]>, current: string | undefined, to: AboutStep, except: string[]) =>
+  // A tap on an answer sends it; Next goes on without one (every question is optional).
+  const opts = (key: string, list: Record<string, readonly [string, string]>, current: string | undefined, to: AboutStep, except: string[], foot = '') =>
     `<form method="get" action="/about">${hidden([['s', to], ...aboutQuery(st, [key, ...except]), ...nextField])}<div class="opts">` +
     Object.entries(list)
       .map(([k, [label, line]]) => `<button name="${key}" value="${k}"${k === current ? ' class="on"' : ''}><b>${esc(label)}</b><span>${esc(line)}</span></button>`)
       .join('') +
-    `</div><div class="row">${backLink}<span></span></div></form>`
+    `</div>${foot}<div class="row">${backLink}<a class="ab-next" href="${esc(`/about?${new URLSearchParams([['s', to], ...aboutQuery(st), ...nextField])}`)}">Next</a></div></form>`
   let body: string
   if (step === 'goal') {
     body =
@@ -2519,7 +2525,9 @@ export function aboutFlowPage(v: { step: AboutStep; state: AboutState; agent: st
   } else if (step === 'tech') {
     body = `<h1>How technical should ${esc(v.agent)} be with you?</h1>${err}` + opts('tech', ABOUT_TECH, st.tech, 'pace', [])
   } else if (step === 'pace') {
-    body = `<h1>How should ${esc(v.agent)} check in?</h1>${err}` + opts('pace', ABOUT_PACE, st.pace, 'more', [])
+    body =
+      `<h1>When should ${esc(v.agent)} ask first?</h1>${err}` +
+      opts('pace', ABOUT_PACE, st.pace, 'more', [], `<p class="sub ab-note">You can change this any time in your agent’s Settings, under Permissions.</p>`)
   } else if (step === 'more') {
     body =
       `<h1>Anything else ${esc(v.agent)} should know?</h1><p class="sub">Your name, your time zone, a project, how you like to work. Optional.</p>${err}` +
@@ -2530,7 +2538,7 @@ export function aboutFlowPage(v: { step: AboutStep; state: AboutState; agent: st
     const knows = ownerProfileMemory({ ...st, createdAt: '', updatedAt: '' })
     body =
       `<h1>Here’s what ${esc(v.agent)} will know.</h1><p class="sub">You can change this any time in Settings, About you.</p>${err}` +
-      `<div class="knows">${esc(knows)}</div>` +
+      `<div class="knows">${esc(knows || 'Nothing yet. You can tell your agent anything in chat.')}</div>` +
       `<form method="post" action="/about">${hidden([['action', 'save'], ...aboutQuery(st), ...nextField])}` +
       `<div class="row"><a href="${esc(back('goal'))}">Change answers</a><button>Looks right</button></div></form>`
   }
@@ -2611,13 +2619,27 @@ export const WELCOME_JS = String.raw`(() => {
     if (!handle.value) { manual = false; handle.value = slug(name.value) }
     fit(); check()
   })
-  for (const chip of document.querySelectorAll('.wl-suggest a[data-name]')) {
-    chip.addEventListener('click', (e) => {
+  // Another name: the next free suggestion, round and round.
+  const shuffle = form.querySelector('.wl-shuffle[data-names]')
+  if (shuffle) {
+    const names = shuffle.dataset.names.split(',').filter(Boolean)
+    shuffle.addEventListener('click', (e) => {
+      if (!names.length) return
       e.preventDefault()
-      name.value = chip.dataset.name
+      const at = names.indexOf(name.value.trim())
+      name.value = names[(at + 1) % names.length]
       manual = false
       syncName()
-      name.focus()
+    })
+  }
+  // The first-message box: an idea fills it, Enter starts (Shift+Enter for a new line).
+  const box = form.querySelector('#first-task')
+  if (box) {
+    for (const idea of form.querySelectorAll('.wl-ideas button[data-fill]')) {
+      idea.addEventListener('click', () => { box.value = idea.dataset.fill; box.focus() })
+    }
+    box.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit() }
     })
   }
   fit()
@@ -2692,6 +2714,21 @@ export function firstJobPrompt(job: FirstJob, task?: string): string | undefined
   if (job === 'other') return task?.trim() ? task.trim().slice(0, FIRST_TASK_MAX) : undefined
   return FIRST_JOBS[job]?.prompt
 }
+/** The ideas under the welcome page's box, in order: each fills the box with its title. */
+export const WELCOME_IDEAS = ['code', 'hello', 'computer'] as const
+
+/**
+ * What the welcome page's box sends as the first message: empty is a hello, an idea's title (as the idea filled it in)
+ * is that job, and anything else is sent as typed.
+ */
+export function firstJobFromText(text: string | null | undefined): { job: FirstJob; task?: string } {
+  const typed = (text ?? '').replace(/[ \t]+/g, ' ').trim().slice(0, FIRST_TASK_MAX)
+  if (!typed) return { job: 'hello' }
+  const said = typed.toLowerCase().replace(/[.!]+$/, '')
+  const named = (Object.keys(FIRST_JOBS) as (keyof typeof FIRST_JOBS)[]).find((k) => FIRST_JOBS[k].title.toLowerCase() === said)
+  return named ? { job: named } : { job: 'other', task: typed }
+}
+
 export const isFirstJob = (v: unknown): v is FirstJob => v === 'other' || (typeof v === 'string' && Object.hasOwn(FIRST_JOBS, v))
 
 const WELCOME_STYLE = [
@@ -2704,37 +2741,42 @@ const WELCOME_STYLE = [
   '.wl-grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);align-items:center;gap:3rem 4rem}',
   '@media (max-width:52rem){.wl-grid{grid-template-columns:minmax(0,1fr);gap:2.5rem}.wl{justify-content:flex-start;padding-top:2rem}}',
   `.wl h1{font-family:${DISPLAY};font-weight:400;font-size:clamp(2.1rem,4.6vw,3.2rem);line-height:1.08;letter-spacing:0;margin:0;text-wrap:balance}`,
-  '.wl-eyebrow{display:inline-flex;align-items:center;gap:.4rem;color:var(--muted);font-size:.92rem;margin:0 0 .9rem;text-decoration:none}',
-  '.wl-lede{color:var(--ink2);font-size:1.08rem;max-width:30rem;margin:1rem 0 0}',
   '.wl .error{margin:1.25rem 0 0;padding:.1rem 0 .1rem .8rem;color:var(--fg)}',
   '.wl .notice{margin:1.25rem 0 0;color:var(--muted)}',
-  // Suggested names as pills.
-  '.wl-chip{display:inline-flex;align-items:center;gap:.5rem;height:2.6rem;padding:0 1.1rem 0 .9rem;border:1px solid var(--line);border-radius:999px;color:var(--fg);text-decoration:none;font-size:.95rem;white-space:nowrap}',
-  'a.wl-chip:hover,a.wl-chip:focus-visible{border-color:var(--fg);background:var(--tint);color:var(--fg)}',
   // The card: the agent as it takes shape.
   '.wl-card{border:1px solid var(--line);border-radius:var(--r-panel);padding:1.75rem;width:100%;max-width:23rem;justify-self:center}',
-  '.wl-card .hd{display:flex;align-items:center;justify-content:space-between;gap:1rem}.wl-card .hd .logo{width:2.3rem;height:auto;top:0}.wl-card .st{color:var(--muted);font-size:.85rem}',
+  '.wl-card .hd{display:flex;align-items:center;justify-content:space-between;gap:1rem}.wl-card .hd .logo{width:2.3rem;height:auto;top:0}',
+  '.wl-shuffle{color:var(--muted);font-size:.85rem;text-decoration:none}.wl-shuffle:hover,.wl-shuffle:focus-visible{color:var(--fg)}',
+  // Their own account instead of a new one: the card shows it, and the new-account fields and the box step aside.
+  '.wl-own{display:none}.wl-own .nm{font-size:1.6rem}.wl-own .wl-handle{margin:0 0 .6rem}',
+  '.wl-name:has(input[name=where][value=self]:checked) .wl-new,.wl-name:has(input[name=where][value=self]:checked) .wl-shuffle,.wl-name:has(input[name=where][value=self]:checked) .wl-first{display:none}',
+  '.wl-name:has(input[name=where][value=self]:checked) .wl-own{display:block}',
+  // Where the account lives: quiet one-line choices.
+  '.wl-where{border:0;margin:1.6rem 0 0;padding:0;display:flex;flex-wrap:wrap;gap:.4rem 1.4rem}.wl-where legend{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}',
+  '.wl-where label{display:inline-flex;align-items:center;gap:.5rem;font-size:.95rem;color:var(--ink2);cursor:pointer}.wl-where label:has(input:checked){color:var(--fg)}.wl-where input{margin:0;accent-color:var(--fg)}',
+  'body .wl-where label input[type=radio]:not([data-control]):not([data-control]){width:1rem;height:1rem;min-width:0;min-height:0;margin:0;padding:0;flex:none;border-radius:50%}.wl-where label span{white-space:nowrap}',
+  // What the agent does first: one box, and a few ideas that fill it.
+  '.wl-first{margin-top:1.6rem}.wl-ask{display:block;font-size:1.02rem;color:var(--ink2);margin:0 0 .6rem}',
+  '.wl-first textarea{display:block;width:100%;min-height:5.5rem;padding:.75rem 1rem;font-size:1rem;line-height:1.5;resize:vertical}',
+  '.wl-ideas{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.75rem}',
+  'body .wl-ideas button:not([data-control]):not([data-control]):not([data-control]){height:2rem;margin:0;padding:0 .85rem;border:1px solid var(--line);border-radius:var(--r-pill);background:none;color:var(--muted);font-size:var(--t-sm);line-height:1}',
+  'body .wl-ideas button:hover,body .wl-ideas button:focus-visible{border-color:var(--fg);color:var(--fg);background:var(--tint)}',
   `.wl-card .nm{display:block;font-family:${DISPLAY};font-size:2.3rem;line-height:1.3;margin:1rem 0 .9rem;overflow-wrap:anywhere}`,
   '.wl-card input.nm{display:block;width:100%;height:auto;line-height:1.5;padding:.1em 0 .12em;overflow:visible;color:var(--fg);border:0;border-bottom:1.5px solid var(--fg);border-radius:0;background:none}',
   '.wl-card input.nm:focus{outline:none;border-bottom-style:dashed}',
   '.wl-card input.nm::placeholder{color:var(--faint);text-transform:none}',
-  // Phones: the card with the name box comes before Start, and the name fits the card.
-  '@media (max-width:52rem){.wl-name{display:flex;flex-direction:column;align-items:stretch;gap:0}.wl-name>div:not(.wl-card){display:contents}.wl-name .wl-card{order:1;margin-top:2rem;align-self:center}.wl-name .error,.wl-name .notice,.wl-name .wl-acts,.wl-name .wl-fine{order:2}.wl-card .nm{font-size:1.9rem}}',
+  // Phones: the heading, the card with the name, then the box and Start; the name fits the card.
+  '@media (max-width:52rem){.wl-name{display:flex;flex-direction:column;align-items:stretch;gap:0}.wl-name>div:not(.wl-card){display:contents}.wl-name .wl-card{order:1;margin-top:1.6rem;align-self:center}.wl-name .wl-first{order:2}.wl-name .error,.wl-name .notice,.wl-name .wl-acts{order:3}.wl-card .nm{font-size:1.9rem}.wl-acts{margin-top:1.5rem}}',
   '.wl-handle{display:flex;align-items:baseline;flex-wrap:wrap;gap:0;margin:-.35rem 0 .2rem;font-size:.95rem;color:var(--muted)}',
   '.wl-card .wl-handle input{font:inherit;color:var(--fg);background:none;border:0;border-bottom:1px dashed transparent;border-radius:0;height:auto;line-height:1.5;padding:0;margin:0;min-width:4ch;max-width:100%;flex:none}',
   '.wl-card .wl-handle input:hover{border-bottom-color:var(--line)}.wl-card .wl-handle input:focus{outline:none;border-bottom-color:var(--fg)}.wl-card .wl-handle input::placeholder{color:var(--faint)}',
   '.wl-handle-status{min-height:1.2rem;margin:0 0 .6rem;font-size:.82rem;color:var(--faint)}.wl-handle-status[data-state=ok]{color:var(--ink2)}.wl-handle-status[data-state=bad]{color:var(--red)}',
-  '.wl-suggest{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:1.5rem}',
-  `.wl-suggest .wl-chip{height:2.3rem;padding:0 1rem;font-family:${DISPLAY}}`,
   '.wl-card dl{margin:0;display:grid}.wl-card dl div{display:flex;justify-content:space-between;align-items:baseline;gap:1rem;border-top:1px solid var(--hair);padding:.65rem 0 0;margin-top:.65rem}',
   '.wl-card dt{color:var(--muted);font-size:.92rem;flex:none}.wl-card dd{margin:0;text-align:right;font-size:.92rem;min-width:0;overflow-wrap:anywhere}.wl-card dd.none{color:var(--faint)}',
   // Start.
   '.wl-acts{display:flex;flex-wrap:wrap;align-items:center;gap:1rem 1.4rem;margin-top:2rem}',
   '.wl-acts button{background:var(--fg);color:var(--bg);border-color:var(--fg);padding:.6rem 1.5rem;font-size:1rem}.wl-acts button:hover{background:var(--fg);color:var(--bg);opacity:.86}',
   '.wl-fine{color:var(--faint);font-size:.88rem;margin:1.5rem 0 0}',
-  // A text button: past the kit's button rules (design-system: specificity), so it sits in the sentence.
-  'body .wl-self button:not([data-control]):not([data-control]):not([data-control]){display:inline;height:auto;min-height:0;margin:0;padding:0;border:0;border-radius:0;background:none;font:inherit;color:var(--fg);text-decoration:underline;text-underline-offset:.2em;cursor:pointer}',
-  'body .wl-self button:hover{background:none;color:var(--fg);opacity:.75}',
   // While the agent is made (a few seconds): the snail, winding, and its name.
   '.wl-wake{align-items:center;text-align:center}.wl-wake h1{font-size:clamp(1.8rem,4vw,2.4rem);margin-top:1.75rem}',
   '.wl-snail{width:5.5rem;height:auto;color:var(--fg)}.wl-snail path{vector-effect:non-scaling-stroke;stroke-width:2.5px}',
@@ -2776,35 +2818,43 @@ export function welcomePage(v: {
     `<header class="wl-top"><a class="mark" href="/">${LOGO}<b>Languid</b></a>` +
     `<form method="post" action="/oauth/web/logout"><button>Sign out</button></form></header>`
   const error = (v.notice ? `<p class="notice" role="status">${esc(v.notice)}</p>` : '') + (v.error ? `<p class="error" role="alert">${esc(v.error)}</p>` : '')
-  const display = v.name.trim()
-  const query = `/?${job === 'hello' ? '' : `job=${encodeURIComponent(job)}${job === 'other' ? `&task=${encodeURIComponent(v.task ?? '')}` : ''}&`}`
-  const chips = (v.suggestions ?? [])
-    .map((n) => `<a class="wl-chip" data-name="${esc(n)}" href="${esc(`${query}name=${encodeURIComponent(n)}`)}">${esc(n)}</a>`)
-    .join('')
-  const handle = v.handle ?? handleFromName(v.name)
+  const display = v.name.trim() || v.suggestions?.[0] || ''
+  const handle = v.handle ?? handleFromName(display)
+  // What the box starts with: what an older link or a turned-back Start carried, else nothing (a hello).
+  const prefill = job === 'hello' ? '' : job === 'other' ? (v.task ?? '') : FIRST_JOBS[job].title
+  const names = v.suggestions ?? []
+  const nextName = names.length ? names[(names.indexOf(display) + 1) % names.length] : undefined
+  const shuffle = nextName
+    ? `<a class="wl-shuffle" href="${esc(`/?name=${encodeURIComponent(nextName)}`)}" data-names="${esc(names.join(','))}">Another name</a>`
+    : ''
   const card =
-    `<div class="wl-card"><div class="hd">${LOGO}<span class="st">Ready</span></div>` +
-    `<input class="nm" id="agent-name" name="name" aria-label="Your agent's name" placeholder="Type a name" value="${esc(display)}" maxlength="64" autocomplete="off" spellcheck="false" required>` +
+    `<div class="wl-card"><div class="hd">${LOGO}${shuffle}</div>` +
+    `<div class="wl-new"><input class="nm" id="agent-name" name="name" aria-label="Your agent's name" placeholder="Type a name" value="${esc(display)}" maxlength="64" autocomplete="off" spellcheck="false" required>` +
     `<p class="wl-handle"><input id="agent-handle" name="handle" aria-label="Handle" placeholder="handle" value="${esc(handle)}" maxlength="31" autocomplete="off" autocapitalize="none" spellcheck="false"><span>${esc(v.domain ?? '')}</span></p>` +
-    `<p class="wl-handle-status" aria-live="polite"></p><dl>` +
+    `<p class="wl-handle-status" aria-live="polite"></p></div>` +
+    (v.selfHandle ? `<div class="wl-own"><span class="nm">${esc(v.selfHandle)}</span><p class="wl-handle">Posts and acts as you</p></div>` : '') +
+    `<dl>` +
     (v.model ? `<div><dt>Model</dt><dd>${esc(v.model)}</dd></div>` : '') +
     (v.credit !== undefined ? `<div><dt>Paid from</dt><dd>$${v.credit.toFixed(2)} credit</dd></div>` : '') +
     `<div><dt>Remembers</dt><dd>What matters after each chat</dd></div></dl></div>`
+  // Where the agent's account lives, when there's more than one choice: a new handle here (the default) or their own account.
+  const where = v.selfHandle
+    ? `<fieldset class="wl-where"><legend>Account</legend>` +
+      `<label><input type="radio" name="where" value="new" checked><span>New account on Languid</span></label>` +
+      `<label><input type="radio" name="where" value="self"><span>Your own account (${esc(v.selfHandle)})</span></label></fieldset>`
+    : ''
+  const ideas = WELCOME_IDEAS.map((k) => `<button type="button" class="wl-idea" data-fill="${esc(FIRST_JOBS[k].title)}">${esc(FIRST_JOBS[k].title)}</button>`).join('')
   const main =
-    `<main class="wl"><form method="post" action="/agents/new" class="wl-grid wl-name"><input type="hidden" name="job" value="${esc(job)}">` +
-    (job === 'other' ? `<input type="hidden" name="task" value="${esc(v.task ?? '')}">` : '') +
-    `<div><p class="wl-eyebrow">Your first agent</p><h1>Name your agent.</h1>` +
-    `<p class="wl-lede">Pick a name or type your own on the card. Press Start and your agent says hello. You can change the handle under the name.</p>` +
-    (chips ? `<div class="wl-suggest" aria-label="Suggested names">${chips}</div>` : '') +
+    `<main class="wl"><form method="post" action="/agents/new" class="wl-grid wl-name"><input type="hidden" name="job" value="hello">` +
+    `<div><h1>Meet your agent.</h1>` +
+    where +
+    `<div class="wl-first"><label class="wl-ask" for="first-task">What should <span data-agent-name="your agent">${esc(display || 'your agent')}</span> do first?</label>` +
+    `<textarea id="first-task" name="task" rows="3" maxlength="${FIRST_TASK_MAX}" placeholder="Find out why the tests fail in my repo">${esc(prefill)}</textarea>` +
+    `<div class="wl-ideas" aria-label="Ideas">${ideas}</div></div>` +
     error +
-    `<div class="wl-acts"><button>Start</button></div>` +
-    `<p class="wl-fine">Pick another model or connect a computer later, in settings.</p></div>` +
+    `<div class="wl-acts"><button>Start</button></div></div>` +
     card +
-    `</form>` +
-    (v.selfHandle
-      ? `<form class="wl-fine wl-self" method="post" action="/agents/self">Your agent can also be your own account, ${esc(v.selfHandle)}, posting and acting as you. <button>Run my account as an agent</button></form>`
-      : '') +
-    `</main>`
+    `</form></main>`
   return { status: v.error ? 400 : 200, headers: headers("'self'", true), body: welcomeHead() + top + main + `<script src="${WELCOME_JS_HREF}" defer></script>` + '</html>' }
 }
 
@@ -3948,9 +3998,12 @@ export function chatPage(v: ChatView): Page {
   const recentRows = recentTop.map((x) => modelRow(byValue.get(x)!)).join('')
   // Every model under the account that pays for it. A connected account shows its first few; Languid's
   // own catalog, which can run to hundreds, shows none until asked when there are picks above it.
+  // Up to this many models in all: every one in sight, no search box or Show all.
+  const few = options.length <= 8
   const connectionGroups = CONNECTIONS.map((c) => {
     const models = options.filter((m) => (m.connection ?? 'languid') === c.id)
-    const cap = c.id === 'languid' && houseRows ? 0 : CONNECTION_SHOWN
+    // A handful of models in all: every one in sight, no Show all.
+    const cap = few ? models.length : c.id === 'languid' && houseRows ? 0 : CONNECTION_SHOWN
     const more = models.length > cap
       ? `<button type="button" class="menu-more" aria-expanded="false">Show all ${models.length}</button>`
       : ''
@@ -3959,7 +4012,8 @@ export function chatPage(v: ChatView): Page {
   const modelMenu =
     `<div class="menu" id="model-menu" role="listbox" aria-label="Model" hidden>` +
     `<div class="menu-head"><b>Model</b><span>$ per million tokens, in / out</span></div>` +
-    `<input type="search" class="menu-search" aria-label="Search models" placeholder="Search ${options.length} models…" autocomplete="off">` +
+    // The search box only when there are enough models to search (chat.js reads it, so it's hidden rather than left out).
+    `<input type="search" class="menu-search" aria-label="Search models" placeholder="Search ${options.length} models…" autocomplete="off"${few ? ' hidden' : ''}>` +
     `<div class="menu-reasoning"${byValue.get(current)?.levels ? '' : ' hidden'}><span>Reasoning</span><div class="levels" role="group" aria-label="Reasoning">` +
     Object.entries(REASONING_LABEL).map(([k, label]) => {
       const on = (byValue.get(current)?.levels ?? []).includes(k)
@@ -3971,6 +4025,8 @@ export function chatPage(v: ChatView): Page {
     group('Recent', recentRows, 'data-top data-recent') +
     group('Favorites', favoriteRows, 'data-top data-favorites') +
     connectionGroups +
+    // Last, quietly: where plans and keys are connected for more models.
+    `<a class="menu-connect" href="/settings/models">Connect models</a>` +
     `</div>`
   // Where computer tools run: "any" lets the service place each call; chat.js remembers the choice per agent.
   const computerPill = v.computers.length

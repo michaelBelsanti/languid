@@ -278,8 +278,10 @@ test('the sidebar is the agent card, Home, Machines, New thread and threads, wit
   for (const path of ['/settings/models', '/profile', '/usage', '/billing', '/computers', '/discord/123', '/whats-new', '/settings/apps']) {
     assert.match(appNav({ handle: 'me.test', agents, path }), /<a class="item" href="\/settings" aria-current="page">/, path)
   }
-  // Out of credit says so on the row.
-  assert.match(appNav({ handle: 'me.test', agents, path: '/', creditUsd: 0 }), /<span class="bal out" title="Credit">Out of credit<\/span>/)
+  // Out of credit: a quiet Add credit to Billing, no alarm.
+  const broke = appNav({ handle: 'me.test', agents, path: '/', creditUsd: 0 })
+  assert.match(broke, /<a class="bal add" href="\/billing">Add credit<\/a>/)
+  assert.doesNotMatch(broke, /Out of credit/)
 })
 
 test('Settings has one sub-nav in groups, Finish setup while setup is not done, and Admin only for admins', () => {

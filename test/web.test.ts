@@ -312,19 +312,20 @@ test('landing page and web sign-in', async (t) => {
   const bobSession = b.back.headers.getSetCookie()[1].split(';')[0]
   const bobHome = await (await home(bobSession)).text()
   assert.match(bobHome, /<title>Welcome · Languid<\/title>/)
-  assert.match(bobHome, /Name your agent\./)
+  assert.match(bobHome, /Meet your agent\./)
   assert.ok(!bobHome.includes('Pick a first job'), 'no job to pick')
   assert.ok(!bobHome.includes('<aside class="app-nav"'), 'the welcome page has no sidebar')
   assert.match(bobHome, /<form method="post" action="\/oauth\/web\/logout">/, 'a new owner can still sign out')
-  // One step: names to tap, an empty name, and the handle with the PDS's domain.
+  // One screen: a free name filled in (another a click away), and the handle with the PDS's domain.
   const nameStep = await fetch(`${url}/`, { headers: { cookie: bobSession } })
   assert.match(nameStep.headers.get('content-security-policy')!, /script-src 'self'; connect-src 'self'/)
   const nameHtml = await nameStep.text()
   assert.match(nameHtml, /name="job" value="hello"/)
-  assert.ok((nameHtml.match(/class="wl-chip"/g) ?? []).length >= 3, 'suggested names')
-  assert.doesNotMatch(nameHtml, /data-name="Scout"/, 'a taken name is not suggested')
-  assert.match(nameHtml, /id="agent-name" name="name"[^>]*value=""/)
-  assert.match(nameHtml, /id="agent-handle" name="handle"[^>]*value=""[^>]*><span>[^<]*<\/span>/, "the handle, then its domain (none here: this PDS is down)")
+  const offered = /data-names="([^"]+)"/.exec(nameHtml)![1].split(',')
+  assert.ok(offered.length >= 3, 'suggested names')
+  assert.ok(!offered.includes('Scout'), 'a taken name is not suggested')
+  assert.match(nameHtml, new RegExp(`id="agent-name" name="name"[^>]*value="${offered[0]}"`), 'the first free name, filled in')
+  assert.match(nameHtml, new RegExp(`id="agent-handle" name="handle"[^>]*value="${offered[0].toLowerCase()}"[^>]*><span>[^<]*</span>`), "the handle, then its domain (none here: this PDS is down)")
   const welcomeJs = await fetch(`${url}${/<script src="(\/welcome\.js\?v=[0-9a-f]+)"/.exec(nameHtml)![1]}`)
   assert.equal(welcomeJs.status, 200)
   assert.match(welcomeJs.headers.get('content-type')!, /javascript/)
@@ -415,7 +416,7 @@ test('landing page and web sign-in', async (t) => {
   }
 
   // An expired browser session doesn't open them either.
-  assert.match(await (await home(bobSession)).text(), /Name your agent\./, 'still signed in (Bob has no agent, so the welcome page)')
+  assert.match(await (await home(bobSession)).text(), /Meet your agent\./, 'still signed in (Bob has no agent, so the welcome page)')
   // Bob's first agent: a handle that's taken comes back with a free one to try; then "Basil Bot" makes basil-bot, named as typed.
   const first = (body: Record<string, string>) =>
     fetch(`${url}/agents/new`, { method: 'POST', redirect: 'manual', headers: { cookie: bobSession, origin: url, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ job: 'plan', ...body }) })
@@ -428,6 +429,7 @@ test('landing page and web sign-in', async (t) => {
   const backHtml = await (await fetch(takenAt, { headers: { cookie: bobSession } })).text()
   assert.match(backHtml, /is taken\. Try scout-2\./)
   assert.match(backHtml, /name="name"[^>]*value="Scout"/)
+  assert.match(backHtml, />Plan my week<\/textarea>/, "the first message stays in the box")
   const made = await first({ name: '  Basil Bot ', handle: '' })
   assert.equal(made.status, 200)
   // This test's PDS is down, so making the account fails after the waking page; the way back keeps the name as typed and its handle.
@@ -731,11 +733,15 @@ test('C1, H1, M9, M11, and L6 server security regressions (no dev stack)', async
   })
   assert.equal(job.status, 404)
 
-  // Before answering Getting to know you, Home sends them there once (a cookie remembers it in this browser).
-  const toAbout = await fetch(`${url}/`, { redirect: 'manual', headers: { cookie: `languid_session=${bobToken}` } })
-  assert.equal(toAbout.status, 303)
-  assert.equal(toAbout.headers.get('location'), '/about')
-  assert.match(toAbout.headers.get('set-cookie') ?? '', /languid_about_skip=1/)
+  // Getting to know you is never on the way in: Home doesn't send them there, answered or not.
+  const notAbout = await fetch(`${url}/`, { redirect: 'manual', headers: { cookie: `languid_session=${bobToken}` } })
+  assert.notEqual(notAbout.headers.get('location'), '/about')
+  // Every question is optional: Next with nothing picked goes on, with no error.
+  const bare = await fetch(`${url}/about?s=tech&goal=look`, { headers: { cookie: `languid_session=${bobToken}` } })
+  assert.equal(bare.status, 200)
+  const bareHtml = await bare.text()
+  assert.match(bareHtml, /How technical should/)
+  assert.doesNotMatch(bareHtml, /Pick one to go on/)
   const prof = await fetch(`${url}/about`, {
     method: 'POST',
     redirect: 'manual',
@@ -743,7 +749,7 @@ test('C1, H1, M9, M11, and L6 server security regressions (no dev stack)', async
     body: new URLSearchParams([['action', 'save'], ['next', '/profile'], ['goal', 'constructor'], ['pick', '__proto__']]),
   })
   assert.equal(prof.status, 303)
-  assert.equal(savedProfile as unknown, undefined, 'a prototype key is no goal, so nothing is saved')
+  assert.equal((savedProfile as { goal?: string } | undefined)?.goal, undefined, 'a prototype key is no goal: nothing answered is a skip')
   const ok = await fetch(`${url}/about`, {
     method: 'POST',
     redirect: 'manual',

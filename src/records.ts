@@ -115,11 +115,16 @@ export const ABOUT_TECH = {
 } as const
 export type AboutTech = keyof typeof ABOUT_TECH
 
-/** Question four: how the agent should check in. */
+/**
+ * Question four: when the agent asks first. It sets the agent's Permissions mode (`approval`): `ask` is Ask first,
+ * `go` is Auto (never Allow all from a first question: deleting, posting, sending and spending still ask).
+ */
 export const ABOUT_PACE = {
-  ask: ['Ask me before doing much', 'Check in often'],
-  go: ['Get on with it', 'Report back when done'],
+  ask: ['Ask before acting', 'You approve each command, file change or message before it runs.'],
+  go: ['Go ahead with small steps', 'Runs what’s easy to undo. Asks you before deleting, posting, sending or spending.'],
 } as const
+/** The Permissions mode each check-in answer sets on the owner's agents. */
+export const PACE_APPROVAL = { ask: 'ask', go: 'auto' } as const
 export type AboutPace = keyof typeof ABOUT_PACE
 
 /** The longest "anything else" and follow-up text the flow keeps. */
@@ -150,9 +155,10 @@ export interface OwnerProfile {
 }
 
 /** The answers as the flow uses them: the new fields, or the old Personal/Work ones mapped to them. Undefined when there are none. */
-export function aboutAnswers(p: OwnerProfile | null | undefined): { goal: AboutGoal; picks: string[]; text?: string; tech?: AboutTech; pace?: AboutPace; more?: string } | undefined {
+export function aboutAnswers(p: OwnerProfile | null | undefined): { goal?: AboutGoal; picks: string[]; text?: string; tech?: AboutTech; pace?: AboutPace; more?: string } | undefined {
   if (!p) return undefined
-  if (p.goal) return { goal: p.goal, picks: p.picks ?? [], ...(p.text ? { text: p.text } : {}), ...(p.tech ? { tech: p.tech } : {}), ...(p.pace ? { pace: p.pace } : {}), ...(p.more ? { more: p.more } : {}) }
+  // Every question is optional: any one answer counts.
+  if (p.goal || p.tech || p.pace || p.more) return { ...(p.goal ? { goal: p.goal } : {}), picks: p.picks ?? [], ...(p.text ? { text: p.text } : {}), ...(p.tech ? { tech: p.tech } : {}), ...(p.pace ? { pace: p.pace } : {}), ...(p.more ? { more: p.more } : {}) }
   if (p.use === 'personal') return { goal: 'home', picks: [] }
   if (p.use === 'work') {
     const pick = ({ product: 'Product', design: 'Design', engineering: 'Engineering', research: 'Research and data', writing: 'Writing and content', other: 'Something else' } as const)[p.work ?? ('' as never)] as string | undefined
@@ -168,7 +174,7 @@ export const aboutSettled = (p: OwnerProfile | null | undefined) => !!p && (!!p.
 export function ownerProfileSummary(p: OwnerProfile): string {
   const a = aboutAnswers(p)
   if (!a) return p.skippedAt ? 'You skipped the questions' : ''
-  return [ABOUT_GOALS[a.goal][0], ...a.picks.filter((x) => x !== 'Something else'), ...(a.text ? [a.text] : [])].join(' · ')
+  return [...(a.goal ? [ABOUT_GOALS[a.goal][0]] : []), ...a.picks.filter((x) => x !== 'Something else'), ...(a.text ? [a.text] : [])].join(' · ')
 }
 
 /** Where the answers start in an agent's owner block, so they can be found and replaced when they change. */
@@ -185,9 +191,9 @@ export function ownerProfileMemory(p: OwnerProfile): string {
   const list = (xs: string[]) => xs.map(lower).join(', ')
   const picks = a.picks.filter((x) => x !== 'Something else')
   // In the agent's voice: "my job" on the question is the owner's job here.
-  const goal = { job: '- They want help first with their job.', biz: '- They want help first with a business or side project.', home: '- They want help first with life at home.', learn: '- They want help first with learning something.', look: "- They're just looking around for now." }[a.goal]
-  const lines = [goal]
-  if (picks.length)
+  const goal = a.goal && { job: '- They want help first with their job.', biz: '- They want help first with a business or side project.', home: '- They want help first with life at home.', learn: '- They want help first with learning something.', look: "- They're just looking around for now." }[a.goal]
+  const lines: string[] = goal ? [goal] : []
+  if (a.goal && picks.length)
     lines.push(
       {
         job: `- They work in ${list(picks)}.`,
@@ -304,15 +310,15 @@ export function parseOwnerProfile(v: any): OwnerProfile | undefined {
   const goal = typeof v.goal === 'string' && Object.hasOwn(ABOUT_GOALS, v.goal) ? (v.goal as AboutGoal) : undefined
   const use = v.use === 'personal' || v.use === 'work' ? (v.use as 'personal' | 'work') : undefined
   const skippedAt = str(v.skippedAt, 40)
-  if (!goal && !use && !skippedAt) return undefined
+  const tech = typeof v.tech === 'string' && Object.hasOwn(ABOUT_TECH, v.tech) ? (v.tech as AboutTech) : undefined
+  const pace = typeof v.pace === 'string' && Object.hasOwn(ABOUT_PACE, v.pace) ? (v.pace as AboutPace) : undefined
+  const more = str(v.more, ABOUT_LIMITS.more)
+  if (!goal && !use && !skippedAt && !tech && !pace && !more) return undefined
   const work = use === 'work' && typeof v.work === 'string' && Object.hasOwn(OWNER_WORK, v.work) ? (v.work as OwnerWork) : undefined
   const workOther = work === 'other' ? str(v.workOther, 100) : undefined
   const allowed = goal ? ABOUT_FOLLOW[goal].picks : []
   const picks: string[] = goal && Array.isArray(v.picks) ? [...new Set<string>(v.picks.filter((x: unknown): x is string => typeof x === 'string' && allowed.includes(x)))] : []
   const text = goal ? str(v.text, ABOUT_LIMITS.text) : undefined
-  const tech = typeof v.tech === 'string' && Object.hasOwn(ABOUT_TECH, v.tech) ? (v.tech as AboutTech) : undefined
-  const pace = typeof v.pace === 'string' && Object.hasOwn(ABOUT_PACE, v.pace) ? (v.pace as AboutPace) : undefined
-  const more = str(v.more, ABOUT_LIMITS.more)
   return {
     ...(goal ? { goal } : {}),
     ...(picks.length ? { picks } : {}),
