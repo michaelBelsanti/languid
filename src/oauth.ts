@@ -24,6 +24,7 @@ import { JoseKey, NodeOAuthClient, type NodeSavedSession, type NodeSavedState } 
 import { XrpcError, type AgentSession, type PdsCall } from './atproto/xrpc.ts'
 import { NSID } from './records.ts'
 import { timedPds } from './request-timing.ts'
+import { spaceArgsInForm } from './space-uri.ts'
 import { esc, noSpacesPage, notInvitedPage, sentence, simplePage, terminalConfirmPage, terminalHandlePage, type Page } from './web.ts'
 
 export type { Page }
@@ -337,6 +338,7 @@ export function atprotoProtocol(opts: { origin: string; loopback: boolean; dir: 
           return out as never
         },
         async download(nsid, params) {
+          params = spaceArgsInForm(nsid, { params }).params
           const res = await timedPds(() => session.fetchHandler(`/xrpc/${nsid}?${new URLSearchParams(params)}`, { method: 'GET' }))
           if (!res.ok) {
             const err = (await res.json().catch(() => ({}))) as { error?: string; message?: string }
@@ -362,6 +364,7 @@ type OAuthSessionLike = { fetchHandler(pathname: string, init?: RequestInit): Pr
 
 /** One XRPC call through an OAuth session (DPoP and token refresh are the session's). Fails with XrpcError. */
 async function oauthCall(session: OAuthSessionLike, nsid: string, opts: { params?: Record<string, unknown>; body?: unknown; method?: 'GET' | 'POST'; headers?: Record<string, string>; signal?: AbortSignal } = {}) {
+  opts = spaceArgsInForm(nsid, opts)
   const query = new URLSearchParams()
   for (const [k, v] of Object.entries(opts.params ?? {})) {
     if (Array.isArray(v)) {

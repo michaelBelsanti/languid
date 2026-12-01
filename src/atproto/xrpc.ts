@@ -3,6 +3,7 @@
 
 import { tracked, type RetryLedger } from '../client-retry.ts'
 import { timedPds } from '../request-timing.ts'
+import { spaceArgsInForm } from '../space-uri.ts'
 
 export class XrpcError extends Error {
   status: number
@@ -29,6 +30,7 @@ export async function xrpc<T = any>(
   nsid: string,
   opts: { params?: Record<string, unknown>; body?: unknown; headers?: Headers; method?: 'GET' | 'POST'; ledger?: RetryLedger; signal?: AbortSignal } = {},
 ): Promise<T> {
+  opts = spaceArgsInForm(nsid, opts)
   const url = new URL(`/xrpc/${nsid}`, service)
   for (const [k, v] of Object.entries(opts.params ?? {})) {
     if (Array.isArray(v)) {
@@ -142,6 +144,7 @@ export class Session implements AgentSession {
 
   /** A query that answers with bytes (com.atproto.space.getBlob), and their content type. */
   async download(nsid: string, params: Record<string, string>): Promise<{ data: Buffer; contentType: string }> {
+    params = spaceArgsInForm(nsid, { params }).params
     return this.authed(async (token) => {
       const res = await timedPds(() => fetch(`${new URL(`/xrpc/${nsid}`, this.service)}?${new URLSearchParams(params)}`, { headers: { authorization: `Bearer ${token}` } }))
       if (!res.ok) {

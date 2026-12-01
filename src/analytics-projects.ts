@@ -16,11 +16,12 @@ import { Analytics, type AnalyticsStore, type Batch, dayRange, definitionErrors,
 import { ANALYTICS_NS } from './analytics-events.ts'
 import { type Actor, SpaceRepo } from './atproto/space.ts'
 import { XrpcError } from './atproto/xrpc.ts'
+import { formatSpaceUri } from './space-uri.ts'
 
 export const PROJECT_SPACE_TYPE = 'ai.languid.space.analytics'
 /** In the ops space: one pointer per project, keyed by its id. */
 export const PROJECT_COLLECTION = 'ai.languid.analytics.project'
-export const projectSpaceRef = (owner: string, id: string) => `at://${owner}/space/${PROJECT_SPACE_TYPE}/${id}`
+export const projectSpaceRef = (owner: string, id: string) => formatSpaceUri({ spaceDid: owner, spaceType: PROJECT_SPACE_TYPE, skey: id })
 
 export interface Project {
   id: string

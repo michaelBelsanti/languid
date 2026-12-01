@@ -113,7 +113,7 @@ test('approvals are records, answered over XRPC, and outlive a restart', { skip:
   assert.equal(await status(client.run('make it', { computer: 'box', approval: 'nope' as any })), 400)
   const started = await client.run('make it', { computer: 'box', approval: 'ask' })
   const asked = (await until(started.run, (st) => st.events.some((e: any) => e.type === 'approval'))).events.find((e: any) => e.type === 'approval')
-  assert.match(asked.request, new RegExp(`^at://.+/${NSID.approvalRequest}/[a-z0-9]+$`), 'the event names its request')
+  assert.match(asked.request, new RegExp(`^at:space/.+/${NSID.approvalRequest}/[a-z0-9]+$`), 'the event names its request')
   const [open] = await client.listApprovals()
   assert.equal(open.uri, asked.request)
   assert.equal(open.thread, started.thread)

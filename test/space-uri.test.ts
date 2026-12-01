@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { formatSpaceUri, inSpace, isSpaceUri, parseSpaceUri, SPACE_URI_FORM, sameSpaceUri, spaceDidOf, spaceRefOf } from '../src/space-uri.ts'
+import { formatSpaceUri, inSpace, isSpaceUri, parseSpaceUri, sameSpaceUri, setSpaceUriForm, spaceArgsInForm, spaceDidOf, spaceRefOf, spaceUriForm } from '../src/space-uri.ts'
 
 const did = 'did:plc:owner123'
 const agent = 'did:plc:agent456'
@@ -50,9 +50,9 @@ test('rejects garbage and public AT URIs', () => {
   }
 })
 
-test('formats in either form; alpha is the default for now', () => {
-  assert.equal(SPACE_URI_FORM, 'alpha')
-  assert.equal(formatSpaceUri(space), alphaRef)
+test('formats in either form; the new form is the default', () => {
+  assert.equal(spaceUriForm(), 'new')
+  assert.equal(formatSpaceUri(space), newRef)
   assert.equal(formatSpaceUri(space, 'new'), newRef)
   assert.equal(formatSpaceUri(record, 'alpha'), alphaRec)
   assert.equal(formatSpaceUri(record, 'new'), newRec)
@@ -62,7 +62,8 @@ test('formats in either form; alpha is the default for now', () => {
 })
 
 test('spaceRefOf, spaceDidOf, sameSpaceUri, inSpace', () => {
-  assert.equal(spaceRefOf(newRec), alphaRef)
+  assert.equal(spaceRefOf(newRec), newRef)
+  assert.equal(spaceRefOf(newRec, 'alpha'), alphaRef)
   assert.equal(spaceRefOf(alphaRec, 'new'), newRef)
   assert.equal(spaceRefOf('at://did:plc:x/col/rk'), undefined)
   assert.equal(spaceDidOf(newRec), did)
@@ -76,4 +77,19 @@ test('spaceRefOf, spaceDidOf, sameSpaceUri, inSpace', () => {
   assert.ok(inSpace(newRef, alphaRef))
   assert.ok(!inSpace(newRef, `at:space/${did}/ai.languid.space.agent/other/${agent}`))
   assert.ok(!inSpace(newRef, `at://${did}/ai.languid.block/3kabc`))
+})
+
+test('space calls send their space in the current form', () => {
+  const opts = { params: { space: alphaRef, repo: did }, body: { space: alphaRef, members: [] } }
+  assert.deepEqual(spaceArgsInForm('com.atproto.space.getSpace', opts), { params: { space: newRef, repo: did }, body: { space: newRef, members: [] } })
+  // Other methods, and values that aren't space URIs, go as they are.
+  assert.equal(spaceArgsInForm('com.atproto.repo.getRecord', opts), opts)
+  const plain = { params: { space: 'x' } }
+  assert.equal(spaceArgsInForm('com.atproto.space.getSpace', plain), plain)
+  setSpaceUriForm('alpha')
+  try {
+    assert.deepEqual(spaceArgsInForm('com.atproto.memberspace.putMembers', { body: { space: newRef } }), { body: { space: alphaRef } })
+  } finally {
+    setSpaceUriForm('new')
+  }
 })

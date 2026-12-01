@@ -10,7 +10,7 @@
 #                         it listens on 127.0.0.1 unless you add --listen <address>
 #   ./selfhost/install.sh --image <ref>         run a published image instead of building one
 #
-# --existing makes an account you already have on the PDS the owner (asks for an app password, or reads
+# --existing makes an account you already have on the PDS the owner (asks for its password, or reads
 # LANGUID_OWNER_APP_PASSWORD); --new-owner makes a new account instead; with neither, it asks. The PDS
 # admin password comes from a prompt, or LANGUID_PDS_ADMIN_PASSWORD. It writes selfhost/languid.env
 # (mode 0600, git-ignored) and runs one container, `languid`, with its data in the volume languid_data.
@@ -197,9 +197,9 @@ if [ -z "$owner_handle" ]; then
     [ -n "$owner" ] || die "your handle is required"
     app_password=${LANGUID_OWNER_APP_PASSWORD:-}
     if [ -z "$app_password" ] && [ -t 0 ]; then
-      read -r -s -p "An app password for $owner (make one in your account's settings): " app_password; echo
+      read -r -s -p "The password of $owner: " app_password; echo
     fi
-    [ -n "$app_password" ] || die "an app password is required (or set LANGUID_OWNER_APP_PASSWORD)"
+    [ -n "$app_password" ] || die "the account's password is required (or set LANGUID_OWNER_APP_PASSWORD)"
     init_out=$(printf '%s' "$app_password" | docker exec -i languid languid init --existing "$owner" 2>&1) \
       || die "couldn't make $owner the owner: $(printf '%s' "$init_out" | grep -v -i 'experimental\|trace-warnings' | head -3)"
     unset app_password

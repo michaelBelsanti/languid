@@ -25,7 +25,7 @@ import { tid } from './atproto/tid.ts'
 import { XrpcError, type AgentSession } from './atproto/xrpc.ts'
 import { resolveRepo } from './atproto/identity.ts'
 import { NSID, now } from './records.ts'
-import { sameSpaceUri } from './space-uri.ts'
+import { formatSpaceUri, sameSpaceUri } from './space-uri.ts'
 
 let defaultRecipient = 'ops.languid.ai'
 /** The service sets this to its ops account's handle once it knows it (another handle domain in dev). */
@@ -162,7 +162,7 @@ export interface Sharing {
   decidedAt: string
 }
 
-export const telemetrySpaceRef = (agentDid: string) => `at://${agentDid}/space/${NSID.spaceTelemetry}/self`
+export const telemetrySpaceRef = (agentDid: string) => formatSpaceUri({ spaceDid: agentDid, spaceType: NSID.spaceTelemetry, skey: 'self' })
 
 const LIMITS = { name: 100, message: 2000, stack: 6000, method: 200, provider: 100, model: 200 }
 

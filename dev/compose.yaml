@@ -3,7 +3,7 @@
 # Start it with ./dev/stack up, never by hand: it picks this checkout's ports,
 # data directory and compose project (each worktree gets its own stack).
 
-x-pds-image: &pds-image ghcr.io/bluesky-social/atproto@sha256:1b3113b40eac2581b8f928bcec8840c8a0912c3a3d90bf3b965a775f8a97067a
+x-pds-image: &pds-image ghcr.io/bluesky-social/pds@sha256:56a265473c54e76aa69902f73a6ec6eb44d90b49a40526a725bcf69ec3e22f93
 # The PLC needs only Node; a multi-arch image runs natively instead of under amd64 emulation.
 x-plc-image: &plc-image node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a
 

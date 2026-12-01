@@ -1,14 +1,65 @@
 // Space URIs, in both forms atproto has used:
 //   alpha: at://<space DID>/space/<space type>/<skey>[/<author DID>/<collection>/<rkey>]
 //   new:   at:space/<space DID>/<space type>/<skey>[/<author DID>/<collection>/<rkey>]
-// Our pinned PDS still speaks the alpha form, so that is what we write (SPACE_URI_FORM). Everything
-// that reads a space URI goes through parseSpaceUri, which takes either, so flipping the constant is
-// the whole switch on our side.
+// The Spaces beta (PDS 0.4.600, Dec 2026) speaks only the new form; the alpha only the old one. New
+// URIs are written in the form of the installation's PDS (spaceUriForm): the service asks its PDS at
+// start (detectSpaceUriForm). Everything that reads a space URI goes through parseSpaceUri, which takes
+// either, and calls to com.atproto.space.* / memberspace.* send their `space` in the current form.
 
 export type SpaceUriForm = 'alpha' | 'new'
 
-/** The form new space URIs are written in. Flip to 'new' once the PDS image speaks `at:space/`. */
-export const SPACE_URI_FORM: SpaceUriForm = 'alpha'
+const envForm = process.env.LANGUID_SPACE_URI_FORM
+let current: SpaceUriForm = envForm === 'alpha' || envForm === 'new' ? envForm : 'new'
+
+/** The form new space URIs are written in: the installation PDS's (`new` unless it is a Spaces alpha). */
+export const spaceUriForm = (): SpaceUriForm => current
+
+export function setSpaceUriForm(form: SpaceUriForm) {
+  current = form
+}
+
+/**
+ * Which form a PDS speaks. Only the beta (and later) has com.atproto.server.reserveKemKey; the alpha
+ * says it has no such method ("No service configured"). A GET reserves nothing: the beta refuses the
+ * method. Unreachable: the current form, unchanged.
+ */
+export async function detectSpaceUriForm(pds: string, opts: { tries?: number; timeoutMs?: number } = {}): Promise<SpaceUriForm> {
+  if (envForm === 'alpha' || envForm === 'new') return envForm
+  const tries = opts.tries ?? 1
+  for (let i = 0; i < tries; i++) {
+    if (i) await new Promise((r) => setTimeout(r, 2000))
+    try {
+      const res = await fetch(new URL('/xrpc/com.atproto.server.reserveKemKey', pds), { signal: AbortSignal.timeout(opts.timeoutMs ?? 3000) })
+      const body = await res.text()
+      if (res.status >= 500 && res.status !== 501) continue
+      current = res.status === 501 || /No service configured|MethodNotImplemented/.test(body) ? 'alpha' : 'new'
+      return current
+    } catch {
+      // unreachable: try again, or keep the current form
+    }
+  }
+  return current
+}
+
+/** `opts` with a `space` param or body field put in the current form, for a call to `nsid`. */
+export function spaceArgsInForm<O extends { params?: Record<string, unknown>; body?: unknown }>(nsid: string, opts: O): O {
+  if (!nsid.startsWith('com.atproto.space.') && !nsid.startsWith('com.atproto.memberspace.')) return opts
+  const fix = <T>(o: T): T => {
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return o
+    const space = (o as Record<string, unknown>).space
+    const ref = typeof space === 'string' ? formatIfSpace(space) : undefined
+    return ref && ref !== space ? { ...o, space: ref } : o
+  }
+  const params = fix(opts.params)
+  const body = fix(opts.body)
+  if (params === opts.params && body === opts.body) return opts
+  return { ...opts, ...(opts.params !== undefined ? { params } : {}), ...(opts.body !== undefined ? { body } : {}) }
+}
+
+function formatIfSpace(s: string): string | undefined {
+  const p = parseSpaceUri(s)
+  return p ? formatSpaceUri(p) : undefined
+}
 
 export interface SpaceUriParts {
   spaceDid: string
@@ -56,8 +107,8 @@ export function parseSpaceUri(s: unknown): SpaceUriParts | undefined {
 
 export const isSpaceUri = (s: unknown): s is string => parseSpaceUri(s) !== undefined
 
-/** A space URI in the given form (SPACE_URI_FORM by default). */
-export function formatSpaceUri(p: SpaceUriParts, form: SpaceUriForm = SPACE_URI_FORM): string {
+/** A space URI in the given form (spaceUriForm() by default). */
+export function formatSpaceUri(p: SpaceUriParts, form: SpaceUriForm = current): string {
   const head = form === 'new' ? `${NEW_PREFIX}${p.spaceDid}/${p.spaceType}/${p.skey}` : `at://${p.spaceDid}/space/${p.spaceType}/${p.skey}`
   if (!p.authorDid) return head
   if (!p.collection) return `${head}/${p.authorDid}`
@@ -65,7 +116,7 @@ export function formatSpaceUri(p: SpaceUriParts, form: SpaceUriForm = SPACE_URI_
 }
 
 /** The space a space URI is in, in the given form, or undefined if it isn't a space URI. */
-export function spaceRefOf(s: unknown, form: SpaceUriForm = SPACE_URI_FORM): string | undefined {
+export function spaceRefOf(s: unknown, form: SpaceUriForm = current): string | undefined {
   const p = parseSpaceUri(s)
   return p ? formatSpaceUri({ spaceDid: p.spaceDid, spaceType: p.spaceType, skey: p.skey }, form) : undefined
 }

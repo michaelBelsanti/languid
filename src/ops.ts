@@ -18,12 +18,13 @@ import { SpaceRepo, type Actor } from './atproto/space.ts'
 import { tid } from './atproto/tid.ts'
 import { XrpcError } from './atproto/xrpc.ts'
 import { languidVersion, scrub } from './telemetry.ts'
+import { formatSpaceUri } from './space-uri.ts'
 
 export const OPS_SPACE_TYPE = 'ai.languid.space.ops'
 export const FUNNEL_COLLECTION = 'ai.languid.ops.funnel'
 export const EVENT_COLLECTION = 'ai.languid.ops.event'
 
-export const opsSpaceRef = (did: string) => `at://${did}/space/${OPS_SPACE_TYPE}/self`
+export const opsSpaceRef = (did: string) => formatSpaceUri({ spaceDid: did, spaceType: OPS_SPACE_TYPE, skey: 'self' })
 
 export const LEVELS = ['error', 'warn', 'info'] as const
 export type Level = (typeof LEVELS)[number]

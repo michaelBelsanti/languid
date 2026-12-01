@@ -5,6 +5,7 @@
 // JSON from a model (tool arguments, tool schemas) is stored as a JSON string.
 
 import type { CallOutcome, StepContext } from './trace.ts'
+import { formatSpaceUri } from './space-uri.ts'
 
 export const NSID = {
   /** No longer written: the agent's name, once public. Existing copies are deleted (`languid admin privatize`). */
@@ -72,7 +73,7 @@ export const FORMERLY_PUBLIC: string[] = [NSID.agentProfile, NSID.ownerProfile]
 const OWNER_SPACE_COLLECTIONS: string[] = [NSID.ownerProfile]
 
 /** An owner's own space: at://<owner DID>/space/ai.languid.space.owner/self. */
-export const ownerSpaceRef = (ownerDid: string) => `at://${ownerDid}/space/${NSID.spaceOwner}/self`
+export const ownerSpaceRef = (ownerDid: string) => formatSpaceUri({ spaceDid: ownerDid, spaceType: NSID.spaceOwner, skey: 'self' })
 
 /** The kinds of work the old onboarding step offered, by the value its records stored in `work`. Read only, for old profiles. */
 export const OWNER_WORK = {

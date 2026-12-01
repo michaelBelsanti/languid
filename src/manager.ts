@@ -20,7 +20,7 @@ import { NSID, now, ONBOARDING_DESCRIPTION, ONBOARDING_LABEL, type AgentConfig, 
 import { type Account, type AgentEntry, type State, saveState, updateState } from './state.ts'
 import { BLOCK_READ_HINT, BLOCKS_INTRO, COMPUTERS_INTRO, toolDefinitionRecords } from './tools.ts'
 import type { AgentView, StateView } from './state-access.ts'
-import { sameSpaceUri, spaceDidOf } from './space-uri.ts'
+import { formatSpaceUri, sameSpaceUri, spaceDidOf, spaceUriForm } from './space-uri.ts'
 import { installDefaultModel } from './owners.ts'
 
 export const DEFAULT_MODEL = { provider: 'anthropic', model: 'claude-haiku-5-5' }
@@ -236,26 +236,41 @@ export async function ensureOwner(state: State, handle: string): Promise<Account
 }
 
 /**
- * Make an account that already exists on this installation's PDS its owner (and admin), with an app
- * password, instead of creating a new account. The app password is kept like an owner password
- * (sealed with LANGUID_SECRET_KEY): the service signs in as the owner with it to make agents' spaces
- * and publish Languid's space types.
+ * Make an account that already exists on this installation's PDS its owner (and admin), with its
+ * password, instead of creating a new account. The password is kept like an owner password (sealed
+ * with LANGUID_SECRET_KEY): the service signs in as the owner with it to make agents' spaces and
+ * publish Languid's space types. A Spaces alpha PDS also takes an app password; the beta refuses
+ * app-password sessions on every space method, so there it must be the account's own password.
  */
-export async function adoptOwner(state: State, handle: string, appPassword: string): Promise<Account> {
+export async function adoptOwner(state: State, handle: string, password: string): Promise<Account> {
   handle = handle.replace(/^@/, '').toLowerCase()
-  // Run again with a new app password (the old one revoked), it replaces the one kept.
+  // Run again with a new password (the old one changed or revoked), it replaces the one kept.
   if (state.owner && state.owner.handle !== handle) throw new Error(`this installation already has owner ${state.owner.handle} (${state.owner.did})`)
-  if (state.owner?.password === appPassword) return state.owner
+  if (state.owner?.password === password) return state.owner
   const did = state.owner?.did ?? (await resolveHandle(state.pds, handle))
   if (!did) throw new Error(`${handle} isn't a handle ${state.pds} can find`)
+  let session: Session
   try {
-    await Session.login(state.pds, did, appPassword)
+    session = await Session.login(state.pds, did, password)
   } catch (e) {
-    throw new Error(`couldn't sign in as ${handle} on ${state.pds} (${e instanceof XrpcError ? e.message : String(e)}). The account must be on this PDS; use an app password from its settings.`)
+    throw new Error(`couldn't sign in as ${handle} on ${state.pds} (${e instanceof XrpcError ? e.message : String(e)}). The account must be on this PDS; give its password.`)
   }
-  state.owner = { handle, did, password: appPassword }
+  if (isAppPasswordSession(session) && spaceUriForm() === 'new') {
+    throw new Error(`that's an app password: ${state.pds} runs the Spaces beta, which refuses app passwords for spaces. Give ${handle}'s own password.`)
+  }
+  state.owner = { handle, did, password }
   saveState(state)
   return state.owner
+}
+
+/** Whether a password session was made with an app password (its token's scope says so). */
+export function isAppPasswordSession(session: Session): boolean {
+  try {
+    const payload = JSON.parse(Buffer.from(session.data.accessJwt.split('.')[1], 'base64url').toString('utf8'))
+    return typeof payload.scope === 'string' && payload.scope.startsWith('com.atproto.appPass')
+  } catch {
+    return false
+  }
 }
 
 export const DEFAULT_SYSTEM_PROMPT = `You are an agent with your own atproto identity. Your state (blocks, messages, tool calls and results) is stored as records in your private space, so it persists across sessions and hosts.
@@ -320,7 +335,7 @@ export function checkAgentName(name: string) {
 }
 
 /** An agent's space: anchored on its owner's DID, keyed by the agent's name. */
-export const agentSpaceRef = (authorityDid: string, name: string) => `at://${authorityDid}/space/${NSID.spaceAgent}/${name}`
+export const agentSpaceRef = (authorityDid: string, name: string) => formatSpaceUri({ spaceDid: authorityDid, spaceType: NSID.spaceAgent, skey: name })
 
 /** The authority DID a space ref is anchored on. */
 export const spaceAuthorityDid = (space: string) => spaceDidOf(space)

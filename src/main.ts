@@ -34,6 +34,7 @@ import { autostartEntry, autostartFile, linuxLogDir, runTray, TRAY_NAME } from '
 import { c, commandHelp, fullUsage, helpTopic, unknownCommand, unknownOption } from './cli-usage.ts'
 import { Bus } from './dbus.ts'
 import { computerName, currentLogin, DEFAULT_SERVICE, findLogin, forgetLogin, getAgent, home, loadState, registrations, savedLogins, saveState, setRunner, updateState, useLogin, type SavedLogin } from './state.ts'
+import { detectSpaceUriForm } from './space-uri.ts'
 
 const ROOT = path.resolve(import.meta.dirname, '..')
 /** Exit status of a runner whose token was revoked; service managers don't restart it. */
@@ -434,7 +435,7 @@ async function ensureAgentForSetup(state: ReturnType<typeof loadState>, service:
   }
 }
 
-/** An app password: LANGUID_OWNER_APP_PASSWORD, else asked for without echo, else read from a pipe. */
+/** The owner's password: LANGUID_OWNER_APP_PASSWORD, else asked for without echo, else read from a pipe. */
 async function readAppPassword(prompt: string): Promise<string> {
   if (process.env.LANGUID_OWNER_APP_PASSWORD) return process.env.LANGUID_OWNER_APP_PASSWORD.trim()
   if (!process.stdin.isTTY) {
@@ -1384,6 +1385,8 @@ async function main() {
   // Keep existing scripts and installed runner services working.
   const cmd = rawCommand === 'machine' ? 'computer' : rawCommand
   const state = loadState()
+  // An installation (it has an owner on its PDS) writes space URIs in its PDS's form: Spaces alpha or beta.
+  if (state.owner && state.pds && cmd && cmd !== 'help') await detectSpaceUriForm(state.pds, { tries: cmd === 'serve' ? 10 : 1 })
 
   if (!cmd || (values.help && !helpTopic(cmd))) return console.log(fullUsage())
   if (values.help) return console.log(commandHelp(helpTopic(cmd)!))
@@ -1401,9 +1404,9 @@ async function main() {
         if (state.owner && state.owner.handle !== handle.replace(/^@/, '').toLowerCase()) {
           throw new Error(`this installation already has owner ${state.owner.handle} (${state.owner.did}); state is in ${home()}`)
         }
-        const appPassword = await readAppPassword(`App password for ${handle} (make one in your account's settings): `)
-        if (!appPassword) throw new UsageError('an app password is required (or set LANGUID_OWNER_APP_PASSWORD)', 'init')
-        const owner = await (await import('./manager.ts')).adoptOwner(state, handle, appPassword)
+        const password = await readAppPassword(`Password for ${handle}: `)
+        if (!password) throw new UsageError('the account\'s password is required (or set LANGUID_OWNER_APP_PASSWORD)', 'init')
+        const owner = await (await import('./manager.ts')).adoptOwner(state, handle, password)
         console.log(`owner ${owner.handle} ${owner.did}`)
         console.log(c.dim('sign in with your own handle and password. next: languid agent create <name>'))
         return

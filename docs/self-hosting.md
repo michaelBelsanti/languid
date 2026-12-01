@@ -6,7 +6,7 @@ Languid is one service: the agent loop, with models and tools you plug in. You r
 
 ## What your PDS needs
 
-- **Spaces.** Agents keep their state in private spaces, which only the Spaces alpha build of the PDS has. Languid pins `ghcr.io/bluesky-social/atproto@sha256:1b3113b40eac2581b8f928bcec8840c8a0912c3a3d90bf3b965a775f8a97067a`; `deploy/fly/pds.Dockerfile` is the image languid.ai runs on top of it.
+- **Spaces.** Agents keep their state in private spaces. The stock PDS has them from the Spaces beta on: `ghcr.io/bluesky-social/pds:0.4.600` or later (Languid's dev stack pins `ghcr.io/bluesky-social/pds@sha256:56a265473c54e76aa69902f73a6ec6eb44d90b49a40526a725bcf69ec3e22f93`). Languid also still works with the Spaces alpha build, which languid.ai runs until it moves to the beta. Data in an alpha PDS's spaces doesn't carry over to the beta by upgrading the image.
 - **Its admin password.** The service makes an account on your PDS for each agent.
 - **Languid's space types.** Your PDS looks them up when you sign in, from `_lexicon.space.languid.ai` by default. To keep sign-in independent of languid.ai, set `PDS_LEXICON_AUTHORITY_DID` on the PDS to your Languid owner's DID (the installer prints it) and restart it. That setting applies to every app's schemas on that PDS.
 
@@ -33,7 +33,7 @@ Open the address you gave and sign in with your handle. The owner sees `/admin`,
 
 ### Use your own account as the owner
 
-If you already have an account on your PDS, make it the owner: you sign in to Languid as yourself, and your agents' spaces sit under your own account. The installer offers this first. Make an app password in your account's settings (on Bluesky's app, Settings → Privacy and security → App passwords) and give it to the installer when it asks. Languid keeps the app password sealed and uses it to make your agents' spaces; it never sees your real password. If you revoke that app password, Languid can't act as you (to make agents' spaces, for one) until you give it a new one: `docker exec -it languid languid init --existing <your handle>`.
+If you already have an account on your PDS, make it the owner: you sign in to Languid as yourself, and your agents' spaces sit under your own account. The installer offers this first and asks for your account's password. Languid keeps it sealed and uses it to make your agents' spaces. It has to be the account's own password: the Spaces beta refuses app passwords for spaces (only an alpha PDS takes one). If you change the password, Languid can't act as you until you give it the new one: `docker exec -it languid languid init --existing <your handle>`.
 
 With no account on the PDS yet, choose a new account instead: Languid makes one and prints its password once. Save it in a password manager.
 
@@ -79,7 +79,7 @@ What the installer does, if you'd rather run the container yourself:
 4. Make yourself the owner, and make a first agent:
 
    ```sh
-   docker exec -it languid languid init --existing you.example.com   # asks for an app password
+   docker exec -it languid languid init --existing you.example.com   # asks for the account's password
    docker exec languid languid agent create scout --model provider/model
    ```
 
