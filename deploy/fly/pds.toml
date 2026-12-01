@@ -22,6 +22,11 @@ primary_region = "sjc"
   LOG_ENABLED = "true"
   # Bluesky's AppView and moderation service, as Bluesky's own PDS setup configures them. Without them
   # the PDS has no app.bsky.* routes (getPreferences and the rest), so the Bluesky app can't sign in.
+  # The sign-in and account pages: Languid's name, snail and links (the colours are in pds-theme.css).
+  PDS_SERVICE_NAME = "Languid"
+  PDS_LOGO_URL = "https://languid.ai/favicon.svg"
+  PDS_HOME_URL = "https://languid.ai"
+  PDS_SUPPORT_URL = "https://languid.ai/docs"
   PDS_BSKY_APP_VIEW_URL = "https://api.bsky.app"
   PDS_BSKY_APP_VIEW_DID = "did:web:api.bsky.app"
   PDS_REPORT_SERVICE_URL = "https://mod.bsky.app"

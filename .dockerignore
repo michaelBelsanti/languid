@@ -17,3 +17,4 @@
 !docs/self-hosting.md
 !docs/evals.md
 !deploy/fly/pds-drop-alpha-spaces.mjs
+!deploy/fly/pds-theme.css
