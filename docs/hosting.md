@@ -232,6 +232,8 @@ Explicit records win over the `*` wildcard, so every other name under the domain
 
 ## Upgrading the PDS image
 
+**Not from the Spaces alpha to the beta.** The beta can't run on alpha data: it starts, but never creates its own spaces tables, and space data has to be exported and re-imported ([context/spaces-compat.md](context/spaces-compat.md#alpha-to-beta-verified-2026-12-01-from-source-alpha-b27a037c-against-beta-fd0f815a)). The steps below are for upgrades within the beta.
+
 Dev (`dev/compose.yaml`) and hosted (`deploy/fly/pds.Dockerfile`) pin the same image digest. A new Spaces alpha release usually needs code changes too, so the image and the code move in one commit, and a hosted service gets both close together. The PDS's database migrations are one-way: there's no going back to the old image on migrated data, only to a snapshot.
 
 1. Snapshot the PDS volume: `fly volumes snapshots create <volume-id>`, and note its id.
