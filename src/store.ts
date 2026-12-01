@@ -73,6 +73,7 @@ import type { McpProvider } from './mcp-host.ts'
 import { askInsteadOfAllow, DEFAULT_POLICY, parsePolicy, withBuiltins, type Policy } from './policy.ts'
 import { agentShellProblem, decideCall, emptyRules, NO_RULES, type CallDecision, type ComputerRules } from './permissions.ts'
 import { withCanonicalModel } from './model-aliases.ts'
+import { runColibri } from './colibri.ts'
 import { DESKTOP_INTRO, GROUP_POSTS, HELPER_EXCLUDED, intentionProblem, METHOD_TOOLS, piTools, PROMPT_MIGRATIONS, specByName, takesLock, withoutIntention } from './tools.ts'
 
 /** How send_message reaches people outside the thread's own client (the Discord bots). */
@@ -171,6 +172,8 @@ export function needsApproval(toolName: string): boolean {
   if (toolName === 'feedback_share') return true
   // A post into a group is sending: asked unless the agent runs on Allow all (src/groups-service.ts).
   if (GROUP_POSTS.has(toolName)) return true
+  // Joining, posting in or leaving a Colibri Space is sending (src/colibri.ts).
+  if (toolName === 'colibri_send') return true
   const spec = specByName.get(toolName)
   return spec?.executor === 'computer' && !spec.readOnly
 }
@@ -1854,6 +1857,7 @@ export class AgentStore {
       if (thread && this.excludedTools(thread)?.has(name)) return { text: `${name} isn't available in this thread.`, isError: true }
     }
     if (name === 'task') return this.runTask(toolCallId, params)
+    if (name === 'colibri' || name === 'colibri_send') return runColibri(name, { did: this.entry.agent.did, session: this.session, pds: this.state.pds }, params ?? {}, { signal })
     if (name.startsWith('group_')) {
       const thread = this.callsById.get(toolCallId)?.value.thread
       if (!this.groups || !thread) return { text: 'Groups are off on this service.', isError: true }

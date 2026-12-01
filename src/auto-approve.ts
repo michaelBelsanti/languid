@@ -88,6 +88,8 @@ export function hardRule(tool: string, argumentsJson: string): string | undefine
   if (tool === 'feedback_share') return 'sharing'
   // A post into a group sends a message to people: the owner's call (src/groups-service.ts).
   if (tool === 'group_post' || tool === 'group_ask') return 'send'
+  // So is joining, posting in or leaving a Colibri Space (src/colibri.ts).
+  if (tool === 'colibri_send') return 'send'
   // An MCP server's tool acts as the owner somewhere else: only the owner says yes (src/mcp-host.ts).
   if (isMcpName(tool)) return 'mcp'
   // An xrpc script's record write (a post, a delete, a record in someone's app): always the owner's call.
