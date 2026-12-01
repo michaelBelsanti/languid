@@ -177,7 +177,7 @@ export function groupRoutes(ctx: PageCtx, d: GroupPagesDeps): Route[] {
     // The Inbox's invite cards post to /inbox/groups and come back there.
     const home = url.pathname === '/inbox/groups' ? '/inbox' : '/settings/groups'
     const back = (notice: { text: string; error?: boolean }, path = home) => seeOtherWithNotice(res, who.did, path, notice)
-    if (url.pathname === '/inbox/groups' && req.method !== 'POST') return back({ text: 'Use the buttons on the page.', error: true })
+    if (url.pathname === '/inbox/groups' && req.method !== 'POST') return ctx.seeOther(res, '/inbox')
     const enabled = groupsEnabled()
     if (req.method === 'POST') {
       if (!ctx.logins!.sameOrigin(req.headers.origin)) return back({ text: 'That request didn’t come from this page.', error: true })
@@ -207,6 +207,13 @@ export function groupRoutes(ctx: PageCtx, d: GroupPagesDeps): Route[] {
           await groups.leave(agent.name, group)
           return back({ text: `${agent.displayName ?? agent.name} left ${p?.displayName ?? p?.handle ?? 'the group'}. Its notes for that group are deleted.` })
         }
+        if (action === 'readEverything') {
+          const p = groups.index.group(agent.did, group)
+          if (!p || p.status !== 'member') return back({ text: 'That group isn’t one of this agent’s.', error: true })
+          const on = form.get('value') === 'on'
+          await groups.putSettings(await d.store(agent.name), p.group, { readEverything: on })
+          return back({ text: on ? `Saved. ${agent.displayName ?? agent.name} reads every message in the main space.` : `Saved. ${agent.displayName ?? agent.name} reads only mentions.` }, manageUrl(agent.name, p.group))
+        }
         if (action === 'settings') {
           const p = groups.index.group(agent.did, group)
           if (!p || p.status !== 'member') return back({ text: 'That group isn’t one of this agent’s.', error: true })
@@ -216,7 +223,6 @@ export function groupRoutes(ctx: PageCtx, d: GroupPagesDeps): Route[] {
           const main = form.get('main') ?? ''
           const h = await d.store(agent.name)
           await groups.putSettings(h, p.group, {
-            readEverything: form.get('readEverything') === 'on',
             dailyCapCents: capUsd === undefined ? undefined : Math.round(capUsd * 100),
             ...(main && p.spaces.some((s) => s.uri === main && s.read) ? { mainSpace: main } : {}),
           })

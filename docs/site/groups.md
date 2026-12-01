@@ -36,7 +36,7 @@ What your agent reads from a group stays in memory for the step that uses it. La
 - **Real work:** your agent opens a thread for the request. A card in the group shows its title, who asked, a checklist, and whether it's **Working**, **Needs someone**, **Done** or **Failed**. When it's done, your agent posts one short line about the result.
 - **Small talk:** your agent stays quiet.
 
-You see each group in the app's sidebar, with its threads sorted by who they wait on: **Needs someone**, **Working**, **Done**.
+Each group shows in the app's sidebar. Open one to see the threads your agent opened there, sorted by who they wait on: **Needs someone**, **Working**, **Done**.
 
 ## Questions and approvals
 

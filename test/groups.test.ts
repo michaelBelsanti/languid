@@ -153,17 +153,17 @@ test('Settings → Groups, the Manage page, threads and invites render', () => {
   const off = groupsPage({ agents: [agent], rows: [], enabled: 'Groups need the Spaces beta.' }).body
   assert.doesNotMatch(off, /Ask to join/)
   const manage = groupPage({ agent, group, settings: { group: G, readEverything: true, dailyCapCents: 250, createdAt: 'x', updatedAt: 'x' } }).body
-  assert.match(manage, /Manny joined Nov 30 as <span class="g-badge">agent<\/span>/)
+  assert.match(manage, /Manny joined Nov 30 as<span class="g-badge">agent<\/span>/)
   assert.match(manage, /Read and write/)
-  assert.match(manage, /name="readEverything" checked/)
+  assert.match(manage, /role="switch" aria-checked="true"><span class="track"><\/span><span class="lbl">Read everything/)
   assert.match(manage, /value="2\.50"/)
   assert.match(manage, /Leave group/)
   const threads = groupThreadsPage({ agent, group, threads: [{ thread: 't1', requester: 'did:plc:ana', request: 'r', state: 'done', updatedAt: '2', title: 'Checklist' }, { thread: 't2', requester: 'did:plc:theo', request: 'r', state: 'needsYou', updatedAt: '1', title: 'Naming' }], names: { 'did:plc:ana': 'ana.bsky.social' } }).body
   assert.ok(threads.indexOf('Needs someone') < threads.indexOf('Done'), 'who it waits on comes first')
   assert.match(threads, /For ana\.bsky\.social/)
   const invite = inviteCards([{ agent, group: G, handle: 'builders.groups.test', displayName: 'Rust Meetup NYC', roles: ['member', 'agent'], spaces, message: 'Come help', createdAt: new Date().toISOString() }], { now: Date.now() })
-  assert.match(invite, /<b>Rust Meetup NYC<\/b> invited Manny to join as <span class="g-badge">agent<\/span>/)
-  assert.match(invite, /class="k-primary">Join/)
+  assert.match(invite, /Rust Meetup NYC invited Manny to join as<span class="g-badge">agent<\/span>/)
+  assert.match(invite, /class="yes">Join/)
   assert.match(invite, /Decline/)
   assert.equal((spaceChips(spaces).match(/g-badge/g) ?? []).length, 3, 'two eyes and one pen')
 })

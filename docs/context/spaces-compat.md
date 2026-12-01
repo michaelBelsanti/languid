@@ -35,6 +35,17 @@ Done on 2026-12-01 with Cameron's go-ahead, at night with nobody active and no n
 
 The official guide (atproto.com/guides/spaces, read 2026-12-01) agrees with the above and doesn't cover alpha-to-beta, app passwords, KEM keys or host rollout; the spec page still points to the proposal.
 
+## Atmosphere Groups (org.atgrp, spec 0885261, beta; reference group-host 0.8.0, 2026-12-01)
+
+What Languid relies on, and where the reference host goes past the spec (re-check on each spec or host release):
+
+- **Spec methods:** `org.atgrp.requestJoin` (redeems a waiting invite from the host's own list; the `invite` URI param is optional), `cancelJoinRequest`, `leaveGroup`, all with the member's service auth. The audience is the host's service DID (`describeServer`'s `did`, `did:web:<host>` by default), not the group's DID.
+- **Reference-host methods (`org.atgrp.internal.*`), not in the spec:** `getGroup` (viewer's roles, spaces and policies), `listSpaceRecords` (the host's index of a space, newest first, policy checked per call), `getActorInvites`, `declineInvite`, `createGroup`, `getGroupAuth` (group tokens, DPoP-bound, nonce required). Another host may not have them: then joining still works but reading a group needs the signed-read seam.
+- **`bot` on roles:** the spec has no bot flag, but the reference host's `roleView` has `bot` (`atgrp role set --bot`). Languid reads it (`GroupView.botRoles`) and doesn't depend on it.
+- **Notices:** a sync service registers with `authorizeSpaceSync` + `notify { endpoint, token }`; the host first calls `com.atproto.space.confirmRegistration` on the endpoint (echo the challenge), then `notifySpaceUpdate` with `update` = `#repoWrite` / `#repoRemoved` / `#spaceDeleted` / `#registrationExpired`. The registration lasts as long as the credential (10 minutes on the reference host): Languid renews from the sweep. The agent's own PDS does the same for its `org.atgrp.inbox` space.
+- **Field names:** `createSpace` takes `spaceType` (not `type`); a group space's policy is `org.atgrp.policy` with `grants: [{ role, read, write, permissions }]`. The inbox is a `com.atproto.memberspace.policy` with `publicWrite: true` and no members.
+- **Fetch policy:** the beta PDS refuses URLs whose host is an IP address, for DID documents, delegation-token checks and notices. Hosts and notify endpoints must be names.
+
 ## Renames and workarounds we carry
 
 | What | Upstream | What we do | Where | Remove when |
@@ -85,6 +96,8 @@ Bluesky's [Nov 13 post](https://atproto.com/blog/getting-ready-for-the-spaces-pu
 ## Log
 
 Add a line per change, newest first.
+
+- 2026-12-01: Atmosphere Groups (phase 1): what we rely on from org.atgrp and the reference group-host; notify registration for the agent's inbox and group spaces.
 
 - 2026-12-01: pds.languid.ai moved to the beta.
 - 2026-12-01: dev stack on the beta (PDS 0.4.600); the host detects the URI form; cross-PDS and self-agent flows tested on `start:multi-pds`; existing owners use the account password.

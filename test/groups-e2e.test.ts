@@ -44,7 +44,9 @@ async function eventually<T>(what: string, check: () => Promise<T | undefined | 
 }
 
 const b64 = (b: Buffer | string) => Buffer.from(b).toString('base64url')
-type Call = (nsid: string, opts?: { params?: Record<string, unknown>; body?: unknown }) => Promise<any>
+type Call = (nsid: string, opts?: { params?: Record<string, unknown>; body?: unknown }) => Promise<{ token: string }>
+/** A JSON answer, read loosely. */
+type Answer = Record<string, unknown> & { error?: string; message?: string; accessJwt?: string }
 
 /** Act as the group at its host: a group token for one space (getGroupAuth: the admin's service auth and a DPoP key), then DPoP-bound calls. */
 async function asGroup(hostUrl: string, hostDid: string, adminCall: Call, group: string, space: string) {
@@ -62,7 +64,7 @@ async function asGroup(hostUrl: string, hostDid: string, adminCall: Call, group:
     for (let i = 0; ; i++) {
       const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', ...auth(url) }, body: JSON.stringify(body) })
       const n = res.headers.get('dpop-nonce')
-      const data: any = await res.json().catch(() => ({}))
+      const data = (await res.json().catch(() => ({}))) as Answer
       if (n) nonce = n
       if (!res.ok && data.error === 'use_dpop_nonce' && i === 0) continue
       if (!res.ok) throw new Error(`${nsid}: ${res.status} ${data.error} ${data.message}`)
@@ -137,8 +139,8 @@ test('an agent in a group: invite, join, mention, task and card, approved post, 
   // A PDS's fetch refuses IP addresses: hosts reach this service by name.
   process.env.LANGUID_GROUPS_NOTIFY_URL = `http://localhost:${port}`
   const token = crypto.randomBytes(16).toString('hex')
-  const oauth = { metadata: () => ({ client_id: 'fake' }), authorize: async () => new URL('https://pds.invalid/'), callback: async () => { throw new Error('not used') }, act: async () => { throw new Error('not used') }, forget: async () => {} }
-  const svc = createService({ host: '127.0.0.1', port, token, url, oauth, models: async () => models, discord: false, ...(process.env.LANGUID_TEST_LOG ? { log: (l: string) => console.log(`# ${l}`) } : {}) } as any)
+  const oauth = { metadata: () => ({ client_id: 'fake' }), authorize: async () => new URL('https://pds.invalid/'), callback: async () => { throw new Error('not used') }, act: async () => { throw new Error('not used') }, forget: async () => undefined }
+  const svc = createService({ host: '127.0.0.1', port, token, url, oauth, models: async () => models, discord: false, ...(process.env.LANGUID_TEST_LOG ? { log: (l: string) => console.log(`# ${l}`) } : {}) } as unknown as Parameters<typeof createService>[0])
   await svc.listen()
   t.after(() => svc.close())
   const client = new LanguidClient(url, token, agent.name)
@@ -161,7 +163,7 @@ test('an agent in a group: invite, join, mention, task and card, approved post, 
     const g = (await res.json()).group
     return g?.roles.includes('agent') && g.spaces.length === 2 && g
   })
-  assert.deepEqual(seen.spaces.map((s: any) => [s.name, s.read, s.write]).sort(), [['chat/main', true, true], ['docs', true, false]])
+  assert.deepEqual((seen.spaces as { name: string; read: boolean; write: boolean }[]).map((s) => [s.name, s.read, s.write]).sort(), [['chat/main', true, true], ['docs', true, false]])
   assert.equal(seen.mainSpace, chat, 'the main space is the one the agent reads and writes')
 
   // ---- a member mentions the agent in the chat space ----
@@ -173,9 +175,10 @@ test('an agent in a group: invite, join, mention, task and card, approved post, 
   await new SpaceRepo(member, chat).create('app.example.chat.message', { text: 'hello all', createdAt: new Date().toISOString() })
   await new Promise((r) => setTimeout(r, 1500))
 
-  const brain = (ctx: any) => {
-    const msgs = ctx.messages.filter((m: any) => m.role !== 'system')
-    const text = (m: any) => (typeof m?.content === 'string' ? m.content : (m?.content ?? []).map((c: any) => c.text ?? '').join('\n'))
+  type Msg = { role: string; content?: string | { text?: string }[] }
+  const brain = (ctx: { messages: Msg[] }) => {
+    const msgs = ctx.messages.filter((m) => m.role !== 'system')
+    const text = (m: Msg | undefined) => (typeof m?.content === 'string' ? m.content : (m?.content ?? []).map((c) => c.text ?? '').join('\n'))
     const all = msgs.map(text).join('\n')
     const last = msgs.at(-1)
     if (all.includes('This is a request from')) {
@@ -211,7 +214,7 @@ test('an agent in a group: invite, join, mention, task and card, approved post, 
   // Members see the agent's post through the host, as any member's.
   const { token: memberToken } = await member.call('com.atproto.server.getServiceAuth', { params: { aud: hostDid, lxm: 'org.atgrp.internal.listSpaceRecords' } })
   const listed = await xrpc(host!, 'org.atgrp.internal.listSpaceRecords', { params: { group, space: chat, limit: 20 }, headers: { authorization: `Bearer ${memberToken}` } })
-  assert.ok(listed.records.some((r: any) => r.uri === posted.uri), 'the host indexed the agent’s post')
+  assert.ok((listed.records as { uri: string }[]).some((r) => r.uri === posted.uri), 'the host indexed the agent’s post')
 
   // ---- leaving purges what Languid kept ----
   const left = await client.leaveGroup(group)

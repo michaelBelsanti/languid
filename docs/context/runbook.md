@@ -28,6 +28,17 @@ Hosted secrets live in a Bitwarden Secrets Manager project, the one source for e
 
 `test/cross-pds.test.ts` needs two Spaces PDSes sharing a PLC. Upstream's fixture runs them: `npm i @atproto/dev-env@0.7.28` (pin `@atproto/pds` to the dev image's version with an `overrides` entry), then `node node_modules/@atproto/dev-env/dist/bin-multi-pds.js 2`. It binds fixed ports (PLC 2582, pds1 2583) that clash with dev stacks, so run it in its own container and the test in that container's network namespace: `docker run --network container:<fixture> -v $PWD:$PWD -w $PWD -e LANGUID_PDS=http://localhost:2583 -e LANGUID_PDS2=http://localhost:<pds2 port> -e LANGUID_PLC=http://localhost:2582 -e LANGUID_PDS_ADMIN_PASSWORD=admin-pass node:22 node --test test/cross-pds.test.ts`. The fixture's PDSes resolve every lexicon from its `lex-authority.test` account (password `hunter2`): publish `ai.languid.space.*` there before an OAuth sign-in. Its OAuth server refuses client ids on local TLDs such as `.test`.
 
+## Groups (end-to-end test against a real group host)
+
+`test/groups-e2e.test.ts` runs when `LANGUID_GROUP_HOST` is set. It needs a group host ([bluesky-social/group-host](https://github.com/bluesky-social/group-host)) and a Spaces beta PDS that can call each other and this machine by name. The dev stack's PDS can't: it sits on a bridged Docker network, and the beta PDS's fetch refuses IP addresses (`Invalid hostname`), so every URL must be `localhost`, not `127.0.0.1`.
+
+1. Build the host in a container (it's untrusted code): `docker run --rm -v <clone>:/src -w /src rust:1-bookworm cargo build --release -p group-host -p atgrp`.
+2. A second beta PDS with host networking, on the dev stack's PLC: the dev `pds.env` with `PDS_PORT=2710`, `PDS_DID_PLC_URL=http://localhost:<dev PLC port>`, its own data dir and admin password; `docker run -d --network host --env-file … ghcr.io/bluesky-social/pds@<pinned digest>`.
+3. The host: `docker run -d --network host -v <clone>:/src:ro -v <data>:/data -e PORT=2600 -e PUBLIC_URL=http://localhost:2600 -e PLC_URL=http://localhost:<dev PLC port> -e DATA_DIR=/data -e HANDLE_DOMAIN=.groups.test rust:1-bookworm /src/target/release/group-host`.
+4. `LANGUID_PDS=http://localhost:2710 LANGUID_PLC=http://localhost:<dev PLC port> LANGUID_PDS_ADMIN_PASSWORD=<its admin password> LANGUID_GROUP_HOST=http://localhost:2600 node --test test/groups-e2e.test.ts` (`LANGUID_TEST_LOG=1` prints the service log).
+
+The `atgrp` CLI (`ATGRP_AS`, `ATGRP_PASSWORD`, `PDS_URL`, `ATGRP_HOST`) makes groups, roles (`--bot`), spaces and invites by hand.
+
 ## DNS
 
 Cameron wants agents to manage DNS and dislikes Namecheap; moving DNS to Cloudflare was recommended. **Not decided.**

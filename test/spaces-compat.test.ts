@@ -12,8 +12,8 @@ import { skipWithoutStack } from './stack.ts'
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
 
-/** Record types in the Spaces namespaces: named in src/ but not methods. */
-const TYPES = new Set(['com.atproto.memberspace.policy'])
+/** Record types in the Spaces namespaces: named in src/ but not methods. And methods Languid answers rather than calls (a space host notifies the syncers registered with it: src/groups-service.ts). */
+const TYPES = new Set(['com.atproto.memberspace.policy', 'com.atproto.space.notifySpaceUpdate', 'com.atproto.space.confirmRegistration'])
 
 /** Every Spaces method named (quoted) anywhere in src/. */
 function calledMethods(): string[] {

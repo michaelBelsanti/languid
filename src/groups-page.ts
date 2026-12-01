@@ -45,14 +45,11 @@ const CSS =
   '.g-chips{display:flex;flex-wrap:wrap;gap:var(--s-1) var(--s-2);margin:var(--s-2) 0 0}.g-chips .g-badge{margin:0;gap:.3rem;color:var(--ink2)}.g-chips svg{flex:none}' +
   '.g-join{display:flex;flex-wrap:wrap;gap:var(--s-2);max-width:46rem;margin:0 0 var(--s-6)}.g-join input{flex:1 1 14rem;min-width:0}.g-join select{flex:0 1 12rem;min-width:0}' +
   '.g-form{display:grid;gap:var(--s-3);max-width:46rem}.g-form .g-line{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2) var(--s-3)}' +
-  '.g-form label{font-size:var(--t-sm);color:var(--ink2)}.g-form input[type=text]{width:8rem}.g-form select{max-width:20rem}' +
-  '.g-form .g-check{display:flex;align-items:flex-start;gap:var(--s-2)}.g-form .g-check input{flex:none;margin:.2rem 0 0;width:auto;height:auto}.g-form .g-check span{display:block;font-size:var(--t-sm);color:var(--muted)}' +
+  '.g-form label{font-size:var(--t-sm);color:var(--ink2);min-width:7.5rem}.g-form .g-line input{flex:0 0 7rem;width:7rem;min-width:0}.g-form select{flex:0 1 14rem;min-width:0}.g-form .g-unit{font-size:var(--t-sm);color:var(--muted)}' +
+  '.g-sw{display:grid;gap:var(--s-1);max-width:46rem;margin:0 0 var(--s-4)}.g-sw form{margin:0}.g-sw p{margin:0;font-size:var(--t-sm);color:var(--muted)}' +
   '.g-form button{justify-self:start}' +
-  '.g-invite{max-width:46rem;margin:0 0 var(--s-4);padding:var(--s-4) var(--s-5);border:var(--hairline) solid var(--line);border-radius:var(--r-panel)}' +
-  '.g-invite .need{display:flex;align-items:center;gap:var(--s-2);margin:0;font-size:var(--t-xs);color:var(--muted)}.g-invite .need svg{width:1rem;height:1rem}' +
-  '.g-invite .q{margin:var(--s-2) 0 0;color:var(--fg)}.g-invite .said{margin:var(--s-2) 0 0;padding:var(--s-1) var(--s-3);border-left:1px solid var(--line);white-space:pre-wrap;overflow-wrap:anywhere;font-size:var(--t-sm)}' +
-  '.g-invite .help{margin:var(--s-2) 0 0;font-size:var(--t-sm);color:var(--muted)}' +
-  '.g-invite .acts{display:flex;flex-wrap:wrap;gap:var(--s-2);margin:var(--s-3) 0 0}.g-invite .acts form{margin:0}' +
+  '.g-invite .q .g-badge{margin-left:var(--s-2)}.g-invite .said{margin:var(--s-2) 0 0;padding:var(--s-1) var(--s-3);border-left:1px solid var(--line);white-space:pre-wrap;overflow-wrap:anywhere;font-size:var(--t-sm)}' +
+  '.g-invite .help{margin:var(--s-2) 0 var(--s-3);font-size:var(--t-sm);color:var(--muted)}.g-invite .buttons form{margin:0}' +
   '.g-threads .k-row .shell{flex:none;width:1.125rem;height:1.125rem;stroke-width:3}' +
   '</style>'
 
@@ -104,7 +101,7 @@ export function groupsPage(v: { agents: AgentRef[]; rows: GroupRow[]; enabled?: 
     'Groups · Languid',
     KIT_CSS +
       CSS +
-      `<div class="k-head"><div><h1>Groups</h1><p>Groups ${esc(who)}. Each group decides what ${several ? 'an agent' : 'your agent'} can read and write.</p></div></div>` +
+      `<div class="k-head"><div><h1>Groups</h1><p>Groups ${esc(who)}. Each group decides what ${several || !v.agents[0] ? 'your agents' : esc(agentLabel(v.agents[0]))} can read and write.</p></div></div>` +
       notice(v.notice) +
       join +
       section('Member of', member.length ? `<ul class="k-list">${member.map(row).join('')}</ul>` : `<p class="k-empty">No groups yet.</p>`) +
@@ -158,25 +155,29 @@ export function groupPage(v: { agent: AgentRef; group: GroupPointer | undefined;
         .join('')}</ul>`
     : `<p class="k-empty">The group shares no space with ${esc(name)} yet.</p>`
   const readable = g.spaces.filter((sp) => sp.read)
+  const on = s?.readEverything === true
+  const everything =
+    `<div class="g-sw"><form method="post" action="/settings/groups">${hidden('action', 'readEverything')}${hidden('agent', v.agent.name)}${hidden('group', g.group)}${hidden('value', on ? 'off' : 'on')}` +
+    `<button type="submit" class="k-sw" role="switch" aria-checked="${on}"><span class="track"></span><span class="lbl">Read everything</span></button></form>` +
+    `<p>${on ? `${esc(name)} reads every message in the main space.` : `${esc(name)} reads only messages that mention ${esc(name)}. Reading every message uses more credit.`}</p></div>`
   const form =
     `<form class="g-form" method="post" action="/settings/groups">${hidden('action', 'settings')}${hidden('agent', v.agent.name)}${hidden('group', g.group)}` +
     (readable.length > 1
       ? `<div class="g-line"><label for="g-main">Main space</label><select id="g-main" name="main">${readable.map((sp) => `<option value="${esc(sp.uri)}"${sp.uri === g.mainSpace ? ' selected' : ''}>${esc(sp.name)}</option>`).join('')}</select></div>`
       : '') +
-    `<label class="g-check"><input type="checkbox" name="readEverything"${s?.readEverything ? ' checked' : ''}><span><b>Read everything</b><span>${esc(name)} reads every message in the main space. When this is off, ${esc(name)} reads only messages that mention ${esc(name)}. Reading everything uses more credit.</span></span></label>` +
-    `<div class="g-line"><label for="g-cap">Daily credit cap</label><input id="g-cap" type="text" name="cap" inputmode="decimal" placeholder="No cap" value="${s?.dailyCapCents !== undefined ? esc((s.dailyCapCents / 100).toFixed(2)) : ''}"><span class="k-note">dollars a day for runs this group starts</span></div>` +
-    `<button>Save</button></form>`
+    `<div class="g-line"><label for="g-cap">Daily credit cap</label><input id="g-cap" type="text" name="cap" inputmode="decimal" placeholder="No cap" value="${s?.dailyCapCents !== undefined ? esc((s.dailyCapCents / 100).toFixed(2)) : ''}"><span class="g-unit">dollars a day</span></div>` +
+    `<button class="k-primary">Save</button></form>`
   return page(
     200,
     `${label(g)} · Languid`,
     KIT_CSS +
       CSS +
       `<p class="k-crumb"><a href="/settings/groups">Groups</a></p>` +
-      `<div class="k-head"><div><h1>${esc(label(g))}</h1><p>${esc(name)}${esc(joined)} as ${roleBadge}. An admin can change this role at any time.</p></div></div>` +
+      `<div class="k-head"><div><h1>${esc(label(g))}</h1><p>${esc(name)}${esc(joined)} as${roleBadge}. An admin can change this role at any time.</p></div></div>` +
       notice(v.notice) +
       section('Spaces', spaces) +
       section('Threads', `<ul class="k-list"><li><a class="k-row g-row" href="${esc(threadsPath(v.agent.handle, g.group))}"><span class="k-av">${ICON_GROUP}</span><span class="k-main"><span class="k-title">Threads for this group</span><span class="k-sub">${esc(threadCount(v.threads ?? []))}</span></span>${CHEVRON}</a></li></ul>`) +
-      section('Settings', `${form}<p class="k-tip">Runs this group starts use your credit. Every member can mention ${esc(name)}; posts into the group ask you first unless ${esc(name)} is set to Allow all.</p>`) +
+      section('Settings', `${everything}${form}<p class="k-tip">Runs this group starts use your credit. Every member can mention ${esc(name)}, and posts into the group ask you first unless ${esc(name)} is set to Allow all.</p>`) +
       `<div class="k-danger"><form method="post" action="/settings/groups">${hidden('action', 'leave')}${hidden('agent', v.agent.name)}${hidden('group', g.group)}<button class="k-quiet">Leave group</button></form></div>`,
     { path: '/settings/groups', app: true, settings: true },
   )
@@ -205,7 +206,7 @@ export function groupThreadsPage(v: { agent: AgentRef; group: GroupPointer; thre
   )
 }
 
-/** Invite cards for the Inbox: Join (the one filled button) and Decline. */
+/** Invite cards for the Inbox, as rows like its approvals: Join (the filled button) and Decline. */
 export function inviteCards(invites: InviteCard[], o: { now: number }): string {
   if (!invites.length) return ''
   const ago = (iso: string) => {
@@ -218,21 +219,24 @@ export function inviteCards(invites: InviteCard[], o: { now: number }): string {
   }
   return (
     CSS +
+    `<ul class="inbox">` +
     invites
       .map((i) => {
         const name = agentLabel(i.agent)
         const role = (i.roles ?? []).filter((r) => r !== 'member')[0]
-        const form = (action: 'join' | 'decline', text: string, cls = '') =>
-          `<form method="post" action="/inbox/groups">${hidden('action', action)}${hidden('agent', i.agent.name)}${hidden('group', i.group)}<button${cls ? ` class="${cls}"` : ''}>${text}</button></form>`
+        const form = (action: 'join' | 'decline', text: string, cls: string) =>
+          `<form method="post" action="/inbox/groups">${hidden('action', action)}${hidden('agent', i.agent.name)}${hidden('group', i.group)}<button class="${cls}">${text}</button></form>`
         return (
-          `<div class="g-invite"><p class="need">${ICON_NEEDS_YOU}Invite · <time datetime="${esc(i.createdAt)}">${esc(ago(i.createdAt))}</time></p>` +
-          `<p class="q"><b>${esc(label(i))}</b> invited ${esc(name)} to join${role ? ` as <span class="g-badge">${esc(role)}</span>` : ''}</p>` +
+          `<li><div class="approval g-invite"><p class="need">${ICON_NEEDS_YOU}Invite</p>` +
+          `<p class="where">${esc(name)} · <time datetime="${esc(i.createdAt)}">${esc(ago(i.createdAt))}</time></p>` +
+          `<p class="q">${esc(label(i))} invited ${esc(name)} to join${role ? ` as<span class="g-badge">${esc(role)}</span>` : ''}</p>` +
           (i.message ? `<p class="said">${esc(i.message)}</p>` : '') +
           spaceChips(i.spaces ?? []) +
           `<p class="help">${esc(name)} will read these spaces when someone mentions ${esc(name)}. Runs use your credit.</p>` +
-          `<div class="acts">${form('join', 'Join', 'k-primary')}${form('decline', 'Decline')}</div></div>`
+          `<div class="buttons">${form('join', 'Join', 'yes')}${form('decline', 'Decline', 'no')}</div></div></li>`
         )
       })
-      .join('')
+      .join('') +
+    `</ul>`
   )
 }
