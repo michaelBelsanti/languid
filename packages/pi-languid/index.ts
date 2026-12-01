@@ -278,7 +278,9 @@ export default function languid(pi: ExtensionAPI) {
                 }
                 const service = question.always?.service
                 const serviceName = service ? (service === 'pds' ? 'its PDS' : service.startsWith('did:web:') ? service.slice('did:web:'.length) : service) : undefined
-                const alwaysChoice = serviceName ? `Always allow ${serviceName}` : undefined
+                // A web page: Always adds the site to the agent's sites it reads without asking (the owner's own answer).
+                const site = question.always?.domain
+                const alwaysChoice = serviceName ? `Always allow ${serviceName}` : site ? `Always allow ${site}` : undefined
                 const choices = alwaysChoice ? ['Deny', 'Allow once', alwaysChoice] : ['Deny', 'Allow once']
                 const picked = await ctx.ui.select(formatStreamToolApprovalPrompt({ agent: who, tool: question.tool, args }), choices, { signal: waiting, ...(timeout < 2 ** 31 - 1 ? { timeout } : {}) })
                 if (alwaysChoice && picked === alwaysChoice) return { approved: true, always: true }

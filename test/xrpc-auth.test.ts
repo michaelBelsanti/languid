@@ -514,5 +514,27 @@ test('agents authenticate to PDS-native endpoints and real service-auth end to e
   assert.equal(streamed.isError, false, streamed.output)
   assert.deepEqual(askedQuestion?.always, { service: 'pds' })
   assert.ok((await client.getPermissions()).policy.rules.some((r) => isServiceRule(r) && r.service === 'pds' && r.effect === 'allow'))
+
+  // 5. A web page no search found and nobody sent: pi is offered Always allow for its site, and the owner's answer puts
+  // the site on the agent's list (Settings → Permissions, Sites).
+  const fetchId = 'pi_call_2'
+  const fetchRec = await client.recordMessage(piThread, {
+    role: 'assistant',
+    content: [fauxToolCall('web_fetch', { call_intention: 'Read the releases', url: 'https://releases.invalid/acme/widget' }, { id: fetchId })],
+    api: model.api,
+    provider: model.provider,
+    model: model.id,
+    usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+    stopReason: 'toolUse',
+    timestamp: Date.now(),
+  })
+  let fetchQuestion: { always?: unknown } | undefined
+  await client.streamTool(fetchId, fetchRec.calls![0].ref!, async (q) => {
+    fetchQuestion = q
+    return { approved: true, always: true }
+  })
+  assert.deepEqual(fetchQuestion?.always, { domain: 'releases.invalid' })
+  const sites = await (await fetch(`${url}/agents/${encodeURIComponent(entry.name)}/settings?tab=permissions`, { headers: { cookie } })).text()
+  assert.match(sites, /<code>releases\.invalid<\/code>/)
   saveState(loadState()) // keep state clean
 })

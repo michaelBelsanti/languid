@@ -57,11 +57,24 @@ export async function xrpc<T = any>(
     try {
       data = JSON.parse(text)
     } catch {
-      data = { message: text }
+      data = { message: plainMessage(text) }
     }
   }
   if (!res.ok) throw new XrpcError(nsid, res.status, data.error, data.message)
   return data as T
+}
+
+/**
+ * A body that isn't JSON, as one short line: an HTML error page (a proxy's 502) becomes its title, or its text with the
+ * tags taken out, so the page itself never ends up in an error message or a tool result.
+ */
+export function plainMessage(text: string): string {
+  if (!/^\s*</.test(text)) return text
+  const title = /<title[^>]*>([^<]*)<\/title>/i.exec(text)?.[1]
+  const plain = (title ?? text.replace(/<(script|style)[^>]*>[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' '))
+    .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#39;|&#x27;/g, "'").replace(/&quot;/g, '"')
+    .replace(/\s+/g, ' ').trim()
+  return plain.length > 160 ? `${plain.slice(0, 159)}…` : plain
 }
 
 /**

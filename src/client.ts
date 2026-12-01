@@ -21,7 +21,7 @@ import {
   type UserMessage,
 } from '@earendil-works/pi-ai'
 import { XrpcError, xrpc } from './atproto/xrpc.ts'
-import { cliLedger, tracked, type RetryLedger } from './client-retry.ts'
+import { cliLedger, tracked, UNANSWERED, type RetryLedger } from './client-retry.ts'
 import type { Block, Via, Schedule, Wakeup, StrongRef, Machine, MachineTrigger } from './records.ts'
 import type { SpaceRecord } from './atproto/space.ts'
 import type { MethodApprovalQuestion, ToolExecutionResult, ToolStreamEvent } from './tool-stream.ts'
@@ -189,6 +189,22 @@ export interface RecordedCall {
 
 export type SignupSummary = { did: string; handle: string; createdAt: string; lastSeenAt?: string; invite?: string; agents: string[]; steps: { step: string; at: string; detail?: string }[]; problems: { level: string; at: string; message: string; count?: number }[] }
 export type OwnerSummary = { did: string; handle: string; createdAt: string; budgetUsd?: number; spentUsd: number; model?: { provider: string; model: string }; agents?: string[] }
+
+/** How long answerApproval waits before each try again: about seven seconds in all, longer than a restart takes. */
+const ANSWER_RETRY_MS = [500, 1500, 2500, 3000]
+const sleep = (ms: number, signal?: AbortSignal) =>
+  new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) return reject(signal.reason)
+    const t = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    const onAbort = () => {
+      clearTimeout(t)
+      reject(signal?.reason)
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
 
 export class LanguidClient {
   url: string
@@ -573,10 +589,27 @@ export class LanguidClient {
     return (await this.get<{ approvals: ApprovalRequestView[] }>('ai.languid.approval.list', thread ? { thread } : {})).approvals
   }
 
-  /** Answer one: records the owner's ai.languid.tool.approval and wakes the run. `always` also saves its always-allow rule. */
-  answerApproval(request: string, approved: boolean, opts: { always?: boolean; via?: string; signal?: AbortSignal } = {}) {
+  /**
+   * Answer one: records the owner's ai.languid.tool.approval and wakes the run. `always` also saves its always-allow rule.
+   * When the service doesn't answer (a deploy's restart: 502, 503 or 504 from the proxy, or no connection), it tries
+   * again a few times; an answer that did land comes back NotWaiting, which callers already treat as done.
+   */
+  async answerApproval(request: string, approved: boolean, opts: { always?: boolean; via?: string; signal?: AbortSignal } = {}) {
     const { signal, ...body } = opts
-    return this.post<{ rule?: { computer: string; tool: string; command?: string } }>('ai.languid.approval.answer', { request, approved, ...body }, signal)
+    let last: unknown
+    for (let i = 0; i < ANSWER_RETRY_MS.length + 1; i++) {
+      if (i > 0) await sleep(ANSWER_RETRY_MS[i - 1], signal)
+      try {
+        return await this.post<{ rule?: { computer: string; tool: string; command?: string; service?: string; domain?: string } }>('ai.languid.approval.answer', { request, approved, ...body }, signal)
+      } catch (e) {
+        if (signal?.aborted) throw e
+        const unanswered = e instanceof XrpcError ? UNANSWERED.has(e.status) : e instanceof TypeError
+        if (!unanswered) throw e
+        last = e
+      }
+    }
+    const why = last instanceof XrpcError ? `${last.status}` : 'no connection'
+    throw new Error(`Couldn't reach Languid to send your answer (${why}). Answer in the Inbox: ${new URL('/inbox', this.url)}`)
   }
 
   /** The agent's always-allow rules: which tools run on which of its computers without asking. */
