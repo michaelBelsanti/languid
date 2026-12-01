@@ -42,7 +42,7 @@ import type { AgentEntry, State } from './state.ts'
 import { AgentStore, type SessionOptions, type StoreHooks } from './store.ts'
 import { strictModels } from './strict-tools.ts'
 import { visible } from './policy.ts'
-import { offerColibri } from './colibri.ts'
+import { colibriInviteNote, offerColibri } from './colibri.ts'
 import { CALL_INTENTION_GUIDANCE, COLIBRI_TOOLS, GROUP_TOOLS, MAINTAINER_TOOLS, METHOD_TOOLS, takesLock, threadToolSpecs, TOOL_SPECS, withIntention } from './tools.ts'
 
 export type HarnessHooks = StoreHooks & {
@@ -136,7 +136,10 @@ export class Harness extends AgentStore {
     const at = this.liveMessages(thread).findLast((m) => m.value.role === 'user')?.rkey ?? ''
     const held = this.notices.get(thread)
     if (held && held.at === at) return held.notes
-    const notes = await this.takeNotices()
+    const taken = await this.takeNotices()
+    const last = this.liveMessages(thread).findLast((m) => m.value.role === 'user')
+    const invite = last && colibriInviteNote(JSON.stringify(last.value.parts ?? []))
+    const notes = invite ? [...taken, invite] : taken
     this.notices.set(thread, { at, notes })
     return notes
   }

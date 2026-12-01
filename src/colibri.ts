@@ -133,6 +133,12 @@ export function offerColibri(member: boolean, recent: string[]): boolean {
   return member || recent.some((t) => COLIBRI_INVITE.test(t))
 }
 
+/** The turn's notice when the owner's newest message holds a Colibri invite link: small models don't connect the link to the tools on their own. */
+export function colibriInviteNote(text: string): string | undefined {
+  if (!colibriEnabled() || !COLIBRI_INVITE.test(text)) return undefined
+  return 'The newest message has a Colibri invite link (colibri.social/invite/…). Preview it with the colibri tool (action "preview"), say what the Space is, and offer to join with colibri_send (action "join").'
+}
+
 export class ColibriError extends Error {}
 
 /** The Colibri tools for one agent. `call` reaches the AppView; tests pass their own. */

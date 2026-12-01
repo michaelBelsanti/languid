@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { hardRule } from '../src/auto-approve.ts'
-import { channelRef, COLIBRI, mentionFacets, offerColibri, parseInvite, runColibri, type AppViewCall } from '../src/colibri.ts'
+import { channelRef, COLIBRI, colibriInviteNote, mentionFacets, offerColibri, parseInvite, runColibri, type AppViewCall } from '../src/colibri.ts'
 import { needsApproval } from '../src/store.ts'
 import type { AgentSession } from '../src/atproto/xrpc.ts'
 
@@ -151,4 +151,9 @@ test('membership: set on join, cleared when Colibri lists no Space', async () =>
   const r = await runColibri('colibri', f.agent, { action: 'spaces' }, { call: none, onMember })
   assert.match(r.text, /not in any Colibri Space/)
   assert.deepEqual(seen, [true, false])
+})
+
+test('an invite link in the newest message adds a notice pointing at the tools', () => {
+  assert.match(colibriInviteNote(`join this https://colibri.social/invite/${COMMUNITY}/abcd1234`)!, /colibri tool \(action "preview"\).*colibri_send/)
+  assert.equal(colibriInviteNote('what is colibri.social?'), undefined)
 })
