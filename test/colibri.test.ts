@@ -154,6 +154,9 @@ test('membership: set on join, cleared when Colibri lists no Space', async () =>
 })
 
 test('an invite link in the newest message adds a notice pointing at the tools', () => {
-  assert.match(colibriInviteNote(`join this https://colibri.social/invite/${COMMUNITY}/abcd1234`)!, /colibri tool \(action "preview"\).*colibri_send/)
+  const note = colibriInviteNote(`join this https://colibri.social/invite/${COMMUNITY}/abcd1234 please`)!
+  assert.match(note, /action "preview" and invite "https:\/\/colibri\.social\/invite\/did:plc:community0+\/abcd1234"/)
+  assert.match(note, new RegExp(`code abcd1234.*social\\.colibri\\.beta\\.community\\.getInvitation.*"community": "${COMMUNITY}", "code": "abcd1234".*#colibri_appview`))
+  assert.match(colibriInviteNote(JSON.stringify([{ type: 'text', text: `https://colibri.social/invite/${COMMUNITY}/abcd1234` }]))!, /invite "https:\/\/colibri\.social\/invite\/did:plc:community0+\/abcd1234"/)
   assert.equal(colibriInviteNote('what is colibri.social?'), undefined)
 })

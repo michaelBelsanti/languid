@@ -135,8 +135,16 @@ export function offerColibri(member: boolean, recent: string[]): boolean {
 
 /** The turn's notice when the owner's newest message holds a Colibri invite link: small models don't connect the link to the tools on their own. */
 export function colibriInviteNote(text: string): string | undefined {
-  if (!colibriEnabled() || !COLIBRI_INVITE.test(text)) return undefined
-  return 'The newest message has a Colibri invite link (colibri.social/invite/…). Preview it with the colibri tool (action "preview"), say what the Space is, and offer to join with colibri_send (action "join").'
+  if (!colibriEnabled()) return undefined
+  const link = /https?:\/\/(?:www\.)?colibri\.social\/invite\/[^\s"'<>\\)]+/i.exec(text)?.[0]
+  if (!link) return undefined
+  const inv = parseInvite(link)
+  const ids = inv?.community && inv.code ? ` (Space ${inv.community}, code ${inv.code})` : ''
+  const fallback =
+    inv?.community && inv.code
+      ? ` If you have no colibri tool, call xrpc GET ${COLIBRI.getInvitation} with params {"community": "${inv.community}", "code": "${inv.code}"} and service "${colibriAppView()}".`
+      : ''
+  return `The newest message has a Colibri invite link${ids}. Call the colibri tool with action "preview" and invite "${link}", say what the Space is, and offer to join with colibri_send (action "join", same invite).${fallback}`
 }
 
 export class ColibriError extends Error {}
