@@ -41,16 +41,20 @@ test('landing page and web sign-in', async (t) => {
 
   // The fake PDS: "signs in" whoever the handle names and echoes the state back.
   const handles = new Map<string, string>()
+  const prompts = new Map<string, string | undefined>()
   const forgotten: string[] = []
   const oauth = {
     metadata: () => ({ client_id: 'fake' }),
-    authorize: async (handle: string, st: string) => {
+    authorize: async (handle: string, st: string, _scope?: string, o: { prompt?: string } = {}) => {
       if (handle === 'nobody.test') throw new Error('Failed to resolve identity: nobody.test')
       handles.set(st, handle)
+      prompts.set(handle, o.prompt)
       return new URL(`https://pds.invalid/oauth/authorize?state=${st}`)
     },
     callback: async (params: URLSearchParams) => {
       const st = params.get('state') ?? ''
+      // A sign-in started at a server comes back as bob, whose handle the protocol looks up.
+      if (handles.get(st)?.startsWith('https://')) return { did: bob.did, state: st, handle: bob.handle }
       const who = [alice, bob, mallory].find((p) => p.handle === handles.get(st))
       if (!who) throw new Error('unknown state')
       return { did: who.did, state: st }
@@ -120,14 +124,17 @@ test('landing page and web sign-in', async (t) => {
   assert.match(landingHtml, /<script src="\/docs\.js\?v=[0-9a-f]{10}" defer><\/script>/)
   assert.doesNotMatch(landingHtml, /<script>/)
   assert.match(landing.headers.get('content-security-policy')!, /script-src 'self'/)
-  // Someone without an invite is told where to ask for one.
-  assert.match(landingHtml, /New here\? Languid is invite-only for now\. Ask <a href="https:\/\/bsky\.app\/profile\/cameron\.stream">cameron\.stream<\/a> on Bluesky for an invite link/)
-  assert.match(landingHtml, /A Bluesky account signs in only once it's invited\./)
+  // Without open sign-in, someone without an invite is told to ask for one; nobody is named, and no host is assumed.
+  assert.match(landingHtml, /New here\? This Languid is invite-only\. Ask whoever runs it for an invite link\./)
+  assert.doesNotMatch(landingHtml, /cameron\.stream on Bluesky|December 1|placeholder="you\./)
+  // The handle field: an @, suggestions as a combobox, and Bluesky CDN avatars allowed.
+  assert.match(landingHtml, /<span class="at" aria-hidden="true">@<\/span><input name="handle" id="handle"[^>]*role="combobox"/)
+  assert.match(landing.headers.get('content-security-policy')!, /connect-src 'self'/)
   // Versioned by content, so a changed icon replaces cached ones.
   const iconHref = landingHtml.match(/<link rel="icon" href="(\/favicon\.svg\?v=[0-9a-f]{10})" type="image\/svg\+xml">/)?.[1]
   assert.ok(iconHref, 'favicon link carries a content hash')
   assert.equal((await fetch(`${url}${iconHref}`)).status, 200)
-  assert.match(landing.headers.get('content-security-policy')!, /img-src 'self';/)
+  assert.match(landing.headers.get('content-security-policy')!, /img-src 'self' https:\/\/cdn\.bsky\.app;/)
   const icon = await fetch(`${url}/favicon.svg`)
   assert.equal(icon.status, 200)
   assert.equal(icon.headers.get('content-type'), 'image/svg+xml')
@@ -267,7 +274,7 @@ test('landing page and web sign-in', async (t) => {
   assert.equal(m.back.status, 403)
   const mHtml = await m.back.text()
   assert.match(mHtml, /doesn't have a Languid account yet/)
-  assert.match(mHtml, /Ask <a href="https:\/\/bsky\.app\/profile\/cameron\.stream">cameron\.stream<\/a> on Bluesky for an invite, and send this account ID/)
+  assert.match(mHtml, /Send this account ID to whoever runs the service/)
   assert.ok(mHtml.includes(mallory.did))
   assert.ok(!m.back.headers.getSetCookie().some((c) => c.startsWith('languid_session=')))
   assert.equal(Object.values(loadState().sessions!).filter((s) => s.did === mallory.did).length, 0)
@@ -291,7 +298,7 @@ test('landing page and web sign-in', async (t) => {
   assert.equal(early.status, 403)
   const earlyHtml = await early.text()
   assert.match(earlyHtml, /There&#39;s no Languid account for mallory\.test yet\./)
-  assert.match(earlyHtml, /invite-only for now/)
+  assert.match(earlyHtml, /invite-only/)
   assert.ok(!early.headers.get('location'))
   const ghost = await startWeb('ghost.test')
   assert.equal(ghost.status, 400)
@@ -434,6 +441,24 @@ test('landing page and web sign-in', async (t) => {
   for (const s of Object.values(st3.sessions!)) s.expiresAt = new Date(Date.now() - 1000).toISOString()
   saveState(st3)
   assert.match(await (await home(bobSession)).text(), /action="\/oauth\/web\/start"/)
+
+  // A server's address in the handle field signs in there; the handle comes back from the account.
+  const atServer = await startWeb('https://pds.example.com')
+  assert.equal(atServer.status, 303)
+  assert.equal(prompts.get('https://pds.example.com'), undefined)
+  const sst = new URL(atServer.headers.get('location')!).searchParams.get('state')!
+  const sBack = await fetch(`${url}/oauth/callback?state=${sst}&code=x`, { redirect: 'manual', headers: { cookie: atServer.headers.get('set-cookie')!.split(';')[0] } })
+  assert.equal(sBack.status, 303)
+  assert.ok(sBack.headers.getSetCookie().some((c) => c.startsWith('languid_session=')))
+  // Create an account: the chosen server with prompt=create; a bad address goes back to the form with why.
+  const create = (server: string) => fetch(`${url}/oauth/web/create`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded', origin: url }, body: new URLSearchParams({ server }) })
+  assert.equal((await create('bsky.social')).status, 303)
+  assert.equal(prompts.get('https://bsky.social'), 'create')
+  const badServer = await create('not a server')
+  assert.equal(badServer.status, 400)
+  assert.match(await badServer.text(), /Enter a server address, like bsky\.social/)
+  // A bare word that isn't a handle here asks for the whole handle.
+  assert.match(await (await startWeb('marigold')).text(), /Type your whole handle, including the part after the dot, like marigold\.bsky\.social\./)
 })
 
 test('a public service: www goes to the origin, other names link to it', async (t) => {

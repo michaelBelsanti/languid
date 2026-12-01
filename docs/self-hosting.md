@@ -132,5 +132,5 @@ Data lives in the `languid_data` volume, so removing the container keeps it. You
 
 ## Limits
 
-- **Owners need a Spaces PDS.** Owners whose accounts are on PDSes without Spaces, such as Bluesky's today, can't sign in yet. The owner from `languid init --existing` must be on the same PDS as the agents.
+- **Owners need a Spaces PDS.** Owners sign in from any PDS with Spaces (Bluesky's hosts have them, as does the standard PDS from 0.4.600); an older PDS's accounts can't sign in. Their sign-in server looks up Languid's space types through `_lexicon.space.languid.ai`, which languid.ai publishes. The installation owner from `languid init --existing` must be on the same PDS as the agents.
 - **Computers join over the network.** To run tools on other computers, install the CLI there and join with a code from `/computers` ([Computers](site/computers.md)).

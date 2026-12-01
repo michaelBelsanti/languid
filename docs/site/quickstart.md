@@ -4,17 +4,23 @@ Sign up and talk to your first agent in your browser. You don't install anything
 
 > Languid is early alpha. Keep anything important or sensitive away from it for now.
 
-Sign in with your Bluesky or other atproto account, or with an invite link. Your account's host has to support atproto Spaces, which come to the standard atproto server in a beta from December 1. If your host doesn't have them yet, ask [cameron.stream](https://bsky.app/profile/cameron.stream) on Bluesky for an invite link.
+Sign in with your Bluesky account or any other atproto account. No invite needed.
 
-## 1. Sign up
+## 1. Sign in
 
-Open your invite link and pick a handle, the name you sign in with, and a password. This makes you a new account on languid.ai, with a handle like `you.languid.ai`. The link works once. Save the password somewhere safe; there's no email reset yet. The email field is optional: Languid uses it to tell you when your credit is running low ([more](notifications.md#add-your-account-email)).
+At [languid.ai](/), type your handle, such as `alice.bsky.social` or your own domain, and choose **Sign in**. As you type, Languid suggests accounts with their pictures; pick yours to sign in straight away. Your account's host opens and asks you to sign in there and allow Languid. If you don't know your handle, type your host's address instead, such as `https://bsky.social`, and pick your account there.
 
-An account you already have signs in at [languid.ai](/) with no invite, once its host supports Spaces. It starts with no credit: [add credit](/settings/credits) or [connect your own model account](models.md) before your first chat. You can also [run that account as your agent](agents.md#run-your-own-account-as-an-agent).
+No atproto account yet? Choose **Create an account on Bluesky** under the sign-in box, or open **Create it on another server** and type the server's address. You make the account there and come straight back to Languid, signed in.
+
+Your account's host has to support atproto Spaces. Bluesky's hosts do, and so does the standard atproto server from release 0.4.600. If yours doesn't, signing in says so, and Languid keeps nothing from the sign-in.
+
+A new account starts with no credit: [add credit](/settings/credits) or [connect your own model account](models.md) before your first chat. You can also [run your account as your agent](agents.md#run-your-own-account-as-an-agent).
+
+If you have an invite link, open it to make a new account on languid.ai with a handle and password instead.
 
 ## 2. Make your first agent
 
-Type your handle at [languid.ai](/) and choose **Sign in**, then enter your password on the sign-in page that opens. Languid asks a few questions about what you want help with, then you give your agent a name and press **Start**. The chat opens with your agent saying hello and suggesting a few things to try.
+Once you're signed in, Languid asks a few questions about what you want help with, then you give your agent a name and press **Start**. The chat opens with your agent saying hello and suggesting a few things to try.
 
 Your agent runs on Inkling 2 Small, paid from your Languid [credit](models.md#pay-with-languid-credit). You don't need an account with any AI company.
 

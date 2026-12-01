@@ -22,6 +22,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { JoseKey, NodeOAuthClient, type NodeSavedSession, type NodeSavedState } from '@atproto/oauth-client-node'
 import { XrpcError, type AgentSession, type PdsCall } from './atproto/xrpc.ts'
+import { verifiedHandle } from './atproto/identity.ts'
 import { NSID } from './records.ts'
 import { timedPds } from './request-timing.ts'
 import { spaceArgsInForm } from './space-uri.ts'
@@ -113,12 +114,16 @@ const HANDLE = /^(did:(plc|web):[a-zA-Z0-9._:%-]+|[a-zA-Z0-9][a-zA-Z0-9.-]{1,252
 /** The OAuth half that talks to the owner's PDS; replaced by a fake in tests. */
 export interface OAuthProtocol {
   metadata(): unknown
-  /** Where to send the browser to sign in; `scope` defaults to OAUTH_SCOPE. */
-  authorize(handle: string, state: string, scope?: string): Promise<URL>
+  /**
+   * Where to send the browser to sign in. `input` is a handle, a DID, or a sign-in server's URL (the
+   * person picks their account there). `scope` defaults to OAUTH_SCOPE; `prompt: 'create'` opens the
+   * server's sign-up instead of its sign-in.
+   */
+  authorize(input: string, state: string, scope?: string, opts?: { prompt?: 'create' }): Promise<URL>
   /** The DID a handle names, or null when it names no account. Optional: without it, sign-in goes straight to the PDS. */
   resolve?(handle: string): Promise<string | null>
   /** Who signed in. `scope` is what their PDS granted, and `pds` its URL, when the protocol knows them (a fake may not). */
-  callback(params: URLSearchParams): Promise<{ did: string; state: string | null; scope?: string; pds?: string }>
+  callback(params: URLSearchParams): Promise<{ did: string; state: string | null; scope?: string; pds?: string; handle?: string }>
   /** Make calls as a signed-in owner on their PDS, within the scope they granted. Fails with LoginError 401 when their sign-in has lapsed. */
   act(did: string): Promise<PdsCall>
   /** The same sign-in as an agent session (calls, blob uploads and downloads), for an account that runs itself as an agent. */
@@ -331,7 +336,7 @@ export function atprotoProtocol(opts: { origin: string; loopback: boolean; dir: 
   return {
     metadata: () => client.clientMetadata,
     jwks: () => client.jwks as unknown as { keys: Record<string, unknown>[] },
-    authorize: (handle, state, scope = OAUTH_SCOPE) => client.authorize(handle, { state, scope }),
+    authorize: (input, state, scope = OAUTH_SCOPE, o = {}) => client.authorize(input, { state, scope, ...(o.prompt ? { prompt: o.prompt } : {}) }),
     // The same resolver the OAuth client uses (the service's PDS resolves any handle).
     async resolve(handle) {
       const r = await fetch(`${opts.resolver}/xrpc/com.atproto.identity.resolveHandle?handle=${encodeURIComponent(handle)}`, { signal: AbortSignal.timeout(5000) })
@@ -343,7 +348,10 @@ export function atprotoProtocol(opts: { origin: string; loopback: boolean; dir: 
     async callback(params) {
       const { session, state } = await client.callback(params)
       const info = await session.getTokenInfo(false).catch(() => undefined)
-      return { did: session.did, state: state ?? null, ...(info ? { scope: info.scope, pds: info.aud } : {}) }
+      // A sign-in started from a server rather than a handle learns the handle here: only one that
+      // resolves back to this DID.
+      const handle = await verifiedHandle(session.did, opts.resolver, AbortSignal.timeout(5000)).catch(() => undefined)
+      return { did: session.did, state: state ?? null, ...(info ? { scope: info.scope, pds: info.aud } : {}), ...(handle ? { handle } : {}) }
     },
     async act(did) {
       const session = await restore(did)
@@ -469,6 +477,21 @@ export function cookie(header: string | undefined, name: string) {
     return i > 0 && part.slice(0, i).trim() === name ? [part.slice(i + 1).trim()] : []
   })
   return found.length === 1 ? found[0] : undefined
+}
+
+/**
+ * A sign-in server's origin from what someone typed (`bsky.social`, `https://pds.example.com`), or a
+ * LoginError. HTTPS only, except plain http when this service itself runs on loopback (a dev stack).
+ */
+export function parseServer(server: unknown, allowHttp = false): string {
+  const raw = typeof server === 'string' ? server.trim() : ''
+  const withScheme = /^[a-z]+:\/\//i.test(raw) ? raw : `https://${raw}`
+  const bad = new LoginError(400, 'Enter a server address, like bsky.social or https://pds.example.com.')
+  if (!raw || !URL.canParse(withScheme)) throw bad
+  const u = new URL(withScheme)
+  if (u.protocol !== 'https:' && !(allowHttp && u.protocol === 'http:')) throw bad
+  if (u.username || u.password || !u.hostname.includes('.') && !allowHttp) throw bad
+  return u.origin
 }
 
 function parseHandle(handle: unknown) {
@@ -651,6 +674,7 @@ export class Logins {
   async startWeb(handle: unknown, originHeader: string | undefined, next?: unknown, intent?: Login['intent']): Promise<Page> {
     if (!this.sameOrigin(originHeader)) throw new LoginError(403, "this sign-in didn't come from this service's own page")
     const h = parseHandle(handle)
+    if (!h.startsWith('did:') && !h.includes('.')) throw new LoginError(400, `Type your whole handle, including the part after the dot, like ${h}.bsky.social.`, 'not-found')
     this.reserve()
     // Before the trip to the PDS: a handle that names nobody, or an account this service won't let in,
     // gets its answer here, before anyone types a password on their PDS. A resolver that's down falls
@@ -687,6 +711,30 @@ export class Logins {
     this.pending.set(l.id, l)
     this.save()
     this.emit({ type: 'started', kind: 'web', handle: h })
+    return { status: 303, headers: { location: to.toString(), 'set-cookie': this.setCookie(l.browser!, LOGIN_TTL_MS / 1000), 'cache-control': 'no-store' }, body: '' }
+  }
+
+  /**
+   * A web sign-in that starts at a sign-in server rather than a handle: the person picks or types their
+   * account there, or with `create`, makes a new one there (OAuth `prompt=create`). Any atproto host
+   * works: bsky.social, a self-hosted PDS, another provider. The handle is learned on the way back.
+   */
+  async startServer(server: unknown, originHeader: string | undefined, create: boolean, next?: unknown): Promise<Page> {
+    if (!this.sameOrigin(originHeader)) throw new LoginError(403, "this sign-in didn't come from this service's own page")
+    const url = parseServer(server, this.origin.startsWith('http:'))
+    this.reserve()
+    const l: Login = { id: rand(16), kind: 'web', secretHash: '', code: '', handle: '', createdAt: Date.now(), status: 'pending', browser: rand(), state: rand(), next: returnPath(next) }
+    let to: URL
+    try {
+      to = await this.protocol.authorize(url, l.state!, OAUTH_SCOPE, create ? { prompt: 'create' } : {})
+    } catch (e) {
+      const host = new URL(url).host
+      this.emit({ type: 'failed', kind: 'web', handle: host, reason: `could not start sign-in at ${host}: ${e instanceof Error ? e.message : String(e)}` })
+      throw new LoginError(400, `We couldn't find an atproto sign-in server at ${host}. Check the address, or sign in with your handle instead.`, 'not-found')
+    }
+    this.pending.set(l.id, l)
+    this.save()
+    this.emit({ type: 'started', kind: 'web', handle: new URL(url).host })
     return { status: 303, headers: { location: to.toString(), 'set-cookie': this.setCookie(l.browser!, LOGIN_TTL_MS / 1000), 'cache-control': 'no-store' }, body: '' }
   }
 
@@ -822,6 +870,8 @@ export class Logins {
       this.fail(l, 'sign-in could not be verified')
       throw new LoginError(400, "sign-in didn't finish. Try again.")
     }
+    // Started from a server, not a handle: the account's own handle, or its DID if none resolves back.
+    if (!l.handle) l.handle = result.handle ?? result.did
     const clearFlow = this.setCookie('', 0)
     // A PDS without Spaces drops the space: permissions it doesn't know and signs the account in with
     // the rest. Nothing here works without them, so say so, and keep nothing of theirs.

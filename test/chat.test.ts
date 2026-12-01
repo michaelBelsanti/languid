@@ -175,10 +175,10 @@ test('owners chat with their agents in the browser', { skip: skipWithoutStack(up
   assert.match(js.headers.get('content-type')!, /^text\/javascript/)
   assert.equal(js.headers.get('x-content-type-options'), 'nosniff')
   assert.doesNotMatch(await js.text(), /innerHTML/, 'the script never writes HTML')
-  // The landing runs only /docs.js, for its copy button: no fetches, no blob: images.
+  // The landing runs only /docs.js, for its copy button and the handle suggestions: fetches to itself only, no blob: images.
   const landingCsp = (await fetch(`${url}/`)).headers.get('content-security-policy')!
-  assert.match(landingCsp, /script-src 'self'/)
-  assert.doesNotMatch(landingCsp, /connect-src|blob:/)
+  assert.match(landingCsp, /script-src 'self'; connect-src 'self'$|script-src 'self'; connect-src 'self';/)
+  assert.doesNotMatch(landingCsp, /blob:/)
 
   // Changes must come from this service's own page, as JSON.
   assert.equal((await post('/send', { text: 'hi' }, { origin: 'https://evil.example' })).status, 403)

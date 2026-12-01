@@ -40,7 +40,7 @@ With your own account as the agent:
 - **Signing out keeps your agent working.** Your agent works through your sign-in, so Languid keeps it after you sign out. If your account's host ends that sign-in, your agent stops until you sign in again.
 - **Not yet:** error reports and feedback, app passwords for the agent, and sites.
 
-Your account's host has to support atproto Spaces. If it doesn't, signing in shows **Your account can't use Languid yet**, and Languid keeps nothing from the sign-in.
+Your account's host has to support atproto Spaces. Bluesky's hosts do, and so does the standard atproto server from release 0.4.600. If your host doesn't, signing in shows **Your account can't use Languid yet**, and Languid keeps nothing from the sign-in.
 
 ## Let your agent use other services
 

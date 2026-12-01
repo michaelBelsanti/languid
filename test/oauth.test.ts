@@ -284,3 +284,11 @@ test('a sign-in server error on the callback shows its own words', async () => {
   assert.equal(msg, 'The sign-in at bsky.social ended with an error: “Unable to retrieve space declarations” (invalid_scope). Try again.')
   assert.match(hostError(new URLSearchParams({ error: 'server_error' }))!, /^The sign-in at your account's server ended with an error: server_error\./)
 })
+
+test('parseServer takes a host or an https URL and gives its origin', async () => {
+  const { parseServer } = await import('../src/oauth.ts')
+  assert.equal(parseServer('bsky.social'), 'https://bsky.social')
+  assert.equal(parseServer(' https://pds.example.com/xrpc '), 'https://pds.example.com')
+  for (const bad of ['', 'http://pds.example.com', 'localhost', 'https://u:p@pds.example.com', 'not a server', 42]) assert.throws(() => parseServer(bad), /Enter a server address/, String(bad))
+  assert.equal(parseServer('http://127.0.0.1:2583', true), 'http://127.0.0.1:2583')
+})

@@ -186,6 +186,9 @@ const REASONING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'm
 const OPENROUTER_CALLBACK = '/settings/models/openrouter'
 const OPENROUTER_STATE_COOKIE = 'languid_openrouter_state'
 
+/** One suggestion for the sign-in field. */
+type TypeaheadActor = { did: string; handle: string; displayName?: string; avatar?: string }
+
 export { XrpcHttpError }
 
 /** A thread title as it is stored: one line, trimmed, at most 200 characters. */
@@ -8845,14 +8848,49 @@ export function createService(opts: ServeOptions) {
   const ownerDomain = async () => (domainCache ??= await handleDomain(reads.pds()))
   // The sign-in pages' example handle uses this PDS's domain (you.test on a self-hosted install).
   void ownerDomain().then(setHandleExample, () => undefined)
-  /** Expand a bare handle label ("hila") to this PDS's domain ("hila.languid.ai"); leave full handles and DIDs as typed. */
+  /**
+   * A bare label ("hila") is someone's handle on this PDS ("hila.languid.ai") only when that handle
+   * exists; anything else is left as typed, and sign-in asks for the whole handle. Full handles and
+   * DIDs are left alone: owners can be on any PDS.
+   */
   async function expandHandle(raw: string): Promise<string> {
     const h = raw.trim().replace(/^@/, '')
     if (!/^[a-zA-Z0-9][a-zA-Z0-9-]{0,62}$/.test(h)) return raw
     try {
-      return `${h.toLowerCase()}${await ownerDomain()}`
+      const full = `${h.toLowerCase()}${await ownerDomain()}`
+      // Without a resolver (a test's fake sign-in), the label is taken as a handle here, as before.
+      if (!protocol?.resolve) return full
+      return (await protocol.resolve(full)) ? full : raw
     } catch {
       return raw
+    }
+  }
+
+  const typeaheadCache = new Map<string, { at: number; actors: TypeaheadActor[] }>()
+  /**
+   * Accounts whose handle or name starts like `q`, for the sign-in field's suggestions: Bluesky's
+   * public AppView search, asked from here so the person's typing goes to one place. Avatars are
+   * Bluesky CDN URLs. Empty on any failure: suggestions are a convenience, never in the way.
+   */
+  async function typeahead(raw: string): Promise<TypeaheadActor[]> {
+    const q = raw.trim().replace(/^@/, '').toLowerCase().slice(0, 64)
+    if (q.length < 2 || !/^[a-z0-9][a-z0-9.\- ]*$/.test(q)) return []
+    const hit = typeaheadCache.get(q)
+    if (hit && Date.now() - hit.at < 60_000) return hit.actors
+    try {
+      const r = await fetch(`https://public.api.bsky.app/xrpc/app.bsky.actor.searchActorsTypeahead?limit=6&q=${encodeURIComponent(q)}`, { signal: AbortSignal.timeout(3000) })
+      if (!r.ok) return []
+      const body = (await r.json()) as { actors?: { did?: unknown; handle?: unknown; displayName?: unknown; avatar?: unknown }[] }
+      const actors = (body.actors ?? []).flatMap((a) =>
+        typeof a.did === 'string' && typeof a.handle === 'string' && a.handle !== 'handle.invalid'
+          ? [{ did: a.did, handle: a.handle, ...(typeof a.displayName === 'string' && a.displayName.trim() ? { displayName: a.displayName.trim().slice(0, 64) } : {}), ...(typeof a.avatar === 'string' && a.avatar.startsWith('https://cdn.bsky.app/') ? { avatar: a.avatar } : {}) }]
+          : [],
+      )
+      if (typeaheadCache.size > 500) typeaheadCache.clear()
+      typeaheadCache.set(q, { at: Date.now(), actors })
+      return actors
+    } catch {
+      return []
     }
   }
 
@@ -9723,11 +9761,12 @@ export function createService(opts: ServeOptions) {
     const browser = url.pathname === '/oauth/login' || url.pathname === '/oauth/callback' || url.pathname === '/oauth/login/decide' || url.pathname === '/oauth/login/handle' || url.pathname.startsWith('/oauth/web/')
     // Client metadata is fetched by authorization servers, often, for every sign-in: not limited.
     if (!(req.method === 'GET' && (url.pathname === '/oauth/client-metadata.json' || url.pathname === '/oauth/jwks.json'))) {
-      const starting = req.method === 'POST' && (url.pathname === '/oauth/login/start' || url.pathname === '/oauth/web/start' || url.pathname === '/oauth/login/handle')
+      const starting = req.method === 'POST' && (url.pathname === '/oauth/login/start' || url.pathname === '/oauth/web/start' || url.pathname === '/oauth/web/create' || url.pathname === '/oauth/login/handle')
       const retry = limit(starting ? 'signIn' : 'oauth', ip)
       if (retry) {
         const message = `too many sign-in attempts from this address; try again in ${retry}s`
-        if (url.pathname === '/oauth/web/start') return page(withRetry(landingPage(signIn, { error: message, status: 429 }), retry))
+        if (url.pathname === '/oauth/web/start' || url.pathname === '/oauth/web/create') return page(withRetry(landingPage(signIn, { error: message, status: 429 }), retry))
+        if (url.pathname === '/oauth/typeahead') return send(200, { actors: [] })
         if (browser) return page(withRetry(Logins.errorPage(new LoginError(429, message)), retry))
         return tooMany(res, retry, message)
       }
@@ -9736,8 +9775,10 @@ export function createService(opts: ServeOptions) {
       if (req.method === 'POST' && url.pathname === '/oauth/web/start') {
         const form = new URLSearchParams(await readText(req, MAX_BODY.register))
         const typed = form.get('handle') ?? ''
-        const handle = await expandHandle(typed)
         try {
+          // A server's address instead of a handle: the person picks their account at that server.
+          if (/^[a-z]+:\/\//i.test(typed.trim())) return page(await logins.startServer(typed, req.headers.origin, false, form.get('next') ?? undefined))
+          const handle = await expandHandle(typed)
           return page(await logins.startWeb(handle, req.headers.origin, form.get('next') ?? undefined))
         } catch (e) {
           // Back to the form, with the reason and what was typed.
@@ -9745,6 +9786,17 @@ export function createService(opts: ServeOptions) {
           throw e
         }
       }
+      if (req.method === 'POST' && url.pathname === '/oauth/web/create') {
+        // A new atproto account, made at the server the person picks (Bluesky's by default), then straight back here signed in.
+        const server = new URLSearchParams(await readText(req, MAX_BODY.register)).get('server') || 'bsky.social'
+        try {
+          return page(await logins.startServer(server, req.headers.origin, true))
+        } catch (e) {
+          if (e instanceof LoginError) return page(landingPage(signIn, { error: e.message, status: e.status, server }))
+          throw e
+        }
+      }
+      if (req.method === 'GET' && url.pathname === '/oauth/typeahead') return send(200, { actors: await typeahead(url.searchParams.get('q') ?? '') })
       if (req.method === 'POST' && url.pathname === '/oauth/web/logout') {
         if (!logins.sameOrigin(req.headers.origin)) throw new LoginError(403, "this sign-out didn't come from this service's own page")
         const who = webSession(req.headers.cookie)

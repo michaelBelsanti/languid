@@ -600,6 +600,18 @@ const STYLE = [
   '.box{position:relative;border:2px solid var(--line);border-radius:12px;padding:1.4rem 1rem 1rem;margin:2.5rem 0 1.5rem}',
   '.box-title{position:absolute;top:-.85rem;left:.75rem;background:var(--bg);padding:0 .5rem;font-weight:600}',
   'form.signin{display:flex;gap:.5rem;flex-wrap:wrap}',
+  // The handle field: an @ inside its left edge, and the account suggestions under it (signInForm).
+  '.handle-box{position:relative;display:flex;flex:1 1 14rem;min-width:0}',
+  '.handle-box .at{position:absolute;left:var(--s-3);top:50%;transform:translateY(-52%);color:var(--muted);font-size:var(--t-sm);pointer-events:none}',
+  'form.signin .handle-box input{flex:1;min-width:0;padding-left:calc(var(--s-3) + 1.1em)}',
+  '.suggest{position:absolute;z-index:5;top:calc(100% + var(--s-1));left:0;right:0;margin:0;padding:var(--s-1);list-style:none;background:var(--bg);border:1px solid var(--line);border-radius:var(--r-block)}',
+  '.suggest li::before{content:none}',
+  '.suggest li{text-indent:0;display:flex;align-items:center;gap:var(--s-3);padding:var(--s-2);border-radius:calc(var(--r-block) - var(--s-1));cursor:pointer;min-width:0}',
+  '.suggest li[aria-selected=true]{background:var(--tint2)}@media(hover:hover){.suggest li:hover{background:var(--tint)}}',
+  '.suggest .av{width:28px;height:28px;flex:none;border-radius:50%;background:var(--box);object-fit:cover}',
+  '.suggest .who{display:grid;min-width:0;line-height:1.25}',
+  '.suggest .who b{font-weight:var(--w-medium);font-size:var(--t-sm);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+  '.suggest .who span{color:var(--muted);font-size:var(--t-xs);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
   'form.signup{display:grid;gap:.9rem}form.signup label{display:block}form.signup input{display:block;width:100%;margin-top:.3rem}form.signup .handle{display:flex;align-items:center;gap:.5rem;margin-top:.3rem}form.signup .handle input{margin:0}form.signup button{justify-self:start}form.signup .notice{margin:0;padding:.1rem 0 .1rem 1rem}',
   'input{font:inherit;flex:1 1 14rem;min-width:0;padding:.5rem .75rem;border:2px solid var(--fg);border-radius:12px;background:var(--bg);color:var(--fg)}',
   // The first languid.ai's bevelled buttons: lighter on the top and left, darker on the bottom and right.
@@ -1166,12 +1178,13 @@ const STYLE = [
  * redirects against it too, so the sign-in form, whose POST redirects to the owner's PDS, needs more
  * than 'self'.
  */
-function headers(formAction = "'self'", script: boolean | 'only' = false, microphone = false): Record<string, string> {
+function headers(formAction = "'self'", script: boolean | 'only' | 'signin' = false, microphone = false): Record<string, string> {
   // The chat page loads /chat.js and talks to the service with fetch; the docs load /docs.js. No other page runs scripts,
   // except the landing, which loads /docs.js for its copy button and gets nothing else ('only').
+  // The sign-in pages also ask the service for handle suggestions, which show Bluesky CDN avatars ('signin').
   const scripts = script === 'only' ? "; script-src 'self'" : script ? "; script-src 'self'; connect-src 'self'" : ''
   // The chat composer previews pasted images from blob: URLs before they're sent.
-  const images = script === true ? "'self' blob:" : "'self'"
+  const images = script === true ? "'self' blob:" : script === 'signin' ? "'self' https://cdn.bsky.app" : "'self'"
   return {
     'content-type': 'text/html; charset=utf-8',
     'cache-control': 'no-store',
@@ -2100,7 +2113,7 @@ export function page(
   status: number,
   title: string,
   main: string,
-  opts: { headers?: Record<string, string | string[]>; formAction?: string; path?: string; nav?: string; script?: boolean | 'only'; microphone?: boolean; wide?: boolean; bodyClass?: string; footer?: boolean; app?: boolean; style?: string; settings?: boolean; share?: Share } = {},
+  opts: { headers?: Record<string, string | string[]>; formAction?: string; path?: string; nav?: string; script?: boolean | 'only' | 'signin'; microphone?: boolean; wide?: boolean; bodyClass?: string; footer?: boolean; app?: boolean; style?: string; settings?: boolean; share?: Share } = {},
 ): Page {
   const head =
     `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">` +
@@ -2162,12 +2175,45 @@ export function setHandleExample(domain: string) {
 }
 
 /**
+ * The handle field: an @ before it, and suggestions from /oauth/typeahead as you type (docs.js), each
+ * with its avatar, name and handle. A combobox: arrows move through them, Enter or a click signs in as
+ * that account, Escape closes them. Without scripts it's a plain field.
+ */
+function signInForm(handle: string): string {
+  return (
+    `<form class="signin" method="post" action="/oauth/web/start">` +
+    `<div class="handle-box"><span class="at" aria-hidden="true">@</span>` +
+    `<input name="handle" id="handle" aria-label="Your handle" aria-describedby="handle-hint" placeholder="handle" value="${esc(handle)}" ` +
+    `role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="handle-list" ` +
+    `autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required>` +
+    `<ul class="suggest" id="handle-list" role="listbox" aria-label="Accounts" hidden></ul></div>` +
+    `<button>Sign in</button></form>`
+  )
+}
+
+/**
+ * A new atproto account, made at a server of the person's choosing (Bluesky's unless they change it),
+ * and then signed in here (POST /oauth/web/create, OAuth prompt=create).
+ */
+function createAccountForm(server: string | undefined): string {
+  const other = server && server !== 'bsky.social'
+  return (
+    `<form class="create" method="post" action="/oauth/web/create"><p>New to the Atmosphere? ` +
+    `<button class="link" name="server" value="bsky.social">Create an account on Bluesky</button>, then come straight back.</p></form>` +
+    `<details class="create-other"${other ? ' open' : ''}><summary>Create it on another server</summary>` +
+    `<form class="signin" method="post" action="/oauth/web/create">` +
+    `<input name="server" aria-label="Server address" placeholder="pds.example.com" value="${esc(other ? server : '')}" autocapitalize="none" autocorrect="off" spellcheck="false" required>` +
+    `<button>Create account</button></form></details>`
+  )
+}
+
+/**
  * The landing page. `signIn` is the service's origin when sign-in is on, or why it is off.
  * `error` and `handle` come back from a failed attempt so the form can be fixed and resent.
  */
 export function landingPage(
   signIn: { origin: string } | { reason: string } | { elsewhere: string },
-  attempt: { error?: string; handle?: string; status?: number; add?: boolean; note?: string; notInvited?: boolean } = {},
+  attempt: { error?: string; handle?: string; status?: number; add?: boolean; note?: string; notInvited?: boolean; server?: string } = {},
 ): Page {
   let form: string
   let formAction: string | undefined
@@ -2181,10 +2227,10 @@ export function landingPage(
     form =
       (attempt.error ? `<p class="error" role="alert">${esc(sentence(attempt.error))}${attempt.notInvited && !INVITES_FROM ? ' Ask whoever runs this service for an invite.' : ''}</p>` : '') +
       (attempt.note ? `<p class="note" role="status">${esc(attempt.note)}</p>` : '') +
-      `<form class="signin" method="post" action="/oauth/web/start">` +
-      `<input name="handle" aria-label="Your atproto handle" placeholder="you${esc(handleExample)}" value="${esc(attempt.handle ?? '')}" ` +
-      `autocomplete="username" autocapitalize="none" spellcheck="false" required>` +
-      `<button>Sign in</button></form>`
+      signInForm(attempt.handle ?? '') +
+      `<p class="hint" id="handle-hint">Your handle from Bluesky or any other Atmosphere app. A server’s address works too.</p>` +
+      // Open sign-in: anyone with an atproto account comes in, so a new person can make one on the way.
+      (process.env.LANGUID_OPEN_SIGNIN === '1' ? createAccountForm(attempt.server) : '')
   } else {
     form = `<p class="muted">Sign-in isn't available on this service: ${esc(signIn.reason)}.</p>`
   }
@@ -2192,8 +2238,8 @@ export function landingPage(
     return page(
       attempt.status ?? 200,
       'Languid',
-      `<section class="box" id="sign-in"><div class="box-title">Add another account</div>${form}</section><p class="muted"><a href="/">Back</a></p>`,
-      { formAction, nav: '', path: '', footer: false },
+      `<section class="box" id="sign-in"><div class="box-title">Add another account</div>${form}</section><p class="muted"><a href="/">Back</a></p><script src="${DOCS_JS_HREF}" defer></script>`,
+      { formAction, nav: '', path: '', footer: false, script: 'signin' },
     )
   const origin = 'origin' in signIn ? signIn.origin : DEFAULT_SERVICE
   const install = installCommand(origin)
@@ -2203,13 +2249,9 @@ export function landingPage(
     'Languid',
     `<section class="hero" id="sign-in"><p class="lede">For Bluesky and the other apps built on atproto.</p>` +
       `<h1>An AI agent for the Atmosphere</h1>${form}` +
-      // How a new person gets in (src/server.ts signupRequest): an invite link makes a new account on this
-      // service's PDS, with a handle and password. With open sign-in, any account whose host has Spaces
-      // signs in; otherwise any other account, Bluesky's included, gets in only once invited.
-      (process.env.LANGUID_OPEN_SIGNIN === '1'
-        ? `<p class="invite">New here? Sign in with your Bluesky or other atproto account. Languid needs your account’s host to support atproto Spaces, which come to the standard atproto server in a beta from December 1.${INVITES_FROM ? ` Until your host has them, ask ${bluesky(INVITES_FROM)} on Bluesky for an invite link: it makes you a ${esc(handleExample.slice(1))} account with a handle and password.` : ''}</p>`
-        : INVITES_FROM
-        ? `<p class="invite">New here? Languid is invite-only for now. Ask ${bluesky(INVITES_FROM)} on Bluesky for an invite link: it makes you a ${esc(handleExample.slice(1))} account with a handle and password. A Bluesky account signs in only once it's invited.</p>`
+      // Without open sign-in (a self-hosted install), a new person gets in with an invite link (src/server.ts signupRequest).
+      (process.env.LANGUID_OPEN_SIGNIN !== '1' && 'origin' in signIn
+        ? `<p class="invite">New here? This Languid is invite-only. ${INVITES_FROM ? `Ask ${bluesky(INVITES_FROM)} for an invite link.` : 'Ask whoever runs it for an invite link.'}</p>`
         : '') +
       `</section>` +
       `<figure class="scene" aria-hidden="true">${LANDING_SCENE}</figure>` +
@@ -2224,7 +2266,7 @@ export function landingPage(
       `<p class="links"><a href="/docs">Docs</a><a href="/llms.txt">llms.txt</a>` +
       (SOURCE_URL ? `<span><a href="${esc(SOURCE_URL)}">Source code</a> · AGPL</span>` : '') +
       `</p></footer><script src="${DOCS_JS_HREF}" defer></script>`,
-    { formAction, nav, path: '', footer: false, bodyClass: 'landing', style: LANDING_STYLE, script: 'only' },
+    { formAction, nav, path: '', footer: false, bodyClass: 'landing', style: LANDING_STYLE, script: 'signin' },
   )
 }
 
@@ -2238,7 +2280,7 @@ const LANDING_POINTS: [icon: string, title: string, text: string][] = [
   [
     '<path d="M12 4.5 19.5 8.5 12 12.5 4.5 8.5z"/><path d="M4.5 12.5 12 16.5l7.5-4M4.5 16 12 20l7.5-4"/>',
     'Context from all your apps',
-    'Languid is built to read your data from many apps through one atproto account, with atproto Spaces opening on December 1. Your agent\'s memory already lives in a private space you own.',
+    'Languid is built to read your data from many apps through one atproto account. Your agent\'s memory lives in a private space you own.',
   ],
   [
     '<circle cx="12" cy="12" r="7.5"/><path d="M12 8v4l2.5 2.5"/>',
@@ -2291,7 +2333,18 @@ const LANDING_STYLE = [
   '.hero form.signin{margin-top:var(--s-4);gap:var(--s-2);flex-wrap:nowrap;width:100%;max-width:26rem}',
   '.hero form.signin input{flex:1;min-width:0;height:var(--control);font-size:var(--t-sm)}',
   '.hero .error{margin:var(--s-4) 0 0;padding:var(--s-1) var(--s-3);border-left:var(--stroke) solid var(--red)}',
-  '.hero .invite{margin:0;font-size:var(--t-sm);color:var(--muted)}',
+  '.hero .invite,.hero .hint{margin:0;font-size:var(--t-sm);color:var(--muted)}',
+  '.hero .hint{margin-top:calc(var(--s-3) - var(--s-5))}',
+  '.hero form.create p{margin:0;font-size:var(--t-sm);color:var(--ink2)}',
+  // A text button: it reads as a link in the sentence, and the field's height is not its business.
+  '.hero form.create button.link{all:unset;cursor:pointer;color:var(--fg);text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:.2em}',
+  '.hero form.create button:hover{text-decoration-color:var(--fg)}.hero form.create button:focus-visible{outline:1.5px solid var(--fg);outline-offset:3px;border-radius:2px}',
+  '@media(pointer:coarse){.hero form.create button{padding-block:.6rem;margin-block:-.6rem}}',
+  '.hero .create-other{margin-top:calc(var(--s-3) - var(--s-5));font-size:var(--t-sm);color:var(--muted);width:100%;max-width:26rem}',
+  '.hero .create-other summary{cursor:pointer;width:max-content}.hero .create-other summary:hover{color:var(--fg)}',
+  '.hero .create-other form.signin{margin-top:var(--s-3)}',
+  '.hero .create-other form.signin>button{background:transparent;color:var(--fg);border-color:var(--line)}',
+  '.hero .create-other form.signin>button:hover{background:var(--tint);opacity:1}',
   '.hero .note{margin:var(--s-4) 0 0;padding:var(--s-1) var(--s-3);border-left:var(--stroke) solid var(--line)}',
   '.scene{margin:clamp(2rem,6vw,4rem) 0 0;color:var(--fg)}',
   '.scene svg{display:block;width:100%;height:auto}',
@@ -2929,7 +2982,7 @@ export const SOURCE_URL: string | undefined = 'https://tangled.org/cameron.strea
  * Who hands out invites, by Bluesky handle: the landing page and the not-invited page point there.
  * A service run by someone else changes it, or sets it to undefined to leave the line out.
  */
-export const INVITES_FROM: string | undefined = process.env.LANGUID_INVITES_FROM?.trim() || (officialService() ? 'cameron.stream' : undefined)
+export const INVITES_FROM: string | undefined = process.env.LANGUID_INVITES_FROM?.trim() || undefined
 
 /**
  * Whether this is languid.ai itself (or a dev checkout) rather than someone's self-hosted install,
@@ -3071,6 +3124,70 @@ export const DOCS_JS = String.raw`(() => {
       show(linked < 0 ? 0 : linked)
     }
   }
+  // The sign-in field's account suggestions (signInForm): asked for as you type, shown with avatars.
+  // Arrows move, Enter or a click signs in as that account, Escape closes. Plain field without this.
+  {
+    const input = document.getElementById('handle')
+    const list = document.getElementById('handle-list')
+    if (input && list) {
+      let items = [], active = -1, timer, seq = 0
+      const close = () => { list.hidden = true; list.textContent = ''; items = []; active = -1; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant') }
+      const mark = (i) => {
+        active = i
+        items.forEach((li, j) => li.setAttribute('aria-selected', j === i ? 'true' : 'false'))
+        if (i >= 0) input.setAttribute('aria-activedescendant', items[i].id)
+        else input.removeAttribute('aria-activedescendant')
+      }
+      const choose = (handle) => { input.value = handle; close(); input.form.requestSubmit() }
+      const show = (actors) => {
+        list.textContent = ''
+        items = actors.map((a, i) => {
+          const li = document.createElement('li')
+          li.id = 'handle-opt-' + i
+          li.setAttribute('role', 'option')
+          li.setAttribute('aria-selected', 'false')
+          const av = document.createElement(a.avatar ? 'img' : 'span')
+          av.className = 'av'
+          if (a.avatar) { av.src = a.avatar; av.alt = ''; av.loading = 'lazy'; av.referrerPolicy = 'no-referrer' }
+          const who = document.createElement('span')
+          who.className = 'who'
+          const name = document.createElement('b')
+          name.textContent = a.displayName || a.handle
+          const handle = document.createElement('span')
+          handle.textContent = '@' + a.handle
+          who.append(name, handle)
+          li.append(av, who)
+          li.addEventListener('mousedown', (e) => { e.preventDefault(); choose(a.handle) })
+          list.append(li)
+          return li
+        })
+        active = -1
+        list.hidden = !items.length
+        input.setAttribute('aria-expanded', items.length ? 'true' : 'false')
+      }
+      input.addEventListener('input', () => {
+        clearTimeout(timer)
+        const q = input.value.trim().replace(/^@/, '')
+        if (q.length < 2 || q.includes('://') || q.startsWith('did:')) { seq++; close(); return }
+        timer = setTimeout(async () => {
+          const mine = ++seq
+          try {
+            const r = await fetch('/oauth/typeahead?q=' + encodeURIComponent(q), { headers: { accept: 'application/json' } })
+            const body = r.ok ? await r.json() : { actors: [] }
+            if (mine === seq && document.activeElement === input) show(body.actors || [])
+          } catch { if (mine === seq) close() }
+        }, 150)
+      })
+      input.addEventListener('keydown', (e) => {
+        if (list.hidden || !items.length) return
+        if (e.key === 'ArrowDown') { e.preventDefault(); mark((active + 1) % items.length) }
+        else if (e.key === 'ArrowUp') { e.preventDefault(); mark(active <= 0 ? items.length - 1 : active - 1) }
+        else if (e.key === 'Escape') { e.preventDefault(); close() }
+        else if (e.key === 'Enter' && active >= 0) { e.preventDefault(); choose(items[active].querySelector('.who span').textContent.slice(1)) }
+      })
+      input.addEventListener('blur', () => setTimeout(close, 0))
+    }
+  }
   const links = [...document.querySelectorAll('.docs-panel a.sub')]
   const sections = links.map((a) => document.getElementById(a.hash.slice(1))).filter(Boolean)
   if (!sections.length) return
@@ -3121,7 +3238,7 @@ export function noSpacesPage(who: { handle: string; did: string; pds?: string },
     'Languid',
     `<h2>Your account can’t use Languid yet</h2>` +
       `<p>You signed in as <b>${esc(who.handle)}</b>${host ? `, which is hosted by <b>${esc(host)}</b>` : ''}. That host doesn’t support atproto Spaces yet. Languid keeps an agent’s memory and conversations private in Spaces, so there’s nothing it can do for this account until the host turns them on.</p>` +
-      `<p>Spaces come to the standard atproto server in a public beta from December 1. Once your host has updated, sign in again. If you run your own server, update it to a release with Spaces.</p>` +
+      `<p>The standard atproto server has Spaces from release 0.4.600 (December 2026), and Bluesky’s own hosts have them. Once your host runs a release with Spaces, sign in again. If you run your own server, update it.</p>` +
       `<p>Languid kept nothing from this sign-in.</p>` +
       `<p><a href="/">Back</a></p>`,
     { headers: extra },
