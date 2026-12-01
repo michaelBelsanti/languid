@@ -35,7 +35,9 @@ export function saveModels(agent: string, models: ServiceModel[]) {
     const tmp = `${file()}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`
     fs.writeFileSync(tmp, JSON.stringify(all), { mode: 0o600 })
     fs.renameSync(tmp, file())
-  } catch {}
+  } catch {
+    // Unwritable home: the next resume warns again, nothing worse.
+  }
 }
 
 /** The agent named by pi's --languid flag ('' when the flag has no value), or undefined without the flag. */

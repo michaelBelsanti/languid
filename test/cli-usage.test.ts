@@ -169,9 +169,8 @@ test('colour only on a terminal, off with NO_COLOR, on again with FORCE_COLOR', 
   assert.equal(colorOn({ FORCE_COLOR: '0' }, true), true)
   assert.equal(colorOn({ FORCE_COLOR: '0', NO_COLOR: '1' }, true), false)
   // Piped, an unknown command's message has no escape codes.
-  const env = { ...process.env, LANGUID_HOME: os.tmpdir(), NO_COLOR: '', FORCE_COLOR: '' }
-  delete env.NO_COLOR
-  delete env.FORCE_COLOR
+  const { NO_COLOR: _n, FORCE_COLOR: _f, ...inherited } = process.env
+  const env = { ...inherited, LANGUID_HOME: os.tmpdir() }
   const r = spawnSync(process.execPath, [cli, 'nosuchcommand'], { encoding: 'utf8', env })
   assert.match(r.stderr, /languid has no command "nosuchcommand"/)
   assert.doesNotMatch(r.stderr, /\x1b\[/)

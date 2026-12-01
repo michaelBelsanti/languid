@@ -33,7 +33,7 @@ test('a signed-in computer reads blocks, threads and agents from the service', a
     server.close()
     fs.rmSync(home, { recursive: true, force: true })
   })
-  const env = { ...process.env, LANGUID_HOME: home, LANGUID_SERVER: `http://127.0.0.1:${(server.address() as any).port}`, LANGUID_SERVER_TOKEN: 'tok', NO_COLOR: '1' }
+  const env = { ...process.env, LANGUID_HOME: home, LANGUID_SERVER: `http://127.0.0.1:${(server.address() as import('node:net').AddressInfo).port}`, LANGUID_SERVER_TOKEN: 'tok', NO_COLOR: '1' }
   const run = (...args: string[]) => new Promise<{ status: number | null; stdout: string; stderr: string }>((resolve) => {
     const child = spawn(process.execPath, [cli, ...args], { env })
     let stdout = ''

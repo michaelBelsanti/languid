@@ -46,13 +46,13 @@ test('a resumed session restores the agent\'s Languid model without a fallback w
     role: 'assistant', content: [{ type: 'text', text: 'hello' }], api: 'languid', provider: 'languid', model: 'languid/inkling-2-small',
     usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
     stopReason: 'stop', timestamp: Date.now(),
-  } as any)
+  })
   const services = await createAgentSessionServices({
     cwd: dir,
     agentDir: path.join(dir, 'pi'),
-    resourceLoaderOptions: { noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true, extensionFactories: [extension as any] },
-  } as any)
-  const created = await createAgentSessionFromServices({ services, sessionManager } as any)
+    resourceLoaderOptions: { noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true, extensionFactories: [extension] },
+  })
+  const created = await createAgentSessionFromServices({ services, sessionManager })
   t.after(() => created.session.dispose())
   assert.equal(created.modelFallbackMessage, undefined)
   assert.equal(created.session.model?.provider, 'languid')
