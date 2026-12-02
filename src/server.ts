@@ -52,7 +52,7 @@ import { agentRefusal, FREE_HOSTED_AGENTS, hostedAgentsOf, sameHost } from './ag
 import { moveRules } from './approvals.ts'
 import { bashCommand, parseCommands, RULE_TOOLS, suggestCommand, type ComputerRules } from './permissions.ts'
 import { hashToken, RunnerHub } from './hub.ts'
-import { ACCOUNTS_COOKIE, atprotoProtocol, cookie, LoginError, Logins, oauthKeysFromEnv, oauthOrigin, SESSION_COOKIE, type AgentSetup, type OAuthProtocol, type Page } from './oauth.ts'
+import { ACCOUNTS_COOKIE, atprotoProtocol, cookie, grantsSelfAgent, LoginError, Logins, oauthKeysFromEnv, oauthOrigin, SESSION_COOKIE, type AgentSetup, type OAuthProtocol, type Page } from './oauth.ts'
 import { computerPage, computersPage, type ComputerRow, type Invite } from './computers.ts'
 import { freeName, inviteId, inviteOpen, MAX_TTL_MINUTES, newJoinCode, parseLabels, parseTtl, parseUses, spendInvite, type InviteEntry, type JoinToken, type Labels } from './enroll.ts'
 import { agentSettingsPage, SETTINGS_LIMITS, tabOf } from './agent-settings.ts'
@@ -1585,6 +1585,17 @@ export function createService(opts: ServeOptions) {
   const selfAgentOffer = (who: { did: string }) => !!protocol?.agent && who.did !== installOwner(reads.view())
   /** Whether an account runs itself as an agent: its OAuth grant is what the agent works through. */
   const runsAsAgent = (did: string) => Object.values(reads.view().agents).some((a) => a.self && a.agent.did === did)
+  /** Whether an account lives on another PDS than Languid's (cameron.stream on Bluesky's), by its DID document; kept an hour. */
+  const outsideSeen = new Map<string, { outside: boolean; at: number }>()
+  async function onOtherPds(did: string): Promise<boolean> {
+    const seen = outsideSeen.get(did)
+    if (seen && Date.now() - seen.at < 3_600_000) return seen.outside
+    const pds = reads.view().pds
+    const outside = (await resolveRepo(did, pds, AbortSignal.timeout(5000))).pds !== new URL(pds).origin
+    if (outsideSeen.size > 5000) outsideSeen.clear()
+    outsideSeen.set(did, { outside, at: Date.now() })
+    return outside
+  }
 
   /** Where new owners stop (src/funnel.ts): kept in the ops space. */
   const funnel = new Funnel(() => opsSpace.open(), log, (e) => {
@@ -4914,15 +4925,10 @@ export function createService(opts: ServeOptions) {
             },
           }
         : {}),
-      agentScope: runsAsAgent,
-      selfAgent: async (who, setup) => {
-        const first = agentsOf(reads.view(), who.did).length === 0
-        const name = await makeSelfAgent(who)
-        // From the welcome page: the first agent's memory Machine and first message, as for a new account.
-        if (!first && !setup?.prompt) return agentBase(name)
-        const thread = await setupFirstAgent(who, name, who.handle, setup?.prompt || firstJobPrompt('hello')!).catch(() => undefined)
-        return thread ? `${agentBase(name)}?thread=${encodeURIComponent(thread)}` : agentBase(name)
-      },
+      // Owners on other PDSes grant what running their own account as an agent needs in their first sign-in.
+      agentScope: (did) => runsAsAgent(did) || onOtherPds(did),
+      homePds: reads.view().pds,
+      selfAgent: runSelfAgent,
       linkAgent: async (who, owner, setup) => makeLinkedAgent(who, owner, setup?.prompt),
       mint: (did, handle, kind) => {
         const token = `lgs_${crypto.randomBytes(32).toString('base64url')}`
@@ -5747,10 +5753,38 @@ export function createService(opts: ServeOptions) {
     return approval
   }
 
-  /** Run the owner's own account as an agent: sign in again at their PDS for what an agent needs; a failure goes back to `back`. */
+  /** Make the owner's own account their agent, with a first agent's memory Machine and first message when there's one. Returns where to go. */
+  async function runSelfAgent(who: { did: string; handle: string; pds?: string }, setup?: AgentSetup): Promise<string> {
+    const first = agentsOf(reads.view(), who.did).length === 0
+    const name = await makeSelfAgent(who)
+    // From the welcome page: the first agent's memory Machine and first message, as for a new account.
+    if (!first && !setup?.prompt) return agentBase(name)
+    const thread = await setupFirstAgent(who, name, who.handle, setup?.prompt || firstJobPrompt('hello')!).catch(() => undefined)
+    return thread ? `${agentBase(name)}?thread=${encodeURIComponent(thread)}` : agentBase(name)
+  }
+
+  /**
+   * Run the owner's own account as an agent. A sign-in that already granted what an agent needs (an owner on another PDS
+   * signs in with it) makes the agent at once; otherwise sign in again at their PDS for it. A failure goes back to `back`.
+   */
   async function startSelfAgent(who: { did: string; handle: string }, req: http.IncomingMessage, res: http.ServerResponse, back: '/' | '/agents/new', setup?: AgentSetup) {
     const running = Object.values(reads.view().agents).find((a) => a.self && a.agent.did === who.did)
     if (running) return seeOther(res, agentBase(running.name))
+    const grant = await protocol?.granted?.(who.did).catch(() => undefined)
+    if (grant && grantsSelfAgent(grant.scope)) {
+      res.writeHead(200, wakingHeaders())
+      res.write(wakingStart(who.handle))
+      let location: string
+      try {
+        location = await runSelfAgent({ ...who, pds: grant.pds }, setup)
+      } catch (e: unknown) {
+        const shown = sentence(e instanceof Error ? e.message : String(e)).slice(0, 200)
+        log(`self agent for ${who.did} (no second sign-in) failed: ${shown}`)
+        issueNotice(who.did, back, 'error', shown)
+        location = `${back}?error=${encodeURIComponent(shown)}`
+      }
+      return res.end(wakingEnd(location))
+    }
     try {
       return writePage(req, res, await logins!.startWeb(who.handle, req.headers.origin, undefined, 'self-agent', undefined, setup))
     } catch (e: unknown) {
@@ -6225,7 +6259,7 @@ export function createService(opts: ServeOptions) {
           ...(budget ? { credit: Math.max(0, budget.budgetUsd - budget.spentUsd) } : {}),
           ...(failed && !needsAccount ? { error: failed } : {}),
           ...(deleted ? { notice: `Deleted ${deleted}. Its account can be restored for ${DELETE_GRACE_DAYS} days; ask the Languid maintainer.` } : {}),
-          ...(selfAgentOffer(who) ? { selfHandle: who.handle } : {}),
+          ...(selfAgentOffer(who) ? { selfHandle: who.handle, ...((await onOtherPds(who.did).catch(() => false)) ? { upfront: true } : {}) } : {}),
         }))
       }
       // The onboarding step: until they say what they use Languid for (or skip it), and whenever they come back to it.
@@ -10463,7 +10497,7 @@ export function createService(opts: ServeOptions) {
       }
       const error = takeNotice(who.did, '/agents/new', 'error', url.searchParams.get('error')?.slice(0, 200), req.method === 'GET')
       const running = Object.values(reads.view().agents).find((a) => a.self && a.agent.did === who.did)
-      return writePage(req, res, newAgentPage(error, selfAgentOffer(who) ? { handle: who.handle, ...(running ? { running: running.name } : {}) } : undefined, newAgentRefusal(who.did)))
+      return writePage(req, res, newAgentPage(error, selfAgentOffer(who) ? { handle: who.handle, ...(running ? { running: running.name } : {}) } : undefined, newAgentRefusal(who.did), !!protocol?.agent))
     }
     // The welcome page's handle check: whether a handle is free here, and a nearby one when it isn't.
     if (url.pathname === '/agents/available' && req.method === 'GET' && logins) {

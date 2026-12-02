@@ -34,6 +34,13 @@ test('the welcome page is two short steps in one panel: a name, then an optional
   assert.match(all, /<input type="radio" name="where" value="existing"><b>Use an account I own<\/b>.*?<span>Sign in as an account on a server with Spaces support\.<\/span>/)
   assert.match(all, /<input type="radio" name="where" value="self"><b>Use my own account \(me\.bsky\.social\)<\/b>.*?<span>Your agent posts and acts as you\.<\/span>/)
   assert.match(all, /id="agent-account" name="account"/)
+  // An owner whose own account is on another host sees the choices open on the page, with no Change menu.
+  const open = welcomePage({ ...base, selfHandle: 'cameron.stream', linkOffer: true, upfront: true }).body.toString()
+  assert.ok(!open.includes('<details class="wl-host-menu"') && !open.includes('<summary>Change'), 'no Change menu')
+  assert.match(open, /<div class="wl-hosts" role="radiogroup" aria-label="Where your agent's account lives">/)
+  assert.deepEqual([...open.matchAll(/name="where" value="(\w+)"/g)].map((m) => m[1]), ['new', 'self', 'existing'])
+  assert.match(open, /<b>Use my own account \(cameron\.stream\)<\/b>/)
+  assert.match(welcomePage({ ...base, selfHandle: 'cameron.stream', upfront: true, where: 'self' }).body.toString(), /value="self" checked>/)
   const mine = welcomePage({ ...base, linkOffer: true, where: 'existing', account: 'helper.example.com' }).body.toString()
   assert.match(mine, /name="where" value="existing" checked>/)
   assert.match(mine, /name="account"[^>]*value="helper\.example\.com"/)

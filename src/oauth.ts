@@ -75,7 +75,7 @@ export function hostError(params: URLSearchParams): string | undefined {
   return `The sign-in at ${host} ended with an error: ${detail ? `“${detail}” (${code.slice(0, 60)})` : code.slice(0, 60)}. Try again.`
 }
 
-/** Whether a granted scope covers the `space:` permissions: a PDS without Spaces drops them (bsky.social did, 2026-11-30). */
+/** Whether a granted scope covers the `space:` permissions: a PDS without Spaces drops them (bsky.social did on 2026-11-30, before its Spaces beta; it keeps them since 2026-12-01). */
 export const grantsSpaces = (scope: string) => scope.split(' ').some((s) => s.startsWith('space:'))
 /**
  * Whether a granted scope lets the service run the account as an agent: writes in its agent spaces
@@ -128,6 +128,8 @@ export interface OAuthProtocol {
   act(did: string): Promise<PdsCall>
   /** The same sign-in as an agent session (calls, blob uploads and downloads), for an account that runs itself as an agent. */
   agent?(did: string): Promise<AgentSession>
+  /** What a signed-in account's PDS granted, and the PDS's URL; undefined when it isn't signed in here. */
+  granted?(did: string): Promise<{ scope: string; pds: string } | undefined>
   /** The public signing keys of a confidential client, for /oauth/jwks.json; none for a public one. */
   jwks?(): { keys: Record<string, unknown>[] }
   /** Drop (and revoke) the owner's OAuth session. */
@@ -357,6 +359,11 @@ export function atprotoProtocol(opts: { origin: string; loopback: boolean; dir: 
       const session = await restore(did)
       return (nsid, opts = {}) => oauthCall(session, nsid, opts)
     },
+    async granted(did) {
+      const session = await client.restore(did).catch(() => undefined)
+      const info = await session?.getTokenInfo(false).catch(() => undefined)
+      return info ? { scope: info.scope, pds: info.aud } : undefined
+    },
     async agent(did) {
       const session = await restore(did)
       return {
@@ -526,7 +533,8 @@ export class Logins {
   private secure: boolean
   private allowed: (did: string) => boolean
   private admit?: (who: { did: string; handle: string }) => boolean
-  private agentScope?: (did: string) => boolean
+  private agentScope?: (did: string) => boolean | Promise<boolean>
+  private homePds?: string
   private selfAgent?: (who: { did: string; handle: string; pds?: string }, setup?: AgentSetup) => Promise<string>
   private linkAgent?: (who: { did: string; handle: string; pds?: string }, owner: string, setup?: AgentSetup) => Promise<string>
   private mint: (did: string, handle: string, kind: 'cli' | 'web') => { token: string; expiresAt: string }
@@ -543,8 +551,13 @@ export class Logins {
      * Spaces. Called once, after it signed in; true when it's now an owner. Without it, invite-only.
      */
     admit?: (who: { did: string; handle: string }) => boolean
-    /** Whether a DID runs itself as an agent, so its sign-ins keep asking for SELF_AGENT_SCOPE and don't narrow its grant. */
-    agentScope?: (did: string) => boolean
+    /**
+     * Whether a DID's sign-ins ask for SELF_AGENT_SCOPE: an account that runs itself as an agent (so a narrower grant
+     * doesn't replace its broader one), or an owner on another PDS (so running their account as an agent needs no second sign-in).
+     */
+    agentScope?: (did: string) => boolean | Promise<boolean>
+    /** Languid's own PDS: a sign-in that starts at any other server asks for SELF_AGENT_SCOPE. */
+    homePds?: string
     /** Run a signed-in account as an agent (a self-agent sign-in): make it, and say where to go. Throws LoginError to show a reason. */
     selfAgent?: (who: { did: string; handle: string; pds?: string }, setup?: AgentSetup) => Promise<string>
     /** Run an account the owner already has as their agent (a link-agent sign-in): make it, and say where to go. The owner stays signed in. */
@@ -563,6 +576,7 @@ export class Logins {
     this.allowed = opts.allowed
     this.admit = opts.admit
     this.agentScope = opts.agentScope
+    if (opts.homePds) this.homePds = new URL(opts.homePds).origin
     this.selfAgent = opts.selfAgent
     this.linkAgent = opts.linkAgent
     this.mint = opts.mint
@@ -740,7 +754,9 @@ export class Logins {
     const l: Login = { id: rand(16), kind: 'web', secretHash: '', code: '', handle: '', createdAt: Date.now(), status: 'pending', browser: rand(), state: rand(), next: returnPath(next) }
     let to: URL
     try {
-      to = await this.protocol.authorize(url, l.state!, OAUTH_SCOPE, create ? { prompt: 'create' } : {})
+      // Another server than Languid's own: the account may run as its own agent, so ask once for all of it.
+      const scope = this.homePds && new URL(url).origin !== this.homePds ? SELF_AGENT_SCOPE : OAUTH_SCOPE
+      to = await this.protocol.authorize(url, l.state!, scope, create ? { prompt: 'create' } : {})
     } catch (e) {
       const host = new URL(url).host
       this.emit({ type: 'failed', kind: 'web', handle: host, reason: `could not start sign-in at ${host}: ${e instanceof Error ? e.message : String(e)}` })
@@ -753,16 +769,17 @@ export class Logins {
   }
 
   /**
-   * The scope a sign-in asks for: SELF_AGENT_SCOPE to run the account as an agent, or for an account
-   * that already does (a narrower grant would replace its broader one and stop its agent); else
-   * OAUTH_SCOPE. `did` when known; otherwise the handle is resolved, if it can be.
+   * The scope a sign-in asks for: SELF_AGENT_SCOPE to run the account as an agent, for an account
+   * that already does (a narrower grant would replace its broader one and stop its agent), or for an
+   * account on another PDS (agentScope says which); else OAUTH_SCOPE. `did` when known; otherwise the
+   * handle is resolved, if it can be.
    */
   private async scopeFor(handle: string, did?: string, intent?: Login['intent']): Promise<string> {
     if (intent === 'self-agent' || intent === 'link-agent') return SELF_AGENT_SCOPE
     if (!this.agentScope) return OAUTH_SCOPE
     if (!did && handle.startsWith('did:')) did = handle
     if (!did && this.protocol.resolve) did = (await this.protocol.resolve(handle).catch(() => null)) ?? undefined
-    return did && this.agentScope(did) ? SELF_AGENT_SCOPE : OAUTH_SCOPE
+    return did && (await Promise.resolve(this.agentScope(did)).catch(() => false)) ? SELF_AGENT_SCOPE : OAUTH_SCOPE
   }
 
   /** Where to send this login's browser to sign in at its PDS. */

@@ -2050,11 +2050,12 @@ export function appsPage(mcpUrl: string): Page {
 }
 
 /** New agent, on its own page (the switcher's last row): a name, and Make. */
-export function newAgentPage(error?: string, self?: { handle: string; running?: string }, refused?: { error: string; message: string }): Page {
+export function newAgentPage(error?: string, self?: { handle: string; running?: string }, refused?: { error: string; message: string }, link = false): Page {
+  const others = (self ? selfAgentSection(self) : '') + (link ? linkAgentSection() : '')
   // At the cap: say so, with no forms. Out of free agents on Languid: say so in place of the name form;
   // running their own account as an agent is still open.
   if (refused?.error === 'AgentLimit') return page(200, 'New agent · Languid', `<h1>New agent</h1><p class="notice">${esc(sentence(refused.message).replace(/([^.])$/, '$1.'))}</p>`, { app: true })
-  if (refused) return page(200, 'New agent · Languid', `<h1>New agent</h1><p class="notice">${esc(refused.message)}</p>` + (self ? selfAgentSection(self) : ''), { app: true })
+  if (refused) return page(200, 'New agent · Languid', `<h1>New agent</h1>${error ? `<p class="notice error" role="alert">${esc(error)}</p>` : ''}<p class="notice">${esc(refused.message)}</p>` + others, { app: true })
   return page(
     200,
     'New agent · Languid',
@@ -2062,7 +2063,7 @@ export function newAgentPage(error?: string, self?: { handle: string; running?: 
       (error ? `<p class="notice error" role="alert">${esc(error)}</p>` : '') +
       `<form class="new" id="new-agent" method="post" action="/agents/new" style="display:flex;gap:var(--s-2);max-width:26rem">` +
       `<input id="new-name" name="name" placeholder="For example, Scout" aria-label="New agent’s name" autocomplete="off" spellcheck="false" required style="flex:1;min-width:0"><button class="k-primary">Make agent</button></form>` +
-      (self ? selfAgentSection(self) : ''),
+      others,
     { app: true },
   )
 }
@@ -2073,8 +2074,17 @@ function selfAgentSection(self: { handle: string; running?: string }): string {
   if (self.running) return `<h2>Your account as an agent</h2><p><b>${h}</b> already runs as an agent. <a href="${esc(agentBase(self.running))}">Open it</a>.</p>`
   return (
     `<h2>Run your own account as an agent</h2>` +
-    `<p>Your agent works as <b>${h}</b>: anything your agent posts comes from your account, and everything else stays private in your account’s Spaces. Your account’s host asks you to allow it first.</p>` +
+    `<p>Your agent posts as <b>${h}</b>.</p>` +
     `<form method="post" action="/agents/self"><button>Run ${h} as an agent</button></form>`
+  )
+}
+
+/** New agent's third way: another account the owner already has, signed in to at its own host (POST /agents/new, where=existing). */
+function linkAgentSection(): string {
+  return (
+    `<h2>Use an account I own</h2>` +
+    `<form method="post" action="/agents/new" style="display:flex;gap:var(--s-2);max-width:26rem"><input type="hidden" name="where" value="existing">` +
+    `<input name="account" placeholder="Handle, like helper.example.com" aria-label="The account’s handle" autocomplete="off" autocapitalize="none" spellcheck="false" required style="flex:1;min-width:0"><button>Sign in</button></form>`
   )
 }
 
@@ -2661,6 +2671,8 @@ export const WELCOME_JS = String.raw`(() => {
   // Hosted by: picking an option closes its menu (the row's text follows the pick in CSS).
   const host = form.querySelector('details.wl-host-menu')
   if (host) for (const r of host.querySelectorAll('input[name=where]')) r.addEventListener('change', () => { host.open = false; const f = form.querySelector(r.value === 'existing' ? '#agent-account' : '#agent-name'); if (f && r.value !== 'self') f.focus() })
+  const open = form.querySelector('.wl-hosts')
+  if (open) for (const r of open.querySelectorAll('input[name=where]')) r.addEventListener('change', () => { const f = r.value === 'existing' && form.querySelector('#agent-account'); if (f) f.focus() })
   const name = form.querySelector('#agent-name'), handle = form.querySelector('#agent-handle'), status = form.querySelector('.wl-handle-status')
   if (!name || !handle) return
   let manual = handle.value !== '' && handle.value !== slug(name.value)
@@ -2866,6 +2878,12 @@ const WELCOME_STYLE = [
   '.wl-host-menu label{display:grid;grid-template-columns:minmax(0,1fr) 1rem;gap:.1rem .75rem;padding:.6rem .7rem;border-radius:8px;cursor:pointer}.wl-host-menu label:hover{background:var(--tint)}',
   '.wl-host-menu label b{font-weight:500}.wl-host-menu label span{grid-column:1;color:var(--muted);font-size:var(--t-sm)}.wl-host-menu label svg{grid-column:2;grid-row:1;width:1rem;height:1rem;visibility:hidden}.wl-host-menu label:has(input:checked) svg{visibility:visible}',
   '.wl-host-menu input{position:absolute;opacity:0;pointer-events:none}.wl-host-menu label:has(input:focus-visible){outline:1.5px solid var(--fg);outline-offset:-1.5px}',
+  // The same choices, open on the page, for owners whose own account is on another host.
+  '.wl-hosts{display:flex;flex-direction:column;gap:.5rem;margin:1.5rem 0 0}',
+  '.wl-hosts label{position:relative;display:grid;grid-template-columns:minmax(0,1fr) 1rem;gap:.1rem .75rem;padding:.7rem 1rem;border:1px solid var(--hair);border-radius:12px;cursor:pointer}.wl-hosts label:hover{border-color:var(--line);background:var(--tint)}',
+  '.wl-hosts label:has(input:checked){border-color:var(--fg)}.wl-hosts label b{font-weight:500;overflow-wrap:anywhere}.wl-hosts label span{grid-column:1;color:var(--muted);font-size:var(--t-sm)}',
+  '.wl-hosts label svg{grid-column:2;grid-row:1;width:1rem;height:1rem;visibility:hidden}.wl-hosts label:has(input:checked) svg{visibility:visible}',
+  '.wl-hosts input{position:absolute;opacity:0;pointer-events:none}.wl-hosts label:has(input:focus-visible){outline:1.5px solid var(--fg);outline-offset:2px}',
   // What each choice shows: a new name here, an account they own, or their own account.
   '.wl-only-existing,.wl-only-self{display:none}',
   '.wl-name:has(input[name=where][value=existing]:checked) .wl-only-new,.wl-name:has(input[name=where][value=self]:checked) .wl-only-new{display:none}',
@@ -2927,6 +2945,8 @@ export function welcomePage(v: {
   selfHandle?: string
   /** Whether an account they already have can be their agent (needs sign-in with Spaces). */
   linkOffer?: boolean
+  /** Show where the agent's account lives as open choices, with no Change menu: owners whose own account is on another host. */
+  upfront?: boolean
 }): Page {
   const job: FirstJob = v.job && (v.job !== 'other' || v.task?.trim()) ? v.job : 'hello'
   const where: AgentHome = v.where === 'self' && v.selfHandle ? 'self' : v.where === 'existing' && v.linkOffer ? 'existing' : 'new'
@@ -2956,16 +2976,17 @@ export function welcomePage(v: {
     const option = (value: AgentHome, label: string, line: string) =>
       `<label><input type="radio" name="where" value="${value}"${value === where ? ' checked' : ''}><b>${esc(label)}</b>${ICON_TICK}<span>${esc(line)}</span></label>`
     const hosts = 1 + (v.linkOffer ? 1 : 0) + (v.selfHandle ? 1 : 0)
-    const host =
-      `<div class="wl-host"><div class="says new"><b>Hosted by Languid</b><span>Languid runs the account</span></div>` +
+    const choices =
+      option('new', 'Languid hosts it', 'Nothing to set up.') +
+      (v.selfHandle ? option('self', `Use my own account (${v.selfHandle})`, 'Your agent posts and acts as you.') : '') +
+      (v.linkOffer ? option('existing', 'Use an account I own', 'Sign in as an account on a server with Spaces support.') : '')
+    const host = v.upfront && hosts > 1
+      ? `<div class="wl-hosts" role="radiogroup" aria-label="Where your agent's account lives">${choices}</div>`
+      : `<div class="wl-host"><div class="says new"><b>Hosted by Languid</b><span>Languid runs the account</span></div>` +
       (v.linkOffer ? `<div class="says existing"><b>An account you own</b><span>You sign in to it when you press Start</span></div>` : '') +
       (v.selfHandle ? `<div class="says self"><b>Your own account</b><span>Your agent posts and acts as ${esc(v.selfHandle)}</span></div>` : '') +
       (hosts > 1
-        ? `<details class="wl-host-menu"><summary>Change</summary><div class="menu" role="radiogroup" aria-label="Where your agent's account lives">` +
-          option('new', 'Languid hosts it', 'Nothing to set up.') +
-          (v.linkOffer ? option('existing', 'Use an account I own', 'Sign in as an account on a server with Spaces support.') : '') +
-          (v.selfHandle ? option('self', `Use my own account (${v.selfHandle})`, 'Your agent posts and acts as you.') : '') +
-          `</div></details>`
+        ? `<details class="wl-host-menu"><summary>Change</summary><div class="menu" role="radiogroup" aria-label="Where your agent's account lives">${choices}</div></details>`
         : `<input type="hidden" name="where" value="new">`) +
       `</div>`
     body =
