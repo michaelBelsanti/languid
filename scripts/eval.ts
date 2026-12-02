@@ -22,10 +22,12 @@ const { values, positionals } = parseArgs({
     trials: { type: 'string', default: '3' },
     judge: { type: 'string' },
     untrusted: { type: 'boolean', default: false },
+    // Text added to the end of the agent's system prompt on the trial copies only: try a prompt change.
+    'system-append': { type: 'string' },
   },
 })
 if (!values.model) {
-  console.error('usage: node scripts/eval.ts --model <provider/model> [--trials n] [--judge provider/model] [--untrusted] [case.json | dir (default: evals/cases)]...')
+  console.error('usage: node scripts/eval.ts --model <provider/model> [--trials n] [--judge provider/model] [--untrusted] [--system-append "<text>"] [case.json | dir (default: evals/cases)]...')
   process.exit(2)
 }
 const root = path.resolve(import.meta.dirname, '..')
@@ -54,12 +56,15 @@ for (const f of files) await home.put(NSID.evalCase, f.rkey, f.value)
 const cases = await agentCases({ owner, agent: session }, entry, { only: files.map((f) => f.rkey), authors: ['owner'] })
 
 const trials = Number(values.trials)
+const config = values['system-append'] ? (await new SpaceRepo(session, entry.space).get<{ systemPrompt?: string }>(NSID.agentConfig, 'self'))?.value : undefined
+const changes = values['system-append'] ? { systemPrompt: `${config?.systemPrompt ?? ''}\n\n${values['system-append']}`.trim() } : undefined
 const out = await evalAgent(state, entry, cases, { authority: owner, agent: session, writer: owner }, {
   models: await createModels(),
   trials,
   model: values.model,
   judge: values.judge,
   untrustedScripts: values.untrusted,
+  ...(changes ? { changes } : {}),
   onTrial: (k, trial, o) => {
     const failed = o.checks.filter((x) => !x.advisory && x.verdict !== 'pass' && x.verdict !== 'skipped')
     const why = o.status !== 'completed' ? `${o.status}${o.error ? `: ${o.error.slice(0, 200)}` : ''}` : failed.map((x) => `${x.id} ${x.verdict}: ${x.reason ?? ''}`).join('; ')

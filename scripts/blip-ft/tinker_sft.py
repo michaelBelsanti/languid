@@ -1,7 +1,9 @@
 """LoRA SFT of Blip's data on Tinker (Inkling 2 Mini, the free 64K-context id), then a sampler checkpoint.
 
-Run with tinker-cookbook's environment, the key from the secrets source:
-  cd ~/code/languid && just secrets run -- ~/code/tinker-cookbook/.venv/bin/python \
+Needs tinker-cookbook >= 0.7.1 and tml-renderers >= 0.5.0 (older renderers write Inkling 2 Mini's
+chat format wrong: it samples noise, and the loss starts near 10 nats a token). In a venv of its own:
+  uv venv tvenv && uv pip install --python tvenv "tinker-cookbook==0.7.1" "tml-renderers==0.5.0" "tinker==0.41.0"
+  cd ~/code/languid && just secrets run -- tvenv/bin/python \
       scripts/blip-ft/tinker_sft.py <data dir>/sft.jsonl --name blip-v0 [--epochs 2] [--dry-run]
 
 `--dry-run` renders and counts tokens without calling Tinker. The base id must stay the free one:
@@ -87,6 +89,8 @@ def main():
 
     service = tinker.ServiceClient()
     client = service.create_lora_training_client(base_model=a.base, rank=a.rank)
+    if hasattr(client, "result"):
+        client = client.result()
     t0 = time.time()
     steps = a.epochs * ((len(data) + a.batch - 1) // a.batch)
     step = 0

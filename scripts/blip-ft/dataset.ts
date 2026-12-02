@@ -132,6 +132,40 @@ export function contaminated(text: string, heldout: string[]): boolean {
   return heldout.some((h) => norm(h) === norm(text) || [...grams(h)].some((x) => g.has(x)))
 }
 
+// ---- balance ----
+
+/**
+ * At most `perCase` examples per case (sampled replies before rewrites), then each family cut to at
+ * most `share` of the whole, largest first, so no one piece of feedback dominates. Deterministic.
+ */
+export function balance<T extends { source: string; family: string; origin: string }>(rows: T[], perCase: number, share: number): T[] {
+  const byCase = new Map<string, T[]>()
+  for (const r of rows) byCase.set(r.source, [...(byCase.get(r.source) ?? []), r])
+  let kept = [...byCase.values()].flatMap((list) => [...list].sort((a, b) => (a.origin === b.origin ? 0 : a.origin === 'sampled' ? -1 : 1)).slice(0, perCase))
+  const families = () => {
+    const m = new Map<string, T[]>()
+    for (const r of kept) m.set(r.family, [...(m.get(r.family) ?? []), r])
+    return m
+  }
+  // Cut the largest family until it's within its share (a family can't be cut below what the others allow).
+  for (let guard = 0; guard < 100; guard++) {
+    const fams = families()
+    if (fams.size < 2) break
+    const [name, list] = [...fams.entries()].sort((a, b) => b[1].length - a[1].length)[0]
+    const others = kept.length - list.length
+    const allowed = Math.floor((share * others) / (1 - share))
+    if (list.length <= allowed) break
+    // Keep one per case round-robin, so the cut spreads across cases.
+    const byC = new Map<string, T[]>()
+    for (const r of list) byC.set(r.source, [...(byC.get(r.source) ?? []), r])
+    const order: T[] = []
+    for (let i = 0; order.length < list.length; i++) for (const l of byC.values()) if (l[i]) order.push(l[i])
+    const keep = new Set(order.slice(0, Math.max(allowed, 1)))
+    kept = kept.filter((r) => r.family !== name || keep.has(r))
+  }
+  return kept
+}
+
 // ---- main ----
 
 async function main() {
@@ -230,6 +264,14 @@ async function main() {
     if (o.kind === 'rejected') (stats.failed++, stats[o.stat]++, rejected.push(o.row))
   }
   Object.assign(stats, statsMore)
+  // Balance: at most FT_MAX_PER_CASE examples from one case (sampled replies first), and no family
+  // (one piece of feedback's practice set, or the trace contexts) over FT_MAX_FAMILY_SHARE of the set.
+  const balanced = balance(sft, Number(process.env.FT_MAX_PER_CASE ?? 3), Number(process.env.FT_MAX_FAMILY_SHARE ?? 0.4))
+  const droppedByBalance = sft.length - balanced.length
+  sft.length = 0
+  sft.push(...balanced)
+  // Pairs are all kept, with their family, for balancing when they're used.
+  Object.assign(stats, { droppedByBalance })
   const jsonl = (rows: unknown[]) => rows.map((x) => JSON.stringify(x)).join('\n') + '\n'
   fs.writeFileSync(path.join(out, 'sft.jsonl'), jsonl(sft))
   fs.writeFileSync(path.join(out, 'pairs.jsonl'), jsonl(pairs))

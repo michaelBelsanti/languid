@@ -38,7 +38,8 @@ async function main() {
   const key = process.env[keyEnv] ?? keyEnv
   const held: Held[] = JSON.parse(fs.readFileSync(heldFile, 'utf8'))
   const traj = JSON.parse(fs.readFileSync(trajFile, 'utf8')) as { agent: { tool_definitions?: unknown[] }; steps: { source: string; message?: string }[] }
-  const system = traj.steps.find((s) => s.source === 'system')?.message ?? ''
+  // FT_SYSTEM_APPEND adds rules to the system prompt: the cheap arm, prompting instead of training.
+  const system = (traj.steps.find((s) => s.source === 'system')?.message ?? '') + (process.env.FT_SYSTEM_APPEND ? `\n\n${process.env.FT_SYSTEM_APPEND}` : '')
   const tools = traj.agent.tool_definitions ?? []
   const samples = Number(samplesArg ?? 2)
   const rows: { id: string; sample: number; reply: string; toolRounds: number; checks: Record<string, boolean | undefined>; passed: boolean; error?: string }[] = []

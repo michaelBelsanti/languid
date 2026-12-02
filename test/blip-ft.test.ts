@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { contexts, usable } from '../scripts/blip-ft/contexts.ts'
-import { allPass, contaminated, toChat } from '../scripts/blip-ft/dataset.ts'
+import { allPass, balance, contaminated, toChat } from '../scripts/blip-ft/dataset.ts'
 
 const OWNER = 'did:plc:3jw2qiqupgaw4rnnmknv44y2'
 
@@ -54,4 +54,20 @@ test('trace contexts: a person’s messages, history only from the owner and Ink
   assert.equal((followUp.value.seed as unknown[]).length, 3)
   assert.ok(!usable('ok'))
   assert.ok(!usable('```\nlog output\n```'))
+})
+
+test('balance: a few examples per case, sampled first, and no family over its share', () => {
+  const rows = [
+    ...Array.from({ length: 5 }, (_, i) => ({ source: 'p1', family: 'questions', origin: i < 2 ? 'rewrite' : 'sampled' })),
+    ...Array.from({ length: 4 }, (_, i) => ({ source: `p${i + 2}`, family: 'questions', origin: 'rewrite' })),
+    ...Array.from({ length: 2 }, (_, i) => ({ source: `d${i}`, family: 'dashes', origin: 'sampled' })),
+    ...Array.from({ length: 2 }, (_, i) => ({ source: `c${i}`, family: 'trace-context', origin: 'sampled' })),
+  ]
+  const kept = balance(rows, 3, 0.5)
+  const p1 = kept.filter((r) => r.source === 'p1')
+  assert.ok(p1.length <= 3 && p1.every((r) => r.origin === 'sampled'))
+  const questions = kept.filter((r) => r.family === 'questions').length
+  assert.ok(questions <= kept.length * 0.5, `${questions} of ${kept.length}`)
+  // The cut spreads across cases rather than keeping one case's examples.
+  assert.ok(new Set(kept.filter((r) => r.family === 'questions').map((r) => r.source)).size >= 3)
 })
