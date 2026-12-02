@@ -1020,7 +1020,7 @@ const STYLE = [
   // The docs: the chat's palette and panel. A fixed panel down the left on a wide window, with the
   // sections in it; the page itself is a wide column of commands with copy buttons.
   'body.docs{max-width:none;padding:0;background:var(--bg)}',
-  'body.docs>header{height:var(--bar-h,3.5rem);padding:0 1.5rem;font-size:.82rem}body.docs>header nav a{text-decoration:none;color:var(--muted)}body.docs>header nav a:hover{color:var(--fg)}',
+  'body.docs>header{height:var(--bar-h,3.5rem);padding:0 1.5rem;font-size:.82rem}body.docs>header nav{display:flex;gap:var(--s-4)}body.docs>header nav a{text-decoration:none;color:var(--muted)}body.docs>header nav a:hover{color:var(--fg)}',
   'body.docs>hr{border:0;border-top:1px solid var(--hair);margin:0}',
   'body.docs :focus-visible{outline:2px solid var(--green);outline-offset:3px}',
   'body.docs>footer{margin:0;padding:2rem 1.5rem 3rem}',

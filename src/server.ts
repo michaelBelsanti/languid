@@ -10977,7 +10977,7 @@ export function createService(opts: ServeOptions) {
         res.writeHead(200, { 'content-type': 'text/markdown; charset=utf-8', 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' })
         return res.end(req.method === 'HEAD' ? undefined : found ? docMarkdown(found.doc, origin) : llmsTxt(origin))
       }
-      if (found) return writePage(req, res, docsPage(found.doc, origin))
+      if (found) return writePage(req, res, docsPage(found.doc, origin, { signedIn: !!(logins && 'origin' in signIn && webSession(req.headers.cookie)), openSignup: OPEN_SIGNIN }))
       return writePage(req, res, notFoundPage(url.pathname))
     }
     if (url.pathname === '/signup') {

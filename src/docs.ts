@@ -231,7 +231,13 @@ export function renderDoc(md: string): { html: string; title: string; headings: 
 const rendered = new Map<string, ReturnType<typeof renderDoc>>()
 
 /** A docs page: the site's pages down the left (this one's sections under it), the page beside them. */
-export function docsPage(doc: DocPage, origin: string): Page {
+/** The docs' top bar: into the app when signed in, else Sign in (and Create an account where anyone may sign up). */
+export function docsNav(who: { signedIn: boolean; openSignup?: boolean }): string {
+  if (who.signedIn) return '<a href="/">Open app</a>'
+  return '<a href="/#sign-in">Sign in</a>' + (who.openSignup ? '<a href="/signup">Create an account</a>' : '')
+}
+
+export function docsPage(doc: DocPage, origin: string, who: { signedIn: boolean; openSignup?: boolean } = { signedIn: false }): Page {
   const key = `${doc.slug}\n${origin}`
   let r = rendered.get(key)
   if (!r) rendered.set(key, (r = renderDoc(docMarkdown(doc, origin))))
@@ -274,6 +280,7 @@ export function docsPage(doc: DocPage, origin: string): Page {
       `</article><script src="${DOCS_JS_HREF}" defer></script>`,
     {
       path,
+      nav: docsNav(who),
       script: true,
       bodyClass: 'docs',
       share: { title: doc.slug ? `${doc.title} · Languid docs` : 'Languid docs', description: doc.description, url: `${origin}${path}`, image: `${origin}${cardHref(doc)}`, imageAlt: `${cardTitle(doc)}: ${doc.description}` },
