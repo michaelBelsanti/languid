@@ -88,7 +88,7 @@ export const creditOutEmail = (origin: string): Email => ({
   text: `Your credit is used up, so your agents can't use Languid's models until you add more. Agents on your own ChatGPT, Claude or OpenRouter connection keep working.\n\nAdd credit: ${origin}/billing${footer(origin)}`,
 })
 
-/** The one-time alpha notice: the sign-up page's line (src/web.ts signupPage), in an email. */
+/** The one-time alpha notice, in an email (admin-only; the app no longer shows it). */
 export const ALPHA_NOTICE_LINE = 'Languid is in alpha. When Languid moves to the Spaces beta, accounts and data made during the alpha may be deleted.'
 export const alphaNoticeEmail = (origin: string): Email => ({
   subject: 'Languid is in alpha',

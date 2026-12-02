@@ -82,7 +82,7 @@ export function groupsPage(v: { agents: AgentRef[]; rows: GroupRow[]; enabled?: 
   const join = v.enabled
     ? `<p class="k-tip">${esc(v.enabled)}</p>`
     : !v.agents.length
-      ? `<p class="k-tip">Make an agent first, then add them to a group here.</p>`
+      ? `<p class="k-empty">No agents yet. <a href="/agents/new">New agent</a></p>`
       : `<form class="g-join" method="post" action="/settings/groups">${hidden('action', 'join')}` +
         (several ? `<select name="agent" aria-label="Agent">${v.agents.map((a) => `<option value="${esc(a.name)}">${esc(agentLabel(a))}</option>`).join('')}</select>` : hidden('agent', v.agents[0].name)) +
         `<input name="group" placeholder="Group handle, like rustmeetup.nyc" aria-label="Group handle" autocomplete="off" spellcheck="false" required>` +
@@ -114,7 +114,7 @@ const STATE_WORDS: Record<CardState, string> = { needsYou: 'Needs someone', work
 
 /** A group's threads, sorted by whom they wait on: Needs someone, Working, Done (and Failed). */
 export function threadsList(cards: CardPointer[], agent: string, o: { requesterName?: (did: string) => string } = {}): string {
-  if (!cards.length) return `<p class="k-empty">No threads yet. Mention the agent in the group to start one.</p>`
+  if (!cards.length) return `<p class="k-empty">No threads yet.</p>`
   const sorted = sortCards(cards)
   const groups = (['needsYou', 'working', 'done', 'failed'] as CardState[]).map((s) => [s, sorted.filter((c) => c.state === s)] as const).filter(([, cs]) => cs.length)
   return groups
@@ -158,7 +158,7 @@ export function groupPage(v: { agent: AgentRef; group: GroupPointer | undefined;
   const everything =
     `<div class="g-sw"><form method="post" action="/settings/groups">${hidden('action', 'readEverything')}${hidden('agent', v.agent.name)}${hidden('group', g.group)}${hidden('value', on ? 'off' : 'on')}` +
     `<button type="submit" class="k-sw" role="switch" aria-checked="${on}"><span class="track"></span><span class="lbl">Read everything</span></button></form>` +
-    `<p>${on ? `${esc(name)} reads every message in the main space.` : `${esc(name)} reads only messages that mention ${esc(name)}. Reading every message uses more credit.`}</p></div>`
+    `<p>Uses more credit.</p></div>`
   const form =
     `<form class="g-form" method="post" action="/settings/groups">${hidden('action', 'settings')}${hidden('agent', v.agent.name)}${hidden('group', g.group)}` +
     (readable.length > 1
@@ -176,7 +176,7 @@ export function groupPage(v: { agent: AgentRef; group: GroupPointer | undefined;
       notice(v.notice) +
       section('Spaces', spaces) +
       section('Threads', `<ul class="k-list"><li><a class="k-row g-row" href="${esc(threadsPath(v.agent.handle, g.group))}"><span class="k-av">${ICON_GROUP}</span><span class="k-main"><span class="k-title">Threads for this group</span><span class="k-sub">${esc(threadCount(v.threads ?? []))}</span></span>${CHEVRON}</a></li></ul>`) +
-      section('Settings', `${everything}${form}<p class="k-tip">Runs this group starts use your credit. Every member can mention ${esc(name)}, and posts into the group ask you first unless ${esc(name)} is set to Allow all.</p>`) +
+      section('Settings', `${everything}${form}<p class="k-tip">Group threads use your credit.</p>`) +
       `<div class="k-danger"><form method="post" action="/settings/groups">${hidden('action', 'leave')}${hidden('agent', v.agent.name)}${hidden('group', g.group)}<button class="k-quiet">Leave group</button></form></div>`,
     { path: '/settings/groups', app: true, settings: true },
   )

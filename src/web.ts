@@ -2040,7 +2040,7 @@ export function appsPage(mcpUrl: string): Page {
   return page(
     200,
     'Apps · Languid',
-    `<h1>Apps</h1><p class="lede">Hand tasks to your agents from any app that speaks MCP.</p>` +
+    `<h1>Apps</h1>` +
       `<h2>Claude and ChatGPT</h2><p>Add a custom connector with this address:</p>${cmd(mcpUrl, 'Copy address')}` +
       `<h2>Claude Code</h2>${cmd(`claude mcp add --transport http languid ${mcpUrl}`)}` +
       `<p class="muted"><a href="/docs/mcp" target="_blank" rel="noopener">How it works</a></p>` +
@@ -2058,7 +2058,7 @@ export function newAgentPage(error?: string, self?: { handle: string; running?: 
   return page(
     200,
     'New agent · Languid',
-    `<h1>New agent</h1><p class="lede">Name your new agent. You can change the display name later.</p>` +
+    `<h1>New agent</h1>` +
       (error ? `<p class="notice error" role="alert">${esc(error)}</p>` : '') +
       `<form class="new" id="new-agent" method="post" action="/agents/new" style="display:flex;gap:var(--s-2);max-width:26rem">` +
       `<input id="new-name" name="name" placeholder="For example, Scout" aria-label="New agent’s name" autocomplete="off" spellcheck="false" required style="flex:1;min-width:0"><button class="k-primary">Make agent</button></form>` +
@@ -2334,7 +2334,7 @@ export function landingPage(
         ? `<section class="start"><h2>Prefer the terminal?</h2><div class="cmd"><pre><code>${esc(install)}</code></pre><button type="button" class="copy" aria-label="Copy command" hidden>${COPY_INNER}</button></div>` +
           `<p>Optional: install the <code>languid</code> command to chat from a terminal and let your agent work on your computer. Everything else works in the browser.</p></section>`
         : '') +
-      `<footer class="foot"><p>${officialService() ? 'Languid is early alpha. Keep sensitive data out.' : `Languid is early alpha. This is a self-hosted install at ${esc(new URL(origin).host)}.`}</p>` +
+      `<footer class="foot">${officialService() ? '' : `<p>A self-hosted install at ${esc(new URL(origin).host)}.</p>`}` +
       `<p class="links"><a href="/docs">Docs</a><a href="/llms.txt">llms.txt</a>` +
       (SOURCE_URL ? `<span><a href="${esc(SOURCE_URL)}">Source code</a> · AGPL</span>` : '') +
       `</p></footer><script src="${DOCS_JS_HREF}" defer></script>`,
@@ -2588,7 +2588,7 @@ export function aboutFlowPage(v: { step: AboutStep; state: AboutState; agent: st
   let body: string
   if (step === 'goal') {
     body =
-      `<h1>What do you want help with first?</h1><p class="sub">${esc(cap(v.agent))} uses this to be useful from the first message.</p>${err}` +
+      `<h1>What do you want help with first?</h1>${err}` +
       opts('goal', ABOUT_GOALS, st.goal, 'follow', ['pick', 'text'])
   } else if (step === 'follow') {
     const f = ABOUT_FOLLOW[st.goal!]
@@ -2604,18 +2604,18 @@ export function aboutFlowPage(v: { step: AboutStep; state: AboutState; agent: st
   } else if (step === 'pace') {
     body =
       `<h1>When should ${esc(v.agent)} ask first?</h1>${err}` +
-      opts('pace', ABOUT_PACE, st.pace, 'more', [], `<p class="sub ab-note">You can change this any time in your agent’s Settings, under Permissions.</p>`)
+      opts('pace', ABOUT_PACE, st.pace, 'more', [])
   } else if (step === 'more') {
     body =
-      `<h1>Anything else ${esc(v.agent)} should know?</h1><p class="sub">Your name, your time zone, a project, how you like to work. Optional.</p>${err}` +
+      `<h1>Anything else ${esc(v.agent)} should know?</h1>${err}` +
       `<form method="get" action="/about">${hidden([['s', 'review'], ...aboutQuery(st, ['more']), ...nextField])}` +
-      `<textarea name="more" aria-label="Anything else" maxlength="${ABOUT_LIMITS.more}">${esc(st.more ?? '')}</textarea>` +
+      `<textarea name="more" aria-label="Anything else" placeholder="Your name, your time zone, a project, how you like to work" maxlength="${ABOUT_LIMITS.more}">${esc(st.more ?? '')}</textarea>` +
       `<div class="row">${backLink}<button>Next</button></div></form>`
   } else {
     const knows = ownerProfileMemory({ ...st, createdAt: '', updatedAt: '' })
     body =
-      `<h1>Here’s what ${esc(v.agent)} will know.</h1><p class="sub">You can change this any time in Settings, About you.</p>${err}` +
-      `<div class="knows">${esc(knows || 'Nothing yet. You can tell your agent anything in chat.')}</div>` +
+      `<h1>Here’s what ${esc(v.agent)} will know.</h1>${err}` +
+      `<div class="knows">${esc(knows || 'Nothing yet.')}</div>` +
       `<form method="post" action="/about">${hidden([['action', 'save'], ...aboutQuery(st), ...nextField])}` +
       `<div class="row"><a href="${esc(back('goal'))}">Change answers</a><button>Looks right</button></div></form>`
   }
@@ -2976,7 +2976,7 @@ export function welcomePage(v: {
       `<p class="wl-handle-status" aria-live="polite"></p></div>` +
       (v.linkOffer
         ? `<div class="wl-only-existing"><input type="text" id="agent-account" name="account" aria-label="The account's handle" placeholder="Handle, like helper.example.com" value="${esc(account)}" autocomplete="off" autocapitalize="none" spellcheck="false">` +
-          `<p>Its server has to support Spaces. Your agent goes by that account’s name.</p></div>`
+          `</div>`
         : '') +
       (v.selfHandle ? `<div class="wl-only-self"><p class="wl-own">${esc(v.selfHandle)}</p></div>` : '') +
       host +
@@ -3125,7 +3125,6 @@ export function signupPage(code: string, domain: string, origin: string, attempt
     attempt.status ?? 200,
     'Languid',
     `<h2>You're invited</h2>` +
-      `<p>Pick a handle and a password. You'll enter the password once more to sign in.</p>` +
       (attempt.test ? `<p class="notice" role="status">Test account. Copy the password for the sign-in step. Delete test accounts from Admin.</p>` : '') +
       `<section class="box"><div class="box-title">Sign up</div>` +
       (attempt.error ? `<p class="error" role="alert">${esc(attempt.error)}</p>` : '') +
@@ -3139,7 +3138,6 @@ export function signupPage(code: string, domain: string, origin: string, attempt
         ? `<label>Email <span class="muted">(optional)</span><input type="email" name="email" aria-label="Email" autocomplete="email" maxlength="254" placeholder="you@example.com" value="${esc(attempt.email ?? '')}"></label>` +
           `<p class="muted">For your account: credit running low, and news about your account. Only you can see it.</p>`
         : '') +
-      `<p class="notice" role="note">Languid is in alpha. When Languid moves to the Spaces beta, accounts and data made during the alpha may be deleted.</p>` +
       `<button>Make my account</button></form>` +
       `<p class="muted">3–20 characters: a–z, 0–9 and inner hyphens. Password at least 10 characters; there's no email reset yet, so save it.</p>` +
       `</section>`,

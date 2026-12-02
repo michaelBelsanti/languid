@@ -2,8 +2,6 @@
 
 Sign up and talk to your first agent in your browser. You don't install anything.
 
-> Languid is early alpha. Keep anything important or sensitive away from it for now.
-
 Sign in with your Bluesky account or any other atproto account. No invite needed.
 
 ## 1. Sign in

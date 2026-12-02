@@ -406,7 +406,7 @@ export function usagePage(v: UsageView, now = Date.now()): Page {
       stats +
       body +
       sandbox(v) +
-      `<p class="foot">Tokens are the pieces of text a model reads and writes, and what it charges by; reused text the model read before costs less. Languid's models cost the provider's price plus ${v.markupPct}%. On your own key, Languid charges nothing. Days go from midnight to midnight UTC.</p></div>`,
+      `<p class="foot">Languid's models cost the provider's price plus ${v.markupPct}%. Your own keys cost nothing on Languid. Days are UTC.</p></div>`,
     { path: '/usage', app: true, settings: true },
   )
 }

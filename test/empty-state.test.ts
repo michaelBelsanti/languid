@@ -13,5 +13,5 @@ test('an empty state is an icon, a heading, a sentence and one wide button', () 
 
 test('an empty Inbox says so, and goes Home', () => {
   const html = String(inboxPage({ items: [], now: Date.now() }).body)
-  assert.match(html, /<h2>Nothing is waiting on you<\/h2><p>When your agent needs your OK for a step, the request shows up here\.<\/p><a class="k-zero-go" href="\/">Go to Home<\/a>/)
+  assert.match(html, /<h2>Nothing is waiting on you<\/h2><p>Approvals and questions from your agents\.<\/p><a class="k-zero-go" href="\/">Go to Home<\/a>/)
 })

@@ -32,6 +32,6 @@ export function feedbackPage(v: FeedbackView): Page {
       `<textarea name="text" aria-label="What should we know?" placeholder="What should we know?" maxlength="4000" required></textarea>` +
       (v.agent.shared ? '' : `<p class="k-tip">${esc(shareLine(v.agent.displayName))}</p>`) +
       `<div class="acts"><button class="k-primary">Send</button>${back}</div></form>`
-    : `<div class="k-next"><p><b>Make an agent first</b><span>Feedback goes along with one of your agents.</span></p><a class="k-btn k-primary" href="/agents/new">New agent</a></div>`
+    : `<div class="k-next"><p><b>Make an agent first</b></p><a class="k-btn k-primary" href="/agents/new">New agent</a></div>`
   return page(200, 'Send feedback · Languid', KIT_CSS + CSS + head + notice(v.notice) + body, { path: '/feedback', app: true })
 }

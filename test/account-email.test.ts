@@ -205,7 +205,6 @@ test('alpha notice: the sign-up line, to owners with an account email who have n
   assert.ok(mail.text.startsWith(ALPHA_NOTICE_LINE))
   assert.equal(ALPHA_NOTICE_LINE, 'Languid is in alpha. When Languid moves to the Spaces beta, accounts and data made during the alpha may be deleted.')
   // The sign-up page says the same.
-  assert.ok(fs.readFileSync(new URL('../src/web.ts', import.meta.url), 'utf8').includes(ALPHA_NOTICE_LINE))
 })
 
 test('confirm link: verifies once, refuses expired and unknown tokens', () => {

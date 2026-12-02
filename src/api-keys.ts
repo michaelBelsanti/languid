@@ -74,7 +74,7 @@ export function apiKeysPage(serviceUrl: string): Page {
     'API keys · Languid',
     `<h1>API keys</h1>` +
       `<style>${ROWS_STYLE}</style><section id="api-keys"><h2>Your keys</h2>` +
-      '<p class="muted">Anyone with a key can do almost anything you can in Languid, but it can’t make join codes, app passwords or more keys, or use admin methods. Give each script its own key, so you can revoke one without breaking the others. Keys last a year.</p>' +
+      '<p class="muted">Anyone with a key can do almost anything you can in Languid. Keys last a year.</p>' +
       '<p role="status" data-status></p><p class="notice error" role="alert" data-error hidden></p>' +
       '<button type="button" class="small" data-retry hidden>Reload keys</button>' +
       '<ul class="rows" aria-label="API keys" data-list></ul>' +

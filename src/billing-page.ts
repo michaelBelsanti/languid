@@ -95,10 +95,10 @@ export function billingPage(v: BillingView): Page {
           'Add credit',
           v.stripe
             ? `<div class="bl-packs">${CREDIT_PACKS.filter((usd, i) => !(low && i === 0)).map((usd) => form({ action: 'credit', usd: String(usd) }, `Add ${money(usd)}`, 'small')).join('')}` +
-              `<form method="post" action="/billing"><input type="hidden" name="action" value="credit"><input type="number" name="usd" min="${CREDIT_MIN}" max="${CREDIT_MAX}" step="1" required placeholder="Other" aria-label="Other amount in dollars"><button class="small">Add</button></form></div>`
+              `<form method="post" action="/billing"><input type="hidden" name="action" value="credit"><input type="number" name="usd" min="${CREDIT_MIN}" max="${CREDIT_MAX}" step="1" required placeholder="Other" aria-label="Other amount in dollars" title="$${CREDIT_MIN} to $${CREDIT_MAX}"><button class="small">Add</button></form></div>`
             : note('Buying credit isn’t open yet.'),
         ],
-      ]) + (v.stripe ? `<p class="k-tip">Paid once by card${v.tax ? ', plus any sales tax' : ''}. Any whole amount from $${CREDIT_MIN} to $${CREDIT_MAX}.</p>` : '')
+      ]) + (v.stripe ? `<p class="k-tip">Paid once by card${v.tax ? ', plus any sales tax' : ''}.</p>` : '')
 
   // Cloud sandbox.
   const plans = !v.sandboxes
@@ -115,7 +115,7 @@ export function billingPage(v: BillingView): Page {
             ] as [string, string][])
           : []),
         ['Volume', planRow(v, 'volume', v.volume, sandboxOn ? undefined : 'Needs a cloud sandbox.')],
-      ]) + `<p class="k-tip">${s?.hoursIncluded ?? 100} hours a month. The sandbox sleeps after 5 idle minutes. Without a volume, files go when it sleeps.</p>`
+      ]) + `<p class="k-tip">${s?.hoursIncluded ?? 100} hours a month. Without a volume, files are lost after 5 idle minutes.</p>`
 
   // Payments and credit changes, newest first.
   const label = { stripe: 'Payment', admin: 'Added by Languid', invite: 'Invite' } as const

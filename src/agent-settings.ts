@@ -453,7 +453,6 @@ export function agentSettingsPage(v: SettingsView): Page {
   const sites = v.fetchDomains ?? []
   const sitesCard =
     `<section class="card" id="sites"><h2>Sites ${esc(shown)} reads without asking</h2>` +
-    `<p class="muted">Any other site asks you first, unless the link came from you or a search.</p>` +
     (sites.length
       ? `<ul class="rows">` +
         sites.map((d) => `<li><span class="what"><code>${esc(d)}</code></span>` + form('site-remove', hidden('domain', d) + `<button class="k-quiet">Remove</button>`) + `</li>`).join('') +
@@ -461,8 +460,7 @@ export function agentSettingsPage(v: SettingsView): Page {
       : `<p class="muted">None yet.</p>`) +
     form(
       'site-add',
-      `<div class="num"><label for="site-host">Site</label><input id="site-host" name="domain" placeholder="github.com" spellcheck="false" autocapitalize="off" required>` +
-        `<small>A host like <code>github.com</code>, or <code>*.example.com</code> for its subdomains.</small></div>` +
+      `<div class="num"><label for="site-host">Site</label><input id="site-host" name="domain" placeholder="github.com or *.example.com" spellcheck="false" autocapitalize="off" required></div>` +
         `<div class="field"><button class="small">Allow site</button></div>`,
     ) +
     `</section>`
@@ -481,10 +479,10 @@ export function agentSettingsPage(v: SettingsView): Page {
         )
         .join('') +
       `</ul>`
-    : `<p class="muted">None yet. Any other service asks you first.</p>`
+    : `<p class="muted">None yet.</p>`
   const servicesCard =
     `<section class="card" id="services"><h2>Services your agent signs in to</h2>` +
-    `<p class="muted">Services ${esc(shown)} can use while signed in as <b>${esc(v.handle)}</b>. Languid signs ${esc(shown)} in, so no password is shared. Approving a service lets ${esc(shown)} read and post there.</p>` +
+    `<p class="muted">Approving a service lets ${esc(shown)} read and post there as <b>${esc(v.handle)}</b>.</p>` +
     serviceList +
     form(
       'service-add',

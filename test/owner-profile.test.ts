@@ -89,13 +89,13 @@ test('the flow works without a script: each screen is a form that carries the an
   assert.match(follow, /<a href="\/about\?s=goal&#38;goal=biz&#38;pick=Running\+it&#38;text=A\+bakery">Back<\/a>/)
   assert.match(page('follow', { goal: 'job', picks: [] }), /<input type="checkbox" name="pick" value="Engineering">/)
   assert.match(page('tech', st, 'Basil'), /How technical should Basil be with you\?[^]*<button name="tech" value="plain"><b>Plain words, please<\/b>/)
-  // The check-in question is the agent's Permissions mode, said plainly, with where to change it.
+  // The check-in question is the agent's Permissions mode, said plainly.
   const pace = page('pace', { ...st, tech: 'plain' }, 'Basil')
   assert.match(pace, /When should Basil ask first\?[^]*<button name="pace" value="ask"><b>Ask before acting<\/b><span>You approve each command, file change or message before it runs\.<\/span>/)
   assert.match(pace, /name="pace" value="go"><b>Go ahead with small steps<\/b>/)
-  assert.match(pace, /You can change this any time in your agent’s Settings, under Permissions\./)
+  assert.doesNotMatch(pace, /You can change this/)
   assert.deepEqual(PACE_APPROVAL, { ask: 'ask', go: 'auto' })
-  assert.match(page('more', st), /<textarea name="more" aria-label="Anything else" maxlength="500">/)
+  assert.match(page('more', st), /<textarea name="more" aria-label="Anything else" placeholder="Your name, your time zone, a project, how you like to work" maxlength="500">/)
   // The last screen shows exactly what the agent will know, and saves with a POST.
   const review = page('review', { ...st, tech: 'plain', pace: 'go' }, 'Basil')
   assert.match(review, /Here’s what Basil will know\./)
@@ -119,7 +119,7 @@ test('every question is optional: Next with nothing picked goes on, with no erro
     assert.doesNotMatch(html, /Pick one to go on|role="alert"/, step)
   }
   // The review with nothing answered still saves (as a skip) and says so plainly.
-  assert.match(page('review', { picks: [] }), /<div class="knows">Nothing yet\. You can tell your agent anything in chat\.<\/div>/)
+  assert.match(page('review', { picks: [] }), /<div class="knows">Nothing yet\.<\/div>/)
   // Answers without a goal still reach the agent.
   assert.equal(ownerProfileMemory({ tech: 'full', pace: 'ask', createdAt: t, updatedAt: t }), 'What my owner told Languid about themselves:\n- I can be fully technical: code, commands and jargon are welcome.\n- I check in before doing anything big.')
   assert.equal(parseOwnerProfile({ pace: 'go', createdAt: t, updatedAt: t })?.pace, 'go')
@@ -137,7 +137,7 @@ test('Settings, About you shows the answers, what agents know, and a way to chan
   assert.match(String(reauth.headers['content-security-policy']), /form-action 'self' https:/)
   const signup = signupPage('code', '.languid.ai', 'https://languid.ai')
   assert.match(String(signup.headers['content-security-policy']), /form-action 'self' https:/)
-  assert.match(String(signup.body), /may be deleted\.<\/p><button>Make my account<\/button>/)
+  assert.doesNotMatch(String(signup.body), /alpha/)
 })
 
 test('the answers steer Home', () => {

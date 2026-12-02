@@ -195,7 +195,7 @@ test('the Computers page shows labels, the one-line install for a reusable code,
   const html = p.body
   assert.match(html, /env=prod, role=web/)
   assert.match(html, /curl -fsSL https:\/\/languid\.example\/install \| sh -s -- --join abcDEF_123-x/)
-  assert.match(html, /It works for 10 computers/)
+  assert.match(html, /<span>10 computers<\/span>/)
   assert.match(html, /Reusable join codes/)
   assert.match(html, /name="id" value="0123456789ab"/)
   assert.match(html, /2 joined, 8 left/)

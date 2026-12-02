@@ -83,8 +83,7 @@ export function telegramPage(v: TelegramView): Page {
     ? section(
         'Languid’s bot',
         v.agents.length
-          ? `<form method="get" action="/telegram/link" class="k-inline">${agentSelect(v.agents, undefined, 'link-agent')}<button class="k-primary">Open Telegram</button></form>` +
-              `<p class="k-tip">Ready now. Pick an agent, then press Start in Telegram.</p>`
+          ? `<form method="get" action="/telegram/link" class="k-inline">${agentSelect(v.agents, undefined, 'link-agent')}<button class="k-primary">Open Telegram</button></form>`
           : `<p class="k-empty">Make an agent first.</p>`,
       )
     : ''
@@ -94,7 +93,7 @@ export function telegramPage(v: TelegramView): Page {
     200,
     'Telegram · Languid',
     KIT_CSS +
-      `<div class="k-head"><div><h1>Telegram</h1><p>Chat with your agents from Telegram. Only you can talk to them there.</p></div><div class="k-acts">${add}</div></div>` +
+      `<div class="k-head"><div><h1>Telegram</h1></div><div class="k-acts">${add}</div></div>` +
       notice(v.notice) +
       section('Connected', rows || `<p class="k-empty">Nothing connected yet.</p>`, rows && v.shared ? '<span>Send /agent in Telegram to switch</span>' : '') +
       shared,
@@ -130,7 +129,7 @@ export function telegramNewPage(v: TelegramNewView): Page {
     KIT_CSS +
       `<style>.tg-steps{margin:0 0 var(--s-5)}.tg-steps>li{font-size:var(--t-md)}.tg-add{max-width:24rem}.tg-add select{max-width:none}</style>` +
       `<p class="k-crumb"><a href="/telegram">Telegram</a> /</p>` +
-      `<div class="k-head"><div><h1>Add a bot</h1><p>A Telegram bot with your agent’s name and picture.</p></div></div>` +
+      `<div class="k-head"><div><h1>Add a bot</h1></div></div>` +
       notice(v.notice) +
       body,
     { path: '/telegram', app: true, settings: true },

@@ -180,20 +180,19 @@ function computerStep(v: HomeView, open: boolean, done: boolean): string {
   const panel = (os: HomeOs, command: string | undefined, where: string, after: string) =>
     `<div class="p p-${os}">` +
     (command
-      ? `${cmd(command)}<p>Paste this in ${where}. It signs you in, then asks before connecting this computer. ${after}</p>`
-      : `${cmd('languid computer setup')}<p>Run this in ${where} where you're signed in with <code>languid login</code>. ${after}</p>`) +
+      ? `${cmd(command)}<p>Paste this in ${where}.${after ? ` ${after}` : ''}</p>`
+      : `${cmd('languid computer setup')}<p>Run this in ${where} where you're signed in with <code>languid login</code>.${after ? ` ${after}` : ''}</p>`) +
     `</div>`
   return (
     `<details class="step${done ? ' done' : ''}"${open ? ' open' : ''}><summary><span class="ck">${done ? CHECK : ''}</span><span class="t">Connect this computer</span><span class="go">${done ? 'Add another' : 'Show'}</span></summary>` +
-    `<div class="body"><p>Your agents can then read your files and run commands here, and keep working while you're away.</p>` +
-    `<div class="os">` +
+    `<div class="body"><div class="os">` +
     `<input type="radio" name="os" id="os-mac"${on('mac')}><input type="radio" name="os" id="os-linux"${on('linux')}><input type="radio" name="os" id="os-windows"${on('windows')}>` +
     `<div class="tabs"><label for="os-mac">macOS</label><label for="os-linux">Linux</label><label for="os-windows">Windows</label></div>` +
-    panel('mac', sh, 'Terminal', 'A snail in your menu bar shows when Languid is on.') +
-    panel('linux', sh, 'a terminal', 'A snail in your system tray shows when Languid is on.') +
-    panel('windows', ps1, 'PowerShell', 'It needs Node 22.18 or newer and Git for Windows. <a href="/docs/windows">Windows guide</a>') +
+    panel('mac', sh, 'Terminal', '') +
+    panel('linux', sh, 'a terminal', '') +
+    panel('windows', ps1, 'PowerShell', 'Needs Node 22.18 or newer and Git for Windows. <a href="/docs/windows">Windows guide</a>') +
     `</div>${riskNotice()}` +
-    `<p style="margin-top:var(--s-3)"><a href="/computers">Computers</a> lists what's connected, and offers a cloud sandbox.</p></div></details>`
+    `<p style="margin-top:var(--s-3)"><a href="/computers">All computers and cloud sandboxes</a></p></div></details>`
   )
 }
 
@@ -204,11 +203,11 @@ function toolsStep(v: HomeView, open: boolean, done: boolean): string {
     `<details class="step${done ? ' done' : ''}"${open ? ' open' : ''}><summary><span class="ck">${done ? CHECK : ''}</span><span class="t">Connect your tools</span><span class="go">Show</span></summary>` +
     `<div class="body">` +
     `<div class="tool"><h3>Claude, ChatGPT and Claude Code ${mark(t.mcp)}<a href="/docs/mcp">How</a></h3>` +
-    `<p>Hand tasks to your agents from any app that speaks MCP. In Claude or ChatGPT, add a custom connector with this address:</p>${cmd(v.mcpUrl, 'Copy address')}` +
+    `<p>In Claude or ChatGPT, add a custom connector with this address:</p>${cmd(v.mcpUrl, 'Copy address')}` +
     `<p>In Claude Code:</p>${cmd(`claude mcp add --transport http languid ${v.mcpUrl}`)}</div>` +
     `<div class="tool"><h3>Discord ${mark(t.discord)}<a href="/discord">${t.discord ? 'Manage' : 'Add a bot'}</a></h3><p>Talk to your agents in your servers and DMs.</p></div>` +
     `<div class="tool"><h3>Telegram ${mark(t.telegram)}<a href="/telegram">${t.telegram ? 'Manage' : 'Connect'}</a></h3><p>Talk to your agents in Telegram chats and groups.</p></div>` +
-    `<div class="tool"><h3>Your model plans ${mark(t.models.length > 0, esc(t.models.join(', ')))}<a href="/settings/models">${t.models.length ? 'Manage' : 'Connect'}</a></h3><p>Optional. Your agent already runs on Inkling 2 Small with your Languid credit. Bring your ChatGPT or Grok plan, or a Claude or OpenRouter key, to use other models.</p></div>` +
+    `<div class="tool"><h3>Your model plans ${mark(t.models.length > 0, esc(t.models.join(', ')))}<a href="/settings/models">${t.models.length ? 'Manage' : 'Connect'}</a></h3><p>ChatGPT or Grok plans, Claude or OpenRouter keys.</p></div>` +
     `</div></details>`
   )
 }
@@ -219,8 +218,7 @@ function jobStep(agent: string, label: string, open: boolean, done: boolean): st
   const week = machineHref(agent, { name: 'Weekly review', goal: 'Look back at my week with me: what moved, what’s stuck, and the one next step that matters most.', every: 'week', hour: 17, weekday: 5 })
   return (
     `<details class="step${done ? ' done' : ''}"${open ? ' open' : ''}><summary><span class="ck">${done ? CHECK : ''}</span><span class="t">Give ${esc(label)} a job</span><span class="go">Show</span></summary>` +
-    `<div class="body"><p>A wake-up starts your agent at a time you pick or when something changes, while you’re away.</p>` +
-    `<div class="chips"><a href="${esc(brief)}">A brief every morning</a><a href="${esc(week)}">A weekly review</a><a href="${b}?new">Something else</a></div>` +
+    `<div class="body"><div class="chips"><a href="${esc(brief)}">A brief every morning</a><a href="${esc(week)}">A weekly review</a><a href="${b}?new">Something else</a></div>` +
     `</div></details>`
   )
 }

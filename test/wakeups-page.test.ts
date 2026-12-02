@@ -82,7 +82,7 @@ test('Wake-ups pages render source thread, changed blocks, No changes, and closi
   // An old template (no trigger) isn't listed.
   const tplHtml = machinesPage({ ...common, machines: [{ ...machine, value: { ...daily, trigger: undefined } }] }).body
   assert.doesNotMatch(tplHtml, /role="switch"/)
-  assert.match(tplHtml, /Your agent wakes up on its own/)
+  assert.match(tplHtml, /No wake-ups yet/)
   assert.match(machinesPage({ ...common, machines: [{ ...machine, waiting: 3 }] }).body, />3 runs waiting on you</)
   // The page is the list: New wake-up is a page of its own.
   assert.doesNotMatch(listHtml, /name="name" required/)
@@ -232,7 +232,7 @@ test('owners manage wake-ups on the Wake-ups page', { skip: skipWithoutStack(up)
   let { status, html } = await view()
   assert.equal(status, 200)
   assert.match(html, /<a href="[^"]+\/wakeups" aria-current="page">Wake-ups<\/a>/)
-  assert.match(html, /<div class="k-zero">.*<h2>Your agent wakes up on its own<\/h2><p>A wake-up is a time or a change plus a message, like a brief every morning at 8\.<\/p><a class="k-zero-go" href="[^"]+\/wakeups\?new">New wake-up<\/a><\/div>/)
+  assert.match(html, /<div class="k-zero">.*<h2>No wake-ups yet<\/h2><p>Like a brief every morning at 8\.<\/p><a class="k-zero-go" href="[^"]+\/wakeups\?new">New wake-up<\/a><\/div>/)
   assert.doesNotMatch(html, /name="name" required/, 'the page is the list')
   assert.match((await view(`${list}?new`)).html, /name="name" required maxlength="200" value=""/)
 

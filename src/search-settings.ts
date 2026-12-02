@@ -38,7 +38,7 @@ export function webSearchSection(s: SearchSettingsView): string {
     : ''
   const picker = s.providers.length
     ? form('search-provider', `<ul class="k-list">${off}${s.providers.map(choice).join('')}</ul><p class="m-save"><button>Save</button></p>`)
-    : (off ? `<ul class="k-list">${off}</ul>` : '') + `<p class="k-tip">Add a key below to turn on web search.</p>`
+    : (off ? `<ul class="k-list">${off}</ul>` : '') + `<p class="k-empty">Off. Add a key below.</p>`
   const ownList = s.all.filter((x) => s.own[x.id])
   const addable = s.all.filter((x) => !s.own[x.id])
   const keyRows = ownList

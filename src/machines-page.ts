@@ -256,14 +256,14 @@ function machineForm(v: { agentModel: string; models: ModelOption[]; zone: strin
       `${radio('change', !!change)}When something changes`,
       `<div class="m-sub"><select name="change" aria-label="What changes">${changes.map((o) => `<option value="${esc(o.key)}"${o === change ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select></div>`,
     ) +
-    opt(`${radio('webhook', own?.type === 'webhook')}When its link is called`, `<div class="m-sub"><span>Another service, like GitHub, starts it with a request to a link of its own.</span></div>`) +
+    opt(`${radio('webhook', own?.type === 'webhook')}When its link is called`) +
     `</div>`
   return (
     `<form class="m-form" method="post" action="${action}">${hidden('action', 'save')}` +
     fields([
       ['Name', `<input id="m-name" name="name" required maxlength="200" value="${esc(m.name ?? '')}">`, 'm-name'],
       ['When', whenRows],
-      ['Message', `<textarea id="m-goal" name="goal" required maxlength="8000" placeholder="The message your agent gets, like: Write me a short brief for the day ahead.">${esc(m.goal ?? '')}</textarea>`, 'm-goal'],
+      ['Message', `<textarea id="m-goal" name="goal" required maxlength="8000" placeholder="Write me a short brief for the day ahead.">${esc(m.goal ?? '')}</textarea>`, 'm-goal'],
       ['Model', `<select id="m-model" name="model">${modelOptions}</select>`, 'm-model'],
       ...(m.createdAt ? [] : ([['On', `<label class="inline"><input id="m-on" type="checkbox" name="enabled"${m.enabled === false ? '' : ' checked'}> Runs when it’s due</label>`, 'm-on']] as [string, string, string][])),
     ]) +
@@ -359,8 +359,8 @@ export function machinesPage(v: MachinesView): Page {
             ? section('Wake-ups', `<ul class="k-list">${shown.map(row).join('')}</ul>` + `<p class="m-new"><a class="k-btn k-primary" href="${list}?new">New wake-up</a></p>`)
             : emptyState({
                 icon: '<circle cx="12" cy="12" r="7.5"/><path d="M12 8v4l2.5 2.5"/>',
-                title: 'Your agent wakes up on its own',
-                line: 'A wake-up is a time or a change plus a message, like a brief every morning at 8.',
+                title: 'No wake-ups yet',
+                line: 'Like a brief every morning at 8.',
                 action: { href: `${list}?new`, label: 'New wake-up' },
               })) +
           `</div>`),

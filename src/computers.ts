@@ -4,7 +4,7 @@
 
 import { COPY_INNER, DOCS_JS_HREF, esc, page, type Page } from './web.ts'
 import { RISK_DOCS, RISK_LINES, RISK_TITLE } from './computer-risk.ts'
-import { CHEVRON, KIT_CSS, kv, notice, section, tag } from './ui-kit.ts'
+import { CHEVRON, dots, KIT_CSS, kv, notice, section, tag } from './ui-kit.ts'
 import { shortWhen } from './activity-page.ts'
 import { installCommand, labelText, type JoinToken, type Labels } from './enroll.ts'
 
@@ -151,17 +151,15 @@ const riskLine = () =>
   `<aside class="risk" aria-label="${esc(RISK_TITLE)}"><h3>${esc(RISK_TITLE)}</h3><p>${RISK_LINES.map(esc).join(' ')} <a href="${RISK_DOCS}">Who can read it</a></p></aside></details>`
 
 function inviteBlock(inv: Invite, zone: string): string {
-  const mins = Math.max(1, Math.round((Date.parse(inv.expiresAt) - Date.now()) / 60_000))
-  const until = inv.reusable ? `until ${shortWhen(inv.expiresAt, zone)}` : `within ${mins} minutes`
-  const works = inv.reusable ? (inv.uses === undefined ? 'It works for any number of computers' : `It works for ${inv.uses} computer${inv.uses === 1 ? '' : 's'}`) : 'The code works once'
+  const works = inv.reusable ? (inv.uses === undefined ? 'Any number of computers' : `${inv.uses} computer${inv.uses === 1 ? '' : 's'}`) : 'One computer'
   const labels = labelText(inv.labels)
   return (
     `<div class="cm-invite"><h3>${inv.reusable ? 'Your reusable code' : 'Your join code'}</h3>` +
-    `<p>Run this on ${inv.reusable ? 'each' : 'the'} new computer ${esc(until)}. ${works}${labels ? `, and labels each one ${esc(labels)}` : ''}. This page shows the code once.</p>` +
+    `<p>${dots([esc(works), esc(`Ends ${shortWhen(inv.expiresAt, zone)}`), labels ? esc(`Labels ${labels}`) : '', 'Shown once'])}</p>` +
     cmd(installCommand(inv.url, inv.code)) +
     `<p>With Languid installed already:</p>` +
     cmd(`languid computer join ${inv.url} ${inv.code}`) +
-    `<p>Add <code>--name</code> to pick a name other than the hostname.${inv.reusable ? ' A computer whose name is taken gets a number after it.' : ''}</p></div>`
+    `<p>Add <code>--name</code> to pick a name other than the hostname.</p></div>`
   )
 }
 
@@ -215,7 +213,7 @@ export function computersPage(v: ComputersView): Page {
       : cmd('languid computer setup') + `<p class="k-tip">Run this on a computer where you’ve run <code>languid login</code>.</p>`)
   const add =
     `<div class="cm-add${none ? ' cm-first' : ''}">` +
-    (none ? `<div class="cm-lede"><b>No computers yet</b><span>Add one so your agents can read files and run commands there.</span></div>` : '') +
+    (none ? `<div class="cm-lede"><b>No computers yet</b></div>` : '') +
     setup +
     `</div>` +
     (v.invite ? inviteBlock(v.invite, zone) : `<p class="cm-or">Other ways</p>${otherWays()}`)

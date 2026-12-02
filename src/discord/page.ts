@@ -126,7 +126,7 @@ export function discordPage(v: DiscordView): Page {
     'Discord · Languid',
     KIT_CSS +
       CSS +
-      `<div class="k-head"><div><h1>Discord</h1><p>Your agents on Discord. Each bot answers only you.</p></div></div>` +
+      `<div class="k-head"><div><h1>Discord</h1></div></div>` +
       notice(v.notice) +
       (v.bots.length ? section('Bots', list) : '') +
       add,
@@ -184,7 +184,7 @@ export function discordBotPage(v: BotView): Page {
             `<span class="k-main"><span class="k-title">${esc(c.name)}</span></span>${c.online ? '' : tag('Offline')}</label></li>`,
         )
         .join('') +
-      `</ul><p class="dc-save"><button class="small">Save</button></p></form><p class="k-tip">Where ${esc(agent)} may read files and run commands.</p>`
+      `</ul><p class="dc-save"><button class="small">Save</button></p></form>`
     : `<p class="k-empty">No computers yet. <a href="/computers">Add one</a>.</p>`
 
   const routes = v.routes.length
