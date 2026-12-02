@@ -10953,6 +10953,8 @@ export function createService(opts: ServeOptions) {
       return send(200, serviceDidDocument(appDid, where.origin))
     }
     if (MCP_PATHS.has(url.pathname)) return mcpRequest(url, req, res, ip)
+    // Where developers look for prices first.
+    if (url.pathname === '/pricing' && (req.method === 'GET' || req.method === 'HEAD')) return seeOther(res, '/docs/models#pay-with-languid-credit')
     if ((url.pathname === '/docs' || url.pathname.startsWith('/docs/') || url.pathname === '/llms.txt') && (req.method === 'GET' || req.method === 'HEAD')) {
       const retry = limit('pages', ip)
       if (retry) return tooMany(res, retry)

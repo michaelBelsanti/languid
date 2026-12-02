@@ -246,14 +246,6 @@ function activity(v: UsageView, name: UsageSource, t: UsageTotals): string {
   ].join(', ')
 }
 
-const dateLabel = (iso: string, zone: string) => {
-  try {
-    return new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: zone })
-  } catch {
-    return iso.slice(0, 16).replace('T', ' ')
-  }
-}
-
 /**
  * The line people look for first: what ran while nobody was chatting, counted by what it did (runs,
  * requests, tokens) so work on their own key shows too. It says "nothing" only when run records were
@@ -276,8 +268,6 @@ function alone(v: UsageView): string {
   }
   const channels = by(CHANNELS)
   if (channels.length) lines.push(`<b>Started from outside Languid</b>, by you or anyone who can message your agents: ${channels.map((x) => `${esc(SOURCE_LABELS[x.name])}: ${esc(activity(v, x.name, x.totals))}`).join('; ')}.`)
-  if (s.sourcesSince) lines.push(`Languid has kept a reason for every request since ${esc(dateLabel(s.sourcesSince, v.zone ?? 'UTC'))}. Before that, chats, tasks, routines and old schedules come from your agents’ history, and the rest shows as “${esc(SOURCE_LABELS.before)}”.`)
-  lines.push(`Turn off summaries of quiet chats, chat titles and ideas on Home in <a href="${BACKGROUND_SETTINGS}">Settings</a>.`)
   return `<div class="alone">${lines.map((l) => `<p>${l}</p>`).join('')}</div>`
 }
 
@@ -385,7 +375,7 @@ export function usagePage(v: UsageView, now = Date.now()): Page {
     `<section class="stats" aria-label="${esc(rangeName(v.range))}">` +
     credit +
     // Spent is what Languid charged. Requests on the owner's own keys cost nothing here; the tables show their provider price.
-    `<div class="stat"><span class="label">Spent</span><span class="num">${usd(s.total.charged)}</span><small>${!s.total.charged && s.total.cost ? `${usd(s.total.cost)} at provider price on your own keys, not charged by Languid` : rangeSpan(v.range)}</small></div>` +
+    `<div class="stat"><span class="label">Spent</span><span class="num">${usd(s.total.charged)}</span><small>${!s.total.charged && s.total.cost ? `${usd(s.total.cost)} at provider price, on your own keys` : rangeSpan(v.range)}</small></div>` +
     `<div class="stat"><span class="label">Requests</span><span class="num">${s.total.calls.toLocaleString('en-US')}</span><small>${s.byAgent.length} agent${s.byAgent.length === 1 ? '' : 's'}</small></div>` +
     `<div class="stat"><span class="label">Tokens</span><span class="num">${tokens(s.total.input + s.total.output)}</span><small>${tokens(s.total.input)} in · ${tokens(s.total.output)} out · ${tokens(s.total.cached)} reused</small></div>` +
     '</section>'

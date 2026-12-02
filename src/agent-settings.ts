@@ -752,6 +752,6 @@ export function agentSettingsPage(v: SettingsView): Page {
       `<details class="tabs-pick"><summary aria-label="Settings section: ${tab.label}"><span>${tab.label}</span>${CHEVRON}</summary><nav aria-label="Settings">${SETTINGS_TABS.map((x) => `<a href="${action}?tab=${x.id}"${x.id === tab.id ? ' aria-current="page"' : ''}>${x.label}</a>`).join('')}</nav></details>` +
       noticeHtml(v.notice) +
       tab.sections.map((id) => cards[id]).join(''),
-    { path: `${base}/settings`, app: true, script: tab.id === 'general' },
+    { path: `${base}/settings`, app: true, script: tab.id === 'general' || 'only' },
   )
 }

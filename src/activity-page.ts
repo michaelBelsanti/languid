@@ -140,7 +140,6 @@ export function activityPage(v: ActivityView): Page {
     const meta: string[] = []
     if (title) meta.push(esc(startedBy(r, v.machines)))
     meta.push(esc(v.modelName(r.model)))
-    meta.push(duration(r.durationMs ?? 0))
     const used = (r.inputTokens ?? 0) + (r.outputTokens ?? 0)
     if (used) meta.push(tokens(used))
     const cost = costText(r)

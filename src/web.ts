@@ -1070,7 +1070,7 @@ const STYLE = [
   'article.docs .tbl code{padding:0;background:none}',
   // In the docs a table keeps to the text column: options in ink mono, the first column as narrow as it can be.
   'article.docs .tbl{max-width:44rem}article.docs .tbl th:first-child{white-space:nowrap}',
-  `article.docs .tbl td:first-child{width:1%;color:var(--fg)}article.docs .tbl td:first-child code{font-size:.86rem}article.docs .tbl td:nth-child(3){white-space:nowrap;font-size:.84rem}`,
+  `article.docs .tbl td:first-child{width:1%;color:var(--fg)}article.docs .tbl td:first-child code{font-size:.86rem}article.docs .tbl.ref td:nth-child(3){white-space:nowrap;font-size:.84rem}article.docs .tbl.wrap1 td:first-child{white-space:normal;width:30%}`,
   '.docs-foot{display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap;max-width:none!important;margin:4rem 0 0;padding-top:1.25rem;border-top:1px solid var(--hair);font-size:.9rem}',
   // The site's pages: a fixed panel on a wide window, a fold at the top of the page on a narrow one.
   '.docs-toc{font-size:.85rem}',
