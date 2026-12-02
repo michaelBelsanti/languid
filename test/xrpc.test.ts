@@ -170,6 +170,10 @@ test('xrpc scripts read records and edit blocks under the agent policy', { skip:
   assert.ok(found.value.all.includes('ai_languid_memory_rewriteBlock'))
   assert.deepEqual(found.value.search.map((s: any) => s.nsid), ['ai.languid.memory.appendBlock'])
   assert.match(found.value.decl, /com_atproto_repo_getRecord\(args: \{/)
+  // No method matches: the agent's own tools that do, with how to reach them (2026-12-02: "do you have colibri tools?" got []).
+  const other = await run(`return await searchTools('colibri')`)
+  assert.deepEqual((other.value as { tool: string }[]).map((t) => t.tool), ['colibri', 'colibri_send'])
+  assert.match(other.value[0].note, /colibri\.social\/invite/)
 
   // Another repo over the network: the agent's public repo, by handle.
   const pub = await run(`return await tools.com_atproto_repo_getRecord({ repo: '${entry.agent.handle}', collection: '${NSID.agentOwner}', rkey: 'self' })`)

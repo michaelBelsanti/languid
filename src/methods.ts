@@ -12,6 +12,7 @@ import { guardedFetch, PLC_URL, resolveRepo, xrpcUrl } from './atproto/identity.
 import { callAuthenticatedXrpc, parseServiceTarget, serviceLabel, type AuthMode } from './atproto/service-proxy.ts'
 import type { SpaceRecord } from './atproto/space.ts'
 import { tid } from './atproto/tid.ts'
+import { COLIBRI, colibriAppView } from './colibri.ts'
 import { NSID, type Machine } from './records.ts'
 // Used only inside calls: machines.ts imports this file, so nothing of it is read at load.
 import { AGENT_OWN, machineCardFields, machineQuestion } from './machines.ts'
@@ -1309,7 +1310,7 @@ const xrpcCallMethod: Method = {
     const httpMethod = xrpcHttpMethodOf(args)
     const auth = xrpcAuthOf(args)
     const params = xrpcParamsOf(args)
-    return callAuthenticatedXrpc({
+    const out = await callAuthenticatedXrpc({
       session: ctx.store.session,
       localPds: ctx.store.state.pds,
       nsid,
@@ -1321,6 +1322,9 @@ const xrpcCallMethod: Method = {
       selfOrigins: ctx.store.state.server?.url ? [ctx.store.state.server.url] : [],
       signal: ctx.signal,
     })
+    // A Colibri join made here, not with colibri_send: the agent is in a Space, so it gets the Colibri tools (src/colibri.ts).
+    if (nsid === COLIBRI.join && target.kind === 'remote' && target.did === colibriAppView().split('#')[0]) ctx.store.setColibriMember(true)
+    return out
   },
 }
 

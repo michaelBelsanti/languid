@@ -73,7 +73,7 @@ import type { McpProvider } from './mcp-host.ts'
 import { askInsteadOfAllow, DEFAULT_POLICY, parsePolicy, withBuiltins, type Policy } from './policy.ts'
 import { agentShellProblem, decideCall, emptyRules, NO_RULES, type CallDecision, type ComputerRules } from './permissions.ts'
 import { withCanonicalModel } from './model-aliases.ts'
-import { runColibri } from './colibri.ts'
+import { appViewCall, COLIBRI, COLIBRI_HINT, colibriAppView, colibriEnabled, runColibri } from './colibri.ts'
 import { DESKTOP_INTRO, GROUP_POSTS, HELPER_EXCLUDED, intentionProblem, METHOD_TOOLS, piTools, PROMPT_MIGRATIONS, specByName, takesLock, withoutIntention } from './tools.ts'
 
 /** How send_message reaches people outside the thread's own client (the Discord bots). */
@@ -1520,6 +1520,26 @@ export class AgentStore {
       updateState(this.state, (s) => set(s.agents[this.entry.name]))
     } catch {
       // A client without the service's state: the pointer lives in memory for this process.
+    }
+  }
+
+  private colibriChecked = false
+
+  /**
+   * Once per process, for an agent its owner let call Colibri's AppView (a service rule for it) that
+   * isn't marked as in a Space: ask Colibri whether it is (a join through xrpc.call, or before the
+   * pointer existed). Other agents are never looked up, so Colibri hears only of agents that use it.
+   */
+  async prepareColibri() {
+    if (this.entry.colibri || this.colibriChecked || !colibriEnabled()) return
+    this.colibriChecked = true
+    const service = colibriAppView().split('#')[0]
+    if (!this.policy().rules.some((r) => r.service === service && r.effect !== 'deny')) return
+    try {
+      const r = (await appViewCall({ did: this.entry.agent.did, session: this.session, pds: this.state.pds }, COLIBRI.listCommunities, { method: 'GET', signal: AbortSignal.timeout(5000) })) as { communities?: unknown[] }
+      if (r?.communities?.length) this.setColibriMember(true)
+    } catch {
+      // Colibri didn't answer: the tools still come with an invite link.
     }
   }
 
@@ -3062,10 +3082,12 @@ export class AgentStore {
   /** The full transcript for the next model request. Near the compaction threshold, the agent is warned to save to its blocks. */
   compileTranscript(thread: string, tools = piTools(), session: SessionOptions = {}): (SystemMessage | PiMessage)[] {
     const messages = this.compileMessages(thread, tools.some((tool) => tool.name === 'send_message'))
-    const system = createInitialSystemMessage(this.renderSystemPrompt(session, thread), tools)!
+    // Without its Colibri tools, the agent still knows how it gets them (src/colibri.ts).
+    const colibri = colibriEnabled() && !tools.some((tool) => tool.name === 'colibri') ? `\n${COLIBRI_HINT}` : ''
+    const system = createInitialSystemMessage(`${this.renderSystemPrompt(session, thread)}${colibri}`, tools)!
     const limits = this.compactionSettings(session.contextWindow, thread)
     if (limits && estimateContext([system, ...messages]) > limits.pressure) {
-      return [createInitialSystemMessage(`${this.renderSystemPrompt(session, thread)}\n${PRESSURE_NOTE}`, tools)!, ...messages]
+      return [createInitialSystemMessage(`${this.renderSystemPrompt(session, thread)}${colibri}\n${PRESSURE_NOTE}`, tools)!, ...messages]
     }
     return [system, ...messages]
   }

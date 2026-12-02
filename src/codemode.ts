@@ -7,6 +7,7 @@
 import { CodemodeSandbox, renderDeclarations, toCodemodeIdentifier, type CodemodeTool } from '@earendil-works/pi-codemode'
 import { serviceLabel } from './atproto/service-proxy.ts'
 import { METHODS, type Method } from './methods.ts'
+import { CALL_INTENTION_GUIDANCE, COLIBRI_TOOLS, TOOL_SPECS } from './tools.ts'
 import { decide, isServiceRule, visible, XRPC_CALL_METHOD, type Policy, type PolicyRequest } from './policy.ts'
 import type { NestedCall } from './records.ts'
 import type { AgentStore, ScriptApproval } from './store.ts'
@@ -148,6 +149,21 @@ export async function callMethod(store: AgentStore, nsid: string, args: unknown,
   }
 }
 
+/**
+ * When no method matches a search: the agent's own tools that do (colibri, bash, ...). They aren't
+ * methods, so a script can't call them; a model looking for one here otherwise concludes it has none.
+ */
+function otherTools(words: string[]) {
+  if (!words.length) return []
+  return TOOL_SPECS.filter((s) => s.name !== 'xrpc' && words.every((w) => `${s.name} ${s.description}`.toLowerCase().includes(w))).map((s) => ({
+    tool: s.name,
+    description: s.description.replace(CALL_INTENTION_GUIDANCE, '').trim().slice(0, 300),
+    note: COLIBRI_TOOLS.has(s.name)
+      ? 'A tool, not a method: call it directly, not from a script. It is in your tools once you are in a Colibri Space, or when a message has a colibri.social/invite/ link.'
+      : 'A tool, not a method: call it directly, not from a script, if it is in your tools.',
+  }))
+}
+
 /** A script's approval asks: how many, and the methods still waiting on the owner. */
 interface Asked {
   n: number
@@ -193,9 +209,10 @@ export async function runScript(store: AgentStore, code: unknown, signal?: Abort
       description: 'Methods whose NSID or description contains every word of the query.',
       async execute(query) {
         const words = String(query ?? '').toLowerCase().split(/\s+/).filter(Boolean)
-        return tools
+        const methods = tools
           .filter((t) => words.every((w) => `${t.name} ${t.description}`.toLowerCase().includes(w)))
           .map((t) => ({ nsid: t.name, name: toCodemodeIdentifier(t.name), description: t.description }))
+        return methods.length ? methods : otherTools(words)
       },
     },
   ]

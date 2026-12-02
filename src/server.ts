@@ -4819,6 +4819,7 @@ export function createService(opts: ServeOptions) {
       // Tools added to the server after client 1.1.0; omitted when an older client does not send input.tools.
       const POST_1_1_0_TOOLS = new Set(['web_search', 'web_fetch', 'notify', 'feedback_triage', 'ops_log', 'product_analytics', ...DESKTOP_TOOLS])
       // MCP tools run only in service-run chats, where approvals reach the owner.
+      await s.prepareColibri()
       const offered = s.agentTools(thread).filter((t) => !isMcpName(t.name))
       let tools = offered
       if (input.tools !== undefined) {

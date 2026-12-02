@@ -192,6 +192,8 @@ export type OwnerSummary = { did: string; handle: string; createdAt: string; bud
 
 /** How long answerApproval waits before each try again: about seven seconds in all, longer than a restart takes. */
 const ANSWER_RETRY_MS = [500, 1500, 2500, 3000]
+/** Waits between tries of a tool stream the service didn't answer (a deploy's restart takes up to ~30 s). */
+const STREAM_RETRY_MS = [1000, 2000, 4000, 8000, 15000]
 const sleep = (ms: number, signal?: AbortSignal) =>
   new Promise<void>((resolve, reject) => {
     if (signal?.aborted) return reject(signal.reason)
@@ -520,12 +522,25 @@ export class LanguidClient {
     const pending = new Map<string, AbortController>()
     let askError: unknown
     try {
-      const res = await tracked(this.ledger, nsid, (retry) => fetch(new URL(`/xrpc/${nsid}`, this.url), {
-        method: 'POST',
-        headers: { ...this.headers, ...retry, 'content-type': 'application/json' },
-        body: JSON.stringify({ agent: this.agent, callId, ref }),
-        signal: running,
-      }), (r) => r.status)
+      // A deploy's restart answers 502/503/504 (or nothing) before the service sees the call: try again
+      // for about half a minute. Safe: a call the service did start comes back ToolBusy or ToolNotCurrent.
+      let res!: Response
+      for (let i = 0; i <= STREAM_RETRY_MS.length; i++) {
+        if (i > 0) await sleep(STREAM_RETRY_MS[i - 1], running)
+        try {
+          res = await tracked(this.ledger, nsid, (retry) => fetch(new URL(`/xrpc/${nsid}`, this.url), {
+            method: 'POST',
+            headers: { ...this.headers, ...retry, 'content-type': 'application/json' },
+            body: JSON.stringify({ agent: this.agent, callId, ref }),
+            signal: running,
+          }), (r) => r.status)
+        } catch (e) {
+          if (running.aborted || !(e instanceof TypeError) || i === STREAM_RETRY_MS.length) throw e
+          continue
+        }
+        if (!UNANSWERED.has(res.status) || i === STREAM_RETRY_MS.length) break
+        await res.body?.cancel().catch(() => undefined)
+      }
       if (!res.ok) {
         const body = await res.json().catch(() => ({}))
         throw new XrpcError(nsid, res.status, body.error, body.message)

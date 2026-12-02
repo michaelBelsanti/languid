@@ -160,3 +160,8 @@ test('an invite link in the newest message adds a notice pointing at the tools',
   assert.match(colibriInviteNote(JSON.stringify([{ type: 'text', text: `https://colibri.social/invite/${COMMUNITY}/abcd1234` }]))!, /invite "https:\/\/colibri\.social\/invite\/did:plc:community0+\/abcd1234"/)
   assert.equal(colibriInviteNote('what is colibri.social?'), undefined)
 })
+
+test('an agent without the Colibri tools is told how it gets them', async () => {
+  const { COLIBRI_HINT } = await import('../src/colibri.ts')
+  assert.match(COLIBRI_HINT, /colibri\.social\/invite\//)
+})

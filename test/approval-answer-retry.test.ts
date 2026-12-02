@@ -70,3 +70,25 @@ test("a real refusal isn't retried", async (t) => {
   const c = new LanguidClient(`http://127.0.0.1:${(server.address() as net.AddressInfo).port}`, 'tok', 'scout')
   await assert.rejects(c.answerApproval('at://x/r/1', false), /409 NotWaiting/)
 })
+
+test('a tool stream tries again through a restart (2026-12-02: pi showed ai.languid.tool.stream: 502 during a deploy)', async (t) => {
+  let n = 0
+  const server = http.createServer((req, res) => {
+    req.resume()
+    req.on('end', () => {
+      if (n++ === 0) {
+        res.writeHead(502, { 'content-type': 'text/html' })
+        return res.end(PAGE)
+      }
+      res.writeHead(200, { 'content-type': 'application/x-ndjson' })
+      res.end(JSON.stringify({ type: 'result', result: { text: 'ok', isError: false } }) + '\n')
+    })
+  })
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+  t.after(() => new Promise<void>((r) => server.close(() => r())))
+  const { port } = server.address() as net.AddressInfo
+  const c = new LanguidClient(`http://127.0.0.1:${port}`, 'tok', 'scout')
+  const r = await c.streamTool('call1', { uri: 'at://x/c/1', cid: 'c' }, async () => true)
+  assert.deepEqual(r, { text: 'ok', isError: false })
+  assert.equal(n, 2)
+})

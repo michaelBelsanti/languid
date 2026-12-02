@@ -40,6 +40,9 @@ export const colibriAppView = () => process.env.LANGUID_COLIBRI_APPVIEW || 'did:
 /** Whether agents are offered the Colibri tools (on unless LANGUID_COLIBRI=0). */
 export const colibriEnabled = () => process.env.LANGUID_COLIBRI !== '0'
 
+/** The line an agent without its Colibri tools gets, so it can say how it joins Colibri. */
+export const COLIBRI_HINT = 'Colibri (colibri.social) is a chat app you can join. Your colibri tools appear in a chat with a colibri.social/invite/ link in it, and stay once you are in a Space.'
+
 /** The longest message Colibri takes, in UTF-8 bytes. */
 export const MAX_MESSAGE_BYTES = 2048
 

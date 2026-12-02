@@ -638,6 +638,7 @@ export class ThreadTurn {
       await this.h.prepareThread(this.thread)
       // Which tools apply can change between turns (a Discord channel starts talking in this thread).
       await this.h.prepareMcp()
+      await this.h.prepareColibri()
       this.tools = machine ? this.h.machineAgentTools(machine.policy) : this.h.agentTools(this.thread)
       await this.deliver()
       const notices = await this.h.turnNotices(this.thread)
