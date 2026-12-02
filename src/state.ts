@@ -232,6 +232,8 @@ export interface State {
   notify?: Record<string, import('./notify.ts').NotifySettings>
   /** On the service host: which account emails went to whom (src/account-email.ts), so a restart doesn't send one twice. No addresses or text. */
   accountMail?: import('./account-email.ts').AccountMailState
+  /** On the service host: each owner's live password reset link (src/password-reset.ts), by DID: the sha256 of its token and when it runs out. */
+  passwordResets?: Record<string, import('./password-reset.ts').PasswordResetEntry>
   /** Owners' own search API keys, by owner DID and provider, sealed (src/web-search.ts). Never public. */
   searchKeys?: Record<string, Partial<Record<import('./web-search.ts').SearchProviderId, import('./web-search.ts').OwnSearchKey>>>
 }

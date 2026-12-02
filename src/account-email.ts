@@ -5,7 +5,8 @@
 // separate switch on that page; these go whenever the owner has a confirmed address.
 //
 // Only these kinds exist: an invite link the admin emails someone, a code or link that confirms an
-// address, credit running low, credit used up, and the one-time alpha notice. Nothing about
+// address, credit running low, credit used up, the one-time alpha notice, and a password reset link
+// and its "password changed" note (src/password-reset.ts). Nothing about
 // approvals, tasks or Machines is ever emailed from here (Cameron, 2026-11-30).
 //
 // Every send goes through the service's MailGuard (the warm-up cap) and, for kinds an owner can get
@@ -17,7 +18,7 @@ import type { State } from './state.ts'
 import type { StateView } from './state-access.ts'
 
 /** Every kind of account email. A test pins this list. */
-export const ACCOUNT_MAIL_KINDS = ['invite', 'confirm', 'credit-low', 'credit-out', 'alpha-notice'] as const
+export const ACCOUNT_MAIL_KINDS = ['invite', 'confirm', 'credit-low', 'credit-out', 'alpha-notice', 'password-reset', 'password-changed'] as const
 export type AccountMailKind = (typeof ACCOUNT_MAIL_KINDS)[number]
 
 /** Kinds kept in the dedupe: those an owner could otherwise get twice for one event. */

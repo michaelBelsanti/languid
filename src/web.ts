@@ -623,6 +623,7 @@ const STYLE = [
   '.flow .flow-foot kbd{font:inherit;opacity:.6;margin-left:var(--s-1)}',
   '@media(max-width:40rem){.flow{grid-template-columns:1fr;margin-top:var(--s-4)}.flow .steps{display:flex;justify-content:space-between;padding:var(--s-2);border-right:0;border-bottom:var(--hairline) solid var(--hair)}.flow .steps li{flex:none;padding:0 var(--s-2);font-size:var(--t-xs)}.flow .pane{padding:var(--s-5) var(--s-4) 0}.flow .flow-foot{margin-inline:calc(-1 * var(--s-4));padding-inline:var(--s-4)}}',
   '@media(hover:none){.flow .flow-foot kbd{display:none}}',
+  '.flow.single{grid-template-columns:minmax(0,1fr);max-width:30rem}',
   // The handle field: an @ inside its left edge, and the account suggestions under it (signInForm).
   '.handle-box{position:relative;display:flex;flex:1 1 14rem;min-width:0}',
   '.handle-box .at{position:absolute;left:var(--s-3);top:50%;transform:translateY(-52%);color:var(--muted);font-size:var(--t-sm);pointer-events:none}',
@@ -2233,18 +2234,18 @@ const CREATE_STEPS = ['Create account', 'Sign in', 'Your agent']
  * A stepped card: the steps in a rail (done ones checked, the current one marked), and a pane that is
  * one form, ending in a footer bar with Back and the one filled button (Enter submits it).
  */
-function flowPage(o: { title: string; steps: string[]; current: number; body: string; action: string; submit: string; back?: string; status?: number; formAction?: string; script?: 'signin' }): Page {
+export function flowPage(o: { title: string; steps: string[]; current: number; body: string; action: string; submit: string; back?: string; status?: number; formAction?: string; script?: 'signin'; method?: 'get' | 'post'; headers?: Record<string, string> }): Page {
   const rail = o.steps
     .map((name, i) => `<li${i < o.current ? ' class="done"' : ''}${i === o.current ? ' aria-current="step"' : ''}><span class="n" aria-hidden="true">${i < o.current ? ICON_CHECK : i + 1}</span>${esc(name)}</li>`)
     .join('')
   return page(
     o.status ?? 200,
     `${o.title} · Languid`,
-    `<div class="flow"><ol class="steps" aria-label="Steps">${rail}</ol>` +
-      `<form class="pane" method="post" action="${esc(o.action)}">${o.body}` +
+    (o.steps.length ? `<div class="flow"><ol class="steps" aria-label="Steps">${rail}</ol>` : '<div class="flow single">') +
+      `<form class="pane" method="${o.method ?? 'post'}" action="${esc(o.action)}">${o.body}` +
       `<div class="flow-foot"><a href="${esc(o.back ?? '/')}">Back</a><button>${esc(o.submit)}<kbd aria-hidden="true">↵</kbd></button></div></form></div>` +
       (o.script ? `<script src="${DOCS_JS_HREF}" defer></script>` : ''),
-    { formAction: o.formAction, nav: '', path: '', footer: false, ...(o.script ? { script: o.script } : {}) },
+    { formAction: o.formAction, nav: '', path: '', footer: false, ...(o.script ? { script: o.script } : {}), ...(o.headers ? { headers: o.headers } : {}) },
   )
 }
 
@@ -2306,7 +2307,9 @@ export function landingPage(
       (attempt.note ? `<p class="note" role="status">${esc(attempt.note)}</p>` : '') +
       signInForm(attempt.handle ?? '') +
       // Open sign-in: anyone with an atproto account comes in, so a new person can make one on the way.
-      (process.env.LANGUID_OPEN_SIGNIN === '1' ? createAccountForm() : '')
+      (process.env.LANGUID_OPEN_SIGNIN === '1' ? createAccountForm() : '') +
+      // The password is typed on the account's own sign-in page; accounts on this service's server reset it here.
+      `<p class="forgot"><a href="/forgot-password">Forgot password?</a></p>`
   } else {
     form = `<p class="muted">Sign-in isn't available on this service: ${esc(signIn.reason)}.</p>`
   }
@@ -2419,6 +2422,7 @@ const LANDING_STYLE = [
   // The one other button: an outline pill under Sign in, the field's height.
   '.hero form.create{margin-top:calc(var(--s-3) - var(--s-5))}',
   '.hero form.create button{border-color:var(--line)}.hero form.create button:hover{background:var(--tint)}',
+  '.hero .forgot{margin:calc(var(--s-3) - var(--s-5)) 0 0;font-size:var(--t-sm)}.hero .forgot a{color:var(--muted)}.hero .forgot a:hover{color:var(--fg)}',
   '.hero .note{margin:var(--s-4) 0 0;padding:var(--s-1) var(--s-3);border-left:var(--stroke) solid var(--line)}',
   '.scene{margin:clamp(2rem,6vw,4rem) 0 0;color:var(--fg)}',
   '.scene svg{display:block;width:100%;height:auto}',
@@ -3160,7 +3164,7 @@ export function signupPage(code: string, domain: string, origin: string, attempt
           `<p class="muted">For your account: credit running low, and news about your account. Only you can see it.</p>`
         : '') +
       `<button>Make my account</button></form>` +
-      `<p class="muted">3–20 characters: a–z, 0–9 and inner hyphens. Password at least 10 characters; there's no email reset yet, so save it.</p>` +
+      `<p class="muted">3–20 characters: a–z, 0–9 and inner hyphens. Password at least 10 characters. With an email, you can reset a forgotten password.</p>` +
       `</section>`,
     { formAction: toPds(origin), path: '/signup' },
   )

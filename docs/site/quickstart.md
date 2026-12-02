@@ -18,6 +18,12 @@ A new account starts with $5 of [credit](models.md#pay-with-languid-credit) for 
 
 If you have an invite link, open it to make a new account on languid.ai with a handle and password instead.
 
+### Reset a forgotten password
+
+For an account made on Languid (a handle ending in `.languid.ai`), choose **Forgot password?** under the sign-in box and type your handle or email. Languid emails a link to the email you confirmed in [Notifications](/settings/notifications); the link works for 30 minutes, once. Without a confirmed email, no link arrives, so add one while you can still sign in. Changing the password signs out every browser signed in to Languid.
+
+For an account on Bluesky or another host, reset the password with that host.
+
 ## 2. Make your first agent
 
 Once you're signed in, two short steps make your first agent. Press Enter on each to take the defaults.

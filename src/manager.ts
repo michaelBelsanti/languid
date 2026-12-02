@@ -35,6 +35,25 @@ function adminPassword(): string {
 
 const adminAuth = () => ({ authorization: 'Basic ' + Buffer.from('admin:' + adminPassword()).toString('base64') })
 
+/** Whether the account is on this PDS (it has the account, deactivated or not), asked with the admin password. */
+export async function accountOnPds(pds: string, did: string): Promise<boolean> {
+  const res = await fetch(new URL(`/xrpc/com.atproto.admin.getAccountInfo?${new URLSearchParams({ did })}`, pds), { headers: adminAuth(), signal: AbortSignal.timeout(10_000) })
+  if (res.ok) return (await res.json())?.did === did
+  if (res.status === 400 || res.status === 404) return false
+  throw new XrpcError('com.atproto.admin.getAccountInfo', res.status)
+}
+
+/** Set an account's password on this PDS with the admin password. The PDS also ends the account's password sign-ins (refresh tokens). */
+export async function setAccountPassword(pds: string, did: string, password: string): Promise<void> {
+  const res = await fetch(new URL('/xrpc/com.atproto.admin.updateAccountPassword', pds), {
+    method: 'POST',
+    headers: { ...adminAuth(), 'content-type': 'application/json' },
+    body: JSON.stringify({ did, password }),
+    signal: AbortSignal.timeout(15_000),
+  })
+  if (!res.ok) throw new XrpcError('com.atproto.admin.updateAccountPassword', res.status)
+}
+
 /** The PDS's handle suffix, the first one it offers: ".test" on the dev PDS, ".languid.ai" hosted. */
 export async function handleDomain(pds: string): Promise<string> {
   const d = await xrpc(pds, 'com.atproto.server.describeServer')

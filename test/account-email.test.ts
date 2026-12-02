@@ -32,7 +32,7 @@ function baseState(): State {
 }
 
 test('only account kinds exist: nothing for approvals, tasks or Machines', () => {
-  assert.deepEqual([...ACCOUNT_MAIL_KINDS], ['invite', 'confirm', 'credit-low', 'credit-out', 'alpha-notice'])
+  assert.deepEqual([...ACCOUNT_MAIL_KINDS], ['invite', 'confirm', 'credit-low', 'credit-out', 'alpha-notice', 'password-reset', 'password-changed'])
   for (const k of ACCOUNT_MAIL_KINDS) assert.doesNotMatch(k, /approv|task|machine|finish|wait/i)
   // No other code path emails owners: the notification channel is the agents' own notify tool.
   const src = fs.readFileSync(new URL('../src/account-email.ts', import.meta.url), 'utf8')

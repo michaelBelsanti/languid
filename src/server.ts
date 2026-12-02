@@ -26,7 +26,7 @@ import { getSupportedThinkingLevels, type AssistantMessage, type Model, type Mod
 import { DEFAULT_REASONING, Harness, type MachineRun } from './harness.ts'
 import { IDLE_LIMITS, idleCompactionDue, idleSettings } from './compaction.ts'
 import { APP_PASSWORD_NAME_HELP, APP_PASSWORD_NSIDS, APP_PASSWORD_OPERATIONS, appPasswordName, manageAppPasswords, type AppPasswordOperation } from './app-passwords.ts'
-import { adoptOpsAgent, agentSession, checkHandle, createAccount, createAgent, createLinkedAgent, createSelfAgent, DELETE_GRACE_DAYS, deactivateAgent, deleteAccount, ensureBotLabel, handleDomain, installationAuthority, isOpsAgent, knownAccounts, moveHandle, normalizeAgentName, OPS_AGENT, OPS_AGENT_KEPT, opsAuthority, purgeDeletedAgents, resolveHandle, selfAgentName, setSelfAgentSessions } from './manager.ts'
+import { accountOnPds, adoptOpsAgent, agentSession, checkHandle, createAccount, createAgent, createLinkedAgent, createSelfAgent, DELETE_GRACE_DAYS, deactivateAgent, deleteAccount, ensureBotLabel, handleDomain, installationAuthority, isOpsAgent, knownAccounts, moveHandle, normalizeAgentName, OPS_AGENT, OPS_AGENT_KEPT, opsAuthority, purgeDeletedAgents, resolveHandle, selfAgentName, setAccountPassword, setSelfAgentSessions } from './manager.ts'
 import { casePage, evalsPage, type EvalRunRow } from './eval-page.ts'
 import type { ToolStreamEvent } from './tool-stream.ts'
 import type { Actor } from './atproto/space.ts'
@@ -177,6 +177,7 @@ import { threadsPath, type InviteCard } from './groups-page.ts'
 import { feedbackRoutes } from './routes/feedback.ts'
 import { notificationsRoutes } from './routes/notifications.ts'
 import { notifyRoutes } from './routes/notify.ts'
+import { passwordResetRoutes } from './routes/password-reset.ts'
 import { billingRoutes } from './routes/billing.ts'
 import { discordRoutes } from './routes/discord.ts'
 import { telegramRoutes } from './routes/telegram.ts'
@@ -6277,8 +6278,9 @@ export function createService(opts: ServeOptions) {
         displayNames: Object.fromEntries(names.map((n) => [n, displayNameOf(state.agents[n])])),
       }))
     }
-    const cancelled = req.method === 'GET' && new URL(req.url ?? '/', 'http://x').searchParams.get('signin') === 'cancelled'
-    writePage(req, res, landingPage(signIn, cancelled ? { note: 'Sign-in cancelled.' } : {}))
+    const landingQuery = req.method === 'GET' ? new URL(req.url ?? '/', 'http://x').searchParams : undefined
+    const note = landingQuery?.get('signin') === 'cancelled' ? 'Sign-in cancelled.' : landingQuery?.get('reset') === 'done' ? 'Password changed. Sign in with your new password.' : undefined
+    writePage(req, res, landingPage(signIn, note ? { note } : {}))
   }
 
   /** Messages the chat page shows of a thread, at most. */
@@ -10321,6 +10323,14 @@ export function createService(opts: ServeOptions) {
     ...telegramRoutes(pageCtx, telegram),
     ...notifyRoutes(pageCtx, { pendingNotices, discord, telegram, channelDeps, serviceOrigin, agentsOf, accountMail: accountMailDeps }),
     ...notificationsRoutes(pageCtx, { opsMessages }),
+    ...passwordResetRoutes(pageCtx, {
+      accountMail: accountMailDeps,
+      serviceOrigin,
+      handleDomain: () => handleDomain(reads.view().pds),
+      onPds: (did) => accountOnPds(reads.view().pds, did),
+      resolveHandle: (handle) => resolveHandle(reads.view().pds, handle),
+      setPassword: (did, password) => setAccountPassword(reads.view().pds, did, password),
+    }),
     ...inboxRoutes(pageCtx, { store, answerApproval, ownerApprovals, invites: ownerInvites }),
     ...groupRoutes(pageCtx, { groups, agentsOf: groupAgentsOf, store: (agent) => store(agent, null) }),
     ...usageRoutes(pageCtx, {
@@ -10964,7 +10974,7 @@ export function createService(opts: ServeOptions) {
       if (e instanceof XrpcHttpError) {
         return send(e.status, { error: e.error, message: e.message })
       }
-      log(`unhandled ${req.method} ${req.url}: ${e?.stack ?? e}`)
+      log(`unhandled ${req.method} ${(req.url ?? '').replace(/([?&]t=)[^&]*/g, '$1…')}: ${e?.stack ?? e}`)
       const wantsHtml = !(req.url ?? '').startsWith('/xrpc/') && req.url !== '/stripe/webhook' && (req.headers.accept ?? '').includes('text/html')
       if (wantsHtml) {
         return writePage(req, res, simplePage(500, 'Something broke', '<p>Something broke on the service. Try again shortly.</p>'))

@@ -19,7 +19,7 @@ The installer brings Node and Git Bash if your PC lacks them.
 2. Pick a handle and a password, then choose **Make my account**.
 3. Sign in with the same password.
 
-The link works once. Save the password somewhere safe; there's no email reset yet. If the page says **Invite used up**, ask for a new link.
+The link works once. Save the password somewhere safe. To reset it by email later, add an email in Notifications. If the page says **Invite used up**, ask for a new link.
 
 ## 2. Install the CLI
 

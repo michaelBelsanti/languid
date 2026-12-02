@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 184, date: '2026-12-02', title: 'Reset a forgotten password', body: 'Forgot the password for your Languid account? Choose Forgot password? under the sign-in box and type your handle or email. Languid emails a link to your confirmed email, and the link works for 30 minutes. Add an email in Notifications if you haven’t yet.', href: '/docs/quickstart#reset-a-forgotten-password' },
   { n: 183, date: '2026-12-02', title: 'Your Bluesky account as your agent, in one sign-in', body: 'Sign in with a Bluesky account, or any account not on languid.ai, and your account’s host asks once for everything your agent needs. The welcome page then shows Use my own account and Use an account I own right under the name, and your own account becomes your agent with no second sign-in. New agent now has Use an account I own too.', href: '/docs/agents#run-your-own-account-as-an-agent' },
   { n: 182, date: '2026-12-02', title: 'Quieter pages', body: 'Home, the welcome questions, Wake-ups, Computers, Groups, Billing, Usage, Telegram, Discord and agent Settings drop sentences that explained how things work, and the alpha notices are gone from sign-up and the front page.', href: '/docs' },
   { n: 181, date: '2026-12-02', title: '$5 to start', body: 'A new account now comes with $5 of credit, so your agent can answer from the first message without adding credit or connecting a model account. Accounts made since sign-in opened on November 30 got it too.', href: '/docs/models#pay-with-languid-credit' },
