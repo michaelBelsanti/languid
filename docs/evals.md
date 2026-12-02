@@ -114,9 +114,9 @@ These act as the installation owner, so on a hosted service they run there (`jus
 
 `eval run` writes a run record, then runs every trial of every case, many at once. A trial mostly waits on its model, so `--concurrency auto` (the default) starts at 4 trials and adds one each time a trial finishes cleanly, up to what the machine can take (half its memory at 256 MB a trial, four per core, at most 64). A model call that's rate-limited halves it. `--concurrency n` fixes the number. Each trial:
 
-1. **Copies the agent** into a scratch space, `<agent>.eval.<run>-<trial>-<case hash>`, with its config, blocks, tool definitions and wake-ups. No account or DID is made. Conversations, eval records and computers aren't copied, so the trial starts with no history, can't read the case it's tested on, and can't reach a real computer.
+1. **Copies the agent** into a scratch space, `<agent>.eval.<run>-<trial>-<case hash>`, with its config, blocks, tool definitions and routines. No account or DID is made. Conversations, eval records and computers aren't copied, so the trial starts with no history, can't read the case it's tested on, and can't reach a real computer.
 2. **Seeds** the case's starting records. `--model` switches the copy's model and leaves the agent's own alone.
-3. **Runs each step.** A step either sends chat `turns` or runs a real wake-up (`machine: { rkey | name, thread?, afterMessage?, record?, job?, prompt? }`) in the turn loop every run uses, with the wake-up's narrowed policy and tools, and wakeup input. Tools that need approval are denied in both, as an owner who said no. A step that goes past `limits.seconds` or `limits.toolCalls` is stopped, and the trial ends as `timeout`.
+3. **Runs each step.** A step either sends chat `turns` or runs a real routine (`machine: { rkey | name, thread?, afterMessage?, record?, job?, prompt? }`) in the turn loop every run uses, with the routine's narrowed policy and tools, and wakeup input. Tools that need approval are denied in both, as an owner who said no. A step that goes past `limits.seconds` or `limits.toolCalls` is stopped, and the trial ends as `timeout`.
 4. **Grades the checks**, writes a result with the transcript, and deletes the scratch space. The run and its results are written by whoever started it, in their own repo: you, or the agent. Completed runs also record a top-level `verdict` (`pass`/`fail` for baseline runs, `candidate-pass`/`candidate-fail` when testing `changes` or another model).
 
 When every trial is done, the run gets its summary:
@@ -138,7 +138,7 @@ The agent has the same tools you do, through methods it calls from its scripts (
 | `ai.languid.eval.putCase` | Writes a case in the agent's own repo, checked against the lexicon |
 | `ai.languid.eval.deleteCase` | Deletes one of the agent's own cases (never the owner's or held-out ones) |
 | `ai.languid.eval.listRuns` | Lists recent runs (owner and agent), newest first, with summaries and tested changes |
-| `ai.languid.eval.startRun` | Starts a run on itself in the background and returns the run's URI (or waits up to 120s with `wait: true`). `changes` tries a different system prompt, reasoning level, blocks (edit or create) or wake-up settings on the copies only, and `model` tries another model. `gate: true` runs the gate. |
+| `ai.languid.eval.startRun` | Starts a run on itself in the background and returns the run's URI (or waits up to 120s with `wait: true`). `changes` tries a different system prompt, reasoning level, blocks (edit or create) or routine settings on the copies only, and `model` tries another model. `gate: true` runs the gate. |
 | `ai.languid.eval.getRun` | Reads a run's summary and visible trial results, including clipped transcripts for failed trials by default (or all trials with `includeTranscript: true`). Never returns held-out results. |
 | `ai.languid.eval.proposeChange` | Proposes applying the exact verified changes recorded on a completed eval run (also exposed as the `eval_propose` tool). Always asks the owner with service-verified proof and diff previews. |
 
@@ -149,7 +149,7 @@ Self-runs spend the owner's model credit. Each agent has a daily trial budget on
 ### The improvement loop
 
 1. The agent spots a weakness, or you mark one with 👎, and a case gets written.
-2. A failing baseline run (`verdict: "fail"`) can be fixed by asking the agent directly, or by a wake-up you set up that starts when a standards run finishes. It calls `getRun` and `getCase` to inspect the failing checks and clipped transcripts, and works out a change to its system prompt, blocks or wake-ups.
+2. A failing baseline run (`verdict: "fail"`) can be fixed by asking the agent directly, or by a routine you set up that starts when a standards run finishes. It calls `getRun` and `getCase` to inspect the failing checks and clipped transcripts, and works out a change to its system prompt, blocks or routines.
 3. It runs the failing cases with `changes` (and `wait: true`) on scratch copies, then runs the gate (`gate: true`) with the same `changes` (or `model`).
 4. When the gate passes, it calls `eval_propose` (`ai.languid.eval.proposeChange`) with that run's URI and a short summary. You see a **Proposed change** card in chat or your **Inbox** with the service-verified gate and holdout counts, a link to inspect the run, and the exact diff. Clicking **Apply change** applies the exact changes recorded on that run.
 
@@ -198,4 +198,4 @@ This runs `scripts/eval.ts` within one standing agent, `evals`, which is made th
 - **Letta Evals**: a check reads one thing (a block, a tool call, the reply) and grades it; a non-zero exit when the suite fails.
 - **Harbor**: self-contained tasks pinned by content; a failed step stops the run; missing results count as failures.
 - **Inspect**: unscored is distinct from zero; repeated trials with reducers.
-- **Wake-ups**: every exchange is a run you can grade; per-criterion graders with reasons; near-miss cases; holdout cases; and weighted scores can't outweigh a failed gate.
+- **Routines**: every exchange is a run you can grade; per-criterion graders with reasons; near-miss cases; holdout cases; and weighted scores can't outweigh a failed gate.

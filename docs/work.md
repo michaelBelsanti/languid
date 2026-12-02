@@ -18,24 +18,24 @@ Over the thread's messages since its latest summary, skipping failed replies:
 | `approved` | a reply with a call the owner said yes or no to, not yet run | run or decline the call |
 | `calls` | a reply with calls that have no result and no ask (or an expired one) | run them, or close them as interrupted |
 | `parked` | a reply with calls waiting on the owner's answer | nothing until the owner answers |
-| `wakeup` | none, or a finished reply, and a wakeup no reply names | a wake-up or schedule run |
+| `wakeup` | none, or a finished reply, and a wakeup no reply names | a routine or schedule run |
 
 Each verdict carries its `head`, the newest record it rests on. A newer record means it must be
-worked out again. Wake-up and schedule runs have latency `soon`; everything else is `now`.
+worked out again. Routine and schedule runs have latency `soon`; everything else is `now`.
 
 ## Who resumes a thread
 
 `threadDriver()` in `src/server.ts` is the one answer, everywhere a run starts, is noted for pick-up or
 is resumed after a restart. It goes by what the records say is unfinished, not by the kind of thread:
-a wakeup whose run hasn't finished is the wake-up's (the wakeup tick resumes it), an undelivered task
+a wakeup whose run hasn't finished is the routine's (the wakeup tick resumes it), an undelivered task
 is the task driver's, a subagent's thread is its task's, and everything else is the owner's chat
-(its chat intent resumes it). A wake-up thread whose run has finished is the owner's to chat in.
+(its chat intent resumes it). A routine thread whose run has finished is the owner's to chat in.
 
 ## One step
 
 `advance()` in `src/step.ts` takes a thread's compiled context and makes at most one model call. It
 returns the reply to write and what comes next (`done`, `continue` when the reply called tools, or
-`deferred` when the lane answers later). It writes nothing and waits on nothing. Every run on the service steps through it: chat turns and task threads (`ThreadTurn` in `src/harness.ts`, latency `now`), wake-up runs and old schedule wakeups (latency `soon`). Chat passes an `onEvent` callback so text and thinking deltas stream to the page; a failed call comes back as a `StepError` carrying the failed reply, which chat records.
+`deferred` when the lane answers later). It writes nothing and waits on nothing. Every run on the service steps through it: chat turns and task threads (`ThreadTurn` in `src/harness.ts`, latency `now`), routine runs and old schedule wakeups (latency `soon`). Chat passes an `onEvent` callback so text and thinking deltas stream to the page; a failed call comes back as a `StepError` carrying the failed reply, which chat records.
 
 ## Lanes
 
@@ -54,7 +54,7 @@ Tool calls stay at-most-once.
 
 `src/remote-steps.ts` lets the service hand a step's model call to a worker on Modal instead of making
 it in its own process. Every agent step goes: chat turns, task threads and subagents (latency `now`),
-Wake-up runs and schedule wakeups (`soon`), and compaction and thread titles. The inference API and
+Routine runs and schedule wakeups (`soon`), and compaction and thread titles. The inference API and
 judge calls in evals stay in-process. Everything around the call stays on the service: it compiles the
 transcript, resolves the provider's auth for that one request (an owner's key or ChatGPT sign-in
 leaves only as that request's credentials), runs every wrapper of the call (metering, strict tools)

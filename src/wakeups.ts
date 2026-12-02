@@ -58,7 +58,7 @@ export interface WakeupListing {
 }
 
 /**
- * Where a harness finds the records recordWritten wake-ups watch. The service sets it (the agent's own
+ * Where a harness finds the records recordWritten routines watch. The service sets it (the agent's own
  * space, plus the ops space and shared feedback for the maintainer's agents); without it, only the
  * agent's own space is watched.
  */
@@ -70,7 +70,7 @@ export interface RecordWatch {
 const watchedCollections = (machines: SpaceRecord<Machine>[]) =>
   [...new Set(machines.filter((m) => m.value.enabled === true && m.value.trigger?.type === 'recordWritten').map((m) => (m.value.trigger as { collection: string }).collection))]
 
-/** Read what recordWritten wake-ups watch. Best effort: a collection that can't be read is left out. */
+/** Read what recordWritten routines watch. Best effort: a collection that can't be read is left out. */
 async function watchInputs(h: Harness, machines: SpaceRecord<Machine>[]): Promise<Map<string, WatchedRecord[]>> {
   const w = h as unknown as RecordWatch
   const out = new Map<string, WatchedRecord[]>()
@@ -178,7 +178,7 @@ function merged(h: Harness, l: WakeupListing) {
 }
 
 /**
- * One wake-up run, now, for a request to its link (src/webhooks.ts): a wakeup under `key` with a thread
+ * One routine run, now, for a request to its link (src/webhooks.ts): a wakeup under `key` with a thread
  * of its own, written in one transaction as the sweep writes them. False when `key` already exists
  * (the same delivery again). The sweep starts it like any other.
  */

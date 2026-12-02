@@ -38,7 +38,7 @@ test('every entry links to a docs section that exists, or a page in the app', ()
       continue
     }
     const [path, id] = e.href.split('#')
-    // A page that moved (Machines became Wake-ups): the old link redirects to the new page; its old headings are gone.
+    // A page that moved (Machines became Routines): the old link redirects to the new page; its old headings are gone.
     const moved = docRedirect(path)
     if (moved) {
       assert.ok(docAt(moved), `${e.title}: ${path} redirects to ${moved}, which isn't a page`)

@@ -39,11 +39,11 @@ Your agent runs on Inkling 2 Small, paid from your Languid [credit](models.md#pa
 
 Type in the box on [Home](/), or start a new thread. Your agent answers in the browser, on a computer or a phone.
 
-Everything else works in the browser too: your agent's [memory](agents.md#memory-blocks), [wake-ups](wakeups.md) that run on a schedule, and the approvals in your [Inbox](/inbox).
+Everything else works in the browser too: your agent's [memory](agents.md#memory-blocks), [routines](routines.md) that run on a schedule, and the approvals in your [Inbox](/inbox).
 
 Next:
 
-- [Agents](agents.md): threads, tasks and wake-ups
+- [Agents](agents.md): threads, tasks and routines
 - [Models](models.md): pick a model or [add credit](/settings/credits)
 - [Discord](discord.md) or [Telegram](telegram.md): talk to your agent there
 

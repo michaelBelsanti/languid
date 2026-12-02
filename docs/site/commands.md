@@ -67,17 +67,17 @@ See [Make an agent](agents.md#make-an-agent), [Models](models.md) and [App passw
 
 ## Schedule prompts and job reviews
 
-These commands make [wake-ups](wakeups.md) that can't run commands or use tools: your agent reads the prompt and answers. Change or remove them on the agent's [Wake-ups](/agent/wakeups) page too.
+These commands make [routines](routines.md) that can't run commands or use tools: your agent reads the prompt and answers. Change or remove them on the agent's [Routines](/agent/routines) page too.
 
 | command | what it does |
 |---|---|
-| `languid wakeups add <agent> --at <time> <prompt>` | Run a prompt once at `<time>`, a date and time such as `2026-12-01T09:00:00Z`. `--every <seconds>` repeats it |
-| `languid wakeups list <agent>` | The agent's schedules, wake-ups and their runs, as JSON |
-| `languid wakeups disable <agent> <id>` | Stop a schedule from running. `enable` turns it back on |
-| `languid wakeups delete <agent> <id>` | Delete a schedule |
-| `languid wakeups jobs <agent> on` | Have your agent look over each finished background job and tell you what needs you. `off` stops it |
+| `languid routines add <agent> --at <time> <prompt>` | Run a prompt once at `<time>`, a date and time such as `2026-12-01T09:00:00Z`. `--every <seconds>` repeats it |
+| `languid routines list <agent>` | The agent's schedules, routines and their runs, as JSON |
+| `languid routines disable <agent> <id>` | Stop a schedule from running. `enable` turns it back on |
+| `languid routines delete <agent> <id>` | Delete a schedule |
+| `languid routines jobs <agent> on` | Have your agent look over each finished background job and tell you what needs you. `off` stops it |
 
-A schedule's `<id>` is its `rkey` in `languid wakeups list`.
+A schedule's `<id>` is its `rkey` in `languid routines list`.
 
 ## Set what runs without asking
 

@@ -55,13 +55,13 @@ export interface HomeView {
   mcpUrl: string
   computers: { name: string; online: boolean }[]
   tools: { mcp: boolean; discord: boolean; telegram: boolean; models: string[] }
-  /** Whether any agent has a job its owner gave it (a wake-up other than memory after conversations, which every first agent gets). */
+  /** Whether any agent has a job its owner gave it (a routine other than memory after conversations, which every first agent gets). */
   ownJob: boolean
-  /** How many decisions wait on the owner: approvals from every agent and wake-up. */
+  /** How many decisions wait on the owner: approvals from every agent and routine. */
   waiting: number
   /** "Evening, Cameron". */
   greeting: string
-  /** Three, one of them a wake-up (src/home-suggest.ts). */
+  /** Three, one of them a routine (src/home-suggest.ts). */
   suggestions: Suggestion[]
   /** The agent's model, as the line under the box names it. */
   model?: string
@@ -213,7 +213,7 @@ function toolsStep(v: HomeView, open: boolean, done: boolean): string {
 }
 
 function jobStep(agent: string, label: string, open: boolean, done: boolean): string {
-  const b = `${agentBase(agent)}/wakeups`
+  const b = `${agentBase(agent)}/routines`
   const brief = machineHref(agent, { name: 'Morning brief', goal: 'Write me a short brief for the day ahead: what I asked you to keep track of, what’s due, and anything waiting on me. Keep it to a few lines.', every: 'day', hour: 8 })
   const week = machineHref(agent, { name: 'Weekly review', goal: 'Look back at my week with me: what moved, what’s stuck, and the one next step that matters most.', every: 'week', hour: 17, weekday: 5 })
   return (
@@ -233,10 +233,10 @@ const UP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-wi
 /** The shell with its head up: something needs you. */
 const ASKING = '<svg class="shell" viewBox="8 19 50 37" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 44a5 5 0 1 1 5-5 10 10 0 1 1-10-10 15 15 0 0 1 15 15"/><path d="M26 54H44Q53 54 53 45C53 39 50 35 49 30M53 45C53 39 56 35 57 31"/></svg>'
 
-/** Where a wake-up suggestion opens: the agent's Wake-ups page with New wake-up filled in. */
+/** Where a routine suggestion opens: the agent's Routines page with New routine filled in. */
 export function machineHref(agent: string, m: NonNullable<Suggestion['machine']>): string {
   const q = new URLSearchParams({ start: 'suggested', name: m.name, goal: m.goal, every: m.every, ...(m.hour !== undefined ? { hour: String(m.hour) } : {}), ...(m.weekday !== undefined ? { weekday: String(m.weekday) } : {}) })
-  return `${agentBase(agent)}/wakeups?${q}#new`
+  return `${agentBase(agent)}/routines?${q}#new`
 }
 
 /** Home's main column, about `agent` (the one the sidebar shows), called `name`. `draft` fills the box (a suggestion's link). */

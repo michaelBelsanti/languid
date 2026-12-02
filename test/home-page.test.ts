@@ -39,15 +39,15 @@ test('Home greets the owner by the time of day, over one big box for the agent t
   assert.match(homeMain(view(), { ...opts, draft: 'Draft the <post>' }), /autofocus>Draft the &#60;post&#62;<\/textarea>/)
 })
 
-test('three suggestions, one a wake-up that opens New wake-up filled in, the others fill the box', () => {
+test('three suggestions, one a routine that opens New routine filled in, the others fill the box', () => {
   const html = homeMain(view(), opts)
   const rows = [...html.matchAll(/<li><a href="([^"]+)"[^>]*>/g)].map((m) => m[1])
   assert.equal(rows.length, 3)
   assert.match(rows[0], /^\/\?draft=Pick\+up/)
   assert.match(html, /data-draft="Pick up “Billing page screenshot”"/)
-  assert.match(rows[1], /^\/agents\/scout\/wakeups\?start=suggested&#38;name=Overnight\+report&#38;goal=[^"]+&#38;every=day&#38;hour=8#new$/)
-  assert.match(html, /Set up as a wake-up<\/small>/)
-  assert.equal(machineHref('scout', { name: 'Digest', goal: 'Sum up.', every: 'week', hour: 9, weekday: 1 }), '/agents/scout/wakeups?start=suggested&name=Digest&goal=Sum+up.&every=week&hour=9&weekday=1#new')
+  assert.match(rows[1], /^\/agents\/scout\/routines\?start=suggested&#38;name=Overnight\+report&#38;goal=[^"]+&#38;every=day&#38;hour=8#new$/)
+  assert.match(html, /Set up as a routine<\/small>/)
+  assert.equal(machineHref('scout', { name: 'Digest', goal: 'Sum up.', every: 'week', hour: 9, weekday: 1 }), '/agents/scout/routines?start=suggested&name=Digest&goal=Sum+up.&every=week&hour=9&weekday=1#new')
 })
 
 test('the time of day and the name come from the owner', () => {
@@ -92,7 +92,7 @@ test('suggestions: the model writes three with one Machine; static ones fill in;
   const got = parseSuggestions(raw)!
   assert.equal(got.length, 3)
   assert.deepEqual(got[1].machine, { name: 'Weekly digest', goal: 'Sum up what changed last week.', every: 'week', hour: 9, weekday: 1 })
-  assert.equal(got[1].sub, 'Set up as a wake-up')
+  assert.equal(got[1].sub, 'Set up as a routine')
   assert.equal(parseSuggestions('no json here'), undefined)
   assert.equal(parseSuggestions('[{"text": 3}]'), undefined)
   const fallback = staticSuggestions({ name: 'Scout' })

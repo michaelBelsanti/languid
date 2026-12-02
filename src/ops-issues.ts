@@ -2,7 +2,7 @@
 // (ai.languid.ops.issue) per problem in the private ops space (src/ops.ts), with strong refs to the
 // feedback and ops events it came from, how serious it is, which part of Languid it belongs to, and
 // the issue it duplicates. Only the maintainer's agents write them, through the ops_issue tool; the
-// first writer is the Triage Machine on ops.languid.ai (docs/wakeups.md).
+// first writer is the Triage Machine on ops.languid.ai (docs/routines.md).
 
 import type { SpaceRepo } from './atproto/space.ts'
 import { tid } from './atproto/tid.ts'

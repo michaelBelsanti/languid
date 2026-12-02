@@ -83,7 +83,7 @@ function proposalBody(p: ChangeProposalArgs, base: string): CardNode[] {
     if (m.permissions !== undefined) parts.push(`Permissions: ${m.permissions === null ? 'none' : JSON.stringify(m.permissions.rules)}`)
     previews.push(
       h('details', { class: 'cc-diff' },
-        h('summary', {}, `Wake-up ${m.rkey}`),
+        h('summary', {}, `Routine ${m.rkey}`),
         h('pre', {}, parts.join('\n\n') || '(no changes)'),
       ),
     )

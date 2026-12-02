@@ -1,5 +1,5 @@
-// Wake-ups (docs/wakeups.md), once called Machines: a time or an event plus a message, on one agent.
-// A wake-up is a record (ai.languid.machine) with a goal (its message), a trigger, a model,
+// Routines (docs/routines.md), once called Machines: a time or an event plus a message, on one agent.
+// A routine is a record (ai.languid.machine) with a goal (its message), a trigger, a model,
 // permissions and a daily cap. Firing it
 // materializes an ai.languid.run.wakeup (kind "machine", src/wakeups.ts) with a thread of its own;
 // the run is a conversation like any other, in the one turn loop every run uses (ThreadTurn in
@@ -84,8 +84,8 @@ export function mayOf(m: Pick<Machine, 'permissions'>) {
 }
 
 /**
- * The policy a wake-up's run works under: its rules within the agent's policy, so it can never do more
- * than the agent. A wake-up made before inheritance went away may keep its former parents' rules as
+ * The policy a routine's run works under: its rules within the agent's policy, so it can never do more
+ * than the agent. A routine made before inheritance went away may keep its former parents' rules as
  * `within` (root first), each narrowing too. No permissions: no tools.
  */
 export function machinePolicy(agent: Policy, m: Pick<Machine, 'permissions'> | undefined): Policy {
@@ -94,15 +94,15 @@ export function machinePolicy(agent: Policy, m: Pick<Machine, 'permissions'> | u
   return narrow(p, (m?.permissions?.rules ?? []) as PolicyRule[])
 }
 
-/** What a wake-up made without permissions may do: whatever the agent may (runs still never get computers, Discord or tasks). */
+/** What a routine made without permissions may do: whatever the agent may (runs still never get computers, Discord or tasks). */
 export const AGENT_OWN: NonNullable<Machine['permissions']> = { rules: [{ method: '*', effect: 'allow' }] }
 
-/** The names the memory-after-conversations wake-up has had. */
+/** The names the memory-after-conversations routine has had. */
 const MEMORY_NAMES = new Set(['Memory', 'Memory keeper'])
-/** The agent's memory after conversations (MEMORY_MACHINE, or the older Memory keeper): a setting, not a listed wake-up. */
+/** The agent's memory after conversations (MEMORY_MACHINE, or the older Memory keeper): a setting, not a listed routine. */
 export const isMemoryMachine = (m: Pick<Machine, 'name' | 'trigger'>) => MEMORY_NAMES.has(m.name) && m.trigger?.type === 'threadSettled'
 /**
- * Whether the Wake-ups page and the agent's prompt list it: not memory after conversations nor job review
+ * Whether the Routines page and the agent's prompt list it: not memory after conversations nor job review
  * (each a switch on the agent's Settings page), nor an old template (no trigger).
  */
 export const listedWakeup = (m: Pick<Machine, 'name' | 'trigger'>) => !!m.trigger && !isMemoryMachine(m) && !(m.trigger.type === 'jobEnd' && m.name === 'Job review')
@@ -264,7 +264,7 @@ export function suggestedMachine(s: { name: string; goal: string; every: string;
     }
   }
   return {
-    name: s.name.trim().slice(0, 200) || 'New wake-up',
+    name: s.name.trim().slice(0, 200) || 'New routine',
     goal: s.goal.trim().slice(0, 20_000),
     trigger: { type: 'schedule', startsAt, intervalSeconds: every === 'hour' ? 3600 : every === 'week' ? 604_800 : 86_400 } as MachineTrigger,
     dailyRuns: DEFAULT_DAILY_RUNS,
@@ -305,7 +305,7 @@ const MAINTAINER_RULES =
 const MAINTAINER_PERMISSIONS = { rules: [...READ_RECORDS.map((method) => ({ method, effect: 'allow' as const })), { method: OPS_ISSUE_METHOD, effect: 'allow' as const }, { method: NOTIFY, effect: 'allow' as const }] }
 
 /**
- * The ops agent's wake-ups (ensureMaintainerMachines in src/server.ts), each with the maintainer's rules
+ * The ops agent's routines (ensureMaintainerMachines in src/server.ts), each with the maintainer's rules
  * first: Triage, on each new piece of shared feedback, made off, and Error triage, on in-a-burst errors
  * in the ops log, batched (one run per burst, 10 quiet minutes) and made on (Cameron, 2026-11-26).
  */
@@ -396,9 +396,9 @@ export function validateMachine(input: any, owner: string, existing?: Machine): 
     base.goal = goal
   }
   if (!existing || has('trigger')) base.trigger = validateTrigger(input?.trigger)
-  // Inheritance is gone (docs/wakeups.md): null clears what an old record had; anything else is refused.
+  // Inheritance is gone (docs/routines.md): null clears what an old record had; anything else is refused.
   if (has('extends')) {
-    if (input.extends !== null) throw new Error('extends is no longer supported: give the wake-up its whole goal and permissions')
+    if (input.extends !== null) throw new Error('extends is no longer supported: give the routine its whole goal and permissions')
     delete base.extends
   }
   if (has('model')) {
@@ -578,21 +578,21 @@ export function machineEdits(edits: any): Record<string, unknown> {
 }
 
 /**
- * The wake-ups part of the system prompt, for an agent whose policy lets it set up wake-ups (with or
- * without asking): what it has already, and when to suggest one. Not for wake-up runs. Memory after
- * conversations and old templates aren't listed: the owner doesn't see them as wake-ups either.
+ * The routines part of the system prompt, for an agent whose policy lets it set up routines (with or
+ * without asking): what it has already, and when to suggest one. Not for routine runs. Memory after
+ * conversations and old templates aren't listed: the owner doesn't see them as routines either.
  */
 export function machinesContext(policy: Policy, machines: Pick<Machine, 'name' | 'trigger' | 'enabled'>[]): string | undefined {
-  if (decide(policy, { method: 'ai.languid.wakeups.create', repo: 'self', collection: NSID.machine, write: true }).effect === 'deny') return undefined
+  if (decide(policy, { method: 'ai.languid.routines.create', repo: 'self', collection: NSID.machine, write: true }).effect === 'deny') return undefined
   const shown = machines.filter((m) => listedWakeup(m))
   const lines = [
-    '<wakeups>',
-    'A wake-up is a time or an event plus a message: when it fires, the message arrives in a thread of its own and you work on it as in any conversation. Your wake-ups now:',
+    '<routines>',
+    'A routine is a time or an event plus a message: when it fires, the message arrives in a thread of its own and you work on it as in any conversation. Your routines now:',
     ...(shown.length ? shown.map((m) => `- "${m.name.replace(/\s+/g, ' ').slice(0, 200)}": runs ${triggerWords(m.trigger)}${m.enabled ? '' : ' (off)'}`) : ['- none yet']),
-    'Suggest a wake-up by calling ai.languid.wakeups.create from the xrpc tool (name, goal: the message you get, trigger: { type: "schedule", startsAt, intervalSeconds? }, { type: "recordWritten", collection } or { type: "webhook" } for a link another service calls, which your owner copies from the wake-up\'s page). Your owner sees it as a suggestion card in this thread and sets it up, edits it, or says not now; the call returns once they decide.',
+    'Suggest a routine by calling ai.languid.routines.create from the xrpc tool (name, goal: the message you get, trigger: { type: "schedule", startsAt, intervalSeconds? }, { type: "recordWritten", collection } or { type: "webhook" } for a link another service calls, which your owner copies from the routine\'s page). Your owner sees it as a suggestion card in this thread and sets it up, edits it, or says not now; the call returns once they decide.',
     'Suggest one when your owner asks for the same kind of work again, says "every", "each morning", "whenever" or "keep an eye on", or after a one-off that would plainly repeat. Write one sentence saying why first, then make the call.',
-    'At most one suggestion per thread, and never in the middle of a task: finish the work first. Never suggest one that duplicates a wake-up above; change that one with ai.languid.wakeups.update instead. When your owner says not now, don\'t suggest a wake-up again in this thread.',
-    '</wakeups>',
+    'At most one suggestion per thread, and never in the middle of a task: finish the work first. Never suggest one that duplicates a routine above; change that one with ai.languid.routines.update instead. When your owner says not now, don\'t suggest a routine again in this thread.',
+    '</routines>',
   ]
   return lines.join('\n')
 }
@@ -813,13 +813,13 @@ export interface FlattenHost {
 const MAX_CHAIN = 4
 
 /**
- * Inheritance went away with Wake-ups (Cameron, 2026-12-01). Every record with `extends` gets what it
+ * Inheritance went away with Routines (Cameron, 2026-12-01). Every record with `extends` gets what it
  * inherited written into it under the same key: the goals root first, then its own; its own model or
  * the nearest ancestor's; the lowest daily cap; and its permissions with each ancestor's rules kept as
  * `within`, so a run may do exactly what it could before. One whose chain was broken (a missing parent,
  * a loop, a chain too deep, a template in another repo) never ran: it's flattened to its own fields and
  * turned off. Then the ops "Languid maintainer" template, which nothing inherits from any more, is
- * deleted; other trigger-less templates stay stored (the Wake-ups page doesn't list them).
+ * deleted; other trigger-less templates stay stored (the Routines page doesn't list them).
  * Idempotent: with nothing left to flatten it writes nothing. Returns the names it changed.
  */
 export async function flattenInherited(h: FlattenHost): Promise<string[]> {
@@ -1041,7 +1041,7 @@ export function machineInput(
   o: { name?: string; tools: boolean; conversation?: { thread: string; title?: string; text: string; prior?: string } },
 ): string {
   const lines = [
-    `Wake-up (not an owner message)${o.name ? `: "${o.name}"` : ''}. Your owner set up this wake-up so you work on it on your own; this thread is its own.`,
+    `Routine (not an owner message)${o.name ? `: "${o.name}"` : ''}. Your owner set up this routine so you work on it on your own; this thread is its own.`,
     `Goal:\n${w.prompt}`,
   ]
   if (o.conversation) {

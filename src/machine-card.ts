@@ -1,18 +1,18 @@
-// A wake-up in the chat (docs/wakeups.md): the card an agent's ai.languid.wakeups.create or update
+// A routine in the chat (docs/routines.md): the card an agent's ai.languid.routines.create or update
 // (or the older ai.languid.machine.* names) asks with, in place of the generic approval, and the line
-// the thread keeps for a wake-up set up from it. The server draws both, and the live chat (chat.js)
+// the thread keeps for a routine set up from it. The server draws both, and the live chat (chat.js)
 // draws the card from the same markup, so they always match.
 
 import type { MachineCardFields } from './machines.ts'
 import type { MachineTrigger } from './records.ts'
 import { changeOptionOf, watchedWords } from './machines.ts'
 
-/** The methods whose approval is a wake-up card. */
-export const MACHINE_CARD_TOOLS = new Set(['ai.languid.wakeups.create', 'ai.languid.wakeups.update', 'ai.languid.machine.create', 'ai.languid.machine.update'])
+/** The methods whose approval is a routine card. */
+export const MACHINE_CARD_TOOLS = new Set(['ai.languid.routines.create', 'ai.languid.routines.update', 'ai.languid.wakeups.create', 'ai.languid.wakeups.update', 'ai.languid.machine.create', 'ai.languid.machine.update'])
 const isUpdate = (tool: string) => tool.endsWith('.update')
 
 /**
- * A typical wake-up run's tokens, for the card's cost before there are runs: a goal, the pinned
+ * A typical routine run's tokens, for the card's cost before there are runs: a goal, the pinned
  * blocks and a quiet conversation in, a few short steps, and a closing note out.
  */
 export const TYPICAL_RUN = { input: 16_000, output: 800 }
@@ -24,13 +24,13 @@ export interface MachineCardContext {
   /** The owner's time zone (IANA). */
   zone: string
   now: number
-  /** The agent's own model as provider/id, for a wake-up with none of its own. */
+  /** The agent's own model as provider/id, for a routine with none of its own. */
   agentModel: string
   /** A model's name, and what a typical run of it costs the owner in Languid credit (none on their own key, or when unknown). */
   model(value: string): { name: string; runUsd?: number }
 }
 
-/** A wake-up set up from this thread, as its line shows it. */
+/** A routine set up from this thread, as its line shows it. */
 export interface MachineLine {
   rkey: string
   /** The xrpc call it was set up from. */
@@ -68,7 +68,7 @@ const parts = (t: number, zone: string) =>
   ) as Record<string, string>
 const clock = (p: Record<string, string>) => `${Number(p.hour)}:${p.minute}`
 
-/** When a wake-up runs, in the owner's time: "Mondays at 9:00", "Every day at 8:00", "When a standard is saved". */
+/** When a routine runs, in the owner's time: "Mondays at 9:00", "Every day at 8:00", "When a standard is saved". */
 export function machineWhen(t: MachineTrigger | undefined, zone: string): string {
   if (!t) return 'Never: it has no trigger'
   if (t.type === 'recordWritten') {
@@ -143,11 +143,11 @@ const h = (tag: string, attrs: Record<string, string | true | false | undefined>
   return [tag, clean, ...(kids.filter((k) => k !== false && k !== undefined && k !== null) as CardNode[])]
 }
 const SVG_ATTRS = { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' }
-/** A wake-up: a dial whose hand goes round on its own, with the arrow of the next turn. */
+/** A routine: a dial whose hand goes round on its own, with the arrow of the next turn. */
 const MACHINE_GLYPH = h('svg', SVG_ATTRS, h('circle', { cx: '12', cy: '12', r: '7.5' }), h('path', { d: 'M12 7.5V12l3 2' }), h('path', { d: 'M19.5 4.5v3h-3' }))
 
 /**
- * The fields Edit opens inside the card: the Wake-ups page's, short. chat.js reads them back. A trigger
+ * The fields Edit opens inside the card: the Routines page's, short. chat.js reads them back. A trigger
  * other than a schedule stays as the agent asked ("keep") unless the owner picks a schedule.
  */
 function editForm(f: MachineCardFields, ctx: MachineCardContext): CardNode {
@@ -172,7 +172,7 @@ function editForm(f: MachineCardFields, ctx: MachineCardContext): CardNode {
 }
 
 /**
- * The card for an agent's wake-up create or update, from its approval's arguments (machineQuestion
+ * The card for an agent's routine create or update, from its approval's arguments (machineQuestion
  * with `kind: 'machine'` and `fields`), as nodes. Undefined for any other approval, which keeps the generic question.
  */
 export function machineCard(run: string, a: { id: string; tool: string; arguments: string }, ctx: MachineCardContext): CardNode | undefined {
@@ -188,8 +188,8 @@ export function machineCard(run: string, a: { id: string; tool: string; argument
   const cost = machineCost(f, model.runUsd)
   const fact = (dt: string, ...dd: CardNode[]) => h('div', {}, h('dt', {}, dt), h('dd', {}, ...dd))
   return h('div', { class: 'approval mcard', 'data-id': a.id, 'data-run': run, 'data-machine': update ? 'update' : 'create' },
-    h('p', { class: 'need' }, MACHINE_GLYPH, update ? 'Wake-up change' : 'Suggested wake-up'),
-    h('h3', { class: 'mc-name' }, f.name ?? f.of ?? 'Wake-up'),
+    h('p', { class: 'need' }, MACHINE_GLYPH, update ? 'Routine change' : 'Suggested routine'),
+    h('h3', { class: 'mc-name' }, f.name ?? f.of ?? 'Routine'),
     h('div', { class: 'mc-view' },
       update && f.of && f.name && f.of !== f.name && h('p', { class: 'mc-was' }, `Was ${f.of}`),
       f.goal && h('p', { class: 'mc-goal' }, f.goal),
@@ -213,7 +213,7 @@ export function machineCardHtml(run: string, a: { id: string; tool: string; argu
   return card && toHtml(card)
 }
 
-/** A wake-up set up from this thread, where its card was: when it runs next, its last runs, and what it has cost. */
+/** A routine set up from this thread, where its card was: when it runs next, its last runs, and what it has cost. */
 export function machineLineHtml(m: MachineLine, base: string, zone: string, now: number): string {
   const next = m.enabled ? nextRunAt(m.trigger, now) : undefined
   const when = !m.enabled ? 'Off' : next ? `Next run ${shortWhen(next, zone, now)}` : m.trigger?.type === 'schedule' ? 'No more runs' : machineWhen(m.trigger, zone)
@@ -225,7 +225,7 @@ export function machineLineHtml(m: MachineLine, base: string, zone: string, now:
     (runs.length
       ? `<ul class="runs">${runs.map((r) => `<li><a class="when" href="${base}?thread=${encodeURIComponent(r.thread)}">${esc(day(r.at, zone))}</a><span class="note">${esc(r.note ?? 'Running')}</span>${r.usd !== undefined ? `<span class="cost">${esc(usd(r.usd))}</span>` : ''}</li>`).join('')}</ul>`
       : '') +
-    `</div><a class="open" href="${base}/wakeups/${encodeURIComponent(m.rkey)}">Open</a></div>`
+    `</div><a class="open" href="${base}/routines/${encodeURIComponent(m.rkey)}">Open</a></div>`
   )
 }
 

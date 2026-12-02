@@ -46,7 +46,7 @@ Languid sets up the rest: group access, and threads as topics in your direct mes
 
 ## Get notifications on Telegram
 
-Once your account is linked, turn on Telegram in [Notification settings](/settings/notifications). Your agents can then message you there from a chat or a [wake-up](wakeups.md). See [Notifications](notifications.md).
+Once your account is linked, turn on Telegram in [Notification settings](/settings/notifications). Your agents can then message you there from a chat or a [routine](routines.md). See [Notifications](notifications.md).
 
 ## Who can read your Telegram messages
 

@@ -464,9 +464,9 @@ export function alwaysRuleFor(tool: string, argumentsJson: string, computer?: st
 const NO_ONE_ASKED = 'no one was asked: this run was started with changes denied (approval "deny"); start it with approval "ask" or "allow"'
 /** What a call the owner never answered gets as its result. */
 const NO_ANSWER = 'the owner was asked, and there was no answer in time'
-/** "Not now" on a wake-up suggestion card: the decision's reason, and what the agent hears. */
+/** "Not now" on a routine suggestion card: the decision's reason, and what the agent hears. */
 const NOT_NOW = 'not now'
-const NOT_NOW_ANSWER = "your owner said not now. Don't suggest a wake-up again in this thread"
+const NOT_NOW_ANSWER = "your owner said not now. Don't suggest a routine again in this thread"
 /** Why a script's question was withdrawn: the script stopped (its time limit, or the run was stopped) before the owner answered. */
 const SCRIPT_STOPPED = 'the script stopped before your owner answered'
 
@@ -808,7 +808,7 @@ export function createService(opts: ServeOptions) {
   }
   /**
    * The ops account as an agent of the installation owner (adoptOpsAgent). Once: a no-op when the
-   * agent exists. Best effort, at boot. Its wake-ups come from ensureMaintainerMachines.
+   * agent exists. Best effort, at boot. Its routines come from ensureMaintainerMachines.
    */
   async function ensureOpsAgent() {
     const owner = reads.owner()
@@ -823,8 +823,8 @@ export function createService(opts: ServeOptions) {
     ops.event({ level: 'info', kind: 'other', subject: OPS_AGENT, message: `the ops account is now an agent of the installation owner, on ${model.provider}/${model.model}` })
   }
   /**
-   * The ops agent's wake-ups (maintainerMachines): Triage, off, and Error triage, on, each carrying the
-   * maintainer's rules. Once: skipped when either is there (a template family made before wake-ups
+   * The ops agent's routines (maintainerMachines): Triage, off, and Error triage, on, each carrying the
+   * maintainer's rules. Once: skipped when either is there (a template family made before routines
    * was flattened into them when the agent loaded: flattenInherited).
    */
   async function ensureMaintainerMachines() {
@@ -845,7 +845,7 @@ export function createService(opts: ServeOptions) {
     }
     // Inkling 2 Small when the owner can run it; otherwise the agent's own model.
     const make = (input: any) => createMachine(h, input, owner.did).catch(() => createMachine(h, { ...input, model: undefined }, owner.did))
-    for (const w of wanted) await make(w).catch((e: any) => log(`ops agent: wake-up "${w.name}" not made: ${e?.message ?? e}`))
+    for (const w of wanted) await make(w).catch((e: any) => log(`ops agent: routine "${w.name}" not made: ${e?.message ?? e}`))
     log('ops agent: made Triage (off) and Error triage (on)')
   }
   function telemetryOf(agent: string): Promise<AgentTelemetry> {
@@ -1476,7 +1476,7 @@ export function createService(opts: ServeOptions) {
             })
           },
         }
-        // What recordWritten wake-ups watch: the agent's own space, and for the maintainer's agents the
+        // What recordWritten routines watch: the agent's own space, and for the maintainer's agents the
         // ops space and the feedback shared with Languid.
         const maintainer = (entry.owner ?? installOwner(state)) === installOwner(state) && !!installOwner(state)
         Object.assign(st, {
@@ -1506,10 +1506,10 @@ export function createService(opts: ServeOptions) {
           }
         }
         await importSavedRules(st)
-        // Wake-ups that inherited from other Machines get what they inherited written into them, once (src/machines.ts).
+        // Routines that inherited from other Machines get what they inherited written into them, once (src/machines.ts).
         await flattenInherited(st)
-          .then((names) => names.length && log(`${agent}: flattened inherited wake-ups: ${names.join(', ')}`))
-          .catch((e: any) => log(`${agent}: flattening inherited wake-ups failed: ${e?.message ?? e}`))
+          .then((names) => names.length && log(`${agent}: flattened inherited routines: ${names.join(', ')}`))
+          .catch((e: any) => log(`${agent}: flattening inherited routines failed: ${e?.message ?? e}`))
         // Threads quiet for a while keep only stubs from the start (a deploy loads every record once).
         stubIdleThreads(st)
         st.onHydrated = (e) => {
@@ -2024,7 +2024,7 @@ export function createService(opts: ServeOptions) {
       const service = always?.service
         ? ` Always allow there saves ${always.service.replace(/^did:web:/, '')}, and later runs make this call without asking.`
         : always?.domain ? ` Always allow there saves ${always.domain}, and later runs read it without asking.` : ''
-      return `${open ? 'your owner was already asked' : 'your owner was asked'} in their Inbox, and a wake-up run can't wait inside a script, so this call didn't run.${service} Don't retry it in this run.`
+      return `${open ? 'your owner was already asked' : 'your owner was asked'} in their Inbox, and a routine run can't wait inside a script, so this call didn't run.${service} Don't retry it in this run.`
     }
     const ask = (call: { callId: string; tool: string; argumentsJson: string; assignedComputer?: string }, signal?: AbortSignal) =>
       new Promise<boolean | string>((resolve) => {
@@ -2719,7 +2719,7 @@ export function createService(opts: ServeOptions) {
    * override the agent's: only for a Machine create or update, and only a Machine the service would take.
    */
   function cardEdits(asked: { tool: string; arguments: string } | undefined, raw: unknown, owner: string): Record<string, unknown> {
-    if (!asked || !MACHINE_CARD_TOOLS.has(asked.tool)) throw invalid('only a wake-up suggestion can be edited')
+    if (!asked || !MACHINE_CARD_TOOLS.has(asked.tool)) throw invalid('only a routine suggestion can be edited')
     let edits: Record<string, unknown>
     let fields: MachineCardFields | undefined
     try {
@@ -3065,6 +3065,7 @@ export function createService(opts: ServeOptions) {
     },
     // Not ai.languid.machine.list: that's the old name of ai.languid.computer.list (LEGACY_METHODS).
     'ai.languid.machine.listMachines': async ({ agent }, caller) => listWakeups(agent, caller.did),
+    'ai.languid.routines.list': async ({ agent }, caller) => listWakeups(agent, caller.did),
     'ai.languid.wakeups.list': async ({ agent }, caller) => listWakeups(agent, caller.did),
     'ai.languid.agent.describe': async ({ agent }, caller) => {
       const s = await store(agent, caller.did)
@@ -3819,9 +3820,12 @@ export function createService(opts: ServeOptions) {
       if (model !== undefined && (typeof model?.provider !== 'string' || typeof model?.model !== 'string')) throw invalid('model must be { provider, model }')
       return makeAgent(caller, name, model, { skipRateLimit: true })
     },
-    // Machines (docs/wakeups.md), for the owner. Agents have their own script methods of the same names (src/methods.ts), which ask the owner first.
-    // ai.languid.wakeups.* are the names now; without permissions a new wake-up may do what the agent may.
+    // Machines (docs/routines.md), for the owner. Agents have their own script methods of the same names (src/methods.ts), which ask the owner first.
+    // ai.languid.routines.* are the names now (ai.languid.wakeups.* the same); without permissions a new routine may do what the agent may.
     // The ai.languid.machine.* names keep their old meaning (no permissions: no tools).
+    'ai.languid.routines.create': async ({ agent, ...input }, caller) => createMachine(await store(agent, caller.did), input.permissions === undefined || input.permissions === null ? { ...input, permissions: AGENT_OWN } : input, caller.did),
+    'ai.languid.routines.update': async ({ agent, rkey, ...input }, caller) => updateMachine(await store(agent, caller.did), rkey, input.permissions === null ? { ...input, permissions: AGENT_OWN } : input, caller.did),
+    'ai.languid.routines.delete': async ({ agent, rkey }, caller) => deleteMachine(await store(agent, caller.did), rkey),
     'ai.languid.wakeups.create': async ({ agent, ...input }, caller) => createMachine(await store(agent, caller.did), input.permissions === undefined || input.permissions === null ? { ...input, permissions: AGENT_OWN } : input, caller.did),
     'ai.languid.wakeups.update': async ({ agent, rkey, ...input }, caller) => updateMachine(await store(agent, caller.did), rkey, input.permissions === null ? { ...input, permissions: AGENT_OWN } : input, caller.did),
     'ai.languid.wakeups.delete': async ({ agent, rkey }, caller) => deleteMachine(await store(agent, caller.did), rkey),
@@ -5189,7 +5193,7 @@ export function createService(opts: ServeOptions) {
         // The Inbox's count: calls of the owner's agents waiting on their yes right now.
         let inbox = 0
         for (const c of runs.active()) if (names.includes(c.agent)) inbox += runs.approvalsWaiting(c.id)
-        // And wake-up runs parked on a question, which wait in records with no run (one with a live run is counted above).
+        // And routine runs parked on a question, which wait in records with no run (one with a live run is counted above).
         for (const name of names) inbox += loadedStores.get(name)?.approvalRequests().filter((r) => r.value.machine && r.value.n === undefined && !runs.busy(name, r.value.thread) && loadedStores.get(name)!.requestOpen(r)).length ?? 0
         // Messages from Languid they haven't opened count on the Notifications row (only once the ops account exists).
         const notices = state.ops ? opsMessages.unread(who.did, state.owners?.[who.did]?.createdAt) : 0
@@ -5209,7 +5213,7 @@ export function createService(opts: ServeOptions) {
         }
         // Pages other than its chat list its latest threads too, when its records are loaded.
         const sideNest = nest ?? (agent ? agentNest(agent, loadedStores.get(agent)?.threadList() ?? [], null) : undefined)
-        // The Wake-ups row's count: the agent's listed wake-ups that are on, when its records are loaded.
+        // The Routines row's count: the agent's listed routines that are on, when its records are loaded.
         const machines = agent ? (loadedStores.get(agent)?.recordsOf<Machine>(NSID.machine).filter((m) => m.value.enabled === true && listedWakeup(m.value)).length ?? 0) : 0
         // An account Settings page gets the Settings sidebar in place of the app's (no agent or threads) and, for a phone, its
         // sub-nav over the page, with Finish setup while setup isn't done.
@@ -7774,7 +7778,7 @@ export function createService(opts: ServeOptions) {
     })
   }
   /**
-   * A wake-up's link (src/webhooks.ts) follows its trigger: one is made when it runs when its link is
+   * A routine's link (src/webhooks.ts) follows its trigger: one is made when it runs when its link is
    * called and has none, and dropped when it no longer does (or is deleted). `fresh` makes a new one,
    * so the old link stops working.
    */
@@ -7792,7 +7796,7 @@ export function createService(opts: ServeOptions) {
       }
     })
   }
-  /** A wake-up's link as its page shows it, when it has one. */
+  /** A routine's link as its page shows it, when it has one. */
   function hookUrlOf(agent: string, rkey: string): string | undefined {
     const had = hookFor(peekState().webhooks, agent, rkey)
     if (!had) return undefined
@@ -7802,12 +7806,12 @@ export function createService(opts: ServeOptions) {
       return undefined
     }
   }
-  /** Requests with no delivery id, by wake-up and body, in the last 10 minutes: the same one again runs once. */
+  /** Requests with no delivery id, by routine and body, in the last 10 minutes: the same one again runs once. */
   const hookBodies = new Map<string, number>()
   /**
-   * POST /hooks/<id>: a request to a wake-up's link starts one run, with the body after its message as
+   * POST /hooks/<id>: a request to a routine's link starts one run, with the body after its message as
    * untrusted data. 202 once it's queued (the sweep starts it, with the usual backoff); 404 for a link
-   * that isn't there or a wake-up that's off; 413 over 32 KB; 429 past its daily limit.
+   * that isn't there or a routine that's off; 413 over 32 KB; 429 past its daily limit.
    */
   async function hookRequest(id: string, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const reply = (status: number, body: Record<string, unknown>, headers: Record<string, string> = {}) => {
@@ -7818,7 +7822,7 @@ export function createService(opts: ServeOptions) {
     const retry = limit('pages', ip)
     if (retry) return tooMany(res, retry)
     const entry = peekState().webhooks?.[hookHash(id)]
-    const notFound = () => reply(404, { error: 'NotFound', message: 'no wake-up at this link, or it is off' })
+    const notFound = () => reply(404, { error: 'NotFound', message: 'no routine at this link, or it is off' })
     if (!entry || !reads.agent(entry.agent)) return notFound()
     let body: string
     try {
@@ -7839,16 +7843,16 @@ export function createService(opts: ServeOptions) {
       return (await fireNow(h, d.key, m, prompt)) ? ('queued' as const) : ('repeat' as const)
     })
     if (out === 'gone') return notFound()
-    if (out === 'full') return reply(429, { error: 'RateLimitExceeded', message: 'this wake-up has run as many times today as its daily limit allows' }, { 'retry-after': '3600' })
+    if (out === 'full') return reply(429, { error: 'RateLimitExceeded', message: 'this routine has run as many times today as its daily limit allows' }, { 'retry-after': '3600' })
     if (out === 'queued') {
-      log(`wake-up link for ${entry.agent}/${entry.rkey}: queued a run`)
+      log(`routine link for ${entry.agent}/${entry.rkey}: queued a run`)
       setTimeout(() => void tickWakeups(), 0).unref?.()
     }
     return reply(202, { ok: true, ...(out === 'repeat' ? { repeat: true } : {}) })
   }
   /** The 404 for a missing Machine; the wakeup methods (ScheduleNotFound) say wakeup, the word their callers use. */
   function machineNotFound(code: string) {
-    return new XrpcHttpError(404, code, code === 'ScheduleNotFound' ? "that wakeup doesn't exist, or belongs to another agent" : 'no such wake-up')
+    return new XrpcHttpError(404, code, code === 'ScheduleNotFound' ? "that wakeup doesn't exist, or belongs to another agent" : 'no such routine')
   }
   async function updateMachine(h: Store, rkey: unknown, input: any, owner: string, notFound = 'MachineNotFound') {
     if (typeof rkey !== 'string' || !rkey) throw invalid('rkey is required')
@@ -7934,7 +7938,7 @@ export function createService(opts: ServeOptions) {
       return { ...m, runsToday: runsToday(m, wakeups, time), ...(mine[0] ? { last: runOf(m, mine[0]) } : {}), runs: mine.slice(0, 20).map((w) => runOf(m, w)) }
     })
   }
-  /** ai.languid.wakeups.list (and its old name, ai.languid.machine.listMachines). */
+  /** ai.languid.routines.list (and its old names, ai.languid.wakeups.list and ai.languid.machine.listMachines). */
   async function listWakeups(agent: string, did: string) {
     const machines = await machinesOf(await store(agent, did))
     return {
@@ -7952,7 +7956,7 @@ export function createService(opts: ServeOptions) {
     const { machine } = await createMachine(h, { name: 'Schedule', goal: input.prompt, trigger: { type: 'schedule', startsAt: input.startsAt, intervalSeconds: input.intervalSeconds }, ...(input.enabled === undefined ? {} : { enabled: input.enabled }) }, owner)
     return { schedule: machine && asSchedule(machine), machine }
   }
-  /** Settings' Update memory after conversations: the agent's memory wake-ups on (making one if there's none) or off. */
+  /** Settings' Update memory after conversations: the agent's memory routines on (making one if there's none) or off. */
   async function setMemoryAfter(h: Store, enabled: boolean, owner: string) {
     const memory = (await withLock(h.entry.name, () => migrated(h))).filter((m) => isMemoryMachine(m.value))
     if (enabled && !memory.length) return createMachine(h, { ...MEMORY_MACHINE }, owner)
@@ -8014,13 +8018,13 @@ export function createService(opts: ServeOptions) {
     }))
   }
 
-  /** `/agents/<name>/wakeups` and `/agents/<name>/wakeups/<rkey>`: the Wake-ups page, and one wake-up. */
+  /** `/agents/<name>/routines` and `/agents/<name>/routines/<rkey>`: the Routines page, and one routine. */
   async function machinesRequest(name: string, rkey: string | undefined, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = signedInPage(req, res, ip, true)
     if (!who) return
     const known = reads.agent(name)
     if (!known || known.owner !== who.did) return writePage(req, res, notFoundPage(url.pathname))
-    const list = `${agentBase(name)}/wakeups`
+    const list = `${agentBase(name)}/routines`
     const path = rkey ? `${list}/${encodeURIComponent(rkey)}` : list
     const cookieZone = /(?:^|;\s*)languid_tz=([^;]+)/.exec(req.headers.cookie ?? '')?.[1]
     let zone = 'UTC'
@@ -8029,7 +8033,7 @@ export function createService(opts: ServeOptions) {
     const back = (notice: { text: string; error?: boolean }, to = path, anchor?: string, headers: Record<string, string> = {}) => {
       issueNotice(who.did, to, notice.error ? 'error' : 'done', notice.text)
       const q = new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })
-      // A problem with New wake-up goes back to New wake-up.
+      // A problem with New routine goes back to New routine.
       if (anchor === 'new' && !rkey) q.set('new', '')
       res.writeHead(303, { location: `${to}?${q}${anchor ? `#${anchor}` : ''}`, 'cache-control': 'no-store', ...headers })
       res.end()
@@ -8050,7 +8054,7 @@ export function createService(opts: ServeOptions) {
       } catch {}
       // The ops agent's form also offers its ops space and shared feedback under When something changes.
       const common = { agent: name, handle: h.entry.agent.handle, agentModel, models, zone, zoneKnown, now: Date.now(), ...(h.feedback?.inbox ? { maintainer: true } : {}), ...notice }
-      /** One wake-up's page. */
+      /** One routine's page. */
       const one = (m: (typeof machines)[number], extra: { confirm?: boolean; draft?: Partial<Machine>; formError?: string } = {}) => {
         const hookUrl = m.value.trigger?.type === 'webhook' ? hookUrlOf(name, m.rkey) : undefined
         return machinePage({ ...common, machine: summary(m), runs: m.runs, ...(hookUrl ? { hookUrl } : {}), ...extra })
@@ -8131,12 +8135,12 @@ export function createService(opts: ServeOptions) {
             if (rkey) {
               // What it may do stays as it is: the form has no permissions.
               await updateMachine(h, rkey, input, who.did)
-              log(`${who.handle} changed ${name}'s wake-up ${rkey}`)
+              log(`${who.handle} changed ${name}'s routine ${rkey}`)
               return back({ text: 'Saved.' }, path, undefined, tz)
             }
             // A new one may do what the agent may (AGENT_OWN), like any run of the agent's.
             const made = await createMachine(h, { ...input, permissions: AGENT_OWN, enabled: form.has('enabled') }, who.did)
-            log(`${who.handle} added a wake-up for ${name}`)
+            log(`${who.handle} added a routine for ${name}`)
             // One started by a link opens on its own page, where the link is to copy.
             if (made.machine && trigger?.type === 'webhook') return back({ text: 'Added. Copy its link below.' }, `${list}/${encodeURIComponent(made.machine.rkey)}`, undefined, tz)
             return back({ text: 'Added.' }, list, made.machine ? `m-${encodeURIComponent(made.machine.rkey)}` : 'list', tz)
@@ -8147,7 +8151,7 @@ export function createService(opts: ServeOptions) {
         }
         if ((action === 'on' || action === 'off') && rkey) {
           const { machine } = await updateMachine(h, rkey, { enabled: action === 'on' }, who.did)
-          log(`${who.handle} turned ${action} ${name}'s wake-up ${rkey}`)
+          log(`${who.handle} turned ${action} ${name}'s routine ${rkey}`)
           // The switch's background save (FORMS_JS): what the row shows now, and no page to load.
           if (wantsJson) {
             const next = machine.value.enabled === true ? nextScheduledRun(machine.value.trigger, Date.now()) : undefined
@@ -8157,19 +8161,19 @@ export function createService(opts: ServeOptions) {
         }
         if (action === 'new-link' && rkey) {
           const m = machinesNow().find((x) => x.rkey === rkey)
-          if (!m || m.value.trigger?.type !== 'webhook') return back({ text: 'This wake-up isn’t started by a link.', error: true })
+          if (!m || m.value.trigger?.type !== 'webhook') return back({ text: 'This routine isn’t started by a link.', error: true })
           syncHook(name, rkey, m.value.trigger, true)
-          log(`${who.handle} made a new link for ${name}'s wake-up ${rkey}`)
+          log(`${who.handle} made a new link for ${name}'s routine ${rkey}`)
           return back({ text: 'New link made. The old one no longer works.' })
         }
         if (action === 'delete' && rkey) {
           await deleteMachine(h, rkey)
-          log(`${who.handle} deleted ${name}'s wake-up ${rkey}`)
+          log(`${who.handle} deleted ${name}'s routine ${rkey}`)
           return back({ text: 'Deleted.' }, list, 'list')
         }
         return back({ text: 'Unknown action.', error: true })
       } catch (e: any) {
-        if (!(e instanceof XrpcHttpError)) log(`wake-ups ${action} for ${name} failed: ${e?.stack ?? e}`)
+        if (!(e instanceof XrpcHttpError)) log(`routines ${action} for ${name} failed: ${e?.stack ?? e}`)
         if (wantsJson) return json(e instanceof XrpcHttpError ? e.status : 500, { error: sentence(e?.message ?? 'That didn’t save. Try again.') })
         return back({ text: sentence(e?.message ?? 'That failed. Try again.'), error: true }, path, rkey ? (action === 'save' ? 'edit' : undefined) : 'new')
       }
@@ -8186,13 +8190,13 @@ export function createService(opts: ServeOptions) {
       return writePage(req, res, one(m, url.searchParams.get('delete') ? { confirm: true } : {}))
     }
     const rawStart = url.searchParams.get('start')
-    // A wake-up Home suggested: its name, message and schedule fill in New wake-up.
+    // A routine Home suggested: its name, message and schedule fill in New routine.
     if (rawStart === 'suggested') {
       const q = url.searchParams
       const template = suggestedMachine({ name: q.get('name') ?? '', goal: q.get('goal') ?? '', every: q.get('every') ?? '', hour: q.get('hour'), weekday: q.get('weekday') }, zone, Date.now())
       return writePage(req, res, machinesPage({ ...common, machines: machines.map(summary), template, creating: true }))
     }
-    // New wake-up is a page of its own (?new; older ?start= template links land there too); the page itself is the list.
+    // New routine is a page of its own (?new; older ?start= template links land there too); the page itself is the list.
     const creating = url.searchParams.has('new') || rawStart !== null
     return writePage(req, res, machinesPage({ ...common, machines: machines.map(summary), creating }))
   }
@@ -8576,7 +8580,7 @@ export function createService(opts: ServeOptions) {
             ...(v.changes.systemPrompt !== undefined ? ['the system prompt'] : []),
             ...(v.changes.reasoning !== undefined ? [`reasoning (${v.changes.reasoning})`] : []),
             ...(v.changes.blocks ?? []).map((b: { label: string }) => `block ${b.label}`),
-            ...(v.changes.machines ?? []).map((m: { rkey: string }) => `Wake-up ${m.rkey}`),
+            ...(v.changes.machines ?? []).map((m: { rkey: string }) => `Routine ${m.rkey}`),
           ]
         : undefined
       return {
@@ -10758,14 +10762,14 @@ export function createService(opts: ServeOptions) {
     }
     if (url.pathname === '/settings/tools' && (req.method === 'GET' || req.method === 'HEAD')) return toolsSettingsRequest(req, res, ip)
     // The docs link to "your agent's" pages (/agent/settings?tab=tools): the current agent's, as /settings/tools picks it.
-    const agentPage = /^\/agent(?:\/(settings|memory|wakeups|machines|activity|records|standards))?\/?$/.exec(url.pathname)
+    const agentPage = /^\/agent(?:\/(settings|memory|routines|wakeups|machines|activity|records|standards))?\/?$/.exec(url.pathname)
     if (agentPage && (req.method === 'GET' || req.method === 'HEAD')) {
       const who = logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined
       const retry = pageLimit(ip, who)
       if (retry) return tooMany(res, retry)
       const agent = who ? currentAgent(reads.agentNamesOf(who.did), req.headers.cookie) : undefined
-      // Machines became Wake-ups (2026-12-01).
-      const page = agentPage[1] === 'machines' ? 'wakeups' : agentPage[1]
+      // Machines, then Wake-ups, became Routines.
+      const page = agentPage[1] === 'machines' || agentPage[1] === 'wakeups' ? 'routines' : agentPage[1]
       return seeOther(res, agent ? `${agentBase(agent)}${page ? `/${page}` : ''}${url.search}` : '/')
     }
     if (url.pathname === NEWS_PATH) {
@@ -10820,16 +10824,17 @@ export function createService(opts: ServeOptions) {
       } catch {}
       return memoryRequest(name, url, req, res, ip)
     }
-    // The Schedules page became the Machines tab, and Machines became Wake-ups (2026-12-01): old links,
-    // a wake-up's own page among them, move for good. A form posted from a page loaded before keeps its method (308).
-    const oldWakeups = /^\/agents\/([^/]+)\/(?:schedules|machines(\/[^/]+)?)$/.exec(url.pathname)
+    // Schedules became Machines, Machines became Wake-ups (2026-12-01) and Wake-ups became Routines
+    // (2026-12-02): old links, a routine's own page among them, move straight to Routines for good. A form
+    // posted from a page loaded before keeps its method (308).
+    const oldWakeups = /^\/agents\/([^/]+)\/(?:schedules|(?:machines|wakeups)(\/[^/]+)?)$/.exec(url.pathname)
     if (oldWakeups) {
       let name = oldWakeups[1]
       try {
         name = decodeURIComponent(oldWakeups[1])
       } catch {}
       const getting = req.method === 'GET' || req.method === 'HEAD'
-      res.writeHead(getting ? 301 : 308, { location: `${agentBase(name)}/wakeups${oldWakeups[2] ?? ''}${url.search}`, 'cache-control': 'no-store' })
+      res.writeHead(getting ? 301 : 308, { location: `${agentBase(name)}/routines${oldWakeups[2] ?? ''}${url.search}`, 'cache-control': 'no-store' })
       return res.end()
     }
     const activityOfPath = /^\/agents\/([^/]+)\/activity$/.exec(url.pathname)
@@ -10840,7 +10845,7 @@ export function createService(opts: ServeOptions) {
       } catch {}
       return activityRequest(name, url, req, res, ip)
     }
-    const machinesOfPath = /^\/agents\/([^/]+)\/wakeups(?:\/([^/]+))?$/.exec(url.pathname)
+    const machinesOfPath = /^\/agents\/([^/]+)\/routines(?:\/([^/]+))?$/.exec(url.pathname)
     if (machinesOfPath) {
       let name = ''
       let rkey: string | undefined

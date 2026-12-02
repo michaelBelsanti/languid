@@ -64,7 +64,7 @@ test('evalRunEvidence verifies completed runs, extracts changes and drift, and r
   assert.equal(ev.configDrifted, true)
   assert.equal(ev.summary?.passedCases, 4)
   assert.equal(ev.holdout?.passedCases, 2)
-  assert.deepEqual(ev.changeLabels, ['instructions', 'reasoning to high', 'model to anthropic/claude-sonnet-5-5', 'memory block style', 'Wake-up "Memory"'])
+  assert.deepEqual(ev.changeLabels, ['instructions', 'reasoning to high', 'model to anthropic/claude-sonnet-5-5', 'memory block style', 'Routine "Memory"'])
 })
 
 test('changeCard and Inbox render service-verified proof without Allow all', () => {
@@ -123,7 +123,7 @@ test('changeCard and Inbox render service-verified proof without Allow all', () 
   assert.ok(changeEvidenceHtml('eval_propose', argsJson, '/agents/scout.languid.ai'))
 })
 
-test('a wake-up on failing standards runs fires only on baseline failures, and eval_propose always asks', () => {
+test('a routine on failing standards runs fires only on baseline failures, and eval_propose always asks', () => {
   const nowMs = Date.parse('2026-11-25T12:00:00Z')
   const fixer = { trigger: CHANGE_OPTIONS.find((o) => o.key === 'standards-fail')!.trigger }
   // Fixer only fires on baseline failures (never on passing runs or candidate runs, avoiding loops).
@@ -148,7 +148,7 @@ test('a wake-up on failing standards runs fires only on baseline failures, and e
   assert.ok(machineToolNames(allowAllPolicy).includes('eval_propose'))
   assert.equal(toolEffect(allowAllPolicy, 'eval_propose'), 'approve')
 
-  // The New wake-up form offers the standards changes under When something changes.
+  // The New routine form offers the standards changes under When something changes.
   const page = machinesPage({ agent: 'scout.languid.ai', handle: 'scout.languid.ai', machines: [], agentModel: 'Inkling 2 Small', models: [], zone: 'UTC', now: nowMs, creating: true })
   assert.match(page.body, /<option value="standards-fail">A standards run fails<\/option>/)
   assert.doesNotMatch(page.body, /Case writer|Gatekeeper|Model scout|name="runEvals"/)
@@ -178,7 +178,7 @@ test('Machine evals run in the turn loop with narrowed tools, watermarks, and Fo
   const agent = await agentSession(state, entry)
   const agentRepo = new SpaceRepo(agent, entry.space)
 
-  // The Memory wake-up on the live agent.
+  // The Memory routine on the live agent.
   await agentRepo.put(NSID.machine, 'memory', {
     $type: NSID.machine,
     name: 'Memory',
@@ -376,11 +376,11 @@ test('agent debugging methods (getCase, deleteCase, listRuns, getRun transcripts
   assert.equal(listed.runs.length, 2)
   assert.equal(listed.runs[0].uri, cand.run)
 
-  // A Fixer wake-up run calls eval_propose, in the turn loop every run uses:
+  // A Fixer routine run calls eval_propose, in the turn loop every run uses:
   // 1) An invalid run (no changes) errors at once, asking nobody.
   // 2) A valid passing gate run asks the owner with the service-verified evidence card.
   // 3) The owner says yes: the exact systemPrompt is applied and the run completes.
-  // A wake-up on failing standards runs that may run standards and propose changes (what the Fixer template was).
+  // A routine on failing standards runs that may run standards and propose changes (what the Fixer template was).
   const fixerTemplate = { name: 'Fixer', goal: 'Diagnose the failing standards run and propose a verified fix.', trigger: CHANGE_OPTIONS.find((o) => o.key === 'standards-fail')!.trigger, permissions: permissionsFrom({ readRecords: true, runEvals: true, proposeChanges: true }), dailyRuns: 5 }
   const fixerVal = validateMachine(fixerTemplate, entry.owner)
   await h.repo.put(NSID.machine, 'fixer', { $type: NSID.machine, ...fixerVal })

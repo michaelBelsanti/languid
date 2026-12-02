@@ -439,7 +439,7 @@ export function casePage(v: CaseView): Page {
     `</div>`
   const machineStepHtml = (m: NonNullable<CaseView['steps'][number]['machine']>) =>
     `<dl class="kv">` +
-    `<dt>Wake-up</dt><dd><code>${esc(m.rkey ?? m.name ?? '')}</code></dd>` +
+    `<dt>Routine</dt><dd><code>${esc(m.rkey ?? m.name ?? '')}</code></dd>` +
     (m.thread ? `<dt>Conversation</dt><dd><code>${esc(m.thread)}</code>${m.afterMessage ? ` <span class="muted">(after <code>${esc(m.afterMessage)}</code>)</span>` : ''}</dd>` : '') +
     (m.record ? `<dt>Trigger</dt><dd><code>${esc(`${m.record.collection}/${m.record.rkey}`)}</code></dd>` : '') +
     `</dl>` +
@@ -447,7 +447,7 @@ export function casePage(v: CaseView): Page {
   const steps = v.steps
     .map(
       (s, i) =>
-        `<h3>${v.steps.length > 1 ? `Step ${i + 1}` : s.machine ? 'What runs' : 'What it asks'}${s.thread === 'new' ? ' <span class="tag">new thread</span>' : ''}${s.machine ? ' <span class="tag">Wake-up</span>' : ''}</h3>` +
+        `<h3>${v.steps.length > 1 ? `Step ${i + 1}` : s.machine ? 'What runs' : 'What it asks'}${s.thread === 'new' ? ' <span class="tag">new thread</span>' : ''}${s.machine ? ' <span class="tag">Routine</span>' : ''}</h3>` +
         (s.machine ? machineStepHtml(s.machine) : s.turns.map((t) => `<div class="turn"><div class="who">Message</div><div class="prose">${esc(t)}</div></div>`).join('')) +
         (s.checks.length ? `<h3>Checks</h3>${s.checks.map(checkHtml).join('')}` : '<p class="muted">No checks in this step.</p>'),
     )

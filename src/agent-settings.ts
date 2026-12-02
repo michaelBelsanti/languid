@@ -49,7 +49,7 @@ export interface SettingsView {
   /** What compaction works out to with the current model, if it is known. */
   limits?: CompactionSettings
   wakeOnJobEnd: boolean
-  /** Whether the agent updates memory after conversations go quiet (its memory wake-up is on). */
+  /** Whether the agent updates memory after conversations go quiet (its memory routine is on). */
   memoryAfter?: boolean
   /** Whether computer tools that change things ask first, run, or go to a classifier (the agent's config). Absent: ask. */
   approval?: 'ask' | 'allow' | 'auto'
@@ -324,7 +324,7 @@ export function agentSettingsPage(v: SettingsView): Page {
     ) +
     `</section>`
 
-  // ---- memory after conversations (the agent's memory wake-up, src/machines.ts MEMORY_MACHINE)
+  // ---- memory after conversations (the agent's memory routine, src/machines.ts MEMORY_MACHINE)
   const memoryCard =
     `<section class="card" id="memory"><h2>Memory</h2>` +
     form(

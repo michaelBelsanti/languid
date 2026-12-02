@@ -10,7 +10,7 @@ export interface CardPage {
   title: string
   section: string
   description: string
-  /** Shown at the foot, without the scheme: `languid.ai/docs/wakeups`. */
+  /** Shown at the foot, without the scheme: `languid.ai/docs/routines`. */
   address: string
 }
 

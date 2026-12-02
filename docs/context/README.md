@@ -11,7 +11,7 @@ Code and git history are the ground truth for *how* things work. These pages hol
 | [rules.md](rules.md) | Always. How to work in this repo: velocity, git, checks, deploys, money, secrets, showing results. |
 | [architecture.md](architecture.md) | Touching data, storage, privacy, infra, the harness or the PDS. |
 | [spaces-compat.md](spaces-compat.md) | Bumping the PDS image, calling a Spaces method, or preparing for the Spaces beta. |
-| [product.md](product.md) | Changing features: models and credit, tasks, wake-ups, approvals, search, notifications, voice, inference API. |
+| [product.md](product.md) | Changing features: models and credit, tasks, routines, approvals, search, notifications, voice, inference API. |
 | [onboarding.md](onboarding.md) | Changing sign-up, the welcome flow, Home or first-agent setup. |
 | [analytics-dx.md](analytics-dx.md) | Changing product analytics for owners' apps (projects, capture API, browser script, the Product analytics docs tab): what mirrors PostHog and what differs. |
 | [ops.md](ops.md) | Logging, telemetry, feedback, admin pages, problem reports, health. |

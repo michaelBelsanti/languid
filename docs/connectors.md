@@ -48,7 +48,7 @@ What has to change: run state, hooks and abort move from the agent's harness to 
 
 What the caller sees: sending a message returns at once with where it went (`started` or `queued`, as Letta's `input_accepted` does), and the events to follow.
 
-The queues are in the service's memory, rebuilt from records at startup. A pending index can replace the record scan later as a cache, as [wakeups.md](wakeups.md) says.
+The queues are in the service's memory, rebuilt from records at startup. A pending index can replace the record scan later as a cache, as [routines.md](routines.md) says.
 
 **pi's place.** pi runs the agent loop itself: it fetches context, streams the model call through the service, and records each message. Two ways to fit it in:
 

@@ -1,6 +1,6 @@
 # Notifications
 
-Your agents can notify you when a job finishes, a reminder is due, or a question can't wait. They notify you from a chat or from a [wake-up](wakeups.md).
+Your agents can notify you when a job finishes, a reminder is due, or a question can't wait. They notify you from a chat or from a [routine](routines.md).
 
 - Choose where notifications reach you on [Notification settings](/settings/notifications) in Settings.
 - Messages from Languid itself are under [Notifications](/notifications) in the sidebar.
@@ -13,7 +13,7 @@ Your account email is where Languid writes to you about your account: when your 
 - The link opens a page with a **Confirm** button. Nothing is confirmed until you press it.
 - To change your address, type the new one under your current one and choose **Change**. Languid keeps using your current address until you enter the code sent to the new one.
 - Your agents email you at the same address only if you turn on **Email** under **Channels**.
-- Languid never emails you about approvals, tasks or wake-ups.
+- Languid never emails you about approvals, tasks or routines.
 
 ## Choose where notifications reach you
 
@@ -30,15 +30,15 @@ Your account email is where Languid writes to you about your account: when your 
 ## Who can see your address and your notifications
 
 - Only you can see your email address and which browsers you turned on. Languid stores them encrypted on its own server, and your agents never see them.
-- A browser notification reaches your browser through the browser maker's push service (such as Google's or Apple's) as an empty wake-up. Your browser then fetches the text from Languid, so the push service never sees what the notification says.
+- A browser notification reaches your browser through the browser maker's push service (such as Google's or Apple's) as an empty routine. Your browser then fetches the text from Languid, so the push service never sees what the notification says.
 
 ## How many notifications an agent can send
 
 - Each agent can send at most 10 notifications an hour and 40 a day.
 - Past that, Languid holds the notification back and tells your agent, who can tell you in the chat.
 
-## Get notified by a wake-up
+## Get notified by a routine
 
-A [wake-up](wakeups.md) can notify you the way your agent can in a chat, where you chose in [Notification settings](/settings/notifications). Ask your agent to set one up ([how](wakeups.md#ask-your-agent-to-set-up-a-wake-up)):
+A [routine](routines.md) can notify you the way your agent can in a chat, where you chose in [Notification settings](/settings/notifications). Ask your agent to set one up ([how](routines.md#ask-your-agent-to-set-up-a-routine)):
 
 > Every morning at 8, check my calendar and notify me about anything before 10.

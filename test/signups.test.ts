@@ -34,11 +34,11 @@ test('signup steps and where each owner stopped', () => {
     ev('signed-in', 'did:c', '2026-11-30T04:31:00Z'),
   ])
   const steps = Object.fromEntries(signupSteps(owners, rows).map((s) => [s.label, s.n]))
-  assert.deepEqual(steps, { 'Signed up': 3, 'Signed in': 2, 'Made an agent': 2, 'Sent a message': 1, 'Sent 5+ messages': 1, 'Made a wake-up': 1, 'Came back an hour later': 1 })
+  assert.deepEqual(steps, { 'Signed up': 3, 'Signed in': 2, 'Made an agent': 2, 'Sent a message': 1, 'Sent 5+ messages': 1, 'Made a routine': 1, 'Came back an hour later': 1 })
   const row = (did: string) => rows.find((r) => r.owner === did)
   assert.equal(stoppedAt(owners[0], row('did:a')), 'Sign-in failed')
   assert.equal(stoppedAt(owners[1], row('did:b')), 'Agent; first message failed')
-  assert.equal(stoppedAt(owners[2], row('did:c')), 'Made a wake-up')
+  assert.equal(stoppedAt(owners[2], row('did:c')), 'Made a routine')
   assert.equal(after('2026-11-30T04:30:00Z', '2026-11-30T04:42:00Z'), '+12m')
   assert.equal(after('2026-11-30T04:30:00Z', '2026-11-30T07:30:00Z'), '+3h')
 })

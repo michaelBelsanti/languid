@@ -113,7 +113,7 @@ export function signupSteps(owners: SignupOwner[], funnel: FunnelRow[]) {
     { label: 'Made an agent', n: reached((o, r) => o.agents.length > 0 || !!r?.firstAgent) },
     { label: 'Sent a message', n: reached((o, r) => t(o).messages > 0 || !!r?.firstChat) },
     { label: 'Sent 5+ messages', n: reached((o) => t(o).messages >= 5) },
-    { label: 'Made a wake-up', n: reached((o) => t(o).machines > 0) },
+    { label: 'Made a routine', n: reached((o) => t(o).machines > 0) },
     { label: 'Came back an hour later', n: reached((o) => !!o.lastSeenAt && Date.parse(o.lastSeenAt) - Date.parse(o.createdAt) > 3600_000) },
   ]
 }
@@ -121,7 +121,7 @@ export function signupSteps(owners: SignupOwner[], funnel: FunnelRow[]) {
 /** Where an owner stopped: the furthest step they reached. */
 export function stoppedAt(o: SignupOwner, r: FunnelRow | undefined): string {
   const t = ownerTotals(o)
-  if (t.machines) return 'Made a wake-up'
+  if (t.machines) return 'Made a routine'
   if (t.messages >= 5) return 'Chatting'
   if (t.messages || r?.firstChat) return 'Sent a message'
   if (o.agents.length || r?.firstAgent) return r?.lastChatFailure ? 'Agent; first message failed' : 'Made an agent'
@@ -218,8 +218,8 @@ export function adminSignupsPage(v: SignupsView): Page {
     })
     .join('')
   const owners = v.owners.length
-    ? `<div class="owners-wrap"><table class="owners su"><thead><tr><th>Owner</th><th>Signed up (UTC)</th><th>Invite</th><th>Signed in</th><th>Agent</th><th>First message</th><th>Messages</th><th>Wake-ups</th><th>Got to</th><th>Trouble</th><th>Last seen</th><th>Spent</th></tr></thead><tbody>${ownerRows}</tbody></table></div>` +
-      `<p class="muted small">Step times are after sign-up. Messages are the ones they sent, not wake-up runs; nothing they wrote is shown here.</p>`
+    ? `<div class="owners-wrap"><table class="owners su"><thead><tr><th>Owner</th><th>Signed up (UTC)</th><th>Invite</th><th>Signed in</th><th>Agent</th><th>First message</th><th>Messages</th><th>Routines</th><th>Got to</th><th>Trouble</th><th>Last seen</th><th>Spent</th></tr></thead><tbody>${ownerRows}</tbody></table></div>` +
+      `<p class="muted small">Step times are after sign-up. Messages are the ones they sent, not routine runs; nothing they wrote is shown here.</p>`
     : `<p class="muted">Nobody signed up in this window.</p>`
 
   const failed = v.failed.length

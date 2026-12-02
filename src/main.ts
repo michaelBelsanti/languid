@@ -1430,7 +1430,8 @@ async function main() {
   const { values, positionals } = parsed
   const [rawCommand, ...rest] = positionals
   // Keep existing scripts and installed runner services working.
-  const cmd = rawCommand === 'machine' ? 'computer' : rawCommand
+  // Old names: machine is computer; wakeups is routines (renamed 2026-12-02).
+  const cmd = rawCommand === 'machine' ? 'computer' : rawCommand === 'wakeups' ? 'routines' : rawCommand
   const state = loadState()
   // An installation (it has an owner on its PDS) writes space URIs in its PDS's form: Spaces alpha or beta.
   if (state.owner && state.pds && cmd && cmd !== 'help') await detectSpaceUriForm(state.pds, { tries: cmd === 'serve' ? 10 : 1 })
@@ -1787,10 +1788,10 @@ async function main() {
       return
     }
 
-    case 'wakeups': {
+    case 'routines': {
       const [action, name, ...args] = rest
-      if (!name || !['add', 'list', 'enable', 'disable', 'delete', 'jobs'].includes(action ?? '')) throw new UsageError('expected a wakeups subcommand and agent', cmd)
-      if (!(await serviceUp(state))) throw new UsageError('wakeups requires a running languid service', cmd)
+      if (!name || !['add', 'list', 'enable', 'disable', 'delete', 'jobs'].includes(action ?? '')) throw new UsageError('expected a routines subcommand and agent', cmd)
+      if (!(await serviceUp(state))) throw new UsageError('routines requires a running languid service', cmd)
       const client = clientFromState(state, name)
       if (action === 'list') return console.log(JSON.stringify(await client.listWakeups(), null, 2))
       if (action === 'add') {

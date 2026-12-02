@@ -1,5 +1,5 @@
-// Wake-up triggers (recordWritten), ai.languid.ops.issue, and flattening the inheritance wake-ups
-// had when they were Machines (flattenInherited; docs/wakeups.md).
+// Routine triggers (recordWritten), ai.languid.ops.issue, and flattening the inheritance routines
+// had when they were Machines (flattenInherited; docs/routines.md).
 
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -139,7 +139,7 @@ test('recordFires needs a createdAt after the Machine and every match field equa
   assert.equal(recordFires(t, r({ kind: 'bug', createdAt: iso(T0 - 1) }), iso(T0)), false)
 })
 
-test('ops_issue: only for maintainer agents, and only where the wake-up’s own rules allow it', () => {
+test('ops_issue: only for maintainer agents, and only where the routine’s own rules allow it', () => {
   const [triage, errors] = maintainerMachines().map((c, i) => rec(`c${i}`, c))
   assert.deepEqual([triage.value.name, errors.value.name], ['Triage', 'Error triage'])
   assert.equal(triage.value.enabled, false)
@@ -153,7 +153,7 @@ test('ops_issue: only for maintainer agents, and only where the wake-up’s own 
   assert.ok(!tools.some((t) => /^block_(?!read)|web_/.test(t)), 'no memory edits or web')
   assert.ok(tools.includes('notify'), 'may tell the owner about a serious new problem')
   assert.equal(toolEffect(policy, 'ops_issue', feedback), 'allow')
-  // Not a maintainer agent: no tool. A wake-up whose rules don't name it: no tool.
+  // Not a maintainer agent: no tool. A routine whose rules don't name it: no tool.
   assert.ok(!machineToolNames(policy, { inbox: true }).includes('ops_issue'))
   const other = rec('o', { permissions: permissionsFrom({ readRecords: true }) })
   assert.ok(!machineToolNames(machinePolicy(DEFAULT_POLICY, other.value), feedback).includes('ops_issue'))
@@ -220,7 +220,7 @@ test('an off Machine never fires, and turned back on it skips what came due whil
 })
 
 
-test('flattenInherited writes what each wake-up inherited into it, then deletes the maintainer template', async () => {
+test('flattenInherited writes what each routine inherited into it, then deletes the maintainer template', async () => {
   const s = space()
   const read = { method: 'com.atproto.repo.getRecord', effect: 'allow' as const }
   const notify = { method: 'ai.languid.notify.send', effect: 'allow' as const }

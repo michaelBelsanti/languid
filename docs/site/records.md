@@ -42,16 +42,16 @@ Open your agent's [Records page](/agent/records) (`/agents/<handle>/records`). L
 | `ai.languid.computer.node` | computer name | a [computer](computers.md) your agent may use |
 | `ai.languid.computer.permissions` | computer name | [what runs on that computer without asking](computers.md#choose-what-runs-without-asking) |
 | `ai.languid.mcp.servers` | `self` | your agent's [MCP servers](tools.md) and what each tool may do, signed by Languid |
-| `ai.languid.machine` | TID | a [wake-up](wakeups.md) (Machines until 2026-12-01): a message and when your agent gets it ([lexicon](../../lexicons/ai.languid.machine.json)) |
-| `ai.languid.run.wakeup` | TID | one automated run, from a wake-up or a finished job ([lexicon](../../lexicons/ai.languid.run.wakeup.json)) |
-| `ai.languid.run.schedule` | TID | an old scheduled prompt; Languid turns each into a wake-up and deletes it ([lexicon](../../lexicons/ai.languid.run.schedule.json)) |
+| `ai.languid.machine` | TID | a [routine](routines.md) (Machines until 2026-12-01): a message and when your agent gets it ([lexicon](../../lexicons/ai.languid.machine.json)) |
+| `ai.languid.run.wakeup` | TID | one automated run, from a routine or a finished job ([lexicon](../../lexicons/ai.languid.run.wakeup.json)) |
+| `ai.languid.run.schedule` | TID | an old scheduled prompt; Languid turns each into a routine and deletes it ([lexicon](../../lexicons/ai.languid.run.schedule.json)) |
 | `ai.languid.run.chatIntent` | thread | accepted chat work not yet finished |
 | `ai.languid.run` | TID | one run and how it went (below) |
 | `ai.languid.eval.case`, `.suite`, `.run`, `.result` | slug or TID | your agent's [evals](../evals.md) |
 
-An `ai.languid.run` has `kind` (chat, helper for a task, machine (a wake-up run), wakeup), `via`, `thread`, `model`, `status`, `error`, times, `durationMs`, tokens, cost in millionths of a dollar, `toolCalls`, `approvals` and up to 50 `events`. List them with `GET /xrpc/ai.languid.run.listRuns?agent=<name>` (`limit`, `cursor`).
+An `ai.languid.run` has `kind` (chat, helper for a task, machine (a routine run), wakeup), `via`, `thread`, `model`, `status`, `error`, times, `durationMs`, tokens, cost in millionths of a dollar, `toolCalls`, `approvals` and up to 50 `events`. List them with `GET /xrpc/ai.languid.run.listRuns?agent=<name>` (`limit`, `cursor`).
 
-An assistant message's `context` holds the system prompt, tools and permissions that the model call saw, each as `{ sha256, blob }`: a private blob of canonical JSON in your agent's space, and its sha256. Calls that saw the same prompt share one blob. `context.env` names the Languid version, app, computer, wake-up, lane and approval mode. [Export trajectories](trajectories.md) puts it all in one file per thread.
+An assistant message's `context` holds the system prompt, tools and permissions that the model call saw, each as `{ sha256, blob }`: a private blob of canonical JSON in your agent's space, and its sha256. Calls that saw the same prompt share one blob. `context.env` names the Languid version, app, computer, routine, lane and approval mode. [Export trajectories](trajectories.md) puts it all in one file per thread.
 
 ## Other spaces
 

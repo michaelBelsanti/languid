@@ -91,7 +91,7 @@ export const PUBLIC_READ_RULES: PolicyRule[] = ['did:web:public.api.bsky.app', '
  * Default policy: read repos, edit own blocks, rename own conversation threads, run evals on itself,
  * write records for other atproto apps (actor.rpg, app.bsky.*, ...) to its own space or public
  * repo, asking the owner before each write, upload the blobs those records reference, publish
- * static sites, asking once per publish, and set up its own wake-ups, asking once per change. The
+ * static sites, asking once per publish, and set up its own routines, asking once per change. The
  * floor still refuses generic writes to ai.languid.* and foreign repos.
  */
 export const DEFAULT_POLICY: Policy = {
@@ -109,7 +109,7 @@ export const DEFAULT_POLICY: Policy = {
     // Static sites (src/sites.ts): listing is a read; publishing or taking one down asks, once per call.
     { method: 'ai.languid.site.list', effect: 'allow' },
     { method: 'ai.languid.site.*', collection: 'place.wisp.fs', effect: 'approve' },
-    // Wake-ups (src/machines.ts): listing is a read; setting one up, changing or deleting it asks.
+    // Routines (src/machines.ts): listing is a read; setting one up, changing or deleting it asks.
     // Each rule also covers the other name (ai.languid.wakeups.*, METHOD_ALIASES).
     { method: 'ai.languid.machine.listMachines', effect: 'allow' },
     { method: 'ai.languid.machine.*', repo: 'self', collection: 'ai.languid.machine', effect: 'approve' },
@@ -159,18 +159,20 @@ const FLOOR_METHODS = [
 const isServiceCollection = (collection: string) => collection.toLowerCase().startsWith('ai.languid.')
 
 /**
- * Methods with two names (wake-ups were Machines until 2026-12-01): a rule naming either one decides
- * both, so policies written for ai.languid.machine.* cover ai.languid.wakeups.* and the other way round.
+ * Methods with several names (routines were Machines until 2026-12-01, then Wake-ups until 2026-12-02): a
+ * rule naming any one decides them all, so policies written for ai.languid.machine.* or ai.languid.wakeups.*
+ * cover ai.languid.routines.* and the other way round.
  */
-const WAKEUP_NAMES: [string, string][] = [
-  ['ai.languid.wakeups.list', 'ai.languid.machine.listMachines'],
-  ['ai.languid.wakeups.create', 'ai.languid.machine.create'],
-  ['ai.languid.wakeups.update', 'ai.languid.machine.update'],
-  ['ai.languid.wakeups.delete', 'ai.languid.machine.delete'],
+const ROUTINE_NAMES: string[][] = [
+  ['ai.languid.routines.list', 'ai.languid.wakeups.list', 'ai.languid.machine.listMachines'],
+  ['ai.languid.routines.create', 'ai.languid.wakeups.create', 'ai.languid.machine.create'],
+  ['ai.languid.routines.update', 'ai.languid.wakeups.update', 'ai.languid.machine.update'],
+  ['ai.languid.routines.delete', 'ai.languid.wakeups.delete', 'ai.languid.machine.delete'],
 ]
-export const METHOD_ALIASES: Record<string, string> = Object.fromEntries(WAKEUP_NAMES.flatMap(([a, b]) => [[a, b], [b, a]]))
-/** Whether a rule's method glob matches `method` or its other name. */
-const methodMatches = (pattern: string, method: string) => glob(pattern, method) || (Object.hasOwn(METHOD_ALIASES, method) && glob(pattern, METHOD_ALIASES[method]))
+/** Each name's other names. */
+export const METHOD_ALIASES: Record<string, string[]> = Object.fromEntries(ROUTINE_NAMES.flatMap((names) => names.map((n) => [n, names.filter((x) => x !== n)])))
+/** Whether a rule's method glob matches `method` or one of its other names. */
+const methodMatches = (pattern: string, method: string) => glob(pattern, method) || (Object.hasOwn(METHOD_ALIASES, method) && METHOD_ALIASES[method].some((m) => glob(pattern, m)))
 
 export function glob(pattern: string, value: string): boolean {
   const re = new RegExp(`^${pattern.split('*').map((p) => p.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`)

@@ -1779,7 +1779,7 @@ export const FORMS_JS = String.raw`(() => {
       b.style.minWidth = ''
     }
   }
-  // A Copy button (button[data-copy-text], a wake-up's link) puts its text on the clipboard and says so for a moment.
+  // A Copy button (button[data-copy-text], a routine's link) puts its text on the clipboard and says so for a moment.
   document.addEventListener('click', (e) => {
     const b = e.target instanceof Element ? e.target.closest('button[data-copy-text]') : null
     if (!b || !navigator.clipboard) return
@@ -1789,7 +1789,7 @@ export const FORMS_JS = String.raw`(() => {
       setTimeout(() => { b.textContent = was }, 1500)
     }, () => {})
   })
-  // A switch (form[data-switch], a wake-up's on/off) flips at once and saves in the background; the page
+  // A switch (form[data-switch], a routine's on/off) flips at once and saves in the background; the page
   // doesn't reload. The reply says what the row shows now; a failure flips it back and says so beside it.
   document.addEventListener('submit', (e) => {
     const form = e.target
@@ -1915,7 +1915,7 @@ export const isSettingsPath = (path: string) => SETTINGS_PATHS.some((p) => path 
 /** An agent's pages, the tabs of its page (agentHead), in order; the first is where its name leads. */
 export const AGENT_TABS = [
   ['memory', 'Memory'],
-  ['wakeups', 'Wake-ups'],
+  ['routines', 'Routines'],
   ['activity', 'Activity'],
   ['standards', 'Standards'],
   ['records', 'Records'],
@@ -1933,7 +1933,7 @@ export function agentTabOf(path: string, agent: string): AgentTab | undefined {
 
 /**
  * The sidebar of an app page (Cameron, 2026-11-25, "agent on top"): the agent's card right under the mark (its name opens
- * its page, a small button beside it switches agents), then what's this agent's: Home, Wake-ups, New thread and its threads;
+ * its page, a small button beside it switches agents), then what's this agent's: Home, Routines, New thread and its threads;
  * and at the foot what covers every agent: Notifications, Send feedback, Settings and who's signed in. The current agent is
  * the one whose page this is, or the last one opened (agent), or the first.
  */
@@ -1947,10 +1947,10 @@ export function appNav(v: { handle: string; agents: { name: string; displayName?
   // The current agent's New thread and threads: the chat page sends its own (with the thread it shows marked); other pages get the server's.
   const [newRow, threads = ''] = (cur ? (v.nest ?? agentNest(cur.name, [], null)) : '').split(NEST_SPLIT)
   const tab = cur ? agentTabOf(v.path, cur.name) : undefined
-  // Wake-ups has its own row, so on a Wake-ups page that row is the one marked.
-  const onPage = tab !== undefined && tab !== 'wakeups'
+  // Routines has its own row, so on a Routines page that row is the one marked.
+  const onPage = tab !== undefined && tab !== 'routines'
   const machines = cur
-    ? `<a class="item" href="${agentBase(cur.name)}/wakeups"${tab === 'wakeups' ? ' aria-current="page"' : ''}>${NAV_MACHINES}Wake-ups${v.machines ? `<span class="n" title="${v.machines} on">${v.machines}</span>` : ''}</a>`
+    ? `<a class="item" href="${agentBase(cur.name)}/routines"${tab === 'routines' ? ' aria-current="page"' : ''}>${NAV_MACHINES}Routines${v.machines ? `<span class="n" title="${v.machines} on">${v.machines}</span>` : ''}</a>`
     : ''
   // The agent card, right under the mark: everything under it (Home, New thread, threads) is this agent's.
   const agent = cur
@@ -2107,7 +2107,7 @@ export function agentHead(agent: string, tab: AgentTab, o: { displayName?: strin
   )
 }
 
-/** Wake-ups: a clock, as on the agent's Wake-ups page. */
+/** Routines: a clock, as on the agent's Routines page. */
 const NAV_MACHINES = ICON_NAV('<circle cx="12" cy="12" r="7.5"/><path d="M12 8v4l2.5 2.5"/>')
 const NAV_CHEVRON = ICON_NAV('<path d="m8 10 4-4 4 4M8 14l4 4 4-4"/>')
 const NAV_CHECK = ICON_NAV('<path d="m5.5 12.5 4 4 9-9"/>')
@@ -2370,7 +2370,7 @@ const LANDING_POINTS: [icon: string, title: string, text: string][] = [
   [
     '<circle cx="12" cy="12" r="7.5"/><path d="M12 8v4l2.5 2.5"/>',
     'Your agent wakes up on its own',
-    'Wake-ups start your agent at a time you pick or when something changes, and tell you when the work is done, so large jobs can wait their turn. Languid is built to run that work when compute costs less.',
+    'Routines start your agent at a time you pick or when something changes, and tell you when the work is done, so large jobs can wait their turn. Languid is built to run that work when compute costs less.',
   ],
   [
     '<circle cx="8.5" cy="15.5" r="3.5"/><path d="M11 13l7.5-7.5M15.5 8.5 17.5 10.5"/>',
@@ -2797,12 +2797,12 @@ export const FIRST_JOBS = {
     icon: '<circle cx="11" cy="11" r="6"/><path d="m15.5 15.5 4 4"/>',
     prompt: "Help me choose between options, like libraries, tools, services or hosting. Ask me what I'm deciding and what matters to me, then search the web, compare the top three in a short table and tell me which you'd pick and why, with links.",
   },
-  // A wake-up that reads public pages each morning: no computer needed.
+  // A routine that reads public pages each morning: no computer needed.
   watch: {
     title: 'Watch a project for me',
     line: 'A short note each morning on what changed.',
     icon: '<path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.5"/>',
-    prompt: "Keep an eye on a project for me. Ask me which project, like a GitHub repo, a changelog or a status page, then set up a wake-up for each morning: read it and send me a short note on new releases, issues or changes worth knowing about. Read it once now so I can see what the note will look like. Tell me the first morning run asks me once in my Inbox, where Always allow lets every later run read that site without asking.",
+    prompt: "Keep an eye on a project for me. Ask me which project, like a GitHub repo, a changelog or a status page, then set up a routine for each morning: read it and send me a short note on new releases, issues or changes worth knowing about. Read it once now so I can see what the note will look like. Tell me the first morning run asks me once in my Inbox, where Always allow lets every later run read that site without asking.",
   },
   // For someone just looking around: no schedule to set up, just a first conversation.
   hello: {
@@ -2823,7 +2823,7 @@ export function firstJobPrompt(job: FirstJob, task?: string): string | undefined
   return FIRST_JOBS[job]?.prompt
 }
 /** The ideas under the welcome page's box, in order: each fills the box with its title. */
-// Only jobs that work with nothing connected (web search and fetch, memory, wake-ups): a new owner has no computer yet
+// Only jobs that work with nothing connected (web search and fetch, memory, routines): a new owner has no computer yet
 // (Cameron, 2026-12-01). Work on my repo and Work on my computer still work from older links.
 export const WELCOME_IDEAS = ['hello', 'research', 'watch'] as const
 
@@ -4338,7 +4338,7 @@ export const CHAT_JS = String.raw`(() => {
     if (document.hidden) document.title = text + ' · ' + pageTitle
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) document.title = pageTitle })
-  // The browser's time zone: wake-up cards show times in it, and the Wake-ups page starts from it.
+  // The browser's time zone: routine cards show times in it, and the Routines page starts from it.
   const tz = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || '' } catch { return '' } })()
   if (tz && !/(?:^|;\s*)languid_tz=/.test(document.cookie)) document.cookie = 'languid_tz=' + encodeURIComponent(tz) + '; Path=/; Max-Age=31536000; SameSite=Lax'
 
@@ -5637,7 +5637,7 @@ export const CHAT_JS = String.raw`(() => {
     const buttons = box.querySelector('.buttons')
     if (!buttons) return
     if (box.classList.contains('mcard')) {
-      // The card keeps the wake-up as it was asked; once set up, the thread shows its line on the next load.
+      // The card keeps the routine as it was asked; once set up, the thread shows its line on the next load.
       box.classList.remove('editing')
       for (const x of box.querySelectorAll('form.mc-edit,.mc-error')) x.remove()
       const done = box.dataset.machine === 'update' ? 'Saved' : 'Set up'
@@ -5647,7 +5647,7 @@ export const CHAT_JS = String.raw`(() => {
     buttons.replaceWith(el('div', 'answer', (approved ? 'Allowed' : 'Denied') + (reason ? ': ' + reason : '')))
   }
 
-  // A wake-up card's Edit: the Wake-ups page's fields, inside the card. Set up then sends what changed.
+  // A routine card's Edit: the Routines page's fields, inside the card. Set up then sends what changed.
   const MACHINE_UNITS = { minutes: 60, hours: 3600, days: 86400, weeks: 604800 }
   function syncWhen(f) {
     const when = f.elements.when.value

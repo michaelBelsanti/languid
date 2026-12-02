@@ -153,7 +153,7 @@ export interface PendingTask {
 }
 
 export interface State {
-  /** On the service host: wake-ups' secret links (src/webhooks.ts), by the SHA-256 of each id; the id itself sealed. */
+  /** On the service host: routines' secret links (src/webhooks.ts), by the SHA-256 of each id; the id itself sealed. */
   webhooks?: Record<string, import('./webhooks.ts').WebhookEntry>
   /** Host-only active chat admissions: keyed by space and thread. */
   chatAdmissions?: Record<string, { message: string; approval: import('./records.ts').ChatIntent['approval']; released?: string[]; batches?: { reply: string; calls: string[] }[] }>

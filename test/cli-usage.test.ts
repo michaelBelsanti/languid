@@ -49,12 +49,13 @@ test('full usage lists every client command by section; admin only under admin -
 test('every command in the usage is one the CLI runs', () => {
   const main = fs.readFileSync(path.resolve(import.meta.dirname, '../src/main.ts'), 'utf8')
   for (const name of COMMAND_NAMES) {
-    if (name === 'update' || name === 'machine') continue // update: src/cli.ts; machine: renamed computer
+    if (name === 'update' || name === 'machine' || name === 'wakeups') continue // update: src/cli.ts; machine: renamed computer; wakeups: renamed routines
     assert.ok(main.includes(`case '${name}':`), `src/main.ts has no case for ${name}`)
   }
   assert.equal(helpTopic('logout'), 'login')
   assert.equal(helpTopic('disconnect'), 'connect')
   assert.equal(helpTopic('machine'), 'computer')
+  assert.equal(helpTopic('wakeups'), 'routines')
   assert.equal(helpTopic('nope'), undefined)
 })
 

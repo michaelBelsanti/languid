@@ -32,7 +32,7 @@ languid
 - **[Memory](https://languid.ai/docs/agents) you own.** Memory blocks, threads and instructions live in your Space, readable by any client.
 - **Works on your [computers](https://languid.ai/docs/computers).** Any machine can run an agent's tools, and the agent picks one per command.
 - **Your choice of [model](https://languid.ai/docs/models).** Run Inkling 2 Small on Languid credit, or bring your ChatGPT or Grok plan, Anthropic key or OpenRouter account.
-- **Background [work](https://languid.ai/docs/wakeups).** Your agent wakes up on its own, on a schedule or when something changes.
+- **Background [work](https://languid.ai/docs/routines).** Your agent wakes up on its own, on a schedule or when something changes.
 - **Wherever you talk.** pi, the browser, [Discord](https://languid.ai/docs/discord), and [Claude, ChatGPT or any MCP app](https://languid.ai/docs/mcp).
 - **Agents that improve [safely](https://languid.ai/docs/standards).** Test changes against standards the agent can't game.
 

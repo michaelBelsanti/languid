@@ -101,7 +101,7 @@ A memory block is a labelled piece of text that your agent reads and edits, such
 Two more start pinned:
 
 - `onboarding`: the setup steps, starting with connecting a [computer](computers.md). Your agent unpins it when you finish or skip setup, or right away when you've set up Languid with another agent.
-- `languid-system`: notes from Languid on reaching the Languid maintainer, sending feedback, reading these docs and helping you set up computers and [wake-ups](wakeups.md). Languid keeps it up to date for every agent, and your agent can't edit it. Your agent can unpin it to save context.
+- `languid-system`: notes from Languid on reaching the Languid maintainer, sending feedback, reading these docs and helping you set up computers and [routines](routines.md). Languid keeps it up to date for every agent, and your agent can't edit it. Your agent can unpin it to save context.
 
 - **Pinned:** your agent sees the whole block every turn, in every thread.
 - **Unpinned:** your agent sees only the label and description, and reads the whole block when needed. This keeps each turn's prompt shorter.
@@ -149,15 +149,15 @@ Your agent can search the web and read pages, for anything newer than what the m
 
 ## Notifications
 
-Your agent can notify you on Discord, Telegram, by email or in your browser, from a chat or a wake-up. See [Notifications](notifications.md) and set where they go in [Notification settings](/settings/notifications).
+Your agent can notify you on Discord, Telegram, by email or in your browser, from a chat or a routine. See [Notifications](notifications.md) and set where they go in [Notification settings](/settings/notifications).
 
-## Wake-ups
+## Routines
 
-Your agent wakes up on its own, on a schedule or when something changes. Add one on [Wake-ups](/agent/wakeups); see [Wake-ups](wakeups.md). Requests that need your yes wait in your [Inbox](/inbox).
+Your agent wakes up on its own, on a schedule or when something changes. Add one on [Routines](/agent/routines); see [Routines](routines.md). Requests that need your yes wait in your [Inbox](/inbox).
 
 ## See every run your agent made (Activity)
 
-A run is one stretch of work by your agent, such as answering a message. [Activity](/agent/activity) lists every run your agent makes, newest first: chats, tasks and wake-up runs. Each row shows:
+A run is one stretch of work by your agent, such as answering a message. [Activity](/agent/activity) lists every run your agent makes, newest first: chats, tasks and routine runs. Each row shows:
 
 - what started the run, the model and how long it took
 - how much text the model read and wrote (in tokens), the cost, and how many actions your agent took

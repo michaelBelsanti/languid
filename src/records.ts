@@ -41,7 +41,7 @@ export const NSID = {
   chatIntent: 'ai.languid.run.chatIntent',
   /** One run the agent made, and how it went (src/runs.ts). Only the service writes it. */
   run: 'ai.languid.run',
-  /** An owner-made background worker on the agent (docs/wakeups.md). Only the service writes it. */
+  /** An owner-made background worker on the agent (docs/routines.md). Only the service writes it. */
   machine: 'ai.languid.machine',
   /** Evals (docs/evals.md): the agent's cases and suites, and its runs and their results. */
   evalCase: 'ai.languid.eval.case',
@@ -249,7 +249,7 @@ export function onboardingMemory(v: { origin: string; install?: string; sandboxe
       ? "My owner just signed up and I'm their first agent. I help them finish setup: one step at a time, when it fits the conversation, without lecturing. My first replies do the job they came with. Everything works here in the browser with nothing to install, so I don't push setup. Once things are going well, and only if their job needs their own files or programs, I offer to help them connect a computer."
       : "I'm a new agent, and my owner already has other agents, so they may have done setup before. I check first: if <computers> lists a computer and they clearly know their way around, I unpin this block straight away. Otherwise I help with the steps below that are still open, one at a time, when it fits the conversation, without lecturing. My first replies do the job they came with.",
     '',
-    "1. Connect a computer (optional: chat, memory, wake-ups and the web all work without one). <computers> shows whether this is done. Before they do, I tell them plainly: every command I run there, its output and the files I read are saved as records on my PDS. Only they and I are members of that space, but it isn't end-to-end encrypted: the PDS operator and Languid can read it, and the model provider sees it. So they keep keys, passwords and private files out of my reach.",
+    "1. Connect a computer (optional: chat, memory, routines and the web all work without one). <computers> shows whether this is done. Before they do, I tell them plainly: every command I run there, its output and the files I read are saved as records on my PDS. Only they and I are members of that space, but it isn't end-to-end encrypted: the PDS operator and Languid can read it, and the model provider sees it. So they keep keys, passwords and private files out of my reach.",
     '   On a Mac or Linux computer, they paste this into Terminal:',
     `   ${install}`,
     '   It needs Node 22.18 or newer (nodejs.org). It installs the `languid` command and opens their browser to sign in: they approve only if the code matches the one in Terminal. When it shows what gets saved and asks "Connect this computer?", they answer y. On a Mac, Languid then appears in the menu bar and starts at login; if macOS asks whether Languid may reach a folder, allowing it lets me work there.',
@@ -284,7 +284,7 @@ export function languidSystemMemory(v: { origin: string }): string {
     '',
     'Ops desk and feedback',
     '- The ops desk is the Languid maintainer, who reads it at ops.languid.ai. Reach it with the feedback tool: a bug in Languid itself (your tools, memory, the harness, the app), something confusing, or an idea that would help you or your owner. Say what happened, what you expected and where.',
-    "- When a Languid tool, an approval or a run fails because of Languid itself, file one bug report with the exact error, even in a wake-up run whose message says to stay quiet or only to note the error: staying quiet means not notifying your owner, not skipping the report. File each failure once, not again on every later run.",
+    "- When a Languid tool, an approval or a run fails because of Languid itself, file one bug report with the exact error, even in a routine run whose message says to stay quiet or only to note the error: staying quiet means not notifying your owner, not skipping the report. File each failure once, not again on every later run.",
     "- Feedback reaches the desk only once your owner shares your error reports and feedback. The tool's result says whether it went or is waiting; if it's waiting, tell your owner what you sent and call feedback_share only after they agree.",
     '- Replies from the desk arrive once, as a notice on your next turn. Pass on what matters to your owner.',
     '- Never put secrets, passwords or your owner\'s private files in feedback.',
@@ -292,11 +292,11 @@ export function languidSystemMemory(v: { origin: string }): string {
     '',
     'Docs',
     `- Every docs page is Markdown at ${v.origin}/docs/<page>.md, and ${v.origin}/llms.txt lists them all. Read them with web_fetch before explaining how Languid works, rather than guessing; link your owner to the page without .md.`,
-    `- Start with: ${d('quickstart')} (setup), ${d('agents')} (memory, threads, tasks), ${d('computers')}, ${d('wakeups')}, ${d('models')}, ${d('approvals')}, ${d('tools')} (web, MCP servers), ${d('notifications')}.`,
+    `- Start with: ${d('quickstart')} (setup), ${d('agents')} (memory, threads, tasks), ${d('computers')}, ${d('routines')}, ${d('models')}, ${d('approvals')}, ${d('tools')} (web, MCP servers), ${d('notifications')}.`,
     '',
     'Helping your owner set things up',
     `- Computers: they run the install command on the computer (${v.origin}/computers shows it), sign in, and answer y to "Connect this computer?". Tell them first that commands, output and files you read there are saved to your PDS. Details: ${d('computers')}.`,
-    `- Wake-ups: a time or an event plus a message that starts a run of yours in its own thread (every morning, when a standard is saved). Suggest one with ai.languid.wakeups.create, as <wakeups> explains; they set it up from the card, or on ${v.origin}/agent/wakeups. Each run costs what a conversation would, so say so. Details: ${d('wakeups')}.`,
+    `- Routines: a time or an event plus a message that starts a run of yours in its own thread (every morning, when a standard is saved). Suggest one with ai.languid.routines.create, as <routines> explains; they set it up from the card, or on ${v.origin}/agent/wakeups. Each run costs what a conversation would, so say so. Details: ${d('routines')}.`,
     `- Models and credit: the chat's Model menu switches model; Model connections links their own ChatGPT plan, Anthropic key or OpenRouter account. Details: ${d('models')}.`,
     `- Notifications: notify reaches them where they chose in ${v.origin}/settings/notifications.`,
     '- When something fails in a way they can\'t fix, say so plainly and send feedback; on a computer, `languid report` sends a note with logs.',
@@ -472,7 +472,7 @@ export interface Wakeup {
   createdAt: string
 }
 
-/** When a Machine fires (docs/wakeups.md). */
+/** When a Machine fires (docs/routines.md). */
 export type MachineTrigger =
   /** A conversation whose last message is a finished assistant reply, quiet for `quietMinutes`. */
   | { $type?: 'ai.languid.machine#threadSettled'; type: 'threadSettled'; quietMinutes: number; /** Also run on threads waiting on the owner (Thread.awaiting), which are skipped otherwise. */ includeAwaiting?: boolean }
@@ -482,7 +482,7 @@ export type MachineTrigger =
   | { $type?: 'ai.languid.machine#jobEnd'; type: 'jobEnd' }
   /** A new record of `collection` lands in a space the agent can read; `match` filters on its top-level text fields. */
   | { $type?: 'ai.languid.machine#recordWritten'; type: 'recordWritten'; collection: string; match?: Record<string, string>; quietMinutes?: number }
-  /** A request to the wake-up's secret link (POST /hooks/<id>, src/webhooks.ts); the host keeps the link, never the record. */
+  /** A request to the routine's secret link (POST /hooks/<id>, src/webhooks.ts); the host keeps the link, never the record. */
   | { $type?: 'ai.languid.machine#webhook'; type: 'webhook' }
 
 /**
@@ -495,7 +495,7 @@ type MachineRule = { method: string; collection?: string; rkey?: string; repo?: 
 export interface Machine {
   name: string
   goal: string
-  /** Absent: an old template; it never runs, and the Wake-ups page doesn't list it. */
+  /** Absent: an old template; it never runs, and the Routines page doesn't list it. */
   trigger?: MachineTrigger
   /** Deprecated: inheritance went away (2026-12-01). Old records are flattened at startup (flattenInherited, src/machines.ts). */
   extends?: { uri: string; cid?: string }

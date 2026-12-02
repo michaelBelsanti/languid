@@ -80,12 +80,13 @@ export const COMMANDS: Record<string, string[]> = {
     'languid thread export <agent> <thread> [--format atif]  one conversation as an ATIF trajectory (JSON), its tasks embedded',
   ],
   models: ['languid models [filter]  the models your agents can use, as provider/id'],
-  wakeups: [
-    'languid wakeups add <agent> --at ISO-time [--every seconds] <prompt…>  schedule a short check-in, with no commands or file changes',
-    'languid wakeups list <agent>  schedules and past wakeups, as JSON',
-    'languid wakeups enable|disable <agent> <schedule-rkey>  turn future wakeups on or off',
-    'languid wakeups delete <agent> <schedule-rkey>  delete a schedule for good',
-    'languid wakeups jobs <agent> on|off  a check-in after each background job finishes',
+  routines: [
+    'languid routines add <agent> --at ISO-time [--every seconds] <prompt…>  schedule a short check-in, with no commands or file changes',
+    'languid routines list <agent>  routines, schedules and their past runs, as JSON',
+    'languid routines enable|disable <agent> <rkey>  turn a routine\'s future runs on or off',
+    'languid routines delete <agent> <rkey>  delete a routine for good',
+    'languid routines jobs <agent> on|off  a check-in after each background job finishes',
+    '(languid wakeups … is the same command, by its old name)',
   ],
   permissions: [
     'languid permissions <agent> [--json]  every rule: what runs without asking on each computer, and what scripts may do',
@@ -176,14 +177,14 @@ export const COMMANDS: Record<string, string[]> = {
 /** The full usage's sections, in order; `admin` is listed only by `languid admin --help`. */
 const SECTIONS: [string, string[]][] = [
   ['Start', ['chat', 'login', 'account', 'update']],
-  ['Agents', ['agent', 'run', 'thread', 'models', 'connect', 'groups', 'wakeups', 'permissions', 'blocks', 'eval', 'records']],
+  ['Agents', ['agent', 'run', 'thread', 'models', 'connect', 'groups', 'routines', 'permissions', 'blocks', 'eval', 'records']],
   ['Computers and tools', ['computer', 'mcp']],
   ['Problems and feedback', ['report', 'errors', 'feedback']],
   ['Run your own Languid', ['init', 'serve']],
 ]
 
 /** Commands handled under another command's help. */
-const HELP_ALIASES: Record<string, string> = { logout: 'login', whoami: 'login', disconnect: 'connect', telemetry: 'errors', machine: 'computer' }
+const HELP_ALIASES: Record<string, string> = { logout: 'login', whoami: 'login', disconnect: 'connect', telemetry: 'errors', machine: 'computer', wakeups: 'routines' }
 
 /** Every word src/main.ts takes as a command, aliases included. */
 export const COMMAND_NAMES: ReadonlySet<string> = new Set([...Object.keys(COMMANDS), ...Object.keys(HELP_ALIASES)])

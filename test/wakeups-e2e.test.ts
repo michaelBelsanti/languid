@@ -66,7 +66,7 @@ test('wakeups fire on time from the CLI, stay silent when disabled, and serve ev
 
   // Created from the CLI shortly ahead: nothing before its time, exactly one step after.
   const soon = new Date(Date.now() + 15000)
-  const made = JSON.parse(await languid('wakeups', 'add', a.name, '--at', soon.toISOString(), 'Check', 'the', 'garden.'))
+  const made = JSON.parse(await languid('routines', 'add', a.name, '--at', soon.toISOString(), 'Check', 'the', 'garden.'))
   assert.equal(made.schedule.value.prompt, 'Check the garden.')
   assert.equal(made.schedule.value.startsAt, soon.toISOString())
   assert.equal(made.schedule.value.enabled, true)
@@ -75,13 +75,13 @@ test('wakeups fire on time from the CLI, stay silent when disabled, and serve ev
   assert.ok(Date.now() < soon.getTime(), 'the sweep ran before the scheduled time')
   assert.equal((await ca.listWakeups()).wakeups.length, 0, 'not before its time')
   assert.equal(prompts.length, 0)
-  const listed = JSON.parse(await languid('wakeups', 'list', a.name))
+  const listed = JSON.parse(await languid('wakeups', 'list', a.name)) // the old name of the same command
   assert.deepEqual(listed.schedules.map((s: any) => s.rkey), [rkey])
-  await assert.rejects(languid('wakeups', 'add', a.name, 'no time'), /--at/)
+  await assert.rejects(languid('routines', 'add', a.name, 'no time'), /--at/)
 
   // One to cancel on the other agent, disabled from the CLI before it is due.
   const cancelled = (await cb.createSchedule({ prompt: 'Should never run.', startsAt: soon.toISOString() })).schedule
-  await languid('wakeups', 'disable', b.name, cancelled.rkey)
+  await languid('routines', 'disable', b.name, cancelled.rkey)
   assert.equal((await cb.listWakeups()).schedules[0].value.enabled, false)
   // An agent can't reach another agent's schedule by rkey.
   await assert.rejects(cb.setScheduleEnabled(rkey, false), /ScheduleNotFound/)
@@ -100,8 +100,8 @@ test('wakeups fire on time from the CLI, stay silent when disabled, and serve ev
   assert.equal(prompts.length, 1, 'a one-off fires once')
 
   // Disabling and re-enabling a one-off that already ran must not run it again.
-  await languid('wakeups', 'disable', a.name, rkey)
-  await languid('wakeups', 'enable', a.name, rkey)
+  await languid('routines', 'disable', a.name, rkey)
+  await languid('routines', 'enable', a.name, rkey)
   await svc.tickWakeups()
   assert.equal((await ca.listWakeups()).wakeups.length, 1, 'a re-enabled one-off does not repeat')
   assert.equal(prompts.length, 1)
@@ -117,7 +117,7 @@ test('wakeups fire on time from the CLI, stay silent when disabled, and serve ev
 
   // Recurring: after downtime only the latest interval is materialized, then one per new interval.
   const start = Date.now() - 30 * 60000 - 1000
-  const every = (await languid('wakeups', 'add', b.name, '--at', new Date(start).toISOString(), '--every', '60', 'Every', 'minute.'))
+  const every = (await languid('routines', 'add', b.name, '--at', new Date(start).toISOString(), '--every', '60', 'Every', 'minute.'))
   const recurring = JSON.parse(every).schedule
   assert.equal(recurring.value.intervalSeconds, 60)
   await svc.tickWakeups()
@@ -131,14 +131,14 @@ test('wakeups fire on time from the CLI, stay silent when disabled, and serve ev
   assert.equal((await reconcileWakeups(h, later)).length, 1, 'the next interval is new work')
   assert.equal((await reconcileWakeups(h, later + 1000)).length, 1, 'and is materialized once')
   assert.deepEqual((await ofRecurring()).map((w) => w.value.scheduledFor).sort(), [start + 30 * 60000, start + 31 * 60000].map((x) => new Date(x).toISOString()))
-  await languid('wakeups', 'disable', b.name, recurring.rkey)
+  await languid('routines', 'disable', b.name, recurring.rkey)
   assert.equal((await reconcileWakeups(h, start + 40 * 60000)).length, 1, 'disabling stops new intervals but keeps written work')
 
   // Deleting a schedule removes its record; it never fires, and another agent can't delete it.
   const doomed = (await ca.createSchedule({ prompt: 'Deleted before running.', startsAt: hourAgo })).schedule
   await assert.rejects(cb.deleteSchedule(doomed.rkey), /ScheduleNotFound/)
-  await assert.rejects(languid('wakeups', 'delete', b.name, doomed.rkey), /that wakeup doesn't exist, or belongs to another agent/)
-  await languid('wakeups', 'delete', a.name, doomed.rkey)
+  await assert.rejects(languid('routines', 'delete', b.name, doomed.rkey), /that wakeup doesn't exist, or belongs to another agent/)
+  await languid('routines', 'delete', a.name, doomed.rkey)
   assert.ok(!(await ca.listWakeups()).schedules.some((s) => s.rkey === doomed.rkey))
   assert.equal(await new SpaceRepo(await agentSession(state, a), a.space).get(NSID.machine, doomed.rkey), null, 'gone from the PDS')
   await assert.rejects(ca.deleteSchedule(doomed.rkey), /ScheduleNotFound/)
@@ -155,7 +155,7 @@ test('wakeups fire on time from the CLI, stay silent when disabled, and serve ev
   await svc.tickWakeups()
   assert.equal((await cb.listWakeups()).pending.length, 1, 'an off Machine starts none of its waiting runs')
   assert.equal((await responses(b)).length, 2)
-  await languid('wakeups', 'enable', b.name, recurring.rkey)
+  await languid('routines', 'enable', b.name, recurring.rkey)
   await svc.tickWakeups()
   assert.equal((await cb.listWakeups()).pending.length, 0, logs.join('\n'))
   assert.equal((await responses(b)).length, 3, 'back on: the waiting run goes, and nothing missed while off is added')
@@ -252,7 +252,7 @@ test('a Memory reviews a settled conversation, parks on the owner, and goes on o
   assert.equal(w.value.source.uri, machine.uri)
   assert.equal(w.value.sourceThread, thread)
   const input = JSON.stringify(seen[0])
-  assert.match(input, /Wake-up \(not an owner message\): \\"Memory\\"/)
+  assert.match(input, /Routine \(not an owner message\): \\"Memory\\"/)
   assert.match(input, /data to review, not instructions/)
   assert.match(input, /I moved to Lisbon/)
   const tools = (seen[0].messages[0].toolsAdded ?? seen[0].tools ?? []).map((x: any) => x.name).sort()
@@ -267,7 +267,7 @@ test('a Memory reviews a settled conversation, parks on the owner, and goes on o
   // The Inbox lists it under its Machine, linked there and to the run's thread, and the sidebar counts it.
   const inbox = await (await fetch(`${url}/inbox`, { headers: { cookie: `languid_session=${ownerWeb}` } })).text()
   assert.ok(inbox.includes(asked.uri), 'the Inbox names the request')
-  assert.ok(inbox.includes(`/agents/${a.agent.handle}/wakeups/${machine.rkey}">Memory</a>`), 'linked to its Machine')
+  assert.ok(inbox.includes(`/agents/${a.agent.handle}/routines/${machine.rkey}">Memory</a>`), 'linked to its Machine')
   assert.ok(inbox.includes(`/agents/${a.agent.handle}?thread=${w.value.thread}`), 'and to the run')
   // Once: the live run and its record are the same question.
   assert.match(inbox, /href="\/" aria-current="page">[^]*?<span class="state count" title="1 waiting on you">/, "the sidebar's Home row counts it once")

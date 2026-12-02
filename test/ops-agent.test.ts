@@ -142,7 +142,7 @@ test('the ops account becomes an agent of the installation owner, once, and is k
   const config = await repo.get(NSID.agentConfig, 'self')
   assert.match(config!.value.systemPrompt, /operations agent/)
   assert.match((await repo.get(NSID.block, 'persona'))!.value.value, /operations agent/)
-  // Its wake-ups: Triage (off) and Error triage (on), each with the maintainer's rules; no template, no starters.
+  // Its routines: Triage (off) and Error triage (on), each with the maintainer's rules; no template, no starters.
   const wanted = ['Error triage', 'Triage']
   const names = (ms: { value: { name: string } }[]) => ms.map((m) => m.value.name).sort()
   let machines: any[] = []

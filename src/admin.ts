@@ -601,7 +601,7 @@ export function adminEmailPage(v: AdminEmailView): Page {
       `<h1>Email</h1>` +
       `<p><a href="/admin">Admin</a></p>` +
       notice +
-      `<p class="muted">Account email only: invite links from Admin, address confirmations, credit running low (at $1 or less) and credit used up, once per credit total, and the alpha notice below. Nothing about approvals, tasks or wake-ups.</p>` +
+      `<p class="muted">Account email only: invite links from Admin, address confirmations, credit running low (at $1 or less) and credit used up, once per credit total, and the alpha notice below. Nothing about approvals, tasks or routines.</p>` +
       `<h2>Sending</h2>` +
       (v.configured
         ? `<p>From ${esc(v.from ?? '')}. Sent ${v.counts.hour} in the last hour (limit ${v.limits.hourly}) and ${v.counts.day} today (limit ${v.limits.daily}); the counts restart with the service. ${v.withEmail} of ${v.owners} owner${v.owners === 1 ? '' : 's'} have a confirmed account email.</p>`

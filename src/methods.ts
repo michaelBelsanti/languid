@@ -45,6 +45,8 @@ export interface Method {
   nsid: string
   kind: 'query' | 'procedure'
   description: string
+  /** An old name of another method: callable, and left out of the prompt's list of methods (renderXrpcContext). */
+  alias?: boolean
   input: Schema
   output?: Schema
   /** What a call touches, for the policy. `self` is the agent's own account. */
@@ -83,7 +85,7 @@ export const SPACE_COLLECTIONS: Record<string, string> = {
   [NSID.toolDefinition]: 'definitions of your tools',
   [NSID.computer]: 'computers that run your computer tools',
   [NSID.toolJob]: 'background jobs and their outcomes',
-  [NSID.machine]: 'Wake-ups: a time or an event plus a message that starts a run of yours, set up by your owner or by you (ai.languid.wakeups.create); each run has its own thread',
+  [NSID.machine]: 'Routines: a time or an event plus a message that starts a run of yours, set up by your owner or by you (ai.languid.routines.create); each run has its own thread',
   [NSID.wakeup]: 'automated inputs; assistant messages link back with wakeup URI and CID',
   [NSID.run]: 'your runs: what started each, model, duration, tokens, cost, approvals and how it ended; `thread` is the thread rkey',
   [NSID.approvalRequest]: 'calls that asked your owner first; `call` is the tool.call',
@@ -781,12 +783,12 @@ const startRun: Method = {
         machines: {
           type: 'array',
           items: obj({
-            rkey: str('Wake-up rkey to modify on the scratch copies'),
+            rkey: str('Routine rkey to modify on the scratch copies'),
             goal: str('New goal to try'),
             permissions: { type: ['object', 'null'], description: 'Policy { rules } to try, or null for no tools' },
             model: { type: ['object', 'null'], description: '{ provider, id } to try, or null for the agent\'s model' },
           }, ['rkey']),
-          description: 'Wake-up edits to try on the scratch copies',
+          description: 'Routine edits to try on the scratch copies',
         },
       }),
     },
@@ -899,7 +901,7 @@ const proposeChange: Method = {
   nsid: 'ai.languid.eval.proposeChange',
   kind: 'procedure',
   description:
-    'Propose applying the exact changes (system prompt, model, reasoning, blocks, or wake-up edits) verified by a completed eval run. Your owner sees the service-verified eval and holdout results alongside the proposed change and chooses whether to apply it.',
+    'Propose applying the exact changes (system prompt, model, reasoning, blocks, or routine edits) verified by a completed eval run. Your owner sees the service-verified eval and holdout results alongside the proposed change and chooses whether to apply it.',
   input: obj({
     run: str('URI or rkey of a completed ai.languid.eval.run that tested the changes (ideally a passing gate run)'),
     summary: str('Short explanation (1-2 sentences) of what changed and why'),
@@ -929,16 +931,16 @@ const proposeChange: Method = {
 
 export const EVAL_METHODS: Method[] = [listCases, getCase, putCase, deleteCase, listRuns, startRun, getRun, proposeChange]
 
-// ---- Wake-ups (docs/wakeups.md) --------------------------------------------
-// The agent can set up wake-ups on itself, as its owner can on the Wake-ups page. Each change asks the
-// owner once (the default policy), and a wake-up's permissions only narrow the agent's own policy, so
-// nothing the agent sets up can do more than the agent itself. The ai.languid.wakeups.* names are the
-// documented ones; ai.languid.machine.* (from when wake-ups were Machines) work the same, and a policy
+// ---- Routines (docs/routines.md) --------------------------------------------
+// The agent can set up routines on itself, as its owner can on the Routines page. Each change asks the
+// owner once (the default policy), and a routine's permissions only narrow the agent's own policy, so
+// nothing the agent sets up can do more than the agent itself. The ai.languid.routines.* names are the
+// documented ones; ai.languid.wakeups.* work the same, and ai.languid.machine.* (from when routines were Machines) too, and a policy
 // rule for either name covers both (METHOD_ALIASES, src/policy.ts).
 
 const machineHost = (ctx: MethodContext) => {
   const host = ctx.store.machineHost
-  if (!host) throw new Error("Wake-ups can't be set up from here (only in the service)")
+  if (!host) throw new Error("Routines can't be set up from here (only in the service)")
   return host
 }
 const machineTarget = (args: any) => ({ repo: 'self' as const, collection: NSID.machine, rkey: typeof args?.rkey === 'string' && args.rkey ? args.rkey : undefined, write: true })
@@ -952,9 +954,9 @@ const triggerSchema: Schema = {
   type: 'object',
   description:
     'When it wakes you. { type: "schedule", startsAt, intervalSeconds? } once at startsAt (ISO time with a timezone), or every intervalSeconds (60 or more) from it; ' +
-    '{ type: "recordWritten", collection, match? } once for each new record of that collection in your space (made after the wake-up), optionally only those whose top-level text fields equal match, ' +
+    '{ type: "recordWritten", collection, match? } once for each new record of that collection in your space (made after the routine), optionally only those whose top-level text fields equal match, ' +
     'for example ai.languid.eval.case (a standard is saved) or ai.languid.eval.run with match { status: "completed" }; { type: "recordWritten", collection, match?, quietMinutes } instead runs once for a burst of them, after quietMinutes (1-1440) with none new; ' +
-    '{ type: "webhook" } when another service calls its secret link (a GitHub webhook, a form, a script): you get the request body after the message. Your owner copies the link from the wake-up\'s page.',
+    '{ type: "webhook" } when another service calls its secret link (a GitHub webhook, a form, a script): you get the request body after the message. Your owner copies the link from the routine\'s page.',
   properties: {
     type: { type: 'string', enum: ['schedule', 'recordWritten', 'webhook'] },
     collection: str('recordWritten: the collection NSID to watch'),
@@ -981,14 +983,14 @@ const machineFields: Record<string, Schema> = {
   dailyRuns: int('Most runs it may start per UTC day', 1, 1000, 50),
   enabled: { type: 'boolean', description: 'Off: it keeps its settings and doesn\'t run. Default on.' },
 }
-const machineOut: Schema = obj({ machine: obj({ uri: str('Wake-up URI'), rkey: str('Its record key'), value: { type: 'object', description: 'The wake-up (an ai.languid.machine record; goal is its message)' } }) }, ['machine'])
-/** Without permissions, a new wake-up may do what the agent may; null on update means the same. */
+const machineOut: Schema = obj({ machine: obj({ uri: str('Routine URI'), rkey: str('Its record key'), value: { type: 'object', description: 'The routine (an ai.languid.machine record; goal is its message)' } }) }, ['machine'])
+/** Without permissions, a new routine may do what the agent may; null on update means the same. */
 const withOwnPermissions = (args: Record<string, unknown> | undefined, creating: boolean) => (creating ? (args?.permissions === undefined || args.permissions === null ? { ...args, permissions: AGENT_OWN } : args) : args?.permissions === null ? { ...args, permissions: AGENT_OWN } : args)
 
 const listMachines: Method = {
-  nsid: 'ai.languid.wakeups.list',
+  nsid: 'ai.languid.routines.list',
   kind: 'query',
-  description: 'List your wake-ups (set up on you by your owner or by you), each with its settings, runs started today and latest run.',
+  description: 'List your routines (set up on you by your owner or by you), each with its settings, runs started today and latest run.',
   input: obj({}),
   output: obj({ machines: { type: 'array', items: { type: 'object' } } }, ['machines']),
   target: () => ({ repo: 'self', collection: NSID.machine, write: false }),
@@ -999,17 +1001,17 @@ const listMachines: Method = {
 }
 
 const createMachine: Method = {
-  nsid: 'ai.languid.wakeups.create',
+  nsid: 'ai.languid.routines.create',
   kind: 'procedure',
   description:
-    'Set up a wake-up: when it fires, its message arrives in a thread of its own and you work on it as in any conversation. Your owner is asked first and sees it on your Wake-ups page. ' +
+    'Set up a routine: when it fires, its message arrives in a thread of its own and you work on it as in any conversation. Your owner is asked first and sees it on your Routines page. ' +
     'Use one for work that should keep happening without your owner asking: a morning brief, a weekly check on a project, a look at each new standard. ' +
     'Runs cost what a conversation of yours would.',
   input: obj(machineFields, ['name', 'goal', 'trigger']),
   output: machineOut,
   target: machineTarget,
   shape: machineShape,
-  approval: (args) => ({ intention: `set up the wake-up "${String(args?.name ?? '').slice(0, 200)}"`, args: { ...machineQuestion(args), kind: 'machine', fields: machineCardFields(args) } }),
+  approval: (args) => ({ intention: `set up the routine "${String(args?.name ?? '').slice(0, 200)}"`, args: { ...machineQuestion(args), kind: 'machine', fields: machineCardFields(args) } }),
   ownerEdits: true,
   async run(args, ctx) {
     const thread = ctx.callId ? ctx.store.getCall?.(ctx.callId)?.value.thread : undefined
@@ -1018,17 +1020,17 @@ const createMachine: Method = {
 }
 
 const updateMachine: Method = {
-  nsid: 'ai.languid.wakeups.update',
+  nsid: 'ai.languid.routines.update',
   kind: 'procedure',
-  description: 'Change one of your wake-ups: give its rkey and only the fields to change. model: null goes back to your own model; enabled: false turns it off. Your owner is asked first.',
-  input: obj({ rkey: str('The wake-up\'s record key, from ai.languid.wakeups.list'), ...machineFields }, ['rkey']),
+  description: 'Change one of your routines: give its rkey and only the fields to change. model: null goes back to your own model; enabled: false turns it off. Your owner is asked first.',
+  input: obj({ rkey: str('The routine\'s record key, from ai.languid.routines.list'), ...machineFields }, ['rkey']),
   output: machineOut,
   target: machineTarget,
   shape: machineShape,
   approval: (args, store) => {
     const { rkey: _r, ...rest } = args ?? {}
     const existing = typeof args?.rkey === 'string' ? store.recordsOf<Machine>(NSID.machine).find((r) => r.rkey === args.rkey)?.value : undefined
-    return { intention: `change the wake-up ${machineName(store, args?.rkey)}`, args: { ...machineQuestion(rest), kind: 'machine', fields: machineCardFields(rest, existing) } }
+    return { intention: `change the routine ${machineName(store, args?.rkey)}`, args: { ...machineQuestion(rest), kind: 'machine', fields: machineCardFields(rest, existing) } }
   },
   ownerEdits: true,
   async run(args, ctx) {
@@ -1038,45 +1040,56 @@ const updateMachine: Method = {
 }
 
 const deleteMachine: Method = {
-  nsid: 'ai.languid.wakeups.delete',
+  nsid: 'ai.languid.routines.delete',
   kind: 'procedure',
-  description: 'Delete one of your wake-ups for good. Runs it already made stay. To pause one instead, update it with enabled: false. Your owner is asked first.',
-  input: obj({ rkey: str('The wake-up\'s record key, from ai.languid.wakeups.list') }, ['rkey']),
+  description: 'Delete one of your routines for good. Runs it already made stay. To pause one instead, update it with enabled: false. Your owner is asked first.',
+  input: obj({ rkey: str('The routine\'s record key, from ai.languid.routines.list') }, ['rkey']),
   output: obj({}),
   target: machineTarget,
   shape: machineShape,
-  approval: (args, store) => ({ intention: `delete the wake-up ${machineName(store, args?.rkey)}`, args: { rkey: args?.rkey } }),
+  approval: (args, store) => ({ intention: `delete the routine ${machineName(store, args?.rkey)}`, args: { rkey: args?.rkey } }),
   async run(args, ctx) {
     return machineHost(ctx).delete(need(args, 'rkey'))
   },
 }
 
-/** The names from when wake-ups were Machines: the same methods, kept for agents and scripts that use them. */
+/** The names from when routines were Machines: the same methods, kept for agents and scripts that use them. */
 export const MACHINE_ALIASES: Record<string, string> = {
-  'ai.languid.machine.listMachines': 'ai.languid.wakeups.list',
-  'ai.languid.machine.create': 'ai.languid.wakeups.create',
-  'ai.languid.machine.update': 'ai.languid.wakeups.update',
-  'ai.languid.machine.delete': 'ai.languid.wakeups.delete',
+  'ai.languid.machine.listMachines': 'ai.languid.routines.list',
+  'ai.languid.machine.create': 'ai.languid.routines.create',
+  'ai.languid.machine.update': 'ai.languid.routines.update',
+  'ai.languid.machine.delete': 'ai.languid.routines.delete',
+}
+/** The names from when routines were Wake-ups (2026-12-01): the same methods, with the same meaning. */
+export const WAKEUP_ALIASES: Record<string, string> = {
+  'ai.languid.wakeups.list': 'ai.languid.routines.list',
+  'ai.languid.wakeups.create': 'ai.languid.routines.create',
+  'ai.languid.wakeups.update': 'ai.languid.routines.update',
+  'ai.languid.wakeups.delete': 'ai.languid.routines.delete',
 }
 const WAKEUP_METHODS = [listMachines, createMachine, updateMachine, deleteMachine]
 export const MACHINE_METHODS: Method[] = [
   ...WAKEUP_METHODS,
+  ...Object.entries(WAKEUP_ALIASES).map(([old, now]) => {
+    const m = WAKEUP_METHODS.find((x) => x.nsid === now)!
+    return { ...m, nsid: old, alias: true, description: `The old name of ${now}, from when routines were called Wake-ups. ${m.description}` }
+  }),
   ...Object.entries(MACHINE_ALIASES).map(([old, now]) => {
     const m = WAKEUP_METHODS.find((x) => x.nsid === now)!
     // The old names keep their old meaning for permissions: omitted, the run has no tools.
     const run: Method['run'] =
-      now === 'ai.languid.wakeups.create'
+      now === 'ai.languid.routines.create'
         ? async (args, ctx) => {
             const thread = ctx.callId ? ctx.store.getCall?.(ctx.callId)?.value.thread : undefined
             return machineHost(ctx).create(args, thread && ctx.callId ? { thread, call: ctx.callId } : undefined)
           }
-        : now === 'ai.languid.wakeups.update'
+        : now === 'ai.languid.routines.update'
           ? async (args, ctx) => {
               const { rkey: _r, ...input } = args ?? {}
               return machineHost(ctx).update(need(args, 'rkey'), input)
             }
           : m.run
-    return { ...m, nsid: old, run, description: `The old name of ${now}, from when wake-ups were called Machines. ${m.description}` }
+    return { ...m, nsid: old, run, alias: true, description: `The old name of ${now}, from when routines were called Machines. ${m.description}` }
   }),
 ]
 

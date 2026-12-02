@@ -414,7 +414,7 @@ export async function runTrial(h: Harness, c: EvalCase, opts: TrialOptions = {})
         : allMachines.find((m) => m.value.name === ms.name) ?? allMachines.find((m) => m.value.name.toLowerCase() === ms.name?.toLowerCase())
       if (!target) {
         status = 'error'
-        error = `step ${i + 1}: wake-up ${ms.rkey ?? ms.name ?? '(unnamed)'} not found`
+        error = `step ${i + 1}: routine ${ms.rkey ?? ms.name ?? '(unnamed)'} not found`
         skip(`the step ended: error (${show(error, 200)})`)
         stopped = true
         continue
@@ -721,7 +721,7 @@ export async function openTrial(authority: Actor, entry: AgentEntry, session: Ag
       })
     }
     for (const m of changes.machines ?? []) {
-      if (!copiedMachines.has(m.rkey)) throw new Error(`no wake-up "${m.rkey}" to change`)
+      if (!copiedMachines.has(m.rkey)) throw new Error(`no routine "${m.rkey}" to change`)
     }
   } catch (e) {
     await close().catch(() => {})
@@ -1323,10 +1323,10 @@ export function evalRunEvidence(
     changes.machines = v.changes.machines
     for (const m of v.changes.machines) {
       const name = machineNames?.get(m.rkey)
-      labels.push(name ? `Wake-up "${name}"` : `Wake-up ${m.rkey}`)
+      labels.push(name ? `Routine "${name}"` : `Routine ${m.rkey}`)
     }
   }
-  if (!labels.length) throw new Error(`run ${run.rkey} did not test any changes to instructions, model, reasoning, blocks, or wake-ups`)
+  if (!labels.length) throw new Error(`run ${run.rkey} did not test any changes to instructions, model, reasoning, blocks, or routines`)
   const summary = verifiedSummary(v.summary)
   const holdout = verifiedSummary(v.holdout)
   const gate = v.gate === true

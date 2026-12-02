@@ -31,7 +31,7 @@ All of it lives in `state.json` on the host's volume (`src/owners.ts`, `src/admi
 Read 2026-11-17 from its docs; treat as a snapshot.
 
 - **What it is.** A hosted checkout for atproto apps, by Welkin Labs PBC, with Stripe underneath. Closed beta: app registration is by invite, the SDK is `0.0.0-beta.3`, the live fee rate is "reviewed", not published.
-- **Flow.** The app signs a service-auth JWT with its own DID key, calls `network.attested.payment.initiate`, redirects to ATM's hosted checkout, then polls `network.attested.payment.status` until `completed`. Events come by an XRPC receiver (`money.atmosphere.event.receiveEvent`) or signed HTTP webhooks, and are "wake-up, not payment truth": always re-check status.
+- **Flow.** The app signs a service-auth JWT with its own DID key, calls `network.attested.payment.initiate`, redirects to ATM's hosted checkout, then polls `network.attested.payment.status` until `completed`. Events come by an XRPC receiver (`money.atmosphere.event.receiveEvent`) or signed HTTP webhooks, and are "routine, not payment truth": always re-check status.
 - **Records.** A `network.attested.payment` record in the payer's repo and a public attestation in ATM's repo. Public records are **on by default**; you'd want them off for credit purchases.
 - **Model.** Built for apps that take payments on behalf of creators: recipient approval, fee share in basis points, payout checks. Languid charging for itself is the degenerate case of that (the app is also the recipient).
 - **Rails.** USD only: cards, Apple and Google Pay, US bank. No crypto.

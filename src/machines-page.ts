@@ -1,6 +1,6 @@
-// An agent's Wake-ups page (`/agents/<name>/wakeups`): a row per wake-up (name, when it fires and its
-// model, its next or last run or "Off", an on/off switch) and New wake-up, a form of its own: Name,
-// When, Message, Model and On. A wake-up's own page (`/agents/<name>/wakeups/<rkey>`) has its switch,
+// An agent's Routines page (`/agents/<name>/routines`): a row per routine (name, when it fires and its
+// model, its next or last run or "Off", an on/off switch) and New routine, a form of its own: Name,
+// When, Message, Model and On. A routine's own page (`/agents/<name>/routines/<rkey>`) has its switch,
 // details, recent runs (each linking to its thread), its settings, and delete last. Memory after
 // conversations is a setting on the agent's Settings page, and old templates aren't listed (listedWakeup).
 // Built on the page kit (src/ui-kit.ts). Plain forms, no script.
@@ -25,7 +25,7 @@ export interface MachineRun {
   sourceThread?: { rkey: string; title: string }
   /** Memory blocks this run successfully created, updated, pinned or unpinned. */
   changes?: BlockChange[]
-  /** Whether the wake-up can edit memory (so empty `changes` reads as "No changes"). */
+  /** Whether the routine can edit memory (so empty `changes` reads as "No changes"). */
   tracksMemory?: boolean
   /** Short snippet of the run's closing reply. */
   note?: string
@@ -58,9 +58,9 @@ export interface MachinesView {
   now: number
   /** The ops agent's: When something changes also offers the ops space and shared feedback. */
   maintainer?: boolean
-  /** What New wake-up starts from, such as a wake-up Home suggested. */
+  /** What New routine starts from, such as a routine Home suggested. */
   template?: Partial<Machine>
-  /** Show New wake-up (its own page) instead of the list. */
+  /** Show New routine (its own page) instead of the list. */
   creating?: boolean
   notice?: Notice
   /** Why the form didn't save, shown beside its button; `template` then holds what the owner typed. */
@@ -143,7 +143,7 @@ const hidden = (name: string, value: string) => `<input type="hidden" name="${es
 const n = (x: number) => x.toLocaleString('en-US')
 const base = (agent: string) => agentBase(agent)
 
-/** When a wake-up fires, in words. */
+/** When a routine fires, in words. */
 export function firesWhen(t: MachineTrigger | undefined, zone: string): string {
   if (!t || t.type === 'recordWritten') return machineWhen(t, zone)
   if (t.type === 'threadSettled') return `After a conversation goes quiet for ${n(t.quietMinutes)} minute${t.quietMinutes === 1 ? '' : 's'}`
@@ -159,7 +159,7 @@ function modelName(m: Machine['model'], v: { agentModel: string; models: ModelOp
   return v.models.find((o) => o.value === value)?.label ?? m.id
 }
 
-const machineHref = (b: string, rkey: string) => `${b}/wakeups/${encodeURIComponent(rkey)}`
+const machineHref = (b: string, rkey: string) => `${b}/routines/${encodeURIComponent(rkey)}`
 
 const CHANGE_VERB: Record<BlockChange['action'], string> = { created: 'Created', updated: 'Updated', pinned: 'Pinned', unpinned: 'Unpinned' }
 const CHANGE_ORDER: BlockChange['action'][] = ['created', 'updated', 'pinned', 'unpinned']
@@ -214,7 +214,7 @@ export function zoneName(z: string, now = Date.now()): string {
 }
 
 /**
- * The fields of a wake-up, new or to edit, as label/value rows: Name, When, Message, Model, and On for a
+ * The fields of a routine, new or to edit, as label/value rows: Name, When, Message, Model, and On for a
  * new one (one being edited has its switch at the top). Posts to `action`. A trigger the form can't make
  * (memory after conversations, a job finishing, a filter set over XRPC) shows as it is and stays.
  */
@@ -273,7 +273,7 @@ function machineForm(v: { agentModel: string; models: ModelOption[]; zone: strin
   )
 }
 
-/** A schedule wake-up's next run, as a time, when it has one. */
+/** A schedule routine's next run, as a time, when it has one. */
 export function nextScheduledRun(t: MachineTrigger | undefined, now: number): number | undefined {
   if (t?.type !== 'schedule') return undefined
   const start = Date.parse(t.startsAt)
@@ -296,7 +296,7 @@ export function listWhen(t: string | number, zone: string, zoneKnown: boolean | 
 const switchForm = (at: string, m: Row<Machine>, extra: string, cls = '') =>
   `<form${cls ? ` class="${cls}"` : ''} method="post" action="${at}" data-switch data-no-busy data-name="${esc(m.value.name)}">${hidden('action', m.value.enabled === true ? 'off' : 'on')}${extra}`
 
-/** The wake-up's switch: a one-button form that turns it on or off. */
+/** The routine's switch: a one-button form that turns it on or off. */
 function onOff(at: string, m: Row<Machine>): string {
   const on = m.value.enabled === true
   return (
@@ -317,7 +317,7 @@ function rowSwitch(at: string, m: Row<Machine>): string {
 
 export function machinesPage(v: MachinesView): Page {
   const b = base(v.agent)
-  const list = `${b}/wakeups`
+  const list = `${b}/routines`
   const shown = v.machines.filter((m) => listedWakeup(m.value)).sort((x, y) => Number(y.value.enabled === true) - Number(x.value.enabled === true) || y.rkey.localeCompare(x.rkey))
 
   // Times in the list are short and in the owner's zone; with none known yet, they say UTC.
@@ -334,7 +334,7 @@ export function machinesPage(v: MachinesView): Page {
     // What the row says while on; data-on keeps it for a switch flipped back on in the page.
     const onMeta = next !== undefined ? `Next run ${at(next)}` : m.last ? `Last run ${at(m.last.wakeup.value.createdAt)}` : 'No runs yet'
     const meta = on ? onMeta : 'Off'
-    // The whole row opens the wake-up (its link covers the row); the switch sits above that link, in a
+    // The whole row opens the routine (its link covers the row); the switch sits above that link, in a
     // form of its own, so turning one on or off never opens it.
     return (
       `<li id="m-${esc(m.rkey)}"><div class="k-row m-row${on ? '' : ' m-off'}" data-on="${esc(onMeta)}"><span class="k-main"><a class="k-title m-open-row" href="${machineHref(b, m.rkey)}">${esc(m.value.name)}</a><span class="k-sub">${esc(sub)}</span></span>` +
@@ -345,23 +345,23 @@ export function machinesPage(v: MachinesView): Page {
   const template: Partial<Machine> = v.template ?? {}
   return page(
     200,
-    `Wake-ups · Languid`,
+    `Routines · Languid`,
     KIT_CSS +
       CSS +
-      AGENT_HEAD('wakeups') +
+      AGENT_HEAD('routines') +
       notice(v.notice) +
       (v.creating
-        ? `<section class="k-sec" id="new"><p class="k-crumb"><a href="${list}">Wake-ups</a></p><div class="k-head m-new-head"><div><h2>New wake-up</h2></div></div>` +
-          machineForm(v, list, template, 'Add wake-up', v.formError) +
+        ? `<section class="k-sec" id="new"><p class="k-crumb"><a href="${list}">Routines</a></p><div class="k-head m-new-head"><div><h2>New routine</h2></div></div>` +
+          machineForm(v, list, template, 'Add routine', v.formError) +
           `</section>`
         : `<div id="list">` +
           (shown.length
-            ? section('Wake-ups', `<ul class="k-list">${shown.map(row).join('')}</ul>` + `<p class="m-new"><a class="k-btn k-primary" href="${list}?new">New wake-up</a></p>`)
+            ? section('Routines', `<ul class="k-list">${shown.map(row).join('')}</ul>` + `<p class="m-new"><a class="k-btn k-primary" href="${list}?new">New routine</a></p>`)
             : emptyState({
                 icon: '<circle cx="12" cy="12" r="7.5"/><path d="M12 8v4l2.5 2.5"/>',
-                title: 'No wake-ups yet',
+                title: 'No routines yet',
                 line: 'Like a brief every morning at 8.',
-                action: { href: `${list}?new`, label: 'New wake-up' },
+                action: { href: `${list}?new`, label: 'New routine' },
               })) +
           `</div>`),
     { path: list, app: true, script: true },
@@ -374,7 +374,7 @@ export function machinesPage(v: MachinesView): Page {
  */
 export function formProblem(message: string): string {
   const m = message.replace(/^InvalidRequest:\s*/, '')
-  if (/^name must/.test(m)) return 'Give the wake-up a name of up to 200 characters.'
+  if (/^name must/.test(m)) return 'Give the routine a name of up to 200 characters.'
   if (/^goal must/.test(m)) return 'Write a message of up to 8,000 characters.'
   if (/^quietMinutes must/.test(m)) return 'Pick a quiet time from 1 minute to 10,080 minutes (a week).'
   if (/^startsAt must/.test(m)) return 'Pick a start date and time.'
@@ -390,7 +390,7 @@ export function machinePage(v: MachineView): Page {
   const at = machineHref(b, m.rkey)
 
   const head =
-    `<p class="sub-crumbs"><a href="${b}/wakeups">Wake-ups</a> /</p>` +
+    `<p class="sub-crumbs"><a href="${b}/routines">Routines</a> /</p>` +
     `<div class="k-head m-head"><div><h2 class="sub-title">${esc(m.value.name)}</h2><p>${esc(firesWhen(m.value.trigger, v.zone))}</p></div>` +
     (m.value.trigger ? `<div class="k-acts">${onOff(at, m)}</div>` : '') +
     `</div>`
@@ -432,7 +432,7 @@ export function machinePage(v: MachineView): Page {
     `${m.value.name} · Languid`,
     KIT_CSS +
       CSS +
-      AGENT_HEAD('wakeups') +
+      AGENT_HEAD('routines') +
       head +
       notice(v.notice) +
       (about.length

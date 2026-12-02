@@ -1,4 +1,4 @@
-// An agent's Wake-ups page: its owner adds wake-ups (Name, When, Message, Model, On), turns them off
+// An agent's Routines page: its owner adds routines (Name, When, Message, Model, On), turns them off
 // and on, edits and deletes them at /agents/<name>/wakeups, and sees each one's runs. The old
 // Machines and Schedules pages send them here, and memory after conversations is a setting.
 // Real Spaces PDS, faux inference.
@@ -36,7 +36,7 @@ test('form times read in the picked zone, cadences read plainly, next runs follo
   assert.equal(nextRun({ ...s, enabled: false }, false, 0), undefined)
 })
 
-test('Wake-ups pages render source thread, changed blocks, No changes, and closing note', () => {
+test('Routines pages render source thread, changed blocks, No changes, and closing note', () => {
   const mVal = validateMachine(MEMORY_MACHINE, 'did:plc:owner')
   const runEdited: MachineRun = {
     wakeup: { rkey: 'w1', uri: 'at://space/w/w1', value: { source: { uri: 'at://space/m/mk', cid: 'c' }, kind: 'machine', scheduledFor: '2026-11-19T10:30:00.000Z', prompt: 'Keep.', thread: 'wt1', sourceThread: 'chat1', createdAt: '2026-11-19T10:30:00.000Z' } },
@@ -56,19 +56,19 @@ test('Wake-ups pages render source thread, changed blocks, No changes, and closi
     tracksMemory: true,
     note: 'Nothing worth keeping.',
   }
-  // Memory after conversations is a setting: the list leaves it out, so the list here shows a daily wake-up.
+  // Memory after conversations is a setting: the list leaves it out, so the list here shows a daily routine.
   const daily = validateMachine({ name: 'Brief', goal: 'Brief me.', trigger: { type: 'schedule', startsAt: '2026-11-01T08:00:00Z', intervalSeconds: 86400 }, permissions: AGENT_OWN }, 'did:plc:owner')
   const machine: MachineSummary = { rkey: 'mk', uri: 'at://space/m/mk', value: daily, runsToday: 2, last: runEdited }
   const memory: MachineSummary = { rkey: 'mem', uri: 'at://space/m/mem', value: mVal, runsToday: 0 }
   const common = { agent: 'scout', handle: 'scout.languid.ai', agentModel: 'faux/m', models: [], zone: 'UTC', now: Date.parse('2026-11-19T12:00:00Z') }
 
   const listHtml = machinesPage({ ...common, machines: [machine, memory] }).body
-  assert.ok(listHtml.includes('<a class="k-title m-open-row" href="/agents/scout/wakeups/mk">'), listHtml)
-  assert.doesNotMatch(listHtml, /wakeups\/mem/, 'memory after conversations is a setting, not a listed wake-up')
+  assert.ok(listHtml.includes('<a class="k-title m-open-row" href="/agents/scout/routines/mk">'), listHtml)
+  assert.doesNotMatch(listHtml, /wakeups\/mem/, 'memory after conversations is a setting, not a listed routine')
   assert.match(listHtml, /<span class="k-meta">Next run Nov 20, 8:00 AM UTC<\/span>/)
   assert.match(listHtml, /Every day · faux\/m/)
-  // Each wake-up has a switch beside its row's link, never inside it.
-  assert.match(listHtml, /<form class="m-sw" method="post" action="\/agents\/scout\/wakeups\/mk" data-switch data-no-busy data-name="Brief"><input type="hidden" name="action" value="off">/)
+  // Each routine has a switch beside its row's link, never inside it.
+  assert.match(listHtml, /<form class="m-sw" method="post" action="\/agents\/scout\/routines\/mk" data-switch data-no-busy data-name="Brief"><input type="hidden" name="action" value="off">/)
   assert.match(listHtml, /role="switch" aria-checked="true" aria-label="Turn off Brief"/)
   assert.doesNotMatch(listHtml, /<a [^>]*>(?:(?!<\/a>).)*<form/s)
   // Off: the row says so in place of when it runs, muted, and its switch turns it on.
@@ -82,13 +82,13 @@ test('Wake-ups pages render source thread, changed blocks, No changes, and closi
   // An old template (no trigger) isn't listed.
   const tplHtml = machinesPage({ ...common, machines: [{ ...machine, value: { ...daily, trigger: undefined } }] }).body
   assert.doesNotMatch(tplHtml, /role="switch"/)
-  assert.match(tplHtml, /No wake-ups yet/)
+  assert.match(tplHtml, /No routines yet/)
   assert.match(machinesPage({ ...common, machines: [{ ...machine, waiting: 3 }] }).body, />3 runs waiting on you</)
-  // The page is the list: New wake-up is a page of its own.
+  // The page is the list: New routine is a page of its own.
   assert.doesNotMatch(listHtml, /name="name" required/)
-  assert.match(listHtml, /<a class="k-btn k-primary" href="\/agents\/scout\/wakeups\?new">New wake-up<\/a>/)
+  assert.match(listHtml, /<a class="k-btn k-primary" href="\/agents\/scout\/routines\?new">New routine<\/a>/)
 
-  // New wake-up: Name, When, Message, Model and On; no permissions, templates or daily limit.
+  // New routine: Name, When, Message, Model and On; no permissions, templates or daily limit.
   const newHtml = machinesPage({ ...common, machines: [], creating: true }).body
   assert.deepEqual([...newHtml.matchAll(/<dt>(?:<label for="[^"]+">)?([^<]+)/g)].map((m) => m[1]), ['Name', 'When', 'Message', 'Model', 'On'])
   assert.match(newHtml, /name="when" value="schedule" checked>On a schedule/)
@@ -134,7 +134,7 @@ test('a form that does not save keeps what was typed, in its own words', () => {
 
 })
 
-test('owners manage wake-ups on the Wake-ups page', { skip: skipWithoutStack(up) }, async (t) => {
+test('owners manage routines on the Routines page', { skip: skipWithoutStack(up) }, async (t) => {
   process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-machines-page-'))
   const { loadState, saveState } = await import('../src/state.ts')
   const { ensureOwner, createAgent, deleteAccount } = await import('../src/manager.ts')
@@ -185,8 +185,8 @@ test('owners manage wake-ups on the Wake-ups page', { skip: skipWithoutStack(up)
   await client.setModel(faux.provider.id, faux.getModel().id)
 
   // Agent pages are at the agent's full handle; its bare name is the older form.
-  const list = `${url}/agents/${entry.agent.handle}/wakeups`
-  const shortList = `${url}/agents/${entry.name}/wakeups`
+  const list = `${url}/agents/${entry.agent.handle}/routines`
+  const shortList = `${url}/agents/${entry.name}/routines`
   const owner = `languid_session=${ownerWeb}`
   let tz = ''
   const view = async (path = list, cookie = owner) => {
@@ -202,28 +202,41 @@ test('owners manage wake-ups on the Wake-ups page', { skip: skipWithoutStack(up)
   const machines = async () => (await client.listMachines()).machines
   const brief = { action: 'save', name: 'Brief', goal: 'Brief me.', when: 'schedule', at: '2026-01-01T00:00', zone: 'UTC', repeat: 'every', every: '1', unit: 'days', model: '', enabled: 'on' }
 
-  // The old pages send people here for good, a wake-up's own page and the query too; a form posted
+  // The old pages send people here for good, a routine's own page and the query too; a form posted
   // from a page loaded before keeps its method.
   const handle = entry.agent.handle
   assert.equal((await view(`${url}/agents/${handle}/schedules`)).status, 301)
-  assert.equal((await view(`${url}/agents/${handle}/schedules`)).location, `/agents/${handle}/wakeups`)
-  assert.equal((await view(`${url}/agents/${handle}/machines`)).location, `/agents/${handle}/wakeups`)
-  assert.equal((await view(`${url}/agents/${handle}/machines?new`)).location, `/agents/${handle}/wakeups?new`)
-  assert.equal((await view(`${url}/agents/${handle}/machines/abc`)).location, `/agents/${handle}/wakeups/abc`)
+  assert.equal((await view(`${url}/agents/${handle}/schedules`)).location, `/agents/${handle}/routines`)
+  assert.equal((await view(`${url}/agents/${handle}/machines`)).location, `/agents/${handle}/routines`)
+  assert.equal((await view(`${url}/agents/${handle}/machines?new`)).location, `/agents/${handle}/routines?new`)
+  assert.equal((await view(`${url}/agents/${handle}/machines/abc`)).location, `/agents/${handle}/routines/abc`)
+  // Wake-ups, the name in between, goes straight to Routines too: no chains.
+  assert.equal((await view(`${url}/agents/${handle}/wakeups`)).status, 301)
+  assert.equal((await view(`${url}/agents/${handle}/wakeups`)).location, `/agents/${handle}/routines`)
+  assert.equal((await view(`${url}/agents/${handle}/wakeups/abc?delete=1`)).location, `/agents/${handle}/routines/abc?delete=1`)
+  const postedOld = await fetch(`${url}/agents/${handle}/wakeups/abc`, { method: 'POST', redirect: 'manual', headers: { cookie: owner, origin: url, 'content-type': 'application/x-www-form-urlencoded' }, body: 'action=off' })
+  assert.equal(postedOld.status, 308)
+  assert.equal(postedOld.headers.get('location'), `/agents/${handle}/routines/abc`)
+  assert.equal((await view(`${url}/agent/wakeups`)).location, `/agents/${handle}/routines`)
+  assert.equal((await view(`${url}/agent/routines`)).location, `/agents/${handle}/routines`)
+  assert.equal((await view(`${url}/docs/wakeups`)).status, 301)
+  assert.equal((await view(`${url}/docs/wakeups`)).location, '/docs/routines')
+  assert.equal((await view(`${url}/docs/wakeups.md`)).location, '/docs/routines.md')
+  assert.equal((await view(`${url}/docs/wakeups.png`)).location, '/docs/routines.png')
   const posted = await fetch(`${url}/agents/${handle}/machines/abc`, { method: 'POST', redirect: 'manual', headers: { cookie: owner, origin: url, 'content-type': 'application/x-www-form-urlencoded' }, body: 'action=off' })
   assert.equal(posted.status, 308)
-  assert.equal(posted.headers.get('location'), `/agents/${handle}/wakeups/abc`)
-  assert.equal((await view(`${url}/agent/machines`)).location, `/agents/${handle}/wakeups`)
+  assert.equal(posted.headers.get('location'), `/agents/${handle}/routines/abc`)
+  assert.equal((await view(`${url}/agent/machines`)).location, `/agents/${handle}/routines`)
   assert.equal((await view(`${url}/docs/machines`)).status, 301)
-  assert.equal((await view(`${url}/docs/machines`)).location, '/docs/wakeups')
-  assert.equal((await view(`${url}/docs/machines.md`)).location, '/docs/wakeups.md')
-  assert.equal((await view(`${url}/docs/wakeups`)).status, 200)
+  assert.equal((await view(`${url}/docs/machines`)).location, '/docs/routines')
+  assert.equal((await view(`${url}/docs/machines.md`)).location, '/docs/routines.md')
+  assert.equal((await view(`${url}/docs/routines`)).status, 200)
   // Older links by name: their owner is sent to the handle form, query and all; anyone else isn't told the handle.
   assert.equal((await view(`${shortList}?new`)).status, 301)
-  assert.equal((await view(`${shortList}?new`)).location, `/agents/${handle}/wakeups?new`)
+  assert.equal((await view(`${shortList}?new`)).location, `/agents/${handle}/routines?new`)
   assert.equal((await view(shortList, `languid_session=${otherWeb}`)).status, 404)
-  assert.equal((await view(`${url}/agents/nobody.example.com/wakeups`)).status, 404)
-  assert.equal((await view(`${list}/`)).location, `/agents/${handle}/wakeups`)
+  assert.equal((await view(`${url}/agents/nobody.example.com/routines`)).status, 404)
+  assert.equal((await view(`${list}/`)).location, `/agents/${handle}/routines`)
   assert.equal((await fetch(list, { redirect: 'manual' })).status, 303)
   assert.equal((await post(brief, list, `languid_session=${otherWeb}`)).status, 404)
   assert.equal((await post(brief, list, owner, 'https://evil.invalid')).status, 403)
@@ -231,8 +244,8 @@ test('owners manage wake-ups on the Wake-ups page', { skip: skipWithoutStack(up)
 
   let { status, html } = await view()
   assert.equal(status, 200)
-  assert.match(html, /<a href="[^"]+\/wakeups" aria-current="page">Wake-ups<\/a>/)
-  assert.match(html, /<div class="k-zero">.*<h2>No wake-ups yet<\/h2><p>Like a brief every morning at 8\.<\/p><a class="k-zero-go" href="[^"]+\/wakeups\?new">New wake-up<\/a><\/div>/)
+  assert.match(html, /<a href="[^"]+\/routines" aria-current="page">Routines<\/a>/)
+  assert.match(html, /<div class="k-zero">.*<h2>No routines yet<\/h2><p>Like a brief every morning at 8\.<\/p><a class="k-zero-go" href="[^"]+\/routines\?new">New routine<\/a><\/div>/)
   assert.doesNotMatch(html, /name="name" required/, 'the page is the list')
   assert.match((await view(`${list}?new`)).html, /name="name" required maxlength="200" value=""/)
 
@@ -325,7 +338,7 @@ test('owners manage wake-ups on the Wake-ups page', { skip: skipWithoutStack(up)
   assert.equal(r.location.searchParams.get('done'), 'Saved.')
   assert.equal((await machines()).find((m) => m.rkey === watcher.rkey)!.value.trigger?.type, 'recordWritten')
 
-  // Memory after conversations: a setting on the agent's Settings page, its wake-up not listed.
+  // Memory after conversations: a setting on the agent's Settings page, its routine not listed.
   const settings = `${url}/agents/${handle}/settings`
   const setMemory = (on: boolean) => post({ action: 'memory', ...(on ? { memoryAfter: 'on' } : {}) }, settings)
   assert.doesNotMatch((await view(`${settings}?tab=threads`)).html, /name="memoryAfter" value="on" checked/)
@@ -336,19 +349,25 @@ test('owners manage wake-ups on the Wake-ups page', { skip: skipWithoutStack(up)
   assert.equal(mem[0].value.enabled, true)
   assert.equal(mem[0].value.trigger?.type, 'threadSettled')
   assert.match((await view(`${settings}?tab=threads`)).html, /name="memoryAfter" value="on" checked/)
-  assert.doesNotMatch((await view()).html, /m-open-row"[^>]*>Memory<\/a>/, 'not on the Wake-ups page')
+  assert.doesNotMatch((await view()).html, /m-open-row"[^>]*>Memory<\/a>/, 'not on the Routines page')
   await setMemory(false)
   assert.equal((await machines()).find((m) => m.rkey === mem[0].rkey)!.value.enabled, false)
   await setMemory(true)
   assert.equal((await machines()).filter((m) => m.value.name === MEMORY_MACHINE.name).length, 1, 'turned back on, not made again')
 
-  // The owner's XRPC: ai.languid.wakeups.* are the names now, ai.languid.machine.* still work.
+  // The owner's XRPC: ai.languid.routines.* are the names now; ai.languid.wakeups.* are the same, and ai.languid.machine.* still work.
   const xrpc = (nsid: string, body?: unknown) =>
     fetch(`${url}/xrpc/${nsid}${body ? '' : `?agent=${entry.name}`}`, { method: body ? 'POST' : 'GET', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) }).then(async (x) => ({ status: x.status, body: await x.json() }))
-  const listed = await xrpc('ai.languid.wakeups.list')
-  assert.equal(listed.status, 200)
-  assert.deepEqual(listed.body.machines.map((m: { rkey: string }) => m.rkey).sort(), (await machines()).map((m) => m.rkey).sort())
-  const made = await xrpc('ai.languid.wakeups.create', { agent: entry.name, name: 'Via XRPC', goal: 'Hi.', trigger: { type: 'schedule', startsAt: '2030-01-01T00:00:00Z' } })
+  for (const nsid of ['ai.languid.routines.list', 'ai.languid.wakeups.list', 'ai.languid.machine.listMachines']) {
+    const listed = await xrpc(nsid)
+    assert.equal(listed.status, 200, nsid)
+    assert.deepEqual(listed.body.machines.map((m: { rkey: string }) => m.rkey).sort(), (await machines()).map((m) => m.rkey).sort(), nsid)
+  }
+  const viaWakeups = await xrpc('ai.languid.wakeups.create', { agent: entry.name, name: 'Via wakeups', goal: 'Hi.', trigger: { type: 'schedule', startsAt: '2030-01-01T00:00:00Z' } })
+  assert.deepEqual(viaWakeups.body.machine.value.permissions, AGENT_OWN, 'the Wake-ups name means the same')
+  assert.equal((await xrpc('ai.languid.routines.update', { agent: entry.name, rkey: viaWakeups.body.machine.rkey, name: 'Renamed' })).body.machine.value.name, 'Renamed')
+  assert.equal((await xrpc('ai.languid.routines.delete', { agent: entry.name, rkey: viaWakeups.body.machine.rkey })).status, 200)
+  const made = await xrpc('ai.languid.routines.create', { agent: entry.name, name: 'Via XRPC', goal: 'Hi.', trigger: { type: 'schedule', startsAt: '2030-01-01T00:00:00Z' } })
   assert.equal(made.status, 200)
   assert.deepEqual(made.body.machine.value.permissions, AGENT_OWN, 'the new name: what the agent may')
   const old = await xrpc('ai.languid.machine.create', { agent: entry.name, name: 'Old name', goal: 'Hi.', trigger: { type: 'schedule', startsAt: '2030-01-01T00:00:00Z' } })

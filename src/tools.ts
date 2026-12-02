@@ -438,7 +438,7 @@ export const TOOL_SPECS: Spec[] = [
     executor: 'harness',
     locks: false,
     description:
-      'Propose applying the exact changes (system prompt, model, reasoning, memory blocks, or wake-up edits) verified by a completed eval run. ' +
+      'Propose applying the exact changes (system prompt, model, reasoning, memory blocks, or routine edits) verified by a completed eval run. ' +
       'Run your proposed changes through ai.languid.eval.startRun (ideally with gate: true) first, then call eval_propose with that run\'s URI or rkey and a short summary. ' +
       'Your owner sees the service-verified eval results and chooses whether to apply the change.',
     parameters: obj(

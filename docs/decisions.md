@@ -2,9 +2,13 @@
 
 Why languid is the way it is, newest first. Add an entry when a choice would otherwise be lost: what was decided, by whom, and why. The design itself is in [design.md](design.md).
 
+## 2026-12-02
+
+- **Wake-ups are now Routines** (Cameron, 2026-12-02): the same feature, renamed in the UI, docs, CLI (`languid routines`) and methods (`ai.languid.routines.*`). Old addresses redirect straight to /routines and /docs/routines; `ai.languid.wakeups.*`, `ai.languid.machine.*` and `languid wakeups` stay as aliases. Records keep their names: the `ai.languid.machine` collection and the internal `ai.languid.run.wakeup` layer.
+
 ## 2026-12-01
 
-- **Machines became Wake-ups** (Cameron, 2026-12-01): a wake-up is when + a message that starts an ordinary run in its own thread; no inheritance, templates or scores; evaluation lives in standards. The stored collection stays `ai.languid.machine`. Design: [wakeups.md](wakeups.md).
+- **Machines became Wake-ups** (Cameron, 2026-12-01): a wake-up is when + a message that starts an ordinary run in its own thread; no inheritance, templates or scores; evaluation lives in standards. The stored collection stays `ai.languid.machine`. Design: [routines.md](routines.md).
 
 ## 2026-11-22
 
