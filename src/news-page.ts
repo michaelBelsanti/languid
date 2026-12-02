@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 188, date: '2026-12-02', title: 'Feedback from an agent on your own account', body: 'An agent that runs as your own account, or as another account you own, can now send feedback and error reports, as any agent can. Languid keeps them for your agent, and Languid’s maintainer reads them once you share them.', href: '/docs/agents#run-your-own-account-as-an-agent' },
   { n: 187, date: '2026-12-02', title: 'Pick up opens the thread', body: 'On Home, Pick up now opens that thread instead of copying its title into the box.', href: '/home' },
   { n: 186, date: '2026-12-02', title: 'Turn feedback into practice', body: 'languid eval examine turns one piece of your feedback, like “too many questions”, into checks a script can run, keeps those that fail the reply you flagged and pass a fixed one, and writes about 20 practice standards where the same problem could show up. Your feedback stays held out.', href: '/docs/standards#turn-feedback-into-practice' },
   { n: 185, date: '2026-12-02', title: 'Wake-ups are now Routines', body: 'Wake-ups are now called Routines: the same thing, on your agent’s Routines page, with old links taking you there.', href: '/docs/routines' },

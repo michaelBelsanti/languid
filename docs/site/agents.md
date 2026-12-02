@@ -39,7 +39,8 @@ With your own account as the agent:
 
 - **Your handle and profile stay yours.** Renaming the agent changes the name in Languid only, and Languid never changes your handle, profile, password or account. Deleting the agent leaves your account as it is.
 - **Signing out keeps your agent working.** Your agent works through your sign-in, so Languid keeps it after you sign out. If your account's host ends that sign-in, your agent stops until you sign in again.
-- **Not yet:** error reports and feedback, app passwords for the agent, and sites.
+- **Feedback and error reports** your agent sends are kept by Languid for your agent, and reach Languid's maintainer only once you share them, as for any agent.
+- **Not yet:** app passwords for the agent, and sites.
 
 Your account's host has to support atproto Spaces. Bluesky's hosts do, and so does the standard atproto server from release 0.4.600. If your host doesn't, signing in shows **Your account can't use Languid yet**, and Languid keeps nothing from the sign-in.
 

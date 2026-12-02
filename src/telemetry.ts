@@ -2,7 +2,9 @@
 // service bug), kept as records in a small space of the agent's own, and shared with languid's
 // maintainer only if the owner says yes.
 //
-// The space is at://<agent DID>/space/ai.languid.space.telemetry/self. The agent is its authority
+// The space is at://<agent DID>/space/ai.languid.space.telemetry/self. (An agent that runs as an owner's own
+// account can't make it on their PDS: Languid's ops account keeps theirs, at://<ops DID>/…/telemetry/<agent DID>.)
+// The agent is its authority
 // (the service holds the agent's login, so owners grant nothing new), the agent writes, and the
 // owner reads. It holds error reports and the owner's sharing decision, nothing else, so sharing
 // it never shows anyone the agent's memory, messages or tool output.
@@ -162,7 +164,7 @@ export interface Sharing {
   decidedAt: string
 }
 
-export const telemetrySpaceRef = (agentDid: string) => formatSpaceUri({ spaceDid: agentDid, spaceType: NSID.spaceTelemetry, skey: 'self' })
+export const telemetrySpaceRef = (agentDid: string, skey = 'self') => formatSpaceUri({ spaceDid: agentDid, spaceType: NSID.spaceTelemetry, skey })
 
 const LIMITS = { name: 100, message: 2000, stack: 6000, method: 200, provider: 100, model: 200 }
 
@@ -281,10 +283,18 @@ export class AgentTelemetry {
   recentWrites: { at: number; key: string }[] = []
   static MAX_PER_HOUR = 60
 
-  constructor(session: AgentSession, ownerDid: string) {
+  /** The space's key under the writer's DID: `self` for an agent's own space; the agent's DID when Languid's ops account keeps it for them. */
+  skey: string
+
+  /**
+   * `session` writes the reports. Usually the agent itself; for an agent that runs as an owner's own account (whose
+   * sign-in can't make this space type), Languid's ops account, keeping one space per agent with `skey` the agent's DID.
+   */
+  constructor(session: AgentSession, ownerDid: string, skey = 'self') {
     this.session = session
     this.ownerDid = ownerDid
-    this.space = telemetrySpaceRef(session.did)
+    this.skey = skey
+    this.space = telemetrySpaceRef(session.did, skey)
     this.repo = new SpaceRepo(session, this.space)
   }
 
@@ -307,7 +317,7 @@ export class AgentTelemetry {
       if (!(e instanceof XrpcError && e.error === 'SpaceNotFound')) throw e
       try {
         const created = await this.session.call('com.atproto.space.createSpace', {
-          body: { spaceType: NSID.spaceTelemetry, skey: 'self', policy: { $type: 'com.atproto.memberspace.policy' } },
+          body: { spaceType: NSID.spaceTelemetry, skey: this.skey, policy: { $type: 'com.atproto.memberspace.policy' } },
         })
         if (!sameSpaceUri(created.space, this.space)) throw new Error(`createSpace returned ${created.space}, expected ${this.space}`)
       } catch (e) {

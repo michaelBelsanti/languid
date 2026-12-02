@@ -30,7 +30,7 @@ import { accountOnPds, adoptOpsAgent, agentSession, checkHandle, createAccount, 
 import { casePage, evalsPage, type EvalRunRow } from './eval-page.ts'
 import type { ToolStreamEvent } from './tool-stream.ts'
 import type { Actor } from './atproto/space.ts'
-import { XrpcError, type PdsCall } from './atproto/xrpc.ts'
+import { Session, XrpcError, type PdsCall } from './atproto/xrpc.ts'
 import { canonicalModelId, canonicalModelIds, canonicalModelRef, createModels, flatRate, INKLING, UPSTREAM_INKLING } from './models.ts'
 import { CHECK_TRIALS, checkCostUsd, checkOutcome, standardsCheckPage, type CheckChange } from './standards-check.ts'
 import { CHANGE_CARD_TOOLS, changeCard } from './change-card.ts'
@@ -853,8 +853,16 @@ export function createService(opts: ServeOptions) {
     if (!t) {
       t = (async () => {
         const entry = reads.requireAgent(agent)
-        // Its space would be another space type on the owner's own PDS, which their sign-in doesn't cover.
-        if (entry.self) throw new XrpcHttpError(400, 'NotAvailable', 'Error reports and feedback aren’t kept for an agent that runs as your own account yet.')
+        // An agent on an owner's own account: its sign-in can't make this space type on their PDS, so Languid's ops account
+        // keeps the agent's reports in a space of its own on Languid's PDS, one per agent. The owner reads it; the
+        // maintainer's views still go by the owner's sharing answer (sharedWith).
+        if (entry.self) {
+          if (!reads.ops()) await opsAuthority(readState)
+          const ops = reads.ops()
+          if (!ops) throw new XrpcHttpError(500, 'NotAvailable', 'Languid’s ops account is missing, so error reports and feedback can’t be kept')
+          const session = await Session.login(reads.pds(), ops.did, ops.password)
+          return new AgentTelemetry(session, entry.owner ?? reads.installOwner(), entry.agent.did)
+        }
         return new AgentTelemetry(await agentSession(reads.view(), entry), entry.owner ?? reads.installOwner())
       })()
       telemetries.set(agent, t)

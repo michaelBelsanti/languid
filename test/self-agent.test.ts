@@ -51,7 +51,7 @@ test('self-agent scope asks for what an agent writes, and spots a PDS without Sp
 test('open sign-in, no Spaces, and running an account as its own agent', { skip: skipWithoutStack(up) }, async (t) => {
   process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-self-'))
   process.env.LANGUID_OPEN_SIGNIN = '1'
-  const { loadState } = await import('../src/state.ts')
+  const { loadState, saveState } = await import('../src/state.ts')
   const { createAccount, ensureOwner, deleteAccount, agentSession } = await import('../src/manager.ts')
   const { Session } = await import('../src/atproto/xrpc.ts')
   const { SpaceRepo } = await import('../src/atproto/space.ts')
@@ -59,11 +59,15 @@ test('open sign-in, no Spaces, and running an account as its own agent', { skip:
   const { NSID } = await import('../src/records.ts')
   const { OAUTH_SCOPE, SELF_AGENT_SCOPE } = await import('../src/oauth.ts')
   const { parseSpaceUri } = await import('../src/space-uri.ts')
+  const { telemetrySpaceRef } = await import('../src/telemetry.ts')
   const { createService } = await import('../src/server.ts')
 
   const sfx = crypto.randomBytes(3).toString('hex')
   const state = loadState()
   await ensureOwner(state, `so${sfx}.test`)
+  // Languid's ops account, which keeps a self agent's feedback and error reports.
+  state.ops = await createAccount(pds, `sp${sfx}.test`, undefined, { reserved: true })
+  saveState(state)
   // Bob: an account of his own that nobody invited (here on the same PDS; the service holds no password for it).
   const bobAccount = await createAccount(pds, `sb${sfx}.test`)
   const bob = { handle: bobAccount.handle, did: bobAccount.did }
@@ -101,12 +105,12 @@ test('open sign-in, no Spaces, and running an account as its own agent', { skip:
   }
   const port = await freePort()
   const url = `http://127.0.0.1:${port}`
-  const svc = createService({ host: '127.0.0.1', port, token: crypto.randomBytes(16).toString('hex'), url, oauth, telemetry: false, wakeups: false, discord: false, telegram: false })
+  const svc = createService({ host: '127.0.0.1', port, token: crypto.randomBytes(16).toString('hex'), url, oauth, wakeups: false, discord: false, telegram: false })
   await svc.listen()
   t.after(async () => {
     await svc.close()
     delete process.env.LANGUID_OPEN_SIGNIN
-    for (const did of [bob.did, state.owner!.did]) await deleteAccount(pds, did).catch(() => undefined)
+    for (const did of [bob.did, state.owner!.did, loadState().ops?.did]) if (did) await deleteAccount(pds, did).catch(() => undefined)
     fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
   })
 
@@ -197,6 +201,23 @@ test('open sign-in, no Spaces, and running an account as its own agent', { skip:
   assert.equal(h.requestOpen(req), true)
   await h.writeApproval(req, { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved: true, by: bob.did, via: 'test', createdAt: new Date().toISOString() }, { did: bob.did, call: (nsid, o) => bobSession.call(nsid, o) })
   assert.equal(h.approvalOf(req.rkey)?.value.approved, true)
+
+  // Feedback and error reports: Languid's ops account keeps them in a space of its own, one per agent (the agent's
+  // sign-in can't make that space type on its PDS), and the owner's sharing answer still applies.
+  const fb = await fetch(`${url}/feedback`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json', origin: url, cookie },
+    body: JSON.stringify({ text: 'Agents should be able to ask for access to a Space.', from: `/agents/${bob.handle}` }),
+  })
+  assert.equal(fb.status, 200, await fb.clone().text())
+  const ops = loadState().ops!
+  const opsSession = await Session.login(pds, ops.did, ops.password)
+  const kept = new SpaceRepo(opsSession, telemetrySpaceRef(ops.did, bob.did))
+  assert.deepEqual((await kept.list<{ text: string }>(NSID.telemetryFeedback)).map((r) => r.value.text), ['Agents should be able to ask for access to a Space.'])
+  // Sending from the box shares it with Languid's ops account; nothing went into bob's own repo.
+  const shared = (await (await fetch(`${url}/feedback`, { headers: { accept: 'application/json', cookie } })).json()) as { shared: boolean }
+  assert.equal(shared.shared, true)
+  await assert.rejects(bobSession.call('com.atproto.space.getSpace', { params: { space: telemetrySpaceRef(bob.did) } }))
 
   // Signing out keeps the grant the agent works through.
   forgotten.length = 0
