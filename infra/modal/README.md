@@ -52,3 +52,17 @@ modal run infra/modal/steps.py::smoke     # one model-free step through the imag
 ```
 
 Redeploy when `src/step.ts`, `src/step-worker.ts` or pi's version changes: the image copies those two files and pins pi.
+
+# LoRA adapters
+
+`lora.py`, app `lora`: LoRA SFT of a small open model (default `Qwen/Qwen3.5-9B`) on one GPU, and a vLLM server for the base and every adapter in the `lora-adapters` volume (multi-LoRA, OpenAI-compatible, native tool calls through the `qwen3_coder` parser). Both scale to zero: `train` exits when it's done or at `LORA_TRAIN_TIMEOUT` (90 minutes), and `serve` keeps no container warm (`min_containers=0`, five-minute scaledown). Ask Cameron before running either: they bill by the GPU-hour.
+
+```sh
+modal volume put lora-data ~/blip-ft-data/sft.jsonl /blip/sft.jsonl   # from scripts/blip-ft/dataset.ts
+modal run --detach infra/modal/lora.py::train --name blip              # H100, about $4/h while it runs
+modal secret create lora-api-key LORA_API_KEY=…                        # once
+modal deploy infra/modal/lora.py                                       # serve: L40S while a request is open
+modal app stop lora                                                    # and check: modal app list
+```
+
+To run an agent on an adapter, point the host at it as an OpenAI-compatible provider (`LANGUID_OPENAI_BASE_URL=<url>/v1`, `LANGUID_OPENAI_MODELS=blip`, `LANGUID_OPENAI_API_KEY`; `compatibleProvider` in `src/models.ts`) and the agent's model at `local/blip`. The data pipeline and the held-out evaluation are in `scripts/blip-ft/` (see its README).
