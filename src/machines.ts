@@ -892,12 +892,12 @@ export async function flattenInherited(h: FlattenHost): Promise<string[]> {
 /** What `parked` reads of a harness. */
 export interface ParkedHost {
   calls: SpaceRecord<ToolCall>[]
-  results: { value: { call: string } }[]
+  results: { value: { call: string; thread: string } }[]
   liveMessages(thread: string): SpaceRecord<Message>[]
   requestFor(callRkey: string, n?: number): SpaceRecord<{ machine?: StrongRef }> | undefined
   approvalOf(requestRkey: string): SpaceRecord<{ approved: boolean }> | undefined
   /** Every approval request, for a script's asks (one per method call that asks, by `n`). */
-  approvalRequests?(): SpaceRecord<{ call: StrongRef; n?: number; expiresAt: string }>[]
+  approvalRequests?(): SpaceRecord<{ thread: string; call: StrongRef; n?: number; expiresAt: string }>[]
 }
 
 /** The calls of the thread's latest reply that have no result yet. */
@@ -910,6 +910,44 @@ function openCalls(h: ParkedHost, thread: string): SpaceRecord<ToolCall>[] {
 /** A script's asks inside a call (by `n`) that have no answer yet. */
 function scriptWaits(h: ParkedHost, c: SpaceRecord<ToolCall>): boolean {
   return (h.approvalRequests?.() ?? []).some((r) => r.value.n !== undefined && r.value.call.uri === c.uri && !h.approvalOf(r.rkey))
+}
+
+/**
+ * The threads `parked` can say yes for: those with an approval request that has no answer (by the
+ * request's thread and its call's). A cheap filter before `parked`, which reads the whole thread.
+ */
+export function askingThreads(h: ParkedHost & Required<Pick<ParkedHost, 'approvalRequests'>>): Set<string> {
+  const open = h.approvalRequests().filter((r) => !h.approvalOf(r.rkey))
+  const threads = new Set(open.map((r) => r.value.thread))
+  if (!open.length) return threads
+  const calls = new Set(open.map((r) => r.value.call.uri.slice(r.value.call.uri.lastIndexOf('/') + 1)))
+  for (const c of h.calls) if (calls.has(c.rkey)) threads.add(c.value.thread)
+  return threads
+}
+
+/**
+ * `h` narrowed to `threads`' records, for asking `parked` about each of them: one pass over the
+ * agent's messages, calls and results instead of one per thread.
+ */
+export function parkedView<M extends { value: { thread: string } }>(
+  h: ParkedHost & { messages: M[]; liveMessages(thread: string, pool?: M[]): SpaceRecord<Message>[] },
+  threads: Set<string>,
+): ParkedHost {
+  const messages = new Map<string, M[]>()
+  for (const m of h.messages) {
+    if (!threads.has(m.value.thread)) continue
+    const list = messages.get(m.value.thread)
+    if (list) list.push(m)
+    else messages.set(m.value.thread, [m])
+  }
+  return {
+    calls: h.calls.filter((c) => threads.has(c.value.thread)),
+    results: h.results.filter((r) => threads.has(r.value.thread)),
+    liveMessages: (t) => h.liveMessages(t, messages.get(t) ?? []),
+    requestFor: (c, n) => h.requestFor(c, n),
+    approvalOf: (r) => h.approvalOf(r),
+    ...(h.approvalRequests ? { approvalRequests: () => h.approvalRequests!() } : {}),
+  }
 }
 
 /**

@@ -146,7 +146,7 @@ import { fireNow, FULL_LIST_MS, listWakeupInputs, nextSweepAt, pendingWakeups, p
 import { issueAction } from './ops-issues.ts'
 import { deliveryOf, hookFor, hookHash, hookIdOf, newHookId, openHookId, sealHookId, WEBHOOK_MAX_BODY, webhookPrompt } from './webhooks.ts'
 import { indexAgent, WorkIndex } from './work-index.ts'
-import { AGENT_OWN, blockChanges, CHANGE_OPTIONS, flattenInherited, isMemoryMachine, listedWakeup, suggestedMachine, maintainerMachines, ERROR_TRIAGE_DAILY_RUNS, ERROR_TRIAGE_TRIGGER, type WatchedRecord, JOB_REVIEW_GOAL, machineEdits, MEMORY_MACHINE, mayOf, machinePolicy, migrateLegacy, MAX_STEPS, NEVER_EXPIRES, parked, runNote, runsToday, validateMachine, type MachineCardFields } from './machines.ts'
+import { AGENT_OWN, blockChanges, CHANGE_OPTIONS, flattenInherited, isMemoryMachine, listedWakeup, suggestedMachine, maintainerMachines, ERROR_TRIAGE_DAILY_RUNS, ERROR_TRIAGE_TRIGGER, type WatchedRecord, JOB_REVIEW_GOAL, machineEdits, MEMORY_MACHINE, mayOf, machinePolicy, migrateLegacy, MAX_STEPS, NEVER_EXPIRES, askingThreads, parked, parkedView, runNote, runsToday, validateMachine, type MachineCardFields } from './machines.ts'
 import { machineUsage, USAGE_DAYS } from './usage.ts'
 import { chatKind, RUN_TRIM_AFTER_MS, runKey, Runs, RunTally, trimRunEvents, runRecord, runTotals, withRunTally, type RunOutcome, type RunRecord } from './runs.ts'
 import { ThreadState } from './thread-state.ts'
@@ -898,7 +898,20 @@ export function createService(opts: ServeOptions) {
     const name = h.entry.name
     // A thread admitted for chat recovery is checked against its records' proofs, which need whole values.
     const admitted = reads.view().chatAdmissions ?? {}
-    const busy = (t: string) => runs.busy(name, t) || pickingUp.has(runKey(name, t)) || queues.list(runKey(name, t)).length > 0 || h.turnRunning(t) || parked(h, t) || !!admitted[chatAdmissionKey(h.entry.space, t)]
+    // parked() sorts the thread's messages and scans every call: for each of an agent's threads on
+    // every sweep that held the event loop for most of a minute (2026-12-02, an agent with a long
+    // history). Only a thread with an unanswered approval request can be parked, so ask only those.
+    const asking = askingThreads(h)
+    const view = parkedView(h, asking)
+    const memo = new Map<string, boolean>()
+    const busy = (t: string) => {
+      let b = memo.get(t)
+      if (b === undefined) {
+        b = runs.busy(name, t) || pickingUp.has(runKey(name, t)) || queues.list(runKey(name, t)).length > 0 || h.turnRunning(t) || (asking.has(t) && parked(view, t)) || !!admitted[chatAdmissionKey(h.entry.space, t)]
+        memo.set(t, b)
+      }
+      return b
+    }
     // A Machine run reads the conversation it reviews on every step: that stays whole while the run does.
     const held = new Set<string>()
     for (const t of h.threads) if (busy(t.rkey)) for (const r of h.reviewedThreads(t.rkey)) held.add(r)

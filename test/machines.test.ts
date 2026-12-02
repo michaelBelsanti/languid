@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
+  askingThreads,
   blockChanges,
   machineInput,
   machinePolicy,
@@ -14,6 +15,8 @@ import {
   MEMORY_MACHINE,
   memoryConsolidator,
   migrateLegacy,
+  parked,
+  parkedView,
   permissionsFrom,
   runNote,
   settledKey,
@@ -431,4 +434,50 @@ test('block_read returns metadata and value for unpinned blocks without mutating
   assert.equal(h.blocks.get('projects').value.pinned, false)
   await assert.rejects(() => h.runHarnessTool('block_read', { label: 'missing' }), /no block "missing"/)
   await assert.rejects(() => h.runHarnessTool('block_read', {}), /label is required/)
+})
+
+test('askingThreads names every thread parked can say yes for, and only threads with an unanswered request', () => {
+  const rec = <V,>(c: string, rkey: string, value: V) => ({ uri: `at://space/${c}/${rkey}`, cid: `cid-${rkey}`, rkey, value })
+  const msg = (rkey: string, thread: string, role: string) => rec(NSID.message, rkey, { thread, role, createdAt: iso(T0) })
+  const messages = [msg('m1', 'a', 'assistant'), msg('m2', 'b', 'assistant'), msg('m3', 'c', 'assistant'), msg('m4', 'd', 'assistant')]
+  const calls = ['a', 'b', 'c', 'd'].map((t, i) => rec(NSID.toolCall, `c${t}`, { thread: t, message: `m${i + 1}`, index: 0 }))
+  const requests = [
+    rec(NSID.approvalRequest, 'ra', { thread: 'a', call: { uri: calls[0].uri, cid: 'x' } }),
+    rec(NSID.approvalRequest, 'rb', { thread: 'b', call: { uri: calls[1].uri, cid: 'x' } }),
+    // Filed under another thread: the call's own thread counts too.
+    rec(NSID.approvalRequest, 'rd', { thread: 'elsewhere', call: { uri: calls[3].uri, cid: 'x' } }),
+  ]
+  const h = {
+    calls,
+    results: [],
+    liveMessages: (t: string) => messages.filter((m) => m.value.thread === t),
+    requestFor: (call: string) => requests.findLast((r) => r.value.call.uri.endsWith(`/${call}`)),
+    approvalOf: (r: string) => (r === 'rb' ? rec(NSID.toolApproval, 'rb', { approved: true }) : undefined),
+    approvalRequests: () => requests,
+  } as unknown as Parameters<typeof askingThreads>[0]
+  const asking = askingThreads(h)
+  assert.deepEqual([...asking].sort(), ['a', 'd', 'elsewhere'])
+  for (const t of ['a', 'b', 'c', 'd']) assert.ok(asking.has(t) || !parked(h, t), `${t} is parked but not named`)
+  assert.equal(parked(h, 'a'), true)
+  assert.equal(parked(h, 'd'), true)
+})
+
+test('parkedView answers parked as the whole harness does', () => {
+  const rec = <V,>(c: string, rkey: string, value: V) => ({ uri: `at://space/${c}/${rkey}`, cid: `cid-${rkey}`, rkey, value })
+  const messages = [rec(NSID.message, 'm1', { thread: 'a', role: 'user' }), rec(NSID.message, 'm2', { thread: 'a', role: 'assistant' }), rec(NSID.message, 'm3', { thread: 'b', role: 'assistant' })]
+  const calls = [rec(NSID.toolCall, 'c1', { thread: 'a', message: 'm2', index: 0 }), rec(NSID.toolCall, 'c2', { thread: 'a', message: 'm2', index: 1 }), rec(NSID.toolCall, 'c3', { thread: 'b', message: 'm3', index: 0 })]
+  const requests = [rec(NSID.approvalRequest, 'r1', { thread: 'a', call: { uri: calls[1].uri, cid: 'x' } }), rec(NSID.approvalRequest, 'r3', { thread: 'b', call: { uri: calls[2].uri, cid: 'x' } })]
+  const h = {
+    messages,
+    calls,
+    // b's asking call has its result: not parked.
+    results: [rec(NSID.toolResult, 'x3', { thread: 'b', call: 'c3' })],
+    liveMessages: (t: string, pool = messages) => pool.filter((m) => m.value.thread === t),
+    requestFor: (call: string) => requests.findLast((r) => r.value.call.uri.endsWith(`/${call}`)),
+    approvalOf: () => undefined,
+    approvalRequests: () => requests,
+  } as unknown as Parameters<typeof parkedView>[0] & Parameters<typeof askingThreads>[0]
+  const view = parkedView(h, askingThreads(h))
+  for (const t of ['a', 'b', 'c']) assert.equal(parked(view, t), parked(h, t), t)
+  assert.equal(parked(view, 'a'), true)
 })

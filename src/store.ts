@@ -3080,8 +3080,8 @@ export class AgentStore {
    * newest message its context had (contextEnd): a user message that arrived while it was being
    * written comes after it, since it never saw that message.
    */
-  liveMessages(thread: string): Rec<Message>[] {
-    const ordered = this.messages
+  liveMessages(thread: string, pool: Rec<Message>[] = this.messages): Rec<Message>[] {
+    const ordered = pool
       .filter((m) => m.value.thread === thread && m.value.stopReason !== 'error' && m.value.stopReason !== 'aborted')
       .map((m) => ({ m, key: transcriptKey(m) }))
       .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
