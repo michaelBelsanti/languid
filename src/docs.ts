@@ -289,6 +289,18 @@ export function docsPage(doc: DocPage, origin: string, who: { signedIn: boolean;
   )
 }
 
+/** /sitemap.xml: the front page and every docs page. */
+export function sitemapXml(origin: string): string {
+  const urls = ['/', ...DOC_PAGES.map(href)]
+  return '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
+    urls.map((u) => `  <url><loc>${esc(origin + u)}</loc></url>\n`).join('') + '</urlset>\n'
+}
+
+/** /robots.txt: the public pages are open to crawlers; signed-in pages and the APIs aren't worth their time. */
+export function robotsTxt(origin: string): string {
+  return ['User-agent: *', 'Allow: /', ...['/agents/', '/settings', '/oauth/', '/xrpc/', '/mcp', '/admin'].map((p) => `Disallow: ${p}`), '', `Sitemap: ${origin}/sitemap.xml`, ''].join('\n')
+}
+
 /** /llms.txt: what Languid is and every docs page, as Markdown links an agent can follow. */
 export function llmsTxt(origin: string): string {
   const sections = [...new Set(DOC_PAGES.map((p) => p.section))]

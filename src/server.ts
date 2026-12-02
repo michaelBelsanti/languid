@@ -10975,6 +10975,13 @@ export function createService(opts: ServeOptions) {
     if (MCP_PATHS.has(url.pathname)) return mcpRequest(url, req, res, ip)
     // Where developers look for prices first.
     if (url.pathname === '/pricing' && (req.method === 'GET' || req.method === 'HEAD')) return seeOther(res, '/docs/models#pay-with-languid-credit')
+    if ((url.pathname === '/robots.txt' || url.pathname === '/sitemap.xml') && (req.method === 'GET' || req.method === 'HEAD')) {
+      const origin = 'origin' in signIn ? signIn.origin : opts.url ?? DEFAULT_SERVICE
+      const { robotsTxt, sitemapXml } = await import('./docs.ts')
+      const robots = url.pathname === '/robots.txt'
+      res.writeHead(200, { 'content-type': robots ? 'text/plain; charset=utf-8' : 'application/xml; charset=utf-8', 'cache-control': 'public, max-age=3600', 'x-content-type-options': 'nosniff' })
+      return res.end(req.method === 'HEAD' ? undefined : robots ? robotsTxt(origin) : sitemapXml(origin))
+    }
     if ((url.pathname === '/docs' || url.pathname.startsWith('/docs/') || url.pathname === '/llms.txt') && (req.method === 'GET' || req.method === 'HEAD')) {
       const retry = limit('pages', ip)
       if (retry) return tooMany(res, retry)
