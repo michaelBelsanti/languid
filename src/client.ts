@@ -68,6 +68,26 @@ export interface AgentInfo {
 /** What computer tool calls that change things do: ask the owner, Auto's check, or run unasked. */
 export type ApprovalMode = 'ask' | 'auto' | 'allow'
 
+/** What ai.languid.eval.examine answers: each criterion and whether it was kept, the rewrite, the practice messages. */
+export interface ExamineResult {
+  source: { case: string; by: string; note: string }
+  model: string
+  criteria: { id: string; description: string; kind: string; kept: boolean; why: string }[]
+  rewrite: string
+  practice: { rkey: string; message: string }[]
+  run?: string
+}
+
+/** An ai.languid.eval.result without its transcript. */
+export interface RunResult {
+  case: { uri: string }
+  trial: number
+  status: string
+  passed: boolean
+  error?: string
+  checks: { id: string; verdict: string; reason?: string; evidence?: { excerpt?: string }[] }[]
+}
+
 /** One group, as ai.languid.group.listGroups gives it. */
 export interface GroupSummary {
   did: string
@@ -485,6 +505,16 @@ export class LanguidClient {
   /** A thread as an ATIF trajectory, its task threads embedded (docs/site/trajectories.md). */
   async exportTrajectory(thread: string) {
     return (await this.get<{ trajectory: AtifTrajectory }>('ai.languid.conversation.exportTrajectory', { thread, format: 'atif' })).trajectory
+  }
+
+  /** Examine one of the owner's saved cases: criteria that discriminate, and practice cases (src/examiner.ts). */
+  async examineCase(input: { case: string; by?: 'holdout' | 'owner'; practice?: number; baseline?: number }) {
+    return this.post<ExamineResult>('ai.languid.eval.examine', input)
+  }
+
+  /** An eval run's record and its results, without transcripts. */
+  async runResults(run: string) {
+    return this.get<{ run: Record<string, unknown>; results: RunResult[] }>('ai.languid.eval.getRunResults', { run })
   }
 
   /** Tasks out from a thread, and the service-side run answering in it now ('' for none). */

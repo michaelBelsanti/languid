@@ -23,6 +23,12 @@ Your agent can write standards too. The gate (below) counts only the standards y
 
 Each piece of feedback has its own page: your note, the reply you flagged, and **Check now**, which runs it against your agent now. **Developer details** at the foot show what the check asks, how it's graded, and every trial with its transcript.
 
+## Turn feedback into practice
+
+`languid eval examine <agent> <feedback>` reads one piece of your feedback and works out what it means in checks a script can run. "Too many questions" becomes "at most one question per reply". It keeps a check only if it fails the reply you flagged and passes a fixed version of it. Then it writes about 20 practice standards: new messages, modelled on your own recent ones, where the same problem could show up. They hold those checks and are tagged `practice`.
+
+Your feedback itself stays held out. The practice set is what your agent can learn from; your feedback is what shows whether it did. Add `--baseline 1` to check your agent on the practice set straight away, and `languid eval results <agent> <run>` to see a run's pass rates again.
+
 ## What checks cost, and how to limit them
 
 - Checks spend [credit](models.md#pay-with-languid-credit), like a conversation.

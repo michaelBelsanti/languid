@@ -22,7 +22,7 @@ import { appPath, ensureMacApp, installAppRunner, runnersDir, snailPaths } from 
 import { errorEvent } from './ops.ts'
 import { NSID, spaceAgentLexicon, spaceOwnerLexicon, type Block } from './records.ts'
 import { tailnetSelf } from './tailscale.ts'
-import { LanguidClient } from './client.ts'
+import { LanguidClient, type RunResult } from './client.ts'
 import { CONNECTION_IDS, connectDevice, connectionId, connectionLine, KEY_PAGES, serverLine } from './connect.ts'
 import { connectivityGuidance, requireChatService } from './service-health.ts'
 import { languidVersion, scrub } from './telemetry.ts'
@@ -1332,10 +1332,34 @@ function printPermissions(name: string, p: Awaited<ReturnType<LanguidClient['get
   console.log(c.dim('change them with languid permissions tool|command|service|write|policy, or on the settings page'))
 }
 
+/** An eval run's pass rates: overall, by check, then each failing trial's reason. */
+function printRunResults(r: { run: Record<string, unknown>; results: RunResult[] }, json: boolean) {
+  if (json) return console.log(JSON.stringify(r, null, 2))
+  const done = r.results.filter((x) => x.status !== 'error')
+  const passed = done.filter((x) => x.passed).length
+  console.log(`${c.bold(String(r.run.status))}  ${passed}/${done.length} trials passed${r.results.length > done.length ? c.dim(` (${r.results.length - done.length} errored)`) : ''}`)
+  const byCheck = new Map<string, { pass: number; scored: number }>()
+  for (const x of done)
+    for (const k of x.checks) {
+      const n = byCheck.get(k.id) ?? { pass: 0, scored: 0 }
+      if (k.verdict === 'pass' || k.verdict === 'fail') n.scored++
+      if (k.verdict === 'pass') n.pass++
+      byCheck.set(k.id, n)
+    }
+  for (const [id, n] of byCheck) console.log(`  ${id}: ${n.pass}/${n.scored} passed`)
+  for (const x of r.results.filter((y) => !y.passed)) {
+    const why = x.error ?? x.checks.filter((k) => k.verdict === 'fail').map((k) => `${k.id}: ${(k.evidence?.[0]?.excerpt ?? k.reason ?? '').replace(/\s+/g, ' ').slice(0, 160)}`).join('; ')
+    console.log(c.dim(`  ✗ ${x.case.uri.split('/').pop()} #${x.trial}: ${why}`))
+  }
+}
+
 /** languid's own options; chat passes its options to pi. */
 const CLI_OPTIONS = {
   model: { type: 'string' },
   trials: { type: 'string' },
+  practice: { type: 'string' },
+  baseline: { type: 'string' },
+  by: { type: 'string' },
   concurrency: { type: 'string' },
   judge: { type: 'string' },
   note: { type: 'string' },
@@ -1987,6 +2011,33 @@ async function main() {
           else delete s.evalJudge
         })
         return console.log(spec ? `judge for agents without their own: ${spec}` : 'no installation judge')
+      }
+      if (sub === 'examine' || sub === 'results') {
+        // Through the service, as the owner: these work from any signed-in computer.
+        const [name, ref] = rest.slice(1)
+        if (!name || !ref) throw new UsageError(sub === 'examine' ? 'use eval examine <agent> <case>' : 'use eval results <agent> <run>', cmd)
+        if (!(await serviceUp(state))) throw new UsageError(`eval ${sub} needs a running languid service`, cmd)
+        const client = clientFromState(state, name)
+        if (sub === 'results') return printRunResults(await client.runResults(ref), values.json)
+        if (values.by !== undefined && values.by !== 'holdout' && values.by !== 'owner') throw new UsageError('--by is holdout or owner', cmd)
+        const practice = values.practice === undefined ? undefined : Number(values.practice)
+        const baseline = values.baseline === undefined ? undefined : Number(values.baseline)
+        const done = await client.examineCase({ case: ref, ...(values.by ? { by: values.by as 'holdout' | 'owner' } : {}), ...(practice !== undefined ? { practice } : {}), ...(baseline !== undefined ? { baseline } : {}) })
+        if (values.json) console.log(JSON.stringify(done, null, 2))
+        else {
+          console.log(`${c.bold(done.source.case)}  ${done.source.note}  ${c.dim(`(examined with ${done.model})`)}`)
+          for (const k of done.criteria) console.log(`  ${k.kept ? c.green('kept   ') : c.dim('dropped')} ${k.id}: ${k.description} ${c.dim(`(${k.why})`)}`)
+          console.log(c.dim(`rewrite: ${done.rewrite.replace(/\s+/g, ' ').slice(0, 300)}`))
+          console.log(`${done.practice.length} practice case${done.practice.length === 1 ? '' : 's'}${done.practice.length ? `, ${done.practice[0].rkey}…` : ''}`)
+          for (const p of done.practice) console.log(c.dim(`  ${p.message.replace(/\s+/g, ' ').slice(0, 100)}`))
+        }
+        if (!done.run) return
+        console.log(`baseline run ${done.run.split('/').pop()}; waiting for it (languid eval results ${name} ${done.run.split('/').pop()})`)
+        for (;;) {
+          const r = await client.runResults(done.run)
+          if (r.run.status !== 'running') return printRunResults(r, values.json)
+          await new Promise((ok) => setTimeout(ok, 10_000))
+        }
       }
       const holdoutAdd = sub === 'holdout'
       if (holdoutAdd && rest[1] !== 'add') throw new UsageError('eval holdout add <agent> <case.json | dir>…', cmd)

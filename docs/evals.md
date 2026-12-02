@@ -153,6 +153,16 @@ Self-runs spend the owner's model credit. Each agent has a daily trial budget on
 3. It runs the failing cases with `changes` (and `wait: true`) on scratch copies, then runs the gate (`gate: true`) with the same `changes` (or `model`).
 4. When the gate passes, it calls `eval_propose` (`ai.languid.eval.proposeChange`) with that run's URI and a short summary. You see a **Proposed change** card in chat or your **Inbox** with the service-verified gate and holdout counts, a link to inspect the run, and the exact diff. Clicking **Apply change** applies the exact changes recorded on that run.
 
+## The examiner
+
+`languid eval examine <agent> <case> [--by holdout|owner] [--practice 20] [--baseline <trials>]` (XRPC `ai.languid.eval.examine`, owner only; `src/examiner.ts`) expands one saved case, a 👎 and its note, into a practice set:
+
+1. **Criteria.** A model (the agent's judge, else its own model) reads the note, the message and the marked reply and names 1 to 3 criteria. Each is a code check where it can be: at most N of a measure (`em_dashes`, `questions`, `exclamations`, `words`, `paragraphs`, `bullets`, `emoji`, `headings`) or phrases to avoid, written as a `scriptCheck` over `run.reply`. Otherwise it's a `judgeCheck` rubric.
+2. **Discrimination.** Another call rewrites the marked reply to fix what the owner said. A criterion is kept only if it fails the marked reply and passes the rewrite (code checks run in place; judge ones ask the judge). If the rewrite breaks a criterion the marked reply also breaks, it is rewritten once more with the criteria spelled out.
+3. **Practice cases.** A last call writes up to `--practice` single-turn messages modelled on the owner's own messages from the agent's 30 most recent threads (never anyone else's), where the behaviour could show up. Each is an `ai.languid.eval.case` in the agent's repo, keyed `practice-<source>-NN`, tagged `practice`, `examiner` and `source:<source>`, holding the kept checks. Examining the same case again replaces its practice set.
+
+The source case is not moved: owner feedback stays in the holdout, so it measures what training on the practice set did. With `--baseline n` a run of the agent's current model on the practice cases starts right away; `languid eval results <agent> <run>` (`ai.languid.eval.getRunResults`) prints a run's pass rate by check and the failing trials.
+
 ## The holdout and the gate
 
 An agent that writes its own tests and grades its own changes will drift towards passing whatever it wrote. Two things stop that.

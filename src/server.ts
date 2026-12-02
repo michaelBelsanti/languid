@@ -4110,6 +4110,102 @@ export function createService(opts: ServeOptions) {
   procedures[APP_PASSWORD_NSIDS.revoke] = (input, caller) => agentAppPasswordOperation(input?.agent, caller, 'revoke', input?.name)
   procedures['ai.languid.voice.transcribe'] = (input, caller) => transcribeFor(ownAgent(input?.agent, caller), caller, input)
 
+  // The examiner (src/examiner.ts): one of the owner's saved cases (a 👎 and its note, held out by
+  // default) becomes criteria that discriminate and practice cases in the agent's repo; with
+  // `baseline`, a run of the agent on them starts in the background. Owner only.
+  procedures['ai.languid.eval.examine'] = async (input, caller) => {
+    const key = typeof input?.case === 'string' ? input.case : ''
+    if (!key) throw invalid('case is required')
+    const by = input?.by === 'owner' ? 'owner' : 'holdout'
+    const practice = input?.practice === undefined ? 20 : Number(input.practice)
+    const baseline = input?.baseline === undefined ? 0 : Number(input.baseline)
+    if (!Number.isInteger(practice) || practice < 0 || practice > 50) throw invalid('practice must be 0 to 50')
+    if (!Number.isInteger(baseline) || baseline < 0 || baseline > 5) throw invalid('baseline must be 0 to 5 trials')
+    const h = await store(input?.agent, caller.did)
+    const owner = await ownerActor(caller.did)
+    const readers = { owner, agent: h.session }
+    const evals = await import('./evals.ts')
+    const examiner = await import('./examiner.ts')
+    const [source] = await evals.agentCases(readers, h.entry, { only: [key], holdout: by === 'holdout', authors: [by] })
+    // The examiner's model: the agent's judge (never the model it grades), else the agent's own.
+    const spec = evals.judgeFor(peekState(), h.config) ?? `${h.config.provider}/${h.config.model}`
+    const { provider, model: id } = evals.splitModel(spec)
+    const model = h.models.getModel(provider as never, id)
+    if (!model) throw invalid(`this service can't call ${spec}`)
+    const call = async (system: string, user: string) => {
+      const res = await h.models.streamSimple(model, { systemPrompt: system, messages: [{ role: 'user', content: user, timestamp: Date.now() }] } as never, { maxTokens: 16_000 } as never).result()
+      if (res.stopReason === 'error' || res.stopReason === 'aborted') throw new Error(`${spec} failed: ${res.errorMessage ?? res.stopReason}`)
+      return res.content.filter((c) => c.type === 'text').map((c) => (c as { text: string }).text).join('')
+    }
+    const judge: import('./examiner.ts').Judge = async (rubric, prompt, reply) => {
+      try {
+        const v = examiner.jsonIn(await call('You grade one reply of an AI agent against a rubric. Answer with JSON only: {"score": <0 to 1>, "reason": "<one sentence>"}.', `Rubric:\n${rubric}\n\n[user]: ${prompt}\n\n[assistant]: ${reply}`)) as { score?: unknown }
+        return typeof v.score === 'number' ? v.score >= 0.5 : undefined
+      } catch {
+        return undefined
+      }
+    }
+    // The owner's own recent messages, to model practice messages on: never anyone else's (Discord, say).
+    const recent = [...h.threads].sort((a, b) => (a.rkey < b.rkey ? 1 : -1)).slice(0, 30).map((t) => t.rkey)
+    for (const t of recent) await h.hydrateTail(t).catch(() => undefined)
+    const inRecent = new Set(recent)
+    const samples = h.messages
+      .filter((m) => inRecent.has(m.value.thread) && m.value.role === 'user' && m.value.author === h.entry.owner && !m.value.wakeup)
+      .map((m) => (m.value.parts ?? []).filter((p) => p.type === 'text').map((p) => (p as { text: string }).text).join('\n').trim())
+      .filter((t) => t.length >= 8 && t.length <= 1500)
+      .slice(-60)
+    const done = await withSource('eval', () => examiner.examine(key, source.value, { practice, samples, ask: call, judge }))
+    const repo = new SpaceRepo(h.session, h.entry.space)
+    for (const p of done.practice) {
+      evals.checkCase(p.value, `practice case ${p.rkey}`)
+      await repo.put(NSID.evalCase, p.rkey, p.value)
+    }
+    // Examining a case again replaces its practice set.
+    const keys = new Set(done.practice.map((p) => p.rkey))
+    for (const old of await repo.list<{ tags?: string[] }>(NSID.evalCase)) if (examiner.isPracticeFor(key, old.value) && !keys.has(old.rkey)) await repo.delete(NSID.evalCase, old.rkey)
+    invalidateWatch(h.entry.name, NSID.evalCase)
+    log(`${caller.handle ?? caller.did} examined ${h.entry.name}'s case ${key}: ${done.kept.length} of ${done.tested.length} criteria kept, ${done.practice.length} practice cases`)
+    let run: string | undefined
+    if (baseline && done.practice.length) {
+      const cases = await evals.agentCases(readers, h.entry, { only: [...keys], authors: ['agent'] })
+      let started!: (uri: string) => void
+      let failed!: (e: unknown) => void
+      const uri = new Promise<string>((ok, no) => ((started = ok), (failed = no)))
+      void withSource('eval', () => evals.evalAgent(readState(), h.entry, cases, { authority: owner, agent: h.session, writer: owner }, { models: h.models, trials: baseline, onStart: started }))
+        .catch((e) => {
+          failed(e)
+          log(`examiner baseline for ${h.entry.name} failed: ${e?.message ?? e}`)
+        })
+        .finally(() => invalidateWatch(h.entry.name, NSID.evalRun))
+      run = await uri
+    }
+    return {
+      source: { case: key, by, note: done.source.note },
+      model: spec,
+      criteria: done.tested.map((t) => ({ ...t.criterion, kept: t.kept, why: t.why, ...(t.kept ? { check: examiner.toCheck(t.criterion).grader } : {}) })),
+      rewrite: done.fixed,
+      practice: done.practice.map((p) => ({ rkey: p.rkey, message: p.value.steps[0].turns?.[0] ?? '' })),
+      ...(run ? { run } : {}),
+    }
+  }
+
+  // An eval run's results, trial by trial, without transcripts: for `languid eval examine --wait`. Owner only.
+  queries['ai.languid.eval.getRunResults'] = async (input, caller) => {
+    const h = await store(input?.agent, caller.did)
+    const owner = await ownerActor(caller.did)
+    const evals = await import('./evals.ts')
+    const run = typeof input?.run === 'string' ? await evals.findRun({ owner, agent: h.session }, h.entry, input.run) : undefined
+    if (!run) throw new XrpcHttpError(404, 'RunNotFound', 'no such run')
+    const repo = new SpaceRepo(run.by === 'owner' ? owner : h.session, h.entry.space, run.by === 'owner' ? h.entry.owner : h.entry.agent.did)
+    const results = (await repo.list<Record<string, unknown>>(NSID.evalResult))
+      .filter((r) => r.value.run === run.uri)
+      .map((r) => {
+        const { transcript: _t, trajectory: _j, ...v } = r.value
+        return v
+      })
+    return { run: run.value, results }
+  }
+
   // Inference for outside clients, billed at the provider's list price plus 5%. asap runs on Together
   // through the service's own models and answers in the call; balanced and flex run on Sail Research
   // in the background (sail.ts) and return an id to poll with ai.languid.model.getCompletion.
