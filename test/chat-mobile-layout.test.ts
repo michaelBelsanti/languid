@@ -8,7 +8,7 @@ import { modelsPage } from '../src/models-page.ts'
 import { docAt, docsPage } from '../src/docs.ts'
 import { usagePage } from '../src/usage-page.ts'
 import { recordUsage, summarizeUsage } from '../src/usage.ts'
-import { APP_NAV, CHAT_JS, FONT_FILES, NAV_JS, NAV_NEST, agentHead, agentNest, appNav, chatPage, page as renderPage, type ChatView } from '../src/web.ts'
+import { APP_NAV, CHAT_JS, FONT_FILES, STYLE_CSS, STYLE_HREF, NAV_JS, NAV_NEST, agentHead, agentNest, appNav, chatPage, page as renderPage, type ChatView } from '../src/web.ts'
 
 // Run with CHROME=/path/to/chromium node --test test/chat-mobile-layout.test.ts.
 test('a long thread title truncates without widening the mobile chat', { skip: !process.env.CHROME }, async (t) => {
@@ -479,4 +479,58 @@ test('agent Settings on a phone: one row of tabs, sections in a menu, controls f
   assert.equal(await desk.locator('nav.tabs').isVisible(), true, 'desktop keeps the pill row')
   assert.equal(await desk.locator('.tabs-pick').isVisible(), false)
   assert.equal(await desk.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--control').trim()), '2rem', 'desktop controls stay 32px')
+})
+
+test('the working line sits exactly where the work fold takes over', { skip: !process.env.CHROME }, async (t) => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROME })
+  t.after(() => browser.close())
+  const now = '2026-11-22T00:00:00Z'
+  for (const size of [{ width: 390, height: 844, isMobile: true, hasTouch: true }, { width: 1280, height: 800 }]) {
+    const view: ChatView = {
+      agent: 'scout', handle: 'scout.test', model: 'test/model', models: [], computers: [], thread: 't', threads: [],
+      items: [{ role: 'user', text: 'Can you send a feedback note?', at: now }], hidden: 0,
+      run: { id: 'r', since: 0, approvals: [] },
+    }
+    const events: object[] = []
+    const { width, height, ...rest } = size
+    const page = await browser.newPage({ viewport: { width, height }, ...rest, reducedMotion: 'reduce' })
+    await page.route('http://chat.test/**', async (route) => {
+      const url = new URL(route.request().url())
+      if (url.pathname === '/agents/scout') {
+        const body = String(chatPage(view).body).replace(APP_NAV, '')
+        const html = body.slice(0, body.indexOf(NAV_NEST[0])) + body.slice(body.indexOf(NAV_NEST[1]) + NAV_NEST[1].length)
+        return route.fulfill({ contentType: 'text/html', body: html })
+      }
+      if (url.pathname === '/chat.js') return route.fulfill({ contentType: 'text/javascript', body: CHAT_JS })
+      if (url.pathname === '/agents/scout/runs/r') return route.fulfill({ json: { events: events.slice(Number(url.searchParams.get('since'))), next: events.length, status: 'running' } })
+      if (url.pathname === STYLE_HREF) return route.fulfill({ contentType: 'text/css', body: STYLE_CSS })
+      const font = FONT_FILES[url.pathname]
+      if (font) return route.fulfill({ contentType: font.type, body: font.data })
+      return route.fulfill({ status: 404 })
+    })
+    await page.goto('http://chat.test/agents/scout?thread=t')
+    await page.evaluate(() => document.fonts.ready)
+    // Where the line's text and spiral are, relative to the user's bubble, and the gap down to the input.
+    const measure = (line: string) => page.evaluate((line) => {
+      const box = (s: string) => document.querySelector(s)!.getBoundingClientRect()
+      const bubble = box('#log>.msg.user')
+      const text = box(`${line} .what`)
+      const shell = box(`${line} .shell`)
+      const style = getComputedStyle(document.querySelector(`${line} .what`)!)
+      const below = box('form.composer').top - document.querySelector('#log')!.lastElementChild!.getBoundingClientRect().bottom
+      return {
+        text: [text.left, text.top - bubble.bottom, text.height], shell: [shell.left, shell.top - bubble.bottom, shell.width, shell.height],
+        font: [style.fontSize, style.lineHeight, style.color], below,
+      }
+    }, line)
+    await page.locator('#log>.msg.working').waitFor()
+    const working = await measure('#log>.msg.working')
+    events.push({ type: 'tool_call', id: 'c', tool: 'read', arguments: '{}' })
+    await page.locator('#log>details.work').waitFor()
+    await page.waitForFunction(() => !document.querySelector('#log>.msg.working'))
+    const fold = await measure('#log>details.work>summary')
+    const round = (o: typeof working) => JSON.stringify(o, (_, v) => (typeof v === 'number' ? Math.round(v * 2) / 2 : v))
+    assert.equal(round(working), round(fold), `${width}px: the working line and the fold match`)
+    await page.close()
+  }
 })

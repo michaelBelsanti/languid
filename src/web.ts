@@ -324,15 +324,17 @@ const CHAT = [
   '#log>details.tool .io{margin-left:17px}',
   // A turn's work folds into one line: what the agent is doing now (or Done), then how many steps. Open,
   // what it said on the way and its calls hang off a hairline, the words in body ink, a size down.
-  '#log>details.work{font-size:var(--t-sm);color:var(--muted)}',
-  '#log details.work>summary{list-style:none;cursor:pointer;position:relative;display:flex;align-items:baseline;gap:var(--s-2);padding-left:17px;min-width:0}',
+  // The working line before a turn's first call wears the fold's line exactly, so nothing moves when it becomes one.
+  '#log>details.work,#log>.msg.working{font-size:var(--t-sm);line-height:inherit;color:var(--muted);white-space:normal}',
+  '#log details.work>summary,#log>.msg.working{list-style:none;cursor:pointer;position:relative;display:flex;align-items:baseline;gap:var(--s-2);padding-left:17px;min-width:0}',
   '#log details.work>summary::-webkit-details-marker{display:none}',
-  '#log details.work>summary .what{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--fg)}',
+  '#log details.work>summary .what,#log>.msg.working .what{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--fg)}',
   '#log details.work>summary .count{flex:none;font-size:var(--t-xs);color:var(--faint);white-space:nowrap}',
   '#log details.work>summary .count .fails{color:var(--fg)}',
   '#log details.work>summary .count::after{content:"";display:inline-block;width:.38em;height:.38em;margin-left:.45em;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-.2em) rotate(45deg)}',
   '#log details.work[open]>summary .count::after{transform:translateY(0) rotate(-135deg)}',
-  '#log details.work>summary .shell{display:none;position:absolute;left:-1px;top:.2em;height:13px}',
+  '#log details.work>summary .shell,#log>.msg.working .shell{display:none;position:absolute;left:-1px;top:.2em;height:13px}',
+  '#log>.msg.working{cursor:default}#log>.msg.working .shell{display:block}',
   '#log details.work.live>summary .shell{display:block}#log details.work.live>summary .dot{display:none}',
   '#log details.work>summary:hover .what{text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:.2em}',
   '#log details.work>.trail{display:flex;flex-direction:column;gap:var(--s-3);margin:var(--s-3) 0 0 5px;padding-left:var(--s-4);border-left:1px solid var(--hair)}',
@@ -828,8 +830,6 @@ const STYLE = [
   '.sent-msg{display:flex;flex-direction:column;gap:var(--s-1)}.sent-to{margin:0;display:flex;align-items:center;gap:var(--s-1);font-size:var(--t-xs);color:var(--muted)}.sent-to svg{width:16px;height:16px;flex:none}',
   // While a run works, one quiet line holds the place the reply will land: a breathing dot and what the agent is doing. Never partial tokens.
   // Working: the running shell and one muted line, close under what was just said and close over the box.
-  '.msg.working{display:flex;align-items:center;gap:var(--s-2);color:var(--muted);font-size:var(--t-sm)}.msg.working .shell{width:auto;height:15px;flex:none;color:var(--fg)}',
-  '#log>.msg.working,#log>.msg.user+.msg.working{margin-top:calc(var(--s-2) * -1)}#log:has(>.msg.working:last-child){margin-bottom:var(--s-3)}',
   '.msg.working .pip{width:7px;height:7px;border-radius:50%;background:var(--green)}',
   '#log>.feedback{margin:calc(var(--s-2) * -1) 0 0 -.375rem;display:flex;flex-wrap:wrap;gap:var(--s-1);align-items:center}',
   '.feedback>button{width:var(--control-sm);height:var(--control-sm);display:inline-grid;place-items:center;border:0;border-radius:var(--r-pill);background:none;color:var(--muted);cursor:pointer;padding:0}',
@@ -5816,7 +5816,7 @@ export const CHAT_JS = String.raw`(() => {
     working = el('div', 'msg assistant working')
     working.setAttribute('role', 'status')
     working.insertAdjacentHTML('afterbegin', ${JSON.stringify(shellGlyph('running').replace(/ role="img" aria-label="[^"]*"/, ' aria-hidden="true"'))})
-    working.appendChild(el('span', null, agentName + ' is working'))
+    working.appendChild(el('span', 'what', agentName + ' is working'))
     add(working)
   }
 
