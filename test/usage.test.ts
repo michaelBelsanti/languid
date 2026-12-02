@@ -143,8 +143,7 @@ test('before reasons were kept, the agents\' run history says why; Discord runs 
   assert.doesNotMatch(html, /Nothing ran/)
   // Without the history, the page doesn't claim nothing ran.
   const blind = usagePage({ range: 30, summary: summarizeUsage(state, 'did:x', 30, new Date('2026-11-27T12:00:00Z')), agentNames: {}, markupPct: 5 }).body
-  assert.doesNotMatch(blind, /Nothing ran/)
-  assert.match(blind, /No requests from routines, old schedules or summaries of quiet chats/)
+  assert.doesNotMatch(blind, /Nothing ran|No requests from routines/)
 })
 
 test('calls from before reasons were kept count as Before, so reasons add up to the total; untagged calls after that are Other', async () => {
@@ -189,7 +188,8 @@ test('the page says what ran with nobody chatting, why it spent, and the costlie
   assert.doesNotMatch(view(1), /per day/, 'no chart for one day')
   const quiet = {} as State
   recordUsage(quiet, 'did:x', call(at, 'scout', 'm', 0.2, { source: 'chat' }))
-  assert.match(usagePage({ range: 7, summary: summarizeUsage(quiet, 'did:x', 7, new Date(), []), agentNames: {}, markupPct: 5 }).body, /Nothing ran with nobody chatting/)
+  // Nothing ran with nobody chatting: no box at all; the table says what spent.
+  assert.doesNotMatch(usagePage({ range: 7, summary: summarizeUsage(quiet, 'did:x', 7, new Date(), []), agentNames: {}, markupPct: 5 }).body, /class="alone"|Nothing ran/)
   const sb = view(30, { sandbox: { active: true, usd: 10, hours: 3.25, included: 100, volume: { active: false, usd: 3 } } })
   assert.match(sb, /Cloud sandbox<span>/)
   assert.match(sb, /3\.3 of 100 hours/)

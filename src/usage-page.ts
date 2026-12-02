@@ -117,7 +117,7 @@ const CSS =
   '.usage .model{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:14rem}' +
   '.usage .tag{margin-left:var(--s-2)}' +
   '.usage .alone{margin:var(--s-5) 0 0;padding:var(--s-3) var(--s-4);border:var(--hairline) solid var(--hair);border-radius:var(--r-md);font-size:var(--t-sm);line-height:1.5}' +
-  '.usage .alone b{font-weight:var(--w-medium)}.usage .alone p{margin:0}.usage .alone p+p{margin-top:var(--s-2)}.usage .alone p:last-child{color:var(--muted);font-size:var(--t-xs)}.usage .alone a{color:var(--fg)}' +
+  '.usage .alone b{font-weight:var(--w-medium)}.usage .alone p{margin:0}.usage .alone p+p{margin-top:var(--s-2)}.usage .alone a{color:var(--fg)}' +
   '.usage .note{margin:var(--s-3) 0 0;font-size:var(--t-xs);color:var(--muted)}.usage .note a{color:var(--fg)}' +
   '.usage td.name small{display:block;color:var(--muted);font-size:var(--t-xs)}' +
   '.usage tr.sub td.name b{padding-left:var(--s-4);color:var(--muted)}' +
@@ -248,8 +248,8 @@ function activity(v: UsageView, name: UsageSource, t: UsageTotals): string {
 
 /**
  * The line people look for first: what ran while nobody was chatting, counted by what it did (runs,
- * requests, tokens) so work on their own key shows too. It says "nothing" only when run records were
- * read, and says how far back Languid's own background work is known.
+ * requests, tokens) so work on their own key shows too. When nothing did, there's no box: the table
+ * under it already shows every reason with its numbers.
  */
 function alone(v: UsageView): string {
   const s = v.summary
@@ -259,16 +259,12 @@ function alone(v: UsageView): string {
   const runsAlone = (s.runCounts.machine ?? 0) + (s.runCounts.schedule ?? 0)
   if (unattended.length) {
     lines.push(`<b>With nobody chatting</b> ${esc(rangeSpan(v.range))}: ${unattended.map((x) => `${esc(SOURCE_LABELS[x.name])}: ${esc(activity(v, x.name, x.totals))}`).join('; ')}.`)
-  } else if (s.runsKnown && !runsAlone) {
-    lines.push(`<b>Nothing ran with nobody chatting</b> ${esc(rangeSpan(v.range))}: no routine runs, old schedules or summaries of quiet chats.`)
-  } else if (s.runsKnown) {
+  } else if (s.runsKnown && runsAlone) {
     lines.push(`<b>With nobody chatting</b> ${esc(rangeSpan(v.range))}: ${runsAlone.toLocaleString('en-US')} routine run${runsAlone === 1 ? '' : 's'} and old schedules, which used no model.`)
-  } else {
-    lines.push(`<b>No requests from routines, old schedules or summaries of quiet chats</b> ${esc(rangeSpan(v.range))}.`)
   }
   const channels = by(CHANNELS)
   if (channels.length) lines.push(`<b>Started from outside Languid</b>, by you or anyone who can message your agents: ${channels.map((x) => `${esc(SOURCE_LABELS[x.name])}: ${esc(activity(v, x.name, x.totals))}`).join('; ')}.`)
-  return `<div class="alone">${lines.map((l) => `<p>${l}</p>`).join('')}</div>`
+  return lines.length ? `<div class="alone">${lines.map((l) => `<p>${l}</p>`).join('')}</div>` : ''
 }
 
 /** A day in the owner's zone, as a key and a label. */
