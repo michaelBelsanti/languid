@@ -95,9 +95,12 @@ function fontHref(route: string, file: string, type: string): string | undefined
   }
 }
 /** Titles and agent names: Comfortaa, round like the mark. */
-const DISPLAY_HREF = fontHref('/fonts/comfortaa.ttf', 'comfortaa.ttf', 'font/ttf')
+const DISPLAY_HREF = fontHref('/fonts/comfortaa.woff2', 'comfortaa.woff2', 'font/woff2')
 /** Everything else, when the file is there; Inter otherwise. */
-const FRANKLIN_HREF = fontHref('/fonts/libre-franklin.ttf', 'libre-franklin.ttf', 'font/ttf')
+const FRANKLIN_HREF = fontHref('/fonts/libre-franklin.woff2', 'libre-franklin.woff2', 'font/woff2')
+// The TrueType files the stylesheet named before WOFF2 (about 2.5 times the size), still served for stylesheets cached before the change.
+fontHref('/fonts/comfortaa.ttf', 'comfortaa.ttf', 'font/ttf')
+fontHref('/fonts/libre-franklin.ttf', 'libre-franklin.ttf', 'font/ttf')
 
 const SANS = '"Libre Franklin",Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif'
 const DISPLAY = 'Comfortaa,"Libre Franklin",system-ui,sans-serif'
@@ -576,8 +579,8 @@ const STYLE = [
   // Touch screens: controls are 44px (40px small) so every button, field and pill takes a finger; the look is the same (2026-11-30).
   '@media(pointer:coarse){:root,:is(body.wide,body.docs){--control:2.75rem;--control-sm:2.5rem}}',
   `@font-face{font-family:Inter;src:url(${INTER_HREF}) format("woff2");font-weight:100 900;font-display:swap}`,
-  DISPLAY_HREF ? `@font-face{font-family:Comfortaa;src:url(${DISPLAY_HREF}) format("truetype");font-weight:300 700;font-display:swap}` : '',
-  FRANKLIN_HREF ? `@font-face{font-family:"Libre Franklin";src:url(${FRANKLIN_HREF}) format("truetype");font-weight:100 900;font-display:swap}` : '',
+  DISPLAY_HREF ? `@font-face{font-family:Comfortaa;src:url(${DISPLAY_HREF}) format("woff2");font-weight:300 700;font-display:swap}` : '',
+  FRANKLIN_HREF ? `@font-face{font-family:"Libre Franklin";src:url(${FRANKLIN_HREF}) format("woff2");font-weight:100 900;font-display:swap}` : '',
   '*{box-sizing:border-box}',
   `body{font:16px/1.6 ${SANS};color:var(--fg);background:var(--bg);max-width:36rem;margin:0 auto;padding:1.25rem 1rem 3rem}`,
   'header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.25rem 1rem}',
@@ -1242,8 +1245,8 @@ export const STYLE_HREF = styleHref(STYLE)
 const STYLE_LINK = `<link rel="stylesheet" href="${STYLE_HREF}">`
 
 const PRELOAD =
-  (FRANKLIN_HREF ? `<link rel="preload" href="${FRANKLIN_HREF}" as="font" type="font/ttf" crossorigin>` : `<link rel="preload" href="${INTER_HREF}" as="font" type="font/woff2" crossorigin>`) +
-  (DISPLAY_HREF ? `<link rel="preload" href="${DISPLAY_HREF}" as="font" type="font/ttf" crossorigin>` : '')
+  (FRANKLIN_HREF ? `<link rel="preload" href="${FRANKLIN_HREF}" as="font" type="font/woff2" crossorigin>` : `<link rel="preload" href="${INTER_HREF}" as="font" type="font/woff2" crossorigin>`) +
+  (DISPLAY_HREF ? `<link rel="preload" href="${DISPLAY_HREF}" as="font" type="font/woff2" crossorigin>` : '')
 
 /** The snail as the header draws it, beside "Languid"; the chat's thread panel uses it too. */
 export const LOGO = `<svg class="logo" ${SNAIL_ATTRS.replace('0 0 64 64', SNAIL_INK_VIEWBOX)} aria-hidden="true">${SNAIL}</svg>`

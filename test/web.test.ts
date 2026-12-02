@@ -157,17 +157,17 @@ test('landing page and web sign-in', async (t) => {
   assert.doesNotMatch(landingHtml, /@font-face/)
   // The fonts come from the service too, versioned by content and cached for good: Libre Franklin for
   // text (preloaded), Comfortaa for titles, and Inter as the fallback.
-  const fontHref = css.match(/@font-face\{font-family:"Libre Franklin";src:url\((\/fonts\/libre-franklin\.ttf\?v=[0-9a-f]{10})\)/)?.[1]
+  const fontHref = css.match(/@font-face\{font-family:"Libre Franklin";src:url\((\/fonts\/libre-franklin\.woff2\?v=[0-9a-f]{10})\)/)?.[1]
   assert.ok(fontHref, 'font URL carries a content hash')
-  assert.match(landingHtml, new RegExp(`<link rel="preload" href="${fontHref.replace(/[?.]/g, '\\$&')}" as="font" type="font/ttf" crossorigin>`))
-  assert.match(css, /@font-face\{font-family:Comfortaa;src:url\(\/fonts\/comfortaa\.ttf\?v=[0-9a-f]{10}\)/)
+  assert.match(landingHtml, new RegExp(`<link rel="preload" href="${fontHref.replace(/[?.]/g, '\\$&')}" as="font" type="font/woff2" crossorigin>`))
+  assert.match(css, /@font-face\{font-family:Comfortaa;src:url\(\/fonts\/comfortaa\.woff2\?v=[0-9a-f]{10}\)/)
   assert.match(css, /@font-face\{font-family:Inter;src:url\(\/fonts\/inter\.woff2\?v=[0-9a-f]{10}\)/)
   assert.match(landing.headers.get('content-security-policy')!, /font-src 'self';/)
   const font = await fetch(`${url}${fontHref}`)
   assert.equal(font.status, 200)
-  assert.equal(font.headers.get('content-type'), 'font/ttf')
+  assert.equal(font.headers.get('content-type'), 'font/woff2')
   assert.match(font.headers.get('cache-control')!, /immutable/)
-  assert.equal(Buffer.from(await font.arrayBuffer()).subarray(0, 4).toString('hex'), '00010000')
+  assert.equal(Buffer.from(await font.arrayBuffer()).subarray(0, 4).toString(), 'wOF2')
   const head = await fetch(`${url}/`, { method: 'HEAD' })
   assert.equal(head.status, 200)
   assert.equal(await head.text(), '')
