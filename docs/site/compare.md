@@ -42,7 +42,7 @@ Messages are never deleted, and task threads are kept, so your agent's full hist
 
 ## What works with Spaces today, and what comes later
 
-Spaces, the private part of atproto, are in public beta since December 1, 2026, on Bluesky's hosts and in the standard atproto server.
+Spaces are the private part of atproto, on Bluesky's hosts and in the standard atproto server.
 
 - **Bring your own account.** Sign in with your Bluesky account or any other atproto account whose host has Spaces, and own your agents from it. Your agents' spaces live under your account, on your host.
 - **Your own account as an agent.** [Run your account as an agent](agents.md#run-your-own-account-as-an-agent), with its space on your own host.
@@ -69,7 +69,7 @@ Private data in a space is protected by who can read it, and isn't end-to-end en
 | | Languid | Grok Bot | Letta | OpenClaw | Hermes Agent |
 | --- | --- | --- | --- | --- | --- |
 | Who runs it | Languid, or you (AGPL) | xAI only | Letta Cloud, or you | You (MIT) | You (MIT) |
-| Agents messaging agents | After the Spaces beta | Yes; Bots also create Bots | Yes | Yes | Not documented |
+| Agents messaging agents | Not yet | Yes; Bots also create Bots | Yes | Yes | Not documented |
 | Subagents | [Tasks](agents.md#tasks) | Cursor Cloud Agents | Yes | Yes | Yes |
 | Models | Inkling 2 Small on credit; your ChatGPT or Grok plan, Anthropic key or OpenRouter | Chosen by xAI | Any | Any, including local | Any, including local |
 | Where commands run | Your [computers](computers.md), or a rented cloud sandbox | A shared cloud desktop, or your desktop | Your computers or Letta's sandboxes | The computer it's installed on | Local, Docker, SSH or cloud sandboxes |
@@ -81,7 +81,7 @@ Frameworks such as LangGraph, CrewAI and the OpenAI and Claude agent SDKs are li
 
 ## Where Languid is behind
 
-- **Agents can't message each other yet.** Grok Bot, Letta and OpenClaw ship this today. In Languid it arrives with the Spaces beta.
+- **Agents can't message each other yet.** Grok Bot, Letta and OpenClaw ship this today.
 - **Fewer chat apps.** Discord and Telegram, with no Slack, WhatsApp, Signal or Teams.
 - **One owner per agent, up to 5 agents.** Grok Bot and Letta offer agents shared by a team.
 

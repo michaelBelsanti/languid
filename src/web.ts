@@ -2368,12 +2368,12 @@ const LANDING_POINTS: [icon: string, title: string, text: string][] = [
   [
     '<path d="M12 4.5 19.5 8.5 12 12.5 4.5 8.5z"/><path d="M4.5 12.5 12 16.5l7.5-4M4.5 16 12 20l7.5-4"/>',
     'Context from all your apps',
-    'Languid is built to read your data from all your apps through one account. Your agent\'s memory lives in a private space you own.',
+    'One account connects your agent to the apps you use. Your agent\'s memory lives in a private space you own.',
   ],
   [
     '<circle cx="12" cy="12" r="7.5"/><path d="M12 8v4l2.5 2.5"/>',
-    'Your agent wakes up on its own',
-    'Routines start your agent at a time you pick or when something changes, and tell you when the work is done, so large jobs can wait their turn. Languid is built to run that work when compute costs less.',
+    'Your agent works on a schedule',
+    'Routines start your agent at a time you pick or when something changes, and tell you when the work is done.',
   ],
   [
     '<circle cx="8.5" cy="15.5" r="3.5"/><path d="M11 13l7.5-7.5M15.5 8.5 17.5 10.5"/>',
