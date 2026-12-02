@@ -32,6 +32,35 @@ export interface Turn {
   prompt: { rkey: string; text: string }
   reply: { rkey: string; uri?: string; text: string; model?: string; stopped?: boolean }
   next?: { rkey: string; text: string }
+  /** What else the step held, for the judge: earlier turns, and the agent's tool calls and results in this turn (withContext). */
+  context?: string
+}
+
+/** A tool call as the pass reads it: in which thread, from which assistant message, and how it ended. */
+export interface CallSeen {
+  thread: string
+  message: string
+  tool: string
+  args: string
+  output?: string
+  isError?: boolean
+}
+
+/**
+ * Each turn with its context: the four messages before the owner's, and the tool calls the agent
+ * made answering it (between the owner's message and the reply, inclusive), arguments and results clipped.
+ */
+export function withContext(turns: Turn[], messages: Msg[], calls: CallSeen[]): Turn[] {
+  return turns.map((t) => {
+    const thread = messages.filter((m) => m.thread === t.thread).sort((a, b) => (a.rkey < b.rkey ? -1 : 1))
+    const before = thread.filter((m) => m.rkey < t.prompt.rkey && m.text.trim()).slice(-4)
+    const made = calls.filter((c) => c.thread === t.thread && c.message > t.prompt.rkey && c.message <= t.reply.rkey).slice(0, 20)
+    const parts = [
+      ...(before.length ? [`Earlier in the conversation:\n${before.map((m) => `[${m.role === 'user' ? 'owner' : 'agent'}]: ${clip(m.text, 500)}`).join('\n')}`] : []),
+      ...(made.length ? [`The agent's tool calls answering this message:\n${made.map((c) => `- ${c.tool}(${clip(c.args, 300)})${c.output !== undefined ? ` -> ${c.isError ? 'ERROR: ' : ''}${clip(c.output, 300)}` : ''}`).join('\n')}`] : []),
+    ]
+    return parts.length ? { ...t, context: parts.join('\n\n') } : t
+  })
 }
 
 export type Signal = 'correction' | 'reask' | 'stopped' | 'denied' | 'thumbs_down' | 'praise' | 'acted_on' | 'thumbs_up'
@@ -169,7 +198,7 @@ Answer with JSON only: {"items": [...]}`
 export async function generalize(negatives: Finding[], existing: string[], ask: Ask): Promise<Item[]> {
   if (!negatives.length) return []
   // Short ids: models copy `f3` back faithfully, and drop the `correction:` of a record key.
-  const text = `Findings:\n${negatives.map((f, i) => `- f${i + 1} (${f.signal}): ${f.note}\n  owner: ${clip(f.turn.prompt.text, 200)}\n  agent: ${clip(f.turn.reply.text, 400)}`).join('\n')}\n\nExisting tests:\n${existing.slice(0, 80).map((e) => `- ${clip(e, 200)}`).join('\n') || '(none)'}`
+  const text = `Findings:\n${negatives.map((f, i) => `- f${i + 1} (${f.signal}): ${f.note}\n  owner: ${clip(f.turn.prompt.text, 200)}\n  agent: ${clip(f.turn.reply.text, 400)}${f.turn.context ? `\n  context: ${clip(f.turn.context.replace(/\s+/g, ' '), 400)}` : ''}`).join('\n')}\n\nExisting tests:\n${existing.slice(0, 80).map((e) => `- ${clip(e, 200)}`).join('\n') || '(none)'}`
   const raw = ((jsonIn(await ask(GENERALIZE_SYSTEM, text)) as { items?: unknown }).items ?? []) as Record<string, unknown>[]
   const byId = new Map<string, string>(negatives.flatMap((f, i) => [[`f${i + 1}`, f.id], [f.id, f.id]]))
   const out: Item[] = []
@@ -201,15 +230,15 @@ export async function validate(item: Item, findings: Finding[], positives: Findi
   if (!f) return { item, kept: false, why: 'no finding to test it on' }
   const c = item.criterion
   let fixed = (await ask(REWRITE_SYSTEM, `Problem: ${c.description}\n\nOwner's message:\n${clip(f.turn.prompt.text, 3000)}\n\nThe agent's reply:\n${clip(f.turn.reply.text, 6000)}`)).trim()
-  let [t] = await discriminate([c], f.turn.prompt.text, f.turn.reply.text, fixed, judge)
+  let [t] = await discriminate([c], f.turn.prompt.text, f.turn.reply.text, fixed, judge, f.turn.context)
   if (t.bad === false && t.fixed === false) {
     fixed = (await ask(REWRITE_SYSTEM, `Problem: ${c.description}. The new reply must meet it.\n\nOwner's message:\n${clip(f.turn.prompt.text, 3000)}\n\nThe agent's reply:\n${clip(f.turn.reply.text, 6000)}`)).trim()
-    ;[t] = await discriminate([c], f.turn.prompt.text, f.turn.reply.text, fixed, judge)
+    ;[t] = await discriminate([c], f.turn.prompt.text, f.turn.reply.text, fixed, judge, f.turn.context)
   }
   if (!t.kept) return { item, kept: false, why: t.why, fixed }
   const good = c.kind === 'judge' ? positives.slice(0, 3) : positives
   for (const p of good) {
-    const pass = c.kind === 'judge' ? (judge ? await judge(c.rubric, p.turn.prompt.text, p.turn.reply.text) : undefined) : passesCode(c, p.turn.reply.text)
+    const pass = c.kind === 'judge' ? (judge ? await judge(c.rubric, p.turn.prompt.text, p.turn.reply.text, p.turn.context) : undefined) : passesCode(c, p.turn.reply.text)
     if (pass === false) return { item, kept: false, why: `fails a reply the owner liked (${p.id})`, fixed }
   }
   return { item, kept: true, why: `${t.why}${good.length ? `; passes ${good.length} liked repl${good.length === 1 ? 'y' : 'ies'}` : ''}`, fixed }
@@ -239,6 +268,8 @@ export interface SleepOptions {
   pass: string
   owner: string
   messages: Msg[]
+  /** The agent's tool calls in the window, for each turn's context. */
+  calls?: CallSeen[]
   denied?: Set<string>
   /** 👍/👎 saved since the window began, as findings already (the owner's note is the finding). */
   feedback?: Finding[]
@@ -268,7 +299,7 @@ export interface SleepResult {
 /** The whole pass, writing nothing: the caller stores the cases and the record. */
 export async function sleepPass(o: SleepOptions): Promise<SleepResult> {
   const createdAt = o.now?.() ?? new Date().toISOString()
-  const turns = turnsOf(o.messages, o.owner)
+  const turns = withContext(turnsOf(o.messages, o.owner), o.messages, o.calls ?? [])
   const candidates = [...heuristics(turns, o.denied), ...(o.feedback ?? [])]
   const r: SleepResult = { turns: turns.length, candidates, findings: [], validated: [], practice: [], tests: [], regressions: [] }
   try {

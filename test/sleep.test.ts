@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { checkCase } from '../src/evals.ts'
-import { budgeted, confirm, generalize, heuristics, OverBudget, overlap, sleepPass, turnsOf, validate, type Finding, type Msg, type Turn } from '../src/sleep.ts'
+import { budgeted, confirm, generalize, heuristics, OverBudget, overlap, sleepPass, turnsOf, validate, withContext, type Finding, type Msg, type Turn } from '../src/sleep.ts'
 
 const OWNER = 'did:plc:owner'
 let n = 0
@@ -156,4 +156,25 @@ test('the budget stops the pass and keeps what it has', async () => {
   const r = await sleepPass({ pass: 'p', owner: OWNER, messages: day(), existing: [], ask: spent })
   assert.match(r.stopped ?? '', /budget/)
   assert.deepEqual(r.practice, [])
+})
+
+test('each turn carries its context: earlier messages and the tool calls answering it; the judge gets it', async () => {
+  const msgs = day()
+  const turns = turnsOf(msgs, OWNER)
+  const second = turns[1]
+  const calls = [
+    { thread: 'a', message: second.reply.rkey, tool: 'discord_send', args: '{"channel":"#dev"}', output: 'sent', isError: false },
+    { thread: 'a', message: turns[0].reply.rkey, tool: 'block_read', args: '{"label":"owner"}' },
+    { thread: 'b', message: second.reply.rkey, tool: 'elsewhere', args: '{}' },
+  ]
+  const [, t] = withContext(turns, msgs, calls)
+  assert.match(t.context ?? '', /Earlier in the conversation:\n\[owner\]: I make music sometimes\n\[agent\]: Nice — what kind\?/)
+  assert.match(t.context ?? '', /- discord_send\(\{"channel":"#dev"\}\) -> sent/)
+  assert.doesNotMatch(t.context ?? '', /block_read|elsewhere/)
+  // Validation hands the context to the judge, for the bad reply and the rewrite.
+  const seen: (string | undefined)[] = []
+  const item = { criterion: { id: 'tool', description: 'Use the tool the owner named', kind: 'judge' as const, rubric: 'Passes if it used the feedback tool' }, findings: ['f'] }
+  const bad: Finding = { id: 'f', signal: 'correction', kind: 'negative', turn: t, note: 'posted in #dev' }
+  await validate(item, [bad], [], async () => 'Sent via the feedback tool.', async (_r, _p, reply, context) => (seen.push(context), reply.includes('feedback tool')))
+  assert.deepEqual(seen, [t.context, t.context])
 })

@@ -4321,9 +4321,12 @@ export function createService(opts: ServeOptions) {
     const judgeSpec = evals.judgeFor(peekState(), h.config)
     const judgeModel = judgeSpec ? h.models.getModel(evals.splitModel(judgeSpec).provider as never, evals.splitModel(judgeSpec).model) : undefined
     const judgeAsk = judgeModel ? sleep.budgeted((system, user) => call(judgeModel, system, user), opts.maxUsd) : undefined
-    const judge: import('./examiner.ts').Judge | undefined = judgeAsk && (async (rubric, prompt, reply) => {
+    // The judge sees the whole step: the agent's instructions (clipped), earlier turns, its tool calls and results, then the reply.
+    const instructions = (h.config.systemPrompt ?? '').slice(0, 1500)
+    const judge: import('./examiner.ts').Judge | undefined = judgeAsk && (async (rubric, prompt, reply, context) => {
       try {
-        const v = examiner.jsonIn(await judgeAsk('You grade one reply of an AI agent against a rubric. Answer with JSON only: {"score": <0 to 1>, "reason": "<one sentence>"}.', `Rubric:\n${rubric}\n\n[user]: ${prompt}\n\n[assistant]: ${reply}`)) as { score?: unknown }
+        const step = [instructions ? `The agent's instructions (start):\n${instructions}` : '', context ?? '', `[owner]: ${prompt}`, `[agent's reply]: ${reply}`].filter(Boolean).join('\n\n')
+        const v = examiner.jsonIn(await judgeAsk('You grade one step of an AI agent against a rubric: its final reply, and what it did to get there. Answer with JSON only: {"score": <0 to 1>, "reason": "<one sentence>"}.', `Rubric:\n${rubric}\n\nStep:\n${step}`)) as { score?: unknown }
         return typeof v.score === 'number' ? v.score >= 0.5 : undefined
       } catch (e) {
         if (e instanceof sleep.OverBudget) throw e
@@ -4362,7 +4365,11 @@ export function createService(opts: ServeOptions) {
       })
     const existing = all.map((c) => [c.value.name, c.value.description].filter(Boolean).join(': '))
     const samples = turns.map((t) => t.prompt.text).filter((t) => t.length >= 8 && t.length <= 1500).slice(-60)
-    const done = await withSource('eval', () => sleep.sleepPass({ pass, owner: h.entry.owner, messages: messages as never, denied, feedback, existing, samples, ask, judge, sftModels: (m) => !!m && (m === INKLING || canonicalModelId(m) === INKLING) }))
+    const results = new Map(h.results.filter((r) => inWindow.has(r.value.thread)).map((r) => [r.value.callId, r.value]))
+    const calls = h.calls
+      .filter((c) => inWindow.has(c.value.thread))
+      .map((c) => ({ thread: c.value.thread, message: c.value.message, tool: c.value.tool, args: c.value.argumentsJson, output: results.get(c.value.callId)?.output, isError: results.get(c.value.callId)?.isError }))
+    const done = await withSource('eval', () => sleep.sleepPass({ pass, owner: h.entry.owner, messages: messages as never, calls, denied, feedback, existing, samples, ask, judge, sftModels: (m) => !!m && (m === INKLING || canonicalModelId(m) === INKLING) }))
     const agentRepo = new SpaceRepo(h.session, h.entry.space)
     for (const c of [...done.practice, ...done.regressions]) {
       evals.checkCase(c.value, `case ${c.rkey}`)

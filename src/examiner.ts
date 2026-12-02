@@ -49,8 +49,12 @@ export interface Tested {
 }
 
 export type Ask = (system: string, user: string) => Promise<string>
-/** Pass (true), fail (false) or couldn't tell (undefined) for a reply to `prompt` against `rubric`. */
-export type Judge = (rubric: string, prompt: string, reply: string) => Promise<boolean | undefined>
+/**
+ * Pass (true), fail (false) or couldn't tell (undefined) for a reply to `prompt` against `rubric`.
+ * `context` is what else the step held (earlier turns, the agent's tool calls and their results), for
+ * rubrics a reply alone can't settle ("sent it through the tool the owner named").
+ */
+export type Judge = (rubric: string, prompt: string, reply: string, context?: string) => Promise<boolean | undefined>
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40) || 'criterion'
 
@@ -119,7 +123,7 @@ export function parseCriteria(v: unknown): Criterion[] {
 }
 
 /** Keep a criterion only if it fails the marked reply and passes the rewrite. Code checks run here; judge ones ask the judge. */
-export async function discriminate(criteria: Criterion[], prompt: string, bad: string, fixed: string, judge?: Judge): Promise<Tested[]> {
+export async function discriminate(criteria: Criterion[], prompt: string, bad: string, fixed: string, judge?: Judge, context?: string): Promise<Tested[]> {
   const out: Tested[] = []
   for (const c of criteria) {
     let b: boolean | undefined
@@ -129,8 +133,8 @@ export async function discriminate(criteria: Criterion[], prompt: string, bad: s
         out.push({ criterion: c, kept: false, why: 'no judge to test it with' })
         continue
       }
-      b = await judge(c.rubric, prompt, bad)
-      f = await judge(c.rubric, prompt, fixed)
+      b = await judge(c.rubric, prompt, bad, context)
+      f = await judge(c.rubric, prompt, fixed, context)
     } else {
       b = passesCode(c, bad)
       f = passesCode(c, fixed)
