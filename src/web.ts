@@ -1217,7 +1217,8 @@ function headers(formAction = "'self'", script: boolean | 'only' | 'signin' = fa
   const images = script === true ? "'self' blob:" : script === 'signin' ? "'self' https://cdn.bsky.app" : "'self'"
   return {
     'content-type': 'text/html; charset=utf-8',
-    'cache-control': 'no-store',
+    // no-transform: Cloudflare leaves the page as sent (it would add its Web Analytics script, which the CSP blocks).
+    'cache-control': 'no-store, no-transform',
     'content-security-policy': `default-src 'none'; style-src 'self' 'unsafe-inline'; img-src ${images}; font-src 'self'; manifest-src 'self'; form-action ${formAction}; base-uri 'none'; frame-ancestors 'none'${scripts}`,
     // Not no-referrer: that makes browsers send "Origin: null" on forms, and the service checks Origin.
     'referrer-policy': 'same-origin',
