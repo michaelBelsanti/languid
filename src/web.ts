@@ -4121,6 +4121,54 @@ export function agentNest(agent: string, threads: { rkey: string; name: string; 
   )
 }
 
+type MenuModel = ChatView['models'][number]
+const menuValue = (m: MenuModel) => `${m.provider}/${m.id}`
+const menuUsd = (n: number) => `$${Number(n.toFixed(2))}`
+function menuOption(value: string, label: string, selected: boolean, lead: string, note: string, image = false) {
+  return `<button type="button" role="option" class="opt" data-value="${esc(value)}" data-label="${esc(label)}"${image ? ' data-image' : ''} aria-selected="${selected}">` +
+    `${lead}<span class="opt-name">${esc(label)}</span>${note ? `<span class="opt-note">${esc(note)}</span>` : ''}${ICON_CHECK}</button>`
+}
+/** One model in the menu: the choice, its price, and its favorite star. `extra` rows wait behind Show all. */
+function modelRowHtml(m: MenuModel, current: string, favorites: ReadonlySet<string>, extra = false) {
+  const value = menuValue(m)
+  const favorite = favorites.has(value)
+  const cost = m.cost && (m.cost.input || m.cost.output) ? `${menuUsd(m.cost.input)} / ${menuUsd(m.cost.output)}` : ''
+  return `<div class="model-row" data-maker="${esc(makerOf(m))}"${m.levels ? ` data-levels="${esc(m.levels.join(' '))}"` : ''}${extra ? ' data-extra' : ''}>` +
+    menuOption(value, m.name, value === current, '', cost, !!m.image) +
+    `<button type="button" class="model-favorite" data-value="${esc(value)}" aria-pressed="${favorite}" aria-label="${favorite ? 'Remove' : 'Add'} ${esc(m.name)} ${favorite ? 'from' : 'to'} favorites" title="${favorite ? 'Remove from' : 'Add to'} favorites">${favorite ? '★' : '☆'}</button></div>`
+}
+/**
+ * The models the menu lists (the current one too, even if the service can no longer call it) and how many
+ * of each connection show before Show all: every one when there are few; none of Languid's own catalog
+ * when Languid's picks lead the menu; otherwise the first few.
+ */
+function modelMenuModels(v: Pick<ChatView, 'models' | 'model' | 'houseModels'>) {
+  const current = v.model
+  const options: MenuModel[] = v.models.some((m) => menuValue(m) === current)
+    ? v.models
+    : [{ provider: current.split('/')[0], id: current.slice(current.indexOf('/') + 1), name: current }, ...v.models]
+  const byValue = new Map(options.map((m) => [menuValue(m), m]))
+  const few = options.length <= 8
+  const house = (v.houseModels ?? []).filter((x) => byValue.has(x))
+  const cap = (connection: string, n: number) => (few ? n : connection === 'languid' && house.length ? 0 : CONNECTION_SHOWN)
+  return { options, byValue, few, house, cap }
+}
+/**
+ * The rows behind each connection's Show all, by connection id. The chat page leaves them out (Languid's
+ * catalog alone runs to hundreds) and chat.js fetches them when the menu first opens.
+ */
+export function modelMenuRest(v: Pick<ChatView, 'models' | 'model' | 'houseModels' | 'favoriteModels'>): Record<string, string> {
+  const { options, cap } = modelMenuModels(v)
+  const favorites = new Set(v.favoriteModels ?? [])
+  const out: Record<string, string> = {}
+  for (const c of CONNECTIONS) {
+    const models = options.filter((m) => (m.connection ?? 'languid') === c.id)
+    const rows = models.slice(cap(c.id, models.length)).map((m) => modelRowHtml(m, v.model, favorites, true)).join('')
+    if (rows) out[c.id] = rows
+  }
+  return out
+}
+
 /** The chat page: an agent's threads, the one being shown, and a box to talk in. */
 export function chatPage(v: ChatView): Page {
   const shown = v.displayName || v.agent
@@ -4145,17 +4193,10 @@ export function chatPage(v: ChatView): Page {
   // is a search away, or a "Show all" under its group. Choosing one saves the agent's config (chat.js posts it).
   // The current model is listed even if the service can no longer call it, so the pill shows the truth.
   const current = v.model
-  type Listed = ChatView['models'][number]
-  const options: Listed[] = v.models.some((m) => `${m.provider}/${m.id}` === current)
-    ? v.models
-    : [{ provider: current.split('/')[0], id: current.slice(current.indexOf('/') + 1), name: current }, ...v.models]
-  const usd = (n: number) => `$${Number(n.toFixed(2))}`
-  const valueOf = (m: Listed) => `${m.provider}/${m.id}`
-  const byValue = new Map(options.map((m) => [valueOf(m), m]))
+  const { options, byValue, few, house, cap } = modelMenuModels(v)
+  const valueOf = menuValue
   const currentName = byValue.get(current)?.name ?? current
-  const option = (value: string, label: string, selected: boolean, lead: string, note: string, image = false) =>
-    `<button type="button" role="option" class="opt" data-value="${esc(value)}" data-label="${esc(label)}"${image ? ' data-image' : ''} aria-selected="${selected}">` +
-    `${lead}<span class="opt-name">${esc(label)}</span>${note ? `<span class="opt-note">${esc(note)}</span>` : ''}${ICON_CHECK}</button>`
+  const option = menuOption
   // The model, computer and permissions are rows in the + menu, each opening its own menu. A row's first
   // span is its current choice (chat.js's setChoice writes it).
   const modelPill =
@@ -4163,18 +4204,10 @@ export function chatPage(v: ChatView): Page {
     `data-reasoning="${esc(v.reasoning ?? 'off')}" title="Model">${ICON_MODEL}<span>${esc(currentName)}</span>` +
     `<span class="pill-note"${byValue.get(current)?.levels && v.reasoning && v.reasoning !== 'off' ? '' : ' hidden'}>${esc(REASONING_LABEL[v.reasoning ?? 'off'] ?? '')}</span>${ICON_CHEVRON}</button>`
   const favorites = new Set(v.favoriteModels ?? [])
-  const modelRow = (m: Listed, extra = false) => {
-    const value = valueOf(m)
-    const favorite = favorites.has(value)
-    const cost = m.cost && (m.cost.input || m.cost.output) ? `${usd(m.cost.input)} / ${usd(m.cost.output)}` : ''
-    return `<div class="model-row" data-maker="${esc(makerOf(m))}"${m.levels ? ` data-levels="${esc(m.levels.join(' '))}"` : ''}${extra ? ' data-extra' : ''}>` +
-      option(value, m.name, value === current, '', cost, !!m.image) +
-      `<button type="button" class="model-favorite" data-value="${esc(value)}" aria-pressed="${favorite}" aria-label="${favorite ? 'Remove' : 'Add'} ${esc(m.name)} ${favorite ? 'from' : 'to'} favorites" title="${favorite ? 'Remove from' : 'Add to'} favorites">${favorite ? '★' : '☆'}</button></div>`
-  }
+  const modelRow = (m: MenuModel) => modelRowHtml(m, current, favorites)
   const group = (label: string, rows: string, attrs: string, more = '') =>
     `<div role="group" aria-label="${esc(label)}" ${attrs}${rows || more ? '' : ' hidden'}><div class="menu-label">${esc(label)}</div>${rows}${more}</div>`
   // Up top, each model once: Languid's picks, then recent and favorites that aren't among them.
-  const house = (v.houseModels ?? []).filter((x) => byValue.has(x))
   const upTop = new Set(house)
   const recent = (v.recentModels ?? []).filter((x) => byValue.has(x))
   if (!recent.includes(current) && byValue.has(current)) recent.unshift(current)
@@ -4183,21 +4216,20 @@ export function chatPage(v: ChatView): Page {
   const favoriteRows = options.filter((m) => favorites.has(valueOf(m)) && !upTop.has(valueOf(m))).map((m) => modelRow(m)).join('')
   const houseRows = house.map((x) => modelRow(byValue.get(x)!)).join('')
   const recentRows = recentTop.map((x) => modelRow(byValue.get(x)!)).join('')
-  // Every model under the account that pays for it. A connected account shows its first few; Languid's
-  // own catalog, which can run to hundreds, shows none until asked when there are picks above it.
-  // Up to this many models in all: every one in sight, no search box or Show all.
-  const few = options.length <= 8
+  // Every model under the account that pays for it, its first few here (modelMenuModels); the rest
+  // (modelMenuRest) chat.js fetches from data-rest when the menu first opens.
+  let rest = false
   const connectionGroups = CONNECTIONS.map((c) => {
     const models = options.filter((m) => (m.connection ?? 'languid') === c.id)
-    // A handful of models in all: every one in sight, no Show all.
-    const cap = few ? models.length : c.id === 'languid' && houseRows ? 0 : CONNECTION_SHOWN
-    const more = models.length > cap
+    const shown = cap(c.id, models.length)
+    if (models.length > shown) rest = true
+    const more = models.length > shown
       ? `<button type="button" class="menu-more" aria-expanded="false">Show all ${models.length}</button>`
       : ''
-    return group(c.label, models.map((m, i) => modelRow(m, i >= cap)).join(''), `data-connection="${c.id}"`, more)
+    return group(c.label, models.slice(0, shown).map(modelRow).join(''), `data-connection="${c.id}"`, more)
   }).join('')
   const modelMenu =
-    `<div class="menu" id="model-menu" role="listbox" aria-label="Model" hidden>` +
+    `<div class="menu" id="model-menu" role="listbox" aria-label="Model"${rest ? ` data-rest="${esc(base)}/model-rows"` : ''} hidden>` +
     `<div class="menu-head"><b>Model</b><span>$ per million tokens, in / out</span></div>` +
     // The search box only when there are enough models to search (chat.js reads it, so it's hidden rather than left out).
     `<input type="search" class="menu-search" aria-label="Search models" placeholder="Search ${options.length} models…" autocomplete="off"${few ? ' hidden' : ''}>` +
@@ -4844,6 +4876,30 @@ export const CHAT_JS = String.raw`(() => {
   // The model: saved to the agent as soon as it's chosen; a refusal puts the old one back.
   const modelPicker = document.getElementById('model')
   const modelMenu = document.getElementById('model-menu')
+  // The rows behind each Show all come from the service the first time the menu opens (or is about to),
+  // so the page doesn't carry hundreds of models nobody looks at.
+  let restLoad
+  const loadRest = () => {
+    const url = modelMenu?.dataset.rest
+    if (!url || restLoad) return
+    restLoad = fetch(url + '?model=' + encodeURIComponent(modelPicker.dataset.value || ''), { headers: { accept: 'application/json' } })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status))))
+      .then((j) => {
+        for (const [connection, rows] of Object.entries(j.groups || {})) {
+          const group = modelMenu.querySelector('[data-connection="' + CSS.escape(connection) + '"]')
+          if (!group) continue
+          const more = group.querySelector('.menu-more')
+          if (more) more.insertAdjacentHTML('beforebegin', rows)
+          else group.insertAdjacentHTML('beforeend', rows)
+        }
+        delete modelMenu.dataset.rest
+        if (!modelMenu.hidden) modelMenu.querySelector('input[type=search]')?.dispatchEvent(new Event('input'))
+      })
+      .catch(() => { restLoad = undefined })
+  }
+  modelPicker?.addEventListener('pointerenter', loadRest)
+  modelPicker?.addEventListener('focus', loadRest)
+  modelPicker?.addEventListener('click', loadRest)
   modelMenu?.addEventListener('click', async (ev) => {
     const star = ev.target.closest('.model-favorite')
     if (!star || star.getAttribute('aria-disabled') === 'true') return

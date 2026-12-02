@@ -8,7 +8,7 @@ import { test } from 'node:test'
 import vm from 'node:vm'
 import { createModels, fauxProvider } from '@earendil-works/pi-ai'
 import { hashToken } from '../src/hub.ts'
-import { CHAT_JS, chatPage, type ChatView } from '../src/web.ts'
+import { CHAT_JS, chatPage, modelMenuRest, type ChatView } from '../src/web.ts'
 import { loadState, saveState, type State } from '../src/state.ts'
 
 const view: ChatView = {
@@ -46,7 +46,7 @@ test('Recent and Favorites lead; every model sits under the connection that pays
 test('the menu opens short: Languid\'s picks, recent, a few of each connected account, the rest behind Show all', () => {
   const claude = Array.from({ length: 7 }, (_, i) => ({ provider: 'anthropic', id: `claude-${i}`, name: `Claude ${i}`, connection: 'anthropic-key' as const }))
   const catalog = Array.from({ length: 40 }, (_, i) => ({ provider: 'openrouter', id: `${i % 2 ? '~' : ''}anthropic/m-${i}`, name: `M ${i}`, connection: 'languid' as const }))
-  const html = String(chatPage({
+  const v: ChatView = {
     ...view, model: 'openrouter/deepseek/deepseek-v4-flash', favoriteModels: [],
     houseModels: ['openrouter/deepseek/deepseek-v4-flash', 'gone/model'],
     recentModels: ['openai-codex/gpt-5.5', 'openrouter/deepseek/deepseek-v4-flash', 'gone/model'],
@@ -56,7 +56,9 @@ test('the menu opens short: Languid\'s picks, recent, a few of each connected ac
       { provider: 'openrouter', id: 'deepseek/deepseek-v4-flash', name: 'DeepSeek V4 Flash', connection: 'languid' },
       ...catalog,
     ],
-  }).body)
+  }
+  const html = String(chatPage(v).body)
+  const rest = modelMenuRest(v)
   // Picks lead; Recent leaves out what's already listed above it, and anything gone.
   assert.match(groupOf(html, 'Picked by Languid'), /data-value="openrouter\/deepseek\/deepseek-v4-flash"/)
   assert.doesNotMatch(groupOf(html, 'Picked by Languid'), /gone\/model/)
@@ -64,18 +66,22 @@ test('the menu opens short: Languid\'s picks, recent, a few of each connected ac
   const recent = groupOf(html, 'Recent')
   assert.match(recent, /gpt-5\.5/)
   assert.doesNotMatch(recent, /deepseek-v4-flash|gone\/model/)
-  // A connected account lists its first five; the rest are marked extra, behind Show all.
+  // A connected account lists its first five; the rest, behind Show all, come later from modelMenuRest.
   const key = groupOf(html, 'Your Claude key')
-  assert.equal((key.match(/class="model-row"/g) ?? []).length, 7)
-  assert.equal((key.match(/data-extra/g) ?? []).length, 2)
+  assert.equal((key.match(/class="model-row"/g) ?? []).length, 5)
+  assert.doesNotMatch(key, /data-extra/)
+  assert.equal((rest['anthropic-key'].match(/class="model-row" [^>]*data-extra/g) ?? []).length, 2)
   assert.match(key, /<button type="button" class="menu-more" aria-expanded="false">Show all 7<\/button>/)
   assert.doesNotMatch(groupOf(html, 'ChatGPT plan'), /menu-more/)
+  assert.equal(rest.chatgpt, undefined)
+  assert.match(html, /id="model-menu" role="listbox" aria-label="Model" data-rest="\/agents\/test\.example\/model-rows"|id="model-menu" role="listbox" aria-label="Model" data-rest="[^"]*\/model-rows"/)
   // With picks above it, Languid's own catalog lists none until asked.
   const languid = groupOf(html, 'Languid')
-  assert.equal((languid.match(/class="model-row"[^>]*data-extra/g) ?? []).length, 41)
+  assert.doesNotMatch(languid, /class="model-row"/)
+  assert.equal((rest.languid.match(/class="model-row"[^>]*data-extra/g) ?? []).length, 41)
   assert.match(languid, /Show all 41/)
   // "~anthropic" is Anthropic, and search counts every model.
-  assert.doesNotMatch(languid, /data-maker="~/)
+  assert.doesNotMatch(rest.languid, /data-maker="~/)
   assert.match(html, /placeholder="Search 49 models…"/)
   assert.match(html, /aria-label="Your OpenRouter key" data-connection="openrouter-key" hidden/)
 })
