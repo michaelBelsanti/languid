@@ -6179,7 +6179,7 @@ export function createService(opts: ServeOptions) {
     const first = threads[0]
     const age = first ? ago(first.updatedAt, now) : ''
     const answers = aboutAnswers(ownerProfiles.get(did))
-    const fallback = staticSuggestions({ name, ...(answers?.goal ? { goal: answers.goal } : {}), ...(first ? { latest: { name: first.name, ago: age === 'now' ? 'just now' : /^\d/.test(age) ? `${age} ago` : age } } : {}) })
+    const fallback = staticSuggestions({ name, ...(answers?.goal ? { goal: answers.goal } : {}), ...(first ? { latest: { rkey: first.rkey, name: first.name, ago: age === 'now' ? 'just now' : /^\d/.test(age) ? `${age} ago` : age } } : {}) })
     let day = new Date(now).toISOString().slice(0, 10)
     try { day = new Intl.DateTimeFormat('en-CA', { timeZone: zone }).format(new Date(now)) } catch {}
     // Turned off: the fixed ideas, with no request to a model.

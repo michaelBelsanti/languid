@@ -266,7 +266,9 @@ export function homeMain(v: HomeView, o: { agent: string; name: string; notice?:
   const row = (s: Suggestion) =>
     s.machine
       ? `<li><a href="${esc(machineHref(o.agent, s.machine))}">${CLOCK}<span class="t">${esc(s.text)}<small>${esc(s.sub)}</small></span></a></li>`
-      : `<li><a href="/?${new URLSearchParams({ draft: s.text })}" data-draft="${esc(s.text)}">${ARROW}<span class="t">${esc(s.text)}${s.sub ? `<small>${esc(s.sub)}</small>` : ''}</span></a></li>`
+      : s.thread
+        ? `<li><a href="${esc(`${base}?thread=${encodeURIComponent(s.thread)}`)}">${ARROW}<span class="t">${esc(s.text)}${s.sub ? `<small>${esc(s.sub)}</small>` : ''}</span></a></li>`
+        : `<li><a href="/?${new URLSearchParams({ draft: s.text })}" data-draft="${esc(s.text)}">${ARROW}<span class="t">${esc(s.text)}${s.sub ? `<small>${esc(s.sub)}</small>` : ''}</span></a></li>`
   const suggestions = v.suggestions.length ? `<ul class="sugg" aria-label="Suggestions">${v.suggestions.map(row).join('')}</ul>` : ''
 
   const steps = setupSteps(v)

@@ -12,6 +12,8 @@ export interface Suggestion {
   text: string
   /** A muted line under it. */
   sub: string
+  /** Opens this thread (its rkey) instead of filling the box: picking up where the owner left off. */
+  thread?: string
   /** Set up as a Machine instead of asked in a thread: its name, goal and schedule. */
   machine?: { name: string; goal: string; every: 'hour' | 'day' | 'week'; hour?: number; weekday?: number }
 }
@@ -64,11 +66,11 @@ const GOAL_STARTERS: Record<AboutGoal, Suggestion> = {
  * The static ones: picking up the latest thread (or a starter for what they want help with), a Machine for their goal,
  * and telling the agent about a project. Starters with no threads.
  */
-export function staticSuggestions(o: { name: string; latest?: { name: string; ago: string }; goal?: AboutGoal }): Suggestion[] {
+export function staticSuggestions(o: { name: string; latest?: { rkey: string; name: string; ago: string }; goal?: AboutGoal }): Suggestion[] {
   const machine: Suggestion = GOAL_MACHINES[o.goal ?? 'look']
   const project: Suggestion = { text: 'Here’s a project I’m working on…', sub: `Tell ${o.name} what you’re up to` }
   if (!o.latest) return [o.goal ? GOAL_STARTERS[o.goal] : { text: 'What can you help me with?', sub: `A good first question for ${o.name}` }, machine, o.goal ? { text: 'What can you help me with?', sub: `A good first question for ${o.name}` } : project]
-  return [{ text: `Pick up “${clip(o.latest.name, 60)}”`, sub: `From ${o.latest.ago}` }, machine, o.goal ? GOAL_STARTERS[o.goal] : project]
+  return [{ text: `Pick up “${clip(o.latest.name, 60)}”`, sub: `From ${o.latest.ago}`, thread: o.latest.rkey }, machine, o.goal ? GOAL_STARTERS[o.goal] : project]
 }
 
 /** Three suggestions with exactly one Machine, filled from `fallback` where the model's are missing or malformed. */

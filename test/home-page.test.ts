@@ -15,7 +15,7 @@ const view = (over: Partial<HomeView> = {}): HomeView => ({
   ownJob: false,
   waiting: 0,
   greeting: 'Evening, Cameron',
-  suggestions: staticSuggestions({ name: 'Scout', latest: { name: 'Billing page screenshot', ago: '9m ago' } }),
+  suggestions: staticSuggestions({ name: 'Scout', latest: { rkey: '3abc', name: 'Billing page screenshot', ago: '9m ago' } }),
   model: 'Inkling 2 Small',
   setupHidden: false,
   now: Date.parse('2026-11-20T12:00:00Z'),
@@ -39,12 +39,17 @@ test('Home greets the owner by the time of day, over one big box for the agent t
   assert.match(homeMain(view(), { ...opts, draft: 'Draft the <post>' }), /autofocus>Draft the &#60;post&#62;<\/textarea>/)
 })
 
-test('three suggestions, one a routine that opens New routine filled in, the others fill the box', () => {
+test('three suggestions: Pick up opens its thread, one a routine that opens New routine filled in, the other fills the box', () => {
   const html = homeMain(view(), opts)
   const rows = [...html.matchAll(/<li><a href="([^"]+)"[^>]*>/g)].map((m) => m[1])
   assert.equal(rows.length, 3)
-  assert.match(rows[0], /^\/\?draft=Pick\+up/)
-  assert.match(html, /data-draft="Pick up “Billing page screenshot”"/)
+  // Picking up the latest thread opens it: a plain link, nothing for the script to fill the box with.
+  assert.equal(rows[0], '/agents/scout?thread=3abc')
+  assert.match(html, /<li><a href="\/agents\/scout\?thread=3abc"><svg[^]*?<span class="t">Pick up “Billing page screenshot”<small>From 9m ago<\/small><\/span><\/a><\/li>/)
+  assert.doesNotMatch(html, /data-draft="Pick up/)
+  // Other ideas still fill the box.
+  const [, , other] = staticSuggestions({ name: 'Scout', goal: 'home', latest: { rkey: '3abc', name: 'Billing', ago: '9m ago' } })
+  assert.match(homeMain(view({ suggestions: [other] }), opts), /href="\/\?draft=Help\+me\+plan\+this\+week" data-draft="Help me plan this week"/)
   assert.match(rows[1], /^\/agents\/scout\/routines\?start=suggested&#38;name=Overnight\+report&#38;goal=[^"]+&#38;every=day&#38;hour=8#new$/)
   assert.match(html, /Set up as a routine<\/small>/)
   assert.equal(machineHref('scout', { name: 'Digest', goal: 'Sum up.', every: 'week', hour: 9, weekday: 1 }), '/agents/scout/routines?start=suggested&name=Digest&goal=Sum+up.&every=week&hour=9&weekday=1#new')
@@ -105,7 +110,7 @@ test('suggestions: the model writes three with one Machine; static ones fill in;
   const noMachine = settle([{ text: 'A', sub: '' }, { text: 'B', sub: '' }, { text: 'C', sub: '' }], fallback)
   assert.deepEqual(noMachine.map((s) => s.text), ['A', 'Every morning, tell me what you did overnight', 'B'])
   assert.deepEqual(settle(undefined, fallback), [fallback[0], fallback[1], fallback[2]])
-  assert.match(staticSuggestions({ name: 'Scout', latest: { name: 'Billing', ago: '9m ago' } })[0].text, /^Pick up “Billing”$/)
+  assert.match(staticSuggestions({ name: 'Scout', latest: { rkey: '3abc', name: 'Billing', ago: '9m ago' } })[0].text, /^Pick up “Billing”$/)
 })
 
 test('a suggested Machine fills New Machine: its goal, and a schedule at the hour in the owner’s zone', () => {
