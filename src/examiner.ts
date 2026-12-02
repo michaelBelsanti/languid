@@ -194,6 +194,10 @@ export interface ExamineOptions {
   practice?: number
   /** The owner's own recent messages to the agent, to model practice messages on. */
   samples?: string[]
+  /** Which set the cases are for (default practice). */
+  split?: Split
+  /** Messages the new ones must not repeat: a test set's practice set. */
+  avoid?: string[]
   ask: Ask
   judge?: Judge
   now?: () => string
@@ -216,32 +220,45 @@ export async function examine(rkey: string, c: EvalCase & { origin?: { note?: st
     tested = await discriminate(criteria, source.prompt, source.reply, fixed, opts.judge)
   }
   const kept = tested.filter((t) => t.kept).map((t) => t.criterion)
-  const want = Math.max(0, Math.min(50, opts.practice ?? 20))
-  if (!kept.length || !want) return { source, tested, kept, fixed, practice: [] }
+  const practice = kept.length ? await practiceCases(source, kept.map(toCheck), opts) : []
+  return { source, tested, kept, fixed, practice }
+}
 
+/** Which set practice cases are for: `practice` to learn from (the agent's repo), `test` to measure on (held out, never trained on). */
+export type Split = 'practice' | 'test'
+
+/**
+ * Practice cases for a source case, holding `checks`: the examiner's kept ones, or for a test set,
+ * the ones its practice set already holds, so both sets are graded alike.
+ */
+export async function practiceCases(source: Source, checks: Check[], opts: ExamineOptions): Promise<{ rkey: string; value: EvalCase & Record<string, unknown> }[]> {
+  const want = Math.max(0, Math.min(50, opts.practice ?? 20))
+  if (!checks.length || !want) return []
+  const split = opts.split ?? 'practice'
   const samples = (opts.samples ?? []).slice(0, 60).map((s) => `- ${clip(s.replace(/\s+/g, ' '), 300)}`).join('\n')
-  const ask = `Owner's feedback: ${source.note}\nWhat a good reply must meet: ${kept.map((k) => k.description).join('; ')}\n\nThe message that prompted the bad reply:\n${clip(source.prompt, 2000)}\n\n${samples ? `Some of the owner's recent messages to the agent:\n${samples}\n\n` : ''}Write ${want} practice messages.`
+  const avoid = (opts.avoid ?? []).slice(0, 60).map((s) => `- ${clip(s.replace(/\s+/g, ' '), 200)}`).join('\n')
+  const about = checks.map((k) => k.description ?? k.id).join('; ')
+  const ask = `Owner's feedback: ${source.note}\nWhat a good reply must meet: ${about}\n\nThe message that prompted the bad reply:\n${clip(source.prompt, 2000)}\n\n${samples ? `Some of the owner's recent messages to the agent:\n${samples}\n\n` : ''}${avoid ? `Messages already written, which yours must not repeat or paraphrase (new topics and wording):\n${avoid}\n\n` : ''}Write ${want} practice messages.`
   const messages = ((jsonIn(await opts.ask(PRACTICE_SYSTEM, ask)) as { messages?: unknown }).messages ?? []) as unknown[]
   const prompts = [...new Set(messages.filter((m): m is string => typeof m === 'string' && m.trim().length > 0).map((m) => m.trim().slice(0, 4000)))].slice(0, want)
   const createdAt = opts.now?.() ?? new Date().toISOString()
-  const checks = kept.map(toCheck)
-  const practice = prompts.map((p, i) => ({
-    rkey: practiceKey(rkey, i),
+  const label = split === 'test' ? 'Test' : 'Practice'
+  return prompts.map((p, i) => ({
+    rkey: practiceKey(source.rkey, i, split),
     value: {
       $type: NSID.evalCase,
-      name: clip(`Practice ${i + 1}: ${source.note}`, 90),
-      description: `Practice for the owner's feedback "${clip(source.note, 300)}" (case ${rkey}, held out). Written by the examiner; checks: ${kept.map((k) => k.description).join('; ')}.`,
-      tags: ['practice', 'examiner', `source:${rkey}`.slice(0, 64)],
+      name: clip(`${label} ${i + 1}: ${source.note}`, 90),
+      description: `${label} for the owner's feedback "${clip(source.note, 300)}" (case ${source.rkey}). Written by the examiner${split === 'test' ? ', held out: never train on it' : ''}; checks: ${about}.`,
+      tags: [split === 'test' ? 'heldout' : 'practice', 'examiner', `source:${source.rkey}`.slice(0, 64)],
       steps: [{ turns: [p], checks }],
       limits: { seconds: 180, toolCalls: 15 },
       createdAt,
     },
   }))
-  return { source, tested, kept, fixed, practice }
 }
 
-/** The key of a source case's i-th practice case. Examining a case again overwrites them. */
-export const practiceKey = (source: string, i: number) => `practice-${source}`.slice(0, 480) + `-${String(i + 1).padStart(2, '0')}`
+/** The key of a source case's i-th practice (or test) case. Examining a case again overwrites them. */
+export const practiceKey = (source: string, i: number, split: Split = 'practice') => `${split}-${source}`.slice(0, 480) + `-${String(i + 1).padStart(2, '0')}`
 
 /** Whether an eval case is a practice case written for `source`. */
 export const isPracticeFor = (source: string, c: { tags?: string[] }) => (c.tags ?? []).includes(`source:${source}`.slice(0, 64))

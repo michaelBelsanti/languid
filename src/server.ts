@@ -181,7 +181,7 @@ import { passwordResetRoutes } from './routes/password-reset.ts'
 import { billingRoutes } from './routes/billing.ts'
 import { discordRoutes } from './routes/discord.ts'
 import { telegramRoutes } from './routes/telegram.ts'
-import { isSpaceUri } from './space-uri.ts'
+import { isSpaceUri, parseSpaceUri } from './space-uri.ts'
 import { AgentTelemetry, clientReport, errorReport, feedbackRecord, languidVersion, replyRecord, scrub, setTelemetryRecipient, TELEMETRY_RECIPIENT, TelemetryError, type ErrorReport, type FeedbackItem, type Source } from './telemetry.ts'
 import { isAdmin } from './admins.ts'
 import type { AgentActivity } from './signups.ts'
@@ -4110,23 +4110,57 @@ export function createService(opts: ServeOptions) {
   procedures[APP_PASSWORD_NSIDS.revoke] = (input, caller) => agentAppPasswordOperation(input?.agent, caller, 'revoke', input?.name)
   procedures['ai.languid.voice.transcribe'] = (input, caller) => transcribeFor(ownAgent(input?.agent, caller), caller, input)
 
+  /** Owner-only eval endpoints read and write as the owner, and the agent's own repo as the agent. */
+  type EvalAuthor = 'owner' | 'agent' | 'holdout'
+  const evalAuthor = (v: unknown, fallback: EvalAuthor): EvalAuthor => (v === 'owner' || v === 'agent' || v === 'holdout' ? v : fallback)
+  async function ownerEvals(agent: unknown, caller: Caller) {
+    const h = await store(agent, caller.did)
+    const owner = await ownerActor(caller.did)
+    const evals = await import('./evals.ts')
+    const readers = { owner, agent: h.session }
+    /** Cases by key, all from one place; a missing one is a 404, not a failure. */
+    const cases = async (keys: string[], by: EvalAuthor) => {
+      try {
+        return await evals.agentCases(readers, h.entry, { only: keys, holdout: by === 'holdout', authors: [by] })
+      } catch (e) {
+        const message = e instanceof Error ? e.message : ''
+        if (/^no case /.test(message)) throw new XrpcHttpError(404, 'CaseNotFound', message)
+        throw e
+      }
+    }
+    /** Start a run in the background; answers with its URI once the run record exists. */
+    const startRun = (list: import('./evals.ts').CaseRef[], opts: { trials: number; model?: string; judge?: string }) => {
+      let started!: (uri: string) => void
+      let failed!: (e: unknown) => void
+      const uri = new Promise<string>((ok, no) => ((started = ok), (failed = no)))
+      void withSource('eval', () => evals.evalAgent(readState(), h.entry, list, { authority: owner, agent: h.session, writer: owner }, { models: h.models, ...opts, onStart: started }))
+        .catch((e) => {
+          failed(e)
+          log(`eval run for ${h.entry.name} failed: ${e?.message ?? e}`)
+        })
+        .finally(() => invalidateWatch(h.entry.name, NSID.evalRun))
+      return uri
+    }
+    return { h, owner, evals, readers, cases, startRun }
+  }
+
   // The examiner (src/examiner.ts): one of the owner's saved cases (a 👎 and its note, held out by
   // default) becomes criteria that discriminate and practice cases in the agent's repo; with
-  // `baseline`, a run of the agent on them starts in the background. Owner only.
+  // `baseline`, a run of the agent on them starts in the background. `split: test` instead writes a
+  // fresh held-out test set into the holdout space, holding the checks its practice set already has
+  // and told not to repeat its messages. Owner only.
   procedures['ai.languid.eval.examine'] = async (input, caller) => {
     const key = typeof input?.case === 'string' ? input.case : ''
     if (!key) throw invalid('case is required')
-    const by = input?.by === 'owner' ? 'owner' : 'holdout'
+    const by = evalAuthor(input?.by, 'holdout')
+    const split = input?.split === 'test' ? 'test' : 'practice'
     const practice = input?.practice === undefined ? 20 : Number(input.practice)
     const baseline = input?.baseline === undefined ? 0 : Number(input.baseline)
     if (!Number.isInteger(practice) || practice < 0 || practice > 50) throw invalid('practice must be 0 to 50')
     if (!Number.isInteger(baseline) || baseline < 0 || baseline > 5) throw invalid('baseline must be 0 to 5 trials')
-    const h = await store(input?.agent, caller.did)
-    const owner = await ownerActor(caller.did)
-    const readers = { owner, agent: h.session }
-    const evals = await import('./evals.ts')
+    const { h, owner, evals, cases, startRun } = await ownerEvals(input?.agent, caller)
     const examiner = await import('./examiner.ts')
-    const [source] = await evals.agentCases(readers, h.entry, { only: [key], holdout: by === 'holdout', authors: [by] })
+    const [source] = await cases([key], by)
     // The examiner's model: the agent's judge (never the model it grades), else the agent's own.
     const spec = evals.judgeFor(peekState(), h.config) ?? `${h.config.provider}/${h.config.model}`
     const { provider, model: id } = evals.splitModel(spec)
@@ -4154,31 +4188,31 @@ export function createService(opts: ServeOptions) {
       .map((m) => (m.value.parts ?? []).filter((p) => p.type === 'text').map((p) => (p as { text: string }).text).join('\n').trim())
       .filter((t) => t.length >= 8 && t.length <= 1500)
       .slice(-60)
+    const agentRepo = new SpaceRepo(h.session, h.entry.space)
+    if (split === 'test') {
+      const set = (await agentRepo.list<import('./evals.ts').EvalCase & { tags?: string[] }>(NSID.evalCase)).filter((c) => examiner.isPracticeFor(key, c.value) && c.rkey.startsWith('practice-'))
+      const checks = set[0]?.value.steps[0]?.checks ?? []
+      if (!checks.length) throw new XrpcHttpError(409, 'NotExamined', `examine ${key} first: a test set holds the checks of its practice set`)
+      const tests = await withSource('eval', () => examiner.practiceCases(examiner.sourceOf(key, source.value), checks, { practice, samples, avoid: set.map((c) => c.value.steps[0]?.turns?.[0] ?? ''), split, ask: call }))
+      const holdout = new SpaceRepo(owner, await evals.openHoldout(owner, h.entry), h.entry.owner)
+      for (const t of tests) {
+        evals.checkCase(t.value, `test case ${t.rkey}`)
+        await holdout.put(NSID.evalCase, t.rkey, t.value)
+      }
+      log(`${caller.handle ?? caller.did} wrote ${tests.length} held-out test cases for ${h.entry.name}'s case ${key}`)
+      return { source: { case: key, by, note: source.value.description ?? '' }, model: spec, criteria: [], rewrite: '', practice: tests.map((t) => ({ rkey: t.rkey, message: t.value.steps[0].turns?.[0] ?? '' })) }
+    }
     const done = await withSource('eval', () => examiner.examine(key, source.value, { practice, samples, ask: call, judge }))
-    const repo = new SpaceRepo(h.session, h.entry.space)
     for (const p of done.practice) {
       evals.checkCase(p.value, `practice case ${p.rkey}`)
-      await repo.put(NSID.evalCase, p.rkey, p.value)
+      await agentRepo.put(NSID.evalCase, p.rkey, p.value)
     }
     // Examining a case again replaces its practice set.
     const keys = new Set(done.practice.map((p) => p.rkey))
-    for (const old of await repo.list<{ tags?: string[] }>(NSID.evalCase)) if (examiner.isPracticeFor(key, old.value) && !keys.has(old.rkey)) await repo.delete(NSID.evalCase, old.rkey)
+    for (const old of await agentRepo.list<{ tags?: string[] }>(NSID.evalCase)) if (examiner.isPracticeFor(key, old.value) && old.rkey.startsWith('practice-') && !keys.has(old.rkey)) await agentRepo.delete(NSID.evalCase, old.rkey)
     invalidateWatch(h.entry.name, NSID.evalCase)
     log(`${caller.handle ?? caller.did} examined ${h.entry.name}'s case ${key}: ${done.kept.length} of ${done.tested.length} criteria kept, ${done.practice.length} practice cases`)
-    let run: string | undefined
-    if (baseline && done.practice.length) {
-      const cases = await evals.agentCases(readers, h.entry, { only: [...keys], authors: ['agent'] })
-      let started!: (uri: string) => void
-      let failed!: (e: unknown) => void
-      const uri = new Promise<string>((ok, no) => ((started = ok), (failed = no)))
-      void withSource('eval', () => evals.evalAgent(readState(), h.entry, cases, { authority: owner, agent: h.session, writer: owner }, { models: h.models, trials: baseline, onStart: started }))
-        .catch((e) => {
-          failed(e)
-          log(`examiner baseline for ${h.entry.name} failed: ${e?.message ?? e}`)
-        })
-        .finally(() => invalidateWatch(h.entry.name, NSID.evalRun))
-      run = await uri
-    }
+    const run = baseline && done.practice.length ? await startRun(await cases([...keys], 'agent'), { trials: baseline }) : undefined
     return {
       source: { case: key, by, note: done.source.note },
       model: spec,
@@ -4189,21 +4223,75 @@ export function createService(opts: ServeOptions) {
     }
   }
 
-  // An eval run's results, trial by trial, without transcripts: for `languid eval examine --wait`. Owner only.
+  // Write cases into the agent's repo (`by: agent`, the default: what it may learn from) or the holdout. Owner only.
+  procedures['ai.languid.eval.putCases'] = async (input, caller) => {
+    const list = Array.isArray(input?.cases) ? (input.cases as { rkey?: unknown; value?: unknown }[]) : []
+    if (!list.length || list.length > 200) throw invalid('cases must hold 1 to 200 cases')
+    const by = evalAuthor(input?.by, 'agent')
+    if (by === 'owner') throw invalid('by is agent or holdout')
+    const { h, owner, evals } = await ownerEvals(input?.agent, caller)
+    for (const c of list) {
+      if (typeof c?.rkey !== 'string' || !/^[A-Za-z0-9._:~-]{1,512}$/.test(c.rkey)) throw invalid(`bad rkey ${String(c?.rkey)}`)
+      evals.checkCase({ $type: NSID.evalCase, ...(c.value as object) }, `case ${c.rkey}`)
+    }
+    const repo = by === 'holdout' ? new SpaceRepo(owner, await evals.openHoldout(owner, h.entry), h.entry.owner) : new SpaceRepo(h.session, h.entry.space)
+    for (const c of list) await repo.put(NSID.evalCase, c.rkey as string, { $type: NSID.evalCase, ...(c.value as object) })
+    invalidateWatch(h.entry.name, NSID.evalCase)
+    log(`${caller.handle ?? caller.did} wrote ${list.length} ${by === 'holdout' ? 'held-out ' : ''}cases for ${h.entry.name}`)
+    return { written: list.length }
+  }
+
+  // Run cases by key (all from one place) on scratch copies of the agent, optionally on another model. Owner only.
+  procedures['ai.languid.eval.runCases'] = async (input, caller) => {
+    const keys = Array.isArray(input?.cases) ? (input.cases as unknown[]).filter((k): k is string => typeof k === 'string') : []
+    if (!keys.length || keys.length > 200) throw invalid('cases must name 1 to 200 cases')
+    const trials = input?.trials === undefined ? 1 : Number(input.trials)
+    if (!Number.isInteger(trials) || trials < 1 || trials > 8) throw invalid('trials must be 1 to 8')
+    const { cases, startRun } = await ownerEvals(input?.agent, caller)
+    const model = typeof input?.model === 'string' && input.model ? input.model : undefined
+    const judge = typeof input?.judge === 'string' && input.judge ? input.judge : undefined
+    return { run: await startRun(await cases(keys, evalAuthor(input?.by, 'agent')), { trials, model, judge }) }
+  }
+
+  // An eval run's results, trial by trial, without transcripts: for `languid eval examine --wait`. Held-out
+  // results (in the holdout space) are included: this is the owner. Owner only.
   queries['ai.languid.eval.getRunResults'] = async (input, caller) => {
-    const h = await store(input?.agent, caller.did)
-    const owner = await ownerActor(caller.did)
-    const evals = await import('./evals.ts')
-    const run = typeof input?.run === 'string' ? await evals.findRun({ owner, agent: h.session }, h.entry, input.run) : undefined
+    const { h, owner, evals, readers } = await ownerEvals(input?.agent, caller)
+    const run = typeof input?.run === 'string' ? await evals.findRun(readers, h.entry, input.run) : undefined
     if (!run) throw new XrpcHttpError(404, 'RunNotFound', 'no such run')
-    const repo = new SpaceRepo(run.by === 'owner' ? owner : h.session, h.entry.space, run.by === 'owner' ? h.entry.owner : h.entry.agent.did)
-    const results = (await repo.list<Record<string, unknown>>(NSID.evalResult))
-      .filter((r) => r.value.run === run.uri)
-      .map((r) => {
-        const { transcript: _t, trajectory: _j, ...v } = r.value
-        return v
+    const repos = [new SpaceRepo(run.by === 'owner' ? owner : h.session, h.entry.space, run.by === 'owner' ? h.entry.owner : h.entry.agent.did), new SpaceRepo(owner, evals.holdoutSpace(h.entry), h.entry.owner)]
+    const results: Record<string, unknown>[] = []
+    for (const repo of repos) {
+      const list = await repo.list<Record<string, unknown>>(NSID.evalResult).catch((e) => {
+        if (e?.error === 'SpaceNotFound') return []
+        throw e
       })
+      for (const r of list) {
+        if (r.value.run !== run.uri) continue
+        const { transcript: _t, trajectory, ...v } = r.value
+        results.push({ uri: r.uri, ...v, hasTrajectory: !!trajectory })
+      }
+    }
     return { run: run.value, results }
+  }
+
+  // One eval result's ATIF trajectory (its blob), for training data. Owner only.
+  queries['ai.languid.eval.getResultTrajectory'] = async (input, caller) => {
+    const { h, owner, evals } = await ownerEvals(input?.agent, caller)
+    const uri = typeof input?.result === 'string' ? input.result : ''
+    const p = parseSpaceUri(uri)
+    const sameSpace = (s: string) => {
+      const q = parseSpaceUri(s)
+      return !!q && !!p && q.spaceDid === p.spaceDid && q.spaceType === p.spaceType && q.skey === p.skey
+    }
+    const space = [h.entry.space, evals.holdoutSpace(h.entry)].find(sameSpace)
+    if (!p || !space || p.collection !== NSID.evalResult || !p.rkey || !p.authorDid) throw invalid('result must be an eval result URI in this agent’s space or its holdout')
+    const actor = p.authorDid === h.entry.agent.did ? h.session : owner
+    const rec = await new SpaceRepo(actor, space, p.authorDid).get<{ trajectory?: { ref?: { $link?: string } | string } }>(NSID.evalResult, p.rkey)
+    const ref = rec?.value.trajectory?.ref
+    const cid = typeof ref === 'string' ? ref : ref?.$link
+    if (!cid) throw new XrpcHttpError(404, 'TrajectoryNotFound', 'that result has no trajectory')
+    return { trajectory: await actor.call('com.atproto.space.getBlob', { params: { space, repo: p.authorDid, cid } }) }
   }
 
   // Inference for outside clients, billed at the provider's list price plus 5%. asap runs on Together

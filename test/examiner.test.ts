@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { caseFromThread, checkCase } from '../src/evals.ts'
-import { checkCode, discriminate, examine, isPracticeFor, measure, parseCriteria, passesCode, practiceKey, sourceOf, toCheck, type Criterion } from '../src/examiner.ts'
+import { checkCode, discriminate, examine, isPracticeFor, measure, parseCriteria, passesCode, practiceCases, practiceKey, sourceOf, toCheck, type Criterion } from '../src/examiner.ts'
 import { NSID } from '../src/records.ts'
 
 const OWNER = 'did:plc:owner'
@@ -130,4 +130,26 @@ test('examine writes no practice cases when no criterion discriminates', async (
   assert.deepEqual(done.kept, [])
   assert.deepEqual(done.practice, [])
   await assert.rejects(examine(saved.rkey, saved.value as never, { ask: async () => '{"criteria": []}' }), /no usable criteria/)
+})
+
+test('a test split: held-out keys and tags, the practice set’s checks, told not to repeat its messages', async () => {
+  const saved = savedCase()
+  const source = sourceOf(saved.rkey, saved.value as never)
+  const checks = [toCheck(questions)]
+  let asked = ''
+  const tests = await practiceCases(source, checks, {
+    split: 'test',
+    avoid: ['I started learning piano'],
+    ask: async (_s, user) => ((asked = user), JSON.stringify({ messages: ['Booked a studio for saturday', 'Any tips for mixing vocals?'] })),
+  })
+  assert.match(asked, /must not repeat or paraphrase[\s\S]*- I started learning piano/)
+  assert.deepEqual(tests.map((t) => t.rkey), [practiceKey(saved.rkey, 0, 'test'), practiceKey(saved.rkey, 1, 'test')])
+  assert.ok(tests[0].rkey.startsWith('test-saved-'))
+  for (const t of tests) {
+    checkCase(t.value, t.rkey)
+    assert.deepEqual(t.value.tags, ['heldout', 'examiner', `source:${saved.rkey}`])
+    assert.deepEqual(t.value.steps[0].checks, checks)
+    assert.match(String(t.value.description), /never train on it/)
+  }
+  assert.deepEqual(await practiceCases(source, [], { ask: async () => assert.fail('no checks, no call') }), [])
 })

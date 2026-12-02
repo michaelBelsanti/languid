@@ -229,6 +229,13 @@ test('tasks return at once, run on child threads, wake their thread with the res
     const ctx = h.messages.filter((m) => m.value.thread === run1.thread && m.value.role === 'assistant').map((m) => m.value.context!)
     assert.equal(new Set(ctx.map((c) => c.tools!.blob.ref.$link)).size, new Set(ctx.map((c) => c.tools!.sha256)).size, 'one blob per distinct tool list')
     await assert.rejects(client.exportTrajectory('nope'), /no such thread/)
+    // Owner eval endpoints: a missing case is not found, not a server error; cases go in and run.
+    await assert.rejects(client.examineCase({ case: 'nope', by: 'owner' }), (e: Error & { status?: number }) => e.status === 404 && /no case nope/.test(e.message))
+    await assert.rejects(client.runCases({ cases: ['nope'] }), (e: Error & { status?: number }) => e.status === 404)
+    const ok = { name: 'Says hi', steps: [{ turns: ['hi'], checks: [{ id: 'short', grader: { $type: 'ai.languid.eval.defs#scriptCheck', code: 'return true' } }] }], createdAt: new Date().toISOString() }
+    assert.equal((await client.putCases([{ rkey: 'api-hi', value: ok }])).written, 1)
+    await assert.rejects(client.putCases([{ rkey: 'bad', value: { name: 'no steps' } }]), /steps/)
+    await assert.rejects(client.resultTrajectory('at://nope'), /eval result URI/)
   }
 
   // ---- the settings page counts task threads and deletes them, behind a confirm ----

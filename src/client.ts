@@ -80,6 +80,8 @@ export interface ExamineResult {
 
 /** An ai.languid.eval.result without its transcript. */
 export interface RunResult {
+  uri: string
+  hasTrajectory?: boolean
   case: { uri: string }
   trial: number
   status: string
@@ -508,8 +510,23 @@ export class LanguidClient {
   }
 
   /** Examine one of the owner's saved cases: criteria that discriminate, and practice cases (src/examiner.ts). */
-  async examineCase(input: { case: string; by?: 'holdout' | 'owner'; practice?: number; baseline?: number }) {
+  async examineCase(input: { case: string; by?: 'holdout' | 'owner' | 'agent'; practice?: number; baseline?: number; split?: 'practice' | 'test' }) {
     return this.post<ExamineResult>('ai.languid.eval.examine', input)
+  }
+
+  /** Write eval cases into the agent's repo (what it may learn from) or the holdout. */
+  async putCases(cases: { rkey: string; value: Record<string, unknown> }[], by: 'agent' | 'holdout' = 'agent') {
+    return this.post<{ written: number }>('ai.languid.eval.putCases', { cases, by })
+  }
+
+  /** Run cases by key on scratch copies of the agent, optionally on another model; answers with the run's URI. */
+  async runCases(input: { cases: string[]; by?: 'agent' | 'owner' | 'holdout'; trials?: number; model?: string; judge?: string }) {
+    return (await this.post<{ run: string }>('ai.languid.eval.runCases', input)).run
+  }
+
+  /** One eval result's ATIF trajectory. */
+  async resultTrajectory(result: string) {
+    return (await this.get<{ trajectory: AtifTrajectory }>('ai.languid.eval.getResultTrajectory', { result })).trajectory
   }
 
   /** An eval run's record and its results, without transcripts. */

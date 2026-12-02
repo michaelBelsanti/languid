@@ -1,0 +1,48 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.eval.getResultTrajectory",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "One eval result's ATIF trajectory, from its blob. Owner only.",
+      "parameters": {
+        "type": "params",
+        "required": [
+          "agent",
+          "result"
+        ],
+        "properties": {
+          "agent": {
+            "type": "string"
+          },
+          "result": {
+            "type": "string",
+            "description": "The result's URI, in the agent's space or its holdout."
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "trajectory"
+          ],
+          "properties": {
+            "trajectory": {
+              "type": "unknown"
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "AgentNotFound"
+        },
+        {
+          "name": "TrajectoryNotFound"
+        }
+      ]
+    }
+  }
+}

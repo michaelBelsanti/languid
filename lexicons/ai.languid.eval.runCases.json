@@ -1,0 +1,78 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.eval.runCases",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Run cases by key, all from one place (the agent's repo, the owner's, or the holdout), each trial on a scratch copy of the agent, optionally on another model or judge. Answers once the run record exists; the run goes on in the background. Owner only.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "agent",
+            "cases"
+          ],
+          "properties": {
+            "agent": {
+              "type": "string"
+            },
+            "cases": {
+              "type": "array",
+              "maxLength": 200,
+              "items": {
+                "type": "string"
+              }
+            },
+            "by": {
+              "type": "string",
+              "knownValues": [
+                "agent",
+                "owner",
+                "holdout"
+              ],
+              "default": "agent"
+            },
+            "trials": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 8,
+              "default": 1
+            },
+            "model": {
+              "type": "string",
+              "description": "provider/id to run the copies on instead of the agent's model."
+            },
+            "judge": {
+              "type": "string",
+              "description": "provider/id of the judge instead of the agent's."
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "run"
+          ],
+          "properties": {
+            "run": {
+              "type": "string",
+              "description": "The run's URI."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "AgentNotFound"
+        },
+        {
+          "name": "CaseNotFound"
+        }
+      ]
+    }
+  }
+}
