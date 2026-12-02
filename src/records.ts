@@ -817,6 +817,28 @@ export function spaceOwnerLexicon() {
 }
 
 /**
+ * The space type declaration for an agent's error reports and feedback (src/telemetry.ts), published beside
+ * spaceAgentLexicon. An agent that runs as an owner's own account asks for it at sign-in, which hosts such as
+ * bsky.social refuse outright ("Unable to retrieve space declarations") while it isn't published.
+ */
+export function spaceTelemetryLexicon() {
+  return {
+    $type: 'com.atproto.lexicon.schema',
+    lexicon: 1,
+    id: NSID.spaceTelemetry,
+    defs: {
+      main: {
+        type: 'space',
+        key: 'any',
+        title: 'Languid error reports and feedback',
+        description: 'Error reports and feedback your agent sends to Languid. Languid reads them only once you share them.',
+        collections: [NSID.telemetryError, NSID.telemetryFeedback, NSID.telemetryFeedbackReply, NSID.telemetrySharing].sort(),
+      },
+    },
+  }
+}
+
+/**
  * Field names from before "machine" became "computer" (Nov 15): tool.call `assignedMachine` and
  * `placement.machines`, tool.result and tool.job `machine`. Old records keep them; these read either,
  * so the rest of the code sees only the new names. (Old tool.definition records keep

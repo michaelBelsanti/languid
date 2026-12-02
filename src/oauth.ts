@@ -63,6 +63,16 @@ export const SELF_AGENT_SPACE_SCOPE = `space:${NSID.spaceAgent}?action=read_self
 export const SELF_AGENT_SCOPE = [OAUTH_SCOPE, SELF_AGENT_SPACE_SCOPE, 'blob:*/*', 'repo:*'].join(' ')
 
 /**
+ * The agent's error reports and feedback space (src/telemetry.ts) on the account's own PDS: make it, write in it,
+ * and add Languid's ops account as a reader when the owner shares. Hosts resolve its declaration (spaceTelemetryLexicon)
+ * through `_lexicon.space.languid.ai`.
+ */
+export const TELEMETRY_SPACE_SCOPE = `space:${NSID.spaceTelemetry}?skey=self&action=read_self&action=create&action=update&action=delete&manage=create&manage=update`
+
+/** Everything any sign-in may ask for, for the client metadata: a host turns away a request for more than the client declares. */
+export const CLIENT_SCOPE = [SELF_AGENT_SCOPE, TELEMETRY_SPACE_SCOPE].join(' ')
+
+/**
  * The error an authorization server put on the callback (`error`, `error_description`, `iss`), as a
  * sentence for the sign-in page, or undefined when there is none.
  */
@@ -190,7 +200,7 @@ export function oauthKeysFromEnv(raw = process.env.LANGUID_OAUTH_KEYS): Record<s
 export function clientMetadata(origin: string, loopback: boolean, confidential = false) {
   const redirect = `${origin}/oauth/callback`
   const client_id = loopback
-    ? `http://localhost?${new URLSearchParams({ redirect_uri: redirect, scope: SELF_AGENT_SCOPE })}`
+    ? `http://localhost?${new URLSearchParams({ redirect_uri: redirect, scope: CLIENT_SCOPE })}`
     : `${origin}/oauth/client-metadata.json`
   return {
     client_id,
@@ -199,7 +209,7 @@ export function clientMetadata(origin: string, loopback: boolean, confidential =
     redirect_uris: [redirect] as [string],
     grant_types: ['authorization_code', 'refresh_token'] as ['authorization_code', 'refresh_token'],
     // Everything any sign-in may ask for; each asks for its own part (OAUTH_SCOPE, or SELF_AGENT_SCOPE).
-    scope: SELF_AGENT_SCOPE,
+    scope: CLIENT_SCOPE,
     response_types: ['code'] as ['code'],
     application_type: (loopback ? 'native' : 'web') as 'native' | 'web',
     // A loopback client is always public.

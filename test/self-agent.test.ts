@@ -24,10 +24,11 @@ const freePort = () =>
   })
 
 test('self-agent scope asks for what an agent writes, and spots a PDS without Spaces', async () => {
-  const { OAUTH_SCOPE, SELF_AGENT_SCOPE, grantsSpaces, grantsSelfAgent, clientMetadata } = await import('../src/oauth.ts')
+  const { OAUTH_SCOPE, SELF_AGENT_SCOPE, CLIENT_SCOPE, TELEMETRY_SPACE_SCOPE, grantsSpaces, grantsSelfAgent, clientMetadata } = await import('../src/oauth.ts')
   assert.ok(SELF_AGENT_SCOPE.startsWith(`${OAUTH_SCOPE} `), 'everything an owner grants, and more')
   assert.ok(SELF_AGENT_SCOPE.includes('space:ai.languid.space.agent?action=read_self&action=create&action=update&action=delete'))
-  assert.equal(clientMetadata('https://languid.ai', false).scope, SELF_AGENT_SCOPE)
+  assert.equal(clientMetadata('https://languid.ai', false).scope, CLIENT_SCOPE)
+  assert.ok(CLIENT_SCOPE.includes(SELF_AGENT_SCOPE) && CLIENT_SCOPE.includes(TELEMETRY_SPACE_SCOPE))
   // bsky.social (2026-11-30) granted only what it knows: the space: permissions dropped.
   assert.equal(grantsSpaces('atproto repo:ai.languid.owner.profile?action=delete'), false)
   assert.equal(grantsSpaces(OAUTH_SCOPE), true)

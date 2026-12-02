@@ -20,7 +20,7 @@ import type { FeedbackSink } from './store.ts'
 import { runnerPlist, runnerService } from './launch-agent.ts'
 import { appPath, ensureMacApp, installAppRunner, runnersDir, snailPaths } from './mac-app.ts'
 import { errorEvent } from './ops.ts'
-import { NSID, spaceAgentLexicon, spaceOwnerLexicon, type Block } from './records.ts'
+import { NSID, spaceAgentLexicon, spaceOwnerLexicon, spaceTelemetryLexicon, type Block } from './records.ts'
 import { tailnetSelf } from './tailscale.ts'
 import { LanguidClient, type RunResult } from './client.ts'
 import { CONNECTION_IDS, connectDevice, connectionId, connectionLine, KEY_PAGES, serverLine } from './connect.ts'
@@ -1737,7 +1737,7 @@ async function main() {
             }
           }
         }
-        for (const lexicon of [spaceAgentLexicon(), spaceOwnerLexicon()]) {
+        for (const lexicon of [spaceAgentLexicon(), spaceOwnerLexicon(), spaceTelemetryLexicon()]) {
           publish(lexicon).then(
             (r) => r.changed && console.log(`published the space type ${r.record.id}: ${r.record.defs.main.collections.length} collections`),
             (err) => console.log(c.yellow(`could not publish the space type ${lexicon.id}: ${err instanceof Error ? err.message : err}`)),
@@ -1948,7 +1948,7 @@ async function main() {
           console.log(`  DNS      TXT _lexicon.${group}.languid.ai  "did=${owner.did}"`)
           return
         }
-        await publishLexicon(state, true, spaceOwnerLexicon()).then((r) => console.log(`${r.changed ? 'published' : 'already current:'} ${r.uri}`))
+        for (const lexicon of [spaceOwnerLexicon(), spaceTelemetryLexicon()]) await publishLexicon(state, true, lexicon).then((r) => console.log(`${r.changed ? 'published' : 'already current:'} ${r.uri}`))
         const { uri, record, changed } = await publishLexicon(state, true)
         const owner = state.owner
         const authority = NSID.spaceAgent.split('.').slice(0, -1).reverse().join('.')
