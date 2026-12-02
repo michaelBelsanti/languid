@@ -111,7 +111,7 @@ export interface OwnerEntry {
   test?: boolean
   /** The invite they signed up with: the start of its hash (owners.ts inviteRef). Kept from 2026-11-30. */
   invite?: string
-  /** They came in by signing in with their own account, with no invite (open sign-in): no credit to start. */
+  /** They came in by signing in with their own account, with no invite (open sign-in): OPEN_SIGNIN_CREDIT_USD to start. */
   open?: true
 }
 

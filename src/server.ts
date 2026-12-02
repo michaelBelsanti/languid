@@ -283,8 +283,13 @@ const FIRST_CHAT_WINDOW_MS = 30 * 60_000
 const MAX_OTHER_ACCOUNTS = 5
 /** Agents a signed-in owner may have. Each one is an account on the PDS and a DID on the PLC directory, which is permanent. */
 const MAX_AGENTS_PER_OWNER = Number(process.env.LANGUID_MAX_AGENTS_PER_OWNER ?? 5)
-/** Anyone with an atproto account on a PDS with Spaces may sign in and become an owner, with no credit. Off: invite-only. */
+/** Anyone with an atproto account on a PDS with Spaces may sign in and become an owner, with starting credit. Off: invite-only. */
 const OPEN_SIGNIN = process.env.LANGUID_OPEN_SIGNIN === '1'
+/** What an owner who comes in without an invite may spend to start, in US dollars (Cameron, 2026-12-02: "like $5"). LANGUID_OPEN_SIGNIN_CREDIT_USD overrides. */
+export const OPEN_SIGNIN_CREDIT_USD = (() => {
+  const n = Number(process.env.LANGUID_OPEN_SIGNIN_CREDIT_USD ?? 5)
+  return Number.isFinite(n) && n >= 0 ? n : 5
+})()
 
 export interface ServeOptions {
   host: string
@@ -4895,13 +4900,13 @@ export function createService(opts: ServeOptions) {
         return did === installOwner(st) || isAdmin(did, installOwner(st)) || !!st.owners?.[did] || Object.values(st.agents).some((a) => a.owner === did) || (st.allowedDids ?? []).includes(did)
       },
       // Open sign-in (LANGUID_OPEN_SIGNIN=1): anyone whose PDS supports Spaces comes in as an owner
-      // with no credit; they add credit or connect their own model account to chat.
+      // with OPEN_SIGNIN_CREDIT_USD to start; then they add credit or connect their own model account.
       ...(OPEN_SIGNIN
         ? {
             admit: ({ did, handle }: { did: string; handle: string }) => {
               updateState(readState(), (s) => {
                 if (s.owners?.[did]) return
-                s.owners = { ...s.owners, [did]: { handle, createdAt: new Date().toISOString(), budgetUsd: 0, spentUsd: 0, open: true } }
+                s.owners = { ...s.owners, [did]: { handle, createdAt: new Date().toISOString(), budgetUsd: OPEN_SIGNIN_CREDIT_USD, spentUsd: 0, open: true } }
               })
               log(`sign-up (open sign-in): ${handle} (${did})`)
               funnelStep('signed-up', did)
@@ -9316,9 +9321,9 @@ export function createService(opts: ServeOptions) {
       const after = readState()
       after.owners = {
         ...after.owners,
-        // Without an invite, the same owner open sign-in makes: no credit until they add some.
+        // Without an invite, the same owner open sign-in makes, with the same starting credit.
         [did]: !found
-          ? { handle, createdAt: new Date().toISOString(), budgetUsd: 0, spentUsd: 0, open: true }
+          ? { handle, createdAt: new Date().toISOString(), budgetUsd: OPEN_SIGNIN_CREDIT_USD, spentUsd: 0, open: true }
           : {
               handle,
               createdAt: new Date().toISOString(),

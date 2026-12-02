@@ -14,7 +14,7 @@ No account yet? Choose **Create an account** under the sign-in box. Pick a handl
 
 Your account's host has to support atproto Spaces. Bluesky's hosts do, and so does the standard atproto server from release 0.4.600. If yours doesn't, signing in says so, and Languid keeps nothing from the sign-in.
 
-A new account starts with no credit: [add credit](/settings/credits) or [connect your own model account](models.md) before your first chat. You can also [run your account as your agent](agents.md#run-your-own-account-as-an-agent).
+A new account starts with $5 of [credit](models.md#pay-with-languid-credit) for Languid's models. When it runs out, [add credit](/settings/credits) or [connect your own model account](models.md). You can also [run your account as your agent](agents.md#run-your-own-account-as-an-agent).
 
 If you have an invite link, open it to make a new account on languid.ai with a handle and password instead.
 

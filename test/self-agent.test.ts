@@ -135,14 +135,14 @@ test('open sign-in, no Spaces, and running an account as its own agent', { skip:
   assert.deepEqual(forgotten, [carol.did])
   assert.equal(loadState().owners?.[carol.did], undefined)
 
-  // Bob, never invited, signs in (open sign-in): an owner with no credit, asked only for an owner's grant.
+  // Bob, never invited, signs in (open sign-in): an owner with the starting credit, asked only for an owner's grant.
   const b = await back(await fetch(`${url}/oauth/web/start`, form({ handle: bob.handle })))
   assert.equal(asked.get(b.st)?.scope, OAUTH_SCOPE)
   assert.equal(b.res.status, 303)
   let cookie = sessionOf(b.res)!
   assert.ok(cookie)
   const owner = loadState().owners?.[bob.did]
-  assert.equal(owner?.budgetUsd, 0)
+  assert.equal(owner?.budgetUsd, 5)
   assert.equal(owner?.open, true)
 
   // New agent offers his own account; running it asks his PDS for the agent's grant, then makes the agent.

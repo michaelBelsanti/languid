@@ -166,7 +166,7 @@ test('owner invites, sign-up, and budgets', async (t) => {
   assert.equal(owner?.budgetUsd, 10)
   assert.deepEqual(owner?.model, { provider: 'openrouter', model: 'deepseek/deepseek-v4-flash' })
 
-  // Open sign-in: Create an account needs no invite. The stepped card, then the same way in; no credit until they add some.
+  // Open sign-in: Create an account needs no invite. The stepped card, then the same way in; $5 of credit to start.
   process.env.LANGUID_OPEN_SIGNIN = '1'
   try {
     const openForm = await (await fetch(`${url}/signup`, { headers: html })).text()
@@ -177,7 +177,7 @@ test('owner invites, sign-up, and budgets', async (t) => {
     assert.equal(openDone.status, 303)
     assert.equal(new URL(openDone.headers.get('location')!).host, 'pds.invalid')
     const wren = pds.accounts.get('wren.languid.test')!
-    assert.deepEqual(loadState().owners?.[wren.did], { ...loadState().owners?.[wren.did], handle: 'wren.languid.test', budgetUsd: 0, spentUsd: 0, open: true })
+    assert.deepEqual(loadState().owners?.[wren.did], { ...loadState().owners?.[wren.did], handle: 'wren.languid.test', budgetUsd: 5, spentUsd: 0, open: true })
   } finally {
     delete process.env.LANGUID_OPEN_SIGNIN
     // Out of the owner counts below.
