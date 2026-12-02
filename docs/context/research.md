@@ -40,3 +40,19 @@ Cameron's pricing rule makes agents free when Languid doesn't host the account. 
 - Money: Languid then saves only the account's hosting, which is close to nothing; it still runs the dispatcher, wakeups, bots and runners. "Free" fits "charge only for what a self-hoster lacks" only if the per-agent fee is framed as hosting.
 - Abuse: unlimited free agents on a throwaway PDS. The cap on all agents stays; decide hosted or not from the PDS in the agent's DID document.
 - Open for Cameron: own PDS = one the owner runs, or any PDS that isn't Languid's? Who creates the account? Is the fee for hosting or for the service's work? What does delete mean for an account Languid doesn't host?
+
+## Fine-tuning Blip, first experiment (2026-12-02)
+
+Inkling-only data (eval trials of Inkling 2 Small, graded with the examiner's checks; failing replies rewritten to pass and kept only if a judge says the substance survived), held-out prompts never trained on (the examiner's `test` split and the owner's 👎s), same harness for every arm (`scripts/blip-ft/`). Pass rate on all three checks (≤1 question, ≤1 em dash, one thought per chunk) over 42 held-out prompts × 2, then the repo's eval cases (32 trials):
+
+| Arm | Held-out | Regression |
+| --- | --- | --- |
+| Inkling 2 Small | 15% | 29 |
+| Inkling 2 Small + 2 prompt rules | 79% | 31 |
+| Qwen3.5-9B base | 67% | not run |
+| Inkling 2 Mini base (Tinker free) | 2% | 28 |
+| Mini + LoRA v0 (124 examples) | 37% | 30 |
+| Mini + LoRA v1 (85, balanced) | 36% | 28 |
+| Mini + LoRA v1 + rules | 60% | not run |
+
+Two prompt rules beat every trained arm on these style lessons, so they're the fix; training is for what a prompt can't do (many small lessons, a cheaper model). Tinker needs tml-renderers ≥ 0.5.0 for Inkling 2 Mini (older ones render its chat format wrong). Only ~5% of Blip's history is Inkling's own output; the rest is OpenAI/xAI and is not trained on (terms). The Qwen LoRA on Modal (`infra/modal/lora.py`) is written but has never run. **Not decided:** whether to train further, and on which base.
