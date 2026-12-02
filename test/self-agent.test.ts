@@ -90,6 +90,7 @@ test('open sign-in, no Spaces, and running an account as its own agent', { skip:
       const who = [bob, carol].find((p) => p.handle === a?.handle)
       if (!who || !a) throw new Error('unknown state')
       if (who === carol) return { did: carol.did, state: st, scope: 'atproto repo:ai.languid.owner.profile?action=delete', pds: 'https://enoki.us-east.host.bsky.network' }
+      if (who === bob) bobGrant = a.scope
       return { did: who.did, state: st, scope: a.scope, pds }
     },
     // Stands in for bob's OAuth session.
@@ -102,8 +103,11 @@ test('open sign-in, no Spaces, and running an account as its own agent', { skip:
       assert.equal(did, bob.did)
       return Session.login(pds, bobAccount.did, bobAccount.password)
     },
+    // What bob's PDS granted at his latest sign-in.
+    granted: async (did: string) => (did === bob.did && bobGrant ? { scope: bobGrant, pds } : undefined),
     forget: async (did: string) => void forgotten.push(did),
   }
+  let bobGrant: string | undefined
   const port = await freePort()
   const url = `http://127.0.0.1:${port}`
   const svc = createService({ host: '127.0.0.1', port, token: crypto.randomBytes(16).toString('hex'), url, oauth, wakeups: false, discord: false, telegram: false })
@@ -203,22 +207,24 @@ test('open sign-in, no Spaces, and running an account as its own agent', { skip:
   await h.writeApproval(req, { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved: true, by: bob.did, via: 'test', createdAt: new Date().toISOString() }, { did: bob.did, call: (nsid, o) => bobSession.call(nsid, o) })
   assert.equal(h.approvalOf(req.rkey)?.value.approved, true)
 
-  // Feedback and error reports: Languid's ops account keeps them in a space of its own, one per agent (the agent's
-  // sign-in can't make that space type on its PDS), and the owner's sharing answer still applies.
+  // Feedback and error reports: in the agent's own error reports space on its PDS (the sign-in granted it), shared
+  // with Languid's ops account once the owner sends feedback from the box.
   const fb = await fetch(`${url}/feedback`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'application/json', origin: url, cookie },
     body: JSON.stringify({ text: 'Agents should be able to ask for access to a Space.', from: `/agents/${bob.handle}` }),
   })
   assert.equal(fb.status, 200, await fb.clone().text())
-  const ops = loadState().ops!
-  const opsSession = await Session.login(pds, ops.did, ops.password)
-  const kept = new SpaceRepo(opsSession, telemetrySpaceRef(ops.did, bob.did))
+  const kept = new SpaceRepo(bobSession, telemetrySpaceRef(bob.did))
   assert.deepEqual((await kept.list<{ text: string }>(NSID.telemetryFeedback)).map((r) => r.value.text), ['Agents should be able to ask for access to a Space.'])
-  // Sending from the box shares it with Languid's ops account; nothing went into bob's own repo.
   const shared = (await (await fetch(`${url}/feedback`, { headers: { accept: 'application/json', cookie } })).json()) as { shared: boolean }
   assert.equal(shared.shared, true)
-  await assert.rejects(bobSession.call('com.atproto.space.getSpace', { params: { space: telemetrySpaceRef(bob.did) } }))
+  const ops = loadState().ops!
+  const members = await bobSession.call('com.atproto.memberspace.listMembers', { params: { space: telemetrySpaceRef(bob.did) } })
+  assert.ok(members.members.some((m: { did: string; read: boolean }) => m.did === ops.did && m.read), 'Languid’s ops account reads it once shared')
+  // Nothing went to the ops account's own spaces for bob.
+  const opsSession = await Session.login(pds, ops.did, ops.password)
+  await assert.rejects(opsSession.call('com.atproto.space.getSpace', { params: { space: telemetrySpaceRef(ops.did, bob.did) } }))
 
   // Signing out keeps the grant the agent works through.
   forgotten.length = 0

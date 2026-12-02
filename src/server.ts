@@ -52,7 +52,7 @@ import { agentRefusal, FREE_HOSTED_AGENTS, hostedAgentsOf, sameHost } from './ag
 import { moveRules } from './approvals.ts'
 import { bashCommand, parseCommands, RULE_TOOLS, suggestCommand, type ComputerRules } from './permissions.ts'
 import { hashToken, RunnerHub } from './hub.ts'
-import { ACCOUNTS_COOKIE, atprotoProtocol, cookie, grantsSelfAgent, LoginError, Logins, oauthKeysFromEnv, oauthOrigin, SESSION_COOKIE, type AgentSetup, type OAuthProtocol, type Page } from './oauth.ts'
+import { ACCOUNTS_COOKIE, atprotoProtocol, cookie, grantsSelfAgent, grantsTelemetry, LoginError, Logins, oauthKeysFromEnv, oauthOrigin, SESSION_COOKIE, type AgentSetup, type OAuthProtocol, type Page } from './oauth.ts'
 import { computerPage, computersPage, type ComputerRow, type Invite } from './computers.ts'
 import { freeName, inviteId, inviteOpen, MAX_TTL_MINUTES, newJoinCode, parseLabels, parseTtl, parseUses, spendInvite, type InviteEntry, type JoinToken, type Labels } from './enroll.ts'
 import { agentSettingsPage, SETTINGS_LIMITS, tabOf } from './agent-settings.ts'
@@ -853,10 +853,23 @@ export function createService(opts: ServeOptions) {
     if (!t) {
       t = (async () => {
         const entry = reads.requireAgent(agent)
-        // An agent on an owner's own account: its sign-in can't make this space type on their PDS, so Languid's ops account
-        // keeps the agent's reports in a space of its own on Languid's PDS, one per agent. The owner reads it; the
+        // An agent on an owner's own account keeps its reports on its own PDS when its sign-in granted the space type
+        // (TELEMETRY_SPACE_SCOPE, asked for since 2026-12-02). An older grant can't make it there, so Languid's ops
+        // account keeps them in a space of its own on Languid's PDS, one per agent; the owner reads it, and the
         // maintainer's views still go by the owner's sharing answer (sharedWith).
         if (entry.self) {
+          const grant = await protocol?.granted?.(entry.agent.did).catch(() => undefined)
+          if (grant && grantsTelemetry(grant.scope)) {
+            const own = new AgentTelemetry(await agentSession(reads.view(), entry), entry.owner ?? reads.installOwner())
+            try {
+              await own.open()
+              return own
+            } catch (e) {
+              // The host turned the space down (an error status, not a network failure): use the ops account's instead.
+              if (!(e instanceof XrpcError) || e.status >= 500) throw e
+              log(`${agent}: error reports space on its own PDS refused (${e.message}); Languid's ops account keeps them`)
+            }
+          }
           if (!reads.ops()) await opsAuthority(readState)
           const ops = reads.ops()
           if (!ops) throw new XrpcHttpError(500, 'NotAvailable', 'Languid’s ops account is missing, so error reports and feedback can’t be kept')

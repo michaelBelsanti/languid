@@ -60,17 +60,20 @@ export const SELF_AGENT_SPACE_SCOPE = `space:${NSID.spaceAgent}?action=read_self
  * site) to the account's public repo, as a delegated agent account's password lets it. Asked for only
  * by accounts that run themselves as agents; everyone else signs in with OAUTH_SCOPE.
  */
-export const SELF_AGENT_SCOPE = [OAUTH_SCOPE, SELF_AGENT_SPACE_SCOPE, 'blob:*/*', 'repo:*'].join(' ')
-
 /**
  * The agent's error reports and feedback space (src/telemetry.ts) on the account's own PDS: make it, write in it,
  * and add Languid's ops account as a reader when the owner shares. Hosts resolve its declaration (spaceTelemetryLexicon)
- * through `_lexicon.space.languid.ai`.
+ * through `_lexicon.space.languid.ai`; while it wasn't published, bsky.social turned away any sign-in asking for it.
  */
 export const TELEMETRY_SPACE_SCOPE = `space:${NSID.spaceTelemetry}?skey=self&action=read_self&action=create&action=update&action=delete&manage=create&manage=update`
 
+export const SELF_AGENT_SCOPE = [OAUTH_SCOPE, SELF_AGENT_SPACE_SCOPE, TELEMETRY_SPACE_SCOPE, 'blob:*/*', 'repo:*'].join(' ')
+
 /** Everything any sign-in may ask for, for the client metadata: a host turns away a request for more than the client declares. */
-export const CLIENT_SCOPE = [SELF_AGENT_SCOPE, TELEMETRY_SPACE_SCOPE].join(' ')
+export const CLIENT_SCOPE = SELF_AGENT_SCOPE
+
+/** Whether a grant covers the agent's own error reports space (sign-ins before 2026-12-02 don't: Languid's ops account keeps theirs). */
+export const grantsTelemetry = (scope: string) => scope.split(' ').some((s) => s === `space:${NSID.spaceTelemetry}` || s.startsWith(`space:${NSID.spaceTelemetry}?`))
 
 /**
  * The error an authorization server put on the callback (`error`, `error_description`, `iss`), as a
