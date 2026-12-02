@@ -138,11 +138,12 @@ export async function confirm(candidates: Candidate[], ask: Ask): Promise<Findin
   for (let i = 0; i < todo.length; i += 25) {
     const batch = todo.slice(i, i + 25)
     const text = batch
-      .map((c) => `id: ${c.id}\nsignal: ${c.signal}\n[owner]: ${clip(c.turn.prompt.text, 600)}\n[agent]: ${clip(c.turn.reply.text, 1200)}${c.turn.reply.stopped ? '\n(the owner stopped this run)' : ''}\n[owner next]: ${clip(c.turn.next?.text ?? '(nothing)', 400)}`)
+      .map((c, j) => `id: c${j + 1}\nsignal: ${c.signal}\n[owner]: ${clip(c.turn.prompt.text, 600)}\n[agent]: ${clip(c.turn.reply.text, 1200)}${c.turn.reply.stopped ? '\n(the owner stopped this run)' : ''}\n[owner next]: ${clip(c.turn.next?.text ?? '(nothing)', 400)}`)
       .join('\n\n---\n\n')
     const answer = (jsonIn(await ask(CONFIRM_SYSTEM, text)) as { findings?: { id?: unknown; verdict?: unknown; note?: unknown }[] }).findings ?? []
     for (const a of answer) {
-      const c = batch.find((x) => x.id === a.id)
+      // Short ids (c1, c2…), as in generalize; a full id is taken too.
+      const c = batch.find((x, j) => a.id === `c${j + 1}` || a.id === x.id)
       if (!c || typeof a.note !== 'string' || !a.note.trim()) continue
       if (a.verdict === c.kind) out.push({ ...c, note: a.note.trim().slice(0, 300) })
     }
@@ -157,7 +158,7 @@ export interface Item {
 }
 
 const GENERALIZE_SYSTEM = `You turn an AI agent's mistakes, found in its owner's reactions, into at most 5 rubric items for its future replies. Group findings that are the same lesson. Skip a lesson the agent's existing tests already cover, and skip one-offs that won't recur.
-Each item is one flat object: {"id": "<snake_case>", "description": "<one line>", "findings": ["<finding id>", ...], "kind": ..., and the check's fields}, preferring code checks:
+Each item is one flat object: {"id": "<snake_case>", "description": "<one line>", "findings": ["f1", ...], "kind": ..., and the check's fields}, preferring code checks:
 - "kind": "max", "measure": <em_dashes, questions, exclamations, words, paragraphs, bullets, emoji or headings>, "max": <whole number>: at most that many in a reply;
 - "kind": "avoid", "phrases": [...]: none of these phrases;
 - "kind": "judge", "rubric": "...": only when code can't decide; says exactly what passes.}
@@ -167,15 +168,16 @@ Answer with JSON only: {"items": [...]}`
 /** Group negative findings into rubric items, skipping what the existing cases (names and descriptions) cover. */
 export async function generalize(negatives: Finding[], existing: string[], ask: Ask): Promise<Item[]> {
   if (!negatives.length) return []
-  const text = `Findings:\n${negatives.map((f) => `- ${f.id} (${f.signal}): ${f.note}\n  owner: ${clip(f.turn.prompt.text, 200)}\n  agent: ${clip(f.turn.reply.text, 400)}`).join('\n')}\n\nExisting tests:\n${existing.slice(0, 80).map((e) => `- ${clip(e, 200)}`).join('\n') || '(none)'}`
+  // Short ids: models copy `f3` back faithfully, and drop the `correction:` of a record key.
+  const text = `Findings:\n${negatives.map((f, i) => `- f${i + 1} (${f.signal}): ${f.note}\n  owner: ${clip(f.turn.prompt.text, 200)}\n  agent: ${clip(f.turn.reply.text, 400)}`).join('\n')}\n\nExisting tests:\n${existing.slice(0, 80).map((e) => `- ${clip(e, 200)}`).join('\n') || '(none)'}`
   const raw = ((jsonIn(await ask(GENERALIZE_SYSTEM, text)) as { items?: unknown }).items ?? []) as Record<string, unknown>[]
-  const ids = new Set(negatives.map((f) => f.id))
+  const byId = new Map<string, string>(negatives.flatMap((f, i) => [[`f${i + 1}`, f.id], [f.id, f.id]]))
   const out: Item[] = []
   for (const r of Array.isArray(raw) ? raw.slice(0, 5) : []) {
     // Models put the check beside the item or nest it under "check": take either.
     const nested = r?.check ?? r?.criterion
     const [criterion] = parseCriteria({ criteria: [nested && typeof nested === 'object' ? { ...r, ...(nested as object) } : r] })
-    const findings = (Array.isArray(r?.findings) ? r.findings : []).filter((x): x is string => typeof x === 'string' && ids.has(x))
+    const findings = [...new Set((Array.isArray(r?.findings) ? r.findings : []).map((x) => (typeof x === 'string' ? byId.get(x) : undefined)).filter((x): x is string => !!x))]
     if (criterion && findings.length && !out.some((o) => o.criterion.id === criterion.id)) out.push({ criterion, findings })
   }
   return out

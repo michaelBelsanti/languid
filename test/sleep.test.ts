@@ -71,9 +71,9 @@ test('confirm keeps what the model agrees with, in its words; 👍/👎 need no 
   const got = await confirm([...cands, thumbs], async (_s, u) => {
     asked = u
     return JSON.stringify({ findings: [
-      { id: cands[0].id, verdict: 'negative', note: 'asked three questions at once' },
+      { id: 'c1', verdict: 'negative', note: 'asked three questions at once' },
       { id: cands[1].id, verdict: 'neither', note: 'just moved on' },
-      { id: cands[2].id, verdict: 'positive', note: 'wrong direction' },
+      { id: 'c3', verdict: 'positive', note: 'wrong direction' },
       { id: 'made-up', verdict: 'negative', note: 'x' },
     ] })
   })
@@ -89,10 +89,10 @@ test('generalize: criteria from the model, only for known findings', async () =>
       { id: 'one_question', description: 'At most one question', findings: ['correction:a'], kind: 'max', measure: 'questions', max: 1 },
       { id: 'ghost', description: 'From nothing', findings: ['nope'], kind: 'max', measure: 'words', max: 5 },
       { id: 'bad', description: 'Malformed', findings: ['correction:a'], kind: 'max', measure: 'vibes', max: 1 },
-      { id: 'nested', description: 'Check nested under check', findings: ['correction:a'], check: { kind: 'avoid', phrases: ['before I draft'] } },
+      { id: 'nested', description: 'Check nested under check', findings: ['f1'], check: { kind: 'avoid', phrases: ['before I draft'] } },
     ] })
   })
-  assert.deepEqual(items.map((i) => [i.criterion.id, i.criterion.kind]), [['one_question', 'max'], ['nested', 'avoid']])
+  assert.deepEqual(items.map((i) => [i.criterion.id, i.criterion.kind, i.findings]), [['one_question', 'max', ['correction:a']], ['nested', 'avoid', ['correction:a']]])
   assert.deepEqual(await generalize([], [], async () => assert.fail('no call without findings')), [])
 })
 
@@ -118,11 +118,11 @@ test('validate: fails the bad reply, passes the rewrite, and passes every liked 
 test('a whole pass: findings, a kept item, practice and held-out cases, a regression case; all tagged for undo', async () => {
   const ask = async (system: string, user: string) => {
     if (system.startsWith('You review moments')) {
-      const ids = [...user.matchAll(/^id: (.+)$/gm)].map((m) => m[1])
-      return JSON.stringify({ findings: ids.map((id) => ({ id, verdict: id.startsWith('correction') || id.startsWith('reask') ? 'negative' : id.startsWith('praise') || id.startsWith('acted_on') ? 'positive' : 'neither', note: id.startsWith('correction') ? 'asked several questions at once' : 'fine' })) })
+      const seen = [...user.matchAll(/^id: (.+)\nsignal: (.+)$/gm)].map((m) => [m[1], m[2]])
+      return JSON.stringify({ findings: seen.map(([id, sig]) => ({ id, verdict: sig === 'correction' || sig === 'reask' ? 'negative' : sig === 'praise' || sig === 'acted_on' ? 'positive' : 'neither', note: sig === 'correction' ? 'asked several questions at once' : 'fine' })) })
     }
     if (system.startsWith('You turn an AI agent')) {
-      const id = /- (correction:\S+)/.exec(user)![1]
+      const id = /- (f\d+) \(correction\)/.exec(user)![1]
       return JSON.stringify({ items: [{ id: 'one_question', description: 'At most one question per reply', findings: [id], kind: 'max', measure: 'questions', max: 1 }] })
     }
     if (system.startsWith('You rewrite')) return 'Nice. What kind of music?'
