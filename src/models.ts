@@ -145,8 +145,18 @@ function asInkling<M extends Model<Api>>(m: M): M {
   return { ...m, provider: INKLING_PROVIDER, id: INKLING_ID }
 }
 
+/**
+ * A model's name as people read it: OpenRouter's catalog puts the maker first ("Anthropic: Claude Haiku 4.5"),
+ * which the menus already group and search by, so the name drops it ("Claude Haiku 4.5").
+ */
+export function friendlyName<M extends { provider: string; name: string }>(m: M): M {
+  if (m.provider !== 'openrouter') return m
+  const name = m.name.replace(/^[^:]{1,40}:\s+/, '')
+  return name && name !== m.name ? { ...m, name } : m
+}
+
 function relabelList(list: readonly Model<Api>[], provider?: string): Model<Api>[] {
-  return list.map((m) => (isUpstream(m) ? asInkling(m) : m)).filter((m) => !provider || m.provider === provider)
+  return list.map((m) => friendlyName(isUpstream(m) ? asInkling(m) : m)).filter((m) => !provider || m.provider === provider)
 }
 
 /** An assistant message from the upstream Inkling, labelled as INKLING (in place). */
@@ -178,7 +188,10 @@ export function languidModels<T extends Models>(models: T): T {
       if (typeof v !== 'function') return v
       if (prop === 'getModel' || prop === 'getPhysicalModel') return (provider: string, id: string) => {
         const c = canonicalModelRef(provider, id)
-        if (`${c.provider}/${c.id}` !== INKLING) return v.call(target, provider, id)
+        if (`${c.provider}/${c.id}` !== INKLING) {
+          const m = v.call(target, provider, id)
+          return m ? friendlyName(m) : m
+        }
         const up = v.call(target, UPSTREAM_INKLING.provider, UPSTREAM_INKLING.id)
         return up ? asInkling(up) : undefined
       }
