@@ -81,6 +81,8 @@ export interface ExamineResult {
 /** What ai.languid.eval.sleep answers: a pass's record (or an undo's count, or the nightly setting). */
 export interface SleepResult {
   pass?: string
+  running?: boolean
+  undoneAt?: string
   removed?: number
   nightly?: boolean
   costUsdMicros?: number
@@ -540,6 +542,11 @@ export class LanguidClient {
   /** The sleep-time pass: run it now over the last `hours`, undo one, or turn the nightly pass on or off. */
   async sleep(input: { hours?: number; maxUsd?: number; undo?: string; nightly?: boolean }) {
     return this.post<SleepResult>('ai.languid.eval.sleep', input)
+  }
+
+  /** A sleep-time pass's record, or `running` while it goes on; without a pass, every pass. */
+  async getSleep(pass?: string) {
+    return this.get<SleepResult & { running?: boolean; error?: string; passes?: SleepResult[] }>('ai.languid.eval.getSleep', pass ? { pass } : {})
   }
 
   /** One eval result's ATIF trajectory. */

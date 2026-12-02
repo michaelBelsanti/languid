@@ -4287,7 +4287,7 @@ export function createService(opts: ServeOptions) {
   // The sleep-time pass (src/sleep.ts) over one agent's last `hours` of conversations, within `maxUsd`
   // of model spend: findings, rubric items, and the practice, test and regression cases it adds, all
   // tagged sleep:<pass> and recorded in an ai.languid.eval.sleep record in the owner's repo.
-  async function sleepAgent(name: string, ownerDid: string, opts: { hours: number; maxUsd: number }) {
+  async function sleepAgent(name: string, ownerDid: string, opts: { hours: number; maxUsd: number; pass?: string }) {
     const h = await store(name, ownerDid)
     const owner = await ownerActor(ownerDid)
     const evals = await import('./evals.ts')
@@ -4295,7 +4295,7 @@ export function createService(opts: ServeOptions) {
     const examiner = await import('./examiner.ts')
     const readers = { owner, agent: h.session }
     const since = new Date(Date.now() - opts.hours * 3600_000).toISOString()
-    const pass = tid()
+    const pass = opts.pass ?? tid()
     const inkling = h.models.getModel(UPSTREAM_INKLING.provider as never, UPSTREAM_INKLING.id)
     if (!inkling) throw new Error("this service can't call Inkling")
     const call = async (model: Parameters<typeof h.models.streamSimple>[0], system: string, user: string) => {
@@ -4389,14 +4389,15 @@ export function createService(opts: ServeOptions) {
     const evals = await import('./evals.ts')
     const sleep = await import('./sleep.ts')
     const home = new SpaceRepo(owner, h.entry.space)
+    // A pass cut short (a restart) may have written cases but no record: its cases go all the same.
     const rec = await home.get<Record<string, unknown>>(sleep.SLEEP_NSID, pass)
-    if (!rec) throw new XrpcHttpError(404, 'PassNotFound', `no sleep pass ${pass}`)
     let removed = 0
     for (const repo of [new SpaceRepo(h.session, h.entry.space), new SpaceRepo(owner, evals.holdoutSpace(h.entry), h.entry.owner)]) {
       const list = await repo.list<{ tags?: string[] }>(NSID.evalCase).catch(() => [])
       for (const c of list) if ((c.value.tags ?? []).includes(`sleep:${pass}`)) (await repo.delete(NSID.evalCase, c.rkey), removed++)
     }
-    await home.put(sleep.SLEEP_NSID, pass, { ...rec.value, undoneAt: new Date().toISOString() })
+    if (!rec && !removed) throw new XrpcHttpError(404, 'PassNotFound', `no sleep pass ${pass}`)
+    if (rec) await home.put(sleep.SLEEP_NSID, pass, { ...rec.value, undoneAt: new Date().toISOString() })
     invalidateWatch(h.entry.name, NSID.evalCase)
     return { pass, removed }
   }
@@ -4414,7 +4415,32 @@ export function createService(opts: ServeOptions) {
     const maxUsd = input?.maxUsd === undefined ? 0.5 : Number(input.maxUsd)
     if (!(hours > 0 && hours <= 24 * 14)) throw invalid('hours must be above 0 and at most 336')
     if (!(maxUsd > 0 && maxUsd <= 5)) throw invalid('maxUsd must be above 0 and at most 5')
-    return sleepAgent(h.entry.name, caller.did, { hours, maxUsd })
+    // A pass takes minutes: it goes on in the background, and getSleep reads its record when it's done.
+    const pass = tid()
+    void sleepAgent(h.entry.name, caller.did, { hours, maxUsd, pass }).catch((e) => {
+      sleepFailures.set(pass, e instanceof Error ? e.message : String(e))
+      log(`sleep pass ${pass} for ${h.entry.name} failed: ${e instanceof Error ? e.message : e}`)
+    })
+    return { pass, running: true }
+  }
+
+  /** Passes that failed since the service started, by key, for getSleep. */
+  const sleepFailures = new Map<string, string>()
+
+  // A sleep-time pass's record (or every pass, newest first, without `pass`). Owner only.
+  queries['ai.languid.eval.getSleep'] = async (input, caller) => {
+    const h = await store(input?.agent, caller.did)
+    const owner = await ownerActor(caller.did)
+    const sleep = await import('./sleep.ts')
+    const home = new SpaceRepo(owner, h.entry.space)
+    if (typeof input?.pass === 'string' && input.pass) {
+      const failed = sleepFailures.get(input.pass)
+      if (failed) return { pass: input.pass, error: failed }
+      const rec = await home.get<Record<string, unknown>>(sleep.SLEEP_NSID, input.pass)
+      return rec ? { pass: input.pass, ...rec.value } : { pass: input.pass, running: true }
+    }
+    const list = await home.list<Record<string, unknown>>(sleep.SLEEP_NSID).catch(() => [])
+    return { passes: list.sort((a, b) => (a.rkey < b.rkey ? 1 : -1)).map((r) => ({ pass: r.rkey, ...r.value })) }
   }
 
   // Nightly, around 02:00 Pacific (10:00 UTC): the sleep-time pass for every agent whose owner turned it on, once a day.

@@ -70,7 +70,7 @@
     },
     "run": {
       "type": "procedure",
-      "description": "XRPC ai.languid.eval.sleep (owner only): run the sleep-time pass over the agent's last `hours` within `maxUsd`, undo a pass (`undo`: its key), or turn the nightly pass on or off (`nightly`).",
+      "description": "XRPC ai.languid.eval.sleep (owner only): run the sleep-time pass over the agent's last `hours` within `maxUsd`, undo a pass (`undo`: its key), or turn the nightly pass on or off (`nightly`). A run answers at once with {pass, running: true}; read the result with ai.languid.eval.getSleep.",
       "input": {
         "encoding": "application/json",
         "schema": {
@@ -114,6 +114,47 @@
             },
             "nightly": {
               "type": "boolean"
+            }
+          }
+        }
+      }
+    },
+    "get": {
+      "type": "query",
+      "description": "XRPC ai.languid.eval.getSleep (owner only): one pass's record ({running: true} until it's written, {error} if it failed), or every pass, newest first.",
+      "parameters": {
+        "type": "params",
+        "required": [
+          "agent"
+        ],
+        "properties": {
+          "agent": {
+            "type": "string"
+          },
+          "pass": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "pass": {
+              "type": "string"
+            },
+            "running": {
+              "type": "boolean"
+            },
+            "error": {
+              "type": "string"
+            },
+            "passes": {
+              "type": "array",
+              "items": {
+                "type": "unknown"
+              }
             }
           }
         }

@@ -2034,7 +2034,13 @@ async function main() {
         if (!m) throw new UsageError('--since is hours or days, like 24h or 7d', cmd)
         const hours = Number(m[1]) * (m[2] === 'd' ? 24 : 1)
         const maxUsd = values.budget === undefined ? undefined : Number(values.budget)
-        const r = await client.sleep({ hours, ...(maxUsd !== undefined ? { maxUsd } : {}) })
+        const started = await client.sleep({ hours, ...(maxUsd !== undefined ? { maxUsd } : {}) })
+        let r = await client.getSleep(started.pass)
+        while (r.running) {
+          await new Promise((ok) => setTimeout(ok, 5000))
+          r = await client.getSleep(started.pass)
+        }
+        if (r.error) throw new Error(`the sleep-time pass failed: ${r.error}`)
         if (values.json) return console.log(JSON.stringify(r, null, 2))
         const added = r.added ?? { practice: [], tests: [], regressions: [] }
         const signals = Object.entries(r.signals ?? {}).filter(([, v]) => v.candidates).map(([k, v]) => `${k} ${v.confirmed}/${v.candidates}`).join(', ')
