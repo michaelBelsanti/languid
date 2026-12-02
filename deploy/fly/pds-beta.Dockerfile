@@ -16,6 +16,10 @@ COPY deploy/fly/pds-drop-alpha-spaces.mjs /app/pds-drop-alpha-spaces.mjs
 COPY deploy/fly/pds-theme.css /app/pds-theme.css
 COPY deploy/fly/pds-theme.mjs /app/pds-theme.mjs
 RUN node /app/pds-theme.mjs
+# The sign-in pages' "Forgot?" opens Languid's password reset (LANGUID_FORGOT_PASSWORD_URL, pds.toml), since the
+# PDS's own reset email goes to <handle>@languid.invalid. Fails the build if the provider's code moved.
+COPY deploy/fly/pds-forgot-link.mjs /app/pds-forgot-link.mjs
+RUN node /app/pds-forgot-link.mjs
 # Refuse to start the beta on alpha data unless the move says so (it would half-migrate silently);
 # with PDS_DROP_ALPHA_SPACES=1, drop the alpha's spaces tables first (once).
 ENTRYPOINT ["/bin/sh", "-c", "mkdir -p /pds/blocks && node /app/pds-drop-alpha-spaces.mjs /pds && exec dumb-init -- \"$@\"", "--"]

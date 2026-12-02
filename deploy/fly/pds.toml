@@ -27,6 +27,9 @@ primary_region = "sjc"
   PDS_LOGO_URL = "https://languid.ai/favicon.svg"
   PDS_HOME_URL = "https://languid.ai"
   PDS_SUPPORT_URL = "https://languid.ai/docs"
+  # "Forgot?" on the sign-in pages opens Languid's reset (deploy/fly/pds-forgot-link.mjs): the PDS's own
+  # reset email goes to <handle>@languid.invalid.
+  LANGUID_FORGOT_PASSWORD_URL = "https://languid.ai/forgot-password"
   PDS_BSKY_APP_VIEW_URL = "https://api.bsky.app"
   PDS_BSKY_APP_VIEW_DID = "did:web:api.bsky.app"
   PDS_REPORT_SERVICE_URL = "https://mod.bsky.app"

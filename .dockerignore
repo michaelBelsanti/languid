@@ -19,3 +19,4 @@
 !deploy/fly/pds-drop-alpha-spaces.mjs
 !deploy/fly/pds-theme.css
 !deploy/fly/pds-theme.mjs
+!deploy/fly/pds-forgot-link.mjs
