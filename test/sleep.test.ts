@@ -89,9 +89,10 @@ test('generalize: criteria from the model, only for known findings', async () =>
       { id: 'one_question', description: 'At most one question', findings: ['correction:a'], kind: 'max', measure: 'questions', max: 1 },
       { id: 'ghost', description: 'From nothing', findings: ['nope'], kind: 'max', measure: 'words', max: 5 },
       { id: 'bad', description: 'Malformed', findings: ['correction:a'], kind: 'max', measure: 'vibes', max: 1 },
+      { id: 'nested', description: 'Check nested under check', findings: ['correction:a'], check: { kind: 'avoid', phrases: ['before I draft'] } },
     ] })
   })
-  assert.deepEqual(items.map((i) => i.criterion.id), ['one_question'])
+  assert.deepEqual(items.map((i) => [i.criterion.id, i.criterion.kind]), [['one_question', 'max'], ['nested', 'avoid']])
   assert.deepEqual(await generalize([], [], async () => assert.fail('no call without findings')), [])
 })
 

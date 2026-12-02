@@ -157,7 +157,7 @@ export interface Item {
 }
 
 const GENERALIZE_SYSTEM = `You turn an AI agent's mistakes, found in its owner's reactions, into at most 5 rubric items for its future replies. Group findings that are the same lesson. Skip a lesson the agent's existing tests already cover, and skip one-offs that won't recur.
-Each item: {"id": "<snake_case>", "description": "<one line>", "findings": ["<finding id>", ...], and a check, preferring code:
+Each item is one flat object: {"id": "<snake_case>", "description": "<one line>", "findings": ["<finding id>", ...], "kind": ..., and the check's fields}, preferring code checks:
 - "kind": "max", "measure": <em_dashes, questions, exclamations, words, paragraphs, bullets, emoji or headings>, "max": <whole number>: at most that many in a reply;
 - "kind": "avoid", "phrases": [...]: none of these phrases;
 - "kind": "judge", "rubric": "...": only when code can't decide; says exactly what passes.}
@@ -172,7 +172,9 @@ export async function generalize(negatives: Finding[], existing: string[], ask: 
   const ids = new Set(negatives.map((f) => f.id))
   const out: Item[] = []
   for (const r of Array.isArray(raw) ? raw.slice(0, 5) : []) {
-    const [criterion] = parseCriteria({ criteria: [r] })
+    // Models put the check beside the item or nest it under "check": take either.
+    const nested = r?.check ?? r?.criterion
+    const [criterion] = parseCriteria({ criteria: [nested && typeof nested === 'object' ? { ...r, ...(nested as object) } : r] })
     const findings = (Array.isArray(r?.findings) ? r.findings : []).filter((x): x is string => typeof x === 'string' && ids.has(x))
     if (criterion && findings.length && !out.some((o) => o.criterion.id === criterion.id)) out.push({ criterion, findings })
   }
