@@ -165,6 +165,17 @@ Self-runs spend the owner's model credit. Each agent has a daily trial budget on
 
 The source case is not moved: owner feedback stays in the holdout, so it measures what training on the practice set did. With `--baseline n` a run of the agent's current model on the practice cases starts right away; `languid eval results <agent> <run>` (`ai.languid.eval.getRunResults`) prints a run's pass rate by check and the failing trials.
 
+## The sleep-time pass
+
+Every correction becomes a test, and idle time turns tests into a suite. `languid eval sleep <agent> [--since 24h] [--budget 0.50]` (XRPC `ai.languid.eval.sleep`; `src/sleep.ts`) reads the agent's recent conversations and adds what it learns as cases. `--nightly on` runs it every night at 10:00 UTC for that agent, over the last day, within $0.50 of Inkling.
+
+1. **Harvest.** Code finds candidates in each turn (the owner's message, the agent's last reply, the owner's next message): negative ones (a correction or pushback, the same request asked again, a stopped run, a denied call, a 👎) and positive ones (thanks or praise, the owner acting on the reply, a 👍). Only the owner's own messages count. Inkling confirms each and says in a line what was wrong or right; a 👍/👎 is taken as the owner wrote it. Each confirmed one is a finding, linked to the reply's record.
+2. **Generalize.** Inkling groups the negative findings into at most five rubric items, skipping lessons the agent's cases already cover, each with a code check where one fits (the examiner's measures) or a judge rubric.
+3. **Validate.** An item is kept only if its check fails the reply it came from, passes a rewrite of it, and passes every reply the owner liked.
+4. **Expand.** Each kept item gets 8 practice cases (the agent's repo) and 4 held-out test cases (the holdout). Each positive finding becomes a regression case holding the new checks and "as good as before", so a fix for one complaint can't break what the owner liked; one the agent's own Inkling wrote that passes the new checks is tagged `sft-eligible`.
+
+Each pass is an `ai.languid.eval.sleep` record in the owner's repo: signals by type, findings, items kept and dropped with why, cases added, and cost. Everything a pass adds is tagged `sleep:<pass>`; `languid eval sleep <agent> --undo <pass>` removes it.
+
 ## The holdout and the gate
 
 An agent that writes its own tests and grades its own changes will drift towards passing whatever it wrote. Two things stop that.

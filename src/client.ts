@@ -78,6 +78,19 @@ export interface ExamineResult {
   run?: string
 }
 
+/** What ai.languid.eval.sleep answers: a pass's record (or an undo's count, or the nightly setting). */
+export interface SleepResult {
+  pass?: string
+  removed?: number
+  nightly?: boolean
+  costUsdMicros?: number
+  turns?: number
+  signals?: Record<string, { candidates: number; confirmed: number }>
+  items?: { id: string; description: string; kind: string; kept: boolean; why: string }[]
+  added?: { practice: string[]; tests: string[]; regressions: string[] }
+  stopped?: string
+}
+
 /** An ai.languid.eval.result without its transcript. */
 export interface RunResult {
   uri: string
@@ -522,6 +535,11 @@ export class LanguidClient {
   /** Run cases by key on scratch copies of the agent, optionally on another model; answers with the run's URI. */
   async runCases(input: { cases: string[]; by?: 'agent' | 'owner' | 'holdout'; trials?: number; model?: string; judge?: string }) {
     return (await this.post<{ run: string }>('ai.languid.eval.runCases', input)).run
+  }
+
+  /** The sleep-time pass: run it now over the last `hours`, undo one, or turn the nightly pass on or off. */
+  async sleep(input: { hours?: number; maxUsd?: number; undo?: string; nightly?: boolean }) {
+    return this.post<SleepResult>('ai.languid.eval.sleep', input)
   }
 
   /** One eval result's ATIF trajectory. */

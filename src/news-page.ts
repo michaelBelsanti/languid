@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 189, date: '2026-12-02', title: 'Every correction becomes a test', body: 'languid eval sleep --nightly on gives your agent a pass over each day’s conversations while it’s idle. Where you corrected it, it writes a check and practice standards; where you liked a reply, a standard that keeps it good. At most $0.50 a night, and every run can be undone.', href: '/docs/standards#every-correction-becomes-a-test' },
   { n: 188, date: '2026-12-02', title: 'Feedback from an agent on your own account', body: 'An agent that runs as your own account, or as another account you own, can now send feedback and error reports, as any agent can. Languid keeps them for your agent, and Languid’s maintainer reads them once you share them.', href: '/docs/agents#run-your-own-account-as-an-agent' },
   { n: 187, date: '2026-12-02', title: 'Pick up opens the thread', body: 'On Home, Pick up now opens that thread instead of copying its title into the box.', href: '/home' },
   { n: 186, date: '2026-12-02', title: 'Turn feedback into practice', body: 'languid eval examine turns one piece of your feedback, like “too many questions”, into checks a script can run, keeps those that fail the reply you flagged and pass a fixed one, and writes about 20 practice standards where the same problem could show up. Your feedback stays held out.', href: '/docs/standards#turn-feedback-into-practice' },

@@ -967,6 +967,7 @@ export function createService(opts: ServeOptions) {
     if (ticking) return ticking
     // Parked MCP tasks are polled beside the sweep, never holding it up.
     void mcpTaskWatch.tick()
+    void sleepNightly()
     // Notice registrations for groups' spaces and agents' inboxes run out: renew the ones that are about to (no reads from any group).
     if (groupsEnabled().on) void groups.renew().catch((e: unknown) => log(`groups: renewing failed: ${e instanceof Error ? e.message : e}`))
     ticking = (async () => {
@@ -4281,6 +4282,167 @@ export function createService(opts: ServeOptions) {
       }
     }
     return { run: run.value, results }
+  }
+
+  // The sleep-time pass (src/sleep.ts) over one agent's last `hours` of conversations, within `maxUsd`
+  // of model spend: findings, rubric items, and the practice, test and regression cases it adds, all
+  // tagged sleep:<pass> and recorded in an ai.languid.eval.sleep record in the owner's repo.
+  async function sleepAgent(name: string, ownerDid: string, opts: { hours: number; maxUsd: number }) {
+    const h = await store(name, ownerDid)
+    const owner = await ownerActor(ownerDid)
+    const evals = await import('./evals.ts')
+    const sleep = await import('./sleep.ts')
+    const examiner = await import('./examiner.ts')
+    const readers = { owner, agent: h.session }
+    const since = new Date(Date.now() - opts.hours * 3600_000).toISOString()
+    const pass = tid()
+    const inkling = h.models.getModel(UPSTREAM_INKLING.provider as never, UPSTREAM_INKLING.id)
+    if (!inkling) throw new Error("this service can't call Inkling")
+    const call = async (model: Parameters<typeof h.models.streamSimple>[0], system: string, user: string) => {
+      const res = await h.models.streamSimple(model, { systemPrompt: system, messages: [{ role: 'user', content: user, timestamp: Date.now() }] } as never, { maxTokens: 16_000 } as never).result()
+      if (res.stopReason === 'error' || res.stopReason === 'aborted') throw new Error(`model call failed: ${res.errorMessage ?? res.stopReason}`)
+      const cost = (res.usage as { cost?: { total?: number } } | undefined)?.cost?.total ?? 0
+      return { text: res.content.filter((c) => c.type === 'text').map((c) => (c as { text: string }).text).join(''), cost }
+    }
+    const ask = sleep.budgeted((system, user) => call(inkling, system, user), opts.maxUsd)
+    const judgeSpec = evals.judgeFor(peekState(), h.config)
+    const judgeModel = judgeSpec ? h.models.getModel(evals.splitModel(judgeSpec).provider as never, evals.splitModel(judgeSpec).model) : undefined
+    const judgeAsk = judgeModel ? sleep.budgeted((system, user) => call(judgeModel, system, user), opts.maxUsd) : undefined
+    const judge: import('./examiner.ts').Judge | undefined = judgeAsk && (async (rubric, prompt, reply) => {
+      try {
+        const v = examiner.jsonIn(await judgeAsk('You grade one reply of an AI agent against a rubric. Answer with JSON only: {"score": <0 to 1>, "reason": "<one sentence>"}.', `Rubric:\n${rubric}\n\n[user]: ${prompt}\n\n[assistant]: ${reply}`)) as { score?: unknown }
+        return typeof v.score === 'number' ? v.score >= 0.5 : undefined
+      } catch (e) {
+        if (e instanceof sleep.OverBudget) throw e
+        return undefined
+      }
+    })
+    // The window's threads, read in full.
+    const threads = [...new Set(h.messages.filter((m) => m.value.createdAt >= since).map((m) => m.value.thread))]
+    for (const t of threads) await h.hydrate(t).catch(() => undefined)
+    const inWindow = new Set(threads)
+    const text = (parts: { type: string; text?: string }[] | undefined) => (parts ?? []).filter((p) => p.type === 'text').map((p) => p.text ?? '').join('\n').trim()
+    const messages = h.messages
+      .filter((m) => inWindow.has(m.value.thread) && m.value.createdAt >= since)
+      .map((m) => ({ rkey: m.rkey, uri: m.uri, thread: m.value.thread, role: m.value.role, author: m.value.author, text: text(m.value.parts), model: m.value.provider && m.value.model ? `${m.value.provider}/${m.value.model}` : undefined, stopReason: m.value.stopReason, wakeup: !!m.value.wakeup }))
+    // A denied call marks the turn whose reply follows it.
+    const turns = sleep.turnsOf(messages as never, h.entry.owner)
+    const deniedMessages = h.recordsOf<{ approved?: boolean; call?: { uri?: string } }>(NSID.toolApproval)
+      .filter((a) => a.value.approved === false)
+      .map((a) => h.calls.find((c) => c.uri === a.value.call?.uri)?.value)
+      .filter((c): c is NonNullable<typeof c> => !!c && inWindow.has(c.thread))
+    const denied = new Set(deniedMessages.map((c) => turns.filter((t) => t.thread === c.thread && t.reply.rkey >= c.message).sort((a, b) => (a.reply.rkey < b.reply.rkey ? -1 : 1))[0]?.reply.rkey).filter((r): r is string => !!r))
+    // The owner's 👍/👎 since then: findings already, in the owner's words.
+    const all = await evals.agentCases(readers, h.entry, { holdout: true })
+    const feedback = all
+      .filter((c) => (c.author === 'owner' || c.author === 'holdout') && (c.value as { origin?: { verdict?: string } }).origin && ((c.value as { createdAt?: string }).createdAt ?? '') >= since)
+      .flatMap((c) => {
+        try {
+          const src = examiner.sourceOf(c.rkey, c.value as never)
+          const origin = (c.value as unknown as { origin: { verdict: string; message?: { uri?: string } } }).origin
+          const signal = origin.verdict === 'good' ? 'thumbs_up' : 'thumbs_down'
+          const rkey = origin.message?.uri?.split('/').pop() ?? c.rkey
+          return [{ id: `${signal}:${rkey}`, signal, kind: signal === 'thumbs_up' ? 'positive' : 'negative', note: src.note, turn: { thread: '', prompt: { rkey: '', text: src.prompt }, reply: { rkey, uri: origin.message?.uri, text: src.reply } } } as import('./sleep.ts').Finding]
+        } catch {
+          return []
+        }
+      })
+    const existing = all.map((c) => [c.value.name, c.value.description].filter(Boolean).join(': '))
+    const samples = turns.map((t) => t.prompt.text).filter((t) => t.length >= 8 && t.length <= 1500).slice(-60)
+    const done = await withSource('eval', () => sleep.sleepPass({ pass, owner: h.entry.owner, messages: messages as never, denied, feedback, existing, samples, ask, judge, sftModels: (m) => !!m && (m === INKLING || canonicalModelId(m) === INKLING) }))
+    const agentRepo = new SpaceRepo(h.session, h.entry.space)
+    for (const c of [...done.practice, ...done.regressions]) {
+      evals.checkCase(c.value, `case ${c.rkey}`)
+      await agentRepo.put(NSID.evalCase, c.rkey, c.value)
+    }
+    if (done.tests.length) {
+      const holdout = new SpaceRepo(owner, await evals.openHoldout(owner, h.entry), h.entry.owner)
+      for (const c of done.tests) {
+        evals.checkCase(c.value, `case ${c.rkey}`)
+        await holdout.put(NSID.evalCase, c.rkey, c.value)
+      }
+    }
+    invalidateWatch(h.entry.name, NSID.evalCase)
+    const spent = ask.spent() + (judgeAsk?.spent() ?? 0)
+    const record = {
+      $type: sleep.SLEEP_NSID,
+      since,
+      model: INKLING,
+      costUsdMicros: Math.round(spent * 1e6),
+      turns: done.turns,
+      signals: Object.fromEntries(['correction', 'reask', 'stopped', 'denied', 'thumbs_down', 'praise', 'acted_on', 'thumbs_up'].map((k) => [k, { candidates: done.candidates.filter((c) => c.signal === k).length, confirmed: done.findings.filter((f) => f.signal === k).length }])),
+      findings: done.findings.slice(0, 200).map((f) => ({ signal: f.signal, kind: f.kind, note: f.note, ...(f.turn.reply.uri ? { message: f.turn.reply.uri } : {}) })),
+      items: done.validated.map((v) => ({ id: v.item.criterion.id, description: v.item.criterion.description, kind: v.item.criterion.kind, kept: v.kept, why: v.why, findings: v.item.findings })),
+      added: { practice: done.practice.map((c) => c.rkey), tests: done.tests.map((c) => c.rkey), regressions: done.regressions.map((c) => c.rkey) },
+      ...(done.stopped ? { stopped: done.stopped } : {}),
+      createdAt: new Date().toISOString(),
+    }
+    await new SpaceRepo(owner, h.entry.space).put(sleep.SLEEP_NSID, pass, record)
+    log(`sleep pass ${pass} for ${name}: ${done.findings.length} findings, ${done.validated.filter((v) => v.kept).length}/${done.validated.length} items kept, ${done.practice.length + done.tests.length + done.regressions.length} cases, $${spent.toFixed(3)}`)
+    return { pass, ...record }
+  }
+
+  /** Undo a sleep pass: delete every case it added (tagged sleep:<pass>), here and in the holdout, and mark its record. */
+  async function undoSleep(name: string, ownerDid: string, pass: string) {
+    const h = await store(name, ownerDid)
+    const owner = await ownerActor(ownerDid)
+    const evals = await import('./evals.ts')
+    const sleep = await import('./sleep.ts')
+    const home = new SpaceRepo(owner, h.entry.space)
+    const rec = await home.get<Record<string, unknown>>(sleep.SLEEP_NSID, pass)
+    if (!rec) throw new XrpcHttpError(404, 'PassNotFound', `no sleep pass ${pass}`)
+    let removed = 0
+    for (const repo of [new SpaceRepo(h.session, h.entry.space), new SpaceRepo(owner, evals.holdoutSpace(h.entry), h.entry.owner)]) {
+      const list = await repo.list<{ tags?: string[] }>(NSID.evalCase).catch(() => [])
+      for (const c of list) if ((c.value.tags ?? []).includes(`sleep:${pass}`)) (await repo.delete(NSID.evalCase, c.rkey), removed++)
+    }
+    await home.put(sleep.SLEEP_NSID, pass, { ...rec.value, undoneAt: new Date().toISOString() })
+    invalidateWatch(h.entry.name, NSID.evalCase)
+    return { pass, removed }
+  }
+
+  // Run the sleep-time pass now, undo one, or turn the nightly pass on or off. Owner only.
+  procedures['ai.languid.eval.sleep'] = async (input, caller) => {
+    const h = await store(input?.agent, caller.did)
+    if (typeof input?.undo === 'string' && input.undo) return undoSleep(h.entry.name, caller.did, input.undo)
+    if (typeof input?.nightly === 'boolean') {
+      const { sleep: _s, ...rest } = h.config.evals ?? {}
+      await withLock(h.entry.name, () => h.updateConfig({ evals: input.nightly ? { ...rest, sleep: true } : Object.keys(rest).length ? rest : undefined }))
+      return { nightly: input.nightly }
+    }
+    const hours = input?.hours === undefined ? 24 : Number(input.hours)
+    const maxUsd = input?.maxUsd === undefined ? 0.5 : Number(input.maxUsd)
+    if (!(hours > 0 && hours <= 24 * 14)) throw invalid('hours must be above 0 and at most 336')
+    if (!(maxUsd > 0 && maxUsd <= 5)) throw invalid('maxUsd must be above 0 and at most 5')
+    return sleepAgent(h.entry.name, caller.did, { hours, maxUsd })
+  }
+
+  // Nightly, around 02:00 Pacific (10:00 UTC): the sleep-time pass for every agent whose owner turned it on, once a day.
+  const sleptOn = new Map<string, string>()
+  let sleeping = false
+  async function sleepNightly() {
+    const day = new Date().toISOString().slice(0, 10)
+    if (sleeping || new Date().getUTCHours() !== 10) return
+    sleeping = true
+    try {
+      const sleep = await import('./sleep.ts')
+      for (const [name, entry] of Object.entries(reads.view().agents)) {
+        if (sleptOn.get(name) === day || !entry.owner) continue
+        sleptOn.set(name, day)
+        try {
+          const h = await store(name, entry.owner)
+          if (!h.config.evals?.sleep) continue
+          // After a restart, a pass already made today isn't made again.
+          const latest = (await new SpaceRepo(await ownerActor(entry.owner), h.entry.space).list<{ createdAt?: string }>(sleep.SLEEP_NSID).catch(() => [])).map((r) => r.value.createdAt ?? '').sort().at(-1)
+          if (latest?.startsWith(day)) continue
+          await sleepAgent(name, entry.owner, { hours: 24, maxUsd: 0.5 })
+        } catch (e) {
+          log(`sleep pass for ${name} failed: ${e instanceof Error ? e.message : e}`)
+        }
+      }
+    } finally {
+      sleeping = false
+    }
   }
 
   // One eval result's ATIF trajectory (its blob), for training data. Owner only.
@@ -8713,7 +8875,7 @@ export function createService(opts: ServeOptions) {
             const available = await (await ownerModels(who.did)).getAvailable()
             if (!available.some((m) => `${m.provider}/${m.id}` === judge)) return back({ text: `This service can't call ${judge}.`, error: true })
           }
-          const next = { ...(judge ? { judge } : {}), ...(daily !== evals.DEFAULT_DAILY_TRIALS ? { dailyTrials: daily } : {}) }
+          const next = { ...(judge ? { judge } : {}), ...(daily !== evals.DEFAULT_DAILY_TRIALS ? { dailyTrials: daily } : {}), ...(h.config.evals?.sleep ? { sleep: true } : {}) }
           await withLock(h.entry.name, () => h.updateConfig({ evals: Object.keys(next).length ? next : undefined }))
           log(`${who.handle} set ${name}'s eval settings to ${JSON.stringify(next)}`)
           return back({ text: 'Saved the settings.' })

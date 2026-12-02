@@ -1358,6 +1358,8 @@ const CLI_OPTIONS = {
   model: { type: 'string' },
   trials: { type: 'string' },
   practice: { type: 'string' },
+  nightly: { type: 'string' },
+  undo: { type: 'string' },
   baseline: { type: 'string' },
   by: { type: 'string' },
   concurrency: { type: 'string' },
@@ -2011,6 +2013,36 @@ async function main() {
           else delete s.evalJudge
         })
         return console.log(spec ? `judge for agents without their own: ${spec}` : 'no installation judge')
+      }
+      if (sub === 'sleep') {
+        // The sleep-time pass, through the service as the owner.
+        const name = rest[1]
+        if (!name) throw new UsageError('use eval sleep <agent> [--since 24h] [--budget 0.50] | --undo <pass> | --nightly on|off', cmd)
+        if (!(await serviceUp(state))) throw new UsageError('eval sleep needs a running languid service', cmd)
+        const client = clientFromState(state, name)
+        if (values.nightly !== undefined) {
+          if (values.nightly !== 'on' && values.nightly !== 'off') throw new UsageError('--nightly is on or off', cmd)
+          await client.sleep({ nightly: values.nightly === 'on' })
+          return console.log(values.nightly === 'on' ? `${name} gets a sleep-time pass every night` : `no nightly sleep-time pass for ${name}`)
+        }
+        if (values.undo) {
+          const r = await client.sleep({ undo: values.undo })
+          return console.log(`undid pass ${r.pass}: removed ${r.removed} case${r.removed === 1 ? '' : 's'}`)
+        }
+        const since = values.since ?? '24h'
+        const m = /^(\d+(?:\.\d+)?)(h|d)$/.exec(since)
+        if (!m) throw new UsageError('--since is hours or days, like 24h or 7d', cmd)
+        const hours = Number(m[1]) * (m[2] === 'd' ? 24 : 1)
+        const maxUsd = values.budget === undefined ? undefined : Number(values.budget)
+        const r = await client.sleep({ hours, ...(maxUsd !== undefined ? { maxUsd } : {}) })
+        if (values.json) return console.log(JSON.stringify(r, null, 2))
+        const added = r.added ?? { practice: [], tests: [], regressions: [] }
+        const signals = Object.entries(r.signals ?? {}).filter(([, v]) => v.candidates).map(([k, v]) => `${k} ${v.confirmed}/${v.candidates}`).join(', ')
+        console.log(`${c.bold(`pass ${r.pass}`)}  ${r.turns} turns  $${((r.costUsdMicros ?? 0) / 1e6).toFixed(3)}${r.stopped ? c.dim(`  (${r.stopped})`) : ''}`)
+        console.log(`signals (confirmed/found): ${signals || 'none'}`)
+        for (const k of r.items ?? []) console.log(`  ${k.kept ? c.green('kept   ') : c.dim('dropped')} ${k.id}: ${k.description} ${c.dim(`(${k.why})`)}`)
+        console.log(`added ${added.practice.length} practice, ${added.tests.length} held-out test and ${added.regressions.length} regression cases. Undo: languid eval sleep ${name} --undo ${r.pass}`)
+        return
       }
       if (sub === 'examine' || sub === 'results') {
         // Through the service, as the owner: these work from any signed-in computer.

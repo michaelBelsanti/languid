@@ -1,0 +1,123 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.eval.sleep",
+  "defs": {
+    "main": {
+      "type": "record",
+      "description": "One sleep-time pass over an agent's recent conversations (src/sleep.ts): what it found and the cases it added, all tagged sleep:<this record's key>. In the owner's repo of the agent's space.",
+      "key": "tid",
+      "record": {
+        "type": "object",
+        "required": [
+          "since",
+          "createdAt"
+        ],
+        "properties": {
+          "since": {
+            "type": "string",
+            "format": "datetime",
+            "description": "The start of the window it read."
+          },
+          "model": {
+            "type": "string"
+          },
+          "costUsdMicros": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "turns": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "signals": {
+            "type": "unknown",
+            "description": "Per signal (correction, reask, stopped, denied, thumbs_down, praise, acted_on, thumbs_up): candidates found by code and confirmed by the model."
+          },
+          "findings": {
+            "type": "array",
+            "maxLength": 200,
+            "items": {
+              "type": "unknown",
+              "description": "{signal, kind, note, message}: message is the reply's record."
+            }
+          },
+          "items": {
+            "type": "array",
+            "maxLength": 20,
+            "items": {
+              "type": "unknown",
+              "description": "{id, description, kind, kept, why, findings}"
+            }
+          },
+          "added": {
+            "type": "unknown",
+            "description": "Case keys added: practice (the agent's repo), tests (the holdout), regressions (the agent's repo)."
+          },
+          "stopped": {
+            "type": "string",
+            "description": "Why it stopped early, such as reaching its budget."
+          },
+          "undoneAt": {
+            "type": "string",
+            "format": "datetime"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "datetime"
+          }
+        }
+      }
+    },
+    "run": {
+      "type": "procedure",
+      "description": "XRPC ai.languid.eval.sleep (owner only): run the sleep-time pass over the agent's last `hours` within `maxUsd`, undo a pass (`undo`: its key), or turn the nightly pass on or off (`nightly`).",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "agent"
+          ],
+          "properties": {
+            "agent": {
+              "type": "string"
+            },
+            "hours": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 336,
+              "default": 24
+            },
+            "maxUsd": {
+              "type": "string",
+              "description": "Budget in dollars (default 0.50, at most 5)."
+            },
+            "undo": {
+              "type": "string"
+            },
+            "nightly": {
+              "type": "boolean"
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "pass": {
+              "type": "string"
+            },
+            "removed": {
+              "type": "integer"
+            },
+            "nightly": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    }
+  }
+}

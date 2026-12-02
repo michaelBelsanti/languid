@@ -367,7 +367,7 @@ export interface AgentConfig {
    */
   fetchDomains?: string[]
   /** Evals (docs/evals.md): the judge model for judgeChecks, as provider/model, and how many trials a day the agent may start itself (default 50). */
-  evals?: { judge?: string; dailyTrials?: number }
+  evals?: { judge?: string; dailyTrials?: number; /** The nightly sleep-time pass (src/sleep.ts) is on. */ sleep?: boolean }
   createdAt: string
   updatedAt: string
 }

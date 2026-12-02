@@ -111,6 +111,8 @@ export const COMMANDS: Record<string, string[]> = {
     'languid eval holdout add <agent> <case.json | dir>…  held-out cases the agent can\'t read',
     'languid eval examine <agent> <case> [--by holdout|owner] [--practice 20] [--baseline <trials>]',
     '    turn your feedback into checks that discriminate and practice cases; --baseline runs the agent on them',
+    'languid eval sleep <agent> [--since 24h] [--budget 0.50] | --undo <pass> | --nightly on|off',
+    '    every correction becomes a test: turn the last day of conversations into checks and practice',
     'languid eval results <agent> <run>  an eval run\'s pass rates, by case and check (from any signed-in computer)',
   ],
   blocks: ['languid blocks <agent> [--json]  the agent\'s memory blocks'],

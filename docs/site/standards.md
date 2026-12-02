@@ -29,6 +29,10 @@ Each piece of feedback has its own page: your note, the reply you flagged, and *
 
 Your feedback itself stays held out. The practice set is what your agent can learn from; your feedback is what shows whether it did. Add `--baseline 1` to check your agent on the practice set straight away, and `languid eval results <agent> <run>` to see a run's pass rates again.
 
+## Every correction becomes a test
+
+`languid eval sleep <agent> --nightly on` gives your agent a pass over each day's conversations while it's idle. Where you corrected it, asked again, stopped it or said no, it writes a check and practice standards for the lesson, and keeps the check only if it would have caught the reply and passes the replies you liked. Where you thanked it or acted on its reply, it writes a standard so that stays good. It spends at most $0.50 of credit a night. `languid eval sleep <agent>` runs it now, and each run prints what it added with an `--undo` line.
+
 ## What checks cost, and how to limit them
 
 - Checks spend [credit](models.md#pay-with-languid-credit), like a conversation.

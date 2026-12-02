@@ -1,0 +1,158 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { checkCase } from '../src/evals.ts'
+import { budgeted, confirm, generalize, heuristics, OverBudget, overlap, sleepPass, turnsOf, validate, type Finding, type Msg, type Turn } from '../src/sleep.ts'
+
+const OWNER = 'did:plc:owner'
+let n = 0
+const key = () => `k${String(++n).padStart(4, '0')}`
+const user = (thread: string, text: string, extra: Partial<Msg> = {}): Msg => ({ rkey: key(), thread, role: 'user', author: OWNER, text, ...extra })
+const agent = (thread: string, text: string, extra: Partial<Msg> = {}): Msg => ({ rkey: key(), thread, role: 'assistant', text, model: 'languid/inkling-2-small', ...extra })
+
+function day(): Msg[] {
+  return [
+    user('a', 'I make music sometimes'),
+    agent('a', ''), // a tool round with no text
+    agent('a', 'Nice — what kind? Who inspires you? Do you perform?'),
+    user('a', 'too many questions, one at a time please'),
+    agent('a', 'Fair. What kind of music do you make?'),
+    user('a', 'thanks, ambient mostly'),
+    agent('a', 'Ambient suits late nights.'),
+    user('b', 'deploy the host please'),
+    agent('b', 'Deploying now.', { stopReason: 'aborted' }),
+    user('b', 'can you check the release notes for 1.8.5'),
+    agent('b', 'I could not find them.'),
+    user('b', 'please check the release notes for version 1.8.5'),
+    agent('b', 'Here they are: pi retries through restarts.'),
+    user('b', 'done, ran it'),
+    user('c', 'a guest message', { author: 'did:plc:guest' }),
+    agent('c', 'Hello guest.'),
+    user('c', 'wake up', { wakeup: true }),
+    agent('c', 'Woke up.'),
+  ]
+}
+
+test('turns: the owner’s messages with the agent’s last reply with text, and what came next; guests and wake-ups left out', () => {
+  const turns = turnsOf(day(), OWNER)
+  assert.deepEqual(turns.map((t) => [t.thread, t.prompt.text, t.reply.text, t.next?.text ?? null]), [
+    ['a', 'I make music sometimes', 'Nice — what kind? Who inspires you? Do you perform?', 'too many questions, one at a time please'],
+    ['a', 'too many questions, one at a time please', 'Fair. What kind of music do you make?', 'thanks, ambient mostly'],
+    ['a', 'thanks, ambient mostly', 'Ambient suits late nights.', null],
+    ['b', 'deploy the host please', 'Deploying now.', 'can you check the release notes for 1.8.5'],
+    ['b', 'can you check the release notes for 1.8.5', 'I could not find them.', 'please check the release notes for version 1.8.5'],
+    ['b', 'please check the release notes for version 1.8.5', 'Here they are: pi retries through restarts.', 'done, ran it'],
+  ])
+  assert.equal(turns[3].reply.stopped, true)
+})
+
+test('heuristics find corrections, re-asks, stops, denials, praise and follow-through', () => {
+  const turns = turnsOf(day(), OWNER)
+  const found = heuristics(turns, new Set([turns[2].reply.rkey]))
+  assert.deepEqual(found.map((c) => [c.signal, c.kind, c.turn.prompt.text]), [
+    ['correction', 'negative', 'I make music sometimes'],
+    ['praise', 'positive', 'too many questions, one at a time please'],
+    ['denied', 'negative', 'thanks, ambient mostly'],
+    ['stopped', 'negative', 'deploy the host please'],
+    ['reask', 'negative', 'can you check the release notes for 1.8.5'],
+    ['acted_on', 'positive', 'please check the release notes for version 1.8.5'],
+  ])
+  assert.ok(overlap('can you check the release notes for 1.8.5', 'please check the release notes for version 1.8.5') >= 0.5)
+  assert.ok(overlap('deploy the host', 'what is for lunch') < 0.2)
+})
+
+const turn = (prompt: string, reply: string, rkey = key()): Turn => ({ thread: 't', prompt: { rkey: key(), text: prompt }, reply: { rkey, text: reply, model: 'languid/inkling-2-small' } })
+const finding = (id: string, kind: 'negative' | 'positive', t: Turn, note = 'n'): Finding => ({ id, signal: kind === 'negative' ? 'correction' : 'praise', kind, turn: t, note })
+
+test('confirm keeps what the model agrees with, in its words; 👍/👎 need no confirming', async () => {
+  const turns = turnsOf(day(), OWNER)
+  const cands = heuristics(turns)
+  const thumbs = { ...finding('thumbs_down:x', 'negative', turn('p', 'r')), signal: 'thumbs_down' as const }
+  let asked = ''
+  const got = await confirm([...cands, thumbs], async (_s, u) => {
+    asked = u
+    return JSON.stringify({ findings: [
+      { id: cands[0].id, verdict: 'negative', note: 'asked three questions at once' },
+      { id: cands[1].id, verdict: 'neither', note: 'just moved on' },
+      { id: cands[2].id, verdict: 'positive', note: 'wrong direction' },
+      { id: 'made-up', verdict: 'negative', note: 'x' },
+    ] })
+  })
+  assert.match(asked, /\[owner next\]: too many questions/)
+  assert.deepEqual(got.map((f) => [f.id, f.note]), [['thumbs_down:x', 'n'], [cands[0].id, 'asked three questions at once']])
+})
+
+test('generalize: criteria from the model, only for known findings', async () => {
+  const f = finding('correction:a', 'negative', turn('p', 'r'))
+  const items = await generalize([f], ['Practice 1: too many questions'], async (_s, u) => {
+    assert.match(u, /Existing tests:\n- Practice 1: too many questions/)
+    return JSON.stringify({ items: [
+      { id: 'one_question', description: 'At most one question', findings: ['correction:a'], kind: 'max', measure: 'questions', max: 1 },
+      { id: 'ghost', description: 'From nothing', findings: ['nope'], kind: 'max', measure: 'words', max: 5 },
+      { id: 'bad', description: 'Malformed', findings: ['correction:a'], kind: 'max', measure: 'vibes', max: 1 },
+    ] })
+  })
+  assert.deepEqual(items.map((i) => i.criterion.id), ['one_question'])
+  assert.deepEqual(await generalize([], [], async () => assert.fail('no call without findings')), [])
+})
+
+test('validate: fails the bad reply, passes the rewrite, and passes every liked reply', async () => {
+  const bad = finding('correction:a', 'negative', turn('I make music', 'Nice — what? Who? Why?'))
+  const item = { criterion: { id: 'one_question', description: 'At most one question', kind: 'max' as const, measure: 'questions' as const, max: 1 }, findings: ['correction:a'] }
+  const rewrite = async () => 'Nice. What kind?'
+  const liked = finding('praise:b', 'positive', turn('hi', 'Hello. How was the gig?'))
+  assert.equal((await validate(item, [bad], [liked], rewrite)).kept, true)
+  // A check that would flag what the owner liked is dropped.
+  const likedQuestions = finding('praise:c', 'positive', turn('quiz me', 'Ready? First: what is 2+2? Then: 3+3?'))
+  const v = await validate(item, [bad], [liked, likedQuestions], rewrite)
+  assert.equal(v.kept, false)
+  assert.match(v.why, /fails a reply the owner liked \(praise:c\)/)
+  // A rewrite that still breaks it gets one more try; a check the bad reply passes is dropped.
+  let tries = 0
+  assert.equal((await validate(item, [bad], [], async () => (++tries === 1 ? 'What? Who?' : 'What kind?'))).kept, true)
+  assert.equal(tries, 2)
+  const loose = { ...item, criterion: { ...item.criterion, max: 5 } }
+  assert.match((await validate(loose, [bad], [], rewrite)).why, /already passes/)
+})
+
+test('a whole pass: findings, a kept item, practice and held-out cases, a regression case; all tagged for undo', async () => {
+  const ask = async (system: string, user: string) => {
+    if (system.startsWith('You review moments')) {
+      const ids = [...user.matchAll(/^id: (.+)$/gm)].map((m) => m[1])
+      return JSON.stringify({ findings: ids.map((id) => ({ id, verdict: id.startsWith('correction') || id.startsWith('reask') ? 'negative' : id.startsWith('praise') || id.startsWith('acted_on') ? 'positive' : 'neither', note: id.startsWith('correction') ? 'asked several questions at once' : 'fine' })) })
+    }
+    if (system.startsWith('You turn an AI agent')) {
+      const id = /- (correction:\S+)/.exec(user)![1]
+      return JSON.stringify({ items: [{ id: 'one_question', description: 'At most one question per reply', findings: [id], kind: 'max', measure: 'questions', max: 1 }] })
+    }
+    if (system.startsWith('You rewrite')) return 'Nice. What kind of music?'
+    if (/must not repeat/.test(user)) return JSON.stringify({ messages: ['Played a show last night', 'Any tips for a first gig?'] })
+    return JSON.stringify({ messages: ['I bought a synth', 'I started a band', 'I write lyrics'] })
+  }
+  const r = await sleepPass({ pass: '3abc', owner: OWNER, messages: day(), existing: [], ask, sftModels: (m) => m === 'languid/inkling-2-small', now: () => '2026-12-02T00:00:00Z' })
+  assert.equal(r.turns, 6)
+  assert.deepEqual(r.findings.map((f) => f.signal).sort(), ['acted_on', 'correction', 'praise', 'reask'])
+  assert.deepEqual(r.validated.map((v) => [v.item.criterion.id, v.kept]), [['one_question', true]])
+  assert.equal(r.practice.length, 3)
+  assert.equal(r.tests.length, 2)
+  assert.equal(r.regressions.length, 2)
+  for (const c of [...r.practice, ...r.tests, ...r.regressions]) {
+    checkCase(c.value, c.rkey)
+    assert.ok((c.value.tags as string[]).includes('sleep:3abc'), c.rkey)
+  }
+  assert.ok(r.tests.every((t) => t.rkey.startsWith('test-sleep-3abc-one_question-') && (t.value.tags as string[]).includes('heldout')))
+  // Liked replies by the agent's own model that pass the new checks are marked for training.
+  assert.ok(r.regressions.every((c) => (c.value.tags as string[]).includes('sft-eligible')))
+})
+
+test('the budget stops the pass and keeps what it has', async () => {
+  const ask = budgeted(async () => ({ text: JSON.stringify({ findings: [] }), cost: 0.3 }), 0.5)
+  await ask('s', 'u')
+  await ask('s', 'u')
+  await assert.rejects(ask('s', 'u'), OverBudget)
+  assert.equal(ask.spent(), 0.6)
+  const spent = budgeted(async () => ({ text: '{}', cost: 1 }), 0.5)
+  await spent('s', 'u')
+  const r = await sleepPass({ pass: 'p', owner: OWNER, messages: day(), existing: [], ask: spent })
+  assert.match(r.stopped ?? '', /budget/)
+  assert.deepEqual(r.practice, [])
+})
