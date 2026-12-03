@@ -18,6 +18,7 @@ import { MANAGED_MARKUP } from './owners.ts'
 import { REMOTE_OK } from './remote-steps.ts'
 import { STEP_OPTION } from './meter.ts'
 import { advance, directLane, StepError, type Lane } from './step.ts'
+import { withTextToolCall } from './text-tool-call.ts'
 import { errorCause, explainToolError, FailureTally, invalidFields, REPEAT_STOP, REPEAT_WARN, repeatWarning, ToolLoopError, type FailureKind, type ToolFailure, type ToolLoop } from './tool-failures.ts'
 import type { AgentSession } from './atproto/xrpc.ts'
 import {
@@ -776,7 +777,8 @@ export class ThreadTurn {
             h.lanesFor(),
             MANAGED_MARKUP,
           )
-          message = step.message
+          // A tool call written as the reply's text (Inkling does this): run it as the call it is.
+          message = withTextToolCall(step.message, this.tools.map((t) => t.name))
           lane = step.lane
         } catch (e) {
           if (!(e instanceof StepError)) throw e

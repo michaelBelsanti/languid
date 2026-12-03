@@ -2145,8 +2145,9 @@ export function createService(opts: ServeOptions) {
     turn.hooks = {
       beforeRequest: deliverQueued,
       onTextDelta: (d: string) => (run.partial = (run.partial ?? '') + d),
-      onAssistantDone: () => {
-        const text = (run.partial ?? '').trim()
+      onAssistantDone: (msg?: { content?: { type: string; text?: string }[] }) => {
+        // The saved reply's text, not what streamed: a tool call written as text (text-tool-call.ts) is no reply.
+        const text = (msg?.content ? msg.content.map((c) => (c.type === 'text' ? c.text ?? '' : '')).join('') : run.partial ?? '').trim()
         if (text) push({ type: 'text', text })
         run.partial = undefined
       },
@@ -2172,8 +2173,13 @@ export function createService(opts: ServeOptions) {
           return v
         }
         const owner = (r: Promise<boolean | string>) => decided('owner', r)
-        // Sharing is only ever the owner's own yes to this question: never "allow all" or a rule.
-        if (call.tool === 'feedback_share') return approval === 'ask' || approval === 'auto' ? owner(ask(call, signal)) : 'only your owner can agree to share, and this run cannot prompt for approval; they can share from your settings page'
+        // Sharing is only ever the owner's own yes to this question: never "allow all", Auto or a rule.
+        // Asked in every run that can ask (the chat's "allow all" included), refused only where no one can be.
+        if (call.tool === 'feedback_share') {
+          // A web chat picked up after a restart has no mode saved ('deny'), but its owner is the one to ask.
+          if (approval === 'deny' && run.via !== 'web') return decided('mode', 'only your owner can agree to share, and this run cannot prompt for approval; they can share from your settings page')
+          return o.machine && scriptAsk(call.callId) ? askLater(call) : owner(ask(call, signal))
+        }
         // An MCP tool that asks (its mode decided before this, in the store): Auto never approves it.
         if (h.mcp?.has(call.tool)) return approval === 'allow' ? decided('mode', true) : approval === 'deny' ? decided('mode', NO_ONE_ASKED) : owner(ask(call, signal))
         // A post into a group the thread doesn't work for is out of its scope: only the owner says yes, whatever the mode.

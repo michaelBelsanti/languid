@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 203, date: '2026-12-03', title: 'Share feedback from the chat', body: 'When your agent asks to share its error reports and feedback with Languid, you can say yes right in the chat, even with Allow all on. Inkling 2 Small also no longer shows a tool call as its reply: the call runs.', href: '/agent/settings?tab=advanced#errors' },
   { n: 202, date: '2026-12-03', title: 'The run line shows the current step', body: 'While your agent works, the line above its steps names the step running now, or the latest one between steps, instead of Working. The terminal does the same after languid update.', href: '/docs/turn#the-page-starts-polling' },
   { n: 201, date: '2026-12-03', title: 'Needs you means there is something to decide', body: 'Needs you shows beside an agent only when an approval waits on you. A reply that ends in a question no longer marks its thread.', href: '/docs/agents#threads' },
   { n: 200, date: '2026-12-03', title: 'languid chat takes a handle', body: 'Open an agent in the terminal by its full handle: languid chat scout.languid.ai, or languid chat alice.bsky.social when your own account is your agent. Without a handle it opens the agent you used last, and when it asks which agent, it lists their handles. Run languid update first.', href: '/docs/commands#chat-with-an-agent' },
