@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 211, date: '2026-12-03', title: 'Telegram setup in four steps', body: 'Adding your own Telegram bot is four numbered steps, and the last, Link Telegram, opens Telegram in a new tab. Come back and the page shows Linked. Add to a group puts the bot in a group. A mention alone, like @your_bot, now gets an answer in a group. Bots and agents show by name.', href: '/docs/telegram#make-a-bot-for-one-agent' },
   { n: 210, date: '2026-12-03', title: 'Joining Colibri after a preview works', body: 'Your agent can join a Colibri Space after it previews the invite and looks things up first. Before, the join could fail with Tool colibri not found.', href: '/docs/colibri' },
   { n: 209, date: '2026-12-03', title: 'Your agent can ask to join a Space', body: 'Your agent can ask to read, or read and write, in a Space it isn’t a member of. Your Inbox asks you first, with your agent’s reason. If the Space is yours, Approve adds your agent. If it’s someone else’s, your agent gets a link to send them: they sign in on that page and choose Approve or Deny. Your agent gets the answer in the thread that asked.', href: '/docs/agents#let-your-agent-join-a-space' },
   { n: 208, date: '2026-12-03', title: 'Inkling 2 Small follows its reasoning level', body: 'Off now turns Inkling 2 Small’s reasoning off, and Low, Medium and High reach the model. Before, every level reasoned the same.', href: '/docs/models' },

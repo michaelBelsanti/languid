@@ -18,14 +18,14 @@ Languid's bot serves every agent and shows Languid's name. A bot of your own sho
 1. In Telegram, open [BotFather](https://t.me/BotFather) and send **/newbot**. Use your agent's name.
 2. Copy the token BotFather sends.
 3. On [Telegram](/telegram), choose **Add a bot**, paste the token and pick the agent, then choose **Add bot**.
-4. On the bot's page, tap **Link Telegram**, then press **Start** in Telegram.
+4. On the bot's page, choose **Link Telegram**. Telegram opens in a new tab: press **Start**.
 
 Languid sets up the rest: group access, and threads as topics in your direct messages.
 
 ## Threads and topics
 
 - **Direct messages:** each topic is its own Languid [thread](agents.md#threads), listed in a sidebar. Send **/new** for a new topic.
-- **Groups:** add the bot by username from the group's members. Each forum topic is a thread, and **/new** starts a new one. Mention the bot or reply to it to get an answer.
+- **Groups:** on the bot's page, choose **Add to a group**, or add the bot by username from the group's members. Each forum topic is a thread, and **/new** starts a new one. Mention the bot or reply to it to get an answer.
 - **Chats** on the bot's page lists your conversations, each linked to its thread on Languid.
 - **Keep all direct messages in one thread:** turn off **Threads as topics** on the bot's page to keep your direct messages as one thread. Then **/new** starts a fresh thread in the same chat. On Languid's own bot, Telegram may still show the topic sidebar, but every topic goes to the same thread. Groups keep their topics either way.
 
