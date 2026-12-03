@@ -1652,14 +1652,10 @@ export function createService(opts: ServeOptions) {
   const scopesIn = (change: ScopeChange) => change.requests.filter((r) => r.kind === 'oauth-scope').map((r) => r.scope)
 
   /**
-   * The owner said yes to a scope change for an agent on their account: declare its scopes in the client metadata and keep
-   * them for the account's next sign-in. Returns the Settings link where the owner signs in again, and when that works
-   * (hosts cache the metadata, so a scope declared just now waits a few minutes).
+   * Declare scopes in the client metadata (those it doesn't list yet) and keep them for the account's next sign-in.
+   * Returns when the latest of them was first declared (ms), or 0 when none needed declaring.
    */
-  function allowScopeChange(agent: string, change: ScopeChange): { link: string; readyAt?: string } {
-    const entry = reads.requireAgent(agent)
-    if (!entry.self) throw invalid(`${entry.agent.handle} signs in with its own password and has every permission`)
-    const scopes = scopesIn(change)
+  function keepScopes(did: string, scopes: string[]): number {
     const at = new Date().toISOString()
     let latest = 0
     updateState(readState(), (st) => {
@@ -1671,8 +1667,21 @@ export function createService(opts: ServeOptions) {
         latest = Math.max(latest, Date.parse(declared[x]))
       }
       const allowed = (o.allowed ??= {})
-      allowed[entry.agent.did] = [...new Set([...(allowed[entry.agent.did] ?? []), ...scopes])]
+      allowed[did] = [...new Set([...(allowed[did] ?? []), ...scopes])]
     })
+    return latest
+  }
+
+  /**
+   * The owner said yes to a scope change for an agent on their account: declare its scopes in the client metadata and keep
+   * them for the account's next sign-in. Returns the Settings link where the owner signs in again, and when that works
+   * (hosts cache the metadata, so a scope declared just now waits a few minutes).
+   */
+  function allowScopeChange(agent: string, change: ScopeChange): { link: string; readyAt?: string } {
+    const entry = reads.requireAgent(agent)
+    if (!entry.self) throw invalid(`${entry.agent.handle} signs in with its own password and has every permission`)
+    const scopes = scopesIn(change)
+    const latest = keepScopes(entry.agent.did, scopes)
     log(`${agent}: owner allowed ${scopes.join(' ')} (${change.reason})`)
     const readyAt = latest && latest + METADATA_CACHE_MS > Date.now() ? new Date(latest + METADATA_CACHE_MS).toISOString() : undefined
     const origin = 'origin' in where ? where.origin : (opts.url ?? '')
@@ -8175,10 +8184,7 @@ export function createService(opts: ServeOptions) {
           const declared = reads.view().oauthScopes?.declared ?? {}
           const waitUntil = Math.max(0, ...picked.map((x) => (declared[x] ? Date.parse(declared[x]) + METADATA_CACHE_MS : 0)))
           if (waitUntil > Date.now()) return back({ text: `Ready in ${Math.ceil((waitUntil - Date.now()) / 60_000)} minutes: your account’s server is still catching up on what Languid may ask for.`, error: true }, 'access')
-          updateState(readState(), (st) => {
-            const a = ((st.oauthScopes ??= {}).allowed ??= {})
-            a[did] = [...new Set([...(a[did] ?? []), ...picked])]
-          })
+          keepScopes(did, picked)
           log(`${who.handle} allowed ${picked.join(' ')} for ${name}; signing in again as ${h.entry.agent.handle}`)
           try {
             const page = h.entry.linked

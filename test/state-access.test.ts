@@ -32,7 +32,7 @@ test('stateReader: accessors read the state peek returns, without copying it', (
 // readState() decrypts and deep-copies the whole state file on every call; it is for read-modify-write
 // paths only. Code that only reads uses the accessors in src/state-access.ts. Lower the ceiling when you
 // move a call off readState(); raise it only for a path that writes what it read back.
-const READ_STATE_CEILING = 82 // +1: a fix's two test runs (fixAgent; evalAgent takes State); +1: the examiner's baseline run (evalAgent takes State, as the Standards page's runs do); +1: password reset's write (issue, use and clear a reset link); +1: makeLinkedAgent writes the new agent entry (createLinkedAgent); +1: syncHook writes a routine's link; +1: meterRunEnd writes a finished run to the runtime meter
+const READ_STATE_CEILING = 83 // +1: keepScopes writes an owner's approved OAuth scopes (scope changes); +1: a fix's two test runs (fixAgent; evalAgent takes State); +1: the examiner's baseline run (evalAgent takes State, as the Standards page's runs do); +1: password reset's write (issue, use and clear a reset link); +1: makeLinkedAgent writes the new agent entry (createLinkedAgent); +1: syncHook writes a routine's link; +1: meterRunEnd writes a finished run to the runtime meter
 
 test(`readState() is for writes: at most ${READ_STATE_CEILING} calls in src`, () => {
   const src = path.join(import.meta.dirname, '..', 'src')
