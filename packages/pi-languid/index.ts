@@ -384,9 +384,10 @@ export default function languid(pi: ExtensionAPI) {
     })
   }
 
-  // The package ships languid-dark and languid-light (package.json "pi.themes"). A languid session
-  // wears them unless the owner chose a theme. Passing the Theme object, not its name, keeps it to
-  // this session: pi saves a theme chosen by name to the owner's settings.
+  // The package ships languid-dark and languid-light (package.json "pi.themes"), in the website
+  // palette: paper, ink, and lilac. A languid session wears them unless the owner chose a theme.
+  // Passing the Theme object, not its name, keeps it to this session: pi saves a theme chosen by
+  // name to the owner's settings.
   function applyLanguidTheme(ctx: ExtensionContext) {
     if (ctx.mode !== 'tui' || themeChosen(ctx.cwd)) return
     const theme = ctx.ui.getTheme(ctx.ui.theme.appearance === 'light' ? 'languid-light' : 'languid-dark')
