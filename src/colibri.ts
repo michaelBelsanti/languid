@@ -126,6 +126,9 @@ export interface ColibriOptions {
 /** An invite link in text: what lets an agent with no Colibri Space yet see the Colibri tools. */
 export const COLIBRI_INVITE = /colibri\.social\/invite\//i
 
+/** How many of a thread's latest messages are searched for an invite link before the Colibri tools are offered. */
+export const COLIBRI_INVITE_WINDOW = 40
+
 /**
  * Whether an agent is offered the Colibri tools in a thread: it's in a Colibri Space (the pointer
  * set on join, `AgentEntry.colibri`), or one of the thread's last few messages has an invite link,

@@ -44,7 +44,7 @@ import type { AgentEntry, State } from './state.ts'
 import { AgentStore, type SessionOptions, type StoreHooks } from './store.ts'
 import { strictModels } from './strict-tools.ts'
 import { visible } from './policy.ts'
-import { colibriInviteNote, offerColibri } from './colibri.ts'
+import { COLIBRI_INVITE_WINDOW, colibriInviteNote, offerColibri } from './colibri.ts'
 import { CALL_INTENTION_GUIDANCE, COLIBRI_TOOLS, GROUP_TOOLS, MAINTAINER_TOOLS, METHOD_TOOLS, takesLock, threadToolSpecs, TOOL_SPECS, withIntention } from './tools.ts'
 
 export type HarnessHooks = StoreHooks & {
@@ -260,7 +260,9 @@ export class Harness extends AgentStore {
     // Group tools while the agent is in a group.
     if (!this.groups?.joined(this.entry.agent.did)) specs = specs.filter((s) => !GROUP_TOOLS.has(s.name))
     // Colibri tools only for an agent in a Colibri Space, or a thread with an invite link in it.
-    if (!offerColibri(!!this.entry.colibri, thread === undefined ? [] : this.recentText(thread))) specs = specs.filter((s) => !COLIBRI_TOOLS.has(s.name))
+    // The window is wide: a preview, a docs fetch and a reply can come between the link and the join,
+    // and the join failed with "Tool colibri not found" when only the last 4 messages counted (2026-12-03).
+    if (!offerColibri(!!this.entry.colibri, thread === undefined ? [] : this.recentText(thread, COLIBRI_INVITE_WINDOW))) specs = specs.filter((s) => !COLIBRI_TOOLS.has(s.name))
     // Helpers get fewer tools (docs/agents.md).
     const excluded = thread === undefined ? undefined : this.excludedTools(thread)
     if (excluded) specs = specs.filter((s) => !excluded.has(s.name))

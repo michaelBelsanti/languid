@@ -4,7 +4,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { hardRule } from '../src/auto-approve.ts'
 import { channelRef, COLIBRI, colibriInviteNote, mentionFacets, offerColibri, parseInvite, runColibri, type AppViewCall } from '../src/colibri.ts'
-import { needsApproval } from '../src/store.ts'
+import { AgentStore, needsApproval } from '../src/store.ts'
+import { Harness } from '../src/harness.ts'
 import type { AgentSession } from '../src/atproto/xrpc.ts'
 
 interface SpaceWrite { space: string; repo: string; collection: string; record: { text: string } | undefined }
@@ -164,4 +165,21 @@ test('an invite link in the newest message adds a notice pointing at the tools',
 test('an agent without the Colibri tools is told how it gets them', async () => {
   const { COLIBRI_HINT } = await import('../src/colibri.ts')
   assert.match(COLIBRI_HINT, /colibri\.social\/invite\//)
+})
+
+test('an invite link several steps back still offers the tools, so the join after a preview works', (t) => {
+  // Void, 2026-12-03: the link, then a preview call, a docs fetch, a feedback call and replies; the
+  // join came back "Tool colibri not found" because only the last 4 messages were searched.
+  const link = `https://colibri.social/invite/${COMMUNITY}/abcd1234`
+  const texts = [`join ${link}`, 'preview', 'result', 'docs', 'result', 'feedback', 'result', 'reply', 'yes, join it']
+  const messages = texts.map((text, i) => ({ rkey: `m${i}`, value: { thread: 'th', role: i % 2 ? 'assistant' : 'user', parts: [{ type: 'text', text }] } }))
+  const h = Object.assign(Object.create(Harness.prototype), {
+    entry: { name: 'void' }, messenger: { reach: () => ({ bot: false, discordThread: false }) }, messages,
+  }) as Harness
+  t.mock.method(AgentStore.prototype, 'liveMessages', () => messages)
+  const names = h.agentTools('th').map((x) => x.name)
+  assert.ok(names.includes('colibri') && names.includes('colibri_send'), names.join(', '))
+  // With no link anywhere in the thread, still none.
+  t.mock.method(AgentStore.prototype, 'liveMessages', () => messages.slice(1))
+  assert.ok(!h.agentTools('th').some((x) => x.name === 'colibri' || x.name === 'colibri_send'))
 })
