@@ -314,7 +314,7 @@ test('mobile app shell uses a single-row bar and slide-over drawer across Home a
       return {
         docWidth: document.documentElement.scrollWidth,
         topHeight: top.height,
-        homeCount: document.querySelector('.app-nav a[href="/"] .state.count')?.textContent?.trim(),
+        homeCount: document.querySelector('.app-nav a[href="/inbox"] .state.count')?.textContent?.trim(),
         boxFits: box.left >= 0 && box.right <= innerWidth,
         greetingSize: parseFloat(getComputedStyle(h1).fontSize),
         greetingTop: h1.getBoundingClientRect().top,
@@ -325,7 +325,7 @@ test('mobile app shell uses a single-row bar and slide-over drawer across Home a
     assert.ok(homeState.docWidth <= width, `Home overflowed at ${width}px: ${homeState.docWidth}`)
     assert.ok(homeState.topHeight <= 60, `Home top bar wrapped to ${homeState.topHeight}px at ${width}px`)
     assert.equal(homeState.inboxShown, true, 'the top bar shows the waiting pill on Home too')
-    assert.equal(homeState.homeCount, '2', "the sidebar's Home row carries the count")
+    assert.equal(homeState.homeCount, '2', "the sidebar's Inbox row carries the count")
     assert.equal(homeState.boxFits, true, 'the box fits the screen')
     assert.ok(homeState.greetingSize <= 34, `the greeting is at most 34px on a phone: ${homeState.greetingSize}`)
     assert.ok(homeState.greetingTop < 200, 'on a phone the greeting starts near the top')

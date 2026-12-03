@@ -1141,7 +1141,7 @@ const STYLE = [
     '.app-nav .who .menu{max-height:min(24rem,60dvh)}' +
     '.nav-toggle{display:inline-grid;place-items:center;position:relative;flex:none;width:2.5rem;height:2.5rem;margin:0;padding:0;border:0;border-radius:var(--r-pill);background:transparent;color:var(--fg);cursor:pointer}' +
     '.nav-toggle:hover{background:var(--tint2);color:var(--fg)}.nav-toggle svg{width:20px;height:20px}' +
-    'body.wide:has(.app-nav a[href="/"] .state.count) .thread-bar .nav-toggle::after{content:"";position:absolute;top:6px;right:5px;width:6px;height:6px;border-radius:50%;background:var(--fg);box-shadow:0 0 0 2px var(--bg)}' +
+    'body.wide:has(.app-nav a[href="/inbox"] .state.count) .thread-bar .nav-toggle::after{content:"";position:absolute;top:6px;right:5px;width:6px;height:6px;border-radius:50%;background:var(--fg);box-shadow:0 0 0 2px var(--bg)}' +
     '.app-top .m-inbox{display:inline-flex;align-items:center;gap:.25rem;flex:none;margin-left:auto;height:2rem;padding:0 .65rem;border:1px solid var(--fg);border-radius:var(--r-pill);font-size:var(--t-xs);font-weight:var(--w-medium);color:var(--fg);text-decoration:none;white-space:nowrap}' +
     '.app-top .m-inbox:hover{background:var(--tint2)}.app-top .m-inbox svg{width:15px;height:15px;flex:none}' +
     '.app-top{position:sticky;top:0;z-index:20;height:auto;min-height:calc(3.25rem + env(safe-area-inset-top));display:flex;align-items:center;justify-content:flex-start;gap:var(--s-2);' +
@@ -1277,7 +1277,7 @@ export const NAV_JS = String.raw`(() => {
     if (open) document.querySelector('.app-nav .nav-close')?.focus()
   }
   const syncInbox = () => {
-    const count = document.querySelector('.app-nav a[href="/"] .state.count')
+    const count = document.querySelector('.app-nav a[href="/inbox"] .state.count')
     const onInbox = location.pathname === '/inbox'
     for (const b of toggles()) b.classList.toggle('has-needs', !!count)
     for (const link of document.querySelectorAll('.m-inbox')) {
@@ -1723,6 +1723,7 @@ export const COPY_INNER =
 const NAV_HOME = ICON_NAV('<path d="M4.5 10.5 12 4.5l7.5 6V19a.5.5 0 0 1-.5.5h-4.5v-5h-5v5H5a.5.5 0 0 1-.5-.5z"/>')
 const NAV_CHAT = ICON_NAV('<path d="M5 6.5c0-1.1.9-2 2-2h10a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H10l-4 3.5v-3.5H7a2 2 0 0 1-2-2z"/>')
 const NAV_COMPUTER = ICON_NAV('<rect x="4.5" y="5.5" width="15" height="10" rx="1.5"/><path d="M2.5 19h19"/>')
+const NAV_INBOX = ICON_NAV('<path d="M4.5 13.5 7 5.5h10l2.5 8V18a.5.5 0 0 1-.5.5H5a.5.5 0 0 1-.5-.5z"/><path d="M4.5 13.5H9l1 2h4l1-2h4.5"/>')
 const NAV_BELL = ICON_NAV('<path d="M6.5 16v-5a5.5 5.5 0 0 1 11 0v5l1.5 2h-14z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>')
 const NAV_DISCORD = ICON_NAV('<path d="M6 8.5c3.8-2 8.2-2 12 0l1.2 8c-1.6 1.2-3.3 1.9-5.1 2.2l-.8-1.6c-.8.1-1.8.1-2.6 0l-.8 1.6c-1.8-.3-3.5-1-5.1-2.2z"/><circle cx="9.6" cy="13" r=".9" fill="currentColor" stroke="none"/><circle cx="14.4" cy="13" r=".9" fill="currentColor" stroke="none"/>')
 const NAV_KEY = ICON_NAV('<circle cx="8.5" cy="15.5" r="3.5"/><path d="M11 13l7.5-7.5M15.5 8.5 17.5 10.5"/>')
@@ -1987,8 +1988,9 @@ export function appNav(v: { handle: string; agents: { name: string; displayName?
   return (
     `<label for="nav-open" class="nav-close" role="button" tabindex="0" aria-label="Close menu">${NAV_CLOSE}</label>` +
     agent +
-    // Home lists what needs their decision (the Inbox has the full list), so its row carries that count.
-    item('/', NAV_HOME, 'Home', true).replace('"/">', v.path === '/inbox' ? '"/" aria-current="page">' : '"/">').replace('</a>', waiting ? `<span class="state count" title="${waiting} waiting on you">${ICON_NEEDS_YOU}${waiting}</span></a>` : '</a>') +
+    item('/', NAV_HOME, 'Home', true) +
+    // The Inbox has everything waiting on their decision (approvals, questions, instruction fixes), so its row carries that count (Cameron, 2026-12-03).
+    item('/inbox', NAV_INBOX, 'Inbox', true).replace('</a>', waiting ? `<span class="state count" title="${waiting} waiting on you">${ICON_NEEDS_YOU}${waiting}</span></a>` : '</a>') +
     machines +
     // The groups the agent is in: each opens its threads there, with how many wait on someone.
     (v.groups ?? []).map((g) => `<a class="item" href="${esc(g.href)}"${current(g.href)}>${ICON_GROUP}${esc(g.label)}${g.waiting ? `<span class="state count" title="${g.waiting} waiting on someone">${ICON_NEEDS_YOU}${g.waiting}</span>` : ''}</a>`).join('') +
@@ -2210,7 +2212,7 @@ export function page(
         `<div class="app-body"><header class="app-top${dup ? ' titled' : ''}"><label for="nav-open" class="nav-toggle" role="button" tabindex="0" aria-label="Menu" aria-expanded="false">${NAV_MENU}</label>` +
         `<a class="mark app-mark" href="/">${LOGO}<b>Languid</b></a>` +
         `<b class="app-crumb${isHome ? ' is-home' : ''}">${esc(isHome ? 'Home' : crumb)}</b>` +
-        `<a class="m-inbox" href="/" hidden aria-label="Waiting on you"></a>${opts.nav ? `<nav>${opts.nav}</nav>` : ''}</header>` +
+        `<a class="m-inbox" href="/inbox" hidden aria-label="Waiting on you"></a>${opts.nav ? `<nav>${opts.nav}</nav>` : ''}</header>` +
         // An account Settings page sits in the Settings shell: its sub-nav (the server fills SETTINGS_NAV in) and the section.
         `<main>${opts.settings ? `<div class="settings-shell">${SETTINGS_NAV}<div class="set-pane">${main}</div></div>` : main}</main></div><script src="${FORMS_JS_HREF}" defer></script></html>`,
     }

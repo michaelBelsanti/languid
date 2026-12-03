@@ -259,16 +259,17 @@ test('the sidebar is the agent card, Home, Machines, New thread and threads, wit
   const nav = appNav({ handle: 'me.test', agents, path: '/agents/scout', creditUsd: 4.5, admin: true, news: true, nest, inbox: 2, notices: 3, machines: 2 })
   // The agent card first, then the agent's own rows: Home (decisions counted), Machines (on counted), New thread, Threads.
   assert.ok(nav.indexOf('class="agent-row agent-card"') < nav.indexOf('href="/"'))
-  assert.match(nav, /<\/details><\/div><a class="item" href="\/"><svg[^]*?Home<span class="state count" title="2 waiting on you">[^]*?2<\/span><\/a><a class="item" href="\/agents\/scout\/routines"><svg[^]*?Routines<span class="n" title="2 on">2<\/span><\/a><div class="nest" id="nav-nest"><a class="item new" href="\/agents\/scout\?new">[^<]*<svg[^]*?New thread<\/a><a class="item find" href="\/agents\/scout\?find" data-find data-base="\/agents\/scout" aria-haspopup="dialog"><svg[^]*?Search threads<kbd>⌘K<\/kbd><\/a><\/div><h2>Threads<\/h2><div class="nest"><ul class="threads">/)
-  assert.doesNotMatch(nav, /href="\/inbox"/)
+  assert.match(nav, /<\/details><\/div><a class="item" href="\/"><svg[^]*?Home<\/a><a class="item" href="\/inbox"><svg[^]*?Inbox<span class="state count" title="2 waiting on you">[^]*?2<\/span><\/a><a class="item" href="\/agents\/scout\/routines"><svg[^]*?Routines<span class="n" title="2 on">2<\/span><\/a><div class="nest" id="nav-nest"><a class="item new" href="\/agents\/scout\?new">[^<]*<svg[^]*?New thread<\/a><a class="item find" href="\/agents\/scout\?find" data-find data-base="\/agents\/scout" aria-haspopup="dialog"><svg[^]*?Search threads<kbd>⌘K<\/kbd><\/a><\/div><h2>Threads<\/h2><div class="nest"><ul class="threads">/)
   // Machines is marked on every Machines page; the agent's name isn't, there.
   for (const path of ['/agents/scout/routines', '/agents/scout/routines/abc']) {
     const m = appNav({ handle: 'me.test', agents, path })
     assert.match(m, /<a class="item" href="\/agents\/scout\/routines" aria-current="page">/)
     assert.doesNotMatch(m, /agent-name[^>]*aria-current/)
   }
-  // On the Inbox, Home is the row marked.
-  assert.match(appNav({ handle: 'me.test', agents, path: '/inbox' }), /<a class="item" href="\/" aria-current="page">/)
+  // The Inbox has its own row, right under Home, marked on /inbox (Home isn't).
+  const onInbox = appNav({ handle: 'me.test', agents, path: '/inbox' })
+  assert.match(onInbox, /<a class="item" href="\/inbox" aria-current="page">/)
+  assert.doesNotMatch(onInbox, /<a class="item" href="\/" aria-current/)
   const foot = nav.slice(nav.indexOf('<div class="nav-foot">'))
   assert.ok(nav.indexOf('class="nav-foot"') > nav.indexOf('<ul class="threads">'))
   // Notifications (unread counted), Send feedback from this page, Settings with What's new's dot, then the avatar row with the credit, whose menu is only accounts and Sign out.
