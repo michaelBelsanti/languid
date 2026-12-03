@@ -10,7 +10,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { skipWithoutStack } from './stack.ts'
-import { addMember, parseRequestPath, requestKey, requestPath, spaceAccessArgs, SPACE_MEMBERS_SCOPE } from '../src/space-access.ts'
+import { addMember, COLIBRI_MOD_SCOPE, parseRequestPath, requestKey, requestPath, spaceAccessArgs, spaceHostOf, SPACE_MEMBERS_SCOPE } from '../src/space-access.ts'
+import { XrpcError } from '../src/atproto/xrpc.ts'
 import { describeRequest, onlySpaces, requestsOf, scopeChangeView } from '../src/scope-change.ts'
 import { checkScopeChange } from '../src/scope-check.ts'
 
@@ -62,6 +63,23 @@ test('joining a Space is one kind of scope change, with its own question', async
   assert.deepEqual(v, { lines: ['Read and write in club (app.example.chat)'], scopes: [space], reason: 'Keep notes.', spaces: true })
 })
 
+test('Colibri and group Spaces join through their own hosts, and say so', async () => {
+  const did = 'did:plc:abc'
+  const chan = `at:space/${did}/social.colibri.beta.channel.text/3kabc`
+  assert.equal(spaceHostOf(chan), 'colibri')
+  assert.equal(spaceHostOf(`at:space/${did}/org.atgrp.members/self`), 'group')
+  assert.equal(spaceHostOf(`at:space/${did}/app.example.chat/club`), 'members')
+  assert.equal(describeRequest({ kind: 'space', space: chan, access: 'read' }), 'Join a Colibri Space')
+  assert.equal(describeRequest({ kind: 'space', space: `at:space/${did}/org.atgrp.members/self`, access: 'read' }), 'Join an Atmosphere group')
+  // An invite link or code: only the code is kept, and it must be for the same community.
+  const ok = await checkScopeChange({ requests: [{ kind: 'space', space: chan, invite: `https://colibri.social/invite/${did}/abcd1234` }], reason: 'x' }, async () => true)
+  assert.deepEqual(ok.requests, [{ kind: 'space', space: chan, access: 'read', invite: 'abcd1234' }])
+  await assert.rejects(checkScopeChange({ requests: [{ kind: 'space', space: chan, invite: 'https://colibri.social/invite/did:plc:other/abcd1234' }], reason: 'x' }, async () => true), /another Colibri Space/)
+  await assert.rejects(checkScopeChange({ requests: [{ kind: 'space', space: `at:space/${did}/app.example.chat/club`, invite: 'abcd1234' }], reason: 'x' }, async () => true), /only for a Colibri Space/)
+  // A moderator's sign-in asks for those two Colibri calls, as declared.
+  assert.match(COLIBRI_MOD_SCOPE, /^rpc\?lxm=social\.colibri\.beta\.community\.approveApplication&lxm=social\.colibri\.beta\.community\.dismissApplication&aud=did:web:api\.colibri\.social%23colibri_appview$/)
+})
+
 test("a Space's owner approves or denies on the request page, signing in there", { skip: skipWithoutStack(up) }, async (t) => {
   process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-space-access-'))
   const { loadState } = await import('../src/state.ts')
@@ -105,11 +123,25 @@ test("a Space's owner approves or denies on the request page, signing in there",
       const s = await Session.login(pds, a.did, a.password)
       return (nsid: string, o?: Parameters<typeof s.call>[1]) => s.call(nsid, o)
     },
+    agent: async (did: string) => {
+      const a = accounts.find((x) => x.did === did)
+      assert.ok(a, `no session for ${did}`)
+      return Session.login(pds, a.did, a.password)
+    },
     forget: async (did: string) => void forgotten.push(did),
   }
   const port = await freePort()
   const url = `http://127.0.0.1:${port}`
-  const svc = createService({ host: '127.0.0.1', port, token: crypto.randomBytes(16).toString('hex'), url, oauth, telemetry: false, wakeups: false, discord: false, telegram: false })
+  // Colibri, standing in: a join with an invite admits; one without files an application; only Carol moderates.
+  const colibriCalls: { as: string; nsid: string; body?: unknown }[] = []
+  const colibriCall = async (who: { did: string }, nsid: string, o: { body?: unknown }) => {
+    colibriCalls.push({ as: who.did, nsid, body: o.body })
+    const b = (o.body ?? {}) as { invitation?: string }
+    if (nsid === 'social.colibri.beta.community.join') return { status: b.invitation ? 'joined' : 'pending' }
+    if (who.did !== carolAccount.did) throw new XrpcError(nsid, 403, 'Forbidden', 'lacks approval.manage')
+    return nsid.endsWith('approveApplication') ? { member: {} } : {}
+  }
+  const svc = createService({ host: '127.0.0.1', port, token: crypto.randomBytes(16).toString('hex'), url, oauth, telemetry: false, wakeups: false, discord: false, telegram: false, colibriCall })
   await svc.listen()
   t.after(async () => {
     await svc.close()
@@ -221,4 +253,62 @@ test("a Space's owner approves or denies on the request page, signing in there",
   assert.ok(waiting)
   assert.equal(await mine.get(NSID.spaceAccessDecision, waiting.rkey), null)
   assert.equal((await fetch(`${url}${requestPath(entry.agent.did, waiting.rkey)}`)).status, 200)
+
+  // A Colibri Space: the owner's yes sends the agent's join to Colibri. With an invite it joins at once.
+  const community = `did:plc:colibri${sfx}`
+  const chan = `at:space/${community}/social.colibri.beta.channel.text/3k${sfx}`
+  const allowIt = async (input: unknown) => {
+    const r = await svc.raiseScopeChange(entry.name, state.owner!.did, input)
+    const res = await fetch(`${url}/inbox`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded', origin: url, cookie }, body: new URLSearchParams({ request: r, agent: entry.name, action: 'allow' }) })
+    assert.equal(res.status, 303, await res.clone().text())
+  }
+  const requestFor = async (n: number) => {
+    for (let i = 0; i < 50; i++) {
+      const all = (await mine.list(NSID.spaceAccessRequest)).filter((r) => r.value.space === chan)
+      if (all.length >= n) return all
+      await new Promise((r) => setTimeout(r, 100))
+    }
+    throw new Error('no request')
+  }
+  await allowIt({ requests: [{ kind: 'space', space: chan, invite: 'abcd1234' }], reason: 'Join the club chat.' })
+  const [first] = await requestFor(1)
+  for (let i = 0; i < 50 && !(await mine.get(NSID.spaceAccessDecision, first.rkey)); i++) await new Promise((r) => setTimeout(r, 100))
+  assert.equal((await mine.get(NSID.spaceAccessDecision, first.rkey))?.value.by, community)
+  assert.deepEqual(colibriCalls.at(-1), { as: entry.agent.did, nsid: 'social.colibri.beta.community.join', body: { community, invitation: 'abcd1234' } })
+
+  // Without one, Colibri files an application; a moderator approves it on the request page.
+  await allowIt({ requests: [{ kind: 'space', space: chan }], reason: 'Join the club chat.' })
+  const pendingReq = (await requestFor(2)).find((r) => r.rkey !== first.rkey)!
+  for (let i = 0; i < 50 && colibriCalls.length < 2; i++) await new Promise((r) => setTimeout(r, 100))
+  assert.deepEqual(colibriCalls.at(-1), { as: entry.agent.did, nsid: 'social.colibri.beta.community.join', body: { community } })
+  assert.equal(await mine.get(NSID.spaceAccessDecision, pendingReq.rkey), null)
+  const colibriPage = await (await fetch(`${url}${requestPath(entry.agent.did, pendingReq.rkey)}`)).text()
+  assert.match(colibriPage, /Sign in as a moderator of this Space/)
+  assert.match(colibriPage, /Colibri ·/)
+  // Dave isn't a moderator: Colibri says no, and nothing is decided.
+  const notMod = await decide(pendingReq.rkey, daveAccount.handle, 'approve')
+  assert.equal(asked.get(notMod.st)?.scope, `atproto ${COLIBRI_MOD_SCOPE}`)
+  assert.equal(notMod.res.status, 403, notMod.html)
+  assert.match(notMod.html, /Only a moderator who approves new members can answer/)
+  assert.equal(await mine.get(NSID.spaceAccessDecision, pendingReq.rkey), null)
+  const mod = await decide(pendingReq.rkey, carolAccount.handle, 'approve')
+  assert.equal(mod.res.status, 200, mod.html)
+  assert.match(mod.html, /joined/)
+  assert.deepEqual(colibriCalls.at(-1), { as: carolAccount.did, nsid: 'social.colibri.beta.community.approveApplication', body: { community, subject: entry.agent.did } })
+  assert.equal((await mine.get(NSID.spaceAccessDecision, pendingReq.rkey))?.value.by, carolAccount.did)
+
+  // A group's Space: its admins answer in the group's app, so the page has no sign-in (groups are off here, so nothing is sent).
+  const groupKey = requestKey()
+  await mine.put(NSID.spaceAccessRequest, groupKey, { space: `at:space/did:plc:group${sfx}/org.atgrp.members/self`, access: 'read', reason: 'Help the group.', requester: entry.agent.did, createdAt: new Date().toISOString() })
+  const groupPage = await (await fetch(`${url}${requestPath(entry.agent.did, groupKey)}`)).text()
+  assert.match(groupPage, /answer in the group(’|'|&#39;)s own app/)
+  assert.doesNotMatch(groupPage, /name="decision"/)
+  await assert.rejects(svc.raiseScopeChange(entry.name, state.owner!.did, { requests: [{ kind: 'space', space: `at:space/did:plc:group${sfx}/org.atgrp.members/self` }], reason: 'x' }).then(async (r) => {
+    // Allowed: requestSpaceAccess refuses while groups are off, before writing anything.
+    const before = (await mine.list(NSID.spaceAccessRequest)).length
+    await fetch(`${url}/inbox`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded', origin: url, cookie }, body: new URLSearchParams({ request: r, agent: entry.name, action: 'allow' }) })
+    await new Promise((res) => setTimeout(res, 500))
+    assert.equal((await mine.list(NSID.spaceAccessRequest)).length, before)
+    throw new Error('checked')
+  }), /checked/)
 })

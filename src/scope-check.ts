@@ -7,7 +7,8 @@ import dns from 'node:dns/promises'
 import { normalizeAtprotoOauthScopeValue, SpacePermission } from '@atproto/oauth-scopes'
 import { guardedFetch, resolveRepo, xrpcUrl } from './atproto/identity.ts'
 import { requestsOf, type ScopeChange, type ScopeRequest } from './scope-change.ts'
-import { spaceRefOf } from './space-uri.ts'
+import { parseSpaceUri, spaceRefOf } from './space-uri.ts'
+import { parseInvite } from './colibri.ts'
 
 /** At most this many things in one request. */
 export const MAX_SCOPE_REQUESTS = 10
@@ -58,9 +59,20 @@ export async function checkScopeChange(input: unknown, published: (nsid: string)
     if (r.kind === 'space') {
       // The Space itself, in the current form, whatever URI inside it was given.
       const space = spaceRefOf(r.space, 'new')!
+      // A Colibri invite, as a link or a code: only its code is kept, and a link must name the same community.
+      let invite: string | undefined
+      if (r.invite !== undefined) {
+        const inv = parseInvite(r.invite.slice(0, 300))
+        if (!inv?.code) throw new Error('invite must be a Colibri invite link (https://colibri.social/invite/<community DID>/<code>) or its code')
+        if (!spaceRefOf(space)?.includes('/social.colibri.')) throw new Error('invite is only for a Colibri Space')
+        if (inv.community && inv.community !== parseSpaceUri(space)?.spaceDid) throw new Error("that invite is for another Colibri Space than the one in space")
+        invite = inv.code
+      }
       const same = requests.find((x) => x.kind === 'space' && x.space === space)
-      if (same && same.kind === 'space') same.access = same.access === 'write' || r.access === 'write' ? 'write' : 'read'
-      else requests.push({ kind: 'space', space, access: r.access })
+      if (same && same.kind === 'space') {
+        same.access = same.access === 'write' || r.access === 'write' ? 'write' : 'read'
+        if (invite) same.invite = invite
+      } else requests.push({ kind: 'space', space, access: r.access, ...(invite ? { invite } : {}) })
       continue
     }
     // A ScopeMissingError writes the audience's # as is; a scope string encodes it.

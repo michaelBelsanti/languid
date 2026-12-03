@@ -11,7 +11,7 @@ export const REQUEST_SCOPES = 'ai.languid.auth.requestScopes'
 export type ScopeRequest =
   | { kind: 'oauth-scope'; scope: string }
   /** Join a Space as a member (src/space-access.ts): any agent, not only one on its owner's account. */
-  | { kind: 'space'; space: string; access: 'read' | 'write' }
+  | { kind: 'space'; space: string; access: 'read' | 'write'; invite?: string }
 
 /** Whether every request joins a Space: such a change needs no new sign-in for the agent's account. */
 export const onlySpaces = (rs: readonly ScopeRequest[]) => rs.length > 0 && rs.every((r) => r.kind === 'space')
@@ -22,8 +22,16 @@ function spaceName(uri: string): string {
   return m ? `${m[3]} (${m[2]})` : uri
 }
 
+/** A Space request in words, by who keeps its members (as space-access.ts spaceHostOf): Colibri and groups admit members, not readers or writers. */
+function describeSpace(r: { space: string; access: 'read' | 'write' }): string {
+  const type = /^(?:at:space\/|at:\/\/)did:[^/]+\/(?:space\/)?([^/]+)/.exec(r.space)?.[1] ?? ''
+  if (type.startsWith('social.colibri.')) return 'Join a Colibri Space'
+  if (type.startsWith('org.atgrp.') || type.startsWith('fyi.opensocial.')) return 'Join an Atmosphere group'
+  return `${r.access === 'write' ? 'Read and write in' : 'Read'} ${spaceName(r.space)}`
+}
+
 /** One request in words: describeScope for a scope, "Read and write in club-notes (app.example.chat)" for a Space. */
-export const describeRequest = (r: ScopeRequest) => (r.kind === 'space' ? `${r.access === 'write' ? 'Read and write in' : 'Read'} ${spaceName(r.space)}` : describeScope(r.scope))
+export const describeRequest = (r: ScopeRequest) => (r.kind === 'space' ? describeSpace(r) : describeScope(r.scope))
 
 /** A request as it is: the scope, or the Space's URI. */
 export const requestText = (r: ScopeRequest) => (r.kind === 'space' ? r.space : r.scope)
@@ -94,9 +102,9 @@ export function describeScope(scope: string): string {
 export function requestsOf(a: { requests?: unknown; scopes?: unknown } | undefined): ScopeRequest[] {
   const out: ScopeRequest[] = []
   if (Array.isArray(a?.requests)) {
-    for (const r of a.requests as { kind?: unknown; scope?: unknown; space?: unknown; access?: unknown }[]) {
+    for (const r of a.requests as { kind?: unknown; scope?: unknown; space?: unknown; access?: unknown; invite?: unknown }[]) {
       if (r?.kind === 'oauth-scope' && typeof r.scope === 'string') out.push({ kind: 'oauth-scope', scope: r.scope })
-      else if (r?.kind === 'space' && typeof r.space === 'string') out.push({ kind: 'space', space: r.space, access: r.access === 'write' ? 'write' : 'read' })
+      else if (r?.kind === 'space' && typeof r.space === 'string') out.push({ kind: 'space', space: r.space, access: r.access === 'write' ? 'write' : 'read', ...(typeof r.invite === 'string' ? { invite: r.invite } : {}) })
     }
   }
   if (Array.isArray(a?.scopes)) for (const s of a.scopes) if (typeof s === 'string') out.push({ kind: 'oauth-scope', scope: s })

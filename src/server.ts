@@ -31,7 +31,7 @@ import { accountOnPds, adoptOpsAgent, agentSession, checkHandle, createAccount, 
 import { casePage, evalsPage, type EvalRunRow } from './eval-page.ts'
 import type { ToolStreamEvent } from './tool-stream.ts'
 import type { Actor } from './atproto/space.ts'
-import { Session, XrpcError, type PdsCall } from './atproto/xrpc.ts'
+import { Session, XrpcError, type AgentSession, type PdsCall } from './atproto/xrpc.ts'
 import { canonicalModelId, canonicalModelIds, canonicalModelRef, createModels, flatRate, INKLING, UPSTREAM_INKLING } from './models.ts'
 import { CHECK_TRIALS, checkCostUsd, checkOutcome, standardsCheckPage, type CheckChange } from './standards-check.ts'
 import { CHANGE_CARD_TOOLS, changeCard } from './change-card.ts'
@@ -183,7 +183,8 @@ import { billingRoutes } from './routes/billing.ts'
 import { discordRoutes } from './routes/discord.ts'
 import { telegramRoutes } from './routes/telegram.ts'
 import { isSpaceUri, parseSpaceUri } from './space-uri.ts'
-import { accessWords, addMember, lacksManage, parseRequestPath, requestKey, requestPath, spaceWords, type AccessDecision, type AccessRequest, type SpaceAccessArgs, type SpaceAccessOutcome } from './space-access.ts'
+import { accessWords, addMember, COLIBRI_MOD_SCOPE, lacksManage, parseRequestPath, requestKey, requestPath, spaceHostOf, spaceWords, type AccessDecision, type AccessRequest, type SpaceAccessArgs, type SpaceAccessOutcome } from './space-access.ts'
+import { appViewCall, COLIBRI, type AppViewCall, type ColibriAgent } from './colibri.ts'
 import { AgentTelemetry, clientReport, errorReport, feedbackRecord, languidVersion, replyRecord, scrub, setTelemetryRecipient, TELEMETRY_RECIPIENT, TelemetryError, type ErrorReport, type FeedbackItem, type Source } from './telemetry.ts'
 import { isAdmin } from './admins.ts'
 import type { AgentActivity } from './signups.ts'
@@ -299,6 +300,8 @@ export const OPEN_SIGNIN_CREDIT_USD = (() => {
 export interface ServeOptions {
   host: string
   port: number
+  /** Calls to Colibri's AppView as an account (colibri.ts appViewCall); tests pass their own. */
+  colibriCall?: (who: ColibriAgent, nsid: string, o: Parameters<AppViewCall>[1]) => Promise<unknown>
   /** The installation's own token: it acts as the installation owner (state.owner). */
   token: string
   /** The address clients use. Sign-in needs it to be HTTPS on port 443, or loopback. */
@@ -2761,7 +2764,7 @@ export function createService(opts: ServeOptions) {
         for (const r of change.requests) {
           if (r.kind !== 'space') continue
           const thread = req.value.thread || undefined
-          void requestSpaceAccess(h, { space: r.space, access: r.access, reason: change.reason }, thread ? { thread } : {})
+          void requestSpaceAccess(h, { space: r.space, access: r.access, reason: change.reason, ...(r.invite ? { invite: r.invite } : {}) }, thread ? { thread } : {})
             .then((out) => tellRequester(h, { thread }, out.link ? `${out.note} Link: ${out.link}` : out.note))
             .catch((e: unknown) => log(`${h.entry.name}: asking to join ${r.space} failed: ${e instanceof Error ? e.message : String(e)}`))
         }
@@ -10599,10 +10602,14 @@ export function createService(opts: ServeOptions) {
     const authority = parseSpaceUri(space)!.spaceDid
     const words = spaceWords(space)
     if (authority === me) return { status: 'already', space, access, note: `${words} is your own Space: you can read and write there already.` }
+    const host = spaceHostOf(space)
+    if (host === 'group' && !groupsEnabled().on) throw new Error(`${(groupsEnabled() as { reason: string }).reason} Ask the group's admins to invite you instead.`)
     const rkey = requestKey()
     const value: AccessRequest = { space, access, reason, requester: me, ...(origin.thread ? { thread: origin.thread } : {}), createdAt: new Date().toISOString() }
     const { uri } = await withLock(h.entry.name, () => h.repo.put(NSID.spaceAccessRequest, rkey, { ...value }))
     log(`${h.entry.name}: asks to ${accessWords(access)} in ${space}`)
+    if (host === 'colibri') return joinColibri(h, rkey, uri, value, args.invite)
+    if (host === 'group') return joinGroup(h, rkey, uri, value)
     const owner = h.entry.owner
     const actor = await spaceAuthorityActor(authority, owner).catch(() => undefined)
     if (actor) {
@@ -10627,6 +10634,87 @@ export function createService(opts: ServeOptions) {
     }
   }
 
+  /** Colibri's AppView, as an account. */
+  const colibriAs = (who: ColibriAgent): AppViewCall => (nsid, o) => (opts.colibriCall ?? appViewCall)(who, nsid, o)
+
+  /**
+   * A Colibri Space: the agent asks Colibri to join its community (with an invite code if it has one). Colibri admits it,
+   * or files an application for the community's moderators, who approve it in Colibri or at the request's link.
+   */
+  async function joinColibri(h: Harness, rkey: string, uri: string, req: AccessRequest, invite?: string): Promise<SpaceAccessOutcome> {
+    const { space, access } = req
+    const community = parseSpaceUri(space)!.spaceDid
+    const call = colibriAs({ did: h.entry.agent.did, session: h.session, pds: reads.view().pds })
+    let status: string | undefined
+    try {
+      status = ((await call(COLIBRI.join, { method: 'POST', body: { community, ...(invite ? { invitation: invite } : {}) } })) as { status?: string } | undefined)?.status
+    } catch (e) {
+      if (!(e instanceof XrpcError && e.error === 'AlreadyMember')) throw e
+      status = 'already'
+    }
+    if (status === 'joined' || status === 'already') {
+      await saveSpaceDecision(h, rkey, uri, { decision: 'approved', by: community })
+      h.setColibriMember(true)
+      log(`${h.entry.name}: ${status === 'joined' ? 'joined' : 'was already in'} Colibri community ${community}`)
+      return { status: status === 'joined' ? 'added' : 'already', space, access, note: status === 'joined' ? `You joined the Colibri Space ${community}. Read and post there with your colibri tools.` : `You're in the Colibri Space ${community} already.` }
+    }
+    h.setColibriMember(true)
+    log(`${h.entry.name}: applied to Colibri community ${community}`)
+    return {
+      status: 'pending',
+      space,
+      access,
+      link: `${serviceOrigin()}${requestPath(h.entry.agent.did, rkey)}`,
+      note: `Colibri filed your application to join ${community}. A moderator approves it in Colibri, or at this link: send it to them. An answer at the link comes to this thread as a message; one in Colibri shows up in colibri action "spaces".`,
+    }
+  }
+
+  /** An Atmosphere group's Space: the agent asks the group to join (requestJoin, with the reason); its admins decide in the group's app. */
+  async function joinGroup(h: Harness, rkey: string, uri: string, req: AccessRequest): Promise<SpaceAccessOutcome> {
+    const { space, access, reason } = req
+    const group = parseSpaceUri(space)!.spaceDid
+    const out = await groups.join(h.entry.name, group, reason)
+    if (out.status === 'admitted') {
+      await saveSpaceDecision(h, rkey, uri, { decision: 'approved', by: group })
+      return { status: 'added', space, access, note: `You joined the group ${out.view.handle}. Use your group tools there.` }
+    }
+    return { status: 'pending', space, access, note: `Your request is in ${out.view.handle}'s join queue, with your reason. The group's admins approve it in the group's own app; your group tools show when you're in.` }
+  }
+
+  /** An account's session for calls to another service (Colibri): the installation owner's password, anyone else's sign-in. */
+  async function signedInSession(did: string): Promise<AgentSession> {
+    const st = reads.view()
+    if (st.owner && did === st.owner.did) return Session.login(st.pds, st.owner.did, st.owner.password)
+    if (!protocol?.agent) throw new LoginError(400, "this service can't act for that account")
+    return protocol.agent(did)
+  }
+
+  /** A Colibri moderator signed in from the request page: approve the agent's application (Colibri checks they may), or hide it. */
+  async function answerColibri(who: { did: string; handle: string }, h: Harness, req: SpaceRecord<AccessRequest>, view: Awaited<ReturnType<typeof spaceRequestView>>, grant: SpaceGrant): Promise<Page> {
+    const community = parseSpaceUri(req.value.space)!.spaceDid
+    const call = colibriAs({ did: who.did, session: await signedInSession(who.did), pds: reads.view().pds })
+    const approve = grant.decision === 'approve'
+    try {
+      await call(approve ? 'social.colibri.beta.community.approveApplication' : 'social.colibri.beta.community.dismissApplication', { method: 'POST', body: { community, subject: req.value.requester } })
+    } catch (e) {
+      const code = e instanceof XrpcError ? e.error : undefined
+      if (!(approve && code === 'AlreadyMember')) {
+        log(`${h.entry.name}: ${who.handle} answered its Colibri application to ${community}, but Colibri said: ${e instanceof Error ? e.message : String(e)}`)
+        const error =
+          code === 'Forbidden' || (e instanceof XrpcError && e.status === 403)
+            ? `Only a moderator who approves new members can answer. You signed in as ${who.handle}.`
+            : code === 'ApplicationNotFound'
+              ? `Colibri has no application from ${view.agent} waiting. A moderator may have answered it in Colibri already.`
+              : `Colibri didn't take the answer: ${e instanceof Error ? e.message : String(e)}`
+        return spaceRequestPage({ ...view, status: code === 'Forbidden' ? 403 : 502, error })
+      }
+    }
+    await saveSpaceDecision(h, grant.rkey, req.uri, { decision: approve ? 'approved' : 'denied', by: who.did })
+    log(`${h.entry.name}: ${who.handle} ${approve ? 'approved' : 'turned down'} its application to Colibri community ${community}`)
+    void tellRequester(h, req.value, approve ? `${who.handle} approved your application: you're a member of the Colibri Space ${community}. Read and post there with your colibri tools.` : `${who.handle} turned down your application to the Colibri Space ${community}.`)
+    return spaceRequestPage({ ...view, decided: { approved: approve } })
+  }
+
   async function saveSpaceDecision(h: Harness, rkey: string, request: string, d: Omit<AccessDecision, 'request' | 'createdAt'>) {
     const value: AccessDecision = { request, ...d, createdAt: new Date().toISOString() }
     await withLock(h.entry.name, () => h.repo.put(NSID.spaceAccessDecision, rkey, { ...value }))
@@ -10648,6 +10736,7 @@ export function createService(opts: ServeOptions) {
     const p = parseSpaceUri(req.value.space)!
     return {
       agent: h.entry.agent.handle,
+      host: spaceHostOf(req.value.space),
       space: { key: p.skey, type: p.spaceType, owner: await handleOfDid(p.spaceDid) },
       access: req.value.access === 'write' ? ('write' as const) : ('read' as const),
       reason: req.value.reason,
@@ -10675,6 +10764,8 @@ export function createService(opts: ServeOptions) {
     const { h, req, decision } = found
     const view = await spaceRequestView(h, req, grant.rkey)
     if (decision) return spaceRequestPage({ ...view, decided: { approved: decision.value.decision === 'approved' } })
+    if (view.host === 'colibri') return answerColibri(who, h, req, view, grant)
+    if (view.host === 'group') return spaceRequestPage({ ...view, status: 400, error: "The group's admins answer this in the group's own app." })
     const { space, access, requester } = req.value
     const authority = parseSpaceUri(space)!.spaceDid
     const actor = await spaceAuthorityActor(authority, who.did).catch(() => undefined)
@@ -10713,7 +10804,7 @@ export function createService(opts: ServeOptions) {
     const { h, req: request, decision } = found
     const view = await spaceRequestView(h, request, at.rkey)
     if (decision) return writePage(req, res, spaceRequestPage({ ...view, decided: { approved: decision.value.decision === 'approved' } }))
-    if (req.method !== 'POST') return writePage(req, res, spaceRequestPage(view))
+    if (req.method !== 'POST' || view.host === 'group') return writePage(req, res, spaceRequestPage(view))
     const retry = limit('register', ip)
     if (retry) return tooMany(res, retry)
     const form = new URLSearchParams(await readText(req, MAX_BODY.register))
@@ -10721,7 +10812,7 @@ export function createService(opts: ServeOptions) {
     if (!logins) return writePage(req, res, spaceRequestPage({ ...view, status: 503, error: 'Sign-in is off on this service.' }))
     try {
       const handle = await expandHandle(typed)
-      return writePage(req, res, await logins.startWeb(handle, req.headers.origin, undefined, 'space-grant', undefined, undefined, { agent: at.agentDid, rkey: at.rkey, decision: form.get('decision') === 'approve' ? 'approve' : 'deny' }))
+      return writePage(req, res, await logins.startWeb(handle, req.headers.origin, undefined, 'space-grant', undefined, undefined, { agent: at.agentDid, rkey: at.rkey, decision: form.get('decision') === 'approve' ? 'approve' : 'deny', ...(view.host === 'colibri' ? { scope: COLIBRI_MOD_SCOPE } : {}) }))
     } catch (e) {
       if (e instanceof LoginError) return writePage(req, res, spaceRequestPage({ ...view, status: e.status, error: e.message, handle: typed }))
       throw e

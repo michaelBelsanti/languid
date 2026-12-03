@@ -264,6 +264,11 @@
             "write"
           ],
           "description": "kind \"space\": read, or read and write."
+        },
+        "invite": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "kind \"space\", Colibri only: the code of an invite the agent has."
         }
       }
     }

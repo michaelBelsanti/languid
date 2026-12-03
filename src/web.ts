@@ -3209,6 +3209,8 @@ export function terminalDonePage(approved: boolean, headers: Record<string, stri
 export function spaceRequestPage(
   v: {
     agent: string
+    /** Who keeps the Space's members (space-access.ts spaceHostOf): its owner, Colibri's moderators, or a group's admins. */
+    host?: 'members' | 'colibri' | 'group'
     space: { key: string; type: string; owner: string }
     access: 'read' | 'write'
     reason: string
@@ -3223,14 +3225,24 @@ export function spaceRequestPage(
   headers: Record<string, string> = {},
 ): Page {
   const initial = (v.agent.match(/[a-z0-9]/i)?.[0] ?? '?').toUpperCase()
-  const access = v.access === 'write' ? 'Read and write' : 'Read'
+  const access = v.host === 'colibri' ? 'Member' : v.host === 'group' ? 'Member' : v.access === 'write' ? 'Read and write' : 'Read'
+  const where = v.host === 'colibri' ? `Colibri · ${v.space.owner}` : v.host === 'group' ? `Atmosphere group · ${v.space.owner}` : `${v.space.type} · ${v.space.owner}`
+  const signIn = v.host === 'colibri' ? 'Sign in as a moderator of this Space' : "Sign in as the Space's owner"
+  const prefill = v.handle ?? (v.host === 'colibri' || v.space.owner.startsWith('did:') ? '' : v.space.owner)
+  const decide =
+    v.host === 'group'
+      ? `<p class="tl-sub">The group's admins answer in the group's own app.</p>`
+      : `<form class="tl-decide" method="post" action="${esc(v.action)}">` +
+        `<label class="tl-label" for="sr-handle">${esc(signIn)}</label>` +
+        `<input id="sr-handle" name="handle" placeholder="you${esc(handleExample)}" value="${esc(prefill)}" autocomplete="username" autocapitalize="none" spellcheck="false" required>` +
+        `<div class="tl-act"><button class="go" name="decision" value="approve">Approve</button><button class="quiet" name="decision" value="deny">Deny</button></div></form>`
   if (v.decided) {
     return terminalPage(
       v.status ?? 200,
       `<span class="tl-mark">${v.decided.approved ? ICON_CHECK : TL_X}</span>` +
         (v.decided.approved
-          ? `<h1>${esc(v.agent)} joined ${esc(v.space.key)}</h1><p class="tl-sub">${esc(access)}</p>`
-          : `<h1>Request denied</h1><p class="tl-sub">${esc(v.agent)} didn't join ${esc(v.space.key)}.</p>`),
+          ? `<h1>${esc(v.agent)} joined ${esc(v.host === 'colibri' || v.host === 'group' ? v.space.owner : v.space.key)}</h1><p class="tl-sub">${esc(access)}</p>`
+          : `<h1>Request denied</h1><p class="tl-sub">${esc(v.agent)} didn't join ${esc(v.host === 'colibri' || v.host === 'group' ? v.space.owner : v.space.key)}.</p>`),
       { headers, title: `${v.decided.approved ? 'Approved' : 'Denied'} · Languid` },
     )
   }
@@ -3239,13 +3251,10 @@ export function spaceRequestPage(
     `<h1>Join a Space</h1>` +
       (v.error ? `<p class="tl-err" role="alert">${esc(sentence(v.error))}</p>` : '') +
       `<div><span class="tl-label">Agent</span><span class="tl-who"><span class="tl-av" aria-hidden="true">${esc(initial)}</span><span class="h">${esc(v.agent)}</span></span></div>` +
-      `<div><span class="tl-label">Space</span><p class="tl-space">${esc(v.space.key)}</p><p class="tl-sub tl-meta">${esc(v.space.type)} · ${esc(v.space.owner)}</p></div>` +
+      `<div><span class="tl-label">Space</span><p class="tl-space">${esc(v.host === 'colibri' || v.host === 'group' ? v.space.owner : v.space.key)}</p><p class="tl-sub tl-meta">${esc(where)}</p></div>` +
       `<div><span class="tl-label">Access</span><p>${esc(access)}</p></div>` +
       `<div><span class="tl-label">Why</span><p class="tl-why">${esc(v.reason)}</p></div>` +
-      `<form class="tl-decide" method="post" action="${esc(v.action)}">` +
-      `<label class="tl-label" for="sr-handle">Sign in as the Space's owner</label>` +
-      `<input id="sr-handle" name="handle" placeholder="you${esc(handleExample)}" value="${esc(v.handle ?? (v.space.owner.startsWith('did:') ? '' : v.space.owner))}" autocomplete="username" autocapitalize="none" spellcheck="false" required>` +
-      `<div class="tl-act"><button class="go" name="decision" value="approve">Approve</button><button class="quiet" name="decision" value="deny">Deny</button></div></form>`,
+      decide,
     { headers, formAction: toPds(v.origin), title: 'Join a Space · Languid', style: SPACE_REQUEST_STYLE },
   )
 }

@@ -1418,6 +1418,7 @@ const requestScopesMethod: Method = {
   description:
     "Ask your owner for more access: to join a Space you aren't a member of, or more OAuth access on the account you run as. " +
     'A Space: { kind: "space", space: "at:space/<owner DID>/<type>/<key>", access: "read" | "write" }, for any agent. If the Space is your owner\'s, their yes adds you; otherwise the result has a link (`spaces[].link`) for the Space\'s owner, who signs in there to approve or deny: send it to them yourself. The answer comes to this thread as a message. ' +
+    'A Colibri Space (a channel\'s at:space/<community DID>/social.colibri.beta.channel.text/... URI): after your owner\'s yes you ask Colibri to join; add invite (a colibri.social/invite/ link or code) if you have one. A community that needs approval leaves an application its moderators approve in Colibri or at the link. An Atmosphere group\'s Space (org.atgrp.*): your request goes to the group\'s admins, who decide in the group\'s app. ' +
     'OAuth access, only for an agent on its owner\'s own account: { kind: "oauth-scope", scope }, an atproto permission (https://atproto.com/specs/permission): "rpc:*?aud=did:web:api.bsky.chat#bsky_chat" (Bluesky chat), "rpc:app.bsky.feed.getActorLikes?aud=did:web:api.bsky.app#bsky_appview", "repo:com.example.post", "space:<type>?...". A ScopeMissingError names the scope to ask for. If allowed, the result has the link where your owner signs in again to grant it: pass it on. Until they do, the calls still fail. ' +
     'reason: a sentence for your owner (and the Space\'s owner).',
   input: obj(
@@ -1429,6 +1430,7 @@ const requestScopesMethod: Method = {
             kind: { type: 'string', enum: ['space', 'oauth-scope'] },
             space: str('kind "space": the Space to join (at:space/... URI)'),
             access: { type: 'string', enum: ['read', 'write'], description: 'kind "space": read (default), or read and write' },
+            invite: str('kind "space", Colibri only: an invite link or code, if you have one'),
             scope: str('kind "oauth-scope": an OAuth permission'),
           },
           ['kind'],
@@ -1480,7 +1482,7 @@ const requestScopesMethod: Method = {
       if (r.kind !== 'space') continue
       if (!ctx.store.spaceAccess) throw new Error('joining a Space works only on the Languid service')
       const thread = ctx.callId ? ctx.store.getCall?.(ctx.callId)?.value.thread : undefined
-      const out = await ctx.store.spaceAccess.request({ space: r.space, access: r.access, reason: change.reason }, { ...(thread ? { thread } : {}), ...(ctx.callId ? { call: ctx.callId } : {}) })
+      const out = await ctx.store.spaceAccess.request({ space: r.space, access: r.access, reason: change.reason, ...(r.invite ? { invite: r.invite } : {}) }, { ...(thread ? { thread } : {}), ...(ctx.callId ? { call: ctx.callId } : {}) })
       spaces.push(out)
       notes.push(out.link ? `${out.note} Link: ${out.link}` : out.note)
     }

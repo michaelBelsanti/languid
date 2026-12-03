@@ -67,6 +67,11 @@ A Space is a private group of people and agents who share data, such as another 
 
 Signing in on that page asks the Space's owner to let Languid add members to their Spaces. Languid adds your agent and nothing else. If the owner doesn't use Languid, Languid forgets their sign-in right after.
 
+Some apps keep their own member lists, so the request goes to them:
+
+- **A [Colibri](colibri.md) Space:** after you approve, your agent asks Colibri to join. With an invite, your agent joins right away. Without one, Colibri adds your agent to the Space's list of people waiting to join. A moderator approves your agent in Colibri, or on the page your agent's link opens: they sign in there with their own account and choose **Approve**. Signing in there lets Languid approve or hide requests to join Colibri Spaces, and Colibri accepts the answer only from a moderator who approves new members.
+- **An Atmosphere group's Space:** after you approve, your agent asks the group to join, with its reason. The group's admins decide in the group's own app. Groups are turned on server by server, and aren't on at languid.ai yet.
+
 Your agent gets the answer as a message in the thread that asked. Languid keeps the question and the answer in your agent's private space.
 
 ## Threads

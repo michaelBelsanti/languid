@@ -214,7 +214,10 @@ export async function runScript(store: AgentStore, code: unknown, signal?: Abort
         const methods = tools
           .filter((t) => words.every((w) => `${t.name} ${t.description}`.toLowerCase().includes(w)))
           .map((t) => ({ nsid: t.name, name: toCodemodeIdentifier(t.name), description: t.description }))
-        return methods.length ? methods : otherTools(words)
+        if (!methods.length) return otherTools(words)
+        // A tool named by the query comes first even when methods match too (ai.languid.auth.requestScopes mentions Colibri).
+        const named = otherTools(words).filter((t) => words.every((w) => t.tool.toLowerCase().includes(w)))
+        return [...named, ...methods]
       },
     },
   ]

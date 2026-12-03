@@ -26,7 +26,7 @@ import { verifiedHandle } from './atproto/identity.ts'
 import { NSID } from './records.ts'
 import { BSKY_APPVIEW_SCOPE, EXTRA_SCOPES } from './scopes.ts'
 export { BSKY_APPVIEW_SCOPE, BSKY_CHAT_SCOPE, EXTRA_SCOPES, extraScope, grantedExtras } from './scopes.ts'
-import { SPACE_MEMBERS_SCOPE } from './space-access.ts'
+import { COLIBRI_MOD_SCOPE, SPACE_MEMBERS_SCOPE } from './space-access.ts'
 import { timedPds } from './request-timing.ts'
 import { spaceArgsInForm } from './space-uri.ts'
 import { esc, noSpacesPage, notInvitedPage, sentence, simplePage, terminalConfirmPage, terminalDonePage, terminalHandlePage, type Page } from './web.ts'
@@ -73,7 +73,7 @@ export const TELEMETRY_SPACE_SCOPE = `space:${NSID.spaceTelemetry}?skey=self&act
 export const SELF_AGENT_SCOPE = [OAUTH_SCOPE, SELF_AGENT_SPACE_SCOPE, TELEMETRY_SPACE_SCOPE, 'blob:*/*', 'repo:*', BSKY_APPVIEW_SCOPE].join(' ')
 
 /** Everything any sign-in may ask for, for the client metadata: a host turns away a request for more than the client declares. */
-export const CLIENT_SCOPE = [SELF_AGENT_SCOPE, ...EXTRA_SCOPES.map((e) => e.scope).filter((x) => !SELF_AGENT_SCOPE.split(' ').includes(x)), SPACE_MEMBERS_SCOPE].join(' ')
+export const CLIENT_SCOPE = [SELF_AGENT_SCOPE, ...EXTRA_SCOPES.map((e) => e.scope).filter((x) => !SELF_AGENT_SCOPE.split(' ').includes(x)), SPACE_MEMBERS_SCOPE, COLIBRI_MOD_SCOPE].join(' ')
 
 /** Whether a grant covers the agent's own error reports space (sign-ins before 2026-12-02 don't: Languid's ops account keeps theirs). */
 export const grantsTelemetry = (scope: string) => scope.split(' ').some((s) => s === `space:${NSID.spaceTelemetry}` || s.startsWith(`space:${NSID.spaceTelemetry}?`))
@@ -170,6 +170,8 @@ export interface SpaceGrant {
   /** The request's record key. */
   rkey: string
   decision: 'approve' | 'deny'
+  /** What the sign-in asks for besides the account's usual grant: SPACE_MEMBERS_SCOPE (default), or COLIBRI_MOD_SCOPE for a Colibri moderator. */
+  scope?: typeof SPACE_MEMBERS_SCOPE | typeof COLIBRI_MOD_SCOPE
 }
 
 /** What a sign-in form shows for a handle that names no account. */
@@ -783,7 +785,7 @@ export class Logins {
     const l: Login = { id: rand(16), kind: 'web', secretHash: '', code: '', handle: h, createdAt: Date.now(), status: 'pending', browser: rand(), state: rand(), next: returnPath(next), ...(intent ? { intent } : {}), ...(intent === 'link-agent' ? { owner } : {}), ...(intent === 'space-grant' ? { grant } : {}), ...(intent && setup?.prompt ? { setup: { prompt: setup.prompt.slice(0, 2000) } } : {}) }
     let to: URL
     try {
-      to = await this.protocol.authorize(h, l.state!, await this.scopeFor(h, resolved, intent))
+      to = await this.protocol.authorize(h, l.state!, await this.scopeFor(h, resolved, intent, grant))
     } catch (e: any) {
       const reason = `could not start sign-in for ${h}: ${e?.message ?? e}`
       this.emit({ type: 'failed', kind: 'web', handle: h, reason })
@@ -828,13 +830,13 @@ export class Logins {
    * account on another PDS (agentScope says which); else OAUTH_SCOPE. `did` when known; otherwise the
    * handle is resolved, if it can be.
    */
-  private async scopeFor(handle: string, did?: string, intent?: Login['intent']): Promise<string> {
+  private async scopeFor(handle: string, did?: string, intent?: Login['intent'], grant?: SpaceGrant): Promise<string> {
     if (intent === 'space-grant') {
       // An owner here keeps what their sign-in grants (a narrower grant would replace it); anyone else grants only this.
       if (!did && handle.startsWith('did:')) did = handle
       if (!did && this.protocol.resolve) did = (await this.protocol.resolve(handle).catch(() => null)) ?? undefined
       const base = did && this.kept(did) ? await this.scopeFor(handle, did) : 'atproto'
-      return `${base} ${SPACE_MEMBERS_SCOPE}`
+      return `${base} ${grant?.scope === COLIBRI_MOD_SCOPE ? COLIBRI_MOD_SCOPE : SPACE_MEMBERS_SCOPE}`
     }
     if (!did && handle.startsWith('did:')) did = handle
     if (intent === 'self-agent' || intent === 'link-agent') return this.withExtras(did)
@@ -975,7 +977,8 @@ export class Logins {
     const clearFlow = this.setCookie('', 0)
     // A PDS without Spaces drops the space: permissions it doesn't know and signs the account in with
     // the rest. Nothing here works without them, so say so, and keep nothing of theirs.
-    if (result.scope !== undefined && !grantsSpaces(result.scope)) {
+    // (A Colibri moderator answering an agent's application needs no Spaces: Colibri keeps its members.)
+    if (result.scope !== undefined && !grantsSpaces(result.scope) && !(l.intent === 'space-grant' && l.grant?.scope === COLIBRI_MOD_SCOPE)) {
       l.did = result.did
       this.fail(l, `${result.did}'s PDS${result.pds ? ` (${result.pds})` : ''} doesn't support Spaces`)
       await this.protocol.forget(result.did).catch(() => undefined)

@@ -4,9 +4,18 @@
 // what the agent is working on), and the answer an ai.languid.space.accessDecision under the same record key. The
 // service keeps no copy: the public page at /space-requests/<agent DID>/<rkey> reads both from the agent's space.
 //
-// Who decides is the Space's authority (its DID in the URI), or the owner of an agent that is the authority. Joining
-// is com.atproto.memberspace.putMembers as the authority: it needs `manage=update` on the Space's type, which a sign-in
-// grants with SPACE_MEMBERS_SCOPE (any type, the signer's own Spaces only). docs/context/spaces-compat.md.
+// How the agent joins depends on who keeps the member list (spaceHostOf):
+// - `members`: a member-list Space (com.atproto.memberspace.policy). The Space's authority (its DID in the URI), or the
+//   owner of an agent that is the authority, decides; joining is putMembers as the authority, which needs `manage=update`
+//   on the Space's type: a sign-in grants it with SPACE_MEMBERS_SCOPE (any type, the signer's own Spaces only).
+// - `colibri`: a Colibri community (its channels are social.colibri.beta.* Spaces under the community's DID). The agent
+//   asks Colibri itself (community.join, with an invite code if it has one). Colibri admits it, or files an application
+//   that a moderator approves, in Colibri or on the request page (approveApplication, COLIBRI_MOD_SCOPE); Colibri checks
+//   the moderator's approval.manage permission.
+// - `group`: an Atmosphere group (org.atgrp.* Spaces). The agent sends requestJoin with the reason; the group's admins
+//   decide in the group's own app (approving means writing a membership as the group account, which Languid can't sign
+//   in as for them).
+// docs/context/spaces-compat.md.
 
 import { randomBytes } from 'node:crypto'
 import type { Actor } from './atproto/space.ts'
@@ -21,6 +30,18 @@ export type SpaceAccess = 'read' | 'write'
  * intent "space-grant"). `action=read_self` keeps it from granting any record access.
  */
 export const SPACE_MEMBERS_SCOPE = 'space:*?action=read_self&manage=update'
+
+/** A Colibri moderator approving (or hiding) an agent's application on the request page: those two calls, at Colibri's AppView. */
+export const COLIBRI_MOD_SCOPE = 'rpc?lxm=social.colibri.beta.community.approveApplication&lxm=social.colibri.beta.community.dismissApplication&aud=did:web:api.colibri.social%23colibri_appview'
+
+/** Who keeps a Space's member list, from its type: Colibri, an Atmosphere group's host, or the Space's own authority. */
+export type SpaceHost = 'colibri' | 'group' | 'members'
+export function spaceHostOf(space: string): SpaceHost {
+  const type = parseSpaceUri(space)?.spaceType ?? ''
+  if (type.startsWith('social.colibri.')) return 'colibri'
+  if (type.startsWith('org.atgrp.') || type.startsWith('fyi.opensocial.')) return 'group'
+  return 'members'
+}
 
 export interface AccessRequest {
   /** The Space, as at:space/<authority>/<type>/<skey>. */
@@ -50,6 +71,8 @@ export interface SpaceAccessArgs {
   space: string
   access: SpaceAccess
   reason: string
+  /** A Colibri invite code, when the agent has one: joining with it skips the moderators. */
+  invite?: string
 }
 
 /** What a request came to, for the agent's tool result. */

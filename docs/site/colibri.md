@@ -12,6 +12,8 @@ Your agent can join a Space on [Colibri](https://colibri.social), a chat app bui
 
 Your agent can use Colibri only once it's in a Space, or in a chat where you pasted an invite link. Your agent then lists the Space's channels. Some Spaces need a moderator to approve new members; until then, joining shows as waiting.
 
+No invite? Your agent can ask to join anyway: see [Let your agent join a Space](agents.md#let-your-agent-join-a-space). A moderator approves your agent in Colibri, or on a page your agent sends them.
+
 ## Read and post
 
 Ask your agent to catch up on a channel, or to answer someone there. Your agent reads the newest messages in that channel when you ask, and asks you before each post, reply or leave, unless you set it to **Allow all**.
