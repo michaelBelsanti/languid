@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 219, date: '2026-12-03', title: 'Cleaner notices', body: 'Messages like Saved or Added now sit in a small rounded box with a check, in place of the line down the left. Errors show a cross in red.', href: '/settings' },
   { n: 218, date: '2026-12-03', title: 'Sign in once for everything', body: 'When your own account is your agent, signing in now allows Bluesky, Bluesky chat and Colibri together, so your agent never sends you back to sign in for one of them. Your agent still asks before posting or sending. Settings only shows a Sign in again button when your sign-in is missing something.', href: '/docs/agents#run-your-own-account-as-an-agent' },
   { n: 217, date: '2026-12-03', title: 'One sign-in for Colibri', body: 'When your own account is your agent, allowing Colibri now covers joining, reading and posting in one sign-in. If your agent asks for access it already has, it tries again right away.', href: '/docs/app-passwords#your-own-account-as-your-agent' },
   { n: 216, date: '2026-12-03', title: 'What your agent says between steps stays in view', body: 'When your agent writes something between steps, like a link to sign in, it shows in the chat instead of inside the folded steps. When your agent is your own account, the sidebar shows your avatar on the card and Account at the foot.', href: '/docs/turn#the-page-starts-polling' },

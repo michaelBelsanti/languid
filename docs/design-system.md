@@ -99,6 +99,7 @@ Settings and app pages are lists to scan. Each fact gets a row; words go only wh
 - **Next step.** One ink-outlined box with one line and its filled button, for the single thing the owner should do next (link an account, sign in).
 - **Option tiles.** Two ways to do one thing, side by side, each with a Comfortaa title, one line and its control. A lone option has no tile around it. Setup steps never sit in a bordered box (Cameron, 2026-11-26).
 - **Fold-away steps.** Setup that most people skip sits in a `<details>`, as numbered steps with a short form at the end.
+- **Notice.** What a form just did, under the page head: one sentence in a hairline chip that hugs it (`--r-panel`), the check in front. An error gets the X and red text and edge. One shared rule in `src/web.ts` styles every `p.notice`, `p.error` and kit `notice()`; pages set only its margin (Cameron, 2026-12-03, replacing the left border).
 - **Activity log.** Time, then what happened. Errors alone use red text.
 - **Danger.** Remove and unlink sit last, under a hairline, as a quiet text button.
 - **Row actions.** At the row's right end, on one line: quiet text actions first, the main one last, so the main action is always in the same place (`.k-do` in `src/ui-kit.ts`). A confirm replaces the row's line and actions in place: the question, then Cancel (or Keep), then the action (`.k-ask`, `data-ask`/`data-cancel`). Never Delete before Cancel (Cameron, 2026-11-26: "buttons here are inconsistently placed").

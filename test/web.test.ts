@@ -288,7 +288,7 @@ test('landing page and web sign-in', async (t) => {
   const cancelled = await fetch(`${url}/oauth/callback?error=access_denied&state=${cancelSt}`, { redirect: 'manual', headers: { cookie: toCancel.headers.get('set-cookie')!.split(';')[0] } })
   assert.equal(cancelled.status, 303)
   assert.equal(cancelled.headers.get('location'), '/?signin=cancelled')
-  assert.match(await (await fetch(`${url}/?signin=cancelled`)).text(), /<p class="note" role="status">Sign-in cancelled\.<\/p>/)
+  assert.match(await (await fetch(`${url}/?signin=cancelled`)).text(), /<p class="notice" role="status">Sign-in cancelled\.<\/p>/)
   // Any other failure coming back shows on the landing page.
   const stale = await fetch(`${url}/oauth/callback?state=nope&code=x`, { redirect: 'manual' })
   assert.equal(stale.status, 400)
