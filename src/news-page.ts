@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 195, date: '2026-12-03', title: 'A calmer terminal sign-in', body: 'The page languid login opens is now one card: the Terminal code large at the top, your account under it, and Approve. languid login prints the link and the same Terminal code together, and before connecting your computer says once, in two lines, what Languid saves. Run languid update first.', href: '/docs/commands' },
   { n: 194, date: '2026-12-03', title: 'Your own account reads as You', body: 'When your own account is your agent, the sidebar shows You, the chat shows your handle by the thread name, and the box says Write a message.', href: '/docs/agents#run-your-own-account-as-an-agent' },
   { n: 193, date: '2026-12-03', title: 'Plainer fixes in your Inbox', body: 'A suggested fix now reads as new habits for your agent, in plain lines, with how many tests pass and a reply from before and after. Percentages and the test run are under Details, and Not this is now Skip.', href: '/docs/standards#fixes-in-your-inbox' },
   { n: 192, date: '2026-12-03', title: 'Fixes, tested, in your Inbox', body: 'When the nightly pass learns a lesson, it tries a few lines of instructions, checks your agent with and without them, and puts the lines in your Inbox only if they win and break nothing. Approve adds them, Undo takes them out.', href: '/docs/standards#fixes-in-your-inbox' },
