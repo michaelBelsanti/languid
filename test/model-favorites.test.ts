@@ -78,8 +78,8 @@ test('the menu opens short: Languid\'s picks, recent, a few of each connected ac
   // With picks above it, Languid's own catalog lists none until asked.
   const languid = groupOf(html, 'Languid')
   assert.doesNotMatch(languid, /class="model-row"/)
-  assert.equal((rest.languid.match(/class="model-row"[^>]*data-extra/g) ?? []).length, 41)
-  assert.match(languid, /Show all 41/)
+  assert.equal((rest.languid.match(/class="model-row"[^>]*data-extra/g) ?? []).length, 40)
+  assert.match(languid, /Show all 40/)
   // "~anthropic" is Anthropic, and search counts every model.
   assert.doesNotMatch(rest.languid, /data-maker="~/)
   assert.match(html, /placeholder="Search 49 models…"/)

@@ -10,7 +10,6 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import { publishedClientRelease, renderClientInstaller } from './client-release.ts'
 import { diffLines, diffWordsWithSpace } from 'diff'
-import { checkPrice } from './auto-approve.ts'
 import { DEFAULT_SERVICE } from './state.ts'
 import { groupsEnabled } from './groups.ts'
 import { RISK_DOCS, RISK_LINES, RISK_TITLE } from './computer-risk.ts'
@@ -990,6 +989,7 @@ const STYLE = [
   'form.composer .house{border-bottom:1px solid var(--line);margin-bottom:.25rem;padding-bottom:.25rem}form.composer .house .menu-label{color:var(--fg);font-weight:500}form.composer .menu-note{margin:0;padding:0 .65rem .3rem;font-size:.74rem;color:var(--muted)}',
   'form.composer .menu-search{display:block;box-sizing:border-box;width:calc(100% - 1.3rem);margin:.4rem .65rem;padding:.55rem .65rem;font:inherit}',
   'form.composer .menu-reasoning{display:flex;align-items:center;gap:.6rem;padding:0 .65rem .45rem;font-size:.78rem;color:var(--muted)}',
+  'form.composer .menu-reasoning[hidden]{display:none}',
   'form.composer .menu-reasoning .levels{display:flex;flex-wrap:wrap;gap:.25rem;margin-left:auto}',
   'form.composer .level{margin:0;padding:.2rem .55rem;border:1px solid var(--hair);border-radius:999px;background:transparent;color:var(--muted);font:inherit;font-size:.78rem;cursor:pointer}',
   'form.composer .level:hover,form.composer .level:focus-visible{color:var(--fg);border-color:var(--fg);outline:0}',
@@ -4228,18 +4228,21 @@ function modelMenuModels(v: Pick<ChatView, 'models' | 'model' | 'houseModels'>) 
   const few = options.length <= 8
   const house = (v.houseModels ?? []).filter((x) => byValue.has(x))
   const cap = (connection: string, n: number) => (few ? n : connection === 'languid' && house.length ? 0 : CONNECTION_SHOWN)
-  return { options, byValue, few, house, cap }
+  // A connection's models, less Languid's picks: those are listed once, up top.
+  const picked = new Set(house)
+  const inConnection = (connection: string) => options.filter((m) => (m.connection ?? 'languid') === connection && !picked.has(menuValue(m)))
+  return { options, byValue, few, house, cap, inConnection }
 }
 /**
  * The rows behind each connection's Show all, by connection id. The chat page leaves them out (Languid's
  * catalog alone runs to hundreds) and chat.js fetches them when the menu first opens.
  */
 export function modelMenuRest(v: Pick<ChatView, 'models' | 'model' | 'houseModels' | 'favoriteModels'>): Record<string, string> {
-  const { options, cap } = modelMenuModels(v)
+  const { cap, inConnection } = modelMenuModels(v)
   const favorites = new Set(v.favoriteModels ?? [])
   const out: Record<string, string> = {}
   for (const c of CONNECTIONS) {
-    const models = options.filter((m) => (m.connection ?? 'languid') === c.id)
+    const models = inConnection(c.id)
     const rows = models.slice(cap(c.id, models.length)).map((m) => modelRowHtml(m, v.model, favorites, true)).join('')
     if (rows) out[c.id] = rows
   }
@@ -4270,7 +4273,7 @@ export function chatPage(v: ChatView): Page {
   // is a search away, or a "Show all" under its group. Choosing one saves the agent's config (chat.js posts it).
   // The current model is listed even if the service can no longer call it, so the pill shows the truth.
   const current = v.model
-  const { options, byValue, few, house, cap } = modelMenuModels(v)
+  const { options, byValue, few, house, cap, inConnection } = modelMenuModels(v)
   const valueOf = menuValue
   const currentName = byValue.get(current)?.name ?? current
   const option = menuOption
@@ -4297,7 +4300,7 @@ export function chatPage(v: ChatView): Page {
   // (modelMenuRest) chat.js fetches from data-rest when the menu first opens.
   let rest = false
   const connectionGroups = CONNECTIONS.map((c) => {
-    const models = options.filter((m) => (m.connection ?? 'languid') === c.id)
+    const models = inConnection(c.id)
     const shown = cap(c.id, models.length)
     if (models.length > shown) rest = true
     const more = models.length > shown
@@ -4355,11 +4358,7 @@ export function chatPage(v: ChatView): Page {
       option('ask', 'Ask first', mode === 'ask', '', 'asks every time') +
       option('allow', 'Allow all', mode === 'allow', '', 'never asks') +
       option('auto', 'Auto', mode === 'auto', '', v.autoApproval === 'no_credit' ? 'needs credit' : 'asks before risky steps') +
-      `<p class="menu-note">${
-        v.autoApproval === 'no_credit'
-          ? `Auto needs credit. Add some on Billing; until then, ${esc(shown)} asks you every time.`
-          : `Auto: ${esc(shown)} goes ahead with steps you asked for that are easy to undo, and asks you before spending money, posting, deleting or sending messages. Each check uses a little credit, ${esc(checkPrice())}.`
-      }</p>` +
+      (v.autoApproval === 'no_credit' ? `<p class="menu-note">Auto needs credit. Add some on Billing; until then, ${esc(shown)} asks you every time.</p>` : '') +
       `<div class="rules" data-rules${rules.length ? '' : ' hidden'}><div class="menu-label">Runs without asking</div>${rules.map(ruleRow).join('')}</div>` +
       `</div>`
     : ''
@@ -4702,7 +4701,8 @@ export const CHAT_JS = String.raw`(() => {
         if (row) row.hidden = o.hidden
       }
       for (const more of list.querySelectorAll('.menu-more')) more.hidden = narrowed || more.closest('[role=group]').hasAttribute('data-expanded')
-      for (const group of list.querySelectorAll('[role=group]')) {
+      // The model groups only: the reasoning levels are a group of buttons, not options.
+      for (const group of list.querySelectorAll('[role=group]:not(.levels)')) {
         group.hidden = ![...group.querySelectorAll('[role=option], .menu-more')].some((o) => !o.hidden)
       }
       list.querySelector('.menu-empty').hidden = options().length > 0
