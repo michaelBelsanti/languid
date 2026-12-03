@@ -599,6 +599,7 @@ export class Logins {
   private linkAgent?: (who: { did: string; handle: string; pds?: string }, owner: string, setup?: AgentSetup) => Promise<string>
   private kept: (did: string) => boolean
   private granted?: (did: string, scope: string | undefined) => void
+  private knownHandle?: (did: string) => string | undefined
   private spaceGrant?: (who: { did: string; handle: string; scope?: string }, grant: SpaceGrant) => Promise<Page>
   private mint: (did: string, handle: string, kind: 'cli' | 'web') => { token: string; expiresAt: string }
   private keep?: (cookieHeader: string | undefined, did: string) => string[]
@@ -638,6 +639,8 @@ export class Logins {
     kept?: (did: string) => boolean
     /** Any sign-in came back: the account, and what its host granted (when known). */
     granted?: (did: string, scope: string | undefined) => void
+    /** The handle the service already knows for an account, for a sign-in whose handle doesn't resolve back just now. */
+    knownHandle?: (did: string) => string | undefined
     mint: (did: string, handle: string, kind: 'cli' | 'web') => { token: string; expiresAt: string }
     /** On a web sign-in, the cookies that keep the browser's other accounts signed in beside the new one. */
     keep?: (cookieHeader: string | undefined, did: string) => string[]
@@ -660,6 +663,7 @@ export class Logins {
     this.spaceGrant = opts.spaceGrant
     this.kept = opts.kept ?? opts.allowed
     this.granted = opts.granted
+    this.knownHandle = opts.knownHandle
     this.mint = opts.mint
     this.keep = opts.keep
     this.file = opts.file
@@ -998,8 +1002,9 @@ export class Logins {
       this.fail(l, 'sign-in could not be verified')
       throw new LoginError(400, "sign-in didn't finish. Try again.")
     }
-    // Started from a server, not a handle: the account's own handle, or its DID if none resolves back.
-    if (!l.handle) l.handle = result.handle ?? result.did
+    // Started from a server, not a handle: the account's own handle, else the one the service already knows for it
+    // (a re-sign-in to grant an agent more access, when resolving the handle back failed), and its DID only as a last resort.
+    if (!l.handle) l.handle = result.handle ?? this.knownHandle?.(result.did) ?? result.did
     try {
       this.granted?.(result.did, result.scope)
     } catch {

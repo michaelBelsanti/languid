@@ -5800,6 +5800,7 @@ export function createService(opts: ServeOptions) {
       linkAgent: async (who, owner, setup) => makeLinkedAgent(who, owner, setup?.prompt),
       spaceGrant: answerSpaceRequest,
       // A sign-in as an agent's account: whatever waited on what it now grants goes ahead (resumeGranted).
+      knownHandle: knownHandleOf,
       granted: (did, scope) => void resumeGranted(did, scope).catch((e: unknown) => log(`resuming after ${did}'s sign-in failed: ${e instanceof Error ? e.message : String(e)}`)),
       // Owners, and accounts run as agents: a Space owner's sign-in that is one of these stays.
       kept: (did) => {
@@ -6147,13 +6148,22 @@ export function createService(opts: ServeOptions) {
   }
 
   /** A live browser session for a token (web sign-in only), with its state key. */
+  /** The handle the service knows for an account (an agent on it, an owner, another browser session), never a DID. */
+  function knownHandleOf(did: string): string | undefined {
+    const st = reads.view()
+    const known = Object.values(st.agents).find((a) => a.agent.did === did)?.agent.handle ?? st.owners?.[did]?.handle ?? Object.values(st.sessions ?? {}).find((x) => x.did === did && x.handle && !x.handle.startsWith('did:'))?.handle
+    return known && !known.startsWith('did:') ? known : undefined
+  }
+
   function browserSession(token: string | undefined) {
     if (!token || !/^lgs_[A-Za-z0-9_-]{43}$/.test(token)) return undefined
     const key = hashToken(token)
     const session = reads.view().sessions?.[key]
     if (!session || session.kind !== 'web' || Date.parse(session.expiresAt) <= Date.now()) return undefined
     sawOwner(session.did)
-    return { key, token, ...session }
+    // A session signed in before its handle resolved holds the DID: pages show the account's known handle instead.
+    const handle = session.handle.startsWith('did:') ? (knownHandleOf(session.did) ?? session.handle) : session.handle
+    return { key, token, ...session, handle }
   }
 
   /**
