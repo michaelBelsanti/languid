@@ -362,6 +362,23 @@ export function atprotoProtocol(opts: { origin: string; loopback: boolean; dir: 
       throw new LoginError(401, 'your sign-in with your atproto account has lapsed; sign in again with: languid login')
     }
   }
+  /**
+   * The account's session now, kept per DID until its next sign-in. A session holds the DPoP key it was made with but reads
+   * tokens from the store, so one kept across a new sign-in (new tokens, bound to a new key) fails every call with
+   * "Invalid DPoP key binding" (2026-12-03: Void after Allow). Callers ask on every call; callback and forget drop it.
+   */
+  const live = new Map<string, Promise<Awaited<ReturnType<typeof restore>>>>()
+  function liveSession(did: string) {
+    let s = live.get(did)
+    if (!s) {
+      s = restore(did)
+      live.set(did, s)
+      s.catch(() => {
+        if (live.get(did) === s) live.delete(did)
+      })
+    }
+    return s
+  }
   return {
     // Scopes owners approved since (server.ts allowScopeChange) are declared too: a host refuses a scope the metadata lacks.
     metadata: () => {
@@ -380,6 +397,8 @@ export function atprotoProtocol(opts: { origin: string; loopback: boolean; dir: 
     },
     async callback(params) {
       const { session, state } = await client.callback(params)
+      // A new sign-in: new tokens and a new DPoP key; sessions made before it are dropped (liveSession).
+      live.delete(session.did)
       const info = await session.getTokenInfo(false).catch(() => undefined)
       // A sign-in started from a server rather than a handle learns the handle here: only one that
       // resolves back to this DID.
@@ -387,8 +406,8 @@ export function atprotoProtocol(opts: { origin: string; loopback: boolean; dir: 
       return { did: session.did, state: state ?? null, ...(info ? { scope: info.scope, pds: info.aud } : {}), ...(handle ? { handle } : {}) }
     },
     async act(did) {
-      const session = await restore(did)
-      return (nsid, opts = {}) => oauthCall(session, nsid, opts)
+      await liveSession(did)
+      return async (nsid, opts = {}) => oauthCall(await liveSession(did), nsid, opts)
     },
     async granted(did) {
       const session = await client.restore(did).catch(() => undefined)
@@ -396,11 +415,12 @@ export function atprotoProtocol(opts: { origin: string; loopback: boolean; dir: 
       return info ? { scope: info.scope, pds: info.aud } : undefined
     },
     async agent(did) {
-      const session = await restore(did)
+      await liveSession(did)
       return {
         did,
-        call: (nsid, opts = {}) => oauthCall(session, nsid, opts),
+        call: async (nsid, opts = {}) => oauthCall(await liveSession(did), nsid, opts),
         async upload(nsid, data, contentType) {
+          const session = await liveSession(did)
           const res = await timedPds(() => session.fetchHandler(`/xrpc/${nsid}`, { method: 'POST', headers: { 'content-type': contentType }, body: data as BodyInit }))
           const out = (await res.json().catch(() => ({}))) as { error?: string; message?: string }
           if (!res.ok) throw new XrpcError(nsid, res.status, out.error, out.message)
@@ -408,6 +428,7 @@ export function atprotoProtocol(opts: { origin: string; loopback: boolean; dir: 
         },
         async download(nsid, params) {
           params = spaceArgsInForm(nsid, { params }).params
+          const session = await liveSession(did)
           const res = await timedPds(() => session.fetchHandler(`/xrpc/${nsid}?${new URLSearchParams(params)}`, { method: 'GET' }))
           if (!res.ok) {
             const err = (await res.json().catch(() => ({}))) as { error?: string; message?: string }
@@ -418,6 +439,7 @@ export function atprotoProtocol(opts: { origin: string; loopback: boolean; dir: 
       }
     },
     async forget(did) {
+      live.delete(did)
       forgetting = new Set(forgetting).add(did)
       try {
         await client.revoke(did).catch(() => {})
