@@ -34,15 +34,15 @@ See [Agents and memory](agents.md#use-the-browser-chat) and [Threads](agents.md#
 | `languid` | Open the agent you used last, or sign in and make your first one |
 | `languid chat [handle]` | Open an agent in pi, the terminal chat, in the folder you're in: `languid chat scout.languid.ai`, or `languid chat alice.bsky.social` for your own account. Without a handle, the agent you used last |
 | `languid chat <handle> --computer <name>` | The same, with commands and file changes on another [computer](computers.md) |
-| `languid run <agent> <prompt>` | Send one message without pi and print the reply, in a new thread |
+| `languid run <handle> <prompt>` | Send one message without pi and print the reply, in a new thread |
 
 `languid run` flags:
 
-- `-c` continues the latest thread; `--thread <id>` continues a chosen one (`languid thread list <agent>` shows their IDs).
+- `-c` continues the latest thread; `--thread <id>` continues a chosen one (`languid thread list <handle>` shows their IDs).
 - `--computer <name>` runs commands on another computer.
 - `--yes` lets commands (`bash`) and file changes (`edit`, `write`) run. `languid run` can't stop to ask you, so without `--yes` or `--auto` they don't run. `--yes` never approves an outside service that needs your OK.
 - `--auto` lets [Auto](computers.md#let-a-model-approve-safe-actions-auto) approve safe actions. The rest wait in your [Inbox](/inbox).
-- With no prompt, `languid run` reads it from stdin: `languid run scout -c <<< "and the tests?"`
+- With no prompt, `languid run` reads it from stdin: `languid run scout.languid.ai -c <<< "and the tests?"`
 
 Anything after the agent's handle in `languid chat` goes to pi: `languid chat scout.languid.ai -c` continues the last pi session in this folder. When pi asks for your OK, pick **Allow once**, **Always allow** (outside services) or **Deny** in pi, or answer in your [Inbox](/inbox). Closing pi cancels them.
 
@@ -54,16 +54,16 @@ See [Make an agent](agents.md#make-an-agent), [Models](models.md) and [App passw
 |---|---|
 | `languid agent create <name>` | Make an agent. `--model provider/id` picks the model |
 | `languid agent list` | Your agents, with their handles and models. `--json` prints them as JSON |
-| `languid blocks <agent>` | The agent's memory blocks. `--json` prints them as JSON |
-| `languid agent model <agent>` | Show the agent's model |
-| `languid agent model <agent> <provider/id>` | Change the agent's model |
+| `languid blocks <handle>` | The agent's memory blocks. `--json` prints them as JSON |
+| `languid agent model <handle>` | Show the agent's model |
+| `languid agent model <handle> <provider/id>` | Change the agent's model |
 | `languid models [filter]` | List the model IDs this copy of `languid` knows, as `provider/id`. A filter keeps the IDs that contain it |
-| `languid agent app-password list <agent>` | List the agent's app passwords, with the dates you made them |
-| `languid agent app-password create <agent> <name>` | Make an app password and print it once, in your own terminal |
-| `languid agent app-password revoke <agent> <name>` | [Revoke an app password](app-passwords.md#review-or-revoke-a-password) |
-| `languid agent export <agent>` | Print every thread as an [ATIF trajectory](trajectories.md), one per line |
-| `languid thread list <agent>` | The agent's threads, most recent first, with the ID `--thread` takes. `--limit <n>` shows more; `--json` prints them all as JSON |
-| `languid thread export <agent> <thread>` | Print one thread as an [ATIF trajectory](trajectories.md), its tasks inside |
+| `languid agent app-password list <handle>` | List the agent's app passwords, with the dates you made them |
+| `languid agent app-password create <handle> <name>` | Make an app password and print it once, in your own terminal |
+| `languid agent app-password revoke <handle> <name>` | [Revoke an app password](app-passwords.md#review-or-revoke-a-password) |
+| `languid agent export <handle>` | Print every thread as an [ATIF trajectory](trajectories.md), one per line |
+| `languid thread list <handle>` | The agent's threads, most recent first, with the ID `--thread` takes. `--limit <n>` shows more; `--json` prints them all as JSON |
+| `languid thread export <handle> <thread>` | Print one thread as an [ATIF trajectory](trajectories.md), its tasks inside |
 
 ## Schedule prompts and job reviews
 
@@ -71,11 +71,11 @@ These commands make [routines](routines.md) that can't run commands or use tools
 
 | command | what it does |
 |---|---|
-| `languid routines add <agent> --at <time> <prompt>` | Run a prompt once at `<time>`, a date and time such as `2026-12-01T09:00:00Z`. `--every <seconds>` repeats it |
-| `languid routines list <agent>` | The agent's schedules, routines and their runs, as JSON |
-| `languid routines disable <agent> <id>` | Stop a schedule from running. `enable` turns it back on |
-| `languid routines delete <agent> <id>` | Delete a schedule |
-| `languid routines jobs <agent> on` | Have your agent look over each finished background job and tell you what needs you. `off` stops it |
+| `languid routines add <handle> --at <time> <prompt>` | Run a prompt once at `<time>`, a date and time such as `2026-12-01T09:00:00Z`. `--every <seconds>` repeats it |
+| `languid routines list <handle>` | The agent's schedules, routines and their runs, as JSON |
+| `languid routines disable <handle> <id>` | Stop a schedule from running. `enable` turns it back on |
+| `languid routines delete <handle> <id>` | Delete a schedule |
+| `languid routines jobs <handle> on` | Have your agent look over each finished background job and tell you what needs you. `off` stops it |
 
 A schedule's `<id>` is its `rkey` in `languid routines list`.
 
@@ -85,13 +85,13 @@ The same rules as [Settings → Computers](/agent/settings?tab=computers#rules).
 
 | command | what it does |
 |---|---|
-| `languid permissions <agent>` | Show every rule. `--json` prints them as JSON |
-| `languid permissions tool <agent> <computer> bash\|edit\|write ask\|allow\|deny` | Make a tool ask first, run without asking, or never run |
-| `languid permissions command <agent> <computer> allow\|deny\|remove <command…>` | Allow or deny a bash command by its first words, or remove that rule |
-| `languid permissions reset <agent> <computer>` | Ask before every `bash`, `edit` and `write` there again |
-| `languid permissions service <agent> <service>` | Approve an outside service (such as `api.delve.town`) so your agent can use it signed in. Add `--ask` or `--remove` |
-| `languid permissions write <agent> <collection>` | Let scripts write one kind of data. Add `--rkey`, `--repo self\|network`, `--ask` or `--remove` |
-| `languid permissions policy <agent> [file\|-]` | Print the full script rules as JSON, or replace them from a file or stdin (`-`). `--default` puts back the default rules |
+| `languid permissions <handle>` | Show every rule. `--json` prints them as JSON |
+| `languid permissions tool <handle> <computer> bash\|edit\|write ask\|allow\|deny` | Make a tool ask first, run without asking, or never run |
+| `languid permissions command <handle> <computer> allow\|deny\|remove <command…>` | Allow or deny a bash command by its first words, or remove that rule |
+| `languid permissions reset <handle> <computer>` | Ask before every `bash`, `edit` and `write` there again |
+| `languid permissions service <handle> <service>` | Approve an outside service (such as `api.delve.town`) so your agent can use it signed in. Add `--ask` or `--remove` |
+| `languid permissions write <handle> <collection>` | Let scripts write one kind of data. Add `--rkey`, `--repo self\|network`, `--ask` or `--remove` |
+| `languid permissions policy <handle> [file\|-]` | Print the full script rules as JSON, or replace them from a file or stdin (`-`). `--default` puts back the default rules |
 
 ## Connect this and other computers
 
@@ -145,9 +145,9 @@ See [Connect an account from a terminal](models.md#connect-an-account-from-a-ter
 | command | what it does |
 |---|---|
 | `languid errors [agent]` | Your agent's error reports, and whether you share them with Languid's maintainer. `--json` prints them as JSON |
-| `languid errors share <agent>` | Share your agent's error reports so they can be fixed. Messages and memory stay private |
-| `languid errors stop <agent>` | Stop sharing them |
-| `languid errors clear <agent>` | Delete your agent's error reports |
+| `languid errors share <handle>` | Share your agent's error reports so they can be fixed. Messages and memory stay private |
+| `languid errors stop <handle>` | Stop sharing them |
+| `languid errors clear <handle>` | Delete your agent's error reports |
 | `languid report ["what went wrong"]` | Send Languid a problem report from this computer. It asks whether to add this computer's Languid logs |
 | `languid report --logs` | The same, adding the logs without asking |
 

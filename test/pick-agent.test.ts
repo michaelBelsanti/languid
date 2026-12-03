@@ -82,6 +82,17 @@ test('languid chat without an agent lists yours or says how to make one', { skip
   const list = await run(clientHome, ['agent', 'list'])
   assert.equal(list.code, 0, list.out)
   for (const n of ['a', 'b']) assert.match(list.out, new RegExp(`^pk${n}${sfx}\\tpk${n}${sfx}\\.\\S+\\t\\S+/\\S+\\tdid:plc:`, 'm'))
+  // Every command that names an agent takes its handle (or its name, as before).
+  const handleA = loadState().agents[`pka${sfx}`].agent.handle
+  const byHandle = await run(clientHome, ['thread', 'list', handleA, '--json'])
+  assert.equal(byHandle.code, 0, byHandle.out)
+  assert.equal(byHandle.out, (await run(clientHome, ['thread', 'list', `pka${sfx}`, '--json'])).out)
+  // eval add goes through the service from a signed-in computer, as the owner's own case.
+  const caseFile = path.join(tmp, 'says-hi.json')
+  fs.writeFileSync(caseFile, JSON.stringify({ $type: 'ai.languid.eval.case', name: 'Says hi', steps: [{ turns: ['hi'], checks: [{ id: 'short', grader: { $type: 'ai.languid.eval.defs#scriptCheck', code: 'return true' } }] }], createdAt: new Date().toISOString() }))
+  const added = await run(clientHome, ['eval', 'add', handleA, caseFile])
+  assert.equal(added.code, 0, added.out)
+  assert.match(added.out, /^says-hi$/m)
 
   // This computer is set up ("box"), but the agent was made after, so it can't use it yet.
   const { hashToken } = await import('../src/hub.ts')

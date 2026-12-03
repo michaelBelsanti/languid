@@ -542,7 +542,7 @@ export class LanguidClient {
   }
 
   /** Write eval cases into the agent's repo (what it may learn from) or the holdout. */
-  async putCases(cases: { rkey: string; value: Record<string, unknown> }[], by: 'agent' | 'holdout' = 'agent') {
+  async putCases(cases: { rkey: string; value: Record<string, unknown> }[], by: 'agent' | 'owner' | 'holdout' = 'agent') {
     return this.post<{ written: number }>('ai.languid.eval.putCases', { cases, by })
   }
 

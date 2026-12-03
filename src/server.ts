@@ -4263,18 +4263,19 @@ export function createService(opts: ServeOptions) {
     }
   }
 
-  // Write cases into the agent's repo (`by: agent`, the default: what it may learn from) or the holdout. Owner only.
+  // Write cases into the agent's repo (`by: agent`, the default: what it may learn from), the owner's own in the agent's
+  // space (`by: owner`, languid eval add from any signed-in computer) or the holdout. Owner only.
   procedures['ai.languid.eval.putCases'] = async (input, caller) => {
     const list = Array.isArray(input?.cases) ? (input.cases as { rkey?: unknown; value?: unknown }[]) : []
     if (!list.length || list.length > 200) throw invalid('cases must hold 1 to 200 cases')
     const by = evalAuthor(input?.by, 'agent')
-    if (by === 'owner') throw invalid('by is agent or holdout')
     const { h, owner, evals } = await ownerEvals(input?.agent, caller)
     for (const c of list) {
       if (typeof c?.rkey !== 'string' || !/^[A-Za-z0-9._:~-]{1,512}$/.test(c.rkey)) throw invalid(`bad rkey ${String(c?.rkey)}`)
       evals.checkCase({ $type: NSID.evalCase, ...(c.value as object) }, `case ${c.rkey}`)
     }
-    const repo = by === 'holdout' ? new SpaceRepo(owner, await evals.openHoldout(owner, h.entry), h.entry.owner) : new SpaceRepo(h.session, h.entry.space)
+    const repo =
+      by === 'holdout' ? new SpaceRepo(owner, await evals.openHoldout(owner, h.entry), h.entry.owner) : by === 'owner' ? new SpaceRepo(owner, h.entry.space, h.entry.owner) : new SpaceRepo(h.session, h.entry.space)
     for (const c of list) await repo.put(NSID.evalCase, c.rkey as string, { $type: NSID.evalCase, ...(c.value as object) })
     invalidateWatch(h.entry.name, NSID.evalCase)
     log(`${caller.handle ?? caller.did} wrote ${list.length} ${by === 'holdout' ? 'held-out ' : ''}cases for ${h.entry.name}`)

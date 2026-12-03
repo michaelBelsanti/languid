@@ -222,9 +222,9 @@ function requireAgent(state: ReturnType<typeof loadState>, name: string | undefi
   const known = Object.keys(state.agents)
   // A signed-in computer keeps no agents of its own: the command reads the PDS directly, so it runs only where the service does.
   if (!known.length && !state.owner && activeServer(state).token) throw new UsageError(`languid ${cmd} runs only on the computer that hosts your Languid service`, cmd)
-  const hint = known.length ? `known agents: ${known.join(', ')}` : 'no agents yet; create one with: languid agent create <name>'
-  if (!name) throw new UsageError(`missing <agent> argument (${hint})`, cmd)
-  if (!state.agents[name]) throw new UsageError(`no agent named "${name}" (${hint})`, cmd)
+  const hint = known.length ? `yours: ${Object.values(state.agents).map((a) => a.agent.handle).join(', ')}` : 'no agents yet; create one with: languid agent create <name>'
+  if (!name) throw new UsageError(`missing <handle> argument (${hint})`, cmd)
+  if (!state.agents[name]) throw new UsageError(`you have no agent ${name.includes('.') ? 'with the handle' : 'named'} ${name} (${hint})`, cmd)
   return getAgent(state, name)
 }
 
@@ -302,7 +302,7 @@ async function agentName(state: ReturnType<typeof loadState>, name: string | und
   if (remote && !state.owner) {
     // Signed in from another computer: the agents are the service's, not this computer's state.
     const known = await fetchOwnerAgents(state)
-    throw new UsageError(`missing <agent> argument (${known.length ? `your agents: ${known.join(', ')}` : 'no agents yet; create one with: languid agent create <name>'})`, cmd)
+    throw new UsageError(`missing <handle> argument (${known.length ? `your agents: ${known.join(', ')}` : 'no agents yet; create one with: languid agent create <name>'})`, cmd)
   }
   return requireAgent(state, name, cmd).name
 }
@@ -314,7 +314,7 @@ async function groupsCommand(state: ReturnType<typeof loadState>, rest: string[]
   if (action && !handle) throw new UsageError(`which group? languid groups ${action} <handle>`, 'groups')
   if (!(await serviceUp(state))) throw new UsageError('groups need a running Languid service (languid login)', 'groups')
   const agent = values.agent ?? rememberedAgent(state) ?? Object.keys(state.agents)[0]
-  if (!agent) throw new UsageError('no agent: pass --agent <agent>', 'groups')
+  if (!agent) throw new UsageError('no agent: pass --agent <handle>', 'groups')
   const client = clientFromState(state, agent)
   if (action === 'join') {
     const out = await client.joinGroup(handle!)
@@ -412,14 +412,38 @@ function yourHandles(agents: OwnerAgent[]): string {
   return agents.length ? `; yours: ${agents.map((a) => a.handle).join(', ')}` : '; you have no agents yet, make one with: languid agent create <name>'
 }
 
+/** The owner's agent with this handle (a leading @ is fine), if any. */
+const withHandle = (agents: OwnerAgent[], arg: string) => agents.find((a) => a.handle.toLowerCase() === arg.replace(/^@/, '').toLowerCase())
+
 /** `languid chat <handle>`: the name of the owner's agent with that handle. A leading @ is fine. */
 async function agentByHandle(state: ReturnType<typeof loadState>, arg: string): Promise<string> {
   const handle = arg.replace(/^@/, '').toLowerCase()
   const agents = await fetchOwnerAgentHandles(state)
   if (!handle.includes('.')) throw new UsageError(`"${arg}" is not a handle; open an agent by its full handle, like languid chat ${agents[0]?.handle ?? 'heron.languid.ai'}${yourHandles(agents)}`, 'chat')
-  const hit = agents.find((a) => a.handle.toLowerCase() === handle)
+  const hit = withHandle(agents, handle)
   if (!hit) throw new UsageError(`you have no agent with the handle ${handle}${yourHandles(agents)}`, 'chat')
   return hit.name
+}
+
+/** Commands whose arguments name an agent, which take its handle as languid chat does (or its name, as before). */
+const AGENT_ARG_COMMANDS = new Set(['agent', 'run', 'routines', 'permissions', 'errors', 'feedback', 'admin', 'eval', 'thread', 'records', 'blocks'])
+/** Could be a handle: dotted words, not a file (case.json) or a provider/model. */
+const handleLike = (a: string) => /^@?[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(a) && !/\.(json|jsonl|md|txt|ya?ml|[cm]?[jt]s)$/i.test(a) && !fs.existsSync(a)
+
+/**
+ * Each argument (or comma-separated --agent item) that is one of the owner's agents' handles, as its name:
+ * `languid eval add void.comind.network case.json`. Anything else stays as typed, so names still work, and
+ * nothing is asked of the service unless an argument looks like a handle.
+ */
+export async function handlesToNames(state: ReturnType<typeof loadState>, args: string[]): Promise<string[]> {
+  if (!args.some(handleLike)) return args
+  let agents: OwnerAgent[]
+  try {
+    agents = await fetchOwnerAgentHandles(state)
+  } catch {
+    return args
+  }
+  return args.map((a) => (handleLike(a) ? (withHandle(agents, a)?.name ?? a) : a))
 }
 
 /**
@@ -1000,7 +1024,7 @@ async function feedbackCommand(state: ReturnType<typeof loadState>, rest: string
     const [, agent, rkey, ...words] = rest
     const statuses = ['fixed', 'wontfix', 'needs-info', 'noted']
     const text = words.join(' ').trim()
-    if (!agent || !rkey || !text) throw new UsageError('languid feedback reply <agent> <rkey> --status fixed|wontfix|needs-info|noted [--version vNNN] "<text>"', cmd)
+    if (!agent || !rkey || !text) throw new UsageError('languid feedback reply <handle> <rkey> --status fixed|wontfix|needs-info|noted [--version vNNN] "<text>"', cmd)
     if (!statuses.includes(values.status)) throw new UsageError(`--status must be one of ${statuses.join(', ')}`, cmd)
     const { reply } = await client.replyFeedback({ agent, rkey, status: values.status, text, ...(values.version ? { version: values.version } : {}) })
     if (values.json) return console.log(JSON.stringify(reply, null, 2))
@@ -1217,7 +1241,7 @@ async function permissionsCommand(state: ReturnType<typeof loadState>, rest: str
   const subs = ['tool', 'command', 'reset', 'write', 'service', 'policy']
   const sub = subs.includes(rest[0]) ? rest[0] : undefined
   const args = sub ? rest.slice(1) : rest
-  if (!args[0]) throw new UsageError('missing <agent> argument', cmd)
+  if (!args[0]) throw new UsageError('missing <handle> argument', cmd)
   if (!(await serviceUp(state))) throw new UsageError('permissions needs a running languid service', cmd)
   const name = await agentName(state, args[0], cmd, true)
   const client = clientFromState(state, name)
@@ -1232,7 +1256,7 @@ async function permissionsCommand(state: ReturnType<typeof loadState>, rest: str
 
   if (sub === 'tool') {
     const [, computer, tool, mode] = args
-    if (!computer || !tool || !mode) throw new UsageError('expected <agent> <computer> <tool> ask|allow|deny', cmd)
+    if (!computer || !tool || !mode) throw new UsageError('expected <handle> <computer> <tool> ask|allow|deny', cmd)
     if (!(RULE_TOOLS as readonly string[]).includes(tool)) throw new UsageError(`tool must be ${RULE_TOOLS.join(', ')} (the others never ask)`, cmd)
     if (!['ask', 'allow', 'deny'].includes(mode)) throw new UsageError('mode must be ask, allow or deny', cmd)
     const r = rulesOf(computer)
@@ -1246,7 +1270,7 @@ async function permissionsCommand(state: ReturnType<typeof loadState>, rest: str
   if (sub === 'command') {
     const [, computer, action, ...words] = args
     const command = words.join(' ').replace(/\s+/g, ' ').trim()
-    if (!computer || !['allow', 'deny', 'remove'].includes(action ?? '') || !command) throw new UsageError('expected <agent> <computer> allow|deny|remove <command…>', cmd)
+    if (!computer || !['allow', 'deny', 'remove'].includes(action ?? '') || !command) throw new UsageError('expected <handle> <computer> allow|deny|remove <command…>', cmd)
     const r = rulesOf(computer)
     const next = { ...r, allowCommands: r.allowCommands.filter((x) => x !== command), denyCommands: r.denyCommands.filter((x) => x !== command) }
     if (action === 'remove' && next.allowCommands.length === r.allowCommands.length && next.denyCommands.length === r.denyCommands.length) {
@@ -1262,14 +1286,14 @@ async function permissionsCommand(state: ReturnType<typeof loadState>, rest: str
 
   if (sub === 'reset') {
     const computer = args[1]
-    if (!computer) throw new UsageError('expected <agent> <computer>', cmd)
+    if (!computer) throw new UsageError('expected <handle> <computer>', cmd)
     await client.setComputerRules(computer, { allow: [], deny: [], allowCommands: [], denyCommands: [] })
     return console.log(`${name}: asks you before every bash, edit and write on ${computer}`)
   }
 
   if (sub === 'write') {
     const collection = args[1]
-    if (!collection) throw new UsageError('expected <agent> <collection>', cmd)
+    if (!collection) throw new UsageError('expected <handle> <collection>', cmd)
     const where = values.repo ?? 'both'
     let rule
     try {
@@ -1294,7 +1318,7 @@ async function permissionsCommand(state: ReturnType<typeof loadState>, rest: str
 
   if (sub === 'service') {
     const service = args[1]
-    if (!service) throw new UsageError('expected <agent> <service>', cmd)
+    if (!service) throw new UsageError('expected <handle> <service>', cmd)
     let rule
     try {
       rule = serviceRule(service, values.ask ? 'approve' : 'allow')
@@ -1481,11 +1505,14 @@ async function main() {
     throw new UsageError(msg.charAt(0).toLowerCase() + msg.slice(1), helpTopic(raw))
   }
   const { values, positionals } = parsed
-  const [rawCommand, ...rest] = positionals
+  const [rawCommand, ...typed] = positionals
   // Keep existing scripts and installed runner services working.
   // Old names: machine is computer; wakeups is routines (renamed 2026-12-02).
   const cmd = rawCommand === 'machine' ? 'computer' : rawCommand === 'wakeups' ? 'routines' : rawCommand
   const state = loadState()
+  // An agent is named by its handle, as in languid chat (or by its name, as before).
+  const rest = cmd && AGENT_ARG_COMMANDS.has(cmd) ? await handlesToNames(state, typed) : typed
+  if (typeof values.agent === 'string' && values.agent) values.agent = (await handlesToNames(state, values.agent.split(',').map((a) => a.trim()))).join(',')
   // An installation (it has an owner on its PDS) writes space URIs in its PDS's form: Spaces alpha or beta.
   if (state.owner && state.pds && cmd && cmd !== 'help') await detectSpaceUriForm(state.pds, { tries: cmd === 'serve' ? 10 : 1 })
 
@@ -1537,7 +1564,7 @@ async function main() {
       if (rest[0] === 'instructions') {
         // An agent's instructions: show, set, append lines, or undo the last change. Through the service, as the owner.
         const name = rest[1]
-        if (!name) throw new UsageError('use agent instructions <agent> [--set "…" | --append "…" | --undo]', 'agent')
+        if (!name) throw new UsageError('use agent instructions <handle> [--set "…" | --append "…" | --undo]', 'agent')
         if (!(await serviceUp(state))) throw new UsageError('agent instructions needs a running languid service', 'agent')
         const client = clientFromState(state, name)
         const r = await client.instructions(values.undo ? { undo: true } : values.set !== undefined ? { set: values.set } : values.append !== undefined ? { append: values.append } : {})
@@ -1548,7 +1575,7 @@ async function main() {
       if (rest[0] === 'app-password') {
         const [, action, agent, name, extra] = rest
         if (!agent || extra || (action === 'list' ? name !== undefined : !name || (action !== 'create' && action !== 'revoke'))) {
-          throw new UsageError('use app-password list <agent> or app-password create|revoke <agent> <name>', 'agent')
+          throw new UsageError('use app-password list <handle> or app-password create|revoke <handle> <name>', 'agent')
         }
         const client = clientFromState(state, agent)
         if (action === 'list') {
@@ -1588,7 +1615,7 @@ async function main() {
         await h.load()
         if (!m) {
           console.log(`${entry.name} uses ${h.config.provider}/${h.config.model}`)
-          console.log(c.dim('change it with: languid agent model <agent> <provider/id>   (list options: languid models [filter])'))
+          console.log(c.dim('change it with: languid agent model <handle> <provider/id>   (list options: languid models [filter])'))
           return
         }
         const before = `${h.config.provider}/${h.config.model}`
@@ -1598,7 +1625,7 @@ async function main() {
       }
       if (rest[0] === 'export') {
         // JSONL, one trajectory per conversation; tasks are embedded in the conversation that started them.
-        if (!rest[1]) throw new UsageError('use agent export <agent> [--format atif]', 'agent')
+        if (!rest[1]) throw new UsageError('use agent export <handle> [--format atif]', 'agent')
         if (values.format !== undefined && values.format !== 'atif') throw new UsageError('the only format is atif', 'agent')
         if (!(await serviceUp(state))) throw new UsageError('agent export needs a running languid service', 'agent')
         const client = clientFromState(state, rest[1])
@@ -2055,7 +2082,7 @@ async function main() {
       if (sub === 'fix') {
         // The cheapest fix for some cases' checks: an instruction edit, tested, then proposed in the Inbox.
         const [name, ...keys] = rest.slice(1)
-        if (!name || !keys.length) throw new UsageError('use eval fix <agent> <case>… [--budget 2] [--revert]', cmd)
+        if (!name || !keys.length) throw new UsageError('use eval fix <handle> <case>… [--budget 2] [--revert]', cmd)
         if (!(await serviceUp(state))) throw new UsageError('eval fix needs a running languid service', cmd)
         const client = clientFromState(state, name)
         const maxUsd = values.budget === undefined ? undefined : Number(values.budget)
@@ -2076,7 +2103,7 @@ async function main() {
       if (sub === 'sleep') {
         // The sleep-time pass, through the service as the owner.
         const name = rest[1]
-        if (!name) throw new UsageError('use eval sleep <agent> [--since 24h] [--budget 0.50] | --undo <pass> | --nightly on|off', cmd)
+        if (!name) throw new UsageError('use eval sleep <handle> [--since 24h] [--budget 0.50] | --undo <pass> | --nightly on|off', cmd)
         if (!(await serviceUp(state))) throw new UsageError('eval sleep needs a running languid service', cmd)
         const client = clientFromState(state, name)
         if (values.nightly !== undefined) {
@@ -2085,7 +2112,7 @@ async function main() {
           return console.log(values.nightly === 'on' ? `${name} gets a sleep-time pass every night` : `no nightly sleep-time pass for ${name}`)
         }
         if (values.undo) {
-          if (!rest[2]) throw new UsageError('use eval sleep <agent> --undo <pass>', cmd)
+          if (!rest[2]) throw new UsageError('use eval sleep <handle> --undo <pass>', cmd)
           const r = await client.sleep({ undo: rest[2] })
           return console.log(`undid pass ${r.pass}: removed ${r.removed} case${r.removed === 1 ? '' : 's'}`)
         }
@@ -2113,7 +2140,7 @@ async function main() {
       if (sub === 'examine' || sub === 'results') {
         // Through the service, as the owner: these work from any signed-in computer.
         const [name, ref] = rest.slice(1)
-        if (!name || !ref) throw new UsageError(sub === 'examine' ? 'use eval examine <agent> <case>' : 'use eval results <agent> <run>', cmd)
+        if (!name || !ref) throw new UsageError(sub === 'examine' ? 'use eval examine <handle> <case>' : 'use eval results <handle> <run>', cmd)
         if (!(await serviceUp(state))) throw new UsageError(`eval ${sub} needs a running languid service`, cmd)
         const client = clientFromState(state, name)
         if (sub === 'results') return printRunResults(await client.runResults(ref), values.json)
@@ -2138,7 +2165,19 @@ async function main() {
         }
       }
       const holdoutAdd = sub === 'holdout'
-      if (holdoutAdd && rest[1] !== 'add') throw new UsageError('eval holdout add <agent> <case.json | dir>…', cmd)
+      if (holdoutAdd && rest[1] !== 'add') throw new UsageError('eval holdout add <handle> <case.json | dir>…', cmd)
+      if ((sub === 'add' || holdoutAdd) && !state.owner) {
+        // A signed-in computer: the service writes them, as the owner.
+        const name = holdoutAdd ? rest[2] : rest[1]
+        const files = rest.slice(holdoutAdd ? 3 : 2)
+        if (!name) throw new UsageError('missing <handle>: its handle, like languid eval add heron.languid.ai case.json', cmd)
+        if (!files.length) throw new UsageError('missing <case.json | dir>', cmd)
+        if (!(await serviceUp(state))) throw new UsageError('eval add needs your languid service; sign in with: languid login', cmd)
+        const cases = (await import('./evals.ts')).readCaseFiles(files)
+        await clientFromState(state, name).putCases(cases, holdoutAdd ? 'holdout' : 'owner')
+        for (const k of cases) console.log(`${k.rkey}${holdoutAdd ? c.dim('  (held out)') : ''}`)
+        return
+      }
       const entry = requireAgent(state, holdoutAdd ? rest[2] : rest[1], cmd)
       const args = rest.slice(holdoutAdd ? 3 : 2)
       const { SpaceRepo } = await import('./atproto/space.ts')
@@ -2179,7 +2218,7 @@ async function main() {
       }
       if (sub === 'save') {
         const threadKey = args[0] ?? values.thread
-        if (!threadKey) throw new UsageError('eval save <agent> <thread> [--at <message>] --note "…" [--bad] [--holdout]', cmd)
+        if (!threadKey) throw new UsageError('eval save <handle> <thread> [--at <message>] --note "…" [--bad] [--holdout]', cmd)
         const all = await new SpaceRepo(agent, entry.space).list()
         const thread = all.find((r) => r.collection === NSID.thread && r.rkey === threadKey)
         if (!thread) throw new UsageError(`${entry.name} has no thread ${threadKey}`, cmd)
@@ -2206,7 +2245,7 @@ async function main() {
       }
       if (sub === 'show') {
         const key = args[0]
-        if (!key) throw new UsageError('eval show <agent> <run>', cmd)
+        if (!key) throw new UsageError('eval show <handle> <run>', cmd)
         const all = await evals.runsOf(readers, entry)
         const run = all.runs.find((r) => r.rkey === key)
         if (!run) throw new UsageError(`no run ${key}`, cmd)
@@ -2225,7 +2264,7 @@ async function main() {
         const spec = args[0]
         const config = await new SpaceRepo(agent, entry.space).get(NSID.agentConfig, 'self')
         if (!config) throw new Error(`${entry.name} has no config`)
-        if (!spec) return console.log(evals.judgeFor(state, config.value) ?? 'none: set one with languid eval judge <agent> <provider/model>, or for every agent with --default')
+        if (!spec) return console.log(evals.judgeFor(state, config.value) ?? 'none: set one with languid eval judge <handle> <provider/model>, or for every agent with --default')
         if (!spec.includes('/')) throw new UsageError('the judge is provider/model', cmd)
         const value = { ...(config.value as any), evals: { ...(config.value as any).evals, judge: spec }, updatedAt: new Date().toISOString() }
         await new SpaceRepo(agent, entry.space).put(NSID.agentConfig, 'self', value)
@@ -2279,7 +2318,7 @@ async function main() {
         if (threads.length > limit) console.log(c.dim(`${threads.length - limit} older; --limit ${threads.length} shows all`))
         return
       }
-      if (action !== 'export' || !name || !thread) throw new UsageError(action === 'export' ? 'use thread export <agent> <thread>' : 'use thread list <agent> or thread export <agent> <thread>', cmd)
+      if (action !== 'export' || !name || !thread) throw new UsageError(action === 'export' ? 'use thread export <handle> <thread>' : 'use thread list <handle> or thread export <handle> <thread>', cmd)
       if (values.format !== undefined && values.format !== 'atif') throw new UsageError('the only format is atif', cmd)
       if (!(await serviceUp(state))) throw new UsageError('thread export needs a running languid service', cmd)
       return console.log(JSON.stringify(await clientFromState(state, name).exportTrajectory(thread), null, 2))
@@ -2366,7 +2405,7 @@ async function connectCommand(state: ReturnType<typeof loadState>, cmd: string, 
         console.log(`Open ${c.cyan(page)} and enter this code:\n\n  ${c.bold(code)}\n`)
         console.log(c.dim('Waiting for you to approve it (up to 15 minutes; Ctrl-C cancels)…'))
       }, { signal: controller.signal })
-      if (conn.status === 'connected') return console.log(c.green(`Connected ${conn.name}.`) + c.dim(` Pick one of its models with: languid agent model <agent> <provider/id>`))
+      if (conn.status === 'connected') return console.log(c.green(`Connected ${conn.name}.`) + c.dim(` Pick one of its models with: languid agent model <handle> <provider/id>`))
       if (conn.status === 'error') {
         process.exitCode = 1
         return console.log(c.red(`${conn.name} didn't connect.`) + (id === 'chatgpt' ? ' The code may have expired, or device-code sign-in is off in ChatGPT\'s security settings.' : ' The code may have expired, or the sign-in was declined.'))
@@ -2426,7 +2465,7 @@ async function serverCommand(client: LanguidClient, cmd: string, rest: string[],
     ...(toggle(v.images, v['no-images']) !== undefined ? { images: toggle(v.images, v['no-images']) } : {}),
   })
   console.log(c.green(`${existing ? 'Saved' : 'Connected'} ${saved.name}.`) + ` Models: ${saved.models.map((m) => m.value).join(', ')}`)
-  console.log(c.dim(`Pick one with: languid agent model <agent> ${saved.models[0]?.value ?? '<provider/id>'}`))
+  console.log(c.dim(`Pick one with: languid agent model <handle> ${saved.models[0]?.value ?? '<provider/id>'}`))
 }
 
 /** A line typed at the terminal without echoing it. */

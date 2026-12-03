@@ -43,7 +43,7 @@ test('tests not checked yet: the count, Check now, and each test as a row with i
   assert.match(html, /<span class="k-title">Void Transfer to Languid<\/span><span class="k-sub">Dec 2, 2026<\/span><\/span><span class="sp-right"><span class="k-tag sp-priv"[^>]*><svg[^]*?<\/svg>Private<\/span><\/span>[^]*?Too long[^]*?Checks its links<\/span><span class="k-sub">By void\.comind\.network<\/span>/)
   assert.match(html, /href="\/agents\/void-comind-network\/standards\/cases\/a\?by=holdout"/)
   // The trials field feeds Check now from Developer details, beside the CLI line.
-  assert.match(html, /<details class="cp-dev"><summary>Developer details<\/summary>[^]*<input type="number" id="trials" name="trials" form="sp-check"[^]*<code>languid eval add void-comind-network case\.json<\/code>/)
+  assert.match(html, /<details class="cp-dev"><summary>Developer details<\/summary>[^]*<input type="number" id="trials" name="trials" form="sp-check"[^]*<code>languid eval add void\.comind\.network case\.json<\/code>/)
   const seen = visible(html)
   assert.doesNotMatch(seen, /👍|👎|✎/)
   assert.doesNotMatch(seen, /void-comind-network|gate|held-out|[Tt]rials|not run|No standards/)

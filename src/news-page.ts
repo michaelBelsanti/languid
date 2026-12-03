@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 206, date: '2026-12-03', title: 'Every command takes a handle', body: 'Every languid command that names an agent now takes the agent’s handle, as languid chat does: languid eval add scout.languid.ai case.json, languid thread list scout.languid.ai. languid eval add now works from any computer you’re signed in on. Run languid update first.', href: '/docs/commands' },
   { n: 205, date: '2026-12-03', title: 'Pick reasoning in the Model menu', body: 'The Model menu has Off, Low, Medium and High under Reasoning for models that reason, such as Inkling 2 Small. Each thread keeps its own. Languid’s picks show once.', href: '/docs/models' },
   { n: 204, date: '2026-12-03', title: 'Standards leads with the score', body: 'An agent’s Standards page now opens with one line: how many of your tests it passes, when it was last checked, and how that compares with the check before. Check now runs every test. Your tests are listed under it, with the private ones marked Private and each try’s result, and past checks and developer settings are folded away. Feedback now shows as drawn thumbs instead of emoji.', href: '/docs/standards' },
   { n: 203, date: '2026-12-03', title: 'Share feedback from the chat', body: 'When your agent asks to share its error reports and feedback with Languid, you can say yes right in the chat, even with Allow all on. Inkling 2 Small also no longer shows a tool call as its reply: the call runs.', href: '/agent/settings?tab=advanced#errors' },

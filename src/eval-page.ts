@@ -291,7 +291,7 @@ export function evalsPage(v: EvalsView): Page {
   const judgeOptions =
     `<option value=""${v.judge ? '' : ' selected'}>${v.judgeDefault ? `The installation's (${esc(v.judgeDefault)})` : 'None'}</option>` +
     v.models.map((m) => `<option value="${esc(m.value)}"${m.value === v.judge ? ' selected' : ''}>${esc(m.name)}</option>`).join('')
-  const cli = `languid eval add ${v.agent} case.json`
+  const cli = `languid eval add ${v.handle} case.json`
   const dev =
     `<details class="cp-dev"><summary>Developer details</summary>` +
     form(

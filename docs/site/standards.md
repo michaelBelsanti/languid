@@ -26,13 +26,13 @@ Each piece of feedback has its own page: your note, the reply you flagged, and *
 
 ## Turn feedback into practice
 
-`languid eval examine <agent> <feedback>` reads one piece of your feedback and works out what it means in checks a script can run. "Too many questions" becomes "at most one question per reply". It keeps a check only if it fails the reply you flagged and passes a fixed version of it. Then it writes about 20 practice standards: new messages, modelled on your own recent ones, where the same problem could show up. They hold those checks and are tagged `practice`.
+`languid eval examine <handle> <feedback>` reads one piece of your feedback and works out what it means in checks a script can run. "Too many questions" becomes "at most one question per reply". It keeps a check only if it fails the reply you flagged and passes a fixed version of it. Then it writes about 20 practice standards: new messages, modelled on your own recent ones, where the same problem could show up. They hold those checks and are tagged `practice`.
 
-Your feedback itself stays held out. The practice set is what your agent can learn from; your feedback is what shows whether it did. Add `--baseline 1` to check your agent on the practice set straight away, and `languid eval results <agent> <run>` to see a run's pass rates again.
+Your feedback itself stays held out. The practice set is what your agent can learn from; your feedback is what shows whether it did. Add `--baseline 1` to check your agent on the practice set straight away, and `languid eval results <handle> <run>` to see a run's pass rates again.
 
 ## Every correction becomes a test
 
-`languid eval sleep <agent> --nightly on` gives your agent a pass over each day's conversations while it's idle. Where you corrected it, asked again, stopped it or said no, it writes a check and practice standards for the lesson, and keeps the check only if it would have caught the reply and passes the replies you liked. Where you thanked it or acted on its reply, it writes a standard so that stays good. It spends at most $0.50 of credit a night. `languid eval sleep <agent>` runs it now, and each run prints what it added with an `--undo` line.
+`languid eval sleep <handle> --nightly on` gives your agent a pass over each day's conversations while it's idle. Where you corrected it, asked again, stopped it or said no, it writes a check and practice standards for the lesson, and keeps the check only if it would have caught the reply and passes the replies you liked. Where you thanked it or acted on its reply, it writes a standard so that stays good. It spends at most $0.50 of credit a night. `languid eval sleep <handle>` runs it now, and each run prints what it added with an `--undo` line.
 
 ## Fixes in your Inbox
 
@@ -47,7 +47,7 @@ When the nightly pass or `languid eval fix` finds a few lines of instructions th
 
 If earlier standards fail with the lines, the card says how many.
 
-**Approve** adds the lines, and **Undo** right after takes them out again. **Skip** turns the suggestion down. `languid agent instructions <agent>` shows the instructions, and `--set`, `--append` and `--undo` change them from the terminal.
+**Approve** adds the lines, and **Undo** right after takes them out again. **Skip** turns the suggestion down. `languid agent instructions <handle>` shows the instructions, and `--set`, `--append` and `--undo` change them from the terminal.
 
 ## What checks cost, and how to limit them
 
