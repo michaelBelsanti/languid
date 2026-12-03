@@ -51,7 +51,8 @@ import { DEFAULT_SERVICE, displayNameOf, getAgent, home, loadState, peekState as
 import { stateReader, type StateView } from './state-access.ts'
 import { agentRefusal, FREE_HOSTED_AGENTS, hostedAgentsOf, sameHost } from './agent-tier.ts'
 import { moveRules, savedRunApproval } from './approvals.ts'
-import { bashCommand, parseCommands, RULE_TOOLS, suggestCommand, type ComputerRules } from './permissions.ts'
+import { bashCommand, parseCommands, RULE_TOOLS, suggestCommand, toolMode, type ComputerRules } from './permissions.ts'
+import { ABILITIES, abilityChoice, COMPUTER_ROWS, ruleOf, setAbility, type Choice } from './abilities.ts'
 import { hashToken, RunnerHub } from './hub.ts'
 import { ACCOUNTS_COOKIE, atprotoProtocol, CLIENT_SCOPE, cookie, EXTRA_SCOPES, extraScope, grantedExtras, SELF_AGENT_SCOPE, grantsSelfAgent, grantsTelemetry, LoginError, Logins, oauthKeysFromEnv, oauthOrigin, SESSION_COOKIE, type AgentSetup, type OAuthProtocol, type Page, type SpaceGrant } from './oauth.ts'
 import { computerPage, computersPage, type ComputerRow, type Invite } from './computers.ts'
@@ -8343,6 +8344,53 @@ export function createService(opts: ServeOptions) {
           log(`${who.handle} set ${name}'s permissions to ${mode} from settings`)
           return back({ text: `Saved: ${mode === 'ask' ? 'Ask first' : mode === 'allow' ? 'Allow all' : 'Auto'}.` }, 'approval')
         }
+        if (action === 'abilities') {
+          // The list of abilities (abilities.ts): only rows that changed are written, so untouched ones keep their defaults.
+          const said: string[] = []
+          const mode = form.get('approval')
+          if ((mode === 'ask' || mode === 'allow' || mode === 'auto') && mode !== (h.config.approval ?? 'ask')) {
+            await withLock(h.entry.name, () => h.updateConfig({ approval: mode === 'ask' ? undefined : mode }))
+            said.push(`Everything else: ${mode === 'ask' ? 'Ask' : mode === 'allow' ? 'Always' : 'Auto'}`)
+          }
+          const isChoice = (x: unknown): x is Choice => x === 'always' || x === 'ask' || x === 'never'
+          try {
+            await withLock(h.entry.name, async () => {
+              let rules = [...h.policy().rules]
+              for (const a of ABILITIES) {
+                const c = form.get(`ab:${a.id}`)
+                if (!isChoice(c) || c === abilityChoice(rules, a)) continue
+                rules = setAbility(rules, a, c)
+                said.push(`${a.label}: ${c === 'always' ? 'Always' : c === 'ask' ? 'Ask' : 'Never'}`)
+              }
+              if (rules.length > L.policyRules) throw new Error(`at most ${L.policyRules} rules`)
+              if (said.length && JSON.stringify(rules) !== JSON.stringify(h.policy().rules)) {
+                const same = JSON.stringify({ rules }) === JSON.stringify(parsePolicy(DEFAULT_POLICY))
+                await h.updateConfig({ policy: same ? undefined : { rules } })
+              }
+            })
+          } catch (e: unknown) {
+            return back({ text: `Not saved: ${(e instanceof Error ? e.message : String(e)).replace(/^./, (c) => c.toLowerCase())}.`, error: true }, 'abilities')
+          }
+          await refreshRunners(h)
+          for (const computer of h.computers.keys()) {
+            const now = h.rulesFor(computer)
+            const next: ComputerRules = { ...now, allow: [...now.allow], deny: [...now.deny] }
+            for (const r of COMPUTER_ROWS) {
+              const c = form.get(`pc:${computer}:${r.id}`)
+              if (!isChoice(c)) continue
+              const was = toolMode(now, r.tools[0])
+              if ((c === 'always' ? 'allow' : c === 'never' ? 'deny' : 'ask') === was && r.tools.every((t) => toolMode(now, t) === was)) continue
+              next.allow = next.allow.filter((t) => !(r.tools as readonly string[]).includes(t))
+              next.deny = next.deny.filter((t) => !(r.tools as readonly string[]).includes(t))
+              if (c === 'always') next.allow.push(...r.tools)
+              if (c === 'never') next.deny.push(...r.tools)
+              said.push(`${r.label} on ${computer}: ${c === 'always' ? 'Always' : c === 'ask' ? 'Ask' : 'Never'}`)
+            }
+            if (JSON.stringify(next) !== JSON.stringify(now)) await h.setRules(computer, next)
+          }
+          log(`${who.handle} changed what ${name} can do from settings: ${said.join('; ') || 'nothing'}`)
+          return back({ text: said.length ? `Saved what ${name} can do. ${said.join('. ')}.` : `Saved what ${name} can do.` }, 'abilities')
+        }
         if (action === 'rules') {
           const computer = form.get('computer') ?? ''
           await refreshRunners(h)
@@ -8720,7 +8768,9 @@ export function createService(opts: ServeOptions) {
         blocks: [...h.blocks.values()].map((b) => b.value),
         ...(h.config.policy === undefined ? {} : { policy: JSON.stringify(h.config.policy, null, 2) }),
         defaultPolicy: JSON.stringify(DEFAULT_POLICY, null, 2),
-        writeRules: h.policy().rules.filter(isWriteRule),
+        policyRules: h.policy().rules,
+        // A row of the list of abilities (abilities.ts) shows there, not again under More rules.
+        writeRules: h.policy().rules.filter((r) => isWriteRule(r) && !ABILITIES.some((a) => ruleOf(a, r))),
         serviceRules: h.policy().rules.filter(isServiceRule),
         methodRules: h.policy().rules.filter(isXrpcRule),
         ...(h.entry.self

@@ -87,7 +87,7 @@ test('policy gates ai.languid.xrpc.call by approved service and enforces the har
   assert.ok(isServiceRule(approvedDelve.rules[0]))
   assert.equal(decide(approvedDelve, call('did:web:api.delve.town', 'town.delve.notification.listNotifications', false)).effect, 'allow')
   assert.equal(decide(approvedDelve, call('did:web:api.delve.town', 'town.delve.notification.updateSeen', true)).effect, 'allow')
-  assert.equal(decide(approvedDelve, call('did:web:api.bsky.app', 'app.bsky.feed.getTimeline', false)).effect, 'approve')
+  assert.equal(decide(approvedDelve, call('did:web:api.example.com', 'com.example.feed.getTimeline', false)).effect, 'approve')
   assert.equal(decide(approvedDelve, call('pds', 'app.bsky.actor.getPreferences', false)).effect, 'approve')
 
   // Older custom policies without an ai.languid.xrpc.call rule get it via withBuiltins; an explicit deny stays denied.
@@ -504,6 +504,29 @@ test('agents authenticate to PDS-native endpoints and real service-auth end to e
   })
   assert.equal(removeMethod.status, 303)
   assert.ok(!(await client.getPermissions()).policy.rules.some((r) => isXrpcRule(r) && r.xrpc === 'app.bsky.feed.*'))
+
+  // The list of abilities (abilities.ts): one form, a row per thing the agent can do; only changed rows are written.
+  const listed = await (await fetch(`${url}/agents/${entry.name}/settings?tab=permissions`, { headers: { cookie } })).text()
+  assert.match(listed, /id="abilities"/)
+  assert.match(listed, /name="ab:bluesky-read" value="always" checked/)
+  assert.match(listed, /name="approval" value="ask" checked/)
+  const saveList = await fetch(`${url}/agents/${entry.name}/settings`, {
+    method: 'POST',
+    redirect: 'manual',
+    headers: { cookie, origin: url, 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ action: 'abilities', 'ab:bluesky-read': 'always', 'ab:bluesky-post': 'always', 'ab:bluesky-chat': 'never', approval: 'auto' }),
+  })
+  assert.equal(saveList.status, 303)
+  const after = (await client.getPermissions()).policy.rules
+  assert.ok(after.some((r) => r.collection === 'app.bsky.feed.like' && r.repo === 'network' && r.effect === 'allow'))
+  assert.ok(after.some((r) => r.xrpc === 'chat.bsky.*' && r.effect === 'deny'))
+  assert.equal(after.filter((r) => r.xrpc === 'app.bsky.*').length, 1, 'an unchanged row writes nothing new')
+  const relisted = await (await fetch(`${url}/agents/${entry.name}/settings?tab=permissions`, { headers: { cookie } })).text()
+  assert.match(relisted, /name="ab:bluesky-post" value="always" checked/)
+  assert.match(relisted, /name="ab:bluesky-chat" value="never" checked/)
+  assert.match(relisted, /name="approval" value="auto" checked/)
+  // Its rows don't show again under More rules.
+  assert.doesNotMatch(relisted.slice(relisted.indexOf('id="writes"')), /<code>app\.bsky\.feed\.like<\/code><span class="tag/)
 
   // Remove the Delvetown rule via settings.
   const delRule = perms.policy.rules.find((r) => isServiceRule(r) && r.service === 'did:web:api.delve.town')!

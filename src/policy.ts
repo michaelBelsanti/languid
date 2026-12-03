@@ -89,6 +89,13 @@ export const BUILTIN_RULES: PolicyRule[] = [
  * Bluesky's public AppView. No identity goes with them and nothing is written; the agent's owner
  * asked for this (blip, 2026-11-26). A rule of the owner's naming the service decides instead.
  */
+/**
+ * Reading Bluesky as the account never asks (Cameron, 2026-12-03, permissions proposal: "Reading never asks"): its
+ * AppView only, so a call can't carry what the agent read to another host. abilities.ts's Read Bluesky row; an owner's
+ * own rule of the same shape (Ask, Never) decides instead.
+ */
+export const READ_BLUESKY_RULE: PolicyRule = { method: XRPC_CALL_METHOD, xrpc: 'app.bsky.*', service: 'did:web:api.bsky.app', effect: 'allow' }
+
 export const PUBLIC_READ_RULES: PolicyRule[] = ['did:web:public.api.bsky.app', 'did:web:api.bsky.app'].map((service) => ({ method: XRPC_CALL_METHOD, service, public: true, effect: 'allow' }))
 
 /**
@@ -119,7 +126,9 @@ export const DEFAULT_POLICY: Policy = {
     { method: 'ai.languid.machine.*', repo: 'self', collection: 'ai.languid.machine', effect: 'approve' },
     // The web (src/web-search.ts): searching is allowed; web.fetch asks first for URLs that didn't come
     // from a search or the owner. Notifying the owner on their own channels is allowed (rate limited).
-    // Unauthenticated reads of Bluesky's public AppView go before the rule that asks about every service.
+    // Unauthenticated reads of Bluesky's public AppView, and reading Bluesky as the account on its AppView, go before
+    // the rule that asks about every service.
+    READ_BLUESKY_RULE,
     ...PUBLIC_READ_RULES,
     ...BUILTIN_RULES,
   ],
@@ -142,6 +151,10 @@ export function withBuiltins(policy: Policy): Policy {
   const reads = PUBLIC_READ_RULES.filter((p) => !rules.some((r) => r.service !== undefined && glob(r.method, XRPC_CALL_METHOD) && (r.service === p.service || glob(r.service, p.service!))))
   const at = rules.findIndex((r) => glob(r.method, XRPC_CALL_METHOD) && r.service === undefined && r.xrpc === undefined && !r.public)
   if (reads.length && at >= 0) rules = [...rules.slice(0, at), ...reads, ...rules.slice(at)]
+  // Reading Bluesky, unless the owner's rules set it: before the first rule that would decide any xrpc.call.
+  const own = rules.some((r) => r.method === READ_BLUESKY_RULE.method && r.xrpc === READ_BLUESKY_RULE.xrpc && r.service === READ_BLUESKY_RULE.service && !r.public)
+  const first = rules.findIndex((r) => glob(r.method, XRPC_CALL_METHOD) && !r.public)
+  if (!own && first >= 0) rules = [...rules.slice(0, first), READ_BLUESKY_RULE, ...rules.slice(first)]
   return rules === policy.rules ? policy : { ...policy, rules }
 }
 

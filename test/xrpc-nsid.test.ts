@@ -30,12 +30,14 @@ test('Always allow on an xrpc call offers its NSID, and the rule allows that met
   assert.equal(decide(policy, req('app.bsky.feed.getActorLikes', 'did:web:api.bsky.app')).effect, 'allow')
   assert.equal(decide(policy, req('app.bsky.feed.getActorLikes', 'did:web:other.example')).effect, 'allow')
   assert.equal(decide(policy, req('app.bsky.feed.getActorLikes', 'pds', true)).effect, 'allow')
-  assert.equal(decide(policy, req('app.bsky.feed.getTimeline', 'did:web:api.bsky.app')).effect, 'approve')
+  // Reading Bluesky on its AppView never asks (READ_BLUESKY_RULE); elsewhere a method needs its own rule.
+  assert.equal(decide(policy, req('app.bsky.feed.getTimeline', 'did:web:api.bsky.app')).effect, 'allow')
+  assert.equal(decide(policy, req('app.bsky.feed.getTimeline', 'did:web:other.example')).effect, 'approve')
 
   // A namespace covers its methods, and nothing outside it.
   const ns = { rules: [xrpcRule('app.bsky.feed.*', 'allow'), ...DEFAULT_POLICY.rules] }
   assert.equal(decide(ns, req('app.bsky.feed.getTimeline', 'did:web:api.bsky.app')).effect, 'allow')
-  assert.equal(decide(ns, req('app.bsky.graph.getFollows', 'did:web:api.bsky.app')).effect, 'approve')
+  assert.equal(decide(ns, req('app.bsky.graph.getFollows', 'did:web:other.example')).effect, 'approve')
 
   // Older whole-service rules still decide calls to their service.
   const legacy = { rules: [serviceRule('api.bsky.app', 'allow'), ...DEFAULT_POLICY.rules] }

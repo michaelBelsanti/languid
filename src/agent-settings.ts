@@ -10,6 +10,7 @@ import { DEFAULT_IDLE_MINUTES, DEFAULT_KEEP_RECENT_TOKENS, DEFAULT_RESERVE_TOKEN
 import { serviceLabel } from './atproto/service-proxy.ts'
 import { RULE_TOOLS, toolMode, type ComputerRules } from './permissions.ts'
 import type { PolicyRule } from './policy.ts'
+import { ABILITIES, abilityChoice, COMPUTER_ROWS, type Choice } from './abilities.ts'
 import type { Block } from './records.ts'
 import type { TelemetryStatus } from './telemetry.ts'
 import { CONNECTIONS, type Connection, HOUSE_LABEL, makerOf, RECENT_SHOWN } from './model-groups.ts'
@@ -60,6 +61,8 @@ export interface SettingsView {
   /** The agent's own script policy as JSON, or undefined when it uses the default. */
   policy?: string
   defaultPolicy: string
+  /** Every rule of its script policy, builtins included: what the list of abilities reads (abilities.ts). */
+  policyRules?: PolicyRule[]
   /** The record-write rules in its policy (see isWriteRule), in order. */
   writeRules: PolicyRule[]
   /** The authenticated-service rules in its policy (see isServiceRule), in order. */
@@ -137,7 +140,7 @@ export const SETTINGS_TABS = [
   { id: 'threads', label: 'Threads', sections: ['memory', 'archived', 'long-threads', 'jobs', 'tasks'] },
   { id: 'computers', label: 'Computers', sections: ['computers', 'rules'] },
   { id: 'tools', label: 'Tools', sections: ['mcp', 'mcp-local'] },
-  { id: 'permissions', label: 'Permissions', sections: ['approval', 'access', 'sites', 'services', 'writes', 'scripts'] },
+  { id: 'permissions', label: 'Permissions', sections: ['access', 'abilities', 'more', 'approval', 'sites', 'services', 'writes', 'scripts'] },
   { id: 'advanced', label: 'Advanced', sections: ['errors', 'about', 'delete'] },
 ] as const
 
@@ -213,6 +216,10 @@ const CSS =
   '.seg label+label{border-left:var(--hairline) solid var(--muted)}.seg label:first-child{border-radius:var(--r-pill) 0 0 var(--r-pill)}.seg label:last-child{border-radius:0 var(--r-pill) var(--r-pill) 0}' +
   'button.fill{background:var(--fg);border-color:var(--fg);color:var(--bg)}button.fill:hover{background:var(--fg);color:var(--bg);opacity:.86}' +
   '.seg input{position:absolute;opacity:0;width:1px;height:1px}' +
+  '.app-body>main .abilities li.group,.abilities li.group{font-size:var(--t-xs);font-weight:var(--w-medium);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);padding-top:var(--s-4);border-bottom:0}' +
+  '.chips{display:flex;flex-wrap:wrap;gap:var(--s-1);margin-top:var(--s-1)}' +
+  '.chip{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:var(--t-xs);border:var(--hairline) solid var(--line);border-radius:var(--r-pill);padding:0 var(--s-2);color:var(--muted)}' +
+  '.more .card{border:0;padding:0;margin:var(--s-5) 0 0}.more summary{cursor:pointer;color:var(--muted);font-size:var(--t-sm)}' +
   '.seg label:has(input:checked){background:var(--fg);color:var(--bg)}' +
   '.seg label:has(input:focus-visible){outline:var(--stroke) solid var(--fg);outline-offset:-4px}' +
   '.badge{display:inline-flex;align-items:center;height:22px;padding:0 var(--s-2);border:var(--hairline) solid var(--line);border-radius:var(--r-pill);font-size:var(--t-xs);color:var(--muted);margin-left:var(--s-2);vertical-align:middle}' +
@@ -440,21 +447,6 @@ export function agentSettingsPage(v: SettingsView): Page {
     `<section class="card" id="rules"><h2>What runs without asking</h2>` +
     `<p class="muted">Reading never asks. <code>bash</code>, <code>edit</code> and <code>write</code> ask first unless a rule says otherwise; never beats always.</p>` +
     (v.rules.length ? v.rules.map(ruleForm).join('') : `<p class="muted">No computers yet.</p>`) +
-    `</section>`
-
-  // ---- permissions mode: the same setting as the chat's Permissions menu
-  const mode = v.approval ?? 'ask'
-  const modeChoice = (value: string, label: string, help: string) =>
-    `<label class="choice"><input type="radio" name="approval" value="${value}"${value === mode ? ' checked' : ''}><span>${label}<small>${help}</small></span></label>`
-  const approvalCard =
-    `<section class="card" id="approval"><h2>When ${esc(shown)} changes things</h2>` +
-    form(
-      'approval',
-      modeChoice('ask', 'Ask first', `${esc(shown)} asks you every time.`) +
-        modeChoice('allow', 'Allow all', `${esc(shown)} never asks.`) +
-        modeChoice('auto', 'Auto', `${esc(shown)} goes ahead with steps you asked for that are easy to undo, and asks you before spending money, posting, deleting or sending messages. Each check uses a little credit.`) +
-        `<p><button class="small">Save</button></p>`,
-    ) +
     `</section>`
 
   // ---- sites web_fetch reads without asking (src/fetch-domains.ts)
@@ -737,6 +729,44 @@ export function agentSettingsPage(v: SettingsView): Page {
     ) +
     `</section>`
 
+  // ---- what the agent can do: one list, each row Always, Ask or Never (abilities.ts)
+  const choiceWord: Record<Choice, string> = { always: 'Always', ask: 'Ask', never: 'Never' }
+  const toChoice = (m: string): Choice => (m === 'allow' ? 'always' : m === 'deny' ? 'never' : 'ask')
+  const seg = (name: string, label: string, current: string, options: [string, string][]) =>
+    `<span class="seg" role="radiogroup" aria-label="${esc(label)}">` +
+    options.map(([value, word]) => `<label><input type="radio" name="${esc(name)}" value="${value}"${value === current ? ' checked' : ''}>${word}</label>`).join('') +
+    `</span>`
+  const threeWay = (name: string, label: string, current: Choice) => seg(name, label, current, (['always', 'ask', 'never'] as const).map((c) => [c, choiceWord[c]]))
+  const chips = (xs: string[]) => (xs.length ? `<span class="chips">${xs.map((x) => `<span class="chip">${esc(x)}</span>`).join('')}</span>` : '')
+  const row = (label: string, control: string, extra = '', id = '') => `<li${id ? ` id="${id}"` : ''}><span class="what">${esc(label)}${extra}</span>${control}</li>`
+  const groupHead = (name: string) => `<li class="group">${esc(name)}</li>`
+  const policyRules = v.policyRules ?? []
+  const abilityRows = [...new Set(ABILITIES.map((a) => a.group))].map(
+    (g) => groupHead(g) + ABILITIES.filter((a) => a.group === g).map((a) => row(a.label, threeWay(`ab:${a.id}`, a.label, abilityChoice(policyRules, a)))).join(''),
+  )
+  const webRows = groupHead('The web') + row('Open links', `<span class="tag">Ask</span>`, chips((v.fetchDomains ?? []).map((d) => `Always ${d}`)))
+  const computerRows = v.rules.map(
+    (c) =>
+      groupHead(c.computer) +
+      COMPUTER_ROWS.map((r) =>
+        row(
+          r.label,
+          threeWay(`pc:${c.computer}:${r.id}`, `${r.label} on ${c.computer}`, toChoice(toolMode(c.rules, r.tools[0]))),
+          r.id === 'bash' ? chips([...c.rules.allowCommands.map((x) => `Always ${x}`), ...c.rules.denyCommands.map((x) => `Never ${x}`)]) : '',
+        ),
+      ).join(''),
+  )
+  const everythingElse = row('Everything else', seg('approval', 'Everything else', v.approval ?? 'ask', [['allow', 'Always'], ['ask', 'Ask'], ['auto', 'Auto']]), '', 'approval')
+  const abilitiesCard =
+    `<section class="card" id="abilities"><h2>What ${esc(shown)} can do</h2>` +
+    form('abilities', `<ul class="rows abilities">${abilityRows.join('')}${webRows}${computerRows.join('')}${everythingElse}</ul><p><button class="small">Save</button></p>`) +
+    `</section>`
+  const moreOpen = !!v.notice && !v.notice.text.startsWith('Saved what')
+  const moreCard =
+    `<section class="card more" id="more"><details${moreOpen ? ' open' : ''}><summary>More rules</summary>` +
+    sitesCard + servicesCard + writesCard + policyCard +
+    `</details></section>`
+
   const cards: Record<string, string> = {
     name: nameCard,
     handle: handleCard,
@@ -752,12 +782,15 @@ export function agentSettingsPage(v: SettingsView): Page {
     rules: rulesCard,
     mcp: mcpCard,
     'mcp-local': mcpLocalCard,
-    approval: approvalCard,
-    sites: sitesCard,
+    abilities: abilitiesCard,
+    more: moreCard,
+    // Inside More rules (moreCard) and the list; their ids stay as anchors.
+    approval: '',
+    sites: '',
     access: accessCard,
-    services: servicesCard,
-    writes: writesCard,
-    scripts: policyCard,
+    services: '',
+    writes: '',
+    scripts: '',
     errors: reportsCard,
     about,
     delete: deleteCard,
