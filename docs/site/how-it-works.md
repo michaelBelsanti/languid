@@ -40,4 +40,4 @@ The [What we collect](/what-we-collect) page lists every event Languid saves, wh
 
 ## What's planned
 
-Languid runs its own Spaces PDS at `pds.languid.ai`, and any atproto account, such as your Bluesky one, signs in too. More is on the [roadmap](../../ROADMAP.md).
+Languid runs its own Spaces PDS at `pds.languid.ai`, and an invited account on another atproto host, such as Bluesky, signs in too. More is on the [roadmap](../../ROADMAP.md).
