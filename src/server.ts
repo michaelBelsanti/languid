@@ -9127,7 +9127,7 @@ export function createService(opts: ServeOptions) {
         if (action === 'settings') {
           const judge = form.get('judge') ?? ''
           const daily = Number(form.get('dailyTrials') ?? evals.DEFAULT_DAILY_TRIALS)
-          if (!Number.isInteger(daily) || daily < 0 || daily > 1000) return back({ text: 'Trials a day must be a whole number from 0 to 1,000.', error: true })
+          if (!Number.isInteger(daily) || daily < 0 || daily > 1000) return back({ text: 'Checks a day must be a whole number from 0 to 1,000.', error: true })
           if (judge) {
             const available = await (await ownerModels(who.did)).getAvailable()
             if (!available.some((m) => `${m.provider}/${m.id}` === judge)) return back({ text: `This service can't call ${judge}.`, error: true })
@@ -9148,7 +9148,7 @@ export function createService(opts: ServeOptions) {
             : only && byForm
               ? await evals.agentCases(readers, h.entry, { only: [only], holdout: caseBy === 'holdout', authors: [caseBy] })
               : await evals.agentCases(readers, h.entry, { only: only ? [only] : [] })
-          if (!cases.length) return back({ text: gate ? 'There are no gated or held-out standards to check.' : 'There are no standards to check.', error: true })
+          if (!cases.length) return back({ text: gate ? 'None of these tests count yet: rate a reply with thumbs up or thumbs down.' : 'There are no tests to check.', error: true })
           let started!: (uri: string) => void
           let failed!: (e: unknown) => void
           const uri = new Promise<string>((ok, no) => ((started = ok), (failed = no)))
@@ -9162,7 +9162,7 @@ export function createService(opts: ServeOptions) {
           const run = (await uri).split('/').pop()!
           log(`${who.handle} started ${gate ? 'the gate' : `a run of ${cases.length} case(s)`} for ${name} (${run})`)
           if (form.get('back') === 'case') return back({ text: `Checking now, ${trials} trial${trials === 1 ? '' : 's'}. Reload to see how it went.` }, { run })
-          return back({ text: `Started: ${cases.length} standard${cases.length === 1 ? '' : 's'}, ${trials} trial${trials === 1 ? '' : 's'} each. Reload to see results.` }, { run })
+          return back({ text: `Checking ${cases.length === 1 ? 'one test' : `${cases.length} tests`}. Reload to see how it went.` }, { run })
         }
         if (action === 'delete') {
           // The owner's own cases and the holdout; the agent's cases are the agent's to delete.
@@ -9328,6 +9328,7 @@ export function createService(opts: ServeOptions) {
       res,
       evalsPage({
         agent: name,
+        displayName: displayNameOf(h.entry),
         handle: h.entry.agent.handle,
         cases: cases.map((k) => ({
           rkey: k.rkey,
@@ -9335,6 +9336,7 @@ export function createService(opts: ServeOptions) {
           author: k.author as 'owner' | 'agent' | 'holdout',
           ...(k.value.description ? { description: k.value.description } : {}),
           gated: k.value.steps.some((st) => (st.checks ?? []).some((x) => !x.advisory)),
+          ...((k.value as { createdAt?: string }).createdAt ? { createdAt: (k.value as { createdAt?: string }).createdAt } : {}),
           ...(lastOf(k.uri) ? { last: lastOf(k.uri) } : {}),
         })),
         runs: runRecs.slice(0, 20).map(row),

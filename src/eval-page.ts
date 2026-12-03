@@ -2,8 +2,8 @@
 // cases it's held to (the owner's, its own, and how many are held out), its recent runs with pass^k, one run trial by
 // trial, and its eval settings. Plain forms, no script, like the settings page.
 
-import { KIT_CSS, section } from './ui-kit.ts'
-import { AGENT_HEAD, agentBase, esc, page, type Page } from './web.ts'
+import { CHEVRON, KIT_CSS, emptyState, notice, section } from './ui-kit.ts'
+import { AGENT_HEAD, VERDICT_ICONS, agentBase, esc, page, plainCaseName, type Page } from './web.ts'
 
 type Notice = { text: string; error?: boolean }
 
@@ -15,6 +15,7 @@ export interface EvalCaseRow {
   tags?: string[]
   saved?: 'good' | 'bad'
   gated: boolean
+  createdAt?: string
   /** Its trials in the latest run that had it. */
   last?: { passed: number; trials: number; when: string }
 }
@@ -58,6 +59,8 @@ export interface EvalTrialRow {
 
 export interface EvalsView {
   agent: string
+  /** The agent's name as the owner sees it. */
+  displayName?: string
   handle: string
   cases: EvalCaseRow[]
   runs: EvalRunRow[]
@@ -111,57 +114,115 @@ const hidden = (name: string, value: string) => `<input type="hidden" name="${es
 const noticeHtml = (v?: Notice) => (v ? `<p class="notice${v.error ? ' error' : ''}" role="${v.error ? 'alert' : 'status'}">${esc(v.text)}</p>` : '')
 const when = (iso: string) => iso.slice(0, 16).replace('T', ' ')
 
-function summaryLine(r: EvalRunRow): string {
-  if (!r.summary) return `<span class="muted">${esc(r.status)}</span>`
-  const s = r.summary
-  const passed = Math.round((s.passAll * s.cases) / 1000)
-  const verdict = r.gate ? (s.passed ? ' <b class="pass">gate passed</b>' : ' <b class="fail">gate failed</b>') : ''
-  return `<span class="nums"><b class="${passed === s.cases ? 'pass' : 'fail'}">${passed} of ${s.cases}</b> <span class="muted">passed every trial</span></span>${verdict}`
+const COUNT_WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten']
+/** "One test", "Twelve tests": a count in words up to ten, as on the Inbox's fix card. */
+const tests = (n: number) => `${COUNT_WORDS[n] ?? String(n)} test${n === 1 ? '' : 's'}`
+const shortDay = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+
+/** How many tests a finished run passed (every try), counting the private ones, and of how many. */
+const runScore = (r: EvalRunRow) => {
+  const of = (s?: EvalSummary) => (s ? { passed: Math.round((s.passAll * s.cases) / 1000), cases: s.cases } : { passed: 0, cases: 0 })
+  const a = of(r.summary)
+  const b = of(r.holdout)
+  return { passed: a.passed + b.passed, of: a.cases + b.cases }
 }
+const finished = (r: EvalRunRow) => !!r.summary && r.status !== 'running'
+
+/** A case's title: the name less the 👍/👎 it was saved with, which the row shows on its own. */
+const caseTitle = plainCaseName
+const caseGlyph = (c: EvalCaseRow) => VERDICT_ICONS[c.author === 'agent' ? 'agent' : c.saved === 'bad' || /^\s*\u{1F44E}/u.test(c.name) ? 'bad' : 'good']
+
+const EYE_OFF =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M3.5 3.5l17 17M10.6 6.1c.5-.1.9-.1 1.4-.1 5 0 8.5 4.5 9.5 6a15 15 0 0 1-2.7 3.2M6.6 6.6A15.4 15.4 0 0 0 2.5 12c1 1.5 4.5 6 9.5 6 1.6 0 3-.4 4.4-1.1M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>'
+/** A thumb, the empty page's icon (the same as under a reply): the inside of the svg. */
+const THUMB = VERDICT_ICONS.good.replace(/^<svg[^>]*>|<\/svg>$/g, '')
+
+/** Score first (Cameron, 2026-12-03): one figure on top as on the Inbox's fix card, then the tests, past checks and the rest folded away. */
+const SP_CSS =
+  '<style>' +
+  '.sp-top{max-width:46rem;margin:0 0 var(--s-6)}' +
+  '.sp-top .cc-head{font-size:var(--d-sm);line-height:1.25}' +
+  '.sp-sub{margin:var(--s-1) 0 0;font-size:var(--t-sm);color:var(--muted)}' +
+  '.sp-top .cc-score{max-width:22rem}' +
+  '.sp-acts{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-3);margin:var(--s-5) 0 0}.sp-acts .cp-cost{font-size:var(--t-sm);color:var(--muted)}' +
+  '.k-row .sp-glyph{flex:none;display:grid;place-items:center;width:1.5rem;color:var(--muted)}.sp-glyph svg{width:1.125rem;height:1.125rem}' +
+  '.k-row .sp-right{flex:none;display:flex;align-items:center;gap:var(--s-3)}' +
+  '.sp-priv{gap:.3rem}.sp-priv svg{width:.8rem;height:.8rem}' +
+  '.sp-marks{font-size:var(--t-sm);letter-spacing:.1em;font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--fg)}.sp-marks .no{color:var(--red)}' +
+  '.sp-past{max-width:46rem;margin:0}.sp-past>summary{margin-bottom:var(--s-2)}' +
+  '.sp-past .k-row{min-height:3rem}' +
+  '.sp-run{max-width:46rem;margin:0 0 var(--s-6);padding:var(--s-4) var(--s-5);border:var(--hairline) solid var(--line);border-radius:var(--r-block)}' +
+  '.sp-run .cc-head{margin:0}.sp-run .sp-verdict{margin:var(--s-1) 0 0;font-size:var(--t-md)}.sp-run .sp-verdict.bad{color:var(--red)}' +
+  '.sp-run .rows{margin:var(--s-3) 0 0}' +
+  '.cp-dev .field label{min-width:9rem;font-size:var(--t-sm)}.cp-dev .cmd{margin:var(--s-2) 0 0}' +
+  '@media(max-width:47.99rem){.sp-run{padding:var(--s-3) var(--s-4)}}' +
+  '</style>'
 
 export function evalsPage(v: EvalsView): Page {
   const base = agentBase(v.agent)
   const action = `${base}/standards`
-  const form = (act: string, body: string) => `<form method="post" action="${action}">${hidden('action', act)}${body}</form>`
+  const who = v.displayName || v.handle
+  const form = (act: string, body: string, attrs = '') => `<form method="post" action="${action}"${attrs}>${hidden('action', act)}${body}</form>`
+  const modelName = (m: string) => v.models.find((x) => x.value === m)?.name.replace(/ \([^)]*\)$/, '') ?? (m.split('/').pop() || m)
 
-  const visible = v.cases.filter((c) => c.author !== 'holdout')
-  const held = v.cases.filter((c) => c.author === 'holdout')
+  // ---- the score: the latest full check (every test, the private ones too), and the one before it.
+  const checks = v.runs.filter((r) => r.gate && finished(r))
+  const [latest, previous] = checks
+  const mine = v.cases.filter((c) => c.author !== 'agent').length
+  let top: string
+  if (!v.cases.length) {
+    top = emptyState({ icon: THUMB, title: 'No feedback yet', line: 'Rate any reply thumbs up or thumbs down', action: { href: base, label: 'Open a thread' } })
+  } else {
+    const score = latest && runScore(latest)
+    const pct = (n: number) => `width:${score && score.of ? Math.round((100 * n) / score.of) : 0}%`
+    top =
+      `<div class="sp-top">` +
+      (score
+        ? `<p class="cc-head">${esc(who)} passes ${score.passed} of ${score.of} tests</p>` +
+          `<p class="sp-sub">Checked ${esc(shortDay(latest.createdAt))} on ${esc(modelName(latest.model))}</p>` +
+          `<div class="cc-score"><p class="cc-pass"><strong>${score.passed} of ${score.of}</strong> tests pass${previous ? `<span class="cc-was-n">was ${runScore(previous).passed}</span>` : ''}</p>` +
+          `<div class="cc-meter" aria-hidden="true">${previous ? `<span class="cc-bar cc-was" style="${pct(runScore(previous).passed)}"></span>` : ''}<span class="cc-bar cc-now" style="${pct(score.passed)}"></span></div></div>`
+        : `<p class="cc-head">Not checked yet</p>` +
+          `<p class="sp-sub">${mine ? `${tests(mine)} from your feedback` : tests(v.cases.length)}</p>`) +
+      form('gate', `<button class="k-primary">Check now</button><span class="cp-cost">Uses model credit</span>`, ' class="sp-acts" id="sp-check"') +
+      `</div>`
+  }
+
+  // ---- the tests: yours, the private ones and the agent's own, newest first.
   const caseHref = (c: EvalCaseRow) => `${action}/cases/${encodeURIComponent(c.rkey)}${c.author === 'owner' ? '' : `?by=${c.author}`}`
-  const caseRow = (c: EvalCaseRow) =>
-    `<li><span class="what"><a href="${caseHref(c)}">${esc(c.name)}</a>${c.author === 'agent' ? `<span class="tag">by ${esc(v.agent)}</span>` : ''}${c.author === 'owner' && !c.gated ? '<span class="tag">advisory</span>' : ''}</span>` +
-    (c.last
-      ? `<span class="nums"><b class="${c.last.passed === c.last.trials ? 'pass' : 'fail'}">${c.last.passed}/${c.last.trials}</b> <span class="muted">${esc(c.last.when.slice(5, 10))}</span></span>`
-      : '<span class="muted nums">not run</span>') +
-    `</li>`
-  const casesCard =
-    `<section class="card" id="cases"><h2>Your standards</h2>` +
-    `<p class="muted">Add one with 👍 or 👎 under a reply, or with <code>languid eval add ${esc(v.agent)} &lt;case.json&gt;</code>. The gate counts only yours and the held-out ones.</p>` +
-    (visible.length ? `<ul class="rows">${visible.map(caseRow).join('')}</ul>` : '<p>No standards yet.</p>') +
-    (held.length ? `<p class="muted">Held out, so ${esc(v.agent)} can't read ${held.length === 1 ? 'this one' : 'these'}:</p><ul class="rows">${held.map(caseRow).join('')}</ul>` : '<p class="muted">No held-out standards.</p>') +
-    // Checking needs something to check: no standards, no buttons.
-    (visible.length || held.length
-      ? `<div class="field">` +
-        (visible.length ? form('run', `<label for="trials">Trials per standard</label><input type="number" id="trials" name="trials" min="1" max="10" value="3"> <button class="small">Check all</button>`) : '') +
-        form('gate', `<button class="small">Run the gate</button>`) +
-        `</div><p class="muted">Runs spend model credit.</p>`
-      : '') +
-    `</section>`
+  const marks = (l: NonNullable<EvalCaseRow['last']>) =>
+    `<span class="sp-marks" title="${l.passed} of ${l.trials} passed">${'✓'.repeat(l.passed)}${l.trials > l.passed ? `<span class="no">${'✗'.repeat(l.trials - l.passed)}</span>` : ''}</span>`
+  const sorted = [...v.cases].sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? '') || caseTitle(a.name).localeCompare(caseTitle(b.name)))
+  const caseRow = (c: EvalCaseRow) => {
+    const sub = c.author === 'agent' ? `By ${esc(who)}` : c.createdAt ? esc(day(c.createdAt)) : ''
+    const right = (c.author === 'holdout' ? `<span class="k-tag sp-priv" title="${esc(who)} can’t read this one">${EYE_OFF}Private</span>` : '') + (c.last ? marks(c.last) : '')
+    return (
+      `<li><a class="k-row" href="${caseHref(c)}"><span class="sp-glyph" aria-hidden="true">${caseGlyph(c)}</span>` +
+      `<span class="k-main"><span class="k-title">${esc(caseTitle(c.name))}</span>${sub ? `<span class="k-sub">${sub}</span>` : ''}</span>` +
+      (right ? `<span class="sp-right">${right}</span>` : '') +
+      `${CHEVRON}</a></li>`
+    )
+  }
+  const testsSec = v.cases.length ? section('Tests', `<ul class="k-list">${sorted.map(caseRow).join('')}</ul>`, `<span>${v.cases.length}</span>`) : ''
 
-  const runRow = (r: EvalRunRow) =>
-    `<li><span class="what"><a href="${action}?run=${encodeURIComponent(r.rkey)}">${esc(when(r.createdAt))}</a>` +
-    `${r.gate ? '<span class="tag">gate</span>' : ''}${r.by === 'agent' ? `<span class="tag">by ${esc(v.agent)}</span>` : ''}${r.changes?.length ? '<span class="tag">with changes</span>' : ''}` +
-    `<small>${esc(r.model)} · ${r.trials} trial${r.trials === 1 ? '' : 's'} per standard${r.summary ? ` · ${r.summary.cases} standard${r.summary.cases === 1 ? '' : 's'}` : ''}${r.error ? ` · ${esc(r.error.slice(0, 160))}` : ''}</small></span>` +
-    summaryLine(r) +
-    `</li>`
-  const runsCard =
-    `<section class="card" id="runs"><h2>Runs</h2>` +
-    (v.runs.length ? `<ul class="rows">${v.runs.map(runRow).join('')}</ul>` : '<p>No runs yet.</p>') +
-    `</section>`
+  // ---- past checks, folded.
+  const pastRow = (r: EvalRunRow) => {
+    const s = finished(r) ? runScore(r) : undefined
+    const state = r.status === 'running' ? 'Running' : s ? `${s.passed} of ${s.of}` : 'Stopped'
+    return (
+      `<li><a class="k-row" href="${action}?run=${encodeURIComponent(r.rkey)}#run"><span class="k-main"><span class="k-title">${esc(shortDay(r.createdAt))}</span>` +
+      `<span class="k-sub">${esc(modelName(r.model))}${r.by === 'agent' ? ` · by ${esc(who)}` : ''}${r.changes?.length ? ' · with changes' : ''}</span></span>` +
+      `<span class="k-meta">${state}</span>${CHEVRON}</a></li>`
+    )
+  }
+  const past = v.runs.length ? `<details class="cc-more sp-past"${v.run ? ' open' : ''}><summary>Past checks</summary><ul class="k-list">${v.runs.map(pastRow).join('')}</ul></details>` : ''
 
+  // ---- one check, test by test (?run=).
   let runCard = ''
   if (v.run) {
     const r = v.run
-    // One row a case, failing cases first, each trial a mark; what failed said in words under it.
+    // One row a test, failing ones first, each try a mark; what failed said in words under it.
     const byCase = new Map<string, EvalTrialRow[]>()
     for (const t of r.results) {
       const key = t.heldOut ? `held:${t.case}` : t.case
@@ -169,19 +230,19 @@ export function evalsPage(v: EvalsView): Page {
     }
     const groups = [...byCase.values()].map((ts) => ts.sort((a, b) => a.trial - b.trial))
     const allPassed = (ts: EvalTrialRow[]) => ts.every((t) => t.passed)
-    groups.sort((a, b) => Number(a[0].heldOut) - Number(b[0].heldOut) || Number(allPassed(a)) - Number(allPassed(b)) || (a[0].caseName ?? a[0].case).localeCompare(b[0].caseName ?? b[0].case))
-    const mark = (t: EvalTrialRow) => `<span class="tmark ${t.passed ? 'pass' : 'fail'}" title="Trial ${t.trial}: ${t.passed ? 'passed' : esc(t.status === 'completed' ? 'failed' : t.status)}">${t.passed ? '✓' : '✗'}</span>`
+    groups.sort((a, b) => Number(allPassed(a)) - Number(allPassed(b)) || Number(a[0].heldOut) - Number(b[0].heldOut) || (a[0].caseName ?? a[0].case).localeCompare(b[0].caseName ?? b[0].case))
+    const mark = (t: EvalTrialRow) => `<span class="tmark ${t.passed ? 'pass' : 'fail'}" title="Try ${t.trial}: ${t.passed ? 'passed' : esc(t.status === 'completed' ? 'failed' : t.status)}">${t.passed ? '✓' : '✗'}</span>`
     const checkName = (k: EvalTrialRow['checks'][number]) => (k.description ? esc(k.description) : `<code>${esc(k.id)}</code>`)
     const why = (ts: EvalTrialRow[]) => {
       const lines: string[] = []
       for (const t of ts) {
         if (t.passed) continue
         if (t.status !== 'completed') {
-          lines.push(`<li>Trial ${t.trial} ${t.status === 'timeout' ? 'ran out of time' : 'hit an error'}${t.error ? `: <span class="muted">${esc(t.error.slice(0, 200))}</span>` : ''}</li>`)
+          lines.push(`<li>Try ${t.trial} ${t.status === 'timeout' ? 'ran out of time' : 'hit an error'}${t.error ? `: <span class="muted">${esc(t.error.slice(0, 200))}</span>` : ''}</li>`)
           continue
         }
         for (const k of t.checks.filter((k) => !k.advisory && k.verdict !== 'pass' && k.verdict !== 'skipped'))
-          lines.push(`<li>Trial ${t.trial} ${k.verdict === 'unscored' ? "couldn't be graded on" : 'failed'} <b>${checkName(k)}</b>${k.reason ? `: <span class="muted">${esc(k.reason.slice(0, 300))}</span>` : ''}</li>`)
+          lines.push(`<li>Try ${t.trial} ${k.verdict === 'unscored' ? "couldn't be graded on" : 'failed'} <b>${checkName(k)}</b>${k.reason ? `: <span class="muted">${esc(k.reason.slice(0, 300))}</span>` : ''}</li>`)
       }
       return lines.length ? `<ul class="why">${lines.join('')}</ul>` : ''
     }
@@ -190,72 +251,74 @@ export function evalsPage(v: EvalsView): Page {
       ts
         .map(
           (t) =>
-            `<p class="muted">Trial ${t.trial}: ${t.passed ? 'passed' : 'failed'} in ${Math.round(t.durationMs / 1000)}s${t.score !== undefined ? `, advisory score ${pct(t.score)}` : ''}</p>` +
+            `<p class="muted">Try ${t.trial}: ${t.passed ? 'passed' : 'failed'} in ${Math.round(t.durationMs / 1000)}s${t.score !== undefined ? `, score ${pct(t.score)}` : ''}</p>` +
             `<ul class="checks">${t.checks
-              .map((k) => `<li><span class="${k.verdict === 'pass' ? 'pass' : k.verdict === 'fail' ? 'fail' : 'muted'}">${k.verdict === 'pass' ? '✓' : k.verdict === 'fail' ? '✗' : '–'}</span> ${checkName(k)}${k.advisory ? ' <span class="muted">(advisory)</span>' : ''}${k.reason && k.verdict !== 'pass' ? ` <span class="muted">${esc(k.reason.slice(0, 300))}</span>` : ''}</li>`)
+              .map((k) => `<li><span class="${k.verdict === 'pass' ? 'pass' : k.verdict === 'fail' ? 'fail' : 'muted'}">${k.verdict === 'pass' ? '✓' : k.verdict === 'fail' ? '✗' : '–'}</span> ${checkName(k)}${k.advisory ? ' <span class="muted">(doesn’t count)</span>' : ''}${k.reason && k.verdict !== 'pass' ? ` <span class="muted">${esc(k.reason.slice(0, 300))}</span>` : ''}</li>`)
               .join('')}</ul>`,
         )
         .join('') +
       `</details>`
-    const caseRow = (ts: EvalTrialRow[]) => {
+    const runCaseRow = (ts: EvalTrialRow[]) => {
       const t0 = ts[0]
       const passed = ts.filter((t) => t.passed).length
-      const name = t0.heldOut ? '<span class="muted">A held-out standard</span>' : `<a href="${action}/cases/${encodeURIComponent(t0.case)}${t0.author === 'agent' ? '?by=agent' : ''}">${esc(t0.caseName ?? t0.case)}</a>`
+      const name = t0.heldOut
+        ? `<a href="${action}/cases/${encodeURIComponent(t0.case)}?by=holdout">${esc(caseTitle(t0.caseName ?? 'A private test'))}</a> <span class="muted">private</span>`
+        : `<a href="${action}/cases/${encodeURIComponent(t0.case)}${t0.author === 'agent' ? '?by=agent' : ''}">${esc(caseTitle(t0.caseName ?? t0.case))}</a>`
       return (
         `<li><span class="what">${name}</span><span class="marks">${ts.map(mark).join('')} <span class="muted nums">${passed} of ${ts.length}</span></span>` +
         (t0.heldOut ? '' : why(ts) + detail(ts)) +
         `</li>`
       )
     }
-    const n = (k: number, one: string, many = `${one}s`) => `${k} ${k === 1 ? one : many}`
-    const s = r.summary
-    const visibleGroups = groups.filter((g) => !g[0].heldOut)
-    const visibleTrials = visibleGroups.flat()
-    const trialsPassed = visibleTrials.filter((t) => t.passed).length
-    const casesPassed = visibleGroups.filter(allPassed).length
-    const headline = visibleTrials.length
-      ? `${casesPassed} of ${n(visibleGroups.length, 'standard')} passed every trial. ${trialsPassed} of ${n(visibleTrials.length, 'trial')} passed in all.`
-      : r.status === 'running'
-        ? 'Running. Reload to see trials as they finish.'
-        : r.results.length
-          ? 'Only held-out standards ran.'
-          : 'No trials finished.'
-    const gateLine = r.gate && s ? `<p><b class="${s.passed ? 'pass' : 'fail'}">${s.passed ? 'The gate passed.' : 'The gate failed.'}</b> It needs every trial of your gated standards and the held-out ones to pass.</p>` : ''
-    const heldGroups = groups.filter((g) => g[0].heldOut)
-    const heldLine = heldGroups.length ? `<p class="muted">Held out: ${heldGroups.filter(allPassed).length} of ${n(heldGroups.length, 'standard')} passed every trial.</p>` : ''
+    const failed = groups.filter((g) => !allPassed(g)).length
+    const verdict =
+      r.status === 'running'
+        ? '<p class="sp-verdict">Still checking. Reload to see results as they come in.</p>'
+        : !groups.length
+          ? '<p class="sp-verdict">No tests finished.</p>'
+          : failed
+            ? `<p class="sp-verdict bad">${tests(failed)} failed</p>`
+            : '<p class="sp-verdict">Every test passed</p>'
     runCard =
-      `<section class="card" id="run"><h2>Run of ${esc(when(r.createdAt))}</h2>` +
-      `<p class="headline">${headline}</p>` +
-      gateLine +
-      heldLine +
-      `<p class="muted">${esc(r.model)}, ${n(r.trials, 'trial')} a standard${r.status === 'running' ? ', still running' : r.status === 'error' ? `, stopped by an error${r.error ? `: ${esc(r.error.slice(0, 200))}` : ''}` : ''}${r.by === 'agent' ? `, started by ${esc(v.agent)}` : ''}${r.changes?.length ? `, trying changes to ${esc(r.changes.join(', '))}` : ''}.</p>` +
-      (groups.length ? `<ul class="rows run">${groups.map(caseRow).join('')}</ul>` : '') +
+      `<section class="sp-run" id="run"><p class="cc-head">Check of ${esc(shortDay(r.createdAt))}</p>` +
+      verdict +
+      `<p class="sp-sub">${esc(modelName(r.model))}, each test run ${r.trials === 1 ? 'once' : `${r.trials} times`}${r.status === 'error' ? `, stopped by an error${r.error ? `: ${esc(r.error.slice(0, 200))}` : ''}` : ''}${r.by === 'agent' ? `, started by ${esc(who)}` : ''}${r.changes?.length ? `, trying changes to ${esc(r.changes.join(', '))}` : ''}</p>` +
+      (groups.length ? `<ul class="rows run">${groups.map(runCaseRow).join('')}</ul>` : '') +
       `</section>`
   }
 
+  // ---- developer details: the judge, the daily budget, tries per test and the CLI, folded away.
   const judgeOptions =
     `<option value=""${v.judge ? '' : ' selected'}>${v.judgeDefault ? `The installation's (${esc(v.judgeDefault)})` : 'None'}</option>` +
     v.models.map((m) => `<option value="${esc(m.value)}"${m.value === v.judge ? ' selected' : ''}>${esc(m.name)}</option>`).join('')
-  const settingsCard =
-    `<section class="card" id="settings"><h2>Settings</h2>` +
+  const cli = `languid eval add ${v.agent} case.json`
+  const dev =
+    `<details class="cp-dev"><summary>Developer details</summary>` +
     form(
       'settings',
       `<div class="field"><label for="judge">Judge model</label><select id="judge" name="judge">${judgeOptions}</select></div>` +
-        `<div class="field"><label for="daily">Trials a day</label><input type="number" id="daily" name="dailyTrials" min="0" max="1000" value="${v.dailyTrials}"> <span class="muted">${v.usedToday} used today</span></div>` +
+        `<div class="field"><label for="daily">Checks a day</label><input type="number" id="daily" name="dailyTrials" min="0" max="1000" value="${v.dailyTrials}"> <span class="muted">${v.usedToday} used today</span></div>` +
         `<p><button class="small">Save</button></p>`,
     ) +
-    `</section>`
+    (v.cases.length ? `<div class="field"><label for="trials">Trials per test</label><input type="number" id="trials" name="trials" form="sp-check" min="1" max="10" value="3"> <span class="muted">for Check now</span></div>` : '') +
+    `<h3>Add a test from a file</h3>` +
+    `<div class="cmd"><pre><code>${esc(cli)}</code></pre><button type="button" class="copy" data-copy-text="${esc(cli)}" aria-label="Copy command">Copy</button></div>` +
+    `</details>`
 
   return page(
     200,
     `Standards · Languid`,
-    CSS +
+    KIT_CSS +
+      CSS +
+      CASE_CSS +
+      SP_CSS +
       AGENT_HEAD('standards') +
-      noticeHtml(v.notice) +
+      notice(v.notice) +
+      top +
       runCard +
-      casesCard +
-      runsCard +
-      settingsCard,
+      testsSec +
+      past +
+      dev,
     { path: `${base}/standards`, app: true },
   )
 }
@@ -325,6 +388,7 @@ const CASE_CSS =
   '.cp-meta{margin:0 0 var(--s-6);font-size:var(--t-sm);color:var(--muted)}.cp-meta a{color:inherit}' +
   '.cp-reply{margin:0;padding:var(--s-3) var(--s-4);border:var(--hairline) solid var(--line);border-radius:var(--r-block);white-space:pre-wrap;overflow-wrap:anywhere;font-size:var(--t-sm);line-height:1.6;max-height:24rem;overflow:auto}' +
   '.cp-use{margin:0;font-size:var(--t-md)}' +
+  '.cp-title .sp-glyph{display:inline-grid;vertical-align:-.05em;margin-right:var(--s-2);color:var(--muted)}.cp-title .sp-glyph svg{width:.8em;height:.8em}' +
   '.k-row.cp-acts{max-width:46rem;min-height:0;padding:0;margin:0 0 var(--s-6);flex-wrap:wrap}.cp-acts .k-do form{display:flex;align-items:center;gap:var(--s-3)}.cp-acts .cp-cost{font-size:var(--t-sm);color:var(--muted)}' +
   '.cp-acts .k-main{flex:1 1 auto}.cp-acts.asking .k-main{flex-basis:100%;order:-1}' +
   'details.cp-dev{max-width:46rem;margin:var(--s-6) 0 0;border-top:var(--hairline) solid var(--hair);padding-top:var(--s-3)}' +
@@ -364,7 +428,8 @@ export function casePage(v: CaseView): Page {
 
   // Written from the owner's side: their own words are the title, then the reply they marked.
   const note = v.origin?.note?.trim()
-  const title = note ? `“${note}”` : v.name.replace(/^(👍|👎)\s*/u, '')
+  const title = note ? `“${note}”` : plainCaseName(v.name)
+  const verdict = v.origin?.verdict === 'good' || v.origin?.verdict === 'bad' ? v.origin.verdict : undefined
   const thread = v.origin?.thread
     ? `<a href="${base}?thread=${encodeURIComponent(v.origin.thread)}">${esc(v.origin.threadTitle || 'a conversation')}</a>`
     : ''
@@ -462,7 +527,7 @@ export function casePage(v: CaseView): Page {
       CSS +
       CASE_CSS +
       AGENT_HEAD('standards') +
-      `<p class="sub-crumbs"><a href="${evalsHref}">Feedback</a> /</p><h2 class="cp-title">${esc(title)}</h2>` +
+      `<p class="sub-crumbs"><a href="${evalsHref}">Feedback</a> /</p><h2 class="cp-title">${verdict ? `<span class="sp-glyph" role="img" aria-label="${verdict === 'good' ? 'Liked' : 'Flagged'}">${VERDICT_ICONS[verdict]}</span>` : ''}${esc(title)}</h2>` +
       meta +
       noticeHtml(v.notice) +
       reply +

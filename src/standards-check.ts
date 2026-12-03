@@ -4,7 +4,7 @@
 // The run is an ordinary eval run, so the Standards page lists it too.
 
 import { usd, TYPICAL_RUN } from './machine-card.ts'
-import { esc, page, type Page } from './web.ts'
+import { esc, page, plainCaseName, type Page } from './web.ts'
 
 /** Trials per standard when checking a change: one each keeps it quick and cheap. */
 export const CHECK_TRIALS = 1
@@ -51,7 +51,7 @@ export function checkOutcome(
   return {
     passed: cases.length - failed.length + heldPassed,
     total: cases.length + heldTotal,
-    failing: failed.map((c) => c.name),
+    failing: failed.map((c) => plainCaseName(c.name)),
     failingHeld: heldTotal - heldPassed,
   }
 }

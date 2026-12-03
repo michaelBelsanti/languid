@@ -2136,7 +2136,8 @@ export const AGENT_HEAD = (tab: AgentTab) => `<!--languid:agent-head:${tab}-->`
 export function agentHead(agent: string, tab: AgentTab, o: { displayName?: string; handle?: string; computers?: { name: string; online: boolean }[] } = {}): string {
   const base = agentBase(agent)
   const computers = o.computers?.length ? `Works on ${o.computers.map((c) => esc(c.name)).join(', ')}` : ''
-  const meta = [o.handle ? esc(o.handle) : '', computers].filter(Boolean).join(' · ')
+  // A name that is the handle isn't said twice.
+  const meta = [o.handle && o.handle !== (o.displayName ?? agent) ? esc(o.handle) : '', computers].filter(Boolean).join(' · ')
   return (
     `<div class="agent-head"><h1>${esc(o.displayName ?? agent)}</h1>${meta ? `<p class="meta">${meta}</p>` : ''}</div>` +
     `<nav class="tab-rail" aria-label="Agent pages">` +
@@ -4142,6 +4143,10 @@ const ICON_SCHEDULES = icon('<circle cx="12" cy="12" r="7.5"/><path d="M12 8v4l2
 const ICON_ACTIVITY = icon('<path d="M3.5 12h4l2.5-6.5 4 13 2.5-6.5h4"/>')
 const ICON_UP = icon(`<path d="${THUMB_UP}"/>`)
 const ICON_DOWN = icon(`<path d="${THUMB_DOWN}"/>`)
+/** A test's mark wherever a page lists one: thumbs up or down for the owner's feedback, a pencil for one the agent wrote. No emoji (Cameron, 2026-12-03). */
+export const VERDICT_ICONS = { good: ICON_UP, bad: ICON_DOWN, agent: ICON_RENAME }
+/** A saved case's name less the 👍/👎 it was stored with: pages draw the mark themselves. */
+export const plainCaseName = (name: string) => name.replace(/^\s*(👍|👎)\s*/u, '')
 
 /** Threads the left panel lists; older ones are counted, not shown. */
 const PANEL_THREADS = 100

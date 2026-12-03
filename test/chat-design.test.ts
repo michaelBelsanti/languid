@@ -322,6 +322,9 @@ test('an agent page has its name, handle and computers, and one tab rail over it
   assert.match(head, /^<div class="agent-head"><h1>Scout<\/h1><p class="meta">scout\.test · Works on clipper<\/p><\/div><nav class="tab-rail" aria-label="Agent pages">/)
   assert.deepEqual([...head.matchAll(/<a href="\/agents\/scout\/([a-z]+)"[^>]*>([^<]+)<\/a>/g)].map((m) => m[2]), ['Memory', 'Routines', 'Activity', 'Standards', 'Records', 'Settings'])
   assert.match(head, /<a href="\/agents\/scout\/routines" aria-current="page">Routines<\/a>/)
+  // A name that is the handle isn't said twice: the line under it has only the computers.
+  const own = agentHead('void-comind-network', 'standards', { displayName: 'void.comind.network', handle: 'void.comind.network', computers: [{ name: 'clipper', online: true }] })
+  assert.match(own, /<h1>void\.comind\.network<\/h1><p class="meta">Works on clipper<\/p>/)
   assert.match(styled(chatPage(view).body), /\.tab-rail\{display:flex;[^}]*overflow-x:auto/)
 })
 
