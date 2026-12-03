@@ -2068,42 +2068,48 @@ export function appsPage(mcpUrl: string): Page {
   )
 }
 
-/** New agent, on its own page (the switcher's last row): a name, and Make. */
-export function newAgentPage(error?: string, self?: { handle: string; running?: string }, refused?: { error: string; message: string }, link = false): Page {
-  const others = (self ? selfAgentSection(self) : '') + (link ? linkAgentSection() : '')
-  // At the cap: say so, with no forms. Out of free agents on Languid: say so in place of the name form;
-  // running their own account as an agent is still open.
-  if (refused?.error === 'AgentLimit') return page(200, 'New agent · Languid', `<h1>New agent</h1><p class="notice">${esc(sentence(refused.message).replace(/([^.])$/, '$1.'))}</p>`, { app: true })
-  if (refused) return page(200, 'New agent · Languid', `<h1>New agent</h1>${error ? `<p class="notice error" role="alert">${esc(error)}</p>` : ''}<p class="notice">${esc(refused.message)}</p>` + others, { app: true })
+/**
+ * New agent, on its own page (the switcher's last row): the welcome page's question and cards (accountChoices), so a
+ * second agent is made the way the first was. A new account on Languid is picked; out of free agents, it's left out.
+ */
+export function newAgentPage(v: {
+  error?: string
+  /** Their own handle, when sign-in can run it as an agent and it doesn't already. */
+  selfHandle?: string
+  /** Why Languid won't make another account for them, if it won't. */
+  refused?: { error: string; message: string }
+  linkOffer?: boolean
+  name?: string
+  handle?: string
+  suggestions?: string[]
+  domain?: string
+  where?: AgentHome
+  account?: string
+}): Page {
+  const title = 'New agent · Languid'
+  const error = v.error ? `<p class="notice error" role="alert">${esc(v.error)}</p>` : ''
+  // At the cap: say so, with no form.
+  if (v.refused?.error === 'AgentLimit') return page(200, title, `<h1>New agent</h1><p class="notice">${esc(sentence(v.refused.message).replace(/([^.])$/, '$1.'))}</p>`, { app: true })
+  const hosted = !v.refused
+  const refusal = v.refused ? `<p class="notice">${esc(v.refused.message)}</p>` : ''
+  if (!hosted && !v.selfHandle && !v.linkOffer) return page(200, title, `<h1>New agent</h1>${error}${refusal}`, { app: true })
+  const where: AgentHome =
+    v.where === 'self' && v.selfHandle ? 'self' : v.where === 'existing' && v.linkOffer ? 'existing' : hosted ? 'new' : v.selfHandle ? 'self' : 'existing'
+  const name = (v.name ?? '').trim() || v.suggestions?.[0] || ''
+  const one = hosted && !v.selfHandle && !v.linkOffer
+  const choices = accountChoices({
+    name, handle: v.handle ?? handleFromName(name), where, base: '/agents/new', labelledBy: 'na-ask', hosted,
+    ...(v.suggestions ? { suggestions: v.suggestions } : {}), ...(v.domain !== undefined ? { domain: v.domain } : {}), ...(v.account ? { account: v.account } : {}),
+    ...(v.selfHandle ? { selfHandle: v.selfHandle } : {}), ...(v.linkOffer ? { linkOffer: true } : {}),
+  })
   return page(
     200,
-    'New agent · Languid',
-    `<h1>New agent</h1>` +
-      (error ? `<p class="notice error" role="alert">${esc(error)}</p>` : '') +
-      `<form class="new" id="new-agent" method="post" action="/agents/new" style="display:flex;gap:var(--s-2);max-width:26rem">` +
-      `<input id="new-name" name="name" placeholder="For example, Scout" aria-label="New agent’s name" autocomplete="off" spellcheck="false" required style="flex:1;min-width:0"><button class="k-primary">Make agent</button></form>` +
-      others,
-    { app: true },
-  )
-}
-
-/** New agent's second way: the signed-in account itself as the agent (POST /agents/self), or a link to it once it is one. */
-function selfAgentSection(self: { handle: string; running?: string }): string {
-  const h = esc(self.handle)
-  if (self.running) return `<h2>Your account as an agent</h2><p><b>${h}</b> already runs as an agent. <a href="${esc(agentBase(self.running))}">Open it</a>.</p>`
-  return (
-    `<h2>Run your own account as an agent</h2>` +
-    `<p>Your agent posts as <b>${h}</b>.</p>` +
-    `<form method="post" action="/agents/self"><button>Run ${h} as an agent</button></form>`
-  )
-}
-
-/** New agent's third way: another account the owner already has, signed in to at its own host (POST /agents/new, where=existing). */
-function linkAgentSection(): string {
-  return (
-    `<h2>Use an account I own</h2>` +
-    `<form method="post" action="/agents/new" style="display:flex;gap:var(--s-2);max-width:26rem"><input type="hidden" name="where" value="existing">` +
-    `<input name="account" placeholder="Handle, like helper.example.com" aria-label="The account’s handle" autocomplete="off" autocapitalize="none" spellcheck="false" required style="flex:1;min-width:0"><button>Sign in</button></form>`
+    title,
+    `<style>${ACCOUNT_CHOICE_STYLE}.na-form{max-width:32rem}.na-form .wl-accts{margin-top:var(--s-5)}.na-foot{margin:var(--s-5) 0 0}</style>` +
+      `<h1 id="na-ask">${one ? 'Name your agent.' : 'Where does your agent live?'}</h1>${error}${refusal}` +
+      `<form class="wl-name na-form" id="new-agent" method="post" action="/agents/new">${choices}<p class="na-foot"><button class="k-primary">Make agent</button></p></form>` +
+      `<script src="${WELCOME_JS_HREF}" defer></script>`,
+    { app: true, script: true },
   )
 }
 
@@ -2851,6 +2857,39 @@ export function firstJobFromText(text: string | null | undefined): { job: FirstJ
 
 export const isFirstJob = (v: unknown): v is FirstJob => v === 'other' || (typeof v === 'string' && Object.hasOwn(FIRST_JOBS, v))
 
+/**
+ * Where an agent lives, as one card per account it can live on, each showing the agent it makes (name and handle):
+ * the welcome page's one step and New agent share it (`accountChoices`, `/welcome.js`).
+ */
+const ACCOUNT_CHOICE_STYLE = [
+  '.wl-accts{display:flex;flex-direction:column;gap:.75rem;margin:1.75rem 0 0}',
+  '.wl-acct{display:flex;flex-direction:column;gap:.6rem;padding:1rem 1.1rem;border:1px solid var(--hair);border-radius:var(--r-block);cursor:pointer;transition:border-color var(--fast)}',
+  '.wl-acct:hover{border-color:var(--line)}.wl-acct:has(input[name=where]:checked){border-color:var(--fg)}',
+  '.wl-acct:has(input[name=where]:focus-visible){outline:1.5px solid var(--fg);outline-offset:2px}',
+  '.wl-pick{display:flex;align-items:flex-start;gap:.6rem;min-height:1.375rem;line-height:1.375rem;cursor:pointer}',
+  '.wl-pick input{position:absolute;opacity:0;pointer-events:none}',
+  '.wl-pick .ring{flex:none;width:1rem;height:1rem;margin-top:.1875rem;border:1.5px solid var(--faint);border-radius:50%}',
+  '.wl-pick input:checked+.ring{border-color:var(--fg);box-shadow:inset 0 0 0 3px var(--bg);background:var(--fg)}',
+  '.wl-pick b{font-weight:500}.wl-pick .k-tag{margin-left:auto}',
+  '.k-tag{display:inline-flex;align-items:center;height:1.375rem;padding:0 var(--s-2);border:var(--hairline) solid var(--line);border-radius:var(--r-pill);font-size:var(--t-xs);color:var(--muted);white-space:nowrap;letter-spacing:0}',
+  // The agent each choice makes: its name over its handle, set in from the ring.
+  '.wl-res{display:flex;flex-direction:column;gap:.15rem;min-width:0;padding-left:1.6rem}',
+  '.wl-who{display:flex;align-items:baseline;justify-content:space-between;gap:1rem;min-height:1.75rem;font-size:var(--t-lg);line-height:1.5}',
+  `.wl-hd{display:flex;align-items:baseline;flex-wrap:wrap;margin:0;font-family:${MONO};font-size:var(--t-sm);line-height:1.5;color:var(--muted);overflow-wrap:anywhere}`,
+  // Fields that look like the text they make: a dashed underline on hover, solid while typing.
+  'body .wl-accts .wl-res input{font:inherit;color:var(--fg);background:none;border:0;border-bottom:1px dashed transparent;border-radius:0;height:auto;line-height:inherit;padding:0;margin:0;box-shadow:none}',
+  'body .wl-accts .wl-res input:hover{border-bottom-color:var(--line)}body .wl-accts .wl-res input:focus{outline:none;border-bottom:1px solid var(--fg)}body .wl-accts .wl-res input::placeholder{color:var(--faint);opacity:1}',
+  'body .wl-accts .wl-acct:has(input[name=where]:checked) .wl-res input:not(:focus){border-bottom-color:var(--line)}',
+  'body .wl-accts .wl-who input{flex:1;min-width:0;width:100%}',
+  'body .wl-accts .wl-hd input{min-width:4ch;max-width:100%;flex:none;field-sizing:content}body .wl-accts .wl-hd input.wide{flex:1;width:100%}',
+  '.wl-shuffle{flex:none;color:var(--muted);font-size:var(--t-sm);text-decoration:none;white-space:nowrap}.wl-shuffle:hover,.wl-shuffle:focus-visible{color:var(--fg)}',
+  '.wl-handle-status{margin:.2rem 0 0;font-size:.82rem;color:var(--faint)}.wl-handle-status:empty{display:none}.wl-handle-status[data-state=ok]{color:var(--ink2)}.wl-handle-status[data-state=bad]{color:var(--red)}',
+  // A lone choice isn't a choice: no card, and the name is big.
+  '.wl-accts.one .wl-acct{padding:0;border:0;cursor:auto}.wl-accts.one .wl-res{padding:0}',
+  `.wl-accts.one .wl-who{font-family:${DISPLAY};font-size:2rem;line-height:1.4}.wl-accts.one .wl-hd{font-size:var(--t-md)}.wl-accts.one .wl-shuffle{font-family:${SANS}}`,
+  'body .wl-accts.one .wl-who input{border-bottom:1.5px solid var(--fg)}body .wl-accts.one .wl-who input:focus{border-bottom-style:dashed}',
+].join('')
+
 const WELCOME_STYLE = [
   'body.welcome{max-width:none;margin:0;padding:0;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column}',
   '.wl-top{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:1.4rem max(1.5rem,env(safe-area-inset-right)) 1rem max(1.5rem,env(safe-area-inset-left))}',
@@ -2872,33 +2911,7 @@ const WELCOME_STYLE = [
   '.wl-foot{display:flex;align-items:center;justify-content:flex-end;gap:1rem;padding:1rem 1.5rem;border-top:1px solid var(--hair)}',
   'body .wl-foot button:not([data-control]):not([data-control]){display:inline-flex;align-items:center;gap:.5rem;height:2.5rem;padding:0 1.25rem;border-radius:var(--r-pill);background:var(--fg);color:var(--bg);border-color:var(--fg);font-size:var(--t-md)}.wl-foot button:hover{opacity:.86}',
   '.wl-foot button kbd{font:inherit;font-size:.85em;opacity:.7}',
-  // The choices: one card per account the agent can live on, each showing the agent it makes (name and handle).
-  '.wl-accts{display:flex;flex-direction:column;gap:.75rem;margin:1.75rem 0 0}',
-  '.wl-acct{display:flex;flex-direction:column;gap:.6rem;padding:1rem 1.1rem;border:1px solid var(--hair);border-radius:var(--r-block);cursor:pointer;transition:border-color var(--fast)}',
-  '.wl-acct:hover{border-color:var(--line)}.wl-acct:has(input[name=where]:checked){border-color:var(--fg)}',
-  '.wl-acct:has(input[name=where]:focus-visible){outline:1.5px solid var(--fg);outline-offset:2px}',
-  '.wl-pick{display:flex;align-items:flex-start;gap:.6rem;min-height:1.375rem;line-height:1.375rem;cursor:pointer}',
-  '.wl-pick input{position:absolute;opacity:0;pointer-events:none}',
-  '.wl-pick .ring{flex:none;width:1rem;height:1rem;margin-top:.1875rem;border:1.5px solid var(--faint);border-radius:50%}',
-  '.wl-pick input:checked+.ring{border-color:var(--fg);box-shadow:inset 0 0 0 3px var(--bg);background:var(--fg)}',
-  '.wl-pick b{font-weight:500}.wl-pick .k-tag{margin-left:auto}',
-  '.k-tag{display:inline-flex;align-items:center;height:1.375rem;padding:0 var(--s-2);border:var(--hairline) solid var(--line);border-radius:var(--r-pill);font-size:var(--t-xs);color:var(--muted);white-space:nowrap;letter-spacing:0}',
-  // The agent each choice makes: its name over its handle, set in from the ring.
-  '.wl-res{display:flex;flex-direction:column;gap:.15rem;min-width:0;padding-left:1.6rem}',
-  '.wl-who{display:flex;align-items:baseline;justify-content:space-between;gap:1rem;min-height:1.75rem;font-size:var(--t-lg);line-height:1.5}',
-  `.wl-hd{display:flex;align-items:baseline;flex-wrap:wrap;margin:0;font-family:${MONO};font-size:var(--t-sm);line-height:1.5;color:var(--muted);overflow-wrap:anywhere}`,
-  // Fields that look like the text they make: a dashed underline on hover, solid while typing.
-  '.wl-q .wl-res input{font:inherit;color:var(--fg);background:none;border:0;border-bottom:1px dashed transparent;border-radius:0;height:auto;line-height:inherit;padding:0;margin:0;box-shadow:none}',
-  '.wl-q .wl-res input:hover{border-bottom-color:var(--line)}.wl-q .wl-res input:focus{outline:none;border-bottom:1px solid var(--fg)}.wl-q .wl-res input::placeholder{color:var(--faint);opacity:1}',
-  '.wl-q .wl-acct:has(input[name=where]:checked) .wl-res input:not(:focus){border-bottom-color:var(--line)}',
-  '.wl-q .wl-who input{flex:1;min-width:0;width:100%}',
-  '.wl-q .wl-hd input{min-width:4ch;max-width:100%;flex:none;field-sizing:content}.wl-q .wl-hd input.wide{flex:1;width:100%}',
-  '.wl-shuffle{flex:none;color:var(--muted);font-size:var(--t-sm);text-decoration:none;white-space:nowrap}.wl-shuffle:hover,.wl-shuffle:focus-visible{color:var(--fg)}',
-  '.wl-handle-status{margin:.2rem 0 0;font-size:.82rem;color:var(--faint)}.wl-handle-status:empty{display:none}.wl-handle-status[data-state=ok]{color:var(--ink2)}.wl-handle-status[data-state=bad]{color:var(--red)}',
-  // A lone choice isn't a choice: no card, and the name is big.
-  '.wl-accts.one .wl-acct{padding:0;border:0;cursor:auto}.wl-accts.one .wl-res{padding:0}',
-  `.wl-accts.one .wl-who{font-family:${DISPLAY};font-size:2rem;line-height:1.4}.wl-accts.one .wl-hd{font-size:var(--t-md)}.wl-accts.one .wl-shuffle{font-family:${SANS}}`,
-  '.wl-q .wl-accts.one .wl-who input{border-bottom:1.5px solid var(--fg)}.wl-q .wl-accts.one .wl-who input:focus{border-bottom-style:dashed}',
+  ACCOUNT_CHOICE_STYLE,
   // Phones: no panel and no rail, just the question.
   '@media (max-width:47.99rem){.wl{justify-content:flex-start;padding-top:.5rem}.wl-panel{display:block;border:0;min-height:0}.wl-rail{display:none}.wl-q{padding:0;max-width:none}.wl-foot{padding:1.5rem 0 0;border:0}.wl-foot button{width:100%;justify-content:center}.wl-acct{padding:.9rem 1rem}.wl-accts.one .wl-who{font-size:1.8rem}}',
   // While the agent is made (a few seconds): the snail, winding, and its name.
@@ -2957,32 +2970,8 @@ export function welcomePage(v: {
   const rail =
     `<ol class="wl-rail" aria-label="Steps"><li class="done"><span class="dot">${ICON_TICK}</span>Sign in</li>` +
     `<li class="now" aria-current="step"><span class="dot"></span>Agent</li></ol>`
-  const names = v.suggestions ?? []
-  const nextName = names.length ? names[(names.indexOf(display) + 1) % names.length] : undefined
-  const shuffle = nextName ? `<a class="wl-shuffle" href="${esc(`/?name=${encodeURIComponent(nextName)}`)}" data-names="${esc(names.join(','))}">Another name</a>` : ''
   const one = !v.selfHandle && !v.linkOffer
-  // A card: the choice (a ring, its label, a tag) over the agent it makes.
-  const card = (value: AgentHome, label: string, result: string, extra = '') =>
-    `<div class="wl-acct" data-where="${value}">` +
-    (one
-      ? `<input type="hidden" name="where" value="${value}">`
-      : `<label class="wl-pick"><input type="radio" name="where" value="${value}"${value === where ? ' checked' : ''}><span class="ring" aria-hidden="true"></span><b>${esc(label)}</b>${extra}</label>`) +
-    `<div class="wl-res">${result}</div></div>`
-  const hosted = card(
-    'new',
-    'New account on Languid',
-    `<div class="wl-who"><input id="agent-name" name="name" aria-label="Your agent's name" placeholder="Name" value="${esc(display)}" maxlength="64" autocomplete="off" spellcheck="false">${shuffle}</div>` +
-      `<p class="wl-hd"><input id="agent-handle" name="handle" aria-label="Handle" placeholder="handle" value="${esc(handle)}" maxlength="31" autocomplete="off" autocapitalize="none" spellcheck="false"><span>${esc(v.domain ?? '')}</span></p>` +
-      `<p class="wl-handle-status" aria-live="polite"></p>`,
-    `<span class="k-tag">Recommended</span>`,
-  )
-  const self = v.selfHandle ? card('self', 'Your account', `<div class="wl-who">You</div><p class="wl-hd">${esc(v.selfHandle)}</p>`) : ''
-  const other = v.linkOffer
-    ? card('existing', 'Another account', `<p class="wl-hd"><input class="wide" id="agent-account" name="account" aria-label="The account's handle" placeholder="handle.example.com" value="${esc(account)}" autocomplete="off" autocapitalize="none" spellcheck="false"></p>`)
-    : ''
-  const choices = one
-    ? `<div class="wl-accts one">${hosted}</div>`
-    : `<div class="wl-accts" role="radiogroup" aria-labelledby="wl-ask">${hosted}${self}${other}</div>`
+  const choices = accountChoices({ ...v, where, name: display, handle, account, base: '/', labelledBy: 'wl-ask' })
   const hidden = [['job', job], ['task', job === 'other' ? (v.task ?? '') : '']].filter(([, val]) => val).map(([k, val]) => `<input type="hidden" name="${k}" value="${esc(val)}">`).join('')
   const body =
     `<form method="post" action="/agents/new" class="wl-body wl-name">${hidden}` +
@@ -2990,6 +2979,52 @@ export function welcomePage(v: {
     `<div class="wl-foot"><button>Start <kbd aria-hidden="true">↵</kbd></button></div></form>`
   const main = `<main class="wl"><div class="wl-panel">${rail}${body}</div></main>`
   return { status: v.error ? 400 : 200, headers: headers("'self'", true), body: welcomeHead() + top + main + `<script src="${WELCOME_JS_HREF}" defer></script>` + '</html>' }
+}
+
+/** The account choices (ACCOUNT_CHOICE_STYLE): a new account on Languid with its name and handle, their own account as You, another account by handle. */
+export function accountChoices(v: {
+  name: string
+  handle: string
+  suggestions?: string[]
+  domain?: string
+  where: AgentHome
+  account?: string
+  selfHandle?: string
+  linkOffer?: boolean
+  /** Whether a new account on Languid is on offer (not when they're out of free agents). */
+  hosted?: boolean
+  /** The page Another name links to. */
+  base: string
+  /** The question the choices answer, by id. */
+  labelledBy: string
+}): string {
+  const hostedOn = v.hosted !== false
+  const names = v.suggestions ?? []
+  const nextName = names.length ? names[(names.indexOf(v.name) + 1) % names.length] : undefined
+  const shuffle = nextName ? `<a class="wl-shuffle" href="${esc(`${v.base}?name=${encodeURIComponent(nextName)}`)}" data-names="${esc(names.join(','))}">Another name</a>` : ''
+  const one = hostedOn && !v.selfHandle && !v.linkOffer
+  // A card: the choice (a ring, its label, a tag) over the agent it makes.
+  const card = (value: AgentHome, label: string, result: string, extra = '') =>
+    `<div class="wl-acct" data-where="${value}">` +
+    (one
+      ? `<input type="hidden" name="where" value="${value}">`
+      : `<label class="wl-pick"><input type="radio" name="where" value="${value}"${value === v.where ? ' checked' : ''}><span class="ring" aria-hidden="true"></span><b>${esc(label)}</b>${extra}</label>`) +
+    `<div class="wl-res">${result}</div></div>`
+  const hosted = hostedOn
+    ? card(
+        'new',
+        'New account on Languid',
+        `<div class="wl-who"><input id="agent-name" name="name" aria-label="Your agent's name" placeholder="Name" value="${esc(v.name)}" maxlength="64" autocomplete="off" spellcheck="false">${shuffle}</div>` +
+          `<p class="wl-hd"><input id="agent-handle" name="handle" aria-label="Handle" placeholder="handle" value="${esc(v.handle)}" maxlength="31" autocomplete="off" autocapitalize="none" spellcheck="false"><span>${esc(v.domain ?? '')}</span></p>` +
+          `<p class="wl-handle-status" aria-live="polite"></p>`,
+        `<span class="k-tag">Recommended</span>`,
+      )
+    : ''
+  const self = v.selfHandle ? card('self', 'Your account', `<div class="wl-who">You</div><p class="wl-hd">${esc(v.selfHandle)}</p>`) : ''
+  const other = v.linkOffer
+    ? card('existing', 'Another account', `<p class="wl-hd"><input class="wide" id="agent-account" name="account" aria-label="The account's handle" placeholder="handle.example.com" value="${esc(v.account ?? '')}" autocomplete="off" autocapitalize="none" spellcheck="false"></p>`)
+    : ''
+  return one ? `<div class="wl-accts one">${hosted}</div>` : `<div class="wl-accts" role="radiogroup" aria-labelledby="${esc(v.labelledBy)}">${hosted}${self}${other}</div>`
 }
 
 const welcomeHead = () =>

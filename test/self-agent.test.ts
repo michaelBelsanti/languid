@@ -156,7 +156,7 @@ test('open sign-in, no Spaces, and running an account as its own agent', { skip:
 
   // New agent offers his own account; running it asks his PDS for the agent's grant, then makes the agent.
   const page = await (await fetch(`${url}/agents/new`, { headers: { cookie } })).text()
-  assert.match(page, /Run your own account as an agent/)
+  assert.match(page, new RegExp(`<b>Your account</b></label><div class="wl-res"><div class="wl-who">You</div><p class="wl-hd">${bob.handle.replace(/\./g, '\\.')}</p>`))
   const self = await back(await fetch(`${url}/agents/self`, form({}, cookie)), cookie)
   assert.equal(asked.get(self.st)?.scope, SELF_AGENT_SCOPE)
   assert.equal(self.res.status, 303, await self.res.clone().text())

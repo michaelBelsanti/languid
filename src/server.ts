@@ -11107,7 +11107,7 @@ export function createService(opts: ServeOptions) {
         const account = (form.get('account') ?? '').trim().replace(/^@/, '').slice(0, 253)
         const back = (error: string) => {
           issueNotice(who.did, '/', 'error', error)
-          return seeOther(res, firstOwn ? `/?${new URLSearchParams({ where: 'existing', ...(account ? { account } : {}), error })}` : `/agents/new?error=${encodeURIComponent(error)}`)
+          return seeOther(res, `${firstOwn ? '/' : '/agents/new'}?${new URLSearchParams({ where: 'existing', ...(account ? { account } : {}), error })}`)
         }
         if (!account) return back('Type the handle of the account you own.')
         try {
@@ -11117,12 +11117,16 @@ export function createService(opts: ServeOptions) {
         }
       }
       if (isFirstJob(job)) return firstAgentRequest(who, form, job, res)
-      const name = normalizeAgentName(form.get('name') ?? '')
+      // New agent's card: a display name and its handle (older forms send only a name).
+      const display = (form.get('name') ?? '').replace(/\s+/g, ' ').trim().slice(0, 64)
+      const name = normalizeAgentName(form.get('handle') || display)
       let location = '/'
       try {
-        if (!name) throw new Error('Give it a name.')
+        if (!name) throw new Error('Give your agent a name.')
         await makeAgent(who, name)
-        await applyPace(await store(name, who.did), who.did).catch(() => 'ask')
+        const made = await store(name, who.did)
+        if (display && display !== name) await nameAgent(made, name, display).catch((e: unknown) => log(`new agent ${name}: display name not set: ${e instanceof Error ? e.message : String(e)}`))
+        await applyPace(made, who.did).catch(() => 'ask')
         location = agentBase(name)
       } catch (e: any) {
         if (e instanceof XrpcHttpError && e.status === 429) return tooMany(res, (e as any).retryAfter ?? 60, e.message)
@@ -11131,7 +11135,7 @@ export function createService(opts: ServeOptions) {
         // Owners with agents made it on its own page; a first agent comes from the welcome page on Home.
         const own = reads.agentNamesOf(who.did).length > 0
         issueNotice(who.did, own ? '/agents/new' : '/', 'error', shown)
-        location = own ? `/agents/new?error=${encodeURIComponent(shown)}` : `/?error=${encodeURIComponent(shown)}#new-agent`
+        location = own ? `/agents/new?error=${encodeURIComponent(shown)}${display ? `&name=${encodeURIComponent(display)}` : ''}${name ? `&handle=${encodeURIComponent(name)}` : ''}` : `/?error=${encodeURIComponent(shown)}#new-agent`
       }
       return seeOther(res, location)
     }
@@ -11152,8 +11156,26 @@ export function createService(opts: ServeOptions) {
         return seeOther(res, '/')
       }
       const error = takeNotice(who.did, '/agents/new', 'error', url.searchParams.get('error')?.slice(0, 200), req.method === 'GET')
-      const running = Object.values(reads.view().agents).find((a) => a.self && a.agent.did === who.did)
-      return writePage(req, res, newAgentPage(error, selfAgentOffer(who) ? { handle: who.handle, ...(running ? { running: running.name } : {}) } : undefined, newAgentRefusal(who.did), !!protocol?.agent))
+      const state = reads.view()
+      // Their own account, unless it already runs as an agent (that agent is in the switcher).
+      const running = Object.values(state.agents).some((a) => a.self && a.agent.did === who.did)
+      const rawWhere = url.searchParams.get('where')
+      const where = isAgentHome(rawWhere) ? rawWhere : undefined
+      const account = where === 'existing' ? (url.searchParams.get('account') ?? '').trim().replace(/^@/, '').slice(0, 253) : ''
+      const refused = newAgentRefusal(who.did)
+      const suggestions = refused ? [] : await suggestedNames(state)
+      const name = (url.searchParams.get('name') ?? '').replace(/\s+/g, ' ').trim().slice(0, 64)
+      return writePage(req, res, newAgentPage({
+        ...(error ? { error } : {}),
+        ...(selfAgentOffer(who) && !running ? { selfHandle: who.handle } : {}),
+        ...(refused ? { refused } : {}),
+        linkOffer: !!protocol?.agent,
+        ...(name ? { name, handle: handleFromName(url.searchParams.get('handle') || name) } : {}),
+        suggestions,
+        domain: await ownerDomain().catch(() => ''),
+        ...(where ? { where } : {}),
+        ...(account ? { account } : {}),
+      }))
     }
     // The welcome page's handle check: whether a handle is free here, and a nearby one when it isn't.
     if (url.pathname === '/agents/available' && req.method === 'GET' && logins) {

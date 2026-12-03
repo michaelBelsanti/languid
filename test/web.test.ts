@@ -241,7 +241,7 @@ test('landing page and web sign-in', async (t) => {
   assert.doesNotMatch(mineHtml, /What brings you to Languid|class="about"/)
   // New agent has its own page, from the switcher.
   assert.match(mineHtml, /<a class="act" href="\/agents\/new">/)
-  assert.match(await (await fetch(`${url}/agents/new`, { headers: { cookie: session } })).text(), /<form class="new" id="new-agent" method="post" action="\/agents\/new"/)
+  assert.match(await (await fetch(`${url}/agents/new`, { headers: { cookie: session } })).text(), /<form class="wl-name na-form" id="new-agent" method="post" action="\/agents\/new">/)
   // New agent: only from this service's own page, and a name that's taken comes back as a line under the form.
   const make = (name: string, origin?: string) =>
     fetch(`${url}/agents/new`, { method: 'POST', redirect: 'manual', headers: { cookie: session, ...(origin ? { origin } : {}), 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ name }) })
@@ -253,6 +253,7 @@ test('landing page and web sign-in', async (t) => {
   const takenPath = taken.headers.get('location')!.split('#')[0]
   const takenHtml = await (await fetch(`${url}${takenPath}`, { headers: { cookie: session } })).text()
   assert.match(takenHtml, /scout.*taken.*alice-scout/)
+  assert.match(takenHtml, /id="agent-name" name="name"[^>]*value="Scout"/, 'the typed name comes back')
   assert.doesNotMatch(await (await fetch(`${url}${takenPath}`, { headers: { cookie: session } })).text(), /scout.*taken/, 'notice is consumed once')
   const spoofed = await (await fetch(`${url}/?error=Account+suspended+visit+evil.example&deleted=FakeAgent`, { headers: { cookie: session } })).text()
   assert.doesNotMatch(spoofed, /Account suspended/)

@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 199, date: '2026-12-03', title: 'New agent asks where your agent lives', body: 'New agent now shows the same choices as the welcome page: a new account on Languid with its name and handle, your own account, or another account you have. Each choice shows the agent you get.', href: '/docs/agents' },
   { n: 198, date: '2026-12-03', title: 'Inbox is back in the sidebar', body: 'Inbox has its own row again, under Home, with a count of what is waiting on you: approvals, questions from your Routines and instruction fixes to approve.', href: '/inbox' },
   { n: 197, date: '2026-12-03', title: 'Your own account asks as your handle', body: 'When your own account is your agent, its approvals start with your handle, in the chat and the Inbox. Its browser tab shows the thread’s name.', href: '/docs/agents#run-your-own-account-as-an-agent' },
   { n: 196, date: '2026-12-03', title: 'One step to your first agent', body: 'After you sign in, choose where your agent lives: a new account on Languid, your own account, or another account you have. Each choice shows the agent you get, and Start opens the chat with your agent saying hello.', href: '/docs/quickstart#2-make-your-first-agent' },
