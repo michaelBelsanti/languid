@@ -165,7 +165,8 @@ test('Familiars: seats come from the subscription, and each seat brings $4 of cr
   assert.equal(state.owners['did:x'].budgetUsd, 5 + 4 * FAMILIAR_CREDIT_USD)
   assert.ok(grantsOf(state, 'did:x').every((g) => g.source === 'familiar'))
   // An owner with no budget (unlimited) isn't capped by a grant.
-  const open = { owners: { 'did:x': { handle: 'x', createdAt: '' } } } as any
+  const open = owner()
+  delete open.owners['did:x'].budgetUsd
   applyStripeEvent(open, sub(1, 1_800_000_000))
   assert.equal(open.owners['did:x'].budgetUsd, undefined)
 })

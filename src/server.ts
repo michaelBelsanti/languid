@@ -6808,9 +6808,9 @@ export function createService(opts: ServeOptions) {
     if (!id || !stripe || !/^cs_[A-Za-z0-9_]+$/.test(id)) return undefined
     try {
       const auth = { authorization: `Bearer ${stripe.secretKey}` }
-      const session: any = await (await fetch(`https://api.stripe.com/v1/checkout/sessions/${id}`, { headers: auth })).json()
+      const session = (await (await fetch(`https://api.stripe.com/v1/checkout/sessions/${id}`, { headers: auth })).json()) as { client_reference_id?: string; metadata?: { kind?: string }; status?: string; subscription?: unknown }
       if (session?.client_reference_id !== did || session?.metadata?.kind !== 'familiar' || session?.status !== 'complete') return undefined
-      const sub: any = typeof session.subscription === 'string' ? await (await fetch(`https://api.stripe.com/v1/subscriptions/${session.subscription}`, { headers: auth })).json() : undefined
+      const sub = typeof session.subscription === 'string' ? ((await (await fetch(`https://api.stripe.com/v1/subscriptions/${encodeURIComponent(session.subscription)}`, { headers: auth })).json()) as { id?: string }) : undefined
       updateState(readState(), (s) => {
         applyStripeEvent(s, { type: 'checkout.session.completed', data: { object: session } })
         if (sub?.id) applySubscription(s, sub)

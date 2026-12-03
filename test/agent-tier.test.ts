@@ -174,10 +174,11 @@ test('Familiars: where they are paid, a new one needs a free one from before or 
 
   // Once: owners keep the Familiars they have free.
   const pds = 'https://pds.languid.ai'
-  const state: any = {
+  const state = {
     pds,
-    agents: { a: entry('a', 'did:plc:carol'), b: entry('b', 'did:plc:carol'), own: entry('own', 'did:plc:dave', { self: true, pds }) },
-    owners: { 'did:plc:carol': {}, 'did:plc:dave': {}, 'did:plc:erin': {} },
+    agents: { a: entry('a', 'did:plc:carol'), b: entry('b', 'did:plc:carol'), own: entry('own', 'did:plc:dave', { self: true, pds }) } as Record<string, ReturnType<typeof entry>>,
+    owners: { 'did:plc:carol': {}, 'did:plc:dave': {}, 'did:plc:erin': {} } as Record<string, { freeFamiliars?: number }>,
+    familiarsFrom: undefined as string | undefined,
   }
   assert.equal(grandfatherFamiliars(state, new Date('2026-12-03T21:00:00Z')), true)
   assert.equal(state.owners['did:plc:carol'].freeFamiliars, 2)

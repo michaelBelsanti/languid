@@ -218,22 +218,26 @@ export async function createSubscriptionCheckout(
  * Change a subscription's seats (its one item's quantity). Adding a seat charges the rest of this month now (prorated,
  * invoiced at once) and fails if the card is declined; removing one takes effect with no refund. Returns Stripe's subscription.
  */
-export async function setSeats(cfg: StripeConfig, subscription: string, seats: number, fetchImpl: typeof fetch = fetch): Promise<any> {
+export async function setSeats(cfg: StripeConfig, subscription: string, seats: number, fetchImpl: typeof fetch = fetch): Promise<StripeSubscription> {
   const auth = { authorization: `Bearer ${cfg.secretKey}` }
   const url = `https://api.stripe.com/v1/subscriptions/${encodeURIComponent(subscription)}`
-  const sub: any = await (await fetchImpl(url, { headers: auth })).json().catch(() => ({}))
-  const item = sub?.items?.data?.[0]?.id
+  const sub = (await (await fetchImpl(url, { headers: auth })).json().catch(() => ({}))) as StripeSubscription
+  const first = sub?.items?.data?.[0]
+  const item = first?.id
   if (typeof item !== 'string') throw new Error(sub?.error?.message ?? 'no subscription item')
-  const adding = seats > Number(sub.items.data[0].quantity ?? 1)
+  const adding = seats > Number(first?.quantity ?? 1)
   const r = await fetchImpl(url, {
     method: 'POST',
     headers: { ...auth, 'content-type': 'application/x-www-form-urlencoded' },
     body: stripeForm({ items: { 0: { id: item, quantity: seats } }, proration_behavior: adding ? 'always_invoice' : 'none', ...(adding ? { payment_behavior: 'error_if_incomplete' } : {}) }),
   })
-  const json: any = await r.json().catch(() => ({}))
+  const json = (await r.json().catch(() => ({}))) as StripeSubscription
   if (!r.ok) throw new Error(json?.error?.message ?? `HTTP ${r.status}`)
   return json
 }
+
+/** The parts of a Stripe subscription read here; applySubscription reads the rest. */
+export type StripeSubscription = { id?: string; items?: { data?: { id?: string; quantity?: number }[] }; error?: { message?: string } } & Record<string, unknown>
 
 /**
  * Grant a Familiar subscription's monthly credit: FAMILIAR_CREDIT_USD per seat, once per paid period (the id holds the
