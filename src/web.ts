@@ -1902,6 +1902,11 @@ export const FORMS_JS = String.raw`(() => {
     row.querySelector('[data-ask]')?.focus()
   })
   addEventListener('pageshow', (e) => { if (e.persisted) for (const f of document.querySelectorAll('form[data-busy]')) reset(f) })
+  // A link that finishes elsewhere in a new tab (data-reload-on-return, Link Telegram): this page reloads,
+  // without its one-time notice, once the owner comes back to it, so it shows what changed.
+  let away = false
+  document.addEventListener('click', (e) => { if (e.target.closest?.('[data-reload-on-return]')) away = true })
+  document.addEventListener('visibilitychange', () => { if (away && document.visibilityState === 'visible') location.replace(location.pathname) })
   // The browser's time zone: remembered for pages that show times, and the start for a time zone
   // field the server had no saved zone for (an unsaved start moves to the next hour there).
   const tz = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || '' } catch { return '' } })()

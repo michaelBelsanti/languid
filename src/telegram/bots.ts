@@ -346,7 +346,7 @@ export class TelegramBots {
     })
     await this.setWebhook(key, token)
     await this.configure(key, token, entry.topics !== false)
-    this.note(key, `You added @${entry.username} for ${this.agentLabel(entry)}.`)
+    this.note(key, `You added ${entry.name || entry.username} for ${this.agentLabel(entry)}.`)
     return entry
   }
 
@@ -576,7 +576,8 @@ export class TelegramBots {
       const mention = new RegExp(`@${info.username}\\b`, 'i')
       const addressed = mention.test(text) || m.reply_to_message?.from?.id === info.id || !!command
       if (!addressed) return
-      text = text.replace(new RegExp(`@${info.username}\\b`, 'gi'), '').trim()
+      // A bare mention ("@bot") is still a message: keep it rather than skip it as empty.
+      text = text.replace(new RegExp(`@${info.username}\\b`, 'gi'), '').trim() || text.trim()
     }
 
     // A topic's name, from the service message that opened it (the first message in a topic replies to it).

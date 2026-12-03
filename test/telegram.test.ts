@@ -106,10 +106,15 @@ test("Languid's bot links an account with a one-time code, then answers only tha
   await wait()
   assert.equal(sent.length, 2)
   assert.equal(sent[1].input.text, 'look at this')
+  // A bare mention still reaches the agent.
+  bots.hook('languid', secret, msg(42, '@LanguidBot', -100, 'supergroup'))
+  await wait()
+  assert.equal(sent.length, 3)
+  assert.equal(sent[2].input.text, '@LanguidBot')
   // Others in the group are ignored, mention or not.
   bots.hook('languid', secret, msg(7, '@LanguidBot do something', -100, 'supergroup'))
   await wait()
-  assert.equal(sent.length, 2)
+  assert.equal(sent.length, 3)
 })
 
 test('an own bot answers no one until its owner claims it', async () => {

@@ -9,6 +9,11 @@ import type { PageCtx, Route, WebSession } from './ctx.ts'
 export function telegramRoutes(ctx: PageCtx, telegram: TelegramBots): Route[] {
   const { reads, log, signedInPage, issueNotice, seeOther, seeOtherWithNotice, writePage, readText, takeNotice, zoneOf, handleOf, limit, tooMany } = ctx
   const MAX_BODY = ctx.maxBody
+  /** An agent for the pages: its handle, and its display name when it has one. */
+  const agentView = (name: string) => {
+    const displayName = reads.agent(name)?.displayName?.trim()
+    return { name, handle: handleOf(name), ...(displayName ? { displayName } : {}) }
+  }
 
   /** Telegram's webhook: updates for Languid's bot (/telegram/hook/languid) or an owner's own bot, checked by their secret. */
   async function telegramHook(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
@@ -43,7 +48,7 @@ export function telegramRoutes(ctx: PageCtx, telegram: TelegramBots): Route[] {
       try {
         const bot = await telegram.add(who.did, form.get('token') ?? '', agent)
         log(`${who.handle} added Telegram bot ${bot.username} for ${agent}`)
-        return back({ text: `Added @${bot.username} for ${handleOf(agent)}. Next, tap Link Telegram to connect your Telegram account.` }, `/telegram/${bot.key}`)
+        return back({ text: `Added ${bot.name || bot.username} for ${handleOf(agent)}.` }, `/telegram/${bot.key}`)
       } catch (e) {
         if (!(e instanceof UserError)) log(`/telegram/new failed: ${e instanceof Error ? e.stack : e}`)
         return back({ text: e instanceof UserError ? e.message : 'That failed. Try again.', error: true })
@@ -52,7 +57,7 @@ export function telegramRoutes(ctx: PageCtx, telegram: TelegramBots): Route[] {
     if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the form on the page.</p>'))
     const consume = req.method === 'GET'
     const error = takeNotice(who.did, url.pathname, 'error', url.searchParams.get('error'), consume)
-    const agents = mine.map((name) => ({ name, handle: handleOf(name) }))
+    const agents = mine.map(agentView)
     const want = url.searchParams.get('agent') ?? undefined
     return writePage(req, res, telegramNewPage({ agents, ...(want && mine.includes(want) ? { agent: want } : {}), ...(error ? { notice: { text: error, error: true } } : {}) }))
   }
@@ -100,7 +105,7 @@ export function telegramRoutes(ctx: PageCtx, telegram: TelegramBots): Route[] {
     const back = (notice: { text: string; error?: boolean }, to = here) => {
       seeOtherWithNotice(res, who.did, to, notice)
     }
-    const agents = () => reads.agentNamesOf(who.did).map((name) => ({ name, handle: handleOf(name) }))
+    const agents = () => reads.agentNamesOf(who.did).map(agentView)
     if (req.method === 'POST') {
       if (!ctx.logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
       if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))
@@ -115,22 +120,22 @@ export function telegramRoutes(ctx: PageCtx, telegram: TelegramBots): Route[] {
         if (action === 'agent') {
           if (!mine.includes(agent)) return back({ text: `You have no agent named ${agent}.`, error: true })
           const changed = telegram.setAgent(who.did, key, agent)
-          return back({ text: changed ? `Saved. ${handleOf(agent)} answers new messages to @${current.username} now.` : `${handleOf(agent)} already answers @${current.username}.` })
+          return back({ text: changed ? `Saved. ${handleOf(agent)} answers new messages to ${current.name || current.username} now.` : `${handleOf(agent)} already answers ${current.name || current.username}.` })
         }
         if (action === 'topics') {
           const on = form.get('on') === 'on'
           const changed = await telegram.setTopics(who.did, key, on)
-          return back({ text: !changed ? 'No change.' : on ? `Turned on threads as topics for @${current.username}.` : `Turned off threads as topics for @${current.username}. Your direct messages are now one thread.` })
+          return back({ text: !changed ? 'No change.' : on ? `Turned on threads as topics for ${current.name || current.username}.` : `Turned off threads as topics for ${current.name || current.username}. Your direct messages are now one thread.` })
         }
         if (action === 'token' && !current.shared) {
           const bot = await telegram.add(who.did, form.get('token') ?? '', current.agent)
-          if (bot.key !== key) return back({ text: `That token belongs to @${bot.username}, a different bot, so Languid added @${bot.username} separately.`, error: true }, `/telegram/${bot.key}`)
-          return back({ text: `Saved the new token for @${bot.username}.` })
+          if (bot.key !== key) return back({ text: `That token belongs to ${bot.name || bot.username}, a different bot, so Languid added ${bot.name || bot.username} separately.`, error: true }, `/telegram/${bot.key}`)
+          return back({ text: `Saved the new token for ${bot.name || bot.username}.` })
         }
         if (action === 'remove') {
           const gone = telegram.remove(who.did, key)
           if (gone) log(`${who.handle} removed Telegram ${current.shared ? 'link' : 'bot'} ${gone.username}`)
-          return back({ text: gone ? (current.shared ? `Unlinked your Telegram account from @${gone.username}.` : `Removed @${gone.username}.`) : 'There was no such bot.' }, '/telegram')
+          return back({ text: gone ? (current.shared ? `Unlinked your Telegram account from ${gone.name || gone.username}.` : `Removed ${gone.name || gone.username}.`) : 'There was no such bot.' }, '/telegram')
         }
         return back({ text: 'Unknown action.', error: true })
       } catch (e: any) {

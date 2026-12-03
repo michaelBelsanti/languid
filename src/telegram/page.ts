@@ -36,7 +36,8 @@ export interface TelegramBotView {
 
 const hidden = (name: string, value: string) => `<input type="hidden" name="${esc(name)}" value="${esc(value)}">`
 
-const shownName = (a: Agent) => a.displayName ?? a.name
+/** An agent by what its owner calls it, else its handle: never the slug, which means nothing for an own-account agent. */
+const shownName = (a: Agent) => a.displayName ?? a.handle
 
 const agentSelect = (agents: Agent[], chosen?: string, id = 'agent') =>
   `<select name="agent" id="${esc(id)}" aria-label="Agent" required>${agents.map((a) => `<option value="${esc(a.name)}"${a.name === chosen ? ' selected' : ''}>${esc(shownName(a))}</option>`).join('')}</select>`
@@ -59,8 +60,28 @@ const statusTag = (b: TelegramRow) => (b.error ? tag('Not reachable', 'bad') : b
 /** In a list, only what needs the owner: a linked, working bot shows no tag. */
 const rowTag = (b: TelegramRow) => (b.error || !b.linked ? statusTag(b) : '')
 
-/** Link Telegram: a plain link (a GET that mints a one-time code and redirects to t.me), since the page's CSP won't let a form redirect off-site. */
-const linkButton = (href: string, label: string, primary = false) => `<a class="k-btn${primary ? ' k-primary' : ''}" href="${esc(href)}" rel="noreferrer">${esc(label)}</a>`
+/**
+ * Link Telegram: a plain link (a GET that mints a one-time code and redirects to t.me), since the page's
+ * CSP won't let a form redirect off-site. It opens in a new tab so this page stays put, and the page
+ * reloads when the owner comes back to it (FORMS_JS data-reload-on-return), showing the link.
+ */
+const linkButton = (href: string, label: string, primary = false) =>
+  `<a class="k-btn${primary ? ' k-primary' : ''}" href="${esc(href)}" target="_blank" rel="noopener noreferrer" data-reload-on-return>${esc(label)}</a>`
+
+/** Adding an own bot, start to finish. Steps before `at` show as done; `act` goes in the current step. */
+const SETUP = [
+  `Open <a href="https://t.me/BotFather" target="_blank" rel="noopener">@BotFather</a> in Telegram and send <code>/newbot</code>.`,
+  'Pick a name and a username for the bot.',
+  'Paste the token BotFather sends you.',
+  'Link your Telegram account, then press <b>Start</b>.',
+]
+const setupSteps = (at: number, act = '') =>
+  `<ol class="k-steps tg-steps">${SETUP.map(
+    (html, i) => `<li${i < at ? ' class="done"' : i === at ? ' class="now" aria-current="step"' : ''}><span>${html}${i === at && act ? `<span class="tg-act">${act}</span>` : ''}</span></li>`,
+  ).join('')}</ol>`
+const SETUP_CSS =
+  `<style>.tg-steps{margin:0 0 var(--s-5)}.tg-steps>li{font-size:var(--t-md)}.tg-steps>li.done{color:var(--muted)}.tg-steps>li.done::before{content:'✓'}` +
+  `.tg-steps>li.now::before{border-color:var(--fg);color:var(--fg)}.tg-act{display:flex;flex-wrap:wrap;gap:var(--s-2);margin-top:var(--s-3)}.tg-add{max-width:24rem}.tg-add select{max-width:none}</style>`
 
 const at = (username: string) => `@${username}`
 
@@ -73,7 +94,7 @@ export function telegramPage(v: TelegramView): Page {
         .map(
           (b) =>
             `<li><a class="k-row" href="${keyPath(b.key)}"><span class="k-main"><span class="k-title">${esc(nameOf(v.agents, b.agent))}</span>` +
-            `<span class="k-sub">${esc(at(b.username))}${b.userName ? ` · ${esc(b.userName)}` : ''}</span></span>` +
+            `<span class="k-sub">${esc(b.name || b.username)}${b.userName ? ` · ${esc(b.userName)}` : ''}</span></span>` +
             `${b.lastActivityAt ? `<span class="k-meta">${esc(since(b.lastActivityAt))}</span>` : ''}${rowTag(b)}${CHEVRON}</a></li>`,
         )
         .join('') +
@@ -83,7 +104,7 @@ export function telegramPage(v: TelegramView): Page {
     ? section(
         'Languid’s bot',
         v.agents.length
-          ? `<form method="get" action="/telegram/link" class="k-inline">${agentSelect(v.agents, undefined, 'link-agent')}<button class="k-primary">Open Telegram</button></form>`
+          ? `<form method="get" action="/telegram/link" target="_blank" class="k-inline">${agentSelect(v.agents, undefined, 'link-agent')}<button class="k-primary" data-reload-on-return>Open Telegram</button></form>`
           : `<p class="k-empty">Make an agent first.</p>`,
       )
     : ''
@@ -113,11 +134,7 @@ export interface TelegramNewView {
 /** /telegram/new: make a bot with BotFather, paste its token, pick the agent. */
 export function telegramNewPage(v: TelegramNewView): Page {
   const body = v.agents.length
-    ? `<ol class="k-steps tg-steps">` +
-      `<li><span>Open <a href="https://t.me/BotFather" target="_blank" rel="noopener">@BotFather</a> in Telegram and send <code>/newbot</code>.</span></li>` +
-      `<li><span>Pick a name and a username for the bot.</span></li>` +
-      `<li><span>Paste the token BotFather sends you.</span></li>` +
-      `</ol>` +
+    ? setupSteps(0) +
       `<form method="post" action="/telegram/new" class="k-form tg-add">` +
       `<label for="token">Bot token</label><input id="token" name="token" type="password" autocomplete="off" placeholder="123456:ABC…" required autofocus>` +
       `<label for="agent">Agent</label>${agentSelect(v.agents, v.agent)}` +
@@ -127,7 +144,7 @@ export function telegramNewPage(v: TelegramNewView): Page {
     200,
     'Add a bot · Telegram · Languid',
     KIT_CSS +
-      `<style>.tg-steps{margin:0 0 var(--s-5)}.tg-steps>li{font-size:var(--t-md)}.tg-add{max-width:24rem}.tg-add select{max-width:none}</style>` +
+      SETUP_CSS +
       `<p class="k-crumb"><a href="/telegram">Telegram</a> /</p>` +
       `<div class="k-head"><div><h1>Add a bot</h1></div></div>` +
       notice(v.notice) +
@@ -141,14 +158,13 @@ export function telegramNewPage(v: TelegramNewView): Page {
 export function telegramBotPage(v: TelegramBotView): Page {
   const b = v.bot
   const action = keyPath(b.key)
-  const bot = at(b.username)
+  // The bot by its Telegram name; @username only where it's typed, as a mention.
+  const bot = b.name || b.username
+  const mention = at(b.username)
   const agent = nameOf(v.agents, b.agent)
 
-  // Not linked yet: that's the one thing left to do, so it comes first.
-  const next =
-    !b.shared && !b.linked
-      ? `<div class="k-next"><p><b>Link your Telegram account</b><span>Then press Start in Telegram. ${esc(bot)} answers only you.</span></p>${linkButton(`${action}/link`, 'Link Telegram', true)}</div>`
-      : ''
+  // Not linked yet: the setup's last step is the one thing left to do, so it comes first.
+  const next = !b.shared && !b.linked ? SETUP_CSS + setupSteps(3, linkButton(`${action}/link`, 'Link Telegram', true)) : ''
 
   const account = b.linked
     ? `<span>${esc(b.userName ?? 'Your account')}</span>` + (b.shared ? '' : linkButton(`${action}/link`, 'Link another'))
@@ -202,7 +218,11 @@ export function telegramBotPage(v: TelegramBotView): Page {
       notice(v.notice) +
       next +
       section('Details', about) +
-      section('Chats', places + `<p class="k-tip">In groups, mention ${esc(bot)} or reply to ${esc(bot)}.</p>`) +
+      section(
+        'Chats',
+        places + `<p class="k-tip">In groups, mention ${esc(mention)} or reply to ${esc(bot)}.</p>`,
+        `<a class="k-btn small" href="https://t.me/${esc(b.username)}?startgroup=1" target="_blank" rel="noopener">Add to a group</a>`,
+      ) +
       section('Recent activity', log) +
       token +
       `<div class="k-danger"><form method="post" action="${action}">${hidden('action', 'remove')}<button class="k-quiet" title="${esc(`${agent} keeps the threads.`)}">${b.shared ? 'Unlink Telegram' : `Remove ${esc(bot)}`}</button></form></div>`,
