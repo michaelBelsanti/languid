@@ -1,6 +1,6 @@
 {
   "rules": {
-    "correctness/noUnusedVariables": 17,
+    "correctness/noUnusedVariables": 16,
     "suspicious/noEmptyBlockStatements": 260,
     "suspicious/noExplicitAny": 1440
   },
@@ -324,7 +324,7 @@
       "suspicious/noExplicitAny": 10
     },
     "src/web.ts": {
-      "correctness/noUnusedVariables": 15
+      "correctness/noUnusedVariables": 14
     },
     "src/work-index.ts": {
       "suspicious/noExplicitAny": 1

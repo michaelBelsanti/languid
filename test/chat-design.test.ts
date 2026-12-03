@@ -151,7 +151,7 @@ test('ago reads like a list, not a clock', () => {
   assert.equal(ago('not a date', now), '')
 })
 
-test('a turn folds its work into one line; what comes after its last call is the reply, the only one with feedback', () => {
+test('a turn folds its calls; what the agent says between them stays out; what comes after its last call is the reply, the only one with feedback', () => {
   const call = (id: string, intention: string, output?: string, isError?: boolean) =>
     ({ id, tool: 'grep', arguments: JSON.stringify({ pattern: 'x', call_intention: intention }), computer: 'box', output, isError })
   const at = '2026-11-14T00:00:00Z'
@@ -163,19 +163,29 @@ test('a turn folds its work into one line; what comes after its last call is the
       { role: 'assistant', text: '', at, calls: [call('b', 'Second look', 'Error: connection reset\nmore', true), call('c', 'Latest look', 'ok')] },
       { role: 'assistant', text: 'Found it.', at, rkey: 'r1', calls: [] },
       { role: 'user', text: 'again', at },
+      { role: 'assistant', text: '', at, calls: [call('e', 'Ask for access', 'ok')] },
+      { role: 'assistant', text: 'Sign in here: https://example.test/sign-in', at, rkey: 'n2', calls: [call('f', 'Wait for you', 'ok')] },
+      { role: 'assistant', text: 'Waiting on the sign-in.', at, rkey: 'r2', calls: [] },
+      { role: 'user', text: 'and again', at },
       { role: 'assistant', text: '', at, calls: [call('d', 'Broke', 'Error: nope', true)] },
     ],
   }).body)
   const fold = html.match(/<details class="work ok"><summary>.*?<\/details><\/div><\/details>/s)?.[0]
   assert.ok(fold, 'the first turn folds')
-  assert.match(fold, /<span class="what">Done<\/span><span class="count">3 steps · <span class="fails">1 failed<\/span><\/span><\/summary><div class="trail"><div class="msg assistant note">Looking\.<\/div><details class="tool ok" data-id="a">/)
+  // Words before the first call stay out, ahead of the fold.
+  assert.match(html, /<div class="msg assistant">Looking\.<\/div><details class="work ok">/)
+  assert.match(fold, /<span class="what">Done<\/span><span class="count">3 steps · <span class="fails">1 failed<\/span><\/span><\/summary><div class="trail"><details class="tool ok" data-id="a">/)
   assert.match(fold, /data-id="b">.*<span class="why">connection reset<\/span>.*data-id="c">/s)
   // Words on the way get no feedback; the reply does.
   assert.doesNotMatch(html, /data-message="n1"/)
   assert.match(html, /<\/details><div class="msg assistant">Found it\.<\/div><div class="feedback" data-message="r1">/)
   // A turn that ended on a failure stays folded: failures happen all the time.
   assert.match(html, /<details class="work ok"><summary><span class="dot" role="img" aria-label="done">.*?<span class="count">1 step · <span class="fails">1 failed/s)
-  assert.equal(html.match(/<details class="work/g)?.length, 2)
+  // Words between calls stay out, between two folds (Cameron, 2026-12-03: "useful information that was hidden in the work block").
+  assert.match(html, /data-id="e">[^]*?<\/details><\/div><\/details><div class="msg assistant">Sign in here: https:\/\/example\.test\/sign-in<\/div><details class="work ok">[^]*?data-id="f"/)
+  assert.doesNotMatch(html, /data-message="n2"/)
+  assert.match(html, /<div class="msg assistant">Waiting on the sign-in\.<\/div><div class="feedback" data-message="r2">/)
+  assert.equal(html.match(/<details class="work/g)?.length, 4)
 })
 
 test('a live fold names the step running now, else the latest step; Working only before the first', () => {

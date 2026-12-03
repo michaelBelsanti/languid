@@ -578,10 +578,15 @@ test('an agent on the owner\'s own account reads as You, its handle and Working'
   assert.match(nav, /<span class="name">scout<\/span>/)
   const pic = 'https://cdn.bsky.app/img/avatar/plain/did:plc:x/abc@jpeg'
   const withPic = appNav({ handle: 'cameron.stream', avatar: pic, path: '/agents/cameron-stream', agents: [{ name: 'cameron-stream', handle: 'cameron.stream', you: true, avatar: pic }] })
-  assert.match(withPic, /<div class="agent-row agent-card"><img class="av" src="https:\/\/cdn\.bsky\.app\/img\/avatar\/plain\/did:plc:x\/abc@jpeg" alt=""/)
-  assert.match(withPic, /<summary title="cameron\.stream" data-nav="account"><img class="avatar" src="https:\/\/cdn\.bsky\.app/)
+  assert.match(withPic, /<div class="agent-row agent-card"><span class="av-wrap"><img class="av" src="https:\/\/cdn\.bsky\.app\/img\/avatar\/plain\/did:plc:x\/abc@jpeg" alt=""[^>]*><\/span>/)
+  // The card is the account, so the foot says Account rather than the avatar and handle again.
+  assert.match(withPic, /<summary title="cameron\.stream" data-nav="account"><span class="avatar me"[^]*?<span class="acct-label">Account<\/span>/)
+  // Another agent's card: the owner's avatar and handle stay at the foot.
+  const otherNav = appNav({ handle: 'cameron.stream', avatar: pic, path: '/', agents: [{ name: 'scout', handle: 'scout.test', avatar: pic }] })
+  assert.match(otherNav, /<summary title="cameron\.stream" data-nav="account"><img class="avatar" src="https:\/\/cdn\.bsky\.app[^]*?<span class="handle">cameron\.stream<\/span>/)
+  // At work, a small shell on the avatar's corner.
   const busy = appNav({ handle: 'cameron.stream', path: '/', agents: [{ name: 'cameron-stream', handle: 'cameron.stream', you: true, avatar: pic, state: 'running' }] })
-  assert.match(busy, /<div class="agent-row agent-card"><svg class="shell running"/)
+  assert.match(busy, /<span class="av-wrap"><img class="av"[^>]*><svg class="shell running"/)
   // Approvals ask as the handle, and the tab shows the thread (or Languid), not the agent's name.
   const call = { id: 'c1', tool: 'bash', arguments: '{"command":"ls"}' }
   const threads = [{ rkey: 't1', title: 'Friendly greeting', name: 'Friendly greeting', preview: '', updatedAt: new Date().toISOString() }]

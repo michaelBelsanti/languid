@@ -276,7 +276,7 @@ test('owners chat with their agents in the browser', { skip: skipWithoutStack(up
   // The thread, rendered from its records, escaped.
   const transcript = await (await page(`?thread=${thread}`)).text()
   assert.match(transcript, /<div class="msg user"><span class="who">You<\/span>make &#60;the&#62; file<\/div>/)
-  assert.match(transcript, /<div class="msg assistant note">Making it\.<\/div>/, 'said on the way, inside the fold')
+  assert.match(transcript, /<div class="msg assistant">Making it\.<\/div><details class="work/, 'said before the call, outside the fold')
   assert.match(
     transcript,
     new RegExp(

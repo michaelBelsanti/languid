@@ -539,7 +539,11 @@ const SYSTEM = [
   // The agent card: a quiet bordered card under the mark with the agent's state, name and switch button.
   '.app-nav .agent-card{margin:0 0 var(--s-2);padding:.15rem .15rem .15rem .55rem;border:1px solid var(--line);border-radius:12px;background:var(--box)}',
   '.app-nav .agent-card>.shell{flex:none;width:16px;height:16px;color:var(--fg)}.app-nav .agent-card>.shell.waiting{width:auto}',
-  '.app-nav .agent-card>img.av{flex:none;width:1.25rem;height:1.25rem;border-radius:50%;object-fit:cover;background:var(--tint2)}',
+  '.app-nav .agent-card>.av-wrap{position:relative;flex:none;display:block;width:1.25rem;height:1.25rem}.app-nav .agent-card img.av{display:block;width:100%;height:100%;border-radius:50%;object-fit:cover;background:var(--tint2)}',
+  '.app-nav .agent-card .av-wrap>.shell{position:absolute;right:-.3rem;bottom:-.25rem;width:.8rem;height:.8rem;padding:1px;border-radius:50%;background:var(--box);color:var(--fg)}.app-nav .agent-card .av-wrap>.shell.waiting{width:auto;padding:1px 2px;border-radius:999px}',
+  // When the agent is the owner's own account, the card already says who: the foot says Account, with no second avatar and handle.
+  '.app-nav .who summary .acct-label{flex:1;min-width:0;text-align:left}',
+  '.app-nav .who .avatar.me{border-color:var(--line);color:var(--muted)}.app-nav .who .avatar.me svg{width:.85rem;height:.85rem;color:inherit}',
   '.app-nav .who img.avatar{object-fit:cover;border:0;background:var(--tint2)}',
   '.app-nav .agent-card .agent-name{padding:0 .4rem;border-radius:9px}.app-nav .agent-card .switch>summary{border-radius:9px}',
   '.app-nav a.agent-card.new{display:flex;align-items:center;gap:.55rem;height:2.5rem;padding:0 .75rem;color:var(--fg);text-decoration:none}.app-nav a.agent-card.new:hover{border-color:var(--fg)}',
@@ -1998,9 +2002,14 @@ export function appNav(v: { handle: string; /** The owner's Bluesky avatar (a cd
   const cur = v.agents.find((a) => v.path === agentBase(a.name) || v.path.startsWith(`${agentBase(a.name)}/`)) ?? v.agents.find((a) => a.name === v.agent) ?? v.agents[0]
   // The owner's own account shows as its handle in the sidebar, not "You" (Cameron, 2026-12-03).
   const shown = (a: { name: string; displayName?: string; handle: string; you?: boolean }) => esc(a.you ? a.handle : agentSelfLabel(a))
-  // The agent's Bluesky avatar stands in for the idle shell; running, waiting or failed, the shell shows what it's doing.
-  const mark = (a: { state?: AgentState; avatar?: string }) =>
-    a.avatar && (a.state ?? 'idle') === 'idle' ? `<img class="av" src="${esc(a.avatar)}" alt="" width="20" height="20" referrerpolicy="no-referrer">` : shellGlyph(a.state ?? 'idle')
+  // The agent's Bluesky avatar stands in for the shell; while it works, waits or has failed, a small shell on the avatar's
+  // corner says so (Cameron, 2026-12-03).
+  const mark = (a: { state?: AgentState; avatar?: string }) => {
+    const state = a.state ?? 'idle'
+    if (!a.avatar) return shellGlyph(state)
+    const badge = state === 'idle' || state === 'done' ? '' : shellGlyph(state)
+    return `<span class="av-wrap"><img class="av" src="${esc(a.avatar)}" alt="" width="20" height="20" referrerpolicy="no-referrer">${badge}</span>`
+  }
   const needs = (a: { state?: AgentState }) => (a.state === 'waiting' ? '<span class="state">Needs you</span>' : '')
   // The current agent's New thread and threads: the chat page sends its own (with the thread it shows marked); other pages get the server's.
   const [newRow, threads = ''] = (cur ? (v.nest ?? agentNest(cur.name, [], null)) : '').split(NEST_SPLIT)
@@ -2034,7 +2043,7 @@ export function appNav(v: { handle: string; /** The owner's Bluesky avatar (a cd
     // At the foot, who's signed in, with what covers every agent in its menu; Notifications shows here only while something is unread.
     `<div class="nav-foot">` +
     (v.notices ? item('/notifications', NAV_BELL, 'Notifications').replace('</a>', `<span class="n" title="${v.notices} unread">${v.notices}</span></a>`) : '') +
-    `${accountMenu(v.handle, v.accounts ?? [], { creditUsd: v.creditUsd, avatar: v.avatar, app: { path: v.path, news: v.news } })}</div>` +
+    `${accountMenu(v.handle, v.accounts ?? [], { creditUsd: v.creditUsd, avatar: v.avatar, app: { path: v.path, news: v.news }, self: !!cur?.you })}</div>` +
     `<script src="${NAV_JS_HREF}"></script>`
   )
 }
@@ -2180,14 +2189,14 @@ const NAV_OUT = ICON_NAV('<path d="M14 4.5H6a.5.5 0 0 0-.5.5v14a.5.5 0 0 0 .5.5h
  * Who's signed in, at the foot of the sidebar, with what's left of their credit: a menu of the browser's signed-in accounts
  * (one click switches), adding another, and signing out of the one in use. No script: a details element.
  */
-function accountMenu(handle: string, others: { did: string; handle: string }[], more: { creditUsd?: number; /** The signed-in account's Bluesky avatar. */ avatar?: string; /** On an app page: Settings, Notifications, Send feedback and Docs head the menu. */ app?: { path: string; news?: boolean } } = {}): string {
+function accountMenu(handle: string, others: { did: string; handle: string }[], more: { creditUsd?: number; /** The signed-in account's Bluesky avatar. */ avatar?: string; /** The agent card above is this account: the row says Account, not the handle again. */ self?: boolean; /** On an app page: Settings, Notifications, Send feedback and Docs head the menu. */ app?: { path: string; news?: boolean } } = {}): string {
   const initial = (h: string) => `<span class="avatar" aria-hidden="true">${esc((h.match(/[a-z0-9]/i)?.[0] ?? '?').toUpperCase())}</span>`
   const mine = more.avatar ? `<img class="avatar" src="${esc(more.avatar)}" alt="" width="22" height="22" referrerpolicy="no-referrer">` : initial(handle)
   const out = more.creditUsd !== undefined && more.creditUsd <= 0
   // No credit left: a quiet Add credit to Billing (Cameron, 2026-12-01: no alarm), else the balance.
   const credit = more.creditUsd === undefined ? '' : out ? `<a class="bal add" href="/billing">Add credit</a>` : `<span class="bal" title="Credit">$${more.creditUsd.toFixed(2)}</span>`
   return (
-    `<details class="who"><summary title="${esc(handle)}" data-nav="account">${mine}${more.app?.news ? '<span class="dot" title="Something new on What’s new"></span>' : ''}<span class="handle">${esc(handle)}</span>${credit}${NAV_CHEVRON}</summary>` +
+    `<details class="who"><summary title="${esc(handle)}" data-nav="account">${more.self ? `<span class="avatar me" aria-hidden="true">${NAV_PERSON}</span>` : mine}${more.app?.news ? '<span class="dot" title="Something new on What’s new"></span>' : ''}${more.self ? '<span class="acct-label">Account</span>' : `<span class="handle">${esc(handle)}</span>`}${credit}${NAV_CHEVRON}</summary>` +
     `<div class="menu">` +
     (more.app
       ? `<a class="act" href="/settings" data-nav="settings"${isSettingsPath(more.app.path) ? ' aria-current="page"' : ''}>${NAV_GEAR}Settings${more.app.news ? '<span class="dot" title="Something new on What’s new"></span>' : ''}</a>` +
@@ -4209,12 +4218,17 @@ function itemsHtml(items: ChatItem[], live: ChatCall[] = [], after: (call: strin
     const lastCall = steps.findLastIndex((s) => 'calls' in s)
     const work = steps.slice(0, lastCall + 1)
     const said = steps.slice(lastCall + 1) as { text: string; rkey?: string }[]
-    if (work.length) {
-      const calls = work.flatMap((s) => ('calls' in s ? s.calls : []))
-      // A Machine set up from one of these calls follows the fold (machineLineHtml).
+    // Each run of calls folds into one line; what the agent said between them stays out, between the folds (Cameron,
+    // 2026-12-03: "useful information that was hidden in the work block"). Only the last fold of a live turn is live.
+    work.forEach((s, i) => {
+      if (!('calls' in s)) {
+        html += `<div class="msg assistant">${esc(s.text)}</div>`
+        return
+      }
+      // A Machine set up from one of these calls follows its fold (machineLineHtml).
       // Messages sent on Discord or Telegram read as replies after it, with where they went.
-      html += workHtml(work, working, liveTurn) + calls.map(sentHtml).join('') + calls.map((c) => after(c.id)).join('')
-    }
+      html += workHtml([s], working, liveTurn && i === lastCall) + s.calls.map(sentHtml).join('') + s.calls.map((c) => after(c.id)).join('')
+    })
     said.forEach((s, i) => {
       html += `<div class="msg assistant">${esc(s.text)}</div>` + (i === said.length - 1 && s.rkey ? feedbackHtml(s.rkey) : '')
     })
@@ -5785,15 +5799,25 @@ export const CHAT_JS = String.raw`(() => {
     if (fails) count.append(' · ', el('span', 'fails', fails + ' failed'))
     for (const c of ['live', 'awaiting', 'ok', 'err']) g.classList.toggle(c, last.classList.contains(c))
   }
-  // A turn's work folds into one line, as workHtml in web.ts draws it. The fold of the turn in progress
-  // is the last one since the owner last spoke.
+  // A turn's calls fold into one line, as workHtml in web.ts draws it; what the agent says between calls stays out, between
+  // folds. The fold in progress is the last one since the owner last spoke, with nothing the agent said after it.
   const turnStart = '.msg.user,.pics,details.task-result'
+  const said = '.msg.assistant:not(.working)'
   function currentWork() {
     for (let n = log.lastElementChild; n; n = n.previousElementSibling) {
       if (n.matches('details.work')) return n
-      if (n.matches(turnStart)) return null
+      if (n.matches(turnStart) || n.matches(said)) return null
     }
     return null
+  }
+  // A fold that words came after is done: it says Done and how many steps.
+  function settleWork(except) {
+    for (const w of log.querySelectorAll('details.work.live')) {
+      if (w === except) continue
+      w.classList.remove('live')
+      w.classList.add('ok')
+      refreshWork(w)
+    }
   }
   function workNode() {
     const w = el('details', 'work live')
@@ -5823,27 +5847,19 @@ export const CHAT_JS = String.raw`(() => {
     if (fails) count.append(' · ', el('span', 'fails', fails + ' failed'))
     w.querySelector(':scope>summary>.dot').setAttribute('aria-label', live ? 'running' : w.classList.contains('err') ? 'failed' : 'done')
   }
-  // A call joins its turn's fold; what the agent said since the fold was made moves into it, since it
-  // turned out to be said on the way. Whatever it says after its last call stays out: that's the reply.
+  // A call joins the turn's latest fold. Once the agent has said something since that fold, the words stay where they are
+  // (Cameron, 2026-12-03: "useful information that was hidden in the work block") and the call starts a new fold after them.
+  // Only the reply, after the last call, keeps 👍/👎 and copy.
   function addCall(d) {
     const stick = atBottom()
     let w = currentWork()
     if (!w) {
+      for (let n = log.lastElementChild; n && !n.matches(turnStart); n = n.previousElementSibling) if (n.matches('.feedback')) n.remove()
       w = workNode()
-      let first = null
-      for (let n = log.lastElementChild; n && !n.matches(turnStart); n = n.previousElementSibling) if (n.matches('.msg.assistant:not(.working)')) first = n
-      if (first) first.before(w)
-      else add(w)
+      add(w)
+      settleWork(w)
     }
     const trail = w.querySelector(':scope>.trail')
-    for (let n = w.nextElementSibling; n; ) {
-      const next = n.nextElementSibling
-      if (n.matches('.msg.assistant:not(.working)')) {
-        n.classList.add('note')
-        trail.appendChild(n)
-      } else if (n.matches('.feedback')) n.remove()
-      n = next
-    }
     trail.appendChild(d)
     refreshWork(w)
     if (stick) window.scrollTo(0, document.body.scrollHeight)
@@ -6201,13 +6217,8 @@ export const CHAT_JS = String.raw`(() => {
   function finish(st) {
     clearRunActivity()
     run = ''
-    // The fold settles on Done, closed even when steps failed: failures happen all the time.
-    const w = currentWork()
-    if (w) {
-      w.classList.remove('live')
-      w.classList.add('ok')
-      refreshWork(w)
-    }
+    // The folds settle on Done, closed even when steps failed: failures happen all the time.
+    settleWork(null)
     // Queued messages the run didn't take go back in the box, with their images, to send or change.
     const unsent = (st.unsent || []).filter((u) => queuedPics.has(u.id) || u.text)
     if (unsent.length) {
