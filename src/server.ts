@@ -6643,6 +6643,7 @@ export function createService(opts: ServeOptions) {
             uri: r.uri,
             agent: name,
             agentName: displayNameOf(state.agents[name]),
+            ...(isOwnAccountAgent(state.agents[name].agent.did, did) ? { askName: state.agents[name].agent.handle } : {}),
             thread: r.value.thread,
             threadTitle: h.threadName(r.value.thread),
             ...(r.value.machine ? { machine: { rkey: r.value.machine.uri.slice(r.value.machine.uri.lastIndexOf('/') + 1), name: h.recordsOf<Machine>(NSID.machine).find((m) => m.uri === r.value.machine!.uri)?.value.name } } : {}),

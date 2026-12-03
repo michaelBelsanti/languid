@@ -574,6 +574,21 @@ test('an agent on the owner\'s own account reads as You, its handle and Working'
   assert.match(nav, /<span class="name">You<\/span>/)
   assert.doesNotMatch(nav, />cameron-stream</)
   assert.match(nav, /<span class="name">scout<\/span>/)
+  // Approvals ask as the handle, and the tab shows the thread (or Languid), not the agent's name.
+  const call = { id: 'c1', tool: 'bash', arguments: '{"command":"ls"}' }
+  const threads = [{ rkey: 't1', title: 'Friendly greeting', name: 'Friendly greeting', preview: '', updatedAt: new Date().toISOString() }]
+  const run = { id: 'r1', since: 0, calls: [], approvals: [call] }
+  const ownRun = String(chatPage({ ...base, agent: 'cameron-stream', handle: 'cameron.stream', you: true, thread: 't1', threads, run }).body)
+  assert.match(ownRun, /<p class="q">cameron\.stream would like to /)
+  assert.match(ownRun, /<title>Friendly greeting · Languid<\/title>/)
+  assert.match(own, /<title>Languid<\/title>/)
+  const otherRun = String(chatPage({ ...base, agent: 'scout', handle: 'scout.test', thread: 't1', threads, run }).body)
+  assert.match(otherRun, /<p class="q">scout would like to /)
+  assert.match(otherRun, /<title>scout · Languid<\/title>/)
+  const { approvalsList } = await import('../src/inbox-page.ts')
+  const item = { uri: 'at://x/y/z', agent: 'cameron-stream', agentName: 'cameron-stream', thread: 't1', tool: 'bash', arguments: '{"command":"ls"}', createdAt: new Date().toISOString() }
+  assert.match(approvalsList([{ ...item, askName: 'cameron.stream' }], { action: '/inbox', now: Date.now() }), /<p class="q">cameron\.stream would like to /)
+  assert.match(approvalsList([item], { action: '/inbox', now: Date.now() }), /<p class="q">cameron-stream would like to /)
 })
 
 test('C1, H1, M9, M11, and L6 server security regressions (no dev stack)', async (t) => {

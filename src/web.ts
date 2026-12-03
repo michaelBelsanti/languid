@@ -1941,6 +1941,9 @@ export const isOwnAccountAgent = (agentDid: string | undefined, ownerDid: string
 /** What the app calls an agent: "You" for the owner's own account, else its display name or name. */
 export const agentSelfLabel = (a: { name: string; displayName?: string; you?: boolean }) => (a.you ? 'You' : (a.displayName ?? a.name))
 
+/** Who an approval asks as ("… would like to"): the handle for the owner's own account, else its display name or name. */
+export const agentAskLabel = (a: { name: string; displayName?: string; handle: string; you?: boolean }) => (a.you ? a.handle : (a.displayName ?? a.name))
+
 /** The status line while an agent works: just "Working" when it's the owner's own account. */
 export const workingLabel = (name: string, you?: boolean) => (you ? 'Working' : `${name} is working`)
 
@@ -4202,7 +4205,7 @@ export function chatPage(v: ChatView): Page {
   const log =
     (v.hidden ? `<p class="muted">${v.hidden} earlier messages aren't shown.</p>` : '') +
     (fresh ? welcome : itemsHtml(v.items, v.run?.calls, (call) => (v.machineLines ?? []).filter((m) => m.call === call).map((m) => machineLineHtml(m, base, v.machineCard?.zone ?? 'UTC', v.machineCard?.now ?? Date.now())).join(''), workingLabel(shown, v.you), !!v.run)) +
-    (v.run ? v.run.approvals.map((a) => approvalHtml(v.run!.id, shown, a, v.machineCard, base)).join('') : '') +
+    (v.run ? v.run.approvals.map((a) => approvalHtml(v.run!.id, agentAskLabel({ name: shown, handle: v.handle, you: v.you }), a, v.machineCard, base)).join('') : '') +
     (v.interrupted ? resumeHtml(shown, v.interrupted === 'pending') : '')
   // The agent's model. The menu opens short: Languid's picks, recent choices and favorites, then the
   // first few models of each account the owner connected. Everything else (all of Languid's catalog)
@@ -4304,7 +4307,7 @@ export function chatPage(v: ChatView): Page {
     : ''
   return page(
     200,
-    `${shown} · Languid`,
+    v.you ? (v.thread ? `${threadName} · Languid` : 'Languid') : `${shown} · Languid`,
     `<input type="checkbox" id="nav-open" class="nav-state" aria-hidden="true">` +
       panel +
       `<label for="nav-open" class="nav-scrim" aria-hidden="true"></label>` +
@@ -5533,6 +5536,8 @@ export const CHAT_JS = String.raw`(() => {
   const agentName = root.dataset.name || root.dataset.agent
   // The owner's own account works as "Working", as workingLabel in web.ts says it.
   const workingText = 'you' in root.dataset ? 'Working' : agentName + ' is working'
+  // Who an approval asks as, as agentAskLabel in web.ts says it.
+  const askName = 'you' in root.dataset ? root.dataset.handle : agentName
   const lowerFirst = (t) => (/^[A-Z][a-z]/.test(t) ? t.charAt(0).toLowerCase() + t.slice(1) : t)
 
   // A call's line, as callHtml in web.ts draws it: a dot for its state, its intention, the tool and computer.
@@ -5657,7 +5662,7 @@ export const CHAT_JS = String.raw`(() => {
     need.insertAdjacentHTML('afterbegin', ${JSON.stringify(ICON_NEEDS_YOU)})
     box.appendChild(need)
     const said = intention(e.arguments)
-    box.appendChild(el('p', 'q', agentName + ' would like to ' + (said ? clipUrls(lowerFirst(said)) : 'run ' + e.tool)))
+    box.appendChild(el('p', 'q', askName + ' would like to ' + (said ? clipUrls(lowerFirst(said)) : 'run ' + e.tool)))
     box.appendChild(el('p', 'sub', e.mcp ? (e.mcp.local ? e.mcp.tool + ' · MCP server ' + e.mcp.where : e.mcp.server + ' · ' + e.mcp.tool + ' · acts as you on ' + e.mcp.where) : (TOOL_LABEL[e.tool] || e.tool) + (e.computer ? ' on ' + e.computer : '')))
     box.appendChild(argsNode(e))
     const buttons = el('div', 'buttons')

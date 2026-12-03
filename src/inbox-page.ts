@@ -16,6 +16,8 @@ export interface PendingApproval {
   agent: string
   /** The agent's name as the owner sees it. */
   agentName: string
+  /** Who the ask reads as (agentAskLabel): the handle for the owner's own account. Unset: agentName. */
+  askName?: string
   thread: string
   threadTitle?: string
   tool: string
@@ -168,7 +170,7 @@ export function approvalsList(items: PendingApproval[], o: { action: string; now
     return (
       `<li><div class="approval"><p class="need">${ICON_NEEDS_YOU}Needs you${many}</p>` +
       whereLine(where, a.createdAt) +
-      `<p class="q">${esc(a.agentName)} would like to ${intention ? esc(lowerFirst(intention)) : `run ${esc(a.tool)}`}</p>` +
+      `<p class="q">${esc(a.askName ?? a.agentName)} would like to ${intention ? esc(lowerFirst(intention)) : `run ${esc(a.tool)}`}</p>` +
       `<p class="sub">${a.mcp ? mcpSub(a.mcp) : `${esc(a.tool)}${a.computer ? ` on ${esc(a.computer)}` : ''}`}</p>` +
       argsHtml(a.tool, a.arguments) +
       `<div class="buttons">${form(a, 'allow', 'Allow', 'yes')}${always}${form(a, 'deny', 'Deny', 'no')}</div></div></li>`
