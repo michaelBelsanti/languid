@@ -30,7 +30,7 @@ test('an account the owner already has becomes their agent; the owner stays sign
   const { Session } = await import('../src/atproto/xrpc.ts')
   const { SpaceRepo } = await import('../src/atproto/space.ts')
   const { NSID } = await import('../src/records.ts')
-  const { OAUTH_SCOPE, SELF_AGENT_SCOPE } = await import('../src/oauth.ts')
+  const { OAUTH_SCOPE, OWN_ACCOUNT_SCOPE } = await import('../src/oauth.ts')
   const { parseSpaceUri } = await import('../src/space-uri.ts')
   const { createService } = await import('../src/server.ts')
 
@@ -122,7 +122,7 @@ test('an account the owner already has becomes their agent; the owner stays sign
 
   // Start with Dan: Dan's PDS is asked for the agent's grant; Bob stays signed in, with no new session.
   const linked = await back(await fetch(`${url}/agents/new`, form({ job: 'hello', where: 'existing', account: dan.handle, task: 'Just say hello' }, cookie)), cookie)
-  assert.equal(asked.get(linked.st)?.scope, SELF_AGENT_SCOPE)
+  assert.equal(asked.get(linked.st)?.scope, OWN_ACCOUNT_SCOPE)
   assert.equal(linked.res.status, 303, await linked.res.clone().text())
   assert.equal(sessionOf(linked.res), undefined, 'the owner stays signed in as himself')
   assert.equal(loadState().owners?.[dan.did], undefined, 'the agent account never becomes an owner')

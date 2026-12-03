@@ -7,7 +7,7 @@ import { xrpcCallView, xrpcCallWhere } from '../src/xrpc-view.ts'
 import { formatStreamToolApprovalPrompt } from '../src/pi-approval.ts'
 import { approvalHtml, callDetail } from '../src/web.ts'
 import { approvalsList } from '../src/inbox-page.ts'
-import { BSKY_APPVIEW_SCOPE, CLIENT_SCOPE, SELF_AGENT_SCOPE } from '../src/oauth.ts'
+import { BSKY_APPVIEW_SCOPE, CLIENT_SCOPE, OWN_ACCOUNT_SCOPE, SELF_AGENT_SCOPE } from '../src/oauth.ts'
 
 const args = JSON.stringify({
   service: 'did:web:api.bsky.app',
@@ -123,7 +123,7 @@ test('an agent on its owner’s account asks only for access Languid declares, a
     mint: () => ({ token: 't', expiresAt: new Date(Date.now() + 60_000).toISOString() }),
   })
   await logins.startWeb('cameron.stream', 'https://languid.example')
-  assert.equal(asked[0], `${SELF_AGENT_SCOPE} ${BSKY_CHAT_SCOPE}`)
+  assert.equal(asked[0], OWN_ACCOUNT_SCOPE, 'every service up front; an undeclared scope is dropped')
 })
 
 test('requestScopes and Bluesky notifications are methods agents see, and the policy lets notifications run and asks about access', async () => {

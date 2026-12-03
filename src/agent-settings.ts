@@ -5,7 +5,6 @@
 // which methods they may call.
 // Most settings use plain forms; the app passwords card uses a script to show the credential once.
 
-import { EXTRA_SCOPES } from './scopes.ts'
 import type { CompactionSettings } from './compaction.ts'
 import { DEFAULT_IDLE_MINUTES, DEFAULT_KEEP_RECENT_TOKENS, DEFAULT_RESERVE_TOKENS, IDLE_LIMITS } from './compaction.ts'
 import { serviceLabel } from './atproto/service-proxy.ts'
@@ -475,22 +474,14 @@ export function agentSettingsPage(v: SettingsView): Page {
     ) +
     `</section>`
 
-  // ---- an agent on its owner's account: access its sign-in grants (oauth.ts EXTRA_SCOPES)
-  const ACCESS_SAYS: Record<string, string> = Object.fromEntries(EXTRA_SCOPES.map((e) => [e.id, e.says]))
-  const accessCard = v.access
-    ? `<section class="card" id="access"><h2>Access on ${esc(v.handle)}</h2>` +
-      `<p class="muted">${esc(shown)} works through your sign-in as <b>${esc(v.handle)}</b>. Allowing more takes you to sign in again.</p>` +
-      `<ul class="rows">` +
-      v.access
-        .map(
-          (a) =>
-            `<li><span class="what">${esc(a.what)}${a.granted ? '<span class="tag on">allowed</span>' : v.accessKnown ? '<span class="tag">not allowed</span>' : ''}` +
-            `<small>${ACCESS_SAYS[a.scope] ? esc(ACCESS_SAYS[a.scope]) : `<details class="raw"><summary>Details</summary><code>${esc(a.scope.replace(/%23/g, '#'))}</code></details>`}</small></span>` +
-            (a.granted ? '' : form('grant-access', hidden('scope', a.scope) + `<button class="small">Allow</button>`)) +
-            `</li>`,
-        )
-        .join('') +
-      `</ul></section>`
+  // ---- an agent on its owner's account: one sign-in grants every service (oauth.ts withAllServices). Shown only while
+  // the latest sign-in lacks some of it; the button signs in again asking for all of it.
+  const missing = v.accessKnown ? (v.access ?? []).filter((a) => !a.granted) : []
+  const accessCard = missing.length
+    ? `<section class="card" id="access"><h2>Finish signing in</h2>` +
+      `<ul class="rows"><li><span class="what">${esc(missing.map((a) => a.what).join(', '))}<span class="tag">not allowed</span></span>` +
+      form('grant-access', missing.map((a) => hidden('scope', a.scope)).join('') + `<button class="small">Sign in again</button>`) +
+      `</li></ul></section>`
     : ''
 
   // ---- authenticated XRPC calls (ai.languid.xrpc.call): methods by NSID, and the older whole-service grants

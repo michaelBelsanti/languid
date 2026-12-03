@@ -58,7 +58,7 @@ test('open sign-in, no Spaces, and running an account as its own agent', { skip:
   const { SpaceRepo } = await import('../src/atproto/space.ts')
   const { AgentStore } = await import('../src/store.ts')
   const { NSID } = await import('../src/records.ts')
-  const { OAUTH_SCOPE, SELF_AGENT_SCOPE } = await import('../src/oauth.ts')
+  const { OAUTH_SCOPE, OWN_ACCOUNT_SCOPE } = await import('../src/oauth.ts')
   const { parseSpaceUri } = await import('../src/space-uri.ts')
   const { telemetrySpaceRef } = await import('../src/telemetry.ts')
   const { createService } = await import('../src/server.ts')
@@ -159,7 +159,7 @@ test('open sign-in, no Spaces, and running an account as its own agent', { skip:
   const page = await (await fetch(`${url}/agents/new`, { headers: { cookie } })).text()
   assert.match(page, new RegExp(`<b>Your account</b></label><div class="wl-res"><div class="wl-who">You</div><p class="wl-hd">${bob.handle.replace(/\./g, '\\.')}</p>`))
   const self = await back(await fetch(`${url}/agents/self`, form({}, cookie)), cookie)
-  assert.equal(asked.get(self.st)?.scope, SELF_AGENT_SCOPE)
+  assert.equal(asked.get(self.st)?.scope, OWN_ACCOUNT_SCOPE)
   assert.equal(self.res.status, 303, await self.res.clone().text())
   assert.equal(new URL(self.res.headers.get('location')!).pathname, `/agents/${bob.handle}`)
   // Signing in again replaced the browser's session.
@@ -185,7 +185,7 @@ test('open sign-in, no Spaces, and running an account as its own agent', { skip:
   assert.equal(again.status, 303)
   assert.equal(again.headers.get('location'), `/agents/${bob.handle}`)
   const re = await back(await fetch(`${url}/oauth/web/start`, form({ handle: bob.handle })))
-  assert.equal(asked.get(re.st)?.scope, SELF_AGENT_SCOPE, "a narrower sign-in would replace the agent's grant")
+  assert.equal(asked.get(re.st)?.scope, OWN_ACCOUNT_SCOPE, "a narrower sign-in would replace the agent's grant")
 
   // The service loads and shows the agent, acting through the sign-in.
   for (const tab of ['', '/memory', '/records', '/settings']) {
@@ -257,28 +257,15 @@ test('open sign-in, no Spaces, and running an account as its own agent', { skip:
   assert.match(access, /id="access"/)
   assert.doesNotMatch(access, /ready to allow at|UTC/)
   const more = await back(await fetch(`${url}/oauth/web/start`, form({ handle: bob.handle })))
-  assert.equal(asked.get(more.st)?.scope, `${SELF_AGENT_SCOPE} repo:com.example.note?action=create`)
+  assert.equal(asked.get(more.st)?.scope, `${OWN_ACCOUNT_SCOPE} repo:com.example.note?action=create`)
   cookie = sessionOf(more.res) ?? cookie
   const granted = await (await fetch(`${url}/agents/${bob.handle}/settings?tab=permissions`, { headers: { cookie } })).text()
-  assert.match(granted.slice(granted.indexOf('id="access"')), /Create com\.example\.note on your account<span class="tag on">allowed/)
+  assert.doesNotMatch(granted, /id="access"/, 'nothing left to sign in for')
 
-  // Colibri (2026-12-03, Void: a join failed with ScopeMissingError, then its join-only scope waited on hosts): any Colibri
-  // scope becomes the whole service's, declared up front, so Allow opens the sign-in at once; once it comes back, nothing waits.
+  // Colibri (2026-12-03, Void: a join failed with ScopeMissingError, then a second sign-in for posting): every own-account
+  // sign-in already asks for all of Colibri, its AppView and posting into its channels' Spaces.
   const { COLIBRI_APPVIEW_SCOPE, COLIBRI_SPACE_SCOPE } = await import('../src/scopes.ts')
-  const colibri = await svc.raiseScopeChange(name, bob.did, { requests: [{ kind: 'oauth-scope', scope: 'rpc:social.colibri.beta.community.join?aud=did:web:api.colibri.social#colibri_appview' }], reason: 'Join The Ring.' })
-  const allowColibri = await fetch(`${url}/inbox`, form({ request: colibri, agent: name, action: 'allow' }, cookie))
-  assert.equal(new URL(allowColibri.headers.get('location')!, url).pathname, `/agents/${bob.handle}/access/sign-in`)
-  assert.equal(loadState().oauthScopes?.declared?.[COLIBRI_APPVIEW_SCOPE], undefined, 'declared up front, not when allowed')
-  const inboxNow = await (await fetch(`${url}/inbox`, { headers: { cookie } })).text()
-  assert.match(inboxNow, /is waiting for you to sign in/)
-  assert.match(inboxNow, /Join Colibri communities, and read and post there as you/)
-  assert.doesNotMatch(inboxNow, /api\.colibri\.social/)
-  const opened = await fetch(new URL(allowColibri.headers.get('location')!, url), { redirect: 'manual', headers: { cookie } })
-  const signedColibri = await back(opened)
-  // One sign-in for all of Colibri: its AppView, and posting into its channels' Spaces.
-  for (const x of [COLIBRI_APPVIEW_SCOPE, COLIBRI_SPACE_SCOPE]) assert.ok(asked.get(signedColibri.st)?.scope.split(' ').includes(x), x)
-  cookie = sessionOf(signedColibri.res) ?? cookie
-  assert.deepEqual(loadState().oauthScopes?.resume?.[bob.did] ?? [], [], 'nothing waits once the sign-in grants it')
+  for (const x of [COLIBRI_APPVIEW_SCOPE, COLIBRI_SPACE_SCOPE]) assert.ok(asked.get(more.st)?.scope.split(' ').includes(x), x)
   assert.doesNotMatch(await (await fetch(`${url}/inbox`, { headers: { cookie } })).text(), /is waiting for you to sign in/)
   // Asked again for what it holds: no sign-in, and the sign-in page says so and lets waiting threads go ahead.
   const askAgain = await svc.raiseScopeChange(name, bob.did, { requests: [{ kind: 'oauth-scope', scope: 'colibri' }], reason: 'Post in The Ring.' })

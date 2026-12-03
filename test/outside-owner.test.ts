@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { grantsSelfAgent, Logins, OAUTH_SCOPE, SELF_AGENT_SCOPE, type OAuthProtocol } from '../src/oauth.ts'
+import { grantsSelfAgent, Logins, OAUTH_SCOPE, OWN_ACCOUNT_SCOPE, SELF_AGENT_SCOPE, type OAuthProtocol } from '../src/oauth.ts'
 import { newAgentPage } from '../src/web.ts'
 
 const origin = 'https://languid.example'
@@ -41,7 +41,7 @@ test('an owner on another host signs in once for everything; an owner on Languid
   const { logins, asked } = setup()
   await logins.startWeb(outsider.handle, origin)
   await logins.startWeb(insider.handle, origin)
-  assert.deepEqual(asked.map((a) => a.scope), [SELF_AGENT_SCOPE, OAUTH_SCOPE])
+  assert.deepEqual(asked.map((a) => a.scope), [OWN_ACCOUNT_SCOPE, OAUTH_SCOPE])
 })
 
 test('a sign-in that starts at a server other than Languid’s asks for everything', async () => {
@@ -49,7 +49,7 @@ test('a sign-in that starts at a server other than Languid’s asks for everythi
   await logins.startServer('bsky.social', origin, false)
   await logins.startServer('bsky.social', origin, true)
   await logins.startServer(home, origin, true)
-  assert.deepEqual(asked.map((a) => a.scope), [SELF_AGENT_SCOPE, SELF_AGENT_SCOPE, OAUTH_SCOPE])
+  assert.deepEqual(asked.map((a) => a.scope), [OWN_ACCOUNT_SCOPE, OWN_ACCOUNT_SCOPE, OAUTH_SCOPE])
 })
 
 test('the first sign-in’s grant is enough to run the account as an agent', () => {

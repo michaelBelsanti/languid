@@ -24,7 +24,7 @@ import { JoseKey, NodeOAuthClient, type NodeSavedSession, type NodeSavedState } 
 import { XrpcError, type AgentSession, type PdsCall } from './atproto/xrpc.ts'
 import { verifiedHandle } from './atproto/identity.ts'
 import { NSID } from './records.ts'
-import { BSKY_APPVIEW_SCOPE, EXTRA_SCOPES } from './scopes.ts'
+import { BSKY_APPVIEW_SCOPE, EXTRA_SCOPES, scopesOfExtra } from './scopes.ts'
 export { BSKY_APPVIEW_SCOPE, BSKY_CHAT_SCOPE, EXTRA_SCOPES, extraScope, grantedExtras } from './scopes.ts'
 import { COLIBRI_MOD_SCOPE, SPACE_MEMBERS_SCOPE } from './space-access.ts'
 import { timedPds } from './request-timing.ts'
@@ -73,6 +73,10 @@ export const TELEMETRY_SPACE_SCOPE = `space:${NSID.spaceTelemetry}?skey=self&act
 export const SELF_AGENT_SCOPE = [OAUTH_SCOPE, SELF_AGENT_SPACE_SCOPE, TELEMETRY_SPACE_SCOPE, 'blob:*/*', 'repo:*', BSKY_APPVIEW_SCOPE].join(' ')
 
 /** Everything any sign-in may ask for, for the client metadata: a host turns away a request for more than the client declares. */
+/** A scope with every EXTRA_SCOPES service added (Bluesky, Bluesky chat, Colibri): what an own-account sign-in asks for. */
+export const withAllServices = (scope: string) => [...new Set([...scope.split(' '), ...EXTRA_SCOPES.flatMap(scopesOfExtra)])].join(' ')
+/** What every own-account sign-in asks for: running the agent, and every service it can use. */
+export const OWN_ACCOUNT_SCOPE = withAllServices(SELF_AGENT_SCOPE)
 export const CLIENT_SCOPE = [SELF_AGENT_SCOPE, ...EXTRA_SCOPES.flatMap((e) => [e.scope, ...(e.also ?? [])]).filter((x) => !SELF_AGENT_SCOPE.split(' ').includes(x)), SPACE_MEMBERS_SCOPE, COLIBRI_MOD_SCOPE].join(' ')
 
 /** Whether a grant covers the agent's own error reports space (sign-ins before 2026-12-02 don't: Languid's ops account keeps theirs). */
@@ -815,7 +819,7 @@ export class Logins {
     const l: Login = { id: rand(16), kind: 'web', secretHash: '', code: '', handle: h, createdAt: Date.now(), status: 'pending', browser: rand(), state: rand(), next: returnPath(next), ...(intent ? { intent } : {}), ...(intent === 'link-agent' ? { owner } : {}), ...(intent === 'space-grant' ? { grant } : {}), ...(intent && setup?.prompt ? { setup: { prompt: setup.prompt.slice(0, 2000) } } : {}) }
     let to: URL
     try {
-      to = await this.protocol.authorize(h, l.state!, await this.scopeFor(h, resolved, intent, grant))
+      to = await this.authorizeAll(h, l.state!, (all) => this.scopeFor(h, resolved, intent, grant, all))
     } catch (e: any) {
       const reason = `could not start sign-in for ${h}: ${e?.message ?? e}`
       this.emit({ type: 'failed', kind: 'web', handle: h, reason })
@@ -841,8 +845,8 @@ export class Logins {
     let to: URL
     try {
       // Another server than Languid's own: the account may run as its own agent, so ask once for all of it.
-      const scope = this.homePds && new URL(url).origin !== this.homePds ? SELF_AGENT_SCOPE : OAUTH_SCOPE
-      to = await this.protocol.authorize(url, l.state!, scope, create ? { prompt: 'create' } : {})
+      const other = !!this.homePds && new URL(url).origin !== this.homePds
+      to = await this.authorizeAll(url, l.state!, async (all) => (other ? (all ? withAllServices(SELF_AGENT_SCOPE) : SELF_AGENT_SCOPE) : OAUTH_SCOPE), create ? { prompt: 'create' } : {})
     } catch (e) {
       const host = new URL(url).host
       this.emit({ type: 'failed', kind: 'web', handle: host, reason: `could not start sign-in at ${host}: ${e instanceof Error ? e.message : String(e)}` })
@@ -860,7 +864,23 @@ export class Logins {
    * account on another PDS (agentScope says which); else OAUTH_SCOPE. `did` when known; otherwise the
    * handle is resolved, if it can be.
    */
-  private async scopeFor(handle: string, did?: string, intent?: Login['intent'], grant?: SpaceGrant): Promise<string> {
+  /**
+   * Start a sign-in asking for every service an own-account agent can use (`all`), so the owner signs in once (Cameron,
+   * 2026-12-03: "rethink the entire permissions system"). A host that turns that ask away gets the narrower one.
+   */
+  private async authorizeAll(target: string, state: string, scope: (all: boolean) => Promise<string>, opts: { prompt?: 'create' } = {}): Promise<URL> {
+    const wide = await scope(true)
+    try {
+      return await this.protocol.authorize(target, state, wide, opts)
+    } catch (e) {
+      const narrow = await scope(false)
+      if (narrow === wide) throw e
+      console.warn(`sign-in for ${target} asking for every service refused, asking for less: ${e instanceof Error ? e.message : String(e)}`)
+      return await this.protocol.authorize(target, state, narrow, opts)
+    }
+  }
+
+  private async scopeFor(handle: string, did?: string, intent?: Login['intent'], grant?: SpaceGrant, all = false): Promise<string> {
     if (intent === 'space-grant') {
       // An owner here keeps what their sign-in grants (a narrower grant would replace it); anyone else grants only this.
       if (!did && handle.startsWith('did:')) did = handle
@@ -869,15 +889,15 @@ export class Logins {
       return `${base} ${grant?.scope === COLIBRI_MOD_SCOPE ? COLIBRI_MOD_SCOPE : SPACE_MEMBERS_SCOPE}`
     }
     if (!did && handle.startsWith('did:')) did = handle
-    if (intent === 'self-agent' || intent === 'link-agent') return this.withExtras(did)
+    if (intent === 'self-agent' || intent === 'link-agent') return this.withExtras(did, all)
     if (!this.agentScope) return OAUTH_SCOPE
     if (!did && this.protocol.resolve) did = (await this.protocol.resolve(handle).catch(() => null)) ?? undefined
-    return did && (await Promise.resolve(this.agentScope(did)).catch(() => false)) ? this.withExtras(did) : OAUTH_SCOPE
+    return did && (await Promise.resolve(this.agentScope(did)).catch(() => false)) ? this.withExtras(did, all) : OAUTH_SCOPE
   }
 
   /** SELF_AGENT_SCOPE and the EXTRA_SCOPES this account keeps or was just allowed: only declared ones, so none can turn the sign-in away. */
-  private async withExtras(did: string | undefined): Promise<string> {
-    const base = SELF_AGENT_SCOPE.split(' ')
+  private async withExtras(did: string | undefined, all = false): Promise<string> {
+    const base = (all ? withAllServices(SELF_AGENT_SCOPE) : SELF_AGENT_SCOPE).split(' ')
     const extras = did && this.extraScopes ? await Promise.resolve(this.extraScopes(did)).catch(() => []) : []
     const declared = new Set([...CLIENT_SCOPE.split(' '), ...(this.declared?.() ?? [])])
     return [...base, ...new Set(extras.filter((x) => declared.has(x) && !base.includes(x)))].join(' ')
@@ -888,7 +908,7 @@ export class Logins {
     l.state = rand()
     let to: URL
     try {
-      to = await this.protocol.authorize(l.handle, l.state, await this.scopeFor(l.handle))
+      to = await this.authorizeAll(l.handle, l.state, (all) => this.scopeFor(l.handle, undefined, undefined, undefined, all))
     } catch (e: any) {
       throw new LoginError(400, `could not start sign-in for ${l.handle}: ${e?.message ?? e}`)
     }
