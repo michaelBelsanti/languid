@@ -1935,18 +1935,27 @@ export function agentTabOf(path: string, agent: string): AgentTab | undefined {
   return AGENT_TABS.find(([k]) => k === seg)?.[0]
 }
 
+/** An agent that runs as the signed-in owner's own account: its DID is theirs (not another account they own). */
+export const isOwnAccountAgent = (agentDid: string | undefined, ownerDid: string | undefined) => !!agentDid && agentDid === ownerDid
+
+/** What the app calls an agent: "You" for the owner's own account, else its display name or name. */
+export const agentSelfLabel = (a: { name: string; displayName?: string; you?: boolean }) => (a.you ? 'You' : (a.displayName ?? a.name))
+
+/** The status line while an agent works: just "Working" when it's the owner's own account. */
+export const workingLabel = (name: string, you?: boolean) => (you ? 'Working' : `${name} is working`)
+
 /**
  * The sidebar of an app page (Cameron, 2026-11-25, "agent on top"): the agent's card right under the mark (its name opens
  * its page, a small button beside it switches agents), then what's this agent's: Home, Routines, New thread and its threads;
  * and at the foot what covers every agent: Notifications, Send feedback, Settings and who's signed in. The current agent is
  * the one whose page this is, or the last one opened (agent), or the first.
  */
-export function appNav(v: { handle: string; agents: { name: string; displayName?: string; handle: string; state?: AgentState }[]; path: string; agent?: string; admin?: boolean; nest?: string; creditUsd?: number; accounts?: { did: string; handle: string }[]; inbox?: number; notices?: number; news?: boolean; machines?: number; groups?: { label: string; href: string; waiting?: number }[] }): string {
+export function appNav(v: { handle: string; agents: { name: string; displayName?: string; handle: string; state?: AgentState; /** Runs as the signed-in owner's own account. */ you?: boolean }[]; path: string; agent?: string; admin?: boolean; nest?: string; creditUsd?: number; accounts?: { did: string; handle: string }[]; inbox?: number; notices?: number; news?: boolean; machines?: number; groups?: { label: string; href: string; waiting?: number }[] }): string {
   const current = (href: string, exact = false) => (exact ? v.path === href : v.path === href || v.path.startsWith(href + '/')) ? ' aria-current="page"' : ''
   const waiting = v.inbox ?? 0
   const item = (href: string, icon: string, label: string, exact = false) => `<a class="item" href="${esc(href)}"${current(href, exact)}>${icon}${esc(label)}</a>`
   const cur = v.agents.find((a) => v.path === agentBase(a.name) || v.path.startsWith(`${agentBase(a.name)}/`)) ?? v.agents.find((a) => a.name === v.agent) ?? v.agents[0]
-  const shown = (a: { name: string; displayName?: string }) => esc(a.displayName ?? a.name)
+  const shown = (a: { name: string; displayName?: string; you?: boolean }) => esc(agentSelfLabel(a))
   const needs = (a: { state?: AgentState }) => (a.state === 'waiting' ? '<span class="state">Needs you</span>' : '')
   // The current agent's New thread and threads: the chat page sends its own (with the thread it shows marked); other pages get the server's.
   const [newRow, threads = ''] = (cur ? (v.nest ?? agentNest(cur.name, [], null)) : '').split(NEST_SPLIT)
@@ -3510,6 +3519,8 @@ export type ChatItem =
 
 export interface ChatView {
   agent: string
+  /** It runs as the signed-in owner's own account (isOwnAccountAgent). */
+  you?: boolean
   /** What it's called: its display name, or (unset) its name. */
   displayName?: string
   handle: string
@@ -3972,11 +3983,11 @@ const callWhat = (c: ChatCall) => callIntention(c.arguments) ?? callSummary(c.to
  * many steps. Open, what it said on the way and every call hang off a hairline. chat.js keeps it current
  * (refreshWork). No clock: Languid never adds time pressure.
  */
-function workHtml(steps: WorkStep[], agent: string, live: boolean): string {
+function workHtml(steps: WorkStep[], working: string, live: boolean): string {
   const calls = steps.flatMap((s) => ('calls' in s ? s.calls : []))
   const fails = calls.filter((c) => c.isError).length
   const running = calls.findLast((c) => c.activity === 'running')
-  const what = live ? (running ? callWhat(running) : calls.some((c) => c.activity === 'awaiting') ? 'Waiting for you' : `${agent} is working`) : 'Done'
+  const what = live ? (running ? callWhat(running) : calls.some((c) => c.activity === 'awaiting') ? 'Waiting for you' : working) : 'Done'
   const state = live ? 'live' : 'ok'
   const label = live ? 'running' : 'done'
   const trail = steps.map((s) => ('calls' in s ? repeatedFailures(s.calls).map(repeatHtml).join('') : `<div class="msg assistant note">${esc(s.text)}</div>`)).join('')
@@ -3993,7 +4004,7 @@ function workHtml(steps: WorkStep[], agent: string, live: boolean): string {
  * the agent said after its last call is the reply, the only thing with 👍/👎 and copy. Failures happen
  * all the time: the fold counts them and stays closed (Cameron, 2026-11-27).
  */
-function itemsHtml(items: ChatItem[], live: ChatCall[] = [], after: (call: string) => string = () => '', agent = 'Your agent', active = false): string {
+function itemsHtml(items: ChatItem[], live: ChatCall[] = [], after: (call: string) => string = () => '', working = workingLabel('Your agent'), active = false): string {
   const running = new Map(live.map((c) => [c.id, c]))
   let html = ''
   let steps: (WorkStep & { rkey?: string })[] = []
@@ -4014,7 +4025,7 @@ function itemsHtml(items: ChatItem[], live: ChatCall[] = [], after: (call: strin
       const calls = work.flatMap((s) => ('calls' in s ? s.calls : []))
       // A Machine set up from one of these calls follows the fold (machineLineHtml).
       // Messages sent on Discord or Telegram read as replies after it, with where they went.
-      html += workHtml(work, agent, liveTurn) + calls.map(sentHtml).join('') + calls.map((c) => after(c.id)).join('')
+      html += workHtml(work, working, liveTurn) + calls.map(sentHtml).join('') + calls.map((c) => after(c.id)).join('')
     }
     said.forEach((s, i) => {
       html += `<div class="msg assistant">${esc(s.text)}</div>` + (i === said.length - 1 && s.rkey ? feedbackHtml(s.rkey) : '')
@@ -4189,7 +4200,7 @@ export function chatPage(v: ChatView): Page {
   const welcome = `<section class="empty" aria-label="New thread"><h2>${esc(shown)}</h2><p class="handle">${esc(v.handle)}</p></section>`
   const log =
     (v.hidden ? `<p class="muted">${v.hidden} earlier messages aren't shown.</p>` : '') +
-    (fresh ? welcome : itemsHtml(v.items, v.run?.calls, (call) => (v.machineLines ?? []).filter((m) => m.call === call).map((m) => machineLineHtml(m, base, v.machineCard?.zone ?? 'UTC', v.machineCard?.now ?? Date.now())).join(''), shown, !!v.run)) +
+    (fresh ? welcome : itemsHtml(v.items, v.run?.calls, (call) => (v.machineLines ?? []).filter((m) => m.call === call).map((m) => machineLineHtml(m, base, v.machineCard?.zone ?? 'UTC', v.machineCard?.now ?? Date.now())).join(''), workingLabel(shown, v.you), !!v.run)) +
     (v.run ? v.run.approvals.map((a) => approvalHtml(v.run!.id, shown, a, v.machineCard, base)).join('') : '') +
     (v.interrupted ? resumeHtml(shown, v.interrupted === 'pending') : '')
   // The agent's model. The menu opens short: Languid's picks, recent choices and favorites, then the
@@ -4301,10 +4312,10 @@ export function chatPage(v: ChatView): Page {
       `<header class="thread-bar"${fresh ? ' hidden' : ''}>` +
       `<label for="nav-open" class="nav-toggle" role="button" tabindex="0" aria-label="Menu" aria-expanded="false">${NAV_MENU}</label>` +
       `<div class="tb-main"><h1><button type="button" class="title-edit" data-thread="${esc(v.thread ?? '')}" data-name="${esc(threadName)}" title="Rename">${esc(threadName)}</button></h1>` +
-      `<span class="tb-sub" title="${esc(v.handle)}">${esc(shown)}</span></div>` +
+      `<span class="tb-sub" title="${esc(v.handle)}">${esc(v.you ? v.handle : shown)}</span></div>` +
       `<a class="tb-feedback" href="${esc(feedbackHref(base))}" data-feedback aria-haspopup="dialog" aria-expanded="false" title="Send feedback" aria-label="Send feedback">${ICON_FEEDBACK}</a>` +
       `</header>` +
-      `<div id="chat" data-agent="${esc(v.agent)}" data-base="${esc(base)}" data-name="${esc(shown)}" data-handle="${esc(v.handle)}" data-thread="${esc(v.thread ?? '')}"` +
+      `<div id="chat" data-agent="${esc(v.agent)}" data-base="${esc(base)}" data-name="${esc(shown)}" data-handle="${esc(v.handle)}"${v.you ? ' data-you' : ''} data-thread="${esc(v.thread ?? '')}"` +
       (v.run ? ` data-run="${esc(v.run.id)}" data-since="${v.run.since}"` : '') +
       (v.tasks ? ` data-tasks="${v.tasks}"` : '') +
       `><div id="log">${log}</div><div id="queued" aria-label="Queued messages" hidden></div>` +
@@ -4312,7 +4323,7 @@ export function chatPage(v: ChatView): Page {
       `<div class="wrap">` +
       `<div class="card" id="card"><div class="tray" id="tray" hidden></div>` +
       `<button type="button" class="plus" id="plus" aria-haspopup="menu" aria-expanded="false" aria-controls="plus-menu" aria-label="Add an image${v.computers.length ? ', or set permissions' : ''}" title="${PLUS_TITLE}">${ICON_PLUS}</button><input type="file" id="attach-file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden>` +
-      `<textarea name="text" rows="1" aria-label="Message" placeholder="Message ${esc(shown)}…" required></textarea>` +
+      `<textarea name="text" rows="1" aria-label="Message" placeholder="${v.you ? 'Write a message…' : `Message ${esc(shown)}…`}" required></textarea>` +
       `<div class="bar">` +
       (v.voice ? `<button type="button" id="mic" class="mic" aria-label="Speak" aria-pressed="false" title="Speak, then click again to turn it into text" hidden>${ICON_MIC}${ICON_STOP}</button>` : '') +
       `<button type="submit" class="send" aria-label="Send" title="Send (Enter). Shift+Enter starts a new line.">${ICON_SEND}</button>` +
@@ -5519,6 +5530,8 @@ export const CHAT_JS = String.raw`(() => {
   const argsNode = (e, cls) => (e.change ? changeNode(e.change) : el('pre', cls, detail(e.tool, e.arguments)))
 
   const agentName = root.dataset.name || root.dataset.agent
+  // The owner's own account works as "Working", as workingLabel in web.ts says it.
+  const workingText = 'you' in root.dataset ? 'Working' : agentName + ' is working'
   const lowerFirst = (t) => (/^[A-Z][a-z]/.test(t) ? t.charAt(0).toLowerCase() + t.slice(1) : t)
 
   // A call's line, as callHtml in web.ts draws it: a dot for its state, its intention, the tool and computer.
@@ -5588,7 +5601,7 @@ export const CHAT_JS = String.raw`(() => {
     const live = w.classList.contains('live')
     const now = calls.findLast((c) => c.classList.contains('live'))
     const what = w.querySelector(':scope>summary>.what')
-    what.textContent = !live ? 'Done' : now ? now.querySelector(':scope>summary>.what').textContent : calls.some((c) => c.classList.contains('awaiting')) ? 'Waiting for you' : agentName + ' is working'
+    what.textContent = !live ? 'Done' : now ? now.querySelector(':scope>summary>.what').textContent : calls.some((c) => c.classList.contains('awaiting')) ? 'Waiting for you' : workingText
     const count = w.querySelector(':scope>summary>.count')
     count.textContent = calls.length + (calls.length === 1 ? ' step' : ' steps')
     if (fails) count.append(' · ', el('span', 'fails', fails + ' failed'))
@@ -5876,7 +5889,7 @@ export const CHAT_JS = String.raw`(() => {
     working = el('div', 'msg assistant working')
     working.setAttribute('role', 'status')
     working.insertAdjacentHTML('afterbegin', ${JSON.stringify(shellGlyph('running').replace(/ role="img" aria-label="[^"]*"/, ' aria-hidden="true"'))})
-    working.appendChild(el('span', 'what', agentName + ' is working'))
+    working.appendChild(el('span', 'what', workingText))
     add(working)
   }
 
