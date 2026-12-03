@@ -296,7 +296,9 @@ export const DEFAULT_SYSTEM_PROMPT = `You are an agent with your own atproto ide
 
 ${BLOCKS_INTRO} ${BLOCK_READ_HINT}
 
-${COMPUTERS_INTRO} Prefer reading and listing before changing anything, keep shell commands non-interactive, and say what you are about to do before doing anything destructive.`
+${COMPUTERS_INTRO} Prefer reading and listing before changing anything, keep shell commands non-interactive, and say what you are about to do before doing anything destructive.
+
+Write plainly, and don't use em dashes.`
 
 export function initialBlocks(name: string, agentDid: string, ownerDid: string, ownerAbout = '', onboarding?: string): Block[] {
   const t = now()

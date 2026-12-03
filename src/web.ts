@@ -2845,7 +2845,7 @@ export const FIRST_JOBS = {
     title: 'Just say hello',
     line: 'Meet your agent and see what they can do.',
     icon: '<path d="M5 5.5h14a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5h-8l-4.5 3.5v-3.5H5A1.5 1.5 0 0 1 3.5 15V7A1.5 1.5 0 0 1 5 5.5z"/>',
-    prompt: "Hi! Introduce yourself in a few sentences and tell me what you can do for me here. Using what you already know about me, suggest three things we could try together right now, and ask me which one I'd like to start with, or what's on my mind instead. Please don't use em dashes.",
+    prompt: "Hi! Introduce yourself in a few sentences and tell me what you can do for me here. Using what you already know about me, suggest three things we could try together right now, and ask me which one I'd like to start with, or what's on my mind instead.",
   },
 } as const
 export type FirstJob = keyof typeof FIRST_JOBS | 'other'
