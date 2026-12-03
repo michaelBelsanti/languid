@@ -38,3 +38,8 @@ test('via is an open label: any short lowercase token, not only the recommended 
   for (const v of ['cli', 'pi', 'web', 'api', 'discord', 'bsky.app', 'my_bot-2']) assert.ok(isVia(v), v)
   for (const v of ['', 'Discord', 'has space', '"quoted"', '-leading', 'a'.repeat(65), 7, undefined]) assert.ok(!isVia(v), String(v))
 })
+
+test('a chat app turn says where it was written, escaped', () => {
+  const out = renderEnvelope('hi', { did: 'did:plc:abc', relation: 'owner', via: 'discord', place: 'Discord thread #Hi, opened for this message in #general "x"', at: '2026-12-03T00:00:00Z', uri: 'at://x', cid: 'c' })
+  assert.match(out, /via="discord" place="Discord thread #Hi, opened for this message in #general &quot;x&quot;" at=/)
+})

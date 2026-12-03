@@ -211,6 +211,8 @@ export interface SessionOptions {
 export interface Sender {
   did: string
   via: Via
+  /** Where in a chat app the turn was written (Discord, Telegram), in words. */
+  place?: string
 }
 
 /**
@@ -255,10 +257,12 @@ const attr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').rep
  */
 export type Relation = 'self' | 'owner' | 'other'
 
-export function renderEnvelope(text: string, e: { did: string; handle?: string; relation: Relation; via?: string; at: string; uri: string; cid: string }): string {
+export function renderEnvelope(text: string, e: { did: string; handle?: string; relation: Relation; via?: string; place?: string; at: string; uri: string; cid: string }): string {
   const body = text.replace(/<(\/?)(message)(?=[\s>/]|$)/gi, '&lt;$1$2')
   const from = e.handle ? ` from="${attr(e.handle)}"` : ''
-  return `<message${from} did="${attr(e.did)}" relation="${e.relation}" via="${attr(e.via ?? 'unknown')}" at="${attr(e.at)}" uri="${attr(e.uri)}" cid="${attr(e.cid)}">\n${body}\n</message>`
+  // place: where in Discord or Telegram it was written, so the agent knows where an answer without `to` lands.
+  const place = e.place ? ` place="${attr(e.place)}"` : ''
+  return `<message${from} did="${attr(e.did)}" relation="${e.relation}" via="${attr(e.via ?? 'unknown')}"${place} at="${attr(e.at)}" uri="${attr(e.uri)}" cid="${attr(e.cid)}">\n${body}\n</message>`
 }
 
 export interface ToolOutcome {
@@ -2653,6 +2657,7 @@ export class AgentStore {
       role: 'user',
       author: from.did,
       via: from.via,
+      ...(from.place ? { place: from.place.slice(0, 300) } : {}),
       ...(clientMessageId ? { clientMessageId } : {}),
       ...(extra.task ? { task: extra.task } : {}),
       parts: [{ type: 'text', text }, ...images],
@@ -3215,6 +3220,7 @@ export class AgentStore {
         handle: this.handles.get(did),
         relation: this.relationOf(did),
         via: m.value.via,
+        ...(m.value.place ? { place: m.value.place } : {}),
         at: m.value.createdAt,
         uri: m.uri,
         cid: m.cid,

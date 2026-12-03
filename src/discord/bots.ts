@@ -45,7 +45,7 @@ export interface BotHost {
   load(): State
   update(change: (s: State) => void): void
   /** Resolve/create the thread, call beforeRun with it, then start or join its run. */
-  send(bot: DiscordBotEntry, input: { thread?: string; title: string; text: string; clientMessageId: string; images?: { data: string; mimeType: string }[] }, beforeRun?: (thread: string) => void): Promise<{ run: string; thread: string; accepted: string; since: number }>
+  send(bot: DiscordBotEntry, input: { thread?: string; title: string; text: string; clientMessageId: string; place?: string; images?: { data: string; mimeType: string }[] }, beforeRun?: (thread: string) => void): Promise<{ run: string; thread: string; accepted: string; since: number }>
   /** A run's state, by id. */
   run(id: string): { status: 'running' | 'done' | 'error'; error?: string; events: any[]; stopped?: boolean } | undefined
   /** Answer a call waiting in a run; false if it isn't waiting. */
@@ -553,7 +553,15 @@ export class DiscordBots {
     let sent
     try {
       const prompt = overheard ? `${text}\n\n${OVERHEARD_NOTE}` : text
-      sent = await this.host.send(e, { thread: route, title, text: prompt, clientMessageId: `discord:${m.id}`, ...(images.length ? { images } : {}) }, (thread) => {
+      // Where this was written, in words, so the agent knows where an answer without `to` lands.
+      const server = m.guild_id ? this.live.get(appId)?.guilds.get(m.guild_id) : undefined
+      const inServer = server ? ` in the ${server} server` : ''
+      const place = !m.guild_id
+        ? 'Discord DM with your owner'
+        : parent
+          ? `Discord thread #${parent.name}, opened for this message in ${where}${inServer}`
+          : `Discord ${inThread ? 'thread' : 'channel'} ${where}${inServer}`
+      sent = await this.host.send(e, { thread: route, title, text: prompt, clientMessageId: `discord:${m.id}`, place, ...(images.length ? { images } : {}) }, (thread) => {
         // Tool selection and default reply delivery need this route before the run starts.
         this.host.update((s) => {
           const b = s.discordBots?.[appId]

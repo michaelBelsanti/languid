@@ -548,6 +548,8 @@ export interface Message {
   author: string // DID of the account that authored the turn
   /** User turns: the client the turn came through (see VIA). Absent on turns recorded before it was tracked. */
   via?: Via
+  /** User turns from Discord or Telegram: where the turn was written, in words ("Discord thread #Hi in #general, Languid server"). */
+  place?: string
   /**
    * User turns: the client's own key for this message, so sending it again (a retry, a redelivered
    * event) returns this record instead of starting another turn. Unique per author within an agent.

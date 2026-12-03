@@ -58,7 +58,7 @@ export interface TelegramHost {
   load(): State
   update(change: (s: State) => void): void
   /** Resolve/create the thread, call beforeRun with it, then start or join its run. */
-  send(e: TelegramEntry, input: { thread?: string; title: string; text: string; clientMessageId: string; images?: { data: string; mimeType: string }[] }, beforeRun?: (thread: string) => void): Promise<{ run: string; thread: string; accepted: string; since: number }>
+  send(e: TelegramEntry, input: { thread?: string; title: string; text: string; clientMessageId: string; place?: string; images?: { data: string; mimeType: string }[] }, beforeRun?: (thread: string) => void): Promise<{ run: string; thread: string; accepted: string; since: number }>
   run(id: string): { status: 'running' | 'done' | 'error'; error?: string; events: any[]; stopped?: boolean } | undefined
   /** Answer a waiting call; `always` also saves the rule its approval offers. False if it isn't waiting. */
   answer(run: string, callId: string, approved: boolean, always?: boolean): Promise<boolean>
@@ -693,7 +693,8 @@ export class TelegramBots {
     const placeName = priv ? (topic ?? 'Direct messages') : `${chat.title ?? 'Group'}${topic ? `: ${topic}` : ''}`
     let sent
     try {
-      sent = await this.host.send(e, { thread: e.routes?.[key], title, text: body, clientMessageId: `telegram:${e.botId}:${chat.id}:${m.message_id}`, ...(images.length ? { images } : {}) }, (thread) => {
+      const place = priv ? `Telegram DM with your owner${topic ? `, topic ${topic}` : ''}` : `Telegram group ${placeName}`
+      sent = await this.host.send(e, { thread: e.routes?.[key], title, text: body, clientMessageId: `telegram:${e.botId}:${chat.id}:${m.message_id}`, place, ...(images.length ? { images } : {}) }, (thread) => {
         // Tool selection and default reply delivery need this route before the run starts.
         this.host.update((s) => {
           const b = s.telegramBots?.[e.key]

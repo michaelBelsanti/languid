@@ -47,6 +47,11 @@
             ],
             "description": "User turns: the app the turn came through. A label the app sets, not proof of who sent it (that is `author`)."
           },
+          "place": {
+            "type": "string",
+            "maxLength": 300,
+            "description": "User turns from a chat app: where the turn was written, in words, such as a Discord thread and its channel, or a Telegram group. Replies without a destination go back there."
+          },
           "clientMessageId": {
             "type": "string",
             "description": "User turns: the app's own key for this message, so sending it twice doesn't start two turns."

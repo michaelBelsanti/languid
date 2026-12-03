@@ -82,7 +82,7 @@ test('a bot answers its owner in a thread of the agent and ignores others', asyn
   assert.equal(sends.length, 0, 'someone other than the owner is ignored')
 
   await onMessage({ id: '11', type: 0, channel_id: 'dm1', author: { id: 'u1' }, content: 'hello scout' })
-  assert.deepEqual(sends[0], { thread: undefined, title: 'Discord DM', text: 'hello scout', clientMessageId: 'discord:11' })
+  assert.deepEqual(sends[0], { thread: undefined, title: 'Discord DM', text: 'hello scout', clientMessageId: 'discord:11', place: 'Discord DM with your owner' })
   assert.equal(reaches[0].discordThread, true, 'route registered before run/tool creation')
   const send = threadToolSpecs(reaches[0]).find((s) => s.name === 'send_message')!
   assert.ok(!(send.parameters.required as string[]).includes('to'), 'default reply is allowed on the first run')
@@ -102,7 +102,7 @@ test('a bot answers its owner in a thread of the agent and ignores others', asyn
   // A mention in a server channel opens a Discord thread on the message, with a languid thread of its own.
   await onMessage({ id: '20', type: 0, guild_id: 'g1', channel_id: 'c1', author: { id: 'u1' }, mentions: [{ id: 'bot1' }], content: '<@bot1> fix the login page\nplease' })
   assert.equal(posted.find((p) => p.path === '/channels/c1/messages/20/threads')?.body.name, 'fix the login page')
-  assert.deepEqual(sends[2], { thread: undefined, title: 'fix the login page', text: 'fix the login page\nplease', clientMessageId: 'discord:20' })
+  assert.deepEqual(sends[2], { thread: undefined, title: 'fix the login page', text: 'fix the login page\nplease', clientMessageId: 'discord:20', place: 'Discord thread #fix the login page, opened for this message in #c1' })
   assert.equal(reaches.at(-1)!.discordThread, true, 'new Discord task thread is routed before its run')
   assert.equal(state.discordBots!.app1.routes!.dthread1, 'th3', 'the Discord thread is routed, not the channel')
   await answer('r3', 'th3', 'Fixed it. The form now checks the handle.')

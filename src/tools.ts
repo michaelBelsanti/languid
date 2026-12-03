@@ -275,7 +275,7 @@ export const TOOL_SPECS: Spec[] = [
           items: obj({ ref: str('The image attachment reference shown by read'), filename: str('Optional display filename, such as mockup.png') }, ['ref']),
         },
         to: str(
-          'Where to send it. Omit to answer in this conversation. On Discord: a channel or thread you can reach, as #name or its id, or "dm" for a direct message to your owner. On Telegram: "telegram" for a direct message to your owner, or "telegram:<chat>" for a chat your bot talks in. discord_channels lists them. Replies there come back to this thread.',
+          'Where to send it. Omit to answer where the message you are answering was written: its place, such as a Discord thread or a Telegram group. Name somewhere else only to post there on purpose; "dm" or "telegram" never answers a message written in a server or group. On Discord: a channel or thread you can reach, as #name or its id, or "dm" for a direct message to your owner. On Telegram: "telegram" for a direct message to your owner, or "telegram:<chat>" for a chat your bot talks in. discord_channels lists them. Replies there come back to this thread.',
         ),
       },
       ['text'],
