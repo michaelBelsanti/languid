@@ -54,7 +54,7 @@
           },
           "scores": {
             "type": "unknown",
-            "description": "{before, after: {heldout, regression: {passed, trials}}, margin}"
+            "description": "{before, after: {heldout, regression: {passed, trials}}, marginPermille}"
           },
           "status": {
             "type": "string",

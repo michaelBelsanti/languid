@@ -73,7 +73,7 @@ const proposal = (kind: 'append' | 'revert' = 'append') =>
     run: '3run',
     summary: 'Add 2 lines',
     evidence: { runKey: '3run', runUri: 'at://x/run/3run', by: 'owner', createdAt: '2026-12-03T00:00:00Z', gate: false, trials: 1, model: 'languid/inkling-2-small', currentModel: 'languid/inkling-2-small', configDrifted: false, changes: { systemPrompt: 'You are Blip.' }, changeLabels: ['instructions'] },
-    fix: { key: '3fix', kind, lines: RULES, checks: [{ id: 'limit_questions', description: 'Ask at most one question in a reply.' }], sources: ['saved-1'], scores: { before: arm([6, 40], [29, 32]), after: arm([32, 40], [31, 32]), margin: 0.15 } },
+    fix: { key: '3fix', kind, lines: RULES, checks: [{ id: 'limit_questions', description: 'Ask at most one question in a reply.' }], sources: ['saved-1'], scores: { before: arm([6, 40], [29, 32]), after: arm([32, 40], [31, 32]), marginPermille: 150 } },
   })
 
 test('the Inbox card for a fix: the lines as a diff, before → after, the checks, the run; Approve and Not this', () => {

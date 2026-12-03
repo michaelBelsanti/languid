@@ -39,7 +39,8 @@ export interface Arm {
 export interface Scores {
   before: Arm
   after: Arm
-  margin: number
+  /** The noise margin in thousandths (records take no floats). */
+  marginPermille: number
 }
 
 const DRAFT_SYSTEM = `You write the smallest edit to an AI agent's instructions that makes its replies meet some checks. Answer with 1 to 3 short lines to add, each a plain rule in the imperative ("Ask at most one question per reply."), no headings or bullets, nothing the instructions already say. Prefer concrete limits taken from the checks.

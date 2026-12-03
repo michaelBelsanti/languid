@@ -102,7 +102,7 @@ export interface FixResult {
   kind?: 'append' | 'revert'
   lines?: string[]
   why?: string
-  scores?: { before: { heldout: { passed: number; trials: number }; regression: { passed: number; trials: number } }; after: { heldout: { passed: number; trials: number }; regression: { passed: number; trials: number } }; margin: number }
+  scores?: { before: { heldout: { passed: number; trials: number }; regression: { passed: number; trials: number } }; after: { heldout: { passed: number; trials: number }; regression: { passed: number; trials: number } }; marginPermille: number }
 }
 
 /** An ai.languid.eval.result without its transcript. */

@@ -4534,7 +4534,7 @@ export function createService(opts: ServeOptions) {
     const v = fix.verdict(beforeArm, afterArm)
     const price = (inkling as { cost?: { input?: number; output?: number } }).cost
     const usage = [...base.results, ...cand.results].reduce((n, r) => n + ((r.value as { usage?: { inputTokens?: number } }).usage?.inputTokens ?? 0) * (price?.input ?? 0.3) + ((r.value as { usage?: { outputTokens?: number } }).usage?.outputTokens ?? 0) * (price?.output ?? 1), 0) / 1e6
-    const scored = { ...record, baselineRun: base.uri, candidateRun: cand.uri, scores: { before: beforeArm, after: afterArm, margin: v.margin }, why: v.why, costUsdMicros: Math.round((usage + ask.spent()) * 1e6) }
+    const scored = { ...record, baselineRun: base.uri, candidateRun: cand.uri, scores: { before: beforeArm, after: afterArm, marginPermille: Math.round(v.margin * 1000) }, why: v.why, costUsdMicros: Math.round((usage + ask.spent()) * 1e6) }
     if (!v.propose) {
       await home.put(FIX_NSID, key, { ...scored, status: 'rejected' })
       log(`fix ${key} for ${name}: not proposed (${v.why})`)
@@ -4590,9 +4590,11 @@ export function createService(opts: ServeOptions) {
     const maxUsd = input?.maxUsd === undefined ? 2 : Number(input.maxUsd)
     if (!(maxUsd > 0 && maxUsd <= 10)) throw invalid('maxUsd must be above 0 and at most 10')
     const key = tid()
-    void fixAgent(h.entry.name, caller.did, { sources, maxUsd, key, revert: input?.revert === true }).catch((e) => {
-      fixFailures.set(key, e instanceof Error ? e.message : String(e))
-      log(`fix ${key} for ${h.entry.name} failed: ${e instanceof Error ? e.message : e}`)
+    void fixAgent(h.entry.name, caller.did, { sources, maxUsd, key, revert: input?.revert === true }).catch(async (e) => {
+      const why = e instanceof Error ? e.message : String(e)
+      fixFailures.set(key, why)
+      log(`fix ${key} for ${h.entry.name} failed: ${why}`)
+      await markFix(await ownerActor(caller.did), h, key, { status: 'failed', why: why.slice(0, 500) }).catch(() => undefined)
     })
     return { fix: key, running: true }
   }
