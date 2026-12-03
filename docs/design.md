@@ -62,6 +62,7 @@ All under `ai.languid.*`. Shapes are TypeScript in `src/records.ts` for now; pub
 | `ai.languid.agent.link` | agent DID | owner's public repo | the agent, confirming the owner side |
 | `ai.languid.agent.config` | `self` | space | model, system prompt, compaction settings, script policy |
 | `ai.languid.memory.block` | label | space | label, description, value, limit, read-only, pinned, subject |
+| `ai.languid.memory.passage` | tid | space | archival text, tags; not loaded with the agent. Written only by imports for now ([import-letta.md](site/import-letta.md)) |
 | `ai.languid.conversation.thread` | tid | space | title; `parent` (starting thread, `task` call, `wake`) for a task's thread ([agents.md](agents.md)) |
 | `ai.languid.conversation.message` | tid | space | thread, role, author DID, client, content |
 | `ai.languid.conversation.summary` | tid | space | thread, first message kept, summary |
@@ -85,7 +86,7 @@ All under `ai.languid.*`. Shapes are TypeScript in `src/records.ts` for now; pub
 
 One record outside `ai.languid.*`: an agent's static sites are `place.wisp.fs` records (rkey = site name) in its public repo, [wisp.place](https://docs.wisp.place/lexicons/place-wisp-fs/)'s lexicon, so other wisp hosts can serve them. Each file is a gzipped blob. `ai.languid.site.publish` writes one with a single approval, and the service serves them on their own host (`LANGUID_SITES_HOST`), sandboxed and without cookies (`src/sites.ts`, [Sites](site/sites.md)).
 
-Planned: `ai.languid.memory.passage` (archival text), calendar/cron schedules and general model/tool work dispatch. Wakeup record lexicon drafts are in `lexicons/`; they are not published yet. So are drafts for evals (`ai.languid.eval.*`, see [evals.md](evals.md)).
+Planned: search over `ai.languid.memory.passage` (archival text; records exist, from Letta imports), calendar/cron schedules and general model/tool work dispatch. Wakeup record lexicon drafts are in `lexicons/`; they are not published yet. So are drafts for evals (`ai.languid.eval.*`, see [evals.md](evals.md)).
 
 Model JSON (tool arguments, schemas) is stored as a JSON string, because the atproto data model has no floats. Each lexicon group (`agent`, `memory`, `conversation`, `tool`, `computer`, `run`, `space`) needs its own `_lexicon.<group>.languid.ai` TXT record once lexicons are published.
 

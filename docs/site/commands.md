@@ -62,6 +62,8 @@ See [Make an agent](agents.md#make-an-agent), [Models](models.md) and [App passw
 | `languid agent app-password create <handle> <name>` | Make an app password and print it once, in your own terminal |
 | `languid agent app-password revoke <handle> <name>` | [Revoke an app password](app-passwords.md#review-or-revoke-a-password) |
 | `languid agent export <handle>` | Print every thread as an [ATIF trajectory](trajectories.md), one per line |
+| `languid agent import <name> --letta <id>` | [Bring an agent from Letta](import-letta.md): export it with `LETTA_API_KEY`, then import it, making the agent if needed |
+| `languid agent import <name> <folder>` | [Import a Letta export folder](import-letta.md#import-a-folder-you-already-exported). `--restart` sends it again from the start |
 | `languid thread list <handle>` | The agent's threads, most recent first, with the ID `--thread` takes. `--limit <n>` shows more; `--json` prints them all as JSON |
 | `languid thread export <handle> <thread>` | Print one thread as an [ATIF trajectory](trajectories.md), its tasks inside |
 

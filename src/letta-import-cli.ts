@@ -1,4 +1,4 @@
-// `languid agent import <name> <folder>`: upload a Letta export (docs/letta-import.md) into a Languid
+// `languid agent import <name> <folder>`: upload a Letta export (docs/site/import-letta.md) into a Languid
 // agent, making the agent first if it doesn't exist. Records go up in batches through
 // ai.languid.agent.importRecords. The conversion is deterministic, so a progress file in the export
 // folder lets a stopped import pick up at the batch it reached.

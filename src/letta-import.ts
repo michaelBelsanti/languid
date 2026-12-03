@@ -1,4 +1,4 @@
-// A Letta agent as Languid records (docs/letta-import.md). Pure: the caller reads a Letta export
+// A Letta agent as Languid records (docs/site/import-letta.md). Pure: the caller reads a Letta export
 // (a folder of agent.json, blocks.json, conversations.json, messages.jsonl, passages.jsonl, as
 // `languid import letta` reads it) and uploads what this yields with ai.languid.agent.importRecords.
 //
@@ -81,8 +81,10 @@ export interface LettaRow extends LettaReturn {
   tool_call?: LettaToolCall | null
   tool_calls?: LettaToolCall[] | null
   tool_returns?: LettaReturn[] | null
+  seq_id?: number
   /** Rebuilt by the export from the payload in Letta's error: Letta wouldn't render it. */
   letta_damaged?: boolean
+  letta_error?: string
   label?: string
   value?: string
   limit?: number

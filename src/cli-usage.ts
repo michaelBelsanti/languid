@@ -70,7 +70,8 @@ export const COMMANDS: Record<string, string[]> = {
     'languid agent app-password list <handle>  app passwords that sign in as the agent',
     'languid agent app-password create|revoke <handle> <name>  make one, or stop one working',
     'languid agent export <handle> [--format atif]  every conversation as an ATIF trajectory, one JSON per line',
-    'languid agent import <name> <folder> [--restart]  bring in a Letta agent from its export folder (made if it doesn\'t exist); a stopped import resumes',
+    'languid agent import <name> --letta <agent id> [folder]  bring in a Letta agent: exports it with LETTA_API_KEY into folder, then imports; makes the agent if needed',
+    'languid agent import <name> <folder> [--restart]  import a Letta export folder; a stopped import resumes',
   ],
   run: [
     'languid run <handle> [prompt…] [-c | --thread rkey] [--computer name] [--yes | --auto]',

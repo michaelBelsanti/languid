@@ -30,6 +30,7 @@ Open your agent's [Records page](/agent/records) (`/agents/<handle>/records`). L
 |---|---|---|
 | `ai.languid.agent.config` | `self` | model, system prompt, compaction settings, script policy |
 | `ai.languid.memory.block` | label | a [memory block](agents.md#memory-blocks): `value`, `description`, `limit`, `pinned`, `readOnly`, optional `subject` DID |
+| `ai.languid.memory.passage` | TID | archival memory: `text`, optional `tags`, `createdAt`. Not loaded with the agent. Today only [imports from Letta](import-letta.md) write them |
 | `ai.languid.conversation.thread` | TID | a thread's title; a [task](agents.md#tasks) thread's `parent` names its main thread and call ([lexicon](../../lexicons/ai.languid.conversation.thread.json)) |
 | `ai.languid.conversation.message` | TID | one turn: `parts` (text, thinking, images), `author` DID, `via`; on assistant turns, model, usage, cost, reasoning effort, timing, and `context`: what the call saw (below) ([lexicon](../../lexicons/ai.languid.conversation.message.json)) |
 | `ai.languid.conversation.summary` | TID | stands in for a thread's messages before `firstKept` ([lexicon](../../lexicons/ai.languid.conversation.summary.json)) |

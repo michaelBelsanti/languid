@@ -104,6 +104,9 @@ test('importRecords input: authors from the caller, service-only fields dropped,
   assert.throws(() => cleanImportWrite({ ...block, rkey: 'other' }, 0, who), /label/)
 })
 
+/** Folders the export test made. */
+const t_cleanup: string[] = []
+process.on('exit', () => { for (const d of t_cleanup) fs.rmSync(d, { recursive: true, force: true }) })
 /** Progress lines, not asserted on. */
 const quiet = (_line: string) => undefined
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
@@ -166,4 +169,41 @@ test('agent import: written by the service, rerunnable, loaded as history, refus
   const other = new LanguidClient(url, token, used.name)
   await other.createThread('mine')
   await assert.rejects(importLetta(dir, other, quiet, { agentName: used.name }), /NotEmpty|of its own/)
+})
+
+test('Letta export: inclusive cursors, and damaged tool returns fetched one by one', async () => {
+  const { exportLetta, LettaError } = await import('../src/letta-export.ts')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-letta-export-'))
+  t_cleanup.push(dir)
+  // The history above, as Letta stores it: tc-2's return is malformed, so any page holding it fails.
+  const stored = messages.filter((m) => m.message_type !== 'system_message' && !m.id.startsWith('letta-damaged')).concat([{ id: 'message-r2', message_type: 'tool_return_message', date: `${day1}25.000Z`, tool_call_id: 'tc-2', status: 'success', tool_return: '' }])
+  const bad = (m: { id: string }) => m.id === 'message-r2'
+  const asked: string[] = []
+  const api = {
+    async get<T>(p: string, q: Record<string, unknown> = {}): Promise<T> {
+      asked.push(p)
+      if (p.endsWith('/messages')) {
+        const types = q.include_return_message_types === undefined ? undefined : ([] as unknown[]).concat(q.include_return_message_types)
+        const start = q.after ? stored.findIndex((m) => m.id === q.after) : 0 // inclusive, as Letta's is
+        const raw = stored.slice(Math.max(0, start), Math.max(0, start) + Number(q.limit ?? 100))
+        if (raw.some(bad) && !(types && !types.includes('tool_return_message'))) throw new LettaError(p, 400, JSON.stringify({ error: 'Invalid tool return: {"status":"success","stdout":null,"stderr":null}' }))
+        return raw.filter((m) => !types || types.includes(m.message_type)) as T
+      }
+      if (p.includes('/archival-memory')) return (q.after ? [] : [{ id: 'passage-1', text: 'A memory.', created_at: '2025-06-02T00:00:00Z' }]) as T
+      if (p.startsWith('/v1/conversations')) return [] as T
+      return { id: AGENT, name: 'void', system: 'prompt', memory: { blocks: [{ id: 'b', label: 'persona', value: 'v' }] }, secrets: { KEY: 'x' } } as T
+    },
+  }
+  const m = await exportLetta(api, AGENT.replace('0000', '0a0b'), dir, quiet)
+  assert.equal(m.damaged_tool_returns, 1)
+  assert.equal(m.tool_returns_fetched_per_call, 2)
+  const rows = fs.readFileSync(path.join(dir, 'messages.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l))
+  const ret = rows.filter((r) => r.message_type === 'tool_return_message')
+  // tc-unknown's return has no call, so nothing asks for it once the listing has to go call by call.
+  assert.deepEqual(ret.map((r) => [r.tool_call_id, !!r.letta_damaged]), [['tc-1', false], ['tc-2', true]])
+  assert.ok(!('secrets' in JSON.parse(fs.readFileSync(path.join(dir, 'agent.json'), 'utf8'))), 'credentials never written')
+  // A rerun reuses the returns it already has.
+  const before = asked.length
+  await exportLetta(api, AGENT.replace('0000', '0a0b'), dir, quiet)
+  assert.ok(asked.length - before < 10)
 })

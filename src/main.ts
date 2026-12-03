@@ -1504,6 +1504,7 @@ const CLI_OPTIONS = {
   public: { type: 'boolean', default: false },
   format: { type: 'string' },
   restart: { type: 'boolean' },
+  letta: { type: 'string' },
   help: { type: 'boolean', short: 'h', default: false },
 } as const satisfies ParseArgsOptionsConfig
 
@@ -1652,9 +1653,19 @@ async function main() {
       }
       if (rest[0] === 'import') {
         // A Letta agent's export (docs/letta-import.md) into a Languid agent, made first if it doesn't exist.
-        const [, name, dir] = rest
-        if (!name || !dir) throw new UsageError('use agent import <name> <letta-export folder> [--restart]', 'agent')
+        const [, name, folder] = rest
+        const lettaId = typeof values.letta === 'string' ? values.letta : undefined
+        if (!name || (!folder && !lettaId)) throw new UsageError('use agent import <name> <letta-export folder> [--restart], or agent import <name> --letta <letta agent id> [folder]', 'agent')
         if (!(await serviceUp(state))) throw new UsageError('agent import needs a running languid service', 'agent')
+        const dir = folder ?? `letta-${lettaId}`
+        if (lettaId) {
+          // Export from Letta first. The key comes from the environment only, so it stays out of shell history.
+          const key = process.env.LETTA_API_KEY
+          if (!key) throw new UsageError('set LETTA_API_KEY to your Letta API key (Letta: Settings, API keys)', 'agent')
+          const { exportLetta, lettaApi, LETTA_URL } = await import('./letta-export.ts')
+          const m = await exportLetta(lettaApi(key, process.env.LETTA_BASE_URL || LETTA_URL), lettaId, dir, (l) => console.log(c.dim(l)))
+          console.log(`exported ${m.messages.toLocaleString('en-US')} messages, ${m.passages.toLocaleString('en-US')} passages and ${m.blocks} blocks to ${dir}${m.damaged_tool_returns ? ` (${m.damaged_tool_returns} tool results Letta stored without output)` : ''}`)
+        }
         const known = await fetchOwnerAgents(state)
         if (!known.includes(name)) {
           const made = await makeAgent(state, name)
