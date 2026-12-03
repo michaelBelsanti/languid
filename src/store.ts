@@ -74,7 +74,7 @@ import { askInsteadOfAllow, DEFAULT_POLICY, parsePolicy, withBuiltins, type Poli
 import { agentShellProblem, decideCall, emptyRules, NO_RULES, type CallDecision, type ComputerRules } from './permissions.ts'
 import { withCanonicalModel } from './model-aliases.ts'
 import { appViewCall, COLIBRI, COLIBRI_HINT, colibriAppView, colibriEnabled, runColibri } from './colibri.ts'
-import { DESKTOP_INTRO, GROUP_POSTS, HELPER_EXCLUDED, intentionProblem, METHOD_TOOLS, piTools, PROMPT_MIGRATIONS, specByName, takesLock, withoutIntention } from './tools.ts'
+import { DESKTOP_INTRO, GROUP_POSTS, HELPER_EXCLUDED, intentionProblem, METHOD_TOOLS, migratePrompt, piTools, specByName, takesLock, withoutIntention } from './tools.ts'
 
 /** How send_message reaches people outside the thread's own client (the Discord bots). */
 export interface WebHost {
@@ -1177,11 +1177,11 @@ export class AgentStore {
     if (handle) this.handles.set(did, handle)
   }
 
-  /** Bring an older config record's system prompt up to date: its sentences about blocks predate the xrpc tool and pinning. */
+  /** Bring an older config record's system prompt up to date (migratePrompt): older block sentences, an untouched older default. */
   private async migrateConfig() {
-    let prompt = this.config.systemPrompt
-    for (const [from, to] of PROMPT_MIGRATIONS) prompt = prompt.replace(from, () => to)
+    const prompt = migratePrompt(this.config.systemPrompt)
     if (prompt === this.config.systemPrompt) return
+    console.log(`prompt migration: ${this.entry.name}`)
     await this.exclusive(() => this.putConfig({ ...this.config, systemPrompt: prompt, updatedAt: now() }))
   }
 

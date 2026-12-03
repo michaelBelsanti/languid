@@ -18,7 +18,7 @@ import { Session, XrpcError, xrpc, type AgentSession, type PdsCall } from './atp
 import { SpaceRepo } from './atproto/space.ts'
 import { NSID, now, ONBOARDING_DESCRIPTION, ONBOARDING_LABEL, type AgentConfig, type Block } from './records.ts'
 import { type Account, type AgentEntry, type State, saveState, updateState } from './state.ts'
-import { BLOCK_READ_HINT, BLOCKS_INTRO, COMPUTERS_INTRO, toolDefinitionRecords } from './tools.ts'
+import { DEFAULT_SYSTEM_PROMPT, toolDefinitionRecords } from './tools.ts'
 import type { AgentView, StateView } from './state-access.ts'
 import { formatSpaceUri, sameSpaceUri, spaceDidOf, spaceUriForm } from './space-uri.ts'
 import { installDefaultModel } from './owners.ts'
@@ -292,13 +292,7 @@ export function isAppPasswordSession(session: Session): boolean {
   }
 }
 
-export const DEFAULT_SYSTEM_PROMPT = `You are an agent with your own atproto identity. Your state (blocks, messages, tool calls and results) is stored as records in your private space, so it persists across sessions and hosts.
-
-${BLOCKS_INTRO} ${BLOCK_READ_HINT}
-
-${COMPUTERS_INTRO} Prefer reading and listing before changing anything, keep shell commands non-interactive, and say what you are about to do before doing anything destructive.
-
-Write plainly, and don't use em dashes.`
+export { DEFAULT_SYSTEM_PROMPT } from './tools.ts'
 
 export function initialBlocks(name: string, agentDid: string, ownerDid: string, ownerAbout = '', onboarding?: string): Block[] {
   const t = now()

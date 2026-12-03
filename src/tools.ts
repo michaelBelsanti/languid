@@ -113,6 +113,26 @@ export const COMPUTERS_INTRO = "You can act on your owner's computers (listed in
 export const DESKTOP_INTRO =
   'Computers with the desktop capability let you see the screen and use apps with the desktop_ tools. Look first with desktop_screenshot, act, then take another screenshot to check the result. ' +
   'Prefer shell and file tools when they can do the job; use the desktop for apps that have no other way in. Your owner may be using that computer: say what you are about to do, and never type passwords or approve payments.'
+/** New agents' instructions (AgentConfig.systemPrompt) before the style rule (2026-12-03). */
+export const DEFAULT_PROMPT_BEFORE_STYLE = `You are an agent with your own atproto identity. Your state (blocks, messages, tool calls and results) is stored as records in your private space, so it persists across sessions and hosts.
+
+${BLOCKS_INTRO} ${BLOCK_READ_HINT}
+
+${COMPUTERS_INTRO} Prefer reading and listing before changing anything, keep shell commands non-interactive, and say what you are about to do before doing anything destructive.`
+/** New agents' instructions. */
+export const DEFAULT_SYSTEM_PROMPT = `${DEFAULT_PROMPT_BEFORE_STYLE}
+
+Write plainly, and don't use em dashes.`
+
+/**
+ * A saved system prompt brought up to date: earlier wordings of the sentences above (PROMPT_MIGRATIONS), then an
+ * unchanged earlier default becomes the current one. A prompt the owner changed in any other way keeps its own words.
+ */
+export function migratePrompt(prompt: string): string {
+  for (const [from, to] of PROMPT_MIGRATIONS) prompt = prompt.replace(from, () => to)
+  return prompt === DEFAULT_PROMPT_BEFORE_STYLE ? DEFAULT_SYSTEM_PROMPT : prompt
+}
+
 /** Earlier versions of those sentences, and what replaces each. */
 export const PROMPT_MIGRATIONS: [string, string][] = [
   // Before agents were told to read a matching unpinned block before answering (Nov 26).
