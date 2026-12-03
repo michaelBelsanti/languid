@@ -10910,6 +10910,7 @@ export function createService(opts: ServeOptions) {
     await h.hydrate(thread)
     const mine = h.messages.filter((m) => m.value.thread === thread && m.value.role === 'user' && m.value.author === sender)
     const sent = rkey ? mine.find((m) => m.rkey === rkey) : mine.sort((a, b) => (transcriptKey(a) < transcriptKey(b) ? -1 : 1)).at(-1)
+    if (!sent && !rkey) return { status: 'no_reply', agent: entry.agent.handle, note: 'no messages from you have been saved yet' }
     if (!sent) throw new XrpcHttpError(404, 'MessageNotFound', 'no such message of yours')
     const r = mcpReply(h, sent.rkey)
     return { status: r.status, agent: entry.agent.handle, message_id: `${entry.agent.did}/${sent.rkey}`, ...(r.reply ? { reply: r.reply } : {}), ...(r.truncated ? { truncated: true } : {}) }
