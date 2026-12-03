@@ -1359,7 +1359,10 @@ const CLI_OPTIONS = {
   trials: { type: 'string' },
   practice: { type: 'string' },
   nightly: { type: 'string' },
-  undo: { type: 'string' },
+  undo: { type: 'boolean', default: false },
+  set: { type: 'string' },
+  append: { type: 'string' },
+  revert: { type: 'boolean', default: false },
   baseline: { type: 'string' },
   by: { type: 'string' },
   concurrency: { type: 'string' },
@@ -1507,6 +1510,17 @@ async function main() {
     }
 
     case 'agent': {
+      if (rest[0] === 'instructions') {
+        // An agent's instructions: show, set, append lines, or undo the last change. Through the service, as the owner.
+        const name = rest[1]
+        if (!name) throw new UsageError('use agent instructions <agent> [--set "…" | --append "…" | --undo]', 'agent')
+        if (!(await serviceUp(state))) throw new UsageError('agent instructions needs a running languid service', 'agent')
+        const client = clientFromState(state, name)
+        const r = await client.instructions(values.undo ? { undo: true } : values.set !== undefined ? { set: values.set } : values.append !== undefined ? { append: values.append } : {})
+        if (values.undo) return console.log('Restored the previous instructions.')
+        if (values.set !== undefined || values.append !== undefined) return console.log(r.version ? `Updated the instructions. Undo: languid agent instructions ${name} --undo` : 'No change to the instructions.')
+        return console.log(r.instructions)
+      }
       if (rest[0] === 'app-password') {
         const [, action, agent, name, extra] = rest
         if (!agent || extra || (action === 'list' ? name !== undefined : !name || (action !== 'create' && action !== 'revoke'))) {
@@ -2014,6 +2028,27 @@ async function main() {
         })
         return console.log(spec ? `judge for agents without their own: ${spec}` : 'no installation judge')
       }
+      if (sub === 'fix') {
+        // The cheapest fix for some cases' checks: an instruction edit, tested, then proposed in the Inbox.
+        const [name, ...keys] = rest.slice(1)
+        if (!name || !keys.length) throw new UsageError('use eval fix <agent> <case>… [--budget 2] [--revert]', cmd)
+        if (!(await serviceUp(state))) throw new UsageError('eval fix needs a running languid service', cmd)
+        const client = clientFromState(state, name)
+        const maxUsd = values.budget === undefined ? undefined : Number(values.budget)
+        const started = await client.fix({ cases: keys, ...(maxUsd !== undefined ? { maxUsd } : {}), ...(values.revert ? { revert: true } : {}) })
+        let r = await client.getFix(started.fix)
+        while (r.running) {
+          await new Promise((ok) => setTimeout(ok, 10_000))
+          r = await client.getFix(started.fix)
+        }
+        if (r.error) throw new Error(`the fix failed: ${r.error}`)
+        if (values.json) return console.log(JSON.stringify(r, null, 2))
+        for (const l of r.lines ?? []) console.log(`  ${r.kind === 'revert' ? '−' : '+'} ${l}`)
+        const s = r.scores
+        if (s) console.log(`held-out ${s.before.heldout.passed}/${s.before.heldout.trials} → ${s.after.heldout.passed}/${s.after.heldout.trials}  regression ${s.before.regression.passed}/${s.before.regression.trials} → ${s.after.regression.passed}/${s.after.regression.trials}`)
+        console.log(r.status === 'proposed' ? `${c.bold('proposed')}: approve it in the Inbox` : `${c.bold(String(r.status))}${r.why ? `: ${r.why}` : ''}`)
+        return
+      }
       if (sub === 'sleep') {
         // The sleep-time pass, through the service as the owner.
         const name = rest[1]
@@ -2026,7 +2061,8 @@ async function main() {
           return console.log(values.nightly === 'on' ? `${name} gets a sleep-time pass every night` : `no nightly sleep-time pass for ${name}`)
         }
         if (values.undo) {
-          const r = await client.sleep({ undo: values.undo })
+          if (!rest[2]) throw new UsageError('use eval sleep <agent> --undo <pass>', cmd)
+          const r = await client.sleep({ undo: rest[2] })
           return console.log(`undid pass ${r.pass}: removed ${r.removed} case${r.removed === 1 ? '' : 's'}`)
         }
         const since = values.since ?? '24h'

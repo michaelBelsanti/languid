@@ -21,6 +21,7 @@ import { hostAllowed, hostOf, normalizeDomain, withDomain } from './fetch-domain
 const WEB_FETCH_METHOD = 'ai.languid.web.fetch'
 import crypto from 'node:crypto'
 import http from 'node:http'
+import fs from 'node:fs'
 import path from 'node:path'
 import { getSupportedThinkingLevels, type AssistantMessage, type Model, type Models, type ToolResultMessage, type UserMessage } from '@earendil-works/pi-ai'
 import { DEFAULT_REASONING, Harness, type MachineRun } from './harness.ts'
@@ -1471,7 +1472,11 @@ export function createService(opts: ServeOptions) {
                 const { provider, model } = splitModel(ev.changes.model)
                 await st.setModel(provider, model)
               }
-              if (ev.changes.systemPrompt !== undefined) await st.updateConfig({ systemPrompt: ev.changes.systemPrompt })
+              if (ev.changes.systemPrompt !== undefined && ev.changes.systemPrompt !== st.config.systemPrompt) {
+                // Kept for Undo, like every instructions change (setInstructions); written here inside the lock.
+                await new SpaceRepo(await ownerActor(ownerDid), st.entry.space).put('ai.languid.agent.instructions', tid(), { $type: 'ai.languid.agent.instructions', text: ev.changes.systemPrompt, previous: st.config.systemPrompt ?? '', by: ownerDid, via: 'standards', createdAt: new Date().toISOString() })
+                await st.updateConfig({ systemPrompt: ev.changes.systemPrompt })
+              }
               if (ev.changes.reasoning !== undefined) await st.setReasoning(ev.changes.reasoning)
               for (const b of ev.changes.blocks ?? []) {
                 if (st.blocks.has(b.label)) {
@@ -2644,6 +2649,11 @@ export function createService(opts: ServeOptions) {
     if (!req || req.uri !== requestUri) throw notWaiting(`no approval request ${requestUri}`)
     if (h.approvalOf(rkey) || answering.has(requestUri)) throw notWaiting('it was already answered')
     if (Date.parse(req.value.expiresAt) <= Date.now()) throw notWaiting('it expired with no answer')
+    if (req.value.fix) {
+      // A fix's proposal (fixAgent): no run waits; the answer applies it or declines it.
+      if (o.always) throw invalid("there's no rule to save for a fix")
+      return answering.during(requestUri, () => answerFix(h, req, approved, o.by, o.via))
+    }
     if (req.value.elicitation) {
       // An MCP server's question (src/mcp-tasks.ts): the answer is the record, and the watcher sends it back.
       if (o.always) throw invalid("there's no rule to save for a question")
@@ -2923,7 +2933,7 @@ export function createService(opts: ServeOptions) {
     return h
       .approvalRequests()
       // A Machine's asks wait with no run: its thread is the run, parked until they're answered.
-      .filter((r) => (thread === undefined || r.value.thread === thread) && h.requestOpen(r) && (approvalWaiters.waiting(r.uri) || !!r.value.machine || !!r.value.elicitation))
+      .filter((r) => (thread === undefined || r.value.thread === thread) && h.requestOpen(r) && (approvalWaiters.waiting(r.uri) || !!r.value.machine || !!r.value.elicitation || !!r.value.fix))
       .reverse()
   }
 
@@ -4399,7 +4409,205 @@ export function createService(opts: ServeOptions) {
     }
     await new SpaceRepo(owner, h.entry.space).put(sleep.SLEEP_NSID, pass, record)
     log(`sleep pass ${pass} for ${name}: ${done.findings.length} findings, ${done.validated.filter((v) => v.kept).length}/${done.validated.length} items kept, ${done.practice.length + done.tests.length + done.regressions.length} cases, $${spent.toFixed(3)}`)
+    // Checks it kept go on to the cheapest fix: an instruction edit, tested before it's proposed.
+    const sources = done.validated.filter((v) => v.kept).map((v) => `sleep-${pass}-${v.item.criterion.id}`.slice(0, 200))
+    if (sources.length && done.tests.length) void fixAgent(name, ownerDid, { sources, maxUsd: opts.maxUsd * 4 }).catch((e) => log(`fix after sleep pass ${pass} for ${name} failed: ${e instanceof Error ? e.message : e}`))
     return { pass, ...record }
+  }
+
+  // ---- Instructions: every change keeps the text before it, so one click undoes it ----
+
+  const INSTRUCTIONS_NSID = 'ai.languid.agent.instructions'
+  /** Change an agent's instructions, keeping the previous text in an ai.languid.agent.instructions record (the owner's repo). */
+  async function setInstructions(h: Harness, ownerDid: string, text: string, o: { via: string; fix?: string }) {
+    const before = h.config.systemPrompt ?? ''
+    if (!text.trim()) throw invalid("the instructions can't be empty")
+    if (text.length > SETTINGS_LIMITS.systemPrompt) throw invalid(`the instructions are over ${SETTINGS_LIMITS.systemPrompt.toLocaleString('en-US')} characters`)
+    if (text === before) return { version: undefined, instructions: before }
+    const version = tid()
+    await new SpaceRepo(await ownerActor(ownerDid), h.entry.space).put(INSTRUCTIONS_NSID, version, { $type: INSTRUCTIONS_NSID, text, previous: before, by: ownerDid, via: o.via, ...(o.fix ? { fix: o.fix } : {}), createdAt: new Date().toISOString() })
+    await withLock(h.entry.name, () => h.updateConfig({ systemPrompt: text }))
+    return { version, instructions: text }
+  }
+  /** Undo the latest change that's still in place: back to the text before it. */
+  async function undoInstructions(h: Harness, ownerDid: string) {
+    const owner = await ownerActor(ownerDid)
+    const repo = new SpaceRepo(owner, h.entry.space)
+    const list = (await repo.list<{ text: string; previous: string; fix?: string; undoneAt?: string }>(INSTRUCTIONS_NSID).catch(() => [])).sort((a, b) => (a.rkey < b.rkey ? 1 : -1))
+    const last = list.find((r) => !r.value.undoneAt)
+    if (!last) throw new XrpcHttpError(409, 'NothingToUndo', 'no change to the instructions to undo')
+    if (last.value.text !== (h.config.systemPrompt ?? '')) throw new XrpcHttpError(409, 'Changed', 'the instructions changed since; edit them instead')
+    await withLock(h.entry.name, () => h.updateConfig({ systemPrompt: last.value.previous }))
+    await repo.put(INSTRUCTIONS_NSID, last.rkey, { $type: INSTRUCTIONS_NSID, ...last.value, undoneAt: new Date().toISOString() })
+    if (last.value.fix) await markFix(owner, h, last.value.fix, { status: 'reverted' })
+    return { instructions: last.value.previous, undone: last.rkey }
+  }
+
+  // Read or change an agent's instructions: set, append lines, or undo the last change. Owner only.
+  procedures['ai.languid.agent.instructions'] = async (input, caller) => {
+    const h = await store(input?.agent, caller.did)
+    if (input?.undo === true) return undoInstructions(h, caller.did)
+    if (typeof input?.set === 'string') return setInstructions(h, caller.did, input.set.replace(/\r\n/g, '\n'), { via: 'api' })
+    if (typeof input?.append === 'string' && input.append.trim()) {
+      const { appendLines } = await import('./fix.ts')
+      return setInstructions(h, caller.did, appendLines(h.config.systemPrompt ?? '', input.append.split('\n').map((l: string) => l.trim()).filter(Boolean)), { via: 'api' })
+    }
+    return { instructions: h.config.systemPrompt ?? '' }
+  }
+
+  // ---- Fixes (src/fix.ts): an instruction edit for some checks, tested against the current instructions ----
+
+  const FIX_NSID = 'ai.languid.eval.fix'
+  async function markFix(owner: Actor, h: Harness, key: string, patch: Record<string, unknown>) {
+    const repo = new SpaceRepo(owner, h.entry.space)
+    const rec = await repo.get<Record<string, unknown>>(FIX_NSID, key)
+    if (rec) await repo.put(FIX_NSID, key, { ...rec.value, ...patch })
+  }
+  /** Fixes that failed since the service started, by key, for getFix. */
+  const fixFailures = new Map<string, string>()
+
+  /**
+   * Draft an instruction edit for the checks of `sources`, run the agent as it is and with the edit on
+   * those sources' held-out test cases and the regression suite, and propose it in the Inbox if it wins.
+   * `revert`: the applied fix for these sources is tested for taking out instead (after it regressed).
+   */
+  async function fixAgent(name: string, ownerDid: string, opts: { sources: string[]; maxUsd: number; key?: string; revert?: boolean }) {
+    const key = opts.key ?? tid()
+    const h = await store(name, ownerDid)
+    const owner = await ownerActor(ownerDid)
+    const evals = await import('./evals.ts')
+    const fix = await import('./fix.ts')
+    const sleep = await import('./sleep.ts')
+    const home = new SpaceRepo(owner, h.entry.space)
+    const agentRepo = new SpaceRepo(h.session, h.entry.space)
+    const fixes = await home.list<import('./fix.ts').Fix>(FIX_NSID).catch(() => [])
+    const applied = opts.revert ? fixes.filter((f) => f.value.status === 'applied' && f.value.kind === 'append' && f.value.sources.some((s) => opts.sources.includes(s))).at(-1) : undefined
+    if (opts.revert && !applied) throw invalid('no applied fix for those cases to take out')
+    const standing = opts.revert ? undefined : fix.standing(fixes, opts.sources)
+    if (standing) return { fix: standing.rkey, status: standing.value.status, why: 'already proposed or applied' }
+    const before = h.config.systemPrompt ?? ''
+    // The checks: those the sources' practice cases hold. The held-out tests: the sources' test split.
+    const agentCases = await agentRepo.list<import('./evals.ts').EvalCase & { tags?: string[] }>(NSID.evalCase)
+    const checks = new Map<string, { id: string; description: string }>()
+    for (const c of agentCases) if (opts.sources.some((src) => c.rkey.startsWith(`practice-${src}-`))) for (const k of c.value.steps[0]?.checks ?? []) checks.set(k.id, { id: k.id, description: k.description ?? k.id })
+    const held = (await evals.agentCases({ owner, agent: h.session }, h.entry, { holdout: true, authors: ['holdout'] })).filter((c) => opts.sources.some((src) => c.rkey.startsWith(`test-${src}-`))).slice(0, 20)
+    if (!held.length) throw invalid(`no held-out test cases for ${opts.sources.join(', ')}: examine them with split test first`)
+    if (!checks.size && !opts.revert) throw invalid(`no checks for ${opts.sources.join(', ')}: examine them first`)
+    // The regression suite: the repo's eval cases (copied into the agent's repo once) and the regression cases the sleep pass wrote.
+    const suiteDir = path.join(import.meta.dirname, '..', 'evals', 'cases')
+    if (fs.existsSync(suiteDir)) {
+      const have = new Set(agentCases.map((c) => c.rkey))
+      for (const f of evals.readCaseFiles([suiteDir])) if (!have.has(`suite-${f.rkey}`)) await agentRepo.put(NSID.evalCase, `suite-${f.rkey}`, { ...f.value, tags: [...new Set([...((f.value as { tags?: string[] }).tags ?? []), 'regression', 'suite'])] })
+    }
+    const regression = (await evals.agentCases({ owner, agent: h.session }, h.entry, { authors: ['agent'] })).filter((c) => ((c.value as { tags?: string[] }).tags ?? []).includes('regression')).slice(0, 24)
+    // The edit: drafted by Inkling (within the budget), or for a revert, the applied fix's lines taken out.
+    const inkling = h.models.getModel(UPSTREAM_INKLING.provider as never, UPSTREAM_INKLING.id)
+    if (!inkling) throw new Error("this service can't call Inkling")
+    const ask = sleep.budgeted(async (system, user) => {
+      const res = await h.models.streamSimple(inkling, { systemPrompt: system, messages: [{ role: 'user', content: user, timestamp: Date.now() }] } as never, { maxTokens: 16_000 } as never).result()
+      if (res.stopReason === 'error' || res.stopReason === 'aborted') throw new Error(`model call failed: ${res.errorMessage ?? res.stopReason}`)
+      return { text: res.content.filter((c) => c.type === 'text').map((c) => (c as { text: string }).text).join(''), cost: (res.usage as { cost?: { total?: number } } | undefined)?.cost?.total ?? 0 }
+    }, opts.maxUsd)
+    const lines = opts.revert ? applied!.value.lines : await fix.draftLines(ask, before, [...checks.values()])
+    const after = opts.revert ? fix.removeLines(before, lines) : fix.appendLines(before, lines)
+    const record: import('./fix.ts').Fix & { $type: string; [k: string]: unknown } = { $type: FIX_NSID, sources: opts.sources, checks: [...checks.values()], kind: opts.revert ? 'revert' : 'append', lines, before, after, status: 'testing', createdAt: new Date().toISOString() }
+    await home.put(FIX_NSID, key, { ...record })
+    if (!lines.length || after === before) {
+      await home.put(FIX_NSID, key, { ...record, status: 'rejected', why: 'no lines to add' })
+      return { fix: key, status: 'rejected', why: 'no lines to add' }
+    }
+    // Both arms, one trial per case, side by side. A trial costs about a cent; the budget caps how many run.
+    const perArm = held.length + regression.length
+    const estimate = 2 * perArm * 0.012
+    if (estimate > opts.maxUsd) throw invalid(`testing it would cost about $${estimate.toFixed(2)}, over the $${opts.maxUsd.toFixed(2)} budget`)
+    const cases = [...held, ...regression]
+    const run = (changes?: import('./evals.ts').ForkChanges) => withSource('eval', () => evals.evalAgent(readState(), h.entry, cases, { authority: owner, agent: h.session, writer: owner }, { models: h.models, trials: 1, ...(changes ? { changes } : {}) }))
+    const [base, cand] = await Promise.all([run(), run({ systemPrompt: after })])
+    invalidateWatch(h.entry.name, NSID.evalRun)
+    const heldUris = new Set(held.map((c) => c.uri))
+    const tally = (r: { results: { value: { case: { uri: string }; passed: boolean; status: string } }[] }) => fix.tally(r.results.map((x) => x.value), heldUris)
+    const beforeArm = tally(base)
+    const afterArm = tally(cand)
+    const v = fix.verdict(beforeArm, afterArm)
+    const price = (inkling as { cost?: { input?: number; output?: number } }).cost
+    const usage = [...base.results, ...cand.results].reduce((n, r) => n + ((r.value as { usage?: { inputTokens?: number } }).usage?.inputTokens ?? 0) * (price?.input ?? 0.3) + ((r.value as { usage?: { outputTokens?: number } }).usage?.outputTokens ?? 0) * (price?.output ?? 1), 0) / 1e6
+    const scored = { ...record, baselineRun: base.uri, candidateRun: cand.uri, scores: { before: beforeArm, after: afterArm, margin: v.margin }, why: v.why, costUsdMicros: Math.round((usage + ask.spent()) * 1e6) }
+    if (!v.propose) {
+      await home.put(FIX_NSID, key, { ...scored, status: 'rejected' })
+      log(`fix ${key} for ${name}: not proposed (${v.why})`)
+      return { fix: key, status: 'rejected', why: v.why }
+    }
+    // The proposal: the Inbox's Proposed change card, its evidence the candidate run, answered by the owner.
+    const runRec = await evals.findRun({ owner, agent: h.session }, h.entry, cand.uri)
+    const evidence = evals.evalRunEvidence(runRec!, `${h.config.provider}/${h.config.model}`, h.configRecord()?.cid)
+    const fixRec = await home.get(FIX_NSID, key)
+    const summary = opts.revert ? `Take out ${lines.length} line${lines.length === 1 ? '' : 's'}` : `Add ${lines.length} line${lines.length === 1 ? '' : 's'}`
+    const request = await h.writeApprovalRequest({
+      thread: '',
+      call: { uri: fixRec!.uri, cid: fixRec!.cid },
+      tool: 'ai.languid.eval.proposeChange',
+      arguments: JSON.stringify({ kind: 'eval-change', run: evidence.runKey, summary, evidence, fix: { key, kind: record.kind, lines, scores: scored.scores, checks: record.checks, sources: opts.sources } }),
+      intention: summary,
+      fix: { uri: fixRec!.uri, cid: fixRec!.cid },
+      expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+      createdAt: new Date().toISOString(),
+    })
+    await home.put(FIX_NSID, key, { ...scored, status: 'proposed', request: request.uri })
+    log(`fix ${key} for ${name}: proposed (${v.why})`)
+    return { fix: key, status: 'proposed', why: v.why }
+  }
+
+  /** The owner's answer to a fix's proposal: apply it (keeping the old instructions for Undo), or mark it declined. */
+  async function answerFix(h: Harness, req: NonNullable<ReturnType<Harness['approvalRequest']>>, approved: boolean, by: string, via: string): Promise<{ rule?: undefined; instructions?: boolean }> {
+    const owner = await ownerActor(by)
+    const key = req.value.fix!.uri.slice(req.value.fix!.uri.lastIndexOf('/') + 1)
+    const rec = await new SpaceRepo(owner, h.entry.space).get<import('./fix.ts').Fix>(FIX_NSID, key)
+    if (!rec) throw notWaiting('that fix is gone')
+    await writeAnswer(h, req, { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved, by, via, createdAt: now() })
+    if (!approved) {
+      await markFix(owner, h, key, { status: 'declined' })
+      return {}
+    }
+    // The fix applies to the instructions as they are now: its lines go in (or out) of today's text.
+    const { appendLines, removeLines } = await import('./fix.ts')
+    const current = h.config.systemPrompt ?? ''
+    const next = rec.value.kind === 'revert' ? removeLines(current, rec.value.lines) : appendLines(current, rec.value.lines)
+    const { version } = await setInstructions(h, by, next, { via, fix: rec.uri })
+    await markFix(owner, h, key, { status: 'applied', ...(version ? { version } : {}) })
+    if (rec.value.kind === 'revert') for (const f of await new SpaceRepo(owner, h.entry.space).list<import('./fix.ts').Fix>(FIX_NSID)) if (f.value.status === 'applied' && f.value.kind === 'append' && f.value.sources.some((s) => rec.value.sources.includes(s))) await markFix(owner, h, f.rkey, { status: 'reverted' })
+    log(`${by} applied fix ${key} to ${h.entry.name}'s instructions`)
+    return { instructions: true }
+  }
+
+  // Try the cheapest fix for some cases' checks now (in the background), or take out an applied one. Owner only.
+  procedures['ai.languid.eval.fix'] = async (input, caller) => {
+    const h = await store(input?.agent, caller.did)
+    const sources = Array.isArray(input?.cases) ? (input.cases as unknown[]).filter((k): k is string => typeof k === 'string' && !!k).slice(0, 10) : []
+    if (!sources.length) throw invalid('cases names the cases whose checks to fix')
+    const maxUsd = input?.maxUsd === undefined ? 2 : Number(input.maxUsd)
+    if (!(maxUsd > 0 && maxUsd <= 10)) throw invalid('maxUsd must be above 0 and at most 10')
+    const key = tid()
+    void fixAgent(h.entry.name, caller.did, { sources, maxUsd, key, revert: input?.revert === true }).catch((e) => {
+      fixFailures.set(key, e instanceof Error ? e.message : String(e))
+      log(`fix ${key} for ${h.entry.name} failed: ${e instanceof Error ? e.message : e}`)
+    })
+    return { fix: key, running: true }
+  }
+
+  // A fix's record (running until it's scored), or every fix, newest first. Owner only.
+  queries['ai.languid.eval.getFix'] = async (input, caller) => {
+    const h = await store(input?.agent, caller.did)
+    const home = new SpaceRepo(await ownerActor(caller.did), h.entry.space)
+    if (typeof input?.fix === 'string' && input.fix) {
+      const failed = fixFailures.get(input.fix)
+      if (failed) return { fix: input.fix, error: failed }
+      const rec = await home.get<Record<string, unknown>>(FIX_NSID, input.fix)
+      if (!rec) return { fix: input.fix, running: true }
+      const { before: _b, after: _a, ...rest } = rec.value
+      return { fix: input.fix, ...rest, ...(rec.value.status === 'testing' ? { running: true } : {}) }
+    }
+    const list = await home.list<Record<string, unknown>>(FIX_NSID).catch(() => [])
+    return { fixes: list.sort((a, b) => (a.rkey < b.rkey ? 1 : -1)).map((r) => ({ fix: r.rkey, sources: r.value.sources, status: r.value.status, lines: r.value.lines, why: r.value.why, scores: r.value.scores })) }
   }
 
   /** Undo a sleep pass: delete every case it added (tagged sleep:<pass>), here and in the holdout, and mark its record. */
@@ -10769,7 +10977,7 @@ export function createService(opts: ServeOptions) {
       resolveHandle: (handle) => resolveHandle(reads.view().pds, handle),
       setPassword: (did, password) => setAccountPassword(reads.view().pds, did, password),
     }),
-    ...inboxRoutes(pageCtx, { store, answerApproval, ownerApprovals, invites: ownerInvites }),
+    ...inboxRoutes(pageCtx, { store, answerApproval, ownerApprovals, invites: ownerInvites, undoInstructions }),
     ...groupRoutes(pageCtx, { groups, agentsOf: groupAgentsOf, store: (agent) => store(agent, null) }),
     ...usageRoutes(pageCtx, {
       agentsOf,

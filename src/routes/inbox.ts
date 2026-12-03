@@ -14,19 +14,21 @@ export interface InboxDeps {
   store: (agent: unknown, owner: string | null) => Promise<Harness>
   answerApproval: (h: Harness, requestUri: unknown, approved: boolean, o: { always?: boolean; by: string; via: string; elicit?: { action: ElicitAction; content?: Record<string, unknown> } }) => Promise<unknown>
   ownerApprovals: (did: string) => Promise<PendingApproval[]>
+  /** Undo the last change to an agent's instructions (after Approve on an instruction fix). */
+  undoInstructions: (h: Harness, did: string) => Promise<unknown>
   /** Invites to groups waiting for the owner's agents (src/groups-service.ts). */
   invites?: (did: string) => Promise<InviteCard[]>
 }
 
 export function inboxRoutes(ctx: PageCtx, deps: InboxDeps): Route[] {
   const { reads, log, signedInPage, readText, writePage, seeOther, issueNotice, takeNotice } = ctx
-  const { store, answerApproval, ownerApprovals, invites } = deps
+  const { store, answerApproval, ownerApprovals, invites, undoInstructions } = deps
 
   async function inboxRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = signedInPage(req, res, ip, true)
     if (!who) return
-    const back = (notice: { text: string; error?: boolean }, to?: string | null) => {
-      const q = new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })
+    const back = (notice: { text: string; error?: boolean; undo?: string }, to?: string | null) => {
+      const q = new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text, ...(notice.undo ? { undo: notice.undo } : {}) })
       const path = to && to.startsWith('/') && !to.startsWith('//') && !/[\r\n]/.test(to) ? to : '/inbox'
       const targetPath = new URL(path, 'http://x').pathname
       issueNotice(who.did, targetPath, notice.error ? 'error' : 'done', notice.text)
@@ -42,6 +44,15 @@ export function inboxRoutes(ctx: PageCtx, deps: InboxDeps): Route[] {
       const known = Object.hasOwn(agents, agent) ? agents[agent] : undefined
       if (!known || known.owner !== who.did) return back({ text: 'No such agent.', error: true })
       if (action === 'accept' || action === 'decline' || action === 'cancel') return answerQuestion(form, agent, action, back)
+      if (action === 'undo-instructions') {
+        try {
+          await undoInstructions(await store(agent, who.did), who.did)
+          log(`inbox: ${who.handle} undid the last change to ${agent}'s instructions`)
+          return back({ text: 'Restored the previous instructions' })
+        } catch (e) {
+          return back({ text: sentence(e instanceof Error ? e.message : 'That failed. Try again.'), error: true })
+        }
+      }
       if (action !== 'allow' && action !== 'always' && action !== 'deny') return back({ text: 'Pick Allow or Deny.', error: true })
       // One card can stand for several identical requests (src/inbox-page.ts groupApprovals): answer each.
       const requests = [...new Set(form.getAll('request'))].slice(0, 200)
@@ -63,6 +74,7 @@ export function inboxRoutes(ctx: PageCtx, deps: InboxDeps): Route[] {
         }
         if (!answered) throw first ?? new XrpcHttpError(400, 'NotWaiting', 'not waiting')
         log(`inbox: ${who.handle} ${action === 'deny' ? 'denied' : action === 'always' ? 'always allowed' : 'approved'} ${answered} request(s) ${requests[0]} for ${agent}`)
+        if ((out as { instructions?: boolean } | undefined)?.instructions) return back({ text: 'Updated instructions', undo: agent }, form.get('back'))
         const verb = action === 'deny' ? 'Denied' : 'Allowed'
         const saved = (out as any)?.rule?.service ? `Allowed, and ${serviceLabel((out as any).rule.service)} is now approved.` : answered > 1 ? `${verb} all ${answered}.` : `${verb}.`
         return back({ text: saved }, form.get('back'))
@@ -101,7 +113,8 @@ export function inboxRoutes(ctx: PageCtx, deps: InboxDeps): Route[] {
     const consume = req.method === 'GET'
     const done = takeNotice(who.did, '/inbox', 'done', url.searchParams.get('done'), consume)
     const error = takeNotice(who.did, '/inbox', 'error', url.searchParams.get('error'), consume)
-    return writePage(req, res, inboxPage({ items, invites: waitingInvites, now: Date.now(), notice: error ? { text: error, error: true } : done ? { text: done } : undefined }))
+    const undo = done && url.searchParams.get('undo')
+    return writePage(req, res, inboxPage({ items, invites: waitingInvites, now: Date.now(), notice: error ? { text: error, error: true } : done ? { text: done } : undefined, ...(undo && Object.hasOwn(reads.view().agents, undo) ? { undo } : {}) }))
   }
 
   return [

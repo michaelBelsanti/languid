@@ -1,0 +1,142 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.eval.fix",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "tid",
+      "description": "An instruction fix for some cases' checks (src/fix.ts): the lines, the agent before and after on the cases' held-out tests and the regression suite, and what became of it. In the owner's repo of the agent's space.",
+      "record": {
+        "type": "object",
+        "required": [
+          "sources",
+          "lines",
+          "status",
+          "createdAt"
+        ],
+        "properties": {
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "checks": {
+            "type": "array",
+            "items": {
+              "type": "unknown"
+            }
+          },
+          "kind": {
+            "type": "string",
+            "knownValues": [
+              "append",
+              "revert"
+            ]
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "before": {
+            "type": "string"
+          },
+          "after": {
+            "type": "string"
+          },
+          "baselineRun": {
+            "type": "string"
+          },
+          "candidateRun": {
+            "type": "string"
+          },
+          "scores": {
+            "type": "unknown",
+            "description": "{before, after: {heldout, regression: {passed, trials}}, margin}"
+          },
+          "status": {
+            "type": "string",
+            "knownValues": [
+              "testing",
+              "proposed",
+              "applied",
+              "declined",
+              "rejected",
+              "failed",
+              "reverted"
+            ]
+          },
+          "why": {
+            "type": "string"
+          },
+          "request": {
+            "type": "string",
+            "description": "The Inbox's approval request."
+          },
+          "version": {
+            "type": "string"
+          },
+          "costUsdMicros": {
+            "type": "integer"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "datetime"
+          }
+        }
+      }
+    },
+    "run": {
+      "type": "procedure",
+      "description": "XRPC ai.languid.eval.fix (owner only): draft an instruction edit for the cases' checks (or, with revert, take out an applied one), test it against the current instructions, and propose it in the Inbox if it wins. Answers at once with the fix's key; read it with ai.languid.eval.getFix.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "agent",
+            "cases"
+          ],
+          "properties": {
+            "agent": {
+              "type": "string"
+            },
+            "cases": {
+              "type": "array",
+              "maxLength": 10,
+              "items": {
+                "type": "string"
+              }
+            },
+            "maxUsd": {
+              "type": "string",
+              "description": "Budget in dollars, default 2."
+            },
+            "revert": {
+              "type": "boolean"
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "fix"
+          ],
+          "properties": {
+            "fix": {
+              "type": "string"
+            },
+            "running": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    }
+  }
+}

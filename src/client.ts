@@ -93,6 +93,18 @@ export interface SleepResult {
   stopped?: string
 }
 
+/** What ai.languid.eval.getFix answers for one fix. */
+export interface FixResult {
+  fix: string
+  running?: boolean
+  error?: string
+  status?: string
+  kind?: 'append' | 'revert'
+  lines?: string[]
+  why?: string
+  scores?: { before: { heldout: { passed: number; trials: number }; regression: { passed: number; trials: number } }; after: { heldout: { passed: number; trials: number }; regression: { passed: number; trials: number } }; margin: number }
+}
+
 /** An ai.languid.eval.result without its transcript. */
 export interface RunResult {
   uri: string
@@ -547,6 +559,21 @@ export class LanguidClient {
   /** A sleep-time pass's record, or `running` while it goes on; without a pass, every pass. */
   async getSleep(pass?: string) {
     return this.get<SleepResult & { running?: boolean; error?: string; passes?: SleepResult[] }>('ai.languid.eval.getSleep', pass ? { pass } : {})
+  }
+
+  /** The agent's instructions: read them, set them, append lines, or undo the last change. */
+  async instructions(input: { set?: string; append?: string; undo?: boolean } = {}) {
+    return this.post<{ instructions: string; version?: string; undone?: string }>('ai.languid.agent.instructions', input)
+  }
+
+  /** Try the cheapest fix for cases' checks (an instruction edit, tested); answers at once with the fix's key. */
+  async fix(input: { cases: string[]; maxUsd?: number; revert?: boolean }) {
+    return this.post<{ fix: string; running?: boolean; status?: string }>('ai.languid.eval.fix', input)
+  }
+
+  /** A fix's record: `running` until it's scored, then its status, lines and scores. */
+  async getFix(fix: string) {
+    return this.get<FixResult>('ai.languid.eval.getFix', { fix })
   }
 
   /** One eval result's ATIF trajectory. */

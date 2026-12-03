@@ -236,6 +236,24 @@ test('tasks return at once, run on child threads, wake their thread with the res
     assert.equal((await client.putCases([{ rkey: 'api-hi', value: ok }])).written, 1)
     await assert.rejects(client.putCases([{ rkey: 'bad', value: { name: 'no steps' } }]), /steps/)
     await assert.rejects(client.resultTrajectory('at://nope'), /eval result URI/)
+    // Instructions: set, append (a line already there is skipped), undo back one change at a time.
+    const original = (await client.instructions()).instructions
+    const set = await client.instructions({ set: 'You are a test agent.' })
+    assert.ok(set.version)
+    const appended = await client.instructions({ append: 'Ask at most one question per reply.\nYou are a test agent.' })
+    assert.equal(appended.instructions, 'You are a test agent.\n\nAsk at most one question per reply.')
+    assert.equal((await client.instructions({ append: 'Ask at most one question per reply.' })).version, undefined)
+    assert.equal((await client.instructions({ undo: true })).instructions, 'You are a test agent.')
+    assert.equal((await client.instructions({ undo: true })).instructions, original)
+    assert.equal((await client.instructions()).instructions, original)
+    await assert.rejects(client.instructions({ set: '   ' }), /can't be empty/)
+    await assert.rejects(client.fix({ cases: ['nope'] }).then(async (r) => {
+      const got = await eventually('the fix', async () => {
+        const f = await client.getFix(r.fix)
+        return !f.running && f
+      })
+      throw new Error(got.error ?? 'no error')
+    }), /no held-out test cases for nope/)
   }
 
   // ---- the settings page counts task threads and deletes them, behind a confirm ----

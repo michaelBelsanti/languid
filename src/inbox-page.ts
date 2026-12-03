@@ -3,7 +3,7 @@
 // `approvalsList` draws the list alone, so other pages (an agent's settings, a computer) can embed it.
 // Messages from Languid live on Notifications (src/notifications-page.ts).
 
-import { CHANGE_CARD_CSS, changeEvidenceHtml } from './change-card.ts'
+import { CHANGE_CARD_CSS, changeEvidenceHtml, isFixProposal } from './change-card.ts'
 import { dots, DOTS_CSS, emptyState } from './ui-kit.ts'
 import { inviteCards, type InviteCard } from './groups-page.ts'
 import { formFields, formHtml } from './mcp-elicit.ts'
@@ -54,6 +54,7 @@ const CSS =
   '.inbox .ask-form input[type=number]{max-width:10rem}' +
   '.inbox .ask-form .buttons{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.5rem}' +
   '.inbox .link-out{overflow-wrap:anywhere}' +
+  '.notice .inline-undo{display:inline;margin:0}.notice .inline-undo button.link{all:unset;cursor:pointer;text-decoration:underline;text-underline-offset:3px;color:inherit}' +
   CHANGE_CARD_CSS +
   '</style>'
 
@@ -144,6 +145,15 @@ export function approvalsList(items: PendingApproval[], o: { action: string; now
       ? [esc(a.agentName), `<a href="${esc(`${base}/routines/${encodeURIComponent(a.machine.rkey)}`)}">${esc(a.machine.name || 'Routine')}</a>`, `<a href="${esc(thread)}">Open the run</a>`]
       : [threadLink(a, thread)]
     const evidence = changeEvidenceHtml(a.tool, a.arguments, base)
+    if (evidence && isFixProposal(a.tool, a.arguments)) {
+      // An instruction fix the service tested: no thread, so the agent's Standards is where.
+      return (
+        `<li><div class="approval ccard"><p class="need">${ICON_NEEDS_YOU}Instructions for ${esc(a.agentName)}</p>` +
+        whereLine([`<a href="${esc(`${base}/standards`)}">Standards</a>`], a.createdAt) +
+        evidence +
+        `<div class="buttons">${form(a, 'allow', 'Approve', 'yes')}${form(a, 'deny', 'Not this', 'no')}</div></div></li>`
+      )
+    }
     if (evidence) {
       return (
         `<li><div class="approval ccard"><p class="need">${ICON_NEEDS_YOU}Proposed change${many}</p>` +
@@ -179,13 +189,17 @@ export function messageBody(text: string): string {
     .join('')
 }
 
-export function inboxPage(v: { items: PendingApproval[]; invites?: InviteCard[]; now: number; notice?: Notice }): Page {
+export function inboxPage(v: { items: PendingApproval[]; invites?: InviteCard[]; now: number; notice?: Notice; undo?: string }): Page {
   const invites = v.invites ?? []
   return page(
     200,
     'Inbox · Languid',
     `<h1>Inbox</h1>` +
-      (v.notice ? `<p class="notice${v.notice.error ? ' error' : ''}" role="${v.notice.error ? 'alert' : 'status'}">${esc(v.notice.text)}</p>` : '') +
+      (v.notice
+        ? `<p class="notice${v.notice.error ? ' error' : ''}" role="${v.notice.error ? 'alert' : 'status'}">${esc(v.notice.text)}${
+            v.undo && !v.notice.error ? ` · <form class="inline-undo" method="post" action="/inbox"><input type="hidden" name="agent" value="${esc(v.undo)}"><button name="action" value="undo-instructions" class="link">Undo</button></form>` : ''
+          }</p>`
+        : '') +
       inviteCards(invites, { now: v.now }) +
       (v.items.length ? approvalsList(v.items, { action: '/inbox', now: v.now }) : invites.length ? CSS : emptyState({ icon: '<path d="M4 13.5 6.5 5h11l2.5 8.5V19H4z"/><path d="M4 13.5h4.5l1 2h5l1-2H20"/>', title: 'Nothing is waiting on you', line: 'Approvals and questions from your agents.', action: { href: '/', label: 'Go to Home' } })),
     { path: '/inbox', app: true },

@@ -1,0 +1,47 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.eval.getFix",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "One fix's record ({running: true} while it's tested, {error} if it failed), or every fix, newest first. Owner only.",
+      "parameters": {
+        "type": "params",
+        "required": [
+          "agent"
+        ],
+        "properties": {
+          "agent": {
+            "type": "string"
+          },
+          "fix": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "fix": {
+              "type": "string"
+            },
+            "running": {
+              "type": "boolean"
+            },
+            "status": {
+              "type": "string"
+            },
+            "fixes": {
+              "type": "array",
+              "items": {
+                "type": "unknown"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

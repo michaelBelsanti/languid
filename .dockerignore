@@ -16,6 +16,7 @@
 !docs/hosting.md
 !docs/self-hosting.md
 !docs/evals.md
+!evals/cases/**
 !deploy/fly/pds-drop-alpha-spaces.mjs
 !deploy/fly/pds-theme.css
 !deploy/fly/pds-theme.mjs

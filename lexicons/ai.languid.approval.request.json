@@ -80,6 +80,11 @@
           "elicitation": {
             "type": "ref",
             "ref": "#elicitation"
+          },
+          "fix": {
+            "type": "ref",
+            "ref": "#strongRef",
+            "description": "A fix's proposal (src/fix.ts): the ai.languid.eval.fix record. No run waits; answering applies or declines it."
           }
         }
       }

@@ -33,6 +33,19 @@ Your feedback itself stays held out. The practice set is what your agent can lea
 
 `languid eval sleep <agent> --nightly on` gives your agent a pass over each day's conversations while it's idle. Where you corrected it, asked again, stopped it or said no, it writes a check and practice standards for the lesson, and keeps the check only if it would have caught the reply and passes the replies you liked. Where you thanked it or acted on its reply, it writes a standard so that stays good. It spends at most $0.50 of credit a night. `languid eval sleep <agent>` runs it now, and each run prints what it added with an `--undo` line.
 
+## Fixes in your Inbox
+
+When the nightly pass or `languid eval fix` finds a few lines of instructions that fix a lesson, your agent is checked with and without them on the lesson's held-out standards and a regression set. If the lines win by more than chance and break nothing, they show up in your [Inbox](/inbox):
+
+| Shows | |
+| --- | --- |
+| The lines | added to the end of your agent's instructions |
+| Held-out | pass rate before → after |
+| Regression | standards passed before → after |
+| Tested on | the run, trial by trial |
+
+**Approve** adds the lines, and **Undo** right after takes them out again. **Not this** turns the suggestion down. `languid agent instructions <agent>` shows the instructions, and `--set`, `--append` and `--undo` change them from the terminal.
+
 ## What checks cost, and how to limit them
 
 - Checks spend [credit](models.md#pay-with-languid-credit), like a conversation.

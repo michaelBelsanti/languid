@@ -1,0 +1,116 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.agent.instructions",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Read or change the caller's agent's instructions: set them, append lines, or undo the last change (back to the text before it). Every change keeps the previous text in a #version record in the owner's repo. Owner only.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "agent"
+          ],
+          "properties": {
+            "agent": {
+              "type": "string"
+            },
+            "set": {
+              "type": "string",
+              "maxLength": 100000
+            },
+            "append": {
+              "type": "string",
+              "description": "Lines to add at the end; lines already there are skipped."
+            },
+            "undo": {
+              "type": "boolean"
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "instructions"
+          ],
+          "properties": {
+            "instructions": {
+              "type": "string"
+            },
+            "version": {
+              "type": "string",
+              "description": "The #version record's key, when the text changed."
+            },
+            "undone": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "AgentNotFound"
+        },
+        {
+          "name": "NothingToUndo"
+        },
+        {
+          "name": "Changed"
+        }
+      ]
+    },
+    "version": {
+      "type": "record",
+      "key": "tid",
+      "description": "One change to an agent's instructions, in the owner's repo of its space.",
+      "record": {
+        "type": "object",
+        "required": [
+          "text",
+          "previous",
+          "by",
+          "via",
+          "createdAt"
+        ],
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "previous": {
+            "type": "string"
+          },
+          "by": {
+            "type": "string",
+            "format": "did"
+          },
+          "via": {
+            "type": "string",
+            "knownValues": [
+              "api",
+              "web",
+              "standards",
+              "inbox"
+            ]
+          },
+          "fix": {
+            "type": "string",
+            "format": "at-uri",
+            "description": "The ai.languid.eval.fix this change applied."
+          },
+          "undoneAt": {
+            "type": "string",
+            "format": "datetime"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "datetime"
+          }
+        }
+      }
+    }
+  }
+}

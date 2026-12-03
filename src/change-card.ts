@@ -3,6 +3,7 @@
 // the Inbox (/inbox) all render the same service-verified proof and diff preview.
 
 import type { RunEvidence } from './evals.ts'
+import type { Scores } from './fix.ts'
 import { toHtml, type CardNode } from './machine-card.ts'
 
 /** The tool / method names whose approval is an eval-verified change card. */
@@ -13,6 +14,8 @@ export interface ChangeProposalArgs {
   run: string
   summary: string
   evidence: RunEvidence
+  /** An instruction fix (src/fix.ts, proposed by the service): its lines, and the agent before and after on held-out and regression cases. */
+  fix?: { key: string; kind: 'append' | 'revert'; lines: string[]; scores: Scores; checks: { id: string; description: string }[]; sources: string[] }
 }
 
 const h = (tag: string, attrs: Record<string, string | true | false | undefined> = {}, ...kids: (CardNode | false | undefined | null)[]): CardNode => {
@@ -40,8 +43,28 @@ export function parseChangeProposal(tool: string, argumentsJson: string): Change
   return undefined
 }
 
+const pct = (x: { passed: number; trials: number }) => (x.trials ? `${Math.round((100 * x.passed) / x.trials)}%` : '–')
+
+/** An instruction fix's body: the lines as a diff, before → after on the held-out and regression cases, the checks. */
+function fixBody(p: ChangeProposalArgs & { fix: NonNullable<ChangeProposalArgs['fix']> }, base: string): CardNode[] {
+  const f = p.fix
+  const { before, after } = f.scores
+  const fact = (dt: string, ...dd: (CardNode | false | undefined | null)[]) => h('div', {}, h('dt', {}, dt), h('dd', {}, ...dd))
+  const sign = f.kind === 'revert' ? '−' : '+'
+  return [
+    h('pre', { class: 'cc-lines' }, ...f.lines.map((l) => h('span', { class: f.kind === 'revert' ? 'cc-del' : 'cc-add' }, `${sign} ${l}\n`))),
+    h('dl', { class: 'cc-facts' },
+      fact('Held-out', h('span', { class: 'cc-meta' }, `${pct(before.heldout)} → `), h('strong', {}, pct(after.heldout)), h('span', { class: 'cc-meta' }, `${after.heldout.trials} cases`)),
+      fact('Regression', h('span', { class: 'cc-meta' }, `${before.regression.passed} → `), h('strong', {}, String(after.regression.passed)), h('span', { class: 'cc-meta' }, `of ${after.regression.trials}`)),
+      fact('Checks', ...f.checks.map((c) => h('span', { class: 'badge' }, c.description))),
+      fact('Tested on', h('a', { href: `${base}/standards?run=${encodeURIComponent(p.evidence.runKey)}` }, `Run ${p.evidence.runKey}`)),
+    ),
+  ]
+}
+
 /** Shared body nodes for a change proposal: summary, service-verified proof, and change previews. */
 function proposalBody(p: ChangeProposalArgs, base: string): CardNode[] {
+  if (p.fix) return fixBody(p as ChangeProposalArgs & { fix: NonNullable<ChangeProposalArgs['fix']> }, base)
   const ev = p.evidence
   const runHref = `${base}/standards?run=${encodeURIComponent(ev.runKey)}`
   const s = ev.summary
@@ -110,8 +133,8 @@ export function changeCard(run: string, base: string, a: { id: string; tool: str
     h('p', { class: 'need' }, ASKING_GLYPH, 'Proposed change'),
     ...proposalBody(p, base),
     h('div', { class: 'buttons' },
-      h('button', { type: 'button', class: 'yes', 'data-approve': 'yes' }, 'Apply change'),
-      h('button', { type: 'button', 'data-approve': 'no' }, 'Decline'),
+      h('button', { type: 'button', class: 'yes', 'data-approve': 'yes' }, p.fix ? 'Approve' : 'Apply change'),
+      h('button', { type: 'button', 'data-approve': 'no' }, p.fix ? 'Not this' : 'Decline'),
     ),
   )
 }
@@ -120,6 +143,11 @@ export function changeCard(run: string, base: string, a: { id: string; tool: str
 export function changeCardHtml(run: string, base: string, a: { id: string; tool: string; arguments: string }): string | undefined {
   const card = changeCard(run, base, a)
   return card && toHtml(card)
+}
+
+/** Whether a waiting call is an instruction fix (Approve / Not this, and its own heading). */
+export function isFixProposal(tool: string, argumentsJson: string): boolean {
+  return !!parseChangeProposal(tool, argumentsJson)?.fix
 }
 
 /** Evidence section HTML for the Inbox (/inbox) approval row. */
@@ -147,4 +175,6 @@ export const CHANGE_CARD_CSS = [
   '.cc-diff pre{margin:var(--s-2) 0 0;padding:var(--s-3);border-radius:var(--r-block);background:var(--code);white-space:pre-wrap;overflow-wrap:anywhere;font-size:var(--t-xs);line-height:1.5}',
   '.ccard .buttons{margin-top:var(--s-4)}',
   '.ccard-inbox{margin:var(--s-2) 0 var(--s-3)}',
+  '.cc-lines{margin:var(--s-2) 0 0;padding:var(--s-3);border-radius:var(--r-block);background:var(--code);white-space:pre-wrap;overflow-wrap:anywhere;font-size:var(--t-xs);line-height:1.6}',
+  '.cc-add{color:var(--fg)}.cc-del{color:var(--muted);text-decoration:line-through}',
 ].join('')
