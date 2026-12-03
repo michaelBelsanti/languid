@@ -281,9 +281,84 @@ test('the Discord page: setup steps when empty, a fold when not, the current age
   assert.match(empty, /<option value="blip" selected>Blip<\/option>/)
   assert.match(empty, /name="token" class="dc-token" type="password" autocomplete="off"/)
   assert.match(discordPage({ bots: [], agents, current: 'gone' }).body, /<option value="scout" selected>/)
-  const row = { appId: '1234567890123', name: 'blipbot', agent: 'blip', online: true, routes: 0, listen: false, threads: true, servers: 0, addedAt: new Date().toISOString(), invite: 'x' }
+  const row = { appId: '1234567890123', name: 'blipbot', agent: 'blip', online: true, routes: 0, listen: false, threads: true, anyone: false, approvals: true, servers: 0, addedAt: new Date().toISOString(), invite: 'x' }
   const listed = discordPage({ bots: [row, { ...row, appId: '1234567890124', name: 'pic', avatar: '/discord/1234567890124/avatar?v=abc' }], agents, current: 'blip' }).body
   assert.match(listed, /<details class="dc-more"><summary>Add another bot<\/summary>/)
   assert.match(listed, /<span class="k-av" aria-hidden="true">B<\/span>/)
   assert.match(listed, /<img class="k-av" src="\/discord\/1234567890124\/avatar\?v=abc"/)
+})
+
+test('a server conversation is answered in the server, approvals go to the owner’s DMs, and others are heard only when allowed', async (t) => {
+  const posted: { path: string; body: { content?: string } | undefined }[] = []
+  const realFetch = globalThis.fetch
+  globalThis.fetch = (async (url: string, init?: { method?: string; body?: string }) => {
+    const path = String(url).replace('https://discord.com/api/v10', '')
+    const body = init?.body ? JSON.parse(init.body) : undefined
+    posted.push({ path, body })
+    if (path === '/users/@me/channels') return new Response(JSON.stringify({ id: 'dm1' }), { status: 200 })
+    if (path.startsWith('/channels/') && path.endsWith('/messages')) return new Response(JSON.stringify({ id: `m${posted.length}` }), { status: 200 })
+    if (path === '/channels/c1' && init?.method === 'GET') return new Response(JSON.stringify({ id: 'c1', type: 0, name: 'general' }), { status: 200 })
+    if (path === '/channels/dthread1' && init?.method === 'GET') return new Response(JSON.stringify({ id: 'dthread1', type: 11, name: 'Hi' }), { status: 200 })
+    if (path.endsWith('/threads')) return new Response(JSON.stringify({ id: 'dthread1' }), { status: 200 })
+    return new Response(null, { status: 204 })
+  }) as unknown as typeof fetch
+  t.after(() => {
+    globalThis.fetch = realFetch
+  })
+  const bot: DiscordBotEntry = { appId: 'app1', token: 't'.repeat(60), owner: 'did:plc:owner', agent: 'scout', name: 'scout', botUserId: 'bot1', discordOwner: 'u1', addedAt: new Date().toISOString(), routes: { dm1: 'thdm' } }
+  const state: State = { pds: '', agents: {}, runners: {}, discordBots: { app1: bot } }
+  const sends: { text: string }[] = []
+  const runs = new Map<string, { status: 'running' | 'done'; events: unknown[] }>()
+  const bots = new DiscordBots({
+    load: () => structuredClone(state),
+    update: (change) => change(state),
+    send: async (_b, input, beforeRun) => {
+      sends.push(input)
+      const thread = input.thread ?? `th${sends.length}`
+      beforeRun?.(thread)
+      const id = `r${sends.length}`
+      runs.set(id, { status: 'running', events: [] })
+      return { run: id, thread, accepted: 'started', since: 0 }
+    },
+    run: (id) => runs.get(id),
+    answer: async () => false,
+    log: () => undefined,
+  })
+  type Msg = Record<string, unknown>
+  const onMessage = (m: Msg) => (bots as unknown as { onMessage(app: string, m: Msg): Promise<void> }).onMessage('app1', m)
+  const settle = () => new Promise((r) => setTimeout(r, 900))
+
+  await onMessage({ id: '20', type: 0, guild_id: 'g1', channel_id: 'c1', author: { id: 'u1' }, mentions: [{ id: 'bot1' }], content: '<@bot1> Hi' })
+  assert.equal(state.discordBots!.app1.routes!.dthread1, 'th1')
+  // An approval asked from the server conversation goes to the owner's DMs.
+  runs.get('r1')!.events.push({ seq: 0, type: 'approval', id: 'c9', tool: 'bash', arguments: '{"command":"ls"}', machine: 'clipper' })
+  await settle()
+  const ask = posted.find((p) => /needs your OK/.test(p.body?.content ?? ''))!
+  assert.equal(ask.path, '/channels/dm1/messages')
+  assert.match(ask.body?.content ?? '', /^Hi: \*\*bash\*\*/)
+  // Sending to "dm" from the server conversation answers in it instead, and leaves the DM's thread alone.
+  assert.equal(await bots.deliver('scout', 'th1', 'Hi. I am here.', 'dm'), 'Sent on Discord in #Hi.')
+  assert.equal(posted.filter((p) => p.body?.content === 'Hi. I am here.').map((p) => p.path).join(), '/channels/dthread1/messages')
+  assert.equal(state.discordBots!.app1.routes!.dm1, 'thdm')
+  runs.get('r1')!.events.push({ seq: 9, type: 'tool_call', id: 'x', tool: 'dismiss', arguments: '{}' })
+  runs.get('r1')!.status = 'done'
+  await settle()
+
+  // Someone else in the server: ignored, until the owner lets the bot answer anyone, and then only when mentioned.
+  const other = (id: string, content: string, mentions: { id: string }[] = [{ id: 'bot1' }]) => onMessage({ id, type: 0, guild_id: 'g1', channel_id: 'c1', author: { id: 'u2', username: 'wolf', global_name: 'Wolf' }, mentions, content })
+  await other('30', '<@bot1> hello')
+  assert.equal(sends.length, 1)
+  bots.setOptions('did:plc:owner', 'app1', { anyone: true })
+  assert.equal(bots.list('did:plc:owner')[0].anyone, true)
+  await other('31', 'not for you', [])
+  assert.equal(sends.length, 1)
+  await other('32', '<@bot1> hello')
+  assert.equal(sends.length, 2)
+  assert.equal(sends[1].text, 'Wolf (@wolf): hello')
+  // Never in DMs.
+  await onMessage({ id: '33', type: 0, channel_id: 'dm2', author: { id: 'u2', username: 'wolf' }, content: 'hi' })
+  assert.equal(sends.length, 2)
+  runs.get('r2')!.events.push({ seq: 9, type: 'tool_call', id: 'x', tool: 'dismiss', arguments: '{}' })
+  runs.get('r2')!.status = 'done'
+  await settle()
 })

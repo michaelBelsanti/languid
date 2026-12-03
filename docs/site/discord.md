@@ -18,7 +18,7 @@ DM the bot or mention the bot in a channel, and your agent answers.
 - **Threads:** each DM, channel and Discord thread is its own Languid [thread](agents.md#threads), listed under **Chats** on the bot's page.
 - **Replies:** your agent chooses what to post, and can choose not to reply. Your agent's thinking stays private. Each message your agent posts also shows in its Languid thread as a reply, with the channel it went to over it. **Recent activity** on the bot's page shows what happened to each message.
 - **Images:** you can send images to your agent, and your agent can post images as attachments. Everyone in the channel can see them.
-- **Approvals:** requests to run a command or edit a file arrive as **Allow**, **Always allow** and **Deny** buttons. See [What runs without asking](computers.md#choose-what-runs-without-asking).
+- **Approvals:** requests to run a command or edit a file arrive in your DMs with the bot, never in a server, as **Allow**, **Always allow** and **Deny** buttons. See [What runs without asking](computers.md#choose-what-runs-without-asking).
 
 ## Change the bot's settings
 
@@ -28,6 +28,8 @@ On the bot's page, under [Discord](/discord):
 |---|---|
 | **When your agent answers** | **Only when mentioned**, or **Whenever there’s something to add**: your agent reads your messages in the bot's channels (needs Message Content Intent). DMs always get an answer. |
 | **Answering a mention** | **In a new thread**: each request gets its own Discord thread and a one-line result in the channel. **In the channel**: the channel is one long thread. |
+| **Anyone in servers** | Off: your agent answers only you. On: anyone who mentions the bot in a server, with their name on each message. Only you approve its actions. |
+| **Approvals** | On: in your DMs with the bot. Off: only in your [Inbox](/inbox). |
 | **Computers** | Which of your [computers](/computers) your agent may use. The choice applies everywhere your agent works, Discord included. |
 | **Agent** | Switching agents starts new threads everywhere. |
 

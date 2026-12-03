@@ -89,7 +89,7 @@ export function discordRoutes(ctx: PageCtx, deps: DiscordDeps): Route[] {
           return back({ text: now.length ? `Saved: ${handleOf(current.agent)} may use ${now.join(', ')}.` : `Saved: ${handleOf(current.agent)} may use no computers.` })
         }
         if (action === 'options') {
-          discord.setOptions(who.did, app, { listen: form.get('listen') === 'on', threads: form.get('threads') !== 'off' })
+          discord.setOptions(who.did, app, { listen: form.get('listen') === 'on', threads: form.get('threads') !== 'off', anyone: form.get('anyone') === 'on', approvals: form.get('approvals') !== 'off' })
           return back({ text: 'Saved.' })
         }
         if (action === 'token') {

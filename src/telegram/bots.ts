@@ -502,8 +502,11 @@ export class TelegramBots {
     if (!mine.length) throw new Error('you have no Telegram bot to send with')
     const want = to.trim().replace(/^telegram:?/i, '')
     for (const e of mine) {
-      const key = !want || /^dm$/i.test(want) ? String(e.user) : want
+      let key = !want || /^dm$/i.test(want) ? String(e.user) : want
       if (key !== String(e.user) && !e.routes?.[key] && !e.chats?.[key]) continue
+      // A conversation in a group is answered there, not in the owner's DMs.
+      const own = Object.entries(e.routes ?? {}).find(([p, t]) => t === thread && parsePlace(p).chat < 0)?.[0]
+      if (own && key === String(e.user)) key = own
       await this.post(e, parsePlace(key), text, undefined, undefined, attachments)
       if (!e.routes?.[key] && !Object.values(e.routes ?? {}).includes(thread)) {
         this.host.update((s) => {

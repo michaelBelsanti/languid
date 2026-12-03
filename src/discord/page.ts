@@ -154,11 +154,10 @@ export function discordBotPage(v: BotView): Page {
         ? `<div class="k-next"><p><b>Turn on Message Content Intent</b><span>Until then ${esc(agent)} sees only DMs and mentions. It’s on the Bot tab; save the token again after.</span></p><a class="k-btn k-primary" href="${PORTAL}" target="_blank" rel="noopener">Open the portal</a></div>`
         : ''
 
-  // How the bot answers: two switches; each form sends both settings, since the server saves them together.
-  const sw = (field: 'listen' | 'threads', on: boolean, label: string) =>
+  // How the bot answers: switches; each form sends every setting, since the server saves them together.
+  const sw = (field: 'listen' | 'threads' | 'anyone' | 'approvals', on: boolean, label: string) =>
     `<form method="post" action="${action}">${hidden('action', 'options')}` +
-    hidden('listen', field === 'listen' ? (on ? 'off' : 'on') : b.listen ? 'on' : 'off') +
-    hidden('threads', field === 'threads' ? (on ? 'off' : 'on') : b.threads ? 'on' : 'off') +
+    (['listen', 'threads', 'anyone', 'approvals'] as const).map((f) => hidden(f, f === field ? (on ? 'off' : 'on') : b[f] ? 'on' : 'off')).join('') +
     `<button class="k-sw" role="switch" aria-checked="${on}" aria-label="${esc(label)}"><span class="lbl">${on ? 'On' : 'Off'}</span><span class="track" aria-hidden="true"></span></button></form>`
   const about = kv([
     ['Agent', `<form method="post" action="${action}">${hidden('action', 'agent')}${agentSelect(v.agents, b.agent)}<button class="small">Save</button></form><span class="k-note">Switching starts new threads.</span>`],
@@ -173,6 +172,8 @@ export function discordBotPage(v: BotView): Page {
         `<span class="k-note">${b.listen ? `${esc(agent)} reads the channels ${esc(b.name)} is in and answers when there’s something to add.` : `${esc(agent)} answers only when mentioned, in DMs, and in threads ${esc(b.name)} opened.`}</span>`,
     ],
     ['Mentions open a thread', sw('threads', b.threads, 'Mentions open a thread') + `<span class="k-note">${b.threads ? 'Each mention gets a new thread, with a one-line result in the channel.' : 'Replies stay in the channel, as one long thread.'}</span>`],
+    ['Anyone in servers', sw('anyone', b.anyone, 'Anyone in servers') + (b.anyone ? `<span class="k-note">Anyone who mentions ${esc(b.name)} can use ${esc(agent)}. Only you approve its actions.</span>` : '')],
+    ['Approvals', sw('approvals', b.approvals, 'Approvals in Discord') + `<span class="k-note">${b.approvals ? 'In your DMs, never in a server.' : 'In your <a href="/inbox">Inbox</a> only.'}</span>`],
   ])
 
   const computers = v.computers.length

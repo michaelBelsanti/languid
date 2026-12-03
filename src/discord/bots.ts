@@ -34,6 +34,10 @@ export interface DiscordBotEntry {
   listen?: boolean
   /** A mention in a server channel opens a Discord thread for the work (the default), or is answered in the channel. */
   threads?: boolean
+  /** In servers, it answers anyone who mentions it, not only the owner. Approvals and buttons stay the owner's. */
+  anyone?: boolean
+  /** False: no approval questions on Discord; they wait in the owner's Inbox. On, they go to the owner's DMs, never a server. */
+  approvals?: boolean
 }
 
 /** What the bots need from the service. */
@@ -63,6 +67,8 @@ export interface BotRow {
   routes: number
   listen: boolean
   threads: boolean
+  anyone: boolean
+  approvals: boolean
   servers: number
   /** When it last heard from or posted to Discord, since the service started. */
   lastActivityAt?: string
@@ -208,6 +214,8 @@ export class DiscordBots {
           routes: Object.keys(e.routes ?? {}).length,
           listen: !!e.listen,
           threads: e.threads !== false,
+          anyone: !!e.anyone,
+          approvals: e.approvals !== false,
           servers: l?.guilds.size ?? 0,
           ...(this.activity.get(e.appId)?.[0] ? { lastActivityAt: this.activity.get(e.appId)![0].at } : {}),
           addedAt: e.addedAt,
@@ -281,7 +289,7 @@ export class DiscordBots {
   }
 
   /** Change how a bot answers: without a mention (`listen`), and whether a mention opens a thread. */
-  setOptions(owner: string, appId: string, o: { listen?: boolean; threads?: boolean }) {
+  setOptions(owner: string, appId: string, o: { listen?: boolean; threads?: boolean; anyone?: boolean; approvals?: boolean }) {
     const e = this.entry(appId)
     if (!e || e.owner !== owner) throw new UserError('There is no such bot.')
     this.host.update((s) => {
@@ -289,6 +297,8 @@ export class DiscordBots {
       if (!b) return
       if (o.listen !== undefined) b.listen = o.listen
       if (o.threads !== undefined) b.threads = o.threads
+      if (o.anyone !== undefined) b.anyone = o.anyone
+      if (o.approvals !== undefined) b.approvals = o.approvals
     })
   }
 
@@ -396,10 +406,17 @@ export class DiscordBots {
     }
     if (!bots.length) throw new Error('you have no Discord bot to send with')
     for (const b of bots) {
-      const place = await this.resolve(b, to)
+      let place = await this.resolve(b, to)
       if (!place) continue
+      // A conversation in a server is answered there, not in the owner's DMs (Cameron, 2026-12-03:
+      // mentioned in #general, Void answered by DM and its thread stayed empty).
+      const own = Object.entries(b.routes ?? {}).find(([c, t]) => t === thread && c !== place!.id)?.[0]
+      if (own && /^dm$/i.test(to.trim())) {
+        const name = await this.channelName(b, own)
+        place = { id: own, name: name ?? 'this conversation' }
+      }
       await this.post(b, place.id, text, undefined, undefined, attachments)
-      if (!b.routes?.[place.id]) {
+      if (!b.routes?.[place.id] && !Object.values(b.routes ?? {}).includes(thread)) {
         this.host.update((s) => {
           const x = s.discordBots?.[b.appId]
           if (x) x.routes = { ...(x.routes ?? {}), [place.id]: thread }
@@ -465,7 +482,9 @@ export class DiscordBots {
     const e = this.entry(appId)
     if (!e || m.author?.bot) return
     let where = m.guild_id ? `channel ${m.channel_id}` : 'a DM'
-    if (m.author?.id !== e.discordOwner) return this.host.log(`discord ${e.name}: ignored a message in ${where} from someone other than its owner`)
+    // Someone else: only in a server, when the bot is set to answer anyone, and then only when mentioned (below).
+    const sender = m.author?.id === e.discordOwner ? undefined : String(m.author?.global_name ?? m.author?.username ?? m.author?.id ?? 'someone')
+    if (sender && !(m.guild_id && e.anyone)) return this.host.log(`discord ${e.name}: ignored a message in ${where} from someone other than its owner`)
     // Ordinary messages only (default and replies), not joins, pins and the like.
     if (m.type !== 0 && m.type !== 19) return
     const routed = e.routes?.[m.channel_id]
@@ -481,6 +500,7 @@ export class DiscordBots {
       const c = await this.channel(appId, e.token, m.channel_id)
       inThread = THREAD_TYPES.has(c.type)
       // In a server: answer when mentioned, and follow a Discord thread once it's talking there.
+      if (sender && !mentioned) return
       if (!mentioned && !(routed && inThread) && !e.listen) return this.host.log(`discord ${e.name}: ignored a message in ${where}: not mentioned`)
       where = `#${c.name ?? m.channel_id}`
       title = `Discord #${c.name ?? m.channel_id}`
@@ -502,7 +522,8 @@ export class DiscordBots {
     }
     let content = String(m.content ?? '').replace(new RegExp(`<@!?${e.botUserId}>`, 'g'), '')
     for (const r of roles) content = content.replaceAll(`<@&${r}>`, '')
-    const text = [content.trim(), ...attachments].filter(Boolean).join('\n')
+    const said = [content.trim(), ...attachments].filter(Boolean).join('\n')
+    const text = said && sender ? `${sender}${m.author?.username && m.author.username !== sender ? ` (@${m.author.username})` : ''}: ${said}` : said
     if (!text) return this.note(appId, `ignored a message in ${where} with no text${m.sticker_items?.length ? ' (a sticker)' : this.live.get(appId)?.noContent ? ' (no Message Content intent)' : ''}`)
     // Heard without being spoken to: the agent decides whether to answer, and stays quiet meanwhile.
     const overheard = !!m.guild_id && !mentioned && !(routed && inThread)
@@ -635,7 +656,13 @@ export class DiscordBots {
               reason = String(JSON.parse(ev.arguments)?.reason ?? '')
             } catch {}
             this.note(appId, `chose not to answer${reason ? `: ${reason}` : ''}`)
-          } else if (ev.type === 'approval') await this.ask(e, runId, channel, ev)
+          } else if (ev.type === 'approval') {
+            // Never in a server, where others can read it: in the owner's DMs, unless approvals on Discord are off.
+            if (e.approvals !== false) {
+              const dm = await this.resolve(e, 'dm').catch(() => undefined)
+              if (dm) await this.ask(e, runId, dm.id, ev, dm.id === channel ? undefined : o.title)
+            }
+          }
           else if (ev.type === 'decision') await this.decided(e, runId, ev.id, ev.approved, ev.reason)
         }
         if (r.status !== 'running') {
@@ -680,12 +707,13 @@ export class DiscordBots {
     }
   }
 
-  private async ask(e: DiscordBotEntry, run: string, channel: string, ev: { id: string; tool: string; arguments: string; machine?: string; always?: { command?: string; service?: string; xrpc?: string; domain?: string } }) {
+  private async ask(e: DiscordBotEntry, run: string, channel: string, ev: { id: string; tool: string; arguments: string; machine?: string; always?: { command?: string; service?: string; xrpc?: string; domain?: string } }, from?: string) {
     const key = crypto.randomBytes(6).toString('base64url')
     const intention = callIntention(ev.arguments)
     const detail = callDetail(ev.tool, ev.arguments)
     const shown = detail.length > 1500 ? `${detail.slice(0, 1500)}\n…` : detail
     const text =
+      (from ? `${from}: ` : '') +
       `**${ev.tool}**${ev.machine ? ` on ${ev.machine}` : ''} needs your OK` +
       (intention ? `: ${intention}` : '') +
       `\n\`\`\`${ev.tool === 'bash' ? 'sh' : 'json'}\n${shown.replace(/```/g, '`​``')}\n\`\`\``
