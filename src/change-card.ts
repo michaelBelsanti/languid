@@ -15,7 +15,16 @@ export interface ChangeProposalArgs {
   summary: string
   evidence: RunEvidence
   /** An instruction fix (src/fix.ts, proposed by the service): its lines, and the agent before and after on held-out and regression cases. */
-  fix?: { key: string; kind: 'append' | 'revert'; lines: string[]; scores: Scores; checks: { id: string; description: string }[]; sources: string[] }
+  fix?: {
+    key: string
+    kind: 'append' | 'revert'
+    lines: string[]
+    scores: Scores
+    checks: { id: string; description: string }[]
+    sources: string[]
+    /** One held-out test that failed before and passes with the fix: the agent's reply each time, clipped. */
+    example?: { before: string; after: string }
+  }
 }
 
 const h = (tag: string, attrs: Record<string, string | true | false | undefined> = {}, ...kids: (CardNode | false | undefined | null)[]): CardNode => {
@@ -45,26 +54,65 @@ export function parseChangeProposal(tool: string, argumentsJson: string): Change
 
 const pct = (x: { passed: number; trials: number }) => (x.trials ? `${Math.round((100 * x.passed) / x.trials)}%` : '–')
 
-/** An instruction fix's body: the lines as a diff, before → after on the held-out and regression cases, the checks. */
-function fixBody(p: ChangeProposalArgs & { fix: NonNullable<ChangeProposalArgs['fix']> }, base: string): CardNode[] {
+const COUNT_WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten']
+const count = (n: number) => COUNT_WORDS[n] ?? String(n)
+
+/** An instruction fix's headline: "One new habit for Blip", "Remove two habits from Blip". */
+export function fixHeadline(kind: 'append' | 'revert', n: number, agentName?: string): string {
+  const habits = `habit${n === 1 ? '' : 's'}`
+  if (kind === 'revert') return `Remove ${count(n).toLowerCase()} ${habits}${agentName ? ` from ${agentName}` : ''}`
+  return `${count(n)} new ${habits}${agentName ? ` for ${agentName}` : ''}`
+}
+
+/** A two-bar meter: the share of tests that passed before (muted) and after (ink). */
+const meter = (before: number, after: number, of: number) => {
+  const w = (n: number) => `width:${of ? Math.round((100 * n) / of) : 0}%`
+  return h('div', { class: 'cc-meter', 'aria-hidden': 'true' }, h('span', { class: 'cc-bar cc-was', style: w(before) }), h('span', { class: 'cc-bar cc-now', style: w(after) }))
+}
+
+/**
+ * An instruction fix's body: the headline, the lines (struck through when they come out), one figure (how many
+ * held-out tests pass now and before), a warning when earlier tests now fail, one reply before and after, and
+ * the rest in Details.
+ */
+function fixBody(p: ChangeProposalArgs & { fix: NonNullable<ChangeProposalArgs['fix']> }, base: string, agentName?: string): CardNode[] {
   const f = p.fix
   const { before, after } = f.scores
+  const of = after.heldout.trials
+  const broke = before.regression.passed - after.regression.passed
   const fact = (dt: string, ...dd: (CardNode | false | undefined | null)[]) => h('div', {}, h('dt', {}, dt), h('dd', {}, ...dd))
-  const sign = f.kind === 'revert' ? '−' : '+'
+  const ex = f.example
   return [
-    h('pre', { class: 'cc-lines' }, ...f.lines.map((l) => h('span', { class: f.kind === 'revert' ? 'cc-del' : 'cc-add' }, `${sign} ${l}\n`))),
-    h('dl', { class: 'cc-facts' },
-      fact('Held-out', h('span', { class: 'cc-meta' }, `${pct(before.heldout)} → `), h('strong', {}, pct(after.heldout)), h('span', { class: 'cc-meta' }, `${after.heldout.trials} cases`)),
-      fact('Regression', h('span', { class: 'cc-meta' }, `${before.regression.passed} → `), h('strong', {}, String(after.regression.passed)), h('span', { class: 'cc-meta' }, `of ${after.regression.trials}`)),
-      fact('Checks', ...f.checks.map((c) => h('span', { class: 'badge' }, c.description))),
-      fact('Tested on', h('a', { href: `${base}/standards?run=${encodeURIComponent(p.evidence.runKey)}` }, `Run ${p.evidence.runKey}`)),
+    h('p', { class: 'cc-head' }, fixHeadline(f.kind, f.lines.length, agentName)),
+    h('ul', { class: 'cc-habits' }, ...f.lines.map((l) => h('li', f.kind === 'revert' ? { class: 'cc-out' } : {}, l))),
+    of
+      ? h('div', { class: 'cc-score' },
+          h('p', { class: 'cc-pass' }, h('strong', {}, `${after.heldout.passed} of ${of}`), ' tests pass', h('span', { class: 'cc-was-n' }, `was ${before.heldout.passed}`)),
+          meter(before.heldout.passed, after.heldout.passed, of),
+        )
+      : false,
+    broke > 0 ? h('p', { class: 'cc-broke' }, `${count(broke)} earlier test${broke === 1 ? '' : 's'} now fail${broke === 1 ? 's' : ''}`) : false,
+    ex
+      ? h('div', { class: 'cc-example' },
+          h('div', {}, h('p', { class: 'cc-ex-label' }, 'Before'), h('p', { class: 'cc-ex' }, clip(ex.before, 280))),
+          h('div', {}, h('p', { class: 'cc-ex-label' }, 'After'), h('p', { class: 'cc-ex' }, clip(ex.after, 280))),
+        )
+      : false,
+    h('details', { class: 'cc-more' },
+      h('summary', {}, 'Details'),
+      h('dl', { class: 'cc-facts' },
+        fact('Held-out', h('span', { class: 'cc-meta' }, `${pct(before.heldout)} → `), h('strong', {}, pct(after.heldout)), h('span', { class: 'cc-meta' }, `${of} tests`)),
+        fact('Regression', h('span', { class: 'cc-meta' }, `${before.regression.passed} → `), h('strong', {}, String(after.regression.passed)), h('span', { class: 'cc-meta' }, `of ${after.regression.trials}`)),
+        fact('Test run', h('a', { href: `${base}/standards?run=${encodeURIComponent(p.evidence.runKey)}` }, p.evidence.runKey)),
+        fact('Standards', h('a', { href: `${base}/standards` }, 'Open Standards')),
+      ),
     ),
-  ]
+  ].filter(Boolean) as CardNode[]
 }
 
 /** Shared body nodes for a change proposal: summary, service-verified proof, and change previews. */
-function proposalBody(p: ChangeProposalArgs, base: string): CardNode[] {
-  if (p.fix) return fixBody(p as ChangeProposalArgs & { fix: NonNullable<ChangeProposalArgs['fix']> }, base)
+function proposalBody(p: ChangeProposalArgs, base: string, agentName?: string): CardNode[] {
+  if (p.fix) return fixBody(p as ChangeProposalArgs & { fix: NonNullable<ChangeProposalArgs['fix']> }, base, agentName)
   const ev = p.evidence
   const runHref = `${base}/standards?run=${encodeURIComponent(ev.runKey)}`
   const s = ev.summary
@@ -130,11 +178,11 @@ export function changeCard(run: string, base: string, a: { id: string; tool: str
   const p = parseChangeProposal(a.tool, a.arguments)
   if (!p) return undefined
   return h('div', { class: 'approval ccard', 'data-id': a.id, 'data-run': run, 'data-change': p.evidence.runKey },
-    h('p', { class: 'need' }, ASKING_GLYPH, 'Proposed change'),
+    h('p', { class: 'need' }, ASKING_GLYPH, p.fix ? 'Instructions' : 'Proposed change'),
     ...proposalBody(p, base),
     h('div', { class: 'buttons' },
       h('button', { type: 'button', class: 'yes', 'data-approve': 'yes' }, p.fix ? 'Approve' : 'Apply change'),
-      h('button', { type: 'button', 'data-approve': 'no' }, p.fix ? 'Not this' : 'Decline'),
+      h('button', { type: 'button', 'data-approve': 'no' }, p.fix ? 'Skip' : 'Decline'),
     ),
   )
 }
@@ -145,16 +193,16 @@ export function changeCardHtml(run: string, base: string, a: { id: string; tool:
   return card && toHtml(card)
 }
 
-/** Whether a waiting call is an instruction fix (Approve / Not this, and its own heading). */
+/** Whether a waiting call is an instruction fix (Approve / Skip, and its own heading). */
 export function isFixProposal(tool: string, argumentsJson: string): boolean {
   return !!parseChangeProposal(tool, argumentsJson)?.fix
 }
 
 /** Evidence section HTML for the Inbox (/inbox) approval row. */
-export function changeEvidenceHtml(tool: string, argumentsJson: string, base: string): string | undefined {
+export function changeEvidenceHtml(tool: string, argumentsJson: string, base: string, agentName?: string): string | undefined {
   const p = parseChangeProposal(tool, argumentsJson)
   if (!p) return undefined
-  return `<div class="ccard-inbox">${proposalBody(p, base).map(toHtml).join('')}</div>`
+  return `<div class="ccard-inbox">${proposalBody(p, base, agentName).map(toHtml).join('')}</div>`
 }
 
 /** Styles for the change proposal card, following Foot and shell (ink and paper). */
@@ -175,6 +223,22 @@ export const CHANGE_CARD_CSS = [
   '.cc-diff pre{margin:var(--s-2) 0 0;padding:var(--s-3);border-radius:var(--r-block);background:var(--code);white-space:pre-wrap;overflow-wrap:anywhere;font-size:var(--t-xs);line-height:1.5}',
   '.ccard .buttons{margin-top:var(--s-4)}',
   '.ccard-inbox{margin:var(--s-2) 0 var(--s-3)}',
-  '.cc-lines{margin:var(--s-2) 0 0;padding:var(--s-3);border-radius:var(--r-block);background:var(--code);white-space:pre-wrap;overflow-wrap:anywhere;font-size:var(--t-xs);line-height:1.6}',
-  '.cc-add{color:var(--fg)}.cc-del{color:var(--muted);text-decoration:line-through}',
+  // An instruction fix (Cameron, 2026-12-03, "A"): headline, the habits as plain lines, one figure, Details.
+  '.cc-head{margin:0;font-size:var(--t-lg);line-height:1.35;color:var(--fg);font-weight:var(--w-medium)}',
+  '.cc-habits{list-style:none;margin:var(--s-2) 0 0;padding:0;display:grid;gap:var(--s-1);font-size:var(--t-md);line-height:1.5;color:var(--ink2)}',
+  '.cc-habits li{margin:0;padding:0;text-indent:0;overflow-wrap:anywhere}.cc-habits li::before{content:none}',
+  '.cc-habits .cc-out{color:var(--muted);text-decoration:line-through}',
+  '.cc-score{margin:var(--s-4) 0 0;max-width:20rem}',
+  '.cc-pass{margin:0;font-size:var(--t-sm);color:var(--ink2);font-variant-numeric:tabular-nums}.cc-pass strong{color:var(--fg)}',
+  '.cc-was-n{margin-left:var(--s-2);color:var(--muted)}',
+  '.cc-meter{display:grid;gap:3px;margin:var(--s-2) 0 0}',
+  '.cc-bar{display:block;height:4px;min-width:4px;border-radius:var(--r-pill)}.cc-was{background:var(--line)}.cc-now{background:var(--fg)}',
+  '.cc-broke{margin:var(--s-3) 0 0;font-size:var(--t-sm);color:var(--red)}',
+  '.cc-example{display:grid;grid-template-columns:1fr 1fr;gap:var(--s-4);margin:var(--s-4) 0 0}',
+  '@media(max-width:47.99rem){.cc-example{grid-template-columns:1fr;gap:var(--s-3)}}',
+  '.cc-ex-label{margin:0 0 var(--s-1);font-size:var(--t-xs);color:var(--muted)}',
+  '.cc-ex{margin:0;padding-left:var(--s-3);border-left:var(--hairline) solid var(--line);font-size:var(--t-sm);line-height:1.5;color:var(--ink2);overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}',
+  '.cc-more{margin:var(--s-4) 0 0;font-size:var(--t-sm)}',
+  '.cc-more summary{cursor:pointer;width:fit-content;color:var(--muted)}.cc-more summary:hover{color:var(--fg)}',
+  '.cc-more .cc-facts{margin-top:var(--s-2)}',
 ].join('')

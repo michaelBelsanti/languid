@@ -56,6 +56,8 @@ const CSS =
   '.inbox .link-out{overflow-wrap:anywhere}' +
   '.notice .inline-undo{display:inline;margin:0}.notice .inline-undo button.link{all:unset;cursor:pointer;text-decoration:underline;text-underline-offset:3px;color:inherit}' +
   CHANGE_CARD_CSS +
+  '.inbox .approval.cfix .need{font-size:var(--t-xs);font-weight:var(--w-regular);letter-spacing:0;text-transform:none;color:var(--muted);margin:0 0 var(--s-1)}.inbox .approval.cfix .need svg{color:var(--fg)}' +
+  '.inbox .approval.cfix .ccard-inbox{margin:0 0 var(--s-4)}' +
   '</style>'
 
 const ago = (iso: string, now: number) => {
@@ -144,14 +146,14 @@ export function approvalsList(items: PendingApproval[], o: { action: string; now
     const where = a.machine
       ? [esc(a.agentName), `<a href="${esc(`${base}/routines/${encodeURIComponent(a.machine.rkey)}`)}">${esc(a.machine.name || 'Routine')}</a>`, `<a href="${esc(thread)}">Open the run</a>`]
       : [threadLink(a, thread)]
-    const evidence = changeEvidenceHtml(a.tool, a.arguments, base)
-    if (evidence && isFixProposal(a.tool, a.arguments)) {
-      // An instruction fix the service tested: no thread, so the agent's Standards is where.
+    const fix = isFixProposal(a.tool, a.arguments)
+    const evidence = changeEvidenceHtml(a.tool, a.arguments, base, fix ? a.agentName : undefined)
+    if (evidence && fix) {
+      // An instruction fix the service tested: who and when, then the card (headline, habits, the figure, Details).
       return (
-        `<li><div class="approval ccard"><p class="need">${ICON_NEEDS_YOU}Instructions for ${esc(a.agentName)}</p>` +
-        whereLine([`<a href="${esc(`${base}/standards`)}">Standards</a>`], a.createdAt) +
+        `<li><div class="approval ccard cfix"><p class="need">${ICON_NEEDS_YOU}<span>${dots([esc(a.agentName), `<time datetime="${esc(a.createdAt)}">${esc(ago(a.createdAt, o.now))}</time>`])}</span></p>` +
         evidence +
-        `<div class="buttons">${form(a, 'allow', 'Approve', 'yes')}${form(a, 'deny', 'Not this', 'no')}</div></div></li>`
+        `<div class="buttons">${form(a, 'allow', 'Approve', 'yes')}${form(a, 'deny', 'Skip', 'no')}</div></div></li>`
       )
     }
     if (evidence) {

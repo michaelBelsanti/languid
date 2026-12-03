@@ -114,6 +114,22 @@ export function tally(results: { case: { uri: string }; passed: boolean; status:
   return arm
 }
 
+type Trial = { case: { uri: string }; passed: boolean; status: string; transcript?: { role: string; text: string }[] }
+
+/** One held-out test that failed before the fix and passes with it: the agent's last reply each time, clipped. */
+export function example(before: Trial[], after: Trial[], heldout: Set<string>, max = 280): { before: string; after: string } | undefined {
+  const reply = (t: Trial) => (t.transcript ?? []).filter((e) => e.role === 'assistant' && e.text.trim()).at(-1)?.text.trim()
+  const clipTo = (s: string) => (s.length > max ? `${s.slice(0, max - 1)}…` : s)
+  for (const a of after) {
+    if (!heldout.has(a.case.uri) || !a.passed) continue
+    const b = before.find((x) => x.case.uri === a.case.uri && !x.passed && x.status === 'completed')
+    const was = b && reply(b)
+    const now = reply(a)
+    if (was && now) return { before: clipTo(was), after: clipTo(now) }
+  }
+  return undefined
+}
+
 /** A fix already made for these sources that's still in play (proposed or applied): don't propose it again. */
 export function standing<T extends { value: Pick<Fix, 'sources' | 'status' | 'kind'> }>(fixes: T[], sources: string[]): T | undefined {
   const want = new Set(sources)

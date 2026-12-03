@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { changeEvidenceHtml, isFixProposal } from '../src/change-card.ts'
-import { appendLines, draftLines, noiseMargin, present, removeLines, standing, tally, verdict, type Arm } from '../src/fix.ts'
+import { appendLines, draftLines, example, noiseMargin, present, removeLines, standing, tally, verdict, type Arm } from '../src/fix.ts'
 import { approvalsList } from '../src/inbox-page.ts'
 
 const RULES = ['Ask at most one question per reply.', 'Use at most one em dash per reply; prefer commas or periods.']
@@ -76,23 +76,46 @@ const proposal = (kind: 'append' | 'revert' = 'append') =>
     fix: { key: '3fix', kind, lines: RULES, checks: [{ id: 'limit_questions', description: 'Ask at most one question in a reply.' }], sources: ['saved-1'], scores: { before: arm([6, 40], [29, 32]), after: arm([32, 40], [31, 32]), marginPermille: 150 } },
   })
 
-test('the Inbox card for a fix: the lines as a diff, before → after, the checks, the run; Approve and Not this', () => {
+test('the Inbox card for a fix: a headline, the habits, one figure, Details; Approve and Skip', () => {
   const tool = 'ai.languid.eval.proposeChange'
   assert.ok(isFixProposal(tool, proposal()))
-  const html = changeEvidenceHtml(tool, proposal(), '/agents/blip')!
-  assert.match(html, /\+ Ask at most one question per reply\./)
-  assert.match(html, /<dt>Held-out<\/dt><dd><span class="cc-meta">15% → <\/span><strong>80%<\/strong><span class="cc-meta">40 cases<\/span>/)
+  const html = changeEvidenceHtml(tool, proposal(), '/agents/blip', 'Blip')!
+  assert.match(html, /<p class="cc-head">Two new habits for Blip<\/p>/)
+  assert.match(html, /<li>Ask at most one question per reply\.<\/li>/)
+  assert.match(html, /<strong>32 of 40<\/strong> tests pass<span class="cc-was-n">was 6<\/span>/)
+  assert.match(html, /style="width:15%".*style="width:80%"/)
+  // Regression didn't get worse: no warning; the numbers are in Details.
+  assert.doesNotMatch(html, /now fail/)
+  assert.match(html, /<details class="cc-more"><summary>Details<\/summary>/)
+  assert.match(html, /<dt>Held-out<\/dt><dd><span class="cc-meta">15% → <\/span><strong>80%<\/strong><span class="cc-meta">40 tests<\/span>/)
   assert.match(html, /<dt>Regression<\/dt><dd><span class="cc-meta">29 → <\/span><strong>31<\/strong><span class="cc-meta">of 32<\/span>/)
   assert.match(html, /href="\/agents\/blip\/standards\?run=3run"/)
-  assert.doesNotMatch(html, /record/i)
-  assert.match(changeEvidenceHtml(tool, proposal('revert'), '/agents/blip')!, /− Ask at most one question/)
+  assert.doesNotMatch(html, /badge|<pre|record/i)
+  const revert = changeEvidenceHtml(tool, proposal('revert'), '/agents/blip', 'Blip')!
+  assert.match(revert, /Remove two habits from Blip/)
+  assert.match(revert, /<li class="cc-out">Ask at most one question/)
+  const worse = JSON.parse(proposal())
+  worse.fix.scores.after.regression.passed = 27
+  worse.fix.example = { before: 'Hi! What do you need? And when?', after: 'Hi! What do you need?' }
+  const worseHtml = changeEvidenceHtml(tool, JSON.stringify(worse), '/agents/blip', 'Blip')!
+  assert.match(worseHtml, /<p class="cc-broke">Two earlier tests now fail<\/p>/)
+  assert.match(worseHtml, /Before<\/p><p class="cc-ex">Hi! What do you need\? And when\?<\/p>.*After<\/p><p class="cc-ex">Hi! What do you need\?<\/p>/)
   const list = approvalsList([{ uri: 'at://x/req/1', agent: 'blip', agentName: 'Blip', thread: '', tool, arguments: proposal(), createdAt: '2026-12-03T00:00:00Z' }], { action: '/inbox', now: Date.parse('2026-12-03T00:01:00Z') })
-  assert.match(list, /Instructions for Blip/)
+  assert.match(list, /Two new habits for Blip/)
   assert.match(list, />Approve</)
-  assert.match(list, />Not this</)
-  assert.doesNotMatch(list, /Apply change|Decline/)
+  assert.match(list, />Skip</)
+  assert.doesNotMatch(list, /Apply change|Decline|Not this|Instructions for/)
   // Other proposed changes keep their card.
   const other = JSON.parse(proposal())
   delete other.fix
   assert.ok(!isFixProposal(tool, JSON.stringify(other)))
+})
+
+test('the example: a held-out test that failed before and passes with the fix, the last reply each time', () => {
+  const t = (uri: string, passed: boolean, text: string) => ({ case: { uri }, passed, status: 'completed', transcript: [{ role: 'user', text: 'hi' }, { role: 'assistant', text }] })
+  const held = new Set(['h1', 'h2'])
+  assert.deepEqual(example([t('h1', true, 'a'), t('h2', false, 'Was. Long?')], [t('h1', true, 'b'), t('h2', true, 'Now.')], held), { before: 'Was. Long?', after: 'Now.' })
+  // Regression cases and tests that passed both times don't count.
+  assert.equal(example([t('r1', false, 'x'), t('h1', true, 'a')], [t('r1', true, 'y'), t('h1', true, 'b')], held), undefined)
+  assert.equal(example([t('h1', false, 'x'.repeat(400))], [t('h1', true, 'ok')], held, 10)?.before.length, 10)
 })

@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 193, date: '2026-12-03', title: 'Plainer fixes in your Inbox', body: 'A suggested fix now reads as new habits for your agent, in plain lines, with how many tests pass and a reply from before and after. Percentages and the test run are under Details, and Not this is now Skip.', href: '/docs/standards#fixes-in-your-inbox' },
   { n: 192, date: '2026-12-03', title: 'Fixes, tested, in your Inbox', body: 'When the nightly pass learns a lesson, it tries a few lines of instructions, checks your agent with and without them, and puts the lines in your Inbox only if they win and break nothing. Approve adds them, Undo takes them out.', href: '/docs/standards#fixes-in-your-inbox' },
   { n: 191, date: '2026-12-02', title: 'Faster chat, plainer model names', body: 'The chat page loads a tenth of what it did: the Model menu fetches its longer lists when you open it. Fonts download in less than half the size. Model names drop the maker in front (Claude Haiku 4.5), and the docs have Sign in, or Open app once you’re signed in, at the top.', href: '/docs/models#change-your-agents-model' },
   { n: 190, date: '2026-12-02', title: 'Settings tabs, docs tables and /pricing', body: 'The menus and Remove confirmations work again on every tab of an agent’s Settings. Wide tables in the docs, such as API error codes, fit the page. Activity drops how long each run took, and languid.ai/pricing opens the prices.', href: '/docs/models#pay-with-languid-credit' },

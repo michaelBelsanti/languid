@@ -4544,12 +4544,13 @@ export function createService(opts: ServeOptions) {
     const runRec = await evals.findRun({ owner, agent: h.session }, h.entry, cand.uri)
     const evidence = evals.evalRunEvidence(runRec!, `${h.config.provider}/${h.config.model}`, h.configRecord()?.cid)
     const fixRec = await home.get(FIX_NSID, key)
+    const shown = opts.revert ? undefined : fix.example(base.results.map((r) => r.value as never), cand.results.map((r) => r.value as never), heldUris)
     const summary = opts.revert ? `Take out ${lines.length} line${lines.length === 1 ? '' : 's'}` : `Add ${lines.length} line${lines.length === 1 ? '' : 's'}`
     const request = await h.writeApprovalRequest({
       thread: '',
       call: { uri: fixRec!.uri, cid: fixRec!.cid },
       tool: 'ai.languid.eval.proposeChange',
-      arguments: JSON.stringify({ kind: 'eval-change', run: evidence.runKey, summary, evidence, fix: { key, kind: record.kind, lines, scores: scored.scores, checks: record.checks, sources: opts.sources } }),
+      arguments: JSON.stringify({ kind: 'eval-change', run: evidence.runKey, summary, evidence, fix: { key, kind: record.kind, lines, scores: scored.scores, checks: record.checks, sources: opts.sources, ...(shown ? { example: shown } : {}) } }),
       intention: summary,
       fix: { uri: fixRec!.uri, cid: fixRec!.cid },
       expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),

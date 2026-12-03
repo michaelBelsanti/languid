@@ -39,12 +39,14 @@ When the nightly pass or `languid eval fix` finds a few lines of instructions th
 
 | Shows | |
 | --- | --- |
-| The lines | added to the end of your agent's instructions |
-| Held-out | pass rate before → after |
-| Regression | standards passed before → after |
-| Tested on | the run, trial by trial |
+| New habits | the lines added to the end of your agent's instructions |
+| Tests pass | held-out standards passed with the lines, and before |
+| Before and After | one reply that failed before and passes with the lines |
+| Details | the pass rates, the regression set, and the run, trial by trial |
 
-**Approve** adds the lines, and **Undo** right after takes them out again. **Not this** turns the suggestion down. `languid agent instructions <agent>` shows the instructions, and `--set`, `--append` and `--undo` change them from the terminal.
+If earlier standards fail with the lines, the card says how many.
+
+**Approve** adds the lines, and **Undo** right after takes them out again. **Skip** turns the suggestion down. `languid agent instructions <agent>` shows the instructions, and `--set`, `--append` and `--undo` change them from the terminal.
 
 ## What checks cost, and how to limit them
 
