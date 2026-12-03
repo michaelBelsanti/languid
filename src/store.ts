@@ -88,7 +88,7 @@ export interface ScopeHost {
   /** Check a scope change; throws a sentence the agent can act on. */
   check(input: unknown): Promise<import('./scope-change.ts').ScopeChange>
   /** The owner said yes: declare the scopes and keep them for the account's next sign-in. Returns where the owner signs in again. */
-  allow(agent: string, change: import('./scope-change.ts').ScopeChange): Promise<{ link: string; readyAt?: string }>
+  allow(agent: string, change: import('./scope-change.ts').ScopeChange, o?: { thread?: string }): Promise<{ link: string; readyAt?: string }>
 }
 
 export interface NotifyHost {

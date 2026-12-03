@@ -36,6 +36,15 @@ export interface PendingApproval {
   createdAt: string
 }
 
+/** Access the owner allowed for an agent on their account that no sign-in has granted yet (server.ts pendingSignIns). */
+export interface PendingSignIn {
+  agent: string
+  /** Who the card reads as: the account's handle. */
+  askName: string
+  /** What it waits for, in words: "Join, read and post in Colibri Spaces". */
+  lines: string[]
+}
+
 type Notice = { text: string; error?: boolean }
 
 const CSS =
@@ -199,8 +208,27 @@ export function messageBody(text: string): string {
     .join('')
 }
 
-export function inboxPage(v: { items: PendingApproval[]; invites?: InviteCard[]; now: number; notice?: Notice; undo?: string }): Page {
+/** A card per agent waiting on its owner's sign-in: what it would get, and one button that opens the sign-in. */
+function signInCards(list: PendingSignIn[]): string {
+  if (!list.length) return ''
+  return (
+    `<ul class="inbox">` +
+    list
+      .map(
+        (p) =>
+          `<li class="approval"><p class="need">${ICON_NEEDS_YOU}Needs you</p>` +
+          `<p class="q">${esc(p.askName)} is waiting for you to sign in</p>` +
+          `<pre>${esc(p.lines.join('\n'))}</pre>` +
+          `<div class="buttons"><form method="post" action="${esc(agentBase(p.agent))}/access/sign-in"><button class="yes">Sign in to allow</button></form></div></li>`,
+      )
+      .join('') +
+    `</ul>`
+  )
+}
+
+export function inboxPage(v: { items: PendingApproval[]; invites?: InviteCard[]; signIns?: PendingSignIn[]; now: number; notice?: Notice; undo?: string }): Page {
   const invites = v.invites ?? []
+  const signIns = v.signIns ?? []
   return page(
     200,
     'Inbox · Languid',
@@ -211,7 +239,9 @@ export function inboxPage(v: { items: PendingApproval[]; invites?: InviteCard[];
           }</p>`
         : '') +
       inviteCards(invites, { now: v.now }) +
-      (v.items.length ? approvalsList(v.items, { action: '/inbox', now: v.now }) : invites.length ? CSS : emptyState({ icon: '<path d="M4 13.5 6.5 5h11l2.5 8.5V19H4z"/><path d="M4 13.5h4.5l1 2h5l1-2H20"/>', title: 'Nothing is waiting on you', line: 'Approvals and questions from your agents.', action: { href: '/', label: 'Go to Home' } })),
-    { path: '/inbox', app: true },
+      signInCards(signIns) +
+      (v.items.length ? approvalsList(v.items, { action: '/inbox', now: v.now }) : invites.length || signIns.length ? CSS : emptyState({ icon: '<path d="M4 13.5 6.5 5h11l2.5 8.5V19H4z"/><path d="M4 13.5h4.5l1 2h5l1-2H20"/>', title: 'Nothing is waiting on you', line: 'Approvals and questions from your agents.', action: { href: '/', label: 'Go to Home' } })),
+    // Allow on more access goes on to the agent's account's sign-in at its host: the form may lead there.
+    { path: '/inbox', app: true, formAction: "'self' https:" },
   )
 }

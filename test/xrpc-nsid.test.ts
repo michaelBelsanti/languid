@@ -161,8 +161,14 @@ test('a scope change is checked so no sign-in is turned away, and reads in words
   await assert.rejects(check([{ kind: 'oauth-scope', scope: 'repo:a.b.c' }], ''), /reason is required/)
   await assert.rejects(check([{ kind: 'oauth-scope', scope: 'atproto' }]), /has that already/)
   // A ScopeMissingError's scope, # and all, comes back normalized.
-  const ok = await check([{ kind: 'oauth-scope', scope: 'rpc:app.bsky.feed.getActorLikes?aud=did:web:api.bsky.app#bsky_appview' }])
-  assert.deepEqual(ok.requests, [{ kind: 'oauth-scope', scope: 'rpc:app.bsky.feed.getActorLikes?aud=did:web:api.bsky.app%23bsky_appview' }])
+  const other = await check([{ kind: 'oauth-scope', scope: 'rpc:com.example.getThing?aud=did:web:api.example.com#example' }])
+  assert.deepEqual(other.requests, [{ kind: 'oauth-scope', scope: 'rpc:com.example.getThing?aud=did:web:api.example.com%23example' }])
+  // One method of a service Languid declares up front (Bluesky, Bluesky chat, Colibri): that service's whole scope, so the
+  // sign-in can ask at once and the next method doesn't fail too (2026-12-03, Void's Colibri join).
+  const whole = await check([{ kind: 'oauth-scope', scope: 'rpc:app.bsky.feed.getActorLikes?aud=did:web:api.bsky.app#bsky_appview' }, { kind: 'oauth-scope', scope: 'rpc:social.colibri.beta.community.join?aud=did:web:api.colibri.social#colibri_appview' }])
+  assert.deepEqual(whole.requests, [{ kind: 'oauth-scope', scope: 'rpc:*?aud=did:web:api.bsky.app%23bsky_appview' }, { kind: 'oauth-scope', scope: 'rpc:*?aud=did:web:api.colibri.social%23colibri_appview' }])
+  assert.equal(describeScope('rpc:*?aud=did:web:api.colibri.social%23colibri_appview'), 'Call any method on Colibri')
+  const ok = { requests: [{ kind: 'oauth-scope', scope: 'rpc:app.bsky.feed.getActorLikes?aud=did:web:api.bsky.app%23bsky_appview' }] }
   const spaced = await checkScopeChange({ requests: [{ kind: 'oauth-scope', scope: 'space:com.example.space' }], reason: 'join', context: { space: 'at://did:plc:x/com.example.space/s' } }, async () => true)
   assert.deepEqual(spaced.context, { space: 'at://did:plc:x/com.example.space/s' })
 

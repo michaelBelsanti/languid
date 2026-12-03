@@ -9,6 +9,7 @@ import { guardedFetch, resolveRepo, xrpcUrl } from './atproto/identity.ts'
 import { requestsOf, type ScopeChange, type ScopeRequest } from './scope-change.ts'
 import { parseSpaceUri, spaceRefOf } from './space-uri.ts'
 import { parseInvite } from './colibri.ts'
+import { extraScope } from './scopes.ts'
 
 /** At most this many things in one request. */
 export const MAX_SCOPE_REQUESTS = 10
@@ -79,6 +80,13 @@ export async function checkScopeChange(input: unknown, published: (nsid: string)
     const scope = normalizeAtprotoOauthScopeValue(r.scope.trim().replace(/(\baud=[^&#\s]*)#/g, '$1%23'))
     if (!scope) throw new Error(`${JSON.stringify(r.scope)} isn't an OAuth scope (see https://atproto.com/specs/permission)`)
     if (scope === 'atproto') continue
+    // A call to a service Languid declares up front (Bluesky chat, Colibri): the whole service's scope, which a sign-in can ask
+    // for at once, rather than one method's, which waits on hosts' metadata cache and leaves the next method failing.
+    const known = extraScope(scope)
+    if (known) {
+      if (!requests.some((x) => x.kind === 'oauth-scope' && x.scope === known.scope)) requests.push({ kind: 'oauth-scope', scope: known.scope })
+      continue
+    }
     if (scope.startsWith('transition:')) throw new Error(`${scope} grants far more than one task needs; ask for the rpc:, repo:, blob: or space: permission you need`)
     if (scope.startsWith('include:')) throw new Error(`${scope}: ask for its permissions one by one (rpc:, repo:, space:) instead of a permission set`)
     if (scope.startsWith('space:')) {

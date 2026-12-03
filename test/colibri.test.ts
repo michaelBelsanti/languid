@@ -183,3 +183,16 @@ test('an invite link several steps back still offers the tools, so the join afte
   t.mock.method(AgentStore.prototype, 'liveMessages', () => messages.slice(1))
   assert.ok(!h.agentTools('th').some((x) => x.name === 'colibri' || x.name === 'colibri_send'))
 })
+
+test('a sign-in that does not reach Colibri tells the agent exactly what to ask its owner for', async () => {
+  const { runColibri } = await import('../src/colibri.ts')
+  const { XrpcError } = await import('../src/atproto/xrpc.ts')
+  const call = async (nsid: string) => {
+    throw new XrpcError(nsid, 403, 'ScopeMissingError', 'Missing required scope "rpc:social.colibri.beta.community.join?aud=did:web:api.colibri.social#colibri_appview"')
+  }
+  const out = await runColibri('colibri_send', { did: 'did:plc:a', session: {} as never, pds: 'http://127.0.0.1:1' }, { action: 'join', invite: 'https://colibri.social/invite/did:plc:c/abcd1234' }, { call })
+  assert.equal(out.isError, true)
+  assert.match(out.text, /ai\.languid\.auth\.requestScopes/)
+  assert.match(out.text, /rpc:\*\?aud=did:web:api\.colibri\.social#colibri_appview/)
+  assert.doesNotMatch(out.text, /\d{4}-\d\d-\d\dT/)
+})

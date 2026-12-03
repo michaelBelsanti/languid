@@ -15,6 +15,7 @@
 // Two tools: `colibri` (look: preview an invite, list Spaces, channels, messages) and `colibri_send`
 // (join, post, leave), which asks the owner first as any sending does (store.ts needsApproval).
 
+import { XrpcError } from './atproto/xrpc.ts'
 import { resolveRepo } from './atproto/identity.ts'
 import { callAuthenticatedXrpc, parseServiceTarget } from './atproto/service-proxy.ts'
 import type { AgentSession } from './atproto/xrpc.ts'
@@ -345,6 +346,16 @@ export async function runColibri(tool: 'colibri' | 'colibri_send', agent: Colibr
     }
     return { text, isError: false }
   } catch (e) {
+    // An account an owner signed in with that doesn't reach Colibri's AppView yet: say what to ask for.
+    if (e instanceof XrpcError && (e.error === 'ScopeMissingError' || /missing required scope/i.test(e.detail ?? ''))) {
+      return {
+        text:
+          'Colibri: your account\'s sign-in doesn\'t let Languid use Colibri yet. Ask your owner: call ai.languid.auth.requestScopes with ' +
+          '{ requests: [{ kind: "oauth-scope", scope: "rpc:*?aud=did:web:api.colibri.social#colibri_appview" }], reason: "<why>" }. ' +
+          'When they allow it they sign in again, and this thread gets a message once that is done: then try again.',
+        isError: true,
+      }
+    }
     return { text: `Colibri: ${e instanceof Error ? e.message : String(e)}`, isError: true }
   }
 }

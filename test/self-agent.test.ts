@@ -87,7 +87,8 @@ test('open sign-in, no Spaces, and running an account as its own agent', { skip:
     callback: async (params: URLSearchParams) => {
       const st = params.get('state') ?? ''
       const a = asked.get(st)
-      const who = [bob, carol].find((p) => p.handle === a?.handle)
+      // A sign-in may start from the account's DID (an agent's account signing in again) or its handle.
+      const who = [bob, carol].find((p) => p.handle === a?.handle || p.did === a?.handle)
       if (!who || !a) throw new Error('unknown state')
       if (who === carol) return { did: carol.did, state: st, scope: 'atproto repo:ai.languid.owner.profile?action=delete', pds: 'https://enoki.us-east.host.bsky.network' }
       if (who === bob) bobGrant = a.scope
@@ -234,20 +235,50 @@ test('open sign-in, no Spaces, and running an account as its own agent', { skip:
   assert.match(inbox, /would like more access/)
   assert.match(inbox, /Create com\.example\.note on your account/)
   assert.match(inbox, /Save notes you ask for\./)
+  // Allow goes straight on to the sign-in page (2026-12-03: Allow, then nothing; the access waited in Settings).
   const yes = await fetch(`${url}/inbox`, form({ request: asking, agent: name, action: 'allow' }, cookie))
   assert.equal(yes.status, 303, await yes.clone().text())
+  assert.equal(new URL(yes.headers.get('location')!, url).pathname, `/agents/${bob.handle}/access/sign-in`)
   const scopes = loadState().oauthScopes
   assert.ok(scopes?.declared?.['repo:com.example.note?action=create'])
   assert.deepEqual(scopes?.allowed?.[bob.did], ['repo:com.example.note?action=create'])
-  // Settings lists it, to allow once hosts have caught up on the declared scope.
-  const access = await (await fetch(`${url}/agents/${bob.handle}/settings?tab=permissions`, { headers: { cookie } })).text()
+  // A scope hosts haven't seen yet: the sign-in page waits on its own and reloads, with no time on it.
+  const waiting = await fetch(new URL(yes.headers.get('location')!, url), { redirect: 'manual', headers: { cookie } })
+  assert.equal(waiting.status, 200)
+  assert.match(waiting.headers.get('refresh') ?? '', /^20; url=/)
+  const waitingText = await waiting.text()
+  assert.match(waitingText, /Getting your sign-in ready/)
+  assert.doesNotMatch(waitingText, /UTC|\d\d:\d\d/)
+  // The Inbox keeps a card until a sign-in grants it; Settings shows the row in words, its Allow able to leave for the host.
+  assert.match(await (await fetch(`${url}/inbox`, { headers: { cookie } })).text(), /is waiting for you to sign in/)
+  const settings = await fetch(`${url}/agents/${bob.handle}/settings?tab=permissions`, { headers: { cookie } })
+  assert.match(settings.headers.get('content-security-policy') ?? '', /form-action 'self' https:/)
+  const access = await settings.text()
   assert.match(access, /id="access"/)
-  assert.match(access, /ready to allow at/)
+  assert.doesNotMatch(access, /ready to allow at|UTC/)
   const more = await back(await fetch(`${url}/oauth/web/start`, form({ handle: bob.handle })))
   assert.equal(asked.get(more.st)?.scope, `${SELF_AGENT_SCOPE} repo:com.example.note?action=create`)
   cookie = sessionOf(more.res) ?? cookie
   const granted = await (await fetch(`${url}/agents/${bob.handle}/settings?tab=permissions`, { headers: { cookie } })).text()
   assert.match(granted.slice(granted.indexOf('id="access"')), /Create com\.example\.note on your account<span class="tag on">allowed/)
+
+  // Colibri (2026-12-03, Void: a join failed with ScopeMissingError, then its join-only scope waited on hosts): any Colibri
+  // scope becomes the whole service's, declared up front, so Allow opens the sign-in at once; once it comes back, nothing waits.
+  const { COLIBRI_APPVIEW_SCOPE } = await import('../src/scopes.ts')
+  const colibri = await svc.raiseScopeChange(name, bob.did, { requests: [{ kind: 'oauth-scope', scope: 'rpc:social.colibri.beta.community.join?aud=did:web:api.colibri.social#colibri_appview' }], reason: 'Join The Ring.' })
+  const allowColibri = await fetch(`${url}/inbox`, form({ request: colibri, agent: name, action: 'allow' }, cookie))
+  assert.equal(new URL(allowColibri.headers.get('location')!, url).pathname, `/agents/${bob.handle}/access/sign-in`)
+  assert.equal(loadState().oauthScopes?.declared?.[COLIBRI_APPVIEW_SCOPE], undefined, 'declared up front, not when allowed')
+  const inboxNow = await (await fetch(`${url}/inbox`, { headers: { cookie } })).text()
+  assert.match(inboxNow, /is waiting for you to sign in/)
+  assert.match(inboxNow, /Join Colibri communities, and read and post there as you/)
+  assert.doesNotMatch(inboxNow, /api\.colibri\.social/)
+  const opened = await fetch(new URL(allowColibri.headers.get('location')!, url), { redirect: 'manual', headers: { cookie } })
+  const signedColibri = await back(opened)
+  assert.ok(asked.get(signedColibri.st)?.scope.split(' ').includes(COLIBRI_APPVIEW_SCOPE))
+  cookie = sessionOf(signedColibri.res) ?? cookie
+  assert.deepEqual(loadState().oauthScopes?.resume?.[bob.did] ?? [], [], 'nothing waits once the sign-in grants it')
+  assert.doesNotMatch(await (await fetch(`${url}/inbox`, { headers: { cookie } })).text(), /is waiting for you to sign in/)
 
   // Signing out keeps the grant the agent works through.
   forgotten.length = 0

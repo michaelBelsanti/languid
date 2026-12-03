@@ -6312,6 +6312,8 @@ export const CHAT_JS = String.raw`(() => {
       const edits = card && b.dataset.approve === 'yes' ? machineEdits(box) : undefined
       const extra = card ? (b.dataset.approve === 'no' ? { notNow: true } : edits ? { edits } : {}) : {}
       const r = await api('/runs/' + encodeURIComponent(box.dataset.run) + '/approve', { id: box.dataset.id, approved: always || b.dataset.approve === 'yes', ...(always ? { always } : {}), ...extra })
+      // More access for an agent on your own account: Allow goes on to signing in again as it, in this tab.
+      if (r.signIn) return location.assign(r.signIn)
       if (r.rule && !r.rule.command) addRule(r.rule)
     } catch (err) {
       if (err.status === 404) return lost()

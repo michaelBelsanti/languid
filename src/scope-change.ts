@@ -44,7 +44,7 @@ export interface ScopeChange {
 }
 
 /** Services known by name, for the summary line. */
-const AUDIENCES: Record<string, string> = { 'did:web:api.bsky.app#bsky_appview': 'Bluesky', 'did:web:api.bsky.chat#bsky_chat': 'Bluesky chat' }
+const AUDIENCES: Record<string, string> = { 'did:web:api.bsky.app#bsky_appview': 'Bluesky', 'did:web:api.bsky.chat#bsky_chat': 'Bluesky chat', 'did:web:api.colibri.social#colibri_appview': 'Colibri' }
 
 /** Control and formatting characters as visible escapes: a scope can't break a line of a terminal prompt. */
 const visible = (t: string) => t.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (ch) => `\\u{${ch.codePointAt(0)!.toString(16)}}`)

@@ -186,6 +186,8 @@ import { telegramRoutes } from './routes/telegram.ts'
 import { isSpaceUri, parseSpaceUri } from './space-uri.ts'
 import { accessWords, addMember, COLIBRI_MOD_SCOPE, lacksManage, parseRequestPath, requestKey, requestPath, spaceHostOf, spaceWords, type AccessDecision, type AccessRequest, type SpaceAccessArgs, type SpaceAccessOutcome } from './space-access.ts'
 import { appViewCall, COLIBRI, type AppViewCall, type ColibriAgent } from './colibri.ts'
+import type { PendingSignIn } from './inbox-page.ts'
+import { COLIBRI_APPVIEW_SCOPE } from './scopes.ts'
 import { AgentTelemetry, clientReport, errorReport, feedbackRecord, languidVersion, replyRecord, scrub, setTelemetryRecipient, TELEMETRY_RECIPIENT, TelemetryError, type ErrorReport, type FeedbackItem, type Source } from './telemetry.ts'
 import { isAdmin } from './admins.ts'
 import type { AgentActivity } from './signups.ts'
@@ -1391,7 +1393,7 @@ export function createService(opts: ServeOptions) {
         st.notifyHost = { send: (agent, title, text) => notifyOwner(agent, title, text) }
         st.scopeHost = {
           check: (input) => checkScopeChange(input, (nsid) => lexiconPublished(nsid, reads.view().pds)),
-          allow: async (agent, change) => allowScopeChange(agent, change),
+          allow: async (agent, change, o) => allowScopeChange(agent, change, o),
         }
         // Every agent account carries the bot self-label (once a process, in the background); a self agent's profile is its owner's.
         if (!entry.self && !botLabelled.has(entry.agent.did)) {
@@ -1661,11 +1663,13 @@ export function createService(opts: ServeOptions) {
    * Declare scopes in the client metadata (those it doesn't list yet) and keep them for the account's next sign-in.
    * Returns when the latest of them was first declared (ms), or 0 when none needed declaring.
    */
+  /** One change to state.oauthScopes, on disk. */
+  const changeOauthScopes = (change: (o: NonNullable<State['oauthScopes']>) => void) => updateState(readState(), (st) => change((st.oauthScopes ??= {})))
+
   function keepScopes(did: string, scopes: string[]): number {
     const at = new Date().toISOString()
     let latest = 0
-    updateState(readState(), (st) => {
-      const o = (st.oauthScopes ??= {})
+    changeOauthScopes((o) => {
       const declared = (o.declared ??= {})
       for (const x of scopes) {
         if (CLIENT_SCOPE.split(' ').includes(x)) continue
@@ -1683,15 +1687,94 @@ export function createService(opts: ServeOptions) {
    * them for the account's next sign-in. Returns the Settings link where the owner signs in again, and when that works
    * (hosts cache the metadata, so a scope declared just now waits a few minutes).
    */
-  function allowScopeChange(agent: string, change: ScopeChange): { link: string; readyAt?: string } {
+  function allowScopeChange(agent: string, change: ScopeChange, o: { thread?: string } = {}): { link: string; readyAt?: string } {
     const entry = reads.requireAgent(agent)
     if (!entry.self) throw invalid(`${entry.agent.handle} signs in with its own password and has every permission`)
     const scopes = scopesIn(change)
     const latest = keepScopes(entry.agent.did, scopes)
+    resumeAfterSignIn(entry.agent.did, { agent, scopes, ...(o.thread ? { thread: o.thread } : {}), what: change.requests.map(describeRequest).join(', ') })
     log(`${agent}: owner allowed ${scopes.join(' ')} (${change.reason})`)
     const readyAt = latest && latest + METADATA_CACHE_MS > Date.now() ? new Date(latest + METADATA_CACHE_MS).toISOString() : undefined
-    const origin = 'origin' in where ? where.origin : (opts.url ?? '')
-    return { link: `${origin}${agentBase(agent)}/settings?tab=permissions#access`, ...(readyAt ? { readyAt } : {}) }
+    return { link: scopeSignInUrl(agent), ...(readyAt ? { readyAt } : {}) }
+  }
+
+  /** Access the owner allowed for agents on their account that no sign-in has granted yet, in words: one Inbox card per agent. */
+  async function pendingSignIns(owner: string): Promise<PendingSignIn[]> {
+    const out: PendingSignIn[] = []
+    for (const a of Object.values(reads.view().agents)) {
+      if (a.owner !== owner || !a.self) continue
+      const allowed = reads.view().oauthScopes?.allowed?.[a.agent.did] ?? []
+      if (!allowed.length) continue
+      const grant = await protocol?.granted?.(a.agent.did).catch(() => undefined)
+      if (!grant) continue
+      const missing = [...new Set(allowed.map((x) => extraScope(x)?.scope ?? x))].filter((x) => !grantCovers(grant.scope, x))
+      if (missing.length) out.push({ agent: a.name, askName: a.agent.handle, lines: missing.map((x) => extraScope(x)?.says ?? describeScope(x)) })
+    }
+    return out
+  }
+
+  /**
+   * After the owner approved a scope change (an agent's requestScopes call, or one server code raised): the sign-in page
+   * that grants it, when the agent's account lacks some of it. Undefined for anything else.
+   */
+  async function signInAfter(h: Harness, requestUri: string): Promise<string | undefined> {
+    if (!h.entry.self) return undefined
+    const asked = h.approvalRequest(requestUri.slice(requestUri.lastIndexOf('/') + 1))
+    if (!asked || asked.uri !== requestUri || (asked.value.tool !== REQUEST_SCOPES && !asked.value.scopeChange)) return undefined
+    const change = asked.value.scopeChange ?? (await checkScopeChange(JSON.parse(asked.value.arguments || '{}'), (nsid) => lexiconPublished(nsid, reads.view().pds)).catch(() => undefined))
+    if (!change || !(await scopesToSignIn(h, change)).length) return undefined
+    return `${agentBase(h.entry.name)}/access/sign-in?request=${encodeURIComponent(requestUri)}`
+  }
+
+  /** Where the owner signs in again as the agent's account to grant what they allowed (scopeSignInRoute). */
+  const scopeSignInUrl = (agent: string, request?: string) => `${serviceOrigin()}${agentBase(agent)}/access/sign-in${request ? `?request=${encodeURIComponent(request)}` : ''}`
+
+  /** Remember what to do once a sign-in as `did` grants `scopes`: one entry per thread or Space request. */
+  function resumeAfterSignIn(did: string, e: { agent: string; scopes: string[]; thread?: string; space?: string; what: string }) {
+    changeOauthScopes((o) => {
+      const r = (o.resume ??= {})
+      const list = (r[did] ?? []).filter((x) => !(x.agent === e.agent && x.thread === e.thread && x.space === e.space))
+      r[did] = [...list, e].slice(-20)
+    })
+  }
+
+  /** Whether a grant covers a scope: the same string, or the same service's whole-service scope (EXTRA_SCOPES). */
+  const grantCovers = (granted: string, scope: string) => granted.split(' ').includes(scope) || (extraScope(scope) !== undefined && grantedExtras(granted).some((e) => e.scope === extraScope(scope)!.scope))
+
+  /**
+   * The scopes approving a scope change asks the agent's account to grant, beyond what its sign-in holds: its oauth-scope
+   * requests, and Colibri's when it asks to join a Colibri Space. Empty for an agent with a password, or when nothing is missing.
+   */
+  async function scopesToSignIn(h: Harness, change: ScopeChange): Promise<string[]> {
+    if (!h.entry.self) return []
+    const want = [...scopesIn(change), ...(change.requests.some((r) => r.kind === 'space' && spaceHostOf(r.space) === 'colibri') ? [COLIBRI_APPVIEW_SCOPE] : [])]
+    const granted = (await protocol?.granted?.(h.entry.agent.did).catch(() => undefined))?.scope ?? ''
+    return [...new Set(want.filter((x) => !grantCovers(granted, x)))]
+  }
+
+  /**
+   * A sign-in as an account came back with `scope`: tell each thread waiting on it, and try again each Colibri join that
+   * waited, once what it needed is granted (resumeAfterSignIn).
+   */
+  async function resumeGranted(did: string, scope: string | undefined) {
+    if (scope === undefined) return
+    const waiting = reads.view().oauthScopes?.resume?.[did] ?? []
+    const ready = waiting.filter((e) => e.scopes.every((x) => grantCovers(scope, x)))
+    if (!ready.length) return
+    changeOauthScopes((o) => {
+      const r = o.resume
+      if (r?.[did]) r[did] = r[did].filter((e) => !ready.includes(e) && !ready.some((x) => x.agent === e.agent && x.thread === e.thread && x.space === e.space))
+    })
+    for (const e of ready) {
+      if (!reads.agent(e.agent)) continue
+      const h = await store(e.agent, null)
+      if (e.space) {
+        void retryColibriJoin(h, e.space).catch((err: unknown) => log(`${e.agent}: Colibri join not tried again: ${err instanceof Error ? err.message : String(err)}`))
+        continue
+      }
+      log(`${e.agent}: sign-in granted ${e.what}${e.thread ? `; telling ${e.thread}` : ''}`)
+      if (e.thread) void tellRequester(h, { thread: e.thread }, `Your owner signed in again and allowed it: ${e.what}. Try again what needed it.`)
+    }
   }
 
   /**
@@ -2769,7 +2852,7 @@ export function createService(opts: ServeOptions) {
             .then((out) => tellRequester(h, { thread }, out.link ? `${out.note} Link: ${out.link}` : out.note))
             .catch((e: unknown) => log(`${h.entry.name}: asking to join ${r.space} failed: ${e instanceof Error ? e.message : String(e)}`))
         }
-        return change.requests.some((r) => r.kind === 'oauth-scope') ? { scopeChange: allowScopeChange(h.entry.name, { ...change, requests: change.requests.filter((r) => r.kind === 'oauth-scope') }) } : {}
+        return change.requests.some((r) => r.kind === 'oauth-scope') ? { scopeChange: allowScopeChange(h.entry.name, { ...change, requests: change.requests.filter((r) => r.kind === 'oauth-scope') }, req.value.thread ? { thread: req.value.thread } : {}) } : {}
       })
     }
     if (req.value.fix) {
@@ -5716,6 +5799,8 @@ export function createService(opts: ServeOptions) {
       selfAgent: runSelfAgent,
       linkAgent: async (who, owner, setup) => makeLinkedAgent(who, owner, setup?.prompt),
       spaceGrant: answerSpaceRequest,
+      // A sign-in as an agent's account: whatever waited on what it now grants goes ahead (resumeGranted).
+      granted: (did, scope) => void resumeGranted(did, scope).catch((e: unknown) => log(`resuming after ${did}'s sign-in failed: ${e instanceof Error ? e.message : String(e)}`)),
       // Owners, and accounts run as agents: a Space owner's sign-in that is one of these stays.
       kept: (did) => {
         const st = reads.view()
@@ -7463,7 +7548,15 @@ export function createService(opts: ServeOptions) {
         }
         if (req.method === 'POST' && rest.length === 3 && rest[2] === 'approve') {
           const { id, approved, always, edits, notNow } = await readJson(req, MAX_BODY.register)
-          const { rule } = await answerCall(await store(name, caller.did), r, id, approved === true, always === true, { by: caller.did, via: 'web' }, { edits, notNow: notNow === true })
+          const asked = r.events.findLast((e) => e.type === 'approval' && e.id === id) as Extract<RunEvent, { type: 'approval' }> | undefined
+          const hh = await store(name, caller.did)
+          const { rule } = await answerCall(hh, r, id, approved === true, always === true, { by: caller.did, via: 'web' }, { edits, notNow: notNow === true })
+          // More access for an agent on the owner's account: Allow goes straight on to signing in again as it.
+          const signIn = approved === true && asked?.request ? await signInAfter(hh, asked.request) : undefined
+          if (signIn) {
+            log(`chat: ${who.handle} approved ${id} in run ${r.id}; on to sign in as ${hh.entry.agent.handle}`)
+            return send(200, { signIn })
+          }
           if (rule) {
             log(`chat: ${who.handle} always allowed ${rule.xrpc ? rule.xrpc : rule.service ? serviceLabel(rule.service) : rule.domain ? rule.domain : `${rule.command ? `\`${rule.command}\`` : rule.tool} on ${rule.computer}`} for ${name} (run ${r.id})`)
             return send(200, { rule })
@@ -7927,6 +8020,56 @@ export function createService(opts: ServeOptions) {
    * An agent's settings page: GET shows it, POST saves one section (the form's `action`) and comes
    * back with what happened. Only the agent's owner gets either; anyone else gets "not found".
    */
+  /**
+   * /agents/<name>/access/sign-in: the owner signs in again as an agent on their account, asking for what they allowed and
+   * it doesn't hold yet (`?request=`: an approved scope change, else everything allowed). Opened by Approve in the chat
+   * and the Inbox, and by the link the agent passes on. While hosts may still hold Languid's old metadata (a scope declared
+   * minutes ago), it waits on its own and reloads; then it goes to the account's sign-in. What waited on the access goes
+   * ahead once the sign-in comes back (resumeGranted).
+   */
+  async function scopeSignInRoute(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
+    const who = signedInPage(req, res, ip, true)
+    if (!who) return
+    const known = reads.agent(name)
+    if (!known || known.owner !== who.did) return writePage(req, res, notFoundPage(url.pathname))
+    if (req.method === 'POST' && !logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
+    const h = await store(name, who.did)
+    const shown = displayNameOf(h.entry)
+    if (!h.entry.self) return writePage(req, res, simplePage(200, 'Nothing to allow', `<p>${esc(shown)} signs in with its own password, so it has this access already.</p><p><a href="${esc(agentBase(name))}">Back to ${esc(shown)}</a></p>`))
+    const did = h.entry.agent.did
+    let wanted: string[]
+    const requestUri = url.searchParams.get('request')
+    if (requestUri) {
+      const rkey = requestUri.slice(requestUri.lastIndexOf('/') + 1)
+      const asked = h.approvalRequest(rkey)
+      if (!asked || asked.uri !== requestUri || !h.approvalOf(rkey)?.value.approved) return writePage(req, res, simplePage(404, 'Nothing to allow', `<p>That request isn't approved. Answer it in your <a href="/inbox">Inbox</a>.</p>`))
+      const change = asked.value.scopeChange ?? (await checkScopeChange(JSON.parse(asked.value.arguments || '{}'), (nsid) => lexiconPublished(nsid, reads.view().pds)).catch(() => undefined))
+      wanted = change ? await scopesToSignIn(h, change) : []
+      if (wanted.length) keepScopes(did, wanted)
+    } else {
+      const granted = (await protocol?.granted?.(did).catch(() => undefined))?.scope ?? ''
+      wanted = [...new Set((reads.view().oauthScopes?.allowed?.[did] ?? []).map((x) => extraScope(x)?.scope ?? x))].filter((x) => !grantCovers(granted, x))
+    }
+    if (!wanted.length) return writePage(req, res, simplePage(200, 'Nothing to allow', `<p>${esc(shown)} has this access already.</p><p><a href="${esc(agentBase(name))}">Back to ${esc(shown)}</a></p>`))
+    const declared = reads.view().oauthScopes?.declared ?? {}
+    const waitUntil = Math.max(0, ...wanted.map((x) => (declared[x] ? Date.parse(declared[x]) + METADATA_CACHE_MS : 0)))
+    if (waitUntil > Date.now()) {
+      // Hosts still hold Languid's old list of what it may ask for: this page reloads until they don't.
+      const again = `${agentBase(name)}/access/sign-in${requestUri ? `?request=${encodeURIComponent(requestUri)}` : ''}`
+      const page = simplePage(200, 'Getting your sign-in ready', `<p>Your sign-in as ${esc(h.entry.agent.handle)} opens here by itself in a few minutes. Keep this tab open.</p><p><a href="${esc(again)}">Try now</a></p>`, { refresh: `20; url=${again}` })
+      return writePage(req, res, page)
+    }
+    log(`${who.handle} signs in again as ${h.entry.agent.handle} to allow ${wanted.join(' ')} for ${name}`)
+    try {
+      const page = h.entry.linked
+        ? await logins!.startWeb(h.entry.agent.handle, serviceOrigin(), undefined, 'link-agent', who.did)
+        : await logins!.startWeb(did, serviceOrigin(), agentBase(name))
+      return writePage(req, res, page)
+    } catch (e: unknown) {
+      return writePage(req, res, simplePage(502, 'Sign-in didn’t open', `<p>${esc(e instanceof LoginError ? sentence(e.message) : `Couldn't open ${h.entry.agent.handle}'s sign-in page. Try again in a minute.`)}</p><p><a href="${esc(url.pathname + url.search)}">Try again</a></p>`))
+    }
+  }
+
   async function agentSettingsRequest(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = signedInPage(req, res, ip, true)
     if (!who) return
@@ -8222,19 +8365,10 @@ export function createService(opts: ServeOptions) {
           const allowed = reads.view().oauthScopes?.allowed?.[did] ?? []
           const picked = form.getAll('scope').map((x) => extraScope(x)?.scope ?? (allowed.includes(x) ? x : undefined)).filter((x) => x !== undefined)
           if (!picked.length) return back({ text: 'Pick the access to allow.', error: true }, 'access')
-          const declared = reads.view().oauthScopes?.declared ?? {}
-          const waitUntil = Math.max(0, ...picked.map((x) => (declared[x] ? Date.parse(declared[x]) + METADATA_CACHE_MS : 0)))
-          if (waitUntil > Date.now()) return back({ text: `Ready in ${Math.ceil((waitUntil - Date.now()) / 60_000)} minutes: your account’s server is still catching up on what Languid may ask for.`, error: true }, 'access')
           keepScopes(did, picked)
           log(`${who.handle} allowed ${picked.join(' ')} for ${name}; signing in again as ${h.entry.agent.handle}`)
-          try {
-            const page = h.entry.linked
-              ? await logins!.startWeb(h.entry.agent.handle, req.headers.origin, undefined, 'link-agent', who.did)
-              : await logins!.startWeb(h.entry.agent.did, req.headers.origin, `${agentBase(name)}/settings?tab=permissions#access`)
-            return writePage(req, res, page)
-          } catch (e: unknown) {
-            return back({ text: (e instanceof LoginError ? sentence(e.message) : `Couldn't open ${h.entry.agent.handle}'s sign-in page. Try again in a minute.`).slice(0, 200), error: true }, 'access')
-          }
+          // The sign-in page waits for hosts on its own when a scope is new to them, then opens the sign-in.
+          return seeOther(res, `${agentBase(name)}/access/sign-in`)
         }
         if (action === 'service-add' || action === 'service-remove' || action === 'method-add' || action === 'method-remove') {
           const sameRule = (r: object, json: string | null) => {
@@ -8560,15 +8694,14 @@ export function createService(opts: ServeOptions) {
               const held = new Set(grant ? grant.scope.split(' ') : [])
               const base = new Set(SELF_AGENT_SCOPE.split(' ').filter((x) => !EXTRA_SCOPES.some((e) => e.scope === x)))
               const declared = reads.view().oauthScopes?.declared ?? {}
-              const readyAt = (x: string) => (declared[x] && Date.parse(declared[x]) + METADATA_CACHE_MS > Date.now() ? new Date(Date.parse(declared[x]) + METADATA_CACHE_MS).toISOString() : undefined)
               const has = (x: string) => held.has(x) || grantedExtras(grant?.scope ?? '').some((e) => e.scope === x)
               const items: { scope: string; what: string; granted: boolean; readyAt?: string }[] = []
               for (const e of EXTRA_SCOPES) items.push({ scope: e.id, what: e.what, granted: has(e.scope) })
               for (const x of [...held].filter((x) => Object.hasOwn(declared, x) && !base.has(x) && !EXTRA_SCOPES.some((e) => e.scope === x))) items.push({ scope: x, what: describeScope(x), granted: true })
               for (const x of reads.view().oauthScopes?.allowed?.[h.entry.agent.did] ?? []) {
-                if (has(x) || items.some((i) => i.scope === x) || EXTRA_SCOPES.some((e) => e.scope === x)) continue
-                const ready = readyAt(x)
-                items.push({ scope: x, what: describeScope(x), granted: false, ...(ready ? { readyAt: ready } : {}) })
+                // A method of a service with a row of its own (Colibri, Bluesky chat) shows as that row.
+                if (has(x) || items.some((i) => i.scope === x) || extraScope(x)) continue
+                items.push({ scope: x, what: describeScope(x), granted: false })
               }
               return { access: items, accessKnown: !!grant }
             })()
@@ -10688,6 +10821,14 @@ export function createService(opts: ServeOptions) {
     try {
       status = ((await call(COLIBRI.join, { method: 'POST', body: { community, ...(invite ? { invitation: invite } : {}) } })) as { status?: string } | undefined)?.status
     } catch (e) {
+      // An agent on its owner's account whose sign-in doesn't reach Colibri yet: the join waits for the owner's sign-in.
+      if (h.entry.self && e instanceof XrpcError && (e.error === 'ScopeMissingError' || /missing required scope/i.test(e.detail ?? ''))) {
+        keepScopes(h.entry.agent.did, [COLIBRI_APPVIEW_SCOPE])
+        resumeAfterSignIn(h.entry.agent.did, { agent: h.entry.name, scopes: [COLIBRI_APPVIEW_SCOPE], space: rkey, what: 'Colibri' })
+        if (invite) colibriInvites.set(rkey, invite)
+        log(`${h.entry.name}: its sign-in doesn't reach Colibri; the join to ${community} waits for its owner's sign-in`)
+        return { status: 'pending', space, access, link: scopeSignInUrl(h.entry.name), note: `Your account's sign-in doesn't let Languid use Colibri yet. Your owner signs in again to allow it, and then Languid joins for you and tells this thread. If they didn't get to the sign-in, give them this link.` }
+      }
       if (!(e instanceof XrpcError && e.error === 'AlreadyMember')) throw e
       status = 'already'
     }
@@ -10706,6 +10847,19 @@ export function createService(opts: ServeOptions) {
       link: `${serviceOrigin()}${requestPath(h.entry.agent.did, rkey)}`,
       note: `Colibri filed your application to join ${community}. A moderator approves it in Colibri, or at this link: send it to them. An answer at the link comes to this thread as a message; one in Colibri shows up in colibri action "spaces".`,
     }
+  }
+
+  /** Invite codes of Colibri joins waiting on a sign-in, by request key: kept in memory only (a restart joins without, as an application). */
+  const colibriInvites = new Map<string, string>()
+
+  /** A Colibri join that waited on the owner's sign-in, tried again: what came of it goes to the thread that asked. */
+  async function retryColibriJoin(h: Harness, rkey: string) {
+    const req = await h.repo.get<AccessRequest>(NSID.spaceAccessRequest, rkey)
+    if (!req || (await h.repo.get(NSID.spaceAccessDecision, rkey))) return
+    const invite = colibriInvites.get(rkey)
+    colibriInvites.delete(rkey)
+    const out = await joinColibri(h, rkey, req.uri, req.value, invite).catch((e: unknown) => ({ note: `Joining Colibri failed: ${e instanceof Error ? e.message : String(e)}`, link: undefined }))
+    void tellRequester(h, req.value, `Your owner signed in again, so Languid tried the Colibri join again. ${out.note}${out.link ? ` Link for a moderator: ${out.link}` : ''}`)
   }
 
   /** An Atmosphere group's Space: the agent asks the group to join (requestJoin, with the reason); its admins decide in the group's app. */
@@ -11457,7 +11611,7 @@ export function createService(opts: ServeOptions) {
       resolveHandle: (handle) => resolveHandle(reads.view().pds, handle),
       setPassword: (did, password) => setAccountPassword(reads.view().pds, did, password),
     }),
-    ...inboxRoutes(pageCtx, { store, answerApproval, ownerApprovals, invites: ownerInvites, undoInstructions }),
+    ...inboxRoutes(pageCtx, { store, answerApproval, ownerApprovals, invites: ownerInvites, undoInstructions, signInAfter, pendingSignIns }),
     ...groupRoutes(pageCtx, { groups, agentsOf: groupAgentsOf, store: (agent) => store(agent, null) }),
     ...usageRoutes(pageCtx, {
       agentsOf,
@@ -11950,6 +12104,17 @@ export function createService(opts: ServeOptions) {
     }
     const appPasswordsOf = /^\/api\/agents\/([^/]+)\/app-passwords$/.exec(url.pathname)?.[1]
     if (appPasswordsOf) return appPasswordsRequest(appPasswordsOf, req, res, ip, send)
+    const signInOf = /^\/agents\/([^/]+)\/access\/sign-in$/.exec(url.pathname)?.[1]
+    if (signInOf && (req.method === 'GET' || req.method === 'POST')) {
+      const name = (() => {
+        try {
+          return decodeURIComponent(signInOf)
+        } catch {
+          return ''
+        }
+      })()
+      return scopeSignInRoute(name, url, req, res, ip)
+    }
     const settingsOf = /^\/agents\/([^/]+)\/settings$/.exec(url.pathname)?.[1]
     if (settingsOf) {
       let name = ''

@@ -5,6 +5,7 @@
 // which methods they may call.
 // Most settings use plain forms; the app passwords card uses a script to show the credential once.
 
+import { EXTRA_SCOPES } from './scopes.ts'
 import type { CompactionSettings } from './compaction.ts'
 import { DEFAULT_IDLE_MINUTES, DEFAULT_KEEP_RECENT_TOKENS, DEFAULT_RESERVE_TOKENS, IDLE_LIMITS } from './compaction.ts'
 import { serviceLabel } from './atproto/service-proxy.ts'
@@ -475,7 +476,7 @@ export function agentSettingsPage(v: SettingsView): Page {
     `</section>`
 
   // ---- an agent on its owner's account: access its sign-in grants (oauth.ts EXTRA_SCOPES)
-  const ACCESS_SAYS: Record<string, string> = { bluesky: 'Read feeds, profiles and notifications on Bluesky as you', 'bluesky-chat': 'Read and send Bluesky direct messages' }
+  const ACCESS_SAYS: Record<string, string> = Object.fromEntries(EXTRA_SCOPES.map((e) => [e.id, e.says]))
   const accessCard = v.access
     ? `<section class="card" id="access"><h2>Access on ${esc(v.handle)}</h2>` +
       `<p class="muted">${esc(shown)} works through your sign-in as <b>${esc(v.handle)}</b>. Allowing more takes you to sign in again.</p>` +
@@ -484,8 +485,8 @@ export function agentSettingsPage(v: SettingsView): Page {
         .map(
           (a) =>
             `<li><span class="what">${esc(a.what)}${a.granted ? '<span class="tag on">allowed</span>' : v.accessKnown ? '<span class="tag">not allowed</span>' : ''}` +
-            `<small>${ACCESS_SAYS[a.scope] ? esc(ACCESS_SAYS[a.scope]) : `<code>${esc(a.scope)}</code>`}${a.readyAt ? ` · ready to allow at <time datetime="${esc(a.readyAt)}">${esc(a.readyAt.slice(11, 16))} UTC</time>` : ''}</small></span>` +
-            (a.granted ? '' : form('grant-access', hidden('scope', a.scope) + `<button class="small"${a.readyAt ? ' disabled' : ''}>Allow</button>`)) +
+            `<small>${ACCESS_SAYS[a.scope] ? esc(ACCESS_SAYS[a.scope]) : `<details class="raw"><summary>Details</summary><code>${esc(a.scope.replace(/%23/g, '#'))}</code></details>`}</small></span>` +
+            (a.granted ? '' : form('grant-access', hidden('scope', a.scope) + `<button class="small">Allow</button>`)) +
             `</li>`,
         )
         .join('') +
@@ -785,6 +786,7 @@ export function agentSettingsPage(v: SettingsView): Page {
       `<details class="tabs-pick"><summary aria-label="Settings section: ${tab.label}"><span>${tab.label}</span>${CHEVRON}</summary><nav aria-label="Settings">${SETTINGS_TABS.map((x) => `<a href="${action}?tab=${x.id}"${x.id === tab.id ? ' aria-current="page"' : ''}>${x.label}</a>`).join('')}</nav></details>` +
       noticeHtml(v.notice) +
       tab.sections.map((id) => cards[id]).join(''),
-    { path: `${base}/settings`, app: true, script: tab.id === 'general' || 'only' },
+    // Allow under Access goes on to a sign-in at the account's host: forms may lead there.
+    { path: `${base}/settings`, app: true, script: tab.id === 'general' || 'only', formAction: "'self' https:" },
   )
 }

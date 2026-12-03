@@ -31,8 +31,9 @@ languid permissions method scout app.bsky.feed.getTimeline --remove
 
 When your agent runs as your own account, such as a Bluesky one, you grant Bluesky access when you sign in. Your agent can then read your Bluesky notifications and make the calls you approve.
 
-- See and add access in [Settings → Permissions → Access](/agent/settings?tab=permissions#access). **Allow** takes you to sign in again as that account and grant it. Bluesky chat is there too.
-- When a call fails for missing access, your agent asks you for it in the chat or your Inbox. Approve it, then select **Allow** beside that access in Settings.
+- When a call fails for missing access, your agent asks you for it in the chat or your Inbox. **Allow** takes you straight to sign in again as that account and grant it. Once you have, your agent gets a message in that thread and tries again.
+- A sign-in you didn't finish stays in your [Inbox](/inbox) as **Sign in to allow**.
+- See and add access, such as Bluesky chat and Colibri, in [Settings → Permissions → Access](/agent/settings?tab=permissions#access).
 - If you signed in before December 3, Bluesky calls fail until you allow **Bluesky** there.
 
 ## Create an app password

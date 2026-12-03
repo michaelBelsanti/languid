@@ -576,6 +576,7 @@ export class Logins {
   private selfAgent?: (who: { did: string; handle: string; pds?: string }, setup?: AgentSetup) => Promise<string>
   private linkAgent?: (who: { did: string; handle: string; pds?: string }, owner: string, setup?: AgentSetup) => Promise<string>
   private kept: (did: string) => boolean
+  private granted?: (did: string, scope: string | undefined) => void
   private spaceGrant?: (who: { did: string; handle: string; scope?: string }, grant: SpaceGrant) => Promise<Page>
   private mint: (did: string, handle: string, kind: 'cli' | 'web') => { token: string; expiresAt: string }
   private keep?: (cookieHeader: string | undefined, did: string) => string[]
@@ -613,6 +614,8 @@ export class Logins {
     spaceGrant?: (who: { did: string; handle: string; scope?: string }, grant: SpaceGrant) => Promise<Page>
     /** Accounts whose sign-in Languid works through (owners, accounts run as agents); `allowed` without it. */
     kept?: (did: string) => boolean
+    /** Any sign-in came back: the account, and what its host granted (when known). */
+    granted?: (did: string, scope: string | undefined) => void
     mint: (did: string, handle: string, kind: 'cli' | 'web') => { token: string; expiresAt: string }
     /** On a web sign-in, the cookies that keep the browser's other accounts signed in beside the new one. */
     keep?: (cookieHeader: string | undefined, did: string) => string[]
@@ -634,6 +637,7 @@ export class Logins {
     this.linkAgent = opts.linkAgent
     this.spaceGrant = opts.spaceGrant
     this.kept = opts.kept ?? opts.allowed
+    this.granted = opts.granted
     this.mint = opts.mint
     this.keep = opts.keep
     this.file = opts.file
@@ -974,6 +978,11 @@ export class Logins {
     }
     // Started from a server, not a handle: the account's own handle, or its DID if none resolves back.
     if (!l.handle) l.handle = result.handle ?? result.did
+    try {
+      this.granted?.(result.did, result.scope)
+    } catch {
+      // What waits on a grant is the service's business; the sign-in goes on.
+    }
     const clearFlow = this.setCookie('', 0)
     // A PDS without Spaces drops the space: permissions it doesn't know and signs the account in with
     // the rest. Nothing here works without them, so say so, and keep nothing of theirs.

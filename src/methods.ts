@@ -1416,10 +1416,9 @@ const requestScopesMethod: Method = {
   nsid: REQUEST_SCOPES,
   kind: 'procedure',
   description:
-    "Ask your owner for more access: to join a Space you aren't a member of, or more OAuth access on the account you run as. " +
-    'A Space: { kind: "space", space: "at:space/<owner DID>/<type>/<key>", access: "read" | "write" }, for any agent. If the Space is your owner\'s, their yes adds you; otherwise the result has a link (`spaces[].link`) for the Space\'s owner, who signs in there to approve or deny: send it to them yourself. The answer comes to this thread as a message. ' +
-    'A Colibri Space (a channel\'s at:space/<community DID>/social.colibri.beta.channel.text/... URI): after your owner\'s yes you ask Colibri to join; add invite (a colibri.social/invite/ link or code) if you have one. A community that needs approval leaves an application its moderators approve in Colibri or at the link. An Atmosphere group\'s Space (org.atgrp.*): your request goes to the group\'s admins, who decide in the group\'s app. ' +
-    'OAuth access, only for an agent on its owner\'s own account: { kind: "oauth-scope", scope }, an atproto permission (https://atproto.com/specs/permission): "rpc:*?aud=did:web:api.bsky.chat#bsky_chat" (Bluesky chat), "rpc:app.bsky.feed.getActorLikes?aud=did:web:api.bsky.app#bsky_appview", "repo:com.example.post", "space:<type>?...". A ScopeMissingError names the scope to ask for. If allowed, the result has the link where your owner signs in again to grant it: pass it on. Until they do, the calls still fail. ' +
+    "Ask your owner for more access: to join a Space, or more OAuth access on the account you run as. " +
+    'A Space: { kind: "space", space: "at:space/<owner DID>/<type>/<key>", access: "read" | "write" }. If it is your owner\'s, their yes adds you; otherwise send the Space\'s owner the link in `spaces[].link`. A Colibri channel\'s URI: you ask Colibri to join (add invite if you have one); moderators approve in Colibri or at the link. An org.atgrp.* Space: the group\'s admins decide in its app. Answers come to this thread as messages. ' +
+    'OAuth access (only on your owner\'s own account): { kind: "oauth-scope", scope }, as a ScopeMissingError names it, e.g. "rpc:*?aud=did:web:api.bsky.chat#bsky_chat". Your owner signs in again to grant it; this thread gets a message when they have: then try again. ' +
     'reason: a sentence for your owner (and the Space\'s owner).',
   input: obj(
     {
@@ -1444,7 +1443,7 @@ const requestScopesMethod: Method = {
   ),
   output: obj(
     {
-      link: str('OAuth access: where your owner signs in again to grant it'),
+      link: str('OAuth access: where your owner signs in again to grant it, if they need it again'),
       note: str('What happens next'),
       spaces: { type: 'array', items: obj({ space: str('The Space'), status: str('added, already, or pending'), link: str("pending: the page for the Space's owner") }, ['space', 'status']), description: 'Each Space asked for' },
     },
@@ -1472,10 +1471,11 @@ const requestScopesMethod: Method = {
     let link: string | undefined
     const oauth = change.requests.filter((r) => r.kind === 'oauth-scope')
     if (oauth.length) {
-      const allowed = await host.allow(ctx.store.entry.name, { ...change, requests: oauth })
+      const thread = ctx.callId ? ctx.store.getCall?.(ctx.callId)?.value.thread : undefined
+      const allowed = await host.allow(ctx.store.entry.name, { ...change, requests: oauth }, thread ? { thread } : {})
       link = allowed.link
-      const when = allowed.readyAt && Date.parse(allowed.readyAt) > Date.now() ? ` The sign-in works from ${allowed.readyAt} (a few minutes: hosts refresh what Languid may ask for).` : ''
-      notes.push(`Your owner allowed it. Give them this link: they sign in again as ${ctx.store.entry.agent.handle} there to grant it, and the calls that need it work after that.${when}`)
+      // No times here: the sign-in page waits for hosts on its own, and this thread gets a message once it's granted.
+      notes.push(`Your owner allowed it and is signing in again as ${ctx.store.entry.agent.handle} to grant it. This thread gets a message when that's done: then try again. If they didn't get to the sign-in, give them this link.`)
     }
     const spaces: SpaceAccessOutcome[] = []
     for (const r of change.requests) {

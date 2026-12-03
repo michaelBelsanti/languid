@@ -12,13 +12,21 @@ export const BSKY_APPVIEW_SCOPE = 'rpc:*?aud=did:web:api.bsky.app%23bsky_appview
 export const BSKY_CHAT_SCOPE = 'rpc:*?aud=did:web:api.bsky.chat%23bsky_chat'
 
 /**
+ * Calls to Colibri's AppView as the account (colibri.ts: joining, reading channels, posting through the polyfill): any
+ * method there. Declared up front, so a sign-in can ask for it at once (2026-12-03: Void's Colibri join failed with
+ * ScopeMissingError, then its narrow join-only scope waited on hosts' metadata cache).
+ */
+export const COLIBRI_APPVIEW_SCOPE = 'rpc:*?aud=did:web:api.colibri.social%23colibri_appview'
+
+/**
  * Access an agent on its owner's account may ask for (ai.languid.auth.requestScopes), and Settings offers to grant with a
  * sign-in. Each is declared in the client metadata: a host turns away a whole sign-in asking for one it doesn't declare,
  * so agents pick from this list and never name a scope of their own.
  */
-export const EXTRA_SCOPES: readonly { id: string; scope: string; what: string; aud: string }[] = [
-  { id: 'bluesky', scope: BSKY_APPVIEW_SCOPE, what: 'Bluesky', aud: 'did:web:api.bsky.app#bsky_appview' },
-  { id: 'bluesky-chat', scope: BSKY_CHAT_SCOPE, what: 'Bluesky chat', aud: 'did:web:api.bsky.chat#bsky_chat' },
+export const EXTRA_SCOPES: readonly { id: string; scope: string; what: string; says: string; aud: string }[] = [
+  { id: 'bluesky', scope: BSKY_APPVIEW_SCOPE, what: 'Bluesky', says: 'Read feeds, profiles and notifications on Bluesky as you', aud: 'did:web:api.bsky.app#bsky_appview' },
+  { id: 'bluesky-chat', scope: BSKY_CHAT_SCOPE, what: 'Bluesky chat', says: 'Read and send Bluesky direct messages', aud: 'did:web:api.bsky.chat#bsky_chat' },
+  { id: 'colibri', scope: COLIBRI_APPVIEW_SCOPE, what: 'Colibri', says: 'Join Colibri communities, and read and post there as you', aud: 'did:web:api.colibri.social#colibri_appview' },
 ]
 
 /**
