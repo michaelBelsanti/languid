@@ -1503,6 +1503,7 @@ const CLI_OPTIONS = {
   default: { type: 'boolean', default: false },
   public: { type: 'boolean', default: false },
   format: { type: 'string' },
+  restart: { type: 'boolean' },
   help: { type: 'boolean', short: 'h', default: false },
 } as const satisfies ParseArgsOptionsConfig
 
@@ -1647,6 +1648,22 @@ async function main() {
         const before = `${h.config.provider}/${h.config.model}`
         await h.setModel(m.provider, m.model)
         console.log(`${entry.name}: ${before} → ${m.provider}/${m.model}`)
+        return
+      }
+      if (rest[0] === 'import') {
+        // A Letta agent's export (docs/letta-import.md) into a Languid agent, made first if it doesn't exist.
+        const [, name, dir] = rest
+        if (!name || !dir) throw new UsageError('use agent import <name> <letta-export folder> [--restart]', 'agent')
+        if (!(await serviceUp(state))) throw new UsageError('agent import needs a running languid service', 'agent')
+        const known = await fetchOwnerAgents(state)
+        if (!known.includes(name)) {
+          const made = await makeAgent(state, name)
+          console.log(`made ${made.handle}`)
+        }
+        const { importLetta } = await import('./letta-import-cli.ts')
+        const { written, stats } = await importLetta(dir, clientFromState(state, name), (l) => console.log(c.dim(l)), { agentName: name, restart: values.restart === true })
+        console.log(`${name}: ${written.toLocaleString('en-US')} records written. ${stats.threads} threads, ${stats.messages} messages, ${stats.calls} tool calls, ${stats.results} results (${stats.damagedResults} stored damaged in Letta), ${stats.blocks} blocks, ${stats.passages} passages`)
+        if (stats.orphanResults) console.log(c.dim(`${stats.orphanResults} tool results had no call in the export and were left out`))
         return
       }
       if (rest[0] === 'export') {

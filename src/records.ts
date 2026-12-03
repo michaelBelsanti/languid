@@ -64,6 +64,8 @@ export const NSID = {
   /** The agent asked to join a Space (src/space-access.ts), and the answer, under the same unguessable rkey. */
   spaceAccessRequest: 'ai.languid.space.accessRequest',
   spaceAccessDecision: 'ai.languid.space.accessDecision',
+  /** Archival memory: one passage of text the agent saved for later (imported from Letta for now; src/letta-import.ts). */
+  passage: 'ai.languid.memory.passage',
 } as const
 
 /**
@@ -381,6 +383,30 @@ export interface AgentConfig {
   updatedAt: string
 }
 
+/**
+ * Where an imported record came from (src/letta-import.ts): the source system and its own ids, so an
+ * import can be traced back and rerun onto the same record keys. Absent on records Languid made.
+ */
+export interface ImportOrigin {
+  source: 'letta'
+  /** The source agent's id. */
+  agent: string
+  /** The source record's id: a Letta message, passage or block id. */
+  id?: string
+  run?: string
+  step?: string
+  /** Letta stored this tool result malformed and wouldn't render it; `output` is the stored payload. */
+  damaged?: boolean
+}
+
+/** Archival memory: text the agent put away to search later, outside its blocks. */
+export interface Passage {
+  text: string
+  tags?: string[]
+  createdAt: string
+  imported?: ImportOrigin
+}
+
 export interface Block {
   label: string
   description: string
@@ -392,6 +418,8 @@ export interface Block {
   pinned: boolean
   /** DID of the account the block is about, if the agent tied it to one. The harness renders its current handle. */
   subject?: string
+  /** Brought in from another system (src/letta-import.ts). */
+  imported?: ImportOrigin
   updatedAt: string
 }
 
@@ -427,6 +455,8 @@ export interface Thread {
    * reading tools (VISITOR_TOOLS), every change asks the owner, and the agent is told who it is talking to.
    */
   visitor?: { did: string; handle?: string }
+  /** Brought in from another system (src/letta-import.ts): an imported thread, never run. */
+  imported?: ImportOrigin
 }
 
 export type MessagePart =
@@ -597,6 +627,8 @@ export interface Message {
   requestStartedAt?: string
   latencyMs?: number
   createdAt: string
+  /** Brought in from another system (src/letta-import.ts). */
+  imported?: ImportOrigin
 }
 
 export interface Placement {
@@ -619,6 +651,7 @@ export interface ToolCall {
   /** Working directory the call ran in on its computer, when the session gave one. */
   cwd?: string
   createdAt: string
+  imported?: ImportOrigin
 }
 
 export interface ToolResult {
@@ -639,6 +672,7 @@ export interface ToolResult {
   decision?: CallOutcome
   startedAt: string
   finishedAt: string
+  imported?: ImportOrigin
 }
 
 /** One XRPC method call made by an xrpc tool script. */

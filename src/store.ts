@@ -40,6 +40,7 @@ import {
   upgradeToolCall,
   upgradeToolJob,
   upgradeToolResult,
+  spaceAgentLexicon,
   type Message,
   type BlobRef,
   type MessagePart,
@@ -945,14 +946,17 @@ export class AgentStore {
   stubQuietOnLoad?: number
 
   async load() {
-    const bodyCollections = new Set<string>([NSID.message, NSID.toolCall, NSID.toolResult])
+    // Passages (archival memory) aren't loaded at all: there can be tens of thousands, and nothing reads them whole.
+    const bodyCollections = new Set<string>([NSID.message, NSID.toolCall, NSID.toolResult, NSID.passage])
     const quietMs = this.stubQuietOnLoad
     let all: SpaceRecord[]
-    if (quietMs === undefined) all = await this.repo.list()
+    if (quietMs === undefined) all = (await this.repo.list()).filter((r) => r.collection !== NSID.passage)
     else {
-      // Everything but the bodies' collections, each listed whole: they are small.
-      const collections = new Set((await this.repo.keys()).map((k) => k.collection))
-      all = (await Promise.all([...collections].filter((c) => !bodyCollections.has(c)).map((c) => this.repo.list(c)))).flat()
+      // Everything but the bodies' collections, each listed whole: they are small. The collections are the
+      // ones the space type declares (the PDS takes no others), not a scan of every key, whose cost grows
+      // with the history and the passages that loading skips.
+      const collections = spaceAgentLexicon().defs.main.collections
+      all = (await Promise.all(collections.filter((c) => !bodyCollections.has(c)).map((c) => this.repo.list(c)))).flat()
     }
     const of = <T>(c: string) => all.filter((r) => r.collection === c) as Rec<T>[]
     const cfg = of<AgentConfig>(NSID.agentConfig)[0]

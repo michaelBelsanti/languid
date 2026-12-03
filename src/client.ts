@@ -591,6 +591,11 @@ export class LanguidClient {
     return this.get<{ pending: number; run: string; last?: string }>('ai.languid.thread.activity', { thread })
   }
 
+  /** Write a batch of imported records into this agent (src/letta-import.ts); `finish` on the last one. */
+  importRecords(writes: { collection: string; rkey: string; value: Record<string, unknown> }[], finish = false) {
+    return this.post<{ written: number }>('ai.languid.agent.importRecords', { writes, ...(finish ? { finish: true } : {}) })
+  }
+
   async createThread(title?: string) {
     return (await this.post<{ thread: string }>('ai.languid.thread.create', { title })).thread
   }

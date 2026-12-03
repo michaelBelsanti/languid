@@ -32,6 +32,7 @@ import { casePage, evalsPage, type EvalRunRow } from './eval-page.ts'
 import type { ToolStreamEvent } from './tool-stream.ts'
 import type { Actor } from './atproto/space.ts'
 import { Session, XrpcError, type AgentSession, type PdsCall } from './atproto/xrpc.ts'
+import { cleanImportWrite, IMPORT_BATCH, ImportInputError, type ImportWrite } from './letta-import.ts'
 import { canonicalModelId, canonicalModelIds, canonicalModelRef, createModels, flatRate, INKLING, UPSTREAM_INKLING } from './models.ts'
 import { CHECK_TRIALS, checkCostUsd, checkOutcome, standardsCheckPage, type CheckChange } from './standards-check.ts'
 import { CHANGE_CARD_TOOLS, changeCard } from './change-card.ts'
@@ -4340,6 +4341,41 @@ export function createService(opts: ServeOptions) {
       await deliverRecorded(h, rec)
       log(`${h.entry.name}: ${value.approved ? 'approved' : 'denied'} ${req.uri} by putRecord via ${via}`)
       return { uri: rec.uri, cid: rec.cid }
+    },
+    // Bring another system's agent in (src/letta-import.ts, `languid import letta`): the owner sends records
+    // in batches and the service writes them as the agent. Only an agent with no threads of its own (every
+    // thread imported), only the collections an import makes, each record marked `imported`. Authors are
+    // set here, never taken from the input. `finish` drops the open store, so the agent next loads with them.
+    'ai.languid.agent.importRecords': async ({ agent, writes, finish }: { agent?: unknown; writes?: unknown; finish?: unknown }, caller) => {
+      const h = await store(agent, caller.did)
+      const own = h.threads.filter((t) => !t.value.imported)
+      if (own.length) throw new XrpcHttpError(409, 'NotEmpty', `${h.entry.name} already has ${own.length} thread${own.length === 1 ? '' : 's'} of its own; import into a new agent`)
+      const list = writes === undefined ? [] : writes
+      if (!Array.isArray(list) || list.length > IMPORT_BATCH) throw invalid(`writes must be a list of at most ${IMPORT_BATCH}`)
+      let clean: ImportWrite[]
+      try {
+        clean = list.map((w, i) => cleanImportWrite(w, i, { owner: caller.did, agent: h.entry.agent.did }))
+      } catch (e) {
+        if (e instanceof ImportInputError) throw invalid(e.message)
+        throw e
+      }
+      if (clean.length) {
+        await withLock(h.entry.name, async () => {
+          try {
+            await h.repo.applyWrites(clean.map((w) => ({ op: 'create' as const, ...w })))
+          } catch (e) {
+            // A rerun: some records exist already. Write them one by one (putRecord replaces).
+            if (!(e instanceof XrpcError) || e.status >= 500) throw e
+            for (const w of clean) await h.repo.put(w.collection, w.rkey, w.value)
+          }
+        })
+      }
+      if (finish === true) {
+        stores.delete(h.entry.name)
+        loadedStores.delete(h.entry.name)
+        log(`${h.entry.name}: import finished by ${caller.did}`)
+      }
+      return { written: clean.length }
     },
     // A one-time code a new computer passes to ai.languid.computer.register (`languid computer join`).
     // With `uses` (a number, or "unlimited"), a reusable code for many computers, up to 30 days, with optional `labels`.
