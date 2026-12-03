@@ -127,6 +127,16 @@ export function telegramRoutes(ctx: PageCtx, telegram: TelegramBots): Route[] {
           const changed = await telegram.setTopics(who.did, key, on)
           return back({ text: !changed ? 'No change.' : on ? `Turned on threads as topics for ${current.name || current.username}.` : `Turned off threads as topics for ${current.name || current.username}. Your direct messages are now one thread.` })
         }
+        if (action === 'approvals') {
+          const on = form.get('on') === 'on'
+          const changed = telegram.setApprovals(who.did, key, on)
+          return back({ text: !changed ? 'No change.' : on ? 'Approvals come to your Telegram direct messages.' : 'Approvals wait in your Inbox.' })
+        }
+        if (action === 'groups' && !current.shared) {
+          const on = form.get('on') === 'on'
+          const changed = telegram.setGroupsAnyone(who.did, key, on)
+          return back({ text: !changed ? 'No change.' : on ? `${current.name || current.username} now answers anyone in groups.` : `${current.name || current.username} now answers only you in groups.` })
+        }
         if (action === 'token' && !current.shared) {
           const bot = await telegram.add(who.did, form.get('token') ?? '', current.agent)
           if (bot.key !== key) return back({ text: `That token belongs to ${bot.name || bot.username}, a different bot, so Languid added ${bot.name || bot.username} separately.`, error: true }, `/telegram/${bot.key}`)

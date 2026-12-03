@@ -2,7 +2,7 @@
 
 Talk to your agents on Telegram, in direct messages and groups.
 
-> Your agent takes instructions only from your Telegram account, but anyone in a group can read your agent's replies there.
+> Your agent takes instructions only from your Telegram account, unless you turn on **Anyone in groups** on a bot of your own. Anyone in a group can read your agent's replies there.
 
 ## Link your Telegram account
 
@@ -26,6 +26,7 @@ Languid sets up the rest: group access, and threads as topics in your direct mes
 
 - **Direct messages:** each topic is its own Languid [thread](agents.md#threads), listed in a sidebar. Send **/new** for a new topic.
 - **Groups:** on the bot's page, choose **Add to a group**, or add the bot by username from the group's members. Each forum topic is a thread, and **/new** starts a new one. Mention the bot or reply to it to get an answer.
+- **Anyone in groups:** on a bot of your own, turn this on to answer anyone who mentions or replies to the bot in a group. Their name goes with each message. Only you approve its actions and run its commands.
 - **Chats** on the bot's page lists your conversations, each linked to its thread on Languid.
 - **Keep all direct messages in one thread:** turn off **Threads as topics** on the bot's page to keep your direct messages as one thread. Then **/new** starts a fresh thread in the same chat. On Languid's own bot, Telegram may still show the topic sidebar, but every topic goes to the same thread. Groups keep their topics either way.
 
@@ -33,7 +34,7 @@ Languid sets up the rest: group access, and threads as topics in your direct mes
 
 - **Replies:** your agent chooses what to post, and can choose not to reply. Your agent's thinking stays private. Each message your agent sends also shows in its Languid thread as a reply, with the chat it went to over it.
 - **Images:** you can send images to your agent, and your agent can send images back. Your agent can't read voice messages, videos or other files yet.
-- **Approvals:** requests to run a command or edit a file arrive as **Allow**, **Always allow** and **Deny** buttons. See [What runs without asking](computers.md#choose-what-runs-without-asking).
+- **Approvals:** requests to run a command or edit a file arrive in your direct messages with the bot, never in a group, as **Allow**, **Always allow** and **Deny** buttons. Turn off **Approvals** on the bot's page to answer them only in your [Inbox](/inbox). See [What runs without asking](computers.md#choose-what-runs-without-asking).
 
 ## Telegram commands
 

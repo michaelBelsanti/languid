@@ -179,11 +179,25 @@ export function telegramBotPage(v: TelegramBotView): Page {
       b.topics ? 'Each thread is its own topic in your direct messages. /new opens one.' : 'Your direct messages are one thread. /new starts a fresh one.'
     }${b.shared && !b.topics ? ' Telegram may still show the topic sidebar.' : ''}</span>`
 
+  // Who it answers in groups: only you, or anyone (own bots only; approvals stay yours either way).
+  const groups =
+    `<form method="post" action="${action}">${hidden('action', 'groups')}${hidden('on', b.groupsAnyone ? 'off' : 'on')}` +
+    `<button class="k-sw" role="switch" aria-checked="${b.groupsAnyone}" aria-label="Anyone in groups"><span class="lbl">${b.groupsAnyone ? 'On' : 'Off'}</span><span class="track" aria-hidden="true"></span></button></form>` +
+    (b.groupsAnyone ? `<span class="k-note">Anyone in a group can use ${esc(agent)}. Only you approve its actions.</span>` : '')
+
+  // Approval questions: in the linked account's DM (never a group), or off and only in the Inbox.
+  const approvals =
+    `<form method="post" action="${action}">${hidden('action', 'approvals')}${hidden('on', b.approvals ? 'off' : 'on')}` +
+    `<button class="k-sw" role="switch" aria-checked="${b.approvals}" aria-label="Approvals in Telegram"><span class="lbl">${b.approvals ? 'On' : 'Off'}</span><span class="track" aria-hidden="true"></span></button></form>` +
+    `<span class="k-note">${b.approvals ? 'In your direct messages, never in groups.' : 'In your <a href="/inbox">Inbox</a> only.'}</span>`
+
   const about = kv([
     ['Agent', `<form method="post" action="${action}">${hidden('action', 'agent')}${agentSelect(v.agents, b.agent)}<button class="small">Save</button></form>`],
     ['Your Telegram', account],
     ['Messages', delivery],
     ['Threads as topics', topics],
+    ...(b.shared ? [] : [['Anyone in groups', groups] as [string, string]]),
+    ['Approvals', approvals],
     ['Added', `<span>${esc(since(b.addedAt))}</span>`],
   ])
 

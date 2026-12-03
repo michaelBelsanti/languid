@@ -15,7 +15,7 @@ test('markdownToHtml turns common marks into Telegram HTML and escapes the rest'
   for (const p of splitText('word '.repeat(2000))) assert.ok(p.length <= 3800)
 })
 
-function setup(o: { run?: string } = {}) {
+function setup(o: { run?: string; events?: unknown[] } = {}) {
   let stopped = false
   let state = { agents: { a1: { owner: 'did:plc:owner' } } } as unknown as State
   const calls: { method: string; body: any }[] = []
@@ -43,7 +43,7 @@ function setup(o: { run?: string } = {}) {
       sent.push({ e, input })
       return { run: o.run ?? '', thread: 'thread1', accepted: 'queued', since: 0 }
     },
-    run: (id) => (o.run && id === o.run ? { status: stopped ? 'done' : 'running', events: [], ...(stopped ? { stopped: true } : {}) } : undefined),
+    run: (id) => (o.run && id === o.run ? { status: stopped ? 'done' : 'running', events: o.events ?? [], ...(stopped ? { stopped: true } : {}) } : undefined),
     answer: async () => true,
     stop: async (id) => {
       if (id !== o.run || stopped) return false
@@ -56,7 +56,7 @@ function setup(o: { run?: string } = {}) {
     sharedToken: () => '111:' + 'a'.repeat(35),
     fetch: fakeFetch,
   })
-  return { bots, calls, sent, state: () => state }
+  return { bots, calls, sent, state: () => state, finish: () => { stopped = true } }
 }
 
 const wait = () => new Promise((r) => setTimeout(r, 20))
@@ -115,6 +115,34 @@ test("Languid's bot links an account with a one-time code, then answers only tha
   bots.hook('languid', secret, msg(7, '@LanguidBot do something', -100, 'supergroup'))
   await wait()
   assert.equal(sent.length, 3)
+})
+
+test('an own bot answers anyone in a group only when its owner allows it, and only its owner runs commands', async () => {
+  const { bots, sent, state } = setup()
+  await bots.startAll()
+  await bots.add('did:plc:owner', '222222222:' + 'b'.repeat(35), 'a1')
+  const secret = state().telegramBots!['222'].secret!
+  const msg = (from: number, text: string, chat = from, type = 'private', id = 9) =>
+    JSON.stringify({ message: { message_id: id, from: { id: from, first_name: from === 7 ? 'Wolf' : 'Cam', ...(from === 7 ? { username: 'wolf' } : {}) }, chat: { id: chat, type, title: 'Cafe' }, text } })
+  const code = new URL(bots.linkUrl('did:plc:owner', 'a1', '222')).searchParams.get('start')!
+  bots.hook('222', secret, msg(42, `/start ${code}`))
+  await wait()
+  const username = state().telegramBots!['222'].username
+  bots.hook('222', secret, msg(7, `@${username} hi`, -100, 'supergroup', 10))
+  await wait()
+  assert.equal(sent.length, 0)
+  assert.equal(bots.setGroupsAnyone('did:plc:owner', '222', true), true)
+  assert.equal(bots.list('did:plc:owner')[0].groupsAnyone, true)
+  bots.hook('222', secret, msg(7, `@${username} hi`, -100, 'supergroup', 11))
+  await wait()
+  assert.equal(sent.length, 1)
+  assert.equal(sent[0].input.text, 'Wolf (@wolf): hi')
+  // Not in a DM, and not commands.
+  bots.hook('222', secret, msg(7, 'hi'))
+  bots.hook('222', secret, msg(7, `/new@${username}`, -100, 'supergroup', 12))
+  await wait()
+  assert.equal(sent.length, 1)
+  assert.throws(() => bots.setGroupsAnyone('did:plc:other', '222', false))
 })
 
 test('an own bot answers no one until its owner claims it', async () => {
@@ -255,4 +283,52 @@ test("a link to Languid's bot turns topics off for itself only, without touching
   assert.equal(await bots.setTopics('did:plc:owner', 'languid:42', false), true)
   assert.equal(calls.filter((c) => c.method === 'setMySettings').length, before)
   assert.equal(state().telegramBots!['languid:42'].topics, false)
+})
+
+test('approval questions never go to a group: they go to the linked DM, or nowhere when turned off', async () => {
+  const approval = { type: 'approval', id: 'c1', tool: 'bash', arguments: '{"command":"ls"}', machine: 'clipper' }
+  for (const on of [true, false]) {
+    const { bots, calls, state, finish } = setup({ run: 'r1', events: [approval] })
+    await bots.startAll()
+    await bots.add('did:plc:owner', '222222222:' + 'b'.repeat(35), 'a1')
+    const secret = state().telegramBots!['222'].secret!
+    const code = new URL(bots.linkUrl('did:plc:owner', 'a1', '222')).searchParams.get('start')!
+    bots.hook('222', secret, JSON.stringify({ message: { message_id: 1, from: { id: 42 }, chat: { id: 42, type: 'private' }, text: `/start ${code}` } }))
+    await wait()
+    if (!on) assert.equal(bots.setApprovals('did:plc:owner', '222', false), true)
+    assert.equal(bots.list('did:plc:owner')[0].approvals, on)
+    bots.hook('222', secret, JSON.stringify({ message: { message_id: 2, from: { id: 42 }, chat: { id: -100, type: 'supergroup', title: 'Cafe' }, text: '@my_agent_bot run ls' } }))
+    await wait()
+    const asks = calls.filter((c) => c.method === 'sendMessage' && /Approval needed/.test(c.body?.text ?? ''))
+    assert.ok(!asks.some((c) => c.body.chat_id === -100))
+    assert.equal(asks.length, on ? 1 : 0)
+    if (on) {
+      assert.equal(asks[0].body.chat_id, 42)
+      assert.match(asks[0].body.text, /^Cafe: Approval needed/)
+    }
+    finish()
+    await new Promise((r) => setTimeout(r, 800))
+  }
+})
+
+test('a reply without a target goes where the thread’s latest message came from, even when a DM shares the thread', async () => {
+  const { bots, calls, state } = setup()
+  await bots.startAll()
+  await bots.add('did:plc:owner', '222222222:' + 'b'.repeat(35), 'a1')
+  const secret = state().telegramBots!['222'].secret!
+  const code = new URL(bots.linkUrl('did:plc:owner', 'a1', '222')).searchParams.get('start')!
+  const say = (id: number, chat: number, type: string, text: string) => bots.hook('222', secret, JSON.stringify({ message: { message_id: id, from: { id: 42 }, chat: { id: chat, type, title: 'Cafe' }, text } }))
+  say(1, 42, 'private', `/start ${code}`)
+  await wait()
+  say(2, 42, 'private', 'hi')
+  await wait()
+  say(3, -100, 'supergroup', '@my_agent_bot hi all')
+  await wait()
+  assert.deepEqual(Object.keys(state().telegramBots!['222'].routes!).sort(), ['-100', '42'])
+  await bots.deliver('a1', 'thread1', 'hello')
+  assert.equal(calls.filter((c) => c.method === 'sendMessage').at(-1)!.body.chat_id, -100)
+  say(4, 42, 'private', 'back here')
+  await wait()
+  await bots.deliver('a1', 'thread1', 'hello again')
+  assert.equal(calls.filter((c) => c.method === 'sendMessage').at(-1)!.body.chat_id, 42)
 })

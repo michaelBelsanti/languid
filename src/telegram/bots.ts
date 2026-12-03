@@ -47,6 +47,10 @@ export interface TelegramEntry {
   chats?: Record<string, string>
   /** False: a DM is one thread whatever topic a message is in (threads as topics is on by default). */
   topics?: boolean
+  /** An own bot in a group answers anyone who mentions or replies to it, not only the linked account. Approvals stay with the linked account. */
+  groupsAnyone?: boolean
+  /** False: no approval questions on Telegram at all; they wait in the owner's Inbox. */
+  approvals?: boolean
 }
 
 /** What the bots need from the service. */
@@ -84,6 +88,10 @@ export interface TelegramRow {
   addedAt: string
   /** Threads as topics in DMs. */
   topics: boolean
+  /** In groups, it answers anyone, not only the linked account (own bots only). */
+  groupsAnyone: boolean
+  /** Approval questions come to Telegram (always to the linked account's DM, never a group). */
+  approvals: boolean
 }
 
 export interface Activity {
@@ -132,6 +140,8 @@ export class TelegramBots {
   private following = new Set<string>()
   /** The run each chat is waiting on, by `<entry key>|<place key>`, for /stop. */
   private current = new Map<string, string>()
+  /** `<entry key>|<thread>` -> the place its latest message came from: where a reply without `to` goes when several places share the thread. */
+  private lastIn = new Map<string, string>()
   /** Approval buttons, by the short id in their callback data. */
   private buttons = new Map<string, { key: string; run: string; callId: string; place: Place; message?: number; html: string }>()
   /** What each bot did lately, newest first, since the service started. */
@@ -280,6 +290,8 @@ export class TelegramBots {
           ...(last ? { lastActivityAt: last.at } : {}),
           addedAt: e.addedAt,
           topics: e.topics !== false,
+          groupsAnyone: !shared && !!e.groupsAnyone,
+          approvals: e.approvals !== false,
         }
       })
       .sort((a, b) => Number(b.shared) - Number(a.shared) || a.username.localeCompare(b.username))
@@ -388,6 +400,36 @@ export class TelegramBots {
     return true
   }
 
+  /** Who an own bot answers in a group: anyone, or only the linked account. */
+  setGroupsAnyone(owner: string, key: string, on: boolean): boolean {
+    const e = this.entry(key)
+    if (!e || e.owner !== owner || key.startsWith(SHARED_PREFIX)) throw new UserError('There is no such bot.')
+    if (!!e.groupsAnyone === on) return false
+    this.host.update((s) => {
+      const b = s.telegramBots?.[key]
+      if (!b) return
+      if (on) b.groupsAnyone = true
+      else delete b.groupsAnyone
+    })
+    this.note(key, on ? 'In groups, the bot now answers anyone.' : 'In groups, the bot now answers only you.')
+    return true
+  }
+
+  /** Approval questions on Telegram, on or off. Off, they wait in the owner's Inbox. */
+  setApprovals(owner: string, key: string, on: boolean): boolean {
+    const e = this.entry(key)
+    if (!e || e.owner !== owner) throw new UserError('There is no such bot.')
+    if ((e.approvals !== false) === on) return false
+    this.host.update((s) => {
+      const b = s.telegramBots?.[key]
+      if (!b) return
+      if (on) delete b.approvals
+      else b.approvals = false
+    })
+    this.note(key, on ? 'You turned on approvals in Telegram.' : 'You turned off approvals in Telegram.')
+    return true
+  }
+
   remove(owner: string, key: string): TelegramEntry | undefined {
     const e = this.entry(key)
     if (!e || e.owner !== owner) return undefined
@@ -435,7 +477,11 @@ export class TelegramBots {
     const mine = Object.values(this.entries()).filter((e) => e.agent === agent && e.user)
     if (!to) {
       for (const e of mine) {
-        const place = Object.entries(e.routes ?? {}).find(([, t]) => t === thread)?.[0]
+        // Several places can share a thread (send_message to "telegram" routes the DM to it too):
+        // answer where the latest message came from. Object key order would put a DM first.
+        const places = Object.entries(e.routes ?? {}).filter(([, t]) => t === thread).map(([p]) => p)
+        const last = this.lastIn.get(`${e.key}|${thread}`)
+        const place = last && places.includes(last) ? last : places[0]
         if (!place) continue
         await this.post(e, parsePlace(place), text, undefined, undefined, attachments)
         this.note(e.key, `${this.agentLabel(e)} sent a message in ${e.chats?.[place] ?? 'a chat'}.`)
@@ -561,11 +607,16 @@ export class TelegramBots {
       })
     }
 
-    const e = this.entryFor(bot, from.id)
+    // In a group, an own bot set to answer anyone takes others' messages too, as its linked account's.
+    const own = this.entryFor(bot, from.id)
+    const open = !own && !priv && bot !== SHARED ? this.entry(bot) : undefined
+    const e = own ?? (open?.user && open.groupsAnyone ? open : undefined)
     if (!e) {
       if (priv) await this.say(bot, chat.id, this.hello(bot))
       return
     }
+    // Someone other than the linked account: their name goes with the message, and only /help works.
+    const sender = own ? undefined : [from.first_name, from.last_name].filter(Boolean).join(' ') || (from.username ? `@${from.username}` : `Telegram user ${from.id}`)
     // With threads as topics off, a DM is one thread whichever topic it's written in.
     const topics = !priv || e.topics !== false
     const place: Place = { chat: chat.id, ...(topics && m.is_topic_message && m.message_thread_id ? { topic: m.message_thread_id } : {}) }
@@ -592,6 +643,7 @@ export class TelegramBots {
 
     if (command) {
       const name = command[1].toLowerCase()
+      if (sender && name !== 'start' && name !== 'help') return
       if (name === 'start' || name === 'help') return this.post(e, place, HELP(this.agentLabel(e), e.key.startsWith(SHARED_PREFIX), topics))
       if (name === 'new') return this.newThread(e, place, priv && topics)
       if (name === 'stop') return this.stopHere(e, place)
@@ -618,7 +670,8 @@ export class TelegramBots {
     if (m.document && !doc) notes.push(`[file: ${m.document.file_name ?? 'a file'}, not readable here]`)
     if (m.voice || m.audio) notes.push('[a voice message or audio, not readable here]')
     if (m.video || m.video_note) notes.push('[a video, not readable here]')
-    const body = [text.trim(), ...notes].filter(Boolean).join('\n')
+    const said = [text.trim(), ...notes].filter(Boolean).join('\n')
+    const body = said && sender ? `${sender}${from.username && !sender.startsWith('@') ? ` (@${from.username})` : ''}: ${said}` : said
     if (!body) return this.note(e.key, `Skipped a message with no text${m.sticker ? ' (a sticker)' : ''}.`)
 
     const known = e.chats?.[key]
@@ -641,7 +694,8 @@ export class TelegramBots {
       await this.post(e, place, `⚠️ ${err?.message ?? err}`, m.message_id).catch(() => {})
       return
     }
-    this.note(e.key, `You sent a message in ${placeName}.`)
+    this.note(e.key, `${sender ?? 'You'} sent a message in ${placeName}.`)
+    if (sent.thread) this.lastIn.set(`${e.key}|${sent.thread}`, key)
     if (sent.run) this.current.set(`${e.key}|${key}`, sent.run)
     if (sent.run && sent.accepted !== 'duplicate' && !this.following.has(sent.run)) void this.follow(e.key, sent.run, place, sent.since, { thread: sent.thread, title, about: body })
   }
@@ -802,7 +856,10 @@ export class TelegramBots {
           } else if (ev.type === 'tool_call' && ev.tool === 'dismiss') {
             replied = true
             this.note(key, `${this.agentLabel(e)} chose not to answer.`)
-          } else if (ev.type === 'approval') await this.ask(e, runId, place, ev)
+          } else if (ev.type === 'approval') {
+            // Never in a group, where anyone can read it: in the linked account's DM, unless approvals on Telegram are off.
+            if (e.approvals !== false && e.user) await this.ask(e, runId, place, ev)
+          }
           else if (ev.type === 'decision') await this.decided(e, runId, ev.id, ev.approved, ev.reason)
         }
         if (r.status !== 'running') {
@@ -840,12 +897,14 @@ export class TelegramBots {
     }
   }
 
-  private async ask(e: TelegramEntry, run: string, place: Place, ev: { id: string; tool: string; arguments: string; machine?: string; always?: { command?: string; service?: string; xrpc?: string; domain?: string } }) {
+  private async ask(e: TelegramEntry, run: string, from: Place, ev: { id: string; tool: string; arguments: string; machine?: string; always?: { command?: string; service?: string; xrpc?: string; domain?: string } }) {
     const id = crypto.randomBytes(6).toString('base64url')
     const intention = callIntention(ev.arguments)
     const detail = callDetail(ev.tool, ev.arguments)
     const shown = detail.length > 1500 ? `${detail.slice(0, 1500)}\n…` : detail
-    const html = `Approval needed: <b>${escHtml(ev.tool)}</b>${ev.machine ? ` on ${escHtml(ev.machine)}` : ''}${intention ? `. ${escHtml(intention)}` : ''}\n<pre>${escHtml(shown)}</pre>`
+    const place: Place = { chat: e.user! }
+    const where = from.chat === e.user ? '' : `${escHtml(e.chats?.[placeKey(from)] ?? 'A group')}: `
+    const html = `${where}Approval needed: <b>${escHtml(ev.tool)}</b>${ev.machine ? ` on ${escHtml(ev.machine)}` : ''}${intention ? `. ${escHtml(intention)}` : ''}\n<pre>${escHtml(shown)}</pre>`
     this.buttons.set(id, { key: e.key, run, callId: ev.id, place, html })
     const row = [
       { text: 'Allow', callback_data: `l:${id}:y` },
