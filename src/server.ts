@@ -147,7 +147,7 @@ import { fireNow, FULL_LIST_MS, listWakeupInputs, nextSweepAt, pendingWakeups, p
 import { issueAction } from './ops-issues.ts'
 import { deliveryOf, hookFor, hookHash, hookIdOf, newHookId, openHookId, sealHookId, WEBHOOK_MAX_BODY, webhookPrompt } from './webhooks.ts'
 import { indexAgent, WorkIndex } from './work-index.ts'
-import { AGENT_OWN, blockChanges, CHANGE_OPTIONS, flattenInherited, isMemoryMachine, listedWakeup, suggestedMachine, maintainerMachines, ERROR_TRIAGE_DAILY_RUNS, ERROR_TRIAGE_TRIGGER, type WatchedRecord, JOB_REVIEW_GOAL, machineEdits, MEMORY_MACHINE, mayOf, machinePolicy, migrateLegacy, MAX_STEPS, NEVER_EXPIRES, askingThreads, parked, parkedView, runNote, runsToday, validateMachine, type MachineCardFields } from './machines.ts'
+import { AGENT_OWN, blockChanges, CHANGE_OPTIONS, flattenInherited, isMemoryMachine, suggestedMachine, maintainerMachines, ERROR_TRIAGE_DAILY_RUNS, ERROR_TRIAGE_TRIGGER, type WatchedRecord, JOB_REVIEW_GOAL, machineEdits, MEMORY_MACHINE, mayOf, machinePolicy, migrateLegacy, MAX_STEPS, NEVER_EXPIRES, askingThreads, parked, parkedView, runNote, runsToday, validateMachine, type MachineCardFields } from './machines.ts'
 import { machineUsage, USAGE_DAYS } from './usage.ts'
 import { chatKind, RUN_TRIM_AFTER_MS, runKey, Runs, RunTally, trimRunEvents, runRecord, runTotals, withRunTally, type RunOutcome, type RunRecord } from './runs.ts'
 import { ThreadState } from './thread-state.ts'
@@ -159,7 +159,8 @@ import { routeTemplate, Visits } from './visits.ts'
 import { failedSignups, firstSessionOf, Funnel, signupOwner, type FunnelEvent, type FunnelStep } from './funnel.ts'
 import { computerEvent, errorEvent, OpsLog, opsLogText, OpsSpace, reportEvent } from './ops.ts'
 import { Analytics } from './analytics/index.ts'
-import { ANALYTICS_NS, funnelAnalytics, LANGUID_EVENTS } from './analytics-events.ts'
+import { threadsPage } from './threads-page.ts'
+import { ANALYTICS_NS, funnelAnalytics, LANGUID_EVENTS, NAV_ITEMS } from './analytics-events.ts'
 import { analyticsRoutes } from './routes/analytics.ts'
 import { productAnalyticsRoutes } from './routes/product-analytics.ts'
 import { analyticsReport, Projects } from './analytics-projects.ts'
@@ -5962,8 +5963,6 @@ export function createService(opts: ServeOptions) {
         }
         // Pages other than its chat list its latest threads too, when its records are loaded.
         const sideNest = nest ?? (agent ? agentNest(agent, loadedStores.get(agent)?.threadList() ?? [], null) : undefined)
-        // The Routines row's count: the agent's listed routines that are on, when its records are loaded.
-        const machines = agent ? (loadedStores.get(agent)?.recordsOf<Machine>(NSID.machine).filter((m) => m.value.enabled === true && listedWakeup(m.value)).length ?? 0) : 0
         // An account Settings page gets the Settings sidebar in place of the app's (no agent or threads) and, for a phone, its
         // sub-nav over the page, with Finish setup while setup isn't done.
         if (body.includes(SETTINGS_NAV)) {
@@ -5976,7 +5975,7 @@ export function createService(opts: ServeOptions) {
           const sideGroups = did && groupsEnabled().on
             ? groups.index.groups(did).filter((g) => g.status === 'member').map((g) => ({ label: g.displayName ?? g.handle, href: threadsPath(state.agents[agent!].agent.handle, g.group), waiting: (g.cards ?? []).filter((c) => c.state === 'needsYou').length }))
             : []
-          nav = appNav({ handle: who.handle, agents, path, agent, admin, nest: sideNest, creditUsd, accounts, inbox, notices, news, machines, groups: sideGroups })
+          nav = appNav({ handle: who.handle, agents, path, agent, admin, nest: sideNest, creditUsd, accounts, inbox, notices, news, groups: sideGroups })
         }
         // An agent's page gets its head: name, handle, computers and the tab rail.
         const head = /<!--languid:agent-head:([a-z]+)-->/.exec(body)
@@ -5985,6 +5984,8 @@ export function createService(opts: ServeOptions) {
           const computers = h ? [...h.computers.keys()].map((c) => ({ name: c, online: h.runners.online(c) })) : []
           body = body.replace(head[0], () => agentHead(here!, head[1] as AgentTab, { displayName: displayNameOf(state.agents[here!]), handle: state.agents[here!].agent.handle, computers }))
         }
+        // Sidebar clicks are counted (POST /nav-click) only for owners who share usage.
+        if (sharesUsage(who.did)) body = body.replace('<aside class="app-nav"', '<aside class="app-nav" data-usage')
       }
       body = body.replace(APP_NAV, () => nav)
     }
@@ -6213,6 +6214,26 @@ export function createService(opts: ServeOptions) {
     }
     const ev = clientErrorEvent(body, who.did)
     if (ev) ops.event(ev)
+    return done()
+  }
+
+  /**
+   * A sidebar control an owner who shares usage used (NAV_JS): `nav.clicked` with which control (its data-nav name) and the
+   * route template of the page it was on. Anything else, or from anyone else, is dropped with the same 204.
+   */
+  async function navClickRequest(req: http.IncomingMessage, res: http.ServerResponse) {
+    const done = () => (res.writeHead(204, { 'cache-control': 'no-store' }), res.end())
+    const who = webSession(req.headers.cookie)
+    if (!who || !logins!.sameOrigin(req.headers.origin) || !sharesUsage(who.did)) return done()
+    let body: Record<string, unknown>
+    try {
+      body = await readJson(req, 1024)
+    } catch {
+      return done()
+    }
+    const item = typeof body.item === 'string' && (NAV_ITEMS as readonly string[]).includes(body.item) ? body.item : undefined
+    const from = typeof body.from === 'string' && body.from.startsWith('/') ? routeTemplate('GET', body.from.slice(0, 512), 'text/html') : undefined
+    if (item) analytics.track('nav.clicked', who.did, from ? { item, from } : { item })
     return done()
   }
 
@@ -8785,6 +8806,24 @@ export function createService(opts: ServeOptions) {
     if (enabled && !jobMachines.length) return createMachine(h, { name: 'Job review', goal: JOB_REVIEW_GOAL, trigger: { type: 'jobEnd' } }, owner)
     for (const m of jobMachines) if (m.value.enabled !== enabled) await updateMachine(h, m.rkey, { enabled }, owner)
     return {}
+  }
+
+  /** `/agents/<name>/threads`: every thread, newest first, searched by q (name and messages), Active or Archived. */
+  async function threadsListRequest(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
+    const who = signedInPage(req, res, ip, true)
+    if (!who) return
+    const known = reads.agent(name)
+    if (!known || known.owner !== who.did) return writePage(req, res, notFoundPage(url.pathname))
+    const h = await store(name, who.did)
+    const q = (url.searchParams.get('q') ?? '').trim().slice(0, 200)
+    const archived = url.searchParams.get('show') === 'archived'
+    const side = h.threadList()
+    const threads = q
+      ? (await h.searchAllThreads(q, 500)).filter((t) => !archived || t.archived)
+      : archived
+        ? h.threadList({ archived: true }).filter((t) => t.archived)
+        : side
+    return writePage(req, res, threadsPage({ agent: name, threads, side, q, archived }))
   }
 
   /** `/agents/<name>/activity`: the Activity tab, the agent's runs from its ai.languid.run records. */
@@ -11766,6 +11805,7 @@ export function createService(opts: ServeOptions) {
       return res.end(req.method === 'HEAD' ? undefined : CLIENT_ERRORS_JS)
     }
     if (url.pathname === CLIENT_ERRORS_PATH && req.method === 'POST' && logins) return clientErrorsRequest(req, res)
+    if (url.pathname === '/nav-click' && req.method === 'POST' && logins) return navClickRequest(req, res)
     if (url.pathname === '/forms.js' && (req.method === 'GET' || req.method === 'HEAD')) {
       res.writeHead(200, {
         'content-type': 'text/javascript; charset=utf-8',
@@ -11946,6 +11986,16 @@ export function createService(opts: ServeOptions) {
         name = decodeURIComponent(activityOfPath[1])
       } catch {}
       return activityRequest(name, url, req, res, ip)
+    }
+    const threadsOfPath = /^\/agents\/([^/]+)\/threads$/.exec(url.pathname)
+    if (threadsOfPath && (req.method === 'GET' || req.method === 'HEAD')) {
+      let name = ''
+      try {
+        name = decodeURIComponent(threadsOfPath[1])
+      } catch {
+        name = ''
+      }
+      return threadsListRequest(name, url, req, res, ip)
     }
     const machinesOfPath = /^\/agents\/([^/]+)\/routines(?:\/([^/]+))?$/.exec(url.pathname)
     if (machinesOfPath) {

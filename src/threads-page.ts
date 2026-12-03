@@ -1,0 +1,76 @@
+// An agent's threads (`/agents/<handle>/threads`): every thread, newest first, where the sidebar's Threads label leads
+// (Cameron, 2026-12-03: "I should be able to click threads and go to like a thread list view"). A search box (a plain GET
+// form, so it works without script), Active or Archived, and one row per thread that opens it.
+
+import { KIT_CSS } from './ui-kit.ts'
+import { agentBase, agentNest, ago, esc, NAV_NEST, page, type Page } from './web.ts'
+
+export interface ThreadsView {
+  agent: string
+  /** The rows to show. */
+  threads: { rkey: string; name: string; updatedAt: string; archived?: boolean; excerpt?: string }[]
+  /** The sidebar's list: the agent's latest unarchived threads. */
+  side: { rkey: string; name: string; updatedAt: string }[]
+  q: string
+  archived: boolean
+  now?: number
+}
+
+const CSS =
+  '<style>' +
+  '.th-bar{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2) var(--s-3);max-width:46rem;margin:0 0 var(--s-4)}' +
+  '.th-bar form{flex:1 1 16rem;display:flex;margin:0}.th-bar input[type=search]{flex:1;min-width:0}' +
+  '.th-show{display:flex;gap:var(--s-2)}' +
+  '.th-show a{display:inline-flex;align-items:center;height:var(--control);padding:0 var(--s-4);border:var(--hairline) solid var(--line);border-radius:var(--r-pill);font-size:var(--t-sm);color:var(--muted);text-decoration:none}' +
+  '.th-show a:hover{color:var(--fg);border-color:var(--fg)}.th-show a[aria-current]{color:var(--fg);border-color:var(--fg)}' +
+  '.th-list{max-width:46rem}.th-list .k-row{min-height:3rem}.th-list .k-sub b{color:var(--fg);font-weight:var(--w-medium)}' +
+  '</style>'
+
+/** text with every word of q in bold, escaped. */
+function marked(text: string, q: string): string {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean)
+  if (!words.length) return esc(text)
+  const lower = text.toLowerCase()
+  const hit = new Array<boolean>(text.length).fill(false)
+  for (const w of words) for (let i = lower.indexOf(w); i >= 0; i = lower.indexOf(w, i + w.length)) hit.fill(true, i, i + w.length)
+  let out = ''
+  for (let i = 0; i < text.length; ) {
+    let j = i
+    while (j < text.length && hit[j] === hit[i]) j++
+    out += hit[i] ? `<b>${esc(text.slice(i, j))}</b>` : esc(text.slice(i, j))
+    i = j
+  }
+  return out
+}
+
+export function threadsPage(v: ThreadsView): Page {
+  const base = agentBase(v.agent)
+  const at = `${base}/threads`
+  const now = v.now ?? Date.now()
+  const show = (archived: boolean) => {
+    const q = new URLSearchParams()
+    if (v.q) q.set('q', v.q)
+    if (archived) q.set('show', 'archived')
+    const s = q.toString()
+    return s ? `${at}?${s}` : at
+  }
+  const row = (t: ThreadsView['threads'][number]) =>
+    `<li><a class="k-row" href="${base}?thread=${encodeURIComponent(t.rkey)}"><span class="k-main"><span class="k-title">${marked(t.name, v.q)}</span>` +
+    (t.excerpt ? `<span class="k-sub">${marked(t.excerpt, v.q)}</span>` : '') +
+    `</span>${t.archived && !v.archived ? '<span class="k-tag">Archived</span>' : ''}<time class="k-meta" datetime="${esc(t.updatedAt)}">${ago(t.updatedAt, now)}</time></a></li>`
+  const none = v.q ? 'No threads match.' : v.archived ? 'No archived threads.' : 'No threads yet.'
+  return page(
+    200,
+    'Threads · Languid',
+    KIT_CSS +
+      CSS +
+      NAV_NEST[0] + agentNest(v.agent, v.side, 'all', now) + NAV_NEST[1] +
+      `<h1>Threads</h1>` +
+      `<div class="th-bar"><form method="get" action="${at}" role="search">` +
+      (v.archived ? '<input type="hidden" name="show" value="archived">' : '') +
+      `<input type="search" name="q" value="${esc(v.q)}" placeholder="Search threads" aria-label="Search threads" autocomplete="off" enterkeyhint="search"></form>` +
+      `<nav class="th-show" aria-label="Show"><a href="${esc(show(false))}"${v.archived ? '' : ' aria-current="true"'}>Active</a><a href="${esc(show(true))}"${v.archived ? ' aria-current="true"' : ''}>Archived</a></nav></div>` +
+      (v.threads.length ? `<ul class="k-list th-list">${v.threads.map(row).join('')}</ul>` : `<p class="k-empty th-list">${none}</p>`),
+    { path: at, app: true },
+  )
+}

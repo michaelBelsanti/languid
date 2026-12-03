@@ -166,7 +166,7 @@ test('approvals are records, answered over XRPC, and outlive a restart', { skip:
   assert.match(inbox, /<h1(?: class="dup")?>Inbox<\/h1>/)
   assert.ok(inbox.includes(`/agents/${entry.agent.handle}?thread=${second.thread}`), 'it links to the thread')
   assert.ok(inbox.includes(asked2.request), 'it names the request')
-  assert.match(inbox, /href="\/inbox" aria-current="page">[\s\S]*?class="state count"[^>]*>[\s\S]*?1<\/span>/, "the sidebar's Inbox row counts it")
+  assert.match(inbox, /href="\/inbox"[^>]*aria-current="page">[\s\S]*?class="state count"[^>]*>[\s\S]*?1<\/span>/, "the sidebar's Inbox row counts it")
   assert.equal((await fetch(`${url}/inbox`, { redirect: 'manual' })).status, 303, 'signed out: to the front page')
   const form = (body: Record<string, string>, origin = url) =>
     fetch(`${url}/inbox`, { method: 'POST', redirect: 'manual', headers: { cookie, origin, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body) })

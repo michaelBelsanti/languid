@@ -78,11 +78,11 @@ Tabs are Comfortaa labels over a hairline rail; the chosen tab gets a 2px ink un
 
 Everything is sorted by whom it's about: you, your agent, or Languid (Cameron, 2026-11-24, "layout A").
 
-- **Sidebar**, top to bottom (Cameron, 2026-11-25, "agent on top"): the agent card right under the mark, then everything that's this agent's: Home (counts what needs a decision), Routines (counts the ones on), New thread, a faint Threads label and the threads. At the foot, what covers every agent: Notifications (counts unread messages from Languid), Send feedback, Settings, then the avatar row with handle and credit. With no agent, the card is New agent.
+- **Sidebar**, top to bottom (Cameron, 2026-11-25, "agent on top"; trimmed 2026-12-03, "a very small set of things you can do on any screen"): the agent card right under the mark, then Home, Inbox (counts what needs a decision), New thread, and the Threads label, a link to the agent's full thread list (`/agents/<handle>/threads`) with a magnifier at its right that opens the switcher (⌘K), over the threads. Routines is a tab of the agent's page, not a row. At the foot only the avatar row (handle, credit, What's new's dot); Notifications gets a row there only while something is unread. With no agent, the card is New agent.
 - **The agent card** is a quiet bordered card (the agent's state glyph, name in Comfortaa, switch button) with two targets: the name opens the agent's page, and a small switch button opens a menu of only agents, then New agent. No other options go in that menu.
 - **An agent's page** has one heading: the agent's name in Comfortaa with the handle under it, then the tab rail (Memory, Routines, Activity, Standards, Records, Settings). Deeper pages keep the rail and add a small trail and a smaller title. No footer link rows.
 - **Settings** (`/settings`) is one page for the account, with a sub-nav in groups: Account, Connections, Money, Languid. Existing addresses (`/usage`, `/billing`, `/computers`, …) render inside it. On a Settings page the sidebar is the Settings nav itself (Cameron, 2026-11-27, "in settings I should not be seeing the thread view"): Back to app at the top, the groups, and who's signed in at the foot, with no agent card, threads or app rows. On a phone the same groups also sit over the page as a sideways pill rail, and the menu opens the Settings sidebar.
-- **The avatar menu** holds only who's signed in: switch account, add an account, sign out.
+- **The avatar menu** holds what covers every agent, then who's signed in: Settings (with What's new's dot), Notifications, Send feedback, Docs and Source, then switch account, add an account, sign out (2026-12-03).
 - The top bar names the page and nothing else.
 
 ## Page patterns

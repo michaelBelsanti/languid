@@ -14,6 +14,9 @@ const SINCE = '2026-11-27T00:00:00Z'
 const FUNNEL_DAYS = 400
 const via = { type: 'enum' as const, values: ['web', 'cli'] }
 
+/** The sidebar's controls, by their data-nav name (src/web.ts appNav, agentNest, accountMenu). */
+export const NAV_ITEMS = ['agent', 'switch-agent', 'home', 'inbox', 'group', 'new-thread', 'threads', 'search', 'thread', 'notifications', 'account', 'settings', 'feedback', 'docs', 'source'] as const
+
 const essential = (name: string, description: string, extra: Partial<EventType> = {}): EventType => ({
   name, description, class: 'essential', subject: 'did', props: {}, retentionDays: FUNNEL_DAYS, since: SINCE, ...extra,
 })
@@ -42,6 +45,16 @@ export const LANGUID_EVENTS: EventType[] = [
     retentionDays: 90,
     fold: true,
     since: SINCE,
+  },
+  {
+    name: 'nav.clicked',
+    description: 'Used a control in the web app\'s sidebar. Only which control and the kind of page it was on are saved, with no agent names, threads or anything typed.',
+    class: 'usage',
+    subject: 'pseudonym',
+    props: { item: { type: 'enum', values: [...NAV_ITEMS] }, from: { type: 'route' } },
+    retentionDays: 90,
+    fold: true,
+    since: '2026-12-03T00:00:00Z',
   },
 ]
 

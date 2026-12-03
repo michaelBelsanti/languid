@@ -270,7 +270,7 @@ test('a Memory reviews a settled conversation, parks on the owner, and goes on o
   assert.ok(inbox.includes(`/agents/${a.agent.handle}/routines/${machine.rkey}">Memory</a>`), 'linked to its Machine')
   assert.ok(inbox.includes(`/agents/${a.agent.handle}?thread=${w.value.thread}`), 'and to the run')
   // Once: the live run and its record are the same question.
-  assert.match(inbox, /href="\/inbox" aria-current="page">[^]*?<span class="state count" title="1 waiting on you">/, "the sidebar's Inbox row counts it once")
+  assert.match(inbox, /href="\/inbox"[^>]*aria-current="page">[^]*?<span class="state count" title="1 waiting on you">/, "the sidebar's Inbox row counts it once")
   assert.equal((await client.listWakeups()).pending.length, 1)
   // Swept again while waiting: nothing new happens.
   await svc.tickWakeups()

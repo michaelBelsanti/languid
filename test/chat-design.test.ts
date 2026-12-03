@@ -116,11 +116,11 @@ test('threads are listed in a panel on the left, newest first, with how long ago
   assert.match(html, new RegExp(`<aside class="app-nav thread-panel" aria-label="Languid"><a class="mark" href="/"><svg class="logo"[^>]*>.*?</svg><b>Languid</b></a>${APP_NAV}</aside>`))
   const panel = html.slice(html.indexOf(NAV_NEST[0]), html.indexOf(NAV_NEST[1]))
   assert.ok(panel, 'the page has its part of the sidebar')
-  assert.match(panel, /<a class="item new" href="\/agents\/scout\?new">/)
+  assert.match(panel, /<a class="item new" href="\/agents\/scout\?new" data-nav="new-thread">/)
   const agents = [{ name: 'scout', handle: 'scout.test' }, { name: 'other', handle: 'other.test', state: 'waiting' as const }]
   const nav = appNav({ handle: 'me.test', agents, path: '/agents/scout', nest: 'NEST' })
   // One agent at a time: its name opens its page (Memory first), and the small button beside it switches agents: only agents, then New agent.
-  assert.match(nav, /<div class="agent-row agent-card"><svg class="shell idle"[^]*?<\/svg><a class="agent-name idle" href="\/agents\/scout\/memory" title="scout.test"><span class="name">scout<\/span><\/a><details class="switch" id="agent-switch"><summary title="Switch agent" aria-label="Switch agent"><svg/)
+  assert.match(nav, /<div class="agent-row agent-card"><svg class="shell idle"[^]*?<\/svg><a class="agent-name idle" href="\/agents\/scout\/memory" data-nav="agent" title="scout.test"><span class="name">scout<\/span><\/a><details class="switch" id="agent-switch"><summary title="Switch agent" aria-label="Switch agent" data-nav="switch-agent"><svg/)
   assert.match(nav, /<a class="acct agent idle" href="\/agents\/scout" title="scout.test" aria-current="true">[^]*?<path d="m5.5 12.5/)
   assert.match(nav, /<a class="acct agent waiting" href="\/agents\/other" title="other.test"><span class="name">other<\/span><span class="state">Needs you<\/span><\/a>/)
   assert.doesNotMatch(nav, /class="pages"|class="act sub"/)
@@ -129,15 +129,15 @@ test('threads are listed in a panel on the left, newest first, with how long ago
   // Elsewhere, the remembered agent shows, with no thread marked; a page of another agent shows that one.
   const home = appNav({ handle: 'me.test', agents, path: '/', agent: 'other' })
   assert.match(home, /<a class="agent-name waiting" href="\/agents\/other\/memory"[^>]*><span class="name">other<\/span><span class="state">Needs you<\/span>/)
-  assert.match(home, /<a class="item new" href="\/agents\/other\?new">/)
+  assert.match(home, /<a class="item new" href="\/agents\/other\?new" data-nav="new-thread">/)
   assert.match(appNav({ handle: 'me.test', agents, path: '/agents/scout/memory', agent: 'other' }), /<a class="agent-name idle" href="\/agents\/scout\/memory"[^>]*aria-current="page"/)
   // With no agent, the card is New agent.
-  assert.match(appNav({ handle: 'me.test', agents: [], path: '/' }), /<a class="agent-card new" href="\/agents\/new"><svg[^]*?<span class="name">New agent<\/span><\/a><a class="item" href="\/"/)
-  assert.match(panel, /<li class="on"><a href="\/agents\/scout\?thread=b" aria-current="page"[^>]*><span class="t">Second &#60;one&#62;<\/span><time[^>]*>5m<\/time>/)
+  assert.match(appNav({ handle: 'me.test', agents: [], path: '/' }), /<a class="agent-card new" href="\/agents\/new"><svg[^]*?<span class="name">New agent<\/span><\/a><a class="item" href="\/" data-nav="home"/)
+  assert.match(panel, /<li class="on"><a href="\/agents\/scout\?thread=b" data-nav="thread" aria-current="page"[^>]*><span class="t">Second &#60;one&#62;<\/span><time[^>]*>5m<\/time>/)
   assert.match(panel, /<li><a href="\/agents\/scout\?thread=a"[^>]*><span class="t">Named by hand<\/span><time[^>]*>3h<\/time><\/a><button type="button" class="rename" data-thread="a"/)
   assert.ok(panel.indexOf('thread=b') < panel.indexOf('thread=a'))
   // A new thread marks the panel's New link as the page you're on.
-  assert.match(styled(chatPage(view).body), /<a class="item new on" href="\/agents\/scout\?new" aria-current="page">/)
+  assert.match(styled(chatPage(view).body), /<a class="item new on" href="\/agents\/scout\?new" data-nav="new-thread" aria-current="page">/)
 })
 
 test('ago reads like a list, not a clock', () => {
@@ -252,7 +252,7 @@ test('the sidebar is flat and keeps still: one row shape, no Agent heading, the 
   // Up to 100 threads in one list, no "N more" toggle, and a count of the rest.
   assert.doesNotMatch(panel, /more-threads|<details/)
   assert.equal((panel.match(/<li( class="on")?><a href=/g) ?? []).length, 100)
-  assert.match(panel, /<li class="more"><a href="\/agents\/scout\?find" data-find>Search 20 older threads<\/a><\/li><\/ul>$/)
+  assert.match(panel, /<li class="more"><a href="\/agents\/scout\/threads" data-nav="threads">20 older threads<\/a><\/li><\/ul>$/)
   // The thread list takes the height that's left and scrolls on its own; nothing nests.
   assert.match(html, /\.app-nav>\.nest\{display:contents\}/)
   assert.match(html, /\.app-nav \.nest>\.threads\{flex:1 1 0;min-height:0;overflow-y:auto/)
@@ -260,38 +260,39 @@ test('the sidebar is flat and keeps still: one row shape, no Agent heading, the 
   assert.match(html, /\.app-nav \.nest \.threads time\{flex:none;margin-left:auto;font-size:var\(--t-xs\);color:var\(--faint\);font-variant-numeric:tabular-nums\}/)
   // On one of the agent's six pages, the agent's name is the row marked, with no extra label.
   const agents = [{ name: 'scout', handle: 'scout.test' }]
-  for (const tab of ['memory', 'activity', 'standards', 'records', 'settings']) {
+  for (const tab of ['memory', 'routines', 'activity', 'standards', 'records', 'settings']) {
     const nav = appNav({ handle: 'me.test', agents, path: `/agents/scout/${tab}` })
-    assert.match(nav, /<a class="agent-name idle" href="\/agents\/scout\/memory" title="scout.test" aria-current="page"><span class="name">scout<\/span><\/a>/)
+    assert.match(nav, /<a class="agent-name idle" href="\/agents\/scout\/memory" data-nav="agent" title="scout.test" aria-current="page"><span class="name">scout<\/span><\/a>/)
   }
   assert.doesNotMatch(appNav({ handle: 'me.test', agents, path: '/agents/scout' }), /agent-name[^>]*aria-current/)
 })
 
-test('the sidebar is the agent card, Home, Machines, New thread and threads, with Notifications, feedback, Settings and who is signed in at the foot', () => {
+test('the sidebar is the agent card, Home, Inbox, New thread and Threads, with only who is signed in at the foot', () => {
   const agents = [{ name: 'scout', handle: 'scout.test' }]
   const nest = agentNest('scout', [{ rkey: 't1', name: 'One', updatedAt: new Date().toISOString() }], null)
-  const nav = appNav({ handle: 'me.test', agents, path: '/agents/scout', creditUsd: 4.5, admin: true, news: true, nest, inbox: 2, notices: 3, machines: 2 })
-  // The agent card first, then the agent's own rows: Home (decisions counted), Machines (on counted), New thread, Threads.
+  const nav = appNav({ handle: 'me.test', agents, path: '/agents/scout', creditUsd: 4.5, admin: true, news: true, nest, inbox: 2, notices: 3 })
+  // The agent card first, then Home, Inbox (decisions counted), New thread, and Threads (a link to the list, search at its right).
   assert.ok(nav.indexOf('class="agent-row agent-card"') < nav.indexOf('href="/"'))
-  assert.match(nav, /<\/details><\/div><a class="item" href="\/"><svg[^]*?Home<\/a><a class="item" href="\/inbox"><svg[^]*?Inbox<span class="state count" title="2 waiting on you">[^]*?2<\/span><\/a><a class="item" href="\/agents\/scout\/routines"><svg[^]*?Routines<span class="n" title="2 on">2<\/span><\/a><div class="nest" id="nav-nest"><a class="item new" href="\/agents\/scout\?new">[^<]*<svg[^]*?New thread<\/a><a class="item find" href="\/agents\/scout\?find" data-find data-base="\/agents\/scout" aria-haspopup="dialog"><svg[^]*?Search threads<kbd>⌘K<\/kbd><\/a><\/div><h2>Threads<\/h2><div class="nest"><ul class="threads">/)
-  // Machines is marked on every Machines page; the agent's name isn't, there.
-  for (const path of ['/agents/scout/routines', '/agents/scout/routines/abc']) {
-    const m = appNav({ handle: 'me.test', agents, path })
-    assert.match(m, /<a class="item" href="\/agents\/scout\/routines" aria-current="page">/)
-    assert.doesNotMatch(m, /agent-name[^>]*aria-current/)
-  }
+  assert.match(nav, /<\/details><\/div><a class="item" href="\/" data-nav="home"><svg[^]*?Home<\/a><a class="item" href="\/inbox" data-nav="inbox"><svg[^]*?Inbox<span class="state count" title="2 waiting on you">[^]*?2<\/span><\/a><div class="nest" id="nav-nest"><a class="item new" href="\/agents\/scout\?new" data-nav="new-thread"><svg[^]*?New thread<\/a><\/div><div class="nest"><div class="nav-h"><a href="\/agents\/scout\/threads" data-nav="threads">Threads<\/a><a class="find" href="\/agents\/scout\?find" data-find data-base="\/agents\/scout" data-nav="search" aria-haspopup="dialog" aria-label="Search threads" title="Search threads \(⌘K\)"><svg[^]*?<\/a><\/div><ul class="threads">/)
+  // Routines is a tab of the agent's page, not a row.
+  assert.doesNotMatch(nav, /class="item" href="\/agents\/scout\/routines"/)
+  // The full list marks its Threads label.
+  assert.match(agentNest('scout', [], 'all'), /<a href="\/agents\/scout\/threads" data-nav="threads" aria-current="page">Threads<\/a>/)
   // The Inbox has its own row, right under Home, marked on /inbox (Home isn't).
   const onInbox = appNav({ handle: 'me.test', agents, path: '/inbox' })
-  assert.match(onInbox, /<a class="item" href="\/inbox" aria-current="page">/)
-  assert.doesNotMatch(onInbox, /<a class="item" href="\/" aria-current/)
+  assert.match(onInbox, /<a class="item" href="\/inbox" data-nav="inbox" aria-current="page">/)
+  assert.doesNotMatch(onInbox, /<a class="item" href="\/" data-nav="home" aria-current/)
   const foot = nav.slice(nav.indexOf('<div class="nav-foot">'))
   assert.ok(nav.indexOf('class="nav-foot"') > nav.indexOf('<ul class="threads">'))
-  // Notifications (unread counted), Send feedback from this page, Settings with What's new's dot, then the avatar row with the credit, whose menu is only accounts and Sign out.
-  assert.match(foot, /^<div class="nav-foot"><a class="item" href="\/notifications"><svg[^]*?Notifications<span class="n" title="3 unread">3<\/span><\/a><a class="item" href="\/feedback\?from=%2Fagents%2Fscout" data-feedback aria-haspopup="dialog" aria-expanded="false"><svg[^]*?Send feedback<\/a><a class="item" href="\/settings"><svg[^]*?Settings<span class="dot"[^>]*><\/span><\/a><div class="docs-row"><a class="item" href="\/docs" target="_blank" rel="noopener"><svg[^]*?Docs<\/a><a class="src" href="https:\/\/tangled\.org\/cameron\.stream\/languid" target="_blank" rel="noopener">Source<\/a><\/div><details class="who"><summary title="me\.test"><span class="avatar"[^>]*>M<\/span><span class="handle">me\.test<\/span><span class="bal" title="Credit">\$4\.50<\/span>/)
+  // Notifications only while something is unread, then the avatar row with What's new's dot and the credit. Its menu: Settings
+  // (with the dot), Notifications, Send feedback from this page, Docs and Source, then accounts and Sign out.
+  assert.match(foot, /^<div class="nav-foot"><a class="item" href="\/notifications" data-nav="notifications"><svg[^]*?Notifications<span class="n" title="3 unread">3<\/span><\/a><details class="who"><summary title="me\.test" data-nav="account"><span class="avatar"[^>]*>M<\/span><span class="dot"[^>]*><\/span><span class="handle">me\.test<\/span><span class="bal" title="Credit">\$4\.50<\/span>/)
+  assert.match(foot, /<div class="menu"><a class="act" href="\/settings" data-nav="settings"><svg[^]*?Settings<span class="dot"[^>]*><\/span><\/a><a class="act" href="\/notifications" data-nav="notifications"><svg[^]*?Notifications<\/a><a class="act" href="\/feedback\?from=%2Fagents%2Fscout" data-nav="feedback" data-feedback aria-haspopup="dialog" aria-expanded="false"><svg[^]*?Send feedback<\/a><a class="act" href="\/docs" data-nav="docs" target="_blank" rel="noopener"><svg[^]*?Docs<\/a><a class="act" href="https:\/\/tangled\.org\/cameron\.stream\/languid" data-nav="source" target="_blank" rel="noopener"><svg[^]*?Source<\/a><hr>/)
+  assert.doesNotMatch(appNav({ handle: 'me.test', agents, path: '/' }), /class="item" href="\/notifications"/)
   assert.doesNotMatch(foot, /href="\/usage"|href="\/billing"|href="\/profile"|href="\/admin"|class="manage"/)
   assert.match(foot, /Add another account[^]*?Sign out/)
   for (const path of ['/settings/models', '/profile', '/usage', '/billing', '/computers', '/discord/123', '/whats-new', '/settings/apps']) {
-    assert.match(appNav({ handle: 'me.test', agents, path }), /<a class="item" href="\/settings" aria-current="page">/, path)
+    assert.match(appNav({ handle: 'me.test', agents, path }), /<a class="act" href="\/settings" data-nav="settings" aria-current="page">/, path)
   }
   // Out of credit: a quiet Add credit to Billing, no alarm.
   const broke = appNav({ handle: 'me.test', agents, path: '/', creditUsd: 0 })
@@ -363,4 +364,21 @@ test('the composer is an outlined field with nothing behind it, and a folded cal
   assert.doesNotMatch(html, /breathe|@keyframes fresh/)
   assert.match(html, /\.app-nav \.who \.menu\{[^}]*border-radius:var\(--r-panel\)/)
   assert.match(html, /details\.tool \.io\{[^}]*border-radius:var\(--r-block\)/)
+})
+
+test('the Threads page lists every thread with search, Active or Archived, and marks the sidebar label', async () => {
+  const { threadsPage } = await import('../src/threads-page.ts')
+  const now = Date.parse('2026-12-03T12:00:00Z')
+  const threads = [
+    { rkey: 'a', name: 'Backup spot-check', updatedAt: '2026-12-03T11:45:00Z' },
+    { rkey: 'b', name: 'Greeting the void', updatedAt: '2026-12-03T11:40:00Z', archived: true, excerpt: 'say hello to the void' },
+  ]
+  const body = threadsPage({ agent: 'scout', threads, side: threads.slice(0, 1), q: 'void', archived: false, now }).body
+  assert.match(body, /<h1 class="dup">Threads<\/h1>/)
+  assert.match(body, /<input type="search" name="q" value="void" placeholder="Search threads"/)
+  assert.match(body, /<a class="k-row" href="\/agents\/scout\?thread=a"><span class="k-main"><span class="k-title">Backup spot-check<\/span><\/span><time class="k-meta"[^>]*>15m<\/time><\/a>/)
+  assert.match(body, /<span class="k-title">Greeting the <b>void<\/b><\/span><span class="k-sub">say hello to the <b>void<\/b><\/span><\/span><span class="k-tag">Archived<\/span>/)
+  assert.match(body, /<a href="\/agents\/scout\/threads\?q=void" aria-current="true">Active<\/a><a href="\/agents\/scout\/threads\?q=void&#38;show=archived">Archived<\/a>/)
+  assert.match(body, /data-nav="threads" aria-current="page">Threads<\/a>/)
+  assert.match(threadsPage({ agent: 'scout', threads: [], side: [], q: '', archived: true, now }).body, /<p class="k-empty th-list">No archived threads\.<\/p>/)
 })
