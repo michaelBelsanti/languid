@@ -139,8 +139,13 @@ test('requestScopes and Bluesky notifications are methods agents see, and the po
   assert.equal(asked.intention, 'ask for more access on cameron.stream')
   assert.deepEqual(asked.args.summary, ['Call any method on Bluesky chat'])
   assert.deepEqual(asked.args.requests, [{ kind: 'oauth-scope', scope: 'rpc:*?aud=did:web:api.bsky.chat%23bsky_chat' }])
-  // A hosted agent (its own password) has nothing to ask for.
-  await assert.rejects(async () => request.approval!({ requests: [], reason: 'x' }, { entry: { agent: { handle: 'a.example' } } } as never), /own password/)
+  // A hosted agent (its own password) has no OAuth access to ask for; joining a Space it may ask for.
+  const hosted = (requests: unknown[]) => ({ entry: { agent: { handle: 'a.example' } }, scopeHost: { check: async () => ({ requests, reason: 'x' }) } }) as never
+  await assert.rejects(async () => request.approval!({}, hosted([{ kind: 'oauth-scope', scope: 'repo:a.b.c' }])), /own password/)
+  const space = 'at:space/did:plc:abc/app.example.chat/club'
+  const join = (await request.approval!({}, hosted([{ kind: 'space', space, access: 'write' }]))) as { intention: string; args: { summary: string[] } }
+  assert.equal(join.intention, 'ask to read and write in the Space club (app.example.chat)')
+  assert.deepEqual(join.args.summary, ['Read and write in club (app.example.chat)'])
 })
 
 test('a scope change is checked so no sign-in is turned away, and reads in words on every surface', async () => {
@@ -152,7 +157,7 @@ test('a scope change is checked so no sign-in is turned away, and reads in words
   await assert.rejects(check([{ kind: 'oauth-scope', scope: 'rpc:*?aud=*' }]), /isn't an OAuth scope/)
   await assert.rejects(check([{ kind: 'oauth-scope', scope: 'include:app.bsky.authFullApp?aud=did:web:api.bsky.app%23bsky_appview' }]), /one by one/)
   await assert.rejects(check([{ kind: 'oauth-scope', scope: 'space:com.example.space' }]), /no published lexicon/)
-  await assert.rejects(check([{ kind: 'space-access', space: 'at://x' }]), /isn't one Languid can ask for yet/)
+  await assert.rejects(check([{ kind: 'space-access', space: 'at://x' }]), /isn't one Languid can ask for/)
   await assert.rejects(check([{ kind: 'oauth-scope', scope: 'repo:a.b.c' }], ''), /reason is required/)
   await assert.rejects(check([{ kind: 'oauth-scope', scope: 'atproto' }]), /has that already/)
   // A ScopeMissingError's scope, # and all, comes back normalized.
@@ -167,7 +172,7 @@ test('a scope change is checked so no sign-in is turned away, and reads in words
   assert.equal(describeScope('space:com.example.space?action=read'), 'Read com.example.space spaces')
 
   const args = JSON.stringify({ ...ok, reason: 'See what you liked' })
-  assert.deepEqual(scopeChangeView(args), { lines: ['Call app.bsky.feed.getActorLikes on Bluesky'], scopes: ['rpc:app.bsky.feed.getActorLikes?aud=did:web:api.bsky.app%23bsky_appview'], reason: 'See what you liked' })
+  assert.deepEqual(scopeChangeView(args), { lines: ['Call app.bsky.feed.getActorLikes on Bluesky'], scopes: ['rpc:app.bsky.feed.getActorLikes?aud=did:web:api.bsky.app%23bsky_appview'], reason: 'See what you liked', spaces: false })
   const pi = formatStreamToolApprovalPrompt({ agent: 'cameron.stream', tool: 'ai.languid.auth.requestScopes', args })
   assert.match(pi, /^cameron\.stream would like more access\n/)
   assert.match(pi, /- Call app\.bsky\.feed\.getActorLikes on Bluesky/)

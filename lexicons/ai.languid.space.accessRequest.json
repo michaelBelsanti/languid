@@ -1,0 +1,43 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.space.accessRequest",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "any",
+      "description": "An agent asks to join a Space, in the agent's private space. The record key is random: the page where the Space's owner decides is found by it. The answer is an ai.languid.space.accessDecision under the same key.",
+      "record": {
+        "type": "object",
+        "required": ["space", "access", "reason", "requester", "createdAt"],
+        "properties": {
+          "space": {
+            "type": "string",
+            "description": "The Space to join (at:space/<authority>/<type>/<skey>).",
+            "maxLength": 2048
+          },
+          "access": {
+            "type": "string",
+            "knownValues": ["read", "write"],
+            "description": "read: a member who reads. write: a member who reads and writes."
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 2000,
+            "maxGraphemes": 500,
+            "description": "Why, in the agent's words, for whoever decides."
+          },
+          "requester": {
+            "type": "string",
+            "format": "did",
+            "description": "The agent asking."
+          },
+          "thread": {
+            "type": "string",
+            "description": "The agent's thread that asked (record key): the answer wakes it."
+          },
+          "createdAt": { "type": "string", "format": "datetime" }
+        }
+      }
+    }
+  }
+}

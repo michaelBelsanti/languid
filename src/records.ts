@@ -61,6 +61,9 @@ export const NSID = {
   mcpServers: 'ai.languid.mcp.servers',
   /** The owner's settings for one group the agent is in (src/groups-service.ts), rkey: the group's DID. */
   groupSettings: 'ai.languid.group.settings',
+  /** The agent asked to join a Space (src/space-access.ts), and the answer, under the same unguessable rkey. */
+  spaceAccessRequest: 'ai.languid.space.accessRequest',
+  spaceAccessDecision: 'ai.languid.space.accessDecision',
 } as const
 
 /**

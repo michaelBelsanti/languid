@@ -26,6 +26,7 @@ import { verifiedHandle } from './atproto/identity.ts'
 import { NSID } from './records.ts'
 import { BSKY_APPVIEW_SCOPE, EXTRA_SCOPES } from './scopes.ts'
 export { BSKY_APPVIEW_SCOPE, BSKY_CHAT_SCOPE, EXTRA_SCOPES, extraScope, grantedExtras } from './scopes.ts'
+import { SPACE_MEMBERS_SCOPE } from './space-access.ts'
 import { timedPds } from './request-timing.ts'
 import { spaceArgsInForm } from './space-uri.ts'
 import { esc, noSpacesPage, notInvitedPage, sentence, simplePage, terminalConfirmPage, terminalDonePage, terminalHandlePage, type Page } from './web.ts'
@@ -72,7 +73,7 @@ export const TELEMETRY_SPACE_SCOPE = `space:${NSID.spaceTelemetry}?skey=self&act
 export const SELF_AGENT_SCOPE = [OAUTH_SCOPE, SELF_AGENT_SPACE_SCOPE, TELEMETRY_SPACE_SCOPE, 'blob:*/*', 'repo:*', BSKY_APPVIEW_SCOPE].join(' ')
 
 /** Everything any sign-in may ask for, for the client metadata: a host turns away a request for more than the client declares. */
-export const CLIENT_SCOPE = [SELF_AGENT_SCOPE, ...EXTRA_SCOPES.map((e) => e.scope).filter((x) => !SELF_AGENT_SCOPE.split(' ').includes(x))].join(' ')
+export const CLIENT_SCOPE = [SELF_AGENT_SCOPE, ...EXTRA_SCOPES.map((e) => e.scope).filter((x) => !SELF_AGENT_SCOPE.split(' ').includes(x)), SPACE_MEMBERS_SCOPE].join(' ')
 
 /** Whether a grant covers the agent's own error reports space (sign-ins before 2026-12-02 don't: Languid's ops account keeps theirs). */
 export const grantsTelemetry = (scope: string) => scope.split(' ').some((s) => s === `space:${NSID.spaceTelemetry}` || s.startsWith(`space:${NSID.spaceTelemetry}?`))
@@ -160,6 +161,15 @@ export class LoginError extends Error {
     this.status = status
     if (code) this.code = code
   }
+}
+
+/** A Space owner's answer to an agent's request to join (src/space-access.ts), carried through their sign-in. */
+export interface SpaceGrant {
+  /** The agent that asked. */
+  agent: string
+  /** The request's record key. */
+  rkey: string
+  decision: 'approve' | 'deny'
 }
 
 /** What a sign-in form shows for a handle that names no account. */
@@ -477,8 +487,13 @@ interface Login {
   reason?: string
   /** Web sign-in: the page on this service to land on afterwards, such as an app's approval page. */
   next?: string
-  /** Web sign-in to run the account itself as an agent: asks for SELF_AGENT_SCOPE, then `selfAgent` makes the agent. */
-  intent?: 'self-agent' | 'link-agent'
+  /**
+   * Web sign-in to run the account itself as an agent: asks for SELF_AGENT_SCOPE, then `selfAgent` makes the agent.
+   * `space-grant`: the owner of a Space answers an agent's request to join it (`grant`), with SPACE_MEMBERS_SCOPE added.
+   */
+  intent?: 'self-agent' | 'link-agent' | 'space-grant'
+  /** A space-grant sign-in: which request, and the answer given before signing in. */
+  grant?: SpaceGrant
   /** A link-agent sign-in: the signed-in owner whose agent the account becomes. */
   owner?: string
   /** A self- or link-agent sign-in from the welcome page: the first message to send the new agent. */
@@ -558,6 +573,8 @@ export class Logins {
   private homePds?: string
   private selfAgent?: (who: { did: string; handle: string; pds?: string }, setup?: AgentSetup) => Promise<string>
   private linkAgent?: (who: { did: string; handle: string; pds?: string }, owner: string, setup?: AgentSetup) => Promise<string>
+  private kept: (did: string) => boolean
+  private spaceGrant?: (who: { did: string; handle: string; scope?: string }, grant: SpaceGrant) => Promise<Page>
   private mint: (did: string, handle: string, kind: 'cli' | 'web') => { token: string; expiresAt: string }
   private keep?: (cookieHeader: string | undefined, did: string) => string[]
   private file?: string
@@ -587,6 +604,13 @@ export class Logins {
     selfAgent?: (who: { did: string; handle: string; pds?: string }, setup?: AgentSetup) => Promise<string>
     /** Run an account the owner already has as their agent (a link-agent sign-in): make it, and say where to go. The owner stays signed in. */
     linkAgent?: (who: { did: string; handle: string; pds?: string }, owner: string, setup?: AgentSetup) => Promise<string>
+    /**
+     * A Space's owner signed in to answer an agent's request to join it: act on it, and the page to show. Unless `kept`,
+     * the account's sign-in is dropped once the answer is in.
+     */
+    spaceGrant?: (who: { did: string; handle: string; scope?: string }, grant: SpaceGrant) => Promise<Page>
+    /** Accounts whose sign-in Languid works through (owners, accounts run as agents); `allowed` without it. */
+    kept?: (did: string) => boolean
     mint: (did: string, handle: string, kind: 'cli' | 'web') => { token: string; expiresAt: string }
     /** On a web sign-in, the cookies that keep the browser's other accounts signed in beside the new one. */
     keep?: (cookieHeader: string | undefined, did: string) => string[]
@@ -606,6 +630,8 @@ export class Logins {
     if (opts.homePds) this.homePds = new URL(opts.homePds).origin
     this.selfAgent = opts.selfAgent
     this.linkAgent = opts.linkAgent
+    this.spaceGrant = opts.spaceGrant
+    this.kept = opts.kept ?? opts.allowed
     this.mint = opts.mint
     this.keep = opts.keep
     this.file = opts.file
@@ -725,8 +751,9 @@ export class Logins {
    * A browser starts a web login from the sign-in form on `/`: bind this browser to it and send it to
    * the PDS. The form must come from this service's own page.
    */
-  async startWeb(handle: unknown, originHeader: string | undefined, next?: unknown, intent?: Login['intent'], owner?: string, setup?: AgentSetup): Promise<Page> {
+  async startWeb(handle: unknown, originHeader: string | undefined, next?: unknown, intent?: Login['intent'], owner?: string, setup?: AgentSetup, grant?: SpaceGrant): Promise<Page> {
     if (intent === 'link-agent' && !owner) throw new LoginError(400, 'sign in first')
+    if (intent === 'space-grant' && !grant) throw new LoginError(400, 'no request to answer')
     if (!this.sameOrigin(originHeader)) throw new LoginError(403, "this sign-in didn't come from this service's own page")
     const h = parseHandle(handle)
     if (!h.startsWith('did:') && !h.includes('.')) throw new LoginError(400, `Type your whole handle, including the part after the dot, like ${h}.bsky.social.`, 'not-found')
@@ -747,13 +774,13 @@ export class Logins {
         throw new LoginError(400, handleNotFound(h), 'not-found')
       }
       // With open sign-in, anyone may try: whether their PDS supports Spaces is known once they're back.
-      if (did && intent !== 'link-agent' && !this.allowed(did) && !this.admit) {
+      if (did && intent !== 'link-agent' && intent !== 'space-grant' && !this.allowed(did) && !this.admit) {
         this.emit({ type: 'failed', kind: 'web', handle: h, did, reason: `${did} is not invited to this Languid service` })
         throw new LoginError(403, `There's no Languid account for ${h} yet.`, 'not-invited')
       }
       resolved = did ?? undefined
     }
-    const l: Login = { id: rand(16), kind: 'web', secretHash: '', code: '', handle: h, createdAt: Date.now(), status: 'pending', browser: rand(), state: rand(), next: returnPath(next), ...(intent ? { intent } : {}), ...(intent === 'link-agent' ? { owner } : {}), ...(intent && setup?.prompt ? { setup: { prompt: setup.prompt.slice(0, 2000) } } : {}) }
+    const l: Login = { id: rand(16), kind: 'web', secretHash: '', code: '', handle: h, createdAt: Date.now(), status: 'pending', browser: rand(), state: rand(), next: returnPath(next), ...(intent ? { intent } : {}), ...(intent === 'link-agent' ? { owner } : {}), ...(intent === 'space-grant' ? { grant } : {}), ...(intent && setup?.prompt ? { setup: { prompt: setup.prompt.slice(0, 2000) } } : {}) }
     let to: URL
     try {
       to = await this.protocol.authorize(h, l.state!, await this.scopeFor(h, resolved, intent))
@@ -802,6 +829,13 @@ export class Logins {
    * handle is resolved, if it can be.
    */
   private async scopeFor(handle: string, did?: string, intent?: Login['intent']): Promise<string> {
+    if (intent === 'space-grant') {
+      // An owner here keeps what their sign-in grants (a narrower grant would replace it); anyone else grants only this.
+      if (!did && handle.startsWith('did:')) did = handle
+      if (!did && this.protocol.resolve) did = (await this.protocol.resolve(handle).catch(() => null)) ?? undefined
+      const base = did && this.kept(did) ? await this.scopeFor(handle, did) : 'atproto'
+      return `${base} ${SPACE_MEMBERS_SCOPE}`
+    }
     if (!did && handle.startsWith('did:')) did = handle
     if (intent === 'self-agent' || intent === 'link-agent') return this.withExtras(did)
     if (!this.agentScope) return OAUTH_SCOPE
@@ -949,6 +983,22 @@ export class Logins {
       this.pending.delete(l.id)
       this.save()
       return noSpacesPage({ handle: l.handle, did: result.did, ...(result.pds ? { pds: result.pds } : {}) }, { 'set-cookie': clearFlow })
+    }
+    // A Space's owner answering an agent's request to join it: nobody is signed in to Languid by it.
+    if (l.intent === 'space-grant' && l.kind === 'web') {
+      this.pending.delete(l.id)
+      this.save()
+      try {
+        if (!this.spaceGrant || !l.grant) throw new LoginError(400, "this service can't answer that request")
+        const page = await this.spaceGrant({ did: result.did, handle: l.handle, ...(result.scope !== undefined ? { scope: result.scope } : {}) }, l.grant)
+        return { ...page, headers: { ...page.headers, 'set-cookie': clearFlow } }
+      } catch (e: unknown) {
+        const page = Logins.errorPage(e instanceof LoginError ? e : new LoginError(400, `couldn't answer the request: ${e instanceof Error ? e.message : String(e)}`))
+        return { ...page, headers: { ...page.headers, 'set-cookie': clearFlow } }
+      } finally {
+        // An owner's sign-in is what their agents work through: it stays.
+        if (!this.kept(result.did)) await this.protocol.forget(result.did).catch(() => undefined)
+      }
     }
     // An account the owner already has, signed in to run as their agent: it never becomes an owner or gets a session,
     // and the owner who started it stays signed in in this browser.

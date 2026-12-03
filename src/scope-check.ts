@@ -7,6 +7,7 @@ import dns from 'node:dns/promises'
 import { normalizeAtprotoOauthScopeValue, SpacePermission } from '@atproto/oauth-scopes'
 import { guardedFetch, resolveRepo, xrpcUrl } from './atproto/identity.ts'
 import { requestsOf, type ScopeChange, type ScopeRequest } from './scope-change.ts'
+import { spaceRefOf } from './space-uri.ts'
 
 /** At most this many things in one request. */
 export const MAX_SCOPE_REQUESTS = 10
@@ -41,16 +42,27 @@ export async function checkScopeChange(input: unknown, published: (nsid: string)
   if (Array.isArray(a.requests)) {
     for (const r of a.requests) {
       const kind = (r as { kind?: unknown } | null)?.kind
-      if (kind !== 'oauth-scope') throw new Error(`requests: kind ${JSON.stringify(kind)} isn't one Languid can ask for yet (only "oauth-scope")`)
+      if (kind !== 'oauth-scope' && kind !== 'space') throw new Error(`requests: kind ${JSON.stringify(kind)} isn't one Languid can ask for (only "oauth-scope" or "space")`)
+      const x = r as { space?: unknown; access?: unknown }
+      if (kind === 'space' && !spaceRefOf(x.space)) throw new Error('a "space" request needs space: a Space URI, like at:space/did:plc:.../<type>/<key>')
+      if (kind === 'space' && x.access !== undefined && x.access !== 'read' && x.access !== 'write') throw new Error('a "space" request\'s access is "read" or "write"')
     }
   }
   const raw = requestsOf(a)
   if (!raw.length) throw new Error('requests must list what you need, like [{ kind: "oauth-scope", scope: "rpc:*?aud=did:web:api.bsky.chat#bsky_chat" }]')
   if (raw.length > MAX_SCOPE_REQUESTS) throw new Error(`at most ${MAX_SCOPE_REQUESTS} requests at once`)
   const reason = typeof a.reason === 'string' ? a.reason.replace(/\s+/g, ' ').trim().slice(0, 500) : ''
-  if (!reason) throw new Error('reason is required: a sentence for your owner on why you need it')
+  if (!reason) throw new Error('reason is required: a sentence for your owner (and a Space\'s owner) on why you need it')
   const requests: ScopeRequest[] = []
   for (const r of raw) {
+    if (r.kind === 'space') {
+      // The Space itself, in the current form, whatever URI inside it was given.
+      const space = spaceRefOf(r.space, 'new')!
+      const same = requests.find((x) => x.kind === 'space' && x.space === space)
+      if (same && same.kind === 'space') same.access = same.access === 'write' || r.access === 'write' ? 'write' : 'read'
+      else requests.push({ kind: 'space', space, access: r.access })
+      continue
+    }
     // A ScopeMissingError writes the audience's # as is; a scope string encodes it.
     const scope = normalizeAtprotoOauthScopeValue(r.scope.trim().replace(/(\baud=[^&#\s]*)#/g, '$1%23'))
     if (!scope) throw new Error(`${JSON.stringify(r.scope)} isn't an OAuth scope (see https://atproto.com/specs/permission)`)
@@ -61,7 +73,7 @@ export async function checkScopeChange(input: unknown, published: (nsid: string)
       const type = SpacePermission.fromString(scope as `space:${string}`)?.spaceType
       if (type && type !== '*' && !(await published(type))) throw new Error(`${type} has no published lexicon, so a host would turn the whole sign-in away; it can't be asked for`)
     }
-    if (!requests.some((x) => x.scope === scope)) requests.push({ kind: 'oauth-scope', scope })
+    if (!requests.some((x) => x.kind === 'oauth-scope' && x.scope === scope)) requests.push({ kind: 'oauth-scope', scope })
   }
   if (!requests.length) throw new Error('your sign-in has that already')
   const space = (a.context as { space?: unknown } | undefined)?.space

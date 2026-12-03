@@ -53,7 +53,7 @@ import { agentRefusal, FREE_HOSTED_AGENTS, hostedAgentsOf, sameHost } from './ag
 import { moveRules } from './approvals.ts'
 import { bashCommand, parseCommands, RULE_TOOLS, suggestCommand, type ComputerRules } from './permissions.ts'
 import { hashToken, RunnerHub } from './hub.ts'
-import { ACCOUNTS_COOKIE, atprotoProtocol, CLIENT_SCOPE, cookie, EXTRA_SCOPES, extraScope, grantedExtras, SELF_AGENT_SCOPE, grantsSelfAgent, grantsTelemetry, LoginError, Logins, oauthKeysFromEnv, oauthOrigin, SESSION_COOKIE, type AgentSetup, type OAuthProtocol, type Page } from './oauth.ts'
+import { ACCOUNTS_COOKIE, atprotoProtocol, CLIENT_SCOPE, cookie, EXTRA_SCOPES, extraScope, grantedExtras, SELF_AGENT_SCOPE, grantsSelfAgent, grantsTelemetry, LoginError, Logins, oauthKeysFromEnv, oauthOrigin, SESSION_COOKIE, type AgentSetup, type OAuthProtocol, type Page, type SpaceGrant } from './oauth.ts'
 import { computerPage, computersPage, type ComputerRow, type Invite } from './computers.ts'
 import { freeName, inviteId, inviteOpen, MAX_TTL_MINUTES, newJoinCode, parseLabels, parseTtl, parseUses, spendInvite, type InviteEntry, type JoinToken, type Labels } from './enroll.ts'
 import { agentSettingsPage, SETTINGS_LIMITS, tabOf } from './agent-settings.ts'
@@ -68,7 +68,7 @@ import { ACTIVITY_PAGE_SIZE, activityPage, matches, parseFilter } from './activi
 import { backlinksOf, collectionPage, navHref, recordPage, recordsIndexPage, refTarget, repoOf, repoPage, uriHref, type Listing, type Members, type RecordRow, type RepoRef, type Where } from './records-page.ts'
 import { SpaceRepo, type SpaceRecord } from './atproto/space.ts'
 import { DELETE_PUBLIC_PROFILES, deletePublicProfile, moveOwnerProfile, readOwnerProfile, writeOwnerConsent, writeOwnerProfile } from './owner-space.ts'
-import { atprotoSigningKey, guardedFetch, resolveRepo, xrpcUrl } from './atproto/identity.ts'
+import { atprotoSigningKey, guardedFetch, resolveRepo, verifiedHandle, xrpcUrl } from './atproto/identity.ts'
 import { parseServiceTarget, serviceLabel } from './atproto/service-proxy.ts'
 import { ServiceAuth, ServiceAuthError, didDocument as serviceDidDocument, looksLikeJwt, serviceDid } from './service-auth.ts'
 import { decide, DEFAULT_POLICY, isServiceRule, isWriteRule, isXrpcRule, parsePolicy, serviceRule, writeRule, xrpcRule, XRPC_CALL_METHOD } from './policy.ts'
@@ -105,7 +105,7 @@ import { NOTIFY_JS, SW_JS } from './notify-page.ts'
 import { SEARCH_ACTIONS } from './search-settings.ts'
 import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_SECONDS, transcribe, transcribeRefusal } from './transcribe.ts'
 import { publishedClientRelease } from './client-release.ts'
-import { ago, agentState, isOwnAccountAgent, aboutYouPage, setHandleExample, accountPage, FIRST_TASK_MAX, firstJobFromText, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, WELCOME_JS, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, isAgentHome, AGENT_COOKIE, agentBase, agentNest, setAgentHandles, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, modelMenuRest, DOCS_JS, esc, NAV_JS, FORMS_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, APP_ICON, appManifest, COLOR_SCHEME_HINT, suggestedAgentBase, type ChatCall, type ChatItem, installCommandWindows, appsPage, newAgentPage, SETTINGS_NAV, settingsNav, settingsSidebar, agentHead, type AgentTab, aboutFlowPage, aboutStateFrom, ABOUT_STEPS, type AboutState, type AboutStep } from './web.ts'
+import { ago, agentState, isOwnAccountAgent, aboutYouPage, setHandleExample, accountPage, FIRST_TASK_MAX, firstJobFromText, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, WELCOME_JS, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, isAgentHome, AGENT_COOKIE, agentBase, agentNest, setAgentHandles, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, modelMenuRest, DOCS_JS, esc, NAV_JS, FORMS_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, APP_ICON, appManifest, COLOR_SCHEME_HINT, suggestedAgentBase, type ChatCall, type ChatItem, installCommandWindows, appsPage, newAgentPage, SETTINGS_NAV, settingsNav, settingsSidebar, agentHead, type AgentTab, aboutFlowPage, aboutStateFrom, ABOUT_STEPS, type AboutState, type AboutStep, spaceRequestPage } from './web.ts'
 import { budgetLeft, budgetRefusal, BudgetError, managedPrice, onLanguidKeys, MAX_INVITE_USES, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, installDefaultModel, houseModels, findOwnerDid, findOwnerInvite, HANDLE_LABEL, inviteRef, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { chatAdmissionKey, chatProof, chatProofSecret, validChatProof } from './chat-proof.ts'
@@ -183,10 +183,11 @@ import { billingRoutes } from './routes/billing.ts'
 import { discordRoutes } from './routes/discord.ts'
 import { telegramRoutes } from './routes/telegram.ts'
 import { isSpaceUri, parseSpaceUri } from './space-uri.ts'
+import { accessWords, addMember, lacksManage, parseRequestPath, requestKey, requestPath, spaceWords, type AccessDecision, type AccessRequest, type SpaceAccessArgs, type SpaceAccessOutcome } from './space-access.ts'
 import { AgentTelemetry, clientReport, errorReport, feedbackRecord, languidVersion, replyRecord, scrub, setTelemetryRecipient, TELEMETRY_RECIPIENT, TelemetryError, type ErrorReport, type FeedbackItem, type Source } from './telemetry.ts'
 import { isAdmin } from './admins.ts'
 import type { AgentActivity } from './signups.ts'
-import { describeScope, REQUEST_SCOPES, type ScopeChange } from './scope-change.ts'
+import { describeRequest, describeScope, onlySpaces, REQUEST_SCOPES, requestText, type ScopeChange } from './scope-change.ts'
 import { checkScopeChange, lexiconPublished } from './scope-check.ts'
 
 /** pi's thinking levels, weakest first: what a reasoning level may be. */
@@ -1520,6 +1521,7 @@ export function createService(opts: ServeOptions) {
         } satisfies RecordWatch)
         // The agent's own Machines (ai.languid.machine.* in scripts): the owner's checks, once they approved.
         const machineOwner = () => reads.agent(agent)?.owner ?? entry.owner ?? reads.installOwner()
+        st.spaceAccess = { request: (args, origin) => requestSpaceAccess(st, args, origin) }
         st.machineHost = {
           list: async () => (await machinesOf(st)).map(({ runs: _r, last, ...m }) => ({ uri: m.uri, rkey: m.rkey, value: m.value, runsToday: m.runsToday, ...(last ? { lastRun: { thread: last.wakeup.value.thread, createdAt: last.wakeup.value.createdAt, status: last.status } } : {}) })),
           create: (input, origin) => createMachine(st, input, machineOwner(), 'agent', origin),
@@ -1695,8 +1697,8 @@ export function createService(opts: ServeOptions) {
    * record otherwise. Returns the request's URI. Throws on a change a sign-in couldn't ask for (scope-check.ts).
    */
   async function raiseScopeChange(h: Harness, input: unknown, o: { thread?: string; call?: { uri: string; cid: string } } = {}): Promise<string> {
-    if (!h.entry.self) throw invalid(`${h.entry.agent.handle} signs in with its own password and has every permission`)
     const change = await checkScopeChange(input, (nsid) => lexiconPublished(nsid, reads.view().pds))
+    if (!h.entry.self && !onlySpaces(change.requests)) throw invalid(`${h.entry.agent.handle} signs in with its own password and has every OAuth permission`)
     const config = h.configRecord()
     const call = o.call ?? (config ? { uri: config.uri, cid: config.cid } : undefined)
     if (!call) throw invalid('nothing to tie the request to')
@@ -1704,13 +1706,13 @@ export function createService(opts: ServeOptions) {
       thread: o.thread ?? '',
       call,
       tool: REQUEST_SCOPES,
-      arguments: JSON.stringify({ ...change, summary: change.requests.map((r) => describeScope(r.scope)) }),
-      intention: `ask for more access on ${h.entry.agent.handle}`,
+      arguments: JSON.stringify({ ...change, summary: change.requests.map(describeRequest) }),
+      intention: onlySpaces(change.requests) ? 'ask to join a Space' : `ask for more access on ${h.entry.agent.handle}`,
       scopeChange: change,
       expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
       createdAt: new Date().toISOString(),
     })
-    log(`${h.entry.name}: asked the owner for ${scopesIn(change).join(' ')} (${request.uri})`)
+    log(`${h.entry.name}: asked the owner for ${change.requests.map(requestText).join(' ')} (${request.uri})`)
     return request.uri
   }
 
@@ -2754,7 +2756,16 @@ export function createService(opts: ServeOptions) {
       const change = req.value.scopeChange
       return answering.during(requestUri, async (): Promise<{ rule?: undefined; scopeChange?: { link: string; readyAt?: string } }> => {
         await writeAnswer(h, req, { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved, by: o.by, via: o.via, createdAt: now() })
-        return approved ? { scopeChange: allowScopeChange(h.entry.name, change) } : {}
+        if (!approved) return {}
+        // Spaces: the request goes ahead now, and what came of it reaches the agent's thread (no call waits for a result).
+        for (const r of change.requests) {
+          if (r.kind !== 'space') continue
+          const thread = req.value.thread || undefined
+          void requestSpaceAccess(h, { space: r.space, access: r.access, reason: change.reason }, thread ? { thread } : {})
+            .then((out) => tellRequester(h, { thread }, out.link ? `${out.note} Link: ${out.link}` : out.note))
+            .catch((e: unknown) => log(`${h.entry.name}: asking to join ${r.space} failed: ${e instanceof Error ? e.message : String(e)}`))
+        }
+        return change.requests.some((r) => r.kind === 'oauth-scope') ? { scopeChange: allowScopeChange(h.entry.name, { ...change, requests: change.requests.filter((r) => r.kind === 'oauth-scope') }) } : {}
       })
     }
     if (req.value.fix) {
@@ -5700,6 +5711,12 @@ export function createService(opts: ServeOptions) {
       homePds: reads.view().pds,
       selfAgent: runSelfAgent,
       linkAgent: async (who, owner, setup) => makeLinkedAgent(who, owner, setup?.prompt),
+      spaceGrant: answerSpaceRequest,
+      // Owners, and accounts run as agents: a Space owner's sign-in that is one of these stays.
+      kept: (did) => {
+        const st = reads.view()
+        return did === installOwner(st) || !!st.owners?.[did] || Object.values(st.agents).some((a) => a.owner === did || (a.self && a.agent.did === did))
+      },
       mint: (did, handle, kind) => {
         const token = `lgs_${crypto.randomBytes(32).toString('base64url')}`
         const st = readState()
@@ -10548,6 +10565,169 @@ export function createService(opts: ServeOptions) {
     }
   }
 
+  // ---- Joining a Space (src/space-access.ts) ----
+
+  const agentByDid = (did: string) => Object.values(reads.view().agents).find((a) => a.agent.did === did)
+
+  /** A DID's handle for a page or a message: an agent's or owner's here, else its verified handle, else the DID. */
+  async function handleOfDid(did: string): Promise<string> {
+    const st = reads.view()
+    const known = agentByDid(did)?.agent.handle ?? st.owners?.[did]?.handle ?? (st.owner?.did === did ? st.owner.handle : undefined)
+    return known ?? (await verifiedHandle(did, st.pds).catch(() => undefined)) ?? did
+  }
+
+  /**
+   * Who adds members to a Space whose authority is `authority`, when `by` decided: an agent of `by`'s that is the
+   * authority (its own session), or `by` itself (their sign-in here, or the installation's password). Undefined when
+   * `by` isn't the Space's owner.
+   */
+  async function spaceAuthorityActor(authority: string, by: string): Promise<Actor | undefined> {
+    const agent = agentByDid(authority)
+    if (agent && agent.owner === by) return (await store(agent.name, null)).session
+    if (authority === by) return ownerActor(by)
+    return undefined
+  }
+
+  /**
+   * An agent asks to join a Space (ai.languid.auth.requestScopes, kind "space"), after its owner said yes. The request
+   * goes in its space; when the Space is the owner's (or one of their agents') and their sign-in can add members, the
+   * agent joins now. Otherwise the answer is its link: the Space's owner signs in there to approve or deny.
+   */
+  async function requestSpaceAccess(h: Harness, args: SpaceAccessArgs, origin: { thread?: string }): Promise<SpaceAccessOutcome> {
+    const me = h.entry.agent.did
+    const { space, access, reason } = args
+    const authority = parseSpaceUri(space)!.spaceDid
+    const words = spaceWords(space)
+    if (authority === me) return { status: 'already', space, access, note: `${words} is your own Space: you can read and write there already.` }
+    const rkey = requestKey()
+    const value: AccessRequest = { space, access, reason, requester: me, ...(origin.thread ? { thread: origin.thread } : {}), createdAt: new Date().toISOString() }
+    const { uri } = await withLock(h.entry.name, () => h.repo.put(NSID.spaceAccessRequest, rkey, { ...value }))
+    log(`${h.entry.name}: asks to ${accessWords(access)} in ${space}`)
+    const owner = h.entry.owner
+    const actor = await spaceAuthorityActor(authority, owner).catch(() => undefined)
+    if (actor) {
+      try {
+        const added = await addMember(actor, space, me, access)
+        await saveSpaceDecision(h, rkey, uri, { decision: 'approved', by: owner, access })
+        log(`${h.entry.name}: ${added === 'added' ? 'joined' : 'was already in'} ${space} (${access}), with its owner's yes`)
+        return { status: added, space, access, note: added === 'added' ? `Your owner approved: you're a member of ${words} and can ${accessWords(access)} there now.` : `You're a member of ${words} already, with at least that access.` }
+      } catch (e) {
+        if (!lacksManage(e)) throw e
+        log(`${h.entry.name}: its owner's sign-in can't add members to ${space}; the request waits at its link: ${e instanceof Error ? e.message : String(e)}`)
+      }
+    }
+    const link = `${serviceOrigin()}${requestPath(me, rkey)}`
+    const who = authority === owner ? 'your owner' : `the Space's owner (${await handleOfDid(authority)})`
+    return {
+      status: 'pending',
+      space,
+      access,
+      link,
+      note: `Waiting for ${who}. Give them this link: they sign in there to approve or deny. The answer comes to this thread as a message.`,
+    }
+  }
+
+  async function saveSpaceDecision(h: Harness, rkey: string, request: string, d: Omit<AccessDecision, 'request' | 'createdAt'>) {
+    const value: AccessDecision = { request, ...d, createdAt: new Date().toISOString() }
+    await withLock(h.entry.name, () => h.repo.put(NSID.spaceAccessDecision, rkey, { ...value }))
+  }
+
+  /** A request and its answer, from the asking agent's space; undefined when there's no such agent or request. */
+  async function spaceRequestOf(agentDid: string, rkey: string) {
+    const entry = agentByDid(agentDid)
+    if (!entry) return undefined
+    const h = await store(entry.name, null)
+    const req = await h.repo.get<AccessRequest>(NSID.spaceAccessRequest, rkey)
+    if (!req || !parseSpaceUri(req.value.space)) return undefined
+    const decision = await h.repo.get<AccessDecision>(NSID.spaceAccessDecision, rkey)
+    return { h, req, decision }
+  }
+
+  /** What the request page shows. */
+  async function spaceRequestView(h: Harness, req: SpaceRecord<AccessRequest>, rkey: string) {
+    const p = parseSpaceUri(req.value.space)!
+    return {
+      agent: h.entry.agent.handle,
+      space: { key: p.skey, type: p.spaceType, owner: await handleOfDid(p.spaceDid) },
+      access: req.value.access === 'write' ? ('write' as const) : ('read' as const),
+      reason: req.value.reason,
+      action: requestPath(h.entry.agent.did, rkey),
+      origin: serviceOrigin(),
+    }
+  }
+
+  /** The answer, in the thread that asked: a message from the service, and a run to take it in. */
+  async function tellRequester(h: Harness, req: { thread?: string }, text: string) {
+    const thread = req.thread && h.threads.some((t) => t.rkey === req.thread) ? req.thread : undefined
+    const from = { did: h.entry.agent.did, via: 'space-access' }
+    try {
+      await startRun({ did: h.entry.owner, via: 'token' }, { agent: h.entry.name, prompt: text, ...(thread ? { thread } : {}), via: 'agent', from }, 'deny')
+    } catch (e) {
+      if (thread) await withLock(h.entry.name, () => h.persistUser(thread, { role: 'user', content: text, timestamp: Date.now() }, from)).catch(() => undefined)
+      log(`${h.entry.name}: Space answer delivered${thread ? ` to ${thread}` : ''} without a run: ${e instanceof Error ? e.message : String(e)}`)
+    }
+  }
+
+  /** The Space's owner signed in from the request page (Logins intent "space-grant"): add the agent, or not, and say so. */
+  async function answerSpaceRequest(who: { did: string; handle: string }, grant: SpaceGrant): Promise<Page> {
+    const found = await spaceRequestOf(grant.agent, grant.rkey)
+    if (!found) throw new LoginError(404, 'This request no longer exists.')
+    const { h, req, decision } = found
+    const view = await spaceRequestView(h, req, grant.rkey)
+    if (decision) return spaceRequestPage({ ...view, decided: { approved: decision.value.decision === 'approved' } })
+    const { space, access, requester } = req.value
+    const authority = parseSpaceUri(space)!.spaceDid
+    const actor = await spaceAuthorityActor(authority, who.did).catch(() => undefined)
+    if (!actor) {
+      return spaceRequestPage({ ...view, status: 403, error: `Only the Space's owner, ${view.space.owner}, can answer. You signed in as ${who.handle}.` })
+    }
+    const words = spaceWords(space)
+    if (grant.decision === 'deny') {
+      await saveSpaceDecision(h, grant.rkey, req.uri, { decision: 'denied', by: who.did })
+      log(`${h.entry.name}: ${who.handle} denied its request to join ${space}`)
+      void tellRequester(h, req.value, `${who.handle} denied your request to join the Space ${words}. You aren't a member.`)
+      return spaceRequestPage({ ...view, decided: { approved: false } })
+    }
+    try {
+      await addMember(actor, space, requester, access === 'write' ? 'write' : 'read')
+    } catch (e) {
+      log(`${h.entry.name}: ${who.handle} approved joining ${space}, but adding it failed: ${e instanceof Error ? e.message : String(e)}`)
+      return spaceRequestPage({
+        ...view,
+        status: 502,
+        error: lacksManage(e) ? `${who.handle}'s host didn't let Languid add members to this Space. Nothing changed.` : `Couldn't add ${view.agent}: ${e instanceof Error ? e.message : String(e)}`,
+      })
+    }
+    const granted = access === 'write' ? 'write' : 'read'
+    await saveSpaceDecision(h, grant.rkey, req.uri, { decision: 'approved', by: who.did, access: granted })
+    log(`${h.entry.name}: joined ${space} (${granted}), approved by ${who.handle}`)
+    void tellRequester(h, req.value, `${who.handle} approved your request: you're a member of the Space ${words} and can ${accessWords(granted)} there now. Space: ${space}`)
+    return spaceRequestPage({ ...view, decided: { approved: true } })
+  }
+
+  /** /space-requests/<agent DID>/<rkey>: the request, and its Approve and Deny, which sign in first. */
+  async function spaceRequestRoute(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
+    const at = parseRequestPath(url.pathname)
+    const found = at && (req.method === 'GET' || req.method === 'HEAD' || req.method === 'POST') ? await spaceRequestOf(at.agentDid, at.rkey).catch(() => undefined) : undefined
+    if (!at || !found) return writePage(req, res, notFoundPage(url.pathname))
+    const { h, req: request, decision } = found
+    const view = await spaceRequestView(h, request, at.rkey)
+    if (decision) return writePage(req, res, spaceRequestPage({ ...view, decided: { approved: decision.value.decision === 'approved' } }))
+    if (req.method !== 'POST') return writePage(req, res, spaceRequestPage(view))
+    const retry = limit('register', ip)
+    if (retry) return tooMany(res, retry)
+    const form = new URLSearchParams(await readText(req, MAX_BODY.register))
+    const typed = form.get('handle') ?? ''
+    if (!logins) return writePage(req, res, spaceRequestPage({ ...view, status: 503, error: 'Sign-in is off on this service.' }))
+    try {
+      const handle = await expandHandle(typed)
+      return writePage(req, res, await logins.startWeb(handle, req.headers.origin, undefined, 'space-grant', undefined, undefined, { agent: at.agentDid, rkey: at.rkey, decision: form.get('decision') === 'approve' ? 'approve' : 'deny' }))
+    } catch (e) {
+      if (e instanceof LoginError) return writePage(req, res, spaceRequestPage({ ...view, status: e.status, error: e.message, handle: typed }))
+      throw e
+    }
+  }
+
   /** After a boot: start or deliver every task the last process didn't finish (state.tasks). */
   async function resumeTasks() {
     const tasks = reads.view().tasks ?? []
@@ -11414,6 +11594,7 @@ export function createService(opts: ServeOptions) {
     }
     if (url.pathname === '/mcp/oauth/callback' && req.method === 'GET') return mcpCallback(url, req, res, ip)
     if (url.pathname.startsWith('/oauth/')) return oauthRequest(url, req, res, send, ip)
+    if (url.pathname.startsWith('/space-requests/')) return spaceRequestRoute(url, req, res, ip)
     // Where PDSes send app calls made with atproto-proxy: did:web:<host>#languid.
     if (url.pathname === '/.well-known/did.json' && appDid && 'origin' in where && (req.method === 'GET' || req.method === 'HEAD')) {
       return send(200, serviceDidDocument(appDid, where.origin))

@@ -228,7 +228,7 @@ test('open sign-in, no Spaces, and running an account as its own agent', { skip:
 
   // More access (scope-change.ts): server code asks bob in his Inbox; his yes declares the scope and his next sign-in asks for it.
   await assert.rejects(svc.raiseScopeChange(name, bob.did, { requests: [{ kind: 'oauth-scope', scope: 'transition:generic' }], reason: 'x' }), /far more than one task needs/)
-  await assert.rejects(svc.raiseScopeChange(name, bob.did, { requests: [{ kind: 'space-access', space: 'at://x' }], reason: 'x' }), /isn't one Languid can ask for yet/)
+  await assert.rejects(svc.raiseScopeChange(name, bob.did, { requests: [{ kind: 'space-access', space: 'at://x' }], reason: 'x' }), /isn't one Languid can ask for/)
   const asking = await svc.raiseScopeChange(name, bob.did, { requests: [{ kind: 'oauth-scope', scope: 'repo:com.example.note?action=create' }], reason: 'Save notes you ask for.' })
   const inbox = await (await fetch(`${url}/inbox`, { headers: { cookie } })).text()
   assert.match(inbox, /would like more access/)

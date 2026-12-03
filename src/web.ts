@@ -19,7 +19,7 @@ import { ABOUT_FOLLOW, ABOUT_GOALS, ABOUT_LIMITS, ABOUT_PACE, ABOUT_TECH, aboutA
 import { CHANGE_CARD_CSS, CHANGE_CARD_TOOLS, changeCardHtml } from './change-card.ts'
 import { MACHINE_CARD_CSS, machineCardHtml, machineLineHtml, type MachineCardContext, type MachineLine } from './machine-card.ts'
 import { XRPC_CALL, xrpcCallView, xrpcCallWhere, type XrpcCallView } from './xrpc-view.ts'
-import { REQUEST_SCOPES, scopeChangeView } from './scope-change.ts'
+import { REQUEST_SCOPES, scopeChangeView, scopeQuestion } from './scope-change.ts'
 
 export interface Page {
   status: number
@@ -3109,7 +3109,7 @@ const TERMINAL_STYLE = [
   '.tl-av{display:grid;place-items:center;flex:none;width:1.75rem;height:1.75rem;border:1px solid var(--line);border-radius:50%;font-size:var(--t-xs);font-weight:var(--w-medium);color:var(--ink2)}',
   '.tl-act{display:grid;gap:var(--s-2)}',
   '.tl button{display:inline-flex;align-items:center;justify-content:center;height:var(--control);padding:0 var(--s-4);border-radius:var(--r-pill);font-size:var(--t-sm);line-height:1}',
-  '.tl-act button{width:100%}',
+  '.tl-act button{width:100%}.tl-act button+button{margin-left:0}',
   '.tl button.go{background:var(--fg);color:var(--bg);border-color:var(--fg)}.tl button.go:hover{background:var(--fg);color:var(--bg);border-color:var(--fg);opacity:.86}',
   '.tl button.quiet{border-color:transparent;color:var(--muted)}.tl button.quiet:hover{background:var(--tint);border-color:transparent;color:var(--fg)}',
   // Another account: a quiet link with a chevron that turns when the field opens under it.
@@ -3129,12 +3129,12 @@ const TL_CHEVRON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" s
 const TL_X = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5 17.5 17.5M17.5 6.5 6.5 17.5"/></svg>'
 
 /** A terminal sign-in page: the card alone under the mark, with no footer. */
-function terminalPage(status: number, card: string, opts: { headers?: Record<string, string>; formAction?: string; title?: string } = {}): Page {
+function terminalPage(status: number, card: string, opts: { headers?: Record<string, string>; formAction?: string; title?: string; style?: string } = {}): Page {
   return page(status, opts.title ?? 'Sign in your terminal · Languid', `<section class="tl">${card}</section>`, {
     path: '',
     footer: false,
     bodyClass: 'tl-page',
-    style: TERMINAL_STYLE,
+    style: TERMINAL_STYLE + (opts.style ?? ''),
     ...(opts.headers ? { headers: opts.headers } : {}),
     ...(opts.formAction ? { formAction: opts.formAction } : {}),
   })
@@ -3196,6 +3196,63 @@ export function terminalDonePage(approved: boolean, headers: Record<string, stri
     { headers, title: `${approved ? 'Signed in' : 'Sign-in denied'} · Languid` },
   )
 }
+
+/**
+ * An agent's request to join a Space (src/space-access.ts), at /space-requests/<agent DID>/<rkey>: who asks, which
+ * Space, what access and why, and Approve or Deny, each signing in as the Space's owner first. Once decided, the answer.
+ */
+export function spaceRequestPage(
+  v: {
+    agent: string
+    space: { key: string; type: string; owner: string }
+    access: 'read' | 'write'
+    reason: string
+    action: string
+    origin: string
+    decided?: { approved: boolean }
+    error?: string
+    /** What was typed in the handle field, shown again with an error. */
+    handle?: string
+    status?: number
+  },
+  headers: Record<string, string> = {},
+): Page {
+  const initial = (v.agent.match(/[a-z0-9]/i)?.[0] ?? '?').toUpperCase()
+  const access = v.access === 'write' ? 'Read and write' : 'Read'
+  if (v.decided) {
+    return terminalPage(
+      v.status ?? 200,
+      `<span class="tl-mark">${v.decided.approved ? ICON_CHECK : TL_X}</span>` +
+        (v.decided.approved
+          ? `<h1>${esc(v.agent)} joined ${esc(v.space.key)}</h1><p class="tl-sub">${esc(access)}</p>`
+          : `<h1>Request denied</h1><p class="tl-sub">${esc(v.agent)} didn't join ${esc(v.space.key)}.</p>`),
+      { headers, title: `${v.decided.approved ? 'Approved' : 'Denied'} · Languid` },
+    )
+  }
+  return terminalPage(
+    v.status ?? 200,
+    `<h1>Join a Space</h1>` +
+      (v.error ? `<p class="tl-err" role="alert">${esc(sentence(v.error))}</p>` : '') +
+      `<div><span class="tl-label">Agent</span><span class="tl-who"><span class="tl-av" aria-hidden="true">${esc(initial)}</span><span class="h">${esc(v.agent)}</span></span></div>` +
+      `<div><span class="tl-label">Space</span><p class="tl-space">${esc(v.space.key)}</p><p class="tl-sub tl-meta">${esc(v.space.type)} · ${esc(v.space.owner)}</p></div>` +
+      `<div><span class="tl-label">Access</span><p>${esc(access)}</p></div>` +
+      `<div><span class="tl-label">Why</span><p class="tl-why">${esc(v.reason)}</p></div>` +
+      `<form class="tl-decide" method="post" action="${esc(v.action)}">` +
+      `<label class="tl-label" for="sr-handle">Sign in as the Space's owner</label>` +
+      `<input id="sr-handle" name="handle" placeholder="you${esc(handleExample)}" value="${esc(v.handle ?? (v.space.owner.startsWith('did:') ? '' : v.space.owner))}" autocomplete="username" autocapitalize="none" spellcheck="false" required>` +
+      `<div class="tl-act"><button class="go" name="decision" value="approve">Approve</button><button class="quiet" name="decision" value="deny">Deny</button></div></form>`,
+    { headers, formAction: toPds(v.origin), title: 'Join a Space · Languid', style: SPACE_REQUEST_STYLE },
+  )
+}
+
+const SPACE_REQUEST_STYLE = [
+  '.tl-space{font-size:var(--t-md);font-weight:var(--w-medium);overflow-wrap:anywhere}',
+  '.tl .tl-meta{margin-top:var(--s-1);overflow-wrap:anywhere}',
+  '.tl-why{overflow-wrap:anywhere;white-space:pre-line}',
+  '.tl-decide{display:grid;gap:var(--s-2);text-align:left}.tl-decide .tl-label{text-align:center}',
+  '.tl-decide input{width:100%;height:var(--control);padding:0 var(--s-3);font-size:var(--t-sm);color:var(--fg)}',
+  '.tl-decide .tl-act{margin-top:var(--s-2)}',
+].join('')
 
 /** The sign-up form an owner invite links to. POST /signup redirects straight to the PDS to sign in, so form-action must allow it. */
 export function signupPage(code: string, domain: string, origin: string, attempt: { error?: string; handle?: string; status?: number; test?: boolean; password?: string; email?: string; emailOn?: boolean; open?: boolean } = {}): Page {
@@ -3949,9 +4006,10 @@ const alwaysButton = (agent: string, tool: string, computer: string | undefined,
 export function scopeQuestionHtml(who: string, args: string): string | undefined {
   const v = scopeChangeView(args)
   if (!v) return undefined
+  const { q, sub } = scopeQuestion(who, v.spaces)
   return (
-    `<p class="q">${esc(who)} would like more access</p>` +
-    `<p class="sub">Allow, then sign in again to grant it</p>` +
+    `<p class="q">${esc(q)}</p>` +
+    `<p class="sub">${esc(sub)}</p>` +
     (v.reason ? `<p class="said">${esc(v.reason)}</p>` : '') +
     `<pre>${esc(v.lines.join('\n'))}</pre>` +
     `<p class="sub scopes">${v.scopes.map((x) => `<code>${esc(x.replace(/%23/g, '#'))}</code>`).join('<br>')}</p>`
@@ -5778,12 +5836,16 @@ export const CHAT_JS = String.raw`(() => {
     const sc = e.tool === ${JSON.stringify(REQUEST_SCOPES)} ? parse(e.arguments) : undefined
     if (sc && Array.isArray(sc.summary)) {
       // As scopeQuestionHtml in web.ts: the service wrote each request's summary.
-      box.appendChild(el('p', 'q', askName + ' would like more access'))
-      box.appendChild(el('p', 'sub', 'Allow, then sign in again to grant it'))
+      const spaces = Array.isArray(sc.requests) && sc.requests.length > 0 && sc.requests.every((r) => r && r.kind === 'space')
+      box.appendChild(el('p', 'q', askName + (spaces ? ' would like to join a Space' : ' would like more access')))
+      box.appendChild(el('p', 'sub', spaces ? 'Allow, and the Space’s owner approves' : 'Allow, then sign in again to grant it'))
       if (typeof sc.reason === 'string' && sc.reason) box.appendChild(el('p', 'said', sc.reason))
       box.appendChild(el('pre', null, sc.summary.map(String).join('\n')))
       const raw = el('p', 'sub scopes')
-      for (const r of Array.isArray(sc.requests) ? sc.requests : []) if (r && typeof r.scope === 'string') raw.append(...(raw.childNodes.length ? [document.createElement('br')] : []), el('code', null, r.scope.replace(/%23/g, '#')))
+      for (const r of Array.isArray(sc.requests) ? sc.requests : []) {
+        const text = r && typeof r.scope === 'string' ? r.scope.replace(/%23/g, '#') : r && typeof r.space === 'string' ? r.space : undefined
+        if (text) raw.append(...(raw.childNodes.length ? [document.createElement('br')] : []), el('code', null, text))
+      }
       box.appendChild(raw)
     } else if (x) {
       // As xrpcQuestionHtml in web.ts.

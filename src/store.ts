@@ -9,6 +9,7 @@
 // One writer per agent at a time: the Spaces alpha has no compare-and-swap,
 // so concurrent writers to the same block would silently overwrite each other.
 
+import type { SpaceAccessHost } from './space-access.ts'
 import type { RunRecord } from './runs.ts'
 import { validChatProof, type ChatProof } from './chat-proof.ts'
 import os from 'node:os'
@@ -460,6 +461,8 @@ export class AgentStore {
   evalHost?: EvalHost
   /** The agent's own Machines (MachineHost). Set by the service; absent elsewhere, so scripts there can't make them. */
   machineHost?: MachineHost
+  /** Joining Spaces (src/space-access.ts). Set by the service; absent elsewhere. */
+  spaceAccess?: SpaceAccessHost
   /** Web search and fetch through the service (src/web-search.ts). Absent outside the service. */
   webHost?: WebHost
   /** Notifications to the owner's channels (src/notify.ts). Absent outside the service. */

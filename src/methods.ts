@@ -15,7 +15,8 @@ import type { SpaceRecord } from './atproto/space.ts'
 import { tid } from './atproto/tid.ts'
 import { COLIBRI, colibriAppView } from './colibri.ts'
 import { NSID, type Machine } from './records.ts'
-import { describeScope, REQUEST_SCOPES } from './scope-change.ts'
+import { describeRequest, onlySpaces, REQUEST_SCOPES, type ScopeChange } from './scope-change.ts'
+import { accessWords, spaceWords, type SpaceAccessOutcome } from './space-access.ts'
 // Used only inside calls: machines.ts imports this file, so nothing of it is read at load.
 import { AGENT_OWN, machineCardFields, machineQuestion } from './machines.ts'
 import { buildRoot, filesOf, gzip, MAX_SITE_FILES, siteChanged, siteNameOf, siteUrl, SITE_NSID, type BlobRef, type SiteRecord } from './sites.ts'
@@ -1405,38 +1406,85 @@ const notificationsMethod: Method = {
 
 // ---- more access on the owner's account (src/scope-change.ts) --------------------------------------
 
+/** OAuth access is only for an agent on its owner's account; joining a Space is for any agent. */
+function selfForScopes(change: ScopeChange, store: AgentStore) {
+  if (store.entry.self || onlySpaces(change.requests)) return
+  throw new Error(`${store.entry.agent.handle} signs in with its own password and has every OAuth permission; ask only for "space" requests`)
+}
+
 const requestScopesMethod: Method = {
   nsid: REQUEST_SCOPES,
   kind: 'procedure',
   description:
-    "Ask your owner for more OAuth access on the account you run as, such as a call that failed with ScopeMissingError. Only for an agent on its owner's own account. " +
-    'requests: [{ kind: "oauth-scope", scope }], each an atproto permission (https://atproto.com/specs/permission): "rpc:*?aud=did:web:api.bsky.chat#bsky_chat" (Bluesky chat), "rpc:app.bsky.feed.getActorLikes?aud=did:web:api.bsky.app#bsky_appview", "repo:com.example.post", "space:<type>?...". A ScopeMissingError names the scope to ask for. ' +
-    'reason: a sentence for your owner. They allow or deny it; if they allow it, the result has the link where they sign in again to grant it: pass it on. Until they do, the calls still fail.',
+    "Ask your owner for more access: to join a Space you aren't a member of, or more OAuth access on the account you run as. " +
+    'A Space: { kind: "space", space: "at:space/<owner DID>/<type>/<key>", access: "read" | "write" }, for any agent. If the Space is your owner\'s, their yes adds you; otherwise the result has a link (`spaces[].link`) for the Space\'s owner, who signs in there to approve or deny: send it to them yourself. The answer comes to this thread as a message. ' +
+    'OAuth access, only for an agent on its owner\'s own account: { kind: "oauth-scope", scope }, an atproto permission (https://atproto.com/specs/permission): "rpc:*?aud=did:web:api.bsky.chat#bsky_chat" (Bluesky chat), "rpc:app.bsky.feed.getActorLikes?aud=did:web:api.bsky.app#bsky_appview", "repo:com.example.post", "space:<type>?...". A ScopeMissingError names the scope to ask for. If allowed, the result has the link where your owner signs in again to grant it: pass it on. Until they do, the calls still fail. ' +
+    'reason: a sentence for your owner (and the Space\'s owner).',
   input: obj(
     {
-      requests: { type: 'array', items: obj({ kind: { type: 'string', enum: ['oauth-scope'] }, scope: str('An OAuth permission') }, ['kind', 'scope']), description: 'What you need' },
+      requests: {
+        type: 'array',
+        items: obj(
+          {
+            kind: { type: 'string', enum: ['space', 'oauth-scope'] },
+            space: str('kind "space": the Space to join (at:space/... URI)'),
+            access: { type: 'string', enum: ['read', 'write'], description: 'kind "space": read (default), or read and write' },
+            scope: str('kind "oauth-scope": an OAuth permission'),
+          },
+          ['kind'],
+        ),
+        description: 'What you need',
+      },
       reason: str('Why you need it, in a sentence for your owner'),
       context: obj({ space: str('The at:// URI of a Space this is for, if any') }, []),
     },
     ['requests', 'reason'],
   ),
-  output: obj({ link: str('Where your owner signs in again to grant it'), note: str('What happens next') }, ['link']),
+  output: obj(
+    {
+      link: str('OAuth access: where your owner signs in again to grant it'),
+      note: str('What happens next'),
+      spaces: { type: 'array', items: obj({ space: str('The Space'), status: str('added, already, or pending'), link: str("pending: the page for the Space's owner") }, ['space', 'status']), description: 'Each Space asked for' },
+    },
+    ['note'],
+  ),
   target: () => ({ repo: 'self', write: true }),
   shape: { collection: false, repos: ['self'] },
   async approval(args, store) {
-    if (!store.entry.self) throw new Error(`${store.entry.agent.handle} signs in with its own password and has every permission; this is only for an agent on its owner's account`)
     if (!store.scopeHost) throw new Error('asking for more access works only on the Languid service')
     const change = await store.scopeHost.check(args)
+    selfForScopes(change, store)
     // `summary`: each request in words, for the chat's card (chat.js reads it as is).
-    return { intention: `ask for more access on ${store.entry.agent.handle}`, args: { ...change, summary: change.requests.map((r) => describeScope(r.scope)) } }
+    const spaces = change.requests.flatMap((r) => (r.kind === 'space' ? [r] : []))
+    const intention = onlySpaces(change.requests)
+      ? `ask to ${spaces.length === 1 ? `${accessWords(spaces[0].access)} in the Space ${spaceWords(spaces[0].space)}` : `join ${spaces.length} Spaces`}`
+      : `ask for more access on ${store.entry.agent.handle}`
+    return { intention, args: { ...change, summary: change.requests.map(describeRequest) } }
   },
   async run(args, ctx) {
     const host = ctx.store.scopeHost
     if (!host) throw new Error('asking for more access works only on the Languid service')
     const change = await host.check(args)
-    const { link, readyAt } = await host.allow(ctx.store.entry.name, change)
-    const when = readyAt && Date.parse(readyAt) > Date.now() ? ` The sign-in works from ${readyAt} (a few minutes: hosts refresh what Languid may ask for).` : ''
-    return { link, note: `Your owner allowed it. Give them this link: they sign in again as ${ctx.store.entry.agent.handle} there to grant it, and the calls that need it work after that.${when}` }
+    selfForScopes(change, ctx.store)
+    const notes: string[] = []
+    let link: string | undefined
+    const oauth = change.requests.filter((r) => r.kind === 'oauth-scope')
+    if (oauth.length) {
+      const allowed = await host.allow(ctx.store.entry.name, { ...change, requests: oauth })
+      link = allowed.link
+      const when = allowed.readyAt && Date.parse(allowed.readyAt) > Date.now() ? ` The sign-in works from ${allowed.readyAt} (a few minutes: hosts refresh what Languid may ask for).` : ''
+      notes.push(`Your owner allowed it. Give them this link: they sign in again as ${ctx.store.entry.agent.handle} there to grant it, and the calls that need it work after that.${when}`)
+    }
+    const spaces: SpaceAccessOutcome[] = []
+    for (const r of change.requests) {
+      if (r.kind !== 'space') continue
+      if (!ctx.store.spaceAccess) throw new Error('joining a Space works only on the Languid service')
+      const thread = ctx.callId ? ctx.store.getCall?.(ctx.callId)?.value.thread : undefined
+      const out = await ctx.store.spaceAccess.request({ space: r.space, access: r.access, reason: change.reason }, { ...(thread ? { thread } : {}), ...(ctx.callId ? { call: ctx.callId } : {}) })
+      spaces.push(out)
+      notes.push(out.link ? `${out.note} Link: ${out.link}` : out.note)
+    }
+    return { ...(link ? { link } : {}), note: notes.join(' '), ...(spaces.length ? { spaces: spaces.map((o) => ({ space: o.space, access: o.access, status: o.status, ...(o.link ? { link: o.link } : {}) })) } : {}) }
   },
 }
 

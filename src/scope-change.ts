@@ -8,7 +8,25 @@ export const REQUEST_SCOPES = 'ai.languid.auth.requestScopes'
  * One thing asked for. Each has a `kind`, so other kinds (a Space's access, say) slot in beside OAuth scopes:
  * add the kind here, check it in scope-check.ts, and grant it in server.ts allowScopeChange.
  */
-export type ScopeRequest = { kind: 'oauth-scope'; scope: string }
+export type ScopeRequest =
+  | { kind: 'oauth-scope'; scope: string }
+  /** Join a Space as a member (src/space-access.ts): any agent, not only one on its owner's account. */
+  | { kind: 'space'; space: string; access: 'read' | 'write' }
+
+/** Whether every request joins a Space: such a change needs no new sign-in for the agent's account. */
+export const onlySpaces = (rs: readonly ScopeRequest[]) => rs.length > 0 && rs.every((r) => r.kind === 'space')
+
+/** A Space URI's key and type, as "club-notes (app.example.chat)", either URI form. */
+function spaceName(uri: string): string {
+  const m = /^(?:at:space\/|at:\/\/)(did:[^/]+)\/(?:space\/)?([^/]+)\/([^/]+)/.exec(uri)
+  return m ? `${m[3]} (${m[2]})` : uri
+}
+
+/** One request in words: describeScope for a scope, "Read and write in club-notes (app.example.chat)" for a Space. */
+export const describeRequest = (r: ScopeRequest) => (r.kind === 'space' ? `${r.access === 'write' ? 'Read and write in' : 'Read'} ${spaceName(r.space)}` : describeScope(r.scope))
+
+/** A request as it is: the scope, or the Space's URI. */
+export const requestText = (r: ScopeRequest) => (r.kind === 'space' ? r.space : r.scope)
 
 /** What a scope change asks for, why, and what it's about (a Space's URI, for one that leads to a Space). */
 export interface ScopeChange {
@@ -75,13 +93,22 @@ export function describeScope(scope: string): string {
 /** The requests in a call's arguments: `requests`, or `scopes` (plain scope strings) for short. Unchecked. */
 export function requestsOf(a: { requests?: unknown; scopes?: unknown } | undefined): ScopeRequest[] {
   const out: ScopeRequest[] = []
-  if (Array.isArray(a?.requests)) for (const r of a.requests) if (r && typeof r === 'object' && (r as { kind?: unknown }).kind === 'oauth-scope' && typeof (r as { scope?: unknown }).scope === 'string') out.push({ kind: 'oauth-scope', scope: (r as { scope: string }).scope })
+  if (Array.isArray(a?.requests)) {
+    for (const r of a.requests as { kind?: unknown; scope?: unknown; space?: unknown; access?: unknown }[]) {
+      if (r?.kind === 'oauth-scope' && typeof r.scope === 'string') out.push({ kind: 'oauth-scope', scope: r.scope })
+      else if (r?.kind === 'space' && typeof r.space === 'string') out.push({ kind: 'space', space: r.space, access: r.access === 'write' ? 'write' : 'read' })
+    }
+  }
   if (Array.isArray(a?.scopes)) for (const s of a.scopes) if (typeof s === 'string') out.push({ kind: 'oauth-scope', scope: s })
   return out
 }
 
+/** The question's first two lines: who would like what, and what Allow leads to. */
+export const scopeQuestion = (who: string, spaces: boolean) =>
+  spaces ? { q: `${who} would like to join a Space`, sub: 'Allow, and the Space’s owner approves' } : { q: `${who} would like more access`, sub: 'Allow, then sign in again to grant it' }
+
 /** A scope change's question in words: each request summed up, the scopes themselves, and the reason. */
-export function scopeChangeView(argumentsJson: string): { lines: string[]; scopes: string[]; reason?: string } | undefined {
+export function scopeChangeView(argumentsJson: string): { lines: string[]; scopes: string[]; reason?: string; spaces: boolean } | undefined {
   let a: { requests?: unknown; scopes?: unknown; reason?: unknown } | undefined
   try {
     a = JSON.parse(argumentsJson)
@@ -91,5 +118,5 @@ export function scopeChangeView(argumentsJson: string): { lines: string[]; scope
   const requests = requestsOf(a)
   if (!requests.length) return undefined
   const reason = typeof a?.reason === 'string' ? visible(a.reason.replace(/\s+/g, ' ').trim()) : ''
-  return { lines: requests.map((r) => visible(describeScope(r.scope))), scopes: requests.map((r) => visible(r.scope)), ...(reason ? { reason } : {}) }
+  return { lines: requests.map((r) => visible(describeRequest(r))), scopes: requests.map((r) => visible(requestText(r))), ...(reason ? { reason } : {}), spaces: onlySpaces(requests) }
 }

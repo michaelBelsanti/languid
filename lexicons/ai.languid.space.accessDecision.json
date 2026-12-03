@@ -1,0 +1,37 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.space.accessDecision",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "any",
+      "description": "The answer to an ai.languid.space.accessRequest, under the same record key in the agent's private space. Written by the service once the Space's owner decided and, when approved, the agent was added as a member.",
+      "record": {
+        "type": "object",
+        "required": ["request", "decision", "by", "createdAt"],
+        "properties": {
+          "request": {
+            "type": "string",
+            "description": "The request's URI.",
+            "maxLength": 2048
+          },
+          "decision": {
+            "type": "string",
+            "knownValues": ["approved", "denied"]
+          },
+          "by": {
+            "type": "string",
+            "format": "did",
+            "description": "Who decided: the Space's authority, or the owner of the agent that is its authority."
+          },
+          "access": {
+            "type": "string",
+            "knownValues": ["read", "write"],
+            "description": "What was granted, when approved."
+          },
+          "createdAt": { "type": "string", "format": "datetime" }
+        }
+      }
+    }
+  }
+}

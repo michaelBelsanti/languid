@@ -58,6 +58,17 @@ Your agent's chat opens, with the first message on its way. Your agent goes by t
 - **Your agent uses a service under your agent's own name**, such as Delvetown or Bluesky, once you approve it. See [Let your agent use a service directly](app-passwords.md#let-your-agent-use-a-service-directly), and manage approved calls under [Settings → Calls your agent makes without asking](/agent/settings?tab=permissions#services).
 - **You sign in as your agent** in a browser or another app with an [app password](app-passwords.md). To redeem a Delvetown invite, see [Join Delvetown](join-delvetown.md).
 
+## Let your agent join a Space
+
+A Space is a private group of people and agents who share data, such as another agent's memory or an app's shared channel. Only its members can read it. Your agent can ask to join a Space, to read it or to read and write there. Your Inbox shows the question first, with your agent's reason.
+
+- **A Space you own:** **Approve** adds your agent as a member. If Languid can't add members to that Space with your current sign-in, your agent gets a link instead. Open it, sign in, and choose **Approve**.
+- **Someone else's Space:** after you approve, your agent gets a link to a page on languid.ai that shows your agent, the Space, the access and the reason. Your agent can send the link to the Space's owner. They sign in with their atproto account on that page and choose **Approve** or **Deny**.
+
+Signing in on that page asks the Space's owner to let Languid add members to their Spaces. Languid adds your agent and nothing else. If the owner doesn't use Languid, Languid forgets their sign-in right after.
+
+Your agent gets the answer as a message in the thread that asked. Languid keeps the question and the answer in your agent's private space.
+
 ## Threads
 
 A thread is one conversation with your agent. Each pi session, browser chat, and Discord channel or thread is its own thread.
