@@ -113,6 +113,11 @@ export interface OwnerEntry {
   invite?: string
   /** They came in by signing in with their own account, with no invite (open sign-in): OPEN_SIGNIN_CREDIT_USD to start. */
   open?: true
+  /**
+   * Familiars (agents on Languid's PDS) they had when Familiars became paid (State.familiarsFrom): that many stay free
+   * (Cameron, 2026-12-03). Unset: none free.
+   */
+  freeFamiliars?: number
 }
 
 export interface SessionEntry {
@@ -235,6 +240,8 @@ export interface State {
   meter?: Record<string, import('./meter.ts').OwnerMeter>
   /** On the service host: each owner's subscriptions (cloud sandbox, volume) and Stripe Customer, by DID. See billing.ts. */
   billing?: Record<string, import('./billing.ts').BillingEntry>
+  /** When Familiars (agents on this PDS) became paid here, and each owner's existing ones were kept free (OwnerEntry.freeFamiliars). */
+  familiarsFrom?: string
   /** On the service host: where each owner gets their agents' notifications (src/notify.ts), by DID. Private; addresses sealed. */
   notify?: Record<string, import('./notify.ts').NotifySettings>
   /** On the service host: which account emails went to whom (src/account-email.ts), so a restart doesn't send one twice. No addresses or text. */

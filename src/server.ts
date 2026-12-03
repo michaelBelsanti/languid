@@ -49,7 +49,7 @@ import { type Connection, pushRecent } from './model-groups.ts'
 import { isVia, now, NSID, onboardingMemory, languidSystemMemory, SYSTEM_DESCRIPTION, aboutAnswers, PACE_APPROVAL, ownerProfileMemory, parseOwnerProfile, withOwnerAnswers, type OwnerProfile, type ApprovalRequest, type ToolApproval, type ChatIntent, type ComputerNode, type MessagePart, type Schedule, type ToolCall, type Wakeup, type Machine } from './records.ts'
 import { DEFAULT_SERVICE, displayNameOf, getAgent, home, loadState, peekState as peekStateOnDisk, saveState, updateState, type PendingTask, type State } from './state.ts'
 import { stateReader, type StateView } from './state-access.ts'
-import { agentRefusal, FREE_HOSTED_AGENTS, hostedAgentsOf, sameHost } from './agent-tier.ts'
+import { agentRefusal, FREE_HOSTED_AGENTS, grandfatherFamiliars, hostedAgentsOf, sameHost } from './agent-tier.ts'
 import { moveRules, savedRunApproval } from './approvals.ts'
 import { bashCommand, parseCommands, RULE_TOOLS, suggestCommand, toolMode, type ComputerRules } from './permissions.ts'
 import { ABILITIES, abilityChoice, COMPUTER_ROWS, ruleOf, setAbility, type Choice } from './abilities.ts'
@@ -95,7 +95,7 @@ import { recordUsage, runSource, withSource } from './usage.ts'
 import { FairUseError, measureRecords, meterRun, meterSandbox, meterStorage, STEP_OPTION, storageDue, storageLocation } from './meter.ts'
 import { requestMemo, serverTiming, timeRequest } from './request-timing.ts'
 import { STYLE_PATH, styleResponse } from './static-css.ts'
-import { applyStripeEvent, isActive, PLANS, stripeConfig, stripeWebhookSigner, subscriptionEventOwner, type BillingEntry } from './billing.ts'
+import { applyStripeEvent, applySubscription, createSubscriptionCheckout, customerOf, isActive, PLANS, setSeats, stripeConfig, stripeWebhookSigner, subscriptionEventOwner, type BillingEntry } from './billing.ts'
 import { POLL_MS, RemoteSteps, spawnModalStepWorker, workerAuthorized } from './remote-steps.ts'
 import { INCLUDED_HOURS, ModalSandboxes, modalConfigured, SANDBOX_COMPUTER, type SandboxProvider } from './sandboxes.ts'
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from './images.ts'
@@ -6751,7 +6751,82 @@ export function createService(opts: ServeOptions) {
   function newAgentRefusal(did: string, state: StateView = reads.view(), hostedHere = true) {
     if (did === installOwner(state)) return undefined
     const deletedCount = Object.values(state.deletedAgents ?? {}).filter((a) => a.owner === did).length
-    return agentRefusal({ hosted: hostedAgentsOf(state, did).length, total: agentsOf(state, did).length + deletedCount, free: FREE_HOSTED_AGENTS, max: MAX_AGENTS_PER_OWNER, hostedHere })
+    return agentRefusal({ hosted: hostedAgentsOf(state, did).length, total: agentsOf(state, did).length + deletedCount, free: FREE_HOSTED_AGENTS, max: MAX_AGENTS_PER_OWNER, hostedHere, ...(familiarsOf(did, state) ? { familiars: familiarsOf(did, state)! } : {}) })
+  }
+
+  /** What a new Familiar costs this owner, for its card: undefined when it's free (a free one left, an unused seat, or Familiars not paid here). */
+  function familiarPrice(did: string): string | undefined {
+    return newAgentRefusal(did)?.error === 'FamiliarPlan' ? `$${PLANS.familiar.usd} a month` : undefined
+  }
+
+  /**
+   * Before making a Familiar that needs paying for: an owner with a live plan gets one more seat, charged now (prorated),
+   * and undefined (go ahead); anyone else goes to Stripe Checkout, which comes back to the form with the name kept.
+   * Returns where to send them instead, or undefined to make the agent.
+   */
+  async function familiarSeat(who: { did: string; handle: string }, form: URLSearchParams, first: boolean): Promise<string | undefined> {
+    if (newAgentRefusal(who.did)?.error !== 'FamiliarPlan') return undefined
+    const stripe = stripeConfig()
+    if (!stripe) return undefined
+    const page = first ? '/' : '/agents/new'
+    const keep = new URLSearchParams([['where', 'new'], ...(['name', 'handle'] as const).flatMap((k) => (form.get(k) ? [[k, form.get(k)!.slice(0, 64)]] : []))])
+    const fail = (text: string) => {
+      issueNotice(who.did, page, 'error', text)
+      return `${page}?${new URLSearchParams([...keep, ['error', text]])}`
+    }
+    const state = reads.view()
+    const live = state.billing?.[who.did]?.familiar
+    try {
+      if (isActive(live) && live!.id !== 'comp' && live!.status !== 'past_due') {
+        const sub = await setSeats(stripe, live!.id, (live!.seats ?? 1) + 1)
+        updateState(readState(), (s) => applySubscription(s, sub))
+        log(`${who.handle} added a Familiar seat (${(live!.seats ?? 1) + 1} now)`)
+        return undefined
+      }
+      if (live?.status === 'past_due') return fail('Your last Familiar payment failed. Update your card on Billing first.')
+      const origin = 'origin' in signIn ? signIn.origin : ''
+      const back = `${page}?${keep}`
+      const session = await createSubscriptionCheckout(stripe, {
+        did: who.did, handle: who.handle, plan: 'familiar', origin, customer: customerOf(state, who.did),
+        back: { success: `${back}&familiar_session={CHECKOUT_SESSION_ID}`, cancel: back },
+      })
+      log(`${who.handle} started a Familiar checkout (${session.id})`)
+      return session.url
+    } catch (e: unknown) {
+      const message = e instanceof Error ? e.message : String(e)
+      log(`familiar seat for ${who.handle} failed: ${message}`)
+      return fail(`Stripe didn't take that: ${message}`.slice(0, 200))
+    }
+  }
+
+  /**
+   * Coming back from a Familiar checkout: read the session from Stripe (the webhook may not have come yet) and, when it's
+   * theirs and complete, record the plan as the webhook would. Returns a line to show, or undefined.
+   */
+  async function familiarCheckoutBack(did: string, id: string | null): Promise<string | undefined> {
+    const stripe = stripeConfig()
+    if (!id || !stripe || !/^cs_[A-Za-z0-9_]+$/.test(id)) return undefined
+    try {
+      const auth = { authorization: `Bearer ${stripe.secretKey}` }
+      const session: any = await (await fetch(`https://api.stripe.com/v1/checkout/sessions/${id}`, { headers: auth })).json()
+      if (session?.client_reference_id !== did || session?.metadata?.kind !== 'familiar' || session?.status !== 'complete') return undefined
+      const sub: any = typeof session.subscription === 'string' ? await (await fetch(`https://api.stripe.com/v1/subscriptions/${session.subscription}`, { headers: auth })).json() : undefined
+      updateState(readState(), (s) => {
+        applyStripeEvent(s, { type: 'checkout.session.completed', data: { object: session } })
+        if (sub?.id) applySubscription(s, sub)
+      })
+      return 'Your Familiar plan is on. Press the button again to make your Familiar.'
+    } catch (e: unknown) {
+      log(`familiar checkout ${id}: not read back: ${e instanceof Error ? e.message : String(e)}`)
+      return undefined
+    }
+  }
+
+  /** Where Familiars are paid (Stripe on): the owner's free ones from before, and the seats they pay for now. */
+  function familiarsOf(did: string, state: StateView = reads.view()): { free: number; seats: number } | undefined {
+    if (!stripeConfig()) return undefined
+    const sub = state.billing?.[did]?.familiar
+    return { free: state.owners?.[did]?.freeFamiliars ?? 0, seats: isActive(sub) && sub!.status !== 'past_due' ? (sub!.seats ?? 1) : 0 }
   }
 
   /** Make an agent for an owner: its account on this PDS, its space under the owner's own DID. The CLI and the Home page both come here. */
@@ -7181,7 +7256,10 @@ export function createService(opts: ServeOptions) {
         const handle = handleFromName(query.get('handle') || name)
         const domain = await ownerDomain().catch(() => '')
         if (req.method === 'GET') funnelStep('first-agent-form-opened', who.did, { when: until('first-agent') })
+        const paid = await familiarCheckoutBack(who.did, query.get('familiar_session'))
         return writePage(req, res, welcomePage({
+          ...(familiarPrice(who.did) ? { familiarPrice: familiarPrice(who.did)! } : {}),
+          ...(paid ? { notice: paid } : {}),
           name, handle, domain, suggestions, linkOffer,
           ...(where ? { where } : {}),
           ...(account ? { account } : {}),
@@ -12011,6 +12089,9 @@ export function createService(opts: ServeOptions) {
           return back((e instanceof LoginError ? sentence(e.message) : `Couldn't open ${account}'s sign-in page. Try again in a minute.`).slice(0, 200))
         }
       }
+      // A Familiar where they're paid: one more seat on their plan (charged now), or Stripe Checkout first.
+      const pay = await familiarSeat(who, form, firstOwn)
+      if (pay) return seeOther(res, pay)
       if (isFirstJob(job)) return firstAgentRequest(who, form, job, res)
       // New agent's card: a display name and its handle (older forms send only a name).
       const display = (form.get('name') ?? '').replace(/\s+/g, ' ').trim().slice(0, 64)
@@ -12057,11 +12138,16 @@ export function createService(opts: ServeOptions) {
       const rawWhere = url.searchParams.get('where')
       const where = isAgentHome(rawWhere) ? rawWhere : undefined
       const account = where === 'existing' ? (url.searchParams.get('account') ?? '').trim().replace(/^@/, '').slice(0, 253) : ''
-      const refused = newAgentRefusal(who.did)
+      // A Familiar that needs paying for is still on offer: Make agent goes to Stripe first.
+      const refusal = newAgentRefusal(who.did)
+      const refused = refusal?.error === 'FamiliarPlan' ? undefined : refusal
       const suggestions = refused ? [] : await suggestedNames(state)
       const name = (url.searchParams.get('name') ?? '').replace(/\s+/g, ' ').trim().slice(0, 64)
+      const paid = await familiarCheckoutBack(who.did, url.searchParams.get('familiar_session'))
       return writePage(req, res, newAgentPage({
         ...(error ? { error } : {}),
+        ...(paid ? { notice: paid } : {}),
+        ...(familiarPrice(who.did) ? { familiarPrice: familiarPrice(who.did)! } : {}),
         ...(selfAgentOffer(who) && !running ? { selfHandle: who.handle } : {}),
         ...(refused ? { refused } : {}),
         linkOffer: !!protocol?.agent,
@@ -12656,6 +12742,8 @@ export function createService(opts: ServeOptions) {
       resumeTasks()
       // Groups on: every agent (not a self agent) has an inbox for invites, so a group can invite any agent here.
       if (groupsEnabled().on && !opts.state) void groups.ensureInboxes(Object.values(reads.view().agents).filter((a) => !a.self).map((a) => ({ name: a.name, did: a.agent.did })))
+      // Familiars became paid: once, every owner keeps the ones they have free (src/agent-tier.ts).
+      if (stripeConfig() && !reads.view().familiarsFrom) updateState(readState(), (s) => { if (grandfatherFamiliars(s)) log(`familiars: kept existing ones free for ${Object.values(s.owners ?? {}).filter((o) => o.freeFamiliars).length} owners`) })
       if (!opts.state) void privatizeFormerlyPublic().catch((e) => log(`privatizing old public records failed: ${e?.message ?? e}`))
       // The analytics projects' list, so agents of owners with one get the product_analytics tool.
       if (opts.ops) void projects.list('').catch((e: unknown) => log(`analytics: projects not read: ${e instanceof Error ? e.message : String(e)}`))

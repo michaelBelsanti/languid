@@ -2135,9 +2135,13 @@ export function newAgentPage(v: {
   domain?: string
   where?: AgentHome
   account?: string
+  /** What a new Familiar costs them, when it isn't free. */
+  familiarPrice?: string
+  /** A status line, like their Familiar plan having just started. */
+  notice?: string
 }): Page {
   const title = 'New agent · Languid'
-  const error = v.error ? `<p class="notice error" role="alert">${esc(v.error)}</p>` : ''
+  const error = v.error ? `<p class="notice error" role="alert">${esc(v.error)}</p>` : v.notice ? `<p class="notice" role="status">${esc(v.notice)}</p>` : ''
   // At the cap: say so, with no form.
   if (v.refused?.error === 'AgentLimit') return page(200, title, `<h1>New agent</h1><p class="notice">${esc(sentence(v.refused.message).replace(/([^.])$/, '$1.'))}</p>`, { app: true })
   const hosted = !v.refused
@@ -2152,6 +2156,7 @@ export function newAgentPage(v: {
     name, handle: v.handle ?? handleFromName(name), where, base: '/agents/new', labelledBy: 'na-ask', hosted,
     ...(v.suggestions ? { suggestions: v.suggestions } : {}), ...(v.domain !== undefined ? { domain: v.domain } : {}), ...(v.account ? { account: v.account } : {}),
     ...(v.selfHandle ? { selfHandle: v.selfHandle } : {}), ...(v.linkOffer ? { linkOffer: true } : {}),
+    ...(v.familiarPrice ? { familiarPrice: v.familiarPrice } : {}),
   })
   return page(
     200,
@@ -2160,7 +2165,8 @@ export function newAgentPage(v: {
       `<h1 id="na-ask">${one ? 'Name your agent.' : 'Where does your agent live?'}</h1>${error}${refusal}` +
       `<form class="wl-name na-form" id="new-agent" method="post" action="/agents/new">${choices}<p class="na-foot"><button class="k-primary">Make agent</button></p></form>` +
       `<script src="${WELCOME_JS_HREF}" defer></script>`,
-    { app: true, script: true },
+    // Make agent may go on to Stripe Checkout (a Familiar) or the account's own host (Your account).
+    { app: true, script: true, formAction: "'self' https:" },
   )
 }
 
@@ -3018,6 +3024,8 @@ export function welcomePage(v: {
   selfHandle?: string
   /** Whether an account they already have can be their agent (needs sign-in with Spaces). */
   linkOffer?: boolean
+  /** What a new Familiar costs them, when it isn't free. */
+  familiarPrice?: string
 }): Page {
   const job: FirstJob = v.job && (v.job !== 'other' || v.task?.trim()) ? v.job : 'hello'
   // Their own account is the default whenever it's on offer (Cameron, 2026-12-03: push people to their own agent).
@@ -3040,7 +3048,8 @@ export function welcomePage(v: {
     `<div class="wl-q"><h1 id="wl-ask">${one ? 'Name your agent.' : 'Where does your agent live?'}</h1>${choices}${error}</div>` +
     `<div class="wl-foot"><button>Start <kbd aria-hidden="true">↵</kbd></button></div></form>`
   const main = `<main class="wl"><div class="wl-panel">${rail}${body}</div></main>`
-  return { status: v.error ? 400 : 200, headers: headers("'self'", true), body: welcomeHead() + top + main + `<script src="${WELCOME_JS_HREF}" defer></script>` + '</html>' }
+  // Start may go on to Stripe Checkout (a Familiar) or the account's own host (Your account).
+  return { status: v.error ? 400 : 200, headers: headers("'self' https:", true), body: welcomeHead() + top + main + `<script src="${WELCOME_JS_HREF}" defer></script>` + '</html>' }
 }
 
 /**
@@ -3059,6 +3068,8 @@ export function accountChoices(v: {
   linkOffer?: boolean
   /** Whether a new account on Languid is on offer (not when they're out of free agents). */
   hosted?: boolean
+  /** What a new Familiar costs them, when it isn't free (a tag on its card, such as "$10 a month"). */
+  familiarPrice?: string
   /** The page Another name links to. */
   base: string
   /** The question the choices answer, by id. */
@@ -3079,11 +3090,11 @@ export function accountChoices(v: {
   const hosted = hostedOn
     ? card(
         'new',
-        'New account on Languid',
+        'New Familiar',
         `<div class="wl-who"><input id="agent-name" name="name" aria-label="Your agent's name" placeholder="Name" value="${esc(v.name)}" maxlength="64" autocomplete="off" spellcheck="false">${shuffle}</div>` +
           `<p class="wl-hd"><input id="agent-handle" name="handle" aria-label="Handle" placeholder="handle" value="${esc(v.handle)}" maxlength="31" autocomplete="off" autocapitalize="none" spellcheck="false"><span>${esc(v.domain ?? '')}</span></p>` +
           `<p class="wl-handle-status" aria-live="polite"></p>`,
-        v.selfHandle ? '' : `<span class="k-tag">Recommended</span>`,
+        (v.familiarPrice ? `<span class="k-tag">${esc(v.familiarPrice)}</span>` : '') + (v.selfHandle ? '' : `<span class="k-tag">Recommended</span>`),
       )
     : ''
   const self = v.selfHandle ? card('self', 'Your account', `<div class="wl-who">You</div><p class="wl-hd">${esc(v.selfHandle)}</p>`, `<span class="k-tag">Recommended</span>`) : ''

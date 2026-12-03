@@ -2,7 +2,7 @@
 // plans: a cloud sandbox and a volume for it. Built on the page kit (src/ui-kit.ts): label/value rows,
 // one next-step box when something needs paying, and payments as a log. Plain forms, no script.
 
-import { CREDIT_MAX, CREDIT_MIN, CREDIT_PACKS, isActive, isComp, PLANS, type CreditGrant, type Plan, type Subscription } from './billing.ts'
+import { CREDIT_MAX, CREDIT_MIN, CREDIT_PACKS, FAMILIAR_CREDIT_USD, isActive, isComp, PLANS, type CreditGrant, type Plan, type Subscription } from './billing.ts'
 import { shortWhen } from './activity-page.ts'
 import { KIT_CSS, kv, notice, section, tag } from './ui-kit.ts'
 import { esc, page, type Page } from './web.ts'
@@ -20,6 +20,8 @@ export interface BillingView {
   sandboxes: boolean
   sandbox?: Subscription & { hoursUsed: number; hoursIncluded: number; state: 'running' | 'starting' | 'asleep' }
   volume?: Subscription
+  /** Familiars: their subscription (seats), how many Familiars they have, and how many of those are free from before. */
+  familiars?: { plan?: Subscription & { seats?: number }; used: number; free: number }
   /** They've paid Stripe before, so the portal has a customer to show. */
   portal: boolean
   /** The viewer's time zone, for dates. */
@@ -48,7 +50,7 @@ const form = (fields: Record<string, string>, label: string, cls = '') =>
 const note = (html: string) => `<span class="k-note">${html}</span>`
 
 /** Each item's section in the docs. */
-const DOCS: Record<Plan, string> = { sandbox: '/docs/computers#what-the-cloud-computer-includes', volume: '/docs/computers#keep-files-on-a-volume' }
+const DOCS: Record<Plan, string> = { sandbox: '/docs/computers#what-the-cloud-computer-includes', volume: '/docs/computers#keep-files-on-a-volume', familiar: '/docs/agents#familiars' }
 
 /** A plan's row: its state (a tag only for a failed payment or an ending plan) and the one thing to do with it. */
 function planRow(v: BillingView, which: Plan, live: Subscription | undefined, blocked?: string): string {
@@ -117,8 +119,26 @@ export function billingPage(v: BillingView): Page {
         ['Volume', planRow(v, 'volume', v.volume, sandboxOn ? undefined : 'Needs a cloud sandbox.')],
       ]) + `<p class="k-tip">${s?.hoursIncluded ?? 100} hours a month. Without a volume, files are lost after 5 idle minutes.</p>`
 
+  // Familiars: seats on one subscription, each with its monthly credit. Shown once there's something to show.
+  const f = v.familiars
+  const fp = f?.plan && isActive(f.plan) ? f.plan : undefined
+  const seats = fp ? (fp.seats ?? 1) : 0
+  const unused = fp && !isComp(fp) ? Math.max(0, seats - Math.max(0, f!.used - f!.free)) : 0
+  const familiars =
+    f && (fp || f.used > 0)
+      ? kv([
+          ['Familiars', `<span>${f.used}</span>${f.free ? note(`${Math.min(f.free, f.used)} free from before`) : ''}`],
+          ...(fp
+            ? ([
+                ['Paid seats', `<span>${seats}</span>${note(`$${PLANS.familiar.usd * seats} a month, $${FAMILIAR_CREDIT_USD * seats} of credit each month`)}` + (unused ? form({ action: 'seats', plan: 'familiar', seats: String(seats - 1) }, 'Remove an unused seat', 'k-quiet') : '')],
+                ['Plan', planRow(v, 'familiar', fp)],
+              ] as [string, string][])
+            : []),
+        ]) + `<p class="k-tip">Each new Familiar takes a seat. <a href="/agents/new?where=new">New Familiar</a></p>`
+      : ''
+
   // Payments and credit changes, newest first.
-  const label = { stripe: 'Payment', admin: 'Added by Languid', invite: 'Invite' } as const
+  const label = { stripe: 'Payment', admin: 'Added by Languid', invite: 'Invite', familiar: 'Familiar credit' } as const
   const history = v.grants.length
     ? `<ul class="k-log">${v.grants
         .map(
@@ -142,6 +162,7 @@ export function billingPage(v: BillingView): Page {
       notice(v.notice) +
       next +
       section('Model credit', credit, `<span>Provider price + ${v.markupPct}%</span>`) +
+      (familiars ? section('Familiars', familiars, `<span>$${PLANS.familiar.usd} a month each</span>`) : '') +
       section('Cloud sandbox', plans, '<span>Monthly</span>') +
       (payment || history ? section('Payments', payment + history) : ''),
     {

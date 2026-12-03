@@ -157,3 +157,33 @@ test('the CLI shows the free agent limit as its sentence', async () => {
   const text = 'Your first agent on Languid is free. More agents will be paid, and that isn’t open yet.'
   assert.equal(describeError(new XrpcError('ai.languid.agent.create', 402, 'FreeAgentLimit', text)), text)
 })
+
+test('Familiars: where they are paid, a new one needs a free one from before or a seat', async () => {
+  const { agentRefusal, grandfatherFamiliars } = await import('../src/agent-tier.ts')
+  // New owner, no seats: refused with the price, whatever the free count says.
+  const none = agentRefusal({ hosted: 0, total: 0, free: 5, max: 5, familiars: { free: 0, seats: 0 } })
+  assert.equal(none?.error, 'FamiliarPlan')
+  assert.equal(none?.status, 402)
+  assert.match(none!.message, /\$10 a month/)
+  assert.equal(agentRefusal({ hosted: 0, total: 0, free: 5, max: 5, familiars: { free: 0, seats: 1 } }), undefined)
+  assert.equal(agentRefusal({ hosted: 2, total: 2, free: 5, max: 5, familiars: { free: 2, seats: 1 } }), undefined)
+  assert.equal(agentRefusal({ hosted: 3, total: 3, free: 5, max: 5, familiars: { free: 2, seats: 1 } })?.error, 'FamiliarPlan')
+  // Their own account is never a Familiar; the cap still holds.
+  assert.equal(agentRefusal({ hosted: 0, total: 0, free: 0, max: 5, hostedHere: false, familiars: { free: 0, seats: 0 } }), undefined)
+  assert.equal(agentRefusal({ hosted: 0, total: 5, free: 0, max: 5, familiars: { free: 0, seats: 9 } })?.error, 'AgentLimit')
+
+  // Once: owners keep the Familiars they have free.
+  const pds = 'https://pds.languid.ai'
+  const state: any = {
+    pds,
+    agents: { a: entry('a', 'did:plc:carol'), b: entry('b', 'did:plc:carol'), own: entry('own', 'did:plc:dave', { self: true, pds }) },
+    owners: { 'did:plc:carol': {}, 'did:plc:dave': {}, 'did:plc:erin': {} },
+  }
+  assert.equal(grandfatherFamiliars(state, new Date('2026-12-03T21:00:00Z')), true)
+  assert.equal(state.owners['did:plc:carol'].freeFamiliars, 2)
+  assert.equal(state.owners['did:plc:dave'].freeFamiliars, undefined)
+  assert.equal(state.familiarsFrom, '2026-12-03T21:00:00.000Z')
+  state.agents.c = entry('c', 'did:plc:carol')
+  assert.equal(grandfatherFamiliars(state), false)
+  assert.equal(state.owners['did:plc:carol'].freeFamiliars, 2)
+})

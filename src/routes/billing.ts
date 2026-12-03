@@ -1,11 +1,12 @@
 // /billing: model credit and the monthly plans (cloud sandbox, volume), bought through Stripe.
 import type http from 'node:http'
-import { createCreditCheckout, createPortalSession, createSubscriptionCheckout, creditAmount, CREDIT_MAX, CREDIT_MIN, customerOf, grantsOf, isActive, isComp, isPlan, PLANS, setCancelAtPeriodEnd, stripeConfig, type BillingEntry } from '../billing.ts'
+import { createCreditCheckout, createPortalSession, createSubscriptionCheckout, creditAmount, CREDIT_MAX, CREDIT_MIN, customerOf, grantsOf, isActive, isComp, isPlan, PLANS, setCancelAtPeriodEnd, setSeats, stripeConfig, applySubscription, type BillingEntry } from '../billing.ts'
+import { hostedAgentsOf } from '../agent-tier.ts'
 import { billingPage } from '../billing-page.ts'
 import type { RunnerHub } from '../hub.ts'
 import { MANAGED_MARKUP } from '../owners.ts'
 import { INCLUDED_HOURS, SANDBOX_COMPUTER, type SandboxProvider } from '../sandboxes.ts'
-import { saveState } from '../state.ts'
+import { saveState, updateState } from '../state.ts'
 import { simplePage } from '../web.ts'
 import type { StateView } from '../state-access.ts'
 import type { PageCtx, Route } from './ctx.ts'
@@ -67,7 +68,18 @@ export function billingRoutes(ctx: PageCtx, deps: BillingDeps): Route[] {
         if (!isPlan(plan)) return back('Unknown plan.', true)
         const b = state.billing?.[who.did]
         const live = b?.[plan]
+        if (action === 'seats' && plan === 'familiar') {
+          // Only an unused seat goes: never below the Familiars they have beyond the free ones.
+          const seats = Number(form.get('seats'))
+          const used = Math.max(0, hostedAgentsOf(state, who.did).length - (state.owners?.[who.did]?.freeFamiliars ?? 0))
+          if (!live || !isActive(live) || isComp(live) || !Number.isInteger(seats) || seats < Math.max(1, used) || seats >= (b?.familiar?.seats ?? 1)) return back('Nothing to change.', true)
+          const sub = await setSeats(stripe, live.id, seats)
+          updateState(readState(), (s) => applySubscription(s, sub))
+          log(`${who.handle} went down to ${seats} Familiar seats`)
+          return back(`You have ${seats} paid ${seats === 1 ? 'seat' : 'seats'} now.`)
+        }
         if (action === 'subscribe') {
+          if (plan === 'familiar') return seeOther(res, '/agents/new?where=new')
           if (!sandboxes) return back("Cloud sandboxes aren't offered here.", true)
           if (isActive(live)) return back(`You already have ${PLANS[plan].name.replace(/^Languid /, 'a ')}.`, true)
           if (plan === 'volume' && !isActive(b?.sandbox)) return back('A volume needs a cloud sandbox.', true)
@@ -125,6 +137,7 @@ export function billingRoutes(ctx: PageCtx, deps: BillingDeps): Route[] {
           ? { ...b.sandbox, hoursUsed: sandboxHours(b), hoursIncluded: INCLUDED_HOURS, state: sandboxStarting.has(who.did) ? 'starting' : key && hub.online(key) ? 'running' : 'asleep' }
           : undefined,
         volume: b?.volume,
+        ...(stripe ? { familiars: { ...(b?.familiar ? { plan: b.familiar } : {}), used: hostedAgentsOf(state, who.did).length, free: o?.freeFamiliars ?? 0 } } : {}),
         portal: !!customerOf(state, who.did),
         zone: zoneOf(req),
       }),

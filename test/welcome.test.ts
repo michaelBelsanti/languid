@@ -21,7 +21,7 @@ test('the welcome page is one step: where the agent lives, each choice showing t
   assert.match(html, /<button>Start <kbd aria-hidden="true">↵<\/kbd><\/button>/)
   // Three cards, their own account first, picked and recommended; a new account on Languid second.
   assert.deepEqual([...html.matchAll(/name="where" value="(\w+)"/g)].map((m) => m[1]), ['self', 'new', 'existing'])
-  assert.match(html, /<input type="radio" name="where" value="new"><span class="ring" aria-hidden="true"><\/span><b>New account on Languid<\/b><\/label>/)
+  assert.match(html, /<input type="radio" name="where" value="new"><span class="ring" aria-hidden="true"><\/span><b>New Familiar<\/b><\/label>/)
   assert.equal(html.match(/Recommended/g)?.length, 1)
   assert.match(html, /id="agent-name" name="name"[^>]*value="Fern"/)
   assert.match(html, /<p class="wl-hd"><input id="agent-handle" name="handle"[^>]*value="fern"[^>]*><span>\.languid\.ai<\/span><\/p>/)
@@ -36,7 +36,7 @@ test('the welcome page is one step: where the agent lives, each choice showing t
   // A choice comes back picked; another account keeps its handle.
   assert.match(welcomePage({ ...base, selfHandle: 'void.comind.network', where: 'new' }).body.toString(), /value="new" checked>/)
   // Without their own account on offer, the new account is picked and recommended.
-  assert.match(welcomePage({ ...base, linkOffer: true }).body.toString(), /value="new" checked><span class="ring" aria-hidden="true"><\/span><b>New account on Languid<\/b><span class="k-tag">Recommended<\/span>/)
+  assert.match(welcomePage({ ...base, linkOffer: true }).body.toString(), /value="new" checked><span class="ring" aria-hidden="true"><\/span><b>New Familiar<\/b><span class="k-tag">Recommended<\/span>/)
   const mine = welcomePage({ ...base, linkOffer: true, where: 'existing', account: 'helper.example.com' }).body.toString()
   assert.match(mine, /name="where" value="existing" checked>/)
   assert.match(mine, /name="account"[^>]*value="helper\.example\.com"/)

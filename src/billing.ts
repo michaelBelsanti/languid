@@ -20,13 +20,21 @@ import crypto from 'node:crypto'
 import type { State } from './state.ts'
 import type { StateView } from './state-access.ts'
 
-/** Monthly subscriptions: a cloud sandbox, and a volume that keeps its files. */
+/**
+ * Monthly subscriptions: a cloud sandbox, a volume that keeps its files, and Familiars. A Familiar is an agent with an
+ * account of its own on Languid's PDS (Cameron, 2026-12-03: "Familiar is kinda cool"): one seat each, $10 a month with
+ * FAMILIAR_CREDIT_USD of model credit each month. An agent on the owner's own account stays free.
+ */
 export const PLANS = {
   sandbox: { usd: 10, name: 'Languid cloud sandbox', description: 'A Linux computer for your agents that starts when they use it' },
   volume: { usd: 3, name: 'Languid sandbox volume', description: '10 GB that keeps files in /workspace between runs' },
+  familiar: { usd: 10, name: 'Languid Familiar', description: 'An agent with its own account on Languid, and $4 of model credit each month' },
 } as const
 export type Plan = keyof typeof PLANS
-export const isPlan = (v: unknown): v is Plan => v === 'sandbox' || v === 'volume'
+export const isPlan = (v: unknown): v is Plan => v === 'sandbox' || v === 'volume' || v === 'familiar'
+
+/** Model credit each Familiar seat brings every month, in US dollars. */
+export const FAMILIAR_CREDIT_USD = 4
 
 /** An owner's subscription to a plan, as Stripe last reported it. */
 export type Subscription = {
@@ -45,6 +53,8 @@ export type BillingEntry = {
   stripeCustomer?: string
   sandbox?: Subscription & { usedSeconds?: number; usedMonth?: string }
   volume?: Subscription
+  /** Familiars: one subscription, one seat (quantity) per Familiar paid for. */
+  familiar?: Subscription & { seats?: number }
   /** When the volume's files were deleted, 14 days after its subscription ended. */
   volumeDeletedAt?: string
 }
@@ -78,7 +88,7 @@ export type CreditGrant = {
   did: string
   /** Positive for credit, negative for a refund. */
   usd: number
-  source: 'stripe' | 'admin' | 'invite'
+  source: 'stripe' | 'admin' | 'invite' | 'familiar'
   /** What paid for it: a Checkout Session id, with its PaymentIntent for matching refunds. */
   ref?: { session?: string; paymentIntent?: string }
   at: string
@@ -164,10 +174,10 @@ export async function createCreditCheckout(
   return { id: json.id, url: json.url }
 }
 
-/** A Checkout Session for a monthly plan. */
+/** A Checkout Session for a monthly plan (one seat). `back` is where Stripe returns to, by path: done and cancelled. */
 export async function createSubscriptionCheckout(
   cfg: StripeConfig,
-  opts: { did: string; handle: string; plan: Plan; origin: string; customer?: string },
+  opts: { did: string; handle: string; plan: Plan; origin: string; customer?: string; back?: { success: string; cancel: string } },
   fetchImpl: typeof fetch = fetch,
 ): Promise<{ id: string; url: string }> {
   const plan = PLANS[opts.plan]
@@ -191,8 +201,8 @@ export async function createSubscriptionCheckout(
     subscription_data: { metadata: meta, description: `${plan.name} for ${opts.handle}` },
     ...(opts.customer ? { customer: opts.customer, ...(cfg.tax ? { customer_update: { address: 'auto', name: 'auto' } } : {}) } : {}),
     ...(cfg.tax ? { automatic_tax: { enabled: true }, billing_address_collection: 'required' } : {}),
-    success_url: `${opts.origin}/billing?subscribed=${opts.plan}`,
-    cancel_url: `${opts.origin}/billing`,
+    success_url: `${opts.origin}${opts.back?.success ?? `/billing?subscribed=${opts.plan}`}`,
+    cancel_url: `${opts.origin}${opts.back?.cancel ?? '/billing'}`,
   })
   const r = await fetchImpl('https://api.stripe.com/v1/checkout/sessions', {
     method: 'POST',
@@ -202,6 +212,43 @@ export async function createSubscriptionCheckout(
   const json: any = await r.json().catch(() => ({}))
   if (!r.ok || typeof json?.url !== 'string') throw new Error(`Stripe didn't start a checkout: ${json?.error?.message ?? r.status}`)
   return { id: json.id, url: json.url }
+}
+
+/**
+ * Change a subscription's seats (its one item's quantity). Adding a seat charges the rest of this month now (prorated,
+ * invoiced at once) and fails if the card is declined; removing one takes effect with no refund. Returns Stripe's subscription.
+ */
+export async function setSeats(cfg: StripeConfig, subscription: string, seats: number, fetchImpl: typeof fetch = fetch): Promise<any> {
+  const auth = { authorization: `Bearer ${cfg.secretKey}` }
+  const url = `https://api.stripe.com/v1/subscriptions/${encodeURIComponent(subscription)}`
+  const sub: any = await (await fetchImpl(url, { headers: auth })).json().catch(() => ({}))
+  const item = sub?.items?.data?.[0]?.id
+  if (typeof item !== 'string') throw new Error(sub?.error?.message ?? 'no subscription item')
+  const adding = seats > Number(sub.items.data[0].quantity ?? 1)
+  const r = await fetchImpl(url, {
+    method: 'POST',
+    headers: { ...auth, 'content-type': 'application/x-www-form-urlencoded' },
+    body: stripeForm({ items: { 0: { id: item, quantity: seats } }, proration_behavior: adding ? 'always_invoice' : 'none', ...(adding ? { payment_behavior: 'error_if_incomplete' } : {}) }),
+  })
+  const json: any = await r.json().catch(() => ({}))
+  if (!r.ok) throw new Error(json?.error?.message ?? `HTTP ${r.status}`)
+  return json
+}
+
+/**
+ * Grant a Familiar subscription's monthly credit: FAMILIAR_CREDIT_USD per seat, once per paid period (the id holds the
+ * subscription, the period and the seat count, so a redelivered event or a later event in the same period grants
+ * nothing, and a seat added mid-period grants only its own share). Owners with no budget (unlimited) get nothing.
+ */
+export function grantFamiliarCredit(state: State, did: string, sub: { id: string; status: string; periodEnd?: string; seats?: number }, at: string): number {
+  if (!isActive(sub) || isComp(sub) || !sub.periodEnd || sub.status === 'past_due') return 0
+  if (state.owners?.[did]?.budgetUsd === undefined) return 0
+  const seats = Math.max(0, Math.floor(sub.seats ?? 1))
+  let granted = 0
+  for (let n = 1; n <= seats; n++) {
+    if (grantCredit(state, `familiar:${sub.id}:${sub.periodEnd}:${n}`, { did, usd: FAMILIAR_CREDIT_USD, source: 'familiar', at })) granted += FAMILIAR_CREDIT_USD
+  }
+  return granted
 }
 
 /** Cancel a subscription at the end of its paid month, or take that back. Returns Stripe's subscription. */
@@ -269,16 +316,19 @@ export function applySubscription(state: State, obj: any, now = new Date()): { d
   // A different subscription to the same plan replaces an ended one, not a live one.
   if (prior && prior.id !== obj.id && isActive(prior) && obj.status !== 'active') return { did, plan }
   const end = obj.current_period_end ?? obj.items?.data?.[0]?.current_period_end
-  const next: Subscription = {
+  const quantity = Number(obj.quantity ?? obj.items?.data?.[0]?.quantity)
+  const next: Subscription & { seats?: number } = {
     ...(prior?.id === obj.id ? prior : {}),
     id: obj.id,
     status: String(obj.status ?? 'active'),
     ...(typeof end === 'number' ? { periodEnd: new Date(end * 1000).toISOString() } : {}),
     cancelAtPeriodEnd: !!obj.cancel_at_period_end,
+    ...(plan === 'familiar' && quantity > 0 ? { seats: quantity } : {}),
   }
   if (['canceled', 'unpaid', 'incomplete_expired'].includes(next.status)) next.endedAt ??= now.toISOString()
   else delete next.endedAt
   b[plan] = next as any
+  if (plan === 'familiar') grantFamiliarCredit(state, did, next, now.toISOString())
   return { did, plan }
 }
 
@@ -332,7 +382,7 @@ export function applyStripeEvent(state: State, event: any, now = new Date()): st
     if (typeof obj.customer === 'string') b.stripeCustomer ??= obj.customer
     const plan: Plan = obj.metadata.kind
     // The subscription's own events carry its status; until one arrives, a completed checkout is active.
-    if (b[plan]?.id !== obj.subscription) b[plan] = { id: obj.subscription, status: obj.payment_status === 'paid' || obj.payment_status === 'no_payment_required' ? 'active' : 'incomplete' }
+    if (b[plan]?.id !== obj.subscription) b[plan] = { id: obj.subscription, status: obj.payment_status === 'paid' || obj.payment_status === 'no_payment_required' ? 'active' : 'incomplete', ...(plan === 'familiar' ? { seats: 1 } : {}) }
     return `subscribed ${did} to ${plan} (${b[plan]!.status})`
   }
   if (event?.type === 'customer.subscription.created' || event?.type === 'customer.subscription.updated' || event?.type === 'customer.subscription.deleted') {

@@ -4,6 +4,10 @@
 // never uses up a free agent. Every agent still counts toward the cap (each is a permanent DID). The free
 // count starts at 5, the same as the cap, so nobody is limited yet; LANGUID_FREE_HOSTED_AGENTS lowers it.
 // Agents an owner already has are kept: the check runs only when one is made.
+//
+// Familiars (Cameron, 2026-12-03): where Stripe is on, an agent on this PDS is a Familiar, paid per seat ($10 a month,
+// billing.ts PLANS.familiar). The ones owners had then stay free (grandfatherFamiliars); new owners get none free,
+// since an agent on their own account is free. Without Stripe (self-hosting), the free count above applies.
 
 import type { StateView } from './state-access.ts'
 
@@ -50,6 +54,28 @@ export interface AgentAllowance {
   max: number
   /** Whether the new agent's account would be hosted here. Default true. */
   hostedHere?: boolean
+  /**
+   * Where Familiars are paid (Stripe on): the ones kept free from before, and the seats they pay for. Then `free` is
+   * ignored, and a new agent here needs a free one or a seat.
+   */
+  familiars?: { free: number; seats: number }
+}
+
+/** What a Familiar costs, for messages: kept in step with billing.ts PLANS.familiar and FAMILIAR_CREDIT_USD. */
+export const FAMILIAR_PRICE = 'A Familiar is $10 a month, with $4 of model credit each month'
+
+/**
+ * Familiars became paid (Cameron, 2026-12-03): once, every owner keeps the ones they have free. Returns whether it
+ * changed `state` (false once done).
+ */
+export function grandfatherFamiliars(state: Pick<StateView, 'agents' | 'pds'> & { familiarsFrom?: string; owners?: Record<string, { freeFamiliars?: number }> }, now = new Date()): boolean {
+  if (state.familiarsFrom) return false
+  for (const [did, o] of Object.entries(state.owners ?? {})) {
+    const n = hostedAgentsOf(state, did).length
+    if (n > 0) o.freeFamiliars = Math.max(o.freeFamiliars ?? 0, n)
+  }
+  state.familiarsFrom = now.toISOString()
+  return true
 }
 
 /**
@@ -58,6 +84,10 @@ export interface AgentAllowance {
  */
 export function agentRefusal(a: AgentAllowance): { status: number; error: string; message: string } | undefined {
   if (a.total >= a.max) return { status: 403, error: 'AgentLimit', message: `you have ${a.max} agents, the most this service allows` }
+  if (a.hostedHere !== false && a.familiars) {
+    if (a.hosted < a.familiars.free + a.familiars.seats) return undefined
+    return { status: 402, error: 'FamiliarPlan', message: `${FAMILIAR_PRICE}.` }
+  }
   if (a.hostedHere !== false && a.hosted >= a.free) {
     return {
       status: 402,
