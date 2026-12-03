@@ -332,3 +332,23 @@ test('a reply without a target goes where the thread’s latest message came fro
   await bots.deliver('a1', 'thread1', 'hello again')
   assert.equal(calls.filter((c) => c.method === 'sendMessage').at(-1)!.body.chat_id, 42)
 })
+
+test('each chat keeps its own thread: a group thread messaging the DM doesn’t take the DM over, and old links are undone', async () => {
+  const { bots, state } = setup()
+  await bots.startAll()
+  await bots.add('did:plc:owner', '222222222:' + 'b'.repeat(35), 'a1')
+  const secret = state().telegramBots!['222'].secret!
+  const code = new URL(bots.linkUrl('did:plc:owner', 'a1', '222')).searchParams.get('start')!
+  bots.hook('222', secret, JSON.stringify({ message: { message_id: 1, from: { id: 42 }, chat: { id: 42, type: 'private' }, text: `/start ${code}` } }))
+  bots.hook('222', secret, JSON.stringify({ message: { message_id: 2, from: { id: 42 }, chat: { id: -100, type: 'supergroup', title: 'Cafe' }, text: '@my_agent_bot hi' } }))
+  await wait()
+  await bots.deliver('a1', 'thread1', 'psst', 'telegram')
+  assert.deepEqual(Object.keys(state().telegramBots!['222'].routes!), ['-100'])
+  // A web thread with no chat of its own still takes the DM, so replies come back to it.
+  await bots.deliver('a1', 'webthread', 'done', 'telegram')
+  assert.equal(state().telegramBots!['222'].routes!['42'], 'webthread')
+  // A DM linked into a group's thread before this is undone at startup.
+  state().telegramBots!['222'].routes!['42'] = 'thread1'
+  await bots.startAll()
+  assert.deepEqual(state().telegramBots!['222'].routes, { '-100': 'thread1' })
+})

@@ -244,18 +244,27 @@ export class TelegramBots {
 
   /** Point every bot's webhook here, and learn Languid's own bot's name. Webhooks persist on Telegram's side, so this is cheap. */
   async startAll() {
-    const shared = this.host.sharedToken?.()
-    if (shared) {
+    const sharedToken = this.host.sharedToken?.()
+    if (sharedToken) {
       try {
-        const me = await this.api(shared, 'getMe')
+        const me = await this.api(sharedToken, 'getMe')
         this.shared = { id: me.id, username: me.username, name: me.first_name ?? me.username }
-        await this.setWebhook(SHARED, shared)
-        await this.configure(SHARED, shared)
+        await this.setWebhook(SHARED, sharedToken)
+        await this.configure(SHARED, sharedToken)
       } catch (err: any) {
         this.errors.set(SHARED, err?.message ?? String(err))
         this.host.log(`telegram: Languid's bot didn't start: ${err?.message ?? err}`)
       }
     }
+    // A DM that send_message routed into a group's thread (before each chat kept its own thread) gets its own again.
+    const dmInGroupThread = (b: TelegramEntry) => {
+      const dm = b.user ? String(b.user) : ''
+      const t = b.routes?.[dm]
+      return !!t && Object.entries(b.routes!).some(([p, x]) => p !== dm && x === t && parsePlace(p).chat < 0)
+    }
+    if (Object.values(this.entries()).some(dmInGroupThread)) this.host.update((s) => {
+      for (const b of Object.values(s.telegramBots ?? {})) if (dmInGroupThread(b)) delete b.routes![String(b.user)]
+    })
     for (const e of Object.values(this.entries())) {
       if (!e.token) continue
       await this.setWebhook(e.key, e.token)
@@ -471,14 +480,15 @@ export class TelegramBots {
   /**
    * send_message from one of the agent's threads. Without `to`, it goes where that thread talks on
    * Telegram. With `to`: "telegram" is a DM to the owner, "telegram:<place>" a chat it already talks
-   * in; replies there then come back to this thread, unless that chat already talks to another.
+   * in; replies there then come back to this thread, unless that chat already talks to another or this
+   * thread already talks in a chat of its own: each chat or topic is one thread, and a thread one chat.
    */
   async deliver(agent: string, thread: string, text: string, to?: string, attachments: MessageAttachment[] = []): Promise<string> {
     const mine = Object.values(this.entries()).filter((e) => e.agent === agent && e.user)
     if (!to) {
       for (const e of mine) {
-        // Several places can share a thread (send_message to "telegram" routes the DM to it too):
-        // answer where the latest message came from. Object key order would put a DM first.
+        // Places that share a thread (from before each chat kept its own): answer where the latest
+        // message came from. Object key order would put a DM first.
         const places = Object.entries(e.routes ?? {}).filter(([, t]) => t === thread).map(([p]) => p)
         const last = this.lastIn.get(`${e.key}|${thread}`)
         const place = last && places.includes(last) ? last : places[0]
@@ -495,7 +505,7 @@ export class TelegramBots {
       const key = !want || /^dm$/i.test(want) ? String(e.user) : want
       if (key !== String(e.user) && !e.routes?.[key] && !e.chats?.[key]) continue
       await this.post(e, parsePlace(key), text, undefined, undefined, attachments)
-      if (!e.routes?.[key]) {
+      if (!e.routes?.[key] && !Object.values(e.routes ?? {}).includes(thread)) {
         this.host.update((s) => {
           const x = s.telegramBots?.[e.key]
           if (x) {
