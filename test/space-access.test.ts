@@ -312,3 +312,18 @@ test("a Space's owner approves or denies on the request page, signing in there",
     throw new Error('checked')
   }), /checked/)
 })
+
+test("runs Languid starts on its own (a wake after a sign-in, a Space answer, a Colibri retry) use the agent's Permissions mode, never deny", async () => {
+  const { savedRunApproval } = await import('../src/approvals.ts')
+  assert.equal(savedRunApproval(undefined), 'ask')
+  assert.equal(savedRunApproval('ask'), 'ask')
+  assert.equal(savedRunApproval('auto'), 'auto')
+  assert.equal(savedRunApproval('allow'), 'allow')
+  assert.equal(savedRunApproval('deny'), 'ask')
+  // 2026-12-03: Void's wake after its owner signed in ran with 'deny', so colibri_send was refused before anyone was asked.
+  const fs = await import('node:fs')
+  const src = fs.readFileSync(new URL('../src/server.ts', import.meta.url), 'utf8')
+  const body = src.slice(src.indexOf('async function tellRequester'), src.indexOf('\n  }\n', src.indexOf('async function tellRequester')))
+  assert.match(body, /savedRunApproval\(h\.config\.approval\)/)
+  assert.doesNotMatch(body, /'deny'/)
+})

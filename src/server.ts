@@ -50,7 +50,7 @@ import { isVia, now, NSID, onboardingMemory, languidSystemMemory, SYSTEM_DESCRIP
 import { DEFAULT_SERVICE, displayNameOf, getAgent, home, loadState, peekState as peekStateOnDisk, saveState, updateState, type PendingTask, type State } from './state.ts'
 import { stateReader, type StateView } from './state-access.ts'
 import { agentRefusal, FREE_HOSTED_AGENTS, hostedAgentsOf, sameHost } from './agent-tier.ts'
-import { moveRules } from './approvals.ts'
+import { moveRules, savedRunApproval } from './approvals.ts'
 import { bashCommand, parseCommands, RULE_TOOLS, suggestCommand, type ComputerRules } from './permissions.ts'
 import { hashToken, RunnerHub } from './hub.ts'
 import { ACCOUNTS_COOKIE, atprotoProtocol, CLIENT_SCOPE, cookie, EXTRA_SCOPES, extraScope, grantedExtras, SELF_AGENT_SCOPE, grantsSelfAgent, grantsTelemetry, LoginError, Logins, oauthKeysFromEnv, oauthOrigin, SESSION_COOKIE, type AgentSetup, type OAuthProtocol, type Page, type SpaceGrant } from './oauth.ts'
@@ -2480,7 +2480,7 @@ export function createService(opts: ServeOptions) {
       return await withLock(name, async () => {
         if (runs.busy(name, th) || threadState.stopping) return undefined
         const policy = machinePolicy(h.policy(), machine?.value)
-        const run = launchRun(h, { did: h.entry.owner, via: 'session' }, th, { model, auth, approval: h.config.approval === 'allow' || h.config.approval === 'auto' ? h.config.approval : 'ask', via: 'machine', runSession: {}, release, machine: { run: { wakeup: w, policy, maxSteps: MAX_STEPS }, key, ...(own ? { record: own } : {}) } })
+        const run = launchRun(h, { did: h.entry.owner, via: 'session' }, th, { model, auth, approval: savedRunApproval(h.config.approval), via: 'machine', runSession: {}, release, machine: { run: { wakeup: w, policy, maxSteps: MAX_STEPS }, key, ...(own ? { record: own } : {}) } })
         launched = true
         return run
       })
@@ -11003,7 +11003,8 @@ export function createService(opts: ServeOptions) {
     const thread = req.thread && h.threads.some((t) => t.rkey === req.thread) ? req.thread : undefined
     const from = { did: h.entry.agent.did, via: 'space-access' }
     try {
-      await startRun({ did: h.entry.owner, via: 'token' }, { agent: h.entry.name, prompt: text, ...(thread ? { thread } : {}), via: 'agent', from }, 'deny')
+      // The agent's own Permissions mode, as a Routine's run has: asks reach the owner (Inbox, notifications).
+      await startRun({ did: h.entry.owner, via: 'token' }, { agent: h.entry.name, prompt: text, ...(thread ? { thread } : {}), via: 'agent', from }, savedRunApproval(h.config.approval))
     } catch (e) {
       if (thread) await withLock(h.entry.name, () => h.persistUser(thread, { role: 'user', content: text, timestamp: Date.now() }, from)).catch(() => undefined)
       log(`${h.entry.name}: Space answer delivered${thread ? ` to ${thread}` : ''} without a run: ${e instanceof Error ? e.message : String(e)}`)
