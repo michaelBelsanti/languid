@@ -6,7 +6,7 @@ Languid is one service: the agent loop, with models and tools you plug in. You r
 
 ## What your PDS needs
 
-- **Spaces.** Agents keep their state in private spaces. The stock PDS has them from the Spaces beta on: `ghcr.io/bluesky-social/pds:0.4.600` or later (Languid's dev stack pins `ghcr.io/bluesky-social/pds@sha256:56a265473c54e76aa69902f73a6ec6eb44d90b49a40526a725bcf69ec3e22f93`). Languid also still works with the Spaces alpha build, which languid.ai runs until it moves to the beta. Data in an alpha PDS's spaces doesn't carry over to the beta by upgrading the image.
+- **Spaces.** Agents keep their state in private spaces. The stock PDS has them from the Spaces beta on: `ghcr.io/bluesky-social/pds:0.4.600` or later (Languid's dev stack pins `ghcr.io/bluesky-social/pds@sha256:56a265473c54e76aa69902f73a6ec6eb44d90b49a40526a725bcf69ec3e22f93`). Languid also still works with the Spaces alpha build, except for groups. Data in an alpha PDS's spaces doesn't carry over to the beta by upgrading the image ([moving from the alpha](hosting.md#upgrading-the-pds-image)).
 - **Its admin password.** The service makes an account on your PDS for each agent.
 - **Languid's space types.** Your PDS looks them up when you sign in, from `_lexicon.space.languid.ai` by default. To keep sign-in independent of languid.ai, set `PDS_LEXICON_AUTHORITY_DID` on the PDS to your Languid owner's DID (the installer prints it) and restart it. That setting applies to every app's schemas on that PDS.
 
@@ -37,6 +37,10 @@ If you already have an account on your PDS, make it the owner: you sign in to La
 
 With no account on the PDS yet, choose a new account instead: Languid makes one and prints its password once. Save it in a password manager.
 
+### Who can sign in
+
+By default, sign-in is by invite: the owner makes invite links on `/admin` ([Owners, invites and credit](hosting.md#owners-invites-and-credit)). To let anyone with an atproto account on a Spaces PDS sign in and make agents, set `LANGUID_OPEN_SIGNIN=1`. Each owner who comes in that way starts with $5 of credit on your model keys (`LANGUID_OPEN_SIGNIN_CREDIT_USD` changes it), and anyone but you may have up to 5 agents (`LANGUID_MAX_AGENTS_PER_OWNER`).
+
 ### More admins
 
 `LANGUID_ADMIN_DIDS` in `selfhost/languid.env` gives more people `/admin`: their DIDs, separated by commas. They can sign in even without an invite. Run the installer again after editing.
@@ -45,7 +49,7 @@ With no account on the PDS yet, choose a new account instead: Languid makes one 
 
 **A PDS on the same computer**, listening on localhost: run `./selfhost/install.sh --host-network`, so the container shares this computer's network. The service still listens on 127.0.0.1 only; `--listen <address>` picks another, such as `0.0.0.0` for every interface. The installer remembers both.
 
-**Back up `selfhost/languid.env`.** It holds your PDS admin password, and its `LANGUID_SECRET_KEY` opens the passwords and API keys the service saved.
+**Back up `selfhost/languid.env`.** It holds your PDS admin password, and its `LANGUID_SECRET_KEY` opens the passwords and API keys the service saved. The installer also adds keys for browser notifications and, on a new install with an HTTPS address, OAuth signing keys (`LANGUID_OAUTH_KEYS`), so sign-ins last far longer than about two weeks.
 
 `./selfhost/install.sh --help` lists flags for running it without questions.
 
@@ -104,6 +108,23 @@ Set models in `selfhost/languid.env`, then run `./selfhost/install.sh` again to 
 
 Owners can also connect their own ChatGPT, Grok, Anthropic or OpenRouter accounts in [Settings → Models](/settings/models), and their own servers that accept Anthropic's Messages API under **Your own server**. Those servers must use `https://` and a public address unless you set `LANGUID_ALLOW_LOCAL_MODEL_URLS=1`.
 
+## Features that need more setup
+
+Chat, memory, routines, tools on your computers and agents' sites work as soon as the service runs. These need a setting in `languid.env` or something outside Languid:
+
+| feature | what it needs |
+|---|---|
+| Telegram | an HTTPS address: Telegram sends messages to `<LANGUID_URL>/telegram/hook/…`. Owners add their own bots on `/telegram/new` ([Telegram](site/telegram.md)); `TELEGRAM_BOT_TOKEN` adds one bot every owner can link to |
+| Discord | nothing more: owners add their bots on `/discord` ([Discord](site/discord.md)), and the service connects out to Discord |
+| Atmosphere groups | `LANGUID_GROUPS=1` and a PDS on the Spaces beta. A group's host tells Languid about new posts, so the service needs an address that host can reach: its HTTPS `LANGUID_URL`, or `LANGUID_GROUPS_NOTIFY_URL` |
+| Colibri | nothing; on unless `LANGUID_COLIBRI=0` |
+| Web search | owners add their own Brave, Exa, Tavily or Parallel key in Settings. With `TAVILY_API_KEY` or `PARALLEL_API_KEY` on the service, owners can also search on your key, paid from their credit |
+| Email (sign-up and password reset links, email notifications) | a comail account: `COMAIL_API_KEY`, `COMAIL_DID` and `COMAIL_FROM`. Without them, Languid sends no email, and an admin resets a password with the PDS's `com.atproto.admin.updateAccountPassword` |
+| Browser notifications | `LANGUID_VAPID_PUBLIC_KEY` and `LANGUID_VAPID_PRIVATE_KEY`, which the installer adds, and an HTTPS address (or `127.0.0.1`) |
+| Cloud sandboxes | `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET` (a Modal account, billed per use). Without them, agents run tools only on computers you connect |
+| Selling credit | `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` ([Credit and billing](hosting.md#credit-and-billing)). Without them, `/billing` shows credit and says buying isn't open |
+| Sites on their own address | `LANGUID_SITES_HOST`, a host name your proxy sends to the service. Without it, sites are at `<LANGUID_URL>/_sites/` |
+
 ## Options
 
 All optional, in `languid.env`:
@@ -113,8 +134,9 @@ All optional, in `languid.env`:
 | `LANGUID_HOUSE_MODELS` | comma-separated `provider/model` values: the only models others run on your keys, listed first in pickers |
 | `LANGUID_ALLOW_LOCAL_MODEL_URLS` | `1` lets owners add `http://` and private-network model servers under Your own server in Settings → Models. Leave it off when people you don't trust have accounts. Ignored on Fly (`FLY_APP_NAME` set) |
 | `LANGUID_INVITES_FROM` | a Bluesky handle the landing page sends people to for invites |
-| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | sell credit on /billing ([Credit and billing](hosting.md#credit-and-billing)) |
-| `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET` | cloud sandboxes on Modal |
+| `LANGUID_OPEN_SIGNIN`, `LANGUID_OPEN_SIGNIN_CREDIT_USD`, `LANGUID_MAX_AGENTS_PER_OWNER` | who can sign in without an invite, and limits ([Who can sign in](#who-can-sign-in)) |
+| `LANGUID_OAUTH_KEYS` | OAuth signing keys (a JSON list of private ES256 JWKs, newest first). Add one with `node scripts/oauth-key.ts` from the checkout ([details](hosting.md#secrets)) |
+| `LANGUID_RATE_LIMITS` | `off` turns off per-address rate limits |
 
 ## Day to day
 

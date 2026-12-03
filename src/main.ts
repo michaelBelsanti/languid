@@ -530,9 +530,10 @@ async function ensureAgentForSetup(state: ReturnType<typeof loadState>, service:
   }
 }
 
-/** The owner's password: LANGUID_OWNER_APP_PASSWORD, else asked for without echo, else read from a pipe. */
+/** The owner's password: LANGUID_OWNER_PASSWORD (or its old name LANGUID_OWNER_APP_PASSWORD), else asked for without echo, else read from a pipe. */
 async function readAppPassword(prompt: string): Promise<string> {
-  if (process.env.LANGUID_OWNER_APP_PASSWORD) return process.env.LANGUID_OWNER_APP_PASSWORD.trim()
+  const fromEnv = process.env.LANGUID_OWNER_PASSWORD || process.env.LANGUID_OWNER_APP_PASSWORD
+  if (fromEnv) return fromEnv.trim()
   if (!process.stdin.isTTY) {
     let text = ''
     for await (const chunk of process.stdin) text += chunk
@@ -1558,7 +1559,7 @@ async function main() {
           throw new Error(`this installation already has owner ${state.owner.handle} (${state.owner.did}); state is in ${home()}`)
         }
         const password = await readAppPassword(`Password for ${handle}: `)
-        if (!password) throw new UsageError('the account\'s password is required (or set LANGUID_OWNER_APP_PASSWORD)', 'init')
+        if (!password) throw new UsageError('the account\'s password is required (or set LANGUID_OWNER_PASSWORD)', 'init')
         const owner = await (await import('./manager.ts')).adoptOwner(state, handle, password)
         console.log(`owner ${owner.handle} ${owner.did}`)
         console.log(c.dim('sign in with your own handle and password. next: languid agent create <name>'))

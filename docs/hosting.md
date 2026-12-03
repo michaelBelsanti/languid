@@ -194,7 +194,7 @@ languid admin budget alice.<domain> 20                      # set someone's cred
 - `--uses` is how many people one link signs up. For a room, make one link with `--uses 30`; `/admin` also shows its QR code, sized to project.
 - `--days` is how long the link works, 7 by default. `--model provider/id` picks the model their new agents start on.
 - The service keeps only a hash of each code. If making the account fails (a taken handle, a PDS outage), the link still works.
-- The PDS has no email, so nobody can reset a password by email. `com.atproto.admin.updateAccountPassword` on the PDS is the way back in.
+- Password reset by email (`/forgot-password`) needs comail (`COMAIL_API_KEY`, `COMAIL_DID`, `COMAIL_FROM`). Without it, `com.atproto.admin.updateAccountPassword` on the PDS is the way back in.
 
 `/admin` lists every owner with what they've spent and their credit, and can add credit, set it, make it unlimited, and give or take back a cloud sandbox and volume. It also shows the sign-up funnel.
 

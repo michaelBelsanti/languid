@@ -11,7 +11,7 @@
 #   ./selfhost/install.sh --image <ref>         run a published image instead of building one
 #
 # --existing makes an account you already have on the PDS the owner (asks for its password, or reads
-# LANGUID_OWNER_APP_PASSWORD); --new-owner makes a new account instead; with neither, it asks. The PDS
+# LANGUID_OWNER_PASSWORD); --new-owner makes a new account instead; with neither, it asks. The PDS
 # admin password comes from a prompt, or LANGUID_PDS_ADMIN_PASSWORD. It writes selfhost/languid.env
 # (mode 0600, git-ignored) and runs one container, `languid`, with its data in the volume languid_data.
 # See docs/self-hosting.md.
@@ -62,7 +62,9 @@ Then see docs/self-hosting.md to run the service against your own PDS."
 fi
 
 # ---- settings -------------------------------------------------------------------------------------
+fresh=0
 if [ ! -f languid.env ]; then
+  fresh=1
   echo "Languid runs against a PDS you already run. It needs the Spaces alpha build of the PDS and its"
   echo "admin password: Languid makes your owner account and one account per agent there."
   [ -n "$pds" ] || ask pds "PDS address (e.g. https://pds.example.com)"
@@ -159,6 +161,26 @@ else
   say "Building the image (the first build takes a few minutes)"
   docker build -q -f ../deploy/selfhost/Dockerfile --build-arg LANGUID_COMMIT="$(git rev-parse --short=12 HEAD 2>/dev/null || true)" -t "$image" .. >/dev/null
 fi
+# Keys the service can't make for itself. Web push (browser notifications) needs VAPID keys; added once.
+if [ -z "$(setting LANGUID_VAPID_PUBLIC_KEY)" ]; then
+  vapid=$(docker run --rm --entrypoint node "$image" --input-type=module -e "
+    const { generateVapidKeys } = await import('/app/src/notify.ts')
+    const k = generateVapidKeys()
+    console.log('LANGUID_VAPID_PUBLIC_KEY=' + k.publicKey + '\\nLANGUID_VAPID_PRIVATE_KEY=' + k.privateKey)" 2>/dev/null) || vapid=""
+  if [ -n "$vapid" ]; then
+    (umask 077; printf '%b\n' "$vapid" >> languid.env)
+    case "$url" in https://*) [ -n "$(setting LANGUID_VAPID_SUBJECT)" ] || remember LANGUID_VAPID_SUBJECT "$url" ;; esac
+  fi
+fi
+# On a new install with an HTTPS address, OAuth signing keys make Languid a confidential client, so
+# sign-ins last far longer than about two weeks. Not added to an existing install: its sign-ins stay as they are.
+if [ "$fresh" = 1 ] && [ -z "$(setting LANGUID_OAUTH_KEYS)" ]; then
+  case "$url" in https://*)
+    keys=$(docker run --rm -i --entrypoint node -v "$PWD/../scripts/oauth-key.ts:/oauth-key.ts:ro" "$image" /oauth-key.ts < /dev/null 2>/dev/null) || keys=""
+    [ -n "$keys" ] && remember LANGUID_OAUTH_KEYS "$keys"
+  ;; esac
+fi
+
 docker rm -f languid >/dev/null 2>&1 || true
 if [ "$host_network" = 1 ]; then
   net=(--network host -e "PORT=$port")
@@ -195,11 +217,11 @@ if [ -z "$owner_handle" ]; then
   if [ "$existing" = 1 ]; then
     [ -n "$owner" ] || ask owner "Your handle on this PDS (e.g. you.example.com)"
     [ -n "$owner" ] || die "your handle is required"
-    app_password=${LANGUID_OWNER_APP_PASSWORD:-}
+    app_password=${LANGUID_OWNER_PASSWORD:-${LANGUID_OWNER_APP_PASSWORD:-}}
     if [ -z "$app_password" ] && [ -t 0 ]; then
       read -r -s -p "The password of $owner: " app_password; echo
     fi
-    [ -n "$app_password" ] || die "the account's password is required (or set LANGUID_OWNER_APP_PASSWORD)"
+    [ -n "$app_password" ] || die "the account's password is required (or set LANGUID_OWNER_PASSWORD)"
     init_out=$(printf '%s' "$app_password" | docker exec -i languid languid init --existing "$owner" 2>&1) \
       || die "couldn't make $owner the owner: $(printf '%s' "$init_out" | grep -v -i 'experimental\|trace-warnings' | head -3)"
     unset app_password

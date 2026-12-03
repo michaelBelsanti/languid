@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 220, date: '2026-12-03', title: 'Self-hosting guide, up to date', body: 'The Self-host guide now says what each feature needs on your own install: Telegram, groups, web search, email, browser notifications, cloud sandboxes and selling credit, and how to open sign-in to anyone with an atproto account. The installer adds the keys for browser notifications, and on a new HTTPS install the keys that keep sign-ins from expiring after about two weeks.', href: '/docs/self-host#features-that-need-more-setup' },
   { n: 219, date: '2026-12-03', title: 'Cleaner notices', body: 'Messages like Saved or Added now sit in a small rounded box with a check, in place of the line down the left. Errors show a cross in red.', href: '/settings' },
   { n: 218, date: '2026-12-03', title: 'Sign in once for everything', body: 'When your own account is your agent, signing in now allows Bluesky, Bluesky chat and Colibri together, so your agent never sends you back to sign in for one of them. Your agent still asks before posting or sending. Settings only shows a Sign in again button when your sign-in is missing something.', href: '/docs/agents#run-your-own-account-as-an-agent' },
   { n: 217, date: '2026-12-03', title: 'One sign-in for Colibri', body: 'When your own account is your agent, allowing Colibri now covers joining, reading and posting in one sign-in. If your agent asks for access it already has, it tries again right away.', href: '/docs/app-passwords#your-own-account-as-your-agent' },
