@@ -3087,13 +3087,59 @@ export function aboutYouPage(v: { current?: OwnerProfile; notice?: string; shari
   })
 }
 
+// The terminal's sign-in (`languid login`): one calm card. The code is the hero, under the same label the
+// terminal prints it with ("Terminal code"), so whether they match is a glance rather than a sentence.
+const TERMINAL_STYLE = [
+  'body.tl-page{max-width:30rem}body.tl-page>hr{display:none}',
+  '.tl{display:flex;flex-direction:column;gap:var(--s-5);margin:clamp(1.5rem,9vh,5rem) auto 0;padding:var(--s-6);border:1px solid var(--line);border-radius:var(--r-panel);text-align:center}',
+  `.tl h1{margin:0;font-family:${DISPLAY};font-weight:var(--w-regular);font-size:var(--d-md);line-height:1.2}`,
+  '.tl p{margin:0}.tl .tl-sub{margin-top:calc(-1 * var(--s-3));color:var(--muted);font-size:var(--t-sm)}',
+  '.tl-label{display:block;margin:0 0 var(--s-2);font-size:var(--t-xs);font-weight:var(--w-medium);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}',
+  // The code: large monospace on the one filled surface, letter-spaced, selected whole with one click.
+  `.tl-code code{display:block;padding:var(--s-5) var(--s-3);border-radius:var(--r-block);background:var(--code);font-family:${MONO};font-size:clamp(1.75rem,8.5vw,2.25rem);font-weight:var(--w-medium);line-height:1;letter-spacing:.16em;text-indent:.16em;color:var(--fg);white-space:nowrap;user-select:all;-webkit-user-select:all}`,
+  '.tl-who{display:inline-flex;align-items:center;gap:var(--s-2);max-width:100%;font-size:var(--t-md);font-weight:var(--w-medium)}',
+  '.tl-who .h{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+  '.tl-av{display:grid;place-items:center;flex:none;width:1.75rem;height:1.75rem;border:1px solid var(--line);border-radius:50%;font-size:var(--t-xs);font-weight:var(--w-medium);color:var(--ink2)}',
+  '.tl-act{display:grid;gap:var(--s-2)}',
+  '.tl button{display:inline-flex;align-items:center;justify-content:center;height:var(--control);padding:0 var(--s-4);border-radius:var(--r-pill);font-size:var(--t-sm);line-height:1}',
+  '.tl-act button{width:100%}',
+  '.tl button.go{background:var(--fg);color:var(--bg);border-color:var(--fg)}.tl button.go:hover{background:var(--fg);color:var(--bg);border-color:var(--fg);opacity:.86}',
+  '.tl button.quiet{border-color:transparent;color:var(--muted)}.tl button.quiet:hover{background:var(--tint);border-color:transparent;color:var(--fg)}',
+  // Another account: a quiet link with a chevron that turns when the field opens under it.
+  '.tl-other>summary{display:inline-flex;align-items:center;gap:var(--s-1);list-style:none;cursor:pointer;font-size:var(--t-sm);color:var(--muted)}',
+  '.tl-other>summary::-webkit-details-marker{display:none}.tl-other>summary:hover{color:var(--fg)}',
+  '.tl-other>summary svg{width:.9rem;height:.9rem;transition:transform .12s ease-out}.tl-other[open]>summary svg{transform:rotate(180deg)}',
+  '.tl-other .tl-form{margin-top:var(--s-3)}',
+  '.tl-form{display:flex;gap:var(--s-2);text-align:left}',
+  '.tl-form input{flex:1;min-width:0;width:auto;height:var(--control);padding:0 var(--s-3);font-size:var(--t-sm);color:var(--fg)}',
+  '.tl-err{color:var(--red);font-size:var(--t-sm)}',
+  // Done or denied: the glyph in a hairline ring, the title, one muted line.
+  '.tl-mark{display:grid;place-items:center;width:2.75rem;height:2.75rem;margin:0 auto;border:1px solid var(--line);border-radius:50%}.tl-mark svg{width:1.25rem;height:1.25rem}',
+  '@media(max-width:47.99rem){.tl{margin-top:var(--s-4);padding:var(--s-5) var(--s-4)}.tl-form{flex-direction:column}.tl-form button{width:100%}}',
+].join('')
+
+const TL_CHEVRON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>'
+const TL_X = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5 17.5 17.5M17.5 6.5 6.5 17.5"/></svg>'
+
+/** A terminal sign-in page: the card alone under the mark, with no footer. */
+function terminalPage(status: number, card: string, opts: { headers?: Record<string, string>; formAction?: string; title?: string } = {}): Page {
+  return page(status, opts.title ?? 'Sign in your terminal · Languid', `<section class="tl">${card}</section>`, {
+    path: '',
+    footer: false,
+    bodyClass: 'tl-page',
+    style: TERMINAL_STYLE,
+    ...(opts.headers ? { headers: opts.headers } : {}),
+    ...(opts.formAction ? { formAction: opts.formAction } : {}),
+  })
+}
+
 /** The handle form for a terminal's sign-in, posting to `/oauth/login/handle`. */
-function terminalHandleForm(flow: string, handle = '', label = 'Continue') {
+function terminalHandleForm(flow: string, handle = '', label = 'Continue', main = true) {
   return (
-    `<form class="signin" method="post" action="/oauth/login/handle"><input type="hidden" name="flow" value="${esc(flow)}">` +
+    `<form class="tl-form" method="post" action="/oauth/login/handle"><input type="hidden" name="flow" value="${esc(flow)}">` +
     `<input name="handle" aria-label="Your atproto handle" placeholder="you${esc(handleExample)}" value="${esc(handle)}" ` +
     `autocomplete="username" autocapitalize="none" spellcheck="false" required>` +
-    `<button>${esc(label)}</button></form>`
+    `<button${main ? ' class="go"' : ''}>${esc(label)}</button></form>`
   )
 }
 
@@ -3102,38 +3148,45 @@ export function terminalHandlePage(
   v: { flow: string; origin: string; error?: string; handle?: string; status?: number },
   headers: Record<string, string> = {},
 ): Page {
-  return page(
+  return terminalPage(
     v.status ?? 200,
-    'Languid',
-    `<h2>Sign in your terminal</h2>` +
-      (v.error ? `<p class="error" role="alert">${esc(sentence(v.error))}</p>` : '') +
-      `<p>Sign in at your PDS, then confirm the code your terminal shows.</p>` +
-      terminalHandleForm(v.flow, v.handle),
+    `<h1>Sign in your terminal</h1>` +
+      (v.error ? `<p class="tl-err" role="alert">${esc(sentence(v.error))}</p>` : '') +
+      `<div><span class="tl-label">Your handle</span>${terminalHandleForm(v.flow, v.handle)}</div>`,
     { headers, formAction: toPds(v.origin) },
   )
 }
 
 /**
- * Approve a terminal's sign-in: who it signs in as and the code it should be showing. Reached from a
- * browser already signed in here, it also offers another account.
+ * Approve a terminal's sign-in: the code it should be showing, and the account it signs in as. Reached
+ * from a browser already signed in here, it also offers another account.
  */
 export function terminalConfirmPage(
   v: { flow: string; handle: string; did: string; code: string; origin: string; otherAccount: boolean },
   headers: Record<string, string> = {},
 ): Page {
-  return page(
+  const initial = (v.handle.match(/[a-z0-9]/i)?.[0] ?? '?').toUpperCase()
+  return terminalPage(
     200,
-    'Languid',
-    `<h2>Sign in your terminal</h2>` +
-      `<p>A terminal is asking to use Languid as <b>${esc(v.handle)}</b>.<br><span class="did">${esc(v.did)}</span></p>` +
-      `<p>It should be showing this code:</p><p><code class="big">${esc(v.code)}</code></p>` +
-      `<p>Approve only if you started this from your own terminal and the code matches.</p>` +
-      `<form method="post" action="/oauth/login/decide"><input type="hidden" name="flow" value="${esc(v.flow)}">` +
-      `<button name="decision" value="approve">Approve</button><button name="decision" value="deny">Deny</button></form>` +
+    `<h1>Sign in your terminal</h1>` +
+      `<div class="tl-code"><span class="tl-label" id="tl-code">Terminal code</span><code aria-labelledby="tl-code">${esc(v.code)}</code></div>` +
+      `<div><span class="tl-label">Account</span><span class="tl-who" title="${esc(v.did)}"><span class="tl-av" aria-hidden="true">${esc(initial)}</span><span class="h">${esc(v.handle)}</span></span></div>` +
+      `<form class="tl-act" method="post" action="/oauth/login/decide"><input type="hidden" name="flow" value="${esc(v.flow)}">` +
+      `<button class="go" name="decision" value="approve">Approve</button><button class="quiet" name="decision" value="deny">Deny</button></form>` +
       (v.otherAccount
-        ? `<details><summary>Use another account</summary>${terminalHandleForm(v.flow, '', 'Sign in')}</details>`
+        ? `<details class="tl-other"><summary>Use another account${TL_CHEVRON}</summary>${terminalHandleForm(v.flow, '', 'Sign in', false)}</details>`
         : ''),
     { headers, formAction: v.otherAccount ? toPds(v.origin) : undefined },
+  )
+}
+
+/** After the owner's decision: approved (the terminal is signed in) or denied. */
+export function terminalDonePage(approved: boolean, headers: Record<string, string> = {}): Page {
+  return terminalPage(
+    200,
+    `<span class="tl-mark">${approved ? ICON_CHECK : TL_X}</span>` +
+      (approved ? `<h1>Your terminal is signed in</h1><p class="tl-sub">Close this tab.</p>` : `<h1>Sign-in denied</h1><p class="tl-sub">Nothing was shared.</p>`),
+    { headers, title: `${approved ? 'Signed in' : 'Sign-in denied'} · Languid` },
   )
 }
 

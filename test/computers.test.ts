@@ -80,7 +80,7 @@ test('a computer joins with an invite and runs tools for the service', { skip: s
   const code = invite.out.match(/computer join \S+ (\S+)/)![1]
   // Without --yes and no terminal to ask in, joining refuses and leaves the code unused.
   const declined = await output(cli(path.join(tmp, 'declined'), ['computer', 'join', serviceUrl, code, '--name', 'declined']))
-  assert.match(declined.out, /What your agents run is saved/)
+  assert.match(declined.out, /saves commands, output, files read and screenshots/)
   assert.match(declined.out, /not connected: run again with --yes/)
   assert.ok(!fs.existsSync(path.join(tmp, 'declined', 'state.json')) || !JSON.parse(fs.readFileSync(path.join(tmp, 'declined', 'state.json'), 'utf8')).computer)
   const joiner = cli(computerHome, ['computer', 'join', serviceUrl, code, '--name', 'joined', '--yes', '--foreground'])

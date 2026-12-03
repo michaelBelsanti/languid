@@ -18,7 +18,7 @@ import { SpaceRepo } from './atproto/space.ts'
 import { Session, xrpc } from './atproto/xrpc.ts'
 import type { FeedbackSink } from './store.ts'
 import { runnerPlist, runnerService } from './launch-agent.ts'
-import { appPath, ensureMacApp, installAppRunner, runnersDir, snailPaths } from './mac-app.ts'
+import { ensureMacApp, installAppRunner, runnersDir, snailPaths } from './mac-app.ts'
 import { errorEvent } from './ops.ts'
 import { NSID, spaceAgentLexicon, spaceOwnerLexicon, spaceTelemetryLexicon, type Block } from './records.ts'
 import { tailnetSelf } from './tailscale.ts'
@@ -28,7 +28,7 @@ import { connectivityGuidance, requireChatService } from './service-health.ts'
 import { languidVersion, scrub } from './telemetry.ts'
 import { describeError, isExpected, isNetworkError } from './cli-errors.ts'
 import { clientUpdateNotice, installedClient } from './client-update.ts'
-import { RISK_DOCS, RISK_LINES, RISK_TITLE } from './computer-risk.ts'
+import { RISK_DOCS_SHORT, RISK_SHORT } from './computer-risk.ts'
 import { reportComputerError, scriptError, sendProblemReport } from './computer-report.ts'
 import { autostartEntry, autostartFile, linuxLogDir, runTray, TRAY_NAME } from './tray.ts'
 import { c, commandHelp, fullUsage, helpTopic, unknownCommand, unknownOption } from './cli-usage.ts'
@@ -788,11 +788,12 @@ async function loginCommand(state: ReturnType<typeof loadState>, handleArg: stri
   for (let link = 1; link <= LOGIN_LINKS; link++) {
     const started = await post('/oauth/login/start', handle ? { handle } : {})
     const loginUrl = validateBrowserLoginUrl(started.url, url, opts)
-    if (link === 1) console.log(`Open this link in your browser to sign in${handle ? ` as ${c.bold(handle)}` : ''}:\n\n  ${c.cyan(loginUrl)}\n`)
-    else console.log(`\n${c.yellow('That link timed out, so here is a new one.')} Open it in your browser:\n\n  ${c.cyan(loginUrl)}\n`)
-    console.log(`Then approve only if the page shows this code: ${c.bold(started.code)}`)
-    console.log(c.dim("If no browser window opens, copy the link into your browser's address bar.\n"))
-    if (process.stdout.isTTY && !process.env.LANGUID_NO_BROWSER) {
+    const opens = process.stdout.isTTY && !process.env.LANGUID_NO_BROWSER
+    if (link === 1) console.log(c.bold(`Sign in your terminal${handle ? ` as ${handle}` : ''}`))
+    else console.log(`\n${c.yellow('That link timed out. Here is a new one.')}`)
+    console.log(`\n  ${c.cyan(loginUrl)}\n  Terminal code  ${c.bold(started.code)}\n`)
+    console.log(c.dim(opens ? 'Opening your browser. Approve when the codes match.' : 'Open the link in your browser. Approve when the codes match.'))
+    if (opens) {
       try {
         const child = spawn(opener[0], [...opener.slice(1), loginUrl], { stdio: 'ignore', detached: true })
         child.on('error', () => {})
@@ -807,7 +808,7 @@ async function loginCommand(state: ReturnType<typeof loadState>, handleArg: stri
     const before = savedLogins(fresh).find((a) => sameLogin(a, { did: r.did, url }))
     useLogin(fresh, { url, token: r.token, did: r.did, handle: r.handle, expiresAt: r.expiresAt, defaultAgent: before?.defaultAgent })
     saveState(fresh)
-    console.log(`signed in as ${r.handle} ${c.dim(r.did)} until ${r.expiresAt.slice(0, 10)}`)
+    console.log(`\nsigned in as ${r.handle} until ${r.expiresAt.slice(0, 10)}`)
     return offerComputerSetup()
   }
   throw new Error(`the sign-in links timed out before anyone used them. Run languid login again when you're ready, or use Languid in your browser at ${url}`)
@@ -866,11 +867,10 @@ async function offerComputerSetup() {
   if (legacy && (await client.listComputers().then((ms) => ms.some((m) => m.name === legacy && !m.legacy), () => true))) return
   const hint = 'to let your agents run commands on this computer: languid computer setup'
   if (!process.stdin.isTTY || !process.stdout.isTTY) return console.log(c.dim(hint))
-  console.log('\nYour agents can work on this computer: read files and run commands here.')
-  console.log(c.dim('It keeps running in the background and starts at login.'))
+  console.log('\nYour agents can run commands and read files on this computer, from login on.')
   if (!(await confirmConnect(client.url))) return console.log(c.dim(`skipped; ${hint}`))
   try {
-    await setupComputer(state, { yes: true })
+    await setupComputer(state, { yes: true, confirmed: true })
   } catch (e: any) {
     const id = await reportComputerError('setup', e, { serviceUrl: client.url })
     console.error(c.yellow(`could not set up this computer: ${e.message}`))
@@ -893,9 +893,8 @@ const wrap = (text: string, width = Math.min(80, process.stdout.columns || 80)) 
  * then an explicit yes. Without a terminal to ask in, only `--yes` counts as one.
  */
 async function confirmConnect(serviceUrl: string, yes?: boolean): Promise<boolean> {
-  console.log(`\n${c.bold(RISK_TITLE)}`)
-  console.log(wrap(RISK_LINES.join(' ')))
-  console.log(c.dim(`${new URL(RISK_DOCS, serviceUrl)}\n`))
+  console.log(RISK_SHORT.map((l) => wrap(l)).join('\n'))
+  console.log(c.dim(new URL(RISK_DOCS_SHORT, serviceUrl).toString().replace(/^https:\/\//, '')))
   if (yes) return true
   if (!process.stdin.isTTY || !process.stdout.isTTY) {
     console.error(c.yellow('not connected: run again with --yes once you accept this'))
@@ -2615,12 +2614,13 @@ async function setupComputer(state: ReturnType<typeof loadState>, values: any) {
   if (registered && !values.name && !values.agent) {
     console.log(`"${computer!.name}" is already registered with ${client.url} for ${login.handle}`)
   } else {
-    if (!(await confirmConnect(client.url, values.yes))) return console.log(c.dim('this computer is not connected'))
+    // Already confirmed (after languid login): the notice was shown once, right before.
+    if (!values.confirmed && !(await confirmConnect(client.url, values.yes))) return console.log(c.dim('this computer is not connected'))
     const agents = values.agent ? String(values.agent).split(',').map((a: string) => a.trim()).filter(Boolean) : undefined
     const inv = await client.inviteComputer(agents, 5)
     const res = await (await import('./runner.ts')).register(client.url, inv.code, values.name ?? computer?.name)
     computer = { name: res.name, token: res.token }
-    console.log(`registered "${res.name}" for ${res.agents.join(', ') || 'no agents'}`)
+    console.log(c.dim(`registered "${res.name}" for ${res.agents.join(', ') || 'no agents'}`))
   }
   // Re-read: when the service runs on this computer, registering just changed this same file.
   const current = loadState()
@@ -2650,10 +2650,9 @@ async function setupComputer(state: ReturnType<typeof loadState>, values: any) {
     // Languid.app runs the runner, so macOS asks for permissions as "Languid", not "node".
     const app = ensureMacApp(ROOT)
     if (!('error' in app)) {
-      if (app.built) console.log(c.dim(`built ${appPath()}`))
       await installAppRunner(app.executable, runner)
       const online = await waitForRunner(client, computer!.name)
-      console.log(online ? `runner "${computer!.name}" is connected; Languid starts it at login` : c.yellow(`runner started but not connected yet; check: ${log}`))
+      console.log(online ? `"${computer!.name}" is connected and starts at login` : c.yellow(`runner started but not connected yet; check: ${log}`))
       console.log(c.dim(`logs: tail -f ${JSON.stringify(log)}    stop: Quit Languid in the menu bar`))
       return
     }

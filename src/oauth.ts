@@ -26,7 +26,7 @@ import { verifiedHandle } from './atproto/identity.ts'
 import { NSID } from './records.ts'
 import { timedPds } from './request-timing.ts'
 import { spaceArgsInForm } from './space-uri.ts'
-import { esc, noSpacesPage, notInvitedPage, sentence, simplePage, terminalConfirmPage, terminalHandlePage, type Page } from './web.ts'
+import { esc, noSpacesPage, notInvitedPage, sentence, simplePage, terminalConfirmPage, terminalDonePage, terminalHandlePage, type Page } from './web.ts'
 
 export type { Page }
 
@@ -821,7 +821,7 @@ export class Logins {
   async browse(id: unknown, session?: { did: string; handle: string }): Promise<Page> {
     const l = this.get(id)
     if (l.kind !== 'cli') throw new LoginError(404, LINK_GONE)
-    if (l.status === 'approved') return simplePage(200, 'Signed in', '<p>Your terminal is signed in. You can close this tab.</p>', { 'cache-control': 'no-store' })
+    if (l.status === 'approved') return terminalDonePage(true, { 'cache-control': 'no-store' })
     if (l.status === 'denied') throw new LoginError(410, LINK_GONE)
     // Opening the link again starts the browser part over, in whichever browser opened it last. A
     // link checker or preview that fetched it first (mail scanners, chat previews, SmartScreen) then
@@ -995,11 +995,11 @@ export class Logins {
     const clear = { 'set-cookie': this.setCookie('', 0) }
     if (form.get('decision') !== 'approve') {
       this.fail(l, 'the sign-in was denied in the browser')
-      return simplePage(200, 'Sign-in denied', '<p>Nothing was shared. You can close this tab.</p>', clear)
+      return terminalDonePage(false, clear)
     }
     l.status = 'approved'
     this.save()
-    return simplePage(200, 'Signed in', '<p>Your terminal is signed in. You can close this tab.</p>', clear)
+    return terminalDonePage(true, clear)
   }
 
   /** The CLI's poll: pending until the owner approves, then the session token (once). */

@@ -29,4 +29,6 @@ test('the docs say what gets saved and who can read it, and the CLI links there'
   const md = fs.readFileSync(new URL('../docs/site/computers.md', import.meta.url), 'utf8')
   assert.match(md, /^## Who can read what your agents do on a computer$/m)
   assert.match(md, /end-to-end encrypted/)
+  // The terminal links the page itself (RISK_DOCS_SHORT): this section has to be the first thing on it.
+  assert.equal(md.match(/^## .*$/m)?.[0], '## Who can read what your agents do on a computer')
 })
