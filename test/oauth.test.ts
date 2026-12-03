@@ -201,7 +201,7 @@ test('sign-in gives a session scoped to its owner', { skip: skipWithoutStack(up)
     const r = await fetch(`${url}/xrpc/${nsid}${params}`, { headers: { authorization: `Bearer ${tok}` } })
     return { status: r.status, body: (await r.json()) as any }
   }
-  assert.deepEqual((await get(done.token, 'ai.languid.session.get')).body, { did: alice.did, handle: alice.handle, via: 'session', agents: [entry.name] })
+  assert.deepEqual((await get(done.token, 'ai.languid.session.get')).body, { did: alice.did, handle: alice.handle, via: 'session', agents: [entry.name], agentHandles: { [entry.name]: entry.agent.handle } })
   assert.deepEqual((await get(bobToken, 'ai.languid.session.get')).body.agents, [])
   assert.equal((await get(token, 'ai.languid.session.get')).body.via, 'token')
 

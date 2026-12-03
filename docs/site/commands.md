@@ -32,8 +32,8 @@ See [Agents and memory](agents.md#use-the-browser-chat) and [Threads](agents.md#
 | command | what it does |
 |---|---|
 | `languid` | Open the agent you used last, or sign in and make your first one |
-| `languid chat [agent]` | Open an agent in pi, the terminal chat, in the folder you're in. Without a name, the agent you used last |
-| `languid chat <agent> --computer <name>` | The same, with commands and file changes on another [computer](computers.md) |
+| `languid chat [handle]` | Open an agent in pi, the terminal chat, in the folder you're in: `languid chat scout.languid.ai`, or `languid chat alice.bsky.social` for your own account. Without a handle, the agent you used last |
+| `languid chat <handle> --computer <name>` | The same, with commands and file changes on another [computer](computers.md) |
 | `languid run <agent> <prompt>` | Send one message without pi and print the reply, in a new thread |
 
 `languid run` flags:
@@ -44,7 +44,7 @@ See [Agents and memory](agents.md#use-the-browser-chat) and [Threads](agents.md#
 - `--auto` lets [Auto](computers.md#let-a-model-approve-safe-actions-auto) approve safe actions. The rest wait in your [Inbox](/inbox).
 - With no prompt, `languid run` reads it from stdin: `languid run scout -c <<< "and the tests?"`
 
-Anything after the agent's name in `languid chat` goes to pi: `languid chat scout -c` continues the last pi session in this folder. When pi asks for your OK, pick **Allow once**, **Always allow** (outside services) or **Deny** in pi, or answer in your [Inbox](/inbox). Closing pi cancels them.
+Anything after the agent's handle in `languid chat` goes to pi: `languid chat scout.languid.ai -c` continues the last pi session in this folder. When pi asks for your OK, pick **Allow once**, **Always allow** (outside services) or **Deny** in pi, or answer in your [Inbox](/inbox). Closing pi cancels them.
 
 ## Manage agents
 

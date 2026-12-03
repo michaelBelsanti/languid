@@ -155,7 +155,7 @@ Languid can run a Linux computer for your agents, so they have somewhere to work
 
 Your agent works on the computer you start the chat from. To choose another:
 
-- **Terminal:** `languid chat scout --computer laptop`
+- **Terminal:** `languid chat scout.languid.ai --computer laptop`
 - **Browser chat:** pick the computer under **Works on**.
 
 Each command runs on exactly one computer. Your agent can also name a computer for each command.

@@ -72,7 +72,7 @@ function deadline<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
   return Promise.race([p, late]).finally(() => clearTimeout(timer))
 }
 const LANGUID_TOOLS = TOOL_SPECS.map((s) => s.name)
-const NOT_ATTACHED = 'languid: this chat isn\'t connected to an agent; start one with: languid chat <agent>'
+const NOT_ATTACHED = 'languid: this chat isn\'t connected to an agent; start one with: languid chat <handle>'
 const BLOCK_TOOLS = TOOL_SPECS.filter((s) => s.executor === 'harness').map((s) => s.name)
 
 /**

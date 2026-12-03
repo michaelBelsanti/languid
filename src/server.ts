@@ -3212,7 +3212,9 @@ export function createService(opts: ServeOptions) {
     const state = reads.view()
     const o = state.owners?.[caller.did]
     const budget = o?.budgetUsd !== undefined ? { budgetUsd: o.budgetUsd, spentUsd: Number((o.spentUsd ?? 0).toFixed(4)) } : {}
-    return { did: caller.did, handle: caller.handle, via: caller.via, agents: agentsOf(state, caller.did), ...budget }
+    // agentHandles: each agent's handle by name, so `languid chat <handle>` needs no describe per agent.
+    const agentHandles = Object.fromEntries(Object.values(state.agents).filter((a) => a.owner === caller.did).map((a) => [a.name, a.agent.handle]))
+    return { did: caller.did, handle: caller.handle, via: caller.via, agents: agentsOf(state, caller.did), agentHandles, ...budget }
   }
 
   // The owner's model connections, as Model connections (/settings/models) shows them, for

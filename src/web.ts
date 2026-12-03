@@ -4375,7 +4375,7 @@ export function chatPage(v: ChatView): Page {
       // Under the box, one quiet line: the model, and the computer where tools run, each opening its own menu.
       `<div class="ctx">${modelPill}${computerPill}</div>` +
       `${modelMenu}${computerMenu}${approvalMenu}</div></form></div>` +
-      `<noscript><p class="error">The chat needs JavaScript. <code>languid chat ${esc(v.agent)}</code> works from a terminal.</p></noscript>` +
+      `<noscript><p class="error">The chat needs JavaScript. <code>languid chat ${esc(v.handle)}</code> works from a terminal.</p></noscript>` +
       `<script src="${CHAT_JS_HREF}" defer></script>`,
     { path: base, script: true, microphone: true, wide: true, footer: false },
   )

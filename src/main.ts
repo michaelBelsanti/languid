@@ -372,12 +372,7 @@ async function makeAgent(state: ReturnType<typeof loadState>, name: string, mode
   return { name: a.name, handle: a.agent.handle, did: a.agent.did, space: a.space }
 }
 
-/** The signed-in owner's agents, as the service lists them; on the service host, the ones in local state. */
-async function ownerAgents(state: ReturnType<typeof loadState>): Promise<string[]> {
-  return (await ownerAgentsOrUnknown(state)) ?? []
-}
-
-/** ownerAgents, or undefined when the service couldn't say. */
+/** The signed-in owner's agents (on the service host, the ones in local state), or undefined when the service couldn't say. */
 async function ownerAgentsOrUnknown(state: ReturnType<typeof loadState>): Promise<string[] | undefined> {
   try {
     return await fetchOwnerAgents(state)
@@ -394,18 +389,51 @@ async function fetchOwnerAgents(state: ReturnType<typeof loadState>): Promise<st
   return (await xrpc<{ agents?: string[] }>(url, 'ai.languid.session.get', { headers: { authorization: `Bearer ${token}` } })).agents ?? []
 }
 
+/** An agent of the owner's: its name (what the service and pi address it by) and its handle (what people type). */
+type OwnerAgent = { name: string; handle: string }
+
+/** The owner's agents with their handles; fails with why it couldn't say. */
+async function fetchOwnerAgentHandles(state: ReturnType<typeof loadState>): Promise<OwnerAgent[]> {
+  if (state.owner) return Object.values(state.agents).map((a) => ({ name: a.name, handle: a.agent.handle }))
+  const { url, token } = activeServer(state)
+  if (!url || !token) throw new Error('not signed in; run: languid login')
+  const s = await xrpc<{ agents?: string[]; agentHandles?: Record<string, string> }>(url, 'ai.languid.session.get', { headers: { authorization: `Bearer ${token}` } })
+  // A service from before agentHandles: ask each agent for its handle.
+  return Promise.all(
+    (s.agents ?? []).map(async (name) => ({
+      name,
+      handle: s.agentHandles?.[name] ?? (await clientFromState(state, name).describe().then((d) => d.handle, () => name)),
+    })),
+  )
+}
+
+/** The handles of the owner's agents, for messages: "; yours: a.example, b.example", or how to make one. */
+function yourHandles(agents: OwnerAgent[]): string {
+  return agents.length ? `; yours: ${agents.map((a) => a.handle).join(', ')}` : '; you have no agents yet, make one with: languid agent create <name>'
+}
+
+/** `languid chat <handle>`: the name of the owner's agent with that handle. A leading @ is fine. */
+async function agentByHandle(state: ReturnType<typeof loadState>, arg: string): Promise<string> {
+  const handle = arg.replace(/^@/, '').toLowerCase()
+  const agents = await fetchOwnerAgentHandles(state)
+  if (!handle.includes('.')) throw new UsageError(`"${arg}" is not a handle; open an agent by its full handle, like languid chat ${agents[0]?.handle ?? 'heron.languid.ai'}${yourHandles(agents)}`, 'chat')
+  const hit = agents.find((a) => a.handle.toLowerCase() === handle)
+  if (!hit) throw new UsageError(`you have no agent with the handle ${handle}${yourHandles(agents)}`, 'chat')
+  return hit.name
+}
+
 /**
  * No agent named and none remembered: open the only one, or ask which, or offer to make one.
  * Without a terminal to ask in, say what to run instead.
  */
 async function pickAgent(state: ReturnType<typeof loadState>): Promise<string> {
   // Fails when the service can't say, so a sign-in that ran out isn't taken for having no agents.
-  const agents = await fetchOwnerAgents(state)
-  if (agents.length === 1) return agents[0]
+  const agents = await fetchOwnerAgentHandles(state)
+  if (agents.length === 1) return agents[0].name
   if (!process.stdin.isTTY || !process.stdout.isTTY) {
     throw new UsageError(
       agents.length
-        ? `which agent? yours: ${agents.join(', ')}; open one with: languid chat <agent> (remembered after the first time)`
+        ? `which agent? yours: ${agents.map((a) => a.handle).join(', ')}; open one with: languid chat <handle> (remembered after the first time)`
         : 'you have no agents yet; make one with: languid agent create <name>',
       'chat',
     )
@@ -414,13 +442,14 @@ async function pickAgent(state: ReturnType<typeof loadState>): Promise<string> {
   try {
     if (agents.length) {
       console.log('Which agent?')
-      agents.forEach((a, i) => console.log(`  ${i + 1}. ${a}`))
+      agents.forEach((a, i) => console.log(`  ${i + 1}. ${a.handle}`))
       console.log(`  ${agents.length + 1}. make a new agent`)
       for (;;) {
         const ans = (await rl.question(`[1-${agents.length + 1}] `)).trim()
         const n = Number(ans)
-        if (agents.includes(ans)) return ans
-        if (Number.isInteger(n) && n >= 1 && n <= agents.length) return agents[n - 1]
+        const hit = agents.find((a) => a.handle.toLowerCase() === ans.replace(/^@/, '').toLowerCase())
+        if (hit) return hit.name
+        if (Number.isInteger(n) && n >= 1 && n <= agents.length) return agents[n - 1].name
         if (n === agents.length + 1 || /^(new|make)/i.test(ans)) break
       }
     } else {
@@ -626,7 +655,7 @@ async function accountCommand(state: ReturnType<typeof loadState>, rest: string[
 }
 
 /**
- * `languid chat [agent] [pi options…]`: open pi attached to an agent, in the current directory.
+ * `languid chat [handle] [pi options…]`: open pi attached to an agent, in the current directory.
  * Uses the pi pinned in this checkout, so the extension and pi always match.
  */
 async function chatCommand(args: string[]) {
@@ -642,8 +671,10 @@ async function chatCommand(args: string[]) {
   const { url } = activeServer(state)
   if (!url) throw new Error('not signed in; run: languid login')
   await requireChatService(url)
-  const named = args[0] && !args[0].startsWith('-') ? args[0] : undefined
-  const rest = named ? args.slice(1) : args
+  const arg = args[0] && !args[0].startsWith('-') ? args[0] : undefined
+  const rest = arg ? args.slice(1) : args
+  // The agent's handle names it; pi and the service address it by name.
+  const named = arg ? await agentByHandle(state, arg) : undefined
   const local = Object.keys(state.agents)
   // Nothing named or remembered: open the owner's only agent, or ask (and offer to make one).
   let agent = named ?? rememberedAgent(state) ?? (local.length === 1 ? local[0] : undefined) ?? (await pickAgent(state))
@@ -656,13 +687,7 @@ async function chatCommand(args: string[]) {
       if (e?.status === 401 || e?.status >= 500 || !isExpected(e) || isNetworkError(e)) throw e
       throw new Error(`cannot open ${agent}: ${describeError(e)}`)
     }
-    if (named) {
-      const agents = await ownerAgents(state)
-      throw new UsageError(
-        agents.length ? `no agent named "${agent}"; yours: ${agents.join(', ')}` : `no agent named "${agent}", and you have none yet; make one with: languid agent create <name>`,
-        'chat',
-      )
-    }
+    if (named) throw new UsageError(`you have no agent with the handle ${arg}${yourHandles(await fetchOwnerAgentHandles(state))}`, 'chat')
     // The remembered agent is gone (deleted, or made under another sign-in): forget it and ask again.
     console.error(c.yellow(`${agent} is gone; pick another`))
     rememberAgent(undefined)

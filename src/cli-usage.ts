@@ -35,7 +35,7 @@ export const COMMANDS: Record<string, string[]> = {
     'languid --version  show which release this is',
   ],
   chat: [
-    'languid [chat] [agent] [pi options…]  talk to an agent in pi, from any directory (default: the last agent you talked to)',
+    'languid [chat] [handle] [pi options…]  talk to an agent in pi, from any directory, like languid chat scout.languid.ai (default: the last agent you talked to)',
     '    your agent works on this computer when it is set up (languid computer setup); --computer <name> picks another',
   ],
   login: [
@@ -284,7 +284,9 @@ export function unknownCommand(word: string): string {
   const guess = closest(word, [...COMMAND_NAMES, 'help'])
   const hint = guess
     ? `Did you mean ${c.bold(`languid ${guess}`)}?`
-    : `To talk to an agent named ${word}: ${c.bold(`languid chat ${word}`)}`
+    : word.includes('.')
+      ? `To talk to the agent ${word}: ${c.bold(`languid chat ${word}`)}`
+      : `To talk to an agent: ${c.bold('languid chat <handle>')}`
   return `${c.red('error:')} languid has no command "${word}". ${hint}\n${c.dim('languid help lists every command.')}`
 }
 

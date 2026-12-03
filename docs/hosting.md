@@ -144,7 +144,7 @@ The installation token then works only from the service's host and the tailnet, 
 ```sh
 curl -fsSL https://<host>/install | sh   # installs the CLI and signs in to this service
 languid login --url https://<host>   # with a public address; the browser asks which account
-languid chat scout
+languid chat scout.<host>                          # an agent, by its handle
 languid computer setup                             # let agents run tools on this computer
 ```
 

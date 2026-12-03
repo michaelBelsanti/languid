@@ -61,17 +61,22 @@ test('languid chat without an agent lists yours or says how to make one', { skip
   for (const n of ['a', 'b']) await createAgent(loadState(), `pk${n}${sfx}`)
   const two = await run(clientHome, ['chat'])
   assert.notEqual(two.code, 0)
-  assert.match(two.out, new RegExp(`which agent\\? yours: pka${sfx}, pkb${sfx}; open one with: languid chat <agent>`))
-  // A wrong name lists yours; a remembered agent that's gone (made under another sign-in) is forgotten.
-  const wrong = await run(clientHome, ['chat', 'nope'])
+  const handles = `pka${sfx}\\.\\S+, pkb${sfx}\\.\\S+`
+  assert.match(two.out, new RegExp(`which agent\\? yours: ${handles}; open one with: languid chat <handle>`))
+  // A name that isn't a handle, or a handle that isn't yours, lists your handles.
+  const bare = await run(clientHome, ['chat', `pka${sfx}`])
+  assert.notEqual(bare.code, 0)
+  assert.match(bare.out, new RegExp(`"pka${sfx}" is not a handle; open an agent by its full handle, like languid chat pka${sfx}\\.\\S+; yours: ${handles}`))
+  const wrong = await run(clientHome, ['chat', 'nope.example.com'])
   assert.notEqual(wrong.code, 0)
-  assert.match(wrong.out, new RegExp(`no agent named "nope"; yours: pka${sfx}, pkb${sfx}`))
+  assert.match(wrong.out, new RegExp(`you have no agent with the handle nope\\.example\\.com; yours: ${handles}`))
+  // A remembered agent that's gone (made under another sign-in) is forgotten.
   const c0 = JSON.parse(fs.readFileSync(path.join(clientHome, 'state.json'), 'utf8'))
   fs.writeFileSync(path.join(clientHome, 'state.json'), JSON.stringify({ ...c0, defaultAgent: 'larry-guy' }))
   const stale = await run(clientHome, ['chat'])
   assert.notEqual(stale.code, 0)
   assert.match(stale.out, /larry-guy is gone/)
-  assert.match(stale.out, new RegExp(`which agent\\? yours: pka${sfx}, pkb${sfx}`))
+  assert.match(stale.out, new RegExp(`which agent\\? yours: ${handles}`))
   assert.equal(JSON.parse(fs.readFileSync(path.join(clientHome, 'state.json'), 'utf8')).defaultAgent, undefined)
   // agent list on the signed-in computer shows the owner's agents from the service, with handle and model.
   const list = await run(clientHome, ['agent', 'list'])
@@ -86,7 +91,7 @@ test('languid chat without an agent lists yours or says how to make one', { skip
   const client = JSON.parse(fs.readFileSync(path.join(clientHome, 'state.json'), 'utf8'))
   fs.writeFileSync(path.join(clientHome, 'state.json'), JSON.stringify({ ...client, computer: { name: 'box', token: 'box-token', serviceUrl: url } }))
   // Without a terminal it says how, then goes on to pi, which isn't needed here.
-  const child = spawn(process.execPath, [path.join(root, 'src/cli.ts'), 'chat', `pka${sfx}`], { env: { ...process.env, LANGUID_HOME: clientHome }, stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn(process.execPath, [path.join(root, 'src/cli.ts'), 'chat', loadState().agents[`pka${sfx}`].agent.handle], { env: { ...process.env, LANGUID_HOME: clientHome }, stdio: ['ignore', 'pipe', 'pipe'] })
   let out = ''
   child.stdout.on('data', (d) => (out += d))
   child.stderr.on('data', (d) => (out += d))
