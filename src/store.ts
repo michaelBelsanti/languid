@@ -75,6 +75,7 @@ import { askInsteadOfAllow, DEFAULT_POLICY, parsePolicy, withBuiltins, type Poli
 import { agentShellProblem, decideCall, emptyRules, NO_RULES, type CallDecision, type ComputerRules } from './permissions.ts'
 import { withCanonicalModel } from './model-aliases.ts'
 import { appViewCall, COLIBRI, COLIBRI_HINT, colibriAppView, colibriEnabled, runColibri } from './colibri.ts'
+import { VISITOR_EXCLUDED, VISITOR_TOOLS, visitorNote } from './messaging.ts'
 import { DESKTOP_INTRO, GROUP_POSTS, HELPER_EXCLUDED, intentionProblem, METHOD_TOOLS, migratePrompt, piTools, specByName, takesLock, withoutIntention } from './tools.ts'
 
 /** How send_message reaches people outside the thread's own client (the Discord bots). */
@@ -1117,6 +1118,7 @@ export class AgentStore {
     // Nor can its approval mode: computer tools ask, whatever it says. Nor its sites: every fetch asks.
     if (this.config.approval !== undefined) this.config = { ...this.config, approval: undefined }
     if (this.config.fetchDomains !== undefined) this.config = { ...this.config, fetchDomains: undefined }
+    if (this.config.messaging !== undefined) this.config = { ...this.config, messaging: undefined }
     console.error(`${this.entry.name}: ${NSID.agentConfig} has no proof from the service; its policy's allow rules ask instead`)
   }
 
@@ -1217,6 +1219,11 @@ export class AgentStore {
     }
     if (!this.configTrusted && !opts.domainsGiven && next.fetchDomains !== undefined) {
       const { fetchDomains: _d, ...rest } = next
+      next = rest
+    }
+    // Who may message the agent lets people in: only the owner's own choice through the service counts.
+    if (!this.configTrusted && !opts.domainsGiven && next.messaging !== undefined) {
+      const { messaging: _m, ...rest } = next
       next = rest
     }
     const sealed = this.sealControl(NSID.agentConfig, 'self', next)
@@ -1487,12 +1494,12 @@ export class AgentStore {
    * Change the owner-set parts of the config record (the settings page). A field given as undefined
    * is removed, so the default applies again.
    */
-  async updateConfig(patch: Partial<Pick<AgentConfig, 'systemPrompt' | 'compaction' | 'policy' | 'wakeOnJobEnd' | 'evals' | 'approval' | 'fetchDomains'>>) {
+  async updateConfig(patch: Partial<Pick<AgentConfig, 'systemPrompt' | 'compaction' | 'policy' | 'wakeOnJobEnd' | 'evals' | 'approval' | 'fetchDomains' | 'messaging'>>) {
     return this.exclusive(async () => {
       const next: Record<string, unknown> = { ...this.config, ...patch, updatedAt: now() }
       for (const key of Object.keys(next)) if (next[key] === undefined) delete next[key]
       // A policy or approval mode given now is the owner's (through the service), so it counts as given.
-      await this.putConfig(next as unknown as AgentConfig, { trusted: 'policy' in patch, approvalGiven: 'approval' in patch, domainsGiven: 'fetchDomains' in patch })
+      await this.putConfig(next as unknown as AgentConfig, { trusted: 'policy' in patch, approvalGiven: 'approval' in patch, domainsGiven: 'fetchDomains' in patch || 'messaging' in patch })
     })
   }
 
@@ -1630,21 +1637,34 @@ export class AgentStore {
     this.permissions.set(computer, { uri, cid, collection: NSID.computerPermissions, rkey: computer, value: sealed })
   }
 
-  async newThread(title: string, opts: { ephemeral?: boolean; named?: boolean; parent?: Thread['parent'] } = {}) {
+  async newThread(title: string, opts: { ephemeral?: boolean; named?: boolean; parent?: Thread['parent']; visitor?: Thread['visitor'] } = {}) {
     const rec = await this.create<Thread>(NSID.thread, {
       title,
       createdAt: now(),
       ...(opts.named ? { named: true } : {}),
       ...(opts.ephemeral ? { ephemeral: true } : {}),
       ...(opts.parent ? { parent: { thread: opts.parent.thread, call: opts.parent.call, ...(opts.parent.wake ? { wake: true } : {}) } } : {}),
+      ...(opts.visitor ? { visitor: { did: opts.visitor.did, ...(opts.visitor.handle ? { handle: opts.visitor.handle } : {}) } } : {}),
     })
     this.threads.push(rec)
     return rec
   }
 
-  /** Tools a thread's turns never get: a task's (HELPER_EXCLUDED). */
+  /** Tools a thread's turns never get: a task's (HELPER_EXCLUDED), and in a visitor's thread all but VISITOR_TOOLS. */
   excludedTools(thread: string): Set<string> | undefined {
-    return this.threads?.find((x) => x.rkey === thread)?.value.parent ? HELPER_EXCLUDED : undefined
+    const t = this.threads?.find((x) => x.rkey === thread)?.value
+    if (t?.visitor) return VISITOR_EXCLUDED
+    return t?.parent ? HELPER_EXCLUDED : undefined
+  }
+
+  /** Who the agent talks to in a thread when it isn't the owner (src/messaging.ts). */
+  visitorOf(thread: string): { did: string; handle?: string } | undefined {
+    return this.threads?.find((x) => x.rkey === thread)?.value.visitor
+  }
+
+  /** Who besides the owner may message the agent: only what a config the service sealed says. */
+  messaging(): NonNullable<AgentConfig['messaging']> {
+    return (this.configTrusted ? this.config.messaging : undefined) ?? { who: 'me' }
   }
 
   /** Task threads: tasks' (`parent`) and one-off ones (`ephemeral`), which lists leave out. The settings page offers to delete them. */
@@ -1913,6 +1933,12 @@ export class AgentStore {
 
   /** Run a languid tool. Throws on harness-tool failure; computer-tool failures come back as isError. */
   async executeTool(name: string, toolCallId: string, params: any, signal?: AbortSignal, policy?: Policy, approve?: ScriptApproval | null): Promise<ToolOutcome> {
+    // A visitor's thread: only its few tools, and scripts under a policy where anything private or changing asks.
+    const visiting = this.callsById.get(toolCallId)?.value.thread
+    if (visiting && this.visitorOf(visiting)) {
+      if (!VISITOR_TOOLS.has(name)) return { text: `${name} isn't available in this thread.`, isError: true }
+      policy = { ...(policy ?? this.policy()), visitor: true }
+    }
     if (!specByName.has(name) && this.mcp?.has(name)) return this.runMcpTool(name, toolCallId, params, signal)
     const spec = specByName.get(name)
     if (!spec) throw new Error(`unknown tool ${name}`)
@@ -3018,7 +3044,11 @@ export class AgentStore {
     // the instructions and fixed notes, then memory (changes when the agent edits a block), then what
     // changes on its own (computers going on and offline, jobs, running work, the date).
     // Told once, so last: the cached prefix before it holds for the turns after.
-    const notices = session.notices?.length ? ['<notices>', 'Told once, for this turn only.', ...session.notices.map((n) => `- ${n}`), '</notices>'] : []
+    const visitor = thread ? this.threads?.find((x) => x.rkey === thread)?.value.visitor : undefined
+    const notices = [
+      ...(visitor ? [visitorNote(visitor, this.handles?.get(this.entry.owner) ?? this.entry.owner)] : []),
+      ...(session.notices?.length ? ['<notices>', 'Told once, for this turn only.', ...session.notices.map((n) => `- ${n}`), '</notices>'] : []),
+    ]
     const parts = [this.config.systemPrompt, renderXrpcContext(session.machine?.policy ?? this.policy(), SPACE_COLLECTIONS)]
     if (!session.machine) {
       parts.push(MESSAGES_NOTE)

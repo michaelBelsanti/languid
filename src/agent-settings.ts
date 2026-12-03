@@ -11,6 +11,7 @@ import { serviceLabel } from './atproto/service-proxy.ts'
 import { RULE_TOOLS, toolMode, type ComputerRules } from './permissions.ts'
 import type { PolicyRule } from './policy.ts'
 import { ABILITIES, abilityChoice, COMPUTER_ROWS, type Choice } from './abilities.ts'
+import { WHO_LABEL } from './messaging.ts'
 import type { Block } from './records.ts'
 import type { TelemetryStatus } from './telemetry.ts'
 import { CONNECTIONS, type Connection, HOUSE_LABEL, makerOf, RECENT_SHOWN } from './model-groups.ts'
@@ -61,6 +62,10 @@ export interface SettingsView {
   /** The agent's own script policy as JSON, or undefined when it uses the default. */
   policy?: string
   defaultPolicy: string
+  /** Who besides the owner may message it (src/messaging.ts), with the accounts let in or turned away by handle. */
+  messaging?: { who: 'me' | 'chosen' | 'follows' | 'anyone'; allow: { did: string; handle: string }[]; deny: { did: string; handle: string }[] }
+  /** The Spaces it is in: groups by name, and whether it is in a Colibri community. */
+  spaces?: { groups: string[]; colibri: boolean }
   /** Every rule of its script policy, builtins included: what the list of abilities reads (abilities.ts). */
   policyRules?: PolicyRule[]
   /** The record-write rules in its policy (see isWriteRule), in order. */
@@ -218,6 +223,7 @@ const CSS =
   '.seg input{position:absolute;opacity:0;width:1px;height:1px}' +
   '.app-body>main .abilities li.group,.abilities li.group{font-size:var(--t-xs);font-weight:var(--w-medium);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);padding-top:var(--s-4);border-bottom:0}' +
   '.chips{display:flex;flex-wrap:wrap;gap:var(--s-1);margin-top:var(--s-1)}' +
+  'button.chip{background:none;cursor:pointer;height:auto;line-height:inherit}' +
   '.chip{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:var(--t-xs);border:var(--hairline) solid var(--line);border-radius:var(--r-pill);padding:0 var(--s-2);color:var(--muted)}' +
   '.more .card{border:0;padding:0;margin:var(--s-5) 0 0}.more summary{cursor:pointer;color:var(--muted);font-size:var(--t-sm)}' +
   '.seg label:has(input:checked){background:var(--fg);color:var(--bg)}' +
@@ -744,6 +750,28 @@ export function agentSettingsPage(v: SettingsView): Page {
   const abilityRows = [...new Set(ABILITIES.map((a) => a.group))].map(
     (g) => groupHead(g) + ABILITIES.filter((a) => a.group === g).map((a) => row(a.label, threeWay(`ab:${a.id}`, a.label, abilityChoice(policyRules, a)))).join(''),
   )
+  const msg = v.messaging ?? { who: 'me' as const, allow: [], deny: [] }
+  const peopleRows =
+    groupHead('People') +
+    row(
+      `Who can message ${shown}`,
+      // Four choices don't fit a phone as a segmented control: a menu.
+      `<select name="who" aria-label="Who can message ${esc(shown)}">${(['me', 'chosen', 'follows', 'anyone'] as const).map((w) => `<option value="${w}"${w === msg.who ? ' selected' : ''}>${WHO_LABEL[w]}</option>`).join('')}</select>`,
+      // Each chip removes that account from the list when pressed (the form's Save, with `unlist`).
+      [...msg.allow.map((a) => ['Always', a] as const), ...msg.deny.map((a) => ['Never', a] as const)].length
+        ? `<span class="chips">${[...msg.allow.map((a) => ['Always', a] as const), ...msg.deny.map((a) => ['Never', a] as const)]
+            .map(([w, a]) => `<button class="chip" name="unlist" value="${esc(a.did)}" title="Remove ${esc(a.handle)} from the list" aria-label="Remove ${esc(a.handle)} (${w})">${w} ${esc(a.handle)} ×</button>`)
+            .join('')}</span>`
+        : '',
+      'messaging',
+    )
+  const sp = v.spaces ?? { groups: [], colibri: false }
+  const spaceRows =
+    sp.groups.length || sp.colibri
+      ? groupHead('Spaces') +
+        (sp.groups.length ? row('Groups', `<span class="tag">Reads and writes</span>`, chips(sp.groups)) : '') +
+        (sp.colibri ? row('Colibri communities', `<span class="tag">Reads and writes</span>`) : '')
+      : ''
   const webRows = groupHead('The web') + row('Open links', `<span class="tag">Ask</span>`, chips((v.fetchDomains ?? []).map((d) => `Always ${d}`)))
   const computerRows = v.rules.map(
     (c) =>
@@ -759,7 +787,7 @@ export function agentSettingsPage(v: SettingsView): Page {
   const everythingElse = row('Everything else', seg('approval', 'Everything else', v.approval ?? 'ask', [['allow', 'Always'], ['ask', 'Ask'], ['auto', 'Auto']]), '', 'approval')
   const abilitiesCard =
     `<section class="card" id="abilities"><h2>What ${esc(shown)} can do</h2>` +
-    form('abilities', `<ul class="rows abilities">${abilityRows.join('')}${webRows}${computerRows.join('')}${everythingElse}</ul><p><button class="small">Save</button></p>`) +
+    form('abilities', `<ul class="rows abilities">${peopleRows}${abilityRows.join('')}${spaceRows}${webRows}${computerRows.join('')}${everythingElse}</ul><p><button class="small">Save</button></p>`) +
     `</section>`
   const moreOpen = !!v.notice && !v.notice.text.startsWith('Saved what')
   const moreCard =

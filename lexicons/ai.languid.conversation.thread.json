@@ -86,6 +86,23 @@
                 "description": "What the agent needs, in its words."
               }
             }
+          },
+          "visitor": {
+            "type": "object",
+            "description": "Someone other than the owner talks to the agent here (they messaged it). Its turns get only reading tools, and anything else asks the owner.",
+            "required": [
+              "did"
+            ],
+            "properties": {
+              "did": {
+                "type": "string",
+                "format": "did"
+              },
+              "handle": {
+                "type": "string",
+                "format": "handle"
+              }
+            }
           }
         }
       }

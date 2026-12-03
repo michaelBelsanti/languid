@@ -34,6 +34,11 @@ export interface Policy {
    * is allowed only if both allow it, asks if either asks, and is denied if either denies.
    */
   within?: Policy
+  /**
+   * A visitor's thread (src/messaging.ts): only reads of public data and web searches run unasked. Anything else the rules
+   * allow asks the owner, so someone who isn't the owner can't make the agent change, send or read private things.
+   */
+  visitor?: boolean
 }
 
 /** `rules` as a narrowing of `outer`: they can take away what `outer` allows, never add to it. */
@@ -238,10 +243,14 @@ function matches(rule: PolicyRule, req: PolicyRequest): boolean {
 
 export function decide(policy: Policy, req: PolicyRequest): Decision {
   const own = decideRules(policy, req)
-  if (!policy.within) return own
-  const outer = decide(policy.within, req)
-  return SEVERITY[outer.effect] > SEVERITY[own.effect] ? outer : own
+  const both = policy.within ? (SEVERITY[decide(policy.within, req).effect] > SEVERITY[own.effect] ? decide(policy.within, req) : own) : own
+  if (policy.visitor && both.effect === 'allow' && !visitorFree(req)) return { effect: 'approve', reason: `${both.reason}; asked, since a visitor's thread asked for it` }
+  return both
 }
+
+/** Methods with nothing private to read or change, which run unasked in a visitor's thread: public reads, the web, public records. */
+const visitorFree = (req: PolicyRequest) =>
+  !req.write && (req.public || req.method.startsWith('ai.languid.web.') || (req.repo === 'network' && !req.foreign && ['com.atproto.repo.getRecord', 'com.atproto.repo.listRecords', 'com.atproto.repo.describeRepo'].includes(req.method)))
 
 function decideRules(policy: Policy, req: PolicyRequest): Decision {
   const refused = floor(req)

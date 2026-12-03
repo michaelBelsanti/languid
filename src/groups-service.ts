@@ -824,6 +824,8 @@ export function createGroups(deps: GroupsDeps) {
     threadWaiting,
     inScope,
     joined,
+    /** The groups an agent is a member of, by name (Settings → Permissions). */
+    memberOf: (agentDid: string) => index.groups(agentDid).filter((g) => g.status === 'member').map((g) => g.displayName || g.handle),
     threadsOf,
     renew,
     ensureInboxes,

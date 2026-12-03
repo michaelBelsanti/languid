@@ -9,6 +9,7 @@ import { inviteCards, type InviteCard } from './groups-page.ts'
 import { formFields, formHtml } from './mcp-elicit.ts'
 import { agentBase, argsHtml, callIntention, esc, ICON_NEEDS_YOU, lowerFirst, mcpSub, page, scopeQuestionHtml, xrpcQuestionHtml, type Page } from './web.ts'
 import { REQUEST_SCOPES } from './scope-change.ts'
+import { MESSAGE_METHOD } from './messaging.ts'
 import { XRPC_CALL, xrpcCallView } from './xrpc-view.ts'
 
 /** One waiting call, as the Inbox shows it. */
@@ -159,6 +160,24 @@ export function approvalsList(items: PendingApproval[], o: { action: string; now
     const where = a.machine
       ? [esc(a.agentName), `<a href="${esc(`${base}/routines/${encodeURIComponent(a.machine.rkey)}`)}">${esc(a.machine.name || 'Routine')}</a>`, `<a href="${esc(thread)}">Open the run</a>`]
       : [threadLink(a, thread)]
+    if (a.tool === MESSAGE_METHOD) {
+      // Someone the agent's list doesn't let in (src/messaging.ts): who, what they wrote, and the three answers.
+      let m: { from?: string; handle?: string; text?: string } = {}
+      try {
+        m = JSON.parse(a.arguments)
+      } catch {
+        // Not JSON: the card says Someone.
+      }
+      const who = m.handle && m.handle !== m.from ? `@${m.handle}` : (m.from ?? 'Someone')
+      const text = typeof m.text === 'string' ? (m.text.length > 600 ? `${m.text.slice(0, 599)}…` : m.text) : ''
+      return (
+        `<li><div class="approval"><p class="need">${ICON_NEEDS_YOU}Needs you</p>` +
+        whereLine([esc(a.askName ?? a.agentName)], a.createdAt) +
+        `<p class="q">${esc(who)} wants to talk to ${esc(a.askName ?? a.agentName)}</p>` +
+        (text ? `<p class="said">${esc(text)}</p>` : '') +
+        `<div class="buttons">${form(a, 'allow', 'Allow once', 'yes')}${form(a, 'always', 'Always')}${form(a, 'deny', 'Never', 'no')}</div></div></li>`
+      )
+    }
     const fix = isFixProposal(a.tool, a.arguments)
     const evidence = changeEvidenceHtml(a.tool, a.arguments, base, fix ? a.agentName : undefined)
     if (evidence && fix) {

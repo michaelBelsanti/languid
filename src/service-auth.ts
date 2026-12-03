@@ -12,6 +12,9 @@ export const APP_METHODS = new Set([
   'ai.languid.agent.getRun',
   'ai.languid.approval.list',
   'ai.languid.approval.answer',
+  // Any atproto account messages an agent, and reads the reply (src/messaging.ts).
+  'ai.languid.agent.message',
+  'ai.languid.agent.getMessageReply',
 ])
 
 /** The fragment of this service's entry in its DID document. */

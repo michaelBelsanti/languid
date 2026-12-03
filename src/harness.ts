@@ -281,7 +281,8 @@ export class Harness extends AgentStore {
       if (!(s.name === 'notify' ? this.notifyHost : this.webHost)) return false
       return visible(this.policy(), nsid, { collection: false, repos: ['network'] })
     })
-    const mcp = thread === undefined || !this.mcp ? [] : this.mcp.specs().filter((t) => !excluded?.has(t.name))
+    // A visitor's thread gets no MCP tools: they act as the owner somewhere else (src/messaging.ts).
+    const mcp = thread === undefined || !this.mcp || this.visitorOf(thread) ? [] : this.mcp.specs().filter((t) => !excluded?.has(t.name))
     return [...specs.map((spec) => ({
       name: spec.name,
       label: spec.name,

@@ -71,6 +71,7 @@ import { SpaceRepo, type SpaceRecord } from './atproto/space.ts'
 import { DELETE_PUBLIC_PROFILES, deletePublicProfile, moveOwnerProfile, readOwnerProfile, writeOwnerConsent, writeOwnerProfile } from './owner-space.ts'
 import { atprotoSigningKey, guardedFetch, resolveRepo, verifiedHandle, xrpcUrl } from './atproto/identity.ts'
 import { parseServiceTarget, serviceLabel } from './atproto/service-proxy.ts'
+import { DAILY_REPLIES, gate, MESSAGE_METHOD, MESSAGE_REPLY_METHOD, ReplyCap, WHO_LABEL } from './messaging.ts'
 import { ServiceAuth, ServiceAuthError, didDocument as serviceDidDocument, looksLikeJwt, serviceDid } from './service-auth.ts'
 import { decide, DEFAULT_POLICY, isServiceRule, isWriteRule, isXrpcRule, parsePolicy, serviceRule, writeRule, xrpcRule, XRPC_CALL_METHOD } from './policy.ts'
 import { SITE_HEADERS, SiteHost, sitesHostname } from './sites.ts'
@@ -2853,6 +2854,36 @@ export function createService(opts: ServeOptions) {
     if (!req || req.uri !== requestUri) throw notWaiting(`no approval request ${requestUri}`)
     if (h.approvalOf(rkey) || answering.has(requestUri)) throw notWaiting('it was already answered')
     if (Date.parse(req.value.expiresAt) <= Date.now()) throw notWaiting('it expired with no answer')
+    if (req.value.tool === MESSAGE_METHOD) {
+      // Someone the owner's list doesn't let in asked to talk to the agent (src/messaging.ts). Allow lets this message
+      // in, Always adds them to the list as well, and Deny is Never: they're turned away from now on.
+      return answering.during(requestUri, async (): Promise<{ rule?: undefined }> => {
+        let asked: { from?: unknown; via?: unknown; text?: unknown; clientMessageId?: unknown } = {}
+        try {
+          asked = JSON.parse(req.value.arguments)
+        } catch {
+          // Not JSON: nothing to deliver; the answer is still recorded.
+        }
+        const from = typeof asked.from === 'string' ? asked.from : ''
+        await writeAnswer(h, req, { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved, ...(o.always && approved ? { always: true } : {}), by: o.by, via: o.via, createdAt: now() })
+        if (!from) return {}
+        if (o.always || !approved) {
+          const m = h.messaging()
+          const allow = (m.allow ?? []).filter((d) => d !== from)
+          const deny = (m.deny ?? []).filter((d) => d !== from)
+          if (approved) allow.push(from)
+          else deny.push(from)
+          await withLock(h.entry.name, () => h.updateConfig({ messaging: { who: m.who === 'me' ? 'chosen' : m.who, ...(allow.length ? { allow } : {}), ...(deny.length ? { deny } : {}) } }))
+        }
+        if (approved) {
+          void deliverMessage({ did: from, via: typeof asked.via === 'string' ? asked.via : 'message' }, { agent: h.entry.agent.did, text: asked.text, clientMessageId: asked.clientMessageId }, true).catch((e: unknown) =>
+            log(`${h.entry.name}: message from ${from} not delivered after Allow: ${e instanceof Error ? e.message : String(e)}`),
+          )
+        }
+        log(`${h.entry.name}: owner ${approved ? (o.always ? 'always allowed' : 'allowed') : 'turned away'} messages from ${from}`)
+        return {}
+      })
+    }
     if (req.value.scopeChange) {
       // More access, raised by server code (raiseScopeChange): no run waits; yes keeps the scopes for the next sign-in.
       if (o.always) throw invalid("there's no rule to save for more access")
@@ -3163,7 +3194,7 @@ export function createService(opts: ServeOptions) {
     return h
       .approvalRequests()
       // A Machine's asks wait with no run: its thread is the run, parked until they're answered.
-      .filter((r) => (thread === undefined || r.value.thread === thread) && h.requestOpen(r) && (approvalWaiters.waiting(r.uri) || !!r.value.machine || !!r.value.elicitation || !!r.value.fix || !!r.value.scopeChange))
+      .filter((r) => (thread === undefined || r.value.thread === thread) && h.requestOpen(r) && (approvalWaiters.waiting(r.uri) || !!r.value.machine || !!r.value.elicitation || !!r.value.fix || !!r.value.scopeChange || r.value.tool === MESSAGE_METHOD))
       .reverse()
   }
 
@@ -3306,6 +3337,8 @@ export function createService(opts: ServeOptions) {
   }
 
   const queries: Record<string, Handler> = {
+    // The reply to a message sent with ai.languid.agent.message (src/messaging.ts): the sender's own only.
+    [MESSAGE_REPLY_METHOD]: async (input, caller) => messageReply(caller.did, { agent: input?.agent, message: input?.message }),
     // The agent's always-allow rules: which tools run on which of its computers without asking (pi's /approvals).
     'ai.languid.computer.listPermissions': async ({ agent }, caller) => ({ rules: (await store(agent, caller.did)).alwaysAllowed() }),
     // Every permission the owner set for the agent, for the CLI: each computer's rules (its own,
@@ -3910,6 +3943,8 @@ export function createService(opts: ServeOptions) {
   }
 
   const procedures: Record<string, Handler> = {
+    // Anyone messages an agent (src/messaging.ts): signed in here, or any atproto account through a service token.
+    [MESSAGE_METHOD]: async (input, caller) => deliverMessage({ did: caller.did, via: caller.via === 'app' ? 'atproto' : 'languid' }, { agent: input?.agent, text: input?.text, clientMessageId: input?.clientMessageId }),
     'ai.languid.telemetry.triageFeedback': async (input, caller) => {
       requireInstallOwner(caller)
       return { triage: await triageFeedback(input, caller.did) }
@@ -8353,6 +8388,17 @@ export function createService(opts: ServeOptions) {
             said.push(`Everything else: ${mode === 'ask' ? 'Ask' : mode === 'allow' ? 'Always' : 'Auto'}`)
           }
           const isChoice = (x: unknown): x is Choice => x === 'always' || x === 'ask' || x === 'never'
+          // Who can message the agent (src/messaging.ts), and a chip pressed to take an account off its list.
+          const whoMay = form.get('who')
+          const unlist = form.get('unlist')
+          const m = h.messaging()
+          if ((whoMay === 'me' || whoMay === 'chosen' || whoMay === 'follows' || whoMay === 'anyone') && (whoMay !== m.who || unlist)) {
+            const allow = (m.allow ?? []).filter((d) => d !== unlist)
+            const deny = (m.deny ?? []).filter((d) => d !== unlist)
+            await withLock(h.entry.name, () => h.updateConfig({ messaging: whoMay === 'me' && !allow.length && !deny.length ? undefined : { who: whoMay, ...(allow.length ? { allow } : {}), ...(deny.length ? { deny } : {}) } }))
+            if (whoMay !== m.who) said.push(`Who can message ${name}: ${WHO_LABEL[whoMay]}`)
+            if (unlist) said.push(`Removed ${await handleOfDid(unlist).catch(() => unlist)} from the list`)
+          }
           try {
             await withLock(h.entry.name, async () => {
               let rules = [...h.policy().rules]
@@ -8769,6 +8815,12 @@ export function createService(opts: ServeOptions) {
         ...(h.config.policy === undefined ? {} : { policy: JSON.stringify(h.config.policy, null, 2) }),
         defaultPolicy: JSON.stringify(DEFAULT_POLICY, null, 2),
         policyRules: h.policy().rules,
+        messaging: await (async () => {
+          const m = h.messaging()
+          const named = (ds: string[] = []) => Promise.all(ds.map(async (did) => ({ did, handle: await handleOfDid(did).catch(() => did) })))
+          return { who: m.who, allow: await named(m.allow), deny: await named(m.deny) }
+        })(),
+        spaces: { groups: groups?.memberOf(h.entry.agent.did) ?? [], colibri: !!h.entry.colibri },
         // A row of the list of abilities (abilities.ts) shows there, not again under More rules.
         writeRules: h.policy().rules.filter((r) => isWriteRule(r) && !ABILITIES.some((a) => ruleOf(a, r))),
         serviceRules: h.policy().rules.filter(isServiceRule),
@@ -10620,6 +10672,104 @@ export function createService(opts: ServeOptions) {
     return { agent: entry.name, rkey: sent.message.split('/').pop()!, accepted: sent.accepted }
   }
 
+  // ---- messages from others (src/messaging.ts) -------------------------------------------------
+
+  const replyCap = new ReplyCap()
+
+  /** Any agent on this service, by name, handle or DID. */
+  function agentByRef(ref: unknown) {
+    if (typeof ref !== 'string' || !ref.trim()) throw invalid('agent is required: its handle or DID')
+    const raw = ref.trim().replace(/^@/, '')
+    const want = raw.toLowerCase()
+    const entry = Object.values(reads.view().agents).find((a) => a.agent.did === raw || a.agent.handle.toLowerCase() === want || a.name === want)
+    if (!entry) throw new XrpcHttpError(404, 'AgentNotFound', `no agent ${raw} on this Languid`)
+    return entry
+  }
+
+  /** Whether `owner` follows `sender` on Bluesky, from the public AppView. */
+  async function ownerFollows(owner: string, sender: string): Promise<boolean> {
+    const u = new URL('https://public.api.bsky.app/xrpc/app.bsky.graph.getRelationships')
+    u.searchParams.set('actor', owner)
+    u.searchParams.append('others', sender)
+    const r = await fetch(u, { signal: AbortSignal.timeout(5000) })
+    if (!r.ok) return false
+    const body = (await r.json()) as { relationships?: { did?: string; following?: string }[] }
+    return !!body.relationships?.some((x) => x.did === sender && x.following)
+  }
+
+  /**
+   * A message from someone other than the agent's owner: let in by the owner's list (messaging.ts gate), asked about in
+   * the owner's Inbox, or turned away. Let in, it goes into the sender's own thread with the agent, a visitor's thread,
+   * and the owner pays for the reply as for any turn. `admitted`: the owner already said yes to this one (the Inbox).
+   */
+  async function deliverMessage(sender: { did: string; via: string }, input: { agent: unknown; text: unknown; clientMessageId?: unknown }, admitted = false) {
+    const entry = agentByRef(input.agent)
+    const owner = entry.owner ?? reads.installOwner()
+    if (!owner) throw new XrpcHttpError(404, 'AgentNotFound', 'that agent has no owner')
+    if (sender.did === owner) throw invalid(`${entry.agent.handle} is your own agent: talk to it in its chat`)
+    if (sender.did === entry.agent.did) throw invalid("an agent can't message itself")
+    const text = typeof input.text === 'string' ? input.text.trim() : ''
+    if (!text) throw invalid('text is required')
+    if (text.length > 16_000) throw invalid('text is too long (at most 16,000 characters)')
+    const clientMessageId = typeof input.clientMessageId === 'string' && input.clientMessageId && input.clientMessageId.length <= 64 ? input.clientMessageId : undefined
+    const h = await store(entry.name, null)
+    const handle = await handleOfDid(sender.did)
+    const shownSender = handle === sender.did ? sender.did : `@${handle}`
+    if (!admitted) {
+      const said = await gate(h.messaging(), sender.did, () => ownerFollows(owner, sender.did))
+      if (said === 'no') throw new XrpcHttpError(403, 'NotAccepting', `${entry.agent.handle} isn't taking messages from you`)
+      if (said === 'ask') {
+        // One open question per sender: a second message waits behind it, unsaid.
+        const open = h.approvalRequests().find((r) => r.value.tool === MESSAGE_METHOD && h.requestOpen(r) && (() => { try { return JSON.parse(r.value.arguments).from === sender.did } catch { return false } })())
+        if (open) return { status: 'waiting' as const, agent: entry.agent.handle, note: `${entry.agent.handle}'s owner hasn't answered your first message yet` }
+        const config = h.configRecord()
+        if (!config) throw new XrpcHttpError(503, 'NotReady', 'that agent is not ready for messages')
+        const request = await h.writeApprovalRequest({
+          thread: '',
+          call: { uri: config.uri, cid: config.cid },
+          tool: MESSAGE_METHOD,
+          arguments: JSON.stringify({ from: sender.did, handle, via: sender.via, text, ...(clientMessageId ? { clientMessageId } : {}) }),
+          intention: `talk to ${entry.agent.handle}`,
+          expiresAt: NEVER_EXPIRES,
+          createdAt: now(),
+        })
+        log(`${entry.name}: ${shownSender} asked to message it (${request.uri})`)
+        return { status: 'waiting' as const, agent: entry.agent.handle, note: `${entry.agent.handle}'s owner decides whether to let you in; your message waits until then` }
+      }
+    }
+    if (!replyCap.take(entry.name, sender.did)) throw new XrpcHttpError(429, 'TooManyMessages', `at most ${DAILY_REPLIES} messages a day to ${entry.agent.handle}; try again tomorrow`)
+    const thread = await withLock(entry.name, async () => h.threads.find((t) => t.value.visitor?.did === sender.did)?.rkey ?? (await h.newThread(`Messages from ${shownSender}`, { named: true, visitor: { did: sender.did, ...(handle !== sender.did ? { handle } : {}) } })).rkey)
+    const sent = await startRun(
+      { did: owner, via: 'token' },
+      { agent: entry.name, prompt: text, thread, via: 'message', from: { did: sender.did, via: 'message' }, ...(clientMessageId ? { clientMessageId: `${sender.did}:${clientMessageId}` } : {}), queue: true },
+      'ask',
+    )
+    log(`${entry.name}: message from ${shownSender} in ${thread} (${sent.accepted})`)
+    // Queued behind a run going in that thread: saved once that run ends, so there's no id yet; getMessageReply finds the latest.
+    return { status: 'sent' as const, agent: entry.agent.handle, ...(sent.message ? { message_id: `${entry.agent.did}/${sent.message.split('/').pop()}` } : {}), thread }
+  }
+
+  /** The reply to a sender's message (by id), or to their latest one when none is named: only their own. */
+  async function messageReply(sender: string, input: { agent?: unknown; message?: unknown }): Promise<{ status: string; agent: string; message_id?: string; reply?: string; truncated?: boolean; note?: string }> {
+    let agentRef = input.agent
+    let rkey: string | undefined
+    if (typeof input.message === 'string' && input.message.includes('/')) {
+      agentRef = input.message.slice(0, input.message.lastIndexOf('/'))
+      rkey = input.message.slice(input.message.lastIndexOf('/') + 1)
+    }
+    const entry = agentByRef(agentRef)
+    const h = await store(entry.name, null)
+    const thread = h.threads.find((t) => t.value.visitor?.did === sender)?.rkey
+    if (!thread) return { status: 'no_reply', agent: entry.agent.handle, note: 'no messages from you have been let in yet' }
+    await h.hydrate(thread)
+    const mine = h.messages.filter((m) => m.value.thread === thread && m.value.role === 'user' && m.value.author === sender)
+    const sent = rkey ? mine.find((m) => m.rkey === rkey) : mine.sort((a, b) => (transcriptKey(a) < transcriptKey(b) ? -1 : 1)).at(-1)
+    if (!sent) throw new XrpcHttpError(404, 'MessageNotFound', 'no such message of yours')
+    const r = mcpReply(h, sent.rkey)
+    return { status: r.status, agent: entry.agent.handle, message_id: `${entry.agent.did}/${sent.rkey}`, ...(r.reply ? { reply: r.reply } : {}), ...(r.truncated ? { truncated: true } : {}) }
+  }
+
+
   /**
    * MCP Tasks (docs/mcp.md#get-replies-as-mcp-tasks): a task is one sent message. Its id is the message id with a MAC
    * binding it to the caller, so nothing is stored: status and result are read from the thread's
@@ -11679,7 +11829,7 @@ export function createService(opts: ServeOptions) {
   }
 
   /** Model calls and runs spend the service's model credentials: a tighter limit, and a cap on concurrent streams. */
-  const MODEL_METHODS = new Set(['ai.languid.model.stream', 'ai.languid.agent.run', 'ai.languid.voice.transcribe', 'ai.languid.model.complete', 'ai.languid.web.search', 'ai.languid.web.fetch'])
+  const MODEL_METHODS = new Set([MESSAGE_METHOD, 'ai.languid.model.stream', 'ai.languid.agent.run', 'ai.languid.voice.transcribe', 'ai.languid.model.complete', 'ai.languid.web.search', 'ai.languid.web.fetch'])
 
   /** What page handlers in src/routes/ get from here (src/routes/ctx.ts). */
   const pageCtx: PageCtx = {
@@ -12432,6 +12582,15 @@ export function createService(opts: ServeOptions) {
   return {
     server,
     tickWakeups,
+    /** A message from someone other than an agent's owner (src/messaging.ts), as ai.languid.agent.message takes it. */
+    deliverMessage: (sender: string, input: { agent: string; text: string; clientMessageId?: string }) => deliverMessage({ did: sender, via: 'test' }, input),
+    /** The reply to a sender's message, as ai.languid.agent.getMessageReply gives it. */
+    messageReply: (sender: string, input: { agent?: string; message?: string }) => messageReply(sender, input),
+    /** Who besides the owner may message an agent, as Settings saves it. */
+    setMessaging: async (agent: string, messaging: { who: 'me' | 'chosen' | 'follows' | 'anyone'; allow?: string[]; deny?: string[] }) => {
+      const h = await store(agent, null)
+      await withLock(h.entry.name, () => h.updateConfig({ messaging }))
+    },
     /** Ask an agent's owner for more OAuth access, from server code (raiseScopeChange). Returns the Inbox request's URI. */
     raiseScopeChange: async (agent: string, owner: string, input: unknown, o?: { thread?: string; call?: { uri: string; cid: string } }) => raiseScopeChange(await store(agent, owner), input, o),
     /** The agents whose records are in memory now (tests). */

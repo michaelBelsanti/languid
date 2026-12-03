@@ -369,6 +369,12 @@ export interface AgentConfig {
    * owner adds them (Settings, or "Always allow" on a fetch); counted only in a config the service sealed.
    */
   fetchDomains?: string[]
+  /**
+   * Who besides the owner may message the agent (src/messaging.ts): `me` (absent) only the owner, `chosen` the DIDs in
+   * `allow`, `follows` those plus accounts the owner follows on Bluesky, `anyone` every account. `deny` never gets
+   * through. Counted only in a config the service sealed.
+   */
+  messaging?: { who: 'me' | 'chosen' | 'follows' | 'anyone'; allow?: string[]; deny?: string[] }
   /** Evals (docs/evals.md): the judge model for judgeChecks, as provider/model, and how many trials a day the agent may start itself (default 50). */
   evals?: { judge?: string; dailyTrials?: number; /** The nightly sleep-time pass (src/sleep.ts) is on. */ sleep?: boolean }
   createdAt: string
@@ -416,6 +422,11 @@ export interface Thread {
    * (awaitingOwner, src/machines.ts); nothing clears the field itself.
    */
   awaiting?: { since: string; need: string }
+  /**
+   * Someone other than the owner talks to the agent here (src/messaging.ts): their DID and handle. Its turns get only
+   * reading tools (VISITOR_TOOLS), every change asks the owner, and the agent is told who it is talking to.
+   */
+  visitor?: { did: string; handle?: string }
 }
 
 export type MessagePart =
