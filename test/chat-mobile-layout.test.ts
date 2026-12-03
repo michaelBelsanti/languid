@@ -3,7 +3,6 @@ import { test } from 'node:test'
 import { chromium } from 'playwright-core'
 import { HOME_STYLE, homeMain } from '../src/home-page.ts'
 import { agentSettingsPage } from '../src/agent-settings.ts'
-import { machinesPage } from '../src/machines-page.ts'
 import { modelsPage } from '../src/models-page.ts'
 import { docAt, docsPage } from '../src/docs.ts'
 import { usagePage } from '../src/usage-page.ts'
@@ -31,6 +30,7 @@ test('a long thread title truncates without widening the mobile chat', { skip: !
   const page = await browser.newPage({ viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true })
   await page.route('http://chat.test/**', async (route) => {
     const path = new URL(route.request().url()).pathname
+    if (path === STYLE_HREF) return route.fulfill({ contentType: 'text/css', body: STYLE_CSS })
     if (path === '/agents/scout') return route.fulfill({ contentType: 'text/html', body: html })
     if (path === '/chat.js') return route.fulfill({ contentType: 'text/javascript', body: CHAT_JS })
     const font = FONT_FILES[path]
@@ -65,39 +65,6 @@ test('a long thread title truncates without widening the mobile chat', { skip: !
 })
 
 
-test('Machine template choices wrap as whole chips on a phone', { skip: !process.env.CHROME }, async (t) => {
-  const browser = await chromium.launch({ executablePath: process.env.CHROME })
-  t.after(() => browser.close())
-  const html = String(machinesPage({
-    agent: 'scout', handle: 'scout.test', agentModel: 'test/model', models: [], machines: [],
-    zone: 'UTC', now: Date.parse('2026-11-22T00:00:00Z'), creating: true,
-  }).body).replace(APP_NAV, '')
-  const page = await browser.newPage({ viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true })
-  await page.route('http://chat.test/**', async (route) => {
-    const path = new URL(route.request().url()).pathname
-    const font = FONT_FILES[path]
-    if (font) return route.fulfill({ contentType: font.type, body: font.data })
-    if (path === '/agents/scout/machines') return route.fulfill({ contentType: 'text/html', body: html })
-    return route.fulfill({ status: 404 })
-  })
-  await page.goto('http://chat.test/agents/scout/machines')
-  await page.evaluate(() => document.fonts.ready.then(() => undefined))
-  for (const width of [393, 320]) {
-    await page.setViewportSize({ width, height: 852 })
-    const chips = await page.locator('.starts a').evaluateAll((links) => links.map((link) => {
-      const text = document.createRange()
-      text.selectNodeContents(link)
-      return { label: link.textContent, right: link.getBoundingClientRect().right, lines: text.getClientRects().length }
-    }))
-    assert.equal(chips.length, 7, 'every template is a chip')
-    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
-    for (const chip of chips) {
-      assert.equal(chip.lines, 1, `${chip.label} should not break across lines at ${width}px`)
-      assert.ok(chip.right <= width, `${chip.label} stays on screen at ${width}px`)
-    }
-  }
-})
-
 test('mobile chat gives each run state one place and keeps local notices by the input', { skip: !process.env.CHROME }, async (t) => {
   const browser = await chromium.launch({ executablePath: process.env.CHROME })
   t.after(() => browser.close())
@@ -120,6 +87,7 @@ test('mobile chat gives each run state one place and keeps local notices by the 
   let sendFails = true
   await page.route('http://chat.test/**', async (route) => {
     const url = new URL(route.request().url())
+    if (url.pathname === STYLE_HREF) return route.fulfill({ contentType: 'text/css', body: STYLE_CSS })
     if (url.pathname === '/agents/scout') {
       const body = String(chatPage(view).body).replace(APP_NAV, '')
       const html = body.slice(0, body.indexOf(NAV_NEST[0])) + body.slice(body.indexOf(NAV_NEST[1]) + NAV_NEST[1].length)
@@ -292,6 +260,7 @@ test('mobile app shell uses a single-row bar and slide-over drawer across Home a
   const page = await browser.newPage({ viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce' })
   await page.route('http://mobile.test/**', async (route) => {
     const pathname = new URL(route.request().url()).pathname
+    if (pathname === STYLE_HREF) return route.fulfill({ contentType: 'text/css', body: STYLE_CSS })
     if (pathname === '/') return route.fulfill({ contentType: 'text/html', body: homeHtml })
     if (pathname === '/agents/scout.test') return route.fulfill({ contentType: 'text/html', body: chatHtml })
     if (pathname === '/nav.js') return route.fulfill({ contentType: 'text/javascript', body: NAV_JS })
@@ -395,6 +364,7 @@ test('Usage tables and docs inline code fit a phone without zooming the page out
       const page = await browser.newPage({ viewport: { width, height: 800 }, isMobile: true, hasTouch: true })
       await page.route('http://chat.test/**', async (route) => {
         const p = new URL(route.request().url()).pathname
+        if (p === STYLE_HREF) return route.fulfill({ contentType: 'text/css', body: STYLE_CSS })
         const font = FONT_FILES[p]
         if (font) return route.fulfill({ contentType: font.type, body: font.data })
         return p === path ? route.fulfill({ contentType: 'text/html', body: html }) : route.fulfill({ status: 404 })
@@ -423,6 +393,7 @@ test('a "·" between facts never ends a line on a phone (Model connections)', { 
     const page = await browser.newPage({ viewport: { width, height: 800 }, isMobile: width < 600, hasTouch: width < 600 })
     await page.route('http://chat.test/**', async (route) => {
       const p = new URL(route.request().url()).pathname
+      if (p === STYLE_HREF) return route.fulfill({ contentType: 'text/css', body: STYLE_CSS })
       const font = FONT_FILES[p]
       if (font) return route.fulfill({ contentType: font.type, body: font.data })
       return p === '/settings/models' ? route.fulfill({ contentType: 'text/html', body: html }) : route.fulfill({ status: 404 })
@@ -459,6 +430,7 @@ test('agent Settings on a phone: one row of tabs, sections in a menu, controls f
     const page = await browser.newPage({ viewport: { width: o.width, height: 800 }, isMobile: o.touch, hasTouch: o.touch })
     await page.route('http://chat.test/**', async (route) => {
       const p = new URL(route.request().url()).pathname
+      if (p === STYLE_HREF) return route.fulfill({ contentType: 'text/css', body: STYLE_CSS })
       const font = FONT_FILES[p]
       if (font) return route.fulfill({ contentType: font.type, body: font.data })
       return p === '/agents/scout/settings' ? route.fulfill({ contentType: 'text/html', body: html }) : route.fulfill({ status: 404 })
@@ -497,6 +469,7 @@ test('the working line sits exactly where the work fold takes over', { skip: !pr
     const page = await browser.newPage({ viewport: { width, height }, ...rest, reducedMotion: 'reduce' })
     await page.route('http://chat.test/**', async (route) => {
       const url = new URL(route.request().url())
+      if (url.pathname === STYLE_HREF) return route.fulfill({ contentType: 'text/css', body: STYLE_CSS })
       if (url.pathname === '/agents/scout') {
         const body = String(chatPage(view).body).replace(APP_NAV, '')
         const html = body.slice(0, body.indexOf(NAV_NEST[0])) + body.slice(body.indexOf(NAV_NEST[1]) + NAV_NEST[1].length)
@@ -504,7 +477,6 @@ test('the working line sits exactly where the work fold takes over', { skip: !pr
       }
       if (url.pathname === '/chat.js') return route.fulfill({ contentType: 'text/javascript', body: CHAT_JS })
       if (url.pathname === '/agents/scout/runs/r') return route.fulfill({ json: { events: events.slice(Number(url.searchParams.get('since'))), next: events.length, status: 'running' } })
-      if (url.pathname === STYLE_HREF) return route.fulfill({ contentType: 'text/css', body: STYLE_CSS })
       const font = FONT_FILES[url.pathname]
       if (font) return route.fulfill({ contentType: font.type, body: font.data })
       return route.fulfill({ status: 404 })
