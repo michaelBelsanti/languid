@@ -6754,6 +6754,9 @@ export function createService(opts: ServeOptions) {
     return agentRefusal({ hosted: hostedAgentsOf(state, did).length, total: agentsOf(state, did).length + deletedCount, free: FREE_HOSTED_AGENTS, max: MAX_AGENTS_PER_OWNER, hostedHere, ...(familiarsOf(did, state) ? { familiars: familiarsOf(did, state)! } : {}) })
   }
 
+  /** Writes for Familiars: a seat bought, a checkout read back, the free ones kept at start. */
+  const changeBilling = (change: (s: State) => void) => updateState(readState(), change)
+
   /** What a new Familiar costs this owner, for its card: undefined when it's free (a free one left, an unused seat, or Familiars not paid here). */
   function familiarPrice(did: string): string | undefined {
     return newAgentRefusal(did)?.error === 'FamiliarPlan' ? `$${PLANS.familiar.usd} a month` : undefined
@@ -6779,7 +6782,7 @@ export function createService(opts: ServeOptions) {
     try {
       if (isActive(live) && live!.id !== 'comp' && live!.status !== 'past_due') {
         const sub = await setSeats(stripe, live!.id, (live!.seats ?? 1) + 1)
-        updateState(readState(), (s) => applySubscription(s, sub))
+        changeBilling((s) => applySubscription(s, sub))
         log(`${who.handle} added a Familiar seat (${(live!.seats ?? 1) + 1} now)`)
         return undefined
       }
@@ -6811,7 +6814,7 @@ export function createService(opts: ServeOptions) {
       const session = (await (await fetch(`https://api.stripe.com/v1/checkout/sessions/${id}`, { headers: auth })).json()) as { client_reference_id?: string; metadata?: { kind?: string }; status?: string; subscription?: unknown }
       if (session?.client_reference_id !== did || session?.metadata?.kind !== 'familiar' || session?.status !== 'complete') return undefined
       const sub = typeof session.subscription === 'string' ? ((await (await fetch(`https://api.stripe.com/v1/subscriptions/${encodeURIComponent(session.subscription)}`, { headers: auth })).json()) as { id?: string }) : undefined
-      updateState(readState(), (s) => {
+      changeBilling((s) => {
         applyStripeEvent(s, { type: 'checkout.session.completed', data: { object: session } })
         if (sub?.id) applySubscription(s, sub)
       })
@@ -12743,7 +12746,7 @@ export function createService(opts: ServeOptions) {
       // Groups on: every agent (not a self agent) has an inbox for invites, so a group can invite any agent here.
       if (groupsEnabled().on && !opts.state) void groups.ensureInboxes(Object.values(reads.view().agents).filter((a) => !a.self).map((a) => ({ name: a.name, did: a.agent.did })))
       // Familiars became paid: once, every owner keeps the ones they have free (src/agent-tier.ts).
-      if (stripeConfig() && !reads.view().familiarsFrom) updateState(readState(), (s) => { if (grandfatherFamiliars(s)) log(`familiars: kept existing ones free for ${Object.values(s.owners ?? {}).filter((o) => o.freeFamiliars).length} owners`) })
+      if (stripeConfig() && !reads.view().familiarsFrom) changeBilling((s) => { if (grandfatherFamiliars(s)) log(`familiars: kept existing ones free for ${Object.values(s.owners ?? {}).filter((o) => o.freeFamiliars).length} owners`) })
       if (!opts.state) void privatizeFormerlyPublic().catch((e) => log(`privatizing old public records failed: ${e?.message ?? e}`))
       // The analytics projects' list, so agents of owners with one get the product_analytics tool.
       if (opts.ops) void projects.list('').catch((e: unknown) => log(`analytics: projects not read: ${e instanceof Error ? e.message : String(e)}`))
