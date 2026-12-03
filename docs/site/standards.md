@@ -6,20 +6,21 @@ Open [Standards](/agent/standards) from the menu under your agent's name to see 
 
 ## Add a standard
 
-1. Under any reply, click 👍 if it was good or 👎 if it was wrong.
+1. Under any reply, click thumbs up if it was good or thumbs down if it was wrong.
 2. Say what was good, or what your agent should have done instead.
 3. Click **Send feedback**. Languid keeps the conversation up to that reply, your note, and your agent's [memory](agents.md#memory-blocks) as it was. **Undo** right after takes it back, and **View** opens its page.
 
 Feedback is always held out: your agent never sees it, so it shows whether your agent really learned rather than studied the answer.
 
-Your agent can write standards too. The gate (below) counts only the standards you wrote and the held-out ones.
+Your agent can write standards too. They're listed with a pencil, and **Check now** counts only yours.
 
 ## Check your agent against your standards
 
-| Button | What it does |
-| --- | --- |
-| **Check all** | Runs every standard a few times (**Trials per standard**) on a copy of your agent. Real conversations and memory stay as they are. |
-| **Run the gate** | Checks the standards you wrote and the held-out ones. The gate passes only when every trial passes. Run it before you change the model or instructions. |
+The top of the page says how many of your tests your agent passes, when it was last checked and on which model, and how many passed the check before.
+
+**Check now** runs each of your tests a few times on a copy of your agent. Real conversations and memory stay as they are. A test counts as passed only when every try passes. Check before you change the model or instructions.
+
+Under it, **Tests** lists each one with its last tries (✓ or ✗). Held-out ones are marked **Private**. **Past checks** lists earlier checks; open one to see each test try by try and what failed.
 
 Each piece of feedback has its own page: your note, the reply you flagged, and **Check now**, which runs it against your agent now. **Developer details** at the foot show what the check asks, how it's graded, and every trial with its transcript.
 
@@ -51,8 +52,8 @@ If earlier standards fail with the lines, the card says how many.
 ## What checks cost, and how to limit them
 
 - Checks spend [credit](models.md#pay-with-languid-credit), like a conversation.
-- A judge model grades the checks that need judgment. Pick the judge under **Settings** on the [Standards](/agent/standards) page.
-- **Trials a day** caps how many trials your agent may start without you.
+- A judge model grades the checks that need judgment. Pick the judge under **Developer details** on the [Standards](/agent/standards) page.
+- **Checks a day**, under **Developer details**, caps how many tries your agent may start without you. **Trials per test** there sets how many times **Check now** runs each test (3 by default).
 
 ## For developers
 
