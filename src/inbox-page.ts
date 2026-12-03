@@ -101,7 +101,7 @@ export function approvalsList(items: PendingApproval[], o: { action: string; now
     `<form method="post" action="${esc(o.action)}">${(uris.get(a.uri) ?? [a.uri]).map((u) => hidden('request', u)).join('')}${hidden('agent', a.agent)}${hidden('action', act)}${o.back ? hidden('back', o.back) : ''}` +
     `<button${cls ? ` class="${cls}"` : ''}>${inner}</button></form>`
   /** Agent and thread as one link; the dot inside it is held to both words so it never ends a line. */
-  const threadLink = (a: PendingApproval, href: string) => `<a href="${esc(href)}">${esc(a.agentName)}&nbsp;·&nbsp;${esc(a.threadTitle || 'Untitled thread')}</a>`
+  const threadLink = (a: PendingApproval, href: string) => `<a href="${esc(href)}">${esc(a.askName ?? a.agentName)}&nbsp;·&nbsp;${esc(a.threadTitle || 'Untitled thread')}</a>`
   const whereLine = (items: string[], at: string) => `<p class="where">${dots([...items, `<time datetime="${esc(at)}">${esc(ago(at, o.now))}</time>`])}</p>`
   const serviceDisplay = (s: string) => (s === 'pds' ? 'your agent’s own account' : s.startsWith('did:web:') ? s.slice('did:web:'.length) : s)
   /** A server's question: its message (escaped, marked as the server's), then the form or the link. Answers go to /inbox. */

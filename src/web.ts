@@ -5679,23 +5679,23 @@ export const CHAT_JS = String.raw`(() => {
     if (e.always && (e.computer || e.always.service || e.always.domain || e.always.mcp)) {
       const always = el('button', null, 'Always allow')
       if (e.always.mcp) {
-        always.title = 'Allow, and from now on let ' + agentName + ' run ' + e.tool + ' without asking'
+        always.title = 'Allow, and from now on let ' + askName + ' run ' + e.tool + ' without asking'
       } else if (e.always.domain) {
         always.textContent = 'Always allow '
         always.appendChild(el('code', null, e.always.domain))
-        always.title = 'Allow, and from now on let ' + agentName + ' read ' + e.always.domain + ' without asking'
+        always.title = 'Allow, and from now on let ' + askName + ' read ' + e.always.domain + ' without asking'
       } else if (e.always.service) {
         const label = e.always.service === 'pds' ? 'your agent’s own account' : e.always.service.startsWith('did:web:') ? e.always.service.slice(8) : e.always.service
         always.textContent = 'Always allow '
         always.appendChild(el('code', null, label))
-        always.title = 'Allow, and from now on let ' + agentName + ' make authenticated XRPC calls to ' + label + ' without asking'
+        always.title = 'Allow, and from now on let ' + askName + ' make authenticated XRPC calls to ' + label + ' without asking'
       } else {
         const command = e.always.command
         if (command) {
           always.textContent = 'Always allow '
           always.appendChild(el('code', null, command))
         }
-        always.title = 'Allow, and from now on let ' + agentName + ' run ' + (command ? '“' + command + '”' : e.tool) + ' on ' + e.computer + ' without asking'
+        always.title = 'Allow, and from now on let ' + askName + ' run ' + (command ? '“' + command + '”' : e.tool) + ' on ' + e.computer + ' without asking'
       }
       always.type = 'button'
       always.dataset.approve = 'always'

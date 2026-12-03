@@ -581,6 +581,10 @@ test('an agent on the owner\'s own account reads as You, its handle and Working'
   const ownRun = String(chatPage({ ...base, agent: 'cameron-stream', handle: 'cameron.stream', you: true, thread: 't1', threads, run }).body)
   assert.match(ownRun, /<p class="q">cameron\.stream would like to /)
   assert.match(ownRun, /<title>Friendly greeting · Languid<\/title>/)
+  // Always allow's hover text names the handle too.
+  const ownAlways = String(chatPage({ ...base, agent: 'cameron-stream', handle: 'cameron.stream', you: true, thread: 't1', threads, run: { ...run, approvals: [{ ...call, computer: 'mac', always: { command: 'ls' } }] } }).body)
+  assert.match(ownAlways, /title="Allow, and from now on let cameron\.stream run /)
+  assert.doesNotMatch(ownAlways, /let cameron-stream /)
   assert.match(own, /<title>Languid<\/title>/)
   const otherRun = String(chatPage({ ...base, agent: 'scout', handle: 'scout.test', thread: 't1', threads, run }).body)
   assert.match(otherRun, /<p class="q">scout would like to /)
@@ -589,6 +593,8 @@ test('an agent on the owner\'s own account reads as You, its handle and Working'
   const item = { uri: 'at://x/y/z', agent: 'cameron-stream', agentName: 'cameron-stream', thread: 't1', tool: 'bash', arguments: '{"command":"ls"}', createdAt: new Date().toISOString() }
   assert.match(approvalsList([{ ...item, askName: 'cameron.stream' }], { action: '/inbox', now: Date.now() }), /<p class="q">cameron\.stream would like to /)
   assert.match(approvalsList([item], { action: '/inbox', now: Date.now() }), /<p class="q">cameron-stream would like to /)
+  assert.match(approvalsList([{ ...item, askName: 'cameron.stream', threadTitle: 'Hi' }], { action: '/inbox', now: Date.now() }), />cameron\.stream&nbsp;·&nbsp;Hi<\/a>/)
+  assert.match(approvalsList([{ ...item, threadTitle: 'Hi' }], { action: '/inbox', now: Date.now() }), />cameron-stream&nbsp;·&nbsp;Hi<\/a>/)
 })
 
 test('C1, H1, M9, M11, and L6 server security regressions (no dev stack)', async (t) => {
