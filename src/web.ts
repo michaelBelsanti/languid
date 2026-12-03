@@ -539,6 +539,8 @@ const SYSTEM = [
   // The agent card: a quiet bordered card under the mark with the agent's state, name and switch button.
   '.app-nav .agent-card{margin:0 0 var(--s-2);padding:.15rem .15rem .15rem .55rem;border:1px solid var(--line);border-radius:12px;background:var(--box)}',
   '.app-nav .agent-card>.shell{flex:none;width:16px;height:16px;color:var(--fg)}.app-nav .agent-card>.shell.waiting{width:auto}',
+  '.app-nav .agent-card>img.av{flex:none;width:1.25rem;height:1.25rem;border-radius:50%;object-fit:cover;background:var(--tint2)}',
+  '.app-nav .who img.avatar{object-fit:cover;border:0;background:var(--tint2)}',
   '.app-nav .agent-card .agent-name{padding:0 .4rem;border-radius:9px}.app-nav .agent-card .switch>summary{border-radius:9px}',
   '.app-nav a.agent-card.new{display:flex;align-items:center;gap:.55rem;height:2.5rem;padding:0 .75rem;color:var(--fg);text-decoration:none}.app-nav a.agent-card.new:hover{border-color:var(--fg)}',
   `.app-nav a.agent-card.new svg{width:16px;height:16px;color:var(--ink2)}.app-nav a.agent-card.new .name{font-family:${DISPLAY};font-size:1rem}`,
@@ -1218,7 +1220,8 @@ function headers(formAction = "'self'", script: boolean | 'only' | 'signin' = fa
   // The sign-in pages also ask the service for handle suggestions, which show Bluesky CDN avatars ('signin').
   const scripts = script === 'only' ? "; script-src 'self'; connect-src 'self'" : script ? "; script-src 'self'; connect-src 'self'" : ''
   // The chat composer previews pasted images from blob: URLs before they're sent.
-  const images = script === true ? "'self' blob:" : script === 'signin' ? "'self' https://cdn.bsky.app" : "'self'"
+  // App pages (script true or 'only') show Bluesky avatars in the sidebar.
+  const images = script === true ? "'self' blob: https://cdn.bsky.app" : script === 'signin' || script === 'only' ? "'self' https://cdn.bsky.app" : "'self'"
   return {
     'content-type': 'text/html; charset=utf-8',
     // no-transform: Cloudflare leaves the page as sent (it would add its Web Analytics script, which the CSP blocks).
@@ -1988,12 +1991,16 @@ export const workingLabel = (name: string, you?: boolean) => (you ? 'Working' : 
  * Notifications gets a row of its own only while something is unread. The current agent is the one whose page this is, or
  * the last one opened (agent), or the first.
  */
-export function appNav(v: { handle: string; agents: { name: string; displayName?: string; handle: string; state?: AgentState; /** Runs as the signed-in owner's own account. */ you?: boolean }[]; path: string; agent?: string; admin?: boolean; nest?: string; creditUsd?: number; accounts?: { did: string; handle: string }[]; inbox?: number; notices?: number; news?: boolean; groups?: { label: string; href: string; waiting?: number }[] }): string {
+export function appNav(v: { handle: string; /** The owner's Bluesky avatar (a cdn.bsky.app URL), for the account row. */ avatar?: string; agents: { name: string; displayName?: string; handle: string; state?: AgentState; /** Runs as the signed-in owner's own account. */ you?: boolean; /** Its Bluesky avatar, a cdn.bsky.app URL. */ avatar?: string }[]; path: string; agent?: string; admin?: boolean; nest?: string; creditUsd?: number; accounts?: { did: string; handle: string }[]; inbox?: number; notices?: number; news?: boolean; groups?: { label: string; href: string; waiting?: number }[] }): string {
   const current = (href: string, exact = false) => (exact ? v.path === href : v.path === href || v.path.startsWith(href + '/')) ? ' aria-current="page"' : ''
   const waiting = v.inbox ?? 0
   const item = (href: string, icon: string, label: string, exact = false, nav = label.toLowerCase()) => `<a class="item" href="${esc(href)}" data-nav="${nav}"${current(href, exact)}>${icon}${esc(label)}</a>`
   const cur = v.agents.find((a) => v.path === agentBase(a.name) || v.path.startsWith(`${agentBase(a.name)}/`)) ?? v.agents.find((a) => a.name === v.agent) ?? v.agents[0]
-  const shown = (a: { name: string; displayName?: string; you?: boolean }) => esc(agentSelfLabel(a))
+  // The owner's own account shows as its handle in the sidebar, not "You" (Cameron, 2026-12-03).
+  const shown = (a: { name: string; displayName?: string; handle: string; you?: boolean }) => esc(a.you ? a.handle : agentSelfLabel(a))
+  // The agent's Bluesky avatar stands in for the idle shell; running, waiting or failed, the shell shows what it's doing.
+  const mark = (a: { state?: AgentState; avatar?: string }) =>
+    a.avatar && (a.state ?? 'idle') === 'idle' ? `<img class="av" src="${esc(a.avatar)}" alt="" width="20" height="20" referrerpolicy="no-referrer">` : shellGlyph(a.state ?? 'idle')
   const needs = (a: { state?: AgentState }) => (a.state === 'waiting' ? '<span class="state">Needs you</span>' : '')
   // The current agent's New thread and threads: the chat page sends its own (with the thread it shows marked); other pages get the server's.
   const [newRow, threads = ''] = (cur ? (v.nest ?? agentNest(cur.name, [], null)) : '').split(NEST_SPLIT)
@@ -2002,7 +2009,7 @@ export function appNav(v: { handle: string; agents: { name: string; displayName?
   const onPage = tab !== undefined
   // The agent card, right under the mark: everything under it (Home, New thread, threads) is this agent's.
   const agent = cur
-    ? `<div class="agent-row agent-card">${shellGlyph(cur.state ?? 'idle')}` +
+    ? `<div class="agent-row agent-card">${mark(cur)}` +
       `<a class="agent-name ${cur.state ?? 'idle'}" href="${agentBase(cur.name)}/memory" data-nav="agent" title="${esc(cur.handle)}"${onPage ? ' aria-current="page"' : ''}><span class="name">${shown(cur)}</span>${needs(cur)}</a>` +
       `<details class="switch" id="agent-switch"><summary title="Switch agent" aria-label="Switch agent" data-nav="switch-agent">${NAV_CHEVRON}</summary>` +
       `<div class="menu">` +
@@ -2027,7 +2034,7 @@ export function appNav(v: { handle: string; agents: { name: string; displayName?
     // At the foot, who's signed in, with what covers every agent in its menu; Notifications shows here only while something is unread.
     `<div class="nav-foot">` +
     (v.notices ? item('/notifications', NAV_BELL, 'Notifications').replace('</a>', `<span class="n" title="${v.notices} unread">${v.notices}</span></a>`) : '') +
-    `${accountMenu(v.handle, v.accounts ?? [], { creditUsd: v.creditUsd, app: { path: v.path, news: v.news } })}</div>` +
+    `${accountMenu(v.handle, v.accounts ?? [], { creditUsd: v.creditUsd, avatar: v.avatar, app: { path: v.path, news: v.news } })}</div>` +
     `<script src="${NAV_JS_HREF}"></script>`
   )
 }
@@ -2065,7 +2072,7 @@ export function settingsNav(path: string, o: { admin?: boolean; news?: boolean; 
  * The sidebar of a Settings page (Cameron, 2026-11-27, "in settings I should not be seeing the thread view"): Back to app,
  * then the Settings pages in their groups, and at the foot who's signed in. No agent, threads or app rows.
  */
-export function settingsSidebar(v: { handle: string; path: string; admin?: boolean; news?: boolean; setup?: boolean; creditUsd?: number; accounts?: { did: string; handle: string }[] }): string {
+export function settingsSidebar(v: { handle: string; path: string; admin?: boolean; news?: boolean; setup?: boolean; creditUsd?: number; avatar?: string; accounts?: { did: string; handle: string }[] }): string {
   return (
     `<label for="nav-open" class="nav-close" role="button" tabindex="0" aria-label="Close menu">${NAV_CLOSE}</label>` +
     `<a class="item back" href="/">${NAV_BACK}Back to app</a>` +
@@ -2073,7 +2080,7 @@ export function settingsSidebar(v: { handle: string; path: string; admin?: boole
     (v.setup ? `<a class="item finish" href="/?setup=show">Finish setup<span class="dot"></span></a>` : '') +
     settingsLinks(v.path, v, 'item') +
     `</nav>` +
-    `<div class="nav-foot">${accountMenu(v.handle, v.accounts ?? [], { creditUsd: v.creditUsd })}</div>` +
+    `<div class="nav-foot">${accountMenu(v.handle, v.accounts ?? [], { creditUsd: v.creditUsd, avatar: v.avatar })}</div>` +
     `<script src="${NAV_JS_HREF}"></script>`
   )
 }
@@ -2173,13 +2180,14 @@ const NAV_OUT = ICON_NAV('<path d="M14 4.5H6a.5.5 0 0 0-.5.5v14a.5.5 0 0 0 .5.5h
  * Who's signed in, at the foot of the sidebar, with what's left of their credit: a menu of the browser's signed-in accounts
  * (one click switches), adding another, and signing out of the one in use. No script: a details element.
  */
-function accountMenu(handle: string, others: { did: string; handle: string }[], more: { creditUsd?: number; /** On an app page: Settings, Notifications, Send feedback and Docs head the menu. */ app?: { path: string; news?: boolean } } = {}): string {
+function accountMenu(handle: string, others: { did: string; handle: string }[], more: { creditUsd?: number; /** The signed-in account's Bluesky avatar. */ avatar?: string; /** On an app page: Settings, Notifications, Send feedback and Docs head the menu. */ app?: { path: string; news?: boolean } } = {}): string {
   const initial = (h: string) => `<span class="avatar" aria-hidden="true">${esc((h.match(/[a-z0-9]/i)?.[0] ?? '?').toUpperCase())}</span>`
+  const mine = more.avatar ? `<img class="avatar" src="${esc(more.avatar)}" alt="" width="22" height="22" referrerpolicy="no-referrer">` : initial(handle)
   const out = more.creditUsd !== undefined && more.creditUsd <= 0
   // No credit left: a quiet Add credit to Billing (Cameron, 2026-12-01: no alarm), else the balance.
   const credit = more.creditUsd === undefined ? '' : out ? `<a class="bal add" href="/billing">Add credit</a>` : `<span class="bal" title="Credit">$${more.creditUsd.toFixed(2)}</span>`
   return (
-    `<details class="who"><summary title="${esc(handle)}" data-nav="account">${initial(handle)}${more.app?.news ? '<span class="dot" title="Something new on What’s new"></span>' : ''}<span class="handle">${esc(handle)}</span>${credit}${NAV_CHEVRON}</summary>` +
+    `<details class="who"><summary title="${esc(handle)}" data-nav="account">${mine}${more.app?.news ? '<span class="dot" title="Something new on What’s new"></span>' : ''}<span class="handle">${esc(handle)}</span>${credit}${NAV_CHEVRON}</summary>` +
     `<div class="menu">` +
     (more.app
       ? `<a class="act" href="/settings" data-nav="settings"${isSettingsPath(more.app.path) ? ' aria-current="page"' : ''}>${NAV_GEAR}Settings${more.app.news ? '<span class="dot" title="Something new on What’s new"></span>' : ''}</a>` +
@@ -2189,7 +2197,7 @@ function accountMenu(handle: string, others: { did: string; handle: string }[], 
         (SOURCE_URL ? `<a class="act" href="${esc(SOURCE_URL)}" data-nav="source"${NEW_TAB}>${NAV_SOURCE}Source</a>` : '') +
         `<hr>`
       : '') +
-    `<div class="acct current" aria-current="true">${initial(handle)}<span class="handle">${esc(handle)}</span>${NAV_CHECK}</div>` +
+    `<div class="acct current" aria-current="true">${mine}<span class="handle">${esc(handle)}</span>${NAV_CHECK}</div>` +
     others
       .map((o) => `<form method="post" action="/oauth/web/switch"><input type="hidden" name="did" value="${esc(o.did)}"><button class="acct" title="Switch to ${esc(o.handle)}">${initial(o.handle)}<span class="handle">${esc(o.handle)}</span></button></form>`)
       .join('') +

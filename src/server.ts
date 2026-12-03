@@ -6019,7 +6019,11 @@ export function createService(opts: ServeOptions) {
         const state = reads.view()
         const names = agentsOf(state, who.did)
         const states = agentStates(names)
-        const agents = names.map((name) => ({ name, displayName: displayNameOf(state.agents[name]), handle: state.agents[name].agent.handle, state: states[name].state, ...(isOwnAccountAgent(state.agents[name].agent.did, who.did) ? { you: true } : {}) }))
+        const agents = names.map((name) => {
+          const avatar = avatarOf(state.agents[name].agent.did)
+          return { name, displayName: displayNameOf(state.agents[name]), handle: state.agents[name].agent.handle, state: states[name].state, ...(isOwnAccountAgent(state.agents[name].agent.did, who.did) ? { you: true } : {}), ...(avatar ? { avatar } : {}) }
+        })
+        const avatar = avatarOf(who.did)
         const admin = isAdmin(who.did, installOwner(state))
         const o = state.owners?.[who.did]
         const creditUsd = o?.budgetUsd === undefined ? undefined : Math.max(0, o.budgetUsd - (o.spentUsd ?? 0))
@@ -6052,7 +6056,7 @@ export function createService(opts: ServeOptions) {
         // sub-nav over the page, with Finish setup while setup isn't done.
         if (body.includes(SETTINGS_NAV)) {
           const setup = !setupDone(state, who.did, names)
-          nav = settingsSidebar({ handle: who.handle, path, admin, news, setup, creditUsd, accounts })
+          nav = settingsSidebar({ handle: who.handle, avatar, path, admin, news, setup, creditUsd, accounts })
           body = body.replace(SETTINGS_NAV, () => settingsNav(path, { admin, news, setup }))
         } else {
           // The current agent's groups (src/groups-service.ts), from the pointer index: no reads from any group.
@@ -6060,7 +6064,7 @@ export function createService(opts: ServeOptions) {
           const sideGroups = did && groupsEnabled().on
             ? groups.index.groups(did).filter((g) => g.status === 'member').map((g) => ({ label: g.displayName ?? g.handle, href: threadsPath(state.agents[agent!].agent.handle, g.group), waiting: (g.cards ?? []).filter((c) => c.state === 'needsYou').length }))
             : []
-          nav = appNav({ handle: who.handle, agents, path, agent, admin, nest: sideNest, creditUsd, accounts, inbox, notices, news, groups: sideGroups })
+          nav = appNav({ handle: who.handle, avatar, agents, path, agent, admin, nest: sideNest, creditUsd, accounts, inbox, notices, news, groups: sideGroups })
         }
         // An agent's page gets its head: name, handle, computers and the tab rail.
         const head = /<!--languid:agent-head:([a-z]+)-->/.exec(body)
@@ -10248,6 +10252,29 @@ export function createService(opts: ServeOptions) {
     } catch {
       return raw
     }
+  }
+
+  /**
+   * Bluesky avatars for the sidebar (the owner's account row, the agent card), by DID, from the public AppView's profile.
+   * A page uses what's cached and never waits: a missing or stale entry is fetched in the background for the next page,
+   * at most once an hour per DID (a failure counts, so an unreachable AppView isn't asked on every page).
+   */
+  const avatarCache = new Map<string, { at: number; avatar?: string }>()
+  function avatarOf(did: string | undefined): string | undefined {
+    // Not under `node --test`: tests don't reach Bluesky.
+    if (!did?.startsWith('did:') || process.env.NODE_TEST_CONTEXT) return undefined
+    const hit = avatarCache.get(did)
+    if (!hit || Date.now() - hit.at > 3_600_000) {
+      avatarCache.set(did, { at: Date.now(), avatar: hit?.avatar })
+      if (avatarCache.size > 5000) avatarCache.clear()
+      fetch(`https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor=${encodeURIComponent(did)}`, { signal: AbortSignal.timeout(3000) })
+        .then(async (r) => {
+          const avatar = r.ok ? ((await r.json()) as { avatar?: unknown }).avatar : hit?.avatar
+          avatarCache.set(did, { at: Date.now(), ...(typeof avatar === 'string' && avatar.startsWith('https://cdn.bsky.app/') ? { avatar } : {}) })
+        })
+        .catch(() => undefined)
+    }
+    return hit?.avatar
   }
 
   const typeaheadCache = new Map<string, { at: number; actors: TypeaheadActor[] }>()

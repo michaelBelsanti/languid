@@ -572,9 +572,16 @@ test('an agent on the owner\'s own account reads as You, its handle and Working'
   assert.match(other, /placeholder="Message scout…"/)
   assert.doesNotMatch(other, /data-you/)
   const nav = appNav({ handle: 'cameron.stream', path: '/agents/cameron-stream', agents: [{ name: 'cameron-stream', handle: 'cameron.stream', you: true }, { name: 'scout', handle: 'scout.test' }] })
-  assert.match(nav, /<span class="name">You<\/span>/)
-  assert.doesNotMatch(nav, />cameron-stream</)
+  // The sidebar names the owner's own account by its handle, with its Bluesky avatar while idle (Cameron, 2026-12-03).
+  assert.match(nav, /<span class="name">cameron\.stream<\/span>/)
+  assert.doesNotMatch(nav, />You<|>cameron-stream</)
   assert.match(nav, /<span class="name">scout<\/span>/)
+  const pic = 'https://cdn.bsky.app/img/avatar/plain/did:plc:x/abc@jpeg'
+  const withPic = appNav({ handle: 'cameron.stream', avatar: pic, path: '/agents/cameron-stream', agents: [{ name: 'cameron-stream', handle: 'cameron.stream', you: true, avatar: pic }] })
+  assert.match(withPic, /<div class="agent-row agent-card"><img class="av" src="https:\/\/cdn\.bsky\.app\/img\/avatar\/plain\/did:plc:x\/abc@jpeg" alt=""/)
+  assert.match(withPic, /<summary title="cameron\.stream" data-nav="account"><img class="avatar" src="https:\/\/cdn\.bsky\.app/)
+  const busy = appNav({ handle: 'cameron.stream', path: '/', agents: [{ name: 'cameron-stream', handle: 'cameron.stream', you: true, avatar: pic, state: 'running' }] })
+  assert.match(busy, /<div class="agent-row agent-card"><svg class="shell running"/)
   // Approvals ask as the handle, and the tab shows the thread (or Languid), not the agent's name.
   const call = { id: 'c1', tool: 'bash', arguments: '{"command":"ls"}' }
   const threads = [{ rkey: 't1', title: 'Friendly greeting', name: 'Friendly greeting', preview: '', updatedAt: new Date().toISOString() }]
