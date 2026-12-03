@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 201, date: '2026-12-03', title: 'Needs you means there is something to decide', body: 'Needs you shows beside an agent only when an approval waits on you. A reply that ends in a question no longer marks its thread.', href: '/docs/agents#threads' },
   { n: 200, date: '2026-12-03', title: 'languid chat takes a handle', body: 'Open an agent in the terminal by its full handle: languid chat scout.languid.ai, or languid chat alice.bsky.social when your own account is your agent. Without a handle it opens the agent you used last, and when it asks which agent, it lists their handles. Run languid update first.', href: '/docs/commands#chat-with-an-agent' },
   { n: 199, date: '2026-12-03', title: 'New agent asks where your agent lives', body: 'New agent now shows the same choices as the welcome page: a new account on Languid with its name and handle, your own account, or another account you have. Each choice shows the agent you get.', href: '/docs/agents' },
   { n: 198, date: '2026-12-03', title: 'Inbox is back in the sidebar', body: 'Inbox has its own row again, under Home, with a count of what is waiting on you: approvals, questions from your Routines and instruction fixes to approve.', href: '/inbox' },

@@ -1749,6 +1749,20 @@ const NAV = `<a href="/docs"${NEW_TAB}>Docs${ICON_EXTERNAL}</a>`
 
 /** What an agent is doing, as the sidebar and Home show it with the shell. */
 export type AgentState = 'idle' | 'running' | 'done' | 'waiting' | 'failed'
+
+/**
+ * An agent's state from its active runs (with each one's open approvals) and its latest run. Only an open approval is
+ * waiting (Needs you); a reply that asks the owner something (wait_for_owner) isn't, since there is nothing to decide in
+ * the Inbox (Cameron, 2026-12-03). A run that ended in the past hour shows done or failed.
+ */
+export function agentState(active: { thread: string; approvals: number }[], last?: { status: string; stopped?: boolean; finishedAt?: string }, now = Date.now()): { state: AgentState; thread?: string } {
+  const asking = active.find((c) => c.approvals > 0)
+  if (asking) return { state: 'waiting', thread: asking.thread }
+  if (active.length) return { state: 'running', thread: active[0].thread }
+  const ended = last?.finishedAt ? Date.parse(last.finishedAt) : NaN
+  const state: AgentState = !last || !(ended > now - 3600_000) ? 'idle' : last.status === 'error' && !last.stopped ? 'failed' : last.status === 'done' ? 'done' : 'idle'
+  return { state }
+}
 const STATE_LABEL: Record<AgentState, string> = { idle: 'Idle', running: 'Running', done: 'Done', waiting: 'Needs you', failed: 'Failed' }
 const SPIRAL_D = SNAIL.match(/d="([^"]+)"/)![1]
 
@@ -2831,7 +2845,7 @@ export const FIRST_JOBS = {
     title: 'Just say hello',
     line: 'Meet your agent and see what they can do.',
     icon: '<path d="M5 5.5h14a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5h-8l-4.5 3.5v-3.5H5A1.5 1.5 0 0 1 3.5 15V7A1.5 1.5 0 0 1 5 5.5z"/>',
-    prompt: "Hi! Introduce yourself in a few sentences and tell me what you can do for me here. Using what you already know about me, suggest three things we could try together right now, and ask me which one I'd like to start with, or what's on my mind instead.",
+    prompt: "Hi! Introduce yourself in a few sentences and tell me what you can do for me here. Using what you already know about me, suggest three things we could try together right now, and ask me which one I'd like to start with, or what's on my mind instead. Please don't use em dashes.",
   },
 } as const
 export type FirstJob = keyof typeof FIRST_JOBS | 'other'
@@ -4151,7 +4165,7 @@ export const NEST_SPLIT = '<!--languid:threads-->'
  * The current agent's part of the sidebar: New thread, then (after NEST_SPLIT) its latest threads, which scroll on their own.
  * thread is the one shown, on the chat page; undefined there means a new one, and null means no thread is open (another page).
  */
-export function agentNest(agent: string, threads: { rkey: string; name: string; updatedAt: string; awaiting?: boolean }[], thread?: string | null, now = Date.now()): string {
+export function agentNest(agent: string, threads: { rkey: string; name: string; updatedAt: string }[], thread?: string | null, now = Date.now()): string {
   const base = agentBase(agent)
   const threadHref = (rkey: string) => `${base}?thread=${encodeURIComponent(rkey)}`
   const on = (rkey: string) => (rkey === thread ? ' class="on"' : '')
@@ -4159,11 +4173,11 @@ export function agentNest(agent: string, threads: { rkey: string; name: string; 
     `<button type="button" class="rename" data-thread="${esc(t.rkey)}" data-name="${esc(t.name)}" aria-label="Rename thread: ${esc(t.name)}" title="Rename">${ICON_RENAME}</button>`
   const archiveButton = (t: { rkey: string; name: string }) =>
     `<button type="button" class="archive" data-thread="${esc(t.rkey)}" aria-label="Archive thread: ${esc(t.name)}" title="Archive">${ICON_ARCHIVE}</button>`
-  const threadItem = (t: { rkey: string; name: string; updatedAt: string; awaiting?: boolean }) =>
+  const threadItem = (t: { rkey: string; name: string; updatedAt: string }) =>
     `<li${on(t.rkey)}><a href="${threadHref(t.rkey)}"${t.rkey === thread ? ' aria-current="page"' : ''} title="${esc(t.name)}">` +
     `<span class="t">${esc(t.name)}</span>` +
-    // Waiting on the owner's answer says so where the time would be.
-    (t.awaiting ? '<span class="need">Needs you</span>' : `<time datetime="${esc(t.updatedAt)}">${ago(t.updatedAt, now)}</time>`) +
+    // Only a pending decision (an approval, in the Inbox) says Needs you, on the agent; a reply that asks something doesn't.
+    `<time datetime="${esc(t.updatedAt)}">${ago(t.updatedAt, now)}</time>` +
     `</a>${renameButton(t)}${archiveButton(t)}</li>`
   const fresh = thread === undefined
   const older = threads.length - PANEL_THREADS

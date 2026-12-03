@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import type { Message } from '../src/records.ts'
 import { awaitingOwner, validateTrigger } from '../src/machines.ts'
 import { HELPER_EXCLUDED, specByName } from '../src/tools.ts'
-import { agentNest } from '../src/web.ts'
+import { type AgentState, agentNest, agentState, appNav } from '../src/web.ts'
 
 const OWNER = 'did:plc:owner'
 const msg = (thread: string, role: 'user' | 'assistant', createdAt: string, author = role === 'user' ? OWNER : 'did:plc:agent') => ({ value: { thread, role, author, parts: [], createdAt } as Message })
@@ -32,14 +32,25 @@ test('wait_for_owner is a harness tool that tasks do not get', () => {
   assert.ok(HELPER_EXCLUDED.has('wait_for_owner'))
 })
 
-test('the sidebar shows Needs you in place of the time for a waiting thread', () => {
-  const html = agentNest('blip', [
-    { rkey: 'a', name: 'Plan the launch', updatedAt: '2026-11-26T10:00:00.000Z', awaiting: true },
-    { rkey: 'b', name: 'Other', updatedAt: '2026-11-26T09:00:00.000Z' },
-  ], null, Date.parse('2026-11-26T11:00:00.000Z'))
-  const [a, b] = html.split('<li').slice(1)
-  assert.match(a, /<span class="need">Needs you<\/span>/)
-  assert.doesNotMatch(a, /<time/)
-  assert.doesNotMatch(b, /Needs you/)
-  assert.match(b, /<time/)
+test('a thread whose reply asks the owner something shows its time, not Needs you', () => {
+  // threadList still marks it awaiting (Machines skip it), but only an open approval says Needs you.
+  const waiting = { rkey: 'a', name: 'Personalized assistant introduction suggestions', updatedAt: '2026-11-26T10:00:00.000Z', awaiting: true }
+  const html = agentNest('blip', [waiting, { rkey: 'b', name: 'Other', updatedAt: '2026-11-26T09:00:00.000Z' }], null, Date.parse('2026-11-26T11:00:00.000Z'))
+  assert.doesNotMatch(html, /Needs you/)
+  for (const li of html.split('<li').slice(1, 3)) assert.match(li, /<time/)
+})
+
+test('an agent with an open approval says Needs you; one whose last reply ends in a question does not', () => {
+  const now = Date.parse('2026-12-03T07:00:00.000Z')
+  const nav = (state: AgentState) => appNav({ handle: 'me.test', agents: [{ name: 'blip', handle: 'blip.test', state }], path: '/agents/blip' })
+  // The welcome thread: the run finished with "…which one would you like to start with?" and nothing to approve.
+  const asked = agentState([], { status: 'done', finishedAt: '2026-12-03T06:55:00.000Z' }, now)
+  assert.deepEqual(asked, { state: 'done' })
+  assert.doesNotMatch(nav(asked.state), /Needs you/)
+  assert.deepEqual(agentState([], { status: 'done', finishedAt: '2026-12-02T06:55:00.000Z' }, now), { state: 'idle' })
+  // A run held on an approval.
+  const held = agentState([{ thread: 't1', approvals: 0 }, { thread: 't2', approvals: 1 }], undefined, now)
+  assert.deepEqual(held, { state: 'waiting', thread: 't2' })
+  assert.match(nav(held.state), /<span class="state">Needs you<\/span>/)
+  assert.deepEqual(agentState([{ thread: 't1', approvals: 0 }], undefined, now), { state: 'running', thread: 't1' })
 })

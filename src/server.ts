@@ -105,7 +105,7 @@ import { NOTIFY_JS, SW_JS } from './notify-page.ts'
 import { SEARCH_ACTIONS } from './search-settings.ts'
 import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_SECONDS, transcribe, transcribeRefusal } from './transcribe.ts'
 import { publishedClientRelease } from './client-release.ts'
-import { ago, isOwnAccountAgent, aboutYouPage, setHandleExample, accountPage, FIRST_TASK_MAX, firstJobFromText, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, WELCOME_JS, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, isAgentHome, AGENT_COOKIE, agentBase, agentNest, setAgentHandles, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, modelMenuRest, DOCS_JS, esc, NAV_JS, FORMS_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, APP_ICON, appManifest, COLOR_SCHEME_HINT, suggestedAgentBase, type ChatCall, type ChatItem, installCommandWindows, appsPage, newAgentPage, SETTINGS_NAV, settingsNav, settingsSidebar, agentHead, type AgentTab, aboutFlowPage, aboutStateFrom, ABOUT_STEPS, type AboutState, type AboutStep } from './web.ts'
+import { ago, agentState, isOwnAccountAgent, aboutYouPage, setHandleExample, accountPage, FIRST_TASK_MAX, firstJobFromText, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, WELCOME_JS, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, isAgentHome, AGENT_COOKIE, agentBase, agentNest, setAgentHandles, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, modelMenuRest, DOCS_JS, esc, NAV_JS, FORMS_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, APP_ICON, appManifest, COLOR_SCHEME_HINT, suggestedAgentBase, type ChatCall, type ChatItem, installCommandWindows, appsPage, newAgentPage, SETTINGS_NAV, settingsNav, settingsSidebar, agentHead, type AgentTab, aboutFlowPage, aboutStateFrom, ABOUT_STEPS, type AboutState, type AboutStep } from './web.ts'
 import { budgetLeft, budgetRefusal, BudgetError, managedPrice, onLanguidKeys, MAX_INVITE_USES, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, installDefaultModel, houseModels, findOwnerDid, findOwnerInvite, HANDLE_LABEL, inviteRef, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { chatAdmissionKey, chatProof, chatProofSecret, validChatProof } from './chat-proof.ts'
@@ -5748,34 +5748,10 @@ export function createService(opts: ServeOptions) {
   /** What each agent is doing, for the shell beside it: waiting on its owner, running, or how its last run ended in the past hour. */
   function agentStates(names: string[]): Record<string, { state: AgentState; thread?: string }> {
     const out: Record<string, { state: AgentState; thread?: string }> = {}
-    const hourAgo = Date.now() - 3600_000
     for (const name of names) {
-      let state: AgentState = 'idle'
-      let thread: string | undefined
-      for (const c of runs.active(name)) {
-        if (runs.approvalsWaiting(c.id) > 0) {
-          state = 'waiting'
-          thread = c.thread
-          break
-        }
-        state = 'running'
-        thread ??= c.thread
-      }
-      // A reply that asked the owner something waits on them with no run going (wait_for_owner).
-      if (state === 'idle') {
-        const asking = loadedStores.get(name)?.awaitingThreads().find((t) => !runs.busy(name, t))
-        if (asking) {
-          state = 'waiting'
-          thread = asking
-        }
-      }
-      if (state === 'idle') {
-        let last: Run | undefined
-        for (const r of runs.list()) if (r.agent === name && (!last || r.startedAt > last.startedAt)) last = r
-        const ended = last?.finishedAt ? Date.parse(last.finishedAt) : NaN
-        if (last && ended > hourAgo) state = last.status === 'error' && !last.stopped ? 'failed' : last.status === 'done' ? 'done' : 'idle'
-      }
-      out[name] = { state, ...(thread ? { thread } : {}) }
+      let last: Run | undefined
+      for (const r of runs.list()) if (r.agent === name && (!last || r.startedAt > last.startedAt)) last = r
+      out[name] = agentState(runs.active(name).map((c) => ({ thread: c.thread, approvals: runs.approvalsWaiting(c.id) })), last)
     }
     return out
   }

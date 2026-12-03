@@ -273,7 +273,7 @@ export const TOOL_SPECS: Spec[] = [
     executor: 'harness',
     description:
       'Mark this conversation as waiting on your owner. Call it when your reply asks them a question, needs their decision, or needs something only they can do before you can go on; then end your turn with that question. ' +
-      'The conversation shows Needs you until they write in it again, and memory after conversations leaves it alone until then. Don\'t call it for an optional offer ("want me to…?") that you can go on without.',
+      'Machines that run after a conversation goes quiet, and memory after conversations, leave it alone until they write in it again. Don\'t call it for an optional offer ("want me to…?") that you can go on without.',
     parameters: obj({ need: str('What you need from them, in a few words, such as "pick a launch date"') }, ['need']),
   },
   {

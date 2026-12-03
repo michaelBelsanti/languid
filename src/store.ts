@@ -1698,11 +1698,6 @@ export class AgentStore {
     return rec
   }
 
-  /** The threads waiting on the owner now (awaitingOwner), leaving out archived ones. */
-  awaitingThreads(): string[] {
-    return this.threads.filter((t) => t.value.awaiting && !t.value.archivedAt && this.awaiting(t.rkey)).map((t) => t.rkey)
-  }
-
   /** What the agent needs from the owner in this thread, while it waits on them (awaitingOwner). */
   awaiting(rkey: string): string | undefined {
     return awaitingOwner(this.threads.find((t) => t.rkey === rkey), this.messages, this.entry.owner)
@@ -1932,7 +1927,7 @@ export class AgentStore {
       if (!thread) return { text: 'unknown tool call', isError: true }
       if (!need) return { text: 'need is required: say what you need from your owner', isError: true }
       await this.markAwaiting(thread, need)
-      return { text: 'Marked: this conversation shows Needs you until your owner writes in it. Ask your question now and end your turn.', isError: false }
+      return { text: 'Marked: this conversation waits on your owner until they write in it. Ask your question now and end your turn.', isError: false }
     }
     if (name === 'ops_log') {
       if (!this.feedback?.opsLog) return { text: 'Only the Languid maintainer\'s agents can read the ops log.', isError: true }
