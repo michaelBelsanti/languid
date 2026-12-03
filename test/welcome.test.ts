@@ -19,21 +19,24 @@ test('the welcome page is one step: where the agent lives, each choice showing t
   // One form straight to Start: it makes the agent and sends a hello.
   assert.match(html, /<form method="post" action="\/agents\/new" class="wl-body wl-name"><input type="hidden" name="job" value="hello"><div class="wl-q">/)
   assert.match(html, /<button>Start <kbd aria-hidden="true">↵<\/kbd><\/button>/)
-  // Three cards, a new account on Languid first, picked and recommended.
-  assert.deepEqual([...html.matchAll(/name="where" value="(\w+)"/g)].map((m) => m[1]), ['new', 'self', 'existing'])
-  assert.match(html, /<input type="radio" name="where" value="new" checked><span class="ring" aria-hidden="true"><\/span><b>New account on Languid<\/b><span class="k-tag">Recommended<\/span>/)
+  // Three cards, their own account first, picked and recommended; a new account on Languid second.
+  assert.deepEqual([...html.matchAll(/name="where" value="(\w+)"/g)].map((m) => m[1]), ['self', 'new', 'existing'])
+  assert.match(html, /<input type="radio" name="where" value="new"><span class="ring" aria-hidden="true"><\/span><b>New account on Languid<\/b><\/label>/)
+  assert.equal(html.match(/Recommended/g)?.length, 1)
   assert.match(html, /id="agent-name" name="name"[^>]*value="Fern"/)
   assert.match(html, /<p class="wl-hd"><input id="agent-handle" name="handle"[^>]*value="fern"[^>]*><span>\.languid\.ai<\/span><\/p>/)
   assert.match(html, /<a class="wl-shuffle" href="\/\?name=Wren" data-names="Fern,Wren,Moss">Another name<\/a>/)
   // Their own account: the agent is "You", at their handle.
-  assert.match(html, /<input type="radio" name="where" value="self"><span class="ring" aria-hidden="true"><\/span><b>Your account<\/b><\/label><div class="wl-res"><div class="wl-who">You<\/div><p class="wl-hd">void\.comind\.network<\/p>/)
+  assert.match(html, /<input type="radio" name="where" value="self" checked><span class="ring" aria-hidden="true"><\/span><b>Your account<\/b><span class="k-tag">Recommended<\/span><\/label><div class="wl-res"><div class="wl-who">You<\/div><p class="wl-hd">void\.comind\.network<\/p>/)
   // Another account: its handle, typed in the card.
   assert.match(html, /<b>Another account<\/b><\/label><div class="wl-res"><p class="wl-hd"><input class="wide" id="agent-account" name="account"[^>]*placeholder="handle\.example\.com"/)
   assert.ok(!/Spaces|atproto|Use my own account|Languid hosts it|Use an account I own/.test(html), 'no jargon, no old labels')
   assert.match(html, /<script src="\/welcome\.js\?v=[0-9a-f]{10}" defer><\/script>/)
   assert.match(String(page.headers['content-security-policy']), /script-src 'self'; connect-src 'self'/)
   // A choice comes back picked; another account keeps its handle.
-  assert.match(welcomePage({ ...base, selfHandle: 'void.comind.network', where: 'self' }).body.toString(), /value="self" checked>/)
+  assert.match(welcomePage({ ...base, selfHandle: 'void.comind.network', where: 'new' }).body.toString(), /value="new" checked>/)
+  // Without their own account on offer, the new account is picked and recommended.
+  assert.match(welcomePage({ ...base, linkOffer: true }).body.toString(), /value="new" checked><span class="ring" aria-hidden="true"><\/span><b>New account on Languid<\/b><span class="k-tag">Recommended<\/span>/)
   const mine = welcomePage({ ...base, linkOffer: true, where: 'existing', account: 'helper.example.com' }).body.toString()
   assert.match(mine, /name="where" value="existing" checked>/)
   assert.match(mine, /name="account"[^>]*value="helper\.example\.com"/)

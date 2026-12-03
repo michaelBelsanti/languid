@@ -2142,8 +2142,9 @@ export function newAgentPage(v: {
   const hosted = !v.refused
   const refusal = v.refused ? `<p class="notice">${esc(v.refused.message)}</p>` : ''
   if (!hosted && !v.selfHandle && !v.linkOffer) return page(200, title, `<h1>New agent</h1>${error}${refusal}`, { app: true })
+  // Their own account is the default whenever it's on offer (Cameron, 2026-12-03: push people to their own agent).
   const where: AgentHome =
-    v.where === 'self' && v.selfHandle ? 'self' : v.where === 'existing' && v.linkOffer ? 'existing' : hosted ? 'new' : v.selfHandle ? 'self' : 'existing'
+    v.where === 'existing' && v.linkOffer ? 'existing' : v.where === 'new' && hosted ? 'new' : v.selfHandle ? 'self' : hosted ? 'new' : 'existing'
   const name = (v.name ?? '').trim() || v.suggestions?.[0] || ''
   const one = hosted && !v.selfHandle && !v.linkOffer
   const choices = accountChoices({
@@ -3018,7 +3019,8 @@ export function welcomePage(v: {
   linkOffer?: boolean
 }): Page {
   const job: FirstJob = v.job && (v.job !== 'other' || v.task?.trim()) ? v.job : 'hello'
-  const where: AgentHome = v.where === 'self' && v.selfHandle ? 'self' : v.where === 'existing' && v.linkOffer ? 'existing' : 'new'
+  // Their own account is the default whenever it's on offer (Cameron, 2026-12-03: push people to their own agent).
+  const where: AgentHome = v.where === 'existing' && v.linkOffer ? 'existing' : v.where === 'new' ? 'new' : v.selfHandle ? 'self' : 'new'
   const top =
     `<header class="wl-top"><a class="mark" href="/">${LOGO}<b>Languid</b></a>` +
     `<form method="post" action="/oauth/web/logout"><button>Sign out</button></form></header>`
@@ -3040,7 +3042,11 @@ export function welcomePage(v: {
   return { status: v.error ? 400 : 200, headers: headers("'self'", true), body: welcomeHead() + top + main + `<script src="${WELCOME_JS_HREF}" defer></script>` + '</html>' }
 }
 
-/** The account choices (ACCOUNT_CHOICE_STYLE): a new account on Languid with its name and handle, their own account as You, another account by handle. */
+/**
+ * The account choices (ACCOUNT_CHOICE_STYLE): their own account as You (first and recommended when on offer:
+ * Cameron, 2026-12-03, "we should push people towards ... their own self agent"), a new account on Languid with
+ * its name and handle, another account by handle.
+ */
 export function accountChoices(v: {
   name: string
   handle: string
@@ -3076,14 +3082,14 @@ export function accountChoices(v: {
         `<div class="wl-who"><input id="agent-name" name="name" aria-label="Your agent's name" placeholder="Name" value="${esc(v.name)}" maxlength="64" autocomplete="off" spellcheck="false">${shuffle}</div>` +
           `<p class="wl-hd"><input id="agent-handle" name="handle" aria-label="Handle" placeholder="handle" value="${esc(v.handle)}" maxlength="31" autocomplete="off" autocapitalize="none" spellcheck="false"><span>${esc(v.domain ?? '')}</span></p>` +
           `<p class="wl-handle-status" aria-live="polite"></p>`,
-        `<span class="k-tag">Recommended</span>`,
+        v.selfHandle ? '' : `<span class="k-tag">Recommended</span>`,
       )
     : ''
-  const self = v.selfHandle ? card('self', 'Your account', `<div class="wl-who">You</div><p class="wl-hd">${esc(v.selfHandle)}</p>`) : ''
+  const self = v.selfHandle ? card('self', 'Your account', `<div class="wl-who">You</div><p class="wl-hd">${esc(v.selfHandle)}</p>`, `<span class="k-tag">Recommended</span>`) : ''
   const other = v.linkOffer
     ? card('existing', 'Another account', `<p class="wl-hd"><input class="wide" id="agent-account" name="account" aria-label="The account's handle" placeholder="handle.example.com" value="${esc(v.account ?? '')}" autocomplete="off" autocapitalize="none" spellcheck="false"></p>`)
     : ''
-  return one ? `<div class="wl-accts one">${hosted}</div>` : `<div class="wl-accts" role="radiogroup" aria-labelledby="${esc(v.labelledBy)}">${hosted}${self}${other}</div>`
+  return one ? `<div class="wl-accts one">${hosted}</div>` : `<div class="wl-accts" role="radiogroup" aria-labelledby="${esc(v.labelledBy)}">${self}${hosted}${other}</div>`
 }
 
 const welcomeHead = () =>

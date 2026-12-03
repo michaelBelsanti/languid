@@ -41,7 +41,7 @@ test('self-agent scope asks for what an agent writes, and spots a PDS without Sp
   assert.equal(grantsSelfAgent(expanded(OAUTH_SCOPE)), false, 'the owner grant stays an owner grant')
   const { welcomePage } = await import('../src/web.ts')
   // On the welcome page, their own account is one of the Account choices, posted with the same form.
-  assert.match(String(welcomePage({ name: '', selfHandle: 'cameron.stream' }).body), /<input type="radio" name="where" value="self"><span class="ring" aria-hidden="true"><\/span><b>Your account<\/b><\/label><div class="wl-res"><div class="wl-who">You<\/div><p class="wl-hd">cameron\.stream<\/p>/)
+  assert.match(String(welcomePage({ name: '', selfHandle: 'cameron.stream' }).body), /<input type="radio" name="where" value="self" checked><span class="ring" aria-hidden="true"><\/span><b>Your account<\/b><span class="k-tag">Recommended<\/span><\/label><div class="wl-res"><div class="wl-who">You<\/div><p class="wl-hd">cameron\.stream<\/p>/)
   assert.doesNotMatch(String(welcomePage({ name: '' }).body), /name="where" value="self"/)
   const { selfAgentName } = await import('../src/manager.ts')
   assert.equal(selfAgentName('cameron.stream'), 'cameron-stream')
@@ -157,7 +157,7 @@ test('open sign-in, no Spaces, and running an account as its own agent', { skip:
 
   // New agent offers his own account; running it asks his PDS for the agent's grant, then makes the agent.
   const page = await (await fetch(`${url}/agents/new`, { headers: { cookie } })).text()
-  assert.match(page, new RegExp(`<b>Your account</b></label><div class="wl-res"><div class="wl-who">You</div><p class="wl-hd">${bob.handle.replace(/\./g, '\\.')}</p>`))
+  assert.match(page, new RegExp(`<b>Your account</b><span class="k-tag">Recommended</span></label><div class="wl-res"><div class="wl-who">You</div><p class="wl-hd">${bob.handle.replace(/\./g, '\\.')}</p>`))
   const self = await back(await fetch(`${url}/agents/self`, form({}, cookie)), cookie)
   assert.equal(asked.get(self.st)?.scope, OWN_ACCOUNT_SCOPE)
   assert.equal(self.res.status, 303, await self.res.clone().text())
