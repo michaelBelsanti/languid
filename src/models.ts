@@ -25,18 +25,27 @@ import { canonicalModelRef, INKLING, isInkling, UPSTREAM_INKLING } from './model
  * Together's responses carry no cost. Drop an entry once the catalog lists the model.
  */
 export const EXTRA_MODELS: Record<string, Record<string, unknown>[]> = {
-  together: [
-    {
-      id: 'thinkingmachines/Inkling-2-Small',
-      name: 'Inkling 2 Small',
-      reasoning: true,
-      input: ['text', 'image'],
-      contextWindow: 1_048_576,
-      maxTokens: 65_536,
-      cost: { input: 0.3, output: 1, cacheRead: 0.03, cacheWrite: 0 },
-      ...(selfHostedInkling() ?? modalInkling()),
-    },
-  ],
+  together: [inklingEntry()],
+}
+
+/**
+ * The house Inkling as a models.json entry. Served by our vLLM (Modal or our own GPUs), its reasoning
+ * level goes out as `reasoning_effort`, Off as `none`: vLLM ignores Together's `reasoning.enabled`, which
+ * pi sends for the together provider, so every level reasoned the same (measured 2026-12-03: none 4
+ * reasoning tokens, low 70 and 263, high 108 and 285, `reasoning.enabled: false` 160).
+ */
+export function inklingEntry(env: NodeJS.ProcessEnv = process.env): Record<string, unknown> {
+  const served = selfHostedInkling(env) ?? modalInkling(env)
+  return {
+    id: 'thinkingmachines/Inkling-2-Small',
+    name: 'Inkling 2 Small',
+    reasoning: true,
+    input: ['text', 'image'],
+    contextWindow: 1_048_576,
+    maxTokens: 65_536,
+    cost: { input: 0.3, output: 1, cacheRead: 0.03, cacheWrite: 0 },
+    ...(served ? { ...served, compat: { thinkingFormat: 'openai', supportsReasoningEffort: true }, thinkingLevelMap: { off: 'none', minimal: null } } : {}),
+  }
 }
 
 export { canonicalModelId, canonicalModelIds, canonicalModelRef, INKLING, isInkling, MODEL_ALIASES, UPSTREAM_INKLING } from './model-aliases.ts'
