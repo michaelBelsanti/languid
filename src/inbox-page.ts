@@ -7,7 +7,8 @@ import { CHANGE_CARD_CSS, changeEvidenceHtml, isFixProposal } from './change-car
 import { dots, DOTS_CSS, emptyState } from './ui-kit.ts'
 import { inviteCards, type InviteCard } from './groups-page.ts'
 import { formFields, formHtml } from './mcp-elicit.ts'
-import { agentBase, argsHtml, callIntention, esc, ICON_NEEDS_YOU, lowerFirst, mcpSub, page, xrpcQuestionHtml, type Page } from './web.ts'
+import { agentBase, argsHtml, callIntention, esc, ICON_NEEDS_YOU, lowerFirst, mcpSub, page, scopeQuestionHtml, xrpcQuestionHtml, type Page } from './web.ts'
+import { REQUEST_SCOPES } from './scope-change.ts'
 import { XRPC_CALL, xrpcCallView } from './xrpc-view.ts'
 
 /** One waiting call, as the Inbox shows it. */
@@ -172,11 +173,12 @@ export function approvalsList(items: PendingApproval[], o: { action: string; now
     return (
       `<li><div class="approval"><p class="need">${ICON_NEEDS_YOU}Needs you${many}</p>` +
       whereLine(where, a.createdAt) +
+      ((a.tool === REQUEST_SCOPES ? scopeQuestionHtml(a.askName ?? a.agentName, a.arguments) : undefined) ??
       (xrpc
         ? xrpcQuestionHtml(a.askName ?? a.agentName, xrpc)
         : `<p class="q">${esc(a.askName ?? a.agentName)} would like to ${intention ? esc(lowerFirst(intention)) : `run ${esc(a.tool)}`}</p>` +
           `<p class="sub">${a.mcp ? mcpSub(a.mcp) : `${esc(a.tool)}${a.computer ? ` on ${esc(a.computer)}` : ''}`}</p>` +
-          argsHtml(a.tool, a.arguments)) +
+          argsHtml(a.tool, a.arguments))) +
       `<div class="buttons">${form(a, 'allow', 'Allow', 'yes')}${always}${form(a, 'deny', 'Deny', 'no')}</div></div></li>`
     )
   }

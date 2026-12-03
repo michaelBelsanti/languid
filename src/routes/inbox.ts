@@ -76,7 +76,10 @@ export function inboxRoutes(ctx: PageCtx, deps: InboxDeps): Route[] {
         log(`inbox: ${who.handle} ${action === 'deny' ? 'denied' : action === 'always' ? 'always allowed' : 'approved'} ${answered} request(s) ${requests[0]} for ${agent}`)
         if ((out as { instructions?: boolean } | undefined)?.instructions) return back({ text: 'Updated instructions', undo: agent }, form.get('back'))
         const verb = action === 'deny' ? 'Denied' : 'Allowed'
-        const saved = (out as any)?.rule?.xrpc ? `Allowed, and ${(out as any).rule.xrpc} now runs without asking.` : (out as any)?.rule?.service ? `Allowed, and ${serviceLabel((out as any).rule.service)} is now approved.` : answered > 1 ? `${verb} all ${answered}.` : `${verb}.`
+        const scopeChange = (out as { scopeChange?: { readyAt?: string } } | undefined)?.scopeChange
+        if (scopeChange) return back({ text: `Allowed. Sign in again under Access in ${agent}’s Settings to grant it${scopeChange.readyAt ? ` (ready in a few minutes)` : ''}.` }, form.get('back'))
+        const rule = (out as { rule?: { xrpc?: string; service?: string } } | undefined)?.rule
+        const saved = rule?.xrpc ? `Allowed, and ${rule.xrpc} now runs without asking.` : rule?.service ? `Allowed, and ${serviceLabel(rule.service)} is now approved.` : answered > 1 ? `${verb} all ${answered}.` : `${verb}.`
         return back({ text: saved }, form.get('back'))
       } catch (e: any) {
         if (e instanceof XrpcHttpError && e.error === 'NotWaiting') return back({ text: 'That one already has an answer, or its time ran out.', error: true }, form.get('back'))

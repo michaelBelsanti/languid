@@ -66,6 +66,13 @@ export interface SettingsView {
   serviceRules?: PolicyRule[]
   /** The XRPC method rules in its policy (see isXrpcRule), in order: what Always allow on a call saves. */
   methodRules?: PolicyRule[]
+  /**
+   * An agent on its owner's account: access its sign-in grants or could (`scope` is an EXTRA_SCOPES id or a scope), in
+   * words, whether it has it, and for a scope just declared, when a sign-in can ask for it.
+   */
+  access?: { scope: string; what: string; granted: boolean; readyAt?: string }[]
+  /** Whether the sign-in's grant could be read (signed out, or another server's session: unknown). */
+  accessKnown?: boolean
   /** Sites web_fetch opens without asking (src/fetch-domains.ts), newest first. */
   fetchDomains?: string[]
   /** How many task threads it has: tasks' and one-off ones, which thread lists leave out. */
@@ -130,7 +137,7 @@ export const SETTINGS_TABS = [
   { id: 'threads', label: 'Threads', sections: ['memory', 'archived', 'long-threads', 'jobs', 'tasks'] },
   { id: 'computers', label: 'Computers', sections: ['computers', 'rules'] },
   { id: 'tools', label: 'Tools', sections: ['mcp', 'mcp-local'] },
-  { id: 'permissions', label: 'Permissions', sections: ['approval', 'sites', 'services', 'writes', 'scripts'] },
+  { id: 'permissions', label: 'Permissions', sections: ['approval', 'access', 'sites', 'services', 'writes', 'scripts'] },
   { id: 'advanced', label: 'Advanced', sections: ['errors', 'about', 'delete'] },
 ] as const
 
@@ -467,6 +474,24 @@ export function agentSettingsPage(v: SettingsView): Page {
     ) +
     `</section>`
 
+  // ---- an agent on its owner's account: access its sign-in grants (oauth.ts EXTRA_SCOPES)
+  const ACCESS_SAYS: Record<string, string> = { bluesky: 'Read feeds, profiles and notifications on Bluesky as you', 'bluesky-chat': 'Read and send Bluesky direct messages' }
+  const accessCard = v.access
+    ? `<section class="card" id="access"><h2>Access on ${esc(v.handle)}</h2>` +
+      `<p class="muted">${esc(shown)} works through your sign-in as <b>${esc(v.handle)}</b>. Allowing more takes you to sign in again.</p>` +
+      `<ul class="rows">` +
+      v.access
+        .map(
+          (a) =>
+            `<li><span class="what">${esc(a.what)}${a.granted ? '<span class="tag on">allowed</span>' : v.accessKnown ? '<span class="tag">not allowed</span>' : ''}` +
+            `<small>${ACCESS_SAYS[a.scope] ? esc(ACCESS_SAYS[a.scope]) : `<code>${esc(a.scope)}</code>`}${a.readyAt ? ` · ready to allow at <time datetime="${esc(a.readyAt)}">${esc(a.readyAt.slice(11, 16))} UTC</time>` : ''}</small></span>` +
+            (a.granted ? '' : form('grant-access', hidden('scope', a.scope) + `<button class="small"${a.readyAt ? ' disabled' : ''}>Allow</button>`)) +
+            `</li>`,
+        )
+        .join('') +
+      `</ul></section>`
+    : ''
+
   // ---- authenticated XRPC calls (ai.languid.xrpc.call): methods by NSID, and the older whole-service grants
   const methodRules = v.methodRules ?? []
   const serviceRules = v.serviceRules ?? []
@@ -493,7 +518,7 @@ export function agentSettingsPage(v: SettingsView): Page {
     (rows.length ? `<ul class="rows">${rows.join('')}</ul>` : `<p class="muted">None yet.</p>`) +
     form(
       'method-add',
-      `<div class="num"><label for="method-nsid">Method</label><input id="method-nsid" name="nsid" placeholder="app.bsky.feed.getActorLikes" spellcheck="false" autocapitalize="off" required>` +
+      `<div class="num"><label for="method-nsid">Method</label><input id="method-nsid" name="nsid" placeholder="app.bsky.feed.*" spellcheck="false" autocapitalize="off" required>` +
         `<small>A method (<code>app.bsky.feed.getTimeline</code>), or a namespace for all of its methods (<code>app.bsky.feed.*</code>).</small></div>` +
         `<div class="field"><select name="effect" aria-label="Approval"><option value="allow">Without asking</option><option value="approve">Ask me first</option></select>` +
         `<button class="small">Allow method</button></div>`,
@@ -738,6 +763,7 @@ export function agentSettingsPage(v: SettingsView): Page {
     'mcp-local': mcpLocalCard,
     approval: approvalCard,
     sites: sitesCard,
+    access: accessCard,
     services: servicesCard,
     writes: writesCard,
     scripts: policyCard,

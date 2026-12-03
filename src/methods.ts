@@ -15,6 +15,7 @@ import type { SpaceRecord } from './atproto/space.ts'
 import { tid } from './atproto/tid.ts'
 import { COLIBRI, colibriAppView } from './colibri.ts'
 import { NSID, type Machine } from './records.ts'
+import { describeScope, REQUEST_SCOPES } from './scope-change.ts'
 // Used only inside calls: machines.ts imports this file, so nothing of it is read at load.
 import { AGENT_OWN, machineCardFields, machineQuestion } from './machines.ts'
 import { buildRoot, filesOf, gzip, MAX_SITE_FILES, siteChanged, siteNameOf, siteUrl, SITE_NSID, type BlobRef, type SiteRecord } from './sites.ts'
@@ -1217,19 +1218,24 @@ function xrpcNsidOf(args: any): string {
 }
 
 /** Where a call goes: its `service`, or for app.bsky.* methods with none named, Bluesky's AppView (proxied through the PDS as the account). */
-function xrpcTargetOf(args: any, nsid: string) {
+function xrpcTargetOf(args: { service?: unknown } | undefined, nsid: string) {
   const none = args?.service === undefined || args?.service === null || (typeof args?.service === 'string' && !args.service.trim())
   return parseServiceTarget(none && nsid.startsWith('app.bsky.') ? BSKY_APPVIEW : args?.service)
 }
 
 /**
  * A call the account's own sign-in doesn't cover: an owner's account (OAuth) grants Languid calls to
- * Bluesky's AppView since 2026-12-03 (oauth.ts BSKY_APPVIEW_SCOPE). Says so in words the agent passes on.
+ * Bluesky's AppView since 2026-12-03 (oauth.ts BSKY_APPVIEW_SCOPE). Says what to do: ask for the access
+ * with ai.languid.auth.requestScopes when it's one the owner can grant.
  */
 function scopeMissing(e: unknown, handle: string, auth: AuthMode | undefined): Error | undefined {
   if (!(e instanceof XrpcError) || e.status !== 403 || (e.error !== 'ScopeMissingError' && !/missing required scope/i.test(e.detail ?? ''))) return undefined
   if (auth === 'service-auth') return new Error(`the sign-in for ${handle} can't mint service-auth tokens for this call (${e.detail ?? e.error}). Call it again without auth, so it goes through the PDS proxy.`)
-  return new Error(`the sign-in for ${handle} doesn't let Languid make this call (${e.detail ?? e.error}). Tell your owner: sign out of Languid, then sign in again as ${handle} and allow Bluesky access.`)
+  const needed = /((?:rpc|repo|blob|space|account|identity):\S+)/.exec(e.detail ?? '')?.[1]
+  return new Error(
+    `the sign-in for ${handle} doesn't let Languid make this call (${e.detail ?? e.error}). ` +
+      `Ask your owner for it: call ${REQUEST_SCOPES} with { requests: [{ kind: "oauth-scope", scope: ${JSON.stringify(needed ?? '<the missing scope>')} }], reason: "<why you need it>" }.`,
+  )
 }
 
 function xrpcHttpMethodOf(args: any): 'GET' | 'POST' {
@@ -1276,6 +1282,7 @@ const xrpcCallMethod: Method = {
     'Call an XRPC query (GET) or procedure (POST) as your own atproto account on any ATProto service (for example Delvetown "api.delve.town", Bluesky "api.bsky.app", or Bluesky Chat "api.bsky.chat"), or directly on your own PDS (omit `service` or pass "pds", e.g. com.atproto.sync.getRepoStatus). ' +
     'Remote services authenticate through your PDS with `atproto-proxy` by default (pass `auth: "service-auth"` for services that expect a direct service-auth JWT, or `auth: "none"` for unauthenticated GET queries to public XRPC hosts like "public.api.bsky.app" or when you prefer not to send your identity). Pass `service` for AppView/app methods like town.delve.* or chat.bsky.*; app.bsky.* methods go to Bluesky\'s AppView ("did:web:api.bsky.app#bsky_appview") when you omit it. Methods that read your own account\'s data, such as app.bsky.feed.getActorLikes or app.bsky.feed.getTimeline, need the default proxy auth, not `auth: "none"`. ' +
     'Each method your owner has not approved yet asks them first (including with `auth: "none"`); once they approve a method NSID (or its namespace, like app.bsky.feed.*), calls to it on any service run without asking. Unauthenticated GET queries (`auth: "none"`) to Bluesky\'s public AppView ("public.api.bsky.app", "api.bsky.app") never ask. ' +
+    'For your own Bluesky notifications, use ai.languid.bsky.notifications. A call that fails with ScopeMissingError on an account your owner signed in with: ask for the access with ai.languid.auth.requestScopes. ' +
     'Use the com.atproto.repo.* methods for repo reads and writes; account, credential, identity and ai.languid.* methods are refused.',
   input: obj(
     {
@@ -1347,7 +1354,93 @@ const xrpcCallMethod: Method = {
   },
 }
 
-export const OUTSIDE_METHODS: Method[] = [webSearchMethod, webFetchMethod, notifyMethod, xrpcCallMethod]
+// ---- Bluesky notifications: the account's own, from Bluesky's AppView ----------------------------------
+
+const notificationsMethod: Method = {
+  nsid: 'ai.languid.bsky.notifications',
+  kind: 'procedure',
+  description:
+    'Your Bluesky notifications (likes, reposts, follows, mentions, replies, quotes), from Bluesky\'s AppView as your own account, without asking your owner. ' +
+    'action "list" (default) returns app.bsky.notification.listNotifications (pass limit, cursor, reasons like ["mention","reply"]); "unread" returns { count }; "seen" marks everything up to now (or seenAt) as read.',
+  input: obj(
+    {
+      action: { type: 'string', enum: ['list', 'unread', 'seen'], description: 'list (default), unread, or seen' },
+      limit: { type: 'number', description: 'list: 1 to 100 (default 50)' },
+      cursor: str('list: from a previous result'),
+      reasons: { type: 'array', items: { type: 'string' }, description: 'list: only these reasons, like ["mention","reply","quote"]' },
+      seenAt: str('seen: an ISO datetime (default now)'),
+    },
+    [],
+  ),
+  target: () => ({ repo: 'network', write: false }),
+  shape: noRepo,
+  async run(args, ctx) {
+    const action = args?.action ?? 'list'
+    if (action !== 'list' && action !== 'unread' && action !== 'seen') throw new Error('action must be "list", "unread" or "seen"')
+    const call = (nsid: string, o: { method: 'GET' | 'POST'; params?: Record<string, unknown>; body?: unknown }) =>
+      callAuthenticatedXrpc({
+        session: ctx.store.session,
+        localPds: ctx.store.state.pds,
+        nsid,
+        target: parseServiceTarget(BSKY_APPVIEW),
+        method: o.method,
+        ...(o.params ? { params: o.params } : {}),
+        ...(o.body !== undefined ? { body: o.body } : {}),
+        selfOrigins: ctx.store.state.server?.url ? [ctx.store.state.server.url] : [],
+        signal: ctx.signal,
+      }).catch((e: unknown) => {
+        throw scopeMissing(e, ctx.store.entry.agent.handle, undefined) ?? e
+      })
+    if (action === 'unread') return call('app.bsky.notification.getUnreadCount', { method: 'GET' })
+    if (action === 'seen') {
+      const seenAt = typeof args?.seenAt === 'string' && !Number.isNaN(Date.parse(args.seenAt)) ? new Date(args.seenAt).toISOString() : new Date().toISOString()
+      await call('app.bsky.notification.updateSeen', { method: 'POST', body: { seenAt } })
+      return { seenAt }
+    }
+    const limit = Math.min(100, Math.max(1, Math.floor(Number(args?.limit ?? 50)) || 50))
+    const reasons = Array.isArray(args?.reasons) ? args.reasons.filter((r: unknown) => typeof r === 'string').slice(0, 20) : undefined
+    return call('app.bsky.notification.listNotifications', { method: 'GET', params: { limit, ...(typeof args?.cursor === 'string' ? { cursor: args.cursor } : {}), ...(reasons?.length ? { reasons } : {}) } })
+  },
+}
+
+// ---- more access on the owner's account (src/scope-change.ts) --------------------------------------
+
+const requestScopesMethod: Method = {
+  nsid: REQUEST_SCOPES,
+  kind: 'procedure',
+  description:
+    "Ask your owner for more OAuth access on the account you run as, such as a call that failed with ScopeMissingError. Only for an agent on its owner's own account. " +
+    'requests: [{ kind: "oauth-scope", scope }], each an atproto permission (https://atproto.com/specs/permission): "rpc:*?aud=did:web:api.bsky.chat#bsky_chat" (Bluesky chat), "rpc:app.bsky.feed.getActorLikes?aud=did:web:api.bsky.app#bsky_appview", "repo:com.example.post", "space:<type>?...". A ScopeMissingError names the scope to ask for. ' +
+    'reason: a sentence for your owner. They allow or deny it; if they allow it, the result has the link where they sign in again to grant it: pass it on. Until they do, the calls still fail.',
+  input: obj(
+    {
+      requests: { type: 'array', items: obj({ kind: { type: 'string', enum: ['oauth-scope'] }, scope: str('An OAuth permission') }, ['kind', 'scope']), description: 'What you need' },
+      reason: str('Why you need it, in a sentence for your owner'),
+      context: obj({ space: str('The at:// URI of a Space this is for, if any') }, []),
+    },
+    ['requests', 'reason'],
+  ),
+  output: obj({ link: str('Where your owner signs in again to grant it'), note: str('What happens next') }, ['link']),
+  target: () => ({ repo: 'self', write: true }),
+  shape: { collection: false, repos: ['self'] },
+  async approval(args, store) {
+    if (!store.entry.self) throw new Error(`${store.entry.agent.handle} signs in with its own password and has every permission; this is only for an agent on its owner's account`)
+    if (!store.scopeHost) throw new Error('asking for more access works only on the Languid service')
+    const change = await store.scopeHost.check(args)
+    // `summary`: each request in words, for the chat's card (chat.js reads it as is).
+    return { intention: `ask for more access on ${store.entry.agent.handle}`, args: { ...change, summary: change.requests.map((r) => describeScope(r.scope)) } }
+  },
+  async run(args, ctx) {
+    const host = ctx.store.scopeHost
+    if (!host) throw new Error('asking for more access works only on the Languid service')
+    const change = await host.check(args)
+    const { link, readyAt } = await host.allow(ctx.store.entry.name, change)
+    const when = readyAt && Date.parse(readyAt) > Date.now() ? ` The sign-in works from ${readyAt} (a few minutes: hosts refresh what Languid may ask for).` : ''
+    return { link, note: `Your owner allowed it. Give them this link: they sign in again as ${ctx.store.entry.agent.handle} there to grant it, and the calls that need it work after that.${when}` }
+  },
+}
+
+export const OUTSIDE_METHODS: Method[] = [webSearchMethod, webFetchMethod, notifyMethod, xrpcCallMethod, notificationsMethod, requestScopesMethod]
 
 export const METHODS: Method[] = [describeRepo, listRecords, getRecord, createRecord, putRecord, deleteRecord, uploadBlob, searchRecords, ...blockMethods, renameThread, ...SITE_METHODS, ...MACHINE_METHODS, ...EVAL_METHODS, ...OUTSIDE_METHODS]
 export const methodByNsid = new Map(METHODS.map((m) => [m.nsid, m]))

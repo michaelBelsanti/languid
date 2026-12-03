@@ -78,6 +78,10 @@ export const BUILTIN_RULES: PolicyRule[] = [
   { method: 'ai.languid.web.*', effect: 'allow' },
   { method: 'ai.languid.notify.send', effect: 'allow' },
   { method: XRPC_CALL_METHOD, effect: 'approve' },
+  // The account's own Bluesky notifications (methods.ts notificationsMethod): reading them, and marking them read.
+  { method: 'ai.languid.bsky.notifications', effect: 'allow' },
+  // More access on the owner's account (methods.ts requestScopes): the owner says yes, then signs in again.
+  { method: 'ai.languid.auth.requestScopes', effect: 'approve' },
 ]
 
 /**

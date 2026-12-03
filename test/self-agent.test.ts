@@ -226,6 +226,29 @@ test('open sign-in, no Spaces, and running an account as its own agent', { skip:
   const opsSession = await Session.login(pds, ops.did, ops.password)
   await assert.rejects(opsSession.call('com.atproto.space.getSpace', { params: { space: telemetrySpaceRef(ops.did, bob.did) } }))
 
+  // More access (scope-change.ts): server code asks bob in his Inbox; his yes declares the scope and his next sign-in asks for it.
+  await assert.rejects(svc.raiseScopeChange(name, bob.did, { requests: [{ kind: 'oauth-scope', scope: 'transition:generic' }], reason: 'x' }), /far more than one task needs/)
+  await assert.rejects(svc.raiseScopeChange(name, bob.did, { requests: [{ kind: 'space-access', space: 'at://x' }], reason: 'x' }), /isn't one Languid can ask for yet/)
+  const asking = await svc.raiseScopeChange(name, bob.did, { requests: [{ kind: 'oauth-scope', scope: 'repo:com.example.note?action=create' }], reason: 'Save notes you ask for.' })
+  const inbox = await (await fetch(`${url}/inbox`, { headers: { cookie } })).text()
+  assert.match(inbox, /would like more access/)
+  assert.match(inbox, /Create com\.example\.note on your account/)
+  assert.match(inbox, /Save notes you ask for\./)
+  const yes = await fetch(`${url}/inbox`, form({ request: asking, agent: name, action: 'allow' }, cookie))
+  assert.equal(yes.status, 303, await yes.clone().text())
+  const scopes = loadState().oauthScopes
+  assert.ok(scopes?.declared?.['repo:com.example.note?action=create'])
+  assert.deepEqual(scopes?.allowed?.[bob.did], ['repo:com.example.note?action=create'])
+  // Settings lists it, to allow once hosts have caught up on the declared scope.
+  const access = await (await fetch(`${url}/agents/${bob.handle}/settings?tab=permissions`, { headers: { cookie } })).text()
+  assert.match(access, /id="access"/)
+  assert.match(access, /ready to allow at/)
+  const more = await back(await fetch(`${url}/oauth/web/start`, form({ handle: bob.handle })))
+  assert.equal(asked.get(more.st)?.scope, `${SELF_AGENT_SCOPE} repo:com.example.note?action=create`)
+  cookie = sessionOf(more.res) ?? cookie
+  const granted = await (await fetch(`${url}/agents/${bob.handle}/settings?tab=permissions`, { headers: { cookie } })).text()
+  assert.match(granted.slice(granted.indexOf('id="access"')), /Create com\.example\.note on your account<span class="tag on">allowed/)
+
   // Signing out keeps the grant the agent works through.
   forgotten.length = 0
   const out = await fetch(`${url}/oauth/web/logout`, form({}, cookie))

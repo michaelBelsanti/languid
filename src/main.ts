@@ -1322,8 +1322,8 @@ async function permissionsCommand(state: ReturnType<typeof loadState>, rest: str
     let rule
     try {
       rule = xrpcRule(nsid, values.ask ? 'approve' : 'allow')
-    } catch (e: any) {
-      throw new UsageError(e.message, cmd)
+    } catch (e: unknown) {
+      throw new UsageError(e instanceof Error ? e.message : String(e), cmd)
     }
     const rules = [...perms.policy.rules]
     const same = rules.findIndex((r) => isXrpcRule(r) && r.xrpc === rule.xrpc)

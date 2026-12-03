@@ -82,6 +82,14 @@ export interface WebHost {
   fetch(agent: string, url: string, maxChars: number, signal?: AbortSignal): Promise<FetchedPage>
 }
 
+/** More OAuth access for an agent on its owner's account (src/scope-change.ts). Set by the service. */
+export interface ScopeHost {
+  /** Check a scope change; throws a sentence the agent can act on. */
+  check(input: unknown): Promise<import('./scope-change.ts').ScopeChange>
+  /** The owner said yes: declare the scopes and keep them for the account's next sign-in. Returns where the owner signs in again. */
+  allow(agent: string, change: import('./scope-change.ts').ScopeChange): Promise<{ link: string; readyAt?: string }>
+}
+
 export interface NotifyHost {
   /** Notify the agent's owner; `thread` is where the call was made, for the link. */
   send(agent: string, title: string, text: string, thread?: string): Promise<{ sent: string[]; note: string }>
@@ -456,6 +464,8 @@ export class AgentStore {
   webHost?: WebHost
   /** Notifications to the owner's channels (src/notify.ts). Absent outside the service. */
   notifyHost?: NotifyHost
+  /** More OAuth access on the owner's account (ScopeHost). Absent outside the service. */
+  scopeHost?: ScopeHost
   groups?: GroupsHost
   /** The agent's MCP tools (src/mcp-host.ts). Set by the service; absent elsewhere. */
   mcp?: McpProvider

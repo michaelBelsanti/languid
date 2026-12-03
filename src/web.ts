@@ -19,6 +19,7 @@ import { ABOUT_FOLLOW, ABOUT_GOALS, ABOUT_LIMITS, ABOUT_PACE, ABOUT_TECH, aboutA
 import { CHANGE_CARD_CSS, CHANGE_CARD_TOOLS, changeCardHtml } from './change-card.ts'
 import { MACHINE_CARD_CSS, machineCardHtml, machineLineHtml, type MachineCardContext, type MachineLine } from './machine-card.ts'
 import { XRPC_CALL, xrpcCallView, xrpcCallWhere, type XrpcCallView } from './xrpc-view.ts'
+import { REQUEST_SCOPES, scopeChangeView } from './scope-change.ts'
 
 export interface Page {
   status: number
@@ -904,6 +905,7 @@ const STYLE = [
     'border:1px solid rgb(var(--amber-rgb)/.35);box-shadow:inset 0 1px 0 var(--hi),0 0 40px rgb(var(--amber-rgb)/.08);transition:border-color .6s ease}',
   '.approval .q{margin:0;font-weight:550}',
   '.approval .sub{margin:.1rem 0 0;font-size:var(--t-sm);color:var(--muted)}',
+  '.approval .scopes{margin-top:.5rem;overflow-wrap:anywhere}.approval .scopes code{font-size:var(--t-xs)}',
   '.approval .said{margin:.6rem 0 0;padding-left:.75rem;border-left:1px solid var(--line);white-space:pre-wrap;overflow-wrap:anywhere}',
   '.approval pre{margin:.75rem 0 0;padding:.6rem .8rem;border-radius:var(--r-block);background:var(--code);font-size:var(--t-xs);white-space:pre-wrap;overflow-wrap:anywhere}',
   '.approval .buttons{display:flex;gap:.5rem;margin-top:.85rem}',
@@ -3682,6 +3684,8 @@ export function callDetail(tool: string, args: string): string {
   if (tool === 'send_message' && typeof a.text === 'string') return a.text
   if (tool === 'feedback' && typeof a.text === 'string') return a.text
   if (tool === 'xrpc' && typeof a.code === 'string') return a.code
+  const sc = tool === REQUEST_SCOPES ? scopeChangeView(args) : undefined
+  if (sc) return `${sc.lines.join('\n')}${sc.reason ? `\n\nWhy: ${sc.reason}` : ''}\n\n${sc.scopes.join('\n')}`
   const x = tool === XRPC_CALL ? xrpcCallView(args) : undefined
   if (x) return `${x.nsid} · ${xrpcCallWhere(x)}${x.lines ? `\n${x.lines}` : ''}`
   if (tool === 'feedback_share') return 'Lets the Languid maintainer read this agent\'s error reports and feedback. Memory and messages stay private. Stop sharing any time in the agent\'s settings.'
@@ -3941,6 +3945,19 @@ const alwaysButton = (agent: string, tool: string, computer: string | undefined,
   return `<button type="button" data-approve="always" title="${esc(`Allow, and from now on let ${agent} run ${command ? `“${command}”` : tool} on ${computer} without asking`)}">${command ? `Always allow <code>${esc(command)}</code>` : 'Always allow'}</button>`
 }
 
+/** More access for an agent on its owner's account (scope-change.ts): each request in words, the reason, then the scopes themselves. The Inbox shows the same. */
+export function scopeQuestionHtml(who: string, args: string): string | undefined {
+  const v = scopeChangeView(args)
+  if (!v) return undefined
+  return (
+    `<p class="q">${esc(who)} would like more access</p>` +
+    `<p class="sub">Allow, then sign in again to grant it</p>` +
+    (v.reason ? `<p class="said">${esc(v.reason)}</p>` : '') +
+    `<pre>${esc(v.lines.join('\n'))}</pre>` +
+    `<p class="sub scopes">${v.scopes.map((x) => `<code>${esc(x.replace(/%23/g, '#'))}</code>`).join('<br>')}</p>`
+  )
+}
+
 /** An XRPC call's question: "cameron.stream would like to call app.bsky.feed.getActorLikes", where, the agent's reason, then its parameters. The Inbox shows the same. */
 export function xrpcQuestionHtml(who: string, x: XrpcCallView): string {
   const said = x.intention && x.intention.length > INTENTION_SHOWN ? `${x.intention.slice(0, INTENTION_SHOWN - 1)}…` : x.intention
@@ -3958,7 +3975,7 @@ export const mcpSub = (m: { server: string; tool: string; where: string; local?:
 
 /** "Allow all": this call, every other waiting, and the rest of the run without asking; the composer's Permissions turns to Allow all. Never for sharing or eval proposals. */
 const allowAllButton = (tool: string) =>
-  tool === 'feedback_share' || CHANGE_CARD_TOOLS.has(tool) ? '' : `<button type="button" data-approve="all" title="Allow this and every other call for the rest of this run, and set Permissions to Allow all">Allow all</button>`
+  tool === 'feedback_share' || tool === REQUEST_SCOPES || CHANGE_CARD_TOOLS.has(tool) ? '' : `<button type="button" data-approve="all" title="Allow this and every other call for the rest of this run, and set Permissions to Allow all">Allow all</button>`
 
 export function approvalHtml(run: string, agent: string, a: { id: string; tool: string; arguments: string; computer?: string; always?: { command?: string; service?: string; xrpc?: string; domain?: string; mcp?: boolean }; mcp?: { server: string; tool: string; where: string; local?: boolean } }, machine?: MachineCardContext, base?: string): string {
   // An agent's Machine create or update is a Machine card (src/machine-card.ts).
@@ -3970,13 +3987,15 @@ export function approvalHtml(run: string, agent: string, a: { id: string; tool: 
   const intention = callIntention(a.arguments)
   // An XRPC call: the method it calls, where, the agent's reason, and its parameters (xrpcQuestionHtml).
   const xrpc = a.tool === XRPC_CALL ? xrpcCallView(a.arguments) : undefined
+  const scopes = a.tool === REQUEST_SCOPES ? scopeQuestionHtml(agent, a.arguments) : undefined
   return (
     `<div class="approval" data-id="${esc(a.id)}" data-run="${esc(run)}"><p class="need">${ICON_NEEDS_YOU}Needs you</p>` +
-    (xrpc
+    (scopes ??
+      (xrpc
       ? xrpcQuestionHtml(agent, xrpc)
       : `<p class="q">${esc(agent)} would like to ${intention ? esc(clipUrls(lowerFirst(intention))) : `run ${esc(a.tool)}`}</p>` +
         `<p class="sub">${a.mcp ? mcpSub(a.mcp) : `${esc(TOOL_LABEL[a.tool] ?? a.tool)}${a.computer ? ` on ${esc(a.computer)}` : ''}`}</p>` +
-        argsHtml(a.tool, a.arguments)) +
+        argsHtml(a.tool, a.arguments))) +
     `<div class="buttons"><button type="button" class="yes" data-approve="yes">Allow</button>` +
     (a.always && (a.computer || a.always.service || a.always.xrpc || a.always.domain || a.always.mcp) ? alwaysButton(agent, a.tool, a.computer, a.always) : '') +
     allowAllButton(a.tool) +
@@ -5756,7 +5775,17 @@ export const CHAT_JS = String.raw`(() => {
     box.appendChild(need)
     const said = intention(e.arguments)
     const x = e.tool === ${JSON.stringify(XRPC_CALL)} ? xrpcView(e.arguments) : undefined
-    if (x) {
+    const sc = e.tool === ${JSON.stringify(REQUEST_SCOPES)} ? parse(e.arguments) : undefined
+    if (sc && Array.isArray(sc.summary)) {
+      // As scopeQuestionHtml in web.ts: the service wrote each request's summary.
+      box.appendChild(el('p', 'q', askName + ' would like more access'))
+      box.appendChild(el('p', 'sub', 'Allow, then sign in again to grant it'))
+      if (typeof sc.reason === 'string' && sc.reason) box.appendChild(el('p', 'said', sc.reason))
+      box.appendChild(el('pre', null, sc.summary.map(String).join('\n')))
+      const raw = el('p', 'sub scopes')
+      for (const r of Array.isArray(sc.requests) ? sc.requests : []) if (r && typeof r.scope === 'string') raw.append(...(raw.childNodes.length ? [document.createElement('br')] : []), el('code', null, r.scope.replace(/%23/g, '#')))
+      box.appendChild(raw)
+    } else if (x) {
       // As xrpcQuestionHtml in web.ts.
       const q = el('p', 'q', askName + ' would like to call ')
       q.appendChild(el('code', null, x.nsid))
@@ -5808,7 +5837,7 @@ export const CHAT_JS = String.raw`(() => {
       buttons.append(always)
     }
     // As allowAllButton in web.ts.
-    if (e.tool !== 'feedback_share') {
+    if (e.tool !== 'feedback_share' && e.tool !== ${JSON.stringify(REQUEST_SCOPES)}) {
       const all = el('button', null, 'Allow all')
       all.type = 'button'
       all.dataset.approve = 'all'

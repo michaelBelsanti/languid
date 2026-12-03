@@ -24,6 +24,8 @@ import { JoseKey, NodeOAuthClient, type NodeSavedSession, type NodeSavedState } 
 import { XrpcError, type AgentSession, type PdsCall } from './atproto/xrpc.ts'
 import { verifiedHandle } from './atproto/identity.ts'
 import { NSID } from './records.ts'
+import { BSKY_APPVIEW_SCOPE, EXTRA_SCOPES } from './scopes.ts'
+export { BSKY_APPVIEW_SCOPE, BSKY_CHAT_SCOPE, EXTRA_SCOPES, extraScope, grantedExtras } from './scopes.ts'
 import { timedPds } from './request-timing.ts'
 import { spaceArgsInForm } from './space-uri.ts'
 import { esc, noSpacesPage, notInvitedPage, sentence, simplePage, terminalConfirmPage, terminalDonePage, terminalHandlePage, type Page } from './web.ts'
@@ -67,17 +69,10 @@ export const SELF_AGENT_SPACE_SCOPE = `space:${NSID.spaceAgent}?action=read_self
  */
 export const TELEMETRY_SPACE_SCOPE = `space:${NSID.spaceTelemetry}?skey=self&action=read_self&action=create&action=update&action=delete&manage=create&manage=update`
 
-/**
- * Calls to Bluesky's AppView as the account (ai.languid.xrpc.call proxies them through its PDS): any method, that one
- * audience. Hosts check an `rpc:` permission for every proxied call; `rpc:*?aud=*` is refused, so the AppView is named.
- * Sign-ins before 2026-12-03 lack it, and their agents' Bluesky calls fail with ScopeMissingError until the owner signs in again.
- */
-export const BSKY_APPVIEW_SCOPE = 'rpc:*?aud=did:web:api.bsky.app%23bsky_appview'
-
 export const SELF_AGENT_SCOPE = [OAUTH_SCOPE, SELF_AGENT_SPACE_SCOPE, TELEMETRY_SPACE_SCOPE, 'blob:*/*', 'repo:*', BSKY_APPVIEW_SCOPE].join(' ')
 
 /** Everything any sign-in may ask for, for the client metadata: a host turns away a request for more than the client declares. */
-export const CLIENT_SCOPE = SELF_AGENT_SCOPE
+export const CLIENT_SCOPE = [SELF_AGENT_SCOPE, ...EXTRA_SCOPES.map((e) => e.scope).filter((x) => !SELF_AGENT_SCOPE.split(' ').includes(x))].join(' ')
 
 /** Whether a grant covers the agent's own error reports space (sign-ins before 2026-12-02 don't: Languid's ops account keeps theirs). */
 export const grantsTelemetry = (scope: string) => scope.split(' ').some((s) => s === `space:${NSID.spaceTelemetry}` || s.startsWith(`space:${NSID.spaceTelemetry}?`))
@@ -308,7 +303,7 @@ function fileStore<T>(file: string, ttlMs?: number) {
  * `resolver` is an XRPC host that resolves handles (the service's PDS); `plc` overrides the PLC
  * directory and `allowHttp` permits an http PDS, both for the dev stack.
  */
-export function atprotoProtocol(opts: { origin: string; loopback: boolean; dir: string; resolver: string; plc?: string; allowHttp?: boolean; keys?: Record<string, unknown>[] }): OAuthProtocol {
+export function atprotoProtocol(opts: { origin: string; loopback: boolean; dir: string; resolver: string; plc?: string; allowHttp?: boolean; keys?: Record<string, unknown>[]; declared?: () => string[] }): OAuthProtocol {
   const keys = opts.loopback ? [] : (opts.keys ?? [])
   const metadata = clientMetadata(opts.origin, opts.loopback, keys.length > 0)
   const sessions = fileStore<NodeSavedSession>(path.join(opts.dir, 'sessions.json'))
@@ -356,7 +351,11 @@ export function atprotoProtocol(opts: { origin: string; loopback: boolean; dir: 
     }
   }
   return {
-    metadata: () => client.clientMetadata,
+    // Scopes owners approved since (server.ts allowScopeChange) are declared too: a host refuses a scope the metadata lacks.
+    metadata: () => {
+      const more = opts.loopback ? [] : (opts.declared?.() ?? []).filter((x) => !CLIENT_SCOPE.split(' ').includes(x))
+      return more.length ? { ...client.clientMetadata, scope: [CLIENT_SCOPE, ...more].join(' ') } : client.clientMetadata
+    },
     jwks: () => client.jwks as unknown as { keys: Record<string, unknown>[] },
     authorize: (input, state, scope = OAUTH_SCOPE, o = {}) => client.authorize(input, { state, scope, ...(o.prompt ? { prompt: o.prompt } : {}) }),
     // The same resolver the OAuth client uses (the service's PDS resolves any handle).
@@ -554,6 +553,8 @@ export class Logins {
   private allowed: (did: string) => boolean
   private admit?: (who: { did: string; handle: string }) => boolean
   private agentScope?: (did: string) => boolean | Promise<boolean>
+  private extraScopes?: (did: string) => string[] | Promise<string[]>
+  private declared?: () => string[]
   private homePds?: string
   private selfAgent?: (who: { did: string; handle: string; pds?: string }, setup?: AgentSetup) => Promise<string>
   private linkAgent?: (who: { did: string; handle: string; pds?: string }, owner: string, setup?: AgentSetup) => Promise<string>
@@ -576,6 +577,10 @@ export class Logins {
      * doesn't replace its broader one), or an owner on another PDS (so running their account as an agent needs no second sign-in).
      */
     agentScope?: (did: string) => boolean | Promise<boolean>
+    /** For an account run as an agent: EXTRA_SCOPES to ask for besides SELF_AGENT_SCOPE (what it holds, and what its owner just allowed). */
+    extraScopes?: (did: string) => string[] | Promise<string[]>
+    /** Scopes the client metadata declares beyond CLIENT_SCOPE (see atprotoProtocol's `declared`). */
+    declared?: () => string[]
     /** Languid's own PDS: a sign-in that starts at any other server asks for SELF_AGENT_SCOPE. */
     homePds?: string
     /** Run a signed-in account as an agent (a self-agent sign-in): make it, and say where to go. Throws LoginError to show a reason. */
@@ -596,6 +601,8 @@ export class Logins {
     this.allowed = opts.allowed
     this.admit = opts.admit
     this.agentScope = opts.agentScope
+    this.extraScopes = opts.extraScopes
+    this.declared = opts.declared
     if (opts.homePds) this.homePds = new URL(opts.homePds).origin
     this.selfAgent = opts.selfAgent
     this.linkAgent = opts.linkAgent
@@ -795,11 +802,19 @@ export class Logins {
    * handle is resolved, if it can be.
    */
   private async scopeFor(handle: string, did?: string, intent?: Login['intent']): Promise<string> {
-    if (intent === 'self-agent' || intent === 'link-agent') return SELF_AGENT_SCOPE
-    if (!this.agentScope) return OAUTH_SCOPE
     if (!did && handle.startsWith('did:')) did = handle
+    if (intent === 'self-agent' || intent === 'link-agent') return this.withExtras(did)
+    if (!this.agentScope) return OAUTH_SCOPE
     if (!did && this.protocol.resolve) did = (await this.protocol.resolve(handle).catch(() => null)) ?? undefined
-    return did && (await Promise.resolve(this.agentScope(did)).catch(() => false)) ? SELF_AGENT_SCOPE : OAUTH_SCOPE
+    return did && (await Promise.resolve(this.agentScope(did)).catch(() => false)) ? this.withExtras(did) : OAUTH_SCOPE
+  }
+
+  /** SELF_AGENT_SCOPE and the EXTRA_SCOPES this account keeps or was just allowed: only declared ones, so none can turn the sign-in away. */
+  private async withExtras(did: string | undefined): Promise<string> {
+    const base = SELF_AGENT_SCOPE.split(' ')
+    const extras = did && this.extraScopes ? await Promise.resolve(this.extraScopes(did)).catch(() => []) : []
+    const declared = new Set([...CLIENT_SCOPE.split(' '), ...(this.declared?.() ?? [])])
+    return [...base, ...new Set(extras.filter((x) => declared.has(x) && !base.includes(x)))].join(' ')
   }
 
   /** Where to send this login's browser to sign in at its PDS. */

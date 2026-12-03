@@ -1,0 +1,69 @@
+// Checks a scope change (scope-change.ts) before anyone is asked: every scope must be one Languid can ask a host for
+// without the host turning the whole sign-in away. A host refuses a sign-in for a malformed scope, a scope the client
+// metadata doesn't declare (server.ts declares approved ones), or a space type whose lexicon it can't resolve
+// (bsky.social, 2026-12-02: "Unable to retrieve space declarations").
+
+import dns from 'node:dns/promises'
+import { normalizeAtprotoOauthScopeValue, SpacePermission } from '@atproto/oauth-scopes'
+import { guardedFetch, resolveRepo, xrpcUrl } from './atproto/identity.ts'
+import { requestsOf, type ScopeChange, type ScopeRequest } from './scope-change.ts'
+
+/** At most this many things in one request. */
+export const MAX_SCOPE_REQUESTS = 10
+
+/** Whether an NSID's lexicon is published (`_lexicon.<authority>` names a repo holding com.atproto.lexicon.schema/<nsid>). */
+export async function lexiconPublished(nsid: string, localPds: string, signal?: AbortSignal): Promise<boolean> {
+  const parts = nsid.split('.')
+  const authority = parts.slice(0, -1).reverse().join('.')
+  let did: string | undefined
+  try {
+    const txt = (await dns.resolveTxt(`_lexicon.${authority}`)).map((r) => r.join(''))
+    did = txt.map((t) => /^did=(did:[a-z]+:\S+)$/.exec(t)?.[1]).find(Boolean)
+  } catch {
+    return false
+  }
+  if (!did) return false
+  try {
+    const { pds } = await resolveRepo(did, localPds, signal)
+    const rec = await guardedFetch(xrpcUrl(pds, 'com.atproto.repo.getRecord', { repo: did, collection: 'com.atproto.lexicon.schema', rkey: nsid }), [new URL(localPds).origin, pds], signal)
+    return rec?.value?.id === nsid
+  } catch {
+    return false
+  }
+}
+
+/**
+ * A scope change from a call's or a caller's input, checked and normalized. Throws, with a sentence the agent can act on,
+ * on anything a sign-in can't ask for. `published` decides whether a space type's lexicon resolves (lexiconPublished).
+ */
+export async function checkScopeChange(input: unknown, published: (nsid: string) => Promise<boolean>): Promise<ScopeChange> {
+  const a = (input && typeof input === 'object' ? input : {}) as { requests?: unknown; scopes?: unknown; reason?: unknown; context?: unknown }
+  if (Array.isArray(a.requests)) {
+    for (const r of a.requests) {
+      const kind = (r as { kind?: unknown } | null)?.kind
+      if (kind !== 'oauth-scope') throw new Error(`requests: kind ${JSON.stringify(kind)} isn't one Languid can ask for yet (only "oauth-scope")`)
+    }
+  }
+  const raw = requestsOf(a)
+  if (!raw.length) throw new Error('requests must list what you need, like [{ kind: "oauth-scope", scope: "rpc:*?aud=did:web:api.bsky.chat#bsky_chat" }]')
+  if (raw.length > MAX_SCOPE_REQUESTS) throw new Error(`at most ${MAX_SCOPE_REQUESTS} requests at once`)
+  const reason = typeof a.reason === 'string' ? a.reason.replace(/\s+/g, ' ').trim().slice(0, 500) : ''
+  if (!reason) throw new Error('reason is required: a sentence for your owner on why you need it')
+  const requests: ScopeRequest[] = []
+  for (const r of raw) {
+    // A ScopeMissingError writes the audience's # as is; a scope string encodes it.
+    const scope = normalizeAtprotoOauthScopeValue(r.scope.trim().replace(/(\baud=[^&#\s]*)#/g, '$1%23'))
+    if (!scope) throw new Error(`${JSON.stringify(r.scope)} isn't an OAuth scope (see https://atproto.com/specs/permission)`)
+    if (scope === 'atproto') continue
+    if (scope.startsWith('transition:')) throw new Error(`${scope} grants far more than one task needs; ask for the rpc:, repo:, blob: or space: permission you need`)
+    if (scope.startsWith('include:')) throw new Error(`${scope}: ask for its permissions one by one (rpc:, repo:, space:) instead of a permission set`)
+    if (scope.startsWith('space:')) {
+      const type = SpacePermission.fromString(scope as `space:${string}`)?.spaceType
+      if (type && type !== '*' && !(await published(type))) throw new Error(`${type} has no published lexicon, so a host would turn the whole sign-in away; it can't be asked for`)
+    }
+    if (!requests.some((x) => x.scope === scope)) requests.push({ kind: 'oauth-scope', scope })
+  }
+  if (!requests.length) throw new Error('your sign-in has that already')
+  const space = (a.context as { space?: unknown } | undefined)?.space
+  return { requests, reason, ...(typeof space === 'string' && space.startsWith('at://') ? { context: { space: space.slice(0, 500) } } : {}) }
+}

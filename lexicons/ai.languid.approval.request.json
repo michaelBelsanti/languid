@@ -85,6 +85,11 @@
             "type": "ref",
             "ref": "#strongRef",
             "description": "A fix's proposal (src/fix.ts): the ai.languid.eval.fix record. No run waits; answering applies or declines it."
+          },
+          "scopeChange": {
+            "type": "ref",
+            "ref": "#scopeChange",
+            "description": "More OAuth access for an agent on its owner's account, raised with no run waiting: allowing it keeps the scopes for the account's next sign-in."
           }
         }
       }
@@ -196,6 +201,55 @@
           "format": "uri",
           "maxLength": 2000,
           "description": "URL mode: the address to open."
+        }
+      }
+    },
+    "scopeChange": {
+      "type": "object",
+      "required": [
+        "requests",
+        "reason"
+      ],
+      "properties": {
+        "requests": {
+          "type": "array",
+          "maxLength": 10,
+          "items": {
+            "type": "ref",
+            "ref": "#scopeRequest"
+          }
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "context": {
+          "type": "object",
+          "properties": {
+            "space": {
+              "type": "string",
+              "format": "at-uri"
+            }
+          }
+        }
+      }
+    },
+    "scopeRequest": {
+      "type": "object",
+      "description": "One thing asked for. kind \"oauth-scope\": an OAuth permission (https://atproto.com/specs/permission). Other kinds may follow.",
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "knownValues": [
+            "oauth-scope"
+          ]
+        },
+        "scope": {
+          "type": "string",
+          "maxLength": 2000
         }
       }
     }

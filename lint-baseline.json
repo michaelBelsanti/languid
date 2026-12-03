@@ -2,7 +2,7 @@
   "rules": {
     "correctness/noUnusedVariables": 17,
     "suspicious/noEmptyBlockStatements": 260,
-    "suspicious/noExplicitAny": 1443
+    "suspicious/noExplicitAny": 1440
   },
   "files": {
     "packages/pi-languid/index.ts": {
@@ -227,7 +227,7 @@
       "suspicious/noExplicitAny": 1
     },
     "src/routes/inbox.ts": {
-      "suspicious/noExplicitAny": 3
+      "suspicious/noExplicitAny": 1
     },
     "src/routes/notifications.ts": {
       "suspicious/noExplicitAny": 1
@@ -566,6 +566,10 @@
     "test/resume-after-restart.test.ts": {
       "suspicious/noExplicitAny": 2
     },
+    "test/routines-page.test.ts": {
+      "suspicious/noEmptyBlockStatements": 3,
+      "suspicious/noExplicitAny": 2
+    },
     "test/runner-reconnect.test.ts": {
       "suspicious/noEmptyBlockStatements": 1,
       "suspicious/noExplicitAny": 1
@@ -641,10 +645,6 @@
       "suspicious/noEmptyBlockStatements": 3,
       "suspicious/noExplicitAny": 13
     },
-    "test/wakeups-page.test.ts": {
-      "suspicious/noEmptyBlockStatements": 3,
-      "suspicious/noExplicitAny": 2
-    },
     "test/wakeups-server.test.ts": {
       "suspicious/noExplicitAny": 6
     },
@@ -674,7 +674,7 @@
     },
     "test/xrpc-auth.test.ts": {
       "suspicious/noEmptyBlockStatements": 3,
-      "suspicious/noExplicitAny": 15
+      "suspicious/noExplicitAny": 14
     },
     "test/xrpc.test.ts": {
       "suspicious/noExplicitAny": 10

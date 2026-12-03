@@ -53,7 +53,7 @@ import { agentRefusal, FREE_HOSTED_AGENTS, hostedAgentsOf, sameHost } from './ag
 import { moveRules } from './approvals.ts'
 import { bashCommand, parseCommands, RULE_TOOLS, suggestCommand, type ComputerRules } from './permissions.ts'
 import { hashToken, RunnerHub } from './hub.ts'
-import { ACCOUNTS_COOKIE, atprotoProtocol, cookie, grantsSelfAgent, grantsTelemetry, LoginError, Logins, oauthKeysFromEnv, oauthOrigin, SESSION_COOKIE, type AgentSetup, type OAuthProtocol, type Page } from './oauth.ts'
+import { ACCOUNTS_COOKIE, atprotoProtocol, CLIENT_SCOPE, cookie, EXTRA_SCOPES, extraScope, grantedExtras, SELF_AGENT_SCOPE, grantsSelfAgent, grantsTelemetry, LoginError, Logins, oauthKeysFromEnv, oauthOrigin, SESSION_COOKIE, type AgentSetup, type OAuthProtocol, type Page } from './oauth.ts'
 import { computerPage, computersPage, type ComputerRow, type Invite } from './computers.ts'
 import { freeName, inviteId, inviteOpen, MAX_TTL_MINUTES, newJoinCode, parseLabels, parseTtl, parseUses, spendInvite, type InviteEntry, type JoinToken, type Labels } from './enroll.ts'
 import { agentSettingsPage, SETTINGS_LIMITS, tabOf } from './agent-settings.ts'
@@ -186,6 +186,8 @@ import { isSpaceUri, parseSpaceUri } from './space-uri.ts'
 import { AgentTelemetry, clientReport, errorReport, feedbackRecord, languidVersion, replyRecord, scrub, setTelemetryRecipient, TELEMETRY_RECIPIENT, TelemetryError, type ErrorReport, type FeedbackItem, type Source } from './telemetry.ts'
 import { isAdmin } from './admins.ts'
 import type { AgentActivity } from './signups.ts'
+import { describeScope, REQUEST_SCOPES, type ScopeChange } from './scope-change.ts'
+import { checkScopeChange, lexiconPublished } from './scope-check.ts'
 
 /** pi's thinking levels, weakest first: what a reasoning level may be. */
 const REASONING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
@@ -1382,6 +1384,10 @@ export function createService(opts: ServeOptions) {
           fetch: (_agent, url, maxChars, signal) => fetchFor(url, maxChars, signal),
         }
         st.notifyHost = { send: (agent, title, text) => notifyOwner(agent, title, text) }
+        st.scopeHost = {
+          check: (input) => checkScopeChange(input, (nsid) => lexiconPublished(nsid, reads.view().pds)),
+          allow: async (agent, change) => allowScopeChange(agent, change),
+        }
         // Every agent account carries the bot self-label (once a process, in the background); a self agent's profile is its owner's.
         if (!entry.self && !botLabelled.has(entry.agent.did)) {
           botLabelled.add(entry.agent.did)
@@ -1629,6 +1635,76 @@ export function createService(opts: ServeOptions) {
   const selfAgentOffer = (who: { did: string }) => !!protocol?.agent && who.did !== installOwner(reads.view())
   /** Whether an account runs itself as an agent: its OAuth grant is what the agent works through. */
   const runsAsAgent = (did: string) => Object.values(reads.view().agents).some((a) => a.self && a.agent.did === did)
+  // ---- more OAuth access for an agent on its owner's account (src/scope-change.ts) ----
+
+  /** Hosts cache the client metadata this long (Bluesky's: 10 minutes), so a newly declared scope works after it. */
+  const METADATA_CACHE_MS = 11 * 60_000
+  /** Scopes the client metadata declares beyond CLIENT_SCOPE: the ones owners approved. */
+  const declaredScopes = () => Object.keys(reads.view().oauthScopes?.declared ?? {})
+  /** The scopes besides SELF_AGENT_SCOPE a sign-in as this account asks for: the declared ones it holds, and the ones its owner allowed. */
+  async function extraScopesOf(did: string): Promise<string[]> {
+    const grant = await protocol?.granted?.(did).catch(() => undefined)
+    const known = new Set([...CLIENT_SCOPE.split(' '), ...declaredScopes()])
+    const held = grant ? grant.scope.split(' ').filter((x) => known.has(x)) : []
+    return [...new Set([...held, ...(reads.view().oauthScopes?.allowed?.[did] ?? [])])]
+  }
+  /** What a scope change's scopes are (each request of kind oauth-scope). */
+  const scopesIn = (change: ScopeChange) => change.requests.filter((r) => r.kind === 'oauth-scope').map((r) => r.scope)
+
+  /**
+   * The owner said yes to a scope change for an agent on their account: declare its scopes in the client metadata and keep
+   * them for the account's next sign-in. Returns the Settings link where the owner signs in again, and when that works
+   * (hosts cache the metadata, so a scope declared just now waits a few minutes).
+   */
+  function allowScopeChange(agent: string, change: ScopeChange): { link: string; readyAt?: string } {
+    const entry = reads.requireAgent(agent)
+    if (!entry.self) throw invalid(`${entry.agent.handle} signs in with its own password and has every permission`)
+    const scopes = scopesIn(change)
+    const at = new Date().toISOString()
+    let latest = 0
+    updateState(readState(), (st) => {
+      const o = (st.oauthScopes ??= {})
+      const declared = (o.declared ??= {})
+      for (const x of scopes) {
+        if (CLIENT_SCOPE.split(' ').includes(x)) continue
+        declared[x] ??= at
+        latest = Math.max(latest, Date.parse(declared[x]))
+      }
+      const allowed = (o.allowed ??= {})
+      allowed[entry.agent.did] = [...new Set([...(allowed[entry.agent.did] ?? []), ...scopes])]
+    })
+    log(`${agent}: owner allowed ${scopes.join(' ')} (${change.reason})`)
+    const readyAt = latest && latest + METADATA_CACHE_MS > Date.now() ? new Date(latest + METADATA_CACHE_MS).toISOString() : undefined
+    const origin = 'origin' in where ? where.origin : (opts.url ?? '')
+    return { link: `${origin}${agentBase(agent)}/settings?tab=permissions#access`, ...(readyAt ? { readyAt } : {}) }
+  }
+
+  /**
+   * Ask the owner for more OAuth access for an agent on their account, from server code (the agent's own way is its
+   * ai.languid.auth.requestScopes method): an Inbox question with no run waiting. Allowing it does what the method's
+   * approval does (allowScopeChange). `call` is the record it's about (a tool call, a Space invite); the agent's config
+   * record otherwise. Returns the request's URI. Throws on a change a sign-in couldn't ask for (scope-check.ts).
+   */
+  async function raiseScopeChange(h: Harness, input: unknown, o: { thread?: string; call?: { uri: string; cid: string } } = {}): Promise<string> {
+    if (!h.entry.self) throw invalid(`${h.entry.agent.handle} signs in with its own password and has every permission`)
+    const change = await checkScopeChange(input, (nsid) => lexiconPublished(nsid, reads.view().pds))
+    const config = h.configRecord()
+    const call = o.call ?? (config ? { uri: config.uri, cid: config.cid } : undefined)
+    if (!call) throw invalid('nothing to tie the request to')
+    const request = await h.writeApprovalRequest({
+      thread: o.thread ?? '',
+      call,
+      tool: REQUEST_SCOPES,
+      arguments: JSON.stringify({ ...change, summary: change.requests.map((r) => describeScope(r.scope)) }),
+      intention: `ask for more access on ${h.entry.agent.handle}`,
+      scopeChange: change,
+      expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+      createdAt: new Date().toISOString(),
+    })
+    log(`${h.entry.name}: asked the owner for ${scopesIn(change).join(' ')} (${request.uri})`)
+    return request.uri
+  }
+
   /** Whether an account lives on another PDS than Languid's (cameron.stream on Bluesky's), by its DID document; kept an hour. */
   const outsideSeen = new Map<string, { outside: boolean; at: number }>()
   async function onOtherPds(did: string): Promise<boolean> {
@@ -2663,6 +2739,15 @@ export function createService(opts: ServeOptions) {
     if (!req || req.uri !== requestUri) throw notWaiting(`no approval request ${requestUri}`)
     if (h.approvalOf(rkey) || answering.has(requestUri)) throw notWaiting('it was already answered')
     if (Date.parse(req.value.expiresAt) <= Date.now()) throw notWaiting('it expired with no answer')
+    if (req.value.scopeChange) {
+      // More access, raised by server code (raiseScopeChange): no run waits; yes keeps the scopes for the next sign-in.
+      if (o.always) throw invalid("there's no rule to save for more access")
+      const change = req.value.scopeChange
+      return answering.during(requestUri, async (): Promise<{ rule?: undefined; scopeChange?: { link: string; readyAt?: string } }> => {
+        await writeAnswer(h, req, { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved, by: o.by, via: o.via, createdAt: now() })
+        return approved ? { scopeChange: allowScopeChange(h.entry.name, change) } : {}
+      })
+    }
     if (req.value.fix) {
       // A fix's proposal (fixAgent): no run waits; the answer applies it or declines it.
       if (o.always) throw invalid("there's no rule to save for a fix")
@@ -2955,7 +3040,7 @@ export function createService(opts: ServeOptions) {
     return h
       .approvalRequests()
       // A Machine's asks wait with no run: its thread is the run, parked until they're answered.
-      .filter((r) => (thread === undefined || r.value.thread === thread) && h.requestOpen(r) && (approvalWaiters.waiting(r.uri) || !!r.value.machine || !!r.value.elicitation || !!r.value.fix))
+      .filter((r) => (thread === undefined || r.value.thread === thread) && h.requestOpen(r) && (approvalWaiters.waiting(r.uri) || !!r.value.machine || !!r.value.elicitation || !!r.value.fix || !!r.value.scopeChange))
       .reverse()
   }
 
@@ -5569,6 +5654,7 @@ export function createService(opts: ServeOptions) {
         allowHttp: state.pds.startsWith('http:'),
         // Signing keys make Languid a confidential client, whose sign-ins last far longer (oauth.ts oauthKeysFromEnv).
         keys: oauthKeysFromEnv(),
+        declared: declaredScopes,
       })
     if (!opts.oauth) {
       // Which kind of OAuth client this is, by key ids only (never key material).
@@ -5600,6 +5686,8 @@ export function createService(opts: ServeOptions) {
         : {}),
       // Owners on other PDSes grant what running their own account as an agent needs in their first sign-in.
       agentScope: (did) => runsAsAgent(did) || onOtherPds(did),
+      extraScopes: extraScopesOf,
+      declared: declaredScopes,
       homePds: reads.view().pds,
       selfAgent: runSelfAgent,
       linkAgent: async (who, owner, setup) => makeLinkedAgent(who, owner, setup?.prompt),
@@ -5826,7 +5914,7 @@ export function createService(opts: ServeOptions) {
         for (const c of runs.active()) if (names.includes(c.agent)) inbox += runs.approvalsWaiting(c.id)
         // And routine runs parked on a question, which wait in records with no run (one with a live run is counted above),
         // and instruction fixes the service tested, which wait for Approve with no run at all.
-        for (const name of names) inbox += loadedStores.get(name)?.approvalRequests().filter((r) => (r.value.fix || (r.value.machine && r.value.n === undefined && !runs.busy(name, r.value.thread))) && loadedStores.get(name)!.requestOpen(r)).length ?? 0
+        for (const name of names) inbox += loadedStores.get(name)?.approvalRequests().filter((r) => (r.value.fix || r.value.scopeChange || (r.value.machine && r.value.n === undefined && !runs.busy(name, r.value.thread))) && loadedStores.get(name)!.requestOpen(r)).length ?? 0
         // Messages from Languid they haven't opened count on the Notifications row (only once the ops account exists).
         const notices = state.ops ? opsMessages.unread(who.did, state.owners?.[who.did]?.createdAt) : 0
         const path = new URL(req.url ?? '/', 'http://x').pathname
@@ -8076,6 +8164,31 @@ export function createService(opts: ServeOptions) {
           log(`${who.handle} ${add ? 'allowed' : 'removed'} ${domain} for ${name}'s web fetches from settings`)
           return back({ text: add ? `Saved. ${name} reads ${domain} without asking.` : `Removed: ${domain} asks you first again.` }, 'sites')
         }
+        if (action === 'grant-access') {
+          // Sign in again as the agent's account, asking for the access picked here as well as what it holds.
+          if (!h.entry.self) return back({ text: `${name} signs in with its own password, so it has this access already.` }, 'access')
+          // Bluesky's access by name (EXTRA_SCOPES), or a scope the owner already allowed (an agent's request).
+          const did = h.entry.agent.did
+          const allowed = reads.view().oauthScopes?.allowed?.[did] ?? []
+          const picked = form.getAll('scope').map((x) => extraScope(x)?.scope ?? (allowed.includes(x) ? x : undefined)).filter((x) => x !== undefined)
+          if (!picked.length) return back({ text: 'Pick the access to allow.', error: true }, 'access')
+          const declared = reads.view().oauthScopes?.declared ?? {}
+          const waitUntil = Math.max(0, ...picked.map((x) => (declared[x] ? Date.parse(declared[x]) + METADATA_CACHE_MS : 0)))
+          if (waitUntil > Date.now()) return back({ text: `Ready in ${Math.ceil((waitUntil - Date.now()) / 60_000)} minutes: your account’s server is still catching up on what Languid may ask for.`, error: true }, 'access')
+          updateState(readState(), (st) => {
+            const a = ((st.oauthScopes ??= {}).allowed ??= {})
+            a[did] = [...new Set([...(a[did] ?? []), ...picked])]
+          })
+          log(`${who.handle} allowed ${picked.join(' ')} for ${name}; signing in again as ${h.entry.agent.handle}`)
+          try {
+            const page = h.entry.linked
+              ? await logins!.startWeb(h.entry.agent.handle, req.headers.origin, undefined, 'link-agent', who.did)
+              : await logins!.startWeb(h.entry.agent.did, req.headers.origin, `${agentBase(name)}/settings?tab=permissions#access`)
+            return writePage(req, res, page)
+          } catch (e: unknown) {
+            return back({ text: (e instanceof LoginError ? sentence(e.message) : `Couldn't open ${h.entry.agent.handle}'s sign-in page. Try again in a minute.`).slice(0, 200), error: true }, 'access')
+          }
+        }
         if (action === 'service-add' || action === 'service-remove' || action === 'method-add' || action === 'method-remove') {
           const sameRule = (r: object, json: string | null) => {
             try {
@@ -8393,6 +8506,26 @@ export function createService(opts: ServeOptions) {
         writeRules: h.policy().rules.filter(isWriteRule),
         serviceRules: h.policy().rules.filter(isServiceRule),
         methodRules: h.policy().rules.filter(isXrpcRule),
+        ...(h.entry.self
+          ? await (async () => {
+              // What the account's sign-in grants beyond running the agent, what its owner allowed and it doesn't have yet, and Bluesky's offers.
+              const grant = await protocol?.granted?.(h.entry.agent.did).catch(() => undefined)
+              const held = new Set(grant ? grant.scope.split(' ') : [])
+              const base = new Set(SELF_AGENT_SCOPE.split(' ').filter((x) => !EXTRA_SCOPES.some((e) => e.scope === x)))
+              const declared = reads.view().oauthScopes?.declared ?? {}
+              const readyAt = (x: string) => (declared[x] && Date.parse(declared[x]) + METADATA_CACHE_MS > Date.now() ? new Date(Date.parse(declared[x]) + METADATA_CACHE_MS).toISOString() : undefined)
+              const has = (x: string) => held.has(x) || grantedExtras(grant?.scope ?? '').some((e) => e.scope === x)
+              const items: { scope: string; what: string; granted: boolean; readyAt?: string }[] = []
+              for (const e of EXTRA_SCOPES) items.push({ scope: e.id, what: e.what, granted: has(e.scope) })
+              for (const x of [...held].filter((x) => Object.hasOwn(declared, x) && !base.has(x) && !EXTRA_SCOPES.some((e) => e.scope === x))) items.push({ scope: x, what: describeScope(x), granted: true })
+              for (const x of reads.view().oauthScopes?.allowed?.[h.entry.agent.did] ?? []) {
+                if (has(x) || items.some((i) => i.scope === x) || EXTRA_SCOPES.some((e) => e.scope === x)) continue
+                const ready = readyAt(x)
+                items.push({ scope: x, what: describeScope(x), granted: false, ...(ready ? { readyAt: ready } : {}) })
+              }
+              return { access: items, accessKnown: !!grant }
+            })()
+          : {}),
         fetchDomains: h.fetchDomains(),
         taskThreads: h.taskThreads().length,
         archivedThreads: h.threadList({ archived: true }).filter((t) => t.archived).map((t) => ({ rkey: t.rkey, name: t.name, updatedAt: t.updatedAt, archivedAt: t.archivedAt ?? t.updatedAt })),
@@ -11695,6 +11828,8 @@ export function createService(opts: ServeOptions) {
   return {
     server,
     tickWakeups,
+    /** Ask an agent's owner for more OAuth access, from server code (raiseScopeChange). Returns the Inbox request's URI. */
+    raiseScopeChange: async (agent: string, owner: string, input: unknown, o?: { thread?: string; call?: { uri: string; cid: string } }) => raiseScopeChange(await store(agent, owner), input, o),
     /** The agents whose records are in memory now (tests). */
     loadedAgents: () => [...stores.keys()],
     /** An agent's threads kept as stubs now (tests). */

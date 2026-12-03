@@ -749,6 +749,8 @@ export interface ApprovalRequest {
   elicitation?: { key: string; mode: 'form' | 'url'; message: string; schema?: string; url?: string }
   /** A fix's proposal (src/fix.ts): the ai.languid.eval.fix record. No run waits; answering applies or declines it. */
   fix?: StrongRef
+  /** A scope change raised by server code (server.ts raiseScopeChange), with no run waiting: allowing it declares the scopes. */
+  scopeChange?: import('./scope-change.ts').ScopeChange
   expiresAt: string
   createdAt: string
 }

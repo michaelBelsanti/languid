@@ -346,7 +346,7 @@ test('resolveService and callAuthenticatedXrpc support PDS atproto-proxy, direct
   await assert.rejects(resolveService(parseServiceTarget(selfDid) as any, pdsOrigin, { trusted, selfOrigins: [appviewOrigin] }), /cannot proxy calls to Languid itself/)
   await assert.rejects(resolveService(parseServiceTarget(`${serviceDid}#wrong`) as any, pdsOrigin, { trusted }), /available: #bsky_appview/)
   await assert.rejects(resolveService(parseServiceTarget(multiDid) as any, pdsOrigin, { trusted }), /multiple services \(#one, #two\)/)
-  assert.equal((await resolveService(parseServiceTarget(bskyLikeDid) as any, pdsOrigin, { trusted })).fragment, '#bsky_appview')
+  assert.equal((await resolveService(parseServiceTarget(bskyLikeDid) as never, pdsOrigin, { trusted })).fragment, '#bsky_appview')
 })
 
 test('agents authenticate to PDS-native endpoints and real service-auth end to end, with one-click service approval in chat, Pi stream, and settings', { skip: skipWithoutStack(up) }, async (t) => {
@@ -453,7 +453,7 @@ test('agents authenticate to PDS-native endpoints and real service-auth end to e
   const toolResult = status.events.find((e: any) => e.type === 'tool_result') as any
   assert.equal(toolResult.isError, false, toolResult.output)
   assert.deepEqual(JSON.parse(toolResult.output), { did: entry.agent.did, active: true, again: true })
-  assert.equal(status.events.filter((e: any) => e.type === 'approval').length, 1, 'only asked once for the method')
+  assert.equal(status.events.filter((e: { type: string }) => e.type === 'approval').length, 1, 'only asked once for the method')
 
   // 3. Settings page renders Authenticated services and supports adding & removing a service rule.
   const loginStart = await fetch(`${url}/oauth/web/start`, {

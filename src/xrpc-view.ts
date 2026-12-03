@@ -26,7 +26,7 @@ const value = (v: unknown): string => (Array.isArray(v) ? v.map(value).join(', '
 
 /** The call an xrpc.call approval's arguments describe; undefined when they aren't one. */
 export function xrpcCallView(argumentsJson: string): XrpcCallView | undefined {
-  let a: any
+  let a: { nsid?: unknown; service?: unknown; params?: unknown; body?: unknown; call_intention?: unknown; method?: unknown; auth?: unknown }
   try {
     a = JSON.parse(argumentsJson)
   } catch {
