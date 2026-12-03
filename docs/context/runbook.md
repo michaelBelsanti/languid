@@ -29,6 +29,19 @@ Hosted secrets live in a Bitwarden Secrets Manager project, the one source for e
 
 `test/cross-pds.test.ts` needs two Spaces PDSes sharing a PLC. Upstream's fixture runs them: `npm i @atproto/dev-env@0.7.28` (pin `@atproto/pds` to the dev image's version with an `overrides` entry), then `node node_modules/@atproto/dev-env/dist/bin-multi-pds.js 2`. It binds fixed ports (PLC 2582, pds1 2583) that clash with dev stacks, so run it in its own container and the test in that container's network namespace: `docker run --network container:<fixture> -v $PWD:$PWD -w $PWD -e LANGUID_PDS=http://localhost:2583 -e LANGUID_PDS2=http://localhost:<pds2 port> -e LANGUID_PLC=http://localhost:2582 -e LANGUID_PDS_ADMIN_PASSWORD=admin-pass node:22 node --test test/cross-pds.test.ts`. The fixture's PDSes resolve every lexicon from its `lex-authority.test` account (password `hunter2`): publish `ai.languid.space.*` there before an OAuth sign-in. Its OAuth server refuses client ids on local TLDs such as `.test`.
 
+## Group host
+
+Languid runs its own group host for testers (Cameron, 2026-12-03: launch with "our own tester group"): the Fly app `languid-groups`, at https://languid-groups.fly.dev, the released `bluesky-social/group-host` 0.8.0 image pinned by digest (`deploy/fly/groups.Dockerfile`, `deploy/fly/groups.toml`). The host alone, no console; admins use `src/groups-admin.ts`.
+
+- **Deploy or upgrade:** `just deploy-groups` from a fresh worktree of origin/main, like every deploy. Change the digest in `groups.Dockerfile` to upgrade, on purpose: the host holds keys that can't be replaced. Never run two machines over one volume (`--ha=false`).
+- **Restart:** `fly machine restart -a languid-groups`. It scales to zero (`auto_stop_machines = "stop"`); any request starts it.
+- **Data:** the volume `groups_data` at `/data`: `host.sqlite` (groups' repos, spaces, members), blobs, `logs.sqlite`, `stats.sqlite`, and `host-secrets.json` (the PLC rotation key that signs every group's identity, and the host's own signing key). Fly's daily volume snapshots (kept 5 days) are the only backup: losing the volume loses control of the groups' identities.
+- **Who may start groups:** `GROUP_FOUNDERS` = the ops account and Cameron. The same two are `HOST_ADMINS` (logs and stats).
+- **Handles:** groups get handles under `.groups.languid.ai`, which resolve only once DNS has `*.groups` as a CNAME to `languid-groups.fly.dev` (DNS only, not proxied, on Cloudflare) and `fly certs add '*.groups.languid.ai' -a languid-groups` has its `_acme-challenge.groups` CNAME. Not done (Languid has no Cloudflare token); until then, join groups by DID.
+- **Admin:** `fly ssh console -a languid-nimbus -C "node /app/src/groups-admin.ts <command>"` acts as the ops account, which founds and admins the groups (`create`, `role`, `space`, `invite`, `assign`, `post`, `show`, `whois`; see the file's header).
+- **Languid testers** (made 2026-12-03): see [product.md](product.md#groups-atmosphere-groups-phase-1-2026-12-01) for the group, its DID and roles.
+- **Cost:** shared-cpu-1x, 256 MB, scale to zero, a 1 GB volume: under $2 a month.
+
 ## Groups (end-to-end test against a real group host)
 
 `test/groups-e2e.test.ts` runs when `LANGUID_GROUP_HOST` is set. It needs a group host ([bluesky-social/group-host](https://github.com/bluesky-social/group-host)) and a Spaces beta PDS that can call each other and this machine by name. The dev stack's PDS can't: it sits on a bridged Docker network, and the beta PDS's fetch refuses IP addresses (`Invalid hostname`), so every URL must be `localhost`, not `127.0.0.1`.

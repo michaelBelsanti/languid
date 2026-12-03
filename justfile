@@ -98,6 +98,10 @@ publish-image: _clean
 deploy-pds: _clean
     deploy/fly/locked.sh fly deploy . -a {{pds_app}} --config deploy/fly/pds.toml --image-label {{label}} --depot=true --ha=false
 
+# Deploy the group host for Atmosphere groups (groups.languid.ai): the released bluesky-social/group-host image
+deploy-groups: _clean
+    deploy/fly/locked.sh fly deploy . -a languid-groups --config deploy/fly/groups.toml --image-label {{label}} --depot=true --ha=false
+
 # Restart this computer's runner (systemd user unit) so it runs the checked-out code
 restart-local-runner:
     systemctl --user restart languid-runner

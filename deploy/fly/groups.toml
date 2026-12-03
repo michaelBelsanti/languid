@@ -1,0 +1,47 @@
+# Languid's group host for Atmosphere groups: https://languid-groups.fly.dev, group handles *.groups.languid.ai
+# (they resolve once DNS has *.groups -> languid-groups.fly.dev and a wildcard certificate: runbook).
+# The released bluesky-social/group-host image (groups.Dockerfile), the host alone (no console: admins use
+# the atgrp command, which the image carries). `just deploy-groups`. Its keys (the PLC rotation key that
+# signs every group's identity) are made on first start in /data/host-secrets.json: the volume's
+# snapshots are the only copy. See docs/context/runbook.md#group-host.
+app = "languid-groups"
+primary_region = "sjc"
+
+[build]
+  dockerfile = "groups.Dockerfile"
+
+[env]
+  PUBLIC_URL = "https://languid-groups.fly.dev"
+  HANDLE_DOMAIN = ".groups.languid.ai"
+  DATA_DIR = "/data"
+  PORT = "2600"
+  # Only the Languid ops account and Cameron start groups; both may read the host's logs and stats.
+  GROUP_FOUNDERS = "did:plc:poaaoyj5lphl2wfdcsb6yw6u,did:plc:gfrmhdmjvxn2sjedzboeudef"
+  HOST_ADMINS = "did:plc:poaaoyj5lphl2wfdcsb6yw6u,did:plc:gfrmhdmjvxn2sjedzboeudef"
+  SERVICE_NAME = "Languid Groups"
+  # No crawlers: nothing is announced to relays, as on pds.languid.ai.
+  PDS_CRAWLERS = ""
+  RUST_LOG = "info"
+
+[mounts]
+  source = "groups_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 2600
+  force_https = true
+  # Scale to zero: a request (a member's PDS, Languid, an app) starts it again.
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/xrpc/_health"
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "20s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

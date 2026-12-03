@@ -14,6 +14,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
+import { asGroup } from '../src/groups-admin.ts'
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from '@earendil-works/pi-ai'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
@@ -43,48 +44,7 @@ async function eventually<T>(what: string, check: () => Promise<T | undefined | 
   throw new Error(`timed out waiting for ${what}${last ? `: ${last instanceof Error ? last.message : last}` : ''}`)
 }
 
-const b64 = (b: Buffer | string) => Buffer.from(b).toString('base64url')
-type Call = (nsid: string, opts?: { params?: Record<string, unknown>; body?: unknown }) => Promise<{ token: string }>
-/** A JSON answer, read loosely. */
-type Answer = Record<string, unknown> & { error?: string; message?: string; accessJwt?: string }
-
-/** Act as the group at its host: a group token for one space (getGroupAuth: the admin's service auth and a DPoP key), then DPoP-bound calls. */
-async function asGroup(hostUrl: string, hostDid: string, adminCall: Call, group: string, space: string) {
-  const { privateKey, publicKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' })
-  const { kty, crv, x, y } = publicKey.export({ format: 'jwk' })
-  let nonce: string | undefined
-  const proof = (method: string, url: string, token?: string) => {
-    const header = { typ: 'dpop+jwt', alg: 'ES256', jwk: { kty, crv, x, y } }
-    const payload = { jti: crypto.randomUUID(), htm: method, htu: url, iat: Math.floor(Date.now() / 1000), ...(nonce ? { nonce } : {}), ...(token ? { ath: b64(crypto.createHash('sha256').update(token).digest()) } : {}) }
-    const input = `${b64(JSON.stringify(header))}.${b64(JSON.stringify(payload))}`
-    return `${input}.${b64(crypto.sign('sha256', Buffer.from(input), { key: privateKey, dsaEncoding: 'ieee-p1363' }))}`
-  }
-  const send = async (nsid: string, body: unknown, auth: (url: string) => Record<string, string>) => {
-    const url = `${hostUrl}/xrpc/${nsid}`
-    for (let i = 0; ; i++) {
-      const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', ...auth(url) }, body: JSON.stringify(body) })
-      const n = res.headers.get('dpop-nonce')
-      const data = (await res.json().catch(() => ({}))) as Answer
-      if (n) nonce = n
-      if (!res.ok && data.error === 'use_dpop_nonce' && i === 0) continue
-      if (!res.ok) throw new Error(`${nsid}: ${res.status} ${data.error} ${data.message}`)
-      return data
-    }
-  }
-  const lxm = 'org.atgrp.internal.getGroupAuth'
-  const accessJwt = await (async () => {
-    for (let i = 0; i < 2; i++) {
-      const { token } = await adminCall('com.atproto.server.getServiceAuth', { params: { aud: hostDid, lxm } })
-      try {
-        return (await send(lxm, { group, space }, (url) => ({ authorization: `Bearer ${token}`, dpop: proof('POST', url) }))).accessJwt as string
-      } catch (e) {
-        if (i === 1 || !/use_dpop_nonce|nonce/.test(String(e))) throw e
-      }
-    }
-    throw new Error('no group token')
-  })()
-  return (nsid: string, body: Record<string, unknown>) => send(nsid, body, (url) => ({ authorization: `DPoP ${accessJwt}`, dpop: proof('POST', url, accessJwt) }))
-}
+type Call = Parameters<typeof asGroup>[2]
 
 test('an agent in a group: invite, join, mention, task and card, approved post, leave', { skip, timeout: 300_000 }, async (t) => {
   process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-groups-'))
