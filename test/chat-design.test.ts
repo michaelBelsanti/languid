@@ -83,7 +83,8 @@ test('existing threads retain transcript, history links, and approval controls',
   assert.doesNotMatch(html, /class="empty"/)
   assert.match(html, /data-approve="yes">Allow/)
   assert.match(html, /data-approve="no">Deny/)
-  assert.match(html, /data-approve="all"[^>]*>Allow all/)
+  // One card everywhere: Allow, Always allow, Deny. Allow all is the composer's Permissions menu, never a card button.
+  assert.doesNotMatch(html, /data-approve="all"/)
   // No computer named, so no rule to save: no "Always allow".
   assert.doesNotMatch(html, /data-approve="always"/)
   assert.match(html, /id="status" role="status"/)
@@ -210,9 +211,9 @@ test('a question about a call on a computer offers Always allow, and saved rules
     run: { id: 'run-1', since: 0, approvals: [{ id: 'call-1', tool: 'bash', arguments: '{"command":"pwd"}', computer: 'box', always: { command: 'pwd' } }, { id: 'call-2', tool: 'bash', arguments: '{"command":"ls $(x)"}', computer: 'box' }] },
     alwaysAllowed: [{ computer: 'b<x', tool: 'edit' }],
   }).body)
-  assert.match(html, /data-approve="yes">Allow<\/button><button type="button" data-approve="always" title="Allow, and from now on let scout run “pwd” on box without asking">Always allow <code>pwd<\/code><\/button><button type="button" data-approve="all" title="Allow this and every other call for the rest of this run, and set Permissions to Allow all">Allow all<\/button><button type="button" data-approve="no">Deny/)
-  // A command no narrow rule fits gets no Always allow, but still Allow all.
-  assert.match(html, /data-id="call-2"[^]*?data-approve="yes">Allow<\/button><button type="button" data-approve="all" title="Allow this and every other call for the rest of this run, and set Permissions to Allow all">Allow all<\/button><button type="button" data-approve="no">Deny/)
+  assert.match(html, /data-approve="yes">Allow<\/button><button type="button" data-approve="always" title="Allow, and from now on let scout run “pwd” on box without asking">Always allow <code>pwd<\/code><\/button><button type="button" data-approve="no">Deny/)
+  // A command no narrow rule fits gets no Always allow.
+  assert.match(html, /data-id="call-2"[^]*?data-approve="yes">Allow<\/button><button type="button" data-approve="no">Deny/)
   assert.match(html, /<div class="rules" data-rules><div class="menu-label">Runs without asking<\/div><div class="rule" data-computer="b&#60;x" data-tool="edit"><span>File edits on b&#60;x<\/span>/)
 })
 

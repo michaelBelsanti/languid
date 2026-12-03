@@ -16,7 +16,7 @@ import { RISK_DOCS, RISK_LINES, RISK_TITLE } from './computer-risk.ts'
 import { CONNECTION_SHOWN, CONNECTIONS, type Connection, HOUSE_LABEL, makerOf, RECENT_SHOWN } from './model-groups.ts'
 import { errorHead } from './tool-failures.ts'
 import { ABOUT_FOLLOW, ABOUT_GOALS, ABOUT_LIMITS, ABOUT_PACE, ABOUT_TECH, aboutAnswers, ownerProfileMemory, ownerProfileSummary, type AboutGoal, type AboutPace, type AboutTech, type OwnerProfile } from './records.ts'
-import { CHANGE_CARD_CSS, CHANGE_CARD_TOOLS, changeCardHtml } from './change-card.ts'
+import { CHANGE_CARD_CSS, changeCardHtml } from './change-card.ts'
 import { MACHINE_CARD_CSS, machineCardHtml, machineLineHtml, type MachineCardContext, type MachineLine } from './machine-card.ts'
 import { XRPC_CALL, xrpcCallView, xrpcCallWhere, type XrpcCallView } from './xrpc-view.ts'
 import { REQUEST_SCOPES, scopeChangeView, scopeQuestion } from './scope-change.ts'
@@ -919,6 +919,7 @@ const STYLE = [
   '.approval .q{margin:0;font-weight:550}',
   '.approval .sub{margin:.1rem 0 0;font-size:var(--t-sm);color:var(--muted)}',
   '.approval .scopes{margin-top:.5rem;overflow-wrap:anywhere}.approval .scopes code{font-size:var(--t-xs)}',
+  '.approval details.raw{margin-top:var(--s-2)}.approval details.raw summary{font-size:var(--t-xs);color:var(--muted);cursor:pointer}',
   '.approval .said{margin:.6rem 0 0;padding-left:.75rem;border-left:1px solid var(--line);white-space:pre-wrap;overflow-wrap:anywhere}',
   '.approval pre{margin:.75rem 0 0;padding:.6rem .8rem;border-radius:var(--r-block);background:var(--code);font-size:var(--t-xs);white-space:pre-wrap;overflow-wrap:anywhere}',
   '.approval .buttons{display:flex;gap:.5rem;margin-top:.85rem}',
@@ -4067,7 +4068,7 @@ export function scopeQuestionHtml(who: string, args: string): string | undefined
     `<p class="sub">${esc(sub)}</p>` +
     (v.reason ? `<p class="said">${esc(v.reason)}</p>` : '') +
     `<pre>${esc(v.lines.join('\n'))}</pre>` +
-    `<p class="sub scopes">${v.scopes.map((x) => `<code>${esc(x.replace(/%23/g, '#'))}</code>`).join('<br>')}</p>`
+    `<details class="raw"><summary>Details</summary><p class="sub scopes">${v.scopes.map((x) => `<code>${esc(x.replace(/%23/g, '#'))}</code>`).join('<br>')}</p></details>`
   )
 }
 
@@ -4085,10 +4086,6 @@ export function xrpcQuestionHtml(who: string, x: XrpcCallView): string {
 /** What an MCP call's card says under the question: the server, the tool, and who it acts as. */
 export const mcpSub = (m: { server: string; tool: string; where: string; local?: boolean }) =>
   m.local ? `${esc(m.tool)} · MCP server ${esc(m.where)}` : `${esc(m.server)} · ${esc(m.tool)} · acts as you on ${esc(m.where)}`
-
-/** "Allow all": this call, every other waiting, and the rest of the run without asking; the composer's Permissions turns to Allow all. Never for sharing or eval proposals. */
-const allowAllButton = (tool: string) =>
-  tool === 'feedback_share' || tool === REQUEST_SCOPES || CHANGE_CARD_TOOLS.has(tool) ? '' : `<button type="button" data-approve="all" title="Allow this and every other call for the rest of this run, and set Permissions to Allow all">Allow all</button>`
 
 export function approvalHtml(run: string, agent: string, a: { id: string; tool: string; arguments: string; computer?: string; always?: { command?: string; service?: string; xrpc?: string; domain?: string; mcp?: boolean }; mcp?: { server: string; tool: string; where: string; local?: boolean } }, machine?: MachineCardContext, base?: string): string {
   // An agent's Machine create or update is a Machine card (src/machine-card.ts).
@@ -4111,7 +4108,6 @@ export function approvalHtml(run: string, agent: string, a: { id: string; tool: 
         argsHtml(a.tool, a.arguments))) +
     `<div class="buttons"><button type="button" class="yes" data-approve="yes">Allow</button>` +
     (a.always && (a.computer || a.always.service || a.always.xrpc || a.always.domain || a.always.mcp) ? alwaysButton(agent, a.tool, a.computer, a.always) : '') +
-    allowAllButton(a.tool) +
     `<button type="button" data-approve="no">Deny</button></div></div>`
   )
 }
@@ -5915,7 +5911,10 @@ export const CHAT_JS = String.raw`(() => {
         const text = r && typeof r.scope === 'string' ? r.scope.replace(/%23/g, '#') : r && typeof r.space === 'string' ? r.space : undefined
         if (text) raw.append(...(raw.childNodes.length ? [document.createElement('br')] : []), el('code', null, text))
       }
-      box.appendChild(raw)
+      // Behind a fold: protocol details for anyone who wants them, never the question itself.
+      const fold = el('details', 'raw')
+      fold.append(el('summary', null, 'Details'), raw)
+      box.appendChild(fold)
     } else if (x) {
       // As xrpcQuestionHtml in web.ts.
       const q = el('p', 'q', askName + ' would like to call ')
@@ -5966,14 +5965,6 @@ export const CHAT_JS = String.raw`(() => {
       always.type = 'button'
       always.dataset.approve = 'always'
       buttons.append(always)
-    }
-    // As allowAllButton in web.ts.
-    if (e.tool !== 'feedback_share' && e.tool !== ${JSON.stringify(REQUEST_SCOPES)}) {
-      const all = el('button', null, 'Allow all')
-      all.type = 'button'
-      all.dataset.approve = 'all'
-      all.title = 'Allow this and every other call for the rest of this run, and set Permissions to Allow all'
-      buttons.append(all)
     }
     buttons.append(no)
     box.appendChild(buttons)

@@ -62,7 +62,7 @@ Your agent suggests at most one per thread, never mid-task, never after **Not no
 
 A run can do what your agent can do in a chat, under the same [permissions](approvals.md). Runs never use your [computers](computers.md), chat on [Discord](discord.md) or Telegram, or start [tasks](agents.md#tasks).
 
-When a run needs your OK, it waits in your [Inbox](/inbox) and carries on once you answer. **Always allow** and **Allow all** work as they do in chats. Routines made before 2026-12-01 keep what they were allowed to do.
+When a run needs your OK, it waits in your [Inbox](/inbox) and carries on once you answer. **Allow**, **Always allow** and **Deny** work as they do in chats. Routines made before 2026-12-01 keep what they were allowed to do.
 
 ## Answer many runs waiting on the same thing
 
