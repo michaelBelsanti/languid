@@ -41,7 +41,7 @@ The service writes an `ai.languid.conversation.message` record before any model 
 
 Twice a second the page fetches new events and the reply so far (`GET runs/<id>?since=n`). Runs live in the service's memory; after a restart the service resumes them.
 
-The run's line in the chat names the step running now, or the latest one between steps, with how many steps so far. When the run ends it says Done.
+The run's line in the chat names the step running now, or the latest one between steps, with how many steps so far. When the run ends it says Done. Anything your agent writes between steps shows in the chat as it is, between the folded steps.
 
 ### Building the prompt
 
