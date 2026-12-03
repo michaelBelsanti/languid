@@ -4490,7 +4490,10 @@ export function createService(opts: ServeOptions) {
     const agentCases = await agentRepo.list<import('./evals.ts').EvalCase & { tags?: string[] }>(NSID.evalCase)
     const checks = new Map<string, { id: string; description: string }>()
     for (const c of agentCases) if (opts.sources.some((src) => c.rkey.startsWith(`practice-${src}-`))) for (const k of c.value.steps[0]?.checks ?? []) checks.set(k.id, { id: k.id, description: k.description ?? k.id })
-    const held = (await evals.agentCases({ owner, agent: h.session }, h.entry, { holdout: true, authors: ['holdout'] })).filter((c) => opts.sources.some((src) => c.rkey.startsWith(`test-${src}-`))).slice(0, 20)
+    // Up to 20 held-out tests, shared evenly between the sources.
+    const allHeld = await evals.agentCases({ owner, agent: h.session }, h.entry, { holdout: true, authors: ['holdout'] })
+    const each = Math.ceil(20 / opts.sources.length)
+    const held = opts.sources.flatMap((src) => allHeld.filter((c) => c.rkey.startsWith(`test-${src}-`)).slice(0, each))
     if (!held.length) throw invalid(`no held-out test cases for ${opts.sources.join(', ')}: examine them with split test first`)
     if (!checks.size && !opts.revert) throw invalid(`no checks for ${opts.sources.join(', ')}: examine them first`)
     // The regression suite: the repo's eval cases (copied into the agent's repo once) and the regression cases the sleep pass wrote.
