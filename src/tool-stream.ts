@@ -12,7 +12,7 @@ export interface MethodApprovalQuestion {
   request: string
   tool: string
   arguments: string
-  always?: { command?: string; service?: string; domain?: string }
+  always?: { command?: string; service?: string; xrpc?: string; domain?: string }
   expiresAt: string
 }
 

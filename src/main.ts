@@ -1,7 +1,7 @@
 // languid CLI. Run through src/cli.ts, which checks the install before loading this.
 
 import { RULE_TOOLS, toolMode } from './permissions.ts'
-import { isServiceRule, isWriteRule, parsePolicy, serviceRule, writeRule } from './policy.ts'
+import { isServiceRule, isWriteRule, isXrpcRule, parsePolicy, serviceRule, writeRule, xrpcRule } from './policy.ts'
 import { serviceLabel } from './atproto/service-proxy.ts'
 import { spawn, spawnSync } from 'node:child_process'
 import crypto from 'node:crypto'
@@ -1238,7 +1238,7 @@ function reportHint(id?: string) {
 
 async function permissionsCommand(state: ReturnType<typeof loadState>, rest: string[], values: Record<string, any>) {
   const cmd = 'permissions'
-  const subs = ['tool', 'command', 'reset', 'write', 'service', 'policy']
+  const subs = ['tool', 'command', 'reset', 'write', 'method', 'service', 'policy']
   const sub = subs.includes(rest[0]) ? rest[0] : undefined
   const args = sub ? rest.slice(1) : rest
   if (!args[0]) throw new UsageError('missing <handle> argument', cmd)
@@ -1316,6 +1316,28 @@ async function permissionsCommand(state: ReturnType<typeof loadState>, rest: str
     return console.log(values.remove ? `${name}: scripts may no longer write ${what}` : `${name}: scripts may write ${what}${values.ask ? ', asking you first' : ''}`)
   }
 
+  if (sub === 'method') {
+    const nsid = args[1]
+    if (!nsid) throw new UsageError('expected <handle> <method>, like app.bsky.feed.getTimeline or app.bsky.feed.*', cmd)
+    let rule
+    try {
+      rule = xrpcRule(nsid, values.ask ? 'approve' : 'allow')
+    } catch (e: any) {
+      throw new UsageError(e.message, cmd)
+    }
+    const rules = [...perms.policy.rules]
+    const same = rules.findIndex((r) => isXrpcRule(r) && r.xrpc === rule.xrpc)
+    if (values.remove) {
+      if (same < 0) throw new Error(`there's no rule for ${rule.xrpc}`)
+      rules.splice(same, 1)
+    } else {
+      if (same >= 0) rules.splice(same, 1)
+      rules.unshift(rule)
+    }
+    await client.setPolicy({ rules })
+    return console.log(values.remove ? `${name}: calling ${rule.xrpc} will ask you first again` : `${name}: calls ${rule.xrpc}${values.ask ? ', asking you first' : ' without asking'}`)
+  }
+
   if (sub === 'service') {
     const service = args[1]
     if (!service) throw new UsageError('expected <handle> <service>', cmd)
@@ -1367,10 +1389,13 @@ function printPermissions(name: string, p: Awaited<ReturnType<LanguidClient['get
     if (rules.allowCommands.length) console.log(`    commands that run without asking: ${rules.allowCommands.join(', ')}`)
     if (rules.denyCommands.length) console.log(`    commands it may never run: ${rules.denyCommands.join(', ')}`)
   }
+  const methods = p.policy.rules.filter(isXrpcRule)
   const services = p.policy.rules.filter(isServiceRule)
-  console.log(c.bold('authenticated services from scripts'))
-  if (!services.length) console.log(c.dim('  none (any service asks first)'))
-  for (const r of services) console.log(`  ${serviceLabel(r.service!)} (${r.service})${r.effect === 'approve' ? ', asking first' : ''}`)
+  console.log(c.bold('calls to other services (by method)'))
+  if (!methods.length && !services.length) console.log(c.dim('  none (every call asks first)'))
+  for (const r of methods) console.log(`  ${r.xrpc}${r.effect === 'approve' ? ', asking first' : ''}`)
+  // Saved before Always allow went by method: every method on that service. Remove with permissions service <agent> <service> --remove.
+  for (const r of services) console.log(`  every method on ${serviceLabel(r.service!)} (${r.service})${r.effect === 'approve' ? ', asking first' : ''} ${c.dim(`older rule; remove: languid permissions service ${name} ${r.service} --remove`)}`)
   const writes = p.policy.rules.filter(isWriteRule)
   console.log(c.bold('record writes from scripts'))
   if (!writes.length) console.log(c.dim('  none'))

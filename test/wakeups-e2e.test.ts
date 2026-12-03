@@ -316,15 +316,15 @@ test('a Memory reviews a settled conversation, parks on the owner, and goes on o
   assert.match(results[0], /your owner was asked in their Inbox/)
   const [feedAsk] = await client.listApprovals()
   assert.ok(feedAsk, logs.join('\n'))
-  assert.equal(feedAsk.always?.service, 'did:web:feeds.invalid')
+  assert.equal(feedAsk.always?.xrpc, 'app.bsky.feed.getFeed')
   assert.equal(feedAsk.machine?.uri, feedMachine.uri)
   assert.equal(feedAsk.expiresAt, '9999-12-31T23:59:59.000Z')
   const inbox2 = await (await fetch(`${url}/inbox`, { headers: { cookie: `languid_session=${ownerWeb}` } })).text()
-  assert.match(inbox2.slice(inbox2.indexOf(feedAsk.uri)), /Always allow <code>feeds\.invalid<\/code>/)
+  assert.match(inbox2.slice(inbox2.indexOf(feedAsk.uri)), /Always allow <code>app\.bsky\.feed\.getFeed<\/code>/)
   assert.equal((await client.listApprovals()).length, 1)
-  // Always allow: the service is saved for later runs.
+  // Always allow: the method is saved for later runs.
   await client.answerApproval(feedAsk.uri, true, { always: true, via: 'test' })
-  assert.ok((await client.getPermissions()).policy.rules.some((r) => r.service === 'did:web:feeds.invalid' && r.effect === 'allow'))
+  assert.ok((await client.getPermissions()).policy.rules.some((r) => r.xrpc === 'app.bsky.feed.getFeed' && r.service === undefined && r.effect === 'allow'))
   assert.equal((await client.listApprovals()).length, 0)
   // Later runs don't ask.
   await study('Feed study 2')

@@ -35,6 +35,9 @@ export interface ResolvedService {
   endpoint: string
 }
 
+/** Bluesky's AppView, as a proxy target: where app.bsky.* calls go when no service is named. */
+export const BSKY_APPVIEW = 'did:web:api.bsky.app#bsky_appview'
+
 /**
  * Parse and normalize a service target into a canonical key for policy matching and resolution.
  * Accepts "pds" (or empty/omitted), a DID with optional #fragment (did:web:api.delve.town#bsky_appview),
@@ -140,7 +143,9 @@ export async function resolveService(
     picked = found
   } else {
     const nonPds = entries.filter((e) => e.fragment !== '#atproto_pds')
-    const pool = nonPds.length ? nonPds : entries
+    // A host with several services and an AppView among them (api.bsky.app: #bsky_notif, #bsky_appview) means the AppView.
+    const appview = nonPds.filter((e) => e.fragment === '#bsky_appview')
+    const pool = appview.length === 1 ? appview : nonPds.length ? nonPds : entries
     if (pool.length !== 1) {
       throw new IdentityError(
         `${target.did} lists multiple services (${pool.map((e) => e.fragment).join(', ')}); pass e.g. "${target.did}${pool[0].fragment}"`,

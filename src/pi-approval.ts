@@ -1,5 +1,7 @@
 // Approval prompt formatting shared by packages/pi-languid/index.ts and tests.
 
+import { XRPC_CALL, xrpcCallView, xrpcCallWhere } from './xrpc-view.ts'
+
 export function formatApprovalPrompt(opts: {
   agent?: string
   tool: string
@@ -23,6 +25,9 @@ export function formatStreamToolApprovalPrompt(opts: {
   args: string
 }): string {
   const who = opts.agent || 'this agent'
+  // An XRPC call reads as the method, where it goes, the agent's reason, and its parameters.
+  const x = opts.tool === XRPC_CALL ? xrpcCallView(opts.args) : undefined
+  if (x) return `${who} would like to call ${x.nsid}\n${xrpcCallWhere(x)}${x.intention ? `\n“${x.intention}”` : ''}${x.lines ? `\n\n${x.lines}` : ''}`
   return `Allow ${who} to run ${opts.tool} once?\n${opts.args}`
 }
 

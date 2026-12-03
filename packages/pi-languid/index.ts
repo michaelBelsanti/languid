@@ -277,11 +277,13 @@ export default function languid(pi: ExtensionAPI) {
                   ctx.ui.notify(`languid: ${question.tool} has long arguments. Review and answer in ${new URL('/inbox', c.url)}.`, 'info')
                   return undefined
                 }
+                // An XRPC call: Always lets the agent call that method without asking. Older services offered its service.
+                const nsid = question.always?.xrpc
                 const service = question.always?.service
                 const serviceName = service ? (service === 'pds' ? 'its PDS' : service.startsWith('did:web:') ? service.slice('did:web:'.length) : service) : undefined
                 // A web page: Always adds the site to the agent's sites it reads without asking (the owner's own answer).
                 const site = question.always?.domain
-                const alwaysChoice = serviceName ? `Always allow ${serviceName}` : site ? `Always allow ${site}` : undefined
+                const alwaysChoice = nsid ? `Always allow ${nsid}` : serviceName ? `Always allow ${serviceName}` : site ? `Always allow ${site}` : undefined
                 const choices = alwaysChoice ? ['Deny', 'Allow once', alwaysChoice] : ['Deny', 'Allow once']
                 const picked = await ctx.ui.select(formatStreamToolApprovalPrompt({ agent: who, tool: question.tool, args }), choices, { signal: waiting, ...(timeout < 2 ** 31 - 1 ? { timeout } : {}) })
                 if (alwaysChoice && picked === alwaysChoice) return { approved: true, always: true }

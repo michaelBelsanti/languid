@@ -347,3 +347,24 @@ export function serviceRule(service: string, effect: string): PolicyRule {
   if (effect !== 'allow' && effect !== 'approve') throw new Error('Pick whether it asks first')
   return { method: XRPC_CALL_METHOD, service: target.canonical, effect }
 }
+/** NSID or namespace glob for an XRPC grant: app.bsky.feed.getActorLikes, or app.bsky.feed.* for a namespace. */
+const XRPC_GRANT = /^[a-zA-Z][a-zA-Z0-9-]*(\.[a-zA-Z0-9-]+)*(\.[a-zA-Z][a-zA-Z0-9]*|\.\*)$/
+
+/**
+ * A rule the "Always allow" on an XRPC call saves, and the settings page and CLI list: one method NSID
+ * (or a namespace, app.bsky.feed.*) on any service. Rules that name a service (isServiceRule) are the
+ * older, per-host kind; they still decide calls to their service.
+ */
+export function isXrpcRule(r: PolicyRule): boolean {
+  return r.method === XRPC_CALL_METHOD && r.xrpc !== undefined && r.service === undefined && !r.public && r.effect !== 'deny'
+}
+
+/** An XRPC method rule from an approval's Always allow, or the CLI's input. Throws, with a sentence for the owner, on anything off. */
+export function xrpcRule(nsid: string, effect: string): PolicyRule {
+  const raw = nsid.trim()
+  if (!raw) throw new Error('Name a method, like app.bsky.feed.getActorLikes, or app.bsky.feed.* for all of a namespace')
+  if (!XRPC_GRANT.test(raw) || raw.split('.').length < 3) throw new Error(`${raw} isn't a method NSID (app.bsky.feed.getActorLikes, or app.bsky.feed.* for all of a namespace)`)
+  if (floorMethod(raw) || raw.toLowerCase().startsWith('ai.languid.') || raw.toLowerCase().startsWith('com.atproto.repo.')) throw new Error(`${raw} can't be allowed here: scripts reach those through their own methods`)
+  if (effect !== 'allow' && effect !== 'approve') throw new Error('Pick whether it asks first')
+  return { method: XRPC_CALL_METHOD, xrpc: raw, effect }
+}

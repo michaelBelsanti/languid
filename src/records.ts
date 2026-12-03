@@ -740,7 +740,7 @@ export interface ApprovalRequest {
   intention?: string
   computer?: string
   /** The rule "Always allow" would save, when one fits. */
-  always?: { command?: string; service?: string; domain?: string; mcp?: boolean }
+  always?: { command?: string; service?: string; xrpc?: string; domain?: string; mcp?: boolean }
   /** An MCP tool's call: the server, the tool, and where it acts (a host, or a computer). */
   mcp?: { server: string; tool: string; where: string; local?: boolean }
   /** A Machine run's ask: the Machine. Such requests wait until answered (expiresAt is far off). */

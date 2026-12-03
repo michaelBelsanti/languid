@@ -9,7 +9,8 @@
 // public repo (its DID or handle). The policy floor refuses any other repo, and ai.languid.*.
 
 import { guardedFetch, PLC_URL, resolveRepo, xrpcUrl } from './atproto/identity.ts'
-import { callAuthenticatedXrpc, parseServiceTarget, serviceLabel, type AuthMode } from './atproto/service-proxy.ts'
+import { BSKY_APPVIEW, callAuthenticatedXrpc, parseServiceTarget, serviceLabel, type AuthMode } from './atproto/service-proxy.ts'
+import { XrpcError } from './atproto/xrpc.ts'
 import type { SpaceRecord } from './atproto/space.ts'
 import { tid } from './atproto/tid.ts'
 import { COLIBRI, colibriAppView } from './colibri.ts'
@@ -1215,6 +1216,22 @@ function xrpcNsidOf(args: any): string {
   return nsid
 }
 
+/** Where a call goes: its `service`, or for app.bsky.* methods with none named, Bluesky's AppView (proxied through the PDS as the account). */
+function xrpcTargetOf(args: any, nsid: string) {
+  const none = args?.service === undefined || args?.service === null || (typeof args?.service === 'string' && !args.service.trim())
+  return parseServiceTarget(none && nsid.startsWith('app.bsky.') ? BSKY_APPVIEW : args?.service)
+}
+
+/**
+ * A call the account's own sign-in doesn't cover: an owner's account (OAuth) grants Languid calls to
+ * Bluesky's AppView since 2026-12-03 (oauth.ts BSKY_APPVIEW_SCOPE). Says so in words the agent passes on.
+ */
+function scopeMissing(e: unknown, handle: string, auth: AuthMode | undefined): Error | undefined {
+  if (!(e instanceof XrpcError) || e.status !== 403 || (e.error !== 'ScopeMissingError' && !/missing required scope/i.test(e.detail ?? ''))) return undefined
+  if (auth === 'service-auth') return new Error(`the sign-in for ${handle} can't mint service-auth tokens for this call (${e.detail ?? e.error}). Call it again without auth, so it goes through the PDS proxy.`)
+  return new Error(`the sign-in for ${handle} doesn't let Languid make this call (${e.detail ?? e.error}). Tell your owner: sign out of Languid, then sign in again as ${handle} and allow Bluesky access.`)
+}
+
 function xrpcHttpMethodOf(args: any): 'GET' | 'POST' {
   const raw = args?.method
   if (raw === undefined || raw === null || raw === '') return args?.body !== undefined ? 'POST' : 'GET'
@@ -1257,13 +1274,13 @@ const xrpcCallMethod: Method = {
   kind: 'procedure',
   description:
     'Call an XRPC query (GET) or procedure (POST) as your own atproto account on any ATProto service (for example Delvetown "api.delve.town", Bluesky "api.bsky.app", or Bluesky Chat "api.bsky.chat"), or directly on your own PDS (omit `service` or pass "pds", e.g. com.atproto.sync.getRepoStatus). ' +
-    'Remote services authenticate through your PDS with `atproto-proxy` by default (pass `auth: "service-auth"` for services that expect a direct service-auth JWT, or `auth: "none"` for unauthenticated GET queries to public XRPC hosts like "public.api.bsky.app" or when you prefer not to send your identity). Always pass `service` for AppView/app methods like town.delve.*, app.bsky.*, or chat.bsky.*. ' +
-    'Calling a service your owner has not approved yet asks them first (including with `auth: "none"`); once they approve a service, both GET and POST calls to it run without asking. Unauthenticated GET queries (`auth: "none"`) to Bluesky\'s public AppView ("public.api.bsky.app", "api.bsky.app") never ask. ' +
+    'Remote services authenticate through your PDS with `atproto-proxy` by default (pass `auth: "service-auth"` for services that expect a direct service-auth JWT, or `auth: "none"` for unauthenticated GET queries to public XRPC hosts like "public.api.bsky.app" or when you prefer not to send your identity). Pass `service` for AppView/app methods like town.delve.* or chat.bsky.*; app.bsky.* methods go to Bluesky\'s AppView ("did:web:api.bsky.app#bsky_appview") when you omit it. Methods that read your own account\'s data, such as app.bsky.feed.getActorLikes or app.bsky.feed.getTimeline, need the default proxy auth, not `auth: "none"`. ' +
+    'Each method your owner has not approved yet asks them first (including with `auth: "none"`); once they approve a method NSID (or its namespace, like app.bsky.feed.*), calls to it on any service run without asking. Unauthenticated GET queries (`auth: "none"`) to Bluesky\'s public AppView ("public.api.bsky.app", "api.bsky.app") never ask. ' +
     'Use the com.atproto.repo.* methods for repo reads and writes; account, credential, identity and ai.languid.* methods are refused.',
   input: obj(
     {
       nsid: str('XRPC method NSID, e.g. "town.delve.notification.listNotifications" or "app.bsky.feed.getTimeline"'),
-      service: str('Target service: a hostname ("api.delve.town"), DID ("did:web:api.delve.town"), full proxy ref ("did:web:api.delve.town#bsky_appview"), or omit / "pds" for your own PDS'),
+      service: str('Target service: a hostname ("api.delve.town"), DID ("did:web:api.delve.town"), full proxy ref ("did:web:api.bsky.app#bsky_appview"), or "pds" for your own PDS. Omitted: your own PDS, or Bluesky\'s AppView for app.bsky.* methods'),
       method: { type: 'string', enum: ['GET', 'POST'], description: 'HTTP method; defaults to POST when body is given, otherwise GET' },
       params: { type: 'object', description: 'Query parameters (strings, numbers, booleans, or arrays of them)' },
       body: { description: 'JSON request body for POST procedures' },
@@ -1273,7 +1290,7 @@ const xrpcCallMethod: Method = {
   ),
   target(args) {
     const nsid = xrpcNsidOf(args)
-    const target = parseServiceTarget(args?.service)
+    const target = xrpcTargetOf(args, nsid)
     const httpMethod = xrpcHttpMethodOf(args)
     const auth = xrpcAuthOf(args)
     if (target.kind === 'pds' && auth !== undefined) throw new Error('auth applies only to remote services (omit auth when calling your own PDS)')
@@ -1284,7 +1301,7 @@ const xrpcCallMethod: Method = {
   shape: { collection: false, service: true, repos: ['network'] },
   approval(args, store) {
     const nsid = xrpcNsidOf(args)
-    const target = parseServiceTarget(args?.service)
+    const target = xrpcTargetOf(args, nsid)
     const httpMethod = xrpcHttpMethodOf(args)
     const auth = xrpcAuthOf(args)
     const bodyPreview = args?.body === undefined ? undefined : preview(args.body)
@@ -1306,7 +1323,7 @@ const xrpcCallMethod: Method = {
   },
   async run(args, ctx) {
     const nsid = xrpcNsidOf(args)
-    const target = parseServiceTarget(args?.service)
+    const target = xrpcTargetOf(args, nsid)
     const httpMethod = xrpcHttpMethodOf(args)
     const auth = xrpcAuthOf(args)
     const params = xrpcParamsOf(args)
@@ -1321,6 +1338,8 @@ const xrpcCallMethod: Method = {
       auth,
       selfOrigins: ctx.store.state.server?.url ? [ctx.store.state.server.url] : [],
       signal: ctx.signal,
+    }).catch((e: unknown) => {
+      throw scopeMissing(e, ctx.store.entry.agent.handle, auth) ?? e
     })
     // A Colibri join made here, not with colibri_send: the agent is in a Space, so it gets the Colibri tools (src/colibri.ts).
     if (nsid === COLIBRI.join && target.kind === 'remote' && target.did === colibriAppView().split('#')[0]) ctx.store.setColibriMember(true)

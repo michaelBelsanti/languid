@@ -64,6 +64,8 @@ export interface SettingsView {
   writeRules: PolicyRule[]
   /** The authenticated-service rules in its policy (see isServiceRule), in order. */
   serviceRules?: PolicyRule[]
+  /** The XRPC method rules in its policy (see isXrpcRule), in order: what Always allow on a call saves. */
+  methodRules?: PolicyRule[]
   /** Sites web_fetch opens without asking (src/fetch-domains.ts), newest first. */
   fetchDomains?: string[]
   /** How many task threads it has: tasks' and one-off ones, which thread lists leave out. */
@@ -465,31 +467,36 @@ export function agentSettingsPage(v: SettingsView): Page {
     ) +
     `</section>`
 
-  // ---- authenticated services (ai.languid.xrpc.call)
+  // ---- authenticated XRPC calls (ai.languid.xrpc.call): methods by NSID, and the older whole-service grants
+  const methodRules = v.methodRules ?? []
   const serviceRules = v.serviceRules ?? []
-  const serviceList = serviceRules.length
-    ? `<ul class="rows">` +
-      serviceRules
-        .map(
-          (r) =>
-            `<li><span class="what"><code>${esc(serviceLabel(r.service!))}</code>${r.effect === 'approve' ? '<span class="tag">asks first</span>' : '<span class="tag on">allowed</span>'}` +
-            `<small>${r.service === 'pds' ? `Signed-in requests to ${esc(shown)}’s own account server` : `Signed-in requests as ${esc(v.handle)} (${esc(r.service!)})`}</small></span>` +
-            form('service-remove', hidden('rule', JSON.stringify(r)) + `<button class="k-quiet">Remove</button>`) +
-            `</li>`,
-        )
-        .join('') +
-      `</ul>`
-    : `<p class="muted">None yet.</p>`
+  const ruleTag = (r: PolicyRule) => (r.effect === 'approve' ? '<span class="tag">asks first</span>' : '<span class="tag on">allowed</span>')
+  const rows = [
+    ...methodRules.map(
+      (r) =>
+        `<li><span class="what"><code>${esc(r.xrpc!)}</code>${ruleTag(r)}` +
+        `<small>${r.xrpc!.endsWith('.*') ? `Every method under ${esc(r.xrpc!.slice(0, -2))}` : 'This method'}, on any service, as ${esc(v.handle)}</small></span>` +
+        form('method-remove', hidden('rule', JSON.stringify(r)) + `<button class="k-quiet">Remove</button>`) +
+        `</li>`,
+    ),
+    ...serviceRules.map(
+      (r) =>
+        `<li><span class="what"><code>${esc(serviceLabel(r.service!))}</code>${ruleTag(r)}<span class="tag">every method</span>` +
+        `<small>${r.service === 'pds' ? `Any call to ${esc(shown)}’s own account server` : `Any call to ${esc(r.service!)} as ${esc(v.handle)}`}. Saved before approvals went by method.</small></span>` +
+        form('service-remove', hidden('rule', JSON.stringify(r)) + `<button class="k-quiet">Remove</button>`) +
+        `</li>`,
+    ),
+  ]
   const servicesCard =
-    `<section class="card" id="services"><h2>Services your agent signs in to</h2>` +
-    `<p class="muted">Approving a service lets ${esc(shown)} read and post there as <b>${esc(v.handle)}</b>.</p>` +
-    serviceList +
+    `<section class="card" id="services"><h2>Calls ${esc(shown)} makes without asking</h2>` +
+    `<p class="muted">${esc(shown)} makes these calls to Bluesky and other services as <b>${esc(v.handle)}</b>. Always allow on an approval adds its method here.</p>` +
+    (rows.length ? `<ul class="rows">${rows.join('')}</ul>` : `<p class="muted">None yet.</p>`) +
     form(
-      'service-add',
-      `<div class="num"><label for="service-host">Service</label><input id="service-host" name="service" placeholder="api.delve.town" spellcheck="false" autocapitalize="off" required>` +
-        `<small>A service host or DID (e.g. <code>api.delve.town</code>, <code>api.bsky.app</code>, <code>did:web:api.bsky.chat</code>), or <code>pds</code> for ${esc(shown)}’s own PDS.</small></div>` +
+      'method-add',
+      `<div class="num"><label for="method-nsid">Method</label><input id="method-nsid" name="nsid" placeholder="app.bsky.feed.getActorLikes" spellcheck="false" autocapitalize="off" required>` +
+        `<small>A method (<code>app.bsky.feed.getTimeline</code>), or a namespace for all of its methods (<code>app.bsky.feed.*</code>).</small></div>` +
         `<div class="field"><select name="effect" aria-label="Approval"><option value="allow">Without asking</option><option value="approve">Ask me first</option></select>` +
-        `<button class="small">Allow service</button></div>`,
+        `<button class="small">Allow method</button></div>`,
     ) +
     `</section>`
 

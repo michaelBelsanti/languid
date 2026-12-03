@@ -71,7 +71,7 @@ import { DELETE_PUBLIC_PROFILES, deletePublicProfile, moveOwnerProfile, readOwne
 import { atprotoSigningKey, guardedFetch, resolveRepo, xrpcUrl } from './atproto/identity.ts'
 import { parseServiceTarget, serviceLabel } from './atproto/service-proxy.ts'
 import { ServiceAuth, ServiceAuthError, didDocument as serviceDidDocument, looksLikeJwt, serviceDid } from './service-auth.ts'
-import { decide, DEFAULT_POLICY, isServiceRule, isWriteRule, parsePolicy, serviceRule, writeRule, XRPC_CALL_METHOD } from './policy.ts'
+import { decide, DEFAULT_POLICY, isServiceRule, isWriteRule, isXrpcRule, parsePolicy, serviceRule, writeRule, xrpcRule, XRPC_CALL_METHOD } from './policy.ts'
 import { SITE_HEADERS, SiteHost, sitesHostname } from './sites.ts'
 import { DiscordBots } from './discord/bots.ts'
 import { TelegramBots } from './telegram/bots.ts'
@@ -424,24 +424,27 @@ export type ApprovalMode = 'deny' | 'allow' | 'ask' | 'auto'
 const APPROVAL_MODES: readonly string[] = ['deny', 'allow', 'ask', 'auto']
 /** How long a fresh boot waits before resuming cut-off runs, so computers can reconnect first. */
 
-/** A rule "Always allow" saves: a bash command by its leading words, a computer tool, or an ATProto service. */
+/** A rule "Always allow" saves: a bash command by its leading words, a computer tool, or an XRPC method. */
 export interface AlwaysRule {
   command?: string
+  /** An ATProto service: what Always allow saved for XRPC calls before 2026-12-03. Open requests may still offer it. */
   service?: string
+  /** An XRPC call: Always for that method NSID, on any service. */
+  xrpc?: string
   /** A web fetch: Always for that site (the agent's fetchDomains, src/fetch-domains.ts). */
   domain?: string
   /** An MCP tool: Always for that one tool. */
   mcp?: boolean
 }
 
-/** The rule an "Always allow" on this call would save, if any: bash gets a narrow command rule, xrpc.call gets its service. */
+/** The rule an "Always allow" on this call would save, if any: bash gets a narrow command rule, xrpc.call gets its method NSID. */
 export function alwaysRuleFor(tool: string, argumentsJson: string, computer?: string): AlwaysRule | undefined {
   // An MCP tool: Always for that tool (not for mcp_tools, which calls many).
   if (isMcpName(tool)) return tool === 'mcp_tools' || tool === 'mcp_skill' ? undefined : { mcp: true }
   if (tool === XRPC_CALL_METHOD) {
     try {
-      const parsed = JSON.parse(argumentsJson)
-      return { service: parseServiceTarget(parsed?.service).canonical }
+      const nsid = JSON.parse(argumentsJson)?.nsid
+      return typeof nsid === 'string' && nsid ? { xrpc: xrpcRule(nsid, 'allow').xrpc! } : undefined
     } catch {
       return undefined
     }
@@ -2042,13 +2045,15 @@ export function createService(opts: ServeOptions) {
       const machineUri = o.machine?.record?.uri
       const same = (r: SpaceRecord<ApprovalRequest>) =>
         r.value.machine?.uri === machineUri && (r.value.method ?? r.value.tool) === call.tool &&
-        (always?.service ? r.value.always?.service === always.service : always?.domain ? r.value.always?.domain === always.domain : r.value.arguments === call.argumentsJson)
+        (always?.xrpc ? r.value.always?.xrpc === always.xrpc : always?.service ? r.value.always?.service === always.service : always?.domain ? r.value.always?.domain === always.domain : r.value.arguments === call.argumentsJson)
       const open = machineUri ? h.approvalRequests().find((r) => same(r) && h.requestOpen(r)) : undefined
       if (!open) {
         await writeRequest(h, call, always, approvalExpiry(), o.machine?.record).catch((e: unknown) => log(`run ${run.id}: approval request for ${call.callId} not written: ${e instanceof Error ? e.message : String(e)}`))
         tally.note('asked', call.tool)
       }
-      const service = always?.service
+      const service = always?.xrpc
+        ? ` Always allow there saves ${always.xrpc}, and later runs make this call without asking.`
+        : always?.service
         ? ` Always allow there saves ${always.service.replace(/^did:web:/, '')}, and later runs make this call without asking.`
         : always?.domain ? ` Always allow there saves ${always.domain}, and later runs read it without asking.` : ''
       return `${open ? 'your owner was already asked' : 'your owner was asked'} in their Inbox, and a routine run can't wait inside a script, so this call didn't run.${service} Don't retry it in this run.`
@@ -2585,9 +2590,11 @@ export function createService(opts: ServeOptions) {
     log(`${h.entry.name}: ${approved ? 'approved' : 'denied'} ${req.uri} by a record written outside Languid (${by.via})`)
     if (req.value.elicitation) return mcpTaskWatch.wake(h.entry.name)
     const service = always ? req.value.always?.service : undefined
+    const xrpc = always ? req.value.always?.xrpc : undefined
     const domain = always ? req.value.always?.domain : undefined
     if (req.value.machine && !approvalWaiters.run(req.uri)) {
       if (service) await allowService(h, service)
+      if (xrpc) await allowXrpc(h, xrpc)
       if (domain) await allowDomain(h, domain)
       wakeupRetry.delete(h.entry.name)
       setTimeout(() => void tickWakeups(), 0).unref?.()
@@ -2596,6 +2603,7 @@ export function createService(opts: ServeOptions) {
     const externalWake = approvalWaiters.stream(req.uri)
     if (externalWake) {
       if (service) await allowService(h, service)
+      if (xrpc) await allowXrpc(h, xrpc)
       if (domain) await allowDomain(h, domain)
       return externalWake(approved)
     }
@@ -2603,7 +2611,7 @@ export function createService(opts: ServeOptions) {
     const r = waiter && runs.get(waiter.run)
     const wake = waiter && runs.controls(waiter.run)?.approvals.get(waiter.callId)
     if (!waiter || !r || !wake) return
-    if (always && req.value.always && (req.value.computer || req.value.always.service || req.value.always.domain || req.value.always.mcp)) {
+    if (always && req.value.always && (req.value.computer || req.value.always.service || req.value.always.xrpc || req.value.always.domain || req.value.always.mcp)) {
       await saveAlways(h, r, waiter.callId, by)
       return
     }
@@ -2680,19 +2688,21 @@ export function createService(opts: ServeOptions) {
     if (req.value.machine && !approvalWaiters.run(requestUri)) {
       // "Always allow" on a script's call to a service also saves the service for later runs.
       const service = o.always ? req.value.always?.service : undefined
+      const xrpc = o.always ? req.value.always?.xrpc : undefined
       // "Always allow <site>" on a fetch: the owner's own answer adds the site to the agent's list.
       const domain = o.always ? req.value.always?.domain : undefined
       if (o.always && !approved) throw invalid('always goes with approved: true')
-      if (o.always && !service && !domain) throw invalid("there's no rule to save for this call")
+      if (o.always && !service && !xrpc && !domain) throw invalid("there's no rule to save for this call")
       await answering.during(requestUri, async () => {
         if (service) await allowService(h, service)
+        if (xrpc) await allowXrpc(h, xrpc)
         if (domain) await allowDomain(h, domain)
-        await writeAnswer(h, req, { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved, ...(service || domain ? { always: true } : {}), by: o.by, via: o.via, createdAt: now() })
+        await writeAnswer(h, req, { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved, ...(service || xrpc || domain ? { always: true } : {}), by: o.by, via: o.via, createdAt: now() })
       })
-      if (service || domain) {
+      if (service || xrpc || domain) {
         wakeupRetry.delete(h.entry.name)
         setTimeout(() => void tickWakeups(), 0).unref?.()
-        return { rule: { tool: req.value.method ?? req.value.tool, ...(service ? { service } : {}), ...(domain ? { domain } : {}) } }
+        return { rule: { tool: req.value.method ?? req.value.tool, ...(service ? { service } : {}), ...(xrpc ? { xrpc } : {}), ...(domain ? { domain } : {}) } }
       }
       wakeupRetry.delete(h.entry.name)
       setTimeout(() => void tickWakeups(), 0).unref?.()
@@ -2701,13 +2711,19 @@ export function createService(opts: ServeOptions) {
     const externalWake = approvalWaiters.stream(requestUri)
     if (externalWake) {
       if (o.always && !approved) throw invalid('always goes with approved: true')
-      if (o.always && !req.value.always?.service && !req.value.always?.domain) throw invalid("there's no rule to save for this call")
+      if (o.always && !req.value.always?.service && !req.value.always?.xrpc && !req.value.always?.domain) throw invalid("there's no rule to save for this call")
       await answering.during(requestUri, () => writeAnswer(h, req, { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved, ...(o.always ? { always: true } : {}), by: o.by, via: o.via, createdAt: now() }))
       if (o.always && req.value.always?.service) {
         const service = req.value.always.service
         await allowService(h, service)
         externalWake(approved)
         return { rule: { tool: req.value.method ?? req.value.tool, service } }
+      }
+      if (o.always && req.value.always?.xrpc) {
+        const xrpc = req.value.always.xrpc
+        await allowXrpc(h, xrpc)
+        externalWake(approved)
+        return { rule: { tool: req.value.method ?? req.value.tool, xrpc } }
       }
       if (o.always && req.value.always?.domain) {
         const domain = req.value.always.domain
@@ -2723,7 +2739,7 @@ export function createService(opts: ServeOptions) {
     const wake = waiter && runs.controls(waiter.run)?.approvals.get(waiter.callId)
     if (!waiter || !r || !wake) throw notWaiting('nothing waits on it any more (its run ended, or a restart stopped the script that asked)')
     if (o.always && !approved) throw invalid('always goes with approved: true')
-    if (o.always && !(req.value.always && (req.value.computer || req.value.always.service || req.value.always.domain || req.value.always.mcp))) throw invalid("there's no rule to save for this call")
+    if (o.always && !(req.value.always && (req.value.computer || req.value.always.service || req.value.always.xrpc || req.value.always.domain || req.value.always.mcp))) throw invalid("there's no rule to save for this call")
     await answering.during(requestUri, () => writeAnswer(h, req, { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved, ...(o.always ? { always: true } : {}), by: o.by, via: o.via, createdAt: now() }))
     if (o.always) return { rule: await saveAlways(h, r, waiter.callId, o) }
     if (approved && o.edits) h.approvalEdits.set(waiter.callId, o.edits)
@@ -2968,6 +2984,19 @@ export function createService(opts: ServeOptions) {
     })
   }
 
+  /** Save an XRPC method rule (Always allow on an xrpc call): that NSID, on any service, runs without asking. */
+  async function allowXrpc(h: Harness, nsid: string) {
+    const rule = xrpcRule(nsid, 'allow')
+    await withLock(h.entry.name, async () => {
+      const rules = [...h.policy().rules]
+      const same = rules.findIndex((r) => isXrpcRule(r) && r.xrpc === rule.xrpc)
+      if (same >= 0) rules.splice(same, 1)
+      rules.unshift(rule)
+      if (rules.length > SETTINGS_LIMITS.policyRules) throw invalid(`at most ${SETTINGS_LIMITS.policyRules} script rules`)
+      await h.updateConfig({ policy: { rules } })
+    })
+  }
+
   async function allowService(h: Harness, service: string) {
     const rule = serviceRule(service, 'allow')
     await withLock(h.entry.name, async () => {
@@ -2985,9 +3014,9 @@ export function createService(opts: ServeOptions) {
    * Save the rule an approval's "Always allow" offers, then allow that call and every other call in
    * the run waiting on something the rules now allow. Returns the rule saved.
    */
-  async function saveAlways(h: Harness, r: Run, id: string, by: { by: string; via: string }): Promise<{ computer?: string; tool: string; command?: string; service?: string; domain?: string; mcp?: boolean }> {
+  async function saveAlways(h: Harness, r: Run, id: string, by: { by: string; via: string }): Promise<{ computer?: string; tool: string; command?: string; service?: string; xrpc?: string; domain?: string; mcp?: boolean }> {
     const asked = r.events.find((e) => e.type === 'approval' && e.id === id) as Extract<RunEvent, { type: 'approval' }> | undefined
-    if (!asked?.always || (!asked.computer && !asked.always.service && !asked.always.domain && !asked.always.mcp)) throw invalid("there's no rule to save for this call")
+    if (!asked?.always || (!asked.computer && !asked.always.service && !asked.always.xrpc && !asked.always.domain && !asked.always.mcp)) throw invalid("there's no rule to save for this call")
     const waiting = runs.controls(r.id)?.approvals
     if (asked.always.domain) {
       // The site goes on the agent's list; this fetch runs, and so does every other in the run waiting on that site.
@@ -3018,10 +3047,12 @@ export function createService(opts: ServeOptions) {
       waiting?.get(id)?.(true, saved ? `from now on, ${asked.tool} runs without asking` : undefined)
       return { tool: asked.tool, mcp: true }
     }
-    if (asked.always.service) {
+    if (asked.always.service || asked.always.xrpc) {
       const service = asked.always.service
-      await allowService(h, service)
-      const reason = `from now on, authenticated XRPC calls to ${serviceLabel(service)} run without asking`
+      const xrpc = asked.always.xrpc
+      if (xrpc) await allowXrpc(h, xrpc)
+      else if (service) await allowService(h, service)
+      const reason = xrpc ? `from now on, ${xrpc} calls run without asking` : `from now on, authenticated XRPC calls to ${serviceLabel(service!)} run without asking`
       waiting?.get(id)?.(true, reason)
       const policy = h.policy()
       for (const e of [...r.events]) {
@@ -3040,7 +3071,7 @@ export function createService(opts: ServeOptions) {
         }
         waiting.get(e.id)?.(true, reason)
       }
-      return { tool: asked.tool, service }
+      return { tool: asked.tool, ...(xrpc ? { xrpc } : { service }) }
     }
     const rule = { computer: asked.computer!, tool: asked.tool, ...(asked.always.command ? { command: asked.always.command } : {}) }
     if (rule.command) await h.allowCommand(rule.computer, rule.command)
@@ -7296,7 +7327,7 @@ export function createService(opts: ServeOptions) {
           const { id, approved, always, edits, notNow } = await readJson(req, MAX_BODY.register)
           const { rule } = await answerCall(await store(name, caller.did), r, id, approved === true, always === true, { by: caller.did, via: 'web' }, { edits, notNow: notNow === true })
           if (rule) {
-            log(`chat: ${who.handle} always allowed ${rule.service ? serviceLabel(rule.service) : rule.domain ? rule.domain : `${rule.command ? `\`${rule.command}\`` : rule.tool} on ${rule.computer}`} for ${name} (run ${r.id})`)
+            log(`chat: ${who.handle} always allowed ${rule.xrpc ? rule.xrpc : rule.service ? serviceLabel(rule.service) : rule.domain ? rule.domain : `${rule.command ? `\`${rule.command}\`` : rule.tool} on ${rule.computer}`} for ${name} (run ${r.id})`)
             return send(200, { rule })
           }
           log(`chat: ${who.handle} ${approved === true ? 'approved' : 'denied'} ${id} in run ${r.id}`)
@@ -7508,7 +7539,7 @@ export function createService(opts: ServeOptions) {
       if (!r || !runs.controls(run)?.approvals.has(callId)) return false
       try {
         const { rule } = await answerCall(await store(r.agent, r.owner), r, callId, approved, !!always && approved, { by: r.owner, via: 'discord' })
-        if (rule) log(`discord: always allowed ${rule.service ? serviceLabel(rule.service) : rule.domain ? rule.domain : `${rule.command ? `\`${rule.command}\`` : rule.tool} on ${rule.computer}`} for ${r.agent} (run ${r.id})`)
+        if (rule) log(`discord: always allowed ${rule.xrpc ? rule.xrpc : rule.service ? serviceLabel(rule.service) : rule.domain ? rule.domain : `${rule.command ? `\`${rule.command}\`` : rule.tool} on ${rule.computer}`} for ${r.agent} (run ${r.id})`)
         return true
       } catch (e: any) {
         if (e instanceof XrpcHttpError && e.status === 409) return false
@@ -7551,7 +7582,7 @@ export function createService(opts: ServeOptions) {
       if (!r || !runs.controls(run)?.approvals.has(callId)) return false
       try {
         const { rule } = await answerCall(await store(r.agent, r.owner), r, callId, approved, !!always && approved, { by: r.owner, via: 'telegram' })
-        if (rule) log(`telegram: always allowed ${rule.service ? serviceLabel(rule.service) : rule.domain ? rule.domain : `${rule.command ? `\`${rule.command}\`` : rule.tool} on ${rule.computer}`} for ${r.agent} (run ${r.id})`)
+        if (rule) log(`telegram: always allowed ${rule.xrpc ? rule.xrpc : rule.service ? serviceLabel(rule.service) : rule.domain ? rule.domain : `${rule.command ? `\`${rule.command}\`` : rule.tool} on ${rule.computer}`} for ${r.agent} (run ${r.id})`)
         return true
       } catch (e: any) {
         if (e instanceof XrpcHttpError && e.status === 409) return false
@@ -8045,7 +8076,7 @@ export function createService(opts: ServeOptions) {
           log(`${who.handle} ${add ? 'allowed' : 'removed'} ${domain} for ${name}'s web fetches from settings`)
           return back({ text: add ? `Saved. ${name} reads ${domain} without asking.` : `Removed: ${domain} asks you first again.` }, 'sites')
         }
-        if (action === 'service-add' || action === 'service-remove') {
+        if (action === 'service-add' || action === 'service-remove' || action === 'method-add' || action === 'method-remove') {
           const sameRule = (r: object, json: string | null) => {
             try {
               const o = JSON.parse(json ?? '')
@@ -8059,7 +8090,19 @@ export function createService(opts: ServeOptions) {
           try {
             await withLock(h.entry.name, async () => {
               const rules = [...h.policy().rules]
-              if (action === 'service-add') {
+              if (action === 'method-add') {
+                const rule = xrpcRule(form.get('nsid') ?? '', form.get('effect') ?? 'allow')
+                const same = rules.findIndex((r) => isXrpcRule(r) && r.xrpc === rule.xrpc)
+                if (same >= 0) rules.splice(same, 1)
+                rules.unshift(rule)
+                if (rules.length > L.policyRules) throw new Error(`at most ${L.policyRules} rules`)
+                message = `Saved. ${name} calls ${rule.xrpc}${rule.effect === 'approve' ? ', asking you first' : ' without asking'}.`
+              } else if (action === 'method-remove') {
+                const i = rules.findIndex((r) => isXrpcRule(r) && sameRule(r, form.get('rule')))
+                if (i < 0) throw new Error('that rule is already gone')
+                const [gone] = rules.splice(i, 1)
+                message = `Removed: calling ${gone.xrpc} will ask you first again.`
+              } else if (action === 'service-add') {
                 const rule = serviceRule(form.get('service') ?? '', form.get('effect') ?? 'allow')
                 const same = rules.findIndex((r) => isServiceRule(r) && r.service === rule.service)
                 if (same >= 0) rules.splice(same, 1)
@@ -8349,6 +8392,7 @@ export function createService(opts: ServeOptions) {
         defaultPolicy: JSON.stringify(DEFAULT_POLICY, null, 2),
         writeRules: h.policy().rules.filter(isWriteRule),
         serviceRules: h.policy().rules.filter(isServiceRule),
+        methodRules: h.policy().rules.filter(isXrpcRule),
         fetchDomains: h.fetchDomains(),
         taskThreads: h.taskThreads().length,
         archivedThreads: h.threadList({ archived: true }).filter((t) => t.archived).map((t) => ({ rkey: t.rkey, name: t.name, updatedAt: t.updatedAt, archivedAt: t.archivedAt ?? t.updatedAt })),

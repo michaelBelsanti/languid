@@ -18,6 +18,7 @@ import { errorHead } from './tool-failures.ts'
 import { ABOUT_FOLLOW, ABOUT_GOALS, ABOUT_LIMITS, ABOUT_PACE, ABOUT_TECH, aboutAnswers, ownerProfileMemory, ownerProfileSummary, type AboutGoal, type AboutPace, type AboutTech, type OwnerProfile } from './records.ts'
 import { CHANGE_CARD_CSS, CHANGE_CARD_TOOLS, changeCardHtml } from './change-card.ts'
 import { MACHINE_CARD_CSS, machineCardHtml, machineLineHtml, type MachineCardContext, type MachineLine } from './machine-card.ts'
+import { XRPC_CALL, xrpcCallView, xrpcCallWhere, type XrpcCallView } from './xrpc-view.ts'
 
 export interface Page {
   status: number
@@ -903,6 +904,7 @@ const STYLE = [
     'border:1px solid rgb(var(--amber-rgb)/.35);box-shadow:inset 0 1px 0 var(--hi),0 0 40px rgb(var(--amber-rgb)/.08);transition:border-color .6s ease}',
   '.approval .q{margin:0;font-weight:550}',
   '.approval .sub{margin:.1rem 0 0;font-size:var(--t-sm);color:var(--muted)}',
+  '.approval .said{margin:.6rem 0 0;padding-left:.75rem;border-left:1px solid var(--line);white-space:pre-wrap;overflow-wrap:anywhere}',
   '.approval pre{margin:.75rem 0 0;padding:.6rem .8rem;border-radius:var(--r-block);background:var(--code);font-size:var(--t-xs);white-space:pre-wrap;overflow-wrap:anywhere}',
   '.approval .buttons{display:flex;gap:.5rem;margin-top:.85rem}',
   // A diff of what a call changes in a file: the file and counts, then lines on green or red.
@@ -3680,6 +3682,8 @@ export function callDetail(tool: string, args: string): string {
   if (tool === 'send_message' && typeof a.text === 'string') return a.text
   if (tool === 'feedback' && typeof a.text === 'string') return a.text
   if (tool === 'xrpc' && typeof a.code === 'string') return a.code
+  const x = tool === XRPC_CALL ? xrpcCallView(args) : undefined
+  if (x) return `${x.nsid} · ${xrpcCallWhere(x)}${x.lines ? `\n${x.lines}` : ''}`
   if (tool === 'feedback_share') return 'Lets the Languid maintainer read this agent\'s error reports and feedback. Memory and messages stay private. Stop sharing any time in the agent\'s settings.'
   const { call_intention: _i, ...rest } = a
   // A Machine question's card fields are for the chat's card; elsewhere it reads as words.
@@ -3925,7 +3929,8 @@ function repeatHtml(run: ChatCall[]): string {
 /** The question about one call: the agent's intention in its own words, where it runs, and the exact command. chat.js renders the same markup. */
 /** "Always allow": this call, and from now on the rule it offers (a bash command, tool on a computer, or ATProto service). */
 const serviceDisplay = (s: string) => (s === 'pds' ? 'your agent’s own account' : s.startsWith('did:web:') ? s.slice('did:web:'.length) : s)
-const alwaysButton = (agent: string, tool: string, computer: string | undefined, always: { command?: string; service?: string; domain?: string; mcp?: boolean }) => {
+const alwaysButton = (agent: string, tool: string, computer: string | undefined, always: { command?: string; service?: string; xrpc?: string; domain?: string; mcp?: boolean }) => {
+  if (always.xrpc) return `<button type="button" data-approve="always" title="${esc(`Allow, and from now on let ${agent} call ${always.xrpc} without asking`)}">Always allow <code>${esc(always.xrpc)}</code></button>`
   if (always.mcp) return `<button type="button" data-approve="always" title="${esc(`Allow, and from now on let ${agent} run ${tool} without asking`)}">Always allow</button>`
   if (always.service) {
     const label = serviceDisplay(always.service)
@@ -3936,6 +3941,17 @@ const alwaysButton = (agent: string, tool: string, computer: string | undefined,
   return `<button type="button" data-approve="always" title="${esc(`Allow, and from now on let ${agent} run ${command ? `“${command}”` : tool} on ${computer} without asking`)}">${command ? `Always allow <code>${esc(command)}</code>` : 'Always allow'}</button>`
 }
 
+/** An XRPC call's question: "cameron.stream would like to call app.bsky.feed.getActorLikes", where, the agent's reason, then its parameters. The Inbox shows the same. */
+export function xrpcQuestionHtml(who: string, x: XrpcCallView): string {
+  const said = x.intention && x.intention.length > INTENTION_SHOWN ? `${x.intention.slice(0, INTENTION_SHOWN - 1)}…` : x.intention
+  return (
+    `<p class="q">${esc(who)} would like to call <code>${esc(x.nsid)}</code></p>` +
+    `<p class="sub">${esc(xrpcCallWhere(x))}</p>` +
+    (said ? `<p class="said">${esc(said)}</p>` : '') +
+    (x.lines ? `<pre>${esc(x.lines)}</pre>` : '')
+  )
+}
+
 /** What an MCP call's card says under the question: the server, the tool, and who it acts as. */
 export const mcpSub = (m: { server: string; tool: string; where: string; local?: boolean }) =>
   m.local ? `${esc(m.tool)} · MCP server ${esc(m.where)}` : `${esc(m.server)} · ${esc(m.tool)} · acts as you on ${esc(m.where)}`
@@ -3944,7 +3960,7 @@ export const mcpSub = (m: { server: string; tool: string; where: string; local?:
 const allowAllButton = (tool: string) =>
   tool === 'feedback_share' || CHANGE_CARD_TOOLS.has(tool) ? '' : `<button type="button" data-approve="all" title="Allow this and every other call for the rest of this run, and set Permissions to Allow all">Allow all</button>`
 
-export function approvalHtml(run: string, agent: string, a: { id: string; tool: string; arguments: string; computer?: string; always?: { command?: string; service?: string; domain?: string; mcp?: boolean }; mcp?: { server: string; tool: string; where: string; local?: boolean } }, machine?: MachineCardContext, base?: string): string {
+export function approvalHtml(run: string, agent: string, a: { id: string; tool: string; arguments: string; computer?: string; always?: { command?: string; service?: string; xrpc?: string; domain?: string; mcp?: boolean }; mcp?: { server: string; tool: string; where: string; local?: boolean } }, machine?: MachineCardContext, base?: string): string {
   // An agent's Machine create or update is a Machine card (src/machine-card.ts).
   const card = machine && machineCardHtml(run, a, machine)
   if (card) return card
@@ -3952,13 +3968,17 @@ export function approvalHtml(run: string, agent: string, a: { id: string; tool: 
   const change = changeCardHtml(run, base ?? agentBase(agent), a)
   if (change) return change
   const intention = callIntention(a.arguments)
+  // An XRPC call: the method it calls, where, the agent's reason, and its parameters (xrpcQuestionHtml).
+  const xrpc = a.tool === XRPC_CALL ? xrpcCallView(a.arguments) : undefined
   return (
     `<div class="approval" data-id="${esc(a.id)}" data-run="${esc(run)}"><p class="need">${ICON_NEEDS_YOU}Needs you</p>` +
-    `<p class="q">${esc(agent)} would like to ${intention ? esc(clipUrls(lowerFirst(intention))) : `run ${esc(a.tool)}`}</p>` +
-    `<p class="sub">${a.mcp ? mcpSub(a.mcp) : `${esc(TOOL_LABEL[a.tool] ?? a.tool)}${a.computer ? ` on ${esc(a.computer)}` : ''}`}</p>` +
-    argsHtml(a.tool, a.arguments) +
+    (xrpc
+      ? xrpcQuestionHtml(agent, xrpc)
+      : `<p class="q">${esc(agent)} would like to ${intention ? esc(clipUrls(lowerFirst(intention))) : `run ${esc(a.tool)}`}</p>` +
+        `<p class="sub">${a.mcp ? mcpSub(a.mcp) : `${esc(TOOL_LABEL[a.tool] ?? a.tool)}${a.computer ? ` on ${esc(a.computer)}` : ''}`}</p>` +
+        argsHtml(a.tool, a.arguments)) +
     `<div class="buttons"><button type="button" class="yes" data-approve="yes">Allow</button>` +
-    (a.always && (a.computer || a.always.service || a.always.domain || a.always.mcp) ? alwaysButton(agent, a.tool, a.computer, a.always) : '') +
+    (a.always && (a.computer || a.always.service || a.always.xrpc || a.always.domain || a.always.mcp) ? alwaysButton(agent, a.tool, a.computer, a.always) : '') +
     allowAllButton(a.tool) +
     `<button type="button" data-approve="no">Deny</button></div></div>`
   )
@@ -5521,6 +5541,19 @@ export const CHAT_JS = String.raw`(() => {
     shown = shown.replace(/\s+/g, ' ').trim()
     return shown.length > 120 ? shown.slice(0, 119) + '…' : shown
   }
+  // As xrpcCallView in xrpc-view.ts.
+  function xrpcView(args) {
+    const a = parse(args)
+    if (!a || typeof a !== 'object' || Array.isArray(a) || typeof a.nsid !== 'string' || !a.nsid) return undefined
+    const service = typeof a.service === 'string' && a.service && a.service !== 'pds' ? a.service.replace(/^did:web:/, '').replace(/#.*$/, '') : ''
+    const value = (v) => (Array.isArray(v) ? v.map(value).join(', ') : v && typeof v === 'object' ? JSON.stringify(v) : String(v))
+    const lines = []
+    if (a.params && typeof a.params === 'object' && !Array.isArray(a.params)) {
+      for (const [k, v] of Object.entries(a.params)) if (v !== undefined && v !== null) lines.push(k + ': ' + value(v))
+    }
+    if (a.body !== undefined) lines.push('body: ' + (typeof a.body === 'string' ? a.body : JSON.stringify(a.body, null, 2)))
+    return { nsid: a.nsid, host: service, write: a.method === 'POST' || a.body !== undefined, signedOut: a.auth === 'none', lines: lines.join('\n') }
+  }
   function detail(tool, args) {
     const a = parse(args)
     if (!a) return args
@@ -5722,9 +5755,20 @@ export const CHAT_JS = String.raw`(() => {
     need.insertAdjacentHTML('afterbegin', ${JSON.stringify(ICON_NEEDS_YOU)})
     box.appendChild(need)
     const said = intention(e.arguments)
-    box.appendChild(el('p', 'q', askName + ' would like to ' + (said ? clipUrls(lowerFirst(said)) : 'run ' + e.tool)))
-    box.appendChild(el('p', 'sub', e.mcp ? (e.mcp.local ? e.mcp.tool + ' · MCP server ' + e.mcp.where : e.mcp.server + ' · ' + e.mcp.tool + ' · acts as you on ' + e.mcp.where) : (TOOL_LABEL[e.tool] || e.tool) + (e.computer ? ' on ' + e.computer : '')))
-    box.appendChild(argsNode(e))
+    const x = e.tool === ${JSON.stringify(XRPC_CALL)} ? xrpcView(e.arguments) : undefined
+    if (x) {
+      // As xrpcQuestionHtml in web.ts.
+      const q = el('p', 'q', askName + ' would like to call ')
+      q.appendChild(el('code', null, x.nsid))
+      box.appendChild(q)
+      box.appendChild(el('p', 'sub', [x.host || 'own account', ...(x.signedOut ? ['without signing in'] : []), ...(x.write ? ['makes a change'] : [])].join(' · ')))
+      if (said) box.appendChild(el('p', 'said', said))
+      if (x.lines) box.appendChild(el('pre', null, x.lines))
+    } else {
+      box.appendChild(el('p', 'q', askName + ' would like to ' + (said ? clipUrls(lowerFirst(said)) : 'run ' + e.tool)))
+      box.appendChild(el('p', 'sub', e.mcp ? (e.mcp.local ? e.mcp.tool + ' · MCP server ' + e.mcp.where : e.mcp.server + ' · ' + e.mcp.tool + ' · acts as you on ' + e.mcp.where) : (TOOL_LABEL[e.tool] || e.tool) + (e.computer ? ' on ' + e.computer : '')))
+      box.appendChild(argsNode(e))
+    }
     const buttons = el('div', 'buttons')
     const yes = el('button', 'yes', 'Allow')
     yes.type = 'button'
@@ -5734,9 +5778,13 @@ export const CHAT_JS = String.raw`(() => {
     no.dataset.approve = 'no'
     buttons.append(yes)
     // As alwaysButton in web.ts.
-    if (e.always && (e.computer || e.always.service || e.always.domain || e.always.mcp)) {
+    if (e.always && (e.computer || e.always.service || e.always.xrpc || e.always.domain || e.always.mcp)) {
       const always = el('button', null, 'Always allow')
-      if (e.always.mcp) {
+      if (e.always.xrpc) {
+        always.textContent = 'Always allow '
+        always.appendChild(el('code', null, e.always.xrpc))
+        always.title = 'Allow, and from now on let ' + askName + ' call ' + e.always.xrpc + ' without asking'
+      } else if (e.always.mcp) {
         always.title = 'Allow, and from now on let ' + askName + ' run ' + e.tool + ' without asking'
       } else if (e.always.domain) {
         always.textContent = 'Always allow '

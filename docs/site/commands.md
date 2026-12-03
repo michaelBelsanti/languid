@@ -89,7 +89,8 @@ The same rules as [Settings → Computers](/agent/settings?tab=computers#rules).
 | `languid permissions tool <handle> <computer> bash\|edit\|write ask\|allow\|deny` | Make a tool ask first, run without asking, or never run |
 | `languid permissions command <handle> <computer> allow\|deny\|remove <command…>` | Allow or deny a bash command by its first words, or remove that rule |
 | `languid permissions reset <handle> <computer>` | Ask before every `bash`, `edit` and `write` there again |
-| `languid permissions service <handle> <service>` | Approve an outside service (such as `api.delve.town`) so your agent can use it signed in. Add `--ask` or `--remove` |
+| `languid permissions method <handle> <method>` | Approve a call on outside services, such as `app.bsky.feed.getTimeline`, or `'app.bsky.feed.*'` for all of its kind. Add `--ask` or `--remove` |
+| `languid permissions service <handle> <service>` | Approve every call to one service. Approvals by method replace these. Add `--ask` or `--remove` |
 | `languid permissions write <handle> <collection>` | Let scripts write one kind of data. Add `--rkey`, `--repo self\|network`, `--ask` or `--remove` |
 | `languid permissions policy <handle> [file\|-]` | Print the full script rules as JSON, or replace them from a file or stdin (`-`). `--default` puts back the default rules |
 

@@ -7,7 +7,8 @@ import { CHANGE_CARD_CSS, changeEvidenceHtml, isFixProposal } from './change-car
 import { dots, DOTS_CSS, emptyState } from './ui-kit.ts'
 import { inviteCards, type InviteCard } from './groups-page.ts'
 import { formFields, formHtml } from './mcp-elicit.ts'
-import { agentBase, argsHtml, callIntention, esc, ICON_NEEDS_YOU, lowerFirst, mcpSub, page, type Page } from './web.ts'
+import { agentBase, argsHtml, callIntention, esc, ICON_NEEDS_YOU, lowerFirst, mcpSub, page, xrpcQuestionHtml, type Page } from './web.ts'
+import { XRPC_CALL, xrpcCallView } from './xrpc-view.ts'
 
 /** One waiting call, as the Inbox shows it. */
 export interface PendingApproval {
@@ -24,7 +25,7 @@ export interface PendingApproval {
   arguments: string
   computer?: string
   /** The rule "Always allow" would save, when one fits (e.g. approving an ATProto service once). */
-  always?: { command?: string; service?: string; domain?: string; mcp?: boolean }
+  always?: { command?: string; service?: string; xrpc?: string; domain?: string; mcp?: boolean }
   /** An MCP tool's call: its server, tool, and where it acts. */
   mcp?: { server: string; tool: string; where: string; local?: boolean }
   /** A Machine's ask: the Machine (its record key and name) whose run waits on it, with no time limit. */
@@ -166,13 +167,16 @@ export function approvalsList(items: PendingApproval[], o: { action: string; now
         `<div class="buttons">${form(a, 'allow', 'Apply change', 'yes')}${form(a, 'deny', 'Decline', 'no')}</div></div></li>`
       )
     }
-    const always = a.always?.service ? form(a, 'always', `Always allow <code>${esc(serviceDisplay(a.always.service))}</code>`) : a.always?.domain ? form(a, 'always', `Always allow <code>${esc(a.always.domain)}</code>`) : a.always?.mcp ? form(a, 'always', 'Always allow') : ''
+    const xrpc = a.tool === XRPC_CALL ? xrpcCallView(a.arguments) : undefined
+    const always = a.always?.xrpc ? form(a, 'always', `Always allow <code>${esc(a.always.xrpc)}</code>`) : a.always?.service ? form(a, 'always', `Always allow <code>${esc(serviceDisplay(a.always.service))}</code>`) : a.always?.domain ? form(a, 'always', `Always allow <code>${esc(a.always.domain)}</code>`) : a.always?.mcp ? form(a, 'always', 'Always allow') : ''
     return (
       `<li><div class="approval"><p class="need">${ICON_NEEDS_YOU}Needs you${many}</p>` +
       whereLine(where, a.createdAt) +
-      `<p class="q">${esc(a.askName ?? a.agentName)} would like to ${intention ? esc(lowerFirst(intention)) : `run ${esc(a.tool)}`}</p>` +
-      `<p class="sub">${a.mcp ? mcpSub(a.mcp) : `${esc(a.tool)}${a.computer ? ` on ${esc(a.computer)}` : ''}`}</p>` +
-      argsHtml(a.tool, a.arguments) +
+      (xrpc
+        ? xrpcQuestionHtml(a.askName ?? a.agentName, xrpc)
+        : `<p class="q">${esc(a.askName ?? a.agentName)} would like to ${intention ? esc(lowerFirst(intention)) : `run ${esc(a.tool)}`}</p>` +
+          `<p class="sub">${a.mcp ? mcpSub(a.mcp) : `${esc(a.tool)}${a.computer ? ` on ${esc(a.computer)}` : ''}`}</p>` +
+          argsHtml(a.tool, a.arguments)) +
       `<div class="buttons">${form(a, 'allow', 'Allow', 'yes')}${always}${form(a, 'deny', 'Deny', 'no')}</div></div></li>`
     )
   }

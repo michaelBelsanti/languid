@@ -12,7 +12,7 @@ import { test } from 'node:test'
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from '@earendil-works/pi-ai'
 import { callAuthenticatedXrpc, parseServiceTarget, resolveService, serviceLabel } from '../src/atproto/service-proxy.ts'
 import { Session } from '../src/atproto/xrpc.ts'
-import { decide, DEFAULT_POLICY, isServiceRule, narrow, parsePolicy, serviceRule, visible, withBuiltins, XRPC_CALL_METHOD, type Policy } from '../src/policy.ts'
+import { decide, DEFAULT_POLICY, isServiceRule, isXrpcRule, narrow, parsePolicy, serviceRule, visible, withBuiltins, XRPC_CALL_METHOD, type Policy } from '../src/policy.ts'
 import { ServiceAuth } from '../src/service-auth.ts'
 import { skipWithoutStack } from './stack.ts'
 
@@ -136,6 +136,7 @@ test('resolveService and callAuthenticatedXrpc support PDS atproto-proxy, direct
   const privateDid = 'did:plc:bbbbbbbbbbbbbbbbbbbbbbbb'
   const selfDid = 'did:plc:cccccccccccccccccccccccc'
   const multiDid = 'did:plc:dddddddddddddddddddddddd'
+  const bskyLikeDid = 'did:plc:eeeeeeeeeeeeeeeeeeeeeeee'
 
   const received: { where: 'pds' | 'appview'; method: string; url: string; auth?: string; proxy?: string; body?: string }[] = []
   let expiredOnce = true
@@ -160,6 +161,14 @@ test('resolveService and callAuthenticatedXrpc support PDS atproto-proxy, direct
       [`/${serviceDid}`]: { id: serviceDid, service: [{ id: '#bsky_appview', type: 'BskyAppView', serviceEndpoint: appviewOrigin }] },
       [`/${privateDid}`]: { id: privateDid, service: [{ id: '#svc', type: 'Evil', serviceEndpoint: 'https://169.254.169.254' }] },
       [`/${selfDid}`]: { id: selfDid, service: [{ id: '#languid', type: 'LanguidService', serviceEndpoint: appviewOrigin }] },
+      // Like did:web:api.bsky.app: a notification service and an AppView.
+      [`/${bskyLikeDid}`]: {
+        id: bskyLikeDid,
+        service: [
+          { id: '#bsky_notif', type: 'BskyNotificationService', serviceEndpoint: appviewOrigin },
+          { id: '#bsky_appview', type: 'BskyAppView', serviceEndpoint: appviewOrigin },
+        ],
+      },
       [`/${multiDid}`]: {
         id: multiDid,
         service: [
@@ -337,6 +346,7 @@ test('resolveService and callAuthenticatedXrpc support PDS atproto-proxy, direct
   await assert.rejects(resolveService(parseServiceTarget(selfDid) as any, pdsOrigin, { trusted, selfOrigins: [appviewOrigin] }), /cannot proxy calls to Languid itself/)
   await assert.rejects(resolveService(parseServiceTarget(`${serviceDid}#wrong`) as any, pdsOrigin, { trusted }), /available: #bsky_appview/)
   await assert.rejects(resolveService(parseServiceTarget(multiDid) as any, pdsOrigin, { trusted }), /multiple services \(#one, #two\)/)
+  assert.equal((await resolveService(parseServiceTarget(bskyLikeDid) as any, pdsOrigin, { trusted })).fragment, '#bsky_appview')
 })
 
 test('agents authenticate to PDS-native endpoints and real service-auth end to end, with one-click service approval in chat, Pi stream, and settings', { skip: skipWithoutStack(up) }, async (t) => {
@@ -409,8 +419,8 @@ test('agents authenticate to PDS-native endpoints and real service-auth end to e
           call_intention: 'Check repo status and blobs on PDS',
           code: `
             const status = await tools.ai_languid_xrpc_call({ nsid: 'com.atproto.sync.getRepoStatus', params: { did: '${entry.agent.did}' } })
-            const blobs = await tools.ai_languid_xrpc_call({ nsid: 'com.atproto.sync.listBlobs', params: { did: '${entry.agent.did}' } })
-            return { did: status.did, active: status.active, blobs: blobs.cids.length }`,
+            const again = await tools.ai_languid_xrpc_call({ nsid: 'com.atproto.sync.getRepoStatus', params: { did: '${entry.agent.did}' } })
+            return { did: status.did, active: status.active, again: again.active }`,
         }),
       ],
       { stopReason: 'toolUse' },
@@ -428,10 +438,10 @@ test('agents authenticate to PDS-native endpoints and real service-auth end to e
   }
   assert.ok(approval, 'expected an approval request for unapproved service "pds"')
   assert.equal(approval.tool, XRPC_CALL_METHOD)
-  assert.deepEqual(approval.always, { service: 'pds' })
+  assert.deepEqual(approval.always, { xrpc: 'com.atproto.sync.getRepoStatus' })
 
   const ans: any = await client.answerApproval(approval.uri, true, { always: true })
-  assert.deepEqual(ans.rule, { tool: XRPC_CALL_METHOD, service: 'pds' })
+  assert.deepEqual(ans.rule, { tool: XRPC_CALL_METHOD, xrpc: 'com.atproto.sync.getRepoStatus' })
 
   // Wait for the run to finish: the second call in the same script should NOT ask!
   let status = await client.getRun(started.run)
@@ -442,8 +452,8 @@ test('agents authenticate to PDS-native endpoints and real service-auth end to e
   assert.equal(status.status, 'done')
   const toolResult = status.events.find((e: any) => e.type === 'tool_result') as any
   assert.equal(toolResult.isError, false, toolResult.output)
-  assert.deepEqual(JSON.parse(toolResult.output), { did: entry.agent.did, active: true, blobs: 0 })
-  assert.equal(status.events.filter((e: any) => e.type === 'approval').length, 1, 'only asked once for the service')
+  assert.deepEqual(JSON.parse(toolResult.output), { did: entry.agent.did, active: true, again: true })
+  assert.equal(status.events.filter((e: any) => e.type === 'approval').length, 1, 'only asked once for the method')
 
   // 3. Settings page renders Authenticated services and supports adding & removing a service rule.
   const loginStart = await fetch(`${url}/oauth/web/start`, {
@@ -471,7 +481,29 @@ test('agents authenticate to PDS-native endpoints and real service-auth end to e
 
   const perms = await client.getPermissions()
   assert.ok(perms.policy.rules.some((r) => isServiceRule(r) && r.service === 'did:web:api.delve.town' && r.effect === 'allow'))
-  assert.ok(perms.policy.rules.some((r) => isServiceRule(r) && r.service === 'pds' && r.effect === 'allow'))
+  assert.ok(perms.policy.rules.some((r) => isXrpcRule(r) && r.xrpc === 'com.atproto.sync.getRepoStatus' && r.effect === 'allow'))
+  // Legacy whole-service rules still show, marked, so they can be removed.
+  assert.ok(settingsHtml.includes('every method'))
+
+  // Add and remove a method rule (and a namespace) from settings.
+  const addMethod = await fetch(`${url}/agents/${entry.name}/settings`, {
+    method: 'POST',
+    redirect: 'manual',
+    headers: { cookie, origin: url, 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ action: 'method-add', nsid: 'app.bsky.feed.*', effect: 'allow' }),
+  })
+  assert.equal(addMethod.status, 303)
+  const nsRule = (await client.getPermissions()).policy.rules.find((r) => isXrpcRule(r) && r.xrpc === 'app.bsky.feed.*')
+  assert.ok(nsRule)
+  assert.match(await (await fetch(`${url}/agents/${entry.name}/settings?tab=permissions`, { headers: { cookie } })).text(), /<code>app\.bsky\.feed\.\*<\/code>/)
+  const removeMethod = await fetch(`${url}/agents/${entry.name}/settings`, {
+    method: 'POST',
+    redirect: 'manual',
+    headers: { cookie, origin: url, 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ action: 'method-remove', rule: JSON.stringify(nsRule) }),
+  })
+  assert.equal(removeMethod.status, 303)
+  assert.ok(!(await client.getPermissions()).policy.rules.some((r) => isXrpcRule(r) && r.xrpc === 'app.bsky.feed.*'))
 
   // Remove the Delvetown rule via settings.
   const delRule = perms.policy.rules.find((r) => isServiceRule(r) && r.service === 'did:web:api.delve.town')!
@@ -512,8 +544,8 @@ test('agents authenticate to PDS-native endpoints and real service-auth end to e
     return { approved: true, always: true }
   })
   assert.equal(streamed.isError, false, streamed.output)
-  assert.deepEqual(askedQuestion?.always, { service: 'pds' })
-  assert.ok((await client.getPermissions()).policy.rules.some((r) => isServiceRule(r) && r.service === 'pds' && r.effect === 'allow'))
+  assert.deepEqual(askedQuestion?.always, { xrpc: 'com.atproto.sync.getRepoStatus' })
+  assert.ok((await client.getPermissions()).policy.rules.some((r) => isXrpcRule(r) && r.xrpc === 'com.atproto.sync.getRepoStatus' && r.effect === 'allow'))
 
   // 5. A web page no search found and nobody sent: pi is offered Always allow for its site, and the owner's answer puts
   // the site on the agent's list (Settings → Permissions, Sites).

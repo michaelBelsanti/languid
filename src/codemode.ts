@@ -8,7 +8,7 @@ import { CodemodeSandbox, renderDeclarations, toCodemodeIdentifier, type Codemod
 import { serviceLabel } from './atproto/service-proxy.ts'
 import { METHODS, type Method } from './methods.ts'
 import { CALL_INTENTION_GUIDANCE, COLIBRI_TOOLS, TOOL_SPECS } from './tools.ts'
-import { decide, isServiceRule, visible, XRPC_CALL_METHOD, type Policy, type PolicyRequest } from './policy.ts'
+import { decide, isServiceRule, isXrpcRule, visible, XRPC_CALL_METHOD, type Policy, type PolicyRequest } from './policy.ts'
 import type { NestedCall } from './records.ts'
 import type { AgentStore, ScriptApproval } from './store.ts'
 
@@ -43,6 +43,8 @@ export function renderXrpcContext(policy: Policy, collections: Record<string, st
   if (methods.some((m) => m.nsid === XRPC_CALL_METHOD)) {
     const approved = policy.rules.filter((r) => isServiceRule(r) && r.effect === 'allow').map((r) => `${serviceLabel(r.service!)} (${r.service})`)
     if (approved.length) lines.push(`Approved services for ${XRPC_CALL_METHOD} (no approval needed): ${[...new Set(approved)].join(', ')}`)
+    const nsids = policy.rules.filter((r) => isXrpcRule(r) && r.effect === 'allow').map((r) => r.xrpc!)
+    if (nsids.length) lines.push(`Approved methods for ${XRPC_CALL_METHOD} on any service (no approval needed): ${[...new Set(nsids)].join(', ')}`)
   }
   lines.push('</xrpc>')
   return lines.join('\n')

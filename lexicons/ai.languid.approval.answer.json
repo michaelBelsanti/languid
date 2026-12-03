@@ -61,6 +61,12 @@
                 },
                 "service": {
                   "type": "string"
+                },
+                "xrpc": {
+                  "type": "string"
+                },
+                "domain": {
+                  "type": "string"
                 }
               }
             }

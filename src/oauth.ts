@@ -67,7 +67,14 @@ export const SELF_AGENT_SPACE_SCOPE = `space:${NSID.spaceAgent}?action=read_self
  */
 export const TELEMETRY_SPACE_SCOPE = `space:${NSID.spaceTelemetry}?skey=self&action=read_self&action=create&action=update&action=delete&manage=create&manage=update`
 
-export const SELF_AGENT_SCOPE = [OAUTH_SCOPE, SELF_AGENT_SPACE_SCOPE, TELEMETRY_SPACE_SCOPE, 'blob:*/*', 'repo:*'].join(' ')
+/**
+ * Calls to Bluesky's AppView as the account (ai.languid.xrpc.call proxies them through its PDS): any method, that one
+ * audience. Hosts check an `rpc:` permission for every proxied call; `rpc:*?aud=*` is refused, so the AppView is named.
+ * Sign-ins before 2026-12-03 lack it, and their agents' Bluesky calls fail with ScopeMissingError until the owner signs in again.
+ */
+export const BSKY_APPVIEW_SCOPE = 'rpc:*?aud=did:web:api.bsky.app%23bsky_appview'
+
+export const SELF_AGENT_SCOPE = [OAUTH_SCOPE, SELF_AGENT_SPACE_SCOPE, TELEMETRY_SPACE_SCOPE, 'blob:*/*', 'repo:*', BSKY_APPVIEW_SCOPE].join(' ')
 
 /** Everything any sign-in may ask for, for the client metadata: a host turns away a request for more than the client declares. */
 export const CLIENT_SCOPE = SELF_AGENT_SCOPE

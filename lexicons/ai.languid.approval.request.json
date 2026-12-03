@@ -91,7 +91,7 @@
     },
     "alwaysRule": {
       "type": "object",
-      "description": "The rule \"Always allow\" saves: a bash command by its leading words, an ATProto service DID (or \"pds\"), a web fetch's site, or (none) the whole tool on that computer.",
+      "description": "The rule \"Always allow\" saves: a bash command by its leading words, an XRPC method NSID, an ATProto service DID (or \"pds\", what XRPC calls offered before 2026-12-03), a web fetch's site, or (none) the whole tool on that computer.",
       "properties": {
         "command": {
           "type": "string",
@@ -100,6 +100,11 @@
         "service": {
           "type": "string",
           "maxLength": 300
+        },
+        "xrpc": {
+          "type": "string",
+          "maxLength": 317,
+          "description": "An XRPC call's method NSID: Always lets the agent call it on any service without asking."
         },
         "domain": {
           "type": "string",
