@@ -12,9 +12,19 @@ export type ScopeRequest =
   | { kind: 'oauth-scope'; scope: string }
   /** Join a Space as a member (src/space-access.ts): any agent, not only one on its owner's account. */
   | { kind: 'space'; space: string; access: 'read' | 'write'; invite?: string }
+  /** Add a remote MCP server to the agent's tools (server.ts addMcpServer): any agent. Its tools start at Never. */
+  | { kind: 'mcp-server'; url: string; name?: string }
 
 /** Whether every request joins a Space: such a change needs no new sign-in for the agent's account. */
 export const onlySpaces = (rs: readonly ScopeRequest[]) => rs.length > 0 && rs.every((r) => r.kind === 'space')
+
+/** Whether any request is OAuth access, which only an agent on its owner's account can ask for, and which takes a new sign-in. */
+export const needsSignIn = (rs: readonly ScopeRequest[]) => rs.some((r) => r.kind === 'oauth-scope')
+
+/** Which question a change asks: more OAuth access, joining Spaces, adding MCP servers, or a mix of the last two. */
+export type AskKind = 'oauth' | 'space' | 'mcp-server' | 'mixed'
+export const askKind = (rs: readonly ScopeRequest[]): AskKind =>
+  needsSignIn(rs) ? 'oauth' : rs.every((r) => r.kind === 'space') ? 'space' : rs.every((r) => r.kind === 'mcp-server') ? 'mcp-server' : 'mixed'
 
 /** A Space URI's key and type, as "club-notes (app.example.chat)", either URI form. */
 function spaceName(uri: string): string {
@@ -31,10 +41,11 @@ function describeSpace(r: { space: string; access: 'read' | 'write' }): string {
 }
 
 /** One request in words: describeScope for a scope, "Read and write in club-notes (app.example.chat)" for a Space. */
-export const describeRequest = (r: ScopeRequest) => (r.kind === 'space' ? describeSpace(r) : describeScope(r.scope))
+export const describeRequest = (r: ScopeRequest) =>
+  r.kind === 'space' ? describeSpace(r) : r.kind === 'mcp-server' ? `Add the MCP server ${r.name ? `${r.name} at ` : ''}${r.url}` : describeScope(r.scope)
 
 /** A request as it is: the scope, or the Space's URI. */
-export const requestText = (r: ScopeRequest) => (r.kind === 'space' ? r.space : r.scope)
+export const requestText = (r: ScopeRequest) => (r.kind === 'space' ? r.space : r.kind === 'mcp-server' ? r.url : r.scope)
 
 /** What a scope change asks for, why, and what it's about (a Space's URI, for one that leads to a Space). */
 export interface ScopeChange {
@@ -102,9 +113,10 @@ export function describeScope(scope: string): string {
 export function requestsOf(a: { requests?: unknown; scopes?: unknown } | undefined): ScopeRequest[] {
   const out: ScopeRequest[] = []
   if (Array.isArray(a?.requests)) {
-    for (const r of a.requests as { kind?: unknown; scope?: unknown; space?: unknown; access?: unknown; invite?: unknown }[]) {
+    for (const r of a.requests as { kind?: unknown; scope?: unknown; space?: unknown; access?: unknown; invite?: unknown; url?: unknown; name?: unknown }[]) {
       if (r?.kind === 'oauth-scope' && typeof r.scope === 'string') out.push({ kind: 'oauth-scope', scope: r.scope })
       else if (r?.kind === 'space' && typeof r.space === 'string') out.push({ kind: 'space', space: r.space, access: r.access === 'write' ? 'write' : 'read', ...(typeof r.invite === 'string' ? { invite: r.invite } : {}) })
+      else if (r?.kind === 'mcp-server' && typeof r.url === 'string') out.push({ kind: 'mcp-server', url: r.url, ...(typeof r.name === 'string' && r.name.trim() ? { name: r.name.trim() } : {}) })
     }
   }
   if (Array.isArray(a?.scopes)) for (const s of a.scopes) if (typeof s === 'string') out.push({ kind: 'oauth-scope', scope: s })
@@ -112,11 +124,15 @@ export function requestsOf(a: { requests?: unknown; scopes?: unknown } | undefin
 }
 
 /** The question's first two lines: who would like what, and what Allow leads to. */
-export const scopeQuestion = (who: string, spaces: boolean) =>
-  spaces ? { q: `${who} would like to join a Space`, sub: 'Allow, and the Space’s owner approves' } : { q: `${who} would like more access`, sub: 'Allow, then sign in again to grant it' }
+export function scopeQuestion(who: string, kind: AskKind): { q: string; sub: string } {
+  if (kind === 'space') return { q: `${who} would like to join a Space`, sub: 'Allow, and the Space’s owner approves' }
+  if (kind === 'mcp-server') return { q: `${who} would like to add an MCP server`, sub: 'Allow, then choose what its tools may do in Settings' }
+  if (kind === 'mixed') return { q: `${who} would like more access`, sub: 'Allow to grant it' }
+  return { q: `${who} would like more access`, sub: 'Allow, then sign in again to grant it' }
+}
 
 /** A scope change's question in words: each request summed up, the scopes themselves, and the reason. */
-export function scopeChangeView(argumentsJson: string): { lines: string[]; scopes: string[]; reason?: string; spaces: boolean } | undefined {
+export function scopeChangeView(argumentsJson: string): { lines: string[]; scopes: string[]; reason?: string; ask: AskKind } | undefined {
   let a: { requests?: unknown; scopes?: unknown; reason?: unknown } | undefined
   try {
     a = JSON.parse(argumentsJson)
@@ -126,5 +142,5 @@ export function scopeChangeView(argumentsJson: string): { lines: string[]; scope
   const requests = requestsOf(a)
   if (!requests.length) return undefined
   const reason = typeof a?.reason === 'string' ? visible(a.reason.replace(/\s+/g, ' ').trim()) : ''
-  return { lines: requests.map((r) => visible(describeRequest(r))), scopes: requests.map((r) => visible(requestText(r))), ...(reason ? { reason } : {}), spaces: onlySpaces(requests) }
+  return { lines: requests.map((r) => visible(describeRequest(r))), scopes: requests.map((r) => visible(requestText(r))), ...(reason ? { reason } : {}), ask: askKind(requests) }
 }

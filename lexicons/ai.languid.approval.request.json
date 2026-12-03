@@ -236,7 +236,7 @@
     },
     "scopeRequest": {
       "type": "object",
-      "description": "One thing asked for. kind \"oauth-scope\": an OAuth permission (https://atproto.com/specs/permission). kind \"space\": join a Space as a member (space, access).",
+      "description": "One thing asked for. kind \"oauth-scope\": an OAuth permission (https://atproto.com/specs/permission). kind \"space\": join a Space as a member (space, access). kind \"mcp-server\": add a remote MCP server to the agent's tools (url, name).",
       "required": [
         "kind"
       ],
@@ -245,7 +245,8 @@
           "type": "string",
           "knownValues": [
             "oauth-scope",
-            "space"
+            "space",
+            "mcp-server"
           ]
         },
         "scope": {
@@ -269,6 +270,16 @@
           "type": "string",
           "maxLength": 300,
           "description": "kind \"space\", Colibri only: the code of an invite the agent has."
+        },
+        "url": {
+          "type": "string",
+          "maxLength": 2000,
+          "description": "kind \"mcp-server\": the server's https URL."
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "kind \"mcp-server\": a short name the agent gave it."
         }
       }
     }

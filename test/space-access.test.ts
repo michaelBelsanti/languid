@@ -60,7 +60,7 @@ test('joining a Space is one kind of scope change, with its own question', async
   assert.equal(describeRequest({ kind: 'space', space, access: 'read' }), 'Read club (app.example.chat)')
   assert.deepEqual(requestsOf({ requests: [{ kind: 'space', space }] }), [{ kind: 'space', space, access: 'read' }])
   const v = scopeChangeView(JSON.stringify(change))
-  assert.deepEqual(v, { lines: ['Read and write in club (app.example.chat)'], scopes: [space], reason: 'Keep notes.', spaces: true })
+  assert.deepEqual(v, { lines: ['Read and write in club (app.example.chat)'], scopes: [space], reason: 'Keep notes.', ask: 'space' })
 })
 
 test('Colibri and group Spaces join through their own hosts, and say so', async () => {

@@ -23,6 +23,14 @@ Example servers:
 - One sign-in covers all your agents. **Sign out** ends it for all of them.
 - If Languid can't sign in on its own, open **Use a client ID or an API key** and paste a client ID from the server's developer settings, or an API key. Keys go in an `Authorization: Bearer` header unless you name another.
 
+### Your agent can ask for a server
+
+Your agent can ask you to add a server, such as `https://api.alphaxiv.org/mcp/v1`. The question shows the server's address and your agent's reason, in the chat and your [Inbox](/inbox).
+
+- **Allow** adds the server with every tool at **Never**.
+- Then sign in to it if asked, and pick each tool's mode in [Settings → Tools](/settings/tools).
+- Your agent never sees your sign-in or API key.
+
 ## Choose whether each tool asks first
 
 | Mode | What happens |

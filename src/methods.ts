@@ -15,7 +15,7 @@ import type { SpaceRecord } from './atproto/space.ts'
 import { tid } from './atproto/tid.ts'
 import { COLIBRI, colibriAppView } from './colibri.ts'
 import { NSID, type Machine } from './records.ts'
-import { describeRequest, onlySpaces, REQUEST_SCOPES, type ScopeChange } from './scope-change.ts'
+import { askKind, describeRequest, needsSignIn, REQUEST_SCOPES, type ScopeChange } from './scope-change.ts'
 import { accessWords, spaceWords, type SpaceAccessOutcome } from './space-access.ts'
 // Used only inside calls: machines.ts imports this file, so nothing of it is read at load.
 import { AGENT_OWN, machineCardFields, machineQuestion } from './machines.ts'
@@ -1406,19 +1406,20 @@ const notificationsMethod: Method = {
 
 // ---- more access on the owner's account (src/scope-change.ts) --------------------------------------
 
-/** OAuth access is only for an agent on its owner's account; joining a Space is for any agent. */
+/** OAuth access is only for an agent on its owner's account; joining a Space or adding an MCP server is for any agent. */
 function selfForScopes(change: ScopeChange, store: AgentStore) {
-  if (store.entry.self || onlySpaces(change.requests)) return
-  throw new Error(`${store.entry.agent.handle} signs in with its own password and has every OAuth permission; ask only for "space" requests`)
+  if (store.entry.self || !needsSignIn(change.requests)) return
+  throw new Error(`${store.entry.agent.handle} signs in with its own password and has every OAuth permission; ask only for "space" or "mcp-server" requests`)
 }
 
 const requestScopesMethod: Method = {
   nsid: REQUEST_SCOPES,
   kind: 'procedure',
   description:
-    "Ask your owner for more access: to join a Space, or more OAuth access on the account you run as. " +
+    "Ask your owner for more access: to join a Space, to add a remote MCP server to your tools, or more OAuth access on the account you run as. " +
     'A Space: { kind: "space", space: "at:space/<owner DID>/<type>/<key>", access: "read" | "write" }. If it is your owner\'s, their yes adds you; otherwise send the Space\'s owner the link in `spaces[].link`. A Colibri channel\'s URI: you ask Colibri to join (add invite if you have one); moderators approve in Colibri or at the link. An org.atgrp.* Space: the group\'s admins decide in its app. Answers come to this thread as messages. ' +
     'OAuth access (only on your owner\'s own account): { kind: "oauth-scope", scope }, as a ScopeMissingError names it, e.g. "rpc:*?aud=did:web:api.bsky.chat#bsky_chat". Your owner signs in again to grant it; this thread gets a message when they have: then try again. ' +
+    'An MCP server: { kind: "mcp-server", url: "https://...", name? }. Your owner\'s yes adds it with every tool off; they sign in to it if it needs that, and choose what each tool may do in Settings → Tools. ' +
     'reason: a sentence for your owner (and the Space\'s owner).',
   input: obj(
     {
@@ -1426,11 +1427,13 @@ const requestScopesMethod: Method = {
         type: 'array',
         items: obj(
           {
-            kind: { type: 'string', enum: ['space', 'oauth-scope'] },
+            kind: { type: 'string', enum: ['space', 'mcp-server', 'oauth-scope'] },
             space: str('kind "space": the Space to join (at:space/... URI)'),
             access: { type: 'string', enum: ['read', 'write'], description: 'kind "space": read (default), or read and write' },
             invite: str('kind "space", Colibri only: an invite link or code, if you have one'),
             scope: str('kind "oauth-scope": an OAuth permission'),
+            url: str('kind "mcp-server": the server\'s https:// URL'),
+            name: str('kind "mcp-server": a short name for it, if you like'),
           },
           ['kind'],
         ),
@@ -1446,6 +1449,7 @@ const requestScopesMethod: Method = {
       link: str('OAuth access: where your owner signs in again to grant it, if they need it again'),
       note: str('What happens next'),
       spaces: { type: 'array', items: obj({ space: str('The Space'), status: str('added, already, or pending'), link: str("pending: the page for the Space's owner") }, ['space', 'status']), description: 'Each Space asked for' },
+      mcpServers: { type: 'array', items: obj({ url: str('The server'), slug: str('Its name in your tools (<slug>__<tool>)') }, ['url', 'slug']), description: 'Each MCP server added' },
     },
     ['note'],
   ),
@@ -1457,9 +1461,16 @@ const requestScopesMethod: Method = {
     selfForScopes(change, store)
     // `summary`: each request in words, for the chat's card (chat.js reads it as is).
     const spaces = change.requests.flatMap((r) => (r.kind === 'space' ? [r] : []))
-    const intention = onlySpaces(change.requests)
-      ? `ask to ${spaces.length === 1 ? `${accessWords(spaces[0].access)} in the Space ${spaceWords(spaces[0].space)}` : `join ${spaces.length} Spaces`}`
-      : `ask for more access on ${store.entry.agent.handle}`
+    const servers = change.requests.flatMap((r) => (r.kind === 'mcp-server' ? [r] : []))
+    const kind = askKind(change.requests)
+    const intention =
+      kind === 'space'
+        ? `ask to ${spaces.length === 1 ? `${accessWords(spaces[0].access)} in the Space ${spaceWords(spaces[0].space)}` : `join ${spaces.length} Spaces`}`
+        : kind === 'mcp-server'
+          ? `ask to add ${servers.length === 1 ? `the MCP server ${new URL(servers[0].url).host}` : `${servers.length} MCP servers`}`
+          : kind === 'mixed'
+            ? 'ask for more access'
+            : `ask for more access on ${store.entry.agent.handle}`
     return { intention, args: { ...change, summary: change.requests.map(describeRequest) } }
   },
   async run(args, ctx) {
@@ -1490,7 +1501,20 @@ const requestScopesMethod: Method = {
       spaces.push(out)
       notes.push(out.link ? `${out.note} Link: ${out.link}` : out.note)
     }
-    return { ...(link ? { link } : {}), note: notes.join(' '), ...(spaces.length ? { spaces: spaces.map((o) => ({ space: o.space, access: o.access, status: o.status, ...(o.link ? { link: o.link } : {}) })) } : {}) }
+    const mcpServers: { url: string; slug: string }[] = []
+    for (const r of change.requests) {
+      if (r.kind !== 'mcp-server') continue
+      if (!host.addMcp) throw new Error('adding an MCP server works only on the Languid service')
+      const out = await host.addMcp(ctx.store.entry.name, r.url, r.name)
+      mcpServers.push({ url: r.url, slug: out.slug })
+      notes.push(out.note)
+    }
+    return {
+      ...(link ? { link } : {}),
+      note: notes.join(' '),
+      ...(spaces.length ? { spaces: spaces.map((o) => ({ space: o.space, access: o.access, status: o.status, ...(o.link ? { link: o.link } : {}) })) } : {}),
+      ...(mcpServers.length ? { mcpServers } : {}),
+    }
   },
 }
 

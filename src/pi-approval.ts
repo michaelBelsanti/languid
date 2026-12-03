@@ -28,7 +28,7 @@ export function formatStreamToolApprovalPrompt(opts: {
   const who = opts.agent || 'this agent'
   // More access: each request in words, the reason, then the scopes.
   const sc = opts.tool === REQUEST_SCOPES ? scopeChangeView(opts.args) : undefined
-  if (sc) return `${scopeQuestion(who, sc.spaces).q}\n${scopeQuestion(who, sc.spaces).sub}${sc.reason ? `\n“${sc.reason}”` : ''}\n\n${sc.lines.map((l) => `- ${l}`).join('\n')}\n\n${sc.scopes.join('\n')}`
+  if (sc) return `${scopeQuestion(who, sc.ask).q}\n${scopeQuestion(who, sc.ask).sub}${sc.reason ? `\n“${sc.reason}”` : ''}\n\n${sc.lines.map((l) => `- ${l}`).join('\n')}\n\n${sc.scopes.join('\n')}`
   // An XRPC call reads as the method, where it goes, the agent's reason, and its parameters.
   const x = opts.tool === XRPC_CALL ? xrpcCallView(opts.args) : undefined
   if (x) return `${who} would like to call ${x.nsid}\n${xrpcCallWhere(x)}${x.intention ? `\n“${x.intention}”` : ''}${x.lines ? `\n\n${x.lines}` : ''}`

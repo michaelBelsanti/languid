@@ -1394,7 +1394,16 @@ export function createService(opts: ServeOptions) {
         }
         st.notifyHost = { send: (agent, title, text) => notifyOwner(agent, title, text) }
         st.scopeHost = {
-          check: (input) => checkScopeChange(input, (nsid) => lexiconPublished(nsid, reads.view().pds)),
+          check: async (input) => {
+            const change = await checkScopeChange(input, (nsid) => lexiconPublished(nsid, reads.view().pds))
+            for (const r of change.requests) if (r.kind === 'mcp-server') checkNewMcpServer(st, r.url)
+            return change
+          },
+          addMcp: async (_agent, url, name) => {
+            const r = await addMcpServer(st, entry.owner ?? reads.installOwner(), url, name)
+            if (!r.slug || !r.note) throw new Error(r.text)
+            return { slug: r.slug, note: r.note }
+          },
           // Access the account holds already: nothing to sign in for, so the agent tries again now.
           allow: async (agent, change, o) => ((await scopesToSignIn(st, change)).length ? allowScopeChange(agent, change, o) : { link: scopeSignInUrl(agent), held: true }),
         }
@@ -1802,6 +1811,7 @@ export function createService(opts: ServeOptions) {
    */
   async function raiseScopeChange(h: Harness, input: unknown, o: { thread?: string; call?: { uri: string; cid: string } } = {}): Promise<string> {
     const change = await checkScopeChange(input, (nsid) => lexiconPublished(nsid, reads.view().pds))
+    if (change.requests.some((r) => r.kind === 'mcp-server')) throw invalid('an MCP server is one the agent asks for')
     if (!h.entry.self && !onlySpaces(change.requests)) throw invalid(`${h.entry.agent.handle} signs in with its own password and has every OAuth permission`)
     const config = h.configRecord()
     const call = o.call ?? (config ? { uri: config.uri, cid: config.cid } : undefined)
@@ -8052,28 +8062,47 @@ export function createService(opts: ServeOptions) {
     return { servers: views, local, ...(m.tampered() ? { tampered: true } : {}) }
   }
 
+  /** A remote MCP server's URL, checked as the Tools tab's form checks it, and not one the agent has already, nor past the limit. Throws a sentence. */
+  function checkNewMcpServer(h: Harness, raw: string): URL {
+    const url = checkMcpUrl(raw, { selfOrigins: [serviceOrigin(), DEFAULT_SERVICE], trusted: opts.mcpTrusted })
+    const servers = (h.mcp as AgentMcp).servers()
+    if (servers.some((s) => s.url === url.toString())) throw new Error(`${url.host} is in ${h.entry.agent.handle}'s MCP servers already`)
+    if (servers.length >= MAX_MCP_SERVERS) throw new Error(`at most ${MAX_MCP_SERVERS} MCP servers`)
+    return url
+  }
+
+  /**
+   * Add a remote MCP server to an agent, every tool at Never: the Tools tab's form, and an agent's request its owner
+   * allowed (ai.languid.auth.requestScopes, kind "mcp-server"). `text` is the Tools tab's notice; `note` the agent's.
+   */
+  async function addMcpServer(h: Harness, owner: string, raw: string, name?: string): Promise<{ text: string; error?: boolean; slug?: string; note?: string }> {
+    const m = h.mcp as AgentMcp
+    let url: URL
+    try {
+      url = checkNewMcpServer(h, raw)
+    } catch (e: any) {
+      return { text: `Not added: ${String(e?.message ?? e).replace(/\.$/, '')}.`, error: true }
+    }
+    const href = url.toString()
+    const servers = m.servers()
+    const slug = slugFor(name && slugFor(name) !== 'server' ? name : href, servers.map((s) => s.slug))
+    await m.save([...servers, { slug, url: href, tools: {} }])
+    const p = await mcpHost().probe(owner, href, AbortSignal.timeout(15_000))
+    log(`${h.entry.name}: added MCP server ${url.host} as ${slug} (${p.status})`)
+    const off = 'Every tool is off until your owner turns it on in Settings → Tools; they apply from the next message after that.'
+    if (p.status === 'ok') return { slug, text: `Added ${slug} with ${p.tools.length} tool${p.tools.length === 1 ? '' : 's'}. Choose what each may do, then save.`, note: `Added ${slug} (${p.tools.length} tool${p.tools.length === 1 ? '' : 's'}). ${off}` }
+    if (p.status === 'auth') return { slug, text: `Added ${slug}. Sign in to see its tools.`, note: `Added ${slug}. Your owner signs in to it in Settings → Tools before its tools show. ${off}` }
+    return { slug, text: `Added ${slug}, but the server didn't answer: ${p.message}`, error: true, note: `Added ${slug}, but it didn't answer: ${p.message}. ${off}` }
+  }
+
   /** One of the Tools tab's forms. Returns the notice to show, or a URL to send the browser to (a sign-in). */
   async function mcpAction(h: Harness, owner: string, action: string, form: URLSearchParams): Promise<{ text: string; error?: boolean } | { redirect: string }> {
     const m = h.mcp as AgentMcp
     const servers = m.servers()
     const find = () => servers.find((s) => s.slug === (form.get('slug') ?? ''))
     if (action === 'mcp-add') {
-      let url: URL
-      try {
-        url = checkMcpUrl(form.get('url') ?? '', { selfOrigins: [serviceOrigin(), DEFAULT_SERVICE], trusted: opts.mcpTrusted })
-      } catch (e: any) {
-        return { text: `Not added: ${e.message}.`, error: true }
-      }
-      const href = url.toString()
-      if (servers.some((s) => s.url === href)) return { text: 'That server is already here.', error: true }
-      if (servers.length >= MAX_MCP_SERVERS) return { text: `At most ${MAX_MCP_SERVERS} servers.`, error: true }
-      const slug = slugFor(href, servers.map((s) => s.slug))
-      await m.save([...servers, { slug, url: href, tools: {} }])
-      const p = await mcpHost().probe(owner, href, AbortSignal.timeout(15_000))
-      log(`${h.entry.name}: added MCP server ${url.host} as ${slug} (${p.status})`)
-      if (p.status === 'ok') return { text: `Added ${slug} with ${p.tools.length} tool${p.tools.length === 1 ? '' : 's'}. Choose what each may do, then save.` }
-      if (p.status === 'auth') return { text: `Added ${slug}. Sign in to see its tools.` }
-      return { text: `Added ${slug}, but the server didn't answer: ${p.message}`, error: true }
+      const r = await addMcpServer(h, owner, form.get('url') ?? '')
+      return { text: r.text, ...(r.error ? { error: true } : {}) }
     }
     if (action === 'mcp-local-add') {
       const computer = form.get('computer') ?? ''

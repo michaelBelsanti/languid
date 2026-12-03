@@ -4073,7 +4073,7 @@ const alwaysButton = (agent: string, tool: string, computer: string | undefined,
 export function scopeQuestionHtml(who: string, args: string): string | undefined {
   const v = scopeChangeView(args)
   if (!v) return undefined
-  const { q, sub } = scopeQuestion(who, v.spaces)
+  const { q, sub } = scopeQuestion(who, v.ask)
   return (
     `<p class="q">${esc(q)}</p>` +
     `<p class="sub">${esc(sub)}</p>` +
@@ -5912,14 +5912,18 @@ export const CHAT_JS = String.raw`(() => {
     const sc = e.tool === ${JSON.stringify(REQUEST_SCOPES)} ? parse(e.arguments) : undefined
     if (sc && Array.isArray(sc.summary)) {
       // As scopeQuestionHtml in web.ts: the service wrote each request's summary.
-      const spaces = Array.isArray(sc.requests) && sc.requests.length > 0 && sc.requests.every((r) => r && r.kind === 'space')
-      box.appendChild(el('p', 'q', askName + (spaces ? ' would like to join a Space' : ' would like more access')))
-      box.appendChild(el('p', 'sub', spaces ? 'Allow, and the Space’s owner approves' : 'Allow, then sign in again to grant it'))
+      const reqs = Array.isArray(sc.requests) ? sc.requests : []
+      const every = (k) => reqs.length > 0 && reqs.every((r) => r && r.kind === k)
+      const ask = reqs.some((r) => r && r.kind === 'oauth-scope') ? 'oauth' : every('space') ? 'space' : every('mcp-server') ? 'mcp-server' : 'mixed'
+      // scopeQuestion's lines for each kind, the agent's name left out.
+      const question = (${JSON.stringify(Object.fromEntries((['oauth', 'space', 'mcp-server', 'mixed'] as const).map((k) => [k, scopeQuestion('', k)])))})[ask]
+      box.appendChild(el('p', 'q', askName + question.q))
+      box.appendChild(el('p', 'sub', question.sub))
       if (typeof sc.reason === 'string' && sc.reason) box.appendChild(el('p', 'said', sc.reason))
       box.appendChild(el('pre', null, sc.summary.map(String).join('\n')))
       const raw = el('p', 'sub scopes')
       for (const r of Array.isArray(sc.requests) ? sc.requests : []) {
-        const text = r && typeof r.scope === 'string' ? r.scope.replace(/%23/g, '#') : r && typeof r.space === 'string' ? r.space : undefined
+        const text = r && typeof r.scope === 'string' ? r.scope.replace(/%23/g, '#') : r && typeof r.space === 'string' ? r.space : r && typeof r.url === 'string' ? r.url : undefined
         if (text) raw.append(...(raw.childNodes.length ? [document.createElement('br')] : []), el('code', null, text))
       }
       // Behind a fold: protocol details for anyone who wants them, never the question itself.

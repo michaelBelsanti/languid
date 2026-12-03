@@ -187,7 +187,7 @@ test('a scope change is checked so no sign-in is turned away, and reads in words
   assert.equal(describeScope('space:com.example.space?action=read'), 'Read com.example.space spaces')
 
   const args = JSON.stringify({ ...ok, reason: 'See what you liked' })
-  assert.deepEqual(scopeChangeView(args), { lines: ['Call app.bsky.feed.getActorLikes on Bluesky'], scopes: ['rpc:app.bsky.feed.getActorLikes?aud=did:web:api.bsky.app%23bsky_appview'], reason: 'See what you liked', spaces: false })
+  assert.deepEqual(scopeChangeView(args), { lines: ['Call app.bsky.feed.getActorLikes on Bluesky'], scopes: ['rpc:app.bsky.feed.getActorLikes?aud=did:web:api.bsky.app%23bsky_appview'], reason: 'See what you liked', ask: 'oauth' })
   const pi = formatStreamToolApprovalPrompt({ agent: 'cameron.stream', tool: 'ai.languid.auth.requestScopes', args })
   assert.match(pi, /^cameron\.stream would like more access\n/)
   assert.match(pi, /- Call app\.bsky\.feed\.getActorLikes on Bluesky/)

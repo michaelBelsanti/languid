@@ -10,6 +10,7 @@ import { requestsOf, type ScopeChange, type ScopeRequest } from './scope-change.
 import { parseSpaceUri, spaceRefOf } from './space-uri.ts'
 import { parseInvite } from './colibri.ts'
 import { extraScope, scopesOfExtra } from './scopes.ts'
+import { checkMcpUrl } from './mcp-net.ts'
 
 /** At most this many things in one request. */
 export const MAX_SCOPE_REQUESTS = 10
@@ -44,8 +45,10 @@ export async function checkScopeChange(input: unknown, published: (nsid: string)
   if (Array.isArray(a.requests)) {
     for (const r of a.requests) {
       const kind = (r as { kind?: unknown } | null)?.kind
-      if (kind !== 'oauth-scope' && kind !== 'space') throw new Error(`requests: kind ${JSON.stringify(kind)} isn't one Languid can ask for (only "oauth-scope" or "space")`)
-      const x = r as { space?: unknown; access?: unknown }
+      if (kind !== 'oauth-scope' && kind !== 'space' && kind !== 'mcp-server') throw new Error(`requests: kind ${JSON.stringify(kind)} isn't one Languid can ask for (only "oauth-scope", "space" or "mcp-server")`)
+      const x = r as { space?: unknown; access?: unknown; url?: unknown; name?: unknown }
+      if (kind === 'mcp-server' && typeof x.url !== 'string') throw new Error('an "mcp-server" request needs url: the server\'s https:// address')
+      if (kind === 'mcp-server' && x.name !== undefined && typeof x.name !== 'string') throw new Error('an "mcp-server" request\'s name is a string')
       if (kind === 'space' && !spaceRefOf(x.space)) throw new Error('a "space" request needs space: a Space URI, like at:space/did:plc:.../<type>/<key>')
       if (kind === 'space' && x.access !== undefined && x.access !== 'read' && x.access !== 'write') throw new Error('a "space" request\'s access is "read" or "write"')
     }
@@ -57,6 +60,13 @@ export async function checkScopeChange(input: unknown, published: (nsid: string)
   if (!reason) throw new Error('reason is required: a sentence for your owner (and a Space\'s owner) on why you need it')
   const requests: ScopeRequest[] = []
   for (const r of raw) {
+    if (r.kind === 'mcp-server') {
+      // Only https servers on the public internet; the host checks again, against the agent's servers, when it adds one.
+      const url = checkMcpUrl(r.url.slice(0, 2000)).toString()
+      const name = r.name?.replace(/\s+/g, ' ').trim().slice(0, 40)
+      if (!requests.some((x) => x.kind === 'mcp-server' && x.url === url)) requests.push({ kind: 'mcp-server', url, ...(name ? { name } : {}) })
+      continue
+    }
     if (r.kind === 'space') {
       // The Space itself, in the current form, whatever URI inside it was given.
       const space = spaceRefOf(r.space, 'new')!
