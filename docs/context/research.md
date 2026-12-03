@@ -56,3 +56,9 @@ Inkling-only data (eval trials of Inkling 2 Small, graded with the examiner's ch
 | Mini + LoRA v1 + rules | 60% | not run |
 
 Two prompt rules beat every trained arm on these style lessons, so they're the fix; training is for what a prompt can't do (many small lessons, a cheaper model). Tinker needs tml-renderers ≥ 0.5.0 for Inkling 2 Mini (older ones render its chat format wrong). Only ~5% of Blip's history is Inkling's own output; the rest is OpenAI/xAI and is not trained on (terms). The Qwen LoRA on Modal (`infra/modal/lora.py`) is written but has never run. **Not decided:** whether to train further, and on which base.
+
+## R&D tasks: RSI Bench and our own practice tasks (2026-12-03)
+
+[RSI Bench](https://github.com/scaleapi/rsi-benchmark) (MIT code; it asks that task data stay out of training corpora): 48 multi-hour AI R&D tasks on Harbor, most needing an H100 on Modal ($10 to $50 a task). It stays **held out**: never train on its data or our trajectories on it. Cameron asked (2026-12-03) for *adjacent* tasks we write ourselves to train on: `evals/rd-tasks/` (seeded generators in Harbor's layout, CPU-only, script-graded 0 = starter, 100 = reference). First family: online scheduling with setup times.
+
+Pilot (2026-12-03): each trial ran in a Docker container on cumulus joined to a new agent `rdpilot` (Inkling 2 Small) as a computer (`languid computer invite` + `install | sh` with `LANGUID_JOIN_CODE`), so hidden tests never touch the agent's computer. Two trials scored 102.8 (weighted tardiness) and 98.5 (weighted late jobs) on the hidden seeds, for $0.15 of Inkling in all; Inkling stopped after 3 to 5 minutes despite being told it had an hour. **Not decided:** more families, a Harbor agent for Languid (to run RSI Bench itself), and a training run on these trajectories.
