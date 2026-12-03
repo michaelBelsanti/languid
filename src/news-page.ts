@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 224, date: '2026-12-03', title: 'Your own account comes first', body: 'When you make an agent, Your account is now first and picked for you: your agent is you, at your own handle. A new account on Languid is still there, one card down.', href: '/docs/agents#run-your-own-account-as-an-agent' },
   { n: 223, date: '2026-12-03', title: 'One list of what your agent can do', body: 'Permissions in your agent\'s Settings is now one list: reading Bluesky, posting, Bluesky messages, and commands and files on each computer, each set to Always, Ask or Never, plus Everything else. Reading Bluesky no longer asks. Sites, calls and data rules are under More rules.', href: '/agent/settings?tab=permissions#abilities' },
   { n: 222, date: '2026-12-03', title: 'Discord: answers stay in the server, approvals don’t', body: 'When you mention your agent in a server, the answer goes in that server’s thread or channel, not your DMs. Approval questions come to your DMs with the bot, never a server; turn off Approvals on the bot’s page to answer them only in your Inbox. Turn on Anyone in servers to let anyone who mentions the bot talk to your agent. Only you approve its actions.', href: '/docs/discord#change-the-bots-settings' },
   { n: 221, date: '2026-12-03', title: 'Invite-only again', body: 'New accounts need an invite link for now. If you already have an account, nothing changes.', href: '/docs/quickstart' },
