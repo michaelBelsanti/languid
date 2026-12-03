@@ -310,7 +310,7 @@ Tune per agent with `compaction: { reserveTokens, keepRecentTokens }` in the con
 
 ### Scripts: the xrpc tool
 
-The agent looks things up by writing JavaScript, not by calling one tool per lookup. `xrpc` runs a script in pi's QuickJS sandbox (`@earendil-works/pi-codemode`; `src/codemode.ts`) whose only capability is calling XRPC methods: no fetch, timers, modules or filesystem. Calls inside a script can run in parallel, and only the script's output enters the context.
+The agent looks things up by writing JavaScript, not by calling one tool per lookup. `xrpc` runs a script in pi's QuickJS sandbox (`@earendil-works/pi-codemode`; `src/codemode.ts`) whose only capability is calling XRPC methods: no fetch, timers, modules, filesystem or Intl. Calls inside a script can run in parallel, and only the script's output enters the context.
 
 ```js
 const [msgs, notes] = await Promise.all([

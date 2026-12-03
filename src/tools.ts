@@ -315,10 +315,10 @@ export const TOOL_SPECS: Spec[] = [
     executor: 'harness',
     locks: false,
     description: [
-      'Run JavaScript that calls XRPC methods, e.g. `return await tools.com_atproto_repo_getRecord({ collection, rkey })`.',
+      'Run JavaScript that calls XRPC methods by the whole NSID with dots as underscores, e.g. `return await tools.com_atproto_repo_getRecord({ collection, rkey })`.',
       'The methods you may call are listed in <xrpc>; in the script, ALL_TOOLS is an array of them ({ name, description }), `await describeTool(name)` returns one\'s TypeScript declaration, and `await searchTools(query)` finds them by words. Your other tools (colibri, bash and the rest) aren\'t methods: call them directly.',
       'The code is the body of an async function: await calls (Promise.all runs several at once), and output with text(value) or by returning a value, which comes back as JSON.',
-      'There is no fetch, timers, modules or filesystem: only the methods. Output past 30000 characters is cut off.',
+      'There is no fetch, timers, modules, filesystem or Intl: only the methods. Output past 30000 characters is cut off.',
     ].join(' '),
     parameters: obj({ code: str('JavaScript: the body of an async function') }, ['code']),
   },
