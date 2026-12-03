@@ -73,7 +73,7 @@ export const TELEMETRY_SPACE_SCOPE = `space:${NSID.spaceTelemetry}?skey=self&act
 export const SELF_AGENT_SCOPE = [OAUTH_SCOPE, SELF_AGENT_SPACE_SCOPE, TELEMETRY_SPACE_SCOPE, 'blob:*/*', 'repo:*', BSKY_APPVIEW_SCOPE].join(' ')
 
 /** Everything any sign-in may ask for, for the client metadata: a host turns away a request for more than the client declares. */
-export const CLIENT_SCOPE = [SELF_AGENT_SCOPE, ...EXTRA_SCOPES.map((e) => e.scope).filter((x) => !SELF_AGENT_SCOPE.split(' ').includes(x)), SPACE_MEMBERS_SCOPE, COLIBRI_MOD_SCOPE].join(' ')
+export const CLIENT_SCOPE = [SELF_AGENT_SCOPE, ...EXTRA_SCOPES.flatMap((e) => [e.scope, ...(e.also ?? [])]).filter((x) => !SELF_AGENT_SCOPE.split(' ').includes(x)), SPACE_MEMBERS_SCOPE, COLIBRI_MOD_SCOPE].join(' ')
 
 /** Whether a grant covers the agent's own error reports space (sign-ins before 2026-12-02 don't: Languid's ops account keeps theirs). */
 export const grantsTelemetry = (scope: string) => scope.split(' ').some((s) => s === `space:${NSID.spaceTelemetry}` || s.startsWith(`space:${NSID.spaceTelemetry}?`))

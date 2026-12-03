@@ -1473,9 +1473,13 @@ const requestScopesMethod: Method = {
     if (oauth.length) {
       const thread = ctx.callId ? ctx.store.getCall?.(ctx.callId)?.value.thread : undefined
       const allowed = await host.allow(ctx.store.entry.name, { ...change, requests: oauth }, thread ? { thread } : {})
-      link = allowed.link
+      if (allowed.held) {
+        notes.push(`${ctx.store.entry.agent.handle}'s sign-in grants this already. Try again now; if it still fails, the error names a different permission.`)
+      } else {
+        link = allowed.link
       // No times here: the sign-in page waits for hosts on its own, and this thread gets a message once it's granted.
       notes.push(`Your owner allowed it and is signing in again as ${ctx.store.entry.agent.handle} to grant it. This thread gets a message when that's done: then try again. If they didn't get to the sign-in, give them this link.`)
+      }
     }
     const spaces: SpaceAccessOutcome[] = []
     for (const r of change.requests) {

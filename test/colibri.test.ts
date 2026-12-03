@@ -193,6 +193,6 @@ test('a sign-in that does not reach Colibri tells the agent exactly what to ask 
   const out = await runColibri('colibri_send', { did: 'did:plc:a', session: {} as never, pds: 'http://127.0.0.1:1' }, { action: 'join', invite: 'https://colibri.social/invite/did:plc:c/abcd1234' }, { call })
   assert.equal(out.isError, true)
   assert.match(out.text, /ai\.languid\.auth\.requestScopes/)
-  assert.match(out.text, /rpc:\*\?aud=did:web:api\.colibri\.social#colibri_appview/)
+  assert.match(out.text, /scope: "colibri"/)
   assert.doesNotMatch(out.text, /\d{4}-\d\d-\d\dT/)
 })

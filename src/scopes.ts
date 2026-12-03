@@ -19,14 +19,23 @@ export const BSKY_CHAT_SCOPE = 'rpc:*?aud=did:web:api.bsky.chat%23bsky_chat'
 export const COLIBRI_APPVIEW_SCOPE = 'rpc:*?aud=did:web:api.colibri.social%23colibri_appview'
 
 /**
+ * Posting in a Colibri channel where the account's repo is native (colibri.ts post): the message is written into the
+ * channel's Space, whose authority is the community, from the account's own PDS (com.atproto.space.createRecord). The
+ * AppView scope doesn't cover that (2026-12-03: Void joined, then its post failed with ScopeMissingError). It names its
+ * collection, so the authorization server doesn't need Colibri's space type declaration to show it.
+ */
+export const COLIBRI_SPACE_SCOPE = 'space:social.colibri.beta.channel.text?authority=*&collection=social.colibri.beta.message&action=create&action=update&action=delete'
+
+/**
  * Access an agent on its owner's account may ask for (ai.languid.auth.requestScopes), and Settings offers to grant with a
  * sign-in. Each is declared in the client metadata: a host turns away a whole sign-in asking for one it doesn't declare,
  * so agents pick from this list and never name a scope of their own.
  */
-export const EXTRA_SCOPES: readonly { id: string; scope: string; what: string; says: string; aud: string }[] = [
+/** `also`: scopes granted with it, as one (Colibri needs its AppView and posting into channels). */
+export const EXTRA_SCOPES: readonly { id: string; scope: string; also?: readonly string[]; what: string; says: string; aud: string }[] = [
   { id: 'bluesky', scope: BSKY_APPVIEW_SCOPE, what: 'Bluesky', says: 'Read feeds, profiles and notifications on Bluesky as you', aud: 'did:web:api.bsky.app#bsky_appview' },
   { id: 'bluesky-chat', scope: BSKY_CHAT_SCOPE, what: 'Bluesky chat', says: 'Read and send Bluesky direct messages', aud: 'did:web:api.bsky.chat#bsky_chat' },
-  { id: 'colibri', scope: COLIBRI_APPVIEW_SCOPE, what: 'Colibri', says: 'Join Colibri communities, and read and post there as you', aud: 'did:web:api.colibri.social#colibri_appview' },
+  { id: 'colibri', scope: COLIBRI_APPVIEW_SCOPE, also: [COLIBRI_SPACE_SCOPE], what: 'Colibri', says: 'Join Colibri communities, and read and post there as you', aud: 'did:web:api.colibri.social#colibri_appview' },
 ]
 
 /**
@@ -35,8 +44,10 @@ export const EXTRA_SCOPES: readonly { id: string; scope: string; what: string; s
  */
 export function extraScope(name: string): (typeof EXTRA_SCOPES)[number] | undefined {
   const raw = name.trim()
-  const byId = EXTRA_SCOPES.find((e) => e.id === raw || e.scope === raw)
+  const byId = EXTRA_SCOPES.find((e) => e.id === raw || e.scope === raw || e.also?.includes(raw))
   if (byId) return byId
+  // Writing into a Colibri channel's Space, however a ScopeMissingError words it.
+  if (/^space:social\.colibri\./.test(raw)) return EXTRA_SCOPES.find((e) => e.id === 'colibri')
   if (!raw.startsWith('rpc:') && !raw.startsWith('rpc?')) return undefined
   const q = raw.indexOf('?')
   // A ScopeMissingError writes the audience's # as is; a scope string encodes it as %23.
@@ -44,5 +55,11 @@ export function extraScope(name: string): (typeof EXTRA_SCOPES)[number] | undefi
   return aud ? EXTRA_SCOPES.find((e) => e.aud === aud) : undefined
 }
 
-/** Which EXTRA_SCOPES a granted scope covers (a host may write a grant back in its own normal form, so the audience is compared). */
-export const grantedExtras = (scope: string) => EXTRA_SCOPES.filter((e) => scope.split(' ').some((s) => s === e.scope || (s.startsWith('rpc:*?') && extraScope(s)?.id === e.id)))
+/** Every scope an EXTRA_SCOPES entry stands for. */
+export const scopesOfExtra = (e: (typeof EXTRA_SCOPES)[number]) => [e.scope, ...(e.also ?? [])]
+
+/** Which EXTRA_SCOPES a granted scope covers, all of each (a host may write a grant back in its own normal form, so the audience is compared). */
+export const grantedExtras = (scope: string) => {
+  const held = scope.split(' ')
+  return EXTRA_SCOPES.filter((e) => held.some((s) => s === e.scope || (s.startsWith('rpc:*?') && extraScope(s)?.id === e.id)) && (e.also ?? []).every((x) => held.includes(x)))
+}

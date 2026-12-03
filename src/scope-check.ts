@@ -9,7 +9,7 @@ import { guardedFetch, resolveRepo, xrpcUrl } from './atproto/identity.ts'
 import { requestsOf, type ScopeChange, type ScopeRequest } from './scope-change.ts'
 import { parseSpaceUri, spaceRefOf } from './space-uri.ts'
 import { parseInvite } from './colibri.ts'
-import { extraScope } from './scopes.ts'
+import { extraScope, scopesOfExtra } from './scopes.ts'
 
 /** At most this many things in one request. */
 export const MAX_SCOPE_REQUESTS = 10
@@ -76,6 +76,12 @@ export async function checkScopeChange(input: unknown, published: (nsid: string)
       } else requests.push({ kind: 'space', space, access: r.access, ...(invite ? { invite } : {}) })
       continue
     }
+    // A service Languid declares up front, by name ("colibri") or by any of its scopes: all of that service's scopes.
+    const named = extraScope(r.scope)
+    if (named) {
+      for (const x of scopesOfExtra(named)) if (!requests.some((y) => y.kind === 'oauth-scope' && y.scope === x)) requests.push({ kind: 'oauth-scope', scope: x })
+      continue
+    }
     // A ScopeMissingError writes the audience's # as is; a scope string encodes it.
     const scope = normalizeAtprotoOauthScopeValue(r.scope.trim().replace(/(\baud=[^&#\s]*)#/g, '$1%23'))
     if (!scope) throw new Error(`${JSON.stringify(r.scope)} isn't an OAuth scope (see https://atproto.com/specs/permission)`)
@@ -84,7 +90,7 @@ export async function checkScopeChange(input: unknown, published: (nsid: string)
     // for at once, rather than one method's, which waits on hosts' metadata cache and leaves the next method failing.
     const known = extraScope(scope)
     if (known) {
-      if (!requests.some((x) => x.kind === 'oauth-scope' && x.scope === known.scope)) requests.push({ kind: 'oauth-scope', scope: known.scope })
+      for (const x of scopesOfExtra(known)) if (!requests.some((y) => y.kind === 'oauth-scope' && y.scope === x)) requests.push({ kind: 'oauth-scope', scope: x })
       continue
     }
     if (scope.startsWith('transition:')) throw new Error(`${scope} grants far more than one task needs; ask for the rpc:, repo:, blob: or space: permission you need`)

@@ -351,7 +351,7 @@ export async function runColibri(tool: 'colibri' | 'colibri_send', agent: Colibr
       return {
         text:
           'Colibri: your account\'s sign-in doesn\'t let Languid use Colibri yet. Ask your owner: call ai.languid.auth.requestScopes with ' +
-          '{ requests: [{ kind: "oauth-scope", scope: "rpc:*?aud=did:web:api.colibri.social#colibri_appview" }], reason: "<why>" }. ' +
+          '{ requests: [{ kind: "oauth-scope", scope: "colibri" }], reason: "<why>" } (Colibri\'s whole access: joining, reading and posting). ' +
           'When they allow it they sign in again, and this thread gets a message once that is done: then try again.',
         isError: true,
       }

@@ -264,7 +264,7 @@ test('open sign-in, no Spaces, and running an account as its own agent', { skip:
 
   // Colibri (2026-12-03, Void: a join failed with ScopeMissingError, then its join-only scope waited on hosts): any Colibri
   // scope becomes the whole service's, declared up front, so Allow opens the sign-in at once; once it comes back, nothing waits.
-  const { COLIBRI_APPVIEW_SCOPE } = await import('../src/scopes.ts')
+  const { COLIBRI_APPVIEW_SCOPE, COLIBRI_SPACE_SCOPE } = await import('../src/scopes.ts')
   const colibri = await svc.raiseScopeChange(name, bob.did, { requests: [{ kind: 'oauth-scope', scope: 'rpc:social.colibri.beta.community.join?aud=did:web:api.colibri.social#colibri_appview' }], reason: 'Join The Ring.' })
   const allowColibri = await fetch(`${url}/inbox`, form({ request: colibri, agent: name, action: 'allow' }, cookie))
   assert.equal(new URL(allowColibri.headers.get('location')!, url).pathname, `/agents/${bob.handle}/access/sign-in`)
@@ -275,10 +275,19 @@ test('open sign-in, no Spaces, and running an account as its own agent', { skip:
   assert.doesNotMatch(inboxNow, /api\.colibri\.social/)
   const opened = await fetch(new URL(allowColibri.headers.get('location')!, url), { redirect: 'manual', headers: { cookie } })
   const signedColibri = await back(opened)
-  assert.ok(asked.get(signedColibri.st)?.scope.split(' ').includes(COLIBRI_APPVIEW_SCOPE))
+  // One sign-in for all of Colibri: its AppView, and posting into its channels' Spaces.
+  for (const x of [COLIBRI_APPVIEW_SCOPE, COLIBRI_SPACE_SCOPE]) assert.ok(asked.get(signedColibri.st)?.scope.split(' ').includes(x), x)
   cookie = sessionOf(signedColibri.res) ?? cookie
   assert.deepEqual(loadState().oauthScopes?.resume?.[bob.did] ?? [], [], 'nothing waits once the sign-in grants it')
   assert.doesNotMatch(await (await fetch(`${url}/inbox`, { headers: { cookie } })).text(), /is waiting for you to sign in/)
+  // Asked again for what it holds: no sign-in, and the sign-in page says so and lets waiting threads go ahead.
+  const askAgain = await svc.raiseScopeChange(name, bob.did, { requests: [{ kind: 'oauth-scope', scope: 'colibri' }], reason: 'Post in The Ring.' })
+  const allowAgain = await fetch(`${url}/inbox`, form({ request: askAgain, agent: name, action: 'allow' }, cookie))
+  assert.equal(allowAgain.status, 303)
+  assert.notEqual(new URL(allowAgain.headers.get('location')!, url).pathname, `/agents/${bob.handle}/access/sign-in`)
+  const nothing = await fetch(`${url}/agents/${bob.handle}/access/sign-in`, { redirect: 'manual', headers: { cookie } })
+  assert.equal(nothing.status, 200)
+  assert.match(await nothing.text(), /has this access already, and gets a message to try again/)
 
   // Signing out keeps the grant the agent works through.
   forgotten.length = 0
