@@ -178,6 +178,20 @@ test('a turn folds its work into one line; what comes after its last call is the
   assert.equal(html.match(/<details class="work/g)?.length, 2)
 })
 
+test('a live fold names the step running now, else the latest step; Working only before the first', () => {
+  const at = '2026-11-14T00:00:00Z'
+  const call = (id: string, intention: string, output?: string) => ({ id, tool: 'grep', arguments: JSON.stringify({ pattern: 'x', call_intention: intention }), computer: 'box', output })
+  const line = (calls: ReturnType<typeof call>[], running: ReturnType<typeof call>[] = []) =>
+    styled(chatPage({ ...view, thread: 't', items: [{ role: 'user', text: 'go', at }, { role: 'assistant', text: '', at, calls }], run: { id: 'r', since: 0, approvals: [], calls: running.map((c) => ({ ...c, activity: 'running' as const })) } }).body)
+      .match(/<details class="work live"><summary>.*?<span class="what">([^<]*)<\/span>/s)?.[1]
+  const a = call('a', 'Read the protocols', 'ok')
+  const b = call('b', 'Sample the archive', 'ok')
+  assert.equal(line([a, b]), 'Sample the archive', 'between steps, the latest step')
+  const c = call('c', 'List the blocks')
+  assert.equal(line([a, c, b], [c]), 'List the blocks', 'the running step wins over a later finished one')
+  assert.equal(styled(chatPage({ ...view, thread: 't', items: [{ role: 'user', text: 'go', at }], run: { id: 'r', since: 0, approvals: [] } }).body).match(/class="what">Working</), null, 'no fold before the first step')
+})
+
 test('a question about a call on a computer offers Always allow, and saved rules are listed under Permissions', () => {
   const html = styled(chatPage({
     ...view, computers: [{ name: 'box', online: true }], thread: 'thread-1',

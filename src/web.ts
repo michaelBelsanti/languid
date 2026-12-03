@@ -4034,7 +4034,8 @@ type WorkStep = { text: string } | { calls: ChatCall[] }
 const callWhat = (c: ChatCall) => callIntention(c.arguments) ?? callSummary(c.tool, c.arguments)
 
 /**
- * A turn's work, folded into one line: while it runs, what the agent is doing now; after, "Done" and how
+ * A turn's work, folded into one line: while it runs, the step running now, else the latest one (Working
+ * before the first); after, "Done" and how
  * many steps. Open, what it said on the way and every call hang off a hairline. chat.js keeps it current
  * (refreshWork). No clock: Languid never adds time pressure.
  */
@@ -4042,7 +4043,8 @@ function workHtml(steps: WorkStep[], working: string, live: boolean): string {
   const calls = steps.flatMap((s) => ('calls' in s ? s.calls : []))
   const fails = calls.filter((c) => c.isError).length
   const running = calls.findLast((c) => c.activity === 'running')
-  const what = live ? (running ? callWhat(running) : calls.some((c) => c.activity === 'awaiting') ? 'Waiting for you' : working) : 'Done'
+  const latest = calls.at(-1)
+  const what = live ? (running ? callWhat(running) : calls.some((c) => c.activity === 'awaiting') ? 'Waiting for you' : latest ? callWhat(latest) : working) : 'Done'
   const state = live ? 'live' : 'ok'
   const label = live ? 'running' : 'done'
   const trail = steps.map((s) => ('calls' in s ? repeatedFailures(s.calls).map(repeatHtml).join('') : `<div class="msg assistant note">${esc(s.text)}</div>`)).join('')
@@ -5650,7 +5652,7 @@ export const CHAT_JS = String.raw`(() => {
     w.append(s, el('div', 'trail'))
     return w
   }
-  // What the line says: while the run goes on, what the agent is doing now; after, Done and how many steps.
+  // What the line says: while the run goes on, the step running now or else the latest; after, Done and how many steps.
   function refreshWork(w) {
     if (!w) return
     const calls = [...w.querySelectorAll('details.tool')]
@@ -5658,7 +5660,9 @@ export const CHAT_JS = String.raw`(() => {
     const live = w.classList.contains('live')
     const now = calls.findLast((c) => c.classList.contains('live'))
     const what = w.querySelector(':scope>summary>.what')
-    what.textContent = !live ? 'Done' : now ? now.querySelector(':scope>summary>.what').textContent : calls.some((c) => c.classList.contains('awaiting')) ? 'Waiting for you' : workingText
+    // Between steps it keeps the latest step's line; only before the first step does it say Working.
+    const shown = now || calls[calls.length - 1]
+    what.textContent = !live ? 'Done' : now ? now.querySelector(':scope>summary>.what').textContent : calls.some((c) => c.classList.contains('awaiting')) ? 'Waiting for you' : shown ? shown.querySelector(':scope>summary>.what').textContent : workingText
     const count = w.querySelector(':scope>summary>.count')
     count.textContent = calls.length + (calls.length === 1 ? ' step' : ' steps')
     if (fails) count.append(' · ', el('span', 'fails', fails + ' failed'))

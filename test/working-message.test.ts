@@ -17,28 +17,31 @@ function fixture() {
   }
 }
 
-test('tool intent replaces Working and restores the default after success or failure', () => {
+test('tool intent replaces Working, stays on the latest step between steps, and clears when the run ends', () => {
   const f = fixture()
   f.start('a', 'Read the log')
   f.end('a')
   f.start('b', 'Run tests')
   f.end('b', true)
-  assert.deepEqual(f.messages, ['Read the log', undefined, 'Run tests', undefined])
+  assert.deepEqual(f.messages, ['Read the log', 'Run tests'])
+  f.emit('agent_end')
+  assert.deepEqual(f.messages, ['Read the log', 'Run tests', undefined])
 })
 
-test('parallel calls retain a running intent until all calls finish', () => {
+test('parallel calls show the newest running intent, then the latest step', () => {
   const f = fixture()
   f.start('a', 'Read files')
   f.start('b', 'Check tests')
   f.end('b')
+  assert.deepEqual(f.messages, ['Read files', 'Check tests', 'Read files'])
   f.end('a')
-  assert.deepEqual(f.messages, ['Read files', 'Check tests', 'Read files', undefined])
+  assert.equal(f.messages.at(-1), 'Check tests', 'with none running, the latest step started')
   f.start('c', 'Older call')
   f.start('d', 'Newer call')
   f.end('c')
   assert.equal(f.messages.at(-1), 'Newer call')
   f.end('d')
-  assert.equal(f.messages.at(-1), undefined)
+  assert.equal(f.messages.at(-1), 'Newer call')
 })
 
 for (const event of ['agent_end', 'session_start', 'session_shutdown']) {
@@ -47,6 +50,7 @@ for (const event of ['agent_end', 'session_start', 'session_shutdown']) {
     f.start('a', 'Run command')
     f.emit(event)
     f.end('a')
+    f.emit(event)
     assert.deepEqual(f.messages, ['Run command', undefined])
   })
 }

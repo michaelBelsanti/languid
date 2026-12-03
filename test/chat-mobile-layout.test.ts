@@ -157,7 +157,8 @@ test('mobile chat gives each run state one place and keeps local notices by the 
   const decision = { type: 'decision', id: second.id, approved: true }
 
   await page.goto('http://chat.test/agents/scout?thread=t')
-  await says('scout is working')
+  // Between steps the fold keeps the latest step's line, here the unfinished one from before.
+  await says((await page.locator('details.tool[data-id=old] > summary .what').textContent()) ?? '')
   assert.equal(await work.count(), 0, 'the fold says it; no second line')
   assert.equal(await notice.isVisible(), false, 'no duplicate line by the input')
   assert.equal(await stop.isVisible(), true)
@@ -194,13 +195,13 @@ test('mobile chat gives each run state one place and keeps local notices by the 
   assert.equal(await approval.count(), 0, 'an answered question goes')
   assert.match(await page.locator('details.tool[data-id=next] .tool-name').textContent() ?? '', /you allowed$/)
   events.push(result(next))
-  await says('scout is working')
+  await says('Check the links')
 
   offline = true
   await notice.getByText('Reconnecting').waitFor()
   offline = false
   await notice.waitFor({ state: 'hidden' })
-  assert.equal(await line.textContent(), 'scout is working')
+  assert.equal(await line.textContent(), 'Check the links')
 
   await input.fill('Check the appendix too')
   await page.getByRole('button', { name: 'Send', exact: true }).click()
