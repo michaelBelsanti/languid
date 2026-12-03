@@ -35,7 +35,7 @@ const CSS =
   '.sub-crumbs{margin:0;font-size:var(--t-xs);color:var(--muted)}.sub-crumbs a{color:inherit}.app-body>main h2.sub-title{margin:var(--s-1) 0 var(--s-3);font-size:var(--d-sm)}' +
   '.crumbs{font-size:.88rem;margin:1rem 0 0;overflow-wrap:anywhere}' +
   '.lede{font-size:1.05rem;color:var(--ink2);max-width:40rem;margin:0 0 .5rem}' +
-  '.notice{border-left:2px solid var(--fg);padding:.25rem .75rem;margin:1.5rem 0}.notice.error{border-color:var(--red)}' +
+  'p.notice{margin:1.5rem 0}' +
   '.find{display:flex;gap:.5rem;max-width:46rem;margin:1.5rem 0 0}.find input{flex:1;min-width:0}' +
   '.repos{display:grid;grid-template-columns:repeat(auto-fit,minmax(18rem,1fr));gap:0 2.5rem;max-width:62rem}' +
   '.repo h2{margin-bottom:.15rem}.repo .why{color:var(--muted);font-size:.88rem;margin:0 0 .5rem}' +

@@ -22,7 +22,7 @@ const CSS =
   '.crumbs{font-size:.88rem;margin:1rem 0 0}' +
   '.lede{font-size:1.05rem;color:var(--ink2);max-width:40rem;margin:0 0 .5rem}' +
   '.tally{font-size:.85rem;color:var(--muted);margin:0;font-variant-numeric:tabular-nums}' +
-  '.notice{border-left:2px solid var(--fg);padding:.25rem .75rem;margin:1.5rem 0}.notice.error{border-color:var(--red)}' +
+  'p.notice{margin:1.5rem 0}' +
   '.mem h2{margin-bottom:.25rem}' +
   '.mem .why{color:var(--muted);font-size:.9rem;margin:0 0 .75rem}' +
   '.blocks{margin:0;padding:0;list-style:none;max-width:46rem}' +

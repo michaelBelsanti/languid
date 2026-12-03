@@ -149,7 +149,7 @@ export const ADMIN_CSS =
   '.owners input[type=text]{flex:none;width:5rem;padding:.25rem .65rem}' +
   'button.small{padding:.25rem .8rem;font-size:.85rem;white-space:nowrap}' +
   '.muted{color:var(--muted)}.small{font-size:.8rem}.filters{margin:.25rem 0}.filters a,.filters b{margin-right:.5rem}.did{font-size:.75rem;white-space:nowrap}' +
-  '.notice{border-left:3px solid var(--green);padding:.25rem .75rem;margin:1rem 0}.notice.error{border-color:#dc2626}' +
+  'p.notice{margin:1rem 0}' +
   '.invite label{display:block;margin:.6rem 0 .25rem;font-size:.9rem}.invite input{max-width:12rem}' +
   '.invite label.check{display:flex;gap:.5rem;align-items:center;margin:.4rem 0 0}.invite label.check input{width:auto;margin:0}' +
   '.link{word-break:break-all;user-select:all}' +

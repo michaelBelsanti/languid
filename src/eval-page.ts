@@ -82,7 +82,7 @@ const CSS =
   '.card{border:2px solid var(--line);border-radius:12px;padding:.9rem 1rem;margin:1rem 0}' +
   '.card h2{margin:0 0 .4rem;font-size:1rem}' +
   '.muted{color:var(--muted)}' +
-  '.notice{border-left:3px solid var(--green);padding:.25rem .75rem;margin:1rem 0}.notice.error{border-color:#dc2626}' +
+  'p.notice{margin:1rem 0}' +
   '.crumbs{font-size:.88rem;margin:1rem 0 0}' +
   '.rows{list-style:none;padding:0;margin:.5rem 0}' +
   '.rows li{display:flex;flex-wrap:wrap;gap:.25rem .75rem;align-items:baseline;justify-content:space-between;padding:.55rem 0;border-bottom:1px solid var(--line);padding-left:0}' +

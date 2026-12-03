@@ -82,7 +82,8 @@ export const KIT_CSS =
   // The last step of a delete, after the question: the one red button.
   '.app-body>main button.k-danger-go,.app-body>main .danger button.k-danger-go{background:var(--red);border-color:var(--red);color:var(--bg)}.app-body>main button.k-danger-go:hover,.app-body>main .danger button.k-danger-go:hover{background:var(--red);color:var(--bg);opacity:.86}' +
   '.app-body>main button.k-quiet{border:0;padding:0;height:auto;background:none;color:var(--muted);text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:.2em}.app-body>main button.k-quiet:hover{background:none;color:var(--red)}' +
-  '.k-notice{max-width:46rem;margin:0 0 var(--s-5);padding:var(--s-2) var(--s-4);border-left:2px solid var(--fg);font-size:var(--t-sm)}.k-notice.error{border-color:var(--red);color:var(--red)}' +
+  // The notice's shape is shared with every page (src/web.ts); here only its place under the head.
+  'p.k-notice{margin:0 0 var(--s-5)}' +
   // Activity: time, then what happened.
   '.k-log{list-style:none;margin:0;padding:0;border-top:var(--hairline) solid var(--hair)}' +
   '.k-log>li{display:grid;grid-template-columns:8rem minmax(0,1fr);gap:var(--s-3);margin:0;padding:var(--s-2) var(--s-2);text-indent:0;border-bottom:var(--hairline) solid var(--hair);font-size:var(--t-sm)}.k-log>li::before{content:none}' +

@@ -133,6 +133,10 @@ const TOKENS_DARK =
  * Foot and shell, over the older rules: Comfortaa for titles and names, pill controls, no glass,
  * no colour for state (the shell glyphs carry it), and every transition fast.
  */
+// The notice glyphs: the icon set's check and X, as masks so they take the text colour.
+const NOTICE_CHECK = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7.5'/%3E%3C/svg%3E")`
+const NOTICE_CROSS = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 7l10 10M17 7 7 17'/%3E%3C/svg%3E")`
+
 const FOOT_AND_SHELL = [
   `h1,.empty h2,.thread-bar h1,article.docs h1,article.docs h2,.box-title,.mark b,.app-body>main h2,.thread-panel .agent-card b{font-family:${DISPLAY};font-weight:400}`,
   'h1{letter-spacing:0}',
@@ -148,7 +152,6 @@ const FOOT_AND_SHELL = [
   ':is(form.signin,form.signup)>button:hover,form.signup button:hover,.approval .buttons .yes:hover{background:var(--fg);color:var(--bg);opacity:.86}',
   'input{border:1px solid var(--muted);border-radius:999px;padding:.5rem 1rem;background:transparent}input:focus{outline:none;border-color:var(--fg)}',
   ':focus-visible{outline:1.5px solid var(--fg);outline-offset:3px}body.wide :focus-visible,body.docs :focus-visible{outline:1.5px solid var(--fg)}',
-  '.error{border-left:2px solid var(--red)}',
   'pre{border-radius:12px}',
   // The landing and sign-in boxes: a title over the form, no frame.
   '.box{border:0;padding:0;margin:2.5rem 0 1.5rem}.box-title{position:static;background:none;padding:0;margin:0 0 1rem;font-size:2.4rem;line-height:1.1}',
@@ -198,7 +201,6 @@ const FOOT_AND_SHELL = [
   'li *{text-indent:0}',
   '.app-body>main .card h2{margin:0 0 .4rem;font-size:1.35rem}',
   'body select{border:1px solid var(--muted);border-radius:999px;padding:.35rem 2.2rem .35rem .8rem}',
-  'body .notice{border-left:2px solid var(--fg)}',
   // What connecting a computer exposes (riskNotice): set apart, ahead of the commands that connect one.
   '.risk{border-left:2px solid var(--fg);padding:.1rem 0 .1rem 1rem;margin:1rem 0;max-width:40rem}.risk h3{margin:0 0 .35rem;font-size:1rem}.risk p{margin:0}',
   '.app-body>main .rows li{border-bottom-color:var(--hair)}',
@@ -574,8 +576,13 @@ const SYSTEM = [
   '.app-nav .switch .act svg{width:15px;height:15px;flex:none;color:var(--muted)}.app-nav .switch .acct[aria-current]{font-weight:500}',
   // A section after the wordmark, like /docs, is part of the lockup: same face and size, quieter.
   `.mark .path{font-family:${DISPLAY};font-size:var(--d-sm);font-weight:var(--w-regular);color:var(--faint);margin-left:.35rem}`,
-  // Notices: one shape.
-  '.app-body>main :is(.notice,.error){border-left:var(--stroke) solid var(--fg);padding:var(--s-1) var(--s-3);margin:var(--s-4) 0}.app-body>main .error{border-left-color:var(--red)}',
+  // Notices: one shape everywhere (Cameron, 2026-12-03, "kinda ugly" left border). A hairline chip that hugs its sentence,
+  // a check in front; an error gets a cross, red text and a red edge. A section.notice (a new key to copy) is the same box without the glyph.
+  ':is(p.notice,p.error,p.k-notice,section.notice){position:relative;box-sizing:border-box;width:fit-content;max-width:min(100%,46rem);margin:var(--s-4) 0;' +
+    'padding:calc(var(--s-2) - 1px) var(--s-4) calc(var(--s-2) - 1px) calc(var(--s-3) + 1.125rem + var(--s-2));border:var(--hairline) solid var(--line);border-radius:var(--r-panel);font-size:var(--t-sm);line-height:1.5;color:var(--fg);overflow-wrap:anywhere}',
+  `:is(p.notice,p.error,p.k-notice)::before{content:"";position:absolute;left:var(--s-3);top:calc(var(--s-2) + .1rem);width:1.125rem;height:1.125rem;background:currentColor;-webkit-mask:${NOTICE_CHECK} center/contain no-repeat;mask:${NOTICE_CHECK} center/contain no-repeat}`,
+  `:is(p.error,p.notice.error,p.k-notice.error){color:var(--red);border-color:currentColor}:is(p.error,p.notice.error,p.k-notice.error)::before{-webkit-mask-image:${NOTICE_CROSS};mask-image:${NOTICE_CROSS}}`,
+  'section.notice{width:auto;padding:var(--s-4) var(--s-5);border-radius:var(--r-block)}section.notice>:first-child{margin-top:0}section.notice>:last-child{margin-bottom:0}',
 ].join('')
 
 const STYLE = [
@@ -621,7 +628,7 @@ const STYLE = [
   '.flow .pane{display:flex;flex-direction:column;gap:var(--s-4);min-width:0;padding:var(--s-6) var(--s-6) 0}',
   `.flow .pane h1{margin:0;font-family:${DISPLAY};font-weight:var(--w-regular);font-size:var(--d-md);line-height:1.2}`,
   '.flow .pane>p{margin:0;color:var(--ink2);font-size:var(--t-md)}',
-  '.flow .pane .error{margin:0;padding:var(--s-1) var(--s-3);border-left:var(--stroke) solid var(--red)}',
+  '.flow .pane .error{margin:0}',
   '.flow .field{display:grid;gap:var(--s-1);font-size:var(--t-sm);color:var(--ink2)}',
   '.flow .field .opt{color:var(--muted)}.flow .affix>span{flex:none}',
   '.flow .affix{position:relative;display:flex;align-items:center;height:var(--control);border:1px solid var(--muted);border-radius:var(--r-pill);padding:0 var(--s-3);gap:.15em;color:var(--muted);font-size:var(--t-sm)}',
@@ -647,7 +654,7 @@ const STYLE = [
   '.suggest .who{display:grid;min-width:0;line-height:1.25}',
   '.suggest .who b{font-weight:var(--w-medium);font-size:var(--t-sm);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
   '.suggest .who span{color:var(--muted);font-size:var(--t-xs);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
-  'form.signup{display:grid;gap:.9rem}form.signup label{display:block}form.signup input{display:block;width:100%;margin-top:.3rem}form.signup .handle{display:flex;align-items:center;gap:.5rem;margin-top:.3rem}form.signup .handle input{margin:0}form.signup button{justify-self:start}form.signup .notice{margin:0;padding:.1rem 0 .1rem 1rem}',
+  'form.signup{display:grid;gap:.9rem}form.signup label{display:block}form.signup input{display:block;width:100%;margin-top:.3rem}form.signup .handle{display:flex;align-items:center;gap:.5rem;margin-top:.3rem}form.signup .handle input{margin:0}form.signup button{justify-self:start}form.signup .notice{margin:0}',
   'input{font:inherit;flex:1 1 14rem;min-width:0;padding:.5rem .75rem;border:2px solid var(--fg);border-radius:12px;background:var(--bg);color:var(--fg)}',
   // The first languid.ai's bevelled buttons: lighter on the top and left, darker on the bottom and right.
   'button{font:inherit;padding:.5rem 1rem;border:2px solid;border-radius:12px;background:transparent;color:var(--fg);cursor:pointer;' +
@@ -655,7 +662,7 @@ const STYLE = [
   'button:hover{background:var(--green);color:#000;border-color:color-mix(in srgb,var(--fg) 75%,transparent) color-mix(in srgb,var(--fg) 50%,transparent) color-mix(in srgb,var(--fg) 50%,transparent) color-mix(in srgb,var(--fg) 75%,transparent)}',
   'button+button{margin-left:.5rem}',
   'button:disabled{opacity:.45;cursor:default;background:transparent;color:var(--fg)}',
-  '.error{border-left:3px solid #dc2626;padding:.25rem .75rem;margin:0 0 1rem}',
+  '.error{margin:0 0 1rem}',
   // The full stack, not a bare "monospace": that one makes browsers rescale font sizes.
   `pre,code{font-family:${MONO}}`,
   // Monospace looks larger than Inter at the same size.
@@ -2380,7 +2387,7 @@ export function landingPage(
     formAction = signIn.origin.startsWith('http:') ? "'self' https: http:" : "'self' https:"
     form =
       (attempt.error ? `<p class="error" role="alert">${esc(sentence(attempt.error))}${attempt.notInvited && !INVITES_FROM ? ' Ask whoever runs this service for an invite.' : ''}</p>` : '') +
-      (attempt.note ? `<p class="note" role="status">${esc(attempt.note)}</p>` : '') +
+      (attempt.note ? `<p class="notice" role="status">${esc(attempt.note)}</p>` : '') +
       signInForm(attempt.handle ?? '') +
       // Open sign-in: anyone with an atproto account comes in, so a new person can make one on the way.
       (process.env.LANGUID_OPEN_SIGNIN === '1' ? createAccountForm() : '') +
@@ -2493,13 +2500,13 @@ const LANDING_STYLE = [
   `.hero h1{margin:0;font-family:${DISPLAY};font-weight:var(--w-regular);font-size:clamp(2.5rem,7vw,5.25rem);line-height:1.04;letter-spacing:-.01em;max-width:15ch;text-wrap:balance}`,
   '.hero form.signin{margin-top:var(--s-4);gap:var(--s-2);flex-wrap:nowrap;width:100%;max-width:26rem}',
   '.hero form.signin input{flex:1;min-width:0;height:var(--control);font-size:var(--t-sm)}',
-  '.hero .error{margin:var(--s-4) 0 0;padding:var(--s-1) var(--s-3);border-left:var(--stroke) solid var(--red)}',
+  '.hero .error{margin:var(--s-4) 0 0}',
   '.hero .invite{margin:0;font-size:var(--t-sm);color:var(--muted)}',
   // The one other button: an outline pill under Sign in, the field's height.
   '.hero form.create{margin-top:calc(var(--s-3) - var(--s-5))}',
   '.hero form.create button{border-color:var(--line)}.hero form.create button:hover{background:var(--tint)}',
   '.hero .forgot{margin:calc(var(--s-3) - var(--s-5)) 0 0;font-size:var(--t-sm)}.hero .forgot a{color:var(--muted)}.hero .forgot a:hover{color:var(--fg)}',
-  '.hero .note{margin:var(--s-4) 0 0;padding:var(--s-1) var(--s-3);border-left:var(--stroke) solid var(--line)}',
+  '.hero .notice{margin:var(--s-4) 0 0}',
   '.scene{margin:clamp(2rem,6vw,4rem) 0 0;color:var(--fg)}',
   '.scene svg{display:block;width:100%;height:auto}',
   '.scene :is(path,circle){stroke-width:1.5px;vector-effect:non-scaling-stroke}',

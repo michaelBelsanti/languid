@@ -168,8 +168,7 @@ const CSS =
   'textarea.code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.8rem}' +
   'button.small{padding:.25rem .75rem;font-size:.88rem}' +
   'button.link{background:none;border:none;padding:0;color:var(--green);font:inherit;font-size:.85rem;cursor:pointer;text-decoration:underline}' +
-  '.notice{border-left:3px solid var(--green);padding:.25rem .75rem;margin:1rem 0}' +
-  '.notice.error{border-color:#dc2626}' +
+  'p.notice{margin:1rem 0}' +
   '.app-body>main .card.danger{border-top:var(--hairline) solid var(--hair);padding-top:var(--s-5)}' +
   '.danger button{color:var(--red);border-color:var(--red)}.danger button:hover{background:rgb(var(--red-rgb)/.08);color:var(--red);border-color:var(--red)}' +
   '.status{font-size:.85rem;color:var(--muted);white-space:nowrap}.status.up{color:var(--green)}' +
