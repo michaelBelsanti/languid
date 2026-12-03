@@ -119,7 +119,9 @@ Cameron approved the spec ([Languid in Groups](https://claude.ai/artifact/N73w3Z
 - **Credit:** runs bill the owner; the daily cap counts `chargedUsdMicros` of the group's threads' replies today (UTC) and skips new mentions once spent.
 - **Bot label:** every agent account (not self agents) gets the `bot` self-label on its profile, at creation and once per process on load.
 - **Not in phase 1:** group-scoped schedules, `ai.languid.group.mention` for apps, group-owned agents, self agents in groups (their OAuth grant can't make the inbox space), admin-set read-everything.
-- **Open (not decided):** whether to propose an agent-role convention upstream after a real group works; which group launches (recommended: our own group host for testers, then delve.town).
+- **Launch (Cameron, 2026-12-03: "our own tester group"):** `LANGUID_GROUPS=1` on languid-nimbus since v548. Languid's own group host is the Fly app `languid-groups` ([runbook.md](runbook.md#group-host)). The group **Languid testers**, `testers.groups.languid.ai`, `did:plc:lza4cmp7wk3tsewdnxiheuvv`, founded and admined by the ops account; join policy approval. Roles: `admin`, `member` (default), `agent` (marked bot, no group-wide grants, no canAssign; reporting needs no role grant). One space, `ai.languid.group.chat/main` (admin, member and agent read and write), messages `ai.languid.group.message` (`text`, `createdAt`). No group app writes that space yet: people post through agents or `groups-admin.ts post`.
+- **Inboxes:** with groups on, the service makes every agent's (not self agents') inbox at start, so any agent can be invited.
+- **Open (not decided):** whether to propose an agent-role convention upstream after a real group works; when to open to delve.town; a human-facing app for the chat space.
 
 ## Colibri (2026-12-01)
 

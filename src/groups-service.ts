@@ -777,6 +777,18 @@ export function createGroups(deps: GroupsDeps) {
     return sortCards(g?.cards ?? [])
   }
 
+  /**
+   * Make each agent's inbox (and its notice registration), one at a time, after a start: an agent whose
+   * owner never opened Groups can still be invited. Agents with one already are skipped.
+   */
+  async function ensureInboxes(agents: { name: string; did: string }[]) {
+    for (const { name, did } of agents) {
+      if (index.of(did).inbox) continue
+      await ensureInbox(name).catch((e) => log(`groups: ${name}'s inbox not made: ${e instanceof Error ? e.message : e}`))
+      await new Promise((r) => setTimeout(r, 1000).unref?.())
+    }
+  }
+
   /** Renew registrations that run out soon. Called from the wakeup sweep; reads nothing from the group. */
   async function renew(now = Date.now()) {
     for (const agentDid of index.agents()) {
@@ -814,6 +826,7 @@ export function createGroups(deps: GroupsDeps) {
     joined,
     threadsOf,
     renew,
+    ensureInboxes,
     /** The group tools, for AgentStore.groups (src/store.ts GroupsHost). */
     run(tool: string, h: AgentStore, thread: string, callId: string, params: Record<string, unknown>): Promise<ToolOutcome> {
       if (tool === 'group_read') return toolRead(h, params)

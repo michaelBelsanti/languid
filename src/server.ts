@@ -12384,6 +12384,8 @@ export function createService(opts: ServeOptions) {
       // their open wakeups (the wakeup tick), tasks from the task list (threadDriver says which).
       void discoverChats().catch((e: any) => log(`chat recovery discovery failed: ${e?.message ?? e}`))
       resumeTasks()
+      // Groups on: every agent (not a self agent) has an inbox for invites, so a group can invite any agent here.
+      if (groupsEnabled().on && !opts.state) void groups.ensureInboxes(Object.values(reads.view().agents).filter((a) => !a.self).map((a) => ({ name: a.name, did: a.agent.did })))
       if (!opts.state) void privatizeFormerlyPublic().catch((e) => log(`privatizing old public records failed: ${e?.message ?? e}`))
       // The analytics projects' list, so agents of owners with one get the product_analytics tool.
       if (opts.ops) void projects.list('').catch((e: unknown) => log(`analytics: projects not read: ${e instanceof Error ? e.message : String(e)}`))
