@@ -102,13 +102,17 @@ test('an account the owner already has becomes their agent; the owner stays sign
   const cookie = sessionOf(b.res)!
   assert.ok(cookie)
 
-  // The welcome page offers it under Change, and asks for the handle before the first message.
+  // The welcome page offers it as Another account; Start with no handle comes back asking for one, the choice kept.
   const welcome = await (await fetch(`${url}/`, { headers: { cookie } })).text()
   assert.match(welcome, /name="where" value="existing"/)
-  const noHandle = await (await fetch(`${url}/?s=first&where=existing`, { headers: { cookie } })).text()
-  assert.match(noHandle, /Type the handle of the account you own\./)
-  assert.match(noHandle, /<h1>Meet your agent\.<\/h1>/)
-  assert.match(await (await fetch(`${url}/?s=first&where=existing&account=${dan.handle}`, { headers: { cookie } })).text(), new RegExp(`What should ${dan.handle.replace(/\./g, '\\.')} do first\\?`))
+  const noHandle = await fetch(`${url}/agents/new`, { ...form({ job: 'hello', where: 'existing', name: 'Heron', handle: 'heron' }, cookie), redirect: 'manual' })
+  assert.equal(noHandle.status, 303)
+  const backTo = noHandle.headers.get('location')!
+  assert.ok(!/name=|handle=/.test(backTo), 'a hosted name never rides along with another account')
+  const asked1 = await (await fetch(new URL(backTo, url), { headers: { cookie } })).text()
+  assert.match(asked1, /Type the handle of the account you own\./)
+  assert.match(asked1, /name="where" value="existing" checked>/)
+  assert.match(await (await fetch(`${url}/?where=existing&account=${dan.handle}`, { headers: { cookie } })).text(), new RegExp(`name="account"[^>]*value="${dan.handle.replace(/\./g, '\\.')}"`))
 
   // Linking the account he signed in with is turned away, and its sign-in isn't kept.
   const own = await back(await fetch(`${url}/agents/new`, form({ job: 'hello', where: 'existing', account: bob.handle }, cookie)), cookie)

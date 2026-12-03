@@ -41,7 +41,7 @@ test('self-agent scope asks for what an agent writes, and spots a PDS without Sp
   assert.equal(grantsSelfAgent(expanded(OAUTH_SCOPE)), false, 'the owner grant stays an owner grant')
   const { welcomePage } = await import('../src/web.ts')
   // On the welcome page, their own account is one of the Account choices, posted with the same form.
-  assert.match(String(welcomePage({ name: '', selfHandle: 'cameron.stream' }).body), /<input type="radio" name="where" value="self"><b>Use my own account \(cameron\.stream\)<\/b>/)
+  assert.match(String(welcomePage({ name: '', selfHandle: 'cameron.stream' }).body), /<input type="radio" name="where" value="self"><span class="ring" aria-hidden="true"><\/span><b>Your account<\/b><\/label><div class="wl-res"><div class="wl-who">You<\/div><p class="wl-hd">cameron\.stream<\/p>/)
   assert.doesNotMatch(String(welcomePage({ name: '' }).body), /name="where" value="self"/)
   const { selfAgentName } = await import('../src/manager.ts')
   assert.equal(selfAgentName('cameron.stream'), 'cameron-stream')

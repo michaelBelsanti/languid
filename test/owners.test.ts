@@ -270,12 +270,9 @@ test('owner invites, sign-up, and budgets', async (t) => {
   assert.equal(back.status, 303)
   const session = back.headers.getSetCookie()[1].split(';')[0]
   const account = await (await fetch(`${url}/`, { headers: { cookie: `${session}; languid_about_skip=1` } })).text()
-  // No agent yet: Home is the full-screen welcome, with the credit on the new agent's card.
-  assert.match(account, /Meet your agent\./, 'a new owner gets the welcome page')
+  // No agent yet: Home is the full-screen welcome.
+  assert.match(account, /(?:Where does your agent live\?|Name your agent\.)/, 'a new owner gets the welcome page')
   assert.ok(!account.includes('<aside class="app-nav"'), 'the welcome page has no sidebar')
-  // Step two says which model the agent runs on and the credit left.
-  const firstStep = await (await fetch(`${url}/?s=first`, { headers: { cookie: session } })).text()
-  assert.match(firstStep, /[Pp]aid from your \$10\.00 credit\./, 'the welcome shows credit left')
   // A free name is filled in, so Start works with no typing; the names offered were checked free on the PDS.
   const offered = /data-names="([^"]+)"/.exec(account)![1].split(',')
   assert.ok(offered.length >= 3 && offered.every((n) => /^[A-Z][a-z]+$/.test(n)), 'names to shuffle through')

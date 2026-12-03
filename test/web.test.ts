@@ -314,17 +314,17 @@ test('landing page and web sign-in', async (t) => {
   const bobSession = b.back.headers.getSetCookie()[1].split(';')[0]
   const bobHome = await (await home(bobSession)).text()
   assert.match(bobHome, /<title>Welcome · Languid<\/title>/)
-  assert.match(bobHome, /Meet your agent\./)
+  assert.match(bobHome, /(?:Where does your agent live\?|Name your agent\.)/)
   assert.ok(!bobHome.includes('Pick a first job'), 'no job to pick')
   assert.ok(!bobHome.includes('<aside class="app-nav"'), 'the welcome page has no sidebar')
   assert.match(bobHome, /<form method="post" action="\/oauth\/web\/logout">/, 'a new owner can still sign out')
-  // Step one, Name: a free name filled in (another a click away), and the handle with the PDS's domain; Next goes to step two.
+  // One step: a free name filled in (another a click away), and the handle with the PDS's domain; Start makes the agent.
   const nameStep = await fetch(`${url}/`, { headers: { cookie: bobSession } })
   assert.match(nameStep.headers.get('content-security-policy')!, /script-src 'self'; connect-src 'self'/)
   const nameHtml = await nameStep.text()
-  assert.match(nameHtml, /<form method="get" action="\/" class="wl-body wl-name"><input type="hidden" name="s" value="first">/)
-  // Step two posts the first message, a hello unless they type something.
-  assert.match(await (await fetch(`${url}/?s=first`, { headers: { cookie: bobSession } })).text(), /<form method="post" action="\/agents\/new" class="wl-body wl-start"><input type="hidden" name="job" value="hello">/)
+  // Start posts the agent and its first message, a hello.
+  assert.match(nameHtml, /<form method="post" action="\/agents\/new" class="wl-body wl-name"><input type="hidden" name="job" value="hello">/)
+  assert.ok(!nameHtml.includes('First message'), 'no First message step')
   const offered = /data-names="([^"]+)"/.exec(nameHtml)![1].split(',')
   assert.ok(offered.length >= 3, 'suggested names')
   assert.ok(!offered.includes('Scout'), 'a taken name is not suggested')
@@ -420,7 +420,7 @@ test('landing page and web sign-in', async (t) => {
   }
 
   // An expired browser session doesn't open them either.
-  assert.match(await (await home(bobSession)).text(), /Meet your agent\./, 'still signed in (Bob has no agent, so the welcome page)')
+  assert.match(await (await home(bobSession)).text(), /(?:Where does your agent live\?|Name your agent\.)/, 'still signed in (Bob has no agent, so the welcome page)')
   // Bob's first agent: a handle that's taken comes back with a free one to try; then "Basil Bot" makes basil-bot, named as typed.
   const first = (body: Record<string, string>) =>
     fetch(`${url}/agents/new`, { method: 'POST', redirect: 'manual', headers: { cookie: bobSession, origin: url, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ job: 'plan', ...body }) })

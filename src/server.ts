@@ -6851,8 +6851,6 @@ export function createService(opts: ServeOptions) {
     if (who && 'origin' in signIn && new URL(req.url ?? '/', 'http://x').searchParams.has('add')) return writePage(req, res, landingPage(signIn, { add: true }))
     if (who && 'origin' in signIn) {
       const state = reads.view()
-      const o = state.owners?.[who.did]
-      const budget = o?.budgetUsd !== undefined ? { budgetUsd: o.budgetUsd, spentUsd: o.spentUsd ?? 0 } : undefined
       const query = new URL(req.url ?? '/', 'http://x').searchParams
       const consume = req.method === 'GET'
       const deleted = takeNotice(who.did, '/', 'deleted', query.get('deleted')?.slice(0, 80), consume)
@@ -6864,35 +6862,28 @@ export function createService(opts: ServeOptions) {
       if (!names.length) {
         const rawJob = query.get('job')
         const job = isFirstJob(rawJob) ? rawJob : undefined
-        // What they typed for the first message, carried between the two steps (or an older "Something else" link).
-        const task = !job || job === 'hello' || job === 'other' ? (query.get('task') ?? '').slice(0, FIRST_TASK_MAX) || undefined : undefined
+        // An older "Something else" link's text, sent as the first message.
+        const task = job === 'other' ? (query.get('task') ?? '').slice(0, FIRST_TASK_MAX) || undefined : undefined
         const rawWhere = query.get('where')
         const where = isAgentHome(rawWhere) ? rawWhere : undefined
-        const account = (query.get('account') ?? '').trim().replace(/^@/, '').slice(0, 253)
+        // Only another account they own carries a handle: a hosted name never rides along with it.
+        const account = where === 'existing' ? (query.get('account') ?? '').trim().replace(/^@/, '').slice(0, 253) : ''
         const linkOffer = !!protocol?.agent
-        // An account they own needs its handle before the first message.
-        const needsAccount = query.get('s') === 'first' && where === 'existing' && linkOffer && !account
-        const step = query.get('s') === 'first' && !needsAccount ? 'first' : 'name'
         const suggestions = await suggestedNames(state)
         // The name starts filled in with a free one, so Start works with no typing.
         const name = (query.get('name') ?? '').replace(/\s+/g, ' ').trim().slice(0, 64) || suggestions[0] || ''
         const handle = handleFromName(query.get('handle') || name)
         const domain = await ownerDomain().catch(() => '')
         if (req.method === 'GET') funnelStep('first-agent-form-opened', who.did, { when: until('first-agent') })
-        const model = await defaultModelFor(who.did, state).catch(() => undefined)
-        const label = model ? (await (await ownerModels(who.did)).getAvailable()).find((m) => m.provider === model.provider && m.id === model.model)?.name : undefined
         return writePage(req, res, welcomePage({
-          step, name, handle, domain, suggestions, linkOffer,
+          name, handle, domain, suggestions, linkOffer,
           ...(where ? { where } : {}),
           ...(account ? { account } : {}),
-          ...(needsAccount ? { error: 'Type the handle of the account you own.' } : {}),
           ...(job ? { job } : {}),
           ...(task ? { task } : {}),
-          ...(label ? { model: label } : {}),
-          ...(budget ? { credit: Math.max(0, budget.budgetUsd - budget.spentUsd) } : {}),
-          ...(failed && !needsAccount ? { error: failed } : {}),
+          ...(failed ? { error: failed } : {}),
           ...(deleted ? { notice: `Deleted ${deleted}. Its account can be restored for ${DELETE_GRACE_DAYS} days; ask the Languid maintainer.` } : {}),
-          ...(selfAgentOffer(who) ? { selfHandle: who.handle, ...((await onOtherPds(who.did).catch(() => false)) ? { upfront: true } : {}) } : {}),
+          ...(selfAgentOffer(who) ? { selfHandle: who.handle } : {}),
         }))
       }
       // The onboarding step: until they say what they use Languid for (or skip it), and whenever they come back to it.
