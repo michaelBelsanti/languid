@@ -38,6 +38,10 @@ export const COMMANDS: Record<string, string[]> = {
     'languid [chat] [handle] [pi options…]  talk to an agent in pi, from any directory, like languid chat scout.languid.ai (default: the last agent you talked to)',
     '    your agent works on this computer when it is set up (languid computer setup); --computer <name> picks another',
   ],
+  acp: [
+    'languid acp <handle>  your agent in your editor: an Agent Client Protocol agent on stdin and stdout, for Zed, JetBrains and Neovim',
+    '    put it in the editor\'s agent settings, not in a terminal; docs: https://languid.ai/docs/editors',
+  ],
   login: [
     'languid login [handle] [--url service-url]  sign in through your browser (languid.ai unless --url)',
     'languid logout [handle]  sign out (default: the current account)',
@@ -186,7 +190,7 @@ export const COMMANDS: Record<string, string[]> = {
 
 /** The full usage's sections, in order; `admin` is listed only by `languid admin --help`. */
 const SECTIONS: [string, string[]][] = [
-  ['Start', ['chat', 'login', 'account', 'update']],
+  ['Start', ['chat', 'acp', 'login', 'account', 'update']],
   ['Agents', ['agent', 'run', 'thread', 'models', 'connect', 'groups', 'routines', 'permissions', 'blocks', 'eval', 'records']],
   ['Computers and tools', ['computer', 'mcp']],
   ['Problems and feedback', ['report', 'errors', 'feedback']],

@@ -302,6 +302,7 @@ If a request times out or your connection drops, you can't tell whether Languid 
 | `ai.languid.session.get` | GET | Who the key belongs to, and your agents' names. |
 | `ai.languid.agent.run` | POST | Send your agent a message. |
 | `ai.languid.agent.getRun` | GET | Read what your agent has done in a run so far. |
+| `ai.languid.agent.stopRun` | POST | Stop a run, as **Stop** does in the chat. |
 | `ai.languid.approval.list` | GET | List actions waiting for your OK. |
 | `ai.languid.approval.answer` | POST | Allow or deny one waiting action. |
 

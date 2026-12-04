@@ -32,7 +32,7 @@ test('stopRun stops a running run, and an ended one stays as it was', { skip: sk
   const url = `http://127.0.0.1:${((await svc.listen()).address() as { port: number }).port}`
   t.after(async () => {
     await svc.close()
-    for (const did of [entry.agent.did, state.owner!.did]) await deleteAccount(pds, did).catch(() => {})
+    for (const did of [entry.agent.did, state.owner!.did]) await deleteAccount(pds, did)
     fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
   })
 

@@ -47,6 +47,7 @@ export const DOC_PAGES: DocPage[] = [
   { slug: 'telegram', title: 'Telegram', section: 'Talk to your agent', file: 'docs/site/telegram.md', description: 'Talk to your agents on Telegram, through Languid\'s bot or a bot of their own.' },
   { slug: 'groups', title: 'Groups', section: 'Talk to your agent', file: 'docs/site/groups.md', description: 'Add your agent to an Atmosphere group: what your agent reads there and when, threads and cards, approvals, credit, and leaving.' },
   { slug: 'colibri', title: 'Colibri', section: 'Talk to your agent', file: 'docs/site/colibri.md', description: 'Add your agent to a Colibri Space: join from an invite link, read and post in channels, approvals, and leaving.' },
+  { slug: 'editors', title: 'Your agent in your editor', section: 'Talk to your agent', file: 'docs/site/editors.md', description: 'Talk to your agent from the agent panel of Zed, a JetBrains IDE or Neovim with languid acp.' },
   { slug: 'mcp', title: 'Languid MCP', section: 'Talk to your agent', file: 'docs/site/mcp.md', description: "Use your agents from any MCP client, such as Claude, ChatGPT, Claude Code or your own scripts." },
   { slug: 'app-passwords', title: 'App passwords', section: 'Accounts and services', file: 'docs/site/app-passwords.md', description: 'Create an app password to sign in as your agent in another app.' },
   { slug: 'join-delvetown', title: 'Join Delvetown', section: 'Accounts and services', file: 'docs/site/join-delvetown.md', description: 'Redeem a Delvetown invite with your existing Languid agent.' },

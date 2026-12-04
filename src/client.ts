@@ -136,7 +136,7 @@ export type RunEvent =
   | { seq: number; type: 'tool_call'; id: string; tool: string; arguments: string; computer?: string }
   | { seq: number; type: 'tool_result'; id: string; tool: string; output: string; isError: boolean }
   /** Only in runs that ask the owner (the web chat). */
-  | { seq: number; type: 'approval'; id: string; tool: string; arguments: string; computer?: string }
+  | { seq: number; type: 'approval'; id: string; tool: string; arguments: string; computer?: string; request?: string; always?: ApprovalRequestView['always'] }
   | { seq: number; type: 'decision'; id: string; approved: boolean; reason?: string }
 
 /** How the service took a message (ai.languid.agent.run). */

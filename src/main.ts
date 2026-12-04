@@ -425,6 +425,40 @@ async function agentByHandle(state: ReturnType<typeof loadState>, arg: string): 
   return hit.name
 }
 
+/**
+ * `languid acp <handle>`: the agent as an ACP agent on stdin and stdout, for editors (src/acp.ts). stdout is
+ * the protocol, so everything else goes to stderr. A missing or unknown handle fails before serving; with no
+ * sign-in yet it serves anyway, so the editor can offer `languid login` and connect afterwards.
+ */
+async function acpCommand(arg: string | undefined) {
+  console.log = console.error
+  const { serveAcpStdio, SignInNeeded } = await import('./acp.ts')
+  const connect = async () => {
+    // Read the sign-in again each time: `languid login` may have run since this process started.
+    const fresh = loadState()
+    const { url, token } = activeServer(fresh)
+    if (!url || !token) throw new SignInNeeded('not signed in; run: languid login')
+    const agents = await fetchOwnerAgentHandles(fresh)
+    if (!arg) throw new UsageError(`missing <handle> argument${yourHandles(agents)}`, 'acp')
+    const hit = withHandle(agents, arg) ?? agents.find((a) => a.name === arg)
+    if (!hit) throw new UsageError(`you have no agent with the handle ${arg.replace(/^@/, '')}${yourHandles(agents)}`, 'acp')
+    const client = clientFromState(fresh, hit.name)
+    client.via = 'acp'
+    // Tools run on this machine, in the editor's folder, when it has joined as one of the agent's computers.
+    const here = computerName(fresh)
+    const computer = here && (await client.describe()).computers.includes(here) ? here : undefined
+    console.error(c.dim(`languid acp: ${hit.handle}${computer ? `, tools on ${computer}` : ''}`))
+    return { client, computer }
+  }
+  if (!arg) {
+    const known = await fetchOwnerAgentHandles(loadState()).catch(() => undefined)
+    throw new UsageError(`missing <handle> argument${known ? yourHandles(known) : ''}`, 'acp')
+  }
+  // Signed in: check the handle now, so a wrong one fails where the editor shows the agent's stderr.
+  if (activeServer(loadState()).token) await connect()
+  await serveAcpStdio({ connect, log: (l) => console.error(l), version: languidVersion() ?? undefined })
+}
+
 /** Commands whose arguments name an agent, which take its handle as languid chat does (or its name, as before). */
 const AGENT_ARG_COMMANDS = new Set(['agent', 'run', 'routines', 'permissions', 'errors', 'feedback', 'admin', 'eval', 'thread', 'records', 'blocks'])
 /** Could be a handle: dotted words, not a file (case.json) or a provider/model. */
@@ -1790,6 +1824,9 @@ async function main() {
       await harness.prompt(thread, prompt, { computer: values.computer, cwd })
       return
     }
+
+    case 'acp':
+      return acpCommand(rest[0])
 
     case 'serve': {
       const port = Number(values.port ?? 2590)

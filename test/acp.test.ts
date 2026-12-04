@@ -1,0 +1,406 @@
+// `languid acp`: src/acp.ts driven by an ACP client over a paired NDJSON stream, against a fake Languid
+// service whose runs are scripted one step per getRun. No network, no model.
+
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { client as acpClient, ndJsonStream, type ClientContext, type RequestPermissionRequest, type RequestPermissionResponse, type SessionNotification } from '@agentclientprotocol/sdk'
+import { serveAcp, SignInNeeded, toolKind, promptInput, type AcpClient } from '../src/acp.ts'
+import type { AgentInfo, ApprovalMode, ApprovalRequestView, RunEvent, RunStatus } from '../src/client.ts'
+
+type NewEvent = RunEvent extends infer E ? (E extends RunEvent ? Omit<E, 'seq'> : never) : never
+
+interface FakeRun {
+  id: string
+  thread: string
+  events: RunEvent[]
+  partial?: string
+  status: RunStatus['status']
+  error?: string
+  stopped?: boolean
+  /** One step per getRun; a step that returns false waits for the next getRun. */
+  steps: ((r: FakeRun) => boolean | void)[]
+}
+
+/** A fake Languid service: the LanguidClient methods src/acp.ts calls, with scripted runs. */
+class FakeLanguid {
+  calls: { method: string; args: unknown[] }[] = []
+  runs = new Map<string, FakeRun>()
+  approval: ApprovalMode = 'auto'
+  /** The steps of the next run started. */
+  next: FakeRun['steps'] = []
+  answers = new Map<string, { approved: boolean; always?: boolean }>()
+  context: unknown[] = []
+  private n = 0
+
+  push(r: FakeRun, e: NewEvent) {
+    r.events.push({ seq: r.events.length, ...e } as RunEvent)
+  }
+
+  get client(): AcpClient {
+    const self = this
+    const note = (method: string, ...args: unknown[]) => self.calls.push({ method, args })
+    const api = {
+      async describe() {
+        note('describe')
+        return { name: 'scout', handle: 'scout.test', model: { provider: 'faux', id: 'faux-1' }, computers: ['laptop'], approval: self.approval } as unknown as AgentInfo
+      },
+      async listModels() {
+        return [
+          { provider: 'faux', id: 'faux-1', name: 'Faux One' },
+          { provider: 'faux', id: 'faux-2', name: 'Faux Two' },
+        ]
+      },
+      async setModel(provider: string, model: string) {
+        note('setModel', provider, model)
+        return {}
+      },
+      async setApproval(mode: ApprovalMode) {
+        note('setApproval', mode)
+        self.approval = mode
+        return { approval: mode }
+      },
+      async run(prompt: string, opts: Record<string, unknown> = {}) {
+        note('run', prompt, opts)
+        const id = `run${++self.n}`
+        const thread = (opts.thread as string | undefined) ?? 'th1'
+        self.runs.set(id, { id, thread, events: [], status: 'running', steps: self.next })
+        self.next = []
+        return { run: id, thread, accepted: 'started', since: 0, message: 'at://x' }
+      },
+      async getRun(run: string, since = 0) {
+        const r = self.runs.get(run)!
+        if (r.status === 'running') {
+          const step = r.steps[0]
+          if (!step) r.status = 'done'
+          else if (step(r) !== false) r.steps.shift()
+        }
+        return { run: r.id, agent: 'scout', thread: r.thread, status: r.status, error: r.error, partial: r.partial, stopped: r.stopped, events: r.events.slice(since), next: r.events.length, startedAt: '' }
+      },
+      async stopRun(run: string) {
+        note('stopRun', run)
+        const r = self.runs.get(run)!
+        r.status = 'done'
+        r.stopped = true
+        return { stopped: true }
+      },
+      async listApprovals(thread?: string) {
+        note('listApprovals', thread)
+        return [] as ApprovalRequestView[]
+      },
+      async answerApproval(request: string, approved: boolean, opts: { always?: boolean } = {}) {
+        note('answerApproval', request, approved, opts)
+        self.answers.set(request, { approved, always: opts.always })
+        return {}
+      },
+      async compact(thread: string, opts: Record<string, unknown> = {}) {
+        note('compact', thread, opts)
+        return { compacted: true, tokensBefore: 12000, tokensAfter: 3000 }
+      },
+      async getContext(thread: string) {
+        note('getContext', thread)
+        return self.context
+      },
+      async listThreads() {
+        return [{ rkey: 'th9', title: 'old', name: 'An old chat', named: true, createdAt: '', updatedAt: '2026-12-01T00:00:00.000Z', messages: 2, preview: '' }]
+      },
+    }
+    return api as unknown as AcpClient
+  }
+}
+
+/** An ACP client connected to src/acp.ts through NDJSON byte streams, recording what it's sent. */
+function connect(fake: FakeLanguid | undefined, opts: { permission?: (p: RequestPermissionRequest, signal: AbortSignal) => Promise<RequestPermissionResponse>; computer?: string } = {}) {
+  const toAgent = new TransformStream<Uint8Array, Uint8Array>()
+  const toClient = new TransformStream<Uint8Array, Uint8Array>()
+  const updates: SessionNotification['update'][] = []
+  const permissions: RequestPermissionRequest[] = []
+  void serveAcp(ndJsonStream(toClient.writable, toAgent.readable), {
+    connect: async () => {
+      if (!fake) throw new SignInNeeded('not signed in; run: languid login')
+      return { client: fake.client, computer: opts.computer }
+    },
+    pollMs: 1,
+    version: '9.9.9',
+    readFile: () => 'old content\n',
+  })
+  const app = acpClient({ name: 'test' })
+    .onNotification('session/update', ({ params }) => {
+      updates.push(params.update)
+    })
+    .onRequest('session/request_permission', async ({ params, signal }) => {
+      permissions.push(params)
+      if (!opts.permission) return { outcome: { outcome: 'cancelled' } }
+      return opts.permission(params, signal)
+    })
+  const conn = app.connect(ndJsonStream(toAgent.writable, toClient.readable))
+  const agent: ClientContext = conn.agent
+  return { agent, updates, permissions, close: () => conn.close() }
+}
+
+const settle = () => new Promise((r) => setTimeout(r, 20))
+const text = (updates: SessionNotification['update'][], kind = 'agent_message_chunk') =>
+  updates.flatMap((u) => (u.sessionUpdate === kind && 'content' in u && !Array.isArray(u.content) && u.content?.type === 'text' ? [u.content.text] : [])).join('')
+const init = (agent: ClientContext, terminal = true) => agent.request('initialize', { protocolVersion: 1, clientCapabilities: { auth: { terminal } } })
+
+test('initialize: protocol 1, loadSession, images and embedded context, and languid login as Terminal Auth', async () => {
+  const c = connect(new FakeLanguid())
+  const r = await init(c.agent)
+  assert.equal(r.protocolVersion, 1)
+  assert.equal(r.agentCapabilities?.loadSession, true)
+  assert.deepEqual(r.agentCapabilities?.promptCapabilities, { image: true, embeddedContext: true })
+  assert.deepEqual(r.authMethods?.map((m) => [m.id, 'type' in m ? m.type : 'agent', 'args' in m ? m.args : undefined]), [['languid-login', 'terminal', ['login']]])
+  assert.equal(r.agentInfo?.version, '9.9.9')
+  c.close()
+
+  // A client without Terminal Auth gets an agent method that says what to run.
+  const d = connect(new FakeLanguid())
+  const plain = await init(d.agent, false)
+  assert.equal(plain.authMethods?.[0] && 'type' in plain.authMethods[0], false)
+  assert.match(plain.authMethods?.[0]?.description ?? '', /languid login/)
+  d.close()
+})
+
+test('not signed in: session/new asks for authentication', async () => {
+  const c = connect(undefined)
+  await init(c.agent)
+  await assert.rejects(c.agent.request('session/new', { cwd: '/work', mcpServers: [] }), (e: { code?: number }) => e.code === -32000)
+  c.close()
+})
+
+test('a new session has the saved permissions mode, the model picker and /compact', async () => {
+  const fake = new FakeLanguid()
+  const c = connect(fake)
+  await init(c.agent)
+  const s = await c.agent.request('session/new', { cwd: '/work', mcpServers: [] })
+  assert.match(s.sessionId, /^[0-9a-f-]{36}$/)
+  assert.equal(s.modes?.currentModeId, 'auto')
+  assert.deepEqual(s.modes?.availableModes.map((m) => m.id), ['ask', 'auto', 'allow'])
+  const model = s.configOptions?.[0]
+  assert.equal(model?.id, 'model')
+  assert.equal(model && 'currentValue' in model ? model.currentValue : undefined, 'faux/faux-1')
+  await settle()
+  const commands = c.updates.find((u) => u.sessionUpdate === 'available_commands_update')
+  assert.deepEqual(commands?.sessionUpdate === 'available_commands_update' && commands.availableCommands.map((x) => x.name), ['compact'])
+  assert.equal(fake.calls.some((x) => x.method === 'run'), false, 'no thread until the first prompt')
+
+  // Mode and model are saved on the agent.
+  await c.agent.request('session/set_mode', { sessionId: s.sessionId, modeId: 'ask' })
+  await settle()
+  assert.deepEqual(fake.calls.find((x) => x.method === 'setApproval')?.args, ['ask'])
+  assert.ok(c.updates.some((u) => u.sessionUpdate === 'current_mode_update' && u.currentModeId === 'ask'))
+  await c.agent.request('session/set_config_option', { sessionId: s.sessionId, configId: 'model', value: 'faux/faux-2' })
+  assert.deepEqual(fake.calls.find((x) => x.method === 'setModel')?.args, ['faux', 'faux-2'])
+  c.close()
+})
+
+test('a prompt streams the answer once, and the next prompt goes to the same thread', async () => {
+  const fake = new FakeLanguid()
+  const c = connect(fake, { computer: 'laptop' })
+  await init(c.agent)
+  const { sessionId } = await c.agent.request('session/new', { cwd: '/work', mcpServers: [] })
+  fake.next = [
+    (r) => void (r.partial = 'Hel'),
+    (r) => void (r.partial = 'Hello wor'),
+    (r) => {
+      r.partial = undefined
+      fake.push(r, { type: 'text', text: 'Hello world.' })
+    },
+  ]
+  const res = await c.agent.request('session/prompt', {
+    sessionId,
+    prompt: [
+      { type: 'text', text: 'say hi' },
+      { type: 'resource', resource: { uri: 'file:///work/a.ts', text: 'const a = 1' } },
+      { type: 'image', data: 'aGk=', mimeType: 'image/png' },
+    ],
+  })
+  await settle()
+  assert.equal(res.stopReason, 'end_turn')
+  assert.equal(text(c.updates), 'Hello world.')
+  const [prompt, opts] = fake.calls.find((x) => x.method === 'run')!.args as [string, Record<string, unknown>]
+  assert.equal(prompt, 'say hi\n\n<file uri="file:///work/a.ts">\nconst a = 1\n</file>')
+  assert.equal(opts.thread, undefined)
+  assert.equal(opts.computer, 'laptop')
+  assert.equal(opts.cwd, '/work', 'tools on this machine work in the editor\'s folder')
+  assert.equal(opts.approval, 'auto')
+  assert.deepEqual(opts.images, [{ data: 'aGk=', mimeType: 'image/png' }])
+  assert.equal(typeof opts.clientMessageId, 'string')
+
+  fake.next = [(r) => fake.push(r, { type: 'text', text: 'Again.' })]
+  await c.agent.request('session/prompt', { sessionId, prompt: [{ type: 'text', text: 'more' }] })
+  assert.equal((fake.calls.filter((x) => x.method === 'run')[1].args[1] as { thread?: string }).thread, 'th1')
+  c.close()
+})
+
+test('tool calls become ACP tool calls with a kind, a title, the file, and a diff for edits', async () => {
+  const fake = new FakeLanguid()
+  const c = connect(fake, { computer: 'laptop' })
+  await init(c.agent)
+  const { sessionId } = await c.agent.request('session/new', { cwd: '/work', mcpServers: [] })
+  const edit = JSON.stringify({ call_intention: 'Fix the typo', path: 'src/a.ts', edits: [{ oldText: 'teh', newText: 'the' }] })
+  fake.next = [
+    (r) => fake.push(r, { type: 'tool_call', id: 'c1', tool: 'bash', arguments: JSON.stringify({ call_intention: 'List files', command: 'ls' }) }),
+    (r) => fake.push(r, { type: 'tool_result', id: 'c1', tool: 'bash', output: 'a.ts\n', isError: false }),
+    (r) => fake.push(r, { type: 'tool_call', id: 'c2', tool: 'edit', arguments: edit }),
+    (r) => fake.push(r, { type: 'tool_result', id: 'c2', tool: 'edit', output: 'Edited src/a.ts', isError: false }),
+    (r) => fake.push(r, { type: 'tool_call', id: 'c3', tool: 'read', arguments: JSON.stringify({ path: '/etc/missing' }) }),
+    (r) => fake.push(r, { type: 'tool_result', id: 'c3', tool: 'read', output: 'no such file', isError: true }),
+  ]
+  await c.agent.request('session/prompt', { sessionId, prompt: [{ type: 'text', text: 'go' }] })
+  await settle()
+  const calls = c.updates.filter((u) => u.sessionUpdate === 'tool_call')
+  assert.deepEqual(calls.map((u) => u.sessionUpdate === 'tool_call' && [u.toolCallId, u.title, u.kind, u.status]), [
+    ['c1', 'List files', 'execute', 'in_progress'],
+    ['c2', 'Fix the typo', 'edit', 'in_progress'],
+    ['c3', 'read /etc/missing', 'read', 'in_progress'],
+  ])
+  assert.deepEqual(calls[1].sessionUpdate === 'tool_call' && calls[1].locations, [{ path: '/work/src/a.ts' }])
+  const done = c.updates.filter((u) => u.sessionUpdate === 'tool_call_update')
+  assert.deepEqual(done.map((u) => u.sessionUpdate === 'tool_call_update' && [u.toolCallId, u.status]), [['c1', 'completed'], ['c2', 'completed'], ['c3', 'failed']])
+  const c2 = done[1].sessionUpdate === 'tool_call_update' ? done[1].content ?? [] : []
+  assert.deepEqual(c2[0], { type: 'diff', path: '/work/src/a.ts', oldText: 'teh', newText: 'the' })
+  assert.deepEqual(c2[1], { type: 'content', content: { type: 'text', text: 'Edited src/a.ts' } })
+  c.close()
+})
+
+/** A run that asks about one bash call, then waits for the answer. */
+function askingRun(fake: FakeLanguid, always: boolean) {
+  const args = JSON.stringify({ call_intention: 'Delete the build', command: 'rm -rf build' })
+  return [
+    (r: FakeRun) => fake.push(r, { type: 'tool_call', id: 'b1', tool: 'bash', arguments: args }),
+    (r: FakeRun) => fake.push(r, { type: 'approval', id: 'b1', tool: 'bash', arguments: args, request: 'at://req/1', ...(always ? { always: { command: 'rm' } } : {}) }),
+    (r: FakeRun) => {
+      const a = fake.answers.get('at://req/1')
+      if (!a) return false
+      fake.push(r, { type: 'decision', id: 'b1', approved: a.approved })
+      fake.push(r, { type: 'tool_result', id: 'b1', tool: 'bash', output: a.approved ? '' : 'the owner denied this tool call', isError: !a.approved })
+    },
+  ]
+}
+
+for (const [choice, always, approved] of [['allow', true, true], ['always', true, true], ['deny', false, false]] as const) {
+  test(`an approval answered ${choice} in the editor`, async () => {
+    const fake = new FakeLanguid()
+    const c = connect(fake, { permission: async () => ({ outcome: { outcome: 'selected', optionId: choice } }) })
+    await init(c.agent)
+    const { sessionId } = await c.agent.request('session/new', { cwd: '/work', mcpServers: [] })
+    fake.next = askingRun(fake, always)
+    const res = await c.agent.request('session/prompt', { sessionId, prompt: [{ type: 'text', text: 'clean up' }] })
+    assert.equal(res.stopReason, 'end_turn')
+    assert.equal(c.permissions.length, 1)
+    assert.equal(c.permissions[0].toolCall.title, 'Delete the build')
+    assert.deepEqual(c.permissions[0].options.map((o) => [o.optionId, o.kind]), [['allow', 'allow_once'], ...(always ? [['always', 'allow_always']] : []), ['deny', 'reject_once']])
+    assert.deepEqual(fake.calls.find((x) => x.method === 'answerApproval')?.args, ['at://req/1', approved, { always: choice === 'always', via: 'acp' }])
+    c.close()
+  })
+}
+
+test('an approval answered elsewhere first closes the editor\'s dialog', async () => {
+  const fake = new FakeLanguid()
+  let withdrawn = false
+  const c = connect(fake, {
+    // The person never answers here: the dialog stays open until it's withdrawn.
+    permission: (_p, signal) =>
+      new Promise((resolve) =>
+        signal.addEventListener('abort', () => {
+          withdrawn = true
+          resolve({ outcome: { outcome: 'cancelled' } })
+        }),
+      ),
+  })
+  await init(c.agent)
+  const { sessionId } = await c.agent.request('session/new', { cwd: '/work', mcpServers: [] })
+  const steps = askingRun(fake, false)
+  // Answered in the Inbox once the dialog is open.
+  steps[2] = (r) => {
+    if (!c.permissions.length) return false
+    fake.push(r, { type: 'decision', id: 'b1', approved: true })
+    fake.push(r, { type: 'tool_result', id: 'b1', tool: 'bash', output: '', isError: false })
+  }
+  fake.next = steps
+  const res = await c.agent.request('session/prompt', { sessionId, prompt: [{ type: 'text', text: 'clean up' }] })
+  await settle()
+  assert.equal(res.stopReason, 'end_turn')
+  assert.equal(withdrawn, true)
+  assert.equal(fake.calls.some((x) => x.method === 'answerApproval'), false)
+  c.close()
+})
+
+test('session/cancel stops the run and the prompt ends cancelled', async () => {
+  const fake = new FakeLanguid()
+  const c = connect(fake)
+  await init(c.agent)
+  const { sessionId } = await c.agent.request('session/new', { cwd: '/work', mcpServers: [] })
+  fake.next = [(r) => void (r.partial = 'Working on it'), () => false]
+  const prompt = c.agent.request('session/prompt', { sessionId, prompt: [{ type: 'text', text: 'long job' }] })
+  while (!text(c.updates)) await settle()
+  await c.agent.notify('session/cancel', { sessionId })
+  assert.equal((await prompt).stopReason, 'cancelled')
+  assert.deepEqual(fake.calls.find((x) => x.method === 'stopRun')?.args, ['run1'])
+  c.close()
+})
+
+test('a failed run is a JSON-RPC error with its message', async () => {
+  const fake = new FakeLanguid()
+  const c = connect(fake)
+  await init(c.agent)
+  const { sessionId } = await c.agent.request('session/new', { cwd: '/work', mcpServers: [] })
+  fake.next = [
+    (r) => {
+      r.status = 'error'
+      r.error = 'out of credit'
+    },
+  ]
+  await assert.rejects(c.agent.request('session/prompt', { sessionId, prompt: [{ type: 'text', text: 'hi' }] }), /out of credit/)
+  c.close()
+})
+
+test('/compact summarizes the thread', async () => {
+  const fake = new FakeLanguid()
+  const c = connect(fake)
+  await init(c.agent)
+  const { sessionId } = await c.agent.request('session/new', { cwd: '/work', mcpServers: [] })
+  await c.agent.request('session/prompt', { sessionId, prompt: [{ type: 'text', text: '/compact' }] })
+  await settle()
+  assert.equal(text(c.updates), 'Nothing to compact yet.')
+  fake.next = [(r) => fake.push(r, { type: 'text', text: 'ok' })]
+  await c.agent.request('session/prompt', { sessionId, prompt: [{ type: 'text', text: 'hi' }] })
+  await c.agent.request('session/prompt', { sessionId, prompt: [{ type: 'text', text: '/compact keep the plan' }] })
+  await settle()
+  assert.deepEqual(fake.calls.find((x) => x.method === 'compact')?.args, ['th1', { force: true, instructions: 'keep the plan' }])
+  assert.match(text(c.updates), /Compacted: about 12,000 tokens down to 3,000\.$/)
+  c.close()
+})
+
+test('session/load replays the thread; session/list lists threads', async () => {
+  const fake = new FakeLanguid()
+  fake.context = [
+    { role: 'system', content: 'prompt' },
+    { role: 'user', content: 'what is here?', timestamp: 0 },
+    { role: 'assistant', content: [{ type: 'text', text: 'Looking.' }, { type: 'toolCall', id: 't1', name: 'ls', arguments: { call_intention: 'List the folder', path: '.' } }] },
+    { role: 'toolResult', toolCallId: 't1', toolName: 'ls', content: [{ type: 'text', text: 'a.ts' }], isError: false },
+    { role: 'assistant', content: [{ type: 'text', text: 'One file.' }] },
+  ]
+  const c = connect(fake)
+  await init(c.agent)
+  const list = await c.agent.request('session/list', { cwd: '/work' })
+  assert.deepEqual(list.sessions, [{ sessionId: 'th9', cwd: '/work', title: 'An old chat', updatedAt: '2026-12-01T00:00:00.000Z' }])
+  const loaded = await c.agent.request('session/load', { sessionId: 'th9', cwd: '/work', mcpServers: [] })
+  await settle()
+  assert.equal(loaded.modes?.currentModeId, 'auto')
+  assert.deepEqual(fake.calls.find((x) => x.method === 'getContext')?.args, ['th9'])
+  assert.deepEqual(c.updates.filter((u) => u.sessionUpdate !== 'available_commands_update').map((u) => u.sessionUpdate), ['user_message_chunk', 'agent_message_chunk', 'tool_call', 'tool_call_update', 'agent_message_chunk'])
+  assert.equal(text(c.updates, 'user_message_chunk'), 'what is here?')
+  assert.equal(text(c.updates), 'Looking.One file.')
+
+  // A prompt after loading continues that thread.
+  fake.next = [(r) => fake.push(r, { type: 'text', text: 'ok' })]
+  await c.agent.request('session/prompt', { sessionId: 'th9', prompt: [{ type: 'text', text: 'and now?' }] })
+  assert.equal((fake.calls.find((x) => x.method === 'run')!.args[1] as { thread?: string }).thread, 'th9')
+  c.close()
+})
+
+test('tool kinds and prompt input', () => {
+  assert.deepEqual(['read', 'ls', 'find', 'grep', 'edit', 'write', 'bash', 'web_search', 'web_fetch', 'block_append'].map(toolKind), ['read', 'read', 'search', 'search', 'edit', 'edit', 'execute', 'search', 'fetch', 'other'])
+  assert.deepEqual(promptInput([{ type: 'resource_link', name: 'a.ts', uri: 'file:///a.ts' }]), { text: '[a.ts](file:///a.ts)', images: [] })
+})

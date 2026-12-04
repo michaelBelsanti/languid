@@ -272,6 +272,7 @@ Anything no rule covers asks you first, in the web chat or on Discord. See `src/
   | `ai.languid.agent.setModel` | procedure | change the agent's model |
   | `ai.languid.agent.run` | procedure | start a run inside the service (`prompt`, optional `thread` or `continue`, `approval`: `"ask"`, `"allow"` or `"deny"`; older clients pass `approveWrites`); returns `{run, thread}` right away |
   | `ai.languid.agent.getRun` | query | a run's status and its events (text, tool calls, results, and `approval` events with the `request` URI to answer) from `since` on |
+  | `ai.languid.agent.stopRun` | procedure | stop a run (`run`) as the web chat's Stop does: the turn ends and its waiting approvals are denied; `{stopped: false}` when it had already ended |
   | `ai.languid.approval.list` | query | calls waiting for the owner's yes (`thread` optional): each open `ai.languid.approval.request` with its URI, tool, arguments, intention, computer, always-allow rule, expiry and the run waiting on it |
   | `ai.languid.approval.answer` | procedure | answer one (`request` URI, `approved`, optional `always` and `via`): writes the owner's `ai.languid.tool.approval` and wakes the run or tool; `NotWaiting` (409) once it's answered, expired or nothing waits on it. Pi method requests allow only a one-time answer from the owner, not an app token. |
   | `ai.languid.model.list` | query | models the service has credentials for |
