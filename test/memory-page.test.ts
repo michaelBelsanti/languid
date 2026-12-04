@@ -18,12 +18,13 @@ const block = (b: Partial<Block> & { label: string }): Block => ({
 const blocks = [
   block({ label: 'persona', description: 'Who I am and how I work', value: 'I am scout.', pinned: true }),
   block({ label: 'languid-system', description: 'Notes from Languid for the agent', value: 'x'.repeat(3026), pinned: true, readOnly: true }),
+  block({ label: 'onboarding', description: 'Use block_replace to tick steps', value: '1. Connect a computer.' }),
   block({ label: 'projects', description: 'Active projects', value: 'Launch.\nWebsite.' }),
 ]
 
 test('memory page: a summary line, two kit sections and one closed row per block', () => {
   const html = memoryPage({ agent: 'scout', handle: 'scout.test', blocks }).body
-  assert.match(html, /<p class="mem-sum"><span class="k-dots"><span><span>3 blocks<\/span><span>3,037 characters every turn<\/span>/)
+  assert.match(html, /<p class="mem-sum"><span class="k-dots"><span><span>4 blocks<\/span><span>3,037 characters every turn<\/span>/)
   assert.doesNotMatch(html, /characters in front of|<h2>Pinned<\/h2><ul class="blocks"|Read it/)
   // Pinned first, sorted by label; the section's aside is the pinned total.
   assert.match(html, /<section class="k-sec" id="pinned"><header><h2>Pinned<\/h2><span>3,037<\/span><\/header><ul class="k-list"><li data-label="languid-system">[^]*<li data-label="persona">/)
@@ -38,7 +39,8 @@ test('memory page: a summary line, two kit sections and one closed row per block
   // Languid's block: a lock tag, its own description (no owner prose), no Correct.
   const system = html.slice(html.indexOf('<li data-label="languid-system">'), html.indexOf('<li data-label="persona">'))
   assert.match(system, /<span class="k-tag" title="Languid writes this block"><svg[^]*?<\/svg>Languid<\/span>/)
-  assert.match(system, /<span class="k-sub">Notes from Languid for the agent<\/span>/)
+  assert.match(system, /<span class="k-sub">Notes from Languid<\/span>/)
+  assert.doesNotMatch(html, /Notes from Languid for the agent/)
   assert.doesNotMatch(html, /the same for every agent|Setup steps scout walks you through/)
   assert.doesNotMatch(system, /class="correct"/)
   assert.match(system, /<div class="text long">/)
@@ -47,7 +49,9 @@ test('memory page: a summary line, two kit sections and one closed row per block
   assert.match(persona, /<div class="body"><div class="text">I am scout\.<\/div><div class="acts"><form method="post" action="\/agents\/scout\/memory"><input type="hidden" name="action" value="pin">[^]*?name="pinned" value="off">[^]*?Unpin<\/button><\/form>/)
   assert.match(persona, /<span class="facts"><span class="k-dots"><span><span>11 of 5,000<\/span><span>Updated Dec 2, 2026<\/span>/)
   assert.match(persona, /<details class="correct"><summary [^>]*><svg[^]*?<\/svg>Correct<\/summary>[^]*?<button class="k-primary">Send correction<\/button>/)
-  assert.equal(html.match(/class="k-primary"/g)?.length, 2, 'one filled button per correctable block')
+  assert.equal(html.match(/class="k-primary"/g)?.length, 3, 'one filled button per correctable block')
+  assert.match(html, /<li data-label="onboarding">[^]*?<span class="k-sub">Setup steps<\/span>/)
+  assert.doesNotMatch(html, /block_replace/)
   // Not pinned: a book glyph and Pin.
   const rest = html.slice(html.indexOf('id="unpinned"'))
   assert.match(rest, /<li data-label="projects">[^]*?name="pinned" value="on">[^]*?Pin<\/button>/)

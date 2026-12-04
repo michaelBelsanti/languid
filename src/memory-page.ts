@@ -5,7 +5,7 @@
 // memory.js opens the row a link points at, adds correcting a selection and follows the run.
 
 import crypto from 'node:crypto'
-import type { Block } from './records.ts'
+import { ONBOARDING_LABEL, SYSTEM_LABEL, type Block } from './records.ts'
 import { CHEVRON, dots, KIT_CSS, notice, section } from './ui-kit.ts'
 import { AGENT_HEAD, agentBase, esc, page, type Page } from './web.ts'
 
@@ -209,7 +209,10 @@ export function memoryPage(v: MemoryView): Page {
     `<p class="go"><button class="k-primary">Send correction</button><span class="status" role="status"></span></p>` +
     `</form></details>`
 
+  // Languid's own blocks carry descriptions written for the agent; the owner sees a short line instead.
+  const OWNER_SUBS: Record<string, string> = { [SYSTEM_LABEL]: 'Notes from Languid', [ONBOARDING_LABEL]: 'Setup steps' }
   const row = (b: Block) => {
+    const sub = OWNER_SUBS[b.label] ?? b.description
     const used = b.limit > 0 ? Math.min(100, Math.round((b.value.length / b.limit) * 100)) : 0
     const updated = day(b.updatedAt)
     // A long block scrolls in place, fading at the bottom edge.
@@ -221,7 +224,7 @@ export function memoryPage(v: MemoryView): Page {
       `<span class="k-main"><span class="k-title"><span class="name">${esc(b.label)}</span>` +
       (b.readOnly ? `<span class="k-tag" title="Languid writes this block">${ICON_LOCK}Languid</span>` : '') +
       `</span>` +
-      (b.description ? `<span class="k-sub">${esc(b.description)}</span>` : '') +
+      (sub ? `<span class="k-sub">${esc(sub)}</span>` : '') +
       `</span>` +
       `<span class="k-meta">${n(b.value.length)}<span class="meter" role="img" aria-label="${used}% full"><i style="width:${used}%"></i></span></span>` +
       `${CHEVRON}</summary>` +
