@@ -60,7 +60,9 @@ test('a wake routes by thread, then channel; its text names who, where and how t
 test('the reply allowance: a post into the woken place only', () => {
   assert.equal(colibriReplyAllowed(CHANNEL, JSON.stringify({ action: 'post', replyTo: MSG, text: 'hi' })), true)
   assert.equal(colibriReplyAllowed(CHANNEL, JSON.stringify({ action: 'post', channel: CHANNEL, text: 'hi' })), true)
-  assert.equal(colibriReplyAllowed(CHANNEL, JSON.stringify({ action: 'post', channel: ELSEWHERE, replyTo: MSG, text: 'hi' })), false)
+  // A reply to a message there, however the channel is named (post() refuses one that isn't the reply's own).
+  assert.equal(colibriReplyAllowed(CHANNEL, JSON.stringify({ action: 'post', channel: 'general', space: 'The Ring', replyTo: MSG, text: 'hi' })), true)
+  assert.equal(colibriReplyAllowed(CHANNEL, JSON.stringify({ action: 'post', replyTo: `${ELSEWHERE}/${OTHER}/social.colibri.beta.message/3k`, text: 'hi' })), false)
   assert.equal(colibriReplyAllowed(CHANNEL, JSON.stringify({ action: 'post', channel: 'general', text: 'hi' })), false)
   assert.equal(colibriReplyAllowed(CHANNEL, JSON.stringify({ action: 'post', text: 'hi' })), false)
   assert.equal(colibriReplyAllowed(CHANNEL, JSON.stringify({ action: 'join', invite: 'x' })), false)
@@ -216,6 +218,12 @@ test('in the harness: a reply where the agent was woken skips the owner; anythin
   assert.equal(await h.checkToolCall('c1', 'colibri_send'), undefined)
   assert.equal(await h.checkToolCall('c2', 'colibri_send'), 'the owner denied it')
   assert.equal(asked, 2)
+  // The thread kept for that channel allows it in every run there, after a restart too.
+  h.colibriWakes.clear()
+  assert.equal(await h.checkToolCall('c1', 'colibri_send'), 'the owner denied it')
+  h.entry.colibriRoutes = { [CHANNEL]: 't1' }
+  assert.equal(await h.checkToolCall('c1', 'colibri_send'), undefined)
+  assert.equal(await h.checkToolCall('c2', 'colibri_send'), 'the owner denied it')
 })
 
 test('an unmarked account in a Space is marked and listens; one in none is not asked again soon', async (t) => {

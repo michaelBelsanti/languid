@@ -3139,6 +3139,13 @@ export function createService(opts: ServeOptions) {
       }) } : {}),
     })
     log(`run ${run.id}: ${name}/${th} waits on the owner for ${parked.length} call(s) asked before a restart`)
+    // A Colibri reply where a mention woke the agent needs no answer (store.ts colibriReplyAllowed): it goes now.
+    for (const c of parked) {
+      if (c.value.tool !== 'colibri_send' || !approvals.has(c.value.callId) || !h.colibriReplyAllowed(th, c.value.argumentsJson)) continue
+      if (h.decideCall(c.value).effect === 'deny') continue
+      log(`run ${run.id}: a Colibri reply waiting from before the restart goes without asking`)
+      approvals.get(c.value.callId)!(true)
+    }
     return run
   }
 

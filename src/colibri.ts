@@ -156,8 +156,8 @@ export function colibriInviteNote(text: string): string | undefined {
 
 /**
  * Whether a colibri_send call is a post into `place` (a channel or thread's space ref): the place a
- * Colibri mention woke the agent in (colibri-listen.ts), where its reply needs no approval. The
- * channel and replyTo it names, as space URIs, must both be that place; a channel by name still asks.
+ * Colibri mention woke the agent in (colibri-listen.ts), where its reply needs no approval: a reply
+ * to a message there, or a post naming that channel by its space URI (a channel by name still asks).
  */
 export function colibriReplyAllowed(place: string | undefined, argumentsJson: string | undefined): boolean {
   if (!place) return false
@@ -168,8 +168,9 @@ export function colibriReplyAllowed(place: string | undefined, argumentsJson: st
     return false
   }
   if (a.action !== 'post') return false
-  const named = [a.channel, a.replyTo].filter((v) => v !== undefined && v !== null && v !== '')
-  return named.length > 0 && named.every((v) => channelRef(v) === place)
+  // A reply to a message there: post() refuses a channel that isn't the reply's own, whatever it's called.
+  if (typeof a.replyTo === 'string' && a.replyTo) return channelRef(a.replyTo) === place
+  return channelRef(a.channel) === place
 }
 
 export class ColibriError extends Error {}

@@ -1569,8 +1569,18 @@ export class AgentStore {
 
   private colibriChecked = false
 
-  /** Thread rkey -> the Colibri channel or thread (space ref) a mention woke it for, while that run lasts: colibri_send posts there need no approval. */
+  /** Thread rkey -> the Colibri channel or thread (space ref) a mention just woke it for, before its route is saved. */
   readonly colibriWakes = new Map<string, string>()
+
+  /**
+   * Whether a colibri_send call in `thread` is a reply into the Colibri channel or thread that thread
+   * is kept for (AgentEntry.colibriRoutes): no approval, in every run there, a recovered one included.
+   */
+  colibriReplyAllowed(thread: string, argumentsJson: string | undefined): boolean {
+    const routed = Object.entries(this.entry.colibriRoutes ?? {}).filter(([, t]) => t === thread).map(([place]) => place)
+    const woken = this.colibriWakes.get(thread)
+    return [...routed, ...(woken ? [woken] : [])].some((place) => colibriReplyAllowed(place, argumentsJson))
+  }
 
   /**
    * Once per process, for an agent its owner let call Colibri's AppView (a service rule for it) that
@@ -2376,7 +2386,7 @@ export class AgentStore {
       return undefined
     }
     // A reply where a Colibri mention woke the agent goes out without asking, unless the owner's rules say no (src/colibri-listen.ts).
-    if (rec && toolName === 'colibri_send' && colibriReplyAllowed(this.colibriWakes.get(rec.value.thread), rec.value.argumentsJson) && this.decideCall(rec.value).effect !== 'deny') {
+    if (rec && toolName === 'colibri_send' && this.colibriReplyAllowed(rec.value.thread, rec.value.argumentsJson) && this.decideCall(rec.value).effect !== 'deny') {
       this.noteDecision(toolCallId, { by: 'rule', approved: true, reason: 'a reply on Colibri where the agent was mentioned' })
       return undefined
     }
