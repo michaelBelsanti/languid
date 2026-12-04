@@ -154,6 +154,24 @@ export function colibriInviteNote(text: string): string | undefined {
   return `The newest message has a Colibri invite link${ids}. Call the colibri tool with action "preview" and invite "${link}", say what the Space is, and offer to join with colibri_send (action "join", same invite).${fallback}`
 }
 
+/**
+ * Whether a colibri_send call is a post into `place` (a channel or thread's space ref): the place a
+ * Colibri mention woke the agent in (colibri-listen.ts), where its reply needs no approval. The
+ * channel and replyTo it names, as space URIs, must both be that place; a channel by name still asks.
+ */
+export function colibriReplyAllowed(place: string | undefined, argumentsJson: string | undefined): boolean {
+  if (!place) return false
+  let a: Record<string, unknown>
+  try {
+    a = JSON.parse(argumentsJson ?? '{}') ?? {}
+  } catch {
+    return false
+  }
+  if (a.action !== 'post') return false
+  const named = [a.channel, a.replyTo].filter((v) => v !== undefined && v !== null && v !== '')
+  return named.length > 0 && named.every((v) => channelRef(v) === place)
+}
+
 export class ColibriError extends Error {}
 
 /** The Colibri tools for one agent. `call` reaches the AppView; tests pass their own. */

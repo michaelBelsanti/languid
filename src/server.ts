@@ -71,7 +71,7 @@ import { backlinksOf, collectionPage, navHref, recordPage, recordsIndexPage, ref
 import { SpaceRepo, type SpaceRecord } from './atproto/space.ts'
 import { DELETE_PUBLIC_PROFILES, deletePublicProfile, moveOwnerProfile, readOwnerProfile, writeOwnerConsent, writeOwnerProfile } from './owner-space.ts'
 import { atprotoSigningKey, guardedFetch, resolveRepo, verifiedHandle, xrpcUrl } from './atproto/identity.ts'
-import { parseServiceTarget, serviceLabel } from './atproto/service-proxy.ts'
+import { parseServiceTarget, resolveService, serviceLabel } from './atproto/service-proxy.ts'
 import { DAILY_REPLIES, gate, MESSAGE_METHOD, MESSAGE_REPLY_METHOD, ReplyCap, WHO_LABEL } from './messaging.ts'
 import { ServiceAuth, ServiceAuthError, didDocument as serviceDidDocument, looksLikeJwt, serviceDid } from './service-auth.ts'
 import { decide, DEFAULT_POLICY, isServiceRule, isWriteRule, isXrpcRule, parsePolicy, serviceRule, writeRule, xrpcRule, XRPC_CALL_METHOD } from './policy.ts'
@@ -189,7 +189,8 @@ import { discordRoutes } from './routes/discord.ts'
 import { telegramRoutes } from './routes/telegram.ts'
 import { isSpaceUri, parseSpaceUri } from './space-uri.ts'
 import { accessWords, addMember, COLIBRI_MOD_SCOPE, lacksManage, parseRequestPath, requestKey, requestPath, spaceHostOf, spaceWords, type AccessDecision, type AccessRequest, type SpaceAccessArgs, type SpaceAccessOutcome } from './space-access.ts'
-import { appViewCall, COLIBRI, type AppViewCall, type ColibriAgent } from './colibri.ts'
+import { appViewCall, COLIBRI, colibriAppView, type AppViewCall, type ColibriAgent } from './colibri.ts'
+import { ColibriListener, placeOf, socketUrl, SYNC, wakeText } from './colibri-listen.ts'
 import type { PendingSignIn } from './inbox-page.ts'
 import { COLIBRI_APPVIEW_SCOPE, scopesOfExtra } from './scopes.ts'
 import { AgentTelemetry, clientReport, errorReport, feedbackRecord, languidVersion, replyRecord, scrub, setTelemetryRecipient, TELEMETRY_RECIPIENT, TelemetryError, type ErrorReport, type FeedbackItem, type Source } from './telemetry.ts'
@@ -345,6 +346,8 @@ export interface ServeOptions {
   discord?: boolean
   /** Point Telegram's webhooks at this service (on by default; tests turn it off). */
   telegram?: boolean
+  /** Agents in Colibri Spaces listen for mentions (src/colibri-listen.ts). Default: on, except with a given state (tests). */
+  colibriListen?: boolean
   /** Cloud sandboxes (sandboxes.ts). Defaults to Modal when MODAL_TOKEN_ID and MODAL_TOKEN_SECRET are set; tests pass a fake. */
   sandboxes?: SandboxProvider
   /** Model steps on remote workers (remote-steps.ts). Defaults to Modal when LANGUID_REMOTE_STEPS=modal and LANGUID_STEP_SECRET are set. */
@@ -8084,6 +8087,54 @@ export function createService(opts: ServeOptions) {
     sharedToken: () => process.env.TELEGRAM_BOT_TOKEN || undefined,
   })
 
+  /**
+   * Colibri wake-on-mention (src/colibri-listen.ts): a mention of an agent, or a reply to it, in a
+   * Colibri Space is a run in the thread kept for that channel, sent as the person who wrote it. The
+   * agent decides whether to answer; a colibri_send post back there skips approval while the run lasts.
+   * Not for a self agent: its mentions are its owner's own.
+   */
+  const colibriListener = new ColibriListener({
+    agents: () => Object.values(reads.view().agents).filter((a) => a.colibri && !a.self).map((a) => ({ name: a.name, did: a.agent.did })),
+    url: async (agent) => {
+      const h = await store(agent, null)
+      const target = parseServiceTarget(colibriAppView())
+      if (target.kind !== 'remote') throw new Error('the Colibri AppView is not a remote service')
+      const svc = await resolveService(target, reads.view().pds)
+      const { token } = await h.session.call<{ token: string }>('com.atproto.server.getServiceAuth', { params: { aud: svc.did, lxm: SYNC.subscribeEvents } })
+      return socketUrl(svc.endpoint, token)
+    },
+    call: async (agent, nsid, o) => {
+      const h = await store(agent, null)
+      return colibriAs({ did: h.entry.agent.did, session: h.session, pds: reads.view().pds })(nsid, o)
+    },
+    left: (agent) => void store(agent, null).then((h) => h.setColibriMember(false), (e: unknown) => log(`colibri ${agent}: not marked as out of Colibri: ${e instanceof Error ? e.message : e}`)),
+    wake: async (agent, n, where) => {
+      const h = await store(agent, null)
+      const owner = h.entry.owner ?? reads.installOwner()
+      if (!owner) throw new Error('the agent has no owner')
+      const retry = limit('model', owner)
+      if (retry) throw new Error(`rate limited for ${retry}s`)
+      const place = placeOf(n)
+      const routed = h.entry.colibriRoutes?.[place]
+      let thread = routed && h.threads.some((t) => t.rkey === routed) ? routed : undefined
+      const title = n.threadName ? `Colibri: ${n.threadName}` : `Colibri: #${where.channel ?? 'channel'}${where.community ? ` in ${where.community}` : ''}`
+      thread ??= await withLock(agent, async () => (await h.newThread(title)).rkey)
+      h.setColibriRoute(place, thread)
+      h.colibriWakes.set(thread, place)
+      const words = `Colibri, ${where.community ?? 'a Space'} #${where.channel ?? '?'}${n.threadName ? `, thread "${n.threadName}"` : ''}`
+      const started = await startRun({ did: owner, via: 'session' }, { agent, prompt: wakeText(n, where), thread, via: 'colibri', place: words, from: { did: n.author.did, via: 'colibri', place: words }, clientMessageId: `colibri:${n.id}` }, 'ask')
+      if (!started.run || started.accepted === 'duplicate') return
+      // The reply allowance lasts as long as the run.
+      const th = thread
+      void (async () => {
+        const until = Date.now() + 6 * 3600_000
+        while (runs.get(started.run)?.status === 'running' && Date.now() < until) await new Promise((r) => setTimeout(r, 2000))
+        if (h.colibriWakes.get(th) === place && !runs.activeFor(agent, th)) h.colibriWakes.delete(th)
+      })()
+    },
+    log,
+  })
+
   /** The owner's computers (joined, or named by one of their agents), and whether `agent` may use each. */
   async function agentComputers(owner: string, agent: string) {
     const state = reads.view()
@@ -12855,6 +12906,8 @@ export function createService(opts: ServeOptions) {
       if (process.env.LANGUID_SECRET_KEY && !opts.state) saveState(loadState())
       if (opts.discord !== false) discord.startAll()
       if (opts.telegram !== false) void telegram.startAll()
+      // After boot's busy first minute (host boot stalls): sockets open one at a time from then on.
+      if (opts.colibriListen ?? !opts.state) setTimeout(() => colibriListener.start(), opts.colibriListen ? 0 : 45_000).unref()
       if (opts.ops) {
         ops.start()
         analytics.start()
@@ -12939,6 +12992,7 @@ export function createService(opts: ServeOptions) {
       // A script waiting on the owner holds a worker thread; its question outlives the process.
       for (const h of loadedStores.values()) abandonScripts(h)
       discord.stopAll()
+      colibriListener.stop()
       await ticking
       await sailReconciling
       // Machine runs stop at the abort; their records say where to go on after a restart.

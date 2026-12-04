@@ -75,7 +75,7 @@ import type { McpProvider } from './mcp-host.ts'
 import { askInsteadOfAllow, DEFAULT_POLICY, parsePolicy, withBuiltins, type Policy } from './policy.ts'
 import { agentShellProblem, decideCall, emptyRules, NO_RULES, type CallDecision, type ComputerRules } from './permissions.ts'
 import { withCanonicalModel } from './model-aliases.ts'
-import { appViewCall, COLIBRI, COLIBRI_HINT, colibriAppView, colibriEnabled, runColibri } from './colibri.ts'
+import { appViewCall, COLIBRI, COLIBRI_HINT, colibriAppView, colibriEnabled, colibriReplyAllowed, runColibri } from './colibri.ts'
 import { VISITOR_EXCLUDED, VISITOR_TOOLS, visitorNote } from './messaging.ts'
 import { DESKTOP_INTRO, GROUP_POSTS, HELPER_EXCLUDED, intentionProblem, isPack, TOOL_PACKS, type PackId, METHOD_TOOLS, migratePrompt, piTools, specByName, takesLock, withoutIntention } from './tools.ts'
 
@@ -1557,7 +1557,20 @@ export class AgentStore {
     }
   }
 
+  /** The thread a Colibri channel or thread's mentions wake the agent in (src/colibri-listen.ts), kept in state.json. */
+  setColibriRoute(place: string, thread: string) {
+    if (this.entry.colibriRoutes?.[place] === thread) return
+    const set = (e: AgentEntry | undefined) => {
+      if (e) e.colibriRoutes = { ...(e.colibriRoutes ?? {}), [place]: thread }
+    }
+    set(this.entry)
+    updateState(this.state, (s) => set(s.agents[this.entry.name]))
+  }
+
   private colibriChecked = false
+
+  /** Thread rkey -> the Colibri channel or thread (space ref) a mention woke it for, while that run lasts: colibri_send posts there need no approval. */
+  readonly colibriWakes = new Map<string, string>()
 
   /**
    * Once per process, for an agent its owner let call Colibri's AppView (a service rule for it) that
@@ -2360,6 +2373,11 @@ export class AgentStore {
       const ok = await approve(rec.value)
       if (ok !== true) return typeof ok === 'string' ? ok : 'the owner denied this tool call'
       this.mcpApproved.add(toolCallId)
+      return undefined
+    }
+    // A reply where a Colibri mention woke the agent goes out without asking, unless the owner's rules say no (src/colibri-listen.ts).
+    if (rec && toolName === 'colibri_send' && colibriReplyAllowed(this.colibriWakes.get(rec.value.thread), rec.value.argumentsJson) && this.decideCall(rec.value).effect !== 'deny') {
+      this.noteDecision(toolCallId, { by: 'rule', approved: true, reason: 'a reply on Colibri where the agent was mentioned' })
       return undefined
     }
     if (rec && needsApproval(toolName) && approve) {
