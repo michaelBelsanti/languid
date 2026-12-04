@@ -377,7 +377,7 @@ test('own search keys: sealed, checked, free, and open to outside callers', asyn
     push: { configured: false, devices: [], on: false },
   }).body
   assert.match(withColibri, /<a class="k-btn" href="\/agents\/void\.comind\.network\/settings\/colibri">Void<\/a>/)
-  assert.match(withColibri, /aria-label="Notify me by email" disabled/)
+  assert.match(withColibri, /aria-label="Notify me on email" disabled/)
   assert.doesNotMatch(withColibri, /We send a code to confirm|Add your account email first/)
 
   assert.equal(removeSearchKey(state, me, 'exa'), true)
@@ -398,4 +398,21 @@ test('web fetch: a front page the owner named as a bare domain counts as theirs'
   assert.equal(namesHost('mail me@delve.town', 'delve.town'), false)
   assert.equal(namesHost('a.delve.town', 'delve.town'), false)
   assert.equal(namesHost('localhost', 'localhost'), false)
+})
+
+test('Notifications page: a failed send shows under the address field, and the Email row says what is missing', () => {
+  const base = { discord: { bots: [], on: false }, telegram: { linked: [], on: false }, push: { configured: false, devices: [], on: false } }
+  const empty = String(notifyPage({ ...base, email: { configured: true, verified: false, pending: false, on: false } }).body)
+  assert.doesNotMatch(empty, /We send a code|Add your account email first/)
+  assert.match(empty, /aria-label="Notify me on email" disabled>[^]*?<\/button><label class="ntf-add" for="ntf-email">Add email<\/label>/)
+  assert.match(empty, /aria-label="Notify me on Discord" disabled>[^]*?<\/button><a class="ntf-add" href="\/discord">Add a bot<\/a>/)
+  assert.match(empty, /id="ntf-email"/)
+  const failed = String(notifyPage({ ...base, email: { configured: true, verified: false, pending: false, on: false }, emailError: "Couldn't send the confirmation code. Try again later." }).body)
+  assert.match(failed, /aria-invalid="true" aria-describedby="ntf-email-err"/)
+  assert.match(failed, /<p class="ntf-err" id="ntf-email-err" role="alert">Couldn&#39;t send the confirmation code\. Try again later\.<\/p>/)
+  assert.doesNotMatch(failed, /<p class="k-notice/)
+  // With no address field on the page (waiting for a code), the error falls back to a notice.
+  const pending = String(notifyPage({ ...base, email: { configured: true, address: 'a@b.co', verified: false, pending: true, on: false }, emailError: 'A code went out under a minute ago.' }).body)
+  assert.match(pending, /k-notice error/)
+  assert.match(pending, />Not confirmed</)
 })

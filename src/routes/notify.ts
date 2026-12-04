@@ -89,8 +89,17 @@ export function notifyRoutes(ctx: PageCtx, deps: NotifyDeps): Route[] {
         return sendJson(res, 400, { error: 'InvalidRequest', message: `Couldn't turn it on: ${e?.message ?? e}` })
       }
     }
+    let action: string | null = null
     const back = (notice: { text: string; error?: boolean }, anchor?: string) => {
-      seeOtherWithNotice(res, who.did, url.pathname, notice, anchor ? `#${anchor}` : '')
+      // An error from the address field (Send code, Change) shows under the field rather than as a notice.
+      const field = notice.error && action === 'email-add' ? '&field=email' : ''
+      seeOtherWithNotice(res, who.did, url.pathname, notice, field + (anchor ? `#${anchor}` : ''))
+    }
+    /** What a person sees when an email didn't go: a limit's own sentence, or a plain one with comail's code kept for the log. */
+    const sendFailed = (sent: { outcome: string; error?: string }, what: string) => {
+      if (sent.outcome !== 'failed') return sent.error ?? ''
+      log(`${who.handle} /settings/notifications ${what} not sent: ${sent.error}`)
+      return `Couldn't send the ${what}. Try again later.`
     }
     /** An agent's display name, for the page and the tests; never the handle. */
     const nameOf = (agent: string) => { const e = reads.agent(agent); return e ? displayNameOf(e) : '' }
@@ -99,7 +108,7 @@ export function notifyRoutes(ctx: PageCtx, deps: NotifyDeps): Route[] {
       if (!ctx.logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
       if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))
       const form = new URLSearchParams(await readText(req, MAX_BODY.register))
-      const action = form.get('action')
+      action = form.get('action')
       // Web search moved to Model connections; forms from an old copy of this page go there.
       if (action && SEARCH_ACTIONS.includes(action)) {
         res.writeHead(307, { location: '/settings/models', 'cache-control': 'no-store' })
@@ -123,7 +132,7 @@ export function notifyRoutes(ctx: PageCtx, deps: NotifyDeps): Route[] {
           if (!validEmail(address)) return back({ text: "That doesn't look like an email address.", error: true })
           const code = startEmailVerification(state, who.did, address)
           const sent = await sendAccountEmail({ ...accountMail, cfg }, 'confirm', address, confirmCodeEmail(code, serviceOrigin()))
-          if (sent.error) return back({ text: sent.error, error: true })
+          if (sent.error) return back({ text: sendFailed(sent, 'confirmation code'), error: true })
           // The send can take seconds: write the new code into a fresh copy of state, not the one read before it.
           const email = state.notify![who.did].email
           updateState(state, (fresh) => {
@@ -169,7 +178,7 @@ export function notifyRoutes(ctx: PageCtx, deps: NotifyDeps): Route[] {
             const held = testEmails.take(who.did)
             if (held) return back({ text: held, error: true })
             const sent = await sendAccountEmail({ ...accountMail, shared: true }, 'confirm', to, { subject: 'Languid can reach you here', text: 'When something needs you, your agents will email this address.\n\nLanguid' })
-            if (sent.error) return back({ text: sent.error, error: true })
+            if (sent.error) return back({ text: sendFailed(sent, 'test email'), error: true })
           } else if (ch === 'push') await channel.send(deps, notice(agent, name, '', 'When something needs you, your agents will reach you here.', settingsUrl))
           else await channel.send(deps, notice(agent, name, 'Test notification from Languid', 'Notifications from your agents arrive here.', settingsUrl))
           return back({ text: `Test sent. Check ${ch === 'email' ? 'your inbox' : ch === 'push' ? 'this device' : channel.name}.` })
@@ -196,7 +205,7 @@ export function notifyRoutes(ctx: PageCtx, deps: NotifyDeps): Route[] {
         email: { configured: !!comailConfig(), address: emailOf(settings), newAddress: unconfirmedEmailOf(settings), verified: emailVerified(settings), pending: !!settings?.email?.codeHash, linkSent: !!settings?.email?.linkHash, on: isOn(settings, 'email') },
         push: { configured: !!vk, publicKey: vk?.publicKey, devices: (settings?.push ?? []).map((d) => ({ id: d.id, label: d.label, createdAt: d.createdAt, key: pushKey(settings, d.id) })), on: isOn(settings, 'push') },
         zone: zoneOf(req),
-        ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
+        ...(error && url.searchParams.get('field') === 'email' ? { emailError: error } : error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
       }),
     )
   }

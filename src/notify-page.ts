@@ -4,7 +4,7 @@
 // shows a push. Web search settings live on Model connections (src/search-settings.ts).
 
 import { esc, page, type Page } from './web.ts'
-import { KIT_CSS, kv, notice, section } from './ui-kit.ts'
+import { KIT_CSS, kv, notice, section, tag } from './ui-kit.ts'
 import { shortWhen } from './activity-page.ts'
 
 type Notice = { text: string; error?: boolean }
@@ -22,6 +22,8 @@ export interface NotifyView {
   /** The viewer's time zone, for when each browser was added. */
   zone?: string
   notice?: Notice
+  /** Why the last Send code or Change didn't go through, shown under the address field instead of as a notice. */
+  emailError?: string
 }
 
 // Built on the page kit (src/ui-kit.ts): one row per channel with its switch, and the browsers as a list.
@@ -32,6 +34,8 @@ const CSS =
   '.k-row .k-tag{flex:none}.k-row form{margin:0;flex:none}' +
   '[hidden]{display:none!important}' +
   '.app-body>main .k-sw:disabled{cursor:default;opacity:.45}' +
+  '.ntf-err{flex-basis:100%;margin:0;font-size:var(--t-sm);color:var(--red)}.ntf-row input[aria-invalid=true]{border-color:var(--red)}' +
+  '.ntf-add{color:var(--fg);text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:.2em;cursor:pointer;font-size:var(--t-sm)}.ntf-add:hover{text-decoration-color:currentColor}' +
   '</style>'
 
 const hidden = (name: string, value: string) => `<input type="hidden" name="${esc(name)}" value="${esc(value)}">`
@@ -42,6 +46,9 @@ const form = (action: string, inner: string, cls = '') => `<form method="post" a
 const toggle = (channel: string, label: string, on: boolean) =>
   `<form method="post" action="${ACTION}">${hidden('action', 'toggle')}${hidden('channel', channel)}${hidden('on', on ? 'off' : 'on')}` +
   `<button class="k-sw" role="switch" aria-checked="${on}" aria-label="Notify me on ${esc(label)}"><span class="lbl">${on ? 'On' : 'Off'}</span><span class="track" aria-hidden="true"></span></button></form>`
+
+/** A channel that isn't set up yet: its switch, off and unavailable. */
+const offSwitch = (label: string) => `<button class="k-sw" role="switch" aria-checked="false" aria-label="Notify me on ${esc(label)}" disabled><span class="lbl">Off</span><span class="track" aria-hidden="true"></span></button>`
 
 const testButton = (channel: string) => form('test', `${hidden('channel', channel)}<button class="small">Send a test</button>`)
 const note = (html: string) => `<span class="k-note">${html}</span>`
@@ -54,14 +61,26 @@ export function notifyPage(v: NotifyView): Page {
   const d = v.discord
   const discord = d.bots.length
     ? row(toggle('discord', 'Discord', d.on) + note(`Direct messages from ${from(d.bots.map((b) => b.name), 'your agents’ bots')}`) + (d.on ? testButton('discord') : ''))
-    : note(`Add a bot on <a href="/discord">Discord</a> first.`)
+    : row(offSwitch('Discord') + '<a class="ntf-add" href="/discord">Add a bot</a>')
 
   const tg = v.telegram
   const telegram = tg.linked.length
     ? row(toggle('telegram', 'Telegram', tg.on) + note(`Direct messages from ${from(tg.linked.map((b) => b.name), 'your agents')}`) + (tg.on ? testButton('telegram') : ''))
-    : note(`Link your account on <a href="/telegram">Telegram</a> first.`)
+    : row(offSwitch('Telegram') + '<a class="ntf-add" href="/telegram">Link Telegram</a>')
 
   const e = v.email
+  const err = v.emailError ?? ''
+  /** The address field (Send code or Change), with the last send's error under it. */
+  let errShown = false
+  const addressForm = (placeholder: string, label: string, button: string) => {
+    errShown = !!err
+    return form(
+      'email-add',
+      `<input type="email" id="ntf-email" name="email" autocomplete="email" required maxlength="254" placeholder="${placeholder}" aria-label="${label}"${err ? ' aria-invalid="true" aria-describedby="ntf-email-err"' : ''}><button class="small">${button}</button>` +
+        (err ? `<p class="ntf-err" id="ntf-email-err" role="alert">${esc(err)}</p>` : ''),
+      'ntf-row',
+    )
+  }
   let account: string
   if (!e.configured) account = ''
   else if (e.verified && e.newAddress && e.pending)
@@ -73,8 +92,7 @@ export function notifyPage(v: NotifyView): Page {
   else if (e.verified)
     account =
       row(`<span>${esc(e.address ?? '')}</span>` + form('email-remove', '<button class="k-quiet">Remove</button>')) +
-      form('email-add', `<input type="email" name="email" autocomplete="email" required maxlength="254" placeholder="new@example.com" aria-label="New email address"><button class="small">Change</button>`, 'ntf-row') +
-      note('We send a code to the new address, and keep using this one until you enter it.')
+      addressForm('new@example.com', 'New email address', 'Change')
   else if (e.pending)
     account =
       form('email-verify', `<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required placeholder="123456" aria-label="Code"><button class="small">Verify</button>`, 'ntf-row') +
@@ -86,11 +104,14 @@ export function notifyPage(v: NotifyView): Page {
       row(form('email-add', `${hidden('email', e.address ?? '')}<button class="small">Send a code instead</button>`) + form('email-remove', '<button class="k-quiet">Use another address</button>'))
   else
     account =
-      form('email-add', `<input type="email" name="email" autocomplete="email" required maxlength="254" placeholder="you@example.com" aria-label="Email address"><button class="small">Send code</button>`, 'ntf-row')
-  // No confirmed address yet: the switch shows, off and unavailable, until there is one.
+      addressForm('you@example.com', 'Email address', 'Send code')
+  // No confirmed address yet: the switch shows, off and unavailable, until there is one, with a link to the address field.
   const email = e.verified
-    ? row(toggle('email', 'email', e.on) + note('Your agents email your account email') + (e.on ? testButton('email') : ''))
-    : row(`<button class="k-sw" role="switch" aria-checked="false" aria-label="Notify me by email" disabled><span class="lbl">Off</span><span class="track" aria-hidden="true"></span></button>`)
+    ? row(toggle('email', 'email', e.on) + note(esc(e.address ?? '')) + (e.on ? testButton('email') : ''))
+    : row(
+        offSwitch('email') +
+          (e.pending || e.linkSent ? tag('Not confirmed') : '<label class="ntf-add" for="ntf-email">Add email</label>'),
+      )
 
   // Colibri: where each agent in a Colibri Space posts, on its own settings page.
   const colibri = v.colibri?.length ? row(v.colibri.map((c) => `<a class="k-btn" href="${esc(c.href)}">${esc(c.name)}</a>`).join('')) : note('Not in a Space')
@@ -139,7 +160,7 @@ export function notifyPage(v: NotifyView): Page {
     KIT_CSS +
       CSS +
       `<div class="k-head"><div><h1>Notifications</h1></div></div>` +
-      notice(v.notice) +
+      notice(v.notice ?? (err && !errShown ? { text: err, error: true } : undefined)) +
       (e.configured ? section('Account email', account) : '') +
       section('Channels', channels) +
       devices +
