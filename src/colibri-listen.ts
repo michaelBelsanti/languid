@@ -132,12 +132,16 @@ export interface ListenAgent {
   did: string
   /** Marked as in a Colibri Space (AgentEntry.colibri). Unmarked agents listed are asked once a while whether they are. */
   member: boolean
+  /** It runs as its owner's own account: it listens only if that account says it's an agent (ListenHost.isAgent). */
+  ownersAccount?: boolean
 }
 
 /** What the listener needs from the service. */
 export interface ListenHost {
   /** The agents that may listen: those marked as in a Colibri Space, and accounts that may be in one already. Never an owner's own account. */
   agents(): ListenAgent[]
+  /** Whether an owner's own account is labelled as an agent (a bot), not a person. */
+  isAgent?(agent: string): Promise<boolean>
   /** A fresh socket URL (service-auth token in it) for the agent. */
   url(agent: string): Promise<string>
   /** A call to Colibri's AppView as the agent. */
@@ -224,6 +228,12 @@ class Conn {
     let communities: { did: string; name?: string }[]
     let url: string
     try {
+      // A person's own account never listens: mentions of it are theirs, not an agent's.
+      if (this.agent.ownersAccount && !(await host.isAgent?.(this.agent.name))) {
+        host.log(`colibri ${this.agent.name}: runs as its owner's own account, which isn't labelled as a bot; not listening`)
+        this.l.forget(this.agent.name)
+        return
+      }
       const r = (await host.call(this.agent.name, COLIBRI.listCommunities, { method: 'GET' })) as { communities?: { did: string; name?: string }[] }
       communities = (r?.communities ?? []).filter((c) => str(c?.did))
       if (!communities.length) {
@@ -376,7 +386,7 @@ export class ColibriListener {
         .filter((a) => {
           const at = this.out.get(a.name)
           if (at === undefined) return true
-          if (a.member || now - at > (this.o.recheckMs ?? 6 * 3600_000)) return void this.out.delete(a.name), true
+          if ((a.member && !a.ownersAccount) || now - at > (this.o.recheckMs ?? 6 * 3600_000)) return void this.out.delete(a.name), true
           return false
         })
         .map((a) => [a.name, a]),

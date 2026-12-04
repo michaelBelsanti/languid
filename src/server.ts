@@ -27,7 +27,7 @@ import { getSupportedThinkingLevels, type AssistantMessage, type Model, type Mod
 import { DEFAULT_REASONING, Harness, type MachineRun } from './harness.ts'
 import { IDLE_LIMITS, idleCompactionDue, idleSettings } from './compaction.ts'
 import { APP_PASSWORD_NAME_HELP, APP_PASSWORD_NSIDS, APP_PASSWORD_OPERATIONS, appPasswordName, manageAppPasswords, type AppPasswordOperation } from './app-passwords.ts'
-import { accountOnPds, adoptOpsAgent, agentSession, checkHandle, createAccount, createAgent, createLinkedAgent, createSelfAgent, DELETE_GRACE_DAYS, deactivateAgent, deleteAccount, ensureBotLabel, handleDomain, installationAuthority, isOpsAgent, knownAccounts, moveHandle, normalizeAgentName, OPS_AGENT, OPS_AGENT_KEPT, opsAuthority, purgeDeletedAgents, resolveHandle, selfAgentName, setAccountPassword, setSelfAgentSessions } from './manager.ts'
+import { accountOnPds, adoptOpsAgent, agentSession, checkHandle, createAccount, createAgent, createLinkedAgent, createSelfAgent, DELETE_GRACE_DAYS, deactivateAgent, deleteAccount, ensureBotLabel, hasBotLabel, handleDomain, installationAuthority, isOpsAgent, knownAccounts, moveHandle, normalizeAgentName, OPS_AGENT, OPS_AGENT_KEPT, opsAuthority, purgeDeletedAgents, resolveHandle, selfAgentName, setAccountPassword, setSelfAgentSessions } from './manager.ts'
 import { casePage, evalsPage, type EvalRunRow } from './eval-page.ts'
 import type { ToolStreamEvent } from './tool-stream.ts'
 import type { Actor } from './atproto/space.ts'
@@ -8091,15 +8091,17 @@ export function createService(opts: ServeOptions) {
    * Colibri wake-on-mention (src/colibri-listen.ts): a mention of an agent, or a reply to it, in a
    * Colibri Space is a run in the thread kept for that channel, sent as the person who wrote it. The
    * agent decides whether to answer; a colibri_send post back there skips approval while the run lasts.
-   * Never for an agent that runs as its owner's own account: mentions of it are the owner's. An agent with
-   * an account of its own that isn't marked as in a Colibri Space yet (joined in Colibri, or before the
-   * mark) is asked whether it is: one listCommunities, again only after hours.
+   * An agent that runs as its owner's own account listens only if the account's profile has the `bot`
+   * self-label (Void does; cameron.stream doesn't): a person's mentions are their own. A self agent not yet
+   * marked as in a Colibri Space (joined in Colibri, or before the mark) is asked whether it is: one
+   * listCommunities, again only after hours.
    */
   const colibriListener = new ColibriListener({
     agents: () =>
       Object.values(reads.view().agents)
-        .filter((a) => a.agent.did !== a.owner && (a.colibri || a.self))
-        .map((a) => ({ name: a.name, did: a.agent.did, member: !!a.colibri })),
+        .filter((a) => a.colibri || a.self)
+        .map((a) => ({ name: a.name, did: a.agent.did, member: !!a.colibri, ...(a.agent.did === a.owner ? { ownersAccount: true } : {}) })),
+    isAgent: async (agent) => hasBotLabel((await store(agent, null)).session),
     url: async (agent) => {
       const h = await store(agent, null)
       const target = parseServiceTarget(colibriAppView())

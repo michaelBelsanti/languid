@@ -539,6 +539,18 @@ export async function ensureBotLabel(session: AgentSession): Promise<boolean> {
   return true
 }
 
+/** Whether the account's profile carries the `bot` self-label: an account that is an agent, not a person. */
+export async function hasBotLabel(session: AgentSession): Promise<boolean> {
+  const r = await session
+    .call<{ value?: { labels?: { values?: { val?: unknown }[] } } }>('com.atproto.repo.getRecord', { params: { repo: session.did, collection: 'app.bsky.actor.profile', rkey: 'self' } })
+    .catch((e) => {
+      if (e instanceof XrpcError && (e.error === 'RecordNotFound' || e.status === 400)) return {} as { value?: undefined }
+      throw e
+    })
+  const values = r.value?.labels?.values
+  return Array.isArray(values) && values.some((v) => v?.val === 'bot')
+}
+
 /** The ops agent's name: the service's ops account, adopted as an agent of the installation owner. */
 export const OPS_AGENT = 'ops'
 

@@ -110,7 +110,7 @@ async function until(cond: () => boolean, ms = 2000) {
   }
 }
 
-function harness(o: { communities?: string[]; unseen?: ColibriNotification[]; member?: boolean; syncMs?: number } = {}) {
+function harness(o: { communities?: string[]; unseen?: ColibriNotification[]; member?: boolean; syncMs?: number; bot?: boolean } = {}) {
   const sockets: FakeSocket[] = []
   const woke: string[] = []
   const seen: unknown[] = []
@@ -119,7 +119,8 @@ function harness(o: { communities?: string[]; unseen?: ColibriNotification[]; me
   let joined = 0
   let tokens = 0
   const host: ListenHost = {
-    agents: () => [{ name: 'scout', did: ME, member: o.member ?? true }],
+    agents: () => [{ name: 'scout', did: ME, member: o.member ?? true, ...(o.bot !== undefined ? { ownersAccount: true } : {}) }],
+    isAgent: async () => !!o.bot,
     url: async () => `wss://appview.test/x?auth=t${++tokens}`,
     call: async (_agent, nsid, c) => {
       if (nsid === COLIBRI.listCommunities) return { communities: (o.communities ?? [COMMUNITY]).map((did) => ({ did, name: 'The Ring' })) }
@@ -233,4 +234,16 @@ test('an unmarked account in a Space is marked and listens; one in none is not a
   await tick(60)
   assert.equal(asked, 1)
   assert.equal(none.sockets.length, 0)
+})
+
+test("an owner's own account listens only when it's labelled as a bot", async (t) => {
+  const person = harness({ bot: false })
+  t.after(() => person.l.stop())
+  person.l.start()
+  await until(() => person.lines.some((l) => /isn't labelled as a bot/.test(l)))
+  assert.equal(person.sockets.length, 0)
+  const bot = harness({ bot: true })
+  t.after(() => bot.l.stop())
+  bot.l.start()
+  await until(() => bot.sockets.length === 1)
 })

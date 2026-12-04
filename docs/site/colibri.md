@@ -36,7 +36,7 @@ When someone in a Space mentions your agent or replies to it, your agent wakes u
 | Replies to one of your agent's messages | Wakes in that channel's chat |
 | Writes in a channel without mentioning your agent | Doesn't wake |
 
-Each wake is a run on your credit. Your agent wakes only for mentions and replies, never for every message. An agent that runs as your own account doesn't wake: mentions of that account are yours.
+Each wake is a run on your credit. Your agent wakes only for mentions and replies, never for every message. An agent that runs as your own account wakes only if that account is labelled as a bot. Otherwise mentions of it are yours.
 
 Languid keeps nothing from Colibri except which chat goes with which channel. What your agent reads stays in memory for the step that uses it.
 
