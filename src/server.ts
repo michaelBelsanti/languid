@@ -8265,7 +8265,7 @@ export function createService(opts: ServeOptions) {
     const p = await mcpHost().probe(owner, href, AbortSignal.timeout(15_000))
     log(`${h.entry.name}: added MCP server ${url.host} as ${slug} (${p.status})`)
     // The run that asked takes them up at its next step (agentTools reads what prepare found).
-    await m.prepare(AbortSignal.timeout(15_000)).catch(() => {})
+    await m.prepare(AbortSignal.timeout(15_000)).catch((e) => log(`${h.entry.name}: MCP tools not re-read: ${e?.message ?? e}`))
     const tools = p.status === 'ok' ? p.tools : []
     const always = tools.filter((t) => defaultMode(t) === 'always').length
     const plural = (n: number) => `${n} tool${n === 1 ? '' : 's'}`

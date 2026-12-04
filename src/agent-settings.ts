@@ -251,7 +251,14 @@ const CSS =
   'details.mcp-other{margin:0 0 var(--s-3);font-size:var(--t-sm)}details.mcp-other>summary{cursor:pointer;color:var(--muted);width:fit-content}details.mcp-other form{margin:var(--s-2) 0 0}' +
   '.mcp-foot{display:flex;flex-wrap:wrap;gap:var(--s-4);margin-top:var(--s-4)}.mcp-foot form{margin:0}' +
   '@media(max-width:47.99rem){.mcp-body{padding-left:var(--s-1)}}' +
+  '.mcp-cmds{margin:0}.mcp-cmds dt{font-size:var(--t-sm);color:var(--muted);margin:var(--s-3) 0 var(--s-1)}.mcp-cmds dt:first-child{margin-top:0}.mcp-cmds dd.cmd{margin:0;max-width:none}.mcp-cmds pre{white-space:pre;overflow-x:auto}' +
   '</style>'
+
+/** On your computers, before there are any: what to run on a computer to add a server there. */
+const LOCAL_COMMANDS: [string, string][] = [
+  ['Import from Claude, Cursor or VS Code', 'languid mcp import'],
+  ['Add one', 'languid mcp add notes -- npx -y @modelcontextprotocol/server-filesystem ~/notes'],
+]
 
 const hidden = (name: string, value: string) => `<input type="hidden" name="${esc(name)}" value="${esc(value)}">`
 const n = (x: number) => x.toLocaleString('en-US')
@@ -652,7 +659,7 @@ export function agentSettingsPage(v: SettingsView): Page {
       .join('') +
     `</span></li>`
   const signInBox = (s: McpServerView, where: string) =>
-    `<div class="k-next"><p><b>Sign in to ${where}</b><span>Your agents act as you there.</span></p>` +
+    `<div class="k-next"><p><b>Sign in to ${where}</b></p>` +
     form('mcp-signin', hidden('slug', s.slug) + `<button class="small fill">Sign in</button>`) +
     `</div>` +
     `<details class="mcp-other"><summary>Use a client ID or an API key</summary>` +
@@ -732,8 +739,10 @@ export function agentSettingsPage(v: SettingsView): Page {
           )
           .join('') +
         `</ul>`
-      : `<p class="k-empty">None yet.</p>`) +
-    `<p class="k-tip">Run <code>languid mcp add</code> or <code>languid mcp import</code> on a computer. Keys stay there.</p>` +
+      : // Nothing yet: the two commands that add one, each ready to copy.
+        `<dl class="mcp-cmds">` +
+        LOCAL_COMMANDS.map(([label, cmd]) => `<dt>${esc(label)}</dt><dd class="cmd"><pre><code>${esc(cmd)}</code></pre><button type="button" class="copy" data-copy-text="${esc(cmd)}" aria-label="Copy command">Copy</button></dd>`).join('') +
+        `</dl>`) +
     `</section>`
 
   // ---- delete: last, apart from the rest, and only with the handle typed out.
