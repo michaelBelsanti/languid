@@ -34,7 +34,7 @@ const CSS =
   '.c-row .k-title{flex:1 1 10rem;min-width:0;font-size:var(--t-md);overflow-wrap:anywhere}.c-row .k-title.dim{color:var(--muted)}' +
   '.c-row form{margin:0;flex:none}' +
   '.c-seg{display:inline-flex;border:var(--hairline) solid var(--muted);border-radius:var(--r-pill);height:var(--control);box-sizing:border-box;overflow:hidden}' +
-  '.app-body>main .c-seg button{height:100%;margin:0;padding:0 var(--s-3);border:0;border-radius:0;background:transparent;color:var(--muted);font-size:var(--t-sm);cursor:pointer}' +
+  '.app-body>main .c-seg button{display:inline-flex;align-items:center;justify-content:center;height:100%;margin:0;padding:0 var(--s-3);border:0;border-radius:0;background:transparent;color:var(--muted);font-size:var(--t-sm);cursor:pointer}' +
   '.app-body>main .c-seg button+button{border-left:var(--hairline) solid var(--muted)}' +
   '.app-body>main .c-seg button:hover{background:var(--tint);color:var(--fg)}' +
   '.app-body>main .c-seg button[aria-pressed=true]{background:var(--fg);color:var(--bg)}' +
@@ -57,7 +57,7 @@ function levels(action: string, fields: Record<string, string>, current: Colibri
 function toggle(action: string, name: string, on: boolean, label: string): string {
   return (
     `<form method="post" action="${esc(action)}">${hidden('toggle', name)}${hidden('value', on ? 'off' : 'on')}` +
-    `<button type="submit" class="k-sw" role="switch" aria-checked="${on}"><span class="track" aria-hidden="true"></span><span class="lbl">${on ? 'On' : 'Off'}</span><span class="sr-only"> ${esc(label)}</span></button></form>`
+    `<button type="submit" class="k-sw" role="switch" aria-checked="${on}" aria-label="${esc(label)}"><span class="lbl">${on ? 'On' : 'Off'}</span><span class="track" aria-hidden="true"></span></button></form>`
   )
 }
 
