@@ -8111,7 +8111,7 @@ export function createService(opts: ServeOptions) {
       const mint = (aud: string) => h.session.call<{ token: string }>('com.atproto.server.getServiceAuth', { params: { aud, lxm: SYNC.subscribeEvents } })
       const { token } = await mint(svc.did).catch((e: unknown) => {
         if (!target.fragment) throw e
-        return mint(`${svc.did}#${target.fragment}`)
+        return mint(`${svc.did}#${target.fragment.replace(/^#/, '')}`)
       })
       return socketUrl(svc.endpoint, token)
     },
