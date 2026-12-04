@@ -10,13 +10,14 @@ import { callDetail, callIntention } from '../web.ts'
 import { DiscordError, Gateway, INTENTS, rest, splitMessage } from './gateway.ts'
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from '../images.ts'
 import { isTransientModelError } from '../harness.ts'
-import { addressingOf, conversationContext, displayName, HISTORY_MESSAGES, messageTime, type DiscordMessage } from './context.ts'
+import { addressingOf, conversationContext, displayName, HISTORY_MESSAGES, messageTime, type DiscordMessage, type DiscordUser } from './context.ts'
 import { Inbound, type InboundHost, type ReceiveContext } from '../inbound/index.ts'
 import { decide } from '../inbound/access.ts'
 import { alwaysLabel, parseButton } from '../inbound/buttons.ts'
 import { GuestLimits, Lru } from '../inbound/guard.ts'
 import { withRetry } from '../inbound/outbox.ts'
 import type { InboundMessage, Outlet, Policy, Question } from '../inbound/types.ts'
+import { addPaired, isPaired, PAIRING_FULL, pairedReply, pairingReply, pending, requestPairing, takePairing, type DmPolicy, type PairedSender, type PairingRequest, type PairingRow } from '../inbound/pairing.ts'
 
 export interface DiscordBotEntry {
   /** The Discord application's id; its key in state.discordBots. */
@@ -46,6 +47,12 @@ export interface DiscordBotEntry {
   anyone?: boolean
   /** False: no approval questions on Discord; they wait in the owner's Inbox. On, they go to the owner's DMs, never a server. */
   approvals?: boolean
+  /** Who may DM the bot (src/inbound/pairing.ts): only the owner (absent), paired senders, anyone, or nobody. */
+  dm?: DmPolicy
+  /** Senders the owner paired. */
+  paired?: PairedSender[]
+  /** Senders waiting for the owner to approve their code. */
+  pairing?: PairingRequest[]
 }
 
 /** What the bots need from the service. */
@@ -103,7 +110,7 @@ interface Live {
   online: boolean
   error?: string
   noContent?: boolean
-  channels: Map<string, { type: number; name?: string; guild?: string; owner?: string }>
+  channels: Map<string, { type: number; name?: string; guild?: string; owner?: string; recipient?: string }>
   /** Servers it's in, by id: their names. */
   guilds: Map<string, string>
 }
@@ -320,7 +327,7 @@ export class DiscordBots {
   }
 
   /** Everything the bot's own page shows. */
-  async detail(owner: string, appId: string): Promise<{ bot: BotRow; servers: { id: string; name: string }[]; routes: RouteRow[]; activity: Activity[] } | undefined> {
+  async detail(owner: string, appId: string): Promise<{ bot: BotRow; servers: { id: string; name: string }[]; routes: RouteRow[]; activity: Activity[]; dm: DmPolicy; paired: PairedSender[]; pairing: PairingRow[] } | undefined> {
     const e = this.entry(appId)
     if (!e || e.owner !== owner) return undefined
     const bot = this.list(owner).find((b) => b.appId === appId)!
@@ -330,9 +337,84 @@ export class DiscordBots {
       const c = await this.channel(appId, e.token, channel)
       const kind = THREAD_TYPES.has(c.type) ? 'thread' : c.type === 1 ? 'dm' : 'channel'
       const guild = c.guild ? live?.guilds.get(c.guild) : undefined
-      routes.push({ channel, thread, kind, name: kind === 'dm' ? 'Direct messages' : c.name ? (kind === 'thread' ? c.name : `#${c.name}`) : channel, ...(guild ? { guild } : {}) })
+      const pairedHere = kind === 'dm' ? (e.paired ?? []).find((p) => c.recipient === p.id) : undefined
+      routes.push({ channel, thread, kind, name: kind === 'dm' ? (pairedHere ? `DM with ${pairedHere.name}` : 'Direct messages') : c.name ? (kind === 'thread' ? c.name : `#${c.name}`) : channel, ...(guild ? { guild } : {}) })
     }
-    return { bot, servers: [...(live?.guilds ?? new Map())].map(([id, name]) => ({ id, name })), routes, activity: this.activity.get(appId) ?? [] }
+    return { bot, servers: [...(live?.guilds ?? new Map())].map(([id, name]) => ({ id, name })), routes, activity: this.activity.get(appId) ?? [], dm: e.dm ?? 'owner', paired: e.paired ?? [], pairing: this.pairingRequests(owner).filter((r) => r.bot === appId) }
+  }
+
+  /** Who may DM the bot: only the owner, paired senders, anyone, or nobody. */
+  setDm(owner: string, appId: string, dm: DmPolicy): boolean {
+    const e = this.entry(appId)
+    if (!e || e.owner !== owner) throw new UserError('There is no such bot.')
+    if ((e.dm ?? 'owner') === dm) return false
+    this.host.update((s) => {
+      const b = s.discordBots?.[appId]
+      if (!b) return
+      if (dm === 'owner') delete b.dm
+      else b.dm = dm
+    })
+    this.note(appId, `set who can DM the bot: ${dm}`)
+    return true
+  }
+
+  /** Someone new DMs a bot set to Pairing: their code (the same one while it waits), and a DM to the owner. */
+  private async askToPair(e: DiscordBotEntry, m: { author?: DiscordUser; member?: { nick?: string | null }; channel_id: string }) {
+    const id = String(m.author?.id ?? '')
+    const name = displayName(m.author, m.member)
+    let got: ReturnType<typeof requestPairing> | undefined
+    this.host.update((s) => {
+      const b = s.discordBots?.[e.appId]
+      if (!b) return
+      got = requestPairing(b.pairing, { id, name, ...(m.author?.username ? { handle: String(m.author.username) } : {}), chat: String(m.channel_id) })
+      b.pairing = got.list
+    })
+    if (!got?.request) return void (await this.post(e, m.channel_id, PAIRING_FULL).catch(() => undefined))
+    await this.post(e, m.channel_id, pairingReply(got.request.code)).catch(() => undefined)
+    if (got.fresh) {
+      this.note(e.appId, `${name} asked to pair`)
+      const dm = await this.resolve(e, 'dm').catch(() => undefined)
+      if (dm) await this.post(e, dm.id, `Pairing request from ${name}${m.author?.username ? ` (@${m.author.username})` : ''}, code ${got.request.code}. Approve it in your Languid Inbox.`).catch(() => undefined)
+    }
+  }
+
+  /** The pairing requests waiting on the owner's bots. */
+  pairingRequests(owner: string): PairingRow[] {
+    return Object.values(this.entries())
+      .filter((e) => e.owner === owner)
+      .flatMap((e) => pending(e.pairing).map((r) => ({ app: 'discord' as const, bot: e.appId, botName: e.name, agent: e.agent, code: r.code, name: r.name, ...(r.handle ? { handle: r.handle } : {}), expires: r.expires })))
+  }
+
+  /** Approve or deny a waiting request. Approved, the sender is paired and told so. False when no such request waits. */
+  async answerPairing(owner: string, appId: string, code: string, approve: boolean): Promise<boolean> {
+    const e = this.entry(appId)
+    if (!e || e.owner !== owner) throw new UserError('There is no such bot.')
+    let taken: PairingRequest | undefined
+    this.host.update((s) => {
+      const b = s.discordBots?.[appId]
+      if (!b) return
+      const t = takePairing(b.pairing, code)
+      b.pairing = t.list
+      taken = t.request
+      if (taken && approve) b.paired = addPaired(b.paired, taken)
+    })
+    if (!taken) return false
+    this.note(appId, `${approve ? 'paired' : 'turned down'} ${taken.name}`)
+    if (approve) await this.post(e, taken.chat, pairedReply(e.name)).catch(() => undefined)
+    return true
+  }
+
+  /** Remove a paired sender: they can't DM the agent again until paired anew. */
+  unpair(owner: string, appId: string, id: string): boolean {
+    const e = this.entry(appId)
+    if (!e || e.owner !== owner) throw new UserError('There is no such bot.')
+    if (!isPaired(e.paired, id)) return false
+    this.host.update((s) => {
+      const b = s.discordBots?.[appId]
+      if (b) b.paired = (b.paired ?? []).filter((p) => p.id !== id)
+    })
+    this.note(appId, 'removed a paired account')
+    return true
   }
 
   remove(owner: string, appId: string): DiscordBotEntry | undefined {
@@ -478,7 +560,7 @@ export class DiscordBots {
     const known = live?.channels.get(id)
     if (known) return known
     const c = await rest(token, 'GET', `/channels/${id}`).catch(() => undefined)
-    const info: { type: number; name?: string; guild?: string; owner?: string } = { type: c?.type ?? 0, name: c?.name, ...(c?.guild_id ? { guild: c.guild_id } : {}), ...(c?.owner_id ? { owner: String(c.owner_id) } : {}) }
+    const info: { type: number; name?: string; guild?: string; owner?: string; recipient?: string } = { type: c?.type ?? 0, name: c?.name, ...(c?.guild_id ? { guild: c.guild_id } : {}), ...(c?.owner_id ? { owner: String(c.owner_id) } : {}), ...(c?.recipients?.[0]?.id ? { recipient: String(c.recipients[0].id) } : {}) }
     live?.channels.set(id, info)
     return info
   }
@@ -520,7 +602,7 @@ export class DiscordBots {
 
   /** Who may start a turn with this bot (src/inbound/access.ts). */
   private policy(e: DiscordBotEntry): Policy {
-    return { dm: 'owner', place: e.listen ? 'anytime' : 'mentions', guests: !!e.anyone }
+    return { dm: e.dm ?? 'owner', place: e.listen ? 'anytime' : 'mentions', guests: !!e.anyone }
   }
 
   private async onMessage(appId: string, m: any) {
@@ -533,12 +615,15 @@ export class DiscordBots {
     if (m.type !== 0 && m.type !== 19) return
     const policy = this.policy(e)
     const owner = m.author?.id === e.discordOwner
+    // In a DM, a paired sender is let in (Pairing or Anyone); someone new on Pairing gets a code.
+    const paired = !owner && !m.guild_id && (e.dm === 'pairing' || e.dm === 'anyone') && isPaired(e.paired, String(m.author?.id ?? ''))
+    if (!owner && !m.guild_id && !paired && e.dm === 'pairing') return this.askToPair(e, m)
     const draft: InboundMessage = {
       app: 'discord',
       agent: e.agent,
       bot: appId,
       place: { kind: m.guild_id ? 'group' : 'dm', id: String(m.channel_id) },
-      sender: { id: String(m.author?.id ?? ''), name: displayName(m.author, m.member), ...(m.author?.username ? { handle: String(m.author.username) } : {}), isBot: false, relation: owner ? 'owner' : 'guest' },
+      sender: { id: String(m.author?.id ?? ''), name: displayName(m.author, m.member), ...(m.author?.username ? { handle: String(m.author.username) } : {}), isBot: false, relation: owner ? 'owner' : paired ? 'paired' : 'guest' },
       text: '',
       id: `discord:${m.id}`,
       addressed: 'mention',
@@ -560,7 +645,8 @@ export class DiscordBots {
     if (addressing.to === 'other') return this.host.log(`discord ${e.name}: left a message in ${where} to ${addressing.others.join(', ')}`)
     const mentioned = addressing.to === 'you'
     draft.addressed = mentioned ? (addressing.how ?? 'mention') : m.guild_id ? 'none' : 'mention'
-    let title = 'Discord DM'
+    const dmWith = !m.guild_id && !owner ? displayName(m.author, m.member) : undefined
+    let title = dmWith ? `Discord DM with ${dmWith}` : 'Discord DM'
     let inThread = false
     if (m.guild_id) {
       const c = await this.channel(appId, e.token, m.channel_id)
@@ -646,7 +732,7 @@ export class DiscordBots {
       },
       outlet: this.outlet(e),
       title,
-      placeWords: !m.guild_id ? 'Discord DM with your owner' : `Discord ${inThread ? 'thread' : 'channel'} ${where}${inServer}`,
+      placeWords: !m.guild_id ? `Discord DM with ${dmWith ?? 'your owner'}` : `Discord ${inThread ? 'thread' : 'channel'} ${where}${inServer}`,
       ...(context ? { context } : {}),
       overheardNote: OVERHEARD_NOTE,
       // A mention in a server channel (not a thread) starts a piece of work: a Discord thread on the
@@ -669,7 +755,7 @@ export class DiscordBots {
       errorText: (error) => (isTransientModelError(error) ? '⚠️ The model provider is busy right now, even after a few tries. Try again in a few minutes.' : "⚠️ Something went wrong answering that. Try again, or see the bot's page on Languid."),
       buttonPrefix: 'languid',
       replyTo: String(m.id),
-      ...(m.guild_id ? { questionFrom: title } : {}),
+      ...(m.guild_id || dmWith ? { questionFrom: title } : {}),
       note: (t, err) => this.note(appId, t, err),
       started: () => {
         this.delivered.set(`${appId} ${m.channel_id}`, m.id)

@@ -6,6 +6,8 @@ import { agentBase, ago, esc, page, type Page } from '../web.ts'
 import { CHEVRON, KIT_CSS, kv, notice, section, tag } from '../ui-kit.ts'
 import { shortWhen } from '../activity-page.ts'
 import type { Activity, BotRow, RouteRow } from './bots.ts'
+import { dmControl, pairingSection } from '../inbound/pairing-ui.ts'
+import type { DmPolicy, PairedSender, PairingRow } from '../inbound/pairing.ts'
 
 export interface Agent {
   name: string
@@ -35,6 +37,10 @@ export interface BotView {
   /** The viewer's time zone, for the activity times. */
   zone?: string
   notice?: Notice
+  /** Who may DM the bot, requests waiting, and paired senders (src/inbound/pairing.ts). */
+  dm?: DmPolicy
+  pairing?: PairingRow[]
+  paired?: PairedSender[]
 }
 
 // Computer choices: a row each, a checkbox, the name and an Offline tag when it's offline.
@@ -173,6 +179,7 @@ export function discordBotPage(v: BotView): Page {
     ],
     ['Mentions open a thread', sw('threads', b.threads, 'Mentions open a thread') + `<span class="k-note">${b.threads ? 'Each mention gets a new thread, with a one-line result in the channel.' : 'Replies stay in the channel, as one long thread.'}</span>`],
     ['Anyone in servers', sw('anyone', b.anyone, 'Anyone in servers') + (b.anyone ? `<span class="k-note">Anyone who mentions ${esc(b.name)} can use ${esc(agent)}. Only you approve its actions.</span>` : '')],
+    ['DMs', dmControl(action, v.dm ?? 'owner')],
     ['Approvals', sw('approvals', b.approvals, 'Approvals in Discord') + `<span class="k-note">${b.approvals ? 'In your DMs, never in a server.' : 'In your <a href="/inbox">Inbox</a> only.'}</span>`],
   ])
 
@@ -217,6 +224,7 @@ export function discordBotPage(v: BotView): Page {
       next +
       section('Details', about) +
       section('Answering', answering) +
+      pairingSection(action, { pairing: v.pairing ?? [], paired: v.paired ?? [] }) +
       section('Computers', computers) +
       section('Chats', routes + `<p class="k-tip">For a private channel, add ${esc(b.name)} under the channel’s Permissions.</p>`) +
       section('Recent activity', log) +

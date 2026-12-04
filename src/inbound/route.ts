@@ -4,11 +4,13 @@
 import type { InboundMessage, Place } from './types.ts'
 
 /**
- * The key a place's thread is kept under in the app's routes. A guest's DM never shares the owner's
- * thread: it gets a key of its own, with the guest's id in it.
+ * The key a place's thread is kept under in the app's routes: the place's id. A DM's id is already
+ * one per person on Discord (a DM channel) and Telegram (the person's chat), so a guest's or paired
+ * sender's DM never shares the owner's thread. An app whose DM places are shared must give each
+ * person a place id of their own.
  */
 export function routeKey(m: Pick<InboundMessage, 'place' | 'sender'>): string {
-  return m.place.kind === 'dm' && m.sender.relation === 'guest' ? `${m.place.id}#${m.sender.id}` : m.place.id
+  return m.place.id
 }
 
 /** The guard's key for a place, across bots and apps. */

@@ -2,6 +2,8 @@
 // bot, lists their links and own bots, and adds an own bot from BotFather; `/telegram/<key>` is one
 // bot or link: the agent that answers, health, chats and recent activity. Plain forms and links.
 
+import { dmControl, pairingSection } from '../inbound/pairing-ui.ts'
+import type { DmPolicy, PairedSender, PairingRow } from '../inbound/pairing.ts'
 import { agentBase, ago, esc, page, type Page } from '../web.ts'
 import { CHEVRON, KIT_CSS, kv, notice, section, tag } from '../ui-kit.ts'
 import { shortWhen } from '../activity-page.ts'
@@ -29,6 +31,10 @@ export interface TelegramBotView {
   agents: Agent[]
   places: PlaceRow[]
   activity: Activity[]
+  /** Who may DM an own bot, requests waiting, and paired senders (src/inbound/pairing.ts). */
+  dm?: DmPolicy
+  pairing?: PairingRow[]
+  paired?: PairedSender[]
   /** The viewer's time zone, for the activity times. */
   zone?: string
   notice?: Notice
@@ -196,7 +202,7 @@ export function telegramBotPage(v: TelegramBotView): Page {
     ['Your Telegram', account],
     ['Messages', delivery],
     ['Threads as topics', topics],
-    ...(b.shared ? [] : [['Anyone in groups', groups] as [string, string]]),
+    ...(b.shared ? [] : [['Anyone in groups', groups] as [string, string], ['DMs', dmControl(action, v.dm ?? 'owner')] as [string, string]]),
     ['Approvals', approvals],
     ['Added', `<span>${esc(since(b.addedAt))}</span>`],
   ])
@@ -232,6 +238,7 @@ export function telegramBotPage(v: TelegramBotView): Page {
       notice(v.notice) +
       next +
       section('Details', about) +
+      (b.shared ? '' : pairingSection(action, { pairing: v.pairing ?? [], paired: v.paired ?? [] })) +
       section(
         'Chats',
         places + `<p class="k-tip">In groups, mention ${esc(mention)} or reply to ${esc(bot)}.</p>`,

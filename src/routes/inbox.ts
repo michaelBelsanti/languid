@@ -1,4 +1,5 @@
 // /inbox: calls of the owner's agents waiting on their yes, answered from one page.
+import type { PairingRow } from '../inbound/pairing.ts'
 import type http from 'node:http'
 import { serviceLabel } from '../atproto/service-proxy.ts'
 import { inboxPage, type PendingApproval, type PendingSignIn } from '../inbox-page.ts'
@@ -22,11 +23,15 @@ export interface InboxDeps {
   signInAfter?: (h: Harness, requestUri: string) => Promise<string | undefined>
   /** Access the owner allowed for agents on their account that no sign-in has granted yet: one Inbox card each. */
   pendingSignIns?: (did: string) => Promise<PendingSignIn[]>
+  /** Pairing requests waiting on the owner's Discord and Telegram bots (src/inbound/pairing.ts). */
+  pairings?: (did: string) => PairingRow[]
+  /** Approve or deny one; false when it's gone or expired. */
+  answerPairing?: (did: string, app: string, bot: string, code: string, approve: boolean) => Promise<boolean>
 }
 
 export function inboxRoutes(ctx: PageCtx, deps: InboxDeps): Route[] {
   const { reads, log, signedInPage, readText, writePage, seeOther, issueNotice, takeNotice } = ctx
-  const { store, answerApproval, ownerApprovals, invites, undoInstructions, signInAfter, pendingSignIns } = deps
+  const { store, answerApproval, ownerApprovals, invites, undoInstructions, signInAfter, pendingSignIns, pairings, answerPairing } = deps
 
   async function inboxRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = signedInPage(req, res, ip, true)
@@ -44,6 +49,16 @@ export function inboxRoutes(ctx: PageCtx, deps: InboxDeps): Route[] {
       const form = new URLSearchParams(await readText(req, 16 * 1024))
       const agent = form.get('agent') ?? ''
       const action = form.get('action')
+      // A pairing request on one of the owner's bots (the bot's owner is checked there).
+      if ((action === 'pair-approve' || action === 'pair-deny') && answerPairing) {
+        try {
+          const ok = await answerPairing(who.did, form.get('app') ?? '', form.get('bot') ?? '', form.get('code') ?? '', action === 'pair-approve')
+          if (ok) log(`inbox: ${who.handle} ${action === 'pair-approve' ? 'approved' : 'denied'} a pairing request`)
+          return back({ text: !ok ? 'That request is gone or expired.' : action === 'pair-approve' ? 'Paired.' : 'Turned down.' })
+        } catch (e) {
+          return back({ text: sentence(e instanceof Error ? e.message : 'That failed. Try again.'), error: true })
+        }
+      }
       const agents = reads.view().agents
       const known = Object.hasOwn(agents, agent) ? agents[agent] : undefined
       if (!known || known.owner !== who.did) return back({ text: 'No such agent.', error: true })
@@ -127,7 +142,7 @@ export function inboxRoutes(ctx: PageCtx, deps: InboxDeps): Route[] {
     const done = takeNotice(who.did, '/inbox', 'done', url.searchParams.get('done'), consume)
     const error = takeNotice(who.did, '/inbox', 'error', url.searchParams.get('error'), consume)
     const undo = done && url.searchParams.get('undo')
-    return writePage(req, res, inboxPage({ items, invites: waitingInvites, signIns, now: Date.now(), notice: error ? { text: error, error: true } : done ? { text: done } : undefined, ...(undo && Object.hasOwn(reads.view().agents, undo) ? { undo } : {}) }))
+    return writePage(req, res, inboxPage({ items, invites: waitingInvites, signIns, pairings: pairings?.(who.did) ?? [], now: Date.now(), notice: error ? { text: error, error: true } : done ? { text: done } : undefined, ...(undo && Object.hasOwn(reads.view().agents, undo) ? { undo } : {}) }))
   }
 
   return [

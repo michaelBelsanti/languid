@@ -115,10 +115,11 @@ test('render: one escaped wrapper; names on one line; the owner alone stays plai
   assert.equal(guestWords(msg({ relation: 'guest' })), 'Wolf (@wolf) on Discord')
 })
 
-test('route: a place is one key; a guest DM never shares the owner\'s', () => {
+test('route: a place is one key', () => {
   assert.equal(routeKey(msg()), 'c1')
   assert.equal(routeKey(msg({ place: { kind: 'dm', id: 'd1' } })), 'd1')
-  assert.equal(routeKey(msg({ place: { kind: 'dm', id: 'd1' }, relation: 'guest' })), 'd1#u2')
+  // A DM's id is one per person (a Discord DM channel, a Telegram chat): someone else's DM is another key.
+  assert.equal(routeKey(msg({ place: { kind: 'dm', id: 'd2' }, relation: 'paired' })), 'd2')
 })
 
 test('outbox: split after formatting, plain text when refused, rate limits waited out', async () => {

@@ -20,6 +20,8 @@ import { parseButton } from '../inbound/buttons.ts'
 import { GuestLimits, Lru } from '../inbound/guard.ts'
 import { sendText } from '../inbound/outbox.ts'
 import type { InboundMessage, Outlet, Place as InboundPlace, Question } from '../inbound/types.ts'
+import { safeName } from '../inbound/render.ts'
+import { addPaired, isPaired, PAIRING_FULL, pairedReply, pairingReply, pending, requestPairing, takePairing, type DmPolicy, type PairedSender, type PairingRequest, type PairingRow } from '../inbound/pairing.ts'
 
 /** The key of Languid's own bot in webhook paths and link codes. */
 export const SHARED = 'languid'
@@ -56,6 +58,12 @@ export interface TelegramEntry {
   groupsAnyone?: boolean
   /** False: no approval questions on Telegram at all; they wait in the owner's Inbox. */
   approvals?: boolean
+  /** Who may DM an own bot (src/inbound/pairing.ts): only the linked account (absent), paired senders, anyone, or nobody. */
+  dm?: DmPolicy
+  /** Senders the owner paired. */
+  paired?: PairedSender[]
+  /** Senders waiting for the owner to approve their code. */
+  pairing?: PairingRequest[]
 }
 
 /** What the bots need from the service. */
@@ -440,6 +448,78 @@ export class TelegramBots {
     return true
   }
 
+  /** Who may DM an own bot: only the linked account, paired senders, anyone, or nobody. */
+  setDm(owner: string, key: string, dm: DmPolicy): boolean {
+    const e = this.entry(key)
+    if (!e || e.owner !== owner || key.startsWith(SHARED_PREFIX)) throw new UserError('There is no such bot.')
+    if ((e.dm ?? 'owner') === dm) return false
+    this.host.update((s) => {
+      const b = s.telegramBots?.[key]
+      if (!b) return
+      if (dm === 'owner') delete b.dm
+      else b.dm = dm
+    })
+    this.note(key, `You set who can DM the bot: ${dm}.`)
+    return true
+  }
+
+  /** Someone new DMs a bot set to Pairing: their code (the same one while it waits), and a note to the owner. */
+  private async askToPair(e: TelegramEntry, chat: number, from: { id: number; first_name?: string; last_name?: string; username?: string }) {
+    const name = [from.first_name, from.last_name].filter(Boolean).join(' ') || (from.username ? `@${from.username}` : `Telegram user ${from.id}`)
+    let got: ReturnType<typeof requestPairing> | undefined
+    this.host.update((s) => {
+      const b = s.telegramBots?.[e.key]
+      if (!b) return
+      got = requestPairing(b.pairing, { id: String(from.id), name, ...(from.username ? { handle: String(from.username) } : {}), chat: String(chat) })
+      b.pairing = got.list
+    })
+    if (!got?.request) return this.say(e.key, chat, PAIRING_FULL)
+    await this.say(e.key, chat, pairingReply(got.request.code))
+    if (got.fresh) {
+      this.note(e.key, `${name} asked to pair.`)
+      if (e.user) await this.post(e, { chat: e.user }, `Pairing request from ${name}${from.username ? ` (@${from.username})` : ''}, code ${got.request.code}. Approve it in your Inbox: ${this.host.origin()}/inbox`).catch(() => undefined)
+    }
+  }
+
+  /** The pairing requests waiting on the owner's bots. */
+  pairingRequests(owner: string): PairingRow[] {
+    return Object.values(this.entries())
+      .filter((e) => e.owner === owner && !e.key.startsWith(SHARED_PREFIX))
+      .flatMap((e) => pending(e.pairing).map((r) => ({ app: 'telegram' as const, bot: e.key, botName: e.name || e.username, agent: e.agent, code: r.code, name: r.name, ...(r.handle ? { handle: r.handle } : {}), expires: r.expires })))
+  }
+
+  /** Approve or deny a waiting request. Approved, the sender is paired and told so. False when no such request waits. */
+  async answerPairing(owner: string, key: string, code: string, approve: boolean): Promise<boolean> {
+    const e = this.entry(key)
+    if (!e || e.owner !== owner) throw new UserError('There is no such bot.')
+    let taken: PairingRequest | undefined
+    this.host.update((s) => {
+      const b = s.telegramBots?.[key]
+      if (!b) return
+      const t = takePairing(b.pairing, code)
+      b.pairing = t.list
+      taken = t.request
+      if (taken && approve) b.paired = addPaired(b.paired, taken)
+    })
+    if (!taken) return false
+    this.note(key, `You ${approve ? 'paired' : 'turned down'} ${taken.name}.`)
+    if (approve) await this.say(key, Number(taken.chat), pairedReply(this.agentLabel(e)))
+    return true
+  }
+
+  /** Remove a paired sender: they can't DM the agent again until paired anew. */
+  unpair(owner: string, key: string, id: string): boolean {
+    const e = this.entry(key)
+    if (!e || e.owner !== owner) throw new UserError('There is no such bot.')
+    if (!isPaired(e.paired, id)) return false
+    this.host.update((s) => {
+      const b = s.telegramBots?.[key]
+      if (b) b.paired = (b.paired ?? []).filter((p) => p.id !== id)
+    })
+    this.note(key, 'You removed a paired account.')
+    return true
+  }
+
   /** Approval questions on Telegram, on or off. Off, they wait in the owner's Inbox. */
   setApprovals(owner: string, key: string, on: boolean): boolean {
     const e = this.entry(key)
@@ -472,12 +552,12 @@ export class TelegramBots {
     for (const e of Object.values(this.entries())) if (e.agent === agent) this.remove(e.owner, e.key)
   }
 
-  detail(owner: string, key: string): { bot: TelegramRow; places: PlaceRow[]; activity: Activity[] } | undefined {
+  detail(owner: string, key: string): { bot: TelegramRow; places: PlaceRow[]; activity: Activity[]; dm: DmPolicy; paired: PairedSender[]; pairing: PairingRow[] } | undefined {
     const e = this.entry(key)
     if (!e || e.owner !== owner) return undefined
     const bot = this.list(owner).find((b) => b.key === key)!
     const places = Object.entries(e.routes ?? {}).map(([place, thread]) => ({ place, thread, name: e.chats?.[place] ?? (parsePlace(place).chat > 0 ? 'Direct messages' : place) }))
-    return { bot, places, activity: this.activity.get(key) ?? [] }
+    return { bot, places, activity: this.activity.get(key) ?? [], dm: e.dm ?? 'owner', paired: e.paired ?? [], pairing: this.pairingRequests(owner).filter((r) => r.bot === key) }
   }
 
   // ---- send_message and notifications ---------------------------------------
@@ -637,15 +717,26 @@ export class TelegramBots {
       })
     }
 
-    // In a group, an own bot set to answer anyone takes others' messages too, as guests.
+    // In a group, an own bot set to answer anyone takes others' messages too, as guests. In a DM,
+    // its DM setting decides: paired senders, anyone, or a pairing code for someone new.
     const own = this.entryFor(bot, from.id)
-    const open = !own && !priv && bot !== SHARED ? this.entry(bot) : undefined
-    const e = own ?? (open?.user && open.groupsAnyone ? open : undefined)
+    const open = !own && bot !== SHARED ? this.entry(bot) : undefined
+    const dm = open?.dm ?? 'owner'
+    let relation: 'owner' | 'paired' | 'guest' = own ? 'owner' : 'guest'
+    let e = own
+    if (!e && open?.user) {
+      if (!priv && open.groupsAnyone) e = open
+      else if (priv && (dm === 'pairing' || dm === 'anyone') && isPaired(open.paired, String(from.id))) {
+        e = open
+        relation = 'paired'
+      } else if (priv && dm === 'anyone') e = open
+      else if (priv && dm === 'pairing') return this.askToPair(open, chat.id, from)
+    }
     if (!e) {
       if (priv) await this.say(bot, chat.id, this.hello(bot))
       return
     }
-    // Someone other than the linked account: a guest, and only /help works.
+    // Someone other than the linked account: a guest or paired sender, and only /help works.
     const guest = !own
     const senderName = [from.first_name, from.last_name].filter(Boolean).join(' ') || (from.username ? `@${from.username}` : `Telegram user ${from.id}`)
     // With threads as topics off, a DM is one thread whichever topic it's written in.
@@ -707,14 +798,16 @@ export class TelegramBots {
 
     const known = e.chats?.[key]
     const topic = place.topic ? (topicName ?? (known && known !== 'Direct messages' ? known.replace(/^[^:]*: /, '') : undefined) ?? 'Topic') : undefined
-    const title = priv ? (topic ? `Telegram: ${topic}` : 'Telegram DM') : `Telegram ${chat.title ?? 'group'}${topic ? `: ${topic}` : ''}`
-    const placeName = priv ? (topic ?? 'Direct messages') : `${chat.title ?? 'Group'}${topic ? `: ${topic}` : ''}`
+    // A DM with someone other than the owner is named after them.
+    const dmWith = guest ? senderName : undefined
+    const title = priv ? (topic ? `Telegram: ${topic}` : dmWith ? `Telegram DM with ${dmWith}` : 'Telegram DM') : `Telegram ${chat.title ?? 'group'}${topic ? `: ${topic}` : ''}`
+    const placeName = priv ? (topic ?? (dmWith ? `DM with ${dmWith}` : 'Direct messages')) : `${chat.title ?? 'Group'}${topic ? `: ${topic}` : ''}`
     const msg: InboundMessage = {
       app: 'telegram',
       agent: e.agent,
       bot: e.key,
       place: { kind: priv ? 'dm' : place.topic ? 'thread' : 'group', id: key, ...(place.topic ? { parent: String(chat.id) } : {}) },
-      sender: { id: String(from.id), name: senderName, ...(from.username ? { handle: String(from.username) } : {}), isBot: false, relation: guest ? 'guest' : 'owner' },
+      sender: { id: String(from.id), name: senderName, ...(from.username ? { handle: String(from.username) } : {}), isBot: false, relation },
       text: said,
       id: `telegram:${e.botId}:${chat.id}:${m.message_id}`,
       addressed,
@@ -724,7 +817,7 @@ export class TelegramBots {
     const shared = e.key.startsWith(SHARED_PREFIX)
     const got = await this.inbound.receive(msg, {
       entry: e,
-      policy: { dm: 'owner', place: 'mentions', guests: !shared && !!e.groupsAnyone },
+      policy: { dm: shared ? 'owner' : (e.dm ?? 'owner'), place: 'mentions', guests: !shared && !!e.groupsAnyone },
       routes: {
         get: (k) => this.entry(e.key)?.routes?.[k],
         // Tool selection and default reply delivery need this route before the run starts.
@@ -738,13 +831,13 @@ export class TelegramBots {
       },
       outlet: this.outlet(e),
       title,
-      placeWords: priv ? `Telegram DM with your owner${topic ? `, topic ${topic}` : ''}` : `Telegram group ${placeName}`,
+      placeWords: priv ? `Telegram DM with ${dmWith ? safeName(dmWith) : 'your owner'}${topic ? `, topic ${topic}` : ''}` : `Telegram group ${placeName}`,
       reminder: reminderText,
       errorText: (error) =>
         isTransientModelError(error) ? `⚠️ ${this.agentLabel(e)}'s model provider is busy, even after a few tries. Try again in a few minutes.` : `⚠️ ${this.agentLabel(e)} couldn't answer. Try again, or check ${this.host.origin()}${shared ? '/telegram' : botPath(e.key)}.`,
       buttonPrefix: 'l',
       replyTo: String(m.message_id),
-      ...(priv ? {} : { questionFrom: placeName }),
+      ...(priv && !guest ? {} : { questionFrom: placeName }),
       note: (t, err) => this.note(e.key, t, err),
       started: (sent) => {
         this.note(e.key, `${guest ? senderName : 'You'} sent a message in ${placeName}.`)

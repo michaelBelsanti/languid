@@ -1,6 +1,7 @@
 // /telegram: the owner's Telegram links and bots, one at /telegram/<key>, and Telegram's webhook.
 import type http from 'node:http'
 import { UserError } from '../discord/bots.ts'
+import { DM_LABEL, isDmPolicy } from '../inbound/pairing.ts'
 import type { TelegramBots } from '../telegram/bots.ts'
 import { keyFromPath, telegramBotPage, telegramNewPage, telegramPage } from '../telegram/page.ts'
 import { notFoundPage, simplePage } from '../web.ts'
@@ -126,6 +127,19 @@ export function telegramRoutes(ctx: PageCtx, telegram: TelegramBots): Route[] {
           const on = form.get('on') === 'on'
           const changed = await telegram.setTopics(who.did, key, on)
           return back({ text: !changed ? 'No change.' : on ? `Turned on threads as topics for ${current.name || current.username}.` : `Turned off threads as topics for ${current.name || current.username}. Your direct messages are now one thread.` })
+        }
+        if (action === 'dm' && !current.shared) {
+          const dm = form.get('dm')
+          if (!isDmPolicy(dm)) return back({ text: 'Pick who can DM the bot.', error: true })
+          return back({ text: telegram.setDm(who.did, key, dm) ? `DMs: ${DM_LABEL[dm]}.` : 'No change.' })
+        }
+        if ((action === 'pair-approve' || action === 'pair-deny') && !current.shared) {
+          const ok = await telegram.answerPairing(who.did, key, form.get('code') ?? '', action === 'pair-approve')
+          if (ok) log(`${who.handle} ${action === 'pair-approve' ? 'approved' : 'denied'} a Telegram pairing request for ${current.name || current.username}`)
+          return back({ text: !ok ? 'That request is gone or expired.' : action === 'pair-approve' ? 'Paired.' : 'Turned down.' })
+        }
+        if (action === 'unpair' && !current.shared) {
+          return back({ text: telegram.unpair(who.did, key, form.get('id') ?? '') ? 'Removed.' : 'No change.' })
         }
         if (action === 'approvals') {
           const on = form.get('on') === 'on'

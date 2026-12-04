@@ -12274,7 +12274,17 @@ export function createService(opts: ServeOptions) {
       resolveHandle: (handle) => resolveHandle(reads.view().pds, handle),
       setPassword: (did, password) => setAccountPassword(reads.view().pds, did, password),
     }),
-    ...inboxRoutes(pageCtx, { store, answerApproval, ownerApprovals, invites: ownerInvites, undoInstructions, signInAfter, pendingSignIns }),
+    ...inboxRoutes(pageCtx, {
+      store,
+      answerApproval,
+      ownerApprovals,
+      invites: ownerInvites,
+      undoInstructions,
+      signInAfter,
+      pendingSignIns,
+      pairings: (did) => [...discord.pairingRequests(did), ...telegram.pairingRequests(did)],
+      answerPairing: (did, app, bot, code, approve) => (app === 'discord' ? discord.answerPairing(did, bot, code, approve) : app === 'telegram' ? telegram.answerPairing(did, bot, code, approve) : Promise.resolve(false)),
+    }),
     ...groupRoutes(pageCtx, { groups, agentsOf: groupAgentsOf, store: (agent) => store(agent, null) }),
     ...usageRoutes(pageCtx, {
       agentsOf,

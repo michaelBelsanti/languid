@@ -3,6 +3,7 @@
 // `approvalsList` draws the list alone, so other pages (an agent's settings, a computer) can embed it.
 // Messages from Languid live on Notifications (src/notifications-page.ts).
 
+import type { PairingRow } from './inbound/pairing.ts'
 import { CHANGE_CARD_CSS, changeEvidenceHtml, isFixProposal } from './change-card.ts'
 import { dots, DOTS_CSS, emptyState } from './ui-kit.ts'
 import { inviteCards, type InviteCard } from './groups-page.ts'
@@ -245,9 +246,32 @@ function signInCards(list: PendingSignIn[]): string {
   )
 }
 
-export function inboxPage(v: { items: PendingApproval[]; invites?: InviteCard[]; signIns?: PendingSignIn[]; now: number; notice?: Notice; undo?: string }): Page {
+/** Pairing requests on the owner's Discord and Telegram bots: who, which bot, the code; Approve or Deny. */
+function pairingCards(list: PairingRow[]): string {
+  if (!list.length) return ''
+  const app = (a: string) => (a === 'discord' ? 'Discord' : 'Telegram')
+  return (
+    `<ul class="inbox">` +
+    list
+      .map((p) => {
+        const fields = `<input type="hidden" name="app" value="${esc(p.app)}"><input type="hidden" name="bot" value="${esc(p.bot)}"><input type="hidden" name="code" value="${esc(p.code)}">`
+        return (
+          `<li class="approval"><p class="need">${ICON_NEEDS_YOU}Needs you</p>` +
+          `<p class="q">${esc(p.name)}${p.handle ? ` (@${esc(p.handle)})` : ''} wants to message ${esc(p.botName)} on ${app(p.app)}</p>` +
+          `<pre>Code ${esc(p.code)}</pre>` +
+          `<div class="buttons"><form method="post" action="/inbox">${fields}<button name="action" value="pair-approve" class="yes">Approve</button></form>` +
+          `<form method="post" action="/inbox">${fields}<button name="action" value="pair-deny" class="no">Deny</button></form></div></li>`
+        )
+      })
+      .join('') +
+    `</ul>`
+  )
+}
+
+export function inboxPage(v: { items: PendingApproval[]; invites?: InviteCard[]; signIns?: PendingSignIn[]; pairings?: PairingRow[]; now: number; notice?: Notice; undo?: string }): Page {
   const invites = v.invites ?? []
   const signIns = v.signIns ?? []
+  const pairs = v.pairings ?? []
   return page(
     200,
     'Inbox · Languid',
@@ -259,7 +283,8 @@ export function inboxPage(v: { items: PendingApproval[]; invites?: InviteCard[];
         : '') +
       inviteCards(invites, { now: v.now }) +
       signInCards(signIns) +
-      (v.items.length ? approvalsList(v.items, { action: '/inbox', now: v.now }) : invites.length || signIns.length ? CSS : emptyState({ icon: '<path d="M4 13.5 6.5 5h11l2.5 8.5V19H4z"/><path d="M4 13.5h4.5l1 2h5l1-2H20"/>', title: 'Nothing is waiting on you', line: 'Approvals and questions from your agents.', action: { href: '/', label: 'Go to Home' } })),
+      pairingCards(pairs) +
+      (v.items.length ? approvalsList(v.items, { action: '/inbox', now: v.now }) : invites.length || signIns.length || pairs.length ? CSS : emptyState({ icon: '<path d="M4 13.5 6.5 5h11l2.5 8.5V19H4z"/><path d="M4 13.5h4.5l1 2h5l1-2H20"/>', title: 'Nothing is waiting on you', line: 'Approvals and questions from your agents.', action: { href: '/', label: 'Go to Home' } })),
     // Allow on more access goes on to the agent's account's sign-in at its host: the form may lead there.
     { path: '/inbox', app: true, formAction: "'self' https:" },
   )

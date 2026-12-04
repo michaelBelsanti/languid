@@ -2,6 +2,7 @@
 import type http from 'node:http'
 import type { DiscordBots } from '../discord/bots.ts'
 import { UserError } from '../discord/bots.ts'
+import { DM_LABEL, isDmPolicy } from '../inbound/pairing.ts'
 import { discordBotPage, discordPage } from '../discord/page.ts'
 import { displayNameOf } from '../state.ts'
 import { notFoundPage, simplePage } from '../web.ts'
@@ -87,6 +88,19 @@ export function discordRoutes(ctx: PageCtx, deps: DiscordDeps): Route[] {
           const now = (await agentComputers(who.did, current.agent)).filter((c) => c.allowed).map((c) => c.name)
           log(`${who.handle} set ${current.agent}'s computers to ${now.join(', ') || 'none'} from /discord`)
           return back({ text: now.length ? `Saved: ${handleOf(current.agent)} may use ${now.join(', ')}.` : `Saved: ${handleOf(current.agent)} may use no computers.` })
+        }
+        if (action === 'dm') {
+          const dm = form.get('dm')
+          if (!isDmPolicy(dm)) return back({ text: 'Pick who can DM the bot.', error: true })
+          return back({ text: discord.setDm(who.did, app, dm) ? `DMs: ${DM_LABEL[dm]}.` : 'No change.' })
+        }
+        if (action === 'pair-approve' || action === 'pair-deny') {
+          const ok = await discord.answerPairing(who.did, app, form.get('code') ?? '', action === 'pair-approve')
+          if (ok) log(`${who.handle} ${action === 'pair-approve' ? 'approved' : 'denied'} a Discord pairing request for ${current.name}`)
+          return back({ text: !ok ? 'That request is gone or expired.' : action === 'pair-approve' ? 'Paired.' : 'Turned down.' })
+        }
+        if (action === 'unpair') {
+          return back({ text: discord.unpair(who.did, app, form.get('id') ?? '') ? 'Removed.' : 'No change.' })
         }
         if (action === 'options') {
           discord.setOptions(who.did, app, { listen: form.get('listen') === 'on', threads: form.get('threads') !== 'off', anyone: form.get('anyone') === 'on', approvals: form.get('approvals') !== 'off' })
