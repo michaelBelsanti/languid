@@ -34,6 +34,7 @@ import {
   SYSTEM_LABEL,
   now,
   type AgentConfig,
+  type ColibriSettings,
   type Block,
   type ComputerPermissions,
   type ComputerNode,
@@ -75,7 +76,7 @@ import type { McpProvider } from './mcp-host.ts'
 import { askInsteadOfAllow, DEFAULT_POLICY, parsePolicy, withBuiltins, type Policy } from './policy.ts'
 import { agentShellProblem, decideCall, emptyRules, NO_RULES, type CallDecision, type ComputerRules } from './permissions.ts'
 import { withCanonicalModel } from './model-aliases.ts'
-import { appViewCall, COLIBRI, COLIBRI_HINT, colibriAppView, colibriEnabled, colibriReplyAllowed, runColibri } from './colibri.ts'
+import { appViewCall, COLIBRI, COLIBRI_HINT, colibriAppView, colibriCheck, colibriEnabled, runColibri } from './colibri.ts'
 import { VISITOR_EXCLUDED, VISITOR_TOOLS, visitorNote } from './messaging.ts'
 import { DESKTOP_INTRO, GROUP_POSTS, HELPER_EXCLUDED, intentionProblem, isPack, TOOL_PACKS, type PackId, METHOD_TOOLS, migratePrompt, piTools, specByName, takesLock, withoutIntention } from './tools.ts'
 
@@ -187,8 +188,6 @@ export function needsApproval(toolName: string): boolean {
   if (toolName === 'feedback_share') return true
   // A post into a group is sending: asked unless the agent runs on Allow all (src/groups-service.ts).
   if (GROUP_POSTS.has(toolName)) return true
-  // Joining, posting in or leaving a Colibri Space is sending (src/colibri.ts).
-  if (toolName === 'colibri_send') return true
   // A message to another agent sends what this one knows somewhere else (src/messaging.ts).
   if (toolName === 'message_agent') return true
   const spec = specByName.get(toolName)
@@ -1240,6 +1239,11 @@ export class AgentStore {
       const { messaging: _m, ...rest } = next
       next = rest
     }
+    // Where it may post on Colibri, the same: never from the agent's own write.
+    if (!this.configTrusted && !opts.domainsGiven && next.colibri !== undefined) {
+      const { colibri: _c, ...rest } = next
+      next = rest
+    }
     const sealed = this.sealControl(NSID.agentConfig, 'self', next)
     const { uri, cid } = await this.repo.put(NSID.agentConfig, 'self', { ...sealed })
     this.config = sealed
@@ -1508,12 +1512,12 @@ export class AgentStore {
    * Change the owner-set parts of the config record (the settings page). A field given as undefined
    * is removed, so the default applies again.
    */
-  async updateConfig(patch: Partial<Pick<AgentConfig, 'systemPrompt' | 'compaction' | 'policy' | 'wakeOnJobEnd' | 'evals' | 'approval' | 'fetchDomains' | 'messaging'>>) {
+  async updateConfig(patch: Partial<Pick<AgentConfig, 'systemPrompt' | 'compaction' | 'policy' | 'wakeOnJobEnd' | 'evals' | 'approval' | 'fetchDomains' | 'messaging' | 'colibri'>>) {
     return this.exclusive(async () => {
       const next: Record<string, unknown> = { ...this.config, ...patch, updatedAt: now() }
       for (const key of Object.keys(next)) if (next[key] === undefined) delete next[key]
       // A policy or approval mode given now is the owner's (through the service), so it counts as given.
-      await this.putConfig(next as unknown as AgentConfig, { trusted: 'policy' in patch, approvalGiven: 'approval' in patch, domainsGiven: 'fetchDomains' in patch || 'messaging' in patch })
+      await this.putConfig(next as unknown as AgentConfig, { trusted: 'policy' in patch, approvalGiven: 'approval' in patch, domainsGiven: 'fetchDomains' in patch || 'messaging' in patch || 'colibri' in patch })
     })
   }
 
@@ -1573,18 +1577,6 @@ export class AgentStore {
 
   private colibriChecked = false
 
-  /** Thread rkey -> the Colibri channel or thread (space ref) a mention just woke it for, before its route is saved. */
-  readonly colibriWakes = new Map<string, string>()
-
-  /**
-   * Whether a colibri_send call in `thread` is a reply into the Colibri channel or thread that thread
-   * is kept for (AgentEntry.colibriRoutes): no approval, in every run there, a recovered one included.
-   */
-  colibriReplyAllowed(thread: string, argumentsJson: string | undefined): boolean {
-    const routed = Object.entries(this.entry.colibriRoutes ?? {}).filter(([, t]) => t === thread).map(([place]) => place)
-    const woken = this.colibriWakes.get(thread)
-    return [...routed, ...(woken ? [woken] : [])].some((place) => colibriReplyAllowed(place, argumentsJson))
-  }
 
   /**
    * Once per process, for an agent its owner let call Colibri's AppView (a service rule for it) that
@@ -1717,6 +1709,11 @@ export class AgentStore {
   }
 
   /** Who besides the owner may message the agent: only what a config the service sealed says. */
+  /** Where the agent may post on Colibri, and whether it may join and leave: the defaults unless the service sealed the config. */
+  colibriSettings(): ColibriSettings {
+    return (this.configTrusted ? this.config.colibri : undefined) ?? {}
+  }
+
   messaging(): NonNullable<AgentConfig['messaging']> {
     return (this.configTrusted ? this.config.messaging : undefined) ?? { who: 'me' }
   }
@@ -2019,7 +2016,7 @@ export class AgentStore {
       return { text: `Loaded ${pack}: ${TOOL_PACKS[pack].tools.join(', ')}. They're yours from your next step on.`, isError: false }
     }
     if (name === 'message_agent') return this.runMessageAgent(toolCallId, params)
-    if (name === 'colibri' || name === 'colibri_send') return runColibri(name, { did: this.entry.agent.did, session: this.session, pds: this.state.pds }, params ?? {}, { signal, onMember: (m) => this.setColibriMember(m) })
+    if (name === 'colibri' || name === 'colibri_send') return runColibri(name, { did: this.entry.agent.did, session: this.session, pds: this.state.pds }, params ?? {}, { signal, onMember: (m) => this.setColibriMember(m), check: colibriCheck(this.colibriSettings(), (place) => !!this.entry.colibriRoutes?.[place]) })
     if (name.startsWith('group_')) {
       const thread = this.callsById.get(toolCallId)?.value.thread
       if (!this.groups || !thread) return { text: 'Groups are off on this service.', isError: true }
@@ -2387,11 +2384,6 @@ export class AgentStore {
       const ok = await approve(rec.value)
       if (ok !== true) return typeof ok === 'string' ? ok : 'the owner denied this tool call'
       this.mcpApproved.add(toolCallId)
-      return undefined
-    }
-    // A reply where a Colibri mention woke the agent goes out without asking, unless the owner's rules say no (src/colibri-listen.ts).
-    if (rec && toolName === 'colibri_send' && this.colibriReplyAllowed(rec.value.thread, rec.value.argumentsJson) && this.decideCall(rec.value).effect !== 'deny') {
-      this.noteDecision(toolCallId, { by: 'rule', approved: true, reason: 'a reply on Colibri where the agent was mentioned' })
       return undefined
     }
     if (rec && needsApproval(toolName) && approve) {

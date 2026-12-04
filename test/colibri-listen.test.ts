@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { backoffMs, ColibriListener, parseFrame, placeOf, socketUrl, SYNC, wakes, wakeText, type ColibriNotification, type ListenHost, type SocketLike } from '../src/colibri-listen.ts'
-import { COLIBRI, colibriReplyAllowed } from '../src/colibri.ts'
+import { COLIBRI, colibriCheck, colibriLevel, runColibri, type AppViewCall } from '../src/colibri.ts'
 
 const COMMUNITY = 'did:plc:community0000000000000000'
 const ME = 'did:plc:agent00000000000000000000'
@@ -57,18 +57,45 @@ test('a wake routes by thread, then channel; its text names who, where and how t
   assert.match(t, /judgement/)
 })
 
-test('the reply allowance: a post into the woken place only', () => {
-  assert.equal(colibriReplyAllowed(CHANNEL, JSON.stringify({ action: 'post', replyTo: MSG, text: 'hi' })), true)
-  assert.equal(colibriReplyAllowed(CHANNEL, JSON.stringify({ action: 'post', channel: CHANNEL, text: 'hi' })), true)
-  // A reply to a message there, however the channel is named (post() refuses one that isn't the reply's own).
-  assert.equal(colibriReplyAllowed(CHANNEL, JSON.stringify({ action: 'post', channel: 'general', space: 'The Ring', replyTo: MSG, text: 'hi' })), true)
-  assert.equal(colibriReplyAllowed(CHANNEL, JSON.stringify({ action: 'post', replyTo: `${ELSEWHERE}/${OTHER}/social.colibri.beta.message/3k`, text: 'hi' })), false)
-  assert.equal(colibriReplyAllowed(CHANNEL, JSON.stringify({ action: 'post', channel: 'general', text: 'hi' })), false)
-  assert.equal(colibriReplyAllowed(CHANNEL, JSON.stringify({ action: 'post', text: 'hi' })), false)
-  assert.equal(colibriReplyAllowed(CHANNEL, JSON.stringify({ action: 'join', invite: 'x' })), false)
-  assert.equal(colibriReplyAllowed(CHANNEL, JSON.stringify({ action: 'leave' })), false)
-  assert.equal(colibriReplyAllowed(undefined, JSON.stringify({ action: 'post', replyTo: MSG })), false)
-  assert.equal(colibriReplyAllowed(CHANNEL, '{bad'), false)
+test('settings: levels by channel, then Space default, then mentions', () => {
+  const THREAD = `at:space/${COMMUNITY}/social.colibri.beta.thread/3thread`
+  assert.equal(colibriLevel({}, CHANNEL), 'mentions')
+  assert.equal(colibriLevel({ spaces: { [COMMUNITY]: { default: 'off' } } }, CHANNEL), 'off')
+  assert.equal(colibriLevel({ spaces: { [COMMUNITY]: { default: 'off', channels: { [CHANNEL]: 'anytime' } } } }, CHANNEL), 'anytime')
+  // A Colibri thread goes by its own setting, else its channel's.
+  assert.equal(colibriLevel({ spaces: { [COMMUNITY]: { channels: { [CHANNEL]: 'off' } } } }, THREAD, CHANNEL), 'off')
+  assert.equal(colibriLevel({ spaces: { [COMMUNITY]: { default: 'off' } } }, ELSEWHERE), 'off')
+})
+
+test('the check: off never, mentions only a reply where it was woken, anytime always; join and leave by toggle', () => {
+  const woken = (p: string) => p === CHANNEL
+  const at = (level: 'off' | 'mentions' | 'anytime') => colibriCheck({ spaces: { [COMMUNITY]: { channels: { [CHANNEL]: level, [ELSEWHERE]: level } } } }, woken)
+  assert.equal(at('mentions')({ action: 'post', channel: CHANNEL, replyTo: MSG }), undefined)
+  assert.match(at('mentions')({ action: 'post', channel: CHANNEL })!, /only to answer someone who mentioned you/)
+  assert.match(at('mentions')({ action: 'post', channel: ELSEWHERE, replyTo: `${ELSEWHERE}/${OTHER}/social.colibri.beta.message/3k` })!, /only to answer/)
+  assert.match(at('off')({ action: 'post', channel: CHANNEL, replyTo: MSG })!, /don't let you post/)
+  assert.equal(at('anytime')({ action: 'post', channel: ELSEWHERE }), undefined)
+  assert.equal(colibriCheck({}, woken)({ action: 'join' }), undefined)
+  assert.match(colibriCheck({ join: false }, woken)({ action: 'join' })!, /join/)
+  assert.match(colibriCheck({ leave: false }, woken)({ action: 'leave' })!, /leave/)
+})
+
+test('colibri_send refuses by settings before writing anything', async () => {
+  const writes: string[] = []
+  const call: AppViewCall = async (nsid) => {
+    if (nsid === COLIBRI.listCommunities) return { communities: [{ did: COMMUNITY, name: 'The Ring' }] }
+    if (nsid === COLIBRI.listChannels) return { channels: [{ space: CHANNEL, type: COLIBRI.textChannel, name: 'general' }] }
+    writes.push(nsid)
+    return { results: [{ uri: 'x' }], status: 'joined' }
+  }
+  const agent = { did: ME, session: { did: ME } as unknown as Parameters<typeof runColibri>[1]['session'], pds: 'https://pds.test' }
+  const off = colibriCheck({ spaces: { [COMMUNITY]: { channels: { [CHANNEL]: 'off' } } } }, () => true)
+  const r = await runColibri('colibri_send', agent, { action: 'post', channel: 'general', text: 'hi', replyTo: MSG }, { call, check: off })
+  assert.ok(r.isError)
+  assert.match(r.text, /don't let you post/)
+  const j = await runColibri('colibri_send', agent, { action: 'join', invite: `https://colibri.social/invite/${COMMUNITY}/abc123` }, { call, check: colibriCheck({ join: false }, () => true) })
+  assert.match(j.text, /join/)
+  assert.deepEqual(writes, [])
 })
 
 test('backoff doubles to five minutes; socket URLs carry the token', () => {
@@ -198,34 +225,6 @@ test('an agent in no Space stops listening and is marked so', async (t) => {
   assert.deepEqual(h.l.status(), { online: 0, sockets: 0 })
 })
 
-test('in the harness: a reply where the agent was woken skips the owner; anything else still asks', async () => {
-  const { Harness } = await import('../src/harness.ts')
-  const { createModels } = await import('../src/models.ts')
-  type Args = ConstructorParameters<typeof Harness>
-  const entry = { name: 'scout', owner: 'did:plc:owner', agent: { did: ME, handle: 'scout.test' }, space: 'at://owner/space/scout', colibri: true }
-  const h = new Harness({} as unknown as Args[0], entry as unknown as Args[1], {} as unknown as Args[2], await createModels())
-  h.config = { systemPrompt: 'Test agent' } as unknown as typeof h.config
-  const calls = (h as unknown as { callsById: Map<string, unknown> }).callsById
-  const record = (id: string, args: object) =>
-    calls.set(id, { rkey: id, uri: '', cid: '', value: { thread: 't1', message: 'm', callId: id, tool: 'colibri_send', argumentsJson: JSON.stringify({ call_intention: 'Answer Alice', ...args }) } })
-  let asked = 0
-  h.hooks.approve = async () => (asked++, 'the owner denied it')
-  record('c1', { action: 'post', replyTo: MSG, text: 'It is noon.' })
-  record('c2', { action: 'post', channel: ELSEWHERE, text: 'hi' })
-  // Not woken: asks.
-  assert.equal(await h.checkToolCall('c1', 'colibri_send'), 'the owner denied it')
-  h.colibriWakes.set('t1', CHANNEL)
-  assert.equal(await h.checkToolCall('c1', 'colibri_send'), undefined)
-  assert.equal(await h.checkToolCall('c2', 'colibri_send'), 'the owner denied it')
-  assert.equal(asked, 2)
-  // The thread kept for that channel allows it in every run there, after a restart too.
-  h.colibriWakes.clear()
-  assert.equal(await h.checkToolCall('c1', 'colibri_send'), 'the owner denied it')
-  h.entry.colibriRoutes = { [CHANNEL]: 't1' }
-  assert.equal(await h.checkToolCall('c1', 'colibri_send'), undefined)
-  assert.equal(await h.checkToolCall('c2', 'colibri_send'), 'the owner denied it')
-})
-
 test('an unmarked account in a Space is marked and listens; one in none is not asked again soon', async (t) => {
   const inSpace = harness({ member: false })
   t.after(() => inSpace.l.stop())
@@ -254,4 +253,24 @@ test("an owner's own account listens only when it's labelled as a bot", async (t
   t.after(() => bot.l.stop())
   bot.l.start()
   await until(() => bot.sockets.length === 1)
+})
+
+test('the settings page: one change at a time, and a page with a row per channel', async () => {
+  const { changeColibriSettings } = await import('../src/colibri.ts')
+  const { colibriSettingsPage } = await import('../src/colibri-page.ts')
+  let s = changeColibriSettings({}, { space: COMMUNITY, channel: CHANNEL, level: 'anytime' })!
+  assert.deepEqual(s, { spaces: { [COMMUNITY]: { channels: { [CHANNEL]: 'anytime' } } } })
+  s = changeColibriSettings(s, { space: COMMUNITY, level: 'off' })!
+  assert.equal(s.spaces![COMMUNITY].default, 'off')
+  s = changeColibriSettings(s, { toggle: 'join', value: 'off' })!
+  assert.equal(s.join, false)
+  assert.equal(changeColibriSettings(s, { toggle: 'join', value: 'on' })!.join, undefined)
+  assert.equal(changeColibriSettings(s, { space: COMMUNITY, channel: CHANNEL, level: 'loud' }), undefined)
+  assert.equal(changeColibriSettings(s, { space: 'did:plc:other', channel: CHANNEL, level: 'off' }), undefined)
+  const p = colibriSettingsPage({ agent: 'Void', base: '/agents/void.comind.network', spaces: [{ did: COMMUNITY, name: 'The Ring', default: 'mentions', channels: [{ space: CHANNEL, name: 'general', level: 'anytime' }] }], join: true, leave: false })
+  const html = String((p as unknown as { body: string }).body ?? p)
+  assert.match(html, /#general/)
+  assert.match(html, /value="anytime" aria-pressed="true"/)
+  assert.match(html, /New channels/)
+  assert.match(html, /aria-checked="false"[^]*Leave Spaces|Leave Spaces[^]*aria-checked="false"/)
 })

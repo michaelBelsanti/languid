@@ -2,7 +2,6 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { hardRule } from '../src/auto-approve.ts'
 import { channelRef, COLIBRI, colibriInviteNote, mentionFacets, offerColibri, parseInvite, runColibri, type AppViewCall } from '../src/colibri.ts'
 import { AgentStore, needsApproval } from '../src/store.ts'
 import { Harness } from '../src/harness.ts'
@@ -42,10 +41,9 @@ test('mention facets: UTF-8 byte ranges, unresolved handles left alone', async (
   assert.equal(bytes.subarray(facets[1].index.byteStart, facets[1].index.byteEnd).toString(), '@bob.example.com')
 })
 
-test('colibri_send asks the owner, even under Auto; colibri does not', () => {
-  assert.equal(needsApproval('colibri_send'), true)
+test('neither Colibri tool asks: settings decide (colibriCheck)', () => {
+  assert.equal(needsApproval('colibri_send'), false)
   assert.equal(needsApproval('colibri'), false)
-  assert.equal(hardRule('colibri_send', '{"action":"post"}'), 'send')
 })
 
 /** A stand-in AppView: one community with one text channel and two messages. */

@@ -646,7 +646,7 @@ export const TOOL_SPECS: Spec[] = [
     executor: 'harness',
     locks: false,
     description:
-      'Act in Colibri (colibri.social) as yourself: join a Space from a colibri.social/invite/ link, post a message in a channel (optionally as a reply), or leave a Space. Your owner approves each one first unless they set you to Allow all. ' +
+      'Act in Colibri (colibri.social) as yourself: join a Space from a colibri.social/invite/ link, post a message in a channel (optionally as a reply), or leave a Space. Nobody is asked: your Colibri settings say where you may post and whether you may join or leave, and a refusal says why. ' +
       'Messages are plain text up to 2048 bytes; @handle mentions are linked for you.',
     parameters: obj(
       {
@@ -700,7 +700,7 @@ export const GROUP_TOOLS = new Set(['group_read', 'group_post', 'group_task', 'g
 /** Group tools that post into a group: they ask the owner first, as sending does. */
 export const GROUP_POSTS = new Set(['group_post', 'group_ask'])
 
-/** The Colibri tools (src/colibri.ts); colibri_send asks the owner first, as sending does. */
+/** The Colibri tools (src/colibri.ts); colibri_send goes by the agent's Colibri settings, never an approval. */
 export const COLIBRI_TOOLS = new Set(['colibri', 'colibri_send'])
 
 /** Tools only the Languid maintainer's own agents are offered (the harness has a feedback inbox). */

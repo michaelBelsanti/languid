@@ -189,8 +189,9 @@ import { discordRoutes } from './routes/discord.ts'
 import { telegramRoutes } from './routes/telegram.ts'
 import { isSpaceUri, parseSpaceUri } from './space-uri.ts'
 import { accessWords, addMember, COLIBRI_MOD_SCOPE, lacksManage, parseRequestPath, requestKey, requestPath, spaceHostOf, spaceWords, type AccessDecision, type AccessRequest, type SpaceAccessArgs, type SpaceAccessOutcome } from './space-access.ts'
-import { appViewCall, COLIBRI, colibriAppView, type AppViewCall, type ColibriAgent } from './colibri.ts'
+import { appViewCall, changeColibriSettings, COLIBRI, colibriAppView, colibriLevel, type AppViewCall, type ColibriAgent } from './colibri.ts'
 import { ColibriListener, placeOf, socketUrl, SYNC, wakeText } from './colibri-listen.ts'
+import { colibriSettingsPage, type ColibriPageView } from './colibri-page.ts'
 import type { PendingSignIn } from './inbox-page.ts'
 import { COLIBRI_APPVIEW_SCOPE, scopesOfExtra } from './scopes.ts'
 import { AgentTelemetry, clientReport, errorReport, feedbackRecord, languidVersion, replyRecord, scrub, setTelemetryRecipient, TELEMETRY_RECIPIENT, TelemetryError, type ErrorReport, type FeedbackItem, type Source } from './telemetry.ts'
@@ -3139,11 +3140,10 @@ export function createService(opts: ServeOptions) {
       }) } : {}),
     })
     log(`run ${run.id}: ${name}/${th} waits on the owner for ${parked.length} call(s) asked before a restart`)
-    // A Colibri reply where a mention woke the agent needs no answer (store.ts colibriReplyAllowed): it goes now.
+    // colibri_send no longer asks (its settings decide, src/colibri.ts colibriCheck): one asked before that goes on.
     for (const c of parked) {
-      if (c.value.tool !== 'colibri_send' || !approvals.has(c.value.callId) || !h.colibriReplyAllowed(th, c.value.argumentsJson)) continue
-      if (h.decideCall(c.value).effect === 'deny') continue
-      log(`run ${run.id}: a Colibri reply waiting from before the restart goes without asking`)
+      if (c.value.tool !== 'colibri_send' || !approvals.has(c.value.callId)) continue
+      log(`run ${run.id}: a Colibri call asked before settings replaced approvals goes on; its settings decide`)
       approvals.get(c.value.callId)!(true)
     }
     return run
@@ -8141,23 +8141,17 @@ export function createService(opts: ServeOptions) {
       if (!owner) throw new Error('the agent has no owner')
       const retry = limit('model', owner)
       if (retry) throw new Error(`rate limited for ${retry}s`)
+      // A channel set to Off: mentions there don't wake it.
+      if (colibriLevel(h.colibriSettings(), n.thread, n.message?.channel, n.channel) === 'off') return false
       const place = placeOf(n)
       const routed = h.entry.colibriRoutes?.[place]
       let thread = routed && h.threads.some((t) => t.rkey === routed) ? routed : undefined
       const title = n.threadName ? `Colibri: ${n.threadName}` : `Colibri: #${where.channel ?? 'channel'}${where.community ? ` in ${where.community}` : ''}`
       thread ??= await withLock(agent, async () => (await h.newThread(title)).rkey)
       h.setColibriRoute(place, thread)
-      h.colibriWakes.set(thread, place)
       const words = `Colibri, ${where.community ?? 'a Space'} #${where.channel ?? '?'}${n.threadName ? `, thread "${n.threadName}"` : ''}`
       const started = await startRun({ did: owner, via: 'session' }, { agent, prompt: wakeText(n, where), thread, via: 'colibri', place: words, from: { did: n.author.did, via: 'colibri', place: words }, clientMessageId: `colibri:${n.id}` }, 'ask')
       if (!started.run || started.accepted === 'duplicate') return
-      // The reply allowance lasts as long as the run.
-      const th = thread
-      void (async () => {
-        const until = Date.now() + 6 * 3600_000
-        while (runs.get(started.run)?.status === 'running' && Date.now() < until) await new Promise((r) => setTimeout(r, 2000))
-        if (h.colibriWakes.get(th) === place && !runs.activeFor(agent, th)) h.colibriWakes.delete(th)
-      })()
     },
     log,
   })
@@ -8431,6 +8425,67 @@ export function createService(opts: ServeOptions) {
     } catch (e: unknown) {
       return writePage(req, res, simplePage(502, 'Sign-in didn’t open', `<p>${esc(e instanceof LoginError ? sentence(e.message) : `Couldn't open ${h.entry.agent.handle}'s sign-in page. Try again in a minute.`)}</p><p><a href="${esc(url.pathname + url.search)}">Try again</a></p>`))
     }
+  }
+
+  /**
+   * An agent's Colibri settings (src/colibri-page.ts): where it may post, by Space and channel, and whether it may join
+   * and leave. Whoever owns the agent in Languid sets them (for Void, Void's own account); nobody else is asked.
+   */
+  async function colibriSettingsRequest(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
+    const who = signedInPage(req, res, ip, true)
+    if (!who) return
+    const known = reads.agent(name)
+    if (!known || known.owner !== who.did) return writePage(req, res, notFoundPage(url.pathname))
+    const h = await store(name, who.did)
+    const path = `${agentBase(name)}/settings/colibri`
+    if (req.method === 'POST') {
+      if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
+      if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))
+      const form = new URLSearchParams(await readText(req, 16 * 1024))
+      const next = changeColibriSettings(h.colibriSettings(), {
+        space: form.get('space') ?? undefined,
+        channel: form.get('channel') ?? undefined,
+        level: form.get('level') ?? undefined,
+        toggle: form.get('toggle') ?? undefined,
+        value: form.get('value') ?? undefined,
+      })
+      if (!next) {
+        issueNotice(who.did, path, 'error', 'That change isn’t one this page makes.')
+        return seeOther(res, path)
+      }
+      await withLock(h.entry.name, () => h.updateConfig({ colibri: next }))
+      log(`${h.entry.name}: Colibri settings changed`)
+      return seeOther(res, path)
+    }
+    const settings = h.colibriSettings()
+    const call = colibriAs({ did: h.entry.agent.did, session: h.session, pds: reads.view().pds })
+    let spaces: ColibriPageView['spaces'] = []
+    let unreachable: string | undefined
+    try {
+      const r = (await call(COLIBRI.listCommunities, { method: 'GET' })) as { communities?: { did: string; name?: string; handle?: string }[] }
+      spaces = await Promise.all(
+        (r?.communities ?? []).map(async (c) => {
+          const ch = (await call(COLIBRI.listChannels, { method: 'GET', params: { community: c.did } }).catch(() => ({}))) as { channels?: { space: string; type: string; name?: string }[] }
+          const mine = settings.spaces?.[c.did]
+          return {
+            did: c.did,
+            name: c.name ?? c.handle ?? c.did,
+            ...(c.handle ? { handle: c.handle } : {}),
+            default: mine?.default ?? 'mentions',
+            channels: (ch.channels ?? []).filter((x) => x.type === COLIBRI.textChannel).map((x) => ({ space: x.space, name: x.name ?? x.space, ...(mine?.channels?.[x.space] ? { level: mine.channels[x.space] } : {}) })),
+          }
+        }),
+      )
+    } catch (e) {
+      log(`${h.entry.name}: Colibri Spaces not read: ${e instanceof Error ? e.message : e}`)
+      unreachable = 'Colibri didn’t answer. Try again in a minute.'
+    }
+    const error = takeNotice(who.did, path, 'error', url.searchParams.get('error'), req.method === 'GET')
+    return writePage(
+      req,
+      res,
+      colibriSettingsPage({ agent: displayNameOf(h.entry), base: agentBase(name), spaces, join: settings.join !== false, leave: settings.leave !== false, ...(unreachable ? { unreachable } : {}), ...(error ? { notice: { text: error, error: true } } : {}) }),
+    )
   }
 
   async function agentSettingsRequest(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
@@ -12692,6 +12747,16 @@ export function createService(opts: ServeOptions) {
         }
       })()
       return scopeSignInRoute(name, url, req, res, ip)
+    }
+    const colibriOf = /^\/agents\/([^/]+)\/settings\/colibri$/.exec(url.pathname)?.[1]
+    if (colibriOf) {
+      let name = ''
+      try {
+        name = decodeURIComponent(colibriOf)
+      } catch {
+        // Not a name: the page answers 404.
+      }
+      return colibriSettingsRequest(name, url, req, res, ip)
     }
     const settingsOf = /^\/agents\/([^/]+)\/settings$/.exec(url.pathname)?.[1]
     if (settingsOf) {

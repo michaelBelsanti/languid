@@ -795,7 +795,7 @@ export function agentSettingsPage(v: SettingsView): Page {
     sp.groups.length || sp.colibri
       ? groupHead('Spaces') +
         (sp.groups.length ? row('Groups', `<span class="tag">Reads and writes</span>`, chips(sp.groups)) : '') +
-        (sp.colibri ? row('Colibri communities', `<span class="tag">Reads and writes</span>`) : '')
+        (sp.colibri ? row('Colibri', `<a class="k-btn" href="${base}/settings/colibri">Channels</a>`) : '')
       : ''
   const webRows = groupHead('The web') + row('Open links', `<span class="tag">Ask</span>`, chips((v.fetchDomains ?? []).map((d) => `Always ${d}`)))
   const computerRows = v.rules.map(

@@ -377,6 +377,8 @@ export interface AgentConfig {
    * through. Counted only in a config the service sealed.
    */
   messaging?: { who: 'me' | 'chosen' | 'follows' | 'anyone'; allow?: string[]; deny?: string[] }
+  /** Where the agent may post on Colibri, and whether it may join and leave Spaces (src/colibri.ts). Counted only in a config the service sealed. */
+  colibri?: ColibriSettings
   /** Evals (docs/evals.md): the judge model for judgeChecks, as provider/model, and how many trials a day the agent may start itself (default 50). */
   evals?: { judge?: string; dailyTrials?: number; /** The nightly sleep-time pass (src/sleep.ts) is on. */ sleep?: boolean }
   createdAt: string
@@ -491,6 +493,21 @@ export const VIA = ['cli', 'pi', 'web', 'api'] as const
 export type Via = (typeof VIA)[number] | (string & {})
 const VIA_TOKEN = /^[a-z0-9][a-z0-9._-]{0,63}$/
 export const isVia = (v: unknown): v is Via => typeof v === 'string' && VIA_TOKEN.test(v)
+
+/**
+ * Where an agent may post on Colibri: per channel `off` (never, and mentions there don't wake it), `mentions` (only
+ * replies to someone who mentioned it there: the default) or `anytime`. Not a question to anyone: the setting decides.
+ */
+export type ColibriLevel = 'off' | 'mentions' | 'anytime'
+export const COLIBRI_LEVELS: readonly ColibriLevel[] = ['off', 'mentions', 'anytime']
+export interface ColibriSettings {
+  /** By community DID: the level for channels not listed (`default`), and by channel space ref. */
+  spaces?: Record<string, { default?: ColibriLevel; channels?: Record<string, ColibriLevel> }>
+  /** Join a Space from an invite link (default on). */
+  join?: boolean
+  /** Leave a Space (default on). */
+  leave?: boolean
+}
 
 export interface StrongRef { uri: string; cid: string }
 

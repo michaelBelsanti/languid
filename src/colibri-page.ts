@@ -1,0 +1,95 @@
+// An agent's Colibri settings (`/agents/<name>/settings/colibri`): for each Space it's in, where it may post (Off,
+// Mentions, Anytime) by channel and for new channels, and whether it may join Spaces from invite links or leave them.
+// The settings decide; nobody is asked (src/colibri.ts colibriCheck). Each control is a form of its own: a press saves.
+
+import { KIT_CSS, notice, section } from './ui-kit.ts'
+import type { ColibriLevel } from './records.ts'
+import { esc, page, type Page } from './web.ts'
+
+export const LEVEL_WORD: Record<ColibriLevel, string> = { off: 'Off', mentions: 'Mentions', anytime: 'Anytime' }
+
+export interface ColibriPageView {
+  /** The agent's name as shown. */
+  agent: string
+  /** The agent's base path (/agents/<handle>). */
+  base: string
+  spaces: {
+    did: string
+    name: string
+    handle?: string
+    /** Level for channels without their own. */
+    default: ColibriLevel
+    channels: { space: string; name: string; level?: ColibriLevel }[]
+  }[]
+  join: boolean
+  leave: boolean
+  /** Colibri didn't answer: why, in a line. */
+  unreachable?: string
+  notice?: { text: string; error?: boolean }
+}
+
+const CSS =
+  '<style>' +
+  '.c-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--s-2) var(--s-3);min-height:3.5rem;padding:var(--s-2)}' +
+  '.c-row .k-title{flex:1 1 10rem;min-width:0;font-size:var(--t-md);overflow-wrap:anywhere}.c-row .k-title.dim{color:var(--muted)}' +
+  '.c-row form{margin:0;flex:none}' +
+  '.c-seg{display:inline-flex;border:var(--hairline) solid var(--muted);border-radius:var(--r-pill);height:var(--control);box-sizing:border-box;overflow:hidden}' +
+  '.app-body>main .c-seg button{height:100%;margin:0;padding:0 var(--s-3);border:0;border-radius:0;background:transparent;color:var(--muted);font-size:var(--t-sm);cursor:pointer}' +
+  '.app-body>main .c-seg button+button{border-left:var(--hairline) solid var(--muted)}' +
+  '.app-body>main .c-seg button:hover{background:var(--tint);color:var(--fg)}' +
+  '.app-body>main .c-seg button[aria-pressed=true]{background:var(--fg);color:var(--bg)}' +
+  '.c-seg button:focus-visible{outline:var(--stroke) solid var(--fg);outline-offset:-4px}' +
+  '@media(max-width:47.99rem){.c-row{padding-left:var(--s-1);padding-right:var(--s-1)}.c-row form{flex:1 1 100%}.c-seg{width:100%}.app-body>main .c-seg button{flex:1}}' +
+  '</style>'
+
+const hidden = (name: string, value: string) => `<input type="hidden" name="${esc(name)}" value="${esc(value)}">`
+
+/** Off / Mentions / Anytime as three submit buttons: the one pressed saves. */
+function levels(action: string, fields: Record<string, string>, current: ColibriLevel, label: string): string {
+  return (
+    `<form method="post" action="${esc(action)}">${Object.entries(fields).map(([k, v]) => hidden(k, v)).join('')}` +
+    `<span class="c-seg" role="group" aria-label="${esc(label)}">` +
+    (['off', 'mentions', 'anytime'] as const).map((l) => `<button name="level" value="${l}" aria-pressed="${l === current}">${LEVEL_WORD[l]}</button>`).join('') +
+    `</span></form>`
+  )
+}
+
+function toggle(action: string, name: string, on: boolean, label: string): string {
+  return (
+    `<form method="post" action="${esc(action)}">${hidden('toggle', name)}${hidden('value', on ? 'off' : 'on')}` +
+    `<button type="submit" class="k-sw" role="switch" aria-checked="${on}"><span class="track" aria-hidden="true"></span><span class="lbl">${on ? 'On' : 'Off'}</span><span class="sr-only"> ${esc(label)}</span></button></form>`
+  )
+}
+
+export function colibriSettingsPage(v: ColibriPageView): Page {
+  const action = `${v.base}/settings/colibri`
+  const row = (title: string, control: string, dim = false) => `<li><div class="c-row"><span class="k-title${dim ? ' dim' : ''}">${title}</span>${control}</div></li>`
+  const spaces = v.spaces.map((sp) =>
+    section(
+      sp.name,
+      `<ul class="k-list">` +
+        sp.channels.map((c) => row(`#${esc(c.name)}`, levels(action, { space: sp.did, channel: c.space }, c.level ?? sp.default, `#${c.name} in ${sp.name}`))).join('') +
+        row('New channels', levels(action, { space: sp.did }, sp.default, `New channels in ${sp.name}`), true) +
+        `</ul>`,
+    ),
+  )
+  const empty = v.unreachable
+    ? `<p class="k-empty">${esc(v.unreachable)}</p>`
+    : !v.spaces.length
+      ? `<p class="k-empty">${esc(v.agent)} isn’t in a Colibri Space.</p>`
+      : ''
+  const spaceRules = section('Spaces', `<ul class="k-list">${row('Join from invite links', toggle(action, 'join', v.join, 'Join from invite links'))}${row('Leave Spaces', toggle(action, 'leave', v.leave, 'Leave Spaces'))}</ul>`)
+  return page(
+    200,
+    `Colibri · ${v.agent} · Languid`,
+    KIT_CSS +
+      CSS +
+      `<p class="k-crumb"><a href="${esc(v.base)}/settings?tab=permissions">Settings</a></p>` +
+      `<div class="k-head"><div><h1>Colibri</h1></div></div>` +
+      notice(v.notice) +
+      empty +
+      spaces.join('') +
+      spaceRules,
+    { path: action, app: true },
+  )
+}
