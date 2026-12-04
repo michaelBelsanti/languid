@@ -349,7 +349,7 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   // Its pages moved with it.
   assert.equal(new URL(r.headers.get('location')!, url).pathname, `/agents/${label}${domain}/settings`)
   page = `${url}/agents/${label}${domain}/settings`
-  assert.match(await tabView('general'), new RegExp(`now <b>${label}${domain.replace(/\./g, '\\.')}</b>`))
+  assert.match(await tabView('general'), new RegExp(`<input name="handle" value="${label}"[^>]*><span class="handle-domain">${domain.replace(/\./g, '\\.')}</span>`))
   const resolved = await fetch(`${pds}/xrpc/com.atproto.identity.resolveHandle?handle=${label}${domain}`).then((x) => x.json())
   assert.equal(resolved.did, entry.agent.did)
   r = await post({ action: 'handle', handle: oldHandle.slice(0, -domain.length) })
@@ -384,4 +384,26 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   assert.deepEqual(await purgeDeletedAgents(loadState()), [entry.name])
   assert.equal(loadState().deletedAgents?.[entry.name], undefined)
   assert.equal((await fetch(`${pds}/xrpc/com.atproto.sync.getRepoStatus?did=${entry.agent.did}`)).status, 400)
+})
+
+test('only an account Languid made on its own PDS gets the handle editor', async () => {
+  const { agentSettingsPage } = await import('../src/agent-settings.ts')
+  const { hostedHere } = await import('../src/agent-tier.ts')
+  const base = {
+    agent: 'scout', handle: 'scout.languid.ai', handleDomain: '.languid.ai', tab: 'general', did: 'did:plc:x', model: { provider: 'a', id: 'b' }, models: [], systemPrompt: '', compaction: {},
+    wakeOnJobEnd: false, computers: [], rules: [], blocks: [], defaultPolicy: '{}', writeRules: [],
+  }
+  const handleCard = (html: string) => html.match(/<section class="card" id="handle">[^]*?<\/section>/)![0]
+  const editable = handleCard(agentSettingsPage({ ...base, handleEditable: true }).body)
+  assert.match(editable, /<input name="handle" value="scout"/)
+  assert.match(editable, /class="handle-domain">\.languid\.ai</)
+  assert.doesNotMatch(editable, /stop working/)
+  const own = handleCard(agentSettingsPage({ ...base, handle: 'cameron.stream' }).body)
+  assert.doesNotMatch(own, /<input|<form|languid\.ai|Save/)
+  assert.match(own, /<p>cameron\.stream<\/p>/)
+
+  const servicePds = 'https://pds.languid.ai'
+  assert.equal(hostedHere({}, servicePds), true, 'one Languid made')
+  assert.equal(hostedHere({ self: true }, servicePds), false, "the owner's own account")
+  assert.equal(hostedHere({ self: true, linked: true, pds: 'https://bsky.social' }, servicePds), false, 'an account on another PDS')
 })

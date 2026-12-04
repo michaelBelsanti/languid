@@ -50,7 +50,7 @@ import { type Connection, pushRecent } from './model-groups.ts'
 import { isVia, now, NSID, onboardingMemory, languidSystemMemory, SYSTEM_DESCRIPTION, aboutAnswers, PACE_APPROVAL, ownerProfileMemory, parseOwnerProfile, withOwnerAnswers, type OwnerProfile, type ApprovalRequest, type ToolApproval, type ChatIntent, type ComputerNode, type MessagePart, type Schedule, type ToolCall, type Wakeup, type Machine } from './records.ts'
 import { DEFAULT_SERVICE, displayNameOf, getAgent, home, loadState, peekState as peekStateOnDisk, saveState, updateState, type PendingTask, type State } from './state.ts'
 import { stateReader, type StateView } from './state-access.ts'
-import { agentRefusal, FREE_HOSTED_AGENTS, grandfatherFamiliars, hostedAgentsOf, sameHost } from './agent-tier.ts'
+import { agentRefusal, FREE_HOSTED_AGENTS, grandfatherFamiliars, hostedAgentsOf, hostedHere, sameHost } from './agent-tier.ts'
 import { moveRules, savedRunApproval } from './approvals.ts'
 import { bashCommand, parseCommands, RULE_TOOLS, suggestCommand, toolMode, type ComputerRules } from './permissions.ts'
 import { ABILITIES, abilityChoice, COMPUTER_ROWS, ruleOf, setAbility, type Choice } from './abilities.ts'
@@ -8513,7 +8513,7 @@ export function createService(opts: ServeOptions) {
         }
         if (action === 'handle') {
           if (isOpsAgent(reads.view(), name)) return back({ text: OPS_AGENT_KEPT, error: true }, 'handle')
-          if (h.entry.self) return back({ text: 'This agent’s handle is your own account’s. Change it where your account is hosted.', error: true }, 'handle')
+          if (h.entry.self || !hostedHere(h.entry, reads.pds())) return back({ text: 'This agent’s handle is your own account’s. Change it where your account is hosted.', error: true }, 'handle')
           // A new label under the PDS's handle domain. The DID stays; the PDS updates its DID document.
           const domain = await handleDomain(reads.pds())
           let label = (form.get('handle') ?? '').trim().toLowerCase().replace(/^@/, '')
@@ -9077,6 +9077,7 @@ export function createService(opts: ServeOptions) {
         ...(reads.agent(name)?.displayName ? { displayName: reads.agent(name)!.displayName } : {}),
         handle: h.entry.agent.handle,
         ...(isOpsAgent(reads.view(), name) ? { opsAccount: true } : {}),
+        handleEditable: !h.entry.self && !isOpsAgent(reads.view(), name) && hostedHere(h.entry, reads.pds()),
         handleDomain: await ownerDomain().catch(() => h.entry.agent.handle.slice(h.entry.agent.handle.indexOf('.'))),
         did: h.entry.agent.did,
         ...(url.searchParams.get('tab') ? { tab: url.searchParams.get('tab')! } : {}),

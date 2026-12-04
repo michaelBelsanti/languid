@@ -32,6 +32,8 @@ export interface SettingsView {
   opsAccount?: boolean
   /** The suffix every handle on its PDS has, like ".languid.ai". */
   handleDomain: string
+  /** Whether the owner can change the handle here: only for accounts Languid made on its own PDS. */
+  handleEditable?: boolean
   did: string
   /** The tab shown: one of SETTINGS_TABS. */
   tab?: string
@@ -275,13 +277,15 @@ export function agentSettingsPage(v: SettingsView): Page {
 
   // ---- display name and handle
   const handleLabel = v.handle.endsWith(v.handleDomain) ? v.handle.slice(0, -v.handleDomain.length) : v.handle
+  // Only an account Languid made on its own PDS takes a new handle here; any other keeps the one its host gave it.
   const handleCard =
     `<section class="card" id="handle"><h2>Handle</h2>` +
-    `<p class="muted">${esc(shown)}’s address, now <b>${esc(v.handle)}</b>. Links and mentions with the old handle stop working.</p>` +
-    form(
-      'handle',
-      `<div class="field"><input name="handle" value="${esc(handleLabel)}" maxlength="20" aria-label="Handle" autocomplete="off" autocapitalize="off" spellcheck="false" required><span class="handle-domain">${esc(v.handleDomain)}</span><button class="small">Save</button></div>`,
-    ) +
+    (v.handleEditable
+      ? form(
+          'handle',
+          `<div class="field"><input name="handle" value="${esc(handleLabel)}" maxlength="20" aria-label="Handle" autocomplete="off" autocapitalize="off" spellcheck="false" required><span class="handle-domain">${esc(v.handleDomain)}</span><button class="small">Save</button></div>`,
+        )
+      : `<p>${esc(v.handle)}</p>`) +
     `</section>`
   const nameCard =
     `<section class="card" id="name"><h2>Display name</h2>` +
