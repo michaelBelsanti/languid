@@ -2,7 +2,7 @@
   "rules": {
     "correctness/noUnusedVariables": 16,
     "suspicious/noEmptyBlockStatements": 260,
-    "suspicious/noExplicitAny": 1440
+    "suspicious/noExplicitAny": 1439
   },
   "files": {
     "packages/pi-languid/index.ts": {
@@ -86,7 +86,7 @@
     },
     "src/discord/bots.ts": {
       "suspicious/noEmptyBlockStatements": 5,
-      "suspicious/noExplicitAny": 13
+      "suspicious/noExplicitAny": 12
     },
     "src/discord/gateway.ts": {
       "suspicious/noEmptyBlockStatements": 2,

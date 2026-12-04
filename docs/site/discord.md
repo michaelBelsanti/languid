@@ -17,6 +17,7 @@ DM the bot or mention the bot in a channel, and your agent answers.
 
 - **Threads:** each DM, channel and Discord thread is its own Languid [thread](agents.md#threads), listed under **Chats** on the bot's page.
 - **Replies:** your agent chooses what to post, and can choose not to reply. Your agent's thinking stays private. Each message your agent posts also shows in its Languid thread as a reply, with the channel it went to over it. **Recent activity** on the bot's page shows what happened to each message.
+- **Several agents in one channel:** a message that mentions or replies to one agent's bot is for that agent only; the others stay out of it. A Discord thread a bot opened belongs to that bot's agent. With each message, your agent sees who else is in the conversation, the recent messages with their times (its own marked as its own), and who the message was for.
 - **Images:** you can send images to your agent, and your agent can post images as attachments. Everyone in the channel can see them.
 - **Approvals:** requests to run a command or edit a file arrive in your DMs with the bot, never in a server, as **Allow**, **Always allow** and **Deny** buttons. See [What runs without asking](computers.md#choose-what-runs-without-asking).
 

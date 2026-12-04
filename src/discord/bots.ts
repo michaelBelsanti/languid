@@ -11,6 +11,7 @@ import { callDetail, callIntention } from '../web.ts'
 import { DiscordError, Gateway, INTENTS, rest, splitMessage } from './gateway.ts'
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from '../images.ts'
 import { isTransientModelError } from '../harness.ts'
+import { addressingOf, conversationContext, HISTORY_MESSAGES, messageTime, type DiscordMessage } from './context.ts'
 
 export interface DiscordBotEntry {
   /** The Discord application's id; its key in state.discordBots. */
@@ -30,6 +31,8 @@ export interface DiscordBotEntry {
   addedAt: string
   /** Discord channel id (DM, channel or thread) -> languid thread rkey. */
   routes?: Record<string, string>
+  /** Routed channels the bot has only overheard, never been spoken to in: they don't make later messages there its own. */
+  overheard?: string[]
   /** The agent sees the owner's unmentioned messages in servers too, and decides whether to answer. */
   listen?: boolean
   /** A mention in a server channel opens a Discord thread for the work (the default), or is answered in the channel. */
@@ -90,7 +93,7 @@ interface Live {
   online: boolean
   error?: string
   noContent?: boolean
-  channels: Map<string, { type: number; name?: string; guild?: string }>
+  channels: Map<string, { type: number; name?: string; guild?: string; owner?: string }>
   /** Servers it's in, by id: their names. */
   guilds: Map<string, string>
 }
@@ -116,6 +119,8 @@ export class DiscordBots {
   private following = new Set<string>()
   /** Approval buttons, by the short id in their custom_id. */
   private buttons = new Map<string, { appId: string; run: string; callId: string; channel: string; message?: string; text: string }>()
+  /** The last message each bot passed to its agent, by `${appId} ${channel}`: earlier ones aren't repeated as context. */
+  private delivered = new Map<string, string>()
   /** What each bot did lately, newest first, since the service started. */
   private activity = new Map<string, Activity[]>()
 
@@ -460,7 +465,7 @@ export class DiscordBots {
     const known = live?.channels.get(id)
     if (known) return known
     const c = await rest(token, 'GET', `/channels/${id}`).catch(() => undefined)
-    const info: { type: number; name?: string; guild?: string } = { type: c?.type ?? 0, name: c?.name, ...(c?.guild_id ? { guild: c.guild_id } : {}) }
+    const info: { type: number; name?: string; guild?: string; owner?: string } = { type: c?.type ?? 0, name: c?.name, ...(c?.guild_id ? { guild: c.guild_id } : {}), ...(c?.owner_id ? { owner: String(c.owner_id) } : {}) }
     live?.channels.set(id, info)
     return info
   }
@@ -477,9 +482,33 @@ export class DiscordBots {
     return ids
   }
 
+  /** Every other Languid agent's Discord bot, by bot user id: its name. */
+  private languidBots(e: DiscordBotEntry): Map<string, string> {
+    const out = new Map<string, string>()
+    for (const b of Object.values(this.entries())) if (b.botUserId !== e.botUserId) out.set(b.botUserId, b.name)
+    return out
+  }
+
+  /** Other bots this one knows: Languid agents' and any it has seen post, by user id. */
+  private otherBots(e: DiscordBotEntry): Map<string, string> {
+    const out = this.languidBots(e)
+    for (const [id, name] of this.seenBots) if (id !== e.botUserId && !out.has(id)) out.set(id, name)
+    return out
+  }
+  private seenBots = new Map<string, string>()
+
+  /** The messages before `before` in a channel, newest first as Discord gives them; none when it won't say. */
+  private async history(e: DiscordBotEntry, channel: string, before: string): Promise<DiscordMessage[]> {
+    const list = await rest(e.token, 'GET', `/channels/${channel}/messages?before=${before}&limit=${HISTORY_MESSAGES}`).catch(() => undefined)
+    if (!Array.isArray(list)) return []
+    for (const h of list) if (h?.author?.bot && h.author.id) this.seenBots.set(String(h.author.id), String(h.author.global_name ?? h.author.username ?? h.author.id))
+    return list
+  }
+
   private async onMessage(appId: string, m: any) {
     const receivedAt = Date.now()
     const e = this.entry(appId)
+    if (m.author?.bot && m.author.id) this.seenBots.set(String(m.author.id), String(m.author.global_name ?? m.author.username ?? m.author.id))
     if (!e || m.author?.bot) return
     let where = m.guild_id ? `channel ${m.channel_id}` : 'a DM'
     // Someone else: only in a server, when the bot is set to answer anyone, and then only when mentioned (below).
@@ -487,21 +516,30 @@ export class DiscordBots {
     if (sender && !(m.guild_id && e.anyone)) return this.host.log(`discord ${e.name}: ignored a message in ${where} from someone other than its owner`)
     // Ordinary messages only (default and replies), not joins, pins and the like.
     if (m.type !== 0 && m.type !== 19) return
-    const routed = e.routes?.[m.channel_id]
-    let mentioned = (m.mentions ?? []).some((u: any) => u.id === e.botUserId)
+    let routed = e.routes?.[m.channel_id]
+    // A DM that shares its thread with a server conversation (as replies sent "to dm" once made it)
+    // starts its own: the two are different conversations (Cameron, 2026-12-03).
+    if (!m.guild_id && routed && Object.entries(e.routes ?? {}).some(([c, t]) => c !== m.channel_id && t === routed)) routed = undefined
     let roles: string[] = []
-    if (!mentioned && m.guild_id && (m.mention_roles ?? []).length) {
-      roles = await this.botRoles(appId, e.token, m.guild_id, e.botUserId)
-      mentioned = (m.mention_roles as string[]).some((r) => roles.includes(r))
-    }
+    if (m.guild_id && (m.mention_roles ?? []).length) roles = await this.botRoles(appId, e.token, m.guild_id, e.botUserId)
+    // Who it's for. A mention of, or reply to, another bot is that bot's: this one doesn't answer
+    // or even overhear it (Cameron, 2026-12-03: his reply to Void was answered by Blip).
+    const bots = this.otherBots(e)
+    const addressing = addressingOf(m, { id: e.botUserId, name: e.name, roles }, bots)
+    if (addressing.to === 'other') return this.host.log(`discord ${e.name}: left a message in ${where} to ${addressing.others.join(', ')}`)
+    const mentioned = addressing.to === 'you'
     let title = 'Discord DM'
     let inThread = false
+    // A Discord thread is this bot's conversation once it was spoken to there, unless another
+    // agent's bot opened it (an older route made by overhearing doesn't count).
+    let ownThread = false
     if (m.guild_id) {
       const c = await this.channel(appId, e.token, m.channel_id)
       inThread = THREAD_TYPES.has(c.type)
+      ownThread = !!routed && inThread && !(e.overheard ?? []).includes(m.channel_id) && !(c.owner && c.owner !== e.botUserId && bots.has(c.owner))
       // In a server: answer when mentioned, and follow a Discord thread once it's talking there.
       if (sender && !mentioned) return
-      if (!mentioned && !(routed && inThread) && !e.listen) return this.host.log(`discord ${e.name}: ignored a message in ${where}: not mentioned`)
+      if (!mentioned && !ownThread && !e.listen) return this.host.log(`discord ${e.name}: ignored a message in ${where}: not mentioned`)
       where = `#${c.name ?? m.channel_id}`
       title = `Discord #${c.name ?? m.channel_id}`
     }
@@ -524,9 +562,34 @@ export class DiscordBots {
     for (const r of roles) content = content.replaceAll(`<@&${r}>`, '')
     const said = [content.trim(), ...attachments].filter(Boolean).join('\n')
     const text = said && sender ? `${sender}${m.author?.username && m.author.username !== sender ? ` (@${m.author.username})` : ''}: ${said}` : said
-    if (!text) return this.note(appId, `ignored a message in ${where} with no text${m.sticker_items?.length ? ' (a sticker)' : this.live.get(appId)?.noContent ? ' (no Message Content intent)' : ''}`)
+    const noContent = !!this.live.get(appId)?.noContent
+    if (!text) {
+      const why = m.sticker_items?.length ? ' (a sticker)' : noContent ? (mentioned ? ": it was a reply to the bot, and without Discord's Message Content intent the bot can't read it" : ' (no Message Content intent)') : ''
+      return this.note(appId, `ignored a message in ${where} with no text${why}`, mentioned && noContent)
+    }
     // Heard without being spoken to: the agent decides whether to answer, and stays quiet meanwhile.
-    const overheard = !!m.guild_id && !mentioned && !(routed && inThread)
+    const overheard = !!m.guild_id && !mentioned && !ownThread
+    // The messages before this one, for the agent's context (and to see who it continues).
+    const history = await this.history(e, m.channel_id, m.id)
+    const previous = history.filter((h) => h.author?.id !== m.author?.id).sort((a, b) => messageTime(b) - messageTime(a))[0]
+    // Overheard right after another bot spoke: most likely an answer to that bot, so it's theirs.
+    if (overheard && previous?.author && previous.author.id !== e.botUserId && (previous.author.bot || bots.has(previous.author.id)) && messageTime(m) - messageTime(previous) < 60 * 60 * 1000) {
+      return this.host.log(`discord ${e.name}: left a message in ${where} that follows ${bots.get(previous.author.id) ?? previous.author.username ?? 'another bot'}`)
+    }
+    const context = conversationContext(
+      {
+        me: { id: e.botUserId, name: e.name },
+        owner: e.discordOwner,
+        message: m,
+        history,
+        seenThrough: this.delivered.get(`${appId} ${m.channel_id}`),
+        addressing,
+        bots,
+        agents: new Set(this.languidBots(e).keys()),
+        noContent,
+      },
+      !!m.guild_id,
+    )
 
     // A mention in a server channel (not a thread) starts a piece of work: a Discord thread on the
     // message, with a languid thread of its own, as a project gives each task its own thread. The
@@ -552,7 +615,8 @@ export class DiscordBots {
     }
     let sent
     try {
-      const prompt = overheard ? `${text}\n\n${OVERHEARD_NOTE}` : text
+      const told = context ? `${context}\n${text}` : text
+      const prompt = overheard ? `${told}\n\n${OVERHEARD_NOTE}` : told
       // Where this was written, in words, so the agent knows where an answer without `to` lands.
       const server = m.guild_id ? this.live.get(appId)?.guilds.get(m.guild_id) : undefined
       const inServer = server ? ` in the ${server} server` : ''
@@ -565,9 +629,17 @@ export class DiscordBots {
         // Tool selection and default reply delivery need this route before the run starts.
         this.host.update((s) => {
           const b = s.discordBots?.[appId]
-          if (b) b.routes = { ...(b.routes ?? {}), [channel]: thread }
+          if (!b) return
+          // Overhearing makes a route but not a conversation of the bot's; being spoken to does.
+          const others = (b.overheard ?? []).filter((c) => c !== channel)
+          const onlyOverheard = overheard && (!b.routes?.[channel] || (b.overheard ?? []).includes(channel))
+          if (onlyOverheard) others.push(channel)
+          if (others.length) b.overheard = others
+          else delete b.overheard
+          b.routes = { ...(b.routes ?? {}), [channel]: thread }
         })
       })
+      this.delivered.set(`${appId} ${m.channel_id}`, m.id)
     } catch (err: any) {
       this.note(appId, `couldn't send a message from ${where} to the agent: ${err?.message ?? err}`, true)
       await this.post(e, channel, `⚠️ ${err?.message ?? err}`, replyTo).catch(() => {})
