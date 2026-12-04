@@ -154,7 +154,7 @@ test('outbox: split after formatting, plain text when refused, rate limits waite
   )
   assert.equal(r, 'ok')
   assert.deepEqual(waits, [3000, 3000])
-  await assert.rejects(withRetry(async () => Promise.reject(Object.assign(new Error('no'), { status: 403 })), { wait: async () => {} }), /no/)
+  await assert.rejects(withRetry(async () => Promise.reject(Object.assign(new Error('no'), { status: 403 })), { wait: async () => undefined }), /no/)
 })
 
 test('buttons: data fits Telegram, names the call by agent, offers Always only where it can', () => {
@@ -191,7 +191,7 @@ test('receive: dedupe before anything, guests named and capped apart from the ow
       },
       run: (id) => runs.get(id),
       answer: async (run, callId, approved, always) => (answers.push([run, callId, approved, always]), true),
-      log: () => {},
+      log: () => undefined,
     },
     { limits },
   )
@@ -205,14 +205,14 @@ test('receive: dedupe before anything, guests named and capped apart from the ow
     outlet: {
       limits: { maxLen: 2000, split: (t: string) => [t] },
       post: async (_p: unknown, text: string) => (posted.push(text), { id: '1' }),
-      askOwner: async (q: { buttons: { data: string }[] }) => (asked.push(q.buttons[0].data), { edit: async () => {} }),
+      askOwner: async (q: { buttons: { data: string }[] }) => (asked.push(q.buttons[0].data), { edit: async () => undefined }),
     } as Outlet,
     title: 'Discord #c1',
     placeWords: 'Discord channel #c1',
     reminder: (about: string) => `[remind: ${about}]`,
     errorText: () => 'failed',
     buttonPrefix: 'languid',
-    note: () => {},
+    note: () => undefined,
     gone: () => false,
   }
   const owner = msg({ id: 'discord:1' })
@@ -262,7 +262,7 @@ test('receive: dedupe before anything, guests named and capped apart from the ow
     run: () => undefined,
     answer: async (run, callId, approved, always) => (answers.push([run, callId, approved, always]), true),
     waiting: (agent, token) => findWaiting([{ id: 'r-resumed', agent: 'scout', status: 'running', events: [] }], () => ['call-2'], agent, token),
-    log: () => {},
+    log: () => undefined,
   })
   assert.equal((await fresh.press('scout', callToken('scout', 'call-2'), 'n')).status, 'answered')
   assert.deepEqual(answers.at(-1), ['r-resumed', 'call-2', false, false])

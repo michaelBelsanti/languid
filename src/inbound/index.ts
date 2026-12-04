@@ -136,7 +136,7 @@ export class Inbound<E> {
       ctx.note(`couldn't pass a message to the agent: ${why}`, true)
       // A guest hears only that it failed, not why (the owner's credit, their limits).
       const replyTo = 'replyTo' in prep ? prep.replyTo : ctx.replyTo
-      await sendText(ctx.outlet, place, guest ? '⚠️ That message could not be passed on.' : `⚠️ ${why}`, replyTo ? { replyTo } : {}).catch(() => {})
+      await sendText(ctx.outlet, place, guest ? '⚠️ That message could not be passed on.' : `⚠️ ${why}`, replyTo ? { replyTo } : {}).catch(() => undefined)
       return { taken: false, why: `couldn't start: ${why}` }
     }
     if (guest) this.limits.took(m.agent, sender)
@@ -177,7 +177,7 @@ export class Inbound<E> {
             }
             return next
           },
-          failed: (error) => sendText(ctx.outlet, place, ctx.errorText(error)).then(() => {}),
+          failed: (error) => sendText(ctx.outlet, place, ctx.errorText(error)).then(() => undefined),
           note: (t, e) => ctx.note(t, e),
           ...(ctx.answering ? { answering: ctx.answering } : {}),
           ended: async (r, lastText) => {

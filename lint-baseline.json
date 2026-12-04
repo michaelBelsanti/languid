@@ -1,8 +1,8 @@
 {
   "rules": {
     "correctness/noUnusedVariables": 16,
-    "suspicious/noEmptyBlockStatements": 260,
-    "suspicious/noExplicitAny": 1439
+    "suspicious/noEmptyBlockStatements": 257,
+    "suspicious/noExplicitAny": 1435
   },
   "files": {
     "packages/pi-languid/index.ts": {
@@ -85,12 +85,12 @@
       "suspicious/noExplicitAny": 9
     },
     "src/discord/bots.ts": {
-      "suspicious/noEmptyBlockStatements": 5,
-      "suspicious/noExplicitAny": 12
+      "suspicious/noEmptyBlockStatements": 3,
+      "suspicious/noExplicitAny": 10
     },
     "src/discord/gateway.ts": {
       "suspicious/noEmptyBlockStatements": 2,
-      "suspicious/noExplicitAny": 7
+      "suspicious/noExplicitAny": 8
     },
     "src/evals.ts": {
       "suspicious/noEmptyBlockStatements": 2,
@@ -260,7 +260,7 @@
     },
     "src/server.ts": {
       "suspicious/noEmptyBlockStatements": 31,
-      "suspicious/noExplicitAny": 182
+      "suspicious/noExplicitAny": 181
     },
     "src/service-auth.ts": {
       "suspicious/noExplicitAny": 3
@@ -292,8 +292,8 @@
       "suspicious/noExplicitAny": 2
     },
     "src/telegram/bots.ts": {
-      "suspicious/noEmptyBlockStatements": 8,
-      "suspicious/noExplicitAny": 20
+      "suspicious/noEmptyBlockStatements": 7,
+      "suspicious/noExplicitAny": 18
     },
     "src/telemetry.ts": {
       "suspicious/noExplicitAny": 3

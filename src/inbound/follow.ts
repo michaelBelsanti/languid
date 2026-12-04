@@ -90,7 +90,7 @@ export async function follow(h: FollowHooks, start: Started, o: { quiet?: boolea
       } else if (ev.type === 'approval' && ev.id) {
         await h.ask(runId, ev as ApprovalEvent).catch((err) => h.note(`couldn't post an approval question; it waits in the Inbox: ${err?.message ?? err}`, true))
       } else if (ev.type === 'decision' && ev.id) {
-        await h.decided(runId, { id: ev.id, approved: !!ev.approved, ...(ev.reason ? { reason: ev.reason } : {}) }).catch(() => {})
+        await h.decided(runId, { id: ev.id, approved: !!ev.approved, ...(ev.reason ? { reason: ev.reason } : {}) }).catch(() => undefined)
       }
     }
     if (r.status !== 'running') {
@@ -111,12 +111,12 @@ export async function follow(h: FollowHooks, start: Started, o: { quiet?: boolea
         h.note(`the run failed: ${r.error ?? 'unknown error'}`, true)
         await h.failed(r.error).catch((err) => h.note(`couldn't post that the run failed: ${err?.message ?? err}`, true))
       }
-      await h.ended?.(r, lastText).catch(() => {})
+      await h.ended?.(r, lastText).catch(() => undefined)
       return { replied, usd, status: r.status }
     }
     if (!quiet && !h.asking(runId) && h.typing && Date.now() - lastTyping > (o.typingMs ?? 5000)) {
       lastTyping = Date.now()
-      void Promise.resolve(h.typing()).then(() => h.answering?.(), () => {})
+      void Promise.resolve(h.typing()).then(() => h.answering?.(), () => undefined)
     }
     // Unref'd: following never keeps a process alive by itself.
     await new Promise((res) => setTimeout(res, o.pollMs ?? 700).unref?.())
