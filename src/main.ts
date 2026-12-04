@@ -426,9 +426,9 @@ async function agentByHandle(state: ReturnType<typeof loadState>, arg: string): 
 }
 
 /**
- * `languid acp <handle>`: the agent as an ACP agent on stdin and stdout, for editors (src/acp.ts). stdout is
+ * `languid acp <handle>`: the agent as an ACP agent on stdin and stdout, for any ACP client (src/acp.ts). stdout is
  * the protocol, so everything else goes to stderr. A missing or unknown handle fails before serving; with no
- * sign-in yet it serves anyway, so the editor can offer `languid login` and connect afterwards.
+ * sign-in yet it serves anyway, so the client can offer `languid login` and connect afterwards.
  */
 async function acpCommand(arg: string | undefined) {
   console.log = console.error
@@ -444,7 +444,7 @@ async function acpCommand(arg: string | undefined) {
     if (!hit) throw new UsageError(`you have no agent with the handle ${arg.replace(/^@/, '')}${yourHandles(agents)}`, 'acp')
     const client = clientFromState(fresh, hit.name)
     client.via = 'acp'
-    // Tools run on this machine, in the editor's folder, when it has joined as one of the agent's computers.
+    // Tools run on this machine, in the session's folder, when it has joined as one of the agent's computers.
     const here = computerName(fresh)
     const computer = here && (await client.describe()).computers.includes(here) ? here : undefined
     console.error(c.dim(`languid acp: ${hit.handle}${computer ? `, tools on ${computer}` : ''}`))
@@ -454,7 +454,7 @@ async function acpCommand(arg: string | undefined) {
     const known = await fetchOwnerAgentHandles(loadState()).catch(() => undefined)
     throw new UsageError(`missing <handle> argument${known ? yourHandles(known) : ''}`, 'acp')
   }
-  // Signed in: check the handle now, so a wrong one fails where the editor shows the agent's stderr.
+  // Signed in: check the handle now, so a wrong one fails at once, on stderr, where the client logs it.
   if (activeServer(loadState()).token) await connect()
   await serveAcpStdio({ connect, log: (l) => console.error(l), version: languidVersion() ?? undefined })
 }

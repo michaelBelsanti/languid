@@ -1,5 +1,6 @@
-// `languid acp <handle>`: one of the owner's agents as an Agent Client Protocol agent over stdio, for
-// editors (Zed, JetBrains, Neovim) and other ACP clients. It runs no model here: each prompt is an
+// `languid acp <handle>`: one of the owner's agents as an Agent Client Protocol agent over stdio, for any
+// ACP client: editors, terminal apps, phone and chat bridges, orchestrators and other agents, with or
+// without a UI or a folder of their own. It runs no model here: each prompt is an
 // ai.languid.agent.run on the service, followed with getRun, so ACP threads are ordinary threads in the
 // web chat, Inbox and history. Tools run where they always run (the agent's computer, its sandbox);
 // the client's fs/* and terminal/* are not used. stdout is the protocol: log to stderr only.
@@ -14,6 +15,7 @@ import {
   PROTOCOL_VERSION,
   RequestError,
   type AgentContext,
+  type AnyMessage,
   type AuthMethod,
   type ContentBlock,
   type PermissionOption,
@@ -96,6 +98,19 @@ const parse = (args: string): Record<string, unknown> | undefined => {
 }
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e))
+
+/**
+ * The folder a session works in on this machine: the client's cwd when it is an absolute path to a folder
+ * here, else the folder `languid acp` started in. Headless clients often send "" or a path from elsewhere.
+ */
+export function workdir(cwd: unknown, fallback = process.cwd()): string {
+  if (typeof cwd !== 'string' || !path.isAbsolute(cwd)) return fallback
+  try {
+    return fs.statSync(cwd).isDirectory() ? cwd : fallback
+  } catch {
+    return fallback
+  }
+}
 
 /** The ACP kind of a Languid tool, so the client picks its icon. */
 export function toolKind(tool: string): ToolKind {
@@ -182,17 +197,25 @@ export function serveAcp(stream: Stream, opts: AcpOptions): Promise<void> {
   }
 
   /** Open a session (new or loaded), with the agent's saved permissions mode and its model. */
-  const open = async (id: string, cwd: string, thread?: string) => {
+  const open = async (id: string, cwd: unknown, thread?: string) => {
     const t = await connect()
     const info = await t.client.describe()
-    const s: AcpSession = { id, cwd, thread, mode: info.approval ?? 'ask', cancelled: false, asking: new Map() }
+    const s: AcpSession = { id, cwd: workdir(cwd), thread, mode: info.approval ?? 'ask', cancelled: false, asking: new Map() }
     sessions.set(id, s)
     return { s, t, modes: modeState(s.mode), configOptions: await configOptions(t, info) }
   }
 
-  const announceCommands = (client: AgentContext, sessionId: string) =>
+  /** Updates sent after a response (the command list): the connection stays open for them. */
+  let notesDue = 0
+  const announceCommands = (client: AgentContext, sessionId: string) => {
+    notesDue++
     // After the response, so the client knows the session first.
-    setTimeout(() => void update(client, sessionId, { sessionUpdate: 'available_commands_update', availableCommands: COMMANDS }).catch((e) => log(`acp: couldn't send commands: ${errorText(e)}`)), 0)
+    setTimeout(() => {
+      void update(client, sessionId, { sessionUpdate: 'available_commands_update', availableCommands: COMMANDS })
+        .catch((e) => log(`acp: couldn't send commands: ${errorText(e)}`))
+        .finally(() => notesDue--)
+    }, 0)
+  }
 
   /** Where a call's path points, when it is a file on this machine. */
   const locate = (s: AcpSession, t: AcpTarget, computer: string | undefined, args: Record<string, unknown> | undefined): string | undefined => {
@@ -284,9 +307,12 @@ export function serveAcp(stream: Stream, opts: AcpOptions): Promise<void> {
         } catch (err) {
           // Withdrawn: answered in the Inbox, web or Telegram first, or the prompt was cancelled.
           if (ac.signal.aborted) return
-          throw err
+          // A client that can't ask (no permission handler): the request waits in the owner's Inbox.
+          return log(`acp: the client couldn't ask about ${e.tool} (${errorText(err)}); it waits in the Inbox`)
         }
         if (ac.signal.aborted || s.cancelled) return
+        // Dismissed without a choice (a client with nobody to ask): nothing runs, and the request waits in the Inbox.
+        if (choice !== 'allow' && choice !== 'always' && choice !== 'deny') return log(`acp: ${e.tool} (${e.id}) not answered in the client; it waits in the Inbox`)
         const approved = choice === 'allow' || choice === 'always'
         await t.client.answerApproval(request, approved, { always: choice === 'always', via: 'acp' }).catch((err) => {
           // NotWaiting: someone answered first, or it expired. The run's decision event says which.
@@ -435,7 +461,7 @@ export function serveAcp(stream: Stream, opts: AcpOptions): Promise<void> {
     .onRequest('session/list', async ({ params }) => {
       const t = await connect()
       const threads = await t.client.listThreads()
-      return { sessions: threads.map((th) => ({ sessionId: th.rkey, cwd: params.cwd ?? process.cwd(), title: th.name, updatedAt: th.updatedAt })) }
+      return { sessions: threads.map((th) => ({ sessionId: th.rkey, cwd: workdir(params.cwd), title: th.name, updatedAt: th.updatedAt })) }
     })
     .onRequest('session/set_mode', async ({ params, client }) => {
       const s = session(params.sessionId)
@@ -466,7 +492,7 @@ export function serveAcp(stream: Stream, opts: AcpOptions): Promise<void> {
       const started = await t.client.run(text || 'See the attached image.', {
         thread: s.thread,
         computer: t.computer,
-        // Relative paths resolve in the editor's folder when the tools run on this machine.
+        // Relative paths resolve in the session's folder when the tools run on this machine.
         cwd: t.computer ? s.cwd : undefined,
         approval: s.mode,
         clientMessageId: crypto.randomUUID(),
@@ -494,7 +520,31 @@ export function serveAcp(stream: Stream, opts: AcpOptions): Promise<void> {
       await target.client.stopRun(run).catch((e) => log(`acp: couldn't stop run ${run}: ${errorText(e)}`))
     })
 
-  const conn = app.connect(stream)
+  // A script that writes its messages and closes stdin (printf … | languid acp) still gets every answer:
+  // the end of the input waits until each request it sent has its response, a prompt's whole run included.
+  let unanswered = 0
+  const isRequest = (m: AnyMessage) => 'method' in m && 'id' in m && m.id !== undefined && m.id !== null
+  const isResponse = (m: AnyMessage) => !('method' in m) && 'id' in m
+  const out = new TransformStream<AnyMessage, AnyMessage>({
+    transform(m, c) {
+      if (isResponse(m)) unanswered--
+      c.enqueue(m)
+    },
+  })
+  void out.readable.pipeTo(stream.writable).catch((e) => log(`acp: output closed: ${errorText(e)}`))
+  const input = stream.readable.pipeThrough(
+    new TransformStream<AnyMessage, AnyMessage>({
+      transform(m, c) {
+        if (isRequest(m)) unanswered++
+        c.enqueue(m)
+      },
+      async flush() {
+        do await sleep(20)
+        while (unanswered > 0 || notesDue > 0)
+      },
+    }),
+  )
+  const conn = app.connect({ readable: input, writable: out.writable })
   return conn.closed
 }
 

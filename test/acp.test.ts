@@ -2,10 +2,17 @@
 // service whose runs are scripted one step per getRun. No network, no model.
 
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { test } from 'node:test'
 import { client as acpClient, ndJsonStream, type ClientContext, type RequestPermissionRequest, type RequestPermissionResponse, type SessionNotification } from '@agentclientprotocol/sdk'
-import { serveAcp, SignInNeeded, toolKind, promptInput, type AcpClient } from '../src/acp.ts'
+import { serveAcp, SignInNeeded, toolKind, promptInput, workdir, type AcpClient } from '../src/acp.ts'
 import type { AgentInfo, ApprovalMode, ApprovalRequestView, RunEvent, RunStatus } from '../src/client.ts'
+
+/** The client's folder: one that exists here, as an editor's open project does. */
+const WORK = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'languid-acp-')))
+test.after(() => fs.rmSync(WORK, { recursive: true, force: true }))
 
 type NewEvent = RunEvent extends infer E ? (E extends RunEvent ? Omit<E, 'seq'> : never) : never
 
@@ -163,7 +170,7 @@ test('initialize: protocol 1, loadSession, images and embedded context, and lang
 test('not signed in: session/new asks for authentication', async () => {
   const c = connect(undefined)
   await init(c.agent)
-  await assert.rejects(c.agent.request('session/new', { cwd: '/work', mcpServers: [] }), (e: { code?: number }) => e.code === -32000)
+  await assert.rejects(c.agent.request('session/new', { cwd: WORK, mcpServers: [] }), (e: { code?: number }) => e.code === -32000)
   c.close()
 })
 
@@ -171,7 +178,7 @@ test('a new session has the saved permissions mode, the model picker and /compac
   const fake = new FakeLanguid()
   const c = connect(fake)
   await init(c.agent)
-  const s = await c.agent.request('session/new', { cwd: '/work', mcpServers: [] })
+  const s = await c.agent.request('session/new', { cwd: WORK, mcpServers: [] })
   assert.match(s.sessionId, /^[0-9a-f-]{36}$/)
   assert.equal(s.modes?.currentModeId, 'auto')
   assert.deepEqual(s.modes?.availableModes.map((m) => m.id), ['ask', 'auto', 'allow'])
@@ -197,7 +204,7 @@ test('a prompt streams the answer once, and the next prompt goes to the same thr
   const fake = new FakeLanguid()
   const c = connect(fake, { computer: 'laptop' })
   await init(c.agent)
-  const { sessionId } = await c.agent.request('session/new', { cwd: '/work', mcpServers: [] })
+  const { sessionId } = await c.agent.request('session/new', { cwd: WORK, mcpServers: [] })
   fake.next = [
     (r) => void (r.partial = 'Hel'),
     (r) => void (r.partial = 'Hello wor'),
@@ -221,7 +228,7 @@ test('a prompt streams the answer once, and the next prompt goes to the same thr
   assert.equal(prompt, 'say hi\n\n<file uri="file:///work/a.ts">\nconst a = 1\n</file>')
   assert.equal(opts.thread, undefined)
   assert.equal(opts.computer, 'laptop')
-  assert.equal(opts.cwd, '/work', 'tools on this machine work in the editor\'s folder')
+  assert.equal(opts.cwd, WORK, 'tools on this machine work in the session\'s folder')
   assert.equal(opts.approval, 'auto')
   assert.deepEqual(opts.images, [{ data: 'aGk=', mimeType: 'image/png' }])
   assert.equal(typeof opts.clientMessageId, 'string')
@@ -236,7 +243,7 @@ test('tool calls become ACP tool calls with a kind, a title, the file, and a dif
   const fake = new FakeLanguid()
   const c = connect(fake, { computer: 'laptop' })
   await init(c.agent)
-  const { sessionId } = await c.agent.request('session/new', { cwd: '/work', mcpServers: [] })
+  const { sessionId } = await c.agent.request('session/new', { cwd: WORK, mcpServers: [] })
   const edit = JSON.stringify({ call_intention: 'Fix the typo', path: 'src/a.ts', edits: [{ oldText: 'teh', newText: 'the' }] })
   fake.next = [
     (r) => fake.push(r, { type: 'tool_call', id: 'c1', tool: 'bash', arguments: JSON.stringify({ call_intention: 'List files', command: 'ls' }) }),
@@ -254,11 +261,11 @@ test('tool calls become ACP tool calls with a kind, a title, the file, and a dif
     ['c2', 'Fix the typo', 'edit', 'in_progress'],
     ['c3', 'read /etc/missing', 'read', 'in_progress'],
   ])
-  assert.deepEqual(calls[1].sessionUpdate === 'tool_call' && calls[1].locations, [{ path: '/work/src/a.ts' }])
+  assert.deepEqual(calls[1].sessionUpdate === 'tool_call' && calls[1].locations, [{ path: path.join(WORK, 'src/a.ts') }])
   const done = c.updates.filter((u) => u.sessionUpdate === 'tool_call_update')
   assert.deepEqual(done.map((u) => u.sessionUpdate === 'tool_call_update' && [u.toolCallId, u.status]), [['c1', 'completed'], ['c2', 'completed'], ['c3', 'failed']])
   const c2 = done[1].sessionUpdate === 'tool_call_update' ? done[1].content ?? [] : []
-  assert.deepEqual(c2[0], { type: 'diff', path: '/work/src/a.ts', oldText: 'teh', newText: 'the' })
+  assert.deepEqual(c2[0], { type: 'diff', path: path.join(WORK, 'src/a.ts'), oldText: 'teh', newText: 'the' })
   assert.deepEqual(c2[1], { type: 'content', content: { type: 'text', text: 'Edited src/a.ts' } })
   c.close()
 })
@@ -279,11 +286,11 @@ function askingRun(fake: FakeLanguid, always: boolean) {
 }
 
 for (const [choice, always, approved] of [['allow', true, true], ['always', true, true], ['deny', false, false]] as const) {
-  test(`an approval answered ${choice} in the editor`, async () => {
+  test(`an approval answered ${choice} in the client`, async () => {
     const fake = new FakeLanguid()
     const c = connect(fake, { permission: async () => ({ outcome: { outcome: 'selected', optionId: choice } }) })
     await init(c.agent)
-    const { sessionId } = await c.agent.request('session/new', { cwd: '/work', mcpServers: [] })
+    const { sessionId } = await c.agent.request('session/new', { cwd: WORK, mcpServers: [] })
     fake.next = askingRun(fake, always)
     const res = await c.agent.request('session/prompt', { sessionId, prompt: [{ type: 'text', text: 'clean up' }] })
     assert.equal(res.stopReason, 'end_turn')
@@ -295,7 +302,7 @@ for (const [choice, always, approved] of [['allow', true, true], ['always', true
   })
 }
 
-test('an approval answered elsewhere first closes the editor\'s dialog', async () => {
+test('an approval answered elsewhere first closes the client\'s dialog', async () => {
   const fake = new FakeLanguid()
   let withdrawn = false
   const c = connect(fake, {
@@ -309,7 +316,7 @@ test('an approval answered elsewhere first closes the editor\'s dialog', async (
       ),
   })
   await init(c.agent)
-  const { sessionId } = await c.agent.request('session/new', { cwd: '/work', mcpServers: [] })
+  const { sessionId } = await c.agent.request('session/new', { cwd: WORK, mcpServers: [] })
   const steps = askingRun(fake, false)
   // Answered in the Inbox once the dialog is open.
   steps[2] = (r) => {
@@ -330,7 +337,7 @@ test('session/cancel stops the run and the prompt ends cancelled', async () => {
   const fake = new FakeLanguid()
   const c = connect(fake)
   await init(c.agent)
-  const { sessionId } = await c.agent.request('session/new', { cwd: '/work', mcpServers: [] })
+  const { sessionId } = await c.agent.request('session/new', { cwd: WORK, mcpServers: [] })
   fake.next = [(r) => void (r.partial = 'Working on it'), () => false]
   const prompt = c.agent.request('session/prompt', { sessionId, prompt: [{ type: 'text', text: 'long job' }] })
   while (!text(c.updates)) await settle()
@@ -344,7 +351,7 @@ test('a failed run is a JSON-RPC error with its message', async () => {
   const fake = new FakeLanguid()
   const c = connect(fake)
   await init(c.agent)
-  const { sessionId } = await c.agent.request('session/new', { cwd: '/work', mcpServers: [] })
+  const { sessionId } = await c.agent.request('session/new', { cwd: WORK, mcpServers: [] })
   fake.next = [
     (r) => {
       r.status = 'error'
@@ -359,7 +366,7 @@ test('/compact summarizes the thread', async () => {
   const fake = new FakeLanguid()
   const c = connect(fake)
   await init(c.agent)
-  const { sessionId } = await c.agent.request('session/new', { cwd: '/work', mcpServers: [] })
+  const { sessionId } = await c.agent.request('session/new', { cwd: WORK, mcpServers: [] })
   await c.agent.request('session/prompt', { sessionId, prompt: [{ type: 'text', text: '/compact' }] })
   await settle()
   assert.equal(text(c.updates), 'Nothing to compact yet.')
@@ -383,9 +390,9 @@ test('session/load replays the thread; session/list lists threads', async () => 
   ]
   const c = connect(fake)
   await init(c.agent)
-  const list = await c.agent.request('session/list', { cwd: '/work' })
-  assert.deepEqual(list.sessions, [{ sessionId: 'th9', cwd: '/work', title: 'An old chat', updatedAt: '2026-12-01T00:00:00.000Z' }])
-  const loaded = await c.agent.request('session/load', { sessionId: 'th9', cwd: '/work', mcpServers: [] })
+  const list = await c.agent.request('session/list', { cwd: WORK })
+  assert.deepEqual(list.sessions, [{ sessionId: 'th9', cwd: WORK, title: 'An old chat', updatedAt: '2026-12-01T00:00:00.000Z' }])
+  const loaded = await c.agent.request('session/load', { sessionId: 'th9', cwd: WORK, mcpServers: [] })
   await settle()
   assert.equal(loaded.modes?.currentModeId, 'auto')
   assert.deepEqual(fake.calls.find((x) => x.method === 'getContext')?.args, ['th9'])
@@ -403,4 +410,94 @@ test('session/load replays the thread; session/list lists threads', async () => 
 test('tool kinds and prompt input', () => {
   assert.deepEqual(['read', 'ls', 'find', 'grep', 'edit', 'write', 'bash', 'web_search', 'web_fetch', 'block_append'].map(toolKind), ['read', 'read', 'search', 'search', 'edit', 'edit', 'execute', 'search', 'fetch', 'other'])
   assert.deepEqual(promptInput([{ type: 'resource_link', name: 'a.ts', uri: 'file:///a.ts' }]), { text: '[a.ts](file:///a.ts)', images: [] })
+})
+
+test('a headless client with raw JSON lines, no folder and no way to ask: prompts work, and approvals wait in the Inbox', async () => {
+  const fake = new FakeLanguid()
+  const toAgent = new TransformStream<Uint8Array, Uint8Array>()
+  const toClient = new TransformStream<Uint8Array, Uint8Array>()
+  const logs: string[] = []
+  void serveAcp(ndJsonStream(toClient.writable, toAgent.readable), {
+    connect: async () => ({ client: fake.client, computer: 'laptop' }),
+    log: (l) => logs.push(l),
+    pollMs: 1,
+  })
+  const writer = toAgent.writable.getWriter()
+  const enc = new TextEncoder()
+  const received: { id?: number; method?: string; params?: { update?: { sessionUpdate: string; content?: { text?: string } } }; result?: Record<string, unknown>; error?: { code: number; message: string } }[] = []
+  void (async () => {
+    const dec = new TextDecoder()
+    let buf = ''
+    for await (const chunk of toClient.readable) {
+      buf += dec.decode(chunk, { stream: true })
+      for (let i = buf.indexOf('\n'); i >= 0; i = buf.indexOf('\n')) {
+        const line = buf.slice(0, i)
+        buf = buf.slice(i + 1)
+        if (!line.trim()) continue
+        const m = JSON.parse(line)
+        received.push(m)
+        // No permission handler: answer as a client without one would.
+        if (m.method === 'session/request_permission') await writer.write(enc.encode(JSON.stringify({ jsonrpc: '2.0', id: m.id, error: { code: -32601, message: 'Method not found' } }) + '\n'))
+      }
+    }
+  })()
+  let id = 0
+  const call = async (method: string, params: unknown) => {
+    const n = ++id
+    await writer.write(enc.encode(JSON.stringify({ jsonrpc: '2.0', id: n, method, params }) + '\n'))
+    for (;;) {
+      const r = received.find((m) => m.id === n && !m.method)
+      if (r) return r
+      await settle()
+    }
+  }
+  assert.equal((await call('initialize', { protocolVersion: 1 })).result?.protocolVersion, 1)
+  const created = await call('session/new', { cwd: '', mcpServers: [] })
+  const sessionId = created.result?.sessionId as string
+  assert.ok(sessionId, JSON.stringify(created.error))
+
+  fake.next = [(r) => fake.push(r, { type: 'text', text: 'Hi.' })]
+  assert.equal((await call('session/prompt', { sessionId, prompt: [{ type: 'text', text: 'hi' }] })).result?.stopReason, 'end_turn')
+  assert.equal((fake.calls.find((x) => x.method === 'run')!.args[1] as { cwd?: string }).cwd, process.cwd(), 'no folder from the client: the one languid acp started in')
+  assert.ok(received.some((m) => m.method === 'session/update' && m.params?.update?.sessionUpdate === 'agent_message_chunk' && m.params.update.content?.text === 'Hi.'))
+
+  // The client can't ask: nothing is answered here, and the run goes on once the owner answers in the Inbox.
+  const steps = askingRun(fake, false)
+  steps[2] = (r) => {
+    if (!logs.some((l) => l.includes('waits in the Inbox'))) return false
+    fake.push(r, { type: 'decision', id: 'b1', approved: true })
+    fake.push(r, { type: 'tool_result', id: 'b1', tool: 'bash', output: '', isError: false })
+  }
+  fake.next = steps
+  assert.equal((await call('session/prompt', { sessionId, prompt: [{ type: 'text', text: 'clean up' }] })).result?.stopReason, 'end_turn')
+  assert.equal(fake.calls.some((x) => x.method === 'answerApproval'), false)
+  await writer.close()
+})
+
+test('workdir: the client folder when it exists here, else where languid acp started', () => {
+  assert.equal(workdir('/', '/fallback'), '/')
+  assert.equal(workdir('', '/fallback'), '/fallback')
+  assert.equal(workdir('relative/dir', '/fallback'), '/fallback')
+  assert.equal(workdir('/no/such/folder/here', '/fallback'), '/fallback')
+  assert.equal(workdir(undefined, '/fallback'), '/fallback')
+})
+
+test('a client that answers cancelled leaves the approval waiting in the Inbox, and the turn goes on once it is answered there', async () => {
+  const fake = new FakeLanguid()
+  const c = connect(fake, { permission: async () => ({ outcome: { outcome: 'cancelled' } }) })
+  await init(c.agent)
+  const { sessionId } = await c.agent.request('session/new', { cwd: WORK, mcpServers: [] })
+  const steps = askingRun(fake, false)
+  let polls = 0
+  // Answered in the Inbox a little after the client's dialog closed.
+  steps[2] = (r) => {
+    if (!c.permissions.length || ++polls < 20) return false
+    fake.push(r, { type: 'decision', id: 'b1', approved: true })
+    fake.push(r, { type: 'tool_result', id: 'b1', tool: 'bash', output: '', isError: false })
+  }
+  fake.next = steps
+  const res = await c.agent.request('session/prompt', { sessionId, prompt: [{ type: 'text', text: 'clean up' }] })
+  assert.equal(res.stopReason, 'end_turn')
+  assert.equal(fake.calls.some((x) => x.method === 'answerApproval'), false, 'nothing answered for the owner')
+  c.close()
 })

@@ -35,7 +35,7 @@ See [Agents and memory](agents.md#use-the-browser-chat) and [Threads](agents.md#
 | `languid chat [handle]` | Open an agent in pi, the terminal chat, in the folder you're in: `languid chat scout.languid.ai`, or `languid chat alice.bsky.social` for your own account. Without a handle, the agent you used last |
 | `languid chat <handle> --computer <name>` | The same, with commands and file changes on another [computer](computers.md) |
 | `languid run <handle> <prompt>` | Send one message without pi and print the reply, in a new thread |
-| `languid acp <handle>` | Your agent in an editor's agent panel (Zed, JetBrains, Neovim). Goes in the editor's settings; see [Your agent in your editor](editors.md) |
+| `languid acp <handle>` | Your agent in any app that speaks the Agent Client Protocol: editors such as Zed, terminal and phone apps, other agents. The app starts it; see [Agent Client Protocol](acp.md) |
 
 `languid run` flags:
 
