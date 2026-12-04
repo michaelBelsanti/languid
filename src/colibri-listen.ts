@@ -227,7 +227,7 @@ class Conn {
       const r = (await host.call(this.agent.name, COLIBRI.listCommunities, { method: 'GET' })) as { communities?: { did: string; name?: string }[] }
       communities = (r?.communities ?? []).filter((c) => str(c?.did))
       if (!communities.length) {
-        if (this.agent.member) host.log(`colibri ${this.agent.name}: in no Space now; not listening`)
+        host.log(`colibri ${this.agent.name}: Colibri lists no Space for it; not listening`)
         host.member(this.agent.name, false)
         this.l.forget(this.agent.name)
         return
@@ -351,6 +351,8 @@ export class ColibriListener {
 
   start() {
     if (!colibriListenEnabled() || this.stopped || this.timer) return
+    const all = this.host.agents()
+    this.host.log(`colibri: ${all.length} agent${all.length === 1 ? '' : 's'} may listen (${all.map((a) => `${a.name}${a.member ? '' : ' unmarked'}`).join(', ')})`)
     this.sync()
     this.timer = setInterval(() => this.sync(), this.o.syncMs ?? 60_000)
     this.timer.unref?.()
