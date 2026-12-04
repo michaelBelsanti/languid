@@ -1,6 +1,6 @@
 // Home (`/`) for an owner with agents, about one agent: the one the sidebar shows. A greeting and one big box in the middle
 // ("What should scout work on?"); a quiet line when decisions wait on the owner (the Inbox has them); three suggestions from
-// what the agent knows, one of them a Machine; and, until setup is done, a faint line at the foot that opens into the three
+// what the agent knows, one of them a Machine; and, until setup is done, a faint line at the foot that opens into the two
 // steps. Plain forms; /home.js sends on Enter, fills the box from a suggestion and sends images, and /docs.js reveals the
 // copy buttons.
 
@@ -55,8 +55,6 @@ export interface HomeView {
   mcpUrl: string
   computers: { name: string; online: boolean }[]
   tools: { mcp: boolean; discord: boolean; telegram: boolean; models: string[] }
-  /** Whether any agent has a job its owner gave it (a routine other than memory after conversations, which every first agent gets). */
-  ownJob: boolean
   /** How many decisions wait on the owner: approvals from every agent and routine. */
   waiting: number
   /** "Evening, Cameron". */
@@ -157,8 +155,6 @@ export const HOME_STYLE =
   '.tool h3{display:flex;align-items:baseline;gap:var(--s-2);margin:0;font-family:inherit;font-size:var(--t-sm);font-weight:var(--w-medium)}' +
   '.tool h3 .on{font-weight:400;font-size:var(--t-xs);color:var(--muted)}.tool h3 a{margin-left:auto;font-weight:400}' +
   '.tool p{margin:var(--s-1) 0 0;font-size:var(--t-sm);color:var(--muted)}' +
-  '.chips{display:flex;flex-wrap:wrap;gap:var(--s-2);margin:var(--s-2) 0 0}' +
-  '.chips a{display:inline-flex;align-items:center;height:var(--control-sm);padding:0 var(--s-3);border:1px solid var(--line);border-radius:999px;font-size:var(--t-sm);text-decoration:none;color:var(--ink2);background:var(--bg)}.chips a:hover{border-color:var(--fg);color:var(--fg)}' +
   '@media (max-width:47.99rem){' +
     '.home{justify-content:flex-start;min-height:0;padding-top:var(--s-6)}' +
     // A greeting that wraps reads from the snail, not centred away from it.
@@ -168,9 +164,9 @@ export const HOME_STYLE =
   '}' +
   '</style>'
 
-/** The three setup steps, and whether each is done. */
-export function setupSteps(v: Pick<HomeView, 'computers' | 'tools' | 'ownJob'>) {
-  return { computer: v.computers.length > 0, tools: v.tools.mcp || v.tools.discord || v.tools.telegram || v.tools.models.length > 0, job: v.ownJob }
+/** The two setup steps, and whether each is done. */
+export function setupSteps(v: Pick<HomeView, 'computers' | 'tools'>) {
+  return { computer: v.computers.length > 0, tools: v.tools.mcp || v.tools.discord || v.tools.telegram || v.tools.models.length > 0 }
 }
 
 function computerStep(v: HomeView, open: boolean, done: boolean): string {
@@ -208,17 +204,6 @@ function toolsStep(v: HomeView, open: boolean, done: boolean): string {
     `<div class="tool"><h3>Discord ${mark(t.discord)}<a href="/discord">${t.discord ? 'Manage' : 'Add a bot'}</a></h3><p>Talk to your agents in your servers and DMs.</p></div>` +
     `<div class="tool"><h3>Telegram ${mark(t.telegram)}<a href="/telegram">${t.telegram ? 'Manage' : 'Connect'}</a></h3><p>Talk to your agents in Telegram chats and groups.</p></div>` +
     `<div class="tool"><h3>Your model plans ${mark(t.models.length > 0, esc(t.models.join(', ')))}<a href="/settings/models">${t.models.length ? 'Manage' : 'Connect'}</a></h3><p>ChatGPT or Grok plans, Claude or OpenRouter keys.</p></div>` +
-    `</div></details>`
-  )
-}
-
-function jobStep(agent: string, label: string, open: boolean, done: boolean): string {
-  const b = `${agentBase(agent)}/routines`
-  const brief = machineHref(agent, { name: 'Morning brief', goal: 'Write me a short brief for the day ahead: what I asked you to keep track of, what’s due, and anything waiting on me. Keep it to a few lines.', every: 'day', hour: 8 })
-  const week = machineHref(agent, { name: 'Weekly review', goal: 'Look back at my week with me: what moved, what’s stuck, and the one next step that matters most.', every: 'week', hour: 17, weekday: 5 })
-  return (
-    `<details class="step${done ? ' done' : ''}"${open ? ' open' : ''}><summary><span class="ck">${done ? CHECK : ''}</span><span class="t">Give ${esc(label)} a job</span><span class="go">Show</span></summary>` +
-    `<div class="body"><div class="chips"><a href="${esc(brief)}">A brief every morning</a><a href="${esc(week)}">A weekly review</a><a href="${b}?new">Something else</a></div>` +
     `</div></details>`
   )
 }
@@ -275,18 +260,17 @@ export function homeMain(v: HomeView, o: { agent: string; name: string; notice?:
   const suggestions = v.suggestions.length ? `<ul class="sugg" aria-label="Suggestions">${v.suggestions.map(row).join('')}</ul>` : ''
 
   const steps = setupSteps(v)
-  const doneCount = Number(steps.computer) + Number(steps.tools) + Number(steps.job)
-  const showSetup = doneCount < 3 && (!v.setupHidden || o.showSetup)
-  const openStep = v.plain ? (!steps.tools ? 'tools' : !steps.computer ? 'computer' : 'job') : !steps.computer ? 'computer' : !steps.tools ? 'tools' : 'job'
-  const next = openStep === 'computer' ? 'Connect this computer' : openStep === 'tools' ? 'Connect your tools' : `Give ${o.name} a job`
+  const doneCount = Number(steps.computer) + Number(steps.tools)
+  const showSetup = doneCount < 2 && (!v.setupHidden || o.showSetup)
+  const openStep = v.plain ? (!steps.tools ? 'tools' : 'computer') : !steps.computer ? 'computer' : 'tools'
+  const next = openStep === 'computer' ? 'Connect this computer' : 'Connect your tools'
   const setup = showSetup
     ? `<details class="setup"${o.showSetup ? ' open' : ''}><summary aria-label="Set up Languid">` +
-      `<span class="meter" aria-hidden="true">${[0, 1, 2].map((i) => `<i${i < doneCount ? ' class="f"' : ''}></i>`).join('')}</span>` +
-      `<span>Setup: <span class="of">${doneCount} of 3</span> · ${esc(next)}</span><span class="chev">Show</span></summary>` +
+      `<span class="meter" aria-hidden="true">${[0, 1].map((i) => `<i${i < doneCount ? ' class="f"' : ''}></i>`).join('')}</span>` +
+      `<span>Setup: <span class="of">${doneCount} of 2</span> · ${esc(next)}</span><span class="chev">Show</span></summary>` +
       (v.plain
         ? toolsStep(v, openStep === 'tools', steps.tools) + computerStep(v, openStep === 'computer', steps.computer)
         : computerStep(v, openStep === 'computer', steps.computer) + toolsStep(v, openStep === 'tools', steps.tools)) +
-      jobStep(o.agent, o.name, openStep === 'job', steps.job) +
       `<form class="hide" method="post" action="/home"><input type="hidden" name="action" value="hide-setup"><button>Hide setup</button></form>` +
       `</details>`
     : ''

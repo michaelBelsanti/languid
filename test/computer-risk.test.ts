@@ -19,7 +19,7 @@ test('the notice comes before the commands that connect a computer', () => {
   for (const line of RISK_LINES) assert.ok(computers.includes(esc(line)))
 
   const home = homeMain(
-    { os: 'mac', install: {}, mcpUrl: 'https://languid.ai/mcp', computers: [], tools: { mcp: false, discord: false, telegram: false, models: [] }, ownJob: false, waiting: 0, greeting: 'Morning, A', suggestions: [], setupHidden: false, now: Date.now() },
+    { os: 'mac', install: {}, mcpUrl: 'https://languid.ai/mcp', computers: [], tools: { mcp: false, discord: false, telegram: false, models: [] }, waiting: 0, greeting: 'Morning, A', suggestions: [], setupHidden: false, now: Date.now() },
     { agent: 'a', name: 'a' },
   )
   assert.ok(home.indexOf(esc(RISK_TITLE)) > home.indexOf('Connect this computer'), "Home, in the Connect this computer step")

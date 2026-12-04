@@ -225,7 +225,7 @@ test('mobile app shell uses a single-row bar and slide-over drawer across Home a
           homeMain(
             {
               os: 'mac', install: {}, mcpUrl: 'https://languid.test/mcp',
-              computers: [{ name: 'clipper', online: true }], tools: { mcp: true, discord: false, telegram: false, models: [] }, ownJob: true,
+              computers: [{ name: 'clipper', online: true }], tools: { mcp: true, discord: false, telegram: false, models: [] },
               waiting: 1, greeting: 'Evening, Cameron', model: 'Inkling 2 Small',
               suggestions: [
                 { text: 'Pick up “Clean up old checkpoints in ~/runs”', sub: 'From 2h ago' },

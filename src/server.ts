@@ -7238,14 +7238,11 @@ export function createService(opts: ServeOptions) {
     await ownerProfileOf(did).catch(() => undefined)
     const now = Date.now()
     const latest = new Map<string, string>()
-    let ownJob = false
     for (const name of names) {
       try {
         const h = await store(name, did)
         const first = h.threadList()[0]
         if (first) latest.set(name, first.updatedAt)
-        // Agents made before the rename still have theirs named Memory keeper.
-        if (h.recordsOf<Machine>(NSID.machine).some((m) => m.value.name !== MEMORY_MACHINE.name && m.value.name !== 'Memory keeper')) ownJob = true
       } catch (e: any) {
         log(`home: ${name} not read: ${e?.message ?? e}`)
       }
@@ -7291,7 +7288,6 @@ export function createService(opts: ServeOptions) {
         mcpUrl: `${origin}/mcp`,
         computers,
         tools: { mcp, discord: discord.list(did).length > 0, telegram: telegram.list(did).some((b) => b.linked), models },
-        ownJob,
         waiting: (await ownerApprovals(did)).length,
         greeting: `${partOfDay(now, zone)}, ${ownerName(handle)}`,
         suggestions,

@@ -44,3 +44,5 @@ The sidebar, agent pages and Settings follow "where everything lives" (layout A,
 ## Testing onboarding
 
 /admin → "New test sign-up" makes a one-use test invite. Test owners (`owner.test`) stay out of the funnel and owner list; "Delete N test accounts" hard-deletes them and their agents. Open the invite in a private window.
+
+- Home's setup line has two steps, Connect this computer and Connect your tools; it is done when both are. The "Give <agent> a job" step (morning brief, weekly review, something else) was removed (Cameron, 2026-12-04: "too prescriptive about use").

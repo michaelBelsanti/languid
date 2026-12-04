@@ -12,7 +12,7 @@ const view = (over: Partial<HomeView> = {}): HomeView => ({
   mcpUrl: 'https://languid.ai/mcp',
   computers: [],
   tools: { mcp: false, discord: false, telegram: false, models: [] },
-  ownJob: false,
+ 
   waiting: 0,
   greeting: 'Evening, Cameron',
   suggestions: staticSuggestions({ name: 'Scout', latest: { rkey: '3abc', name: 'Billing page screenshot', ago: '9m ago' } }),
@@ -78,7 +78,7 @@ test('the OS comes from the browser, for the install command shown first', () =>
 
 test('setup is one faint line at the foot that opens into the steps, a computer first', () => {
   const html = homeMain(view({ os: 'windows' }), opts)
-  assert.match(html, /<details class="setup"><summary aria-label="Set up Languid">[^]*?Setup: <span class="of">0 of 3<\/span> · Connect this computer/)
+  assert.match(html, /<details class="setup"><summary aria-label="Set up Languid">[^]*?Setup: <span class="of">0 of 2<\/span> · Connect this computer/)
   assert.ok(html.indexOf('class="sugg"') < html.indexOf('class="setup"'))
   assert.match(html, /<details class="step" open><summary><span class="ck"><\/span><span class="t">Connect this computer/)
   assert.match(html, /id="os-windows" checked/)
@@ -86,10 +86,10 @@ test('setup is one faint line at the foot that opens into the steps, a computer 
   assert.ok(risk > html.indexOf('Connect this computer') && risk < html.indexOf('Connect your tools'))
   assert.ok(html.includes('claude mcp add --transport http languid https://languid.ai/mcp'))
   assert.match(homeMain(view(), { ...opts, showSetup: true }), /<details class="setup" open>/)
-  const done = homeMain(view({ computers: [{ name: 'clipper', online: true }], tools: { mcp: true, discord: false, telegram: false, models: [] }, ownJob: true }), opts)
+  const done = homeMain(view({ computers: [{ name: 'clipper', online: true }], tools: { mcp: true, discord: false, telegram: false, models: [] } }), opts)
   assert.doesNotMatch(done, /class="setup"/)
   assert.doesNotMatch(homeMain(view({ setupHidden: true }), opts), /class="setup"/)
-  assert.match(homeMain(view({ computers: [{ name: 'c', online: true }], tools: { mcp: true, discord: false, telegram: false, models: [] } }), opts), /2 of 3<\/span> · Give Scout a job/)
+  assert.match(homeMain(view({ computers: [{ name: 'c', online: true }] }), opts), /1 of 2<\/span> · Connect your tools/)
 })
 
 test('suggestions that talk about the owner instead of as them are dropped, so Home falls back to static ones', () => {
