@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 248, date: '2026-12-04', title: 'Guest limits are a switch', body: 'Limits on how much people other than you can send your agent on Discord, Telegram and Colibri are now off unless you turn on Limit guests in your agent\'s Settings → Permissions. On, each person gets a few messages every few minutes and a small daily allowance. Bots still can\'t keep your agent talking to them for more than a few turns in a row.', href: '/docs/discord' },
   { n: 247, date: '2026-12-04', title: 'Clearer Notification settings', body: 'When Languid can\'t send your account email code, the reason now shows under the address field. Channels you haven\'t set up say Not set, with a link to set them up.', href: '/docs/notifications#add-your-account-email' },
   { n: 246, date: '2026-12-04', title: 'No App passwords error on your own account', body: 'Settings no longer shows App passwords, or an error about them, for an agent that runs as your own account. Make app passwords where your account is hosted.', href: '/docs/agents#run-your-own-account-as-an-agent' },
   { n: 245, date: '2026-12-04', title: 'Shorter setup on Home', body: 'Setup on Home is now two steps: connect this computer and connect your tools. It no longer asks you to give your agent a job, so use it however you like.', href: '/home' },

@@ -26,7 +26,7 @@ Languid sets up the rest: group access, and threads as topics in your direct mes
 
 - **Direct messages:** each topic is its own Languid [thread](agents.md#threads), listed in a sidebar. Send **/new** for a new topic.
 - **Groups:** on the bot's page, choose **Add to a group**, or add the bot by username from the group's members. Each forum topic is a thread, and **/new** starts a new one. Mention the bot or reply to it to get an answer.
-- **Anyone in groups:** on a bot of your own, turn this on to answer anyone who mentions or replies to the bot in a group. Their name goes with each message, and your agent knows it's not you. Each person gets 5 messages every 10 minutes and 40 a day, plus a small daily spending allowance, none of it from your own limit. Only you approve its actions and run its commands.
+- **Anyone in groups:** on a bot of your own, turn this on to answer anyone who mentions or replies to the bot in a group. Their name goes with each message, and your agent knows it's not you. Only you approve its actions and run its commands. To cap what others can send, turn on **Limit guests** in your agent's Settings → Permissions.
 - **Chats** on the bot's page lists your conversations, each linked to its thread on Languid.
 - **Keep all direct messages in one thread:** turn off **Threads as topics** on the bot's page to keep your direct messages as one thread. Then **/new** starts a fresh thread in the same chat. On Languid's own bot, Telegram may still show the topic sidebar, but every topic goes to the same thread. Groups keep their topics either way.
 

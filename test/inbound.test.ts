@@ -94,9 +94,9 @@ test('guard: dedupe, bounded maps, bot hops reset by a person, guest limits apar
   assert.match(g.check(k('u5'), t)!, /guests have used/, 'per agent, across guests')
   assert.equal(g.check(k('u2'), t + 25 * 3600_000), undefined, 'a day later')
   g.outOfCredit('blip')
-  assert.match(g.check(k('u2', 'blip'), t)!, /out of credit/)
+  assert.equal(g.paused('blip'), true)
   g.ownerWrote('blip')
-  assert.equal(g.check(k('u2', 'blip'), t), undefined)
+  assert.equal(g.paused('blip'), false)
   assert.equal(isCreditError({ status: 402, error: 'BudgetExhausted' }), true)
   assert.equal(isCreditError(new Error('timeout')), false)
 })
@@ -179,6 +179,7 @@ test('receive: dedupe before anything, guests named and capped apart from the ow
   const runs = new Map<string, RunView>()
   const answers: [string, string, boolean, boolean | undefined][] = []
   let fail: Error | undefined
+  let limited = false
   const limits = new GuestLimits({ windows: [{ scope: 'sender', max: 1, windowMs: 60_000 }], usdPerDay: 1, agentUsdPerDay: 1 })
   const inbound = new Inbound<{ name: string }>(
     {
@@ -192,6 +193,7 @@ test('receive: dedupe before anything, guests named and capped apart from the ow
       },
       run: (id) => runs.get(id),
       answer: async (run, callId, approved, always) => (answers.push([run, callId, approved, always]), true),
+      limitGuests: () => limited,
       log: () => undefined,
     },
     { limits },
@@ -227,11 +229,16 @@ test('receive: dedupe before anything, guests named and capped apart from the ow
   assert.equal(g1.taken, true)
   assert.equal(sends[1].guest, 'Wolf (@wolf) on Discord')
   assert.match(sends[1].text, /^<channel_message app="discord" from="Wolf \(@wolf\)" relation="guest"/)
+  // Limit guests is off by default: a second message within the minute is taken.
+  assert.equal((await inbound.receive(msg({ relation: 'guest', id: 'discord:2b' }), ctx)).taken, true)
+  // On, the caps apply.
+  limited = true
   const g2 = await inbound.receive(msg({ relation: 'guest', id: 'discord:3' }), ctx)
   assert.deepEqual(g2, { taken: false, why: 'guest limit: the sender cap (1 in 1 minute)' })
   assert.equal((await inbound.receive(msg({ id: 'discord:4' }), ctx)).taken, true, 'the owner is never held by guest limits')
 
-  // A guest's turn the owner's credit can't pay for: no guest starts another until the owner writes.
+  // A guest's turn the owner's credit can't pay for: no guest starts another until the owner writes, limits on or off.
+  limited = false
   fail = Object.assign(new Error('out of credit'), { status: 402, error: 'BudgetExhausted' })
   const g3 = await inbound.receive(msg({ relation: 'guest', sender: { id: 'u7', name: 'Ann', isBot: false, relation: 'guest' }, id: 'discord:5' }), ctx)
   assert.equal(g3.taken, false)

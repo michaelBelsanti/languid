@@ -420,3 +420,14 @@ test('an agent that is its owner’s own account has no App passwords card', asy
   assert.doesNotMatch(made, /Sign in as your agent in another app|Use up to 32 characters/)
   assert.doesNotMatch(agentSettingsPage({ ...base, ownAccount: true }).body, /id="app-passwords"/)
 })
+
+test('Limit guests is a row under People, Off unless the owner turned it on', async () => {
+  const { agentSettingsPage } = await import('../src/agent-settings.ts')
+  const base = {
+    agent: 'void', handle: 'void.comind.network', handleDomain: '.languid.ai', tab: 'permissions', did: 'did:plc:x', model: { provider: 'a', id: 'b' }, models: [], systemPrompt: '', compaction: {},
+    wakeOnJobEnd: false, computers: [], rules: [], blocks: [], defaultPolicy: '{}', writeRules: [],
+  }
+  const row = (body: string) => /<li id="limit-guests">[\s\S]*?<\/li>/.exec(body)?.[0] ?? ''
+  assert.match(row(agentSettingsPage(base).body), /Limit guests[\s\S]*value="off" checked/)
+  assert.match(row(agentSettingsPage({ ...base, limitGuests: true }).body), /value="on" checked/)
+})

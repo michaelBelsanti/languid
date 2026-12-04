@@ -60,6 +60,8 @@ export interface BotHost {
   answer(run: string, callId: string, approved: boolean, always?: boolean): Promise<boolean>
   /** The waiting call an approval button's token names (src/inbound/buttons.ts), after a deploy too. */
   waiting?: InboundHost<DiscordBotEntry>['waiting']
+  /** Whether the agent's owner turned Limit guests on. */
+  limitGuests?: InboundHost<DiscordBotEntry>['limitGuests']
   /** Guest limits shared with the other apps. */
   guestLimits?: GuestLimits
   log(line: string): void
@@ -143,7 +145,7 @@ export class DiscordBots {
   constructor(host: BotHost) {
     this.host = host
     this.inbound = new Inbound<DiscordBotEntry>(
-      { send: (e, input, beforeRun) => host.send(e, input, beforeRun), run: (id) => host.run(id), answer: (r, c, a, al) => host.answer(r, c, a, al), ...(host.waiting ? { waiting: host.waiting } : {}), log: (l) => host.log(l) },
+      { send: (e, input, beforeRun) => host.send(e, input, beforeRun), run: (id) => host.run(id), answer: (r, c, a, al) => host.answer(r, c, a, al), ...(host.waiting ? { waiting: host.waiting } : {}), ...(host.limitGuests ? { limitGuests: host.limitGuests } : {}), log: (l) => host.log(l) },
       host.guestLimits ? { limits: host.guestLimits } : {},
     )
   }

@@ -29,7 +29,7 @@ On the bot's page, under [Discord](/discord):
 |---|---|
 | **When your agent answers** | **Only when mentioned**, or **Whenever there’s something to add**: your agent reads your messages in the bot's channels (needs Message Content Intent). DMs always get an answer. |
 | **Answering a mention** | **In a new thread**: each request gets its own Discord thread and a one-line result in the channel. **In the channel**: the channel is one long thread. |
-| **Anyone in servers** | Off: your agent answers only you. On: anyone who mentions the bot in a server, with their name on each message, and your agent knows it's not you. Each person gets 5 messages every 10 minutes and 40 a day, plus a small daily spending allowance, none of it from your own limit. Only you approve its actions. |
+| **Anyone in servers** | Off: your agent answers only you. On: anyone who mentions the bot in a server, with their name on each message, and your agent knows it's not you. Only you approve its actions. To cap what others can send, turn on **Limit guests** in your agent's Settings → Permissions. |
 | **Approvals** | On: in your DMs with the bot. Off: only in your [Inbox](/inbox). |
 | **Computers** | Which of your [computers](/computers) your agent may use. The choice applies everywhere your agent works, Discord included. |
 | **Agent** | Switching agents starts new threads everywhere. |

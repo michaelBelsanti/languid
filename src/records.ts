@@ -379,6 +379,8 @@ export interface AgentConfig {
   messaging?: { who: 'me' | 'chosen' | 'follows' | 'anyone'; allow?: string[]; deny?: string[] }
   /** Where the agent may post on Colibri, and whether it may join and leave Spaces (src/colibri.ts). Counted only in a config the service sealed. */
   colibri?: ColibriSettings
+  /** Guests on Discord, Telegram and Colibri get turn and spend caps (src/inbound/guard.ts). Off by default. Counted only in a config the service sealed. */
+  limitGuests?: boolean
   /** Evals (docs/evals.md): the judge model for judgeChecks, as provider/model, and how many trials a day the agent may start itself (default 50). */
   evals?: { judge?: string; dailyTrials?: number; /** The nightly sleep-time pass (src/sleep.ts) is on. */ sleep?: boolean }
   createdAt: string

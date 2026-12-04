@@ -138,15 +138,16 @@ const span = (ms: number) => (ms >= DAY ? 'a day' : ms >= HOUR ? plural(Math.rou
 
 /**
  * Limits on turns guests start: turn caps in sliding windows, and what their turns may cost a day.
- * They never touch the owner's own rate limit, so a stranger can't lock the owner out of their
- * agent. After a turn fails for want of credit, no guest or bot starts another with that agent
- * until its owner writes.
+ * Off unless the agent's owner turns on Limit guests (Cameron, 2026-12-04: pairing gates DMs, and
+ * groups have their own access controls). They never touch the owner's own rate limit. Always on:
+ * after a turn fails for want of credit, no guest or bot starts another with that agent until its
+ * owner writes.
  */
 export class GuestLimits {
   private readonly o: GuestLimitOptions
   private readonly hits = new Lru<string, number[]>(20_000, 2 * DAY)
   private readonly usd = new Lru<string, { day: string; usd: number }>(20_000, 2 * DAY)
-  private readonly paused = new Set<string>()
+  private readonly pausedFor = new Set<string>()
   constructor(o: Partial<GuestLimitOptions> = {}) {
     const d = guestLimitDefaults()
     this.o = { ...d, ...o, apps: { ...d.apps, ...o.apps } }
@@ -166,9 +167,13 @@ export class GuestLimits {
     return t && t.day === day(now) ? t.usd : 0
   }
 
-  /** Why this guest may not start a turn now, or undefined when they may. */
+  /** Whether guests wait for the owner, after a turn failed for want of credit. Always on, whatever the agent's limits. */
+  paused(agent: string): boolean {
+    return this.pausedFor.has(agent)
+  }
+
+  /** Why this guest may not start a turn now under the caps, or undefined when they may. Only for agents whose owner turned Limit guests on. */
   check(k: GuestKey, now = Date.now()): string | undefined {
-    if (this.paused.has(k.agent)) return "the agent's owner is out of credit"
     if (this.spentToday(`agent\u0000${k.agent}`, now) >= this.o.agentUsdPerDay) return "guests have used today's allowance for this agent"
     if (this.spentToday(`sender\u0000${k.agent}\u0000${k.app}\u0000${k.sender}`, now) >= this.o.usdPerDay) return "this sender has used today's allowance"
     for (const [i, r] of this.rules(k.app).entries()) {
@@ -197,12 +202,12 @@ export class GuestLimits {
 
   /** A turn failed for want of credit: guests and bots wait for the owner. */
   outOfCredit(agent: string) {
-    this.paused.add(agent)
+    this.pausedFor.add(agent)
   }
 
   /** The owner wrote: guests may start turns again. */
   ownerWrote(agent: string) {
-    this.paused.delete(agent)
+    this.pausedFor.delete(agent)
   }
 }
 

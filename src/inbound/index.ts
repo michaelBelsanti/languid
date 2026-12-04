@@ -35,6 +35,8 @@ export interface InboundHost<E> {
   answer(run: string, callId: string, approved: boolean, always?: boolean): Promise<boolean>
   /** The waiting call a button's token names, among the agent's running runs (after a deploy too). */
   waiting?(agent: string, token: string): WaitingCall | undefined
+  /** Whether the agent's owner turned Limit guests on (off by default): guests' turn and spend caps apply. */
+  limitGuests?(agent: string): boolean | Promise<boolean>
   log(line: string): void
 }
 
@@ -117,7 +119,8 @@ export class Inbound<E> {
     const guest = m.sender.relation === 'guest' || m.sender.isBot
     const sender = { agent: m.agent, app: m.app, sender: m.sender.id, place: m.place.id }
     if (guest) {
-      const why = this.limits.check(sender)
+      if (this.limits.paused(m.agent)) return { taken: false, why: "guest limit: the agent's owner is out of credit" }
+      const why = (await this.host.limitGuests?.(m.agent)) ? this.limits.check(sender) : undefined
       if (why) return { taken: false, why: `guest limit: ${why}` }
     } else if (m.sender.relation === 'owner') this.limits.ownerWrote(m.agent)
 

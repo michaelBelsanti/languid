@@ -8054,6 +8054,8 @@ export function createService(opts: ServeOptions) {
   }
   /** The waiting call an approval button names, among the agent's running runs: after a deploy, a resumed run keeps its call ids. */
   const chatAppWaiting = (agent: string, token: string) => findWaiting(runs.list(), (id) => runs.controls(id)?.approvals.keys() ?? [], agent, token)
+  /** Whether the agent's owner turned Limit guests on (Settings → What it can do → People); off by default. */
+  const chatAppLimited = async (agent: string) => (await store(agent, null)).limitGuests()
   /** Bots read state without copying it (read-only); they change it only through update. */
   const chatAppState = () => reads.view() as State
   const chatAppUpdate = (change: (s: State) => void) => {
@@ -8073,6 +8075,7 @@ export function createService(opts: ServeOptions) {
     run: chatAppRun,
     answer: chatAppAnswer('discord'),
     waiting: chatAppWaiting,
+    limitGuests: chatAppLimited,
     guestLimits,
     log,
     replied: (bot, firstMs, runStartMs, lagMs) => health.discordReply(bot, firstMs, runStartMs, lagMs),
@@ -8091,6 +8094,7 @@ export function createService(opts: ServeOptions) {
     run: chatAppRun,
     answer: chatAppAnswer('telegram'),
     waiting: chatAppWaiting,
+    limitGuests: chatAppLimited,
     guestLimits,
     stop: async (run) => {
       const r = runs.get(run)
@@ -8133,6 +8137,7 @@ export function createService(opts: ServeOptions) {
       },
       run: chatAppRun,
       answer: async () => false,
+      limitGuests: chatAppLimited,
       log,
     },
     { limits: guestLimits },
@@ -8759,6 +8764,12 @@ export function createService(opts: ServeOptions) {
             said.push(`Everything else: ${mode === 'ask' ? 'Ask' : mode === 'allow' ? 'Always' : 'Auto'}`)
           }
           const isChoice = (x: unknown): x is Choice => x === 'always' || x === 'ask' || x === 'never'
+          // Limit guests (src/inbound/guard.ts): turn and spend caps for guests in chat apps, off by default.
+          const limit = form.get('limitGuests')
+          if ((limit === 'on' || limit === 'off') && (limit === 'on') !== h.limitGuests()) {
+            await withLock(h.entry.name, () => h.updateConfig({ limitGuests: limit === 'on' ? true : undefined }))
+            said.push(`Limit guests: ${limit === 'on' ? 'On' : 'Off'}`)
+          }
           // Who can message the agent (src/messaging.ts), and a chip pressed to take an account off its list.
           const whoMay = form.get('who')
           const unlist = form.get('unlist')
@@ -9194,6 +9205,7 @@ export function createService(opts: ServeOptions) {
           return { who: m.who, allow: await named(m.allow), deny: await named(m.deny) }
         })(),
         spaces: { groups: groups?.memberOf(h.entry.agent.did) ?? [], colibri: !!h.entry.colibri },
+        limitGuests: h.limitGuests(),
         // A row of the list of abilities (abilities.ts) shows there, not again under More rules.
         writeRules: h.policy().rules.filter((r) => isWriteRule(r) && !ABILITIES.some((a) => ruleOf(a, r))),
         serviceRules: h.policy().rules.filter(isServiceRule),
