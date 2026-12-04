@@ -34,6 +34,11 @@ export class Lru<K, V> {
   get size() {
     return this.m.size
   }
+  /** Live entries, oldest first. */
+  *[Symbol.iterator](): IterableIterator<[K, V]> {
+    const now = Date.now()
+    for (const [k, hit] of this.m) if (now - hit.at <= this.ttlMs) yield [k, hit.v]
+  }
 }
 
 /** Message ids already taken, for a day: a gateway replay, a webhook retry or a catch-up doesn't start a second turn. */

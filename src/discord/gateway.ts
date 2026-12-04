@@ -14,9 +14,21 @@ export const INTENTS = {
 
 export class DiscordError extends Error {
   readonly status: number
-  constructor(status: number, message: string) {
+  /** Seconds Discord asked to wait, on a 429 it gave up on. */
+  readonly retryAfter?: number
+  constructor(status: number, message: string, retryAfter?: number) {
     super(message)
     this.status = status
+    if (retryAfter) this.retryAfter = retryAfter
+  }
+}
+
+/** A response body as JSON, or undefined when it isn't (a proxy's HTML error page). */
+const parseBody = (text: string): any => {
+  try {
+    return text ? JSON.parse(text) : undefined
+  } catch {
+    return undefined
   }
 }
 
@@ -53,9 +65,10 @@ export async function rest(token: string, method: string, path: string, body?: u
     }
     if (res.status >= 500) restObserver?.('failure', `${routeOf(method, path)} answered ${res.status}`)
     if (res.status === 204) return undefined
-    const text = await res.text()
-    const data = text ? JSON.parse(text) : undefined
-    if (!res.ok) throw new DiscordError(res.status, `Discord ${method} ${path}: ${res.status} ${data?.message ?? text}`)
+    const text = await res.text().catch(() => '')
+    const data = parseBody(text)
+    if (!res.ok) throw new DiscordError(res.status, `Discord ${method} ${path}: ${res.status} ${data?.message ?? text.slice(0, 200)}`, Number(data?.retry_after) || undefined)
+    if (text && data === undefined) throw new DiscordError(res.status, `Discord ${method} ${path}: ${res.status} answered with something other than JSON`)
     return data
   }
 }

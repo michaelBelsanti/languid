@@ -6,6 +6,8 @@
 // So each message says who wrote it and when, how long after the one before, who else is there,
 // and who it was addressed to; a message for another bot is left to that bot.
 
+import { channelMessage, DATA_NOTE, safeName } from '../inbound/render.ts'
+
 /** A Discord user as messages carry it. */
 export interface DiscordUser {
   id: string
@@ -54,7 +56,8 @@ export function messageTime(m: DiscordMessage): number {
 
 /** A person's name as Discord shows it: server nickname, display name, then username. */
 export function displayName(u: DiscordUser | undefined, member?: { nick?: string | null }): string {
-  return String(member?.nick || u?.global_name || u?.username || u?.id || 'someone')
+  // People choose these: one line, no brackets or tags, so a name can't pass for Languid's notes.
+  return safeName(member?.nick || u?.global_name || u?.username || u?.id)
 }
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -143,9 +146,11 @@ export function conversationContext(c: ContextInput, server: boolean): string | 
   const { me, owner, message } = c
   const label = (u: DiscordUser | undefined, member?: { nick?: string | null }) => {
     if (!u) return 'someone'
-    if (u.id === me.id) return `you (${me.name})`
+    if (u.id === me.id) return `you (${safeName(me.name)})`
     return displayName(u, member)
   }
+  /** The relation a wrapped message's author has. */
+  const relation = (u: DiscordUser | undefined) => (!u ? 'person' : u.id === me.id ? 'you' : u.id === owner ? 'owner' : c.agents.has(u.id) ? 'agent' : u.bot ? 'bot' : 'person')
   const kind = (u: DiscordUser) =>
     u.id === me.id ? 'you' : u.id === owner ? 'your owner' : c.agents.has(u.id) ? 'another Languid agent' : u.bot ? 'a bot' : 'a person'
   const now = messageTime(message)
@@ -161,7 +166,7 @@ export function conversationContext(c: ContextInput, server: boolean): string | 
 
   const people = new Map<string, string>()
   const meet = (u: DiscordUser | undefined, member?: { nick?: string | null }) => {
-    if (u?.id && !people.has(u.id)) people.set(u.id, `${u.id === me.id ? me.name : displayName(u, member)} (${kind(u)})`)
+    if (u?.id && !people.has(u.id)) people.set(u.id, `${u.id === me.id ? safeName(me.name) : displayName(u, member)} (${kind(u)})`)
   }
   meet(message.author, message.member)
   for (const m of before.slice(-HISTORY_MESSAGES * 2)) {
@@ -179,12 +184,11 @@ export function conversationContext(c: ContextInput, server: boolean): string | 
   const lines: string[] = ['[Discord: the conversation around this message.']
   if (server) lines.push(`In this conversation: ${[...people.values()].join(', ')}.`)
   if (shown.length) {
-    lines.push(shown.length < before.length ? 'Earlier messages (the latest; older ones are in your thread or not shown):' : 'Earlier messages:')
+    lines.push(`${shown.length < before.length ? 'Earlier messages (the latest; older ones are in your thread or not shown)' : 'Earlier messages'}. ${DATA_NOTE}`)
     for (const m of shown) {
       const text = cut(m.content ?? '')
-      const reply = m.referenced_message?.author ? ` (replying to ${label(m.referenced_message.author)})` : ''
       const body = text || ((m.mentions ?? []).length || m.author?.id === me.id || !c.noContent ? '(no text)' : "(text not visible: this bot can't read messages that don't mention it)")
-      lines.push(`- ${formatTime(messageTime(m))} ${label(m.author, m.member)}${reply}: ${body}`)
+      lines.push(channelMessage('discord', { from: label(m.author, m.member), relation: relation(m.author), at: messageTime(m), text: body, ...(m.referenced_message?.author ? { replyTo: label(m.referenced_message.author) } : {}) }))
     }
   } else if (server) lines.push('No earlier messages here.')
   const a = c.addressing
@@ -192,11 +196,12 @@ export function conversationContext(c: ContextInput, server: boolean): string | 
     a.to === 'you'
       ? `to you (${a.how === 'reply' ? 'a reply to your message' : a.how === 'name' ? 'you were named' : 'you were mentioned'})`
       : a.to === 'other'
-        ? `to ${a.others.join(' and ')}, not you`
+        ? `to ${a.others.map((n) => safeName(n)).join(' and ')}, not you`
         : 'to nobody in particular'
   const after = gap === undefined ? '' : `, ${formatGap(gap)} after the previous message (by ${label(previous!.author, previous!.member)})`
   const replyTo = message.referenced_message
-  const quoting = replyTo?.author ? `, replying to ${label(replyTo.author)}${replyTo.content ? `: "${cut(replyTo.content).slice(0, 120)}"` : ''}` : ''
+  // The quoted text is someone's words: escaped, in the same wrapper.
+  const quoting = replyTo?.author ? `, replying to ${label(replyTo.author)}${replyTo.content ? `: ${channelMessage('discord', { from: label(replyTo.author), relation: relation(replyTo.author), at: messageTime(replyTo), text: cut(replyTo.content).slice(0, 120) })}` : ''}` : ''
   lines.push(`This message: from ${label(message.author, message.member)} at ${formatTime(now)}${after}${quoting}; addressed ${to}.]`)
   return lines.join('\n')
 }

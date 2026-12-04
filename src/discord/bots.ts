@@ -4,14 +4,19 @@
 // is a languid thread of that agent, so they all share its blocks. A message becomes a run, as the
 // web chat's do, and the run's text is posted back; calls that need approval get Allow / Deny buttons.
 
-import crypto from 'node:crypto'
 import type { State } from '../state.ts'
 import type { MessageAttachment } from '../store.ts'
 import { callDetail, callIntention } from '../web.ts'
 import { DiscordError, Gateway, INTENTS, rest, splitMessage } from './gateway.ts'
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from '../images.ts'
 import { isTransientModelError } from '../harness.ts'
-import { addressingOf, conversationContext, HISTORY_MESSAGES, messageTime, type DiscordMessage } from './context.ts'
+import { addressingOf, conversationContext, displayName, HISTORY_MESSAGES, messageTime, type DiscordMessage } from './context.ts'
+import { Inbound, type InboundHost, type ReceiveContext } from '../inbound/index.ts'
+import { decide } from '../inbound/access.ts'
+import { alwaysLabel, parseButton } from '../inbound/buttons.ts'
+import { GuestLimits, Lru } from '../inbound/guard.ts'
+import { withRetry } from '../inbound/outbox.ts'
+import type { InboundMessage, Outlet, Policy, Question } from '../inbound/types.ts'
 
 export interface DiscordBotEntry {
   /** The Discord application's id; its key in state.discordBots. */
@@ -51,9 +56,12 @@ export interface BotHost {
   send(bot: DiscordBotEntry, input: { thread?: string; title: string; text: string; clientMessageId: string; place?: string; guest?: string; images?: { data: string; mimeType: string }[] }, beforeRun?: (thread: string) => void): Promise<{ run: string; thread: string; accepted: string; since: number }>
   /** A run's state, by id. */
   run(id: string): { status: 'running' | 'done' | 'error'; error?: string; events: any[]; stopped?: boolean } | undefined
-  /** Answer a call waiting in a run; false if it isn't waiting. */
   /** Answer a waiting call; `always` also saves the rule its approval offers. False if it isn't waiting. */
   answer(run: string, callId: string, approved: boolean, always?: boolean): Promise<boolean>
+  /** The waiting call an approval button's token names (src/inbound/buttons.ts), after a deploy too. */
+  waiting?: InboundHost<DiscordBotEntry>['waiting']
+  /** Guest limits shared with the other apps. */
+  guestLimits?: GuestLimits
   log(line: string): void
   /** A message's first sign of an answer (typing or a reply), from when it arrived; its run's start. Numbers only (src/health.ts). */
   replied?(bot: string, firstMs: number, runStartMs: number, lagMs?: number): void
@@ -115,12 +123,10 @@ export interface RouteRow {
 
 export class DiscordBots {
   private live = new Map<string, Live>()
-  /** Runs being followed, so a message that joins a run doesn't get a second follower. */
-  private following = new Set<string>()
-  /** Approval buttons, by the short id in their custom_id. */
-  private buttons = new Map<string, { appId: string; run: string; callId: string; channel: string; message?: string; text: string }>()
+  /** The shared inbound path: access, limits, routing, runs, following and approval buttons. */
+  private readonly inbound: Inbound<DiscordBotEntry>
   /** The last message each bot passed to its agent, by `${appId} ${channel}`: earlier ones aren't repeated as context. */
-  private delivered = new Map<string, string>()
+  private delivered = new Lru<string, string>(5000, 7 * 24 * 3600_000)
   /** What each bot did lately, newest first, since the service started. */
   private activity = new Map<string, Activity[]>()
 
@@ -136,6 +142,10 @@ export class DiscordBots {
   private readonly host: BotHost
   constructor(host: BotHost) {
     this.host = host
+    this.inbound = new Inbound<DiscordBotEntry>(
+      { send: (e, input, beforeRun) => host.send(e, input, beforeRun), run: (id) => host.run(id), answer: (r, c, a, al) => host.answer(r, c, a, al), ...(host.waiting ? { waiting: host.waiting } : {}), log: (l) => host.log(l) },
+      host.guestLimits ? { limits: host.guestLimits } : {},
+    )
   }
 
   private entries(): Record<string, DiscordBotEntry> {
@@ -362,7 +372,7 @@ export class DiscordBots {
    * A channel's name as the web thread shows it under a sent message ("#general", "your DMs"),
    * looked up once per channel; undefined when Discord won't say.
    */
-  private readonly channelNames = new Map<string, string>()
+  private readonly channelNames = new Lru<string, string>(5000)
   private async channelName(e: DiscordBotEntry, id: string): Promise<string | undefined> {
     const known = this.channelNames.get(id)
     if (known) return known
@@ -415,8 +425,9 @@ export class DiscordBots {
       if (!place) continue
       // A conversation in a server is answered there, not in the owner's DMs (Cameron, 2026-12-03:
       // mentioned in #general, Void answered by DM and its thread stayed empty).
+      // A turn a guest started keeps "dm" private: nothing meant for the owner lands in the server.
       const own = Object.entries(b.routes ?? {}).find(([c, t]) => t === thread && c !== place!.id)?.[0]
-      if (own && /^dm$/i.test(to.trim())) {
+      if (own && /^dm$/i.test(to.trim()) && this.inbound.ownerStarted(agent, thread)) {
         const name = await this.channelName(b, own)
         place = { id: own, name: name ?? 'this conversation' }
       }
@@ -495,7 +506,7 @@ export class DiscordBots {
     for (const [id, name] of this.seenBots) if (id !== e.botUserId && !out.has(id)) out.set(id, name)
     return out
   }
-  private seenBots = new Map<string, string>()
+  private seenBots = new Lru<string, string>(2000)
 
   /** The messages before `before` in a channel, newest first as Discord gives them; none when it won't say. */
   private async history(e: DiscordBotEntry, channel: string, before: string): Promise<DiscordMessage[]> {
@@ -505,17 +516,35 @@ export class DiscordBots {
     return list
   }
 
+  /** Who may start a turn with this bot (src/inbound/access.ts). */
+  private policy(e: DiscordBotEntry): Policy {
+    return { dm: 'owner', place: e.listen ? 'anytime' : 'mentions', guests: !!e.anyone }
+  }
+
   private async onMessage(appId: string, m: any) {
     const receivedAt = Date.now()
     const e = this.entry(appId)
     if (m.author?.bot && m.author.id) this.seenBots.set(String(m.author.id), String(m.author.global_name ?? m.author.username ?? m.author.id))
     if (!e || m.author?.bot) return
     let where = m.guild_id ? `channel ${m.channel_id}` : 'a DM'
-    // Someone else: only in a server, when the bot is set to answer anyone, and then only when mentioned (below).
-    const sender = m.author?.id === e.discordOwner ? undefined : String(m.author?.global_name ?? m.author?.username ?? m.author?.id ?? 'someone')
-    if (sender && !(m.guild_id && e.anyone)) return this.host.log(`discord ${e.name}: ignored a message in ${where} from someone other than its owner`)
     // Ordinary messages only (default and replies), not joins, pins and the like.
     if (m.type !== 0 && m.type !== 19) return
+    const policy = this.policy(e)
+    const owner = m.author?.id === e.discordOwner
+    const draft: InboundMessage = {
+      app: 'discord',
+      agent: e.agent,
+      bot: appId,
+      place: { kind: m.guild_id ? 'group' : 'dm', id: String(m.channel_id) },
+      sender: { id: String(m.author?.id ?? ''), name: displayName(m.author, m.member), ...(m.author?.username ? { handle: String(m.author.username) } : {}), isBot: false, relation: owner ? 'owner' : 'guest' },
+      text: '',
+      id: `discord:${m.id}`,
+      addressed: 'mention',
+      at: messageTime(m),
+    }
+    // Before any lookups: someone this bot would never answer, even when mentioned.
+    const pre = decide(draft, policy)
+    if (!pre.take) return this.host.log(`discord ${e.name}: ignored a message in ${where}: ${pre.why}`)
     let routed = e.routes?.[m.channel_id]
     // A DM that shares its thread with a server conversation (as replies sent "to dm" once made it)
     // starts its own: the two are different conversations (Cameron, 2026-12-03).
@@ -528,21 +557,22 @@ export class DiscordBots {
     const addressing = addressingOf(m, { id: e.botUserId, name: e.name, roles }, bots)
     if (addressing.to === 'other') return this.host.log(`discord ${e.name}: left a message in ${where} to ${addressing.others.join(', ')}`)
     const mentioned = addressing.to === 'you'
+    draft.addressed = mentioned ? (addressing.how ?? 'mention') : m.guild_id ? 'none' : 'mention'
     let title = 'Discord DM'
     let inThread = false
-    // A Discord thread is this bot's conversation once it was spoken to there, unless another
-    // agent's bot opened it (an older route made by overhearing doesn't count).
-    let ownThread = false
     if (m.guild_id) {
       const c = await this.channel(appId, e.token, m.channel_id)
       inThread = THREAD_TYPES.has(c.type)
-      ownThread = !!routed && inThread && !(e.overheard ?? []).includes(m.channel_id) && !(c.owner && c.owner !== e.botUserId && bots.has(c.owner))
-      // In a server: answer when mentioned, and follow a Discord thread once it's talking there.
-      if (sender && !mentioned) return
-      if (!mentioned && !ownThread && !e.listen) return this.host.log(`discord ${e.name}: ignored a message in ${where}: not mentioned`)
+      // A Discord thread is this bot's conversation once it was spoken to there, unless another
+      // agent's bot opened it (an older route made by overhearing doesn't count).
+      draft.ownPlace = !!routed && inThread && !(e.overheard ?? []).includes(m.channel_id) && !(c.owner && c.owner !== e.botUserId && bots.has(c.owner))
+      if (inThread) draft.place = { kind: 'thread', id: String(m.channel_id) }
       where = `#${c.name ?? m.channel_id}`
       title = `Discord #${c.name ?? m.channel_id}`
     }
+    const d = decide(draft, policy)
+    if (!d.take) return this.host.log(`discord ${e.name}: ignored a message in ${where}: ${d.why}`)
+    const overheard = d.overheard
     // Images go to the model as images (up to MAX_IMAGES, each up to MAX_IMAGE_BYTES); anything else as a link.
     const images: { data: string; mimeType: string }[] = []
     const attachments: string[] = []
@@ -561,14 +591,13 @@ export class DiscordBots {
     let content = String(m.content ?? '').replace(new RegExp(`<@!?${e.botUserId}>`, 'g'), '')
     for (const r of roles) content = content.replaceAll(`<@&${r}>`, '')
     const said = [content.trim(), ...attachments].filter(Boolean).join('\n')
-    const text = said && sender ? `${sender}${m.author?.username && m.author.username !== sender ? ` (@${m.author.username})` : ''}: ${said}` : said
     const noContent = !!this.live.get(appId)?.noContent
-    if (!text) {
+    if (!said) {
       const why = m.sticker_items?.length ? ' (a sticker)' : noContent ? (mentioned ? ": it was a reply to the bot, and without Discord's Message Content intent the bot can't read it" : ' (no Message Content intent)') : ''
       return this.note(appId, `ignored a message in ${where} with no text${why}`, mentioned && noContent)
     }
-    // Heard without being spoken to: the agent decides whether to answer, and stays quiet meanwhile.
-    const overheard = !!m.guild_id && !mentioned && !ownThread
+    draft.text = said
+    if (images.length) draft.images = images
     // The messages before this one, for the agent's context (and to see who it continues).
     const history = await this.history(e, m.channel_id, m.id)
     const previous = history.filter((h) => h.author?.id !== m.author?.id).sort((a, b) => messageTime(b) - messageTime(a))[0]
@@ -590,66 +619,98 @@ export class DiscordBots {
       },
       !!m.guild_id,
     )
-
-    // A mention in a server channel (not a thread) starts a piece of work: a Discord thread on the
-    // message, with a languid thread of its own, as a project gives each task its own thread. The
-    // channel keeps a list of them, and a line when each first finishes.
-    let channel = m.channel_id
-    let route = routed
-    let replyTo: string | undefined = m.id
+    // Where this was written, in words, so the agent knows where an answer without `to` lands.
+    const server = m.guild_id ? this.live.get(appId)?.guilds.get(m.guild_id) : undefined
+    const inServer = server ? ` in the ${server} server` : ''
     let parent: { channel: string; thread: string; name: string } | undefined
-    if (m.guild_id && !inThread && !overheard && e.threads !== false) {
-      const name = threadName(text)
-      const t = await rest(e.token, 'POST', `/channels/${m.channel_id}/messages/${m.id}/threads`, { name, auto_archive_duration: 1440 }).catch((err) => {
-        this.note(appId, `couldn't open a thread in ${where} (does the bot have Create Public Threads?), answering in the channel: ${err?.message ?? err}`, true)
-        return undefined
-      })
-      if (t?.id) {
-        this.live.get(appId)?.channels.set(t.id, { type: 11, name })
-        channel = t.id
-        route = undefined
-        replyTo = undefined
-        title = name
-        parent = { channel: m.channel_id, thread: t.id, name }
-      }
-    }
-    let sent
-    try {
-      const told = context ? `${context}\n${text}` : text
-      const prompt = overheard ? `${told}\n\n${OVERHEARD_NOTE}` : told
-      // Where this was written, in words, so the agent knows where an answer without `to` lands.
-      const server = m.guild_id ? this.live.get(appId)?.guilds.get(m.guild_id) : undefined
-      const inServer = server ? ` in the ${server} server` : ''
-      const place = !m.guild_id
-        ? 'Discord DM with your owner'
-        : parent
-          ? `Discord thread #${parent.name}, opened for this message in ${where}${inServer}`
-          : `Discord ${inThread ? 'thread' : 'channel'} ${where}${inServer}`
-      sent = await this.host.send(e, { thread: route, title, text: prompt, clientMessageId: `discord:${m.id}`, place, ...(sender ? { guest: guestName(sender, m.author?.username, 'Discord') } : {}), ...(images.length ? { images } : {}) }, (thread) => {
+    let timing: { receivedAt: number; runStartMs: number; lagMs?: number } | undefined
+    const ctx: ReceiveContext<DiscordBotEntry> = {
+      entry: e,
+      policy,
+      routes: {
+        get: (k) => (k === m.channel_id ? routed : this.entry(appId)?.routes?.[k]),
         // Tool selection and default reply delivery need this route before the run starts.
-        this.host.update((s) => {
-          const b = s.discordBots?.[appId]
-          if (!b) return
-          // Overhearing makes a route but not a conversation of the bot's; being spoken to does.
-          const others = (b.overheard ?? []).filter((c) => c !== channel)
-          const onlyOverheard = overheard && (!b.routes?.[channel] || (b.overheard ?? []).includes(channel))
-          if (onlyOverheard) others.push(channel)
-          if (others.length) b.overheard = others
-          else delete b.overheard
-          b.routes = { ...(b.routes ?? {}), [channel]: thread }
+        set: (k, thread, o) =>
+          this.host.update((s) => {
+            const b = s.discordBots?.[appId]
+            if (!b) return
+            // Overhearing makes a route but not a conversation of the bot's; being spoken to does.
+            const others = (b.overheard ?? []).filter((c) => c !== k)
+            if (o.overheard && (!b.routes?.[k] || (b.overheard ?? []).includes(k))) others.push(k)
+            if (others.length) b.overheard = others
+            else delete b.overheard
+            b.routes = { ...(b.routes ?? {}), [k]: thread }
+          }),
+      },
+      outlet: this.outlet(e),
+      title,
+      placeWords: !m.guild_id ? 'Discord DM with your owner' : `Discord ${inThread ? 'thread' : 'channel'} ${where}${inServer}`,
+      ...(context ? { context } : {}),
+      overheardNote: OVERHEARD_NOTE,
+      // A mention in a server channel (not a thread) starts a piece of work: a Discord thread on the
+      // message, with a languid thread of its own, as a project gives each task its own thread. The
+      // channel keeps a list of them, and a line when each first finishes.
+      prepare: async (a) => {
+        if (!m.guild_id || inThread || a.overheard || e.threads === false) return undefined
+        const name = threadName(said)
+        const t = await rest(e.token, 'POST', `/channels/${m.channel_id}/messages/${m.id}/threads`, { name, auto_archive_duration: 1440 }).catch((err) => {
+          this.note(appId, `couldn't open a thread in ${where} (does the bot have Create Public Threads?), answering in the channel: ${err?.message ?? err}`, true)
+          return undefined
         })
-      })
-      this.delivered.set(`${appId} ${m.channel_id}`, m.id)
-    } catch (err: any) {
-      this.note(appId, `couldn't send a message from ${where} to the agent: ${err?.message ?? err}`, true)
-      await this.post(e, channel, `⚠️ ${err?.message ?? err}`, replyTo).catch(() => {})
-      return
+        if (!t?.id) return undefined
+        this.live.get(appId)?.channels.set(t.id, { type: 11, name })
+        parent = { channel: m.channel_id, thread: t.id, name }
+        ctx.questionFrom = name
+        return { place: { kind: 'thread', id: String(t.id), parent: String(m.channel_id) }, title: name, placeWords: `Discord thread #${name}, opened for this message in ${where}${inServer}`, replyTo: undefined, fresh: true }
+      },
+      reminder: reminderText,
+      errorText: (error) => (isTransientModelError(error) ? '⚠️ The model provider is busy right now, even after a few tries. Try again in a few minutes.' : "⚠️ Something went wrong answering that. Try again, or see the bot's page on Languid."),
+      buttonPrefix: 'languid',
+      replyTo: String(m.id),
+      ...(m.guild_id ? { questionFrom: title } : {}),
+      note: (t, err) => this.note(appId, t, err),
+      started: () => {
+        this.delivered.set(`${appId} ${m.channel_id}`, m.id)
+        this.note(appId, `${overheard ? 'overheard' : 'got'} a message in ${parent ? `#${parent.name}` : where}`)
+        // How long the person waits: from arrival to the run, then to typing or a reply.
+        const lag = Date.parse(m.timestamp ?? '')
+        timing = { receivedAt, runStartMs: Date.now() - receivedAt, ...(Number.isFinite(lag) ? { lagMs: Math.max(0, receivedAt - lag) } : {}) }
+      },
+      answering: () => {
+        if (!timing) return
+        this.host.replied?.(this.entry(appId)?.name ?? appId, Date.now() - timing.receivedAt, timing.runStartMs, timing.lagMs)
+        timing = undefined
+      },
+      // The thread's first answer, in a line in the channel it came from.
+      ended: async (r, lastText) => {
+        if (!parent) return
+        const line = r.status === 'done' && !r.stopped ? `✅ <#${parent.thread}>: ${summaryLine(lastText) || 'done'}` : `⚠️ <#${parent.thread}> stopped`
+        await this.post(e, parent.channel, line).catch(() => {})
+      },
+      typingMs: 8000,
+      gone: () => !this.entry(appId),
     }
-    this.note(appId, `${overheard ? 'overheard' : 'got'} a message in ${parent ? `#${parent.name}` : where}`)
-    // How long the person waits: from arrival to the run, then to typing or a reply (follow).
-    const lag = Date.parse(m.timestamp ?? '')
-    const timing = { receivedAt, runStartMs: Date.now() - receivedAt, ...(Number.isFinite(lag) ? { lagMs: Math.max(0, receivedAt - lag) } : {}) }
-    if (sent.run && sent.accepted !== 'duplicate' && !this.following.has(sent.run)) void this.follow(appId, sent.run, channel, sent.since, { replyTo, parent, quiet: overheard, thread: sent.thread, title, about: text, timing })
+    const got = await this.inbound.receive(draft, ctx)
+    if (!got.taken && got.why !== 'already taken') this.note(appId, `left a message in ${where}: ${got.why}`)
+  }
+
+  /** How the shared inbound path posts and asks on Discord for `e`. */
+  private outlet(e: DiscordBotEntry): Outlet {
+    return {
+      limits: { maxLen: 2000, split: (t, max) => splitMessage(t, Math.min(max, 1990)) },
+      post: async (p, text, o) => {
+        const r = await rest(e.token, 'POST', `/channels/${p.id}/messages`, { content: text, allowed_mentions: { parse: [] }, ...(o.replyTo ? { message_reference: { message_id: o.replyTo, fail_if_not_exists: false } } : {}) })
+        return r?.id ? { id: String(r.id) } : undefined
+      },
+      // Never in a server, where others can read it: in the owner's DMs, unless approvals on Discord are off.
+      askOwner: async (q) => {
+        if (e.approvals === false) return undefined
+        const dm = await this.resolve(e, 'dm')
+        if (!dm) return undefined
+        return this.ask(e, dm.id, q)
+      },
+      typing: (p) => rest(e.token, 'POST', `/channels/${p.id}/typing`).then(() => {}),
+    }
   }
 
   private async post(e: DiscordBotEntry, channel: string, text: string, replyTo?: string, components?: unknown[], attachments: MessageAttachment[] = []) {
@@ -668,204 +729,55 @@ export class DiscordBots {
         attachments.forEach(({ filename, mimeType, bytes }, id) => form.set(`files[${id}]`, new Blob([bytes], { type: mimeType }), filename))
         payload = form
       }
-      last = await rest(e.token, 'POST', `/channels/${channel}/messages`, payload)
+      last = await withRetry(() => rest(e.token, 'POST', `/channels/${channel}/messages`, payload))
     }
     return last
   }
 
-  /** Post a run's text and approval questions in the channel as they come, with typing while it works. */
-  private async follow(
-    appId: string,
-    runId: string,
-    channel: string,
-    since: number,
-    o: {
-      replyTo?: string
-      parent?: { channel: string; thread: string; name: string }
-      /** Overheard, not addressed: it may end in silence, and shows no typing meanwhile. */
-      quiet?: boolean
-      thread: string
-      title: string
-      /** The message being answered, for the reminder. */
-      about: string
-      /** This run is the reminder. */
-      reminded?: boolean
-      /** When the message arrived and its run started, until its first typing or reply is timed. */
-      timing?: { receivedAt: number; runStartMs: number; lagMs?: number }
-    },
-  ) {
-    const { parent } = o
-    let quiet = !!o.quiet
-    this.following.add(runId)
-    let seen = since
-    let lastTyping = 0
-    let replied = false
-    let lastText = ''
-    const pendingReplies = new Map<string, string>()
-    const addressed = !quiet
-    let timing = o.timing
-    const answering = () => {
-      if (!timing) return
-      this.host.replied?.(this.entry(appId)?.name ?? appId, Date.now() - timing.receivedAt, timing.runStartMs, timing.lagMs)
-      timing = undefined
-    }
-    try {
-      for (;;) {
-        const e = this.entry(appId)
-        const r = this.host.run(runId)
-        if (!e || !r) return
-        // The agent's plain text is private notes: only send_message reaches Discord, and it posts
-        // as it's called (see deliver). Here a send or a dismiss only counts as an answer.
-        for (const ev of r.events.slice(seen)) {
-          seen++
-          if (ev.type === 'tool_call' && ev.tool === 'send_message') {
-            pendingReplies.set(ev.id, parseText(ev.arguments) ?? '')
-          } else if (ev.type === 'tool_result' && ev.tool === 'send_message' && pendingReplies.has(ev.id)) {
-            const caption = pendingReplies.get(ev.id)!
-            pendingReplies.delete(ev.id)
-            if (!ev.isError) {
-              replied = true
-              quiet = false
-              lastText = caption || 'sent an attachment'
-              answering()
-            }
-          } else if (ev.type === 'tool_call' && ev.tool === 'dismiss') {
-            replied = true
-            let reason = ''
-            try {
-              reason = String(JSON.parse(ev.arguments)?.reason ?? '')
-            } catch {}
-            this.note(appId, `chose not to answer${reason ? `: ${reason}` : ''}`)
-          } else if (ev.type === 'approval') {
-            // Never in a server, where others can read it: in the owner's DMs, unless approvals on Discord are off.
-            if (e.approvals !== false) {
-              const dm = await this.resolve(e, 'dm').catch(() => undefined)
-              // One question Discord refuses still waits in the Inbox; following goes on.
-              if (dm) await this.ask(e, runId, dm.id, ev, dm.id === channel ? undefined : o.title).catch((err) => this.note(appId, `couldn't post an approval question in the owner's DMs; it waits in the Inbox: ${err?.message ?? err}`, true))
-            }
-          }
-          else if (ev.type === 'decision') await this.decided(e, runId, ev.id, ev.approved, ev.reason)
-        }
-        if (r.status !== 'running') {
-          // Spoken to, the agent must answer (send_message) or say it won't (dismiss). A turn that
-          // does neither gets one reminder turn, as the unanswered-messages mod does; after that,
-          // silence, noted on the bot's page. Overheard messages may end in silence: that's passing.
-          if (!replied && addressed && r.status === 'done' && !r.stopped) {
-            if (!o.reminded) {
-              const reminder = await this.host
-                .send(e, { thread: o.thread, title: o.title, text: reminderText(o.about), clientMessageId: `discord:remind:${runId}` })
-                .catch((err) => (this.note(appId, `couldn't remind the agent: ${err?.message ?? err}`, true), undefined))
-              if (reminder?.run && !this.following.has(reminder.run)) {
-                this.note(appId, 'the agent ended a turn without answering, so Languid sent one reminder')
-                this.following.delete(runId)
-                return void this.follow(appId, reminder.run, channel, reminder.since, { ...o, reminded: true, timing })
-              }
-            } else this.note(appId, 'the agent neither answered nor dismissed, even after a reminder', true)
-          } else if (!replied && !addressed) this.note(appId, 'stayed quiet')
-          // The full error goes on the bot's page; the channel gets a short line without it.
-          if (r.status === 'error' && !r.stopped) {
-            this.note(appId, `the run failed: ${r.error ?? 'unknown error'}`, true)
-            await this.post(e, channel, isTransientModelError(r.error) ? "⚠️ The model provider is busy right now, even after a few tries. Try again in a few minutes." : '⚠️ Something went wrong answering that. Try again, or see the bot\'s page on Languid.')
-          }
-          // The thread's first answer, in a line in the channel it came from.
-          if (parent) {
-            const line = r.status === 'done' && !r.stopped ? `✅ <#${parent.thread}>: ${summaryLine(lastText) || 'done'}` : `⚠️ <#${parent.thread}> stopped`
-            await this.post(e, parent.channel, line).catch(() => {})
-          }
-          return
-        }
-        const waiting = [...this.buttons.values()].some((b) => b.run === runId)
-        if (!waiting && !quiet && Date.now() - lastTyping > 8000) {
-          lastTyping = Date.now()
-          void rest(e.token, 'POST', `/channels/${channel}/typing`).then(answering, () => {})
-        }
-        await new Promise((res) => setTimeout(res, 700))
-      }
-    } catch (err: any) {
-      this.note(appId, `couldn't post the agent's answer (does the bot have Send Messages there?): ${err?.message ?? err}`, true)
-    } finally {
-      this.following.delete(runId)
-    }
-  }
-
-  private async ask(e: DiscordBotEntry, run: string, channel: string, ev: { id: string; tool: string; arguments: string; machine?: string; always?: { command?: string; service?: string; xrpc?: string; domain?: string } }, from?: string) {
-    const key = crypto.randomBytes(6).toString('base64url')
+  /** An approval question in the owner's DMs, with its buttons. */
+  private async ask(e: DiscordBotEntry, channel: string, q: Question) {
+    const ev = q.event
     const intention = callIntention(ev.arguments)
     const detail = callDetail(ev.tool, ev.arguments)
     const shown = detail.length > 1500 ? `${detail.slice(0, 1500)}\n…` : detail
+    const machine = ev.machine ?? ev.computer
     const text =
-      (from ? `${from}: ` : '') +
-      `**${ev.tool}**${ev.machine ? ` on ${ev.machine}` : ''} needs your OK` +
-      (intention ? `: ${intention}` : '') +
+      (q.from ? `${q.from}: ` : '') +
+      `**${ev.tool}**${machine ? ` on ${machine}` : ''} needs your OK` +
+      (intention ? `: ${intention.slice(0, 300)}` : '') +
       `\n\`\`\`${ev.tool === 'bash' ? 'sh' : 'json'}\n${shown.replace(/```/g, '`​``')}\n\`\`\``
-    this.buttons.set(key, { appId: e.appId, run, callId: ev.id, channel, text })
-    const components = [
-      {
-        type: 1,
-        components: [
-          { type: 2, style: 3, label: 'Allow', custom_id: `languid:${key}:y` },
-          // Saves a rule (see the agent's settings page), so it says exactly what it will allow.
-          ...(ev.always && (ev.machine || ev.always.service || ev.always.xrpc || ev.always.domain) ? [{ type: 2, style: 2, label: alwaysLabel(ev.tool, ev.machine, ev.always.command, ev.always.xrpc ?? ev.always.service ?? ev.always.domain), custom_id: `languid:${key}:a` }] : []),
-          { type: 2, style: 4, label: 'Deny', custom_id: `languid:${key}:n` },
-        ],
+    const style = { y: 3, a: 2, n: 4 } as const
+    const components = [{ type: 1, components: q.buttons.map((b) => ({ type: 2, style: style[b.choice], label: b.label, custom_id: b.data })) }]
+    const m = await this.post(e, channel, text.slice(0, 1990), undefined, components)
+    return {
+      edit: async (note: string) => {
+        if (m?.id) await rest(e.token, 'PATCH', `/channels/${channel}/messages/${m.id}`, { content: `${text}\n${note}`.slice(0, 2000), components: [] }).catch(() => {})
       },
-    ]
-    const m = await this.post(e, channel, text, undefined, components)
-    const b = this.buttons.get(key)
-    if (b) b.message = m?.id
-  }
-
-  /** A call was answered (here, on the web, or by the timeout): take its buttons away. */
-  private async decided(e: DiscordBotEntry, run: string, callId: string, approved: boolean, reason?: string) {
-    for (const [key, b] of this.buttons) {
-      if (b.run !== run || b.callId !== callId) continue
-      this.buttons.delete(key)
-      if (b.message) {
-        const note = approved ? '✅ Allowed' : `❌ Denied${reason ? ` (${reason})` : ''}`
-        await rest(e.token, 'PATCH', `/channels/${b.channel}/messages/${b.message}`, { content: `${b.text}\n${note}`.slice(0, 2000), components: [] }).catch(() => {})
-      }
     }
   }
 
   private async onInteraction(appId: string, i: any) {
     const e = this.entry(appId)
     if (!e || i.type !== 3) return
-    const m = /^languid:([\w-]+):([yna])$/.exec(i.data?.custom_id ?? '')
-    if (!m) return
+    const b = parseButton(String(i.data?.custom_id ?? ''), 'languid')
+    if (!b) return
     const reply = (body: unknown) => rest(e.token, 'POST', `/interactions/${i.id}/${i.token}/callback`, body)
     const who = i.member?.user?.id ?? i.user?.id
-    if (who !== e.discordOwner) return reply({ type: 4, data: { content: `Only the agent's owner can answer this.`, flags: 64 } })
-    const b = this.buttons.get(m[1])
-    const approved = m[2] !== 'n'
-    const always = m[2] === 'a'
-    let waiting = false
-    if (b) {
-      try {
-        waiting = await this.host.answer(b.run, b.callId, approved, always)
-      } catch (err: any) {
-        return reply({ type: 4, data: { content: `Couldn't answer: ${err?.message ?? err}`, flags: 64 } })
-      }
+    // Only the agent's owner, on the bot that posted it: the token names this bot's agent's call.
+    if (who !== e.discordOwner || (i.application_id && String(i.application_id) !== appId)) return reply({ type: 4, data: { content: `Only the agent's owner can answer this.`, flags: 64 } })
+    let res
+    try {
+      res = await this.inbound.press(e.agent, b.token, b.choice)
+    } catch (err: any) {
+      return reply({ type: 4, data: { content: `Couldn't answer: ${err?.message ?? err}`, flags: 64 } })
     }
-    if (!b || !waiting) {
-      if (b) this.buttons.delete(m[1])
-      return reply({ type: 7, data: { content: `${i.message?.content ?? ''}\n(Already answered.)`.slice(0, 2000), components: [] } })
-    }
-    // The run's decision event takes the buttons away too; doing it here answers the click at once.
-    this.buttons.delete(m[1])
-    const note = always ? "✅ Always allowed. Change this in the agent's settings on Languid." : approved ? '✅ Allowed' : '❌ Denied'
-    await reply({ type: 7, data: { content: `${b.text}\n${note}`.slice(0, 2000), components: [] } })
+    if (res.status === 'gone') return reply({ type: 7, data: { content: `${i.message?.content ?? ''}\n(Already answered.)`.slice(0, 2000), components: [] } })
+    const note = res.always ? "✅ Always allowed. Change this in the agent's settings on Languid." : res.approved ? '✅ Allowed' : '❌ Denied'
+    await reply({ type: 7, data: { content: `${i.message?.content ?? ''}\n${note}`.slice(0, 2000), components: [] } })
   }
 }
 
-/** The "Always allow" button's label: what it will let run without asking (a service, or a web fetch's site, as `service`). Discord caps labels at 80 characters. */
-export function alwaysLabel(tool: string, computer?: string, command?: string, service?: string): string {
-  if (service) {
-    const label = service === 'pds' ? "your agent's account" : service.startsWith('did:web:') ? service.slice('did:web:'.length) : service
-    return `Always allow ${label}`.slice(0, 80)
-  }
-  const what = command ? (command.length > 40 ? `${command.slice(0, 39)}…` : command) : tool
-  return `Always allow ${what} on ${computer}`.slice(0, 80)
-}
+export { alwaysLabel }
 
 /** Added to a message the agent overheard, so it knows it may stay silent. */
 export const OVERHEARD_NOTE =
@@ -876,16 +788,6 @@ export function reminderText(about: string): string {
   const first = about.replace(/\s+/g, ' ').trim()
   return `[Discord: you ended your turn without answering this message: "${first.length > 120 ? `${first.slice(0, 119)}…` : first}". Your plain text isn't shown on Discord. Answer with send_message, or call dismiss if no answer is needed.]`
 }
-
-const parseText = (args: string): string | undefined => {
-  try {
-    const t = JSON.parse(args)?.text
-    return typeof t === 'string' && t.trim() ? t : undefined
-  } catch {
-    return undefined
-  }
-}
-
 
 /** A Discord thread's name from the message that starts it: its first line, cut to fit. */
 export function threadName(text: string): string {
@@ -898,12 +800,6 @@ export function summaryLine(text: string): string {
   const first = text.replace(/```[\s\S]*?```/g, ' ').split('\n').map((l) => l.replace(/^[#>*\-\s]+/, '').trim()).find(Boolean) ?? ''
   const sentence = /^(.{20,}?[.!?])(\s|$)/.exec(first)?.[1] ?? first
   return sentence.length > 160 ? `${sentence.slice(0, 159)}…` : sentence
-}
-
-/** Who a guest (someone other than the owner, answered under an "anyone" switch) is, for their turn's envelope: "Wolf (@wolf) on Discord". */
-export function guestName(name: string, username: string | undefined, app: string): string {
-  const handle = username && username !== name && `@${username}` !== name ? ` (@${username})` : ''
-  return `${name}${handle} on ${app}`.slice(0, 200)
 }
 
 /** A refusal to show the owner as is. */

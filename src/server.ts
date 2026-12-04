@@ -78,6 +78,9 @@ import { decide, DEFAULT_POLICY, isServiceRule, isWriteRule, isXrpcRule, parsePo
 import { SITE_HEADERS, SiteHost, sitesHostname } from './sites.ts'
 import { DiscordBots } from './discord/bots.ts'
 import { TelegramBots } from './telegram/bots.ts'
+import { GuestLimits } from './inbound/guard.ts'
+import { findWaiting } from './inbound/buttons.ts'
+import type { StartInput } from './inbound/types.ts'
 import { maybeProfileBoot } from './boot-profile.ts'
 import { StallProfiler } from './stall-profile.ts'
 import { BOOT_GRACE_MS, Health, RunMarker, uncleanExitMessage } from './health.ts'
@@ -430,6 +433,8 @@ interface Run {
   unsent?: { id: string; text: string }[]
   /** Its long event fields were shortened (trimRunEvents), RUN_TRIM_AFTER_MS after it finished. */
   trimmed?: boolean
+  /** What it has cost so far (USD): chat apps cap guests' spend with it (src/inbound/guard.ts). */
+  usd?: () => number
 }
 
 /**
@@ -2212,6 +2217,7 @@ export function createService(opts: ServeOptions) {
     const push = (e: NewRunEvent) => run.events.push({ seq: run.events.length, ...e } as RunEvent)
     /** What this go of the run uses, for its ai.languid.run record (src/runs.ts). */
     const tally = new RunTally()
+    run.usd = () => tally.cost
     const startedAt = new Date().toISOString()
 
     const turn = h.turn(th)
@@ -8012,84 +8018,83 @@ export function createService(opts: ServeOptions) {
   }
 
   /**
-   * Discord bots (see discord/bots.ts). A message from Discord is a run, as a web chat message is,
-   * sent as the owner (the bot answers only them) with via "discord", in the channel's own thread.
+   * Chat apps (src/inbound/): a message from Discord or Telegram is a run, as a web chat message is,
+   * sent as the owner who pays, in the place's own thread. A guest's turn (anyone but the owner, under
+   * an "Anyone" switch) names the guest on its record and is capped by the shared guest limits, not
+   * by the owner's own rate limit, so a stranger can't lock the owner out of their agent.
    */
-  const discord = new DiscordBots({
-    load: readState,
-    update: (change) => {
-      const s = readState()
-      change(s)
-      saveState(s)
-    },
-    send: async (bot, input, beforeRun) => {
-      const caller: Caller = { did: bot.owner, via: 'session' }
-      const retry = limit('model', bot.owner)
+  const guestLimits = new GuestLimits()
+  async function chatAppStart(owner: string, agent: string, via: 'discord' | 'telegram', input: StartInput, beforeRun?: (thread: string) => void) {
+    const caller: Caller = { did: owner, via: 'session' }
+    if (!input.guest) {
+      const retry = limit('model', owner)
       if (retry) throw new Error(`Too many messages; try again in ${retry}s.`)
-      const h = await store(bot.agent, bot.owner)
-      let thread = input.thread && h.threads.some((t) => t.rkey === input.thread) ? input.thread : undefined
-      thread ??= await withLock(bot.agent, async () => (await h.newThread(input.title)).rkey)
-      beforeRun?.(thread)
-      const started = await startRun(caller, { agent: bot.agent, prompt: input.text, thread, via: 'discord', ...(input.place ? { place: input.place } : {}), ...(input.guest ? { guest: input.guest } : {}), clientMessageId: input.clientMessageId, images: input.images }, 'ask')
+    }
+    if (!reads.agentNamesOf(owner).includes(agent)) throw new Error('That agent is gone.')
+    const h = await store(agent, owner)
+    let thread = input.thread && h.threads.some((t) => t.rkey === input.thread) ? input.thread : undefined
+    thread ??= await withLock(agent, async () => (await h.newThread(input.title)).rkey)
+    beforeRun?.(thread)
+    return startRun(caller, { agent, prompt: input.text, thread, via, ...(input.place ? { place: input.place } : {}), ...(input.guest ? { guest: input.guest } : {}), clientMessageId: input.clientMessageId, ...(input.images ? { images: input.images } : {}) }, 'ask')
+  }
+  /** A chat app's view of a run, with what it has cost so far. */
+  const chatAppRun = (id: string) => {
+    const r = runs.get(id)
+    return r ? { status: r.status, ...(r.error ? { error: r.error } : {}), events: r.events, ...(r.stopped ? { stopped: true } : {}), ...(r.usd ? { usd: r.usd() } : {}) } : undefined
+  }
+  /** Answer a call from a chat app's approval button. */
+  const chatAppAnswer = (via: 'discord' | 'telegram') => async (run: string, callId: string, approved: boolean, always?: boolean) => {
+    const r = runs.get(run)
+    if (!r || !runs.controls(run)?.approvals.has(callId)) return false
+    try {
+      const { rule } = await answerCall(await store(r.agent, r.owner), r, callId, approved, !!always && approved, { by: r.owner, via })
+      if (rule) log(`${via}: always allowed ${rule.xrpc ? rule.xrpc : rule.service ? serviceLabel(rule.service) : rule.domain ? rule.domain : `${rule.command ? `\`${rule.command}\`` : rule.tool} on ${rule.computer}`} for ${r.agent} (run ${r.id})`)
+      return true
+    } catch (e: any) {
+      if (e instanceof XrpcHttpError && e.status === 409) return false
+      throw e
+    }
+  }
+  /** The waiting call an approval button names, among the agent's running runs: after a deploy, a resumed run keeps its call ids. */
+  const chatAppWaiting = (agent: string, token: string) => findWaiting(runs.list(), (id) => runs.controls(id)?.approvals.keys() ?? [], agent, token)
+  /** Bots read state without copying it (read-only); they change it only through update. */
+  const chatAppState = () => reads.view() as State
+  const chatAppUpdate = (change: (s: State) => void) => {
+    const s = readState()
+    change(s)
+    saveState(s)
+  }
+
+  const discord = new DiscordBots({
+    load: chatAppState,
+    update: chatAppUpdate,
+    send: async (bot, input, beforeRun) => {
+      const started = await chatAppStart(bot.owner, bot.agent, 'discord', input, beforeRun)
       log(`discord: ${bot.name} -> ${bot.agent} (run ${started.run || 'none'}, ${started.accepted})`)
       return started
     },
-    run: (id) => runs.get(id),
-    answer: async (run, callId, approved, always) => {
-      const r = runs.get(run)
-      if (!r || !runs.controls(run)?.approvals.has(callId)) return false
-      try {
-        const { rule } = await answerCall(await store(r.agent, r.owner), r, callId, approved, !!always && approved, { by: r.owner, via: 'discord' })
-        if (rule) log(`discord: always allowed ${rule.xrpc ? rule.xrpc : rule.service ? serviceLabel(rule.service) : rule.domain ? rule.domain : `${rule.command ? `\`${rule.command}\`` : rule.tool} on ${rule.computer}`} for ${r.agent} (run ${r.id})`)
-        return true
-      } catch (e: any) {
-        if (e instanceof XrpcHttpError && e.status === 409) return false
-        throw e
-      }
-    },
+    run: chatAppRun,
+    answer: chatAppAnswer('discord'),
+    waiting: chatAppWaiting,
+    guestLimits,
     log,
     replied: (bot, firstMs, runStartMs, lagMs) => health.discordReply(bot, firstMs, runStartMs, lagMs),
   })
   observeRest((kind, what) => health.discordApi(kind, what))
 
-  /**
-   * Telegram (see telegram/bots.ts): Languid's own bot (TELEGRAM_BOT_TOKEN) and owners' own bots. A
-   * message is a run, sent as the owner (a bot answers only the account they linked) with via
-   * "telegram", in the chat's own thread. Approvals go through the same answerCall as everywhere.
-   */
+  /** Telegram (see telegram/bots.ts): Languid's own bot (TELEGRAM_BOT_TOKEN) and owners' own bots. */
   const telegram = new TelegramBots({
-    load: readState,
-    update: (change) => {
-      const s = readState()
-      change(s)
-      saveState(s)
-    },
+    load: chatAppState,
+    update: chatAppUpdate,
     send: async (e, input, beforeRun) => {
-      const caller: Caller = { did: e.owner, via: 'session' }
-      const retry = limit('model', e.owner)
-      if (retry) throw new Error(`Too many messages; try again in ${retry}s.`)
-      if (!reads.agentNamesOf(e.owner).includes(e.agent)) throw new Error('That agent is gone.')
-      const h = await store(e.agent, e.owner)
-      let thread = input.thread && h.threads.some((t) => t.rkey === input.thread) ? input.thread : undefined
-      thread ??= await withLock(e.agent, async () => (await h.newThread(input.title)).rkey)
-      beforeRun?.(thread)
-      const started = await startRun(caller, { agent: e.agent, prompt: input.text, thread, via: 'telegram', ...(input.place ? { place: input.place } : {}), ...(input.guest ? { guest: input.guest } : {}), clientMessageId: input.clientMessageId, images: input.images }, 'ask')
+      const started = await chatAppStart(e.owner, e.agent, 'telegram', input, beforeRun)
       log(`telegram: ${e.username} -> ${e.agent} (run ${started.run || 'none'}, ${started.accepted})`)
       return started
     },
-    run: (id) => runs.get(id),
-    answer: async (run, callId, approved, always) => {
-      const r = runs.get(run)
-      if (!r || !runs.controls(run)?.approvals.has(callId)) return false
-      try {
-        const { rule } = await answerCall(await store(r.agent, r.owner), r, callId, approved, !!always && approved, { by: r.owner, via: 'telegram' })
-        if (rule) log(`telegram: always allowed ${rule.xrpc ? rule.xrpc : rule.service ? serviceLabel(rule.service) : rule.domain ? rule.domain : `${rule.command ? `\`${rule.command}\`` : rule.tool} on ${rule.computer}`} for ${r.agent} (run ${r.id})`)
-        return true
-      } catch (e: any) {
-        if (e instanceof XrpcHttpError && e.status === 409) return false
-        throw e
-      }
-    },
+    run: chatAppRun,
+    answer: chatAppAnswer('telegram'),
+    waiting: chatAppWaiting,
+    guestLimits,
     stop: async (run) => {
       const r = runs.get(run)
       if (!r || r.status !== 'running') return false

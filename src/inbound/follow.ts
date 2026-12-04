@@ -118,6 +118,7 @@ export async function follow(h: FollowHooks, start: Started, o: { quiet?: boolea
       lastTyping = Date.now()
       void Promise.resolve(h.typing()).then(() => h.answering?.(), () => {})
     }
-    await new Promise((res) => setTimeout(res, o.pollMs ?? 700))
+    // Unref'd: following never keeps a process alive by itself.
+    await new Promise((res) => setTimeout(res, o.pollMs ?? 700).unref?.())
   }
 }

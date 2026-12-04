@@ -40,11 +40,13 @@ export function fitParts(text: string, l: Outlet['limits']): Part[] | undefined 
   const format = l.format
   if (!format) return l.split(text, l.maxLen).map((p) => ({ raw: p, text: p }))
   const out: Part[] = []
+  // Give up below a tenth of the limit (at most 200): past that, plain text reads better.
+  const floor = Math.min(200, Math.floor(l.maxLen / 10))
   const go = (t: string, max: number): boolean => {
     for (const raw of l.split(t, max)) {
       const f = format(raw)
       if (f.length <= l.maxLen) out.push({ raw, text: f })
-      else if (max > 200) {
+      else if (max > floor) {
         if (!go(raw, Math.floor(max * 0.6))) return false
       } else return false
     }

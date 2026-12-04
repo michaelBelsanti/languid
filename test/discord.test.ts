@@ -354,7 +354,8 @@ test('a server conversation is answered in the server, approvals go to the owner
   assert.equal(sends.length, 1)
   await other('32', '<@bot1> hello')
   assert.equal(sends.length, 2)
-  assert.equal(sends[1].text, 'Wolf (@wolf): hello')
+  // A guest's words reach the agent wrapped and escaped (src/inbound/render.ts), never as the owner's.
+  assert.match(sends[1].text, /^<channel_message app="discord" from="Wolf \(@wolf\)" relation="guest" at="[^"]+">hello<\/channel_message>$/)
   // A guest's turn is marked as theirs, so it never reaches the agent as its owner's.
   assert.equal(sends[1].guest, 'Wolf (@wolf) on Discord')
   assert.equal(sends[0].guest, undefined)
