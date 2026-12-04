@@ -45,13 +45,48 @@ By default, sign-in is by invite: the owner makes invite links on `/admin` ([Own
 
 `LANGUID_ADMIN_DIDS` in `selfhost/languid.env` gives more people `/admin`: their DIDs, separated by commas. They can sign in even without an invite. Run the installer again after editing.
 
-**Where you open Languid.** Sign-in works on `http://127.0.0.1:<port>` (this computer only) or on HTTPS at port 443. For HTTPS, put your own proxy (Caddy, nginx) in front and point it at `127.0.0.1:2590`. The installer publishes the service on 127.0.0.1 only.
+**Where you open Languid.** Sign-in works on `http://127.0.0.1:<port>` (this computer, or another through an SSH tunnel: [Headless](#headless)) or on HTTPS at port 443. For HTTPS, put your own proxy (Caddy, nginx) in front and point it at `127.0.0.1:2590`. The installer publishes the service on 127.0.0.1; `--listen <address>` picks another, such as `0.0.0.0` for a proxy on another computer. It remembers the address.
 
-**A PDS on the same computer**, listening on localhost: run `./selfhost/install.sh --host-network`, so the container shares this computer's network. The service still listens on 127.0.0.1 only; `--listen <address>` picks another, such as `0.0.0.0` for every interface. The installer remembers both.
+**A PDS on the same computer**, listening on localhost: run `./selfhost/install.sh --host-network`, so the container shares this computer's network. The service still listens on 127.0.0.1 unless you add `--listen`. The installer remembers both.
 
 **Back up `selfhost/languid.env`.** It holds your PDS admin password, and its `LANGUID_SECRET_KEY` opens the passwords and API keys the service saved. The installer also adds keys for browser notifications and, on a new install with an HTTPS address, OAuth signing keys (`LANGUID_OAUTH_KEYS`), so sign-ins last far longer than about two weeks.
 
 `./selfhost/install.sh --help` lists flags for running it without questions.
+
+## Headless
+
+For a Linux server with no screen, with your model server on another computer and a browser on a third. Run these on the server, over SSH.
+
+1. Install Docker, and start it at boot:
+
+   ```sh
+   curl -fsSL https://get.docker.com | sh
+   sudo systemctl enable --now docker
+   ```
+
+2. Install Languid, pointing it at your model server's address on your network:
+
+   ```sh
+   git clone https://tangled.org/cameron.stream/languid && cd languid
+   ./selfhost/install.sh --yes --pds https://pds.example.com --existing --owner you.example.com \
+     --openai-url http://192.168.1.20:11434/v1 --openai-models qwen3:8b
+   ```
+
+   It asks for the PDS admin password and your account's password, then starts the `languid` container. Docker restarts it after a crash or a reboot.
+
+3. On the computer with the browser, open a tunnel to the server, then open `http://127.0.0.1:2590` there:
+
+   ```sh
+   ssh -N -L 2590:127.0.0.1:2590 you@server
+   ```
+
+   Keep the tunnel's port the same as the port in `LANGUID_URL`.
+
+**Model server.** For Ollama on another computer, start it there with `OLLAMA_HOST=0.0.0.0`. For a server that takes Anthropic's Messages API, set `LANGUID_ALLOW_LOCAL_MODEL_URLS=1` in `selfhost/languid.env`, run `./selfhost/install.sh` again, and add the server in Settings → Models under **Your own server**.
+
+**Without a tunnel.** Sign-in needs `http://127.0.0.1` or HTTPS on port 443 at an address your PDS can reach: atproto sign-in refuses plain `http://` on a network address, and your PDS fetches Languid's sign-in details from that address. Give the server a public HTTPS name with Caddy, a Cloudflare Tunnel or Tailscale Funnel, and point it at port 2590. Then set `LANGUID_URL` to that name in `selfhost/languid.env`, add OAuth signing keys ([Options](#options)), and run `./selfhost/install.sh` again. With the proxy on another computer, add `--listen 0.0.0.0` (or the server's network address) so the proxy can reach the service.
+
+**Logs and upgrades.** `docker logs -f languid` shows the log. `git pull && ./selfhost/install.sh` upgrades and keeps your settings and data.
 
 ## Run it by hand
 

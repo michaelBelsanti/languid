@@ -6,8 +6,8 @@
 #   ./selfhost/install.sh --pds https://pds.example.com --existing --owner you.example.com \
 #       --url https://agents.example.com --model-key OPENROUTER_API_KEY=sk-... --yes
 #   ./selfhost/install.sh --openai-url http://host.docker.internal:11434/v1 --openai-models qwen3:8b
-#   ./selfhost/install.sh --host-network        share this computer's network (a PDS on localhost here);
-#                         it listens on 127.0.0.1 unless you add --listen <address>
+#   ./selfhost/install.sh --listen 0.0.0.0      take connections from other computers too (default 127.0.0.1)
+#   ./selfhost/install.sh --host-network        share this computer's network (a PDS on localhost here)
 #   ./selfhost/install.sh --image <ref>         run a published image instead of building one
 #
 # --existing makes an account you already have on the PDS the owner (asks for its password, or reads
@@ -65,7 +65,7 @@ fi
 fresh=0
 if [ ! -f languid.env ]; then
   fresh=1
-  echo "Languid runs against a PDS you already run. It needs the Spaces alpha build of the PDS and its"
+  echo "Languid runs against a PDS you already run. It needs a PDS with Spaces (0.4.600 or later) and its"
   echo "admin password: Languid makes your owner account and one account per agent there."
   [ -n "$pds" ] || ask pds "PDS address (e.g. https://pds.example.com)"
   [ -n "$pds" ] || die "a PDS address is required"
@@ -75,6 +75,12 @@ if [ ! -f languid.env ]; then
   [ -n "$admin" ] || die "the PDS admin password is required (or set LANGUID_PDS_ADMIN_PASSWORD)"
   [ -n "$url" ] || ask url "Where you'll open Languid (http://127.0.0.1:<port>, or https:// behind your own proxy)" "http://127.0.0.1:2590"
   url=${url%/}
+  case "$url" in
+    https://*|http://127.0.0.1:*|http://localhost:*) ;;
+    *) die "sign-in needs http://127.0.0.1:<port> or an HTTPS address: atproto sign-in refuses plain http on other addresses.
+To use Languid from another computer, keep http://127.0.0.1:2590 and open an SSH tunnel from that computer
+(ssh -N -L 2590:127.0.0.1:2590 <this server>), or put an HTTPS proxy in front. See docs/self-hosting.md#headless." ;;
+  esac
 
   if [ -z "$model_key" ] && [ -z "$openai_url" ]; then
     echo
@@ -140,13 +146,13 @@ if [ "$host_network" = 1 ]; then
 elif [ "$(setting LANGUID_DOCKER_NETWORK)" = host ]; then
   host_network=1
 fi
-if [ "$host_network" = 1 ]; then
-  # Sharing this computer's network, the service listens on 127.0.0.1 unless told otherwise.
-  if [ -n "$listen" ]; then remember LANGUID_LISTEN_HOST "$listen"
-  elif [ -z "$(setting LANGUID_LISTEN_HOST)" ]; then remember LANGUID_LISTEN_HOST 127.0.0.1
-  fi
-  listen=$(setting LANGUID_LISTEN_HOST)
+# The address the service takes connections on, 127.0.0.1 unless --listen says otherwise. With its own
+# network the container listens everywhere and Docker publishes the port on this address; sharing this
+# computer's network, the service itself listens on it.
+if [ -n "$listen" ]; then remember LANGUID_LISTEN_HOST "$listen"
+elif [ -z "$(setting LANGUID_LISTEN_HOST)" ]; then remember LANGUID_LISTEN_HOST 127.0.0.1
 fi
+listen=$(setting LANGUID_LISTEN_HOST)
 if [ -n "$image" ]; then remember LANGUID_IMAGE "$image"; else image=$(setting LANGUID_IMAGE); fi
 url=$(sed -n 's/^LANGUID_URL=//p' languid.env | tail -1)
 port=2590
@@ -187,8 +193,9 @@ if [ "$host_network" = 1 ]; then
   in_port=$port
   [ "$listen" = 0.0.0.0 ] || [ "$listen" = "::" ] || in_host=$listen
 else
-  # Inside its own network the service listens everywhere; Docker publishes it on 127.0.0.1 only.
-  net=(-p "127.0.0.1:$port:2590" --add-host host.docker.internal:host-gateway -e LANGUID_LISTEN_HOST=0.0.0.0)
+  # Inside its own network the service listens everywhere; Docker publishes it on $listen only.
+  case "$listen" in *:*) pub="[$listen]" ;; *) pub=$listen ;; esac
+  net=(-p "$pub:$port:2590" --add-host host.docker.internal:host-gateway -e LANGUID_LISTEN_HOST=0.0.0.0)
   in_port=2590
 fi
 docker run -d --name languid --restart unless-stopped "${net[@]}" \
@@ -257,4 +264,10 @@ else
   echo
   say "Languid is running at $url (owner: $owner_handle)"
 fi
+case "$url" in http://127.0.0.1:*|http://localhost:*)
+  if [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+    echo "From another computer, open an SSH tunnel to this one and then $url there:"
+    echo "  ssh -N -L $port:127.0.0.1:$port $(id -un)@$(hostname)"
+  fi ;;
+esac
 echo "Logs: docker logs -f languid. Upgrade: git pull && ./selfhost/install.sh"
