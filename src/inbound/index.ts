@@ -18,7 +18,7 @@
 import { decide } from './access.ts'
 import { buttonsFor, callToken, offersAlways, type WaitingCall } from './buttons.ts'
 import { follow } from './follow.ts'
-import { GuestLimits, isCreditError, LoopGuard, Lru, Seen } from './guard.ts'
+import { GuestLimits, isCreditError, LoopGuard, Lru, Seen, type GuestKey } from './guard.ts'
 import { renderTurn, senderWords } from './render.ts'
 import { placeKey, routeKey, type RouteStore } from './route.ts'
 import { sendText } from './outbox.ts'
@@ -52,6 +52,10 @@ export interface ReceiveContext<E> {
   context?: string
   /** Added when the message was only overheard. */
   overheardNote?: string
+  /** Added after every message: how to answer, where that isn't obvious (Colibri). */
+  instructions?: string
+  /** The agent answers only if it's worth it, and failures aren't posted in the place (Colibri): no typing, no reminder, no notice. */
+  silent?: boolean
   /** The app's side effects once a message is taken; may move it (a Discord thread opened for a mention). */
   prepare?(a: { overheard: boolean }): Promise<{ place?: Place; title?: string; placeWords?: string; replyTo?: string; fresh?: boolean } | undefined>
   /** The reminder turn's text. */
@@ -111,9 +115,9 @@ export class Inbound<E> {
     if (!d.take) return { taken: false, why: d.why }
     if (m.sender.isBot && !this.loops.allow(placeKey(m), true)) return { taken: false, why: 'bots have taken too many turns in a row here' }
     const guest = m.sender.relation === 'guest' || m.sender.isBot
-    const sender = `${m.app}:${m.sender.id}`
+    const sender = { agent: m.agent, app: m.app, sender: m.sender.id, place: m.place.id }
     if (guest) {
-      const why = this.limits.check(m.agent, sender)
+      const why = this.limits.check(sender)
       if (why) return { taken: false, why: `guest limit: ${why}` }
     } else if (m.sender.relation === 'owner') this.limits.ownerWrote(m.agent)
 
@@ -121,7 +125,8 @@ export class Inbound<E> {
     const place = prep.place ?? m.place
     const key = routeKey({ place, sender: m.sender })
     const route = prep.fresh ? undefined : ctx.routes.get(key)
-    const text = renderTurn(m, { ...(ctx.context ? { context: ctx.context } : {}), ...(d.overheard && ctx.overheardNote ? { note: ctx.overheardNote } : {}) })
+    const note = [d.overheard ? ctx.overheardNote : undefined, ctx.instructions].filter(Boolean).join('\n\n')
+    const text = renderTurn(m, { ...(ctx.context ? { context: ctx.context } : {}), ...(note ? { note } : {}) })
     const title = prep.title ?? ctx.title
     let sent: Started
     try {
@@ -133,13 +138,16 @@ export class Inbound<E> {
     } catch (err) {
       const why = err instanceof Error ? err.message : String(err)
       if (guest && isCreditError(err)) this.limits.outOfCredit(m.agent)
+      // Nothing started: the same message, delivered again (a catch-up, a retry), may try again.
+      this.seen.forget(dedupe)
       ctx.note(`couldn't pass a message to the agent: ${why}`, true)
+      if (ctx.silent) return { taken: false, why: `couldn't start: ${why}` }
       // A guest hears only that it failed, not why (the owner's credit, their limits).
       const replyTo = 'replyTo' in prep ? prep.replyTo : ctx.replyTo
       await sendText(ctx.outlet, place, guest ? '⚠️ That message could not be passed on.' : `⚠️ ${why}`, replyTo ? { replyTo } : {}).catch(() => undefined)
       return { taken: false, why: `couldn't start: ${why}` }
     }
-    if (guest) this.limits.took(m.agent, sender)
+    if (guest) this.limits.took(sender)
     this.startedBy.set(`${m.agent}|${sent.thread}`, m.sender.relation)
     ctx.started?.(sent, place)
     if (sent.run && sent.accepted !== 'duplicate' && !this.following.has(sent.run)) void this.follow(m, ctx, place, sent, d.overheard, guest ? sender : undefined)
@@ -152,7 +160,7 @@ export class Inbound<E> {
     return r === undefined || r === 'owner'
   }
 
-  private async follow(m: InboundMessage, ctx: ReceiveContext<E>, place: Place, sent: Started, overheard: boolean, guest: string | undefined) {
+  private async follow(m: InboundMessage, ctx: ReceiveContext<E>, place: Place, sent: Started, overheard: boolean, guest: GuestKey | undefined) {
     const runs = new Set<string>([sent.run])
     for (const r of runs) this.following.add(r)
     try {
@@ -177,7 +185,7 @@ export class Inbound<E> {
             }
             return next
           },
-          failed: (error) => sendText(ctx.outlet, place, ctx.errorText(error)).then(() => undefined),
+          failed: (error) => (ctx.silent ? Promise.resolve() : sendText(ctx.outlet, place, ctx.errorText(error)).then(() => undefined)),
           note: (t, e) => ctx.note(t, e),
           ...(ctx.answering ? { answering: ctx.answering } : {}),
           ended: async (r, lastText) => {
@@ -186,9 +194,9 @@ export class Inbound<E> {
           ...(ctx.gone ? { gone: ctx.gone } : {}),
         },
         sent,
-        { quiet: overheard, ...(ctx.typingMs ? { typingMs: ctx.typingMs } : {}) },
+        { quiet: overheard || !!ctx.silent, ...(ctx.typingMs ? { typingMs: ctx.typingMs } : {}) },
       )
-      if (guest) this.limits.spent(m.agent, guest, res.usd)
+      if (guest) this.limits.spent(guest, res.usd)
     } catch (err) {
       ctx.note(`couldn't follow the agent's answer: ${err instanceof Error ? err.message : err}`, true)
     } finally {

@@ -193,7 +193,8 @@ import { telegramRoutes } from './routes/telegram.ts'
 import { isSpaceUri, parseSpaceUri } from './space-uri.ts'
 import { accessWords, addMember, COLIBRI_MOD_SCOPE, lacksManage, parseRequestPath, requestKey, requestPath, spaceHostOf, spaceWords, type AccessDecision, type AccessRequest, type SpaceAccessArgs, type SpaceAccessOutcome } from './space-access.ts'
 import { appViewCall, changeColibriSettings, COLIBRI, colibriAppView, colibriLevel, type AppViewCall, type ColibriAgent } from './colibri.ts'
-import { ColibriListener, placeOf, socketUrl, SYNC, wakeText } from './colibri-listen.ts'
+import { colibriReceive, ColibriListener, socketUrl, SYNC, type ColibriEntry } from './colibri-listen.ts'
+import { Inbound } from './inbound/index.ts'
 import { colibriSettingsPage, type ColibriPageView } from './colibri-page.ts'
 import type { PendingSignIn } from './inbox-page.ts'
 import { COLIBRI_APPVIEW_SCOPE, scopesOfExtra } from './scopes.ts'
@@ -8116,6 +8117,30 @@ export function createService(opts: ServeOptions) {
    * marked as in a Colibri Space (joined in Colibri, or before the mark) is asked whether it is: one
    * listCommunities, again only after hours.
    */
+  /**
+   * Colibri through the shared inbound path (src/inbound/): a member's turn names them by DID (relation
+   * "other"); the owner's own mentions count against their rate limit, everyone else's against the
+   * guest limits (Colibri's caps). The agent answers with colibri_send, so nothing is posted here.
+   */
+  const colibriInbound = new Inbound<ColibriEntry>(
+    {
+      send: async (e, input, beforeRun) => {
+        if (e.author === e.owner) {
+          const retry = limit('model', e.owner)
+          if (retry) throw new Error(`rate limited for ${retry}s`)
+        }
+        const h = await store(e.agent, null)
+        let thread = input.thread && h.threads.some((t) => t.rkey === input.thread) ? input.thread : undefined
+        thread ??= await withLock(e.agent, async () => (await h.newThread(input.title)).rkey)
+        beforeRun?.(thread)
+        return startRun({ did: e.owner, via: 'session' }, { agent: e.agent, prompt: input.text, thread, via: 'colibri', ...(input.place ? { place: input.place } : {}), from: { did: e.author, via: 'colibri', ...(input.place ? { place: input.place } : {}) }, clientMessageId: input.clientMessageId }, 'ask')
+      },
+      run: chatAppRun,
+      answer: async () => false,
+      log,
+    },
+    { limits: guestLimits },
+  )
   const colibriListener = new ColibriListener({
     agents: () =>
       Object.values(reads.view().agents)
@@ -8144,19 +8169,18 @@ export function createService(opts: ServeOptions) {
       const h = await store(agent, null)
       const owner = h.entry.owner ?? reads.installOwner()
       if (!owner) throw new Error('the agent has no owner')
-      const retry = limit('model', owner)
-      if (retry) throw new Error(`rate limited for ${retry}s`)
-      // A channel set to Off: mentions there don't wake it.
-      if (colibriLevel(h.colibriSettings(), n.thread, n.message?.channel, n.channel) === 'off') return false
-      const place = placeOf(n)
-      const routed = h.entry.colibriRoutes?.[place]
-      let thread = routed && h.threads.some((t) => t.rkey === routed) ? routed : undefined
-      const title = n.threadName ? `Colibri: ${n.threadName}` : `Colibri: #${where.channel ?? 'channel'}${where.community ? ` in ${where.community}` : ''}`
-      thread ??= await withLock(agent, async () => (await h.newThread(title)).rkey)
-      h.setColibriRoute(place, thread)
-      const words = `Colibri, ${where.community ?? 'a Space'} #${where.channel ?? '?'}${n.threadName ? `, thread "${n.threadName}"` : ''}`
-      const started = await startRun({ did: owner, via: 'session' }, { agent, prompt: wakeText(n, where), thread, via: 'colibri', place: words, from: { did: n.author.did, via: 'colibri', place: words }, clientMessageId: `colibri:${n.id}` }, 'ask')
-      if (!started.run || started.accepted === 'duplicate') return
+      return colibriReceive(
+        colibriInbound,
+        {
+          agent,
+          owner,
+          level: colibriLevel(h.colibriSettings(), n.thread, n.message?.channel, n.channel),
+          routes: { get: (k) => h.entry.colibriRoutes?.[k], set: (k, thread) => h.setColibriRoute(k, thread) },
+          note: (line) => log(`colibri ${agent}: ${line}`),
+        },
+        n,
+        where,
+      )
     },
     log,
   })

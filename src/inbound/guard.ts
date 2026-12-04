@@ -79,12 +79,18 @@ export class LoopGuard {
   }
 }
 
-export interface GuestLimitOptions {
-  /** Turns one guest may start per window. */
-  perWindow: number
+/** A cap on turns in a sliding window, counted per sender, per sender in one place, or per agent. */
+export interface WindowRule {
+  scope: 'sender' | 'place' | 'agent'
+  max: number
   windowMs: number
-  /** Turns one guest may start per UTC day. */
-  perDay: number
+}
+
+export interface GuestLimitOptions {
+  /** Turn caps for Discord and Telegram guests. */
+  windows: WindowRule[]
+  /** Turn caps per app, where an app counts differently (Colibri). */
+  apps?: Partial<Record<string, WindowRule[]>>
   /** What one guest's turns may cost per UTC day (USD). */
   usdPerDay: number
   /** What all guests' turns with one agent may cost per UTC day (USD). */
@@ -93,71 +99,100 @@ export interface GuestLimitOptions {
 
 const num = (v: string | undefined, d: number) => (v !== undefined && v !== '' && Number.isFinite(Number(v)) && Number(v) >= 0 ? Number(v) : d)
 
+const MIN = 60_000
+const HOUR = 60 * MIN
+const DAY = 24 * HOUR
+
+/** Colibri's caps (v589): one author in one channel 4 per 10 min, one author 20 an hour, one agent 200 a day. */
+export const colibriWindows = (env: NodeJS.ProcessEnv = process.env): WindowRule[] => [
+  { scope: 'place', max: 4, windowMs: 10 * MIN },
+  { scope: 'sender', max: 20, windowMs: HOUR },
+  { scope: 'agent', max: num(env.LANGUID_COLIBRI_DAILY_WAKES, 200) || 200, windowMs: DAY },
+]
+
 /** The defaults, which LANGUID_GUEST_* environment variables change. */
 export const guestLimitDefaults = (env: NodeJS.ProcessEnv = process.env): GuestLimitOptions => ({
-  perWindow: num(env.LANGUID_GUEST_TURNS_PER_10M, 5),
-  windowMs: 10 * 60_000,
-  perDay: num(env.LANGUID_GUEST_TURNS_PER_DAY, 40),
+  windows: [
+    { scope: 'sender', max: num(env.LANGUID_GUEST_TURNS_PER_10M, 5), windowMs: 10 * MIN },
+    { scope: 'sender', max: num(env.LANGUID_GUEST_TURNS_PER_DAY, 40), windowMs: DAY },
+  ],
+  apps: { colibri: colibriWindows(env) },
   usdPerDay: num(env.LANGUID_GUEST_USD_PER_DAY, 0.5),
   agentUsdPerDay: num(env.LANGUID_GUEST_AGENT_USD_PER_DAY, 3),
 })
 
 const day = (now: number) => new Date(now).toISOString().slice(0, 10)
 
-interface Tally {
-  day: string
-  turns: number
-  usd: number
-  recent: number[]
+/** Who a turn is from, for the limits. */
+export interface GuestKey {
+  agent: string
+  app: string
+  /** The sender's id in the app. */
+  sender: string
+  /** The place, for per-place caps. */
+  place: string
 }
 
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
+const span = (ms: number) => (ms >= DAY ? 'a day' : ms >= HOUR ? plural(Math.round(ms / HOUR), 'hour') : plural(Math.round(ms / MIN), 'minute'))
+
 /**
- * Limits on turns guests start, per agent and sender (`<app>:<sender id>`). They never touch the
- * owner's own rate limit, so a stranger can't lock the owner out of their agent. After a turn fails
- * for want of credit, no guest or bot starts another with that agent until its owner writes.
+ * Limits on turns guests start: turn caps in sliding windows, and what their turns may cost a day.
+ * They never touch the owner's own rate limit, so a stranger can't lock the owner out of their
+ * agent. After a turn fails for want of credit, no guest or bot starts another with that agent
+ * until its owner writes.
  */
 export class GuestLimits {
   private readonly o: GuestLimitOptions
-  private readonly senders = new Lru<string, Tally>(10_000, 2 * 24 * 3600_000)
-  private readonly agents = new Lru<string, Tally>(5_000, 2 * 24 * 3600_000)
+  private readonly hits = new Lru<string, number[]>(20_000, 2 * DAY)
+  private readonly usd = new Lru<string, { day: string; usd: number }>(20_000, 2 * DAY)
   private readonly paused = new Set<string>()
   constructor(o: Partial<GuestLimitOptions> = {}) {
-    this.o = { ...guestLimitDefaults(), ...o }
+    const d = guestLimitDefaults()
+    this.o = { ...d, ...o, apps: { ...d.apps, ...o.apps } }
   }
 
-  private tally(lru: Lru<string, Tally>, key: string, now: number): Tally {
-    const t = lru.get(key, now)
-    if (t && t.day === day(now)) return t
-    const fresh = { day: day(now), turns: 0, usd: 0, recent: [] }
-    lru.set(key, fresh, now)
-    return fresh
+  private rules(app: string): WindowRule[] {
+    return this.o.apps?.[app] ?? this.o.windows
   }
 
-  /** Why `sender` may not start a turn with `agent` now, or undefined when it may. */
-  check(agent: string, sender: string, now = Date.now()): string | undefined {
-    if (this.paused.has(agent)) return "the agent's owner is out of credit"
-    const a = this.tally(this.agents, agent, now)
-    if (a.usd >= this.o.agentUsdPerDay) return "guests have used today's allowance for this agent"
-    const s = this.tally(this.senders, `${agent}\u0000${sender}`, now)
-    if (s.usd >= this.o.usdPerDay) return "you have used today's allowance"
-    if (s.turns >= this.o.perDay) return "you have sent today's messages"
-    s.recent = s.recent.filter((t) => now - t < this.o.windowMs)
-    if (s.recent.length >= this.o.perWindow) return 'too many messages; try again in a few minutes'
+  private key(k: GuestKey, r: WindowRule, i: number) {
+    const who = r.scope === 'agent' ? '' : r.scope === 'place' ? `${k.sender}\u0000${k.place}` : k.sender
+    return `${k.agent}\u0000${k.app}\u0000${i}\u0000${who}`
+  }
+
+  private spentToday(key: string, now: number): number {
+    const t = this.usd.get(key, now)
+    return t && t.day === day(now) ? t.usd : 0
+  }
+
+  /** Why this guest may not start a turn now, or undefined when they may. */
+  check(k: GuestKey, now = Date.now()): string | undefined {
+    if (this.paused.has(k.agent)) return "the agent's owner is out of credit"
+    if (this.spentToday(`agent\u0000${k.agent}`, now) >= this.o.agentUsdPerDay) return "guests have used today's allowance for this agent"
+    if (this.spentToday(`sender\u0000${k.agent}\u0000${k.app}\u0000${k.sender}`, now) >= this.o.usdPerDay) return "this sender has used today's allowance"
+    for (const [i, r] of this.rules(k.app).entries()) {
+      const key = this.key(k, r, i)
+      const recent = (this.hits.get(key, now) ?? []).filter((t) => now - t < r.windowMs)
+      if (recent.length >= r.max) return `the ${r.scope} cap (${r.max} in ${span(r.windowMs)})`
+    }
     return undefined
   }
 
   /** A guest's turn started. */
-  took(agent: string, sender: string, now = Date.now()) {
-    const s = this.tally(this.senders, `${agent}\u0000${sender}`, now)
-    s.turns++
-    s.recent.push(now)
+  took(k: GuestKey, now = Date.now()) {
+    for (const [i, r] of this.rules(k.app).entries()) {
+      const key = this.key(k, r, i)
+      const recent = (this.hits.get(key, now) ?? []).filter((t) => now - t < r.windowMs)
+      recent.push(now)
+      this.hits.set(key, recent, now)
+    }
   }
 
   /** What a guest's turn cost, once it ended. */
-  spent(agent: string, sender: string, usd: number, now = Date.now()) {
+  spent(k: GuestKey, usd: number, now = Date.now()) {
     if (!(usd > 0)) return
-    this.tally(this.senders, `${agent}\u0000${sender}`, now).usd += usd
-    this.tally(this.agents, agent, now).usd += usd
+    for (const key of [`agent\u0000${k.agent}`, `sender\u0000${k.agent}\u0000${k.app}\u0000${k.sender}`]) this.usd.set(key, { day: day(now), usd: this.spentToday(key, now) + usd }, now)
   }
 
   /** A turn failed for want of credit: guests and bots wait for the owner. */
