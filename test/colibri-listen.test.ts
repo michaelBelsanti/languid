@@ -45,9 +45,7 @@ test('wakes: mentions and replies by others, with a readable message', () => {
   assert.equal(wakes(note({ kind: 'message' }), ME), false)
   assert.equal(wakes(note({ author: { did: ME } }), ME), false)
   assert.equal(wakes(note({ message: undefined }), ME), false)
-  // Bots: a mention wakes (capped), a reply never: two agents answering each other would never stop.
-  assert.equal(wakes(note({ author: { did: OTHER, isBot: true } }), ME), true)
-  assert.equal(wakes(note({ kind: 'reply', author: { did: OTHER, isBot: true } }), ME), false)
+  assert.equal(wakes(note({ kind: 'reply', author: { did: OTHER, isBot: true } }), ME), true)
 })
 
 test('a wake routes by thread, then channel; its text names who, where and how to answer', () => {
@@ -342,4 +340,14 @@ test('a socket that never opens is dropped and tried again', async (t) => {
   l.start()
   await until(() => sockets.length >= 2)
   assert.equal(sockets[0].closed, 4000)
+})
+
+test('bot loop guard: 4 bot-triggered wakes per place until a person writes there', () => {
+  const l = new WakeLimiter()
+  const BOT = 'did:plc:otherbot000000000000000'
+  const bot = (id: string) => note({ id, kind: 'reply', author: { did: `${BOT}${id}`, isBot: true } })
+  for (const id of ['1', '2', '3', '4']) assert.equal(wakeCapped(l, 'void', bot(id)), undefined)
+  assert.equal(wakeCapped(l, 'void', bot('5')), 'bot loop')
+  assert.equal(wakeCapped(l, 'void', note({ id: 'human' })), undefined)
+  assert.equal(wakeCapped(l, 'void', bot('6')), undefined)
 })

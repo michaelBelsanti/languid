@@ -86,8 +86,6 @@ export function parseFrame(raw: unknown): Frame | undefined {
 
 /** Whether a notification wakes the agent: a mention of it or a reply to it, by someone else, in a message it can read. */
 export function wakes(n: ColibriNotification, self: string): boolean {
-  // A bot's reply to the agent is how two agents answer each other forever: only a bot's mention wakes it (capped below).
-  if (n.kind === 'reply' && n.author.isBot) return false
   return (n.kind === 'mention' || n.kind === 'reply') && n.author.did !== self && !!n.message
 }
 
@@ -101,9 +99,22 @@ export const WAKE_LIMITS = {
   daily: { max: Number(process.env.LANGUID_COLIBRI_DAILY_WAKES) || 200, windowMs: 24 * 60 * 60_000 },
 } as const
 
+/** Bot-triggered wakes allowed in one place since a person last woke the agent there (the shared inbound rule, src/inbound/ to come). */
+export const BOT_TURNS = 4
+
 /** Sliding-window counts in memory, by key. */
 export class WakeLimiter {
   private hits = new Map<string, number[]>()
+  /** Bot-triggered wakes per place since the last person's: two agents answering each other stop after BOT_TURNS. */
+  private bots = new Map<string, number>()
+  botTurn(key: string, isBot: boolean): boolean {
+    if (!isBot) return void this.bots.delete(key), true
+    const n = this.bots.get(key) ?? 0
+    if (n >= BOT_TURNS) return false
+    this.bots.set(key, n + 1)
+    if (this.bots.size > 5000) this.bots.delete(this.bots.keys().next().value!)
+    return true
+  }
   count(key: string, windowMs: number, now = Date.now()): number {
     const recent = (this.hits.get(key) ?? []).filter((t) => now - t < windowMs)
     if (recent.length) this.hits.set(key, recent)
@@ -117,7 +128,8 @@ export class WakeLimiter {
 }
 
 /** Which limit a wake hits (the channel's, the sender's, then the agent's daily one), if any. Counts the wake when none does. */
-export function wakeCapped(l: WakeLimiter, agent: string, n: ColibriNotification, now = Date.now()): keyof typeof WAKE_LIMITS | undefined {
+export function wakeCapped(l: WakeLimiter, agent: string, n: ColibriNotification, now = Date.now()): keyof typeof WAKE_LIMITS | 'bot loop' | undefined {
+  if (!l.botTurn(`${agent} ${placeOf(n)}`, !!n.author.isBot)) return 'bot loop'
   const keys: [keyof typeof WAKE_LIMITS, string][] = [
     ['channel', `${agent} ${n.author.did} ${placeOf(n)}`],
     ['sender', `${agent} ${n.author.did}`],
@@ -367,7 +379,8 @@ class Conn {
     if (this.seen.size > SEEN_MAX) this.seen.delete(this.seen.values().next().value!)
     const { host } = this.l
     const capped = wakeCapped(this.l.limits, this.agent.name, n)
-    if (capped) host.log(`colibri ${this.agent.name}: a ${n.kind} not woken: the ${capped} limit (${WAKE_LIMITS[capped].max} per ${Math.round(WAKE_LIMITS[capped].windowMs / 60_000)} min)`)
+    if (capped === 'bot loop') host.log(`colibri ${this.agent.name}: a bot's ${n.kind} not woken: ${BOT_TURNS} bot turns there since a person's`)
+    else if (capped) host.log(`colibri ${this.agent.name}: a ${n.kind} not woken: the ${capped} limit (${WAKE_LIMITS[capped].max} per ${Math.round(WAKE_LIMITS[capped].windowMs / 60_000)} min)`)
     else {
       try {
         const woke = await host.wake(this.agent.name, n, { community: this.names.get(n.community), channel: await this.channelName(n) })
