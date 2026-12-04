@@ -8091,23 +8091,33 @@ export function createService(opts: ServeOptions) {
    * Colibri wake-on-mention (src/colibri-listen.ts): a mention of an agent, or a reply to it, in a
    * Colibri Space is a run in the thread kept for that channel, sent as the person who wrote it. The
    * agent decides whether to answer; a colibri_send post back there skips approval while the run lasts.
-   * Not for a self agent: its mentions are its owner's own.
+   * Never for an agent that runs as its owner's own account: mentions of it are the owner's. An agent with
+   * an account of its own that isn't marked as in a Colibri Space yet (joined in Colibri, or before the
+   * mark) is asked whether it is: one listCommunities, again only after hours.
    */
   const colibriListener = new ColibriListener({
-    agents: () => Object.values(reads.view().agents).filter((a) => a.colibri && !a.self).map((a) => ({ name: a.name, did: a.agent.did })),
+    agents: () =>
+      Object.values(reads.view().agents)
+        .filter((a) => a.agent.did !== a.owner && (a.colibri || a.self))
+        .map((a) => ({ name: a.name, did: a.agent.did, member: !!a.colibri })),
     url: async (agent) => {
       const h = await store(agent, null)
       const target = parseServiceTarget(colibriAppView())
       if (target.kind !== 'remote') throw new Error('the Colibri AppView is not a remote service')
       const svc = await resolveService(target, reads.view().pds)
-      const { token } = await h.session.call<{ token: string }>('com.atproto.server.getServiceAuth', { params: { aud: svc.did, lxm: SYNC.subscribeEvents } })
+      // An OAuth grant reaches Colibri for the audience with its service id (COLIBRI_APPVIEW_SCOPE); a password session for any.
+      const mint = (aud: string) => h.session.call<{ token: string }>('com.atproto.server.getServiceAuth', { params: { aud, lxm: SYNC.subscribeEvents } })
+      const { token } = await mint(svc.did).catch((e: unknown) => {
+        if (!target.fragment) throw e
+        return mint(`${svc.did}#${target.fragment}`)
+      })
       return socketUrl(svc.endpoint, token)
     },
     call: async (agent, nsid, o) => {
       const h = await store(agent, null)
       return colibriAs({ did: h.entry.agent.did, session: h.session, pds: reads.view().pds })(nsid, o)
     },
-    left: (agent) => void store(agent, null).then((h) => h.setColibriMember(false), (e: unknown) => log(`colibri ${agent}: not marked as out of Colibri: ${e instanceof Error ? e.message : e}`)),
+    member: (agent, member) => void store(agent, null).then((h) => h.setColibriMember(member), (e: unknown) => log(`colibri ${agent}: Colibri membership not saved: ${e instanceof Error ? e.message : e}`)),
     wake: async (agent, n, where) => {
       const h = await store(agent, null)
       const owner = h.entry.owner ?? reads.installOwner()

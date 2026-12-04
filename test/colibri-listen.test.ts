@@ -110,15 +110,16 @@ async function until(cond: () => boolean, ms = 2000) {
   }
 }
 
-function harness(o: { communities?: string[]; unseen?: ColibriNotification[] } = {}) {
+function harness(o: { communities?: string[]; unseen?: ColibriNotification[]; member?: boolean; syncMs?: number } = {}) {
   const sockets: FakeSocket[] = []
   const woke: string[] = []
   const seen: unknown[] = []
   const lines: string[] = []
   let left = 0
+  let joined = 0
   let tokens = 0
   const host: ListenHost = {
-    agents: () => [{ name: 'scout', did: ME }],
+    agents: () => [{ name: 'scout', did: ME, member: o.member ?? true }],
     url: async () => `wss://appview.test/x?auth=t${++tokens}`,
     call: async (_agent, nsid, c) => {
       if (nsid === COLIBRI.listCommunities) return { communities: (o.communities ?? [COMMUNITY]).map((did) => ({ did, name: 'The Ring' })) }
@@ -127,7 +128,7 @@ function harness(o: { communities?: string[]; unseen?: ColibriNotification[] } =
       if (nsid === SYNC.updateSeenForMessage) return void seen.push(c.body)
       throw new Error(`unexpected ${nsid}`)
     },
-    left: () => void left++,
+    member: (_a, m) => void (m ? joined++ : left++),
     wake: async (_agent, n, where) => void woke.push(`${n.id} ${where.community}/#${where.channel}`),
     log: (l) => void lines.push(l),
     socket: () => {
@@ -136,8 +137,8 @@ function harness(o: { communities?: string[]; unseen?: ColibriNotification[] } =
       return s
     },
   }
-  const l = new ColibriListener(host, { heartbeatMs: 20, staggerMs: 1, syncMs: 60_000, backoff: () => 5 })
-  return { l, sockets, woke, seen, lines, left: () => left, tokens: () => tokens }
+  const l = new ColibriListener(host, { heartbeatMs: 20, staggerMs: 1, syncMs: o.syncMs ?? 60_000, backoff: () => 5 })
+  return { l, sockets, woke, seen, lines, left: () => left, joined: () => joined, tokens: () => tokens }
 }
 
 test('a socket subscribes, wakes on a mention once, and marks it seen', async (t) => {
@@ -214,4 +215,22 @@ test('in the harness: a reply where the agent was woken skips the owner; anythin
   assert.equal(await h.checkToolCall('c1', 'colibri_send'), undefined)
   assert.equal(await h.checkToolCall('c2', 'colibri_send'), 'the owner denied it')
   assert.equal(asked, 2)
+})
+
+test('an unmarked account in a Space is marked and listens; one in none is not asked again soon', async (t) => {
+  const inSpace = harness({ member: false })
+  t.after(() => inSpace.l.stop())
+  inSpace.l.start()
+  await until(() => inSpace.sockets.length === 1)
+  assert.equal(inSpace.joined(), 1)
+  const none = harness({ member: false, communities: [], syncMs: 10 })
+  t.after(() => none.l.stop())
+  let asked = 0
+  const call = none.l.host.call
+  none.l.host.call = (a, nsid, c) => (nsid === COLIBRI.listCommunities && asked++, call(a, nsid, c))
+  none.l.start()
+  await until(() => none.left() === 1)
+  await tick(60)
+  assert.equal(asked, 1)
+  assert.equal(none.sockets.length, 0)
 })

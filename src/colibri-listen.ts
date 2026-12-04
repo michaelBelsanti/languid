@@ -130,18 +130,20 @@ export interface SocketLike {
 export interface ListenAgent {
   name: string
   did: string
+  /** Marked as in a Colibri Space (AgentEntry.colibri). Unmarked agents listed are asked once a while whether they are. */
+  member: boolean
 }
 
 /** What the listener needs from the service. */
 export interface ListenHost {
-  /** The agents that listen now: in a Colibri Space, not a self agent. */
+  /** The agents that may listen: those marked as in a Colibri Space, and accounts that may be in one already. Never an owner's own account. */
   agents(): ListenAgent[]
   /** A fresh socket URL (service-auth token in it) for the agent. */
   url(agent: string): Promise<string>
   /** A call to Colibri's AppView as the agent. */
   call(agent: string, nsid: string, o: { method: 'GET' | 'POST'; params?: Record<string, unknown>; body?: unknown }): Promise<unknown>
-  /** Colibri lists no Space for the agent any more. */
-  left(agent: string): void
+  /** Colibri lists a Space for the agent (true) or none (false): its mark changes to match. */
+  member(agent: string, member: boolean): void
   /** Start the agent's run for a notification. Resolves once it has started (or was a duplicate). */
   wake(agent: string, n: ColibriNotification, where: { community?: string; channel?: string }): Promise<void>
   log(line: string): void
@@ -154,6 +156,8 @@ export interface ListenOptions {
   staggerMs?: number
   /** How often the agent list is compared with the open sockets. */
   syncMs?: number
+  /** How long an agent found in no Space waits before it's asked again (unless it's marked as a member). */
+  recheckMs?: number
   /** Unseen mentions at most this old are answered after a reconnect. */
   catchUpMs?: number
   backoff?: (n: number) => number
@@ -223,11 +227,12 @@ class Conn {
       const r = (await host.call(this.agent.name, COLIBRI.listCommunities, { method: 'GET' })) as { communities?: { did: string; name?: string }[] }
       communities = (r?.communities ?? []).filter((c) => str(c?.did))
       if (!communities.length) {
-        host.log(`colibri ${this.agent.name}: in no Space now; not listening`)
-        host.left(this.agent.name)
+        if (this.agent.member) host.log(`colibri ${this.agent.name}: in no Space now; not listening`)
+        host.member(this.agent.name, false)
         this.l.forget(this.agent.name)
         return
       }
+      if (!this.agent.member) host.member(this.agent.name, true)
       url = await host.url(this.agent.name)
     } catch (e) {
       return this.later(`couldn't connect (${e instanceof Error ? e.message : e})`)
@@ -334,6 +339,8 @@ export class ColibriListener {
   private draining?: ReturnType<typeof setTimeout>
   private online = 0
   private stopped = false
+  /** Agents Colibri listed no Space for, and when: not asked again for a while unless they're marked as members. */
+  private out = new Map<string, number>()
 
   readonly host: ListenHost
   readonly o: ListenOptions
@@ -360,7 +367,18 @@ export class ColibriListener {
 
   /** Open sockets for agents that listen now, and close those of agents that don't. */
   sync() {
-    const want = new Map(this.host.agents().map((a) => [a.name, a]))
+    const now = Date.now()
+    const want = new Map(
+      this.host
+        .agents()
+        .filter((a) => {
+          const at = this.out.get(a.name)
+          if (at === undefined) return true
+          if (a.member || now - at > (this.o.recheckMs ?? 6 * 3600_000)) return void this.out.delete(a.name), true
+          return false
+        })
+        .map((a) => [a.name, a]),
+    )
     for (const [name, c] of this.conns) {
       if (want.get(name)?.did === c.agent.did) continue
       c.stop()
@@ -387,6 +405,7 @@ export class ColibriListener {
 
   /** Called by a socket that found the agent in no Space. */
   forget(name: string) {
+    this.out.set(name, Date.now())
     this.conns.get(name)?.stop()
     this.conns.delete(name)
   }
