@@ -9,7 +9,8 @@ To use your agents from an MCP client, see [Languid MCP](mcp.md).
 1. Open [Settings → Tools](/settings/tools).
 2. Under **MCP servers**, paste the server's https address and press **Add server**.
 3. If asked, press **Sign in** and approve Languid on the server's page.
-4. Pick [**Ask**, **Always** or **Never**](#choose-whether-each-tool-asks-first) for each tool, then press **Save**.
+
+Its tools are on right away: the ones the server marks read-only run without asking, and the rest ask you first. To change a tool, pick [**Ask**, **Always** or **Never**](#choose-whether-each-tool-asks-first) and press **Save**.
 
 Example servers:
 
@@ -27,19 +28,19 @@ Example servers:
 
 Your agent can ask you to add a server, such as `https://api.alphaxiv.org/mcp/v1`. The question shows the server's address and your agent's reason, in the chat and your [Inbox](/inbox).
 
-- **Allow** adds the server with every tool at **Never**.
-- Then sign in to it if asked, and pick each tool's mode in [Settings → Tools](/settings/tools).
+- **Allow** adds the server and turns its tools on, so your agent can use them straight away.
+- If the server needs a sign-in, your agent gives you a link to sign in.
 - Your agent never sees your sign-in or API key.
 
 ## Choose whether each tool asks first
 
 | Mode | What happens |
 | --- | --- |
-| **Ask** (default) | Your agent asks you before each use, in the chat and your [Inbox](/inbox), and shows the tool and exactly what it would send. |
+| **Ask** | Your agent asks you before each use, in the chat and your [Inbox](/inbox), and shows the tool and exactly what it would send. |
 | **Always** | The tool runs without asking. A use that sends the tool more than 2,000 characters still asks. |
 | **Never** | Your agent doesn't see the tool. |
 
-- New tools from a server start at **Never**.
+- New tools start at **Always** if the server marks them read-only, and **Ask** otherwise. The server decides that mark. Only you set a tool to **Never**.
 - A tool the server changes goes back to **Ask** and shows **changed**.
 - **Always allow** on a question sets that one tool to **Always**.
 - **Always allow read-only** sets every tool the server marks read-only to **Always**. The server decides that mark, so check the list before you use it.

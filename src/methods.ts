@@ -1419,7 +1419,7 @@ const requestScopesMethod: Method = {
     "Ask your owner for more access: to join a Space, to add a remote MCP server to your tools, or more OAuth access on the account you run as. " +
     'A Space: { kind: "space", space: "at:space/<owner DID>/<type>/<key>", access: "read" | "write" }. If it is your owner\'s, their yes adds you; otherwise send the Space\'s owner the link in `spaces[].link`. A Colibri channel\'s URI: you ask Colibri to join (add invite if you have one); moderators approve in Colibri or at the link. An org.atgrp.* Space: the group\'s admins decide in its app. Answers come to this thread as messages. ' +
     'OAuth access (only on your owner\'s own account): { kind: "oauth-scope", scope }, as a ScopeMissingError names it, e.g. "rpc:*?aud=did:web:api.bsky.chat#bsky_chat". Your owner signs in again to grant it; this thread gets a message when they have: then try again. ' +
-    'An MCP server: { kind: "mcp-server", url: "https://...", name? }. Your owner\'s yes adds it with every tool off; they sign in to it if it needs that, and choose what each tool may do in Settings → Tools. ' +
+    'An MCP server: { kind: "mcp-server", url: "https://...", name? }. Your owner\'s yes adds it and turns its tools on: read-only ones run without asking, the rest ask your owner first. Its tools are yours from your next step; if it needs a sign-in, the result has a link for your owner. ' +
     'reason: a sentence for your owner (and the Space\'s owner).',
   input: obj(
     {

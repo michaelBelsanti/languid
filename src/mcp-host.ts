@@ -532,11 +532,11 @@ export class AgentMcp implements McpProvider {
     return r && !r.error ? r.tools : undefined
   }
 
-  /** Read every enabled server's tools (cached for remote ones) and work out what the model gets. */
+  /** Read every server's tools (cached for remote ones) and work out what the model gets: a tool not saved yet has its default mode. */
   async prepare(signal?: AbortSignal) {
     const out = new Map<string, McpExposed>()
     const servers = this.servers()
-    const lists = await Promise.all(servers.map((s) => (Object.values(s.tools).some((t) => t.mode !== 'never') ? this.liveTools(s, signal ?? AbortSignal.timeout(15_000)) : Promise.resolve(undefined))))
+    const lists = await Promise.all(servers.map((s) => this.liveTools(s, signal ?? AbortSignal.timeout(15_000))))
     servers.forEach((s, i) => {
       for (const t of lists[i] ?? []) {
         const m = modeOf(s.tools[t.name], t)

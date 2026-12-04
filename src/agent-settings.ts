@@ -102,7 +102,7 @@ export interface McpToolView {
   mode: McpMode
   /** The server changed it since its mode was set: back to Ask until saved again. */
   changed?: boolean
-  /** Not set yet: off until the owner picks. */
+  /** Not set yet: at its default (Always if read-only, else Ask) until the owner saves. */
   fresh?: boolean
   readOnly?: boolean
   hash: string
@@ -212,10 +212,19 @@ const CSS =
   '.handle-domain{color:var(--muted)}' +
   // On a phone the handle, its domain and Save share one row, as Display name's field and Save do.
   '@media(max-width:47.99rem){.field>input[name=handle]{flex:1 1 6rem;min-width:0}}' +
-  '.mcp-tools{list-style:none;padding:0;margin:.5rem 0}' +
-  '.mcp-tools li{display:flex;flex-wrap:wrap;gap:var(--s-2) var(--s-3);align-items:center;justify-content:space-between;padding:var(--s-3) 0;border-bottom:var(--hairline) solid var(--hair);text-indent:0;padding-left:0}' +
+  // One line per tool: its name and the start of its description, which opens to the whole of it; the mode at the right.
+  '.mcp-tools{list-style:none;padding:0;margin:0 0 var(--s-3)}' +
+  '.mcp-tools li{display:flex;gap:var(--s-3);align-items:center;padding:var(--s-2) 0;border-bottom:var(--hairline) solid var(--hair);text-indent:0;padding-left:0}' +
   '.mcp-tools li::before{content:none}.mcp-tools li:last-child{border-bottom:none}' +
-  '.mcp-tools .what{flex:1 1 16rem;min-width:0}.mcp-tools .what small{display:block;color:var(--muted);font-size:var(--t-sm);overflow-wrap:anywhere}' +
+  '.mcp-tools .what{flex:1;min-width:0}' +
+  '.mcp-tools .what>summary{display:flex;align-items:baseline;gap:var(--s-2);list-style:none;cursor:pointer;min-width:0}.mcp-tools .what>summary::-webkit-details-marker{display:none}' +
+  '.mcp-tools .what>summary .k-tag{align-self:center;flex:none}' +
+  '.mcp-tools .t{flex:none;max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--t-sm);color:var(--fg)}' +
+  '.mcp-tools .d{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--t-sm);color:var(--muted)}' +
+  '.mcp-tools .what[open]>summary .d{display:none}.mcp-tools .what>p{margin:var(--s-1) 0 0;font-size:var(--t-sm);color:var(--ink2);overflow-wrap:anywhere}' +
+  '.mcp-tools .what>summary:hover .t{text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:.2em}' +
+  '.mcp-tools .seg{height:var(--control-sm)}.mcp-tools .seg label{padding:0 var(--s-2);font-size:var(--t-xs)}' +
+  '@media(max-width:47.99rem){.mcp-tools li{flex-wrap:wrap;gap:var(--s-1) var(--s-3)}.mcp-tools .what{flex:1 1 100%}.mcp-tools .what>summary{flex-wrap:wrap;row-gap:0}.mcp-tools .t{max-width:100%}.mcp-tools .d{flex-basis:100%}}' +
   '.seg{display:inline-flex;flex:none;border:var(--hairline) solid var(--muted);border-radius:var(--r-pill);height:var(--control);box-sizing:border-box;overflow:hidden}' +
   '.seg label{display:flex;align-items:center;padding:0 var(--s-3);font-size:var(--t-sm);cursor:pointer;color:var(--muted)}' +
   '.seg label+label{border-left:var(--hairline) solid var(--muted)}.seg label:first-child{border-radius:var(--r-pill) 0 0 var(--r-pill)}.seg label:last-child{border-radius:0 var(--r-pill) var(--r-pill) 0}' +
@@ -239,7 +248,6 @@ const CSS =
   'details.mcp-srv>summary{list-style:none;cursor:pointer}details.mcp-srv>summary::-webkit-details-marker{display:none}' +
   'details.mcp-srv>summary:hover{background:var(--tint)}details.mcp-srv>summary .k-chev{transition:transform var(--fast) ease-out}details.mcp-srv[open]>summary .k-chev{transform:rotate(90deg)}' +
   '.mcp-body{padding:0 var(--s-2) var(--s-4) calc(2rem + var(--s-5))}.mcp-body .k-next{margin:var(--s-2) 0 var(--s-3)}' +
-  '.mcp-tools .t{font-size:var(--t-md)}.mcp-tools .k-tag{margin-left:var(--s-2)}' +
   'details.mcp-other{margin:0 0 var(--s-3);font-size:var(--t-sm)}details.mcp-other>summary{cursor:pointer;color:var(--muted);width:fit-content}details.mcp-other form{margin:var(--s-2) 0 0}' +
   '.mcp-foot{display:flex;flex-wrap:wrap;gap:var(--s-4);margin-top:var(--s-4)}.mcp-foot form{margin:0}' +
   '@media(max-width:47.99rem){.mcp-body{padding-left:var(--s-1)}}' +
@@ -628,17 +636,19 @@ export function agentSettingsPage(v: SettingsView): Page {
   // ---- MCP servers (Tools tab): each server is one row that opens to its tools; what needs you is open already.
   const mcp = v.mcp ?? { servers: [], local: [] }
   const modeWord = { ask: 'Ask', always: 'Always', never: 'Never' } as const
+  // One line per tool. Only Changed gets a tag: it's the one state that needs the owner. A tool not set yet shows its
+  // default (Always if the server marks it read-only, else Ask), which is what it does now.
   const toolRow = (t: McpToolView) =>
-    `<li><span class="what"><span class="t">${esc(t.title || t.name)}</span>` +
-    (t.readOnly ? tag('Read-only') : '') +
+    `<li><details class="what"><summary><span class="t">${esc(t.title || t.name)}</span>` +
     (t.changed ? tag('Changed', 'on') : '') +
-    (t.fresh ? tag('New', 'on') : '') +
-    (t.description ? `<small>${esc(t.description.length > 140 ? `${t.description.slice(0, 140)}…` : t.description)}</small>` : '') +
-    `</span>` +
+    (t.description ? `<span class="d">${esc(t.description)}</span>` : '') +
+    `</summary>` +
+    (t.description ? `<p>${esc(t.description)}</p>` : '') +
+    `</details>` +
     hidden(`hash:${t.name}`, t.hash) +
     `<span class="seg" role="radiogroup" aria-label="${esc(t.title || t.name)}">` +
     (['ask', 'always', 'never'] as const)
-      .map((m) => `<label><input type="radio" name="mode:${esc(t.name)}" value="${m}"${(t.fresh ? 'never' : t.mode) === m ? ' checked' : ''}>${modeWord[m]}</label>`)
+      .map((m) => `<label><input type="radio" name="mode:${esc(t.name)}" value="${m}"${t.mode === m ? ' checked' : ''}>${modeWord[m]}</label>`)
       .join('') +
     `</span></li>`
   const signInBox = (s: McpServerView, where: string) =>
@@ -665,14 +675,16 @@ export function agentSettingsPage(v: SettingsView): Page {
       s.status === 'offline' ? tag('Offline')
       : s.status === 'auth' ? tag('Needs sign-in', 'bad')
       : s.status === 'error' ? tag('Unreachable', 'bad')
-      : s.signedIn ? tag(s.signedIn === 'key' ? 'Key saved' : 'Signed in', 'on') : ''
+      : ''
     const where = s.url ? esc(new URL(s.url).host) : `${esc(s.server ?? '')} on ${esc(s.computer ?? '')}`
-    const needs = s.status === 'auth' || s.status === 'error' || s.tools.some((t) => t.fresh || t.changed)
+    const needs = s.status === 'auth' || s.status === 'error' || s.tools.some((t) => t.changed)
     const count = s.tools.length ? `${s.tools.length} tool${s.tools.length === 1 ? '' : 's'}` : ''
-    const always = s.tools.filter((t) => !t.fresh && t.mode === 'always').length
+    const always = s.tools.filter((t) => t.mode === 'always').length
+    const off = s.tools.filter((t) => t.mode === 'never').length
+    const signed = s.signedIn === 'key' ? 'key saved' : s.signedIn ? 'signed in' : ''
     return (
       `<li><details class="mcp-srv"${needs ? ' open' : ''}><summary class="k-row"><span class="k-av" aria-hidden="true">${esc((s.slug.match(/[a-z0-9]/i)?.[0] ?? '?').toUpperCase())}</span>` +
-      `<span class="k-main"><span class="k-title">${esc(s.slug)}</span><span class="k-sub">${where}${count ? ` · ${count}` : ''}${always ? ` · ${always} without asking` : ''}</span></span>` +
+      `<span class="k-main"><span class="k-title">${esc(s.slug)}</span><span class="k-sub">${where}${count ? ` · ${count}` : ''}${always ? ` · ${always} without asking` : ''}${off ? ` · ${off} off` : ''}${signed && s.status === 'ok' ? ` · ${signed}` : ''}</span></span>` +
       `${status}${CHEVRON}</summary><div class="mcp-body">` +
       (s.message && s.status !== 'ok' && s.status !== 'auth' ? `<p class="k-tip">${esc(s.message)}</p>` : '') +
       (s.status === 'auth' || (s.url && s.status === 'error') ? signInBox(s, where) : '') +

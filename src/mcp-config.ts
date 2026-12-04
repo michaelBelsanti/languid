@@ -6,7 +6,8 @@
 // the agent's DID and the servers, and a record whose signature is missing or wrong counts as no
 // record at all: no MCP tools. Nothing a space writer can do widens what the agent may call.
 //
-// Per tool: Ask (the default), Always or Never. A tool the owner hasn't seen yet is off. Each tool's
+// Per tool: Ask, Always or Never. A tool the owner hasn't set yet starts at Always if the server marks it
+// read-only, Ask otherwise; Never is only ever the owner's choice (Cameron, 2026-12-04). Each tool's
 // setting carries a hash of its name, description and input schema as the owner saw them; when the
 // server changes a tool, it goes back to Ask until the owner looks again (the settings page says
 // "changed"). Always never covers a call whose arguments are over 2,000 characters.
@@ -111,13 +112,18 @@ export interface ModeState {
   mode: McpMode
   /** The server changed the tool since the owner set its mode, so it's back to Ask. */
   changed?: boolean
-  /** The owner hasn't seen this tool yet: off until they set a mode. */
+  /** The owner hasn't set this tool yet: it has the default mode (defaultMode). */
   fresh?: boolean
 }
 
+type LiveTool = { name: string; description?: string; inputSchema?: unknown; annotations?: { readOnlyHint?: unknown } }
+
+/** A tool the owner hasn't set: Always when the server marks it read-only, Ask otherwise. */
+export const defaultMode = (live: LiveTool): McpMode => (live.annotations?.readOnlyHint === true ? 'always' : 'ask')
+
 /** What a tool may do now, given its saved setting and the tool as the server describes it today. */
-export function modeOf(setting: McpToolSetting | undefined, live: { name: string; description?: string; inputSchema?: unknown }): ModeState {
-  if (!setting || !MCP_MODES.includes(setting.mode)) return { mode: 'never', fresh: true }
+export function modeOf(setting: McpToolSetting | undefined, live: LiveTool): ModeState {
+  if (!setting || !MCP_MODES.includes(setting.mode)) return { mode: defaultMode(live), fresh: true }
   if (setting.hash !== toolHash(live)) return { mode: setting.mode === 'never' ? 'never' : 'ask', changed: true }
   return { mode: setting.mode }
 }

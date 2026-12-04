@@ -89,7 +89,7 @@ import { type PendingApproval } from './inbox-page.ts'
 import { AgentMcp, McpCredentials, McpHost, type McpCallInfo } from './mcp-host.ts'
 import { checkMcpUrl, guardedMcpFetch } from './mcp-net.ts'
 import { clientMetadataDocument } from './mcp-oauth.ts'
-import { isMcpName, MAX_SERVERS as MAX_MCP_SERVERS, MCP_MODES, modeOf, slugFor, toolHash, type McpMode, type McpServerSetting } from './mcp-config.ts'
+import { defaultMode, isMcpName, MAX_SERVERS as MAX_MCP_SERVERS, MCP_MODES, modeOf, slugFor, toolHash, type McpMode, type McpServerSetting } from './mcp-config.ts'
 import type { McpFetch, McpTool as RemoteTool } from './mcp-client.ts'
 import { LATEST_NEWS, NEWS_COOKIE, NEWS_PATH, newsPage, newsUnread } from './news-page.ts'
 import { recordUsage, runSource, withSource } from './usage.ts'
@@ -8246,8 +8246,9 @@ export function createService(opts: ServeOptions) {
   }
 
   /**
-   * Add a remote MCP server to an agent, every tool at Never: the Tools tab's form, and an agent's request its owner
-   * allowed (ai.languid.auth.requestScopes, kind "mcp-server"). `text` is the Tools tab's notice; `note` the agent's.
+   * Add a remote MCP server to an agent: the Tools tab's form, and an agent's request its owner allowed
+   * (ai.languid.auth.requestScopes, kind "mcp-server"). Its tools are on at once, at their defaults (mcp-config.ts
+   * defaultMode: Always if read-only, else Ask), from the agent's next step. `text` is the Tools tab's notice; `note` the agent's.
    */
   async function addMcpServer(h: Harness, owner: string, raw: string, name?: string): Promise<{ text: string; error?: boolean; slug?: string; note?: string }> {
     const m = h.mcp as AgentMcp
@@ -8263,10 +8264,16 @@ export function createService(opts: ServeOptions) {
     await m.save([...servers, { slug, url: href, tools: {} }])
     const p = await mcpHost().probe(owner, href, AbortSignal.timeout(15_000))
     log(`${h.entry.name}: added MCP server ${url.host} as ${slug} (${p.status})`)
-    const off = 'Every tool is off until your owner turns it on in Settings → Tools; they apply from the next message after that.'
-    if (p.status === 'ok') return { slug, text: `Added ${slug} with ${p.tools.length} tool${p.tools.length === 1 ? '' : 's'}. Choose what each may do, then save.`, note: `Added ${slug} (${p.tools.length} tool${p.tools.length === 1 ? '' : 's'}). ${off}` }
-    if (p.status === 'auth') return { slug, text: `Added ${slug}. Sign in to see its tools.`, note: `Added ${slug}. Your owner signs in to it in Settings → Tools before its tools show. ${off}` }
-    return { slug, text: `Added ${slug}, but the server didn't answer: ${p.message}`, error: true, note: `Added ${slug}, but it didn't answer: ${p.message}. ${off}` }
+    // The run that asked takes them up at its next step (agentTools reads what prepare found).
+    await m.prepare(AbortSignal.timeout(15_000)).catch(() => {})
+    const tools = p.status === 'ok' ? p.tools : []
+    const always = tools.filter((t) => defaultMode(t) === 'always').length
+    const plural = (n: number) => `${n} tool${n === 1 ? '' : 's'}`
+    const modes = always === tools.length ? 'all run without asking (read-only)' : always ? `${always} read-only run without asking, the rest ask your owner first` : 'each asks your owner first'
+    const settings = `${serviceOrigin()}${agentBase(h.entry.name)}/settings?tab=tools#mcp`
+    if (p.status === 'ok') return { slug, text: `Added ${slug} with ${plural(tools.length)}. They're on: read-only ones run without asking, the rest ask first.`, note: `Added ${slug}. Its ${plural(tools.length)} are yours from your next step: ${modes}. Your owner can change that in Settings → Tools.` }
+    if (p.status === 'auth') return { slug, text: `Added ${slug}. Sign in to turn on its tools.`, note: `Added ${slug}, but it needs your owner to sign in before its tools show. Give them this link to sign in: ${settings}. Its tools are yours from the turn after they do.` }
+    return { slug, text: `Added ${slug}, but the server didn't answer: ${p.message}`, error: true, note: `Added ${slug}, but it didn't answer: ${p.message}. Its tools show once it does.` }
   }
 
   /** One of the Tools tab's forms. Returns the notice to show, or a URL to send the browser to (a sign-in). */

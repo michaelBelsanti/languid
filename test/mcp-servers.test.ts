@@ -35,9 +35,11 @@ test('the record counts only when the host signed it, for this owner and agent',
   assert.equal(mcpSignature(SECRET, OWNER, AGENT, [{ tools: {}, slug: 's' } as any]), mcpSignature(SECRET, OWNER, AGENT, [{ slug: 's', tools: {} }]))
 })
 
-test('modes: new tools are off, a changed tool goes back to Ask, Always never covers long arguments', () => {
+test('modes: new tools start at Ask (Always if read-only), a changed tool goes back to Ask, Always never covers long arguments', () => {
   const t = tool('create_issue')
-  assert.deepEqual(modeOf(undefined, t), { mode: 'never', fresh: true })
+  assert.deepEqual(modeOf(undefined, t), { mode: 'ask', fresh: true })
+  assert.deepEqual(modeOf(undefined, { ...t, annotations: { readOnlyHint: true } }), { mode: 'always', fresh: true })
+  assert.deepEqual(modeOf(undefined, { ...t, annotations: { readOnlyHint: 'yes' } }), { mode: 'ask', fresh: true }, 'only a real true counts')
   assert.deepEqual(modeOf({ mode: 'always', hash: toolHash(t) }, t), { mode: 'always' })
   assert.deepEqual(modeOf({ mode: 'always', hash: toolHash(t) }, { ...t, description: 'now also emails your boss' }), { mode: 'ask', changed: true })
   assert.deepEqual(modeOf({ mode: 'always', hash: toolHash(t) }, { ...t, inputSchema: { type: 'object', properties: { to: { type: 'string' } } } }), { mode: 'ask', changed: true })
@@ -91,10 +93,24 @@ function agent(t: { after: (f: () => void) => void }, o: { remote?: McpTool[]; l
   return { m, remoteCalls, setRecord: (r: unknown) => (record = r), getRecord: () => record }
 }
 
-test('only tools the owner turned on are offered, under their modes, with call_intention left to the harness', async (t) => {
+test('a server just added (no tools saved) is on: read-only tools at Always, the rest at Ask', async (t) => {
+  const tools = [tool('discover_papers', { annotations: { readOnlyHint: true } }), tool('save_note')]
+  const { m } = agent(t, { remote: tools })
+  await m.save([{ slug: 'alphaxiv', url: 'https://api.alphaxiv.org/mcp/v1', tools: {} }])
+  await m.prepare()
+  assert.deepEqual(m.specs().map((s) => s.name), ['alphaxiv__discover_papers', 'alphaxiv__save_note'])
+  assert.equal(m.decide('alphaxiv__discover_papers', '{}')?.effect, 'allow')
+  assert.equal(m.decide('alphaxiv__save_note', '{}')?.effect, 'ask')
+  // A tool the server adds later starts the same way; one the owner set to Never stays off.
+  await m.save([{ slug: 'alphaxiv', url: 'https://api.alphaxiv.org/mcp/v1', tools: { save_note: { mode: 'never', hash: toolHash(tools[1]) } } }])
+  await m.prepare()
+  assert.deepEqual(m.specs().map((s) => s.name), ['alphaxiv__discover_papers'])
+})
+
+test('tools are offered under their modes, Never ones not at all, with call_intention left to the harness', async (t) => {
   const tools = [tool('list_issues', { annotations: { readOnlyHint: true } }), tool('create_issue'), tool('delete_issue')]
   const { m, remoteCalls } = agent(t, { remote: tools })
-  await m.save([{ slug: 'linear', url: 'https://mcp.linear.app/mcp', tools: { list_issues: { mode: 'always', hash: toolHash(tools[0]) }, create_issue: { mode: 'ask', hash: toolHash(tools[1]) } } }])
+  await m.save([{ slug: 'linear', url: 'https://mcp.linear.app/mcp', tools: { list_issues: { mode: 'always', hash: toolHash(tools[0]) }, create_issue: { mode: 'ask', hash: toolHash(tools[1]) }, delete_issue: { mode: 'never', hash: toolHash(tools[2]) } } }])
   await m.prepare()
   assert.deepEqual(m.specs().map((s) => s.name), ['linear__list_issues', 'linear__create_issue'])
   assert.match(m.specs()[1].description, /written by the server, not by Languid or your owner/)

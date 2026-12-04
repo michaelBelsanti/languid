@@ -37,14 +37,14 @@ test('an MCP server needs no sign-in, and reads as its own question', async () =
   assert.equal(askKind([mcp, { kind: 'oauth-scope', scope: 'repo:a.b.c' }]), 'oauth')
   assert.equal(describeRequest(mcp), 'Add the MCP server alphaXiv at https://api.alphaxiv.org/mcp/v1')
   assert.equal(describeRequest({ kind: 'mcp-server', url: 'https://example.com/mcp' }), 'Add the MCP server https://example.com/mcp')
-  assert.deepEqual(scopeQuestion('finch', 'mcp-server'), { q: 'finch would like to add an MCP server', sub: 'Allow, then choose what its tools may do in Settings' })
+  assert.deepEqual(scopeQuestion('finch', 'mcp-server'), { q: 'finch would like to add an MCP server', sub: 'Allow to turn on its tools' })
   const args = JSON.stringify({ requests: [mcp], reason: 'To read papers' })
   assert.deepEqual(scopeChangeView(args), { lines: ['Add the MCP server alphaXiv at https://api.alphaxiv.org/mcp/v1'], scopes: ['https://api.alphaxiv.org/mcp/v1'], reason: 'To read papers', ask: 'mcp-server' })
   // The chat and Inbox card, and pi's prompt.
   const html = scopeQuestionHtml('finch', args)!
   assert.match(html, /finch would like to add an MCP server/)
   assert.match(html, /<code>https:\/\/api\.alphaxiv\.org\/mcp\/v1<\/code>/)
-  assert.match(approvalPrompt({ agent: 'finch', tool: 'ai.languid.auth.requestScopes', args }), /^finch would like to add an MCP server\nAllow, then choose what its tools may do in Settings\n“To read papers”/)
+  assert.match(approvalPrompt({ agent: 'finch', tool: 'ai.languid.auth.requestScopes', args }), /^finch would like to add an MCP server\nAllow to turn on its tools\n“To read papers”/)
 })
 
 test('the owner is asked first, and only their yes adds the server', async () => {
@@ -65,7 +65,7 @@ test('the owner is asked first, and only their yes adds the server', async () =>
       allow: async () => assert.fail('no sign-in for an MCP server'),
       addMcp: async (agent: string, url: string, name?: string) => {
         added.push({ agent, url, ...(name ? { name } : {}) })
-        return { slug: 'alphaxiv', note: 'Added alphaxiv (3 tools). Every tool is off until your owner turns it on in Settings → Tools; they apply from the next message after that.' }
+        return { slug: 'alphaxiv', note: 'Added alphaxiv. Its 3 tools are yours from your next step: all run without asking (read-only). Your owner can change that in Settings → Tools.' }
       },
     },
   } as never
@@ -77,7 +77,7 @@ test('the owner is asked first, and only their yes adds the server', async () =>
   const out = (await request.run(args, { store } as never)) as { note: string; mcpServers: unknown }
   assert.deepEqual(added, [{ agent: 'finch', url: 'https://api.alphaxiv.org/mcp/v1', name: 'alphaXiv' }])
   assert.deepEqual(out.mcpServers, [{ url: 'https://api.alphaxiv.org/mcp/v1', slug: 'alphaxiv' }])
-  assert.match(out.note, /Every tool is off/)
+  assert.match(out.note, /yours from your next step/)
   // A server the agent has already is turned away before anyone is asked.
   await assert.rejects(async () => request.approval!({ requests: [{ kind: 'mcp-server', url: 'https://example.com/mcp' }], reason: 'x' }, store), /already/)
 })

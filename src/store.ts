@@ -91,7 +91,7 @@ export interface ScopeHost {
   check(input: unknown): Promise<import('./scope-change.ts').ScopeChange>
   /** The owner said yes: declare the scopes and keep them for the account's next sign-in. Returns where the owner signs in again. */
   allow(agent: string, change: import('./scope-change.ts').ScopeChange, o?: { thread?: string }): Promise<{ link: string; readyAt?: string; held?: boolean }>
-  /** The owner said yes to an MCP server: add it as Settings → Tools does, its tools at Never. Returns what the agent is told. */
+  /** The owner said yes to an MCP server: add it as Settings → Tools does, its tools on at their defaults. Returns what the agent is told. */
   addMcp?(agent: string, url: string, name?: string): Promise<{ slug: string; note: string }>
 }
 

@@ -12,7 +12,7 @@ export type ScopeRequest =
   | { kind: 'oauth-scope'; scope: string }
   /** Join a Space as a member (src/space-access.ts): any agent, not only one on its owner's account. */
   | { kind: 'space'; space: string; access: 'read' | 'write'; invite?: string }
-  /** Add a remote MCP server to the agent's tools (server.ts addMcpServer): any agent. Its tools start at Never. */
+  /** Add a remote MCP server to the agent's tools (server.ts addMcpServer): any agent. Its tools start on: Always if read-only, else Ask. */
   | { kind: 'mcp-server'; url: string; name?: string }
 
 /** Whether every request joins a Space: such a change needs no new sign-in for the agent's account. */
@@ -126,7 +126,7 @@ export function requestsOf(a: { requests?: unknown; scopes?: unknown } | undefin
 /** The question's first two lines: who would like what, and what Allow leads to. */
 export function scopeQuestion(who: string, kind: AskKind): { q: string; sub: string } {
   if (kind === 'space') return { q: `${who} would like to join a Space`, sub: 'Allow, and the Space’s owner approves' }
-  if (kind === 'mcp-server') return { q: `${who} would like to add an MCP server`, sub: 'Allow, then choose what its tools may do in Settings' }
+  if (kind === 'mcp-server') return { q: `${who} would like to add an MCP server`, sub: 'Allow to turn on its tools' }
   if (kind === 'mixed') return { q: `${who} would like more access`, sub: 'Allow to grant it' }
   return { q: `${who} would like more access`, sub: 'Allow, then sign in again to grant it' }
 }
