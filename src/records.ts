@@ -593,6 +593,8 @@ export interface Message {
   via?: Via
   /** User turns from Discord or Telegram: where the turn was written, in words ("Discord thread #Hi in #general, Languid server"). */
   place?: string
+  /** User turns a chat app's bot passed on from someone other than the owner, who has no account here: who, in words ("Wolf (@wolf) on Discord"). The turn is not the owner's, though `author` is (their bot relayed it). */
+  guest?: string
   /**
    * User turns: the client's own key for this message, so sending it again (a retry, a redelivered
    * event) returns this record instead of starting another turn. Unique per author within an agent.

@@ -48,7 +48,7 @@ export interface BotHost {
   load(): State
   update(change: (s: State) => void): void
   /** Resolve/create the thread, call beforeRun with it, then start or join its run. */
-  send(bot: DiscordBotEntry, input: { thread?: string; title: string; text: string; clientMessageId: string; place?: string; images?: { data: string; mimeType: string }[] }, beforeRun?: (thread: string) => void): Promise<{ run: string; thread: string; accepted: string; since: number }>
+  send(bot: DiscordBotEntry, input: { thread?: string; title: string; text: string; clientMessageId: string; place?: string; guest?: string; images?: { data: string; mimeType: string }[] }, beforeRun?: (thread: string) => void): Promise<{ run: string; thread: string; accepted: string; since: number }>
   /** A run's state, by id. */
   run(id: string): { status: 'running' | 'done' | 'error'; error?: string; events: any[]; stopped?: boolean } | undefined
   /** Answer a call waiting in a run; false if it isn't waiting. */
@@ -625,7 +625,7 @@ export class DiscordBots {
         : parent
           ? `Discord thread #${parent.name}, opened for this message in ${where}${inServer}`
           : `Discord ${inThread ? 'thread' : 'channel'} ${where}${inServer}`
-      sent = await this.host.send(e, { thread: route, title, text: prompt, clientMessageId: `discord:${m.id}`, place, ...(images.length ? { images } : {}) }, (thread) => {
+      sent = await this.host.send(e, { thread: route, title, text: prompt, clientMessageId: `discord:${m.id}`, place, ...(sender ? { guest: guestName(sender, m.author?.username, 'Discord') } : {}), ...(images.length ? { images } : {}) }, (thread) => {
         // Tool selection and default reply delivery need this route before the run starts.
         this.host.update((s) => {
           const b = s.discordBots?.[appId]
@@ -740,7 +740,8 @@ export class DiscordBots {
             // Never in a server, where others can read it: in the owner's DMs, unless approvals on Discord are off.
             if (e.approvals !== false) {
               const dm = await this.resolve(e, 'dm').catch(() => undefined)
-              if (dm) await this.ask(e, runId, dm.id, ev, dm.id === channel ? undefined : o.title)
+              // One question Discord refuses still waits in the Inbox; following goes on.
+              if (dm) await this.ask(e, runId, dm.id, ev, dm.id === channel ? undefined : o.title).catch((err) => this.note(appId, `couldn't post an approval question in the owner's DMs; it waits in the Inbox: ${err?.message ?? err}`, true))
             }
           }
           else if (ev.type === 'decision') await this.decided(e, runId, ev.id, ev.approved, ev.reason)
@@ -897,6 +898,12 @@ export function summaryLine(text: string): string {
   const first = text.replace(/```[\s\S]*?```/g, ' ').split('\n').map((l) => l.replace(/^[#>*\-\s]+/, '').trim()).find(Boolean) ?? ''
   const sentence = /^(.{20,}?[.!?])(\s|$)/.exec(first)?.[1] ?? first
   return sentence.length > 160 ? `${sentence.slice(0, 159)}…` : sentence
+}
+
+/** Who a guest (someone other than the owner, answered under an "anyone" switch) is, for their turn's envelope: "Wolf (@wolf) on Discord". */
+export function guestName(name: string, username: string | undefined, app: string): string {
+  const handle = username && username !== name && `@${username}` !== name ? ` (@${username})` : ''
+  return `${name}${handle} on ${app}`.slice(0, 200)
 }
 
 /** A refusal to show the owner as is. */

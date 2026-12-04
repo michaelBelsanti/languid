@@ -13,7 +13,7 @@ import type { MessageAttachment } from '../store.ts'
 import { callDetail, callIntention } from '../web.ts'
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from '../images.ts'
 import { isTransientModelError } from '../harness.ts'
-import { alwaysLabel, UserError } from '../discord/bots.ts'
+import { alwaysLabel, guestName, UserError } from '../discord/bots.ts'
 import { splitMessage } from '../discord/gateway.ts'
 
 /** The key of Languid's own bot in webhook paths and link codes. */
@@ -58,7 +58,7 @@ export interface TelegramHost {
   load(): State
   update(change: (s: State) => void): void
   /** Resolve/create the thread, call beforeRun with it, then start or join its run. */
-  send(e: TelegramEntry, input: { thread?: string; title: string; text: string; clientMessageId: string; place?: string; images?: { data: string; mimeType: string }[] }, beforeRun?: (thread: string) => void): Promise<{ run: string; thread: string; accepted: string; since: number }>
+  send(e: TelegramEntry, input: { thread?: string; title: string; text: string; clientMessageId: string; place?: string; guest?: string; images?: { data: string; mimeType: string }[] }, beforeRun?: (thread: string) => void): Promise<{ run: string; thread: string; accepted: string; since: number }>
   run(id: string): { status: 'running' | 'done' | 'error'; error?: string; events: any[]; stopped?: boolean } | undefined
   /** Answer a waiting call; `always` also saves the rule its approval offers. False if it isn't waiting. */
   answer(run: string, callId: string, approved: boolean, always?: boolean): Promise<boolean>
@@ -694,7 +694,7 @@ export class TelegramBots {
     let sent
     try {
       const place = priv ? `Telegram DM with your owner${topic ? `, topic ${topic}` : ''}` : `Telegram group ${placeName}`
-      sent = await this.host.send(e, { thread: e.routes?.[key], title, text: body, clientMessageId: `telegram:${e.botId}:${chat.id}:${m.message_id}`, place, ...(images.length ? { images } : {}) }, (thread) => {
+      sent = await this.host.send(e, { thread: e.routes?.[key], title, text: body, clientMessageId: `telegram:${e.botId}:${chat.id}:${m.message_id}`, place, ...(sender ? { guest: guestName(sender, from.username, 'Telegram') } : {}), ...(images.length ? { images } : {}) }, (thread) => {
         // Tool selection and default reply delivery need this route before the run starts.
         this.host.update((s) => {
           const b = s.telegramBots?.[e.key]
@@ -872,7 +872,8 @@ export class TelegramBots {
             this.note(key, `${this.agentLabel(e)} chose not to answer.`)
           } else if (ev.type === 'approval') {
             // Never in a group, where anyone can read it: in the linked account's DM, unless approvals on Telegram are off.
-            if (e.approvals !== false && e.user) await this.ask(e, runId, place, ev)
+            // One question Telegram refuses (too long, rate limited) still waits in the Inbox; following goes on.
+            if (e.approvals !== false && e.user) await this.ask(e, runId, place, ev).catch((err) => this.note(key, `Couldn't post an approval question on Telegram; it waits in your Inbox: ${err?.message ?? err}`, true))
           }
           else if (ev.type === 'decision') await this.decided(e, runId, ev.id, ev.approved, ev.reason)
         }

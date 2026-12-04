@@ -52,6 +52,11 @@
             "maxLength": 300,
             "description": "User turns from a chat app: where the turn was written, in words, such as a Discord thread and its channel, or a Telegram group. Replies without a destination go back there."
           },
+          "guest": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "User turns a chat app's bot passed on from someone other than the owner, who has no account here: who wrote it, in words, such as \"Wolf (@wolf) on Discord\". The turn is not the owner's, though author is: the owner's bot relayed it."
+          },
           "clientMessageId": {
             "type": "string",
             "description": "User turns: the app's own key for this message, so sending it twice doesn't start two turns."

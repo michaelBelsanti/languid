@@ -15,7 +15,7 @@ test('markdownToHtml turns common marks into Telegram HTML and escapes the rest'
   for (const p of splitText('word '.repeat(2000))) assert.ok(p.length <= 3800)
 })
 
-function setup(o: { run?: string; events?: unknown[] } = {}) {
+function setup(o: { run?: string; events?: unknown[]; refuse?: (method: string, body: { text?: string } | undefined) => boolean } = {}) {
   let stopped = false
   let state = { agents: { a1: { owner: 'did:plc:owner' } } } as unknown as State
   const calls: { method: string; body: any }[] = []
@@ -24,6 +24,7 @@ function setup(o: { run?: string; events?: unknown[] } = {}) {
     const method = String(url).split('/').pop()!
     const body = init?.body && typeof init.body === 'string' ? JSON.parse(init.body) : init?.body
     calls.push({ method, body })
+    if (o.refuse?.(method, body)) return new Response(JSON.stringify({ ok: false, error_code: 400, description: 'Bad Request: message is too long' }), { status: 400 })
     const result =
       method === 'getMe' ? (String(url).includes('bot111:') ? { id: 111, username: 'LanguidBot', first_name: 'Languid' } : { id: 222, username: 'my_agent_bot', first_name: 'My agent' })
       : method === 'sendMessage' ? { message_id: calls.length }
@@ -137,6 +138,8 @@ test('an own bot answers anyone in a group only when its owner allows it, and on
   await wait()
   assert.equal(sent.length, 1)
   assert.equal(sent[0].input.text, 'Wolf (@wolf): hi')
+  // A guest's turn is marked as theirs, so it never reaches the agent as its owner's.
+  assert.equal(sent[0].input.guest, 'Wolf (@wolf) on Telegram')
   // Not in a DM, and not commands.
   bots.hook('222', secret, msg(7, 'hi'))
   bots.hook('222', secret, msg(7, `/new@${username}`, -100, 'supergroup', 12))
@@ -351,4 +354,22 @@ test('each chat keeps its own thread: a group thread messaging the DM doesn’t 
   state().telegramBots!['222'].routes!['42'] = 'thread1'
   await bots.startAll()
   assert.deepEqual(state().telegramBots!['222'].routes, { '-100': 'thread1' })
+})
+
+test('an approval question Telegram refuses doesn\'t stop the next one being asked', async () => {
+  const ask = (id: string, command: string) => ({ type: 'approval', id, tool: 'bash', arguments: JSON.stringify({ command }), machine: 'clipper' })
+  const { bots, calls, state, finish } = setup({ run: 'r1', events: [ask('c1', 'refuse me'), ask('c2', 'ls')], refuse: (method, body) => method === 'sendMessage' && /refuse me/.test(body?.text ?? '') })
+  await bots.startAll()
+  await bots.add('did:plc:owner', '222222222:' + 'b'.repeat(35), 'a1')
+  const secret = state().telegramBots!['222'].secret!
+  const code = new URL(bots.linkUrl('did:plc:owner', 'a1', '222')).searchParams.get('start')!
+  bots.hook('222', secret, JSON.stringify({ message: { message_id: 1, from: { id: 42 }, chat: { id: 42, type: 'private' }, text: `/start ${code}` } }))
+  await wait()
+  bots.hook('222', secret, JSON.stringify({ message: { message_id: 2, from: { id: 42 }, chat: { id: 42, type: 'private' }, text: 'run two things' } }))
+  await wait()
+  const asked = calls.filter((c) => c.method === 'sendMessage' && /Approval needed/.test(c.body?.text ?? ''))
+  assert.equal(asked.length, 2)
+  assert.match(asked[1].body.text, /ls/)
+  finish()
+  await new Promise((r) => setTimeout(r, 800))
 })

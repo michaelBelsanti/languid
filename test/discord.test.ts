@@ -307,7 +307,7 @@ test('a server conversation is answered in the server, approvals go to the owner
   })
   const bot: DiscordBotEntry = { appId: 'app1', token: 't'.repeat(60), owner: 'did:plc:owner', agent: 'scout', name: 'scout', botUserId: 'bot1', discordOwner: 'u1', addedAt: new Date().toISOString(), routes: { dm1: 'thdm' } }
   const state: State = { pds: '', agents: {}, runners: {}, discordBots: { app1: bot } }
-  const sends: { text: string }[] = []
+  const sends: { text: string; guest?: string }[] = []
   const runs = new Map<string, { status: 'running' | 'done'; events: unknown[] }>()
   const bots = new DiscordBots({
     load: () => structuredClone(state),
@@ -355,6 +355,9 @@ test('a server conversation is answered in the server, approvals go to the owner
   await other('32', '<@bot1> hello')
   assert.equal(sends.length, 2)
   assert.equal(sends[1].text, 'Wolf (@wolf): hello')
+  // A guest's turn is marked as theirs, so it never reaches the agent as its owner's.
+  assert.equal(sends[1].guest, 'Wolf (@wolf) on Discord')
+  assert.equal(sends[0].guest, undefined)
   // Never in DMs.
   await onMessage({ id: '33', type: 0, channel_id: 'dm2', author: { id: 'u2', username: 'wolf' }, content: 'hi' })
   assert.equal(sends.length, 2)

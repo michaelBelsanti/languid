@@ -1963,7 +1963,7 @@ export function createService(opts: ServeOptions) {
 
   async function startRunNow(
     caller: Caller,
-    input: { agent: unknown; prompt: unknown; thread?: unknown; continue?: unknown; computer?: unknown; cwd?: unknown; via?: unknown; place?: string; clientMessageId?: unknown; images?: { data: string; mimeType: string }[]; model?: { provider: string; id: string; reasoning?: string }; from?: Sender; stream?: () => void; queue?: boolean; task?: string },
+    input: { agent: unknown; prompt: unknown; thread?: unknown; continue?: unknown; computer?: unknown; cwd?: unknown; via?: unknown; place?: string; guest?: string; clientMessageId?: unknown; images?: { data: string; mimeType: string }[]; model?: { provider: string; id: string; reasoning?: string }; from?: Sender; stream?: () => void; queue?: boolean; task?: string },
     approval: ApprovalMode,
   ): Promise<{ run: string; thread: string; accepted: 'started' | 'queued' | 'duplicate'; since: number; message: string; queued?: string }> {
     const { agent, prompt, thread, continue: latest, computer, cwd, via, clientMessageId, images = [], model: picked } = input
@@ -1978,7 +1978,7 @@ export function createService(opts: ServeOptions) {
     const text = prompt.trim()
     await refreshRunners(h)
     // A message from an agent (a task's job, a task's result, another agent's message) names its own author; the caller is the owner who pays.
-    const runSession = { ...sessionOf(h, { computer, cwd }), from: input.from ?? { ...senderOf(caller, via), ...(input.place ? { place: input.place } : {}) } }
+    const runSession = { ...sessionOf(h, { computer, cwd }), from: input.from ?? { ...senderOf(caller, via), ...(input.place ? { place: input.place } : {}), ...(input.guest ? { guest: input.guest } : {}) } }
     let th: string | undefined = latest ? h.latestThread()?.rkey : thread === undefined ? undefined : requireThread(h, thread)
 
     // The same message again (a retry, a redelivered event): point at it rather than record it twice.
@@ -8030,7 +8030,7 @@ export function createService(opts: ServeOptions) {
       let thread = input.thread && h.threads.some((t) => t.rkey === input.thread) ? input.thread : undefined
       thread ??= await withLock(bot.agent, async () => (await h.newThread(input.title)).rkey)
       beforeRun?.(thread)
-      const started = await startRun(caller, { agent: bot.agent, prompt: input.text, thread, via: 'discord', ...(input.place ? { place: input.place } : {}), clientMessageId: input.clientMessageId, images: input.images }, 'ask')
+      const started = await startRun(caller, { agent: bot.agent, prompt: input.text, thread, via: 'discord', ...(input.place ? { place: input.place } : {}), ...(input.guest ? { guest: input.guest } : {}), clientMessageId: input.clientMessageId, images: input.images }, 'ask')
       log(`discord: ${bot.name} -> ${bot.agent} (run ${started.run || 'none'}, ${started.accepted})`)
       return started
     },
@@ -8073,7 +8073,7 @@ export function createService(opts: ServeOptions) {
       let thread = input.thread && h.threads.some((t) => t.rkey === input.thread) ? input.thread : undefined
       thread ??= await withLock(e.agent, async () => (await h.newThread(input.title)).rkey)
       beforeRun?.(thread)
-      const started = await startRun(caller, { agent: e.agent, prompt: input.text, thread, via: 'telegram', ...(input.place ? { place: input.place } : {}), clientMessageId: input.clientMessageId, images: input.images }, 'ask')
+      const started = await startRun(caller, { agent: e.agent, prompt: input.text, thread, via: 'telegram', ...(input.place ? { place: input.place } : {}), ...(input.guest ? { guest: input.guest } : {}), clientMessageId: input.clientMessageId, images: input.images }, 'ask')
       log(`telegram: ${e.username} -> ${e.agent} (run ${started.run || 'none'}, ${started.accepted})`)
       return started
     },
