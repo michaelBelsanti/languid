@@ -13,8 +13,13 @@ import type { MessageAttachment } from '../store.ts'
 import { callDetail, callIntention } from '../web.ts'
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from '../images.ts'
 import { isTransientModelError } from '../harness.ts'
-import { alwaysLabel, guestName, UserError } from '../discord/bots.ts'
+import { UserError } from '../discord/bots.ts'
 import { splitMessage } from '../discord/gateway.ts'
+import { Inbound, type InboundHost } from '../inbound/index.ts'
+import { parseButton } from '../inbound/buttons.ts'
+import { GuestLimits, Lru } from '../inbound/guard.ts'
+import { sendText } from '../inbound/outbox.ts'
+import type { InboundMessage, Outlet, Place as InboundPlace, Question } from '../inbound/types.ts'
 
 /** The key of Languid's own bot in webhook paths and link codes. */
 export const SHARED = 'languid'
@@ -62,6 +67,10 @@ export interface TelegramHost {
   run(id: string): { status: 'running' | 'done' | 'error'; error?: string; events: any[]; stopped?: boolean } | undefined
   /** Answer a waiting call; `always` also saves the rule its approval offers. False if it isn't waiting. */
   answer(run: string, callId: string, approved: boolean, always?: boolean): Promise<boolean>
+  /** The waiting call an approval button's token names (src/inbound/buttons.ts), after a deploy too. */
+  waiting?: InboundHost<TelegramEntry>['waiting']
+  /** Guest limits shared with the other apps. */
+  guestLimits?: GuestLimits
   /** Stop a running run, as the web chat's Stop does. False if it isn't running. */
   stop?(run: string): Promise<boolean>
   /** The owner's agents, with the names people see. */
@@ -120,9 +129,12 @@ const parsePlace = (key: string): Place => {
 
 export class TelegramError extends Error {
   readonly status: number
-  constructor(status: number, message: string) {
+  /** Seconds Telegram asked to wait, on a 429. */
+  readonly retryAfter?: number
+  constructor(status: number, message: string, retryAfter?: number) {
     super(message)
     this.status = status
+    if (retryAfter) this.retryAfter = retryAfter
   }
 }
 
@@ -136,14 +148,12 @@ export class TelegramBots {
   private readonly f: typeof fetch
   /** Languid's own bot, once getMe has answered. */
   private shared?: { id: number; username: string; name: string }
-  /** Runs being followed, so a message that joins a run doesn't get a second follower. */
-  private following = new Set<string>()
+  /** The shared inbound path: access, limits, routing, runs, following and approval buttons. */
+  private readonly inbound: Inbound<TelegramEntry>
   /** The run each chat is waiting on, by `<entry key>|<place key>`, for /stop. */
-  private current = new Map<string, string>()
+  private current = new Lru<string, string>(2000, 24 * 3600_000)
   /** `<entry key>|<thread>` -> the place its latest message came from: where a reply without `to` goes when several places share the thread. */
-  private lastIn = new Map<string, string>()
-  /** Approval buttons, by the short id in their callback data. */
-  private buttons = new Map<string, { key: string; run: string; callId: string; place: Place; message?: number; html: string }>()
+  private lastIn = new Lru<string, string>(5000)
   /** What each bot did lately, newest first, since the service started. */
   private activity = new Map<string, Activity[]>()
   /** The last webhook error, by bot ('languid' or an own bot's key). */
@@ -152,6 +162,10 @@ export class TelegramBots {
   constructor(host: TelegramHost) {
     this.host = host
     this.f = host.fetch ?? fetch
+    this.inbound = new Inbound<TelegramEntry>(
+      { send: (e, input, beforeRun) => host.send(e, input, beforeRun), run: (id) => host.run(id), answer: (r, c, a, al) => host.answer(r, c, a, al), ...(host.waiting ? { waiting: host.waiting } : {}), log: (l) => host.log(l) },
+      host.guestLimits ? { limits: host.guestLimits } : {},
+    )
   }
 
   private note(key: string, text: string, error = false) {
@@ -198,7 +212,7 @@ export class TelegramBots {
         await new Promise((r) => setTimeout(r, retry * 1000))
         continue
       }
-      throw new TelegramError(res.status, String(j?.description ?? `HTTP ${res.status}`))
+      throw new TelegramError(res.status, String(j?.description ?? `HTTP ${res.status}`), retry > 0 ? retry : undefined)
     }
   }
 
@@ -493,7 +507,7 @@ export class TelegramBots {
         const last = this.lastIn.get(`${e.key}|${thread}`)
         const place = last && places.includes(last) ? last : places[0]
         if (!place) continue
-        await this.post(e, parsePlace(place), text, undefined, undefined, attachments)
+        await this.post(e, parsePlace(place), text, undefined, attachments)
         this.note(e.key, `${this.agentLabel(e)} sent a message in ${e.chats?.[place] ?? 'a chat'}.`)
         return sentOnTelegram(e.chats?.[place], parsePlace(place).chat > 0)
       }
@@ -504,10 +518,11 @@ export class TelegramBots {
     for (const e of mine) {
       let key = !want || /^dm$/i.test(want) ? String(e.user) : want
       if (key !== String(e.user) && !e.routes?.[key] && !e.chats?.[key]) continue
-      // A conversation in a group is answered there, not in the owner's DMs.
+      // A conversation in a group is answered there, not in the owner's DMs, when the owner started
+      // it; a turn a guest started keeps "dm" private, so nothing meant for the owner lands in the group.
       const own = Object.entries(e.routes ?? {}).find(([p, t]) => t === thread && parsePlace(p).chat < 0)?.[0]
-      if (own && key === String(e.user)) key = own
-      await this.post(e, parsePlace(key), text, undefined, undefined, attachments)
+      if (own && key === String(e.user) && this.inbound.ownerStarted(agent, thread)) key = own
+      await this.post(e, parsePlace(key), text, undefined, attachments)
       if (!e.routes?.[key] && !Object.values(e.routes ?? {}).includes(thread)) {
         this.host.update((s) => {
           const x = s.telegramBots?.[e.key]
@@ -620,7 +635,7 @@ export class TelegramBots {
       })
     }
 
-    // In a group, an own bot set to answer anyone takes others' messages too, as its linked account's.
+    // In a group, an own bot set to answer anyone takes others' messages too, as guests.
     const own = this.entryFor(bot, from.id)
     const open = !own && !priv && bot !== SHARED ? this.entry(bot) : undefined
     const e = own ?? (open?.user && open.groupsAnyone ? open : undefined)
@@ -628,18 +643,20 @@ export class TelegramBots {
       if (priv) await this.say(bot, chat.id, this.hello(bot))
       return
     }
-    // Someone other than the linked account: their name goes with the message, and only /help works.
-    const sender = own ? undefined : [from.first_name, from.last_name].filter(Boolean).join(' ') || (from.username ? `@${from.username}` : `Telegram user ${from.id}`)
+    // Someone other than the linked account: a guest, and only /help works.
+    const guest = !own
+    const senderName = [from.first_name, from.last_name].filter(Boolean).join(' ') || (from.username ? `@${from.username}` : `Telegram user ${from.id}`)
     // With threads as topics off, a DM is one thread whichever topic it's written in.
     const topics = !priv || e.topics !== false
     const place: Place = { chat: chat.id, ...(topics && m.is_topic_message && m.message_thread_id ? { topic: m.message_thread_id } : {}) }
     const key = placeKey(place)
 
-    // In a group, answer only what's addressed to the bot: a mention, a reply to it, or its command.
+    // In a group, only what's addressed to the bot: a mention, a reply to it, or one of its commands.
+    let addressed: InboundMessage['addressed'] = 'mention'
     if (!priv) {
       const mention = new RegExp(`@${info.username}\\b`, 'i')
-      const addressed = mention.test(text) || m.reply_to_message?.from?.id === info.id || !!command
-      if (!addressed) return
+      addressed = mention.test(text) ? 'mention' : m.reply_to_message?.from?.id === info.id ? 'reply' : command && KNOWN_COMMANDS.has(command[1].toLowerCase()) ? 'mention' : 'none'
+      if (addressed === 'none') return
       // A bare mention ("@bot") is still a message: keep it rather than skip it as empty.
       text = text.replace(new RegExp(`@${info.username}\\b`, 'gi'), '').trim() || text.trim()
     }
@@ -654,9 +671,9 @@ export class TelegramBots {
       return
     }
 
-    if (command) {
+    if (command && KNOWN_COMMANDS.has(command[1].toLowerCase())) {
       const name = command[1].toLowerCase()
-      if (sender && name !== 'start' && name !== 'help') return
+      if (guest && name !== 'start' && name !== 'help') return
       if (name === 'start' || name === 'help') return this.post(e, place, HELP(this.agentLabel(e), e.key.startsWith(SHARED_PREFIX), topics))
       if (name === 'new') return this.newThread(e, place, priv && topics)
       if (name === 'stop') return this.stopHere(e, place)
@@ -684,34 +701,82 @@ export class TelegramBots {
     if (m.voice || m.audio) notes.push('[a voice message or audio, not readable here]')
     if (m.video || m.video_note) notes.push('[a video, not readable here]')
     const said = [text.trim(), ...notes].filter(Boolean).join('\n')
-    const body = said && sender ? `${sender}${from.username && !sender.startsWith('@') ? ` (@${from.username})` : ''}: ${said}` : said
-    if (!body) return this.note(e.key, `Skipped a message with no text${m.sticker ? ' (a sticker)' : ''}.`)
+    if (!said) return this.note(e.key, `Skipped a message with no text${m.sticker ? ' (a sticker)' : ''}.`)
 
     const known = e.chats?.[key]
     const topic = place.topic ? (topicName ?? (known && known !== 'Direct messages' ? known.replace(/^[^:]*: /, '') : undefined) ?? 'Topic') : undefined
     const title = priv ? (topic ? `Telegram: ${topic}` : 'Telegram DM') : `Telegram ${chat.title ?? 'group'}${topic ? `: ${topic}` : ''}`
     const placeName = priv ? (topic ?? 'Direct messages') : `${chat.title ?? 'Group'}${topic ? `: ${topic}` : ''}`
-    let sent
-    try {
-      const place = priv ? `Telegram DM with your owner${topic ? `, topic ${topic}` : ''}` : `Telegram group ${placeName}`
-      sent = await this.host.send(e, { thread: e.routes?.[key], title, text: body, clientMessageId: `telegram:${e.botId}:${chat.id}:${m.message_id}`, place, ...(sender ? { guest: guestName(sender, from.username, 'Telegram') } : {}), ...(images.length ? { images } : {}) }, (thread) => {
-        // Tool selection and default reply delivery need this route before the run starts.
-        this.host.update((s) => {
-          const b = s.telegramBots?.[e.key]
-          if (!b) return
-          b.routes = { ...(b.routes ?? {}), [key]: thread }
-          b.chats = { ...(b.chats ?? {}), [key]: placeName }
-        })
-      })
-    } catch (err: any) {
-      this.note(e.key, `Couldn't pass your message to ${this.agentLabel(e)}: ${err?.message ?? err}`, true)
-      await this.post(e, place, `⚠️ ${err?.message ?? err}`, m.message_id).catch(() => {})
-      return
+    const msg: InboundMessage = {
+      app: 'telegram',
+      agent: e.agent,
+      bot: e.key,
+      place: { kind: priv ? 'dm' : place.topic ? 'thread' : 'group', id: key, ...(place.topic ? { parent: String(chat.id) } : {}) },
+      sender: { id: String(from.id), name: senderName, ...(from.username ? { handle: String(from.username) } : {}), isBot: false, relation: guest ? 'guest' : 'owner' },
+      text: said,
+      id: `telegram:${e.botId}:${chat.id}:${m.message_id}`,
+      addressed,
+      ...(images.length ? { images } : {}),
+      at: Number(m.date) > 0 ? Number(m.date) * 1000 : Date.now(),
     }
-    this.note(e.key, `${sender ?? 'You'} sent a message in ${placeName}.`)
-    if (sent.thread) this.lastIn.set(`${e.key}|${sent.thread}`, key)
-    if (sent.run) this.current.set(`${e.key}|${key}`, sent.run)
-    if (sent.run && sent.accepted !== 'duplicate' && !this.following.has(sent.run)) void this.follow(e.key, sent.run, place, sent.since, { thread: sent.thread, title, about: body })
+    const shared = e.key.startsWith(SHARED_PREFIX)
+    const got = await this.inbound.receive(msg, {
+      entry: e,
+      policy: { dm: 'owner', place: 'mentions', guests: !shared && !!e.groupsAnyone },
+      routes: {
+        get: (k) => this.entry(e.key)?.routes?.[k],
+        // Tool selection and default reply delivery need this route before the run starts.
+        set: (k, thread) =>
+          this.host.update((s) => {
+            const b = s.telegramBots?.[e.key]
+            if (!b) return
+            b.routes = { ...(b.routes ?? {}), [k]: thread }
+            b.chats = { ...(b.chats ?? {}), [k]: placeName }
+          }),
+      },
+      outlet: this.outlet(e),
+      title,
+      placeWords: priv ? `Telegram DM with your owner${topic ? `, topic ${topic}` : ''}` : `Telegram group ${placeName}`,
+      reminder: reminderText,
+      errorText: (error) =>
+        isTransientModelError(error) ? `⚠️ ${this.agentLabel(e)}'s model provider is busy, even after a few tries. Try again in a few minutes.` : `⚠️ ${this.agentLabel(e)} couldn't answer. Try again, or check ${this.host.origin()}${shared ? '/telegram' : botPath(e.key)}.`,
+      buttonPrefix: 'l',
+      replyTo: String(m.message_id),
+      ...(priv ? {} : { questionFrom: placeName }),
+      note: (t, err) => this.note(e.key, t, err),
+      started: (sent) => {
+        this.note(e.key, `${guest ? senderName : 'You'} sent a message in ${placeName}.`)
+        if (sent.thread) this.lastIn.set(`${e.key}|${sent.thread}`, key)
+        if (sent.run) this.current.set(`${e.key}|${key}`, sent.run)
+      },
+      typingMs: 4500,
+      gone: () => !this.entry(e.key),
+    })
+    if (!got.taken && got.why.startsWith('guest limit')) this.note(e.key, `Left a message from ${senderName} in ${placeName}: ${got.why}.`)
+  }
+
+  /** How the shared inbound path posts and asks on Telegram for `e`. */
+  private outlet(e: TelegramEntry): Outlet {
+    const where = (p: InboundPlace) => {
+      const at = parsePlace(p.id)
+      return { chat_id: at.chat, ...(at.topic ? { message_thread_id: at.topic } : {}) }
+    }
+    return {
+      limits: { maxLen: MAX_TEXT, format: markdownToHtml, split: (t, max) => splitText(t, max) },
+      post: async (p, text, o) => {
+        const r = await this.api(this.tokenOf(e), 'sendMessage', {
+          ...where(p),
+          text,
+          ...(o.formatted ? { parse_mode: 'HTML' } : {}),
+          link_preview_options: { is_disabled: true },
+          ...(o.replyTo ? { reply_parameters: { message_id: Number(o.replyTo), allow_sending_without_reply: true } } : {}),
+        })
+        return r?.message_id ? { id: String(r.message_id) } : undefined
+      },
+      // Never in a group, where anyone can read it: in the linked account's DM, unless approvals on Telegram are off.
+      askOwner: (q) => (e.approvals !== false && e.user ? this.ask(e, q) : Promise.resolve(undefined)),
+      typing: (p) => this.api(this.tokenOf(e), 'sendChatAction', { ...where(p), action: 'typing' }).then(() => {}),
+    }
   }
 
   /** A file's bytes, if Telegram serves it and it fits. */
@@ -736,9 +801,11 @@ export class TelegramBots {
   private async claim(bot: string, code: string, from: any, chat: number) {
     if (bot === SHARED && !this.shared) return this.say(bot, chat, "Languid is starting up. Tap Start again in a minute.")
     const hash = codeHash(code)
-    const c = this.host.load().telegramCodes?.[hash]
-    if (c) this.host.update((s) => {
-      if (s.telegramCodes) delete s.telegramCodes[hash]
+    // Checked and spent in one change, so two taps of one link can't both use it.
+    let c: NonNullable<State['telegramCodes']>[string] | undefined
+    this.host.update((s) => {
+      c = s.telegramCodes?.[hash]
+      if (c) delete s.telegramCodes![hash]
     })
     if (!c || c.expires < Date.now() || c.bot !== bot) return this.say(bot, chat, `Link expired. Make a new one at ${this.host.origin()}${bot === SHARED ? '/telegram' : botPath(bot)}.`)
     const userName = [from.first_name, from.last_name].filter(Boolean).join(' ') || (from.username ? `@${from.username}` : String(from.id))
@@ -821,24 +888,12 @@ export class TelegramBots {
 
   // ---- talking -----------------------------------------------------------
 
-  private async post(e: TelegramEntry, place: Place, text: string, replyTo?: number, keyboard?: unknown, attachments: MessageAttachment[] = []): Promise<any> {
-    const token = this.tokenOf(e)
+  /** Post `text` in `place` (Markdown as Telegram HTML, plain text when Telegram refuses it), then any attachments. */
+  private async post(e: TelegramEntry, place: Place, text: string, replyTo?: number, attachments: MessageAttachment[] = []): Promise<any> {
     const where = { chat_id: place.chat, ...(place.topic ? { message_thread_id: place.topic } : {}) }
-    let last: any
-    const parts = splitText(text)
-    for (const [i, part] of parts.entries()) {
-      const base: Record<string, unknown> = {
-        ...where,
-        link_preview_options: { is_disabled: true },
-        ...(i === 0 && replyTo ? { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } } : {}),
-        ...(keyboard && i === parts.length - 1 && !attachments.length ? { reply_markup: keyboard } : {}),
-      }
-      // Markdown as Telegram HTML; if Telegram can't parse it, the plain text.
-      last = await this.api(token, 'sendMessage', { ...base, text: markdownToHtml(part), parse_mode: 'HTML' }).catch((err) => {
-        if (err instanceof TelegramError && err.status === 400 && /parse|entit/i.test(err.message)) return this.api(token, 'sendMessage', { ...base, text: part })
-        throw err
-      })
-    }
+    const p: InboundPlace = { kind: place.chat > 0 ? 'dm' : 'group', id: placeKey(place) }
+    let last: any = text.trim() ? await sendText(this.outlet(e), p, text.trim(), replyTo ? { replyTo: String(replyTo) } : {}) : undefined
+    const token = this.tokenOf(e)
     for (const a of attachments) {
       const form = new FormData()
       for (const [k, v] of Object.entries(where)) form.set(k, String(v))
@@ -849,100 +904,28 @@ export class TelegramBots {
     return last
   }
 
-  /** Post a run's approval questions as they come, with typing while it works; remind an agent that forgets to answer once. */
-  private async follow(key: string, runId: string, place: Place, since: number, o: { thread: string; title: string; about: string; reminded?: boolean }) {
-    this.following.add(runId)
-    let seen = since
-    let lastTyping = 0
-    let replied = false
-    const pending = new Set<string>()
-    try {
-      for (;;) {
-        const e = this.entry(key)
-        const r = this.host.run(runId)
-        if (!e || !r) return
-        for (const ev of r.events.slice(seen)) {
-          seen++
-          if (ev.type === 'tool_call' && ev.tool === 'send_message') pending.add(ev.id)
-          else if (ev.type === 'tool_result' && ev.tool === 'send_message' && pending.has(ev.id)) {
-            pending.delete(ev.id)
-            if (!ev.isError) replied = true
-          } else if (ev.type === 'tool_call' && ev.tool === 'dismiss') {
-            replied = true
-            this.note(key, `${this.agentLabel(e)} chose not to answer.`)
-          } else if (ev.type === 'approval') {
-            // Never in a group, where anyone can read it: in the linked account's DM, unless approvals on Telegram are off.
-            // One question Telegram refuses (too long, rate limited) still waits in the Inbox; following goes on.
-            if (e.approvals !== false && e.user) await this.ask(e, runId, place, ev).catch((err) => this.note(key, `Couldn't post an approval question on Telegram; it waits in your Inbox: ${err?.message ?? err}`, true))
-          }
-          else if (ev.type === 'decision') await this.decided(e, runId, ev.id, ev.approved, ev.reason)
-        }
-        if (r.status !== 'running') {
-          if (!replied && r.status === 'done' && !r.stopped) {
-            if (!o.reminded) {
-              const reminder = await this.host
-                .send(e, { thread: o.thread, title: o.title, text: reminderText(o.about), clientMessageId: `telegram:remind:${runId}` })
-                .catch((err) => (this.note(key, `Couldn't remind ${this.agentLabel(e)} to answer: ${err?.message ?? err}`, true), undefined))
-              if (reminder?.run && !this.following.has(reminder.run)) {
-                this.note(key, `${this.agentLabel(e)} finished without answering and got one reminder.`)
-                this.following.delete(runId)
-                return void this.follow(key, reminder.run, place, reminder.since, { ...o, reminded: true })
-              }
-            } else this.note(key, `${this.agentLabel(e)} didn't answer, even after a reminder.`, true)
-          }
-          if (r.status === 'error' && !r.stopped) {
-            this.note(key, `${this.agentLabel(e)} couldn't answer: ${r.error ?? 'unknown error'}`, true)
-            await this.post(e, place, isTransientModelError(r.error) ? `⚠️ ${this.agentLabel(e)}'s model provider is busy, even after a few tries. Try again in a few minutes.` : `⚠️ ${this.agentLabel(e)} couldn't answer. Try again, or check ${this.host.origin()}${e.key.startsWith(SHARED_PREFIX) ? '/telegram' : botPath(e.key)}.`)
-          }
-          return
-        }
-        const waiting = [...this.buttons.values()].some((b) => b.run === runId)
-        if (!waiting && Date.now() - lastTyping > 4500) {
-          lastTyping = Date.now()
-          void this.api(this.tokenOf(e), 'sendChatAction', { chat_id: place.chat, ...(place.topic ? { message_thread_id: place.topic } : {}), action: 'typing' }).catch(() => {})
-        }
-        await new Promise((res) => setTimeout(res, 700))
-      }
-    } catch (err: any) {
-      this.note(key, `Couldn't post an answer on Telegram: ${err?.message ?? err}`, true)
-    } finally {
-      this.following.delete(runId)
-      const here = `${key}|${placeKey(place)}`
-      if (this.current.get(here) === runId) this.current.delete(here)
-    }
-  }
-
-  private async ask(e: TelegramEntry, run: string, from: Place, ev: { id: string; tool: string; arguments: string; machine?: string; always?: { command?: string; service?: string; xrpc?: string; domain?: string } }) {
-    const id = crypto.randomBytes(6).toString('base64url')
+  /** An approval question in the linked account's DM, with its buttons. */
+  private async ask(e: TelegramEntry, q: Question) {
+    const ev = q.event
     const intention = callIntention(ev.arguments)
-    const detail = callDetail(ev.tool, ev.arguments)
-    const shown = detail.length > 1500 ? `${detail.slice(0, 1500)}\n…` : detail
-    const place: Place = { chat: e.user! }
-    const where = from.chat === e.user ? '' : `${escHtml(e.chats?.[placeKey(from)] ?? 'A group')}: `
-    const html = `${where}Approval needed: <b>${escHtml(ev.tool)}</b>${ev.machine ? ` on ${escHtml(ev.machine)}` : ''}${intention ? `. ${escHtml(intention)}` : ''}\n<pre>${escHtml(shown)}</pre>`
-    this.buttons.set(id, { key: e.key, run, callId: ev.id, place, html })
-    const row = [
-      { text: 'Allow', callback_data: `l:${id}:y` },
-      // Saves a rule (see the agent's settings page), so it says exactly what it will allow.
-      ...(ev.always && (ev.machine || ev.always.service || ev.always.xrpc || ev.always.domain) ? [{ text: alwaysLabel(ev.tool, ev.machine, ev.always.command, ev.always.xrpc ?? ev.always.service ?? ev.always.domain), callback_data: `l:${id}:a` }] : []),
-      { text: 'Deny', callback_data: `l:${id}:n` },
-    ]
-    const m = await this.api(this.tokenOf(e), 'sendMessage', { chat_id: place.chat, ...(place.topic ? { message_thread_id: place.topic } : {}), text: html, parse_mode: 'HTML', reply_markup: { inline_keyboard: row.length > 2 ? [[row[0], row[2]], [row[1]]] : [row] } })
-    const b = this.buttons.get(id)
-    if (b) b.message = m?.message_id
+    const machine = ev.machine ?? ev.computer
+    // Cut after escaping, so the question always fits in one message.
+    const head = `${q.from ? `${escHtml(q.from)}: ` : ''}Approval needed: <b>${escHtml(ev.tool)}</b>${machine ? ` on ${escHtml(machine)}` : ''}${intention ? `. ${escHtml(intention.slice(0, 300))}` : ''}`
+    let shown = escHtml(callDetail(ev.tool, ev.arguments))
+    const room = 3500 - head.length
+    if (shown.length > room) shown = `${shown.slice(0, Math.max(0, room)).replace(/&[a-z]*$/, '')}\n…`
+    const html = `${head}\n<pre>${shown}</pre>`
+    const [allow, ...rest] = q.buttons.map((b) => ({ text: b.label, callback_data: b.data }))
+    const deny = rest.pop()!
+    const rows = rest.length ? [[allow, deny], rest] : [[allow, deny]]
+    const token = this.tokenOf(e)
+    const m = await this.api(token, 'sendMessage', { chat_id: e.user, text: html, parse_mode: 'HTML', reply_markup: { inline_keyboard: rows } })
+    return { edit: (note: string) => this.edit(e, e.user!, m?.message_id, `${html}\n${escHtml(note)}`) }
   }
 
-  /** A call was answered (here, on the web, or by the timeout): take its buttons away. */
-  private async decided(e: TelegramEntry, run: string, callId: string, approved: boolean, reason?: string) {
-    for (const [id, b] of this.buttons) {
-      if (b.run !== run || b.callId !== callId) continue
-      this.buttons.delete(id)
-      if (b.message) await this.edit(e, b.place, b.message, `${b.html}\n${approved ? '✅ Allowed' : `❌ Denied${reason ? ` (${escHtml(reason)})` : ''}`}`)
-    }
-  }
-
-  private edit(e: TelegramEntry, place: Place, message: number, html: string) {
-    return this.api(this.tokenOf(e), 'editMessageText', { chat_id: place.chat, message_id: message, text: html.slice(0, MAX_TEXT), parse_mode: 'HTML' }).catch(() => {})
+  private async edit(e: TelegramEntry, chat: number, message: number | undefined, html: string) {
+    if (!message) return
+    await this.api(this.tokenOf(e), 'editMessageText', { chat_id: chat, message_id: message, text: html.slice(0, MAX_TEXT), parse_mode: 'HTML' }).catch(() => {})
   }
 
   private async onCallback(bot: string, q: any) {
@@ -961,32 +944,30 @@ export class TelegramBots {
       if (q.message) await this.api(token, 'editMessageText', { chat_id: q.message.chat.id, message_id: q.message.message_id, text: changed ? `Switched to ${a.label}. The next message starts a new thread.` : `Already talking to ${a.label}.` }).catch(() => {})
       return
     }
-    const m = /^l:([\w-]+):([yna])$/.exec(data)
-    if (!m) return reply()
-    const b = this.buttons.get(m[1])
-    // Only the account the button's bot answers, on the same bot that asked.
-    if (!e || (b && b.key !== e.key)) return reply('Only the linked account can answer this.')
-    const approved = m[2] !== 'n'
-    const always = m[2] === 'a'
-    let waiting = false
-    if (b) {
-      try {
-        waiting = await this.host.answer(b.run, b.callId, approved, always)
-      } catch (err: any) {
-        return reply(`Couldn't answer: ${err?.message ?? err}`.slice(0, 200))
-      }
+    const b = parseButton(data, 'l')
+    if (!b) return reply()
+    // Only the account the bot answers, and only for its own agent's calls (the token names the agent).
+    if (!e) return reply('Only the linked account can answer this.')
+    let res
+    try {
+      res = await this.inbound.press(e.agent, b.token, b.choice)
+    } catch (err: any) {
+      return reply(`Couldn't answer: ${err?.message ?? err}`.slice(0, 200))
     }
-    if (!b || !waiting) {
-      if (b) this.buttons.delete(m[1])
+    if (res.status === 'gone') {
       await reply('This was already answered.')
       if (q.message) await this.api(token, 'editMessageReplyMarkup', { chat_id: q.message.chat.id, message_id: q.message.message_id }).catch(() => {})
       return
     }
-    this.buttons.delete(m[1])
     await reply()
-    if (b.message) await this.edit(e, b.place, b.message, `${b.html}\n${always ? "✅ Always allowed. Change this in the agent's settings on Languid." : approved ? '✅ Allowed' : '❌ Denied'}`)
+    const note = res.always ? "✅ Always allowed. Change this in the agent's settings on Languid." : res.approved ? '✅ Allowed' : '❌ Denied'
+    if (res.asked) await res.asked.edit(note)
+    else if (q.message) await this.edit(e, q.message.chat.id, q.message.message_id, `${escHtml(String(q.message.text ?? ''))}\n${note}`)
   }
 }
+
+/** Commands the bot answers; any other /command is someone else's. */
+const KNOWN_COMMANDS = new Set(['start', 'help', 'new', 'stop', 'agent'])
 
 const COMMANDS = [
   { command: 'new', description: 'Start a new thread' },

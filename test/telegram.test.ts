@@ -73,7 +73,9 @@ test("Languid's bot links an account with a one-time code, then answers only tha
   const link = bots.linkUrl('did:plc:owner', 'a1')
   const code = new URL(link).searchParams.get('start')!
   assert.match(link, /^https:\/\/t\.me\/LanguidBot\?start=/)
-  const msg = (from: number, text: string, chat = from, type = 'private') => JSON.stringify({ message: { message_id: 5, from: { id: from, first_name: 'Cam' }, chat: { id: chat, type }, text } })
+  // Telegram's message ids are unique in a chat; the same id twice is a redelivery, taken once.
+  let id = 5
+  const msg = (from: number, text: string, chat = from, type = 'private') => JSON.stringify({ message: { message_id: id++, from: { id: from, first_name: 'Cam' }, chat: { id: chat, type }, text } })
 
   // Someone unlinked gets pointed at the site; nothing reaches the agent.
   assert.equal(bots.hook('languid', secret, msg(42, 'hi')), true)
@@ -137,7 +139,8 @@ test('an own bot answers anyone in a group only when its owner allows it, and on
   bots.hook('222', secret, msg(7, `@${username} hi`, -100, 'supergroup', 11))
   await wait()
   assert.equal(sent.length, 1)
-  assert.equal(sent[0].input.text, 'Wolf (@wolf): hi')
+  // A guest's words reach the agent wrapped and escaped, never as the owner's.
+  assert.match(sent[0].input.text, /^<channel_message app="telegram" from="Wolf \(@wolf\)" relation="guest" at="[^"]+">hi<\/channel_message>$/)
   // A guest's turn is marked as theirs, so it never reaches the agent as its owner's.
   assert.equal(sent[0].input.guest, 'Wolf (@wolf) on Telegram')
   // Not in a DM, and not commands.
