@@ -9525,7 +9525,9 @@ export function createService(opts: ServeOptions) {
             const unit = form.get('unit') ?? ''
             const k = Number(form.get('every'))
             const every = repeat && Object.hasOwn(UNITS, unit) && Number.isSafeInteger(k) && k >= 1 ? { intervalSeconds: k * UNITS[unit as keyof typeof UNITS] } : {}
-            const startsAt = validZone(picked) ? zonedToIso(form.get('at') ?? '', picked) : undefined
+            // The form sends a date and a time; older forms and scripts send them as one datetime-local `at`.
+            const at = form.get('at') ?? `${form.get('date') ?? ''}T${form.get('time') ?? ''}`
+            const startsAt = validZone(picked) ? zonedToIso(at, picked) : undefined
             // Shown again as typed when something here is off.
             trigger = { type: 'schedule', startsAt: startsAt ?? new Date().toISOString(), ...every }
             if (!validZone(picked)) return failed('Pick a time zone.')

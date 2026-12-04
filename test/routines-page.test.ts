@@ -90,17 +90,24 @@ test('Routines pages render source thread, changed blocks, No changes, and closi
 
   // New routine: Name, When, Message, Model and On; no permissions, templates or daily limit.
   const newHtml = machinesPage({ ...common, machines: [], creating: true }).body
-  assert.deepEqual([...newHtml.matchAll(/<dt>(?:<label for="[^"]+">)?([^<]+)/g)].map((m) => m[1]), ['Name', 'When', 'Message', 'Model', 'On'])
-  assert.match(newHtml, /name="when" value="schedule" checked>On a schedule/)
-  assert.match(newHtml, /name="when" value="change">When something changes/)
+  assert.deepEqual([...newHtml.matchAll(/class="m-l"(?: for="[^"]+"| id="m-when")>([^<]+)/g)].map((m) => m[1]), ['Name', 'When', 'Message', 'Model'])
+  assert.match(newHtml, /name="when" value="schedule" checked><svg[^]*?<span>Schedule<\/span>/)
+  assert.match(newHtml, /name="when" value="change"><svg[^]*?<span>Change<\/span>/)
+  assert.match(newHtml, /name="when" value="webhook"><svg[^]*?<span>Link<\/span>/)
+  // The schedule's date and time are fields of their own; with no zone known, the browser's replaces UTC.
+  assert.match(newHtml, /<input type="time" name="time" value="\d\d:00" aria-label="Time">/)
+  assert.match(newHtml, /<input type="date" name="date" value="\d{4}-\d\d-\d\d" aria-label="Date" data-next-hour>/)
+  assert.match(newHtml, /<select name="zone" aria-label="Time zone" data-zone-guess>/)
   assert.match(newHtml, /<option value="standard">A standard is saved<\/option>/)
   assert.doesNotMatch(newHtml, /Shared feedback arrives/, 'the ops space only for the maintainer')
   assert.match(machinesPage({ ...common, machines: [], creating: true, maintainer: true }).body, /<option value="feedback">Shared feedback arrives<\/option>/)
-  assert.match(newHtml, /id="m-on" type="checkbox" name="enabled" checked/)
+  assert.match(newHtml, /<input type="checkbox" role="switch" name="enabled" id="m-on" form="m-form" checked>/)
+  assert.match(newHtml, /<form class="m-form" id="m-form" method="post"/)
   assert.doesNotMatch(newHtml, /editMemory|readRecords|dailyRuns|Memory consolidator|Case writer|class="starts"/)
   // A trigger the form can't make shows as it is and stays.
   const kept = machinePage({ ...common, machine: memory, runs: [] }).body
-  assert.match(kept, /name="when" value="keep" checked>After a conversation goes quiet for 30 minutes/)
+  assert.match(kept, /name="when" value="keep" checked>/)
+  assert.match(kept, /<div class="m-pane" data-when="keep"><span class="m-w">After a conversation goes quiet for 30 minutes<\/span><\/div>/)
   assert.doesNotMatch(kept, /name="enabled"/, 'its switch is at the top')
 
   const detailHtml = machinePage({ ...common, machine, runs: [runNoop, runEdited] }).body
@@ -126,7 +133,7 @@ test('a form that does not save keeps what was typed, in its own words', () => {
   // What was typed and the reason by the button.
   const typed = machinesPage({ ...common, machines: [], creating: true, template: { name: 'Typed', goal: 'Mine', trigger: { type: 'jobEnd' } }, formError: 'Pick a time zone.' }).body
   assert.match(typed, /value="Typed"/)
-  assert.match(typed, /<p class="m-err">Pick a time zone\.<\/p><p class="m-acts">/)
+  assert.match(typed, /<p class="m-acts"><button class="k-primary">Add routine<\/button><span class="m-err" role="alert">Pick a time zone\.<\/span><\/p>/)
   assert.doesNotMatch(typed, /aria-current="true"/)
   const draft = machinePage({ ...common, machine: row('m', mem), runs: [], draft: { ...mem, name: 'Renamed' }, formError: 'Set a daily limit from 1 to 1,000 runs.' }).body
   assert.match(draft, /<h2 class="sub-title">Memory<\/h2>/)
@@ -250,7 +257,9 @@ test('owners manage routines on the Routines page', { skip: skipWithoutStack(up)
   assert.match((await view(`${list}?new`)).html, /name="name" required maxlength="200" value=""/)
 
   // A schedule one, in the owner's time zone; the zone is remembered. It may do what the agent may.
-  let r = await post({ ...brief, zone: 'America/Los_Angeles', every: '2', unit: 'hours' })
+  // The page sends the date and the time as fields of their own.
+  const split = { ...Object.fromEntries(Object.entries(brief).filter(([k]) => k !== 'at')), date: '2026-01-01', time: '00:00' }
+  let r = await post({ ...split, zone: 'America/Los_Angeles', every: '2', unit: 'hours' })
   assert.equal(r.status, 303)
   assert.equal(r.location.searchParams.get('done'), 'Added.')
   assert.equal(tz, 'languid_tz=America%2FLos_Angeles')
@@ -269,18 +278,18 @@ test('owners manage routines on the Routines page', { skip: skipWithoutStack(up)
   // Only what the form offers.
   r = await post({ action: 'save', name: 'Feedback', goal: 'Triage.', when: 'change', change: 'anything', model: '' })
   assert.equal(r.status, 400)
-  assert.match(r.html, /<p class="m-err">Pick what changes\.<\/p>/)
+  assert.match(r.html, /<span class="m-err" role="alert">Pick what changes\.<\/span>/)
   // A form that doesn't save comes back with what was typed and why, beside its button.
   r = await post({ ...brief, name: 'Typed name', at: 'soon', repeat: 'once' })
   assert.equal(r.status, 400)
-  assert.match(r.html, /<p class="m-err">Pick a start date and time\.<\/p>/)
+  assert.match(r.html, /<span class="m-err" role="alert">Pick a start date and time\.<\/span>/)
   assert.match(r.html, /name="name" required maxlength="200" value="Typed name"/)
   assert.match(r.html, /name="when" value="schedule" checked/)
   r = await post({ ...brief, goal: '  ' })
   assert.equal(r.status, 400)
-  assert.match(r.html, /<p class="m-err">Write a message of up to 8,000 characters\.<\/p>/)
+  assert.match(r.html, /<span class="m-err" role="alert">Write a message of up to 8,000 characters\.<\/span>/)
   r = await post({ ...brief, model: 'nobody/nothing' })
-  assert.match(r.html, /<p class="m-err">That model isn’t one you can run here\. Pick another\.<\/p>/)
+  assert.match(r.html, /<span class="m-err" role="alert">That model isn’t one you can run here\. Pick another\.<\/span>/)
   assert.equal((await machines()).length, 2, 'nothing saved')
 
   ;({ html } = await view())

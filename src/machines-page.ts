@@ -96,7 +96,7 @@ const CSS =
   // A Machine row: its name's link covers the row; the switch is above it. Off rows are muted.
   '.m-row{position:relative}.m-row:hover{background:var(--tint)}' +
   '.m-row a.m-open-row{color:inherit;text-decoration:none}.m-row a.m-open-row::after{content:"";position:absolute;inset:0}' +
-  '.m-new-head{margin:0 0 var(--s-3)}.app-body>main .m-new-head h2{margin:0;font-size:var(--d-sm)}' +
+  '.m-new-head{margin:0 0 var(--s-5);align-items:center;max-width:42rem}.app-body>main .m-new-head h2{margin:0;font-size:var(--d-sm)}' +
   '.m-row a.m-open-row:focus-visible{outline:none}.m-row:has(a.m-open-row:focus-visible){outline:1.5px solid var(--fg);outline-offset:-1.5px}' +
   '.m-row .m-sw{position:relative;z-index:1;flex:none;display:flex;margin:0}.m-row .m-sw-gap{flex:none;width:2.25rem}' +
   '.m-off a.m-open-row{color:var(--muted)}' +
@@ -113,27 +113,41 @@ const CSS =
   // Recent runs: the time, then a line of what the run did, and the closing note under it.
   '.m-run{min-width:0}.m-line{margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-1) var(--s-3)}.m-line .m-open{margin-left:auto}' +
   '.k-log time{white-space:nowrap}@media(max-width:47.99rem){.k-log>li{grid-template-columns:7.25rem minmax(0,1fr)}}' +
-  // A problem with the form, beside its button.
-  '.m-form .m-err{margin:var(--s-4) 0 0;color:var(--red);font-size:var(--t-sm)}' +
   '.m-note{margin:var(--s-1) 0 0;color:var(--muted);line-height:1.45;overflow-wrap:anywhere}' +
   '.goal{margin:0;padding:var(--s-3) var(--s-2);border-top:var(--hairline) solid var(--hair);border-bottom:var(--hairline) solid var(--hair);white-space:pre-wrap;overflow-wrap:anywhere;font-size:var(--t-sm);line-height:1.55;max-width:46rem}' +
-  // The form: label and value rows, a field to each.
-  '.m-form{max-width:46rem;margin:0}.m-form .k-kv>div{align-items:start}.m-form .k-kv dt{padding-top:.6rem}' +
-  '.m-form input#m-name{width:100%;max-width:28rem}.m-form select#m-model{width:auto;max-width:100%}' +
-  '.app-body>main .m-form textarea{width:100%;min-height:8rem;resize:vertical;border-radius:var(--r-block)}' +
-  '.m-form input[type=radio],.m-form input[type=checkbox]{flex:none;margin:0}' +
-  '.app-body>main .m-form input[type=number]{width:4.5rem;flex:none}' +
-  // When and Can: a list of options, each a row; sub-options and the chosen trigger's controls indent under it.
-  '.m-form .m-choices{display:grid;gap:var(--s-1);width:100%;padding:.4rem 0}' +
-  '.m-form .m-opt>label{display:flex;align-items:center;gap:var(--s-2);min-height:1.9rem;margin:0;font-size:var(--t-sm);color:var(--fg);cursor:pointer}' +
-  '.m-form .m-sub{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2);margin:var(--s-1) 0 var(--s-2);padding-left:1.5rem;font-size:var(--t-sm);color:var(--muted)}' +
-  '.m-form .m-sub>:is(select,input){flex:none;max-width:100%}.m-form .m-sub>label{display:flex;align-items:center;gap:var(--s-2);margin:0;color:var(--fg);cursor:pointer}' +
-  '.app-body>main .m-form .m-sub select{min-width:0}.app-body>main .m-form .m-sub select[name=repeat]{width:6.5rem}.app-body>main .m-form .m-sub select[name=unit]{width:7.5rem}.app-body>main .m-form .m-sub select[name=zone]{width:16rem;max-width:100%}' +
-  '.m-form .m-when .m-opt:not(:has(>label>input:checked))>.m-sub{display:none}' +
-  '.m-form .m-sub:has(select[name=repeat] option[value=once]:checked)>.m-every{display:none}' +
-  '.m-form .inline{display:inline-flex;gap:var(--s-2);align-items:center;font-size:var(--t-sm)}.m-form label.inline{min-height:var(--control)}' +
-  '.m-form .m-acts{margin:var(--s-5) 0 0}' +
-  '@media(max-width:47.99rem){.m-form .m-sub{padding-left:1.5rem}.m-form .m-sub select[name=zone]{max-width:100%}.m-form input[type=datetime-local]{flex:1 1 12rem}}' +
+  // The form: each label over its field, the fields a calm column apart.
+  '.m-form{max-width:42rem;margin:0;display:grid;gap:var(--s-5)}.m-form .m-f{display:grid;gap:var(--s-2);margin:0;min-width:0}' +
+  '.m-form .m-f>.m-l{margin:0;font-size:var(--t-sm);color:var(--muted);line-height:1.2}' +
+  '.app-body>main .m-form :is(input#m-name,select#m-model){width:100%;max-width:none}' +
+  '.app-body>main .m-form textarea{width:100%;min-height:8.5rem;margin:0;resize:vertical;border-radius:var(--r-panel);line-height:1.55}' +
+  // When: a segmented pill, one segment per kind, and only the chosen one's controls under it.
+  '.m-form .m-seg{display:flex;width:100%;margin:0;padding:3px;border:var(--hairline) solid var(--muted);border-radius:var(--r-pill);box-sizing:border-box}' +
+  '.m-form .m-seg>label{flex:1 1 0;min-width:0;display:flex;align-items:center;justify-content:center;gap:var(--s-2);height:calc(var(--control) - 6px);margin:0;padding:0 var(--s-3);border-radius:var(--r-pill);font-size:var(--t-sm);color:var(--muted);white-space:nowrap;cursor:pointer;transition:background .15s,color .15s}' +
+  '.m-form .m-seg>label:hover{color:var(--fg);background:var(--tint)}' +
+  '.m-form .m-seg>label svg{flex:none;width:1rem;height:1rem}.m-form .m-seg>label>span{overflow:hidden;text-overflow:ellipsis}' +
+  '.m-form .m-seg input{position:absolute;opacity:0;width:1px;height:1px;margin:0;pointer-events:none}' +
+  '.m-form .m-seg>label:has(input:checked){background:var(--fg);color:var(--bg)}' +
+  '.m-form .m-seg>label:has(input:focus-visible){outline:1.5px solid var(--fg);outline-offset:3px}' +
+  '.m-form .m-pane{display:none;flex-wrap:wrap;align-items:center;gap:var(--s-2);margin:var(--s-1) 0 0;font-size:var(--t-sm);color:var(--muted)}' +
+  '.m-form:has(input[name=when][value=keep]:checked) .m-pane[data-when=keep],.m-form:has(input[name=when][value=schedule]:checked) .m-pane[data-when=schedule],.m-form:has(input[name=when][value=change]:checked) .m-pane[data-when=change]{display:flex}' +
+  '.m-form .m-pane>*{flex:none;margin:0}.m-form .m-pane .m-w{color:var(--muted)}.m-form .m-pane .m-g{display:inline-flex;align-items:center;gap:var(--s-2)}' +
+  // The schedule as one line: Every [1] [days] at [08:00] from [date] [zone]. Once hides the count and says "on".
+  '.app-body>main .m-form .m-pane :is(select,input){min-width:0;max-width:100%;margin:0}' +
+  '.app-body>main .m-form .m-pane select[name=repeat]{width:5.75rem}.app-body>main .m-form .m-pane select[name=unit]{width:6.75rem}' +
+  '.app-body>main .m-form .m-pane input[name=every]{width:3.75rem;text-align:center;padding-inline:var(--s-2)}' +
+  '.app-body>main .m-form .m-pane input[name=time]{width:8.5rem}.app-body>main .m-form .m-pane input[name=date]{width:9.5rem}' +
+  '.app-body>main .m-form .m-pane select[name=zone]{width:auto;flex:1 1 12rem;max-width:18rem}.app-body>main .m-form .m-pane select[name=change]{width:auto;flex:0 1 auto;min-width:14rem}' +
+  '.m-form .m-pane .m-once,.m-form .m-pane:has(select[name=repeat] option[value=once]:checked) :is(.m-every,.m-from){display:none}' +
+  '.m-form .m-pane:has(select[name=repeat] option[value=once]:checked) .m-once{display:inline}' +
+  // The new routine's switch, in the head: On, or Off in muted.
+  '.app-body>main label.m-on{display:inline-flex;align-items:center;gap:var(--s-2);margin:0;font-size:var(--t-sm);color:var(--fg);cursor:pointer;position:relative}' +
+  '.m-on input{position:absolute;opacity:0;width:1px;height:1px;margin:0}' +
+  '.m-on .lbl-off,.m-on:has(input:not(:checked)) .lbl-on{display:none}.m-on:has(input:not(:checked)) .lbl-off{display:inline;color:var(--muted)}' +
+  '.m-on:has(input:checked) .track{background:var(--fg)}.m-on:has(input:checked) .track::after{left:calc(100% - 1rem);background:var(--bg)}' +
+  '.m-on:has(input:focus-visible) .track{outline:1.5px solid var(--fg);outline-offset:3px}' +
+  '.m-form .m-acts{display:flex;align-items:center;gap:var(--s-4);margin:var(--s-1) 0 0}.m-form .m-err{margin:0;color:var(--red);font-size:var(--t-sm)}' +
+  '@media(max-width:47.99rem){.m-form{gap:var(--s-4)}.m-form .m-seg>label{padding:0 var(--s-2)}.m-form .m-seg>label svg{display:none}' +
+  '.app-body>main .m-form .m-pane select[name=zone]{flex-basis:100%;max-width:none}.app-body>main .m-form .m-pane select[name=change]{flex:1 1 100%;min-width:0}}' +
   '.app-body>main a.k-quiet{color:var(--muted);text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:.2em;font-size:var(--t-sm)}.app-body>main a.k-quiet:hover{color:var(--red)}' +
   '.m-hook{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2)}.m-hook code{font-size:var(--t-sm);overflow-wrap:anywhere;min-width:0;max-width:100%}.m-hook form{margin:0}' +
   '.k-danger .m-ask{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2) var(--s-4);font-size:var(--t-sm)}.k-danger .m-ask button.k-quiet{color:var(--red)}' +
@@ -191,10 +205,6 @@ function everyOf(seconds: number | undefined): { k: number; unit: string } {
   return { k: Math.max(1, Math.round(seconds / 60)), unit: 'minutes' }
 }
 
-/** Label/value rows for a form: the label is a real <label> when it names one field. */
-const fields = (rows: [string, string, string?][]) =>
-  `<dl class="k-kv">${rows.map(([k, v, id]) => `<div><dt>${id ? `<label for="${id}">${esc(k)}</label>` : esc(k)}</dt><dd>${v}</dd></div>`).join('')}</dl>`
-
 /** A zone's name for people: "Los Angeles (GMT-8)". The value stays the IANA name. */
 let zoneNames: { day: string; names: Map<string, string> } | undefined
 export function zoneName(z: string, now = Date.now()): string {
@@ -213,12 +223,26 @@ export function zoneName(z: string, now = Date.now()): string {
   return name
 }
 
+const SEG_ICONS: Record<string, string> = {
+  keep: '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7.5"/>',
+  schedule: '<circle cx="12" cy="12" r="7.5"/><path d="M12 8v4l2.5 2.5"/>',
+  change: '<path d="M5 12a7 7 0 0 1 12.2-4.7M19 12a7 7 0 0 1-12.2 4.7"/><path d="M17.5 4v3.5H14M6.5 20v-3.5H10"/>',
+  webhook: '<path d="M10.5 13.5a3.5 3.5 0 0 0 5 0l3-3a3.5 3.5 0 0 0-5-5l-1 1"/><path d="M13.5 10.5a3.5 3.5 0 0 0-5 0l-3 3a3.5 3.5 0 0 0 5 5l1-1"/>',
+}
+
+/** The new routine's switch, for the head: a checkbox of the form `form`, drawn as the kit's switch. */
+export function newSwitch(form: string, on: boolean): string {
+  return `<label class="k-sw m-on"><input type="checkbox" role="switch" name="enabled" id="m-on" form="${form}"${on ? ' checked' : ''}><span class="lbl lbl-on">On</span><span class="lbl lbl-off">Off</span><span class="track" aria-hidden="true"></span></label>`
+}
+
 /**
- * The fields of a routine, new or to edit, as label/value rows: Name, When, Message, Model, and On for a
- * new one (one being edited has its switch at the top). Posts to `action`. A trigger the form can't make
- * (memory after conversations, a job finishing, a filter set over XRPC) shows as it is and stays.
+ * The fields of a routine, new or to edit, each label over its field: Name, When, Message and Model (a
+ * new one's switch is in the head, newSwitch). When is a segmented control, and only the chosen kind's
+ * controls show: the schedule as one line, what changes, or nothing for a link. Posts to `action`. A
+ * trigger the form can't make (memory after conversations, a job finishing, a filter set over XRPC) shows
+ * as it is and stays.
  */
-function machineForm(v: { agentModel: string; models: ModelOption[]; zone: string; zoneKnown?: boolean; now: number; maintainer?: boolean }, action: string, m: Partial<Machine>, submit: string, error?: string): string {
+function machineForm(v: { agentModel: string; models: ModelOption[]; zone: string; zoneKnown?: boolean; now: number; maintainer?: boolean }, action: string, m: Partial<Machine>, submit: string, error?: string, id = 'm-form'): string {
   const own = m.trigger
   const change = changeOptionOf(own)
   const keep = own && own.type !== 'schedule' && own.type !== 'webhook' && !change ? own : undefined
@@ -234,41 +258,41 @@ function machineForm(v: { agentModel: string; models: ModelOption[]; zone: strin
   const start = scheduled ? Date.parse(own.startsAt) : v.now + 3600000 - (v.now % 3600000)
   const every = everyOf(scheduled ? own.intervalSeconds : undefined)
   const repeats = !scheduled || own.intervalSeconds !== undefined
-  // With no zone saved, the browser's own zone replaces UTC (forms.js), and an unsaved start moves to its next hour.
-  const guess = !v.zoneKnown && !(m.createdAt && scheduled)
+  // A saved routine keeps its zone. Otherwise, with no zone saved or only UTC, the browser's own zone
+  // replaces it (forms.js), keeping the time as written; a start nobody picked moves to that zone's next hour.
+  const guess = !(m.createdAt && scheduled) && (!v.zoneKnown || v.zone === 'UTC')
+  const [date, time] = localValue(start, v.zone).split('T')
   const zoneOptions = zones().map((z) => `<option value="${esc(z)}"${z === v.zone ? ' selected' : ''}>${esc(zoneName(z, v.now))}</option>`).join('')
   const unitOptions = Object.keys(UNITS).map((u) => `<option${u === every.unit ? ' selected' : ''}>${u}</option>`).join('')
-  const radio = (value: string, checked: boolean) => `<input type="radio" name="when" value="${value}"${checked ? ' checked' : ''}>`
-  const opt = (label: string, sub = '') => `<div class="m-opt"><label>${label}</label>${sub}</div>`
-  const whenRows =
-    `<div class="m-choices m-when" role="radiogroup" aria-label="When">` +
-    (keep ? opt(`${radio('keep', true)}${esc(firesWhen(keep, v.zone))}`) : '') +
-    opt(
-      `${radio('schedule', !keep && !change && own?.type !== 'webhook')}On a schedule`,
-      `<div class="m-sub">` +
-        `<select name="repeat" aria-label="Repeats"><option value="every"${repeats ? ' selected' : ''}>Every</option><option value="once"${repeats ? '' : ' selected'}>Once</option></select>` +
-        `<input class="m-every" type="number" name="every" min="1" value="${every.k}" aria-label="How many"><select class="m-every" name="unit" aria-label="Unit">${unitOptions}</select>` +
-        `<span>starting</span><input type="datetime-local" name="at" value="${localValue(start, v.zone)}" aria-label="Starts"${guess ? ' data-next-hour' : ''}>` +
-        `<select name="zone" aria-label="Time zone"${guess ? ' data-zone-guess' : ''}>${zoneOptions}</select>` +
-        `</div>`,
-    ) +
-    opt(
-      `${radio('change', !!change)}When something changes`,
-      `<div class="m-sub"><select name="change" aria-label="What changes">${changes.map((o) => `<option value="${esc(o.key)}"${o === change ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select></div>`,
-    ) +
-    opt(`${radio('webhook', own?.type === 'webhook')}When its link is called`) +
-    `</div>`
+  const picked = keep ? 'keep' : change ? 'change' : own?.type === 'webhook' ? 'webhook' : 'schedule'
+  const seg = (value: string, label: string) =>
+    `<label><input type="radio" name="when" value="${value}"${picked === value ? ' checked' : ''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SEG_ICONS[value]}</svg><span>${label}</span></label>`
+  const w = (text: string, cls = '') => `<span class="m-w${cls ? ` ${cls}` : ''}">${text}</span>`
+  const when =
+    `<div class="m-seg" role="radiogroup" aria-labelledby="m-when">` +
+    (keep ? seg('keep', 'Current') : '') +
+    seg('schedule', 'Schedule') +
+    seg('change', 'Change') +
+    seg('webhook', 'Link') +
+    `</div>` +
+    (keep ? `<div class="m-pane" data-when="keep">${w(esc(firesWhen(keep, v.zone)))}</div>` : '') +
+    `<div class="m-pane" data-when="schedule">` +
+    `<select name="repeat" aria-label="Repeats"><option value="every"${repeats ? ' selected' : ''}>Every</option><option value="once"${repeats ? '' : ' selected'}>Once</option></select>` +
+    `<input class="m-every" type="number" name="every" min="1" value="${every.k}" aria-label="How many"><select class="m-every" name="unit" aria-label="Unit">${unitOptions}</select>` +
+    `<span class="m-g">${w('at')}<input type="time" name="time" value="${time}" aria-label="Time"></span>` +
+    `<span class="m-g">${w('from', 'm-from')}${w('on', 'm-once')}<input type="date" name="date" value="${date}" aria-label="Date"${guess && !scheduled ? ' data-next-hour' : ''}></span>` +
+    `<select name="zone" aria-label="Time zone"${guess ? ' data-zone-guess' : ''}>${zoneOptions}</select>` +
+    `</div>` +
+    `<div class="m-pane" data-when="change"><select name="change" aria-label="What changes">${changes.map((o) => `<option value="${esc(o.key)}"${o === change ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select></div>`
+  const field = (label: string, control: string, forId?: string) =>
+    `<div class="m-f">${forId ? `<label class="m-l" for="${forId}">${label}</label>` : `<span class="m-l" id="m-when">${label}</span>`}${control}</div>`
   return (
-    `<form class="m-form" method="post" action="${action}">${hidden('action', 'save')}` +
-    fields([
-      ['Name', `<input id="m-name" name="name" required maxlength="200" value="${esc(m.name ?? '')}">`, 'm-name'],
-      ['When', whenRows],
-      ['Message', `<textarea id="m-goal" name="goal" required maxlength="8000" placeholder="Write me a short brief for the day ahead.">${esc(m.goal ?? '')}</textarea>`, 'm-goal'],
-      ['Model', `<select id="m-model" name="model">${modelOptions}</select>`, 'm-model'],
-      ...(m.createdAt ? [] : ([['On', `<label class="inline"><input id="m-on" type="checkbox" name="enabled"${m.enabled === false ? '' : ' checked'}> Runs when it’s due</label>`, 'm-on']] as [string, string, string][])),
-    ]) +
-    (error ? `<p class="m-err">${esc(error)}</p>` : '') +
-    `<p class="m-acts"><button class="k-primary">${esc(submit)}</button></p>` +
+    `<form class="m-form" id="${id}" method="post" action="${action}">${hidden('action', 'save')}` +
+    field('Name', `<input id="m-name" name="name" required maxlength="200" value="${esc(m.name ?? '')}">`, 'm-name') +
+    field('When', when) +
+    field('Message', `<textarea id="m-goal" name="goal" required maxlength="8000" placeholder="Write me a short brief for the day ahead.">${esc(m.goal ?? '')}</textarea>`, 'm-goal') +
+    field('Model', `<select id="m-model" name="model">${modelOptions}</select>`, 'm-model') +
+    `<p class="m-acts"><button class="k-primary">${esc(submit)}</button>${error ? `<span class="m-err" role="alert">${esc(error)}</span>` : ''}</p>` +
     `</form>`
   )
 }
@@ -351,7 +375,7 @@ export function machinesPage(v: MachinesView): Page {
       AGENT_HEAD('routines') +
       notice(v.notice) +
       (v.creating
-        ? `<section class="k-sec" id="new"><p class="k-crumb"><a href="${list}">Routines</a></p><div class="k-head m-new-head"><div><h2>New routine</h2></div></div>` +
+        ? `<section class="k-sec" id="new"><p class="k-crumb"><a href="${list}">Routines</a></p><div class="k-head m-new-head"><div><h2>New routine</h2></div><div class="k-acts">${newSwitch('m-form', template.enabled !== false)}</div></div>` +
           machineForm(v, list, template, 'Add routine', v.formError) +
           `</section>`
         : `<div id="list">` +

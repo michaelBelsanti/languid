@@ -1943,7 +1943,12 @@ export const FORMS_JS = String.raw`(() => {
       const d = new Date(Date.now() + 3600000)
       d.setMinutes(0, 0, 0)
       const p = (n) => String(n).padStart(2, '0')
-      at.value = d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + 'T' + p(d.getHours()) + ':00'
+      const day = d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate())
+      const time = at.type === 'date' && sel.form.querySelector('input[name=time]')
+      if (time) {
+        at.value = day
+        time.value = p(d.getHours()) + ':00'
+      } else at.value = day + 'T' + p(d.getHours()) + ':00'
     }
   }
 })()`

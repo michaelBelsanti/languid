@@ -36,8 +36,12 @@ record writes to `ai.languid.*`.
 | `madeBy` | `agent` when the agent set it up (the page says "Set up by <agent>"); absent, the owner did |
 | `migratedFrom` | the old schedule or config it replaced; their occurrences count as its own |
 
-The form has **Name**, **When** (On a schedule, When something changes), **Message**, **Model**
-(optional) and an on/off switch. It has no permission checkboxes and no daily-limit field.
+The form has **Name**, **When** (a segmented control: Schedule, Change, Link; only the picked one's
+controls show), **Message** and **Model** (optional), each label over its field, and a new routine's
+on/off switch beside its title. The schedule is one line: Every [n] [unit] at [time] from [date] [zone]
+(Once at [time] on [date]); it posts `date` and `time`, and the server still takes one datetime-local
+`at`. With no zone saved, or only UTC, the browser's zone is picked and a suggested time is kept as
+written. It has no permission checkboxes and no daily-limit field.
 
 ## Triggers
 

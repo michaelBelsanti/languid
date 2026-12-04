@@ -12,21 +12,21 @@ Choose **New routine** on [Routines](/agent/routines) and fill in:
 - **When:** see [When a routine runs](#when-a-routine-runs).
 - **Message:** what your agent gets when they wake up, such as "Summarize what changed in my notes since yesterday."
 - **Model:** optional. Your agent's model is the default.
-- **On:** leave it checked to start right away.
+- **On:** the switch beside **New routine**. Leave it on to start right away.
 
 Then choose **Add routine**.
 
 ## When a routine runs
 
-- **On a schedule:** once, or every so many minutes, hours, days or weeks, starting at a time in your time zone.
-- **When something changes:** a new item your agent can read arrives, such as a new [standard](standards.md) saved or a standards run finished. For Languid's own maintainer agents, new shared feedback and new errors also count.
-- **When its link is called:** another service, such as GitHub or a script of yours, sends a request to the routine's own link. See [Start a routine from a link](#start-a-routine-from-a-link).
+- **Schedule:** once, or every so many minutes, hours, days or weeks, at a time and from a date in your time zone.
+- **Change:** a new item your agent can read arrives, such as a new [standard](standards.md) saved or a standards run finished. For Languid's own maintainer agents, new shared feedback and new errors also count.
+- **Link:** another service, such as GitHub or a script of yours, sends a request to the routine's own link. See [Start a routine from a link](#start-a-routine-from-a-link).
 
 Each routine runs at most 50 times a day by default. Your agent can change this when they set one up.
 
 ## Start a routine from a link
 
-Pick **When its link is called** under **When**. After **Add routine**, the routine's page shows its link with **Copy**. Anyone with the link can start the routine, so keep it private like a password. **New link** makes another and stops the old one working.
+Pick **Link** under **When**. After **Add routine**, the routine's page shows its link with **Copy**. Anyone with the link can start the routine, so keep it private like a password. **New link** makes another and stops the old one working.
 
 Each request to the link starts one run. Your agent gets the message, then what the request sent (32 KB at most), marked as coming from outside. A request your agent shouldn't follow can't give orders: your agent does what the message says.
 
