@@ -9,7 +9,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { createModels, fauxAssistantMessage, fauxProvider, fauxText } from '@earendil-works/pi-ai'
+import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from '@earendil-works/pi-ai'
 import { skipWithoutStack } from './stack.ts'
 
 /** A JSON value read field by field in asserts. */
@@ -117,6 +117,44 @@ test('people other than the owner message an agent through the owner’s list', 
 
   // Someone else can't read that sender's replies.
   assert.equal((await svc.messageReply('did:plc:aaaaaaaaaaaaaaaaaaaaaaaa', { agent: entry.agent.handle })).status, 'no_reply')
+
+  // Tool packs (src/tools.ts TOOL_PACKS): message_agent isn't offered until the thread loads its pack, then it is.
+  const client = new LanguidClient(url, token, entry.name)
+  const finish = async (run: string) => {
+    let st = await client.getRun(run)
+    for (let i = 0; i < 200 && st.status === 'running'; i++) {
+      await new Promise((r) => setTimeout(r, 50))
+      st = await client.getRun(run)
+    }
+    assert.equal(st.status, 'done', st.error ?? '')
+  }
+  const toolNames = (ctx: Json) => (ctx.messages[0].toolsAdded ?? []).map((x: Json) => x.name)
+  const steps: string[][] = []
+  faux.setResponses([
+    (ctx: Json) => {
+      steps.push(toolNames(ctx))
+      return fauxAssistantMessage([fauxToolCall('load_tools', { call_intention: 'Load messaging', pack: 'messaging' })], { stopReason: 'toolUse' })
+    },
+    (ctx: Json) => {
+      steps.push(toolNames(ctx))
+      return fauxAssistantMessage([fauxText('Loaded.')])
+    },
+  ])
+  const loaded = await client.run('load messaging', { approval: 'allow' })
+  await finish(loaded.run)
+  assert.ok(steps[0].includes('load_tools') && !steps[0].includes('message_agent') && !steps[0].includes('feedback'), steps[0].join(','))
+  assert.ok(steps[1].includes('message_agent'), steps[1].join(','))
+  // A pack's tool called by name in a thread that never loaded it: its pack loads and the call runs.
+  let result = ''
+  faux.setResponses([
+    fauxAssistantMessage([fauxToolCall('message_agent', { call_intention: 'Say hi', to: 'nobody-here.test', text: 'hi' })], { stopReason: 'toolUse' }),
+    (ctx: Json) => {
+      result = JSON.stringify(ctx.messages.at(-1))
+      return fauxAssistantMessage([fauxText('Done.')])
+    },
+  ])
+  await finish((await client.run('message nobody', { approval: 'allow' })).run)
+  assert.match(result, /Not sent: no agent nobody-here\.test/)
 
   // Never: turned away from then on, even under Anyone.
   await svc.setMessaging(entry.name, { who: 'anyone', deny: [sender] })

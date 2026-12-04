@@ -96,7 +96,21 @@ interface Spec {
    * tools. xrpc takes the lock per write instead, so a slow network read doesn't hold up block edits.
    */
   locks?: boolean
+  /** A pack the tool comes in (TOOL_PACKS): offered only in threads that loaded it (load_tools, or calling the tool by name). */
+  pack?: PackId
 }
+
+/**
+ * Tool packs (Cameron, 2026-12-04: "we're being too heavy on attached tools"): tools most turns don't need, out of the
+ * prompt until a thread loads them. load_tools lists them; calling one of their tools by name loads its pack too.
+ */
+export const TOOL_PACKS = {
+  feedback: { tools: ['feedback', 'feedback_share'], what: 'tell the Languid maintainer about a bug or idea; ask your owner to share your error reports' },
+  evals: { tools: ['eval_propose'], what: 'propose changes to yourself that an eval run verified' },
+  messaging: { tools: ['message_agent'], what: "message another Languid agent and get its reply" },
+} as const
+export type PackId = keyof typeof TOOL_PACKS
+export const isPack = (x: unknown): x is PackId => typeof x === 'string' && Object.hasOwn(TOOL_PACKS, x)
 
 /** Whether a tool runs under the agent's write lock. */
 export const takesLock = (spec: Spec) => spec.executor === 'harness' && spec.locks !== false
@@ -346,6 +360,7 @@ export const TOOL_SPECS: Spec[] = [
     name: 'feedback',
     executor: 'harness',
     locks: false,
+    pack: 'feedback',
     description:
       "Send feedback to the Languid maintainer: a bug you hit in Languid itself (your tools, memory, the harness, the app), something confusing, or an idea that would help you or your owner. " +
       "Call it when your owner asks you to pass something on, or when you hit a problem worth fixing. One issue per call. Write it so someone with no access to this conversation can act on it: " +
@@ -457,6 +472,7 @@ export const TOOL_SPECS: Spec[] = [
     name: 'eval_propose',
     executor: 'harness',
     locks: false,
+    pack: 'evals',
     description:
       'Propose applying the exact changes (system prompt, model, reasoning, memory blocks, or routine edits) verified by a completed eval run. ' +
       'Run your proposed changes through ai.languid.eval.startRun (ideally with gate: true) first, then call eval_propose with that run\'s URI or rkey and a short summary. ' +
@@ -473,6 +489,7 @@ export const TOOL_SPECS: Spec[] = [
     name: 'feedback_share',
     executor: 'harness',
     locks: false,
+    pack: 'feedback',
     description:
       "Ask your owner to share your error reports and feedback with the Languid maintainer. Your owner is asked to approve it, and nothing is shared unless they do. Call it only after your owner has agreed in conversation. Sharing shows only that space, never your memory or messages.",
     parameters: obj({}, []),
@@ -495,6 +512,24 @@ export const TOOL_SPECS: Spec[] = [
       },
       ['prompt'],
     ),
+  },
+  {
+    name: 'load_tools',
+    executor: 'harness',
+    locks: false,
+    description: `Load a pack of tools into this thread. Packs: ${Object.entries(TOOL_PACKS).map(([id, p]) => `${id} (${p.tools.join(', ')}): ${p.what}`).join('; ')}.`,
+    parameters: obj({ pack: { type: 'string', enum: Object.keys(TOOL_PACKS), description: 'The pack' } }, ['pack']),
+  },
+  {
+    name: 'message_agent',
+    executor: 'harness',
+    locks: false,
+    pack: 'messaging',
+    description:
+      'Send a message to another agent on Languid, as yourself, and get its reply. Your owner approves each message first. ' +
+      "The other agent's owner decides who may message it: you may be turned away, or wait until they let you in. " +
+      'The reply comes back if it is ready within about two minutes. Send only what your owner would be happy to share.',
+    parameters: obj({ to: str('The agent: its handle, such as void.comind.network, or its DID'), text: str('The message') }, ['to', 'text']),
   },
   // Groups (src/groups-service.ts): offered while the agent is a member of a group.
   {
@@ -657,7 +692,7 @@ export const asksForMethods = (tool: string) => tool === 'xrpc' || Object.hasOwn
 export const DISCORD_TOOLS = new Set(['send_message', 'dismiss', 'discord_channels'])
 
 /** Tools a task's thread never gets: no tasks of its own, no messages out. */
-export const HELPER_EXCLUDED = new Set(['task', 'send_message', 'dismiss', 'discord_channels', 'wait_for_owner', 'group_task'])
+export const HELPER_EXCLUDED = new Set(['task', 'send_message', 'dismiss', 'discord_channels', 'wait_for_owner', 'group_task', 'message_agent'])
 
 /** Tools offered only while the agent is in a group (src/groups-service.ts). */
 export const GROUP_TOOLS = new Set(['group_read', 'group_post', 'group_task', 'group_progress', 'group_ask', 'group_notes'])

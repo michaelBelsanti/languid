@@ -47,6 +47,16 @@ The run's line in the chat names the step running now, or the latest one between
 
 The turn loop rebuilds the conversation from memory: system prompt, pinned blocks, the list of other blocks, the latest summary, then the messages.
 
+The prompt carries only the tools most turns need. Others come in packs that a thread loads when it needs them, so they cost nothing until then:
+
+| Pack | Tools |
+| --- | --- |
+| `feedback` | `feedback`, `feedback_share` |
+| `evals` | `eval_propose` |
+| `messaging` | `message_agent` |
+
+Your agent loads a pack with `load_tools`, or by calling one of its tools by name. The pack stays loaded in that thread from the next step on. Computer, group and Colibri tools still come in on their own: computer tools once a computer is connected, group tools once your agent joins a group, and Colibri tools in a Colibri Space or a thread with an invite link.
+
 Near the context window, it compacts first: one extra model call, sent with the same context so the provider's prompt cache answers it, writes an `ai.languid.conversation.summary` that stands in for older messages. A quiet [long thread](agents.md#what-happens-when-a-thread-gets-long) is compacted the same way after a few minutes (trigger `idle`), before its cache expires.
 
 ### Calling the model

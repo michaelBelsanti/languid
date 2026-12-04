@@ -103,6 +103,15 @@
                 "format": "handle"
               }
             }
+          },
+          "packs": {
+            "type": "array",
+            "description": "Tool packs loaded in this thread: their tools are offered from then on.",
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "maxLength": 20
           }
         }
       }

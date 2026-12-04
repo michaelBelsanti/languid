@@ -455,6 +455,8 @@ export interface Thread {
    * reading tools (VISITOR_TOOLS), every change asks the owner, and the agent is told who it is talking to.
    */
   visitor?: { did: string; handle?: string }
+  /** Tool packs loaded in this thread (src/tools.ts TOOL_PACKS): their tools are offered from then on. */
+  packs?: string[]
   /** Brought in from another system (src/letta-import.ts): an imported thread, never run. */
   imported?: ImportOrigin
 }

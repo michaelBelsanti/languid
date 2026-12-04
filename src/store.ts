@@ -77,7 +77,7 @@ import { agentShellProblem, decideCall, emptyRules, NO_RULES, type CallDecision,
 import { withCanonicalModel } from './model-aliases.ts'
 import { appViewCall, COLIBRI, COLIBRI_HINT, colibriAppView, colibriEnabled, runColibri } from './colibri.ts'
 import { VISITOR_EXCLUDED, VISITOR_TOOLS, visitorNote } from './messaging.ts'
-import { DESKTOP_INTRO, GROUP_POSTS, HELPER_EXCLUDED, intentionProblem, METHOD_TOOLS, migratePrompt, piTools, specByName, takesLock, withoutIntention } from './tools.ts'
+import { DESKTOP_INTRO, GROUP_POSTS, HELPER_EXCLUDED, intentionProblem, isPack, TOOL_PACKS, type PackId, METHOD_TOOLS, migratePrompt, piTools, specByName, takesLock, withoutIntention } from './tools.ts'
 
 /** How send_message reaches people outside the thread's own client (the Discord bots). */
 export interface WebHost {
@@ -147,6 +147,8 @@ export interface AgentLink {
   task(agent: string, from: { thread: string; call: string }, args: { prompt: string; title?: string; model?: string }): Promise<ToolOutcome>
   /** The agent's work going on now, for <running>: tasks not yet delivered and threads with a run. */
   running?(agent: string): RunningWork[]
+  /** message_agent (src/messaging.ts): send `text` to another agent as this one, and wait a while for its reply. */
+  message?(agent: string, args: { to: string; text: string }): Promise<ToolOutcome>
 }
 
 /** One line of <running>. */
@@ -187,6 +189,8 @@ export function needsApproval(toolName: string): boolean {
   if (GROUP_POSTS.has(toolName)) return true
   // Joining, posting in or leaving a Colibri Space is sending (src/colibri.ts).
   if (toolName === 'colibri_send') return true
+  // A message to another agent sends what this one knows somewhere else (src/messaging.ts).
+  if (toolName === 'message_agent') return true
   const spec = specByName.get(toolName)
   return spec?.executor === 'computer' && !spec.readOnly
 }
@@ -1663,6 +1667,23 @@ export class AgentStore {
     return t?.parent ? HELPER_EXCLUDED : undefined
   }
 
+  /** The tool packs a thread loaded (src/tools.ts TOOL_PACKS). */
+  packsOf(thread: string): string[] {
+    return this.threads?.find((x) => x.rkey === thread)?.value.packs ?? []
+  }
+
+  /** Load a tool pack into a thread: its tools are offered from the next step on. */
+  async loadPack(rkey: string, pack: PackId) {
+    const thread = this.threads.find((t) => t.rkey === rkey)
+    if (!thread) throw new Error(`unknown thread ${rkey}`)
+    if (thread.value.packs?.includes(pack)) return thread
+    const value: Thread = { ...thread.value, packs: [...(thread.value.packs ?? []), pack] }
+    const { uri, cid } = await this.repo.put(NSID.thread, rkey, { ...value })
+    const rec: Rec<Thread> = { ...thread, uri, cid, value }
+    this.remember([rec])
+    return rec
+  }
+
   /** Who the agent talks to in a thread when it isn't the owner (src/messaging.ts). */
   visitorOf(thread: string): { did: string; handle?: string } | undefined {
     return this.threads?.find((x) => x.rkey === thread)?.value.visitor
@@ -1963,6 +1984,14 @@ export class AgentStore {
       if (thread && this.excludedTools(thread)?.has(name)) return { text: `${name} isn't available in this thread.`, isError: true }
     }
     if (name === 'task') return this.runTask(toolCallId, params)
+    if (name === 'load_tools') {
+      const thread = this.callsById.get(toolCallId)?.value.thread
+      const pack = params?.pack
+      if (!thread || !isPack(pack)) return { text: `Name a pack: ${Object.keys(TOOL_PACKS).join(', ')}.`, isError: true }
+      await this.loadPack(thread, pack)
+      return { text: `Loaded ${pack}: ${TOOL_PACKS[pack].tools.join(', ')}. They're yours from your next step on.`, isError: false }
+    }
+    if (name === 'message_agent') return this.runMessageAgent(toolCallId, params)
     if (name === 'colibri' || name === 'colibri_send') return runColibri(name, { did: this.entry.agent.did, session: this.session, pds: this.state.pds }, params ?? {}, { signal, onMember: (m) => this.setColibriMember(m) })
     if (name.startsWith('group_')) {
       const thread = this.callsById.get(toolCallId)?.value.thread
@@ -2163,6 +2192,19 @@ export class AgentStore {
       return { text: `Applied from run ${v?.run ?? args.run}: ${applied}.`, isError: false }
     }
     return { text: v?.note ?? 'sent', isError: false }
+  }
+
+  /** message_agent, through the service (AgentLink): one message to another agent, and its reply if it comes in time. */
+  private async runMessageAgent(toolCallId: string, params: { to?: unknown; text?: unknown } | undefined): Promise<ToolOutcome> {
+    if (!this.agents?.message || !this.callsById.get(toolCallId)) return { text: 'message_agent works only in runs on the Languid service.', isError: true }
+    const to = typeof params?.to === 'string' ? params.to.trim() : ''
+    const text = typeof params?.text === 'string' ? params.text.trim() : ''
+    if (!to || !text) return { text: 'to and text are required. Nothing was sent.', isError: true }
+    try {
+      return await this.agents.message(this.entry.name, { to, text })
+    } catch (e: unknown) {
+      return { text: `Not sent: ${e instanceof Error ? e.message : String(e)}`, isError: true }
+    }
   }
 
   /** task, through the service (AgentLink). */

@@ -10977,6 +10977,20 @@ export function createService(opts: ServeOptions) {
   }
 
 
+  /** message_agent: one agent messages another as itself, and waits up to two minutes for the reply. */
+  async function messageFromAgent(agent: string, args: { to: string; text: string }) {
+    const from = reads.requireAgent(agent).agent.did
+    const out = await deliverMessage({ did: from, via: 'agent' }, { agent: args.to, text: args.text })
+    if (out.status === 'waiting') return { text: `Not delivered yet: ${out.note}.`, isError: false }
+    const deadline = Date.now() + 120_000
+    for (;;) {
+      const r = await messageReply(from, out.message_id ? { message: out.message_id } : { agent: args.to })
+      if (r.status !== 'working' && r.status !== 'waiting' && r.status !== 'no_reply') return { text: r.reply ? `${out.agent} replied:\n\n${r.reply}` : `${out.agent} gave no reply (${r.status}).`, isError: false }
+      if (Date.now() >= deadline) return { text: `Sent to ${out.agent}; no reply yet.${r.reply ? ` So far:\n\n${r.reply}` : ''}`, isError: false }
+      await new Promise((resolve) => setTimeout(resolve, 1000))
+    }
+  }
+
   /**
    * MCP Tasks (docs/mcp.md#get-replies-as-mcp-tasks): a task is one sent message. Its id is the message id with a MAC
    * binding it to the caller, so nothing is stored: status and result are read from the thread's
@@ -11514,7 +11528,7 @@ export function createService(opts: ServeOptions) {
     return out
   }
 
-  const agentLink = (): AgentLink => ({ task: startTask, running: runningWork })
+  const agentLink = (): AgentLink => ({ task: startTask, running: runningWork, message: messageFromAgent })
 
   const agentSchema = { type: 'string', description: 'The agent: its name, handle or DID, from list_agents.' }
   const waitSchema = { type: 'integer', minimum: 0, maximum: MCP_MAX_WAIT_MS, description: `How long to wait for the reply, in milliseconds (default 20000, at most ${MCP_MAX_WAIT_MS}). Running out never cancels the send.` }

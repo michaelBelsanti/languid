@@ -45,7 +45,7 @@ import { AgentStore, type SessionOptions, type StoreHooks } from './store.ts'
 import { strictModels } from './strict-tools.ts'
 import { visible } from './policy.ts'
 import { COLIBRI_INVITE_WINDOW, colibriInviteNote, offerColibri } from './colibri.ts'
-import { CALL_INTENTION_GUIDANCE, COLIBRI_TOOLS, GROUP_TOOLS, MAINTAINER_TOOLS, METHOD_TOOLS, takesLock, threadToolSpecs, TOOL_SPECS, withIntention } from './tools.ts'
+import { CALL_INTENTION_GUIDANCE, COLIBRI_TOOLS, GROUP_TOOLS, MAINTAINER_TOOLS, METHOD_TOOLS, specByName, takesLock, threadToolSpecs, TOOL_SPECS, withIntention } from './tools.ts'
 
 export type HarnessHooks = StoreHooks & {
   onTextDelta?: (delta: string) => void
@@ -263,6 +263,11 @@ export class Harness extends AgentStore {
     // The window is wide: a preview, a docs fetch and a reply can come between the link and the join,
     // and the join failed with "Tool colibri not found" when only the last 4 messages counted (2026-12-03).
     if (!offerColibri(!!this.entry.colibri, thread === undefined ? [] : this.recentText(thread, COLIBRI_INVITE_WINDOW))) specs = specs.filter((s) => !COLIBRI_TOOLS.has(s.name))
+    // Tool packs only once the thread loaded them (src/tools.ts TOOL_PACKS).
+    if (thread !== undefined) {
+      const loaded = new Set(this.packsOf(thread))
+      specs = specs.filter((s) => !s.pack || loaded.has(s.pack))
+    }
     // Helpers get fewer tools (docs/agents.md).
     const excluded = thread === undefined ? undefined : this.excludedTools(thread)
     if (excluded) specs = specs.filter((s) => !excluded.has(s.name))
@@ -740,6 +745,8 @@ export class ThreadTurn {
       while (true) {
         await this.deliver()
         const m = this.machine
+        // A pack loaded in the step before (load_tools) brings its tools to this one.
+        if (!m) this.tools = h.agentTools(this.thread)
         // A Machine run's step limit: close the run with a note of it, so it doesn't go round again.
         if (m && h.liveMessages(this.thread).filter((x) => x.value.role === 'assistant' && x.value.stopReason !== 'error').length >= m.maxSteps) {
           const note = stepLimitMessage(h.model(this.thread), m.maxSteps) as unknown as AssistantMessage
@@ -862,7 +869,14 @@ export class ThreadTurn {
     const routed = () => this.h.messenger?.reach?.(this.h.entry.name, this.thread)?.discordThread === true
     const prepare = async (call: ToolCall): Promise<{ tool: AgentTool<any>; args: any } | ToolResultMessage> => {
       if (signal.aborted) return fail(call, 'Operation aborted', 'aborted')
-      const tool = this.tools.find((t) => t.name === call.name)
+      let tool = this.tools.find((t) => t.name === call.name)
+      // A pack's tool called by name (load_tools lists them): load its pack and go on, rather than fail.
+      const pack = !tool && !this.machine ? specByName.get(call.name)?.pack : undefined
+      if (pack && !this.h.excludedTools(this.thread)?.has(call.name)) {
+        await this.h.loadPack(this.thread, pack)
+        this.tools = this.h.agentTools(this.thread)
+        tool = this.tools.find((t) => t.name === call.name)
+      }
       if (!tool) return fail(call, `Tool ${call.name} not found. Call only the tools you are given.`, 'unknown-tool')
       let args: any
       try {

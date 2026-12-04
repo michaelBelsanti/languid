@@ -38,7 +38,8 @@ test('a new agent’s first-turn prompt stays under 15k tokens', () => {
   assert.match(prompt, /<block label="onboarding"/)
   assert.match(prompt, /<block label="languid-system"/)
   const tools = threadToolSpecs({ bot: false, discordThread: false })
-    .filter((s) => !s.desktop && !MAINTAINER_TOOLS.has(s.name))
+    // Tool packs (TOOL_PACKS) aren't offered until a thread loads them.
+    .filter((s) => !s.desktop && !MAINTAINER_TOOLS.has(s.name) && !s.pack)
     .map(({ name, description, parameters }) => ({ name, description, parameters }))
   const total = tokens(prompt) + tokens(JSON.stringify(tools))
   assert.ok(total < 15_000, `first-turn prompt is ~${total} tokens (system ${tokens(prompt)}, tools ${tokens(JSON.stringify(tools))})`)

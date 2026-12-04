@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { gate, ReplyCap, VISITOR_EXCLUDED, VISITOR_TOOLS, visitorNote } from '../src/messaging.ts'
 import { decide, DEFAULT_POLICY, withBuiltins, WRITE_METHOD, XRPC_CALL_METHOD } from '../src/policy.ts'
+import { hardRule } from '../src/auto-approve.ts'
+import { needsApproval } from '../src/store.ts'
 
 const no = async () => false
 const yes = async () => true
@@ -30,7 +32,7 @@ test('a sender gets 20 replies a day from one agent', () => {
 })
 
 test('a visitor’s thread: reading tools only, and anything private or changing asks the owner', () => {
-  for (const t of ['bash', 'edit', 'write', 'read', 'block_replace', 'block_append', 'block_create', 'task', 'send_message', 'group_post', 'colibri_send', 'feedback_share']) {
+  for (const t of ['bash', 'edit', 'write', 'read', 'block_replace', 'block_append', 'block_create', 'task', 'send_message', 'group_post', 'colibri_send', 'message_agent', 'load_tools', 'feedback_share']) {
     assert.ok(VISITOR_EXCLUDED.has(t), t)
   }
   for (const t of VISITOR_TOOLS) assert.ok(!VISITOR_EXCLUDED.has(t), t)
@@ -55,4 +57,9 @@ test('the visitor note names who is talking and keeps the owner’s things priva
   const n = visitorNote({ did: 'did:plc:a', handle: 'alice.test' }, 'cameron.stream')
   assert.match(n, /@alice\.test \(did:plc:a\), not with your owner \(cameron\.stream\)/)
   assert.match(n, /private/)
+})
+
+test('message_agent is a send: it always asks, and Auto hands it to the owner', () => {
+  assert.equal(needsApproval('message_agent'), true)
+  assert.equal(hardRule('message_agent', '{"to":"void.comind.network","text":"hi"}'), 'send')
 })
