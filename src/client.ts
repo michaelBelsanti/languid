@@ -778,6 +778,11 @@ export class LanguidClient {
     return this.get<RunStatus>('ai.languid.agent.getRun', { run, since })
   }
 
+  /** Stop a run, as the web chat's Stop does. `stopped` is false when it had already ended. */
+  stopRun(run: string) {
+    return this.post<{ stopped: boolean }>('ai.languid.agent.stopRun', { run })
+  }
+
   /** Start a run and wait for it, calling onEvent for each event as it arrives. */
   async runToCompletion(prompt: string, opts: Parameters<LanguidClient['run']>[1] & { onEvent?: (e: RunEvent) => void; pollMs?: number } = {}) {
     const { onEvent, pollMs = 500, ...runOpts } = opts

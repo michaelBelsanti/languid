@@ -4371,6 +4371,14 @@ export function createService(opts: ServeOptions) {
     },
     // The owner answers a call waiting for their yes: writes their ai.languid.tool.approval and
     // wakes the run. 409 NotWaiting when it was answered, expired, or nothing waits on it.
+    // Stop a service-side run, as the web chat's Stop does: the turn ends, and its waiting approvals are denied.
+    'ai.languid.agent.stopRun': async ({ run }, caller) => {
+      const r = ownRun(run, caller)
+      if (r.status !== 'running') return { stopped: false }
+      await runs.controls(r.id)?.stop()
+      log(`${r.agent}: run ${r.id} stopped via xrpc`)
+      return { stopped: true }
+    },
     'ai.languid.approval.answer': async ({ agent, request, approved, always, via }: ApprovalAnswerInput, caller) => {
       const h = await store(agent, caller.did)
       if (typeof approved !== 'boolean') throw invalid('approved must be true or false')

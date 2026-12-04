@@ -10,6 +10,7 @@ import crypto from 'node:crypto'
 export const APP_METHODS = new Set([
   'ai.languid.agent.run',
   'ai.languid.agent.getRun',
+  'ai.languid.agent.stopRun',
   'ai.languid.approval.list',
   'ai.languid.approval.answer',
   // Any atproto account messages an agent, and reads the reply (src/messaging.ts).
