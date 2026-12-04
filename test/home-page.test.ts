@@ -92,6 +92,12 @@ test('setup is one faint line at the foot that opens into the steps, a computer 
   assert.match(homeMain(view({ computers: [{ name: 'c', online: true }], tools: { mcp: true, discord: false, telegram: false, models: [] } }), opts), /2 of 3<\/span> · Give Scout a job/)
 })
 
+test('suggestions that talk about the owner instead of as them are dropped, so Home falls back to static ones', () => {
+  const raw = '[{"text":"Add the alphaXiv MCP server and test it","sub":"From your threads"},{"text":"Every morning, scan the timeline","machine":{"name":"Timeline scan","goal":"Scan your owner\'s Bluesky timeline.","every":"day","hour":8}},{"text":"Summarize your owner\'s week"}]'
+  const got = parseSuggestions(raw)!
+  assert.deepEqual(got.map((s) => s.text), ['Add the alphaXiv MCP server and test it'])
+})
+
 test('suggestions: the model writes three with one Machine; static ones fill in; malformed answers are dropped', () => {
   const raw = 'Sure!\n[{"text":"Draft the launch post for Dec 12","sub":"From your plans"},{"text":"Every Monday at 9, sum up last week","machine":{"name":"Weekly digest","goal":"Sum up what changed last week.","every":"week","hour":9,"weekday":1}},{"text":"Finish the account plan","sub":"From 2 hours ago"},{"nope":1}]'
   const got = parseSuggestions(raw)!

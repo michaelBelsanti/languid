@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 237, date: '2026-12-04', title: 'Ideas and routines in your own words', body: 'Ideas on Home and the routines your agent suggests are now written as you talking to your agent, like “Scan my Bluesky timeline and send me the three best posts”, so it’s clear who each line is from.', href: '/docs/routines' },
   { n: 236, date: '2026-12-04', title: 'Your agent in any ACP app', body: 'Use your agent from any app that speaks the Agent Client Protocol: editors such as Zed and JetBrains, terminal apps, Slack and Telegram bridges, scripts and other agents. Point the app at languid acp with your agent\'s handle. Approvals, Ask first, Auto and Allow all, the model menu, /compact and your earlier threads all work there. Run languid update first.', href: '/docs/acp' },
   { n: 235, date: '2026-12-04', title: 'A tidier Memory page', body: 'Each memory block is now one row: its name, what it holds and how full it is, with pinned blocks first. Open a row to read the block, pin or unpin it, or send a correction.', href: '/docs/agents#memory-blocks' },
   { n: 234, date: '2026-12-04', title: 'Mention your agent on Colibri', body: 'Mention your agent in a Colibri Space, or reply to one of its messages, and it wakes up and decides whether to answer. A reply in that channel posts without asking you. Posting anywhere else still asks.', href: '/docs/colibri#when-someone-mentions-your-agent' },

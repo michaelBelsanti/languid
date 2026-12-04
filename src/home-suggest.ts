@@ -8,7 +8,7 @@ import { TITLE_MODEL } from './auto-title.ts'
 import type { AboutGoal } from './records.ts'
 
 export interface Suggestion {
-  /** One line, in the owner's words to the agent. */
+  /** One line, in the owner's words to the agent: "I" is the owner, "you" the agent. */
   text: string
   /** A muted line under it. */
   sub: string
@@ -19,6 +19,8 @@ export interface Suggestion {
 }
 
 const MAX_TEXT = 100
+/** A suggestion that talks about the owner instead of as them ("your owner's timeline"): Home shows a static one instead. */
+const WRONG_VOICE = /\byour (owner|human)\b/i
 const clip = (s: string, n: number) => {
   const t = s.replace(/\s+/g, ' ').trim()
   return t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t
@@ -97,9 +99,10 @@ export function parseSuggestions(raw: string): Suggestion[] | undefined {
     if (!x || typeof x !== 'object' || typeof (x as any).text !== 'string') continue
     const s = x as any
     const text = clip(s.text, MAX_TEXT)
-    if (!text) continue
+    if (!text || WRONG_VOICE.test(text)) continue
     const m = s.machine
     if (m && typeof m === 'object' && typeof m.goal === 'string' && m.goal.trim()) {
+      if (WRONG_VOICE.test(m.goal)) continue
       const every = m.every === 'hour' || m.every === 'week' ? m.every : 'day'
       const hour = Number.isInteger(m.hour) && m.hour >= 0 && m.hour <= 23 ? m.hour : 9
       const weekday = Number.isInteger(m.weekday) && m.weekday >= 0 && m.weekday <= 6 ? m.weekday : 1
@@ -115,8 +118,11 @@ export function parseSuggestions(raw: string): Suggestion[] | undefined {
 
 const SYSTEM =
   'You suggest what someone might ask their AI agent to do next. Reply with only a JSON array of 3 objects. ' +
-  'Each has "text": one short line in the person’s own voice, addressed to the agent (under 90 characters), and "sub": a muted hint under it (under 40 characters), such as where the idea came from. ' +
-  'Exactly one of the three also has "machine": recurring background work, as {"name": a 2-4 word name, "goal": what to do each run, in the second person, "every": "hour", "day" or "week", "hour": 0-23, "weekday": 0-6 (0 is Sunday, for "week")}; its "text" says the schedule, like "Every Monday at 9, …". ' +
+  'Each has "text": one short line the person sends to the agent (under 90 characters), and "sub": a muted hint under it (under 40 characters), such as where the idea came from. ' +
+  'Exactly one of the three also has "machine": recurring background work, as {"name": a 2-4 word name, "goal": the message the agent gets each run, "every": "hour", "day" or "week", "hour": 0-23, "weekday": 0-6 (0 is Sunday, for "week")}; its "text" says the schedule, like "Every Monday at 9, …". ' +
+  'Write every "text" and "goal" as the person speaking to their agent: "I", "me" and "my" are the person, "you" is the agent. ' +
+  'Right: "Add the alphaXiv MCP server and test it with a real paper search", "Scan my Bluesky timeline and send me the three best posts". ' +
+  'Wrong: "Attach the alphaXiv MCP server to me", "Scan your owner’s timeline". Never write "your owner" or refer to the person in the third person. ' +
   'Base them on what the agent remembers and the recent threads; be specific, never generic. No markdown, no emoji.'
 
 /** Three suggestions from the agent's memory and recent thread titles, or undefined when there's no model, no credit, or the call fails. Never throws. */

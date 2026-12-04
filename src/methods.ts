@@ -973,7 +973,7 @@ const triggerSchema: Schema = {
 }
 const machineFields: Record<string, Schema> = {
   name: str('A short name, 1-200 characters, shown to your owner'),
-  goal: str('The message you get when it wakes you, written to yourself: you get it as the run\'s instructions, with no other context (and, for recordWritten, the new records). Up to 8000 bytes.'),
+  goal: str('The message you get when it wakes you, as the run\'s instructions with no other context (and, for recordWritten, the new records). Write it as your owner\'s instruction to you, in their voice: "Scan my Bluesky timeline and send me the three best posts", never "Scan your owner\'s timeline". Your owner reads and edits it on the routine\'s page. Up to 8000 bytes.'),
   trigger: triggerSchema,
   model: { type: ['object', 'null'], description: 'The model runs use, { provider, id }, one your owner can run in the chat. Omit for your own model. Your owner\'s Languid credit pays only for the models it covers; others need their own key.', properties: { provider: { type: 'string' }, id: { type: 'string' } }, required: ['provider', 'id'] },
   permissions: {
