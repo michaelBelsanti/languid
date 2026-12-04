@@ -30,6 +30,8 @@ export interface SettingsView {
   handle: string
   /** True for the service's ops account, which cannot mint PDS app passwords. */
   opsAccount?: boolean
+  /** The agent is its owner's own account: Languid can't manage its app passwords. */
+  ownAccount?: boolean
   /** The suffix every handle on its PDS has, like ".languid.ai". */
   handleDomain: string
   /** Whether the owner can change the handle here: only for accounts Languid made on its own PDS. */
@@ -823,7 +825,7 @@ export function agentSettingsPage(v: SettingsView): Page {
   const cards: Record<string, string> = {
     name: nameCard,
     handle: handleCard,
-    'app-passwords': v.opsAccount ? '' : appPasswordsCard(v.agent),
+    'app-passwords': v.opsAccount || v.ownAccount ? '' : appPasswordsCard(v.agent),
     model: modelCard,
     instructions: promptCard,
     'long-threads': compactionCard,

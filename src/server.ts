@@ -9157,6 +9157,7 @@ export function createService(opts: ServeOptions) {
         ...(reads.agent(name)?.displayName ? { displayName: reads.agent(name)!.displayName } : {}),
         handle: h.entry.agent.handle,
         ...(isOpsAgent(reads.view(), name) ? { opsAccount: true } : {}),
+        ...(h.entry.self ? { ownAccount: true } : {}),
         handleEditable: !h.entry.self && !isOpsAgent(reads.view(), name) && hostedHere(h.entry, reads.pds()),
         handleDomain: await ownerDomain().catch(() => h.entry.agent.handle.slice(h.entry.agent.handle.indexOf('.'))),
         did: h.entry.agent.did,

@@ -407,3 +407,16 @@ test('only an account Languid made on its own PDS gets the handle editor', async
   assert.equal(hostedHere({ self: true }, servicePds), false, "the owner's own account")
   assert.equal(hostedHere({ self: true, linked: true, pds: 'https://bsky.social' }, servicePds), false, 'an account on another PDS')
 })
+
+test('an agent that is its owner’s own account has no App passwords card', async () => {
+  const { agentSettingsPage } = await import('../src/agent-settings.ts')
+  const base = {
+    agent: 'void', handle: 'void.comind.network', handleDomain: '.languid.ai', tab: 'general', did: 'did:plc:x', model: { provider: 'a', id: 'b' }, models: [], systemPrompt: '', compaction: {},
+    wakeOnJobEnd: false, computers: [], rules: [], blocks: [], defaultPolicy: '{}', writeRules: [],
+  }
+  const made = agentSettingsPage(base).body
+  assert.match(made, /id="app-passwords"/)
+  assert.match(made, /<input id="app-password-name" required maxlength="32"/)
+  assert.doesNotMatch(made, /Sign in as your agent in another app|Use up to 32 characters/)
+  assert.doesNotMatch(agentSettingsPage({ ...base, ownAccount: true }).body, /id="app-passwords"/)
+})

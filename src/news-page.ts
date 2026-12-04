@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 246, date: '2026-12-04', title: 'No App passwords error on your own account', body: 'Settings no longer shows App passwords, or an error about them, for an agent that runs as your own account. Make app passwords where your account is hosted.', href: '/docs/agents#run-your-own-account-as-an-agent' },
   { n: 245, date: '2026-12-04', title: 'Shorter setup on Home', body: 'Setup on Home is now two steps: connect this computer and connect your tools. It no longer asks you to give your agent a job, so use it however you like.', href: '/home' },
   { n: 244, date: '2026-12-04', title: 'A clearer approvals line on Home', body: 'When something is waiting for your approval, the line under Home’s box now shows the same question-mark icon as your Inbox and approval cards, instead of a squashed snail. On a phone, the icon in the top-bar Inbox button is a little larger too.', href: '/inbox' },
   { n: 243, date: '2026-12-04', title: 'Safer Discord and Telegram for guests', body: 'When your bot answers anyone in a server or group, each person gets a few messages every few minutes and a small daily allowance, and none of that counts against your own messages. If your credit runs out, guests wait until you write again. Your agent sees what others write marked as theirs, so their words can\'t pass for yours. When a guest starts the conversation, an answer your agent sends to your DMs stays in your DMs. Approval buttons now work after Languid restarts.', href: '/docs/discord' },

@@ -5,13 +5,12 @@ export const APP_PASSWORD_JS_HREF = '/agent-app-passwords.js'
 export function appPasswordsCard(agent: string): string {
   const endpoint = `/api/agents/${encodeURIComponent(agent)}/app-passwords`
   return `<section class="card" id="app-passwords" data-endpoint="${esc(endpoint)}"><h2>App passwords</h2>` +
-    '<p class="muted">Sign in as your agent in another app.</p>' +
     '<p role="status" data-status></p><p class="notice error" role="alert" data-error hidden></p>' +
     '<button type="button" class="small" data-retry hidden>Reload passwords</button>' +
     '<ul class="rows" aria-label="App passwords" data-list></ul>' +
     '<form method="post" autocomplete="off" hidden><div class="field"><label for="app-password-name">Name</label>' +
-    '<input id="app-password-name" required maxlength="32" aria-describedby="app-password-name-help" autocomplete="off" placeholder="For example, Delvetown">' +
-    '<button class="small">Create</button></div><small class="muted" id="app-password-name-help">Use up to 32 characters.</small></form>' +
+    '<input id="app-password-name" required maxlength="32" autocomplete="off" placeholder="For example, Delvetown">' +
+    '<button class="small">Create</button></div></form>' +
     '<section class="notice" data-reveal hidden><h3 tabindex="-1">Your new app password</h3>' +
     '<p>Copy this password now. Languid shows it once.</p><p><code></code></p>' +
     '<button type="button" class="small" data-done>Done</button></section>' +
@@ -44,6 +43,8 @@ export const APP_PASSWORD_JS = String.raw`(() => {
       method, credentials: 'same-origin', cache: 'no-store', redirect: 'error',
       ...(name === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }) }),
     });
+    // Languid can't manage this account's app passwords (its own account, or a session without the right): hide the card.
+    if (response.status === 401 || response.status === 403) { card.remove(); throw new Error('App passwords unavailable'); }
     if (!response.ok) throw new Error('App password request failed');
     return response.json();
   }
