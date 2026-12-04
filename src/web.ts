@@ -1161,7 +1161,7 @@ const STYLE = [
     '.nav-toggle:hover{background:var(--tint2);color:var(--fg)}.nav-toggle svg{width:20px;height:20px}' +
     'body.wide:has(.app-nav a[href="/inbox"] .state.count) .thread-bar .nav-toggle::after{content:"";position:absolute;top:6px;right:5px;width:6px;height:6px;border-radius:50%;background:var(--fg);box-shadow:0 0 0 2px var(--bg)}' +
     '.app-top .m-inbox{display:inline-flex;align-items:center;gap:.25rem;flex:none;margin-left:auto;height:2rem;padding:0 .65rem;border:1px solid var(--fg);border-radius:var(--r-pill);font-size:var(--t-xs);font-weight:var(--w-medium);color:var(--fg);text-decoration:none;white-space:nowrap}' +
-    '.app-top .m-inbox:hover{background:var(--tint2)}.app-top .m-inbox svg{width:15px;height:15px;flex:none}' +
+    '.app-top .m-inbox:hover{background:var(--tint2)}.app-top .m-inbox svg{width:17px;height:17px;flex:none}' +
     '.app-top{position:sticky;top:0;z-index:20;height:auto;min-height:calc(3.25rem + env(safe-area-inset-top));display:flex;align-items:center;justify-content:flex-start;gap:var(--s-2);' +
       'padding:env(safe-area-inset-top) max(var(--s-3),env(safe-area-inset-right)) 0 max(var(--s-2),env(safe-area-inset-left));border-bottom:1px solid var(--hair);background:var(--bg)}' +
     '.app-top nav{display:none}' +

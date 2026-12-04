@@ -6,7 +6,7 @@
 
 import crypto from 'node:crypto'
 import type { Suggestion } from './home-suggest.ts'
-import { agentBase, COPY_INNER, esc, LOGO, riskNotice } from './web.ts'
+import { agentBase, COPY_INNER, esc, ICON_NEEDS_YOU, LOGO, riskNotice } from './web.ts'
 
 export type HomeOs = 'mac' | 'linux' | 'windows'
 
@@ -121,7 +121,7 @@ export const HOME_STYLE =
   '.home .needs{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:var(--s-2);margin:var(--s-3) 0 0;font-size:var(--t-sm);color:var(--ink2)}' +
   // Open Inbox: a Control, the outlined pill (docs/design-system.md).
   '.home .needs .open-inbox{display:inline-flex;align-items:center;height:var(--control-sm);margin-left:var(--s-1);padding:0 var(--s-4);border:1px solid var(--muted);border-radius:var(--r-pill);color:var(--fg);text-decoration:none}.home .needs .open-inbox:hover{border-color:var(--fg)}' +
-  '.home .needs .shell{height:15px;width:auto;flex:none}' +
+  '.home .needs .asking{width:20px;height:20px;flex:none;color:var(--fg)}' +
   // Suggestions: hairline rows, an icon, one line and a muted one under it.
   '.home .sugg{list-style:none;margin:var(--s-5) 0 0;padding:0}' +
   '.home .sugg li{padding:0;text-indent:0;border-top:1px solid var(--hair)}.home .sugg li::before{content:none}.home .sugg li:first-child{border-top:0}' +
@@ -230,8 +230,11 @@ const SPARK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke
 const CHEV = '<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 7l5 5-5 5"/></svg>'
 const PICKED = '<svg class="check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>'
 const UP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 18.5v-13M6.5 11 12 5.5 17.5 11"/></svg>'
-/** The shell with its head up: something needs you. */
-const ASKING = '<svg class="shell" viewBox="8 19 50 37" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 44a5 5 0 1 1 5-5 10 10 0 1 1-10-10 15 15 0 0 1 15 15"/><path d="M26 54H44Q53 54 53 45C53 39 50 35 49 30M53 45C53 39 56 35 57 31"/></svg>'
+/**
+ * Something waits on you: the asking icon, as the Inbox count and approval cards show it (docs/design-system.md, rule 2).
+ * A function, not a constant: web.ts imports this module, so its icons aren't set yet while this one loads.
+ */
+const asking = () => ICON_NEEDS_YOU.replace('<svg ', '<svg class="asking" ')
 
 /** Where a routine suggestion opens: the agent's Routines page with New routine filled in. */
 export function machineHref(agent: string, m: NonNullable<Suggestion['machine']>): string {
@@ -260,7 +263,7 @@ export function homeMain(v: HomeView, o: { agent: string; name: string; notice?:
     `</form>`
 
   const needs = v.waiting
-    ? `<p class="needs">${ASKING}<span>${v.waiting === 1 ? '1 approval waiting' : `${v.waiting} approvals waiting`}</span><a class="open-inbox" href="/inbox">Open Inbox</a></p>`
+    ? `<p class="needs">${asking()}<span>${v.waiting === 1 ? '1 approval waiting' : `${v.waiting} approvals waiting`}</span><a class="open-inbox" href="/inbox">Open Inbox</a></p>`
     : ''
 
   const row = (s: Suggestion) =>
