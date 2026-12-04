@@ -2541,13 +2541,14 @@ export class AgentStore {
 
   /**
    * Calls of the thread's latest reply that wait for the owner's answer to an open request, with no
-   * result yet: they outlive a restart (a tool call's own ask; a script's asks don't, since the
-   * script itself stopped).
+   * result yet: they outlive a restart (a tool call's own ask, or a script's: its asked method call
+   * runs once the owner allows it).
    */
   parkedCalls(thread: string, at = Date.now(), message?: string): Rec<ToolCall>[] {
     return this.unfinishedCalls(thread, message).filter((c) => {
       const r = this.requestFor(c.rkey)
-      return !!r && this.requestOpen(r, at)
+      if (r && this.requestOpen(r, at)) return true
+      return this.approvalRequests().some((q) => q.value.n !== undefined && !q.value.machine && q.value.call.uri.endsWith(`/${c.rkey}`) && this.requestOpen(q, at))
     })
   }
 
@@ -2588,10 +2589,21 @@ export class AgentStore {
       && this.authenticChatRecord(r))
   }
 
+  /**
+   * A script's asks for this exact call (`n` set) that are still open: the script waited on the
+   * owner when the service restarted, and the question waits on in the Inbox until they answer.
+   */
+  chatScriptRequestsFor(call: Rec<ToolCall>): Rec<ApprovalRequest>[] {
+    return this.approvalRequests().filter((r) => r.value.n !== undefined && !r.value.machine && !!r.value.method
+      && r.value.thread === call.value.thread && r.value.call?.uri === call.uri && r.value.call?.cid === call.cid
+      && this.requestOpen(r) && this.authenticChatRecord(r))
+  }
+
   chatParkedCalls(thread: string, message?: string): Rec<ToolCall>[] {
     return this.unfinishedCalls(thread, message).filter((c) => {
       const r = this.chatRequestFor(c)
-      return !!r && this.requestOpen(r) && !this.chatApprovalReleased?.(thread, c.rkey, 'check')
+      const open = (!!r && this.requestOpen(r)) || this.chatScriptRequestsFor(c).length > 0
+      return open && !this.chatApprovalReleased?.(thread, c.rkey, 'check')
     })
   }
 

@@ -12,9 +12,11 @@ import { decide, isServiceRule, isXrpcRule, visible, XRPC_CALL_METHOD, type Poli
 import type { NestedCall } from './records.ts'
 import type { AgentStore, ScriptApproval } from './store.ts'
 
-const TIMEOUT_MS = 60_000
-/** A policy that can ask the owner gives scripts five minutes, long enough to wait for an answer. */
-const TIMEOUT_ASKING_MS = 5 * 60_000
+/**
+ * A script's time limit: a minute, or five when its policy can ask the owner. Waiting on the owner
+ * doesn't count (ScriptClock). Tests shorten them.
+ */
+export const scriptLimits = { ms: 60_000, askingMs: 5 * 60_000 }
 const MEMORY_LIMIT = 64 * 1024 * 1024
 /** Script output beyond this is cut off, to keep one call from filling the context. */
 export const MAX_SCRIPT_OUTPUT = 30_000
@@ -102,7 +104,14 @@ function sandboxTool(m: Method, store: AgentStore, getPolicy: () => Policy, call
         const shown = (await m.approval?.((args ?? {}) as Record<string, unknown>, store)) ?? { intention: describeCall(req), args }
         const n = ++asked.n
         asked.waiting.add(m.nsid)
-        const ok = await store.approveScriptCall(callId, n, m.nsid, shown.intention, shown.args, callSignal, approve)
+        // The owner takes as long as they take: the script's time limit stops while it waits on them.
+        const resume = asked.clock?.pause()
+        let ok: true | string
+        try {
+          ok = await store.approveScriptCall(callId, n, m.nsid, shown.intention, shown.args, callSignal, approve)
+        } finally {
+          resume?.()
+        }
         // Still listed when the script stopped first, so its output can say the call didn't run.
         if (!callSignal.aborted) asked.waiting.delete(m.nsid)
         if (ok !== true && callSignal.aborted) {
@@ -166,10 +175,66 @@ function otherTools(words: string[]) {
   }))
 }
 
-/** A script's approval asks: how many, and the methods still waiting on the owner. */
+/** A script's approval asks: how many, the methods still waiting on the owner, and the script's clock. */
 interface Asked {
   n: number
   waiting: Set<string>
+  clock?: ScriptClock
+}
+
+/**
+ * A script's time limit that counts only the time it isn't waiting on its owner. An approval waits
+ * in the Inbox until the owner answers, however long that takes (Cameron, 2026-12-03: "This
+ * shouldn't time out"), so a script asking the owner must not be stopped by its clock meanwhile.
+ * `signal` aborts once the script has run `ms` outside its waits.
+ */
+export class ScriptClock {
+  readonly signal: AbortSignal
+  expired = false
+  private stopped = false
+  private readonly controller = new AbortController()
+  private left: number
+  private since = Date.now()
+  private waits = 0
+  private timer: ReturnType<typeof setTimeout> | undefined
+  private readonly ms: number
+
+  constructor(ms: number) {
+    this.ms = ms
+    this.left = ms
+    this.signal = this.controller.signal
+    this.arm()
+  }
+
+  /** Stop the clock while the script waits on the owner; call what it returns once the wait is over. */
+  pause(): () => void {
+    if (this.waits++ === 0 && !this.expired) {
+      clearTimeout(this.timer)
+      this.timer = undefined
+      this.left -= Date.now() - this.since
+    }
+    let done = false
+    return () => {
+      if (done) return
+      done = true
+      if (--this.waits === 0 && !this.expired && !this.stopped) this.arm()
+    }
+  }
+
+  /** The script is over: a wait that ends after it doesn't start the clock again. */
+  stop() {
+    this.stopped = true
+    clearTimeout(this.timer)
+    this.timer = undefined
+  }
+
+  private arm() {
+    this.since = Date.now()
+    this.timer = setTimeout(() => {
+      this.expired = true
+      this.controller.abort(new Error(`Execution timed out after ${this.ms} ms`))
+    }, Math.max(0, this.left))
+  }
 }
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s)
@@ -182,6 +247,20 @@ export interface ScriptOutcome {
   value?: unknown
 }
 
+/** Each agent's scripts still going, so a service that closes can end them (abandonScripts). */
+const liveScripts = new WeakMap<AgentStore, Set<CodemodeSandbox>>()
+const abandoned = new WeakSet<AgentStore>()
+
+/**
+ * The service is closing: end the agent's scripts (one waiting on the owner would otherwise hold its
+ * worker thread forever) without giving their calls a result, so their records stay as they are and
+ * the next process picks their questions up (adoptParked).
+ */
+export function abandonScripts(store: AgentStore) {
+  abandoned.add(store)
+  for (const sandbox of liveScripts.get(store) ?? []) void sandbox.close().catch(() => undefined)
+}
+
 /**
  * Run one script of the xrpc tool for an agent. `turn` is the records of the turn it runs in
  * ("collection/rkey"), which search leaves out. `callId` is the xrpc call's, for asking the owner
@@ -190,8 +269,9 @@ export interface ScriptOutcome {
 export async function runScript(store: AgentStore, code: unknown, signal?: AbortSignal, turn?: Set<string>, callId?: string, policy?: Policy, approve?: ScriptApproval | null): Promise<ScriptOutcome> {
   if (typeof code !== 'string' || !code.trim()) return { text: 'code is required: the body of an async JavaScript function', isError: true, calls: [] }
   const calls: NestedCall[] = []
-  const asked: Asked = { n: 0, waiting: new Set() }
   const initialPolicy = policy ?? store.policy()
+  const clock = new ScriptClock(approve || initialPolicy.rules.some((r) => r.effect === 'approve') ? scriptLimits.askingMs : scriptLimits.ms)
+  const asked: Asked = { n: 0, waiting: new Set(), clock }
   const getPolicy = policy ? () => policy : () => store.policy()
   const tools = visibleMethods(initialPolicy).map((m) => sandboxTool(m, store, getPolicy, calls, turn, signal, callId, asked, approve))
   const find = (name: unknown) => tools.find((t) => t.name === name || toCodemodeIdentifier(t.name) === name)
@@ -222,14 +302,23 @@ export async function runScript(store: AgentStore, code: unknown, signal?: Abort
     },
   ]
 
-  const sandbox = new CodemodeSandbox({ tools, globals, timeoutMs: approve || initialPolicy.rules.some((r) => r.effect === 'approve') ? TIMEOUT_ASKING_MS : TIMEOUT_MS, memoryLimitBytes: MEMORY_LIMIT })
+  // No deadline of the sandbox's own: the clock is the deadline, and it stops while the owner is asked.
+  const sandbox = new CodemodeSandbox({ tools, globals, timeoutMs: Number.POSITIVE_INFINITY, memoryLimitBytes: MEMORY_LIMIT })
+  const live = liveScripts.get(store) ?? new Set()
+  liveScripts.set(store, live)
+  live.add(sandbox)
   try {
-    const r = await sandbox.execute(code, { signal })
+    const r = await sandbox.execute(code, { signal: signal ? AbortSignal.any([signal, clock.signal]) : clock.signal })
+    // Ended by a closing service: no result, as if the process had gone (it is going).
+    if (abandoned.has(store)) {
+      clock.stop()
+      await new Promise<never>(() => undefined)
+    }
     const parts = r.output.map((o) => (o.type === 'text' ? o.text : '[image]'))
     if (r.ok && r.value !== undefined) parts.push(JSON.stringify(r.value))
     // Read before close() settles the waits: the methods whose approval was still open when it stopped.
     const unanswered = [...asked.waiting]
-    if (!r.ok) parts.push(`${r.error.kind} error: ${r.error.stack ?? r.error.message}`)
+    if (!r.ok) parts.push(clock.expired && !signal?.aborted ? `timeout error: ${(clock.signal.reason as Error).message}` : `${r.error.kind} error: ${r.error.stack ?? r.error.message}`)
     if (!r.ok && unanswered.length) {
       parts.push(
         `Your owner hadn't answered the approval for ${unanswered.join(', ')} when the script stopped, so ${unanswered.length > 1 ? 'those calls' : 'that call'} didn't run, nothing was created or changed by ${unanswered.length > 1 ? 'them' : 'it'}, and the question was withdrawn from their Inbox. ` +
@@ -243,6 +332,8 @@ export async function runScript(store: AgentStore, code: unknown, signal?: Abort
     }
     return { text, isError: !r.ok, calls, value: r.ok ? r.value : undefined }
   } finally {
+    clock.stop()
+    live.delete(sandbox)
     await sandbox.close()
   }
 }

@@ -145,6 +145,7 @@ import {
   type McpTool,
 } from './mcp.ts'
 import { asksForMethods, GROUP_POSTS, specByName, takesLock, withoutIntention } from './tools.ts'
+import { abandonScripts, callMethod, MAX_SCRIPT_OUTPUT } from './codemode.ts'
 import { DESKTOP_TOOLS } from './desktop.ts'
 import { fireNow, FULL_LIST_MS, listWakeupInputs, nextSweepAt, pendingWakeups, performWakeup, reconcileWakeups, ref, type OpLog, type RecordWatch } from './wakeups.ts'
 import { issueAction } from './ops-issues.ts'
@@ -485,6 +486,9 @@ const NOT_NOW = 'not now'
 const NOT_NOW_ANSWER = "your owner said not now. Don't suggest a routine again in this thread"
 /** Why a script's question was withdrawn: the script stopped (its time limit, or the run was stopped) before the owner answered. */
 const SCRIPT_STOPPED = 'the script stopped before your owner answered'
+/** A script's method call that asked the owner, parked across a restart: its own id (`<callId>.<n>`), method and arguments as they saw them. */
+type ScriptAsk = { id: string; method: string; arguments: string }
+const clipResult = (text: string) => (text.length > MAX_SCRIPT_OUTPUT ? `${text.slice(0, MAX_SCRIPT_OUTPUT)}…` : text)
 
 type NewRunEvent = RunEvent extends infer E ? (E extends RunEvent ? Omit<E, 'seq'> : never) : never
 
@@ -2709,7 +2713,8 @@ export function createService(opts: ServeOptions) {
       n = Number(call.callId.slice(dot + 1))
     }
     if (!rec) return undefined
-    return writeCallRequest(h, rec, call, always, expires, n, n === undefined && needsApproval(rec.value.tool), machine)
+    // A script's ask is attested too: after a restart, the owner's yes to it runs its method call (adoptParked).
+    return writeCallRequest(h, rec, call, always, expires, n, n !== undefined || needsApproval(rec.value.tool), machine)
   }
 
   function writeCallRequest(h: Harness, rec: SpaceRecord<ToolCall>, call: { tool: string; argumentsJson: string; assignedComputer?: string }, always: AlwaysRule | undefined, expires: number, n?: number, attest = false, machine?: SpaceRecord<Machine>) {
@@ -3053,7 +3058,7 @@ export function createService(opts: ServeOptions) {
   /** Threads of the agent with calls parked on an open request and no run: give each a parked run. */
   function adoptAllParked(h: Harness) {
     // A Machine run's asks aren't a chat run's: its worker picks the thread up once they're answered.
-    const threads = new Set(h.approvalRequests().filter((r) => r.value.n === undefined && !r.value.machine && !r.value.elicitation && h.requestOpen(r)).map((r) => r.value.thread))
+    const threads = new Set(h.approvalRequests().filter((r) => !r.value.machine && !r.value.elicitation && h.requestOpen(r)).map((r) => r.value.thread))
     for (const th of threads) {
       if (runs.busy(h.entry.name, th) || pickingUp.has(runKey(h.entry.name, th))) continue
       const intent = h.chatIntent(th)
@@ -3081,32 +3086,42 @@ export function createService(opts: ServeOptions) {
     const approvals = new Map<string, (approved: boolean, reason?: string) => void>()
     const outcomes = new Map<string, true | string>()
     const approvedCalls = new Map(parked.map((call) => [call.value.callId, call]))
+    /** A script's asks the restart cut its wait on, by the script's call: answered, each asked method call runs alone. */
+    const scriptAsks = new Map<string, ScriptAsk[]>()
     const timers: ReturnType<typeof setTimeout>[] = []
     let stopped = false
     for (const c of parked) {
-      const req = h.chatRequestFor(c)!
       const callId = c.value.callId
-      approvals.set(callId, (approved, reason) => {
-        if (!approvals.has(callId)) return
-        if (approved && !releaseChatApproval(h, th, c.rkey)) {
-          approved = false
-          reason = 'the approval could not be saved safely'
-        }
-        approvals.delete(callId)
-        approvalWaiters.dropRun(req.uri)
-        push({ type: 'decision', id: callId, approved, ...(reason ? { reason } : {}) })
-        outcomes.set(callId, approved ? true : reason === 'no answer in time' ? NO_ANSWER : reason === 'the run was stopped' ? reason : 'the owner denied this tool call')
-        if (approvals.size) return
-        for (const t of timers) clearTimeout(t)
-        void continueParked(h, run, outcomes, approvedCalls, stopped, toolReply)
-      })
-      approvalWaiters.addRun(req.uri, { run: run.id, callId })
-      const timer = expiryTimer(Date.parse(req.value.expiresAt), () => approvals.get(callId)?.(false, 'no answer in time'))
-      if (timer) timers.push(timer)
+      const direct = h.chatRequestFor(c)
+      const asks = direct && h.requestOpen(direct) ? [direct] : h.chatScriptRequestsFor(c)
       // The request keeps its own copy of the arguments: the call record may be a stub (stubIdle).
-      const args = c.value.argumentsJson || req.value.arguments
-      push({ type: 'tool_call', id: callId, tool: c.value.tool, arguments: args, computer: c.value.assignedComputer, machine: c.value.assignedComputer })
-      push({ type: 'approval', id: callId, tool: c.value.tool, arguments: args, computer: c.value.assignedComputer, machine: c.value.assignedComputer, ...(req.value.always ? { always: req.value.always } : {}), request: req.uri })
+      push({ type: 'tool_call', id: callId, tool: c.value.tool, arguments: c.value.argumentsJson || asks[0]!.value.arguments, computer: c.value.assignedComputer, machine: c.value.assignedComputer })
+      if (asks[0]!.value.n !== undefined) scriptAsks.set(callId, asks.map((r) => ({ id: `${callId}.${r.value.n}`, method: r.value.method!, arguments: r.value.arguments })))
+      for (const req of asks) {
+        // A script's ask is answered by its own id (`<callId>.<n>`), as while the script waited.
+        const id = req.value.n === undefined ? callId : `${callId}.${req.value.n}`
+        approvals.set(id, (approved, reason) => {
+          if (!approvals.has(id)) return
+          // One release per call: a script's first allowed ask takes it, and the others ride on it.
+          if (approved && !scriptOutcomes(scriptAsks.get(callId), outcomes).some((o) => o === true) && !releaseChatApproval(h, th, c.rkey)) {
+            approved = false
+            reason = 'the approval could not be saved safely'
+          }
+          approvals.delete(id)
+          approvalWaiters.dropRun(req.uri)
+          push({ type: 'decision', id, approved, ...(reason ? { reason } : {}) })
+          outcomes.set(id, approved ? true : reason === 'no answer in time' ? NO_ANSWER : reason === 'the run was stopped' ? reason : 'the owner denied this tool call')
+          if (approvals.size) return
+          for (const t of timers) clearTimeout(t)
+          void continueParked(h, run, outcomes, approvedCalls, stopped, toolReply, scriptAsks)
+        })
+        approvalWaiters.addRun(req.uri, { run: run.id, callId: id })
+        const timer = expiryTimer(Date.parse(req.value.expiresAt), () => approvals.get(id)?.(false, 'no answer in time'))
+        if (timer) timers.push(timer)
+        const tool = req.value.n === undefined ? c.value.tool : req.value.method!
+        const args = req.value.n === undefined ? c.value.argumentsJson || req.value.arguments : req.value.arguments
+        push({ type: 'approval', id, tool, arguments: args, computer: c.value.assignedComputer, machine: c.value.assignedComputer, ...(req.value.always ? { always: req.value.always } : {}), request: req.uri })
+      }
     }
     runs.setControls(run.id, {
       approvals,
@@ -3124,23 +3139,68 @@ export function createService(opts: ServeOptions) {
     return run
   }
 
+  /** The owner's answers to a script's parked asks, in order (undefined: not answered). */
+  function scriptOutcomes(asks: ScriptAsk[] | undefined, outcomes: Map<string, true | string>) {
+    return (asks ?? []).map((a) => outcomes.get(a.id))
+  }
+
+  /**
+   * The result of a script whose wait on the owner a restart cut: the script itself is gone, so each
+   * method call the owner allowed runs on its own, with the arguments they saw, and the agent hears
+   * what each did. Nothing the script was to do after them ran.
+   */
+  async function runScriptAsks(h: Harness, callId: string, asks: ScriptAsk[], outcomes: Map<string, true | string>, stopped: boolean) {
+    const lines = ['The service restarted while this script waited on your owner, so the script stopped there: nothing after the calls below ran.']
+    let failed = true
+    for (const a of asks) {
+      const outcome = outcomes.get(a.id)
+      if (outcome !== true) {
+        lines.push(`${a.method}: not run (${outcome ?? 'no answer'}).`)
+        continue
+      }
+      if (stopped) {
+        lines.push(`${a.method}: not run (the run was stopped).`)
+        continue
+      }
+      let args: Record<string, unknown> = {}
+      try {
+        const { call_intention: _i, ...rest } = JSON.parse(a.arguments) as Record<string, unknown>
+        args = rest
+      } catch {
+        // The request's arguments are the service's own JSON; unreadable, the method's own checks refuse it.
+      }
+      // The owner allowed this exact call: it runs once, through the policy's other checks as ever.
+      const r = await callMethod(h, a.method, args, a.id, undefined, undefined, async () => true)
+      if (r.error) lines.push(`${a.method}: your owner allowed it, and it failed: ${r.error}`)
+      else {
+        failed = false
+        lines.push(`${a.method}: your owner allowed it, and it ran. Result: ${clipResult(JSON.stringify(r.value) ?? 'undefined')}`)
+      }
+    }
+    return { output: lines.join('\n'), isError: failed }
+  }
+
   /** Settle a parked run's calls by the owner's answers, then go on as the same run (unless stopped). */
-  async function continueParked(h: Harness, run: Run, outcomes: Map<string, true | string>, approvedCalls: Map<string, SpaceRecord<ToolCall>>, stopped: boolean, toolReply?: string) {
+  async function continueParked(h: Harness, run: Run, outcomes: Map<string, true | string>, approvedCalls: Map<string, SpaceRecord<ToolCall>>, stopped: boolean, toolReply?: string, scriptAsks = new Map<string, ScriptAsk[]>()) {
     const name = h.entry.name
     const th = run.thread
     const push = (e: NewRunEvent) => run.events.push({ seq: run.events.length, ...e } as RunEvent)
     let launched = false
     try {
       await h.hydrateTail(th)
-      for (const [callId, outcome] of outcomes) {
+      for (const [callId, call] of approvedCalls) {
         if (toolReply && threadState.stopping) return
-        const call = approvedCalls.get(callId)
-        if (!call || h.getCall(callId) !== call || h.results.some((r) => r.value.call === call.rkey)) continue
+        const asks = scriptAsks.get(callId)
+        const outcome = asks ? true : outcomes.get(callId)
+        if (outcome === undefined || h.getCall(callId) !== call || h.results.some((r) => r.value.call === call.rkey)) continue
         let output: string
         let content: ToolResultMessage['content'] | undefined
         let isError = true
         const rule = outcome === true && call.value.tool !== 'feedback_share' ? h.decideCall(call.value) : undefined
-        if (outcome !== true) output = outcome
+        if (asks) {
+          if (rule?.effect === 'deny') output = `not allowed: ${rule.reason} (the owner's rules)`
+          else ({ output, isError } = await runScriptAsks(h, callId, asks, outcomes, stopped || !!run.stopped))
+        } else if (outcome !== true) output = outcome
         else if (run.stopped) output = 'the run was stopped'
         else if (rule?.effect === 'deny') output = `not allowed: ${rule.reason} (the owner's rules)`
         else {
@@ -12862,6 +12922,8 @@ export function createService(opts: ServeOptions) {
       if (sailTimer) clearInterval(sailTimer)
       if (creditEmailTimer) clearInterval(creditEmailTimer)
       wakeupAbort.abort()
+      // A script waiting on the owner holds a worker thread; its question outlives the process.
+      for (const h of loadedStores.values()) abandonScripts(h)
       discord.stopAll()
       await ticking
       await sailReconciling

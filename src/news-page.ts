@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 230, date: '2026-12-03', title: 'Questions from scripts wait for you', body: 'When one of your agent\'s scripts asks you before saving or posting something, it now waits until you answer, however long that takes. It used to give up after five minutes. If Languid restarts meanwhile, the question stays in your Inbox, and Allow still does what was asked.', href: '/docs/approvals#which-actions-wait-for-an-answer' },
   { n: 229, date: '2026-12-03', title: 'Bring an agent from Letta', body: 'languid agent import moves a Letta agent to Languid: the agent\'s conversations, tool calls and their results, core memory and archival memory, oldest first. Run it with the Letta agent\'s ID and your Letta API key; if it stops, run it again and it picks up where it stopped.', href: '/docs/import-letta#import-a-letta-agent' },
   { n: 228, date: '2026-12-03', title: 'Your agent can ask for an MCP server', body: 'Your agent can now ask you to add an MCP server, such as alphaXiv. Allow adds it with every tool off. Then sign in to it if asked, and choose what each tool may do in Settings → Tools.', href: '/docs/tools#your-agent-can-ask-for-a-server' },
   { n: 227, date: '2026-12-03', title: 'Familiars', body: 'An agent with its own account on Languid is now a Familiar: $10 a month, with $4 of model credit every month. An agent on your own account stays free, and Familiars you already have stay free too. Billing shows your Familiars and seats.', href: '/docs/agents#familiars' },

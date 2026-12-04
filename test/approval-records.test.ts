@@ -351,6 +351,40 @@ test('approvals are records, answered over XRPC, and outlive a restart', { skip:
     assert.equal((await put({ agent: entry.name, collection: NSID.toolApproval, rkey: rkey5, record: { request: { uri: ask5!.request }, approved: false } })).status, 409, 'answered once')
   }
 
+  // ---- a script waiting on the owner across a restart: the question stays, and the answer runs its call ----
+  {
+    const agentRepo = await agentSession(loadState(), entry)
+    faux.setResponses([script('across-restart')])
+    const waiting = await client.run('save a note later', { approval: 'ask' })
+    type Ev = { type: string; id?: string; request?: string; output?: string; isError?: boolean; text?: string }
+    const askedS = ((await until(waiting.run, (st) => st.events.some((e: Ev) => e.type === 'approval'))).events as Ev[]).find((e) => e.type === 'approval')!
+    assert.match(askedS.id!, /\.1$/, "the script's first ask")
+    await svc.close()
+    svc = serve()
+    await svc.listen()
+    await online()
+    let open: Awaited<ReturnType<typeof client.listApprovals>>[number] | undefined
+    for (let i = 0; i < 100 && !open?.run; i++) {
+      ;[open] = await client.listApprovals(waiting.thread)
+      if (!open?.run) await new Promise((r) => setTimeout(r, 50))
+    }
+    assert.ok(open?.run, "the script's question is still open after the restart, with a run waiting on it")
+    assert.equal(open.uri, askedS.request)
+    assert.equal(open.method, 'com.atproto.repo.putRecord')
+    await assert.rejects(agentRepo.call('com.atproto.repo.getRecord', { params: { repo: entry.agent.did, collection: 'com.example.note', rkey: 'across-restart' } }), /RecordNotFound/)
+    faux.setResponses([fauxAssistantMessage([fauxText('Saved after all.')])])
+    await client.answerApproval(open.uri, true, { via: 'test-app' })
+    const doneS = await until(open.run!, (st) => st.status !== 'running')
+    assert.equal(doneS.status, 'done', doneS.error)
+    const resultS = (doneS.events as Ev[]).find((e) => e.type === 'tool_result')!
+    assert.equal(resultS.isError, false, resultS.output ?? '')
+    assert.match(resultS.output!, /com\.atproto\.repo\.putRecord: your owner allowed it, and it ran/)
+    assert.ok((doneS.events as Ev[]).some((e) => e.type === 'text' && e.text === 'Saved after all.'), 'and the agent went on')
+    const saved = await agentRepo.call<{ value: { text: string } }>('com.atproto.repo.getRecord', { params: { repo: entry.agent.did, collection: 'com.example.note', rkey: 'across-restart' } })
+    assert.equal(saved.value.text, 'hi', 'the call the owner allowed ran')
+    assert.equal((await fresh()).interruptedCalls(waiting.thread).length, 0)
+  }
+
   // ---- a restart while it waits: the question is picked up, and the answer lets the agent go on ----
   const parked = path.join(dir, 'parked')
   faux.setResponses([touch(parked, 'Make a file across a restart')])
