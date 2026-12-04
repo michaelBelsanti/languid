@@ -13,6 +13,8 @@ export interface NotifyView {
   /** Each bot with its agent's display name (never the handle). */
   discord: { bots: { agent: string; name: string }[]; on: boolean }
   telegram: { linked: { agent: string; name: string }[]; on: boolean }
+  /** The owner's agents in a Colibri Space, each with its Colibri settings page. */
+  colibri?: { name: string; href: string }[]
   /** The owner's account email (src/account-email.ts), which agents' email notifications also use. `linkSent`: sign-up sent a confirm link. */
   email: { configured: boolean; address?: string; verified: boolean; pending: boolean; on: boolean; linkSent?: boolean; /** A new address waiting on its code or link; `address` stays in use until then. */ newAddress?: string }
   /** `key`: a hash of the device's push endpoint, so this browser can tell whether it's one of them. */
@@ -29,6 +31,7 @@ const CSS =
   '.k-kv dd .ntf-row input:not([type=hidden]){flex:1 1 12rem;min-width:0;max-width:20rem}' +
   '.k-row .k-tag{flex:none}.k-row form{margin:0;flex:none}' +
   '[hidden]{display:none!important}' +
+  '.app-body>main .k-sw:disabled{cursor:default;opacity:.45}' +
   '</style>'
 
 const hidden = (name: string, value: string) => `<input type="hidden" name="${esc(name)}" value="${esc(value)}">`
@@ -83,9 +86,14 @@ export function notifyPage(v: NotifyView): Page {
       row(form('email-add', `${hidden('email', e.address ?? '')}<button class="small">Send a code instead</button>`) + form('email-remove', '<button class="k-quiet">Use another address</button>'))
   else
     account =
-      form('email-add', `<input type="email" name="email" autocomplete="email" required maxlength="254" placeholder="you@example.com" aria-label="Email address"><button class="small">Send code</button>`, 'ntf-row') +
-      note('We send a code to confirm the address.')
-  const email = e.verified ? row(toggle('email', 'email', e.on) + note('Your agents email your account email') + (e.on ? testButton('email') : '')) : note('Add your account email first.')
+      form('email-add', `<input type="email" name="email" autocomplete="email" required maxlength="254" placeholder="you@example.com" aria-label="Email address"><button class="small">Send code</button>`, 'ntf-row')
+  // No confirmed address yet: the switch shows, off and unavailable, until there is one.
+  const email = e.verified
+    ? row(toggle('email', 'email', e.on) + note('Your agents email your account email') + (e.on ? testButton('email') : ''))
+    : row(`<button class="k-sw" role="switch" aria-checked="false" aria-label="Notify me by email" disabled><span class="lbl">Off</span><span class="track" aria-hidden="true"></span></button>`)
+
+  // Colibri: where each agent in a Colibri Space posts, on its own settings page.
+  const colibri = v.colibri?.length ? row(v.colibri.map((c) => `<a class="k-btn" href="${esc(c.href)}">${esc(c.name)}</a>`).join('')) : note('Not in a Space')
 
   const p = v.push
   let browser: string
@@ -104,6 +112,7 @@ export function notifyPage(v: NotifyView): Page {
   const channels = kv([
     ['Discord', discord],
     ['Telegram', telegram],
+    ['Colibri', colibri],
     ...(e.configured ? [['Email', email] as [string, string]] : []),
     ...(p.configured ? [['Browser', browser] as [string, string]] : []),
   ])

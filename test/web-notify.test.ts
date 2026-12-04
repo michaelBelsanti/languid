@@ -367,6 +367,18 @@ test('own search keys: sealed, checked, free, and open to outside callers', asyn
     push: { configured: false, devices: [], on: false },
   }).body
   assert.doesNotMatch(notify, /Web search|search-key/)
+  assert.match(notify, /<dt>Colibri<\/dt><dd><span class="k-note">Not in a Space<\/span>/)
+  // Colibri links each agent in a Space to its settings; email without a confirmed address is a switch that can't turn on, with no helper text.
+  const withColibri = notifyPage({
+    discord: { bots: [], on: false },
+    telegram: { linked: [], on: false },
+    colibri: [{ name: 'Void', href: '/agents/void.comind.network/settings/colibri' }],
+    email: { configured: true, verified: false, pending: false, on: false },
+    push: { configured: false, devices: [], on: false },
+  }).body
+  assert.match(withColibri, /<a class="k-btn" href="\/agents\/void\.comind\.network\/settings\/colibri">Void<\/a>/)
+  assert.match(withColibri, /aria-label="Notify me by email" disabled/)
+  assert.doesNotMatch(withColibri, /We send a code to confirm|Add your account email first/)
 
   assert.equal(removeSearchKey(state, me, 'exa'), true)
   assert.equal(state.searchKeys[me], undefined)
