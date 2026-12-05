@@ -12700,7 +12700,7 @@ export function createService(opts: ServeOptions) {
       if (retry) return tooMany(res, retry)
       const origin = 'origin' in signIn ? signIn.origin : opts.url ?? DEFAULT_SERVICE
       // Loaded on the first docs request, so the CLI (which imports this file) never loads marked.
-      const { docAt, docCard, docCardAt, docMarkdown, docRedirect, docsPage, llmsTxt } = await import('./docs.ts')
+      const { docAt, docCard, docCardAt, docMarkdown, docRedirect, docsPage, docsSearchJson, llmsTxt } = await import('./docs.ts')
       const moved = docRedirect(url.pathname)
       if (moved) {
         res.writeHead(301, { location: `${moved}${url.search}`, 'cache-control': 'public, max-age=86400' })
@@ -12711,6 +12711,11 @@ export function createService(opts: ServeOptions) {
         const png = await docCard(card, origin)
         res.writeHead(200, { 'content-type': 'image/png', 'content-length': png.length, 'cache-control': 'public, max-age=86400', 'x-content-type-options': 'nosniff' })
         return res.end(req.method === 'HEAD' ? undefined : png)
+      }
+      if (url.pathname === '/docs/search.json') {
+        const json = docsSearchJson(origin)
+        res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=3600', 'x-content-type-options': 'nosniff' })
+        return res.end(req.method === 'HEAD' ? undefined : json)
       }
       const found = docAt(url.pathname)
       if (url.pathname === '/llms.txt' || found?.markdown) {

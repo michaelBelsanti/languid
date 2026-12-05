@@ -168,9 +168,11 @@ function safeHref(raw: string | null | undefined): string | undefined {
 }
 
 /** The Markdown as HTML for the docs shell: ids on headings, copy buttons on every code block, highlighted code. */
-export function renderDoc(md: string): { html: string; title: string; headings: { id: string; text: string }[] } {
+export function renderDoc(md: string): { html: string; title: string; headings: { id: string; text: string }[]; subheads: { id: string; text: string }[]; commands: string[] } {
   let title = ''
   const headings: { id: string; text: string }[] = []
+  const subheads: { id: string; text: string }[] = []
+  const commands: string[] = []
   const marked = new Marked({
     gfm: true,
     renderer: {
@@ -182,11 +184,14 @@ export function renderDoc(md: string): { html: string; title: string; headings: 
         }
         const id = slugify(text)
         if (depth === 2) headings.push({ id, text: text.replace(/<[^>]+>/g, '') }) // already escaped by parseInline
+        else if (depth === 3) subheads.push({ id, text: text.replace(/<[^>]+>/g, '') })
         return `<h${depth} id="${id}">${text}</h${depth}>`
       },
       code({ text, lang }: Tokens.Code) {
+        for (const line of text.split('\n')) if (/^languid\s/.test(line.trim())) commands.push(line.trim())
+        // One shell command: a faint prompt before it (CSS, so Copy leaves it out), the command name in ink.
         if ((lang === 'sh' || lang === 'bash' || lang === 'powershell') && !text.includes('\n') && !text.includes('#'))
-          return `<div class="cmd"><pre><code>${esc(text)}</code></pre><button type="button" class="copy" aria-label="Copy command" hidden>${COPY_INNER}</button></div>`
+          return `<div class="cmd${lang === 'powershell' ? '' : ' sh'}"><pre><code>${highlight(text, lang)}</code></pre><button type="button" class="copy" aria-label="Copy command" hidden>${COPY_INNER}</button></div>`
         // Every other block: highlighted, with a Copy button in its corner (docs.js reveals it).
         return `<div class="code-block"><pre><code>${highlight(text, lang)}</code></pre><button type="button" class="copy" aria-label="Copy code" hidden>${COPY_INNER}</button></div>`
       },
@@ -227,68 +232,134 @@ export function renderDoc(md: string): { html: string; title: string; headings: 
     },
   })
   const html = marked.parse(md, { async: false }) as string
-  return { html, title, headings }
+  return { html, title, headings, subheads, commands }
 }
 
 const rendered = new Map<string, ReturnType<typeof renderDoc>>()
+const renderedDoc = (doc: DocPage, origin: string) => {
+  const key = `${doc.slug}\n${origin}`
+  let r = rendered.get(key)
+  if (!r) rendered.set(key, (r = renderDoc(docMarkdown(doc, origin))))
+  return r
+}
 
-/** A docs page: the site's pages down the left (this one's sections under it), the page beside them. */
 /** The docs' top bar: into the app when signed in, else Sign in (and Create an account where anyone may sign up). */
 export function docsNav(who: { signedIn: boolean; openSignup?: boolean }): string {
   if (who.signedIn) return '<a href="/">Open app</a>'
   return '<a href="/#sign-in">Sign in</a>' + (who.openSignup ? '<a href="/signup">Create an account</a>' : '')
 }
 
+const icon = (d: string, size = 18) =>
+  `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`
+const ICON_SEARCH = icon('<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>', 16)
+const ICON_MENU = icon('<path d="M5 7h14M5 12h14M5 17h9"/>', 20)
+const ICON_CHEVRON = icon('<path d="M7 10l5 5 5-5"/>', 14)
+
+/** The pages next to a page, in its tab's order: the foot's Previous and Next. */
+export function docNeighbours(doc: DocPage): { prev?: DocPage; next?: DocPage } {
+  const pages = DOC_PAGES.filter((p) => p.tab === doc.tab)
+  const i = pages.indexOf(doc)
+  return { prev: pages[i - 1], next: pages[i + 1] }
+}
+
+/**
+ * A docs page: one bar across the top (the mark over the sidebar, where you are, search, Markdown and
+ * the way into the app), the tab's pages down the left, the page, and its sections down the right.
+ * On a phone the pages fold into a sheet behind the menu button and the sections into a row under the bar.
+ */
 export function docsPage(doc: DocPage, origin: string, who: { signedIn: boolean; openSignup?: boolean } = { signedIn: false }): Page {
-  const key = `${doc.slug}\n${origin}`
-  let r = rendered.get(key)
-  if (!r) rendered.set(key, (r = renderDoc(docMarkdown(doc, origin))))
+  const r = renderedDoc(doc, origin)
   const pages = DOC_PAGES.filter((p) => p.tab === doc.tab)
   const sections = [...new Set(pages.map((p) => p.section))]
   const tabs = `<nav class="docs-tabs" aria-label="Docs tabs">${DOC_TABS.map((t) => `<a href="${t.href}"${t.tab === doc.tab ? ' aria-current="page"' : ''}>${esc(t.title)}</a>`).join('')}</nav>`
-  const list = (current: boolean) =>
-    tabs +
+  const tree =
+    `<nav class="docs-tree" aria-label="Docs pages">` +
     sections
       .map(
         (s) =>
-          `<p class="toc-head">${esc(s)}</p><ul>` +
-          pages.filter((p) => p.section === s)
-            .map((p) =>
-              p === doc
-                ? `<li><a href="${href(p)}" class="on" aria-current="page">${esc(p.title)}</a>` +
-                  (current && r.headings.length > 1 // one heading is the whole page: nothing to jump to
-                    ? `<ul class="subs">${r.headings.map((h) => `<li><a class="sub" href="#${h.id}">${h.text}</a></li>`).join('')}</ul>`
-                    : '') +
-                  `</li>`
-                : `<li><a href="${href(p)}" title="${esc(p.description)}">${esc(p.title)}</a></li>`,
-            )
-            .join('') +
-          `</ul>`,
+          `<p class="docs-label">${esc(s)}</p>` +
+          pages
+            .filter((p) => p.section === s)
+            .map((p) => `<a href="${href(p)}" title="${esc(p.description)}"${p === doc ? ' aria-current="page"' : ''}>${esc(p.title)}</a>`)
+            .join(''),
       )
-      .join('')
-  const i = pages.indexOf(doc)
-  const next = pages[i + 1]
+      .join('') +
+    `</nav>`
+  const nav = docsNav(who)
   const path = href(doc)
+  const { prev, next } = docNeighbours(doc)
+  // One heading is the whole page: nothing to jump to.
+  const toc = r.headings.length > 1 ? r.headings.map((h) => `<a href="#${h.id}" data-toc>${h.text}</a>`).join('') : ''
+  const header =
+    `<input type="checkbox" id="docs-nav" class="nav-state" aria-hidden="true" tabindex="-1">` +
+    `<header class="docs-top">` +
+    `<label for="docs-nav" class="docs-menu" role="button" tabindex="0" aria-label="Docs pages" aria-controls="docs-panel" aria-expanded="false">${ICON_MENU}</label>` +
+    `<a class="docs-brand" href="/docs">${LOGO}<span>Languid<span class="path">docs</span></span></a>` +
+    `<p class="docs-crumb"><span>${esc(doc.section)}</span><span class="sl" aria-hidden="true">/</span><b>${esc(doc.title)}</b></p>` +
+    `<div class="docs-acts">` +
+    `<button type="button" class="docs-search" aria-label="Search the docs" aria-keyshortcuts="Meta+K Control+K /" hidden>${ICON_SEARCH}<span class="l">Search</span><kbd>⌘K</kbd></button>` +
+    `<a class="docs-md" href="${mdHref(doc)}">Markdown</a>` +
+    `<nav class="docs-nav" aria-label="Account">${nav}</nav>` +
+    `</div></header>`
   return page(
     200,
     doc.slug ? `${doc.title} · Languid docs` : 'Languid docs',
-    `<aside class="docs-panel"><a class="mark" href="/">${LOGO}<span><b>Languid</b><span class="path">/docs</span></span></a><hr>` +
-      `<nav class="docs-toc" aria-label="Docs">${list(true)}</nav></aside>` +
-      `<details class="docs-pages"><summary>${esc(doc.section)} · ${esc(doc.title)}</summary><nav class="docs-toc" aria-label="Docs pages">${list(false)}</nav></details>` +
-      `<article class="docs">${r.html}` +
-      `<p class="docs-foot">` +
-      (next ? `<a href="${href(next)}">Next: ${esc(next.title)}</a>` : '<span></span>') +
-      `<a href="${mdHref(doc)}" class="muted">This page as Markdown</a></p>` +
-      `</article><script src="${DOCS_JS_HREF}" defer></script>`,
+    `<aside class="docs-panel" id="docs-panel" aria-label="Docs">${tabs}${tree}` +
+      `<p class="docs-panel-foot"><a href="${mdHref(doc)}">Markdown</a>${nav}</p></aside>` +
+      `<label for="docs-nav" class="docs-scrim" aria-hidden="true"></label>` +
+      (toc ? `<details class="docs-otp"><summary><span class="l">On this page</span><span class="cur">${r.headings[0].text}</span>${ICON_CHEVRON}</summary><nav aria-label="On this page">${toc}</nav></details>` : '') +
+      `<div class="docs-wrap"><article class="docs"><p class="docs-kicker">${esc(doc.section)}</p>${r.html}` +
+      `<nav class="docs-foot" aria-label="Previous and next">` +
+      (prev ? `<a class="prev" href="${href(prev)}" rel="prev">${esc(prev.title)}</a>` : '<span></span>') +
+      (next ? `<a class="next" href="${href(next)}" rel="next">Next: ${esc(next.title)}</a>` : '<span></span>') +
+      `</nav></article>` +
+      (toc ? `<aside class="docs-rail" aria-label="On this page"><p class="docs-label">On this page</p><nav>${toc}</nav></aside>` : '') +
+      `</div>` +
+      `<dialog class="docs-find" aria-label="Search the docs"><form method="dialog" class="q">${ICON_SEARCH}` +
+      `<input type="search" placeholder="Search the docs" aria-label="Search the docs" role="combobox" aria-expanded="true" aria-controls="docs-find-list" aria-autocomplete="list" autocomplete="off" autocapitalize="none" spellcheck="false">` +
+      `<button class="x" value="close" aria-label="Close"><span class="k">Esc</span><span class="c">Close</span></button></form>` +
+      `<ul class="list" id="docs-find-list" role="listbox" aria-label="Results"></ul></dialog>` +
+      `<script src="${DOCS_JS_HREF}" defer></script>`,
     {
       path,
-      nav: docsNav(who),
+      header,
       script: true,
       bodyClass: 'docs',
       share: { title: doc.slug ? `${doc.title} · Languid docs` : 'Languid docs', description: doc.description, url: `${origin}${path}`, image: `${origin}${cardHref(doc)}`, imageAlt: `${cardTitle(doc)}: ${doc.description}` },
       headers: { link: `<${mdHref(doc)}>; rel="alternate"; type="text/markdown"` },
     },
   )
+}
+
+const unescape = (s: string) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&')
+
+/** What the docs' search (⌘K) looks through: every page, its headings, and the languid commands on it. */
+export interface DocsSearchIndex {
+  pages: { title: string; section: string; href: string; tab: string }[]
+  sections: { title: string; page: string; href: string }[]
+  commands: { command: string; page: string; href: string }[]
+}
+
+const searchIndexes = new Map<string, string>()
+/** /docs/search.json, made once per origin (the commands name it). */
+export function docsSearchJson(origin: string): string {
+  let json = searchIndexes.get(origin)
+  if (json) return json
+  const index: DocsSearchIndex = { pages: [], sections: [], commands: [] }
+  const seen = new Set<string>()
+  for (const p of DOC_PAGES) {
+    const r = renderedDoc(p, origin)
+    const tab = DOC_TABS.find((t) => t.tab === p.tab)?.title ?? 'Languid'
+    index.pages.push({ title: p.title, section: p.tab ? `${tab} · ${p.section}` : p.section, href: href(p), tab })
+    for (const h of [...r.headings, ...r.subheads]) index.sections.push({ title: unescape(h.text), page: p.title, href: `${href(p)}#${h.id}` })
+    for (const c of r.commands) {
+      if (seen.has(c)) continue
+      seen.add(c)
+      index.commands.push({ command: c, page: p.title, href: href(p) })
+    }
+  }
+  searchIndexes.set(origin, (json = JSON.stringify(index)))
+  return json
 }
 
 /** /sitemap.xml: the front page and every docs page. */

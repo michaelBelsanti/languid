@@ -194,7 +194,8 @@ test('owner invites, sign-up, and budgets', async (t) => {
   const docsHtml = await docs.text()
   // Another service than languid.ai: its URL, and no handle (the browser asks).
   assert.ok(docsHtml.includes(`languid login --url ${url}<`))
-  assert.ok(docsHtml.includes(`curl -fsSL ${url}/install | sh`))
+  // (One-line commands are highlighted, so look at the text.)
+  assert.ok(docsHtml.replace(/<[^>]+>/g, '').includes(`curl -fsSL ${url}/install | sh`))
   // The install script it names: this service and the code's tarball filled in, and valid sh.
   const install = await fetch(`${url}/install`)
   assert.equal(install.status, 200)

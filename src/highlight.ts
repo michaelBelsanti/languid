@@ -1,9 +1,9 @@
 /**
  * Syntax highlighting for the docs' code blocks, done on the server: no script, no library. Each language is a list of
  * sticky patterns tried in order at each position; a match becomes a <span class="tk-…">, anything else passes through
- * escaped. The marks are ink only (web.ts, .tk-*), as the design system allows: weight and tone, no colour.
+ * escaped. The docs colour them (web.ts, .tk-*): the command in ink, flags and keywords lilac, strings clay.
  *
- * tk-c comment · tk-s string · tk-k keyword · tk-n number or literal · tk-p property or key · tk-v variable · tk-f flag
+ * tk-c comment · tk-s string · tk-k keyword · tk-n number or literal · tk-p property or key · tk-v variable · tk-f flag · tk-x a shell command's name
  */
 
 type Rule = [RegExp, string]
@@ -47,6 +47,8 @@ const SH: Rule[] = [
   [/\$\{[^}\n]*\}|\$\(?[A-Za-z_][\w]*\)?|\$[A-Za-z_][\w]*(?::[\w]+)?/y, 'v'],
   [/(?<=^|\s)--?[A-Za-z][\w-]*/my, 'f'],
   [/(?<=^|\|\s*|&&\s*|;\s*)(?:export|cd|if|then|fi|for|do|done|in|while|case|esac|function)\b/my, 'k'],
+  // The command a line (or a pipe) starts with: `languid`, `curl`, `irm`.
+  [/(?<=^|\|\s*|&&\s*|;\s*)[A-Za-z_][\w.-]*(?=\s|$)/my, 'x'],
 ]
 
 const HTTP: Rule[] = [

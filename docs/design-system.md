@@ -8,7 +8,7 @@ The tokens live in `src/web.ts` (`SCALE`, `TOKENS_LIGHT`, `TOKENS_DARK`, `FOOT_A
 
 1. **The shell is state.** An agent's state is drawn with the snail's shell, never with colour. Idle is the spiral, faint and still. Running turns the whole spiral steadily about its own centre; with reduced motion it stands still. Done is the whole shell. Needs you is the shell with its head up. Failed or stopped is a plain X.
 2. **A question means you.** Anything waiting on the owner (an approval, the Inbox count, the message box when the agent is asking) shows the asking icon, a question mark that starts as a curl of shell (`ICON_NEEDS_YOU`). In a list of agents, the one waiting shows its shell with the head up. Neither is ever red.
-3. **Ink and paper.** No colour, no shadows, no tinted cards, no gradients. Space separates things; hairlines divide rows. The only filled surface is the block under code, commands and diffs.
+3. **Ink and paper.** No colour (save the docs' code highlighting), no shadows, no tinted cards, no gradients. Space separates things; hairlines divide rows. The only filled surface is the block under code, commands and diffs.
 4. **Fast.** The name is slow; the interface isn't. Every transition is 120ms ease-out or less. Hovers are instant and never change an element's size. Nothing fades, pulses or lingers. The running spiral is the only loop.
 
 ## Colour
@@ -108,8 +108,8 @@ Settings and app pages are lists to scan. Each fact gets a row; words go only wh
 - **One title per page** (Cameron, 2026-11-26): a page heading that says what the top bar says is the title on a computer (the top bar's name hides), and the top bar's name is the title on a phone (the heading stays for screen readers). `page()` marks it (`h1.dup`, `.app-top.titled`). Page titles are one size, `--d-lg`.
 - **Sub-nav.** Sections inside a page (account Settings, an agent's Settings) are pills, never a second underlined rail. A rail that scrolls sideways shows the current item and fades at an edge with more past it.
 - **One composer** (Cameron, 2026-11-26): Home and the chat use the same box: one row that grows, + at the left, Mic then Send at the right. + and Mic are bare icons with no ring, a soft round tint on hover (Cameron, 2026-11-27); Send is the one round filled button (faint until there's text; Stop takes Send's place during a run). Under the box, one quiet line of `--t-xs` muted text buttons: the model, then the computer (in a chat). The model never goes inside the box, and permissions stay in the + menu, since they rarely change.
-- **Docs steps.** A numbered list in the docs is a sequence, drawn by `article.docs>ol` in `src/web.ts`: each number in a hairline ring in Comfortaa, the rings joined by a hairline, the step's first line on the ring's centre, and its commands at full text width under it. Write steps as a plain Markdown numbered list; use one only for a real sequence.
-- **Docs tables.** Hairline rows kept to the text column, the first column in ink and as narrow as it can be. On a phone each row folds (`src/docs.ts` picks how): three columns with a short last one (option, what it does, example) put the option and example on one line and the description under them; two columns with a short first one stay side by side; anything else stacks its cells.
+- **Docs steps.** A numbered list in the docs is a sequence, drawn by `article.docs>ol` in `src/web.ts`: each number in a hairline ring in Comfortaa, a short drop with one small loop under it and then a hairline down to the next ring, the step's first line on the ring's centre, and its commands at full text width under it. Write steps as a plain Markdown numbered list; use one only for a real sequence.
+- **Docs tables.** No frame: a small-caps head and hairlines between rows, the first column in ink and as narrow as it can be. On a phone each row folds (`src/docs.ts` picks how): three columns with a short last one (option, what it does, example) put the option and example on one line and the description under them; two columns with a short first one stay side by side; anything else stacks its cells.
 
 One filled button per page.
 
@@ -147,6 +147,15 @@ Drawn for Languid on a 24px grid: monoline, 1.5px round strokes and joins, `curr
 ## Docs
 
 Every page has one intended reader and one purpose. Each piece of text answers only what that reader came for; link out for anything else.
+
+**The docs shell** ("Classic", Cameron, 2026-12-05; `docsPage` in `src/docs.ts`, `DOCS_CSS` in `src/web.ts`):
+
+- One bar across the top: the mark ("Languid docs", the page's only snail) over a 264px sidebar, then where you are (section / page), Search (⌘K), Markdown, and the one filled pill into the app.
+- The sidebar holds the docs tabs and every page in the tab, under small-caps section labels; the current page is the tinted pill.
+- The page reads in a column of about 660px. "On this page" sits at the right from 1200px, the section in view in ink with a dot. Previous and Next close every page.
+- Code sits on the code fill with no border. The docs are the one place code takes colour (`--syn-k` lilac for flags and keywords, `--syn-s` clay for strings, the command in ink); a one-line shell command shows a faint `$` that Copy leaves out.
+- Search (⌘K, Ctrl+K or /) finds pages, headings and `languid` commands from `/docs/search.json`; Enter on a command copies it.
+- On a phone the bar is menu, mark and search; the pages are a sheet, the sections a row under the bar, and nothing sticks.
 
 ## Slides
 

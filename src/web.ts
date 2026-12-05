@@ -123,11 +123,13 @@ const SCALE =
 const TOKENS_LIGHT =
   '--bg:#faf9f6;--fg:#1c1a17;--ink2:#2f2c28;--muted:#59544d;--faint:#7a746b;--line:#d6d0c5;--hr:#e9e5de;--hair:#e9e5de;--box:#f1eee8;--code:#f1eee8;' +
   '--tint:rgb(28 26 23/.04);--tint2:rgb(28 26 23/.07);--glass:#faf9f6;--hi:transparent;--shadow:none;' +
-  '--green:#1c1a17;--green-rgb:28 26 23;--amber:#1c1a17;--amber-rgb:28 26 23;--red:#8f2d1f;--red-rgb:143 45 31;--on-green:#faf9f6'
+  '--green:#1c1a17;--green-rgb:28 26 23;--amber:#1c1a17;--amber-rgb:28 26 23;--red:#8f2d1f;--red-rgb:143 45 31;--on-green:#faf9f6;' +
+  // Code in the docs: flags and keywords lilac, strings clay (both over 4.5:1 on --code).
+  '--syn-k:#72567e;--syn-s:#7a6248'
 const TOKENS_DARK =
   '--bg:#131210;--fg:#d3cec5;--ink2:#b5afa5;--muted:#8a847b;--faint:#706b64;--line:#3a3631;--hr:#2a2724;--hair:#2a2724;--box:#1d1b18;--code:#1d1b18;' +
   '--tint:rgb(211 206 197/.05);--tint2:rgb(211 206 197/.09);--glass:#131210;--hi:transparent;--shadow:none;' +
-  '--green:#d3cec5;--green-rgb:211 206 197;--amber:#d3cec5;--amber-rgb:211 206 197;--red:#d98b7a;--red-rgb:217 139 122;--on-green:#131210'
+  '--green:#d3cec5;--green-rgb:211 206 197;--amber:#d3cec5;--amber-rgb:211 206 197;--red:#d98b7a;--red-rgb:217 139 122;--on-green:#131210;--syn-k:#c4aacf;--syn-s:#d4b48a'
 
 /**
  * Foot and shell, over the older rules: Comfortaa for titles and names, pill controls, no glass,
@@ -303,16 +305,164 @@ const FOOT_AND_SHELL = [
   // Images sent with a message sit over its bubble.
   '#log>.pics{align-self:flex-end;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:.4rem;max-width:85%;margin-top:.75rem}#log>.pics+.msg.user{margin-top:.4rem}',
   '#log>.pics img{display:block;width:96px;height:96px;object-fit:cover;border:1px solid var(--hair);border-radius:12px;background:var(--tint)}',
-  // Docs.
-  'article.docs h1{letter-spacing:0;font-weight:400}article.docs h2{font-weight:400;border-top:0;letter-spacing:0}',
   'article.docs .note{border-color:var(--hair)}.cmd .copy.done{color:var(--fg)}',
-  '.docs-toc a{border-radius:999px}.docs-toc a.on{background:var(--tint2);font-weight:400}',
   // Fast: no settling, fades or slow colour changes, and hovers are instant and never change size.
   'a,button,.app-nav a.item,.app-nav .gear,form.composer .pill,form.composer .send,form.composer .opt,.feedback,.feedback>button,.threads .rename,.threads .archive,.tile{transition:none!important}',
   'button:hover,button:active{border-width:1px}',
   '#log>*,details[open].tool .io,details[open].calls>.list{animation:none}',
   ':is(details.tool,details.calls,details.work)>summary .dot,.approval{transition-duration:.12s}',
   '@media (prefers-reduced-motion:reduce){.shell.running{animation:none}}',
+].join('')
+
+/** The step trail: a short drop with one loop under each step's number, as a mask so it takes --line. */
+const STEP_LOOP = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 30' fill='none' stroke='black' stroke-width='1.3' stroke-linecap='round'%3E%3Cpath d='M12 2c0 6-1 9 2.5 11.5c3 2-1 5.5-3.5 3.5c-2-1.8 1-4.5 1.5-1.5C13 20 12 24 12 30'/%3E%3C/svg%3E")`
+
+/**
+ * The docs (src/docs.ts docsPage), "Classic" (Cameron, 2026-12-05): one bar across the top with the mark
+ * over the sidebar, the tab's pages down the left, the page in a centred column, and its sections down
+ * the right with the one in view marked. On a phone the pages are a sheet behind the menu button, the
+ * sections a row under the bar, and nothing sticks.
+ */
+const DOCS_CSS = [
+  'body.docs{--side:16.5rem;--bar:4rem;max-width:none;padding:0;background:var(--bg)}',
+  'body.docs :focus-visible{outline:1.5px solid var(--fg);outline-offset:3px}',
+  'body.docs>main{display:block;margin:0;padding:0;max-width:none}',
+  'body.docs>footer{margin:0 0 0 var(--side);padding:2rem 2rem 3rem;font-size:var(--t-sm);color:var(--muted)}',
+  // The bar.
+  'body.docs .docs-top{position:sticky;top:0;z-index:5;display:flex;align-items:center;height:var(--bar);padding:0 1.25rem 0 0;background:var(--bg)}',
+  'body.docs .docs-menu{display:none}',
+  `body.docs .docs-brand{flex:none;box-sizing:border-box;width:var(--side);height:100%;display:flex;align-items:center;gap:10px;padding:0 1.5rem 0 1.75rem;border-right:1px solid var(--hair);color:var(--fg);text-decoration:none;font-family:${DISPLAY};font-size:1rem;line-height:1}`,
+  'body.docs .docs-brand .logo{width:24px;height:17px;top:0;flex:none}body.docs .docs-brand .path{margin-left:6px;color:var(--faint)}',
+  'body.docs .docs-crumb{flex:1;min-width:0;display:flex;align-items:center;gap:10px;margin:0;padding:0 1rem 0 1.75rem;font-size:var(--t-sm);color:var(--muted);white-space:nowrap;overflow:hidden}',
+  'body.docs .docs-crumb b{min-width:0;overflow:hidden;text-overflow:ellipsis;font-weight:var(--w-regular);color:var(--fg)}body.docs .docs-crumb .sl{color:var(--faint)}',
+  'body.docs .docs-acts{flex:none;display:flex;align-items:center;gap:8px;margin-left:auto}',
+  'body.docs .docs-search{display:inline-flex;align-items:center;gap:8px;box-sizing:border-box;width:220px;height:30px;padding:0 10px 0 12px;border:1px solid var(--line);border-radius:var(--r-pill);background:transparent;color:var(--muted);font:inherit;font-size:13px;line-height:1;cursor:pointer}',
+  'body.docs .docs-search:hover{border-color:var(--fg);background:transparent;color:var(--fg)}body.docs .docs-search svg{flex:none}',
+  `body.docs .docs-search kbd{margin-left:auto;padding:0;border:0;background:none;font-family:${MONO};font-size:11px;color:inherit}`,
+  ':is(body.docs .docs-md,body.docs .docs-nav a,body.docs .docs-panel-foot a){display:inline-flex;align-items:center;height:30px;padding:0 12px;border-radius:var(--r-pill);color:var(--muted);font-size:13px;text-decoration:none;white-space:nowrap}',
+  ':is(body.docs .docs-md,body.docs .docs-nav a,body.docs .docs-panel-foot a):hover{background:var(--tint2);color:var(--fg)}',
+  'body.docs .docs-nav{display:flex;align-items:center;gap:4px}',
+  // The way into the app is the bar's one filled pill.
+  ':is(body.docs .docs-nav,body.docs .docs-panel-foot) a:last-child{padding:0 14px;background:var(--fg);color:var(--bg);font-weight:var(--w-medium)}',
+  ':is(body.docs .docs-nav,body.docs .docs-panel-foot) a:last-child:hover{background:var(--fg);color:var(--bg);opacity:.86}',
+  // The pages.
+  'body.docs .docs-panel{position:fixed;top:var(--bar);left:0;bottom:0;z-index:4;box-sizing:border-box;width:var(--side);padding:0 12px 1.5rem 16px;overflow-y:auto;overscroll-behavior:contain;border-right:1px solid var(--hair);background:var(--bg)}',
+  'body.docs .docs-tabs{display:flex;gap:4px;padding:0 8px 4px}',
+  'body.docs .docs-tabs a{display:inline-flex;align-items:center;height:28px;padding:0 10px;border-radius:var(--r-pill);font-size:12.5px;color:var(--muted);text-decoration:none;white-space:nowrap}',
+  'body.docs .docs-tabs a[aria-current]{background:var(--tint2);color:var(--fg)}body.docs .docs-tabs a:not([aria-current]):hover{background:var(--tint);color:var(--fg)}',
+  'body.docs .docs-label{margin:18px 12px 6px;font-size:11px;font-weight:var(--w-medium);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}',
+  'body.docs .docs-tree{display:flex;flex-direction:column;gap:1px}',
+  'body.docs .docs-tree a{display:block;padding:4px 12px;border-radius:14px;font-size:13.5px;line-height:20px;color:var(--ink2);text-decoration:none}',
+  'body.docs .docs-tree a[aria-current]{background:var(--tint2);color:var(--fg)}body.docs .docs-tree a:not([aria-current]):hover{background:var(--tint);color:var(--fg)}',
+  'body.docs .docs-tree a:focus-visible,body.docs .docs-tabs a:focus-visible{outline-offset:-1.5px}',
+  'body.docs :is(.docs-panel-foot,.docs-scrim,.docs-otp,.docs-kicker){display:none}',
+  // The page, and its sections at the right.
+  'body.docs .docs-wrap{display:flex;justify-content:center;gap:2.5rem;margin-left:var(--side);padding:18px 2rem 0}',
+  'article.docs{flex:0 1 41.25rem;min-width:0;margin:0;padding:0 0 1rem;font-size:15.5px;line-height:1.6}',
+  'article.docs :is(p,ul,ol,.code-block,.cmd,.tbl,.note){max-width:none}',
+  `article.docs h1{margin:0;max-width:none;font-family:${DISPLAY};font-size:34px;font-weight:var(--w-regular);line-height:1.15;letter-spacing:-.01em}`,
+  'article.docs h1+p{margin:12px 0 0;font-size:16.5px;line-height:1.55;color:var(--muted)}',
+  `article.docs h2{margin:40px 0 18px;padding:0;border:0;font-family:${DISPLAY};font-size:22px;font-weight:var(--w-regular);line-height:1.2;letter-spacing:0}`,
+  'article.docs h3{margin:28px 0 10px;font-size:1rem;font-weight:var(--w-strong);line-height:1.35}',
+  'article.docs :is(h2,h3)[id]{scroll-margin-top:calc(var(--bar) + 1.25rem)}',
+  'article.docs li{margin:.3rem 0}',
+  'article.docs a{color:var(--fg);text-decoration-color:var(--line);text-underline-offset:3px}',
+  'article.docs a:is(:hover,:focus-visible){text-decoration-color:currentColor;text-decoration-thickness:var(--stroke)}',
+  'body.docs .docs-rail{flex:0 0 210px;position:sticky;top:calc(var(--bar) + 8px);align-self:flex-start;box-sizing:border-box;max-height:calc(100vh - var(--bar) - 16px);overflow-y:auto;padding:8px 8px 1rem 0;font-size:13px;line-height:1.35}',
+  'body.docs .docs-rail .docs-label{margin:0 0 12px}body.docs .docs-rail nav{display:flex;flex-direction:column;gap:9px}',
+  'body.docs .docs-rail a{display:flex;align-items:flex-start;gap:8px;color:var(--muted);text-decoration:none}body.docs .docs-rail a:hover{color:var(--fg)}',
+  'body.docs .docs-rail a.on{color:var(--fg)}body.docs .docs-rail a.on::before{content:"";flex:none;width:5px;height:5px;margin-top:.45em;border-radius:50%;background:var(--fg)}',
+  '@media(max-width:74.99rem){body.docs .docs-rail{display:none}}',
+  '@media(max-width:62rem){body.docs .docs-crumb{visibility:hidden}body.docs .docs-search{width:auto}body.docs .docs-search kbd{display:none}}',
+  // Steps: each number in a hairline ring, then the trail to the next one: a drop with one loop, and a line.
+  'article.docs>ol,article.docs .note ol{list-style:none;counter-reset:step;padding-left:0;margin:18px 0}',
+  'article.docs>ol>li,article.docs .note ol>li{counter-increment:step;position:relative;margin:0;padding:0 0 22px 46px;text-indent:0}',
+  'article.docs>ol>li:not(:last-child),article.docs .note ol>li:not(:last-child){min-height:3rem}',
+  'article.docs>ol>li:last-child,article.docs .note ol>li:last-child{padding-bottom:4px}',
+  `article.docs>ol>li::before,article.docs .note ol>li::before{content:counter(step);position:absolute;left:0;top:0;width:28px;height:28px;display:grid;place-items:center;box-sizing:border-box;border:1px solid var(--fg);border-radius:50%;font-family:${DISPLAY};font-size:13px;line-height:1;color:var(--fg);background:var(--bg)}`,
+  `article.docs>ol>li:not(:last-child)::after,article.docs .note ol>li:not(:last-child)::after{content:"";position:absolute;left:2px;top:30px;bottom:2px;width:24px;background:var(--line);` +
+    `-webkit-mask:${STEP_LOOP} center top/24px 30px no-repeat,linear-gradient(#000 0 0) center 30px/1px 100% no-repeat;mask:${STEP_LOOP} center top/24px 30px no-repeat,linear-gradient(#000 0 0) center 30px/1px 100% no-repeat}`,
+  'article.docs ol>li>p:first-child{margin:2px 0 10px;line-height:1.5}article.docs ol>li>p:last-child{margin-bottom:0}article.docs ol>li :is(.cmd,.code-block,pre){margin:10px 0 0}',
+  // Code: mono on the code fill, Copy in the corner. A shell command shows a faint prompt Copy leaves out.
+  `article.docs :not(pre)>code{padding:.08em .35em;border-radius:6px;background:var(--code);font-family:${MONO};font-size:.86em}`,
+  `article.docs :is(.code-block,.cmd){position:relative;margin:10px 0 16px;border:0;border-radius:14px;background:var(--code)}`,
+  `article.docs :is(.code-block,.cmd) pre{margin:0;padding:13px 16px;border:0;border-radius:0;background:none;font-family:${MONO};font-size:13.5px;line-height:1.55;overflow-x:auto}`,
+  'article.docs .code-block pre{white-space:pre}article.docs .cmd pre{white-space:pre-wrap;overflow-wrap:anywhere}',
+  `article.docs>pre{margin:10px 0 16px;padding:13px 16px;border:0;border-radius:14px;background:var(--code);font-family:${MONO};font-size:13.5px;overflow-x:auto}`,
+  'article.docs .cmd.sh code::before{content:"$ ";color:var(--faint);font-weight:var(--w-regular)}',
+  'article.docs :is(.code-block,.cmd) .copy{all:unset;flex:none;display:inline-flex;align-items:center;gap:6px;box-sizing:border-box;height:26px;padding:0 10px;border-radius:var(--r-pill);background:var(--code);font-size:12.5px;line-height:1;color:var(--muted);cursor:pointer;white-space:nowrap}',
+  'article.docs .code-block .copy{position:absolute;top:8px;right:8px}article.docs .cmd .copy{margin-right:8px}',
+  'article.docs :is(.code-block,.cmd) .copy:hover{color:var(--fg);box-shadow:inset 0 0 0 1px var(--line)}article.docs :is(.code-block,.cmd) .copy:focus-visible{outline:1.5px solid var(--fg);outline-offset:2px}article.docs :is(.code-block,.cmd) .copy.done{color:var(--fg)}',
+  'article.docs :is(.code-block,.cmd) .copy svg{width:13px;height:13px}',
+  'article.docs :is(.code-block,.cmd) code{color:var(--ink2)}',
+  // Highlighting (src/highlight.ts): the command in ink, flags and keywords lilac, strings clay, comments quietest.
+  'article.docs .tk-x{color:var(--fg);font-weight:var(--w-medium)}article.docs :is(.tk-k,.tk-f){color:var(--syn-k)}article.docs .tk-s{color:var(--syn-s)}',
+  'article.docs .tk-p{color:var(--fg)}article.docs :is(.tk-n,.tk-v){color:var(--muted)}article.docs .tk-c{color:var(--faint);font-style:italic}',
+  'article.docs .note{margin:16px 0;padding:.7rem 1.1rem;border:1px solid var(--hair);border-radius:14px;font-size:.92em;color:var(--muted)}',
+  'article.docs .note>:first-child{margin-top:0}article.docs .note>:last-child{margin-bottom:0}',
+  // Tables: no frame, a small caps head, hairlines between rows.
+  'article.docs .tbl{margin:16px 0;border:0;border-radius:0}article.docs .tbl table{font-size:14px}',
+  'article.docs .tbl :is(th,td){padding:11px 16px 11px 0!important;border-top:0;border-bottom:1px solid var(--hair)}article.docs .tbl :is(th,td):last-child{padding-right:0!important}',
+  'article.docs .tbl th{padding-top:10px!important;padding-bottom:10px!important;font-size:11px;font-weight:var(--w-medium);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}',
+  'article.docs .tbl th:first-child{white-space:nowrap}article.docs .tbl td+td{color:var(--ink2)}article.docs .tbl code{padding:0;background:none}',
+  'article.docs .tbl td:first-child{width:1%;white-space:nowrap;color:var(--fg)}article.docs .tbl td:first-child code{font-size:.92em}article.docs .tbl.ref td:nth-child(3){white-space:nowrap;font-size:13px}article.docs .tbl.wrap1 td:first-child{white-space:normal;width:30%}',
+  // Previous and next.
+  'body.docs .docs-foot{display:flex;justify-content:space-between;align-items:center;gap:1rem;margin:56px 0 0;padding-top:16px;border-top:1px solid var(--hair);font-size:var(--t-sm)}',
+  'body.docs .docs-foot a{display:inline-flex;align-items:center;min-height:36px;text-decoration:none}body.docs .docs-foot .prev{color:var(--muted)}body.docs .docs-foot .next{margin-left:auto;color:var(--fg);text-align:right}',
+  'body.docs .docs-foot a:hover{color:var(--fg);text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px}',
+  // Search (⌘K): a palette over a dim, grouped results; on a phone it takes the screen.
+  'body.docs .docs-find{box-sizing:border-box;width:min(600px,calc(100% - 2rem));max-height:min(34rem,calc(100% - 8rem));margin:12vh auto auto;padding:0;border:1px solid var(--line);border-radius:20px;background:var(--bg);color:var(--fg);overflow:hidden;flex-direction:column}',
+  'body.docs .docs-find[open]{display:flex}body.docs .docs-find::backdrop{background:rgb(28 26 23/.28)}',
+  'body.docs .docs-find .q{display:flex;align-items:center;gap:10px;margin:0;padding:8px 8px 8px 18px;border-bottom:1px solid var(--hair)}body.docs .docs-find .q svg{flex:none;color:var(--muted)}',
+  'body.docs .docs-find .q input{flex:1;min-width:0;height:40px;padding:0;border:0;border-radius:0;outline:0;box-shadow:none;background:none;font:inherit;font-size:1rem;color:var(--fg)}',
+  'body.docs .docs-find .q input::-webkit-search-cancel-button{display:none}',
+  'body.docs .docs-find .x{flex:none;height:28px;padding:0 10px;border:0;border-radius:var(--r-pill);background:none;color:var(--muted);font-size:12px}body.docs .docs-find .x:hover{background:var(--tint2);color:var(--fg)}body.docs .docs-find .x .c{display:none}',
+  '@media(hover:none){body.docs .docs-find .x .k{display:none}body.docs .docs-find .x .c{display:inline}}',
+  'body.docs .docs-find .list{flex:1;min-height:0;overflow-y:auto;list-style:none;margin:0;padding:6px 8px 10px}body.docs .docs-find .list li{margin:0;text-indent:0}body.docs .docs-find .list li::before{content:none}',
+  'body.docs .docs-find .g{padding:12px 12px 4px;font-size:11px;font-weight:var(--w-medium);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}',
+  'body.docs .docs-find [role=option]{display:flex;align-items:baseline;gap:12px;padding:8px 12px;border-radius:12px;font-size:14px;cursor:pointer}',
+  'body.docs .docs-find [role=option] .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--fg)}',
+  `body.docs .docs-find [role=option] code.t{padding:0;background:none;font-family:${MONO};font-size:13px}`,
+  'body.docs .docs-find [role=option] .m{flex:none;max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--muted)}',
+  'body.docs .docs-find [aria-selected=true]{background:var(--tint2)}body.docs .docs-find .none{padding:12px;font-size:14px;color:var(--muted)}',
+  '@media(prefers-color-scheme:dark){body.docs .docs-find::backdrop{background:rgb(0 0 0/.55)}}',
+  // A phone: a 56px bar with the menu, the mark and search; the sections in a row under it; nothing sticks.
+  '@media(max-width:47.99rem){' +
+    'body.docs{--bar:56px}' +
+    'body.docs .docs-top{position:static;gap:2px;height:56px;padding:0 6px 0 8px}' +
+    'body.docs .docs-menu{display:inline-grid;place-items:center;flex:none;width:44px;height:44px;border-radius:var(--r-pill);color:var(--fg);cursor:pointer}body.docs .docs-menu:hover{background:var(--tint2)}' +
+    'body.docs .docs-brand{flex:1;min-width:0;width:auto;height:44px;gap:8px;padding:0 4px;border:0;font-size:15px}body.docs .docs-brand .logo{width:22px;height:16px}' +
+    'body.docs .docs-top :is(.docs-crumb,.docs-md,.docs-nav){display:none}' +
+    'body.docs .docs-search{width:44px;height:44px;padding:0;border:0;justify-content:center}body.docs .docs-search:hover{background:var(--tint2)}body.docs .docs-search :is(.l,kbd){display:none}body.docs .docs-search svg{width:19px;height:19px}' +
+    // The pages: a sheet from the left over a dim.
+    'body.docs .docs-panel{top:0;z-index:40;width:min(19rem,86vw);padding:max(16px,env(safe-area-inset-top)) 12px max(1rem,env(safe-area-inset-bottom)) 12px;transform:translateX(-100%);visibility:hidden;transition:transform var(--fast) ease-out,visibility var(--fast)}' +
+    'body:has(#docs-nav:checked){overflow:hidden}body:has(#docs-nav:checked) .docs-panel{transform:none;visibility:visible}' +
+    'body:has(#docs-nav:checked) .docs-scrim{display:block;position:fixed;inset:0;z-index:39;background:rgb(28 26 23/.28);cursor:pointer}' +
+    'body.docs .docs-tabs a{height:36px;padding:0 14px;font-size:13.5px}' +
+    'body.docs .docs-tree a{padding:10px 12px;border-radius:20px;font-size:15px}' +
+    'body.docs .docs-panel-foot{display:flex;flex-wrap:wrap;gap:8px;margin:20px 8px 0;padding-top:12px;border-top:1px solid var(--hair)}body.docs .docs-panel-foot a{height:40px;padding:0 14px;font-size:14px}' +
+    // The sections: one row, the one in view named, the list under it when opened.
+    'body.docs .docs-otp{display:block;margin:0 16px;border-top:1px solid var(--hair);border-bottom:1px solid var(--hair)}' +
+    'body.docs .docs-otp>summary{display:flex;align-items:center;gap:8px;height:44px;padding:0 4px;list-style:none;font-size:13.5px;color:var(--muted);cursor:pointer}body.docs .docs-otp>summary::-webkit-details-marker{display:none}' +
+    'body.docs .docs-otp .l{flex:none}body.docs .docs-otp .cur{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--fg)}body.docs .docs-otp>summary svg{flex:none}body.docs .docs-otp[open]>summary svg{transform:rotate(180deg)}' +
+    'body.docs .docs-otp nav{display:flex;flex-direction:column;padding:0 0 8px}body.docs .docs-otp nav a{display:flex;align-items:center;min-height:40px;padding:0 4px;font-size:14px;color:var(--muted);text-decoration:none}body.docs .docs-otp nav a.on{color:var(--fg)}' +
+    'body.docs .docs-wrap{display:block;margin:0;padding:14px 20px 0}' +
+    'body.docs .docs-kicker{display:block;margin:0 0 8px;font-size:13px;line-height:1.4;color:var(--muted)}' +
+    'article.docs{font-size:15px}article.docs h1{font-size:28px}article.docs h1+p{margin-top:10px;font-size:15.5px}article.docs h2{margin:30px 0 16px;font-size:20px}article.docs :is(h2,h3)[id]{scroll-margin-top:1rem}' +
+    'article.docs>ol>li,article.docs .note ol>li{padding-left:40px}article.docs>ol>li::before,article.docs .note ol>li::before{width:26px;height:26px;font-size:12px}article.docs>ol>li:not(:last-child)::after,article.docs .note ol>li:not(:last-child)::after{left:1px;top:28px}' +
+    // Copy is an icon button there.
+    'article.docs :is(.code-block,.cmd) pre{padding:12px 14px;font-size:13px}' +
+    'article.docs :is(.code-block,.cmd) .copy{width:36px;height:36px;padding:0;justify-content:center;font-size:0;gap:0}article.docs :is(.code-block,.cmd) .copy svg{width:15px;height:15px}' +
+    'article.docs .code-block .copy{top:4px;right:4px}article.docs .code-block pre{padding-right:44px}article.docs .cmd .copy{margin-right:4px}' +
+    'body.docs .docs-foot{margin-top:40px;padding-top:12px}body.docs .docs-foot a{min-height:44px;padding:0 12px}body.docs .docs-foot .prev{margin-left:-12px}' +
+    'body.docs .docs-foot .next{padding:0 16px;border:1px solid var(--line);border-radius:var(--r-pill)}body.docs .docs-foot .next:hover{text-decoration:none;border-color:var(--fg)}' +
+    'body.docs>footer{margin:0;padding:2rem 20px 3rem}' +
+    'body.docs .docs-find{width:100%;max-width:none;height:100%;max-height:none;margin:0;border:0;border-radius:0;padding-top:env(safe-area-inset-top,0px)}body.docs .docs-find [role=option]{min-height:44px;align-items:center;box-sizing:border-box}' +
+    '}',
+  '@media(prefers-color-scheme:dark) and (max-width:47.99rem){body:has(#docs-nav:checked) .docs-scrim{background:rgb(0 0 0/.55)}}',
+  // A phone folds each table row (the rules after .tbl above); here only its cells' padding and lines.
+  '@media(max-width:540px){body.docs article.docs .tbl :is(th,td){padding:0!important;border:0}body.docs article.docs .tbl td:first-child{width:auto}}',
+  '@media(prefers-reduced-motion:reduce){body.docs .docs-panel{transition:none}}',
 ].join('')
 
 /**
@@ -438,12 +588,12 @@ const SYSTEM = [
   // Radii: pills for controls and nav, blocks for code, panels for floating and typed-into surfaces.
   ':is(pre,.md pre,.md .code-block,.cmd,details.tool .io,.approval pre,.approval .diff,article.docs>pre){border-radius:var(--r-block)}',
   ':is(.msg.user,form.composer .card,form.composer .menu){border-radius:var(--r-panel)}',
-  ':is(.app-nav a.item,.threads a,.thread-panel .threads a,.docs-toc a,form.composer .opt,.md .code-copy,.cmd .copy){border-radius:var(--r-pill)}',
+  ':is(.app-nav a.item,.threads a,.thread-panel .threads a,form.composer .opt,.md .code-copy,.cmd .copy){border-radius:var(--r-pill)}',
   ':not(pre)>code,.md code,article.docs :not(pre)>code{border-radius:6px}',
   // A long URL or identifier in running text breaks rather than widening a phone's page.
   ':is(p,li,dd,blockquote)>code{overflow-wrap:break-word}',
   // Nav and meta text.
-  '.app-nav,.thread-panel,.docs-toc{font-size:var(--t-sm)}',
+  '.app-nav,.thread-panel{font-size:var(--t-sm)}',
   ':is(.thread-panel .threads time,.tb-sub,.chat-meta,details.tool .tool-name,details.calls>summary .count,.thread-panel .more,.empty .facts){font-size:var(--t-xs)}',
   // The Memory page on the same scale.
   '.app-body>main :is(.mem .why,.desc,.none,.tally){font-size:var(--t-sm)}.app-body>main .meta{font-size:var(--t-xs)}.app-body>main .blocks .text{font-size:var(--t-md)}',
@@ -451,7 +601,7 @@ const SYSTEM = [
   // The lockup, as Foot and shell specifies: Comfortaa at 20px, the snail at three quarters of that on the baseline, half its height apart.
   '.mark{align-items:baseline;gap:.47rem}.mark b{font-size:var(--d-sm);font-weight:var(--w-regular)}.logo{width:auto;height:.9375rem;top:0}',
   // The lockup sits on its baseline, so in a bar of fixed height it wraps to centre that line.
-  ':is(.app-nav,.thread-panel,.docs-panel)>.mark{flex-wrap:wrap;align-content:center}',
+  ':is(.app-nav,.thread-panel)>.mark{flex-wrap:wrap;align-content:center}',
   // The sidebar is one column that doesn't scroll: Home and Inbox, the agent and its menu stay put, its threads scroll in the
   // height that's left, and the account keeps to the bottom. Every row has Home's shape, and nothing nests.
   '.app-nav>*{flex:none}.app-nav>.nest{display:contents}.app-nav .nest>:not(.threads){flex:none}',
@@ -1038,38 +1188,7 @@ const STYLE = [
   'form.composer .mdot.on{background:var(--green)}',
   // Motion is ambient, never needed: with reduced motion the states are the same, just still.
   '@media (prefers-reduced-motion:reduce){#log>*,details[open].tool .io,details[open].calls>.list,form.composer .menu,:is(details.tool,details.calls,details.work).live>summary .dot,details.calls>summary .count::after,.msg.working .pip{animation:none}form.composer *{transition:none}}',
-  // The docs: the chat's palette and panel. A fixed panel down the left on a wide window, with the
-  // sections in it; the page itself is a wide column of commands with copy buttons.
-  'body.docs{max-width:none;padding:0;background:var(--bg)}',
-  'body.docs>header{height:var(--bar-h,3.5rem);padding:0 1.5rem;font-size:.82rem}body.docs>header nav{display:flex;gap:var(--s-4);white-space:nowrap}@media(max-width:540px){body.docs>header nav a+a{display:none}}body.docs>header nav a{text-decoration:none;color:var(--muted)}body.docs>header nav a:hover{color:var(--fg)}',
-  'body.docs>hr{border:0;border-top:1px solid var(--hair);margin:0}',
-  'body.docs :focus-visible{outline:2px solid var(--green);outline-offset:3px}',
-  'body.docs>footer{margin:0;padding:2rem 1.5rem 3rem}',
-  'article.docs h2{margin:2.25rem 0 .6rem;font-size:1.3rem;font-weight:600;letter-spacing:-.015em;scroll-margin-top:1rem}',
-  'article.docs h3{margin:1.5rem 0 .4rem;font-size:1.02rem;font-weight:600;scroll-margin-top:1rem}',
-  'article.docs h1+p{margin-top:.75rem;font-size:1.08rem;color:var(--muted)}',
-  'article.docs :is(p,ul,ol){max-width:44rem}',
-  'article.docs li{margin:.3rem 0}',
-  // Steps: a numbered list is a sequence. Each number sits in a hairline ring in the display face, the
-  // rings joined by a hairline; the step's first line sits on the ring's centre, and its commands run
-  // the full text width under it.
-  'article.docs>ol,article.docs .note ol{list-style:none;counter-reset:step;padding-left:0;margin:1.25rem 0}',
-  'article.docs>ol>li,article.docs .note ol>li{counter-increment:step;position:relative;margin:0;padding:0 0 1.4rem 2.75rem;text-indent:0}',
-  'article.docs>ol>li:last-child,article.docs .note ol>li:last-child{padding-bottom:.25rem}',
-  `article.docs>ol>li::before,article.docs .note ol>li::before{content:counter(step);position:absolute;left:0;top:-.1rem;width:1.85rem;height:1.85rem;display:grid;place-items:center;box-sizing:border-box;border:1px solid var(--fg);border-radius:50%;font-family:${DISPLAY};font-size:.85rem;line-height:1;color:var(--fg);background:var(--bg)}`,
-  "article.docs>ol>li:not(:last-child)::after,article.docs .note ol>li:not(:last-child)::after{content:'';position:absolute;left:.92rem;top:1.9rem;bottom:.1rem;border-left:1px solid var(--hair)}",
-  'article.docs ol>li>p:first-child{margin-top:0;line-height:1.65rem}article.docs ol>li>p:last-child{margin-bottom:0}article.docs ol>li .cmd,article.docs ol>li>pre{margin:.6rem 0 0}',
   'article.docs :not(pre)>code{padding:.08em .35em;border-radius:5px;background:var(--code);font-size:.88em}',
-  'article.docs>pre{margin:.75rem 0;padding:.85rem 1rem;border:1px solid var(--hair);border-radius:12px;background:var(--code);font-size:.85rem;overflow-x:auto}',
-  // A code block: highlighted mono on the code fill, Copy in the top-right corner over the code, as in chat.
-  'article.docs .code-block{position:relative;max-width:44rem;margin:.75rem 0;border:1px solid var(--hair);border-radius:var(--r-block);background:var(--code)}',
-  'article.docs .code-block pre{margin:0;padding:.85rem 1rem;background:none;border-radius:0;font-size:.85rem;line-height:1.55;white-space:pre;overflow-x:auto}',
-  'article.docs .code-block .copy{all:unset;position:absolute;top:.4rem;right:.4rem;display:inline-flex;align-items:center;height:1.75rem;padding:0 .65rem;border-radius:var(--r-pill);background:var(--code);font-size:.8125rem;line-height:1;color:var(--muted);cursor:pointer;white-space:nowrap}',
-  'article.docs .code-block .copy:hover{color:var(--fg);box-shadow:inset 0 0 0 1px var(--fg)}article.docs .code-block .copy:focus-visible{outline:1.5px solid var(--fg);outline-offset:2px}article.docs .code-block .copy.done{color:var(--fg)}',
-  'article.docs ol>li .code-block{margin:.6rem 0 0}',
-  // Highlighting (src/highlight.ts) in ink only: keywords by weight, strings and values a step quieter, comments quietest.
-  'article.docs .code-block code{color:var(--ink2)}.tk-k{color:var(--fg);font-weight:var(--w-strong)}.tk-p{color:var(--fg)}',
-  '.tk-s,.tk-n,.tk-v,.tk-f{color:var(--muted)}.tk-c{color:var(--faint);font-style:italic}',
   'article.docs .note{max-width:44rem;margin:1rem 0;padding:.7rem 1.1rem;border:1px solid rgb(var(--amber-rgb)/.35);border-radius:14px;font-size:.9rem;color:var(--muted)}',
   'article.docs .note>:first-child{margin-top:0}article.docs .note>:last-child{margin-bottom:0}',
   // A command: one line of mono on a quiet surface, and a copy button docs.js reveals.
@@ -1092,42 +1211,11 @@ const STYLE = [
   // In the docs a table keeps to the text column: options in ink mono, the first column as narrow as it can be.
   'article.docs .tbl{max-width:44rem}article.docs .tbl th:first-child{white-space:nowrap}',
   `article.docs .tbl td:first-child{width:1%;color:var(--fg)}article.docs .tbl td:first-child code{font-size:.86rem}article.docs .tbl.ref td:nth-child(3){white-space:nowrap;font-size:.84rem}article.docs .tbl.wrap1 td:first-child{white-space:normal;width:30%}`,
-  '.docs-foot{display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap;max-width:none!important;margin:4rem 0 0;padding-top:1.25rem;border-top:1px solid var(--hair);font-size:.9rem}',
-  // The site's pages: a fixed panel on a wide window, a fold at the top of the page on a narrow one.
-  '.docs-toc{font-size:.85rem}',
-  '.docs-toc .toc-head{margin:1.1rem 0 .4rem;padding:0 .65rem;font-size:.72rem;font-weight:500;color:var(--faint)}.docs-toc .toc-head:first-child{margin-top:0}',
-  // The docs tabs (src/docs.ts DOC_TABS): pills over the page list, the current one in ink.
-  '.docs-toc .docs-tabs{display:flex;gap:.3rem;margin:0 0 1.1rem}.docs-toc .docs-tabs a{flex:1 1 auto;display:block;text-align:center;padding:.3rem .6rem;border:1px solid var(--line);border-radius:999px;font-size:.78rem;color:var(--muted);white-space:nowrap}' +
-  '.docs-toc .docs-tabs a:hover{background:var(--tint);color:var(--fg)}.docs-toc .docs-tabs a[aria-current]{border-color:var(--fg);color:var(--fg);font-weight:500}.docs-toc .docs-tabs+.toc-head{margin-top:0}',
-  '.docs-toc ul{display:grid;gap:.1rem;margin:0;padding:0;list-style:none}.docs-toc li{margin:0;padding:0;text-indent:0}.docs-toc li::before{content:none}',
-  '.docs-toc a{display:block;padding:.38rem .65rem;border-radius:6px;color:var(--fg);text-decoration:none}',
-  '.docs-toc a:hover{background:var(--tint);color:var(--fg)}.docs-toc a.on{background:var(--hair);font-weight:500}',
-  '.docs-toc ul.subs{margin:.15rem 0 .35rem .65rem;padding-left:.5rem;border-left:1px solid var(--hair)}',
-  '.docs-toc a.sub{padding:.25rem .6rem;color:var(--muted);font-size:.8rem}.docs-toc a.sub.on{background:none;color:var(--fg);font-weight:500}',
-  '.docs-pages{margin:0;padding:.75rem 1.5rem;border-bottom:1px solid var(--hair);font-size:.9rem}',
-  '.docs-pages>summary{cursor:pointer;color:var(--muted)}.docs-pages[open]>summary{margin-bottom:.75rem}',
-  '.docs-panel{display:none}',
-  'article.docs{max-width:60rem;margin:0 auto;padding:2rem 1.5rem 1rem}',
   'article.docs a{text-decoration-color:color-mix(in srgb,currentColor 40%,transparent);text-underline-offset:.15em}',
-  // Hover and keyboard focus: body links go ink with a full-strength, thicker underline; sidebar items take the current item's background.
   'article.docs a:is(:hover,:focus-visible){color:var(--fg);text-decoration-color:currentColor;text-decoration-thickness:var(--stroke)}',
-  '.docs-toc a:not(.on):is(:hover,:focus-visible){background:var(--hair)}.docs-toc a.sub:is(:hover,:focus-visible){background:none;color:var(--fg)}.docs-toc a:focus-visible{outline:var(--stroke) solid var(--fg);outline-offset:-1.5px}',
-  'article.docs h1{margin:0;max-width:44rem;font-size:clamp(1.6rem,2.6vw,2rem);font-weight:600;line-height:1.2;letter-spacing:-.03em}',
-  '@media(min-width:48rem){' +
-    'body.docs{margin-left:16rem}' +
-    'body.docs>header .mark{visibility:hidden}' +
-    // The panel is fixed, so the bar keeps its line level with the panel's by staying put on scroll.
-    'body.docs>header{position:sticky;top:0;z-index:3;height:calc(var(--bar-h,3.5rem) + 1px);background:var(--bg);border-bottom:1px solid var(--hair)}body.docs>hr{display:none}' +
-    'article.docs :is(h2,h3)[id]{scroll-margin-top:calc(var(--bar-h,3.5rem) + 1.5rem)}' +
-    '.docs-pages{display:none}' +
-    '.docs-panel{display:flex;flex-direction:column;position:fixed;top:0;left:0;bottom:0;width:16rem;z-index:4;padding:0 .75rem 1rem;overflow-y:auto;border-right:1px solid var(--hair);background:var(--bg);color:var(--muted)}' +
-    '.docs-panel>.mark{font-size:.82rem;padding:0 .65rem;height:var(--bar-h,3.5rem);flex:none;align-self:flex-start}' +
-    '.docs-panel>hr{border:0;border-top:1px solid var(--hair);margin:0 -.75rem 1.25rem}' +
-    'article.docs{padding:2.5rem 3rem 1rem}' +
-    '}',
-  '@media(max-width:540px){body.docs>header{padding:0 1rem}.docs-pages{padding:.75rem 1rem}article.docs{padding:1.5rem 1rem 1rem}article.docs h2{margin-top:1.75rem}.tbl thead{display:none}.tbl td{display:block;white-space:normal!important;overflow-wrap:anywhere}.tbl td+td{padding-top:0;border-top:0}' +
+  '@media(max-width:540px){.tbl thead{display:none}.tbl td{display:block;white-space:normal!important;overflow-wrap:anywhere}.tbl td+td{padding-top:0;border-top:0}' +
     // A docs table row on a phone: two lines. The first column and (in three) the last on top, the middle under them.
-    'article.docs .tbl tbody tr{display:grid;grid-template-columns:minmax(0,1fr);row-gap:.15rem;padding:.65rem 1rem;border-top:1px solid var(--hair)}article.docs .tbl tbody tr:first-child{border-top:0}' +
+    'article.docs .tbl tbody tr{display:grid;grid-template-columns:minmax(0,1fr);row-gap:.15rem;padding:11px 0;border-bottom:1px solid var(--hair)}' +
     'article.docs .tbl td,article.docs .tbl td:first-child{padding:0!important;border:0;width:auto;min-width:0}' +
     'article.docs .tbl.ref tbody tr{grid-template-columns:minmax(0,1fr) auto;column-gap:1rem}article.docs .tbl.kv tbody tr{grid-template-columns:minmax(5rem,32%) minmax(0,1fr);column-gap:1rem}' +
     'article.docs .tbl.ref td:nth-child(2){grid-column:1/-1;grid-row:2}article.docs .tbl.ref td:nth-child(3){grid-column:2;grid-row:1;text-align:right}}',
@@ -1136,6 +1224,7 @@ const STYLE = [
   CHAT,
   MACHINE_CARD_CSS,
   CHANGE_CARD_CSS,
+  DOCS_CSS,
   // Wide, the conversation sits in the middle of the space right of the sidebar, so the gutters either side match at every width.
   // The top bar has no line under it: its background alone keeps messages from showing through (Cameron, 2026-11-24).
   '@media(min-width:48rem){body.wide{margin-left:calc(16rem + max(0rem,(100% - 16rem - 43rem)/2))}'+
@@ -1213,7 +1302,7 @@ const STYLE = [
     '@media(prefers-reduced-motion:reduce){@view-transition{navigation:none}}',
   // Touch screens: iOS zooms the page into any field under 16px, so fields are at least that; header links get a finger-sized height.
   '@media(pointer:coarse){input:not([type=checkbox],[type=radio],[type=range],[type=file],[type=hidden]),select,textarea{font-size:max(1rem,1em)!important}' +
-    ':is(body.landing,body.docs) header nav a{display:inline-flex;align-items:center;min-height:2.75rem}.docs-pages>summary{padding:.6rem 0;margin:-.6rem 0}' +
+    'body.landing header nav a{display:inline-flex;align-items:center;min-height:2.75rem}' +
     // The composer's model and computer pills look the same but take a finger-sized tap (text buttons and switches: KIT_CSS).
     'form.composer .ctx-btn{position:relative}form.composer .ctx-btn::after{content:"";position:absolute;inset:-.5rem 0 -.6rem}' +
     // At 44px the top bar's buttons need no extra ring of space.
@@ -2263,7 +2352,7 @@ export function page(
   status: number,
   title: string,
   main: string,
-  opts: { headers?: Record<string, string | string[]>; formAction?: string; path?: string; nav?: string; script?: boolean | 'only' | 'signin'; microphone?: boolean; wide?: boolean; bodyClass?: string; footer?: boolean; app?: boolean; style?: string; settings?: boolean; share?: Share } = {},
+  opts: { headers?: Record<string, string | string[]>; formAction?: string; path?: string; nav?: string; script?: boolean | 'only' | 'signin'; microphone?: boolean; wide?: boolean; bodyClass?: string; footer?: boolean; app?: boolean; style?: string; settings?: boolean; share?: Share; /** The page's own top bar, in place of the mark and nav (the docs). */ header?: string } = {},
 ): Page {
   const head =
     `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">` +
@@ -2307,8 +2396,9 @@ export function page(
       `<title>${esc(title)}</title>${shareMeta(opts.share)}` +
       `<link rel="icon" href="${FAVICON_HREF}" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon.png"><link rel="manifest" href="/manifest.webmanifest">` +
       `${PRELOAD}${STYLE_LINK}${opts.style ? `<style>${opts.style}</style>` : ''}${opts.wide || opts.bodyClass ? `<body class="${opts.wide ? 'wide' : esc(opts.bodyClass!)}">` : ''}` +
-      `<header><a class="mark" href="/">${LOGO}` +
-      `<span><b>Languid</b><span class="path">${esc(opts.path ?? '/')}</span></span></a><nav>${opts.nav ?? NAV}</nav></header><hr>` +
+      (opts.header ??
+        `<header><a class="mark" href="/">${LOGO}` +
+        `<span><b>Languid</b><span class="path">${esc(opts.path ?? '/')}</span></span></a><nav>${opts.nav ?? NAV}</nav></header><hr>`) +
       `<main>${main}</main>${opts.footer === false ? '' : '<footer>Languid · <a href="/">Home</a> · <a href="/docs">Docs</a></footer>'}</html>`,
   }
 }
@@ -3447,7 +3537,7 @@ const installTemplates: { sh?: string; ps1?: string } = {}
 /** How to install the CLI on Windows, in PowerShell: scripts/install.ps1. */
 export const installCommandWindows = (origin: string): string | undefined => (SOURCE_TARBALL ? `irm ${origin}/install.ps1 | iex` : undefined)
 
-/** The docs pages' script: copy buttons on the commands, and the panel marking the section in view. */
+/** The docs pages' script: copy buttons on the commands, the phone's page sheet, the section in view, and search (⌘K). */
 export const DOCS_JS = String.raw`(() => {
   'use strict'
   for (const button of document.querySelectorAll('.cmd .copy, .code-block .copy')) {
@@ -3613,17 +3703,165 @@ export const DOCS_JS = String.raw`(() => {
       input.addEventListener('blur', () => setTimeout(close, 0))
     }
   }
-  const links = [...document.querySelectorAll('.docs-panel a.sub')]
-  const sections = links.map((a) => document.getElementById(a.hash.slice(1))).filter(Boolean)
-  if (!sections.length) return
-  const mark = () => {
-    let current = sections[0]
-    for (const s of sections) if (s.getBoundingClientRect().top < innerHeight * 0.3) current = s
-    if (innerHeight + scrollY >= document.documentElement.scrollHeight - 2) current = sections[sections.length - 1]
-    for (const a of links) a.classList.toggle('on', a.hash === '#' + current.id)
+  // The docs' page sheet on a phone (a checkbox, so it opens without this too): Enter and Space on the
+  // menu button, Escape and any link close it, and aria-expanded follows.
+  const navBox = document.getElementById('docs-nav')
+  const menu = document.querySelector('.docs-menu')
+  if (navBox && menu) {
+    const sync = () => menu.setAttribute('aria-expanded', navBox.checked ? 'true' : 'false')
+    navBox.addEventListener('change', sync)
+    menu.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); navBox.checked = !navBox.checked; sync() }
+    })
+    addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && navBox.checked) { navBox.checked = false; sync(); menu.focus() }
+    })
+    for (const a of document.querySelectorAll('.docs-panel a')) a.addEventListener('click', () => { navBox.checked = false; sync() })
   }
-  addEventListener('scroll', mark, { passive: true })
-  mark()
+  // On this page: the section in view is marked at the right (and named in the phone's row).
+  const tocLinks = [...document.querySelectorAll('a[data-toc]')]
+  const tocSections = [...new Set(tocLinks.map((a) => a.hash))].map((h) => document.getElementById(decodeURIComponent(h.slice(1)))).filter(Boolean)
+  const otp = document.querySelector('.docs-otp')
+  const otpCur = otp && otp.querySelector('.cur')
+  if (tocSections.length) {
+    let shown = ''
+    const markToc = () => {
+      let current = tocSections[0]
+      for (const s of tocSections) if (s.getBoundingClientRect().top < innerHeight * 0.3) current = s
+      if (innerHeight + scrollY >= document.documentElement.scrollHeight - 2) current = tocSections[tocSections.length - 1]
+      if (current.id === shown) return
+      shown = current.id
+      for (const a of tocLinks) {
+        const on = a.hash === '#' + current.id
+        a.classList.toggle('on', on)
+        if (on) a.setAttribute('aria-current', 'location')
+        else a.removeAttribute('aria-current')
+      }
+      if (otpCur) otpCur.textContent = current.textContent
+    }
+    let queued = false
+    const queue = () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; markToc() }) } }
+    if ('IntersectionObserver' in window) {
+      const io = new IntersectionObserver(queue, { rootMargin: '0px 0px -70% 0px' })
+      for (const s of tocSections) io.observe(s)
+    }
+    addEventListener('scroll', queue, { passive: true })
+    markToc()
+  }
+  if (otp) for (const a of otp.querySelectorAll('a')) a.addEventListener('click', () => { otp.open = false })
+  // Search (⌘K, Ctrl+K or /): pages, their headings, and the languid commands in them, from
+  // /docs/search.json on first open. Enter opens a page or heading, or copies a command.
+  const find = document.querySelector('dialog.docs-find')
+  const findButton = document.querySelector('.docs-search')
+  if (find && findButton && typeof find.showModal === 'function') {
+    findButton.hidden = false
+    if (!/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)) { const k = findButton.querySelector('kbd'); if (k) k.textContent = 'Ctrl K' }
+    const q = find.querySelector('input')
+    const list = find.querySelector('.list')
+    let index, loading, items = [], active = -1, opener = null
+    const load = () => loading || (loading = fetch('/docs/search.json', { headers: { accept: 'application/json' } })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status))))
+      .then((j) => { index = j; render() })
+      .catch(() => { loading = undefined; list.textContent = ''; const li = document.createElement('li'); li.className = 'none'; li.textContent = 'Search didn’t load. Try again.'; list.append(li) }))
+    const score = (text, terms) => {
+      const t = text.toLowerCase()
+      let total = 0
+      for (const term of terms) {
+        const at = t.indexOf(term)
+        if (at < 0) return 0
+        total += at === 0 ? 3 : /[^a-z0-9]/.test(t[at - 1]) ? 2 : 1
+      }
+      return total
+    }
+    const top = (rows, key, terms, n) => rows
+      .map((r, i) => ({ r, s: terms.length ? score(r[key], terms) : 1, i }))
+      .filter((x) => x.s > 0)
+      .sort((a, b) => b.s - a.s || a.i - b.i)
+      .slice(0, n)
+      .map((x) => x.r)
+    const mark = (i) => {
+      active = i
+      items.forEach((li, j) => li.setAttribute('aria-selected', j === i ? 'true' : 'false'))
+      if (i >= 0) { q.setAttribute('aria-activedescendant', items[i].id); items[i].scrollIntoView({ block: 'nearest' }) }
+      else q.removeAttribute('aria-activedescendant')
+    }
+    const close = () => { if (find.open) find.close() }
+    const choose = async (li) => {
+      if (li.dataset.copy) {
+        try { await navigator.clipboard.writeText(li.dataset.copy); li.querySelector('.m').textContent = 'Copied' } catch { li.querySelector('.m').textContent = 'Select and copy it' }
+        return
+      }
+      close()
+      location.assign(li.dataset.href)
+    }
+    const render = () => {
+      list.textContent = ''
+      items = []
+      if (!index) { const li = document.createElement('li'); li.className = 'none'; li.textContent = 'Loading…'; list.append(li); return }
+      const terms = q.value.toLowerCase().split(/\s+/).filter(Boolean)
+      const groups = [
+        ['Pages', top(index.pages, 'title', terms, terms.length ? 6 : 8).map((p) => ({ t: p.title, m: p.section, href: p.href }))],
+        ['Sections', terms.length ? top(index.sections, 'title', terms, 8).map((s) => ({ t: s.title, m: s.page, href: s.href })) : []],
+        ['Commands', terms.length ? top(index.commands, 'command', terms, 5).map((c) => ({ t: c.command, m: 'Copy', copy: c.command, code: true })) : []],
+      ]
+      for (const [name, rows] of groups) {
+        if (!rows.length) continue
+        const head = document.createElement('li')
+        head.className = 'g'
+        head.setAttribute('role', 'presentation')
+        head.textContent = name
+        list.append(head)
+        for (const row of rows) {
+          const li = document.createElement('li')
+          li.id = 'docs-find-' + items.length
+          li.setAttribute('role', 'option')
+          li.setAttribute('aria-selected', 'false')
+          if (row.copy) li.dataset.copy = row.copy
+          else li.dataset.href = row.href
+          const t = document.createElement(row.code ? 'code' : 'span')
+          t.className = 't'
+          t.textContent = row.t
+          const m = document.createElement('span')
+          m.className = 'm'
+          m.textContent = row.m
+          li.append(t, m)
+          li.addEventListener('mousedown', (e) => e.preventDefault())
+          li.addEventListener('click', () => choose(li))
+          li.addEventListener('mousemove', () => { if (active !== items.indexOf(li)) mark(items.indexOf(li)) })
+          list.append(li)
+          items.push(li)
+        }
+      }
+      if (!items.length) { const li = document.createElement('li'); li.className = 'none'; li.textContent = 'Nothing matches “' + q.value.trim() + '”'; list.append(li) }
+      mark(items.length ? 0 : -1)
+    }
+    const open = () => {
+      if (find.open) return
+      opener = document.activeElement
+      if (navBox && navBox.checked) { navBox.checked = false; menu && menu.setAttribute('aria-expanded', 'false') }
+      find.showModal()
+      q.select()
+      render()
+      load()
+    }
+    find.addEventListener('close', () => { if (opener && opener.focus) opener.focus() })
+    find.addEventListener('click', (e) => { if (e.target === find) close() })
+    findButton.addEventListener('click', open)
+    q.addEventListener('input', render)
+    q.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown' && items.length) { e.preventDefault(); mark((active + 1) % items.length) }
+      else if (e.key === 'ArrowUp' && items.length) { e.preventDefault(); mark(active <= 0 ? items.length - 1 : active - 1) }
+      else if (e.key === 'Enter') { e.preventDefault(); if (active >= 0) choose(items[active]) }
+      // A search field clears itself on Escape; here Escape closes, as everywhere else.
+      else if (e.key === 'Escape') { e.preventDefault(); close() }
+    })
+    addEventListener('keydown', (e) => {
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'k') { e.preventDefault(); find.open ? close() : open(); return }
+      const el = document.activeElement
+      const typing = el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))
+      if (e.key === '/' && !typing && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); open() }
+    })
+  }
 })()
 `
 export const DOCS_JS_HREF = `/docs.js?v=${crypto.createHash('sha256').update(DOCS_JS).digest('hex').slice(0, 10)}`
