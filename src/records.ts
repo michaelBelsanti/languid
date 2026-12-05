@@ -518,6 +518,8 @@ export interface ColibriSpaceSettings {
   seen?: boolean
   /** The owner's words added to every turn in this Space. */
   instructions?: string
+  /** Wait for quiet, in seconds (src/inbound/debounce.ts); absent: DEFAULT_QUIET. */
+  quiet?: number
 }
 export interface ColibriSettings {
   /** By community DID. */

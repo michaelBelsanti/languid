@@ -15,6 +15,7 @@ import { COLIBRI, colibriLevel, spaceSettings, spaceSwitch } from './colibri.ts'
 import { colibriBlock, colibriNotes, personName } from './colibri-context.ts'
 import { claimWaitMs, colibriAddressing, namesOf, readMessage, routeMessage, stickyOf, threadOwnerOf, type ColibriMsg } from './colibri-route.ts'
 import type { Addressing } from './inbound/addressing.ts'
+import { Bursts } from './inbound/debounce.ts'
 import { Lru } from './inbound/guard.ts'
 import type { Inbound } from './inbound/index.ts'
 import type { RouteStore } from './inbound/route.ts'
@@ -284,9 +285,24 @@ async function getChannel(w: WakeAgent, ref: string): Promise<{ name?: string; d
  * didn't wake, if it didn't; throws when the run couldn't start, so a notification stays unseen and the
  * next catch-up tries again.
  */
-export async function colibriWake(inbound: Inbound<ColibriEntry>, w: WakeAgent, h: Heard, signals: WakeSignals, where: { community?: string; channel?: string } = {}): Promise<WakeResult> {
+export async function colibriWake(
+  inbound: Inbound<ColibriEntry>,
+  w: WakeAgent,
+  heard: Heard,
+  signals: WakeSignals,
+  where: { community?: string; channel?: string } = {},
+  /** Earlier messages of the same burst in the place (Wait for quiet), oldest first. */
+  burst: Heard[] = [],
+): Promise<WakeResult> {
+  // A burst: the latest message addressed to this agent leads (else the latest); those after it are shown with it.
+  const known0 = new Map<string, string[]>()
+  for (const [did, a] of w.agents) if (did !== w.did) known0.set(did, a.names)
+  const all = [...burst, heard].filter((x) => x.message.author.did !== w.did)
+  if (!all.length) return { taken: false, why: 'its own message' }
+  const toMe = (x: Heard) => x.kind !== 'message' || colibriAddressing(x.message, { did: w.did, names: w.names }, known0).to === 'you'
+  const h = [...all].reverse().find(toMe) ?? all[all.length - 1]
+  const after = all.filter((x) => x !== h && x.message.at >= h.message.at).map((x) => x.message)
   const m = h.message
-  if (m.author.did === w.did) return { taken: false, why: 'its own message' }
   const place = h.thread ?? m.channel
   const thread = h.thread ? await getThread(w, h.thread) : undefined
   const channel = (h.thread ? (thread?.channel ?? w.threads.channelOf(h.thread) ?? h.parent) : m.channel) ?? m.channel
@@ -358,6 +374,7 @@ export async function colibriWake(inbound: Inbound<ColibriEntry>, w: WakeAgent, 
     message: m,
     addressing,
     ...(anchor ? { anchor } : {}),
+    ...(after.length ? { after } : {}),
     ...(w.settings.zone ? { zone: w.settings.zone } : {}),
   })
   const msg = colibriMessage(h, w.agent, w.owner.did, addressed, isAgent(m.author.did))
@@ -381,7 +398,7 @@ export async function colibriWake(inbound: Inbound<ColibriEntry>, w: WakeAgent, 
     if (got.why.startsWith("couldn't start")) throw new Error(got.why)
     return { taken: false, why: got.why }
   }
-  w.shown.set(place, m.at)
+  w.shown.set(place, Math.max(m.at, ...after.map((x) => x.at)))
   if (spaceSwitch(w.settings, channel, 'seen') && w.react) void w.react(m.uri, '👀').catch((e: unknown) => w.note(`seen reaction failed: ${e instanceof Error ? e.message : e}`))
   return { taken: true, run: got.sent.run, place, typing: spaceSwitch(w.settings, channel, 'typing') }
 }
@@ -438,8 +455,10 @@ export interface ListenHost {
   member(agent: string, member: boolean): void
   /** The channels and Colibri threads the agent hears every message in: its All channels, and the threads it owns or talked in. */
   listensIn?(agent: string, spaces: SpaceChannels[]): Promise<string[]> | string[]
-  /** One heard message (colibriWake). Resolves with the run it started, or why not; throws when the run couldn't start. */
-  wake(agent: string, h: Heard, where: { community?: string; channel?: string }, signals: WakeSignals): Promise<WakeResult>
+  /** One heard message (colibriWake), with the earlier ones of its burst. Resolves with the run it started, or why not; throws when the run couldn't start. */
+  wake(agent: string, h: Heard, where: { community?: string; channel?: string }, signals: WakeSignals, burst?: Heard[]): Promise<WakeResult>
+  /** Wait for quiet in the message's place, in ms (0: no wait). */
+  quietMs?(agent: string, h: Heard): number | Promise<number>
   /** Whether a run is still going (typing lasts as long). */
   running?(run: string): boolean
   log(line: string): void
@@ -491,6 +510,9 @@ class Conn {
   /** Messages a run was started for: a notification for the same one is skipped. */
   private taken = new Lru<string, true>(1000, 24 * 3600_000)
   private typingIn = new Map<string, ReturnType<typeof setInterval>>()
+  /** Messages waiting for their place to be quiet (Wait for quiet), and each burst's one wake. */
+  private bursts = new Bursts<Heard>()
+  private burstRuns = new WeakMap<Heard[], Promise<WakeResult>>()
   online = false
 
   private readonly l: ColibriListener
@@ -713,36 +735,57 @@ class Conn {
     try {
       const r = (await this.l.host.call(this.agent.name, SYNC.listNotifications, { method: 'GET', params: { limit: 50 } })) as { notifications?: unknown[] }
       const list = (r?.notifications ?? []).map(parseNotification).filter((n): n is ColibriNotification => !!n && !n.seenAt && Date.parse(n.indexedAt ?? '') >= since)
-      for (const n of list.reverse()) if (wakes(n, this.agent.did)) await this.handle(heardOf(n, this.agent.did))
+      for (const n of list.reverse()) if (wakes(n, this.agent.did)) await this.handle(heardOf(n, this.agent.did), { wait: false })
     } catch (e) {
       this.l.host.log(`colibri ${this.agent.name}: catching up failed: ${e instanceof Error ? e.message : e}`)
     }
   }
 
   /** A notification, or a message in a place it listens to: the routing and the run are colibriWake's (through host.wake). */
-  async handle(h: Heard) {
+  async handle(h: Heard, o: { wait?: boolean } = {}) {
     const { host } = this.l
     const n = h.notification
     // Taken already (heard the other way): only the notification's seen mark is left.
     if (n && this.taken.has(h.message.uri)) return this.markSeen(n)
     let got: WakeResult
     try {
-      const community = h.community ? this.names.get(h.community) : undefined
-      const channel = h.thread ? undefined : this.names.get(h.message.channel)
-      got = await host.wake(this.agent.name, h, { ...(community ? { community } : {}), ...(channel ? { channel } : {}) }, this.signals())
+      // Wait for quiet: the place's burst wakes once, when it's quiet (not on a catch-up: those are old already).
+      const ms = o.wait === false ? 0 : ((await host.quietMs?.(this.agent.name, h)) ?? 0)
+      const items = await this.bursts.add(h.thread ?? h.message.channel, h, ms)
+      let run = this.burstRuns.get(items)
+      if (!run) {
+        run = this.wakeBurst(items)
+        this.burstRuns.set(items, run)
+      }
+      got = await run
     } catch (e) {
       // Not seen: the next catch-up tries it again.
       host.log(`colibri ${this.agent.name}: couldn't wake on a ${h.kind}: ${e instanceof Error ? e.message : e}`)
       return
     }
+    if (!got.taken && h.kind !== 'message') host.log(`colibri ${this.agent.name}: a ${h.kind} not woken: ${got.why}`)
+    if (n) await this.markSeen(n)
+  }
+
+  /** One wake for a burst (its latest message, the rest with it), and what follows a taken one. */
+  private async wakeBurst(items: Heard[]): Promise<WakeResult> {
+    const { host } = this.l
+    // One message heard both ways (a notification and a message event) is one item, the notification.
+    const byUri = new Map<string, Heard>()
+    for (const x of items) if (!byUri.has(x.message.uri) || x.notification) byUri.set(x.message.uri, x)
+    const list = [...byUri.values()].sort((a, b) => a.message.at - b.message.at)
+    const h = list[list.length - 1]
+    const community = h.community ? this.names.get(h.community) : undefined
+    const channel = h.thread ? undefined : this.names.get(h.message.channel)
+    const got = await host.wake(this.agent.name, h, { ...(community ? { community } : {}), ...(channel ? { channel } : {}) }, this.signals(), list.slice(0, -1))
     if (got.taken) {
-      this.taken.set(h.message.uri, true)
-      host.log(`colibri ${this.agent.name}: woke on a ${h.kind}`)
+      for (const x of list) this.taken.set(x.message.uri, true)
+      host.log(`colibri ${this.agent.name}: woke on ${list.length > 1 ? `a burst of ${list.length}` : `a ${h.kind}`}`)
       // Heard every message there from now on (a thread it talked in).
       if (!this.channels.has(got.place) && isThreadRef(got.place)) this.change([...this.communities], [...this.channels, got.place])
       if (got.typing) this.type(got.place, got.run)
-    } else if (h.kind !== 'message') host.log(`colibri ${this.agent.name}: a ${h.kind} not woken: ${got.why}`)
-    if (n) await this.markSeen(n)
+    }
+    return got
   }
 
   /** Seen, so neither a restart nor another of the account's clients raises it again. */

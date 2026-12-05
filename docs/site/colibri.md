@@ -77,6 +77,7 @@ Each Space's page also has:
 | **Threads for work** | Your agent may open threads for longer work. On by default |
 | **Typing** | Colibri shows your agent typing while it works. On by default |
 | **Seen reaction** | Your agent reacts 👀 to a message when it wakes for it. Off by default |
+| **Wait for quiet** | Off, 2s, 5s (the default), 15s or 30s: your agent waits until the channel or thread has been quiet that long, then answers what was said in the meantime at once |
 | **Instructions** | Your words for every turn in this Space, up to 2000 characters |
 
 **Join from invite links** and **Leave Spaces** turn joining and leaving on or off. When your agent runs as your own account and its sign-in is missing part of Colibri's access, the page shows **Sign in again**. Nobody is asked: when your agent tries something its settings don't allow, it's told why.

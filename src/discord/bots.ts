@@ -11,6 +11,7 @@ import { DiscordError, Gateway, INTENTS, rest, splitMessage } from './gateway.ts
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from '../images.ts'
 import { isTransientModelError } from '../harness.ts'
 import { addressingOf, conversationContext, displayName, HISTORY_MESSAGES, messageTime, type DiscordMessage, type DiscordUser } from './context.ts'
+import { DEFAULT_QUIET, quietLabel, quietMs } from '../inbound/debounce.ts'
 import { Inbound, type InboundHost, type ReceiveContext } from '../inbound/index.ts'
 import { decide } from '../inbound/access.ts'
 import { alwaysLabel, parseButton } from '../inbound/buttons.ts'
@@ -49,6 +50,8 @@ export interface DiscordBotEntry {
   approvals?: boolean
   /** Who may DM the bot (src/inbound/pairing.ts): only the owner (absent), paired senders, anyone, or nobody. */
   dm?: DmPolicy
+  /** Wait for quiet in servers, in seconds (src/inbound/debounce.ts); absent: DEFAULT_QUIET. */
+  quiet?: number
   /** Senders the owner paired. */
   paired?: PairedSender[]
   /** Senders waiting for the owner to approve their code. */
@@ -57,6 +60,8 @@ export interface DiscordBotEntry {
 
 /** What the bots need from the service. */
 export interface BotHost {
+  /** Wait for quiet in a place, in ms (tests pass none); default quietMs. */
+  quietMs?: typeof quietMs
   /** A message that couldn't start a run, for the ops log (src/inbound/index.ts InboundHost.failed). */
   inboundFailed?: InboundHost<DiscordBotEntry>['failed']
   load(): State
@@ -329,7 +334,7 @@ export class DiscordBots {
   }
 
   /** Everything the bot's own page shows. */
-  async detail(owner: string, appId: string): Promise<{ bot: BotRow; servers: { id: string; name: string }[]; routes: RouteRow[]; activity: Activity[]; dm: DmPolicy; paired: PairedSender[]; pairing: PairingRow[] } | undefined> {
+  async detail(owner: string, appId: string): Promise<{ bot: BotRow; servers: { id: string; name: string }[]; routes: RouteRow[]; activity: Activity[]; dm: DmPolicy; quiet: number; paired: PairedSender[]; pairing: PairingRow[] } | undefined> {
     const e = this.entry(appId)
     if (!e || e.owner !== owner) return undefined
     const bot = this.list(owner).find((b) => b.appId === appId)!
@@ -342,7 +347,7 @@ export class DiscordBots {
       const pairedHere = kind === 'dm' ? (e.paired ?? []).find((p) => c.recipient === p.id) : undefined
       routes.push({ channel, thread, kind, name: kind === 'dm' ? (pairedHere ? `DM with ${pairedHere.name}` : 'Direct messages') : c.name ? (kind === 'thread' ? c.name : `#${c.name}`) : channel, ...(guild ? { guild } : {}) })
     }
-    return { bot, servers: [...(live?.guilds ?? new Map())].map(([id, name]) => ({ id, name })), routes, activity: this.activity.get(appId) ?? [], dm: e.dm ?? 'owner', paired: e.paired ?? [], pairing: this.pairingRequests(owner).filter((r) => r.bot === appId) }
+    return { bot, servers: [...(live?.guilds ?? new Map())].map(([id, name]) => ({ id, name })), routes, activity: this.activity.get(appId) ?? [], dm: e.dm ?? 'owner', quiet: e.quiet ?? DEFAULT_QUIET, paired: e.paired ?? [], pairing: this.pairingRequests(owner).filter((r) => r.bot === appId) }
   }
 
   /** Who may DM the bot: only the owner, paired senders, anyone, or nobody. */
@@ -357,6 +362,21 @@ export class DiscordBots {
       else b.dm = dm
     })
     this.note(appId, `set who can DM the bot: ${dm}`)
+    return true
+  }
+
+  /** Wait for quiet in servers, in seconds (one of QUIET_CHOICES). */
+  setQuiet(owner: string, appId: string, seconds: number): boolean {
+    const e = this.entry(appId)
+    if (!e || e.owner !== owner) throw new UserError('There is no such bot.')
+    if ((e.quiet ?? DEFAULT_QUIET) === seconds) return false
+    this.host.update((s) => {
+      const b = s.discordBots?.[appId]
+      if (!b) return
+      if (seconds === DEFAULT_QUIET) delete b.quiet
+      else b.quiet = seconds
+    })
+    this.note(appId, `set Wait for quiet: ${quietLabel(seconds)}`)
     return true
   }
 
@@ -779,6 +799,8 @@ export class DiscordBots {
       },
       typingMs: 8000,
       gone: () => !this.entry(appId),
+      quietMs: (this.host.quietMs ?? quietMs)(draft.place.kind, e.quiet),
+      historyShown: true,
     }
     const got = await this.inbound.receive(draft, ctx)
     if (!got.taken && got.why !== 'already taken') this.note(appId, `left a message in ${where}: ${got.why}`)

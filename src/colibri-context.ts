@@ -40,6 +40,8 @@ export interface ContextInput {
   seenThrough?: number
   message: ColibriMsg
   addressing: Addressing
+  /** Messages written in the place just after this one, in the same burst (Wait for quiet). */
+  after?: ColibriMsg[]
   /** The message a thread was opened from, on the thread's first turn. */
   anchor?: ColibriMsg
   /** The owner's time zone (IANA); UTC when unknown. */
@@ -156,7 +158,13 @@ export function colibriBlock(c: ContextInput): string {
   if (previous) parts.push(`gap="${gapWords(now - previous.at)}"`)
   if (m.parent?.author) parts.push(`reply_to="${attr(short(m.parent.author))}"`)
   parts.push(`addressed="${attr(addressed)}"`)
-  lines.push(`<channel_message ${parts.join(' ')}>${escText(m.text)}</channel_message>`, '</colibri>')
+  lines.push(`<channel_message ${parts.join(' ')}>${escText(m.text)}</channel_message>`)
+  if (c.after?.length) {
+    lines.push('<after>')
+    for (const h of c.after) lines.push(`[${localTime(h.at, zone, now)}] ${escText(short(h.author.did))}: ${escText(oneLine(h.text, 1000) || '(no text)')}`)
+    lines.push('</after>')
+  }
+  lines.push('</colibri>')
   return lines.join('\n')
 }
 

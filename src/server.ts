@@ -79,6 +79,7 @@ import { SITE_HEADERS, SiteHost, sitesHostname } from './sites.ts'
 import { DiscordBots } from './discord/bots.ts'
 import { TelegramBots } from './telegram/bots.ts'
 import { GuestLimits, Lru } from './inbound/guard.ts'
+import { quietMs } from './inbound/debounce.ts'
 import { findWaiting } from './inbound/buttons.ts'
 import type { StartInput } from './inbound/types.ts'
 import { maybeProfileBoot } from './boot-profile.ts'
@@ -194,7 +195,7 @@ import { discordRoutes } from './routes/discord.ts'
 import { telegramRoutes } from './routes/telegram.ts'
 import { isSpaceUri, parseSpaceUri } from './space-uri.ts'
 import { accessWords, addMember, COLIBRI_MOD_SCOPE, lacksManage, parseRequestPath, requestKey, requestPath, spaceHostOf, spaceWords, type AccessDecision, type AccessRequest, type SpaceAccessArgs, type SpaceAccessOutcome } from './space-access.ts'
-import { appViewCall, changeColibriSettings, COLIBRI, colibriAppView, colibriHooks, colibriLevel, readLevel, runColibri, spaceSwitch, type AppViewCall, type ColibriAgent } from './colibri.ts'
+import { appViewCall, changeColibriSettings, COLIBRI, colibriAppView, colibriHooks, colibriLevel, readLevel, runColibri, spaceSettings, spaceSwitch, type AppViewCall, type ColibriAgent } from './colibri.ts'
 import { colibriWake, ColibriListener, isThreadRef, socketUrl, SYNC, type ColibriEntry } from './colibri-listen.ts'
 import { namesOf } from './colibri-route.ts'
 import { Inbound } from './inbound/index.ts'
@@ -8216,7 +8217,8 @@ export function createService(opts: ServeOptions) {
       return out
     },
     running: (run) => runs.get(run)?.status === 'running',
-    wake: async (agent, heard, where, signals) => {
+    quietMs: async (agent, heard) => quietMs('group', spaceSettings((await store(agent, null)).colibriSettings(), heard.thread ?? heard.message.channel).quiet),
+    wake: async (agent, heard, where, signals, burst) => {
       const h = await store(agent, null)
       const owner = h.entry.owner ?? reads.installOwner()
       if (!owner) throw new Error('the agent has no owner')
@@ -8250,6 +8252,7 @@ export function createService(opts: ServeOptions) {
         heard,
         signals,
         where,
+        burst,
       )
     },
     log,
@@ -8565,6 +8568,7 @@ export function createService(opts: ServeOptions) {
         toggle: form.get('toggle') ?? undefined,
         value: form.get('value') ?? undefined,
         instructions: form.get('instructions') ?? undefined,
+        quiet: form.get('quiet') ?? undefined,
       })
       // The owner's time zone, for times in Colibri turns: their browser's, as of this save.
       const zone = ownerZoneCookie(req)
@@ -8608,6 +8612,7 @@ export function createService(opts: ServeOptions) {
             typing: spaceSwitch(settings, c.did, 'typing'),
             seen: spaceSwitch(settings, c.did, 'seen'),
             instructions: mine?.instructions ?? '',
+            ...(mine?.quiet !== undefined ? { quiet: mine.quiet } : {}),
           }
         }),
       )

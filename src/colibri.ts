@@ -20,6 +20,7 @@ import { resolveRepo } from './atproto/identity.ts'
 import { callAuthenticatedXrpc, parseServiceTarget } from './atproto/service-proxy.ts'
 import type { AgentSession } from './atproto/xrpc.ts'
 import { formatSpaceUri, parseSpaceUri } from './space-uri.ts'
+import { DEFAULT_QUIET, readQuiet } from './inbound/debounce.ts'
 import type { ColibriLevel, ColibriSettings, ColibriSpaceSettings } from './records.ts'
 
 export const COLIBRI = {
@@ -279,7 +280,7 @@ export const MAX_INSTRUCTIONS = 2000
  */
 export function changeColibriSettings(
   s: ColibriSettings,
-  c: { space?: string; channel?: string; level?: string; toggle?: string; value?: string; instructions?: string },
+  c: { space?: string; channel?: string; level?: string; toggle?: string; value?: string; instructions?: string; quiet?: string },
 ): ColibriSettings | undefined {
   if (c.toggle === 'join' || c.toggle === 'leave') {
     if (c.value !== 'on' && c.value !== 'off') return undefined
@@ -297,6 +298,13 @@ export function changeColibriSettings(
     // The default is left unsaved.
     if (on === (c.toggle !== 'seen')) delete space[c.toggle]
     else space[c.toggle] = on
+    return done()
+  }
+  if (c.quiet !== undefined) {
+    const q = readQuiet(c.quiet)
+    if (q === undefined) return undefined
+    if (q === DEFAULT_QUIET) delete space.quiet
+    else space.quiet = q
     return done()
   }
   if (c.instructions !== undefined) {

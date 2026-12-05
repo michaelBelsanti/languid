@@ -3,6 +3,7 @@ import type http from 'node:http'
 import type { DiscordBots } from '../discord/bots.ts'
 import { UserError } from '../discord/bots.ts'
 import { DM_LABEL, isDmPolicy } from '../inbound/pairing.ts'
+import { quietLabel, readQuiet } from '../inbound/debounce.ts'
 import { discordBotPage, discordPage } from '../discord/page.ts'
 import { displayNameOf } from '../state.ts'
 import { notFoundPage, simplePage } from '../web.ts'
@@ -88,6 +89,11 @@ export function discordRoutes(ctx: PageCtx, deps: DiscordDeps): Route[] {
           const now = (await agentComputers(who.did, current.agent)).filter((c) => c.allowed).map((c) => c.name)
           log(`${who.handle} set ${current.agent}'s computers to ${now.join(', ') || 'none'} from /discord`)
           return back({ text: now.length ? `Saved: ${handleOf(current.agent)} may use ${now.join(', ')}.` : `Saved: ${handleOf(current.agent)} may use no computers.` })
+        }
+        if (action === 'quiet') {
+          const q = readQuiet(form.get('quiet'))
+          if (q === undefined) return back({ text: 'Pick how long to wait.', error: true })
+          return back({ text: discord.setQuiet(who.did, app, q) ? `Wait for quiet: ${quietLabel(q)}.` : 'No change.' })
         }
         if (action === 'dm') {
           const dm = form.get('dm')

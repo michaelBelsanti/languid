@@ -141,6 +141,7 @@ test('bots in one conversation: a message for another agent is left to it, and o
   const sends: { bot: string; input: { thread?: string; text: string } }[] = []
   const runs = new Map<string, { status: 'running' | 'done'; events: unknown[] }>()
   const bots = new DiscordBots({
+    quietMs: () => 0,
     load: () => structuredClone(state),
     update: (change) => change(state),
     send: async (b, input, beforeRun) => {

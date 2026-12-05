@@ -290,3 +290,52 @@ test('a message that can\'t start a run is reported for the ops log; out of cred
   await inbound.receive(msg(), ctx)
   assert.equal(failed.length, 1)
 })
+
+test('wait for quiet: a burst is one run (its latest addressed message leads, the rest shown with it); each message resets the wait, up to a cap; DMs never wait', async () => {
+  const { Bursts, quietMs, readQuiet, quietControl } = await import('../src/inbound/debounce.ts')
+  assert.equal(quietMs('dm', 30), 0)
+  assert.equal(quietMs('group', undefined), 5000)
+  assert.equal(quietMs('thread', 0), 0)
+  assert.equal(readQuiet('15'), 15)
+  assert.equal(readQuiet('7'), undefined)
+  assert.match(quietControl('/x', 2), /<option value="2" selected>2s<\/option>/)
+  // Reset: each arrival restarts the window.
+  const b = new Bursts<number>()
+  const t0 = Date.now()
+  const first = b.add('p', 1, 40)
+  await new Promise((r) => setTimeout(r, 25))
+  const second = b.add('p', 2, 40)
+  const [x, y] = await Promise.all([first, second])
+  assert.deepEqual(x, [1, 2])
+  assert.equal(x, y)
+  assert.ok(Date.now() - t0 >= 60, 'the second message pushed the wait out')
+  // Cap: a place that never goes quiet flushes at 4 windows.
+  const c = new Bursts<number>()
+  const start = Date.now()
+  let n = 0
+  const capped = c.add('p', n++, 20)
+  const spam = setInterval(() => void c.add('p', n++, 20), 10)
+  await capped
+  clearInterval(spam)
+  assert.ok(Date.now() - start < 150, `flushed at the cap (${Date.now() - start}ms)`)
+  assert.equal(await b.add('q', 9, 0).then((xs) => xs.length), 1)
+
+  // Through receive(): three messages in a group, one run, started by the latest addressed one.
+  const sends: { text: string; id: string }[] = []
+  const inbound = new Inbound<object>({ send: async (_e, input) => (sends.push({ text: input.text, id: input.clientMessageId }), { run: 'r', thread: 't', accepted: 'started', since: 0 }), run: () => undefined, answer: async () => false, log: () => undefined })
+  const outlet: Outlet = { limits: { maxLen: 2000, split: (t) => [t] }, post: async () => undefined, askOwner: async () => undefined }
+  const ctx = { entry: {}, policy: policy({ place: 'anytime' }), routes: { get: () => undefined, set: () => undefined }, outlet, title: 't', placeWords: 'p', silent: true, reminder: () => '', errorText: () => '', buttonPrefix: 'x', note: () => undefined, quietMs: 30 }
+  const got = await Promise.all([
+    inbound.receive(msg({ id: 'a', text: 'hey', addressed: 'none' }), ctx),
+    inbound.receive(msg({ id: 'b', text: '@scout can you look', addressed: 'mention' }), ctx),
+    inbound.receive(msg({ id: 'c', text: 'at this', addressed: 'none' }), ctx),
+  ])
+  assert.deepEqual(got.map((g) => g.taken), [false, true, false])
+  assert.equal(sends.length, 1)
+  assert.equal(sends[0].id, 'b')
+  assert.match(sends[0].text, /Written here just before it:\n<channel_message[^>]*>hey<\/channel_message>\n\n@scout can you look\n\nWritten here just after it:\n<channel_message[^>]*>at this<\/channel_message>/)
+  // A DM doesn't wait.
+  sends.length = 0
+  await inbound.receive(msg({ id: 'd', place: { kind: 'dm', id: 'd1' } }), { ...ctx, quietMs: quietMs('dm', 30) })
+  assert.equal(sends.length, 1)
+})

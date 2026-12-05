@@ -5,6 +5,7 @@
 
 import { CHEVRON, KIT_CSS, notice, section } from './ui-kit.ts'
 import { MAX_INSTRUCTIONS } from './colibri.ts'
+import { quietControl } from './inbound/debounce.ts'
 import type { ColibriLevel } from './records.ts'
 import { esc, page, type Page } from './web.ts'
 
@@ -26,6 +27,8 @@ export interface ColibriPageView {
     typing: boolean
     seen: boolean
     instructions: string
+    /** Wait for quiet, in seconds. */
+    quiet?: number
   }[]
   join: boolean
   leave: boolean
@@ -148,6 +151,7 @@ export function colibriSpacePage(v: { agent: string; base: string; space: Colibr
       row('Threads for work', toggle(action, 'threads', sp.threads, 'Threads for work', sp.did)) +
       row('Typing', toggle(action, 'typing', sp.typing, 'Typing', sp.did)) +
       row('Seen reaction', toggle(action, 'seen', sp.seen, 'Seen reaction', sp.did)) +
+      row('Wait for quiet', quietControl(action, sp.quiet, { space: sp.did }).replace('<select name="quiet"', '<select class="c-menu" name="quiet"')) +
       `<li><div class="c-ins"><form method="post" action="${esc(action)}">${hidden('space', sp.did)}` +
       `<label for="ins">Instructions</label>` +
       `<textarea id="ins" name="instructions" rows="3" maxlength="${MAX_INSTRUCTIONS}">${esc(sp.instructions)}</textarea>` +

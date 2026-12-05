@@ -31,6 +31,7 @@ On the bot's page, under [Discord](/discord):
 | **Answering a mention** | **In a new thread**: each request gets its own Discord thread and a one-line result in the channel. **In the channel**: the channel is one long thread. |
 | **Anyone in servers** | Off: your agent answers only you. On: anyone who mentions the bot in a server, with their name on each message, and your agent knows it's not you. Only you approve its actions. To cap what others can send, turn on **Limit guests** in your agent's Settings → Permissions. |
 | **DMs** | **Only me** (the default). **Pairing**: someone new who DMs the bot gets a code, and you approve or deny it in your [Inbox](/inbox) or on the bot's page; approved people can DM your agent, each in a thread of their own, and are listed under **Paired** with **Remove**. **Anyone**: anyone can DM the bot. **Off**: no DMs, yours included. Others' messages are marked as theirs, and only you approve your agent’s actions. |
+| **Wait for quiet** | **Off**, **2s**, **5s** (the default), **15s** or **30s**. In a server, your agent waits until the conversation has been quiet that long, then answers everything said in the meantime at once. Each new message restarts the wait, up to four times the setting or a minute. DMs never wait. |
 | **Approvals** | On: in your DMs with the bot. Off: only in your [Inbox](/inbox). |
 | **Computers** | Which of your [computers](/computers) your agent may use. The choice applies everywhere your agent works, Discord included. |
 | **Agent** | Switching agents starts new threads everywhere. |

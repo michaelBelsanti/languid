@@ -47,6 +47,7 @@ test('Telegram: someone new gets a code, the owner approves, their DMs reach the
     return new Response(JSON.stringify({ ok: true, result }), { status: 200 })
   }) as unknown as typeof fetch
   const bots = new TelegramBots({
+    quietMs: () => 0,
     load: () => state,
     update: (change) => {
       const s = structuredClone(state)
@@ -153,6 +154,7 @@ test('Discord: a code by DM, approval, and the paired sender heard as themselves
   const state: State = { pds: '', agents: {}, runners: {}, discordBots: { app1: bot } }
   const sends: { text: string; guest?: string; place?: string }[] = []
   const bots = new DiscordBots({
+    quietMs: () => 0,
     load: () => structuredClone(state),
     update: (change) => change(state),
     send: async (_b, input, beforeRun) => {

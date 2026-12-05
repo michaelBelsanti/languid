@@ -2,6 +2,7 @@
 import type http from 'node:http'
 import { UserError } from '../discord/bots.ts'
 import { DM_LABEL, isDmPolicy } from '../inbound/pairing.ts'
+import { quietLabel, readQuiet } from '../inbound/debounce.ts'
 import type { TelegramBots } from '../telegram/bots.ts'
 import { keyFromPath, telegramBotPage, telegramNewPage, telegramPage } from '../telegram/page.ts'
 import { notFoundPage, simplePage } from '../web.ts'
@@ -127,6 +128,11 @@ export function telegramRoutes(ctx: PageCtx, telegram: TelegramBots): Route[] {
           const on = form.get('on') === 'on'
           const changed = await telegram.setTopics(who.did, key, on)
           return back({ text: !changed ? 'No change.' : on ? `Turned on threads as topics for ${current.name || current.username}.` : `Turned off threads as topics for ${current.name || current.username}. Your direct messages are now one thread.` })
+        }
+        if (action === 'quiet' && !current.shared) {
+          const q = readQuiet(form.get('quiet'))
+          if (q === undefined) return back({ text: 'Pick how long to wait.', error: true })
+          return back({ text: telegram.setQuiet(who.did, key, q) ? `Wait for quiet: ${quietLabel(q)}.` : 'No change.' })
         }
         if (action === 'dm' && !current.shared) {
           const dm = form.get('dm')

@@ -178,3 +178,31 @@ test('end to end: two agents on All, a fresh message: the first to claim answers
   assert.deepEqual(v, { taken: false, why: 'another agent took it' })
   assert.deepEqual(starts, [`scout ${colibriId(m.uri)}`])
 })
+
+test('a Colibri burst wakes once: the message addressed to the agent leads, what came after is in <after>', async () => {
+  const texts: string[] = []
+  const inbound = new Inbound<ColibriEntry>({ send: async (_e, input) => (texts.push(input.text), { run: 'r', thread: 'th', accepted: 'started', since: 0 }), run: () => undefined, answer: async () => false, log: () => undefined })
+  const w: WakeAgent = {
+    agent: 'scout',
+    did: SCOUT,
+    names: me(SCOUT).names,
+    owner: { did: CAMERON },
+    settings: { spaces: { [COMMUNITY]: { channels: { [CHANNEL]: 'mentions' } } } },
+    agents: new Map(),
+    routes: { get: () => undefined, set: () => undefined },
+    threads: { owns: () => false, own: () => undefined, channelOf: () => undefined },
+    call: async (nsid) => (nsid === COLIBRI.listMessages ? { messages: [] } : nsid === SYNC.getChannel ? { channel: { name: 'languid' } } : {}),
+    shown: { get: () => undefined, set: () => undefined },
+    note: () => undefined,
+  }
+  const a = msg(ALICE, 'so', { at: T0 })
+  const b = msg(ALICE, 'scout, can you check', { at: T0 + 1000 })
+  const c = msg(ALICE, 'the release notes', { at: T0 + 2000 })
+  const heard = (x: ColibriMsg): Heard => ({ kind: 'message', message: x, community: COMMUNITY })
+  const sig: WakeSignals = { othersActive: () => false, claim: () => true, wait: async () => undefined }
+  const got = await colibriWake(inbound, w, heard(c), sig, {}, [heard(a), heard(b)])
+  assert.equal(got.taken, true)
+  assert.equal(texts.length, 1)
+  assert.match(texts[0], /<channel_message [^>]*addressed="you">scout, can you check<\/channel_message>\n<after>\n\[\d\d:\d\d\] @alice\.test: the release notes\n<\/after>/)
+  assert.ok(texts[0].includes(b.uri))
+})

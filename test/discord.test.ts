@@ -50,6 +50,7 @@ test('a bot answers its owner in a thread of the agent and ignores others', asyn
   const runs = new Map<string, { status: 'running' | 'done'; events: any[] }>()
   t.after(() => runs.clear())
   const bots = new DiscordBots({
+    quietMs: () => 0,
     load: () => structuredClone(state),
     update: (change) => change(state),
     send: async (_b, input, beforeRun) => {
@@ -202,6 +203,7 @@ test('send_message posts where the thread talks, or to a place the bot can reach
   const run = { status: 'running' as 'running' | 'done', events: [] as any[] }
   let reminders = 0
   const bots = new DiscordBots({
+    quietMs: () => 0,
     load: () => structuredClone(state),
     update: (change) => change(state),
     send: async (_b, input) => {
@@ -310,6 +312,7 @@ test('a server conversation is answered in the server, approvals go to the owner
   const sends: { text: string; guest?: string }[] = []
   const runs = new Map<string, { status: 'running' | 'done'; events: unknown[] }>()
   const bots = new DiscordBots({
+    quietMs: () => 0,
     load: () => structuredClone(state),
     update: (change) => change(state),
     send: async (_b, input, beforeRun) => {

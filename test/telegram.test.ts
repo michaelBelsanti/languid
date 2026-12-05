@@ -33,6 +33,7 @@ function setup(o: { run?: string; events?: unknown[]; refuse?: (method: string, 
     return new Response(JSON.stringify({ ok: true, result }), { status: 200 })
   }) as unknown as typeof fetch
   const bots = new TelegramBots({
+    quietMs: () => 0,
     load: () => state,
     update: (change) => {
       const s = structuredClone(state)

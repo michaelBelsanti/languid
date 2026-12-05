@@ -15,6 +15,7 @@ import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from '../images.ts'
 import { isTransientModelError } from '../harness.ts'
 import { UserError } from '../discord/bots.ts'
 import { splitMessage } from '../discord/gateway.ts'
+import { DEFAULT_QUIET, quietLabel, quietMs } from '../inbound/debounce.ts'
 import { Inbound, type InboundHost } from '../inbound/index.ts'
 import { parseButton } from '../inbound/buttons.ts'
 import { GuestLimits, Lru } from '../inbound/guard.ts'
@@ -60,6 +61,8 @@ export interface TelegramEntry {
   approvals?: boolean
   /** Who may DM an own bot (src/inbound/pairing.ts): only the linked account (absent), paired senders, anyone, or nobody. */
   dm?: DmPolicy
+  /** Wait for quiet in groups, in seconds (src/inbound/debounce.ts); absent: DEFAULT_QUIET. */
+  quiet?: number
   /** Senders the owner paired. */
   paired?: PairedSender[]
   /** Senders waiting for the owner to approve their code. */
@@ -68,6 +71,8 @@ export interface TelegramEntry {
 
 /** What the bots need from the service. */
 export interface TelegramHost {
+  /** Wait for quiet in a place, in ms (tests pass none); default quietMs. */
+  quietMs?: typeof quietMs
   /** A message that couldn't start a run, for the ops log (src/inbound/index.ts InboundHost.failed). */
   inboundFailed?: InboundHost<TelegramEntry>['failed']
   load(): State
@@ -465,6 +470,21 @@ export class TelegramBots {
     return true
   }
 
+  /** Wait for quiet in groups, in seconds (one of QUIET_CHOICES). */
+  setQuiet(owner: string, key: string, seconds: number): boolean {
+    const e = this.entry(key)
+    if (!e || e.owner !== owner || key.startsWith(SHARED_PREFIX)) throw new UserError('There is no such bot.')
+    if ((e.quiet ?? DEFAULT_QUIET) === seconds) return false
+    this.host.update((s) => {
+      const b = s.telegramBots?.[key]
+      if (!b) return
+      if (seconds === DEFAULT_QUIET) delete b.quiet
+      else b.quiet = seconds
+    })
+    this.note(key, `You set Wait for quiet: ${quietLabel(seconds)}.`)
+    return true
+  }
+
   /** Someone new DMs a bot set to Pairing: their code (the same one while it waits), and a note to the owner. */
   private async askToPair(e: TelegramEntry, chat: number, from: { id: number; first_name?: string; last_name?: string; username?: string }) {
     const name = [from.first_name, from.last_name].filter(Boolean).join(' ') || (from.username ? `@${from.username}` : `Telegram user ${from.id}`)
@@ -554,12 +574,12 @@ export class TelegramBots {
     for (const e of Object.values(this.entries())) if (e.agent === agent) this.remove(e.owner, e.key)
   }
 
-  detail(owner: string, key: string): { bot: TelegramRow; places: PlaceRow[]; activity: Activity[]; dm: DmPolicy; paired: PairedSender[]; pairing: PairingRow[] } | undefined {
+  detail(owner: string, key: string): { bot: TelegramRow; places: PlaceRow[]; activity: Activity[]; dm: DmPolicy; quiet: number; paired: PairedSender[]; pairing: PairingRow[] } | undefined {
     const e = this.entry(key)
     if (!e || e.owner !== owner) return undefined
     const bot = this.list(owner).find((b) => b.key === key)!
     const places = Object.entries(e.routes ?? {}).map(([place, thread]) => ({ place, thread, name: e.chats?.[place] ?? (parsePlace(place).chat > 0 ? 'Direct messages' : place) }))
-    return { bot, places, activity: this.activity.get(key) ?? [], dm: e.dm ?? 'owner', paired: e.paired ?? [], pairing: this.pairingRequests(owner).filter((r) => r.bot === key) }
+    return { bot, places, activity: this.activity.get(key) ?? [], dm: e.dm ?? 'owner', quiet: e.quiet ?? DEFAULT_QUIET, paired: e.paired ?? [], pairing: this.pairingRequests(owner).filter((r) => r.bot === key) }
   }
 
   // ---- send_message and notifications ---------------------------------------
@@ -819,6 +839,7 @@ export class TelegramBots {
     const shared = e.key.startsWith(SHARED_PREFIX)
     const got = await this.inbound.receive(msg, {
       entry: e,
+      quietMs: (this.host.quietMs ?? quietMs)(msg.place.kind, e.quiet),
       policy: { dm: shared ? 'owner' : (e.dm ?? 'owner'), place: 'mentions', guests: !shared && !!e.groupsAnyone },
       routes: {
         get: (k) => this.entry(e.key)?.routes?.[k],

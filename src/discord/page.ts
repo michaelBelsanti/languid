@@ -7,6 +7,7 @@ import { CHEVRON, KIT_CSS, kv, notice, section, tag } from '../ui-kit.ts'
 import { shortWhen } from '../activity-page.ts'
 import type { Activity, BotRow, RouteRow } from './bots.ts'
 import { dmControl, pairingSection } from '../inbound/pairing-ui.ts'
+import { quietControl } from '../inbound/debounce.ts'
 import type { DmPolicy, PairedSender, PairingRow } from '../inbound/pairing.ts'
 
 export interface Agent {
@@ -39,6 +40,8 @@ export interface BotView {
   notice?: Notice
   /** Who may DM the bot, requests waiting, and paired senders (src/inbound/pairing.ts). */
   dm?: DmPolicy
+  /** Wait for quiet, in seconds (src/inbound/debounce.ts). */
+  quiet?: number
   pairing?: PairingRow[]
   paired?: PairedSender[]
 }
@@ -180,6 +183,7 @@ export function discordBotPage(v: BotView): Page {
     ['Mentions open a thread', sw('threads', b.threads, 'Mentions open a thread') + `<span class="k-note">${b.threads ? 'Each mention gets a new thread, with a one-line result in the channel.' : 'Replies stay in the channel, as one long thread.'}</span>`],
     ['Anyone in servers', sw('anyone', b.anyone, 'Anyone in servers') + (b.anyone ? `<span class="k-note">Anyone who mentions ${esc(b.name)} can use ${esc(agent)}. Only you approve its actions.</span>` : '')],
     ['DMs', dmControl(action, v.dm ?? 'owner')],
+    ['Wait for quiet', quietControl(action, v.quiet)],
     ['Approvals', sw('approvals', b.approvals, 'Approvals in Discord') + `<span class="k-note">${b.approvals ? 'In your DMs, never in a server.' : 'In your <a href="/inbox">Inbox</a> only.'}</span>`],
   ])
 

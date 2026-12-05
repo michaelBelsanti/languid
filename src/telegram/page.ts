@@ -3,6 +3,7 @@
 // bot or link: the agent that answers, health, chats and recent activity. Plain forms and links.
 
 import { dmControl, pairingSection } from '../inbound/pairing-ui.ts'
+import { quietControl } from '../inbound/debounce.ts'
 import type { DmPolicy, PairedSender, PairingRow } from '../inbound/pairing.ts'
 import { agentBase, ago, esc, page, type Page } from '../web.ts'
 import { CHEVRON, KIT_CSS, kv, notice, section, tag } from '../ui-kit.ts'
@@ -33,6 +34,8 @@ export interface TelegramBotView {
   activity: Activity[]
   /** Who may DM an own bot, requests waiting, and paired senders (src/inbound/pairing.ts). */
   dm?: DmPolicy
+  /** Wait for quiet, in seconds (src/inbound/debounce.ts). */
+  quiet?: number
   pairing?: PairingRow[]
   paired?: PairedSender[]
   /** The viewer's time zone, for the activity times. */
@@ -202,7 +205,7 @@ export function telegramBotPage(v: TelegramBotView): Page {
     ['Your Telegram', account],
     ['Messages', delivery],
     ['Threads as topics', topics],
-    ...(b.shared ? [] : [['Anyone in groups', groups] as [string, string], ['DMs', dmControl(action, v.dm ?? 'owner')] as [string, string]]),
+    ...(b.shared ? [] : [['Anyone in groups', groups] as [string, string], ['DMs', dmControl(action, v.dm ?? 'owner')] as [string, string], ['Wait for quiet', quietControl(action, v.quiet)] as [string, string]]),
     ['Approvals', approvals],
     ['Added', `<span>${esc(since(b.addedAt))}</span>`],
   ])
