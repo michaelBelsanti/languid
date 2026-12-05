@@ -362,11 +362,11 @@ export const TOOL_SPECS: Spec[] = [
     locks: false,
     pack: 'feedback',
     description:
-      "Send feedback to the Languid maintainer: a bug you hit in Languid itself (your tools, memory, the harness, the app), something confusing, or an idea that would help you or your owner. " +
+      "Send feedback to the maintainer of this Languid service: a bug you hit in Languid itself (your tools, memory, the harness, the app), something confusing, or an idea that would help you or your owner. " +
       "Call it when your owner asks you to pass something on, or when you hit a problem worth fixing. One issue per call. Write it so someone with no access to this conversation can act on it: " +
       "what you were doing, what happened (quote the exact error), what you expected, and the tool, page or step involved. If your owner said it, say so and give their point in your own words. " +
       "Leave out your owner's private details, secrets and message contents: only what you write here is sent. " +
-      "If your owner already shares your error reports and feedback, it reaches the Languid maintainer (ops.languid.ai) right away. If not, it's saved in your error-reports space and waits until they share. The result says which happened; only in the second case, tell your owner what you sent, ask whether they'll share, and call feedback_share only if they say yes.",
+      "If your owner already shares your error reports and feedback, it reaches the maintainer right away. If not, it's saved in your error-reports space and waits until they share. The result says which happened; only in the second case, tell your owner what you sent, ask whether they'll share, and call feedback_share only if they say yes.",
     parameters: obj(
       {
         kind: { type: 'string', enum: ['bug', 'idea', 'other'], description: 'bug, idea or other' },

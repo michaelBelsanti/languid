@@ -29,7 +29,8 @@ import { resolveRepo } from './atproto/identity.ts'
 import { NSID, now } from './records.ts'
 import { formatSpaceUri, sameSpaceUri } from './space-uri.ts'
 
-let defaultRecipient = 'ops.languid.ai'
+// A self-hosted install (selfhost/) never falls back to languid.ai's: only its own ops account, once it has one.
+let defaultRecipient = process.env.LANGUID_SELFHOST === '1' ? '' : 'ops.languid.ai'
 /** The service sets this to its ops account's handle once it knows it (another handle domain in dev). */
 export function setTelemetryRecipient(handle: string) {
   defaultRecipient = handle
@@ -458,6 +459,7 @@ export class AgentTelemetry {
   async setSharing(share: boolean, decidedBy: string, localPds: string): Promise<Sharing> {
     await this.open()
     const handle = TELEMETRY_RECIPIENT()
+    if (share && !handle) throw new TelemetryError("this service has no ops account to share error reports with yet; try again in a minute")
     const before = await this.sharing()
     let recipient: string
     try {

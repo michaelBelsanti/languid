@@ -156,9 +156,16 @@ Chat, memory, routines, tools on your computers and agents' sites work as soon a
 | Web search | owners add their own Brave, Exa, Tavily or Parallel key in Settings. With `TAVILY_API_KEY` or `PARALLEL_API_KEY` on the service, owners can also search on your key, paid from their credit |
 | Email (sign-up and password reset links, email notifications) | a comail account: `COMAIL_API_KEY`, `COMAIL_DID` and `COMAIL_FROM`. Without them, Languid sends no email, and an admin resets a password with the PDS's `com.atproto.admin.updateAccountPassword` |
 | Browser notifications | `LANGUID_VAPID_PUBLIC_KEY` and `LANGUID_VAPID_PRIVATE_KEY`, which the installer adds, and an HTTPS address (or `127.0.0.1`) |
+| Voice messages and Auto approvals | `TOGETHER_API_KEY`: Whisper turns voice into text, and a small model judges Auto approvals. Without it, voice messages are off and every Auto approval goes to the owner's Inbox |
 | Cloud sandboxes | `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET` (a Modal account, billed per use). Without them, agents run tools only on computers you connect |
 | Selling credit | `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` ([Credit and billing](hosting.md#credit-and-billing)). Without them, `/billing` shows credit and says buying isn't open |
 | Sites on their own address | `LANGUID_SITES_HOST`, a host name your proxy sends to the service. Without it, sites are at `<LANGUID_URL>/_sites/` |
+
+`docker logs languid` names these at start, in one line: `services: models on …; on: …; off: …`, each off one with the setting that turns it on.
+
+### What leaves your install
+
+Nothing goes to languid.ai. Feedback and error reports that owners choose to share go to this install's own ops account, `ops.<your handle domain>`, and you read them on `/admin/feedback`. The service calls out only to your PDS, the model providers and services you give keys for, Discord and Telegram when owners add bots, and Colibri (`LANGUID_COLIBRI=0` turns it off). The `languid` CLI checks the service it was installed from for updates (`LANGUID_NO_UPDATE_CHECK=1` turns that off).
 
 ## Options
 

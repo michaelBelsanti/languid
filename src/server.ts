@@ -108,6 +108,7 @@ import { INCLUDED_HOURS, ModalSandboxes, modalConfigured, SANDBOX_COMPUTER, type
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from './images.ts'
 import { autoRefusal, chargeCheck, opsMessage as autoOpsMessage, review as autoApprove, type AutoVerdict } from './auto-approve.ts'
 import { chargeSearch, checkSearchKey, languidSearch, SEARCH_PROVIDERS, FETCH_MAX_CHARS, FetchError, ownSearchKey, ownSearchKeys, pickableById, providerById, providersFor, removeSearchKey, saveSearchKey, SearchError, SearchKeyError, searchProviderFor, searchRefusal, webFetch, webSearch, type SearchResult } from './web-search.ts'
+import { servicesSummary } from './services-summary.ts'
 import { CHANNELS, comailConfig, deliver, isOn, notice, NotifyLimiter, PendingNotices, removePushDevice, settingsOf, startEmailLink, validEmail, type ChannelDeps } from './notify.ts'
 import { checkCredit, confirmLinkEmail, sendAccountEmail, type MailDeps } from './account-email.ts'
 import { NOTIFY_JS, SW_JS } from './notify-page.ts'
@@ -13160,6 +13161,7 @@ export function createService(opts: ServeOptions) {
     reconcileCompletions,
     listen: () => new Promise<http.Server>((resolve) => server.listen(opts.port, opts.host, () => {
       if (!opts.state) maybeProfileBoot(home(), log)
+      if (!opts.state) log(servicesSummary())
       health.start()
       reconcileSandboxUsage()
       if (opts.sailReconcileMs !== false && (canInfer() || opts.sail)) {
