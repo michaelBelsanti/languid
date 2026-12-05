@@ -3,7 +3,7 @@
 // it may join Spaces from invite links or leave them. The settings decide; nobody is asked (src/colibri.ts colibriCheck).
 // Each control is a form of its own: a press saves. No helper sentences (Cameron's copy rule): labels and tags only.
 
-import { KIT_CSS, notice, section } from './ui-kit.ts'
+import { KIT_CSS, notice, section, tag } from './ui-kit.ts'
 import { MAX_INSTRUCTIONS } from './colibri.ts'
 import type { ColibriLevel } from './records.ts'
 import { esc, page, type Page } from './web.ts'
@@ -29,6 +29,8 @@ export interface ColibriPageView {
   }[]
   join: boolean
   leave: boolean
+  /** An agent on its owner's account whose sign-in lacks some of Colibri's access: a Sign in again row. */
+  signIn?: boolean
   /** Colibri didn't answer: why, in a line. */
   unreachable?: string
   notice?: { text: string; error?: boolean }
@@ -45,6 +47,7 @@ const CSS =
   '.app-body>main .c-seg button:hover{background:var(--tint);color:var(--fg)}' +
   '.app-body>main .c-seg button[aria-pressed=true]{background:var(--fg);color:var(--bg)}' +
   '.c-seg button:focus-visible{outline:var(--stroke) solid var(--fg);outline-offset:-4px}' +
+  '.c-acc{display:inline-flex;align-items:center;gap:var(--s-3)}.c-acc form{margin:0}' +
   '.c-ins{padding:var(--s-2)}.c-ins label{display:block;font-size:var(--t-md);margin-bottom:var(--s-2)}.c-ins form{margin:0}.c-ins textarea{display:block;width:100%;box-sizing:border-box;min-height:5.5rem;font:inherit;font-size:var(--t-sm)}.c-ins .c-save{display:flex;justify-content:flex-end;margin-top:var(--s-2)}' +
   '@media(max-width:47.99rem){.c-row,.c-ins{padding-left:var(--s-1);padding-right:var(--s-1)}.c-row form.c-lv{flex:1 1 100%}.c-seg{width:100%}.app-body>main .c-seg button{flex:1}}' +
   '</style>'
@@ -92,6 +95,16 @@ export function colibriSettingsPage(v: ColibriPageView): Page {
     : !v.spaces.length
       ? `<p class="k-empty">${esc(v.agent)} isn’t in a Colibri Space.</p>`
       : ''
+  // The agent's sign-in lacks Colibri's newer access (threads, reactions): signing in again asks for all of it.
+  const access = v.signIn
+    ? section(
+        'Access',
+        `<ul class="k-list">${row(
+          'Colibri',
+          `<span class="c-acc">${tag('Not allowed', 'bad')}<form method="post" action="${esc(v.base)}/settings">${hidden('action', 'grant-access')}${hidden('scope', 'colibri')}<button type="submit">Sign in again</button></form></span>`,
+        )}</ul>`,
+      )
+    : ''
   const spaceRules = section('Spaces', `<ul class="k-list">${row('Join from invite links', toggle(action, 'join', v.join, 'Join from invite links'))}${row('Leave Spaces', toggle(action, 'leave', v.leave, 'Leave Spaces'))}</ul>`)
   return page(
     200,
@@ -101,6 +114,7 @@ export function colibriSettingsPage(v: ColibriPageView): Page {
       `<p class="k-crumb"><a href="${esc(v.base)}/settings?tab=permissions">Settings</a></p>` +
       `<div class="k-head"><div><h1>Colibri</h1></div></div>` +
       notice(v.notice) +
+      access +
       empty +
       spaces.join('') +
       spaceRules,

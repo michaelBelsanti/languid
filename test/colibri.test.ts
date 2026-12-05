@@ -237,3 +237,35 @@ test('thread: opens one from a message, tells who owns it, posts the first messa
   assert.equal(rw.writes[0].collection, COLIBRI.reaction)
   assert.deepEqual({ ...rw.writes[0].value, createdAt: undefined }, { $type: COLIBRI.reaction, emoji: '👀', target: { did: OTHER, rkey: '3k2' }, uri: anchor, createdAt: undefined })
 })
+
+test('Colibri access: threads and reactions in the scope; a grant from before shows Sign in again; a missing scope points at the settings page', async () => {
+  const { COLIBRI_APPVIEW_SCOPE, COLIBRI_SPACE_SCOPE, COLIBRI_SPACE_SCOPE_V1, COLIBRI_THREAD_SCOPE, grantedExtras, extraScope } = await import('../src/scopes.ts')
+  const { CLIENT_SCOPE, OWN_ACCOUNT_SCOPE } = await import('../src/oauth.ts')
+  const { SpacePermission } = await import('@atproto/oauth-scopes')
+  // Each Colibri space scope names its collections, so an authorization server never needs Colibri's type declaration.
+  for (const s of [COLIBRI_SPACE_SCOPE, COLIBRI_THREAD_SCOPE]) {
+    const p = SpacePermission.fromString(s as `space:${string}`)!
+    assert.ok(p.hasCollections, s)
+    assert.deepEqual([...(p.collection ?? [])].sort(), ['social.colibri.beta.message', 'social.colibri.beta.reaction'], s)
+  }
+  assert.equal(SpacePermission.fromString(COLIBRI_THREAD_SCOPE as `space:${string}`)!.spaceType, 'social.colibri.beta.channel.thread')
+  for (const s of [COLIBRI_SPACE_SCOPE, COLIBRI_THREAD_SCOPE]) assert.ok(OWN_ACCOUNT_SCOPE.split(' ').includes(s), s)
+  // The old scope stays declared, so grants holding it keep working until their owner signs in again.
+  for (const s of [COLIBRI_SPACE_SCOPE, COLIBRI_THREAD_SCOPE, COLIBRI_SPACE_SCOPE_V1]) assert.ok(CLIENT_SCOPE.split(' ').includes(s), s)
+  assert.equal(extraScope(COLIBRI_THREAD_SCOPE)?.id, 'colibri')
+  assert.deepEqual(grantedExtras(`atproto ${COLIBRI_APPVIEW_SCOPE} ${COLIBRI_SPACE_SCOPE_V1}`).map((e) => e.id), [])
+  assert.deepEqual(grantedExtras(`atproto ${COLIBRI_APPVIEW_SCOPE} ${COLIBRI_SPACE_SCOPE} ${COLIBRI_THREAD_SCOPE}`).map((e) => e.id), ['colibri'])
+
+  const { colibriSettingsPage } = await import('../src/colibri-page.ts')
+  const html = (signIn: boolean) => colibriSettingsPage({ agent: 'Void', base: '/agents/void.comind.network', spaces: [], join: true, leave: true, ...(signIn ? { signIn } : {}) }).body
+  assert.match(html(true), /Not allowed[^]*action="\/agents\/void\.comind\.network\/settings"[^]*name="action" value="grant-access"[^]*name="scope" value="colibri"[^]*Sign in again/)
+  assert.ok(!html(false).includes('Sign in again'))
+
+  // A native write refused for want of the scope: the agent is told where its owner signs in again.
+  const { XrpcError } = await import('../src/atproto/xrpc.ts')
+  const f = fakeAppView('native')
+  const session = { call: async () => { throw new XrpcError('com.atproto.space.createRecord', 403, 'ScopeMissingError', 'Missing required scope "space:social.colibri.beta.channel.thread"') } } as unknown as AgentSession
+  const r = await runColibri('colibri_send', { ...f.agent, session }, { action: 'react', message: `${CHANNEL}/${OTHER}/${COLIBRI.message}/3k2` }, { call: f.call, settingsPath: '/agents/void.comind.network/settings/colibri' })
+  assert.ok(r.isError)
+  assert.match(r.text, /signs in again on your Colibri settings page \(\/agents\/void\.comind\.network\/settings\/colibri\)/)
+})

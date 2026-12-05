@@ -24,18 +24,28 @@ export const COLIBRI_APPVIEW_SCOPE = 'rpc:*?aud=did:web:api.colibri.social%23col
  * AppView scope doesn't cover that (2026-12-03: Void joined, then its post failed with ScopeMissingError). It names its
  * collection, so the authorization server doesn't need Colibri's space type declaration to show it.
  */
-export const COLIBRI_SPACE_SCOPE = 'space:social.colibri.beta.channel.text?authority=*&collection=social.colibri.beta.message&action=create&action=update&action=delete'
+export const COLIBRI_SPACE_SCOPE = 'space:social.colibri.beta.channel.text?authority=*&collection=social.colibri.beta.message&collection=social.colibri.beta.reaction&action=create&action=update&action=delete'
+
+/**
+ * Posting and reacting in a Colibri thread (its own space type) where the account's repo is native: the thread's first
+ * message after colibri_send opens it, and every post there (2026-12-05, Cameron chose to widen Colibri's access so
+ * own-account agents can work in threads). Named collections again, so no type lookup.
+ */
+export const COLIBRI_THREAD_SCOPE = 'space:social.colibri.beta.channel.thread?authority=*&collection=social.colibri.beta.message&collection=social.colibri.beta.reaction&action=create&action=update&action=delete'
+
+/** Colibri's channel scope before 2026-12-05 (messages only): still declared, so grants that hold it keep working until their owner signs in again. */
+export const COLIBRI_SPACE_SCOPE_V1 = 'space:social.colibri.beta.channel.text?authority=*&collection=social.colibri.beta.message&action=create&action=update&action=delete'
 
 /**
  * Access an agent on its owner's account may ask for (ai.languid.auth.requestScopes), and Settings offers to grant with a
  * sign-in. Each is declared in the client metadata: a host turns away a whole sign-in asking for one it doesn't declare,
  * so agents pick from this list and never name a scope of their own.
  */
-/** `also`: scopes granted with it, as one (Colibri needs its AppView and posting into channels). */
+/** `also`: scopes granted with it, as one (Colibri needs its AppView, and posting and reacting in channels and threads). */
 export const EXTRA_SCOPES: readonly { id: string; scope: string; also?: readonly string[]; what: string; says: string; aud: string }[] = [
   { id: 'bluesky', scope: BSKY_APPVIEW_SCOPE, what: 'Bluesky', says: 'Read feeds, profiles and notifications on Bluesky as you', aud: 'did:web:api.bsky.app#bsky_appview' },
   { id: 'bluesky-chat', scope: BSKY_CHAT_SCOPE, what: 'Bluesky chat', says: 'Read and send Bluesky direct messages', aud: 'did:web:api.bsky.chat#bsky_chat' },
-  { id: 'colibri', scope: COLIBRI_APPVIEW_SCOPE, also: [COLIBRI_SPACE_SCOPE], what: 'Colibri', says: 'Join Colibri communities, and read and post there as you', aud: 'did:web:api.colibri.social#colibri_appview' },
+  { id: 'colibri', scope: COLIBRI_APPVIEW_SCOPE, also: [COLIBRI_SPACE_SCOPE, COLIBRI_THREAD_SCOPE], what: 'Colibri', says: 'Join Colibri communities, and read, post and react there as you', aud: 'did:web:api.colibri.social#colibri_appview' },
 ]
 
 /**

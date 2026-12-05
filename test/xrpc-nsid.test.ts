@@ -170,7 +170,8 @@ test('a scope change is checked so no sign-in is turned away, and reads in words
   const whole = await check([{ kind: 'oauth-scope', scope: 'rpc:app.bsky.feed.getActorLikes?aud=did:web:api.bsky.app#bsky_appview' }, { kind: 'oauth-scope', scope: 'rpc:social.colibri.beta.community.join?aud=did:web:api.colibri.social#colibri_appview' }])
   const colibriAll = [
     { kind: 'oauth-scope', scope: 'rpc:*?aud=did:web:api.colibri.social%23colibri_appview' },
-    { kind: 'oauth-scope', scope: 'space:social.colibri.beta.channel.text?authority=*&collection=social.colibri.beta.message&action=create&action=update&action=delete' },
+    { kind: 'oauth-scope', scope: 'space:social.colibri.beta.channel.text?authority=*&collection=social.colibri.beta.message&collection=social.colibri.beta.reaction&action=create&action=update&action=delete' },
+    { kind: 'oauth-scope', scope: 'space:social.colibri.beta.channel.thread?authority=*&collection=social.colibri.beta.message&collection=social.colibri.beta.reaction&action=create&action=update&action=delete' },
   ]
   assert.deepEqual(whole.requests, [{ kind: 'oauth-scope', scope: 'rpc:*?aud=did:web:api.bsky.app%23bsky_appview' }, ...colibriAll])
   // Colibri is all of it at once, whichever part is named (2026-12-03: Void joined, then posting needed a second sign-in).

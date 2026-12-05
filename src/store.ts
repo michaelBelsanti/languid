@@ -2048,6 +2048,7 @@ export class AgentStore {
         signal,
         onMember: (m) => this.setColibriMember(m),
         onThread: (ref, channel) => this.ownColibriThread(ref, channel),
+        ...(this.entry.self ? { settingsPath: `/agents/${encodeURIComponent(this.entry.agent.handle)}/settings/colibri` } : {}),
         // Posts go where this run was woken (its place routes to this thread), or anywhere the settings say.
         check: colibriCheck(this.colibriSettings(), {
           here: (place) => !!thread && this.entry.colibriRoutes?.[place] === thread,

@@ -8577,10 +8577,13 @@ export function createService(opts: ServeOptions) {
       unreachable = 'Colibri didn’t answer. Try again in a minute.'
     }
     const error = takeNotice(who.did, path, 'error', url.searchParams.get('error'), req.method === 'GET')
+    // An agent on its owner's account whose sign-in lacks some of Colibri's access (threads and reactions since 2026-12-05).
+    const grant = h.entry.self ? await protocol?.granted?.(h.entry.agent.did).catch(() => undefined) : undefined
+    const signIn = !!grant && !grantedExtras(grant.scope).some((e) => e.id === 'colibri')
     return writePage(
       req,
       res,
-      colibriSettingsPage({ agent: displayNameOf(h.entry), base: agentBase(name), spaces, join: settings.join !== false, leave: settings.leave !== false, ...(unreachable ? { unreachable } : {}), ...(error ? { notice: { text: error, error: true } } : {}) }),
+      colibriSettingsPage({ agent: displayNameOf(h.entry), base: agentBase(name), spaces, ...(signIn ? { signIn } : {}), join: settings.join !== false, leave: settings.leave !== false, ...(unreachable ? { unreachable } : {}), ...(error ? { notice: { text: error, error: true } } : {}) }),
     )
   }
 

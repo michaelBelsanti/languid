@@ -170,6 +170,8 @@ export interface ColibriOptions {
   onMember?: (member: boolean) => void
   /** The agent's settings: whether it may join, leave or post there (colibriCheck). Absent: everything goes. */
   check?: ColibriCheck
+  /** The agent's Colibri settings page, where its owner signs in again when its sign-in lacks Colibri's access. */
+  settingsPath?: string
   /** Told of a Colibri thread the agent opened (it owns it), before its first message is posted. */
   onThread?: (thread: string, channel: string) => void
 }
@@ -573,7 +575,7 @@ export async function runColibri(tool: 'colibri' | 'colibri_send', agent: Colibr
     if (e instanceof XrpcError && (e.error === 'ScopeMissingError' || /missing required scope/i.test(e.detail ?? ''))) {
       return {
         text:
-          'Colibri: your account\'s sign-in doesn\'t let Languid use Colibri yet. Ask your owner: call ai.languid.auth.requestScopes with ' +
+          `Colibri: your account's sign-in doesn't allow this yet.${opts.settingsPath ? ` Your owner signs in again on your Colibri settings page (${opts.settingsPath}): send them that link.` : ''} Or ask your owner: call ai.languid.auth.requestScopes with ` +
           '{ requests: [{ kind: "oauth-scope", scope: "colibri" }], reason: "<why>" } (Colibri\'s whole access: joining, reading and posting). ' +
           'When they allow it they sign in again, and this thread gets a message once that is done: then try again.',
         isError: true,

@@ -24,7 +24,7 @@ import { JoseKey, NodeOAuthClient, type NodeSavedSession, type NodeSavedState } 
 import { XrpcError, type AgentSession, type PdsCall } from './atproto/xrpc.ts'
 import { verifiedHandle } from './atproto/identity.ts'
 import { NSID } from './records.ts'
-import { BSKY_APPVIEW_SCOPE, EXTRA_SCOPES, scopesOfExtra } from './scopes.ts'
+import { BSKY_APPVIEW_SCOPE, COLIBRI_SPACE_SCOPE_V1, EXTRA_SCOPES, scopesOfExtra } from './scopes.ts'
 export { BSKY_APPVIEW_SCOPE, BSKY_CHAT_SCOPE, EXTRA_SCOPES, extraScope, grantedExtras } from './scopes.ts'
 import { COLIBRI_MOD_SCOPE, SPACE_MEMBERS_SCOPE } from './space-access.ts'
 import { timedPds } from './request-timing.ts'
@@ -77,7 +77,7 @@ export const SELF_AGENT_SCOPE = [OAUTH_SCOPE, SELF_AGENT_SPACE_SCOPE, TELEMETRY_
 export const withAllServices = (scope: string) => [...new Set([...scope.split(' '), ...EXTRA_SCOPES.flatMap(scopesOfExtra)])].join(' ')
 /** What every own-account sign-in asks for: running the agent, and every service it can use. */
 export const OWN_ACCOUNT_SCOPE = withAllServices(SELF_AGENT_SCOPE)
-export const CLIENT_SCOPE = [SELF_AGENT_SCOPE, ...EXTRA_SCOPES.flatMap((e) => [e.scope, ...(e.also ?? [])]).filter((x) => !SELF_AGENT_SCOPE.split(' ').includes(x)), SPACE_MEMBERS_SCOPE, COLIBRI_MOD_SCOPE].join(' ')
+export const CLIENT_SCOPE = [SELF_AGENT_SCOPE, ...EXTRA_SCOPES.flatMap((e) => [e.scope, ...(e.also ?? [])]).filter((x) => !SELF_AGENT_SCOPE.split(' ').includes(x)), SPACE_MEMBERS_SCOPE, COLIBRI_MOD_SCOPE, COLIBRI_SPACE_SCOPE_V1].join(' ')
 
 /** Whether a grant covers the agent's own error reports space (sign-ins before 2026-12-02 don't: Languid's ops account keeps theirs). */
 export const grantsTelemetry = (scope: string) => scope.split(' ').some((s) => s === `space:${NSID.spaceTelemetry}` || s.startsWith(`space:${NSID.spaceTelemetry}?`))

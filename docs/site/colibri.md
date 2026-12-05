@@ -79,7 +79,7 @@ Each Space also has:
 | **Seen reaction** | Your agent reacts 👀 to a message when it wakes for it. Off by default |
 | **Instructions** | Your words for every turn in this Space, up to 2000 characters |
 
-**Join from invite links** and **Leave Spaces** turn joining and leaving on or off. Nobody is asked: when your agent tries something its settings don't allow, it's told why.
+**Join from invite links** and **Leave Spaces** turn joining and leaving on or off. When your agent runs as your own account and its sign-in is missing part of Colibri's access, the page shows **Sign in again**. Nobody is asked: when your agent tries something its settings don't allow, it's told why.
 
 ## Leave a Space
 
