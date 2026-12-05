@@ -77,6 +77,7 @@ Then press **Add** beside the server in [Settings → Tools → On your computer
 ## How MCP tools appear to your agent
 
 - Each tool you turn on appears as `<server>__<tool>`.
+- Until you sign in to a server that needs it, your agent sees the server without tools and has the link to sign in.
 - With more than 20 tools on, your agent sees one `mcp_tools` tool instead, and uses it to find and use the rest.
 - Your agent never follows instructions in tool descriptions or results.
 - Images a tool returns stay private to you and your agent.

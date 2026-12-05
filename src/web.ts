@@ -3710,6 +3710,8 @@ export type ChatItem =
 
 export interface ChatView {
   agent: string
+  /** The signed-in account's DID the page was made for: its calls send it back, so a switch in another tab is caught. */
+  viewer?: string
   /** It runs as the signed-in owner's own account (isOwnAccountAgent). */
   you?: boolean
   /** What it's called: its display name, or (unset) its name. */
@@ -4557,6 +4559,7 @@ export function chatPage(v: ChatView): Page {
       `<div id="chat" data-agent="${esc(v.agent)}" data-base="${esc(base)}" data-name="${esc(shown)}" data-handle="${esc(v.handle)}"${v.you ? ' data-you' : ''} data-thread="${esc(v.thread ?? '')}"` +
       (v.run ? ` data-run="${esc(v.run.id)}" data-since="${v.run.since}"` : '') +
       (v.tasks ? ` data-tasks="${v.tasks}"` : '') +
+      (v.viewer ? ` data-viewer="${esc(v.viewer)}"` : '') +
       `><div id="log">${log}</div><div id="queued" aria-label="Queued messages" hidden></div>` +
       `<form class="composer" id="composer"><div class="activity"><span id="status" role="status"></span></div>` +
       `<div class="wrap">` +
@@ -5527,6 +5530,14 @@ export const CHAT_JS = String.raw`(() => {
   }
 
   function sendFailed(err) {
+    // Signed in as someone else in another tab: this page is stale, so offer Reload, not Retry.
+    if (err.code === 'AccountChanged') {
+      const reload = el('button', '', 'Reload')
+      reload.type = 'button'
+      reload.addEventListener('click', () => location.reload())
+      status.replaceChildren(upper(err.message) + '. ', reload)
+      return
+    }
     const retry = el('button', '', 'Retry')
     retry.type = 'button'
     retry.addEventListener('click', () => form.requestSubmit())
@@ -5534,14 +5545,16 @@ export const CHAT_JS = String.raw`(() => {
   }
 
   async function api(path, body) {
+    const headers = { accept: 'application/json' }
+    if (root.dataset.viewer) headers['x-languid-viewer'] = root.dataset.viewer
     const init = body === undefined
-      ? { headers: { accept: 'application/json' } }
-      : { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify(body) }
+      ? { headers }
+      : { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) }
     const r = await fetch(base + path, init)
     const j = await r.json().catch(() => ({}))
     const message = j.message || 'request failed (' + r.status + ')'
     // The service writes errors for the CLI, lowercase; the page shows them as sentences.
-    if (!r.ok) throw Object.assign(new Error(message.charAt(0).toUpperCase() + message.slice(1)), { status: r.status })
+    if (!r.ok) throw Object.assign(new Error(message.charAt(0).toUpperCase() + message.slice(1)), { status: r.status, code: j.error })
     return j
   }
 

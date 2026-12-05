@@ -193,6 +193,24 @@ test('open sign-in, no Spaces, and running an account as its own agent', { skip:
     assert.equal(res.status, 200, `${tab}: ${res.status}`)
     await res.text()
   }
+  // The chat page at the dotted handle names the account it was made for; its calls by the handle reach the agent.
+  const chat = await (await fetch(`${url}/agents/${bob.handle}`, { headers: { cookie } })).text()
+  assert.match(chat, new RegExp(`data-viewer="${bob.did}"`))
+  const call = (method: string, tail: string, viewer: string) =>
+    fetch(`${url}/agents/${bob.handle}${tail}`, {
+      method,
+      headers: { accept: 'application/json', origin: url, cookie, 'x-languid-viewer': viewer, ...(method === 'POST' ? { 'content-type': 'application/json' } : {}) },
+      ...(method === 'POST' ? { body: JSON.stringify({ text: 'hi' }) } : {}),
+    })
+  const tasks = await call('GET', '/tasks?thread=x', bob.did)
+  assert.equal(tasks.status, 200, await tasks.clone().text())
+  // 2026-12-05: a page left open after signing in as someone else in another tab said `No agent named "cameron-stream"`.
+  // Now the service says who's signed in, and the page offers Reload.
+  for (const [method, tail] of [['GET', '/tasks?thread=x'], ['POST', '/send']]) {
+    const stale = await call(method, tail, 'did:plc:someoneelsesomeoneelse')
+    assert.equal(stale.status, 409, tail)
+    assert.deepEqual(await stale.json(), { error: 'AccountChanged', message: `you're signed in as ${bob.handle} now` })
+  }
   const live = loadState()
   const session = await agentSession(live, live.agents[name])
   assert.equal(session.did, bob.did)

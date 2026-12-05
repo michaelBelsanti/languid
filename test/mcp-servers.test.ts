@@ -69,7 +69,7 @@ test('Auto never approves an MCP call: it always goes to the owner', async () =>
 })
 
 /** An AgentMcp over a fake host and fake runners, with a record in memory. */
-function agent(t: { after: (f: () => void) => void }, o: { remote?: McpTool[]; local?: McpTool[]; calls?: RunRequest[] } = {}) {
+function agent(t: { after: (f: () => void) => void }, o: { remote?: McpTool[]; local?: McpTool[]; calls?: RunRequest[]; settingsUrl?: () => string } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-mcp-'))
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const host = new McpHost({ creds: new McpCredentials(dir), fetch: async () => { throw new Error('no network in this test') }, origin: () => 'https://languid.example' })
@@ -89,8 +89,8 @@ function agent(t: { after: (f: () => void) => void }, o: { remote?: McpTool[]; l
       return { output: 'ok', isError: false, content: [{ type: 'text' as const, text: 'local ok' }] }
     },
   }
-  const m = new AgentMcp({ owner: OWNER, agentDid: AGENT, secret: SECRET, host, runners: () => runners, record: () => record, write: async (r) => void (record = r) })
-  return { m, remoteCalls, setRecord: (r: unknown) => (record = r), getRecord: () => record }
+  const m = new AgentMcp({ owner: OWNER, agentDid: AGENT, secret: SECRET, host, runners: () => runners, record: () => record, write: async (r) => void (record = r), ...(o.settingsUrl ? { settingsUrl: o.settingsUrl } : {}) })
+  return { m, host, remoteCalls, setRecord: (r: unknown) => (record = r), getRecord: () => record }
 }
 
 test('a server just added (no tools saved) is on: read-only tools at Always, the rest at Ask', async (t) => {
@@ -105,6 +105,25 @@ test('a server just added (no tools saved) is on: read-only tools at Always, the
   await m.save([{ slug: 'alphaxiv', url: 'https://api.alphaxiv.org/mcp/v1', tools: { save_note: { mode: 'never', hash: toolHash(tools[1]) } } }])
   await m.prepare()
   assert.deepEqual(m.specs().map((s) => s.name), ['alphaxiv__discover_papers'])
+})
+
+test('a server that needs a sign-in is named in <mcp> with where to sign in; once signed in, its tools come', async (t) => {
+  const { m, host } = agent(t, { settingsUrl: () => 'https://languid.example/agents/cameron.stream/settings?tab=tools#mcp' })
+  const { McpError } = await import('../src/mcp-client.ts')
+  // 2026-12-05: alphaXiv answers tools/list with 401 until its owner signs in. The agent saw no tools and no reason.
+  let signedIn = false
+  host.tools = async () => {
+    if (!signedIn) throw new McpError('auth', 'api.alphaxiv.org needs you to sign in', { status: 401 })
+    return [tool('discover_papers', { annotations: { readOnlyHint: true } })]
+  }
+  await m.save([{ slug: 'alphaxiv', url: 'https://api.alphaxiv.org/mcp/v1', tools: {} }])
+  await m.prepare()
+  assert.deepEqual(m.specs(), [])
+  assert.match(m.prompt(), /<mcp>[\s\S]*alphaxiv \(api\.alphaxiv\.org\): no tools until your owner signs in to it at https:\/\/languid\.example\/agents\/cameron\.stream\/settings\?tab=tools#mcp/)
+  signedIn = true
+  await m.prepare()
+  assert.deepEqual(m.specs().map((s) => s.name), ['alphaxiv__discover_papers'])
+  assert.doesNotMatch(m.prompt(), /signs in/)
 })
 
 test('tools are offered under their modes, Never ones not at all, with call_intention left to the harness', async (t) => {

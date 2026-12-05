@@ -1439,6 +1439,7 @@ export function createService(opts: ServeOptions) {
           write: (rec) => st.writeMcpRecord(rec as unknown as Record<string, unknown>),
           subject: entry.name,
           allowedComputer: (c) => st.computers.has(c),
+          settingsUrl: () => `${serviceOrigin()}${agentBase(entry.name)}/settings?tab=tools#mcp`,
           park: (from, p) => {
             const run = runs.activeFor(entry.name, from.thread)
             const approval: ApprovalMode = (run ? runs.controls(run.id)?.mode?.() : undefined) ?? 'deny'
@@ -7545,6 +7546,9 @@ export function createService(opts: ServeOptions) {
     const ownerRetry = limit('owner', caller.did)
     if (ownerRetry) return tooMany(res, ownerRetry)
     try {
+      // The page was made for another account (a sign-in in another tab since): say who's signed in now.
+      const viewer = req.headers['x-languid-viewer']
+      if (!isPage && typeof viewer === 'string' && viewer && viewer !== caller.did) throw new XrpcHttpError(409, 'AccountChanged', `you're signed in as ${caller.handle} now`)
       if (isPage) return writePage(req, res, await chatView(name, caller, url, zoneOf(req)))
       if (req.method === 'POST') {
         if (!logins!.sameOrigin(req.headers.origin)) throw new XrpcHttpError(403, 'Forbidden', "this request didn't come from this service's own page")
@@ -10785,6 +10789,7 @@ export function createService(opts: ServeOptions) {
     const o = state.owners?.[caller.did]
     return chatPage({
       agent: name,
+      viewer: caller.did,
       displayName: displayNameOf(state.agents[name] ?? h.entry),
       handle: h.entry.agent.handle,
       ...(isOwnAccountAgent(h.entry.agent.did, caller.did) ? { you: true } : {}),
