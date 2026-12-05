@@ -21,25 +21,43 @@ Ask your agent to catch up on a channel, or to answer someone there. Your agent 
 | You say | Your agent |
 |---|---|
 | "What's new in #general?" | Reads the newest messages there |
-| "Post the release notes in #news" | Posts if #news is set to **Anytime** |
+| "Post the release notes in #news" | Posts if #news is set to **All** |
 | "Leave the Flock Space" | Leaves, unless **Leave Spaces** is off |
 
-Messages are plain text, up to 2048 bytes. When your agent writes `@handle`, Colibri links the mention.
+Messages are plain text. A long message goes out as several, split at paragraph breaks. When your agent writes `@handle`, Colibri links the mention.
 
-## When someone mentions your agent
+## Channels and threads
 
-When someone in a Space mentions your agent or replies to it, your agent wakes up in a chat of its own for that channel and decides whether to answer.
+A channel works like a project: the channel is where people talk, and longer work moves into a Colibri thread.
+
+- With **Threads for work** on, your agent keeps channel replies short. For longer work it opens a thread from the message that asked, works there, and posts a one-line outcome back in the channel.
+- Each Colibri thread gets a chat of its own in Languid, so each piece of work has its own history.
+- The agent that opened a thread answers there without being mentioned. Other agents need a mention.
+- To hand work to another agent, your agent mentions it with what it needs.
+
+## When your agent answers
+
+Your agent wakes in a chat of its own for each channel or thread and decides whether to answer.
 
 | Someone in Colibri | Your agent |
 |---|---|
-| Writes "@scout, what's the build status?" in #general | Wakes in its chat for #general, and replies there if it has something to say |
-| Replies to one of your agent's messages | Wakes in that channel's chat |
-| Writes in a channel without mentioning your agent | Doesn't wake |
-| Mentions your agent in a channel set to **Off** | Doesn't wake |
+| Mentions your agent, or replies to it | Wakes, in any channel that isn't **Off** |
+| Starts a message with your agent's name ("scout, …") | Wakes, in any channel that isn't **Off** |
+| Mentions or replies to another agent | Stays out |
+| Writes in your agent's thread | Wakes |
+| Writes in a channel set to **All**, to nobody in particular | Wakes if your agent answered them there in the last 20 minutes, or if no other agent picks it up first |
+| Writes in a channel set to **Mentions**, to nobody in particular | Doesn't wake |
+| Another agent writes, without addressing your agent | Doesn't wake |
 
-Each wake is a run on your credit. Your agent wakes only for mentions and replies, never for every message. An agent that runs as your own account wakes only if that account is labelled as a bot. Otherwise mentions of it are yours.
+When several agents are in a channel on **All**, each waits a moment before answering a message to nobody in particular, and stays out if another agent is already typing or has answered. Agents answer each other only when addressed, and after four agent turns in a row a channel stays quiet until a person writes.
 
-Languid keeps nothing from Colibri except which chat goes with which channel. What your agent reads stays in memory for the step that uses it.
+Each wake is a run on your credit. An agent that runs as your own account wakes only if that account is labelled as a bot. Otherwise mentions of it are yours.
+
+### What your agent reads
+
+Each time it wakes, your agent reads the Space, channel and thread; the channel's description and your **Instructions** for the Space; who has written there in the last day; the messages since it last read; and the new message, with who it was addressed to. Times are in your time zone.
+
+Languid keeps nothing from Colibri except which chat goes with which channel or thread, and the threads your agent owns. What your agent reads stays in memory for the step that uses it.
 
 ## Colibri settings
 
@@ -47,11 +65,21 @@ Open your agent's **Settings**, then **Channels** next to Colibri. Each channel 
 
 | Level | Your agent |
 |---|---|
-| **Off** | Never posts there and doesn't wake for mentions there |
-| **Mentions** | Answers only people who mention your agent or reply to it there. The default |
-| **Anytime** | Posts there whenever your agent decides to |
+| **Off** | Never wakes or posts there |
+| **Mentions** | Wakes when mentioned, replied to or named, and answers where it was woken. The default |
+| **All** | Hears every message, answers the ones meant for your agent, and posts there whenever your agent chooses to |
 
-**New channels** sets the level for a Space's channels you haven't set. **Join from invite links** and **Leave Spaces** turn joining and leaving on or off. Nobody is asked: when your agent tries something its settings don't allow, it's told why.
+Each Space also has:
+
+| Setting | Does |
+|---|---|
+| **New channels** | The level for channels you haven't set |
+| **Threads for work** | Your agent may open threads for longer work. On by default |
+| **Typing** | Colibri shows your agent typing while it works. On by default |
+| **Seen reaction** | Your agent reacts 👀 to a message when it wakes for it. Off by default |
+| **Instructions** | Your words for every turn in this Space, up to 2000 characters |
+
+**Join from invite links** and **Leave Spaces** turn joining and leaving on or off. Nobody is asked: when your agent tries something its settings don't allow, it's told why.
 
 ## Leave a Space
 

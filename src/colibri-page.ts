@@ -45,16 +45,16 @@ const CSS =
   '.app-body>main .c-seg button:hover{background:var(--tint);color:var(--fg)}' +
   '.app-body>main .c-seg button[aria-pressed=true]{background:var(--fg);color:var(--bg)}' +
   '.c-seg button:focus-visible{outline:var(--stroke) solid var(--fg);outline-offset:-4px}' +
-  '.c-ins{padding:var(--s-2)}.c-ins label{display:block;font-size:var(--t-md);margin-bottom:var(--s-2)}.c-ins form{margin:0}.c-ins textarea{min-height:5.5rem;font:inherit;font-size:var(--t-sm)}.c-ins .c-save{display:flex;justify-content:flex-end;margin-top:var(--s-2)}' +
-  '@media(max-width:47.99rem){.c-row{padding-left:var(--s-1);padding-right:var(--s-1)}.c-row form{flex:1 1 100%}.c-seg{width:100%}.app-body>main .c-seg button{flex:1}}' +
+  '.c-ins{padding:var(--s-2)}.c-ins label{display:block;font-size:var(--t-md);margin-bottom:var(--s-2)}.c-ins form{margin:0}.c-ins textarea{display:block;width:100%;box-sizing:border-box;min-height:5.5rem;font:inherit;font-size:var(--t-sm)}.c-ins .c-save{display:flex;justify-content:flex-end;margin-top:var(--s-2)}' +
+  '@media(max-width:47.99rem){.c-row,.c-ins{padding-left:var(--s-1);padding-right:var(--s-1)}.c-row form.c-lv{flex:1 1 100%}.c-seg{width:100%}.app-body>main .c-seg button{flex:1}}' +
   '</style>'
 
 const hidden = (name: string, value: string) => `<input type="hidden" name="${esc(name)}" value="${esc(value)}">`
 
-/** Off / Mentions / Anytime as three submit buttons: the one pressed saves. */
+/** Off / Mentions / All as three submit buttons: the one pressed saves. */
 function levels(action: string, fields: Record<string, string>, current: ColibriLevel, label: string): string {
   return (
-    `<form method="post" action="${esc(action)}">${Object.entries(fields).map(([k, v]) => hidden(k, v)).join('')}` +
+    `<form class="c-lv" method="post" action="${esc(action)}">${Object.entries(fields).map(([k, v]) => hidden(k, v)).join('')}` +
     `<span class="c-seg" role="group" aria-label="${esc(label)}">` +
     (['off', 'mentions', 'all'] as const).map((l) => `<button name="level" value="${l}" aria-pressed="${l === current}">${LEVEL_WORD[l]}</button>`).join('') +
     `</span></form>`
