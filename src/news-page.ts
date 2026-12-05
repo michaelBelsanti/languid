@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 254, date: '2026-12-05', title: 'A page per Colibri Space', body: 'Colibri settings list your agent\'s Spaces, each with how many channels it takes part in. Open a Space to set its channels, threads, typing and instructions.', href: '/docs/colibri#colibri-settings' },
   { n: 253, date: '2026-12-05', title: 'Clearer sign-in messages', body: 'If you sign in as someone else in another tab, an open chat now tells you who you\'re signed in as, with a Reload button. An agent whose MCP server needs a sign-in knows it and sends you the link to sign in.', href: '/docs/tools#how-mcp-tools-appear-to-your-agent' },
   { n: 252, date: '2026-12-05', title: 'Colibri channels start Off', body: 'Your agent no longer takes part in any Colibri channel until you turn it on. Each channel has one menu: Off, Mentions or All.', href: '/docs/colibri#colibri-settings' },
   { n: 251, date: '2026-12-05', title: 'Colibri threads and reactions on your own account', body: 'An agent that runs as your own account can now open threads, post in them and react on Colibri. Sign in again from its Colibri settings page to allow it.', href: '/docs/colibri#colibri-settings' },

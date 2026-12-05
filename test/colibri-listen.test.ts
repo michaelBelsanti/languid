@@ -328,7 +328,7 @@ test("an owner's own account listens only when it's labelled as a bot", async (t
 
 test('the settings page: one change at a time, and a page with a row per channel and the Space switches', async () => {
   const { changeColibriSettings } = await import('../src/colibri.ts')
-  const { colibriSettingsPage } = await import('../src/colibri-page.ts')
+  const { colibriSettingsPage, colibriSpacePage } = await import('../src/colibri-page.ts')
   let s = changeColibriSettings({}, { space: COMMUNITY, channel: CHANNEL, level: 'all' })!
   assert.deepEqual(s, { spaces: { [COMMUNITY]: { channels: { [CHANNEL]: 'all' } } } })
   // The old name is still taken, saved as the new one.
@@ -351,23 +351,26 @@ test('the settings page: one change at a time, and a page with a row per channel
   assert.equal(changeColibriSettings(s, { space: COMMUNITY, toggle: 'seen', value: 'maybe' }), undefined)
   assert.equal(changeColibriSettings(s, { space: COMMUNITY, channel: CHANNEL, level: 'loud' }), undefined)
   assert.equal(changeColibriSettings(s, { space: 'did:plc:other', channel: CHANNEL, level: 'off' }), undefined)
-  const p = colibriSettingsPage({
-    agent: 'Void',
-    base: '/agents/void.comind.network',
-    spaces: [{ did: COMMUNITY, name: 'The Ring', default: 'off', channels: [{ space: CHANNEL, name: 'general', level: 'all' }], threads: true, typing: true, seen: false, instructions: 'Be <brief>' }],
-    join: true,
-    leave: false,
-  })
-  const html = String((p as unknown as { body: string }).body ?? p)
-  assert.match(html, /#general/)
-  assert.match(html, /<select class="c-menu" name="level" data-submit aria-label="#general in The Ring"><option value="off">Off<\/option><option value="mentions">Mentions<\/option><option value="all" selected>All<\/option><\/select>/)
-  // A dot for a channel it listens in; the New channels row (Off) is muted, with no dot.
+  const sp = { did: COMMUNITY, name: 'The Ring', default: 'off' as const, channels: [{ space: CHANNEL, name: 'general', level: 'all' as const }, { space: ELSEWHERE, name: 'random' }], threads: true, typing: true, seen: false, instructions: 'Be <brief>' }
+  // The overview: a row per Space with how many channels it takes part in, opening the Space's page; then joining.
+  const index = colibriSettingsPage({ agent: 'Void', base: '/agents/void.comind.network', spaces: [sp, { ...sp, did: 'did:plc:quiet', name: 'Quiet', channels: [{ space: ELSEWHERE, name: 'x' }] }], join: true, leave: false }).body
+  assert.match(index, /<a class="k-row" href="\/agents\/void\.comind\.network\/settings\/colibri\/did%3Aplc%3Acommunity0000000000000000"><span class="k-main"><span class="k-title">The Ring<\/span><\/span><span class="k-meta">1 channel<\/span>/)
+  assert.match(index, /Quiet<\/span><\/span><span class="k-meta">Off</)
+  assert.ok(!index.includes('#general') && !index.includes('Instructions'))
+  assert.match(index, /aria-checked="false"[^]*Leave Spaces|Leave Spaces[^]*aria-checked="false"/)
+  assert.match(colibriSettingsPage({ agent: 'Void', base: '/b', spaces: [], join: true, leave: true }).body, /Void isn’t in a Colibri Space/)
+  // A Space's page: its channels, New channels, the switches and Instructions.
+  const html = colibriSpacePage({ agent: 'Void', base: '/agents/void.comind.network', space: sp }).body
+  assert.match(html, /<h1>The Ring<\/h1>/)
+  assert.match(html, /<a href="\/agents\/void\.comind\.network\/settings\/colibri">Colibri<\/a>/)
+  assert.match(html, /<select class="c-menu" name="level" data-submit aria-label="#general"><option value="off">Off<\/option><option value="mentions">Mentions<\/option><option value="all" selected>All<\/option><\/select>/)
+  // A dot for a channel it listens in; Off rows (random, New channels) muted, with no dot.
   assert.match(html, /<div class="c-row"><span class="k-title"><span class="c-dot" aria-hidden="true"><\/span>#general/)
+  assert.match(html, /<div class="c-row off"><span class="k-title">#random/)
   assert.match(html, /<div class="c-row off"><span class="k-title">New channels/)
   assert.ok(!html.includes('Anytime'))
-  for (const label of ['New channels', 'Threads for work', 'Typing', 'Seen reaction', 'Instructions']) assert.ok(html.includes(label), label)
+  for (const label of ['Threads for work', 'Typing', 'Seen reaction', 'Instructions']) assert.ok(html.includes(label), label)
   assert.ok(html.includes('Be &#60;brief&#62;'))
-  assert.match(html, /aria-checked="false"[^]*Leave Spaces|Leave Spaces[^]*aria-checked="false"/)
 })
 
 test('wake caps: per author and channel, per author, per agent a day (the shared guest limits, Colibri\'s numbers)', () => {

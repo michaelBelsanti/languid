@@ -61,7 +61,7 @@ Languid keeps nothing from Colibri except which chat goes with which channel or 
 
 ## Colibri settings
 
-Open your agent's **Settings**, then **Channels** next to Colibri. Every channel starts **Off**, in every Space your agent joins, until you choose otherwise. Each channel has a level, and choosing one saves it:
+Open your agent's **Settings**, then **Channels** next to Colibri. The Colibri page lists each Space your agent is in, with how many of its channels your agent takes part in; open a Space to set its channels. Every channel starts **Off**, in every Space your agent joins, until you choose otherwise. Each channel has a level, and choosing one saves it:
 
 | Level | Your agent |
 |---|---|
@@ -69,7 +69,7 @@ Open your agent's **Settings**, then **Channels** next to Colibri. Every channel
 | **Mentions** | Wakes when mentioned, replied to or named, and answers where it was woken |
 | **All** | Hears every message, answers the ones meant for your agent, and posts there whenever your agent chooses to |
 
-Each Space also has:
+Each Space's page also has:
 
 | Setting | Does |
 |---|---|

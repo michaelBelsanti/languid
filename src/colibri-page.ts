@@ -3,7 +3,7 @@
 // it may join Spaces from invite links or leave them. The settings decide; nobody is asked (src/colibri.ts colibriCheck).
 // Each control is a form of its own: a press saves. No helper sentences (Cameron's copy rule): labels and tags only.
 
-import { KIT_CSS, notice, section } from './ui-kit.ts'
+import { CHEVRON, KIT_CSS, notice, section } from './ui-kit.ts'
 import { MAX_INSTRUCTIONS } from './colibri.ts'
 import type { ColibriLevel } from './records.ts'
 import { esc, page, type Page } from './web.ts'
@@ -74,28 +74,28 @@ function toggle(action: string, name: string, on: boolean, label: string, space?
   )
 }
 
+/** A Space's page address: /agents/<handle>/settings/colibri/<community DID>. */
+export const colibriSpacePath = (base: string, did: string) => `${base}/settings/colibri/${encodeURIComponent(did)}`
+
+/** How many of a Space's channels the agent takes part in, in a word or two: "Off", "1 channel", "3 channels". */
+export function spaceSummary(sp: ColibriPageView['spaces'][number]): string {
+  const on = sp.channels.filter((c) => (c.level ?? sp.default) !== 'off').length
+  return on ? `${on} channel${on === 1 ? '' : 's'}` : 'Off'
+}
+
+const row = (title: string, control: string, dim = false) => `<li><div class="c-row"><span class="k-title${dim ? ' dim' : ''}">${title}</span>${control}</div></li>`
+
+/** The Colibri overview: Access when a sign-in is needed, a row per Space to open, and joining and leaving. */
 export function colibriSettingsPage(v: ColibriPageView): Page {
   const action = `${v.base}/settings/colibri`
-  const row = (title: string, control: string, dim = false) => `<li><div class="c-row"><span class="k-title${dim ? ' dim' : ''}">${title}</span>${control}</div></li>`
-  // A channel row: a dot when the agent listens there, muted when Off.
-  const levelRow = (title: string, level: ColibriLevel, control: string) =>
-    `<li><div class="c-row${level === 'off' ? ' off' : ''}"><span class="k-title">${level === 'off' ? '' : '<span class="c-dot" aria-hidden="true"></span>'}${title}</span>${control}</div></li>`
-  const spaces = v.spaces.map((sp) =>
-    section(
-      sp.name,
-      `<ul class="k-list">` +
-        sp.channels.map((c) => levelRow(`#${esc(c.name)}`, c.level ?? sp.default, levels(action, { space: sp.did, channel: c.space }, c.level ?? sp.default, `#${c.name} in ${sp.name}`))).join('') +
-        levelRow('New channels', sp.default, levels(action, { space: sp.did }, sp.default, `New channels in ${sp.name}`)) +
-        row('Threads for work', toggle(action, 'threads', sp.threads, `Threads for work in ${sp.name}`, sp.did)) +
-        row('Typing', toggle(action, 'typing', sp.typing, `Typing in ${sp.name}`, sp.did)) +
-        row('Seen reaction', toggle(action, 'seen', sp.seen, `Seen reaction in ${sp.name}`, sp.did)) +
-        `<li><div class="c-ins"><form method="post" action="${esc(action)}">${hidden('space', sp.did)}` +
-        `<label for="ins-${esc(sp.did)}">Instructions</label>` +
-        `<textarea id="ins-${esc(sp.did)}" name="instructions" rows="3" maxlength="${MAX_INSTRUCTIONS}">${esc(sp.instructions)}</textarea>` +
-        `<div class="c-save"><button type="submit">Save</button></div></form></div></li>` +
-        `</ul>`,
-    ),
-  )
+  const spaces = v.spaces.length
+    ? section(
+        'Spaces',
+        `<ul class="k-list">${v.spaces
+          .map((sp) => `<li><a class="k-row" href="${esc(colibriSpacePath(v.base, sp.did))}"><span class="k-main"><span class="k-title">${esc(sp.name)}</span></span><span class="k-meta">${esc(spaceSummary(sp))}</span>${CHEVRON}</a></li>`)
+          .join('')}</ul>`,
+      )
+    : ''
   const empty = v.unreachable
     ? `<p class="k-empty">${esc(v.unreachable)}</p>`
     : !v.spaces.length
@@ -111,7 +111,7 @@ export function colibriSettingsPage(v: ColibriPageView): Page {
         )}</ul>`,
       )
     : ''
-  const spaceRules = section('Spaces', `<ul class="k-list">${row('Join from invite links', toggle(action, 'join', v.join, 'Join from invite links'))}${row('Leave Spaces', toggle(action, 'leave', v.leave, 'Leave Spaces'))}</ul>`)
+  const joining = section('Joining', `<ul class="k-list">${row('Join from invite links', toggle(action, 'join', v.join, 'Join from invite links'))}${row('Leave Spaces', toggle(action, 'leave', v.leave, 'Leave Spaces'))}</ul>`)
   return page(
     200,
     `Colibri · ${v.agent} · Languid`,
@@ -122,8 +122,48 @@ export function colibriSettingsPage(v: ColibriPageView): Page {
       notice(v.notice) +
       access +
       empty +
-      spaces.join('') +
-      spaceRules,
+      spaces +
+      joining,
+    { path: action, app: true },
+  )
+}
+
+/** One Space: its channels (Off, Mentions, All), New channels, the switches and Instructions. */
+export function colibriSpacePage(v: { agent: string; base: string; space: ColibriPageView['spaces'][number]; notice?: { text: string; error?: boolean } }): Page {
+  const action = `${v.base}/settings/colibri`
+  const sp = v.space
+  // A channel row: a dot when the agent listens there, muted when Off.
+  const levelRow = (title: string, level: ColibriLevel, control: string) =>
+    `<li><div class="c-row${level === 'off' ? ' off' : ''}"><span class="k-title">${level === 'off' ? '' : '<span class="c-dot" aria-hidden="true"></span>'}${title}</span>${control}</div></li>`
+  const channels = section(
+    'Channels',
+    `<ul class="k-list">` +
+      sp.channels.map((c) => levelRow(`#${esc(c.name)}`, c.level ?? sp.default, levels(action, { space: sp.did, channel: c.space }, c.level ?? sp.default, `#${c.name}`))).join('') +
+      levelRow('New channels', sp.default, levels(action, { space: sp.did }, sp.default, 'New channels')) +
+      `</ul>`,
+  )
+  const work = section(
+    'Work',
+    `<ul class="k-list">` +
+      row('Threads for work', toggle(action, 'threads', sp.threads, 'Threads for work', sp.did)) +
+      row('Typing', toggle(action, 'typing', sp.typing, 'Typing', sp.did)) +
+      row('Seen reaction', toggle(action, 'seen', sp.seen, 'Seen reaction', sp.did)) +
+      `<li><div class="c-ins"><form method="post" action="${esc(action)}">${hidden('space', sp.did)}` +
+      `<label for="ins">Instructions</label>` +
+      `<textarea id="ins" name="instructions" rows="3" maxlength="${MAX_INSTRUCTIONS}">${esc(sp.instructions)}</textarea>` +
+      `<div class="c-save"><button type="submit">Save</button></div></form></div></li>` +
+      `</ul>`,
+  )
+  return page(
+    200,
+    `${sp.name} · Colibri · ${v.agent} · Languid`,
+    KIT_CSS +
+      CSS +
+      `<p class="k-crumb"><a href="${esc(v.base)}/settings?tab=permissions">Settings</a> / <a href="${esc(action)}">Colibri</a></p>` +
+      `<div class="k-head"><div><h1>${esc(sp.name)}</h1></div></div>` +
+      notice(v.notice) +
+      channels +
+      work,
     { path: action, app: true },
   )
 }

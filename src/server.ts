@@ -198,7 +198,7 @@ import { appViewCall, changeColibriSettings, COLIBRI, colibriAppView, colibriHoo
 import { colibriWake, ColibriListener, isThreadRef, socketUrl, SYNC, type ColibriEntry } from './colibri-listen.ts'
 import { namesOf } from './colibri-route.ts'
 import { Inbound } from './inbound/index.ts'
-import { colibriSettingsPage, type ColibriPageView } from './colibri-page.ts'
+import { colibriSettingsPage, colibriSpacePage, colibriSpacePath, type ColibriPageView } from './colibri-page.ts'
 import type { PendingSignIn } from './inbox-page.ts'
 import { COLIBRI_APPVIEW_SCOPE, scopesOfExtra, stampClientScopes } from './scopes.ts'
 import { AgentTelemetry, clientReport, errorReport, feedbackRecord, languidVersion, replyRecord, scrub, setTelemetryRecipient, TELEMETRY_RECIPIENT, TelemetryError, type ErrorReport, type FeedbackItem, type Source } from './telemetry.ts'
@@ -8543,17 +8543,21 @@ export function createService(opts: ServeOptions) {
     }
   }
 
-  async function colibriSettingsRequest(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
+  async function colibriSettingsRequest(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string, spaceId?: string) {
     const who = signedInPage(req, res, ip, true)
     if (!who) return
     const known = reads.agent(name)
     if (!known || known.owner !== who.did) return writePage(req, res, notFoundPage(url.pathname))
     const h = await store(name, who.did)
-    const path = `${agentBase(name)}/settings/colibri`
+    const path = spaceId ? colibriSpacePath(agentBase(name), spaceId) : `${agentBase(name)}/settings/colibri`
+    if (spaceId !== undefined && !spaceId.startsWith('did:')) return writePage(req, res, notFoundPage(url.pathname))
     if (req.method === 'POST') {
       if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
       if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))
       const form = new URLSearchParams(await readText(req, 16 * 1024))
+      // Back to the Space's page for a change in a Space, else the overview.
+      const changed = form.get('space')
+      const back = changed?.startsWith('did:') ? colibriSpacePath(agentBase(name), changed) : `${agentBase(name)}/settings/colibri`
       const next = changeColibriSettings(h.colibriSettings(), {
         space: form.get('space') ?? undefined,
         channel: form.get('channel') ?? undefined,
@@ -8566,13 +8570,13 @@ export function createService(opts: ServeOptions) {
       const zone = ownerZoneCookie(req)
       if (next && zone) next.zone = zone
       if (!next) {
-        issueNotice(who.did, path, 'error', 'That change isn’t one this page makes.')
-        return seeOther(res, path)
+        issueNotice(who.did, back, 'error', 'That change isn’t one this page makes.')
+        return seeOther(res, back)
       }
       await withLock(h.entry.name, () => h.updateConfig({ colibri: next }))
       log(`${h.entry.name}: Colibri settings changed`)
       colibriListener.refresh(h.entry.name)
-      return seeOther(res, path)
+      return seeOther(res, back)
     }
     let settings = h.colibriSettings()
     // Times in Colibri turns are in the owner's zone: kept the first time they open this page.
@@ -8588,7 +8592,7 @@ export function createService(opts: ServeOptions) {
     try {
       const r = (await call(COLIBRI.listCommunities, { method: 'GET' })) as { communities?: { did: string; name?: string; handle?: string }[] }
       spaces = await Promise.all(
-        (r?.communities ?? []).map(async (c) => {
+        (r?.communities ?? []).filter((c) => !spaceId || c.did === spaceId).map(async (c) => {
           const ch = (await call(COLIBRI.listChannels, { method: 'GET', params: { community: c.did } }).catch(() => ({}))) as { channels?: { space: string; type: string; name?: string }[] }
           const mine = settings.spaces?.[c.did]
           return {
@@ -8615,6 +8619,11 @@ export function createService(opts: ServeOptions) {
     // An agent on its owner's account whose sign-in lacks some of Colibri's access (threads and reactions since 2026-12-05).
     const grant = h.entry.self ? await protocol?.granted?.(h.entry.agent.did).catch(() => undefined) : undefined
     const signIn = !!grant && !grantedExtras(grant.scope).some((e) => e.id === 'colibri')
+    if (spaceId) {
+      const space = spaces[0]
+      if (!space) return writePage(req, res, unreachable ? simplePage(502, 'Colibri didn’t answer', `<p>${esc(unreachable)}</p>`) : notFoundPage(url.pathname))
+      return writePage(req, res, colibriSpacePage({ agent: displayNameOf(h.entry), base: agentBase(name), space, ...(error ? { notice: { text: error, error: true } } : {}) }))
+    }
     return writePage(
       req,
       res,
@@ -12903,15 +12912,17 @@ export function createService(opts: ServeOptions) {
       })()
       return scopeSignInRoute(name, url, req, res, ip)
     }
-    const colibriOf = /^\/agents\/([^/]+)\/settings\/colibri$/.exec(url.pathname)?.[1]
+    const colibriOf = /^\/agents\/([^/]+)\/settings\/colibri(?:\/([^/]+))?$/.exec(url.pathname)
     if (colibriOf) {
       let name = ''
+      let space: string | undefined
       try {
-        name = decodeURIComponent(colibriOf)
+        name = decodeURIComponent(colibriOf[1])
+        space = colibriOf[2] ? decodeURIComponent(colibriOf[2]) : undefined
       } catch {
         // Not a name: the page answers 404.
       }
-      return colibriSettingsRequest(name, url, req, res, ip)
+      return colibriSettingsRequest(name, url, req, res, ip, space)
     }
     const settingsOf = /^\/agents\/([^/]+)\/settings$/.exec(url.pathname)?.[1]
     if (settingsOf) {
