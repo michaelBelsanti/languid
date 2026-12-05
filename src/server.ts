@@ -85,6 +85,7 @@ import { maybeProfileBoot } from './boot-profile.ts'
 import { StallProfiler } from './stall-profile.ts'
 import { BOOT_GRACE_MS, Health, RunMarker, uncleanExitMessage } from './health.ts'
 import { boundedId } from './safe-id.ts'
+import { smoke } from './smoke.ts'
 import { observeRest } from './discord/gateway.ts'
 import { CLIENT_HEADER, parseClient, parseRetried, RETRIED_HEADER } from './client-retry.ts'
 import { OpsMessages } from './messages.ts'
@@ -12425,7 +12426,8 @@ export function createService(opts: ServeOptions) {
       }
       return onSitesHost ? siteHost.serve(req, res, url.pathname) : siteHost.serve(req, res, url.pathname.slice('/_sites'.length) || '/', '/_sites')
     }
-    if (url.pathname === '/xrpc/_health') return send(200, { ok: true })
+    // The commit too, so a deploy's smoke check (scripts/smoke.ts) knows the new release took over.
+    if (url.pathname === '/xrpc/_health') return send(200, { ok: true, version: languidVersion() })
     const ip = limiter?.client(req) ?? ''
     // A page an owner who shares usage opened: counted by its route template (src/visits.ts).
     const route = logins ? routeTemplate(req.method ?? '', url.pathname, req.headers.accept ?? '') : undefined
@@ -13156,6 +13158,20 @@ export function createService(opts: ServeOptions) {
         const prior = runMarker?.start(languidVersion())
         if (prior) ops.event({ level: 'error', kind: 'crash', message: uncleanExitMessage(prior) })
         void ops.flush()
+        // The smoke check deploys run (src/smoke.ts), against itself once boot's busy minute is over:
+        // a page or long id that breaks after a deploy is an ops event even when nobody deployed by hand.
+        if (!opts.state) {
+          const t = setTimeout(() => {
+            const addr = server.address()
+            if (!addr || typeof addr === 'string') return
+            void smoke(`http://127.0.0.1:${addr.port}`)
+              .then((failures) => {
+                if (failures.length) ops.event({ level: 'error', kind: 'boot', message: `self-check failed: ${failures.join('; ')}` })
+              })
+              .catch((e: unknown) => log(`self-check not run: ${e instanceof Error ? e.message : String(e)}`))
+          }, BOOT_GRACE_MS)
+          t.unref?.()
+        }
         // Name what blocks the loop (src/stall-profile.ts), from after boot's own busy minute.
         if (!opts.state) {
           const t = setTimeout(() => {

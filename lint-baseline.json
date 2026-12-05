@@ -1,11 +1,13 @@
 {
   "rules": {
     "correctness/noUnusedVariables": 16,
+    "languid/silentCatch": 133,
     "suspicious/noEmptyBlockStatements": 257,
     "suspicious/noExplicitAny": 1435
   },
   "files": {
     "packages/pi-languid/index.ts": {
+      "languid/silentCatch": 2,
       "suspicious/noEmptyBlockStatements": 5,
       "suspicious/noExplicitAny": 19
     },
@@ -19,11 +21,21 @@
       "suspicious/noEmptyBlockStatements": 3,
       "suspicious/noExplicitAny": 1
     },
+    "scripts/modal-check.ts": {
+      "languid/silentCatch": 1
+    },
     "scripts/model-check.ts": {
       "suspicious/noEmptyBlockStatements": 1,
       "suspicious/noExplicitAny": 3
     },
+    "src/analytics-projects.ts": {
+      "languid/silentCatch": 2
+    },
+    "src/analytics/rollup.ts": {
+      "languid/silentCatch": 1
+    },
     "src/atproto/identity.ts": {
+      "languid/silentCatch": 1,
       "suspicious/noExplicitAny": 7
     },
     "src/atproto/service-proxy.ts": {
@@ -39,6 +51,7 @@
       "suspicious/noExplicitAny": 2
     },
     "src/auto-title.ts": {
+      "languid/silentCatch": 1,
       "suspicious/noExplicitAny": 7
     },
     "src/billing.ts": {
@@ -65,10 +78,18 @@
       "suspicious/noExplicitAny": 2
     },
     "src/client.ts": {
+      "languid/silentCatch": 1,
       "suspicious/noExplicitAny": 7
     },
     "src/codemode.ts": {
+      "languid/silentCatch": 1,
       "suspicious/noExplicitAny": 5
+    },
+    "src/colibri-listen.ts": {
+      "languid/silentCatch": 3
+    },
+    "src/colibri.ts": {
+      "languid/silentCatch": 3
     },
     "src/compaction.ts": {
       "suspicious/noExplicitAny": 13
@@ -76,6 +97,12 @@
     "src/computer-report.ts": {
       "suspicious/noEmptyBlockStatements": 2,
       "suspicious/noExplicitAny": 1
+    },
+    "src/connect.ts": {
+      "languid/silentCatch": 1
+    },
+    "src/custom-endpoints.ts": {
+      "languid/silentCatch": 3
     },
     "src/dbus.ts": {
       "suspicious/noExplicitAny": 8
@@ -85,6 +112,7 @@
       "suspicious/noExplicitAny": 9
     },
     "src/discord/bots.ts": {
+      "languid/silentCatch": 11,
       "suspicious/noEmptyBlockStatements": 3,
       "suspicious/noExplicitAny": 10
     },
@@ -93,6 +121,7 @@
       "suspicious/noExplicitAny": 8
     },
     "src/evals.ts": {
+      "languid/silentCatch": 1,
       "suspicious/noEmptyBlockStatements": 2,
       "suspicious/noExplicitAny": 46
     },
@@ -102,6 +131,12 @@
     "src/funnel.ts": {
       "suspicious/noEmptyBlockStatements": 1,
       "suspicious/noExplicitAny": 1
+    },
+    "src/groups-service.ts": {
+      "languid/silentCatch": 11
+    },
+    "src/groups.ts": {
+      "languid/silentCatch": 1
     },
     "src/harness.ts": {
       "suspicious/noEmptyBlockStatements": 4,
@@ -114,6 +149,7 @@
       "suspicious/noEmptyBlockStatements": 1
     },
     "src/home-suggest.ts": {
+      "languid/silentCatch": 1,
       "suspicious/noExplicitAny": 8
     },
     "src/hub.ts": {
@@ -123,9 +159,18 @@
       "suspicious/noEmptyBlockStatements": 1,
       "suspicious/noExplicitAny": 1
     },
+    "src/inbound/follow.ts": {
+      "languid/silentCatch": 2
+    },
+    "src/inbound/index.ts": {
+      "languid/silentCatch": 1
+    },
     "src/jobs.ts": {
       "suspicious/noEmptyBlockStatements": 5,
       "suspicious/noExplicitAny": 1
+    },
+    "src/letta-export.ts": {
+      "languid/silentCatch": 1
     },
     "src/machine-card.ts": {
       "suspicious/noEmptyBlockStatements": 1
@@ -138,14 +183,17 @@
       "suspicious/noExplicitAny": 12
     },
     "src/main.ts": {
+      "languid/silentCatch": 5,
       "suspicious/noEmptyBlockStatements": 6,
       "suspicious/noExplicitAny": 37
     },
     "src/manager.ts": {
+      "languid/silentCatch": 2,
       "suspicious/noEmptyBlockStatements": 1,
       "suspicious/noExplicitAny": 1
     },
     "src/mcp-client.ts": {
+      "languid/silentCatch": 2,
       "suspicious/noEmptyBlockStatements": 8,
       "suspicious/noExplicitAny": 20
     },
@@ -164,6 +212,7 @@
       "suspicious/noExplicitAny": 6
     },
     "src/mcp-oauth.ts": {
+      "languid/silentCatch": 2,
       "suspicious/noExplicitAny": 1
     },
     "src/mcp.ts": {
@@ -180,6 +229,7 @@
       "suspicious/noExplicitAny": 1
     },
     "src/model-keys.ts": {
+      "languid/silentCatch": 1,
       "suspicious/noEmptyBlockStatements": 2,
       "suspicious/noExplicitAny": 1
     },
@@ -187,6 +237,7 @@
       "suspicious/noExplicitAny": 6
     },
     "src/oauth.ts": {
+      "languid/silentCatch": 9,
       "suspicious/noEmptyBlockStatements": 6,
       "suspicious/noExplicitAny": 7
     },
@@ -200,6 +251,9 @@
     "src/owners.ts": {
       "suspicious/noEmptyBlockStatements": 1,
       "suspicious/noExplicitAny": 3
+    },
+    "src/password-reset.ts": {
+      "languid/silentCatch": 1
     },
     "src/pi-approval.ts": {
       "suspicious/noEmptyBlockStatements": 1
@@ -224,21 +278,32 @@
       "suspicious/noExplicitAny": 1
     },
     "src/routes/discord.ts": {
+      "languid/silentCatch": 1,
       "suspicious/noExplicitAny": 1
     },
+    "src/routes/groups.ts": {
+      "languid/silentCatch": 5
+    },
     "src/routes/inbox.ts": {
+      "languid/silentCatch": 1,
       "suspicious/noExplicitAny": 1
     },
     "src/routes/notifications.ts": {
       "suspicious/noExplicitAny": 1
     },
     "src/routes/notify.ts": {
+      "languid/silentCatch": 1,
       "suspicious/noExplicitAny": 2
     },
+    "src/routes/product-analytics.ts": {
+      "languid/silentCatch": 1
+    },
     "src/routes/telegram.ts": {
+      "languid/silentCatch": 1,
       "suspicious/noExplicitAny": 2
     },
     "src/runner.ts": {
+      "languid/silentCatch": 1,
       "suspicious/noEmptyBlockStatements": 2,
       "suspicious/noExplicitAny": 7
     },
@@ -249,6 +314,7 @@
       "suspicious/noExplicitAny": 7
     },
     "src/sandboxes.ts": {
+      "languid/silentCatch": 1,
       "suspicious/noEmptyBlockStatements": 4
     },
     "src/sealed-credentials.ts": {
@@ -259,6 +325,7 @@
       "suspicious/noExplicitAny": 1
     },
     "src/server.ts": {
+      "languid/silentCatch": 39,
       "suspicious/noEmptyBlockStatements": 31,
       "suspicious/noExplicitAny": 181
     },
@@ -274,6 +341,12 @@
     "src/skills.ts": {
       "suspicious/noEmptyBlockStatements": 1
     },
+    "src/spaces-move-serve.ts": {
+      "languid/silentCatch": 1
+    },
+    "src/stall-profile.ts": {
+      "languid/silentCatch": 1
+    },
     "src/state.ts": {
       "suspicious/noEmptyBlockStatements": 1,
       "suspicious/noExplicitAny": 2
@@ -282,6 +355,7 @@
       "suspicious/noExplicitAny": 16
     },
     "src/store.ts": {
+      "languid/silentCatch": 3,
       "suspicious/noEmptyBlockStatements": 3,
       "suspicious/noExplicitAny": 24
     },
@@ -292,10 +366,12 @@
       "suspicious/noExplicitAny": 2
     },
     "src/telegram/bots.ts": {
+      "languid/silentCatch": 2,
       "suspicious/noEmptyBlockStatements": 7,
       "suspicious/noExplicitAny": 18
     },
     "src/telemetry.ts": {
+      "languid/silentCatch": 1,
       "suspicious/noExplicitAny": 3
     },
     "src/tool-failures.ts": {
@@ -316,6 +392,7 @@
       "suspicious/noExplicitAny": 2
     },
     "src/wakeups.ts": {
+      "languid/silentCatch": 1,
       "suspicious/noEmptyBlockStatements": 1,
       "suspicious/noExplicitAny": 2
     },
@@ -324,7 +401,8 @@
       "suspicious/noExplicitAny": 10
     },
     "src/web.ts": {
-      "correctness/noUnusedVariables": 14
+      "correctness/noUnusedVariables": 14,
+      "languid/silentCatch": 2
     },
     "src/work-index.ts": {
       "suspicious/noExplicitAny": 1

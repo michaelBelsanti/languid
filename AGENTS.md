@@ -26,7 +26,7 @@ Clean it up once your work is merged and pushed (`just wt-remove ../languid-<tas
 
 `just check` typechecks, lints and runs the tests; `just test <files>` runs some. Both start this checkout's own dev stack (PDS + PLC) if it isn't running: every worktree gets its own ports and data, so parallel worktrees don't share a PDS. `just dev-status` lists every stack, and `just dev-down` stops yours (idle ones stop after 20 minutes). Remove a worktree with `just wt-remove <path>` so its stack goes too; `just dev-gc` cleans up after a bare `git worktree remove`.
 
-Lint is [Biome](https://biomejs.dev) with a ratchet (`just lint`): new code must not raise any rule's warning count over `lint-baseline.json` (unused imports and variables, explicit `any`, empty blocks). **Run `just lint` before merging to main**: a new warning blocks `just check` for everyone. On failure it lists each file whose count rose and the warnings on lines changed since the baseline. After removing warnings, run `just lint-baseline` and commit the lower baseline. The formatter is off; don't reformat files.
+Lint is [Biome](https://biomejs.dev) with a ratchet (`just lint`): new code must not raise any rule's warning count over `lint-baseline.json` (unused imports and variables, explicit `any`, empty blocks, and our own `languid/silentCatch`: a `.catch` that returns only `undefined` or `null` in shipped code). Ids or record keys made from outside input (message ids, URIs, a caller's ids) go through `boundedId` (`src/safe-id.ts`), never straight into a length- or charset-limited field. **Run `just lint` before merging to main**: a new warning blocks `just check` for everyone. On failure it lists each file whose count rose and the warnings on lines changed since the baseline. After removing warnings, run `just lint-baseline` and commit the lower baseline. The formatter is off; don't reformat files.
 
 ## Shared feedback
 
@@ -51,4 +51,5 @@ Production runs exactly what is on `origin/main`, and nothing else.
 
   Ignored files such as `node_modules` and `.dev` don't block removal. If `wt-remove` refuses over untracked or modified files, look at `git -C ../languid-deploy status` first; `just wt-remove ../languid-deploy --force` discards them.
 
+- **The smoke check** (`scripts/smoke.ts`) runs at the end of `just deploy-host`: health and version, the sign-in page and its CSS, docs, and 600-character ids must not 5xx. When it fails, the deploy is live but broken: look at `just logs` right away.
 - **Check what's live** with `fly releases -a <app> --image`. Each image is labelled `git-<commit>` with the commit it was built from.

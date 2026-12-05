@@ -5,7 +5,8 @@ Rule (Cameron, 2026-11-19): Languid bugs always go to the ops log. He wants tele
 ## Ops account and space
 
 - A dedicated ops account, `ops.languid.ai`, holds a private ops space (`ai.languid.space.ops/self`) that the installation owner reads. Code: `src/ops.ts`.
-- Records: `ai.languid.ops.event` (kinds include `computer`, `report`, `auto_approval`, `compaction`, `stall`, `client-retry`, `client`), `ai.languid.ops.funnel`, `ai.languid.ops.visit`, `ai.languid.ops.message`/`messageRead`.
+- Records: `ai.languid.ops.event` (kinds include `computer`, `report`, `auto_approval`, `compaction`, `stall`, `client-retry`, `run-failures`, `client`), `ai.languid.ops.funnel`, `ai.languid.ops.visit`, `ai.languid.ops.message`/`messageRead`.
+- Guardrails (2026-12-05): `run-failures` (error) when 50% or more of the runs that ended in 15 minutes failed, at least 5, any source, once an hour (`Health.run`, `src/health.ts`); a boot `self-check failed` event when the service's own smoke check (`src/smoke.ts`) fails a minute after start. Both ops only, never an owner's Inbox. `just deploy-host` runs the same smoke check against languid.ai and exits non-zero when it fails.
 - Admin pages (installation owner only): /admin, /admin/signups (who signed up in a window and what they did next: invite, steps, messages and routines counted, trouble; counts only), /admin/logs, /admin/analytics and /admin/analytics/funnel, /admin/control, /admin/feedback, /admin/messages, /admin/system (the languid-system block every agent carries), /admin/owners/<handle>.
 
 ## Ops agent

@@ -77,9 +77,10 @@ wt-remove path *flags:
 deploy: _clean check deploy-host restart-local-runner
     @echo "deployed $(git rev-parse --short HEAD)"
 
-# Deploy the languid service (Fly, tailnet only)
+# Deploy the languid service (Fly, tailnet only), then smoke-check it (scripts/smoke.ts): fails loudly if the live service is broken
 deploy-host: _clean _preflight
     deploy/fly/locked.sh fly deploy . -a {{host_app}} --config deploy/fly/host.toml --image-label {{label}} --depot=true
+    node scripts/smoke.ts https://languid.ai --version {{trim_start_match(label, "git-")}}
 
 # Build and push the self-host image from origin/main to ATCR (atproto's container registry), as the Languid account: <image>:git-<commit> and :latest. Needs ATCR_APP_PASSWORD in the secrets source (an app password of LANGUID_BRAND_HANDLE's account)
 publish-image: _clean

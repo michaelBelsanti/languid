@@ -50,7 +50,40 @@ function run(): Baseline & { warnings: Warning[] } {
     files[file][rule] = (files[file][rule] ?? 0) + 1
     warnings.push({ rule, file, line: d.location?.start?.line ?? 0, column: d.location?.start?.column ?? 0, message: d.message ?? '' })
   }
+  for (const w of silentCatches()) {
+    rules[w.rule] = (rules[w.rule] ?? 0) + 1
+    files[w.file] ??= {}
+    files[w.file][w.rule] = (files[w.file][w.rule] ?? 0) + 1
+    warnings.push(w)
+  }
   return { warnings, rules: sortKeys(rules), files: sortKeys(Object.fromEntries(Object.entries(files).map(([f, c]) => [f, sortKeys(c)]))) }
+}
+
+/**
+ * Our own rule, languid/silentCatch: a `.catch` whose arrow returns only undefined, null or void 0 in shipped code
+ * swallows a failure without a word, the way an empty block does (Biome's noEmptyBlockStatements
+ * already counts `.catch(() => {})`). Log it, report it to ops, or say why it's fine to drop.
+ * Tests are left out. Ratcheted like the Biome rules.
+ */
+function silentCatches(): Warning[] {
+  const rule = 'languid/silentCatch'
+  const pattern = /\.catch\(\s*(?:\(\s*_?\w*\s*\)|_?\w+)\s*=>\s*(?:undefined|null|void 0)\s*\)/g
+  const listed = spawnSync('git', ['ls-files', '-co', '--exclude-standard'], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).stdout.split('\n')
+  const shipped = (f: string) =>
+    /^(src|scripts|evals)\/.*\.ts$|^packages\/[^/]+\/(src\/.*|[^/]+)\.ts$/.test(f) && !/(^|\/)(node_modules|dist|build|vendor)\/|\.d\.ts$|\.generated\./.test(f)
+  const out: Warning[] = []
+  for (const file of listed.filter(shipped)) {
+    let text: string
+    try {
+      text = fs.readFileSync(path.join(root, file), 'utf8')
+    } catch {
+      continue // listed but deleted in the working tree
+    }
+    text.split('\n').forEach((line, i) => {
+      for (const m of line.matchAll(pattern)) out.push({ rule, file, line: i + 1, column: (m.index ?? 0) + 1, message: 'a failure swallowed without a word: log it or report it to ops' })
+    })
+  }
+  return out
 }
 
 /**
