@@ -31,6 +31,10 @@ export const THRESHOLDS = {
   discordFirstMs: 10_000,
   /** The V8 heap used this share of its limit at the end of a minute (exit 134 when it runs out). */
   heapPct: 80,
+  /** This share of the runs that ended in runWindowMin failed, and at least runFailMin of them. */
+  runFailPct: 50,
+  runFailMin: 5,
+  runWindowMin: 15,
 }
 
 export const SIGNAL_GAP_MS = 5 * 60_000
@@ -83,8 +87,8 @@ export interface HealthMinute {
 }
 
 export interface HealthEvent {
-  level: 'warn' | 'info'
-  kind: 'stall' | 'client-retry'
+  level: 'error' | 'warn' | 'info'
+  kind: 'stall' | 'client-retry' | 'run-failures'
   message: string
   subject?: string
   method?: string
@@ -189,6 +193,9 @@ export class Health {
   private clients = new Map<string, ClientAgg>()
   private clientGate: Gate
   private clientHour: number[] = []
+  /** Runs that ended in the last runWindowMin: when, from where, and whether they failed. */
+  private ended: { at: number; source: string; failed: boolean }[] = []
+  private runGate: Gate
 
   constructor(opts: HealthOptions) {
     this.opts = opts
@@ -201,6 +208,7 @@ export class Health {
       this.lastAlertAt = opts.lastAlert?.read()
     } catch {}
     this.clientGate = new Gate(CLIENT_GAP_MS, this.clock)
+    this.runGate = new Gate(ALERT_GAP_MS, this.clock)
   }
 
   /** Sample every minute (the service calls this; tests call tick by hand). */
@@ -260,6 +268,28 @@ export class Health {
       this.cur.discordApiFailures++
       this.stall('discord-api', `Discord API: ${what}`)
     }
+  }
+
+  /**
+   * A run ended. When at least runFailPct of the runs that ended in the last runWindowMin failed (and
+   * at least runFailMin of them), one ops event of kind "run-failures", at most once an hour: a whole
+   * source failing (every Colibri wake, a model provider down) shows up even when nothing else logs
+   * it. Sources and counts only, never what the runs said. Ops only, never the owner's Inbox.
+   */
+  run(source: string, failed: boolean) {
+    const now = this.clock()
+    const since = now - this.t.runWindowMin * 60_000
+    this.ended = this.ended.filter((r) => r.at >= since)
+    this.ended.push({ at: now, source: source || 'other', failed })
+    if (this.ended.length > 10_000) this.ended.shift()
+    if (!failed) return
+    const fails = this.ended.filter((r) => r.failed)
+    if (fails.length < this.t.runFailMin || (100 * fails.length) / this.ended.length < this.t.runFailPct) return
+    if (!this.runGate.allow('runs')) return
+    const by = new Map<string, number>()
+    for (const r of fails) by.set(r.source, (by.get(r.source) ?? 0) + 1)
+    const where = [...by].sort((a, b) => b[1] - a[1]).map(([s, n]) => `${s} ${n}`).join(', ')
+    this.emit({ level: 'error', kind: 'run-failures', message: `${fails.length} of ${this.ended.length} runs failed in the last ${this.t.runWindowMin} minutes (${where})` })
   }
 
   /** A client got through after `attempts` tries over `waitMs` (src/client-retry.ts). */

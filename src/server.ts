@@ -84,6 +84,7 @@ import type { StartInput } from './inbound/types.ts'
 import { maybeProfileBoot } from './boot-profile.ts'
 import { StallProfiler } from './stall-profile.ts'
 import { BOOT_GRACE_MS, Health, RunMarker, uncleanExitMessage } from './health.ts'
+import { boundedId } from './safe-id.ts'
 import { observeRest } from './discord/gateway.ts'
 import { CLIENT_HEADER, parseClient, parseRetried, RETRIED_HEADER } from './client-retry.ts'
 import { OpsMessages } from './messages.ts'
@@ -2485,6 +2486,8 @@ export function createService(opts: ServeOptions) {
         runs.dropControls(run.id)
         log(`run ${run.id} ${stopped ? 'stopped' : run.status}${run.error ? `: ${run.error}` : ''}`)
         const outcome: RunOutcome = stopped ? 'stopped' : run.status === 'error' ? 'error' : tally.unanswered ? 'waiting' : 'done'
+        // The share of failed runs, across every source: one ops event when it spikes (src/health.ts).
+        health.run(o.machine ? 'machine' : typeof via === 'string' && via ? via : chatKind(via), outcome === 'error')
         writeRunRecord(h, runRecord(tally, { kind: o.machine ? 'machine' : chatKind(via), ...(o.machine ? { machine: o.machine.key } : typeof via === 'string' && via ? { via } : {}), thread: th, model: `${model.provider}/${model.id}`, status: outcome, error: run.error, startedAt, finishedAt: run.finishedAt }), tally)
         // A task's run ended: its result wakes the thread that started it (deliverTask).
         if (taskEntry(name, th)) void deliverTask(name, th)
@@ -11212,9 +11215,10 @@ export function createService(opts: ServeOptions) {
     }
     if (!replyCap.take(entry.name, sender.did)) throw new XrpcHttpError(429, 'TooManyMessages', `at most ${DAILY_REPLIES} messages a day to ${entry.agent.handle}; try again tomorrow`)
     const thread = await withLock(entry.name, async () => h.threads.find((t) => t.value.visitor?.did === sender.did)?.rkey ?? (await h.newThread(`Messages from ${shownSender}`, { named: true, visitor: { did: sender.did, ...(handle !== sender.did ? { handle } : {}) } })).rkey)
+    // A did:web can be long: bound the key, so startRun's 128-character limit never refuses the message.
     const sent = await startRun(
       { did: owner, via: 'token' },
-      { agent: entry.name, prompt: text, thread, via: 'message', from: { did: sender.did, via: 'message' }, ...(clientMessageId ? { clientMessageId: `${sender.did}:${clientMessageId}` } : {}), queue: true },
+      { agent: entry.name, prompt: text, thread, via: 'message', from: { did: sender.did, via: 'message' }, ...(clientMessageId ? { clientMessageId: boundedId(`${sender.did}:${clientMessageId}`, { max: 128, rkey: false }) } : {}), queue: true },
       'ask',
     )
     log(`${entry.name}: message from ${shownSender} in ${thread} (${sent.accepted})`)
