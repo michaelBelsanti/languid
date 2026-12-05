@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { backoffMs, colibriMessage, colibriWake, ColibriListener, heardOf, parseFrame, placeOf, socketUrl, SYNC, wakes, type ColibriEntry, type ColibriNotification, type ListenHost, type SocketLike, type WakeAgent, type WakeSignals } from '../src/colibri-listen.ts'
 import { Inbound } from '../src/inbound/index.ts'
+import type { ColibriSettings } from '../src/records.ts'
 import { colibriWindows, GuestLimits } from '../src/inbound/guard.ts'
 import { COLIBRI, colibriCheck, colibriLevel, runColibri, type AppViewCall } from '../src/colibri.ts'
 
@@ -42,7 +43,7 @@ function wakeAgent(o: Partial<WakeAgent> & { messages?: unknown[] } = {}): WakeA
     did: ME,
     names: ['scout', 'scout.test'],
     owner: { did: 'did:plc:owner', handle: 'owner.test' },
-    settings: {},
+    settings: { spaces: { [COMMUNITY]: { default: 'mentions' } } },
     agents: new Map(),
     routes: r,
     threads: { owns: (t) => owned.has(t), own: (t, c) => void owned.set(t, c), channelOf: (t) => owned.get(t) },
@@ -110,7 +111,9 @@ test('a wake routes by thread, then channel; its text is the <colibri> block, th
 
 test('settings: levels by channel, then Space default, then mentions', () => {
   const THREAD = `at:space/${COMMUNITY}/social.colibri.beta.thread/3thread`
-  assert.equal(colibriLevel({}, CHANNEL), 'mentions')
+  // Nothing set: Off. No agent is on anywhere by default.
+  assert.equal(colibriLevel({}, CHANNEL), 'off')
+  assert.equal(colibriLevel({ spaces: { [COMMUNITY]: { default: 'mentions' } } }, CHANNEL), 'mentions')
   assert.equal(colibriLevel({ spaces: { [COMMUNITY]: { default: 'off' } } }, CHANNEL), 'off')
   // `anytime` (before 2026-12-05) reads as All.
   assert.equal(colibriLevel({ spaces: { [COMMUNITY]: { default: 'off', channels: { [CHANNEL]: 'anytime' } } } }, CHANNEL), 'all')
@@ -351,13 +354,16 @@ test('the settings page: one change at a time, and a page with a row per channel
   const p = colibriSettingsPage({
     agent: 'Void',
     base: '/agents/void.comind.network',
-    spaces: [{ did: COMMUNITY, name: 'The Ring', default: 'mentions', channels: [{ space: CHANNEL, name: 'general', level: 'all' }], threads: true, typing: true, seen: false, instructions: 'Be <brief>' }],
+    spaces: [{ did: COMMUNITY, name: 'The Ring', default: 'off', channels: [{ space: CHANNEL, name: 'general', level: 'all' }], threads: true, typing: true, seen: false, instructions: 'Be <brief>' }],
     join: true,
     leave: false,
   })
   const html = String((p as unknown as { body: string }).body ?? p)
   assert.match(html, /#general/)
-  assert.match(html, /value="all" aria-pressed="true">All</)
+  assert.match(html, /<select class="c-menu" name="level" data-submit aria-label="#general in The Ring"><option value="off">Off<\/option><option value="mentions">Mentions<\/option><option value="all" selected>All<\/option><\/select>/)
+  // A dot for a channel it listens in; the New channels row (Off) is muted, with no dot.
+  assert.match(html, /<div class="c-row"><span class="k-title"><span class="c-dot" aria-hidden="true"><\/span>#general/)
+  assert.match(html, /<div class="c-row off"><span class="k-title">New channels/)
   assert.ok(!html.includes('Anytime'))
   for (const label of ['New channels', 'Threads for work', 'Typing', 'Seen reaction', 'Instructions']) assert.ok(html.includes(label), label)
   assert.ok(html.includes('Be &#60;brief&#62;'))
@@ -437,7 +443,7 @@ test('a socket that never opens is dropped and tried again', async (t) => {
 test('bot loop guard: 4 bot-triggered wakes per place until a person writes there; a channel set to Off wakes nothing; one message heard twice wakes once', async () => {
   const starts: string[] = []
   const inbound = new Inbound<ColibriEntry>({ send: async (_e, input) => (starts.push(input.clientMessageId), { run: '', thread: 'th', accepted: 'started', since: 0 }), run: () => undefined, answer: async () => false, log: () => undefined })
-  const why = async (n: ColibriNotification, settings = {}) => {
+  const why = async (n: ColibriNotification, settings: ColibriSettings = { spaces: { [COMMUNITY]: { default: 'mentions' } } }) => {
     const got = await colibriWake(inbound, wakeAgent({ agent: 'void', settings }), heardOf(n, ME), signals())
     return got.taken ? undefined : got.why
   }

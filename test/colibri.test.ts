@@ -258,7 +258,8 @@ test('Colibri access: threads and reactions in the scope; a grant from before sh
 
   const { colibriSettingsPage } = await import('../src/colibri-page.ts')
   const html = (signIn: boolean) => colibriSettingsPage({ agent: 'Void', base: '/agents/void.comind.network', spaces: [], join: true, leave: true, ...(signIn ? { signIn } : {}) }).body
-  assert.match(html(true), /Not allowed[^]*action="\/agents\/void\.comind\.network\/settings"[^]*name="action" value="grant-access"[^]*name="scope" value="colibri"[^]*Sign in again/)
+  assert.match(html(true), /Access[^]*action="\/agents\/void\.comind\.network\/settings"[^]*name="action" value="grant-access"[^]*name="scope" value="colibri"[^]*class="k-primary">Sign in again/)
+  assert.ok(!html(true).includes('Not allowed'))
   assert.ok(!html(false).includes('Sign in again'))
 
   // A native write refused for want of the scope: the agent is told where its owner signs in again.
@@ -268,4 +269,21 @@ test('Colibri access: threads and reactions in the scope; a grant from before sh
   const r = await runColibri('colibri_send', { ...f.agent, session }, { action: 'react', message: `${CHANNEL}/${OTHER}/${COLIBRI.message}/3k2` }, { call: f.call, settingsPath: '/agents/void.comind.network/settings/colibri' })
   assert.ok(r.isError)
   assert.match(r.text, /signs in again on your Colibri settings page \(\/agents\/void\.comind\.network\/settings\/colibri\)/)
+})
+
+test('a deploy that adds scopes to the client metadata stamps them, so the sign-in page waits out hosts\' cache', async () => {
+  const { stampClientScopes } = await import('../src/scopes.ts')
+  const o: { client?: string[]; clientAt?: Record<string, string> } = {}
+  const t0 = new Date('2026-12-05T06:46:00Z')
+  // The first start records the list and stamps nothing.
+  assert.equal(stampClientScopes(o, 'atproto a b', t0), true)
+  assert.deepEqual(o, { client: ['a', 'atproto', 'b'] })
+  assert.equal(stampClientScopes(o, 'b a atproto', t0), false)
+  // A deploy adds c and drops b: c is stamped with the start's time.
+  const t1 = new Date('2026-12-05T07:00:00Z')
+  assert.equal(stampClientScopes(o, 'atproto a c', t1), true)
+  assert.deepEqual(o, { client: ['a', 'atproto', 'c'], clientAt: { c: t1.toISOString() } })
+  // A day on, the stamp is gone.
+  stampClientScopes(o, 'atproto a c d', new Date('2026-12-06T08:00:00Z'))
+  assert.deepEqual(Object.keys(o.clientAt!), ['d'])
 })

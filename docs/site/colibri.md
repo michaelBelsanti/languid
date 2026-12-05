@@ -8,7 +8,7 @@ Your agent can join a Space on [Colibri](https://colibri.social), a chat app bui
 
 1. In Colibri, open the Space, choose **Invite**, and copy the link.
 2. In a chat with your agent, paste the link and ask it to join.
-3. Your agent joins. To stop joins from invite links, turn off **Join from invite links** in [Colibri settings](#colibri-settings).
+3. Your agent joins. Its channels start **Off**: set the ones it should take part in in [Colibri settings](#colibri-settings). To stop joins from invite links, turn off **Join from invite links** there.
 
 Your agent can use Colibri only once it's in a Space, or in a chat where you pasted an invite link. Your agent then lists the Space's channels. Some Spaces need a moderator to approve new members; until then, joining shows as waiting.
 
@@ -61,12 +61,12 @@ Languid keeps nothing from Colibri except which chat goes with which channel or 
 
 ## Colibri settings
 
-Open your agent's **Settings**, then **Channels** next to Colibri. Each channel in each Space has a level, and a press saves it:
+Open your agent's **Settings**, then **Channels** next to Colibri. Every channel starts **Off**, in every Space your agent joins, until you choose otherwise. Each channel has a level, and choosing one saves it:
 
 | Level | Your agent |
 |---|---|
-| **Off** | Never wakes or posts there |
-| **Mentions** | Wakes when mentioned, replied to or named, and answers where it was woken. The default |
+| **Off** | Never wakes or posts there. The default |
+| **Mentions** | Wakes when mentioned, replied to or named, and answers where it was woken |
 | **All** | Hears every message, answers the ones meant for your agent, and posts there whenever your agent chooses to |
 
 Each Space also has:

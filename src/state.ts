@@ -201,7 +201,8 @@ export interface State {
    * `allowed`: account DID → the scopes its next sign-in asks for. `resume`: account DID → what to do once a sign-in grants
    * them: tell a thread, or try a Colibri join again (`space`: the request's record key).
    */
-  oauthScopes?: { declared?: Record<string, string>; allowed?: Record<string, string[]>; resume?: Record<string, { agent: string; scopes: string[]; thread?: string; space?: string; what: string }[]> }
+  /** `client`: the scopes the client metadata listed at the last start; `clientAt`: when a deploy added each new one (src/scopes.ts stampClientScopes). */
+  oauthScopes?: { client?: string[]; clientAt?: Record<string, string>; declared?: Record<string, string>; allowed?: Record<string, string[]>; resume?: Record<string, { agent: string; scopes: string[]; thread?: string; space?: string; what: string }[]> }
   runners: Record<string, RunnerEntry>
   /** Computer join codes (`languid computer invite`), by sha256 of the code: single-use, or reusable (src/enroll.ts). */
   invites?: Record<string, InviteEntry>

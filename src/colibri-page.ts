@@ -3,7 +3,7 @@
 // it may join Spaces from invite links or leave them. The settings decide; nobody is asked (src/colibri.ts colibriCheck).
 // Each control is a form of its own: a press saves. No helper sentences (Cameron's copy rule): labels and tags only.
 
-import { KIT_CSS, notice, section, tag } from './ui-kit.ts'
+import { KIT_CSS, notice, section } from './ui-kit.ts'
 import { MAX_INSTRUCTIONS } from './colibri.ts'
 import type { ColibriLevel } from './records.ts'
 import { esc, page, type Page } from './web.ts'
@@ -41,26 +41,29 @@ const CSS =
   '.c-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--s-2) var(--s-3);min-height:3.5rem;padding:var(--s-2)}' +
   '.c-row .k-title{flex:1 1 10rem;min-width:0;font-size:var(--t-md);overflow-wrap:anywhere}.c-row .k-title.dim{color:var(--muted)}' +
   '.c-row form{margin:0;flex:none}' +
-  '.c-seg{display:inline-flex;border:var(--hairline) solid var(--muted);border-radius:var(--r-pill);height:var(--control);box-sizing:border-box;overflow:hidden}' +
-  '.app-body>main .c-seg button{display:inline-flex;align-items:center;justify-content:center;height:100%;margin:0;padding:0 var(--s-3);border:0;border-radius:0;background:transparent;color:var(--muted);font-size:var(--t-sm);cursor:pointer}' +
-  '.app-body>main .c-seg button+button{border-left:var(--hairline) solid var(--muted)}' +
-  '.app-body>main .c-seg button:hover{background:var(--tint);color:var(--fg)}' +
-  '.app-body>main .c-seg button[aria-pressed=true]{background:var(--fg);color:var(--bg)}' +
-  '.c-seg button:focus-visible{outline:var(--stroke) solid var(--fg);outline-offset:-4px}' +
+  // One quiet menu per row: text until hovered, a small chevron; a dot and ink when it listens, muted when Off.
+  '.app-body>main select.c-menu{appearance:none;-webkit-appearance:none;width:auto;min-width:0;max-width:none;flex:none;field-sizing:content;height:var(--control-sm);margin:0;padding:0 1.6rem 0 var(--s-2);border:var(--hairline) solid transparent;border-radius:var(--r-sm,.5rem);background:transparent;color:var(--fg);font:inherit;font-size:var(--t-sm);cursor:pointer;' +
+  'background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);background-position:calc(100% - .8rem) 55%,calc(100% - .5rem) 55%;background-size:.3rem .3rem;background-repeat:no-repeat}' +
+  '.app-body>main select.c-menu:hover{border-color:var(--line)}.app-body>main select.c-menu:focus-visible{outline:var(--stroke) solid var(--fg);outline-offset:1px}' +
+  '.c-row.off .k-title,.app-body>main .c-row.off select.c-menu{color:var(--muted)}' +
+  '.c-dot{display:inline-block;width:.45rem;height:.45rem;margin-right:var(--s-2);border-radius:50%;background:currentColor;vertical-align:.1em}' +
+  '.c-lv noscript button{margin-left:var(--s-2)}' +
   '.c-acc{display:inline-flex;align-items:center;gap:var(--s-3)}.c-acc form{margin:0}' +
+  // Signing in: the busy button reads as muted text.
+  '.app-body>main .c-acc button[aria-busy=true]{background:none;border-color:transparent;color:var(--muted);padding:0}' +
   '.c-ins{padding:var(--s-2)}.c-ins label{display:block;font-size:var(--t-md);margin-bottom:var(--s-2)}.c-ins form{margin:0}.c-ins textarea{display:block;width:100%;box-sizing:border-box;min-height:5.5rem;font:inherit;font-size:var(--t-sm)}.c-ins .c-save{display:flex;justify-content:flex-end;margin-top:var(--s-2)}' +
-  '@media(max-width:47.99rem){.c-row,.c-ins{padding-left:var(--s-1);padding-right:var(--s-1)}.c-row form.c-lv{flex:1 1 100%}.c-seg{width:100%}.app-body>main .c-seg button{flex:1}}' +
+  '@media(max-width:47.99rem){.c-row,.c-ins{padding-left:var(--s-1);padding-right:var(--s-1)}}' +
   '</style>'
 
 const hidden = (name: string, value: string) => `<input type="hidden" name="${esc(name)}" value="${esc(value)}">`
 
-/** Off / Mentions / All as three submit buttons: the one pressed saves. */
+/** Off / Mentions / All as one menu: a change saves (data-submit), or Save without scripts. */
 function levels(action: string, fields: Record<string, string>, current: ColibriLevel, label: string): string {
   return (
     `<form class="c-lv" method="post" action="${esc(action)}">${Object.entries(fields).map(([k, v]) => hidden(k, v)).join('')}` +
-    `<span class="c-seg" role="group" aria-label="${esc(label)}">` +
-    (['off', 'mentions', 'all'] as const).map((l) => `<button name="level" value="${l}" aria-pressed="${l === current}">${LEVEL_WORD[l]}</button>`).join('') +
-    `</span></form>`
+    `<select class="c-menu" name="level" data-submit aria-label="${esc(label)}">` +
+    (['off', 'mentions', 'all'] as const).map((l) => `<option value="${l}"${l === current ? ' selected' : ''}>${LEVEL_WORD[l]}</option>`).join('') +
+    `</select><noscript><button type="submit">Save</button></noscript></form>`
   )
 }
 
@@ -74,12 +77,15 @@ function toggle(action: string, name: string, on: boolean, label: string, space?
 export function colibriSettingsPage(v: ColibriPageView): Page {
   const action = `${v.base}/settings/colibri`
   const row = (title: string, control: string, dim = false) => `<li><div class="c-row"><span class="k-title${dim ? ' dim' : ''}">${title}</span>${control}</div></li>`
+  // A channel row: a dot when the agent listens there, muted when Off.
+  const levelRow = (title: string, level: ColibriLevel, control: string) =>
+    `<li><div class="c-row${level === 'off' ? ' off' : ''}"><span class="k-title">${level === 'off' ? '' : '<span class="c-dot" aria-hidden="true"></span>'}${title}</span>${control}</div></li>`
   const spaces = v.spaces.map((sp) =>
     section(
       sp.name,
       `<ul class="k-list">` +
-        sp.channels.map((c) => row(`#${esc(c.name)}`, levels(action, { space: sp.did, channel: c.space }, c.level ?? sp.default, `#${c.name} in ${sp.name}`))).join('') +
-        row('New channels', levels(action, { space: sp.did }, sp.default, `New channels in ${sp.name}`), true) +
+        sp.channels.map((c) => levelRow(`#${esc(c.name)}`, c.level ?? sp.default, levels(action, { space: sp.did, channel: c.space }, c.level ?? sp.default, `#${c.name} in ${sp.name}`))).join('') +
+        levelRow('New channels', sp.default, levels(action, { space: sp.did }, sp.default, `New channels in ${sp.name}`)) +
         row('Threads for work', toggle(action, 'threads', sp.threads, `Threads for work in ${sp.name}`, sp.did)) +
         row('Typing', toggle(action, 'typing', sp.typing, `Typing in ${sp.name}`, sp.did)) +
         row('Seen reaction', toggle(action, 'seen', sp.seen, `Seen reaction in ${sp.name}`, sp.did)) +
@@ -101,7 +107,7 @@ export function colibriSettingsPage(v: ColibriPageView): Page {
         'Access',
         `<ul class="k-list">${row(
           'Colibri',
-          `<span class="c-acc">${tag('Not allowed', 'bad')}<form method="post" action="${esc(v.base)}/settings">${hidden('action', 'grant-access')}${hidden('scope', 'colibri')}<button type="submit">Sign in again</button></form></span>`,
+          `<span class="c-acc"><form method="post" action="${esc(v.base)}/settings">${hidden('action', 'grant-access')}${hidden('scope', 'colibri')}<button type="submit" class="k-primary">Sign in again</button></form></span>`,
         )}</ul>`,
       )
     : ''

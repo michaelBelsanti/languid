@@ -73,3 +73,23 @@ export const grantedExtras = (scope: string) => {
   const held = scope.split(' ')
   return EXTRA_SCOPES.filter((e) => held.some((s) => s === e.scope || (s.startsWith('rpc:*?') && extraScope(s)?.id === e.id)) && (e.also ?? []).every((x) => held.includes(x)))
 }
+
+/**
+ * At start: scopes the client metadata lists now that it didn't at the last start get the time they were added (`clientAt`), so the
+ * sign-in page waits out hosts' cached copy of the metadata for them too, as for scopes declared while running
+ * (2026-12-05: Void's sign-in right after v597 added Colibri's thread scope sat at its host). The first start that
+ * records a list stamps nothing. True when something changed.
+ */
+export function stampClientScopes(o: { client?: string[]; clientAt?: Record<string, string> }, clientScope: string, now = new Date()): boolean {
+  const list = [...new Set(clientScope.split(' ').filter(Boolean))].sort()
+  const before = o.client
+  if (before && before.length === list.length && before.every((x, i) => x === list[i])) return false
+  if (before) {
+    const at = (o.clientAt ??= {})
+    for (const x of list) if (!before.includes(x)) at[x] = now.toISOString()
+    // Only what a deploy may still be waiting on.
+    for (const x of Object.keys(at)) if (!list.includes(x) || now.getTime() - Date.parse(at[x]) > 24 * 3600_000) delete at[x]
+  }
+  o.client = list
+  return true
+}

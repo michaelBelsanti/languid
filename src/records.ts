@@ -497,8 +497,8 @@ const VIA_TOKEN = /^[a-z0-9][a-z0-9._-]{0,63}$/
 export const isVia = (v: unknown): v is Via => typeof v === 'string' && VIA_TOKEN.test(v)
 
 /**
- * How an agent takes part in a Colibri channel: `off` (never wakes, never posts), `mentions` (wakes when mentioned or
- * replied to, posts where it was woken: the default) or `all` (hears every message there and answers those the routing
+ * How an agent takes part in a Colibri channel: `off` (never wakes, never posts: the default), `mentions` (wakes when mentioned or
+ * replied to, posts where it was woken) or `all` (hears every message there and answers those the routing
  * gives it: src/colibri-route.ts). `anytime` is the old name for `all`, still read. Not a question to anyone.
  */
 export type ColibriLevel = 'off' | 'mentions' | 'all'

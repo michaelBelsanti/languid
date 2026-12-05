@@ -1317,6 +1317,8 @@ export const NAV_JS = String.raw`(() => {
   else { syncInbox(); syncAria(); showCurrent() }
   document.addEventListener('change', (e) => { if (e.target === navOpen()) syncAria() })
   // A plain form post: mark it busy and ignore a second tap until the next page loads. Script-driven forms (the chat) cancel the submit and are left alone.
+  // A menu that saves as it changes (Colibri's channel levels).
+  document.addEventListener('change', (e) => { const s = e.target.closest?.('select[data-submit]'); if (s?.form) s.form.requestSubmit() })
   document.addEventListener('submit', (e) => {
     const form = e.target
     if (e.defaultPrevented || form.target === '_blank') return

@@ -224,7 +224,7 @@ export function spaceSwitch(settings: ColibriSettings, ref: string | undefined, 
   return which === 'seen' ? v === true : v !== false
 }
 
-/** A channel's (or Colibri thread's) level in the agent's settings: the first ref with its own, else its Space's default, else `mentions`. */
+/** A channel's (or Colibri thread's) level in the agent's settings: the first ref with its own, else its Space's default, else `off`. */
 export function colibriLevel(settings: ColibriSettings, ...refs: (string | undefined)[]): ColibriLevel {
   for (const ref of refs) {
     const p = ref ? parseSpaceUri(ref) : undefined
@@ -232,7 +232,8 @@ export function colibriLevel(settings: ColibriSettings, ...refs: (string | undef
     if (set) return set
   }
   const first = refs.find(Boolean)
-  return readLevel(spaceSettings(settings, first).default) ?? 'mentions'
+  // Off unless the owner chose otherwise: no agent is on in any Space by default (Cameron, 2026-12-05).
+  return readLevel(spaceSettings(settings, first).default) ?? 'off'
 }
 
 /** What colibri_send asks of the agent's settings before it acts. Undefined: allowed; else why not, for the agent. */

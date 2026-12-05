@@ -198,7 +198,7 @@ import { namesOf } from './colibri-route.ts'
 import { Inbound } from './inbound/index.ts'
 import { colibriSettingsPage, type ColibriPageView } from './colibri-page.ts'
 import type { PendingSignIn } from './inbox-page.ts'
-import { COLIBRI_APPVIEW_SCOPE, scopesOfExtra } from './scopes.ts'
+import { COLIBRI_APPVIEW_SCOPE, scopesOfExtra, stampClientScopes } from './scopes.ts'
 import { AgentTelemetry, clientReport, errorReport, feedbackRecord, languidVersion, replyRecord, scrub, setTelemetryRecipient, TELEMETRY_RECIPIENT, TelemetryError, type ErrorReport, type FeedbackItem, type Source } from './telemetry.ts'
 import { isAdmin } from './admins.ts'
 import type { AgentActivity } from './signups.ts'
@@ -1693,6 +1693,17 @@ export function createService(opts: ServeOptions) {
    */
   /** One change to state.oauthScopes, on disk. */
   const changeOauthScopes = (change: (o: NonNullable<State['oauthScopes']>) => void) => updateState(readState(), (st) => change((st.oauthScopes ??= {})))
+  // A deploy that changes what the client metadata lists: its new scopes wait out hosts' cache like runtime ones.
+  {
+    const o = reads.view().oauthScopes ?? {}
+    const copy = { ...(o.client ? { client: [...o.client] } : {}), ...(o.clientAt ? { clientAt: { ...o.clientAt } } : {}) }
+    try {
+      if (stampClientScopes(copy, CLIENT_SCOPE)) changeOauthScopes((x) => void stampClientScopes(x, CLIENT_SCOPE))
+    } catch (e) {
+      // A state this process can't write (tests, a read-only start): sign-ins just don't wait for these.
+      log(`client scopes not recorded: ${e instanceof Error ? e.message : e}`)
+    }
+  }
 
   function keepScopes(did: string, scopes: string[]): number {
     const at = new Date().toISOString()
@@ -8474,7 +8485,8 @@ export function createService(opts: ServeOptions) {
       void resumeGranted(did, granted).catch(() => undefined)
       return writePage(req, res, simplePage(200, 'Nothing to allow', `<p>${esc(shown)} has this access already, and gets a message to try again.</p><p><a href="${esc(agentBase(name))}">Back to ${esc(shown)}</a></p>`))
     }
-    const declared = reads.view().oauthScopes?.declared ?? {}
+    // Declared while running, or added by a deploy: hosts may still hold the metadata from before.
+    const declared = { ...(reads.view().oauthScopes?.clientAt ?? {}), ...(reads.view().oauthScopes?.declared ?? {}) }
     const waitUntil = Math.max(0, ...wanted.map((x) => (declared[x] ? Date.parse(declared[x]) + METADATA_CACHE_MS : 0)))
     if (waitUntil > Date.now()) {
       // Hosts still hold Languid's old list of what it may ask for: this page reloads until they don't.
@@ -8560,7 +8572,7 @@ export function createService(opts: ServeOptions) {
             did: c.did,
             name: c.name ?? c.handle ?? c.did,
             ...(c.handle ? { handle: c.handle } : {}),
-            default: readLevel(mine?.default) ?? 'mentions',
+            default: readLevel(mine?.default) ?? 'off',
             channels: (ch.channels ?? []).filter((x) => x.type === COLIBRI.textChannel).map((x) => {
               const level = readLevel(mine?.channels?.[x.space])
               return { space: x.space, name: x.name ?? x.space, ...(level ? { level } : {}) }
