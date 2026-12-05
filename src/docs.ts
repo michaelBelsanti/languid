@@ -19,15 +19,7 @@ export interface DocPage {
   section: string
   /** The Markdown, relative to the repo root. */
   file: string
-  /** The docs tab it's under: Languid itself (absent), or Product analytics. */
-  tab?: 'analytics'
 }
-
-/** The docs tabs, across the top of the sidebar: each lists only its own pages. */
-export const DOC_TABS: { tab: DocPage['tab']; title: string; href: string }[] = [
-  { tab: undefined, title: 'Languid', href: '/docs' },
-  { tab: 'analytics', title: 'Product analytics', href: '/docs/analytics' },
-]
 
 export const DOC_PAGES: DocPage[] = [
   { slug: '', title: 'Overview', section: 'Get started', file: 'docs/site/index.md', description: 'What Languid is, and where to start for what you want to do.' },
@@ -69,14 +61,14 @@ export const DOC_PAGES: DocPage[] = [
   { slug: 'self-host', title: 'Self-host', section: 'Developers', file: 'docs/self-hosting.md', description: 'Run the Languid service with Docker against a PDS you already run.' },
   { slug: 'self-host-fly', title: 'Host on Fly.io', section: 'Developers', file: 'docs/hosting.md', description: 'The setup languid.ai runs: the PDS, the service and runners on Fly.io, with Tailscale.' },
   { slug: 'server-commands', title: 'Server commands', section: 'Developers', file: 'docs/site/server-commands.md', description: 'The languid commands for running a Languid server: setup, owner invites, feedback, agents\' data, evals and repairs.' },
-  { slug: 'analytics', title: 'Overview', section: 'Product analytics', tab: 'analytics', file: 'docs/site/analytics.md', description: 'Count what people do in your own app or site, with a PostHog-style API and your events in a private space you own.' },
-  { slug: 'analytics-quickstart', title: 'Quick start', section: 'Product analytics', tab: 'analytics', file: 'docs/site/analytics-quickstart.md', description: 'Make a project, paste the snippet, and see your first event in five minutes.' },
-  { slug: 'analytics-events', title: 'Define events', section: 'Product analytics', tab: 'analytics', file: 'docs/site/analytics-events.md', description: 'Choose the events and properties a project saves, and what happens to events you haven\'t defined.' },
-  { slug: 'analytics-privacy', title: 'Privacy and consent', section: 'Product analytics', tab: 'analytics', file: 'docs/site/analytics-privacy.md', description: 'Ask people for consent, what Languid saves about them, where it lives, and how to tell your users.' },
-  { slug: 'analytics-posthog', title: 'Coming from PostHog', section: 'Product analytics', tab: 'analytics', file: 'docs/site/analytics-posthog.md', description: 'Move from PostHog: what stays the same, what to change, and what Languid doesn\'t do.' },
-  { slug: 'analytics-js', title: 'JavaScript (web)', section: 'Analytics reference', tab: 'analytics', file: 'docs/site/analytics-js.md', description: 'The browser script: init options and every method.' },
-  { slug: 'analytics-node', title: 'Node.js', section: 'Analytics reference', tab: 'analytics', file: 'docs/site/analytics-node.md', description: 'Send events from a server with the one-file Node.js client.' },
-  { slug: 'analytics-api', title: 'HTTP API', section: 'Analytics reference', tab: 'analytics', file: 'docs/site/analytics-api.md', description: 'Send events, read counts and funnels, and define events over HTTP.' },
+  { slug: 'analytics', title: 'Overview', section: 'Product analytics', file: 'docs/site/analytics.md', description: 'Count what people do in your own app or site, with a PostHog-style API and your events in a private space you own.' },
+  { slug: 'analytics-quickstart', title: 'Quick start', section: 'Product analytics', file: 'docs/site/analytics-quickstart.md', description: 'Make a project, paste the snippet, and see your first event in five minutes.' },
+  { slug: 'analytics-events', title: 'Define events', section: 'Product analytics', file: 'docs/site/analytics-events.md', description: 'Choose the events and properties a project saves, and what happens to events you haven\'t defined.' },
+  { slug: 'analytics-privacy', title: 'Privacy and consent', section: 'Product analytics', file: 'docs/site/analytics-privacy.md', description: 'Ask people for consent, what Languid saves about them, where it lives, and how to tell your users.' },
+  { slug: 'analytics-posthog', title: 'Coming from PostHog', section: 'Product analytics', file: 'docs/site/analytics-posthog.md', description: 'Move from PostHog: what stays the same, what to change, and what Languid doesn\'t do.' },
+  { slug: 'analytics-js', title: 'JavaScript (web)', section: 'Analytics reference', file: 'docs/site/analytics-js.md', description: 'The browser script: init options and every method.' },
+  { slug: 'analytics-node', title: 'Node.js', section: 'Analytics reference', file: 'docs/site/analytics-node.md', description: 'Send events from a server with the one-file Node.js client.' },
+  { slug: 'analytics-api', title: 'HTTP API', section: 'Analytics reference', file: 'docs/site/analytics-api.md', description: 'Send events, read counts and funnels, and define events over HTTP.' },
 ]
 
 const href = (p: DocPage) => (p.slug ? `/docs/${p.slug}` : '/docs')
@@ -255,23 +247,24 @@ const ICON_SEARCH = icon('<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.
 const ICON_MENU = icon('<path d="M5 7h14M5 12h14M5 17h9"/>', 20)
 const ICON_CHEVRON = icon('<path d="M7 10l5 5 5-5"/>', 14)
 
-/** The pages next to a page, in its tab's order: the foot's Previous and Next. */
+/** A page's name in Previous and Next: a section's Overview goes by the section (Product analytics), since the foot has no section label over it. */
+const footTitle = (p: DocPage) => (p.slug && p.title === 'Overview' ? p.section : p.title)
+
+/** The pages next to a page, in the sidebar's order: the foot's Previous and Next. */
 export function docNeighbours(doc: DocPage): { prev?: DocPage; next?: DocPage } {
-  const pages = DOC_PAGES.filter((p) => p.tab === doc.tab)
-  const i = pages.indexOf(doc)
-  return { prev: pages[i - 1], next: pages[i + 1] }
+  const i = DOC_PAGES.indexOf(doc)
+  return { prev: DOC_PAGES[i - 1], next: DOC_PAGES[i + 1] }
 }
 
 /**
  * A docs page: one bar across the top (the mark over the sidebar, where you are, search, Markdown and
- * the way into the app), the tab's pages down the left, the page, and its sections down the right.
+ * the way into the app), every page down the left, the page, and its sections down the right.
  * On a phone the pages fold into a sheet behind the menu button and the sections into a row under the bar.
  */
 export function docsPage(doc: DocPage, origin: string, who: { signedIn: boolean; openSignup?: boolean } = { signedIn: false }): Page {
   const r = renderedDoc(doc, origin)
-  const pages = DOC_PAGES.filter((p) => p.tab === doc.tab)
+  const pages = DOC_PAGES
   const sections = [...new Set(pages.map((p) => p.section))]
-  const tabs = `<nav class="docs-tabs" aria-label="Docs tabs">${DOC_TABS.map((t) => `<a href="${t.href}"${t.tab === doc.tab ? ' aria-current="page"' : ''}>${esc(t.title)}</a>`).join('')}</nav>`
   const tree =
     `<nav class="docs-tree" aria-label="Docs pages">` +
     sections
@@ -304,14 +297,14 @@ export function docsPage(doc: DocPage, origin: string, who: { signedIn: boolean;
   return page(
     200,
     doc.slug ? `${doc.title} · Languid docs` : 'Languid docs',
-    `<aside class="docs-panel" id="docs-panel" aria-label="Docs">${tabs}${tree}` +
+    `<aside class="docs-panel" id="docs-panel" aria-label="Docs">${tree}` +
       `<p class="docs-panel-foot"><a href="${mdHref(doc)}">Markdown</a>${nav}</p></aside>` +
       `<label for="docs-nav" class="docs-scrim" aria-hidden="true"></label>` +
       (toc ? `<details class="docs-otp"><summary><span class="l">On this page</span><span class="cur">${r.headings[0].text}</span>${ICON_CHEVRON}</summary><nav aria-label="On this page">${toc}</nav></details>` : '') +
       `<div class="docs-wrap"><article class="docs"><p class="docs-kicker">${esc(doc.section)}</p>${r.html}` +
       `<nav class="docs-foot" aria-label="Previous and next">` +
-      (prev ? `<a class="prev" href="${href(prev)}" rel="prev">${esc(prev.title)}</a>` : '<span></span>') +
-      (next ? `<a class="next" href="${href(next)}" rel="next">Next: ${esc(next.title)}</a>` : '<span></span>') +
+      (prev ? `<a class="prev" href="${href(prev)}" rel="prev">${esc(footTitle(prev))}</a>` : '<span></span>') +
+      (next ? `<a class="next" href="${href(next)}" rel="next">Next: ${esc(footTitle(next))}</a>` : '<span></span>') +
       `</nav></article>` +
       (toc ? `<aside class="docs-rail" aria-label="On this page"><p class="docs-label">On this page</p><nav>${toc}</nav></aside>` : '') +
       `</div>` +
@@ -335,7 +328,7 @@ const unescape = (s: string) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').re
 
 /** What the docs' search (⌘K) looks through: every page, its headings, and the languid commands on it. */
 export interface DocsSearchIndex {
-  pages: { title: string; section: string; href: string; tab: string }[]
+  pages: { title: string; section: string; href: string }[]
   sections: { title: string; page: string; href: string }[]
   commands: { command: string; page: string; href: string }[]
 }
@@ -349,8 +342,7 @@ export function docsSearchJson(origin: string): string {
   const seen = new Set<string>()
   for (const p of DOC_PAGES) {
     const r = renderedDoc(p, origin)
-    const tab = DOC_TABS.find((t) => t.tab === p.tab)?.title ?? 'Languid'
-    index.pages.push({ title: p.title, section: p.tab ? `${tab} · ${p.section}` : p.section, href: href(p), tab })
+    index.pages.push({ title: p.title, section: p.section, href: href(p) })
     for (const h of [...r.headings, ...r.subheads]) index.sections.push({ title: unescape(h.text), page: p.title, href: `${href(p)}#${h.id}` })
     for (const c of r.commands) {
       if (seen.has(c)) continue

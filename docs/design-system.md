@@ -151,7 +151,7 @@ Every page has one intended reader and one purpose. Each piece of text answers o
 **The docs shell** ("Classic", Cameron, 2026-12-05; `docsPage` in `src/docs.ts`, `DOCS_CSS` in `src/web.ts`):
 
 - One bar across the top: the mark ("Languid docs", the page's only snail) over a 264px sidebar, then where you are (section / page), Search (⌘K), Markdown, and the one filled pill into the app.
-- The sidebar holds the docs tabs and every page in the tab, under small-caps section labels; the current page is the tinted pill.
+- The sidebar holds every page, Product analytics last, under small-caps section labels; the current page is the tinted pill. No tabs (Cameron, 2026-12-05).
 - The page reads in a column of about 660px. "On this page" sits at the right from 1200px, the section in view in ink with a dot. Previous and Next close every page.
 - Code sits on the code fill with no border. The docs are the one place code takes colour (`--syn-k` lilac for flags and keywords, `--syn-s` clay for strings, the command in ink); a one-line shell command shows a faint `$` that Copy leaves out.
 - Search (⌘K, Ctrl+K or /) finds pages, headings and `languid` commands from `/docs/search.json`; Enter on a command copies it.

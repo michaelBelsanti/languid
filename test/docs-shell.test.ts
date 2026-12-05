@@ -1,4 +1,4 @@
-// The docs shell (design "Classic", 2026-12-05): the mark once, Previous and Next in the tab's order,
+// The docs shell (design "Classic", 2026-12-05): the mark once, Previous and Next in the sidebar's order (no tabs since the same day),
 // the sections at the right, and a search index that covers every page.
 
 import assert from 'node:assert/strict'
@@ -15,16 +15,26 @@ test('the snail appears exactly once on a docs page', () => {
   }
 })
 
-test('the foot links the previous and next pages in the tab', () => {
+test('the foot links the previous and next pages in the one sidebar order', () => {
   const computers = page('computers')
   assert.match(computers, /<a class="prev" href="\/docs\/import-letta" rel="prev">Bring an agent from Letta<\/a>/)
   assert.match(computers, /<a class="next" href="\/docs\/claude-code" rel="next">Next: Claude Code<\/a>/)
   const first = page('')
   assert.doesNotMatch(first, /rel="prev"/)
   assert.match(first, /rel="next">Next: Quick start</)
-  // Product analytics is its own sequence: its first page has nothing before it, and Languid's last page nothing after.
-  assert.doesNotMatch(page('analytics'), /rel="prev"/)
-  assert.doesNotMatch(page('server-commands'), /rel="next"/)
+  // Product analytics follows the Languid pages; its Overview goes by the section's name in the foot.
+  assert.match(page('server-commands'), /<a class="next" href="\/docs\/analytics" rel="next">Next: Product analytics<\/a>/)
+  assert.match(page('analytics'), /<a class="prev" href="\/docs\/server-commands" rel="prev">Server commands<\/a>/)
+  assert.doesNotMatch(page(DOC_PAGES[DOC_PAGES.length - 1].slug), /rel="next"/)
+})
+
+test('the sidebar lists every page in one tree, with no tabs', () => {
+  for (const slug of ['', 'analytics-api']) {
+    const body = page(slug)
+    assert.doesNotMatch(body, /docs-tabs/)
+    for (const p of DOC_PAGES) assert.ok(body.includes(`<a href="${p.slug ? `/docs/${p.slug}` : '/docs'}" title=`), `${slug} lists ${p.slug}`)
+    assert.ok(body.indexOf('>Product analytics</p>') > body.indexOf('>Developers</p>'))
+  }
 })
 
 test('a page lists its sections at the right, and a one-section page has none', () => {

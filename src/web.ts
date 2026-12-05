@@ -347,14 +347,11 @@ const DOCS_CSS = [
   ':is(body.docs .docs-nav,body.docs .docs-panel-foot) a:last-child:hover{background:var(--fg);color:var(--bg);opacity:.86}',
   // The pages.
   'body.docs .docs-panel{position:fixed;top:var(--bar);left:0;bottom:0;z-index:4;box-sizing:border-box;width:var(--side);padding:0 12px 1.5rem 16px;overflow-y:auto;overscroll-behavior:contain;border-right:1px solid var(--hair);background:var(--bg)}',
-  'body.docs .docs-tabs{display:flex;gap:4px;padding:0 8px 4px}',
-  'body.docs .docs-tabs a{display:inline-flex;align-items:center;height:28px;padding:0 10px;border-radius:var(--r-pill);font-size:12.5px;color:var(--muted);text-decoration:none;white-space:nowrap}',
-  'body.docs .docs-tabs a[aria-current]{background:var(--tint2);color:var(--fg)}body.docs .docs-tabs a:not([aria-current]):hover{background:var(--tint);color:var(--fg)}',
   'body.docs .docs-label{margin:18px 12px 6px;font-size:11px;font-weight:var(--w-medium);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}',
-  'body.docs .docs-tree{display:flex;flex-direction:column;gap:1px}',
+  'body.docs .docs-tree{display:flex;flex-direction:column;gap:1px}body.docs .docs-tree>.docs-label:first-child{margin-top:6px}',
   'body.docs .docs-tree a{display:block;padding:4px 12px;border-radius:14px;font-size:13.5px;line-height:20px;color:var(--ink2);text-decoration:none}',
   'body.docs .docs-tree a[aria-current]{background:var(--tint2);color:var(--fg)}body.docs .docs-tree a:not([aria-current]):hover{background:var(--tint);color:var(--fg)}',
-  'body.docs .docs-tree a:focus-visible,body.docs .docs-tabs a:focus-visible{outline-offset:-1.5px}',
+  'body.docs .docs-tree a:focus-visible{outline-offset:-1.5px}',
   'body.docs :is(.docs-panel-foot,.docs-scrim,.docs-otp,.docs-kicker){display:none}',
   // The page, and its sections at the right.
   'body.docs .docs-wrap{display:flex;justify-content:center;gap:2.5rem;margin-left:var(--side);padding:18px 2rem 0}',
@@ -438,7 +435,6 @@ const DOCS_CSS = [
     'body.docs .docs-panel{top:0;z-index:40;width:min(19rem,86vw);padding:max(16px,env(safe-area-inset-top)) 12px max(1rem,env(safe-area-inset-bottom)) 12px;transform:translateX(-100%);visibility:hidden;transition:transform var(--fast) ease-out,visibility var(--fast)}' +
     'body:has(#docs-nav:checked){overflow:hidden}body:has(#docs-nav:checked) .docs-panel{transform:none;visibility:visible}' +
     'body:has(#docs-nav:checked) .docs-scrim{display:block;position:fixed;inset:0;z-index:39;background:rgb(28 26 23/.28);cursor:pointer}' +
-    'body.docs .docs-tabs a{height:36px;padding:0 14px;font-size:13.5px}' +
     'body.docs .docs-tree a{padding:10px 12px;border-radius:20px;font-size:15px}' +
     'body.docs .docs-panel-foot{display:flex;flex-wrap:wrap;gap:8px;margin:20px 8px 0;padding-top:12px;border-top:1px solid var(--hair)}body.docs .docs-panel-foot a{height:40px;padding:0 14px;font-size:14px}' +
     // The sections: one row, the one in view named, the list under it when opened.
