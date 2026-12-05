@@ -97,11 +97,24 @@ export interface ComailConfig {
   from: string
 }
 
-/** comail's settings, if the service has them. */
+/**
+ * The install's own public host name, from LANGUID_URL, on a self-hosted install (LANGUID_SELFHOST=1):
+ * what its email and push senders default to instead of languid.ai's. Null there when LANGUID_URL is
+ * an IP address or localhost; undefined on the hosted service.
+ */
+export function selfHostName(env: NodeJS.ProcessEnv = process.env): string | null | undefined {
+  if (env.LANGUID_SELFHOST !== '1') return undefined
+  let host: string
+  try { host = new URL(env.LANGUID_URL?.trim() ?? '').hostname } catch { return null }
+  return host.includes('.') && !/^[\d.]+$/.test(host) && !host.startsWith('[') && host !== 'localhost' ? host : null
+}
+
+/** comail's settings, if the service has them. A self-hosted install sends from notifications@<its host> unless COMAIL_FROM says otherwise. */
 export function comailConfig(env: NodeJS.ProcessEnv = process.env): ComailConfig | undefined {
   const key = env.COMAIL_API_KEY?.trim()
   const did = (env.COMAIL_DID || env.LANGUID_BRAND_DID)?.trim()
-  const from = (env.COMAIL_FROM || 'notifications@languid.ai').trim()
+  const own = selfHostName(env)
+  const from = (env.COMAIL_FROM?.trim() || (own === undefined ? 'notifications@languid.ai' : own ? `notifications@${own}` : '')).trim()
   return key && did && from ? { key, did, from } : undefined
 }
 
@@ -308,7 +321,10 @@ export function vapidKeys(env: NodeJS.ProcessEnv = process.env): VapidKeys | und
   const publicKey = env.LANGUID_VAPID_PUBLIC_KEY?.trim()
   const privateKey = env.LANGUID_VAPID_PRIVATE_KEY?.trim()
   if (!publicKey || !privateKey) return undefined
-  return { publicKey, privateKey, subject: env.LANGUID_VAPID_SUBJECT?.trim() || 'https://languid.ai' }
+  // Push services want a contact: https: or mailto:. A self-hosted install gives its own address.
+  const own = selfHostName(env)
+  const fallback = own === undefined ? 'https://languid.ai' : own ? `https://${own}` : 'mailto:languid@localhost'
+  return { publicKey, privateKey, subject: env.LANGUID_VAPID_SUBJECT?.trim() || fallback }
 }
 
 /** A fresh VAPID key pair, base64url: the uncompressed public point and the private scalar. */

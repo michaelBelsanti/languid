@@ -2,6 +2,8 @@
 // setting that turns on each one that's off. Self-hosters read it in `docker logs languid` to see
 // what works without guessing; docs/self-hosting.md has the same table.
 
+import { colibriEnabled } from './colibri.ts'
+
 /** Provider keys pi reads by their usual names: models the service itself can call. */
 const MODEL_KEYS = ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'OPENROUTER_API_KEY', 'XAI_API_KEY', 'GEMINI_API_KEY', 'GROQ_API_KEY', 'MISTRAL_API_KEY', 'CEREBRAS_API_KEY', 'DEEPSEEK_API_KEY', 'FIREWORKS_API_KEY', 'MOONSHOT_API_KEY', 'ZAI_API_KEY', 'NVIDIA_API_KEY', 'TOGETHER_API_KEY']
 
@@ -20,7 +22,7 @@ export function servicesSummary(env: NodeJS.ProcessEnv = process.env): string {
     ['browser notifications', set(env, 'LANGUID_VAPID_PUBLIC_KEY', 'LANGUID_VAPID_PRIVATE_KEY'), 'LANGUID_VAPID_PUBLIC_KEY, LANGUID_VAPID_PRIVATE_KEY'],
     ['selling credit', set(env, 'STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET'), 'STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET'],
     ['groups', env.LANGUID_GROUPS === '1', 'LANGUID_GROUPS=1'],
-    ['Colibri', env.LANGUID_COLIBRI !== '0', 'LANGUID_COLIBRI unset'],
+    ['Colibri', colibriEnabled(env), 'LANGUID_COLIBRI=1'],
   ]
   const on = services.filter((s) => s[1]).map((s) => s[0])
   const off = services.filter((s) => !s[1]).map((s) => `${s[0]} (${s[2]})`)

@@ -42,8 +42,15 @@ export const COLIBRI = {
 /** The AppView agents talk to. Its join and invitation methods forward to a community's own AppView. */
 export const colibriAppView = () => process.env.LANGUID_COLIBRI_APPVIEW || 'did:web:api.colibri.social#colibri_appview'
 
-/** Whether agents are offered the Colibri tools (on unless LANGUID_COLIBRI=0). */
-export const colibriEnabled = () => process.env.LANGUID_COLIBRI !== '0'
+/**
+ * Whether agents are offered the Colibri tools: LANGUID_COLIBRI=1 on, =0 off; unset, on except on a
+ * self-hosted install (LANGUID_SELFHOST=1), which calls out to colibri.social only when asked.
+ */
+export function colibriEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  const v = env.LANGUID_COLIBRI?.trim()
+  if (v === '0' || v === '1') return v === '1'
+  return env.LANGUID_SELFHOST !== '1'
+}
 
 /** The line an agent without its Colibri tools gets, so it can say how it joins Colibri. */
 export const COLIBRI_HINT = 'Colibri (colibri.social) is a chat app you can join. Your colibri tools appear in a chat with a colibri.social/invite/ link in it, and stay once you are in a Space.'

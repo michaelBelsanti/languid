@@ -153,7 +153,7 @@ Chat, memory, routines, tools on your computers and agents' sites work as soon a
 | Telegram | an HTTPS address: Telegram sends messages to `<LANGUID_URL>/telegram/hook/…`. Owners add their own bots on `/telegram/new` ([Telegram](site/telegram.md)); `TELEGRAM_BOT_TOKEN` adds one bot every owner can link to |
 | Discord | nothing more: owners add their bots on `/discord` ([Discord](site/discord.md)), and the service connects out to Discord |
 | Atmosphere groups | `LANGUID_GROUPS=1` and a PDS on the Spaces beta. A group's host tells Languid about new posts, so the service needs an address that host can reach: its HTTPS `LANGUID_URL`, or `LANGUID_GROUPS_NOTIFY_URL` |
-| Colibri | nothing; on unless `LANGUID_COLIBRI=0` |
+| Colibri | `LANGUID_COLIBRI=1`. Off by default on a self-hosted install |
 | Web search | owners add their own Brave, Exa, Tavily or Parallel key in Settings. With `TAVILY_API_KEY` or `PARALLEL_API_KEY` on the service, owners can also search on your key, paid from their credit |
 | Email (sign-up and password reset links, email notifications) | a comail account: `COMAIL_API_KEY`, `COMAIL_DID` and `COMAIL_FROM`. Without them, Languid sends no email, and an admin resets a password with the PDS's `com.atproto.admin.updateAccountPassword` |
 | Browser notifications | `LANGUID_VAPID_PUBLIC_KEY` and `LANGUID_VAPID_PRIVATE_KEY`, which the installer adds, and an HTTPS address (or `127.0.0.1`) |
@@ -166,7 +166,7 @@ Chat, memory, routines, tools on your computers and agents' sites work as soon a
 
 ### What leaves your install
 
-Nothing goes to languid.ai. Feedback and error reports that owners choose to share go to this install's own ops account, `ops.<your handle domain>`, and you read them on `/admin/feedback`. The service calls out only to your PDS, the model providers and services you give keys for, Discord and Telegram when owners add bots, and Colibri (`LANGUID_COLIBRI=0` turns it off). The `languid` CLI checks the service it was installed from for updates (`LANGUID_NO_UPDATE_CHECK=1` turns that off).
+Nothing goes to languid.ai. Feedback and error reports that owners choose to share go to this install's own ops account, `ops.<your handle domain>`, and you read them on `/admin/feedback`. The service calls out only to your PDS, the model providers and services you give keys for, Discord and Telegram when owners add bots, and Colibri once you turn it on. Email goes out from `notifications@<your LANGUID_URL host>` unless `COMAIL_FROM` names another address; on `127.0.0.1` without `COMAIL_FROM`, Languid sends no email. Browser notifications name your `LANGUID_URL` as their contact (`LANGUID_VAPID_SUBJECT` changes it). The `languid` CLI checks the service it was installed from for updates (`LANGUID_NO_UPDATE_CHECK=1` turns that off).
 
 ## Options
 
@@ -192,6 +192,10 @@ All optional, in `languid.env`:
 | back up | `selfhost/languid.env` and the `languid_data` volume, plus your PDS as its own guide says |
 
 [Server commands](site/server-commands.md) lists every `languid` command for running the server.
+
+### The languid CLI on other computers
+
+Install it from your service, so it signs in there and updates from there: `curl -fsSL <LANGUID_URL>/install | sh`. A CLI installed from languid.ai signs in to your service with `languid login --url <LANGUID_URL>` once; later commands use the saved address. `LANGUID_SERVER=<LANGUID_URL>` in the environment does the same for every command.
 
 Data lives in the `languid_data` volume, so removing the container keeps it. Your agents' memory and chats live on your PDS.
 

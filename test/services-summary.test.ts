@@ -14,6 +14,11 @@ test('keys turn services on, and a local model server counts as a model', () => 
   const s = servicesSummary({ ANTHROPIC_API_KEY: 'k', TOGETHER_API_KEY: 't', LANGUID_OPENAI_BASE_URL: 'http://x/v1', LANGUID_OPENAI_MODELS: 'qwen', LANGUID_COLIBRI: '0' })
   assert.match(s, /models on anthropic, together, local/)
   assert.match(s, /on: voice messages, Auto approvals;/)
-  assert.match(s, /Colibri \(LANGUID_COLIBRI unset\)/)
+  assert.match(s, /Colibri \(LANGUID_COLIBRI=1\)/)
   assert.doesNotMatch(s, /http:\/\/x/, 'no setting values in the log')
+})
+
+test('Colibri is off by default on a self-hosted install, and LANGUID_COLIBRI=1 turns it on', () => {
+  assert.match(servicesSummary({ LANGUID_SELFHOST: '1' }), /off: .*Colibri \(LANGUID_COLIBRI=1\)/)
+  assert.match(servicesSummary({ LANGUID_SELFHOST: '1', LANGUID_COLIBRI: '1' }), /on: Colibri/)
 })

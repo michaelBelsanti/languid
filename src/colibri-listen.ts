@@ -11,7 +11,7 @@
 // and in memory what it has handled and been shown. Logs say connected, disconnected and woke, never what was written.
 
 import crypto from 'node:crypto'
-import { COLIBRI, colibriLevel, spaceSettings, spaceSwitch } from './colibri.ts'
+import { COLIBRI, colibriEnabled, colibriLevel, spaceSettings, spaceSwitch } from './colibri.ts'
 import { colibriBlock, colibriNotes, personName } from './colibri-context.ts'
 import { claimWaitMs, colibriAddressing, namesOf, readMessage, routeMessage, stickyOf, threadOwnerOf, type ColibriMsg } from './colibri-route.ts'
 import type { Addressing } from './inbound/addressing.ts'
@@ -49,8 +49,8 @@ export const THREAD_TYPE = 'social.colibri.beta.channel.thread'
 /** Whether a space ref is a Colibri thread (not a channel). */
 export const isThreadRef = (ref: string | undefined) => !!ref && parseSpaceUri(ref)?.spaceType === THREAD_TYPE
 
-/** Whether agents listen on Colibri (on unless LANGUID_COLIBRI_LISTEN=0, or Colibri is off). */
-export const colibriListenEnabled = () => process.env.LANGUID_COLIBRI_LISTEN !== '0' && process.env.LANGUID_COLIBRI !== '0'
+/** Whether agents listen on Colibri (on unless LANGUID_COLIBRI_LISTEN=0, or Colibri is off: colibriEnabled). */
+export const colibriListenEnabled = () => process.env.LANGUID_COLIBRI_LISTEN !== '0' && colibriEnabled()
 
 /** The parts of social.colibri.beta.notification.defs#notificationView read here. */
 export interface ColibriNotification {

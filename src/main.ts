@@ -823,7 +823,7 @@ async function firstRun() {
   const { url, token } = activeServer(state)
   const lapsed = url && token ? await fetch(new URL('/xrpc/ai.languid.session.get', url), { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(5000) }).then((r) => r.status === 401, () => false) : false
   if (!url || !token || lapsed) {
-    console.log(lapsed ? 'Your sign-in has expired; sign in again.\n' : `Welcome to Languid. First, sign in${url ? '' : ' to languid.ai'}.\n`)
+    console.log(lapsed ? 'Your sign-in has expired; sign in again.\n' : `Welcome to Languid. First, sign in${url ? '' : ` to ${new URL(installedClient()?.service ?? DEFAULT_SERVICE).host}`}.\n`)
     await loginCommand(state, lapsed ? state.login?.handle : undefined, undefined)
     console.log()
   }
@@ -850,7 +850,8 @@ async function publishLexicon(state: ReturnType<typeof loadState>, force: boolea
 
 /** Sign in to a service with an atproto account: the browser does the sign-in, this terminal gets the session. */
 async function loginCommand(state: ReturnType<typeof loadState>, handleArg: string | undefined, urlArg: string | undefined, opts: { insecureHttp?: boolean } = {}) {
-  const url = urlArg ?? process.env.LANGUID_SERVER ?? state.server?.url ?? DEFAULT_SERVICE
+  // A CLI installed from a self-hosted service (<its URL>/install) signs in there by default.
+  const url = urlArg ?? process.env.LANGUID_SERVER ?? state.server?.url ?? installedClient()?.service ?? DEFAULT_SERVICE
   validateServiceUrl(url, opts)
   // No handle needed: the browser says who, from its own sign-in or by asking.
   // Without a handle, the browser asks, so `languid login` can add another account as easily as renew this one.

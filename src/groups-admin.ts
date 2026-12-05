@@ -62,7 +62,8 @@ export async function asGroup(hostUrl: string, hostDid: string, adminCall: Call,
 async function main(argv: string[]) {
   const [cmd, ...args] = argv
   const state = loadState()
-  const host = process.env.LANGUID_GROUP_HOST ?? 'https://languid-groups.fly.dev'
+  // languid.ai's group host by default; a self-hosted install names its own.
+  const host = process.env.LANGUID_GROUP_HOST?.trim() || (process.env.LANGUID_SELFHOST === '1' ? '' : 'https://languid-groups.fly.dev')
   if (cmd === 'whois') {
     const q = (args[0] ?? '').toLowerCase()
     if (!q) throw new Error('whois <text>')
@@ -76,6 +77,7 @@ async function main(argv: string[]) {
     return
   }
   if (!state.ops) throw new Error('this installation has no ops account')
+  if (!host) throw new Error('set LANGUID_GROUP_HOST to your group host, like https://groups.example.com')
   const ops = await Session.login(state.pds, state.ops.did, state.ops.password)
   const opsCall: Call = (nsid, opts) => ops.call(nsid, opts)
   const described = await xrpc(host, 'com.atproto.server.describeServer')
