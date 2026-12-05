@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import { colibriAddressing, routeMessage, stickyOf, threadOwnerOf, type ColibriMsg } from '../src/colibri-route.ts'
 import { leadingNames } from '../src/inbound/addressing.ts'
 import { colibriBlock, localTime } from '../src/colibri-context.ts'
-import { colibriWake, SYNC, type ColibriEntry, type Heard, type WakeAgent, type WakeSignals } from '../src/colibri-listen.ts'
+import { colibriId, colibriWake, SYNC, type ColibriEntry, type Heard, type WakeAgent, type WakeSignals } from '../src/colibri-listen.ts'
 import { Inbound } from '../src/inbound/index.ts'
 import { COLIBRI } from '../src/colibri.ts'
 
@@ -176,5 +176,5 @@ test('end to end: two agents on All, a fresh message: the first to claim answers
   const [s, v] = await Promise.all([colibriWake(inbound, agent(SCOUT, 'scout'), heard, signals('scout', SCOUT, 5)), colibriWake(inbound, agent(VOID, 'void'), heard, signals('void', VOID, 30))])
   assert.equal(s.taken, true)
   assert.deepEqual(v, { taken: false, why: 'another agent took it' })
-  assert.deepEqual(starts, [`scout colibri:${m.uri}`])
+  assert.deepEqual(starts, [`scout ${colibriId(m.uri)}`])
 })

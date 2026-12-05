@@ -10,6 +10,7 @@
 // Nothing about Colibri's messages is kept: a route (place -> thread) per place, the Colibri threads it owns,
 // and in memory what it has handled and been shown. Logs say connected, disconnected and woke, never what was written.
 
+import crypto from 'node:crypto'
 import { COLIBRI, colibriLevel, spaceSettings, spaceSwitch } from './colibri.ts'
 import { colibriBlock, colibriNotes, personName } from './colibri-context.ts'
 import { claimWaitMs, colibriAddressing, namesOf, readMessage, routeMessage, stickyOf, threadOwnerOf, type ColibriMsg } from './colibri-route.ts'
@@ -181,6 +182,12 @@ export function heardOf(n: ColibriNotification, self: string): Heard {
   }
 }
 
+/**
+ * A message's id on the inbound path and its run's clientMessageId: one per message, however it's heard. A clientMessageId
+ * is at most 128 characters and a message's uri is longer (2026-12-05: every wake failed on that from v596 to v598), so a hash.
+ */
+export const colibriId = (uri: string) => `colibri:${crypto.createHash('sha256').update(uri).digest('hex').slice(0, 40)}`
+
 /** A message as the shared inbound path takes it (src/inbound/): its id is the message's uri, so one heard both ways starts one turn. */
 export function colibriMessage(h: Heard, agent: string, owner: string, addressed: InboundMessage['addressed'], byAgent = false): InboundMessage {
   const a = h.message.author
@@ -194,7 +201,7 @@ export function colibriMessage(h: Heard, agent: string, owner: string, addressed
     // Another Languid agent counts as a bot for the loop guard, labelled or not.
     sender: { id: a.did, name: a.displayName || handle || a.did, ...(handle ? { handle } : {}), isBot: !!a.isBot || byAgent, relation: a.did === owner ? 'owner' : 'guest' },
     text: h.message.text,
-    id: `colibri:${h.message.uri}`,
+    id: colibriId(h.message.uri),
     addressed,
     at: h.message.at,
   }

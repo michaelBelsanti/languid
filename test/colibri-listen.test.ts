@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { backoffMs, colibriMessage, colibriWake, ColibriListener, heardOf, parseFrame, placeOf, socketUrl, SYNC, wakes, type ColibriEntry, type ColibriNotification, type ListenHost, type SocketLike, type WakeAgent, type WakeSignals } from '../src/colibri-listen.ts'
+import { backoffMs, colibriId, colibriMessage, colibriWake, ColibriListener, heardOf, parseFrame, placeOf, socketUrl, SYNC, wakes, type ColibriEntry, type ColibriNotification, type ListenHost, type SocketLike, type WakeAgent, type WakeSignals } from '../src/colibri-listen.ts'
 import { Inbound } from '../src/inbound/index.ts'
 import type { ColibriSettings } from '../src/records.ts'
 import { colibriWindows, GuestLimits } from '../src/inbound/guard.ts'
@@ -91,7 +91,7 @@ test('a wake routes by thread, then channel; its text is the <colibri> block, th
   assert.equal(placeOf(note()), CHANNEL)
   assert.equal(placeOf(note({ thread })), thread)
   const texts: string[] = []
-  const inbound = new Inbound<ColibriEntry>({ send: async (_e, input) => (texts.push(input.text), { run: 'r1', thread: 'th', accepted: 'started', since: 0 }), run: () => undefined, answer: async () => false, log: () => undefined })
+  const inbound = new Inbound<ColibriEntry>({ send: async (_e, input) => (assert.ok(input.clientMessageId.length <= 128), texts.push(input.text), { run: 'r1', thread: 'th', accepted: 'started', since: 0 }), run: () => undefined, answer: async () => false, log: () => undefined })
   const got = await colibriWake(inbound, wakeAgent(), heardOf(note(), ME), signals(), { community: 'The Ring' })
   assert.equal(got.taken, true)
   const t = texts[0]
@@ -459,7 +459,7 @@ test('bot loop guard: 4 bot-triggered wakes per place until a person writes ther
   const again = heardOf(note({ id: 'twice2', message: note({ id: 'twice' }).message }), ME)
   const got = await colibriWake(inbound, wakeAgent({ agent: 'void' }), { ...again, kind: 'message', notification: undefined }, signals())
   assert.deepEqual(got, { taken: false, why: 'already taken' })
-  assert.equal(starts.filter((x) => x.endsWith('/3ktwice')).length, 1)
+  assert.equal(starts.filter((x) => x === colibriId(note({ id: 'twice' }).message!.uri)).length, 1)
 })
 
 test('All: the socket subscribes to the channel, wakes on a plain message, types while the run goes, and resubscribes on refresh', async (t) => {
@@ -500,7 +500,7 @@ test('All: the socket subscribes to the channel, wakes on a plain message, types
   const view = { uri: `${CHANNEL}/${OTHER}/${COLIBRI.message}/3kplain`, rkey: '3kplain', channel: CHANNEL, author: { did: OTHER, handle: 'alice.test' }, text: 'anyone know how routines work?', createdAt: new Date().toISOString() }
   ws.frame({ $type: SYNC.message, event: 'create', channel: CHANNEL, message: view })
   await until(() => woke.length === 1)
-  assert.equal(woke[0], `colibri:${view.uri}`)
+  assert.equal(woke[0], colibriId(view.uri))
   // Typing frames while the run goes, none after.
   await until(() => ws.sent.filter((f) => f.$type === SYNC.typing).length >= 2)
   assert.deepEqual(ws.sent.find((f) => f.$type === SYNC.typing), { $type: SYNC.typing, channel: CHANNEL })
