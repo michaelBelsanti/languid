@@ -33,6 +33,9 @@ class Element {
   classList = { add: (c: string) => this.classes.add(c), remove: (c: string) => this.classes.delete(c) }
 }
 
+/** An element's text with its children's, as the DOM's textContent gives it (highlighted code is spans). */
+const textOf = (e: Element): string => e.textContent + e.children.map(textOf).join('')
+
 function harness(options: { clipboard?: { writeText: (text: string) => Promise<void> }; fallback?: boolean } = {}) {
   const body = new Element('body')
   let focused = false
@@ -43,6 +46,7 @@ function harness(options: { clipboard?: { writeText: (text: string) => Promise<v
     activeElement: { focus() { focused = true } },
     createElement: (tag: string) => new Element(tag),
     createDocumentFragment: () => new Element('fragment'),
+    createTextNode: (text: string) => Object.assign(new Element('#text'), { textContent: text }),
     execCommand(command: string) { assert.equal(command, 'copy'); fallbackCalls++; return options.fallback ?? true },
   }
   const source = CHAT_JS.slice(CHAT_JS.indexOf('  const el ='), CHAT_JS.indexOf('  /** Shows text as markdown'))
@@ -84,8 +88,15 @@ test('tilde and unfinished streaming fences also have copy controls', () => {
   for (const source of ['~~~\nhello\n~~~', '```sh\nhello']) {
     const block = h.md(source).children[0] as Element
     assert.equal(block.className, 'code-block')
-    assert.equal(block.children[1].children[0].textContent, 'hello')
+    assert.equal(textOf(block.children[1].children[0]), 'hello')
   }
+})
+
+test('code in a fence naming a known language is highlighted; the copy is still the code alone', () => {
+  const h = harness()
+  const code = (h.md("```js\nconst a = 'x' // note\n```").children[0] as Element).children[1].children[0]
+  assert.deepEqual(code.children.map((c) => [c.className, textOf(c)]), [['tk-k', 'const'], ['', ' a = '], ['tk-s', "'x'"], ['', ' '], ['tk-c', '// note']])
+  assert.equal(textOf(code), "const a = 'x' // note")
 })
 
 test('clipboard fallback copies exact text and restores focus, including permission denial', async () => {

@@ -20,5 +20,5 @@ test('a working placeholder holds the reply’s place and is cleared by the fina
   assert.match(CHAT_JS, /function syncRunActivity\(/)
   assert.match(CHAT_JS, /function clearPending\(/)
   // The final text path clears the placeholder before rendering the reply.
-  assert.match(CHAT_JS, /clearPending\(\)\s*\n\s*fadeIn\(add\(render\(el\('div', 'msg assistant'\)/)
+  assert.match(CHAT_JS, /clearPending\(\)\s*\n\s*add\(render\(el\('div', 'msg assistant'\)/)
 })

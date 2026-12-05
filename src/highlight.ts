@@ -67,11 +67,11 @@ const LANGS: Record<string, Rule[]> = {
 
 const escape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
-/** `text` as escaped HTML, with highlight spans when `lang` is one this knows. */
-export function highlight(text: string, lang: string | undefined): string {
-  const rules = LANGS[(lang ?? '').toLowerCase()]
-  if (!rules) return escape(text)
-  let out = ''
+/**
+ * Splits `text` into tokens with `rules`, calling `emit` with each token's class ('' for plain text). chat.js gets this
+ * function's source (SCAN_JS) to highlight the chat's code blocks the same way, so it stays self-contained.
+ */
+export function scan(text: string, rules: Rule[], emit: (cls: string, s: string) => void): void {
   let plain = ''
   let i = 0
   outer: while (i < text.length) {
@@ -84,8 +84,9 @@ export function highlight(text: string, lang: string | undefined): string {
         re.lastIndex = i
         const m = re.exec(text)
         if (m && m[0].length) {
-          out += escape(plain) + `<span class="tk-${cls}">${escape(m[0])}</span>`
+          if (plain) emit('', plain)
           plain = ''
+          emit(cls, m[0])
           i += m[0].length
           continue outer
         }
@@ -93,5 +94,20 @@ export function highlight(text: string, lang: string | undefined): string {
     }
     plain += text[i++]
   }
-  return out + escape(plain)
+  if (plain) emit('', plain)
 }
+
+/** `text` as escaped HTML, with highlight spans when `lang` is one this knows. */
+export function highlight(text: string, lang: string | undefined): string {
+  const rules = LANGS[(lang ?? '').toLowerCase()]
+  if (!rules) return escape(text)
+  let out = ''
+  scan(text, rules, (cls, s) => { out += cls ? `<span class="tk-${cls}">${escape(s)}</span>` : escape(s) })
+  return out
+}
+
+/** For chat.js: scan's source, each language's rules as a JS array literal, and which languages use which. */
+const SETS = [...new Set(Object.values(LANGS))]
+export const SCAN_JS = scan.toString()
+export const RULES_JS = `[${SETS.map((rules) => `[${rules.map(([re, cls]) => `[${re.toString()},${JSON.stringify(cls)}]`).join(',')}]`).join(',')}]`
+export const LANGS_JSON = JSON.stringify(Object.fromEntries(Object.entries(LANGS).map(([name, rules]) => [name, SETS.indexOf(rules)])))

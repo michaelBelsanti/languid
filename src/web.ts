@@ -20,6 +20,7 @@ import { CHANGE_CARD_CSS, changeCardHtml } from './change-card.ts'
 import { MACHINE_CARD_CSS, machineCardHtml, machineLineHtml, type MachineCardContext, type MachineLine } from './machine-card.ts'
 import { XRPC_CALL, xrpcCallView, xrpcCallWhere, type XrpcCallView } from './xrpc-view.ts'
 import { REQUEST_SCOPES, scopeChangeView, scopeQuestion } from './scope-change.ts'
+import { LANGS_JSON, RULES_JS, SCAN_JS } from './highlight.ts'
 
 export interface Page {
   status: number
@@ -310,6 +311,17 @@ const FOOT_AND_SHELL = [
   'a,button,.app-nav a.item,.app-nav .gear,form.composer .pill,form.composer .send,form.composer .opt,.feedback,.feedback>button,.threads .rename,.threads .archive,.tile{transition:none!important}',
   'button:hover,button:active{border-width:1px}',
   '#log>*,details[open].tool .io,details[open].calls>.list{animation:none}',
+  // The one fade (Cameron, 2026-12-05): what arrives in a chat while you watch rises 4px into place; your own message
+  // is quicker. Never history on load, never with reduced motion (chat.js adds .arrive, then takes it off).
+  '#chat .arrive{animation:arrive .2s ease-out both}#chat .msg.user.arrive,#chat>#log>.pics.arrive{animation-duration:.12s}',
+  '@keyframes arrive{from{opacity:0;transform:translateY(4px)}}',
+  // The thread shows once chat.js has rendered it and put it at its end, so the first paint is never the top of the
+  // thread or its raw markdown. Without the script it shows anyway, after 2s.
+  '#chat:not([data-ready])>#log{visibility:hidden;animation:ready 0s 2s forwards}@keyframes ready{to{visibility:visible}}',
+  '@media (prefers-reduced-motion:reduce){#chat .arrive{animation:none}}',
+  // Jump to latest: a round Control over the middle of the box, while the end of the thread is out of view.
+  'form.composer>.latest{position:absolute;bottom:100%;left:50%;z-index:1;width:var(--control);height:var(--control);margin:0 0 var(--s-2) calc(var(--control) / -2);padding:0;display:inline-grid;place-items:center;border:1px solid var(--muted);border-radius:50%;background:var(--bg);color:var(--fg);cursor:pointer}',
+  'form.composer>.latest:hover{border-color:var(--fg)}form.composer>.latest:focus-visible{outline:1.5px solid var(--fg);outline-offset:2px}form.composer>.latest[hidden]{display:none}form.composer>.latest svg{width:20px;height:20px}',
   ':is(details.tool,details.calls,details.work)>summary .dot,.approval{transition-duration:.12s}',
   '@media (prefers-reduced-motion:reduce){.shell.running{animation:none}}',
 ].join('')
@@ -393,8 +405,9 @@ const DOCS_CSS = [
   'article.docs :is(.code-block,.cmd) .copy svg{width:13px;height:13px}',
   'article.docs :is(.code-block,.cmd) code{color:var(--ink2)}',
   // Highlighting (src/highlight.ts): the command in ink, flags and keywords lilac, strings clay, comments quietest.
-  'article.docs .tk-x{color:var(--fg);font-weight:var(--w-medium)}article.docs :is(.tk-k,.tk-f){color:var(--syn-k)}article.docs .tk-s{color:var(--syn-s)}',
-  'article.docs .tk-p{color:var(--fg)}article.docs :is(.tk-n,.tk-v){color:var(--muted)}article.docs .tk-c{color:var(--faint);font-style:italic}',
+  // The chat's code blocks (.md, chat.js) get the same.
+  ':is(article.docs,.md) .tk-x{color:var(--fg);font-weight:var(--w-medium)}:is(article.docs,.md) :is(.tk-k,.tk-f){color:var(--syn-k)}:is(article.docs,.md) .tk-s{color:var(--syn-s)}',
+  ':is(article.docs,.md) .tk-p{color:var(--fg)}:is(article.docs,.md) :is(.tk-n,.tk-v){color:var(--muted)}:is(article.docs,.md) .tk-c{color:var(--faint);font-style:italic}',
   'article.docs .note{margin:16px 0;padding:.7rem 1.1rem;border:1px solid var(--hair);border-radius:14px;font-size:.92em;color:var(--muted)}',
   'article.docs .note>:first-child{margin-top:0}article.docs .note>:last-child{margin-bottom:0}',
   // Tables: no frame, a small caps head, hairlines between rows.
@@ -1020,8 +1033,9 @@ const STYLE = [
   '.md code{background:var(--code);border-radius:6px;padding:.08em .35em;font-size:.88em}.md pre code{background:none;padding:0;font-size:inherit}',
   '.md pre{white-space:pre;margin:.75rem 0;background:var(--code);border:1px solid var(--hair);border-radius:14px}',
   '.md .code-block{margin:.75rem 0;border:1px solid var(--hair);border-radius:14px;overflow:hidden;background:var(--code)}',
-  // Copy sits in the block's top-right corner, over the code, on the block's own fill.
-  '.md .code-block{position:relative}.md .code-block .code-toolbar{position:absolute;top:.4rem;right:.4rem;z-index:1;display:flex;border-radius:var(--r-pill);background:var(--code)}',
+  // Copy sits in the block's top-right corner, over the code, on the block's own fill. Its fill reaches the corner's
+  // edges, so a long first line stops cleanly at it instead of showing round Copy.
+  '.md .code-block{position:relative}.md .code-block .code-toolbar{position:absolute;top:0;right:0;z-index:1;display:flex;padding:.4rem .4rem .4rem .5rem;background:var(--code)}',
   '.md .code-block pre{margin:0;border:0;border-radius:0}',
   '.md .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}',
   '.md blockquote{margin:.6rem 0;padding-left:1rem;border-left:2px solid var(--hair);color:var(--muted)}',
@@ -4526,6 +4540,8 @@ function itemsHtml(items: ChatItem[], live: ChatCall[] = [], after: (call: strin
 /** Small stroked icons for the composer, drawn in the text color. */
 const icon = ICON_NAV
 const ICON_SEND = icon('<path d="M12 19V5.5M6.5 11 12 5.5l5.5 5.5"/>')
+/** Send's arrow turned down: the chat's "Jump to latest". */
+const ICON_LATEST = icon('<path d="M12 5v13.5M6.5 13l5.5 5.5 5.5-5.5"/>')
 const ICON_MIC = icon('<rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M6 11.5a6 6 0 0 0 12 0M12 17.5v3"/>')
 const ICON_STOP = icon('<rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" stroke="none"/>')
 const ICON_MODEL = icon('<path d="M12 4.5c.6 3.6 2.4 5.4 6 6-3.6.6-5.4 2.4-6 6-.6-3.6-2.4-5.4-6-6 3.6-.6 5.4-2.4 6-6z"/><path d="M18 16.5c.2 1.1.8 1.7 1.9 1.9-1.1.2-1.7.8-1.9 1.9-.2-1.1-.8-1.7-1.9-1.9 1.1-.2 1.7-.8 1.9-1.9z"/>')
@@ -4828,6 +4844,8 @@ export const CHAT_JS = String.raw`(() => {
   const RULE_WORDS = ${JSON.stringify(RULE_WORDS)}
   const root = document.getElementById('chat')
   if (!root) return
+  // The page places itself (at the latest message); a reload never restores an old position first.
+  if ('scrollRestoration' in history) history.scrollRestoration = 'manual'
   const base = root.dataset.base || '/agents/' + encodeURIComponent(root.dataset.agent)
   const log = document.getElementById('log')
   const form = document.getElementById('composer')
@@ -4901,7 +4919,18 @@ export const CHAT_JS = String.raw`(() => {
       }
     }
   }
-  const codeBlock = (text) => {
+  // Code is highlighted as the docs do it (src/highlight.ts, the same scanner), when the fence names a language it knows.
+  const HL_RULES = ${RULES_JS}
+  const HL_LANGS = ${LANGS_JSON}
+  const scan = ${SCAN_JS}
+  const codeText = (text, lang) => {
+    const code = el('code')
+    const rules = HL_RULES[HL_LANGS[(lang || '').toLowerCase()]]
+    if (!rules) code.textContent = text
+    else scan(text, rules, (cls, s) => code.appendChild(cls ? el('span', 'tk-' + cls, s) : document.createTextNode(s)))
+    return code
+  }
+  const codeBlock = (text, lang) => {
     const block = el('div', 'code-block')
     const toolbar = block.appendChild(el('div', 'code-toolbar'))
     const button = toolbar.appendChild(el('button', 'code-copy'))
@@ -4930,7 +4959,7 @@ export const CHAT_JS = String.raw`(() => {
         }, 2000)
       }
     })
-    block.appendChild(el('pre')).appendChild(el('code', null, text))
+    block.appendChild(el('pre')).appendChild(codeText(text, lang))
     return block
   }
   // Markdown, the subset models write: paragraphs, headings, lists, fences, quotes, tables, rules,
@@ -5033,9 +5062,10 @@ export const CHAT_JS = String.raw`(() => {
       } else if ((m = FENCE.exec(l))) {
         const close = new RegExp('^ {0,3}' + m[1][0] + '{' + m[1].length + ',} *$')
         const body = []
+        const lang = l.slice(l.indexOf(m[1]) + m[1].length).trim().split(/\s/)[0]
         for (i++; i < ls.length && !close.test(ls[i]); i++) body.push(ls[i])
         i++
-        out.appendChild(codeBlock(body.join('\n')))
+        out.appendChild(codeBlock(body.join('\n'), lang))
       } else if (RULE.test(l)) {
         out.appendChild(el('hr'))
         i++
@@ -5088,13 +5118,83 @@ export const CHAT_JS = String.raw`(() => {
     return node
   }
 
-  const atBottom = () => window.innerHeight + window.scrollY >= document.body.scrollHeight - 80
+  // Scrolling (the window scrolls). While the owner is at the bottom, what arrives keeps them there; once they
+  // scroll up, nothing moves them, and a round button takes them back. A message they send goes near the top, just
+  // under the bar, and the chat column holds a minimum height so the page ends exactly there: the reply grows into
+  // room that is already on screen, and nothing that goes away mid-run (the working line, a closed fold) can pull
+  // the page up under them. Never animated.
+  const fromBottom = () => document.documentElement.scrollHeight - window.innerHeight - window.scrollY
+  const atBottom = () => fromBottom() < 80
+  const toBottom = () => window.scrollTo(0, document.documentElement.scrollHeight)
+  // The owner's latest message, held at the top while its reply comes.
+  let anchor = null
+  // Where the page scrolls to put the anchor under the bar. offsetTop, so its fade's rise doesn't count.
+  const anchorAt = () => {
+    const bar = document.querySelector('.thread-bar')
+    const under = bar && !bar.hidden ? Math.max(0, bar.getBoundingClientRect().bottom) : 0
+    const top = log.getBoundingClientRect().top + window.scrollY + anchor.offsetTop - log.offsetTop
+    return top - under - (parseFloat(getComputedStyle(log).rowGap) || 16)
+  }
+  function reserve() {
+    if (!anchor || !anchor.isConnected) return
+    const doc = document.documentElement.scrollHeight
+    const outside = doc - root.getBoundingClientRect().height
+    root.style.minHeight = Math.max(0, Math.ceil(anchorAt() + window.innerHeight - outside)) + 'px'
+  }
+  // After the page changes: keep an owner who was at the bottom there.
+  function settle(stick) {
+    if (stick) toBottom()
+    showLatest()
+  }
+  // The owner's own message: it goes up under the bar, unless they are reading further up the thread.
+  function hold(node, stick) {
+    anchor = node
+    reserve()
+    if (stick) window.scrollTo(0, Math.max(0, anchorAt()))
+    showLatest()
+  }
+  const latest = el('button', 'latest')
+  latest.type = 'button'
+  latest.hidden = true
+  latest.setAttribute('aria-label', 'Jump to latest')
+  latest.title = 'Jump to latest'
+  latest.insertAdjacentHTML('afterbegin', ${JSON.stringify(ICON_LATEST)})
+  form.prepend(latest)
+  function showLatest() {
+    latest.hidden = fromBottom() < 160
+  }
+  latest.addEventListener('click', () => {
+    toBottom()
+    showLatest()
+    input.focus({ preventScroll: true })
+  })
+  let scrollFrame = 0
+  window.addEventListener('scroll', () => {
+    if (!scrollFrame) scrollFrame = requestAnimationFrame(() => { scrollFrame = 0; showLatest() })
+  }, { passive: true })
+  window.addEventListener('resize', () => {
+    reserve()
+    showLatest()
+  })
+
+  // Something new in the thread fades in (chat.css .arrive: the one fade Languid has). History never does.
+  function arrive(node) {
+    node.classList.add('arrive')
+    const done = (ev) => {
+      if (ev.target !== node) return
+      node.classList.remove('arrive')
+      node.removeEventListener('animationend', done)
+    }
+    node.addEventListener('animationend', done)
+    return node
+  }
   const add = (node) => {
     const stick = atBottom()
     log.querySelector('.empty')?.remove()
     if (working && working.parentNode === log) log.insertBefore(node, working)
     else log.appendChild(node)
-    if (stick) window.scrollTo(0, document.body.scrollHeight)
+    arrive(node)
+    settle(stick)
     return node
   }
   const byId = (sel, id) => [...log.querySelectorAll(sel)].find((n) => n.dataset.id === id)
@@ -6003,8 +6103,11 @@ export const CHAT_JS = String.raw`(() => {
     box.append(to, render(el('div', 'msg assistant'), text))
     let at = d.closest('details.work')
     while (at && at.nextElementSibling?.matches('.sent-msg')) at = at.nextElementSibling
-    if (at) at.after(box)
-    else add(box)
+    if (at) {
+      const stick = atBottom()
+      at.after(arrive(box))
+      settle(stick)
+    } else add(box)
   }
 
   // A change to a file, as changeHtml in web.ts draws it: the file and counts, then each hunk's lines.
@@ -6134,9 +6237,10 @@ export const CHAT_JS = String.raw`(() => {
       settleWork(w)
     }
     const trail = w.querySelector(':scope>.trail')
-    trail.appendChild(d)
+    // A step fades in only where it can be seen: in a closed fold it would fade the next time the fold opens.
+    trail.appendChild(w.open ? arrive(d) : d)
     refreshWork(w)
-    if (stick) window.scrollTo(0, document.body.scrollHeight)
+    settle(stick)
     return d
   }
 
@@ -6335,13 +6439,16 @@ export const CHAT_JS = String.raw`(() => {
 
   function handle(e) {
     if (e.type === 'queued_sent') {
-      // A queued message is in the thread now: it moves into the conversation where the agent read it.
+      // A queued message is in the thread now: it moves into the conversation where the agent read it,
+      // and goes up under the bar like one just sent.
+      const stick = atBottom()
       for (const n of [...queuedBox.children]) if (n.dataset.id === e.id) n.remove()
       queuedBox.hidden = !queuedBox.children.length
       const pics = queuedPics.get(e.id) || []
       queuedPics.delete(e.id)
+      let row = null
       if (pics.length) {
-        const row = el('div', 'pics')
+        row = el('div', 'pics')
         for (const p of pics) {
           const img = row.appendChild(el('img'))
           img.src = p.url
@@ -6354,17 +6461,23 @@ export const CHAT_JS = String.raw`(() => {
         msg.appendChild(el('span', 'who', 'You'))
         msg.appendChild(document.createTextNode(e.text))
         add(msg)
+        row = row || msg
       }
+      if (row) hold(row, stick)
       return
     }
     if (e.type === 'text') {
       clearPending()
-      fadeIn(add(render(el('div', 'msg assistant'), e.text)), 0)
+      add(render(el('div', 'msg assistant'), e.text))
     } else if (e.type === 'saved') {
       const replies = log.querySelectorAll('.msg.assistant:not(.working):not(.sent-msg>.msg)')
       const last = replies[replies.length - 1]
       // Words said on the way (in a fold) get none: only the reply does.
-      if (last && !last.classList.contains('note') && !(last.nextElementSibling && last.nextElementSibling.classList.contains('feedback'))) last.after(feedbackNode(e.message))
+      if (last && !last.classList.contains('note') && !(last.nextElementSibling && last.nextElementSibling.classList.contains('feedback'))) {
+        const stick = atBottom()
+        last.after(arrive(feedbackNode(e.message)))
+        settle(stick)
+      }
     } else if (e.type === 'tool_call') {
       if (!byId('details.tool', e.id)) addCall(callNode(e))
     } else if (e.type === 'tool_result') {
@@ -6430,26 +6543,6 @@ export const CHAT_JS = String.raw`(() => {
   function clearPending() {
     working?.remove()
     working = null
-  }
-
-  // A freshly-arrived reply fades in as one block: after the render, its text is wrapped in
-  // spans that fade (chat.css .fresh). No token-by-token reveal; Languid does not type.
-  function fadeIn(node, shown) {
-    const walk = document.createTreeWalker(node, NodeFilter.SHOW_TEXT)
-    const fresh = []
-    let seen = 0
-    for (let t = walk.nextNode(); t; t = walk.nextNode()) {
-      const n = t.nodeValue.length
-      if (seen + n > shown && t.nodeValue.trim()) fresh.push([t, Math.max(0, shown - seen)])
-      seen += n
-    }
-    for (const [t, at] of fresh) {
-      const tail = at ? t.splitText(at) : t
-      const span = el('span', 'fresh')
-      tail.replaceWith(span)
-      span.appendChild(tail)
-    }
-    return node
   }
 
   async function poll() {
@@ -6784,13 +6877,15 @@ export const CHAT_JS = String.raw`(() => {
       renderTray()
       if (r.queued) {
         queuedPics.set(r.queued, sent)
-        queuedBox.appendChild(queuedNode({ id: r.queued, text, images: sent.length }))
+        const stick = atBottom()
+        queuedBox.appendChild(arrive(queuedNode({ id: r.queued, text, images: sent.length })))
         queuedBox.hidden = false
-        window.scrollTo(0, document.body.scrollHeight)
+        settle(stick)
         return
       }
       // The run ended as the message went: it started a new one, which this page follows now.
       clearRunActivity()
+      let mine = null
       if (sent.length) {
         const row = el('div', 'pics')
         for (const p of sent) {
@@ -6798,14 +6893,16 @@ export const CHAT_JS = String.raw`(() => {
           img.src = p.url
           img.alt = 'Image sent with the message'
         }
-        add(row)
+        mine = add(row)
       }
       if (text) {
         const msg = el('div', 'msg user')
         msg.appendChild(el('span', 'who', 'You'))
         msg.appendChild(document.createTextNode(text))
         add(msg)
+        mine = mine || msg
       }
+      if (mine) hold(mine, true)
       run = r.run
       since = r.since || 0
       followRun()
@@ -6846,6 +6943,7 @@ export const CHAT_JS = String.raw`(() => {
       input.value = ''
       grow()
       canSend()
+      let mine = null
       if (sent.length) {
         const pics = el('div', 'pics')
         for (const p of sent) {
@@ -6853,7 +6951,7 @@ export const CHAT_JS = String.raw`(() => {
           img.src = p.url
           img.alt = 'Image sent with the message'
         }
-        add(pics)
+        mine = add(pics)
         pending = pending.filter((p) => !sent.includes(p))
         renderTray()
       }
@@ -6862,8 +6960,10 @@ export const CHAT_JS = String.raw`(() => {
         msg.appendChild(el('span', 'who', 'You'))
         msg.appendChild(document.createTextNode(text))
         add(msg)
+        mine = mine || msg
       }
-      window.scrollTo(0, document.body.scrollHeight)
+      // The new message goes up under the bar, with the reply's room under it.
+      if (mine) hold(mine, true)
       run = r.run
       since = r.since || 0
       if (r.thread !== thread) {
@@ -7122,10 +7222,16 @@ export const CHAT_JS = String.raw`(() => {
     input.setSelectionRange(input.value.length, input.value.length)
   }
 
+  // The thread opens at its latest message, at once. Fonts that arrive after can move it: until the owner scrolls
+  // themselves, it stays at the end.
+  toBottom()
+  root.dataset.ready = ''
+  let touched = false
+  for (const type of ['wheel', 'touchmove', 'keydown', 'mousedown']) window.addEventListener(type, () => { touched = true }, { once: true, passive: true })
+  document.fonts?.ready.then(() => { if (!touched) toBottom(); showLatest() })
   if (run) {
     followRun()
   } else {
-    window.scrollTo(0, document.body.scrollHeight)
     watchTasks()
   }
 })()

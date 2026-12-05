@@ -125,7 +125,8 @@ Your agent's [memory blocks](#memory-blocks) carry across all threads.
 ## Use the browser chat
 
 - **Speak:** tap the mic in the message box. Your words appear as text you can edit before you send.
-- **Copy:** use the button beside 👍 and 👎 on any reply.
+- **Copy:** use the button beside 👍 and 👎 on any reply, or **Copy** on a code block.
+- **Scrolling:** a message you send moves to the top, with its reply coming in under it. Scroll up to read back and nothing moves you; the round arrow over the message box takes you to the latest.
 - **Drafts:** what you type and don't send stays in that thread's message box, in this browser, until you send it.
 - **Background tabs:** the tab's title says **Done**, **Needs you**, **Stopped** or **Failed** when something happens while you're looking elsewhere.
 - **Keyboard:** `/` goes to the message box, `⌘K` (`Ctrl+K`) searches threads, `⌘⇧O` (`Ctrl+Shift+O`) starts a new thread, `Enter` sends and `Shift+Enter` adds a line. On a question, `⌘Enter` (`Ctrl+Enter`) allows and `Esc` denies.

@@ -9,7 +9,7 @@ The tokens live in `src/web.ts` (`SCALE`, `TOKENS_LIGHT`, `TOKENS_DARK`, `FOOT_A
 1. **The shell is state.** An agent's state is drawn with the snail's shell, never with colour. Idle is the spiral, faint and still. Running turns the whole spiral steadily about its own centre; with reduced motion it stands still. Done is the whole shell. Needs you is the shell with its head up. Failed or stopped is a plain X.
 2. **A question means you.** Anything waiting on the owner (an approval, the Inbox count, the message box when the agent is asking) shows the asking icon, a question mark that starts as a curl of shell (`ICON_NEEDS_YOU`). In a list of agents, the one waiting shows its shell with the head up. Neither is ever red.
 3. **Ink and paper.** No colour (save the docs' code highlighting), no shadows, no tinted cards, no gradients. Space separates things; hairlines divide rows. The only filled surface is the block under code, commands and diffs.
-4. **Fast.** The name is slow; the interface isn't. Every transition is 120ms ease-out or less. Hovers are instant and never change an element's size. Nothing fades, pulses or lingers. The running spiral is the only loop.
+4. **Fast.** The name is slow; the interface isn't. Every transition is 120ms ease-out or less. Hovers are instant and never change an element's size. Nothing fades, pulses or lingers, with one exception: new chat messages fade in. What arrives in a chat while you watch (a reply, a step, an approval, your own message) rises 4px into place over 200ms ease-out (120ms for your own); nothing in history on load, nothing with reduced motion (Cameron, 2026-12-05). The running spiral is the only loop.
 
 ## Colour
 
@@ -166,5 +166,5 @@ One thing per slide, in one sentence of plain text. No subtitles or secondary li
 - **No cards.** Panels, tiles and shadows go; space separates things. (Some older settings pages still use bordered cards; replace them when you touch those pages.)
 - **No colour for state.** The shell, the asking icon, the check and the X replace green, amber and red, and read the same in both themes.
 - **No snail decoration.** The mark appears whole, as the logo or an empty state.
-- **No slow motion.** Changes land in 120ms.
+- **No slow motion.** Changes land in 120ms. New chat messages fading in is the one exception (see Fast).
 - **No time pressure.** No elapsed timers, countdowns or "worked for 1m 12s" on agent work. Say what the agent is doing, never how long it's taking (Cameron, 2026-11-27: "We never add time pressure").
