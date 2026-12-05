@@ -277,3 +277,16 @@ test('receive: dedupe before anything, guests named and capped apart from the ow
   assert.deepEqual(answers.at(-1), ['r-resumed', 'call-2', false, false])
   for (const r of runs.values()) r.status = 'done'
 })
+
+test('a message that can\'t start a run is reported for the ops log; out of credit and rate limits are not', async () => {
+  const failed: { app: string; agent: string; error: string }[] = []
+  let error = new Error('clientMessageId must be a string of 1 to 128 characters')
+  const inbound = new Inbound<object>({ send: async () => { throw error }, run: () => undefined, answer: async () => false, failed: (f) => void failed.push(f), log: () => undefined })
+  const outlet: Outlet = { limits: { maxLen: 2000, split: (t) => [t] }, post: async () => undefined, askOwner: async () => undefined }
+  const ctx = { entry: {}, policy: policy(), routes: { get: () => undefined, set: () => undefined }, outlet, title: 't', placeWords: 'p', silent: true, reminder: () => '', errorText: () => '', buttonPrefix: 'x', note: () => undefined }
+  assert.equal((await inbound.receive(msg(), ctx)).taken, false)
+  assert.deepEqual(failed, [{ app: 'discord', agent: 'scout', error: 'clientMessageId must be a string of 1 to 128 characters' }])
+  error = new Error('rate limited for 30s')
+  await inbound.receive(msg(), ctx)
+  assert.equal(failed.length, 1)
+})

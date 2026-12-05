@@ -8084,6 +8084,18 @@ export function createService(opts: ServeOptions) {
     saveState(s)
   }
 
+  /**
+   * A chat message that should have started a run and couldn't (2026-12-05: every Colibri wake failed for hours, seen only in
+   * stdout): an error in the ops log, kind inbound, once per agent, app and error an hour. Never the owner's Inbox.
+   */
+  const inboundFailures = new Lru<string, true>(500, 3600_000)
+  const inboundFailed = (f: { app: string; agent: string; error: string }) => {
+    const error = f.error.replace(/\s+/g, ' ').slice(0, 300)
+    const key = `${f.app}|${f.agent}|${error}`
+    if (inboundFailures.has(key)) return
+    inboundFailures.set(key, true)
+    ops.event({ level: 'error', kind: 'inbound', message: `${f.app}: a message couldn't start a run: ${error}`, subject: f.agent, method: `inbound ${f.app}` })
+  }
   const discord = new DiscordBots({
     load: chatAppState,
     update: chatAppUpdate,
@@ -8096,6 +8108,7 @@ export function createService(opts: ServeOptions) {
     answer: chatAppAnswer('discord'),
     waiting: chatAppWaiting,
     limitGuests: chatAppLimited,
+    inboundFailed,
     guestLimits,
     log,
     replied: (bot, firstMs, runStartMs, lagMs) => health.discordReply(bot, firstMs, runStartMs, lagMs),
@@ -8115,6 +8128,7 @@ export function createService(opts: ServeOptions) {
     answer: chatAppAnswer('telegram'),
     waiting: chatAppWaiting,
     limitGuests: chatAppLimited,
+    inboundFailed,
     guestLimits,
     stop: async (run) => {
       const r = runs.get(run)
@@ -8158,6 +8172,7 @@ export function createService(opts: ServeOptions) {
       run: chatAppRun,
       answer: async () => false,
       limitGuests: chatAppLimited,
+      failed: inboundFailed,
       log,
     },
     { limits: guestLimits },

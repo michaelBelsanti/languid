@@ -57,6 +57,8 @@ export interface DiscordBotEntry {
 
 /** What the bots need from the service. */
 export interface BotHost {
+  /** A message that couldn't start a run, for the ops log (src/inbound/index.ts InboundHost.failed). */
+  inboundFailed?: InboundHost<DiscordBotEntry>['failed']
   load(): State
   update(change: (s: State) => void): void
   /** Resolve/create the thread, call beforeRun with it, then start or join its run. */
@@ -152,7 +154,7 @@ export class DiscordBots {
   constructor(host: BotHost) {
     this.host = host
     this.inbound = new Inbound<DiscordBotEntry>(
-      { send: (e, input, beforeRun) => host.send(e, input, beforeRun), run: (id) => host.run(id), answer: (r, c, a, al) => host.answer(r, c, a, al), ...(host.waiting ? { waiting: host.waiting } : {}), ...(host.limitGuests ? { limitGuests: host.limitGuests } : {}), log: (l) => host.log(l) },
+      { send: (e, input, beforeRun) => host.send(e, input, beforeRun), run: (id) => host.run(id), answer: (r, c, a, al) => host.answer(r, c, a, al), ...(host.waiting ? { waiting: host.waiting } : {}), ...(host.limitGuests ? { limitGuests: host.limitGuests } : {}), ...(host.inboundFailed ? { failed: host.inboundFailed } : {}), log: (l) => host.log(l) },
       host.guestLimits ? { limits: host.guestLimits } : {},
     )
   }

@@ -35,6 +35,8 @@ export interface InboundHost<E> {
   answer(run: string, callId: string, approved: boolean, always?: boolean): Promise<boolean>
   /** The waiting call a button's token names, among the agent's running runs (after a deploy too). */
   waiting?(agent: string, token: string): WaitingCall | undefined
+  /** A message that should have started a run couldn't: for the ops log (never the owner's Inbox). */
+  failed?(f: { app: App; agent: string; error: string }): void
   /** Whether the agent's owner turned Limit guests on (off by default): guests' turn and spend caps apply. */
   limitGuests?(agent: string): boolean | Promise<boolean>
   log(line: string): void
@@ -147,6 +149,8 @@ export class Inbound<E> {
       // Nothing started: the same message, delivered again (a catch-up, a retry), may try again.
       this.seen.forget(dedupe)
       ctx.note(`couldn't pass a message to the agent: ${why}`, true)
+      // Out of credit and rate limits are the owner's, not the service's: everything else is ops'.
+      if (!isCreditError(err) && !/^rate limited/.test(why)) this.host.failed?.({ app: m.app, agent: m.agent, error: why })
       if (ctx.silent) return { taken: false, why: `couldn't start: ${why}` }
       // A guest hears only that it failed, not why (the owner's credit, their limits).
       const replyTo = 'replyTo' in prep ? prep.replyTo : ctx.replyTo
