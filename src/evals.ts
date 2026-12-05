@@ -29,6 +29,7 @@ import type { AgentStore } from './store.ts'
 import { piTools, withoutIntention } from './tools.ts'
 import type { StateView } from './state-access.ts'
 import { parseSpaceUri } from './space-uri.ts'
+import { budgetRefusal } from './owners.ts'
 
 const DEFS = 'ai.languid.eval.defs'
 
@@ -877,7 +878,7 @@ export interface EvalOptions {
   trials: number
   /** provider/model to run the trials on instead of the agent's own. */
   model?: string
-  /** provider/model of the judge, for judgeChecks. Never the model under test. Default: the agent's, then the installation's. */
+  /** provider/model of the judge, for judgeChecks. Never the model under test. Default: resolveJudge (the agent's, the installation's, the agent's own model). */
   judge?: string
   /** Leave every case's scripts unscored. */
   untrustedScripts?: boolean
@@ -909,9 +910,38 @@ export interface EvalActors {
   writer: Actor
 }
 
-/** The judge model for an agent: the run's, else the agent's setting, else the installation's. */
+/** Where a judge came from: the run's --judge, the agent's setting, the installation's default, or the agent's own model. */
+export type JudgeSource = 'run' | 'agent' | 'host' | 'own'
+
+/** What resolveJudge reads of an agent's config record. */
+export type JudgeConfig = { provider?: string; model?: string; evals?: { judge?: string } }
+
+/** The installation's judge for agents without their own: `languid eval judge --default`, else LANGUID_EVAL_JUDGE. */
+export function hostJudge(state: StateView, env: NodeJS.ProcessEnv = process.env): string | undefined {
+  return state.evalJudge || env.LANGUID_EVAL_JUDGE?.trim() || undefined
+}
+
+/**
+ * The judge for an agent's judgeChecks: the run's, else the agent's setting, else the
+ * installation's default (skipped when it is the model under test or `usable` refuses it, as when
+ * the owner can't pay for it), else the agent's own model, so an install with no default still judges.
+ */
+export function resolveJudge(
+  state: StateView,
+  config: JudgeConfig | undefined,
+  opts: { wanted?: string; underTest?: string; usable?: (spec: string) => boolean; env?: NodeJS.ProcessEnv } = {},
+): { spec: string; source: JudgeSource } | undefined {
+  if (opts.wanted) return { spec: opts.wanted, source: 'run' }
+  if (config?.evals?.judge) return { spec: config.evals.judge, source: 'agent' }
+  const host = hostJudge(state, opts.env)
+  if (host && host !== opts.underTest && (opts.usable?.(host) ?? true)) return { spec: host, source: 'host' }
+  if (config?.provider && config?.model) return { spec: `${config.provider}/${config.model}`, source: 'own' }
+  return undefined
+}
+
+/** The judge's spec, explicit or the installation's: what the examiner and sleep use (they fall back to the agent's model themselves, or skip judging). */
 export function judgeFor(state: StateView, config: any, wanted?: string): string | undefined {
-  return wanted ?? config?.evals?.judge ?? state.evalJudge ?? process.env.LANGUID_EVAL_JUDGE ?? undefined
+  return wanted ?? config?.evals?.judge ?? hostJudge(state)
 }
 
 export const DEFAULT_DAILY_TRIALS = 50
@@ -931,13 +961,21 @@ export async function evalAgent(state: State, entry: AgentEntry, cases: CaseRef[
   const model = opts.model ?? ownModel
   const { provider, model: id } = splitModel(model)
   if (!opts.models.getModel(provider as any, id)) throw new Error(`unknown model ${model}`)
-  const judgeSpec = judgeFor(state, config.value, opts.judge)
+  // The installation's default judge only when this service can call it and the owner's credit covers it.
+  const usable = (spec: string) => {
+    const j = splitModel(spec)
+    const m = opts.models.getModel(j.provider as never, j.model)
+    return !!m && !budgetRefusal(state, entry.owner, m)
+  }
+  const resolved = resolveJudge(state, config.value as JudgeConfig, { wanted: opts.judge, underTest: model, usable })
+  const judgeSpec = resolved?.spec
   let judge: Model<any> | undefined
-  if (judgeSpec) {
-    if (judgeSpec === model) throw new Error(`the judge (${judgeSpec}) must not be the model under test; pick another with --judge`)
-    const j = splitModel(judgeSpec)
+  if (resolved) {
+    // An explicit judge must differ from the model under test; the agent's own model is the last resort, and may grade itself.
+    if ((resolved.source === 'run' || resolved.source === 'agent') && resolved.spec === model) throw new Error(`the judge (${resolved.spec}) must not be the model under test; pick another with --judge`)
+    const j = splitModel(resolved.spec)
     judge = opts.models.getModel(j.provider as any, j.model)
-    if (!judge) throw new Error(`unknown judge model ${judgeSpec}`)
+    if (!judge) throw new Error(`unknown judge model ${resolved.spec}`)
   } else if (cases.some((c) => c.value.steps.some((s) => (s.checks ?? []).some((k) => k.grader.$type === `${DEFS}#judgeCheck`)))) {
     throw new Error(`these cases need a judge model: set one with \`languid eval judge ${entry.name} <provider/model>\` or pass --judge`)
   }

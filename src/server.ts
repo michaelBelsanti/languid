@@ -10344,6 +10344,15 @@ export function createService(opts: ServeOptions) {
 
     const models = await (await ownerModels(who.did)).getAvailable()
     const state = reads.view()
+    // The judge the agent gets without one of its own: the installation's if the owner can use it, else the agent's model.
+    const ownSpec = `${h.config.provider}/${h.config.model}`
+    const judgeDefault = evals.resolveJudge(state, { provider: h.config.provider, model: h.config.model }, {
+      underTest: ownSpec,
+      usable: (spec) => {
+        const m = models.find((x) => `${x.provider}/${x.id}` === spec)
+        return !!m && !budgetRefusal(state, h.entry.owner, m, ownerFunded(h.entry.owner, m))
+      },
+    })?.spec
     return writePage(
       req,
       res,
@@ -10363,7 +10372,7 @@ export function createService(opts: ServeOptions) {
         runs: runRecs.slice(0, 20).map(row),
         ...(run ? { run } : {}),
         ...(h.config.evals?.judge ? { judge: h.config.evals.judge } : {}),
-        ...(evals.judgeFor(state, {}) ? { judgeDefault: evals.judgeFor(state, {}) } : {}),
+        ...(judgeDefault ? { judgeDefault, judgeDefaultName: models.find((m) => `${m.provider}/${m.id}` === judgeDefault)?.name ?? judgeDefault } : {}),
         dailyTrials: h.config.evals?.dailyTrials ?? evals.DEFAULT_DAILY_TRIALS,
         usedToday: await evals.trialsToday(h.session, h.entry),
         models: models.map((m) => ({ value: `${m.provider}/${m.id}`, name: `${m.name} (${m.provider})` })),

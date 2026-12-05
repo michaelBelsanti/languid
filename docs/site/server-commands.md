@@ -68,7 +68,7 @@ These read the agent's data straight from the PDS, so they run only on the compu
 | `languid eval gate <agent>` | Run your gated cases and the held-out ones. It exits with an error unless all pass |
 | `languid eval list <agent>` | The agent's cases and last 10 runs |
 | `languid eval show <agent> <run>` | One run, trial by trial |
-| `languid eval judge <agent> [provider/id]` | Show or set the model that grades the agent's cases. `--default` sets it for every agent without one |
+| `languid eval judge <agent> [provider/id]` | Show or set the model that grades the agent's cases. `--default` sets it for every agent without one (else `LANGUID_EVAL_JUDGE`, else the agent's own model) |
 | `languid eval export <agent>` | Print trials as JSON lines, for training. `--run <id>`, `--since <date>`, `--pairs`, `--holdout` |
 
 `eval run` and `eval gate` flags: `--trials <n>` (default 3, up to 100), `--concurrency auto|<n>`, `--model provider/id`, `--judge provider/id`. `eval run` also takes `--suite <address>` to run a published suite, and `--trust` to let that suite's scripts run.

@@ -67,8 +67,10 @@ export interface EvalsView {
   /** The run picked with ?run=, trial by trial. */
   run?: EvalRunRow & { results: EvalTrialRow[] }
   judge?: string
-  /** Where the judge comes from when the agent has none of its own. */
+  /** The judge the agent gets when it has none of its own (evals.resolveJudge), as provider/model. */
   judgeDefault?: string
+  /** That model's name. */
+  judgeDefaultName?: string
   dailyTrials: number
   usedToday: number
   /** Models for the judge picker, as provider/id with a name. */
@@ -289,7 +291,7 @@ export function evalsPage(v: EvalsView): Page {
 
   // ---- developer details: the judge, the daily budget, tries per test and the CLI, folded away.
   const judgeOptions =
-    `<option value=""${v.judge ? '' : ' selected'}>${v.judgeDefault ? `The installation's (${esc(v.judgeDefault)})` : 'None'}</option>` +
+    `<option value=""${v.judge ? '' : ' selected'}>${v.judgeDefault ? `${esc(v.judgeDefaultName ?? v.judgeDefault)} (default)` : 'None'}</option>` +
     v.models.map((m) => `<option value="${esc(m.value)}"${m.value === v.judge ? ' selected' : ''}>${esc(m.name)}</option>`).join('')
   const cli = `languid eval add ${v.handle} case.json`
   const dev =

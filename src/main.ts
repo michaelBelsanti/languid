@@ -2355,7 +2355,12 @@ async function main() {
         const spec = args[0]
         const config = await new SpaceRepo(agent, entry.space).get(NSID.agentConfig, 'self')
         if (!config) throw new Error(`${entry.name} has no config`)
-        if (!spec) return console.log(evals.judgeFor(state, config.value) ?? 'none: set one with languid eval judge <handle> <provider/model>, or for every agent with --default')
+        if (!spec) {
+          const own = config.value as import('./evals.ts').JudgeConfig
+          const j = evals.resolveJudge(state, own, { underTest: `${own.provider}/${own.model}` })
+          const from = { run: '', agent: '', host: ' (the installation\'s default)', own: ' (the agent\'s own model)' }
+          return console.log(j ? `${j.spec}${from[j.source]}` : 'none: set one with languid eval judge <handle> <provider/model>, or for every agent with --default')
+        }
         if (!spec.includes('/')) throw new UsageError('the judge is provider/model', cmd)
         const value = { ...(config.value as any), evals: { ...(config.value as any).evals, judge: spec }, updatedAt: new Date().toISOString() }
         await new SpaceRepo(agent, entry.space).put(NSID.agentConfig, 'self', value)

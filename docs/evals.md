@@ -98,7 +98,7 @@ The rules:
 - **Unscored isn't failed.** If a grader can't decide (a script threw, the judge errored), the check is `unscored`. That isn't a pass, and it's reported apart from failures, so a broken grader doesn't look like a bad agent.
 - **A failed gate stops the case.** Later steps are recorded as `skipped`.
 - **Scores run from 0 to 1000**, because lexicons have no floats. Script and judge scores pass at 500.
-- **Judges never use the model under test.** Each agent has a judge model on its Evals page (or `languid eval judge <agent> <provider/model>`), defaulting to the installation's (`languid eval judge --default <provider/model>`). A run whose cases need a judge doesn't start without one.
+- **The judge**, in order: the run's `--judge`; the agent's own setting on its Evals page (or `languid eval judge <agent> <provider/model>`); the installation's default (`languid eval judge --default <provider/model>`, else `LANGUID_EVAL_JUDGE`; hosted Languid sets `languid/inkling-2-small`), when the owner's credit covers it and it isn't the model under test; else the agent's own model. A judge you pick never uses the model under test; the agent's own model may grade itself only as the last resort. `languid eval judge <agent>` shows which one applies.
 - **Scripts run only from cases you trust**: your own, the agent's, and suites you opted into with `--trust`.
 
 ## Running evals

@@ -8,7 +8,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from '@earendil-works/pi-ai'
-import { gradeCall, gradeRecord, pointer, summarize, verdictOf, type CallSeen, type CheckResult } from '../src/evals.ts'
+import type { StateView } from '../src/state-access.ts'
+import { gradeCall, gradeRecord, pointer, resolveJudge, summarize, verdictOf, type CallSeen, type CheckResult } from '../src/evals.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
@@ -367,4 +368,22 @@ test('a case saved from a conversation replays the thread up to the marked reply
     checkCase(v, 'saved')
     assert.throws(() => caseFromThread(thread, messages as any, new Map(), { at: '3c', verdict: 'good', by: 'did:plc:owner' }), /the owner's, not the agent's/)
   })
+})
+
+test('the judge: the run\'s, the agent\'s, the installation\'s default, then the agent\'s own model', () => {
+  const view = (v: object = {}) => v as StateView
+  const own = { provider: 'openrouter', model: 'x/agent' }
+  const env = { LANGUID_EVAL_JUDGE: 'languid/inkling-2-small' }
+  const host = { env }
+  assert.deepEqual(resolveJudge(view(), { ...own, evals: { judge: 'a/agent-judge' } }, { ...host, wanted: 'r/run-judge' }), { spec: 'r/run-judge', source: 'run' })
+  assert.deepEqual(resolveJudge(view(), { ...own, evals: { judge: 'a/agent-judge' } }, host), { spec: 'a/agent-judge', source: 'agent' })
+  assert.deepEqual(resolveJudge(view(), own, host), { spec: 'languid/inkling-2-small', source: 'host' })
+  // `languid eval judge --default` wins over the environment.
+  assert.deepEqual(resolveJudge(view({ evalJudge: 's/state-judge' }), own, host), { spec: 's/state-judge', source: 'host' })
+  // A default the owner can't use, or that is the model under test, gives way to the agent's own model.
+  assert.deepEqual(resolveJudge(view(), own, { ...host, usable: () => false }), { spec: 'openrouter/x/agent', source: 'own' })
+  assert.deepEqual(resolveJudge(view(), own, { ...host, underTest: 'languid/inkling-2-small' }), { spec: 'openrouter/x/agent', source: 'own' })
+  // A self-hosted install with no default: the agent's own model.
+  assert.deepEqual(resolveJudge(view(), own, { env: {} }), { spec: 'openrouter/x/agent', source: 'own' })
+  assert.equal(resolveJudge(view(), {}, { env: {} }), undefined)
 })

@@ -52,7 +52,7 @@ If earlier standards fail with the lines, the card says how many.
 ## What checks cost, and how to limit them
 
 - Checks spend [credit](models.md#pay-with-languid-credit), like a conversation.
-- A judge model grades the checks that need judgment. Pick the judge under **Developer details** on the [Standards](/agent/standards) page.
+- A judge model grades the checks that need judgment. On Languid it's Inkling 2 Small by default, paid from your credit; without credit for it, your agent's own model judges. Pick another under **Developer details** on the [Standards](/agent/standards) page.
 - **Checks a day**, under **Developer details**, caps how many tries your agent may start without you. **Trials per test** there sets how many times **Check now** runs each test (3 by default).
 
 ## For developers
