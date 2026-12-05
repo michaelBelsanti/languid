@@ -83,6 +83,8 @@ export interface Policy {
   guests: boolean
   /** Other bots may start turns (the loop guard still caps them). Off by default. */
   bots?: boolean
+  /** The app already decided this agent answers (Colibri's routing, src/colibri-route.ts): taken unless the place is off; unaddressed is overheard. */
+  decided?: boolean
 }
 
 /** An approval question for the owner, with the buttons to answer it. */

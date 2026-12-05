@@ -646,16 +646,19 @@ export const TOOL_SPECS: Spec[] = [
     executor: 'harness',
     locks: false,
     description:
-      'Act in Colibri (colibri.social) as yourself: join a Space from a colibri.social/invite/ link, post a message in a channel (optionally as a reply), or leave a Space. Nobody is asked: your Colibri settings say where you may post and whether you may join or leave, and a refusal says why. ' +
-      'Messages are plain text up to 2048 bytes; @handle mentions are linked for you.',
+      'Act in Colibri (colibri.social) as yourself: join a Space from a colibri.social/invite/ link, post a message in a channel or thread (optionally as a reply), open a thread from a message for longer work, react to a message, or leave a Space. Nobody is asked: your Colibri settings say where you may post and whether you may join, open threads or leave, and a refusal says why. ' +
+      'Messages are plain text; a long one is split at paragraph breaks into messages of up to 2048 bytes. @handle mentions are linked for you.',
     parameters: obj(
       {
-        action: { type: 'string', enum: ['join', 'post', 'leave'], description: 'join, post or leave' },
+        action: { type: 'string', enum: ['join', 'post', 'thread', 'react', 'leave'], description: 'join, post, thread (open one from a message), react or leave' },
         invite: str('join: the invite link'),
         space: str('post, leave: the Space, by name, handle or DID. Omit when you are in one Space only.'),
-        channel: str('post: the channel name or its space URI'),
-        text: str('post: the message'),
-        replyTo: str('post: the uri of the message you answer, from colibri action "read"'),
+        channel: str('post: the channel name, or the space URI of a channel or thread'),
+        text: str('post: the message. thread: its first message'),
+        replyTo: str('post: the uri of the message you answer'),
+        message: str('thread: the uri of the message to open it from. react: the uri of the message to react to'),
+        name: str("thread: its title, a few words"),
+        emoji: str('react: the emoji (default 👍)'),
       },
       ['action'],
     ),

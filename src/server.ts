@@ -78,7 +78,7 @@ import { decide, DEFAULT_POLICY, isServiceRule, isWriteRule, isXrpcRule, parsePo
 import { SITE_HEADERS, SiteHost, sitesHostname } from './sites.ts'
 import { DiscordBots } from './discord/bots.ts'
 import { TelegramBots } from './telegram/bots.ts'
-import { GuestLimits } from './inbound/guard.ts'
+import { GuestLimits, Lru } from './inbound/guard.ts'
 import { findWaiting } from './inbound/buttons.ts'
 import type { StartInput } from './inbound/types.ts'
 import { maybeProfileBoot } from './boot-profile.ts'
@@ -192,8 +192,9 @@ import { discordRoutes } from './routes/discord.ts'
 import { telegramRoutes } from './routes/telegram.ts'
 import { isSpaceUri, parseSpaceUri } from './space-uri.ts'
 import { accessWords, addMember, COLIBRI_MOD_SCOPE, lacksManage, parseRequestPath, requestKey, requestPath, spaceHostOf, spaceWords, type AccessDecision, type AccessRequest, type SpaceAccessArgs, type SpaceAccessOutcome } from './space-access.ts'
-import { appViewCall, changeColibriSettings, COLIBRI, colibriAppView, colibriLevel, type AppViewCall, type ColibriAgent } from './colibri.ts'
-import { colibriReceive, ColibriListener, socketUrl, SYNC, type ColibriEntry } from './colibri-listen.ts'
+import { appViewCall, changeColibriSettings, COLIBRI, colibriAppView, colibriHooks, colibriLevel, readLevel, runColibri, spaceSwitch, type AppViewCall, type ColibriAgent } from './colibri.ts'
+import { colibriWake, ColibriListener, isThreadRef, socketUrl, SYNC, type ColibriEntry } from './colibri-listen.ts'
+import { namesOf } from './colibri-route.ts'
 import { Inbound } from './inbound/index.ts'
 import { colibriSettingsPage, type ColibriPageView } from './colibri-page.ts'
 import type { PendingSignIn } from './inbox-page.ts'
@@ -8142,6 +8143,8 @@ export function createService(opts: ServeOptions) {
     },
     { limits: guestLimits },
   )
+  /** The newest Colibri message each agent was shown in each place (in memory): <earlier> starts after it. */
+  const colibriShown = new Lru<string, number>(5000, 7 * 24 * 3600_000)
   const colibriListener = new ColibriListener({
     agents: () =>
       Object.values(reads.view().agents)
@@ -8166,25 +8169,58 @@ export function createService(opts: ServeOptions) {
       return colibriAs({ did: h.entry.agent.did, session: h.session, pds: reads.view().pds })(nsid, o)
     },
     member: (agent, member) => void store(agent, null).then((h) => h.setColibriMember(member), (e: unknown) => log(`colibri ${agent}: Colibri membership not saved: ${e instanceof Error ? e.message : e}`)),
-    wake: async (agent, n, where) => {
+    listensIn: async (agent, spaces) => {
+      const h = await store(agent, null)
+      const settings = h.colibriSettings()
+      const out: string[] = []
+      for (const sp of spaces) {
+        for (const c of sp.channels) if ((!c.type || c.type === COLIBRI.textChannel) && colibriLevel(settings, c.space) === 'all') out.push(c.space)
+      }
+      // Its own threads, and those it talked in, unless their channel is off.
+      const threads = [...Object.keys(h.entry.colibriThreads ?? {}), ...Object.keys(h.entry.colibriRoutes ?? {}).filter(isThreadRef)]
+      for (const t of new Set(threads)) if (spaces.some((sp) => sp.did === parseSpaceUri(t)?.spaceDid) && colibriLevel(settings, t, h.entry.colibriThreads?.[t]?.channel) !== 'off') out.push(t)
+      return out
+    },
+    running: (run) => runs.get(run)?.status === 'running',
+    wake: async (agent, heard, where, signals) => {
       const h = await store(agent, null)
       const owner = h.entry.owner ?? reads.installOwner()
       if (!owner) throw new Error('the agent has no owner')
-      return colibriReceive(
+      const state = reads.view()
+      const ownerHandle = state.owners?.[owner]?.handle ?? (owner === state.owner?.did ? state.owner.handle : undefined)
+      // Every Languid agent on this service, by DID, for the routing and the block.
+      const agents = new Map<string, { names: string[]; mine: boolean }>()
+      for (const a of Object.values(state.agents)) {
+        // An owner's own account counts as an agent only when Colibri says it's a bot (the routing reads isBot).
+        if (a.agent.did === h.entry.agent.did || a.agent.did === a.owner) continue
+        agents.set(a.agent.did, { names: namesOf({ handle: a.agent.handle, displayName: displayNameOf(a) }), mine: (a.owner ?? reads.installOwner()) === owner })
+      }
+      const call = colibriAs({ did: h.entry.agent.did, session: h.session, pds: state.pds })
+      const shownKey = (place: string) => `${agent}|${place}`
+      return colibriWake(
         colibriInbound,
         {
           agent,
-          owner,
-          level: colibriLevel(h.colibriSettings(), n.thread, n.message?.channel, n.channel),
+          did: h.entry.agent.did,
+          names: namesOf({ handle: h.entry.agent.handle, displayName: displayNameOf(h.entry) }),
+          owner: { did: owner, ...(ownerHandle ? { handle: ownerHandle } : {}) },
+          settings: h.colibriSettings(),
+          agents,
           routes: { get: (k) => h.entry.colibriRoutes?.[k], set: (k, thread) => h.setColibriRoute(k, thread) },
+          threads: { owns: (ref) => !!h.entry.colibriThreads?.[ref], own: (ref, channel) => h.ownColibriThread(ref, channel), channelOf: (ref) => h.entry.colibriThreads?.[ref]?.channel },
+          call: (nsid, o) => call(nsid, o),
+          shown: { get: (place) => colibriShown.get(shownKey(place)), set: (place, at) => colibriShown.set(shownKey(place), at) },
+          react: (message, emoji) => runColibri('colibri_send', { did: h.entry.agent.did, session: h.session, pds: state.pds }, { action: 'react', message, emoji }, { call }),
           note: (line) => log(`colibri ${agent}: ${line}`),
         },
-        n,
+        heard,
+        signals,
         where,
       )
     },
     log,
   })
+  colibriHooks.threadOwned = (agent) => colibriListener.refresh(agent)
 
   /** The owner's computers (joined, or named by one of their agents), and whether `agent` may use each. */
   async function agentComputers(owner: string, agent: string) {
@@ -8461,6 +8497,17 @@ export function createService(opts: ServeOptions) {
    * An agent's Colibri settings (src/colibri-page.ts): where it may post, by Space and channel, and whether it may join
    * and leave. Whoever owns the agent in Languid sets them (for Void, Void's own account); nobody else is asked.
    */
+  /** The time zone the signed-in person's browser told us (the languid_tz cookie), if it's a real one. */
+  function ownerZoneCookie(req: http.IncomingMessage): string | undefined {
+    const raw = /(?:^|;\s*)languid_tz=([^;]+)/.exec(req.headers.cookie ?? '')?.[1]
+    try {
+      const z = raw ? decodeURIComponent(raw) : undefined
+      return z && validZone(z) ? z : undefined
+    } catch {
+      return undefined
+    }
+  }
+
   async function colibriSettingsRequest(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = signedInPage(req, res, ip, true)
     if (!who) return
@@ -8478,16 +8525,28 @@ export function createService(opts: ServeOptions) {
         level: form.get('level') ?? undefined,
         toggle: form.get('toggle') ?? undefined,
         value: form.get('value') ?? undefined,
+        instructions: form.get('instructions') ?? undefined,
       })
+      // The owner's time zone, for times in Colibri turns: their browser's, as of this save.
+      const zone = ownerZoneCookie(req)
+      if (next && zone) next.zone = zone
       if (!next) {
         issueNotice(who.did, path, 'error', 'That change isn’t one this page makes.')
         return seeOther(res, path)
       }
       await withLock(h.entry.name, () => h.updateConfig({ colibri: next }))
       log(`${h.entry.name}: Colibri settings changed`)
+      colibriListener.refresh(h.entry.name)
       return seeOther(res, path)
     }
-    const settings = h.colibriSettings()
+    let settings = h.colibriSettings()
+    // Times in Colibri turns are in the owner's zone: kept the first time they open this page.
+    const zone = ownerZoneCookie(req)
+    if (zone && !settings.zone && h.configTrusted) {
+      settings = { ...settings, zone }
+      const next = settings
+      await withLock(h.entry.name, () => h.updateConfig({ colibri: next })).catch((e: unknown) => log(`${h.entry.name}: Colibri time zone not saved: ${e instanceof Error ? e.message : e}`))
+    }
     const call = colibriAs({ did: h.entry.agent.did, session: h.session, pds: reads.view().pds })
     let spaces: ColibriPageView['spaces'] = []
     let unreachable: string | undefined
@@ -8501,8 +8560,15 @@ export function createService(opts: ServeOptions) {
             did: c.did,
             name: c.name ?? c.handle ?? c.did,
             ...(c.handle ? { handle: c.handle } : {}),
-            default: mine?.default ?? 'mentions',
-            channels: (ch.channels ?? []).filter((x) => x.type === COLIBRI.textChannel).map((x) => ({ space: x.space, name: x.name ?? x.space, ...(mine?.channels?.[x.space] ? { level: mine.channels[x.space] } : {}) })),
+            default: readLevel(mine?.default) ?? 'mentions',
+            channels: (ch.channels ?? []).filter((x) => x.type === COLIBRI.textChannel).map((x) => {
+              const level = readLevel(mine?.channels?.[x.space])
+              return { space: x.space, name: x.name ?? x.space, ...(level ? { level } : {}) }
+            }),
+            threads: spaceSwitch(settings, c.did, 'threads'),
+            typing: spaceSwitch(settings, c.did, 'typing'),
+            seen: spaceSwitch(settings, c.did, 'seen'),
+            instructions: mine?.instructions ?? '',
           }
         }),
       )

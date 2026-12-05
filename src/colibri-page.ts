@@ -1,12 +1,14 @@
-// An agent's Colibri settings (`/agents/<name>/settings/colibri`): for each Space it's in, where it may post (Off,
-// Mentions, Anytime) by channel and for new channels, and whether it may join Spaces from invite links or leave them.
-// The settings decide; nobody is asked (src/colibri.ts colibriCheck). Each control is a form of its own: a press saves.
+// An agent's Colibri settings (`/agents/<name>/settings/colibri`): for each Space it's in, how it takes part (Off,
+// Mentions, All) by channel and for new channels, Threads for work, Typing, Seen reaction and Instructions; and whether
+// it may join Spaces from invite links or leave them. The settings decide; nobody is asked (src/colibri.ts colibriCheck).
+// Each control is a form of its own: a press saves. No helper sentences (Cameron's copy rule): labels and tags only.
 
 import { KIT_CSS, notice, section } from './ui-kit.ts'
+import { MAX_INSTRUCTIONS } from './colibri.ts'
 import type { ColibriLevel } from './records.ts'
 import { esc, page, type Page } from './web.ts'
 
-export const LEVEL_WORD: Record<ColibriLevel, string> = { off: 'Off', mentions: 'Mentions', anytime: 'Anytime' }
+export const LEVEL_WORD: Record<ColibriLevel, string> = { off: 'Off', mentions: 'Mentions', all: 'All' }
 
 export interface ColibriPageView {
   /** The agent's name as shown. */
@@ -20,6 +22,10 @@ export interface ColibriPageView {
     /** Level for channels without their own. */
     default: ColibriLevel
     channels: { space: string; name: string; level?: ColibriLevel }[]
+    threads: boolean
+    typing: boolean
+    seen: boolean
+    instructions: string
   }[]
   join: boolean
   leave: boolean
@@ -39,6 +45,7 @@ const CSS =
   '.app-body>main .c-seg button:hover{background:var(--tint);color:var(--fg)}' +
   '.app-body>main .c-seg button[aria-pressed=true]{background:var(--fg);color:var(--bg)}' +
   '.c-seg button:focus-visible{outline:var(--stroke) solid var(--fg);outline-offset:-4px}' +
+  '.c-ins{padding:var(--s-2)}.c-ins label{display:block;font-size:var(--t-md);margin-bottom:var(--s-2)}.c-ins form{margin:0}.c-ins textarea{min-height:5.5rem;font:inherit;font-size:var(--t-sm)}.c-ins .c-save{display:flex;justify-content:flex-end;margin-top:var(--s-2)}' +
   '@media(max-width:47.99rem){.c-row{padding-left:var(--s-1);padding-right:var(--s-1)}.c-row form{flex:1 1 100%}.c-seg{width:100%}.app-body>main .c-seg button{flex:1}}' +
   '</style>'
 
@@ -49,14 +56,14 @@ function levels(action: string, fields: Record<string, string>, current: Colibri
   return (
     `<form method="post" action="${esc(action)}">${Object.entries(fields).map(([k, v]) => hidden(k, v)).join('')}` +
     `<span class="c-seg" role="group" aria-label="${esc(label)}">` +
-    (['off', 'mentions', 'anytime'] as const).map((l) => `<button name="level" value="${l}" aria-pressed="${l === current}">${LEVEL_WORD[l]}</button>`).join('') +
+    (['off', 'mentions', 'all'] as const).map((l) => `<button name="level" value="${l}" aria-pressed="${l === current}">${LEVEL_WORD[l]}</button>`).join('') +
     `</span></form>`
   )
 }
 
-function toggle(action: string, name: string, on: boolean, label: string): string {
+function toggle(action: string, name: string, on: boolean, label: string, space?: string): string {
   return (
-    `<form method="post" action="${esc(action)}">${hidden('toggle', name)}${hidden('value', on ? 'off' : 'on')}` +
+    `<form method="post" action="${esc(action)}">${space ? hidden('space', space) : ''}${hidden('toggle', name)}${hidden('value', on ? 'off' : 'on')}` +
     `<button type="submit" class="k-sw" role="switch" aria-checked="${on}" aria-label="${esc(label)}"><span class="lbl">${on ? 'On' : 'Off'}</span><span class="track" aria-hidden="true"></span></button></form>`
   )
 }
@@ -70,6 +77,13 @@ export function colibriSettingsPage(v: ColibriPageView): Page {
       `<ul class="k-list">` +
         sp.channels.map((c) => row(`#${esc(c.name)}`, levels(action, { space: sp.did, channel: c.space }, c.level ?? sp.default, `#${c.name} in ${sp.name}`))).join('') +
         row('New channels', levels(action, { space: sp.did }, sp.default, `New channels in ${sp.name}`), true) +
+        row('Threads for work', toggle(action, 'threads', sp.threads, `Threads for work in ${sp.name}`, sp.did)) +
+        row('Typing', toggle(action, 'typing', sp.typing, `Typing in ${sp.name}`, sp.did)) +
+        row('Seen reaction', toggle(action, 'seen', sp.seen, `Seen reaction in ${sp.name}`, sp.did)) +
+        `<li><div class="c-ins"><form method="post" action="${esc(action)}">${hidden('space', sp.did)}` +
+        `<label for="ins-${esc(sp.did)}">Instructions</label>` +
+        `<textarea id="ins-${esc(sp.did)}" name="instructions" rows="3" maxlength="${MAX_INSTRUCTIONS}">${esc(sp.instructions)}</textarea>` +
+        `<div class="c-save"><button type="submit">Save</button></div></form></div></li>` +
         `</ul>`,
     ),
   )

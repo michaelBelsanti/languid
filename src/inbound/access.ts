@@ -23,6 +23,7 @@ export function decide(m: InboundMessage, p: Policy): Decision {
     return p.dm === 'anyone' ? { take: true, overheard: false } : no('a direct message from someone it does not answer')
   }
   if (p.place === 'off') return no('this place is off')
+  if (p.decided) return { take: true, overheard: m.addressed === 'none' }
   const addressed = m.addressed === 'mention' || m.addressed === 'reply' || m.addressed === 'name'
   if (!known) {
     if (!p.guests) return no('from someone other than its owner')

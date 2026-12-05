@@ -58,6 +58,8 @@ export interface AgentEntry {
   colibri?: true
   /** Colibri channel or thread (space ref) -> the thread its mentions wake the agent in (src/colibri-listen.ts). */
   colibriRoutes?: Record<string, string>
+  /** Colibri threads (space ref) it opened or was first addressed in, so owns: the channel each is beside (src/colibri-route.ts). */
+  colibriThreads?: Record<string, { channel?: string }>
   /** Its computer.node and computer.permissions records carry the service's proof (store.ts adoptUnsignedControl). */
   controlSigned?: boolean
   /** Its config, Machine and tool.approval records carry the service's proof (store.ts adoptUnsignedRecords). */

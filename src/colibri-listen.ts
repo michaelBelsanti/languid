@@ -1,32 +1,53 @@
-// Colibri wake-on-mention (docs/site/colibri.md). Each agent in a Colibri Space keeps one WebSocket to
-// Colibri's AppView (social.colibri.beta.sync.subscribeEvents), subscribed to its communities. When
-// someone mentions the agent or replies to it there, Colibri raises a notification on that socket, and
-// the agent gets a run in the Languid thread kept for that channel. It decides whether to answer. Its
-// Colibri settings (colibriCheck) say where it may post; nobody is asked. A channel set to Off doesn't wake it.
+// Colibri listening (docs/site/colibri.md, docs/context/inbound.md#colibri). Each agent in a Colibri Space keeps
+// one WebSocket to Colibri's AppView (social.colibri.beta.sync.subscribeEvents), subscribed to its communities
+// (notifications: mentions of it and replies to it) and to the channels it's set to All in, plus the Colibri
+// threads it owns or has talked in (every message there: messageEvent). Each message goes through the routing
+// (src/colibri-route.ts): an agent wakes only for what's addressed to it, its own threads, or, on All, what no
+// other agent has taken. Woken, it gets a run in the Languid thread kept for that channel or Colibri thread,
+// with a <colibri> block (src/colibri-context.ts), and answers with colibri_send. While the run goes it shows
+// as typing there (the Typing switch); with Seen reaction on it reacts 👀 first.
 //
-// Nothing about Colibri's messages is kept: a route (channel -> thread) per channel, and in memory the
-// notification ids already handled. Logs say connected, disconnected and woke, never what was written.
+// Nothing about Colibri's messages is kept: a route (place -> thread) per place, the Colibri threads it owns,
+// and in memory what it has handled and been shown. Logs say connected, disconnected and woke, never what was written.
 
-import { COLIBRI } from './colibri.ts'
+import { COLIBRI, colibriLevel, spaceSettings, spaceSwitch } from './colibri.ts'
+import { colibriBlock, colibriNotes, personName } from './colibri-context.ts'
+import { claimWaitMs, colibriAddressing, namesOf, readMessage, routeMessage, stickyOf, threadOwnerOf, type ColibriMsg } from './colibri-route.ts'
+import type { Addressing } from './inbound/addressing.ts'
+import { Lru } from './inbound/guard.ts'
 import type { Inbound } from './inbound/index.ts'
-import { DATA_NOTE, escText, safeName } from './inbound/render.ts'
 import type { RouteStore } from './inbound/route.ts'
 import type { InboundMessage, Outlet } from './inbound/types.ts'
+import type { ColibriSettings } from './records.ts'
+import { parseSpaceUri } from './space-uri.ts'
 
 export const SYNC = {
   subscribeEvents: 'social.colibri.beta.sync.subscribeEvents',
   subscribe: 'social.colibri.beta.sync.defs#subscribe',
+  unsubscribe: 'social.colibri.beta.sync.defs#unsubscribe',
   heartbeat: 'social.colibri.beta.sync.defs#heartbeat',
+  typing: 'social.colibri.beta.sync.defs#typing',
   ack: 'social.colibri.beta.sync.defs#ack',
   subscribed: 'social.colibri.beta.sync.defs#subscribed',
   notification: 'social.colibri.beta.sync.defs#notificationEvent',
+  message: 'social.colibri.beta.sync.defs#messageEvent',
+  typingEvent: 'social.colibri.beta.sync.defs#typingEvent',
+  threadEvent: 'social.colibri.beta.sync.defs#threadEvent',
   drain: 'social.colibri.beta.sync.defs#drainNotice',
   error: 'social.colibri.beta.sync.defs#error',
   listNotifications: 'social.colibri.beta.notification.listNotifications',
   updateSeenForMessage: 'social.colibri.beta.notification.updateSeenForMessage',
+  getThread: 'social.colibri.beta.thread.getThread',
+  getChannel: 'social.colibri.beta.channel.getChannel',
 } as const
 
-/** Whether agents listen on Colibri for mentions (on unless LANGUID_COLIBRI_LISTEN=0, or Colibri is off). */
+/** A Colibri thread's space type. */
+export const THREAD_TYPE = 'social.colibri.beta.channel.thread'
+
+/** Whether a space ref is a Colibri thread (not a channel). */
+export const isThreadRef = (ref: string | undefined) => !!ref && parseSpaceUri(ref)?.spaceType === THREAD_TYPE
+
+/** Whether agents listen on Colibri (on unless LANGUID_COLIBRI_LISTEN=0, or Colibri is off). */
 export const colibriListenEnabled = () => process.env.LANGUID_COLIBRI_LISTEN !== '0' && process.env.LANGUID_COLIBRI !== '0'
 
 /** The parts of social.colibri.beta.notification.defs#notificationView read here. */
@@ -43,10 +64,24 @@ export interface ColibriNotification {
   seenAt?: string
 }
 
+/** A thread view's parts read here (social.colibri.beta.thread.defs#threadView). */
+export interface ThreadView {
+  space: string
+  channel?: string
+  community?: string
+  name?: string
+  createdBy?: string
+  messageCount?: number
+  anchorMessage?: unknown
+}
+
 export type Frame =
   | { type: 'ack' }
   | { type: 'subscribed'; communities: string[] }
   | { type: 'notification'; notification: ColibriNotification }
+  | { type: 'message'; channel: string; message: ColibriMsg }
+  | { type: 'typing'; did: string; channel: string }
+  | { type: 'thread'; event: string; thread: ThreadView }
   | { type: 'drain'; deadline?: string }
   | { type: 'error'; error: string; message?: string }
   | { type: 'other' }
@@ -79,6 +114,18 @@ export function parseFrame(raw: unknown): Frame | undefined {
       const notification = parseNotification(v.notification)
       return notification ? { type: 'notification', notification } : { type: 'other' }
     }
+    case SYNC.message: {
+      // New messages only: not edits, deletes, or history a bridge imported.
+      if (v.event !== 'create' || v.imported === true || !str(v.channel)) return { type: 'other' }
+      const message = readMessage(v.message, v.channel)
+      return message ? { type: 'message', channel: v.channel, message } : { type: 'other' }
+    }
+    case SYNC.typingEvent:
+      return str(v.did) && str(v.channel) ? { type: 'typing', did: v.did, channel: v.channel } : { type: 'other' }
+    case SYNC.threadEvent: {
+      const t = v.thread as ThreadView | undefined
+      return str(v.event) && t && str(t.space) ? { type: 'thread', event: v.event, thread: t } : { type: 'other' }
+    }
     case SYNC.drain:
       return { type: 'drain', ...(str(v.deadline) ? { deadline: v.deadline } : {}) }
     case SYNC.error:
@@ -88,39 +135,68 @@ export function parseFrame(raw: unknown): Frame | undefined {
   }
 }
 
-/** Whether a notification wakes the agent: a mention of it or a reply to it, by someone else, in a message it can read. */
+/** Whether a notification may wake the agent: a mention of it or a reply to it, by someone else, in a message it can read. */
 export function wakes(n: ColibriNotification, self: string): boolean {
   return (n.kind === 'mention' || n.kind === 'reply') && n.author.did !== self && !!n.message
 }
 
-/** The Colibri place a wake lives in: the thread when it happened in one, else the channel. One Languid thread each. */
+/** The Colibri place a message lives in: the thread when it happened in one, else the channel. One Languid thread each. */
 export const placeOf = (n: ColibriNotification) => n.thread ?? n.message?.channel ?? n.channel
 
-/** What the agent reads around a wake: who and where (before the message), and how to answer (after it). */
-export function wakeWords(n: ColibriNotification, where: { community?: string; channel?: string }): { context: string; instructions: string } {
-  const who = n.author.handle && n.author.handle !== 'handle.invalid' ? `@${safeName(n.author.handle)}` : n.author.did
-  const place = `${safeName(where.community ?? n.community)}/#${safeName(where.channel, '?')}${n.threadName ? ` (thread "${safeName(n.threadName)}")` : ''}`
-  const uri = escText(n.message?.uri ?? '').replace(/"/g, '&quot;')
+/** Something heard on Colibri that may wake the agent: a notification (mention, reply) or a message in a place it listens to. */
+export interface Heard {
+  kind: 'mention' | 'reply' | 'message'
+  message: ColibriMsg
+  community?: string
+  /** The Colibri thread it's in, if any. */
+  thread?: string
+  /** The channel that thread is beside, when the notification says. */
+  parent?: string
+  threadName?: string
+  /** The notification, to mark seen once handled. */
+  notification?: ColibriNotification
+}
+
+/** A notification as heard: the agent is the one mentioned or replied to. */
+export function heardOf(n: ColibriNotification, self: string): Heard {
+  const m = n.message!
+  const place = m.channel ?? n.thread ?? n.channel
   return {
-    context: `${who} ${n.kind === 'reply' ? 'replied to you' : 'mentioned you'} on Colibri in ${place}. ${DATA_NOTE}`,
-    instructions: `Your plain text here reaches no one there. Use your judgement: answer only if it's worth answering, else stay quiet. To answer, call colibri_send with action "post" and replyTo "${uri}".`,
+    kind: n.kind === 'reply' ? 'reply' : 'mention',
+    message: {
+      uri: m.uri,
+      rkey: m.rkey,
+      channel: place,
+      author: n.author,
+      text: m.text ?? '',
+      at: Date.parse(m.createdAt ?? n.indexedAt ?? '') || Date.now(),
+      mentions: n.kind === 'mention' ? [self] : [],
+      ...(n.kind === 'reply' ? { parent: { author: self } } : {}),
+    },
+    community: n.community,
+    ...(n.thread ? { thread: n.thread } : isThreadRef(place) ? { thread: place } : {}),
+    ...((n.thread || isThreadRef(place)) && n.channel !== (n.thread ?? place) ? { parent: n.channel } : {}),
+    ...(n.threadName ? { threadName: n.threadName } : {}),
+    notification: n,
   }
 }
 
-/** A notification as the shared inbound path takes it (src/inbound/). */
-export function colibriMessage(n: ColibriNotification, agent: string, owner: string): InboundMessage {
-  const handle = n.author.handle && n.author.handle !== 'handle.invalid' ? n.author.handle : undefined
-  const place = placeOf(n)
+/** A message as the shared inbound path takes it (src/inbound/): its id is the message's uri, so one heard both ways starts one turn. */
+export function colibriMessage(h: Heard, agent: string, owner: string, addressed: InboundMessage['addressed'], byAgent = false): InboundMessage {
+  const a = h.message.author
+  const handle = a.handle && a.handle !== 'handle.invalid' ? a.handle : undefined
+  const place = h.thread ?? h.message.channel
   return {
     app: 'colibri',
     agent,
     bot: agent,
-    place: { kind: n.thread ? 'thread' : 'group', id: place, ...(n.thread ? { parent: n.message?.channel ?? n.channel } : {}) },
-    sender: { id: n.author.did, name: n.author.displayName || handle || n.author.did, ...(handle ? { handle } : {}), isBot: !!n.author.isBot, relation: n.author.did === owner ? 'owner' : 'guest' },
-    text: n.message?.text ?? '',
-    id: `colibri:${n.id}`,
-    addressed: n.kind === 'reply' ? 'reply' : 'mention',
-    at: Date.parse(n.message?.createdAt ?? n.indexedAt ?? '') || Date.now(),
+    place: { kind: h.thread ? 'thread' : 'group', id: place, ...(h.parent ? { parent: h.parent } : {}) },
+    // Another Languid agent counts as a bot for the loop guard, labelled or not.
+    sender: { id: a.did, name: a.displayName || handle || a.did, ...(handle ? { handle } : {}), isBot: !!a.isBot || byAgent, relation: a.did === owner ? 'owner' : 'guest' },
+    text: h.message.text,
+    id: `colibri:${h.message.uri}`,
+    addressed,
+    at: h.message.at,
   }
 }
 
@@ -138,39 +214,169 @@ const COLIBRI_OUTLET: Outlet = {
   askOwner: async () => undefined,
 }
 
+/** What a wake needs about one agent and its Colibri places. */
+export interface WakeAgent {
+  agent: string
+  did: string
+  /** Names people call it by (src/colibri-route.ts namesOf). */
+  names: string[]
+  owner: { did: string; handle?: string; name?: string }
+  settings: ColibriSettings
+  /** Other Languid agents by DID: names, and whether its owner owns them too. */
+  agents: Map<string, { names: string[]; mine: boolean }>
+  routes: RouteStore
+  /** The Colibri threads it owns (opened, or first addressed in), with their channels. */
+  threads: { owns(ref: string): boolean; own(ref: string, channel?: string): void; channelOf(ref: string): string | undefined }
+  /** A Colibri AppView call as the agent. */
+  call(nsid: string, o: { method: 'GET' | 'POST'; params?: Record<string, unknown>; body?: unknown }): Promise<unknown>
+  /** The newest message time it was shown in a place (in memory). */
+  shown: { get(place: string): number | undefined; set(place: string, at: number): void }
+  /** React to a message (Seen reaction). */
+  react?(message: string, emoji: string): Promise<unknown>
+  note(line: string): void
+}
+
+/** What the socket knows that a wake asks about. */
+export interface WakeSignals {
+  /** Whether an account `isAgent` says is an agent typed or posted in `place` after `since`. */
+  othersActive(place: string, since: number, isAgent: (did: string) => boolean): boolean
+  /** Claims a message for this agent among the agents on this host: false when another took it. */
+  claim(uri: string): boolean
+  wait(ms: number): Promise<void>
+}
+
+export type WakeResult = { taken: true; run: string; place: string; typing: boolean } | { taken: false; why: string }
+
+/** How many earlier messages a wake reads. */
+const HISTORY = 30
+
+/** Small caches of what Colibri says about channels and threads: names, descriptions, owners. */
+const channelInfo = new Lru<string, { name?: string; description?: string }>(500, 10 * 60_000)
+const threadInfo = new Lru<string, ThreadView>(500, 5 * 60_000)
+
+async function getThread(w: WakeAgent, ref: string): Promise<ThreadView | undefined> {
+  const hit = threadInfo.get(ref)
+  if (hit) return hit
+  const r = (await w.call(SYNC.getThread, { method: 'GET', params: { thread: ref } }).catch(() => undefined)) as { thread?: ThreadView } | undefined
+  if (r?.thread) threadInfo.set(ref, r.thread)
+  return r?.thread
+}
+
+async function getChannel(w: WakeAgent, ref: string): Promise<{ name?: string; description?: string }> {
+  const hit = channelInfo.get(ref)
+  if (hit) return hit
+  const r = (await w.call(SYNC.getChannel, { method: 'GET', params: { channel: ref } }).catch(() => undefined)) as { channel?: { name?: string; description?: string } } | undefined
+  const v = { ...(str(r?.channel?.name) ? { name: r.channel.name } : {}), ...(str(r?.channel?.description) ? { description: r.channel.description } : {}) }
+  channelInfo.set(ref, v)
+  return v
+}
+
 /**
- * A wake through the shared inbound path: the channel's Off / Mentions / Anytime as place mode, any
- * member as a guest (the owner as the owner), other bots allowed but capped by the shared loop guard,
- * Colibri's own caps (guard.ts colibriWindows). Resolves with why it didn't wake, if it didn't; throws
- * when the run couldn't start, so the notification stays unseen and the next catch-up tries again.
+ * One heard message for one agent: the routing decides whether it answers (claiming it when no one is
+ * addressed), then the shared inbound path starts its run with the <colibri> block. Resolves with why it
+ * didn't wake, if it didn't; throws when the run couldn't start, so a notification stays unseen and the
+ * next catch-up tries again.
  */
-export async function colibriReceive(
-  inbound: Inbound<ColibriEntry>,
-  a: { agent: string; owner: string; level: 'off' | 'mentions' | 'anytime'; routes: RouteStore; note(line: string): void },
-  n: ColibriNotification,
-  where: { community?: string; channel?: string },
-): Promise<string | undefined> {
-  const m = colibriMessage(n, a.agent, a.owner)
-  const words = wakeWords(n, where)
-  const placeWords = `Colibri, ${where.community ?? 'a Space'} #${where.channel ?? '?'}${n.threadName ? `, thread "${n.threadName}"` : ''}`
-  const got = await inbound.receive(m, {
-    entry: { agent: a.agent, owner: a.owner, author: n.author.did },
-    policy: { dm: 'off', place: a.level === 'off' ? 'off' : 'mentions', guests: true, bots: true },
-    routes: a.routes,
+export async function colibriWake(inbound: Inbound<ColibriEntry>, w: WakeAgent, h: Heard, signals: WakeSignals, where: { community?: string; channel?: string } = {}): Promise<WakeResult> {
+  const m = h.message
+  if (m.author.did === w.did) return { taken: false, why: 'its own message' }
+  const place = h.thread ?? m.channel
+  const thread = h.thread ? await getThread(w, h.thread) : undefined
+  const channel = (h.thread ? (thread?.channel ?? w.threads.channelOf(h.thread) ?? h.parent) : m.channel) ?? m.channel
+  const level = colibriLevel(w.settings, place, channel)
+  if (level === 'off') return { taken: false, why: 'this channel is off' }
+
+  // Before reading anything more: what's plainly not for it (most messages in a busy channel).
+  const known = new Map<string, string[]>()
+  for (const [did, a] of w.agents) if (did !== w.did) known.set(did, a.names)
+  if (m.author.isBot && !known.has(m.author.did)) known.set(m.author.did, namesOf(m.author))
+  if (h.kind === 'message') {
+    const first = colibriAddressing(m, { did: w.did, names: w.names }, known)
+    if (first.to === 'other') return { taken: false, why: `addressed to ${first.others.join(' and ')}` }
+    if (first.to === 'none' && known.has(m.author.did)) return { taken: false, why: 'an agent wrote it, not to this one' }
+    if (first.to === 'none' && !h.thread && level !== 'all') return { taken: false, why: 'not addressed to it' }
+  }
+
+  // What came before, oldest first: for the routing (sticky, the thread's owner) and the block.
+  const listed = (await w.call(COLIBRI.listMessages, { method: 'GET', params: { channel: place, limit: HISTORY } }).catch(() => undefined)) as { messages?: unknown[] } | undefined
+  const history = (listed?.messages ?? [])
+    .map((v) => readMessage(v, place))
+    .filter((x): x is ColibriMsg => !!x && x.uri !== m.uri && x.at <= m.at)
+    .sort((a, b) => a.at - b.at)
+
+  // Agents: Languid's, and accounts Colibri labels bots.
+  const agents = new Map(known)
+  for (const x of [...history, m]) if (x.author.isBot && x.author.did !== w.did && !agents.has(x.author.did)) agents.set(x.author.did, namesOf(x.author).length ? namesOf(x.author) : [personName(x.author)])
+  const isAgent = (did: string) => agents.has(did)
+
+  const addressing: Addressing = h.kind === 'message' ? colibriAddressing(m, { did: w.did, names: w.names }, agents) : { to: 'you', how: h.kind, others: [] }
+  const owned = h.thread ? w.threads.owns(h.thread) : false
+  // The thread's start is in `history` only when the thread is short.
+  const whole = (thread?.messageCount ?? Infinity) <= HISTORY
+  const owner = h.thread ? threadOwnerOf({ owned, ...(thread?.createdBy ? { createdBy: thread.createdBy } : {}), history: whole ? history : [], me: w.did, isAgent }) : undefined
+  const route = routeMessage({
+    level,
+    byAgent: isAgent(m.author.did),
+    addressing,
+    ...(owner ? { thread: owner } : {}),
+    sticky: owner === 'me' || owner === 'other' ? 'none' : stickyOf(history, m.author.did, m.at, w.did, isAgent),
+  })
+  if (route.go === 'skip') return { taken: false, why: route.why }
+  if (route.go === 'claim') {
+    await signals.wait(claimWaitMs())
+    if (signals.othersActive(place, m.at, isAgent) || !signals.claim(m.uri)) return { taken: false, why: 'another agent took it' }
+  }
+  const addressed = route.go === 'answer' ? route.addressed : 'none'
+  if (h.thread && (owner === 'me' || (route.go === 'answer' && route.claimThread))) w.threads.own(h.thread, channel)
+
+  const [info, threadName] = await Promise.all([getChannel(w, channel), Promise.resolve(h.threadName ?? thread?.name)])
+  const community = where.community ?? h.community ?? parseSpaceUri(channel)?.spaceDid ?? 'a Space'
+  const channelName = (h.thread ? info.name : (where.channel ?? info.name)) ?? '?'
+  const space = spaceSettings(w.settings, channel)
+  const threads = spaceSwitch(w.settings, channel, 'threads')
+  const anchor = h.thread && w.routes.get(place) === undefined && thread?.anchorMessage ? readMessage(thread.anchorMessage) : undefined
+  const seenThrough = w.shown.get(place)
+  const block = colibriBlock({
+    space: community,
+    channel: channelName,
+    ...(threadName ? { thread: threadName } : {}),
+    ...(h.thread ? { ownsThread: owner === 'me' || (route.go === 'answer' && !!route.claimThread) } : {}),
+    you: w.names[0] ?? w.agent,
+    me: w.did,
+    owner: w.owner,
+    agents: new Map([...w.agents].map(([did, a]) => [did, { mine: a.mine }])),
+    instructions: { ...(info.description ? { channel: info.description } : {}), ...(space.instructions ? { space: space.instructions } : {}) },
+    history,
+    ...(seenThrough !== undefined ? { seenThrough } : {}),
+    message: m,
+    addressing,
+    ...(anchor ? { anchor } : {}),
+    ...(w.settings.zone ? { zone: w.settings.zone } : {}),
+  })
+  const msg = colibriMessage(h, w.agent, w.owner.did, addressed, isAgent(m.author.did))
+  const placeWords = `Colibri, ${community} #${channelName}${threadName ? `, thread "${threadName}"` : ''}`
+  const got = await inbound.receive(msg, {
+    entry: { agent: w.agent, owner: w.owner.did, author: m.author.did },
+    policy: { dm: 'off', place: level === 'all' ? 'anytime' : 'mentions', guests: true, bots: true, decided: true },
+    routes: w.routes,
     outlet: COLIBRI_OUTLET,
-    title: n.threadName ? `Colibri: ${n.threadName}` : `Colibri: #${where.channel ?? 'channel'}${where.community ? ` in ${where.community}` : ''}`,
+    title: threadName ? `Colibri: ${threadName}` : `Colibri: #${channelName}${community ? ` in ${community}` : ''}`,
     placeWords,
-    context: words.context,
-    instructions: words.instructions,
+    render: () => block,
+    instructions: colibriNotes({ replyTo: m.uri, inThread: !!h.thread, threads, addressed: addressed !== 'none' }),
     silent: true,
     reminder: () => '',
     errorText: () => '',
     buttonPrefix: 'c',
-    note: (t) => a.note(t),
+    note: (t) => w.note(t),
   })
-  if (got.taken) return undefined
-  if (got.why.startsWith("couldn't start")) throw new Error(got.why)
-  return got.why
+  if (!got.taken) {
+    if (got.why.startsWith("couldn't start")) throw new Error(got.why)
+    return { taken: false, why: got.why }
+  }
+  w.shown.set(place, m.at)
+  if (spaceSwitch(w.settings, channel, 'seen') && w.react) void w.react(m.uri, '👀').catch((e: unknown) => w.note(`seen reaction failed: ${e instanceof Error ? e.message : e}`))
+  return { taken: true, run: got.sent.run, place, typing: spaceSwitch(w.settings, channel, 'typing') }
 }
 
 /** The wait before reconnect attempt `n` (0-based): doubling from 1s to 5 minutes, with up to 20% jitter. */
@@ -204,6 +410,13 @@ export interface ListenAgent {
   ownersAccount?: boolean
 }
 
+/** A Space and its channels, as the listener read them. */
+export interface SpaceChannels {
+  did: string
+  name?: string
+  channels: { space: string; type?: string; name?: string }[]
+}
+
 /** What the listener needs from the service. */
 export interface ListenHost {
   /** The agents that may listen: those marked as in a Colibri Space, and accounts that may be in one already. Never an owner's own account. */
@@ -216,8 +429,12 @@ export interface ListenHost {
   call(agent: string, nsid: string, o: { method: 'GET' | 'POST'; params?: Record<string, unknown>; body?: unknown }): Promise<unknown>
   /** Colibri lists a Space for the agent (true) or none (false): its mark changes to match. */
   member(agent: string, member: boolean): void
-  /** Start the agent's run for a notification (colibriReceive). Resolves once it started, or with why it didn't wake; throws when it couldn't start. */
-  wake(agent: string, n: ColibriNotification, where: { community?: string; channel?: string }): Promise<string | void>
+  /** The channels and Colibri threads the agent hears every message in: its All channels, and the threads it owns or talked in. */
+  listensIn?(agent: string, spaces: SpaceChannels[]): Promise<string[]> | string[]
+  /** One heard message (colibriWake). Resolves with the run it started, or why not; throws when the run couldn't start. */
+  wake(agent: string, h: Heard, where: { community?: string; channel?: string }, signals: WakeSignals): Promise<WakeResult>
+  /** Whether a run is still going (typing lasts as long). */
+  running?(run: string): boolean
   log(line: string): void
   socket?: (url: string) => SocketLike
 }
@@ -228,25 +445,45 @@ export interface ListenOptions {
   staggerMs?: number
   /** How often the agent list is compared with the open sockets. */
   syncMs?: number
+  /** How often an open socket re-reads its Spaces and channels. */
+  refreshMs?: number
   /** How long a socket may take to open before it's tried again. */
   connectTimeoutMs?: number
   /** How long an agent found in no Space waits before it's asked again (unless it's marked as a member). */
   recheckMs?: number
   /** Unseen mentions at most this old are answered after a reconnect. */
   catchUpMs?: number
+  /** Between typing frames while a run goes. */
+  typingMs?: number
   backoff?: (n: number) => number
+  /** The claim's wait (tests pass a short one). */
+  wait?: (ms: number) => Promise<void>
 }
 
 const OPEN = 1
+
+/** Typing stops after this long even if the run goes on. */
+const TYPING_MAX_MS = 10 * 60_000
 
 class Conn {
   private ws?: SocketLike
   private beat?: ReturnType<typeof setInterval>
   private retry?: ReturnType<typeof setTimeout>
+  private refresher?: ReturnType<typeof setInterval>
   private acked = true
   private attempts = 0
   private stopped = false
   private names = new Map<string, string>()
+  /** What this socket is subscribed to. */
+  private communities = new Set<string>()
+  private channels = new Set<string>()
+  /** Channels it hears every message in (All): new threads there are added. */
+  private allChannels = new Set<string>()
+  /** Who typed or posted where, lately: place -> [did, at]. */
+  private activity = new Map<string, [string, number][]>()
+  /** Messages a run was started for: a notification for the same one is skipped. */
+  private taken = new Lru<string, true>(1000, 24 * 3600_000)
+  private typingIn = new Map<string, ReturnType<typeof setInterval>>()
   online = false
 
   private readonly l: ColibriListener
@@ -269,7 +506,10 @@ class Conn {
 
   private drop(code: number) {
     clearInterval(this.beat)
+    clearInterval(this.refresher)
     this.beat = undefined
+    for (const t of this.typingIn.values()) clearInterval(t)
+    this.typingIn.clear()
     const ws = this.ws
     this.ws = undefined
     if (this.online) this.l.counted(-1)
@@ -289,10 +529,30 @@ class Conn {
     this.retry = setTimeout(() => void this.connect(), wait)
   }
 
+  /** The agent's Spaces and what it listens to in them. Undefined when Colibri lists none (it stops listening). */
+  private async read(): Promise<{ communities: string[]; channels: string[] } | undefined> {
+    const { host } = this.l
+    const r = (await host.call(this.agent.name, COLIBRI.listCommunities, { method: 'GET' })) as { communities?: { did: string; name?: string }[] }
+    const communities = (r?.communities ?? []).filter((c) => str(c?.did))
+    if (!communities.length) return undefined
+    for (const c of communities) if (c.name) this.names.set(c.did, c.name)
+    const spaces: SpaceChannels[] = await Promise.all(
+      communities.map(async (c) => {
+        const ch = (await host.call(this.agent.name, COLIBRI.listChannels, { method: 'GET', params: { community: c.did } }).catch(() => ({}))) as { channels?: { space: string; type?: string; name?: string }[] }
+        const channels = (ch?.channels ?? []).filter((x) => str(x?.space))
+        for (const x of channels) if (str(x.name)) this.names.set(x.space, x.name)
+        return { did: c.did, ...(c.name ? { name: c.name } : {}), channels }
+      }),
+    )
+    const listen = (await host.listensIn?.(this.agent.name, spaces)) ?? []
+    this.allChannels = new Set(listen.filter((x) => !isThreadRef(x)))
+    return { communities: communities.map((c) => c.did), channels: [...new Set(listen)] }
+  }
+
   private async connect() {
     if (this.stopped) return
     const { host } = this.l
-    let communities: { did: string; name?: string }[]
+    let want: { communities: string[]; channels: string[] } | undefined
     let url: string
     try {
       // A person's own account never listens: mentions of it are theirs, not an agent's.
@@ -301,9 +561,8 @@ class Conn {
         this.l.forget(this.agent.name)
         return
       }
-      const r = (await host.call(this.agent.name, COLIBRI.listCommunities, { method: 'GET' })) as { communities?: { did: string; name?: string }[] }
-      communities = (r?.communities ?? []).filter((c) => str(c?.did))
-      if (!communities.length) {
+      want = await this.read()
+      if (!want) {
         host.log(`colibri ${this.agent.name}: Colibri lists no Space for it; not listening`)
         host.member(this.agent.name, false)
         this.l.forget(this.agent.name)
@@ -315,7 +574,7 @@ class Conn {
       return this.later(`couldn't connect (${e instanceof Error ? e.message : e})`)
     }
     if (this.stopped) return
-    for (const c of communities) if (c.name) this.names.set(c.did, c.name)
+    const subscribe = want
     const ws = (host.socket ?? ((u: string) => new WebSocket(u) as unknown as SocketLike))(url)
     this.ws = ws
     // A handshake that never finishes reconnects.
@@ -327,7 +586,9 @@ class Conn {
     ws.addEventListener('open', () => {
       clearTimeout(opening)
       if (this.ws !== ws) return
-      ws.send(JSON.stringify({ $type: SYNC.subscribe, communities: communities.map((c) => c.did) }))
+      this.communities = new Set(subscribe.communities)
+      this.channels = new Set(subscribe.channels)
+      ws.send(JSON.stringify({ $type: SYNC.subscribe, communities: subscribe.communities, ...(subscribe.channels.length ? { channels: subscribe.channels } : {}) }))
       this.acked = true
       clearInterval(this.beat)
       this.beat = setInterval(() => {
@@ -338,6 +599,9 @@ class Conn {
         this.acked = false
         if (ws.readyState === OPEN) ws.send(JSON.stringify({ $type: SYNC.heartbeat }))
       }, this.l.o.heartbeatMs ?? 30_000)
+      clearInterval(this.refresher)
+      this.refresher = setInterval(() => void this.refresh(), this.l.o.refreshMs ?? 10 * 60_000)
+      this.refresher.unref?.()
     })
     ws.addEventListener('message', (ev) => {
       if (this.ws !== ws) return
@@ -354,17 +618,81 @@ class Conn {
     })
   }
 
+  private send(v: unknown) {
+    if (this.ws?.readyState === OPEN) this.ws.send(JSON.stringify(v))
+  }
+
+  /** Re-read the Spaces and what to listen to, and change the subscription to match (a join, a new thread, a settings change). */
+  async refresh() {
+    if (!this.online || !this.ws) return
+    let want: { communities: string[]; channels: string[] } | undefined
+    try {
+      want = await this.read()
+    } catch (e) {
+      return this.l.host.log(`colibri ${this.agent.name}: couldn't refresh: ${e instanceof Error ? e.message : e}`)
+    }
+    if (!want) return
+    this.change(want.communities, want.channels)
+  }
+
+  /** Subscribe to what's new, unsubscribe from what's gone. */
+  private change(communities: string[], channels: string[]) {
+    const addC = communities.filter((c) => !this.communities.has(c))
+    const addCh = channels.filter((c) => !this.channels.has(c))
+    const dropC = [...this.communities].filter((c) => !communities.includes(c))
+    const dropCh = [...this.channels].filter((c) => !channels.includes(c))
+    if (addC.length || addCh.length) this.send({ $type: SYNC.subscribe, ...(addC.length ? { communities: addC } : {}), ...(addCh.length ? { channels: addCh } : {}) })
+    if (dropC.length || dropCh.length) this.send({ $type: SYNC.unsubscribe, ...(dropC.length ? { communities: dropC } : {}), ...(dropCh.length ? { channels: dropCh } : {}) })
+    this.communities = new Set(communities)
+    this.channels = new Set(channels)
+    if (addC.length + addCh.length + dropC.length + dropCh.length) this.l.host.log(`colibri ${this.agent.name}: listening in ${this.communities.size} Space${this.communities.size === 1 ? '' : 's'}, ${this.channels.size} channel${this.channels.size === 1 ? '' : 's'} and threads`)
+  }
+
+  private seenActivity(place: string, did: string) {
+    const now = Date.now()
+    const list = (this.activity.get(place) ?? []).filter(([, at]) => now - at < 120_000)
+    list.push([did, now])
+    this.activity.set(place, list.slice(-30))
+    if (this.activity.size > 500) this.activity.delete(this.activity.keys().next().value as string)
+  }
+
+  private signals(): WakeSignals {
+    return {
+      othersActive: (place, since, isAgent) => (this.activity.get(place) ?? []).some(([did, at]) => at > since && did !== this.agent.did && isAgent(did)),
+      claim: (uri) => this.l.claim(uri, this.agent.name),
+      wait: this.l.o.wait ?? ((ms) => new Promise((r) => setTimeout(r, ms))),
+    }
+  }
+
   private async onFrame(f: Frame) {
     const { host } = this.l
     if (f.type === 'ack') this.acked = true
     else if (f.type === 'subscribed') {
-      if (!this.online) this.l.counted(1)
-      this.online = true
-      this.attempts = 0
-      host.log(`colibri ${this.agent.name}: listening in ${f.communities.length} Space${f.communities.length === 1 ? '' : 's'}`)
-      await this.catchUp()
-    } else if (f.type === 'notification') await this.handle(f.notification)
-    else if (f.type === 'drain') {
+      if (!this.online) {
+        this.l.counted(1)
+        this.online = true
+        this.attempts = 0
+        host.log(`colibri ${this.agent.name}: listening in ${f.communities.length} Space${f.communities.length === 1 ? '' : 's'}${this.channels.size ? ` and ${this.channels.size} channel${this.channels.size === 1 ? '' : 's'}` : ''}`)
+        await this.catchUp()
+      }
+    } else if (f.type === 'notification') {
+      const n = f.notification
+      if (!wakes(n, this.agent.did)) return
+      await this.handle(heardOf(n, this.agent.did))
+    } else if (f.type === 'message') {
+      const place = f.message.channel || f.channel
+      this.seenActivity(place, f.message.author.did)
+      if (f.message.author.did === this.agent.did) return
+      await this.handle({ kind: 'message', message: { ...f.message, channel: place }, ...(isThreadRef(place) ? { thread: place } : {}), ...(parseSpaceUri(place)?.spaceDid ? { community: parseSpaceUri(place)!.spaceDid } : {}) })
+    } else if (f.type === 'typing') this.seenActivity(f.channel, f.did)
+    else if (f.type === 'thread') {
+      // A thread opened beside a channel it hears everything in: it hears the thread too.
+      const t = f.thread
+      if (f.event === 'create' && t.channel && this.allChannels.has(t.channel) && !this.channels.has(t.space)) {
+        if (t.name) this.names.set(t.space, t.name)
+        this.change([...this.communities], [...this.channels, t.space])
+      }
+    } else if (f.type === 'drain') {
       // This node is going away: move to another now (a fresh connect lands on a live node).
       this.drop(1000)
       this.attempts = 0
@@ -378,41 +706,62 @@ class Conn {
     try {
       const r = (await this.l.host.call(this.agent.name, SYNC.listNotifications, { method: 'GET', params: { limit: 50 } })) as { notifications?: unknown[] }
       const list = (r?.notifications ?? []).map(parseNotification).filter((n): n is ColibriNotification => !!n && !n.seenAt && Date.parse(n.indexedAt ?? '') >= since)
-      for (const n of list.reverse()) await this.handle(n)
+      for (const n of list.reverse()) if (wakes(n, this.agent.did)) await this.handle(heardOf(n, this.agent.did))
     } catch (e) {
       this.l.host.log(`colibri ${this.agent.name}: catching up failed: ${e instanceof Error ? e.message : e}`)
     }
   }
 
-  async handle(n: ColibriNotification) {
-    // Dedupe, access, the loop guard and caps are the shared inbound path's (colibriReceive).
-    if (!wakes(n, this.agent.did)) return
+  /** A notification, or a message in a place it listens to: the routing and the run are colibriWake's (through host.wake). */
+  async handle(h: Heard) {
     const { host } = this.l
+    const n = h.notification
+    // Taken already (heard the other way): only the notification's seen mark is left.
+    if (n && this.taken.has(h.message.uri)) return this.markSeen(n)
+    let got: WakeResult
     try {
-      const why = await host.wake(this.agent.name, n, { community: this.names.get(n.community), channel: await this.channelName(n) })
-      host.log(why ? `colibri ${this.agent.name}: a ${n.kind} not woken: ${why}` : `colibri ${this.agent.name}: woke on a ${n.kind}`)
+      const community = h.community ? this.names.get(h.community) : undefined
+      const channel = h.thread ? undefined : this.names.get(h.message.channel)
+      got = await host.wake(this.agent.name, h, { ...(community ? { community } : {}), ...(channel ? { channel } : {}) }, this.signals())
     } catch (e) {
       // Not seen: the next catch-up tries it again.
-      host.log(`colibri ${this.agent.name}: couldn't wake on a ${n.kind}: ${e instanceof Error ? e.message : e}`)
+      host.log(`colibri ${this.agent.name}: couldn't wake on a ${h.kind}: ${e instanceof Error ? e.message : e}`)
       return
     }
-    // Seen, so neither a restart nor another of the account's clients raises it again.
-    const m = n.message!
-    await host
-      .call(this.agent.name, SYNC.updateSeenForMessage, { method: 'POST', body: { channel: m.channel ?? n.thread ?? n.channel, message: { did: n.author.did, rkey: m.rkey } } })
-      .catch((e: unknown) => host.log(`colibri ${this.agent.name}: marking seen failed: ${e instanceof Error ? e.message : e}`))
+    if (got.taken) {
+      this.taken.set(h.message.uri, true)
+      host.log(`colibri ${this.agent.name}: woke on a ${h.kind}`)
+      // Heard every message there from now on (a thread it talked in).
+      if (!this.channels.has(got.place) && isThreadRef(got.place)) this.change([...this.communities], [...this.channels, got.place])
+      if (got.typing) this.type(got.place, got.run)
+    } else if (h.kind !== 'message') host.log(`colibri ${this.agent.name}: a ${h.kind} not woken: ${got.why}`)
+    if (n) await this.markSeen(n)
   }
 
-  private async channelName(n: ColibriNotification): Promise<string | undefined> {
-    if (!this.names.has(n.channel)) {
-      try {
-        const r = (await this.l.host.call(this.agent.name, COLIBRI.listChannels, { method: 'GET', params: { community: n.community } })) as { channels?: { space: string; name?: string }[] }
-        for (const c of r?.channels ?? []) if (str(c?.space) && str(c.name)) this.names.set(c.space, c.name)
-      } catch (e) {
-        this.l.host.log(`colibri ${this.agent.name}: channel names not read: ${e instanceof Error ? e.message : e}`)
+  /** Seen, so neither a restart nor another of the account's clients raises it again. */
+  private async markSeen(n: ColibriNotification) {
+    const m = n.message!
+    await this.l.host
+      .call(this.agent.name, SYNC.updateSeenForMessage, { method: 'POST', body: { channel: m.channel ?? n.thread ?? n.channel, message: { did: n.author.did, rkey: m.rkey } } })
+      .catch((e: unknown) => this.l.host.log(`colibri ${this.agent.name}: marking seen failed: ${e instanceof Error ? e.message : e}`))
+  }
+
+  /** Typing in `place` while the run goes (a frame every few seconds, Colibri's indicator fades without them). */
+  private type(place: string, run: string) {
+    if (!run || this.typingIn.has(place)) return
+    const started = Date.now()
+    const frame = () => this.send({ $type: SYNC.typing, channel: place })
+    frame()
+    const t = setInterval(() => {
+      if (!this.l.host.running?.(run) || Date.now() - started > TYPING_MAX_MS || !this.ws) {
+        clearInterval(t)
+        this.typingIn.delete(place)
+        return
       }
-    }
-    return this.names.get(n.channel)
+      frame()
+    }, this.l.o.typingMs ?? 4000)
+    t.unref?.()
+    this.typingIn.set(place, t)
   }
 }
 
@@ -426,10 +775,11 @@ export class ColibriListener {
   private stopped = false
   /** Agents Colibri listed no Space for, and when: not asked again for a while unless they're marked as members. */
   private out = new Map<string, number>()
+  /** Unaddressed messages claimed by an agent on this host: message uri -> agent. */
+  private claims = new Lru<string, string>(2000, 3600_000)
 
   readonly host: ListenHost
   readonly o: ListenOptions
-  /** Wakes per channel, sender and day (wakeCapped). */
   constructor(host: ListenHost, o: ListenOptions = {}) {
     this.host = host
     this.o = o
@@ -491,6 +841,19 @@ export class ColibriListener {
     this.draining.unref?.()
   }
 
+  /** Re-read an agent's Spaces and what it listens to (a join, a new thread, a settings change). */
+  refresh(name: string) {
+    void this.conns.get(name)?.refresh()
+  }
+
+  /** The first agent on this host to claim an unaddressed message has it. */
+  claim(uri: string, agent: string): boolean {
+    const had = this.claims.get(uri)
+    if (had && had !== agent) return false
+    this.claims.set(uri, agent)
+    return true
+  }
+
   /** Called by a socket that found the agent in no Space. */
   forget(name: string) {
     this.out.set(name, Date.now())
@@ -509,6 +872,7 @@ export class ColibriListener {
 
   /** A notification for an agent, as if its socket had sent it (tests). */
   deliver(name: string, n: ColibriNotification) {
-    return this.conns.get(name)?.handle(n)
+    const c = this.conns.get(name)
+    return c && wakes(n, c.agent.did) ? c.handle(heardOf(n, c.agent.did)) : undefined
   }
 }

@@ -497,18 +497,37 @@ const VIA_TOKEN = /^[a-z0-9][a-z0-9._-]{0,63}$/
 export const isVia = (v: unknown): v is Via => typeof v === 'string' && VIA_TOKEN.test(v)
 
 /**
- * Where an agent may post on Colibri: per channel `off` (never, and mentions there don't wake it), `mentions` (only
- * replies to someone who mentioned it there: the default) or `anytime`. Not a question to anyone: the setting decides.
+ * How an agent takes part in a Colibri channel: `off` (never wakes, never posts), `mentions` (wakes when mentioned or
+ * replied to, posts where it was woken: the default) or `all` (hears every message there and answers those the routing
+ * gives it: src/colibri-route.ts). `anytime` is the old name for `all`, still read. Not a question to anyone.
  */
-export type ColibriLevel = 'off' | 'mentions' | 'anytime'
-export const COLIBRI_LEVELS: readonly ColibriLevel[] = ['off', 'mentions', 'anytime']
+export type ColibriLevel = 'off' | 'mentions' | 'all'
+export const COLIBRI_LEVELS: readonly ColibriLevel[] = ['off', 'mentions', 'all']
+/** A level as stored: `anytime` (before 2026-12-05) reads as `all`. */
+export type StoredColibriLevel = ColibriLevel | 'anytime'
+export interface ColibriSpaceSettings {
+  /** The level for channels not listed. */
+  default?: StoredColibriLevel
+  /** By channel space ref. */
+  channels?: Record<string, StoredColibriLevel>
+  /** Threads for work: the colibri_send thread action and the line about it in each turn (default on). */
+  threads?: boolean
+  /** Colibri typing while a run it woke is going (default on). */
+  typing?: boolean
+  /** React 👀 to the message that woke it (default off). */
+  seen?: boolean
+  /** The owner's words added to every turn in this Space. */
+  instructions?: string
+}
 export interface ColibriSettings {
-  /** By community DID: the level for channels not listed (`default`), and by channel space ref. */
-  spaces?: Record<string, { default?: ColibriLevel; channels?: Record<string, ColibriLevel> }>
+  /** By community DID. */
+  spaces?: Record<string, ColibriSpaceSettings>
   /** Join a Space from an invite link (default on). */
   join?: boolean
   /** Leave a Space (default on). */
   leave?: boolean
+  /** The owner's time zone (IANA), for times in turns; from their browser when they last saved these settings. */
+  zone?: string
 }
 
 export interface StrongRef { uri: string; cid: string }

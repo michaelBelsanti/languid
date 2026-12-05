@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { channelRef, COLIBRI, colibriInviteNote, mentionFacets, offerColibri, parseInvite, runColibri, type AppViewCall } from '../src/colibri.ts'
+import { channelRef, COLIBRI, colibriInviteNote, MAX_MESSAGE_BYTES, mentionFacets, offerColibri, parseInvite, runColibri, splitMessage, type AppViewCall } from '../src/colibri.ts'
 import { AgentStore, needsApproval } from '../src/store.ts'
 import { Harness } from '../src/harness.ts'
 import type { AgentSession } from '../src/atproto/xrpc.ts'
@@ -13,6 +13,7 @@ const COMMUNITY = 'did:plc:community0000000000000000'
 const ME = 'did:plc:agent00000000000000000000'
 const OTHER = 'did:plc:member0000000000000000000'
 const CHANNEL = `at:space/${COMMUNITY}/social.colibri.beta.channel.text/3abcchannel22`
+const THREAD = `at:space/${COMMUNITY}/social.colibri.beta.channel.thread/3thread`
 
 test('invites: links, did/code, bare codes', () => {
   assert.deepEqual(parseInvite(`https://colibri.social/invite/${COMMUNITY}/tanqUBwgA8`), { community: COMMUNITY, code: 'tanqUBwgA8' })
@@ -66,6 +67,7 @@ function fakeAppView(mode: 'native' | 'polyfill') {
     if (nsid === COLIBRI.getInvitation) return { invitation: { code: o.params?.code, active: true }, community: { did: COMMUNITY, handle: 'c-x.colibri.social', name: 'Flock', memberCount: 3, requiresApprovalToJoin: false, viewer: { isMember: false } } }
     if (nsid === COLIBRI.join) return { status: 'joined' }
     if (nsid === COLIBRI.leave) return {}
+    if (nsid === COLIBRI.createThread) return { thread: { space: THREAD, channel: CHANNEL, name: (o.body as { name: string }).name } }
     throw new Error(`unexpected ${nsid}`)
   }
   const spaceWrites: { nsid: string; o: { body: SpaceWrite } }[] = []
@@ -108,9 +110,14 @@ test('post: native mode writes on the agent\'s own PDS', async () => {
   assert.ok(!f.calls.some((c) => c.nsid === COLIBRI.applyWrites))
 })
 
-test('post: refuses long text, unknown channels and replies from another channel', async () => {
+test('post: splits long text at paragraph breaks; refuses very long text, unknown channels and replies from another channel', async () => {
   const f = fakeAppView('polyfill')
-  assert.match((await runColibri('colibri_send', f.agent, { action: 'post', channel: 'general', text: 'x'.repeat(2049) }, { call: f.call })).text, /at most 2048/)
+  const long = `${'a'.repeat(1500)}\n\n${'b'.repeat(1500)}`
+  const r = await runColibri('colibri_send', f.agent, { action: 'post', channel: 'general', text: long }, { call: f.call })
+  assert.match(r.text, /as 2 messages/)
+  const texts = f.calls.filter((c) => c.nsid === COLIBRI.applyWrites).map((c) => (c.o.body as { writes: { value: { text: string } }[] }).writes[0].value.text)
+  assert.deepEqual(texts, ['a'.repeat(1500), 'b'.repeat(1500)])
+  assert.match((await runColibri('colibri_send', f.agent, { action: 'post', channel: 'general', text: 'x '.repeat(8000) }, { call: f.call })).text, /more than 6 Colibri messages/)
   assert.match((await runColibri('colibri_send', f.agent, { action: 'post', channel: 'lounge', text: 'x' }, { call: f.call })).text, /no text channel lounge.*#general/)
   const elsewhere = `at:space/${COMMUNITY}/social.colibri.beta.channel.text/3other/${OTHER}/${COLIBRI.message}/3k2`
   assert.match((await runColibri('colibri_send', f.agent, { action: 'post', channel: 'general', text: 'x', replyTo: elsewhere }, { call: f.call })).text, /same channel/)
@@ -193,4 +200,40 @@ test('a sign-in that does not reach Colibri tells the agent exactly what to ask 
   assert.match(out.text, /ai\.languid\.auth\.requestScopes/)
   assert.match(out.text, /scope: "colibri"/)
   assert.doesNotMatch(out.text, /\d{4}-\d\d-\d\dT/)
+})
+
+test('splitMessage: paragraphs, then lines, sentences, spaces; every part fits', () => {
+  assert.deepEqual(splitMessage('short'), ['short'])
+  const paras = splitMessage(`${'a'.repeat(1200)}\n\n${'b'.repeat(1200)}\n\n${'c'.repeat(100)}`)
+  assert.deepEqual(paras, ['a'.repeat(1200), `${'b'.repeat(1200)}\n\n${'c'.repeat(100)}`])
+  const sentences = splitMessage(`${'Word word. '.repeat(300)}`)
+  assert.ok(sentences.every((p) => Buffer.byteLength(p) <= MAX_MESSAGE_BYTES && p.endsWith('.')))
+  // Multi-byte text is cut by bytes, never inside a character.
+  const emoji = splitMessage('🦜'.repeat(1000))
+  assert.ok(emoji.every((p) => Buffer.byteLength(p) <= MAX_MESSAGE_BYTES))
+  assert.equal(emoji.join(''), '🦜'.repeat(1000))
+})
+
+test('thread: opens one from a message, tells who owns it, posts the first message in it; react writes a reaction', async () => {
+  const f = fakeAppView('polyfill')
+  const anchor = `${CHANNEL}/${OTHER}/${COLIBRI.message}/3k2`
+  const owned: string[] = []
+  const r = await runColibri('colibri_send', f.agent, { action: 'thread', message: anchor, name: 'v600 release note', text: 'Working on it here.' }, { call: f.call, onThread: (t, c) => void owned.push(`${t} ${c}`) })
+  assert.equal(r.isError, false, r.text)
+  const create = f.calls.find((c) => c.nsid === COLIBRI.createThread)!.o.body
+  assert.deepEqual(create, { community: COMMUNITY, channel: CHANNEL, name: 'v600 release note', anchor: { space: CHANNEL, did: OTHER, rkey: '3k2' } })
+  assert.deepEqual(owned, [`${THREAD} ${CHANNEL}`])
+  const w = f.calls.filter((c) => c.nsid === COLIBRI.applyWrites).at(-1)!.o.body as { space: string; writes: { value: Record<string, unknown> }[] }
+  assert.equal(w.space, THREAD)
+  assert.equal(w.writes[0].value.text, 'Working on it here.')
+  assert.match((await runColibri('colibri_send', f.agent, { action: 'thread', message: 'general', name: 'x', text: 'y' }, { call: f.call })).text, /uri of a message/)
+  assert.match((await runColibri('colibri_send', f.agent, { action: 'thread', message: anchor, text: 'y' }, { call: f.call })).text, /name is required/)
+  const refused = await runColibri('colibri_send', f.agent, { action: 'thread', message: anchor, name: 'x', text: 'y' }, { call: f.call, check: () => "Your settings don't let you open threads in that Space." })
+  assert.match(refused.text, /open threads/)
+  const re = await runColibri('colibri_send', f.agent, { action: 'react', message: anchor, emoji: '👀' }, { call: f.call })
+  assert.equal(re.isError, false, re.text)
+  const rw = f.calls.filter((c) => c.nsid === COLIBRI.applyWrites).at(-1)!.o.body as { space: string; writes: { collection: string; value: Record<string, unknown> }[] }
+  assert.equal(rw.space, CHANNEL)
+  assert.equal(rw.writes[0].collection, COLIBRI.reaction)
+  assert.deepEqual({ ...rw.writes[0].value, createdAt: undefined }, { $type: COLIBRI.reaction, emoji: '👀', target: { did: OTHER, rkey: '3k2' }, uri: anchor, createdAt: undefined })
 })

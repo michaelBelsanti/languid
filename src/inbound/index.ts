@@ -1,4 +1,4 @@
-// The one inbound path for chat apps (Discord, Telegram; Colibri next: docs/context/inbound.md).
+// The one inbound path for chat apps (Discord, Telegram, Colibri: docs/context/inbound.md).
 // Each app turns what it hears into an InboundMessage and gives an Outlet to answer in; receive()
 // takes it from there:
 //
@@ -52,6 +52,8 @@ export interface ReceiveContext<E> {
   placeWords: string
   /** Who the agent's conversation here is with and what came before, already rendered (render.ts). */
   context?: string
+  /** The whole message as the agent reads it, in place of the shared wrapper (Colibri's <colibri> block); notes still follow. */
+  render?(m: InboundMessage): string
   /** Added when the message was only overheard. */
   overheardNote?: string
   /** Added after every message: how to answer, where that isn't obvious (Colibri). */
@@ -130,7 +132,7 @@ export class Inbound<E> {
     const key = routeKey({ place, sender: m.sender })
     const route = prep.fresh ? undefined : ctx.routes.get(key)
     const note = [d.overheard ? ctx.overheardNote : undefined, ctx.instructions].filter(Boolean).join('\n\n')
-    const text = renderTurn(m, { ...(ctx.context ? { context: ctx.context } : {}), ...(note ? { note } : {}) })
+    const text = ctx.render ? [ctx.render(m), note].filter(Boolean).join('\n\n') : renderTurn(m, { ...(ctx.context ? { context: ctx.context } : {}), ...(note ? { note } : {}) })
     const title = prep.title ?? ctx.title
     let sent: Started
     try {

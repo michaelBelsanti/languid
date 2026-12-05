@@ -76,7 +76,7 @@ import type { McpProvider } from './mcp-host.ts'
 import { askInsteadOfAllow, DEFAULT_POLICY, parsePolicy, withBuiltins, type Policy } from './policy.ts'
 import { agentShellProblem, decideCall, emptyRules, NO_RULES, type CallDecision, type ComputerRules } from './permissions.ts'
 import { withCanonicalModel } from './model-aliases.ts'
-import { appViewCall, COLIBRI, COLIBRI_HINT, colibriAppView, colibriCheck, colibriEnabled, runColibri } from './colibri.ts'
+import { appViewCall, COLIBRI, COLIBRI_HINT, colibriAppView, colibriCheck, colibriEnabled, colibriHooks, runColibri } from './colibri.ts'
 import { VISITOR_EXCLUDED, VISITOR_TOOLS, visitorNote } from './messaging.ts'
 import { DESKTOP_INTRO, GROUP_POSTS, HELPER_EXCLUDED, intentionProblem, isPack, TOOL_PACKS, type PackId, METHOD_TOOLS, migratePrompt, piTools, specByName, takesLock, withoutIntention } from './tools.ts'
 
@@ -1575,6 +1575,27 @@ export class AgentStore {
     updateState(this.state, (s) => set(s.agents[this.entry.name]))
   }
 
+  /** A Colibri thread the agent owns (it opened it, or was the first agent addressed there): kept in state.json, at most 300. */
+  ownColibriThread(ref: string, channel?: string) {
+    if (this.entry.colibriThreads?.[ref] && (!channel || this.entry.colibriThreads[ref].channel === channel)) return
+    const set = (e: AgentEntry | undefined) => {
+      if (!e) return
+      const next = { ...(e.colibriThreads ?? {}) }
+      delete next[ref]
+      next[ref] = { ...(channel ? { channel } : {}) }
+      const keys = Object.keys(next)
+      for (const k of keys.slice(0, Math.max(0, keys.length - 300))) delete next[k]
+      e.colibriThreads = next
+    }
+    set(this.entry)
+    try {
+      updateState(this.state, (s) => set(s.agents[this.entry.name]))
+    } catch {
+      // A client without the service's state: kept in memory for this process.
+    }
+    colibriHooks.threadOwned(this.entry.name)
+  }
+
   private colibriChecked = false
 
 
@@ -2021,7 +2042,20 @@ export class AgentStore {
       return { text: `Loaded ${pack}: ${TOOL_PACKS[pack].tools.join(', ')}. They're yours from your next step on.`, isError: false }
     }
     if (name === 'message_agent') return this.runMessageAgent(toolCallId, params)
-    if (name === 'colibri' || name === 'colibri_send') return runColibri(name, { did: this.entry.agent.did, session: this.session, pds: this.state.pds }, params ?? {}, { signal, onMember: (m) => this.setColibriMember(m), check: colibriCheck(this.colibriSettings(), (place) => !!this.entry.colibriRoutes?.[place]) })
+    if (name === 'colibri' || name === 'colibri_send') {
+      const thread = this.callsById.get(toolCallId)?.value.thread
+      return runColibri(name, { did: this.entry.agent.did, session: this.session, pds: this.state.pds }, params ?? {}, {
+        signal,
+        onMember: (m) => this.setColibriMember(m),
+        onThread: (ref, channel) => this.ownColibriThread(ref, channel),
+        // Posts go where this run was woken (its place routes to this thread), or anywhere the settings say.
+        check: colibriCheck(this.colibriSettings(), {
+          here: (place) => !!thread && this.entry.colibriRoutes?.[place] === thread,
+          owns: (place) => !!this.entry.colibriThreads?.[place],
+          parentOf: (place) => this.entry.colibriThreads?.[place]?.channel,
+        }),
+      })
+    }
     if (name.startsWith('group_')) {
       const thread = this.callsById.get(toolCallId)?.value.thread
       if (!this.groups || !thread) return { text: 'Groups are off on this service.', isError: true }
