@@ -1,0 +1,87 @@
+// Who a chat message is for, the same way in every app: a mention of this agent or a reply to it is
+// its, even when others are mentioned too; one for another agent or bot is theirs; then a name in the
+// text decides (anywhere on Discord, at the start on Colibri: "Void, …", "scout and Void: …").
+// Several agents' accounts can sit in one conversation (Cameron, 2026-12-03: his reply to Void was
+// answered by Blip), so each applies these rules to the same message and leaves others' to them.
+
+export interface Addressing {
+  /** you: this agent; other: another agent or bot, not this one; none: nobody in particular. */
+  to: 'you' | 'other' | 'none'
+  /** How it was addressed to this agent. */
+  how?: 'mention' | 'reply' | 'name'
+  /** The other agents or bots it was addressed to, by name. */
+  others: string[]
+}
+
+export interface AddressInput {
+  /** This agent: its id in the app and the names people call it by. */
+  me: { id: string; names: string[] }
+  /** Other agents and bots by id, with the names people call each by (the first is how it's shown). */
+  agents: Map<string, string[]>
+  /** Ids mentioned in the message. */
+  mentions: string[]
+  /** Mentioned some other way that means this agent (a Discord role it has). */
+  mentionsMe?: boolean
+  /** The id of the author of the message this one replies to. */
+  replyTo?: string
+  text: string
+  /** Where a name counts: anywhere in the text (Discord), or only at its start (Colibri). */
+  byName: 'anywhere' | 'start'
+}
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/** Whether `name` (3 characters or more) is in `text` as a word, with or without an @. */
+export function namesIn(text: string, name: string): boolean {
+  const n = name.trim()
+  if (n.length < 3) return false
+  return new RegExp(`(^|[^\\p{L}\\p{N}_])@?${escapeRe(n)}(?=$|[^\\p{L}\\p{N}_])`, 'iu').test(text)
+}
+
+/** After a name: the end, a space or punctuation, but not more of a word or handle ("scout." ends it, "scout.x" doesn't). */
+const NAME_END = /^($|[^\p{L}\p{N}_.@-]|\.(\s|$))/u
+
+/**
+ * The people a message opens by addressing: "Void, …", "@scout what…", "hey scout and Void: …".
+ * Returns their ids, in order. Names under 3 characters never count.
+ */
+export function leadingNames(text: string, people: Map<string, string[]>): string[] {
+  const names = [...people].flatMap(([id, ns]) => ns.map((n) => [id, n.trim()] as const)).filter(([, n]) => n.length >= 3)
+  names.sort((a, b) => b[1].length - a[1].length)
+  let t = text.replace(/^\s*(?:(?:hey|hi|hello|yo|ok|okay|so)\b[\s,!]*)?/i, '')
+  const found: string[] = []
+  for (;;) {
+    t = t.replace(/^@/, '')
+    const low = t.toLowerCase()
+    const hit = names.find(([, n]) => low.startsWith(n.toLowerCase()) && NAME_END.test(t.slice(n.length)))
+    if (!hit) break
+    if (!found.includes(hit[0])) found.push(hit[0])
+    t = t.slice(hit[1].length)
+    const sep = /^\s*(?:,|&|\+|\/|\band\b)\s*/i.exec(t)
+    if (!sep) break
+    t = t.slice(sep[0].length)
+  }
+  return found
+}
+
+/** Who a message is for (see the top of this file). */
+export function addressOf(i: AddressInput): Addressing {
+  const { me } = i
+  if (i.mentions.includes(me.id) || i.mentionsMe) return { to: 'you', how: 'mention', others: [] }
+  if (i.replyTo === me.id) return { to: 'you', how: 'reply', others: [] }
+  const shown = (id: string) => i.agents.get(id)?.[0] ?? id
+  const others = new Set<string>()
+  for (const id of i.mentions) if (id !== me.id && i.agents.has(id)) others.add(shown(id))
+  if (i.replyTo && i.replyTo !== me.id && i.agents.has(i.replyTo)) others.add(shown(i.replyTo))
+  if (others.size) return { to: 'other', others: [...others] }
+  if (i.byName === 'start') {
+    const all = new Map(i.agents)
+    all.set(me.id, me.names)
+    const named = leadingNames(i.text, all)
+    if (named.includes(me.id)) return { to: 'you', how: 'name', others: [] }
+    return named.length ? { to: 'other', others: named.map(shown) } : { to: 'none', others: [] }
+  }
+  if (me.names.some((n) => namesIn(i.text, n))) return { to: 'you', how: 'name', others: [] }
+  for (const [id, ns] of i.agents) if (id !== me.id && ns.some((n) => namesIn(i.text, n))) others.add(shown(id))
+  return others.size ? { to: 'other', others: [...others] } : { to: 'none', others: [] }
+}

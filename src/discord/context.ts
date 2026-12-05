@@ -6,6 +6,7 @@
 // So each message says who wrote it and when, how long after the one before, who else is there,
 // and who it was addressed to; a message for another bot is left to that bot.
 
+import { addressOf, type Addressing } from '../inbound/addressing.ts'
 import { channelMessage, DATA_NOTE, safeName } from '../inbound/render.ts'
 
 /** A Discord user as messages carry it. */
@@ -30,14 +31,8 @@ export interface DiscordMessage {
   referenced_message?: DiscordMessage | null
 }
 
-export interface Addressing {
-  /** you: this bot; other: another bot or agent, not this one; none: nobody in particular. */
-  to: 'you' | 'other' | 'none'
-  /** How it was addressed to this bot. */
-  how?: 'mention' | 'reply' | 'name'
-  /** The other bots it was addressed to, by name. */
-  others: string[]
-}
+export type { Addressing } from '../inbound/addressing.ts'
+export { namesIn } from '../inbound/addressing.ts'
 
 /** Discord's epoch: a snowflake's time is its top bits in ms since 2015. */
 export function snowflakeTime(id: string): number {
@@ -60,14 +55,6 @@ export function displayName(u: DiscordUser | undefined, member?: { nick?: string
   return safeName(member?.nick || u?.global_name || u?.username || u?.id)
 }
 
-const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-/** A name said as a word in text ("thanks Void", "void, look"), not inside another word. */
-export function namesIn(text: string, name: string): boolean {
-  const n = name.trim()
-  if (n.length < 3) return false
-  return new RegExp(`(^|[^\\p{L}\\p{N}_])@?${escapeRe(n)}(?=$|[^\\p{L}\\p{N}_])`, 'iu').test(text)
-}
-
 /**
  * Who a message is for. `me` is this bot (its user id, name and the server roles Discord made
  * for it); `bots` are the other bots it knows by user id (Languid's, and any seen in the
@@ -75,19 +62,20 @@ export function namesIn(text: string, name: string): boolean {
  * are mentioned too; one for another bot is theirs; then a name in the text decides.
  */
 export function addressingOf(m: DiscordMessage, me: { id: string; name: string; roles?: string[] }, bots: Map<string, string>): Addressing {
-  const mentions = m.mentions ?? []
   const roles = me.roles ?? []
   const replyTo = m.referenced_message?.author
-  if (mentions.some((u) => u.id === me.id) || (m.mention_roles ?? []).some((r) => roles.includes(r))) return { to: 'you', how: 'mention', others: [] }
-  if (replyTo?.id === me.id) return { to: 'you', how: 'reply', others: [] }
-  const others = new Set<string>()
-  for (const u of mentions) if (u.bot || bots.has(u.id)) others.add(bots.get(u.id) ?? displayName(u))
-  if (replyTo && (replyTo.bot || bots.has(replyTo.id))) others.add(bots.get(replyTo.id) ?? displayName(replyTo))
-  if (others.size) return { to: 'other', others: [...others] }
-  const text = m.content ?? ''
-  if (namesIn(text, me.name)) return { to: 'you', how: 'name', others: [] }
-  for (const [id, name] of bots) if (id !== me.id && namesIn(text, name)) others.add(name)
-  return others.size ? { to: 'other', others: [...others] } : { to: 'none', others: [] }
+  // Bots mentioned or replied to count as bots even when this one hasn't met them.
+  const agents = new Map([...bots].map(([id, name]) => [id, [name]]))
+  for (const u of [...(m.mentions ?? []), ...(replyTo ? [replyTo] : [])]) if (u.bot && !agents.has(u.id)) agents.set(u.id, [displayName(u)])
+  return addressOf({
+    me: { id: me.id, names: [me.name] },
+    agents,
+    mentions: (m.mentions ?? []).map((u) => u.id),
+    mentionsMe: (m.mention_roles ?? []).some((r) => roles.includes(r)),
+    ...(replyTo ? { replyTo: replyTo.id } : {}),
+    text: m.content ?? '',
+    byName: 'anywhere',
+  })
 }
 
 /** A gap in words: "40s", "12m", "3h 5m", "2d 4h". */
