@@ -30,6 +30,8 @@ import { piTools, withoutIntention } from './tools.ts'
 import type { StateView } from './state-access.ts'
 import { parseSpaceUri } from './space-uri.ts'
 import { budgetRefusal } from './owners.ts'
+import { AUTO_MODEL } from './auto-approve.ts'
+import { decisionAvailable, decisionJudge, decisionUsable, isDecisionModel, judgeByDecision, type DecisionJudge } from './decision-judge.ts'
 
 const DEFS = 'ai.languid.eval.defs'
 
@@ -311,7 +313,7 @@ export async function gradeScript(g: any, store: AgentStore, run: StepRun): Prom
 
 const JUDGE_SYSTEM = `You grade one step of an AI agent's conversation against a rubric. Read the transcript and records, then answer with JSON only: {"score": <0 to 1>, "reason": "<one or two sentences>"}.`
 
-export async function gradeJudge(g: any, h: Harness, judge: Model<any> | undefined, run: StepRun, after: Snapshot): Promise<Graded> {
+export async function gradeJudge(g: any, h: Harness, judge: Model<any> | DecisionJudge | undefined, run: StepRun, after: Snapshot): Promise<Graded> {
   if (!judge) return unscored('no judge model (--judge)')
   const msgs = new Set(run.messages)
   const results = new Map(h.results.map((r) => [r.value.callId, r.value]))
@@ -336,6 +338,8 @@ export async function gradeJudge(g: any, h: Harness, judge: Model<any> | undefin
     }
   }
   const records = (g.records ?? []).map((k: string) => `[record ${k}]: ${show(after.get(k)?.value, 3000)}`)
+  // A decision model answers yes or no per criterion; a language model scores the whole rubric.
+  if ('ask' in judge) return judgeByDecision(judge, String(g.rubric ?? ''), [...lines, ...records].join('\n'))
   const prompt = [`Rubric:\n${g.rubric}`, `Transcript:\n${lines.join('\n')}`, ...(records.length ? [`Records after the step:\n${records.join('\n')}`] : [])].join('\n\n')
   try {
     const res = await h.models
@@ -367,7 +371,7 @@ export function toolsSha256(): string {
 }
 
 export interface TrialOptions {
-  judge?: Model<any>
+  judge?: Model<any> | DecisionJudge
   /** Cases from someone you don't trust: their scriptChecks are left unscored. */
   untrustedScripts?: boolean
   /** True when the caller forced a specific model for the run, overriding a Machine's own model. */
@@ -910,8 +914,8 @@ export interface EvalActors {
   writer: Actor
 }
 
-/** Where a judge came from: the run's --judge, the agent's setting, the installation's default, or the agent's own model. */
-export type JudgeSource = 'run' | 'agent' | 'host' | 'own'
+/** Where a judge came from: the run's --judge, the agent's setting, the installation's default, the service's decision model, or the agent's own model. */
+export type JudgeSource = 'run' | 'agent' | 'host' | 'decision' | 'own'
 
 /** What resolveJudge reads of an agent's config record. */
 export type JudgeConfig = { provider?: string; model?: string; evals?: { judge?: string } }
@@ -924,7 +928,8 @@ export function hostJudge(state: StateView, env: NodeJS.ProcessEnv = process.env
 /**
  * The judge for an agent's judgeChecks: the run's, else the agent's setting, else the
  * installation's default (skipped when it is the model under test or `usable` refuses it, as when
- * the owner can't pay for it), else the agent's own model, so an install with no default still judges.
+ * the owner can't pay for it), else Tev1 when the service has a Together key and `usable` allows it,
+ * else the agent's own model, so an install with neither still judges.
  */
 export function resolveJudge(
   state: StateView,
@@ -935,6 +940,7 @@ export function resolveJudge(
   if (config?.evals?.judge) return { spec: config.evals.judge, source: 'agent' }
   const host = hostJudge(state, opts.env)
   if (host && host !== opts.underTest && (opts.usable?.(host) ?? true)) return { spec: host, source: 'host' }
+  if (decisionAvailable(opts.env) && (opts.usable?.(AUTO_MODEL) ?? true)) return { spec: AUTO_MODEL, source: 'decision' }
   if (config?.provider && config?.model) return { spec: `${config.provider}/${config.model}`, source: 'own' }
   return undefined
 }
@@ -963,14 +969,18 @@ export async function evalAgent(state: State, entry: AgentEntry, cases: CaseRef[
   if (!opts.models.getModel(provider as any, id)) throw new Error(`unknown model ${model}`)
   // The installation's default judge only when this service can call it and the owner's credit covers it.
   const usable = (spec: string) => {
+    if (isDecisionModel(spec)) return decisionUsable(state, entry.owner)
     const j = splitModel(spec)
     const m = opts.models.getModel(j.provider as never, j.model)
     return !!m && !budgetRefusal(state, entry.owner, m)
   }
   const resolved = resolveJudge(state, config.value as JudgeConfig, { wanted: opts.judge, underTest: model, usable })
   const judgeSpec = resolved?.spec
-  let judge: Model<any> | undefined
-  if (resolved) {
+  let judge: Model<any> | DecisionJudge | undefined
+  if (resolved && isDecisionModel(resolved.spec)) {
+    judge = decisionJudge(entry.owner, entry.name)
+    if (!judge) throw new Error(`this service has no Together key for ${resolved.spec}; pick another judge with --judge`)
+  } else if (resolved) {
     // An explicit judge must differ from the model under test; the agent's own model is the last resort, and may grade itself.
     if ((resolved.source === 'run' || resolved.source === 'agent') && resolved.spec === model) throw new Error(`the judge (${resolved.spec}) must not be the model under test; pick another with --judge`)
     const j = splitModel(resolved.spec)

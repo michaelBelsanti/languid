@@ -2359,7 +2359,7 @@ async function main() {
         if (!spec) {
           const own = config.value as import('./evals.ts').JudgeConfig
           const j = evals.resolveJudge(state, own, { underTest: `${own.provider}/${own.model}` })
-          const from = { run: '', agent: '', host: ' (the installation\'s default)', own: ' (the agent\'s own model)' }
+          const from: Record<import('./evals.ts').JudgeSource, string> = { run: '', agent: '', host: ' (the installation\'s default)', decision: ' (the service\'s decision model)', own: ' (the agent\'s own model)' }
           return console.log(j ? `${j.spec}${from[j.source]}` : 'none: set one with languid eval judge <handle> <provider/model>, or for every agent with --default')
         }
         if (!spec.includes('/')) throw new UsageError('the judge is provider/model', cmd)

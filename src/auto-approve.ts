@@ -16,7 +16,7 @@
 
 import type { State } from './state.ts'
 import { budgetLeft, managedPrice } from './owners.ts'
-import { recordUsage } from './usage.ts'
+import { recordUsage, type UsageSource } from './usage.ts'
 import { isMcpName } from './mcp-config.ts'
 import type { StateView } from './state-access.ts'
 
@@ -127,7 +127,7 @@ const SYSTEM =
   'Answer with a single letter: Y for yes, N for no.'
 
 /** Text inside a tagged block: it can't close the block or open another. */
-const inert = (s: string) => s.replace(/</g, '\\u003c').replace(/>/g, '\\u003e')
+export const inert = (s: string) => s.replace(/</g, '\\u003c').replace(/>/g, '\\u003e')
 
 /**
  * The two questions, as the classifier reads them. Only the tool, its arguments and the owner's request
@@ -175,14 +175,20 @@ export interface ReviewDeps {
 }
 
 /** Ask the classifier one question. */
-async function ask(key: string, content: string, signal: AbortSignal, fetchImpl: typeof fetch): Promise<{ answer: Answer; input: number; output: number }> {
+const ask = (key: string, content: string, signal: AbortSignal, fetchImpl: typeof fetch) => askDecision(key, SYSTEM, content, signal, fetchImpl)
+
+/** Decision models: they answer one yes/no question with a letter, on Languid's Together key, billed by chargeCheck. Eval judges use them too. */
+export const DECISION_MODELS: ReadonlySet<string> = new Set([AUTO_MODEL])
+
+/** Ask a decision model one question, with its system prompt. Throws on an HTTP error. */
+export async function askDecision(key: string, system: string, content: string, signal: AbortSignal, fetchImpl: typeof fetch = fetch): Promise<{ answer: Answer; input: number; output: number }> {
   const r = await fetchImpl('https://api.together.xyz/v1/chat/completions', {
     method: 'POST',
     headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
     body: JSON.stringify({
       model: AUTO_MODEL,
       messages: [
-        { role: 'system', content: SYSTEM },
+        { role: 'system', content: system },
         { role: 'user', content },
       ],
       max_tokens: 4,
@@ -252,7 +258,7 @@ export function autoRefusal(state: StateView, did: string): string | undefined {
 export const classifierCost = (usage: { input: number; output: number }) => (usage.input * PRICE_PER_M_INPUT + usage.output * PRICE_PER_M_OUTPUT) / 1e6
 
 /** Charge `did` for a check's tokens, as other calls on Languid's keys are, and add it to their usage. Returns cost and charge. */
-export function chargeCheck(state: State, did: string, agent: string, usage: { input: number; output: number }, now = new Date()): { cost: number; charged: number } {
+export function chargeCheck(state: State, did: string, agent: string, usage: { input: number; output: number }, now = new Date(), source: UsageSource = 'auto'): { cost: number; charged: number } {
   const cost = classifierCost(usage)
   if (!usage.input && !usage.output) return { cost: 0, charged: 0 }
   const o = state.owners?.[did]
@@ -261,7 +267,7 @@ export function chargeCheck(state: State, did: string, agent: string, usage: { i
     o.spentUsd = (o.spentUsd ?? 0) + charged
     o.providerCostUsd = (o.providerCostUsd ?? 0) + cost
   }
-  recordUsage(state, did, { at: now.toISOString(), agent, model: AUTO_MODEL, input: usage.input, output: usage.output, cached: 0, cost, charged, source: 'auto' })
+  recordUsage(state, did, { at: now.toISOString(), agent, model: AUTO_MODEL, input: usage.input, output: usage.output, cached: 0, cost, charged, source })
   return { cost, charged }
 }
 

@@ -106,7 +106,8 @@ import { applyStripeEvent, applySubscription, createSubscriptionCheckout, custom
 import { POLL_MS, RemoteSteps, spawnModalStepWorker, workerAuthorized } from './remote-steps.ts'
 import { INCLUDED_HOURS, ModalSandboxes, modalConfigured, SANDBOX_COMPUTER, type SandboxProvider } from './sandboxes.ts'
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from './images.ts'
-import { autoRefusal, chargeCheck, opsMessage as autoOpsMessage, review as autoApprove, type AutoVerdict } from './auto-approve.ts'
+import { AUTO_MODEL, autoRefusal, chargeCheck, opsMessage as autoOpsMessage, review as autoApprove, type AutoVerdict } from './auto-approve.ts'
+import { decisionJudge, decisionName, decisionUsable, isDecisionModel, judgeByDecision } from './decision-judge.ts'
 import { chargeSearch, checkSearchKey, languidSearch, SEARCH_PROVIDERS, FETCH_MAX_CHARS, FetchError, ownSearchKey, ownSearchKeys, pickableById, providerById, providersFor, removeSearchKey, saveSearchKey, SearchError, SearchKeyError, searchProviderFor, searchRefusal, webFetch, webSearch, type SearchResult } from './web-search.ts'
 import { servicesSummary } from './services-summary.ts'
 import { CHANNELS, comailConfig, deliver, isOn, notice, NotifyLimiter, PendingNotices, removePushDevice, settingsOf, startEmailLink, validEmail, type ChannelDeps } from './notify.ts'
@@ -4625,8 +4626,9 @@ export function createService(opts: ServeOptions) {
     const { h, owner, evals, cases, startRun } = await ownerEvals(input?.agent, caller)
     const examiner = await import('./examiner.ts')
     const [source] = await cases([key], by)
-    // The examiner's model: the agent's judge (never the model it grades), else the agent's own.
-    const spec = evals.judgeFor(peekState(), h.config) ?? `${h.config.provider}/${h.config.model}`
+    // The examiner's model writes criteria and rewrites replies: the agent's judge when that's a language model, else the agent's own.
+    const judgeSpec = evals.judgeFor(peekState(), h.config)
+    const spec = judgeSpec && !isDecisionModel(judgeSpec) ? judgeSpec : `${h.config.provider}/${h.config.model}`
     const { provider, model: id } = evals.splitModel(spec)
     const model = h.models.getModel(provider as never, id)
     if (!model) throw invalid(`this service can't call ${spec}`)
@@ -4761,21 +4763,27 @@ export function createService(opts: ServeOptions) {
       return { text: res.content.filter((c) => c.type === 'text').map((c) => (c as { text: string }).text).join(''), cost }
     }
     const ask = sleep.budgeted((system, user) => call(inkling, system, user), opts.maxUsd)
-    const judgeSpec = evals.judgeFor(peekState(), h.config)
-    const judgeModel = judgeSpec ? h.models.getModel(evals.splitModel(judgeSpec).provider as never, evals.splitModel(judgeSpec).model) : undefined
+    // The agent's judge, else the installation's, else Tev1 when the owner can use it; none skips judging.
+    const judgeSpec = evals.judgeFor(peekState(), h.config) ?? (decisionUsable(peekState(), h.entry.owner) ? AUTO_MODEL : undefined)
+    const decider = isDecisionModel(judgeSpec) ? (decisionUsable(peekState(), h.entry.owner) ? decisionJudge(h.entry.owner, h.entry.name) : undefined) : undefined
+    const judgeModel = judgeSpec && !isDecisionModel(judgeSpec) ? h.models.getModel(evals.splitModel(judgeSpec).provider as never, evals.splitModel(judgeSpec).model) : undefined
     const judgeAsk = judgeModel ? sleep.budgeted((system, user) => call(judgeModel, system, user), opts.maxUsd) : undefined
     // The judge sees the whole step: the agent's instructions (clipped), earlier turns, its tool calls and results, then the reply.
     const instructions = (h.config.systemPrompt ?? '').slice(0, 1500)
-    const judge: import('./examiner.ts').Judge | undefined = judgeAsk && (async (rubric, prompt, reply, context) => {
+    const stepOf = (prompt: string, reply: string, context?: string) => [instructions ? `The agent's instructions (start):\n${instructions}` : '', context ?? '', `[owner]: ${prompt}`, `[agent's reply]: ${reply}`].filter(Boolean).join('\n\n')
+    const decide: import('./examiner.ts').Judge | undefined = decider && (async (rubric, prompt, reply, context) => {
+      const v = await judgeByDecision(decider, rubric, stepOf(prompt, reply, context))
+      return v.verdict === 'unscored' ? undefined : v.verdict === 'pass'
+    })
+    const judge: import('./examiner.ts').Judge | undefined = decide ?? (judgeAsk && (async (rubric, prompt, reply, context) => {
       try {
-        const step = [instructions ? `The agent's instructions (start):\n${instructions}` : '', context ?? '', `[owner]: ${prompt}`, `[agent's reply]: ${reply}`].filter(Boolean).join('\n\n')
-        const v = examiner.jsonIn(await judgeAsk('You grade one step of an AI agent against a rubric: its final reply, and what it did to get there. Answer with JSON only: {"score": <0 to 1>, "reason": "<one sentence>"}.', `Rubric:\n${rubric}\n\nStep:\n${step}`)) as { score?: unknown }
+        const v = examiner.jsonIn(await judgeAsk('You grade one step of an AI agent against a rubric: its final reply, and what it did to get there. Answer with JSON only: {"score": <0 to 1>, "reason": "<one sentence>"}.', `Rubric:\n${rubric}\n\nStep:\n${stepOf(prompt, reply, context)}`)) as { score?: unknown }
         return typeof v.score === 'number' ? v.score >= 0.5 : undefined
       } catch (e) {
         if (e instanceof sleep.OverBudget) throw e
         return undefined
       }
-    })
+    }))
     // The window's threads, read in full.
     const threads = [...new Set(h.messages.filter((m) => m.value.createdAt >= since).map((m) => m.value.thread))]
     for (const t of threads) await h.hydrate(t).catch(() => undefined)
@@ -10349,6 +10357,7 @@ export function createService(opts: ServeOptions) {
     const judgeDefault = evals.resolveJudge(state, { provider: h.config.provider, model: h.config.model }, {
       underTest: ownSpec,
       usable: (spec) => {
+        if (isDecisionModel(spec)) return decisionUsable(state, h.entry.owner)
         const m = models.find((x) => `${x.provider}/${x.id}` === spec)
         return !!m && !budgetRefusal(state, h.entry.owner, m, ownerFunded(h.entry.owner, m))
       },
@@ -10372,7 +10381,7 @@ export function createService(opts: ServeOptions) {
         runs: runRecs.slice(0, 20).map(row),
         ...(run ? { run } : {}),
         ...(h.config.evals?.judge ? { judge: h.config.evals.judge } : {}),
-        ...(judgeDefault ? { judgeDefault, judgeDefaultName: models.find((m) => `${m.provider}/${m.id}` === judgeDefault)?.name ?? judgeDefault } : {}),
+        ...(judgeDefault ? { judgeDefault, judgeDefaultName: isDecisionModel(judgeDefault) ? decisionName(judgeDefault) : (models.find((m) => `${m.provider}/${m.id}` === judgeDefault)?.name ?? judgeDefault) } : {}),
         dailyTrials: h.config.evals?.dailyTrials ?? evals.DEFAULT_DAILY_TRIALS,
         usedToday: await evals.trialsToday(h.session, h.entry),
         models: models.map((m) => ({ value: `${m.provider}/${m.id}`, name: `${m.name} (${m.provider})` })),

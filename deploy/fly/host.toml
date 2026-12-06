@@ -39,8 +39,8 @@ primary_region = "sjc"
   # Together, when the secret MODAL_INFERENCE_API_KEY is also set (src/models.ts modalInkling). Remove this
   # line to go back to Together: the id stays languid/inkling-2-small.
   LANGUID_MODAL_INFERENCE_URL = "https://cpfiffer--ep-languid-inkling-server.us-west.modal.direct/v1"
-  # The judge for eval checks of agents without one of their own (src/evals.ts resolveJudge), billed to the owner's credit.
-  LANGUID_EVAL_JUDGE = "languid/inkling-2-small"
+  # The judge for eval checks of agents without one of their own: Tev1, a decision model asked yes or no per criterion (src/decision-judge.ts), billed to the owner's credit.
+  LANGUID_EVAL_JUDGE = "together/Tev1-4B-experimental"
 
 [http_service]
   internal_port = 2590
