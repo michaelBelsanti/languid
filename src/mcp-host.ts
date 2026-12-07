@@ -167,6 +167,14 @@ export class McpHost {
     return c
   }
 
+  /** Whether the server's latest tool listing for this owner was refused for want of a sign-in (and none has worked since). */
+  needsSignIn(owner: string, url: string): boolean {
+    const f = this.failed.get(this.key(owner, url))
+    if (!f || !(f.error instanceof McpError) || f.error.kind !== 'auth') return false
+    const hit = this.cache.get(this.key(owner, url))
+    return !hit || hit.at < f.at
+  }
+
   /** How the owner is signed in to this server, if at all. */
   signedIn(owner: string, url: string): 'oauth' | 'key' | undefined {
     return this.creds.get(owner, canonicalResource(url))?.kind

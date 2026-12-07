@@ -7,7 +7,7 @@ import { modelsPage } from '../src/models-page.ts'
 import { docAt, docsPage } from '../src/docs.ts'
 import { usagePage } from '../src/usage-page.ts'
 import { recordUsage, summarizeUsage } from '../src/usage.ts'
-import { APP_NAV, CHAT_JS, FONT_FILES, STYLE_CSS, STYLE_HREF, NAV_JS, NAV_NEST, agentHead, agentNest, appNav, chatPage, page as renderPage, type ChatView } from '../src/web.ts'
+import { APP_NAV, APP_RAIL, appRail, CHAT_JS, FONT_FILES, STYLE_CSS, STYLE_HREF, NAV_JS, NAV_NEST, agentHead, agentNest, appNav, chatPage, page as renderPage, type ChatView } from '../src/web.ts'
 
 // Run with CHROME=/path/to/chromium node --test test/chat-mobile-layout.test.ts.
 test('a long thread title truncates without widening the mobile chat', { skip: !process.env.CHROME }, async (t) => {
@@ -25,8 +25,8 @@ test('a long thread title truncates without widening the mobile chat', { skip: !
     items: [{ role: 'user', text: opening, at: now }], hidden: 0,
   })
   // The server moves the navigation fragment into the desktop sidebar. Omit it in this mobile fixture.
-  const body = String(view.body).replace(APP_NAV, '')
-  const html = body.slice(0, body.indexOf(NAV_NEST[0])) + body.slice(body.indexOf(NAV_NEST[1]) + NAV_NEST[1].length)
+  // The server fills in the rail; this fixture leaves it empty.
+  const html = String(view.body).replace(APP_RAIL, '')
   const page = await browser.newPage({ viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true })
   await page.route('http://chat.test/**', async (route) => {
     const path = new URL(route.request().url()).pathname
@@ -59,7 +59,9 @@ test('a long thread title truncates without widening the mobile chat', { skip: !
     assert.ok(layout.composerWidth > width * 0.85, 'composer still uses the phone width')
 
   }
-  await page.locator('.title-edit').click()
+  // Rename is in the thread's menu, which the title opens.
+  await page.locator('.crumb-btn').click()
+  await page.locator('#thread-menu [data-rename]').click()
   assert.equal(await page.getByRole('textbox', { name: 'Thread name' }).inputValue(), preview, 'renaming still sees the full displayed name')
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= 320), 'rename field fits too')
 })
@@ -89,8 +91,7 @@ test('mobile chat gives each run state one place and keeps local notices by the 
     const url = new URL(route.request().url())
     if (url.pathname === STYLE_HREF) return route.fulfill({ contentType: 'text/css', body: STYLE_CSS })
     if (url.pathname === '/agents/scout') {
-      const body = String(chatPage(view).body).replace(APP_NAV, '')
-      const html = body.slice(0, body.indexOf(NAV_NEST[0])) + body.slice(body.indexOf(NAV_NEST[1]) + NAV_NEST[1].length)
+      const html = String(chatPage(view).body).replace(APP_RAIL, '')
       return route.fulfill({ contentType: 'text/html', body: html })
     }
     if (url.pathname === '/chat.js') return route.fulfill({ contentType: 'text/javascript', body: CHAT_JS })
@@ -189,7 +190,8 @@ test('mobile chat gives each run state one place and keeps local notices by the 
   await notice.getByText('Stopped').waitFor()
   assert.equal(await stop.isVisible(), false)
   assert.equal(await work.count(), 0)
-  await says('Done')
+  // Done, the row names the work by its latest step.
+  await says((await page.locator('details.work:last-of-type details.tool').last().locator(':scope > summary .what').textContent()) ?? '')
   assert.equal(await page.locator('#log > .msg.assistant:not(.note)', { hasText: 'Done checking.' }).count(), 1, 'what came after the last call is the reply, outside the fold')
   assert.deepEqual(pageErrors, [])
 })
@@ -212,8 +214,9 @@ test('mobile app shell uses a single-row bar and slide-over drawer across Home a
       nest = body.slice(s + NAV_NEST[0].length, e)
       body = body.slice(0, s) + body.slice(e + NAV_NEST[1].length)
     }
-    const nav = appNav({ handle: 'cameron.test', agents, path: p, agent, nest: nest ?? agentNest(agent, threads, null, now), inbox: 2 })
-    return body.replace(APP_NAV, () => nav)
+    const args = { handle: 'cameron.test', agents, path: p, agent, nest: nest ?? agentNest(agent, threads, null, now), inbox: 2 }
+    // The chat page has the rail; the rest keep the sidebar.
+    return body.includes(APP_RAIL) ? body.replace(APP_RAIL, () => appRail(args)) : body.replace(APP_NAV, () => appNav(args))
   }
 
   const homeHtml = inject(
@@ -311,40 +314,37 @@ test('mobile app shell uses a single-row bar and slide-over drawer across Home a
   await page.keyboard.press('Escape')
   assert.equal(await page.locator('#nav-open').isChecked(), false)
 
-  // Chat: single sticky thread-bar replaces legacy header + thread-nav, drawer opens, keyboard hints hidden on touch.
+  // Chat: one sticky header (menu, the title over the agent, New thread), the rail as a sheet, keyboard hints hidden on touch.
   await page.goto('http://mobile.test/agents/scout.test')
   await page.evaluate(() => document.fonts.ready)
   for (const width of [393, 320]) {
     await page.setViewportSize({ width, height: 852 })
     const chatState = await page.evaluate(() => {
-      const bar = document.querySelector<HTMLElement>('.thread-bar')!.getBoundingClientRect()
-      const legacyHeader = document.querySelector<HTMLElement>('body.wide > header')!
+      const bar = document.querySelector<HTMLElement>('.rt-head')!.getBoundingClientRect()
       const yes = document.querySelector<HTMLElement>('.approval .buttons .yes')!
-      const burger = document.querySelector('.thread-bar .nav-toggle')!.getBoundingClientRect()
-      const title = document.querySelector('.thread-bar .tb-main')!.getBoundingClientRect()
+      const burger = document.querySelector('.rt-head .nav-toggle')!.getBoundingClientRect()
+      const title = document.querySelector('.rt-head .crumb-btn')!.getBoundingClientRect()
+      const fresh = document.querySelector('.rt-head .new-pill')!.getBoundingClientRect()
       return {
         docWidth: document.documentElement.scrollWidth,
         barHeight: bar.height,
-        targets: [burger.width, burger.height],
-        ordered: burger.right <= title.left && title.right <= innerWidth,
-        gone: !document.querySelector('.thread-nav, .chat-meta'),
-        legacyHidden: getComputedStyle(legacyHeader).display === 'none',
+        targets: [burger.width, burger.height, fresh.width, fresh.height],
+        ordered: burger.right <= title.left && title.right <= fresh.left && fresh.right <= innerWidth,
+        gone: !document.querySelector('.thread-nav, .chat-meta, body > header'),
         shortcutHidden: getComputedStyle(yes, '::after').display === 'none',
       }
     })
     assert.ok(chatState.docWidth <= width, `Chat overflowed at ${width}px: ${chatState.docWidth}`)
     assert.ok(chatState.barHeight <= 60, `Chat top bar too tall: ${chatState.barHeight}px`)
-    assert.ok(chatState.targets.every((size) => size >= 44), 'the hamburger has a 44px touch target')
-    assert.equal(chatState.ordered, true, 'hamburger and title fit in that order')
-    assert.equal(chatState.gone, true, 'no gear menu and no phone-only threads list: the drawer and the agent page have them')
-    const bar = page.locator('.thread-bar')
-    assert.equal(await bar.getByRole('link', { name: 'New thread', exact: true }).count(), 0)
-    assert.equal(chatState.legacyHidden, true, 'Legacy Languid/Docs header is hidden on mobile chat')
+    assert.ok(chatState.targets.every((size) => size >= 44), 'the menu and New thread have 44px touch targets')
+    assert.equal(chatState.ordered, true, 'menu, title and New thread fit in that order')
+    assert.equal(chatState.gone, true, 'no gear menu, no phone-only threads list and no old header')
     assert.equal(chatState.shortcutHidden, true, 'Desktop keyboard shortcuts are hidden on mobile approval buttons')
   }
-  await page.locator('.thread-bar .nav-toggle').tap()
-  assert.equal(await page.locator('.app-nav .threads a[href="/agents/scout?thread=t1"]').isVisible(), true)
-  assert.equal(await page.locator('.app-nav').getByRole('link', { name: 'New thread', exact: true }).first().isVisible(), true)
+  await page.locator('.rt-head .nav-toggle').tap()
+  // The rail opens as a sheet, each button named: Threads opens the palette, and the Inbox carries its count.
+  assert.equal(await page.locator('.rail').getByRole('link', { name: 'Threads' }).isVisible(), true)
+  assert.equal(await page.locator('.rail a[href="/inbox"] .state.count').textContent(), '2')
   await page.locator('.app-nav .nav-close').tap()
   assert.equal(await page.locator('#nav-open').isChecked(), false)
 })
@@ -471,8 +471,7 @@ test('the working line sits exactly where the work fold takes over', { skip: !pr
       const url = new URL(route.request().url())
       if (url.pathname === STYLE_HREF) return route.fulfill({ contentType: 'text/css', body: STYLE_CSS })
       if (url.pathname === '/agents/scout') {
-        const body = String(chatPage(view).body).replace(APP_NAV, '')
-        const html = body.slice(0, body.indexOf(NAV_NEST[0])) + body.slice(body.indexOf(NAV_NEST[1]) + NAV_NEST[1].length)
+        const html = String(chatPage(view).body).replace(APP_RAIL, '')
         return route.fulfill({ contentType: 'text/html', body: html })
       }
       if (url.pathname === '/chat.js') return route.fulfill({ contentType: 'text/javascript', body: CHAT_JS })
@@ -483,12 +482,12 @@ test('the working line sits exactly where the work fold takes over', { skip: !pr
     })
     await page.goto('http://chat.test/agents/scout?thread=t')
     await page.evaluate(() => document.fonts.ready)
-    // Where the line's text and spiral are, relative to the user's bubble, and the gap down to the input.
+    // Where the line's text and spinner are, relative to the user's bubble, and the gap down to the input.
     const measure = (line: string) => page.evaluate((line) => {
       const box = (s: string) => document.querySelector(s)!.getBoundingClientRect()
       const bubble = box('#log>.msg.user')
       const text = box(`${line} .what`)
-      const shell = box(`${line} .shell`)
+      const shell = box(`${line} .spin`)
       const style = getComputedStyle(document.querySelector(`${line} .what`)!)
       const below = box('form.composer').top - document.querySelector('#log')!.lastElementChild!.getBoundingClientRect().bottom
       return {

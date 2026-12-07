@@ -161,7 +161,7 @@ test('owners chat with their agents in the browser', { skip: skipWithoutStack(up
   assert.match(csp, /default-src 'none'/)
   assert.match(csp, /script-src 'self'; connect-src 'self'/)
   const emptyHtml = await empty.text()
-  assert.match(emptyHtml, new RegExp(`<div id="chat" data-agent="${entry.name}" data-base="/agents/${entry.agent.handle}" data-name="${entry.name}" data-handle="[^"]+" data-thread="" data-viewer="did:[^"]+">`))
+  assert.match(emptyHtml, new RegExp(`<div id="chat" data-agent="${entry.name}" data-base="/agents/${entry.agent.handle}" data-name="${entry.name}" data-handle="[^"]+" data-who="[^"]+" data-thread="" data-viewer="did:[^"]+">`))
   assert.match(emptyHtml, /<section class="empty" aria-label="New thread"><h2>/)
   assert.doesNotMatch(emptyHtml, /<footer>/, 'nothing below the composer')
   // A picker for the computer the agent works on: any (the service places each call), or one of its computers.

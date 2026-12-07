@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 264, date: '2026-12-07', title: 'A new chat page', body: 'The chat has a slim rail down the left in place of the sidebar: your agent, Home, Inbox, Threads, Memory and Routines, with Settings and your account at the foot. The header names the agent and the thread; click it to rename or archive the thread. Press ⌘K or Ctrl+K for your threads, a new thread, the Inbox or another agent. A turn\'s tool calls fold into one line that says what the work was, and the details button at the top right shows the thread\'s model, cost, tools and the memory it used.', href: '/docs/agents#use-the-browser-chat' },
   { n: 263, date: '2026-12-07', title: 'Web pages in older encodings', body: 'Agents now read pages that name their encoding only inside the page, such as Japanese pages in Shift_JIS, instead of getting garbled text. New agent handles need at least 3 characters, and the form says so before you submit.', href: '/docs/tools' },
   { n: 262, date: '2026-12-07', title: 'What Languid does, in eight lines', body: 'The home page’s eight points now cover permissions for every app, training on your own history, any model, your computers, routines, tasks, the open API and hosting Languid yourself.', href: '/docs' },
   { n: 261, date: '2026-12-07', title: 'New landing copy', body: 'The home page now leads with “Your agent for the Atmosphere”, with three lines under it: Every conversation is yours. Memory you can program. At home in every app.', href: '/docs' },

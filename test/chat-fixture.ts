@@ -1,7 +1,7 @@
 // A chat page in Chromium with the service faked: /send starts a run and each poll of it hands out the next
 // batch of events from `polls`. For the Chrome layout tests (they run with CHROME set).
 import type { Browser, Page } from 'playwright-core'
-import { APP_NAV, CHAT_JS, FONT_FILES, NAV_NEST, STYLE_CSS, STYLE_HREF, chatPage, type ChatItem } from '../src/web.ts'
+import { APP_RAIL, CHAT_JS, FONT_FILES, STYLE_CSS, STYLE_HREF, chatPage, type ChatItem } from '../src/web.ts'
 
 export type RunEvent = Record<string, unknown> & { type: string }
 
@@ -59,9 +59,8 @@ export async function openChat(browser: Browser, opts: { width: number; height: 
     items: opts.items, hidden: 0,
     ...(opts.run ? { run: { id: 'r1', since: 0, approvals: [] } } : {}),
   })
-  // The server moves the navigation fragment into the sidebar; the fixture leaves it out.
-  const body = String(view.body).replace(APP_NAV, '')
-  const html = body.slice(0, body.indexOf(NAV_NEST[0])) + body.slice(body.indexOf(NAV_NEST[1]) + NAV_NEST[1].length)
+  // The server fills in the rail; the fixture leaves it empty.
+  const html = String(view.body).replace(APP_RAIL, '')
   const page = await browser.newPage({
     viewport: { width: opts.width, height: opts.height },
     colorScheme: opts.dark ? 'dark' : 'light',

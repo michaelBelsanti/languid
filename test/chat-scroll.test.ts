@@ -31,7 +31,7 @@ for (const [name, width, height, mobile] of [['desktop', 1280, 800, false], ['ph
     fx.polls.push([], [{ type: 'tool_call', id: 'c1', tool: 'bash', arguments: '{"command":"ls"}' }], [{ type: 'tool_result', id: 'c1', tool: 'bash', output: 'ok' }], reply('Done.'), [{ type: 'saved', message: 'm1' }])
     await sendText(fx, 'Rebuild, please.')
     await page.waitForSelector('#log>.msg.user:last-of-type')
-    const bar = await page.evaluate(() => document.querySelector('.thread-bar')!.getBoundingClientRect().bottom)
+    const bar = await page.evaluate(() => document.querySelector('.rt-head')!.getBoundingClientRect().bottom)
     const sent = await scrollState(page, '#log>.msg.user')
     assert.ok(sent.top! >= bar && sent.top! < bar + 40, `the message sits just under the bar (${sent.top} vs ${bar})`)
     assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'TEXTAREA', 'focus stays in the box')

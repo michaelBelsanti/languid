@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ago, agentHead, agentNest, APP_NAV, appNav, chatPage, feedbackHtml, NAV_JS, NAV_NEST, settingsNav, settingsSidebar, STYLE_CSS, STYLE_HREF, type ChatView } from '../src/web.ts'
+import { ago, agentHead, agentNest, APP_RAIL, appNav, appRail, chatPage, feedbackHtml, NAV_JS, NAV_NEST, settingsNav, settingsSidebar, STYLE_CSS, STYLE_HREF, type ChatView } from '../src/web.ts'
 
 /** A page as the browser styles it: the shared stylesheet it links (src/static-css.ts), in its place. */
 const styled = (body: unknown) => String(body).replace(`<link rel="stylesheet" href="${STYLE_HREF}">`, () => `<style>${STYLE_CSS}</style>`)
@@ -35,15 +35,15 @@ test('a new thread opens on one greeting: who the agent is, and nothing else', (
   // No phone-only copy of the threads: the drawer has them, and the gear menu is gone (the agent's page has its tabs).
   assert.doesNotMatch(html, /class="thread-nav"|class="chat-meta"/)
   assert.match(html, /href="\/agents\/scout\?new"/)
-  assert.match(html, /placeholder="Message scout…"/)
+  assert.match(html, /placeholder="Message scout"/)
   assert.doesNotMatch(html, /class="aura"/)
 })
 
 test('an agent with a display name is called by it, with its handle under it', () => {
   const html = styled(chatPage({ ...view, displayName: 'Scout <3' }).body)
   assert.match(html, /<h2>Scout &#60;3<\/h2><p class="handle">scout\.test<\/p>/)
-  assert.match(html, /<span class="tb-sub" title="scout\.test">Scout &#60;3<\/span>/)
-  assert.match(html, /placeholder="Message Scout &#60;3…"/)
+  assert.match(html, /<span class="crumb-agent" title="scout\.test">Scout &#60;3<\/span>/)
+  assert.match(html, /placeholder="Message Scout &#60;3"/)
   assert.match(html, /<title>Scout &#60;3 · Languid<\/title>/)
 })
 
@@ -61,12 +61,39 @@ test('with a computer, the composer has a permissions pill that starts at Ask fi
   assert.match(html, /data-value="allow" data-label="Allow all" aria-selected="false"/)
 })
 
-test('a thread with messages is named in the bar over the chat, with the agent and its details', () => {
+test('a thread with messages is named in the header: agent / thread opens its menu, then ⌘K Threads, details and New thread', () => {
   const html = styled(chatPage({ ...view, thread: 't', items: [{ role: 'user', text: 'hi', at: '2026-11-14T00:00:00Z' }] }).body)
-  assert.match(html, /<header class="thread-bar"><label[^>]+aria-label="Menu"[^>]*>[^]*?<\/label><div class="tb-main"><h1><button type="button" class="title-edit" data-thread="t"/)
-  assert.match(html, /<span class="tb-sub" title="scout\.test">scout<\/span><\/div><a class="tb-feedback" href="\/feedback\?from=%2Fagents%2Fscout" data-feedback aria-haspopup="dialog" aria-expanded="false" title="Send feedback" aria-label="Send feedback"><svg/)
-  assert.doesNotMatch(html, /class="tb-new"/)
+  assert.match(html, /<header class="rt-head"><label[^>]+aria-label="Menu"[^>]*>[^]*?<\/label><div class="crumb"><button type="button" class="crumb-btn" id="thread-menu-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="thread-menu"><span class="crumb-agent" title="scout\.test">scout<\/span><span class="crumb-sep" aria-hidden="true">\/<\/span><span class="title-edit" data-thread="t" data-name="Thread">Thread<\/span>/)
+  // The thread's menu: Rename, Archive, and Send feedback (the megaphone's old place).
+  const menu = html.match(/<div class="menu thread-menu" id="thread-menu" role="menu" aria-label="Thread" hidden>([^]*?)<\/div><\/div>/)?.[1] ?? ''
+  assert.deepEqual([...menu.matchAll(/<svg[^]*?<\/svg>([A-Z][a-z ]+)<\/(?:button|a)>/g)].map((m) => m[1]), ['Rename', 'Archive', 'Send feedback'])
+  assert.match(menu, /href="\/feedback\?from=%2Fagents%2Fscout" data-feedback/)
+  assert.doesNotMatch(html, /class="tb-feedback"|class="thread-bar"/)
+  // At the right: ⌘K Threads, the details toggle, and the one filled pill.
+  assert.match(html, /<div class="head-acts"><a class="k-chip" href="\/agents\/scout\?find" data-find data-base="\/agents\/scout" aria-haspopup="dialog"[^>]*><kbd>⌘K<\/kbd>Threads<\/a><button type="button" class="details-toggle" id="details-toggle" aria-pressed="false" aria-controls="details"[^>]*>[^]*?<\/button><a class="new-pill" href="\/agents\/scout\?new"/)
   assert.doesNotMatch(html, /class="empty"/)
+  // A new thread has no thread to rename or archive yet.
+  assert.match(styled(chatPage(view).body), /data-rename hidden>[^]*?data-archive hidden>/)
+})
+
+test('thread details: this thread, tools with a sign-in for one signed out, and the memory it used', () => {
+  const at = '2026-11-14T00:00:00Z'
+  const html = styled(chatPage({
+    ...view, thread: 't', computers: [{ name: 'box', online: true }], spentUsd: 0.034,
+    tools: [{ slug: 'ax', name: 'alphaxiv.org', signedOut: true }, { slug: 'tg', name: 'Tangled' }],
+    items: [{ role: 'user', text: 'hi', at }, { role: 'assistant', text: '', at, calls: [{ id: 'a', tool: 'block_read', arguments: '{"label":"mcp servers"}', output: 'ok' }] }],
+  }).body)
+  const panel = html.match(/<aside class="rt-details" id="details" aria-label="Thread details" hidden>([^]*?)<\/aside>/)?.[1] ?? ''
+  assert.deepEqual([...panel.matchAll(/<h2 class="rt-lab">([^<]+)<\/h2>/g)].map((m) => m[1]), ['This thread', 'Tools', 'Memory used'])
+  assert.deepEqual([...panel.matchAll(/<dt>([^<]+)<\/dt>/g)].map((m) => m[1]), ['Model', 'Computer', 'Approvals', 'Spent'])
+  assert.match(panel, /<dt>Spent<\/dt><dd>\$0\.03<\/dd>/)
+  assert.match(panel, /<li><span>alphaxiv\.org<\/span><span class="badge">Signed out<\/span><\/li><li><span>Tangled<\/span><\/li>/)
+  assert.match(panel, /<form method="post" action="\/agents\/scout\/settings"><input type="hidden" name="action" value="mcp-signin"><input type="hidden" name="slug" value="ax"><button class="sign-in">Sign in to alphaxiv\.org<\/button><\/form>/)
+  assert.match(panel, /<li><span>mcp servers<\/span><\/li>/)
+  // No sentences: rows and labels only.
+  assert.doesNotMatch(panel.replace(/<[^>]+>/g, ' '), /\.\s|\.$/)
+  // Its Sign in goes on to the server's own page, so the page lets forms leave.
+  assert.match(String(chatPage(view).headers['content-security-policy']), /form-action 'self' https:/)
 })
 
 test('existing threads retain transcript, history links, and approval controls', () => {
@@ -78,7 +105,7 @@ test('existing threads retain transcript, history links, and approval controls',
   }).body)
   assert.match(html, /scout&#60;&#38;/)
   assert.match(html, /A &#60;thought&#62;/)
-  assert.match(html, /class="on"><a href="\/agents\/scout%3C%26\?thread=thread-1"/)
+  assert.match(html, /<span class="title-edit" data-thread="thread-1" data-name="A &#60;thought&#62;">/)
   assert.match(html, /Keep this conversation/)
   assert.doesNotMatch(html, /class="empty"/)
   assert.match(html, /data-approve="yes">Allow/)
@@ -88,8 +115,8 @@ test('existing threads retain transcript, history links, and approval controls',
   // No computer named, so no rule to save: no "Always allow".
   assert.doesNotMatch(html, /data-approve="always"/)
   assert.match(html, /id="status" role="status"/)
-  // Each thread in the picker has a rename control, which the page's script wires up.
-  assert.match(html, /class="rename" data-thread="thread-1"/)
+  // The thread's menu renames it; the page's script wires it up.
+  assert.match(html, /<button type="button" role="menuitem" class="act" data-rename>/)
 })
 
 test('a thread the owner named shows its name instead of its first message', () => {
@@ -102,7 +129,7 @@ test('a thread the owner named shows its name instead of its first message', () 
   assert.doesNotMatch(html, /fix the deploy script/)
 })
 
-test('threads are listed in a panel on the left, newest first, with how long ago', () => {
+test('the chat page has the rail; other pages keep the sidebar, whose nest lists threads newest first, with how long ago', () => {
   const now = Date.now()
   const iso = (msAgo: number) => new Date(now - msAgo).toISOString()
   const html = styled(chatPage({
@@ -112,11 +139,13 @@ test('threads are listed in a panel on the left, newest first, with how long ago
       { rkey: 'a', title: 'A', name: 'Named by hand', preview: 'the first message', updatedAt: iso(3 * 3_600_000) },
     ],
   }).body)
-  // The sidebar is the one every app page has; the server fills it in, and tucks the agent's own
-  // part (between the nest markers) under the agent's row.
-  assert.match(html, new RegExp(`<aside class="app-nav thread-panel" aria-label="Languid"><a class="mark" href="/"><svg class="logo"[^>]*>.*?</svg><b>Languid</b></a>${APP_NAV}</aside>`))
-  const panel = html.slice(html.indexOf(NAV_NEST[0]), html.indexOf(NAV_NEST[1]))
-  assert.ok(panel, 'the page has its part of the sidebar')
+  // The chat page has the rail, which the server fills in; its threads are in the palette, so it sends no nest.
+  assert.match(html, new RegExp(`<aside class="app-nav rail" aria-label="Languid">${APP_RAIL}</aside>`))
+  assert.ok(!html.includes(NAV_NEST[0]), 'no list of threads down the side')
+  const panel = agentNest('scout', [
+    { rkey: 'b', name: 'Second <one>', updatedAt: iso(5 * 60_000) },
+    { rkey: 'a', name: 'Named by hand', updatedAt: iso(3 * 3_600_000) },
+  ], 'b', now)
   assert.match(panel, /<a class="item new" href="\/agents\/scout\?new" data-nav="new-thread">/)
   const agents = [{ name: 'scout', handle: 'scout.test' }, { name: 'other', handle: 'other.test', state: 'waiting' as const }]
   const nav = appNav({ handle: 'me.test', agents, path: '/agents/scout', nest: 'NEST' })
@@ -137,8 +166,25 @@ test('threads are listed in a panel on the left, newest first, with how long ago
   assert.match(panel, /<li class="on"><a href="\/agents\/scout\?thread=b" data-nav="thread" aria-current="page"[^>]*><span class="t">Second &#60;one&#62;<\/span><time[^>]*>5m<\/time>/)
   assert.match(panel, /<li><a href="\/agents\/scout\?thread=a"[^>]*><span class="t">Named by hand<\/span><time[^>]*>3h<\/time><\/a><button type="button" class="rename" data-thread="a"/)
   assert.ok(panel.indexOf('thread=b') < panel.indexOf('thread=a'))
-  // A new thread marks the panel's New link as the page you're on.
-  assert.match(styled(chatPage(view).body), /<a class="item new on" href="\/agents\/scout\?new" data-nav="new-thread" aria-current="page">/)
+  // A new thread marks the nest's New link as the page you're on.
+  assert.match(agentNest('scout', [], undefined), /<a class="item new on" href="\/agents\/scout\?new" data-nav="new-thread" aria-current="page">/)
+})
+
+test('the rail: the snail, the agent as a circle that switches agents, Home, Inbox with its count, Threads, Memory, Routines, then Settings and the account', () => {
+  const agents = [{ name: 'scout', handle: 'scout.test' }, { name: 'other', handle: 'other.test' }]
+  const rail = appRail({ handle: 'me.test', agents, path: '/agents/scout', agent: 'scout', inbox: 2, creditUsd: 3.5 })
+  // The snail once, at the top; no shell anywhere else on the rail.
+  assert.equal(rail.match(/class="logo"/g)?.length, 1)
+  assert.doesNotMatch(rail, /class="shell/)
+  assert.match(rail, /<details class="switch rail-agent" id="agent-switch"><summary class="rail-av" title="scout" data-nav="switch-agent"><span class="av-i" aria-hidden="true">s<\/span>/)
+  assert.deepEqual([...rail.matchAll(/<a class="rb" href="([^"]+)"[^>]*>/g)].map((m) => m[1]), ['/', '/inbox', '/agents/scout?find', '/agents/scout/memory', '/agents/scout/routines', '/settings'])
+  // On the chat page, Threads is the one marked; it opens the palette.
+  assert.match(rail, /<a class="rb" href="\/agents\/scout\?find" title="Threads" data-nav="threads" aria-current="page" data-find data-base="\/agents\/scout" aria-haspopup="dialog">/)
+  assert.match(rail, /href="\/inbox"[^>]*>[^]*?<span class="rl">Inbox<\/span><span class="state count" title="2 waiting on you">2<\/span><\/a>/)
+  assert.doesNotMatch(appRail({ handle: 'me.test', agents, path: '/agents/scout' }), /class="state count"/)
+  // The account is a circle; the credit is the first row of its menu.
+  assert.match(rail, /<details class="who rail-who"><summary title="me\.test" aria-label="Account: me\.test" data-nav="account"><span class="avatar" aria-hidden="true">M<\/span>/)
+  assert.match(rail, /<div class="menu"><a class="act bal-row" href="\/billing"><span>Credit<\/span><span class="bal">\$3\.50<\/span><\/a><hr>/)
 })
 
 test('ago reads like a list, not a clock', () => {
@@ -175,13 +221,15 @@ test('a turn folds its calls; what the agent says between them stays out; what c
   assert.ok(fold, 'the first turn folds')
   // Words before the first call stay out, ahead of the fold.
   assert.match(html, /<div class="msg assistant">Looking\.<\/div><details class="work ok">/)
-  assert.match(fold, /<span class="what">Done<\/span><span class="count">3 steps · <span class="fails">1 failed<\/span><\/span><\/summary><div class="trail"><details class="tool ok" data-id="a">/)
+  // Done, the row names the work by its latest step; the wrench, the count, then the chevron.
+  assert.match(fold, /<summary><span class="dot" role="img" aria-label="done"><svg class="wrench"[^]*?<\/svg><svg class="spin"[^]*?<\/svg><\/span><span class="what">Latest look<\/span><span class="count">3 steps · <span class="fails">1 failed<\/span><\/span><svg class="chev"[^]*?<\/svg><\/summary><div class="trail"><details class="tool ok" data-id="a">/)
+  assert.doesNotMatch(fold, /class="shell/)
   assert.match(fold, /data-id="b">.*<span class="why">connection reset<\/span>.*data-id="c">/s)
   // Words on the way get no feedback; the reply does.
   assert.doesNotMatch(html, /data-message="n1"/)
   assert.match(html, /<\/details><div class="msg assistant">Found it\.<\/div><div class="feedback" data-message="r1">/)
   // A turn that ended on a failure stays folded: failures happen all the time.
-  assert.match(html, /<details class="work ok"><summary><span class="dot" role="img" aria-label="done">.*?<span class="count">1 step · <span class="fails">1 failed/s)
+  assert.match(html, /<details class="work ok"><summary><span class="dot" role="img" aria-label="done">.*?<span class="what">Broke<\/span><span class="count">1 step · <span class="fails">1 failed/s)
   // Words between calls stay out, between two folds (Cameron, 2026-12-03: "useful information that was hidden in the work block").
   assert.match(html, /data-id="e">[^]*?<\/details><\/div><\/details><div class="msg assistant">Sign in here: https:\/\/example\.test\/sign-in<\/div><details class="work ok">[^]*?data-id="f"/)
   assert.doesNotMatch(html, /data-message="n2"/)
@@ -217,29 +265,32 @@ test('a question about a call on a computer offers Always allow, and saved rules
   assert.match(html, /<div class="rules" data-rules><div class="menu-label">Runs without asking<\/div><div class="rule" data-computer="b&#60;x" data-tool="edit"><span>File edits on b&#60;x<\/span>/)
 })
 
-test('the composer is a narrow pill: + leads it, Mic and Send end it, and it squares up when it grows', () => {
-  const html = styled(chatPage({ ...view, voice: true }).body)
-  assert.match(html, /<div class="card" id="card"><div class="tray" id="tray" hidden><\/div><button type="button" class="plus" id="plus" aria-haspopup="menu" aria-expanded="false" aria-controls="plus-menu"[^>]*>[^]*?<\/button><input type="file" id="attach-file" accept="image\/png,image\/jpeg,image\/gif,image\/webp" multiple hidden><textarea/)
-  // The bar holds only the mic, Send and Stop: the mic beside Send, and Stop in Send's place during a run.
-  assert.match(html, /<div class="bar"><button type="button" id="mic" class="mic"[^]*?<button type="submit" class="send"[^]*?<button type="button" id="stop" class="send stop"[^]*?<\/button><\/div><\/div>/)
-  assert.match(html, /form\.composer \.card\{[^}]*border-radius:var\(--r-pill\)/)
-  assert.match(html, /form\.composer \.card\.tall\{border-radius:var\(--r-panel\)\}/)
+test('the composer is one box: the text on top, then +, the model and computer pills, the mic and Send', () => {
+  const html = styled(chatPage({ ...view, voice: true, computers: [{ name: 'box', online: true }] }).body)
+  assert.match(html, /<div class="card" id="card"><div class="tray" id="tray" hidden><\/div><textarea name="text"[^>]*><\/textarea><div class="bar"><button type="button" class="plus" id="plus"[^>]*>[^]*?<\/button><input type="file" id="attach-file"[^>]*><div class="ctx"><button type="button" class="ctx-btn" id="model"[^]*?<button type="button" class="ctx-btn" id="computer"[^]*?<\/div><button type="button" id="mic" class="mic"[^]*?<button type="submit" class="send"[^]*?<button type="button" id="stop" class="send stop"[^>]*>(<svg[^]*?<\/svg>)<\/button><\/div><\/div>/)
+  // Stop is an outlined circle with a square: no shell.
+  assert.doesNotMatch(html.match(/id="stop"[^]*?<\/button>/)![0], /class="shell/)
+  assert.match(html, /body\.rt form\.composer \.card\{[^}]*border:1px solid var\(--line\);border-radius:26px/)
+  assert.match(html, /body\.rt form\.composer \.send\.stop,body\.rt form\.composer \.send\.stop:hover\{border:1px solid var\(--fg\);background:transparent/)
   assert.match(html, /form\.composer \.plus\.allow::after\{/)
+  // On a phone only the model pill stays.
+  assert.match(html, /@media\(max-width:47\.99rem\)\{body\.rt\{padding:0\}[^]*?body\.rt form\.composer #computer\{display:none\}/)
 })
 
-test('the + menu holds Add image and permissions; the model and computer sit in a line under the box', () => {
+test('the + menu holds Add image and permissions; the model and computer pills sit in the box\'s bottom row', () => {
   const html = styled(chatPage({ ...view, computers: [{ name: 'box', online: true }] }).body)
-  const plus = html.match(/<div class="menu plus-menu" id="plus-menu" role="menu"[^>]*hidden>([^]*?)<\/div><div class="ctx">([^]*?)<\/div><div class="menu" id="model-menu"/)
-  assert.ok(plus, 'the + menu, then the line under the box, then the other menus')
+  const plus = html.match(/<div class="menu plus-menu" id="plus-menu" role="menu"[^>]*hidden>([^]*?)<\/div><div class="menu" id="model-menu"/)
+  assert.ok(plus, 'the + menu, then the other menus')
   const rows = [...plus![1].matchAll(/<button type="button" role="menuitem" class="row" id="([a-z]+)"[^>]*>[^]*?<b>([^<]+)<\/b>/g)].map((m) => [m[1], m[2]])
   assert.deepEqual(rows, [['attach', 'Add image'], ['approval', 'Permissions']])
-  assert.deepEqual([...plus![2].matchAll(/<button type="button" class="ctx-btn" id="([a-z]+)"/g)].map((m) => m[1]), ['model', 'computer'])
+  const ctx = html.match(/<div class="ctx">([^]*?)<\/div>/)![1]
+  assert.deepEqual([...ctx.matchAll(/<button type="button" class="ctx-btn" id="([a-z]+)"/g)].map((m) => m[1]), ['model', 'computer'])
   assert.doesNotMatch(html, /class="pill"/)
-  // Without computers, the + menu is Add image alone and the line holds only the model.
+  // Without computers, the + menu is Add image alone and the row holds only the model.
   const bare = styled(chatPage({ ...view, computers: [] }).body)
   assert.doesNotMatch(bare, /id="computer"|id="approval"/)
   assert.match(bare, /<div class="ctx"><button type="button" class="ctx-btn" id="model"/)
-  assert.match(bare, /<b>Add image<\/b><\/button><\/div><div class="ctx">/)
+  assert.match(bare, /<b>Add image<\/b><\/button><\/div><div class="menu" id="model-menu"/)
 })
 
 test('a reply row carries a copy button beside 👍/👎, outside the pill button rule', () => {
@@ -259,7 +310,7 @@ test('the sidebar is flat and keeps still: one row shape, no Agent heading, the 
   const now = Date.now()
   const threads = Array.from({ length: 120 }, (_, i) => ({ rkey: `t${i}`, title: '', name: `Thread ${i}`, preview: '', updatedAt: new Date(now - i * 60_000).toISOString() }))
   const html = styled(chatPage({ ...view, thread: 't3', threads }).body)
-  const panel = html.slice(html.indexOf(NAV_NEST[0]), html.indexOf(NAV_NEST[1]))
+  const panel = agentNest('scout', threads, 't3', now)
   // Up to 100 threads in one list, no "N more" toggle, and a count of the rest.
   assert.doesNotMatch(panel, /more-threads|<details/)
   assert.equal((panel.match(/<li( class="on")?><a href=/g) ?? []).length, 100)

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { chromium } from 'playwright-core'
 import { AgentStore } from '../src/store.ts'
 import { NSID } from '../src/records.ts'
-import { APP_NAV, NAV_JS, NAV_NEST, agentNest, appNav, chatPage, CHAT_JS, type ChatView } from '../src/web.ts'
+import { APP_NAV, APP_RAIL, NAV_JS, agentNest, appNav, appRail, chatPage, CHAT_JS, page as renderPage, type ChatView } from '../src/web.ts'
 
 function fakeStore() {
   const store = Object.create(AgentStore.prototype) as AgentStore
@@ -53,25 +53,27 @@ test('search matches every word in a name or the messages, with an excerpt, and 
 })
 
 // Run with CHROME=/path/to/chromium node --test test/thread-archive.test.ts.
-test('the sidebar archives with undo, and ⌘K finds a thread and opens it', { skip: !process.env.CHROME }, async (t) => {
+test('the sidebar archives with undo, and the chat page\'s ⌘K palette finds a thread and opens it', { skip: !process.env.CHROME }, async (t) => {
   const browser = await chromium.launch({ executablePath: process.env.CHROME })
   t.after(() => browser.close())
   const now = new Date().toISOString()
   const threads = [{ rkey: 'a', title: 'Deploy lock', name: 'Deploy lock', preview: '', updatedAt: now }, { rkey: 'b', title: 'Berlin trip', name: 'Berlin trip', preview: '', updatedAt: now }]
-  const render = (thread: string | undefined) => {
-    let body = String(chatPage({ agent: 'scout', handle: 'scout.test', model: 'test/model', models: [], computers: [], thread, threads, items: [], hidden: 0 } as ChatView).body)
-    const nest = body.slice(body.indexOf(NAV_NEST[0]) + NAV_NEST[0].length, body.indexOf(NAV_NEST[1]))
-    body = body.slice(0, body.indexOf(NAV_NEST[0])) + body.slice(body.indexOf(NAV_NEST[1]) + NAV_NEST[1].length)
-    return { nest, body: body.replace(APP_NAV, () => appNav({ handle: 'me.test', agents: [{ name: 'scout', handle: 'scout.test' }], path: '/agents/scout', agent: 'scout', nest })) }
-  }
-  const { nest, body } = render('a')
-  const fresh = render(undefined).body
-  assert.ok(nest.includes('class="archive"') && agentNest('scout', threads, 'a').includes('data-find'))
+  const agents = [{ name: 'scout', handle: 'scout.test' }]
+  // The chat page has the rail; another app page (here /memory) keeps the sidebar, with the agent's threads in it.
+  const render = (thread: string | undefined) =>
+    String(chatPage({ agent: 'scout', handle: 'scout.test', model: 'test/model', models: [], computers: [], thread, threads, items: [], hidden: 0 } as ChatView).body)
+      .replace(APP_RAIL, () => appRail({ handle: 'me.test', agents, path: '/agents/scout', agent: 'scout' }))
+  const body = render('a')
+  const fresh = render(undefined)
+  const nest = agentNest('scout', threads, null)
+  const side = String(renderPage(200, 'Memory · Languid', '<h1>Memory</h1>', { app: true }).body).replace(APP_NAV, () => appNav({ handle: 'me.test', agents, path: '/agents/scout/memory', agent: 'scout', nest }))
+  assert.ok(nest.includes('class="archive"') && nest.includes('data-find'))
   const posts: { thread: string; archived: boolean }[] = []
   const page = await browser.newPage({ viewport: { width: 1200, height: 800 } })
   await page.route('http://chat.test/**', async (route) => {
     const u = new URL(route.request().url())
     if (u.pathname === '/agents/scout') return route.fulfill({ contentType: 'text/html', body: u.searchParams.has('new') ? fresh : body })
+    if (u.pathname === '/agents/scout/memory') return route.fulfill({ contentType: 'text/html', body: side })
     if (u.pathname.startsWith('/nav.js')) return route.fulfill({ contentType: 'text/javascript', body: NAV_JS })
     if (u.pathname.startsWith('/chat.js')) return route.fulfill({ contentType: 'text/javascript', body: CHAT_JS })
     if (u.pathname === '/agents/scout/threads/archive') {
@@ -85,7 +87,7 @@ test('the sidebar archives with undo, and ⌘K finds a thread and opens it', { s
     }
     return route.fulfill({ status: 404, body: '' })
   })
-  await page.goto('http://chat.test/agents/scout?thread=a')
+  await page.goto('http://chat.test/agents/scout/memory')
 
   // Archive: the row goes, Undo puts it back.
   await page.hover('.app-nav .threads li:nth-child(2)')
@@ -98,20 +100,25 @@ test('the sidebar archives with undo, and ⌘K finds a thread and opens it', { s
   assert.equal(await page.locator('.app-nav .threads li').count(), 2)
   assert.deepEqual(posts, [{ thread: 'b', archived: true }, { thread: 'b', archived: false }])
 
-  // ⌘K: recent threads, then a search with the match in bold, Enter opens it.
+  // On the chat page, ⌘K: recent threads under Threads, then Go to (New thread, Inbox, Switch agent); a search narrows both,
+  // with nothing in bold, and Enter opens the thread.
+  await page.goto('http://chat.test/agents/scout?thread=a')
   await page.keyboard.press('Control+k')
   await page.waitForSelector('.find-dlg[open] .find-list [role=option]')
-  assert.equal(await page.locator('.find-list [role=option]').count(), 2)
+  assert.deepEqual(await page.locator('.find-list .find-group').allTextContents(), ['Threads', 'Go to'])
+  assert.deepEqual(await page.locator('.find-list [role=option] .t').allTextContents(), ['Deploy lock', 'Berlin trip', 'New thread', 'Inbox', 'Switch agent'])
+  assert.deepEqual(await page.locator('.find-list kbd.m').allTextContents(), ['⌘N', '⌘I', '⌘J'])
+  assert.deepEqual(await page.locator('.find-foot span').allTextContents(), ['↑↓ Move', '↵ Open', 'esc Close'])
   await page.keyboard.type('hotel')
   await page.waitForFunction(() => document.querySelectorAll('.find-list [role=option]').length === 1)
-  assert.equal(await page.innerHTML('.find-list .x b'), 'hotel')
+  assert.equal(await page.locator('.find-list b').count(), 0)
   await page.keyboard.press('Enter')
   await page.waitForURL(/thread=b/)
 
   // No match: Enter starts a new thread with the words in the box.
   await page.keyboard.press('Control+k')
   await page.keyboard.type('zzz')
-  await page.waitForFunction(() => document.querySelector('.find-list')?.textContent?.includes('New thread'))
+  await page.waitForFunction(() => document.querySelector('.find-list')?.textContent?.includes('New thread: “zzz”'))
   await page.keyboard.press('Enter')
   await page.waitForURL(/new/)
   assert.equal(await page.inputValue('textarea[name=text]'), 'zzz')

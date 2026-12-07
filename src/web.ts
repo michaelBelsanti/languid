@@ -487,23 +487,39 @@ const CHAT = [
   '#log :is(details.tool,details.calls)>summary .tool-name{flex:none;margin:0}#log details.calls>summary .count{flex:none;margin:0;color:var(--faint)}',
   '#log>:is(details.tool,details.calls,details.work)>summary .dot{left:0}',
   '#log>details.tool .io{margin-left:17px}',
-  // A turn's work folds into one line: what the agent is doing now (or Done), then how many steps. Open,
-  // what it said on the way and its calls hang off a hairline, the words in body ink, a size down.
-  // The working line before a turn's first call wears the fold's line exactly, so nothing moves when it becomes one.
-  '#log>details.work,#log>.msg.working{font-size:var(--t-sm);line-height:inherit;color:var(--muted);white-space:normal}',
-  '#log details.work>summary,#log>.msg.working{list-style:none;cursor:pointer;position:relative;display:flex;align-items:baseline;gap:var(--s-2);padding-left:17px;min-width:0}',
+  // A turn's work folds into one row (Cameron, 2026-12-05, "Rail + Trail": sequential calls always collapse into one row, never
+  // a list): a wrench, what the work was in plain words, a faint count, a chevron. While it runs a small arc turns in the
+  // wrench's place and the row says the latest step. Open, a quiet list: a faint dot per step, a hollow ring for one that
+  // failed, no line down the side. No clock. The working line before a turn's first call wears the same row.
+  '#log>details.work,#log>.msg.working{font-size:13.5px;line-height:inherit;color:var(--muted);white-space:normal}',
+  '#log details.work>summary,#log>.msg.working{list-style:none;cursor:pointer;position:relative;display:inline-flex;align-items:center;gap:var(--s-2);max-width:100%;min-height:32px;margin-left:-10px;padding:0 12px 0 10px;border-radius:var(--r-pill);min-width:0;box-sizing:border-box}',
+  '#log details.work>summary:hover,#log details.work[open]>summary{background:var(--tint)}',
   '#log details.work>summary::-webkit-details-marker{display:none}',
-  '#log details.work>summary .what,#log>.msg.working .what{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--fg)}',
-  '#log details.work>summary .count{flex:none;font-size:var(--t-xs);color:var(--faint);white-space:nowrap}',
-  '#log details.work>summary .count .fails{color:var(--fg)}',
-  '#log details.work>summary .count::after{content:"";display:inline-block;width:.38em;height:.38em;margin-left:.45em;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-.2em) rotate(45deg)}',
-  '#log details.work[open]>summary .count::after{transform:translateY(0) rotate(-135deg)}',
-  '#log details.work>summary .shell,#log>.msg.working .shell{display:none;position:absolute;left:-1px;top:.2em;height:13px}',
-  '#log>.msg.working{cursor:default}#log>.msg.working .shell{display:block}',
-  '#log details.work.live>summary .shell{display:block}#log details.work.live>summary .dot{display:none}',
-  '#log details.work>summary:hover .what{text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:.2em}',
-  '#log details.work>.trail{display:flex;flex-direction:column;gap:var(--s-3);margin:var(--s-3) 0 0 5px;padding-left:var(--s-4);border-left:1px solid var(--hair)}',
-  '#log details.work .msg.assistant.note{font-size:15px;line-height:1.55;color:var(--ink2)}',
+  '#log details.work>summary .what,#log>.msg.working .what{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink2)}',
+  '#log details.work>summary .count{flex:none;font-size:inherit;color:var(--faint);white-space:nowrap}',
+  '#log details.work>summary .count .fails{color:inherit}',
+  '#log details.work>summary>.dot{position:static;flex:none;display:inline-grid;place-items:center;width:16px;height:16px;background:none!important;box-shadow:none!important;border-radius:0;color:var(--muted)}',
+  '#log details.work>summary>.dot::before,#log details.work>summary>.dot::after{content:none!important}',
+  '#log details.work>summary>.dot svg,#log>.msg.working>svg{width:16px;height:16px;grid-area:1/1}',
+  '#log details.work>summary .spin,#log>.msg.working .spin{color:var(--fg);animation:rtspin 1s linear infinite}',
+  '#log details.work:not(.live)>summary .spin,#log details.work.live>summary .wrench{display:none}',
+  '#log details.work>summary .chev{flex:none;width:12px;height:12px;color:var(--muted);transition:transform var(--fast) ease-out}',
+  '#log details.work[open]>summary .chev{transform:rotate(90deg)}',
+  '#log>.msg.working{cursor:default}#log>.msg.working .shell{display:none}',
+  '@keyframes rtspin{to{transform:rotate(360deg)}}',
+  '#log details.work>.trail{display:flex;flex-direction:column;gap:2px;margin:var(--s-2) 0 0;padding:0;border:0}',
+  '#log details.work .msg.assistant.note{margin:var(--s-1) 0 var(--s-1) 18px;font-size:13.5px;line-height:1.55;color:var(--ink2)}',
+  // A step: a 4px faint dot (a 7px hollow ring when it failed), its words, and the tool as a mono tag.
+  '#log details.work .trail details.tool>summary{display:flex;align-items:center;gap:10px;min-height:26px;padding-left:0}',
+  '#log details.work .trail :is(details.tool,details.calls)>summary .dot{position:static;flex:none;width:4px;height:4px;margin:0 2px;border-radius:50%;background:var(--faint);box-shadow:none;animation:none}',
+  '#log details.work .trail :is(details.tool,details.calls)>summary .dot::before,#log details.work .trail :is(details.tool,details.calls)>summary .dot::after{content:none}',
+  '#log details.work .trail :is(details.tool,details.calls).err>summary .dot{width:7px;height:7px;margin:0 .5px;background:none;box-shadow:inset 0 0 0 1.5px var(--fg)}',
+  '#log details.work .trail :is(details.tool,details.calls).live>summary .dot{background:var(--fg)}',
+  '#log details.work .trail :is(details.tool,details.calls)>summary .what{color:var(--muted)}',
+  '#log details.work .trail :is(details.tool,details.calls)>summary .tool-name{flex:none;max-width:45%;overflow:hidden;text-overflow:ellipsis;padding:1px 6px;border-radius:6px;background:var(--box);color:var(--fg);font-family:' + MONO + ';font-size:.78rem}',
+  '#log details.work .trail :is(details.tool,details.calls)>summary .tool-name code{font-family:inherit;font-size:inherit;background:none;padding:0}',
+  '#log details.work .trail details.tool .io{margin:var(--s-2) 0 var(--s-2) 18px}',
+  '#log details.work .trail details.calls>.list{margin:2px 0 0 18px;padding:0;border:0;gap:2px}',
   '#log details.tool .tool-name .why{color:var(--muted)}',
   // Questions: an outlined card in full ink, with its label up top.
   // An approval is no card (Foot and shell): space and hairlines above and below.
@@ -639,23 +655,27 @@ const SYSTEM = [
   // Undo after archiving a thread, at the foot of the list.
   '.app-nav .nav-undo{display:flex;align-items:center;gap:var(--s-2);margin:0 0 var(--s-2);padding:var(--s-2) 0 0 .6rem;border-top:1px solid var(--hair);font-size:var(--t-sm);color:var(--ink2)}',
   '.app-nav .nav-undo span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.app-nav .nav-undo button{flex:none;height:var(--control-sm)}',
-  // The thread switcher (⌘K): a panel over a light dim; on a phone it takes the screen.
-  '.find-dlg{width:min(36rem,calc(100% - 2rem));max-height:min(32rem,calc(100% - 8rem));margin:12vh auto auto;padding:0;border:1px solid var(--line);border-radius:var(--r-panel);background:var(--bg);color:var(--fg);overflow:hidden;flex-direction:column}',
-  '.find-dlg[open]{display:flex}.find-dlg::backdrop{background:rgba(0,0,0,.28)}',
-  '.find-q{display:flex;align-items:center;gap:var(--s-2);margin:0;padding:var(--s-2) var(--s-2) var(--s-2) var(--s-4);border-bottom:1px solid var(--hair)}.find-q svg{flex:none;width:1rem;height:1rem;color:var(--muted)}',
+  // The palette (⌘K, and the rail's Threads): a 640px panel over the page's own colour dimmed, 18px corners and a line;
+  // a 56px search row, 28px group labels, 40px rows (a 16px icon, the title, its time or key at the right), a 40px foot.
+  // On a phone it takes the screen.
+  '.find-dlg{width:min(640px,calc(100% - 2rem));max-height:min(34rem,calc(100% - 8rem));margin:120px auto auto;padding:0;border:1px solid var(--line);border-radius:var(--r-panel);background:var(--bg);color:var(--fg);overflow:hidden;flex-direction:column}',
+  '.find-dlg[open]{display:flex}.find-dlg::backdrop{background:color-mix(in srgb,var(--bg) 72%,transparent)}',
+  '.find-q{display:flex;align-items:center;gap:12px;height:56px;margin:0;padding:0 var(--s-3) 0 20px;border-bottom:1px solid var(--hair);box-sizing:border-box}.find-q svg{flex:none;width:18px;height:18px;color:var(--muted)}',
   '.find-dlg .find-q input{flex:1;min-width:0;height:var(--control)!important;padding:0!important;border:0!important;border-radius:0!important;outline:0!important;box-shadow:none!important;background:none!important;font:inherit;font-size:var(--t-md);color:var(--fg)}',
   '.find-dlg .find-q input::-webkit-search-cancel-button{display:none}',
   '.find-dlg .find-x{flex:none;height:var(--control-sm)!important;padding:0 var(--s-2)!important;border:0!important;background:none!important;color:var(--faint);font-size:var(--t-xs)}.find-dlg .find-x:hover{color:var(--fg)}.find-x .c{display:none}',
-  '.find-none{margin:0;padding:var(--s-3) var(--s-4) 0;color:var(--muted);font-size:var(--t-sm)}',
-  '.find-list{flex:1;min-height:0;overflow-y:auto;list-style:none;margin:0;padding:var(--s-2)}.find-list li{margin:0;padding:0;text-indent:0}.find-list li::before{content:none}',
-  '.find-list a{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;column-gap:var(--s-3);padding:.45rem var(--s-3);border-radius:var(--r-block);color:var(--fg);text-decoration:none;font-size:var(--t-sm)}',
+  '.find-none{margin:0;padding:var(--s-3) 20px 0;color:var(--muted);font-size:var(--t-sm)}',
+  '.find-list{flex:1;min-height:0;overflow-y:auto;list-style:none;margin:0;padding:8px}.find-list li{margin:0;padding:0;text-indent:0}.find-list li::before{content:none}',
+  '.find-list .find-group{display:flex;align-items:center;height:28px;padding:0 12px;font-size:11px;font-weight:var(--w-medium);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}.find-list .find-group:not(:first-child){margin-top:8px}',
+  '.find-list a{display:flex;align-items:center;gap:12px;height:40px;padding:0 12px;border-radius:10px;color:var(--fg);text-decoration:none;font-size:14.5px;box-sizing:border-box}',
   '.find-list a:hover,.find-list [aria-selected=true] a{background:var(--tint2);color:var(--fg)}',
-  '.find-list .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.find-list b{font-weight:var(--w-strong)}',
-  '.find-list .m{display:flex;align-items:baseline;gap:var(--s-2);font-size:var(--t-xs);color:var(--faint);white-space:nowrap;font-variant-numeric:tabular-nums}',
-  '.find-list .tag{color:var(--muted)}.find-list .x{grid-column:1/-1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--t-xs);color:var(--muted)}.find-list .x b{color:var(--fg);font-weight:var(--w-medium)}',
-  '.find-foot{display:flex;gap:var(--s-4);margin:0;padding:var(--s-2) var(--s-4);border-top:1px solid var(--hair);font-size:var(--t-xs);color:var(--faint)}',
+  '.find-list .pi{flex:none;width:16px;height:16px;color:var(--muted)}',
+  '.find-list .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+  `.find-list .m{flex:none;display:flex;align-items:baseline;gap:var(--s-2);margin-left:auto;font-size:12.5px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}.find-list kbd.m{padding:0;border:0;background:none;font-family:${MONO};font-size:11px}`,
+  '.find-list .tag{color:var(--muted)}',
+  '.find-foot{display:flex;align-items:center;gap:20px;height:40px;margin:0;padding:0 20px;border-top:1px solid var(--hair);font-size:12px;color:var(--muted);box-sizing:border-box}',
   '@media(hover:none){.find-foot{display:none}.find-x .k{display:none}.find-x .c{display:inline}}',
-  '@media(max-width:47.99rem){.find-dlg{width:100%;max-width:none;height:100%;max-height:none;margin:0;border:0;border-radius:0;padding-top:env(safe-area-inset-top,0px)}.find-dlg .find-x{font-size:var(--t-sm)}.find-list a{min-height:2.75rem;align-content:center}}',
+  '@media(max-width:47.99rem){.find-dlg{width:100%;max-width:none;height:100%;max-height:none;margin:0;border:0;border-radius:0;padding-top:env(safe-area-inset-top,0px)}.find-dlg .find-x{font-size:var(--t-sm)}.find-list a{height:44px}.find-list kbd.m{display:none}}',
   // The thread list fades where it's cut off (NAV_JS sets data-more on it as it scrolls).
   '.app-nav .nest>.threads[data-more=b]{-webkit-mask-image:linear-gradient(#000 calc(100% - 2rem),transparent);mask-image:linear-gradient(#000 calc(100% - 2rem),transparent)}',
   '.app-nav .nest>.threads[data-more=t]{-webkit-mask-image:linear-gradient(transparent,#000 1.5rem);mask-image:linear-gradient(transparent,#000 1.5rem)}',
@@ -1318,6 +1338,150 @@ const STYLE = [
     // At 44px the top bar's buttons need no extra ring of space.
     'body .thread-bar .nav-toggle,body .chat-meta summary{width:var(--control);height:var(--control)}}',
   '@media(hover:none){.approval .buttons .yes::after,.approval .buttons [data-approve=no]::after{display:none}}',
+  // ---- Rail + Trail (Cameron, 2026-12-05): the chat page. A 64px rail, a 64px header, a 680px column of messages over a
+  // 720px composer, and thread details in a 300px column at the right. Scoped to body.rt; last, so it wins over the older rules.
+  'body.rt{max-width:none;margin:0;padding:0 0 0 64px;min-height:100vh;min-height:var(--vvh,100dvh);display:flex;flex-direction:column;background:var(--bg)}',
+  'body.rt>main{flex:1;display:flex;flex-direction:column;min-width:0}',
+  // The rail.
+  'body.rt .app-nav.rail{position:fixed;top:0;left:0;bottom:0;z-index:30;width:64px;display:flex;flex-direction:column;align-items:center;gap:6px;margin:0;padding:18px 0;box-sizing:border-box;border:0;background:var(--bg);color:var(--muted);font-size:var(--t-sm)}',
+  'body.rt .rail .rl{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}',
+  'body.rt .rail-logo{display:flex;margin-bottom:14px;color:var(--fg);text-decoration:none}body.rt .rail-logo .logo{width:34px;height:24px;position:static}',
+  'body.rt .rail-agent{position:relative;margin-bottom:18px}body.rt .rail-agent>summary{list-style:none}body.rt .rail-agent>summary::-webkit-details-marker{display:none}',
+  `body.rt .rail-av{display:flex;align-items:center;justify-content:center;width:40px;height:40px;padding:0;border-radius:var(--r-pill);background:var(--fg);color:var(--bg);font:500 16px/1 ${DISPLAY};cursor:pointer;text-decoration:none}`,
+  'body.rt .rail-av.new{background:var(--tint2);color:var(--fg)}body.rt .rail-av.new svg{width:18px;height:18px}',
+  'body.rt .rail-items,body.rt .rail-foot{display:flex;flex-direction:column;align-items:center;gap:6px}body.rt .rail-foot{margin-top:auto;gap:10px}',
+  'body.rt .rail .rb{position:relative;display:flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:12px;color:var(--muted);text-decoration:none}',
+  'body.rt .rail .rb:hover{background:var(--tint);color:var(--fg)}body.rt .rail .rb[aria-current]{background:var(--tint2);color:var(--fg)}',
+  'body.rt .rail .rb svg{width:20px;height:20px;flex:none}',
+  'body.rt .rail .rb .state.count{position:absolute;top:4px;right:3px;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:var(--r-pill);background:var(--fg);color:var(--bg);font:600 10px/16px inherit;font-family:inherit;text-align:center}',
+  'body.rt .rail .rb .dot{position:absolute;top:8px;right:8px;width:6px;height:6px;border-radius:50%;background:var(--fg)}',
+  'body.rt .rail-who{position:relative}body.rt .rail-who>summary{list-style:none;display:flex;align-items:center;justify-content:center;width:40px;height:40px;cursor:pointer}body.rt .rail-who>summary::-webkit-details-marker{display:none}',
+  `body.rt .rail-who>summary .avatar{display:flex;align-items:center;justify-content:center;width:30px;height:30px;box-sizing:border-box;border-radius:var(--r-pill);border:1px solid var(--line);background:none;color:var(--fg);font:500 12px/1 ${DISPLAY};object-fit:cover}`,
+  // The rail's menus open to its right.
+  'body.rt .rail :is(.rail-agent,.rail-who)>.menu{position:absolute;left:52px;top:0;z-index:31;width:16rem;max-height:calc(100dvh - 2rem);overflow-y:auto;display:flex;flex-direction:column;padding:6px;border:1px solid var(--line);border-radius:var(--r-panel);background:var(--bg);color:var(--fg);box-shadow:none}',
+  'body.rt .rail .rail-who>.menu{top:auto;bottom:0}',
+  'body.rt .rail .menu :is(a,button).act,body.rt .rail .menu .acct{display:flex;align-items:center;gap:10px;min-height:36px;padding:0 10px;border:0;border-radius:10px;background:none;color:var(--fg);font:inherit;font-size:var(--t-sm);text-align:left;text-decoration:none;cursor:pointer;width:100%;box-sizing:border-box}',
+  'body.rt .rail .menu :is(a,button):hover{background:var(--tint2)}body.rt .rail .menu svg{width:16px;height:16px;flex:none;color:var(--muted)}body.rt .rail .menu .acct svg{margin-left:auto}',
+  'body.rt .rail .menu .acct .name,body.rt .rail .menu .acct .handle{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+  'body.rt .rail .menu .acct .avatar{width:20px;height:20px;border-radius:50%;flex:none;display:inline-flex;align-items:center;justify-content:center;font-size:10px;background:var(--tint2)}',
+  'body.rt .rail .menu .bal-row .bal{margin-left:auto;color:var(--muted);font-variant-numeric:tabular-nums}',
+  'body.rt .rail .menu hr{margin:6px 4px;border:0;border-top:1px solid var(--hair)}body.rt .rail .menu form{margin:0}',
+  // The header.
+  'body.rt .rt-head{position:sticky;top:0;z-index:20;height:64px;flex:none;display:flex;align-items:center;justify-content:space-between;gap:var(--s-3);padding:0 20px 0 12px;background:var(--bg);box-sizing:border-box}',
+  'body.rt .rt-head .nav-toggle{display:none}',
+  'body.rt .crumb{position:relative;min-width:0}',
+  'body.rt .crumb-btn{display:flex;align-items:center;gap:10px;max-width:100%;height:36px;margin:0;padding:0 14px 0 12px;border:0;border-radius:var(--r-pill);background:transparent;color:var(--muted);font:inherit;font-size:var(--t-sm);cursor:pointer;min-width:0}',
+  'body.rt .crumb-btn:hover,body.rt .crumb-btn[aria-expanded=true]{background:var(--tint);border:0;color:var(--muted)}',
+  `body.rt .crumb-agent{flex:none;color:var(--fg);font-family:${DISPLAY};font-size:15px;max-width:16rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}`,
+  'body.rt .crumb-sep{flex:none;color:var(--faint)}',
+  'body.rt .crumb-btn .title-edit{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--fg)}',
+  'body.rt .crumb-btn .caret{flex:none;width:14px;height:14px}',
+  'body.rt .crumb .title-input{width:min(32rem,60vw);height:36px;padding:0 14px;border:1px solid var(--fg);border-radius:var(--r-pill);background:var(--bg);color:var(--fg);font:inherit;font-size:var(--t-sm);outline:none}',
+  'body.rt .thread-menu{position:absolute;top:calc(100% + 4px);left:0;z-index:25;min-width:13rem;display:flex;flex-direction:column;padding:6px;border:1px solid var(--line);border-radius:var(--r-panel);background:var(--bg)}',
+  'body.rt .thread-menu .act{display:flex;align-items:center;gap:10px;min-height:36px;padding:0 10px;border:0;border-radius:10px;background:none;color:var(--fg);font:inherit;font-size:var(--t-sm);text-align:left;text-decoration:none;cursor:pointer}',
+  'body.rt .thread-menu .act:hover,body.rt .thread-menu .act:focus-visible{background:var(--tint2)}body.rt .thread-menu svg{width:16px;height:16px;flex:none;color:var(--muted)}',
+  'body.rt .head-acts{flex:none;display:flex;align-items:center;gap:8px;color:var(--muted)}',
+  'body.rt .k-chip{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border:1px solid var(--line);border-radius:var(--r-pill);color:var(--muted);font-size:12px;text-decoration:none;box-sizing:border-box}',
+  `body.rt .k-chip:hover{background:var(--tint);color:var(--fg)}body.rt .k-chip kbd{padding:0;border:0;background:none;font-family:${MONO};font-size:11px;color:inherit}`,
+  'body.rt .details-toggle{display:flex;align-items:center;justify-content:center;width:32px;height:28px;margin:0;padding:0;border:1px solid var(--line);border-radius:var(--r-pill);background:transparent;color:var(--fg);box-sizing:border-box}',
+  'body.rt .details-toggle:hover{background:var(--tint);border-color:var(--line)}body.rt .details-toggle[aria-pressed=true]{background:var(--tint2);border-color:transparent}body.rt .details-toggle svg{width:16px;height:16px}',
+  'body.rt .new-pill{display:inline-flex;align-items:center;height:28px;padding:0 12px;border-radius:var(--r-pill);background:var(--fg);color:var(--bg);font-size:12px;font-weight:var(--w-medium);text-decoration:none;box-sizing:border-box}',
+  'body.rt .new-pill:hover{color:var(--bg);opacity:.86}body.rt .new-pill svg{display:none}',
+  // The columns: the chat in the middle, details at the right.
+  'body.rt .rt-cols{flex:1;display:flex;min-height:0}',
+  'body.rt #chat{flex:1;min-width:0;display:flex;flex-direction:column;padding:0 var(--s-5)}',
+  'body.rt:has(#details:not([hidden])) #chat{margin-right:300px}',
+  'body.rt #log{width:100%;max-width:680px;margin:20px auto var(--s-5);gap:26px}',
+  'body.rt #queued{width:100%;max-width:680px;margin:0 auto}',
+  // Messages: the owner's in a tinted bubble at the right; the agent's bare, no avatar.
+  'body.rt #log .msg.user{max-width:460px;padding:11px 18px;border-radius:20px 20px 6px 20px;background:var(--tint2);font-size:15.5px;line-height:1.5}',
+  'body.rt #log>.msg.assistant:not(.working){font-size:var(--t-md);line-height:1.65;color:var(--ink2)}',
+  'body.rt #log .feedback{display:flex;gap:2px;margin:-14px 0 0 -6px;color:var(--muted)}',
+  'body.rt #log .feedback>button{display:flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:0;border-radius:var(--r-pill);background:transparent;color:var(--muted)}',
+  'body.rt #log .feedback>button:hover{background:var(--tint);color:var(--fg)}body.rt #log .feedback>button svg{width:16px;height:16px}',
+  '@media(min-width:48rem){body.rt #log .feedback>button{opacity:1}}',
+  // Approvals, in the turn: a 1px box with 18px corners, the question and its tool on one line, items on hairlines, Allow / Always allow / Deny.
+  'body.rt #log .approval{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:12px var(--s-3);padding:16px 18px;border:1px solid var(--line);border-radius:var(--r-panel);background:none;box-shadow:none}',
+  'body.rt #log .approval>*{grid-column:1/-1}body.rt #log .approval>.q{grid-column:1}body.rt #log .approval>.sub{grid-column:2;grid-row:1}',
+  'body.rt #log .approval .need{display:none}',
+  'body.rt #log .approval .q{margin:0;font-size:15px;font-weight:var(--w-medium);line-height:1.35;color:var(--fg)}',
+  `body.rt #log .approval .sub{margin:0;justify-self:end;max-width:14rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:1px 6px;border-radius:6px;background:var(--box);font-family:${MONO};font-size:12px;color:var(--muted)}`,
+  'body.rt #log .approval pre{margin:0;font-size:13px}',
+  'body.rt #log .approval .buttons{display:flex;flex-wrap:wrap;gap:8px;margin:0}',
+  'body.rt #log .approval .buttons button{height:32px;padding:0 16px;border-radius:var(--r-pill);font-size:13px}',
+  'body.rt #log .approval .buttons [data-approve=always]{border:1px solid var(--muted);background:transparent;color:var(--fg)}',
+  'body.rt #log .approval .buttons [data-approve=no]{padding:0 12px;border:0;background:transparent;color:var(--muted)}body.rt #log .approval .buttons [data-approve=no]:hover{color:var(--fg);background:var(--tint)}',
+  'body.rt #log .approval .buttons :is(.yes,[data-approve=no])::after{display:none}',
+  // The composer: one 720px box, the text on top, then +, the model and computer pills, the mic and Send.
+  'body.rt form.composer{position:sticky;bottom:0;z-index:2;width:100%;max-width:720px;margin:0 auto;padding:8px 0 26px;box-sizing:border-box;background:var(--bg)}',
+  'body.rt form.composer .card{display:flex;flex-direction:column;align-items:stretch;gap:10px;padding:14px 14px 10px 20px;border:1px solid var(--line);border-radius:26px;background:var(--bg);overflow:visible}',
+  'body.rt form.composer .card:focus-within,body.rt form.composer .card:has(textarea:focus-visible){border-color:var(--muted);outline:0}',
+  'body.rt form.composer .card.tall{border-radius:26px}body.rt form.composer .card.multi textarea{padding-left:2px}',
+  'body.rt form.composer textarea{order:0;flex:none;width:100%;min-height:1.5em;height:1.5em;padding:0 0 0 2px;font-size:var(--t-md);line-height:1.5}',
+  'body.rt form.composer textarea::placeholder{color:var(--muted)}',
+  'body.rt form.composer .tray{order:-1}',
+  'body.rt form.composer .bar{display:flex;align-items:center;gap:6px;width:100%;margin:0;font-size:12.5px;color:var(--muted)}',
+  'body.rt form.composer .plus{width:30px;height:30px;margin-left:-8px}body.rt form.composer .plus svg{width:16px;height:16px}',
+  'body.rt form.composer .ctx{display:flex;align-items:center;gap:6px;min-width:0;margin:0 auto 0 0}',
+  'body.rt form.composer .ctx-btn{height:28px;padding:0 10px;border-radius:var(--r-pill);background:var(--tint);color:var(--muted);font-size:12.5px}',
+  'body.rt form.composer .ctx-btn:hover,body.rt form.composer .ctx-btn[aria-expanded=true]{background:var(--tint2);color:var(--fg)}',
+  'body.rt form.composer .ctx-btn>svg:first-child{display:none}body.rt form.composer .ctx-btn>svg:last-child{width:10px;height:10px}',
+  'body.rt form.composer .mic{width:30px;height:30px;margin:0}body.rt form.composer .mic svg{width:16px;height:16px}',
+  'body.rt form.composer .send{width:32px;height:32px;margin:0;border-radius:var(--r-pill)}body.rt form.composer .send svg{width:16px;height:16px}',
+  'body.rt form.composer .send.stop,body.rt form.composer .send.stop:hover{border:1px solid var(--fg);background:transparent;color:var(--fg)}',
+  'body.rt form.composer .send.stop svg{width:12px;height:12px}',
+  'body.rt form.composer .activity{max-width:720px;margin:0 auto 8px}',
+  // A new thread: who it's with, in the middle.
+  'body.rt #chat:has(>#log>.empty:only-child){justify-content:center}',
+  // Thread details.
+  'body.rt .rt-details{position:fixed;top:64px;right:0;bottom:0;z-index:10;width:300px;box-sizing:border-box;padding:8px 24px 24px;border-left:1px solid var(--hair);background:var(--bg);overflow-y:auto;display:flex;flex-direction:column;gap:26px;font-size:13.5px}',
+  'body.rt .rt-details section{display:flex;flex-direction:column}',
+  'body.rt .rt-lab{margin:0;padding-bottom:6px;font-family:inherit;font-size:11px;font-weight:var(--w-medium);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}',
+  'body.rt .rt-details dl{margin:0}body.rt .rt-details .kv{display:flex;justify-content:space-between;gap:var(--s-3);padding:9px 0;border-bottom:1px solid var(--hair)}body.rt .rt-details .kv:last-child{border-bottom:0}',
+  'body.rt .rt-details dt{color:var(--muted)}body.rt .rt-details dd{margin:0;min-width:0;text-align:right;overflow-wrap:anywhere}',
+  'body.rt .rt-details .rows{list-style:none;margin:0;padding:0}body.rt .rt-details .rows li{display:flex;justify-content:space-between;align-items:center;gap:var(--s-2);margin:0;padding:9px 0;border-bottom:1px solid var(--hair);text-indent:0}body.rt .rt-details .rows li::before{content:none}body.rt .rt-details .rows li:last-child{border-bottom:0}',
+  'body.rt .rt-details .badge{flex:none;display:flex;align-items:center;height:22px;padding:0 9px;border:1px solid var(--line);border-radius:var(--r-pill);font-size:12px}',
+  'body.rt .rt-details form{margin:10px 0 0}body.rt .rt-details .sign-in{width:100%;height:32px;border:0;border-radius:var(--r-pill);background:var(--fg);color:var(--bg);font-size:13px;font-weight:var(--w-medium)}body.rt .rt-details .sign-in:hover{background:var(--fg);color:var(--bg);opacity:.86}',
+  // Narrow computers: the details panel goes over the chat rather than squeezing it.
+  '@media(max-width:68rem){body.rt:has(#details:not([hidden])) #chat{margin-right:0}}',
+  // Phone: no rail (the menu button opens it as a sheet, each button named), a header of menu, title over agent, and +;
+  // 44px targets, and the composer keeps only the model pill.
+  '@media(max-width:47.99rem){' +
+    'body.rt{padding:0}' +
+    'body.rt .app-nav.rail{width:min(19rem,86vw);align-items:stretch;gap:2px;padding:max(12px,env(safe-area-inset-top)) 12px max(12px,env(safe-area-inset-bottom));border-right:1px solid var(--hair);overflow-y:auto;transform:translateX(-100%);visibility:hidden;transition:transform var(--fast) ease-out,visibility var(--fast);z-index:40}' +
+    'body.rt:has(#nav-open:checked) .app-nav.rail{transform:translateX(0);visibility:visible}' +
+    'body.rt .rail .rl{position:static;width:auto;height:auto;overflow:hidden;clip-path:none;text-overflow:ellipsis}' +
+    'body.rt .rail-logo{margin:4px 8px 12px}' +
+    'body.rt .rail-agent{margin-bottom:10px}body.rt .rail-agent>summary.rail-av,body.rt .rail-av.new{width:auto;height:44px;justify-content:flex-start;gap:12px;padding:0 10px;border-radius:12px;background:var(--tint2);color:var(--fg);font:inherit;font-size:var(--t-sm)}' +
+    `body.rt .rail-av .av-i{display:flex;align-items:center;justify-content:center;width:28px;height:28px;flex:none;border-radius:var(--r-pill);background:var(--fg);color:var(--bg);font:500 14px/1 ${DISPLAY}}` +
+    'body.rt .rail-items,body.rt .rail-foot{align-items:stretch;gap:2px}' +
+    'body.rt .rail .rb{width:auto;height:44px;justify-content:flex-start;gap:12px;padding:0 10px}' +
+    'body.rt .rail .rb .state.count{position:static;margin-left:auto}body.rt .rail .rb .dot{position:static;margin-left:auto}' +
+    'body.rt .rail-who>summary{width:auto;height:44px;justify-content:flex-start;gap:12px;padding:0 6px}' +
+    'body.rt .rail :is(.rail-agent,.rail-who)>.menu{position:static;width:auto;margin:4px 0}' +
+    'body.rt .rail .nav-close{display:inline-grid;position:absolute;top:calc(8px + env(safe-area-inset-top));right:8px}' +
+    'body.rt .rt-head{height:auto;min-height:calc(56px + env(safe-area-inset-top));padding:env(safe-area-inset-top) 4px 0;gap:2px;border-bottom:1px solid var(--hair)}' +
+    'body.rt .rt-head .nav-toggle{display:inline-grid;place-items:center;width:44px;height:44px}' +
+    'body.rt:has(.rail a[href="/inbox"] .state.count) .rt-head .nav-toggle::after{content:"";position:absolute;top:10px;right:10px;width:6px;height:6px;border-radius:50%;background:var(--fg);box-shadow:0 0 0 2px var(--bg)}' +
+    'body.rt .crumb{flex:1;display:flex;justify-content:center}' +
+    'body.rt .crumb-btn{flex-direction:column-reverse;gap:0;height:auto;min-height:44px;padding:2px 10px;justify-content:center}' +
+    `body.rt .crumb-agent{font:12px/1.2 ${DISPLAY};color:var(--muted);max-width:60vw}` +
+    'body.rt .crumb-sep,body.rt .crumb-btn .caret{display:none}' +
+    'body.rt .crumb-btn .title-edit{max-width:60vw;font-size:14.5px;font-weight:var(--w-medium);line-height:1.3}' +
+    'body.rt .thread-menu{left:50%;transform:translateX(-50%)}body.rt .thread-menu .act{min-height:44px}' +
+    'body.rt .k-chip,body.rt .details-toggle{display:none}' +
+    'body.rt .new-pill{width:44px;height:44px;padding:0;justify-content:center;background:transparent;color:var(--fg)}body.rt .new-pill span{display:none}body.rt .new-pill svg{display:block;width:20px;height:20px}' +
+    'body.rt #chat{padding:0 20px}body.rt #log{margin-top:12px;gap:20px}' +
+    'body.rt #log .msg.user{max-width:85%;border-radius:18px 18px 6px 18px;font-size:15px}' +
+    'body.rt #log .approval .buttons button{height:44px}' +
+    'body.rt form.composer{margin:0 -8px;width:auto;padding:8px 0 calc(12px + env(safe-area-inset-bottom))}' +
+    'body.rt form.composer .card{padding:10px 8px 6px 16px;border-radius:24px;gap:4px}' +
+    'body.rt form.composer .card.tall{border-radius:24px}' +
+    'body.rt form.composer #computer{display:none}' +
+    'body.rt form.composer :is(.plus,.mic){width:44px;height:44px}body.rt form.composer .plus{margin-left:-12px}body.rt form.composer .send{width:40px;height:40px}' +
+    'body.rt .rt-details{top:0;width:min(20rem,90vw);z-index:35;padding-top:calc(16px + env(safe-area-inset-top))}' +
+    '}',
+  '@media(prefers-reduced-motion:reduce){body.rt .app-nav.rail{transition:none}#log details.work>summary .spin,#log>.msg.working .spin{animation:none}}',
 ].join('')
 
 /**
@@ -1372,6 +1536,8 @@ export const LOGO = `<svg class="logo" ${SNAIL_ATTRS.replace('0 0 64 64', SNAIL_
 
 /** Where the server puts the signed-in owner's sidebar (see appNav) as it sends an app page. */
 export const APP_NAV = '<!--languid:app-nav-->'
+/** Where the server puts the signed-in owner's rail (see appRail): the chat page's 64px column in place of the sidebar. */
+export const APP_RAIL = '<!--languid:app-rail-->'
 /** Around a page's own part of the sidebar, which the server moves under the open agent's row. */
 export const NAV_NEST = ['<!--languid:nest-->', '<!--/languid:nest-->'] as const
 
@@ -1558,7 +1724,7 @@ export const NAV_JS = String.raw`(() => {
       box.focus()
       box.setSelectionRange(box.value.length, box.value.length)
     } else if ((e.key === 'o' || e.key === 'O') && e.shiftKey && (e.metaKey || e.ctrlKey) && !e.altKey) {
-      const fresh = document.querySelector('.app-nav a.item.new')
+      const fresh = document.querySelector('.app-nav a.item.new, a.new-pill')
       if (!fresh) return
       e.preventDefault()
       fresh.click()
@@ -1679,26 +1845,29 @@ export const NAV_JS = String.raw`(() => {
 
   // The switcher: thread names and what was said in them, newest first. Nothing typed lists recent threads.
   // Built from text nodes only (node(), above): names and excerpts never go in as markup.
-  // The text with each word it matched in bold.
-  const marked = (cls, text, words) => {
-    const e = node('span', cls)
-    const lower = text.toLowerCase()
-    let at = 0
-    while (at < text.length) {
-      let best = -1
-      let len = 0
-      for (const w of words) {
-        const i = lower.indexOf(w, at)
-        if (i >= 0 && (best < 0 || i < best)) { best = i; len = w.length }
-      }
-      if (best < 0) break
-      if (best > at) e.append(text.slice(at, best))
-      e.append(node('b', '', text.slice(best, best + len)))
-      at = best + len
-    }
-    e.append(text.slice(at))
-    return e
+  // Plain text: no bold on what matched (Cameron, 2026-12-05).
+  const marked = (cls, text) => node('span', cls, text)
+  // The palette's icons, built as elements: a 16px column at each row's start.
+  const svgIcon = (paths, circle) => {
+    const ns = 'http://www.w3.org/2000/svg'
+    const svg = document.createElementNS(ns, 'svg')
+    for (const [k, v] of Object.entries({ viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true', class: 'pi' })) svg.setAttribute(k, v)
+    if (circle) { const c = svg.appendChild(document.createElementNS(ns, 'circle')); for (const [k, v] of Object.entries(circle)) c.setAttribute(k, v) }
+    for (const d of paths) svg.appendChild(document.createElementNS(ns, 'path')).setAttribute('d', d)
+    return svg
   }
+  const ICONS = {
+    thread: () => svgIcon(['M5 6h14M5 12h14M5 18h9']),
+    plus: () => svgIcon(['M12 5v14M5 12h14']),
+    inbox: () => svgIcon(['M4 13l2.5-7h11L20 13v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z', 'M4 13h5l1 2h4l1-2h5']),
+    agent: () => svgIcon(['M5 20c1-3.5 3.8-5.5 7-5.5s6 2 7 5.5'], { cx: '12', cy: '9', r: '3.5' }),
+  }
+  // Go to: what the palette can do besides open a thread, each with its key (while the palette is open).
+  const GOTO = [
+    { label: 'New thread', key: '⌘N', k: 'n', icon: 'plus', href: (base) => base + '?new' },
+    { label: 'Inbox', key: '⌘I', k: 'i', icon: 'inbox', href: () => '/inbox' },
+    { label: 'Switch agent', key: '⌘J', k: 'j', icon: 'agent', switch: true },
+  ]
   let dlg = null
   let picked = 0
   let seq = 0
@@ -1714,31 +1883,41 @@ export const NAV_JS = String.raw`(() => {
   }
   const render = (threads, q) => {
     const base = dlg.dataset.base
-    const words = q.toLowerCase().split(/\s+/).filter(Boolean)
     const list = dlg.querySelector('.find-list')
     const none = dlg.querySelector('.find-none')
     list.replaceChildren()
-    const add = (href, ...parts) => {
+    const label = (text) => {
+      const li = list.appendChild(node('li', 'find-group', text))
+      li.setAttribute('role', 'presentation')
+    }
+    const add = (href, icon, title, meta, more) => {
       const li = list.appendChild(node('li'))
       li.setAttribute('role', 'option')
       li.id = 'find-' + list.children.length
       const a = li.appendChild(node('a'))
       a.href = href
       a.tabIndex = -1
-      a.append(...parts)
+      a.append(ICONS[icon](), marked('t', title), meta)
+      if (more) Object.assign(li.dataset, more)
     }
+    if (threads.length) label('Threads')
     for (const t of threads) {
       const meta = node('span', 'm')
       if (t.archived) meta.append(node('span', 'tag', 'Archived'))
       const time = meta.appendChild(node('time', '', ago(t.updatedAt) || ''))
       time.dateTime = t.updatedAt
-      const parts = [marked('t', t.name, words), meta]
-      if (t.excerpt) parts.push(marked('x', t.excerpt, words))
-      add(base + '?thread=' + encodeURIComponent(t.thread), ...parts)
+      add(base + '?thread=' + encodeURIComponent(t.thread), 'thread', t.name, meta)
     }
-    none.hidden = !!threads.length
-    none.textContent = q ? 'No threads match.' : 'No threads yet.'
-    if (!threads.length && q.trim()) add(base + '?new&text=' + encodeURIComponent(q.trim()), node('span', 't', 'New thread: “' + q.trim() + '”'))
+    if (!threads.length && q.trim()) {
+      label('Threads')
+      add(base + '?new&text=' + encodeURIComponent(q.trim()), 'plus', 'New thread: “' + q.trim() + '”', node('span', 'm'))
+    }
+    none.hidden = !!threads.length || !!q.trim()
+    none.textContent = 'No threads yet.'
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean)
+    const goto = GOTO.filter((g) => g.label !== 'Switch agent' || document.getElementById('agent-switch')).filter((g) => words.every((w) => g.label.toLowerCase().includes(w)))
+    if (goto.length) label('Go to')
+    for (const g of goto) add(g.switch ? '#' : g.href(base), g.icon, g.label, node('kbd', 'm', g.key), g.switch ? { switch: '' } : { key: g.k })
     picked = 0
     pick(0)
   }
@@ -1748,15 +1927,23 @@ export const NAV_JS = String.raw`(() => {
       .then((j) => { if (n === seq && dlg.open) render(j.threads || [], q) })
       .catch((err) => { if (n === seq && dlg.open) { const none = dlg.querySelector('.find-none'); none.textContent = err.message; none.hidden = false } })
   }
+  const switchAgent = () => {
+    dlg.close()
+    const sw = document.getElementById('agent-switch')
+    if (navOpen() && matchMedia('(max-width:47.99rem)').matches) setOpen(true)
+    if (sw) { sw.open = true; sw.querySelector('summary')?.focus() }
+  }
   const go = (newTab) => {
-    const a = options()[picked]?.querySelector('a')
+    const o = options()[picked]
+    if (o && 'switch' in o.dataset) return switchAgent()
+    const a = o?.querySelector('a')
     if (!a) return
     if (newTab) window.open(a.href, '_blank', 'noopener')
     else location.href = a.href
   }
   const buildFind = () => {
     const d = node('dialog', 'find-dlg')
-    d.setAttribute('aria-label', 'Search threads')
+    d.setAttribute('aria-label', 'Threads')
     const form = d.appendChild(node('form', 'find-q'))
     form.method = 'dialog'
     const ns = 'http://www.w3.org/2000/svg'
@@ -1776,9 +1963,9 @@ export const NAV_JS = String.raw`(() => {
     const list = d.appendChild(node('ul', 'find-list'))
     list.id = 'find-list'
     list.setAttribute('role', 'listbox')
-    list.setAttribute('aria-label', 'Threads')
+    list.setAttribute('aria-label', 'Threads and places')
     const foot = d.appendChild(node('p', 'find-foot'))
-    foot.append(node('span', '', '↑↓ move'), node('span', '', '↵ open'), node('span', '', '⌘↵ new tab'))
+    foot.append(node('span', '', '↑↓ Move'), node('span', '', '↵ Open'), node('span', '', 'esc Close'))
     document.body.appendChild(d)
     const input = d.querySelector('input')
     input.addEventListener('input', () => {
@@ -1789,6 +1976,18 @@ export const NAV_JS = String.raw`(() => {
       if (e.isComposing) return
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); pick(picked + (e.key === 'ArrowDown' ? 1 : -1)) }
       else if (e.key === 'Enter') { e.preventDefault(); go(e.metaKey || e.ctrlKey) }
+      else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey) {
+        const g = GOTO.find((x) => x.k === e.key.toLowerCase())
+        if (!g) return
+        e.preventDefault()
+        if (g.switch) switchAgent()
+        else location.href = g.href(d.dataset.base)
+      }
+    })
+    // A click on Switch agent opens the switcher in place of following the link.
+    list.addEventListener('click', (e) => {
+      const li = e.target.closest('li[role=option]')
+      if (li && 'switch' in li.dataset) { e.preventDefault(); switchAgent() }
     })
     // A click on the dim around it closes it.
     d.addEventListener('click', (e) => { if (e.target === d) d.close() })
@@ -1870,6 +2069,16 @@ export const feedbackHref = (from: string) => `/feedback?from=${encodeURICompone
 const NAV_NEWS = ICON_NAV('<path d="M6.5 20V4.5M6.5 5.5h10l-2.5 3.5 2.5 3.5h-10"/>')
 const ICON_CHAT_SETTINGS = ICON_NAV('<path d="m10 3-.6 2.5-1.9 1.1L5 5.9 3 9.1l1.9 1.8v2.2L3 14.9l2 3.2 2.5-.7 1.9 1.1L10 21h4l.6-2.5 1.9-1.1 2.5.7 2-3.2-1.9-1.8v-2.2L21 9.1l-2-3.2-2.5.7-1.9-1.1L14 3z"/><circle cx="12" cy="12" r="3"/>')
 const NAV_GEAR = ICON_NAV('<path d="M4.5 8h9M17.5 8h2M4.5 16h2M10.5 16h9"/><circle cx="15.5" cy="8" r="2"/><circle cx="8.5" cy="16" r="2"/>')
+/** The rail's Threads: three lines, the last one short. Its Memory: a page of notes (never the shell). */
+const RAIL_THREADS = ICON_NAV('<path d="M5 6h14M5 12h14M5 18h9"/>')
+const RAIL_MEMORY = ICON_NAV('<rect x="5" y="4" width="14" height="16" rx="2"/><path d="M9 9h6M9 13h6M9 17h3"/>')
+const RAIL_ROUTINES = ICON_NAV('<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>')
+/** Tool calls: a wrench. While they run, a quarter arc turning on a faint ring takes its place. */
+export const ICON_WRENCH = ICON_NAV('<path d="M14.5 6.5a3.5 3.5 0 0 0 4.6 4.6l-7.6 7.6a1.8 1.8 0 0 1-2.6-2.6l7.6-7.6"/><path d="M14.5 6.5l2-2a3.5 3.5 0 0 1 2.6 6.6"/>').replace('<svg ', '<svg class="wrench" ')
+export const ICON_SPIN = '<svg class="spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8" stroke-opacity=".2"/><path d="M12 4a8 8 0 0 1 8 8"/></svg>'
+/** The thread details toggle: a window with a column at its right. */
+const ICON_PANEL = ICON_NAV('<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M14.5 5v14"/>')
+const ICON_CARET = ICON_NAV('<path d="M7 10l5 5 5-5"/>')
 /** Leaving the app: an arrow out of a box, after a link that opens in a new tab. Drawn heavier since it sits smaller. */
 const ICON_EXTERNAL = ICON_NAV('<path d="M13.5 5.5h5v5M18.5 5.5 11 13"/><path d="M16.5 13.5V18a.5.5 0 0 1-.5.5H6a.5.5 0 0 1-.5-.5V8a.5.5 0 0 1 .5-.5h4.5"/>').replace('<svg ', '<svg class="ext" ')
 /** Docs opens in its own tab, so the app stays where it was. */
@@ -2162,6 +2371,53 @@ export function appNav(v: { handle: string; /** The owner's Bluesky avatar (a cd
   )
 }
 
+/** The first letter or digit of a name, as the rail's circles show it. */
+const initialOf = (s: string) => s.match(/[\p{L}\p{N}]/u)?.[0] ?? '?'
+
+/**
+ * The rail (Cameron, 2026-12-05, "Rail + Trail"): a 64px column of icon buttons in place of the sidebar. The snail at the top
+ * (the only one on the screen), the current agent as a filled circle with its initial (it opens the agent switcher), then Home,
+ * Inbox (a count only while something waits on the owner), Threads (the ⌘K palette), Memory and Routines; at the foot Settings
+ * and the account. On a phone it's the sheet the menu button opens, each button with its name beside it.
+ */
+export function appRail(v: Parameters<typeof appNav>[0]): string {
+  const cur = v.agents.find((a) => v.path === agentBase(a.name) || v.path.startsWith(`${agentBase(a.name)}/`)) ?? v.agents.find((a) => a.name === v.agent) ?? v.agents[0]
+  const base = cur ? agentBase(cur.name) : ''
+  const shown = (a: { name: string; displayName?: string; handle: string; you?: boolean }) => (a.you ? a.handle : agentSelfLabel(a))
+  const waiting = v.inbox ?? 0
+  const on = (yes: boolean) => (yes ? ' aria-current="page"' : '')
+  const btn = (href: string, icon: string, label: string, current: boolean, extra = '') =>
+    `<a class="rb" href="${esc(href)}" title="${esc(label)}" data-nav="${label.toLowerCase()}"${on(current)}${extra}>${icon}<span class="rl">${esc(label)}</span>`
+  const tab = cur ? agentTabOf(v.path, cur.name) : undefined
+  const agent = cur
+    ? `<details class="switch rail-agent" id="agent-switch"><summary class="rail-av" title="${esc(shown(cur))}" data-nav="switch-agent"><span class="av-i" aria-hidden="true">${esc(initialOf(shown(cur)))}</span><span class="rl">${esc(shown(cur))}</span></summary>` +
+      `<div class="menu">` +
+      v.agents.map((a) => `<a class="acct agent ${a.state ?? 'idle'}" href="${agentBase(a.name)}" title="${esc(a.handle)}"${a === cur ? ' aria-current="true"' : ''}><span class="name">${esc(shown(a))}</span>${a === cur ? NAV_CHECK : ''}</a>`).join('') +
+      `<hr><a class="act" href="/agents/new">${NAV_PLUS}New agent</a></div></details>`
+    : `<a class="rail-av new" href="/agents/new" title="New agent">${NAV_PLUS}<span class="rl">New agent</span></a>`
+  return (
+    `<label for="nav-open" class="nav-close" role="button" tabindex="0" aria-label="Close menu">${NAV_CLOSE}</label>` +
+    `<a class="rail-logo" href="/" aria-label="Languid" title="Languid">${LOGO}</a>` +
+    agent +
+    `<nav class="rail-items" aria-label="App">` +
+    btn('/', NAV_HOME, 'Home', v.path === '/') + `</a>` +
+    btn('/inbox', NAV_INBOX, 'Inbox', v.path === '/inbox') + (waiting ? `<span class="state count" title="${waiting} waiting on you">${waiting}</span>` : '') + `</a>` +
+    (cur
+      ? btn(`${base}?find`, RAIL_THREADS, 'Threads', v.path === base || v.path === `${base}/threads`, ` data-find data-base="${esc(base)}" aria-haspopup="dialog"`) + `</a>` +
+        btn(`${base}/memory`, RAIL_MEMORY, 'Memory', tab === 'memory') + `</a>` +
+        btn(`${base}/routines`, RAIL_ROUTINES, 'Routines', tab === 'routines') + `</a>`
+      : '') +
+    (v.groups ?? []).map((g) => btn(g.href, ICON_GROUP, g.label, v.path === g.href) + `</a>`).join('') +
+    `</nav>` +
+    `<div class="rail-foot">` +
+    (v.notices ? btn('/notifications', NAV_BELL, 'Notifications', v.path === '/notifications') + `<span class="state count" title="${v.notices} unread">${v.notices}</span></a>` : '') +
+    btn('/settings', NAV_GEAR, 'Settings', isSettingsPath(v.path)) + (v.news ? '<span class="dot" title="Something new on What’s new"></span>' : '') + `</a>` +
+    accountMenu(v.handle, v.accounts ?? [], { creditUsd: v.creditUsd, avatar: v.avatar, app: { path: v.path, news: v.news }, rail: true }) +
+    `</div>` +
+    `<script src="${NAV_JS_HREF}"></script>`
+  )
+}
+
 /** A Settings page in the nav: its address, its label, what follows the label (What's new's dot), and whether it opens in a new tab (Docs). */
 type SettingsLink = { href: string; label: string; extra?: string; ext?: boolean }
 
@@ -2310,12 +2566,29 @@ const NAV_OUT = ICON_NAV('<path d="M14 4.5H6a.5.5 0 0 0-.5.5v14a.5.5 0 0 0 .5.5h
  * Who's signed in, at the foot of the sidebar, with what's left of their credit: a menu of the browser's signed-in accounts
  * (one click switches), adding another, and signing out of the one in use. No script: a details element.
  */
-function accountMenu(handle: string, others: { did: string; handle: string }[], more: { creditUsd?: number; /** The signed-in account's Bluesky avatar. */ avatar?: string; /** The agent card above is this account: the row says Account, not the handle again. */ self?: boolean; /** On an app page: Settings, Notifications, Send feedback and Docs head the menu. */ app?: { path: string; news?: boolean } } = {}): string {
+function accountMenu(handle: string, others: { did: string; handle: string }[], more: { creditUsd?: number; /** The signed-in account's Bluesky avatar. */ avatar?: string; /** The agent card above is this account: the row says Account, not the handle again. */ self?: boolean; /** On an app page: Settings, Notifications, Send feedback and Docs head the menu. */ app?: { path: string; news?: boolean }; /** In the rail: just a circle with the initial (or avatar); the credit is the menu's first row. */ rail?: boolean } = {}): string {
   const initial = (h: string) => `<span class="avatar" aria-hidden="true">${esc((h.match(/[a-z0-9]/i)?.[0] ?? '?').toUpperCase())}</span>`
   const mine = more.avatar ? `<img class="avatar" src="${esc(more.avatar)}" alt="" width="22" height="22" referrerpolicy="no-referrer">` : initial(handle)
   const out = more.creditUsd !== undefined && more.creditUsd <= 0
   // No credit left: a quiet Add credit to Billing (Cameron, 2026-12-01: no alarm), else the balance.
   const credit = more.creditUsd === undefined ? '' : out ? `<a class="bal add" href="/billing">Add credit</a>` : `<span class="bal" title="Credit">$${more.creditUsd.toFixed(2)}</span>`
+  if (more.rail) {
+    const face = more.avatar ? mine : `<span class="avatar" aria-hidden="true">${esc(initialOf(handle).toUpperCase())}</span>`
+    const balance = more.creditUsd === undefined ? '' : out ? `<a class="act bal-row" href="/billing">Add credit</a>` : `<a class="act bal-row" href="/billing"><span>Credit</span><span class="bal">$${more.creditUsd.toFixed(2)}</span></a>`
+    return (
+      `<details class="who rail-who"><summary title="${esc(handle)}" aria-label="Account: ${esc(handle)}" data-nav="account">${face}<span class="rl">${esc(handle)}</span></summary>` +
+      `<div class="menu">${balance}${balance ? '<hr>' : ''}` +
+      `<a class="act" href="/notifications" data-nav="notifications">${NAV_BELL}Notifications</a>` +
+      `<a class="act" href="${esc(feedbackHref(more.app?.path ?? '/'))}" data-nav="feedback" data-feedback aria-haspopup="dialog" aria-expanded="false">${ICON_FEEDBACK}Send feedback</a>` +
+      `<a class="act" href="/docs" data-nav="docs"${NEW_TAB}>${NAV_DOCS}Docs</a>` +
+      (SOURCE_URL ? `<a class="act" href="${esc(SOURCE_URL)}" data-nav="source"${NEW_TAB}>${NAV_SOURCE}Source</a>` : '') +
+      `<hr><div class="acct current" aria-current="true">${mine}<span class="handle">${esc(handle)}</span>${NAV_CHECK}</div>` +
+      others.map((o) => `<form method="post" action="/oauth/web/switch"><input type="hidden" name="did" value="${esc(o.did)}"><button class="acct" title="Switch to ${esc(o.handle)}">${initial(o.handle)}<span class="handle">${esc(o.handle)}</span></button></form>`).join('') +
+      `<hr><a class="act" href="/?add">${NAV_PLUS}Add another account</a>` +
+      `<form method="post" action="/oauth/web/logout"><button class="act">${NAV_OUT}Sign out</button></form>` +
+      `</div></details>`
+    )
+  }
   return (
     `<details class="who"><summary title="${esc(handle)}" data-nav="account">${more.self ? `<span class="avatar me" aria-hidden="true">${NAV_PERSON}</span>` : mine}${more.app?.news ? '<span class="dot" title="Something new on What’s new"></span>' : ''}${more.self ? '<span class="acct-label">Account</span>' : `<span class="handle">${esc(handle)}</span>`}${credit}${NAV_CHEVRON}</summary>` +
     `<div class="menu">` +
@@ -4033,6 +4306,10 @@ export interface ChatView {
   machineCard?: MachineCardContext
   /** Machines set up from this thread, each shown after the call it came from. */
   machineLines?: MachineLine[]
+  /** What this thread's runs have cost in credit, for the details panel. */
+  spentUsd?: number
+  /** The agent's MCP servers, for the details panel: its name, and whether the owner needs to sign in to it. */
+  tools?: { slug: string; name: string; signedOut?: boolean }[]
 }
 
 /** pi's thinking levels, as the model picker names them. */
@@ -4474,6 +4751,11 @@ export function sentHtml(c: ChatCall): string {
   return `<div class="sent-msg" data-id="${esc(c.id)}"><p class="sent-to">${ICON_SENT}<span>${esc(sentPlace(c.output))}</span></p><div class="msg assistant">${esc(text)}</div></div>`
 }
 
+/** Inside a work fold's dot: the wrench, and the spinner that takes its place while the work runs (CSS shows one). chat.js uses the same. */
+const WORK_ICON = ICON_WRENCH + ICON_SPIN
+/** After a work fold's count: the chevron that turns as it opens. */
+const WORK_CHEVRON = ICON_NAV('<path d="M9 6l6 6-6 6"/>').replace('<svg ', '<svg class="chev" ')
+
 /** A step in a turn's work: something the agent said on the way, or calls made in a row. */
 type WorkStep = { text: string } | { calls: ChatCall[] }
 
@@ -4491,14 +4773,14 @@ function workHtml(steps: WorkStep[], working: string, live: boolean): string {
   const fails = calls.filter((c) => c.isError).length
   const running = calls.findLast((c) => c.activity === 'running')
   const latest = calls.at(-1)
-  const what = live ? (running ? callWhat(running) : calls.some((c) => c.activity === 'awaiting') ? 'Waiting for you' : latest ? callWhat(latest) : working) : 'Done'
+  // Done, it names the work by its latest step, in the agent's own words (Cameron, 2026-12-05: a plain summary, not "Done").
+  const what = live ? (running ? callWhat(running) : calls.some((c) => c.activity === 'awaiting') ? 'Waiting for you' : latest ? callWhat(latest) : working) : latest ? callWhat(latest) : 'Done'
   const state = live ? 'live' : 'ok'
   const label = live ? 'running' : 'done'
   const trail = steps.map((s) => ('calls' in s ? repeatedFailures(s.calls).map(repeatHtml).join('') : `<div class="msg assistant note">${esc(s.text)}</div>`)).join('')
   return (
-    `<details class="work ${state}"><summary><span class="dot" role="img" aria-label="${label}"></span>` +
-    shellGlyph('running').replace(/ role="img" aria-label="[^"]*"/, ' aria-hidden="true"') +
-    `<span class="what">${esc(what)}</span><span class="count">${calls.length} ${calls.length === 1 ? 'step' : 'steps'}${fails ? ` · <span class="fails">${fails} failed</span>` : ''}</span></summary>` +
+    `<details class="work ${state}"><summary><span class="dot" role="img" aria-label="${label}">${WORK_ICON}</span>` +
+    `<span class="what">${esc(what)}</span><span class="count">${calls.length} ${calls.length === 1 ? 'step' : 'steps'}${fails ? ` · <span class="fails">${fails} failed</span>` : ''}</span>${WORK_CHEVRON}</summary>` +
     `<div class="trail">${trail}</div></details>`
   )
 }
@@ -4713,10 +4995,8 @@ export function modelMenuRest(v: Pick<ChatView, 'models' | 'model' | 'houseModel
 export function chatPage(v: ChatView): Page {
   const shown = v.displayName || v.agent
   const base = agentBase(v.agent)
-  const now = Date.now()
-  const panel =
-    `<aside class="app-nav thread-panel" aria-label="Languid"><a class="mark" href="/">${LOGO}<b>Languid</b></a>${APP_NAV}</aside>` +
-    NAV_NEST[0] + agentNest(v.agent, v.threads, v.thread, now) + NAV_NEST[1]
+  // The rail (appRail), which the server fills in; the threads are a palette away (⌘K), not a list down the side.
+  const panel = `<aside class="app-nav rail" aria-label="Languid">${APP_RAIL}</aside>`
   const threadName = v.threads.find((t) => t.rkey === v.thread)?.name ?? (v.thread ? 'Thread' : 'New thread')
   // A thread with nothing in it yet opens on a greeting that says who it is and what it can reach,
   // in place of the agent heading, so the name and the memory line aren't said twice.
@@ -4822,21 +5102,57 @@ export function chatPage(v: ChatView): Page {
       `<div class="rules" data-rules${rules.length ? '' : ' hidden'}><div class="menu-label">Runs without asking</div>${rules.map(ruleRow).join('')}</div>` +
       `</div>`
     : ''
+  // Who the owner talks to, as the header and the composer name them: the handle for their own account.
+  const who = v.you ? v.handle : shown
+  // The header (Cameron, 2026-12-05, "Rail + Trail"): agent / thread as one button that opens the thread's menu, then ⌘K
+  // Threads, the details toggle and the one filled pill, New thread. On a phone: menu, the title over the agent, and +.
+  const head =
+    `<header class="rt-head">` +
+    `<label for="nav-open" class="nav-toggle" role="button" tabindex="0" aria-label="Menu" aria-expanded="false">${NAV_MENU}</label>` +
+    `<div class="crumb">` +
+    `<button type="button" class="crumb-btn" id="thread-menu-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="thread-menu">` +
+    `<span class="crumb-agent" title="${esc(v.handle)}">${esc(who)}</span><span class="crumb-sep" aria-hidden="true">/</span>` +
+    `<span class="title-edit" data-thread="${esc(v.thread ?? '')}" data-name="${esc(threadName)}">${esc(threadName)}</span>${ICON_CARET.replace('<svg ', '<svg class="caret" ')}</button>` +
+    `<div class="menu thread-menu" id="thread-menu" role="menu" aria-label="Thread" hidden>` +
+    `<button type="button" role="menuitem" class="act" data-rename${v.thread ? '' : ' hidden'}>${ICON_RENAME}Rename</button>` +
+    `<button type="button" role="menuitem" class="act" data-archive${v.thread ? '' : ' hidden'}>${ICON_ARCHIVE}Archive</button>` +
+    `<a role="menuitem" class="act" href="${esc(feedbackHref(base))}" data-feedback aria-haspopup="dialog" aria-expanded="false">${ICON_FEEDBACK}Send feedback</a>` +
+    `</div></div>` +
+    `<div class="head-acts">` +
+    `<a class="k-chip" href="${base}?find" data-find data-base="${esc(base)}" aria-haspopup="dialog" title="Threads (⌘K)"><kbd>⌘K</kbd>Threads</a>` +
+    `<button type="button" class="details-toggle" id="details-toggle" aria-pressed="false" aria-controls="details" aria-label="Thread details" title="Thread details">${ICON_PANEL}</button>` +
+    `<a class="new-pill" href="${base}?new" data-nav="new-thread" aria-label="New thread"><span>New thread</span>${ICON_PLUS}</a>` +
+    `</div></header>`
+  // Thread details, at the right when the header's toggle is pressed (chat.js remembers it): rows and labels, no sentences.
+  const row = (label: string, value: string, attr = '') => `<div class="kv"><dt>${esc(label)}</dt><dd${attr}>${value}</dd></div>`
+  const reasoningShown = byValue.get(current)?.levels && v.reasoning && v.reasoning !== 'off' ? ` · ${esc(REASONING_LABEL[v.reasoning] ?? '')}` : ''
+  const memory = [...new Set(v.items.flatMap((i) => (i.role === 'assistant' ? i.calls : [])).filter((c) => c.tool.startsWith('block_')).map((c) => parseArgs(c.arguments)?.label).filter((l): l is string => typeof l === 'string' && !!l.trim()))].slice(0, 12)
+  const tools = v.tools ?? []
+  const details =
+    `<aside class="rt-details" id="details" aria-label="Thread details" hidden>` +
+    `<section><h2 class="rt-lab">This thread</h2><dl>` +
+    row('Model', `${esc(currentName)}${reasoningShown}`, ' data-detail="model"') +
+    (v.computers.length ? row('Computer', 'Any computer', ' data-detail="computer"') + row('Approvals', esc(modeLabel)) : '') +
+    (v.spentUsd !== undefined ? row('Spent', `$${v.spentUsd.toFixed(2)}`) : '') +
+    `</dl></section>` +
+    (tools.length
+      ? `<section><h2 class="rt-lab">Tools</h2><ul class="rows">` +
+        tools.map((t) => `<li><span>${esc(t.name)}</span>${t.signedOut ? '<span class="badge">Signed out</span>' : ''}</li>`).join('') +
+        `</ul>` +
+        tools.filter((t) => t.signedOut).map((t) => `<form method="post" action="${base}/settings"><input type="hidden" name="action" value="mcp-signin"><input type="hidden" name="slug" value="${esc(t.slug)}"><button class="sign-in">Sign in to ${esc(t.name)}</button></form>`).join('') +
+        `</section>`
+      : '') +
+    (memory.length ? `<section><h2 class="rt-lab">Memory used</h2><ul class="rows">${memory.map((l) => `<li><span>${esc(l)}</span></li>`).join('')}</ul></section>` : '') +
+    `</aside>`
   return page(
     200,
     v.you ? (v.thread ? `${threadName} · Languid` : 'Languid') : `${shown} · Languid`,
     `<input type="checkbox" id="nav-open" class="nav-state" aria-hidden="true">` +
       panel +
       `<label for="nav-open" class="nav-scrim" aria-hidden="true"></label>` +
-      // The thread's name, which opens to rename it, and who it's with. A fresh thread gets it, filled in,
-      // when its first message starts it.
-      `<header class="thread-bar"${fresh ? ' hidden' : ''}>` +
-      `<label for="nav-open" class="nav-toggle" role="button" tabindex="0" aria-label="Menu" aria-expanded="false">${NAV_MENU}</label>` +
-      `<div class="tb-main"><h1><button type="button" class="title-edit" data-thread="${esc(v.thread ?? '')}" data-name="${esc(threadName)}" title="Rename">${esc(threadName)}</button></h1>` +
-      `<span class="tb-sub" title="${esc(v.handle)}">${esc(v.you ? v.handle : shown)}</span></div>` +
-      `<a class="tb-feedback" href="${esc(feedbackHref(base))}" data-feedback aria-haspopup="dialog" aria-expanded="false" title="Send feedback" aria-label="Send feedback">${ICON_FEEDBACK}</a>` +
-      `</header>` +
-      `<div id="chat" data-agent="${esc(v.agent)}" data-base="${esc(base)}" data-name="${esc(shown)}" data-handle="${esc(v.handle)}"${v.you ? ' data-you' : ''} data-thread="${esc(v.thread ?? '')}"` +
+      head +
+      `<div class="rt-cols">` +
+      `<div id="chat" data-agent="${esc(v.agent)}" data-base="${esc(base)}" data-name="${esc(shown)}" data-handle="${esc(v.handle)}" data-who="${esc(who)}"${v.you ? ' data-you' : ''} data-thread="${esc(v.thread ?? '')}"` +
       (v.run ? ` data-run="${esc(v.run.id)}" data-since="${v.run.since}"` : '') +
       (v.tasks ? ` data-tasks="${v.tasks}"` : '') +
       (v.viewer ? ` data-viewer="${esc(v.viewer)}"` : '') +
@@ -4844,21 +5160,24 @@ export function chatPage(v: ChatView): Page {
       `<form class="composer" id="composer"><div class="activity"><span id="status" role="status"></span></div>` +
       `<div class="wrap">` +
       `<div class="card" id="card"><div class="tray" id="tray" hidden></div>` +
-      `<button type="button" class="plus" id="plus" aria-haspopup="menu" aria-expanded="false" aria-controls="plus-menu" aria-label="Add an image${v.computers.length ? ', or set permissions' : ''}" title="${PLUS_TITLE}">${ICON_PLUS}</button><input type="file" id="attach-file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden>` +
-      `<textarea name="text" rows="1" aria-label="Message" placeholder="${v.you ? 'Write a message…' : `Message ${esc(shown)}…`}" required></textarea>` +
+      `<textarea name="text" rows="1" aria-label="Message" placeholder="Message ${esc(who)}" required></textarea>` +
       `<div class="bar">` +
+      `<button type="button" class="plus" id="plus" aria-haspopup="menu" aria-expanded="false" aria-controls="plus-menu" aria-label="Add an image${v.computers.length ? ', or set permissions' : ''}" title="${PLUS_TITLE}">${ICON_PLUS}</button><input type="file" id="attach-file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden>` +
+      // The model and the computer where tools run, each a tinted pill opening its own menu.
+      `<div class="ctx">${modelPill}${computerPill}</div>` +
       (v.voice ? `<button type="button" id="mic" class="mic" aria-label="Speak" aria-pressed="false" title="Speak, then click again to turn it into text" hidden>${ICON_MIC}${ICON_STOP}</button>` : '') +
       `<button type="submit" class="send" aria-label="Send" title="Send (Enter). Shift+Enter starts a new line.">${ICON_SEND}</button>` +
-      `<button type="button" id="stop" class="send stop" aria-label="Stop" title="Stop the run" hidden>${shellGlyph('running').replace('role="img"', 'aria-hidden="true"')}${ICON_STOP}</button></div></div>` +
+      `<button type="button" id="stop" class="send stop" aria-label="Stop" title="Stop the run" hidden>${ICON_STOP}</button></div></div>` +
       `<div class="menu plus-menu" id="plus-menu" role="menu" aria-label="Add and choose" hidden>` +
       `<button type="button" role="menuitem" class="row" id="attach" title="You can also paste or drop images">${ICON_IMAGE}<b>Add image</b></button>` +
       `${approvalPill ? `<hr>${approvalPill}` : ''}</div>` +
-      // Under the box, one quiet line: the model, and the computer where tools run, each opening its own menu.
-      `<div class="ctx">${modelPill}${computerPill}</div>` +
       `${modelMenu}${computerMenu}${approvalMenu}</div></form></div>` +
+      details +
+      `</div>` +
       `<noscript><p class="error">The chat needs JavaScript. <code>languid chat ${esc(v.handle)}</code> works from a terminal.</p></noscript>` +
       `<script src="${CHAT_JS_HREF}" defer></script>`,
-    { path: base, script: true, microphone: true, wide: true, footer: false },
+    // The details panel's Sign in goes on to the MCP server's own sign-in page.
+    { path: base, script: true, microphone: true, bodyClass: 'rt', header: '', footer: false, formAction: "'self' https:" },
   )
 }
 
@@ -5160,7 +5479,7 @@ export const CHAT_JS = String.raw`(() => {
   let anchor = null
   // Where the page scrolls to put the anchor under the bar. offsetTop, so its fade's rise doesn't count.
   const anchorAt = () => {
-    const bar = document.querySelector('.thread-bar')
+    const bar = document.querySelector('.rt-head')
     const under = bar && !bar.hidden ? Math.max(0, bar.getBoundingClientRect().bottom) : 0
     const top = log.getBoundingClientRect().top + window.scrollY + anchor.offsetTop - log.offsetTop
     return top - under - (parseFloat(getComputedStyle(log).rowGap) || 16)
@@ -6232,9 +6551,10 @@ export const CHAT_JS = String.raw`(() => {
     const dot = el('span', 'dot')
     dot.setAttribute('role', 'img')
     dot.setAttribute('aria-label', 'running')
+    dot.insertAdjacentHTML('afterbegin', ${JSON.stringify(WORK_ICON)})
     s.appendChild(dot)
-    s.insertAdjacentHTML('beforeend', ${JSON.stringify(shellGlyph('running').replace(/ role="img" aria-label="[^"]*"/, ' aria-hidden="true"'))})
     s.append(el('span', 'what'), el('span', 'count'))
+    s.insertAdjacentHTML('beforeend', ${JSON.stringify(WORK_CHEVRON)})
     w.append(s, el('div', 'trail'))
     return w
   }
@@ -6248,7 +6568,7 @@ export const CHAT_JS = String.raw`(() => {
     const what = w.querySelector(':scope>summary>.what')
     // Between steps it keeps the latest step's line; only before the first step does it say Working.
     const shown = now || calls[calls.length - 1]
-    what.textContent = !live ? 'Done' : now ? now.querySelector(':scope>summary>.what').textContent : calls.some((c) => c.classList.contains('awaiting')) ? 'Waiting for you' : shown ? shown.querySelector(':scope>summary>.what').textContent : workingText
+    what.textContent = !live ? (shown ? shown.querySelector(':scope>summary>.what').textContent : 'Done') : now ? now.querySelector(':scope>summary>.what').textContent : calls.some((c) => c.classList.contains('awaiting')) ? 'Waiting for you' : shown ? shown.querySelector(':scope>summary>.what').textContent : workingText
     const count = w.querySelector(':scope>summary>.count')
     count.textContent = calls.length + (calls.length === 1 ? ' step' : ' steps')
     if (fails) count.append(' · ', el('span', 'fails', fails + ' failed'))
@@ -6565,7 +6885,7 @@ export const CHAT_JS = String.raw`(() => {
     if (working?.parentNode === log) return
     working = el('div', 'msg assistant working')
     working.setAttribute('role', 'status')
-    working.insertAdjacentHTML('afterbegin', ${JSON.stringify(shellGlyph('running').replace(/ role="img" aria-label="[^"]*"/, ' aria-hidden="true"'))})
+    working.insertAdjacentHTML('afterbegin', ${JSON.stringify(ICON_SPIN)})
     working.appendChild(el('span', 'what', workingText))
     add(working)
   }
@@ -7050,7 +7370,7 @@ export const CHAT_JS = String.raw`(() => {
   }
 
   // The bar over the chat names the open thread; its name opens to a text field, as in the lists.
-  const bar = document.querySelector('.thread-bar')
+  const bar = document.querySelector('.rt-head')
   const titleButton = bar && bar.querySelector('.title-edit')
   function nameBar(rkey, name) {
     if (!titleButton || titleButton.dataset.thread !== rkey) return
@@ -7071,9 +7391,25 @@ export const CHAT_JS = String.raw`(() => {
       b.setAttribute('aria-label', 'Rename thread: ' + name)
     }
   }
-  if (titleButton) titleButton.addEventListener('click', () => {
+  // The header's agent / thread button opens the thread's menu: Rename, Archive, Send feedback.
+  const crumb = bar && bar.querySelector('.crumb-btn')
+  const threadMenu = document.getElementById('thread-menu')
+  const showMenu = (open) => {
+    if (!crumb || !threadMenu) return
+    threadMenu.hidden = !open
+    crumb.setAttribute('aria-expanded', open ? 'true' : 'false')
+    if (open) threadMenu.querySelector('[role=menuitem]:not([hidden])')?.focus()
+  }
+  if (crumb && threadMenu) {
+    crumb.addEventListener('click', () => showMenu(threadMenu.hidden))
+    document.addEventListener('click', (e) => { if (!threadMenu.hidden && !e.target.closest('.crumb')) showMenu(false) })
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !threadMenu.hidden) { showMenu(false); crumb.focus() } })
+    threadMenu.addEventListener('click', (e) => { if (e.target.closest('[role=menuitem]')) showMenu(false) })
+  }
+  // Rename: the crumb turns into a text field; Enter saves, Escape leaves it as it was.
+  threadMenu?.querySelector('[data-rename]')?.addEventListener('click', () => {
     const rkey = titleButton.dataset.thread
-    if (!rkey) return
+    if (!rkey || !crumb) return
     const before = titleButton.dataset.name || titleButton.textContent || ''
     const field = el('input', 'title-input')
     field.type = 'text'
@@ -7085,8 +7421,8 @@ export const CHAT_JS = String.raw`(() => {
       if (done) return
       done = true
       const title = field.value.replace(/\s+/g, ' ').trim()
-      field.replaceWith(titleButton)
-      if (!save || !title || title === before) return titleButton.focus()
+      field.replaceWith(crumb)
+      if (!save || !title || title === before) return crumb.focus()
       try {
         const saved = await api('/threads/rename', { thread: rkey, title })
         renamed(rkey, saved.title)
@@ -7094,15 +7430,62 @@ export const CHAT_JS = String.raw`(() => {
         status.textContent = upper(err.message)
       }
     }
-    titleButton.replaceWith(field)
+    crumb.replaceWith(field)
     field.focus()
     field.select()
     field.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') { e.preventDefault(); void finish(true) }
-      if (e.key === 'Escape') { e.preventDefault(); void finish(false) }
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); void finish(false) }
     })
     field.addEventListener('blur', () => void finish(true))
   })
+  // Archive: the thread leaves the lists, and the page starts a new one.
+  threadMenu?.querySelector('[data-archive]')?.addEventListener('click', async () => {
+    const rkey = titleButton.dataset.thread
+    if (!rkey) return
+    try {
+      await api('/threads/archive', { thread: rkey, archived: true })
+      location.href = base + '?new'
+    } catch (err) {
+      status.textContent = upper(err.message)
+    }
+  })
+  // Thread details, at the right: the toggle remembers its state in this browser, per signed-in owner.
+  const details = document.getElementById('details')
+  const detailsToggle = document.getElementById('details-toggle')
+  const detailsKey = 'languid:details:' + (root.dataset.viewer || '')
+  const fillDetails = () => {
+    const model = document.querySelector('#model>span')
+    const computer = document.querySelector('#computer>span')
+    const m = details.querySelector('[data-detail=model]')
+    const c = details.querySelector('[data-detail=computer]')
+    const note = document.querySelector('#model>.pill-note:not([hidden])')
+    if (m && model) m.textContent = model.textContent + (note ? ' · ' + note.textContent : '')
+    if (c && computer) c.textContent = computer.textContent
+  }
+  const showDetails = (open) => {
+    if (!details || !detailsToggle) return
+    details.hidden = !open
+    detailsToggle.setAttribute('aria-pressed', open ? 'true' : 'false')
+    if (open) fillDetails()
+    try { localStorage.setItem(detailsKey, open ? '1' : '0') } catch { /* Storage blocked: it isn't remembered. */ }
+  }
+  if (details && detailsToggle) {
+    let remembered = null
+    try { remembered = localStorage.getItem(detailsKey) } catch { /* Storage blocked: closed. */ }
+    if (remembered === '1') showDetails(true)
+    detailsToggle.addEventListener('click', () => showDetails(details.hidden))
+  }
+  // The box says who it's for: Answer while a question waits, Add to the queue while a run goes on.
+  const who = root.dataset.who || root.dataset.name || ''
+  const placeholder = () => {
+    const asking = [...log.querySelectorAll('.approval')].some((b) => b.querySelector('.buttons button:not(:disabled)'))
+    const text = asking ? 'Answer ' + who : !stopButton.hidden ? 'Add to the queue' : 'Message ' + who
+    if (input.placeholder !== text) input.placeholder = text
+  }
+  new MutationObserver(placeholder).observe(log, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled'] })
+  new MutationObserver(placeholder).observe(stopButton, { attributes: true, attributeFilter: ['hidden'] })
+  placeholder()
 
   // A thread the first message just started: listed at the top of the thread lists, and marked as the one open.
   function listThread(rkey, text) {
@@ -7145,7 +7528,7 @@ export const CHAT_JS = String.raw`(() => {
     if (bar && titleButton) {
       titleButton.dataset.thread = rkey
       nameBar(rkey, preview)
-      bar.hidden = false
+      for (const b of document.querySelectorAll('#thread-menu [data-rename], #thread-menu [data-archive]')) b.hidden = false
     }
   }
 

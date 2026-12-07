@@ -116,7 +116,7 @@ import { NOTIFY_JS, SW_JS } from './notify-page.ts'
 import { SEARCH_ACTIONS } from './search-settings.ts'
 import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_SECONDS, transcribe, transcribeRefusal } from './transcribe.ts'
 import { publishedClientRelease } from './client-release.ts'
-import { ago, agentState, isOwnAccountAgent, aboutYouPage, setHandleExample, accountPage, FIRST_TASK_MAX, firstJobFromText, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, WELCOME_JS, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, isAgentHome, AGENT_COOKIE, agentBase, agentNest, setAgentHandles, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, modelMenuRest, DOCS_JS, esc, NAV_JS, FORMS_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, APP_ICON, appManifest, COLOR_SCHEME_HINT, suggestedAgentBase, type ChatCall, type ChatItem, installCommandWindows, appsPage, newAgentPage, SETTINGS_NAV, settingsNav, settingsSidebar, agentHead, type AgentTab, aboutFlowPage, aboutStateFrom, ABOUT_STEPS, type AboutState, type AboutStep, spaceRequestPage } from './web.ts'
+import { ago, agentState, isOwnAccountAgent, aboutYouPage, setHandleExample, accountPage, FIRST_TASK_MAX, firstJobFromText, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, WELCOME_JS, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, isAgentHome, AGENT_COOKIE, agentBase, agentNest, setAgentHandles, APP_NAV, APP_RAIL, NAV_NEST, appNav, appRail, page, callChange, CHAT_JS, chatPage, modelMenuRest, DOCS_JS, esc, NAV_JS, FORMS_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, APP_ICON, appManifest, COLOR_SCHEME_HINT, suggestedAgentBase, type ChatCall, type ChatItem, installCommandWindows, appsPage, newAgentPage, SETTINGS_NAV, settingsNav, settingsSidebar, agentHead, type AgentTab, aboutFlowPage, aboutStateFrom, ABOUT_STEPS, type AboutState, type AboutStep, spaceRequestPage } from './web.ts'
 import { budgetLeft, budgetRefusal, BudgetError, managedPrice, onLanguidKeys, MAX_INVITE_USES, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, installDefaultModel, houseModels, findOwnerDid, findOwnerInvite, HANDLE_LABEL, inviteRef, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { chatAdmissionKey, chatProof, chatProofSecret, validChatProof } from './chat-proof.ts'
@@ -6232,7 +6232,8 @@ export function createService(opts: ServeOptions) {
       if (route) body = body.replace('<meta charset="utf-8">', () => `<meta charset="utf-8"><script src="/errors.js" data-route="${esc(route)}"></script>`)
     }
     // An app page's sidebar lists the signed-in owner's agents; filled here so each page needn't look them up.
-    if (body.includes(APP_NAV)) {
+    const railPage = body.includes(APP_RAIL)
+    if (body.includes(APP_NAV) || railPage) {
       const who = webSession(req.headers.cookie)
       // A page's own part of the sidebar (the chat's threads) goes under its agent there.
       const start = body.indexOf(NAV_NEST[0]), end = body.indexOf(NAV_NEST[1])
@@ -6288,7 +6289,9 @@ export function createService(opts: ServeOptions) {
           const sideGroups = did && groupsEnabled().on
             ? groups.index.groups(did).filter((g) => g.status === 'member').map((g) => ({ label: g.displayName ?? g.handle, href: threadsPath(state.agents[agent!].agent.handle, g.group), waiting: (g.cards ?? []).filter((c) => c.state === 'needsYou').length }))
             : []
-          nav = appNav({ handle: who.handle, avatar, agents, path, agent, admin, nest: sideNest, creditUsd, accounts, inbox, notices, news, groups: sideGroups })
+          const args = { handle: who.handle, avatar, agents, path, agent, admin, nest: sideNest, creditUsd, accounts, inbox, notices, news, groups: sideGroups }
+          // The chat page has the rail (Rail + Trail, 2026-12-05); other app pages keep the sidebar.
+          nav = railPage ? appRail(args) : appNav(args)
         }
         // An agent's page gets its head: name, handle, computers and the tab rail.
         const head = /<!--languid:agent-head:([a-z]+)-->/.exec(body)
@@ -6298,9 +6301,9 @@ export function createService(opts: ServeOptions) {
           body = body.replace(head[0], () => agentHead(here!, head[1] as AgentTab, { displayName: displayNameOf(state.agents[here!]), handle: state.agents[here!].agent.handle, computers }))
         }
         // Sidebar clicks are counted (POST /nav-click) only for owners who share usage.
-        if (sharesUsage(who.did)) body = body.replace('<aside class="app-nav"', '<aside class="app-nav" data-usage')
+        if (sharesUsage(who.did)) body = body.replace(/<aside class="app-nav( rail)?"/, (m) => `${m} data-usage`)
       }
-      body = body.replace(APP_NAV, () => nav)
+      body = body.replace(railPage ? APP_RAIL : APP_NAV, () => nav)
     }
     const timing = serverTiming()
     const hdrs = {
@@ -10896,6 +10899,13 @@ export function createService(opts: ServeOptions) {
       ...(thread ? chatItems(h, thread, caller.did) : { items: [], hidden: 0 }),
       tasks: thread ? (state.tasks ?? []).filter((t) => t.agent === h.entry.name && t.parent === thread).length : 0,
       machineCard: await machineCardContext(h, caller.did, zone),
+      // The details panel: what this thread's runs cost, and the agent's MCP servers (signed out when its last listing asked for a sign-in).
+      ...(thread ? { spentUsd: h.runRecords().filter((r) => r.value.thread === thread && !r.value.ownKey).reduce((n, r) => n + (r.value.chargedUsdMicros ?? 0), 0) / 1e6 } : {}),
+      tools: (h.mcp as AgentMcp).servers().map((s) => ({
+        slug: s.slug,
+        name: s.url ? (() => { try { return new URL(s.url).host.replace(/^(api|mcp)\./, '') } catch { return s.slug } })() : (s.server ?? s.slug),
+        ...(s.url && !mcpHost().signedIn(caller.did, s.url) && mcpHost().needsSignIn(caller.did, s.url) ? { signedOut: true } : {}),
+      })),
       ...(thread ? { machineLines: await machineLinesOf(h, caller.did, thread) } : {}),
       ...(thread && !live && (h.chatIntent(thread) || h.interruptedCalls(thread, bootedAt).length) ? { interrupted: pickingUp.has(runKey(h.entry.name, thread)) ? 'pending' : true } : {}),
       ...(live

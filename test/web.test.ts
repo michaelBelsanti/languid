@@ -565,12 +565,12 @@ test('an agent on the owner\'s own account reads as You, its handle and Working'
   assert.equal(workingLabel('scout'), 'scout is working')
   const base = { thread: undefined, threads: [], items: [], hidden: 0, computers: [], model: 'faux/faux-1', models: [], favoriteModels: [], recentModels: [], houseModels: [] }
   const own = String(chatPage({ ...base, agent: 'cameron-stream', handle: 'cameron.stream', you: true }).body)
-  assert.match(own, /<span class="tb-sub" title="cameron\.stream">cameron\.stream<\/span>/)
-  assert.match(own, /placeholder="Write a message…"/)
+  assert.match(own, /<span class="crumb-agent" title="cameron\.stream">cameron\.stream<\/span>/)
+  assert.match(own, /placeholder="Message cameron\.stream"/)
   assert.match(own, /data-you /)
   const other = String(chatPage({ ...base, agent: 'scout', handle: 'scout.test' }).body)
-  assert.match(other, /<span class="tb-sub" title="scout\.test">scout<\/span>/)
-  assert.match(other, /placeholder="Message scout…"/)
+  assert.match(other, /<span class="crumb-agent" title="scout\.test">scout<\/span>/)
+  assert.match(other, /placeholder="Message scout"/)
   assert.doesNotMatch(other, /data-you/)
   const nav = appNav({ handle: 'cameron.stream', path: '/agents/cameron-stream', agents: [{ name: 'cameron-stream', handle: 'cameron.stream', you: true }, { name: 'scout', handle: 'scout.test' }] })
   // The sidebar names the owner's own account by its handle, with its Bluesky avatar while idle (Cameron, 2026-12-03).
