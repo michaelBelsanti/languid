@@ -636,7 +636,7 @@ export const TOOL_SPECS: Spec[] = [
         space: str('channels, read: the Space, by name, handle or DID. Omit when you are in one Space only.'),
         channel: str('read: the channel name (general) or its space URI'),
         limit: { type: 'number', description: 'read: how many messages, newest first (default 20, at most 100)' },
-        before: str('read: the cursor from an earlier read, for older messages'),
+        before: str('read: omit it to get the newest messages. Pass the cursor an earlier read gave to page back to older ones; it never returns newer messages.'),
       },
       ['action'],
     ),
