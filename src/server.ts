@@ -310,10 +310,14 @@ const MAX_OTHER_ACCOUNTS = 5
 const MAX_AGENTS_PER_OWNER = Number(process.env.LANGUID_MAX_AGENTS_PER_OWNER ?? 5)
 /** Anyone with an atproto account on a PDS with Spaces may sign in and become an owner, with starting credit. Off: invite-only. */
 const OPEN_SIGNIN = process.env.LANGUID_OPEN_SIGNIN === '1'
-/** What an owner who comes in without an invite may spend to start, in US dollars (Cameron, 2026-12-02: "like $5"). LANGUID_OPEN_SIGNIN_CREDIT_USD overrides. */
+/**
+ * What an owner who comes in without an invite may spend to start, in US dollars: none (Cameron, 2026-12-07: open it up
+ * "but not give anyone credit"), so they buy credit or connect a model before their first agent (needsCreditOrModel).
+ * LANGUID_OPEN_SIGNIN_CREDIT_USD overrides.
+ */
 export const OPEN_SIGNIN_CREDIT_USD = (() => {
-  const n = Number(process.env.LANGUID_OPEN_SIGNIN_CREDIT_USD ?? 5)
-  return Number.isFinite(n) && n >= 0 ? n : 5
+  const n = Number(process.env.LANGUID_OPEN_SIGNIN_CREDIT_USD ?? 0)
+  return Number.isFinite(n) && n >= 0 ? n : 0
 })()
 
 export interface ServeOptions {
@@ -711,6 +715,16 @@ export function createService(opts: ServeOptions) {
   const ownKeys = (did: string) => [...keyConnections.filter((k) => k.has(did)).map((k) => k.provider), ...(chatgpt.has(did, XAI) ? [XAI] : []), ...customEndpoints.providers(did)]
   /** Calls the owner pays for themselves (their ChatGPT plan, their own API keys): no Languid budget. */
   const ownerFunded = (did: string, model: { provider: string }) => model.provider === CODEX || ownKeys(did).includes(model.provider)
+  /**
+   * An owner from open sign-in with no credit left and no model connection of their own (ChatGPT or Grok plan, an API
+   * key, their own server): nothing their agents run on would be paid for, so the welcome page asks for one first.
+   */
+  const needsCreditOrModel = async (did: string, state: StateView = reads.view()) => {
+    if (!state.owners?.[did]?.open || (budgetLeft(state, did) ?? Infinity) > 0) return false
+    // A plan sign-in is known only once their runtime has loaded.
+    await chatgpt.runtime(did)
+    return !chatgpt.has(did, CODEX) && !ownKeys(did).length
+  }
   /** Which of the owner's connections pays for a call to this model, for the pickers. */
   const connectionOf = (did: string, model: { provider: string }): Connection =>
     model.provider === CODEX ? 'chatgpt' : model.provider === XAI && chatgpt.has(did, XAI) ? 'grok' : isCustomProvider(model.provider) && ownKeys(did).includes(model.provider) ? 'custom' : ownKeys(did).includes(model.provider) ? (`${model.provider}-key` as Connection) : 'languid'
@@ -5986,7 +6000,7 @@ export function createService(opts: ServeOptions) {
         return did === installOwner(st) || isAdmin(did, installOwner(st)) || !!st.owners?.[did] || Object.values(st.agents).some((a) => a.owner === did) || (st.allowedDids ?? []).includes(did)
       },
       // Open sign-in (LANGUID_OPEN_SIGNIN=1): anyone whose PDS supports Spaces comes in as an owner
-      // with OPEN_SIGNIN_CREDIT_USD to start; then they add credit or connect their own model account.
+      // with OPEN_SIGNIN_CREDIT_USD to start (none by default): the welcome page asks them to buy credit or connect a model first.
       ...(OPEN_SIGNIN
         ? {
             admit: ({ did, handle }: { did: string; handle: string }) => {
@@ -6411,7 +6425,10 @@ export function createService(opts: ServeOptions) {
       return c && available.some((a) => a.provider === c.provider && a.id === c.id) ? { provider: c.provider, model: c.id } : undefined
     }
     const ref = (v: string) => (v.indexOf('/') > 0 ? { provider: v.slice(0, v.indexOf('/')), model: v.slice(v.indexOf('/') + 1) } : undefined)
+    // No credit left (an owner from open sign-in, say): Languid's picks would be refused, so one on their own connection.
+    const own = (budgetLeft(state, did) ?? Infinity) <= 0 ? available.find((m) => ownerFunded(did, m)) : undefined
     return callable(state.owners?.[did]?.model) ??
+      (own ? { provider: own.provider, model: own.id } : undefined) ??
       houseModels().map((v) => callable(ref(v))).find(Boolean) ??
       callable(guestDefaultModel()) ??
       callable(installDefaultModel()) ??
@@ -7398,6 +7415,10 @@ export function createService(opts: ServeOptions) {
       // after signing in"): it's in Settings, About you.
       // No agent yet: only the welcome page, full screen: name the agent, then straight into its first chat.
       if (!names.length) {
+        // No credit and no model connection (open sign-in): buy credit or connect a model first.
+        if (await needsCreditOrModel(who.did, state)) {
+          return writePage(req, res, welcomePage({ name: '', creditStep: true, ...(failed ? { error: failed } : {}) }))
+        }
         const rawJob = query.get('job')
         const job = isFirstJob(rawJob) ? rawJob : undefined
         // An older "Something else" link's text, sent as the first message.
@@ -12542,6 +12563,8 @@ export function createService(opts: ServeOptions) {
         return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
       }
       const form = new URLSearchParams(await readText(req, MAX_BODY.register))
+      // Nothing would pay for the agent's runs yet: back to the welcome page's credit step.
+      if (await needsCreditOrModel(who.did)) return seeOther(res, '/')
       const job = form.get('job')
       // The welcome page's Account choice: their own account goes through the self-agent sign-in.
       const firstOwn = !reads.agentNamesOf(who.did).length

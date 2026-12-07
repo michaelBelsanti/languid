@@ -96,7 +96,13 @@ test('owner invites, sign-up, and budgets', async (t) => {
   const url = `http://127.0.0.1:${port}`
   const stops: string[] = []
   const sandboxes = { start: async () => ({ startedAt: Date.now(), done: new Promise<void>(() => {}) }), stop: async (did: string) => void stops.push(did), deleteVolume: async () => {} }
-  const svc = createService({ host: '127.0.0.1', port, token: 'install-token', url, oauth, sandboxes, models: async () => ({ getModel: (p: string) => (p === 'openrouter' ? {} : undefined) }) as any })
+  // Owners' OpenRouter keys, here accepted unchecked: one connected clears the credit step for an open owner.
+  const { OpenRouterConnections } = await import('../src/model-keys.ts')
+  const secretBefore = process.env.LANGUID_SECRET_KEY
+  process.env.LANGUID_SECRET_KEY = Buffer.alloc(32, 7).toString('base64')
+  t.after(() => { if (secretBefore === undefined) delete process.env.LANGUID_SECRET_KEY; else process.env.LANGUID_SECRET_KEY = secretBefore })
+  const openrouter = new OpenRouterConnections({ dir: (did) => path.join(process.env.LANGUID_HOME!, 'or-keys', did), check: async () => 'ok' })
+  const svc = createService({ host: '127.0.0.1', port, token: 'install-token', url, oauth, sandboxes, openrouter, models: async () => ({ getModel: (p: string) => (p === 'openrouter' ? {} : undefined) }) as any })
   await svc.listen()
   t.after(async () => {
     await svc.close()
@@ -166,7 +172,21 @@ test('owner invites, sign-up, and budgets', async (t) => {
   assert.equal(owner?.budgetUsd, 10)
   assert.deepEqual(owner?.model, { provider: 'openrouter', model: 'deepseek/deepseek-v4-flash' })
 
-  // Open sign-in: Create an account needs no invite. The stepped card, then the same way in; $5 of credit to start.
+  // An invited owner with no agent yet: straight to the welcome page's agent step, no credit step.
+  const robinHomeWeb = `lgs_${'r'.repeat(43)}`
+  const addWebSession = (who: { did: string; handle: string }, token: string) => {
+    const st = loadState()
+    st.sessions = { ...st.sessions, [hashToken(token)]: { ...who, kind: 'web' as const, createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 3600_000).toISOString() } }
+    saveState(st)
+  }
+  addWebSession({ did: made.did, handle: 'robin.languid.test' }, robinHomeWeb)
+  const robinHome = await (await fetch(`${url}/`, { headers: { ...html, cookie: `languid_session=${robinHomeWeb}` } })).text()
+  assert.match(robinHome, /action="\/agents\/new"/)
+  assert.doesNotMatch(robinHome, /Add credit or connect a model/)
+
+  // Open sign-in: Create an account needs no invite. The stepped card, then the same way in; no credit to start.
+  // Nothing would pay for their agent's runs, so the welcome page asks for credit or a model before the agent.
+  const creditStep = '<h1>Add credit or connect a model.</h1></div><div class="wl-foot"><a class="wl-btn" href="/settings/models">Connect a model</a><a class="wl-btn go" href="/billing">Buy credit</a></div>'
   process.env.LANGUID_OPEN_SIGNIN = '1'
   try {
     const openForm = await (await fetch(`${url}/signup`, { headers: html })).text()
@@ -177,7 +197,36 @@ test('owner invites, sign-up, and budgets', async (t) => {
     assert.equal(openDone.status, 303)
     assert.equal(new URL(openDone.headers.get('location')!).host, 'pds.invalid')
     const wren = pds.accounts.get('wren.languid.test')!
-    assert.deepEqual(loadState().owners?.[wren.did], { ...loadState().owners?.[wren.did], handle: 'wren.languid.test', budgetUsd: 5, spentUsd: 0, open: true })
+    assert.deepEqual(loadState().owners?.[wren.did], { ...loadState().owners?.[wren.did], handle: 'wren.languid.test', budgetUsd: 0, spentUsd: 0, open: true })
+    const wrenWeb = `lgs_${'n'.repeat(43)}`
+    addWebSession({ did: wren.did, handle: 'wren.languid.test' }, wrenWeb)
+    const wrenCookie = { ...html, cookie: `languid_session=${wrenWeb}` }
+    const gated = await (await fetch(`${url}/`, { headers: wrenCookie })).text()
+    assert.ok(gated.includes(creditStep), 'the credit step, with its two buttons')
+    assert.match(gated, /<li class="now" aria-current="step"><span class="dot"><\/span>Credit<\/li><li><span class="dot"><\/span>Agent<\/li>/)
+    assert.doesNotMatch(gated, /action="\/agents\/new"/)
+    // Both buttons open for an owner with no agent yet.
+    for (const to of ['/billing', '/settings/models']) assert.equal((await fetch(`${url}${to}`, { redirect: 'manual', headers: wrenCookie })).status, 200, to)
+    // The agent form posted anyway goes back to the step, and makes no agent.
+    const forced = await fetch(`${url}/agents/new`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded', origin: url, cookie: `languid_session=${wrenWeb}` }, body: new URLSearchParams({ where: 'new', name: 'Pip', handle: 'pip' }) })
+    assert.equal(forced.status, 303)
+    assert.equal(forced.headers.get('location'), '/')
+    assert.equal(Object.values(loadState().agents).some((a) => a.owner === wren.did), false)
+    // Credit bought: the agent step.
+    const credit = (usd: number) => {
+      const st = loadState()
+      st.owners![wren.did] = { ...st.owners![wren.did], budgetUsd: usd }
+      saveState(st)
+    }
+    credit(10)
+    assert.match(await (await fetch(`${url}/`, { headers: wrenCookie })).text(), /action="\/agents\/new"/)
+    // Spent again, then a model connected (their own OpenRouter key): the agent step too.
+    credit(0)
+    assert.ok((await (await fetch(`${url}/`, { headers: wrenCookie })).text()).includes(creditStep))
+    await openrouter.save(wren.did, 'sk-or-v1-' + 'ab12'.repeat(16), { setRuntimeApiKey: async () => undefined } as unknown as Parameters<typeof openrouter.save>[2])
+    const connected = await (await fetch(`${url}/`, { headers: wrenCookie })).text()
+    assert.match(connected, /action="\/agents\/new"/)
+    assert.doesNotMatch(connected, /Add credit or connect a model/)
   } finally {
     delete process.env.LANGUID_OPEN_SIGNIN
     // Out of the owner counts below.

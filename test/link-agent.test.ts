@@ -25,6 +25,8 @@ const freePort = () =>
 test('an account the owner already has becomes their agent; the owner stays signed in', { skip: skipWithoutStack(up) }, async (t) => {
   process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-link-'))
   process.env.LANGUID_OPEN_SIGNIN = '1'
+  // Starting credit, so these open owners skip the welcome page's credit step (owners.test.ts covers it).
+  process.env.LANGUID_OPEN_SIGNIN_CREDIT_USD = '5'
   const { loadState } = await import('../src/state.ts')
   const { createAccount, ensureOwner, deleteAccount, agentSession } = await import('../src/manager.ts')
   const { Session } = await import('../src/atproto/xrpc.ts')
@@ -79,6 +81,7 @@ test('an account the owner already has becomes their agent; the owner stays sign
   t.after(async () => {
     await svc.close()
     delete process.env.LANGUID_OPEN_SIGNIN
+    delete process.env.LANGUID_OPEN_SIGNIN_CREDIT_USD
     for (const did of [bob.did, dan.did, state.owner!.did]) await deleteAccount(pds, did).catch(() => undefined)
     fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
   })

@@ -39,7 +39,7 @@ With no account on the PDS yet, choose a new account instead: Languid makes one 
 
 ### Who can sign in
 
-By default, sign-in is by invite: the owner makes invite links on `/admin` ([Owners, invites and credit](hosting.md#owners-invites-and-credit)). To let anyone with an atproto account on a Spaces PDS sign in and make agents, set `LANGUID_OPEN_SIGNIN=1`. Each owner who comes in that way starts with $5 of credit on your model keys (`LANGUID_OPEN_SIGNIN_CREDIT_USD` changes it), and anyone but you may have up to 5 agents (`LANGUID_MAX_AGENTS_PER_OWNER`).
+By default, sign-in is by invite: the owner makes invite links on `/admin` ([Owners, invites and credit](hosting.md#owners-invites-and-credit)). To let anyone with an atproto account on a Spaces PDS sign in and make agents, set `LANGUID_OPEN_SIGNIN=1`. Each owner who comes in that way starts with no credit on your model keys (`LANGUID_OPEN_SIGNIN_CREDIT_USD` gives them some), so before their first agent they buy credit or connect a model of their own, and anyone but you may have up to 5 agents (`LANGUID_MAX_AGENTS_PER_OWNER`).
 
 ### More admins
 

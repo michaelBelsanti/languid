@@ -3092,9 +3092,12 @@ const WELCOME_STYLE = [
   '.wl-foot{display:flex;align-items:center;justify-content:flex-end;gap:1rem;padding:1rem 1.5rem;border-top:1px solid var(--hair)}',
   'body .wl-foot button:not([data-control]):not([data-control]){display:inline-flex;align-items:center;gap:.5rem;height:2.5rem;padding:0 1.25rem;border-radius:var(--r-pill);background:var(--fg);color:var(--bg);border-color:var(--fg);font-size:var(--t-md)}.wl-foot button:hover{opacity:.86}',
   '.wl-foot button kbd{font:inherit;font-size:.85em;opacity:.7}',
+  // The credit step's two choices as links: Buy credit filled, Connect a model an outline, at Start's size.
+  '.wl-foot .wl-btn{display:inline-flex;align-items:center;justify-content:center;height:2.5rem;padding:0 1.25rem;border:1px solid var(--muted);border-radius:var(--r-pill);color:var(--fg);font-size:var(--t-md);text-decoration:none}.wl-foot .wl-btn:hover{border-color:var(--fg)}',
+  '.wl-foot .wl-btn.go{background:var(--fg);border-color:var(--fg);color:var(--bg)}.wl-foot .wl-btn.go:hover{color:var(--bg);opacity:.86}',
   ACCOUNT_CHOICE_STYLE,
   // Phones: no panel and no rail, just the question.
-  '@media (max-width:47.99rem){.wl{justify-content:flex-start;padding-top:.5rem}.wl-panel{display:block;border:0;min-height:0}.wl-rail{display:none}.wl-q{padding:0;max-width:none}.wl-foot{padding:1.5rem 0 0;border:0}.wl-foot button{width:100%;justify-content:center}.wl-acct{padding:.9rem 1rem}.wl-accts.one .wl-who{font-size:1.8rem}}',
+  '@media (max-width:47.99rem){.wl{justify-content:flex-start;padding-top:.5rem}.wl-panel{display:block;border:0;min-height:0}.wl-rail{display:none}.wl-q{padding:0;max-width:none}.wl-foot{padding:1.5rem 0 0;border:0}.wl-foot button{width:100%;justify-content:center}.wl-foot:has(.wl-btn){flex-direction:column-reverse;align-items:stretch;gap:.75rem}.wl-acct{padding:.9rem 1rem}.wl-accts.one .wl-who{font-size:1.8rem}}',
   // While the agent is made (a few seconds): the snail, winding, and its name.
   '.wl-wake{align-items:center;text-align:center}.wl-wake h1{font-size:clamp(1.8rem,4vw,2.4rem);margin-top:1.75rem;overflow-wrap:anywhere}',
   '.wl-snail{width:5.5rem;height:auto;color:var(--fg)}.wl-snail path{vector-effect:non-scaling-stroke;stroke-width:2.5px}',
@@ -3140,7 +3143,10 @@ export function welcomePage(v: {
   linkOffer?: boolean
   /** What a new Familiar costs them, when it isn't free. */
   familiarPrice?: string
+  /** Nothing pays for their agent's runs yet (open sign-in, no credit, no model connection): this step comes first. */
+  creditStep?: boolean
 }): Page {
+  if (v.creditStep) return creditStepPage(v.error)
   const job: FirstJob = v.job && (v.job !== 'other' || v.task?.trim()) ? v.job : 'hello'
   // Their own account is the default whenever it's on offer (Cameron, 2026-12-03: push people to their own agent).
   const where: AgentHome = v.where === 'existing' && v.linkOffer ? 'existing' : v.where === 'new' ? 'new' : v.selfHandle ? 'self' : 'new'
@@ -3164,6 +3170,23 @@ export function welcomePage(v: {
   const main = `<main class="wl"><div class="wl-panel">${rail}${body}</div></main>`
   // Start may go on to Stripe Checkout (a Familiar) or the account's own host (Your account).
   return { status: v.error ? 400 : 200, headers: headers("'self' https:", true), body: welcomeHead() + top + main + `<script src="${WELCOME_JS_HREF}" defer></script>` + '</html>' }
+}
+
+/**
+ * The welcome page's first step for an owner from open sign-in, who starts with no credit (Cameron, 2026-12-07): buy
+ * credit or connect a model (a ChatGPT or Grok plan, an API key) before the first agent. Two buttons, no helper text.
+ */
+function creditStepPage(error?: string): Page {
+  const top =
+    `<header class="wl-top"><a class="mark" href="/">${LOGO}<b>Languid</b></a>` +
+    `<form method="post" action="/oauth/web/logout"><button>Sign out</button></form></header>`
+  const rail =
+    `<ol class="wl-rail" aria-label="Steps"><li class="done"><span class="dot">${ICON_TICK}</span>Sign in</li>` +
+    `<li class="now" aria-current="step"><span class="dot"></span>Credit</li><li><span class="dot"></span>Agent</li></ol>`
+  const body =
+    `<div class="wl-body"><div class="wl-q"><h1>Add credit or connect a model.</h1>${error ? `<p class="error" role="alert">${esc(error)}</p>` : ''}</div>` +
+    `<div class="wl-foot"><a class="wl-btn" href="/settings/models">Connect a model</a><a class="wl-btn go" href="/billing">Buy credit</a></div></div>`
+  return { status: error ? 400 : 200, headers: headers(), body: welcomeHead() + top + `<main class="wl"><div class="wl-panel">${rail}${body}</div></main></html>` }
 }
 
 /**
