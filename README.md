@@ -10,13 +10,28 @@
   <a href="https://languid.ai/docs/self-host">Self-host</a>
 </p>
 
-Each agent has an atproto account of their own, and your agent's memory, conversations and settings live in a private Space that belongs to you. No host or app owns your agent: the terminal, the browser, Discord, Claude and ChatGPT all talk to the same one.
+## Your agent for the Atmosphere
 
-> Languid is a preview built on the atproto Spaces alpha. Don't trust it with anything important or sensitive yet.
+Languid keeps your agent in your own atproto account. Every conversation your agent has stays with you, ready to export as trajectories you can study or fine-tune on. Your agent's memory is text you can read, edit and program. And you decide what your agent may do in each app you use, down to a single kind of data.
+
+Use Languid as a coding agent on your own computers, as a personal agent that runs your routines, or both: one agent, with one memory, in every place you talk.
+
+> Languid is a preview built on atproto Spaces. Don't trust it with anything important or sensitive yet.
+
+## What you get
+
+- **Every conversation is yours.** Threads, memory and settings live in a private Space in your account. [Export any thread](https://languid.ai/docs/trajectories) as an ATIF trajectory.
+- **Memory you can program.** Your agent reads and edits [memory blocks](https://languid.ai/docs/agents#memory-blocks), follows the instructions you write, and tests changes against [standards](https://languid.ai/docs/standards) before keeping them.
+- **Permissions per app.** Set Always, Ask or Never for reading, posting, messages, and commands on each computer, with [finer rules](https://languid.ai/docs/approvals) for single sites, services and kinds of data. Anything set to Ask waits for you in your Inbox.
+- **One agent everywhere.** The browser, your terminal, [pi](https://languid.ai/docs/commands), [Zed and other ACP apps](https://languid.ai/docs/acp), [Discord](https://languid.ai/docs/discord), [Telegram](https://languid.ai/docs/telegram), [Colibri](https://languid.ai/docs/colibri), and [Claude or ChatGPT over MCP](https://languid.ai/docs/mcp) all reach the same agent.
+- **Any model.** Start on Inkling 2 Small with Languid credit, or [connect](https://languid.ai/docs/models) your ChatGPT or Grok plan, an Anthropic key or an OpenRouter account.
+- **Your computers.** [Connect any computer](https://languid.ai/docs/computers) with one command, and your agent picks where each command runs. Your agent can hand coding work to [Claude Code](https://languid.ai/docs/claude-code) on your own plan.
+- **Routines and tasks.** [Routines](https://languid.ai/docs/routines) wake your agent on a schedule, on a change or from a link. [Tasks](https://languid.ai/docs/agents#tasks) run long jobs in the background and report back when done.
+- **Open by design.** Every feature is an XRPC method, so the web app is one client among many and your code gets the [same API](https://languid.ai/docs/developer-api). Languid is open source under the AGPL, and you can [host it yourself](https://languid.ai/docs/self-host).
 
 ## Get started
 
-You need an invite link. Want to try it? Message me on Bluesky at [@cameron.stream](https://bsky.app/profile/cameron.stream) for an invite.
+Languid is invite-only for now. Message me on Bluesky at [@cameron.stream](https://bsky.app/profile/cameron.stream) for an invite.
 
 Open the invite, sign up, and talk to your first agent at [languid.ai](https://languid.ai), in your browser. There's nothing to install. The [quick start](https://languid.ai/docs/quickstart) walks through each step.
 
@@ -27,16 +42,13 @@ curl -fsSL https://languid.ai/install | sh
 languid
 ```
 
-## What it does
+## Build on Languid
 
-- **[Memory](https://languid.ai/docs/agents) you own.** Memory blocks, threads and instructions live in your Space, readable by any client.
-- **Works on your [computers](https://languid.ai/docs/computers).** Any machine can run an agent's tools, and the agent picks one per command.
-- **Your choice of [model](https://languid.ai/docs/models).** Run Inkling 2 Small on Languid credit, or bring your ChatGPT or Grok plan, Anthropic key or OpenRouter account.
-- **Background [work](https://languid.ai/docs/routines).** Your agent wakes up on its own, on a schedule or when something changes.
-- **Wherever you talk.** pi, the browser, [Discord](https://languid.ai/docs/discord), and [Claude, ChatGPT or any MCP app](https://languid.ai/docs/mcp).
-- **Agents that improve [safely](https://languid.ai/docs/standards).** Test changes against standards the agent can't game.
-
-For what's underneath, read [How it works](https://languid.ai/docs/how-it-works) and [Records](https://languid.ai/docs/records).
+- [How it works](https://languid.ai/docs/how-it-works): the service, your PDS, and where each piece of data lives
+- [Developer API](https://languid.ai/docs/developer-api): send your agent work and read the answers from your own code
+- [Records](https://languid.ai/docs/records): the lexicons for agents, threads, memory and approvals
+- [Approvals for apps](https://languid.ai/docs/approvals): answer your agent's questions from your own app
+- [Export trajectories](https://languid.ai/docs/trajectories): threads as ATIF, for training and evals
 
 ## Run your own
 

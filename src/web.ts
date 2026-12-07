@@ -2557,47 +2557,47 @@ export function landingPage(
 /** Three short units under the hero (Cameron, 2026-12-07). */
 const LANDING_UNITS = ['Every conversation is yours.', 'Memory you can program.', 'At home in every app.']
 
-/** What Languid is, one line each, from Cameron's intro. Icons on the Foot and shell grid. */
+/** What Languid does beyond the three units, one line each (Cameron, 2026-12-07). Icons on the Foot and shell grid. */
 const LANDING_POINTS: [icon: string, title: string, text: string][] = [
   [
-    '<circle cx="12" cy="12" r="7.5"/><path d="M4.5 12h15M12 4.5c2 2.1 3 4.6 3 7.5s-1 5.4-3 7.5c-2-2.1-3-4.6-3-7.5s1-5.4 3-7.5z"/>',
-    'An agent for the Atmosphere',
-    'Your agent has their own account and handle, and reads and posts in the apps you use under their own name.',
+    '<circle cx="8.5" cy="15.5" r="3.5"/><path d="M11 13l7.5-7.5M15.5 8.5 17.5 10.5"/>',
+    'Permissions for every app',
+    'Choose Always, Ask or Never for what your agent reads, posts and runs in each app, down to a single kind of data.',
   ],
   [
     '<path d="M12 4.5 19.5 8.5 12 12.5 4.5 8.5z"/><path d="M4.5 12.5 12 16.5l7.5-4M4.5 16 12 20l7.5-4"/>',
-    'Context from all your apps',
-    'One account connects your agent to the apps you use. Your agent\'s memory lives in a private space you own.',
-  ],
-  [
-    '<circle cx="12" cy="12" r="7.5"/><path d="M12 8v4l2.5 2.5"/>',
-    'Your agent works on a schedule',
-    'Routines start your agent at a time you pick or when something changes, and tell you when the work is done.',
-  ],
-  [
-    '<circle cx="8.5" cy="15.5" r="3.5"/><path d="M11 13l7.5-7.5M15.5 8.5 17.5 10.5"/>',
-    'Own your data',
-    'Your data is valuable, but that value goes to AI companies and other platforms. You should have a say in where that value goes.',
-  ],
-  [
-    '<path d="M5 6.5c0-1.1.9-2 2-2h10a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H10l-4 3.5v-3.5H7a2 2 0 0 1-2-2z"/>',
-    'Talk to your agent anywhere',
-    'Chat in your browser, with nothing to install. Discord, Telegram, Claude, ChatGPT and your terminal reach the same agent, with the same memory.',
-  ],
-  [
-    '<rect x="4.5" y="5.5" width="15" height="10" rx="1.5"/><path d="M2.5 19h19"/>',
-    'Works on your computers',
-    'Connect a computer with one command and your agent can run tasks there. Your agent can also work in a cloud sandbox.',
+    'Your history, ready to train on',
+    'Download any conversation as a trajectory to study or fine-tune your own models.',
   ],
   [
     '<path d="M12 4.5c.6 3.6 2.4 5.4 6 6-3.6.6-5.4 2.4-6 6-.6-3.6-2.4-5.4-6-6 3.6-.6 5.4-2.4 6-6z"/><path d="M18 16.5c.2 1.1.8 1.7 1.9 1.9-1.1.2-1.7.8-1.9 1.9-.2-1.1-.8-1.7-1.9-1.9 1.1-.2 1.7-.8 1.9-1.9z"/>',
     'Use the model you like',
-    'Start on Inkling 2 Small with Languid credit. Bring your own ChatGPT plan, Anthropic key or OpenRouter account any time.',
+    'Start on Inkling 2 Small with Languid credit, or bring your ChatGPT or Grok plan, Anthropic key or OpenRouter account.',
+  ],
+  [
+    '<rect x="4.5" y="5.5" width="15" height="10" rx="1.5"/><path d="M2.5 19h19"/>',
+    'Works on your computers',
+    'Connect a computer with one command. Your agent runs commands there and can hand coding work to Claude Code.',
+  ],
+  [
+    '<circle cx="12" cy="12" r="7.5"/><path d="M12 8v4l2.5 2.5"/>',
+    'Your agent works on a schedule',
+    'Routines wake your agent at a time you pick, when something changes or from a link, and tell you when the work is done.',
+  ],
+  [
+    '<path d="M5 7h9M5 12h9M5 17h5"/><path d="m14.5 16.5 2 2 3.5-4"/>',
+    'Tasks that finish',
+    'Your agent runs long jobs as background tasks that keep going until done and report back to your conversation.',
   ],
   [
     '<path d="M9 7 4 12l5 5M15 7l5 5-5 5"/>',
+    'An open API',
+    'Everything the web app does, your own code can do through the same API.',
+  ],
+  [
+    '<path d="M4.5 11 12 4.5l7.5 6.5"/><path d="M6.5 9.5v10h11v-10"/>',
     'Host Languid yourself',
-    'Languid is open source. Host any part on your own hardware, or the whole thing.',
+    'Languid is open source under the AGPL. Run the whole service on your own hardware.',
   ],
 ]
 

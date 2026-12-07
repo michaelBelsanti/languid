@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 262, date: '2026-12-07', title: 'What Languid does, in eight lines', body: 'The home page’s eight points now cover permissions for every app, training on your own history, any model, your computers, routines, tasks, the open API and hosting Languid yourself.', href: '/docs' },
   { n: 261, date: '2026-12-07', title: 'New landing copy', body: 'The home page now leads with “Your agent for the Atmosphere”, with three lines under it: Every conversation is yours. Memory you can program. At home in every app.', href: '/docs' },
   { n: 260, date: '2026-12-05', title: 'Self-hosted installs keep to themselves', body: 'A self-hosted Languid now sends email and browser notifications from its own address, keeps Colibri off until you set LANGUID_COLIBRI=1, and a languid CLI installed from your service signs in there without --url.', href: '/docs/self-host#the-languid-cli-on-other-computers' },
   { n: 259, date: '2026-12-05', title: 'Checks judge out of the box', body: 'Checks that need judgment no longer wait for you to pick a judge. Tev1, the model behind Auto approvals, answers yes or no to each item of the rubric, and a check passes when every answer is yes; a no names the item. It costs a fraction of a cent per check, paid from your credit; without credit, your agent’s own model judges. Pick another judge under Developer details on the Standards page.', href: '/docs/standards#what-checks-cost-and-how-to-limit-them' },
