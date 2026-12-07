@@ -40,9 +40,9 @@ function fixture(perThread: Record<string, number>) {
       put(NSID.message, rkey, msg)
       put(NSID.toolCall, `${rkey}c`, call)
       put(NSID.toolResult, `${rkey}r`, result)
-      store.messages.push({ uri: `at://x/${NSID.message}/${rkey}`, cid: `cid-${rkey}`, rkey, value: structuredClone(msg) } as never)
-      store.calls.push({ uri: `at://x/${NSID.toolCall}/${rkey}c`, cid: `cid-${rkey}c`, rkey: `${rkey}c`, value: structuredClone(call) } as never)
-      store.results.push({ uri: `at://x/${NSID.toolResult}/${rkey}r`, cid: `cid-${rkey}r`, rkey: `${rkey}r`, value: structuredClone(result) } as never)
+      store.messages.push({ uri: `at://x/${NSID.message}/${rkey}`, collection: NSID.message, cid: `cid-${rkey}`, rkey, value: structuredClone(msg) } as never)
+      store.calls.push({ uri: `at://x/${NSID.toolCall}/${rkey}c`, collection: NSID.toolCall, cid: `cid-${rkey}c`, rkey: `${rkey}c`, value: structuredClone(call) } as never)
+      store.results.push({ uri: `at://x/${NSID.toolResult}/${rkey}r`, collection: NSID.toolResult, cid: `cid-${rkey}r`, rkey: `${rkey}r`, value: structuredClone(result) } as never)
     }
   }
   return { store, reads }
@@ -230,4 +230,54 @@ test("when the history starts at a reply, the cut is the newest message that rep
   assert.deepEqual(store.stubbedThreads(), [])
   assert.deepEqual([...store.partlyStubbed()], [])
   assert.ok(store.messages.every((m) => m.value.parts.length === 1))
+})
+
+test('record listings read back only their page of archived threads, and at most a few threads at a time', async () => {
+  const perThread = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`t${String(i).padStart(2, '0')}`, 3]))
+  const { store } = fixture(perThread)
+  // Which thread each stored record belongs to, to count the threads being read back at once.
+  const threadOf = new Map([...store.messages, ...store.calls, ...store.results].map((r) => [r.rkey, (r.value as { thread: string }).thread]))
+  const inFlight = new Map<string, number>()
+  let most = 0
+  const get = store.repo.get.bind(store.repo)
+  store.repo.get = (async (collection: string, rkey: string) => {
+    const t = threadOf.get(rkey)!
+    inFlight.set(t, (inFlight.get(t) ?? 0) + 1)
+    most = Math.max(most, inFlight.size)
+    await new Promise((r) => setTimeout(r, 2))
+    try {
+      return await get(collection, rkey)
+    } finally {
+      if (inFlight.get(t) === 1) inFlight.delete(t)
+      else inFlight.set(t, inFlight.get(t)! - 1)
+    }
+  }) as never
+  store.stubIdle(HOUR, () => false, T0 + 2 * HOUR)
+  assert.equal(store.stubbedThreads().length, 20)
+  const { METHODS } = await import('../src/methods.ts')
+  const method = (nsid: string) => METHODS.find((m) => m.nsid === nsid)!
+  const ctx = { store, allowed: () => true } as never
+
+  // The newest 5 messages: t19's 3 and t18's last 2. Only those two threads are read back, and they come back whole.
+  const listed = (await method('com.atproto.repo.listRecords').run({ collection: NSID.message, limit: 5 }, ctx)) as { records: { value: { parts: unknown[]; thread: string } }[]; cursor?: string }
+  assert.equal(listed.records.length, 5)
+  assert.ok(listed.records.every((r) => r.value.parts.length === 1), 'whole records')
+  assert.deepEqual([...new Set(listed.records.map((r) => r.value.thread))], ['t19', 't18'])
+  assert.equal(store.stubbedThreads().length, 18, 'the other 18 stay stubs')
+  assert.ok(listed.cursor)
+
+  // A `where` on a field stubs keep is answered from stubs too: only the page's threads are read back.
+  const users = (await method('ai.languid.memory.searchRecords').run({ collection: NSID.message, where: { role: 'user' }, limit: 5 }, ctx)) as { records: { value: { parts: unknown[]; role: string } }[] }
+  // t19 and t18 have two user messages each, so the fifth is t17's newest.
+  assert.equal(users.records.length, 5)
+  assert.ok(users.records.every((r) => r.value.role === 'user' && r.value.parts.length === 1))
+  assert.equal(store.stubbedThreads().length, 17)
+
+  // Text is only in bodies: every archived thread is read back, but never more than HYDRATE_THREADS_AT_ONCE at once.
+  const { HYDRATE_THREADS_AT_ONCE } = await import('../src/store.ts')
+  most = 0
+  const found = (await method('ai.languid.memory.searchRecords').run({ text: 't03 says', collection: NSID.message }, ctx)) as { records: unknown[] }
+  assert.equal(found.records.length, 3)
+  assert.deepEqual(store.stubbedThreads(), [])
+  assert.ok(most > 1 && most <= HYDRATE_THREADS_AT_ONCE, `at most ${HYDRATE_THREADS_AT_ONCE} threads at once, saw ${most}`)
 })

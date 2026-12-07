@@ -323,6 +323,10 @@ export interface EvalHost {
 
 /** A thread with at most this many records to read back has them read one by one; a longer one is paged. */
 const HYDRATE_ONE_BY_ONE = 60
+/** How many threads hydrateAll reads back at once: dozens at a time blocked the event loop for seconds. */
+export const HYDRATE_THREADS_AT_ONCE = 4
+/** Collections whose records are stubbed when their thread goes idle (stubMessage, stubCall, stubResult). */
+const BODY_COLLECTIONS: ReadonlySet<string> = new Set([NSID.message, NSID.toolCall, NSID.toolResult])
 
 /**
  * A message without its body: what stubIdle keeps. `head` keeps the start of its text and its image
@@ -691,13 +695,13 @@ export class AgentStore {
   }
 
   /**
-   * Make whole what an agent's own record reads (getRecord, listRecords, searchRecords) are about to
-   * return: the record's thread for one rkey, every stubbed thread for a listing of messages, calls or results.
+   * Make whole what an agent's own record reads (getRecord, searchRecords with text) are about to
+   * return: the record's thread for one rkey, every stubbed thread for a search of messages, calls or
+   * results. A listing reads back only its page's threads (hydratePicked).
    */
   async hydrateRecords(collection: string | undefined, rkey?: string): Promise<void> {
     if (!this.stubbed.size && !this.cutAt.size) return
-    const bodies = [NSID.message, NSID.toolCall, NSID.toolResult] as string[]
-    if (collection !== undefined && !bodies.includes(collection)) return
+    if (collection !== undefined && !BODY_COLLECTIONS.has(collection)) return
     if (collection !== undefined && rkey !== undefined) {
       const list: Rec<{ thread: string }>[] = collection === NSID.message ? this.messages : collection === NSID.toolCall ? this.calls : this.results
       const r = list.find((x) => x.rkey === rkey)
@@ -705,6 +709,32 @@ export class AgentStore {
       return
     }
     await this.hydrateAll([...this.stubbed, ...this.cutAt.keys()])
+  }
+
+  /** Whether a record of `collection` is a stub right now: its body is on the PDS, not in memory. */
+  isStubRecord(collection: string, rec: Rec<unknown>): boolean {
+    if (!BODY_COLLECTIONS.has(collection)) return false
+    const v = rec.value as { thread?: unknown; call?: string }
+    if (typeof v?.thread !== 'string') return false
+    if (this.stubbed.has(v.thread)) return true
+    const cut = this.cutAt.get(v.thread)
+    return cut !== undefined && this.beforeCut(collection, rec as Rec<{ thread: string; call?: string }>, cut)
+  }
+
+  /**
+   * Make whole only the records a read returns: `pick` chooses them (a page of a listing, from stubs
+   * where need be), their threads are read back, and `pick` runs again on whole records. A listing of
+   * every message no longer reads back every archived thread at once (the 3-hourly 5 s stalls, 2026-12).
+   */
+  async hydratePicked<T extends Rec<unknown>>(pick: () => T[], collectionOf: (r: T) => string = (r) => r.collection): Promise<T[]> {
+    for (let round = 0; round < 4; round++) {
+      const items = pick()
+      const threads = new Set<string>()
+      for (const r of items) if (this.isStubRecord(collectionOf(r), r)) threads.add((r.value as { thread: string }).thread)
+      if (!threads.size) return items
+      await this.hydrateAll(threads)
+    }
+    return pick()
   }
 
   /** An image part in a stubbed thread's messages, by id, read from the PDS page by page and not kept. */
@@ -722,9 +752,14 @@ export class AgentStore {
     return undefined
   }
 
-  /** hydrate() for several threads. */
+  /** hydrate() for several threads, at most HYDRATE_THREADS_AT_ONCE reading from the PDS at a time. */
   async hydrateAll(threads: Iterable<string>): Promise<void> {
-    await Promise.all([...new Set(threads)].map((t) => this.hydrate(t)))
+    const list = [...new Set(threads)]
+    let next = 0
+    const worker = async () => {
+      while (next < list.length) await this.hydrate(list[next++])
+    }
+    await Promise.all(Array.from({ length: Math.min(HYDRATE_THREADS_AT_ONCE, list.length) }, worker))
   }
 
   /**

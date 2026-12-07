@@ -204,8 +204,10 @@ const listRecords: Method = {
   async run(args, ctx) {
     const collection = need(args, 'collection')
     if (isSelf(args?.repo)) {
-      await ctx.store.hydrateRecords(collection)
-      const p = page(ctx.store.spaceRecords().get(collection) ?? [], (r) => r.rkey, args)
+      // Only this page's archived threads are read back from the PDS, not every one.
+      const pick = () => page(ctx.store.spaceRecords().get(collection) ?? [], (r) => r.rkey, args)
+      let p = pick()
+      await ctx.store.hydratePicked(() => (p = pick()).items, () => collection)
       return { records: p.items.map((r) => asRecord(r, false)), ...(p.cursor ? { cursor: p.cursor } : {}) }
     }
     const { data } = await network(ctx, listRecords.nsid, need(args, 'repo'), {
@@ -248,6 +250,9 @@ function strings(value: unknown, out: string[] = []): string[] {
   return out
 }
 
+/** Top-level fields an archived thread's stubs drop or empty (stubMessage, stubCall, stubResult in store.ts): a `where` on one needs whole records. */
+const STUB_BODY_FIELDS: ReadonlySet<string> = new Set(['parts', 'blocks', 'argumentsJson', 'output', 'content'])
+
 const searchRecords: Method = {
   nsid: 'ai.languid.memory.searchRecords',
   kind: 'query',
@@ -269,22 +274,29 @@ const searchRecords: Method = {
     const where = args?.where
     if (where !== undefined && (typeof where !== 'object' || where === null || Array.isArray(where))) throw new Error('where must be an object')
     const text = typeof args?.text === 'string' && args.text ? args.text.toLowerCase() : undefined
-    await ctx.store.hydrateRecords(typeof args?.collection === 'string' ? args.collection : undefined)
-    const all = ctx.store.spaceRecords()
-    const collections = typeof args?.collection === 'string' ? [args.collection] : [...all.keys()]
-    const hits: SpaceRecord[] = []
-    for (const c of collections) {
-      if (!ctx.allowed({ method: searchRecords.nsid, repo: 'self', collection: c, write: false })) continue
-      for (const r of all.get(c) ?? []) {
-        if (ctx.turn?.has(`${r.collection}/${r.rkey}`)) continue
-        const v = r.value as Record<string, unknown>
-        if (where && !Object.entries(where).every(([k, want]) => JSON.stringify(v?.[k]) === JSON.stringify(want))) continue
-        if (text && !strings(v).some((s) => s.toLowerCase().includes(text))) continue
-        hits.push(r)
+    // Text, or a field a stub empties, is only found in whole records: every archived thread in scope is
+    // read back (hydrateAll, a few at a time). Otherwise stubs answer, and only the page's threads are read back.
+    const bodies = text !== undefined || (where !== undefined && Object.keys(where).some((k) => STUB_BODY_FIELDS.has(k)))
+    if (bodies) await ctx.store.hydrateRecords(typeof args?.collection === 'string' ? args.collection : undefined)
+    const pick = () => {
+      const all = ctx.store.spaceRecords()
+      const collections = typeof args?.collection === 'string' ? [args.collection] : [...all.keys()]
+      const hits: SpaceRecord[] = []
+      for (const c of collections) {
+        if (!ctx.allowed({ method: searchRecords.nsid, repo: 'self', collection: c, write: false })) continue
+        for (const r of all.get(c) ?? []) {
+          if (ctx.turn?.has(`${r.collection}/${r.rkey}`)) continue
+          const v = r.value as Record<string, unknown>
+          if (where && !Object.entries(where).every(([k, want]) => JSON.stringify(v?.[k]) === JSON.stringify(want))) continue
+          if (text && !strings(v).some((s) => s.toLowerCase().includes(text))) continue
+          hits.push(r)
+        }
       }
+      // Record keys are TIDs for most collections, so they sort by time; the collection breaks ties.
+      return page(hits, (r) => `${r.rkey}|${r.collection}`, args)
     }
-    // Record keys are TIDs for most collections, so they sort by time; the collection breaks ties.
-    const p = page(hits, (r) => `${r.rkey}|${r.collection}`, args)
+    let p = pick()
+    await ctx.store.hydratePicked(() => (p = pick()).items)
     return { records: p.items.map((r) => ({ collection: r.collection, rkey: r.rkey, ...asRecord(r, false) })), ...(p.cursor ? { cursor: p.cursor } : {}) }
   },
 }
