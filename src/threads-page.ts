@@ -3,7 +3,7 @@
 // form, so it works without script), Active or Archived, and one row per thread that opens it.
 
 import { KIT_CSS } from './ui-kit.ts'
-import { agentBase, ago, esc, page, type Page } from './web.ts'
+import { agentBase, ago, esc, ICON_ARCHIVE, page, type Page } from './web.ts'
 
 export interface ThreadsView {
   agent: string
@@ -55,7 +55,10 @@ export function threadsPage(v: ThreadsView): Page {
   const row = (t: ThreadsView['threads'][number]) =>
     `<li><a class="k-row" href="${base}?thread=${encodeURIComponent(t.rkey)}"><span class="k-main"><span class="k-title">${marked(t.name, v.q)}</span>` +
     (t.excerpt ? `<span class="k-sub">${marked(t.excerpt, v.q)}</span>` : '') +
-    `</span>${t.archived && !v.archived ? '<span class="k-tag">Archived</span>' : ''}<time class="k-meta" datetime="${esc(t.updatedAt)}">${ago(t.updatedAt, now)}</time></a></li>`
+    `</span>${t.archived && !v.archived ? '<span class="k-tag">Archived</span>' : ''}<time class="k-meta" datetime="${esc(t.updatedAt)}">${ago(t.updatedAt, now)}</time></a>` +
+    // Archive, with Undo in its place after (nav.js); not on a thread that's archived already.
+    (t.archived ? '' : `<button type="button" class="th-archive" data-thread="${esc(t.rkey)}" data-name="${esc(t.name)}" aria-label="Archive thread: ${esc(t.name)}" title="Archive">${ICON_ARCHIVE}</button>`) +
+    `</li>`
   const none = v.q ? 'No threads match.' : v.archived ? 'No archived threads.' : 'No threads yet.'
   return page(
     200,

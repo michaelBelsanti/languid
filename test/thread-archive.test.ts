@@ -53,7 +53,7 @@ test('search matches every word in a name or the messages, with an excerpt, and 
 })
 
 // Run with CHROME=/path/to/chromium node --test test/thread-archive.test.ts.
-test('the chat page\'s ⌘K palette finds a thread and opens it', { skip: !process.env.CHROME }, async (t) => {
+test('the chat page\'s ⌘K palette finds a thread and opens it, and archives one with Undo', { skip: !process.env.CHROME }, async (t) => {
   const browser = await chromium.launch({ executablePath: process.env.CHROME })
   t.after(() => browser.close())
   const now = new Date().toISOString()
@@ -64,12 +64,17 @@ test('the chat page\'s ⌘K palette finds a thread and opens it', { skip: !proce
       .replace(APP_RAIL, () => appRail({ handle: 'me.test', agents, path: '/agents/scout', agent: 'scout' }))
   const body = render('a')
   const fresh = render(undefined)
+  const posts: { thread: string; archived: boolean }[] = []
   const page = await browser.newPage({ viewport: { width: 1200, height: 800 } })
   await page.route('http://chat.test/**', async (route) => {
     const u = new URL(route.request().url())
     if (u.pathname === '/agents/scout') return route.fulfill({ contentType: 'text/html', body: u.searchParams.has('new') ? fresh : body })
     if (u.pathname.startsWith('/nav.js')) return route.fulfill({ contentType: 'text/javascript', body: NAV_JS })
     if (u.pathname.startsWith('/chat.js')) return route.fulfill({ contentType: 'text/javascript', body: CHAT_JS })
+    if (u.pathname === '/agents/scout/threads/archive') {
+      posts.push(JSON.parse(route.request().postData() ?? '{}'))
+      return route.fulfill({ contentType: 'application/json', body: '{}' })
+    }
     if (u.pathname === '/agents/scout/threads/search') {
       const q = u.searchParams.get('q') ?? ''
       const found = q ? [{ thread: 'b', name: 'Berlin trip', updatedAt: now, archived: false, excerpt: 'a hotel near the river' }] : threads.map((x) => ({ thread: x.rkey, name: x.name, updatedAt: now, archived: false, excerpt: '' }))
@@ -86,7 +91,24 @@ test('the chat page\'s ⌘K palette finds a thread and opens it', { skip: !proce
   assert.deepEqual(await page.locator('.find-list .find-group').allTextContents(), ['Threads', 'Go to'])
   assert.deepEqual(await page.locator('.find-list [role=option] .t').allTextContents(), ['Deploy lock', 'Berlin trip', 'New thread', 'Inbox', 'Switch agent'])
   assert.deepEqual(await page.locator('.find-list kbd.m').allTextContents(), ['⌘N', '⌘I', '⌘J'])
-  assert.deepEqual(await page.locator('.find-foot span').allTextContents(), ['↑↓ Move', '↵ Open', 'esc Close'])
+  assert.deepEqual(await page.locator('.find-foot span').allTextContents(), ['↑↓ Move', '↵ Open', '⌘⌫ Archive', 'esc Close'])
+  // ⌘⌫ archives the picked thread: its row says so and offers Undo, which stays (no timer) and puts it back.
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Control+Backspace')
+  await page.waitForSelector('.find-list .undo-line')
+  assert.equal(await page.textContent('.find-list .undo-line span'), 'Archived “Berlin trip”')
+  assert.equal(await page.locator('.find-list [role=option]').count(), 4)
+  await page.waitForTimeout(1500)
+  await page.click('.find-list .undo-line button')
+  await page.waitForFunction(() => !document.querySelector('.find-list .undo-line'))
+  assert.equal(await page.locator('.find-list [role=option]').count(), 5)
+  // The row's archive button does the same.
+  await page.hover('.find-list li[data-thread=a]')
+  await page.click('.find-list li[data-thread=a] .find-archive')
+  await page.waitForSelector('.find-list .undo-line')
+  await page.click('.find-list .undo-line button')
+  await page.waitForFunction(() => !document.querySelector('.find-list .undo-line'))
+  assert.deepEqual(posts, [{ thread: 'b', archived: true }, { thread: 'b', archived: false }, { thread: 'a', archived: true }, { thread: 'a', archived: false }])
   await page.keyboard.type('hotel')
   await page.waitForFunction(() => document.querySelectorAll('.find-list [role=option]').length === 1)
   assert.equal(await page.locator('.find-list b').count(), 0)

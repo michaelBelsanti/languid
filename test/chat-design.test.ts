@@ -315,6 +315,20 @@ test('Settings has one sub-nav in groups, Finish setup while setup is not done, 
   assert.doesNotMatch(settingsNav('/usage'), /Finish setup/)
 })
 
+test('on a computer, a header with nothing to say is not drawn: the page starts at the top', () => {
+  const html = styled(appPage(200, 'Usage · Languid', '<h1>Usage</h1>', { app: true }).body)
+  assert.match(html, /<header class="app-top titled">/)
+  assert.match(html, /@media\(min-width:48rem\)\{body\.app \.app-top:is\(\.titled,:has\(\.app-crumb\.is-home\)\):not\(:has\(nav\)\)\{display:none\}\}/)
+})
+
+test('archive with Undo: the palette and the Threads page swap the row for a line with Undo, and nothing times it out', () => {
+  assert.match(NAV_JS, /const undoLine = \(text, onUndo\) =>/)
+  assert.match(NAV_JS, /'Archived “' \+ name \+ '”'/)
+  const undo = NAV_JS.slice(NAV_JS.indexOf('const undoLine'), NAV_JS.indexOf('// Go to:'))
+  assert.ok(undo.includes('const archiveRow'), 'the slice covers the Undo code')
+  assert.doesNotMatch(undo, /setTimeout/)
+})
+
 test('a Settings page keeps its sub-nav in a column at the left on a computer, and a row over it on a phone', () => {
   const html = styled(appPage(200, 'Usage · Languid', '<h1>Usage</h1>', { app: true, settings: true }).body)
   assert.match(html, new RegExp(`<div class="settings-shell">${SETTINGS_NAV}<div class="set-pane"><h1 class="dup">Usage</h1>`))
@@ -384,5 +398,8 @@ test('the Threads page lists every thread with search, Active or Archived', asyn
   assert.match(body, /<span class="k-title">Greeting the <b>void<\/b><\/span><span class="k-sub">say hello to the <b>void<\/b><\/span><\/span><span class="k-tag">Archived<\/span>/)
   assert.match(body, /<a href="\/agents\/scout\/threads\?q=void" aria-current="true">Active<\/a><a href="\/agents\/scout\/threads\?q=void&#38;show=archived">Archived<\/a>/)
   assert.doesNotMatch(body, /languid:nest/)
+  // Each active row archives (nav.js swaps it for Undo); an archived one has no button.
+  assert.match(body, /<\/time><\/a><button type="button" class="th-archive" data-thread="a" data-name="Backup spot-check" aria-label="Archive thread: Backup spot-check" title="Archive"><svg/)
+  assert.doesNotMatch(body, /class="th-archive" data-thread="b"/)
   assert.match(threadsPage({ agent: 'scout', threads: [], q: '', archived: true, now }).body, /<p class="k-empty th-list">No archived threads\.<\/p>/)
 })

@@ -628,6 +628,21 @@ const SYSTEM = [
   '.find-list .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
   `.find-list .m{flex:none;display:flex;align-items:baseline;gap:var(--s-2);margin-left:auto;font-size:12.5px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}.find-list kbd.m{padding:0;border:0;background:none;font-family:${MONO};font-size:11px}`,
   '.find-list .tag{color:var(--muted)}',
+  // Archive on a thread row: a line icon at the right, in its time's place, on the row hovered or picked.
+  '.find-list li{position:relative}',
+  '.find-list .find-archive,.th-list .th-archive{position:absolute;right:8px;top:50%;transform:translateY(-50%);display:none;place-items:center;width:28px;height:28px;margin:0;padding:0;border:0;border-radius:var(--r-pill);background:transparent;color:var(--muted);cursor:pointer}',
+  '.find-list .find-archive:hover,.th-list .th-archive:hover{background:var(--tint2);color:var(--fg)}',
+  ':is(.find-archive,.th-archive) svg{width:16px;height:16px}',
+  '.find-list li:is(:hover,[aria-selected=true]) .find-archive,.th-list li:is(:hover,:focus-within) .th-archive{display:grid}',
+  '.find-list li:is(:hover,[aria-selected=true]):has(.find-archive) .m,.th-list li:is(:hover,:focus-within):has(.th-archive) .k-meta{visibility:hidden}',
+  '@media(hover:none){.find-list .find-archive,.th-list .th-archive{display:grid}.find-list li:has(.find-archive) .m,.th-list li:has(.th-archive) .k-meta{visibility:hidden}}',
+  // What's left of an archived row: what happened, and Undo until it's used or the page changes.
+  '.undo-line{display:flex;align-items:center;gap:12px;min-height:40px;padding:0 12px;color:var(--muted);font-size:var(--t-sm)}',
+  '.undo-line span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+  '.undo-line .undo{flex:none;height:var(--control-sm);padding:0 var(--s-3);border:1px solid var(--line);border-radius:var(--r-pill);background:transparent;color:var(--fg);font-size:var(--t-xs)}',
+  '.undo-line .undo:hover{background:var(--tint2);border-color:var(--muted)}',
+  '.undo-err{display:block;padding:0 12px 6px;font-size:var(--t-xs);color:var(--fg)}',
+  '.th-list li{position:relative}',
   '.find-foot{display:flex;align-items:center;gap:20px;height:40px;margin:0;padding:0 20px;border-top:1px solid var(--hair);font-size:12px;color:var(--muted);box-sizing:border-box}',
   '@media(hover:none){.find-foot{display:none}.find-x .k{display:none}.find-x .c{display:inline}}',
   '@media(max-width:47.99rem){.find-dlg{width:100%;max-width:none;height:100%;max-height:none;margin:0;border:0;border-radius:0;padding-top:env(safe-area-inset-top,0px)}.find-dlg .find-x{font-size:var(--t-sm)}.find-list a{height:44px}.find-list kbd.m{display:none}}',
@@ -1326,7 +1341,10 @@ const STYLE = [
   'body.app{display:block;padding-left:64px}',
   'body.app .app-top{position:sticky;top:0;z-index:20;height:64px;padding:0 20px 0 24px;border:0;background:var(--bg)}',
   `body.app .app-top .app-crumb{font-family:${DISPLAY};font-size:15px;font-weight:var(--w-regular);color:var(--fg)}`,
-  'body.app .app-body>main{max-width:72rem;padding:var(--s-3) 2.5rem 4rem}',
+  'body.app .app-body>main{max-width:72rem;padding:var(--s-6) 2.5rem 4rem}',
+  // A header with nothing to say (its name is the page's own heading, or Home) and no actions isn't drawn on a computer, so
+  // the page starts under the top edge rather than under a blank band. On a phone it stays: it holds the menu.
+  '@media(min-width:48rem){body.app .app-top:is(.titled,:has(.app-crumb.is-home)):not(:has(nav)){display:none}}',
   // Narrow computers: the details panel goes over the chat rather than squeezing it.
   '@media(max-width:68rem){body.rt:has(#details:not([hidden])) #chat{margin-right:0}}',
   // Phone: no rail (the menu button opens it as a sheet, each button named), a header of menu, title over agent, and +;
@@ -1677,6 +1695,46 @@ export const NAV_JS = String.raw`(() => {
     plus: () => svgIcon(['M12 5v14M5 12h14']),
     inbox: () => svgIcon(['M4 13l2.5-7h11L20 13v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z', 'M4 13h5l1 2h4l1-2h5']),
     agent: () => svgIcon(['M5 20c1-3.5 3.8-5.5 7-5.5s6 2 7 5.5'], { cx: '12', cy: '9', r: '3.5' }),
+    archive: () => svgIcon(['M5 5h14a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z', 'M5.5 9v9a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V9M10 13h4']),
+  }
+  // Archive with Undo, wherever a thread is listed (the palette, the Threads page): the row gives way to a line with Undo,
+  // which stays until it's used or the page changes. No timer (Cameron: no time pressure).
+  const undoLine = (text, onUndo) => {
+    const el = node('div', 'undo-line')
+    el.setAttribute('role', 'status')
+    const msg = el.appendChild(node('span', '', text))
+    const b = el.appendChild(node('button', 'undo', 'Undo'))
+    b.type = 'button'
+    b.addEventListener('click', async (e) => {
+      e.preventDefault()
+      e.stopPropagation()
+      b.disabled = true
+      // In the palette, typing carries on in its search box.
+      const box = b.closest('dialog')
+      try { await onUndo(); box?.querySelector('input')?.focus() } catch (err) { msg.textContent = err.message; b.disabled = false }
+    })
+    return el
+  }
+  const archiveRow = async (li, thread, name) => {
+    const kept = [...li.childNodes]
+    const role = li.getAttribute('role')
+    try {
+      await call('/threads/archive', { thread, archived: true })
+    } catch (err) {
+      li.querySelector('.undo-err')?.remove()
+      li.append(node('span', 'undo-err', err.message))
+      return false
+    }
+    li.classList.add('archived')
+    if (role) li.setAttribute('role', 'none')
+    li.removeAttribute('aria-selected')
+    li.replaceChildren(undoLine('Archived “' + name + '”', async () => {
+      await call('/threads/archive', { thread, archived: false })
+      li.classList.remove('archived')
+      if (role) li.setAttribute('role', role)
+      li.replaceChildren(...kept)
+    }))
+    return true
   }
   // Go to: what the palette can do besides open a thread, each with its key (while the palette is open).
   const GOTO = [
@@ -1722,7 +1780,15 @@ export const NAV_JS = String.raw`(() => {
       if (t.archived) meta.append(node('span', 'tag', 'Archived'))
       const time = meta.appendChild(node('time', '', ago(t.updatedAt) || ''))
       time.dateTime = t.updatedAt
-      add(base + '?thread=' + encodeURIComponent(t.thread), 'thread', t.name, meta)
+      add(base + '?thread=' + encodeURIComponent(t.thread), 'thread', t.name, meta, { thread: t.thread, name: t.name })
+      if (!t.archived) {
+        const b = list.lastElementChild.appendChild(node('button', 'find-archive'))
+        b.type = 'button'
+        b.tabIndex = -1
+        b.title = 'Archive (⌘⌫)'
+        b.setAttribute('aria-label', 'Archive thread: ' + t.name)
+        b.append(ICONS.archive())
+      }
     }
     if (!threads.length && q.trim()) {
       label('Threads')
@@ -1781,7 +1847,7 @@ export const NAV_JS = String.raw`(() => {
     list.setAttribute('role', 'listbox')
     list.setAttribute('aria-label', 'Threads and places')
     const foot = d.appendChild(node('p', 'find-foot'))
-    foot.append(node('span', '', '↑↓ Move'), node('span', '', '↵ Open'), node('span', '', 'esc Close'))
+    foot.append(node('span', '', '↑↓ Move'), node('span', '', '↵ Open'), node('span', '', '⌘⌫ Archive'), node('span', '', 'esc Close'))
     document.body.appendChild(d)
     const input = d.querySelector('input')
     input.addEventListener('input', () => {
@@ -1792,6 +1858,13 @@ export const NAV_JS = String.raw`(() => {
       if (e.isComposing) return
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); pick(picked + (e.key === 'ArrowDown' ? 1 : -1)) }
       else if (e.key === 'Enter') { e.preventDefault(); go(e.metaKey || e.ctrlKey) }
+      else if (e.key === 'Backspace' && (e.metaKey || e.ctrlKey)) {
+        // ⌘⌫ archives the thread picked, if it is one that isn't archived.
+        const o = options()[picked]
+        if (!o?.querySelector('button.find-archive')) return
+        e.preventDefault()
+        archiveRow(o, o.dataset.thread, o.dataset.name).then((done) => { if (done) pick(picked) })
+      }
       else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey) {
         const g = GOTO.find((x) => x.k === e.key.toLowerCase())
         if (!g) return
@@ -1802,6 +1875,14 @@ export const NAV_JS = String.raw`(() => {
     })
     // A click on Switch agent opens the switcher in place of following the link.
     list.addEventListener('click', (e) => {
+      const ab = e.target.closest('button.find-archive')
+      if (ab) {
+        e.preventDefault()
+        const row = ab.closest('li')
+        archiveRow(row, row.dataset.thread, row.dataset.name).then((done) => { if (done) pick(Math.min(picked, options().length - 1)) })
+        d.querySelector('input').focus()
+        return
+      }
       const li = e.target.closest('li[role=option]')
       if (li && 'switch' in li.dataset) { e.preventDefault(); switchAgent() }
     })
@@ -1825,6 +1906,12 @@ export const NAV_JS = String.raw`(() => {
     search('')
     return true
   }
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest?.('.th-list button.th-archive')
+    if (!b) return
+    e.preventDefault()
+    void archiveRow(b.closest('li'), b.dataset.thread, b.dataset.name)
+  })
   document.addEventListener('click', (e) => {
     const a = e.target.closest?.('a[data-find]')
     if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return
@@ -4583,7 +4670,7 @@ const ICON_CHECK = icon('<path d="M5 12.5l4.5 4.5L19 7.5"/>')
 const ICON_RENAME = icon('<path d="M5 19h3.5L18 9.5a2.1 2.1 0 0 0-3-3L5.5 16z"/><path d="M13.5 8l2.5 2.5"/>')
 const ICON_PLUS = icon('<path d="M12 5.5v13M5.5 12h13"/>')
 /** Archive: a box with its lid. */
-const ICON_ARCHIVE = icon('<rect x="4" y="5" width="16" height="4" rx="1"/><path d="M5.5 9v9a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V9M10 13h4"/>')
+export const ICON_ARCHIVE = icon('<rect x="4" y="5" width="16" height="4" rx="1"/><path d="M5.5 9v9a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V9M10 13h4"/>')
 const ICON_IMAGE = icon('<rect x="4" y="5" width="16" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.5"/><path d="M19.5 15.5 15 11l-8 8"/>')
 const ICON_CHEVRON = icon('<path d="M10 7l5 5-5 5"/>')
 const ICON_UP = icon(`<path d="${THUMB_UP}"/>`)
@@ -7107,13 +7194,25 @@ export const CHAT_JS = String.raw`(() => {
     })
     field.addEventListener('blur', () => void finish(true))
   })
-  // Archive: the thread leaves the lists, and the page starts a new one.
+  // Archive: the thread leaves the lists; the page stays on it, with Undo in the status line.
   threadMenu?.querySelector('[data-archive]')?.addEventListener('click', async () => {
     const rkey = titleButton.dataset.thread
     if (!rkey) return
     try {
       await api('/threads/archive', { thread: rkey, archived: true })
-      location.href = base + '?new'
+      // Undo stays until it's used or the page changes: no timer.
+      const undo = el('button', '', 'Undo')
+      undo.type = 'button'
+      undo.addEventListener('click', async () => {
+        undo.disabled = true
+        try {
+          await api('/threads/archive', { thread: rkey, archived: false })
+          status.textContent = ''
+        } catch (err) {
+          status.textContent = upper(err.message)
+        }
+      })
+      status.replaceChildren('Archived. ', undo)
     } catch (err) {
       status.textContent = upper(err.message)
     }
