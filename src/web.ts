@@ -1349,7 +1349,7 @@ function headers(formAction = "'self'", script: boolean | 'only' | 'signin' = fa
   }
 }
 
-const DESCRIPTION = 'An AI agent for the Atmosphere: your agent, everywhere.'
+const DESCRIPTION = 'Your agent for the Atmosphere. Every conversation is yours.'
 
 /**
  * The stylesheet every page shares, served as its own file (/static/app.<hash>.css, src/server.ts) so a browser
@@ -2531,12 +2531,13 @@ export function landingPage(
     attempt.status ?? 200,
     'Languid',
     `<section class="hero" id="sign-in"><p class="lede">Your agent, everywhere.</p>` +
-      `<h1>An AI agent for the Atmosphere</h1>${form}` +
+      `<h1>Your agent for the Atmosphere</h1>${form}` +
       // Without open sign-in (a self-hosted install), a new person gets in with an invite link (src/server.ts signupRequest).
       (process.env.LANGUID_OPEN_SIGNIN !== '1' && 'origin' in signIn
         ? `<p class="invite">New here? This Languid is invite-only. ${INVITES_FROM ? `Ask ${bluesky(INVITES_FROM)} for an invite link.` : 'Ask whoever runs it for an invite link.'}</p>`
         : '') +
       `</section>` +
+      `<ul class="units" aria-label="What you get">${LANDING_UNITS.map((u) => `<li>${esc(u)}</li>`).join('')}</ul>` +
       `<figure class="scene" aria-hidden="true">${LANDING_SCENE}</figure>` +
       `<section class="points" aria-label="What Languid is">${LANDING_POINTS.map(
         ([icon, title, text]) => `<div class="point">${ICON_NAV(icon)}<h2>${esc(title)}</h2><p>${text}</p></div>`,
@@ -2552,6 +2553,9 @@ export function landingPage(
     { formAction, nav, path: '', footer: false, bodyClass: 'landing', style: LANDING_STYLE, script: 'signin' },
   )
 }
+
+/** Three short units under the hero (Cameron, 2026-12-07). */
+const LANDING_UNITS = ['Every conversation is yours.', 'Memory you can program.', 'At home in every app.']
 
 /** What Languid is, one line each, from Cameron's intro. Icons on the Foot and shell grid. */
 const LANDING_POINTS: [icon: string, title: string, text: string][] = [
@@ -2622,6 +2626,9 @@ const LANDING_STYLE = [
   '.hero form.create button{border-color:var(--line)}.hero form.create button:hover{background:var(--tint)}',
   '.hero .forgot{margin:calc(var(--s-3) - var(--s-5)) 0 0;font-size:var(--t-sm)}.hero .forgot a{color:var(--muted)}.hero .forgot a:hover{color:var(--fg)}',
   '.hero .notice{margin:var(--s-4) 0 0}',
+  '.units{list-style:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--s-6);margin:clamp(3rem,8vw,5rem) 0 0;padding:var(--s-6) 0 0;border-top:var(--hairline) solid var(--hair)}',
+  `.units li{margin:0;font-family:${DISPLAY};font-weight:var(--w-regular);font-size:var(--d-sm);line-height:1.2;color:var(--fg)}`,
+  '@media (max-width:47.99rem){.units{grid-template-columns:1fr;gap:var(--s-4)}}',
   '.scene{margin:clamp(2rem,6vw,4rem) 0 0;color:var(--fg)}',
   '.scene svg{display:block;width:100%;height:auto}',
   '.scene :is(path,circle){stroke-width:1.5px;vector-effect:non-scaling-stroke}',
