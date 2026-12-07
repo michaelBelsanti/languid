@@ -70,7 +70,7 @@ test('a handle comes from the name', () => {
   assert.equal(handleFromName('42'), 'a-42')
   assert.equal(handleFromName('!!!'), '')
   assert.equal(handleFromName('a'.repeat(40)).length, 31)
-  assert.ok(handleShapeOk('basil-bot') && !handleShapeOk('Basil') && !handleShapeOk('a--b') && !handleShapeOk('b-') && !handleShapeOk('1a') && !handleShapeOk(''))
+  assert.ok(handleShapeOk('basil-bot') && !handleShapeOk('Basil') && !handleShapeOk('a--b') && !handleShapeOk('b-') && !handleShapeOk('1a') && !handleShapeOk('') && !handleShapeOk('ab') && handleShapeOk('abc'))
 })
 
 test('a job becomes the first message', () => {

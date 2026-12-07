@@ -6820,7 +6820,7 @@ export function createService(opts: ServeOptions) {
     }
     if (reads.agentNamesOf(who.did).length || !prompt) return redirect('/')
     if (!display) return redirect(back('Give your agent a name.', 'form: no name'))
-    if (!handleShapeOk(name)) return redirect(back('A handle uses lowercase letters, numbers and single dashes, starting with a letter.', 'form: handle shape'))
+    if (!handleShapeOk(name)) return redirect(back('A handle uses at least 3 lowercase letters, numbers and single dashes, starting with a letter.', 'form: handle shape'))
     if (!handleFree(reads.view(), name)) {
       const near = freeHandleNear(reads.view(), name)
       return redirect(back(`The handle ${name} is taken.${near ? ` Try ${near}.` : ''}`, 'form: handle taken'))

@@ -475,7 +475,12 @@ export interface FetchedPage {
 export async function webFetch(url: string, maxChars = FETCH_MAX_CHARS, signal?: AbortSignal, get = guardedWebGet): Promise<FetchedPage> {
   const got = await get(url, signal)
   const type = got.contentType.split(';')[0].trim().toLowerCase()
-  const charset = /charset=([\w-]+)/i.exec(got.contentType)?.[1]?.toLowerCase()
+  // The header's charset, else (HTML only) a <meta charset> or http-equiv in the first 2 KB: older
+  // pages, such as Shift_JIS ones, often name their encoding only there.
+  const charset = (
+    /charset=["']?([\w-]+)/i.exec(got.contentType)?.[1] ??
+    (type === 'text/html' || type === 'application/xhtml+xml' || !type ? /<meta[^>]+charset=["']?([\w-]+)/i.exec(got.body.subarray(0, 2048).toString('latin1'))?.[1] : undefined)
+  )?.toLowerCase()
   let raw: string
   try {
     raw = new TextDecoder(charset && charset !== 'utf8' ? charset : 'utf-8').decode(got.body)

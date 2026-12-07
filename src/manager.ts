@@ -435,6 +435,8 @@ export async function createAgent(
   if (state.agents[name]) throw new Error(`Agent "${name}" already exists`)
   if (state.deletedAgents?.[name]) throw new Error(`Agent "${name}" was deleted and can be restored until ${state.deletedAgents[name].purgeAfter.slice(0, 10)}; choose another name`)
   checkAgentName(name)
+  // The name becomes the new account's handle, and the PDS refuses a label under 3 characters.
+  if (name.length < 3) throw new Error('Agent name: at least 3 characters')
   const local = !opts.owner || opts.owner.did === state.owner?.did
   const authority: Authority = local ? await installationAuthority(state) : { did: opts.owner!.did, call: opts.owner!.call }
   const owner = { did: authority.did, handle: local ? state.owner!.handle : opts.owner!.handle }

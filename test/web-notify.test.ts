@@ -74,6 +74,17 @@ test('webFetch turns a page into text and caps it', async () => {
   await assert.rejects(webFetch('https://example.org/x.png', 1000, undefined, async (url) => ({ status: 200, url, contentType: 'image/png', body: Buffer.alloc(4), truncated: false })), /can't be read as text/)
 })
 
+test('webFetch reads the charset from a <meta> tag when the header has none', async () => {
+  // 羅生門 in Shift_JIS, on a page that names its encoding only in http-equiv (like aozora.gr.jp).
+  const sjis = Buffer.from([0x97, 0x85, 0x90, 0xb6, 0x96, 0xe5])
+  const body = Buffer.concat([Buffer.from('<html><head><meta http-equiv="Content-Type" content="text/html;charset=Shift_JIS"><title>'), sjis, Buffer.from('</title></head><body><p>'), sjis, Buffer.from('</p></body></html>')])
+  const page = await webFetch('https://example.jp/', 1000, undefined, async (url) => ({ status: 200, url, contentType: 'text/html', body, truncated: false }))
+  assert.equal(page.title, '羅生門')
+  assert.match(page.text, /羅生門/)
+  const html5 = await webFetch('https://example.jp/', 1000, undefined, async (url) => ({ status: 200, url, contentType: 'text/html', body: Buffer.concat([Buffer.from('<meta charset="shift_jis"><title>'), sjis, Buffer.from('</title>')]), truncated: false }))
+  assert.equal(html5.title, '羅生門')
+})
+
 test('url helpers and untrusted wrapping', () => {
   assert.deepEqual(urlsIn('see https://a.org/x, and (https://b.org/y).'), ['https://a.org/x', 'https://b.org/y'])
   assert.equal(sameUrlKey('https://a.org/x/#frag'), 'https://a.org/x')

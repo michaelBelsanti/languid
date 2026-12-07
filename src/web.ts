@@ -2856,7 +2856,7 @@ export function handleFromName(name: string): string {
   return (/^[a-z]/.test(s) || !s ? s : `a-${s}`).slice(0, 31).replace(/-+$/, '')
 }
 /** Whether a handle label is one an agent can have here (the shape only; whether it's free is the server's call). */
-export const handleShapeOk = (h: string) => /^[a-z][a-z0-9-]{0,30}$/.test(h) && !h.endsWith('-') && !h.includes('--')
+export const handleShapeOk = (h: string) => /^[a-z][a-z0-9-]{2,30}$/.test(h) && !h.endsWith('-') && !h.includes('--')
 
 /**
  * The welcome page's script: a card picks its choice when tapped or typed in, Another name fills in the next free
@@ -2893,7 +2893,7 @@ export const WELCOME_JS = String.raw`(() => {
     const h = handle.value
     clearTimeout(timer)
     if (!h) return say('', '')
-    if (!/^[a-z][a-z0-9-]{0,30}$/.test(h) || h.endsWith('-') || h.includes('--')) return say('Use lowercase letters, numbers and single dashes, starting with a letter.', 'bad')
+    if (!/^[a-z][a-z0-9-]{2,30}$/.test(h) || h.endsWith('-') || h.includes('--')) return say('Use at least 3 lowercase letters, numbers and single dashes, starting with a letter.', 'bad')
     say('Checking…', 'wait')
     timer = setTimeout(async () => {
       asked = h

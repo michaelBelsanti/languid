@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 263, date: '2026-12-07', title: 'Web pages in older encodings', body: 'Agents now read pages that name their encoding only inside the page, such as Japanese pages in Shift_JIS, instead of getting garbled text. New agent handles need at least 3 characters, and the form says so before you submit.', href: '/docs/tools' },
   { n: 262, date: '2026-12-07', title: 'What Languid does, in eight lines', body: 'The home page’s eight points now cover permissions for every app, training on your own history, any model, your computers, routines, tasks, the open API and hosting Languid yourself.', href: '/docs' },
   { n: 261, date: '2026-12-07', title: 'New landing copy', body: 'The home page now leads with “Your agent for the Atmosphere”, with three lines under it: Every conversation is yours. Memory you can program. At home in every app.', href: '/docs' },
   { n: 260, date: '2026-12-05', title: 'Self-hosted installs keep to themselves', body: 'A self-hosted Languid now sends email and browser notifications from its own address, keeps Colibri off until you set LANGUID_COLIBRI=1, and a languid CLI installed from your service signs in there without --url.', href: '/docs/self-host#the-languid-cli-on-other-computers' },
