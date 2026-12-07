@@ -55,7 +55,7 @@ import { moveRules, savedRunApproval } from './approvals.ts'
 import { bashCommand, parseCommands, RULE_TOOLS, suggestCommand, toolMode, type ComputerRules } from './permissions.ts'
 import { ABILITIES, abilityChoice, COMPUTER_ROWS, ruleOf, setAbility, type Choice } from './abilities.ts'
 import { hashToken, RunnerHub } from './hub.ts'
-import { ACCOUNTS_COOKIE, atprotoProtocol, CLIENT_SCOPE, cookie, EXTRA_SCOPES, extraScope, grantedExtras, SELF_AGENT_SCOPE, grantsSelfAgent, grantsTelemetry, LoginError, Logins, oauthKeysFromEnv, oauthOrigin, SESSION_COOKIE, type AgentSetup, type OAuthProtocol, type Page, type SpaceGrant } from './oauth.ts'
+import { ACCOUNTS_COOKIE, atprotoProtocol, CLIENT_SCOPE, cookie, EXTRA_SCOPES, extraScope, grantedExtras, SELF_AGENT_SCOPE, grantsSelfAgent, grantsTelemetry, LoginError, Logins, oauthKeysFromEnv, oauthOrigin, returnPath, SESSION_COOKIE, type AgentSetup, type OAuthProtocol, type Page, type SpaceGrant } from './oauth.ts'
 import { computerPage, computersPage, type ComputerRow, type Invite } from './computers.ts'
 import { freeName, inviteId, inviteOpen, MAX_TTL_MINUTES, newJoinCode, parseLabels, parseTtl, parseUses, spendInvite, type InviteEntry, type JoinToken, type Labels } from './enroll.ts'
 import { agentSettingsPage, SETTINGS_LIMITS, tabOf } from './agent-settings.ts'
@@ -215,6 +215,8 @@ const REASONING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'm
 
 /** Where OpenRouter's sign-in sends the owner back, with a code. */
 const OPENROUTER_CALLBACK = '/settings/models/openrouter'
+/** Where the welcome page's Credit step goes back to once credit or a model is in place (creditReturn). */
+const CREDIT_RETURN_COOKIE = 'languid_return'
 const OPENROUTER_STATE_COOKIE = 'languid_openrouter_state'
 
 /** One suggestion for the sign-in field. */
@@ -6072,6 +6074,36 @@ export function createService(opts: ServeOptions) {
   const signIn: { origin: string } | { reason: string } = logins && 'origin' in where ? { origin: where.origin } : { reason: 'reason' in where ? where.reason : 'it is off' }
 
   const isHttps = ('origin' in signIn ? signIn.origin : opts.url ?? '').startsWith('https:')
+  /**
+   * The welcome page's Credit step sends the owner to /billing or /settings/models with next=/ (Cameron, 2026-12-07):
+   * kept in a cookie for an hour, so it survives Stripe Checkout, the ChatGPT sign-in and OpenRouter's round trip. Once
+   * those pages see the owner no longer needs credit or a model, they send them on to it. Only a path on this site
+   * (returnPath), never another host. Without next or the cookie, the pages behave as before.
+   */
+  const creditReturn = async (req: http.IncomingMessage, url: URL, did: string): Promise<{ location?: string; cookie?: string; waiting?: boolean }> => {
+    const asked = returnPath(url.searchParams.get('next'))
+    let held: string | undefined
+    try {
+      held = returnPath(decodeURIComponent(cookie(req.headers.cookie, CREDIT_RETURN_COOKIE) ?? ''))
+    } catch {
+      held = undefined
+    }
+    const next = asked ?? held
+    if (!next) return {}
+    const attrs = `Path=/; HttpOnly; SameSite=Lax${isHttps ? '; Secure' : ''}`
+    if (!(await needsCreditOrModel(did))) return { location: next, cookie: `${CREDIT_RETURN_COOKIE}=; Max-Age=0; ${attrs}` }
+    return { waiting: true, ...(asked && asked !== held ? { cookie: `${CREDIT_RETURN_COOKIE}=${encodeURIComponent(asked)}; Max-Age=3600; ${attrs}` } : {}) }
+  }
+  /** Sends the owner on (303) when creditReturn says to; true if it did. Otherwise adds its cookie, if any, to the page. */
+  const followCreditReturn = (res: http.ServerResponse, r: { location?: string; cookie?: string }, p?: Page): boolean => {
+    if (r.location) {
+      res.writeHead(303, { location: r.location, ...(r.cookie ? { 'set-cookie': r.cookie } : {}), 'cache-control': 'no-store' })
+      res.end()
+      return true
+    }
+    if (r.cookie && p) p.headers = { ...p.headers, 'set-cookie': [...[p.headers['set-cookie'] ?? []].flat(), r.cookie] }
+    return false
+  }
   type SandboxBilling = NonNullable<BillingEntry['sandbox']> & { startedAt?: string }
   // Cloud sandboxes (sandboxes.ts): offered when Modal is configured and the service has a public URL.
   // The computer is registered when its owner subscribes, and woken by the hub when a call is sent to it.
@@ -10588,7 +10620,7 @@ export function createService(opts: ServeOptions) {
   async function modelConnectionsRequest(req: http.IncomingMessage, res: http.ServerResponse, ip: string, url: URL) {
     const who = signedInPage(req, res, ip)
     if (!who) return
-    const view = async (status = 200, claudeError?: string, openrouterError?: string, pasted = false, own?: { error: string; input: URLSearchParams }) => {
+    const view = async (status = 200, claudeError?: string, openrouterError?: string, pasted = false, own?: { error: string; input: URLSearchParams }, returnCookie?: string) => {
       const connection = await chatgpt.status(who.did)
       const grokConnection = await chatgpt.status(who.did, XAI)
       const consume = req.method === 'GET'
@@ -10626,7 +10658,9 @@ export function createService(opts: ServeOptions) {
           ...(searchProviderFor(state, who.did) ? { search: searchProviderFor(state, who.did)!.id === 'languid' ? 'Languid, on your credit' : `${searchProviderFor(state, who.did)!.name}, with your key` } : {}),
         },
       })
-      return writePage(req, res, page(status, 'Model connections · Languid', main, { app: true, settings: true, headers: connection.status === 'pending' || grokConnection.status === 'pending' ? { refresh: '3; url=/settings/models' } : {} }))
+      const shown = page(status, 'Model connections · Languid', main, { app: true, settings: true, headers: connection.status === 'pending' || grokConnection.status === 'pending' ? { refresh: '3; url=/settings/models' } : {} })
+      if (returnCookie) followCreditReturn(res, { cookie: returnCookie }, shown)
+      return writePage(req, res, shown)
     }
     /** The Web search section's forms. Each answers with a notice above the section. */
     const searchSettings = async (action: string, form: URLSearchParams) => {
@@ -10775,7 +10809,9 @@ export function createService(opts: ServeOptions) {
         res.writeHead(303, { location: '/settings/models', 'set-cookie': clearState, 'cache-control': 'no-store' })
         return res.end()
       }
-      return await view()
+      const back = await creditReturn(req, url, who.did)
+      if (followCreditReturn(res, back)) return
+      return await view(200, undefined, undefined, false, undefined, back.cookie)
     } catch (e: any) {
       // Deliberately do not expose OAuth provider responses or credentials.
       return writePage(req, res, simplePage(e instanceof XrpcHttpError ? e.status : 500, 'Connection unavailable', '<p>Could not update your model connection. Please try again.</p><p><a href="/settings/models">Back</a></p>'))
@@ -12431,7 +12467,7 @@ export function createService(opts: ServeOptions) {
   }
   /** Pages served by modules in src/routes/, tried in order before the if-chain in dispatch. */
   const routes: Route[] = [
-    ...billingRoutes(pageCtx, { sandboxes, sandboxStarting, sandboxHours, runnerKey, hub }),
+    ...billingRoutes(pageCtx, { sandboxes, sandboxStarting, sandboxHours, runnerKey, hub, creditReturn, followCreditReturn }),
     ...discordRoutes(pageCtx, { discord, agentComputers, attachComputer, detachComputer, currentAgent }),
     ...telegramRoutes(pageCtx, telegram),
     ...notifyRoutes(pageCtx, { pendingNotices, discord, telegram, channelDeps, serviceOrigin, agentsOf, accountMail: accountMailDeps }),

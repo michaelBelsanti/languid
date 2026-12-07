@@ -186,7 +186,7 @@ test('owner invites, sign-up, and budgets', async (t) => {
 
   // Open sign-in: Create an account needs no invite. The stepped card, then the same way in; no credit to start.
   // Nothing would pay for their agent's runs, so the welcome page asks for credit or a model before the agent.
-  const creditStep = '<h1>Add credit or connect a model.</h1></div><div class="wl-foot"><a class="wl-btn" href="/settings/models">Connect a model</a><a class="wl-btn go" href="/billing">Buy credit</a></div>'
+  const creditStep = '<h1>Add credit or connect a model.</h1></div><div class="wl-foot"><a class="wl-btn" href="/settings/models?next=/">Connect a model</a><a class="wl-btn go" href="/billing?next=/">Buy credit</a></div>'
   process.env.LANGUID_OPEN_SIGNIN = '1'
   try {
     const openForm = await (await fetch(`${url}/signup`, { headers: html })).text()
@@ -218,12 +218,48 @@ test('owner invites, sign-up, and budgets', async (t) => {
       st.owners![wren.did] = { ...st.owners![wren.did], budgetUsd: usd }
       saveState(st)
     }
+    // Buy credit keeps next=/ in a cookie through Stripe Checkout; only a path on this site, never another host.
+    const get = (path: string, cookie = '') => fetch(`${url}${path}`, { redirect: 'manual', headers: { ...html, cookie: `languid_session=${wrenWeb}${cookie}` } })
+    const toBilling = await get('/billing?next=/')
+    assert.equal(toBilling.status, 200)
+    assert.match(toBilling.headers.get('set-cookie') ?? '', /languid_return=%2F; Max-Age=3600; Path=\/; HttpOnly; SameSite=Lax/)
+    const held = '; languid_return=%2F'
+    for (const evil of ['https://evil.example/', '//evil.example/', '/\\evil.example', 'javascript:alert(1)']) {
+      for (const page of ['/billing', '/settings/models']) {
+        const r = await get(`${page}?next=${encodeURIComponent(evil)}`)
+        assert.equal(r.status, 200, `${page} ${evil}`)
+        assert.doesNotMatch(r.headers.get('set-cookie') ?? '', /languid_return/, `${page} ${evil}`)
+      }
+    }
+    // Back from Stripe before its webhook: the Paid notice, looked at again every 3 seconds.
+    const paying = await get('/billing?paid=1', held)
+    assert.equal(paying.status, 200)
+    assert.equal(paying.headers.get('refresh'), '3')
+    assert.equal((await get('/billing?paid=1')).headers.get('refresh'), null, 'no refresh without the Credit step')
     credit(10)
+    const paid = await get('/billing?paid=1', held)
+    assert.equal(paid.status, 303)
+    assert.equal(paid.headers.get('location'), '/')
+    assert.match(paid.headers.get('set-cookie') ?? '', /languid_return=; Max-Age=0/)
+    // Owners who come to Billing on their own stay there.
+    assert.equal((await get('/billing?paid=1')).status, 200)
+    assert.equal((await get('/billing')).status, 200)
     assert.match(await (await fetch(`${url}/`, { headers: wrenCookie })).text(), /action="\/agents\/new"/)
     // Spent again, then a model connected (their own OpenRouter key): the agent step too.
     credit(0)
     assert.ok((await (await fetch(`${url}/`, { headers: wrenCookie })).text()).includes(creditStep))
+    const toModels = await get('/settings/models?next=/')
+    assert.equal(toModels.status, 200)
+    assert.match(toModels.headers.get('set-cookie') ?? '', /languid_return=%2F/)
+    assert.equal((await get('/settings/models', held)).status, 200, 'still nothing connected')
     await openrouter.save(wren.did, 'sk-or-v1-' + 'ab12'.repeat(16), { setRuntimeApiKey: async () => undefined } as unknown as Parameters<typeof openrouter.save>[2])
+    // Connected: Model connections sends them back to the welcome page, once; later visits stay.
+    const connectedBack = await get('/settings/models', held)
+    assert.equal(connectedBack.status, 303)
+    assert.equal(connectedBack.headers.get('location'), '/')
+    assert.match(connectedBack.headers.get('set-cookie') ?? '', /languid_return=; Max-Age=0/)
+    assert.equal((await get('/settings/models')).status, 200)
+    assert.equal((await get('/settings/models?next=https%3A%2F%2Fevil.example%2F')).status, 200)
     const connected = await (await fetch(`${url}/`, { headers: wrenCookie })).text()
     assert.match(connected, /action="\/agents\/new"/)
     assert.doesNotMatch(connected, /Add credit or connect a model/)

@@ -7,7 +7,7 @@ import type { RunnerHub } from '../hub.ts'
 import { MANAGED_MARKUP } from '../owners.ts'
 import { INCLUDED_HOURS, SANDBOX_COMPUTER, type SandboxProvider } from '../sandboxes.ts'
 import { saveState, updateState } from '../state.ts'
-import { simplePage } from '../web.ts'
+import { simplePage, type Page } from '../web.ts'
 import type { StateView } from '../state-access.ts'
 import type { PageCtx, Route } from './ctx.ts'
 
@@ -21,12 +21,16 @@ export interface BillingDeps {
   /** The key of an owner's computer by name. */
   runnerKey: (state: StateView, owner: string, name: string) => string | undefined
   hub: RunnerHub
+  /** Where the welcome page's Credit step goes back to once the owner has credit (server.ts). */
+  creditReturn: (req: http.IncomingMessage, url: URL, did: string) => Promise<{ location?: string; cookie?: string; waiting?: boolean }>
+  /** Sends the owner on when creditReturn says to (true), else adds its cookie to the page. */
+  followCreditReturn: (res: http.ServerResponse, r: { location?: string; cookie?: string }, p?: Page) => boolean
 }
 
 export function billingRoutes(ctx: PageCtx, deps: BillingDeps): Route[] {
   const { opts, readState, reads, log, signIn, signedInPage, seeOther, seeOtherWithNotice, writePage, readText, takeNotice, zoneOf } = ctx
   const MAX_BODY = ctx.maxBody
-  const { sandboxes, sandboxStarting, sandboxHours, runnerKey, hub } = deps
+  const { sandboxes, sandboxStarting, sandboxHours, runnerKey, hub, creditReturn, followCreditReturn } = deps
 
   /**
    * `/billing`: model credit and the monthly plans (cloud sandbox, volume). Credit and subscriptions
@@ -105,6 +109,9 @@ export function billingRoutes(ctx: PageCtx, deps: BillingDeps): Route[] {
         return back(`Stripe didn't take that: ${e?.message ?? e}`, true)
       }
     } else if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the forms on the page.</p>'))
+    // From the welcome page's Credit step: back to it once the credit is in (Stripe's webhook may take a few seconds).
+    const onward = await creditReturn(req, url, who.did)
+    if (followCreditReturn(res, onward)) return
     const state = reads.view()
     const o = state.owners?.[who.did]
     const b = state.billing?.[who.did]
@@ -122,26 +129,25 @@ export function billingRoutes(ctx: PageCtx, deps: BillingDeps): Route[] {
           : isPlan(subscribed)
             ? { text: `Subscribed. It shows here once Stripe confirms it, usually within a few seconds.` }
             : undefined
-    return writePage(
-      req,
-      res,
-      billingPage({
-        notice,
-        stripe: !!stripe,
-        tax: !!stripe?.tax,
-        credit: o?.budgetUsd === undefined ? undefined : { left: Math.max(0, o.budgetUsd - (o.spentUsd ?? 0)), budget: o.budgetUsd, spent: o.spentUsd ?? 0 },
-        markupPct: Math.round(MANAGED_MARKUP * 100),
-        grants: grantsOf(state, who.did),
-        sandboxes: !!sandboxes,
-        sandbox: b?.sandbox
-          ? { ...b.sandbox, hoursUsed: sandboxHours(b), hoursIncluded: INCLUDED_HOURS, state: sandboxStarting.has(who.did) ? 'starting' : key && hub.online(key) ? 'running' : 'asleep' }
-          : undefined,
-        volume: b?.volume,
-        ...(stripe ? { familiars: { ...(b?.familiar ? { plan: b.familiar } : {}), used: hostedAgentsOf(state, who.did).length, free: o?.freeFamiliars ?? 0 } } : {}),
-        portal: !!customerOf(state, who.did),
-        zone: zoneOf(req),
-      }),
-    )
+    const shown = billingPage({
+      notice,
+      stripe: !!stripe,
+      tax: !!stripe?.tax,
+      credit: o?.budgetUsd === undefined ? undefined : { left: Math.max(0, o.budgetUsd - (o.spentUsd ?? 0)), budget: o.budgetUsd, spent: o.spentUsd ?? 0 },
+      markupPct: Math.round(MANAGED_MARKUP * 100),
+      grants: grantsOf(state, who.did),
+      sandboxes: !!sandboxes,
+      sandbox: b?.sandbox
+        ? { ...b.sandbox, hoursUsed: sandboxHours(b), hoursIncluded: INCLUDED_HOURS, state: sandboxStarting.has(who.did) ? 'starting' : key && hub.online(key) ? 'running' : 'asleep' }
+        : undefined,
+      volume: b?.volume,
+      ...(stripe ? { familiars: { ...(b?.familiar ? { plan: b.familiar } : {}), used: hostedAgentsOf(state, who.did).length, free: o?.freeFamiliars ?? 0 } } : {}),
+      portal: !!customerOf(state, who.did),
+      zone: zoneOf(req),
+    })
+    followCreditReturn(res, onward, shown)
+    if (onward.waiting && url.searchParams.get('paid')) shown.headers = { ...shown.headers, refresh: '3' }
+    return writePage(req, res, shown)
   }
 
 

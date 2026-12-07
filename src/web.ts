@@ -3448,6 +3448,7 @@ export function welcomePage(v: {
 /**
  * The welcome page's first step for an owner from open sign-in, who starts with no credit (Cameron, 2026-12-07): buy
  * credit or connect a model (a ChatGPT or Grok plan, an API key) before the first agent. Two buttons, no helper text.
+ * Both carry next=/, so the owner comes back here, to the Agent step, once either is done (creditReturn in server.ts).
  */
 function creditStepPage(error?: string): Page {
   const top =
@@ -3458,7 +3459,7 @@ function creditStepPage(error?: string): Page {
     `<li class="now" aria-current="step"><span class="dot"></span>Credit</li><li><span class="dot"></span>Agent</li></ol>`
   const body =
     `<div class="wl-body"><div class="wl-q"><h1>Add credit or connect a model.</h1>${error ? `<p class="error" role="alert">${esc(error)}</p>` : ''}</div>` +
-    `<div class="wl-foot"><a class="wl-btn" href="/settings/models">Connect a model</a><a class="wl-btn go" href="/billing">Buy credit</a></div></div>`
+    `<div class="wl-foot"><a class="wl-btn" href="/settings/models?next=/">Connect a model</a><a class="wl-btn go" href="/billing?next=/">Buy credit</a></div></div>`
   return { status: error ? 400 : 200, headers: headers(), body: welcomeHead() + top + `<main class="wl"><div class="wl-panel">${rail}${body}</div></main></html>` }
 }
 
