@@ -14,8 +14,8 @@ const SINCE = '2026-11-27T00:00:00Z'
 const FUNNEL_DAYS = 400
 const via = { type: 'enum' as const, values: ['web', 'cli'] }
 
-/** The sidebar's controls, by their data-nav name (src/web.ts appNav, agentNest, accountMenu). */
-export const NAV_ITEMS = ['agent', 'switch-agent', 'home', 'inbox', 'group', 'new-thread', 'threads', 'search', 'thread', 'notifications', 'account', 'settings', 'feedback', 'docs', 'source'] as const
+/** The rail's controls, by their data-nav name (src/web.ts appRail, accountMenu, the chat header). */
+export const NAV_ITEMS = ['agent', 'switch-agent', 'home', 'inbox', 'group', 'new-thread', 'threads', 'memory', 'routines', 'search', 'thread', 'notifications', 'account', 'settings', 'feedback', 'docs', 'source'] as const
 
 const essential = (name: string, description: string, extra: Partial<EventType> = {}): EventType => ({
   name, description, class: 'essential', subject: 'did', props: {}, retentionDays: FUNNEL_DAYS, since: SINCE, ...extra,

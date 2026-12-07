@@ -367,8 +367,8 @@ test('owner invites, sign-up, and budgets', async (t) => {
   // Usage: theirs, signed in only.
   assert.equal((await fetch(`${url}/usage`, { redirect: 'manual' })).status, 303)
   const usageHtml = await (await fetch(`${url}/usage?days=7`, { headers: { cookie: session } })).text()
-  assert.ok(usageHtml.includes('robin.languid.test'), 'the sidebar says who is signed in')
-  assert.match(usageHtml, /<span class="bal" title="Credit">\$10\.00<\/span>/, 'the sidebar shows credit left')
+  assert.ok(usageHtml.includes('robin.languid.test'), 'the rail says who is signed in')
+  assert.match(usageHtml, /<span>Credit<\/span><span class="bal">\$10\.00<\/span>/, 'the account menu shows credit left')
   assert.match(usageHtml, /<h1(?: class="dup")?>Usage<\/h1>/)
   assert.match(usageHtml, /Credit left<\/span><span class="num">\$10\.00/)
   assert.match(usageHtml, /Nothing used a model in the last 7 days/)

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { chromium } from 'playwright-core'
 import { AgentStore } from '../src/store.ts'
 import { NSID } from '../src/records.ts'
-import { APP_NAV, APP_RAIL, NAV_JS, agentNest, appNav, appRail, chatPage, CHAT_JS, page as renderPage, type ChatView } from '../src/web.ts'
+import { APP_RAIL, NAV_JS, appRail, chatPage, CHAT_JS, type ChatView } from '../src/web.ts'
 
 function fakeStore() {
   const store = Object.create(AgentStore.prototype) as AgentStore
@@ -53,33 +53,23 @@ test('search matches every word in a name or the messages, with an excerpt, and 
 })
 
 // Run with CHROME=/path/to/chromium node --test test/thread-archive.test.ts.
-test('the sidebar archives with undo, and the chat page\'s ⌘K palette finds a thread and opens it', { skip: !process.env.CHROME }, async (t) => {
+test('the chat page\'s ⌘K palette finds a thread and opens it', { skip: !process.env.CHROME }, async (t) => {
   const browser = await chromium.launch({ executablePath: process.env.CHROME })
   t.after(() => browser.close())
   const now = new Date().toISOString()
   const threads = [{ rkey: 'a', title: 'Deploy lock', name: 'Deploy lock', preview: '', updatedAt: now }, { rkey: 'b', title: 'Berlin trip', name: 'Berlin trip', preview: '', updatedAt: now }]
   const agents = [{ name: 'scout', handle: 'scout.test' }]
-  // The chat page has the rail; another app page (here /memory) keeps the sidebar, with the agent's threads in it.
   const render = (thread: string | undefined) =>
     String(chatPage({ agent: 'scout', handle: 'scout.test', model: 'test/model', models: [], computers: [], thread, threads, items: [], hidden: 0 } as ChatView).body)
       .replace(APP_RAIL, () => appRail({ handle: 'me.test', agents, path: '/agents/scout', agent: 'scout' }))
   const body = render('a')
   const fresh = render(undefined)
-  const nest = agentNest('scout', threads, null)
-  const side = String(renderPage(200, 'Memory · Languid', '<h1>Memory</h1>', { app: true }).body).replace(APP_NAV, () => appNav({ handle: 'me.test', agents, path: '/agents/scout/memory', agent: 'scout', nest }))
-  assert.ok(nest.includes('class="archive"') && nest.includes('data-find'))
-  const posts: { thread: string; archived: boolean }[] = []
   const page = await browser.newPage({ viewport: { width: 1200, height: 800 } })
   await page.route('http://chat.test/**', async (route) => {
     const u = new URL(route.request().url())
     if (u.pathname === '/agents/scout') return route.fulfill({ contentType: 'text/html', body: u.searchParams.has('new') ? fresh : body })
-    if (u.pathname === '/agents/scout/memory') return route.fulfill({ contentType: 'text/html', body: side })
     if (u.pathname.startsWith('/nav.js')) return route.fulfill({ contentType: 'text/javascript', body: NAV_JS })
     if (u.pathname.startsWith('/chat.js')) return route.fulfill({ contentType: 'text/javascript', body: CHAT_JS })
-    if (u.pathname === '/agents/scout/threads/archive') {
-      posts.push(JSON.parse(route.request().postData() ?? '{}'))
-      return route.fulfill({ contentType: 'application/json', body: '{}' })
-    }
     if (u.pathname === '/agents/scout/threads/search') {
       const q = u.searchParams.get('q') ?? ''
       const found = q ? [{ thread: 'b', name: 'Berlin trip', updatedAt: now, archived: false, excerpt: 'a hotel near the river' }] : threads.map((x) => ({ thread: x.rkey, name: x.name, updatedAt: now, archived: false, excerpt: '' }))
@@ -87,18 +77,6 @@ test('the sidebar archives with undo, and the chat page\'s ⌘K palette finds a 
     }
     return route.fulfill({ status: 404, body: '' })
   })
-  await page.goto('http://chat.test/agents/scout/memory')
-
-  // Archive: the row goes, Undo puts it back.
-  await page.hover('.app-nav .threads li:nth-child(2)')
-  await page.click('.app-nav .threads li:nth-child(2) button.archive')
-  await page.waitForSelector('.nav-undo')
-  assert.equal(await page.locator('.app-nav .threads li').count(), 1)
-  assert.match(await page.textContent('.nav-undo span') ?? '', /Archived “Berlin trip”/)
-  await page.click('.nav-undo button')
-  await page.waitForSelector('.nav-undo', { state: 'detached' })
-  assert.equal(await page.locator('.app-nav .threads li').count(), 2)
-  assert.deepEqual(posts, [{ thread: 'b', archived: true }, { thread: 'b', archived: false }])
 
   // On the chat page, ⌘K: recent threads under Threads, then Go to (New thread, Inbox, Switch agent); a search narrows both,
   // with nothing in bold, and Enter opens the thread.

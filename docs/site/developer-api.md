@@ -17,7 +17,7 @@ Four words come up on this page:
 
 | Word | What it is |
 | --- | --- |
-| Thread | One conversation with your agent, as in the chat sidebar. |
+| Thread | One conversation with your agent, as in the chat. |
 | Run | One stretch of work by your agent, from your message to the finished reply. A run can include commands, file edits and several messages. |
 | Approval | An action your agent wants to take that waits for your OK, such as a command on your computer. |
 | Message key | An ID you make up for each message (`clientMessageId`), so a message you send twice by mistake arrives once. |

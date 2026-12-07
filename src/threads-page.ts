@@ -3,14 +3,12 @@
 // form, so it works without script), Active or Archived, and one row per thread that opens it.
 
 import { KIT_CSS } from './ui-kit.ts'
-import { agentBase, agentNest, ago, esc, NAV_NEST, page, type Page } from './web.ts'
+import { agentBase, ago, esc, page, type Page } from './web.ts'
 
 export interface ThreadsView {
   agent: string
   /** The rows to show. */
   threads: { rkey: string; name: string; updatedAt: string; archived?: boolean; excerpt?: string }[]
-  /** The sidebar's list: the agent's latest unarchived threads. */
-  side: { rkey: string; name: string; updatedAt: string }[]
   q: string
   archived: boolean
   now?: number
@@ -64,7 +62,6 @@ export function threadsPage(v: ThreadsView): Page {
     'Threads · Languid',
     KIT_CSS +
       CSS +
-      NAV_NEST[0] + agentNest(v.agent, v.side, 'all', now) + NAV_NEST[1] +
       `<h1>Threads</h1>` +
       `<div class="th-bar"><form method="get" action="${at}" role="search">` +
       (v.archived ? '<input type="hidden" name="show" value="archived">' : '') +

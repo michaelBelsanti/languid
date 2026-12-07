@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import type { Message } from '../src/records.ts'
 import { awaitingOwner, validateTrigger } from '../src/machines.ts'
 import { HELPER_EXCLUDED, specByName } from '../src/tools.ts'
-import { type AgentState, agentNest, agentState, appNav } from '../src/web.ts'
+import { type AgentState, agentState, appRail } from '../src/web.ts'
 
 const OWNER = 'did:plc:owner'
 const msg = (thread: string, role: 'user' | 'assistant', createdAt: string, author = role === 'user' ? OWNER : 'did:plc:agent') => ({ value: { thread, role, author, parts: [], createdAt } as Message })
@@ -32,17 +32,10 @@ test('wait_for_owner is a harness tool that tasks do not get', () => {
   assert.ok(HELPER_EXCLUDED.has('wait_for_owner'))
 })
 
-test('a thread whose reply asks the owner something shows its time, not Needs you', () => {
-  // threadList still marks it awaiting (Machines skip it), but only an open approval says Needs you.
-  const waiting = { rkey: 'a', name: 'Personalized assistant introduction suggestions', updatedAt: '2026-11-26T10:00:00.000Z', awaiting: true }
-  const html = agentNest('blip', [waiting, { rkey: 'b', name: 'Other', updatedAt: '2026-11-26T09:00:00.000Z' }], null, Date.parse('2026-11-26T11:00:00.000Z'))
-  assert.doesNotMatch(html, /Needs you/)
-  for (const li of html.split('<li').slice(1, 3)) assert.match(li, /<time/)
-})
-
 test('an agent with an open approval says Needs you; one whose last reply ends in a question does not', () => {
   const now = Date.parse('2026-12-03T07:00:00.000Z')
-  const nav = (state: AgentState) => appNav({ handle: 'me.test', agents: [{ name: 'blip', handle: 'blip.test', state }], path: '/agents/blip' })
+  // The rail's agent switcher marks it.
+  const nav = (state: AgentState) => appRail({ handle: 'me.test', agents: [{ name: 'blip', handle: 'blip.test', state }], path: '/agents/blip' })
   // The welcome thread: the run finished with "…which one would you like to start with?" and nothing to approve.
   const asked = agentState([], { status: 'done', finishedAt: '2026-12-03T06:55:00.000Z' }, now)
   assert.deepEqual(asked, { state: 'done' })

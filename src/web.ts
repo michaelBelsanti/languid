@@ -159,19 +159,13 @@ const FOOT_AND_SHELL = [
   // The landing and sign-in boxes: a title over the form, no frame.
   '.box{border:0;padding:0;margin:2.5rem 0 1.5rem}.box-title{position:static;background:none;padding:0;margin:0 0 1rem;font-size:2.4rem;line-height:1.1}',
   // The sidebar.
-  '.app-nav{border-right:1px solid var(--hair)}.app-nav>.mark{border-bottom:0}',
-  '.app-nav h2{font-weight:500;letter-spacing:.08em;text-transform:uppercase;font-size:.66rem;color:var(--muted)}',
-  '.app-nav a.item{border-radius:999px}.app-nav a.item:hover{background:var(--tint)}.app-nav a.item[aria-current]{background:var(--tint2);font-weight:400}',
   `.app-nav a.agent .name{font-family:${DISPLAY};font-size:1rem;overflow:hidden;text-overflow:ellipsis}`,
-  '.app-nav a.agent .state{margin-left:auto;font-size:var(--t-xs);color:var(--muted)}.app-nav a.agent.waiting .state{color:var(--fg)}',
-  '.app-nav .row a.item.agent{padding-right:2.2rem}.app-nav .row:hover a.agent .state{visibility:hidden}',
   '.app-top{border-bottom:0;background:var(--bg)}',
   // The shell: idle, running, done, needs you, failed.
   '.shell{height:15px;width:auto;flex:none;overflow:visible;color:var(--fg)}.shell path{vector-effect:non-scaling-stroke;stroke-width:1.5px}',
   // Running turns the whole spiral about its centre, which is the centre of its square box, so nothing is cut short and it never rewinds.
   '.shell.running{animation:turn 2s linear infinite}@keyframes turn{to{transform:rotate(1turn)}}',
 
-  '.app-nav .shell{width:15px}.app-nav .shell.waiting{width:auto}',
   // A submitted form's button (forms.js): the running spiral and what it's doing, at the same size, until the next page.
   "button[aria-busy=true]{cursor:progress}button[aria-busy=true] .shell{height:1em}",
   // Idle is the same spiral as the rest, faint and still, so every agent wears one mark.
@@ -196,7 +190,6 @@ const FOOT_AND_SHELL = [
   '.app-body>main .field+p.muted,.app-body>main .field+.muted{margin:.1rem 0 1.4rem;font-size:.88rem;max-width:40rem}',
   // The settings, computers, Discord and admin pages: sections on space, not in frames.
   '.app-body>main .card{border:0;border-radius:0;padding:0;margin:2.75rem 0}.app-body>main .computer{border:0;border-radius:0;padding:0;margin:2.25rem 0}',
-  '.app-nav .row:has(.gear[aria-current]) .state{visibility:hidden}',
   // List rows on every page: no hanging dash indent (it leaks into inline badges), and controls centred on the row.
   '.app-body>main :is(.rows,.checks) li{text-indent:0;padding-left:0}.app-body>main .rows li{align-items:center}.app-body>main .tag{text-indent:0;margin-left:.5rem;border-radius:999px;border-color:var(--line)}',
   '.app-body>main .fail{color:var(--red)}',
@@ -248,8 +241,6 @@ const FOOT_AND_SHELL = [
   'details.term{margin:var(--s-6) 0 0}details.term>summary{cursor:pointer;width:fit-content;font-size:var(--t-sm);color:var(--muted)}details.term>summary:hover{color:var(--fg)}',
   // Chat.
   '.thread-bar h1{font-size:var(--t-md);letter-spacing:0}',
-  '.thread-panel .agent-card b{font-size:1.4rem;letter-spacing:0}',
-  '.thread-panel .new{border-radius:999px}.thread-panel .threads a{border-radius:999px}.thread-panel .threads li.on a{background:var(--tint2);font-weight:400}',
   '.threads a{border-radius:999px}',
   '.empty h2{letter-spacing:0;font-size:2.4rem}',
   '.msg.user{border-radius:18px;background:var(--box)}',
@@ -267,11 +258,7 @@ const FOOT_AND_SHELL = [
   // The question before a call: no card, the shell with its head up, small pill buttons, ⌘↵ and esc.
   '.approval{border:0;border-radius:0;padding:0;background:none;backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:none}',
   '.approval .need{display:flex;align-items:center;gap:.45rem;margin:0 0 .45rem;font-size:.85rem}.approval .need svg{width:22px;height:22px;flex:none;margin:-2px -2px -2px -4px}',
-  '.app-nav a.item .dot{margin-left:auto;width:7px;height:7px;border-radius:50%;background:var(--fg);flex:none}',
-  '.app-nav a.item .n{margin-left:auto;font-size:var(--t-xs);color:var(--muted);font-variant-numeric:tabular-nums}',
-  '.app-nav .state.count{margin-left:auto;display:inline-flex;align-items:center;gap:.2rem;font-size:var(--t-xs)}.app-nav .state.count svg{width:17px;height:17px;color:var(--fg)}',
   '.needs svg{width:24px;height:24px;flex:none;margin-left:-4px}',
-  '.app-nav a.item svg:not(.shell){width:17px;height:17px;color:var(--ink2)}',
   // The external-link glyph after Docs: small and quiet, at the icons' line weight for its size; at the row's end in the sidebar.
   'svg.ext{width:11px;height:11px;flex:none;margin-left:.3rem;stroke-width:2.3;opacity:.6;vertical-align:-1px}.app-nav a.item>svg.ext:not(.shell){display:block;width:12px;height:12px;margin-left:auto;color:inherit}',
   '.approval:has(.answer) .need{display:none}',
@@ -601,7 +588,6 @@ const SYSTEM = [
   'body :is(select,input:is([type=text],[type=number],[type=url],[type=password],[type=search],[type=email],[type=tel],[type=date],[type=time],[type=datetime-local],:not([type]))){height:var(--control);padding-top:0;padding-bottom:0;font-size:var(--t-sm)}',
   'body textarea{border-radius:var(--r-panel);font-size:var(--t-sm)}',
   'form.composer .pill{height:var(--control-sm);font-size:var(--t-xs);border-radius:var(--r-pill)}',
-  '.thread-panel .new{height:var(--control-sm);padding:0 var(--s-3);font-size:var(--t-sm)}',
   // Badges.
   '.app-body>main :is(.tag,.badge,.status-tag),.tag,.badge,.status-tag{display:inline-flex;align-items:center;height:1.375rem;padding:0 var(--s-2);font-size:var(--t-xs);font-weight:var(--w-regular);line-height:1;border:var(--hairline) solid var(--line);border-radius:var(--r-pill);color:var(--muted);white-space:nowrap}',
   // Rows: lists and tables share padding, a hairline and text sizes.
@@ -618,43 +604,12 @@ const SYSTEM = [
   // A long URL or identifier in running text breaks rather than widening a phone's page.
   ':is(p,li,dd,blockquote)>code{overflow-wrap:break-word}',
   // Nav and meta text.
-  '.app-nav,.thread-panel{font-size:var(--t-sm)}',
   ':is(.thread-panel .threads time,.tb-sub,.chat-meta,details.tool .tool-name,details.calls>summary .count,.thread-panel .more,.empty .facts){font-size:var(--t-xs)}',
   // The Memory page on the same scale.
   '.app-body>main :is(.mem .why,.desc,.none,.tally){font-size:var(--t-sm)}.app-body>main .meta{font-size:var(--t-xs)}.app-body>main .blocks .text{font-size:var(--t-md)}',
   '.app-body>main .bh h3{font-size:var(--d-sm)}.app-body>main .blocks summary{font-size:var(--t-sm)}',
   // The lockup, as Foot and shell specifies: Comfortaa at 20px, the snail at three quarters of that on the baseline, half its height apart.
   '.mark{align-items:baseline;gap:.47rem}.mark b{font-size:var(--d-sm);font-weight:var(--w-regular)}.logo{width:auto;height:.9375rem;top:0}',
-  // The lockup sits on its baseline, so in a bar of fixed height it wraps to centre that line.
-  ':is(.app-nav,.thread-panel)>.mark{flex-wrap:wrap;align-content:center}',
-  // The sidebar is one column that doesn't scroll: Home and Inbox, the agent and its menu stay put, its threads scroll in the
-  // height that's left, and the account keeps to the bottom. Every row has Home's shape, and nothing nests.
-  '.app-nav>*{flex:none}.app-nav>.nest{display:contents}.app-nav .nest>:not(.threads){flex:none}',
-  '.app-nav .nest a.item .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}',
-  '.app-nav .nest a.item.new{height:auto;border:0;font-size:inherit}',
-  // Threads: the label is a link to the full list, and a magnifier at its right opens the switcher (⌘K).
-  '.app-nav .nav-h{display:flex;align-items:center;gap:var(--s-1);margin:1.1rem 0 .3rem}',
-  '.app-nav .nav-h>a:first-child{flex:1;min-width:0;padding:.15rem .6rem;border-radius:var(--r-pill);font-size:var(--t-xs);font-weight:var(--w-medium);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);text-decoration:none}',
-  '.app-nav .nav-h>a:first-child:hover,.app-nav .nav-h>a[aria-current]{color:var(--fg)}',
-  '.app-nav .nav-h a.find{flex:none;display:grid;place-items:center;width:1.75rem;height:1.75rem;border-radius:50%;color:var(--muted)}.app-nav .nav-h a.find:hover{background:var(--tint2);color:var(--fg)}.app-nav .nav-h a.find svg{width:15px;height:15px}',
-  '.app-nav .nest .threads li.more a{padding:0;display:inline;color:var(--muted);text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:.2em;white-space:normal}.app-nav .nest .threads li.more a:hover{background:none;color:var(--fg)}',
-  '.app-nav .nest>.threads{flex:1 1 0;min-height:0;overflow-y:auto;display:block;margin:0 -.75rem var(--s-2);padding:0 .75rem}',
-  '.app-nav .nest .threads li{position:relative}.app-nav .nest .threads li.group{display:none}',
-  // A thread's name lines up with the Threads label above it, and its age sits at the right, faint, until the pencil takes its place.
-  '.app-nav .nest .threads a{display:flex;align-items:baseline;gap:.5rem;padding:.42rem .6rem;border-radius:var(--r-pill);color:var(--fg);font-weight:400;text-decoration:none;white-space:nowrap}',
-  '.app-nav .nest .threads a:hover{background:var(--tint);color:var(--fg)}.app-nav .nest .threads li.on a{background:var(--tint2);font-weight:500}',
-  '.app-nav .nest .threads .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}',
-  '.app-nav .nest .threads time{flex:none;margin-left:auto;font-size:var(--t-xs);color:var(--faint);font-variant-numeric:tabular-nums}',
-  '.app-nav .nest .threads .need{flex:none;margin-left:auto;font-size:var(--t-xs);color:var(--fg);white-space:nowrap}',
-  '.app-nav .nest .threads li:is(:hover,:focus-within) :is(time,.need){visibility:hidden}',
-  '@media(hover:none){.app-nav .nest .threads a{padding-right:3.9rem}}.app-nav .nest .threads li:is(:hover,:focus-within) a{padding-right:3.9rem}',
-  '.app-nav .nest .threads li.more{margin:var(--s-1) 0 0;padding:.42rem .6rem;font-size:var(--t-xs);color:var(--faint)}',
-  '.app-nav .nav-foot{margin-top:auto;padding-top:var(--s-1);border-top:1px solid var(--hair)}',
-  // On a short screen (a laptop with browser chrome), rows outside the thread list get tighter, so the list keeps room for more threads.
-  '@media(min-width:48rem) and (max-height:760px){.app-nav>a.item,.app-nav .nest>a.item,.app-nav .nest>:not(.threads) a.item,.app-nav .nav-foot a.item{padding-top:.2rem;padding-bottom:.2rem}.app-nav .nav-foot .who{padding-top:.15rem}.app-nav .nav-foot .who summary{padding-top:.25rem;padding-bottom:.25rem}.app-nav .nest .threads a{padding-top:.3rem;padding-bottom:.3rem}.app-nav>.mark{margin-bottom:.4rem}.app-nav h2{margin-top:.6rem}}',
-  // Undo after archiving a thread, at the foot of the list.
-  '.app-nav .nav-undo{display:flex;align-items:center;gap:var(--s-2);margin:0 0 var(--s-2);padding:var(--s-2) 0 0 .6rem;border-top:1px solid var(--hair);font-size:var(--t-sm);color:var(--ink2)}',
-  '.app-nav .nav-undo span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.app-nav .nav-undo button{flex:none;height:var(--control-sm)}',
   // The palette (⌘K, and the rail's Threads): a 640px panel over the page's own colour dimmed, 18px corners and a line;
   // a 56px search row, 28px group labels, 40px rows (a 16px icon, the title, its time or key at the right), a 40px foot.
   // On a phone it takes the screen.
@@ -676,19 +631,9 @@ const SYSTEM = [
   '.find-foot{display:flex;align-items:center;gap:20px;height:40px;margin:0;padding:0 20px;border-top:1px solid var(--hair);font-size:12px;color:var(--muted);box-sizing:border-box}',
   '@media(hover:none){.find-foot{display:none}.find-x .k{display:none}.find-x .c{display:inline}}',
   '@media(max-width:47.99rem){.find-dlg{width:100%;max-width:none;height:100%;max-height:none;margin:0;border:0;border-radius:0;padding-top:env(safe-area-inset-top,0px)}.find-dlg .find-x{font-size:var(--t-sm)}.find-list a{height:44px}.find-list kbd.m{display:none}}',
-  // The thread list fades where it's cut off (NAV_JS sets data-more on it as it scrolls).
-  '.app-nav .nest>.threads[data-more=b]{-webkit-mask-image:linear-gradient(#000 calc(100% - 2rem),transparent);mask-image:linear-gradient(#000 calc(100% - 2rem),transparent)}',
-  '.app-nav .nest>.threads[data-more=t]{-webkit-mask-image:linear-gradient(transparent,#000 1.5rem);mask-image:linear-gradient(transparent,#000 1.5rem)}',
-  '.app-nav .nest>.threads[data-more=tb]{-webkit-mask-image:linear-gradient(transparent,#000 1.5rem,#000 calc(100% - 2rem),transparent);mask-image:linear-gradient(transparent,#000 1.5rem,#000 calc(100% - 2rem),transparent)}',
-  '.app-nav .nav-foot>a.item{margin:0 0 .1rem}.app-nav .nav-foot>a.item .dot{margin-left:auto}',
   // The account Settings page: a sub-nav in groups at the left, the section at the right; on phones the sub-nav scrolls sideways above it.
   '.settings-shell{display:grid;grid-template-columns:11rem minmax(0,1fr);gap:var(--s-6);align-items:start}',
-  // A Settings page's sidebar is the Settings nav (settingsSidebar), so on a computer the page drops its own sub-nav.
-  '@media(min-width:48rem){.settings-shell{display:block}.settings-shell>.set-nav{display:none}}',
-  '.app-nav a.item.back{margin:0 0 var(--s-3);color:var(--ink2)}.app-nav a.item.back:hover{color:var(--fg)}',
-  '.app-nav .set-side{display:flex;flex-direction:column;flex:1 1 0;min-height:0;overflow-y:auto;margin:0 -.75rem;padding:0 .75rem var(--s-2)}',
-  '.app-nav .set-side h2{margin:var(--s-4) 0 var(--s-1) .6rem}.app-nav .set-side h2:first-child,.app-nav .set-side a.finish+h2{margin-top:var(--s-1)}',
-  '.app-nav .set-side a.item{flex:none;margin:0 0 .1rem}.app-nav .set-side a.item.finish{margin-bottom:var(--s-1)}',
+  // A Settings page: its sub-nav in a column at the left, the section beside it; on a phone, a row over it.
   '.set-nav{position:sticky;top:calc(3.5rem + var(--s-4));display:flex;flex-direction:column;gap:1px;font-size:var(--t-sm)}',
   '.app-body>main .set-nav h2{margin:var(--s-4) 0 var(--s-1) .6rem;font-family:inherit;font-size:var(--t-xs);font-weight:var(--w-medium);line-height:1.4;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}',
   '.app-body>main .set-nav h2:first-child{margin-top:0}',
@@ -714,45 +659,12 @@ const SYSTEM = [
   ':is(.tab-rail,nav.tabs,.set-nav)[data-more=l]{-webkit-mask-image:linear-gradient(90deg,transparent,#000 2.5rem);mask-image:linear-gradient(90deg,transparent,#000 2.5rem)}',
   ':is(.tab-rail,nav.tabs,.set-nav)[data-more=lr]{-webkit-mask-image:linear-gradient(90deg,transparent,#000 2.5rem,#000 calc(100% - 2.5rem),transparent);mask-image:linear-gradient(90deg,transparent,#000 2.5rem,#000 calc(100% - 2.5rem),transparent)}',
   '.tab-rail a:hover{color:var(--fg)}.tab-rail a[aria-current]{color:var(--fg);border-bottom-color:var(--fg)}.tab-rail a:focus-visible{outline:1.5px solid var(--fg);outline-offset:2px}',
-  // The agent switcher: the current agent's row opens a menu of every agent, a check by the current one, and New agent.
-  // The agent's row: its name opens its page, and the small button at the right opens the switcher (agents only). One row, two targets.
-  '.app-nav .agent-row{position:relative;display:flex;align-items:center;gap:2px;margin:0 0 var(--s-1)}',
-  // The agent card: a quiet bordered card under the mark with the agent's state, name and switch button.
-  '.app-nav .agent-card{margin:0 0 var(--s-2);padding:.15rem .15rem .15rem .55rem;border:1px solid var(--line);border-radius:12px;background:var(--box)}',
-  '.app-nav .agent-card>.shell{flex:none;width:16px;height:16px;color:var(--fg)}.app-nav .agent-card>.shell.waiting{width:auto}',
-  '.app-nav .agent-card>.av-wrap{position:relative;flex:none;display:block;width:1.25rem;height:1.25rem}.app-nav .agent-card img.av{display:block;width:100%;height:100%;border-radius:50%;object-fit:cover;background:var(--tint2)}',
-  '.app-nav .agent-card .av-wrap>.shell{position:absolute;right:-.3rem;bottom:-.25rem;width:.8rem;height:.8rem;padding:1px;border-radius:50%;background:var(--box);color:var(--fg)}.app-nav .agent-card .av-wrap>.shell.waiting{width:auto;padding:1px 2px;border-radius:999px}',
   // When the agent is the owner's own account, the card already says who: the foot says Account, with no second avatar and handle.
-  '.app-nav .who summary .acct-label{flex:1;min-width:0;text-align:left}',
-  '.app-nav .who .avatar.me{border-color:var(--line);color:var(--muted)}.app-nav .who .avatar.me svg{width:.85rem;height:.85rem;color:inherit}',
-  '.app-nav .who img.avatar{object-fit:cover;border:0;background:var(--tint2)}',
-  '.app-nav .agent-card .agent-name{padding:0 .4rem;border-radius:9px}.app-nav .agent-card .switch>summary{border-radius:9px}',
-  '.app-nav a.agent-card.new{display:flex;align-items:center;gap:.55rem;height:2.5rem;padding:0 .75rem;color:var(--fg);text-decoration:none}.app-nav a.agent-card.new:hover{border-color:var(--fg)}',
   `.app-nav a.agent-card.new svg{width:16px;height:16px;color:var(--ink2)}.app-nav a.agent-card.new .name{font-family:${DISPLAY};font-size:1rem}`,
-  '.app-nav .agent-card .switch .menu{left:-1px;right:-1px}',
-  '.app-nav .agent-name{flex:1;min-width:0;display:flex;align-items:center;gap:.55rem;height:2.1rem;padding:0 .6rem;border-radius:var(--r-pill);color:var(--fg);text-decoration:none}',
-  '.app-nav .agent-name:hover{background:var(--tint);color:var(--fg)}.app-nav .agent-name[aria-current]{background:var(--tint2)}.app-nav .agent-name:focus-visible{outline:1.5px solid var(--fg);outline-offset:-1.5px}',
   `.app-nav .agent-name .name{flex:0 1 auto;min-width:0;font-family:${DISPLAY};font-size:1rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}`,
-  '.app-nav .agent-name .state{margin-left:auto;font-size:var(--t-xs);color:var(--fg);white-space:nowrap}',
-  '.app-nav .switch{position:static}',
-  '.app-nav .switch>summary{list-style:none;display:grid;place-items:center;width:2.1rem;height:2.1rem;border-radius:var(--r-pill);cursor:pointer;color:var(--muted)}',
-  '.app-nav .switch>summary svg{width:15px;height:15px}.app-nav .switch>summary:hover{color:var(--fg)}',
-  '.app-nav .switch>summary::-webkit-details-marker{display:none}.app-nav .switch>summary:hover{background:var(--tint)}.app-nav .switch[open]>summary{background:var(--tint2)}',
-  '.app-nav .switch>summary:focus-visible{outline:1.5px solid var(--fg);outline-offset:-1.5px}',
   // The agent card is a split button: the name opens the agent's page, and the switch button, behind a divider, opens the
   // switcher. Each target lights up on its own, so the switcher's arrows never look like they belong to the name.
-  '.app-nav .agent-card :is(.agent-name,.agent-name[aria-current]){background:none}',
-  '.app-nav .agent-card .agent-name:hover{background:var(--tint)}',
-  '.app-nav .agent-card .switch>summary{position:relative;border-radius:0 9px 9px 0}.app-nav .agent-card .switch>summary::before{content:"";position:absolute;left:0;top:.45rem;bottom:.45rem;border-left:1px solid var(--line)}',
-  '.app-nav .agent-card .switch>summary:hover,.app-nav .agent-card .switch[open]>summary{background:var(--tint2);color:var(--fg)}',
   `.app-nav .switch .name{flex:0 1 auto;min-width:0;font-family:${DISPLAY};font-size:1rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}`,
-  '.app-nav .switch .state{margin-left:auto;font-size:var(--t-xs);color:var(--fg);white-space:nowrap}',
-  '.app-nav .switch .menu{position:absolute;left:0;right:0;top:calc(100% + .25rem);z-index:6;max-height:min(24rem,70vh);overflow-y:auto;padding:.3rem;border:1px solid var(--fg);border-radius:var(--r-panel);background:var(--bg)}',
-  '.app-nav .switch .menu hr{margin:.3rem .4rem;border:0;border-top:1px solid var(--hair)}',
-  '.app-nav .switch :is(.acct,.act){box-sizing:border-box;width:100%;display:flex;align-items:center;gap:.55rem;padding:.42rem .55rem;border-radius:var(--r-pill);font-size:var(--t-sm);color:var(--fg);text-decoration:none}',
-  '.app-nav .switch :is(.acct,.act):hover{background:var(--tint2);color:var(--fg)}.app-nav .switch :is(.acct,.act):focus-visible{outline:1.5px solid var(--fg);outline-offset:-1.5px}',
-  '.app-nav .switch .acct .name{font-size:var(--t-md)}.app-nav .switch .acct>svg:not(.shell){width:15px;height:15px;flex:none;margin-left:auto;color:var(--fg)}.app-nav .switch .acct .state+svg{margin-left:0}',
-  '.app-nav .switch .act svg{width:15px;height:15px;flex:none;color:var(--muted)}.app-nav .switch .acct[aria-current]{font-weight:500}',
   // A section after the wordmark, like /docs, is part of the lockup: same face and size, quieter.
   `.mark .path{font-family:${DISPLAY};font-size:var(--d-sm);font-weight:var(--w-regular);color:var(--faint);margin-left:.35rem}`,
   // Notices: one shape everywhere (Cameron, 2026-12-03, "kinda ugly" left border). A hairline chip that hugs its sentence,
@@ -855,37 +767,8 @@ const STYLE = [
   // The signed-in pages are an application: a sidebar of the owner's agents and the places to manage
   // them, fixed down the left, and the page itself in the wide space beside it.
   'body.app{max-width:none;margin:0;padding:0;display:grid;grid-template-columns:16rem minmax(0,1fr);min-height:100vh;min-height:100dvh}',
-  '.app-nav{position:sticky;top:0;height:100vh;height:100dvh;overflow-y:auto;display:flex;flex-direction:column;padding:0 .75rem 1rem;border-right:1px solid var(--hr);font-size:.88rem}',
-  '.app-nav>.mark{height:3.5rem;flex:none;margin:0 -.75rem .75rem;padding:0 1.35rem;border-bottom:1px solid var(--hr);font-size:.85rem}',
-  '.app-nav h2{margin:1.1rem .6rem .3rem;font-size:.72rem;font-weight:500;color:var(--muted)}',
-  '.app-nav .row{position:relative}',
-  '.app-nav a.item{display:flex;align-items:center;gap:.55rem;padding:.42rem .6rem;border-radius:6px;color:var(--fg);text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
-  '.app-nav a.item:hover{background:var(--tint);color:var(--fg)}.app-nav a.item[aria-current]{background:var(--tint2);font-weight:500}',
-  '.app-nav a.item svg{width:15px;height:15px;flex:none;color:var(--muted)}',
-  '.app-nav .row a.item{padding-right:2.2rem}',
-  '.app-nav .gear{position:absolute;right:.25rem;top:50%;transform:translateY(-50%);width:1.75rem;height:1.75rem;display:grid;place-items:center;border-radius:6px;color:var(--muted);opacity:0;transition:opacity .12s}',
-  '.app-nav .row:hover .gear,.app-nav .gear:focus-visible,.app-nav .gear[aria-current]{opacity:1}.app-nav .gear:hover{background:var(--tint2);color:var(--fg)}.app-nav .gear svg{width:15px;height:15px}',
-  '@media(hover:none){.app-nav .gear{opacity:.7}}',
-  '.app-nav .empty-note{margin:.2rem .6rem;color:var(--muted);font-size:.82rem}',
-  // The account menu: who's signed in, opening upward over the sidebar.
-  '.app-nav .who{position:relative;padding-top:.5rem;font-size:var(--t-xs);color:var(--muted)}',
-  '.app-nav .who summary{list-style:none;display:flex;align-items:center;gap:.55rem;padding:.4rem .6rem;border-radius:999px;cursor:pointer;color:var(--fg)}',
-  '.app-nav .who summary::-webkit-details-marker{display:none}.app-nav .who summary:hover,.app-nav .who[open] summary{background:var(--tint2)}',
   // Open, a clear layer over the page closes it on a click anywhere outside: it's part of the summary, so no script.
   ".app-nav .who[open] summary::before{content:'';position:fixed;inset:0;z-index:4;cursor:default}",
-  '.app-nav .who .handle{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}',
-  '.app-nav .who svg{width:15px;height:15px;flex:none;color:var(--muted)}',
-  '.app-nav .who .avatar{flex:none;width:1.4rem;height:1.4rem;display:grid;place-items:center;border:1px solid var(--fg);border-radius:50%;font-size:var(--t-xs);font-weight:500;color:var(--fg)}',
-  '.app-nav .who .menu{position:absolute;left:0;right:0;bottom:calc(100% + .25rem);z-index:5;padding:.3rem;border:1px solid var(--fg);border-radius:var(--r-panel);background:var(--bg)}',
-  '.app-nav .who .menu form{margin:0}.app-nav .who .menu hr{margin:.3rem .4rem;border:0;border-top:1px solid var(--hair)}',
-  '.app-nav .who :is(.acct,.act){all:unset;box-sizing:border-box;width:100%;display:flex;align-items:center;gap:.55rem;padding:.42rem .55rem;border-radius:var(--r-pill);font-size:var(--t-sm);color:var(--fg);cursor:pointer;text-decoration:none}',
-  '.app-nav .who :is(button.acct,.act):hover{background:var(--tint2)}.app-nav .who :is(button.acct,.act):focus-visible{outline:1.5px solid var(--fg);outline-offset:-1.5px}',
-  '.app-nav .who .acct.current{cursor:default;font-weight:500}.app-nav .who .acct.current svg{color:var(--fg)}',
-  '.app-nav .who summary{position:relative}.app-nav .who .bal{flex:none;color:var(--muted);font-variant-numeric:tabular-nums}.app-nav .who a.bal.add{color:var(--muted);text-decoration:none;font-size:var(--t-sm);line-height:1.5;padding:0 .55rem;border:1px solid var(--line);border-radius:var(--r-pill)}.app-nav .who a.bal.add:hover{color:var(--fg);border-color:var(--fg)}',
-  '.app-nav .who summary>.dot{position:absolute;left:calc(.6rem + 1.4rem - 5px);top:.3rem;width:7px;height:7px;border-radius:50%;background:var(--fg);box-shadow:0 0 0 2px var(--bg)}',
-  '.app-nav .who .menu{max-height:calc(100dvh - 5rem);overflow-y:auto}',
-  '.app-nav .who .act[aria-current]{background:var(--tint2)}.app-nav .who .act .dot{margin-left:auto;width:7px;height:7px;border-radius:50%;background:var(--fg);flex:none}',
-  '.app-nav .nav-foot{position:sticky;bottom:-1rem;z-index:3;margin:auto -.75rem -1rem;padding:var(--s-1) .75rem 1rem;background:var(--bg)}',
   '.app-top{position:sticky;top:0;z-index:2;height:3.5rem;display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:0 2.5rem;border-bottom:1px solid var(--hr);background:var(--bg);font-size:.85rem;color:var(--muted)}',
   '.app-top b{color:var(--fg);font-weight:550}.app-top nav a{color:var(--muted);text-decoration:none}.app-top nav a:hover{color:var(--fg)}',
   '.app-body>main{padding:2rem 2.5rem 4rem;max-width:72rem}',
@@ -958,7 +841,6 @@ const STYLE = [
   '@media(hover:none){.threads :is(.rename,.archive){opacity:.6}}',
   // On a wide window the threads sit in a panel down the left, and the chat centers in what's left.
   // Narrower, they fold back into the list above the chat.
-  '.thread-panel{display:none}',
   '@media(min-width:48rem){' +
     'body.wide{margin-left:calc(16rem + max(0rem,(100% - 16rem - 43rem)/2));padding-top:0}' +
     'body.wide>header{height:var(--bar-h)}body.wide>hr{margin:0}' +
@@ -1272,9 +1154,6 @@ const STYLE = [
     'body:has(#nav-open:checked) :is(body.app,body.wide) .app-nav,body:has(#nav-open:checked) .app-nav{transform:translateX(0);visibility:visible}' +
     '.app-nav .nav-close{display:inline-grid;place-items:center;position:absolute;top:calc(.55rem + env(safe-area-inset-top));right:.5rem;z-index:2;width:2.5rem;height:2.5rem;margin:0;padding:0;border:0;border-radius:var(--r-pill);background:transparent;color:var(--muted);cursor:pointer}' +
     '.app-nav .nav-close:hover{background:var(--tint2);color:var(--fg)}.app-nav .nav-close svg{width:18px;height:18px}' +
-    '.app-nav>.mark{padding-right:3rem}' +
-    '.app-nav a.item{min-height:2.5rem}.app-nav .switch .act{min-height:2.25rem}.app-nav .nest .threads a{min-height:2.25rem;align-items:center}' +
-    '.app-nav .nav-foot{position:sticky;bottom:calc(max(1rem,env(safe-area-inset-bottom)) * -1);margin:auto -.75rem calc(max(1rem,env(safe-area-inset-bottom)) * -1);padding:var(--s-2) .75rem max(1rem,env(safe-area-inset-bottom))}' +
     '.app-nav .who .menu{max-height:min(24rem,60dvh)}' +
     '.nav-toggle{display:inline-grid;place-items:center;position:relative;flex:none;width:2.5rem;height:2.5rem;margin:0;padding:0;border:0;border-radius:var(--r-pill);background:transparent;color:var(--fg);cursor:pointer}' +
     '.nav-toggle:hover{background:var(--tint2);color:var(--fg)}.nav-toggle svg{width:20px;height:20px}' +
@@ -1343,29 +1222,30 @@ const STYLE = [
   'body.rt{max-width:none;margin:0;padding:0 0 0 64px;min-height:100vh;min-height:var(--vvh,100dvh);display:flex;flex-direction:column;background:var(--bg)}',
   'body.rt>main{flex:1;display:flex;flex-direction:column;min-width:0}',
   // The rail.
-  'body.rt .app-nav.rail{position:fixed;top:0;left:0;bottom:0;z-index:30;width:64px;display:flex;flex-direction:column;align-items:center;gap:6px;margin:0;padding:18px 0;box-sizing:border-box;border:0;background:var(--bg);color:var(--muted);font-size:var(--t-sm)}',
-  'body.rt .rail .rl{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}',
-  'body.rt .rail-logo{display:flex;margin-bottom:14px;color:var(--fg);text-decoration:none}body.rt .rail-logo .logo{width:34px;height:24px;position:static}',
-  'body.rt .rail-agent{position:relative;margin-bottom:18px}body.rt .rail-agent>summary{list-style:none}body.rt .rail-agent>summary::-webkit-details-marker{display:none}',
-  `body.rt .rail-av{display:flex;align-items:center;justify-content:center;width:40px;height:40px;padding:0;border-radius:var(--r-pill);background:var(--fg);color:var(--bg);font:500 16px/1 ${DISPLAY};cursor:pointer;text-decoration:none}`,
-  'body.rt .rail-av.new{background:var(--tint2);color:var(--fg)}body.rt .rail-av.new svg{width:18px;height:18px}',
-  'body.rt .rail-items,body.rt .rail-foot{display:flex;flex-direction:column;align-items:center;gap:6px}body.rt .rail-foot{margin-top:auto;gap:10px}',
-  'body.rt .rail .rb{position:relative;display:flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:12px;color:var(--muted);text-decoration:none}',
-  'body.rt .rail .rb:hover{background:var(--tint);color:var(--fg)}body.rt .rail .rb[aria-current]{background:var(--tint2);color:var(--fg)}',
-  'body.rt .rail .rb svg{width:20px;height:20px;flex:none}',
-  'body.rt .rail .rb .state.count{position:absolute;top:4px;right:3px;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:var(--r-pill);background:var(--fg);color:var(--bg);font:600 10px/16px inherit;font-family:inherit;text-align:center}',
-  'body.rt .rail .rb .dot{position:absolute;top:8px;right:8px;width:6px;height:6px;border-radius:50%;background:var(--fg)}',
-  'body.rt .rail-who{position:relative}body.rt .rail-who>summary{list-style:none;display:flex;align-items:center;justify-content:center;width:40px;height:40px;cursor:pointer}body.rt .rail-who>summary::-webkit-details-marker{display:none}',
-  `body.rt .rail-who>summary .avatar{display:flex;align-items:center;justify-content:center;width:30px;height:30px;box-sizing:border-box;border-radius:var(--r-pill);border:1px solid var(--line);background:none;color:var(--fg);font:500 12px/1 ${DISPLAY};object-fit:cover}`,
+  'body:is(.rt,.app) .app-nav.rail{position:fixed;top:0;left:0;bottom:0;z-index:30;width:64px;display:flex;flex-direction:column;align-items:center;gap:6px;margin:0;padding:18px 0;box-sizing:border-box;border:0;background:var(--bg);color:var(--muted);font-size:var(--t-sm)}',
+  'body:is(.rt,.app) .rail .rl{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}',
+  'body:is(.rt,.app) .rail-logo{display:flex;margin-bottom:14px;color:var(--fg);text-decoration:none}body:is(.rt,.app) .rail-logo .logo{width:34px;height:24px;position:static}',
+  'body:is(.rt,.app) .rail-agent{position:relative;margin-bottom:18px}body:is(.rt,.app) .rail-agent>summary{list-style:none}body:is(.rt,.app) .rail-agent>summary::-webkit-details-marker{display:none}',
+  `body:is(.rt,.app) .rail-av{display:flex;align-items:center;justify-content:center;width:40px;height:40px;padding:0;border-radius:var(--r-pill);background:var(--fg);color:var(--bg);font:500 16px/1 ${DISPLAY};cursor:pointer;text-decoration:none}`,
+  'body:is(.rt,.app) .rail-av.new{background:var(--tint2);color:var(--fg)}body:is(.rt,.app) .rail-av.new svg{width:18px;height:18px}',
+  'body:is(.rt,.app) .rail-items,body:is(.rt,.app) .rail-foot{display:flex;flex-direction:column;align-items:center;gap:6px}body:is(.rt,.app) .rail-foot{margin-top:auto;gap:10px}',
+  'body:is(.rt,.app) .rail .rb{position:relative;display:flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:12px;color:var(--muted);text-decoration:none}',
+  'body:is(.rt,.app) .rail .rb:hover{background:var(--tint);color:var(--fg)}body:is(.rt,.app) .rail .rb[aria-current]{background:var(--tint2);color:var(--fg)}',
+  'body:is(.rt,.app) .rail .rb svg{width:20px;height:20px;flex:none}',
+  'body:is(.rt,.app) .rail .rb .state.count{position:absolute;top:4px;right:3px;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:var(--r-pill);background:var(--fg);color:var(--bg);font:600 10px/16px inherit;font-family:inherit;text-align:center}',
+  'body:is(.rt,.app) .rail .rb .dot{position:absolute;top:8px;right:8px;width:6px;height:6px;border-radius:50%;background:var(--fg)}',
+  'body:is(.rt,.app) .rail-who{position:relative}body:is(.rt,.app) .rail-who>summary{list-style:none;display:flex;align-items:center;justify-content:center;width:40px;height:40px;cursor:pointer}body:is(.rt,.app) .rail-who>summary::-webkit-details-marker{display:none}',
+  `body:is(.rt,.app) .rail-who>summary .avatar{display:flex;align-items:center;justify-content:center;width:30px;height:30px;box-sizing:border-box;border-radius:var(--r-pill);border:1px solid var(--line);background:none;color:var(--fg);font:500 12px/1 ${DISPLAY};object-fit:cover}`,
   // The rail's menus open to its right.
-  'body.rt .rail :is(.rail-agent,.rail-who)>.menu{position:absolute;left:52px;top:0;z-index:31;width:16rem;max-height:calc(100dvh - 2rem);overflow-y:auto;display:flex;flex-direction:column;padding:6px;border:1px solid var(--line);border-radius:var(--r-panel);background:var(--bg);color:var(--fg);box-shadow:none}',
-  'body.rt .rail .rail-who>.menu{top:auto;bottom:0}',
-  'body.rt .rail .menu :is(a,button).act,body.rt .rail .menu .acct{display:flex;align-items:center;gap:10px;min-height:36px;padding:0 10px;border:0;border-radius:10px;background:none;color:var(--fg);font:inherit;font-size:var(--t-sm);text-align:left;text-decoration:none;cursor:pointer;width:100%;box-sizing:border-box}',
-  'body.rt .rail .menu :is(a,button):hover{background:var(--tint2)}body.rt .rail .menu svg{width:16px;height:16px;flex:none;color:var(--muted)}body.rt .rail .menu .acct svg{margin-left:auto}',
-  'body.rt .rail .menu .acct .name,body.rt .rail .menu .acct .handle{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
-  'body.rt .rail .menu .acct .avatar{width:20px;height:20px;border-radius:50%;flex:none;display:inline-flex;align-items:center;justify-content:center;font-size:10px;background:var(--tint2)}',
-  'body.rt .rail .menu .bal-row .bal{margin-left:auto;color:var(--muted);font-variant-numeric:tabular-nums}',
-  'body.rt .rail .menu hr{margin:6px 4px;border:0;border-top:1px solid var(--hair)}body.rt .rail .menu form{margin:0}',
+  'body:is(.rt,.app) .rail :is(.rail-agent,.rail-who)>.menu{position:absolute;left:52px;top:0;z-index:31;width:16rem;max-height:calc(100dvh - 2rem);overflow-y:auto;display:flex;flex-direction:column;padding:6px;border:1px solid var(--line);border-radius:var(--r-panel);background:var(--bg);color:var(--fg);box-shadow:none}',
+  'body:is(.rt,.app) .rail .rail-who>.menu{top:auto;bottom:0}',
+  'body:is(.rt,.app) .rail .menu :is(a,button).act,body:is(.rt,.app) .rail .menu .acct{display:flex;align-items:center;gap:10px;min-height:36px;padding:0 10px;border:0;border-radius:10px;background:none;color:var(--fg);font:inherit;font-size:var(--t-sm);text-align:left;text-decoration:none;cursor:pointer;width:100%;box-sizing:border-box}',
+  'body:is(.rt,.app) .rail .menu :is(a,button):hover{background:var(--tint2)}body:is(.rt,.app) .rail .menu svg{width:16px;height:16px;flex:none;color:var(--muted)}body:is(.rt,.app) .rail .menu .acct svg{margin-left:auto}',
+  'body:is(.rt,.app) .rail .menu .acct .name,body:is(.rt,.app) .rail .menu .acct .handle{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+  'body:is(.rt,.app) .rail .menu .acct .avatar{width:20px;height:20px;border-radius:50%;flex:none;display:inline-flex;align-items:center;justify-content:center;font-size:10px;background:var(--tint2)}',
+  'body:is(.rt,.app) .rail .menu .acct .state{flex:none;font-size:var(--t-xs);color:var(--fg)}',
+  'body:is(.rt,.app) .rail .menu .bal-row .bal{margin-left:auto;color:var(--muted);font-variant-numeric:tabular-nums}',
+  'body:is(.rt,.app) .rail .menu hr{margin:6px 4px;border:0;border-top:1px solid var(--hair)}body:is(.rt,.app) .rail .menu form{margin:0}',
   // The header.
   'body.rt .rt-head{position:sticky;top:0;z-index:20;height:64px;flex:none;display:flex;align-items:center;justify-content:space-between;gap:var(--s-3);padding:0 20px 0 12px;background:var(--bg);box-sizing:border-box}',
   'body.rt .rt-head .nav-toggle{display:none}',
@@ -1442,24 +1322,33 @@ const STYLE = [
   'body.rt .rt-details .rows{list-style:none;margin:0;padding:0}body.rt .rt-details .rows li{display:flex;justify-content:space-between;align-items:center;gap:var(--s-2);margin:0;padding:9px 0;border-bottom:1px solid var(--hair);text-indent:0}body.rt .rt-details .rows li::before{content:none}body.rt .rt-details .rows li:last-child{border-bottom:0}',
   'body.rt .rt-details .badge{flex:none;display:flex;align-items:center;height:22px;padding:0 9px;border:1px solid var(--line);border-radius:var(--r-pill);font-size:12px}',
   'body.rt .rt-details form{margin:10px 0 0}body.rt .rt-details .sign-in{width:100%;height:32px;border:0;border-radius:var(--r-pill);background:var(--fg);color:var(--bg);font-size:13px;font-weight:var(--w-medium)}body.rt .rt-details .sign-in:hover{background:var(--fg);color:var(--bg);opacity:.86}',
+  // Every other app page: its content right of the rail, under a 64px header (the page's name and its actions) like the chat's.
+  'body.app{display:block;padding-left:64px}',
+  'body.app .app-top{position:sticky;top:0;z-index:20;height:64px;padding:0 20px 0 24px;border:0;background:var(--bg)}',
+  `body.app .app-top .app-crumb{font-family:${DISPLAY};font-size:15px;font-weight:var(--w-regular);color:var(--fg)}`,
+  'body.app .app-body>main{max-width:72rem;padding:var(--s-3) 2.5rem 4rem}',
   // Narrow computers: the details panel goes over the chat rather than squeezing it.
   '@media(max-width:68rem){body.rt:has(#details:not([hidden])) #chat{margin-right:0}}',
   // Phone: no rail (the menu button opens it as a sheet, each button named), a header of menu, title over agent, and +;
   // 44px targets, and the composer keeps only the model pill.
   '@media(max-width:47.99rem){' +
-    'body.rt{padding:0}' +
-    'body.rt .app-nav.rail{width:min(19rem,86vw);align-items:stretch;gap:2px;padding:max(12px,env(safe-area-inset-top)) 12px max(12px,env(safe-area-inset-bottom));border-right:1px solid var(--hair);overflow-y:auto;transform:translateX(-100%);visibility:hidden;transition:transform var(--fast) ease-out,visibility var(--fast);z-index:40}' +
-    'body.rt:has(#nav-open:checked) .app-nav.rail{transform:translateX(0);visibility:visible}' +
-    'body.rt .rail .rl{position:static;width:auto;height:auto;overflow:hidden;clip-path:none;text-overflow:ellipsis}' +
-    'body.rt .rail-logo{margin:4px 8px 12px}' +
-    'body.rt .rail-agent{margin-bottom:10px}body.rt .rail-agent>summary.rail-av,body.rt .rail-av.new{width:auto;height:44px;justify-content:flex-start;gap:12px;padding:0 10px;border-radius:12px;background:var(--tint2);color:var(--fg);font:inherit;font-size:var(--t-sm)}' +
-    `body.rt .rail-av .av-i{display:flex;align-items:center;justify-content:center;width:28px;height:28px;flex:none;border-radius:var(--r-pill);background:var(--fg);color:var(--bg);font:500 14px/1 ${DISPLAY}}` +
-    'body.rt .rail-items,body.rt .rail-foot{align-items:stretch;gap:2px}' +
-    'body.rt .rail .rb{width:auto;height:44px;justify-content:flex-start;gap:12px;padding:0 10px}' +
-    'body.rt .rail .rb .state.count{position:static;margin-left:auto}body.rt .rail .rb .dot{position:static;margin-left:auto}' +
-    'body.rt .rail-who>summary{width:auto;height:44px;justify-content:flex-start;gap:12px;padding:0 6px}' +
-    'body.rt .rail :is(.rail-agent,.rail-who)>.menu{position:static;width:auto;margin:4px 0}' +
-    'body.rt .rail .nav-close{display:inline-grid;position:absolute;top:calc(8px + env(safe-area-inset-top));right:8px}' +
+    'body.rt,body.app{padding:0}' +
+    'body.app .app-top{height:auto;padding:env(safe-area-inset-top) max(var(--s-2),env(safe-area-inset-right)) 0 4px;border-bottom:1px solid var(--hair)}' +
+    'body.app .app-top .nav-toggle{width:44px;height:44px}' +
+    `body.app .app-top .app-crumb{font-size:var(--d-sm)}` +
+    'body.app .app-body>main{padding:var(--s-4) max(var(--s-4),env(safe-area-inset-right)) calc(var(--s-6) + env(safe-area-inset-bottom)) max(var(--s-4),env(safe-area-inset-left))}' +
+    'body:is(.rt,.app) .app-nav.rail{width:min(19rem,86vw);align-items:stretch;gap:2px;padding:max(12px,env(safe-area-inset-top)) 12px max(12px,env(safe-area-inset-bottom));border-right:1px solid var(--hair);overflow-y:auto;transform:translateX(-100%);visibility:hidden;transition:transform var(--fast) ease-out,visibility var(--fast);z-index:40}' +
+    'body:is(.rt,.app):has(#nav-open:checked) .app-nav.rail{transform:translateX(0);visibility:visible}' +
+    'body:is(.rt,.app) .rail .rl{position:static;width:auto;height:auto;overflow:hidden;clip-path:none;text-overflow:ellipsis}' +
+    'body:is(.rt,.app) .rail-logo{margin:4px 8px 12px}' +
+    'body:is(.rt,.app) .rail-agent{margin-bottom:10px}body:is(.rt,.app) .rail-agent>summary.rail-av,body:is(.rt,.app) .rail-av.new{width:auto;height:44px;justify-content:flex-start;gap:12px;padding:0 10px;border-radius:12px;background:var(--tint2);color:var(--fg);font:inherit;font-size:var(--t-sm)}' +
+    `body:is(.rt,.app) .rail-av .av-i{display:flex;align-items:center;justify-content:center;width:28px;height:28px;flex:none;border-radius:var(--r-pill);background:var(--fg);color:var(--bg);font:500 14px/1 ${DISPLAY}}` +
+    'body:is(.rt,.app) .rail-items,body:is(.rt,.app) .rail-foot{align-items:stretch;gap:2px}' +
+    'body:is(.rt,.app) .rail .rb{width:auto;height:44px;justify-content:flex-start;gap:12px;padding:0 10px}' +
+    'body:is(.rt,.app) .rail .rb .state.count{position:static;margin-left:auto}body:is(.rt,.app) .rail .rb .dot{position:static;margin-left:auto}' +
+    'body:is(.rt,.app) .rail-who>summary{width:auto;height:44px;justify-content:flex-start;gap:12px;padding:0 6px}' +
+    'body:is(.rt,.app) .rail :is(.rail-agent,.rail-who)>.menu{position:static;width:auto;margin:4px 0}' +
+    'body:is(.rt,.app) .rail .nav-close{display:inline-grid;position:absolute;top:calc(8px + env(safe-area-inset-top));right:8px}' +
     'body.rt .rt-head{height:auto;min-height:calc(56px + env(safe-area-inset-top));padding:env(safe-area-inset-top) 4px 0;gap:2px;border-bottom:1px solid var(--hair)}' +
     'body.rt .rt-head .nav-toggle{display:inline-grid;place-items:center;width:44px;height:44px}' +
     'body.rt:has(.rail a[href="/inbox"] .state.count) .rt-head .nav-toggle::after{content:"";position:absolute;top:10px;right:10px;width:6px;height:6px;border-radius:50%;background:var(--fg);box-shadow:0 0 0 2px var(--bg)}' +
@@ -1481,7 +1370,7 @@ const STYLE = [
     'body.rt form.composer :is(.plus,.mic){width:44px;height:44px}body.rt form.composer .plus{margin-left:-12px}body.rt form.composer .send{width:40px;height:40px}' +
     'body.rt .rt-details{top:0;width:min(20rem,90vw);z-index:35;padding-top:calc(16px + env(safe-area-inset-top))}' +
     '}',
-  '@media(prefers-reduced-motion:reduce){body.rt .app-nav.rail{transition:none}#log details.work>summary .spin,#log>.msg.working .spin{animation:none}}',
+  '@media(prefers-reduced-motion:reduce){body:is(.rt,.app) .app-nav.rail{transition:none}#log details.work>summary .spin,#log>.msg.working .spin{animation:none}}',
 ].join('')
 
 /**
@@ -1534,12 +1423,8 @@ const PRELOAD =
 /** The snail as the header draws it, beside "Languid"; the chat's thread panel uses it too. */
 export const LOGO = `<svg class="logo" ${SNAIL_ATTRS.replace('0 0 64 64', SNAIL_INK_VIEWBOX)} aria-hidden="true">${SNAIL}</svg>`
 
-/** Where the server puts the signed-in owner's sidebar (see appNav) as it sends an app page. */
-export const APP_NAV = '<!--languid:app-nav-->'
-/** Where the server puts the signed-in owner's rail (see appRail): the chat page's 64px column in place of the sidebar. */
+/** Where the server puts the signed-in owner's rail (see appRail) as it sends an app page or the chat. */
 export const APP_RAIL = '<!--languid:app-rail-->'
-/** Around a page's own part of the sidebar, which the server moves under the open agent's row. */
-export const NAV_NEST = ['<!--languid:nest-->', '<!--/languid:nest-->'] as const
 
 /**
  * The sidebar's one script: the agent switcher closes on a click anywhere else, or on Escape. Without scripts it still opens and
@@ -1566,7 +1451,7 @@ export const NAV_JS = String.raw`(() => {
     for (const b of toggles()) b.classList.toggle('has-needs', !!count)
     for (const link of document.querySelectorAll('.m-inbox')) {
       if (!count || onInbox) { link.hidden = true; continue }
-      link.replaceChildren(...[...count.childNodes].map((n) => n.cloneNode(true)))
+      link.textContent = count.textContent.trim() + ' waiting'
       link.setAttribute('aria-label', count.title || 'Inbox')
       link.hidden = false
     }
@@ -1752,21 +1637,7 @@ export const NAV_JS = String.raw`(() => {
   } }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', rails)
   else rails()
-  // The sidebar's thread list: a fade at the top or bottom where more threads are out of sight.
-  const list = document.querySelector('.app-nav .nest>.threads')
-  if (list) {
-    const edge = () => {
-      const t = list.scrollTop > 2
-      const b = list.scrollTop + list.clientHeight < list.scrollHeight - 2
-      const v = (t ? 't' : '') + (b ? 'b' : '')
-      if (v) list.dataset.more = v
-      else delete list.dataset.more
-    }
-    edge()
-    list.addEventListener('scroll', edge, { passive: true })
-    addEventListener('resize', edge)
-  }
-  // The sidebar's times were right when the page was made: keep them right while it stays open.
+  // How long ago, as the palette shows it (ago in web.ts).
   const ago = (iso) => {
     const t = Date.parse(iso)
     if (!t) return null
@@ -1778,16 +1649,7 @@ export const NAV_JS = String.raw`(() => {
     const d = new Date(t)
     return d.toLocaleDateString('en-US', d.getFullYear() === new Date().getFullYear() ? { month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric', year: 'numeric' })
   }
-  const retime = () => {
-    for (const t of document.querySelectorAll('.app-nav ul.threads time[datetime]')) {
-      const text = ago(t.dateTime)
-      if (text && t.textContent !== text) t.textContent = text
-    }
-  }
-  setInterval(() => { if (!document.hidden) retime() }, 30000)
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) retime() })
-
-  // The agent's threads: archive from the sidebar, and the switcher (⌘K) that searches them all.
+  // The agent's threads: the palette (⌘K) that searches them all.
   const nestBase = () => document.querySelector('.app-nav [data-find][data-base]')?.dataset.base || ''
   const call = async (path, body) => {
     const r = await fetch(nestBase() + path, body
@@ -1797,52 +1659,6 @@ export const NAV_JS = String.raw`(() => {
     if (!r.ok) throw new Error(j.message ? j.message.charAt(0).toUpperCase() + j.message.slice(1) : 'That didn’t work. Try again.')
     return j
   }
-  // Archive: the row goes at once, and the foot of the list offers Undo for a few seconds.
-  let bar = null
-  const clearBar = () => { if (bar) { clearTimeout(bar.timer); bar.el.remove(); bar = null } }
-  const showBar = (text, onUndo) => {
-    clearBar()
-    const el = document.createElement('div')
-    el.className = 'nav-undo'
-    el.setAttribute('role', 'status')
-    const msg = el.appendChild(document.createElement('span'))
-    msg.textContent = text
-    if (onUndo) {
-      const b = el.appendChild(document.createElement('button'))
-      b.type = 'button'
-      b.textContent = 'Undo'
-      b.addEventListener('click', async () => {
-        b.disabled = true
-        try { await onUndo(); clearBar() } catch (err) { msg.textContent = err.message; b.disabled = false }
-      })
-    }
-    const threads = document.querySelector('.app-nav .nest .threads')
-    ;(threads ? threads.parentElement : document.querySelector('.app-nav .nav-foot'))?.after(el)
-    bar = { el, timer: setTimeout(clearBar, 8000) }
-  }
-  document.addEventListener('click', async (e) => {
-    const b = e.target.closest?.('.app-nav .threads button.archive')
-    if (!b) return
-    e.preventDefault()
-    const li = b.closest('li')
-    const list = li.parentElement
-    const next = li.nextElementSibling
-    const name = li.querySelector('.t')?.textContent || 'the thread'
-    b.disabled = true
-    try {
-      await call('/threads/archive', { thread: b.dataset.thread, archived: true })
-    } catch (err) {
-      b.disabled = false
-      return showBar(err.message)
-    }
-    li.remove()
-    showBar('Archived “' + name + '”.', async () => {
-      await call('/threads/archive', { thread: b.dataset.thread, archived: false })
-      list.insertBefore(li, next && next.parentElement === list ? next : null)
-      b.disabled = false
-    })
-  })
-
   // The switcher: thread names and what was said in them, newest first. Nothing typed lists recent threads.
   // Built from text nodes only (node(), above): names and excerpts never go in as markup.
   // Plain text: no bold on what matched (Cameron, 2026-12-05).
@@ -2049,25 +1865,13 @@ export const COPY_INNER =
   `<span class="c-idle">${ICON_COPY}Copy</span>` +
   `<span class="c-done">${ICON_COPIED}Copied</span>`
 const NAV_HOME = ICON_NAV('<path d="M4.5 10.5 12 4.5l7.5 6V19a.5.5 0 0 1-.5.5h-4.5v-5h-5v5H5a.5.5 0 0 1-.5-.5z"/>')
-const NAV_CHAT = ICON_NAV('<path d="M5 6.5c0-1.1.9-2 2-2h10a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H10l-4 3.5v-3.5H7a2 2 0 0 1-2-2z"/>')
-const NAV_COMPUTER = ICON_NAV('<rect x="4.5" y="5.5" width="15" height="10" rx="1.5"/><path d="M2.5 19h19"/>')
 const NAV_INBOX = ICON_NAV('<path d="M4.5 13.5 7 5.5h10l2.5 8V18a.5.5 0 0 1-.5.5H5a.5.5 0 0 1-.5-.5z"/><path d="M4.5 13.5H9l1 2h4l1-2h4.5"/>')
 const NAV_BELL = ICON_NAV('<path d="M6.5 16v-5a5.5 5.5 0 0 1 11 0v5l1.5 2h-14z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>')
-const NAV_DISCORD = ICON_NAV('<path d="M6 8.5c3.8-2 8.2-2 12 0l1.2 8c-1.6 1.2-3.3 1.9-5.1 2.2l-.8-1.6c-.8.1-1.8.1-2.6 0l-.8 1.6c-1.8-.3-3.5-1-5.1-2.2z"/><circle cx="9.6" cy="13" r=".9" fill="currentColor" stroke="none"/><circle cx="14.4" cy="13" r=".9" fill="currentColor" stroke="none"/>')
-const NAV_KEY = ICON_NAV('<circle cx="8.5" cy="15.5" r="3.5"/><path d="M11 13l7.5-7.5M15.5 8.5 17.5 10.5"/>')
-const NAV_MODEL = ICON_NAV('<path d="M12 4.5c.6 3.6 2.4 5.4 6 6-3.6.6-5.4 2.4-6 6-.6-3.6-2.4-5.4-6-6 3.6-.6 5.4-2.4 6-6z"/><path d="M18 16.5c.2 1.1.8 1.7 1.9 1.9-1.1.2-1.7.8-1.9 1.9-.2-1.1-.8-1.7-1.9-1.9 1.1-.2 1.7-.8 1.9-1.9z"/>')
 const NAV_DOCS = ICON_NAV('<path d="M7 3.5h7l4 4V20a.5.5 0 0 1-.5.5h-10A.5.5 0 0 1 7 20z"/><path d="M14 3.5v4h4M9.5 12h6M9.5 15.5h4"/>')
-/** Billing: a card with its stripe. */
-const NAV_CARD = ICON_NAV('<rect x="3.5" y="6" width="17" height="12" rx="1.5"/><path d="M3.5 10h17M7 14.5h3"/>')
-/** Usage: three bars on a baseline. */
-const NAV_USAGE = ICON_NAV('<path d="M4.5 19.5h15M7.5 16.5v-4M12 16.5v-9M16.5 16.5v-6"/>')
 /** Send feedback: a megaphone, its grip under it and a sound line at its mouth. */
 export const ICON_FEEDBACK = ICON_NAV('<path d="M4.5 10a1 1 0 0 1 1-1h2.5l9.5-4.5v15L8 15H5.5a1 1 0 0 1-1-1z"/><path d="M8 15l1.5 4.5h2.5L11 15.8"/><path d="M20 10.5v3"/>')
 /** The address of the feedback page, remembering the page someone came from. */
 export const feedbackHref = (from: string) => `/feedback?from=${encodeURIComponent(from.split(/[?#]/)[0])}`
-/** What's new: a small flag. */
-const NAV_NEWS = ICON_NAV('<path d="M6.5 20V4.5M6.5 5.5h10l-2.5 3.5 2.5 3.5h-10"/>')
-const ICON_CHAT_SETTINGS = ICON_NAV('<path d="m10 3-.6 2.5-1.9 1.1L5 5.9 3 9.1l1.9 1.8v2.2L3 14.9l2 3.2 2.5-.7 1.9 1.1L10 21h4l.6-2.5 1.9-1.1 2.5.7 2-3.2-1.9-1.8v-2.2L21 9.1l-2-3.2-2.5.7-1.9-1.1L14 3z"/><circle cx="12" cy="12" r="3"/>')
 const NAV_GEAR = ICON_NAV('<path d="M4.5 8h9M17.5 8h2M4.5 16h2M10.5 16h9"/><circle cx="15.5" cy="8" r="2"/><circle cx="8.5" cy="16" r="2"/>')
 /** The rail's Threads: three lines, the last one short. Its Memory: a page of notes (never the shell). */
 const RAIL_THREADS = ICON_NAV('<path d="M5 6h14M5 12h14M5 18h9"/>')
@@ -2310,89 +2114,45 @@ export const agentAskLabel = (a: { name: string; displayName?: string; handle: s
 /** The status line while an agent works: just "Working" when it's the owner's own account. */
 export const workingLabel = (name: string, you?: boolean) => (you ? 'Working' : `${name} is working`)
 
-/**
- * The sidebar of an app page (Cameron, 2026-11-25, "agent on top"; trimmed 2026-12-03, "a very small set of things you can do
- * on any screen"): the agent's card right under the mark (its name opens its page, where Routines is a tab; a small button
- * beside it switches agents), then Home, Inbox, New thread, and Threads (which opens the full list, with search at its right)
- * over the agent's threads. At the foot only who's signed in: Settings, Notifications, Send feedback and Docs are in its menu.
- * Notifications gets a row of its own only while something is unread. The current agent is the one whose page this is, or
- * the last one opened (agent), or the first.
- */
-export function appNav(v: { handle: string; /** The owner's Bluesky avatar (a cdn.bsky.app URL), for the account row. */ avatar?: string; agents: { name: string; displayName?: string; handle: string; state?: AgentState; /** Runs as the signed-in owner's own account. */ you?: boolean; /** Its Bluesky avatar, a cdn.bsky.app URL. */ avatar?: string }[]; path: string; agent?: string; admin?: boolean; nest?: string; creditUsd?: number; accounts?: { did: string; handle: string }[]; inbox?: number; notices?: number; news?: boolean; groups?: { label: string; href: string; waiting?: number }[] }): string {
-  const current = (href: string, exact = false) => (exact ? v.path === href : v.path === href || v.path.startsWith(href + '/')) ? ' aria-current="page"' : ''
-  const waiting = v.inbox ?? 0
-  const item = (href: string, icon: string, label: string, exact = false, nav = label.toLowerCase()) => `<a class="item" href="${esc(href)}" data-nav="${nav}"${current(href, exact)}>${icon}${esc(label)}</a>`
-  const cur = v.agents.find((a) => v.path === agentBase(a.name) || v.path.startsWith(`${agentBase(a.name)}/`)) ?? v.agents.find((a) => a.name === v.agent) ?? v.agents[0]
-  // The owner's own account shows as its handle in the sidebar, not "You" (Cameron, 2026-12-03).
-  const shown = (a: { name: string; displayName?: string; handle: string; you?: boolean }) => esc(a.you ? a.handle : agentSelfLabel(a))
-  // The agent's Bluesky avatar stands in for the shell; while it works, waits or has failed, a small shell on the avatar's
-  // corner says so (Cameron, 2026-12-03).
-  const mark = (a: { state?: AgentState; avatar?: string }) => {
-    const state = a.state ?? 'idle'
-    if (!a.avatar) return shellGlyph(state)
-    const badge = state === 'idle' || state === 'done' ? '' : shellGlyph(state)
-    return `<span class="av-wrap"><img class="av" src="${esc(a.avatar)}" alt="" width="20" height="20" referrerpolicy="no-referrer">${badge}</span>`
-  }
-  const needs = (a: { state?: AgentState }) => (a.state === 'waiting' ? '<span class="state">Needs you</span>' : '')
-  // The current agent's New thread and threads: the chat page sends its own (with the thread it shows marked); other pages get the server's.
-  const [newRow, threads = ''] = (cur ? (v.nest ?? agentNest(cur.name, [], null)) : '').split(NEST_SPLIT)
-  const tab = cur ? agentTabOf(v.path, cur.name) : undefined
-  // Every agent page (Routines too) marks the agent's name: those pages are its tabs.
-  const onPage = tab !== undefined
-  // The agent card, right under the mark: everything under it (Home, New thread, threads) is this agent's.
-  const agent = cur
-    ? `<div class="agent-row agent-card">${mark(cur)}` +
-      `<a class="agent-name ${cur.state ?? 'idle'}" href="${agentBase(cur.name)}/memory" data-nav="agent" title="${esc(cur.handle)}"${onPage ? ' aria-current="page"' : ''}><span class="name">${shown(cur)}</span>${needs(cur)}</a>` +
-      `<details class="switch" id="agent-switch"><summary title="Switch agent" aria-label="Switch agent" data-nav="switch-agent">${NAV_CHEVRON}</summary>` +
-      `<div class="menu">` +
-      v.agents
-        .map((a) => {
-          const on = a === cur
-          return `<a class="acct agent ${a.state ?? 'idle'}" href="${agentBase(a.name)}" title="${esc(a.handle)}"${on ? ' aria-current="true"' : ''}><span class="name">${shown(a)}</span>${needs(a)}${on ? NAV_CHECK : ''}</a>`
-        })
-        .join('') +
-      `<hr><a class="act" href="/agents/new">${NAV_PLUS}New agent</a>` +
-      `</div></details></div>`
-    : `<a class="agent-card new" href="/agents/new">${NAV_PLUS}<span class="name">New agent</span></a>`
-  return (
-    `<label for="nav-open" class="nav-close" role="button" tabindex="0" aria-label="Close menu">${NAV_CLOSE}</label>` +
-    agent +
-    item('/', NAV_HOME, 'Home', true) +
-    // The Inbox has everything waiting on their decision (approvals, questions, instruction fixes), so its row carries that count (Cameron, 2026-12-03).
-    item('/inbox', NAV_INBOX, 'Inbox', true).replace('</a>', waiting ? `<span class="state count" title="${waiting} waiting on you">${ICON_NEEDS_YOU}${waiting}</span></a>` : '</a>') +
-    // The groups the agent is in: each opens its threads there, with how many wait on someone.
-    (v.groups ?? []).map((g) => `<a class="item" href="${esc(g.href)}" data-nav="group"${current(g.href)}>${ICON_GROUP}${esc(g.label)}${g.waiting ? `<span class="state count" title="${g.waiting} waiting on someone">${ICON_NEEDS_YOU}${g.waiting}</span>` : ''}</a>`).join('') +
-    (cur ? `<div class="nest" id="nav-nest">${newRow}</div><div class="nest">${threads}</div>` : '') +
-    // At the foot, who's signed in, with what covers every agent in its menu; Notifications shows here only while something is unread.
-    `<div class="nav-foot">` +
-    (v.notices ? item('/notifications', NAV_BELL, 'Notifications').replace('</a>', `<span class="n" title="${v.notices} unread">${v.notices}</span></a>`) : '') +
-    `${accountMenu(v.handle, v.accounts ?? [], { creditUsd: v.creditUsd, avatar: v.avatar, app: { path: v.path, news: v.news }, self: !!cur?.you })}</div>` +
-    `<script src="${NAV_JS_HREF}"></script>`
-  )
+/** What the rail shows: the signed-in owner, their agents, the page it's on, and what waits for them. */
+export interface RailView {
+  handle: string
+  /** The owner's Bluesky avatar (a cdn.bsky.app URL), for the account circle. */
+  avatar?: string
+  agents: { name: string; displayName?: string; handle: string; state?: AgentState; /** Runs as the signed-in owner's own account. */ you?: boolean; avatar?: string }[]
+  path: string
+  /** The agent last opened, when the page isn't one of an agent's. */
+  agent?: string
+  creditUsd?: number
+  accounts?: { did: string; handle: string }[]
+  inbox?: number
+  notices?: number
+  news?: boolean
+  groups?: { label: string; href: string; waiting?: number }[]
 }
 
 /** The first letter or digit of a name, as the rail's circles show it. */
 const initialOf = (s: string) => s.match(/[\p{L}\p{N}]/u)?.[0] ?? '?'
 
 /**
- * The rail (Cameron, 2026-12-05, "Rail + Trail"): a 64px column of icon buttons in place of the sidebar. The snail at the top
+ * The rail (Cameron, 2026-12-05, "Rail + Trail"; on every app page since 2026-12-07): a 64px column of icon buttons. The snail at the top
  * (the only one on the screen), the current agent as a filled circle with its initial (it opens the agent switcher), then Home,
  * Inbox (a count only while something waits on the owner), Threads (the ⌘K palette), Memory and Routines; at the foot Settings
  * and the account. On a phone it's the sheet the menu button opens, each button with its name beside it.
  */
-export function appRail(v: Parameters<typeof appNav>[0]): string {
+export function appRail(v: RailView): string {
   const cur = v.agents.find((a) => v.path === agentBase(a.name) || v.path.startsWith(`${agentBase(a.name)}/`)) ?? v.agents.find((a) => a.name === v.agent) ?? v.agents[0]
   const base = cur ? agentBase(cur.name) : ''
   const shown = (a: { name: string; displayName?: string; handle: string; you?: boolean }) => (a.you ? a.handle : agentSelfLabel(a))
   const waiting = v.inbox ?? 0
   const on = (yes: boolean) => (yes ? ' aria-current="page"' : '')
-  const btn = (href: string, icon: string, label: string, current: boolean, extra = '') =>
-    `<a class="rb" href="${esc(href)}" title="${esc(label)}" data-nav="${label.toLowerCase()}"${on(current)}${extra}>${icon}<span class="rl">${esc(label)}</span>`
+  const btn = (href: string, icon: string, label: string, current: boolean, extra = '', nav = label.toLowerCase()) =>
+    `<a class="rb" href="${esc(href)}" title="${esc(label)}" data-nav="${nav}"${on(current)}${extra}>${icon}<span class="rl">${esc(label)}</span>`
   const tab = cur ? agentTabOf(v.path, cur.name) : undefined
   const agent = cur
     ? `<details class="switch rail-agent" id="agent-switch"><summary class="rail-av" title="${esc(shown(cur))}" data-nav="switch-agent"><span class="av-i" aria-hidden="true">${esc(initialOf(shown(cur)))}</span><span class="rl">${esc(shown(cur))}</span></summary>` +
       `<div class="menu">` +
-      v.agents.map((a) => `<a class="acct agent ${a.state ?? 'idle'}" href="${agentBase(a.name)}" title="${esc(a.handle)}"${a === cur ? ' aria-current="true"' : ''}><span class="name">${esc(shown(a))}</span>${a === cur ? NAV_CHECK : ''}</a>`).join('') +
+      v.agents.map((a) => `<a class="acct agent ${a.state ?? 'idle'}" href="${agentBase(a.name)}" title="${esc(a.handle)}"${a === cur ? ' aria-current="true"' : ''}><span class="name">${esc(shown(a))}</span>${a.state === 'waiting' ? '<span class="state">Needs you</span>' : ''}${a === cur ? NAV_CHECK : ''}</a>`).join('') +
       `<hr><a class="act" href="/agents/new">${NAV_PLUS}New agent</a></div></details>`
     : `<a class="rail-av new" href="/agents/new" title="New agent">${NAV_PLUS}<span class="rl">New agent</span></a>`
   return (
@@ -2407,12 +2167,12 @@ export function appRail(v: Parameters<typeof appNav>[0]): string {
         btn(`${base}/memory`, RAIL_MEMORY, 'Memory', tab === 'memory') + `</a>` +
         btn(`${base}/routines`, RAIL_ROUTINES, 'Routines', tab === 'routines') + `</a>`
       : '') +
-    (v.groups ?? []).map((g) => btn(g.href, ICON_GROUP, g.label, v.path === g.href) + `</a>`).join('') +
+    (v.groups ?? []).map((g) => btn(g.href, ICON_GROUP, g.label, v.path === g.href, '', 'group') + (g.waiting ? `<span class="state count" title="${g.waiting} waiting on someone">${g.waiting}</span>` : '') + `</a>`).join('') +
     `</nav>` +
     `<div class="rail-foot">` +
     (v.notices ? btn('/notifications', NAV_BELL, 'Notifications', v.path === '/notifications') + `<span class="state count" title="${v.notices} unread">${v.notices}</span></a>` : '') +
     btn('/settings', NAV_GEAR, 'Settings', isSettingsPath(v.path)) + (v.news ? '<span class="dot" title="Something new on What’s new"></span>' : '') + `</a>` +
-    accountMenu(v.handle, v.accounts ?? [], { creditUsd: v.creditUsd, avatar: v.avatar, app: { path: v.path, news: v.news }, rail: true }) +
+    accountMenu(v.handle, v.accounts ?? [], { creditUsd: v.creditUsd, avatar: v.avatar, path: v.path }) +
     `</div>` +
     `<script src="${NAV_JS_HREF}"></script>`
   )
@@ -2442,26 +2202,9 @@ function settingsLinks(path: string, o: { admin?: boolean; news?: boolean }, cls
   return settingsGroups(o).map(([g, links]) => `<h2>${g}</h2>${links.map(link).join('')}`).join('')
 }
 
-/** The account Settings sub-nav, in groups; the page this is marked. Finish setup while setup isn't done. On a phone it's the rail over the page; on a computer the sidebar (settingsSidebar) has it instead. */
+/** The account Settings sub-nav, in groups; the page this is marked. Finish setup while setup isn't done. A column left of the page on a computer, a row over it on a phone. */
 export function settingsNav(path: string, o: { admin?: boolean; news?: boolean; setup?: boolean } = {}): string {
   return `<nav class="set-nav" aria-label="Settings">${o.setup ? `<a class="finish" href="/?setup=show">Finish setup</a>` : ''}${settingsLinks(path, o)}</nav>`
-}
-
-/**
- * The sidebar of a Settings page (Cameron, 2026-11-27, "in settings I should not be seeing the thread view"): Back to app,
- * then the Settings pages in their groups, and at the foot who's signed in. No agent, threads or app rows.
- */
-export function settingsSidebar(v: { handle: string; path: string; admin?: boolean; news?: boolean; setup?: boolean; creditUsd?: number; avatar?: string; accounts?: { did: string; handle: string }[] }): string {
-  return (
-    `<label for="nav-open" class="nav-close" role="button" tabindex="0" aria-label="Close menu">${NAV_CLOSE}</label>` +
-    `<a class="item back" href="/">${NAV_BACK}Back to app</a>` +
-    `<nav class="set-side" aria-label="Settings">` +
-    (v.setup ? `<a class="item finish" href="/?setup=show">Finish setup<span class="dot"></span></a>` : '') +
-    settingsLinks(v.path, v, 'item') +
-    `</nav>` +
-    `<div class="nav-foot">${accountMenu(v.handle, v.accounts ?? [], { creditUsd: v.creditUsd, avatar: v.avatar })}</div>` +
-    `<script src="${NAV_JS_HREF}"></script>`
-  )
 }
 
 /** Settings → Apps: how to reach Languid from Claude, ChatGPT and Claude Code over MCP. */
@@ -2553,57 +2296,32 @@ export function agentHead(agent: string, tab: AgentTab, o: { displayName?: strin
 
 /** Routines: a clock, as on the agent's Routines page. */
 const NAV_SOURCE = ICON_NAV('<path d="m8.5 8-4 4 4 4M15.5 8l4 4-4 4M13.5 5.5l-3 13"/>')
-const NAV_CHEVRON = ICON_NAV('<path d="m8 10 4-4 4 4M8 14l4 4 4-4"/>')
 const NAV_CHECK = ICON_NAV('<path d="m5.5 12.5 4 4 9-9"/>')
 const NAV_PLUS = ICON_NAV('<path d="M12 5.5v13M5.5 12h13"/>')
 const NAV_MENU = ICON_NAV('<path d="M4.5 7.5h15M4.5 12h15M4.5 16.5h15"/>')
-const NAV_BACK = ICON_NAV('<path d="M19 12H5.5M11 6.5 5.5 12l5.5 5.5"/>')
 const NAV_CLOSE = ICON_NAV('<path d="M6.5 6.5 17.5 17.5M17.5 6.5 6.5 17.5"/>')
-const NAV_PERSON = ICON_NAV('<circle cx="12" cy="8.5" r="3.5"/><path d="M5 19.5c.8-3.4 3.6-5.5 7-5.5s6.2 2.1 7 5.5"/>')
 const NAV_OUT = ICON_NAV('<path d="M14 4.5H6a.5.5 0 0 0-.5.5v14a.5.5 0 0 0 .5.5h8M10.5 12h9M16.5 8.5 20 12l-3.5 3.5"/>')
 
 /**
- * Who's signed in, at the foot of the sidebar, with what's left of their credit: a menu of the browser's signed-in accounts
- * (one click switches), adding another, and signing out of the one in use. No script: a details element.
+ * Who's signed in, at the foot of the rail: a circle with their initial (or avatar) that opens a menu: their credit,
+ * Notifications, Send feedback, Docs and Source, then the browser's signed-in accounts (one click switches), adding
+ * another, and signing out of the one in use. No script: a details element.
  */
-function accountMenu(handle: string, others: { did: string; handle: string }[], more: { creditUsd?: number; /** The signed-in account's Bluesky avatar. */ avatar?: string; /** The agent card above is this account: the row says Account, not the handle again. */ self?: boolean; /** On an app page: Settings, Notifications, Send feedback and Docs head the menu. */ app?: { path: string; news?: boolean }; /** In the rail: just a circle with the initial (or avatar); the credit is the menu's first row. */ rail?: boolean } = {}): string {
-  const initial = (h: string) => `<span class="avatar" aria-hidden="true">${esc((h.match(/[a-z0-9]/i)?.[0] ?? '?').toUpperCase())}</span>`
+function accountMenu(handle: string, others: { did: string; handle: string }[], more: { creditUsd?: number; /** The signed-in account's Bluesky avatar. */ avatar?: string; /** The page it's on, for Send feedback. */ path?: string } = {}): string {
+  const initial = (h: string) => `<span class="avatar" aria-hidden="true">${esc(initialOf(h).toUpperCase())}</span>`
   const mine = more.avatar ? `<img class="avatar" src="${esc(more.avatar)}" alt="" width="22" height="22" referrerpolicy="no-referrer">` : initial(handle)
-  const out = more.creditUsd !== undefined && more.creditUsd <= 0
   // No credit left: a quiet Add credit to Billing (Cameron, 2026-12-01: no alarm), else the balance.
-  const credit = more.creditUsd === undefined ? '' : out ? `<a class="bal add" href="/billing">Add credit</a>` : `<span class="bal" title="Credit">$${more.creditUsd.toFixed(2)}</span>`
-  if (more.rail) {
-    const face = more.avatar ? mine : `<span class="avatar" aria-hidden="true">${esc(initialOf(handle).toUpperCase())}</span>`
-    const balance = more.creditUsd === undefined ? '' : out ? `<a class="act bal-row" href="/billing">Add credit</a>` : `<a class="act bal-row" href="/billing"><span>Credit</span><span class="bal">$${more.creditUsd.toFixed(2)}</span></a>`
-    return (
-      `<details class="who rail-who"><summary title="${esc(handle)}" aria-label="Account: ${esc(handle)}" data-nav="account">${face}<span class="rl">${esc(handle)}</span></summary>` +
-      `<div class="menu">${balance}${balance ? '<hr>' : ''}` +
-      `<a class="act" href="/notifications" data-nav="notifications">${NAV_BELL}Notifications</a>` +
-      `<a class="act" href="${esc(feedbackHref(more.app?.path ?? '/'))}" data-nav="feedback" data-feedback aria-haspopup="dialog" aria-expanded="false">${ICON_FEEDBACK}Send feedback</a>` +
-      `<a class="act" href="/docs" data-nav="docs"${NEW_TAB}>${NAV_DOCS}Docs</a>` +
-      (SOURCE_URL ? `<a class="act" href="${esc(SOURCE_URL)}" data-nav="source"${NEW_TAB}>${NAV_SOURCE}Source</a>` : '') +
-      `<hr><div class="acct current" aria-current="true">${mine}<span class="handle">${esc(handle)}</span>${NAV_CHECK}</div>` +
-      others.map((o) => `<form method="post" action="/oauth/web/switch"><input type="hidden" name="did" value="${esc(o.did)}"><button class="acct" title="Switch to ${esc(o.handle)}">${initial(o.handle)}<span class="handle">${esc(o.handle)}</span></button></form>`).join('') +
-      `<hr><a class="act" href="/?add">${NAV_PLUS}Add another account</a>` +
-      `<form method="post" action="/oauth/web/logout"><button class="act">${NAV_OUT}Sign out</button></form>` +
-      `</div></details>`
-    )
-  }
+  const out = more.creditUsd !== undefined && more.creditUsd <= 0
+  const balance = more.creditUsd === undefined ? '' : out ? `<a class="act bal-row" href="/billing">Add credit</a>` : `<a class="act bal-row" href="/billing"><span>Credit</span><span class="bal">$${more.creditUsd.toFixed(2)}</span></a>`
   return (
-    `<details class="who"><summary title="${esc(handle)}" data-nav="account">${more.self ? `<span class="avatar me" aria-hidden="true">${NAV_PERSON}</span>` : mine}${more.app?.news ? '<span class="dot" title="Something new on What’s new"></span>' : ''}${more.self ? '<span class="acct-label">Account</span>' : `<span class="handle">${esc(handle)}</span>`}${credit}${NAV_CHEVRON}</summary>` +
-    `<div class="menu">` +
-    (more.app
-      ? `<a class="act" href="/settings" data-nav="settings"${isSettingsPath(more.app.path) ? ' aria-current="page"' : ''}>${NAV_GEAR}Settings${more.app.news ? '<span class="dot" title="Something new on What’s new"></span>' : ''}</a>` +
-        `<a class="act" href="/notifications" data-nav="notifications">${NAV_BELL}Notifications</a>` +
-        `<a class="act" href="${esc(feedbackHref(more.app.path))}" data-nav="feedback" data-feedback aria-haspopup="dialog" aria-expanded="false"${more.app.path === '/feedback' ? ' aria-current="page"' : ''}>${ICON_FEEDBACK}Send feedback</a>` +
-        `<a class="act" href="/docs" data-nav="docs"${NEW_TAB}>${NAV_DOCS}Docs</a>` +
-        (SOURCE_URL ? `<a class="act" href="${esc(SOURCE_URL)}" data-nav="source"${NEW_TAB}>${NAV_SOURCE}Source</a>` : '') +
-        `<hr>`
-      : '') +
-    `<div class="acct current" aria-current="true">${mine}<span class="handle">${esc(handle)}</span>${NAV_CHECK}</div>` +
-    others
-      .map((o) => `<form method="post" action="/oauth/web/switch"><input type="hidden" name="did" value="${esc(o.did)}"><button class="acct" title="Switch to ${esc(o.handle)}">${initial(o.handle)}<span class="handle">${esc(o.handle)}</span></button></form>`)
-      .join('') +
+    `<details class="who rail-who"><summary title="${esc(handle)}" aria-label="Account: ${esc(handle)}" data-nav="account">${mine}<span class="rl">${esc(handle)}</span></summary>` +
+    `<div class="menu">${balance}${balance ? '<hr>' : ''}` +
+    `<a class="act" href="/notifications" data-nav="notifications">${NAV_BELL}Notifications</a>` +
+    `<a class="act" href="${esc(feedbackHref(more.path ?? '/'))}" data-nav="feedback" data-feedback aria-haspopup="dialog" aria-expanded="false"${more.path === '/feedback' ? ' aria-current="page"' : ''}>${ICON_FEEDBACK}Send feedback</a>` +
+    `<a class="act" href="/docs" data-nav="docs"${NEW_TAB}>${NAV_DOCS}Docs</a>` +
+    (SOURCE_URL ? `<a class="act" href="${esc(SOURCE_URL)}" data-nav="source"${NEW_TAB}>${NAV_SOURCE}Source</a>` : '') +
+    `<hr><div class="acct current" aria-current="true">${mine}<span class="handle">${esc(handle)}</span>${NAV_CHECK}</div>` +
+    others.map((o) => `<form method="post" action="/oauth/web/switch"><input type="hidden" name="did" value="${esc(o.did)}"><button class="acct" title="Switch to ${esc(o.handle)}">${initial(o.handle)}<span class="handle">${esc(o.handle)}</span></button></form>`).join('') +
     `<hr><a class="act" href="/?add">${NAV_PLUS}Add another account</a>` +
     `<form method="post" action="/oauth/web/logout"><button class="act">${NAV_OUT}Sign out</button></form>` +
     `</div></details>`
@@ -2645,7 +2363,7 @@ export function page(
     `<link rel="icon" href="${FAVICON_HREF}" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon.png"><link rel="manifest" href="/manifest.webmanifest">` +
     `${PRELOAD}${STYLE_LINK}`
   if (opts.app) {
-    // The sidebar's agents and account are the signed-in owner's: the server fills APP_NAV in as it sends the page.
+    // The rail's agents and account are the signed-in owner's: the server fills APP_RAIL in as it sends the page.
     const crumb = title.replace(/ · Languid$/, '') || 'Home'
     const isHome = crumb === 'Languid' || crumb === 'Home'
     // The page names itself once: a heading that says what the top bar says is the title on a computer, and the top bar's
@@ -2659,10 +2377,9 @@ export function page(
       body:
         head +
         `<body class="app"><input type="checkbox" id="nav-open" class="nav-state" aria-hidden="true">` +
-        `<aside class="app-nav" aria-label="Languid"><a class="mark" href="/">${LOGO}<b>Languid</b></a>${APP_NAV}</aside>` +
+        `<aside class="app-nav rail" aria-label="Languid">${APP_RAIL}</aside>` +
         `<label for="nav-open" class="nav-scrim" aria-hidden="true"></label>` +
         `<div class="app-body"><header class="app-top${dup ? ' titled' : ''}"><label for="nav-open" class="nav-toggle" role="button" tabindex="0" aria-label="Menu" aria-expanded="false">${NAV_MENU}</label>` +
-        `<a class="mark app-mark" href="/">${LOGO}<b>Languid</b></a>` +
         `<b class="app-crumb${isHome ? ' is-home' : ''}">${esc(isHome ? 'Home' : crumb)}</b>` +
         `<a class="m-inbox" href="/inbox" hidden aria-label="Waiting on you"></a>${opts.nav ? `<nav>${opts.nav}</nav>` : ''}</header>` +
         // An account Settings page sits in the Settings shell: its sub-nav (the server fills SETTINGS_NAV in) and the section.
@@ -4867,16 +4584,8 @@ const ICON_RENAME = icon('<path d="M5 19h3.5L18 9.5a2.1 2.1 0 0 0-3-3L5.5 16z"/>
 const ICON_PLUS = icon('<path d="M12 5.5v13M5.5 12h13"/>')
 /** Archive: a box with its lid. */
 const ICON_ARCHIVE = icon('<rect x="4" y="5" width="16" height="4" rx="1"/><path d="M5.5 9v9a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V9M10 13h4"/>')
-/** Search: a lens. */
-const ICON_SEARCH = icon('<circle cx="11" cy="11" r="6"/><path d="m15.5 15.5 4 4"/>')
 const ICON_IMAGE = icon('<rect x="4" y="5" width="16" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.5"/><path d="M19.5 15.5 15 11l-8 8"/>')
 const ICON_CHEVRON = icon('<path d="M10 7l5 5-5 5"/>')
-/** Memory: a notebook. Records: a stack of them. Evals: a flask. Schedules: a clock. */
-const ICON_MEMORY = icon('<path d="M6.5 18V6.5a2 2 0 0 1 2-2h9v12h-9a2 2 0 0 0 0 4h9"/>')
-const ICON_RECORDS = icon('<ellipse cx="12" cy="6.5" rx="6.5" ry="2.5"/><path d="M5.5 6.5v11c0 1.4 2.9 2.5 6.5 2.5s6.5-1.1 6.5-2.5v-11M5.5 12c0 1.4 2.9 2.5 6.5 2.5s6.5-1.1 6.5-2.5"/>')
-const ICON_EVALS = icon('<path d="M9.5 4.5v5.2L5.2 18a1 1 0 0 0 .9 1.5h11.8a1 1 0 0 0 .9-1.5l-4.3-8.3V4.5M8.5 4.5h7M7.6 14.5h8.8"/>')
-const ICON_SCHEDULES = icon('<circle cx="12" cy="12" r="7.5"/><path d="M12 8v4l2.5 2.5"/>')
-const ICON_ACTIVITY = icon('<path d="M3.5 12h4l2.5-6.5 4 13 2.5-6.5h4"/>')
 const ICON_UP = icon(`<path d="${THUMB_UP}"/>`)
 const ICON_DOWN = icon(`<path d="${THUMB_DOWN}"/>`)
 /** A test's mark wherever a page lists one: thumbs up or down for the owner's feedback, a pencil for one the agent wrote. No emoji (Cameron, 2026-12-03). */
@@ -4884,8 +4593,6 @@ export const VERDICT_ICONS = { good: ICON_UP, bad: ICON_DOWN, agent: ICON_RENAME
 /** A saved case's name less the 👍/👎 it was stored with: pages draw the mark themselves. */
 export const plainCaseName = (name: string) => name.replace(/^\s*(👍|👎)\s*/u, '')
 
-/** Threads the left panel lists; older ones are counted, not shown. */
-const PANEL_THREADS = 100
 
 /** How long ago, as the thread panel shows it: "now", "5m", "3h", "2d", then the date. */
 export function ago(iso: string, now = Date.now()): string {
@@ -4899,46 +4606,6 @@ export function ago(iso: string, now = Date.now()): string {
   const d = new Date(t)
   const sameYear = d.getUTCFullYear() === new Date(now).getUTCFullYear()
   return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }), timeZone: 'UTC' })
-}
-
-/** Between the sidebar's New thread row and the agent's threads, which sit under Home and Inbox (appNav splits the nest here). */
-export const NEST_SPLIT = '<!--languid:threads-->'
-
-/**
- * The current agent's part of the sidebar: New thread, then (after NEST_SPLIT) its latest threads, which scroll on their own.
- * thread is the one shown, on the chat page; undefined there means a new one, null means no thread is open (another page),
- * and 'all' is the full thread list (its Threads label is marked).
- */
-export function agentNest(agent: string, threads: { rkey: string; name: string; updatedAt: string }[], thread?: string | null, now = Date.now()): string {
-  const base = agentBase(agent)
-  const threadHref = (rkey: string) => `${base}?thread=${encodeURIComponent(rkey)}`
-  const on = (rkey: string) => (rkey === thread ? ' class="on"' : '')
-  const renameButton = (t: { rkey: string; name: string }) =>
-    `<button type="button" class="rename" data-thread="${esc(t.rkey)}" data-name="${esc(t.name)}" aria-label="Rename thread: ${esc(t.name)}" title="Rename">${ICON_RENAME}</button>`
-  const archiveButton = (t: { rkey: string; name: string }) =>
-    `<button type="button" class="archive" data-thread="${esc(t.rkey)}" aria-label="Archive thread: ${esc(t.name)}" title="Archive">${ICON_ARCHIVE}</button>`
-  const threadItem = (t: { rkey: string; name: string; updatedAt: string }) =>
-    `<li${on(t.rkey)}><a href="${threadHref(t.rkey)}" data-nav="thread"${t.rkey === thread ? ' aria-current="page"' : ''} title="${esc(t.name)}">` +
-    `<span class="t">${esc(t.name)}</span>` +
-    // Only a pending decision (an approval, in the Inbox) says Needs you, on the agent; a reply that asks something doesn't.
-    `<time datetime="${esc(t.updatedAt)}">${ago(t.updatedAt, now)}</time>` +
-    `</a>${renameButton(t)}${archiveButton(t)}</li>`
-  const fresh = thread === undefined
-  const older = threads.length - PANEL_THREADS
-  // Threads opens the full list; the magnifier at its right opens the switcher (⌘K), which keeps the agent's base for nav.js.
-  const head =
-    `<div class="nav-h"><a href="${base}/threads" data-nav="threads"${thread === 'all' ? ' aria-current="page"' : ''}>Threads</a>` +
-    `<a class="find" href="${base}?find" data-find data-base="${esc(base)}" data-nav="search" aria-haspopup="dialog" aria-label="Search threads" title="Search threads (⌘K)">${ICON_SEARCH}</a></div>`
-  return (
-    `<a class="item new${fresh ? ' on' : ''}" href="${base}?new" data-nav="new-thread"${fresh ? ' aria-current="page"' : ''}>${ICON_PLUS}New thread</a>` +
-    NEST_SPLIT +
-    head +
-    (threads.length
-      ? `<ul class="threads">${threads.slice(0, PANEL_THREADS).map(threadItem).join('')}` +
-        (older > 0 ? `<li class="more"><a href="${base}/threads" data-nav="threads">${older} older thread${older === 1 ? '' : 's'}</a></li>` : '') +
-        `</ul>`
-      : '')
-  )
 }
 
 type MenuModel = ChatView['models'][number]

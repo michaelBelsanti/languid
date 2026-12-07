@@ -6,7 +6,7 @@
 
 import crypto from 'node:crypto'
 import type { Suggestion } from './home-suggest.ts'
-import { agentBase, COPY_INNER, esc, ICON_NEEDS_YOU, LOGO, riskNotice } from './web.ts'
+import { agentBase, COPY_INNER, esc, ICON_NEEDS_YOU, riskNotice } from './web.ts'
 
 export type HomeOs = 'mac' | 'linux' | 'windows'
 
@@ -86,7 +86,6 @@ export const HOME_STYLE =
   '.home{display:flex;flex-direction:column;justify-content:center;max-width:34rem;min-height:calc(100dvh - 3.5rem - var(--s-7) * 2);margin:0 auto;padding:var(--s-5) 0 var(--s-6)}' +
   '.home .notice{margin:0 0 var(--s-4)}' +
   '.home .greet{display:flex;align-items:center;justify-content:center;gap:var(--s-3);margin:0 0 var(--s-5)}' +
-  '.home .greet .logo{height:1.6rem;width:auto;flex:none;color:var(--fg)}' +
   '.app-body>main .home .greet h1{margin:0;font-size:var(--d-lg);line-height:1.15;text-align:center}' +
   // The box: the biggest thing on the page.
   '.home .ask{display:flex;flex-direction:column;gap:var(--s-2)}' +
@@ -157,8 +156,7 @@ export const HOME_STYLE =
   '.tool p{margin:var(--s-1) 0 0;font-size:var(--t-sm);color:var(--muted)}' +
   '@media (max-width:47.99rem){' +
     '.home{justify-content:flex-start;min-height:0;padding-top:var(--s-6)}' +
-    // A greeting that wraps reads from the snail, not centred away from it.
-    '.app-body>main .home .greet h1{font-size:2rem;text-align:left}.home .greet .logo{height:1.3rem}' +
+    '.app-body>main .home .greet h1{font-size:2rem;text-align:left}.home .greet{justify-content:flex-start}' +
     '.home .ask .ask-box .go:not([data-control]):not([data-control]){width:2.5rem;height:2.5rem}.home .ask .plus{width:2.5rem;height:2.5rem}' +
     '.step .body{padding-left:var(--s-4)}' +
   '}' +
@@ -280,7 +278,8 @@ export function homeMain(v: HomeView, o: { agent: string; name: string; notice?:
     `<div class="home">` +
     (o.notice ? `<p class="notice" role="status">${esc(o.notice)}</p>` : '') +
     (o.error ? `<p class="notice error" role="alert">${esc(o.error)}</p>` : '') +
-    `<div class="greet">${LOGO}<h1 data-greet>${esc(v.greeting)}</h1></div>` +
+    // The snail is the rail's alone (Cameron, 2026-12-07: once, at the top left).
+    `<div class="greet"><h1 data-greet>${esc(v.greeting)}</h1></div>` +
     ask +
     needs +
     suggestions +

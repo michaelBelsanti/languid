@@ -116,7 +116,7 @@ import { NOTIFY_JS, SW_JS } from './notify-page.ts'
 import { SEARCH_ACTIONS } from './search-settings.ts'
 import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_SECONDS, transcribe, transcribeRefusal } from './transcribe.ts'
 import { publishedClientRelease } from './client-release.ts'
-import { ago, agentState, isOwnAccountAgent, aboutYouPage, setHandleExample, accountPage, FIRST_TASK_MAX, firstJobFromText, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, WELCOME_JS, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, isAgentHome, AGENT_COOKIE, agentBase, agentNest, setAgentHandles, APP_NAV, APP_RAIL, NAV_NEST, appNav, appRail, page, callChange, CHAT_JS, chatPage, modelMenuRest, DOCS_JS, esc, NAV_JS, FORMS_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, APP_ICON, appManifest, COLOR_SCHEME_HINT, suggestedAgentBase, type ChatCall, type ChatItem, installCommandWindows, appsPage, newAgentPage, SETTINGS_NAV, settingsNav, settingsSidebar, agentHead, type AgentTab, aboutFlowPage, aboutStateFrom, ABOUT_STEPS, type AboutState, type AboutStep, spaceRequestPage } from './web.ts'
+import { ago, agentState, isOwnAccountAgent, aboutYouPage, setHandleExample, accountPage, FIRST_TASK_MAX, firstJobFromText, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, WELCOME_JS, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, isAgentHome, AGENT_COOKIE, agentBase, setAgentHandles, APP_RAIL, appRail, page, callChange, CHAT_JS, chatPage, modelMenuRest, DOCS_JS, esc, NAV_JS, FORMS_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, APP_ICON, appManifest, COLOR_SCHEME_HINT, suggestedAgentBase, type ChatCall, type ChatItem, installCommandWindows, appsPage, newAgentPage, SETTINGS_NAV, settingsNav, agentHead, type AgentTab, aboutFlowPage, aboutStateFrom, ABOUT_STEPS, type AboutState, type AboutStep, spaceRequestPage } from './web.ts'
 import { budgetLeft, budgetRefusal, BudgetError, managedPrice, onLanguidKeys, MAX_INVITE_USES, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, installDefaultModel, houseModels, findOwnerDid, findOwnerInvite, HANDLE_LABEL, inviteRef, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { chatAdmissionKey, chatProof, chatProofSecret, validChatProof } from './chat-proof.ts'
@@ -6263,14 +6263,9 @@ export function createService(opts: ServeOptions) {
       const route = who && sharesUsage(who.did) ? routeTemplate('GET', new URL(req.url ?? '/', 'http://x').pathname, 'text/html') : undefined
       if (route) body = body.replace('<meta charset="utf-8">', () => `<meta charset="utf-8"><script src="/errors.js" data-route="${esc(route)}"></script>`)
     }
-    // An app page's sidebar lists the signed-in owner's agents; filled here so each page needn't look them up.
-    const railPage = body.includes(APP_RAIL)
-    if (body.includes(APP_NAV) || railPage) {
+    // An app page's rail shows the signed-in owner's agents; filled here so each page needn't look them up.
+    if (body.includes(APP_RAIL)) {
       const who = webSession(req.headers.cookie)
-      // A page's own part of the sidebar (the chat's threads) goes under its agent there.
-      const start = body.indexOf(NAV_NEST[0]), end = body.indexOf(NAV_NEST[1])
-      const nest = start >= 0 && end > start ? body.slice(start + NAV_NEST[0].length, end) : undefined
-      if (nest !== undefined) body = body.slice(0, start) + body.slice(end + NAV_NEST[1].length)
       let nav = ''
       if (who) {
         const state = reads.view()
@@ -6281,7 +6276,6 @@ export function createService(opts: ServeOptions) {
           return { name, displayName: displayNameOf(state.agents[name]), handle: state.agents[name].agent.handle, state: states[name].state, ...(isOwnAccountAgent(state.agents[name].agent.did, who.did) ? { you: true } : {}), ...(avatar ? { avatar } : {}) }
         })
         const avatar = avatarOf(who.did)
-        const admin = isAdmin(who.did, installOwner(state))
         const o = state.owners?.[who.did]
         const creditUsd = o?.budgetUsd === undefined ? undefined : Math.max(0, o.budgetUsd - (o.spentUsd ?? 0))
         const accounts = otherAccounts(req.headers.cookie).map((s) => ({ did: s.did, handle: s.handle }))
@@ -6296,7 +6290,7 @@ export function createService(opts: ServeOptions) {
         const path = new URL(req.url ?? '/', 'http://x').pathname
         // What's new shows a dot until the owner opens it; what they've seen is a cookie in their browser.
         const news = path !== NEWS_PATH && newsUnread(cookie(req.headers.cookie, NEWS_COOKIE))
-        // The sidebar shows one agent: the one whose page this is, else the last one opened (a cookie), else the first.
+        // The rail shows one agent: the one whose page this is, else the last one opened (a cookie), else the first.
         const m = /^\/agents\/([^/]+)/.exec(path)
         let here: string | undefined
         try { here = m ? agentNameOf(state, decodeURIComponent(m[1])) : undefined } catch {}
@@ -6307,24 +6301,18 @@ export function createService(opts: ServeOptions) {
           const prev = headers['set-cookie']
           headers = { ...headers, 'set-cookie': prev === undefined ? set : [...(Array.isArray(prev) ? prev : [prev]), set] }
         }
-        // Pages other than its chat list its latest threads too, when its records are loaded.
-        const sideNest = nest ?? (agent ? agentNest(agent, loadedStores.get(agent)?.threadList() ?? [], null) : undefined)
-        // An account Settings page gets the Settings sidebar in place of the app's (no agent or threads) and, for a phone, its
-        // sub-nav over the page, with Finish setup while setup isn't done.
+        // An account Settings page gets its sub-nav, with Admin for admins and Finish setup while setup isn't done.
         if (body.includes(SETTINGS_NAV)) {
           const setup = !setupDone(state, who.did, names)
-          nav = settingsSidebar({ handle: who.handle, avatar, path, admin, news, setup, creditUsd, accounts })
-          body = body.replace(SETTINGS_NAV, () => settingsNav(path, { admin, news, setup }))
-        } else {
-          // The current agent's groups (src/groups-service.ts), from the pointer index: no reads from any group.
-          const did = agent ? state.agents[agent]?.agent.did : undefined
-          const sideGroups = did && groupsEnabled().on
-            ? groups.index.groups(did).filter((g) => g.status === 'member').map((g) => ({ label: g.displayName ?? g.handle, href: threadsPath(state.agents[agent!].agent.handle, g.group), waiting: (g.cards ?? []).filter((c) => c.state === 'needsYou').length }))
-            : []
-          const args = { handle: who.handle, avatar, agents, path, agent, admin, nest: sideNest, creditUsd, accounts, inbox, notices, news, groups: sideGroups }
-          // The chat page has the rail (Rail + Trail, 2026-12-05); other app pages keep the sidebar.
-          nav = railPage ? appRail(args) : appNav(args)
+          body = body.replace(SETTINGS_NAV, () => settingsNav(path, { admin: isAdmin(who.did, installOwner(state)), news, setup }))
         }
+        // The current agent's groups (src/groups-service.ts), from the pointer index: no reads from any group.
+        const did = agent ? state.agents[agent]?.agent.did : undefined
+        const sideGroups = did && groupsEnabled().on
+          ? groups.index.groups(did).filter((g) => g.status === 'member').map((g) => ({ label: g.displayName ?? g.handle, href: threadsPath(state.agents[agent!].agent.handle, g.group), waiting: (g.cards ?? []).filter((c) => c.state === 'needsYou').length }))
+          : []
+        // Every app page has the rail (Rail + Trail: the chat 2026-12-05, every page 2026-12-07).
+        nav = appRail({ handle: who.handle, avatar, agents, path, agent, creditUsd, accounts, inbox, notices, news, groups: sideGroups })
         // An agent's page gets its head: name, handle, computers and the tab rail.
         const head = /<!--languid:agent-head:([a-z]+)-->/.exec(body)
         if (head && here && names.includes(here)) {
@@ -6332,10 +6320,10 @@ export function createService(opts: ServeOptions) {
           const computers = h ? [...h.computers.keys()].map((c) => ({ name: c, online: h.runners.online(c) })) : []
           body = body.replace(head[0], () => agentHead(here!, head[1] as AgentTab, { displayName: displayNameOf(state.agents[here!]), handle: state.agents[here!].agent.handle, computers }))
         }
-        // Sidebar clicks are counted (POST /nav-click) only for owners who share usage.
-        if (sharesUsage(who.did)) body = body.replace(/<aside class="app-nav( rail)?"/, (m) => `${m} data-usage`)
+        // Rail clicks are counted (POST /nav-click) only for owners who share usage.
+        if (sharesUsage(who.did)) body = body.replace('<aside class="app-nav rail"', '<aside class="app-nav rail" data-usage')
       }
-      body = body.replace(railPage ? APP_RAIL : APP_NAV, () => nav)
+      body = body.replace(APP_RAIL, () => nav)
     }
     const timing = serverTiming()
     const hdrs = {
@@ -9657,13 +9645,12 @@ export function createService(opts: ServeOptions) {
     const h = await store(name, who.did)
     const q = (url.searchParams.get('q') ?? '').trim().slice(0, 200)
     const archived = url.searchParams.get('show') === 'archived'
-    const side = h.threadList()
     const threads = q
       ? (await h.searchAllThreads(q, 500)).filter((t) => !archived || t.archived)
       : archived
         ? h.threadList({ archived: true }).filter((t) => t.archived)
-        : side
-    return writePage(req, res, threadsPage({ agent: name, threads, side, q, archived }))
+        : h.threadList()
+    return writePage(req, res, threadsPage({ agent: name, threads, q, archived }))
   }
 
   /** `/agents/<name>/activity`: the Activity tab, the agent's runs from its ai.languid.run records. */

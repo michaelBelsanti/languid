@@ -260,7 +260,7 @@ test('landing page and web sign-in', async (t) => {
   assert.doesNotMatch(spoofed, /Account suspended/)
   assert.doesNotMatch(spoofed, /FakeAgent/)
   // The sidebar's switcher lists their agents, and it signs them out.
-  assert.match(mineHtml, /<aside class="app-nav"[^>]*>.*?<a class="acct agent [a-z]+" href="\/agents\/scout\.test"/)
+  assert.match(mineHtml, /<aside class="app-nav rail"[^>]*>.*?<a class="acct agent [a-z]+" href="\/agents\/scout\.test"/)
   assert.match(mineHtml, /action="\/oauth\/web\/logout"/)
   // A browser session is never an XRPC bearer token.
   assert.equal((await fetch(`${url}/xrpc/ai.languid.session.get`, { headers: { authorization: `Bearer ${token}` } })).status, 401)
@@ -318,7 +318,7 @@ test('landing page and web sign-in', async (t) => {
   assert.match(bobHome, /<title>Welcome · Languid<\/title>/)
   assert.match(bobHome, /(?:Where does your agent live\?|Name your agent\.)/)
   assert.ok(!bobHome.includes('Pick a first job'), 'no job to pick')
-  assert.ok(!bobHome.includes('<aside class="app-nav"'), 'the welcome page has no sidebar')
+  assert.ok(!bobHome.includes('<aside class="app-nav'), 'the welcome page has no rail')
   assert.match(bobHome, /<form method="post" action="\/oauth\/web\/logout">/, 'a new owner can still sign out')
   // One step: a free name filled in (another a click away), and the handle with the PDS's domain; Start makes the agent.
   const nameStep = await fetch(`${url}/`, { headers: { cookie: bobSession } })
@@ -557,7 +557,7 @@ test('chatPage allows microphone=(self) while other pages deny microphone', asyn
 })
 
 test('an agent on the owner\'s own account reads as You, its handle and Working', async () => {
-  const { chatPage, appNav, isOwnAccountAgent, workingLabel } = await import('../src/web.ts')
+  const { chatPage, appRail, isOwnAccountAgent, workingLabel } = await import('../src/web.ts')
   assert.equal(isOwnAccountAgent('did:plc:me', 'did:plc:me'), true)
   assert.equal(isOwnAccountAgent('did:plc:other', 'did:plc:me'), false)
   assert.equal(isOwnAccountAgent(undefined, undefined), false)
@@ -572,22 +572,18 @@ test('an agent on the owner\'s own account reads as You, its handle and Working'
   assert.match(other, /<span class="crumb-agent" title="scout\.test">scout<\/span>/)
   assert.match(other, /placeholder="Message scout"/)
   assert.doesNotMatch(other, /data-you/)
-  const nav = appNav({ handle: 'cameron.stream', path: '/agents/cameron-stream', agents: [{ name: 'cameron-stream', handle: 'cameron.stream', you: true }, { name: 'scout', handle: 'scout.test' }] })
-  // The sidebar names the owner's own account by its handle, with its Bluesky avatar while idle (Cameron, 2026-12-03).
+  const nav = appRail({ handle: 'cameron.stream', path: '/agents/cameron-stream', agents: [{ name: 'cameron-stream', handle: 'cameron.stream', you: true }, { name: 'scout', handle: 'scout.test' }] })
+  // The rail names the owner's own account by its handle (Cameron, 2026-12-03): its initial in the circle, its handle in the switcher.
+  assert.match(nav, /<summary class="rail-av" title="cameron\.stream"[^>]*><span class="av-i" aria-hidden="true">c<\/span>/)
   assert.match(nav, /<span class="name">cameron\.stream<\/span>/)
   assert.doesNotMatch(nav, />You<|>cameron-stream</)
   assert.match(nav, /<span class="name">scout<\/span>/)
+  // The account circle shows the owner's Bluesky avatar when there is one.
   const pic = 'https://cdn.bsky.app/img/avatar/plain/did:plc:x/abc@jpeg'
-  const withPic = appNav({ handle: 'cameron.stream', avatar: pic, path: '/agents/cameron-stream', agents: [{ name: 'cameron-stream', handle: 'cameron.stream', you: true, avatar: pic }] })
-  assert.match(withPic, /<div class="agent-row agent-card"><span class="av-wrap"><img class="av" src="https:\/\/cdn\.bsky\.app\/img\/avatar\/plain\/did:plc:x\/abc@jpeg" alt=""[^>]*><\/span>/)
-  // The card is the account, so the foot says Account rather than the avatar and handle again.
-  assert.match(withPic, /<summary title="cameron\.stream" data-nav="account"><span class="avatar me"[^]*?<span class="acct-label">Account<\/span>/)
-  // Another agent's card: the owner's avatar and handle stay at the foot.
-  const otherNav = appNav({ handle: 'cameron.stream', avatar: pic, path: '/', agents: [{ name: 'scout', handle: 'scout.test', avatar: pic }] })
-  assert.match(otherNav, /<summary title="cameron\.stream" data-nav="account"><img class="avatar" src="https:\/\/cdn\.bsky\.app[^]*?<span class="handle">cameron\.stream<\/span>/)
-  // At work, a small shell on the avatar's corner.
-  const busy = appNav({ handle: 'cameron.stream', path: '/', agents: [{ name: 'cameron-stream', handle: 'cameron.stream', you: true, avatar: pic, state: 'running' }] })
-  assert.match(busy, /<span class="av-wrap"><img class="av"[^>]*><svg class="shell running"/)
+  const withPic = appRail({ handle: 'cameron.stream', avatar: pic, path: '/', agents: [{ name: 'scout', handle: 'scout.test', avatar: pic }] })
+  assert.match(withPic, /<summary title="cameron\.stream" aria-label="Account: cameron\.stream" data-nav="account"><img class="avatar" src="https:\/\/cdn\.bsky\.app[^"]*"/)
+  // No shell anywhere on the rail but the snail at its top.
+  assert.doesNotMatch(appRail({ handle: 'cameron.stream', path: '/', agents: [{ name: 'cameron-stream', handle: 'cameron.stream', you: true, avatar: pic, state: 'running' }] }), /class="shell/)
   // Approvals ask as the handle, and the tab shows the thread (or Languid), not the agent's name.
   const call = { id: 'c1', tool: 'bash', arguments: '{"command":"ls"}' }
   const threads = [{ rkey: 't1', title: 'Friendly greeting', name: 'Friendly greeting', preview: '', updatedAt: new Date().toISOString() }]

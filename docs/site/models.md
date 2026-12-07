@@ -38,7 +38,7 @@ The pickers group models by who pays, show each price, and list only models you 
 
 Credit is money you add to your Languid account ahead of time. Using Inkling 2 Small costs the provider's price plus 5%, in US dollars, including the summaries Languid writes of [long threads](agents.md#what-happens-when-a-thread-gets-long). A new account starts with $5 of credit, and an invite may come with more.
 
-- **See what's left:** **Credit** in the sidebar.
+- **See what's left:** **Credit** in the account menu, at the foot of the rail.
 - **See what spent it:** [Usage](/usage), also linked from Billing.
 - **Add more:** on [Billing](/billing), choose $10, $25, $50 or any whole amount from $10 to $500. You pay by card through Stripe. Billing lists every payment under **Payments**.
 

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { chromium } from 'playwright-core'
-import { APP_NAV, CHAT_JS, FONT_FILES, NAV_NEST, STYLE_CSS, STYLE_HREF, chatPage, modelMenuRest, type ChatView } from '../src/web.ts'
+import { APP_RAIL, CHAT_JS, FONT_FILES, STYLE_CSS, STYLE_HREF, chatPage, modelMenuRest, type ChatView } from '../src/web.ts'
 
 const INKLING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high']
 const view: ChatView = {
@@ -34,8 +34,7 @@ test('the model menu shows reasoning levels and saves the one picked', { skip: !
     await page.route('http://chat.test/**', async (route) => {
       const url = new URL(route.request().url())
       if (url.pathname === '/agents/scout') {
-        const body = String(chatPage(view).body).replace(APP_NAV, '')
-        return route.fulfill({ contentType: 'text/html', body: body.slice(0, body.indexOf(NAV_NEST[0])) + body.slice(body.indexOf(NAV_NEST[1]) + NAV_NEST[1].length) })
+        return route.fulfill({ contentType: 'text/html', body: String(chatPage(view).body).replace(APP_RAIL, '') })
       }
       if (url.pathname === '/chat.js') return route.fulfill({ contentType: 'text/javascript', body: CHAT_JS })
       if (url.pathname === STYLE_HREF) return route.fulfill({ contentType: 'text/css', body: STYLE_CSS })

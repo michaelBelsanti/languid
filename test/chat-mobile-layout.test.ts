@@ -7,7 +7,7 @@ import { modelsPage } from '../src/models-page.ts'
 import { docAt, docsPage } from '../src/docs.ts'
 import { usagePage } from '../src/usage-page.ts'
 import { recordUsage, summarizeUsage } from '../src/usage.ts'
-import { APP_NAV, APP_RAIL, appRail, CHAT_JS, FONT_FILES, STYLE_CSS, STYLE_HREF, NAV_JS, NAV_NEST, agentHead, agentNest, appNav, chatPage, page as renderPage, type ChatView } from '../src/web.ts'
+import { APP_RAIL, appRail, CHAT_JS, FONT_FILES, STYLE_CSS, STYLE_HREF, NAV_JS, agentHead, chatPage, page as renderPage, type ChatView } from '../src/web.ts'
 
 // Run with CHROME=/path/to/chromium node --test test/chat-mobile-layout.test.ts.
 test('a long thread title truncates without widening the mobile chat', { skip: !process.env.CHROME }, async (t) => {
@@ -206,18 +206,8 @@ test('mobile app shell uses a single-row bar and slide-over drawer across Home a
     { name: 'blip', handle: 'blip.test', state: 'idle' as const },
   ]
   const threads = [{ rkey: 't1', title: 'Clean up old checkpoints in ~/runs', name: 'Clean up old checkpoints in ~/runs', preview: 'Check ~/runs', updatedAt: iso }]
-  const inject = (raw: string, p: string, agent: string) => {
-    let body = raw
-    let nest: string | undefined
-    const s = body.indexOf(NAV_NEST[0]), e = body.indexOf(NAV_NEST[1])
-    if (s >= 0 && e > s) {
-      nest = body.slice(s + NAV_NEST[0].length, e)
-      body = body.slice(0, s) + body.slice(e + NAV_NEST[1].length)
-    }
-    const args = { handle: 'cameron.test', agents, path: p, agent, nest: nest ?? agentNest(agent, threads, null, now), inbox: 2 }
-    // The chat page has the rail; the rest keep the sidebar.
-    return body.includes(APP_RAIL) ? body.replace(APP_RAIL, () => appRail(args)) : body.replace(APP_NAV, () => appNav(args))
-  }
+  // The server fills in the rail on every app page.
+  const inject = (raw: string, p: string, agent: string) => raw.replace(APP_RAIL, () => appRail({ handle: 'cameron.test', agents, path: p, agent, inbox: 2 }))
 
   const homeHtml = inject(
     String(
@@ -298,16 +288,16 @@ test('mobile app shell uses a single-row bar and slide-over drawer across Home a
     assert.ok(homeState.docWidth <= width, `Home overflowed at ${width}px: ${homeState.docWidth}`)
     assert.ok(homeState.topHeight <= 60, `Home top bar wrapped to ${homeState.topHeight}px at ${width}px`)
     assert.equal(homeState.inboxShown, true, 'the top bar shows the waiting pill on Home too')
-    assert.equal(homeState.homeCount, '2', "the sidebar's Inbox row carries the count")
+    assert.equal(homeState.homeCount, '2', "the rail's Inbox carries the count")
     assert.equal(homeState.boxFits, true, 'the box fits the screen')
     assert.ok(homeState.greetingSize <= 34, `the greeting is at most 34px on a phone: ${homeState.greetingSize}`)
     assert.ok(homeState.greetingTop < 200, 'on a phone the greeting starts near the top')
     assert.equal(homeState.rows, 3)
   }
 
-  // Drawer opens on tap; the agent's name opens the agent's page; the switch button lists agents; Escape closes the menu, then the drawer.
+  // The menu opens the rail as a sheet: the agent's circle lists agents, Memory goes to the agent's page; Escape closes the menu, then the sheet.
   await page.locator('.app-top .nav-toggle').tap()
-  assert.equal(await page.locator('.app-nav a.agent-name[href="/agents/scout/memory"]').isVisible(), true)
+  assert.equal(await page.locator('.rail a[href="/agents/scout/memory"]').isVisible(), true)
   await page.locator('#agent-switch > summary').tap()
   assert.equal(await page.locator('#agent-switch a[href="/agents/new"]').isVisible(), true)
   await page.keyboard.press('Escape')
@@ -356,7 +346,7 @@ test('Usage tables and docs inline code fit a phone without zooming the page out
   const at = new Date().toISOString()
   recordUsage(state, 'did:x', { at, agent: 'scout', model: 'openrouter/nvidia/llama-3.3-nemotron-super-49b-v1.5-long-name', input: 1000, output: 100, cached: 0, cost: 0.03, charged: 0.0315 })
   const pages: Record<string, string> = {
-    '/usage': String(usagePage({ range: 7, summary: summarizeUsage(state, 'did:x', 7), agentNames: {}, markupPct: 5 }).body).replace(APP_NAV, ''),
+    '/usage': String(usagePage({ range: 7, summary: summarizeUsage(state, 'did:x', 7), agentNames: {}, markupPct: 5 }).body).replace(APP_RAIL, ''),
     '/docs/api': String(docsPage(docAt('/docs/api')!.doc, 'https://languid.ai').body),
   }
   for (const [path, html] of Object.entries(pages)) {
@@ -388,7 +378,7 @@ test('a "·" between facts never ends a line on a phone (Model connections)', { 
     servers: [], allowLocal: false, search: { providers: [], all: [], own: {} }, background: { autoTitle: true, idleSummaries: true, homeIdeas: false },
     summary: { house: 'Inkling 2 Small', creditLeft: 3.2 },
   })
-  const html = String(renderPage(200, 'Models', main).body).replace(APP_NAV, '')
+  const html = String(renderPage(200, 'Models', main).body).replace(APP_RAIL, '')
   for (const width of [320, 360, 393, 1024]) {
     const page = await browser.newPage({ viewport: { width, height: 800 }, isMobile: width < 600, hasTouch: width < 600 })
     await page.route('http://chat.test/**', async (route) => {
@@ -425,7 +415,7 @@ test('agent Settings on a phone: one row of tabs, sections in a menu, controls f
   const html = String(agentSettingsPage({
     agent: 'scout', handle: 'scout.test', handleDomain: '.test', did: 'did:plc:x', tab: 'tools', model: { provider: 'languid', id: 'inkling' },
     models: [{ provider: 'languid', id: 'inkling', name: 'Inkling' }], systemPrompt: '', compaction: {}, wakeOnJobEnd: false, computers: [], rules: [], blocks: [], defaultPolicy: '{}', writeRules: [],
-  }).body).replace(APP_NAV, '').replace(/<!--languid:agent-head:([a-z]+)-->/, (_m, tab) => agentHead('scout', tab, { handle: 'scout.test' }))
+  }).body).replace(APP_RAIL, '').replace(/<!--languid:agent-head:([a-z]+)-->/, (_m, tab) => agentHead('scout', tab, { handle: 'scout.test' }))
   const open = async (o: { width: number; touch: boolean }) => {
     const page = await browser.newPage({ viewport: { width: o.width, height: 800 }, isMobile: o.touch, hasTouch: o.touch })
     await page.route('http://chat.test/**', async (route) => {

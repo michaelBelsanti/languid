@@ -1,6 +1,6 @@
 {
   "rules": {
-    "correctness/noUnusedVariables": 16,
+    "correctness/noUnusedVariables": 2,
     "languid/silentCatch": 133,
     "suspicious/noEmptyBlockStatements": 257,
     "suspicious/noExplicitAny": 1435
@@ -401,7 +401,6 @@
       "suspicious/noExplicitAny": 10
     },
     "src/web.ts": {
-      "correctness/noUnusedVariables": 14,
       "languid/silentCatch": 2
     },
     "src/work-index.ts": {
