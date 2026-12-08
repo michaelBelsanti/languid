@@ -70,7 +70,7 @@ test('an account the owner already has becomes their agent; the owner stays sign
       const action = SPACE_ACTIONS[nsid]
       const args = (o?.params ?? o?.body ?? {}) as { space?: string; collection?: string }
       const ref = action ? parseSpaceUri(args.space) : undefined
-      if (ref && !perms.allowsSpace({ spaceType: ref.spaceType, authority: ref.spaceDid, skey: ref.skey }, action.startsWith('read') ? { action } : { action, collection: args.collection ?? '*' })) {
+      if (ref && !perms.allowsSpace({ spaceType: ref.spaceType, authority: ref.spaceDid, skey: ref.skey } as Parameters<typeof perms.allowsSpace>[0], (action.startsWith('read') ? { action } : { action, collection: args.collection ?? '*' }) as Parameters<typeof perms.allowsSpace>[1])) {
         throw new Error(`${nsid}: ScopeMissingError for ${args.space}`)
       }
       return call(nsid, o as never)
