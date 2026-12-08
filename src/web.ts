@@ -357,12 +357,12 @@ const DOCS_CSS = [
   'article.docs{flex:0 1 41.25rem;min-width:0;margin:0;padding:0 0 1rem;font-size:15.5px;line-height:1.6}',
   'article.docs :is(p,ul,ol,.code-block,.cmd,.tbl,.note){max-width:none}',
   `article.docs h1{margin:0;max-width:none;font-family:${DISPLAY};font-size:34px;font-weight:var(--w-regular);line-height:1.15;letter-spacing:-.01em}`,
-  'article.docs h1+p{margin:12px 0 0;font-size:16.5px;line-height:1.55;color:var(--muted)}',
+  'article.docs h1+p{margin:14px 0 0}',
   `article.docs h2{margin:40px 0 18px;padding:0;border:0;font-family:${DISPLAY};font-size:22px;font-weight:var(--w-regular);line-height:1.2;letter-spacing:0}`,
   'article.docs h3{margin:28px 0 10px;font-size:1rem;font-weight:var(--w-strong);line-height:1.35}',
   'article.docs :is(h2,h3)[id]{scroll-margin-top:calc(var(--bar) + 1.25rem)}',
   'article.docs li{margin:.3rem 0}',
-  'article.docs a{color:var(--fg);text-decoration-color:var(--line);text-underline-offset:3px}',
+  'article.docs a{color:var(--fg);text-decoration-color:var(--faint);text-underline-offset:3px}',
   'article.docs a:is(:hover,:focus-visible){text-decoration-color:currentColor;text-decoration-thickness:var(--stroke)}',
   'body.docs .docs-rail{flex:0 0 210px;position:sticky;top:calc(var(--bar) + 8px);align-self:flex-start;box-sizing:border-box;max-height:calc(100vh - var(--bar) - 16px);overflow-y:auto;padding:8px 8px 1rem 0;font-size:13px;line-height:1.35}',
   'body.docs .docs-rail .docs-label{margin:0 0 12px}body.docs .docs-rail nav{display:flex;flex-direction:column;gap:9px}',
@@ -444,7 +444,7 @@ const DOCS_CSS = [
     'body.docs .docs-otp nav{display:flex;flex-direction:column;padding:0 0 8px}body.docs .docs-otp nav a{display:flex;align-items:center;min-height:40px;padding:0 4px;font-size:14px;color:var(--muted);text-decoration:none}body.docs .docs-otp nav a.on{color:var(--fg)}' +
     'body.docs .docs-wrap{display:block;margin:0;padding:14px 20px 0}' +
     'body.docs .docs-kicker{display:block;margin:0 0 8px;font-size:13px;line-height:1.4;color:var(--muted)}' +
-    'article.docs{font-size:15px}article.docs h1{font-size:28px}article.docs h1+p{margin-top:10px;font-size:15.5px}article.docs h2{margin:30px 0 16px;font-size:20px}article.docs :is(h2,h3)[id]{scroll-margin-top:1rem}' +
+    'article.docs{font-size:15px}article.docs h1{font-size:28px}article.docs h1+p{margin-top:10px}article.docs h2{margin:30px 0 16px;font-size:20px}article.docs :is(h2,h3)[id]{scroll-margin-top:1rem}' +
     'article.docs>ol>li,article.docs .note ol>li{padding-left:40px}article.docs>ol>li::before,article.docs .note ol>li::before{width:26px;height:26px;font-size:12px}article.docs>ol>li:not(:last-child)::after,article.docs .note ol>li:not(:last-child)::after{left:1px;top:28px}' +
     // Copy is an icon button there.
     'article.docs :is(.code-block,.cmd) pre{padding:12px 14px;font-size:13px}' +
