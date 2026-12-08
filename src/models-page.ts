@@ -49,6 +49,9 @@ export const MODELS_CSS =
   '<style>' +
   '.m-page .k-row form{flex:none;margin:0}.m-page .k-row .k-tag{flex:none}' +
   '.m-page .k-sub code{font-size:.92em}' +
+  // A plan's device code while its sign-in runs: big enough to read across to the provider's page.
+  '.m-page .k-sub code.m-code{font-size:var(--t-lg);letter-spacing:.06em;white-space:nowrap;user-select:all}' +
+  '@media(max-width:47.99rem){.m-page .k-row.m-pending{flex-wrap:wrap}.m-page .k-row.m-pending .k-do{width:100%;justify-content:flex-end}}' +
   '.m-page .k-sub.err{color:var(--red);white-space:normal}' +
   '.m-page .k-sub.wrap{white-space:normal}' +
   // A row whose setup folds away under it: the summary is the row, the form opens below.
@@ -75,7 +78,7 @@ export const MODELS_CSS =
   '@media(max-width:47.99rem){.m-page .k-row .k-sub{white-space:normal}.m-page .k-row{align-items:flex-start}.m-page .k-row .k-do,.m-page .k-row>form{margin-top:.15rem}.m-body .pair{grid-template-columns:1fr}.m-fold>.m-body,.m-alt{padding-left:var(--s-1);padding-right:var(--s-1)}}' +
   '</style>'
 
-function planRow(name: string, c: PlanStatus, o: { connect: string; disconnect: string; blurb: string; approve: string; failed: string }): string {
+function planRow(name: string, c: PlanStatus, o: { connect: string; disconnect: string; blurb: string; site: string; failed: string }): string {
   let sub = o.blurb
   let side = button(o.connect, 'Connect')
   if (c.status === 'connected') {
@@ -85,17 +88,18 @@ function planRow(name: string, c: PlanStatus, o: { connect: string; disconnect: 
     sub = `<span class="k-sub err">Your ${esc(name)} sign-in expired. Connect again to keep using your plan.</span>`
     side = `<span class="k-do">${button(o.disconnect, 'Disconnect', 'k-quiet')}${button(o.connect, 'Connect again')}</span>`
   } else if (c.status === 'pending') {
-    sub = c.code && c.url
-      ? `<span class="k-sub wrap">Enter <code>${esc(c.code)}</code> on ${ext(c.url, o.approve)}. The code lasts 15 minutes. <a href="${ACTION}">Check again</a></span>`
-      : '<span class="k-sub wrap">Getting a code…</span>'
-    side = button(o.disconnect, 'Cancel', 'k-quiet')
+    // The code shows only once the sign-in starts (Cameron, 2026-12-08: "a copy code button or a better flow",
+    // "Progressive disclosure"): one button copies it and opens the provider's page, and this page looks again every
+    // 3 seconds until it connects.
+    sub = c.code && c.url ? `<span class="k-sub"><code class="m-code">${esc(c.code)}</code></span>` : '<span class="k-sub">Getting a code…</span>'
+    side = `<span class="k-do">${button(o.disconnect, 'Cancel', 'k-quiet')}${c.code && c.url ? `<a class="k-btn k-primary" href="${esc(c.url)}" target="_blank" rel="noopener noreferrer" data-copy-open="${esc(c.code)}">Copy code and open ${esc(o.site)}</a>` : ''}</span>`
   } else if (c.status === 'error') {
     sub = `<span class="k-sub err">${esc(o.failed)}</span>`
     side = button(o.connect, 'Try again')
   }
   const subHtml = sub.startsWith('<span') ? sub : `<span class="k-sub">${esc(sub)}</span>`
   const state = c.status === 'expired' ? tag('Expired', 'bad') : ''
-  return `<li><div class="k-row"><span class="k-main"><span class="k-title">${esc(name)}</span>${subHtml}</span>${state}${side}</div></li>`
+  return `<li><div class="k-row${c.status === 'pending' ? ' m-pending' : ''}"><span class="k-main"><span class="k-title">${esc(name)}</span>${subHtml}</span>${state}${side}</div></li>`
 }
 
 function keyForm(action: string, id: string, label: string, placeholder: string, submit: string, help: string): string {
@@ -160,8 +164,8 @@ function summary(v: ModelsView): string {
 /** The page's main column. */
 export function modelsPage(v: ModelsView): string {
   const plans = `<ul class="k-list">` +
-    planRow('ChatGPT', v.chatgpt, { connect: 'connect', disconnect: 'disconnect', blurb: 'Use your ChatGPT plan', approve: 'OpenAI’s device page', failed: 'Couldn’t connect. The code may have expired, or device-code sign-in is off in ChatGPT’s security settings.' }) +
-    planRow('Grok', v.grok, { connect: 'grok-connect', disconnect: 'grok-disconnect', blurb: 'Use your SuperGrok or X Premium plan', approve: 'xAI’s sign-in page', failed: 'Couldn’t connect. The code may have expired, or the sign-in was declined.' }) +
+    planRow('ChatGPT', v.chatgpt, { connect: 'connect', disconnect: 'disconnect', blurb: 'Use your ChatGPT plan', site: 'OpenAI', failed: 'Couldn’t connect. The code may have expired, or device-code sign-in is off in ChatGPT’s security settings.' }) +
+    planRow('Grok', v.grok, { connect: 'grok-connect', disconnect: 'grok-disconnect', blurb: 'Use your SuperGrok or X Premium plan', site: 'xAI', failed: 'Couldn’t connect. The code may have expired, or the sign-in was declined.' }) +
     `</ul>`
   const keys = `<ul class="k-list">${claudeRow(v)}${openrouterRow(v)}</ul>`
   const servers = ownServerSection({ servers: v.servers, allowLocal: v.allowLocal, ...(v.serverError ? { error: v.serverError.error, input: v.serverError.input } : {}) })

@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 284, date: '2026-12-08', title: 'Copy the ChatGPT or Grok code in one tap', body: 'When you connect your ChatGPT or Grok plan, one button now copies the sign-in code and opens the provider\u2019s page. Languid notices as soon as you approve it.', href: '/docs/models#connect-a-chatgpt-plan' },
   { n: 283, date: '2026-12-08', title: 'Your newest model when you connect', body: 'When you connect your ChatGPT or Grok plan, a Claude key or OpenRouter at sign-up, your first agent starts on that account’s newest model, such as Grok 4.7, instead of its oldest. In the model menu, each connected account lists its newest models first.', href: '/docs/models#bring-your-own-account' },
   { n: 282, date: '2026-12-08', title: 'A tidier sign-in on the front page', body: 'The handle field, Sign in and Create an account now sit in one column, all the same width, with Forgot password? under them.', href: '/docs/quickstart' },
   { n: 281, date: '2026-12-08', title: 'Brighter text in dark mode', body: "Your agent's replies are now in full-strength text, and dark mode's text is close to white, so long answers are easier to read.", href: '/docs/agents#use-the-browser-chat' },

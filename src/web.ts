@@ -2046,6 +2046,11 @@ export const FORMS_JS = String.raw`(() => {
       b.style.minWidth = ''
     }
   }
+  // A copy-and-open link (a[data-copy-open], a plan's device code): the code goes on the clipboard as the provider's page opens.
+  document.addEventListener('click', (e) => {
+    const a = e.target instanceof Element ? e.target.closest('a[data-copy-open]') : null
+    if (a && navigator.clipboard) navigator.clipboard.writeText(a.dataset.copyOpen || '').catch(() => {})
+  })
   // A Copy button (button[data-copy-text], a routine's link) puts its text on the clipboard and says so for a moment.
   document.addEventListener('click', (e) => {
     const b = e.target instanceof Element ? e.target.closest('button[data-copy-text]') : null
@@ -3009,6 +3014,11 @@ export const handleShapeOk = (h: string) => /^[a-z][a-z0-9-]{2,30}$/.test(h) && 
  * name, the handle follows the name until edited on its own, and a quiet check says whether the handle is free.
  */
 export const WELCOME_JS = String.raw`(() => {
+  // A copy-and-open link (a[data-copy-open], a plan's device code): the code goes on the clipboard as the provider's page opens.
+  document.addEventListener('click', (e) => {
+    const a = e.target instanceof Element ? e.target.closest('a[data-copy-open]') : null
+    if (a && navigator.clipboard) navigator.clipboard.writeText(a.dataset.copyOpen || '').catch(() => {})
+  })
   const form = document.querySelector('form.wl-name')
   if (!form) return
   // A card is its choice: a tap anywhere on it, or typing in its field, picks it.
@@ -3372,7 +3382,8 @@ function creditStepPage(error?: string, o: { openrouter?: boolean; connecting?: 
     `<li class="now" aria-current="step"><span class="dot"></span>Credit</li><li><span class="dot"></span>Agent</li></ol>`
   const alert = error ? `<p class="error" role="alert">${esc(error)}</p>` : ''
   const hidden = (action: string) => `<input type="hidden" name="action" value="${action}"><input type="hidden" name="from" value="welcome"><input type="hidden" name="next" value="/">`
-  const page = (body: string, status = 200): Page => ({ status, headers: headers(), body: welcomeHead() + top + `<main class="wl"><div class="wl-panel">${rail}${body}</div></main></html>` })
+  // https: for OpenRouter's sign-in, which the post redirects to; welcome.js for the device code's copy-and-open.
+  const page = (body: string, status = 200): Page => ({ status, headers: headers("'self' https:", 'only'), body: welcomeHead() + top + `<main class="wl"><div class="wl-panel">${rail}${body}</div></main><script src="${WELCOME_JS_HREF}" defer></script></html>` })
   const c = o.connecting
   if (c) {
     const names = { chatgpt: ['ChatGPT', MARK_OPENAI], grok: ['Grok', MARK_GROK], claude: ['Claude', MARK_CLAUDE], openrouter: ['OpenRouter', MARK_OPENROUTER] } as const
@@ -3401,7 +3412,8 @@ function creditStepPage(error?: string, o: { openrouter?: boolean; connecting?: 
       const code = d.code && d.url
         ? `<dl class="wl-code"><dt>Code</dt><dd><code>${esc(d.code)}</code></dd></dl><p class="wl-wait" role="status">Waiting for ${plan.site}</p>`
         : `<p class="wl-wait" role="status">Getting a code</p>`
-      const open = d.code && d.url ? `<a class="wl-btn go" href="${esc(d.url)}" target="_blank" rel="noopener noreferrer">Enter it on ${plan.site}</a>` : ''
+      // One step: the code goes on the clipboard as the provider's page opens (welcome.js); this page looks again every 3 seconds.
+      const open = d.code && d.url ? `<a class="wl-btn go" href="${esc(d.url)}" target="_blank" rel="noopener noreferrer" data-copy-open="${esc(d.code)}">Copy code and open ${plan.site}</a>` : ''
       const p = page(`<div class="wl-body"><div class="wl-q">${head}${code}${alert}</div><div class="wl-foot">${cancel}${open}</div></div>`)
       p.headers = { ...p.headers, refresh: `3; url=/?connect=${d.provider}` }
       return p

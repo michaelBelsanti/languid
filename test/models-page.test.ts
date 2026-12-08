@@ -35,7 +35,10 @@ test('Model connections opens with what powers your agents, then one row and one
   assert.match(full, /Brave Search, with your key/)
   assert.doesNotMatch(full, /Included/)
   assert.equal(full.match(/k-tag on/g)?.length, 2)
-  assert.match(full, /Enter <code>ABCD-1234<\/code> on <a href="https:\/\/accounts\.x\.ai\/device"/)
+  // The code, and one button that copies it and opens xAI's page; no sentence, no Check again.
+  assert.match(full, /<code class="m-code">ABCD-1234<\/code>/)
+  assert.match(full, /<a class="k-btn k-primary" href="https:\/\/accounts\.x\.ai\/device" target="_blank" rel="noopener noreferrer" data-copy-open="ABCD-1234">Copy code and open xAI<\/a>/)
+  assert.doesNotMatch(full, /Check again/)
   assert.match(full, /value="grok-disconnect"><button class="k-quiet">Cancel<\/button>/)
   assert.match(full, /<input type="checkbox" name="homeIdeas">/)
 

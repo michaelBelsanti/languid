@@ -81,7 +81,7 @@ pi's own sign-in, from `/login` outside a Languid session, stays on your compute
 ### Connect a ChatGPT plan
 
 1. On [Model connections](/settings/models), choose **Connect** on the **ChatGPT** row.
-2. Enter the code Languid shows on OpenAI's device page. If OpenAI shows an error, turn on device code authorization in your ChatGPT security settings.
+2. Choose **Copy code and open OpenAI**, then paste the code on OpenAI's page. Model connections shows the plan as connected once you approve it. If OpenAI shows an error, turn on device code authorization in your ChatGPT security settings.
 3. Pick an `openai-codex` model for your agent.
 
 Your plan's usage limits apply.
