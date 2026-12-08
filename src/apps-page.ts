@@ -46,7 +46,8 @@ const CSS =
   '.ap-agents{display:flex;flex-wrap:wrap;gap:var(--s-1);margin:var(--s-3) 0 0 calc(-1 * var(--s-3))}' +
   '.app-body>main .ap-agents a{display:inline-flex;align-items:center;height:var(--control-sm);padding:0 var(--s-3);border-radius:var(--r-pill);font-size:var(--t-sm);color:var(--fg);text-decoration:none}' +
   '.app-body>main .ap-agents a:hover{background:var(--tint)}.app-body>main .ap-agents a[aria-current]{background:var(--tint2)}' +
-  '.k-row .k-av.on{border-color:var(--fg);color:var(--fg)}' +
+  // Every row's circle in ink: the row's tag or button says its state, not the circle.
+  '.k-row .k-av{border-color:var(--fg);color:var(--fg)}' +
   '.k-row .k-sub code{font-size:var(--t-xs);background:none;padding:0}' +
   '.k-row .k-do button.k-quiet{color:var(--muted)}.app-body>main .k-row .k-do button.k-quiet:hover{color:var(--fg)}' +
   '.ap-add{margin-top:var(--s-3)}' +
@@ -130,5 +131,6 @@ export function appsHubPage(v: AppsView): Page {
       `</ul>`,
     `<a href="/docs/mcp" target="_blank" rel="noopener">How it works</a>`,
   )
-  return page(200, 'Apps · Languid', KIT_CSS + CSS + head + notice(v.notice) + apps + tools + from, { path: '/settings/apps', app: true, settings: true })
+  // Connect for an agent on its owner's own account redirects to the app's sign-in page on another site: form-action must allow it.
+  return page(200, 'Apps · Languid', KIT_CSS + CSS + head + notice(v.notice) + apps + tools + from, { path: '/settings/apps', app: true, settings: true, formAction: "'self' https:" })
 }

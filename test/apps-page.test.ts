@@ -24,7 +24,10 @@ const view: AppsView = {
 }
 
 test('Apps lists apps, tools and where to talk from', () => {
-  const html = String(appsHubPage(view).body)
+  const p = appsHubPage(view)
+  const html = String(p.body)
+  // Connect may redirect to the app's own sign-in page (an owner's own account): the browser must let the form go there.
+  assert.match(String(p.headers?.['content-security-policy']), /form-action 'self' https:;/)
   // Three lists, in order.
   const at = (s: string) => html.indexOf(s)
   assert.ok(at('>Apps</h2>') < at('>Tools</h2>') && at('>Tools</h2>') < at('>Talk to Void from</h2>'))
