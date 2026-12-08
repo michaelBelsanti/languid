@@ -6120,6 +6120,8 @@ export function createService(opts: ServeOptions) {
     if (r.cookie && p) p.headers = { ...p.headers, 'set-cookie': [...[p.headers['set-cookie'] ?? []].flat(), r.cookie] }
     return false
   }
+  /** The cookie that keeps next for creditReturn, for a form that leaves this site straight away (OpenRouter's sign-in). */
+  const holdCreditReturn = (next: string) => `${CREDIT_RETURN_COOKIE}=${encodeURIComponent(next)}; Max-Age=3600; Path=/; HttpOnly; SameSite=Lax${isHttps ? '; Secure' : ''}`
   type SandboxBilling = NonNullable<BillingEntry['sandbox']> & { startedAt?: string }
   // Cloud sandboxes (sandboxes.ts): offered when Modal is configured and the service has a public URL.
   // The computer is registered when its owner subscribes, and woken by the hub when a call is sent to it.
@@ -7485,7 +7487,7 @@ export function createService(opts: ServeOptions) {
       if (!names.length) {
         // No credit and no model connection (open sign-in): buy credit or connect a model first.
         if (await needsCreditOrModel(who.did, state)) {
-          return writePage(req, res, welcomePage({ name: '', creditStep: true, ...(failed ? { error: failed } : {}) }))
+          return writePage(req, res, welcomePage({ name: '', creditStep: true, openrouter: !!('origin' in signIn ? signIn.origin : opts.url), ...(failed ? { error: failed } : {}) }))
         }
         const rawJob = query.get('job')
         const job = isFirstJob(rawJob) ? rawJob : undefined
@@ -10787,6 +10789,7 @@ export function createService(opts: ServeOptions) {
         claude: keyOf(claude.status(who.did)),
         openrouter: keyOf(openrouter.status(who.did)),
         ...(claudeError ? { claudeError } : {}),
+        claudeOpen: url.searchParams.get('open') === 'claude',
         ...(openrouterError ? { openrouterError } : {}),
         pasted,
         servers: customEndpoints.list(who.did),
@@ -10866,6 +10869,9 @@ export function createService(opts: ServeOptions) {
         if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) throw invalid('send a form')
         const form = new URLSearchParams(await readText(req, MAX_BODY.register))
         const action = form.get('action')
+        // The welcome page's Credit step posts here with next=/ (its quick buttons): back to this page with next, so
+        // creditReturn holds it until the plan sign-in finishes.
+        const next = returnPath(form.get('next'))
         if (action && SEARCH_ACTIONS.includes(action)) return await searchSettings(action, form)
         if (action === 'connect') {
           const retry = limit('signIn', who.did)
@@ -10912,7 +10918,7 @@ export function createService(opts: ServeOptions) {
           if (!origin) throw new XrpcHttpError(503, 'Unavailable', 'This service has no public URL for OpenRouter to return to.')
           const started = openrouter.begin(who.did, origin + OPENROUTER_CALLBACK)
           const stateCookie = `${OPENROUTER_STATE_COOKIE}=${started.state}; Path=${OPENROUTER_CALLBACK}; Max-Age=600; HttpOnly; SameSite=Lax${isHttps ? '; Secure' : ''}`
-          res.writeHead(303, { location: started.url, 'set-cookie': stateCookie, 'cache-control': 'no-store' })
+          res.writeHead(303, { location: started.url, 'set-cookie': next ? [stateCookie, holdCreditReturn(next)] : stateCookie, 'cache-control': 'no-store' })
           return res.end()
         } else if (action === 'openrouter-remove') await openrouter.remove(who.did, await chatgpt.runtime(who.did))
         else if (action === 'custom-save' || action === 'custom-edit') {
@@ -10941,7 +10947,7 @@ export function createService(opts: ServeOptions) {
           if (await customEndpoints.remove(who.did, form.get('id') ?? '', await chatgpt.runtime(who.did))) log(`${who.handle} removed one of their own model servers`)
           return seeOther(res, '/settings/models#own-server')
         } else throw invalid('unknown action')
-        return seeOther(res, '/settings/models')
+        return seeOther(res, next ? `/settings/models?next=${encodeURIComponent(next)}` : '/settings/models')
       }
       if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the connection form.</p>'))
       if (url.pathname === OPENROUTER_CALLBACK) {

@@ -186,7 +186,7 @@ test('owner invites, sign-up, and budgets', async (t) => {
 
   // Open sign-in: Create an account needs no invite. The stepped card, then the same way in; no credit to start.
   // Nothing would pay for their agent's runs, so the welcome page asks for credit or a model before the agent.
-  const creditStep = '<h1>Add credit or connect a model.</h1></div><div class="wl-foot"><a class="wl-btn" href="/settings/models?next=/">Connect a model</a><a class="wl-btn go" href="/billing?next=/">Buy credit</a></div>'
+  const creditStep = '<div class="wl-foot"><a class="wl-btn" href="/settings/models?next=/">More options</a><a class="wl-btn go" href="/billing?next=/">Buy credit</a></div>'
   process.env.LANGUID_OPEN_SIGNIN = '1'
   try {
     const openForm = await (await fetch(`${url}/signup`, { headers: html })).text()
@@ -203,6 +203,11 @@ test('owner invites, sign-up, and budgets', async (t) => {
     const wrenCookie = { ...html, cookie: `languid_session=${wrenWeb}` }
     const gated = await (await fetch(`${url}/`, { headers: wrenCookie })).text()
     assert.ok(gated.includes(creditStep), 'the credit step, with its two buttons')
+    assert.match(gated, /<h1>Add credit or connect a model\.<\/h1>/)
+    // A button per connection: the plans and OpenRouter start their sign-in with next=/, Claude opens its key form.
+    for (const action of ['connect', 'grok-connect', 'openrouter-connect']) assert.match(gated, new RegExp(`name="action" value="${action}"><input type="hidden" name="next" value="/"><button class="wl-prov"><svg`), action)
+    assert.match(gated, /<a class="wl-prov" href="\/settings\/models\?next=\/&amp;open=claude#claude"><svg/)
+
     assert.match(gated, /<li class="now" aria-current="step"><span class="dot"><\/span>Credit<\/li><li><span class="dot"><\/span>Agent<\/li>/)
     assert.doesNotMatch(gated, /action="\/agents\/new"/)
     // Both buttons open for an owner with no agent yet.
@@ -248,6 +253,10 @@ test('owner invites, sign-up, and budgets', async (t) => {
     // Spent again, then a model connected (their own OpenRouter key): the agent step too.
     credit(0)
     assert.ok((await (await fetch(`${url}/`, { headers: wrenCookie })).text()).includes(creditStep))
+    assert.match(await (await get('/settings/models?open=claude')).text(), /<li id="claude"><details class="m-fold" open>/)
+    // A quick button's post comes back to Model connections with next, so the cookie holds it through the plan sign-in.
+    const quick = await fetch(`${url}/settings/models`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded', origin: url, cookie: `languid_session=${wrenWeb}` }, body: new URLSearchParams({ action: 'background', next: '/' }) })
+    assert.equal(quick.headers.get('location'), '/settings/models?next=%2F')
     const toModels = await get('/settings/models?next=/')
     assert.equal(toModels.status, 200)
     assert.match(toModels.headers.get('set-cookie') ?? '', /languid_return=%2F/)

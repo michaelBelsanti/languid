@@ -3234,9 +3234,14 @@ const WELCOME_STYLE = [
   // The credit step's two choices as links: Buy credit filled, Connect a model an outline, at Start's size.
   '.wl-foot .wl-btn{display:inline-flex;align-items:center;justify-content:center;height:2.5rem;padding:0 1.25rem;border:1px solid var(--muted);border-radius:var(--r-pill);color:var(--fg);font-size:var(--t-md);text-decoration:none}.wl-foot .wl-btn:hover{border-color:var(--fg)}',
   '.wl-foot .wl-btn.go{background:var(--fg);border-color:var(--fg);color:var(--bg)}.wl-foot .wl-btn.go:hover{color:var(--bg);opacity:.86}',
+  // The credit step's connections: one button per provider, its mark beside its name, two to a row.
+  '.wl-provs{list-style:none;margin:1.75rem 0 0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem}.wl-provs>li{margin:0;padding:0;text-indent:0}.wl-provs li::before{content:none}.wl-provs form{margin:0}',
+  'body .wl-provs .wl-prov{display:flex;align-items:center;gap:.75rem;width:100%;height:auto;min-height:3.75rem;margin:0;padding:.7rem 1rem;border:1px solid var(--hair);border-radius:var(--r-block);background:none;color:var(--fg);font:inherit;font-size:var(--t-md);text-align:left;text-decoration:none;cursor:pointer;transition:border-color var(--fast)}',
+  'body .wl-provs .wl-prov:hover{border-color:var(--fg);background:none;color:var(--fg)}body .wl-provs .wl-prov:focus-visible{outline:1.5px solid var(--fg);outline-offset:2px}',
+  '.wl-prov svg{flex:none;width:1.4rem;height:1.4rem}.wl-prov span{display:flex;flex-direction:column;min-width:0}.wl-prov b{font-weight:500;line-height:1.3}.wl-prov small{color:var(--muted);font-size:var(--t-sm);line-height:1.3}',
   ACCOUNT_CHOICE_STYLE,
   // Phones: no panel and no rail, just the question.
-  '@media (max-width:47.99rem){.wl{justify-content:flex-start;padding-top:.5rem}.wl-panel{display:block;border:0;min-height:0}.wl-rail{display:none}.wl-q{padding:0;max-width:none}.wl-foot{padding:1.5rem 0 0;border:0}.wl-foot button{width:100%;justify-content:center}.wl-foot:has(.wl-btn){flex-direction:column-reverse;align-items:stretch;gap:.75rem}.wl-acct{padding:.9rem 1rem}.wl-accts.one .wl-who{font-size:1.8rem}}',
+  '@media (max-width:47.99rem){.wl{justify-content:flex-start;padding-top:.5rem}.wl-panel{display:block;border:0;min-height:0}.wl-rail{display:none}.wl-q{padding:0;max-width:none}.wl-foot{padding:1.5rem 0 0;border:0}.wl-foot button{width:100%;justify-content:center}.wl-foot:has(.wl-btn){flex-direction:column-reverse;align-items:stretch;gap:.75rem}.wl-provs{grid-template-columns:minmax(0,1fr)}.wl-acct{padding:.9rem 1rem}.wl-accts.one .wl-who{font-size:1.8rem}}',
   // While the agent is made (a few seconds): the snail, winding, and its name.
   '.wl-wake{align-items:center;text-align:center}.wl-wake h1{font-size:clamp(1.8rem,4vw,2.4rem);margin-top:1.75rem;overflow-wrap:anywhere}',
   '.wl-snail{width:5.5rem;height:auto;color:var(--fg)}.wl-snail path{vector-effect:non-scaling-stroke;stroke-width:2.5px}',
@@ -3284,8 +3289,10 @@ export function welcomePage(v: {
   familiarPrice?: string
   /** Nothing pays for their agent's runs yet (open sign-in, no credit, no model connection): this step comes first. */
   creditStep?: boolean
+  /** The Credit step offers OpenRouter's sign-in (the service has a public URL for it to return to). */
+  openrouter?: boolean
 }): Page {
-  if (v.creditStep) return creditStepPage(v.error)
+  if (v.creditStep) return creditStepPage(v.error, { openrouter: v.openrouter })
   const job: FirstJob = v.job && (v.job !== 'other' || v.task?.trim()) ? v.job : 'hello'
   // Their own account is the default whenever it's on offer (Cameron, 2026-12-03: push people to their own agent).
   const where: AgentHome = v.where === 'existing' && v.linkOffer ? 'existing' : v.where === 'new' ? 'new' : v.selfHandle ? 'self' : 'new'
@@ -3312,20 +3319,42 @@ export function welcomePage(v: {
 }
 
 /**
- * The welcome page's first step for an owner from open sign-in, who starts with no credit (Cameron, 2026-12-07): buy
- * credit or connect a model (a ChatGPT or Grok plan, an API key) before the first agent. Two buttons, no helper text.
- * Both carry next=/, so the owner comes back here, to the Agent step, once either is done (creditReturn in server.ts).
+ * Provider marks for the Credit step's buttons, one colour (currentColor) like every other icon here: OpenAI, Claude and
+ * OpenRouter from Simple Icons (CC0), Grok from Lobe Icons (MIT). Each names the provider whose account it connects.
  */
-function creditStepPage(error?: string): Page {
+const MARK_OPENAI = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z"/></svg>'
+const MARK_CLAUDE = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="m4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z"/></svg>'
+const MARK_OPENROUTER = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.778 1.844v1.919q-.569-.026-1.138-.032-.708-.008-1.415.037c-1.93.126-4.023.728-6.149 2.237-2.911 2.066-2.731 1.95-4.14 2.75-.396.223-1.342.574-2.185.798-.841.225-1.753.333-1.751.333v4.229s.768.108 1.61.333c.842.224 1.789.575 2.185.799 1.41.798 1.228.683 4.14 2.75 2.126 1.509 4.22 2.11 6.148 2.236.88.058 1.716.041 2.555.005v1.918l7.222-4.168-7.222-4.17v2.176c-.86.038-1.611.065-2.278.021-1.364-.09-2.417-.357-3.979-1.465-2.244-1.593-2.866-2.027-3.68-2.508.889-.518 1.449-.906 3.822-2.59 1.56-1.109 2.614-1.377 3.978-1.466.667-.044 1.418-.017 2.278.02v2.176L24 6.014Z"/></svg>'
+const MARK_GROK = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M9.27 15.29l7.978-5.897c.391-.29.95-.177 1.137.272.98 2.369.542 5.215-1.41 7.169-1.951 1.954-4.667 2.382-7.149 1.406l-2.711 1.257c3.889 2.661 8.611 2.003 11.562-.953 2.341-2.344 3.066-5.539 2.388-8.42l.006.007c-.983-4.232.242-5.924 2.75-9.383.06-.082.12-.164.179-.248l-3.301 3.305v-.01L9.267 15.292M7.623 16.723c-2.792-2.67-2.31-6.801.071-9.184 1.761-1.763 4.647-2.483 7.166-1.425l2.705-1.25a7.808 7.808 0 00-1.829-1A8.975 8.975 0 005.984 5.83c-2.533 2.536-3.33 6.436-1.962 9.764 1.022 2.487-.653 4.246-2.34 6.022-.599.63-1.199 1.259-1.682 1.925l7.62-6.815"/></svg>'
+
+/**
+ * The welcome page's first step for an owner from open sign-in, who starts with no credit (Cameron, 2026-12-07): buy
+ * credit or connect a model before the first agent. Each connection Model connections offers is one button with its
+ * provider's mark (Cameron, 2026-12-08): a plan or OpenRouter starts its sign-in right away, Claude opens the key form.
+ * Every way carries next=/, so the owner comes back here, to the Agent step, once one is done (creditReturn in
+ * server.ts). OpenRouter only when this service has a public URL for it to return to.
+ */
+function creditStepPage(error?: string, o: { openrouter?: boolean } = {}): Page {
   const top =
     `<header class="wl-top"><a class="mark" href="/">${LOGO}<b>Languid</b></a>` +
     `<form method="post" action="/oauth/web/logout"><button>Sign out</button></form></header>`
   const rail =
     `<ol class="wl-rail" aria-label="Steps"><li class="done"><span class="dot">${ICON_TICK}</span>Sign in</li>` +
     `<li class="now" aria-current="step"><span class="dot"></span>Credit</li><li><span class="dot"></span>Agent</li></ol>`
+  const face = (mark: string, name: string, sub: string) => `${mark}<span><b>${name}</b><small>${sub}</small></span>`
+  const post = (action: string, mark: string, name: string, sub: string) =>
+    `<li><form method="post" action="/settings/models"><input type="hidden" name="action" value="${action}"><input type="hidden" name="next" value="/">` +
+    `<button class="wl-prov">${face(mark, name, sub)}</button></form></li>`
+  const providers =
+    `<ul class="wl-provs" aria-label="Connect a model">` +
+    post('connect', MARK_OPENAI, 'ChatGPT', 'Your plan') +
+    post('grok-connect', MARK_GROK, 'Grok', 'Your plan') +
+    `<li><a class="wl-prov" href="/settings/models?next=/&amp;open=claude#claude">${face(MARK_CLAUDE, 'Claude', 'API key')}</a></li>` +
+    (o.openrouter ? post('openrouter-connect', MARK_OPENROUTER, 'OpenRouter', 'Your account') : '') +
+    `</ul>`
   const body =
-    `<div class="wl-body"><div class="wl-q"><h1>Add credit or connect a model.</h1>${error ? `<p class="error" role="alert">${esc(error)}</p>` : ''}</div>` +
-    `<div class="wl-foot"><a class="wl-btn" href="/settings/models?next=/">Connect a model</a><a class="wl-btn go" href="/billing?next=/">Buy credit</a></div></div>`
+    `<div class="wl-body"><div class="wl-q"><h1>Add credit or connect a model.</h1>${providers}${error ? `<p class="error" role="alert">${esc(error)}</p>` : ''}</div>` +
+    `<div class="wl-foot"><a class="wl-btn" href="/settings/models?next=/">More options</a><a class="wl-btn go" href="/billing?next=/">Buy credit</a></div></div>`
   return { status: error ? 400 : 200, headers: headers(), body: welcomeHead() + top + `<main class="wl"><div class="wl-panel">${rail}${body}</div></main></html>` }
 }
 

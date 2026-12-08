@@ -19,6 +19,8 @@ export interface ModelsView {
   openrouter: KeyStatus
   /** Errors from saving a key, shown on that key's row with its form open. */
   claudeError?: string
+  /** Open the Claude key form (the welcome page's Claude button). */
+  claudeOpen?: boolean
   openrouterError?: string
   /** The OpenRouter paste form was used: keep it open. */
   pasted?: boolean
@@ -107,7 +109,7 @@ function claudeRow(v: ModelsView): string {
   if (k.status === 'connected') {
     return `<li><div class="k-row"><span class="k-main"><span class="k-title">Claude</span><span class="k-sub">Anthropic API key ending <code>${esc(k.hint)}</code></span></span><span class="k-do">${tag('Connected', 'on')}${button('claude-remove', 'Remove', 'k-quiet')}</span></div></li>`
   }
-  return `<li><details class="m-fold"${v.claudeError ? ' open' : ''}><summary class="k-row"><span class="k-main"><span class="k-title">Claude</span><span class="k-sub">Paste an Anthropic API key</span></span>${CHEVRON}</summary>` +
+  return `<li id="claude"><details class="m-fold"${v.claudeError || v.claudeOpen ? ' open' : ''}><summary class="k-row"><span class="k-main"><span class="k-title">Claude</span><span class="k-sub">Paste an Anthropic API key</span></span>${CHEVRON}</summary>` +
     `<div class="m-body">${v.claudeError ? `<p class="alert" role="alert">${esc(v.claudeError)}</p>` : ''}` +
     keyForm('claude-save', 'claude-key', 'Anthropic API key', 'sk-ant-…', 'Connect Claude', `Make one in the ${ext('https://console.anthropic.com/settings/keys', 'Claude Console')}. Languid checks it with Anthropic first.`) +
     `</div></details></li>`

@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 275, date: '2026-12-08', title: 'Connect a model in one tap when you sign up', body: 'The first step for a new account now has a button for each model you can connect: your ChatGPT or Grok plan, a Claude key or OpenRouter. Buy credit is still there for Inkling.', href: '/docs/models#bring-your-own-account' },
   { n: 274, date: '2026-12-08', title: 'About you, as a list you can edit', body: 'About you now lists each of your answers on its own row, such as what you want help with first and how technical your agents should be. Edit changes just that one answer. Share usage with Languid is a switch that saves when you tap it.', href: '/profile' },
   { n: 273, date: '2026-12-08', title: 'A shorter invite page', body: 'The page an invite link opens now shows just the handle, password and email fields, without the extra lines of explanation.', href: '/docs/quickstart#1-sign-in' },
   { n: 272, date: '2026-12-08', title: 'Your agent’s name is the switcher', body: 'The agent circle is gone from the rail. Your agent’s name at the top left of its pages and Home opens the list of your agents and New agent, so the rail’s only circle is you. Signing in as an account that is already someone’s agent now says whose agent it is instead of signing you in as it.', href: '/docs/agents#make-an-agent' },
