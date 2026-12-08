@@ -46,7 +46,7 @@ import { type KeyStatus, modelsPage } from './models-page.ts'
 import { AuthStreaks } from './auth-streaks.ts'
 import { ChatGPTConnections, CODEX, renewingChatGPT, withOwnerChatGPT, XAI, type Connection as SubscriptionConnection } from './chatgpt.ts'
 import { codexSpeeds } from './codex-speeds.ts'
-import { type Connection, pushRecent } from './model-groups.ts'
+import { type Connection, newestModel, pushRecent } from './model-groups.ts'
 import { isVia, now, NSID, onboardingMemory, languidSystemMemory, SYSTEM_DESCRIPTION, aboutAnswers, ABOUT_LIMITS, PACE_APPROVAL, ownerProfileMemory, parseOwnerProfile, withOwnerAnswers, type OwnerProfile, type ApprovalRequest, type ToolApproval, type ChatIntent, type ComputerNode, type MessagePart, type Schedule, type ToolCall, type Wakeup, type Machine } from './records.ts'
 import { DEFAULT_SERVICE, displayNameOf, getAgent, home, loadState, peekState as peekStateOnDisk, saveState, updateState, type PendingTask, type State } from './state.ts'
 import { stateReader, type StateView } from './state-access.ts'
@@ -6474,8 +6474,10 @@ export function createService(opts: ServeOptions) {
       return c && available.some((a) => a.provider === c.provider && a.id === c.id) ? { provider: c.provider, model: c.id } : undefined
     }
     const ref = (v: string) => (v.indexOf('/') > 0 ? { provider: v.slice(0, v.indexOf('/')), model: v.slice(v.indexOf('/') + 1) } : undefined)
-    // No credit left (an owner from open sign-in, say): Languid's picks would be refused, so one on their own connection.
-    const own = (budgetLeft(state, did) ?? Infinity) <= 0 ? available.find((m) => ownerFunded(did, m)) : undefined
+    // No credit left (an owner from open sign-in, say): Languid's picks would be refused, so one on their own
+    // connection: the newest model of the first one, not its catalog's first, which is its oldest (Grok 4.3, not 4.7).
+    const funded = (budgetLeft(state, did) ?? Infinity) <= 0 ? available.filter((m) => ownerFunded(did, m)) : []
+    const own = newestModel(funded.filter((m) => m.provider === funded[0]?.provider))
     return callable(state.owners?.[did]?.model) ??
       (own ? { provider: own.provider, model: own.id } : undefined) ??
       houseModels().map((v) => callable(ref(v))).find(Boolean) ??

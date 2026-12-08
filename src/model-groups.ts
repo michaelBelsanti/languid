@@ -60,3 +60,53 @@ export function makerOf(m: { provider: string; id: string }): string {
 export function pushRecent(recent: string[] | undefined, value: string): string[] {
   return [value, ...(recent ?? []).filter((v) => v !== value)].slice(0, RECENT_KEPT)
 }
+
+/**
+ * A model's version from its id, for "newest": the short numbers in it (`grok-4.7` → [4, 7],
+ * `claude-opus-4-5-20251101` → [4, 5]; a date isn't a version), and OpenRouter's `~maker/…-latest`
+ * aliases above every number. Catalogs list a provider's models oldest first, so without this the
+ * first one connected was the oldest (Cameron, 2026-12-08: a new account on a Grok plan got Grok 4.3, not 4.7).
+ */
+export function modelVersion(id: string): number[] {
+  const name = id.slice(id.lastIndexOf('/') + 1)
+  if (/-latest$/.test(name)) return [Infinity]
+  return name.split(/[-.]/).filter((t) => /^\d{1,3}$/.test(t)).map(Number)
+}
+
+function compareVersions(a: number[], b: number[]) {
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const d = (a[i] ?? 0) - (b[i] ?? 0)
+    if (d) return d
+  }
+  return 0
+}
+
+/** A provider's small, cheap tier, which is never the one picked as its newest. */
+const SMALL_TIER = /(^|[-.])(haiku|luna|mini|nano|flash|lite|small|tiny)([-.]|$)/
+
+/** The models in catalog order, each maker's newest first (makers keep their first place, for OpenRouter). */
+export function newestFirst<T extends { provider: string; id: string }>(models: T[]): T[] {
+  const makerAt = new Map<string, number>()
+  for (const m of models) if (!makerAt.has(makerOf(m))) makerAt.set(makerOf(m), makerAt.size)
+  return models
+    .map((m, i) => ({ m, i, maker: makerAt.get(makerOf(m))!, v: modelVersion(m.id) }))
+    .sort((a, b) => a.maker - b.maker || compareVersions(b.v, a.v) || a.i - b.i)
+    .map((x) => x.m)
+}
+
+/**
+ * The model an owner gets on a connection they just made: the newest version from the maker its catalog
+ * lists first (OpenRouter's lists Anthropic first), and of the models of that version, not a small tier,
+ * then the cheapest, so a plan's limits last: Grok 4.7, GPT-6.2 Sol, Claude Sonnet 5.5, OpenRouter's
+ * latest Sonnet. Undefined for no models.
+ */
+export function newestModel<T extends { provider: string; id: string; cost?: { input: number } }>(models: T[]): T | undefined {
+  if (!models.length) return undefined
+  const maker = makerOf(models[0])
+  const same = models.filter((m) => makerOf(m) === maker)
+  const top = same.reduce((v, m) => (compareVersions(modelVersion(m.id), v) > 0 ? modelVersion(m.id) : v), modelVersion(same[0].id))
+  const newest = same.filter((m) => compareVersions(modelVersion(m.id), top) === 0)
+  const full = newest.filter((m) => !SMALL_TIER.test(m.id.slice(m.id.lastIndexOf('/') + 1)))
+  const pool = full.length ? full : newest
+  return pool.reduce((best, m) => ((m.cost?.input ?? Infinity) < (best.cost?.input ?? Infinity) ? m : best))
+}
