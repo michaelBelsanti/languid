@@ -301,8 +301,7 @@ test('owner invites, sign-up, and budgets', async (t) => {
   const docs = await fetch(`${url}/docs/quickstart`)
   assert.equal(docs.status, 200)
   const docsHtml = await docs.text()
-  // Another service than languid.ai: its URL, and no handle (the browser asks).
-  assert.ok(docsHtml.includes(`languid login --url ${url}<`))
+  // Another service than languid.ai: the install command names its URL (the quick start has no login step since 2026-12-08).
   // (One-line commands are highlighted, so look at the text.)
   assert.ok(docsHtml.replace(/<[^>]+>/g, '').includes(`curl -fsSL ${url}/install | sh`))
   // The install script it names: this service and the code's tarball filled in, and valid sh.
