@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 291, date: '2026-12-08', title: 'Home sits in the middle', body: 'On a wide window, Home is centered in the space beside the sidebar, and the model under the box and each suggestion line up under the + button.', href: '/docs/quickstart' },
   { n: 290, date: '2026-12-08', title: 'Agents say who they are, briefly', body: "A new agent introduces themselves as your agent and says which account they run on, starts out knowing the name and bio on your public profile, and keeps replies short: a few lines for what they can do, one command for connecting a computer. Agents you already have pick up the shorter replies too.", href: '/docs/agents' },
   { n: 289, date: '2026-12-08', title: 'Plainer names for agent accounts', body: 'When you make an agent, a new account of its own on Languid is now called New account, and Billing lists these as Agent accounts. The price and credit stay the same.', href: '/docs/agents#agent-accounts' },
   { n: 288, date: '2026-12-08', title: 'Your agent can answer on Bluesky', body: 'Turn on Wake on Bluesky mentions in Settings → Permissions, and your agent wakes when someone mentions it, replies to it or quotes it on Bluesky, with each conversation in a thread of its own.', href: '/docs/agents#wake-your-agent-on-bluesky-mentions' },

@@ -83,6 +83,11 @@ const cmd = (text: string, label = 'Copy command') =>
 export const HOME_STYLE =
   '<style>' +
   // The greeting and the box sit in the middle of the page; on a phone they start near the top.
+  // Home's column centers in the space right of the rail, like the chat: the app's 72rem page cap would pin it left (Cameron, 2026-12-08).
+  'body.app .app-body>main:has(>.home){max-width:none}' +
+  // One icon line and one text line down the column: the model's spark and each suggestion's icon sit under the + (its
+  // centre is the box's 1px edge, --s-1 of padding and half a control in), and their words start together --s-2 after.
+  '.home{--icon-x:calc(1px + var(--s-1) + var(--control) / 2)}' +
   '.home{display:flex;flex-direction:column;justify-content:center;max-width:34rem;min-height:calc(100dvh - 3.5rem - var(--s-7) * 2);margin:0 auto;padding:var(--s-5) 0 var(--s-6)}' +
   '.home .notice{margin:0 0 var(--s-4)}' +
   '.home .greet{display:flex;align-items:center;justify-content:center;gap:var(--s-3);margin:0 0 var(--s-5)}' +
@@ -96,12 +101,12 @@ export const HOME_STYLE =
   '.home .ask textarea:placeholder-shown{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
   '.home .ask .ask-box.multi textarea{order:-1;flex-basis:100%}.home .ask .ask-box.multi .tray{order:-2}' +
   '.home .ask .tray{flex-basis:100%;display:flex;flex-wrap:wrap;gap:var(--s-2);margin:var(--s-1) var(--s-1) var(--s-2)}.home .ask .tray[hidden]{display:none}.home .ask .tray span{display:inline-flex;align-items:center;height:var(--control-sm);padding:0 var(--s-3);border:1px solid var(--line);border-radius:var(--r-pill);font-size:var(--t-xs);color:var(--ink2)}' +
-  '.home .ask .bar{display:flex;align-items:center;gap:var(--s-2);padding:0 var(--s-1)}' +
+  '.home .ask .bar{display:flex;align-items:center;gap:var(--s-2);padding:0 0 0 calc(var(--icon-x) - 7px - var(--s-2))}' +
   '.home .ask .plus{flex:none;margin:0;display:grid;place-items:center;width:var(--control);height:var(--control);border:0;border-radius:50%;color:var(--muted);cursor:pointer}.home .ask .plus:hover{background:var(--tint2);color:var(--fg)}.home .ask .plus svg{width:16px;height:16px}' +
   '.home .ask .plus input{display:none}' +
   // The model as the chat shows it under its box: quiet text that lights up on hover.
   '.home .ask .bar{position:relative}' +
-  '.home .ask .model:not([data-control]):not([data-control]){display:inline-flex;align-items:center;gap:var(--s-1);height:24px;margin:var(--s-1) 0 0;padding:0 var(--s-2);border:0;border-radius:var(--r-pill);background:transparent;font:inherit;font-size:var(--t-xs);color:var(--muted);white-space:nowrap;max-width:16rem;cursor:pointer}' +
+  '.home .ask .model:not([data-control]):not([data-control]){display:inline-flex;align-items:center;gap:var(--s-2);height:24px;margin:var(--s-1) 0 0;padding:0 var(--s-2);border:0;border-radius:var(--r-pill);background:transparent;font:inherit;font-size:var(--t-xs);color:var(--muted);white-space:nowrap;max-width:16rem;cursor:pointer}' +
   '.home .ask .model:hover,.home .ask .model[aria-expanded=true]{background:var(--tint2);color:var(--fg)}.home .ask .model span{overflow:hidden;text-overflow:ellipsis}' +
   '.home .ask .model svg{width:14px;height:14px;flex:none}.home .ask .model .chev{width:10px;height:10px;transform:rotate(90deg)}' +
   '.home .ask .model-menu{position:absolute;top:calc(100% + 6px);left:0;z-index:5;min-width:15rem;max-width:calc(100vw - 2rem);padding:var(--s-1);border:1px solid var(--line);border-radius:var(--r-panel);background:var(--bg);animation:grow .12s ease-out;transform-origin:top left}' +
@@ -122,8 +127,8 @@ export const HOME_STYLE =
   // Suggestions: hairline rows, an icon, one line and a muted one under it.
   '.home .sugg{list-style:none;margin:var(--s-5) 0 0;padding:0}' +
   '.home .sugg li{padding:0;text-indent:0;border-top:1px solid var(--hair)}.home .sugg li::before{content:none}.home .sugg li:first-child{border-top:0}' +
-  '.home .sugg a{display:flex;align-items:baseline;gap:var(--s-3);padding:var(--s-2) var(--s-1);border-radius:10px;color:var(--ink2);text-decoration:none}.home .sugg a:hover{background:var(--tint);color:var(--fg)}' +
-  '.home .sugg svg{width:15px;height:15px;flex:none;color:var(--muted);transform:translateY(2px)}' +
+  '.home .sugg a{display:flex;align-items:baseline;gap:var(--s-2);padding:var(--s-2) var(--s-1) var(--s-2) calc(var(--icon-x) - 7px);border-radius:10px;color:var(--ink2);text-decoration:none}.home .sugg a:hover{background:var(--tint);color:var(--fg)}' +
+  '.home .sugg svg{width:14px;height:14px;flex:none;color:var(--muted);transform:translateY(2px)}' +
   '.home .sugg .t{flex:1;min-width:0;font-size:var(--t-sm);line-height:1.45;overflow-wrap:anywhere}.home .sugg small{display:block;font-size:var(--t-xs);color:var(--muted)}' +
   // Setup: one faint line at the foot that opens into the steps.
   '.setup{margin:var(--s-6) 0 0}' +
@@ -155,7 +160,7 @@ export const HOME_STYLE =
   '.tool h3 .on{font-weight:400;font-size:var(--t-xs);color:var(--muted)}.tool h3 a{margin-left:auto;font-weight:400}' +
   '.tool p{margin:var(--s-1) 0 0;font-size:var(--t-sm);color:var(--muted)}' +
   '@media (max-width:47.99rem){' +
-    '.home{justify-content:flex-start;min-height:0;padding-top:var(--s-6)}' +
+    '.home{--icon-x:calc(1px + var(--s-1) + 1.25rem);justify-content:flex-start;min-height:0;padding-top:var(--s-6)}' +
     '.app-body>main .home .greet h1{font-size:2rem;text-align:left}.home .greet{justify-content:flex-start}' +
     '.home .ask .ask-box .go:not([data-control]):not([data-control]){width:2.5rem;height:2.5rem}.home .ask .plus{width:2.5rem;height:2.5rem}' +
     '.step .body{padding-left:var(--s-4)}' +
