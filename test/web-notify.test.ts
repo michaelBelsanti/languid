@@ -416,7 +416,7 @@ test('Notifications page: a failed send shows under the address field, and the E
   const empty = String(notifyPage({ ...base, email: { configured: true, verified: false, pending: false, on: false } }).body)
   assert.doesNotMatch(empty, /We send a code|Add your account email first/)
   assert.match(empty, /aria-label="Notify me on email" disabled>[^]*?<\/button><label class="ntf-add" for="ntf-email">Add email<\/label>/)
-  assert.match(empty, /aria-label="Notify me on Discord" disabled>[^]*?<\/button><a class="ntf-add" href="\/discord">Add a bot<\/a>/)
+  assert.match(empty, /aria-label="Notify me on Discord" disabled>[^]*?<\/button><a class="ntf-add" href="\/settings\/apps\/discord">Add a bot<\/a>/)
   assert.match(empty, /id="ntf-email"/)
   const failed = String(notifyPage({ ...base, email: { configured: true, verified: false, pending: false, on: false }, emailError: "Couldn't send the confirmation code. Try again later." }).body)
   assert.match(failed, /aria-invalid="true" aria-describedby="ntf-email-err"/)

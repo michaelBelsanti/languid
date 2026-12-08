@@ -38,6 +38,8 @@ export interface AppsView {
     servers: AppsServer[]
   }
   mcpUrl: string
+  /** The agent's Discord and Telegram bots by name (every agent's, with no agent). */
+  chat: { discord: string[]; telegram: string[] }
   notice?: { text: string; error?: boolean }
 }
 
@@ -125,6 +127,8 @@ export function appsHubPage(v: AppsView): Page {
   const from = section(
     a ? `Talk to ${a.label} from` : 'Talk to your agents from',
     `<ul class="k-list">` +
+      linkRow('/settings/apps/discord', 'D', true, 'Discord', v.chat.discord.length ? esc(v.chat.discord.join(', ')) : 'Add a bot') +
+      linkRow('/settings/apps/telegram', 'T', true, 'Telegram', v.chat.telegram.length ? esc(v.chat.telegram.join(', ')) : 'Link Telegram') +
       plainRow('C', true, 'Claude and ChatGPT', `Custom connector · <code>${esc(v.mcpUrl)}</code>`, copy(v.mcpUrl, 'Copy address')) +
       plainRow('›', true, 'Claude Code', `<code>${esc(`claude mcp add --transport http languid ${v.mcpUrl}`)}</code>`, copy(`claude mcp add --transport http languid ${v.mcpUrl}`)) +
       (a ? plainRow('π', true, 'pi, Zed and other ACP apps', `<code>${esc(`languid acp ${a.handle}`)}</code>`, copy(`languid acp ${a.handle}`)) : '') +

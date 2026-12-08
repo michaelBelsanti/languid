@@ -139,7 +139,7 @@ export function discordPage(v: DiscordView): Page {
       notice(v.notice) +
       (v.bots.length ? section('Bots', list) : '') +
       add,
-    { path: '/discord', app: true, settings: true },
+    { path: '/settings/apps/discord', app: true, settings: true },
   )
 }
 
@@ -234,6 +234,6 @@ export function discordBotPage(v: BotView): Page {
       section('Recent activity', log) +
       (b.error ? '' : section('Bot token', tokenForm(false) + `<p class="k-tip">Paste a new token after you reset it or turn on an intent.</p>`)) +
       `<div class="k-danger"><form method="post" action="${action}">${hidden('action', 'remove')}<button class="k-quiet" title="${esc(`${agent} keeps every thread.`)}">Remove ${esc(b.name)}</button></form></div>`,
-    { path: '/discord', app: true, settings: true },
+    { path: '/settings/apps/discord', app: true, settings: true },
   )
 }

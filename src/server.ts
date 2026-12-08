@@ -10942,13 +10942,17 @@ export function createService(opts: ServeOptions) {
     const done = takeNotice(owner, '/settings/apps', 'done', url.searchParams.get('done')?.slice(0, 300))
     const failed = takeNotice(owner, '/settings/apps', 'error', url.searchParams.get('error')?.slice(0, 300))
     const shown = failed ? { text: failed, error: true } : done ? { text: done } : undefined
-    if (!name) return appsHubPage({ agents, mcpUrl, ...(shown ? { notice: shown } : {}) })
+    const chat = (n?: string) => ({
+      discord: discord.list(owner).filter((b) => !n || b.agent === n).map((b) => b.name),
+      telegram: telegram.list(owner).filter((b) => (!n || b.agent === n) && b.linked).map((b) => (b.username ? `@${b.username}` : b.name)),
+    })
+    if (!name) return appsHubPage({ agents, mcpUrl, chat: chat(), ...(shown ? { notice: shown } : {}) })
     // An agent whose account can't be reached now still leaves the page: where to talk from, and the other agents.
     const h = await store(name, owner).catch((e: unknown) => {
       log(`settings/apps: can't open ${name}: ${e instanceof Error ? e.message : String(e)}`)
       return undefined
     })
-    if (!h) return appsHubPage({ agents, mcpUrl, notice: { text: `Languid can’t reach ${label(name)}’s account right now.`, error: true } })
+    if (!h) return appsHubPage({ agents, mcpUrl, chat: chat(name), notice: { text: `Languid can’t reach ${label(name)}’s account right now.`, error: true } })
     const m = h.mcp as AgentMcp
     const remote = m.servers().filter((s) => s.url)
     // Each server's tools as last seen, else a quick look: a slow server shows without a count.
@@ -10969,6 +10973,7 @@ export function createService(opts: ServeOptions) {
     return appsHubPage({
       agents,
       mcpUrl,
+      chat: chat(name),
       ...(shown ? { notice: shown } : {}),
       agent: {
         name,
@@ -13008,6 +13013,15 @@ export function createService(opts: ServeOptions) {
     // An address that keeps presenting wrong tokens gets nothing until its bucket refills.
     const cooling = limiter?.wait('authFailures', ip) ?? 0
     if (cooling) return tooMany(res, cooling, `too many requests with a wrong token from this address; try again in ${cooling}s`)
+    // Discord and Telegram live under Settings → Apps (Cameron, 2026-12-08: "That should be moved into apps as well"). Their
+    // pages answer at /settings/apps/<app>…, handled as their old addresses; an old page address (a GET) moves there.
+    // Webhooks, avatars and form posts keep the old addresses.
+    const chatApp = /^\/settings\/apps\/(discord|telegram)(\/[^/]+)?$/.exec(url.pathname)
+    if (chatApp) url.pathname = `/${chatApp[1]}${chatApp[2] ?? ''}`
+    else if ((req.method === 'GET' || req.method === 'HEAD') && /^\/(discord|telegram)(\/[^/]+)?$/.test(url.pathname) && url.pathname !== '/telegram/link') {
+      res.writeHead(301, { location: `/settings/apps${url.pathname}${url.search}` })
+      return res.end()
+    }
     for (const r of routes) if (r.match(url)) return r.handle(url, req, res, ip)
     // Files held in memory (the icon, the font, the page scripts) cost nothing to send and aren't limited:
     // every page loads them, and in a room on one address they'd use up its page budget.

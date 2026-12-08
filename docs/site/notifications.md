@@ -19,8 +19,8 @@ Your account email is where Languid writes to you about your account: when your 
 
 | Place | Set up first |
 | --- | --- |
-| **Discord** | Give your agent a bot on [Discord](/discord) ([how](discord.md)). Your agent's bot sends you a direct message. |
-| **Telegram** | Link your Telegram account on [Telegram](/telegram) ([how](telegram.md)). You get a direct message. |
+| **Discord** | Give your agent a bot on [Settings → Apps → Discord](/settings/apps/discord) ([how](discord.md)). Your agent's bot sends you a direct message. |
+| **Telegram** | Link your Telegram account on [Settings → Apps → Telegram](/settings/apps/telegram) ([how](telegram.md)). You get a direct message. |
 | **Email** | Add your [account email](#add-your-account-email) first. Notifications come from notifications@languid.ai. |
 | **Browser** | Press **Turn on here** on each computer or phone. On an iPhone or iPad, add Languid to your Home Screen first, then turn it on from there. |
 

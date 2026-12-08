@@ -68,10 +68,10 @@ test('Link Telegram is a link that redirects to t.me with a fresh code, for the 
   assert.match(shared.headers.get('location')!, /^\/telegram\?error=/)
 
   // Add a bot is its own page; a bad form comes back to it with the reason.
-  const list = await (await get('/telegram')).text()
+  const list = await (await get('/settings/apps/telegram')).text()
   assert.match(list, /<a class="k-btn k-primary" href="\/telegram\/new">Add a bot<\/a>/)
   assert.doesNotMatch(list, /<summary>Set up/)
-  const add = await get('/telegram/new?agent=first')
+  const add = await get('/settings/apps/telegram/new?agent=first')
   assert.equal(add.status, 200)
   const addHtml = await add.text()
   assert.match(addHtml, /<form method="post" action="\/telegram\/new"/)
@@ -79,7 +79,7 @@ test('Link Telegram is a link that redirects to t.me with a fresh code, for the 
   const bad = await fetch(`${url}/telegram/new`, { method: 'POST', redirect: 'manual', headers: { cookie: `languid_session=${aliceToken}`, origin: url, 'content-type': 'application/x-www-form-urlencoded' }, body: 'agent=nobody&token=x' })
   assert.equal(bad.status, 303)
   assert.match(bad.headers.get('location')!, /^\/telegram\/new/)
-  assert.equal((await get('/telegram/new', '')).headers.get('location'), '/')
+  assert.equal((await get('/settings/apps/telegram/new', '')).headers.get('location'), '/')
 })
 
 test('the pages link instead of posting, and only /telegram may send a form to t.me', () => {

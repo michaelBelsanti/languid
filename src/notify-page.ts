@@ -61,12 +61,12 @@ export function notifyPage(v: NotifyView): Page {
   const d = v.discord
   const discord = d.bots.length
     ? row(toggle('discord', 'Discord', d.on) + note(`Direct messages from ${from(d.bots.map((b) => b.name), 'your agents’ bots')}`) + (d.on ? testButton('discord') : ''))
-    : row(offSwitch('Discord') + '<a class="ntf-add" href="/discord">Add a bot</a>')
+    : row(offSwitch('Discord') + '<a class="ntf-add" href="/settings/apps/discord">Add a bot</a>')
 
   const tg = v.telegram
   const telegram = tg.linked.length
     ? row(toggle('telegram', 'Telegram', tg.on) + note(`Direct messages from ${from(tg.linked.map((b) => b.name), 'your agents')}`) + (tg.on ? testButton('telegram') : ''))
-    : row(offSwitch('Telegram') + '<a class="ntf-add" href="/telegram">Link Telegram</a>')
+    : row(offSwitch('Telegram') + '<a class="ntf-add" href="/settings/apps/telegram">Link Telegram</a>')
 
   const e = v.email
   const err = v.emailError ?? ''

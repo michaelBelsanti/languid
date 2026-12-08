@@ -127,7 +127,7 @@ export function telegramPage(v: TelegramView): Page {
       notice(v.notice) +
       section('Connected', rows || `<p class="k-empty">Nothing connected yet.</p>`, rows && v.shared ? '<span>Send /agent in Telegram to switch</span>' : '') +
       shared,
-    { path: '/telegram', app: true, settings: true, formAction: "'self' https://t.me" },
+    { path: '/settings/apps/telegram', app: true, settings: true, formAction: "'self' https://t.me" },
   )
 }
 
@@ -158,7 +158,7 @@ export function telegramNewPage(v: TelegramNewView): Page {
       `<div class="k-head"><div><h1>Add a bot</h1></div></div>` +
       notice(v.notice) +
       body,
-    { path: '/telegram', app: true, settings: true },
+    { path: '/settings/apps/telegram', app: true, settings: true },
   )
 }
 
@@ -250,6 +250,6 @@ export function telegramBotPage(v: TelegramBotView): Page {
       section('Recent activity', log) +
       token +
       `<div class="k-danger"><form method="post" action="${action}">${hidden('action', 'remove')}<button class="k-quiet" title="${esc(`${agent} keeps the threads.`)}">${b.shared ? 'Unlink Telegram' : `Remove ${esc(bot)}`}</button></form></div>`,
-    { path: '/telegram', app: true, settings: true },
+    { path: '/settings/apps/telegram', app: true, settings: true },
   )
 }

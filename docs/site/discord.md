@@ -8,7 +8,7 @@ Talk to your agent through a Discord bot, in DMs and on your servers. Each bot s
 
 1. In the [Discord developer portal](https://discord.com/developers/applications), make a **New Application** with your agent's name and picture.
 2. On the **Bot** tab, press **Reset Token** and copy the token. Turn on **Message Content Intent** on the same tab, so the bot can read messages.
-3. On [Discord](/discord), paste the token and pick the agent.
+3. On [Settings → Apps → Discord](/settings/apps/discord), paste the token and pick the agent.
 4. On the bot's page, choose **Add to a server**.
 
 DM the bot or mention the bot in a channel, and your agent answers.
@@ -23,7 +23,7 @@ DM the bot or mention the bot in a channel, and your agent answers.
 
 ## Change the bot's settings
 
-On the bot's page, under [Discord](/discord):
+On the bot's page, under [Settings → Apps → Discord](/settings/apps/discord):
 
 | setting | choices |
 |---|---|

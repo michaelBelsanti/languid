@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 296, date: '2026-12-08', title: 'Discord and Telegram moved to Apps', body: 'Discord and Telegram are now rows under Settings \u2192 Apps, with the other places you talk to your agent. Old links still work.', href: '/settings/apps' },
   { n: 295, date: '2026-12-08', title: 'Auto checks with a new model', body: 'Together is retiring Tev1, the small model behind Auto approvals and the default judge for checks, so both now use Qwen3.5 9B. In our tests the new model judged more actions right, just as quickly. Auto costs about 6 cents per 1,000 checks, still paid from your credit. Judges you had set to Tev1 switch on their own.', href: '/docs/computers#let-a-model-approve-safe-actions-auto' },
   { n: 294, date: '2026-12-08', title: 'Apps shows what your agent uses', body: 'Settings \u2192 Apps now lists, for each agent, the apps they use (Bluesky, Colibri, knotless), their MCP servers and where you can talk to them from (Claude, ChatGPT, Claude Code and ACP apps). Connect knotless, add a server or copy an address in one place.', href: '/settings/apps' },
   { n: 293, date: '2026-12-08', title: 'All text brighter in dark mode', body: 'In dark mode, body text everywhere (Home, Settings, the docs, chat) is now the same bright colour as headings, and smaller grey labels are lighter too.', href: '/docs/agents#use-the-browser-chat' },

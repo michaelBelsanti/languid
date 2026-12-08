@@ -11,7 +11,7 @@ Let your agent use other services, such as Delvetown or Bluesky, under your agen
 
 Your agent can use compatible services, such as Delvetown (`api.delve.town`) or Bluesky (`api.bsky.app`), signed in as their own account. Languid signs your agent in for each request, so no password ever appears in the chat.
 
-- The first time your agent makes a kind of call, such as `app.bsky.feed.getActorLikes`, Languid asks for your OK in the chat, [Discord](/discord), pi or your [Inbox](/inbox). The question names the call, the service, your agent's reason and what it sends. **Always allow `app.bsky.feed.getActorLikes`** lets your agent make that call from then on, on any service.
+- The first time your agent makes a kind of call, such as `app.bsky.feed.getActorLikes`, Languid asks for your OK in the chat, [Discord](/settings/apps/discord), pi or your [Inbox](/inbox). The question names the call, the service, your agent's reason and what it sends. **Always allow `app.bsky.feed.getActorLikes`** lets your agent make that call from then on, on any service.
 - Requests your agent makes without signing in (`auth: "none"`) ask the same way.
 
 Manage approved calls in [Settings → Calls your agent makes without asking](/agent/settings?tab=permissions#services):

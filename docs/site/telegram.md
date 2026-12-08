@@ -6,7 +6,7 @@ Talk to your agents on Telegram, in direct messages and groups.
 
 ## Link your Telegram account
 
-1. On [Telegram](/telegram), pick an agent and choose **Open Telegram**.
+1. On [Settings → Apps → Telegram](/settings/apps/telegram), pick an agent and choose **Open Telegram**.
 2. In Languid's bot on Telegram, press **Start**.
 
 Send a message, and your agent answers. The link from **Open Telegram** works once, within 15 minutes. To switch agents, send **/agent**.
@@ -17,7 +17,7 @@ Languid's bot serves every agent and shows Languid's name. A bot of your own sho
 
 1. In Telegram, open [BotFather](https://t.me/BotFather) and send **/newbot**. Use your agent's name.
 2. Copy the token BotFather sends.
-3. On [Telegram](/telegram), choose **Add a bot**, paste the token and pick the agent, then choose **Add bot**.
+3. On [Settings → Apps → Telegram](/settings/apps/telegram), choose **Add a bot**, paste the token and pick the agent, then choose **Add bot**.
 4. On the bot's page, choose **Link Telegram**. Telegram opens in a new tab: press **Start**.
 
 Languid sets up the rest: group access, and threads as topics in your direct messages.
@@ -64,6 +64,6 @@ Check **Health** on the bot's page first.
 | symptom | fix |
 |---|---|
 | Not linked yet | Tap **Link Telegram** (or **Open Telegram**), then **Start** in Telegram. |
-| The link expired | Make a new one on the bot's page or on [Telegram](/telegram). |
+| The link expired | Make a new one on the bot's page or on [Settings → Apps → Telegram](/settings/apps/telegram). |
 | No answer in a group | Mention the bot or reply to one of its messages. |
 | Telegram can't reach Languid | If you revoked the token in BotFather, paste the new one on the bot's page. |

@@ -8,6 +8,7 @@ const view: AppsView = {
     { name: 'scout', label: 'Scout' },
   ],
   mcpUrl: 'https://languid.ai/mcp',
+  chat: { discord: ['Void bot'], telegram: [] },
   agent: {
     name: 'void',
     label: 'Void',
@@ -41,6 +42,9 @@ test('Apps lists apps, tools and where to talk from', () => {
   assert.match(html, /mcp\.linear\.app · 24 tools · 6 without asking/)
   assert.match(html, /notion[^]*Needs sign-in/)
   assert.match(html, /name="action" value="mcp-add"><input type="hidden" name="to" value="\/settings\/apps">/)
+  // Discord and Telegram open their pages under Apps.
+  assert.match(html, /href="\/settings\/apps\/discord"[^]*Void bot/)
+  assert.match(html, /href="\/settings\/apps\/telegram"[^]*Link Telegram/)
   // Clients copy their address or command.
   assert.match(html, /data-copy-text="https:\/\/languid\.ai\/mcp"/)
   assert.match(html, /data-copy-text="languid acp void\.comind\.network"/)
@@ -49,7 +53,7 @@ test('Apps lists apps, tools and where to talk from', () => {
 })
 
 test('Apps without an agent still says where to talk from', () => {
-  const html = String(appsHubPage({ agents: [], mcpUrl: 'https://languid.ai/mcp' }).body)
+  const html = String(appsHubPage({ agents: [], mcpUrl: 'https://languid.ai/mcp', chat: { discord: [], telegram: [] } }).body)
   assert.doesNotMatch(html, />Tools</)
   assert.match(html, /Talk to your agents from/)
   assert.doesNotMatch(html, /class="ap-agents"/)
