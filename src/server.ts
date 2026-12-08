@@ -7511,7 +7511,7 @@ export function createService(opts: ServeOptions) {
             asked === 'chatgpt' || asked === 'grok' ? { provider: asked, ...(await chatgpt.status(who.did, asked === 'grok' ? XAI : CODEX)) }
             : asked === 'claude' || (asked === 'openrouter' && openrouterOn) ? { provider: asked }
             : undefined
-          return writePage(req, res, welcomePage({ name: '', creditStep: true, openrouter: openrouterOn, ...(houseModels()[0] === INKLING ? { house: 'Inkling 2 Small' } : {}), ...(connecting ? { connecting } : {}), ...(failed ? { error: failed } : {}) }))
+          return writePage(req, res, welcomePage({ name: '', creditStep: true, openrouter: openrouterOn, ...(connecting ? { connecting } : {}), ...(failed ? { error: failed } : {}) }))
         }
         const rawJob = query.get('job')
         const job = isFirstJob(rawJob) ? rawJob : undefined

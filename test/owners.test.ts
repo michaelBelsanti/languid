@@ -206,7 +206,7 @@ test('owner invites, sign-up, and budgets', async (t) => {
     assert.match(gated, /<h1>Add credit or connect a model\.<\/h1>/)
     // A button per connection: the plans and OpenRouter start their sign-in with next=/, Claude opens its key form.
     // A tile per way: Languid's credit, the plans start their sign-in in the card, Claude and OpenRouter open theirs.
-    assert.match(gated, /<li class="wide"><a class="wl-prov" href="\/billing\?next=\/"><svg class="logo"/)
+    assert.match(gated, /<li class="wide"><a class="wl-prov" href="\/billing\?next=\/"><svg class="logo"[\s\S]*?<b>Languid credit<\/b><small>Buy credit<\/small><\/span><\/a><details class="wl-info"><summary aria-label="About Languid credit">/)
     for (const action of ['connect', 'grok-connect']) assert.match(gated, new RegExp(`name="action" value="${action}"><input type="hidden" name="from" value="welcome"><input type="hidden" name="next" value="/"><button class="wl-prov"><svg`), action)
     for (const p of ['claude', 'openrouter']) assert.match(gated, new RegExp(`<a class="wl-prov" href="/\\?connect=${p}"><svg`), p)
 

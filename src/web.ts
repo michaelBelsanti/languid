@@ -3236,7 +3236,12 @@ const WELCOME_STYLE = [
   '.wl-provs{list-style:none;margin:1.75rem 0 0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem}.wl-provs>li{margin:0;padding:0;text-indent:0}.wl-provs li::before{content:none}.wl-provs form{margin:0}',
   'body .wl-provs .wl-prov{display:flex;align-items:center;gap:.75rem;width:100%;height:auto;min-height:3.75rem;margin:0;padding:.7rem 1rem;border:1px solid var(--hair);border-radius:var(--r-block);background:none;color:var(--fg);font:inherit;font-size:var(--t-md);text-align:left;text-decoration:none;cursor:pointer;transition:border-color var(--fast)}',
   'body .wl-provs .wl-prov:hover{border-color:var(--fg);background:none;color:var(--fg)}body .wl-provs .wl-prov:focus-visible{outline:1.5px solid var(--fg);outline-offset:2px}',
-  '.wl-provs>li.wide{grid-column:1/-1}',
+  '.wl-provs>li.wide{grid-column:1/-1;position:relative}.wl-provs>li.wide>.wl-prov{padding-right:3.25rem}',
+  // The Languid tile's info bubble: an (i) at its right edge, the note below it on hover or tap.
+  '.wl-info{position:absolute;top:0;right:0;bottom:0;display:flex;align-items:center;padding:0 .9rem}.wl-info>summary{list-style:none;display:grid;place-items:center;width:1.75rem;height:1.75rem;border-radius:50%;color:var(--muted);cursor:pointer}.wl-info>summary::-webkit-details-marker{display:none}',
+  '.wl-info>summary:hover,.wl-info[open]>summary{color:var(--fg)}.wl-info>summary:focus-visible{outline:1.5px solid var(--fg);outline-offset:1px}.wl-info svg{width:1.1rem;height:1.1rem}',
+  '.wl-info>p{position:absolute;z-index:2;top:calc(100% + .4rem);right:0;width:min(18rem,calc(100vw - 3rem));margin:0;padding:.7rem .9rem;border:1px solid var(--line);border-radius:var(--r-block);background:var(--bg);color:var(--fg);font-size:var(--t-sm);line-height:1.45;box-shadow:0 6px 20px rgb(0 0 0/.12)}',
+  '.wl-info:not([open])>p{display:none}@media (hover:hover){.wl-info:hover>p{display:block}}',
   // A connection in progress: its mark beside the title, then a code, a key field or nothing.
   '.wl-conn{display:flex;align-items:center;gap:.9rem}.wl-conn svg{flex:none;width:2rem;height:2rem}',
   `.wl-code{margin:1.75rem 0 0}.wl-code dt{color:var(--muted);font-size:var(--t-sm)}.wl-code dd{margin:.3rem 0 0}.wl-code code{font-family:${MONO};font-size:2rem;letter-spacing:.08em;user-select:all;background:none;padding:0;border:0}`,
@@ -3258,6 +3263,7 @@ const WELCOME_STYLE = [
 export type AgentHome = 'new' | 'existing' | 'self'
 export const isAgentHome = (v: unknown): v is AgentHome => v === 'new' || v === 'existing' || v === 'self'
 
+const ICON_INFO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5"/><circle cx="12" cy="7.75" r=".9" fill="currentColor" stroke="none"/></svg>'
 const ICON_TICK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5.5 12.5 4 4 9-9"/></svg>'
 
 /**
@@ -3296,12 +3302,10 @@ export function welcomePage(v: {
   creditStep?: boolean
   /** The Credit step offers OpenRouter's sign-in (the service has a public URL for it to return to). */
   openrouter?: boolean
-  /** The model Languid's credit pays for, by name, on the Credit step's Languid tile. */
-  house?: string
   /** A connection the Credit step is making, shown in the card. */
   connecting?: CreditConnecting
 }): Page {
-  if (v.creditStep) return creditStepPage(v.error, { openrouter: v.openrouter, house: v.house, connecting: v.connecting })
+  if (v.creditStep) return creditStepPage(v.error, { openrouter: v.openrouter, connecting: v.connecting })
   const job: FirstJob = v.job && (v.job !== 'other' || v.task?.trim()) ? v.job : 'hello'
   // Their own account is the default whenever it's on offer (Cameron, 2026-12-03: push people to their own agent).
   const where: AgentHome = v.where === 'existing' && v.linkOffer ? 'existing' : v.where === 'new' ? 'new' : v.selfHandle ? 'self' : 'new'
@@ -3344,13 +3348,13 @@ export type CreditConnecting =
 /**
  * The welcome page's first step for an owner from open sign-in, who starts with no credit (Cameron, 2026-12-07): buy
  * credit or connect a model before the first agent. One tile per way, each with its mark (Cameron, 2026-12-08): Languid's
- * credit for the house model (Billing, then back here), and each connection Model connections offers. A connection
+ * credit (Billing, then back here; an info bubble says it covers few models), and each connection Model connections offers. A connection
  * happens in this card, never on Model connections: ChatGPT and Grok start their device sign-in and show the code here
  * (the page looks again every 3 seconds), Claude asks for its key here, OpenRouter goes to its own sign-in from here.
  * Once one connects, `/` is the Agent step. Forms post to /settings/models with from=welcome, which answers back here.
  * OpenRouter only when this service has a public URL for it to return to.
  */
-function creditStepPage(error?: string, o: { openrouter?: boolean; house?: string; connecting?: CreditConnecting } = {}): Page {
+function creditStepPage(error?: string, o: { openrouter?: boolean; connecting?: CreditConnecting } = {}): Page {
   const top =
     `<header class="wl-top"><a class="mark" href="/">${LOGO}<b>Languid</b></a>` +
     `<form method="post" action="/oauth/web/logout"><button>Sign out</button></form></header>`
@@ -3405,7 +3409,9 @@ function creditStepPage(error?: string, o: { openrouter?: boolean; house?: strin
   const link = (href: string, mark: string, name: string, sub: string, cls = '') => `<li${cls ? ` class="${cls}"` : ''}><a class="wl-prov" href="${href}">${face(mark, name, sub)}</a></li>`
   const tiles =
     `<ul class="wl-provs" aria-label="Add credit or connect a model">` +
-    link('/billing?next=/', LOGO, 'Languid credit', esc(o.house ?? 'Buy credit'), 'wide') +
+    // Languid's credit covers few models (Cameron, 2026-12-08): said in an info bubble, a <details> so a tap opens it on phones too.
+    `<li class="wide"><a class="wl-prov" href="/billing?next=/">${face(LOGO, 'Languid credit', 'Buy credit')}</a>` +
+    `<details class="wl-info"><summary aria-label="About Languid credit">${ICON_INFO}</summary><p role="note">Languid credit covers a small set of models to keep it affordable. For other models, connect a provider.</p></details></li>` +
     post('connect', MARK_OPENAI, 'ChatGPT', 'Your plan') +
     post('grok-connect', MARK_GROK, 'Grok', 'Your plan') +
     link('/?connect=claude', MARK_CLAUDE, 'Claude', 'API key') +
