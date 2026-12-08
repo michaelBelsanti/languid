@@ -47,7 +47,7 @@ import { AuthStreaks } from './auth-streaks.ts'
 import { ChatGPTConnections, CODEX, renewingChatGPT, withOwnerChatGPT, XAI, type Connection as SubscriptionConnection } from './chatgpt.ts'
 import { codexSpeeds } from './codex-speeds.ts'
 import { type Connection, naturalDesc, newestModel, pushRecent } from './model-groups.ts'
-import { isVia, now, NSID, onboardingMemory, languidSystemMemory, SYSTEM_DESCRIPTION, aboutAnswers, ABOUT_LIMITS, PACE_APPROVAL, ownerProfileMemory, parseOwnerProfile, withOwnerAnswers, type OwnerProfile, type ApprovalRequest, type ToolApproval, type ChatIntent, type ComputerNode, type MessagePart, type Schedule, type ToolCall, type Wakeup, type Machine } from './records.ts'
+import { isVia, now, NSID, onboardingMemory, languidSystemMemory, SYSTEM_DESCRIPTION, aboutAnswers, ABOUT_LIMITS, PACE_APPROVAL, ownerProfileMemory, publicProfileMemory, parseOwnerProfile, withOwnerAnswers, type OwnerProfile, type ApprovalRequest, type ToolApproval, type ChatIntent, type ComputerNode, type MessagePart, type Schedule, type ToolCall, type Wakeup, type Machine } from './records.ts'
 import { DEFAULT_SERVICE, displayNameOf, getAgent, home, loadState, peekState as peekStateOnDisk, saveState, updateState, type PendingTask, type State } from './state.ts'
 import { stateReader, type StateView } from './state-access.ts'
 import { agentRefusal, FREE_HOSTED_AGENTS, grandfatherFamiliars, hostedAgentsOf, hostedHere, pausedFamiliars, sameHost } from './agent-tier.ts'
@@ -6520,6 +6520,27 @@ export function createService(opts: ServeOptions) {
   /** Owners whose profile couldn't be read just now, and when to try again. */
   const ownerProfileRetry = new Map<string, number>()
 
+  /**
+   * A new agent's owner block: the owner's answers to Getting to know you, then their public profile from Bluesky's
+   * AppView (name and bio), so the agent's first reply starts from something (Cameron, 2026-12-08). Waits 3 seconds at most.
+   */
+  async function newOwnerAbout(did: string, profile: OwnerProfile | null | undefined): Promise<string | undefined> {
+    let pub: { displayName?: string; description?: string } | undefined
+    // Not under `node --test`: tests don't reach Bluesky.
+    if (!process.env.NODE_TEST_CONTEXT) {
+      try {
+        const r = await fetch(`https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor=${encodeURIComponent(did)}`, { signal: AbortSignal.timeout(3000) })
+        if (r.ok) {
+          const j = (await r.json()) as { displayName?: unknown; description?: unknown }
+          pub = { ...(typeof j.displayName === 'string' ? { displayName: j.displayName } : {}), ...(typeof j.description === 'string' ? { description: j.description } : {}) }
+        }
+      } catch (e) {
+        log(`public profile of ${did}: ${e instanceof Error ? e.message : e}`)
+      }
+    }
+    return [profile ? ownerProfileMemory(profile) : '', publicProfileMemory(pub)].filter(Boolean).join('\n\n') || undefined
+  }
+
   /** What the owner said they use Languid for: the profile, null when they haven't said, undefined when it can't be read now. */
   async function ownerProfileOf(did: string): Promise<OwnerProfile | null | undefined> {
     if (ownerProfiles.has(did)) return ownerProfiles.get(did)
@@ -7132,6 +7153,7 @@ export function createService(opts: ServeOptions) {
       let entry
       try {
         const profile = await ownerProfileOf(caller.did)
+        const ownerAbout = await newOwnerAbout(caller.did, profile)
         // Every new agent walks their owner through setup (onboardingMemory), then unpins the block;
         // an owner's later agents check whether setup is done first.
         const first = agentsOf(state, caller.did).length === 0
@@ -7139,7 +7161,7 @@ export function createService(opts: ServeOptions) {
         entry = await createAgent(state, name, {
           model: model ?? (await defaultModelFor(caller.did, state)),
           owner,
-          ...(profile ? { ownerAbout: ownerProfileMemory(profile) } : {}),
+          ...(ownerAbout ? { ownerAbout } : {}),
           ...(onboarding ? { onboarding } : {}),
         })
       } catch (e: any) {
@@ -7175,6 +7197,7 @@ export function createService(opts: ServeOptions) {
         try {
           const session = await protocol!.agent!(caller.did)
           const profile = await ownerProfileOf(caller.did)
+          const ownerAbout = await newOwnerAbout(caller.did, profile)
           const first = agentsOf(state, caller.did).length === 0
           const onboarding = 'origin' in signIn ? onboardingMemory({ origin: signIn.origin, install: installCommand(signIn.origin), sandboxes: !!sandboxes, first }) : undefined
           entry = await createSelfAgent(state, name, {
@@ -7182,7 +7205,7 @@ export function createService(opts: ServeOptions) {
             session,
             ...(caller.pds ? { pds: caller.pds } : {}),
             model: await defaultModelFor(caller.did, state),
-            ...(profile ? { ownerAbout: ownerProfileMemory(profile) } : {}),
+            ...(ownerAbout ? { ownerAbout } : {}),
             ...(onboarding ? { onboarding } : {}),
           })
         } catch (e: unknown) {
@@ -7230,6 +7253,7 @@ export function createService(opts: ServeOptions) {
         }
         const session = await protocol!.agent!(agent.did)
         const profile = await ownerProfileOf(ownerDid)
+        const ownerAbout = await newOwnerAbout(ownerDid, profile)
         const first = agentsOf(st, ownerDid).length === 0
         const onboarding = 'origin' in signIn ? onboardingMemory({ origin: signIn.origin, install: installCommand(signIn.origin), sandboxes: !!sandboxes, first }) : undefined
         const entry = await createLinkedAgent(st, n, {
@@ -7238,7 +7262,7 @@ export function createService(opts: ServeOptions) {
           session,
           ...(agent.pds ? { pds: agent.pds } : {}),
           model: await defaultModelFor(ownerDid, st),
-          ...(profile ? { ownerAbout: ownerProfileMemory(profile) } : {}),
+          ...(ownerAbout ? { ownerAbout } : {}),
           ...(onboarding ? { onboarding } : {}),
         }).catch((e: unknown) => {
           const message = e instanceof Error ? e.message : String(e)

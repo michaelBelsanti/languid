@@ -16,7 +16,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import { Session, XrpcError, xrpc, type AgentSession, type PdsCall } from './atproto/xrpc.ts'
 import { SpaceRepo } from './atproto/space.ts'
-import { NSID, now, ONBOARDING_DESCRIPTION, ONBOARDING_LABEL, type AgentConfig, type Block } from './records.ts'
+import { NSID, now, ONBOARDING_DESCRIPTION, ONBOARDING_LABEL, personaMemory, type AgentConfig, type Block } from './records.ts'
 import { type Account, type AgentEntry, type State, saveState, updateState } from './state.ts'
 import { DEFAULT_SYSTEM_PROMPT, toolDefinitionRecords } from './tools.ts'
 import type { AgentView, StateView } from './state-access.ts'
@@ -303,7 +303,7 @@ export function initialBlocks(name: string, agentDid: string, ownerDid: string, 
     {
       label: 'persona',
       description: 'Who you are: your name, character, and how you work.',
-      value: `I am ${name}, an agent hosted by languid. I am curious, direct, and careful with my owner's computers.`,
+      value: personaMemory(name, agentDid === ownerDid),
       limit: 5000,
       readOnly: false,
       pinned: true,

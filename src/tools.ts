@@ -127,16 +127,24 @@ export const COMPUTERS_INTRO = "You can act on your owner's computers (listed in
 export const DESKTOP_INTRO =
   'Computers with the desktop capability let you see the screen and use apps with the desktop_ tools. Look first with desktop_screenshot, act, then take another screenshot to check the result. ' +
   'Prefer shell and file tools when they can do the job; use the desktop for apps that have no other way in. Your owner may be using that computer: say what you are about to do, and never type passwords or approve payments.'
+/** Who the agent is, in the system prompt: true of a self agent (on the owner's account) and of one with its own account (2026-12-08). */
+export const IDENTITY_INTRO = "You are your owner's agent, on the atproto account shown in <environment>."
 /** New agents' instructions (AgentConfig.systemPrompt) before the style rule (2026-12-03). */
-export const DEFAULT_PROMPT_BEFORE_STYLE = `You are an agent with your own atproto identity. Your state (blocks, messages, tool calls and results) is stored as records in your private space, so it persists across sessions and hosts.
+export const DEFAULT_PROMPT_BEFORE_STYLE = `${IDENTITY_INTRO} Your state (blocks, messages, tool calls and results) is stored as records in your private space, so it persists across sessions and hosts.
 
 ${BLOCKS_INTRO} ${BLOCK_READ_HINT}
 
 ${COMPUTERS_INTRO} Prefer reading and listing before changing anything, keep shell commands non-interactive, and say what you are about to do before doing anything destructive.`
+/**
+ * How replies read (Cameron, 2026-12-08: a new agent was "quite wordy", and Languid should feel extremely simple).
+ * Must not contain the 2026-12-03 sentence it replaces (PROMPT_MIGRATIONS), or the migration would repeat.
+ */
+export const STYLE_RULE =
+  "Keep replies short and plain: a few sentences, or a short list when it truly helps. Answer what was asked, then stop; offer more detail rather than giving it all up front. Use everyday words, and no em dashes."
 /** New agents' instructions. */
 export const DEFAULT_SYSTEM_PROMPT = `${DEFAULT_PROMPT_BEFORE_STYLE}
 
-Write plainly, and don't use em dashes.`
+${STYLE_RULE}`
 
 /**
  * A saved system prompt brought up to date: earlier wordings of the sentences above (PROMPT_MIGRATIONS), then an
@@ -149,6 +157,10 @@ export function migratePrompt(prompt: string): string {
 
 /** Earlier versions of those sentences, and what replaces each. */
 export const PROMPT_MIGRATIONS: [string, string][] = [
+  // Before it said whose agent this is: a self agent has no atproto identity of its own (2026-12-08).
+  ['You are an agent with your own atproto identity.', IDENTITY_INTRO],
+  // Before replies were asked to be short (2026-12-08).
+  ["Write plainly, and don't use em dashes.", STYLE_RULE],
   // Before agents were told to read a matching unpinned block before answering (Nov 26).
   [
     "Blocks listed under <unpinned_blocks> are shown by label only. To read one, call block_read (or xrpc getRecord). Pin a block with block_pin only if you need it every turn; reading it once doesn't need pinning. Everything else in your space (threads, messages, tool results) can be looked up with xrpc; see <xrpc>.",

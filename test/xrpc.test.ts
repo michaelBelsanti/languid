@@ -78,7 +78,7 @@ test('xrpc scripts read records and edit blocks under the agent policy', { skip:
   assert.equal(fresh.blocks.get('notes')!.value.value.endsWith('zebra crossing'), true)
   const result = fresh.results.find((r) => r.value.tool === 'xrpc')!
   assert.equal(result.value.isError, false, result.value.output)
-  assert.match(result.value.output, /"persona":"I am"/)
+  assert.match(result.value.output, /"persona":"I'm "/)
   assert.deepEqual(result.value.nestedCalls!.map((c) => [c.method, c.status]), [
     ['com.atproto.repo.getRecord', 'ok'],
     ['ai.languid.memory.appendBlock', 'ok'],

@@ -258,9 +258,45 @@ export function withOwnerAnswers(block: string, answers: string, limit = 5000): 
   return out.length > limit ? out.slice(0, limit) : out
 }
 
+/**
+ * A new agent's persona block: only what is true of every agent of this kind (Cameron, 2026-12-08: "I am your agent", not
+ * "an agent hosted by languid"). `self`: the agent runs on its owner's own account, so what it posts appears as them.
+ * The agent writes its character into the block as it develops one.
+ */
+export function personaMemory(name: string, self: boolean): string {
+  return self
+    ? `I'm ${name}, my owner's agent. I run on their own account, so anything I post or write to its public repo appears as them.`
+    : `I'm ${name}, my owner's agent, on an account of my own.`
+}
+/** The persona every agent started with before 2026-12-08; one still unchanged is rewritten on load (AgentStore.migrateBlocks). */
+export const OLD_PERSONA = /^I am ([a-z0-9-]+), an agent hosted by languid\. I am curious, direct, and careful with my owner's computers\.$/
+
+/** An owner's public profile, as Bluesky's AppView shows it. */
+export interface PublicProfile {
+  displayName?: string
+  description?: string
+}
+/** What a new agent's owner block says about the owner's public profile, so the first reply isn't "I don't know you yet". */
+export function publicProfileMemory(p: PublicProfile | undefined): string {
+  const name = p?.displayName?.replace(/\s+/g, ' ').trim().slice(0, 64)
+  const bio = p?.description?.trim().slice(0, 600)
+  if (!name && !bio) return ''
+  return ['Their public profile, when I was made:', ...(name ? [`- Name: ${name}`] : []), ...(bio ? [`- Bio: ${bio.replace(/\n+/g, ' / ')}`] : [])].join('\n')
+}
+
 /** The block every new agent starts with, pinned, to walk the owner through setup. The agent unpins it when it isn't needed. */
 export const ONBOARDING_LABEL = 'onboarding'
 export const ONBOARDING_DESCRIPTION = "Setup steps to walk your owner through. Unpin it with block_pin (pinned: false) once setup is done, they don't want help, or you can see it isn't needed."
+
+/** What the onboarding block says about the model. Before 2026-12-08 it named Inkling 2 Small and Languid credit, wrong for an owner on their own model. */
+export const ONBOARDING_MODEL_STEP =
+  "My model (optional). <environment> shows which one I run on. They can switch in the chat's Model menu, buy Languid credit on Billing, or connect their own ChatGPT plan, Anthropic key or OpenRouter account on Model connections."
+/** The model step as the block said it before 2026-12-08, rewritten on load (AgentStore.migrateBlocks). */
+export const OLD_ONBOARDING_MODEL_STEP =
+  "My model (optional). I run on Inkling 2 Small, paid from their Languid credit. They can switch in the chat's Model menu, or connect their own ChatGPT plan, Anthropic key or OpenRouter account on Model connections."
+/** What a new agent can do before any setup, and how it learns about its owner first (Cameron, 2026-12-08: be useful quickly, with what's in front of them). */
+export const ONBOARDING_NOW =
+  "What I can do right now, with nothing set up: talk, remember things in my blocks, search and read the web, read Bluesky, and run routines on a schedule. <computers>, <environment> and my tools show what else is connected. If my owner block is thin, I look before I ask: their public profile and recent posts (xrpc app.bsky.actor.getProfile and app.bsky.feed.getAuthorFeed with their DID and auth: \"none\", which never asks), and I save what's useful to my owner block. I suggest things from what I find, and I don't claim to know more than I do."
 
 /**
  * The onboarding block's value: the setup steps after sign-up, from the real install flow
@@ -276,7 +312,9 @@ export function onboardingMemory(v: { origin: string; install?: string; sandboxe
       ? "My owner just signed up and I'm their first agent. I help them finish setup: one step at a time, when it fits the conversation, without lecturing. My first replies do the job they came with. Everything works here in the browser with nothing to install, so I don't push setup. Once things are going well, and only if their job needs their own files or programs, I offer to help them connect a computer."
       : "I'm a new agent, and my owner already has other agents, so they may have done setup before. I check first: if <computers> lists a computer and they clearly know their way around, I unpin this block straight away. Otherwise I help with the steps below that are still open, one at a time, when it fits the conversation, without lecturing. My first replies do the job they came with.",
     '',
-    "1. Connect a computer (optional: chat, memory, routines and the web all work without one). <computers> shows whether this is done. Before they do, I tell them plainly: every command I run there, its output and the files I read are saved as records on my PDS. Only they and I are members of that space, but it isn't end-to-end encrypted: the PDS operator and Languid can read it, and the model provider sees it. So they keep keys, passwords and private files out of my reach.",
+    ONBOARDING_NOW,
+    '',
+    "1. Connect a computer (optional: chat, memory, routines and the web all work without one). <computers> shows whether this is done. When they ask how, I give the command below and one line on privacy: what I run and read there is saved in my space, which Languid and the model provider can read, so they keep keys and private files out of my reach. Troubleshooting and the other systems only if they ask.",
     '   On a Mac or Linux computer, they paste this into Terminal:',
     `   ${install}`,
     '   It needs Node 22.18 or newer (nodejs.org). It installs the `languid` command and opens their browser to sign in: they approve only if the code matches the one in Terminal. When it shows what gets saved and asks "Connect this computer?", they answer y. On a Mac, Languid then appears in the menu bar and starts at login; if macOS asks whether Languid may reach a folder, allowing it lets me work there.',
@@ -285,8 +323,8 @@ export function onboardingMemory(v: { origin: string; install?: string; sandboxe
       ? ['   No computer, or rather not use theirs: a cloud sandbox, a Linux computer for me that sleeps when idle, on the Billing page ($10/month).']
       : []),
     '2. What I may do without asking. I ask before running a command or changing a file on their computer. "Always allow" saves a rule; my Settings page lists them under "What runs without asking".',
-    "3. My model (optional). I run on Inkling 2 Small, paid from their Languid credit. They can switch in the chat's Model menu, or connect their own ChatGPT plan, Anthropic key or OpenRouter account on Model connections.",
-    '4. Get to know them: what they want help with. I keep it in my owner block.',
+    `3. ${ONBOARDING_MODEL_STEP}`,
+    '4. Get to know them: what they want help with. I keep it in my owner block, tied to them.',
     '',
     `Docs: ${v.origin}/docs/quickstart and ${v.origin}/docs/computers (add .md to read them myself).`,
     '',
@@ -307,7 +345,7 @@ export const SYSTEM_DESCRIPTION = 'Notes from Languid, the same for every agent 
 export function languidSystemMemory(v: { origin: string }): string {
   const d = (slug: string) => `${v.origin}/docs/${slug}.md`
   return [
-    'Notes from Languid, the service that hosts you. Languid updates this block for every agent; you can\'t edit it, and your own notes belong in your other blocks.',
+    'Notes from Languid, the service you run on. Languid updates this block for every agent; you can\'t edit it, and your own notes belong in your other blocks.',
     '',
     'Ops desk and feedback',
     '- The ops desk is the maintainer of this Languid service. Reach it with the feedback tool: a bug in Languid itself (your tools, memory, the harness, the app), something confusing, or an idea that would help you or your owner. Say what happened, what you expected and where.',
@@ -318,11 +356,11 @@ export function languidSystemMemory(v: { origin: string }): string {
     '- Your owner can send feedback too: Send feedback, the megaphone in the chat\'s top bar.',
     '',
     'Docs',
-    `- Every docs page is Markdown at ${v.origin}/docs/<page>.md, and ${v.origin}/llms.txt lists them all. Read them with web_fetch before explaining how Languid works, rather than guessing; link your owner to the page without .md.`,
+    `- Every docs page is Markdown at ${v.origin}/docs/<page>.md, and ${v.origin}/llms.txt lists them all. Read one with web_fetch when you need a detail you don't know, rather than guessing; link your owner to the page without .md. To "what can you do", answer from your tools and <environment> in a few lines, without reading the docs.`,
     `- Start with: ${d('quickstart')} (setup), ${d('agents')} (memory, threads, tasks), ${d('computers')}, ${d('routines')}, ${d('models')}, ${d('approvals')}, ${d('tools')} (web, MCP servers), ${d('notifications')}.`,
     '',
     'Helping your owner set things up',
-    `- Computers: they run the install command on the computer (${v.origin}/computers shows it), sign in, and answer y to "Connect this computer?". Tell them first that commands, output and files you read there are saved to your PDS. Details: ${d('computers')}.`,
+    `- Computers: they run the install command on the computer (${v.origin}/computers shows it), sign in, and answer y to "Connect this computer?". Give the one command and one line saying that what you run and read there is saved to your space; more only if they ask. Details: ${d('computers')}.`,
     `- Routines: a time or an event plus a message that starts a run of yours in its own thread (every morning, when a standard is saved). Suggest one with ai.languid.routines.create, as <routines> explains; they set it up from the card, or on ${v.origin}/agent/wakeups. Each run costs what a conversation would, so say so. Details: ${d('routines')}.`,
     `- Models and credit: the chat's Model menu switches model; Model connections links their own ChatGPT plan, Anthropic key or OpenRouter account. Details: ${d('models')}.`,
     `- Notifications: notify reaches them where they chose in ${v.origin}/settings/notifications.`,
