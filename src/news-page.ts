@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 280, date: '2026-12-08', title: 'Snail drawings on the front page', body: 'The three lines under the front page heading each have a small drawing of the snail: on a jar of fireflies, writing on a ruled page and out on a branch with birdhouses.', href: '/docs/how-it-works' },
   { n: 279, date: '2026-12-08', title: 'A shorter quick start', body: 'The Quick start is now four steps: sign in, connect a model, make your agent, say hello. Chatting from a terminal is two commands, and everything else moved to its own page.', href: '/docs/quickstart' },
   { n: 278, date: '2026-12-08', title: 'Terminal chat in the docs', body: 'A new Terminal page under Talk to your agent covers chatting with your agent from a terminal: installing the languid command, opening a chat, choosing which computer your agent works on, approving actions, and sending messages from scripts.', href: '/docs/terminal' },
   { n: 277, date: '2026-12-08', title: 'A clearer self-host guide', body: 'The Self-host guide is rewritten around three steps: a PDS, the installer, sign in. It now covers using Languid from another computer, a Caddy example for HTTPS, every feature that needs a setting, and running Languid without Docker.', href: '/docs/self-host' },

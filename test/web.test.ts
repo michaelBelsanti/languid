@@ -122,7 +122,8 @@ test('landing page and web sign-in', async (t) => {
   // It says it's open source, and under which license.
   assert.match(landingHtml, /<a href="https:\/\/tangled\.org\/cameron\.stream\/languid">Source code<\/a> · AGPL/)
   assert.match(landingHtml, /<section class="hero" id="sign-in"><p class="lede">Your agent, everywhere\.<\/p><h1>Your agent for the Atmosphere<\/h1>/)
-  assert.match(landingHtml, /<ul class="units" aria-label="What you get"><li>Every conversation is yours\.<\/li><li>Memory you can program\.<\/li><li>At home in every app\.<\/li><\/ul>/)
+  assert.match(landingHtml, /<ul class="units" aria-label="What you get"><li><svg [^]*?<\/svg>Every conversation is yours\.<\/li><li><svg [^]*?<\/svg>Memory you can program\.<\/li><li><svg [^]*?<\/svg>At home in every app\.<\/li><\/ul>/)
+  assert.equal(landingHtml.match(/<li><svg viewBox="0 0 200 200" aria-hidden="true"/g)?.length, 3)
   // Its only script is /docs.js, for the copy button: nothing inline.
   assert.match(landingHtml, /<script src="\/docs\.js\?v=[0-9a-f]{10}" defer><\/script>/)
   assert.doesNotMatch(landingHtml, /<script>/)

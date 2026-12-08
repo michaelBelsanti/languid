@@ -21,6 +21,7 @@ import { MACHINE_CARD_CSS, machineCardHtml, machineLineHtml, type MachineCardCon
 import { XRPC_CALL, xrpcCallView, xrpcCallWhere, type XrpcCallView } from './xrpc-view.ts'
 import { REQUEST_SCOPES, scopeChangeView, scopeQuestion } from './scope-change.ts'
 import { LANGS_JSON, RULES_JS, SCAN_JS } from './highlight.ts'
+import { LANDING_VIGNETTES } from './landing-vignettes.ts'
 
 export interface Page {
   status: number
@@ -2646,7 +2647,7 @@ export function landingPage(
         ? `<p class="invite">New here? This Languid is invite-only. ${INVITES_FROM ? `Ask ${bluesky(INVITES_FROM)} for an invite link.` : 'Ask whoever runs it for an invite link.'}</p>`
         : '') +
       `</section>` +
-      `<ul class="units" aria-label="What you get">${LANDING_UNITS.map((u) => `<li>${esc(u)}</li>`).join('')}</ul>` +
+      `<ul class="units" aria-label="What you get">${LANDING_UNITS.map((u, i) => `<li>${LANDING_VIGNETTES[i] ?? ''}${esc(u)}</li>`).join('')}</ul>` +
       `<figure class="scene" aria-hidden="true">${LANDING_SCENE}</figure>` +
       `<section class="points" aria-label="What Languid is">${LANDING_POINTS.map(
         ([icon, title, text]) => `<div class="point">${ICON_NAV(icon)}<h2>${esc(title)}</h2><p>${text}</p></div>`,
@@ -2737,7 +2738,10 @@ const LANDING_STYLE = [
   '.hero .notice{margin:var(--s-4) 0 0}',
   '.units{list-style:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--s-6);margin:clamp(3rem,8vw,5rem) 0 0;padding:var(--s-6) 0 0;border-top:var(--hairline) solid var(--hair)}',
   `.units li{margin:0;font-family:${DISPLAY};font-weight:var(--w-regular);font-size:var(--d-sm);line-height:1.2;color:var(--fg)}`,
-  '@media (max-width:47.99rem){.units{grid-template-columns:1fr;gap:var(--s-4)}}',
+  // Each unit's drawing stands in for the list dash.
+  '.units>li{padding-left:0;text-indent:0}.units>li::before{content:none}',
+  '.units li svg{display:block;width:128px;height:128px;margin:0 0 var(--s-3);color:var(--fg)}',
+  '@media (max-width:47.99rem){.units{grid-template-columns:1fr;gap:var(--s-6)}.units li svg{width:104px;height:104px}}',
   '.scene{margin:clamp(2rem,6vw,4rem) 0 0;color:var(--fg)}',
   '.scene svg{display:block;width:100%;height:auto}',
   '.scene :is(path,circle){stroke-width:1.5px;vector-effect:non-scaling-stroke}',
