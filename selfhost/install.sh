@@ -79,7 +79,7 @@ if [ ! -f languid.env ]; then
     https://*|http://127.0.0.1:*|http://localhost:*) ;;
     *) die "sign-in needs http://127.0.0.1:<port> or an HTTPS address: atproto sign-in refuses plain http on other addresses.
 To use Languid from another computer, keep http://127.0.0.1:2590 and open an SSH tunnel from that computer
-(ssh -N -L 2590:127.0.0.1:2590 <this server>), or put an HTTPS proxy in front. See docs/self-hosting.md#headless." ;;
+(ssh -N -L 2590:127.0.0.1:2590 <this server>), or put an HTTPS proxy in front. See docs/self-hosting.md#use-languid-from-another-computer." ;;
   esac
 
   if [ -z "$model_key" ] && [ -z "$openai_url" ]; then
