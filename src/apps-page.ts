@@ -29,7 +29,8 @@ export interface AppsView {
     handle: string
     /** The agent's own pages: `/agent/<name>` or the like (agentBase). */
     base: string
-    bluesky: { wake: boolean; post: Choice }
+    /** What wakes the agent on Bluesky, in order: mention, reply, quote. */
+    bluesky: { wake: ('mention' | 'reply' | 'quote')[]; post: Choice }
     /** Colibri is on for this service; `spaces` whether the agent has joined one. */
     colibri?: { spaces: boolean }
     /** Apps the agent signs in to as its own account (CONNECT_APPS): connected once added. */
@@ -63,6 +64,13 @@ const copy = (text: string, label = 'Copy') => `<button type="button" class="k-q
 /** "Posts ask first", "Posts on its own", "Can't post": the post row in a few words. */
 const postWords = (c: Choice) => (c === 'always' ? 'Posts without asking' : c === 'ask' ? 'Posts ask first' : 'Doesn’t post')
 
+/** "Wakes on mentions and replies": what wakes the agent, in a few words. */
+const WAKE_WORD = { mention: 'mentions', reply: 'replies', quote: 'quotes' } as const
+const wakeWords = (w: ('mention' | 'reply' | 'quote')[]) => {
+  const words = w.map((x) => WAKE_WORD[x])
+  return words.length ? `Wakes on ${words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words[0]}` : ''
+}
+
 /** The agents as pills under the title, when there's more than one; each opens this page for that agent. */
 function agentPills(v: AppsView, path: string): string {
   if (v.agents.length < 2 || !v.agent) return ''
@@ -78,7 +86,7 @@ export function appsHubPage(v: AppsView): Page {
   if (a) {
     const b = a.bluesky
     const appRows =
-      linkRow(`/settings/apps/bluesky#agent-${encodeURIComponent(a.name)}`, 'B', true, 'Bluesky', sub([a.handle, b.wake ? 'Wakes on mentions' : '', postWords(b.post)])) +
+      linkRow(`/settings/apps/bluesky#agent-${encodeURIComponent(a.name)}`, 'B', true, 'Bluesky', sub([a.handle, wakeWords(b.wake), postWords(b.post)])) +
       (a.colibri ? linkRow(`${a.base}/settings/colibri`, 'C', a.colibri.spaces, 'Colibri', a.colibri.spaces ? 'In a Space' : 'Join a Space') : '') +
       a.connect
         .map((c) =>

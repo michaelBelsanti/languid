@@ -10975,7 +10975,7 @@ export function createService(opts: ServeOptions) {
         label: label(name),
         handle: h.entry.agent.handle,
         base: agentBase(name),
-        bluesky: { wake: h.bskyWake(), post: ability('bluesky-post') },
+        bluesky: { wake: (['mention', 'reply', 'quote'] as const).filter((r) => h.bskyWakeReasons().has(r)), post: ability('bluesky-post') },
         ...(colibriEnabled() ? { colibri: { spaces: !!h.entry.colibri } } : {}),
         connect: CONNECT_APPS.map((app) => {
           const x = looked.find((l) => l.s.url === app.url && l.s.account === 'agent')

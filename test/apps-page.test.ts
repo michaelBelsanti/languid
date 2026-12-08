@@ -13,7 +13,7 @@ const view: AppsView = {
     label: 'Void',
     handle: 'void.comind.network',
     base: '/agent/void',
-    bluesky: { wake: true, post: 'ask' },
+    bluesky: { wake: ['mention', 'reply'], post: 'ask' },
     colibri: { spaces: true },
     connect: [{ id: 'knotless', name: 'knotless', what: 'Code hosting', connected: false }],
     servers: [
@@ -30,7 +30,7 @@ test('Apps lists apps, tools and where to talk from', () => {
   assert.ok(at('>Apps</h2>') < at('>Tools</h2>') && at('>Tools</h2>') < at('>Talk to Void from</h2>'))
   // Bluesky opens its page for this agent, with what it does in a line.
   assert.match(html, /href="\/settings\/apps\/bluesky#agent-void"/)
-  assert.match(html, /void\.comind\.network · Wakes on mentions · Posts ask first/)
+  assert.match(html, /void\.comind\.network · Wakes on mentions and replies · Posts ask first/)
   assert.match(html, /href="\/agent\/void\/settings\/colibri"/)
   // knotless isn't connected: a Connect form to the agent's settings that comes back here.
   assert.match(html, /<form method="post" action="\/agent\/void\/settings"><input type="hidden" name="action" value="connect-app"><input type="hidden" name="app" value="knotless"><input type="hidden" name="to" value="\/settings\/apps">/)
