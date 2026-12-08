@@ -1,0 +1,126 @@
+// Settings → Apps: what an agent is connected to (Cameron, 2026-12-08: "apps is just MCP, we can do far better here";
+// direction A, "Three lists"). Apps are Atmosphere apps the agent uses as its own account, Tools are its MCP servers,
+// and the last list is where the owner talks to the agent from. Bluesky opens its own page (/settings/apps/bluesky, src/bluesky-page.ts).
+// Forms post to the agent's own settings handlers with `to`, which sends the owner back here.
+
+import type { Choice } from './abilities.ts'
+import { CHEVRON, KIT_CSS, notice, section, tag } from './ui-kit.ts'
+import { esc, page, type Page } from './web.ts'
+
+export interface AppsAgent {
+  name: string
+  /** As the owner knows it: the display name, else the name. */
+  label: string
+}
+
+export interface AppsServer {
+  slug: string
+  host: string
+  tools?: number
+  /** Tools the agent may call without asking. */
+  always?: number
+  status: 'ok' | 'auth' | 'error'
+}
+
+export interface AppsView {
+  agents: AppsAgent[]
+  /** The agent shown; undefined when the owner has none. */
+  agent?: AppsAgent & {
+    handle: string
+    /** The agent's own pages: `/agent/<name>` or the like (agentBase). */
+    base: string
+    bluesky: { wake: boolean; post: Choice }
+    /** Colibri is on for this service; `spaces` whether the agent has joined one. */
+    colibri?: { spaces: boolean }
+    /** Apps the agent signs in to as its own account (CONNECT_APPS): connected once added. */
+    connect: { id: string; name: string; what: string; connected: boolean; status?: AppsServer['status'] }[]
+    servers: AppsServer[]
+  }
+  mcpUrl: string
+  notice?: { text: string; error?: boolean }
+}
+
+const CSS =
+  '<style>' +
+  '.ap-agents{display:flex;flex-wrap:wrap;gap:var(--s-1);margin:var(--s-3) 0 0 calc(-1 * var(--s-3))}' +
+  '.app-body>main .ap-agents a{display:inline-flex;align-items:center;height:var(--control-sm);padding:0 var(--s-3);border-radius:var(--r-pill);font-size:var(--t-sm);color:var(--fg);text-decoration:none}' +
+  '.app-body>main .ap-agents a:hover{background:var(--tint)}.app-body>main .ap-agents a[aria-current]{background:var(--tint2)}' +
+  '.k-row .k-av.on{border-color:var(--fg);color:var(--fg)}' +
+  '.k-row .k-sub code{font-size:var(--t-xs);background:none;padding:0}' +
+  '.k-row .k-do button.k-quiet{color:var(--muted)}.app-body>main .k-row .k-do button.k-quiet:hover{color:var(--fg)}' +
+  '.ap-add{margin-top:var(--s-3)}' +
+  '</style>'
+
+const av = (letter: string, on: boolean) => `<span class="k-av${on ? ' on' : ''}" aria-hidden="true">${esc(letter)}</span>`
+const sub = (parts: string[]) => parts.filter(Boolean).map(esc).join(' · ')
+const linkRow = (href: string, letter: string, on: boolean, title: string, line: string, right = '') =>
+  `<li><a class="k-row" href="${esc(href)}">${av(letter, on)}<span class="k-main"><span class="k-title">${esc(title)}</span>${line ? `<span class="k-sub">${line}</span>` : ''}</span>${right}${CHEVRON}</a></li>`
+const plainRow = (letter: string, on: boolean, title: string, line: string, right: string) =>
+  `<li><div class="k-row">${av(letter, on)}<span class="k-main"><span class="k-title">${esc(title)}</span>${line ? `<span class="k-sub">${line}</span>` : ''}</span><span class="k-do">${right}</span></div></li>`
+const hidden = (name: string, value: string) => `<input type="hidden" name="${esc(name)}" value="${esc(value)}">`
+const copy = (text: string, label = 'Copy') => `<button type="button" class="k-quiet" data-copy-text="${esc(text)}">${esc(label)}</button>`
+
+/** "Posts ask first", "Posts on its own", "Can't post": the post row in a few words. */
+const postWords = (c: Choice) => (c === 'always' ? 'Posts without asking' : c === 'ask' ? 'Posts ask first' : 'Doesn’t post')
+
+/** The agents as pills under the title, when there's more than one; each opens this page for that agent. */
+function agentPills(v: AppsView, path: string): string {
+  if (v.agents.length < 2 || !v.agent) return ''
+  const cur = v.agent.name
+  return `<nav class="ap-agents" aria-label="Agent">${v.agents.map((a) => `<a href="${esc(path)}?agent=${encodeURIComponent(a.name)}"${a.name === cur ? ' aria-current="page"' : ''}>${esc(a.label)}</a>`).join('')}</nav>`
+}
+
+export function appsHubPage(v: AppsView): Page {
+  const a = v.agent
+  const head = `<div class="k-head"><div><h1>Apps</h1>${agentPills(v, '/settings/apps')}</div></div>`
+  let apps = ''
+  let tools = ''
+  if (a) {
+    const b = a.bluesky
+    const appRows =
+      linkRow(`/settings/apps/bluesky#agent-${encodeURIComponent(a.name)}`, 'B', true, 'Bluesky', sub([a.handle, b.wake ? 'Wakes on mentions' : '', postWords(b.post)])) +
+      (a.colibri ? linkRow(`${a.base}/settings/colibri`, 'C', a.colibri.spaces, 'Colibri', a.colibri.spaces ? 'In a Space' : 'Join a Space') : '') +
+      a.connect
+        .map((c) =>
+          c.connected
+            ? linkRow(`${a.base}/settings?tab=tools#mcp`, c.name.slice(0, 1).toUpperCase(), c.status === 'ok', c.name, esc(c.what), c.status === 'auth' || c.status === 'error' ? tag('Needs sign-in', 'bad') : '')
+            : plainRow(
+                c.name.slice(0, 1).toUpperCase(),
+                false,
+                c.name,
+                esc(c.what),
+                `<form method="post" action="${esc(a.base)}/settings">${hidden('action', 'connect-app')}${hidden('app', c.id)}${hidden('to', '/settings/apps')}<button class="small">Connect</button></form>`,
+              ),
+        )
+        .join('')
+    apps = section('Apps', `<ul class="k-list">${appRows}</ul>`)
+    const serverRows = a.servers
+      .map((s) =>
+        linkRow(
+          `${a.base}/settings?tab=tools#mcp`,
+          s.slug.match(/[a-z0-9]/i)?.[0]?.toUpperCase() ?? '?',
+          s.status === 'ok',
+          s.slug,
+          sub([s.host, s.tools !== undefined ? `${s.tools} tool${s.tools === 1 ? '' : 's'}` : '', s.always ? `${s.always} without asking` : '']),
+          s.status === 'auth' ? tag('Needs sign-in', 'bad') : s.status === 'error' ? tag('Unreachable', 'bad') : '',
+        ),
+      )
+      .join('')
+    tools = section(
+      'Tools',
+      (serverRows ? `<ul class="k-list">${serverRows}</ul>` : '') +
+        `<form method="post" action="${esc(a.base)}/settings" class="k-inline${serverRows ? ' ap-add' : ''}">${hidden('action', 'mcp-add')}${hidden('to', '/settings/apps')}` +
+        `<input name="url" type="url" placeholder="https://mcp.example.com/mcp" aria-label="MCP server address" spellcheck="false" autocapitalize="off" required><button>Add server</button></form>`,
+    )
+  }
+  const from = section(
+    a ? `Talk to ${a.label} from` : 'Talk to your agents from',
+    `<ul class="k-list">` +
+      plainRow('C', true, 'Claude and ChatGPT', `Custom connector · <code>${esc(v.mcpUrl)}</code>`, copy(v.mcpUrl, 'Copy address')) +
+      plainRow('›', true, 'Claude Code', `<code>${esc(`claude mcp add --transport http languid ${v.mcpUrl}`)}</code>`, copy(`claude mcp add --transport http languid ${v.mcpUrl}`)) +
+      (a ? plainRow('π', true, 'pi, Zed and other ACP apps', `<code>${esc(`languid acp ${a.handle}`)}</code>`, copy(`languid acp ${a.handle}`)) : '') +
+      `</ul>`,
+    `<a href="/docs/mcp" target="_blank" rel="noopener">How it works</a>`,
+  )
+  return page(200, 'Apps · Languid', KIT_CSS + CSS + head + notice(v.notice) + apps + tools + from, { path: '/settings/apps', app: true, settings: true })
+}

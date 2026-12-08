@@ -96,6 +96,7 @@ import { SystemNote } from './system-note.ts'
 import { type PendingApproval } from './inbox-page.ts'
 import { AgentMcp, McpCredentials, McpHost, type McpCallInfo } from './mcp-host.ts'
 import { checkMcpUrl, guardedMcpFetch } from './mcp-net.ts'
+import { appsHubPage } from './apps-page.ts'
 import { clientMatches, CONNECT_APPS, ConnectError, connectApp, connectAppFor, consent, CookieJar, openAuthorize, pdsFetch, PendingConnects, submitHandle } from './mcp-connect.ts'
 import { clientMetadataDocument } from './mcp-oauth.ts'
 import { defaultMode, isMcpName, MAX_SERVERS as MAX_MCP_SERVERS, MCP_MODES, modeOf, slugFor, toolHash, type McpMode, type McpServerSetting } from './mcp-config.ts'
@@ -120,7 +121,7 @@ import { SEARCH_ACTIONS } from './search-settings.ts'
 import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_SECONDS, transcribe, transcribeRefusal } from './transcribe.ts'
 import { publishedClientRelease } from './client-release.ts'
 import { aboutYouPage } from './about-you-page.ts'
-import { ago, agentState, isOwnAccountAgent, setHandleExample, accountPage, FIRST_TASK_MAX, firstJobFromText, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, WELCOME_JS, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, type CreditConnecting, isAgentHome, AGENT_COOKIE, agentBase, setAgentHandles, APP_RAIL, APP_AGENT, agentSwitch, appRail, page, callChange, CHAT_JS, chatPage, modelMenuRest, DOCS_JS, esc, NAV_JS, FORMS_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, flowPage, APP_ICON, appManifest, COLOR_SCHEME_HINT, suggestedAgentBase, type ChatCall, type ChatItem, installCommandWindows, appsPage, newAgentPage, SETTINGS_NAV, settingsNav, agentHead, type AgentTab, aboutFlowPage, aboutStateFrom, ABOUT_STEPS, type AboutState, type AboutStep, spaceRequestPage } from './web.ts'
+import { ago, agentState, isOwnAccountAgent, setHandleExample, accountPage, FIRST_TASK_MAX, firstJobFromText, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, WELCOME_JS, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, type CreditConnecting, isAgentHome, AGENT_COOKIE, agentBase, setAgentHandles, APP_RAIL, APP_AGENT, agentSwitch, appRail, page, callChange, CHAT_JS, chatPage, modelMenuRest, DOCS_JS, esc, NAV_JS, FORMS_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, flowPage, APP_ICON, appManifest, COLOR_SCHEME_HINT, suggestedAgentBase, type ChatCall, type ChatItem, installCommandWindows, newAgentPage, SETTINGS_NAV, settingsNav, agentHead, type AgentTab, aboutFlowPage, aboutStateFrom, ABOUT_STEPS, type AboutState, type AboutStep, spaceRequestPage } from './web.ts'
 import { budgetLeft, budgetRefusal, BudgetError, managedPrice, onLanguidKeys, MAX_INVITE_USES, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, installDefaultModel, houseModels, findOwnerDid, findOwnerInvite, HANDLE_LABEL, inviteRef, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { chatAdmissionKey, chatProof, chatProofSecret, validChatProof } from './chat-proof.ts'
@@ -201,7 +202,7 @@ import { discordRoutes } from './routes/discord.ts'
 import { telegramRoutes } from './routes/telegram.ts'
 import { isSpaceUri, parseSpaceUri } from './space-uri.ts'
 import { accessWords, addMember, COLIBRI_MOD_SCOPE, lacksManage, parseRequestPath, requestKey, requestPath, spaceHostOf, spaceWords, type AccessDecision, type AccessRequest, type SpaceAccessArgs, type SpaceAccessOutcome } from './space-access.ts'
-import { appViewCall, changeColibriSettings, COLIBRI, colibriAppView, colibriHooks, colibriLevel, readLevel, runColibri, spaceSettings, spaceSwitch, type AppViewCall, type ColibriAgent } from './colibri.ts'
+import { appViewCall, changeColibriSettings, COLIBRI, colibriEnabled, colibriAppView, colibriHooks, colibriLevel, readLevel, runColibri, spaceSettings, spaceSwitch, type AppViewCall, type ColibriAgent } from './colibri.ts'
 import { colibriWake, ColibriListener, isThreadRef, socketUrl, SYNC, type ColibriEntry } from './colibri-listen.ts'
 import { namesOf } from './colibri-route.ts'
 import { Inbound } from './inbound/index.ts'
@@ -9056,7 +9057,14 @@ export function createService(opts: ServeOptions) {
     // Read again when going back: changing its handle moves the page.
     const settingsPath = () => `${agentBase(name)}/settings`
     const path = settingsPath()
+    /** A form on Settings → Apps (src/apps-page.ts) says where to come back to. */
+    let returnTo: string | undefined
     const back = (notice: { text: string; error?: boolean }, section: string) => {
+      if (returnTo) {
+        issueNotice(who.did, returnTo, notice.error ? 'error' : 'done', notice.text)
+        const q = new URLSearchParams({ agent: name, ...(notice.error ? { error: notice.text } : { done: notice.text }) })
+        return seeOther(res, `${returnTo}?${q}`)
+      }
       const path = settingsPath()
       issueNotice(who.did, path, notice.error ? 'error' : 'done', notice.text)
       const q = new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })
@@ -9096,6 +9104,7 @@ export function createService(opts: ServeOptions) {
       // The system prompt can be long: up to 100k characters, which form-encoding can triple.
       const form = new URLSearchParams(await readText(req, 512 * 1024))
       const action = form.get('action') ?? ''
+      if (form.get('to') === '/settings/apps') returnTo = '/settings/apps'
       const L = SETTINGS_LIMITS
       try {
         if (action === 'name') {
@@ -9545,7 +9554,7 @@ export function createService(opts: ServeOptions) {
           const q = new URLSearchParams({ deleted: deletedName })
           return seeOther(res, `/?${q}`)
         }
-        if (action.startsWith('mcp-')) {
+        if (action.startsWith('mcp-') || action === 'connect-app') {
           const r = await mcpAction(h, who.did, action, form)
           if ('redirect' in r) {
             return seeOther(res, r.redirect)
@@ -10911,6 +10920,65 @@ export function createService(opts: ServeOptions) {
     // Each agent's latest activity once, not twice per comparison.
     const latest = new Map(names.map((n) => [n, loadedStores.get(n)?.threadList()[0]?.updatedAt ?? '']))
     return [...names].sort((a, b) => latest.get(b)!.localeCompare(latest.get(a)!))[0]
+  }
+
+  /** Settings → Apps for one of the owner's agents (`?agent=`, else the current one): its apps, its MCP servers, and where to talk to it from. */
+  async function appsView(owner: string, url: URL, cookies: string | undefined, mcpUrl: string) {
+    const names = reads.agentNamesOf(owner)
+    const label = (n: string) => {
+      const e = reads.agent(n)
+      return e ? displayNameOf(e) : n
+    }
+    const agents = names.map((n) => ({ name: n, label: label(n) }))
+    const wanted = url.searchParams.get('agent')
+    const name = wanted && names.includes(wanted) ? wanted : currentAgent(names, cookies)
+    const done = takeNotice(owner, '/settings/apps', 'done', url.searchParams.get('done')?.slice(0, 300))
+    const failed = takeNotice(owner, '/settings/apps', 'error', url.searchParams.get('error')?.slice(0, 300))
+    const shown = failed ? { text: failed, error: true } : done ? { text: done } : undefined
+    if (!name) return appsHubPage({ agents, mcpUrl, ...(shown ? { notice: shown } : {}) })
+    // An agent whose account can't be reached now still leaves the page: where to talk from, and the other agents.
+    const h = await store(name, owner).catch((e: unknown) => {
+      log(`settings/apps: can't open ${name}: ${e instanceof Error ? e.message : String(e)}`)
+      return undefined
+    })
+    if (!h) return appsHubPage({ agents, mcpUrl, notice: { text: `Languid can’t reach ${label(name)}’s account right now.`, error: true } })
+    const m = h.mcp as AgentMcp
+    const remote = m.servers().filter((s) => s.url)
+    // Each server's tools as last seen, else a quick look: a slow server shows without a count.
+    const look = async (s: McpServerSetting) => {
+      const who = m.principal(s)
+      const cached = mcpHost().cached(who, s.url!)
+      const p = cached ? { status: 'ok' as const, tools: cached } : await mcpHost().probe(who, s.url!, AbortSignal.timeout(4_000)).catch((e: unknown) => {
+            log(`settings/apps: ${s.slug} didn't answer: ${e instanceof Error ? e.message : String(e)}`)
+            return undefined
+          })
+      if (!p) return { status: 'ok' as const }
+      if (p.status !== 'ok') return { status: p.status === 'auth' ? ('auth' as const) : ('error' as const) }
+      return { status: 'ok' as const, tools: p.tools.length, always: p.tools.filter((t) => modeOf(s.tools[t.name], t).mode === 'always').length }
+    }
+    const looked = await Promise.all(remote.map(async (s) => ({ s, ...(await look(s)) })))
+    const rules = h.policy().rules
+    const ability = (id: string) => abilityChoice(rules, ABILITIES.find((a) => a.id === id)!)
+    return appsHubPage({
+      agents,
+      mcpUrl,
+      ...(shown ? { notice: shown } : {}),
+      agent: {
+        name,
+        label: label(name),
+        handle: h.entry.agent.handle,
+        base: agentBase(name),
+        bluesky: { wake: h.bskyWake(), post: ability('bluesky-post') },
+        ...(colibriEnabled() ? { colibri: { spaces: !!h.entry.colibri } } : {}),
+        connect: CONNECT_APPS.map((app) => {
+          const x = looked.find((l) => l.s.url === app.url && l.s.account === 'agent')
+          return { id: app.id, name: app.name, what: 'Code hosting', connected: !!x, ...(x ? { status: x.status } : {}) }
+        }),
+        servers: looked
+          .filter((l) => !CONNECT_APPS.some((app) => app.url === l.s.url && l.s.account === 'agent'))
+          .map((l) => ({ slug: l.s.slug, host: new URL(l.s.url!).host, status: l.status, ...(l.tools !== undefined ? { tools: l.tools } : {}), ...(l.always ? { always: l.always } : {}) })),
+      },
+    })
   }
 
   /** /settings/tools: the current agent's Tools settings, so docs and messages can link one address for every owner. */
@@ -13301,7 +13369,7 @@ export function createService(opts: ServeOptions) {
       const who = signedInPage(req, res, ip)
       if (!who) return
       const origin = 'origin' in signIn ? signIn.origin : (opts.url ?? '')
-      return writePage(req, res, appsPage(`${origin}/mcp`))
+      return writePage(req, res, await appsView(who.did, url, req.headers.cookie, `${origin}/mcp`))
     }
     if (url.pathname === '/settings/api-keys' && (req.method === 'GET' || req.method === 'HEAD')) {
       const who = signedInPage(req, res, ip)

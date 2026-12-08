@@ -2336,23 +2336,6 @@ export function settingsNav(path: string, o: { admin?: boolean; news?: boolean; 
   return `<nav class="set-nav" aria-label="Settings">${o.setup ? `<a class="finish" href="/?setup=show">Finish setup</a>` : ''}${settingsLinks(path, o)}</nav>`
 }
 
-/** Settings → Apps: how to reach Languid from Claude, ChatGPT and Claude Code over MCP. */
-export function appsPage(mcpUrl: string): Page {
-  const cmd = (text: string, label = 'Copy command') =>
-    `<div class="cmd"><pre><code>${esc(text)}</code></pre><button type="button" class="copy" aria-label="${esc(label)}" hidden>${COPY_INNER}</button></div>`
-  return page(
-    200,
-    'Apps · Languid',
-    `<h1>Apps</h1>` +
-      `<h2>Claude and ChatGPT</h2><p>Add a custom connector with this address:</p>${cmd(mcpUrl, 'Copy address')}` +
-      `<h2>Claude Code</h2>${cmd(`claude mcp add --transport http languid ${mcpUrl}`)}` +
-      `<p class="muted"><a href="/docs/mcp" target="_blank" rel="noopener">How it works</a></p>` +
-      `<h2>Bluesky</h2><p><a href="/settings/apps/bluesky">Wake on mentions and posting</a></p>` +
-      `<script src="${DOCS_JS_HREF}" defer></script>`,
-    { app: true, settings: true, script: 'only' },
-  )
-}
-
 /**
  * New agent, on its own page (the switcher's last row): the welcome page's question and cards (accountChoices), so a
  * second agent is made the way the first was. A new account on Languid is picked; out of free agents, it's left out.
