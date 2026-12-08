@@ -21,6 +21,8 @@ export interface BillingDeps {
   /** The key of an owner's computer by name. */
   runnerKey: (state: StateView, owner: string, name: string) => string | undefined
   hub: RunnerHub
+  /** The owner's paused Familiars (their plan ended). */
+  pausedOf: (did: string) => string[]
   /** Where the welcome page's Credit step goes back to once the owner has credit (server.ts). */
   creditReturn: (req: http.IncomingMessage, url: URL, did: string) => Promise<{ location?: string; cookie?: string; waiting?: boolean }>
   /** Sends the owner on when creditReturn says to (true), else adds its cookie to the page. */
@@ -83,7 +85,14 @@ export function billingRoutes(ctx: PageCtx, deps: BillingDeps): Route[] {
           return back(`You have ${seats} paid ${seats === 1 ? 'seat' : 'seats'} now.`)
         }
         if (action === 'subscribe') {
-          if (plan === 'familiar') return seeOther(res, '/agents/new?where=new')
+          if (plan === 'familiar') {
+            // Paused Familiars: a plan with a seat for each wakes them. Otherwise a new one starts from New agent.
+            const paused = deps.pausedOf(who.did)
+            if (!paused.length || isActive(live)) return seeOther(res, '/agents/new?where=new')
+            const session = await createSubscriptionCheckout(stripe, { did: who.did, handle: who.handle, plan, origin, customer: customerOf(state, who.did), seats: paused.length })
+            log(`${who.handle} started a Familiar checkout for ${paused.length} paused`)
+            return checkout(session.url)
+          }
           if (!sandboxes) return back("Cloud sandboxes aren't offered here.", true)
           if (isActive(live)) return back(`You already have ${PLANS[plan].name.replace(/^Languid /, 'a ')}.`, true)
           if (plan === 'volume' && !isActive(b?.sandbox)) return back('A volume needs a cloud sandbox.', true)
@@ -141,7 +150,7 @@ export function billingRoutes(ctx: PageCtx, deps: BillingDeps): Route[] {
         ? { ...b.sandbox, hoursUsed: sandboxHours(b), hoursIncluded: INCLUDED_HOURS, state: sandboxStarting.has(who.did) ? 'starting' : key && hub.online(key) ? 'running' : 'asleep' }
         : undefined,
       volume: b?.volume,
-      ...(stripe ? { familiars: { ...(b?.familiar ? { plan: b.familiar } : {}), used: hostedAgentsOf(state, who.did).length, free: o?.freeFamiliars ?? 0 } } : {}),
+      ...(stripe ? { familiars: { ...(b?.familiar ? { plan: b.familiar } : {}), used: hostedAgentsOf(state, who.did).length, free: o?.freeFamiliars ?? 0, paused: deps.pausedOf(who.did) } } : {}),
       portal: !!customerOf(state, who.did),
       zone: zoneOf(req),
     })

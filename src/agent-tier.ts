@@ -61,6 +61,15 @@ export interface AgentAllowance {
   familiars?: { free: number; seats: number }
 }
 
+/**
+ * The owner's Familiars that are paused (Cameron, 2026-12-08: "Canceled plans, yes, we should pause them"): those
+ * beyond the free ones and the seats of a live plan, newest first to go (state.agents keeps the order they were made).
+ * A plan in Stripe's retries after a failed payment still counts; one that ended doesn't.
+ */
+export function pausedFamiliars(state: Pick<StateView, 'agents' | 'pds'>, owner: string, keep: { free: number; seats: number }): string[] {
+  return hostedAgentsOf(state, owner).slice(keep.free + keep.seats)
+}
+
 /** What a Familiar costs, for messages: kept in step with billing.ts PLANS.familiar and FAMILIAR_CREDIT_USD. */
 export const FAMILIAR_PRICE = 'A Familiar is $10 a month, with $4 of model credit each month'
 

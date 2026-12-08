@@ -188,3 +188,17 @@ test('Familiars: where they are paid, a new one needs a free one from before or 
   assert.equal(grandfatherFamiliars(state), false)
   assert.equal(state.owners['did:plc:carol'].freeFamiliars, 2)
 })
+
+test('a Familiar plan that ended pauses the Familiars beyond the free ones, newest first', async () => {
+  const { pausedFamiliars } = await import('../src/agent-tier.ts')
+  const pds = 'https://pds.languid.ai'
+  const state = {
+    pds,
+    agents: { old: entry('old', 'did:plc:carol'), own: entry('own', 'did:plc:carol', { self: true, pds }), paid1: entry('paid1', 'did:plc:carol'), paid2: entry('paid2', 'did:plc:carol') } as Record<string, ReturnType<typeof entry>>,
+  }
+  assert.deepEqual(pausedFamiliars(state, 'did:plc:carol', { free: 1, seats: 0 }), ['paid1', 'paid2'])
+  assert.deepEqual(pausedFamiliars(state, 'did:plc:carol', { free: 1, seats: 1 }), ['paid2'])
+  assert.deepEqual(pausedFamiliars(state, 'did:plc:carol', { free: 1, seats: 2 }), [])
+  // Their own account never pauses.
+  assert.deepEqual(pausedFamiliars(state, 'did:plc:carol', { free: 0, seats: 0 }), ['old', 'paid1', 'paid2'])
+})

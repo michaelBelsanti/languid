@@ -50,7 +50,7 @@ import { type Connection, pushRecent } from './model-groups.ts'
 import { isVia, now, NSID, onboardingMemory, languidSystemMemory, SYSTEM_DESCRIPTION, aboutAnswers, PACE_APPROVAL, ownerProfileMemory, parseOwnerProfile, withOwnerAnswers, type OwnerProfile, type ApprovalRequest, type ToolApproval, type ChatIntent, type ComputerNode, type MessagePart, type Schedule, type ToolCall, type Wakeup, type Machine } from './records.ts'
 import { DEFAULT_SERVICE, displayNameOf, getAgent, home, loadState, peekState as peekStateOnDisk, saveState, updateState, type PendingTask, type State } from './state.ts'
 import { stateReader, type StateView } from './state-access.ts'
-import { agentRefusal, FREE_HOSTED_AGENTS, grandfatherFamiliars, hostedAgentsOf, hostedHere, sameHost } from './agent-tier.ts'
+import { agentRefusal, FREE_HOSTED_AGENTS, grandfatherFamiliars, hostedAgentsOf, hostedHere, pausedFamiliars, sameHost } from './agent-tier.ts'
 import { moveRules, savedRunApproval } from './approvals.ts'
 import { bashCommand, parseCommands, RULE_TOOLS, suggestCommand, toolMode, type ComputerRules } from './permissions.ts'
 import { ABILITIES, abilityChoice, COMPUTER_ROWS, ruleOf, setAbility, type Choice } from './abilities.ts'
@@ -1238,7 +1238,7 @@ export function createService(opts: ServeOptions) {
       const model = h.model(thread)
       // Turned off, no credit or no credentials: skip quietly; the next turn compacts at the threshold as usual.
       if (reads.preferences(owner)?.idleSummaries === false) return
-      if (budgetRefusal(reads.view(), owner, model, ownerFunded(owner, model))) return
+      if (budgetRefusal(reads.view(), owner, model, ownerFunded(owner, model)) || pausedRefusal(h.entry)) return
       if (!(await h.models.getAuth(model.provider as any).catch(() => undefined))) return
       const end = limiter ? limiter.startStream(owner) : () => {}
       // Busy right now: try again next sweep.
@@ -2051,6 +2051,8 @@ export function createService(opts: ServeOptions) {
     if (!auth) throw new XrpcHttpError(400, 'NoCredentials', `no credentials for ${model.provider} on the service host`)
     const refusal = budgetRefusal(reads.view(), caller.did, model, ownerFunded(caller.did, model))
     if (refusal) throw new XrpcHttpError(402, 'BudgetExhausted', refusal)
+    const paused = pausedRefusal(h.entry)
+    if (paused) throw new XrpcHttpError(402, 'FamiliarPaused', paused)
 
     if (keyed && !sending.claim(keyed)) throw new XrpcHttpError(409, 'ClientMessageConflict', `a message with clientMessageId ${clientMessageId} is being sent`)
     try {
@@ -2535,7 +2537,7 @@ export function createService(opts: ServeOptions) {
     const model = h.model(th)
     const auth = await h.models.getAuth(model).catch(() => undefined)
     if (!auth) throw new Error(`no credentials for ${model.provider}`)
-    const refusal = budgetRefusal(reads.view(), h.entry.owner, model, ownerFunded(h.entry.owner, model))
+    const refusal = budgetRefusal(reads.view(), h.entry.owner, model, ownerFunded(h.entry.owner, model)) ?? pausedRefusal(h.entry)
     if (refusal) throw new Error(refusal)
     const end = limiter ? limiter.startStream(h.entry.owner) : () => undefined
     if (!end) throw new Error('owner model concurrency limit reached')
@@ -2734,6 +2736,8 @@ export function createService(opts: ServeOptions) {
     if (!auth) throw new XrpcHttpError(400, 'NoCredentials', `no credentials for ${model.provider} on the service host`)
     const refusal = budgetRefusal(reads.view(), caller.did, model, ownerFunded(caller.did, model))
     if (refusal) throw new XrpcHttpError(402, 'BudgetExhausted', refusal)
+    const paused = pausedRefusal(h.entry)
+    if (paused) throw new XrpcHttpError(402, 'FamiliarPaused', paused)
     const end = limiter ? limiter.startStream(caller.did) : () => {}
     if (!end) throw new XrpcHttpError(429, 'TooManyRuns', 'too many runs going at once for this owner; wait for one to finish')
     return { model, auth, end }
@@ -7031,6 +7035,23 @@ export function createService(opts: ServeOptions) {
     if (!stripeConfig()) return undefined
     const sub = state.billing?.[did]?.familiar
     return { free: state.owners?.[did]?.freeFamiliars ?? 0, seats: isActive(sub) && sub!.status !== 'past_due' ? (sub!.seats ?? 1) : 0 }
+  }
+
+  /**
+   * The owner's paused Familiars (src/agent-tier.ts pausedFamiliars): only once a Familiar plan they had has ended. None
+   * for owners who never had one, where Familiars aren't paid, or for the installation owner.
+   */
+  function pausedOf(did: string, state: StateView = reads.view()): string[] {
+    if (!stripeConfig() || did === installOwner(state)) return []
+    const sub = state.billing?.[did]?.familiar
+    if (!sub) return []
+    return pausedFamiliars(state, did, { free: state.owners?.[did]?.freeFamiliars ?? 0, seats: isActive(sub) ? (sub.seats ?? 1) : 0 })
+  }
+
+  /** Why this agent can't run now: a Familiar whose plan ended. Checked wherever a run starts. */
+  function pausedRefusal(entry: { name: string; owner: string }): string | undefined {
+    if (!pausedOf(entry.owner).includes(entry.name)) return undefined
+    return `${entry.name} is paused because its Familiar plan ended. Start the plan again on Billing to wake it.`
   }
 
   /** Make an agent for an owner: its account on this PDS, its space under the owner's own DID. The CLI and the Home page both come here. */
@@ -11647,7 +11668,7 @@ export function createService(opts: ServeOptions) {
         model = h.model(child)
         auth = await h.models.getAuth(model.provider as any).catch(() => undefined)
         if (!auth) throw new Error(`no credentials for ${model.provider} on the service host`)
-        const refusal = budgetRefusal(reads.view(), t.owner, model, ownerFunded(t.owner, model))
+        const refusal = budgetRefusal(reads.view(), t.owner, model, ownerFunded(t.owner, model)) ?? pausedRefusal(h.entry)
         if (refusal) throw new Error(refusal)
       } catch (e: any) {
         void deliverTask(agent, child, `it couldn't start: ${e?.message ?? e}`)
@@ -12580,7 +12601,7 @@ export function createService(opts: ServeOptions) {
   }
   /** Pages served by modules in src/routes/, tried in order before the if-chain in dispatch. */
   const routes: Route[] = [
-    ...billingRoutes(pageCtx, { sandboxes, sandboxStarting, sandboxHours, runnerKey, hub, creditReturn, followCreditReturn }),
+    ...billingRoutes(pageCtx, { sandboxes, sandboxStarting, sandboxHours, runnerKey, hub, creditReturn, followCreditReturn, pausedOf: (did) => pausedOf(did) }),
     ...discordRoutes(pageCtx, { discord, agentComputers, attachComputer, detachComputer, currentAgent }),
     ...telegramRoutes(pageCtx, telegram),
     ...notifyRoutes(pageCtx, { pendingNotices, discord, telegram, channelDeps, serviceOrigin, agentsOf, accountMail: accountMailDeps }),

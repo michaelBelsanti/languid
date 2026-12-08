@@ -21,7 +21,7 @@ export interface BillingView {
   sandbox?: Subscription & { hoursUsed: number; hoursIncluded: number; state: 'running' | 'starting' | 'asleep' }
   volume?: Subscription
   /** Familiars: their subscription (seats), how many Familiars they have, and how many of those are free from before. */
-  familiars?: { plan?: Subscription & { seats?: number }; used: number; free: number }
+  familiars?: { plan?: Subscription & { seats?: number }; used: number; free: number; paused?: string[] }
   /** They've paid Stripe before, so the portal has a customer to show. */
   portal: boolean
   /** The viewer's time zone, for dates. */
@@ -128,6 +128,15 @@ export function billingPage(v: BillingView): Page {
     f && (fp || f.used > 0)
       ? kv([
           ['Familiars', `<span>${f.used}</span>${f.free ? note(`${Math.min(f.free, f.used)} free from before`) : ''}`],
+          ...(f.paused?.length
+            ? ([
+                [
+                  'Paused',
+                  `<span>${f.paused.map(esc).join(', ')}</span>${note('Their plan ended')}` +
+                    (v.stripe ? form({ action: 'subscribe', plan: 'familiar' }, `Start again · $${PLANS.familiar.usd * f.paused.length}/month`, 'small') : ''),
+                ],
+              ] as [string, string][])
+            : []),
           ...(fp
             ? ([
                 ['Paid seats', `<span>${seats}</span>${note(`$${PLANS.familiar.usd * seats} a month, $${FAMILIAR_CREDIT_USD * seats} of credit each month`)}` + (unused ? form({ action: 'seats', plan: 'familiar', seats: String(seats - 1) }, 'Remove an unused seat', 'k-quiet') : '')],

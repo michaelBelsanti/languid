@@ -177,17 +177,18 @@ export async function createCreditCheckout(
 /** A Checkout Session for a monthly plan (one seat). `back` is where Stripe returns to, by path: done and cancelled. */
 export async function createSubscriptionCheckout(
   cfg: StripeConfig,
-  opts: { did: string; handle: string; plan: Plan; origin: string; customer?: string; back?: { success: string; cancel: string } },
+  opts: { did: string; handle: string; plan: Plan; origin: string; customer?: string; back?: { success: string; cancel: string }; seats?: number },
   fetchImpl: typeof fetch = fetch,
 ): Promise<{ id: string; url: string }> {
   const plan = PLANS[opts.plan]
-  const meta = { kind: opts.plan, did: opts.did }
+  const seats = Math.max(1, Math.floor(opts.seats ?? 1))
+  const meta = { kind: opts.plan, did: opts.did, ...(seats > 1 ? { seats } : {}) }
   const body = stripeForm({
     mode: 'subscription',
     client_reference_id: opts.did,
     line_items: {
       0: {
-        quantity: 1,
+        quantity: seats,
         price_data: {
           currency: 'usd',
           unit_amount: plan.usd * 100,
@@ -386,7 +387,7 @@ export function applyStripeEvent(state: State, event: any, now = new Date()): st
     if (typeof obj.customer === 'string') b.stripeCustomer ??= obj.customer
     const plan: Plan = obj.metadata.kind
     // The subscription's own events carry its status; until one arrives, a completed checkout is active.
-    if (b[plan]?.id !== obj.subscription) b[plan] = { id: obj.subscription, status: obj.payment_status === 'paid' || obj.payment_status === 'no_payment_required' ? 'active' : 'incomplete', ...(plan === 'familiar' ? { seats: 1 } : {}) }
+    if (b[plan]?.id !== obj.subscription) b[plan] = { id: obj.subscription, status: obj.payment_status === 'paid' || obj.payment_status === 'no_payment_required' ? 'active' : 'incomplete', ...(plan === 'familiar' ? { seats: Math.max(1, Number(obj.metadata?.seats) || 1) } : {}) }
     return `subscribed ${did} to ${plan} (${b[plan]!.status})`
   }
   if (event?.type === 'customer.subscription.created' || event?.type === 'customer.subscription.updated' || event?.type === 'customer.subscription.deleted') {

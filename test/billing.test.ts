@@ -170,3 +170,20 @@ test('Familiars: seats come from the subscription, and each seat brings $4 of cr
   applyStripeEvent(open, sub(1, 1_800_000_000))
   assert.equal(open.owners['did:x'].budgetUsd, undefined)
 })
+
+test('starting a Familiar plan again buys a seat for each paused one', async () => {
+  const { createSubscriptionCheckout } = await import('../src/billing.ts')
+  let body = ''
+  const fake = (async (_url: string, init: RequestInit) => {
+    body = String(init.body)
+    return new Response(JSON.stringify({ id: 'cs_x', url: 'https://checkout.stripe.com/x' }))
+  }) as typeof fetch
+  await createSubscriptionCheckout({ secretKey: 'sk', webhookSecret: 'wh' }, { did: 'did:x', handle: 'x', plan: 'familiar', origin: 'https://l', seats: 3 }, fake)
+  const form = new URLSearchParams(body)
+  assert.equal(form.get('line_items[0][quantity]'), '3')
+  assert.equal(form.get('metadata[seats]'), '3')
+  // The checkout's own event records all three seats before Stripe's subscription event comes.
+  const state = owner()
+  applyStripeEvent(state, { type: 'checkout.session.completed', data: { object: { mode: 'subscription', subscription: 'sub_g', client_reference_id: 'did:x', payment_status: 'paid', metadata: { kind: 'familiar', did: 'did:x', seats: '3' } } } })
+  assert.equal(state.billing['did:x'].familiar.seats, 3)
+})
