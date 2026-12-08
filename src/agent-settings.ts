@@ -71,6 +71,8 @@ export interface SettingsView {
   messaging?: { who: 'me' | 'chosen' | 'follows' | 'anyone'; allow: { did: string; handle: string }[]; deny: { did: string; handle: string }[] }
   /** Guests on Discord, Telegram and Colibri get turn and spend caps (src/inbound/guard.ts); off by default. */
   limitGuests?: boolean
+  /** Mentions, replies and quotes on Bluesky wake it (src/bsky-listen.ts). */
+  bskyWake?: boolean
   /** The Spaces it is in: groups by name, and whether it is in a Colibri community. */
   spaces?: { groups: string[]; colibri: boolean }
   /** Every rule of its script policy, builtins included: what the list of abilities reads (abilities.ts). */
@@ -800,7 +802,8 @@ export function agentSettingsPage(v: SettingsView): Page {
         : '',
       'messaging',
     ) +
-    row('Limit guests', seg('limitGuests', 'Limit guests', v.limitGuests ? 'on' : 'off', [['off', 'Off'], ['on', 'On']]), '', 'limit-guests')
+    row('Limit guests', seg('limitGuests', 'Limit guests', v.limitGuests ? 'on' : 'off', [['off', 'Off'], ['on', 'On']]), '', 'limit-guests') +
+    row('Wake on Bluesky mentions', seg('bskyWake', 'Wake on Bluesky mentions', v.bskyWake ? 'on' : 'off', [['off', 'Off'], ['on', 'On']]), '', 'bluesky-wake')
   const sp = v.spaces ?? { groups: [], colibri: false }
   const spaceRows =
     sp.groups.length || sp.colibri

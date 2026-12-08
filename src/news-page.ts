@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 288, date: '2026-12-08', title: 'Your agent can answer on Bluesky', body: 'Turn on Wake on Bluesky mentions in Settings → Permissions, and your agent wakes when someone mentions it, replies to it or quotes it on Bluesky, with each conversation in a thread of its own.', href: '/docs/agents#wake-your-agent-on-bluesky-mentions' },
   { n: 287, date: '2026-12-08', title: 'The message box grows as you type', body: 'The chat box grows with a longer message, up to five lines, then scrolls. The top line fades once there is more above it.', href: '/docs/agents#use-the-browser-chat' },
   { n: 286, date: '2026-12-08', title: 'Profile pictures stay when you switch accounts', body: 'The account menu shows the picture of every account you are signed in to, and switching to one keeps its picture instead of falling back to its initial.', href: '/docs' },
   { n: 285, date: '2026-12-08', title: 'Inbox zero', body: 'When nothing in your Inbox is waiting on you, it says Inbox zero, with the snail out on the grass.', href: '/inbox' },

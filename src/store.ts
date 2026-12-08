@@ -1547,12 +1547,12 @@ export class AgentStore {
    * Change the owner-set parts of the config record (the settings page). A field given as undefined
    * is removed, so the default applies again.
    */
-  async updateConfig(patch: Partial<Pick<AgentConfig, 'systemPrompt' | 'compaction' | 'policy' | 'wakeOnJobEnd' | 'evals' | 'approval' | 'fetchDomains' | 'messaging' | 'colibri' | 'limitGuests'>>) {
+  async updateConfig(patch: Partial<Pick<AgentConfig, 'systemPrompt' | 'compaction' | 'policy' | 'wakeOnJobEnd' | 'evals' | 'approval' | 'fetchDomains' | 'messaging' | 'colibri' | 'limitGuests' | 'bskyWake'>>) {
     return this.exclusive(async () => {
       const next: Record<string, unknown> = { ...this.config, ...patch, updatedAt: now() }
       for (const key of Object.keys(next)) if (next[key] === undefined) delete next[key]
       // A policy or approval mode given now is the owner's (through the service), so it counts as given.
-      await this.putConfig(next as unknown as AgentConfig, { trusted: 'policy' in patch, approvalGiven: 'approval' in patch, domainsGiven: 'fetchDomains' in patch || 'messaging' in patch || 'colibri' in patch || 'limitGuests' in patch })
+      await this.putConfig(next as unknown as AgentConfig, { trusted: 'policy' in patch, approvalGiven: 'approval' in patch, domainsGiven: 'fetchDomains' in patch || 'messaging' in patch || 'colibri' in patch || 'limitGuests' in patch || 'bskyWake' in patch })
     })
   }
 
@@ -1601,6 +1601,60 @@ export class AgentStore {
   }
 
   /** The thread a Colibri channel or thread's mentions wake the agent in (src/colibri-listen.ts), kept in state.json. */
+  /** Change the Bluesky part of its state.json entry (src/bsky-listen.ts). */
+  private setBsky(change: (b: NonNullable<AgentEntry['bsky']>) => void) {
+    const set = (e: AgentEntry | undefined) => {
+      if (!e) return
+      const b = { ...(e.bsky ?? {}), ...(e.bsky?.routes ? { routes: { ...e.bsky.routes } } : {}) }
+      change(b)
+      if (Object.keys(b).length) e.bsky = b
+      else delete e.bsky
+    }
+    set(this.entry)
+    try {
+      updateState(this.state, (s) => set(s.agents[this.entry.name]))
+    } catch {
+      // A client without the service's state: kept in memory for this process.
+    }
+  }
+
+  /** Whether Bluesky mentions wake it: the sealed config, mirrored on the entry for the listener. */
+  bskyWake(): boolean {
+    return this.configTrusted ? this.config.bskyWake === true : false
+  }
+
+  async setBskyWake(on: boolean) {
+    await this.updateConfig({ bskyWake: on ? true : undefined })
+    this.setBsky((b) => {
+      if (on) {
+        b.listen = true
+        // Turning it on answers from now: nothing from before (the listener also never goes back over an hour).
+        b.since = new Date().toISOString()
+      } else delete b.listen
+    })
+  }
+
+  /** The newest Bluesky notification handled (indexedAt, ms). */
+  bskyHandled(indexedAt: number) {
+    const iso = new Date(indexedAt).toISOString()
+    if (this.entry.bsky?.since && this.entry.bsky.since >= iso) return
+    this.setBsky((b) => {
+      b.since = iso
+    })
+  }
+
+  setBskyRoute(root: string, thread: string) {
+    if (this.entry.bsky?.routes?.[root] === thread) return
+    this.setBsky((b) => {
+      const next = { ...(b.routes ?? {}) }
+      delete next[root]
+      next[root] = thread
+      const keys = Object.keys(next)
+      for (const k of keys.slice(0, Math.max(0, keys.length - 300))) delete next[k]
+      b.routes = next
+    })
+  }
+
   setColibriRoute(place: string, thread: string) {
     if (this.entry.colibriRoutes?.[place] === thread) return
     const set = (e: AgentEntry | undefined) => {

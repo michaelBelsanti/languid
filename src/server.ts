@@ -71,7 +71,8 @@ import { backlinksOf, collectionPage, navHref, recordPage, recordsIndexPage, ref
 import { SpaceRepo, type SpaceRecord } from './atproto/space.ts'
 import { DELETE_PUBLIC_PROFILES, deletePublicProfile, moveOwnerProfile, readOwnerProfile, writeOwnerConsent, writeOwnerProfile } from './owner-space.ts'
 import { atprotoSigningKey, guardedFetch, resolveRepo, verifiedHandle, xrpcUrl } from './atproto/identity.ts'
-import { parseServiceTarget, resolveService, serviceLabel } from './atproto/service-proxy.ts'
+import { BSKY_APPVIEW, callAuthenticatedXrpc, parseServiceTarget, resolveService, serviceLabel } from './atproto/service-proxy.ts'
+import { BSKY_WAKE_REASONS, BskyListener, bskyMessage, bskyTurn, parentsOf, rootOf, type BskyPost } from './bsky-listen.ts'
 import { DAILY_REPLIES, gate, MESSAGE_METHOD, MESSAGE_REPLY_METHOD, ReplyCap, WHO_LABEL } from './messaging.ts'
 import { ServiceAuth, ServiceAuthError, didDocument as serviceDidDocument, looksLikeJwt, serviceDid } from './service-auth.ts'
 import { decide, DEFAULT_POLICY, isServiceRule, isWriteRule, isXrpcRule, parsePolicy, serviceRule, writeRule, xrpcRule, XRPC_CALL_METHOD } from './policy.ts'
@@ -8389,6 +8390,88 @@ export function createService(opts: ServeOptions) {
   })
   colibriHooks.threadOwned = (agent) => colibriListener.refresh(agent)
 
+  /**
+   * Bluesky wake-on-mention (src/bsky-listen.ts): for each agent whose owner turned it on (Settings →
+   * Permissions → Wake on Bluesky mentions), the host reads its mentions, replies and quotes every 30s
+   * as the account, and a new one is a run in the thread kept for that conversation, named for the
+   * person who wrote it (a guest unless it's the owner). The agent answers with createRecord, under its
+   * usual posting rules; nothing is posted here.
+   */
+  const bskyInbound = new Inbound<{ agent: string; owner: string; author: string }>(
+    {
+      send: async (e, input, beforeRun) => {
+        if (e.author === e.owner) {
+          const retry = limit('model', e.owner)
+          if (retry) throw new Error(`rate limited for ${retry}s`)
+        }
+        const h = await store(e.agent, null)
+        let thread = input.thread && h.threads.some((t) => t.rkey === input.thread) ? input.thread : undefined
+        thread ??= await withLock(e.agent, async () => (await h.newThread(input.title)).rkey)
+        beforeRun?.(thread)
+        return startRun({ did: e.owner, via: 'session' }, { agent: e.agent, prompt: input.text, thread, via: 'bluesky', ...(input.place ? { place: input.place } : {}), from: { did: e.author, via: 'bluesky', ...(input.place ? { place: input.place } : {}) }, clientMessageId: input.clientMessageId }, 'ask')
+      },
+      run: chatAppRun,
+      answer: async () => false,
+      limitGuests: chatAppLimited,
+      failed: inboundFailed,
+      log,
+    },
+    { limits: guestLimits },
+  )
+  const bskyCall = async (agent: string, nsid: string, params: Record<string, unknown>) => {
+    const h = await store(agent, null)
+    return callAuthenticatedXrpc({
+      session: h.session,
+      localPds: reads.view().pds,
+      nsid,
+      target: parseServiceTarget(BSKY_APPVIEW),
+      method: 'GET',
+      params,
+      selfOrigins: reads.view().server?.url ? [reads.view().server!.url] : [],
+      signal: AbortSignal.timeout(20_000),
+    })
+  }
+  const bskyListener = new BskyListener({
+    agents: () =>
+      Object.values(reads.view().agents)
+        .filter((a) => a.bsky?.listen)
+        .map((a) => ({ name: a.name, did: a.agent.did, ...(a.bsky?.since && Number.isFinite(Date.parse(a.bsky.since)) ? { since: Date.parse(a.bsky.since) } : {}) })),
+    list: async (agent) => {
+      const r = (await bskyCall(agent, 'app.bsky.notification.listNotifications', { limit: 30, reasons: [...BSKY_WAKE_REASONS] })) as { notifications?: unknown[] }
+      return Array.isArray(r?.notifications) ? r.notifications : []
+    },
+    wake: async (agent, n) => {
+      const h = await store(agent, null)
+      if (!h.bskyWake()) return false
+      const owner = h.entry.owner ?? reads.installOwner()
+      if (!owner) throw new Error('the agent has no owner')
+      const self = h.entry.agent.did
+      // The conversation so far, for context; a post with no readable thread still wakes it.
+      let parents: BskyPost[] = []
+      if (n.reply) parents = parentsOf(await bskyCall(agent, 'app.bsky.feed.getPostThread', { uri: n.uri, depth: 0, parentHeight: 8 }).catch((e: unknown) => log(`bsky ${agent}: thread not read: ${e instanceof Error ? e.message : e}`)))
+      const turn = bskyTurn(n, { self, parents, owner })
+      const root = rootOf(n).uri
+      const got = await bskyInbound.receive(bskyMessage(n, agent, self, owner), {
+        entry: { agent, owner, author: n.author.did },
+        policy: { dm: 'off', place: 'mentions', guests: true, bots: true, decided: true },
+        routes: { get: (k) => h.entry.bsky?.routes?.[k], set: (k, thread) => h.setBskyRoute(k, thread) },
+        outlet: { limits: { maxLen: 300, split: (t) => [t] }, post: async () => undefined, askOwner: async () => undefined },
+        title: `Bluesky: @${n.author.handle}`.slice(0, 120),
+        placeWords: `Bluesky, the conversation at ${root}`,
+        render: () => turn,
+        silent: true,
+        reminder: () => '',
+        errorText: () => '',
+        buttonPrefix: 'b',
+        note: (t) => log(`bsky ${agent}: ${t}`),
+      })
+      if (!got.taken && got.why.startsWith("couldn't start")) throw new Error(got.why)
+      return got.taken
+    },
+    handled: (agent, indexedAt) => void store(agent, null).then((h) => h.bskyHandled(indexedAt), (e: unknown) => log(`bsky ${agent}: mark not saved: ${e instanceof Error ? e.message : e}`)),
+    log,
+  })
+
   /** The owner's computers (joined, or named by one of their agents), and whether `agent` may use each. */
   async function agentComputers(owner: string, agent: string) {
     const state = reads.view()
@@ -9137,6 +9220,12 @@ export function createService(opts: ServeOptions) {
             await withLock(h.entry.name, () => h.updateConfig({ limitGuests: limit === 'on' ? true : undefined }))
             said.push(`Limit guests: ${limit === 'on' ? 'On' : 'Off'}`)
           }
+          // Wake on Bluesky mentions (src/bsky-listen.ts): off by default.
+          const wake = form.get('bskyWake')
+          if ((wake === 'on' || wake === 'off') && (wake === 'on') !== h.bskyWake()) {
+            await withLock(h.entry.name, () => h.setBskyWake(wake === 'on'))
+            said.push(`Wake on Bluesky mentions: ${wake === 'on' ? 'On' : 'Off'}`)
+          }
           // Who can message the agent (src/messaging.ts), and a chip pressed to take an account off its list.
           const whoMay = form.get('who')
           const unlist = form.get('unlist')
@@ -9573,6 +9662,7 @@ export function createService(opts: ServeOptions) {
         })(),
         spaces: { groups: groups?.memberOf(h.entry.agent.did) ?? [], colibri: !!h.entry.colibri },
         limitGuests: h.limitGuests(),
+        bskyWake: h.bskyWake(),
         // A row of the list of abilities (abilities.ts) shows there, not again under More rules.
         writeRules: h.policy().rules.filter((r) => isWriteRule(r) && !ABILITIES.some((a) => ruleOf(a, r))),
         serviceRules: h.policy().rules.filter(isServiceRule),
@@ -13492,6 +13582,7 @@ export function createService(opts: ServeOptions) {
       if (opts.telegram !== false) void telegram.startAll()
       // After boot's busy first minute (host boot stalls): sockets open one at a time from then on.
       if (opts.colibriListen ?? !opts.state) setTimeout(() => colibriListener.start(), opts.colibriListen ? 0 : 45_000).unref()
+      if (!opts.state) bskyListener.start()
       if (opts.ops) {
         ops.start()
         analytics.start()
@@ -13591,6 +13682,7 @@ export function createService(opts: ServeOptions) {
       for (const h of loadedStores.values()) abandonScripts(h)
       discord.stopAll()
       colibriListener.stop()
+      bskyListener.stop()
       await ticking
       await sailReconciling
       // Machine runs stop at the abort; their records say where to go on after a restart.

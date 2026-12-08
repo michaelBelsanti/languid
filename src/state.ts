@@ -60,6 +60,12 @@ export interface AgentEntry {
   colibriRoutes?: Record<string, string>
   /** Colibri threads (space ref) it opened or was first addressed in, so owns: the channel each is beside (src/colibri-route.ts). */
   colibriThreads?: Record<string, { channel?: string }>
+  /**
+   * Bluesky wake-on-mention (src/bsky-listen.ts): `listen` mirrors the sealed config's `bskyWake` so the
+   * listener needn't load every agent; `since` is the newest notification handled (ISO); `routes` maps a
+   * conversation's root post to the thread it wakes the agent in (at most 300).
+   */
+  bsky?: { listen?: true; since?: string; routes?: Record<string, string> }
   /** Its computer.node and computer.permissions records carry the service's proof (store.ts adoptUnsignedControl). */
   controlSigned?: boolean
   /** Its config, Machine and tool.approval records carry the service's proof (store.ts adoptUnsignedRecords). */

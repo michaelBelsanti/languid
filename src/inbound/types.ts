@@ -1,7 +1,7 @@
 // The shared shape of a message from a chat app (Discord, Telegram, later Colibri), and what each
 // app gives the inbound path to answer it. Pure types; see src/inbound/index.ts for the pipeline.
 
-export type App = 'discord' | 'telegram' | 'colibri'
+export type App = 'discord' | 'telegram' | 'colibri' | 'bluesky'
 
 /** Who wrote it, as the agent's owner sees them: the owner, an account the owner paired, or a guest. */
 export type Relation = 'owner' | 'paired' | 'guest'
