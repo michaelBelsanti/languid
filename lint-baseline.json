@@ -3,7 +3,7 @@
     "correctness/noUnusedVariables": 2,
     "languid/silentCatch": 133,
     "suspicious/noEmptyBlockStatements": 257,
-    "suspicious/noExplicitAny": 1435
+    "suspicious/noExplicitAny": 1433
   },
   "files": {
     "packages/pi-languid/index.ts": {
@@ -443,7 +443,7 @@
       "suspicious/noExplicitAny": 1
     },
     "test/auto-approve.test.ts": {
-      "suspicious/noExplicitAny": 3
+      "suspicious/noExplicitAny": 1
     },
     "test/auto-title-e2e.test.ts": {
       "suspicious/noEmptyBlockStatements": 1,

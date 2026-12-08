@@ -339,7 +339,7 @@ export async function gradeJudge(g: any, h: Harness, judge: Model<any> | Decisio
   }
   const records = (g.records ?? []).map((k: string) => `[record ${k}]: ${show(after.get(k)?.value, 3000)}`)
   // A decision model answers yes or no per criterion; a language model scores the whole rubric.
-  if ('ask' in judge) return judgeByDecision(judge, String(g.rubric ?? ''), [...lines, ...records].join('\n'))
+  if ('askAll' in judge) return judgeByDecision(judge, String(g.rubric ?? ''), [...lines, ...records].join('\n'))
   const prompt = [`Rubric:\n${g.rubric}`, `Transcript:\n${lines.join('\n')}`, ...(records.length ? [`Records after the step:\n${records.join('\n')}`] : [])].join('\n\n')
   try {
     const res = await h.models
@@ -928,7 +928,7 @@ export function hostJudge(state: StateView, env: NodeJS.ProcessEnv = process.env
 /**
  * The judge for an agent's judgeChecks: the run's, else the agent's setting, else the
  * installation's default (skipped when it is the model under test or `usable` refuses it, as when
- * the owner can't pay for it), else Auto's classifier when the service has a Together key and `usable` allows it,
+ * the owner can't pay for it), else Auto's classifier when the service has an OpenRouter key and `usable` allows it,
  * else the agent's own model, so an install with neither still judges.
  */
 export function resolveJudge(

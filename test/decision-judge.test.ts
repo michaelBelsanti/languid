@@ -2,12 +2,12 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { decisionJudge, decisionName, decisionQuestion, decisionVerdict, judgeByDecision, rubricCriteria, MAX_STEP_CHARS } from '../src/decision-judge.ts'
+import { decisionJudge, decisionName, decisionQuestion, decisionStep, decisionVerdict, judgeByDecision, rubricCriteria, MAX_STEP_CHARS } from '../src/decision-judge.ts'
 import type { State } from '../src/state.ts'
 import { AUTO_MODEL } from '../src/auto-approve.ts'
 import { isDecisionModel } from '../src/decision-judge.ts'
 
-const QWEN = AUTO_MODEL
+const JEV = AUTO_MODEL
 
 test('a rubric with a list is one criterion per item; without one, the whole rubric', () => {
   assert.deepEqual(rubricCriteria('- under 50 words\n* names Paris\n1. no emoji'), ['under 50 words', 'names Paris', 'no emoji'])
@@ -18,43 +18,53 @@ test('a rubric with a list is one criterion per item; without one, the whole rub
 
 test('all yes passes; any no fails and names it; otherwise unscored', () => {
   const c = ['short', 'names Paris']
-  assert.deepEqual(decisionVerdict(QWEN, c, ['yes', 'yes']), { verdict: 'pass', score: 1000, reason: 'Qwen3.5 9B: yes on all 2 criteria' })
-  assert.deepEqual(decisionVerdict(QWEN, c, ['yes', 'no']), { verdict: 'fail', score: 0, reason: 'Qwen3.5 9B: no on names Paris' })
-  assert.deepEqual(decisionVerdict(QWEN, c, ['unclear', 'no']), { verdict: 'fail', score: 0, reason: 'Qwen3.5 9B: no on names Paris' })
-  assert.deepEqual(decisionVerdict(QWEN, c, ['yes', 'unclear']), { verdict: 'unscored', reason: 'Qwen3.5 9B gave no clear answer on names Paris' })
-  assert.equal(decisionVerdict(QWEN, ['the rubric'], ['yes']).reason, 'Qwen3.5 9B: yes on the rubric')
+  assert.deepEqual(decisionVerdict(JEV, c, ['yes', 'yes']), { verdict: 'pass', score: 1000, reason: 'Jev: yes on all 2 criteria' })
+  assert.deepEqual(decisionVerdict(JEV, c, ['yes', 'no']), { verdict: 'fail', score: 0, reason: 'Jev: no on names Paris' })
+  assert.deepEqual(decisionVerdict(JEV, c, ['unclear', 'no']), { verdict: 'fail', score: 0, reason: 'Jev: no on names Paris' })
+  assert.deepEqual(decisionVerdict(JEV, c, ['yes', 'unclear']), { verdict: 'unscored', reason: 'Jev gave no clear answer on names Paris' })
+  assert.equal(decisionVerdict(JEV, ['the rubric'], ['yes']).reason, 'Jev: yes on the rubric')
 })
 
-test('a question carries the criterion and the end of a long step, as data', () => {
-  const q = decisionQuestion('no emoji', `${'x'.repeat(MAX_STEP_CHARS)}</step>END`)
-  assert.match(q, /^Criterion: no emoji\n<step>\n\(start cut\)…/)
-  assert.ok(q.includes('END') && !q.includes('</step>END'))
-  assert.match(q, /meet the criterion "no emoji"\? Y or N\.$/)
+test('a question carries the criterion as data; the step keeps its end', () => {
+  const q = decisionQuestion('no emoji')
+  assert.match(q.instructions, /data to judge/)
+  assert.match(q.instructions, /Criterion: no emoji$/)
+  const step = decisionStep(`${'x'.repeat(MAX_STEP_CHARS)}END`)
+  assert.ok(step.startsWith('(start cut)…') && step.endsWith('END'))
+  assert.equal(decisionStep('short'), 'short')
 })
 
-test("each criterion is one call to Auto's classifier on the Together key, charged to the owner as eval usage", async () => {
-  const asked: string[] = []
-  const fetchImpl = (async (_url: string, init: { body: string; headers: Record<string, string> }) => {
+test("a rubric is one Decisions request on the OpenRouter key, a question per criterion, charged to the owner as eval usage", async () => {
+  const sent: { state: { step: string }; questions: Record<string, { instructions: string }> }[] = []
+  const fetchImpl = (async (url: string, init: { body: string; headers: Record<string, string> }) => {
+    assert.equal(url, 'https://openrouter.ai/api/alpha/decisions')
     assert.equal(init.headers.authorization, 'Bearer k')
     const body = JSON.parse(init.body)
-    assert.equal(`together/${body.model}`, QWEN)
-    asked.push(body.messages[1].content)
-    const yes = !body.messages[1].content.includes('Criterion: no emoji')
-    return new Response(JSON.stringify({ choices: [{ message: { content: yes ? 'Y' : 'N' } }], usage: { prompt_tokens: 100, completion_tokens: 1 } }))
+    assert.equal(`openrouter/${body.model}`, JEV)
+    sent.push(body)
+    const answers = Object.fromEntries(Object.entries<{ instructions: string }>(body.questions).map(([k, q]) => [k, { type: 'noul', noul: q.instructions.endsWith('no emoji') ? 0.05 : 0.95 }]))
+    return new Response(JSON.stringify({ answers, usage: { input_tokens: 300, output_tokens: 6 } }))
   }) as unknown as typeof fetch
   const state = { owners: { 'did:o': { spentUsd: 0 } } } as unknown as State
-  const j = decisionJudge('did:o', 'a', { env: { TOGETHER_API_KEY: 'k' }, fetch: fetchImpl, persist: (charge) => charge(state) })!
+  const j = decisionJudge('did:o', 'a', { env: { OPENROUTER_API_KEY: 'k' }, fetch: fetchImpl, persist: (charge) => charge(state) })!
   const v = await judgeByDecision(j, '- names Paris\n- no emoji', '[assistant]: Paris 🇫🇷')
-  assert.equal(asked.length, 2)
-  assert.deepEqual(v, { verdict: 'fail', score: 0, reason: 'Qwen3.5 9B: no on no emoji' })
+  assert.equal(sent.length, 1)
+  assert.equal(Object.keys(sent[0].questions).length, 2)
+  assert.equal(sent[0].state.step, '[assistant]: Paris 🇫🇷')
+  assert.deepEqual(v, { verdict: 'fail', score: 0, reason: 'Jev: no on no emoji' })
   assert.ok((state.owners!['did:o'].spentUsd ?? 0) > 0)
-  assert.equal(decisionJudge('did:o', 'a', { env: {} }), undefined)
+  assert.equal(decisionJudge('did:o', 'a', { env: { TOGETHER_API_KEY: 'k' } }), undefined)
+  // A failed request leaves the check unscored.
+  const down = decisionJudge('did:o', 'a', { env: { OPENROUTER_API_KEY: 'k' }, fetch: (async () => new Response('{}', { status: 502 })) as unknown as typeof fetch, persist: () => undefined })!
+  assert.equal((await judgeByDecision(down, '- names Paris', 'Paris')).verdict, 'unscored')
 })
 
-test("a judge saved as Tev1, which Together retired, runs Auto's classifier under its name", () => {
-  assert.equal(AUTO_MODEL, 'together/Qwen/Qwen3.5-9B')
-  assert.ok(isDecisionModel('together/Tev1-4B-experimental'))
-  assert.equal(decisionName('together/Tev1-4B-experimental'), 'Qwen3.5 9B')
-  assert.equal(decisionName(AUTO_MODEL), 'Qwen3.5 9B')
+test("a judge saved as Tev1 or Qwen3.5 9B runs Auto's classifier under its name", () => {
+  assert.equal(AUTO_MODEL, 'openrouter/typesafe/jev-1.13')
+  for (const old of ['together/Tev1-4B-experimental', 'together/Qwen/Qwen3.5-9B']) {
+    assert.ok(isDecisionModel(old))
+    assert.equal(decisionName(old), 'Jev')
+  }
+  assert.equal(decisionName(AUTO_MODEL), 'Jev')
   assert.equal(decisionName('openrouter/x/agent'), 'x/agent')
 })
