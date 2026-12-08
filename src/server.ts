@@ -9036,7 +9036,7 @@ export function createService(opts: ServeOptions) {
         return seeOtherWithNotice(res, who.did, path, { text: `Not saved: ${(e instanceof Error ? e.message : String(e)).replace(/^./, (c) => c.toLowerCase())}.`, error: true })
       }
       if (said) log(`${who.handle} set ${name}'s Bluesky settings: ${said}`)
-      return seeOtherWithNotice(res, who.did, path, { text: said ? `Saved: ${said}.` : 'Nothing changed.' }, mine.length > 1 ? `#agent-${encodeURIComponent(name)}` : '')
+      return seeOtherWithNotice(res, who.did, path, { text: said ? `Saved: ${said}.` : 'Nothing changed.' }, `#agent-${encodeURIComponent(name)}`)
     }
     const done = takeNotice(who.did, path, 'done', url.searchParams.get('done'))
     const error = takeNotice(who.did, path, 'error', url.searchParams.get('error'))

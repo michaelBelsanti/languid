@@ -66,9 +66,12 @@ function menu(agent: string, ability: string, current: Choice, label: string): s
 export function blueskyPage(v: { agents: BlueskyAgentView[]; notice?: { text: string; error?: boolean } }): Page {
   const many = v.agents.length > 1
   const one = (a: BlueskyAgentView) =>
-    (many ? `<h2 class="b-agent" id="agent-${esc(a.name)}">${esc(a.handle)}</h2>` : '') +
+    // Settings → Apps links each agent's row here by #agent-<name>.
+    `<div id="agent-${esc(a.name)}">` +
+    (many ? `<h2 class="b-agent">${esc(a.handle)}</h2>` : '') +
     section('Wakes on', `<ul class="k-list">${WAKE_ROWS.map(([r, word]) => row(word, toggle(a.name, r, a.wake[r], `${a.handle} wakes on ${word.toLowerCase()}`))).join('')}</ul>`) +
-    section('Can', `<ul class="k-list">${a.abilities.map((x) => row(x.label, menu(a.name, x.id, x.choice, `${a.handle}: ${x.label}`))).join('')}</ul>`)
+    section('Can', `<ul class="k-list">${a.abilities.map((x) => row(x.label, menu(a.name, x.id, x.choice, `${a.handle}: ${x.label}`))).join('')}</ul>`) +
+    `</div>`
   const body = v.agents.length ? v.agents.map(one).join('') : `<p class="muted">No agents yet. <a href="/agents/new">New agent</a></p>`
   return page(200, 'Bluesky · Languid', `${KIT_CSS}${CSS}<p class="k-crumb"><a href="/settings/apps">Apps</a></p><div class="k-head"><div><h1>Bluesky</h1></div></div>${notice(v.notice)}${body}`, {
     app: true,
