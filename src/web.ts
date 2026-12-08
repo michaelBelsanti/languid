@@ -2347,6 +2347,7 @@ export function appsPage(mcpUrl: string): Page {
       `<h2>Claude and ChatGPT</h2><p>Add a custom connector with this address:</p>${cmd(mcpUrl, 'Copy address')}` +
       `<h2>Claude Code</h2>${cmd(`claude mcp add --transport http languid ${mcpUrl}`)}` +
       `<p class="muted"><a href="/docs/mcp" target="_blank" rel="noopener">How it works</a></p>` +
+      `<h2>Bluesky</h2><p><a href="/settings/apps/bluesky">Wake on mentions and posting</a></p>` +
       `<script src="${DOCS_JS_HREF}" defer></script>`,
     { app: true, settings: true, script: 'only' },
   )

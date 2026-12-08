@@ -12,7 +12,7 @@ const ORIGIN = 'https://languid.test'
 
 /** Pages in the app the docs may link to. /agent/<page> goes to the agent you last opened. */
 const APP_PAGES = new Set([
-  '/', '/home', '/profile', '/about', '/settings', '/settings/apps', '/settings/api-keys', '/feedback', '/inbox', '/computers', '/billing', '/usage', '/discord', '/telegram', '/notifications', '/whats-new', '/signup', '/install', '/llms.txt', '/mcp', '/what-we-collect', '/analytics',
+  '/', '/home', '/profile', '/about', '/settings', '/settings/apps', '/settings/apps/bluesky', '/settings/api-keys', '/feedback', '/inbox', '/computers', '/billing', '/usage', '/discord', '/telegram', '/notifications', '/whats-new', '/signup', '/install', '/llms.txt', '/mcp', '/what-we-collect', '/analytics',
   '/settings/models', '/settings/credits', '/settings/notifications', '/settings/groups', '/settings/chatgpt', '/settings/tools',
   '/agent', '/agent/settings', '/agent/memory', '/agent/routines', '/agent/wakeups', '/agent/machines', '/agent/activity', '/agent/records', '/agent/standards',
 ])

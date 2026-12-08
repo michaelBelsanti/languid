@@ -72,6 +72,7 @@ import { SpaceRepo, type SpaceRecord } from './atproto/space.ts'
 import { DELETE_PUBLIC_PROFILES, deletePublicProfile, moveOwnerProfile, readOwnerProfile, writeOwnerConsent, writeOwnerProfile } from './owner-space.ts'
 import { atprotoSigningKey, guardedFetch, resolveRepo, verifiedHandle, xrpcUrl } from './atproto/identity.ts'
 import { BSKY_APPVIEW, callAuthenticatedXrpc, parseServiceTarget, resolveService, serviceLabel } from './atproto/service-proxy.ts'
+import { blueskyPage } from './bluesky-page.ts'
 import { BSKY_WAKE_REASONS, BskyListener, bskyMessage, bskyTurn, parentsOf, rootOf, type BskyPost } from './bsky-listen.ts'
 import { DAILY_REPLIES, gate, MESSAGE_METHOD, MESSAGE_REPLY_METHOD, ReplyCap, WHO_LABEL } from './messaging.ts'
 import { ServiceAuth, ServiceAuthError, didDocument as serviceDidDocument, looksLikeJwt, serviceDid } from './service-auth.ts'
@@ -8997,6 +8998,56 @@ export function createService(opts: ServeOptions) {
     )
   }
 
+  /** Settings → Bluesky (src/bluesky-page.ts): each of the signed-in account's agents, Wake on mentions and its Post row. */
+  async function blueskySettingsRequest(req: http.IncomingMessage, res: http.ServerResponse, ip: string, url: URL) {
+    const who = signedInPage(req, res, ip, true)
+    if (!who) return
+    const path = '/settings/apps/bluesky'
+    const mine = reads.agentNamesOf(who.did).filter((n) => reads.agent(n)?.owner === who.did)
+    if (req.method === 'POST') {
+      if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
+      const form = new URLSearchParams(await readText(req, 16 * 1024))
+      const name = form.get('agent') ?? ''
+      if (!mine.includes(name)) return writePage(req, res, notFoundPage(path))
+      const h = await store(name, who.did)
+      const said: string[] = []
+      try {
+        const wake = form.get('wake')
+        if ((wake === 'on' || wake === 'off') && (wake === 'on') !== h.bskyWake()) {
+          await withLock(name, () => h.setBskyWake(wake === 'on'))
+          said.push(`Wake on mentions: ${wake === 'on' ? 'On' : 'Off'}`)
+        }
+        const post = form.get('post')
+        const row = ABILITIES.find((a) => a.id === 'bluesky-post')!
+        if (post === 'always' || post === 'ask' || post === 'never') {
+          await withLock(name, async () => {
+            const rules = [...h.policy().rules]
+            if (post === abilityChoice(rules, row)) return
+            const next = setAbility(rules, row, post)
+            if (next.length > SETTINGS_LIMITS.policyRules) throw new Error(`at most ${SETTINGS_LIMITS.policyRules} rules`)
+            const same = JSON.stringify({ rules: next }) === JSON.stringify(parsePolicy(DEFAULT_POLICY))
+            await h.updateConfig({ policy: same ? undefined : { rules: next } })
+            said.push(`Post, reply, like and follow: ${post === 'always' ? 'Always' : post === 'ask' ? 'Ask' : 'Never'}`)
+          })
+        }
+      } catch (e: unknown) {
+        return seeOtherWithNotice(res, who.did, path, { text: `Not saved: ${(e instanceof Error ? e.message : String(e)).replace(/^./, (c) => c.toLowerCase())}.`, error: true })
+      }
+      if (said.length) log(`${who.handle} set ${name}'s Bluesky settings from Settings → Bluesky: ${said.join(', ')}`)
+      return seeOtherWithNotice(res, who.did, path, { text: said.length ? `Saved ${h.entry.agent.handle}: ${said.join(', ')}.` : 'Nothing changed.' }, `#agent-${encodeURIComponent(name)}`)
+    }
+    const done = takeNotice(who.did, path, 'done', url.searchParams.get('done'))
+    const error = takeNotice(who.did, path, 'error', url.searchParams.get('error'))
+    const row = ABILITIES.find((a) => a.id === 'bluesky-post')!
+    const agents = await Promise.all(
+      mine.map(async (name) => {
+        const h = await store(name, who.did)
+        return { name, handle: h.entry.agent.handle, wake: h.bskyWake(), post: abilityChoice(h.policy().rules, row) }
+      }),
+    )
+    return writePage(req, res, blueskyPage({ agents, ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}) }))
+  }
+
   async function agentSettingsRequest(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = signedInPage(req, res, ip, true)
     if (!who) return
@@ -13245,6 +13296,7 @@ export function createService(opts: ServeOptions) {
       // The sidebar's Settings row opens on Models, the first Connections section.
       return seeOther(res, '/settings/models')
     }
+    if (url.pathname === '/settings/apps/bluesky') return blueskySettingsRequest(req, res, ip, url)
     if (url.pathname === '/settings/apps') {
       const who = signedInPage(req, res, ip)
       if (!who) return
