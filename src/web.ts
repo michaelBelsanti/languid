@@ -15,7 +15,7 @@ import { groupsEnabled } from './groups.ts'
 import { RISK_DOCS, RISK_LINES, RISK_TITLE } from './computer-risk.ts'
 import { CONNECTION_SHOWN, CONNECTIONS, type Connection, HOUSE_LABEL, makerOf, RECENT_SHOWN } from './model-groups.ts'
 import { errorHead } from './tool-failures.ts'
-import { ABOUT_FOLLOW, ABOUT_GOALS, ABOUT_LIMITS, ABOUT_PACE, ABOUT_TECH, aboutAnswers, ownerProfileMemory, ownerProfileSummary, type AboutGoal, type AboutPace, type AboutTech, type OwnerProfile } from './records.ts'
+import { ABOUT_FOLLOW, ABOUT_GOALS, ABOUT_LIMITS, ABOUT_PACE, ABOUT_TECH, type AboutGoal, type AboutPace, type AboutTech } from './records.ts'
 import { CHANGE_CARD_CSS, changeCardHtml } from './change-card.ts'
 import { MACHINE_CARD_CSS, machineCardHtml, machineLineHtml, type MachineCardContext, type MachineLine } from './machine-card.ts'
 import { XRPC_CALL, xrpcCallView, xrpcCallWhere, type XrpcCallView } from './xrpc-view.ts'
@@ -2857,6 +2857,31 @@ export function aboutQuery(st: AboutState, except: string[] = []): [string, stri
   return out
 }
 
+/** What each goal's follow-up answer is called in About you and on the review screen. */
+const FOLLOW_LABEL: Record<AboutGoal, string> = { job: 'Your work', biz: 'Stage', home: 'Help with', learn: 'Learning', look: 'Interested in' }
+
+/**
+ * The answers as facts, one per question, in the owner's own terms: a label, the answer (undefined when not given) and the
+ * question that changes it. The agent-voice text agents read is ownerProfileMemory; this is what the owner sees.
+ */
+export function aboutFacts(st: AboutState): { label: string; value?: string; step: AboutStep }[] {
+  const picks = st.picks.filter((x) => x !== 'Something else')
+  const rows: { label: string; value?: string; step: AboutStep }[] = [{ label: 'Help first with', value: st.goal && ABOUT_GOALS[st.goal][0], step: 'goal' }]
+  if (st.goal) {
+    // A business's line of text is what it is; every other goal's text adds to its picks.
+    const biz = st.goal === 'biz'
+    const follow = [...picks, ...(st.text && !biz ? [st.text] : [])].join(', ')
+    rows.push({ label: FOLLOW_LABEL[st.goal], value: follow || undefined, step: 'follow' })
+    if (biz) rows.push({ label: 'Project', value: st.text, step: 'follow' })
+  }
+  rows.push(
+    { label: 'How technical', value: st.tech && ABOUT_TECH[st.tech][0], step: 'tech' },
+    { label: 'When to ask', value: st.pace && ABOUT_PACE[st.pace][0], step: 'pace' },
+    { label: 'Anything else', value: st.more, step: 'more' },
+  )
+  return rows
+}
+
 const ABOUT_STYLE = [
   '.ab{flex:1;display:flex;flex-direction:column;justify-content:center;width:100%;max-width:36rem;margin:0 auto;padding:1rem max(1.5rem,env(safe-area-inset-right)) 12vh max(1.5rem,env(safe-area-inset-left))}',
   '@media (max-width:47.99rem){.ab{justify-content:flex-start;padding-top:1.5rem}}',
@@ -2877,7 +2902,10 @@ const ABOUT_STYLE = [
   '.ab .row{display:flex;align-items:center;justify-content:space-between;gap:1rem;margin:1.6rem 0 0}',
   '.ab .row a{color:var(--muted);text-decoration:none;font-size:var(--t-sm)}.ab .row a:hover{color:var(--fg)}',
   'body .ab .row button:not([data-control]):not([data-control]){height:2.5rem;padding:0 1.5rem;border-radius:var(--r-pill);background:var(--fg);color:var(--bg);border-color:var(--fg);font-size:var(--t-md)}.ab .row button:hover{opacity:.86}',
-  '.ab .knows{margin:1.4rem 0 0;padding:1rem 1.2rem;border-radius:var(--r-block);background:var(--box);white-space:pre-wrap;font-size:var(--t-sm);line-height:1.6;color:var(--ink2)}',
+  '.ab .facts{margin:1.4rem 0 0;border-top:1px solid var(--line)}.ab .facts>div{display:grid;grid-template-columns:9rem minmax(0,1fr);gap:.2rem 1rem;padding:.7rem 0;border-bottom:1px solid var(--line)}',
+  '.ab .facts dt{color:var(--muted);font-size:var(--t-sm)}.ab .facts dd{margin:0;min-width:0;overflow-wrap:anywhere;white-space:pre-wrap}',
+  '@media (max-width:30rem){.ab .facts>div{grid-template-columns:1fr}}',
+  '.ab .empty{margin:1.4rem 0 0;color:var(--muted)}',
   '.ab .error{margin:1rem 0 0;color:var(--fg)}',
   '.ab .ab-note{font-size:var(--t-sm);margin:1rem 0 0}',
   '.ab .row a.ab-next{color:var(--fg)}',
@@ -2890,17 +2918,19 @@ const ABOUT_STYLE = [
  * questions, POST to save or skip), the answers so far carried in hidden fields. `agent` is the owner's agent's name, or
  * "your agent" before they have one. The last screen shows exactly what their agents will know.
  */
-export function aboutFlowPage(v: { step: AboutStep; state: AboutState; agent: string; next: string; error?: string }): Page {
+export function aboutFlowPage(v: { step: AboutStep; state: AboutState; agent: string; next: string; error?: string; edit?: boolean }): Page {
   const st = v.state
   let step: AboutStep = v.step
+  // `edit`: one answer changed from About you, so each question goes straight on to the review.
+  const after = (to: AboutStep): AboutStep => (v.edit ? 'review' : to)
   // Every question is optional: with no goal there's no follow-up to ask.
-  if (step === 'follow' && !st.goal) step = 'tech'
+  if (step === 'follow' && !st.goal) step = after('tech')
   const at = ABOUT_STEPS.indexOf(step)
   const hidden = (fields: [string, string][]) => fields.map(([k, val]) => `<input type="hidden" name="${esc(k)}" value="${esc(val)}">`).join('')
-  const nextField: [string, string][] = v.next !== '/' ? [['next', v.next]] : []
+  const nextField: [string, string][] = [...(v.next !== '/' ? [['next', v.next] as [string, string]] : []), ...(v.edit ? [['edit', '1'] as [string, string]] : [])]
   const back = (to: AboutStep) => `/about?${new URLSearchParams([['s', to], ...aboutQuery(st), ...nextField])}`
   const prev = at > 0 ? (ABOUT_STEPS[at - 1] === 'follow' && !st.goal ? 'goal' : ABOUT_STEPS[at - 1]) : undefined
-  const backLink = prev ? `<a href="${esc(back(prev))}">Back</a>` : '<span></span>'
+  const backLink = v.edit && step !== 'review' ? `<a href="${esc(v.next)}">Cancel</a>` : prev ? `<a href="${esc(back(prev))}">Back</a>` : '<span></span>'
   const dots = `<span class="wl-steps ab-dots" aria-label="Question ${at + 1} of ${ABOUT_STEPS.length}">${ABOUT_STEPS.map((_, i) => `<i${i <= at ? ' class="on"' : ''}></i>`).join('')}</span>`
   const top =
     `<header class="wl-top"><a class="mark" href="/">${LOGO}<b>Languid</b></a>${dots}` +
@@ -2922,17 +2952,17 @@ export function aboutFlowPage(v: { step: AboutStep; state: AboutState; agent: st
     const f = ABOUT_FOLLOW[st.goal!]
     body =
       `<h1>${esc(f.q)}</h1>${f.multi ? '<p class="sub">Pick any that fit.</p>' : ''}${err}` +
-      `<form method="get" action="/about">${hidden([['s', 'tech'], ...aboutQuery(st, ['pick', 'text']), ...nextField])}<div class="chips">` +
+      `<form method="get" action="/about">${hidden([['s', after('tech')], ...aboutQuery(st, ['pick', 'text']), ...nextField])}<div class="chips">` +
       f.picks.map((p) => `<label><input type="${f.multi ? 'checkbox' : 'radio'}" name="pick" value="${esc(p)}"${st.picks.includes(p) ? ' checked' : ''}>${esc(p)}</label>`).join('') +
       `</div>` +
       (f.text ? `<input type="text" name="text" aria-label="${esc(f.text)}" placeholder="${esc(f.text)}" maxlength="${ABOUT_LIMITS.text}" value="${esc(st.text ?? '')}" autocomplete="off">` : '') +
       `<div class="row">${backLink}<button>Next</button></div></form>`
   } else if (step === 'tech') {
-    body = `<h1>How technical should ${esc(v.agent)} be with you?</h1>${err}` + opts('tech', ABOUT_TECH, st.tech, 'pace', [])
+    body = `<h1>How technical should ${esc(v.agent)} be with you?</h1>${err}` + opts('tech', ABOUT_TECH, st.tech, after('pace'), [])
   } else if (step === 'pace') {
     body =
       `<h1>When should ${esc(v.agent)} ask first?</h1>${err}` +
-      opts('pace', ABOUT_PACE, st.pace, 'more', [])
+      opts('pace', ABOUT_PACE, st.pace, after('more'), [])
   } else if (step === 'more') {
     body =
       `<h1>Anything else ${esc(v.agent)} should know?</h1>${err}` +
@@ -2940,10 +2970,10 @@ export function aboutFlowPage(v: { step: AboutStep; state: AboutState; agent: st
       `<textarea name="more" aria-label="Anything else" placeholder="Your name, your time zone, a project, how you like to work" maxlength="${ABOUT_LIMITS.more}">${esc(st.more ?? '')}</textarea>` +
       `<div class="row">${backLink}<button>Next</button></div></form>`
   } else {
-    const knows = ownerProfileMemory({ ...st, createdAt: '', updatedAt: '' })
+    const facts = aboutFacts(st).filter((f) => f.value)
     body =
       `<h1>Here’s what ${esc(v.agent)} will know.</h1>${err}` +
-      `<div class="knows">${esc(knows || 'Nothing yet.')}</div>` +
+      (facts.length ? `<dl class="facts">${facts.map((f) => `<div><dt>${esc(f.label)}</dt><dd>${esc(f.value!)}</dd></div>`).join('')}</dl>` : '<p class="empty">Nothing yet.</p>') +
       `<form method="post" action="/about">${hidden([['action', 'save'], ...aboutQuery(st), ...nextField])}` +
       `<div class="row"><a href="${esc(back('goal'))}">Change answers</a><button>Looks right</button></div></form>`
   }
@@ -3371,33 +3401,6 @@ export const wakingHeaders = () => headers()
 /** Where to go once the agent is made (its chat) or wasn't (back to the form, with the reason). */
 export const wakingEnd = (location: string) =>
   `<meta http-equiv="refresh" content="0;url=${esc(location)}"><p class="wl-fine"><a href="${esc(location)}">Continue</a></p></main></html>`
-
-/** Settings, About you: their answers from Getting to know you, exactly what their agents know from them, and a way to redo it. */
-export function aboutYouPage(v: { current?: OwnerProfile; notice?: string; sharing?: boolean; origin?: string }): Page {
-  const answers = aboutAnswers(v.current)
-  const redo = `/about?${new URLSearchParams([['next', '/profile'], ...(answers ? aboutQuery({ ...answers, picks: answers.picks }) : [])])}`
-  const saved = answers
-    ? `<p class="lede">${esc(ownerProfileSummary(v.current!))}</p>` +
-      `<h2>What your agents know</h2><div class="knows">${esc(ownerProfileMemory(v.current!))}</div>` +
-      `<p><a class="btn-link" href="${esc(redo)}">Change answers</a></p>`
-    : `<p class="lede">${v.current?.skippedAt ? 'You skipped the questions.' : 'You haven’t answered yet.'} A few taps tell your agents what you want help with and how to talk with you.</p>` +
-      `<p><a class="btn-link" href="${esc(redo)}">Answer the questions</a></p>`
-  // Share usage with Languid (src/visits.ts, src/client-errors.ts): off until they turn it on.
-  const sharing =
-    `<section class="sharing" id="sharing"><h2>Sharing</h2><form method="post" action="/profile"><input type="hidden" name="action" value="telemetry">` +
-    `<label class="choice"><input type="checkbox" name="telemetry" value="on"${v.sharing ? ' checked' : ''}><span>Share usage with Languid<small>Shares which pages you open and any errors your browser hits, and never your messages. <a href="/what-we-collect">See what Languid collects</a>.</small></span></label>` +
-    `<p><button class="small">Save</button></p></form></section>`
-  const style =
-    '<style>.knows{margin:var(--s-2) 0 var(--s-3);padding:1rem 1.2rem;border-radius:var(--r-block);background:var(--box);white-space:pre-wrap;font-size:var(--t-sm);line-height:1.6;color:var(--ink2)}' +
-    '.btn-link{display:inline-flex;align-items:center;height:var(--control-sm);padding:0 var(--s-4);border:1px solid var(--muted);border-radius:var(--r-pill);font-size:var(--t-sm);text-decoration:none;color:var(--fg)}.btn-link:hover{border-color:var(--fg)}' +
-    '.sharing{margin:2.75rem 0}.sharing .choice{display:flex;gap:.6rem;align-items:flex-start;margin:.5rem 0;cursor:pointer}' +
-    '.sharing .choice input{flex:none;width:auto;margin:.3rem 0 0;accent-color:var(--green)}.sharing .choice small{display:block;color:var(--muted);font-size:.85rem;margin-top:.2rem}</style>'
-  return page(200, 'About you · Languid', `${style}<h1>About you</h1>${v.notice ? `<p class="notice" role="status">${esc(v.notice)}</p>` : ''}${saved}${sharing}`, {
-    app: true,
-    settings: true,
-    ...(v.origin ? { formAction: toPds(v.origin) } : {}),
-  })
-}
 
 // The terminal's sign-in (`languid login`): one calm card. The code is the hero, under the same label the
 // terminal prints it with ("Terminal code"), so whether they match is a glance rather than a sentence.

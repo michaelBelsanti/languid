@@ -9,7 +9,8 @@ import { Lexicons } from '@atproto/lexicon'
 import { decide, DEFAULT_POLICY, parsePolicy } from '../src/policy.ts'
 import { aboutAnswers, aboutSettled, PACE_APPROVAL, ownerProfileMemory, ownerProfileSummary, parseOwnerProfile, withOwnerAnswers } from '../src/records.ts'
 import { staticSuggestions } from '../src/home-suggest.ts'
-import { aboutFlowPage, aboutStateFrom, aboutYouPage, signupPage, type AboutState, type AboutStep } from '../src/web.ts'
+import { aboutYouPage } from '../src/about-you-page.ts'
+import { aboutFlowPage, aboutStateFrom, signupPage, type AboutState, type AboutStep } from '../src/web.ts'
 
 const t = '2026-11-18T21:00:00.000Z'
 
@@ -99,8 +100,22 @@ test('the flow works without a script: each screen is a form that carries the an
   // The last screen shows exactly what the agent will know, and saves with a POST.
   const review = page('review', { ...st, tech: 'plain', pace: 'go' }, 'Basil')
   assert.match(review, /Here’s what Basil will know\./)
-  assert.match(review, /<div class="knows">What my owner told Languid about themselves:\n- They want help first with a business or side project\./)
+  // As facts in the owner's terms, not the agent-voice text the agents read.
+  assert.match(review, /<dl class="facts"><div><dt>Help first with<\/dt><dd>A business or side project<\/dd><\/div><div><dt>Stage<\/dt><dd>Running it<\/dd><\/div><div><dt>Project<\/dt><dd>A bakery<\/dd><\/div><div><dt>How technical<\/dt><dd>Plain words, please<\/dd><\/div><div><dt>When to ask<\/dt><dd>Go ahead with small steps<\/dd><\/div><\/dl>/)
+  assert.doesNotMatch(review, /What my owner told/)
   assert.match(review, /<form method="post" action="\/about"><input type="hidden" name="action" value="save"><input type="hidden" name="goal" value="biz">/)
+})
+
+test('an Edit from About you asks only that question, then the review', () => {
+  const page = (step: AboutStep, state: AboutState) => String(aboutFlowPage({ step, state, agent: 'Basil', next: '/profile', edit: true }).body)
+  const tech = page('tech', { goal: 'job', picks: ['Product'] })
+  assert.match(tech, /<input type="hidden" name="s" value="review">/)
+  assert.match(tech, /<input type="hidden" name="next" value="\/profile"><input type="hidden" name="edit" value="1">/)
+  assert.match(tech, /<a href="\/profile">Cancel<\/a>/)
+  // The goal changes the follow-up, so it's asked next; then the review.
+  assert.match(page('goal', { picks: [] }), /<input type="hidden" name="s" value="follow">/)
+  assert.match(page('follow', { goal: 'job', picks: [] }), /<input type="hidden" name="s" value="review">/)
+  assert.match(page('pace', { picks: [] }), /<input type="hidden" name="s" value="review">/)
 })
 
 test('every question is optional: Next with nothing picked goes on, with no error', () => {
@@ -119,20 +134,25 @@ test('every question is optional: Next with nothing picked goes on, with no erro
     assert.doesNotMatch(html, /Pick one to go on|role="alert"/, step)
   }
   // The review with nothing answered still saves (as a skip) and says so plainly.
-  assert.match(page('review', { picks: [] }), /<div class="knows">Nothing yet\.<\/div>/)
+  assert.match(page('review', { picks: [] }), /<p class="empty">Nothing yet\.<\/p>/)
   // Answers without a goal still reach the agent.
   assert.equal(ownerProfileMemory({ tech: 'full', pace: 'ask', createdAt: t, updatedAt: t }), 'What my owner told Languid about themselves:\n- I can be fully technical: code, commands and jargon are welcome.\n- I check in before doing anything big.')
   assert.equal(parseOwnerProfile({ pace: 'go', createdAt: t, updatedAt: t })?.pace, 'go')
   assert.equal(ownerProfileSummary({ tech: 'full', createdAt: t, updatedAt: t }), '')
 })
 
-test('Settings, About you shows the answers, what agents know, and a way to change them', () => {
-  const html = String(aboutYouPage({ current: { goal: 'learn', picks: ['A language'], tech: 'some', createdAt: t, updatedAt: t } }).body)
-  assert.match(html, /<p class="lede">Learning something · A language<\/p><h2>What your agents know<\/h2><div class="knows">What my owner told Languid/)
-  assert.match(html, /<a class="btn-link" href="\/about\?next=%2Fprofile&#38;goal=learn&#38;pick=A\+language&#38;tech=some">Change answers<\/a>/)
-  assert.doesNotMatch(html, /agents you already have/)
+test('Settings, About you shows each answer as a fact with its own Edit, and Share usage as a switch', () => {
+  const html = String(aboutYouPage({ current: { goal: 'learn', picks: ['A language'], tech: 'some', createdAt: t, updatedAt: t }, sharing: true }).body)
+  assert.doesNotMatch(html, /What my owner told|class="lede"|Change answers|<button class="small">Save/)
+  assert.match(html, /<dt>Help first with<\/dt><dd><span class="ay-val">Learning something<\/span><a class="ay-edit" href="\/about\?s=goal&#38;edit=1&#38;next=%2Fprofile&#38;goal=learn&#38;pick=A\+language&#38;tech=some" aria-label="Edit help first with">Edit<\/a>/)
+  assert.match(html, /<dt>Learning<\/dt><dd><span class="ay-val">A language<\/span>/)
+  assert.match(html, /<dt>How technical<\/dt><dd><span class="ay-val">Some technical is fine<\/span>/)
+  assert.match(html, /<dt>When to ask<\/dt><dd><span class="ay-val none">Not answered<\/span><a class="ay-edit" href="\/about\?s=pace&#38;edit=1[^"]*" aria-label="Add when to ask">Add<\/a>/)
+  // The switch saves on its own: one tap posts the other value.
+  assert.match(html, /<input type="hidden" name="telemetry" value="off"><button class="k-sw" role="switch" aria-checked="true" aria-label="Share usage with Languid">/)
+  assert.match(String(aboutYouPage({}).body), /<input type="hidden" name="telemetry" value="on"><button class="k-sw" role="switch" aria-checked="false"/)
   assert.match(String(aboutYouPage({}).body), /Answer the questions/)
-  assert.match(String(aboutYouPage({ current: { skippedAt: t, createdAt: t, updatedAt: t } }).body), /You skipped the questions\./)
+  assert.match(String(aboutYouPage({ current: { skippedAt: t, createdAt: t, updatedAt: t } }).body), /Not answered/)
   const reauth = aboutYouPage({ origin: 'https://languid.ai' })
   assert.match(String(reauth.headers['content-security-policy']), /form-action 'self' https:/)
   const signup = signupPage('code', '.languid.ai', 'https://languid.ai')
