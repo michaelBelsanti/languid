@@ -57,6 +57,12 @@ Inkling-only data (eval trials of Inkling 2 Small, graded with the examiner's ch
 
 Two prompt rules beat every trained arm on these style lessons, so they're the fix; training is for what a prompt can't do (many small lessons, a cheaper model). Tinker needs tml-renderers ≥ 0.5.0 for Inkling 2 Mini (older ones render its chat format wrong). Only ~5% of Blip's history is Inkling's own output; the rest is OpenAI/xAI and is not trained on (terms). The Qwen LoRA on Modal (`infra/modal/lora.py`) is written but has never run. **Not decided:** whether to train further, and on which base.
 
+## Fine-tuning a style without prompt rules (2026-12-08)
+
+Cameron's framing (2026-12-08): "a lot of what people want is not having to update prompts", so a fine-tune that only matches a prompt rule still wins. Screening first (Inkling 2 Small, Blip's real prompt, 42 held-out messages): every rule task was fixable by prompt (Bluesky length 94%, house style 96%, lowercase 94%, no lists 100%, all four stacked 93%; 50 words 74%). Voice imitation of Cameron's blog fooled a reference-reading Qwen judge 94–96% of the time, so a model judge can't score voice; a blind human test could.
+
+Context distillation: 593 synthetic owner-style messages (none overlapping the held-out set), Small with the stacked rules wrote replies, 567 passed all checks and were kept, then an Inkling 2 Mini LoRA on Tinker (free 64K id, 2 epochs, rank 16, 4.6M tokens, 28 min, `blip-mini-style`) was trained with Blip's prompt and no rules. Held-out pass rate on all four checks: Mini 0%, Mini + rules 86%, **Mini + LoRA, no rules, 77%** (median reply 1,610 → 246 characters). Content quality wasn't graded; one bio invented a detail. Data generation cost about $2.50, and Tinker cost $0. Tinker (including the free Mini id) is fine for fine-tuning experiments; Cameron objected only to Mini in production (2026-12-08). Scripts were in a scratchpad, not the repo.
+
 ## R&D tasks: RSI Bench and our own practice tasks (2026-12-03)
 
 [RSI Bench](https://github.com/scaleapi/rsi-benchmark) (MIT code; it asks that task data stay out of training corpora): 48 multi-hour AI R&D tasks on Harbor, most needing an H100 on Modal ($10 to $50 a task). It stays **held out**: never train on its data or our trajectories on it. Cameron asked (2026-12-03) for *adjacent* tasks we write ourselves to train on: `evals/rd-tasks/` (seeded generators in Harbor's layout, CPU-only, script-graded 0 = starter, 100 = reference). First family: online scheduling with setup times.
