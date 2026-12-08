@@ -13,7 +13,7 @@ import { diffLines, diffWordsWithSpace } from 'diff'
 import { DEFAULT_SERVICE } from './state.ts'
 import { groupsEnabled } from './groups.ts'
 import { RISK_DOCS, RISK_LINES, RISK_TITLE } from './computer-risk.ts'
-import { CONNECTION_SHOWN, CONNECTIONS, type Connection, HOUSE_LABEL, makerOf, newestFirst, RECENT_SHOWN } from './model-groups.ts'
+import { CONNECTION_SHOWN, CONNECTIONS, type Connection, HOUSE_LABEL, makerOf, RECENT_SHOWN } from './model-groups.ts'
 import { errorHead } from './tool-failures.ts'
 import { ABOUT_FOLLOW, ABOUT_GOALS, ABOUT_LIMITS, ABOUT_PACE, ABOUT_TECH, type AboutGoal, type AboutPace, type AboutTech } from './records.ts'
 import { CHANGE_CARD_CSS, changeCardHtml } from './change-card.ts'
@@ -4891,11 +4891,7 @@ function modelMenuModels(v: Pick<ChatView, 'models' | 'model' | 'houseModels'>) 
   const cap = (connection: string, n: number) => (few ? n : connection === 'languid' && house.length ? 0 : CONNECTION_SHOWN)
   // A connection's models, less Languid's picks: those are listed once, up top.
   const picked = new Set(house)
-  // Newest first (each maker's, on OpenRouter), so the first few shown are the newest: GPT-6.2 before GPT-5.6.
-  const inConnection = (connection: string) => {
-    const models = options.filter((m) => (m.connection ?? 'languid') === connection && !picked.has(menuValue(m)))
-    return connection === 'languid' ? models : newestFirst(models)
-  }
+  const inConnection = (connection: string) => options.filter((m) => (m.connection ?? 'languid') === connection && !picked.has(menuValue(m)))
   return { options, byValue, few, house, cap, inConnection }
 }
 /**

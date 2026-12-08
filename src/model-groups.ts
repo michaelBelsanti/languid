@@ -84,14 +84,18 @@ function compareVersions(a: number[], b: number[]) {
 /** A provider's small, cheap tier, which is never the one picked as its newest. */
 const SMALL_TIER = /(^|[-.])(haiku|luna|mini|nano|flash|lite|small|tiny)([-.]|$)/
 
-/** The models in catalog order, each maker's newest first (makers keep their first place, for OpenRouter). */
-export function newestFirst<T extends { provider: string; id: string }>(models: T[]): T[] {
-  const makerAt = new Map<string, number>()
-  for (const m of models) if (!makerAt.has(makerOf(m))) makerAt.set(makerOf(m), makerAt.size)
-  return models
-    .map((m, i) => ({ m, i, maker: makerAt.get(makerOf(m))!, v: modelVersion(m.id) }))
-    .sort((a, b) => a.maker - b.maker || compareVersions(b.v, a.v) || a.i - b.i)
-    .map((x) => x.m)
+const NATURAL = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
+
+/**
+ * Models in reverse natural order of their ids, so the newest version comes first (Grok 4.10 above 4.9,
+ * OpenRouter's `~…-latest` aliases above all), each provider kept together where it first appears
+ * (Cameron, 2026-12-08: "reverse natural sort order for models").
+ */
+export function naturalDesc<T extends { provider: string; id: string }>(models: T[]): T[] {
+  const at = new Map<string, number>()
+  for (const m of models) if (!at.has(m.provider)) at.set(m.provider, at.size)
+  const alias = (m: { id: string }) => Number(m.id.startsWith('~'))
+  return [...models].sort((a, b) => at.get(a.provider)! - at.get(b.provider)! || alias(b) - alias(a) || NATURAL.compare(b.id, a.id))
 }
 
 /**

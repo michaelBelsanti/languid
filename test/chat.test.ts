@@ -190,7 +190,8 @@ test('owners chat with their agents in the browser', { skip: skipWithoutStack(up
   assert.match(emptyHtml, /<button type="button" class="ctx-btn" id="model" [^>]*data-value="faux\/faux-1"[^>]*>.*?<span>faux-1<\/span><span class="pill-note" hidden>[^<]*<\/span>/)
   assert.match(
     emptyHtml,
-    /<div role="group" aria-label="Languid" data-connection="languid"><div class="menu-label">Languid<\/div><div class="model-row" data-maker="Faux"><button type="button" role="option" class="opt" data-value="faux\/faux-1" data-label="faux-1" data-image aria-selected="true">.*?<button type="button" role="option" class="opt" data-value="faux\/faux-2" data-label="Faux &#60;Two&#62;" data-image aria-selected="false"><span class="opt-name">Faux &#60;Two&#62;<\/span><span class="opt-note">\$1 \/ \$5<\/span>/,
+    // Newest first (reverse natural order): faux-2 above faux-1.
+    /<div role="group" aria-label="Languid" data-connection="languid"><div class="menu-label">Languid<\/div><div class="model-row" data-maker="Faux"><button type="button" role="option" class="opt" data-value="faux\/faux-2" data-label="Faux &#60;Two&#62;" data-image aria-selected="false"><span class="opt-name">Faux &#60;Two&#62;<\/span><span class="opt-note">\$1 \/ \$5<\/span>.*?<button type="button" role="option" class="opt" data-value="faux\/faux-1" data-label="faux-1" data-image aria-selected="true">/,
   )
   // Picking one saves it to the agent's config, for every client; only models the service can call.
   const unknownModel = await post('/model', { provider: 'faux', model: 'faux-9' })

@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { modelVersion, newestFirst, newestModel } from '../src/model-groups.ts'
+import { modelVersion, naturalDesc, newestModel } from '../src/model-groups.ts'
 
 type M = { provider: string; id: string; cost: { input: number } }
 const catalog = (provider: string): M[] =>
@@ -38,14 +38,19 @@ test('a later catalog entry with a lower version never wins', () => {
   assert.equal(newestModel([{ provider: p, id: 'grok-5-mini', cost: { input: 1 } }])?.id, 'grok-5-mini', 'only a small tier: still picked')
 })
 
-test('the picker lists a connection newest first, OpenRouter makers kept together', () => {
-  assert.deepEqual(newestFirst(catalog('xai')).map((m) => m.id), ['grok-4.7', 'grok-4.6', 'grok-4.5', 'grok-4.3'])
-  assert.equal(newestFirst(catalog('openai-codex'))[0].id.startsWith('gpt-6.2'), true)
-  const or = [
-    { provider: 'openrouter', id: 'anthropic/claude-opus-4.1' },
-    { provider: 'openrouter', id: 'anthropic/claude-opus-4.8' },
-    { provider: 'openrouter', id: 'x-ai/grok-4.3' },
-    { provider: 'openrouter', id: 'x-ai/grok-4.7' },
+test('models list in reverse natural order, newest first, each provider together', () => {
+  assert.deepEqual(naturalDesc(catalog('xai')).map((m) => m.id), ['grok-4.7', 'grok-4.6', 'grok-4.5', 'grok-4.3'])
+  const ids = (ms: { id: string }[]) => ms.map((m) => m.id)
+  // Natural, not character order: 4.10 is above 4.9.
+  assert.deepEqual(ids(naturalDesc([{ provider: 'xai', id: 'grok-4.9' }, { provider: 'xai', id: 'grok-4.10' }, { provider: 'xai', id: 'grok-4.7' }])), ['grok-4.10', 'grok-4.9', 'grok-4.7'])
+  assert.ok(naturalDesc(catalog('openai-codex'))[0].id.startsWith('gpt-6.2'))
+  assert.equal(naturalDesc(catalog('openrouter'))[0].id.endsWith('-latest'), true, 'OpenRouter aliases first')
+  // Providers keep their first place; only the order inside each changes.
+  const mixed = [
+    { provider: 'xai', id: 'grok-4.3' },
+    { provider: 'anthropic', id: 'claude-opus-4-8' },
+    { provider: 'xai', id: 'grok-4.7' },
+    { provider: 'anthropic', id: 'claude-opus-5' },
   ]
-  assert.deepEqual(newestFirst(or).map((m) => m.id), ['anthropic/claude-opus-4.8', 'anthropic/claude-opus-4.1', 'x-ai/grok-4.7', 'x-ai/grok-4.3'])
+  assert.deepEqual(ids(naturalDesc(mixed)), ['grok-4.7', 'grok-4.3', 'claude-opus-5', 'claude-opus-4-8'])
 })
