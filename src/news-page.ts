@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 276, date: '2026-12-08', title: 'About you is a text box', body: 'Write whatever you want your agents to know about you in Settings → About you, such as your name, your work or how you like to work. Your agents read it as you wrote it. It starts with your answers from the first questions.', href: '/profile' },
   { n: 275, date: '2026-12-08', title: 'Connect a model in one tap when you sign up', body: 'The first step for a new account now has a button for each model you can connect: your ChatGPT or Grok plan, a Claude key or OpenRouter. Buy credit is still there for Inkling.', href: '/docs/models#bring-your-own-account' },
   { n: 274, date: '2026-12-08', title: 'About you, as a list you can edit', body: 'About you now lists each of your answers on its own row, such as what you want help with first and how technical your agents should be. Edit changes just that one answer. Share usage with Languid is a switch that saves when you tap it.', href: '/profile' },
   { n: 273, date: '2026-12-08', title: 'A shorter invite page', body: 'The page an invite link opens now shows just the handle, password and email fields, without the extra lines of explanation.', href: '/docs/quickstart#1-sign-in' },

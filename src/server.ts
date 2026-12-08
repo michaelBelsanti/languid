@@ -47,7 +47,7 @@ import { AuthStreaks } from './auth-streaks.ts'
 import { ChatGPTConnections, CODEX, renewingChatGPT, withOwnerChatGPT, XAI, type Connection as SubscriptionConnection } from './chatgpt.ts'
 import { codexSpeeds } from './codex-speeds.ts'
 import { type Connection, pushRecent } from './model-groups.ts'
-import { isVia, now, NSID, onboardingMemory, languidSystemMemory, SYSTEM_DESCRIPTION, aboutAnswers, PACE_APPROVAL, ownerProfileMemory, parseOwnerProfile, withOwnerAnswers, type OwnerProfile, type ApprovalRequest, type ToolApproval, type ChatIntent, type ComputerNode, type MessagePart, type Schedule, type ToolCall, type Wakeup, type Machine } from './records.ts'
+import { isVia, now, NSID, onboardingMemory, languidSystemMemory, SYSTEM_DESCRIPTION, aboutAnswers, ABOUT_LIMITS, PACE_APPROVAL, ownerProfileMemory, parseOwnerProfile, withOwnerAnswers, type OwnerProfile, type ApprovalRequest, type ToolApproval, type ChatIntent, type ComputerNode, type MessagePart, type Schedule, type ToolCall, type Wakeup, type Machine } from './records.ts'
 import { DEFAULT_SERVICE, displayNameOf, getAgent, home, loadState, peekState as peekStateOnDisk, saveState, updateState, type PendingTask, type State } from './state.ts'
 import { stateReader, type StateView } from './state-access.ts'
 import { agentRefusal, FREE_HOSTED_AGENTS, grandfatherFamiliars, hostedAgentsOf, hostedHere, pausedFamiliars, sameHost } from './agent-tier.ts'
@@ -6643,6 +6643,20 @@ export function createService(opts: ServeOptions) {
         .catch((e: unknown) => log(`analytics consent of ${who.did} not written to their space: ${e instanceof Error ? e.message : String(e)}`))
       return seeOther(res, '/profile#sharing')
     }
+    // About you as one text box: what they write is all their agents read about them.
+    if (form.get('action') === 'note') {
+      const note = (form.get('note') ?? '').replace(/\r\n/g, '\n').trim().slice(0, ABOUT_LIMITS.note)
+      try {
+        const saved = await saveOwnerAnswers(who.did, { note })
+        await teachAgents(who.did, saved)
+      } catch (e: unknown) {
+        const error = e instanceof LoginError ? 'Sign out and sign in again to save this: Languid needs one more permission from your account.' : "That didn't save. Try again in a minute."
+        if (!(e instanceof LoginError)) log(`owner note for ${who.did} not saved: ${e instanceof Error ? e.message : String(e)}`)
+        const current = (await ownerProfileOf(who.did)) ?? undefined
+        return writePage(req, res, aboutYouPage({ current, sharing: sharesUsage(who.did), draft: note, error, origin }))
+      }
+      return seeOther(res, '/profile?saved')
+    }
     return seeOther(res, '/about?next=/profile')
   }
 
@@ -6674,7 +6688,7 @@ export function createService(opts: ServeOptions) {
         if (step === 'goal' && !q.has('goal')) funnelStep('about-opened', who.did, { when: until('onboarded') })
         funnelStep('about-step', who.did, { detail: step, when: until('onboarded') })
       }
-      return writePage(req, res, aboutFlowPage({ step, state: st, agent: agentName, next: nextOf(q), edit: q.get('edit') === '1' }))
+      return writePage(req, res, aboutFlowPage({ step, state: st, agent: agentName, next: nextOf(q) }))
     }
     if (req.method !== 'POST') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the buttons on the page.</p>'))
     if (!logins.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
@@ -6705,14 +6719,17 @@ export function createService(opts: ServeOptions) {
   }
 
   /** Save their answers (or that they skipped, keeping any answers they gave before) to their profile in their owner space. */
-  async function saveOwnerAnswers(did: string, answers: AboutState | 'skip'): Promise<OwnerProfile> {
+  async function saveOwnerAnswers(did: string, answers: AboutState | 'skip' | { note: string }): Promise<OwnerProfile> {
     const prev = await ownerProfileOf(did)
     const t = now()
     const keep = prev ? { ...prev } : undefined
     const record =
       answers === 'skip'
         ? { $type: NSID.ownerProfile, ...(keep ?? {}), skippedAt: t, createdAt: prev?.createdAt || t, updatedAt: t }
-        : {
+        : 'note' in answers
+          // The text box: the answers stay (Home's suggestions and the Permissions mode follow them), the note is what agents read.
+          ? { $type: NSID.ownerProfile, ...(keep ?? {}), note: answers.note, createdAt: prev?.createdAt || t, updatedAt: t }
+          : {
             $type: NSID.ownerProfile,
             ...(answers.goal ? { goal: answers.goal } : {}),
             ...(answers.picks.length ? { picks: answers.picks } : {}),
@@ -6734,7 +6751,7 @@ export function createService(opts: ServeOptions) {
     const saved = parseOwnerProfile(record)!
     ownerProfiles.set(did, saved)
     ownerProfileRetry.delete(did)
-    log(`owner profile of ${did}: ${answers === 'skip' ? 'skipped' : `${saved.goal ?? 'no goal'}${saved.tech ? `, ${saved.tech}` : ''}`}`)
+    log(`owner profile of ${did}: ${answers === 'skip' ? 'skipped' : 'note' in answers ? `note, ${answers.note.length} characters` : `${saved.goal ?? 'no goal'}${saved.tech ? `, ${saved.tech}` : ''}`}`)
     return saved
   }
 

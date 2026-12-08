@@ -55,6 +55,12 @@
             ],
             "description": "Ask before doing much, or get on with it and report back."
           },
+          "note": {
+            "type": "string",
+            "maxLength": 8000,
+            "maxGraphemes": 2000,
+            "description": "About you, as they wrote it in Settings. When present (even empty), their agents' owner memory is this text alone."
+          },
           "more": {
             "type": "string",
             "maxLength": 500,

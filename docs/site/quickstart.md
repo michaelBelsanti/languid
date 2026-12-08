@@ -32,7 +32,7 @@ Once you're signed in, choose where your agent lives and press **Start**. Press 
 
 The chat opens with your agent saying hello and suggesting a few things to try.
 
-To tell your agents about yourself, such as how technical to be and when to ask you first, open **Settings → About you**. Every question there is optional.
+To tell your agents about yourself, such as your name, your work and how technical to be, write it in **Settings → About you**. Your agents read it as you wrote it.
 
 Your agent runs on Inkling 2 Small, paid from your Languid [credit](models.md#pay-with-languid-credit). You don't need an account with any AI company.
 

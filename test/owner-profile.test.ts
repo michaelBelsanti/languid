@@ -106,18 +106,6 @@ test('the flow works without a script: each screen is a form that carries the an
   assert.match(review, /<form method="post" action="\/about"><input type="hidden" name="action" value="save"><input type="hidden" name="goal" value="biz">/)
 })
 
-test('an Edit from About you asks only that question, then the review', () => {
-  const page = (step: AboutStep, state: AboutState) => String(aboutFlowPage({ step, state, agent: 'Basil', next: '/profile', edit: true }).body)
-  const tech = page('tech', { goal: 'job', picks: ['Product'] })
-  assert.match(tech, /<input type="hidden" name="s" value="review">/)
-  assert.match(tech, /<input type="hidden" name="next" value="\/profile"><input type="hidden" name="edit" value="1">/)
-  assert.match(tech, /<a href="\/profile">Cancel<\/a>/)
-  // The goal changes the follow-up, so it's asked next; then the review.
-  assert.match(page('goal', { picks: [] }), /<input type="hidden" name="s" value="follow">/)
-  assert.match(page('follow', { goal: 'job', picks: [] }), /<input type="hidden" name="s" value="review">/)
-  assert.match(page('pace', { picks: [] }), /<input type="hidden" name="s" value="review">/)
-})
-
 test('every question is optional: Next with nothing picked goes on, with no error', () => {
   const page = (step: AboutStep, state: AboutState) => String(aboutFlowPage({ step, state, agent: 'Basil', next: '/' }).body)
   // The answer screens have a Next that keeps the answers so far and picks nothing.
@@ -141,18 +129,26 @@ test('every question is optional: Next with nothing picked goes on, with no erro
   assert.equal(ownerProfileSummary({ tech: 'full', createdAt: t, updatedAt: t }), '')
 })
 
-test('Settings, About you shows each answer as a fact with its own Edit, and Share usage as a switch', () => {
-  const html = String(aboutYouPage({ current: { goal: 'learn', picks: ['A language'], tech: 'some', createdAt: t, updatedAt: t }, sharing: true }).body)
-  assert.doesNotMatch(html, /What my owner told|class="lede"|Change answers|<button class="small">Save/)
-  assert.match(html, /<dt>Help first with<\/dt><dd><span class="ay-val">Learning something<\/span><a class="ay-edit" href="\/about\?s=goal&#38;edit=1&#38;next=%2Fprofile&#38;goal=learn&#38;pick=A\+language&#38;tech=some" aria-label="Edit help first with">Edit<\/a>/)
-  assert.match(html, /<dt>Learning<\/dt><dd><span class="ay-val">A language<\/span>/)
-  assert.match(html, /<dt>How technical<\/dt><dd><span class="ay-val">Some technical is fine<\/span>/)
-  assert.match(html, /<dt>When to ask<\/dt><dd><span class="ay-val none">Not answered<\/span><a class="ay-edit" href="\/about\?s=pace&#38;edit=1[^"]*" aria-label="Add when to ask">Add<\/a>/)
+test('Settings, About you is one text box agents read as written, and Share usage is a switch', () => {
+  const answered = { goal: 'job' as const, picks: ['Product'], tech: 'some' as const, pace: 'go' as const, createdAt: t, updatedAt: t }
+  const html = String(aboutYouPage({ current: answered, sharing: true }).body)
+  assert.doesNotMatch(html, /What my owner told|They want help|class="lede"|Change answers/)
+  // Before they write in it, the box holds their answers in their own voice.
+  assert.match(html, /<form class="ay-note" method="post" action="\/profile"><input type="hidden" name="action" value="note"><textarea id="about-note" name="note" aria-label="What your agents know about you" maxlength="2000"[^>]*>I want help first with my job\.\nI work in product\.\nSome technical language is fine\. Explain new terms\.\nGet on with things and report back when you’re done\.<\/textarea><button class="k-primary">Save<\/button><\/form>/)
+  assert.match(String(aboutYouPage({}).body), /<textarea[^>]*placeholder="Your name, your work, your time zone, how you like to work"><\/textarea>/)
+  // Once written, the note is the box and all the agents read.
+  const noted = { ...answered, note: 'I’m Sam. I run a bakery in Lisbon.' }
+  assert.match(String(aboutYouPage({ current: noted }).body), />I’m Sam\. I run a bakery in Lisbon\.<\/textarea>/)
+  assert.equal(ownerProfileMemory(noted), 'What my owner told Languid about themselves:\nI’m Sam. I run a bakery in Lisbon.')
+  assert.equal(ownerProfileMemory({ ...answered, note: '' }), '')
+  assert.equal(parseOwnerProfile({ note: '  hi  ', createdAt: t, updatedAt: t })?.note, 'hi')
+  assert.equal(parseOwnerProfile({ note: '', createdAt: t, updatedAt: t })?.note, '')
+  assert.equal(parseOwnerProfile({ note: 'x'.repeat(3000), createdAt: t, updatedAt: t })?.note?.length, 2000)
   // The switch saves on its own: one tap posts the other value.
   assert.match(html, /<input type="hidden" name="telemetry" value="off"><button class="k-sw" role="switch" aria-checked="true" aria-label="Share usage with Languid">/)
   assert.match(String(aboutYouPage({}).body), /<input type="hidden" name="telemetry" value="on"><button class="k-sw" role="switch" aria-checked="false"/)
-  assert.match(String(aboutYouPage({}).body), /Answer the questions/)
-  assert.match(String(aboutYouPage({ current: { skippedAt: t, createdAt: t, updatedAt: t } }).body), /Not answered/)
+  // A save that failed keeps what they typed.
+  assert.match(String(aboutYouPage({ current: answered, draft: 'draft text', error: 'That didn’t save.' }).body), /role="alert">That didn’t save\.<\/p>[^]*>draft text<\/textarea>/)
   const reauth = aboutYouPage({ origin: 'https://languid.ai' })
   assert.match(String(reauth.headers['content-security-policy']), /form-action 'self' https:/)
   const signup = signupPage('code', '.languid.ai', 'https://languid.ai')

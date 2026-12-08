@@ -2918,19 +2918,17 @@ const ABOUT_STYLE = [
  * questions, POST to save or skip), the answers so far carried in hidden fields. `agent` is the owner's agent's name, or
  * "your agent" before they have one. The last screen shows exactly what their agents will know.
  */
-export function aboutFlowPage(v: { step: AboutStep; state: AboutState; agent: string; next: string; error?: string; edit?: boolean }): Page {
+export function aboutFlowPage(v: { step: AboutStep; state: AboutState; agent: string; next: string; error?: string }): Page {
   const st = v.state
   let step: AboutStep = v.step
-  // `edit`: one answer changed from About you, so each question goes straight on to the review.
-  const after = (to: AboutStep): AboutStep => (v.edit ? 'review' : to)
   // Every question is optional: with no goal there's no follow-up to ask.
-  if (step === 'follow' && !st.goal) step = after('tech')
+  if (step === 'follow' && !st.goal) step = 'tech'
   const at = ABOUT_STEPS.indexOf(step)
   const hidden = (fields: [string, string][]) => fields.map(([k, val]) => `<input type="hidden" name="${esc(k)}" value="${esc(val)}">`).join('')
-  const nextField: [string, string][] = [...(v.next !== '/' ? [['next', v.next] as [string, string]] : []), ...(v.edit ? [['edit', '1'] as [string, string]] : [])]
+  const nextField: [string, string][] = v.next !== '/' ? [['next', v.next]] : []
   const back = (to: AboutStep) => `/about?${new URLSearchParams([['s', to], ...aboutQuery(st), ...nextField])}`
   const prev = at > 0 ? (ABOUT_STEPS[at - 1] === 'follow' && !st.goal ? 'goal' : ABOUT_STEPS[at - 1]) : undefined
-  const backLink = v.edit && step !== 'review' ? `<a href="${esc(v.next)}">Cancel</a>` : prev ? `<a href="${esc(back(prev))}">Back</a>` : '<span></span>'
+  const backLink = prev ? `<a href="${esc(back(prev))}">Back</a>` : '<span></span>'
   const dots = `<span class="wl-steps ab-dots" aria-label="Question ${at + 1} of ${ABOUT_STEPS.length}">${ABOUT_STEPS.map((_, i) => `<i${i <= at ? ' class="on"' : ''}></i>`).join('')}</span>`
   const top =
     `<header class="wl-top"><a class="mark" href="/">${LOGO}<b>Languid</b></a>${dots}` +
@@ -2952,17 +2950,17 @@ export function aboutFlowPage(v: { step: AboutStep; state: AboutState; agent: st
     const f = ABOUT_FOLLOW[st.goal!]
     body =
       `<h1>${esc(f.q)}</h1>${f.multi ? '<p class="sub">Pick any that fit.</p>' : ''}${err}` +
-      `<form method="get" action="/about">${hidden([['s', after('tech')], ...aboutQuery(st, ['pick', 'text']), ...nextField])}<div class="chips">` +
+      `<form method="get" action="/about">${hidden([['s', 'tech'], ...aboutQuery(st, ['pick', 'text']), ...nextField])}<div class="chips">` +
       f.picks.map((p) => `<label><input type="${f.multi ? 'checkbox' : 'radio'}" name="pick" value="${esc(p)}"${st.picks.includes(p) ? ' checked' : ''}>${esc(p)}</label>`).join('') +
       `</div>` +
       (f.text ? `<input type="text" name="text" aria-label="${esc(f.text)}" placeholder="${esc(f.text)}" maxlength="${ABOUT_LIMITS.text}" value="${esc(st.text ?? '')}" autocomplete="off">` : '') +
       `<div class="row">${backLink}<button>Next</button></div></form>`
   } else if (step === 'tech') {
-    body = `<h1>How technical should ${esc(v.agent)} be with you?</h1>${err}` + opts('tech', ABOUT_TECH, st.tech, after('pace'), [])
+    body = `<h1>How technical should ${esc(v.agent)} be with you?</h1>${err}` + opts('tech', ABOUT_TECH, st.tech, 'pace', [])
   } else if (step === 'pace') {
     body =
       `<h1>When should ${esc(v.agent)} ask first?</h1>${err}` +
-      opts('pace', ABOUT_PACE, st.pace, after('more'), [])
+      opts('pace', ABOUT_PACE, st.pace, 'more', [])
   } else if (step === 'more') {
     body =
       `<h1>Anything else ${esc(v.agent)} should know?</h1>${err}` +

@@ -829,6 +829,18 @@ test('C1, H1, M9, M11, and L6 server security regressions (no dev stack)', async
   assert.equal(savedProfile?.goal, 'job')
   const afterSkip = await fetch(`${url}/`, { redirect: 'manual', headers: { cookie: `languid_session=${bobToken}` } })
   assert.notEqual(afterSkip.headers.get('location'), '/about')
+  // About you's text box: saved as the note (the answers stay), shown back as written.
+  const noted = await fetch(`${url}/profile`, {
+    method: 'POST',
+    redirect: 'manual',
+    headers: { cookie: `languid_session=${bobToken}`, origin: url, 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ action: 'note', note: ' I’m Bob.\r\nPlain words, please. <b> ' }),
+  })
+  assert.equal(noted.status, 303)
+  assert.equal(noted.headers.get('location'), '/profile?saved')
+  assert.equal(savedProfile?.note, 'I’m Bob.\nPlain words, please. <b>')
+  assert.equal(savedProfile?.goal, 'job')
+  assert.match(await (await fetch(`${url}/profile?saved`, { headers: { cookie: `languid_session=${bobToken}` } })).text(), />I’m Bob\.\nPlain words, please\. &#60;b&#62;<\/textarea>/)
 })
 
 test('M9: createAgent deletes newly created PDS account if openAgentSpace fails', async (t) => {

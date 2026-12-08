@@ -133,7 +133,7 @@ export const PACE_APPROVAL = { ask: 'ask', go: 'auto' } as const
 export type AboutPace = keyof typeof ABOUT_PACE
 
 /** The longest "anything else" and follow-up text the flow keeps. */
-export const ABOUT_LIMITS = { text: 120, more: 500 }
+export const ABOUT_LIMITS = { text: 120, more: 500, note: 2000 }
 
 /**
  * ai.languid.owner.profile, rkey `self`: what the owner told Languid in Getting to know you, so their agents start out
@@ -149,6 +149,8 @@ export interface OwnerProfile {
   pace?: AboutPace
   /** Anything else, in their words. */
   more?: string
+  /** About you, as they wrote it in Settings. When present (even empty) it's all their agents read; redoing the questions drops it. */
+  note?: string
   /** They skipped the questions, at this time. */
   skippedAt?: string
   /** From the old Personal/Work step. */
@@ -173,7 +175,7 @@ export function aboutAnswers(p: OwnerProfile | null | undefined): { goal?: About
 }
 
 /** Whether they've answered (or skipped) Getting to know you, so it isn't asked again. */
-export const aboutSettled = (p: OwnerProfile | null | undefined) => !!p && (!!p.skippedAt || !!aboutAnswers(p))
+export const aboutSettled = (p: OwnerProfile | null | undefined) => !!p && (!!p.skippedAt || p.note !== undefined || !!aboutAnswers(p))
 
 /** The answers in a line, for Settings: "A business or side project · Running it". */
 export function ownerProfileSummary(p: OwnerProfile): string {
@@ -190,6 +192,7 @@ export const OWNER_ANSWERS_HEAD = 'What my owner told Languid about themselves:'
  * sets how the agent writes; the check-in answer sets how much the agent asks first.
  */
 export function ownerProfileMemory(p: OwnerProfile): string {
+  if (p.note !== undefined) return p.note.trim() ? `${OWNER_ANSWERS_HEAD}\n${p.note.trim()}` : ''
   const a = aboutAnswers(p)
   if (!a) return ''
   const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1)
@@ -220,6 +223,25 @@ export function ownerProfileMemory(p: OwnerProfile): string {
   if (a.pace) lines.push({ ask: '- I check in before doing anything big.', go: '- I get on with things and report back when I’m done.' }[a.pace])
   if (a.more) lines.push(`- They added: ${a.more}`)
   return `${OWNER_ANSWERS_HEAD}\n${lines.join('\n')}`
+}
+
+/** The answers in the owner's own voice, one per line: what About you's text box starts with before they've written in it. */
+export function ownerProfileVoice(p: OwnerProfile): string {
+  if (p.note !== undefined) return p.note
+  const a = aboutAnswers(p)
+  if (!a) return ''
+  const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1)
+  const list = (xs: string[]) => xs.map(lower).join(', ')
+  const picks = a.picks.filter((x) => x !== 'Something else')
+  const lines: string[] = []
+  if (a.goal) lines.push({ job: 'I want help first with my job.', biz: 'I want help first with a business or side project.', home: 'I want help first with life at home.', learn: 'I want help first with learning something.', look: 'I’m just looking around for now.' }[a.goal])
+  if (a.goal && picks.length)
+    lines.push({ job: `I work in ${list(picks)}.`, biz: `My project is at the “${lower(picks[0])}” stage.`, home: `At home, I’d like help with ${list(picks)}.`, learn: `I’m learning ${list(picks)}.`, look: `What caught my eye: ${list(picks)}.` }[a.goal])
+  if (a.text) lines.push(a.text)
+  if (a.tech) lines.push({ plain: 'Use plain, everyday words, and explain any technical step simply.', some: 'Some technical language is fine. Explain new terms.', full: 'Be fully technical: code, commands and jargon are welcome.' }[a.tech])
+  if (a.pace) lines.push({ ask: 'Check in with me before doing anything big.', go: 'Get on with things and report back when you’re done.' }[a.pace])
+  if (a.more) lines.push(a.more)
+  return lines.join('\n')
 }
 
 /**
@@ -318,7 +340,8 @@ export function parseOwnerProfile(v: any): OwnerProfile | undefined {
   const tech = typeof v.tech === 'string' && Object.hasOwn(ABOUT_TECH, v.tech) ? (v.tech as AboutTech) : undefined
   const pace = typeof v.pace === 'string' && Object.hasOwn(ABOUT_PACE, v.pace) ? (v.pace as AboutPace) : undefined
   const more = str(v.more, ABOUT_LIMITS.more)
-  if (!goal && !use && !skippedAt && !tech && !pace && !more) return undefined
+  const note = typeof v.note === 'string' ? v.note.trim().slice(0, ABOUT_LIMITS.note) : undefined
+  if (!goal && !use && !skippedAt && !tech && !pace && !more && note === undefined) return undefined
   const work = use === 'work' && typeof v.work === 'string' && Object.hasOwn(OWNER_WORK, v.work) ? (v.work as OwnerWork) : undefined
   const workOther = work === 'other' ? str(v.workOther, 100) : undefined
   const allowed = goal ? ABOUT_FOLLOW[goal].picks : []
@@ -331,6 +354,7 @@ export function parseOwnerProfile(v: any): OwnerProfile | undefined {
     ...(tech ? { tech } : {}),
     ...(pace ? { pace } : {}),
     ...(more ? { more } : {}),
+    ...(note !== undefined ? { note } : {}),
     ...(skippedAt ? { skippedAt } : {}),
     ...(use ? { use } : {}),
     ...(work ? { work } : {}),

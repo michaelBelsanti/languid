@@ -159,7 +159,7 @@ Two more start pinned:
 - **Pinned:** your agent sees the whole block every turn, in every thread.
 - **Unpinned:** your agent sees only the label and description, and reads the whole block when needed. This keeps each turn's prompt shorter.
 
-Your answers in Getting to know you (what you want help with, how technical to be, how to check in) start the `owner` block of every agent you have, and change there when you change them in [About you](/profile).
+What you wrote in [About you](/profile), or your answers in Getting to know you before you write there, starts the `owner` block of every agent you have. When you save About you, it changes there too; your agent's own notes after it stay.
 
 To add something, tell your agent: "Remember that I deploy from a worktree." To read blocks, or pin and unpin them, open [Memory](/agent/memory).
 
