@@ -1,0 +1,41 @@
+// Bluesky posts through createRecord (src/bsky-post.ts): the length check, record types called as
+// methods, and mention and link facets with UTF-8 byte offsets.
+
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { checkPostLength, facetsOf, finishPost, graphemes, recordTypeError } from '../src/bsky-post.ts'
+
+const resolve = async (h: string) => ({ 'alice.test': 'did:plc:alice', 'void.comind.network': 'did:plc:void' })[h]
+
+test('graphemes count emoji and accents as one each; over 300 is refused with the cut', () => {
+  assert.equal(graphemes('👩‍👩‍👧é'), 2)
+  checkPostLength('a'.repeat(300))
+  assert.throws(() => checkPostLength('a'.repeat(379)), /this one is 379\. Cut at least 79/)
+})
+
+test('a record type called as a method says to use createRecord', () => {
+  assert.match(recordTypeError('app.bsky.feed.post')!, /com\.atproto\.repo\.createRecord/)
+  assert.equal(recordTypeError('app.bsky.feed.getTimeline'), undefined)
+})
+
+test('mentions and links become facets at byte offsets; unknown handles stay plain', async () => {
+  const text = 'héllo @alice.test and @nobody.test (see https://example.com/a).'
+  const f = await facetsOf(text, resolve)
+  assert.equal(f.length, 2)
+  const buf = Buffer.from(text)
+  assert.equal(buf.subarray(f[0].index.byteStart, f[0].index.byteEnd).toString(), '@alice.test')
+  assert.deepEqual(f[0].features, [{ $type: 'app.bsky.richtext.facet#mention', did: 'did:plc:alice' }])
+  assert.equal(buf.subarray(f[1].index.byteStart, f[1].index.byteEnd).toString(), 'https://example.com/a')
+  const end = await facetsOf('list me last: @void.comind.network.', resolve)
+  assert.equal(Buffer.from('list me last: @void.comind.network.').subarray(end[0].index.byteStart, end[0].index.byteEnd).toString(), '@void.comind.network')
+})
+
+test('finishPost adds createdAt and facets, and keeps facets the agent gave', async () => {
+  const out = await finishPost({ text: 'hi @alice.test' }, resolve)
+  assert.equal(typeof out.createdAt, 'string')
+  assert.equal((out.facets as unknown[]).length, 1)
+  const kept = await finishPost({ text: 'hi @alice.test', facets: [], createdAt: '2026-12-08T00:00:00Z' }, resolve)
+  assert.deepEqual(kept.facets, [])
+  assert.equal(kept.createdAt, '2026-12-08T00:00:00Z')
+  await assert.rejects(finishPost({ text: 'x'.repeat(301) }, resolve), /at most 300 graphemes/)
+})

@@ -190,7 +190,7 @@ test('unauthenticated GETs to Bluesky\'s public AppView never ask; signed-in cal
   assert.equal(decide(p, req({ ...feed, service: 'api.bsky.app' })).effect, 'allow')
   assert.equal(decide(p, req({ ...feed, auth: undefined })).effect, 'approve', 'signed in: sends the agent\'s identity')
   assert.equal(decide(p, req({ ...feed, service: 'api.delve.town' })).effect, 'approve')
-  assert.equal(decide(p, req({ nsid: 'app.bsky.feed.like', service: 'public.api.bsky.app', body: {} })).effect, 'approve')
+  assert.equal(decide(p, req({ nsid: 'app.bsky.notification.updateSeen', service: 'public.api.bsky.app', body: {} })).effect, 'approve')
   // A Machine allowed to call services gets it too; one that isn't doesn't.
   assert.equal(decide(narrow(p, [{ method: XRPC_CALL_METHOD, effect: 'allow' }]), req(feed)).effect, 'allow')
   assert.equal(decide(narrow(p, []), req(feed)).effect, 'deny')

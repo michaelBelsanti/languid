@@ -9,6 +9,7 @@
 // public repo (its DID or handle). The policy floor refuses any other repo, and ai.languid.*.
 
 import { guardedFetch, PLC_URL, resolveRepo, xrpcUrl } from './atproto/identity.ts'
+import { checkPostLength, finishPost, POST_COLLECTION, recordTypeError } from './bsky-post.ts'
 import { BSKY_APPVIEW, callAuthenticatedXrpc, parseServiceTarget, serviceLabel, type AuthMode } from './atproto/service-proxy.ts'
 import { XrpcError } from './atproto/xrpc.ts'
 import type { SpaceRecord } from './atproto/space.ts'
@@ -398,6 +399,8 @@ const isOwn = (repo: unknown, self: Self) => typeof repo === 'string' && (repo =
 function writeTarget(args: any, self: Self): Omit<PolicyRequest, 'method'> {
   const collection = typeof args?.collection === 'string' ? args.collection : undefined
   const rkey = typeof args?.rkey === 'string' && args.rkey ? args.rkey : undefined
+  // A Bluesky post that's too long is refused before anyone is asked to approve it.
+  if (collection === POST_COLLECTION && typeof args?.record?.text === 'string') checkPostLength(args.record.text)
   if (isSelf(args?.repo)) return { repo: 'self', collection, rkey, write: true }
   return { repo: 'network', collection, rkey, write: true, ...(isOwn(args?.repo, self) ? {} : { foreign: true }) }
 }
@@ -439,7 +442,9 @@ async function publicWrite(ctx: MethodContext, nsid: string, body: Record<string
 const createRecord: Method = {
   nsid: 'com.atproto.repo.createRecord',
   kind: 'procedure',
-  description: 'Create a record in your own space, or in your own public repo (where other atproto apps, like Bluesky or atstore, read it). Omit rkey for a new TID.',
+  description:
+    'Create a record in your own space, or in your own public repo (where other atproto apps, like Bluesky or atstore, read it). Omit rkey for a new TID. ' +
+    'A Bluesky post is collection app.bsky.feed.post in your public repo, record { text (at most 300 graphemes), reply?: { root, parent } as { uri, cid } }: createdAt is added, and @handles and links become mentions and links unless you pass facets.',
   input: obj({ repo: writeRepoParam, collection: str('Collection NSID'), rkey: str('Record key; omit for a new TID'), record: { type: 'object', description: 'The record; $type is set to the collection' } }, ['collection', 'record']),
   output: writeOut,
   target: writeTarget,
@@ -447,7 +452,8 @@ const createRecord: Method = {
   async run(args, ctx) {
     const collection = collectionOf(args)
     const rkey = rkeyOf(args, false)
-    const record = recordOf(args, collection)
+    let record = recordOf(args, collection)
+    if (collection === POST_COLLECTION && !isSelf(args?.repo)) record = await finishPost(record)
     if (isSelf(args?.repo)) {
       const r = await ctx.store.putOtherRecord(collection, rkey ?? tid(), record, true)
       return { uri: r.uri, cid: r.cid }
@@ -467,7 +473,8 @@ const putRecord: Method = {
   async run(args, ctx) {
     const collection = collectionOf(args)
     const rkey = rkeyOf(args, true)!
-    const record = recordOf(args, collection)
+    let record = recordOf(args, collection)
+    if (collection === POST_COLLECTION && !isSelf(args?.repo)) record = await finishPost(record)
     if (isSelf(args?.repo)) {
       const r = await ctx.store.putOtherRecord(collection, rkey, record, false)
       return { uri: r.uri, cid: r.cid }
@@ -1227,6 +1234,8 @@ const notifyMethod: Method = {
 function xrpcNsidOf(args: any): string {
   const nsid = need(args, 'nsid')
   if (!NSID_RE.test(nsid)) throw new Error(`nsid must be a valid NSID, like town.delve.notification.listNotifications (got ${JSON.stringify(nsid)})`)
+  const asRecord = recordTypeError(nsid)
+  if (asRecord) throw new Error(asRecord)
   return nsid
 }
 
