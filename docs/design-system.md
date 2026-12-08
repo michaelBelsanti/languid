@@ -17,8 +17,8 @@ The tokens live in `src/web.ts` (`SCALE`, `TOKENS_LIGHT`, `TOKENS_DARK`, `FOOT_A
 |---|---|---|---|
 | `--bg` | `#faf9f6` | `#131210` | Paper: the page. |
 | `--fg` | `#1c1a17` | `#ece8e1` | Ink: text, the agent's replies, glyphs, the one filled button. |
-| `--ink2` | `#2f2c28` | `#d6d1c8` | Body copy and descriptions. |
-| `--muted` | `#59544d` | `#99938a` | Meta, times, labels, control outlines. |
+| `--ink2` | `#2f2c28` | `#ece8e1` | Body copy and descriptions. In dark it is ink itself (Cameron, 2026-12-08: body text "should be like the color that says Morning, Void"). |
+| `--muted` | `#59544d` | `#aba59b` | Meta, times, labels, control outlines. |
 | `--faint` | `#7a746b` | `#706b64` | The idle shell. |
 | `--line` | `#d6d0c5` | `#3a3631` | Control and field edges. |
 | `--hair` | `#e9e5de` | `#2a2724` | Hairlines between rows, the tab rail. |
