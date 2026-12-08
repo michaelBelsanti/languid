@@ -212,7 +212,7 @@ import { COLIBRI_APPVIEW_SCOPE, scopesOfExtra, stampClientScopes } from './scope
 import { AgentTelemetry, clientReport, errorReport, feedbackRecord, languidVersion, replyRecord, scrub, setTelemetryRecipient, TELEMETRY_RECIPIENT, TelemetryError, type ErrorReport, type FeedbackItem, type Source } from './telemetry.ts'
 import { isAdmin } from './admins.ts'
 import type { AgentActivity } from './signups.ts'
-import { describeRequest, describeScope, onlySpaces, REQUEST_SCOPES, requestText, type ScopeChange } from './scope-change.ts'
+import { describeRequest, describeScope, needsSignIn, onlySpaces, REQUEST_SCOPES, requestsOf, requestText, type ScopeChange } from './scope-change.ts'
 import { checkScopeChange, lexiconPublished } from './scope-check.ts'
 
 /** pi's thinking levels, weakest first: what a reasoning level may be. */
@@ -1703,6 +1703,15 @@ export function createService(opts: ServeOptions) {
   const runsAsAgent = (did: string) => Object.values(reads.view().agents).some((a) => a.self && a.agent.did === did)
   // ---- more OAuth access for an agent on its owner's account (src/scope-change.ts) ----
 
+  /** Whether a requestScopes call asks for OAuth access on the owner's account, which the owner grants by signing in again. */
+  const asksSignIn = (h: Harness, argumentsJson: string | undefined) => {
+    if (!h.entry.self) return false
+    try {
+      return needsSignIn(requestsOf(JSON.parse(argumentsJson || '{}')))
+    } catch {
+      return false
+    }
+  }
   /** Hosts cache the client metadata this long (Bluesky's: 10 minutes), so a newly declared scope works after it. */
   const METADATA_CACHE_MS = 11 * 60_000
   /** Scopes the client metadata declares beyond CLIENT_SCOPE: the ones owners approved. */
@@ -2444,6 +2453,13 @@ export function createService(opts: ServeOptions) {
         if (call.tool === 'feedback_share') {
           // A web chat picked up after a restart has no mode saved ('deny'), but its owner is the one to ask.
           if (approval === 'deny' && run.via !== 'web') return decided('mode', 'only your owner can agree to share, and this run cannot prompt for approval; they can share from your settings page')
+          return o.machine && scriptAsk(call.callId) ? askLater(call) : owner(ask(call, signal))
+        }
+        // More OAuth access on the owner's account is the owner's own yes, since their Allow goes straight on to signing in:
+        // never "allow all", Auto or a rule (2026-12-08: an Allow-all run took Void's ask by itself, and Cameron got a bare link
+        // in the chat and nothing in his Inbox).
+        if (call.tool === REQUEST_SCOPES && asksSignIn(h, call.argumentsJson)) {
+          if (approval === 'deny' && run.via !== 'web') return decided('mode', NO_ONE_ASKED)
           return o.machine && scriptAsk(call.callId) ? askLater(call) : owner(ask(call, signal))
         }
         // An MCP tool that asks (its mode decided before this, in the store): Auto never approves it.
@@ -4368,7 +4384,7 @@ export function createService(opts: ServeOptions) {
       // run. Sharing feedback is always the owner's own yes, and Auto never approves MCP calls
       // (its hard rules). The check reads the recorded arguments, never the client's.
       const calls = await Promise.all(recorded.calls.map(async ({ argumentsJson, ...call }) => {
-        if (!call.needsApproval || call.tool === 'feedback_share' || approval === undefined || approval === 'ask') return call
+        if (!call.needsApproval || call.tool === 'feedback_share' || (call.tool === REQUEST_SCOPES && asksSignIn(s, argumentsJson)) || approval === undefined || approval === 'ask') return call
         if (approval === 'allow') return { ...call, needsApproval: false, auto: { approved: true, reason: 'allowed' } }
         const v = await autoCheck(s, caller.did, th, { tool: call.tool, argumentsJson }, `${s.entry.name} pi`)
         const approved = v.decision === 'approved'
@@ -8839,9 +8855,9 @@ export function createService(opts: ServeOptions) {
   /**
    * /agents/<name>/access/sign-in: the owner signs in again as an agent on their account, asking for what they allowed and
    * it doesn't hold yet (`?request=`: an approved scope change, else everything allowed). Opened by Approve in the chat
-   * and the Inbox, and by the link the agent passes on. While hosts may still hold Languid's old metadata (a scope declared
-   * minutes ago), it waits on its own and reloads; then it goes to the account's sign-in. What waited on the access goes
-   * ahead once the sign-in comes back (resumeGranted).
+   * and the Inbox. It goes straight to the account's sign-in; only when a host turns that away while it may still hold
+   * Languid's old metadata (a scope declared minutes ago) does it reload until the host takes it. What waited on the access
+   * goes ahead once the sign-in comes back (resumeGranted).
    */
   async function scopeSignInRoute(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = signedInPage(req, res, ip, true)
@@ -8874,15 +8890,10 @@ export function createService(opts: ServeOptions) {
       void resumeGranted(did, granted).catch(() => undefined)
       return writePage(req, res, simplePage(200, 'Nothing to allow', `<p>${esc(shown)} has this access already, and gets a message to try again.</p><p><a href="${esc(agentBase(name))}">Back to ${esc(shown)}</a></p>`))
     }
-    // Declared while running, or added by a deploy: hosts may still hold the metadata from before.
+    // Declared while running, or added by a deploy: a host may still hold the metadata from before. Try anyway (its copy may
+    // be newer than the declaration), and only when it turns the sign-in away, reload until it takes it.
     const declared = { ...(reads.view().oauthScopes?.clientAt ?? {}), ...(reads.view().oauthScopes?.declared ?? {}) }
-    const waitUntil = Math.max(0, ...wanted.map((x) => (declared[x] ? Date.parse(declared[x]) + METADATA_CACHE_MS : 0)))
-    if (waitUntil > Date.now()) {
-      // Hosts still hold Languid's old list of what it may ask for: this page reloads until they don't.
-      const again = `${agentBase(name)}/access/sign-in${requestUri ? `?request=${encodeURIComponent(requestUri)}` : ''}`
-      const page = simplePage(200, 'Getting your sign-in ready', `<p>Your sign-in as ${esc(h.entry.agent.handle)} opens here by itself in a few minutes. Keep this tab open.</p><p><a href="${esc(again)}">Try now</a></p>`, { refresh: `20; url=${again}` })
-      return writePage(req, res, page)
-    }
+    const fresh = wanted.some((x) => declared[x] && Date.parse(declared[x]) + METADATA_CACHE_MS > Date.now())
     log(`${who.handle} signs in again as ${h.entry.agent.handle} to allow ${wanted.join(' ')} for ${name}`)
     try {
       const page = h.entry.linked
@@ -8890,6 +8901,10 @@ export function createService(opts: ServeOptions) {
         : await logins!.startWeb(did, serviceOrigin(), agentBase(name))
       return writePage(req, res, page)
     } catch (e: unknown) {
+      if (fresh) {
+        const again = `${agentBase(name)}/access/sign-in${requestUri ? `?request=${encodeURIComponent(requestUri)}` : ''}`
+        return writePage(req, res, simplePage(200, 'Opening your sign-in', `<p>Signing in as ${esc(h.entry.agent.handle)}.</p><p><a href="${esc(again)}">Try now</a></p>`, { refresh: `15; url=${again}` }))
+      }
       return writePage(req, res, simplePage(502, 'Sign-in didn’t open', `<p>${esc(e instanceof LoginError ? sentence(e.message) : `Couldn't open ${h.entry.agent.handle}'s sign-in page. Try again in a minute.`)}</p><p><a href="${esc(url.pathname + url.search)}">Try again</a></p>`))
     }
   }

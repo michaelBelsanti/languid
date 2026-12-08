@@ -80,10 +80,13 @@ test('open sign-in, no Spaces, and running an account as its own agent', { skip:
   const carol = { handle: 'carol.bsky.social', did: 'did:plc:carolcarolcarolcarolcaro' }
 
   const asked = new Map<string, { handle: string; scope: string }>()
+  // A host that still holds Languid's old client metadata turns away a sign-in asking for a scope declared since.
+  let hostRefuses = ''
   const forgotten: string[] = []
   const oauth = {
     metadata: () => ({ client_id: 'fake' }),
     authorize: async (handle: string, st: string, scope = OAUTH_SCOPE) => {
+      if (hostRefuses && scope.split(' ').includes(hostRefuses)) throw new Error(`Scope "${hostRefuses}" is not declared in the client metadata`)
       asked.set(st, { handle, scope })
       return new URL(`https://pds.invalid/oauth/authorize?state=${st}`)
     },
@@ -253,25 +256,36 @@ test('open sign-in, no Spaces, and running an account as its own agent', { skip:
   // More access (scope-change.ts): server code asks bob in his Inbox; his yes declares the scope and his next sign-in asks for it.
   await assert.rejects(svc.raiseScopeChange(name, bob.did, { requests: [{ kind: 'oauth-scope', scope: 'transition:generic' }], reason: 'x' }), /far more than one task needs/)
   await assert.rejects(svc.raiseScopeChange(name, bob.did, { requests: [{ kind: 'space-access', space: 'at://x' }], reason: 'x' }), /isn't one Languid can ask for/)
-  const asking = await svc.raiseScopeChange(name, bob.did, { requests: [{ kind: 'oauth-scope', scope: 'repo:com.example.note?action=create' }], reason: 'Save notes you ask for.' })
+  // A scope Languid declares a broader form of up front asks for that, so no host can turn the sign-in away (2026-12-08).
+  const { checkScopeChange } = await import('../src/scope-check.ts')
+  assert.deepEqual((await checkScopeChange({ requests: [{ kind: 'oauth-scope', scope: 'repo:com.example.note?action=create' }], reason: 'x' }, async () => true)).requests, [{ kind: 'oauth-scope', scope: 'repo:*' }])
+  const agentSpace = (await checkScopeChange({ requests: [{ kind: 'oauth-scope', scope: `space:${NSID.spaceAgent}?authority=${bob.did}&skey=x&collection=app.bsky.feed.post&action=create` }], reason: 'x' }, async () => true)).requests
+  assert.ok(agentSpace.every((r) => r.kind === 'oauth-scope' && OWN_ACCOUNT_SCOPE.split(' ').includes(r.scope)), JSON.stringify(agentSpace))
+  const asking = await svc.raiseScopeChange(name, bob.did, { requests: [{ kind: 'oauth-scope', scope: 'rpc:com.example.note.save?aud=did:web:notes.example%23notes' }], reason: 'Save notes you ask for.' })
   const inbox = await (await fetch(`${url}/inbox`, { headers: { cookie } })).text()
   assert.match(inbox, /would like more access/)
-  assert.match(inbox, /Create com\.example\.note on your account/)
+  assert.match(inbox, /Call com\.example\.note\.save on notes\.example/)
   assert.match(inbox, /Save notes you ask for\./)
   // Allow goes straight on to the sign-in page (2026-12-03: Allow, then nothing; the access waited in Settings).
   const yes = await fetch(`${url}/inbox`, form({ request: asking, agent: name, action: 'allow' }, cookie))
   assert.equal(yes.status, 303, await yes.clone().text())
   assert.equal(new URL(yes.headers.get('location')!, url).pathname, `/agents/${bob.handle}/access/sign-in`)
   const scopes = loadState().oauthScopes
-  assert.ok(scopes?.declared?.['repo:com.example.note?action=create'])
-  assert.deepEqual(scopes?.allowed?.[bob.did], ['repo:com.example.note?action=create'])
-  // A scope hosts haven't seen yet: the sign-in page waits on its own and reloads, with no time on it.
+  assert.ok(scopes?.declared?.['rpc:com.example.note.save?aud=did:web:notes.example%23notes'])
+  assert.deepEqual(scopes?.allowed?.[bob.did], ['rpc:com.example.note.save?aud=did:web:notes.example%23notes'])
+  // The sign-in page tries the host at once (2026-12-08: it used to wait ten minutes first); only when the host still turns
+  // it away does it reload on its own, with no time on it.
+  hostRefuses = 'rpc:com.example.note.save?aud=did:web:notes.example%23notes'
   const waiting = await fetch(new URL(yes.headers.get('location')!, url), { redirect: 'manual', headers: { cookie } })
   assert.equal(waiting.status, 200)
-  assert.match(waiting.headers.get('refresh') ?? '', /^20; url=/)
+  assert.match(waiting.headers.get('refresh') ?? '', /^15; url=/)
   const waitingText = await waiting.text()
-  assert.match(waitingText, /Getting your sign-in ready/)
-  assert.doesNotMatch(waitingText, /UTC|\d\d:\d\d/)
+  assert.match(waitingText, /Opening your sign-in/)
+  assert.doesNotMatch(waitingText, /UTC|\d\d:\d\d|minute/)
+  hostRefuses = ''
+  const opens = await fetch(new URL(yes.headers.get('location')!, url), { redirect: 'manual', headers: { cookie } })
+  assert.equal(opens.status, 303)
+  assert.match(opens.headers.get('location') ?? '', /^https:\/\/pds\.invalid\/oauth\/authorize/)
   // The Inbox keeps a card until a sign-in grants it; Settings shows the row in words, its Allow able to leave for the host.
   assert.match(await (await fetch(`${url}/inbox`, { headers: { cookie } })).text(), /is waiting for you to sign in/)
   const settings = await fetch(`${url}/agents/${bob.handle}/settings?tab=permissions`, { headers: { cookie } })
@@ -280,7 +294,7 @@ test('open sign-in, no Spaces, and running an account as its own agent', { skip:
   assert.match(access, /id="access"/)
   assert.doesNotMatch(access, /ready to allow at|UTC/)
   const more = await back(await fetch(`${url}/oauth/web/start`, form({ handle: bob.handle })))
-  assert.equal(asked.get(more.st)?.scope, `${OWN_ACCOUNT_SCOPE} repo:com.example.note?action=create`)
+  assert.equal(asked.get(more.st)?.scope, `${OWN_ACCOUNT_SCOPE} rpc:com.example.note.save?aud=did:web:notes.example%23notes`)
   cookie = sessionOf(more.res) ?? cookie
   const granted = await (await fetch(`${url}/agents/${bob.handle}/settings?tab=permissions`, { headers: { cookie } })).text()
   assert.doesNotMatch(granted, /id="access"/, 'nothing left to sign in for')

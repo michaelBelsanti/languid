@@ -171,7 +171,7 @@ test('ai.languid.* floor, writeRule, store guards, and NSID authority validation
   const fakeCtx = { store: { putOtherRecord: async () => ({ uri: 'u', cid: 'c' }) } } as any
   await assert.rejects(put.run({ collection: 'Ai.languid.agent.config', rkey: 'self', record: {} }, fakeCtx), /collection must be an NSID/)
   await assert.rejects(put.run({ collection: 'App.bsky.feed.post', rkey: 'self', record: {} }, fakeCtx), /collection must be an NSID/)
-  await assert.doesNotReject(put.run({ collection: 'app.bsky.feed.myCustomPost', rkey: 'self', record: {} }, fakeCtx))
+  await assert.doesNotReject(put.run({ collection: 'com.example.feed.myCustomPost', rkey: 'self', record: {} }, fakeCtx))
 
   // Store-level guards also refuse mixed-case ai.languid.* writes/deletes.
   await assert.rejects(AgentStore.prototype.putOtherRecord.call({} as any, 'Ai.languid.agent.config', 'self', {}, false), /written only by languid/)

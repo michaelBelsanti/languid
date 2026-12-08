@@ -391,18 +391,25 @@ export const MAX_RECORD_BYTES = 64 * 1024
 const NSID_RE = /^[a-z][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+\.[a-zA-Z][a-zA-Z0-9]*$/
 const RKEY_RE = /^[A-Za-z0-9._:~-]{1,512}$/
 
-const writeRepoParam = str('Omit, or "self", to write in your own private space. Your own DID or handle writes to your public repo, which anyone can read. No other repo can be written.')
+const writeRepoParam = str('Omit, or "self", to write in your own private space. Your own DID or handle writes to your public repo, which anyone can read. Bluesky records (app.bsky.*) always go to your public repo. No other repo can be written.')
 
 /** Whether `repo` names the agent's own public repo. */
 const isOwn = (repo: unknown, self: Self) => typeof repo === 'string' && (repo === self.did || repo.replace(/^@/, '').toLowerCase() === self.handle.toLowerCase())
+
+/**
+ * Whether a write goes to the agent's private space: repo omitted or "self", except for a Bluesky record (app.bsky.*),
+ * which only means something in the public repo (2026-12-08: Void wrote its post into its space, the PDS refused it, and
+ * it asked its owner for a space permission it didn't need).
+ */
+const writesSelf = (args: { repo?: unknown; collection?: unknown } | undefined) => isSelf(args?.repo) && !(typeof args?.collection === 'string' && args.collection.startsWith('app.bsky.'))
 
 function writeTarget(args: any, self: Self): Omit<PolicyRequest, 'method'> {
   const collection = typeof args?.collection === 'string' ? args.collection : undefined
   const rkey = typeof args?.rkey === 'string' && args.rkey ? args.rkey : undefined
   // A Bluesky post that's too long is refused before anyone is asked to approve it.
   if (collection === POST_COLLECTION && typeof args?.record?.text === 'string') checkPostLength(args.record.text)
-  if (isSelf(args?.repo)) return { repo: 'self', collection, rkey, write: true }
-  return { repo: 'network', collection, rkey, write: true, ...(isOwn(args?.repo, self) ? {} : { foreign: true }) }
+  if (writesSelf(args)) return { repo: 'self', collection, rkey, write: true }
+  return { repo: 'network', collection, rkey, write: true, ...(isSelf(args?.repo) || isOwn(args?.repo, self) ? {} : { foreign: true }) }
 }
 
 function collectionOf(args: any): string {
@@ -453,8 +460,8 @@ const createRecord: Method = {
     const collection = collectionOf(args)
     const rkey = rkeyOf(args, false)
     let record = recordOf(args, collection)
-    if (collection === POST_COLLECTION && !isSelf(args?.repo)) record = await finishPost(record)
-    if (isSelf(args?.repo)) {
+    if (collection === POST_COLLECTION && !writesSelf(args)) record = await finishPost(record)
+    if (writesSelf(args)) {
       const r = await ctx.store.putOtherRecord(collection, rkey ?? tid(), record, true)
       return { uri: r.uri, cid: r.cid }
     }
@@ -474,8 +481,8 @@ const putRecord: Method = {
     const collection = collectionOf(args)
     const rkey = rkeyOf(args, true)!
     let record = recordOf(args, collection)
-    if (collection === POST_COLLECTION && !isSelf(args?.repo)) record = await finishPost(record)
-    if (isSelf(args?.repo)) {
+    if (collection === POST_COLLECTION && !writesSelf(args)) record = await finishPost(record)
+    if (writesSelf(args)) {
       const r = await ctx.store.putOtherRecord(collection, rkey, record, false)
       return { uri: r.uri, cid: r.cid }
     }
@@ -494,7 +501,7 @@ const deleteRecord: Method = {
   async run(args, ctx) {
     const collection = collectionOf(args)
     const rkey = rkeyOf(args, true)!
-    if (isSelf(args?.repo)) return { deleted: await ctx.store.deleteOtherRecord(collection, rkey) }
+    if (writesSelf(args)) return { deleted: await ctx.store.deleteOtherRecord(collection, rkey) }
     await publicWrite(ctx, deleteRecord.nsid, { collection, rkey })
     return { deleted: true }
   },
@@ -1467,7 +1474,6 @@ const requestScopesMethod: Method = {
   ),
   output: obj(
     {
-      link: str('OAuth access: where your owner signs in again to grant it, if they need it again'),
       note: str('What happens next'),
       spaces: { type: 'array', items: obj({ space: str('The Space'), status: str('added, already, or pending'), link: str("pending: the page for the Space's owner") }, ['space', 'status']), description: 'Each Space asked for' },
       mcpServers: { type: 'array', items: obj({ url: str('The server'), slug: str('Its name in your tools (<slug>__<tool>)') }, ['url', 'slug']), description: 'Each MCP server added' },
@@ -1500,7 +1506,6 @@ const requestScopesMethod: Method = {
     const change = await host.check(args)
     selfForScopes(change, ctx.store)
     const notes: string[] = []
-    let link: string | undefined
     const oauth = change.requests.filter((r) => r.kind === 'oauth-scope')
     if (oauth.length) {
       const thread = ctx.callId ? ctx.store.getCall?.(ctx.callId)?.value.thread : undefined
@@ -1508,9 +1513,9 @@ const requestScopesMethod: Method = {
       if (allowed.held) {
         notes.push(`${ctx.store.entry.agent.handle}'s sign-in grants this already. Try again now; if it still fails, the error names a different permission.`)
       } else {
-        link = allowed.link
-      // No times here: the sign-in page waits for hosts on its own, and this thread gets a message once it's granted.
-      notes.push(`Your owner allowed it and is signing in again as ${ctx.store.entry.agent.handle} to grant it. This thread gets a message when that's done: then try again. If they didn't get to the sign-in, give them this link.`)
+        // Their Allow took them to the sign-in, and their Inbox keeps it until it's done: no link to pass on (2026-12-08:
+        // Void pasted the bare link into the chat).
+        notes.push(`Your owner allowed it and is signing in again as ${ctx.store.entry.agent.handle} to grant it. This thread gets a message when that's done: then try again. Don't send them a link: Languid shows them the sign-in.`)
       }
     }
     const spaces: SpaceAccessOutcome[] = []
@@ -1531,7 +1536,6 @@ const requestScopesMethod: Method = {
       notes.push(out.note)
     }
     return {
-      ...(link ? { link } : {}),
       note: notes.join(' '),
       ...(spaces.length ? { spaces: spaces.map((o) => ({ space: o.space, access: o.access, status: o.status, ...(o.link ? { link: o.link } : {}) })) } : {}),
       ...(mcpServers.length ? { mcpServers } : {}),

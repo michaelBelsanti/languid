@@ -11,6 +11,23 @@ import { parseSpaceUri, spaceRefOf } from './space-uri.ts'
 import { parseInvite } from './colibri.ts'
 import { extraScope, scopesOfExtra } from './scopes.ts'
 import { checkMcpUrl } from './mcp-net.ts'
+import { NSID } from './records.ts'
+import { LINKED_AGENT_SPACE_SCOPE, SELF_AGENT_SPACE_SCOPE, TELEMETRY_SPACE_SCOPE } from './oauth.ts'
+
+/**
+ * The scopes Languid declares up front that cover one asked for (repo:, blob:, and its own spaces), or undefined. Asking for
+ * those needs no change to the client metadata, so the sign-in opens at once instead of waiting out hosts' cache of it
+ * (2026-12-08: Void asked for one collection in its agent space, and the sign-in page waited ten minutes).
+ */
+export function declaredFor(scope: string): string[] | undefined {
+  if (scope.startsWith('repo:')) return ['repo:*']
+  if (scope.startsWith('blob:')) return ['blob:*/*']
+  if (!scope.startsWith('space:')) return undefined
+  const type = SpacePermission.fromString(scope as `space:${string}`)?.spaceType
+  if (type === NSID.spaceAgent) return [SELF_AGENT_SPACE_SCOPE, LINKED_AGENT_SPACE_SCOPE]
+  if (type === NSID.spaceTelemetry) return [TELEMETRY_SPACE_SCOPE]
+  return undefined
+}
 
 /** At most this many things in one request. */
 export const MAX_SCOPE_REQUESTS = 10
@@ -105,6 +122,11 @@ export async function checkScopeChange(input: unknown, published: (nsid: string)
     }
     if (scope.startsWith('transition:')) throw new Error(`${scope} grants far more than one task needs; ask for the rpc:, repo:, blob: or space: permission you need`)
     if (scope.startsWith('include:')) throw new Error(`${scope}: ask for its permissions one by one (rpc:, repo:, space:) instead of a permission set`)
+    const covering = declaredFor(scope)
+    if (covering) {
+      for (const x of covering) if (!requests.some((y) => y.kind === 'oauth-scope' && y.scope === x)) requests.push({ kind: 'oauth-scope', scope: x })
+      continue
+    }
     if (scope.startsWith('space:')) {
       const type = SpacePermission.fromString(scope as `space:${string}`)?.spaceType
       if (type && type !== '*' && !(await published(type))) throw new Error(`${type} has no published lexicon, so a host would turn the whole sign-in away; it can't be asked for`)

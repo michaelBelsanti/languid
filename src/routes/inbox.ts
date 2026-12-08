@@ -102,7 +102,7 @@ export function inboxRoutes(ctx: PageCtx, deps: InboxDeps): Route[] {
         if ((out as { instructions?: boolean } | undefined)?.instructions) return back({ text: 'Updated instructions', undo: agent }, form.get('back'))
         const verb = action === 'deny' ? 'Denied' : 'Allowed'
         const scopeChange = (out as { scopeChange?: { readyAt?: string } } | undefined)?.scopeChange
-        if (scopeChange) return back({ text: `Allowed. Sign in again under Access in ${agent}’s Settings to grant it${scopeChange.readyAt ? ` (ready in a few minutes)` : ''}.` }, form.get('back'))
+        if (scopeChange) return back({ text: `Allowed. Sign in again under Access in ${agent}’s Settings to grant it.` }, form.get('back'))
         const rule = (out as { rule?: { xrpc?: string; service?: string } } | undefined)?.rule
         const saved = rule?.xrpc ? `Allowed, and ${rule.xrpc} now runs without asking.` : rule?.service ? `Allowed, and ${serviceLabel(rule.service)} is now approved.` : answered > 1 ? `${verb} all ${answered}.` : `${verb}.`
         return back({ text: saved }, form.get('back'))
