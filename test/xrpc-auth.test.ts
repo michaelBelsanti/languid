@@ -514,7 +514,7 @@ test('agents authenticate to PDS-native endpoints and real service-auth end to e
     method: 'POST',
     redirect: 'manual',
     headers: { cookie, origin: url, 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ action: 'abilities', 'ab:bluesky-read': 'always', 'ab:bluesky-post': 'always', 'ab:bluesky-chat': 'never', approval: 'ask' }),
+    body: new URLSearchParams({ action: 'abilities', 'ab:bluesky-read': 'always', 'ab:bluesky-post': 'always', 'ab:bluesky-like': 'always', 'ab:bluesky-chat': 'never', approval: 'ask' }),
   })
   assert.equal(saveList.status, 303)
   const after = (await client.getPermissions()).policy.rules

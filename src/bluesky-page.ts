@@ -1,47 +1,77 @@
-// Settings → Bluesky (Cameron, 2026-12-08: "have a separate blue sky tab here"): beside Discord and
-// Telegram, each of the signed-in account's agents with its Bluesky rows: Wake on mentions (src/bsky-listen.ts)
-// and Post, reply, like and follow (the same policy row as the agent's Settings → Permissions).
+// Settings → Apps → Bluesky (Cameron, 2026-12-08: "have a separate blue sky tab here"; then "They're all collapsed
+// into one and not broken out into different things"): each of the signed-in account's agents, with what wakes it
+// (src/bsky-listen.ts: mentions, replies, quotes, each a switch) and what it may do on Bluesky (the Bluesky rows of
+// abilities.ts, each Always / Ask / Never, the same rules as the agent's Settings → Permissions). Built like the
+// Colibri page: kit rows, switches that save on press, quiet menus that save on change.
 
 import type { Choice } from './abilities.ts'
+import type { BskyReason } from './bsky-listen.ts'
+import { KIT_CSS, notice, section } from './ui-kit.ts'
 import { esc, page, type Page } from './web.ts'
+
+export const BLUESKY_PATH = '/settings/apps/bluesky'
 
 export interface BlueskyAgentView {
   name: string
   handle: string
-  wake: boolean
-  post: Choice
+  wake: Record<BskyReason, boolean>
+  /** The Bluesky rows of abilities.ts, in order. */
+  abilities: { id: string; label: string; choice: Choice }[]
 }
+
+const WAKE_ROWS: [BskyReason, string][] = [
+  ['mention', 'Mentions'],
+  ['reply', 'Replies'],
+  ['quote', 'Quotes'],
+]
+const CHOICES: [Choice, string][] = [
+  ['always', 'Always'],
+  ['ask', 'Ask'],
+  ['never', 'Never'],
+]
 
 const CSS =
   '<style>' +
-  '.bsky-agent{margin:var(--s-5) 0 var(--s-6)}' +
-  '.set-pane .bsky-agent h2,.bsky-agent h2{font-family:inherit;font-size:var(--t-xs);font-weight:var(--w-medium);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0 0 var(--s-2)}' +
-  '.bsky-rows{list-style:none;padding:0;margin:0 0 var(--s-3);border-top:var(--hairline) solid var(--line)}' +
-  '.bsky-rows li{display:flex;flex-wrap:wrap;gap:var(--s-2) var(--s-3);align-items:center;justify-content:space-between;min-height:var(--control);padding:var(--s-2) 0;border-bottom:var(--hairline) solid var(--line);text-indent:0;padding-left:0}' +
-  '.bsky-rows li::before{content:none}' +
-  '.bsky-rows .what{flex:1 1 14rem;min-width:0}' +
-  '.seg{display:inline-flex;flex:none;border:var(--hairline) solid var(--muted);border-radius:var(--r-pill);height:var(--control);box-sizing:border-box;overflow:hidden}' +
-  '.seg label{display:flex;align-items:center;padding:0 var(--s-3);font-size:var(--t-sm);cursor:pointer;color:var(--muted)}' +
-  '.seg label+label{border-left:var(--hairline) solid var(--muted)}' +
-  '.seg input{position:absolute;opacity:0;width:1px;height:1px}' +
-  '.seg label:has(input:checked){background:var(--fg);color:var(--bg)}' +
-  '.seg label:has(input:focus-visible){outline:var(--stroke) solid var(--fg);outline-offset:-4px}' +
+  '.b-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--s-2) var(--s-3);min-height:3.5rem;padding:var(--s-2)}' +
+  '.b-row .k-title{flex:1 1 10rem;min-width:0;font-size:var(--t-md);overflow-wrap:anywhere}' +
+  '.b-row form{margin:0;flex:none}' +
+  // The Colibri page's quiet menu: text until hovered, a small chevron.
+  '.app-body>main select.b-menu{appearance:none;-webkit-appearance:none;width:auto;min-width:0;max-width:none;flex:none;field-sizing:content;height:var(--control-sm);margin:0;padding:0 1.6rem 0 var(--s-2);border:var(--hairline) solid transparent;border-radius:var(--r-sm,.5rem);background:transparent;color:var(--fg);font:inherit;font-size:var(--t-sm);cursor:pointer;' +
+  'background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);background-position:calc(100% - .8rem) 55%,calc(100% - .5rem) 55%;background-size:.3rem .3rem;background-repeat:no-repeat}' +
+  '.app-body>main select.b-menu:hover{border-color:var(--line)}.app-body>main select.b-menu:focus-visible{outline:var(--stroke) solid var(--fg);outline-offset:1px}' +
+  '.b-menu-form noscript button{margin-left:var(--s-2)}' +
+  '.b-agent{margin:var(--s-6) 0 var(--s-3);font-size:var(--t-lg)}' +
+  '@media(max-width:47.99rem){.b-row{padding-left:var(--s-1);padding-right:var(--s-1)}}' +
   '</style>'
 
-const seg = (name: string, label: string, current: string, options: [string, string][]) =>
-  `<span class="seg" role="radiogroup" aria-label="${esc(label)}">` +
-  options.map(([value, word]) => `<label><input type="radio" name="${esc(name)}" value="${value}"${value === current ? ' checked' : ''}>${word}</label>`).join('') +
-  `</span>`
+const hidden = (name: string, value: string) => `<input type="hidden" name="${esc(name)}" value="${esc(value)}">`
+const row = (title: string, control: string) => `<li><div class="b-row"><span class="k-title">${esc(title)}</span>${control}</div></li>`
+
+function toggle(agent: string, reason: BskyReason, on: boolean, label: string): string {
+  return (
+    `<form method="post" action="${BLUESKY_PATH}">${hidden('agent', agent)}${hidden('wake', reason)}${hidden('value', on ? 'off' : 'on')}` +
+    `<button type="submit" class="k-sw" role="switch" aria-checked="${on}" aria-label="${esc(label)}"><span class="lbl">${on ? 'On' : 'Off'}</span><span class="track" aria-hidden="true"></span></button></form>`
+  )
+}
+
+function menu(agent: string, ability: string, current: Choice, label: string): string {
+  return (
+    `<form class="b-menu-form" method="post" action="${BLUESKY_PATH}">${hidden('agent', agent)}${hidden('ability', ability)}` +
+    `<select class="b-menu" name="choice" data-submit aria-label="${esc(label)}">` +
+    CHOICES.map(([c, word]) => `<option value="${c}"${c === current ? ' selected' : ''}>${word}</option>`).join('') +
+    `</select><noscript><button type="submit">Save</button></noscript></form>`
+  )
+}
 
 export function blueskyPage(v: { agents: BlueskyAgentView[]; notice?: { text: string; error?: boolean } }): Page {
-  const notice = v.notice ? `<p class="notice${v.notice.error ? ' error' : ''}" role="${v.notice.error ? 'alert' : 'status'}">${esc(v.notice.text)}</p>` : ''
+  const many = v.agents.length > 1
   const one = (a: BlueskyAgentView) =>
-    `<section class="bsky-agent" id="agent-${esc(a.name)}"><h2>${esc(a.handle)}</h2>` +
-    `<form method="post" action="/settings/apps/bluesky"><input type="hidden" name="agent" value="${esc(a.name)}">` +
-    `<ul class="bsky-rows">` +
-    `<li><span class="what">Wake on mentions</span>${seg('wake', `Wake ${a.handle} on mentions`, a.wake ? 'on' : 'off', [['off', 'Off'], ['on', 'On']])}</li>` +
-    `<li><span class="what">Post, reply, like and follow</span>${seg('post', `${a.handle} posts, replies, likes and follows`, a.post, [['always', 'Always'], ['ask', 'Ask'], ['never', 'Never']])}</li>` +
-    `</ul><button class="small">Save</button></form></section>`
+    (many ? `<h2 class="b-agent" id="agent-${esc(a.name)}">${esc(a.handle)}</h2>` : '') +
+    section('Wakes on', `<ul class="k-list">${WAKE_ROWS.map(([r, word]) => row(word, toggle(a.name, r, a.wake[r], `${a.handle} wakes on ${word.toLowerCase()}`))).join('')}</ul>`) +
+    section('Can', `<ul class="k-list">${a.abilities.map((x) => row(x.label, menu(a.name, x.id, x.choice, `${a.handle}: ${x.label}`))).join('')}</ul>`)
   const body = v.agents.length ? v.agents.map(one).join('') : `<p class="muted">No agents yet. <a href="/agents/new">New agent</a></p>`
-  return page(200, 'Bluesky · Languid', `${CSS}<h1>Bluesky</h1>${notice}${body}`, { app: true, settings: true })
+  return page(200, 'Bluesky · Languid', `${KIT_CSS}${CSS}<p class="k-crumb"><a href="/settings/apps">Apps</a></p><div class="k-head"><div><h1>Bluesky</h1></div></div>${notice(v.notice)}${body}`, {
+    app: true,
+    settings: true,
+  })
 }

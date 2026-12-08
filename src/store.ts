@@ -73,6 +73,7 @@ import { loadImage, IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from './images.ts
 import type { JobReport } from './jobs.ts'
 import { awaitingOwner, machineInput, machinePolicy, machinesContext, machineToolNames } from './machines.ts'
 import type { ToolContent } from './runner.ts'
+import { BSKY_WAKE_REASONS, type BskyReason } from './bsky-listen.ts'
 import { updateState, type AgentEntry, type State } from './state.ts'
 import { sameUrlKey, untrusted, type FetchedPage, type SearchResult } from './web-search.ts'
 import { callMethod, renderXrpcContext, runScript } from './codemode.ts'
@@ -1633,18 +1634,30 @@ export class AgentStore {
     }
   }
 
-  /** Whether Bluesky mentions wake it: the sealed config, mirrored on the entry for the listener. */
-  bskyWake(): boolean {
-    return this.configTrusted ? this.config.bskyWake === true : false
+  /** Which Bluesky notifications wake it (src/bsky-listen.ts): the sealed config, mirrored on the entry for the listener. */
+  bskyWakeReasons(): Set<BskyReason> {
+    const w = this.configTrusted ? this.config.bskyWake : undefined
+    if (w === true) return new Set(BSKY_WAKE_REASONS)
+    if (!w || typeof w !== 'object') return new Set()
+    return new Set(BSKY_WAKE_REASONS.filter((r) => w[r] === true))
   }
 
-  async setBskyWake(on: boolean) {
-    await this.updateConfig({ bskyWake: on ? true : undefined })
+  /** Whether any Bluesky notification wakes it. */
+  bskyWake(): boolean {
+    return this.bskyWakeReasons().size > 0
+  }
+
+  /** Turn waking on one kind of notification (or, with no reason, all three) on or off. */
+  async setBskyWake(on: boolean, reason?: BskyReason) {
+    const was = this.bskyWakeReasons()
+    const next = new Set(was)
+    for (const r of reason ? [reason] : BSKY_WAKE_REASONS) on ? next.add(r) : next.delete(r)
+    await this.updateConfig({ bskyWake: next.size ? Object.fromEntries([...next].map((r) => [r, true])) : undefined })
     this.setBsky((b) => {
-      if (on) {
+      if (next.size) {
         b.listen = true
         // Turning it on answers from now: nothing from before (the listener also never goes back over an hour).
-        b.since = new Date().toISOString()
+        if (!was.size) b.since = new Date().toISOString()
       } else delete b.listen
     })
   }

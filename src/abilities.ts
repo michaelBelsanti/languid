@@ -23,12 +23,17 @@ export interface Ability {
 const APPVIEW = 'did:web:api.bsky.app'
 const CHAT = 'did:web:api.bsky.chat'
 
-/** Kinds of Bluesky data a post, reply, like, repost or follow writes on the account. */
-const BSKY_WRITES = ['app.bsky.feed.post', 'app.bsky.feed.like', 'app.bsky.feed.repost', 'app.bsky.graph.follow']
+/** A write of one kind of Bluesky record to the account's own repo. */
+const bskyWrite = (collection: string) => [{ method: WRITE_METHOD, collection, repo: 'network' as const }]
 
 export const ABILITIES: readonly Ability[] = [
   { id: 'bluesky-read', group: 'Bluesky', label: 'Read Bluesky', rules: [{ method: XRPC_CALL_METHOD, xrpc: 'app.bsky.*', service: APPVIEW }], fallback: 'always' },
-  { id: 'bluesky-post', group: 'Bluesky', label: 'Post, reply, like and follow', rules: BSKY_WRITES.map((collection) => ({ method: WRITE_METHOD, collection, repo: 'network' as const })), fallback: 'ask' },
+  // One row per kind of record (Cameron, 2026-12-08: "They're all collapsed into one"). A post and a reply are the same
+  // record (app.bsky.feed.post), so they share a row. Older policies wrote the same four rules, so they read the same.
+  { id: 'bluesky-post', group: 'Bluesky', label: 'Post and reply', rules: bskyWrite('app.bsky.feed.post'), fallback: 'ask' },
+  { id: 'bluesky-like', group: 'Bluesky', label: 'Like', rules: bskyWrite('app.bsky.feed.like'), fallback: 'ask' },
+  { id: 'bluesky-repost', group: 'Bluesky', label: 'Repost', rules: bskyWrite('app.bsky.feed.repost'), fallback: 'ask' },
+  { id: 'bluesky-follow', group: 'Bluesky', label: 'Follow', rules: bskyWrite('app.bsky.graph.follow'), fallback: 'ask' },
   { id: 'bluesky-chat', group: 'Bluesky', label: 'Bluesky messages', rules: [{ method: XRPC_CALL_METHOD, xrpc: 'chat.bsky.*', service: CHAT }], fallback: 'ask' },
 ]
 
