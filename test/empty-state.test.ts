@@ -11,7 +11,7 @@ test('an empty state is an icon, a heading, a sentence and one wide button', () 
   assert.doesNotMatch(emptyState({ icon: '', title: 'x', line: 'y' }), /<a class="k-zero-go"/)
 })
 
-test('an empty Inbox says so, and goes Home', () => {
+test('an empty Inbox is Inbox zero, with the snail on the grass, and goes Home', () => {
   const html = String(inboxPage({ items: [], now: Date.now() }).body)
-  assert.match(html, /<h2>Nothing is waiting on you<\/h2><p>Approvals and questions from your agents\.<\/p><a class="k-zero-go" href="\/">Go to Home<\/a>/)
+  assert.match(html, /<div class="k-zero"><span class="art"><svg viewBox="30 48 140 108" aria-hidden="true"[^]*?<\/svg><\/span><h2>Inbox zero<\/h2><p>Time to touch some grass<\/p><a class="k-zero-go" href="\/">Go to Home<\/a>/)
 })

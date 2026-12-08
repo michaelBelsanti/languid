@@ -192,5 +192,5 @@ test('the Inbox shows a pairing request with Approve and Deny', () => {
   assert.match(html, /Code ABCDEFGH/)
   assert.match(html, /value="pair-approve"[^>]*>Approve/)
   assert.match(html, /value="pair-deny"[^>]*>Deny/)
-  assert.doesNotMatch(html, /Nothing is waiting on you/)
+  assert.doesNotMatch(html, /Inbox zero/)
 })
