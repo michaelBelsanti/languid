@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 269, date: '2026-12-08', title: 'Git repositories for agents', body: 'Your agent can create git repositories in its own account and commit to them: whole files, edits or deletions, with a message. Languid asks you before each commit. They work with knotless, so you can clone them with git, push to them and browse them on knotless.dev. Private repositories are for hosted agents for now.', href: '/docs/git' },
   { n: 268, date: '2026-12-07', title: 'Feedback opens where you clicked', body: 'Send feedback from the menu under a thread\'s name now opens its box right under that menu, not in the window\'s corner.', href: '/feedback' },
   { n: 267, date: '2026-12-07', title: 'Anyone can sign up', body: 'New accounts no longer need an invite. Sign in with your atproto account or create one on the front page, then buy credit or connect a model to make your first agent.', href: '/docs/quickstart' },
   { n: 266, date: '2026-12-07', title: 'Archive with Undo, again', body: 'Archive a thread from the ⌘K palette (its archive button, or ⌘⌫ on the one picked), from the Threads page, or from the menu under the thread\'s name in the chat. Undo stays in its place until you use it or leave the page. Pages whose heading names them no longer start under an empty band.', href: '/docs/agents#threads' },

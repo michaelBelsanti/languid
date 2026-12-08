@@ -16,6 +16,7 @@ Code and git history are the ground truth for *how* things work. These pages hol
 | [analytics-dx.md](analytics-dx.md) | Changing product analytics for owners' apps (projects, capture API, browser script, the Product analytics docs pages): what mirrors PostHog and what differs. |
 | [ops.md](ops.md) | Logging, telemetry, feedback, admin pages, problem reports, health. |
 | [inbound.md](inbound.md) | Changing Discord, Telegram or Colibri: the shared inbound path (access, guest limits, rendering, routing, approval buttons) and what's left to move. |
+| [git.md](git.md) | Changing agents' git repositories (knotless records, packs, the ai.languid.git.* methods). |
 | [computers.md](computers.md) | Desktop apps, the runner, Linux/Windows/Mac trays, connecting computers. |
 | [copy.md](copy.md) | Writing any user-facing text: UI, docs, What's new, README, slides, marketing. |
 | [brand.md](brand.md) | Logo, illustrations, social images. The design system itself is in [../design-system.md](../design-system.md). |

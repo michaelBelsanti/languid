@@ -36,7 +36,18 @@ export function renderXrpcContext(policy: Policy, collections: Record<string, st
     'Methods you can call from the xrpc tool, as tools.<NSID with dots as underscores>(args). `await describeTool(name)` shows one\'s full type.',
   ]
   // Old names of methods (ai.languid.machine.*, ai.languid.wakeups.*) still work but aren't listed.
-  for (const m of methods) if (!m.alias) lines.push(`- ${m.nsid} (${m.kind}): ${m.description}`)
+  const groups = new Map<string, { at: number; names: string[]; description: string }>()
+  for (const m of methods) {
+    if (m.alias) continue
+    if (!m.group) {
+      lines.push(`- ${m.nsid} (${m.kind}): ${m.description}`)
+      continue
+    }
+    const g = groups.get(m.group.prefix) ?? { at: lines.push('') - 1, names: [], description: m.group.description }
+    g.names.push(m.nsid.slice(m.group.prefix.length + 1))
+    groups.set(m.group.prefix, g)
+  }
+  for (const [prefix, g] of groups) lines[g.at] = `- ${prefix}.{${g.names.join(',')}}: ${g.description}`
   const listable = Object.entries(collections).filter(([c]) => decide(policy, { method: 'com.atproto.repo.listRecords', repo: 'self', collection: c, write: false }).effect === 'allow')
   if (listable.length && methods.some((m) => m.nsid.startsWith('com.atproto.repo.'))) {
     lines.push('Collections in your space (omit `repo` to read them):')
