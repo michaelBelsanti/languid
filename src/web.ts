@@ -3594,7 +3594,7 @@ export function signupPage(code: string, domain: string, origin: string, attempt
     attempt.status ?? 200,
     'Languid',
     `<h2>You're invited</h2>` +
-      (attempt.test ? `<p class="notice" role="status">Test account. Copy the password for the sign-in step. Delete test accounts from Admin.</p>` : '') +
+      (attempt.test ? `<p class="notice" role="status">Test account. Copy the password.</p>` : '') +
       `<section class="box"><div class="box-title">Sign up</div>` +
       (attempt.error ? `<p class="error" role="alert">${esc(attempt.error)}</p>` : '') +
       `<form class="signup" method="post" action="/signup">` +
@@ -3604,11 +3604,9 @@ export function signupPage(code: string, domain: string, origin: string, attempt
       `<span class="muted">${esc(domain)}</span></span></label>` +
       `<label>Password<input type="${attempt.test ? 'text' : 'password'}" name="password" aria-label="Password" autocomplete="new-password" minlength="10"${attempt.password ? ` value="${esc(attempt.password)}"` : ''} required></label>` +
       (attempt.emailOn
-        ? `<label>Email <span class="muted">(optional)</span><input type="email" name="email" aria-label="Email" autocomplete="email" maxlength="254" placeholder="you@example.com" value="${esc(attempt.email ?? '')}"></label>` +
-          `<p class="muted">For your account: credit running low, and news about your account. Only you can see it.</p>`
+        ? `<label>Email <span class="muted">(optional)</span><input type="email" name="email" aria-label="Email" autocomplete="email" maxlength="254" placeholder="you@example.com" value="${esc(attempt.email ?? '')}"></label>`
         : '') +
       `<button>Make my account</button></form>` +
-      `<p class="muted">3–20 characters: a–z, 0–9 and inner hyphens. Password at least 10 characters. With an email, you can reset a forgotten password.</p>` +
       `</section>`,
     { formAction: toPds(origin), path: '/signup' },
   )
