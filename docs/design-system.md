@@ -16,9 +16,9 @@ The tokens live in `src/web.ts` (`SCALE`, `TOKENS_LIGHT`, `TOKENS_DARK`, `FOOT_A
 | Token | Light | Dark | Use |
 |---|---|---|---|
 | `--bg` | `#faf9f6` | `#131210` | Paper: the page. |
-| `--fg` | `#1c1a17` | `#d3cec5` | Ink: text, glyphs, the one filled button. |
-| `--ink2` | `#2f2c28` | `#b5afa5` | Body copy and descriptions. |
-| `--muted` | `#59544d` | `#8a847b` | Meta, times, labels, control outlines. |
+| `--fg` | `#1c1a17` | `#ece8e1` | Ink: text, the agent's replies, glyphs, the one filled button. |
+| `--ink2` | `#2f2c28` | `#d6d1c8` | Body copy and descriptions. |
+| `--muted` | `#59544d` | `#99938a` | Meta, times, labels, control outlines. |
 | `--faint` | `#7a746b` | `#706b64` | The idle shell. |
 | `--line` | `#d6d0c5` | `#3a3631` | Control and field edges. |
 | `--hair` | `#e9e5de` | `#2a2724` | Hairlines between rows, the tab rail. |
@@ -26,7 +26,7 @@ The tokens live in `src/web.ts` (`SCALE`, `TOKENS_LIGHT`, `TOKENS_DARK`, `FOOT_A
 | `--tint` / `--tint2` | ink at 4% / 7% | ink at 5% / 9% | Hover and current-item backgrounds in nav. |
 | `--red` | `#8f2d1f` | `#d98b7a` | Errors only (a failed form, a broken payment). Never agent state. |
 
-The dark values in the code are softer than the artifact's (`#0d0c0a` / `#e8e4dd`); the code wins. `--green` and `--amber` are legacy names that now resolve to ink: don't use them in new code.
+Dark ink is near white on warm black (about 15:1), and replies in a chat are full ink, not `--ink2` (Cameron, 2026-12-08: grey reply text was "so dark, it's really hard to read"). The artifact's paper (`#0d0c0a`) is darker than the code's; the code wins. `--green` and `--amber` are legacy names that now resolve to ink: don't use them in new code.
 
 ## Type
 

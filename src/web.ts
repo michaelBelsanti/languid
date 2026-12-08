@@ -129,9 +129,9 @@ const TOKENS_LIGHT =
   // Code in the docs: flags and keywords lilac, strings clay (both over 4.5:1 on --code).
   '--syn-k:#72567e;--syn-s:#7a6248'
 const TOKENS_DARK =
-  '--bg:#131210;--fg:#d3cec5;--ink2:#b5afa5;--muted:#8a847b;--faint:#706b64;--line:#3a3631;--hr:#2a2724;--hair:#2a2724;--box:#1d1b18;--code:#1d1b18;' +
-  '--tint:rgb(211 206 197/.05);--tint2:rgb(211 206 197/.09);--glass:#131210;--hi:transparent;--shadow:none;' +
-  '--green:#d3cec5;--green-rgb:211 206 197;--amber:#d3cec5;--amber-rgb:211 206 197;--red:#d98b7a;--red-rgb:217 139 122;--on-green:#131210;--syn-k:#c4aacf;--syn-s:#d4b48a'
+  '--bg:#131210;--fg:#ece8e1;--ink2:#d6d1c8;--muted:#99938a;--faint:#706b64;--line:#3a3631;--hr:#2a2724;--hair:#2a2724;--box:#1d1b18;--code:#1d1b18;' +
+  '--tint:rgb(236 232 225/.05);--tint2:rgb(236 232 225/.09);--glass:#131210;--hi:transparent;--shadow:none;' +
+  '--green:#ece8e1;--green-rgb:236 232 225;--amber:#ece8e1;--amber-rgb:236 232 225;--red:#d98b7a;--red-rgb:217 139 122;--on-green:#131210;--syn-k:#c4aacf;--syn-s:#d4b48a'
 
 /**
  * Foot and shell, over the older rules: Comfortaa for titles and names, pill controls, no glass,
@@ -1295,7 +1295,7 @@ const STYLE = [
   'body.rt #queued{width:100%;max-width:680px;margin:0 auto}',
   // Messages: the owner's in a tinted bubble at the right; the agent's bare, no avatar.
   'body.rt #log .msg.user{max-width:460px;padding:11px 18px;border-radius:20px 20px 6px 20px;background:var(--tint2);font-size:15.5px;line-height:1.5}',
-  'body.rt #log>.msg.assistant:not(.working){font-size:var(--t-md);line-height:1.65;color:var(--ink2)}',
+  'body.rt #log>.msg.assistant:not(.working){font-size:var(--t-md);line-height:1.65;color:var(--fg)}',
   'body.rt #log .feedback{display:flex;gap:2px;margin:-14px 0 0 -6px;color:var(--muted)}',
   'body.rt #log .feedback>button{display:flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:0;border-radius:var(--r-pill);background:transparent;color:var(--muted)}',
   'body.rt #log .feedback>button:hover{background:var(--tint);color:var(--fg)}body.rt #log .feedback>button svg{width:16px;height:16px}',
@@ -1330,6 +1330,8 @@ const STYLE = [
   'body.rt form.composer .send{width:32px;height:32px;margin:0;border-radius:var(--r-pill)}body.rt form.composer .send svg{width:16px;height:16px}',
   'body.rt form.composer .send.stop,body.rt form.composer .send.stop:hover{border:1px solid var(--fg);background:transparent;color:var(--fg)}',
   'body.rt form.composer .send.stop svg{width:12px;height:12px}',
+  // Stop always shows its square: the shell drawn at 12px read as an empty ring until hover (Cameron, 2026-12-08).
+  'body.rt form.composer .send.stop>.shell{display:none}body.rt form.composer .send.stop>svg:not(.shell){display:block}',
   'body.rt form.composer .activity{max-width:720px;margin:0 auto 8px}',
   // A new thread: who it's with, in the middle.
   'body.rt #chat:has(>#log>.empty:only-child){justify-content:center}',
