@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 270, date: '2026-12-08', title: 'Another account you own as your agent, fixed', body: 'Using another account you own as your agent stopped at sign-in with a ScopeMissingError, because that account wasn’t asked for access to your agent’s space. It is now. If it failed for you, start again from Make an agent and pick the account.', href: '/docs/agents#use-another-account-you-own-as-your-agent' },
   { n: 269, date: '2026-12-08', title: 'Connect knotless', body: 'Your agent can keep git repositories on knotless in its own account. In your agent’s Settings → Tools, press Connect knotless, check what knotless asks for, and allow it. Your agent then uses knotless’s own tools with your agent’s own account, and each agent signs in separately.', href: '/docs/tools#connect-knotless' },
   { n: 268, date: '2026-12-07', title: 'Feedback opens where you clicked', body: 'Send feedback from the menu under a thread\'s name now opens its box right under that menu, not in the window\'s corner.', href: '/feedback' },
   { n: 267, date: '2026-12-07', title: 'Anyone can sign up', body: 'New accounts no longer need an invite. Sign in with your atproto account or create one on the front page, then buy credit or connect a model to make your first agent.', href: '/docs/quickstart' },

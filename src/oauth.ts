@@ -70,7 +70,14 @@ export const SELF_AGENT_SPACE_SCOPE = `space:${NSID.spaceAgent}?action=read_self
  */
 export const TELEMETRY_SPACE_SCOPE = `space:${NSID.spaceTelemetry}?skey=self&action=read_self&action=create&action=update&action=delete&manage=create&manage=update`
 
-export const SELF_AGENT_SCOPE = [OAUTH_SCOPE, SELF_AGENT_SPACE_SCOPE, TELEMETRY_SPACE_SCOPE, 'blob:*/*', 'repo:*', BSKY_APPVIEW_SCOPE].join(' ')
+/**
+ * An account the owner already has, run as their agent (createLinkedAgent), writes in an agent space under the owner's
+ * DID, not its own: the default authority (`self`) doesn't reach it, and the PDS turns every read and write away
+ * (ScopeMissingError, 2026-12-08). `authority=*` covers it; the space's member list still decides who may write.
+ */
+export const LINKED_AGENT_SPACE_SCOPE = `space:${NSID.spaceAgent}?authority=*&action=read_self&action=create&action=update&action=delete`
+
+export const SELF_AGENT_SCOPE = [OAUTH_SCOPE, SELF_AGENT_SPACE_SCOPE, LINKED_AGENT_SPACE_SCOPE, TELEMETRY_SPACE_SCOPE, 'blob:*/*', 'repo:*', BSKY_APPVIEW_SCOPE].join(' ')
 
 /** Everything any sign-in may ask for, for the client metadata: a host turns away a request for more than the client declares. */
 /** A scope with every EXTRA_SCOPES service added (Bluesky, Bluesky chat, Colibri): what an own-account sign-in asks for. */

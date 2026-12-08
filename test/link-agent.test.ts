@@ -47,6 +47,36 @@ test('an account the owner already has becomes their agent; the owner stays sign
   const accounts = [bobAccount, danAccount]
 
   const asked = new Map<string, { handle: string; scope: string }>()
+  const granted = new Map<string, string>()
+  const { ScopePermissions } = await import('@atproto/oauth-scopes')
+  const SPACE_ACTIONS: Record<string, string> = {
+    'com.atproto.space.getRecord': 'read_self', 'com.atproto.space.listRecords': 'read_self', 'com.atproto.space.getLatestCommit': 'read_self', 'com.atproto.space.listRepoOps': 'read_self',
+    'com.atproto.space.putRecord': 'create', 'com.atproto.space.createRecord': 'create', 'com.atproto.space.applyWrites': 'create', 'com.atproto.space.deleteRecord': 'delete',
+  }
+  /** A session that refuses space calls its grant doesn't cover, with the PDS's own matcher (`self` resolved, collections open as the PDS expands them). */
+  const scoped = (session: Awaited<ReturnType<typeof login>>, scope: string | undefined) => {
+    if (!scope) return session
+    const resolved = scope.split(' ').map((x) => {
+      if (!x.startsWith('space:')) return x
+      const [head, q = ''] = x.split('?')
+      const params = new URLSearchParams(q)
+      if (!params.has('authority') || params.get('authority') === 'self') params.set('authority', session.did)
+      if (!params.has('collection')) params.set('collection', '*')
+      return `${head}?${params.toString().replaceAll('%2A', '*').replaceAll('%3A', ':')}`
+    }).join(' ')
+    const perms = new ScopePermissions(resolved)
+    const call = session.call.bind(session)
+    session.call = (async (nsid: string, o?: { params?: Record<string, unknown>; body?: unknown }) => {
+      const action = SPACE_ACTIONS[nsid]
+      const args = (o?.params ?? o?.body ?? {}) as { space?: string; collection?: string }
+      const ref = action ? parseSpaceUri(args.space) : undefined
+      if (ref && !perms.allowsSpace({ spaceType: ref.spaceType, authority: ref.spaceDid, skey: ref.skey }, action.startsWith('read') ? { action } : { action, collection: args.collection ?? '*' })) {
+        throw new Error(`${nsid}: ScopeMissingError for ${args.space}`)
+      }
+      return call(nsid, o as never)
+    }) as typeof session.call
+    return session
+  }
   const forgotten: string[] = []
   const login = (did: string) => {
     const a = accounts.find((x) => x.did === did)
@@ -65,13 +95,16 @@ test('an account the owner already has becomes their agent; the owner stays sign
       const a = asked.get(st)
       const who = [bob, dan].find((p) => p.handle === a?.handle)
       if (!who || !a) throw new Error('unknown state')
+      granted.set(who.did, a.scope)
       return { did: who.did, state: st, scope: a.scope, pds }
     },
     act: async (did: string) => {
       const s = await login(did)
       return (nsid: string, o?: Parameters<typeof s.call>[1]) => s.call(nsid, o)
     },
-    agent: async (did: string) => login(did),
+    // As a real PDS does: the account's space calls must fit what its sign-in was granted (a password session
+    // allows everything, which hid a linked agent's missing access to its owner's space until 2026-12-08).
+    agent: async (did: string) => scoped(await login(did), granted.get(did)),
     forget: async (did: string) => void forgotten.push(did),
   }
   const port = await freePort()
