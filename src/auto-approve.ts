@@ -20,11 +20,18 @@ import { recordUsage, type UsageSource } from './usage.ts'
 import { isMcpName } from './mcp-config.ts'
 import type { StateView } from './state-access.ts'
 
-/** The classifier, as usage shows it (and as Together names it). */
-export const AUTO_MODEL = 'together/Tev1-4B-experimental'
+/**
+ * The classifier, as usage shows it: Together's Qwen3.5 9B with thinking off, so it answers with the
+ * letter at once. It replaced Tev1 4B, which Together retired on 2026-12-09 (Cameron, 2026-12-08).
+ */
+export const AUTO_MODEL = 'together/Qwen/Qwen3.5-9B'
+/** Its short name, where people see it. */
+export const AUTO_MODEL_NAME = 'Qwen3.5 9B'
+/** Classifier specs saved before the switch (an agent's or the installation's judge): they run AUTO_MODEL. */
+export const RETIRED_DECISION_MODELS = ['together/Tev1-4B-experimental']
 /** What Together bills for it, in US dollars per million tokens. */
-export const PRICE_PER_M_INPUT = 0.042
-export const PRICE_PER_M_OUTPUT = 0
+export const PRICE_PER_M_INPUT = 0.17
+export const PRICE_PER_M_OUTPUT = 0.25
 /** A check is two questions of about 160 input tokens each; the price the settings show. */
 export const TYPICAL_CHECK_USD = managedPrice((2 * 160 * PRICE_PER_M_INPUT + 2 * 2 * PRICE_PER_M_OUTPUT) / 1e6)
 /** How long both questions may take together before the call goes to the owner. */
@@ -178,7 +185,7 @@ export interface ReviewDeps {
 const ask = (key: string, content: string, signal: AbortSignal, fetchImpl: typeof fetch) => askDecision(key, SYSTEM, content, signal, fetchImpl)
 
 /** Decision models: they answer one yes/no question with a letter, on Languid's Together key, billed by chargeCheck. Eval judges use them too. */
-export const DECISION_MODELS: ReadonlySet<string> = new Set([AUTO_MODEL])
+export const DECISION_MODELS: ReadonlySet<string> = new Set([AUTO_MODEL, ...RETIRED_DECISION_MODELS])
 
 /** Ask a decision model one question, with its system prompt. Throws on an HTTP error. */
 export async function askDecision(key: string, system: string, content: string, signal: AbortSignal, fetchImpl: typeof fetch = fetch): Promise<{ answer: Answer; input: number; output: number }> {
@@ -186,13 +193,15 @@ export async function askDecision(key: string, system: string, content: string, 
     method: 'POST',
     headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
     body: JSON.stringify({
-      model: AUTO_MODEL,
+      model: AUTO_MODEL.slice('together/'.length),
       messages: [
         { role: 'system', content: system },
         { role: 'user', content },
       ],
       max_tokens: 4,
       temperature: 0,
+      // A thinking model would spend its 4 tokens thinking and answer nothing (unclear, so the owner is asked).
+      chat_template_kwargs: { enable_thinking: false },
     }),
     signal,
   })

@@ -258,11 +258,11 @@ For each action it checks, Auto sends only:
 - the tool your agent wants to use, such as `bash`, and exactly what it would run or change (up to 8,000 characters)
 - your latest message in the thread
 
-The checking model is Tev1 4B, hosted by Together. The action runs only if the model says yes twice, within 5 seconds. Otherwise, or if anything goes wrong, Languid asks you.
+The checking model is Qwen3.5 9B, hosted by Together, with its thinking turned off so the answer comes at once. The action runs only if the model says yes twice, within 5 seconds. Otherwise, or if anything goes wrong, Languid asks you.
 
 ### What Auto costs
 
-About $0.008 per 1,000 checks: Together's price plus Languid's 5%. Languid takes it from your [credit](/settings/credits), even when your agent's model runs on your own API key. With no credit left, Auto stops checking and every action asks you.
+About 6 cents per 1,000 checks: Together's price plus Languid's 5%. Languid takes it from your [credit](/settings/credits), even when your agent's model runs on your own API key. With no credit left, Auto stops checking and every action asks you.
 
 ## Run MCP servers on a computer
 

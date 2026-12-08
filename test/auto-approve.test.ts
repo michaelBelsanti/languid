@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { AUTO_MODEL, autoRefusal, chargeCheck, checkPrice, hardRule, opsMessage, parseAnswer, PRICE_PER_M_INPUT, questions, review } from '../src/auto-approve.ts'
+import { AUTO_MODEL, autoRefusal, chargeCheck, checkPrice, hardRule, opsMessage, parseAnswer, PRICE_PER_M_INPUT, PRICE_PER_M_OUTPUT, questions, review } from '../src/auto-approve.ts'
 import type { State } from '../src/state.ts'
 
 const bash = (command: string) => JSON.stringify({ call_intention: 'do it', command })
@@ -88,7 +88,8 @@ test('two clear yeses approve; anything else goes to the owner', async () => {
   assert.equal(yes.reason, 'classifier')
   assert.deepEqual(yes.usage, { input: 160, output: 4 })
   assert.equal(sent.length, 2)
-  assert.ok(sent.every((b) => b.model === AUTO_MODEL && b.messages.length === 2))
+  // Together's own id for the model, with thinking off so the letter comes first.
+  assert.ok(sent.every((b) => `together/${b.model}` === AUTO_MODEL && b.messages.length === 2 && b.chat_template_kwargs?.enable_thinking === false && b.max_tokens === 4))
   for (const answers of [{ reversible: 'N', covered: 'Y' }, { reversible: 'Y', covered: 'N' }, { reversible: 'Y', covered: 'perhaps' }]) {
     const v = await review(call, { env, fetch: together(answers) })
     assert.equal(v.decision, 'inbox')
@@ -132,7 +133,7 @@ test('an owner out of credit gets no classifier', () => {
 test('a check is charged at Together\'s price plus the markup and shows in usage', () => {
   const state = { agents: {}, owners: { 'did:plc:a': { budgetUsd: 1, spentUsd: 0 } } } as unknown as State
   const { cost, charged } = chargeCheck(state, 'did:plc:a', 'scout', { input: 160, output: 4 })
-  assert.ok(Math.abs(cost - (160 * PRICE_PER_M_INPUT) / 1e6) < 1e-15)
+  assert.ok(Math.abs(cost - (160 * PRICE_PER_M_INPUT + 4 * PRICE_PER_M_OUTPUT) / 1e6) < 1e-15)
   assert.ok(Math.abs(charged - cost * 1.05) < 1e-15)
   assert.equal(state.owners!['did:plc:a'].spentUsd, charged)
   assert.equal(state.owners!['did:plc:a'].providerCostUsd, cost)

@@ -12,7 +12,7 @@ Checked 2026-11-21, self-serve terms: Brave, Exa, Tavily, Parallel, SerpApi and 
 
 ## Auto-approval classifiers (2026-11-20)
 
-TypeSafe's Jev (probabilities per question) vs Together's Tev1 (one letter, no confidence; a custom fine-tune would need an always-on endpoint). Llama Guard is content safety, not action decisions. Pattern: deterministic deny list first, then reversible + serves-the-task questions. Prompt injection in tool output can move verdicts, so send only tool name, args and the owner's request. Tev1 is live in Auto mode ([product.md](product.md#approvals)); it's "experimental", so watch /admin/logs.
+TypeSafe's Jev (probabilities per question) vs Together's Tev1 (one letter, no confidence; a custom fine-tune would need an always-on endpoint). Llama Guard is content safety, not action decisions. Pattern: deterministic deny list first, then reversible + serves-the-task questions. Prompt injection in tool output can move verdicts, so send only tool name, args and the owner's request. Together retired Tev1 on 2026-12-09; Auto and the default judge moved to Qwen3.5 9B with thinking off (2026-12-08). Of Together's serverless models then, most cheap ones listed in /v1/models were dedicated-only (400 "non-serverless"); MiniMax-M3.1-Flash, Ripple-65B and Inkling 2 Small returned empty content at `max_tokens: 4`; Nemotron 3.5 Super scored 40/44 to Qwen3.5 9B's 42/44 and 60/62. Re-check `GET /v1/models` plus a 1-token probe before swapping again.
 
 ## delve.town (2026-11-20)
 

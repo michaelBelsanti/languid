@@ -44,7 +44,7 @@ export interface StepContext {
 
 /** Who decided whether a tool call ran, and how. */
 export interface CallOutcome {
-  /** owner: they answered. auto: the Auto judge (Tev1) approved it. rule: the owner's standing rules or an MCP tool's mode. mode: the run's mode (allow all, or nobody to ask). */
+  /** owner: they answered. auto: the Auto classifier approved it. rule: the owner's standing rules or an MCP tool's mode. mode: the run's mode (allow all, or nobody to ask). */
   by: 'owner' | 'auto' | 'rule' | 'mode'
   approved: boolean
   /** Why, in a few words (a rule's reason, the owner's refusal, "no answer in time"). */

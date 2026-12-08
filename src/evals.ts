@@ -928,7 +928,7 @@ export function hostJudge(state: StateView, env: NodeJS.ProcessEnv = process.env
 /**
  * The judge for an agent's judgeChecks: the run's, else the agent's setting, else the
  * installation's default (skipped when it is the model under test or `usable` refuses it, as when
- * the owner can't pay for it), else Tev1 when the service has a Together key and `usable` allows it,
+ * the owner can't pay for it), else Auto's classifier when the service has a Together key and `usable` allows it,
  * else the agent's own model, so an install with neither still judges.
  */
 export function resolveJudge(

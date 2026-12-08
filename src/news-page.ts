@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 295, date: '2026-12-08', title: 'Auto checks with a new model', body: 'Together is retiring Tev1, the small model behind Auto approvals and the default judge for checks, so both now use Qwen3.5 9B. In our tests the new model judged more actions right, just as quickly. Auto costs about 6 cents per 1,000 checks, still paid from your credit. Judges you had set to Tev1 switch on their own.', href: '/docs/computers#let-a-model-approve-safe-actions-auto' },
   { n: 294, date: '2026-12-08', title: 'Apps shows what your agent uses', body: 'Settings \u2192 Apps now lists, for each agent, the apps they use (Bluesky, Colibri, knotless), their MCP servers and where you can talk to them from (Claude, ChatGPT, Claude Code and ACP apps). Connect knotless, add a server or copy an address in one place.', href: '/settings/apps' },
   { n: 293, date: '2026-12-08', title: 'All text brighter in dark mode', body: 'In dark mode, body text everywhere (Home, Settings, the docs, chat) is now the same bright colour as headings, and smaller grey labels are lighter too.', href: '/docs/agents#use-the-browser-chat' },
   { n: 292, date: '2026-12-08', title: 'Auto is the default with credit', body: 'While you have credit, an agent you haven\u2019t set a Permissions mode for uses Auto: a small model lets safe, undoable actions run and asks you about the rest. A mode you choose stays.', href: '/docs/computers#let-a-model-approve-safe-actions-auto' },

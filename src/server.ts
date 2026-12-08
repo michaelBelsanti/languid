@@ -4793,7 +4793,7 @@ export function createService(opts: ServeOptions) {
       return { text: res.content.filter((c) => c.type === 'text').map((c) => (c as { text: string }).text).join(''), cost }
     }
     const ask = sleep.budgeted((system, user) => call(inkling, system, user), opts.maxUsd)
-    // The agent's judge, else the installation's, else Tev1 when the owner can use it; none skips judging.
+    // The agent's judge, else the installation's, else Auto's classifier when the owner can use it; none skips judging.
     const judgeSpec = evals.judgeFor(peekState(), h.config) ?? (decisionUsable(peekState(), h.entry.owner) ? AUTO_MODEL : undefined)
     const decider = isDecisionModel(judgeSpec) ? (decisionUsable(peekState(), h.entry.owner) ? decisionJudge(h.entry.owner, h.entry.name) : undefined) : undefined
     const judgeModel = judgeSpec && !isDecisionModel(judgeSpec) ? h.models.getModel(evals.splitModel(judgeSpec).provider as never, evals.splitModel(judgeSpec).model) : undefined

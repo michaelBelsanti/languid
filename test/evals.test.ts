@@ -370,7 +370,7 @@ test('a case saved from a conversation replays the thread up to the marked reply
   })
 })
 
-test('the judge: the run\'s, the agent\'s, the installation\'s default, Tev1, then the agent\'s own model', () => {
+test('the judge: the run\'s, the agent\'s, the installation\'s default, Auto\'s classifier, then the agent\'s own model', () => {
   const view = (v: object = {}) => v as StateView
   const own = { provider: 'openrouter', model: 'x/agent' }
   const env = { LANGUID_EVAL_JUDGE: 'languid/inkling-2-small' }
@@ -383,10 +383,10 @@ test('the judge: the run\'s, the agent\'s, the installation\'s default, Tev1, th
   // A default the owner can't use, or that is the model under test, gives way to the agent's own model.
   assert.deepEqual(resolveJudge(view(), own, { ...host, usable: () => false }), { spec: 'openrouter/x/agent', source: 'own' })
   assert.deepEqual(resolveJudge(view(), own, { ...host, underTest: 'languid/inkling-2-small' }), { spec: 'openrouter/x/agent', source: 'own' })
-  // No default, but a Together key: Tev1, unless the owner can't use it.
+  // No default, but a Together key: Auto's classifier, unless the owner can't use it.
   const together = { TOGETHER_API_KEY: 'k' }
-  assert.deepEqual(resolveJudge(view(), own, { env: together }), { spec: 'together/Tev1-4B-experimental', source: 'decision' })
-  assert.deepEqual(resolveJudge(view(), own, { env: { ...env, ...together }, usable: (s) => s !== 'languid/inkling-2-small' }), { spec: 'together/Tev1-4B-experimental', source: 'decision' })
+  assert.deepEqual(resolveJudge(view(), own, { env: together }), { spec: 'together/Qwen/Qwen3.5-9B', source: 'decision' })
+  assert.deepEqual(resolveJudge(view(), own, { env: { ...env, ...together }, usable: (s) => s !== 'languid/inkling-2-small' }), { spec: 'together/Qwen/Qwen3.5-9B', source: 'decision' })
   assert.deepEqual(resolveJudge(view(), own, { env: together, usable: () => false }), { spec: 'openrouter/x/agent', source: 'own' })
   // A self-hosted install with neither: the agent's own model.
   assert.deepEqual(resolveJudge(view(), own, { env: {} }), { spec: 'openrouter/x/agent', source: 'own' })
