@@ -1181,7 +1181,7 @@ export class AgentStore {
     }
     this.configTrusted = false
     // Nor can its approval mode: computer tools ask, whatever it says. Nor its sites: every fetch asks.
-    if (this.config.approval !== undefined) this.config = { ...this.config, approval: undefined }
+    if (this.config.approval !== 'ask') this.config = { ...this.config, approval: 'ask' }
     if (this.config.fetchDomains !== undefined) this.config = { ...this.config, fetchDomains: undefined }
     if (this.config.messaging !== undefined) this.config = { ...this.config, messaging: undefined }
     console.error(`${this.entry.name}: ${NSID.agentConfig} has no proof from the service; its policy's allow rules ask instead`)
@@ -1278,10 +1278,8 @@ export class AgentStore {
   private async putConfig(config: AgentConfig, opts: { trusted?: boolean; approvalGiven?: boolean; domainsGiven?: boolean } = {}) {
     let next = withCanonicalModel(config)
     if (!this.configTrusted && !opts.trusted && next.policy !== undefined) next = { ...next, policy: askInsteadOfAllow(next.policy) }
-    if (!this.configTrusted && !opts.approvalGiven && next.approval !== undefined) {
-      const { approval: _a, ...rest } = next
-      next = rest
-    }
+    // Saved as Ask first, not left unset: unset is Auto while the owner has credit (approvals.ts).
+    if (!this.configTrusted && !opts.approvalGiven && next.approval !== 'ask') next = { ...next, approval: 'ask' }
     if (!this.configTrusted && !opts.domainsGiven && next.fetchDomains !== undefined) {
       const { fetchDomains: _d, ...rest } = next
       next = rest

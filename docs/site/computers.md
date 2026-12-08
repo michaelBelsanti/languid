@@ -230,6 +230,8 @@ A never rule beats an always rule, and anything no rule covers asks.
 
 With **Auto**, a small AI model checks each action before it runs. When the action can be undone and matches what you asked for, it runs without asking you. Everything else asks you as usual.
 
+Auto is the default while you have credit, since each check is billed to it. Without credit, your agent asks first until you add some on [Billing](/billing). A mode you choose stays until you change it.
+
 - **Browser chat:** choose **Auto** under **Permissions**.
 - **pi:** type `/auto`. The status line says **auto** while it's on, and `/auto off` goes back to asking first.
 - **One `languid run` command:** add `--auto`. Actions Auto doesn't approve wait in your [Inbox](/inbox).

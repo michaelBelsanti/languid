@@ -60,6 +60,9 @@
     "src/boot-profile.ts": {
       "suspicious/noExplicitAny": 1
     },
+    "src/bsky-post.ts": {
+      "languid/silentCatch": 1
+    },
     "src/chatgpt.ts": {
       "suspicious/noExplicitAny": 2
     },
@@ -325,7 +328,7 @@
       "suspicious/noExplicitAny": 1
     },
     "src/server.ts": {
-      "languid/silentCatch": 39,
+      "languid/silentCatch": 38,
       "suspicious/noEmptyBlockStatements": 31,
       "suspicious/noExplicitAny": 181
     },

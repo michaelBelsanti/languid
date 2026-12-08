@@ -509,12 +509,12 @@ test('agents authenticate to PDS-native endpoints and real service-auth end to e
   const listed = await (await fetch(`${url}/agents/${entry.name}/settings?tab=permissions`, { headers: { cookie } })).text()
   assert.match(listed, /id="abilities"/)
   assert.match(listed, /name="ab:bluesky-read" value="always" checked/)
-  assert.match(listed, /name="approval" value="ask" checked/)
+  assert.match(listed, /name="approval" value="auto" checked/, 'never chosen, with credit: Auto')
   const saveList = await fetch(`${url}/agents/${entry.name}/settings`, {
     method: 'POST',
     redirect: 'manual',
     headers: { cookie, origin: url, 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ action: 'abilities', 'ab:bluesky-read': 'always', 'ab:bluesky-post': 'always', 'ab:bluesky-chat': 'never', approval: 'auto' }),
+    body: new URLSearchParams({ action: 'abilities', 'ab:bluesky-read': 'always', 'ab:bluesky-post': 'always', 'ab:bluesky-chat': 'never', approval: 'ask' }),
   })
   assert.equal(saveList.status, 303)
   const after = (await client.getPermissions()).policy.rules
@@ -524,7 +524,7 @@ test('agents authenticate to PDS-native endpoints and real service-auth end to e
   const relisted = await (await fetch(`${url}/agents/${entry.name}/settings?tab=permissions`, { headers: { cookie } })).text()
   assert.match(relisted, /name="ab:bluesky-post" value="always" checked/)
   assert.match(relisted, /name="ab:bluesky-chat" value="never" checked/)
-  assert.match(relisted, /name="approval" value="auto" checked/)
+  assert.match(relisted, /name="approval" value="ask" checked/, 'a choice of Ask first is saved, not left to the default')
   // Its rows don't show again under More rules.
   assert.doesNotMatch(relisted.slice(relisted.indexOf('id="writes"')), /<code>app\.bsky\.feed\.like<\/code><span class="tag/)
 

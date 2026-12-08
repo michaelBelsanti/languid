@@ -58,10 +58,10 @@ export async function moveRules(
 }
 
 /**
- * The approval mode of a run nobody started from a chat (a Routine, a wake after a sign-in, a Space answer, a Colibri
- * retry): the agent's saved Permissions mode, Ask first unless the owner chose Auto or Allow all. Never 'deny': that
- * blocks anything that asks before the owner is asked (2026-12-03: Void's colibri_send after its owner signed in).
+ * The agent's Permissions mode: what the owner chose, or, when they never chose, Auto while they have credit (it pays
+ * for the check) and Ask first without (Cameron, 2026-12-08: "The auto thing here should be default if there's a credit
+ * balance"). Ask first is saved as 'ask' so a choice of it holds once credit comes.
  */
-export function savedRunApproval(saved: string | undefined): 'ask' | 'auto' | 'allow' {
-  return saved === 'allow' || saved === 'auto' ? saved : 'ask'
+export function approvalOf(saved: string | undefined, credit: boolean): 'ask' | 'auto' | 'allow' {
+  return saved === 'ask' || saved === 'allow' || saved === 'auto' ? saved : credit ? 'auto' : 'ask'
 }

@@ -478,7 +478,7 @@ export function createGroups(deps: GroupsDeps) {
     return Array.isArray(roles) && roles.includes('admin')
   }
 
-  /** The agent's approval mode, as the owner set it; group runs ask by default. */
+  /** The agent's approval mode, as the owner set it; group runs ask by default (not Auto with credit, as the owner's own chats are). */
   async function modeOf(agent: string): Promise<ApprovalMode> {
     const h = await deps.store(agent)
     return h.config.approval ?? 'ask'

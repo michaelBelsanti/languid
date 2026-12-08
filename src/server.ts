@@ -51,7 +51,7 @@ import { isVia, now, NSID, onboardingMemory, languidSystemMemory, SYSTEM_DESCRIP
 import { DEFAULT_SERVICE, displayNameOf, getAgent, home, loadState, peekState as peekStateOnDisk, saveState, updateState, type PendingTask, type State } from './state.ts'
 import { stateReader, type StateView } from './state-access.ts'
 import { agentRefusal, FREE_HOSTED_AGENTS, grandfatherFamiliars, hostedAgentsOf, hostedHere, pausedFamiliars, sameHost } from './agent-tier.ts'
-import { moveRules, savedRunApproval } from './approvals.ts'
+import { approvalOf, moveRules } from './approvals.ts'
 import { bashCommand, parseCommands, RULE_TOOLS, suggestCommand, toolMode, type ComputerRules } from './permissions.ts'
 import { ABILITIES, abilityChoice, COMPUTER_ROWS, ruleOf, setAbility, type Choice } from './abilities.ts'
 import { hashToken, RunnerHub } from './hub.ts'
@@ -558,6 +558,8 @@ export function createService(opts: ServeOptions) {
   const peekState = opts.state ?? peekStateOnDisk
   /** Typed read-only accessors over peekState (src/state-access.ts): for every read that doesn't write back. */
   const reads = stateReader(peekState)
+  /** An agent's Permissions mode: the owner's choice, else Auto while they have credit and Ask first without (approvals.ts). */
+  const permissionsOf = (h: { config: { approval?: string }; entry: { owner: string } }) => approvalOf(h.config.approval, !autoRefusal(reads.view(), h.entry.owner))
   const recoverySecret = chatProofSecret(opts.token)
   const log = opts.log ?? (() => {})
   /** Agents whose bot self-label was checked this process. */
@@ -2550,7 +2552,7 @@ export function createService(opts: ServeOptions) {
       return await withLock(name, async () => {
         if (runs.busy(name, th) || threadState.stopping) return undefined
         const policy = machinePolicy(h.policy(), machine?.value)
-        const run = launchRun(h, { did: h.entry.owner, via: 'session' }, th, { model, auth, approval: savedRunApproval(h.config.approval), via: 'machine', runSession: {}, release, machine: { run: { wakeup: w, policy, maxSteps: MAX_STEPS }, key, ...(own ? { record: own } : {}) } })
+        const run = launchRun(h, { did: h.entry.owner, via: 'session' }, th, { model, auth, approval: permissionsOf(h), via: 'machine', runSession: {}, release, machine: { run: { wakeup: w, policy, maxSteps: MAX_STEPS }, key, ...(own ? { record: own } : {}) } })
         launched = true
         return run
       })
@@ -3524,7 +3526,7 @@ export function createService(opts: ServeOptions) {
         machines: [...s.computers.keys()], // for clients from before the rename
         threads: s.threads.map((t) => ({ rkey: t.rkey, title: t.value.title })),
         // The permissions mode saved on the agent (the chat's Permissions menu, pi's /permissions).
-        approval: s.config.approval ?? 'ask',
+        approval: permissionsOf(s),
       }
     },
     // The agent's threads, most recently active first (pi's /threads).
@@ -4203,7 +4205,7 @@ export function createService(opts: ServeOptions) {
       if (approval !== 'ask' && approval !== 'allow' && approval !== 'auto') throw invalid('approval must be "ask", "allow" or "auto"')
       if (caller.via === 'app' && approval !== 'ask') throw new XrpcHttpError(403, 'OwnerSessionRequired', 'only the owner can let tools run unasked')
       const s = await store(agent, caller.did)
-      if ((s.config.approval ?? 'ask') !== approval) await withLock(s.entry.name, () => s.updateConfig({ approval: approval === 'ask' ? undefined : approval }))
+      if (s.config.approval !== approval) await withLock(s.entry.name, () => s.updateConfig({ approval }))
       log(`${caller.handle ?? caller.did} set ${s.entry.name}'s permissions to ${approval}`)
       return { approval }
     },
@@ -6795,7 +6797,7 @@ export function createService(opts: ServeOptions) {
         // The check-in answer is the agent's Permissions mode (Ask first or Auto).
         if (profile.pace) {
           const approval = PACE_APPROVAL[profile.pace]
-          if ((h.config.approval ?? 'ask') !== approval) await withLock(name, () => h.updateConfig({ approval: approval === 'ask' ? undefined : approval }))
+          if (h.config.approval !== approval) await withLock(name, () => h.updateConfig({ approval }))
         }
         const rec = h.blocks.get('owner')
         if (!rec || rec.value.readOnly) continue
@@ -6953,10 +6955,12 @@ export function createService(opts: ServeOptions) {
   }
 
   /** A new agent's Permissions mode from the owner's check-in answer in About you, if they gave one. Best effort; returns the mode. */
-  async function applyPace(h: Store, did: string): Promise<'ask' | 'auto'> {
+  async function applyPace(h: Store, did: string): Promise<'ask' | 'auto' | 'allow'> {
     const pace = aboutAnswers(await ownerProfileOf(did).catch(() => undefined))?.pace
-    const approval = pace ? PACE_APPROVAL[pace] : 'ask'
-    if (approval !== 'ask' && (h.config.approval ?? 'ask') !== approval)
+    // No answer: left unset, so it's Auto while the owner has credit (permissionsOf).
+    if (!pace) return permissionsOf(h)
+    const approval = PACE_APPROVAL[pace]
+    if (h.config.approval !== approval)
       await withLock(h.entry.name, () => h.updateConfig({ approval })).catch((e: unknown) => log(`${h.entry.name}: Permissions mode not set: ${e instanceof Error ? e.message : String(e)}`))
     return approval
   }
@@ -7432,7 +7436,7 @@ export function createService(opts: ServeOptions) {
       const named = new Map(runnable.map((m) => [`${m.provider}/${m.id}`, m.name]))
       const values = [...new Set([modelValue, ...houseModels(), ...canonicalModelIds(state.preferences?.[did]?.recentModels)])]
       modelChoices = values.filter((x) => x === modelValue || named.has(x)).slice(0, 8).map((x) => ({ value: x, name: x === modelValue ? model! : named.get(x)! }))
-      approval = h.config.approval
+      approval = permissionsOf(h)
     } catch (e: any) {
       log(`home: ${agent} not read: ${e?.message ?? e}`)
     }
@@ -7495,7 +7499,7 @@ export function createService(opts: ServeOptions) {
     if (modelRetry) return tooMany(res, modelRetry)
     try {
       // The agent's own Permissions mode, as the chat would send it.
-      const mode = (await store(agent, who.did)).config.approval ?? 'ask'
+      const mode = permissionsOf(await store(agent, who.did))
       const started = await startRun({ did: who.did, handle: who.handle, via: 'session' }, { agent, prompt: text, via: 'web' }, mode)
       log(`home: ${who.handle} -> ${agent} (run ${started.run})`)
       return go(`${agentBase(agent)}?thread=${encodeURIComponent(started.thread)}`)
@@ -7843,7 +7847,7 @@ export function createService(opts: ServeOptions) {
         const { approval } = await readJson(req, MAX_BODY.register)
         if (approval !== 'ask' && approval !== 'allow' && approval !== 'auto') throw invalid('approval must be "ask", "allow" or "auto"')
         const h = await store(name, caller.did)
-        if ((h.config.approval ?? 'ask') !== approval) await withLock(name, () => h.updateConfig({ approval: approval === 'ask' ? undefined : approval }))
+        if (h.config.approval !== approval) await withLock(name, () => h.updateConfig({ approval }))
         return send(200, { approval })
       }
       if (req.method === 'POST' && rest.length === 1 && rest[0] === 'model-favorite') {
@@ -9226,7 +9230,7 @@ export function createService(opts: ServeOptions) {
         if (action === 'approval') {
           const mode = form.get('approval')
           if (mode !== 'ask' && mode !== 'allow' && mode !== 'auto') return back({ text: 'Pick Ask first, Allow all or Auto.', error: true }, 'approval')
-          await withLock(h.entry.name, () => h.updateConfig({ approval: mode === 'ask' ? undefined : mode }))
+          await withLock(h.entry.name, () => h.updateConfig({ approval: mode }))
           log(`${who.handle} set ${name}'s permissions to ${mode} from settings`)
           return back({ text: `Saved: ${mode === 'ask' ? 'Ask first' : mode === 'allow' ? 'Allow all' : 'Auto'}.` }, 'approval')
         }
@@ -9234,8 +9238,8 @@ export function createService(opts: ServeOptions) {
           // The list of abilities (abilities.ts): only rows that changed are written, so untouched ones keep their defaults.
           const said: string[] = []
           const mode = form.get('approval')
-          if ((mode === 'ask' || mode === 'allow' || mode === 'auto') && mode !== (h.config.approval ?? 'ask')) {
-            await withLock(h.entry.name, () => h.updateConfig({ approval: mode === 'ask' ? undefined : mode }))
+          if ((mode === 'ask' || mode === 'allow' || mode === 'auto') && mode !== permissionsOf(h)) {
+            await withLock(h.entry.name, () => h.updateConfig({ approval: mode }))
             said.push(`Everything else: ${mode === 'ask' ? 'Ask' : mode === 'allow' ? 'Always' : 'Auto'}`)
           }
           const isChoice = (x: unknown): x is Choice => x === 'always' || x === 'ask' || x === 'never'
@@ -9673,7 +9677,7 @@ export function createService(opts: ServeOptions) {
           const ms = await withLock(h.entry.name, () => migrated(h))
           return { wakeOnJobEnd: ms.some((m) => m.value.trigger?.type === 'jobEnd' && m.value.enabled), memoryAfter: ms.some((m) => isMemoryMachine(m.value) && m.value.enabled) }
         })()),
-        ...(h.config.approval ? { approval: h.config.approval } : {}),
+        approval: permissionsOf(h),
         computers,
         rules: computers.filter((c) => c.allowed).map((c) => ({ computer: c.name, rules: h.rulesFor(c.name) })),
         blocks: [...h.blocks.values()].map((b) => b.value),
@@ -11236,7 +11240,7 @@ export function createService(opts: ServeOptions) {
       voice: canTranscribe(),
       autoApproval: autoRefusal(state, caller.did) ? 'no_credit' : 'on',
       alwaysAllowed: h.alwaysAllowed(),
-      ...(h.config.approval ? { approval: h.config.approval } : {}),
+      approval: permissionsOf(h),
       computers: [...h.computers.keys()].map((m) => ({ name: m, online: h.runners.online(m) })),
       threads,
       thread,
@@ -12132,7 +12136,7 @@ export function createService(opts: ServeOptions) {
     const from = { did: h.entry.agent.did, via: 'space-access' }
     try {
       // The agent's own Permissions mode, as a Routine's run has: asks reach the owner (Inbox, notifications).
-      await startRun({ did: h.entry.owner, via: 'token' }, { agent: h.entry.name, prompt: text, ...(thread ? { thread } : {}), via: 'agent', from }, savedRunApproval(h.config.approval))
+      await startRun({ did: h.entry.owner, via: 'token' }, { agent: h.entry.name, prompt: text, ...(thread ? { thread } : {}), via: 'agent', from }, permissionsOf(h))
     } catch (e) {
       if (thread) await withLock(h.entry.name, () => h.persistUser(thread, { role: 'user', content: text, timestamp: Date.now() }, from)).catch(() => undefined)
       log(`${h.entry.name}: Space answer delivered${thread ? ` to ${thread}` : ''} without a run: ${e instanceof Error ? e.message : String(e)}`)

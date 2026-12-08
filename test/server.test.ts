@@ -469,7 +469,7 @@ test('service records turns, compiles context, and runs tools', { skip: skipWith
   }
 
   // ---- permissions mode: saved on the agent; pi sends it when recording, and the service applies it ----
-  assert.equal((await client.describe()).approval, 'ask')
+  assert.equal((await client.describe()).approval, 'auto', 'never chosen, with credit: Auto')
   await assert.rejects(client.setApproval('deny' as 'ask'), /approval must be/)
   assert.deepEqual(await client.setApproval('auto'), { approval: 'auto' })
   assert.equal((await client.describe()).approval, 'auto')
