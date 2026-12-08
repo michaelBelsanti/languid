@@ -32,7 +32,17 @@ export interface McpServerSetting {
   computer?: string
   server?: string
   tools: Record<string, McpToolSetting>
+  /**
+   * Whose account a remote server acts as: absent, the owner's (one sign-in for all their agents); "agent", this
+   * agent's own, with a sign-in kept for this agent alone (mcpPrincipal).
+   */
+  account?: 'agent'
+  /** A sign-in as the agent: who connected it and when, the client and what it was granted. The audit trail, in the agent's space. */
+  connected?: { by: string; at: string; client?: string; scope?: string }
 }
+
+/** The key a remote server's sign-in is kept under: the owner's DID, or the agent's for a server that acts as the agent. */
+export const mcpPrincipal = (owner: string, agentDid: string, s: Pick<McpServerSetting, 'account'>) => (s.account === 'agent' ? `agent:${agentDid}` : owner)
 
 export interface McpServersRecord {
   servers: McpServerSetting[]

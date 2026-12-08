@@ -94,6 +94,7 @@ import { SystemNote } from './system-note.ts'
 import { type PendingApproval } from './inbox-page.ts'
 import { AgentMcp, McpCredentials, McpHost, type McpCallInfo } from './mcp-host.ts'
 import { checkMcpUrl, guardedMcpFetch } from './mcp-net.ts'
+import { clientMatches, CONNECT_APPS, ConnectError, connectApp, connectAppFor, consent, CookieJar, openAuthorize, pdsFetch, PendingConnects, submitHandle } from './mcp-connect.ts'
 import { clientMetadataDocument } from './mcp-oauth.ts'
 import { defaultMode, isMcpName, MAX_SERVERS as MAX_MCP_SERVERS, MCP_MODES, modeOf, slugFor, toolHash, type McpMode, type McpServerSetting } from './mcp-config.ts'
 import type { McpFetch, McpTool as RemoteTool } from './mcp-client.ts'
@@ -116,7 +117,7 @@ import { NOTIFY_JS, SW_JS } from './notify-page.ts'
 import { SEARCH_ACTIONS } from './search-settings.ts'
 import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_SECONDS, transcribe, transcribeRefusal } from './transcribe.ts'
 import { publishedClientRelease } from './client-release.ts'
-import { ago, agentState, isOwnAccountAgent, aboutYouPage, setHandleExample, accountPage, FIRST_TASK_MAX, firstJobFromText, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, WELCOME_JS, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, isAgentHome, AGENT_COOKIE, agentBase, setAgentHandles, APP_RAIL, appRail, page, callChange, CHAT_JS, chatPage, modelMenuRest, DOCS_JS, esc, NAV_JS, FORMS_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, APP_ICON, appManifest, COLOR_SCHEME_HINT, suggestedAgentBase, type ChatCall, type ChatItem, installCommandWindows, appsPage, newAgentPage, SETTINGS_NAV, settingsNav, agentHead, type AgentTab, aboutFlowPage, aboutStateFrom, ABOUT_STEPS, type AboutState, type AboutStep, spaceRequestPage } from './web.ts'
+import { ago, agentState, isOwnAccountAgent, aboutYouPage, setHandleExample, accountPage, FIRST_TASK_MAX, firstJobFromText, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, WELCOME_JS, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, isAgentHome, AGENT_COOKIE, agentBase, setAgentHandles, APP_RAIL, appRail, page, callChange, CHAT_JS, chatPage, modelMenuRest, DOCS_JS, esc, NAV_JS, FORMS_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, flowPage, APP_ICON, appManifest, COLOR_SCHEME_HINT, suggestedAgentBase, type ChatCall, type ChatItem, installCommandWindows, appsPage, newAgentPage, SETTINGS_NAV, settingsNav, agentHead, type AgentTab, aboutFlowPage, aboutStateFrom, ABOUT_STEPS, type AboutState, type AboutStep, spaceRequestPage } from './web.ts'
 import { budgetLeft, budgetRefusal, BudgetError, managedPrice, onLanguidKeys, MAX_INVITE_USES, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, installDefaultModel, houseModels, findOwnerDid, findOwnerInvite, HANDLE_LABEL, inviteRef, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { chatAdmissionKey, chatProof, chatProofSecret, validChatProof } from './chat-proof.ts'
@@ -3842,6 +3843,8 @@ export function createService(opts: ServeOptions) {
   const serviceOrigin = () => ('origin' in signIn ? signIn.origin : opts.url ?? DEFAULT_SERVICE)
   /** Remote MCP servers (src/mcp-host.ts): sign-ins sealed under the service's home, every request SSRF-checked. */
   let mcpHostOnce: McpHost | undefined
+  /** Connect knotless (and other apps) for hosted agents: walks waiting on their owner's approval (src/mcp-connect.ts). */
+  const pendingConnects = new PendingConnects()
   /**
    * MCP calls parked on a server's task (src/mcp-tasks.ts): polled on the wakeup tick, and each
    * result delivered into its thread as a message that wakes the agent.
@@ -3857,9 +3860,9 @@ export function createService(opts: ServeOptions) {
       else delete st.mcpTasks
       saveState(st)
     },
-    poll: (t, signal) => mcpHost().task(t.owner, t.url, t.taskId ?? '', signal),
-    cancel: (t, signal) => (t.taskId ? mcpHost().cancelTask(t.owner, t.url, t.taskId, signal) : Promise.resolve()),
-    respond: (t, answers, signal) => mcpHost().updateTask(t.owner, t.url, t.taskId ?? '', answers, signal),
+    poll: (t, signal) => mcpHost().task(t.principal ?? t.owner, t.url, t.taskId ?? '', signal),
+    cancel: (t, signal) => (t.taskId ? mcpHost().cancelTask(t.principal ?? t.owner, t.url, t.taskId, signal) : Promise.resolve()),
+    respond: (t, answers, signal) => mcpHost().updateTask(t.principal ?? t.owner, t.url, t.taskId ?? '', answers, signal),
     retry: async (t, answers, signal) => {
       const h = await store(t.agent, null)
       await h.hydrate(t.thread)
@@ -8338,8 +8341,9 @@ export function createService(opts: ServeOptions) {
         let tools: RemoteTool[] = []
         let status: 'ok' | 'auth' | 'error' | 'offline' = 'ok'
         let message: string | undefined
+        const who = m.principal(s)
         if (s.url) {
-          const p = mcpHost().cached(owner, s.url) ? { status: 'ok' as const, tools: mcpHost().cached(owner, s.url)! } : await mcpHost().probe(owner, s.url, AbortSignal.timeout(10_000))
+          const p = mcpHost().cached(who, s.url) ? { status: 'ok' as const, tools: mcpHost().cached(who, s.url)! } : await mcpHost().probe(who, s.url, AbortSignal.timeout(10_000))
           if (p.status === 'ok') tools = p.tools
           else {
             status = p.status
@@ -8356,7 +8360,8 @@ export function createService(opts: ServeOptions) {
         return {
           slug: s.slug,
           ...(s.url ? { url: s.url } : { computer: s.computer, server: s.server }),
-          ...(s.url && mcpHost().signedIn(owner, s.url) ? { signedIn: mcpHost().signedIn(owner, s.url) } : {}),
+          ...(s.url && mcpHost().signedIn(who, s.url) ? { signedIn: mcpHost().signedIn(who, s.url) } : {}),
+          ...(s.account === 'agent' ? { account: 'agent' as const } : {}),
           status,
           ...(message ? { message } : {}),
           tools: tools.map((t) => {
@@ -8435,6 +8440,19 @@ export function createService(opts: ServeOptions) {
       const r = await addMcpServer(h, owner, form.get('url') ?? '')
       return { text: r.text, ...(r.error ? { error: true } : {}) }
     }
+    if (action === 'connect-app') {
+      // An app's MCP server, acting as the agent's own account: added on first use, then signed in.
+      const app = connectApp(form.get('app'))
+      if (!app) return { text: 'Unknown app.', error: true }
+      let s = servers.find((x) => x.url === app.url && x.account === 'agent')
+      if (!s) {
+        if (servers.length >= MAX_MCP_SERVERS) return { text: `At most ${MAX_MCP_SERVERS} servers.`, error: true }
+        s = { slug: slugFor(app.id, servers.map((x) => x.slug)), url: app.url, account: 'agent', tools: {} }
+        await m.save([...servers, s])
+        log(`${h.entry.name}: added ${app.name} as ${s.slug}, signed in as the agent`)
+      }
+      return connectAgent(h, owner, s)
+    }
     if (action === 'mcp-local-add') {
       const computer = form.get('computer') ?? ''
       const server = form.get('server') ?? ''
@@ -8449,12 +8467,15 @@ export function createService(opts: ServeOptions) {
     }
     const s = find()
     if (!s) return { text: 'That server is already gone.', error: true }
+    const who = m.principal(s)
     if (action === 'mcp-remove') {
       await m.save(servers.filter((x) => x !== s))
-      return { text: `Removed ${s.slug}.${s.url && mcpHost().signedIn(owner, s.url) ? ' You are still signed in to it for your other agents.' : ''}` }
+      // A sign-in as the agent belongs to this server entry alone: it goes with it.
+      if (s.url && s.account === 'agent') mcpHost().signOut(who, s.url)
+      return { text: `Removed ${s.slug}.${s.url && s.account !== 'agent' && mcpHost().signedIn(owner, s.url) ? ' You are still signed in to it for your other agents.' : ''}` }
     }
     if (action === 'mcp-tools') {
-      const live = s.url ? await mcpHost().tools(owner, s.url, { signal: AbortSignal.timeout(15_000) }).catch(() => undefined) : await m.liveTools(s)
+      const live = s.url ? await mcpHost().tools(who, s.url, { signal: AbortSignal.timeout(15_000) }).catch(() => undefined) : await m.liveTools(s)
       if (!live) return { text: `${s.slug} didn't answer, so nothing was saved.`, error: true }
       const readOnly = form.get('readonly') === '1'
       const tools: McpServerSetting['tools'] = {}
@@ -8478,27 +8499,28 @@ export function createService(opts: ServeOptions) {
       return { text: `Saved ${s.slug}: ${on} tool${on === 1 ? '' : 's'} on. They apply from its next message.` }
     }
     if (!s.url) return { text: 'Unknown action.', error: true }
+    if (action === 'mcp-connect') return connectAgent(h, owner, s)
     if (action === 'mcp-signin') {
       const clientId = (form.get('clientId') ?? '').trim()
       const clientSecret = (form.get('clientSecret') ?? '').trim()
       try {
-        return { redirect: await mcpHost().startSignIn(owner, h.entry.name, s.url, clientId ? { clientId, ...(clientSecret ? { clientSecret } : {}) } : undefined) }
+        return { redirect: await mcpHost().startSignIn(owner, h.entry.name, s.url, clientId ? { clientId, ...(clientSecret ? { clientSecret } : {}) } : undefined, who) }
       } catch (e: any) {
         return { text: `Couldn't start the sign-in: ${String(e?.message ?? e).replace(/\.$/, '')}.`, error: true }
       }
     }
     if (action === 'mcp-key') {
       try {
-        mcpHost().saveKey(owner, s.url, form.get('key') ?? '', (form.get('header') ?? '').trim() || 'authorization')
+        mcpHost().saveKey(who, s.url, form.get('key') ?? '', (form.get('header') ?? '').trim() || 'authorization')
       } catch (e: any) {
         return { text: `Key not saved: ${e.message}.`, error: true }
       }
-      const p = await mcpHost().probe(owner, s.url, AbortSignal.timeout(15_000))
+      const p = await mcpHost().probe(who, s.url, AbortSignal.timeout(15_000))
       return p.status === 'ok' ? { text: `Key saved. ${s.slug} has ${p.tools.length} tools.` } : { text: `Key saved, but ${s.slug} still returns an error: ${p.message}`, error: true }
     }
     if (action === 'mcp-signout') {
-      mcpHost().signOut(owner, s.url)
-      return { text: `Signed out of ${new URL(s.url).host} for all your agents.` }
+      mcpHost().signOut(who, s.url)
+      return { text: s.account === 'agent' ? `Signed ${h.entry.agent.handle} out of ${new URL(s.url).host}.` : `Signed out of ${new URL(s.url).host} for all your agents.` }
     }
     return { text: 'Unknown action.', error: true }
   }
@@ -8511,6 +8533,11 @@ export function createService(opts: ServeOptions) {
     if (!who) return writePage(req, res, simplePage(401, 'Sign in first', '<p>Sign in to Languid, then start the sign-in from the agent\'s Tools settings again.</p>'))
     try {
       const done = await mcpHost().finishSignIn(who.did, url.searchParams)
+      if (done.principal !== who.did) {
+        const h = await store(done.agent, who.did)
+        const s = (h.mcp as AgentMcp).servers().find((x) => x.url === done.url && x.account === 'agent')
+        if (s) await markConnected(h, who.did, s.slug, done.clientId, done.scope)
+      }
       const path = `${agentBase(done.agent)}/settings`
       const text = `Signed in to ${new URL(done.url).host}. Choose what each tool may do, then save.`
       issueNotice(who.did, path, 'done', text)
@@ -8520,6 +8547,101 @@ export function createService(opts: ServeOptions) {
       log(`${who.handle}: MCP sign-in failed: ${e?.message ?? e}`)
       return writePage(req, res, simplePage(400, 'Sign-in failed', `<p>${esc(sentence(String(e?.message ?? e)))}</p><p><a href="/">Back to Languid</a></p>`))
     }
+  }
+
+  /**
+   * Sign an agent's own account in to an app's MCP server (account "agent"). An agent that is its owner's own account
+   * signs in in the browser like anyone. A hosted agent's account is on this service's PDS with a password only the
+   * service holds: the service walks the app's sign-in itself and stops at /agents/<name>/connect, where the owner
+   * approves the client and permissions the PDS shows (src/mcp-connect.ts).
+   */
+  async function connectAgent(h: Harness, owner: string, s: McpServerSetting): Promise<{ text: string; error?: boolean } | { redirect: string }> {
+    const m = h.mcp as AgentMcp
+    const app = connectAppFor(s.url)
+    if (!s.url || s.account !== 'agent') return { text: 'That server signs in as you, not as the agent.', error: true }
+    const handle = h.entry.agent.handle
+    try {
+      const authorize = await mcpHost().startSignIn(owner, h.entry.name, s.url, undefined, m.principal(s))
+      if (h.entry.self) return { redirect: authorize }
+      if (!app) return { text: `Languid signs ${handle} in to ${CONNECT_APPS.map((a) => a.name).join(', ')} only.`, error: true }
+      if (!h.entry.agent.password) return { text: `Languid doesn't hold ${handle}'s password, so it can't sign in as ${handle}.`, error: true }
+      const pds = reads.view().pds
+      const jar = new CookieJar()
+      const pdsUrl = await submitHandle(mcpHost().fetchFn, jar, authorize, handle, pds)
+      const { pageUrl, data } = await openAuthorize(pdsFetch, jar, pdsUrl)
+      if (!clientMatches(app, data.clientId)) throw new ConnectError(`the client asking isn't ${app.name}'s (${data.clientId.slice(0, 200)})`)
+      if (data.loginHint && data.loginHint.toLowerCase() !== handle.toLowerCase() && data.loginHint !== h.entry.agent.did) throw new ConnectError(`the sign-in is for ${data.loginHint.slice(0, 100)}, not ${handle}`)
+      const p = pendingConnects.add({ owner, agent: h.entry.name, slug: s.slug, app, jar, pageUrl, data })
+      log(`${h.entry.name}: ${app.name} sign-in waits on the owner's approval`)
+      return { redirect: `${agentBase(h.entry.name)}/connect?${new URLSearchParams({ c: p.id })}` }
+    } catch (e) {
+      const why = e instanceof Error ? e.message : String(e)
+      log(`${h.entry.name}: connecting ${s.url} failed: ${why}`)
+      return { text: `Couldn't connect ${app?.name ?? new URL(s.url).host}: ${why.replace(/\.$/, '')}.`, error: true }
+    }
+  }
+
+  /** The audit trail of a sign-in as the agent: who connected it, when, the client and what it was granted, on the server's entry in the agent's space. */
+  async function markConnected(h: Harness, owner: string, slug: string, client: string, scope?: string) {
+    const m = h.mcp as AgentMcp
+    await withLock(h.entry.name, async () => {
+      const servers = m.servers()
+      await m.save(servers.map((x) => (x.slug === slug ? { ...x, connected: { by: owner, at: new Date().toISOString(), client: client.slice(0, 500), ...(scope ? { scope: scope.slice(0, 2000) } : {}) } } : x)))
+    })
+    await m.prepare(AbortSignal.timeout(15_000)).catch((e) => log(`${h.entry.name}: MCP tools not re-read: ${e?.message ?? e}`))
+  }
+
+  /** /agents/<name>/connect: the owner approves a hosted agent's sign-in to an app, seeing the client and every permission it asked for. */
+  async function connectRequest(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
+    const who = signedInPage(req, res, ip, true)
+    if (!who) return
+    const known = reads.agent(name)
+    if (!known || known.owner !== who.did) return writePage(req, res, notFoundPage(url.pathname))
+    const settings = `${agentBase(name)}/settings`
+    const back = (text: string, error = false) => {
+      issueNotice(who.did, settings, error ? 'error' : 'done', text)
+      return seeOther(res, `${settings}?tab=tools&${new URLSearchParams(error ? { error: text } : { done: text })}#mcp`)
+    }
+    const id = url.searchParams.get('c') ?? ''
+    if (req.method === 'POST') {
+      if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
+      await readText(req, 4096)
+      const p = pendingConnects.take(id, who.did, name)
+      if (!p) return back('That sign-in expired. Connect again.', true)
+      const h = await store(name, who.did)
+      try {
+        const done = await consent(pdsFetch, p.jar, {
+          pageUrl: p.pageUrl,
+          did: h.entry.agent.did,
+          identifier: h.entry.agent.did,
+          password: h.entry.agent.password,
+          scope: p.data.scope,
+          stopAt: mcpHost().redirectUri,
+          appOrigins: p.app.clientOrigins,
+        })
+        await mcpHost().finishSignIn(who.did, new URL(done).searchParams)
+        await markConnected(h, who.did, p.slug, p.data.clientId, p.data.scope)
+        log(`${who.handle} connected ${name} (${h.entry.agent.did}) to ${p.app.name}: client ${p.data.clientId}, scope ${p.data.scope}`)
+        return back(`Connected ${h.entry.agent.handle} to ${p.app.name}.`)
+      } catch (e) {
+        const why = e instanceof Error ? e.message : String(e)
+        log(`${who.handle}: connecting ${name} to ${p.app.name} failed: ${why}`)
+        return back(`Couldn't connect ${p.app.name}: ${why.replace(/\.$/, '')}.`, true)
+      }
+    }
+    const p = pendingConnects.get(id, who.did, name)
+    if (!p) return back('That sign-in expired. Connect again.', true)
+    const handle = known.agent?.handle ?? name
+    const scopes = p.data.scope.split(/\s+/).filter(Boolean)
+    const row = (sc: string) => {
+      const set = sc.startsWith('include:') ? p.data.permissionSets[sc.slice(8).split('?')[0]] : undefined
+      return `<li><code>${esc(sc)}</code>${set?.title ? ` <b>${esc(set.title)}</b>` : ''}${set?.detail ? `<br><span class="muted">${esc(set.detail)}</span>` : ''}</li>`
+    }
+    const body =
+      `<h2>Connect ${esc(p.app.name)}</h2>` +
+      `<p><b>${esc(handle)}</b> on ${esc(new URL(p.app.url).host)}</p>` +
+      `<dl class="kv"><dt>Client</dt><dd><code>${esc(p.data.clientId)}</code></dd><dt>Permissions</dt><dd><ul>${scopes.map(row).join('')}</ul></dd></dl>`
+    return writePage(req, res, flowPage({ title: `Connect ${p.app.name}`, steps: [], current: 0, body, action: `${agentBase(name)}/connect?${new URLSearchParams({ c: p.id })}`, submit: 'Allow', back: `${settings}?tab=tools#mcp` }))
   }
 
   /**
@@ -10927,7 +11049,7 @@ export function createService(opts: ServeOptions) {
       tools: (h.mcp as AgentMcp).servers().map((s) => ({
         slug: s.slug,
         name: s.url ? (() => { try { return new URL(s.url).host.replace(/^(api|mcp)\./, '') } catch { return s.slug } })() : (s.server ?? s.slug),
-        ...(s.url && !mcpHost().signedIn(caller.did, s.url) && mcpHost().needsSignIn(caller.did, s.url) ? { signedOut: true } : {}),
+        ...(s.url && !mcpHost().signedIn((h.mcp as AgentMcp).principal(s), s.url) && mcpHost().needsSignIn((h.mcp as AgentMcp).principal(s), s.url) ? { signedOut: true } : {}),
       })),
       ...(thread ? { machineLines: await machineLinesOf(h, caller.did, thread) } : {}),
       ...(thread && !live && (h.chatIntent(thread) || h.interruptedCalls(thread, bootedAt).length) ? { interrupted: pickingUp.has(runKey(h.entry.name, thread)) ? 'pending' : true } : {}),
@@ -13008,6 +13130,16 @@ export function createService(opts: ServeOptions) {
         // Not a name: the page answers 404.
       }
       return colibriSettingsRequest(name, url, req, res, ip, space)
+    }
+    const connectOf = /^\/agents\/([^/]+)\/connect$/.exec(url.pathname)?.[1]
+    if (connectOf) {
+      let name = ''
+      try {
+        name = decodeURIComponent(connectOf)
+      } catch {
+        // Not a name: the page answers 404.
+      }
+      return connectRequest(name, url, req, res, ip)
     }
     const settingsOf = /^\/agents\/([^/]+)\/settings$/.exec(url.pathname)?.[1]
     if (settingsOf) {

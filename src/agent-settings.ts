@@ -20,6 +20,7 @@ import { CHEVRON, KIT_CSS, tag } from './ui-kit.ts'
 import { DELETE_GRACE_DAYS } from './manager.ts'
 import { appPasswordsCard } from './agent-password-page.ts'
 import type { McpMode } from './mcp-config.ts'
+import { CONNECT_APPS } from './mcp-connect.ts'
 
 type Notice = { text: string; error?: boolean }
 
@@ -122,6 +123,8 @@ export interface McpServerView {
   computer?: string
   server?: string
   signedIn?: 'oauth' | 'key'
+  /** Signs in as the agent's own account (Connect knotless), not the owner's. */
+  account?: 'agent'
   status: 'ok' | 'auth' | 'error' | 'offline'
   message?: string
   tools: McpToolView[]
@@ -696,13 +699,13 @@ export function agentSettingsPage(v: SettingsView): Page {
     const count = s.tools.length ? `${s.tools.length} tool${s.tools.length === 1 ? '' : 's'}` : ''
     const always = s.tools.filter((t) => t.mode === 'always').length
     const off = s.tools.filter((t) => t.mode === 'never').length
-    const signed = s.signedIn === 'key' ? 'key saved' : s.signedIn ? 'signed in' : ''
+    const signed = s.signedIn === 'key' ? 'key saved' : s.signedIn ? (s.account === 'agent' ? `as ${v.handle}` : 'signed in') : ''
     return (
       `<li><details class="mcp-srv"${needs ? ' open' : ''}><summary class="k-row"><span class="k-av" aria-hidden="true">${esc((s.slug.match(/[a-z0-9]/i)?.[0] ?? '?').toUpperCase())}</span>` +
       `<span class="k-main"><span class="k-title">${esc(s.slug)}</span><span class="k-sub">${where}${count ? ` · ${count}` : ''}${always ? ` · ${always} without asking` : ''}${off ? ` · ${off} off` : ''}${signed && s.status === 'ok' ? ` · ${signed}` : ''}</span></span>` +
       `${status}${CHEVRON}</summary><div class="mcp-body">` +
       (s.message && s.status !== 'ok' && s.status !== 'auth' ? `<p class="k-tip">${esc(s.message)}</p>` : '') +
-      (s.status === 'auth' || (s.url && s.status === 'error') ? signInBox(s, where) : '') +
+      (s.status === 'auth' || (s.url && s.status === 'error') ? (s.account === 'agent' ? `<div class="k-next">${form('mcp-connect', hidden('slug', s.slug) + `<button class="small fill">Connect ${esc(v.handle)}</button>`)}</div>` : signInBox(s, where)) : '') +
       (s.tools.length
         ? form(
             'mcp-tools',
@@ -714,8 +717,8 @@ export function agentSettingsPage(v: SettingsView): Page {
           )
         : '') +
       `<div class="mcp-foot">` +
-      (s.url && s.signedIn ? form('mcp-signout', hidden('slug', s.slug) + `<button class="k-quiet" title="Sign out of ${where} for all your agents">Sign out</button>`) : '') +
-      form('mcp-remove', hidden('slug', s.slug) + `<button class="k-quiet">Remove ${esc(s.slug)}</button>`) +
+      (s.url && s.signedIn && s.account !== 'agent' ? form('mcp-signout', hidden('slug', s.slug) + `<button class="k-quiet" title="Sign out of ${where} for all your agents">Sign out</button>`) : '') +
+      form('mcp-remove', hidden('slug', s.slug) + `<button class="k-quiet">${s.account === 'agent' ? 'Disconnect' : `Remove ${esc(s.slug)}`}</button>`) +
       `</div></div></details></li>`
     )
   }
@@ -724,6 +727,9 @@ export function agentSettingsPage(v: SettingsView): Page {
     `<section class="card" id="mcp"><h2>MCP servers</h2>` +
     (mcp.tampered ? `<p class="notice error" role="alert">These settings weren't saved by Languid, so every server is off. Save each server's tools again to turn them back on.</p>` : '') +
     (remote.length ? `<ul class="k-list mcp-list">${remote.map(serverBlock).join('')}</ul>` : '') +
+    CONNECT_APPS.filter((a) => !remote.some((s) => s.url === a.url && s.account === 'agent'))
+      .map((a) => form('connect-app', hidden('app', a.id) + `<button class="small">Connect ${esc(a.name)}</button>`))
+      .join('') +
     form(
       'mcp-add',
       `<div class="k-inline mcp-add"><input id="mcp-url" name="url" type="url" placeholder="https://mcp.example.com/mcp" aria-label="MCP server address" spellcheck="false" autocapitalize="off" required><button class="small${remote.length ? '' : ' fill'}">Add server</button></div>`,

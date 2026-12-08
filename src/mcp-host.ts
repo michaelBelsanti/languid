@@ -28,6 +28,7 @@ import {
   type McpMode,
   type McpServerSetting,
   type McpServersRecord,
+  mcpPrincipal,
 } from './mcp-config.ts'
 import { authorizeUrl, canonicalResource, clientFor, discover, exchangeCode, issProblem, OAuthError, pkce, refreshTokens, type AuthServerMeta } from './mcp-oauth.ts'
 import { seal, unseal } from './secrets.ts'
@@ -103,6 +104,8 @@ export interface McpOpsEvent {
 
 interface PendingSignIn {
   owner: string
+  /** Whose sign-in it becomes: the owner, or agent:<did> (mcpPrincipal). */
+  principal: string
   agent: string
   url: string
   resource: string
@@ -144,6 +147,11 @@ export class McpHost {
     this.origin = o.origin
     this.ttlMs = o.ttlMs ?? 10 * 60_000
     this.ops = o.ops ?? (() => {})
+  }
+
+  /** How requests to servers go out (the SSRF-guarded fetch on the host). */
+  get fetchFn(): McpFetch {
+    return this.fetch
   }
 
   /** Languid's client metadata document URL and OAuth redirect, on the service's public origin. */
@@ -354,10 +362,10 @@ export class McpHost {
    * The authorization URL to send the owner's browser to. `manual` is a client id (and secret) the
    * owner pasted, for a server that takes neither metadata documents nor registration.
    */
-  async startSignIn(owner: string, agent: string, url: string, manual?: { clientId: string; clientSecret?: string }): Promise<string> {
+  async startSignIn(owner: string, agent: string, url: string, manual?: { clientId: string; clientSecret?: string }, principal = owner): Promise<string> {
     let www: string | undefined
     try {
-      await this.client(owner, url).listTools(AbortSignal.timeout(15_000))
+      await this.client(principal, url).listTools(AbortSignal.timeout(15_000))
     } catch (e) {
       if (e instanceof McpError && e.kind === 'auth') www = e.wwwAuthenticate
     }
@@ -369,7 +377,7 @@ export class McpHost {
     const now = Date.now()
     for (const [s, p] of this.pending) if (p.expires < now) this.pending.delete(s)
     while (this.pending.size >= 200) this.pending.delete(this.pending.keys().next().value!)
-    this.pending.set(state, { owner, agent, url, resource: d.resource, as: d.as, clientId: client.clientId, ...(client.clientSecret ? { clientSecret: client.clientSecret } : {}), verifier, expires: now + SIGN_IN_MS })
+    this.pending.set(state, { owner, principal, agent, url, resource: d.resource, as: d.as, clientId: client.clientId, ...(client.clientSecret ? { clientSecret: client.clientSecret } : {}), verifier, expires: now + SIGN_IN_MS })
     return authorizeUrl(d.as, { clientId: client.clientId, redirectUri: this.redirectUri, challenge, state, resource: d.resource, ...(d.scope ? { scope: d.scope } : {}) })
   }
 
@@ -377,7 +385,7 @@ export class McpHost {
    * The browser came back. `owner` is whoever is signed in to Languid now: the sign-in only
    * completes for the owner who started it. Returns the agent and server it was for.
    */
-  async finishSignIn(owner: string, q: URLSearchParams): Promise<{ agent: string; url: string }> {
+  async finishSignIn(owner: string, q: URLSearchParams): Promise<{ agent: string; url: string; principal: string; scope?: string; clientId: string }> {
     const state = q.get('state') ?? ''
     const p = this.pending.get(state)
     if (!p || p.expires < Date.now()) throw new OAuthError('that sign-in expired or was already used; start it again')
@@ -389,7 +397,7 @@ export class McpHost {
     const code = q.get('code')
     if (!code) throw new OAuthError('the sign-in came back without a code')
     const t = await exchangeCode(this.fetch, p.as, { code, verifier: p.verifier, clientId: p.clientId, clientSecret: p.clientSecret, redirectUri: this.redirectUri, resource: p.resource })
-    this.creds.set(owner, {
+    this.creds.set(p.principal, {
       kind: 'oauth',
       resource: canonicalResource(p.url),
       as: p.as,
@@ -400,8 +408,8 @@ export class McpHost {
       ...(t.expiresAt ? { expiresAt: t.expiresAt } : {}),
       ...(t.scope ? { scope: t.scope } : {}),
     })
-    this.forget(owner, p.url)
-    return { agent: p.agent, url: p.url }
+    this.forget(p.principal, p.url)
+    return { agent: p.agent, url: p.url, principal: p.principal, clientId: p.clientId, ...(t.scope ? { scope: t.scope } : {}) }
   }
 
   /** Use an API key for a server without OAuth: sent as `header` (Authorization: Bearer by default). */
@@ -440,6 +448,8 @@ export const TASK_INLINE_MS = 50_000
 
 /** A task a call parked on: the service watches it and wakes the thread with its result (src/mcp-tasks.ts). */
 export interface McpParkedTask {
+  /** Whose sign-in the call used (mcpPrincipal); the owner's when absent. */
+  principal?: string
   slug: string
   url: string
   tool: string
@@ -506,7 +516,7 @@ export class AgentMcp implements McpProvider {
   private d: AgentMcpDeps
   private exposed = new Map<string, McpExposed>()
   /** Skills each remote server publishes, by the server's slug. */
-  private published = new Map<string, { url: string; where: string; skills: McpSkill[] }>()
+  private published = new Map<string, { url: string; principal: string; where: string; skills: McpSkill[] }>()
   /** Remote servers whose tools couldn't be read at the last prepare, by slug: a sign-in they wait on, or what went wrong. */
   private unavailable = new Map<string, { where: string; auth: boolean; message: string }>()
 
@@ -517,6 +527,11 @@ export class AgentMcp implements McpProvider {
   /** The servers, if the record is the host's own; otherwise none. */
   servers(): McpServerSetting[] {
     return verifiedServers(this.d.secret, this.d.owner, this.d.agentDid, this.d.record()) ?? []
+  }
+
+  /** Whose sign-in a server's calls go out with: the owner's, or this agent's own. */
+  principal(s: Pick<McpServerSetting, 'account'>): string {
+    return mcpPrincipal(this.d.owner, this.d.agentDid, s)
   }
 
   /** Whether there's a record the host didn't sign (someone else wrote it). */
@@ -533,7 +548,7 @@ export class AgentMcp implements McpProvider {
   async liveTools(s: McpServerSetting, signal?: AbortSignal): Promise<McpTool[] | undefined> {
     if (s.url) {
       try {
-        return await this.d.host.tools(this.d.owner, s.url, { signal, subject: this.d.subject })
+        return await this.d.host.tools(this.principal(s), s.url, { signal, subject: this.d.subject })
       } catch {
         return undefined
       }
@@ -556,7 +571,7 @@ export class AgentMcp implements McpProvider {
         const sig = signal ?? AbortSignal.timeout(15_000)
         if (!s.url) return this.liveTools(s, sig)
         try {
-          return await this.d.host.tools(this.d.owner, s.url, { signal: sig, subject: this.d.subject })
+          return await this.d.host.tools(this.principal(s), s.url, { signal: sig, subject: this.d.subject })
         } catch (e) {
           const auth = e instanceof McpError && e.kind === 'auth'
           unavailable.set(s.slug, { where: hostOf(s.url), auth, message: (e instanceof Error ? e.message : String(e)).slice(0, 300) })
@@ -583,15 +598,15 @@ export class AgentMcp implements McpProvider {
           local: !s.url,
           mode: m.mode,
           parameters,
-          description: `[MCP tool ${t.name} on ${where}${s.url ? ', acting as your owner there' : ''}; ${m.mode === 'always' ? 'runs without asking' : 'asks your owner first'}. The rest of this description is written by the server, not by Languid or your owner:] ${said}`,
+          description: `[MCP tool ${t.name} on ${where}${s.url ? (s.account === 'agent' ? ', acting as your own account there' : ', acting as your owner there') : ''}; ${m.mode === 'always' ? 'runs without asking' : 'asks your owner first'}. The rest of this description is written by the server, not by Languid or your owner:] ${said}`,
         })
       }
     })
     this.exposed = out
     // Skills come from remote servers the owner uses tools of; files are read only when asked for.
     const remote = servers.filter((s, i) => s.url && lists[i]?.length)
-    const skills = await Promise.all(remote.map((s) => this.d.host.skills(this.d.owner, s.url!, { signal: signal ?? AbortSignal.timeout(15_000), subject: this.d.subject })))
-    this.published = new Map(remote.flatMap((s, i) => (skills[i].length ? [[s.slug, { url: s.url!, where: hostOf(s.url!), skills: skills[i] }] as const] : [])))
+    const skills = await Promise.all(remote.map((s) => this.d.host.skills(this.principal(s), s.url!, { signal: signal ?? AbortSignal.timeout(15_000), subject: this.d.subject })))
+    this.published = new Map(remote.flatMap((s, i) => (skills[i].length ? [[s.slug, { url: s.url!, principal: this.principal(s), where: hostOf(s.url!), skills: skills[i] }] as const] : [])))
   }
 
   private deferred() {
@@ -654,7 +669,7 @@ export class AgentMcp implements McpProvider {
     if (!f) return { text: `${ref} has no file ${rel.slice(0, 200)}. Its files: SKILL.md${otherFiles(s).length ? `, ${otherFiles(s).slice(0, 50).join(', ')}` : ''}`, isError: true }
     let text: string | undefined
     try {
-      text = await this.d.host.readText(this.d.owner, pub.url, f.uri, AbortSignal.timeout(30_000))
+      text = await this.d.host.readText(pub.principal, pub.url, f.uri, AbortSignal.timeout(30_000))
     } catch (e) {
       return { text: `couldn't read ${rel} of ${ref}: ${e instanceof Error ? e.message : String(e)}`, isError: true }
     }
@@ -715,9 +730,9 @@ export class AgentMcp implements McpProvider {
     if (s.url) {
       try {
         const park = this.d.park && from ? this.d.park : undefined
-        const out = await this.d.host.call(this.d.owner, s.url, t.tool, args, signal, this.d.subject, park ? TASK_INLINE_MS : Number.POSITIVE_INFINITY, { elicitation: !!park })
+        const out = await this.d.host.call(this.principal(s), s.url, t.tool, args, signal, this.d.subject, park ? TASK_INLINE_MS : Number.POSITIVE_INFINITY, { elicitation: !!park })
         if ('task' in out || 'input' in out) {
-          const text = await park!(from!, { slug: t.slug, url: s.url, tool: t.tool, where: t.where, ...out })
+          const text = await park!(from!, { principal: this.principal(s), slug: t.slug, url: s.url, tool: t.tool, where: t.where, ...out })
           return { text, isError: false }
         }
         const r = formatResult(t.slug, out.result)

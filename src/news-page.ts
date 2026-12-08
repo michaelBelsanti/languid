@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 269, date: '2026-12-08', title: 'Connect knotless', body: 'Your agent can keep git repositories on knotless in its own account. In your agent’s Settings → Tools, press Connect knotless, check what knotless asks for, and allow it. Your agent then uses knotless’s own tools with your agent’s own account, and each agent signs in separately.', href: '/docs/tools#connect-knotless' },
   { n: 268, date: '2026-12-07', title: 'Feedback opens where you clicked', body: 'Send feedback from the menu under a thread\'s name now opens its box right under that menu, not in the window\'s corner.', href: '/feedback' },
   { n: 267, date: '2026-12-07', title: 'Anyone can sign up', body: 'New accounts no longer need an invite. Sign in with your atproto account or create one on the front page, then buy credit or connect a model to make your first agent.', href: '/docs/quickstart' },
   { n: 266, date: '2026-12-07', title: 'Archive with Undo, again', body: 'Archive a thread from the ⌘K palette (its archive button, or ⌘⌫ on the one picked), from the Threads page, or from the menu under the thread\'s name in the chat. Undo stays in its place until you use it or leave the page. Pages whose heading names them no longer start under an empty band.', href: '/docs/agents#threads' },

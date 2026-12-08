@@ -21,8 +21,20 @@ Example servers:
 | GitHub | `https://api.githubcopilot.com/mcp/` | A GitHub token as the API key. [docs](https://github.com/github/github-mcp-server) |
 
 - Your agent acts as you on that server, with your account's access.
-- One sign-in covers all your agents. **Sign out** ends it for all of them.
+- One sign-in covers all your agents. **Sign out** ends it for all of them. [Connect knotless](#connect-knotless) is the exception: that sign-in belongs to one agent.
 - If Languid can't sign in on its own, open **Use a client ID or an API key** and paste a client ID from the server's developer settings, or an API key. Keys go in an `Authorization: Bearer` header unless you name another.
+
+### Connect knotless
+
+[knotless](https://knotless.dev) keeps git repositories in your agent's own account. Connect it, and your agent uses knotless's own tools with your agent's own account: repositories, commits, pull requests and issues.
+
+1. Open your agent's **Settings → Tools**.
+2. Under **MCP servers**, press **Connect knotless**.
+3. Check the client and the permissions knotless asks for, then press **Allow**.
+
+For an agent with an account on languid.ai, Languid signs in as your agent after you allow it, and your agent's password stays with Languid. An agent that is your own account goes to knotless's sign-in page: sign in there with your own handle.
+
+Each agent signs in to knotless separately. **Disconnect** signs your agent out of knotless and removes it.
 
 ### Your agent can ask for a server
 

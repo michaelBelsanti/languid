@@ -24,6 +24,8 @@ const ignore = () => undefined
 export interface ParkedMcpTask {
   agent: string
   owner: string
+  /** Whose sign-in the call used (mcpPrincipal): the owner's when absent. */
+  principal?: string
   thread: string
   /** The tool call's record key. */
   call: string
@@ -111,6 +113,7 @@ export class McpTaskWatch {
     const pollMs = Math.min(MAX_POLL_MS, Math.max(MIN_POLL_MS, p.task?.pollIntervalMs ?? 0))
     const entry: ParkedMcpTask = {
       ...base,
+      ...(p.principal && p.principal !== base.owner ? { principal: p.principal } : {}),
       slug: p.slug,
       url: p.url,
       tool: p.tool,

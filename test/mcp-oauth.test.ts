@@ -114,7 +114,7 @@ test('signs in: discovery from the 401, registration, PKCE S256, resource indica
   await assert.rejects(h.finishSignIn(owner, new URLSearchParams({ state: go2.searchParams.get('state')!, code: 'abc', iss: 'https://evil.example' })), /different authorization server/)
   const go3 = new URL(await h.startSignIn(owner, 'scout', fake.url))
   fake.challenge = go3.searchParams.get('code_challenge')!
-  assert.deepEqual(await h.finishSignIn(owner, new URLSearchParams({ state: go3.searchParams.get('state')!, code: 'abc', iss: fake.origin })), { agent: 'scout', url: fake.url })
+  assert.deepEqual(await h.finishSignIn(owner, new URLSearchParams({ state: go3.searchParams.get('state')!, code: 'abc', iss: fake.origin })), { agent: 'scout', url: fake.url, principal: owner, clientId: 'c1' })
   // The state is used up.
   await assert.rejects(h.finishSignIn(owner, new URLSearchParams({ state: go3.searchParams.get('state')!, code: 'abc', iss: fake.origin })), /expired or was already used/)
 
