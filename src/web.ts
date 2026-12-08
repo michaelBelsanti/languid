@@ -1316,8 +1316,10 @@ const STYLE = [
   'body.rt form.composer{position:sticky;bottom:0;z-index:2;width:100%;max-width:720px;margin:0 auto;padding:8px 0 26px;box-sizing:border-box;background:var(--bg)}',
   'body.rt form.composer .card{display:flex;flex-direction:column;align-items:stretch;gap:10px;padding:14px 14px 10px 20px;border:1px solid var(--line);border-radius:26px;background:var(--bg);overflow:visible}',
   'body.rt form.composer .card:focus-within,body.rt form.composer .card:has(textarea:focus-visible){border-color:var(--muted);outline:0}',
-  'body.rt form.composer .card.tall{border-radius:26px}body.rt form.composer .card.multi textarea{padding-left:2px}',
-  'body.rt form.composer textarea{order:0;flex:none;width:100%;min-height:1.5em;height:1.5em;padding:0 0 0 2px;font-size:var(--t-md);line-height:1.5}',
+  'body.rt form.composer .card.tall{border-radius:26px}body.rt form.composer .card.multi textarea{padding-left:2px;flex-basis:auto}',
+  'body.rt form.composer textarea{order:0;flex:none;width:100%;min-height:1.5em;height:1.5em;max-height:7.5em;padding:0 0 0 2px;font-size:var(--t-md);line-height:1.5}',
+  // The box grows to five lines, then scrolls; once scrolled, the top line fades to say there is more above (Cameron, 2026-12-08).
+  'body.rt form.composer textarea.above{-webkit-mask-image:linear-gradient(to bottom,transparent,#000 1.5em);mask-image:linear-gradient(to bottom,transparent,#000 1.5em)}',
   'body.rt form.composer textarea::placeholder{color:var(--muted)}',
   'body.rt form.composer .tray{order:-1}',
   'body.rt form.composer .bar{display:flex;align-items:center;gap:6px;width:100%;margin:0;font-size:12.5px;color:var(--muted)}',
@@ -7503,10 +7505,15 @@ export const CHAT_JS = String.raw`(() => {
     input.style.height = ''
     if (input.scrollHeight > 40) box.classList.add('multi')
     input.style.height = ''
-    input.style.height = Math.min(input.scrollHeight, 224) + 'px'
-    input.style.overflowY = input.scrollHeight > 224 ? 'auto' : 'hidden'
+    // The cap is the stylesheet's max-height (five lines in the chat), 224px where none is set.
+    const cap = parseFloat(getComputedStyle(input).maxHeight) || 224
+    input.style.height = Math.min(input.scrollHeight, cap) + 'px'
+    input.style.overflowY = input.scrollHeight > cap ? 'auto' : 'hidden'
+    fadeAbove()
     saveDraft()
   }
+  function fadeAbove() { input.classList.toggle('above', input.scrollTop > 1) }
+  input.addEventListener('scroll', fadeAbove, { passive: true })
   input.addEventListener('input', () => {
     grow()
     canSend()

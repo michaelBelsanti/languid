@@ -50,6 +50,7 @@ Section labels, table heads and eyebrows: `--t-xs`, medium, uppercase, 0.08em tr
 ## Space, shape, size
 
 - Spacing steps `--s-1` … `--s-7`: 4 · 8 · 12 · 16 · 24 · 32 · 48px. Rows pad `--s-3`; sections open with `--s-7`.
+- Chat: the message box grows with its text to five lines, then scrolls, the top line fading once there is more above (Cameron, 2026-12-08).
 - Chat: a 40rem column (`body.wide` 43rem with `--s-5` gutters) centered in the space right of the rail; the top bar has no hairline under it, only its paper background (Cameron, 2026-11-24). Turns are `--s-4` apart, with `--s-2` more where the speaker changes; paragraphs and lists `--s-3`. Reactions are `--control-sm` pills `--s-1` apart, `--s-2` under their reply, icons on the text edge. The composer's controls are `--control` tall inside `--s-1` of padding, `--s-3` above it and `--s-5` below. The box is a Field: a 1px `--muted` outline that turns ink while you type, no fill and no fade behind it (Cameron, 2026-11-27).
 - Radii: `--r-pill` (999px) for controls, badges and nav items; `--r-block` (12px) for code and diffs; `--r-panel` (18px) for the message box, menus and the owner's own messages.
 - Every button, input and select is `--control` (32px) or `--control-sm` (28px) tall, in `--t-sm`. On a touch screen (`pointer:coarse`) the same tokens are 44px and 40px, so every kit control, field, pill and chip is finger-sized with the same radius and alignment; desktop is unchanged (Cameron, 2026-11-30). Size controls with the tokens, never fixed pixels, so they follow.

@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 287, date: '2026-12-08', title: 'The message box grows as you type', body: 'The chat box grows with a longer message, up to five lines, then scrolls. The top line fades once there is more above it.', href: '/docs/agents#use-the-browser-chat' },
   { n: 286, date: '2026-12-08', title: 'Profile pictures stay when you switch accounts', body: 'The account menu shows the picture of every account you are signed in to, and switching to one keeps its picture instead of falling back to its initial.', href: '/docs' },
   { n: 285, date: '2026-12-08', title: 'Inbox zero', body: 'When nothing in your Inbox is waiting on you, it says Inbox zero, with the snail out on the grass.', href: '/inbox' },
   { n: 284, date: '2026-12-08', title: 'Copy the ChatGPT or Grok code in one tap', body: 'When you connect your ChatGPT or Grok plan, one button now copies the sign-in code and opens the provider\u2019s page. Languid notices as soon as you approve it.', href: '/docs/models#connect-a-chatgpt-plan' },
