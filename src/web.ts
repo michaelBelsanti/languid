@@ -1240,7 +1240,13 @@ const STYLE = [
   'body:is(.rt,.app) .app-nav.rail{position:fixed;top:0;left:0;bottom:0;z-index:30;width:64px;display:flex;flex-direction:column;align-items:center;gap:6px;margin:0;padding:18px 0;box-sizing:border-box;border:0;background:var(--bg);color:var(--muted);font-size:var(--t-sm)}',
   'body:is(.rt,.app) .rail .rl{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}',
   'body:is(.rt,.app) .rail-logo{display:flex;margin-bottom:14px;color:var(--fg);text-decoration:none}body:is(.rt,.app) .rail-logo .logo{width:34px;height:24px;position:static}',
-  'body:is(.rt,.app) .rail-agent{position:relative;margin-bottom:18px}body:is(.rt,.app) .rail-agent>summary{list-style:none}body:is(.rt,.app) .rail-agent>summary::-webkit-details-marker{display:none}',
+  // The agent switcher, in the header: the name in Comfortaa and a caret, a pill on hover or while open.
+  'body:is(.rt,.app) .agent-switch{position:relative;flex:none;min-width:0}body:is(.rt,.app) .agent-switch>summary::-webkit-details-marker{display:none}',
+  `body:is(.rt,.app) .agent-switch>summary{list-style:none;display:flex;align-items:center;gap:6px;height:36px;max-width:16rem;padding:0 10px 0 12px;border-radius:var(--r-pill);color:var(--fg);font-family:${DISPLAY};font-size:15px;font-weight:var(--w-regular);cursor:pointer}`,
+  'body:is(.rt,.app) .agent-switch>summary:hover,body:is(.rt,.app) .agent-switch[open]>summary{background:var(--tint)}body:is(.rt,.app) .agent-switch>summary:focus-visible{outline:1.5px solid var(--fg);outline-offset:2px}',
+  'body:is(.rt,.app) .agent-switch>summary .name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}body:is(.rt,.app) .agent-switch>summary .caret{flex:none;width:14px;height:14px;color:var(--muted)}',
+  'body:is(.rt,.app) .crumb-sep{flex:none;color:var(--faint)}',
+  'body.app .top-crumb{flex:1;min-width:0;display:flex;align-items:center;gap:8px}body.app .top-crumb:has(.agent-switch){margin-left:-12px}body.app .top-crumb:has(.is-home) .crumb-sep{display:none}',
   `body:is(.rt,.app) .rail-av{display:flex;align-items:center;justify-content:center;width:40px;height:40px;padding:0;border-radius:var(--r-pill);background:var(--fg);color:var(--bg);font:500 16px/1 ${DISPLAY};cursor:pointer;text-decoration:none}`,
   'body:is(.rt,.app) .rail-av.new{background:var(--tint2);color:var(--fg)}body:is(.rt,.app) .rail-av.new svg{width:18px;height:18px}',
   'body:is(.rt,.app) .rail-items,body:is(.rt,.app) .rail-foot{display:flex;flex-direction:column;align-items:center;gap:6px}body:is(.rt,.app) .rail-foot{margin-top:auto;gap:10px}',
@@ -1252,23 +1258,21 @@ const STYLE = [
   'body:is(.rt,.app) .rail-who{position:relative}body:is(.rt,.app) .rail-who>summary{list-style:none;display:flex;align-items:center;justify-content:center;width:40px;height:40px;cursor:pointer}body:is(.rt,.app) .rail-who>summary::-webkit-details-marker{display:none}',
   `body:is(.rt,.app) .rail-who>summary .avatar{display:flex;align-items:center;justify-content:center;width:30px;height:30px;box-sizing:border-box;border-radius:var(--r-pill);border:1px solid var(--line);background:none;color:var(--fg);font:500 12px/1 ${DISPLAY};object-fit:cover}`,
   // The rail's menus open to its right.
-  'body:is(.rt,.app) .rail :is(.rail-agent,.rail-who)>.menu{position:absolute;left:52px;top:0;z-index:31;width:16rem;max-height:calc(100dvh - 2rem);overflow-y:auto;display:flex;flex-direction:column;padding:6px;border:1px solid var(--line);border-radius:var(--r-panel);background:var(--bg);color:var(--fg);box-shadow:none}',
-  'body:is(.rt,.app) .rail .rail-who>.menu{top:auto;bottom:0}',
-  'body:is(.rt,.app) .rail .menu :is(a,button).act,body:is(.rt,.app) .rail .menu .acct{display:flex;align-items:center;gap:10px;min-height:36px;padding:0 10px;border:0;border-radius:10px;background:none;color:var(--fg);font:inherit;font-size:var(--t-sm);text-align:left;text-decoration:none;cursor:pointer;width:100%;box-sizing:border-box}',
-  'body:is(.rt,.app) .rail .menu :is(a,button):hover{background:var(--tint2)}body:is(.rt,.app) .rail .menu svg{width:16px;height:16px;flex:none;color:var(--muted)}body:is(.rt,.app) .rail .menu .acct svg{margin-left:auto}',
-  'body:is(.rt,.app) .rail .menu .acct .name,body:is(.rt,.app) .rail .menu .acct .handle{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
-  'body:is(.rt,.app) .rail .menu .acct .avatar{width:20px;height:20px;border-radius:50%;flex:none;display:inline-flex;align-items:center;justify-content:center;font-size:10px;background:var(--tint2)}',
-  'body:is(.rt,.app) .rail .menu .acct .state{flex:none;font-size:var(--t-xs);color:var(--fg)}',
-  'body:is(.rt,.app) .rail .menu .bal-row .bal{margin-left:auto;color:var(--muted);font-variant-numeric:tabular-nums}',
-  'body:is(.rt,.app) .rail .menu hr{margin:6px 4px;border:0;border-top:1px solid var(--hair)}body:is(.rt,.app) .rail .menu form{margin:0}',
+  'body:is(.rt,.app) :is(.rail-who,.agent-switch)>.menu{position:absolute;left:52px;top:0;z-index:31;width:16rem;max-height:calc(100dvh - 2rem);overflow-y:auto;display:flex;flex-direction:column;padding:6px;border:1px solid var(--line);border-radius:var(--r-panel);background:var(--bg);color:var(--fg);box-shadow:none}',
+  'body:is(.rt,.app) .rail .rail-who>.menu{top:auto;bottom:0}body:is(.rt,.app) .agent-switch>.menu{left:0;top:calc(100% + 4px);z-index:25}',
+  'body:is(.rt,.app) :is(.rail,.agent-switch) .menu :is(a,button).act,body:is(.rt,.app) :is(.rail,.agent-switch) .menu .acct{display:flex;align-items:center;gap:10px;min-height:36px;padding:0 10px;border:0;border-radius:10px;background:none;color:var(--fg);font:inherit;font-size:var(--t-sm);text-align:left;text-decoration:none;cursor:pointer;width:100%;box-sizing:border-box}',
+  'body:is(.rt,.app) :is(.rail,.agent-switch) .menu :is(a,button):hover{background:var(--tint2)}body:is(.rt,.app) :is(.rail,.agent-switch) .menu svg{width:16px;height:16px;flex:none;color:var(--muted)}body:is(.rt,.app) :is(.rail,.agent-switch) .menu .acct svg{margin-left:auto}',
+  'body:is(.rt,.app) :is(.rail,.agent-switch) .menu .acct .name,body:is(.rt,.app) :is(.rail,.agent-switch) .menu .acct .handle{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+  'body:is(.rt,.app) :is(.rail,.agent-switch) .menu .acct .avatar{width:20px;height:20px;border-radius:50%;flex:none;display:inline-flex;align-items:center;justify-content:center;font-size:10px;background:var(--tint2)}',
+  'body:is(.rt,.app) :is(.rail,.agent-switch) .menu .acct .state{flex:none;font-size:var(--t-xs);color:var(--fg)}',
+  'body:is(.rt,.app) :is(.rail,.agent-switch) .menu .bal-row .bal{margin-left:auto;color:var(--muted);font-variant-numeric:tabular-nums}',
+  'body:is(.rt,.app) :is(.rail,.agent-switch) .menu hr{margin:6px 4px;border:0;border-top:1px solid var(--hair)}body:is(.rt,.app) :is(.rail,.agent-switch) .menu form{margin:0}',
   // The header.
   'body.rt .rt-head{position:sticky;top:0;z-index:20;height:64px;flex:none;display:flex;align-items:center;justify-content:space-between;gap:var(--s-3);padding:0 20px 0 12px;background:var(--bg);box-sizing:border-box}',
   'body.rt .rt-head .nav-toggle{display:none}',
-  'body.rt .crumb{position:relative;min-width:0}',
+  'body.rt .crumb{position:relative;min-width:0;display:flex;align-items:center;gap:4px}',
   'body.rt .crumb-btn{display:flex;align-items:center;gap:10px;max-width:100%;height:36px;margin:0;padding:0 14px 0 12px;border:0;border-radius:var(--r-pill);background:transparent;color:var(--muted);font:inherit;font-size:var(--t-sm);cursor:pointer;min-width:0}',
   'body.rt .crumb-btn:hover,body.rt .crumb-btn[aria-expanded=true]{background:var(--tint);border:0;color:var(--muted)}',
-  `body.rt .crumb-agent{flex:none;color:var(--fg);font-family:${DISPLAY};font-size:15px;max-width:16rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}`,
-  'body.rt .crumb-sep{flex:none;color:var(--faint)}',
   'body.rt .crumb-btn .title-edit{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--fg)}',
   'body.rt .crumb-btn .caret{flex:none;width:14px;height:14px}',
   'body.rt .crumb .title-input{width:min(32rem,60vw);height:36px;padding:0 14px;border:1px solid var(--fg);border-radius:var(--r-pill);background:var(--bg);color:var(--fg);font:inherit;font-size:var(--t-sm);outline:none}',
@@ -1344,7 +1348,7 @@ const STYLE = [
   'body.app .app-body>main{max-width:72rem;padding:var(--s-6) 2.5rem 4rem}',
   // A header with nothing to say (its name is the page's own heading, or Home) and no actions isn't drawn on a computer, so
   // the page starts under the top edge rather than under a blank band. On a phone it stays: it holds the menu.
-  '@media(min-width:48rem){body.app .app-top:is(.titled,:has(.app-crumb.is-home)):not(:has(nav)){display:none}}',
+  '@media(min-width:48rem){body.app .app-top:is(.titled,:has(.app-crumb.is-home)):not(:has(nav)):not(:has(.agent-switch)){display:none}}',
   // Narrow computers: the details panel goes over the chat rather than squeezing it.
   '@media(max-width:68rem){body.rt:has(#details:not([hidden])) #chat{margin-right:0}}',
   // Phone: no rail (the menu button opens it as a sheet, each button named), a header of menu, title over agent, and +;
@@ -1359,21 +1363,23 @@ const STYLE = [
     'body:is(.rt,.app):has(#nav-open:checked) .app-nav.rail{transform:translateX(0);visibility:visible}' +
     'body:is(.rt,.app) .rail .rl{position:static;width:auto;height:auto;overflow:hidden;clip-path:none;text-overflow:ellipsis}' +
     'body:is(.rt,.app) .rail-logo{margin:4px 8px 12px}' +
-    'body:is(.rt,.app) .rail-agent{margin-bottom:10px}body:is(.rt,.app) .rail-agent>summary.rail-av,body:is(.rt,.app) .rail-av.new{width:auto;height:44px;justify-content:flex-start;gap:12px;padding:0 10px;border-radius:12px;background:var(--tint2);color:var(--fg);font:inherit;font-size:var(--t-sm)}' +
-    `body:is(.rt,.app) .rail-av .av-i{display:flex;align-items:center;justify-content:center;width:28px;height:28px;flex:none;border-radius:var(--r-pill);background:var(--fg);color:var(--bg);font:500 14px/1 ${DISPLAY}}` +
+    'body:is(.rt,.app) .rail-av.new{width:auto;height:44px;justify-content:flex-start;gap:12px;padding:0 10px;border-radius:12px;background:var(--tint2);color:var(--fg);font:inherit;font-size:var(--t-sm)}' +
     'body:is(.rt,.app) .rail-items,body:is(.rt,.app) .rail-foot{align-items:stretch;gap:2px}' +
     'body:is(.rt,.app) .rail .rb{width:auto;height:44px;justify-content:flex-start;gap:12px;padding:0 10px}' +
     'body:is(.rt,.app) .rail .rb .state.count{position:static;margin-left:auto}body:is(.rt,.app) .rail .rb .dot{position:static;margin-left:auto}' +
     'body:is(.rt,.app) .rail-who>summary{width:auto;height:44px;justify-content:flex-start;gap:12px;padding:0 6px}' +
-    'body:is(.rt,.app) .rail :is(.rail-agent,.rail-who)>.menu{position:static;width:auto;margin:4px 0}' +
+    'body:is(.rt,.app) .rail .rail-who>.menu{position:static;width:auto;margin:4px 0}' +
+    // The switcher on a phone: under the thread's title in the chat, before the page's name elsewhere; its menu drops below, inside the screen.
+    'body:is(.rt,.app) .agent-switch>summary{height:44px;max-width:60vw}body:is(.rt,.app) .agent-switch>.menu{position:fixed;left:max(8px,env(safe-area-inset-left));right:max(8px,env(safe-area-inset-right));top:calc(env(safe-area-inset-top) + 56px);width:auto}' +
+    'body:is(.rt,.app) .agent-switch .menu .acct{min-height:44px}' +
     'body:is(.rt,.app) .rail .nav-close{display:inline-grid;position:absolute;top:calc(8px + env(safe-area-inset-top));right:8px}' +
     'body.rt .rt-head{height:auto;min-height:calc(56px + env(safe-area-inset-top));padding:env(safe-area-inset-top) 4px 0;gap:2px;border-bottom:1px solid var(--hair)}' +
     'body.rt .rt-head .nav-toggle{display:inline-grid;place-items:center;width:44px;height:44px}' +
     'body.rt:has(.rail a[href="/inbox"] .state.count) .rt-head .nav-toggle::after{content:"";position:absolute;top:10px;right:10px;width:6px;height:6px;border-radius:50%;background:var(--fg);box-shadow:0 0 0 2px var(--bg)}' +
-    'body.rt .crumb{flex:1;display:flex;justify-content:center}' +
-    'body.rt .crumb-btn{flex-direction:column-reverse;gap:0;height:auto;min-height:44px;padding:2px 10px;justify-content:center}' +
-    `body.rt .crumb-agent{font:12px/1.2 ${DISPLAY};color:var(--muted);max-width:60vw}` +
-    'body.rt .crumb-sep,body.rt .crumb-btn .caret{display:none}' +
+    'body.rt .crumb{flex:1;flex-direction:column-reverse;justify-content:center;gap:0}body.rt .crumb>.crumb-sep{display:none}' +
+    `body.rt .crumb .agent-switch>summary{height:22px;padding:0 6px 0 8px;font:12px/1.2 ${DISPLAY};color:var(--muted)}` +
+    'body.rt .crumb-btn{height:auto;min-height:34px;padding:2px 10px;justify-content:center}' +
+    'body.rt .crumb-btn .caret{display:none}' +
     'body.rt .crumb-btn .title-edit{max-width:60vw;font-size:14.5px;font-weight:var(--w-medium);line-height:1.3}' +
     'body.rt .thread-menu{left:50%;transform:translateX(-50%)}body.rt .thread-menu .act{min-height:44px}' +
     'body.rt .k-chip,body.rt .details-toggle{display:none}' +
@@ -1444,6 +1450,9 @@ export const LOGO = `<svg class="logo" ${SNAIL_ATTRS.replace('0 0 64 64', SNAIL_
 /** Where the server puts the signed-in owner's rail (see appRail) as it sends an app page or the chat. */
 export const APP_RAIL = '<!--languid:app-rail-->'
 
+/** Where the server puts the agent switcher (see agentSwitch) in an agent page's header, or nothing on other pages. */
+export const APP_AGENT = '<!--languid:app-agent-->'
+
 /**
  * The sidebar's one script: the agent switcher closes on a click anywhere else, or on Escape. Without scripts it still opens and
  * closes from its own row (a details element).
@@ -1498,7 +1507,7 @@ export const NAV_JS = String.raw`(() => {
   // Which sidebar control was used (its data-nav name) and the kind of page it was on, for owners who share usage
   // (the server marks the sidebar data-usage): no agent names, threads or anything typed.
   document.addEventListener('click', (e) => {
-    const n = e.target.closest?.('.app-nav[data-usage] [data-nav]')
+    const n = e.target.closest?.(':is(.app-nav,.agent-switch)[data-usage] [data-nav]')
     if (!n || e.button > 0) return
     try { fetch('/nav-click', { method: 'POST', credentials: 'same-origin', keepalive: true, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ item: n.dataset.nav, from: location.pathname }) }).catch(() => {}) } catch {}
   }, true)
@@ -1820,7 +1829,6 @@ export const NAV_JS = String.raw`(() => {
   const switchAgent = () => {
     dlg.close()
     const sw = document.getElementById('agent-switch')
-    if (navOpen() && matchMedia('(max-width:47.99rem)').matches) setOpen(true)
     if (sw) { sw.open = true; sw.querySelector('summary')?.focus() }
   }
   const go = (newTab) => {
@@ -2231,25 +2239,20 @@ const initialOf = (s: string) => s.match(/[\p{L}\p{N}]/u)?.[0] ?? '?'
 
 /**
  * The rail (Cameron, 2026-12-05, "Rail + Trail"; on every app page since 2026-12-07): a 64px column of icon buttons. The snail at the top
- * (the only one on the screen), the current agent as a filled circle with its initial (it opens the agent switcher), then Home,
+ * (the only one on the screen), New agent while there is none (the agent switcher is in the header since 2026-12-08), then Home,
  * Inbox (a count only while something waits on the owner), Threads (the ⌘K palette), Memory and Routines; at the foot Settings
  * and the account. On a phone it's the sheet the menu button opens, each button with its name beside it.
  */
 export function appRail(v: RailView): string {
-  const cur = v.agents.find((a) => v.path === agentBase(a.name) || v.path.startsWith(`${agentBase(a.name)}/`)) ?? v.agents.find((a) => a.name === v.agent) ?? v.agents[0]
+  const cur = currentOf(v)
   const base = cur ? agentBase(cur.name) : ''
-  const shown = (a: { name: string; displayName?: string; handle: string; you?: boolean }) => (a.you ? a.handle : agentSelfLabel(a))
   const waiting = v.inbox ?? 0
   const on = (yes: boolean) => (yes ? ' aria-current="page"' : '')
   const btn = (href: string, icon: string, label: string, current: boolean, extra = '', nav = label.toLowerCase()) =>
     `<a class="rb" href="${esc(href)}" title="${esc(label)}" data-nav="${nav}"${on(current)}${extra}>${icon}<span class="rl">${esc(label)}</span>`
   const tab = cur ? agentTabOf(v.path, cur.name) : undefined
-  const agent = cur
-    ? `<details class="switch rail-agent" id="agent-switch"><summary class="rail-av" title="${esc(shown(cur))}" data-nav="switch-agent"><span class="av-i" aria-hidden="true">${esc(initialOf(shown(cur)))}</span><span class="rl">${esc(shown(cur))}</span></summary>` +
-      `<div class="menu">` +
-      v.agents.map((a) => `<a class="acct agent ${a.state ?? 'idle'}" href="${agentBase(a.name)}" title="${esc(a.handle)}"${a === cur ? ' aria-current="true"' : ''}><span class="name">${esc(shown(a))}</span>${a.state === 'waiting' ? '<span class="state">Needs you</span>' : ''}${a === cur ? NAV_CHECK : ''}</a>`).join('') +
-      `<hr><a class="act" href="/agents/new">${NAV_PLUS}New agent</a></div></details>`
-    : `<a class="rail-av new" href="/agents/new" title="New agent">${NAV_PLUS}<span class="rl">New agent</span></a>`
+  // The agent is named once, in the header (agentSwitch); the rail has a circle only to make the first one.
+  const agent = cur ? '' : `<a class="rail-av new" href="/agents/new" title="New agent">${NAV_PLUS}<span class="rl">New agent</span></a>`
   return (
     `<label for="nav-open" class="nav-close" role="button" tabindex="0" aria-label="Close menu">${NAV_CLOSE}</label>` +
     `<a class="rail-logo" href="/" aria-label="Languid" title="Languid">${LOGO}</a>` +
@@ -2270,6 +2273,27 @@ export function appRail(v: RailView): string {
     accountMenu(v.handle, v.accounts ?? [], { creditUsd: v.creditUsd, avatar: v.avatar, path: v.path }) +
     `</div>` +
     `<script src="${NAV_JS_HREF}"></script>`
+  )
+}
+
+/** Which agent a page is about: the one whose page it is, else the one the rail's links go to. */
+const currentOf = (v: RailView) => v.agents.find((a) => v.path === agentBase(a.name) || v.path.startsWith(`${agentBase(a.name)}/`)) ?? v.agents.find((a) => a.name === v.agent) ?? v.agents[0]
+
+/**
+ * The agent switcher, in an agent page's header (Cameron, 2026-12-08: "let's put the switcher in the header, but let's drop the
+ * like FV like little avatar image"): the agent's name and a caret, then a slash before the page's own name. It opens the
+ * owner's agents, Needs you on one that waits, then New agent. No script: a details element (NAV_JS closes it on a click elsewhere).
+ */
+export function agentSwitch(v: RailView): string {
+  const cur = currentOf(v)
+  if (!cur) return ''
+  const shown = (a: { name: string; displayName?: string; handle: string; you?: boolean }) => (a.you ? a.handle : agentSelfLabel(a))
+  return (
+    `<details class="switch agent-switch" id="agent-switch"><summary title="Switch agent" data-nav="switch-agent"><span class="name">${esc(shown(cur))}</span>${ICON_CARET.replace('<svg ', '<svg class="caret" ')}</summary>` +
+    `<div class="menu">` +
+    v.agents.map((a) => `<a class="acct agent ${a.state ?? 'idle'}" href="${agentBase(a.name)}" title="${esc(a.handle)}"${a === cur ? ' aria-current="true"' : ''}><span class="name">${esc(shown(a))}</span>${a.state === 'waiting' ? '<span class="state">Needs you</span>' : ''}${a === cur ? NAV_CHECK : ''}</a>`).join('') +
+    `<hr><a class="act" href="/agents/new">${NAV_PLUS}New agent</a></div></details>` +
+    `<span class="crumb-sep" aria-hidden="true">/</span>`
   )
 }
 
@@ -2475,7 +2499,7 @@ export function page(
         `<aside class="app-nav rail" aria-label="Languid">${APP_RAIL}</aside>` +
         `<label for="nav-open" class="nav-scrim" aria-hidden="true"></label>` +
         `<div class="app-body"><header class="app-top${dup ? ' titled' : ''}"><label for="nav-open" class="nav-toggle" role="button" tabindex="0" aria-label="Menu" aria-expanded="false">${NAV_MENU}</label>` +
-        `<b class="app-crumb${isHome ? ' is-home' : ''}">${esc(isHome ? 'Home' : crumb)}</b>` +
+        `<div class="top-crumb">${APP_AGENT}<b class="app-crumb${isHome ? ' is-home' : ''}">${esc(isHome ? 'Home' : crumb)}</b></div>` +
         `<a class="m-inbox" href="/inbox" hidden aria-label="Waiting on you"></a>${opts.nav ? `<nav>${opts.nav}</nav>` : ''}</header>` +
         // An account Settings page sits in the Settings shell: its sub-nav (the server fills SETTINGS_NAV in) and the section.
         `<main>${opts.settings ? `<div class="settings-shell">${SETTINGS_NAV}<div class="set-pane">${main}</div></div>` : main}</main></div><script src="${FORMS_JS_HREF}" defer></script></html>`,
@@ -4008,6 +4032,18 @@ export function notInvitedPage(who: { handle: string; did: string }, extra: Reco
   )
 }
 
+/** An agent's own account tried to sign in as an owner: it can't, so say whose agent it is and who to sign in as. */
+export function agentAccountPage(who: { handle: string; owner: string }, extra: Record<string, string | string[]> = {}): Page {
+  return page(
+    403,
+    'Languid',
+    `<h2>${esc(who.handle)} is an agent</h2>` +
+      `<p>Sign in as <b>${esc(who.owner)}</b> to talk to ${esc(who.handle)}.</p>` +
+      `<p><a href="/">Sign in</a></p>`,
+    { headers: extra },
+  )
+}
+
 /** Where an account is hosted, as a person would say it: Bluesky's own hosts are "Bluesky", others their host name. */
 export function accountHost(pds: string | undefined): string | undefined {
   if (!pds) return undefined
@@ -4872,9 +4908,8 @@ export function chatPage(v: ChatView): Page {
   const head =
     `<header class="rt-head">` +
     `<label for="nav-open" class="nav-toggle" role="button" tabindex="0" aria-label="Menu" aria-expanded="false">${NAV_MENU}</label>` +
-    `<div class="crumb">` +
+    `<div class="crumb">${APP_AGENT}` +
     `<button type="button" class="crumb-btn" id="thread-menu-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="thread-menu">` +
-    `<span class="crumb-agent" title="${esc(v.handle)}">${esc(who)}</span><span class="crumb-sep" aria-hidden="true">/</span>` +
     `<span class="title-edit" data-thread="${esc(v.thread ?? '')}" data-name="${esc(threadName)}">${esc(threadName)}</span>${ICON_CARET.replace('<svg ', '<svg class="caret" ')}</button>` +
     `<div class="menu thread-menu" id="thread-menu" role="menu" aria-label="Thread" hidden>` +
     `<button type="button" role="menuitem" class="act" data-rename${v.thread ? '' : ' hidden'}>${ICON_RENAME}Rename</button>` +

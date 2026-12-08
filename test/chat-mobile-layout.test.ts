@@ -7,7 +7,7 @@ import { modelsPage } from '../src/models-page.ts'
 import { docAt, docsPage } from '../src/docs.ts'
 import { usagePage } from '../src/usage-page.ts'
 import { recordUsage, summarizeUsage } from '../src/usage.ts'
-import { APP_RAIL, appRail, CHAT_JS, FONT_FILES, STYLE_CSS, STYLE_HREF, NAV_JS, agentHead, chatPage, page as renderPage, type ChatView } from '../src/web.ts'
+import { APP_AGENT, APP_RAIL, agentSwitch, appRail, CHAT_JS, FONT_FILES, STYLE_CSS, STYLE_HREF, NAV_JS, agentHead, chatPage, page as renderPage, type ChatView } from '../src/web.ts'
 
 // Run with CHROME=/path/to/chromium node --test test/chat-mobile-layout.test.ts.
 test('a long thread title truncates without widening the mobile chat', { skip: !process.env.CHROME }, async (t) => {
@@ -207,7 +207,7 @@ test('mobile app shell uses a single-row bar and slide-over drawer across Home a
   ]
   const threads = [{ rkey: 't1', title: 'Clean up old checkpoints in ~/runs', name: 'Clean up old checkpoints in ~/runs', preview: 'Check ~/runs', updatedAt: iso }]
   // The server fills in the rail on every app page.
-  const inject = (raw: string, p: string, agent: string) => raw.replace(APP_RAIL, () => appRail({ handle: 'cameron.test', agents, path: p, agent, inbox: 2 }))
+  const inject = (raw: string, p: string, agent: string) => raw.replace(APP_RAIL, () => appRail({ handle: 'cameron.test', agents, path: p, agent, inbox: 2 })).replace(APP_AGENT, () => agentSwitch({ handle: 'cameron.test', agents, path: p, agent }))
 
   const homeHtml = inject(
     String(
@@ -295,14 +295,16 @@ test('mobile app shell uses a single-row bar and slide-over drawer across Home a
     assert.equal(homeState.rows, 3)
   }
 
-  // The menu opens the rail as a sheet: the agent's circle lists agents, Memory goes to the agent's page; Escape closes the menu, then the sheet.
+  // The menu opens the rail as a sheet, Memory goes to the agent's page, and Escape closes it. The header's switcher lists agents.
   await page.locator('.app-top .nav-toggle').tap()
   assert.equal(await page.locator('.rail a[href="/agents/scout/memory"]').isVisible(), true)
-  await page.locator('#agent-switch > summary').tap()
-  assert.equal(await page.locator('#agent-switch a[href="/agents/new"]').isVisible(), true)
-  await page.keyboard.press('Escape')
   await page.keyboard.press('Escape')
   assert.equal(await page.locator('#nav-open').isChecked(), false)
+  await page.locator('.app-top #agent-switch > summary').tap()
+  assert.equal(await page.locator('#agent-switch a[href="/agents/new"]').isVisible(), true)
+  const menuBox = await page.locator('#agent-switch > .menu').boundingBox()
+  assert.ok(menuBox && menuBox.x >= 0 && menuBox.x + menuBox.width <= (page.viewportSize()?.width ?? 0), 'the switcher\'s menu stays on the screen')
+  await page.keyboard.press('Escape')
 
   // Chat: one sticky header (menu, the title over the agent, New thread), the rail as a sheet, keyboard hints hidden on touch.
   await page.goto('http://mobile.test/agents/scout.test')

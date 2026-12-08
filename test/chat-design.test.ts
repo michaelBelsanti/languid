@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ago, agentHead, APP_RAIL, appRail, chatPage, feedbackHtml, NAV_JS, page as appPage, SETTINGS_NAV, settingsNav, STYLE_CSS, STYLE_HREF, type ChatView } from '../src/web.ts'
+import { ago, agentHead, APP_RAIL, agentSwitch, appRail, chatPage, feedbackHtml, NAV_JS, page as appPage, SETTINGS_NAV, settingsNav, STYLE_CSS, STYLE_HREF, type ChatView } from '../src/web.ts'
 
 /** A page as the browser styles it: the shared stylesheet it links (src/static-css.ts), in its place. */
 const styled = (body: unknown) => String(body).replace(`<link rel="stylesheet" href="${STYLE_HREF}">`, () => `<style>${STYLE_CSS}</style>`)
@@ -42,7 +42,7 @@ test('a new thread opens on one greeting: who the agent is, and nothing else', (
 test('an agent with a display name is called by it, with its handle under it', () => {
   const html = styled(chatPage({ ...view, displayName: 'Scout <3' }).body)
   assert.match(html, /<h2>Scout &#60;3<\/h2><p class="handle">scout\.test<\/p>/)
-  assert.match(html, /<span class="crumb-agent" title="scout\.test">Scout &#60;3<\/span>/)
+  assert.match(html, /<div class="crumb"><!--languid:app-agent--><button type="button" class="crumb-btn"/, 'the server puts the agent switcher before the thread')
   assert.match(html, /placeholder="Message Scout &#60;3"/)
   assert.match(html, /<title>Scout &#60;3 · Languid<\/title>/)
 })
@@ -63,7 +63,7 @@ test('with a computer, the composer has a permissions pill that starts at Ask fi
 
 test('a thread with messages is named in the header: agent / thread opens its menu, then ⌘K Threads, details and New thread', () => {
   const html = styled(chatPage({ ...view, thread: 't', items: [{ role: 'user', text: 'hi', at: '2026-11-14T00:00:00Z' }] }).body)
-  assert.match(html, /<header class="rt-head"><label[^>]+aria-label="Menu"[^>]*>[^]*?<\/label><div class="crumb"><button type="button" class="crumb-btn" id="thread-menu-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="thread-menu"><span class="crumb-agent" title="scout\.test">scout<\/span><span class="crumb-sep" aria-hidden="true">\/<\/span><span class="title-edit" data-thread="t" data-name="Thread">Thread<\/span>/)
+  assert.match(html, /<header class="rt-head"><label[^>]+aria-label="Menu"[^>]*>[^]*?<\/label><div class="crumb"><!--languid:app-agent--><button type="button" class="crumb-btn" id="thread-menu-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="thread-menu"><span class="title-edit" data-thread="t" data-name="Thread">Thread<\/span>/)
   // The thread's menu: Rename, Archive, and Send feedback (the megaphone's old place).
   const menu = html.match(/<div class="menu thread-menu" id="thread-menu" role="menu" aria-label="Thread" hidden>([^]*?)<\/div><\/div>/)?.[1] ?? ''
   assert.deepEqual([...menu.matchAll(/<svg[^]*?<\/svg>([A-Z][a-z ]+)<\/(?:button|a)>/g)].map((m) => m[1]), ['Rename', 'Archive', 'Send feedback'])
@@ -145,23 +145,26 @@ test('every app page has the rail, and the rail marks the page it is on', () => 
   assert.deepEqual(marked('/agents/scout/routines'), ['Routines'])
   assert.deepEqual(marked('/agents/scout/activity'), [])
   for (const path of ['/settings/models', '/profile', '/usage', '/billing', '/computers', '/discord/123', '/whats-new', '/settings/apps']) assert.deepEqual(marked(path), ['Settings'], path)
-  // Elsewhere the remembered agent is the circle; an agent's page shows that agent. The switcher lists every agent, Needs you on one that waits.
-  assert.match(appRail({ handle: 'me.test', agents, path: '/', agent: 'other' }), /<summary class="rail-av" title="other"[^]*?href="\/agents\/other\/memory"/)
-  assert.match(appRail({ handle: 'me.test', agents, path: '/agents/scout/memory', agent: 'other' }), /<summary class="rail-av" title="scout"/)
-  assert.match(appRail({ handle: 'me.test', agents, path: '/' }), /<a class="acct agent waiting" href="\/agents\/other" title="other\.test"><span class="name">other<\/span><span class="state">Needs you<\/span><\/a>/)
+  // Elsewhere the rail's links go to the remembered agent; an agent's page names that agent in the header's switcher, which
+  // lists every agent, Needs you on one that waits. No agent circle in the rail (Cameron, 2026-12-08).
+  assert.match(appRail({ handle: 'me.test', agents, path: '/', agent: 'other' }), /href="\/agents\/other\/memory"/)
+  assert.doesNotMatch(appRail({ handle: 'me.test', agents, path: '/', agent: 'other' }), /agent-switch|rail-av/)
+  assert.match(agentSwitch({ handle: 'me.test', agents, path: '/agents/scout/memory', agent: 'other' }), /<summary title="Switch agent" data-nav="switch-agent"><span class="name">scout<\/span><svg class="caret"/)
+  assert.match(agentSwitch({ handle: 'me.test', agents, path: '/' }), /<a class="acct agent waiting" href="\/agents\/other" title="other\.test"><span class="name">other<\/span><span class="state">Needs you<\/span><\/a>/)
+  assert.equal(agentSwitch({ handle: 'me.test', agents: [], path: '/' }), '')
   // With no agent, the circle is New agent, and there are no agent pages to go to.
   const none = appRail({ handle: 'me.test', agents: [], path: '/' })
   assert.match(none, /<a class="rail-av new" href="\/agents\/new" title="New agent">/)
   assert.doesNotMatch(none, /data-find|\/memory|\/routines/)
 })
 
-test('the rail: the snail, the agent as a circle that switches agents, Home, Inbox with its count, Threads, Memory, Routines, then Settings and the account', () => {
+test('the rail: the snail, Home, Inbox with its count, Threads, Memory, Routines, then Settings and the account', () => {
   const agents = [{ name: 'scout', handle: 'scout.test' }, { name: 'other', handle: 'other.test' }]
   const rail = appRail({ handle: 'me.test', agents, path: '/agents/scout', agent: 'scout', inbox: 2, creditUsd: 3.5 })
   // The snail once, at the top; no shell anywhere else on the rail.
   assert.equal(rail.match(/class="logo"/g)?.length, 1)
   assert.doesNotMatch(rail, /class="shell/)
-  assert.match(rail, /<details class="switch rail-agent" id="agent-switch"><summary class="rail-av" title="scout" data-nav="switch-agent"><span class="av-i" aria-hidden="true">s<\/span>/)
+  assert.doesNotMatch(rail, /id="agent-switch"/)
   assert.deepEqual([...rail.matchAll(/<a class="rb" href="([^"]+)"[^>]*>/g)].map((m) => m[1]), ['/', '/inbox', '/agents/scout?find', '/agents/scout/memory', '/agents/scout/routines', '/settings'])
   // On the chat page, Threads is the one marked; it opens the palette.
   assert.match(rail, /<a class="rb" href="\/agents\/scout\?find" title="Threads" data-nav="threads" aria-current="page" data-find data-base="\/agents\/scout" aria-haspopup="dialog">/)
@@ -318,7 +321,7 @@ test('Settings has one sub-nav in groups, Finish setup while setup is not done, 
 test('on a computer, a header with nothing to say is not drawn: the page starts at the top', () => {
   const html = styled(appPage(200, 'Usage · Languid', '<h1>Usage</h1>', { app: true }).body)
   assert.match(html, /<header class="app-top titled">/)
-  assert.match(html, /@media\(min-width:48rem\)\{body\.app \.app-top:is\(\.titled,:has\(\.app-crumb\.is-home\)\):not\(:has\(nav\)\)\{display:none\}\}/)
+  assert.match(html, /@media\(min-width:48rem\)\{body\.app \.app-top:is\(\.titled,:has\(\.app-crumb\.is-home\)\):not\(:has\(nav\)\):not\(:has\(\.agent-switch\)\)\{display:none\}\}/)
 })
 
 test('archive with Undo: the palette and the Threads page swap the row for a line with Undo, and nothing times it out', () => {
@@ -380,7 +383,7 @@ test('the composer is an outlined field with nothing behind it, and a folded cal
   assert.match(html, /#log>:is\(details\.tool,details\.calls\)\{padding:0;border-radius:0;background:none;/)
   // Nothing pulses or fades in the chat; the running shell is the only loop.
   assert.doesNotMatch(html, /breathe|@keyframes fresh/)
-  assert.match(html, /body:is\(\.rt,\.app\) \.rail :is\(\.rail-agent,\.rail-who\)>\.menu\{[^}]*border-radius:var\(--r-panel\)/)
+  assert.match(html, /body:is\(\.rt,\.app\) :is\(\.rail-who,\.agent-switch\)>\.menu\{[^}]*border-radius:var\(--r-panel\)/)
   assert.match(html, /details\.tool \.io\{[^}]*border-radius:var\(--r-block\)/)
 })
 

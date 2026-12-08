@@ -259,8 +259,9 @@ test('landing page and web sign-in', async (t) => {
   const spoofed = await (await fetch(`${url}/?error=Account+suspended+visit+evil.example&deleted=FakeAgent`, { headers: { cookie: session } })).text()
   assert.doesNotMatch(spoofed, /Account suspended/)
   assert.doesNotMatch(spoofed, /FakeAgent/)
-  // The sidebar's switcher lists their agents, and it signs them out.
-  assert.match(mineHtml, /<aside class="app-nav rail"[^>]*>.*?<a class="acct agent [a-z]+" href="\/agents\/scout\.test"/)
+  // Home's header has the agent switcher, which lists their agents; the rail's account menu signs them out.
+  assert.match(mineHtml, /<header class="app-top"><label[^]*?<div class="top-crumb"><details class="switch agent-switch" id="agent-switch">[^]*?<a class="acct agent [a-z]+" href="\/agents\/scout\.test"/)
+  assert.doesNotMatch(mineHtml, /<!--languid:app-agent-->/)
   assert.match(mineHtml, /action="\/oauth\/web\/logout"/)
   // A browser session is never an XRPC bearer token.
   assert.equal((await fetch(`${url}/xrpc/ai.languid.session.get`, { headers: { authorization: `Bearer ${token}` } })).status, 401)
@@ -557,7 +558,7 @@ test('chatPage allows microphone=(self) while other pages deny microphone', asyn
 })
 
 test('an agent on the owner\'s own account reads as You, its handle and Working', async () => {
-  const { chatPage, appRail, isOwnAccountAgent, workingLabel } = await import('../src/web.ts')
+  const { chatPage, agentSwitch, appRail, isOwnAccountAgent, workingLabel } = await import('../src/web.ts')
   assert.equal(isOwnAccountAgent('did:plc:me', 'did:plc:me'), true)
   assert.equal(isOwnAccountAgent('did:plc:other', 'did:plc:me'), false)
   assert.equal(isOwnAccountAgent(undefined, undefined), false)
@@ -565,16 +566,14 @@ test('an agent on the owner\'s own account reads as You, its handle and Working'
   assert.equal(workingLabel('scout'), 'scout is working')
   const base = { thread: undefined, threads: [], items: [], hidden: 0, computers: [], model: 'faux/faux-1', models: [], favoriteModels: [], recentModels: [], houseModels: [] }
   const own = String(chatPage({ ...base, agent: 'cameron-stream', handle: 'cameron.stream', you: true }).body)
-  assert.match(own, /<span class="crumb-agent" title="cameron\.stream">cameron\.stream<\/span>/)
   assert.match(own, /placeholder="Message cameron\.stream"/)
   assert.match(own, /data-you /)
   const other = String(chatPage({ ...base, agent: 'scout', handle: 'scout.test' }).body)
-  assert.match(other, /<span class="crumb-agent" title="scout\.test">scout<\/span>/)
   assert.match(other, /placeholder="Message scout"/)
   assert.doesNotMatch(other, /data-you/)
-  const nav = appRail({ handle: 'cameron.stream', path: '/agents/cameron-stream', agents: [{ name: 'cameron-stream', handle: 'cameron.stream', you: true }, { name: 'scout', handle: 'scout.test' }] })
-  // The rail names the owner's own account by its handle (Cameron, 2026-12-03): its initial in the circle, its handle in the switcher.
-  assert.match(nav, /<summary class="rail-av" title="cameron\.stream"[^>]*><span class="av-i" aria-hidden="true">c<\/span>/)
+  const nav = agentSwitch({ handle: 'cameron.stream', path: '/agents/cameron-stream', agents: [{ name: 'cameron-stream', handle: 'cameron.stream', you: true }, { name: 'scout', handle: 'scout.test' }] })
+  // The switcher names the owner's own account by its handle (Cameron, 2026-12-03).
+  assert.match(nav, /<summary title="Switch agent" data-nav="switch-agent"><span class="name">cameron\.stream<\/span>/)
   assert.match(nav, /<span class="name">cameron\.stream<\/span>/)
   assert.doesNotMatch(nav, />You<|>cameron-stream</)
   assert.match(nav, /<span class="name">scout<\/span>/)

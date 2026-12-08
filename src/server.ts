@@ -117,7 +117,7 @@ import { NOTIFY_JS, SW_JS } from './notify-page.ts'
 import { SEARCH_ACTIONS } from './search-settings.ts'
 import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_SECONDS, transcribe, transcribeRefusal } from './transcribe.ts'
 import { publishedClientRelease } from './client-release.ts'
-import { ago, agentState, isOwnAccountAgent, aboutYouPage, setHandleExample, accountPage, FIRST_TASK_MAX, firstJobFromText, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, WELCOME_JS, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, isAgentHome, AGENT_COOKIE, agentBase, setAgentHandles, APP_RAIL, appRail, page, callChange, CHAT_JS, chatPage, modelMenuRest, DOCS_JS, esc, NAV_JS, FORMS_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, flowPage, APP_ICON, appManifest, COLOR_SCHEME_HINT, suggestedAgentBase, type ChatCall, type ChatItem, installCommandWindows, appsPage, newAgentPage, SETTINGS_NAV, settingsNav, agentHead, type AgentTab, aboutFlowPage, aboutStateFrom, ABOUT_STEPS, type AboutState, type AboutStep, spaceRequestPage } from './web.ts'
+import { ago, agentState, isOwnAccountAgent, aboutYouPage, setHandleExample, accountPage, FIRST_TASK_MAX, firstJobFromText, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, WELCOME_JS, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, isAgentHome, AGENT_COOKIE, agentBase, setAgentHandles, APP_RAIL, APP_AGENT, agentSwitch, appRail, page, callChange, CHAT_JS, chatPage, modelMenuRest, DOCS_JS, esc, NAV_JS, FORMS_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, flowPage, APP_ICON, appManifest, COLOR_SCHEME_HINT, suggestedAgentBase, type ChatCall, type ChatItem, installCommandWindows, appsPage, newAgentPage, SETTINGS_NAV, settingsNav, agentHead, type AgentTab, aboutFlowPage, aboutStateFrom, ABOUT_STEPS, type AboutState, type AboutStep, spaceRequestPage } from './web.ts'
 import { budgetLeft, budgetRefusal, BudgetError, managedPrice, onLanguidKeys, MAX_INVITE_USES, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, installDefaultModel, houseModels, findOwnerDid, findOwnerInvite, HANDLE_LABEL, inviteRef, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { chatAdmissionKey, chatProof, chatProofSecret, validChatProof } from './chat-proof.ts'
@@ -6033,6 +6033,14 @@ export function createService(opts: ServeOptions) {
       spaceGrant: answerSpaceRequest,
       // A sign-in as an agent's account: whatever waited on what it now grants goes ahead (resumeGranted).
       knownHandle: knownHandleOf,
+      // A Familiar's or a linked account's own sign-in, as an owner: turned away (Cameron, 2026-12-08). An account that runs
+      // as its own agent (agent and owner one DID) is a person's own account and signs in as usual.
+      agentOwner: (did) => {
+        const st = reads.view()
+        if (st.owners?.[did] || did === installOwner(st)) return undefined
+        const a = Object.values(st.agents).find((e) => e.agent.did === did && e.owner !== did)
+        return a ? { agent: displayNameOf(a), owner: knownHandleOf(a.owner) ?? a.owner } : undefined
+      },
       granted: (did, scope) => void resumeGranted(did, scope).catch((e: unknown) => log(`resuming after ${did}'s sign-in failed: ${e instanceof Error ? e.message : String(e)}`)),
       // Owners, and accounts run as agents: a Space owner's sign-in that is one of these stays.
       kept: (did) => {
@@ -6274,6 +6282,7 @@ export function createService(opts: ServeOptions) {
     if (body.includes(APP_RAIL)) {
       const who = webSession(req.headers.cookie)
       let nav = ''
+      let switcher = ''
       if (who) {
         const state = reads.view()
         const names = agentsOf(state, who.did)
@@ -6319,7 +6328,11 @@ export function createService(opts: ServeOptions) {
           ? groups.index.groups(did).filter((g) => g.status === 'member').map((g) => ({ label: g.displayName ?? g.handle, href: threadsPath(state.agents[agent!].agent.handle, g.group), waiting: (g.cards ?? []).filter((c) => c.state === 'needsYou').length }))
           : []
         // Every app page has the rail (Rail + Trail: the chat 2026-12-05, every page 2026-12-07).
-        nav = appRail({ handle: who.handle, avatar, agents, path, agent, creditUsd, accounts, inbox, notices, news, groups: sideGroups })
+        const railView = { handle: who.handle, avatar, agents, path, agent, creditUsd, accounts, inbox, notices, news, groups: sideGroups }
+        nav = appRail(railView)
+        // The header names the agent and switches it: on the agent's own pages, and Home, whose composer talks to it. Other
+        // account pages (Inbox, Settings) are no one agent's.
+        if ((here && names.includes(here)) || path === '/') switcher = agentSwitch(railView)
         // An agent's page gets its head: name, handle, computers and the tab rail.
         const head = /<!--languid:agent-head:([a-z]+)-->/.exec(body)
         if (head && here && names.includes(here)) {
@@ -6328,9 +6341,12 @@ export function createService(opts: ServeOptions) {
           body = body.replace(head[0], () => agentHead(here!, head[1] as AgentTab, { displayName: displayNameOf(state.agents[here!]), handle: state.agents[here!].agent.handle, computers }))
         }
         // Rail clicks are counted (POST /nav-click) only for owners who share usage.
-        if (sharesUsage(who.did)) body = body.replace('<aside class="app-nav rail"', '<aside class="app-nav rail" data-usage')
+        if (sharesUsage(who.did)) {
+          body = body.replace('<aside class="app-nav rail"', '<aside class="app-nav rail" data-usage')
+          switcher = switcher.replace('<details class="switch agent-switch"', '<details class="switch agent-switch" data-usage')
+        }
       }
-      body = body.replace(APP_RAIL, () => nav)
+      body = body.replace(APP_RAIL, () => nav).replace(APP_AGENT, () => switcher)
     }
     const timing = serverTiming()
     const hdrs = {

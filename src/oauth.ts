@@ -29,7 +29,7 @@ export { BSKY_APPVIEW_SCOPE, BSKY_CHAT_SCOPE, EXTRA_SCOPES, extraScope, grantedE
 import { COLIBRI_MOD_SCOPE, SPACE_MEMBERS_SCOPE } from './space-access.ts'
 import { timedPds } from './request-timing.ts'
 import { spaceArgsInForm } from './space-uri.ts'
-import { esc, noSpacesPage, notInvitedPage, sentence, simplePage, terminalConfirmPage, terminalDonePage, terminalHandlePage, type Page } from './web.ts'
+import { agentAccountPage, esc, noSpacesPage, notInvitedPage, sentence, simplePage, terminalConfirmPage, terminalDonePage, terminalHandlePage, type Page } from './web.ts'
 
 export type { Page }
 
@@ -611,6 +611,7 @@ export class Logins {
   private kept: (did: string) => boolean
   private granted?: (did: string, scope: string | undefined) => void
   private knownHandle?: (did: string) => string | undefined
+  private agentOwner?: (did: string) => { agent: string; owner: string } | undefined
   private spaceGrant?: (who: { did: string; handle: string; scope?: string }, grant: SpaceGrant) => Promise<Page>
   private mint: (did: string, handle: string, kind: 'cli' | 'web') => { token: string; expiresAt: string }
   private keep?: (cookieHeader: string | undefined, did: string) => string[]
@@ -652,6 +653,11 @@ export class Logins {
     granted?: (did: string, scope: string | undefined) => void
     /** The handle the service already knows for an account, for a sign-in whose handle doesn't resolve back just now. */
     knownHandle?: (did: string) => string | undefined
+    /**
+     * An account that is someone else's agent (a Familiar, or an account linked as one): its name and its owner's handle.
+     * Such an account never signs in as an owner (Cameron, 2026-12-08: "you shouldn't sign in as an agent").
+     */
+    agentOwner?: (did: string) => { agent: string; owner: string } | undefined
     mint: (did: string, handle: string, kind: 'cli' | 'web') => { token: string; expiresAt: string }
     /** On a web sign-in, the cookies that keep the browser's other accounts signed in beside the new one. */
     keep?: (cookieHeader: string | undefined, did: string) => string[]
@@ -675,6 +681,7 @@ export class Logins {
     this.kept = opts.kept ?? opts.allowed
     this.granted = opts.granted
     this.knownHandle = opts.knownHandle
+    this.agentOwner = opts.agentOwner
     this.mint = opts.mint
     this.keep = opts.keep
     this.file = opts.file
@@ -1083,6 +1090,17 @@ export class Logins {
         const page = Logins.errorPage(e instanceof LoginError ? e : new LoginError(400, `couldn't run ${l.handle} as your agent: ${e instanceof Error ? e.message : String(e)}`))
         return { ...page, headers: { ...page.headers, 'set-cookie': clearFlow } }
       }
+    }
+    // An agent's own account signing in as an owner: turned away, and its sign-in kept, since the agent works through it.
+    const ownedBy = this.agentOwner?.(result.did)
+    if (ownedBy) {
+      l.did = result.did
+      this.fail(l, `${result.did} is ${ownedBy.owner}'s agent ${ownedBy.agent}`)
+      const message = `${l.handle} is ${ownedBy.owner}'s agent. Sign in as ${ownedBy.owner} to talk to ${l.handle}.`
+      if (l.kind === 'cli') throw new LoginError(403, message)
+      this.pending.delete(l.id)
+      this.save()
+      return agentAccountPage({ handle: l.handle, owner: ownedBy.owner }, { 'set-cookie': clearFlow })
     }
     if (!this.allowed(result.did) && !(l.kind === 'web' && this.admit?.({ did: result.did, handle: l.handle }))) {
       l.did = result.did

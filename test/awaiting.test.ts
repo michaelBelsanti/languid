@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import type { Message } from '../src/records.ts'
 import { awaitingOwner, validateTrigger } from '../src/machines.ts'
 import { HELPER_EXCLUDED, specByName } from '../src/tools.ts'
-import { type AgentState, agentState, appRail } from '../src/web.ts'
+import { type AgentState, agentState, agentSwitch } from '../src/web.ts'
 
 const OWNER = 'did:plc:owner'
 const msg = (thread: string, role: 'user' | 'assistant', createdAt: string, author = role === 'user' ? OWNER : 'did:plc:agent') => ({ value: { thread, role, author, parts: [], createdAt } as Message })
@@ -34,8 +34,8 @@ test('wait_for_owner is a harness tool that tasks do not get', () => {
 
 test('an agent with an open approval says Needs you; one whose last reply ends in a question does not', () => {
   const now = Date.parse('2026-12-03T07:00:00.000Z')
-  // The rail's agent switcher marks it.
-  const nav = (state: AgentState) => appRail({ handle: 'me.test', agents: [{ name: 'blip', handle: 'blip.test', state }], path: '/agents/blip' })
+  // The header's agent switcher marks it.
+  const nav = (state: AgentState) => agentSwitch({ handle: 'me.test', agents: [{ name: 'blip', handle: 'blip.test', state }], path: '/agents/blip' })
   // The welcome thread: the run finished with "…which one would you like to start with?" and nothing to approve.
   const asked = agentState([], { status: 'done', finishedAt: '2026-12-03T06:55:00.000Z' }, now)
   assert.deepEqual(asked, { state: 'done' })
