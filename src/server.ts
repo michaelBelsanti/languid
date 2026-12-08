@@ -7178,6 +7178,10 @@ export function createService(opts: ServeOptions) {
         }).catch((e: unknown) => {
           const message = e instanceof Error ? e.message : String(e)
           log(`linked agent ${n} (${agent.did}) for ${ownerDid} failed: ${message}`)
+          // Seen without the host's log: the owner's timeline and /admin/signups, and Error triage (2026-12-08: a
+          // tester's scope error showed only in the log, which had rolled over by the time we looked).
+          funnelStep('first-agent-failed', ownerDid, { detail: `another account (${agent.handle}): ${failureText(e)}`, when: until('first-agent') })
+          ops.event({ level: 'error', kind: 'other', subject: ownerDid, message: `linking ${agent.handle} (${agent.did}) as an agent failed: ${message}`.slice(0, 500) })
           throw new LoginError(400, sentence(message))
         })
         log(`linked agent ${entry.name} (${agent.did}, ${agent.handle}) made for ${ownerDid} in ${entry.space}`)
