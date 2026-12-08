@@ -25,7 +25,6 @@ import { HOURLY_LIMIT, MAX_TEXT, MAX_TITLE } from './notify.ts'
 import { sameUrlKey, urlsIn } from './web-search.ts'
 import { hostAllowed, hostOf } from './fetch-domains.ts'
 import type { AgentStore } from './store.ts'
-import { GIT_METHODS } from './knotless-methods.ts'
 
 type Schema = Record<string, unknown>
 
@@ -52,8 +51,6 @@ export interface Method {
   description: string
   /** An old name of another method: callable, and left out of the prompt's list of methods (renderXrpcContext). */
   alias?: boolean
-  /** Methods listed together as one line in the agent's prompt (renderXrpcContext): `prefix.{a,b}: description`. */
-  group?: { prefix: string; description: string }
   input: Schema
   output?: Schema
   /** What a call touches, for the policy. `self` is the agent's own account. */
@@ -1535,5 +1532,5 @@ const requestScopesMethod: Method = {
 
 export const OUTSIDE_METHODS: Method[] = [webSearchMethod, webFetchMethod, notifyMethod, xrpcCallMethod, notificationsMethod, requestScopesMethod]
 
-export const METHODS: Method[] = [describeRepo, listRecords, getRecord, createRecord, putRecord, deleteRecord, uploadBlob, searchRecords, ...blockMethods, renameThread, ...SITE_METHODS, ...MACHINE_METHODS, ...EVAL_METHODS, ...OUTSIDE_METHODS, ...GIT_METHODS]
+export const METHODS: Method[] = [describeRepo, listRecords, getRecord, createRecord, putRecord, deleteRecord, uploadBlob, searchRecords, ...blockMethods, renameThread, ...SITE_METHODS, ...MACHINE_METHODS, ...EVAL_METHODS, ...OUTSIDE_METHODS]
 export const methodByNsid = new Map(METHODS.map((m) => [m.nsid, m]))

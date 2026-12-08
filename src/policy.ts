@@ -87,10 +87,6 @@ export const BUILTIN_RULES: PolicyRule[] = [
   { method: 'ai.languid.bsky.notifications', effect: 'allow' },
   // More access on the owner's account (methods.ts requestScopes): the owner says yes, then signs in again.
   { method: 'ai.languid.auth.requestScopes', effect: 'approve' },
-  // Git repositories (src/knotless-methods.ts): creating one and committing ask; reading never does.
-  { method: 'ai.languid.git.createRepo', effect: 'approve' },
-  { method: 'ai.languid.git.commit', effect: 'approve' },
-  { method: 'ai.languid.git.*', effect: 'allow' },
 ]
 
 /**
