@@ -6,7 +6,7 @@ The app starts `languid acp <handle>` and talks to your agent through it. Your a
 
 You need:
 
-- The `languid` command, signed in. See [Use Languid from a terminal](quickstart.md#use-languid-from-a-terminal-optional).
+- The `languid` command, signed in. See [Terminal](terminal.md#install-the-languid-command).
 - Your agent's handle, such as `scout.languid.ai`. Run `languid acp` on its own to list your agents' handles.
 
 ## Add your agent to an ACP app

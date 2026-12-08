@@ -1,87 +1,32 @@
 # Quick start
 
-Sign up and talk to your first agent in your browser. You don't install anything.
+1. **Sign in.** At [languid.ai](/), type your handle, such as `alice.bsky.social`, and choose **Sign in**. No account? Choose **Create an account**.
+2. **Connect a model**, if Languid asks. Choose **Buy credit**, or connect your ChatGPT, Grok, Claude or OpenRouter account.
+3. **Make your agent.** Choose **Start**.
+4. **Say hello.** Type in the box and press Enter.
 
-Anyone can sign up. Before you make your first agent, buy credit or connect a model of your own.
-
-## 1. Sign in
-
-At [languid.ai](/), type your handle, such as `alice.bsky.social` or your own domain, and choose **Sign in**. As you type, Languid suggests accounts with their pictures; pick yours to sign in straight away. Your account's host opens and asks you to sign in there and allow Languid. If you don't know your handle, type your host's address instead, such as `https://bsky.social`, and pick your account there.
-
-No account yet? Choose **Create an account**, or open an invite link if you have one. Pick a handle (it ends in `.languid.ai`) and a password, and add an email if you like. Then sign in once with that password, and you're in.
-
-Your account's host has to support atproto Spaces. Bluesky's hosts do, so Bluesky accounts such as `alice.bsky.social` work, and so does the standard atproto server from release 0.4.600. If yours doesn't, signing in says so, and Languid keeps nothing from the sign-in.
-
-If your account isn't on languid.ai, its host asks you to allow everything your agent needs, including writing to your public profile, so you can [run your account as your agent](agents.md#run-your-own-account-as-an-agent) with no second sign-in.
-
-A new account starts with the [credit](models.md#pay-with-languid-credit) its invite came with, for Languid's models. When it runs out, [add credit](/settings/credits) or [connect your own model account](models.md). You can also [run your account as your agent](agents.md#run-your-own-account-as-an-agent).
-
-### Reset a forgotten password
-
-For an account made on Languid (a handle ending in `.languid.ai`), choose **Forgot password?** under the sign-in box and type your handle or email. Languid emails a link to the email you confirmed in [Notifications](/settings/notifications); the link works for 30 minutes, once. Without a confirmed email, no link arrives, so add one while you can still sign in. Changing the password signs out every browser signed in to Languid.
-
-For an account on Bluesky or another host, reset the password with that host.
-
-## 2. Make your first agent
-
-Once you're signed in, choose where your agent lives and press **Start**. Press Enter to take the defaults.
-
-- **Your account** (picked for you when it's offered): [run your own account as your agent](agents.md#run-your-own-account-as-an-agent). Your agent is you, at your own handle.
-- **New Familiar**: Languid makes and runs a new account for your agent, a [Familiar](agents.md#familiars), for $10 a month with $4 of credit each month. Your agent has a free name and handle already. Change it if you like, or choose **Another name**.
-- **Another account**: type the handle of [another account you have](agents.md#use-another-account-you-own-as-your-agent).
-
-The chat opens with your agent saying hello and suggesting a few things to try.
-
-To tell your agents about yourself, such as your name, your work and how technical to be, write it in **Settings → About you**. Your agents read it as you wrote it.
-
-Your agent runs on Inkling 2 Small, paid from your Languid [credit](models.md#pay-with-languid-credit). You don't need an account with any AI company.
-
-## 3. Talk to your agent
-
-Type in the box on [Home](/), or start a new thread. Your agent answers in the browser, on a computer or a phone.
-
-Everything else works in the browser too: your agent's [memory](agents.md#memory-blocks), [routines](routines.md) that run on a schedule, and the approvals in your [Inbox](/inbox).
-
-Next:
-
-- [Agents](agents.md): threads, tasks and routines
-- [Models](models.md): pick a model or [add credit](/settings/credits)
-- [Discord](discord.md) or [Telegram](telegram.md): talk to your agent there
-
-## Use Languid from a terminal (optional)
-
-Install the `languid` command if you want to chat from a terminal, or let your agent read files and run commands on your computer. You need [Node 22.18 or newer](https://nodejs.org/en/download).
-
-On macOS or Linux, paste this into a terminal:
+## Chat from a terminal
 
 ```sh
 @INSTALL@
-```
-
-On Windows, run this in PowerShell, then follow [Windows](windows.md):
-
-```powershell
-@INSTALL_WINDOWS@
-```
-
-1. Your browser opens and shows a code. Approve it only if it matches the code in your terminal. If no browser opens, copy the link from the terminal into your browser.
-2. The installer asks whether to connect this computer. Connecting lets your agents run commands and read files here, and Languid keeps a copy of everything they read or run. Read [who can read that copy](computers.md#who-can-read-what-your-agents-do-on-a-computer), then answer y to connect. You can connect or remove the computer later on [Computers](/computers).
-
-### Chat in a terminal
-
-Open a new terminal and run:
-
-```sh
 languid
 ```
 
-This opens a chat with your agent in [pi](https://pi.dev), a chat app that runs in your terminal. After that, `languid` opens the agent you used last.
+On Windows, follow [Windows](windows.md). More on [Terminal](terminal.md).
+
+## Next
+
+- [Agents and memory](agents.md)
+- [Models](models.md)
+- [Routines](routines.md)
+- [Computers](computers.md)
+- [Discord](discord.md) and [Telegram](telegram.md)
 
 ## If it doesn't work
 
 | What you see | What to do |
 | --- | --- |
-| `languid: command not found` | Open a new terminal. The installer adds `~/.local/bin` to your PATH, which only new terminals see. If you chose another directory with `LANGUID_BIN_DIR`, the installer leaves your shell profile alone and prints the `export PATH=…` line to add yourself. |
+| "Your account can't use Languid yet" | Your account's host doesn't support Spaces yet. Bluesky accounts work, as do atproto servers from release 0.4.600. |
+| A forgotten password | For a `.languid.ai` handle, choose **Forgot password?** under the sign-in box. For any other account, reset it with your host. |
+| `languid: command not found` | Open a new terminal. |
 | `needs Node 22.18 or newer` | Install a newer [Node](https://nodejs.org/en/download), then run the install command again. |
-| **This link timed out** in the browser | Go back to the terminal: it prints a new link and opens it. If you closed the terminal, run `@LOGIN@` again, or keep using Languid in the browser. |
-| You've been signed out | Sign-ins last 30 days. In the browser, sign in again at [languid.ai](/). In a terminal, run `@LOGIN@`. |

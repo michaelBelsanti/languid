@@ -73,6 +73,15 @@ languid run scout.languid.ai -c <<< "and the tests?"
 
 `languid update` installs the newest release. Chats in the terminal show a notice at most once a day when there's a newer one. Reopen open chats after updating.
 
+## If it doesn't work
+
+| What you see | What to do |
+| --- | --- |
+| `languid: command not found` | Open a new terminal. The installer adds `~/.local/bin` to your PATH, which only new terminals see. With `LANGUID_BIN_DIR` set, the installer prints the `export PATH=…` line for you to add. |
+| `needs Node 22.18 or newer` | Install a newer [Node](https://nodejs.org/en/download), then run the install command again. |
+| **This link timed out** in the browser | Go back to the terminal, which prints and opens a new link. If you closed it, run `@LOGIN@` again. |
+| You've been signed out | Sign-ins last 30 days. Run `@LOGIN@`. |
+
 ## Use your own Languid server
 
 If you [self-host](../self-hosting.md), install the command from your own server, so it signs in and updates there: replace `languid.ai` in the install command with your server's address. With a command installed from languid.ai, run `languid login --url https://agents.example.com` once.

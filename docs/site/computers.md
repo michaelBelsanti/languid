@@ -196,7 +196,7 @@ Every desktop action asks you first, screenshots included, even under [Auto](#le
 
 Your agent reads files without asking. Your agent's file tools skip files that hold keys and sign-ins (SSH keys, cloud and CLI tokens, browser profiles, `.env` files and Languid's own sign-in), and won't search your whole home folder. To read those, your agent has to run a command with `bash`, which asks you.
 
-Before your agent runs a command (`bash`), edits a file (`edit`) or writes a file (`write`), Languid asks you. The question appears in [pi](quickstart.md#chat-in-a-terminal) (Languid's terminal chat), the browser chat, your [Inbox](/inbox) or [Discord](discord.md). Your answers:
+Before your agent runs a command (`bash`), edits a file (`edit`) or writes a file (`write`), Languid asks you. The question appears in [pi](terminal.md) (Languid's terminal chat), the browser chat, your [Inbox](/inbox) or [Discord](discord.md). Your answers:
 
 | Answer | What happens |
 | --- | --- |
