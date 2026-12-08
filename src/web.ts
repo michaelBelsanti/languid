@@ -2235,7 +2235,7 @@ export interface RailView {
   /** The agent last opened, when the page isn't one of an agent's. */
   agent?: string
   creditUsd?: number
-  accounts?: { did: string; handle: string }[]
+  accounts?: { did: string; handle: string; avatar?: string }[]
   inbox?: number
   notices?: number
   news?: boolean
@@ -2434,9 +2434,10 @@ const NAV_OUT = ICON_NAV('<path d="M14 4.5H6a.5.5 0 0 0-.5.5v14a.5.5 0 0 0 .5.5h
  * Notifications, Send feedback, Docs and Source, then the browser's signed-in accounts (one click switches), adding
  * another, and signing out of the one in use. No script: a details element.
  */
-function accountMenu(handle: string, others: { did: string; handle: string }[], more: { creditUsd?: number; /** The signed-in account's Bluesky avatar. */ avatar?: string; /** The page it's on, for Send feedback. */ path?: string } = {}): string {
+function accountMenu(handle: string, others: { did: string; handle: string; avatar?: string }[], more: { creditUsd?: number; /** The signed-in account's Bluesky avatar. */ avatar?: string; /** The page it's on, for Send feedback. */ path?: string } = {}): string {
   const initial = (h: string) => `<span class="avatar" aria-hidden="true">${esc(initialOf(h).toUpperCase())}</span>`
-  const mine = more.avatar ? `<img class="avatar" src="${esc(more.avatar)}" alt="" width="22" height="22" referrerpolicy="no-referrer">` : initial(handle)
+  const pic = (h: string, avatar?: string) => (avatar ? `<img class="avatar" src="${esc(avatar)}" alt="" width="22" height="22" referrerpolicy="no-referrer">` : initial(h))
+  const mine = pic(handle, more.avatar)
   // No credit left: a quiet Add credit to Billing (Cameron, 2026-12-01: no alarm), else the balance.
   const out = more.creditUsd !== undefined && more.creditUsd <= 0
   const balance = more.creditUsd === undefined ? '' : out ? `<a class="act bal-row" href="/billing">Add credit</a>` : `<a class="act bal-row" href="/billing"><span>Credit</span><span class="bal">$${more.creditUsd.toFixed(2)}</span></a>`
@@ -2448,7 +2449,7 @@ function accountMenu(handle: string, others: { did: string; handle: string }[], 
     `<a class="act" href="/docs" data-nav="docs"${NEW_TAB}>${NAV_DOCS}Docs</a>` +
     (SOURCE_URL ? `<a class="act" href="${esc(SOURCE_URL)}" data-nav="source"${NEW_TAB}>${NAV_SOURCE}Source</a>` : '') +
     `<hr><div class="acct current" aria-current="true">${mine}<span class="handle">${esc(handle)}</span>${NAV_CHECK}</div>` +
-    others.map((o) => `<form method="post" action="/oauth/web/switch"><input type="hidden" name="did" value="${esc(o.did)}"><button class="acct" title="Switch to ${esc(o.handle)}">${initial(o.handle)}<span class="handle">${esc(o.handle)}</span></button></form>`).join('') +
+    others.map((o) => `<form method="post" action="/oauth/web/switch"><input type="hidden" name="did" value="${esc(o.did)}"><button class="acct" title="Switch to ${esc(o.handle)}">${pic(o.handle, o.avatar)}<span class="handle">${esc(o.handle)}</span></button></form>`).join('') +
     `<hr><a class="act" href="/?add">${NAV_PLUS}Add another account</a>` +
     `<form method="post" action="/oauth/web/logout"><button class="act">${NAV_OUT}Sign out</button></form>` +
     `</div></details>`

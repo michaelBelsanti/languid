@@ -6297,7 +6297,11 @@ export function createService(opts: ServeOptions) {
         const avatar = avatarOf(who.did)
         const o = state.owners?.[who.did]
         const creditUsd = o?.budgetUsd === undefined ? undefined : Math.max(0, o.budgetUsd - (o.spentUsd ?? 0))
-        const accounts = otherAccounts(req.headers.cookie).map((s) => ({ did: s.did, handle: s.handle }))
+        // Each other account's avatar, which also warms it for a switch.
+        const accounts = otherAccounts(req.headers.cookie).map((s) => {
+          const avatar = avatarOf(s.did)
+          return { did: s.did, handle: s.handle, ...(avatar ? { avatar } : {}) }
+        })
         // The Inbox's count: calls of the owner's agents waiting on their yes right now.
         let inbox = 0
         for (const c of runs.active()) if (names.includes(c.agent)) inbox += runs.approvalsWaiting(c.id)
@@ -11171,26 +11175,38 @@ export function createService(opts: ServeOptions) {
   }
 
   /**
-   * Bluesky avatars for the sidebar (the owner's account row, the agent card), by DID, from the public AppView's profile.
-   * A page uses what's cached and never waits: a missing or stale entry is fetched in the background for the next page,
-   * at most once an hour per DID (a failure counts, so an unreachable AppView isn't asked on every page).
+   * Bluesky avatars for the sidebar (the owner's account row, the account menu's other signed-in accounts), by DID,
+   * from the public AppView's profile. A derived cache: nothing is stored, a restart refetches it. A page uses what's
+   * cached and never waits: a missing or stale entry is fetched in the background for the next page, at most once an
+   * hour per DID (a failure counts, so an unreachable AppView isn't asked on every page). Every page warms the other
+   * accounts too, and switching waits briefly for the next account's (avatarReady), so a switch doesn't drop to the
+   * initial (Cameron, 2026-12-08: "they seem to disappear when I switch accounts").
    */
-  const avatarCache = new Map<string, { at: number; avatar?: string }>()
+  const avatarCache = new Map<string, { at: number; avatar?: string; pending?: Promise<void> }>()
   function avatarOf(did: string | undefined): string | undefined {
     // Not under `node --test`: tests don't reach Bluesky.
     if (!did?.startsWith('did:') || process.env.NODE_TEST_CONTEXT) return undefined
     const hit = avatarCache.get(did)
-    if (!hit || Date.now() - hit.at > 3_600_000) {
-      avatarCache.set(did, { at: Date.now(), avatar: hit?.avatar })
+    if (!hit || (!hit.pending && Date.now() - hit.at > 3_600_000)) {
       if (avatarCache.size > 5000) avatarCache.clear()
-      fetch(`https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor=${encodeURIComponent(did)}`, { signal: AbortSignal.timeout(3000) })
+      const pending = fetch(`https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor=${encodeURIComponent(did)}`, { signal: AbortSignal.timeout(3000) })
         .then(async (r) => {
           const avatar = r.ok ? ((await r.json()) as { avatar?: unknown }).avatar : hit?.avatar
           avatarCache.set(did, { at: Date.now(), ...(typeof avatar === 'string' && avatar.startsWith('https://cdn.bsky.app/') ? { avatar } : {}) })
         })
-        .catch(() => undefined)
+        // Keep the last avatar we had; the hour's wait still applies.
+        .catch(() => {
+          avatarCache.set(did, { at: Date.now(), ...(hit?.avatar ? { avatar: hit.avatar } : {}) })
+        })
+      avatarCache.set(did, { at: Date.now(), ...(hit?.avatar ? { avatar: hit.avatar } : {}), pending })
     }
     return hit?.avatar
+  }
+  /** Fetches `did`'s avatar if it isn't cached, waiting at most `ms`: before a redirect to a page that shows it. */
+  async function avatarReady(did: string, ms: number): Promise<void> {
+    avatarOf(did)
+    const pending = avatarCache.get(did)?.pending
+    if (pending) await Promise.race([pending, new Promise((r) => setTimeout(r, ms).unref())])
   }
 
   const typeaheadCache = new Map<string, { at: number; actors: TypeaheadActor[] }>()
@@ -12554,6 +12570,8 @@ export function createService(opts: ServeOptions) {
           return seeOther(res, '/')
         }
         log(`switch account (web): ${who?.handle ?? 'none'} to ${to.handle} (${to.did})`)
+        // The next page shows its avatar: wait a moment if it isn't cached yet.
+        await avatarReady(to.did, 1500)
         res.writeHead(303, { location: '/', 'set-cookie': accountCookies(to, [...(who ? [who] : []), ...others.filter((s) => s !== to)]), 'cache-control': 'no-store' })
         return res.end()
       }
