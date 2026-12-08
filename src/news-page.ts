@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 278, date: '2026-12-08', title: 'Terminal chat in the docs', body: 'A new Terminal page under Talk to your agent covers chatting with your agent from a terminal: installing the languid command, opening a chat, choosing which computer your agent works on, approving actions, and sending messages from scripts.', href: '/docs/terminal' },
   { n: 277, date: '2026-12-08', title: 'A clearer self-host guide', body: 'The Self-host guide is rewritten around three steps: a PDS, the installer, sign in. It now covers using Languid from another computer, a Caddy example for HTTPS, every feature that needs a setting, and running Languid without Docker.', href: '/docs/self-host' },
   { n: 276, date: '2026-12-08', title: 'About you is a text box', body: 'Write whatever you want your agents to know about you in Settings → About you, such as your name, your work or how you like to work. Your agents read it as you wrote it. It starts with your answers from the first questions.', href: '/profile' },
   { n: 275, date: '2026-12-08', title: 'Connect a model without leaving sign-up', body: 'The first step for a new account has a tile for Languid credit, which covers a small set of models, and one for each model you can connect: your ChatGPT or Grok plan, a Claude key or OpenRouter. Each connects right there, with its code or key field in the same card.', href: '/docs/models#bring-your-own-account' },

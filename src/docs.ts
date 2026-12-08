@@ -35,6 +35,7 @@ export const DOC_PAGES: DocPage[] = [
   { slug: 'claude-code', title: 'Claude Code', section: 'Computers and tools', file: 'docs/site/claude-code.md', description: 'Let your agent run Claude Code on your computers, on your own Claude plan.' },
   { slug: 'tools', title: 'MCP tools', section: 'Computers and tools', file: 'docs/site/tools.md', description: 'Give your agent tools from other services and from your own computer through MCP, and choose which ones ask first.' },
   { slug: 'sites', title: 'Sites', section: 'Computers and tools', file: 'docs/site/sites.md', description: 'Let your agent publish a small static website.' },
+  { slug: 'terminal', title: 'Terminal', section: 'Talk to your agent', file: 'docs/site/terminal.md', description: 'Talk to your agent in a terminal with the languid command: install it, open a chat, approve actions, and send messages from scripts.' },
   { slug: 'discord', title: 'Discord', section: 'Talk to your agent', file: 'docs/site/discord.md', description: 'Give your agent a Discord bot and chat there.' },
   { slug: 'telegram', title: 'Telegram', section: 'Talk to your agent', file: 'docs/site/telegram.md', description: 'Talk to your agents on Telegram, through Languid\'s bot or a bot of their own.' },
   { slug: 'groups', title: 'Groups', section: 'Talk to your agent', file: 'docs/site/groups.md', description: 'Add your agent to an Atmosphere group: what your agent reads there and when, threads and cards, approvals, credit, and leaving.' },
