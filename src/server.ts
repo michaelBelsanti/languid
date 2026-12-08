@@ -118,7 +118,7 @@ import { SEARCH_ACTIONS } from './search-settings.ts'
 import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_SECONDS, transcribe, transcribeRefusal } from './transcribe.ts'
 import { publishedClientRelease } from './client-release.ts'
 import { aboutYouPage } from './about-you-page.ts'
-import { ago, agentState, isOwnAccountAgent, setHandleExample, accountPage, FIRST_TASK_MAX, firstJobFromText, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, WELCOME_JS, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, isAgentHome, AGENT_COOKIE, agentBase, setAgentHandles, APP_RAIL, APP_AGENT, agentSwitch, appRail, page, callChange, CHAT_JS, chatPage, modelMenuRest, DOCS_JS, esc, NAV_JS, FORMS_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, flowPage, APP_ICON, appManifest, COLOR_SCHEME_HINT, suggestedAgentBase, type ChatCall, type ChatItem, installCommandWindows, appsPage, newAgentPage, SETTINGS_NAV, settingsNav, agentHead, type AgentTab, aboutFlowPage, aboutStateFrom, ABOUT_STEPS, type AboutState, type AboutStep, spaceRequestPage } from './web.ts'
+import { ago, agentState, isOwnAccountAgent, setHandleExample, accountPage, FIRST_TASK_MAX, firstJobFromText, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, WELCOME_JS, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, type CreditConnecting, isAgentHome, AGENT_COOKIE, agentBase, setAgentHandles, APP_RAIL, APP_AGENT, agentSwitch, appRail, page, callChange, CHAT_JS, chatPage, modelMenuRest, DOCS_JS, esc, NAV_JS, FORMS_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, flowPage, APP_ICON, appManifest, COLOR_SCHEME_HINT, suggestedAgentBase, type ChatCall, type ChatItem, installCommandWindows, appsPage, newAgentPage, SETTINGS_NAV, settingsNav, agentHead, type AgentTab, aboutFlowPage, aboutStateFrom, ABOUT_STEPS, type AboutState, type AboutStep, spaceRequestPage } from './web.ts'
 import { budgetLeft, budgetRefusal, BudgetError, managedPrice, onLanguidKeys, MAX_INVITE_USES, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, installDefaultModel, houseModels, findOwnerDid, findOwnerInvite, HANDLE_LABEL, inviteRef, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { chatAdmissionKey, chatProof, chatProofSecret, validChatProof } from './chat-proof.ts'
@@ -7504,7 +7504,14 @@ export function createService(opts: ServeOptions) {
       if (!names.length) {
         // No credit and no model connection (open sign-in): buy credit or connect a model first.
         if (await needsCreditOrModel(who.did, state)) {
-          return writePage(req, res, welcomePage({ name: '', creditStep: true, openrouter: !!('origin' in signIn ? signIn.origin : opts.url), ...(failed ? { error: failed } : {}) }))
+          // A connection in progress, in the card (connect=…): a plan's device code, Claude's key field, OpenRouter's sign-in.
+          const openrouterOn = !!('origin' in signIn ? signIn.origin : opts.url)
+          const asked = query.get('connect')
+          const connecting: CreditConnecting | undefined =
+            asked === 'chatgpt' || asked === 'grok' ? { provider: asked, ...(await chatgpt.status(who.did, asked === 'grok' ? XAI : CODEX)) }
+            : asked === 'claude' || (asked === 'openrouter' && openrouterOn) ? { provider: asked }
+            : undefined
+          return writePage(req, res, welcomePage({ name: '', creditStep: true, openrouter: openrouterOn, ...(houseModels()[0] === INKLING ? { house: 'Inkling 2 Small' } : {}), ...(connecting ? { connecting } : {}), ...(failed ? { error: failed } : {}) }))
         }
         const rawJob = query.get('job')
         const job = isFirstJob(rawJob) ? rawJob : undefined
@@ -10889,16 +10896,20 @@ export function createService(opts: ServeOptions) {
         // The welcome page's Credit step posts here with next=/ (its quick buttons): back to this page with next, so
         // creditReturn holds it until the plan sign-in finishes.
         const next = returnPath(form.get('next'))
+        // The welcome page's Credit step connects in its own card (creditStepPage): answer back there, not here.
+        const welcome = form.get('from') === 'welcome'
         if (action && SEARCH_ACTIONS.includes(action)) return await searchSettings(action, form)
         if (action === 'connect') {
           const retry = limit('signIn', who.did)
           if (retry) return tooMany(res, retry)
           await chatgpt.start(who.did)
+          if (welcome) return seeOther(res, '/?connect=chatgpt')
         } else if (action === 'disconnect') await chatgpt.disconnect(who.did)
         else if (action === 'grok-connect') {
           const retry = limit('signIn', who.did)
           if (retry) return tooMany(res, retry)
           await chatgpt.start(who.did, XAI)
+          if (welcome) return seeOther(res, '/?connect=grok')
         } else if (action === 'grok-disconnect') await chatgpt.disconnect(who.did, XAI)
         else if (action === 'background' || action === 'auto-title') {
           // Background work is the account's, so it lives here rather than on each agent's Settings.
@@ -10915,6 +10926,7 @@ export function createService(opts: ServeOptions) {
           try {
             await claude.save(who.did, form.get('key') ?? '', await chatgpt.runtime(who.did))
           } catch (e) {
+            if (e instanceof KeyError && welcome) return seeOtherWithNotice(res, who.did, '/', { text: e.message, error: true }, '&connect=claude')
             if (e instanceof KeyError) return view(400, e.message)
             throw e
           }
@@ -10964,6 +10976,7 @@ export function createService(opts: ServeOptions) {
           if (await customEndpoints.remove(who.did, form.get('id') ?? '', await chatgpt.runtime(who.did))) log(`${who.handle} removed one of their own model servers`)
           return seeOther(res, '/settings/models#own-server')
         } else throw invalid('unknown action')
+        if (welcome) return seeOther(res, '/')
         return seeOther(res, next ? `/settings/models?next=${encodeURIComponent(next)}` : '/settings/models')
       }
       if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the connection form.</p>'))

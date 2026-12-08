@@ -186,7 +186,7 @@ test('owner invites, sign-up, and budgets', async (t) => {
 
   // Open sign-in: Create an account needs no invite. The stepped card, then the same way in; no credit to start.
   // Nothing would pay for their agent's runs, so the welcome page asks for credit or a model before the agent.
-  const creditStep = '<div class="wl-foot"><a class="wl-btn" href="/settings/models?next=/">More options</a><a class="wl-btn go" href="/billing?next=/">Buy credit</a></div>'
+  const creditStep = '<div class="wl-foot"><a class="wl-btn" href="/settings/models?next=/">More options</a></div>'
   process.env.LANGUID_OPEN_SIGNIN = '1'
   try {
     const openForm = await (await fetch(`${url}/signup`, { headers: html })).text()
@@ -205,8 +205,10 @@ test('owner invites, sign-up, and budgets', async (t) => {
     assert.ok(gated.includes(creditStep), 'the credit step, with its two buttons')
     assert.match(gated, /<h1>Add credit or connect a model\.<\/h1>/)
     // A button per connection: the plans and OpenRouter start their sign-in with next=/, Claude opens its key form.
-    for (const action of ['connect', 'grok-connect', 'openrouter-connect']) assert.match(gated, new RegExp(`name="action" value="${action}"><input type="hidden" name="next" value="/"><button class="wl-prov"><svg`), action)
-    assert.match(gated, /<a class="wl-prov" href="\/settings\/models\?next=\/&amp;open=claude#claude"><svg/)
+    // A tile per way: Languid's credit, the plans start their sign-in in the card, Claude and OpenRouter open theirs.
+    assert.match(gated, /<li class="wide"><a class="wl-prov" href="\/billing\?next=\/"><svg class="logo"/)
+    for (const action of ['connect', 'grok-connect']) assert.match(gated, new RegExp(`name="action" value="${action}"><input type="hidden" name="from" value="welcome"><input type="hidden" name="next" value="/"><button class="wl-prov"><svg`), action)
+    for (const p of ['claude', 'openrouter']) assert.match(gated, new RegExp(`<a class="wl-prov" href="/\\?connect=${p}"><svg`), p)
 
     assert.match(gated, /<li class="now" aria-current="step"><span class="dot"><\/span>Credit<\/li><li><span class="dot"><\/span>Agent<\/li>/)
     assert.doesNotMatch(gated, /action="\/agents\/new"/)
@@ -254,9 +256,22 @@ test('owner invites, sign-up, and budgets', async (t) => {
     credit(0)
     assert.ok((await (await fetch(`${url}/`, { headers: wrenCookie })).text()).includes(creditStep))
     assert.match(await (await get('/settings/models?open=claude')).text(), /<li id="claude"><details class="m-fold" open>/)
-    // A quick button's post comes back to Model connections with next, so the cookie holds it through the plan sign-in.
-    const quick = await fetch(`${url}/settings/models`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded', origin: url, cookie: `languid_session=${wrenWeb}` }, body: new URLSearchParams({ action: 'background', next: '/' }) })
-    assert.equal(quick.headers.get('location'), '/settings/models?next=%2F')
+    // Connecting happens in the welcome card, never on Model connections.
+    const post = (body: Record<string, string>) => fetch(`${url}/settings/models`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded', origin: url, cookie: `languid_session=${wrenWeb}` }, body: new URLSearchParams(body) })
+    const claudeCard = await (await fetch(`${url}/?connect=claude`, { headers: wrenCookie })).text()
+    assert.match(claudeCard, /<h1>Connecting Claude<\/h1>/)
+    assert.match(claudeCard, /name="action" value="claude-save"><input type="hidden" name="from" value="welcome">/)
+    const badKey = await post({ action: 'claude-save', from: 'welcome', next: '/', key: 'nope' })
+    assert.equal(badKey.status, 303)
+    const badAt = badKey.headers.get('location')!
+    assert.match(badAt, /^\/\?error=.+&connect=claude$/)
+    assert.match(await (await fetch(`${url}${badAt}`, { headers: wrenCookie })).text(), /<p class="error" role="alert">That doesn’t look like an Anthropic API key/)
+    assert.match(await (await fetch(`${url}/?connect=openrouter`, { headers: wrenCookie })).text(), /value="openrouter-connect"[\s\S]*<h1>Connecting OpenRouter<\/h1>/)
+    const idleGrok = await (await fetch(`${url}/?connect=grok`, { headers: wrenCookie })).text()
+    assert.match(idleGrok, /<h1>Connecting Grok<\/h1>[\s\S]*<button>Get a code<\/button>/)
+    assert.equal((await post({ action: 'grok-disconnect', from: 'welcome' })).headers.get('location'), '/')
+    // Elsewhere a post with next comes back to Model connections with next, so the cookie holds it.
+    assert.equal((await post({ action: 'background', next: '/' })).headers.get('location'), '/settings/models?next=%2F')
     const toModels = await get('/settings/models?next=/')
     assert.equal(toModels.status, 200)
     assert.match(toModels.headers.get('set-cookie') ?? '', /languid_return=%2F/)

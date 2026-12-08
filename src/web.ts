@@ -3236,6 +3236,13 @@ const WELCOME_STYLE = [
   '.wl-provs{list-style:none;margin:1.75rem 0 0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem}.wl-provs>li{margin:0;padding:0;text-indent:0}.wl-provs li::before{content:none}.wl-provs form{margin:0}',
   'body .wl-provs .wl-prov{display:flex;align-items:center;gap:.75rem;width:100%;height:auto;min-height:3.75rem;margin:0;padding:.7rem 1rem;border:1px solid var(--hair);border-radius:var(--r-block);background:none;color:var(--fg);font:inherit;font-size:var(--t-md);text-align:left;text-decoration:none;cursor:pointer;transition:border-color var(--fast)}',
   'body .wl-provs .wl-prov:hover{border-color:var(--fg);background:none;color:var(--fg)}body .wl-provs .wl-prov:focus-visible{outline:1.5px solid var(--fg);outline-offset:2px}',
+  '.wl-provs>li.wide{grid-column:1/-1}',
+  // A connection in progress: its mark beside the title, then a code, a key field or nothing.
+  '.wl-conn{display:flex;align-items:center;gap:.9rem}.wl-conn svg{flex:none;width:2rem;height:2rem}',
+  `.wl-code{margin:1.75rem 0 0}.wl-code dt{color:var(--muted);font-size:var(--t-sm)}.wl-code dd{margin:.3rem 0 0}.wl-code code{font-family:${MONO};font-size:2rem;letter-spacing:.08em;user-select:all;background:none;padding:0;border:0}`,
+  '.wl-wait{margin:1rem 0 0;color:var(--muted);font-size:var(--t-sm)}.wl-wait::after{content:"…"}',
+  '.wl-key{display:grid;gap:.5rem;margin:1.75rem 0 0}.wl-key label{font-size:var(--t-sm);color:var(--muted)}body .wl-key input:not([data-control]){width:100%;height:2.75rem;padding:0 1rem;font-size:var(--t-md)}.wl-key a{justify-self:start;font-size:var(--t-sm);color:var(--muted)}.wl-key a:hover{color:var(--fg)}',
+  'body .wl-foot form{margin:0}body .wl-foot form button.wl-btn:not([data-control]){background:none;color:var(--fg);border:1px solid var(--muted)}body .wl-foot form button.wl-btn:hover{border-color:var(--fg);opacity:1}',
   '.wl-prov svg{flex:none;width:1.4rem;height:1.4rem}.wl-prov span{display:flex;flex-direction:column;min-width:0}.wl-prov b{font-weight:500;line-height:1.3}.wl-prov small{color:var(--muted);font-size:var(--t-sm);line-height:1.3}',
   ACCOUNT_CHOICE_STYLE,
   // Phones: no panel and no rail, just the question.
@@ -3289,8 +3296,12 @@ export function welcomePage(v: {
   creditStep?: boolean
   /** The Credit step offers OpenRouter's sign-in (the service has a public URL for it to return to). */
   openrouter?: boolean
+  /** The model Languid's credit pays for, by name, on the Credit step's Languid tile. */
+  house?: string
+  /** A connection the Credit step is making, shown in the card. */
+  connecting?: CreditConnecting
 }): Page {
-  if (v.creditStep) return creditStepPage(v.error, { openrouter: v.openrouter })
+  if (v.creditStep) return creditStepPage(v.error, { openrouter: v.openrouter, house: v.house, connecting: v.connecting })
   const job: FirstJob = v.job && (v.job !== 'other' || v.task?.trim()) ? v.job : 'hello'
   // Their own account is the default whenever it's on offer (Cameron, 2026-12-03: push people to their own agent).
   const where: AgentHome = v.where === 'existing' && v.linkOffer ? 'existing' : v.where === 'new' ? 'new' : v.selfHandle ? 'self' : 'new'
@@ -3325,35 +3336,86 @@ const MARK_CLAUDE = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="t
 const MARK_OPENROUTER = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.778 1.844v1.919q-.569-.026-1.138-.032-.708-.008-1.415.037c-1.93.126-4.023.728-6.149 2.237-2.911 2.066-2.731 1.95-4.14 2.75-.396.223-1.342.574-2.185.798-.841.225-1.753.333-1.751.333v4.229s.768.108 1.61.333c.842.224 1.789.575 2.185.799 1.41.798 1.228.683 4.14 2.75 2.126 1.509 4.22 2.11 6.148 2.236.88.058 1.716.041 2.555.005v1.918l7.222-4.168-7.222-4.17v2.176c-.86.038-1.611.065-2.278.021-1.364-.09-2.417-.357-3.979-1.465-2.244-1.593-2.866-2.027-3.68-2.508.889-.518 1.449-.906 3.822-2.59 1.56-1.109 2.614-1.377 3.978-1.466.667-.044 1.418-.017 2.278.02v2.176L24 6.014Z"/></svg>'
 const MARK_GROK = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M9.27 15.29l7.978-5.897c.391-.29.95-.177 1.137.272.98 2.369.542 5.215-1.41 7.169-1.951 1.954-4.667 2.382-7.149 1.406l-2.711 1.257c3.889 2.661 8.611 2.003 11.562-.953 2.341-2.344 3.066-5.539 2.388-8.42l.006.007c-.983-4.232.242-5.924 2.75-9.383.06-.082.12-.164.179-.248l-3.301 3.305v-.01L9.267 15.292M7.623 16.723c-2.792-2.67-2.31-6.801.071-9.184 1.761-1.763 4.647-2.483 7.166-1.425l2.705-1.25a7.808 7.808 0 00-1.829-1A8.975 8.975 0 005.984 5.83c-2.533 2.536-3.33 6.436-1.962 9.764 1.022 2.487-.653 4.246-2.34 6.022-.599.63-1.199 1.259-1.682 1.925l7.62-6.815"/></svg>'
 
+/** A connection the Credit step is part way through, in the card itself (Cameron, 2026-12-08: "if I'm in the sign-in page, we should be in the sign-in page"). */
+export type CreditConnecting =
+  | { provider: 'chatgpt' | 'grok'; status: 'disconnected' | 'pending' | 'connected' | 'expired' | 'error'; code?: string; url?: string }
+  | { provider: 'claude' | 'openrouter' }
+
 /**
  * The welcome page's first step for an owner from open sign-in, who starts with no credit (Cameron, 2026-12-07): buy
- * credit or connect a model before the first agent. Each connection Model connections offers is one button with its
- * provider's mark (Cameron, 2026-12-08): a plan or OpenRouter starts its sign-in right away, Claude opens the key form.
- * Every way carries next=/, so the owner comes back here, to the Agent step, once one is done (creditReturn in
- * server.ts). OpenRouter only when this service has a public URL for it to return to.
+ * credit or connect a model before the first agent. One tile per way, each with its mark (Cameron, 2026-12-08): Languid's
+ * credit for the house model (Billing, then back here), and each connection Model connections offers. A connection
+ * happens in this card, never on Model connections: ChatGPT and Grok start their device sign-in and show the code here
+ * (the page looks again every 3 seconds), Claude asks for its key here, OpenRouter goes to its own sign-in from here.
+ * Once one connects, `/` is the Agent step. Forms post to /settings/models with from=welcome, which answers back here.
+ * OpenRouter only when this service has a public URL for it to return to.
  */
-function creditStepPage(error?: string, o: { openrouter?: boolean } = {}): Page {
+function creditStepPage(error?: string, o: { openrouter?: boolean; house?: string; connecting?: CreditConnecting } = {}): Page {
   const top =
     `<header class="wl-top"><a class="mark" href="/">${LOGO}<b>Languid</b></a>` +
     `<form method="post" action="/oauth/web/logout"><button>Sign out</button></form></header>`
   const rail =
     `<ol class="wl-rail" aria-label="Steps"><li class="done"><span class="dot">${ICON_TICK}</span>Sign in</li>` +
     `<li class="now" aria-current="step"><span class="dot"></span>Credit</li><li><span class="dot"></span>Agent</li></ol>`
+  const alert = error ? `<p class="error" role="alert">${esc(error)}</p>` : ''
+  const hidden = (action: string) => `<input type="hidden" name="action" value="${action}"><input type="hidden" name="from" value="welcome"><input type="hidden" name="next" value="/">`
+  const page = (body: string, status = 200): Page => ({ status, headers: headers(), body: welcomeHead() + top + `<main class="wl"><div class="wl-panel">${rail}${body}</div></main></html>` })
+  const c = o.connecting
+  if (c) {
+    const names = { chatgpt: ['ChatGPT', MARK_OPENAI], grok: ['Grok', MARK_GROK], claude: ['Claude', MARK_CLAUDE], openrouter: ['OpenRouter', MARK_OPENROUTER] } as const
+    const [name, mark] = names[c.provider]
+    const head = `<div class="wl-conn">${mark}<h1>Connecting ${name}</h1></div>`
+    const back = `<a class="wl-btn" href="/">Back</a>`
+    if (c.provider === 'claude') {
+      return page(
+        `<form method="post" action="/settings/models" class="wl-body">${hidden('claude-save')}<div class="wl-q">${head}` +
+          `<div class="wl-key"><label for="claude-key">Anthropic API key</label><input id="claude-key" type="password" name="key" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" required autofocus>` +
+          `<a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener noreferrer">Get a key</a></div>${alert}</div>` +
+          `<div class="wl-foot">${back}<button>Connect</button></div></form>`,
+        error ? 400 : 200,
+      )
+    }
+    if (c.provider === 'openrouter') {
+      return page(
+        `<form method="post" action="/settings/models" class="wl-body">${hidden('openrouter-connect')}<div class="wl-q">${head}${alert}</div>` +
+          `<div class="wl-foot">${back}<button>Sign in to OpenRouter</button></div></form>`,
+      )
+    }
+    const d = c as Extract<CreditConnecting, { status: string }>
+    const plan = d.provider === 'grok' ? { start: 'grok-connect', stop: 'grok-disconnect', site: 'xAI' } : { start: 'connect', stop: 'disconnect', site: 'OpenAI' }
+    const cancel = `<form method="post" action="/settings/models">${hidden(plan.stop)}<button class="wl-btn">Back</button></form>`
+    if (d.status === 'pending') {
+      const code = d.code && d.url
+        ? `<dl class="wl-code"><dt>Code</dt><dd><code>${esc(d.code)}</code></dd></dl><p class="wl-wait" role="status">Waiting for ${plan.site}</p>`
+        : `<p class="wl-wait" role="status">Getting a code</p>`
+      const open = d.code && d.url ? `<a class="wl-btn go" href="${esc(d.url)}" target="_blank" rel="noopener noreferrer">Enter it on ${plan.site}</a>` : ''
+      const p = page(`<div class="wl-body"><div class="wl-q">${head}${code}${alert}</div><div class="wl-foot">${cancel}${open}</div></div>`)
+      p.headers = { ...p.headers, refresh: `3; url=/?connect=${d.provider}` }
+      return p
+    }
+    const failed = d.status === 'expired' || d.status === 'error' ? `<p class="error" role="alert">${plan.site} didn’t connect. The code may have expired.</p>` : ''
+    return page(
+      `<form method="post" action="/settings/models" class="wl-body">${hidden(plan.start)}<div class="wl-q">${head}${failed || alert}</div>` +
+        `<div class="wl-foot">${back}<button>${failed ? 'Try again' : 'Get a code'}</button></div></form>`,
+    )
+  }
   const face = (mark: string, name: string, sub: string) => `${mark}<span><b>${name}</b><small>${sub}</small></span>`
   const post = (action: string, mark: string, name: string, sub: string) =>
-    `<li><form method="post" action="/settings/models"><input type="hidden" name="action" value="${action}"><input type="hidden" name="next" value="/">` +
-    `<button class="wl-prov">${face(mark, name, sub)}</button></form></li>`
-  const providers =
-    `<ul class="wl-provs" aria-label="Connect a model">` +
+    `<li><form method="post" action="/settings/models">${hidden(action)}<button class="wl-prov">${face(mark, name, sub)}</button></form></li>`
+  const link = (href: string, mark: string, name: string, sub: string, cls = '') => `<li${cls ? ` class="${cls}"` : ''}><a class="wl-prov" href="${href}">${face(mark, name, sub)}</a></li>`
+  const tiles =
+    `<ul class="wl-provs" aria-label="Add credit or connect a model">` +
+    link('/billing?next=/', LOGO, 'Languid credit', esc(o.house ?? 'Buy credit'), 'wide') +
     post('connect', MARK_OPENAI, 'ChatGPT', 'Your plan') +
     post('grok-connect', MARK_GROK, 'Grok', 'Your plan') +
-    `<li><a class="wl-prov" href="/settings/models?next=/&amp;open=claude#claude">${face(MARK_CLAUDE, 'Claude', 'API key')}</a></li>` +
-    (o.openrouter ? post('openrouter-connect', MARK_OPENROUTER, 'OpenRouter', 'Your account') : '') +
+    link('/?connect=claude', MARK_CLAUDE, 'Claude', 'API key') +
+    (o.openrouter ? link('/?connect=openrouter', MARK_OPENROUTER, 'OpenRouter', 'Your account') : '') +
     `</ul>`
-  const body =
-    `<div class="wl-body"><div class="wl-q"><h1>Add credit or connect a model.</h1>${providers}${error ? `<p class="error" role="alert">${esc(error)}</p>` : ''}</div>` +
-    `<div class="wl-foot"><a class="wl-btn" href="/settings/models?next=/">More options</a><a class="wl-btn go" href="/billing?next=/">Buy credit</a></div></div>`
-  return { status: error ? 400 : 200, headers: headers(), body: welcomeHead() + top + `<main class="wl"><div class="wl-panel">${rail}${body}</div></main></html>` }
+  return page(
+    `<div class="wl-body"><div class="wl-q"><h1>Add credit or connect a model.</h1>${tiles}${alert}</div>` +
+      `<div class="wl-foot"><a class="wl-btn" href="/settings/models?next=/">More options</a></div></div>`,
+    error ? 400 : 200,
+  )
 }
 
 /**
