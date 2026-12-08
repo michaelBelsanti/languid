@@ -81,7 +81,7 @@ export function billingRoutes(ctx: PageCtx, deps: BillingDeps): Route[] {
           if (!live || !isActive(live) || isComp(live) || !Number.isInteger(seats) || seats < Math.max(1, used) || seats >= (b?.familiar?.seats ?? 1)) return back('Nothing to change.', true)
           const sub = await setSeats(stripe, live.id, seats)
           updateState(readState(), (s) => applySubscription(s, sub))
-          log(`${who.handle} went down to ${seats} Familiar seats`)
+          log(`${who.handle} went down to ${seats} agent account seats`)
           return back(`You have ${seats} paid ${seats === 1 ? 'seat' : 'seats'} now.`)
         }
         if (action === 'subscribe') {
@@ -90,7 +90,7 @@ export function billingRoutes(ctx: PageCtx, deps: BillingDeps): Route[] {
             const paused = deps.pausedOf(who.did)
             if (!paused.length || isActive(live)) return seeOther(res, '/agents/new?where=new')
             const session = await createSubscriptionCheckout(stripe, { did: who.did, handle: who.handle, plan, origin, customer: customerOf(state, who.did), seats: paused.length })
-            log(`${who.handle} started a Familiar checkout for ${paused.length} paused`)
+            log(`${who.handle} started an agent account checkout for ${paused.length} paused`)
             return checkout(session.url)
           }
           if (!sandboxes) return back("Cloud sandboxes aren't offered here.", true)

@@ -7031,17 +7031,17 @@ export function createService(opts: ServeOptions) {
       if (isActive(live) && live!.id !== 'comp' && live!.status !== 'past_due') {
         const sub = await setSeats(stripe, live!.id, (live!.seats ?? 1) + 1)
         changeBilling((s) => applySubscription(s, sub))
-        log(`${who.handle} added a Familiar seat (${(live!.seats ?? 1) + 1} now)`)
+        log(`${who.handle} added an agent account seat (${(live!.seats ?? 1) + 1} now)`)
         return undefined
       }
-      if (live?.status === 'past_due') return fail('Your last Familiar payment failed. Update your card on Billing first.')
+      if (live?.status === 'past_due') return fail('Your last payment for agent accounts failed. Update your card on Billing first.')
       const origin = 'origin' in signIn ? signIn.origin : ''
       const back = `${page}?${keep}`
       const session = await createSubscriptionCheckout(stripe, {
         did: who.did, handle: who.handle, plan: 'familiar', origin, customer: customerOf(state, who.did),
         back: { success: `${back}&familiar_session={CHECKOUT_SESSION_ID}`, cancel: back },
       })
-      log(`${who.handle} started a Familiar checkout (${session.id})`)
+      log(`${who.handle} started an agent account checkout (${session.id})`)
       return session.url
     } catch (e: unknown) {
       const message = e instanceof Error ? e.message : String(e)
@@ -7051,7 +7051,7 @@ export function createService(opts: ServeOptions) {
   }
 
   /**
-   * Coming back from a Familiar checkout: read the session from Stripe (the webhook may not have come yet) and, when it's
+   * Coming back from an agent account checkout: read the session from Stripe (the webhook may not have come yet) and, when it's
    * theirs and complete, record the plan as the webhook would. Returns a line to show, or undefined.
    */
   async function familiarCheckoutBack(did: string, id: string | null): Promise<string | undefined> {
@@ -7066,7 +7066,7 @@ export function createService(opts: ServeOptions) {
         applyStripeEvent(s, { type: 'checkout.session.completed', data: { object: session } })
         if (sub?.id) applySubscription(s, sub)
       })
-      return 'Your Familiar plan is on. Press the button again to make your Familiar.'
+      return 'Your plan is on. Press the button again to make your agent.'
     } catch (e: unknown) {
       log(`familiar checkout ${id}: not read back: ${e instanceof Error ? e.message : String(e)}`)
       return undefined
@@ -7094,7 +7094,7 @@ export function createService(opts: ServeOptions) {
   /** Why this agent can't run now: a Familiar whose plan ended. Checked wherever a run starts. */
   function pausedRefusal(entry: { name: string; owner: string }): string | undefined {
     if (!pausedOf(entry.owner).includes(entry.name)) return undefined
-    return `${entry.name} is paused because its Familiar plan ended. Start the plan again on Billing to wake it.`
+    return `${entry.name} is paused because the plan for its account ended. Start the plan again on Billing to wake it.`
   }
 
   /** Make an agent for an owner: its account on this PDS, its space under the owner's own DID. The CLI and the Home page both come here. */

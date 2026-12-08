@@ -50,7 +50,7 @@ const form = (fields: Record<string, string>, label: string, cls = '') =>
 const note = (html: string) => `<span class="k-note">${html}</span>`
 
 /** Each item's section in the docs. */
-const DOCS: Record<Plan, string> = { sandbox: '/docs/computers#what-the-cloud-computer-includes', volume: '/docs/computers#keep-files-on-a-volume', familiar: '/docs/agents#familiars' }
+const DOCS: Record<Plan, string> = { sandbox: '/docs/computers#what-the-cloud-computer-includes', volume: '/docs/computers#keep-files-on-a-volume', familiar: '/docs/agents#agent-accounts' }
 
 /** A plan's row: its state (a tag only for a failed payment or an ending plan) and the one thing to do with it. */
 function planRow(v: BillingView, which: Plan, live: Subscription | undefined, blocked?: string): string {
@@ -127,7 +127,7 @@ export function billingPage(v: BillingView): Page {
   const familiars =
     f && (fp || f.used > 0)
       ? kv([
-          ['Familiars', `<span>${f.used}</span>${f.free ? note(`${Math.min(f.free, f.used)} free from before`) : ''}`],
+          ['Agent accounts', `<span>${f.used}</span>${f.free ? note(`${Math.min(f.free, f.used)} free from before`) : ''}`],
           ...(f.paused?.length
             ? ([
                 [
@@ -143,11 +143,11 @@ export function billingPage(v: BillingView): Page {
                 ['Plan', planRow(v, 'familiar', fp)],
               ] as [string, string][])
             : []),
-        ]) + `<p class="k-tip">Each new Familiar takes a seat. <a href="/agents/new?where=new">New Familiar</a></p>`
+        ]) + `<p class="k-tip">Each new agent account takes a seat. <a href="/agents/new?where=new">New agent</a></p>`
       : ''
 
   // Payments and credit changes, newest first.
-  const label = { stripe: 'Payment', admin: 'Added by Languid', invite: 'Invite', familiar: 'Familiar credit' } as const
+  const label = { stripe: 'Payment', admin: 'Added by Languid', invite: 'Invite', familiar: 'Agent account credit' } as const
   const history = v.grants.length
     ? `<ul class="k-log">${v.grants
         .map(
@@ -171,7 +171,7 @@ export function billingPage(v: BillingView): Page {
       notice(v.notice) +
       next +
       section('Model credit', credit, `<span>Provider price + ${v.markupPct}%</span>`) +
-      (familiars ? section('Familiars', familiars, `<span>$${PLANS.familiar.usd} a month each</span>`) : '') +
+      (familiars ? section('Agent accounts', familiars, `<span>$${PLANS.familiar.usd} a month each</span>`) : '') +
       section('Cloud sandbox', plans, '<span>Monthly</span>') +
       (payment || history ? section('Payments', payment + history) : ''),
     {

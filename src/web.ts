@@ -3486,7 +3486,7 @@ export function accountChoices(v: {
   const hosted = hostedOn
     ? card(
         'new',
-        'New Familiar',
+        'New account',
         `<div class="wl-who"><input id="agent-name" name="name" aria-label="Your agent's name" placeholder="Name" value="${esc(v.name)}" maxlength="64" autocomplete="off" spellcheck="false">${shuffle}</div>` +
           `<p class="wl-hd"><input id="agent-handle" name="handle" aria-label="Handle" placeholder="handle" value="${esc(v.handle)}" maxlength="31" autocomplete="off" autocapitalize="none" spellcheck="false"><span>${esc(v.domain ?? '')}</span></p>` +
           `<p class="wl-handle-status" aria-live="polite"></p>`,

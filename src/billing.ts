@@ -28,7 +28,7 @@ import type { StateView } from './state-access.ts'
 export const PLANS = {
   sandbox: { usd: 10, name: 'Languid cloud sandbox', description: 'A Linux computer for your agents that starts when they use it' },
   volume: { usd: 3, name: 'Languid sandbox volume', description: '10 GB that keeps files in /workspace between runs' },
-  familiar: { usd: 10, name: 'Languid Familiar', description: 'An agent with its own account on Languid, and $4 of model credit each month' },
+  familiar: { usd: 10, name: 'Languid agent account', description: 'An agent with its own account on Languid, and $4 of model credit each month' },
 } as const
 export type Plan = keyof typeof PLANS
 export const isPlan = (v: unknown): v is Plan => v === 'sandbox' || v === 'volume' || v === 'familiar'

@@ -71,7 +71,7 @@ export function pausedFamiliars(state: Pick<StateView, 'agents' | 'pds'>, owner:
 }
 
 /** What a Familiar costs, for messages: kept in step with billing.ts PLANS.familiar and FAMILIAR_CREDIT_USD. */
-export const FAMILIAR_PRICE = 'A Familiar is $10 a month, with $4 of model credit each month'
+export const FAMILIAR_PRICE = 'An agent with its own account is $10 a month, with $4 of model credit each month'
 
 /**
  * Familiars became paid (Cameron, 2026-12-03): once, every owner keeps the ones they have free. Returns whether it
