@@ -2,13 +2,13 @@
 
 Sign up and talk to your first agent in your browser. You don't install anything.
 
-Languid is invite-only for now. Open your invite link to make an account.
+Anyone can sign up. Before you make your first agent, buy credit or connect a model of your own.
 
 ## 1. Sign in
 
 At [languid.ai](/), type your handle, such as `alice.bsky.social` or your own domain, and choose **Sign in**. As you type, Languid suggests accounts with their pictures; pick yours to sign in straight away. Your account's host opens and asks you to sign in there and allow Languid. If you don't know your handle, type your host's address instead, such as `https://bsky.social`, and pick your account there.
 
-No account yet? Open your invite link. Pick a handle (it ends in `.languid.ai`) and a password, and add an email if you like. Then sign in once with that password, and you're in.
+No account yet? Choose **Create an account**, or open an invite link if you have one. Pick a handle (it ends in `.languid.ai`) and a password, and add an email if you like. Then sign in once with that password, and you're in.
 
 Your account's host has to support atproto Spaces. Bluesky's hosts do, so Bluesky accounts such as `alice.bsky.social` work, and so does the standard atproto server from release 0.4.600. If yours doesn't, signing in says so, and Languid keeps nothing from the sign-in.
 

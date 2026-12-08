@@ -23,8 +23,10 @@ primary_region = "sjc"
   TS_EPHEMERAL = "false"
   LANGUID_PDS = "https://pds.languid.ai"
   LANGUID_URL = "https://languid.ai"
-  # Open sign-in (LANGUID_OPEN_SIGNIN = "1": any atproto account, or Create an account, becomes an owner
-  # with no invite) is off: invite-only (Cameron, 2026-12-03: "disable new signups without an invite code").
+  # Open sign-in: any atproto account, or Create an account, becomes an owner with no invite (Cameron,
+  # 2026-12-07: "Sure you can open signups"). They start with no credit (LANGUID_OPEN_SIGNIN_CREDIT_USD
+  # unset, so $0) and must buy credit or connect a model before making an agent.
+  LANGUID_OPEN_SIGNIN = "1"
   # Fly's proxy puts the client's address here; rate limits key on it, and it marks requests as public.
   LANGUID_CLIENT_IP_HEADER = "fly-client-ip"
   # Agents' static sites (src/sites.ts) are served on this host, never on languid.ai itself.

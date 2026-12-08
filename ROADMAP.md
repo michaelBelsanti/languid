@@ -14,7 +14,7 @@ Working today, on a local dev stack and on the hosted service at [languid.ai](ht
 - pi is the client (`packages/pi-languid`): it gets its context from the service, records every turn, and streams model calls through the service.
 - Headless runs (`languid run`) and service-side runs (`ai.languid.agent.run` / `getRun`) on pi-agent-core.
 - Runners execute pi's built-in tools on the owner's computers, dialing out to the service, with owner approval for `bash`, `edit` and `write`.
-- Owners sign in with atproto OAuth, from the CLI or a browser. The hosted service has invite-only sign-up, rate limits and per-owner model budgets.
+- Owners sign in with atproto OAuth, from the CLI or a browser. The hosted service has open sign-up (new owners buy credit or connect a model first), invite links, rate limits and per-owner model budgets.
 - Owners can chat with their agents in the browser (`/agents/<name>`), approving computer tool calls there.
 
 ## Suggested order

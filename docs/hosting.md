@@ -179,7 +179,7 @@ curl -fsSL https://<host>/install | sh -s -- --join <code>   # or LANGUID_JOIN_C
 
 ## Owners, invites and credit
 
-Sign-up is by invite. An invite is a link to the service's `/signup` page, where the invitee picks a handle and a password. The service makes their account on its own PDS and lets them sign in.
+languid.ai has open sign-up (`LANGUID_OPEN_SIGNIN = "1"` in `deploy/fly/host.toml`): anyone can sign in with an atproto account or create one, and starts with no credit until they buy some or connect a model. An invite is a link to the service's `/signup` page, where the invitee picks a handle and a password. The service makes their account on its own PDS and lets them sign in.
 
 Make invites on `/admin`, signed in as the installation owner, or from the service's host:
 
