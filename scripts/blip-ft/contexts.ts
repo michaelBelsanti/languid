@@ -1,5 +1,5 @@
 // Prompts from Blip's own traces for sampling Inkling: the owner's messages where Blip answered a person
-// (not a wake-up, not a guest), as eval cases. Only Inkling's outputs may be trained on, so a case's
+// (not a wake-up, not a guest), as eval cases. The first experiment kept to Inkling's outputs (no longer a rule: docs/decisions.md), so a case's
 // history (its seed) holds only the owner's messages and Inkling's replies: a thread's first message
 // has none, and a later message is used only when every earlier reply in its thread is Inkling's.
 //

@@ -1,6 +1,6 @@
 # Blip fine-tuning (first experiment)
 
-Only Inkling's own outputs are trained on, and only replies that pass the examiner's checks (`src/examiner.ts`), as sampled or as a rewrite that passes and keeps the substance. Owner feedback and the examiner's `test` split are held out.
+This experiment trained only on Inkling's own outputs (no longer a rule: owners check their provider's terms, [decisions.md](../../docs/decisions.md)), and only replies that pass the examiner's checks (`src/examiner.ts`), as sampled or as a rewrite that passes and keeps the substance. Owner feedback and the examiner's `test` split are held out.
 
 | Step | Script |
 | --- | --- |

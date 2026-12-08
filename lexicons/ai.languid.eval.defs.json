@@ -306,7 +306,7 @@
     },
     "scriptCheck": {
       "type": "object",
-      "description": "Anything else, as JavaScript: the body of an async function run in the agent's xrpc sandbox under a read-only policy over the throwaway agent's space. `run` holds the step's `thread` rkey, the rkeys of the `messages`, `calls` and `results` it produced, and `reply`, the text of the agent's last message in the step. Return true/false, a number from 0 to 1, or { score, reason }. Throwing means unscored, not failed. A runner runs scripts only from cases its user chose to trust.",
+      "description": "Anything else, as JavaScript: the body of an async function run in the agent's xrpc sandbox under a read-only policy over the throwaway agent's space. `run` holds the step's `thread` rkey, the rkeys of the `messages`, `calls` and `results` it produced, `reply`, the text of the agent's last message in the step, and `toolCalls`, every tool the step called and every XRPC method its scripts called, in order, as { name, args }. Return true/false, a number from 0 to 1, or { score, reason }. Throwing means unscored, not failed. A runner runs scripts only from cases its user chose to trust.",
       "required": [
         "code"
       ],

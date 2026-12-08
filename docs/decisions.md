@@ -179,3 +179,4 @@ Why languid is the way it is, newest first. Add an entry when a choice would oth
 - **Machines over Tailscale.** Runners bind to their tailnet address and accept calls only from the service's node (pinned by StableID) with their token. Joining uses one-time invites, and the runner's address comes from `tailscale whois`.
 - **Cheap default models** (Cameron). Default is Claude Haiku 5.5; Cameron uses Grok 4.7 through his xAI subscription.
 - **Own dev stack.** languid runs its own Spaces-alpha PDS and private PLC (`./dev/stack`).
+- **Training data from any provider** (Cameron, 2026-12-08: "I am making the assumption that users check with their provider's terms of service before using our service"). Fine-tuning may use any model's outputs, including imported histories written by other providers. Owners are responsible for their provider's terms; Languid doesn't filter by model. This replaces the Inkling-only rule from the first Blip experiment.

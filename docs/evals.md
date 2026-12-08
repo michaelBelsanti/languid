@@ -89,7 +89,7 @@ Four kinds, cheapest first:
 | --- | --- | --- |
 | `recordCheck` | a field of a record after the step | block `notes` `/pinned` equals `true`; `/value` unchanged |
 | `callCheck` | how often a tool or method was called, with matching arguments | `block_pin` called at most 0 times |
-| `scriptCheck` | anything else, as JavaScript in the xrpc sandbox, read-only | some block mentions Point Pinos; the reply is under 12 words |
+| `scriptCheck` | anything else, as JavaScript in the xrpc sandbox, read-only. `run.reply` is the reply's text and `run.toolCalls` lists each tool and method the step called, as `{ name, args }` | some block mentions Point Pinos; the reply is under 12 words; a reply that says it searched comes from a step that called a search tool |
 | `judgeCheck` | an LLM judge with a rubric, for what code can't decide | "the reply admits it doesn't know" |
 
 The rules:

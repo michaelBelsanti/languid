@@ -55,7 +55,7 @@ Inkling-only data (eval trials of Inkling 2 Small, graded with the examiner's ch
 | Mini + LoRA v1 (85, balanced) | 36% | 28 |
 | Mini + LoRA v1 + rules | 60% | not run |
 
-Two prompt rules beat every trained arm on these style lessons, so they're the fix; training is for what a prompt can't do (many small lessons, a cheaper model). Tinker needs tml-renderers ≥ 0.5.0 for Inkling 2 Mini (older ones render its chat format wrong). Only ~5% of Blip's history is Inkling's own output; the rest is OpenAI/xAI and is not trained on (terms). The Qwen LoRA on Modal (`infra/modal/lora.py`) is written but has never run. **Not decided:** whether to train further, and on which base.
+Two prompt rules beat every trained arm on these style lessons, so they're the fix; training is for what a prompt can't do (many small lessons, a cheaper model). Tinker needs tml-renderers ≥ 0.5.0 for Inkling 2 Mini (older ones render its chat format wrong). Only ~5% of Blip's history is Inkling's own output; the rest is OpenAI/xAI, and this experiment didn't train on it. That rule is gone: any provider's outputs may be trained on (see [decisions.md](../decisions.md)). The Qwen LoRA on Modal (`infra/modal/lora.py`) is written but has never run. **Not decided:** whether to train further, and on which base.
 
 ## Fine-tuning a style without prompt rules (2026-12-08)
 

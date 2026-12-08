@@ -300,8 +300,13 @@ function scored(v: unknown, fallback: string): Graded {
   return { verdict: s >= 500 ? 'pass' : 'fail', score: s, reason: show(reason, 900) }
 }
 
+/** What a script check sees: the step, plus `toolCalls`, each tool call and nested XRPC method by name with its arguments. */
+export function scriptRun(store: AgentStore, run: StepRun) {
+  return { ...run, toolCalls: stepCalls(store, run).map((c) => ({ name: c.name, args: c.args })) }
+}
+
 export async function gradeScript(g: any, store: AgentStore, run: StepRun): Promise<Graded> {
-  const code = `const run = ${JSON.stringify(run)};\n${g.code}`
+  const code = `const run = ${JSON.stringify(scriptRun(store, run))};\n${g.code}`
   const r = await runScript(store, code, undefined, undefined, undefined, READ_ONLY_POLICY)
   if (r.isError) return unscored(`script failed: ${show(r.text, 800)}`)
   // The scratch space is deleted after the trial: keep the reply the script judged.

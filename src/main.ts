@@ -2373,6 +2373,23 @@ async function main() {
         if (!lines.length) console.error(c.dim('no trials to export'))
         return
       }
+      // Your own servers (a Tinker checkpoint, say) live on the service with your key: run there, not here.
+      if (sub === 'run' && values.model && (await import('./custom-endpoints.ts')).isCustomProvider(values.model)) {
+        if (values.suite) throw new UsageError('--suite runs here, and your own servers are on the service: run a suite on a model this computer can call', cmd)
+        if (!(await serviceUp(state))) throw new UsageError('your own servers run on the service, and it isn\'t running', cmd)
+        const client = clientFromState(state, entry.name)
+        const picked = await evals.agentCases(readers, entry, { only: args })
+        if (!picked.length) throw new UsageError(`${entry.name} has no cases to run`, cmd)
+        for (const by of ['owner', 'agent'] as const) {
+          const keys = picked.filter((k) => k.author === by).map((k) => k.rkey)
+          for (let i = 0; i < keys.length; i += 200) {
+            const run = await client.runCases({ cases: keys.slice(i, i + 200), by, trials, model: values.model, ...(values.judge ? { judge: values.judge } : {}) })
+            console.log(`${by === 'owner' ? 'your' : 'the agent\'s'} cases: ${run}`)
+            console.log(c.dim(`  results: languid eval results ${entry.name} ${run.split('/').pop()}`))
+          }
+        }
+        return
+      }
       const models = await (await import('./models.ts')).createModels()
       const actors = { authority: owner, agent, writer: owner }
       if (sub === 'gate') {

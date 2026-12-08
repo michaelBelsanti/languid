@@ -1,4 +1,4 @@
-// Fine-tuning data for Blip from eval trials of Inkling (only Inkling's outputs are ever trained on):
+// Fine-tuning data for Blip from eval trials of Inkling (this experiment kept to Inkling's outputs; no longer a rule, see docs/decisions.md):
 //
 //   1. Fetch each trial's ATIF trajectory (the exact system prompt and tools it saw, every step).
 //   2. Grade its final reply with the examiner's checks: at most one question, at most one em dash

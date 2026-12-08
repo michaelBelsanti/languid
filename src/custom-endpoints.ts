@@ -301,6 +301,9 @@ export async function discoverModels(root: string, style: AuthStyle, key: string
   }
 }
 
+/** How long the test message may take: a fine-tuned checkpoint (Tinker's tinker://… sampler paths) loads on its first call, which takes longer than 30 seconds. */
+export const TEST_TIMEOUT_MS = 120_000
+
 /** One tiny request to check the key and model: undefined when it works, else what went wrong. */
 export async function testCall(root: string, style: AuthStyle, key: string, model: string, f: FetchLike): Promise<string | undefined> {
   let res: Response
@@ -309,11 +312,13 @@ export async function testCall(root: string, style: AuthStyle, key: string, mode
       method: 'POST',
       headers: requestHeaders(style, key),
       body: JSON.stringify({ model, max_tokens: 16, messages: [{ role: 'user', content: 'Reply with OK.' }] }),
-      signal: AbortSignal.timeout(30_000),
+      signal: AbortSignal.timeout(TEST_TIMEOUT_MS),
     })
   } catch (caught) {
-    const e = caught as { name?: string; code?: string; message?: string; cause?: { code?: string } } | undefined
-    const why = caught instanceof UnsafeUrl ? caught.message : e?.name === 'TimeoutError' ? 'no answer in 30 seconds' : (e?.cause?.code ?? e?.code ?? e?.message ?? 'no connection')
+    const e = caught as { name?: string; code?: string; message?: string; cause?: { name?: string; code?: string } } | undefined
+    // The guarded fetch wraps the abort: its cause is the TimeoutError (a DOMException whose code is the number 23).
+    const timedOut = e?.name === 'TimeoutError' || e?.cause?.name === 'TimeoutError'
+    const why = caught instanceof UnsafeUrl ? caught.message : timedOut ? `no answer in ${TEST_TIMEOUT_MS / 1000} seconds` : (e?.cause?.code ?? e?.code ?? e?.message ?? 'no connection')
     return `couldn’t reach the server (${String(why).slice(0, 200)})`
   }
   let body = ''

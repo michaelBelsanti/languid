@@ -9,7 +9,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from '@earendil-works/pi-ai'
 import type { StateView } from '../src/state-access.ts'
-import { gradeCall, gradeRecord, pointer, resolveJudge, summarize, verdictOf, type CallSeen, type CheckResult } from '../src/evals.ts'
+import { gradeCall, gradeRecord, pointer, resolveJudge, scriptRun, summarize, verdictOf, type CallSeen, type CheckResult } from '../src/evals.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
@@ -60,6 +60,22 @@ test('call checks count matching calls, by tool name or method NSID', () => {
   assert.equal(gradeCall({ name: 'com.atproto.repo.getRecord', args: { rkey: 'notes' } }, seen).verdict, 'pass')
   assert.equal(gradeCall({ name: 'block_rewrite', max: 0 }, seen).verdict, 'pass')
   assert.equal(gradeCall({ name: 'block_pin', min: 2 }, seen).verdict, 'fail')
+})
+
+test('script checks see the step\'s tool calls by name, with nested XRPC methods, and only this step\'s', () => {
+  const store = {
+    calls: [
+      { rkey: 'c1', value: { tool: 'web_search', argumentsJson: JSON.stringify({ query: 'atproto spaces' }) } },
+      { rkey: 'c0', value: { tool: 'block_pin', argumentsJson: '{}' } },
+    ],
+    results: [{ rkey: 'r1', value: { nestedCalls: [{ method: 'com.atproto.repo.getRecord', argumentsJson: JSON.stringify({ rkey: 'notes' }), status: 'ok' }, { method: 'ai.languid.memory.appendBlock', argumentsJson: '{}', status: 'error' }] } }],
+  } as unknown as Parameters<typeof scriptRun>[0]
+  const run = scriptRun(store, { thread: 't', messages: [], calls: ['c1'], results: ['r1'], reply: 'I searched.' })
+  assert.deepEqual(run.toolCalls, [
+    { name: 'web_search', args: { query: 'atproto spaces' } },
+    { name: 'com.atproto.repo.getRecord', args: { rkey: 'notes' } },
+  ])
+  assert.equal(run.reply, 'I searched.')
 })
 
 test('gates are not outweighed, unscored gates fail the trial, and missing trials count as failed', () => {
