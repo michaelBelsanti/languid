@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 282, date: '2026-12-08', title: 'A tidier sign-in on the front page', body: 'The handle field, Sign in and Create an account now sit in one column, all the same width, with Forgot password? under them.', href: '/docs/quickstart' },
   { n: 281, date: '2026-12-08', title: 'Brighter text in dark mode', body: "Your agent's replies are now in full-strength text, and dark mode's text is close to white, so long answers are easier to read.", href: '/docs/agents#use-the-browser-chat' },
   { n: 280, date: '2026-12-08', title: 'Snail drawings on the front page', body: 'The three lines under the front page heading each have a small drawing of the snail: on a jar of fireflies, writing on a ruled page and out on a branch with birdhouses.', href: '/docs/how-it-works' },
   { n: 279, date: '2026-12-08', title: 'A shorter quick start', body: 'The Quick start is now four steps: sign in, connect a model, make your agent, say hello. Chatting from a terminal is two commands, and everything else moved to its own page.', href: '/docs/quickstart' },

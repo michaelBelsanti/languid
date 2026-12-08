@@ -2612,14 +2612,16 @@ export function landingPage(
     // The form posts here, then the service redirects to the owner's PDS, which can be any HTTPS
     // origin (or http on a loopback dev stack).
     formAction = signIn.origin.startsWith('http:') ? "'self' https: http:" : "'self' https:"
+    // One column (Cameron, 2026-12-08: "everything's just kind of weirdly aligned"): field, Sign in, Create an account, one width.
     form =
+      `<div class="auth">` +
       (attempt.error ? `<p class="error" role="alert">${esc(sentence(attempt.error))}${attempt.notInvited && !INVITES_FROM ? ' Ask whoever runs this service for an invite.' : ''}</p>` : '') +
       (attempt.note ? `<p class="notice" role="status">${esc(attempt.note)}</p>` : '') +
       signInForm(attempt.handle ?? '') +
       // Open sign-in: anyone with an atproto account comes in, so a new person can make one on the way.
       (process.env.LANGUID_OPEN_SIGNIN === '1' ? createAccountForm() : '') +
       // The password is typed on the account's own sign-in page; accounts on this service's server reset it here.
-      `<p class="forgot"><a href="/forgot-password">Forgot password?</a></p>`
+      `<p class="forgot"><a href="/forgot-password">Forgot password?</a></p></div>`
   } else {
     form = `<p class="muted">Sign-in isn't available on this service: ${esc(signIn.reason)}.</p>`
   }
@@ -2727,17 +2729,18 @@ const LANDING_STYLE = [
   'body.landing header nav a{color:var(--muted);text-decoration:none}body.landing header nav a:hover{color:var(--fg)}',
   'body.landing a{transition:none}',
   '.hero{display:grid;justify-items:start;gap:var(--s-5);margin:clamp(3rem,10vw,7rem) 0 0}',
-  '.hero .lede{margin:0;font-size:var(--t-lg);color:var(--muted)}',
+  '.hero .lede{margin:0 0 calc(var(--s-3) - var(--s-5));font-size:var(--t-lg);color:var(--ink2)}',
   `.hero h1{margin:0;font-family:${DISPLAY};font-weight:var(--w-regular);font-size:clamp(2.5rem,7vw,5.25rem);line-height:1.04;letter-spacing:-.01em;max-width:15ch;text-wrap:balance}`,
-  '.hero form.signin{margin-top:var(--s-4);gap:var(--s-2);flex-wrap:nowrap;width:100%;max-width:26rem}',
-  '.hero form.signin input{flex:1;min-width:0;height:var(--control);font-size:var(--t-sm)}',
-  '.hero .error{margin:var(--s-4) 0 0}',
-  '.hero .invite{margin:0;font-size:var(--t-sm);color:var(--muted)}',
-  // The one other button: an outline pill under Sign in, the field's height.
-  '.hero form.create{margin-top:calc(var(--s-3) - var(--s-5))}',
+  // The sign-in block is one column: the field, Sign in (the one filled pill), Create an account (outline), all one width,
+  // --s-2 apart; Forgot password? centered under them. A form's error or note sits at the top of the column.
+  '.hero .auth{display:grid;gap:var(--s-2);width:100%;max-width:22rem;margin-top:var(--s-4)}',
+  '.hero .auth form{margin:0}.hero .auth form.signin{display:grid;gap:var(--s-2)}',
+  '.hero .auth form.signin input{height:var(--control);font-size:var(--t-sm)}',
+  '.hero .auth button{width:100%;justify-content:center}',
   '.hero form.create button{border-color:var(--line)}.hero form.create button:hover{background:var(--tint)}',
-  '.hero .forgot{margin:calc(var(--s-3) - var(--s-5)) 0 0;font-size:var(--t-sm)}.hero .forgot a{color:var(--muted)}.hero .forgot a:hover{color:var(--fg)}',
-  '.hero .notice{margin:var(--s-4) 0 0}',
+  '.hero .auth :is(.error,.notice){margin:0 0 var(--s-2);justify-self:start}',
+  '.hero .forgot{margin:var(--s-2) 0 0;text-align:center;font-size:var(--t-sm)}.hero .forgot a{color:var(--muted);text-decoration:none}.hero .forgot a:hover{color:var(--fg)}',
+  '.hero .invite{margin:0;font-size:var(--t-sm);color:var(--muted)}',
   '.units{list-style:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--s-6);margin:clamp(3rem,8vw,5rem) 0 0;padding:var(--s-6) 0 0;border-top:var(--hairline) solid var(--hair)}',
   `.units li{margin:0;font-family:${DISPLAY};font-weight:var(--w-regular);font-size:var(--d-sm);line-height:1.2;color:var(--fg)}`,
   // Each unit's drawing stands in for the list dash.
