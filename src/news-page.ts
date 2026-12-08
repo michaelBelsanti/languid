@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 268, date: '2026-12-07', title: 'Feedback opens where you clicked', body: 'Send feedback from the menu under a thread\'s name now opens its box right under that menu, not in the window\'s corner.', href: '/feedback' },
   { n: 267, date: '2026-12-07', title: 'Anyone can sign up', body: 'New accounts no longer need an invite. Sign in with your atproto account or create one on the front page, then buy credit or connect a model to make your first agent.', href: '/docs/quickstart' },
   { n: 266, date: '2026-12-07', title: 'Archive with Undo, again', body: 'Archive a thread from the ⌘K palette (its archive button, or ⌘⌫ on the one picked), from the Threads page, or from the menu under the thread\'s name in the chat. Undo stays in its place until you use it or leave the page. Pages whose heading names them no longer start under an empty band.', href: '/docs/agents#threads' },
   { n: 265, date: '2026-12-07', title: 'The rail on every page', body: 'Home, the Inbox, your agent\'s pages and Settings now have the same slim rail as the chat: your agent, Home, Inbox, Threads, Memory and Routines, with Settings and your account at the foot. Settings keeps its list of pages beside the page you\'re on. On a phone, the menu button opens the rail.', href: '/docs/agents#use-the-browser-chat' },

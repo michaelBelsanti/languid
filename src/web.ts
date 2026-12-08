@@ -1518,11 +1518,19 @@ export const NAV_JS = String.raw`(() => {
     link.setAttribute('aria-expanded', 'false')
     if (focus) link.focus()
   }
+  // A link in a menu that closed as it was clicked (the chat's thread menu) has no box: the box goes by the menu's button.
+  const anchorOf = (link) => {
+    if (link.getClientRects().length) return link
+    const menu = link.closest('[role=menu]')
+    const btn = menu?.id && document.querySelector('[aria-controls="' + menu.id + '"]')
+    return btn && btn.getClientRects().length ? btn : null
+  }
   const placeFb = (el, link) => {
     if (matchMedia('(max-width:47.99rem)').matches) { el.classList.add('sheet'); return }
-    const r = link.getBoundingClientRect()
+    const at = anchorOf(link) || link
+    const r = at.getBoundingClientRect()
     const w = el.offsetWidth, h = el.offsetHeight
-    let left = link.closest('.app-nav') ? r.left : r.right - w
+    let left = link.closest('.app-nav') || at !== link ? r.left : r.right - w
     left = Math.max(8, Math.min(left, innerWidth - w - 8))
     el.style.left = left + 'px'
     // Below the button; above it when there's no room, growing upward as the line under the box appears.
@@ -1604,7 +1612,7 @@ export const NAV_JS = String.raw`(() => {
     }
     if (fb && !fb.el.contains(e.target)) closeFb(false)
   })
-  addEventListener('resize', () => { if (fb && fb.link.getClientRects().length) placeFb(fb.el, fb.link) })
+  addEventListener('resize', () => { if (fb && anchorOf(fb.link)) placeFb(fb.el, fb.link) })
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && fb) { closeFb(true); return }
     if ((e.key === 'Enter' || e.key === ' ') && e.target.closest?.('label.nav-toggle,label.nav-close')) {
