@@ -1254,7 +1254,9 @@ const STYLE = [
   'body:is(.rt,.app) .rail .rb{position:relative;display:flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:12px;color:var(--muted);text-decoration:none}',
   'body:is(.rt,.app) .rail .rb:hover{background:var(--tint);color:var(--fg)}body:is(.rt,.app) .rail .rb[aria-current]{background:var(--tint2);color:var(--fg)}',
   'body:is(.rt,.app) .rail .rb svg{width:20px;height:20px;flex:none}',
-  'body:is(.rt,.app) .rail .rb .state.count{position:absolute;top:4px;right:3px;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:var(--r-pill);background:var(--fg);color:var(--bg);font:600 10px/16px inherit;font-family:inherit;text-align:center}',
+  // A count badge: a 16px pill off the icon's top-right corner, just outside where the 6px dot sits, cut out of the icon by a
+  // ring of the page colour. Longhands: `font:600 10px/16px inherit` is invalid, so the badge took the rail's 14px text.
+  'body:is(.rt,.app) .rail .rb .state.count{position:absolute;top:1px;right:1px;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:var(--r-pill);background:var(--fg);color:var(--bg);box-shadow:0 0 0 2px var(--bg);font-size:10px;font-weight:600;line-height:16px;font-variant-numeric:tabular-nums;letter-spacing:0;text-align:center}',
   'body:is(.rt,.app) .rail .rb .dot{position:absolute;top:8px;right:8px;width:6px;height:6px;border-radius:50%;background:var(--fg)}',
   'body:is(.rt,.app) .rail-who{position:relative}body:is(.rt,.app) .rail-who>summary{list-style:none;display:flex;align-items:center;justify-content:center;width:40px;height:40px;cursor:pointer}body:is(.rt,.app) .rail-who>summary::-webkit-details-marker{display:none}',
   `body:is(.rt,.app) .rail-who>summary .avatar{display:flex;align-items:center;justify-content:center;width:30px;height:30px;box-sizing:border-box;border-radius:var(--r-pill);border:1px solid var(--line);background:none;color:var(--fg);font:500 12px/1 ${DISPLAY};object-fit:cover}`,
@@ -2241,7 +2243,6 @@ export interface RailView {
   accounts?: { did: string; handle: string; avatar?: string }[]
   inbox?: number
   notices?: number
-  news?: boolean
   groups?: { label: string; href: string; waiting?: number }[]
 }
 
@@ -2280,7 +2281,7 @@ export function appRail(v: RailView): string {
     `</nav>` +
     `<div class="rail-foot">` +
     (v.notices ? btn('/notifications', NAV_BELL, 'Notifications', v.path === '/notifications') + `<span class="state count" title="${v.notices} unread">${v.notices}</span></a>` : '') +
-    btn('/settings', NAV_GEAR, 'Settings', isSettingsPath(v.path)) + (v.news ? '<span class="dot" title="Something new on What’s new"></span>' : '') + `</a>` +
+    btn('/settings', NAV_GEAR, 'Settings', isSettingsPath(v.path)) + `</a>` +
     accountMenu(v.handle, v.accounts ?? [], { creditUsd: v.creditUsd, avatar: v.avatar, path: v.path }) +
     `</div>` +
     `<script src="${NAV_JS_HREF}"></script>`

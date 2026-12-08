@@ -6357,7 +6357,7 @@ export function createService(opts: ServeOptions) {
           ? groups.index.groups(did).filter((g) => g.status === 'member').map((g) => ({ label: g.displayName ?? g.handle, href: threadsPath(state.agents[agent!].agent.handle, g.group), waiting: (g.cards ?? []).filter((c) => c.state === 'needsYou').length }))
           : []
         // Every app page has the rail (Rail + Trail: the chat 2026-12-05, every page 2026-12-07).
-        const railView = { handle: who.handle, avatar, agents, path, agent, creditUsd, accounts, inbox, notices, news, groups: sideGroups }
+        const railView = { handle: who.handle, avatar, agents, path, agent, creditUsd, accounts, inbox, notices, groups: sideGroups }
         nav = appRail(railView)
         // The header names the agent and switches it: on the agent's own pages, and Home, whose composer talks to it. Other
         // account pages (Inbox, Settings) are no one agent's.

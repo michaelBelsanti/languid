@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { LATEST_NEWS, NEWS, newsPage, newsUnread } from '../src/news-page.ts'
-import { appRail } from '../src/web.ts'
+import { appRail, settingsNav } from '../src/web.ts'
 import fs from 'node:fs'
 import { docAt, renderDoc, docRedirect } from '../src/docs.ts'
 
@@ -20,10 +20,11 @@ test('the dot shows until the latest entry is seen', () => {
   assert.equal(newsUnread('garbage'), true)
   assert.equal(newsUnread(String(LATEST_NEWS - 1)), true)
   assert.equal(newsUnread(String(LATEST_NEWS)), false)
-  const nav = (news: boolean) => appRail({ handle: 'me.test', agents: [], path: '/', news })
-  // The dot rides on the rail's Settings button, where What's new lives.
-  assert.match(nav(true), /href="\/settings"[^>]*>.*?Settings<\/span><span class="dot"/)
+  const nav = (news: boolean) => settingsNav('/settings', { news })
+  // The dot sits next to What's new in Settings, not on the rail's Settings button.
+  assert.match(nav(true), /What’s new<span class="dot"/)
   assert.doesNotMatch(nav(false), /class="dot"/)
+  assert.doesNotMatch(appRail({ handle: 'me.test', agents: [], path: '/' }), /class="dot"/)
 })
 
 test('the page lists every entry', () => {

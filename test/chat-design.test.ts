@@ -296,10 +296,10 @@ test('wide, the chat sits in the middle of the window and the sidebar stays at t
 
 test('the account circle opens the credit, Notifications, Send feedback, Docs and Source, then accounts and Sign out', () => {
   const agents = [{ name: 'scout', handle: 'scout.test' }]
-  const rail = appRail({ handle: 'me.test', agents, path: '/agents/scout', creditUsd: 4.5, news: true, inbox: 2, notices: 3 })
+  const rail = appRail({ handle: 'me.test', agents, path: '/agents/scout', creditUsd: 4.5, inbox: 2, notices: 3 })
   const foot = rail.slice(rail.indexOf('<div class="rail-foot">'))
-  // Notifications gets a button only while something is unread; Settings carries What's new's dot.
-  assert.match(foot, /^<div class="rail-foot"><a class="rb" href="\/notifications"[^>]*>[^]*?<span class="state count" title="3 unread">3<\/span><\/a><a class="rb" href="\/settings"[^>]*>[^]*?<span class="rl">Settings<\/span><span class="dot"/)
+  // Notifications gets a button only while something is unread; Settings carries no dot (What's new's dot is inside Settings).
+  assert.match(foot, /^<div class="rail-foot"><a class="rb" href="\/notifications"[^>]*>[^]*?<span class="state count" title="3 unread">3<\/span><\/a><a class="rb" href="\/settings"[^>]*>[^]*?<span class="rl">Settings<\/span><\/a>/)
   assert.doesNotMatch(appRail({ handle: 'me.test', agents, path: '/' }), /class="rb" href="\/notifications"/)
   assert.match(foot, /<div class="menu"><a class="act bal-row" href="\/billing"><span>Credit<\/span><span class="bal">\$4\.50<\/span><\/a><hr><a class="act" href="\/notifications" data-nav="notifications"><svg[^]*?Notifications<\/a><a class="act" href="\/feedback\?from=%2Fagents%2Fscout" data-nav="feedback" data-feedback aria-haspopup="dialog" aria-expanded="false"><svg[^]*?Send feedback<\/a><a class="act" href="\/docs" data-nav="docs" target="_blank" rel="noopener"><svg[^]*?Docs<\/a>/)
   assert.match(foot, /Add another account[^]*?Sign out/)
