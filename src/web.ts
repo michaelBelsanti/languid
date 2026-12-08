@@ -1281,8 +1281,9 @@ const STYLE = [
   'body.rt .thread-menu .act{display:flex;align-items:center;gap:10px;min-height:36px;padding:0 10px;border:0;border-radius:10px;background:none;color:var(--fg);font:inherit;font-size:var(--t-sm);text-align:left;text-decoration:none;cursor:pointer}',
   'body.rt .thread-menu .act:hover,body.rt .thread-menu .act:focus-visible{background:var(--tint2)}body.rt .thread-menu svg{width:16px;height:16px;flex:none;color:var(--muted)}',
   'body.rt .head-acts{flex:none;display:flex;align-items:center;gap:8px;color:var(--muted)}',
-  'body.rt .k-chip{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border:1px solid var(--line);border-radius:var(--r-pill);color:var(--muted);font-size:12px;text-decoration:none;box-sizing:border-box}',
-  `body.rt .k-chip:hover{background:var(--tint);color:var(--fg)}body.rt .k-chip kbd{padding:0;border:0;background:none;font-family:${MONO};font-size:11px;color:inherit}`,
+  // Search threads (⌘K): a magnifying glass in the details toggle's box (Cameron, 2026-12-08).
+  'body.rt .k-chip{display:flex;align-items:center;justify-content:center;width:32px;height:28px;padding:0;border:1px solid var(--line);border-radius:var(--r-pill);color:var(--fg);text-decoration:none;box-sizing:border-box}body.rt .k-chip svg{width:16px;height:16px}',
+  `body.rt .k-chip:hover{background:var(--tint);color:var(--fg)}`,
   'body.rt .details-toggle{display:flex;align-items:center;justify-content:center;width:32px;height:28px;margin:0;padding:0;border:1px solid var(--line);border-radius:var(--r-pill);background:transparent;color:var(--fg);box-sizing:border-box}',
   'body.rt .details-toggle:hover{background:var(--tint);border-color:var(--line)}body.rt .details-toggle[aria-pressed=true]{background:var(--tint2);border-color:transparent}body.rt .details-toggle svg{width:16px;height:16px}',
   'body.rt .new-pill{display:inline-flex;align-items:center;height:28px;padding:0 12px;border-radius:var(--r-pill);background:var(--fg);color:var(--bg);font-size:12px;font-weight:var(--w-medium);text-decoration:none;box-sizing:border-box}',
@@ -4816,6 +4817,7 @@ const ICON_SHIELD = icon('<path d="M12 3.8l6.5 2.6v5.1c0 4-2.8 7-6.5 8.7-3.7-1.7
 const ICON_COMPUTER = icon('<rect x="4.5" y="5.5" width="15" height="10" rx="1.5"/><path d="M2.5 19h19"/>')
 const ICON_CHECK = icon('<path d="M5 12.5l4.5 4.5L19 7.5"/>')
 const ICON_RENAME = icon('<path d="M5 19h3.5L18 9.5a2.1 2.1 0 0 0-3-3L5.5 16z"/><path d="M13.5 8l2.5 2.5"/>')
+const ICON_SEARCH = icon('<circle cx="11" cy="11" r="6"/><path d="m15.5 15.5 4 4"/>')
 const ICON_PLUS = icon('<path d="M12 5.5v13M5.5 12h13"/>')
 /** Archive: a box with its lid. */
 export const ICON_ARCHIVE = icon('<rect x="4" y="5" width="16" height="4" rx="1"/><path d="M5.5 9v9a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V9M10 13h4"/>')
@@ -5021,7 +5023,7 @@ export function chatPage(v: ChatView): Page {
     `<a role="menuitem" class="act" href="${esc(feedbackHref(base))}" data-feedback aria-haspopup="dialog" aria-expanded="false">${ICON_FEEDBACK}Send feedback</a>` +
     `</div></div>` +
     `<div class="head-acts">` +
-    `<a class="k-chip" href="${base}?find" data-find data-base="${esc(base)}" aria-haspopup="dialog" title="Threads (⌘K)"><kbd>⌘K</kbd>Threads</a>` +
+    `<a class="k-chip" href="${base}?find" data-find data-base="${esc(base)}" aria-haspopup="dialog" aria-label="Search threads" title="Search threads (⌘K)">${ICON_SEARCH}</a>` +
     `<button type="button" class="details-toggle" id="details-toggle" aria-pressed="false" aria-controls="details" aria-label="Thread details" title="Thread details">${ICON_PANEL}</button>` +
     `<a class="new-pill" href="${base}?new" data-nav="new-thread" aria-label="New thread"><span>New thread</span>${ICON_PLUS}</a>` +
     `</div></header>`

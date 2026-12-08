@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 298, date: '2026-12-08', title: 'Search threads from a magnifying glass', body: 'In the chat header, the Threads button is now a magnifying glass. It opens the same thread search, and ⌘K still works.', href: '/docs/agents#threads' },
   { n: 297, date: '2026-12-08', title: 'Sign-ins for more access open right away', body: 'When your agent asks for more access on your account, it asks you in the chat and in your Inbox, even in a chat where you allowed everything. Allow takes you straight to your sign-in, with no wait first, and your agent picks the work back up once you\'re signed in. Posts your agent writes to Bluesky go to your public account, where they belong.', href: '/docs/approvals' },
   { n: 296, date: '2026-12-08', title: 'Discord and Telegram moved to Apps', body: 'Discord and Telegram are now rows under Settings \u2192 Apps, with the other places you talk to your agent. Old links still work.', href: '/settings/apps' },
   { n: 295, date: '2026-12-08', title: 'Auto checks with a new model', body: 'Together is retiring Tev1, the small model behind Auto approvals and the default judge for checks, so both now use Jev, TypeSafe\u2019s decision model, through OpenRouter. In our tests Jev judged every action right and answered faster. Auto costs about 2 cents per 1,000 checks, still paid from your credit. Judges you had set to Tev1 switch on their own.', href: '/docs/computers#let-a-model-approve-safe-actions-auto' },

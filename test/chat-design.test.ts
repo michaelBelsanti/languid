@@ -69,8 +69,8 @@ test('a thread with messages is named in the header: agent / thread opens its me
   assert.deepEqual([...menu.matchAll(/<svg[^]*?<\/svg>([A-Z][a-z ]+)<\/(?:button|a)>/g)].map((m) => m[1]), ['Rename', 'Archive', 'Send feedback'])
   assert.match(menu, /href="\/feedback\?from=%2Fagents%2Fscout" data-feedback/)
   assert.doesNotMatch(html, /class="tb-feedback"|class="thread-bar"/)
-  // At the right: ⌘K Threads, the details toggle, and the one filled pill.
-  assert.match(html, /<div class="head-acts"><a class="k-chip" href="\/agents\/scout\?find" data-find data-base="\/agents\/scout" aria-haspopup="dialog"[^>]*><kbd>⌘K<\/kbd>Threads<\/a><button type="button" class="details-toggle" id="details-toggle" aria-pressed="false" aria-controls="details"[^>]*>[^]*?<\/button><a class="new-pill" href="\/agents\/scout\?new"/)
+  // At the right: search (⌘K) as a magnifying glass, the details toggle, and the one filled pill.
+  assert.match(html, /<div class="head-acts"><a class="k-chip" href="\/agents\/scout\?find" data-find data-base="\/agents\/scout" aria-haspopup="dialog" aria-label="Search threads" title="Search threads \(⌘K\)"><svg[^]*?<\/svg><\/a><button type="button" class="details-toggle" id="details-toggle" aria-pressed="false" aria-controls="details"[^>]*>[^]*?<\/button><a class="new-pill" href="\/agents\/scout\?new"/)
   assert.doesNotMatch(html, /class="empty"/)
   // A new thread has no thread to rename or archive yet.
   assert.match(styled(chatPage(view).body), /data-rename hidden>[^]*?data-archive hidden>/)
