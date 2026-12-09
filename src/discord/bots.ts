@@ -21,6 +21,12 @@ import { withRetry } from '../inbound/outbox.ts'
 import type { InboundMessage, Outlet, Policy, Question } from '../inbound/types.ts'
 import { addPaired, isPaired, PAIRING_FULL, pairedReply, pairingReply, pending, requestPairing, takePairing, type DmPolicy, type PairedSender, type PairingRequest, type PairingRow } from '../inbound/pairing.ts'
 
+/** After a new gateway session, messages at most this old that it missed are answered (catchUp). */
+const MISSED_MS = 10 * 60_000
+/** At most this many of its places are read for missed messages, and this many messages in each. */
+const MISSED_PLACES = 20
+const MISSED_MESSAGES = 20
+
 export interface DiscordBotEntry {
   /** The Discord application's id; its key in state.discordBots. */
   appId: string
@@ -212,6 +218,8 @@ export class DiscordBots {
         onDispatch: (type, data) => {
           if (type === 'READY' && (data.user?.avatar ?? undefined) !== this.entry(appId)?.avatar) this.setAvatar(appId, data.user?.avatar ?? undefined)
           if (type === 'READY') this.note(appId, `connected as ${data.user?.username} in ${data.guilds?.length ?? 0} ${data.guilds?.length === 1 ? 'server' : 'servers'}${noContent ? ', without Message Content' : ''}`)
+          // A new session (a restart, or a reconnect that couldn't resume) hears nothing sent while it was away.
+          if (type === 'READY') void this.catchUp(appId).catch((err) => this.host.log(`discord ${e.name}: catching up failed: ${err?.message ?? err}`))
           if (type === 'GUILD_CREATE' || type === 'GUILD_UPDATE') live.guilds.set(data.id, data.name ?? data.id)
           if (type === 'GUILD_DELETE' && !data.unavailable) live.guilds.delete(data.id)
           if (type === 'MESSAGE_CREATE') void this.onMessage(appId, data).catch((err) => this.note(appId, `a message failed: ${err?.message ?? err}`, true))
@@ -622,6 +630,41 @@ export class DiscordBots {
     for (const h of list) if (h?.author?.bot && h.author.id) this.seenBots.set(String(h.author.id), String(h.author.global_name ?? h.author.username ?? h.author.id))
     return list
   }
+
+  /**
+   * Messages sent while the bot was away (a deploy restarts the service, and Discord's gateway doesn't
+   * replay what a closed session missed): in the channels and DMs it has conversations in, the people's
+   * messages from the last MISSED_MS that came after its own last message there go through onMessage, oldest
+   * first, so the usual rules decide which it answers. Its earlier answers mark where it left off, and
+   * each message's id is the send's clientMessageId, so one already taken isn't taken twice.
+   */
+  async catchUp(appId: string, now = Date.now()) {
+    const e = this.entry(appId)
+    if (!e) return 0
+    const places = Object.keys(e.routes ?? {}).slice(-MISSED_PLACES)
+    let woke = 0
+    for (const channel of places) {
+      const list = await rest(e.token, 'GET', `/channels/${channel}/messages?limit=${MISSED_MESSAGES}`).catch(() => undefined)
+      if (!Array.isArray(list)) continue
+      const sorted = (list as DiscordMessage[]).filter((m) => m && typeof m.id === 'string').sort((a, b) => messageTime(a) - messageTime(b))
+      const lastOwn = Math.max(0, ...sorted.filter((m) => m.author?.id === e.botUserId).map(messageTime))
+      const missed = sorted.filter((m) => !m.author?.bot && messageTime(m) > lastOwn && now - messageTime(m) <= MISSED_MS && !this.caughtUp.has(m.id))
+      for (const m of missed) {
+        this.caughtUp.set(m.id, true)
+        // A channel's messages carry no guild_id over REST; the place's route says it isn't a DM.
+        const msg = { channel_id: channel, ...m } as any
+        if (!msg.guild_id) {
+          const c = await this.channel(appId, e.token, channel).catch(() => undefined)
+          if (c?.guild) msg.guild_id = c.guild
+        }
+        await this.onMessage(appId, msg).catch((err) => this.note(appId, `a missed message failed: ${err?.message ?? err}`, true))
+        woke++
+      }
+    }
+    if (woke) this.note(appId, `caught up on ${woke} message${woke === 1 ? '' : 's'} sent while it was away`)
+    return woke
+  }
+  private caughtUp = new Lru<string, true>(2000)
 
   /** Who may start a turn with this bot (src/inbound/access.ts). */
   private policy(e: DiscordBotEntry): Policy {

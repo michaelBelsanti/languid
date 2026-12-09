@@ -369,3 +369,45 @@ test('a server conversation is answered in the server, approvals go to the owner
   runs.get('r2')!.status = 'done'
   await settle()
 })
+
+test('after a restart, a bot answers DM messages it missed, not ones it answered or old ones', async (t) => {
+  const now = Date.parse('2026-12-09T20:00:00Z')
+  const at = (minAgo: number) => new Date(now - minAgo * 60_000).toISOString()
+  const history = [
+    { id: '105', type: 0, channel_id: 'dm1', author: { id: 'u1' }, content: 'are you back?', timestamp: at(1) },
+    { id: '104', type: 0, channel_id: 'dm1', author: { id: 'u1' }, content: 'hello?', timestamp: at(2) },
+    { id: '103', type: 0, channel_id: 'dm1', author: { id: 'bot1', bot: true }, content: 'answered', timestamp: at(3) },
+    { id: '102', type: 0, channel_id: 'dm1', author: { id: 'u1' }, content: 'answered already', timestamp: at(4) },
+  ]
+  const old = [{ id: '201', type: 0, channel_id: 'dm2', author: { id: 'u1' }, content: 'last week', timestamp: at(60 * 24 * 7) }]
+  const realFetch = globalThis.fetch
+  globalThis.fetch = (async (url: string) => {
+    const path = String(url).replace('https://discord.com/api/v10', '')
+    if (path.startsWith('/channels/dm1/messages?')) return new Response(JSON.stringify(history), { status: 200 })
+    if (path.startsWith('/channels/dm2/messages?')) return new Response(JSON.stringify(old), { status: 200 })
+    if (path === '/channels/dm1' || path === '/channels/dm2') return new Response(JSON.stringify({ type: 1 }), { status: 200 })
+    if (path.startsWith('/channels/') && path.includes('/messages?before=')) return new Response('[]', { status: 200 })
+    return new Response(null, { status: 204 })
+  }) as any
+  t.after(() => {
+    globalThis.fetch = realFetch
+  })
+  const bot: DiscordBotEntry = { appId: 'app1', token: 't'.repeat(60), owner: 'did:plc:owner', agent: 'scout', name: 'scout', botUserId: 'bot1', discordOwner: 'u1', addedAt: new Date(now).toISOString(), routes: { dm1: 'th1', dm2: 'th2' } }
+  const state: State = { pds: '', agents: {}, runners: {}, discordBots: { app1: bot } }
+  const sends: any[] = []
+  const bots = new DiscordBots({
+    quietMs: () => 0,
+    load: () => structuredClone(state),
+    update: (change) => change(state),
+    send: async (_b, input) => {
+      sends.push(input)
+      return { run: `r${sends.length}`, thread: input.thread ?? 'th', accepted: 'started', since: 0 }
+    },
+    run: () => ({ status: 'done', events: [{ seq: 0, type: 'tool_call', id: 'd', tool: 'dismiss', arguments: '{}' }] }),
+    answer: async () => false,
+    log: () => {},
+  })
+  assert.equal(await bots.catchUp('app1', now), 2)
+  assert.deepEqual(sends.map((s) => [s.clientMessageId, s.thread]), [['discord:104', 'th1'], ['discord:105', 'th1']], 'the two after its answer, oldest first, in the DM thread')
+  assert.equal(await bots.catchUp('app1', now), 0, 'a second reconnect takes none of them again')
+})
