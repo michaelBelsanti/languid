@@ -13,5 +13,5 @@ test('an empty state is an icon, a heading, a sentence and one button', () => {
 
 test('an empty Inbox is Inbox zero, with the snail on the grass, and goes Home', () => {
   const html = String(inboxPage({ items: [], now: Date.now() }).body)
-  assert.match(html, /<div class="k-zero fill"><span class="art"><svg viewBox="30 66 140 90" aria-hidden="true"[^]*?<\/svg><\/span><h2>Inbox zero<\/h2><p>Time to touch some grass<\/p><a class="k-zero-go" href="\/">Go to Home<\/a>/)
+  assert.match(html, /<div class="k-zero fill"><span class="art"><svg viewBox="30 66 140 90" aria-hidden="true"[^]*?<\/svg><\/span><h2>Inbox zero<\/h2><p>Time to touch some grass<\/p><a class="k-zero-go" href="\/">Go Home<\/a>/)
 })
