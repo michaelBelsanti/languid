@@ -3618,6 +3618,7 @@ export function terminalConfirmPage(
   return terminalPage(
     200,
     `<h1>Sign in your terminal</h1>` +
+      `<p class="tl-sub">Approve only if you just ran <code>languid login</code> and your terminal shows this code. The terminal gets full access to your account. If someone sent you this link, deny it.</p>` +
       `<div class="tl-code"><span class="tl-label" id="tl-code">Terminal code</span><code aria-labelledby="tl-code">${esc(v.code)}</code></div>` +
       `<div><span class="tl-label">Account</span><span class="tl-who" title="${esc(v.did)}"><span class="tl-av" aria-hidden="true">${esc(initial)}</span><span class="h">${esc(v.handle)}</span></span></div>` +
       `<form class="tl-act" method="post" action="/oauth/login/decide"><input type="hidden" name="flow" value="${esc(v.flow)}">` +
