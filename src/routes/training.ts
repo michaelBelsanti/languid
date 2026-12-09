@@ -1,24 +1,26 @@
 // /training: the owner's training runs (src/training.ts). Gated to TRAINING_HANDLES.
 import type http from 'node:http'
 import { newRunPage, runPage, trainingPage } from '../training-page.ts'
-import { runFromForm, Training, TRAINING_PATH, trainingAllowed } from '../training.ts'
+import { runFromForm, Training, TRAINING_PATH } from '../training.ts'
 import { notFoundPage, sentence, simplePage } from '../web.ts'
 import type { PageCtx, Route } from './ctx.ts'
 
 export interface TrainingDeps {
   training: Training
+  /** The one Training gate (server.ts canTrain). */
+  canTrain: (did: string, handle?: string) => boolean
   /** The owner's agents, by name, with their DIDs. */
   agentsOf: (did: string) => { name: string; did?: string }[]
 }
 
 export function trainingRoutes(ctx: PageCtx, deps: TrainingDeps): Route[] {
   const { log, signedInPage, readText, writePage, seeOther, seeOtherWithNotice, takeNotice } = ctx
-  const { training, agentsOf } = deps
+  const { training, agentsOf, canTrain } = deps
 
   async function request(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = signedInPage(req, res, ip, true)
     if (!who) return
-    if (!trainingAllowed(who.handle)) return writePage(req, res, notFoundPage(url.pathname))
+    if (!canTrain(who.did, who.handle)) return writePage(req, res, notFoundPage(url.pathname))
     const path = url.pathname.replace(/\/$/, '') || TRAINING_PATH
     const consume = req.method === 'GET'
     const noticeFor = (p: string) => {

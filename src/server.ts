@@ -1418,9 +1418,13 @@ export function createService(opts: ServeOptions) {
       return !forAgent || forAgent === agent
     })
   }
-  /** Training is only for TRAINING_HANDLES for now (Cameron, 2026-12-09). */
+  /**
+   * Who may use Training: the one gate the rail, the pages and the XRPC methods all ask. For now TRAINING_HANDLES
+   * (Cameron, 2026-12-09); later the $100+ support plans open it too (an owner entitlement, "training").
+   */
+  const canTrain = (did: string, handle?: string) => trainingAllowed(handle ?? reads.view().owners?.[did]?.handle)
   const trainingCaller = (caller: { did: string; handle?: string }) => {
-    if (!trainingAllowed(caller.handle ?? reads.view().owners?.[caller.did]?.handle)) throw new XrpcHttpError(404, 'MethodNotImplemented', 'no such method')
+    if (!canTrain(caller.did, caller.handle)) throw new XrpcHttpError(404, 'MethodNotImplemented', 'no such method')
   }
   /**
    * The agent a URL's /agents/<segment> means: its full handle (scout.languid.ai, the form links use) or, from older
@@ -6595,7 +6599,7 @@ export function createService(opts: ServeOptions) {
           ? groups.index.groups(did).filter((g) => g.status === 'member').map((g) => ({ label: g.displayName ?? g.handle, href: threadsPath(state.agents[agent!].agent.handle, g.group), waiting: (g.cards ?? []).filter((c) => c.state === 'needsYou').length }))
           : []
         // Every app page has the rail (Rail + Trail: the chat 2026-12-05, every page 2026-12-07).
-        const railView = { handle: who.handle, avatar, agents, path, agent, creditUsd, accounts, inbox, notices, groups: sideGroups, training: trainingAllowed(who.handle) }
+        const railView = { handle: who.handle, avatar, agents, path, agent, creditUsd, accounts, inbox, notices, groups: sideGroups, training: canTrain(who.did, who.handle) }
         nav = appRail(railView)
         // The header names the agent and switches it: on the agent's own pages, and Home, whose composer talks to it. Other
         // account pages (Inbox, Settings) are no one agent's.
@@ -13309,7 +13313,7 @@ export function createService(opts: ServeOptions) {
       resolveHandle: (handle) => resolveHandle(reads.view().pds, handle),
       setPassword: (did, password) => setAccountPassword(reads.view().pds, did, password),
     }),
-    ...trainingRoutes(pageCtx, { training, agentsOf: (did) => Object.values(reads.view().agents).filter((a) => a.owner === did).map((a) => ({ name: a.name, did: a.agent.did })) }),
+    ...trainingRoutes(pageCtx, { training, canTrain, agentsOf: (did) => Object.values(reads.view().agents).filter((a) => a.owner === did).map((a) => ({ name: a.name, did: a.agent.did })) }),
     ...inboxRoutes(pageCtx, {
       store,
       answerApproval,
