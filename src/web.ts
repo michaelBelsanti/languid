@@ -936,6 +936,11 @@ const STYLE = [
   '.ch-earlier{margin:0 0 var(--s-3);padding-bottom:var(--s-3);border-bottom:1px solid var(--hair)}',
   '.ch-earlier>summary{width:max-content;cursor:pointer;list-style:none;font-size:var(--t-xs);color:var(--muted)}.ch-earlier>summary::-webkit-details-marker{display:none}.ch-earlier>summary:hover{color:var(--fg)}',
   '.ch-row{margin:var(--s-2) 0 0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:var(--t-sm);line-height:1.45;color:var(--ink2)}.ch-row .ch-name{margin-right:var(--s-2)}',
+  // A bsky.app post link alone on its line in a reply (embedPosts in the chat script): the post, framed like a channel post.
+  '.bsky-embed{max-width:460px}.md>.bsky-embed{margin:var(--s-3) 0}.bsky-embed .ch-by{margin:0}.bsky-embed .ch-text{margin:var(--s-1) 0 0}.bsky-embed .bsky-counts{margin:var(--s-2) 0 0}',
+  '.bsky-pics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s-1);margin-top:var(--s-3)}.bsky-pics[data-n="1"]{grid-template-columns:minmax(0,1fr)}',
+  '.bsky-pics img{display:block;width:100%;aspect-ratio:1;object-fit:cover;border-radius:var(--r-block);background:var(--box)}.bsky-pics[data-n="1"] img{aspect-ratio:auto;max-height:360px}',
+  '.bsky-counts{margin:var(--s-2) 0 0;font-size:var(--t-xs);color:var(--muted)}',
   // While a run works, one quiet line holds the place the reply will land: a breathing dot and what the agent is doing. Never partial tokens.
   // Working: the running shell and one muted line, close under what was just said and close over the box.
   '.msg.working .pip{width:7px;height:7px;border-radius:50%;background:var(--green)}',
@@ -5474,6 +5479,56 @@ export const CHAT_JS = String.raw`(() => {
     }
     return out
   }
+  // A bsky.app post link alone on its line becomes the post, read by the service (src/bsky-embed.ts) and drawn
+  // like a channel post. The link stays when the post can't be read.
+  const POST_LINK = /^https:\/\/bsky\.app\/profile\/[^\/\s]+\/post\/[A-Za-z0-9]+\/?$/
+  const postsRead = new Map()
+  const postTimeWords = (iso) => {
+    const d = new Date(iso)
+    return isNaN(d) ? '' : d.toLocaleString([], { month: 'short', day: 'numeric', year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric', hour: 'numeric', minute: '2-digit' })
+  }
+  function postNode(post) {
+    const box = el('div', 'ch-card bsky-embed')
+    const by = box.appendChild(el('p', 'ch-by'))
+    by.appendChild(el('span', 'ch-name', post.author.name))
+    if (post.author.handle !== post.author.name) by.appendChild(el('span', 'ch-handle', '@' + post.author.handle))
+    const time = by.appendChild(el('a', 'ch-time', post.at ? postTimeWords(post.at) : 'Bluesky'))
+    time.href = post.url
+    time.target = '_blank'
+    time.rel = 'noopener noreferrer'
+    if (post.text) box.appendChild(el('p', 'ch-text', post.text))
+    if (post.images) {
+      const pics = box.appendChild(el('div', 'bsky-pics'))
+      pics.dataset.n = String(post.images.length)
+      for (const i of post.images) {
+        const img = pics.appendChild(el('img'))
+        img.src = i.thumb
+        img.alt = i.alt
+        img.loading = 'lazy'
+      }
+    }
+    const counts = [[post.replies, 'reply', 'replies'], [post.reposts, 'repost', 'reposts'], [post.likes, 'like', 'likes']].filter((c) => c[0])
+    if (counts.length) box.appendChild(el('p', 'bsky-counts', counts.map((c) => c[0] + ' ' + (c[0] === 1 ? c[1] : c[2])).join(' · ')))
+    return box
+  }
+  function embedPosts(node) {
+    for (const p of node.querySelectorAll('p')) {
+      const a = p.querySelector('a')
+      if (!a || !POST_LINK.test(a.href) || ![...p.childNodes].every((n) => n === a || (n.nodeType === 3 && !n.textContent.trim()))) continue
+      const url = a.href
+      if (!postsRead.has(url)) postsRead.set(url, api('/bsky-post?url=' + encodeURIComponent(url)).catch((err) => {
+        // The link stays as it is.
+        console.debug('bsky post not shown', err.message)
+        return null
+      }))
+      postsRead.get(url).then((post) => {
+        if (!post || !p.isConnected) return
+        const stick = atBottom()
+        p.replaceWith(postNode(post))
+        if (stick) toBottom()
+      })
+    }
+  }
   /** Shows text as markdown, or as plain text if rendering fails, and keeps the markdown for the reply's copy button. */
   const sources = new WeakMap()
   const render = (node, text) => {
@@ -5481,6 +5536,7 @@ export const CHAT_JS = String.raw`(() => {
     try {
       node.replaceChildren(md(text))
       node.classList.add('md')
+      embedPosts(node)
     } catch {
       node.textContent = text
       node.classList.remove('md')

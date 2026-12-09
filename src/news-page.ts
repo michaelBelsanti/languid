@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 324, date: '2026-12-09', title: 'Bluesky links show the post', body: 'When your agent puts a Bluesky post link on a line of its own, the chat shows the post itself: who wrote it, the text, its images and how many likes it has. Its time opens the post on Bluesky.', href: '/docs/agents#use-the-browser-chat' },
   { n: 323, date: '2026-12-09', title: 'Self-hosting: computers on your network', body: 'Computers on your network can join a self-hosted Languid that listens on 127.0.0.1 for you: set LANGUID_COMPUTERS_URL to the address they use, such as http://192.168.1.5:2590, and join codes and the install command use it. Joining a Linux server as root sets up a system service that starts at boot.', href: '/docs/self-host#connect-computers-on-your-network' },
   { n: 322, date: '2026-12-09', title: 'Your agent sees images in Colibri', body: 'Images attached to a Colibri message go to your agent as images, up to four, so it can answer about a screenshot. Other files are named in the message.', href: '/docs/colibri' },
   { n: 321, date: '2026-12-09', title: 'Self-hosting: email over SMTP', body: 'A self-hosted Languid can send sign-up links, password resets and notifications through your own mail server: set LANGUID_SMTP_URL and LANGUID_SMTP_FROM.', href: '/docs/self-host#turn-on-more-features' },

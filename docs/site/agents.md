@@ -157,6 +157,7 @@ Your agent's [memory blocks](#memory-blocks) carry across all threads.
 
 - **Speak:** tap the mic in the message box. Your words appear as text you can edit before you send.
 - **Copy:** use the button beside 👍 and 👎 on any reply, or **Copy** on a code block.
+- **Bluesky posts:** a Bluesky post link on a line of its own in a reply shows as the post, with its author, text, images and counts. Its time opens the post on Bluesky.
 - **Scrolling:** a message you send moves to the top, with its reply coming in under it. Scroll up to read back and nothing moves you; the round arrow over the message box takes you to the latest.
 - **Drafts:** what you type and don't send stays in that thread's message box, in this browser, until you send it.
 - **Background tabs:** the tab's title says **Done**, **Needs you**, **Stopped** or **Failed** when something happens while you're looking elsewhere.
