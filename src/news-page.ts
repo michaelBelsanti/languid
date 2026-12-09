@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 333, date: '2026-12-09', title: 'A centered front page', body: 'The signed-out front page now centers its heading, sign-in and the three lines under them.', href: '/docs' },
   { n: 332, date: '2026-12-09', title: 'Learn from your corrections', body: 'Standards has a Learn from your corrections switch: each night Languid reads your agent\u2019s conversations, and where you or a member corrected your agent, writes tests for the lesson. Run now reads the last 7 days. Lessons about what your agent did, such as which tool it used, are checked by replaying the step.', href: '/docs/standards#learn-from-your-corrections-every-night' },
   { n: 331, date: '2026-12-09', title: 'Product analytics is now Languid Analytics', body: 'Product analytics has a new name: Languid Analytics. It\u2019s the same feature in the same places, in Settings and in the docs.', href: '/docs/analytics' },
   { n: 330, date: '2026-12-09', title: 'Agent settings on one page', body: 'An agent\u2019s Settings is one page now, with its parts listed at the left: Model first, then Profile, Instructions, Threads, Computers, Tools, Permissions and Advanced. No more tabs inside tabs.', href: '/docs/agents#change-your-agents-settings' },
