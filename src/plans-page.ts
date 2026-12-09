@@ -28,7 +28,7 @@ type Perk = { label: string; sub: string; at: (usd: number) => string | boolean;
 
 function perkRows(markupPct: number): Perk[] {
   return [
-    { label: 'Model credit each month', sub: 'Half of your plan, for Languid’s hosted model and web search', at: (usd) => dollars(supportCredit(usd)) },
+    { label: 'Model credit each month', sub: 'Half of your plan, for Languid’s hosted model, web search and Auto approvals', at: (usd) => dollars(supportCredit(usd)) },
     { label: 'Agent accounts', sub: 'Agents with their own handle, run by Languid', at: (usd) => (SUPPORT_AGENT_ACCOUNTS[usd] ? String(SUPPORT_AGENT_ACCOUNTS[usd]) : false) },
     { label: `No ${markupPct}% fee on credit`, sub: 'Credit you buy costs what the provider charges', at: (usd) => usd >= SUPPORT_NO_MARKUP_FROM },
     { label: 'Early access', sub: 'New features before they open to everyone', at: (usd) => usd >= SUPPORT_EARLY_FROM },
