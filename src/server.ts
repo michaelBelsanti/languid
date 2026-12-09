@@ -8030,7 +8030,7 @@ export function createService(opts: ServeOptions) {
             return send(200, { signIn })
           }
           if (rule) {
-            log(`chat: ${who.handle} always allowed ${rule.xrpc ? rule.xrpc : rule.service ? serviceLabel(rule.service) : rule.domain ? rule.domain : `${rule.command ? `\`${rule.command}\`` : rule.tool} on ${rule.computer}`} for ${name} (run ${r.id})`)
+            log(`chat: ${who.handle} always allowed ${rule.xrpc ? rule.xrpc : rule.service ? serviceLabel(rule.service) : rule.domain ? rule.domain : `${rule.command ? `\`${scrub(rule.command, 200)}\`` : rule.tool} on ${rule.computer}`} for ${name} (run ${r.id})`)
             return send(200, { rule })
           }
           log(`chat: ${who.handle} ${approved === true ? 'approved' : 'denied'} ${id} in run ${r.id}`)
@@ -8244,7 +8244,7 @@ export function createService(opts: ServeOptions) {
     if (!r || !runs.controls(run)?.approvals.has(callId)) return false
     try {
       const { rule } = await answerCall(await store(r.agent, r.owner), r, callId, approved, !!always && approved, { by: r.owner, via })
-      if (rule) log(`${via}: always allowed ${rule.xrpc ? rule.xrpc : rule.service ? serviceLabel(rule.service) : rule.domain ? rule.domain : `${rule.command ? `\`${rule.command}\`` : rule.tool} on ${rule.computer}`} for ${r.agent} (run ${r.id})`)
+      if (rule) log(`${via}: always allowed ${rule.xrpc ? rule.xrpc : rule.service ? serviceLabel(rule.service) : rule.domain ? rule.domain : `${rule.command ? `\`${scrub(rule.command, 200)}\`` : rule.tool} on ${rule.computer}`} for ${r.agent} (run ${r.id})`)
       return true
     } catch (e: any) {
       if (e instanceof XrpcHttpError && e.status === 409) return false
