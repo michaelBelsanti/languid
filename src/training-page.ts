@@ -19,11 +19,15 @@ const pct = (x: number) => `${Math.round(x * 100)}%`
 
 const CSS =
   '<style>' +
-  '.tr-form .k-kv dd{display:block}.tr-form label.opt{display:flex;gap:var(--s-3);align-items:flex-start;padding:var(--s-1) 0;font-size:var(--t-md)}' +
-  '.tr-form label.opt input{margin-top:.3rem;accent-color:var(--fg)}.tr-form label.opt span small{display:block;font-size:var(--t-sm);color:var(--muted)}' +
-  '.tr-form label.opt.off{color:var(--muted)}.tr-form .row{display:flex;flex-wrap:wrap;gap:var(--s-2);align-items:center}' +
-  '.tr-form .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s-3);max-width:26rem;padding-top:var(--s-3)}.tr-form .grid label{font-size:var(--t-sm);color:var(--muted)}.tr-form .grid input{width:100%}' +
-  '.tr-form details summary{cursor:pointer;font-size:var(--t-sm);color:var(--muted)}.tr-form .go{display:flex;justify-content:flex-end;gap:var(--s-2);max-width:46rem;padding-top:var(--s-5)}' +
+  '.tr-form{max-width:46rem}.tr-form .k-kv dt label{margin:0;font:inherit;color:inherit}' +
+  '.tr-form .k-kv dd>select,.tr-form .k-kv dd>input:not(.n){flex:1 1 auto;width:100%;max-width:26rem;min-width:0}' +
+  '.tr-form .k-kv dd>input.n{flex:none;width:5rem;text-align:right;font-variant-numeric:tabular-nums}.tr-form .u{font-size:var(--t-sm);color:var(--muted)}' +
+  '.tr-form .k-kv dd{font-size:var(--t-sm)}' +
+  '.tr-seg{display:inline-flex;border:var(--hairline) solid var(--muted);border-radius:var(--r-pill);height:var(--control);overflow:hidden}' +
+  '.tr-seg label{display:flex;align-items:center;margin:0;padding:0 var(--s-3);font-size:var(--t-sm);color:var(--muted);cursor:pointer}.tr-seg label+label{border-left:var(--hairline) solid var(--muted)}' +
+  '.tr-seg label:has(input:checked){background:var(--fg);color:var(--bg)}.tr-seg input{position:absolute;opacity:0;width:1px;height:1px}' +
+  '.tr-form details{width:100%}.tr-form .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s-3);max-width:26rem;padding-top:var(--s-3)}.tr-form .grid label{display:grid;gap:var(--s-1);margin:0;font-size:var(--t-sm);color:var(--muted)}.tr-form .grid input{width:100%}' +
+  '.tr-form details summary{cursor:pointer;font-size:var(--t-sm);color:var(--muted);width:fit-content}.tr-form .go{display:flex;justify-content:flex-end;gap:var(--s-2);padding-top:var(--s-5)}' +
   '.tr-chart{max-width:46rem}.tr-chart svg{display:block;width:100%;height:auto;color:var(--fg)}.tr-chart .ax{display:flex;justify-content:space-between;font-size:var(--t-xs);color:var(--muted);padding-top:var(--s-1);font-variant-numeric:tabular-nums}' +
   '.tr-table{width:100%;max-width:46rem;border-collapse:collapse;font-variant-numeric:tabular-nums}.tr-table th,.tr-table td{text-align:left;padding:var(--s-2) var(--s-3) var(--s-2) 0;border-bottom:var(--hairline) solid var(--hair);font-size:var(--t-sm)}' +
   '.tr-table th{font-size:var(--t-xs);font-weight:var(--w-medium);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}' +
@@ -62,34 +66,38 @@ export function trainingPage(v: { runs: { key: string; run: TrainRun }[]; now: n
   )
 }
 
-export function newRunPage(v: { agents: { name: string }[]; agent?: string; checkpoints: { sampler: string; label: string }[]; notice?: { text: string; error?: boolean }; form?: URLSearchParams }): Page {
+export function newRunPage(v: { agents: { name: string; handle?: string }[]; agent?: string; checkpoints: { sampler: string; label: string }[]; notice?: { text: string; error?: boolean }; form?: URLSearchParams }): Page {
   const f = v.form
   const val = (k: string, d: string) => esc(f?.get(k) ?? d)
   const agent = f?.get('agent') ?? v.agent ?? v.agents[0]?.name
   const base = f?.get('base') ?? BASES[0].id
-  const method = f?.get('method') ?? 'sft'
-  const agents = `<select name="agent" aria-label="Agent">${v.agents.map((a) => `<option${a.name === agent ? ' selected' : ''}>${esc(a.name)}</option>`).join('')}</select>`
-  const bases = [...BASES.map((b) => ({ id: b.id, label: b.name, note: b.free ? 'Free on Tinker.' : 'Tinker bills you.' })), ...v.checkpoints.map((c) => ({ id: c.sampler, label: c.label, note: 'Continues from this checkpoint.' }))]
-    .map((b) => `<label class="opt"><input type="radio" name="base" value="${esc(b.id)}"${b.id === base ? ' checked' : ''}><span>${esc(b.label)}<small>${esc(b.note)}</small></span></label>`)
-    .join('')
-  const methods = METHODS.map(([k, name, line]) => {
-    const ready = READY_METHODS.includes(k)
-    return `<label class="opt${ready ? '' : ' off'}"><input type="radio" name="method" value="${k}"${k === method && ready ? ' checked' : ''}${ready ? '' : ' disabled'}><span>${esc(name)}<small>${esc(ready ? line : `${line} Not ready yet.`)}</small></span></label>`
-  }).join('')
+  const opt = (value: string, label: string, on: boolean) => `<option value="${esc(value)}"${on ? ' selected' : ''}>${esc(label)}</option>`
+  const agents = `<select name="agent" id="tr-agent">${v.agents.map((a) => opt(a.name, a.handle ?? a.name, a.name === agent)).join('')}</select>`
+  const bases =
+    `<select name="base" id="tr-base">` +
+    BASES.map((b) => opt(b.id, b.free ? `${b.name} · free` : b.name, b.id === base)).join('') +
+    (v.checkpoints.length ? `<optgroup label="Your checkpoints">${v.checkpoints.map((c) => opt(c.sampler, c.label, c.sampler === base)).join('')}</optgroup>` : '') +
+    `</select>`
+  // Only methods that run are offered; one is shown as it is, more as a segmented control.
+  const ready = METHODS.filter(([k]) => READY_METHODS.includes(k))
+  const picked = f?.get('method') ?? ready[0][0]
+  const methods =
+    ready.length === 1
+      ? `<input type="hidden" name="method" value="${ready[0][0]}"><span>${esc(ready[0][1])}</span>`
+      : `<span class="tr-seg" role="radiogroup" aria-label="Method">${ready.map(([k, name]) => `<label><input type="radio" name="method" value="${k}"${k === picked ? ' checked' : ''}>${esc(name)}</label>`).join('')}</span>`
+  const field = (id: string, label: string, control: string) => `<div><dt><label for="${id}">${label}</label></dt><dd>${control}</dd></div>`
   const num = (name: string, label: string, d: string) => `<label>${label}<input name="${name}" value="${val(name, d)}" inputmode="decimal"></label>`
   const form =
-    `<form class="tr-form" method="post" action="${TRAINING_PATH}/new"><input type="hidden" name="action" value="create">` +
-    kv([
-      ['Agent', agents],
-      ['Name', `<input name="name" value="${val('name', '')}" placeholder="${esc(agent ? `${agent}-${new Date().toISOString().slice(0, 10)}` : '')}" aria-label="Run name" maxlength="60">`],
-      ['Start from', bases],
-      ['Method', methods],
-      ['Learns from', `<input name="file" value="${val('file', '')}" placeholder="~/data/train.jsonl" aria-label="Training file" style="width:100%"><span class="k-note">A JSONL file of chat examples on the computer that trains. Holdout standards are never trained on.</span>`],
-      ['Check every', `<span class="row"><input name="every" value="${val('every', '50')}" inputmode="numeric" aria-label="Steps between checks" style="width:5rem"> steps, and at the end</span>`],
-      ['Settings', `<details><summary>LoRA ${val('rank', '16')} · batch ${val('batch', '16')} · learning rate ${val('lr', '1e-4')} · ${val('epochs', '1')} epoch</summary><div class="grid">${num('rank', 'LoRA rank', '16')}${num('batch', 'Batch', '16')}${num('lr', 'Learning rate', '1e-4')}${num('epochs', 'Epochs', '1')}</div></details>`],
-      ['Runs on', `<span>Your computer, on Tinker with your key. Start it with <code>languid train work</code>.</span>`],
-    ]) +
-    `<div class="go"><a class="k-btn" href="${TRAINING_PATH}">Cancel</a><button class="k-primary">Start training</button></div></form>`
+    `<form class="tr-form" method="post" action="${TRAINING_PATH}/new"><input type="hidden" name="action" value="create"><dl class="k-kv">` +
+    field('tr-agent', 'Agent', agents) +
+    field('tr-name', 'Name', `<input id="tr-name" name="name" value="${val('name', '')}" placeholder="${esc(agent ? `${(v.agents.find((a) => a.name === agent)?.handle ?? agent).split('.')[0]}-${new Date().toISOString().slice(0, 10)}` : '')}" maxlength="60">`) +
+    field('tr-base', 'Start from', bases) +
+    `<div><dt>Method</dt><dd>${methods}</dd></div>` +
+    field('tr-file', 'Training data', `<input id="tr-file" name="file" value="${val('file', '')}" placeholder="~/data/train.jsonl" spellcheck="false">`) +
+    field('tr-every', 'Check every', `<input id="tr-every" class="n" name="every" value="${val('every', '50')}" inputmode="numeric"><span class="u">steps</span>`) +
+    `<div><dt>Settings</dt><dd><details><summary>LoRA ${val('rank', '16')} · batch ${val('batch', '16')} · learning rate ${val('lr', '1e-4')} · ${val('epochs', '1')} epoch</summary><div class="grid">${num('rank', 'LoRA rank', '16')}${num('batch', 'Batch', '16')}${num('lr', 'Learning rate', '1e-4')}${num('epochs', 'Epochs', '1')}</div></details></dd></div>` +
+    `<div><dt>Runs on</dt><dd><span>Your computer, with <code>languid train work</code></span></dd></div>` +
+    `</dl><div class="go"><a class="k-btn" href="${TRAINING_PATH}">Cancel</a><button class="k-primary">Start training</button></div></form>`
   return page(
     200,
     'New run · Training · Languid',

@@ -317,7 +317,7 @@ export function parseReport(input: unknown): Report {
 }
 
 /** A new run from the page's form, checked. Throws a sentence for the owner when something is off. */
-export function runFromForm(form: URLSearchParams, agents: { name: string; did?: string }[], owner: string): Omit<TrainRun, 'status' | 'createdAt' | 'updatedAt'> {
+export function runFromForm(form: URLSearchParams, agents: { name: string; did?: string; handle?: string }[], owner: string): Omit<TrainRun, 'status' | 'createdAt' | 'updatedAt'> {
   const agent = agents.find((a) => a.name === form.get('agent'))
   if (!agent) throw new Error('Pick an agent.')
   const base = form.get('base') ?? ''
@@ -337,6 +337,6 @@ export function runFromForm(form: URLSearchParams, agents: { name: string; did?:
   if (!Number.isInteger(settings.epochs) || settings.epochs < 1 || settings.epochs > 20) throw new Error('Epochs is 1 to 20.')
   const checkEvery = n('every', 50)
   if (!Number.isInteger(checkEvery) || checkEvery < 0 || checkEvery > 100_000) throw new Error('Check every 0 or more steps.')
-  const name = (form.get('name') ?? '').trim().slice(0, 60) || `${agent.name}-${new Date().toISOString().slice(0, 10)}`
+  const name = (form.get('name') ?? '').trim().slice(0, 60) || `${(agent.handle ?? agent.name).split('.')[0]}-${new Date().toISOString().slice(0, 10)}`
   return { owner, agent: agent.name, ...(agent.did ? { agentDid: agent.did } : {}), name, base, method, data: { file }, settings, checkEvery }
 }

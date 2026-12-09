@@ -1,6 +1,6 @@
 // /training: the owner's training runs (src/training.ts). Gated to TRAINING_HANDLES.
 import type http from 'node:http'
-import { newRunPage, runPage, trainingPage, modelName } from '../training-page.ts'
+import { newRunPage, runPage, trainingPage } from '../training-page.ts'
 import { runFromForm, Training, TRAINING_PATH, trainingAllowed } from '../training.ts'
 import { notFoundPage, sentence, simplePage } from '../web.ts'
 import type { PageCtx, Route } from './ctx.ts'
@@ -33,7 +33,7 @@ export function trainingRoutes(ctx: PageCtx, deps: TrainingDeps): Route[] {
       if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))
       form = new URLSearchParams(await readText(req, 16 * 1024))
     } else if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Not allowed', '<p>Use the page.</p>'))
-    const agents = agentsOf(who.did)
+    const agents = agentsOf(who.did).map((a) => ({ ...a, handle: ctx.handleOf(a.name) }))
 
     if (path === TRAINING_PATH) {
       if (form) return seeOther(res, TRAINING_PATH)
@@ -42,7 +42,7 @@ export function trainingRoutes(ctx: PageCtx, deps: TrainingDeps): Route[] {
 
     if (path === `${TRAINING_PATH}/new`) {
       const checkpoints = async () =>
-        (await training.list(who.did)).filter((r) => r.run.sampler && r.run.status === 'done').map((r) => ({ sampler: r.run.sampler!, label: `${r.run.name} (${modelName(r.run.sampler!)})` }))
+        (await training.list(who.did)).filter((r) => r.run.sampler && r.run.status === 'done').map((r) => ({ sampler: r.run.sampler!, label: r.run.name }))
       if (form) {
         try {
           const key = await training.create(runFromForm(form, agents, who.did))
