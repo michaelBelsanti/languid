@@ -1231,8 +1231,15 @@ export function caseFromThread(
   return { rkey: `saved-${marked.rkey}`, value, changedBlocks }
 }
 
-/** languid's lexicons (lexicons/*.json), for validating eval records. */
+let loadedLexicons: Lexicons | undefined
+/** languid's lexicons (lexicons/*.json), for validating eval records. Read once: reading and compiling them
+ * for every case blocked the service's event loop for 1.5s on one ai.languid.eval.putCases (2026-12-09). */
 export function lexicons(): Lexicons {
+  loadedLexicons ??= readLexicons()
+  return loadedLexicons
+}
+
+function readLexicons(): Lexicons {
   const dir = path.resolve(import.meta.dirname, '..', 'lexicons')
   // com.atproto.repo.strongRef, as atproto publishes it, for refs to public records.
   const strongRef = { lexicon: 1, id: 'com.atproto.repo.strongRef', defs: { main: { type: 'object', required: ['uri', 'cid'], properties: { uri: { type: 'string', format: 'at-uri' }, cid: { type: 'string', format: 'cid' } } } } }
