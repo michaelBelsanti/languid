@@ -169,6 +169,16 @@ Cameron asked for it on 2026-12-01 ("can we integrate now"). Agents join Spaces 
 - Tools run where they always do: this machine (in the session's folder) when it has joined as one of the agent's computers, else the agent's default. The client's `fs/*`, `terminal/*` and `mcpServers` are not used.
 - **Not decided**: serving as the folder's computer runner from the ACP process (phase 2), a streamed run feed instead of polling, listing in the ACP registry, ACP v2, a hosted WebSocket endpoint for remote ACP clients.
 
+## Fine-tuning and rollouts (2026-12-08)
+
+The request is [../requests/fine-tuning-on-languid.md](../requests/fine-tuning-on-languid.md). Decided:
+
+- **Training never writes to the agent's production space** (Cameron, 2026-12-08: "you may not want to taint the production space with a training run"). Each run gets its own space; rollouts fork the run's snapshot of the agent into scratch spaces, as eval trials do. A checkpoint reaches production only through the holdout gate and the owner's yes.
+- **Any provider's outputs may be trained on** (Cameron, 2026-12-08); owners check their provider's terms ([../decisions.md](../decisions.md)).
+- **Tinker checkpoints run as "Your own server"** through Tinker's Anthropic-compatible API (phase 1, shipped 2026-12-08). Tinker is for experiments, not production. Its free Inkling 2 Mini id costs nothing; say so wherever Tinker is offered (Cameron, 2026-12-09).
+- **The trainer runs as a runner job for now** (Cameron, 2026-12-09: "keep it on runners right now because it's cheap and easy"). It must also be able to run on a cloud computer for bigger runs, because training is meant to become a cloud service. Never on the host.
+- **Not decided:** who gets it first beyond Cameron's own agents, and how a promoted checkpoint is served in production.
+
 ## Inbox: repeated asks (2026-11-27)
 
 Identical waiting asks (same agent, tool, arguments, computer, MCP server and routine; same thread for chat asks) show as one Inbox card with a count ("7 runs are waiting on this"), and Allow, Always allow or Deny answers every request behind it (`groupApprovals` in `src/inbox-page.ts`). Each request stays its own record on the PDS. Tool questions (elicitations) are never merged. The Machines list tags a Machine with how many runs wait on the owner.
