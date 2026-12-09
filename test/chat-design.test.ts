@@ -155,7 +155,7 @@ test('every app page has the rail, and the rail marks the page it is on', () => 
   // With no agent, the circle is New agent, and there are no agent pages to go to.
   const none = appRail({ handle: 'me.test', agents: [], path: '/' })
   assert.match(none, /<a class="rail-av new" href="\/agents\/new" title="New agent">/)
-  assert.doesNotMatch(none, /data-find|\/memory|\/routines/)
+  assert.doesNotMatch(none, /\/threads|\/memory|\/routines/)
 })
 
 test('the rail: the snail, Home, Inbox with its count, Threads, Memory, Routines, then Settings and the account', () => {
@@ -165,9 +165,10 @@ test('the rail: the snail, Home, Inbox with its count, Threads, Memory, Routines
   assert.equal(rail.match(/class="logo"/g)?.length, 1)
   assert.doesNotMatch(rail, /class="shell/)
   assert.doesNotMatch(rail, /id="agent-switch"/)
-  assert.deepEqual([...rail.matchAll(/<a class="rb" href="([^"]+)"[^>]*>/g)].map((m) => m[1]), ['/', '/inbox', '/agents/scout?find', '/agents/scout/memory', '/agents/scout/routines', '/settings'])
-  // On the chat page, Threads is the one marked; it opens the palette.
-  assert.match(rail, /<a class="rb" href="\/agents\/scout\?find" title="Threads" data-nav="threads" aria-current="page" data-find data-base="\/agents\/scout" aria-haspopup="dialog">/)
+  assert.deepEqual([...rail.matchAll(/<a class="rb" href="([^"]+)"[^>]*>/g)].map((m) => m[1]), ['/', '/inbox', '/agents/scout/threads', '/agents/scout/memory', '/agents/scout/routines', '/settings'])
+  // On the chat page, Threads is the one marked; it goes to the threads page, not the palette.
+  assert.match(rail, /<a class="rb" href="\/agents\/scout\/threads" title="Threads" data-nav="threads" aria-current="page" data-base="\/agents\/scout">/)
+  assert.doesNotMatch(rail, /data-find/)
   assert.match(rail, /href="\/inbox"[^>]*>[^]*?<span class="rl">Inbox<\/span><span class="state count" title="2 waiting on you">2<\/span><\/a>/)
   assert.doesNotMatch(appRail({ handle: 'me.test', agents, path: '/agents/scout' }), /class="state count"/)
   // The account is a circle; the credit is the first row of its menu.

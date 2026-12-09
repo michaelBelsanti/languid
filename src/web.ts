@@ -662,7 +662,7 @@ const SYSTEM = [
   // Page titles on a phone: about 32px, so a title doesn't take a sixth of the screen.
   '@media(max-width:47.99rem){.app-body>main h1{font-size:2rem}}',
   // One title per page: on a computer the heading, with the top bar's name hidden; on a phone the top bar's name, with the heading kept for screen readers.
-  '@media(min-width:48rem){.app-top.titled .app-crumb{visibility:hidden}}',
+  '@media(min-width:48rem){.app-top.titled .app-crumb{visibility:hidden}.app-top.titled .crumb-sep{display:none}}',
   '@media(max-width:47.99rem){.app-body>main h1.dup{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}.app-body>main h1.dup+:is(p,.lede){margin-top:0}}',
   '@media(max-width:47.99rem){.settings-shell{display:block}.set-nav{position:static;flex-direction:row;align-items:center;gap:2px;margin:0 calc(var(--s-4) * -1) var(--s-4);padding:0 var(--s-4) var(--s-2);overflow-x:auto;scrollbar-width:none;border-bottom:1px solid var(--hair)}.set-nav::-webkit-scrollbar{display:none}.app-body>main .set-nav h2{display:none}.set-nav a{flex:none}.set-nav a.finish{margin:0}.set-nav a.finish::after{margin-left:.1rem}.app-body>main .set-pane>h1:first-child{font-size:var(--d-md)}}',
   // An agent's page: its name and handle, then the tab rail over its six pages (Foot and shell tabs: Comfortaa over a hairline, the current one underlined in ink).
@@ -1695,7 +1695,7 @@ export const NAV_JS = String.raw`(() => {
     return d.toLocaleDateString('en-US', d.getFullYear() === new Date().getFullYear() ? { month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric', year: 'numeric' })
   }
   // The agent's threads: the palette (⌘K) that searches them all.
-  const nestBase = () => document.querySelector('.app-nav [data-find][data-base]')?.dataset.base || ''
+  const nestBase = () => document.querySelector('.app-nav a[data-base]')?.dataset.base || ''
   const call = async (path, body) => {
     const r = await fetch(nestBase() + path, body
       ? { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify(body) }
@@ -1914,14 +1914,23 @@ export const NAV_JS = String.raw`(() => {
     })
     // A click on the dim around it closes it.
     d.addEventListener('click', (e) => { if (e.target === d) d.close() })
+    // Opened with a click, the button it hands focus back to on close shows no focus ring (Escape would otherwise draw one).
+    d.addEventListener('close', () => {
+      const a = document.activeElement
+      if (!d.dataset.pointer || !a || a === document.body) return
+      a.blur()
+      a.focus({ focusVisible: false })
+    })
     return d
   }
-  const openFind = () => {
+  const openFind = (pointer = false) => {
     const base = nestBase()
     if (!base) return false
     if (!dlg) dlg = buildFind()
     if (dlg.open) { dlg.querySelector('input').select(); return true }
     dlg.dataset.base = base
+    if (pointer) dlg.dataset.pointer = '1'
+    else delete dlg.dataset.pointer
     const input = dlg.querySelector('input')
     input.value = ''
     dlg.querySelector('.find-list').replaceChildren()
@@ -1941,7 +1950,7 @@ export const NAV_JS = String.raw`(() => {
   document.addEventListener('click', (e) => {
     const a = e.target.closest?.('a[data-find]')
     if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return
-    if (openFind()) e.preventDefault()
+    if (openFind(e.detail > 0)) e.preventDefault()
   })
   document.addEventListener('keydown', (e) => {
     if ((e.key === 'k' || e.key === 'K') && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && !e.isComposing) {
@@ -2254,7 +2263,7 @@ const initialOf = (s: string) => s.match(/[\p{L}\p{N}]/u)?.[0] ?? '?'
 /**
  * The rail (Cameron, 2026-12-05, "Rail + Trail"; on every app page since 2026-12-07): a 64px column of icon buttons. The snail at the top
  * (the only one on the screen), New agent while there is none (the agent switcher is in the header since 2026-12-08), then Home,
- * Inbox (a count only while something waits on the owner), Threads (the ⌘K palette), Memory and Routines; at the foot Settings
+ * Inbox (a count only while something waits on the owner), Threads (the agent's threads page; ⌘K and the header's search stay the palette), Memory and Routines; at the foot Settings
  * and the account. On a phone it's the sheet the menu button opens, each button with its name beside it.
  */
 export function appRail(v: RailView): string {
@@ -2275,7 +2284,7 @@ export function appRail(v: RailView): string {
     btn('/', NAV_HOME, 'Home', v.path === '/') + `</a>` +
     btn('/inbox', NAV_INBOX, 'Inbox', v.path === '/inbox') + (waiting ? `<span class="state count" title="${waiting} waiting on you">${waiting}</span>` : '') + `</a>` +
     (cur
-      ? btn(`${base}?find`, RAIL_THREADS, 'Threads', v.path === base || v.path === `${base}/threads`, ` data-find data-base="${esc(base)}" aria-haspopup="dialog"`) + `</a>` +
+      ? btn(`${base}/threads`, RAIL_THREADS, 'Threads', v.path === base || v.path === `${base}/threads`, ` data-base="${esc(base)}"`) + `</a>` +
         btn(`${base}/memory`, RAIL_MEMORY, 'Memory', tab === 'memory') + `</a>` +
         btn(`${base}/routines`, RAIL_ROUTINES, 'Routines', tab === 'routines') + `</a>`
       : '') +

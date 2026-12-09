@@ -333,7 +333,7 @@ test('mobile app shell uses a single-row bar and slide-over drawer across Home a
     assert.equal(chatState.shortcutHidden, true, 'Desktop keyboard shortcuts are hidden on mobile approval buttons')
   }
   await page.locator('.rt-head .nav-toggle').tap()
-  // The rail opens as a sheet, each button named: Threads opens the palette, and the Inbox carries its count.
+  // The rail opens as a sheet, each button named: Threads goes to the threads page, and the Inbox carries its count.
   assert.equal(await page.locator('.rail').getByRole('link', { name: 'Threads' }).isVisible(), true)
   assert.equal(await page.locator('.rail a[href="/inbox"] .state.count').textContent(), '2')
   await page.locator('.app-nav .nav-close').tap()
