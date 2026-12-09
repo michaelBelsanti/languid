@@ -148,7 +148,7 @@ test('/plans says what each tier adds and lists supporters who chose to be liste
   const out = plansPage({ stripe: true, signedIn: false, markupPct: 5, supporters: { handles: ['a.example.com'], anonymous: 2 } }).body
   assert.match(out, /Plus an agent account, no 5% fee on credit and early access to new features/)
   assert.match(out, /Everything in \$10, plus 2 agent accounts and a cloud sandbox with a volume/)
-  assert.match(out, /Everything in \$20, plus 5 agent accounts/)
+  assert.match(out, /Everything in \$20, plus 5 agent accounts and Training to fine-tune your agents/)
   assert.match(out, /a\.example\.com<\/a>/)
   assert.match(out, /and 2 more/)
   assert.doesNotMatch(out, /Show me under Supporters/)

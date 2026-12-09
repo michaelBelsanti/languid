@@ -51,6 +51,8 @@ export const SUPPORT_NO_MARKUP_FROM = 10
 export const SUPPORT_EARLY_FROM = 10
 /** From this tier up: a cloud sandbox with a volume, sold together (Cameron, 2026-12-09: "just easier to explain"). */
 export const SUPPORT_SANDBOX_FROM = 20
+/** From this tier up: Training, to fine-tune agents (Cameron, 2026-12-09: $100+ plans are the target for fine-tuned agents). */
+export const SUPPORT_TRAINING_FROM = 100
 /** The subscription id of a sandbox or volume a supporter plan includes: like a comp, nothing to cancel in Stripe. */
 export const INCLUDED = 'support'
 export const isSupportTier = (v: unknown): v is number => typeof v === 'number' && (SUPPORT_TIERS as readonly number[]).includes(v)

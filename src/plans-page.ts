@@ -2,7 +2,7 @@
 // $200 plans"). Public, so the launch post can link it: signed out, Choose goes through sign-in and back. Each tier
 // says what it costs and the model credit it brings each month. Plain forms, no script.
 
-import { isActive, supportCredit, SUPPORT_AGENT_ACCOUNTS, SUPPORT_CREDIT_SHARE, SUPPORT_EARLY_FROM, SUPPORT_NO_MARKUP_FROM, SUPPORT_SANDBOX_FROM, SUPPORT_TIERS, type Subscription } from './billing.ts'
+import { isActive, supportCredit, SUPPORT_AGENT_ACCOUNTS, SUPPORT_CREDIT_SHARE, SUPPORT_EARLY_FROM, SUPPORT_NO_MARKUP_FROM, SUPPORT_SANDBOX_FROM, SUPPORT_TIERS, SUPPORT_TRAINING_FROM, type Subscription } from './billing.ts'
 import { esc, page, type Page } from './web.ts'
 
 export interface PlansView {
@@ -31,6 +31,7 @@ function perks(usd: number, markupPct: number): string[] {
   const accounts = SUPPORT_AGENT_ACCOUNTS[usd] ?? 0
   if (accounts > (SUPPORT_AGENT_ACCOUNTS[below] ?? 0)) out.push(accounts === 1 ? 'an agent account' : `${accounts} agent accounts`)
   if (usd >= SUPPORT_SANDBOX_FROM && below < SUPPORT_SANDBOX_FROM) out.push('a cloud sandbox with a volume')
+  if (usd >= SUPPORT_TRAINING_FROM && below < SUPPORT_TRAINING_FROM) out.push('Training to fine-tune your agents')
   if (usd >= SUPPORT_NO_MARKUP_FROM && below < SUPPORT_NO_MARKUP_FROM) out.push(`no ${markupPct}% fee on credit`)
   if (usd >= SUPPORT_EARLY_FROM && below < SUPPORT_EARLY_FROM) out.push('early access to new features')
   return out
