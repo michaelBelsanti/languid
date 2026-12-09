@@ -100,8 +100,8 @@ test('a tier change keeps the product, prorates and charges now only when moving
 test('/plans shows every tier with its credit, marks the owner\'s own, and offers checkout for a tier picked before sign-in', () => {
   const out = plansPage({ stripe: true, signedIn: false, markupPct: 5 }).body
   for (const usd of SUPPORT_TIERS) assert.match(out, new RegExp(`Choose \\$${usd}<`))
-  assert.match(out, /\$2\.50<\/b> of model credit each month/)
-  assert.match(out, /\$100<\/b> of model credit each month/)
+  assert.match(out, /\$2\.50 of model credit each month/)
+  assert.match(out, /\$100 of model credit each month/)
   const mine = plansPage({ stripe: true, signedIn: true, markupPct: 5, plan: { id: 's', status: 'active', usd: 20 } }).body
   assert.match(mine, /Your plan/)
   assert.match(mine, /Switch to \$200/)
@@ -146,9 +146,15 @@ test('perks follow the tier: no fee from $10, a sandbox and volume from $20, age
 
 test('/plans says what each tier adds and lists supporters who chose to be listed', () => {
   const out = plansPage({ stripe: true, signedIn: false, markupPct: 5, supporters: { handles: ['a.example.com'], anonymous: 2 } }).body
-  assert.match(out, /Plus an agent account, no 5% fee on credit and early access to new features/)
-  assert.match(out, /Everything in \$10, plus 2 agent accounts and a cloud sandbox with a volume/)
-  assert.match(out, /Everything in \$20, plus 5 agent accounts and Training to fine-tune your agents/)
+  // Each tier's block lists everything it includes; the table marks the rest with a dash.
+  const block = (usd: number) => out.split('<ol class="pl-cards"')[1].split(`<span class="pl-usd">$${usd}</span>`)[1].split('</ul>')[0]
+  assert.doesNotMatch(block(5), /agent account|No 5% fee|Cloud sandbox|Training/)
+  assert.match(block(10), /1 agent account<.*No 5% fee on credit<.*Early access</)
+  assert.doesNotMatch(block(10), /Cloud sandbox|Training/)
+  assert.match(block(20), /2 agent accounts<.*Cloud sandbox</)
+  assert.doesNotMatch(block(20), /Training/)
+  assert.match(block(100), /5 agent accounts<.*Cloud sandbox<.*Training</)
+  assert.match(out, /<th scope="row"><b>Training<\/b>/)
   assert.match(out, /a\.example\.com<\/a>/)
   assert.match(out, /and 2 more/)
   assert.doesNotMatch(out, /Show me under Supporters/)

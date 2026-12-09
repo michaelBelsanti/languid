@@ -2,7 +2,7 @@
 // $200 plans"). Public, so the launch post can link it: signed out, Choose goes through sign-in and back. Each tier
 // says what it costs and the model credit it brings each month. Plain forms, no script.
 
-import { isActive, supportCredit, SUPPORT_AGENT_ACCOUNTS, SUPPORT_CREDIT_SHARE, SUPPORT_EARLY_FROM, SUPPORT_NO_MARKUP_FROM, SUPPORT_SANDBOX_FROM, SUPPORT_TIERS, SUPPORT_TRAINING_FROM, type Subscription } from './billing.ts'
+import { isActive, supportCredit, SUPPORT_AGENT_ACCOUNTS, SUPPORT_EARLY_FROM, SUPPORT_NO_MARKUP_FROM, SUPPORT_SANDBOX_FROM, SUPPORT_TIERS, SUPPORT_TRAINING_FROM, type Subscription } from './billing.ts'
 import { esc, page, type Page } from './web.ts'
 
 export interface PlansView {
@@ -23,50 +23,66 @@ export interface PlansView {
   supporters?: { handles: string[]; anonymous: number }
 }
 
-/** What a tier adds over the one below it, as short phrases. */
-function perks(usd: number, markupPct: number): string[] {
-  const i = SUPPORT_TIERS.indexOf(usd as (typeof SUPPORT_TIERS)[number])
-  const below = i > 0 ? SUPPORT_TIERS[i - 1] : 0
-  const out: string[] = []
-  const accounts = SUPPORT_AGENT_ACCOUNTS[usd] ?? 0
-  if (accounts > (SUPPORT_AGENT_ACCOUNTS[below] ?? 0)) out.push(accounts === 1 ? 'an agent account' : `${accounts} agent accounts`)
-  if (usd >= SUPPORT_SANDBOX_FROM && below < SUPPORT_SANDBOX_FROM) out.push('a cloud sandbox with a volume')
-  if (usd >= SUPPORT_TRAINING_FROM && below < SUPPORT_TRAINING_FROM) out.push('Training to fine-tune your agents')
-  if (usd >= SUPPORT_NO_MARKUP_FROM && below < SUPPORT_NO_MARKUP_FROM) out.push(`no ${markupPct}% fee on credit`)
-  if (usd >= SUPPORT_EARLY_FROM && below < SUPPORT_EARLY_FROM) out.push('early access to new features')
-  return out
+/** One thing a plan includes, with what each tier gets of it: a value, true for included, or false. */
+type Perk = { label: string; sub: string; at: (usd: number) => string | boolean }
+
+function perkRows(markupPct: number): Perk[] {
+  return [
+    { label: 'Model credit each month', sub: 'Half of your plan, for Languid’s hosted model and web search', at: (usd) => dollars(supportCredit(usd)) },
+    { label: 'Agent accounts', sub: 'Agents with their own handle, run by Languid', at: (usd) => (SUPPORT_AGENT_ACCOUNTS[usd] ? String(SUPPORT_AGENT_ACCOUNTS[usd]) : false) },
+    { label: `No ${markupPct}% fee on credit`, sub: 'Credit you buy costs what the provider charges', at: (usd) => usd >= SUPPORT_NO_MARKUP_FROM },
+    { label: 'Early access', sub: 'New features before they open to everyone', at: (usd) => usd >= SUPPORT_EARLY_FROM },
+    { label: 'Cloud sandbox', sub: 'A Linux computer for your agents, with a volume for files', at: (usd) => usd >= SUPPORT_SANDBOX_FROM },
+    { label: 'Training', sub: 'Fine-tune models for your agents', at: (usd) => usd >= SUPPORT_TRAINING_FROM },
+  ]
 }
 
-/** Phrases joined the way a sentence lists them: a, b and c. */
-const listed = (items: string[]) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`)
+/** The icon set's check (monoline, 1.5px), and a dash for not included. */
+const CHECK = '<svg class="pl-yes" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-label="Included"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>'
+const NO = '<span class="pl-no" aria-label="Not included">–</span>'
+const cell = (v: string | boolean) => (v === true ? CHECK : v === false ? NO : `<span class="pl-val">${esc(v)}</span>`)
 
-// One row per tier at every width (a list to scan): the price, the credit it brings, then its button.
+// A computer gets one table: tiers across, what they include down, so a perk reads along its row. A phone gets one
+// block per tier listing what it includes. Ink and paper: hairlines only, the viewer's own plan gets an ink edge.
 const CSS =
   '.pl{padding:var(--s-6) 0 var(--s-7)}' +
   '.pl h1{font-size:var(--d-xl);line-height:1.05;margin:0 0 var(--s-3)}' +
-  '.pl .pl-lede{margin:0 0 var(--s-6);font-size:var(--t-lg);color:var(--ink2);line-height:1.5}' +
+  '.pl .pl-lede{margin:0 0 var(--s-6);font-size:var(--t-lg);color:var(--ink2);line-height:1.5;max-width:34rem}' +
   '.pl .notice,.pl .error{margin:0 0 var(--s-5)}' +
-  '.pl-tiers{list-style:none;margin:0;padding:0;border-top:var(--hairline) solid var(--hair)}' +
-  '.pl-tiers>li{margin:0;text-indent:0;display:grid;grid-template-columns:7rem minmax(0,1fr) auto;grid-template-areas:"price credit act";align-items:center;gap:0 var(--s-4);padding:var(--s-4) var(--s-2);border-bottom:var(--hairline) solid var(--hair)}' +
-  '.pl-tiers>li::before{content:none}' +
-  '.pl-price{grid-area:price}.pl-usd{margin:0;font-family:Comfortaa,"Libre Franklin",system-ui,sans-serif;font-size:var(--d-md);line-height:1.1;font-variant-numeric:tabular-nums;color:var(--fg)}' +
-  '.pl-per{margin:0;font-size:var(--t-xs);color:var(--muted)}' +
-  '.pl-credit{grid-area:credit;margin:0;font-size:var(--t-md);color:var(--ink2);line-height:1.4}.pl-credit b{font-weight:var(--w-medium);color:var(--fg);font-variant-numeric:tabular-nums}' +
-  '.pl-plus{display:block;margin-top:var(--s-1);font-size:var(--t-sm);color:var(--muted)}' +
+  // The table breaks out of the reading column to fit five tiers.
+  '.pl-grid{position:relative;left:50%;width:min(62rem,calc(100vw - 3rem));margin-left:calc(min(62rem,calc(100vw - 3rem))/-2);border-collapse:collapse;table-layout:fixed}' +
+  '.pl-grid th,.pl-grid td{padding:var(--s-3) var(--s-3);border-bottom:var(--hairline) solid var(--hair);text-align:center;vertical-align:middle;font-weight:var(--w-regular)}' +
+  '.pl-grid col.pl-lab{width:15rem}.pl-grid th[scope=row]{text-align:left;padding-left:0}' +
+  '.pl-grid th[scope=row] b{display:block;font-weight:var(--w-medium);font-size:var(--t-md);color:var(--fg)}.pl-grid th[scope=row] span{display:block;margin-top:2px;font-size:var(--t-sm);color:var(--muted);line-height:1.35}' +
+  '.pl-grid thead th{vertical-align:bottom;padding-top:0;padding-bottom:var(--s-4)}' +
+  '.pl-grid tfoot td,.pl-grid tfoot th{border-bottom:0;padding-top:var(--s-4)}' +
+  '.pl-usd{display:block;font-family:Comfortaa,"Libre Franklin",system-ui,sans-serif;font-size:var(--d-lg);line-height:1;font-variant-numeric:tabular-nums;color:var(--fg)}' +
+  '.pl-per{display:block;margin-top:var(--s-1);font-size:var(--t-sm);color:var(--muted)}' +
+  '.pl-val{font-size:var(--t-md);color:var(--fg);font-variant-numeric:tabular-nums;font-weight:var(--w-medium)}' +
+  '.pl-yes{display:inline-block;vertical-align:middle;color:var(--fg)}.pl-no{color:var(--faint)}' +
+  '.pl-grid .pl-mine{box-shadow:inset 1px 0 var(--fg),inset -1px 0 var(--fg)}.pl-grid thead .pl-mine{box-shadow:inset 1px 0 var(--fg),inset -1px 0 var(--fg),inset 0 1px var(--fg)}.pl-grid tfoot .pl-mine{box-shadow:inset 1px 0 var(--fg),inset -1px 0 var(--fg),inset 0 -1px var(--fg)}' +
+  '.pl-grid thead th.pl-mine{padding-top:var(--s-3)}' +
+  '.pl-act form{margin:0}.pl-act button{width:100%;justify-content:center}' +
+  '.pl .k-tag{display:inline-flex;align-items:center;gap:.35rem;height:1.375rem;padding:0 var(--s-2);border:var(--hairline) solid var(--fg);border-radius:var(--r-pill);font-size:var(--t-xs);color:var(--fg);white-space:nowrap}' +
+  '.pl .k-tag i{width:.45rem;height:.45rem;border-radius:50%;background:currentColor}' +
+  '.pl-off{font-size:var(--t-sm);color:var(--muted)}' +
+  // Phone: a block per tier.
+  '.pl-cards{display:none;list-style:none;margin:0;padding:0;border-top:var(--hairline) solid var(--hair)}' +
+  '.pl-cards>li{margin:0;padding:var(--s-5) var(--s-1);border-bottom:var(--hairline) solid var(--hair);text-indent:0}.pl-cards>li::before{content:none}' +
+  '.pl-cards .pl-head{display:flex;align-items:center;justify-content:space-between;gap:var(--s-3);margin:0 0 var(--s-3)}.pl-cards .pl-head form{margin:0}' +
+  '.pl-cards .pl-usd{display:inline;font-size:var(--d-md)}.pl-cards .pl-per{display:inline;margin-left:var(--s-1)}' +
+  '.pl-cards ul{list-style:none;margin:0;padding:0;display:grid;gap:var(--s-2)}.pl-cards ul li{margin:0;padding:0;text-indent:0;display:flex;align-items:center;gap:var(--s-2);font-size:var(--t-md);color:var(--ink2)}.pl-cards ul li::before{content:none}' +
+  '.pl-cards ul li svg{flex:none}' +
   '.pl-listing{display:flex;flex-wrap:wrap;align-items:flex-end;gap:var(--s-3);margin:var(--s-6) 0 0}.pl-listing fieldset{border:0;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:var(--s-2) var(--s-4)}' +
   '.pl-listing legend{padding:0;margin:0 0 var(--s-2);font-size:var(--t-xs);font-weight:var(--w-medium);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}.pl-listing label{margin:0;min-width:0;white-space:nowrap;font-size:var(--t-sm);color:var(--ink2);display:inline-flex;align-items:center;gap:var(--s-2)}.pl-listing input[type=radio]{width:auto;height:auto;margin:0;padding:0}' +
-  '.pl-every ul.pl-wall{display:flex;flex-wrap:wrap;gap:var(--s-2) var(--s-4);border:0;padding:var(--s-2) 0}.pl-every ul.pl-wall li{border:0;padding:0}.pl-wall .pl-anon{color:var(--muted)}' +
-  '.pl-tiers form,.pl-tiers .k-tag,.pl-off{grid-area:act;margin:0;justify-self:end}' +
-  '.pl-off{font-size:var(--t-sm);color:var(--muted)}' +
-  '.pl-tiers .k-tag{display:inline-flex;align-items:center;gap:.35rem;height:1.375rem;padding:0 var(--s-2);border:var(--hairline) solid var(--fg);border-radius:var(--r-pill);font-size:var(--t-xs);color:var(--fg);white-space:nowrap}' +
-  '.pl-tiers .k-tag i{width:.45rem;height:.45rem;border-radius:50%;background:currentColor}' +
   '.pl-next{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--s-3);margin:0 0 var(--s-5);padding:var(--s-3) var(--s-3) var(--s-3) var(--s-4);border:var(--hairline) solid var(--fg);border-radius:var(--r-panel)}' +
   '.pl-next p{margin:0}.pl-next form{margin:0}.pl-next button{background:var(--fg);color:var(--bg);border-color:var(--fg)}.pl-next button:hover{opacity:.86}' +
   '.pl-every{margin:var(--s-7) 0 0}' +
   '.pl-every h2{margin:0 0 var(--s-2);font-family:inherit;font-size:var(--t-xs);font-weight:var(--w-medium);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}' +
   '.pl-every ul{list-style:none;margin:0;padding:0;border-top:var(--hairline) solid var(--hair)}' +
   '.pl-every li{margin:0;padding:var(--s-3) var(--s-2);border-bottom:var(--hairline) solid var(--hair);font-size:var(--t-md);color:var(--ink2);text-indent:0}.pl-every li::before{content:none}' +
-  '@media(max-width:47.99rem){.pl{padding-top:var(--s-4)}.pl-tiers>li{grid-template-columns:4.5rem minmax(0,1fr) auto;gap:0 var(--s-3);padding:var(--s-4) var(--s-1)}.pl-credit{font-size:var(--t-sm)}.pl-every li{padding:var(--s-3) var(--s-1)}}'
+  '.pl-every ul.pl-wall{display:flex;flex-wrap:wrap;gap:var(--s-2) var(--s-4);border:0;padding:var(--s-2) 0}.pl-every ul.pl-wall li{border:0;padding:0}.pl-wall .pl-anon{color:var(--muted)}' +
+  '@media(max-width:55.99rem){.pl{padding-top:var(--s-4)}.pl-grid{display:none}.pl-cards{display:block}.pl-every li{padding:var(--s-3) var(--s-1)}}'
 
 const dollars = (n: number) => (Number.isInteger(n) ? `$${n}` : `$${n.toFixed(2)}`)
 
@@ -76,21 +92,36 @@ const choose = (usd: number, label: string, cls = '') =>
 export function plansPage(v: PlansView): Page {
   const live = v.plan && isActive(v.plan) ? v.plan : undefined
   const date = (iso?: string) => (iso ? new Date(iso).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: v.zone ?? 'UTC' }) : '')
-  const tiers = SUPPORT_TIERS.map((usd) => {
-    const mine = live?.usd === usd
-    const action = !v.stripe
-      ? `<p class="pl-off">Opens soon</p>`
-      : mine
-        ? `<span class="k-tag"><i aria-hidden="true"></i>${live!.cancelAtPeriodEnd ? `Ends ${esc(date(live!.periodEnd))}` : 'Your plan'}</span>`
+  const rows = perkRows(v.markupPct)
+  const action = (usd: number) =>
+    !v.stripe
+      ? `<span class="pl-off">Opens soon</span>`
+      : live?.usd === usd
+        ? `<span class="k-tag"><i aria-hidden="true"></i>${live.cancelAtPeriodEnd ? `Ends ${esc(date(live.periodEnd))}` : 'Your plan'}</span>`
         : choose(usd, live ? `Switch to ${dollars(usd)}` : `Choose ${dollars(usd)}`, 'small')
-    const i = SUPPORT_TIERS.indexOf(usd as (typeof SUPPORT_TIERS)[number])
-    const more = perks(usd, v.markupPct)
-    const plus = more.length ? `<span class="pl-plus">${i > 1 ? `Everything in ${dollars(SUPPORT_TIERS[i - 1])}, plus` : 'Plus'} ${esc(listed(more))}</span>` : ''
-    return (
-      `<li><div class="pl-price"><p class="pl-usd">${dollars(usd)}</p><p class="pl-per">a month</p></div>` +
-      `<p class="pl-credit"><b>${dollars(supportCredit(usd))}</b> of model credit each month${plus}</p>${action}</li>`
-    )
-  }).join('')
+  const mine = (usd: number) => (live?.usd === usd ? ' class="pl-mine"' : '')
+  const price = (usd: number) => `<span class="pl-usd">${dollars(usd)}</span><span class="pl-per">a month</span>`
+
+  // A computer: the table.
+  const grid =
+    `<table class="pl-grid" aria-label="Plans"><colgroup><col class="pl-lab">${SUPPORT_TIERS.map(() => '<col>').join('')}</colgroup>` +
+    `<thead><tr><td></td>${SUPPORT_TIERS.map((usd) => `<th scope="col"${mine(usd)}>${price(usd)}</th>`).join('')}</tr></thead>` +
+    `<tbody>${rows.map((r) => `<tr><th scope="row"><b>${esc(r.label)}</b><span>${esc(r.sub)}</span></th>${SUPPORT_TIERS.map((usd) => `<td${mine(usd)}>${cell(r.at(usd))}</td>`).join('')}</tr>`).join('')}</tbody>` +
+    `<tfoot><tr><td></td>${SUPPORT_TIERS.map((usd) => `<td${mine(usd) ? ' class="pl-mine pl-act"' : ' class="pl-act"'}>${action(usd)}</td>`).join('')}</tr></tfoot></table>`
+
+  // A phone: a block per tier, with only what it includes.
+  const cards =
+    `<ol class="pl-cards" aria-label="Plans">` +
+    SUPPORT_TIERS.map((usd) => {
+      const has = rows.flatMap((r) => {
+        const x = r.at(usd)
+        if (x === false) return []
+        const text = r.label === 'Model credit each month' ? `${x} of model credit each month` : r.label === 'Agent accounts' ? `${x} agent ${x === '1' ? 'account' : 'accounts'}` : r.label
+        return [`<li>${CHECK}${esc(text)}</li>`]
+      })
+      return `<li><div class="pl-head"><p>${price(usd)}</p>${action(usd)}</div><ul>${has.join('')}</ul></li>`
+    }).join('') +
+    `</ol>`
 
   // A supporter picks how they're listed. Not listed until they say so.
   const radio = (value: string, label: string) =>
@@ -115,22 +146,20 @@ export function plansPage(v: PlansView): Page {
       ? `<div class="pl-next"><p>${dollars(v.pick)} a month, with ${dollars(supportCredit(v.pick))} of model credit each month</p>${choose(v.pick, 'Continue to checkout', 'k-primary')}</div>`
       : ''
   const notice = v.notice ? `<p class="${v.notice.error ? 'error' : 'notice'}" role="${v.notice.error ? 'alert' : 'status'}">${esc(v.notice.text)}</p>` : ''
-  const half = SUPPORT_CREDIT_SHARE === 0.5 ? 'Half' : `${Math.round(SUPPORT_CREDIT_SHARE * 100)}%`
 
   return page(
     200,
     'Plans · Languid',
     `<style>${CSS}</style><section class="pl">` +
       `<h1>Support Languid</h1>` +
-      `<p class="pl-lede">One person builds Languid. A monthly plan keeps it going.</p>` +
+      `<p class="pl-lede">One person builds Languid. A monthly plan keeps it going, and every plan gives you model credit back.</p>` +
       notice +
       next +
-      `<ol class="pl-tiers" aria-label="Plans">${tiers}</ol>` +
+      grid +
+      cards +
       `<div class="pl-every"><h2>Every plan</h2><ul>` +
-      `<li>${half} of the price comes back as model credit every month.</li>` +
-      `<li>Credit pays for Languid’s hosted model, web search and Auto approvals.</li>` +
-      `<li>Agent accounts are agents with their own handle and account, run by Languid.</li>` +
-      `<li>Switch on this page, or cancel any time from <a href="/billing">Billing</a>.</li>` +
+      `<li>Switch plans here, or cancel any time from <a href="/billing">Billing</a>.</li>` +
+      `<li>Credit you don’t use carries over.</li>` +
       `<li>Languid stays free with your own model keys.</li>` +
       `</ul></div>` +
       listing +
