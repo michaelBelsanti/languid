@@ -18,6 +18,7 @@ import { errorHead } from './tool-failures.ts'
 import { ABOUT_FOLLOW, ABOUT_GOALS, ABOUT_LIMITS, ABOUT_PACE, ABOUT_TECH, type AboutGoal, type AboutPace, type AboutTech } from './records.ts'
 import { CHANGE_CARD_CSS, changeCardHtml } from './change-card.ts'
 import { MACHINE_CARD_CSS, machineCardHtml, machineLineHtml, type MachineCardContext, type MachineLine } from './machine-card.ts'
+import type { ChannelPost } from './channel-post.ts'
 import { XRPC_CALL, xrpcCallView, xrpcCallWhere, type XrpcCallView } from './xrpc-view.ts'
 import { REQUEST_SCOPES, scopeChangeView, scopeQuestion } from './scope-change.ts'
 import { LANGS_JSON, RULES_JS, SCAN_JS } from './highlight.ts'
@@ -923,6 +924,18 @@ const STYLE = [
   '.msg.assistant{font-size:var(--t-md);line-height:1.6}',
   // A message sent on Discord or Telegram (sentHtml): a reply, with one muted line over it saying where it went.
   '.sent-msg{display:flex;flex-direction:column;gap:var(--s-1)}.sent-to{margin:0;display:flex;align-items:center;gap:var(--s-1);font-size:var(--t-xs);color:var(--muted)}.sent-to svg{width:16px;height:16px;flex:none}',
+  // A turn from a chat app (channelPostHtml): where it came from, then the post in a hairline frame, on the sender's side.
+  '.ch-post{align-self:flex-end;display:flex;flex-direction:column;gap:var(--s-1);width:min(460px,85%)}',
+  '.ch-card{box-sizing:border-box;padding:var(--s-3) var(--s-4);border:1px solid var(--line);border-radius:var(--r-panel)}',
+  '.ch-by{margin:0;display:flex;align-items:baseline;gap:var(--s-2);min-width:0;font-size:var(--t-sm);line-height:1.4}',
+  '.ch-by .ch-name{flex:0 0 auto;max-width:65%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+  '.ch-name{font-weight:var(--w-medium);color:var(--fg)}',
+  '.ch-handle{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}',
+  '.ch-time{flex:none;margin-left:auto;font-size:var(--t-xs);color:var(--muted);text-decoration:none}a.ch-time:hover{color:var(--fg);text-decoration:underline}',
+  '.ch-text{margin:var(--s-1) 0 0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:15.5px;line-height:1.5;color:var(--fg)}',
+  '.ch-earlier{margin:0 0 var(--s-3);padding-bottom:var(--s-3);border-bottom:1px solid var(--hair)}',
+  '.ch-earlier>summary{width:max-content;cursor:pointer;list-style:none;font-size:var(--t-xs);color:var(--muted)}.ch-earlier>summary::-webkit-details-marker{display:none}.ch-earlier>summary:hover{color:var(--fg)}',
+  '.ch-row{margin:var(--s-2) 0 0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:var(--t-sm);line-height:1.45;color:var(--ink2)}.ch-row .ch-name{margin-right:var(--s-2)}',
   // While a run works, one quiet line holds the place the reply will land: a breathing dot and what the agent is doing. Never partial tokens.
   // Working: the running shell and one muted line, close under what was just said and close over the box.
   '.msg.working .pip{width:7px;height:7px;border-radius:50%;background:var(--green)}',
@@ -4227,6 +4240,8 @@ export type ChatItem =
       images?: string[]
       /** A task's result, woken into the thread that started it (docs/agents.md). */
       task?: { thread: string; title: string; outcome: 'finished' | 'stopped' | 'failed'; reply: string; why?: string }
+      /** It came from a chat app: the post, drawn as that app's post. */
+      channel?: ChannelPost
     }
   | { role: 'assistant'; text: string; at: string; error?: string; calls: ChatCall[]; rkey?: string }
 
@@ -4735,6 +4750,28 @@ export function sentPlace(output: string): string {
   return old[1].startsWith('#') || old[1] === 'your DMs' ? `Discord · ${old[1]}` : old[1]
 }
 
+/** Received: an arrow into a tray, over a post that came from a chat app. */
+const ICON_RECEIVED = ICON_NAV('<path d="M12 4.5v9M8 10l4 4 4-4"/><path d="M4.5 13.5v4.5a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5v-4.5"/>')
+
+const CHANNEL_APPS: Record<string, string> = { bluesky: 'Bluesky', discord: 'Discord', telegram: 'Telegram', colibri: 'Colibri' }
+
+/** A post's time, in UTC until the page puts it in the viewer's zone. */
+const postTime = (iso: string) => `<time datetime="${esc(iso)}">${esc(iso.slice(0, 16).replace('T', ' '))} UTC</time>`
+
+/** A turn that came from a chat app, drawn as that app's post: where it came from, who wrote it, when, and what came before it. */
+export function channelPostHtml(p: ChannelPost): string {
+  const name = (a: ChannelPost['author']) => `<span class="ch-name">${esc(a.name)}</span>`
+  const earlier = p.earlier.length
+    ? `<details class="ch-earlier"><summary>${p.earlier.length} earlier</summary>${p.earlier.map((e) => `<p class="ch-row">${name(e.author)}${esc(e.text)}</p>`).join('')}</details>`
+    : ''
+  const handle = p.author.handle && p.author.handle !== p.author.name ? `<span class="ch-handle">@${esc(p.author.handle)}</span>` : ''
+  const time = p.at ? (p.url ? `<a class="ch-time" href="${esc(p.url)}" target="_blank" rel="noopener">${postTime(p.at)}</a>` : `<span class="ch-time">${postTime(p.at)}</span>`) : ''
+  return (
+    `<div class="ch-post"><p class="sent-to">${ICON_RECEIVED}<span>${esc(CHANNEL_APPS[p.app] ?? p.app)}</span></p>` +
+    `<div class="ch-card">${earlier}<p class="ch-by">${name(p.author)}${handle}${time}</p><p class="ch-text">${esc(p.text)}</p></div></div>`
+  )
+}
+
 /** A message the agent sent on Discord or Telegram, shown as a reply with where it went over it. chat.js builds the same. */
 export function sentHtml(c: ChatCall): string {
   if (c.tool !== 'send_message' || c.output === undefined || c.isError) return ''
@@ -4825,7 +4862,8 @@ function itemsHtml(items: ChatItem[], live: ChatCall[] = [], after: (call: strin
         continue
       }
       if (item.images?.length) html += `<div class="pics">${item.images.map((src) => `<img src="${esc(src)}" alt="Image sent with the message" loading="lazy">`).join('')}</div>`
-      if (item.text) html += `<div class="msg user"><span class="who">${esc(item.from ?? 'You')}</span>${esc(item.text)}</div>`
+      if (item.channel) html += channelPostHtml(item.channel)
+      else if (item.text) html += `<div class="msg user"><span class="who">${esc(item.from ?? 'You')}</span>${esc(item.text)}</div>`
       continue
     }
     if (item.text) steps.push({ text: item.text, rkey: item.rkey })
@@ -5141,6 +5179,11 @@ export const CHAT_JS = String.raw`(() => {
   if ('scrollRestoration' in history) history.scrollRestoration = 'manual'
   const base = root.dataset.base || '/agents/' + encodeURIComponent(root.dataset.agent)
   const log = document.getElementById('log')
+  // A chat app's post shows its time in the viewer's zone.
+  for (const t of log ? log.querySelectorAll('.ch-post time[datetime]') : []) {
+    const d = new Date(t.dateTime)
+    if (!isNaN(d)) t.textContent = d.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+  }
   const form = document.getElementById('composer')
   const input = form.elements.text
   const sendButton = form.querySelector('button[type=submit]')
@@ -6484,7 +6527,7 @@ export const CHAT_JS = String.raw`(() => {
   }
   // A turn's calls fold into one line, as workHtml in web.ts draws it; what the agent says between calls stays out, between
   // folds. The fold in progress is the last one since the owner last spoke, with nothing the agent said after it.
-  const turnStart = '.msg.user,.pics,details.task-result'
+  const turnStart = '.msg.user,.pics,details.task-result,.ch-post'
   const said = '.msg.assistant:not(.working)'
   function currentWork() {
     for (let n = log.lastElementChild; n; n = n.previousElementSibling) {

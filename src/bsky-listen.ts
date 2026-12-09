@@ -8,7 +8,7 @@
 // for), not Bluesky's seen marker, so the account's own unread notifications are left alone. A
 // notification older than an hour is never woken for (turning it on doesn't answer last week).
 
-import { channelMessage, DATA_NOTE, escText, safeName } from './inbound/render.ts'
+import { attr, DATA_NOTE, escText, iso, safeName } from './inbound/render.ts'
 import type { InboundMessage } from './inbound/types.ts'
 
 export const BSKY_WAKE_REASONS = ['mention', 'reply', 'quote'] as const
@@ -122,8 +122,6 @@ export function parentsOf(thread: unknown, max = 8): BskyPost[] {
   return out.reverse()
 }
 
-const who = (a: BskyAuthor) => (a.displayName && safeName(a.displayName) !== a.handle ? `${safeName(a.displayName)} (@${safeName(a.handle)})` : `@${safeName(a.handle)}`)
-
 /** The message for the shared inbound path. */
 export function bskyMessage(n: BskyNotification, agent: string, self: string, owner: string): InboundMessage {
   return {
@@ -140,23 +138,38 @@ export function bskyMessage(n: BskyNotification, agent: string, self: string, ow
   }
 }
 
-const REASON_WORDS: Record<BskyReason, string> = { mention: 'mentioned you', reply: 'replied to you', quote: 'quoted your post' }
+/** A post's page on bsky.app, from its AT URI (at://did/app.bsky.feed.post/rkey). */
+export function postUrl(uri: string): string | undefined {
+  const m = /^at:\/\/([^/]+)\/app\.bsky\.feed\.post\/([^/?#]+)$/.exec(uri)
+  return m ? `https://bsky.app/profile/${m[1]}/post/${m[2]}` : undefined
+}
 
-/** What the agent reads: the conversation so far, the post, and how to answer. Everything people wrote is escaped. */
+/** One post, every field in its own place: the post's refs on the wrapper, its author, the reply refs, then the text. */
+function postXml(p: { uri: string; cid?: string; at: number; author: BskyAuthor; relation: string; text: string; reason?: BskyReason; reply?: { root: StrongRef; parent: StrongRef } }): string {
+  const url = postUrl(p.uri)
+  const head = [`app="bluesky"`, ...(p.reason ? [`reason="${p.reason}"`] : []), `uri="${attr(p.uri)}"`, ...(p.cid ? [`cid="${attr(p.cid)}"`] : []), ...(url ? [`url="${attr(url)}"`] : []), `at="${iso(p.at)}"`]
+  const name = p.author.displayName ? safeName(p.author.displayName) : ''
+  const author = `<author did="${attr(p.author.did)}" handle="${attr(safeName(p.author.handle))}"${name ? ` name="${attr(name)}"` : ''} relation="${attr(p.relation)}"/>`
+  const reply = p.reply ? `<reply root_uri="${attr(p.reply.root.uri)}" root_cid="${attr(p.reply.root.cid)}" parent_uri="${attr(p.reply.parent.uri)}" parent_cid="${attr(p.reply.parent.cid)}"/>` : ''
+  return [`<channel_message ${head.join(' ')}>`, author, reply, `<text>${escText(p.text)}</text>`, '</channel_message>'].filter(Boolean).join('\n')
+}
+
+/** What the agent reads: the conversation so far, the post, and how to answer, each in its own tag. Everything people wrote is escaped. */
 export function bskyTurn(n: BskyNotification, o: { self: string; parents: BskyPost[]; owner: string }): string {
   const rel = (did: string) => (did === o.self ? 'you' : did === o.owner ? 'owner' : 'person')
-  const earlier = o.parents.map((p) => channelMessage('bluesky', { from: who(p.author), relation: rel(p.author.did), at: p.at, text: p.text }))
-  const post = channelMessage('bluesky', { from: who(n.author), relation: n.author.did === o.owner ? 'owner' : n.author.isBot ? 'bot' : 'person', at: n.at, text: n.text })
+  const earlier = o.parents.map((p) => postXml({ uri: p.uri, at: p.at, author: p.author, relation: rel(p.author.did), text: p.text }))
+  const post = postXml({ uri: n.uri, cid: n.cid, at: n.at, author: n.author, relation: n.author.did === o.owner ? 'owner' : n.author.isBot ? 'bot' : 'person', text: n.text, reason: n.reason, ...(n.reply ? { reply: n.reply } : {}) })
   const root = rootOf(n)
   const parent = { uri: n.uri, cid: n.cid }
   return [
-    `On Bluesky, ${escText(who(n.author))} ${REASON_WORDS[n.reason]}. Post: ${n.uri}`,
     earlier.length ? `<earlier>\n${earlier.join('\n')}\n</earlier>` : '',
     post,
-    DATA_NOTE,
-    'Use your judgement about whether to answer. To reply on Bluesky, create an app.bsky.feed.post record in your own repo (com.atproto.repo.createRecord) with text (at most 300 characters), createdAt, and ' +
-      `reply ${JSON.stringify({ root, parent })}. ` +
-      'Nothing you write here is posted unless you create that record. Creating it asks your owner first when your rules say so, with the post shown to them to approve, so create it rather than asking them in your reply.',
+    '<instructions>\n' +
+      `${DATA_NOTE}\n` +
+      'Use your judgement about whether to answer. To reply on Bluesky, create an app.bsky.feed.post record in your own repo (com.atproto.repo.createRecord) with text (at most 300 characters), createdAt, and ' +
+      `reply ${escText(JSON.stringify({ root, parent }))}. ` +
+      'Nothing you write here is posted unless you create that record. Creating it asks your owner first when your rules say so, with the post shown to them to approve, so create it rather than asking them in your reply.\n' +
+      '</instructions>',
   ]
     .filter(Boolean)
     .join('\n\n')

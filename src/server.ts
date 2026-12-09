@@ -74,6 +74,7 @@ import { DELETE_PUBLIC_PROFILES, deletePublicProfile, moveOwnerProfile, readOwne
 import { atprotoSigningKey, guardedFetch, resolveRepo, verifiedHandle, xrpcUrl } from './atproto/identity.ts'
 import { BSKY_APPVIEW, callAuthenticatedXrpc, parseServiceTarget, resolveService, serviceLabel } from './atproto/service-proxy.ts'
 import { BLUESKY_PATH, blueskyPage } from './bluesky-page.ts'
+import { channelPost } from './channel-post.ts'
 import { BSKY_WAKE_REASONS, BskyListener, bskyMessage, bskyTurn, parentsOf, rootOf, type BskyPost } from './bsky-listen.ts'
 import { DAILY_REPLIES, gate, MESSAGE_METHOD, MESSAGE_REPLY_METHOD, ReplyCap, WHO_LABEL } from './messaging.ts'
 import { ServiceAuth, ServiceAuthError, didDocument as serviceDidDocument, looksLikeJwt, serviceDid } from './service-auth.ts'
@@ -7745,7 +7746,8 @@ export function createService(opts: ServeOptions) {
           return id ? [`${agentBase(h.entry.name)}/images/${id}`] : []
         })
         const task = m.value.task ? taskResult(h, m.value.task, text) : undefined
-        all.push({ role: 'user', text, at: m.value.createdAt, ...(from ? { from } : {}), ...(images.length ? { images } : {}), ...(task ? { task } : {}) })
+        const channel = task ? undefined : channelPost(text, m.value.via)
+        all.push({ role: 'user', text, at: m.value.createdAt, ...(from ? { from } : {}), ...(images.length ? { images } : {}), ...(task ? { task } : {}), ...(channel ? { channel } : {}) })
         continue
       }
       const calls = [...(callsOf.get(m.rkey) ?? [])]

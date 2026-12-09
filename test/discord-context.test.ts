@@ -195,10 +195,10 @@ test('bots in one conversation: a message for another agent is left to it, and o
   history.ideas = [{ id: '1578099395503592200', author: cameron, content: 'thinking out loud', timestamp: '2026-12-04T05:40:00Z' }]
   await hear({ id: '1578099395503592300', type: 0, guild_id: 'g1', channel_id: 'ideas', author: cameron, content: 'what if agents had moods', timestamp: '2026-12-04T05:40:10Z' })
   assert.equal(sentBy('Blip').length, 2)
-  assert.ok(sentBy('Blip')[1].input.text.endsWith(OVERHEARD_NOTE))
+  assert.ok(sentBy('Blip')[1].input.text.endsWith(`<instructions>\n${OVERHEARD_NOTE}\n</instructions>`))
   assert.deepEqual(state.discordBots!.appBlip.overheard, ['ideas'])
   await hear({ id: '1578099395503592400', type: 0, guild_id: 'g1', channel_id: 'ideas', author: cameron, content: 'still thinking', timestamp: '2026-12-04T05:40:30Z' })
-  assert.ok(sentBy('Blip')[2].input.text.endsWith(OVERHEARD_NOTE), 'still overheard on the next message')
+  assert.ok(sentBy('Blip')[2].input.text.endsWith(`<instructions>\n${OVERHEARD_NOTE}\n</instructions>`), 'still overheard on the next message')
   // Spoken to there, it's Blip's conversation from then on.
   await hear({ id: '1578099395503592500', type: 0, guild_id: 'g1', channel_id: 'ideas', author: cameron, content: 'Blip, thoughts?', timestamp: '2026-12-04T05:41:00Z' })
   assert.equal(state.discordBots!.appBlip.overheard, undefined)

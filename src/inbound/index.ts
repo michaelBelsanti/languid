@@ -153,7 +153,8 @@ export class Inbound<E> {
     const place = prep.place ?? m.place
     const key = routeKey({ place, sender: m.sender })
     const route = prep.fresh ? undefined : ctx.routes.get(key)
-    const note = [overheard ? ctx.overheardNote : undefined, ctx.instructions].filter(Boolean).join('\n\n')
+    const notes = [overheard ? ctx.overheardNote : undefined, ctx.instructions].filter(Boolean).join('\n\n')
+    const note = notes ? `<instructions>\n${notes}\n</instructions>` : ''
     const wrap = (xs: InboundMessage[]) => xs.map((x) => channelMessage(x.app, { from: senderWords(x), relation: relationWord(x), at: x.at, text: x.text })).join('\n')
     const turn = ctx.render ? ctx.render(m) : renderTurn(m, ctx.context ? { context: ctx.context } : {})
     const text = [before.length ? `Written here just before it:\n${wrap(before)}` : '', turn, after.length ? `Written here just after it:\n${wrap(after)}` : '', note].filter(Boolean).join('\n\n')

@@ -7,7 +7,8 @@ import type { App, HistoryItem, InboundMessage } from './types.ts'
 /** Text inside a wrapper: no tags can open or close. */
 export const escText = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
-const attr = (s: string) => escText(s).replace(/"/g, '&quot;')
+/** A value for a double-quoted attribute. */
+export const attr = (s: string) => escText(s).replace(/"/g, '&quot;')
 
 /** A name people chose, safe on one line of the agent's notes: no line breaks, brackets or tags, at most 64 characters. */
 export function safeName(s: string | undefined | null, fallback = 'someone'): string {
@@ -16,7 +17,7 @@ export function safeName(s: string | undefined | null, fallback = 'someone'): st
 }
 
 /** A UTC time the agent can compare: 2026-12-03T17:23:00Z. */
-const iso = (ms: number) => (Number.isFinite(ms) ? `${new Date(ms).toISOString().slice(0, 19)}Z` : 'unknown')
+export const iso = (ms: number) => (Number.isFinite(ms) ? `${new Date(ms).toISOString().slice(0, 19)}Z` : 'unknown')
 
 /** One message, wrapped. */
 export function channelMessage(app: App, o: { from: string; relation: string; at: number; text: string; replyTo?: string }): string {
