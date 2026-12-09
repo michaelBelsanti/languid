@@ -8622,7 +8622,8 @@ export function createService(opts: ServeOptions) {
       },
       run: chatAppRun,
       answer: async () => false,
-      limitGuests: chatAppLimited,
+      // Anyone on Bluesky can mention the agent: guest caps always apply there, whatever Limit guests says.
+      limitGuests: () => true,
       failed: inboundFailed,
       log,
     },
