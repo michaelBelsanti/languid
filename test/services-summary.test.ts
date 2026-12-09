@@ -6,7 +6,7 @@ test('a bare install names every optional service as off, with its setting', () 
   const s = servicesSummary({})
   assert.match(s, /models on no service keys/)
   assert.match(s, /off: cloud sandboxes \(MODAL_TOKEN_ID, MODAL_TOKEN_SECRET\)/)
-  assert.match(s, /email \(COMAIL_API_KEY, COMAIL_DID\)/)
+  assert.match(s, /email \(LANGUID_SMTP_URL, or COMAIL_API_KEY and COMAIL_DID\)/)
   assert.match(s, /on: Colibri/)
 })
 

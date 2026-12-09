@@ -91,11 +91,8 @@ const EMAIL = /^[^\s@<>()",;:]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9]
 export const validEmail = (s: string) => s.length <= 254 && EMAIL.test(s)
 const hash = (s: string) => crypto.createHash('sha256').update(s).digest('hex')
 
-export interface ComailConfig {
-  key: string
-  did: string
-  from: string
-}
+/** How the service sends email: comail's API, or the operator's own SMTP server (LANGUID_SMTP_URL). */
+export type ComailConfig = { key: string; did: string; from: string; smtp?: undefined } | { smtp: string; from: string }
 
 /**
  * The install's own public host name, from LANGUID_URL, on a self-hosted install (LANGUID_SELFHOST=1):
@@ -109,13 +106,37 @@ export function selfHostName(env: NodeJS.ProcessEnv = process.env): string | nul
   return host.includes('.') && !/^[\d.]+$/.test(host) && !host.startsWith('[') && host !== 'localhost' ? host : null
 }
 
-/** comail's settings, if the service has them. A self-hosted install sends from notifications@<its host> unless COMAIL_FROM says otherwise. */
+/**
+ * How the service sends email, if it can: comail when COMAIL_API_KEY and COMAIL_DID are set, else the
+ * SMTP server in LANGUID_SMTP_URL (smtp://user:pass@host:587 or smtps://…:465). The sender is
+ * COMAIL_FROM (or LANGUID_SMTP_FROM); a self-hosted install defaults to notifications@<its host>.
+ */
 export function comailConfig(env: NodeJS.ProcessEnv = process.env): ComailConfig | undefined {
   const key = env.COMAIL_API_KEY?.trim()
   const did = (env.COMAIL_DID || env.LANGUID_BRAND_DID)?.trim()
+  const smtp = env.LANGUID_SMTP_URL?.trim()
   const own = selfHostName(env)
-  const from = (env.COMAIL_FROM?.trim() || (own === undefined ? 'notifications@languid.ai' : own ? `notifications@${own}` : '')).trim()
-  return key && did && from ? { key, did, from } : undefined
+  const from = (env.COMAIL_FROM?.trim() || (smtp ? env.LANGUID_SMTP_FROM?.trim() : '') || (own === undefined ? 'notifications@languid.ai' : own ? `notifications@${own}` : '')).trim()
+  if (!from) return undefined
+  if (key && did) return { key, did, from }
+  return smtp && /^smtps?:\/\//i.test(smtp) ? { smtp, from } : undefined
+}
+
+/** One email over the operator's SMTP server. */
+async function sendSmtp(cfg: { smtp: string; from: string }, msg: { to: string; subject: string; text: string }): Promise<void> {
+  const { createTransport } = await import('nodemailer')
+  const transport = createTransport(cfg.smtp, { connectionTimeout: 20_000, greetingTimeout: 20_000, socketTimeout: 20_000 })
+  try {
+    const info = await transport.sendMail({ from: cfg.from, to: msg.to, subject: msg.subject, text: msg.text })
+    if (info.rejected?.length && !info.accepted?.length) throw new SendError('email not sent: the address was rejected')
+  } catch (e) {
+    if (e instanceof SendError) throw e
+    const code = (e as { responseCode?: number }).responseCode
+    // 4xx replies and dropped connections are worth a retry; 5xx are not.
+    throw new SendError(`email not sent (SMTP${code ? ` ${code}` : ''}: ${String((e as Error)?.message ?? e).slice(0, 200)})`, !code || code < 500)
+  } finally {
+    transport.close()
+  }
 }
 
 export class SendError extends Error {
@@ -126,9 +147,10 @@ export class SendError extends Error {
   }
 }
 
-/** One email through comail (docs.comail.at/docs/send-api). */
+/** One email through comail (docs.comail.at/docs/send-api), or the operator's SMTP server. */
 export async function sendEmail(cfg: ComailConfig, msg: { to: string; subject: string; text: string; category?: string }, f: typeof fetch = fetch): Promise<void> {
   const subject = msg.subject.replace(/[\r\n]+/g, ' ').slice(0, 200)
+  if (cfg.smtp !== undefined) return sendSmtp(cfg, { to: msg.to, subject, text: msg.text })
   const r = await f('https://smtp.atmos.email/v1/send', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-atmos-did': cfg.did, authorization: `Bearer ${cfg.key}` },

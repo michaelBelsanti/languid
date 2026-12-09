@@ -5,6 +5,7 @@
 import { colibriEnabled } from './colibri.ts'
 import { decisionKey } from './auto-approve.ts'
 import { canTranscribe } from './transcribe.ts'
+import { comailConfig } from './notify.ts'
 
 /** Provider keys pi reads by their usual names: models the service itself can call. */
 const MODEL_KEYS = ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'OPENROUTER_API_KEY', 'XAI_API_KEY', 'GEMINI_API_KEY', 'GROQ_API_KEY', 'MISTRAL_API_KEY', 'CEREBRAS_API_KEY', 'DEEPSEEK_API_KEY', 'FIREWORKS_API_KEY', 'MOONSHOT_API_KEY', 'ZAI_API_KEY', 'NVIDIA_API_KEY', 'TOGETHER_API_KEY']
@@ -19,7 +20,7 @@ export function servicesSummary(env: NodeJS.ProcessEnv = process.env): string {
     ['cloud sandboxes', set(env, 'MODAL_TOKEN_ID', 'MODAL_TOKEN_SECRET'), 'MODAL_TOKEN_ID, MODAL_TOKEN_SECRET'],
     ['voice messages', canTranscribe(env), 'LANGUID_TRANSCRIBE_URL or TOGETHER_API_KEY'],
     ['Auto approvals', !!decisionKey(env), 'LANGUID_DECISION_URL and LANGUID_DECISION_MODEL, or OPENROUTER_API_KEY'],
-    ['email', set(env, 'COMAIL_API_KEY') && !!(env.COMAIL_DID || env.LANGUID_BRAND_DID)?.trim(), 'COMAIL_API_KEY, COMAIL_DID'],
+    ['email', !!comailConfig(env), 'LANGUID_SMTP_URL, or COMAIL_API_KEY and COMAIL_DID'],
     ['web search on service keys', set(env, 'TAVILY_API_KEY') || set(env, 'PARALLEL_API_KEY'), 'TAVILY_API_KEY or PARALLEL_API_KEY'],
     ['browser notifications', set(env, 'LANGUID_VAPID_PUBLIC_KEY', 'LANGUID_VAPID_PRIVATE_KEY'), 'LANGUID_VAPID_PUBLIC_KEY, LANGUID_VAPID_PRIVATE_KEY'],
     ['selling credit', set(env, 'STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET'), 'STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET'],
