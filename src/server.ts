@@ -40,6 +40,7 @@ import { MACHINE_CARD_TOOLS, machineCard, typicalRunCost, type MachineCardContex
 import { canInfer, chargeInference, DEFAULT_MAX_OUTPUT_TOKENS, estimateReservationUsd, inferenceRefusal, MAX_PENDING_COMPLETIONS, newCompletionId, pendingCompletions, pruneCompletions, Sail, SAIL_MODELS, SailError, SPEEDS, type Completion as SailCompletion, type Speed as SailSpeed } from './sail.ts'
 import { backfillCandidates, suggestTitle } from './auto-title.ts'
 import { ClaudeConnections } from './anthropic.ts'
+import { GeminiConnections, VertexConnections } from './google.ts'
 import { KeyError, OpenRouterConnections } from './model-keys.ts'
 import { CustomEndpoints, EndpointError, type EndpointView, isCustomProvider, localCustomCalls } from './custom-endpoints.ts'
 import { type KeyStatus, modelsPage } from './models-page.ts'
@@ -348,6 +349,8 @@ export interface ServeOptions {
   /** Owner-scoped subscription storage/login; injectable for offline tests. */
   chatgpt?: ChatGPTConnections
   claude?: ClaudeConnections
+  gemini?: GeminiConnections
+  vertex?: VertexConnections
   openrouter?: OpenRouterConnections
   /** Owners' own Anthropic-compatible servers (custom-endpoints.ts). */
   customEndpoints?: CustomEndpoints
@@ -717,8 +720,14 @@ export function createService(opts: ServeOptions) {
   const chatgpt = opts.chatgpt ?? new ChatGPTConnections()
   const claude = opts.claude ?? new ClaudeConnections()
   const openrouter = opts.openrouter ?? new OpenRouterConnections()
+  const gemini = opts.gemini ?? new GeminiConnections()
+  const vertex = opts.vertex ?? new VertexConnections()
   /** Owners' own API keys, by provider (model-keys.ts), and their SuperGrok / X plan once signed in. */
-  const keyConnections = [claude, openrouter]
+  const keyConnections = [claude, openrouter, gemini, vertex]
+  /** The pasted-key connections by their id on Model connections, `languid connect` and the API. */
+  const keyById = { claude, openrouter, gemini, vertex } as const
+  type KeyId = keyof typeof keyById
+  const isKeyId = (id: string): id is KeyId => Object.hasOwn(keyById, id)
   /** Owners' own Anthropic-compatible servers: each is a provider of its own, `custom-<id>`. */
   const customEndpoints = opts.customEndpoints ?? new CustomEndpoints({ selfOrigins: () => [serviceOrigin(), ...(opts.url ? [opts.url] : []), DEFAULT_SERVICE] })
   const ownKeys = (did: string) => [...keyConnections.filter((k) => k.has(did)).map((k) => k.provider), ...(chatgpt.has(did, XAI) ? [XAI] : []), ...customEndpoints.providers(did)]
@@ -3658,11 +3667,13 @@ export function createService(opts: ServeOptions) {
       { id: 'grok', name: 'Grok', kind: 'device', ...plan(await chatgpt.status(did, XAI)) },
       { id: 'claude', name: 'Claude', kind: 'key', ...key(claude.status(did)) },
       { id: 'openrouter', name: 'OpenRouter', kind: 'key', ...key(openrouter.status(did)) },
+      { id: 'gemini', name: 'Gemini', kind: 'key', ...key(gemini.status(did)) },
+      { id: 'vertex', name: 'Vertex AI', kind: 'key', ...key(vertex.status(did)) },
     ]
   }
   const connectionId = (v: unknown) => {
-    if (v !== 'chatgpt' && v !== 'grok' && v !== 'claude' && v !== 'openrouter') throw invalid('provider must be chatgpt, grok, claude or openrouter')
-    return v
+    if (v !== 'chatgpt' && v !== 'grok' && !(typeof v === 'string' && isKeyId(v))) throw invalid('provider must be chatgpt, grok, claude, openrouter, gemini or vertex')
+    return v as 'chatgpt' | 'grok' | KeyId
   }
   const connectionLimit = (did: string) => {
     const retry = limit('signIn', did)
@@ -5319,14 +5330,14 @@ export function createService(opts: ServeOptions) {
     }
     return { connection: (await connectionList(caller.did)).find((c) => c.id === id) }
   }
-  // Save a Claude or OpenRouter API key, after the provider accepts it.
+  // Save a Claude, OpenRouter, Gemini or Vertex AI API key, after the provider accepts it.
   procedures['ai.languid.connection.setKey'] = async (input, caller) => {
     const id = connectionId(input?.provider)
-    if (id !== 'claude' && id !== 'openrouter') throw invalid(`${id} signs in with a device code; use ai.languid.connection.start`)
+    if (id === 'chatgpt' || id === 'grok') throw invalid(`${id} signs in with a device code; use ai.languid.connection.start`)
     if (typeof input?.key !== 'string') throw invalid('key must be a string')
     connectionLimit(caller.did)
     try {
-      await (id === 'claude' ? claude : openrouter).save(caller.did, input.key, await chatgpt.runtime(caller.did))
+      await keyById[id].save(caller.did, input.key, await chatgpt.runtime(caller.did))
     } catch (e) {
       if (e instanceof KeyError) throw invalid(e.message)
       throw e
@@ -5337,7 +5348,7 @@ export function createService(opts: ServeOptions) {
   procedures['ai.languid.connection.remove'] = async (input, caller) => {
     const id = connectionId(input?.provider)
     if (id === 'chatgpt' || id === 'grok') await chatgpt.disconnect(caller.did, id === 'chatgpt' ? CODEX : XAI)
-    else await (id === 'claude' ? claude : openrouter).remove(caller.did, await chatgpt.runtime(caller.did))
+    else await keyById[id].remove(caller.did, await chatgpt.runtime(caller.did))
     return { connection: (await connectionList(caller.did)).find((c) => c.id === id) }
   }
   // Add one of the owner's own Anthropic-compatible model servers, or change one (`server`: its id or
@@ -7376,7 +7387,7 @@ export function createService(opts: ServeOptions) {
     const computer = Object.keys(state.runners).some((key) => runnerOwner(state, key) === did)
     const tools =
       Object.values(state.sessions ?? {}).some((x) => x.did === did && (x.kind === 'mcp' || x.kind === 'mcp-refresh')) ||
-      discord.list(did).length > 0 || telegram.list(did).some((b) => b.linked) || chatgpt.has(did, CODEX) || chatgpt.has(did, XAI) || claude.has(did) || openrouter.has(did) || customEndpoints.providers(did).length > 0
+      discord.list(did).length > 0 || telegram.list(did).some((b) => b.linked) || chatgpt.has(did, CODEX) || chatgpt.has(did, XAI) || keyConnections.some((k) => k.has(did)) || customEndpoints.providers(did).length > 0
     const job = names.some((n) => loadedStores.get(n)?.recordsOf<Machine>(NSID.machine).some((m) => m.value.name !== MEMORY_MACHINE.name && m.value.name !== 'Memory keeper'))
     return computer && tools && !!job
   }
@@ -7462,7 +7473,7 @@ export function createService(opts: ServeOptions) {
       .filter(([key]) => runnerOwner(state, key) === did)
       .map(([key, r]) => ({ name: r.name, online: hub.online(key) }))
       .sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name))
-    const models = [chatgpt.has(did, CODEX) ? 'ChatGPT plan' : '', chatgpt.has(did, XAI) ? 'Grok plan' : '', claude.has(did) ? 'Claude' : '', openrouter.has(did) ? 'OpenRouter' : '', ...customEndpoints.list(did).map((e) => e.name)].filter(Boolean)
+    const models = [chatgpt.has(did, CODEX) ? 'ChatGPT plan' : '', chatgpt.has(did, XAI) ? 'Grok plan' : '', claude.has(did) ? 'Claude' : '', openrouter.has(did) ? 'OpenRouter' : '', gemini.has(did) ? 'Gemini' : '', vertex.has(did) ? 'Vertex AI' : '', ...customEndpoints.list(did).map((e) => e.name)].filter(Boolean)
     const mcp = Object.values(state.sessions ?? {}).some((x) => x.did === did && (x.kind === 'mcp' || x.kind === 'mcp-refresh'))
     return {
       order,
@@ -11068,7 +11079,7 @@ export function createService(opts: ServeOptions) {
   async function modelConnectionsRequest(req: http.IncomingMessage, res: http.ServerResponse, ip: string, url: URL) {
     const who = signedInPage(req, res, ip)
     if (!who) return
-    const view = async (status = 200, claudeError?: string, openrouterError?: string, pasted = false, own?: { error: string; input: URLSearchParams }, returnCookie?: string) => {
+    const view = async (status = 200, claudeError?: string, openrouterError?: string, pasted = false, own?: { error: string; input: URLSearchParams }, returnCookie?: string, googleError?: { id: 'gemini' | 'vertex'; error: string }) => {
       const connection = await chatgpt.status(who.did)
       const grokConnection = await chatgpt.status(who.did, XAI)
       const consume = req.method === 'GET'
@@ -11083,6 +11094,10 @@ export function createService(opts: ServeOptions) {
         grok: grokConnection,
         claude: keyOf(claude.status(who.did)),
         openrouter: keyOf(openrouter.status(who.did)),
+        gemini: keyOf(gemini.status(who.did)),
+        vertex: keyOf(vertex.status(who.did)),
+        ...(googleError?.id === 'gemini' ? { geminiError: googleError.error } : {}),
+        ...(googleError?.id === 'vertex' ? { vertexError: googleError.error } : {}),
         ...(claudeError ? { claudeError } : {}),
         claudeOpen: url.searchParams.get('open') === 'claude',
         ...(openrouterError ? { openrouterError } : {}),
@@ -11221,6 +11236,18 @@ export function createService(opts: ServeOptions) {
           res.writeHead(303, { location: started.url, 'set-cookie': next ? [stateCookie, holdCreditReturn(next)] : stateCookie, 'cache-control': 'no-store' })
           return res.end()
         } else if (action === 'openrouter-remove') await openrouter.remove(who.did, await chatgpt.runtime(who.did))
+        else if (action === 'gemini-save' || action === 'vertex-save') {
+          const retry = limit('signIn', who.did)
+          if (retry) return tooMany(res, retry)
+          const id = action === 'gemini-save' ? 'gemini' : 'vertex'
+          try {
+            await keyById[id].save(who.did, form.get('key') ?? '', await chatgpt.runtime(who.did))
+          } catch (e) {
+            if (e instanceof KeyError) return view(400, undefined, undefined, false, undefined, undefined, { id, error: e.message })
+            throw e
+          }
+        } else if (action === 'gemini-remove') await gemini.remove(who.did, await chatgpt.runtime(who.did))
+        else if (action === 'vertex-remove') await vertex.remove(who.did, await chatgpt.runtime(who.did))
         else if (action === 'custom-save' || action === 'custom-edit') {
           const retry = limit('signIn', who.did)
           if (retry) return tooMany(res, retry)

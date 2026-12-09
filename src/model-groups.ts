@@ -2,13 +2,15 @@
 // plan, one of their own API keys, or Languid), with Languid's picks and recent choices first.
 
 /** Who pays for a call to this model, for this owner. */
-export type Connection = 'chatgpt' | 'grok' | 'anthropic-key' | 'openrouter-key' | 'custom' | 'languid'
+export type Connection = 'chatgpt' | 'grok' | 'anthropic-key' | 'google-key' | 'google-vertex-key' | 'openrouter-key' | 'custom' | 'languid'
 
 /** The groups, in the order the pickers show them. */
 export const CONNECTIONS: { id: Connection; label: string }[] = [
   { id: 'chatgpt', label: 'ChatGPT plan' },
   { id: 'grok', label: 'Grok plan' },
   { id: 'anthropic-key', label: 'Your Claude key' },
+  { id: 'google-key', label: 'Your Gemini key' },
+  { id: 'google-vertex-key', label: 'Your Vertex AI key' },
   { id: 'openrouter-key', label: 'Your OpenRouter key' },
   { id: 'custom', label: 'Your own servers' },
   { id: 'languid', label: 'Languid' },

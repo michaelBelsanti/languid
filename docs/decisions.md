@@ -2,6 +2,10 @@
 
 Why languid is the way it is, newest first. Add an entry when a choice would otherwise be lost: what was decided, by whom, and why. The design itself is in [design.md](design.md).
 
+## 2026-12-09
+
+- **No Antigravity or Gemini CLI sign-in in Languid; Gemini comes in as a key or through `agy` on the owner's computer** (Cameron, 2026-12-09, asking to add Antigravity). Google's Antigravity terms (§6) ban using its OAuth tokens in third-party software, using it as a model proxy and pooling entitlements, and Google bans accounts for it, so Languid never handles a Google account sign-in. Owners connect a Gemini API key (AI Studio, pi's `google`) or a Vertex AI API key (pi's `google-vertex`) on Model connections (`src/google.ts`), sealed like the Claude key. To use an Antigravity plan, the agent runs Google's unmodified `agy -p` on a connected computer where the owner signed in, as with Claude Code ([docs/site/antigravity.md](site/antigravity.md)).
+
 ## 2026-12-07
 
 - **Open sign-up on languid.ai, with no free credit** (Cameron, 2026-12-07: "Sure you can open signups"). Anyone can sign in with an atproto account or create one on pds.languid.ai and becomes an owner with $0. Before their first agent they buy credit or connect a model of their own, so open sign-up costs nothing in model calls. Invites still work and can carry credit.

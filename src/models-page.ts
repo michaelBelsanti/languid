@@ -1,5 +1,5 @@
 // Model connections (/settings/models): what the owner's agents run on, as rows to scan. Plans
-// (ChatGPT, Grok), API keys (Claude, OpenRouter), the owner's own servers, web search, and the small
+// (ChatGPT, Grok), API keys (Claude, OpenRouter, Gemini, Vertex AI), the owner's own servers, web search, and the small
 // requests Languid makes on its own. Setup folds away under each row until it's needed. Plain forms
 // posting to /settings/models; pages carry only a key's last four characters.
 
@@ -17,6 +17,11 @@ export interface ModelsView {
   grok: PlanStatus
   claude: KeyStatus
   openrouter: KeyStatus
+  /** Gemini API and Vertex AI keys; disconnected when left out. */
+  gemini?: KeyStatus
+  vertex?: KeyStatus
+  geminiError?: string
+  vertexError?: string
   /** Errors from saving a key, shown on that key's row with its form open. */
   claudeError?: string
   /** Open the Claude key form (the welcome page's Claude button). */
@@ -119,6 +124,17 @@ function claudeRow(v: ModelsView): string {
     `</div></details></li>`
 }
 
+/** A key connection whose setup is one pasted key: Gemini, Vertex AI. */
+function pastedKeyRow(o: { id: string; name: string; k: KeyStatus; error?: string; blurb: string; label: string; placeholder: string; help: string }): string {
+  if (o.k.status === 'connected') {
+    return `<li><div class="k-row"><span class="k-main"><span class="k-title">${esc(o.name)}</span><span class="k-sub">Key ending <code>${esc(o.k.hint)}</code></span></span><span class="k-do">${tag('Connected', 'on')}${button(`${o.id}-remove`, 'Remove', 'k-quiet')}</span></div></li>`
+  }
+  return `<li id="${o.id}"><details class="m-fold"${o.error ? ' open' : ''}><summary class="k-row"><span class="k-main"><span class="k-title">${esc(o.name)}</span><span class="k-sub">${esc(o.blurb)}</span></span>${CHEVRON}</summary>` +
+    `<div class="m-body">${o.error ? `<p class="alert" role="alert">${esc(o.error)}</p>` : ''}` +
+    keyForm(`${o.id}-save`, `${o.id}-key`, o.label, o.placeholder, `Connect ${o.name}`, o.help) +
+    `</div></details></li>`
+}
+
 function openrouterRow(v: ModelsView): string {
   const k = v.openrouter
   if (k.status === 'connected') {
@@ -152,6 +168,8 @@ function summary(v: ModelsView): string {
   if (v.grok.status === 'connected') own.push('Grok plan')
   if (v.claude.status === 'connected') own.push('Claude key')
   if (v.openrouter.status === 'connected') own.push('OpenRouter key')
+  if (v.gemini?.status === 'connected') own.push('Gemini key')
+  if (v.vertex?.status === 'connected') own.push('Vertex AI key')
   for (const e of v.servers) own.push(e.name)
   const left = s.creditLeft === undefined ? [] : [`<span class="k-note">$${s.creditLeft.toFixed(2)} of credit left</span>`, '<a class="k-note" href="/billing">Billing</a>']
   const rows: [string, string][] = []
@@ -167,7 +185,9 @@ export function modelsPage(v: ModelsView): string {
     planRow('ChatGPT', v.chatgpt, { connect: 'connect', disconnect: 'disconnect', blurb: 'Use your ChatGPT plan', site: 'OpenAI', failed: 'Couldn’t connect. The code may have expired, or device-code sign-in is off in ChatGPT’s security settings.' }) +
     planRow('Grok', v.grok, { connect: 'grok-connect', disconnect: 'grok-disconnect', blurb: 'Use your SuperGrok or X Premium plan', site: 'xAI', failed: 'Couldn’t connect. The code may have expired, or the sign-in was declined.' }) +
     `</ul>`
-  const keys = `<ul class="k-list">${claudeRow(v)}${openrouterRow(v)}</ul>`
+  const gemini = pastedKeyRow({ id: 'gemini', name: 'Gemini', k: v.gemini ?? { status: 'disconnected' }, ...(v.geminiError ? { error: v.geminiError } : {}), blurb: 'Paste a Gemini API key', label: 'Gemini API key', placeholder: 'AIza…', help: `Make one in ${ext('https://aistudio.google.com/apikey', 'Google AI Studio')}. Languid checks it with Google first.` })
+  const vertex = pastedKeyRow({ id: 'vertex', name: 'Vertex AI', k: v.vertex ?? { status: 'disconnected' }, ...(v.vertexError ? { error: v.vertexError } : {}), blurb: 'Paste a Vertex AI API key', label: 'Vertex AI API key', placeholder: 'Key from Google Cloud', help: `Make one in ${ext('https://console.cloud.google.com/apis/credentials', 'Google Cloud credentials')}. Languid checks it with Google first.` })
+  const keys = `<ul class="k-list">${claudeRow(v)}${openrouterRow(v)}${gemini}${vertex}</ul>`
   const servers = ownServerSection({ servers: v.servers, allowLocal: v.allowLocal, ...(v.serverError ? { error: v.serverError.error, input: v.serverError.input } : {}) })
   return KIT_CSS + MODELS_CSS +
     `<div class="m-page">` +

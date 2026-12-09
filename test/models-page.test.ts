@@ -48,3 +48,17 @@ test('Model connections opens with what powers your agents, then one row and one
   assert.match(expired, /<details class="m-fold" open><summary class="k-row"><span class="k-main"><span class="k-title">Claude/)
   assert.match(expired, /role="alert">Anthropic didn’t accept that key\./)
 })
+
+test('Model connections takes a Gemini or Vertex AI key, folded away until needed', () => {
+  const empty = modelsPage(base)
+  assert.match(empty, /<li id="gemini"><details class="m-fold"><summary class="k-row"><span class="k-main"><span class="k-title">Gemini<\/span><span class="k-sub">Paste a Gemini API key<\/span>/)
+  assert.match(empty, /<li id="vertex"><details class="m-fold">/)
+  assert.match(empty, /value="gemini-save">/)
+  assert.match(empty, /href="https:\/\/aistudio\.google\.com\/apikey"/)
+  const full = modelsPage({ ...base, gemini: { status: 'connected', hint: 'Q9zX' }, vertexError: 'Vertex AI didn’t accept that key. Check that it is active and try again.' })
+  assert.match(full, />Gemini key</)
+  assert.match(full, /Key ending <code>Q9zX<\/code>/)
+  assert.match(full, /value="gemini-remove"><button class="k-quiet">Remove<\/button>/)
+  assert.match(full, /<li id="vertex"><details class="m-fold" open>/)
+  assert.match(full, /role="alert">Vertex AI didn’t accept that key\./)
+})

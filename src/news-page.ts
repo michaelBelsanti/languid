@@ -16,6 +16,8 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 305, date: '2026-12-09', title: 'Antigravity on your computer', body: 'Your agent can run Google\u2019s Antigravity CLI, agy, on a computer where you signed in, on your own Google account.', href: '/docs/antigravity' },
+  { n: 304, date: '2026-12-09', title: 'Gemini and Vertex AI keys', body: 'Connect a Gemini API key or a Vertex AI key on Model connections, then pick a google or google-vertex model. Google bills you; it spends no Languid credit.', href: '/docs/models#connect-a-gemini-or-vertex-ai-key' },
   { n: 303, date: '2026-12-09', title: 'Switch agents in the terminal', body: 'languid chat void opens Void even when Void is under another account you\u2019re signed in to: it switches to that account for you. The first word of a handle is enough. languid switch lists every agent of every account signed in on your computer to pick from, and /agent does the same inside a chat. languid whoami says which agent languid chat opens.', href: '/docs/commands#sign-in-and-switch-accounts' },
   { n: 302, date: '2026-12-09', title: 'A new thread lines up', body: 'Your agent\u2019s name and handle sit centred over the message box in a new thread, a little smaller, and the pair sits a little higher on the page.', href: '/docs/agents#threads' },
   { n: 301, date: '2026-12-09', title: 'Notices show their check again', body: 'Messages like “Allowed.” and “Saved.” show their check mark again, and errors their cross. An empty Inbox sits in the middle of the page, with a smaller button.', href: '/inbox' },

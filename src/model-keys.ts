@@ -38,8 +38,8 @@ export interface KeyProvider {
   provider: string
   /** Who issues the keys, for messages: "Anthropic". */
   vendor: string
-  /** How keys start, for messages: "sk-ant-". */
-  prefix: string
+  /** How keys start, for messages: "sk-ant-". None when they have no fixed start. */
+  prefix?: string
   pattern: RegExp
   check: (key: string) => Promise<KeyCheck>
 }
@@ -99,7 +99,8 @@ export class KeyConnections {
   async save(did: string, pasted: string, runtime: ModelRuntime) {
     const { vendor, prefix } = this.spec
     const key = pasted.trim()
-    if (!this.spec.pattern.test(key)) throw new KeyError(`That doesn’t look like an ${vendor} API key. Keys start with ${prefix}.`)
+    const a = /^[AEIOU]/.test(vendor) ? 'an' : 'a'
+    if (!this.spec.pattern.test(key)) throw new KeyError(`That doesn’t look like ${a} ${vendor} API key.${prefix ? ` Keys start with ${prefix}.` : ''}`)
     if (!canSeal()) throw new KeyError('This Languid server has no encryption key set, so it won’t store API keys.')
     const check = await this.check(key)
     if (check === 'invalid') throw new KeyError(`${vendor} didn’t accept that key. Check that it is active and try again.`)

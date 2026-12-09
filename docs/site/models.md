@@ -74,7 +74,7 @@ Connect your own account with a model provider, and the provider bills you direc
 
 ### Connect an account from a terminal
 
-`languid connect` lists your connections, and `languid connect chatgpt`, `grok`, `claude` or `openrouter` connects one. ChatGPT and Grok show a code to enter on the provider's page; Claude and OpenRouter ask for an API key, which isn't shown as you paste it. In pi, `/connect` does the same, and so does `/login` in a Languid session.
+`languid connect` lists your connections, and `languid connect chatgpt`, `grok`, `claude`, `openrouter`, `gemini` or `vertex` connects one. ChatGPT and Grok show a code to enter on the provider's page; the others ask for an API key, which isn't shown as you paste it. In pi, `/connect` does the same, and so does `/login` in a Languid session.
 
 pi's own sign-in, from `/login` outside a Languid session, stays on your computer and isn't used by your agent. Your agent reaches the model from Languid's servers, so your agent uses the connections you make here.
 
@@ -107,6 +107,22 @@ Anthropic lets other apps use Claude only with an API key, billed at API prices.
 1. Create a key in the [Claude Console](https://console.anthropic.com/settings/keys).
 2. On [Model connections](/settings/models), paste it under **Claude** and choose **Connect Claude**. Languid checks the key with Anthropic before saving it.
 3. Pick an `anthropic` model, such as `anthropic/claude-sonnet-5-5`.
+
+### Connect a Gemini or Vertex AI key
+
+Google lets other apps use Gemini only with an API key, billed by Google. Antigravity and Gemini CLI sign-ins can't connect here. To put your Antigravity plan to work, have your agent run [Antigravity](antigravity.md) on your computer.
+
+**Gemini API key**
+
+1. Create a key in [Google AI Studio](https://aistudio.google.com/apikey).
+2. On [Model connections](/settings/models#gemini), paste it under **Gemini** and choose **Connect Gemini**. Languid checks the key with Google before saving it.
+3. Pick a `google` model, such as `google/gemini-3.5-flash`.
+
+**Vertex AI key**
+
+1. Create an API key for Vertex AI in your Google Cloud project's [credentials](https://console.cloud.google.com/apis/credentials), or sign up for Vertex AI express mode.
+2. On [Model connections](/settings/models#vertex), paste it under **Vertex AI** and choose **Connect Vertex AI**.
+3. Pick a `google-vertex` model, such as `google-vertex/gemini-3.5-flash`.
 
 ### Connect an OpenRouter account
 
