@@ -289,35 +289,26 @@ const file = () => path.join(home(), 'state.json')
 /**
  * Apply `f` to every secret in a state: account passwords, Discord bot tokens and service tokens.
  * They're sealed on disk when LANGUID_SECRET_KEY is set (see secrets.ts) and plain in memory.
+ * The result shares everything but the objects that hold a secret with `state`, which is left as it
+ * was: cloning the whole state on every load and save was most of the host's CPU (2026-12-09 stall
+ * profiles: the state is a few hundred KB, and every model call loads and saves it).
  */
 function mapSecrets(state: State, f: (v: string) => string): State {
-  const s: State = structuredClone(state)
-  const account = (a?: Account) => {
-    if (a?.password) a.password = f(a.password)
-  }
-  account(s.owner)
-  account(s.ops)
-  for (const e of Object.values(s.agents ?? {})) {
-    account(e.agent)
-    account(e.authority)
-  }
-  for (const e of Object.values(s.deletedAgents ?? {})) {
-    account(e.agent)
-    account(e.authority)
-  }
-  for (const a of Object.values(s.authorities ?? {})) account(a)
-  for (const b of Object.values(s.discordBots ?? {})) if (b.token) b.token = f(b.token)
-  for (const b of Object.values(s.telegramBots ?? {})) {
-    if (b.token) b.token = f(b.token)
-    if (b.secret) b.secret = f(b.secret)
-  }
+  const account = <A extends Account | undefined>(a: A): A => (a?.password ? { ...a, password: f(a.password) } : a)
+  const pair = <E extends { agent?: Account; authority?: Account }>(e: E): E => (e.agent?.password || e.authority?.password ? { ...e, ...(e.agent ? { agent: account(e.agent) } : {}), ...(e.authority ? { authority: account(e.authority) } : {}) } : e)
+  const each = <V>(r: Record<string, V> | undefined, g: (v: V) => V) => (r ? Object.fromEntries(Object.entries(r).map(([k, v]) => [k, g(v)])) : r)
+  const s: State = { ...state }
+  if (s.owner) s.owner = account(s.owner)
+  if (s.ops) s.ops = account(s.ops)
+  if (s.agents) s.agents = each(s.agents, pair)!
+  if (s.deletedAgents) s.deletedAgents = each(s.deletedAgents, pair)
+  if (s.authorities) s.authorities = each(s.authorities, account)
+  if (s.discordBots) s.discordBots = each(s.discordBots, (b) => (b.token ? { ...b, token: f(b.token) } : b))
+  if (s.telegramBots) s.telegramBots = each(s.telegramBots, (b) => (b.token || b.secret ? { ...b, ...(b.token ? { token: f(b.token) } : {}), ...(b.secret ? { secret: f(b.secret) } : {}) } : b))
   if (s.serviceToken) s.serviceToken = f(s.serviceToken)
-  if (s.server?.token) s.server.token = f(s.server.token)
-  if (s.computer?.token) s.computer.token = f(s.computer.token)
-  for (const a of s.accounts ?? []) {
-    a.token = f(a.token)
-    if (a.runner?.token) a.runner.token = f(a.runner.token)
-  }
+  if (s.server?.token) s.server = { ...s.server, token: f(s.server.token) }
+  if (s.computer?.token) s.computer = { ...s.computer, token: f(s.computer.token) }
+  if (s.accounts) s.accounts = s.accounts.map((a) => ({ ...a, token: f(a.token), ...(a.runner?.token ? { runner: { ...a.runner, token: f(a.runner.token) } } : {}) }))
   return s
 }
 

@@ -38,9 +38,14 @@ test('state.json seals secrets with LANGUID_SECRET_KEY and opens them again', as
   assert.match(fs.readFileSync(file, 'utf8'), /deleted-agent-pw/, 'no key: deleted agent password kept plain')
 
   process.env.LANGUID_SECRET_KEY = crypto.randomBytes(32).toString('base64')
-  saveState(loadState())
+  const loaded = loadState()
+  loaded.telegramBots = { t: { token: 'tg-token', secret: 'tg-secret' } } as unknown as typeof loaded.telegramBots
+  loaded.accounts = [{ url: 'u', did: 'd', handle: 'h', token: 'acct-token', runner: { name: 'r', token: 'runner-token' } }]
+  const before = JSON.stringify(loaded)
+  saveState(loaded)
+  assert.equal(JSON.stringify(loaded), before, 'saving leaves the caller\'s state as it was')
   const disk = fs.readFileSync(file, 'utf8')
-  for (const secret of ['install-token', 'owner-pw', 'agent-pw', 'deleted-agent-pw', 'deleted-auth-pw', 'bot-token']) {
+  for (const secret of ['install-token', 'owner-pw', 'agent-pw', 'deleted-agent-pw', 'deleted-auth-pw', 'bot-token', 'tg-token', 'tg-secret', 'acct-token', 'runner-token']) {
     assert.ok(!disk.includes(secret), `${secret} is sealed`)
   }
   const back = loadState()
@@ -50,6 +55,9 @@ test('state.json seals secrets with LANGUID_SECRET_KEY and opens them again', as
   assert.equal(back.owner!.password, 'owner-pw')
   assert.equal(back.discordBots!.app.token, 'bot-token')
   assert.equal(back.serviceToken, 'install-token')
+  assert.equal(back.telegramBots!.t.secret, 'tg-secret')
+  assert.equal(back.accounts![0].runner!.token, 'runner-token')
+  assert.equal(back.accounts![0].token, 'acct-token')
 
   process.env.LANGUID_SECRET_KEY = crypto.randomBytes(32).toString('base64')
   assert.throws(() => loadState(), /wrong key/)

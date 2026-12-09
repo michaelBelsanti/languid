@@ -196,8 +196,19 @@ export const METHOD_ALIASES: Record<string, string[]> = Object.fromEntries(ROUTI
 /** Whether a rule's method glob matches `method` or one of its other names. */
 const methodMatches = (pattern: string, method: string) => glob(pattern, method) || (Object.hasOwn(METHOD_ALIASES, method) && METHOD_ALIASES[method].some((m) => glob(pattern, m)))
 
+/** Compiled globs: visible() checks every method against every rule, and building each RegExp anew was
+ * over a second of the host's CPU a minute under load (stall profiles, 2026-12-09). Cleared when full. */
+const globs = new Map<string, RegExp>()
+const GLOB_CACHE = 2000
+
 export function glob(pattern: string, value: string): boolean {
-  const re = new RegExp(`^${pattern.split('*').map((p) => p.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`)
+  if (!pattern.includes('*')) return pattern === value
+  let re = globs.get(pattern)
+  if (!re) {
+    if (globs.size >= GLOB_CACHE) globs.clear()
+    re = new RegExp(`^${pattern.split('*').map((p) => p.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`)
+    globs.set(pattern, re)
+  }
   return re.test(value)
 }
 
