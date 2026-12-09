@@ -292,7 +292,8 @@ test('open sign-in, no Spaces, and running an account as its own agent', { skip:
   assert.match(settings.headers.get('content-security-policy') ?? '', /form-action 'self' https:/)
   const access = await settings.text()
   assert.match(access, /id="access"/)
-  assert.doesNotMatch(access, /ready to allow at|UTC/)
+  // Settings is one page now: only the Access card's own words count (error reports elsewhere carry UTC times).
+  assert.doesNotMatch(access.match(/<section class="card" id="access">[^]*?<\/section>/)?.[0] ?? '', /ready to allow at|UTC/)
   const more = await back(await fetch(`${url}/oauth/web/start`, form({ handle: bob.handle })))
   assert.equal(asked.get(more.st)?.scope, `${OWN_ACCOUNT_SCOPE} rpc:com.example.note.save?aud=did:web:notes.example%23notes`)
   cookie = sessionOf(more.res) ?? cookie

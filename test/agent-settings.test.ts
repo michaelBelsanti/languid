@@ -85,8 +85,8 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   const { SETTINGS_TABS } = await import('../src/agent-settings.ts')
   let page = `${url}/agents/${entry.agent.handle}/settings`
   const tabView = async (tab = '') => (await fetch(`${page}${tab ? `?tab=${tab}` : ''}`, { headers: { cookie, accept: 'text/html' } })).text()
-  // Every card, across the five tabs.
-  const view = async () => (await Promise.all(SETTINGS_TABS.map((t) => tabView(t.id)))).join('\n')
+  // Every card: one page now (SETTINGS_TABS are its groups).
+  const view = () => tabView()
   const post = (body: Record<string, string | string[]>, origin = url) => {
     const form = new URLSearchParams()
     for (const [k, v] of Object.entries(body)) for (const x of [v].flat()) form.append(k, x)
@@ -112,14 +112,16 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   assert.match(html, new RegExp(`${entry.agent.handle.replace(/\./g, '\\.')}`))
   assert.match(html, /name="computer" value="box" checked/)
   assert.match(html, /uses the default rules/)
-  // Tabs: General by default, the others one link away.
+  // One page: every group in order, an index of them beside it, and ?tab= (old links) marks the group it starts at.
   const general = await tabView()
-  assert.match(general, /<nav class="tabs"[^>]*>.*aria-current="page">General</)
-  assert.doesNotMatch(general, /name="computer"/)
+  assert.deepEqual([...general.matchAll(/<section class="grp" id="g-([a-z]+)"><h2>([A-Za-z]+)/g)].map((m) => m[2]), SETTINGS_TABS.map((t) => t.label))
+  assert.match(general, /<nav class="set-idx" aria-label="Settings sections" data-spy><a href="#g-general" aria-current="true">Model<\/a><a href="#g-profile">Profile<\/a>/)
+  assert.doesNotMatch(general, /<nav class="tabs"/)
+  assert.match(await tabView('tools'), /data-start="g-tools"[^]*<a href="#g-tools" aria-current="true">Tools</)
+  assert.match(general, /name="computer"/)
   assert.ok(general.includes(`id="app-passwords" data-endpoint="/api/agents/${encodeURIComponent(entry.name)}/app-passwords"`))
   assert.match(general, /<script src="\/agent-app-passwords\.js" defer><\/script>/)
   assert.match(general, /<code><\/code><\/p>.*data-done/)
-  assert.doesNotMatch(await tabView('threads'), /id="app-passwords"/)
   const passwordScript = await fetch(`${url}/agent-app-passwords.js`)
   assert.equal(passwordScript.status, 200)
   assert.match(passwordScript.headers.get('content-type')!, /^text\/javascript/)
@@ -361,7 +363,7 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   const domain = oldHandle.slice(oldHandle.indexOf('.'))
   const label = `h${crypto.randomBytes(4).toString('hex')}`
   r = await post({ action: 'handle', handle: 'no' })
-  assert.match(r.headers.get('location')!, /\?tab=general&error=.*#handle$/)
+  assert.match(r.headers.get('location')!, /\?tab=profile&error=.*#handle$/)
   r = await post({ action: 'handle', handle: oldHandle.slice(0, -domain.length) })
   assert.match(new URL(r.headers.get('location')!, url).searchParams.get('done')!, /No change/)
   r = await post({ action: 'handle', handle: label })

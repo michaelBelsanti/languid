@@ -1143,7 +1143,7 @@ const STYLE = [
   '.cmd{display:flex;align-items:center;gap:.5rem;max-width:44rem;margin:.75rem 0;border-radius:12px;background:var(--code)}',
   '.cmd pre{flex:1;min-width:0;margin:0;padding:.75rem 1rem;background:none;border-radius:0;font-size:.88rem;white-space:pre-wrap;overflow-wrap:anywhere}',
   // The copy button (COPY_INNER): a quiet pill, outlined on hover, "Copied" with a check once it has.
-  ':is(.cmd .copy,.md .code-copy){all:unset;flex:none;display:inline-flex;align-items:center;height:1.75rem;padding:0 .65rem;border-radius:999px;font-size:.8125rem;line-height:1;color:var(--muted);cursor:pointer;white-space:nowrap}',
+  ':is(.cmd .copy,.md .code-copy){all:unset;flex:none;display:inline-flex;align-items:center;height:var(--control-sm,1.75rem);padding:0 .65rem;border-radius:999px;font-size:.8125rem;line-height:1;color:var(--muted);cursor:pointer;white-space:nowrap}',
   '.cmd .copy{margin-right:.5rem}',
   ':is(.cmd .copy,.md .code-copy):hover{color:var(--fg);box-shadow:inset 0 0 0 1px var(--fg)}:is(.cmd .copy,.md .code-copy):focus-visible{outline:1.5px solid var(--fg);outline-offset:2px}',
   ':is(.cmd .copy,.md .code-copy).done{color:var(--fg)}',
@@ -2108,7 +2108,10 @@ export const FORMS_JS = String.raw`(() => {
   // one is saving goes after it. When the save moves the page (a new handle), it follows.
   const autosave = (form) => {
     if (form.dataset.saving) { form.dataset.again = '1'; return }
-    const status = (form.closest('section') || form).querySelector('[data-saved]')
+    // The nearest section that holds a status: the card's own, else its group's (a group named like its only card).
+    let box = form.closest('section')
+    while (box && !box.querySelector('[data-saved]')) box = box.parentElement && box.parentElement.closest('section')
+    const status = box && box.querySelector('[data-saved]')
     const say = (text, err) => { if (status) { status.textContent = text; status.classList.toggle('err', !!err) } }
     form.dataset.saving = '1'
     say('Saving…')
@@ -2135,6 +2138,34 @@ export const FORMS_JS = String.raw`(() => {
     e.preventDefault()
     autosave(form)
   })
+  // An index of a page's groups (nav[data-spy], an agent's Settings): the group in view is marked, and a phone's menu names it
+  // and closes on a pick. ?tab= (an old link to a tab) starts at that group.
+  const spies = document.querySelectorAll('nav[data-spy]')
+  if (spies.length && 'IntersectionObserver' in window) {
+    const groups = [...document.querySelectorAll('section.grp[id]')]
+    const mark = (id) => {
+      for (const nav of spies) for (const a of nav.querySelectorAll('a')) a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + id)
+      const pick = document.querySelector('[data-spy-pick]')
+      const a = pick && pick.querySelector('a[href="#' + id + '"]')
+      if (a) {
+        pick.querySelector('summary span').textContent = a.textContent
+        pick.querySelector('summary').setAttribute('aria-label', 'Settings section: ' + a.textContent)
+      }
+    }
+    const seen = new Set()
+    const io = new IntersectionObserver((es) => {
+      for (const e of es) e.isIntersecting ? seen.add(e.target.id) : seen.delete(e.target.id)
+      const first = groups.find((g) => seen.has(g.id))
+      if (first) mark(first.id)
+    }, { rootMargin: '-80px 0px -55% 0px' })
+    for (const g of groups) io.observe(g)
+    document.addEventListener('click', (e) => {
+      const a = e.target.closest && e.target.closest('[data-spy-pick] a')
+      if (a) a.closest('details').open = false
+    })
+    const start = document.querySelector('[data-start]')
+    if (start && !location.hash) document.getElementById(start.dataset.start)?.scrollIntoView()
+  }
   // A switch (form[data-switch], a routine's on/off) flips at once and saves in the background; the page
   // doesn't reload. The reply says what the row shows now; a failure flips it back and says so beside it.
   document.addEventListener('submit', (e) => {

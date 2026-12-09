@@ -92,7 +92,7 @@ Settings and app pages are lists to scan. Each fact gets a row; words go only wh
 
 - **Head.** The title and the page's own actions on the right; under the title, at most one muted line of facts (a status, an OS, a count), never a sentence explaining the page. A crumb above it on detail pages.
 - **No explaining.** A sentence that says how something works is a placeholder for UI: a tag, a value, a link, a label, a count or an empty state. Show the meaning that way or cut the sentence ([copy.md](context/copy.md#the-front-page-and-quiet-pages)).
-- **One row of tabs on a phone.** An agent's tab rail is the only sideways row. A page's own sections under it (agent Settings: General, Threads, …) become a pill menu that names the current section and lists the rest; on desktop they stay a row of pills (2026-11-30).
+- **One row of tabs on a phone.** An agent's tab rail is the only sideways row. A page's own sections under it become a pill menu that names the current section and lists the rest (2026-11-30). Agent Settings is one page in groups (Model, Profile, Instructions, Threads, Computers, Tools, Permissions, Advanced) with an index column at the left that marks the group in view; on a phone the index is that pill menu (Cameron, 2026-12-09, direction A).
 - **Section.** A small uppercase label with an optional link or note at its right end. No intro paragraphs; one muted tip under the list if needed.
 - **List row.** Hairlines between rows, 56px tall: an initial or icon, a title, one muted line under it, meta on the right, then a chevron when the row opens something. The whole row is one link. Empty lists say so in one short line.
 - **Label/value list.** A 10rem muted label and its value; a value can hold a small inline form. Stacks on phones.

@@ -4,7 +4,7 @@ export const APP_PASSWORD_JS_HREF = '/agent-app-passwords.js'
 
 export function appPasswordsCard(agent: string): string {
   const endpoint = `/api/agents/${encodeURIComponent(agent)}/app-passwords`
-  return `<section class="card" id="app-passwords" data-endpoint="${esc(endpoint)}"><h2>App passwords</h2>` +
+  return `<section class="card" id="app-passwords" data-endpoint="${esc(endpoint)}"><h3>App passwords</h3>` +
     '<p role="status" data-status></p><p class="notice error" role="alert" data-error hidden></p>' +
     '<button type="button" class="small" data-retry hidden>Reload passwords</button>' +
     '<ul class="rows" aria-label="App passwords" data-list></ul>' +

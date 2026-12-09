@@ -371,7 +371,7 @@ test('Usage tables and docs inline code fit a phone without zooming the page out
   }
 })
 
-test('agent Settings on a phone: one row of tabs, sections in a menu, controls finger-sized', { skip: !process.env.CHROME }, async (t) => {
+test('agent Settings on a phone: one row of tabs, groups in a menu, controls finger-sized', { skip: !process.env.CHROME }, async (t) => {
   const browser = await chromium.launch({ executablePath: process.env.CHROME })
   t.after(() => browser.close())
   const html = String(agentSettingsPage({
@@ -391,17 +391,17 @@ test('agent Settings on a phone: one row of tabs, sections in a menu, controls f
     return page
   }
   const phone = await open({ width: 390, touch: true })
-  assert.equal(await phone.locator('nav.tabs').isVisible(), false, 'no second sideways row on a phone')
+  assert.equal(await phone.locator('nav.set-idx').isVisible(), false, 'no index column on a phone')
   const pick = phone.locator('.tabs-pick>summary')
   assert.match(await pick.innerText(), /Tools/)
   assert.ok((await pick.boundingBox())!.height >= 44 - 0.5, 'the menu is a 44px control')
   await pick.click()
-  assert.equal(await phone.locator('.tabs-pick nav a').count(), 6)
+  assert.equal(await phone.locator('.tabs-pick nav a').count(), 8)
   assert.equal(await phone.locator('.tabs-pick nav a[aria-current]').innerText(), 'Tools')
   const heights = await phone.locator('main :is(button,input[type=text],select):visible').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height).filter((h) => h > 0))
   assert.ok(heights.length && heights.every((h) => h >= 39.5), `touch controls are at least 40px: ${heights.join(', ')}`)
   const desk = await open({ width: 1200, touch: false })
-  assert.equal(await desk.locator('nav.tabs').isVisible(), true, 'desktop keeps the pill row')
+  assert.equal(await desk.locator('nav.set-idx').isVisible(), true, 'desktop has the index column')
   assert.equal(await desk.locator('.tabs-pick').isVisible(), false)
   assert.equal(await desk.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--control').trim()), '2rem', 'desktop controls stay 32px')
 })

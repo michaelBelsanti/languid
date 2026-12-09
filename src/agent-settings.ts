@@ -152,9 +152,14 @@ export const SETTINGS_LIMITS = {
   policyRules: 200,
 }
 
-/** The settings page's tabs, each a few cards; save handlers send the owner back to a card's tab. */
+/**
+ * The settings page: one page in groups, in this order, with an index beside it (Cameron, 2026-12-09, direction A: "One page").
+ * Save handlers send the owner back to a card's anchor. The ids stay those of the old tabs, so `?tab=` links still land.
+ */
 export const SETTINGS_TABS = [
-  { id: 'general', label: 'General', sections: ['model', 'name', 'handle', 'instructions', 'app-passwords'] },
+  { id: 'general', label: 'Model', sections: ['model'] },
+  { id: 'profile', label: 'Profile', sections: ['name', 'handle', 'app-passwords'] },
+  { id: 'instructions', label: 'Instructions', sections: ['instructions'] },
   { id: 'threads', label: 'Threads', sections: ['memory', 'archived', 'long-threads', 'jobs', 'tasks'] },
   { id: 'computers', label: 'Computers', sections: ['computers', 'rules'] },
   { id: 'tools', label: 'Tools', sections: ['mcp', 'mcp-local'] },
@@ -174,8 +179,19 @@ export function tokenSize(x: number) {
 
 const CSS =
   '<style>' +
-  '.card{border:2px solid var(--line);border-radius:12px;padding:.9rem 1rem;margin:1rem 0}' +
-  '.card h2{margin:0 0 .4rem;font-size:1rem}' +
+  // One page in groups (SETTINGS_TABS): a group's name in Comfortaa over hairline-divided groups; a card is a labelled block, no box.
+  '.set-one{display:grid;grid-template-columns:10rem minmax(0,1fr);gap:var(--s-7);align-items:start;margin-top:var(--s-4)}' +
+  '.set-idx{position:sticky;top:calc(64px + var(--s-4));display:flex;flex-direction:column;gap:2px;padding-top:var(--s-4)}' +
+  '.set-idx a{display:flex;align-items:center;min-height:var(--control);padding:0 var(--s-3);border-radius:var(--r-pill);color:var(--ink2);text-decoration:none;font-size:var(--t-sm)}' +
+  '.set-idx a:hover{background:var(--tint);color:var(--fg)}.set-idx a[aria-current]{background:var(--tint2);color:var(--fg)}' +
+  '.set-body{min-width:0;max-width:44rem}' +
+  '.grp{padding:var(--s-5) 0 var(--s-1);scroll-margin-top:72px}.grp+.grp{border-top:var(--hairline) solid var(--hair)}' +
+  `.app-body>main .grp>h2{margin:0 0 var(--s-4);font-family:Comfortaa,"Libre Franklin",system-ui,sans-serif;font-weight:var(--w-regular);font-size:var(--d-sm);line-height:1.3}` +
+  '.app-body>main .card,.card{border:0;border-radius:0;padding:0;margin:0 0 var(--s-5);scroll-margin-top:72px}' +
+  '.card>form>.field:first-child,.card>h3+form>.field{margin-top:0}#mcp>form+form{margin-top:var(--s-2)}' +
+  '.app-body>main .card h3,.card h3{margin:0 0 var(--s-2);font-size:var(--t-xs);font-weight:var(--w-medium);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}' +
+  '.grp>h2 .saved,.card h3 .saved{margin-left:var(--s-2);font-family:"Libre Franklin",Inter,system-ui,sans-serif;font-size:var(--t-xs);font-weight:var(--w-regular);letter-spacing:0;text-transform:none;color:var(--muted)}.saved.err{color:var(--red)}' +
+  '@media(max-width:47.99rem){.set-one{display:block}.set-idx{display:none}}' +
   '.card > p.muted:first-of-type{margin-top:0}' +
   '.muted{color:var(--muted)}' +
   '.field{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin:.4rem 0}' +
@@ -190,7 +206,6 @@ const CSS =
   'button.small{padding:.25rem .75rem;font-size:.88rem}' +
   'button.link{background:none;border:none;padding:0;color:var(--green);font:inherit;font-size:.85rem;cursor:pointer;text-decoration:underline}' +
   'p.notice{margin:1rem 0}' +
-  '.card h2 .saved{margin-left:var(--s-2);font-family:"Libre Franklin",Inter,system-ui,sans-serif;font-size:var(--t-xs);font-weight:var(--w-regular);color:var(--muted)}.card h2 .saved.err{color:var(--red)}' +
   '#instructions p.count{margin:var(--s-2) 0 0;font-size:var(--t-sm)}' +
   '.app-body>main .card.danger{border-top:var(--hairline) solid var(--hair);padding-top:var(--s-5)}' +
   '.danger button{color:var(--red);border-color:var(--red)}.danger button:hover{background:rgb(var(--red-rgb)/.08);color:var(--red);border-color:var(--red)}' +
@@ -223,7 +238,7 @@ const CSS =
   '.tabs-pick>summary::-webkit-details-marker{display:none}.tabs-pick>summary .k-chev{width:16px;height:16px;transform:rotate(90deg);transition:transform var(--fast) ease-out}.tabs-pick[open]>summary .k-chev{transform:rotate(-90deg)}' +
   '.tabs-pick>nav{position:absolute;z-index:30;top:calc(100% + var(--s-1));left:0;min-width:12rem;display:flex;flex-direction:column;padding:var(--s-1);background:var(--bg);border:var(--hairline) solid var(--fg);border-radius:var(--r-panel)}' +
   '.tabs-pick>nav a{display:flex;align-items:center;min-height:var(--control);padding:0 var(--s-3);border-radius:var(--r-pill);color:var(--ink2);text-decoration:none;font-size:var(--t-sm)}.tabs-pick>nav a:hover{background:var(--tint);color:var(--fg)}.tabs-pick>nav a[aria-current]{background:var(--tint2);color:var(--fg)}' +
-  '@media(max-width:47.99rem){nav.tabs{display:none}.tabs-pick{display:block}}' +
+  '@media(max-width:47.99rem){.tabs-pick{display:block;margin-top:var(--s-3)}}' +
   '.handle-domain{color:var(--muted)}' +
   // On a phone the handle, its domain and Save share one row, as Display name's field and Save do.
   '@media(max-width:47.99rem){.field>input[name=handle]{flex:1 1 6rem;min-width:0}}' +
@@ -299,7 +314,7 @@ export function agentSettingsPage(v: SettingsView): Page {
   const handleLabel = v.handle.endsWith(v.handleDomain) ? v.handle.slice(0, -v.handleDomain.length) : v.handle
   // Only an account Languid made on its own PDS takes a new handle here; any other keeps the one its host gave it.
   const handleCard =
-    `<section class="card" id="handle"><h2>Handle${v.handleEditable ? SAVED : ''}</h2>` +
+    `<section class="card" id="handle"><h3>Handle${v.handleEditable ? SAVED : ''}</h3>` +
     (v.handleEditable
       ? form(
           'handle',
@@ -309,7 +324,7 @@ export function agentSettingsPage(v: SettingsView): Page {
       : `<p>${esc(v.handle)}</p>`) +
     `</section>`
   const nameCard =
-    `<section class="card" id="name"><h2>Display name${SAVED}</h2>` +
+    `<section class="card" id="name"><h3>Display name${SAVED}</h3>` +
     form(
       'name',
       `<div class="field"><input name="displayName" value="${esc(v.displayName ?? '')}" placeholder="${esc(unnamed)}" maxlength="${SETTINGS_LIMITS.displayName}" aria-label="Display name" autocomplete="off"></div>`,
@@ -336,7 +351,7 @@ export function agentSettingsPage(v: SettingsView): Page {
     optgroup('Recent', recent, inRecent) +
     CONNECTIONS.map((c) => optgroup(c.label, v.models.filter((m) => (m.connection ?? 'languid') === c.id), false)).join('')
   const modelCard =
-    `<section class="card" id="model"><h2>Model${SAVED}</h2>` +
+    `<section class="card" id="model"><h3>Model${SAVED}</h3>` +
     form('model', `<div class="field"><select name="model" aria-label="Model" title="Model for new threads">${modelOptions}</select>` +
       `<select name="reasoning" aria-label="Reasoning" title="Reasoning, for models that can">` +
       ['off', 'low', 'medium', 'high'].map((k) => `<option value="${k}"${k === (v.reasoning ?? 'medium') ? ' selected' : ''}>${k === 'off' ? 'No reasoning' : `${k.charAt(0).toUpperCase()}${k.slice(1)} reasoning`}</option>`).join('') +
@@ -345,7 +360,7 @@ export function agentSettingsPage(v: SettingsView): Page {
 
   // ---- instructions
   const promptCard =
-    `<section class="card" id="instructions"><h2>Instructions${SAVED}</h2>` +
+    `<section class="card" id="instructions"><h3>Instructions${SAVED}</h3>` +
     form(
       'prompt',
       `<textarea name="systemPrompt" rows="14" maxlength="${SETTINGS_LIMITS.systemPrompt}" aria-label="System prompt" required>${esc(v.systemPrompt)}</textarea>` +
@@ -363,7 +378,7 @@ export function agentSettingsPage(v: SettingsView): Page {
   const idle = v.compaction.idle
   const idleOn = idle?.enabled ?? !!v.idleDefault
   const compactionCard =
-    `<section class="card" id="long-threads"><h2>Long threads</h2>` +
+    `<section class="card" id="long-threads"><h3>Long threads</h3>` +
     effective +
     form(
       'compaction',
@@ -388,7 +403,7 @@ export function agentSettingsPage(v: SettingsView): Page {
 
   // ---- memory after conversations (the agent's memory routine, src/machines.ts MEMORY_MACHINE)
   const memoryCard =
-    `<section class="card" id="memory"><h2>Memory</h2>` +
+    `<section class="card" id="memory"><h3>Memory</h3>` +
     form(
       'memory',
       `<label class="choice"><input type="checkbox" name="memoryAfter" value="on"${v.memoryAfter ? ' checked' : ''}>` +
@@ -399,7 +414,7 @@ export function agentSettingsPage(v: SettingsView): Page {
 
   // ---- background jobs
   const jobsCard =
-    `<section class="card" id="jobs"><h2>Background jobs</h2>` +
+    `<section class="card" id="jobs"><h3>Background jobs</h3>` +
     form(
       'jobs',
       `<label class="choice"><input type="checkbox" name="wakeOnJobEnd" value="on"${v.wakeOnJobEnd ? ' checked' : ''}>` +
@@ -412,7 +427,7 @@ export function agentSettingsPage(v: SettingsView): Page {
   const tasks = v.taskThreads ?? 0
   const threadsWord = `${n(tasks)} task thread${tasks === 1 ? '' : 's'}`
   const tasksCard = tasks
-    ? `<section class="card" id="tasks"><h2>Task threads</h2>` +
+    ? `<section class="card" id="tasks"><h3>Task threads</h3>` +
       form(
         'delete-tasks',
         `<label class="choice"><input type="checkbox" name="confirm" value="yes" required><span>Delete ${threadsWord} and every message, tool call and result in them<small>This can't be undone.</small></span></label>` +
@@ -425,7 +440,7 @@ export function agentSettingsPage(v: SettingsView): Page {
   const day = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
   const archived = v.archivedThreads ?? []
   const archivedCard = archived.length
-    ? `<section class="card" id="archived"><h2>Archived threads</h2>` +
+    ? `<section class="card" id="archived"><h3>Archived threads</h3>` +
       `<ul class="k-list">` +
       archived
         .map(
@@ -458,7 +473,7 @@ export function agentSettingsPage(v: SettingsView): Page {
       )
     : `<p class="muted">No computers yet. <a href="/computers">Add one</a>.</p>`
   const computersCard =
-    `<section class="card" id="computers"><h2>Computers</h2>` +
+    `<section class="card" id="computers"><h3>Computers</h3>` +
     computerList +
     `</section>`
 
@@ -491,7 +506,7 @@ export function agentSettingsPage(v: SettingsView): Page {
     ) +
     `</div>`
   const rulesCard =
-    `<section class="card" id="rules"><h2>What runs without asking</h2>` +
+    `<section class="card" id="rules"><h3>What runs without asking</h3>` +
     `<p class="muted">Reading never asks. <code>bash</code>, <code>edit</code> and <code>write</code> ask first unless a rule says otherwise; never beats always.</p>` +
     (v.rules.length ? v.rules.map(ruleForm).join('') : `<p class="muted">No computers yet.</p>`) +
     `</section>`
@@ -499,7 +514,7 @@ export function agentSettingsPage(v: SettingsView): Page {
   // ---- sites web_fetch reads without asking (src/fetch-domains.ts)
   const sites = v.fetchDomains ?? []
   const sitesCard =
-    `<section class="card" id="sites"><h2>Sites ${esc(shown)} reads without asking</h2>` +
+    `<section class="card" id="sites"><h3>Sites ${esc(shown)} reads without asking</h3>` +
     (sites.length
       ? `<ul class="rows">` +
         sites.map((d) => `<li><span class="what"><code>${esc(d)}</code></span>` + form('site-remove', hidden('domain', d) + `<button class="k-quiet">Remove</button>`) + `</li>`).join('') +
@@ -516,7 +531,7 @@ export function agentSettingsPage(v: SettingsView): Page {
   // the latest sign-in lacks some of it; the button signs in again asking for all of it.
   const missing = v.accessKnown ? (v.access ?? []).filter((a) => !a.granted) : []
   const accessCard = missing.length
-    ? `<section class="card" id="access"><h2>Finish signing in</h2>` +
+    ? `<section class="card" id="access"><h3>Finish signing in</h3>` +
       `<ul class="rows"><li><span class="what">${esc(missing.map((a) => a.what).join(', '))}<span class="tag">not allowed</span></span>` +
       form('grant-access', missing.map((a) => hidden('scope', a.scope)).join('') + `<button class="small">Sign in again</button>`) +
       `</li></ul></section>`
@@ -543,7 +558,7 @@ export function agentSettingsPage(v: SettingsView): Page {
     ),
   ]
   const servicesCard =
-    `<section class="card" id="services"><h2>Calls ${esc(shown)} makes without asking</h2>` +
+    `<section class="card" id="services"><h3>Calls ${esc(shown)} makes without asking</h3>` +
     `<p class="muted">${esc(shown)} makes these calls to Bluesky and other services as <b>${esc(v.handle)}</b>. Always allow on an approval adds its method here.</p>` +
     (rows.length ? `<ul class="rows">${rows.join('')}</ul>` : `<p class="muted">None yet.</p>`) +
     form(
@@ -571,7 +586,7 @@ export function agentSettingsPage(v: SettingsView): Page {
       `</ul>`
     : `<p class="muted">None.</p>`
   const writesCard =
-    `<section class="card" id="writes"><h2>Data scripts can save</h2>` +
+    `<section class="card" id="writes"><h3>Data scripts can save</h3>` +
     `<p class="muted">Kinds of data ${esc(shown)}’s scripts may create, change and delete. Data in the private space stays private; data on ${esc(v.handle)}’s public account anyone can read. Other people’s accounts and Languid’s own data are always off limits.</p>` +
     writeList +
     form(
@@ -649,7 +664,7 @@ export function agentSettingsPage(v: SettingsView): Page {
       : `<p class="muted">No errors so far.</p>`
     const clear = t.recent.length || fb.length ? form('telemetry-clear', `<button class="k-quiet">Delete all reports and feedback</button>`) : ''
     reportsCard =
-      `<section class="card" id="errors"><h2>Error reports</h2>` +
+      `<section class="card" id="errors"><h3>Error reports</h3>` +
       `<p class="muted">What failed and where, with secrets removed, and feedback ${esc(shown)} sends. Never your messages, prompts or tool output.</p>` +
       state +
       list +
@@ -659,7 +674,7 @@ export function agentSettingsPage(v: SettingsView): Page {
   }
 
   const about =
-    `<section class="card" id="about"><h2>About</h2><dl class="facts">` +
+    `<section class="card" id="about"><h3>About</h3><dl class="facts">` +
     `<dt>Display name</dt><dd>${esc(shown)}</dd>` +
     `<dt>Handle</dt><dd>${esc(v.handle)}</dd>` +
     (v.ownAccount ? '' : `<dt>Name</dt><dd>${esc(v.agent)}</dd>`) +
@@ -739,7 +754,7 @@ export function agentSettingsPage(v: SettingsView): Page {
   }
   const remote = mcp.servers.filter((s) => s.url)
   const mcpCard =
-    `<section class="card" id="mcp"><h2>MCP servers</h2>` +
+    `<section class="card" id="mcp"><h3>MCP servers</h3>` +
     (mcp.tampered ? `<p class="notice error" role="alert">These settings weren't saved by Languid, so every server is off. Save each server's tools again to turn them back on.</p>` : '') +
     (remote.length ? `<ul class="k-list mcp-list">${remote.map(serverBlock).join('')}</ul>` : '') +
     CONNECT_APPS.filter((a) => !remote.some((s) => s.url === a.url && s.account === 'agent'))
@@ -753,7 +768,7 @@ export function agentSettingsPage(v: SettingsView): Page {
   const localServers = mcp.servers.filter((s) => !s.url)
   const available = mcp.local.flatMap((c) => c.servers.filter((x) => !x.added).map((x) => ({ c, x })))
   const mcpLocalCard =
-    `<section class="card" id="mcp-local"><h2>On your computers</h2>` +
+    `<section class="card" id="mcp-local"><h3>On your computers</h3>` +
     (localServers.length || available.length
       ? `<ul class="k-list mcp-list">` +
         localServers.map(serverBlock).join('') +
@@ -778,7 +793,7 @@ export function agentSettingsPage(v: SettingsView): Page {
   const moveCard =
     v.opsAccount || v.ownAccount
       ? ''
-      : `<section class="card" id="move"><h2>Move to another account</h2>` +
+      : `<section class="card" id="move"><h3>Move to another account</h3>` +
         `<p class="muted">Credit, model connections and paid seats stay with this account.</p>` +
         form(
           'move',
@@ -788,7 +803,7 @@ export function agentSettingsPage(v: SettingsView): Page {
 
   // ---- delete: last, apart from the rest, and only with the handle typed out.
   const deleteCard =
-    `<section class="card danger" id="delete"><h2>Delete agent</h2>` +
+    `<section class="card danger" id="delete"><h3>Delete agent</h3>` +
     `<p class="muted">Stops every run and deactivates ${esc(shown)}’s account. The handle stays taken. After ${DELETE_GRACE_DAYS} days, the account and everything in it are deleted for good.</p>` +
     form(
       'delete',
@@ -858,7 +873,7 @@ export function agentSettingsPage(v: SettingsView): Page {
   )
   const everythingElse = row('Everything else', seg('approval', 'Everything else', v.approval ?? 'ask', [['allow', 'Always'], ['ask', 'Ask'], ['auto', 'Auto']]), '', 'approval')
   const abilitiesCard =
-    `<section class="card" id="abilities"><h2>What ${esc(shown)} can do</h2>` +
+    `<section class="card" id="abilities"><h3>What ${esc(shown)} can do</h3>` +
     form('abilities', `<ul class="rows abilities">${peopleRows}${abilityRows.join('')}${spaceRows}${webRows}${computerRows.join('')}${everythingElse}</ul><p><button class="small">Save</button></p>`) +
     `</section>`
   const moreOpen = !!v.notice && !v.notice.text.startsWith('Saved what')
@@ -897,7 +912,21 @@ export function agentSettingsPage(v: SettingsView): Page {
     delete: deleteCard,
   }
   // Permissions was called Records; old links still land there.
-  const tab = SETTINGS_TABS.find((x) => x.id === (v.tab === 'records' ? 'permissions' : v.tab)) ?? SETTINGS_TABS[0]
+  // Permissions was called Records; old links still land there.
+  const tab = SETTINGS_TABS.find((x) => x.id === (v.tab === 'records' ? 'permissions' : v.tab))
+  // A group whose first card has the group's own name drops that card's heading; its Saved goes beside the group's.
+  const groups = SETTINGS_TABS.map((g) => {
+    const html = g.sections.map((id) => cards[id]).filter(Boolean)
+    if (!html.length) return undefined
+    let saved = ''
+    const first = html[0].replace(new RegExp(`^(<section class="card[^"]*" id="[^"]+">)<h3>${g.label}((?: <span class="saved"[^>]*></span>)?)</h3>`), (_m, open: string, s: string) => {
+      saved = s
+      return open
+    })
+    return { g, body: `<section class="grp" id="g-${g.id}"><h2>${g.label}${saved}</h2>${[first, ...html.slice(1)].join('')}</section>` }
+  }).filter((x) => !!x)
+  const links = (cls = '') => groups.map(({ g }) => `<a${cls} href="#g-${g.id}"${g.id === (tab ?? SETTINGS_TABS[0]).id ? ' aria-current="true"' : ''}>${g.label}</a>`).join('')
+  const at = tab ?? SETTINGS_TABS[0]
 
   return page(
     200,
@@ -905,12 +934,11 @@ export function agentSettingsPage(v: SettingsView): Page {
     KIT_CSS +
     CSS +
       AGENT_HEAD('settings') +
-      `<nav class="tabs" aria-label="Settings">${SETTINGS_TABS.map((x) => `<a href="${action}?tab=${x.id}"${x.id === tab.id ? ' aria-current="page"' : ''}>${x.label}</a>`).join('')}</nav>` +
-      // On a phone the agent's tab rail is the one row of tabs; Settings' own sections are a menu under it.
-      `<details class="tabs-pick"><summary aria-label="Settings section: ${tab.label}"><span>${tab.label}</span>${CHEVRON}</summary><nav aria-label="Settings">${SETTINGS_TABS.map((x) => `<a href="${action}?tab=${x.id}"${x.id === tab.id ? ' aria-current="page"' : ''}>${x.label}</a>`).join('')}</nav></details>` +
+      // On a phone the agent's tab rail is the one row of tabs; the groups are a menu under it that jumps to one.
+      `<details class="tabs-pick" data-spy-pick><summary aria-label="Settings section: ${at.label}"><span>${at.label}</span>${CHEVRON}</summary><nav aria-label="Settings sections" data-spy>${links()}</nav></details>` +
       noticeHtml(v.notice) +
-      tab.sections.map((id) => cards[id]).join(''),
+      `<div class="set-one"${tab ? ` data-start="g-${tab.id}"` : ''}><nav class="set-idx" aria-label="Settings sections" data-spy>${links()}</nav><div class="set-body">${groups.map((x) => x.body).join('')}</div></div>`,
     // Allow under Access goes on to a sign-in at the account's host: forms may lead there.
-    { path: `${base}/settings`, app: true, script: tab.id === 'general' || 'only', formAction: "'self' https:" },
+    { path: `${base}/settings`, app: true, script: true, formAction: "'self' https:" },
   )
 }

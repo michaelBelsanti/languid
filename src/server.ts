@@ -8931,7 +8931,7 @@ export function createService(opts: ServeOptions) {
   // ---- MCP servers on the settings page (src/mcp-host.ts) -------------------------------------
 
   /** The Tools tab: each server's state and tools, and what each allowed computer reports. */
-  async function mcpView(h: Harness, owner: string, computers: { name: string; online: boolean; allowed: boolean }[]) {
+  async function mcpView(h: Harness, owner: string, computers: { name: string; online: boolean; allowed: boolean }[], o: { cachedOnly?: boolean } = {}) {
     const m = h.mcp as AgentMcp
     const servers = m.servers()
     const views = await Promise.all(
@@ -8941,7 +8941,10 @@ export function createService(opts: ServeOptions) {
         let message: string | undefined
         const who = m.principal(s)
         if (s.url) {
-          const p = mcpHost().cached(who, s.url) ? { status: 'ok' as const, tools: mcpHost().cached(who, s.url)! } : await mcpHost().probe(who, s.url, AbortSignal.timeout(10_000))
+          const cached = mcpHost().cached(who, s.url)
+          const probe = () => mcpHost().probe(who, s.url!, AbortSignal.timeout(10_000))
+          if (!cached && o.cachedOnly) void probe().catch((e: unknown) => log(`${s.url} tools check for settings failed: ${e instanceof Error ? e.message : e}`))
+          const p = cached ? { status: 'ok' as const, tools: cached } : o.cachedOnly ? { status: 'error' as const, message: 'Checking. Reload to see its tools.' } : await probe()
           if (p.status === 'ok') tools = p.tools
           else {
             status = p.status
@@ -10235,7 +10238,8 @@ export function createService(opts: ServeOptions) {
         fetchDomains: h.fetchDomains(),
         taskThreads: h.taskThreads().length,
         archivedThreads: h.threadList({ archived: true }).filter((t) => t.archived).map((t) => ({ rkey: t.rkey, name: t.name, updatedAt: t.updatedAt, archivedAt: t.archivedAt ?? t.updatedAt })),
-        ...(url.searchParams.get('tab') === 'tools' ? { mcp: await mcpView(h, who.did, computers) } : {}),
+        // Tools is on the one page now: servers not checked lately are checked in the background, not waited on.
+        mcp: await mcpView(h, who.did, computers, { cachedOnly: true }),
         ...(telemetry ? { telemetry } : {}),
         ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
       }),
