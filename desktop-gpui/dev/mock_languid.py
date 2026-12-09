@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+"""A stand-in Languid service for working on the desktop app without an account or a model.
+
+It answers the methods the app calls, with two agents and a few threads, approves a browser sign-in
+on the second poll (no browser needed), and streams a reply word by word. Not a test of the real
+service: run the app against languid.ai for that.
+
+    python3 dev/mock_languid.py 8787
+    LANGUID_URL=http://127.0.0.1:8787 cargo run
+"""
+
+import json
+import sys
+import threading
+import time
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
+
+TOKEN = "mock-token"
+LOCK = threading.Lock()
+POLLS: dict[str, int] = {}
+RUNS: dict[str, dict] = {}
+
+THREADS = {
+    "scout": [
+        {"rkey": "3mbuild", "name": "Why the build fails on CI", "updatedAt": "2026-12-09T20:10:00Z", "turns": [
+            {"role": "user", "content": "The build passes locally but fails on CI. Can you look?"},
+            {"role": "assistant", "content": [{"type": "toolCall", "name": "bash"}]},
+            {"role": "toolResult", "content": [{"type": "text", "text": "..."}]},
+            {"role": "assistant", "content": [{"type": "toolCall", "name": "bash"}, {"type": "toolCall", "name": "read"}]},
+            {"role": "assistant", "content": [{"type": "text", "text": "CI resolves two copies of the parser, and your machine has one.\n\nPinning it in the workspace root fixes both packages:\n\n```\npnpm add -w @atproto/lex@0.4.0\npnpm install\n```\n\nThe second copy came from an old preview build."}]},
+            {"role": "user", "content": "Pinned it. Green now, thanks."},
+            {"role": "assistant", "content": [{"type": "text", "text": "Good. I'll keep an eye on the next few runs."}]},
+        ]},
+        {"rkey": "3mnames", "name": "Names for a snail", "updatedAt": "2026-12-08T15:00:00Z", "turns": [
+            {"role": "user", "content": "Give me three names for a snail."},
+            {"role": "assistant", "content": [{"type": "text", "text": "Marshell, Escargot Robbie, and Sir Slimesalot."}]},
+        ]},
+        {"rkey": "3mweek", "name": "Plan for next week", "updatedAt": "2026-12-05T09:00:00Z", "turns": []},
+    ],
+    "void": [
+        {"rkey": "3mvoid", "name": "Replies on Bluesky", "updatedAt": "2026-12-09T12:00:00Z", "turns": [
+            {"role": "user", "content": "Anything I should answer today?"},
+            {"role": "assistant", "content": [{"type": "text", "text": "Two replies wait for you. Neither is urgent."}]},
+        ]},
+    ],
+}
+
+REPLY = "Here's a short plan.\n\nMonday, finish the desktop app's chat view. Tuesday, try it on the Mac. The rest of the week stays open for whatever that turns up."
+
+
+def run_status(run: dict, since: int) -> dict:
+    elapsed = time.time() - run["started"]
+    events = [{"seq": 0, "type": "tool_call", "tool": "read"}] if elapsed > 0.6 else []
+    words = REPLY.split(" ")
+    shown = max(0, int((elapsed - 1.0) * 12))
+    partial = " ".join(words[:shown]) if 0 < shown < len(words) else None
+    done = shown >= len(words)
+    if done:
+        events.append({"seq": len(events), "type": "text", "text": REPLY})
+        if not run["recorded"]:
+            run["recorded"] = True
+            run["thread_ref"]["turns"].append({"role": "assistant", "content": [{"type": "text", "text": REPLY}]})
+    out = {"run": run["id"], "thread": run["thread"], "status": "done" if done else "running", "events": events[since:], "next": len(events)}
+    if partial:
+        out["partial"] = partial
+    return out
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def send(self, code: int, body: dict):
+        data = json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("content-type", "application/json")
+        self.send_header("content-length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def authed(self) -> bool:
+        if self.headers.get("authorization") != f"Bearer {TOKEN}":
+            self.send(401, {"error": "AuthRequired", "message": "sign in"})
+            return False
+        return True
+
+    def body(self) -> dict:
+        n = int(self.headers.get("content-length") or 0)
+        return json.loads(self.rfile.read(n) or b"{}")
+
+    def do_GET(self):
+        u = urlparse(self.path)
+        q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        if not self.authed():
+            return
+        m = u.path.removeprefix("/xrpc/")
+        with LOCK:
+            if m == "ai.languid.session.get":
+                return self.send(200, {"did": "did:plc:mock", "handle": "cameron.example", "via": "session", "agents": list(THREADS)})
+            if m == "ai.languid.thread.list":
+                ts = sorted(THREADS.get(q.get("agent"), []), key=lambda t: t["updatedAt"], reverse=True)
+                return self.send(200, {"threads": [{k: t[k] for k in ("rkey", "name", "updatedAt")} for t in ts]})
+            if m == "ai.languid.agent.getContext":
+                t = next((t for t in THREADS.get(q.get("agent"), []) if t["rkey"] == q.get("thread")), None)
+                return self.send(200, {"messages": t["turns"]}) if t else self.send(404, {"error": "ThreadNotFound", "message": "no such thread"})
+            if m == "ai.languid.agent.getRun":
+                run = RUNS.get(q.get("run"))
+                return self.send(200, run_status(run, int(q.get("since", 0)))) if run else self.send(404, {"error": "RunNotFound", "message": "no run"})
+        self.send(404, {"error": "MethodNotImplemented", "message": m})
+
+    def do_POST(self):
+        u = urlparse(self.path)
+        b = self.body()
+        with LOCK:
+            if u.path == "/oauth/login/start":
+                login = uuid.uuid4().hex[:16]
+                POLLS[login] = 0
+                port = self.server.server_address[1]
+                return self.send(200, {"login": login, "secret": "s", "code": "KQ7-M2P", "url": f"http://127.0.0.1:{port}/oauth/login?flow={login}", "expiresIn": 600})
+            if u.path == "/oauth/login/poll":
+                POLLS[b["login"]] = POLLS.get(b["login"], 0) + 1
+                if POLLS[b["login"]] < 3:
+                    return self.send(200, {"status": "pending"})
+                return self.send(200, {"status": "done", "did": "did:plc:mock", "handle": "cameron.example", "token": TOKEN, "expiresAt": "2027-12-09T00:00:00Z"})
+            if not self.authed():
+                return
+            if u.path == "/xrpc/ai.languid.agent.run":
+                threads = THREADS[b["agent"]]
+                t = next((t for t in threads if t["rkey"] == b.get("thread")), None)
+                if t is None:
+                    t = {"rkey": "3m" + uuid.uuid4().hex[:8], "name": b["prompt"][:40], "updatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "turns": []}
+                    threads.append(t)
+                t["turns"].append({"role": "user", "content": b["prompt"]})
+                t["updatedAt"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+                rid = str(uuid.uuid4())
+                RUNS[rid] = {"id": rid, "thread": t["rkey"], "thread_ref": t, "started": time.time(), "recorded": False}
+                return self.send(200, {"run": rid, "thread": t["rkey"], "accepted": "started", "since": 0})
+        self.send(404, {"error": "MethodNotImplemented", "message": u.path})
+
+    def do_HEAD(self):
+        self.send(200, {})
+
+
+if __name__ == "__main__":
+    port = int(sys.argv[1]) if len(sys.argv) > 1 else 8787
+    print(f"mock Languid on http://127.0.0.1:{port}")
+    ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
