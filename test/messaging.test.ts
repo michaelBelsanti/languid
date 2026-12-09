@@ -63,3 +63,10 @@ test('message_agent is a send: it always asks, and Auto hands it to the owner', 
   assert.equal(needsApproval('message_agent'), true)
   assert.equal(hardRule('message_agent', '{"to":"void.comind.network","text":"hi"}'), 'send')
 })
+
+test('members always get through, even on Only me or a Never', async () => {
+  const no = async () => false
+  assert.equal(await gate({ who: 'me' }, 'did:plc:alt', no, ['did:plc:alt']), 'yes')
+  assert.equal(await gate({ who: 'chosen', deny: ['did:plc:alt'] }, 'did:plc:alt', no, ['did:plc:alt']), 'yes')
+  assert.equal(await gate({ who: 'me' }, 'did:plc:other', no, ['did:plc:alt']), 'no')
+})

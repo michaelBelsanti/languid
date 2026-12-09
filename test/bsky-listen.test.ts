@@ -165,3 +165,11 @@ test('the wake prompt says posting asks the owner, not to ask in prose', () => {
   assert.doesNotMatch(text, /Stay quiet/)
   assert.match(text, /create it rather than asking them in your reply/)
 })
+
+test("a member's mention says member and skips the guest caps", () => {
+  const n = parseNotification(notif({ author: 'did:plc:alt', text: 'test' }))!
+  const turn = bskyTurn(n, { self: SELF, parents: [], owner: 'did:plc:owner', members: ['did:plc:alt'] })
+  assert.match(turn, /relation="member"/)
+  assert.equal(bskyMessage(n, 'void', SELF, 'did:plc:owner', ['did:plc:alt']).sender.relation, 'member')
+  assert.equal(bskyMessage(n, 'void', SELF, 'did:plc:owner').sender.relation, 'guest')
+})

@@ -8710,9 +8710,10 @@ export function createService(opts: ServeOptions) {
       // The conversation so far, for context; a post with no readable thread still wakes it.
       let parents: BskyPost[] = []
       if (n.reply) parents = parentsOf(await bskyCall(agent, 'app.bsky.feed.getPostThread', { uri: n.uri, depth: 0, parentHeight: 8 }).catch((e: unknown) => log(`bsky ${agent}: thread not read: ${e instanceof Error ? e.message : e}`)))
-      const turn = bskyTurn(n, { self, parents, owner })
+      const members = h.members()
+      const turn = bskyTurn(n, { self, parents, owner, members })
       const root = rootOf(n).uri
-      const got = await bskyInbound.receive(bskyMessage(n, agent, self, owner), {
+      const got = await bskyInbound.receive(bskyMessage(n, agent, self, owner, members), {
         entry: { agent, owner, author: n.author.did },
         policy: { dm: 'off', place: 'mentions', guests: true, bots: true, decided: true },
         routes: { get: (k) => h.entry.bsky?.routes?.[k], set: (k, thread) => h.setBskyRoute(k, thread) },
@@ -9551,6 +9552,24 @@ export function createService(opts: ServeOptions) {
             await withLock(h.entry.name, () => h.setBskyWake(wake === 'on'))
             said.push(`Wake on Bluesky mentions: ${wake === 'on' ? 'On' : 'Off'}`)
           }
+          // Members (AgentConfig.members): a handle typed to add, or a chip pressed to take one off.
+          const addMember = String(form.get('member') ?? '').trim().replace(/^@/, '')
+          const unmember = form.get('unmember')
+          if (addMember || typeof unmember === 'string') {
+            let members = h.members().filter((d) => d !== unmember)
+            if (addMember) {
+              const did = addMember.startsWith('did:') ? addMember : (await resolveRepo(addMember, reads.view().pds, AbortSignal.timeout(5000)).catch(() => undefined))?.did
+              if (!did) throw invalid(`couldn't find ${addMember}`)
+              if (did === h.entry.owner || did === h.entry.agent.did) throw invalid(`${addMember} is already ${did === h.entry.owner ? 'the owner' : 'this agent'}`)
+              if (!members.includes(did)) {
+                if (members.length >= 50) throw invalid('at most 50 members')
+                members = [...members, did]
+                said.push(`Added ${addMember} to members`)
+              }
+            }
+            if (typeof unmember === 'string' && h.members().includes(unmember)) said.push(`Removed ${await handleOfDid(unmember).catch(() => unmember)} from members`)
+            await withLock(h.entry.name, () => h.updateConfig({ members: members.length ? members : undefined }))
+          }
           // Who can message the agent (src/messaging.ts), and a chip pressed to take an account off its list.
           const whoMay = form.get('who')
           const unlist = form.get('unlist')
@@ -9998,6 +10017,7 @@ export function createService(opts: ServeOptions) {
           return { who: m.who, allow: await named(m.allow), deny: await named(m.deny) }
         })(),
         spaces: { groups: groups?.memberOf(h.entry.agent.did) ?? [], colibri: !!h.entry.colibri },
+        members: await Promise.all(h.members().map(async (did) => ({ did, handle: await handleOfDid(did).catch(() => did) }))),
         limitGuests: h.limitGuests(),
         bskyWake: h.bskyWake(),
         // A row of the list of abilities (abilities.ts) shows there, not again under More rules.
@@ -12020,7 +12040,7 @@ export function createService(opts: ServeOptions) {
     const handle = await handleOfDid(sender.did)
     const shownSender = handle === sender.did ? sender.did : `@${handle}`
     if (!admitted) {
-      const said = await gate(h.messaging(), sender.did, () => ownerFollows(owner, sender.did))
+      const said = await gate(h.messaging(), sender.did, () => ownerFollows(owner, sender.did), h.members())
       if (said === 'no') throw new XrpcHttpError(403, 'NotAccepting', `${entry.agent.handle} isn't taking messages from you`)
       if (said === 'ask') {
         // One open question per sender: a second message waits behind it, unsaid.

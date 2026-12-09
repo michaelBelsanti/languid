@@ -123,13 +123,13 @@ export function parentsOf(thread: unknown, max = 8): BskyPost[] {
 }
 
 /** The message for the shared inbound path. */
-export function bskyMessage(n: BskyNotification, agent: string, self: string, owner: string): InboundMessage {
+export function bskyMessage(n: BskyNotification, agent: string, self: string, owner: string, members: readonly string[] = []): InboundMessage {
   return {
     app: 'bluesky',
     agent,
     bot: self,
     place: { kind: 'thread', id: rootOf(n).uri },
-    sender: { id: n.author.did, name: n.author.displayName || n.author.handle, handle: n.author.handle, isBot: n.author.isBot, relation: n.author.did === owner ? 'owner' : 'guest' },
+    sender: { id: n.author.did, name: n.author.displayName || n.author.handle, handle: n.author.handle, isBot: n.author.isBot, relation: n.author.did === owner ? 'owner' : members.includes(n.author.did) ? 'member' : 'guest' },
     text: n.text,
     id: `bluesky:${n.uri}`,
     ...(n.reply ? { replyTo: n.reply.parent.uri } : {}),
@@ -155,10 +155,11 @@ function postXml(p: { uri: string; cid?: string; at: number; author: BskyAuthor;
 }
 
 /** What the agent reads: the conversation so far, the post, and how to answer, each in its own tag. Everything people wrote is escaped. */
-export function bskyTurn(n: BskyNotification, o: { self: string; parents: BskyPost[]; owner: string }): string {
-  const rel = (did: string) => (did === o.self ? 'you' : did === o.owner ? 'owner' : 'person')
+export function bskyTurn(n: BskyNotification, o: { self: string; parents: BskyPost[]; owner: string; members?: readonly string[] }): string {
+  const rel = (did: string) => (did === o.self ? 'you' : did === o.owner ? 'owner' : o.members?.includes(did) ? 'member' : 'person')
+  const authorRel = rel(n.author.did)
   const earlier = o.parents.map((p) => postXml({ uri: p.uri, at: p.at, author: p.author, relation: rel(p.author.did), text: p.text }))
-  const post = postXml({ uri: n.uri, cid: n.cid, at: n.at, author: n.author, relation: n.author.did === o.owner ? 'owner' : n.author.isBot ? 'bot' : 'person', text: n.text, reason: n.reason, ...(n.reply ? { reply: n.reply } : {}) })
+  const post = postXml({ uri: n.uri, cid: n.cid, at: n.at, author: n.author, relation: authorRel === 'person' && n.author.isBot ? 'bot' : authorRel, text: n.text, reason: n.reason, ...(n.reply ? { reply: n.reply } : {}) })
   const root = rootOf(n)
   const parent = { uri: n.uri, cid: n.cid }
   return [

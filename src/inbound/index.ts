@@ -127,8 +127,8 @@ export class Inbound<E> {
     const d = decide(m, ctx.policy)
     if (!d.take) return { taken: false, why: d.why }
     if (m.sender.isBot && !this.loops.allow(placeKey(m), true)) return { taken: false, why: 'bots have taken too many turns in a row here' }
-    // Anyone but the owner (a guest or a paired sender) is named on the record, never taken for the owner.
-    const guest = m.sender.relation !== 'owner' || m.sender.isBot
+    // Anyone but the owner and the agent's members (a guest or a paired sender) is named on the record, never taken for the owner.
+    const guest = (m.sender.relation !== 'owner' && m.sender.relation !== 'member') || m.sender.isBot
     const sender = { agent: m.agent, app: m.app, sender: m.sender.id, place: m.place.id }
     if (guest) {
       if (this.limits.paused(m.agent)) return { taken: false, why: "guest limit: the agent's owner is out of credit" }

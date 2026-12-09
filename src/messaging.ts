@@ -26,7 +26,8 @@ export const WHO_LABEL: Record<Who, string> = { me: 'Only me', chosen: 'People I
  * Whether a sender gets through: `yes`, `ask` the owner (Inbox), or `no`. `follows` is whether the owner follows them,
  * asked only when it matters.
  */
-export async function gate(m: NonNullable<AgentConfig['messaging']>, sender: string, follows: () => Promise<boolean>): Promise<'yes' | 'ask' | 'no'> {
+export async function gate(m: NonNullable<AgentConfig['messaging']>, sender: string, follows: () => Promise<boolean>, members: readonly string[] = []): Promise<'yes' | 'ask' | 'no'> {
+  if (members.includes(sender)) return 'yes'
   if (m.deny?.includes(sender)) return 'no'
   if (m.allow?.includes(sender)) return 'yes'
   if (m.who === 'anyone') return 'yes'

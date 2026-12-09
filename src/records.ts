@@ -447,6 +447,12 @@ export interface AgentConfig {
    * through. Counted only in a config the service sealed.
    */
   messaging?: { who: 'me' | 'chosen' | 'follows' | 'anyone'; allow?: string[]; deny?: string[] }
+  /**
+   * Members: accounts the owner trusts like themselves (DIDs), such as the owner's other accounts (Cameron, 2026-12-09:
+   * "authorized members"). Their turns say relation "member" rather than "other", Bluesky gives them no guest caps, and
+   * they always get through messaging. Approvals still go only to the owner. Counted only in a config the service sealed.
+   */
+  members?: string[]
   /** Where the agent may post on Colibri, and whether it may join and leave Spaces (src/colibri.ts). Counted only in a config the service sealed. */
   colibri?: ColibriSettings
   /** Guests on Discord, Telegram and Colibri get turn and spend caps (src/inbound/guard.ts). Off by default. Counted only in a config the service sealed. */

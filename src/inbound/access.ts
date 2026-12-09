@@ -15,11 +15,11 @@ const no = (why: string): Decision => ({ take: false, why })
 export function decide(m: InboundMessage, p: Policy): Decision {
   if (m.sender.isBot && !p.bots) return no('written by a bot')
   if (m.addressed === 'other') return no('addressed to another agent or bot')
-  const known = m.sender.relation === 'owner' || m.sender.relation === 'paired'
+  const known = m.sender.relation === 'owner' || m.sender.relation === 'member' || m.sender.relation === 'paired'
   if (m.place.kind === 'dm') {
     if (p.dm === 'off') return no('direct messages are off')
     if (m.sender.relation === 'owner') return { take: true, overheard: false }
-    if (m.sender.relation === 'paired' && p.dm !== 'owner') return { take: true, overheard: false }
+    if ((m.sender.relation === 'paired' || m.sender.relation === 'member') && p.dm !== 'owner') return { take: true, overheard: false }
     return p.dm === 'anyone' ? { take: true, overheard: false } : no('a direct message from someone it does not answer')
   }
   if (p.place === 'off') return no('this place is off')

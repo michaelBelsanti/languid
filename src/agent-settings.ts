@@ -69,6 +69,8 @@ export interface SettingsView {
   defaultPolicy: string
   /** Who besides the owner may message it (src/messaging.ts), with the accounts let in or turned away by handle. */
   messaging?: { who: 'me' | 'chosen' | 'follows' | 'anyone'; allow: { did: string; handle: string }[]; deny: { did: string; handle: string }[] }
+  /** Accounts the owner trusts like themselves (AgentConfig.members), by handle. */
+  members?: { did: string; handle: string }[]
   /** Guests on Discord, Telegram and Colibri get turn and spend caps (src/inbound/guard.ts); off by default. */
   limitGuests?: boolean
   /** Mentions, replies and quotes on Bluesky wake it (src/bsky-listen.ts). */
@@ -254,6 +256,7 @@ const CSS =
   '.mcp-head h3{margin:0}.mcp-actions{display:flex;flex-wrap:wrap;gap:var(--s-2);align-items:center}' +
   '.mcp-actions form{margin:0}' +
   '.mcp-field input{flex:1 1 14rem;min-width:0}' +
+  '.rows input.member-add{flex:none;width:14rem;max-width:100%}' +
   '#mcp>.k-tip,#mcp-local>.k-tip{margin:0 0 var(--s-3)}#mcp-local>.k-tip{margin:var(--s-3) 0 0}' +
   '.mcp-list{margin:0 0 var(--s-4)}.mcp-list>li>.k-row form{margin:0}' +
   'details.mcp-srv>summary{list-style:none;cursor:pointer}details.mcp-srv>summary::-webkit-details-marker{display:none}' +
@@ -815,6 +818,14 @@ export function agentSettingsPage(v: SettingsView): Page {
             .join('')}</span>`
         : '',
       'messaging',
+    ) +
+    row(
+      'Members',
+      `<input class="member-add" name="member" placeholder="Add a handle" aria-label="Add a member to ${esc(shown)} by handle" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="253">`,
+      (v.members ?? []).length
+        ? `<span class="chips">${(v.members ?? []).map((a) => `<button class="chip" name="unmember" value="${esc(a.did)}" title="Remove ${esc(a.handle)} from members" aria-label="Remove ${esc(a.handle)} from members">${esc(a.handle)} ×</button>`).join('')}</span>`
+        : '',
+      'members',
     ) +
     row('Limit guests', seg('limitGuests', 'Limit guests', v.limitGuests ? 'on' : 'off', [['off', 'Off'], ['on', 'On']]), '', 'limit-guests') +
     row('Wake on Bluesky mentions', seg('bskyWake', 'Wake on Bluesky mentions', v.bskyWake ? 'on' : 'off', [['off', 'Off'], ['on', 'On']]), '', 'bluesky-wake')

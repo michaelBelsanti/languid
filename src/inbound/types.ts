@@ -3,8 +3,8 @@
 
 export type App = 'discord' | 'telegram' | 'colibri' | 'bluesky'
 
-/** Who wrote it, as the agent's owner sees them: the owner, an account the owner paired, or a guest. */
-export type Relation = 'owner' | 'paired' | 'guest'
+/** Who wrote it, as the agent's owner sees them: the owner, one of the agent's members (trusted like the owner), an account the owner paired, or a guest. */
+export type Relation = 'owner' | 'member' | 'paired' | 'guest'
 
 /** Where a message was written. */
 export interface Place {
