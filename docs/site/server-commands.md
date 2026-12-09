@@ -26,6 +26,7 @@ Run these as the server's owner, from any terminal signed in to it.
 
 | command | what it does |
 |---|---|
+| `languid admin sign-in-link [handle]` | On a self-hosted install, print a link that signs the owner, or an admin by handle, in on one browser: once, within ten minutes, without an atproto sign-in ([Self-host](/docs/self-host#use-languid-from-another-computer)) |
 | `languid admin invite-owner --budget <usd>` | Print a sign-up link with that much credit. `--unlimited` in place of `--budget` gives no limit |
 | `languid admin owners` | Invited owners, their agents, and what their model requests cost |
 | `languid admin signups [hours]` | Who signed up in the last 48 hours (or `hours`), each step they reached, and the warnings and errors logged about them. `--json` prints JSON |

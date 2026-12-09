@@ -37,13 +37,21 @@ The installer writes your settings to `selfhost/languid.env`. Back it up and kee
 
 ## Use Languid from another computer
 
-Sign-in works only at `http://127.0.0.1` or at an HTTPS address, because atproto sign-in doesn't allow plain `http://` on a network address. So to use Languid on a server from your laptop, pick one of these.
+atproto sign-in works only at `http://127.0.0.1` or at an HTTPS address. So to use Languid on a server from your laptop, pick one of these.
 
 **Open an SSH tunnel.** Keep the address `http://127.0.0.1:2590`. On your laptop, run this and leave it open, then open `http://127.0.0.1:2590` in your browser:
 
 ```sh
 ssh -N -L 2590:127.0.0.1:2590 you@server
 ```
+
+**Sign in with a link on your network.** For you and your admins, on a network you trust:
+
+1. Run `./selfhost/install.sh --listen 0.0.0.0` and firewall port 2590 from the internet.
+2. Set `LANGUID_LAN_URL` in `selfhost/languid.env` to the server's address on your network, such as `http://192.168.1.5:2590`, and run `./selfhost/install.sh` again.
+3. On the server, run `docker exec languid languid admin sign-in-link` and open the link it prints on your laptop. Add an admin's handle at the end to make one for them.
+
+Each link works once, within ten minutes, and keeps that browser signed in for 30 days. Plain `http://` sends the session unencrypted on your network.
 
 **Give it a public HTTPS address.** Point a proxy such as Caddy at port 2590. With Caddy on the same server, the whole config is:
 
@@ -60,7 +68,7 @@ Then set `LANGUID_URL=https://agents.example.com` in `selfhost/languid.env` and 
 Agents run tools on computers you connect ([Computers](site/computers.md)). Those computers reach Languid at its address, so with Languid on `127.0.0.1` they need another one:
 
 1. Run `./selfhost/install.sh --listen 0.0.0.0` so Languid takes connections from your network. Firewall port 2590 from the internet.
-2. Set `LANGUID_COMPUTERS_URL` in `selfhost/languid.env` to the address other computers use, such as `http://192.168.1.5:2590`, and run `./selfhost/install.sh` again.
+2. Set `LANGUID_LAN_URL` in `selfhost/languid.env` to the address other computers use, such as `http://192.168.1.5:2590`, and run `./selfhost/install.sh` again. `LANGUID_COMPUTERS_URL` sets a different address for computers alone.
 3. Make a join code on `/computers` and run its command on the other computer.
 
 Join codes and the install script then use that address. A plain `http://` address sends each computer's token unencrypted on your network, so prefer an HTTPS name, or Tailscale, on networks you don't trust.

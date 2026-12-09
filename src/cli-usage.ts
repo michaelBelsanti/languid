@@ -180,6 +180,7 @@ export const COMMANDS: Record<string, string[]> = {
     '    --url (or LANGUID_URL): the address computers and clients use; --tailnet: listen on this computer\'s Tailscale address',
   ],
   admin: [
+    'languid admin sign-in-link [handle]  (self-hosted) a link that signs the owner, or an admin, in on one browser: once, within ten minutes, no atproto sign-in',
     'languid admin invite-owner --budget <usd> | --unlimited [--uses 1] [--model provider/id] [--days 7]  sign-up link for new owners, with their credit in dollars (--uses: how many)',
     'languid admin owners  invited owners, their agents, and what their model calls have cost',
     'languid admin costs [--from <day>] [--to <day>] [--service-usd n] [--pds-usd n] [--modal-usd n] [--json]  on the service host: steps, tool calls, sandbox time and storage per agent, with the bills spread over them',

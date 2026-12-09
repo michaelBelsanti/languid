@@ -2170,6 +2170,12 @@ async function main() {
 
     case 'admin': {
       if (rest[0] === 'invite-owner' || rest[0] === 'owners' || rest[0] === 'signups' || rest[0] === 'budget') return ownerAdmin(state, rest, values)
+      if (rest[0] === 'sign-in-link') {
+        // A self-hosted install: a one-time link that signs the owner (or an admin, by handle) in on a browser, no atproto sign-in.
+        const r = await clientFromState(state, '').signInLink(rest[1])
+        console.log(`Open this within ten minutes, once, in the browser to sign in:\n\n  ${r.url}\n`)
+        return
+      }
       if (rest[0] === 'costs') {
         let bills
         try {

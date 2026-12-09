@@ -315,6 +315,25 @@ const browserSessionRequired = (what: string) =>
 type Handler = (input: any, caller: Caller) => Promise<unknown>
 
 const SESSION_TTL_MS = 30 * 24 * 60 * 60_000
+/** How long a one-time sign-in link works (`languid admin sign-in-link`). */
+const SIGN_IN_LINK_TTL_MS = 10 * 60_000
+
+/**
+ * A self-hosted install's address on its own network (LANGUID_LAN_URL, like http://192.168.1.5:2590):
+ * its pages are also served there, and one-time sign-in links (`languid admin sign-in-link`) open
+ * there without an atproto sign-in. Undefined unless LANGUID_SELFHOST=1, and never on Fly.
+ */
+export function lanOrigin(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  if (env.LANGUID_SELFHOST !== '1' || env.FLY_APP_NAME) return undefined
+  const raw = env.LANGUID_LAN_URL?.trim()
+  if (!raw) return undefined
+  try {
+    const u = new URL(raw)
+    return u.protocol === 'http:' || u.protocol === 'https:' ? u.origin : undefined
+  } catch {
+    return undefined
+  }
+}
 /** How often an owner's lastSeenAt is written, at most. */
 const LAST_SEEN_EVERY_MS = 5 * 60_000
 /** Browser error reports kept per session per minute, at most. */
@@ -4002,7 +4021,14 @@ export function createService(opts: ServeOptions) {
    * LANGUID_COMPUTERS_URL (a self-hosted install on 127.0.0.1 whose runners are elsewhere on the
    * network, like http://192.168.1.5:2590), else the service's own address.
    */
-  const computersOrigin = () => process.env.LANGUID_COMPUTERS_URL?.trim().replace(/\/+$/, '') || serviceOrigin()
+  const computersOrigin = () => process.env.LANGUID_COMPUTERS_URL?.trim().replace(/\/+$/, '') || lanOrigin() || serviceOrigin()
+  /**
+   * One-time sign-in links for a self-hosted install (`languid admin sign-in-link`): by the hash of
+   * their token, each for the installation owner or an admin, single use, SIGN_IN_LINK_TTL_MS. In
+   * memory only, so a restart ends them all.
+   */
+  const signInLinks = new Map<string, { did: string; handle: string; expires: number }>()
+  const signInLinksOn = () => process.env.LANGUID_SELFHOST === '1' && !process.env.FLY_APP_NAME
   /** Remote MCP servers (src/mcp-host.ts): sign-ins sealed under the service's home, every request SSRF-checked. */
   let mcpHostOnce: McpHost | undefined
   /** Connect knotless (and other apps) for hosted agents: walks waiting on their owner's approval (src/mcp-connect.ts). */
@@ -4394,6 +4420,29 @@ export function createService(opts: ServeOptions) {
       log(`owner invite made (expires ${invite.expiresAt}${invite.budgetUsd !== undefined ? `, budget $${invite.budgetUsd}` : ''})`)
       const base = 'origin' in where ? where.origin : opts.url
       return { code, url: base ? `${base}/signup?code=${code}` : undefined, ...invite }
+    },
+    // A one-time sign-in link for the owner or an admin, on a self-hosted install only: a browser on the
+    // network (LANGUID_LAN_URL) or on this computer signs in without an atproto sign-in.
+    'ai.languid.admin.signInLink': async ({ handle }, caller) => {
+      requireInstallOwner(caller)
+      if (!signInLinksOn() || !logins || !('origin' in signIn)) throw new XrpcHttpError(404, 'NotEnabled', 'sign-in links work only on a self-hosted install (LANGUID_SELFHOST=1) with sign-in on')
+      const owner = reads.installOwner()
+      let did: string | undefined = owner
+      if (handle !== undefined) {
+        if (typeof handle !== 'string' || !handle.trim()) throw invalid('handle must be a handle or DID')
+        const h = handle.trim().replace(/^@/, '').toLowerCase()
+        did = h.startsWith('did:') ? h : await resolveRepo(h, reads.pds()).then((r) => r.did, () => undefined)
+        if (!did) throw invalid(`${h} resolves to no account`)
+      }
+      if (!did || !isAdmin(did, owner)) throw new XrpcHttpError(403, 'Forbidden', 'sign-in links are only for the installation owner and admins')
+      const now = Date.now()
+      for (const [k, v] of signInLinks) if (v.expires <= now) signInLinks.delete(k)
+      if (signInLinks.size >= 100) throw new XrpcHttpError(429, 'TooMany', 'too many sign-in links waiting; use one or wait ten minutes')
+      const token = crypto.randomBytes(32).toString('base64url')
+      const expires = now + SIGN_IN_LINK_TTL_MS
+      signInLinks.set(hashToken(token), { did, handle: knownHandleOf(did) ?? did, expires })
+      log(`sign-in link made for ${knownHandleOf(did) ?? did} by ${caller.handle ?? caller.did}`)
+      return { url: `${lanOrigin() ?? signIn.origin}/oauth/web/link?t=${token}`, expiresAt: new Date(expires).toISOString() }
     },
     'ai.languid.admin.setBudget': async ({ owner, budgetUsd, unlimited }, caller) => {
       requireInstallOwner(caller)
@@ -6267,6 +6316,8 @@ export function createService(opts: ServeOptions) {
     logins = new Logins({
       protocol,
       origin: where.origin,
+      // A self-hosted install's LAN address serves the same pages, so their forms post from there too.
+      ...(lanOrigin() ? { extraOrigins: [lanOrigin()!] } : {}),
       // Invite-only: the installation owner, invited owners, owners of existing agents, and allowedDids.
       allowed: (did) => {
         const st = reads.view()
@@ -7816,7 +7867,9 @@ export function createService(opts: ServeOptions) {
     // name is sent there when that's safe: on loopback (localhost:<port> to 127.0.0.1), and from
     // www.<origin host>. Anywhere else (a tailnet address, or behind a proxy that rewrites Host, where
     // a redirect could loop) the page links to the origin instead of showing the form.
-    if ('origin' in signIn && req.headers.host !== new URL(signIn.origin).host) {
+    // A self-hosted install's LAN address (lanOrigin) serves these pages too; there a sign-in link signs people in.
+    const lan = lanOrigin()
+    if ('origin' in signIn && req.headers.host !== new URL(signIn.origin).host && !(lan && req.headers.host === new URL(lan).host)) {
       const originHost = new URL(signIn.origin).host
       const loopback = 'loopback' in where && where.loopback
       if (loopback || req.headers.host === `www.${originHost}`) {
@@ -7826,6 +7879,10 @@ export function createService(opts: ServeOptions) {
       return writePage(req, res, landingPage({ elsewhere: signIn.origin }))
     }
     const who = webSession(req.headers.cookie)
+    // atproto sign-in can't finish on a plain LAN address: a link from the server signs people in there.
+    if (!who && lan && 'origin' in signIn && req.headers.host === new URL(lan).host && lan !== signIn.origin) {
+      return writePage(req, res, simplePage(200, 'Sign in', `<p>On the computer that runs Languid, run this, then open the link it prints:</p><pre><code>docker exec languid languid admin sign-in-link</code></pre><p>An admin adds their handle at the end. Or open <a href="${esc(signIn.origin)}/">${esc(signIn.origin)}</a> on that computer.</p>`, { 'cache-control': 'no-store' }))
+    }
     // "Add another account" from the account menu: the sign-in form, while this one stays signed in.
     if (who && 'origin' in signIn && new URL(req.url ?? '/', 'http://x').searchParams.has('add')) return writePage(req, res, landingPage(signIn, { add: true }))
     if (who && 'origin' in signIn) {
@@ -13168,6 +13225,31 @@ export function createService(opts: ServeOptions) {
         }
       }
       if (req.method === 'GET' && url.pathname === '/oauth/typeahead') return send(200, { actors: await typeahead(url.searchParams.get('q') ?? '') })
+      // A one-time sign-in link (ai.languid.admin.signInLink). Opening it shows a button that posts the token, so a
+      // link preview can't use it up. Its Referer stays on this site (no-referrer would make the form's Origin null).
+      if (url.pathname === '/oauth/web/link' && signInLinksOn()) {
+        const retry = limit('pages', ip)
+        if (retry) return tooMany(res, retry)
+        if (req.method === 'GET') {
+          const t = url.searchParams.get('t') ?? ''
+          if (!/^[A-Za-z0-9_-]{43}$/.test(t)) return page(simplePage(404, 'Not a sign-in link', '<p>Copy the whole link again.</p>', { 'cache-control': 'no-store' }))
+          return page(simplePage(200, 'Sign in to Languid', `<form method="post" action="/oauth/web/link"><input type="hidden" name="t" value="${t}"><p>This link signs you in on this browser once, within ten minutes of being made.</p><button class="k-primary">Sign in</button></form>`, { 'cache-control': 'no-store', 'referrer-policy': 'same-origin' }))
+        }
+        if (req.method === 'POST') {
+          if (!logins.sameOrigin(req.headers.origin)) return page(simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
+          const t = new URLSearchParams(await readText(req, 4096)).get('t') ?? ''
+          const key = /^[A-Za-z0-9_-]{43}$/.test(t) ? hashToken(t) : ''
+          const link = key ? signInLinks.get(key) : undefined
+          if (key) signInLinks.delete(key)
+          if (!link || link.expires <= Date.now() || !isAdmin(link.did, reads.installOwner())) {
+            log(`sign-in link refused from ${ip}`)
+            return page(simplePage(403, 'Link used or expired', '<p>Each sign-in link works once, for ten minutes. Make another with <code>languid admin sign-in-link</code> on the server.</p>'))
+          }
+          log(`sign-in (link): ${link.handle} (${link.did}) from ${ip}`)
+          res.writeHead(303, { location: '/', 'set-cookie': logins.linkSession(link.did, link.handle, SESSION_TTL_MS / 1000), 'cache-control': 'no-store' })
+          return res.end()
+        }
+      }
       if (req.method === 'POST' && url.pathname === '/oauth/web/logout') {
         if (!logins.sameOrigin(req.headers.origin)) throw new LoginError(403, "this sign-out didn't come from this service's own page")
         const who = webSession(req.headers.cookie)

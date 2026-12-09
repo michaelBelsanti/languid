@@ -603,6 +603,8 @@ export class Logins {
   private protocol: OAuthProtocol
   private origin: string
   private secure: boolean
+  /** Other origins this service's own pages are served at (a self-hosted install's LAN address). */
+  private extraOrigins: string[]
   private allowed: (did: string) => boolean
   private admit?: (who: { did: string; handle: string }) => boolean
   private agentScope?: (did: string) => boolean | Promise<boolean>
@@ -665,6 +667,7 @@ export class Logins {
      */
     agentOwner?: (did: string) => { agent: string; owner: string } | undefined
     mint: (did: string, handle: string, kind: 'cli' | 'web') => { token: string; expiresAt: string }
+    extraOrigins?: string[]
     /** On a web sign-in, the cookies that keep the browser's other accounts signed in beside the new one. */
     keep?: (cookieHeader: string | undefined, did: string) => string[]
     /** Where sign-ins in progress are kept (sealed), so a restart while someone is at their PDS doesn't strand them. */
@@ -690,6 +693,7 @@ export class Logins {
     this.knownHandle = opts.knownHandle
     this.agentOwner = opts.agentOwner
     this.mint = opts.mint
+    this.extraOrigins = opts.extraOrigins ?? []
     this.keep = opts.keep
     this.file = opts.file
     this.onEvent = opts.onEvent
@@ -774,7 +778,13 @@ export class Logins {
 
   /** Whether a browser form came from this service's own pages. */
   sameOrigin(originHeader: string | undefined) {
-    return originHeader === this.origin
+    return originHeader === this.origin || (!!originHeader && this.extraOrigins.includes(originHeader))
+  }
+
+  /** A browser session for `did`, without a trip to their PDS: the Set-Cookie for a one-time sign-in link (server.ts). */
+  linkSession(did: string, handle: string, maxAge: number): string {
+    const { token } = this.mint(did, handle, 'web')
+    return this.sessionCookie(token, maxAge)
   }
 
   private reserve() {
