@@ -174,6 +174,8 @@ Inkling 2 Mini is free on Tinker: its id `thinkingmachines/Inkling-2-Mini:peft:6
 - **Model ids:** each checkpoint's sampler path, such as `tinker://…:train:0/sampler_weights/000080`, or a base model such as `thinkingmachines/Inkling-2-Mini:peft:65536:free`. Tinker doesn't list models, so type them.
 - **Context window:** 65,536 for Inkling 2 Mini's free id and checkpoints trained on it.
 
+The Model menu lists checkpoints under **Tuned models**, by run and step (`void-neutral-v0 · step 150`), and offers each only to the agent it was trained for: the agent its training run names, or the agent whose name starts the checkpoint's name (`void-…` is for void). A checkpoint that names no agent is offered to all of them. Base models show by name, such as Inkling 2 Mini (free).
+
 `languid connect server Tinker --url https://tinker.thinkingmachines.dev/services/tinker-prod/anthropic/api --models tinker://…` prints each model as `custom-<id>/tinker://…`. To run an agent's eval cases on a checkpoint without changing the agent, pass that to `languid eval run <handle> --model custom-<id>/tinker://…`; the cases run on the service, which holds the key. A checkpoint's first call can take a minute while Tinker loads it. Tinker says this endpoint is for testing and light use, not production traffic.
 
 ## Choose a web search service

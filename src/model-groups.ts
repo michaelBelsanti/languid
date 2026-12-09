@@ -2,7 +2,7 @@
 // plan, one of their own API keys, or Languid), with Languid's picks and recent choices first.
 
 /** Who pays for a call to this model, for this owner. */
-export type Connection = 'chatgpt' | 'grok' | 'anthropic-key' | 'google-key' | 'google-vertex-key' | 'openrouter-key' | 'custom' | 'languid'
+export type Connection = 'chatgpt' | 'grok' | 'anthropic-key' | 'google-key' | 'google-vertex-key' | 'openrouter-key' | 'custom' | 'tuned' | 'languid'
 
 /** The groups, in the order the pickers show them. */
 export const CONNECTIONS: { id: Connection; label: string }[] = [
@@ -13,6 +13,8 @@ export const CONNECTIONS: { id: Connection; label: string }[] = [
   { id: 'google-vertex-key', label: 'Your Vertex AI key' },
   { id: 'openrouter-key', label: 'Your OpenRouter key' },
   { id: 'custom', label: 'Your own servers' },
+  /** Checkpoints fine-tuned for this agent, on the owner's own Tinker server (custom-endpoints.ts tunedFor). */
+  { id: 'tuned', label: 'Tuned models' },
   { id: 'languid', label: 'Languid' },
 ]
 

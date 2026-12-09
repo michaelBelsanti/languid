@@ -358,10 +358,42 @@ function positiveInt(raw: string | number | undefined, fallback: number, label: 
 }
 
 /** pi's model entry for one of the server's models. */
+/** A Tinker checkpoint: a model fine-tuned for one agent (src/training.ts). */
+export const isTuned = (id: string) => id.startsWith('tinker://')
+
+/**
+ * A readable name for a model id the server didn't name: a Tinker checkpoint by its run and step
+ * (`tinker://…/sampler_weights/void-neutral-v0-step150` → `void-neutral-v0 · step 150`), a Tinker base
+ * model by its name (`thinkingmachines/Inkling-2-Mini:peft:65536:free` → `Inkling 2 Mini (free)`).
+ */
+export function modelName(id: string): string {
+  if (isTuned(id)) {
+    const n = id.slice(id.lastIndexOf('/') + 1)
+    const step = /^(.+?)[-_]step[-_]?(\d+)$/.exec(n)
+    return step ? `${step[1]} · step ${step[2]}` : n
+  }
+  const base = /^thinkingmachines\/([^:]+)(?::(.*))?$/.exec(id)
+  if (base) return `${base[1].replace(/-/g, ' ')}${base[2]?.split(':').includes('free') ? ' (free)' : ''}`
+  return id
+}
+
+/**
+ * The agent a checkpoint was trained for: the one a training run of it names (`runs`, sampler path →
+ * agent), else the agent whose name starts the checkpoint's name (`void-neutral-v0-step150` → void).
+ * Undefined when nothing says.
+ */
+export function tunedFor(id: string, agents: string[], runs: ReadonlyMap<string, string> = new Map()): string | undefined {
+  if (!isTuned(id)) return undefined
+  const named = runs.get(id)
+  if (named) return named
+  const n = id.slice(id.lastIndexOf('/') + 1).toLowerCase()
+  return agents.filter((a) => n === a.toLowerCase() || n.startsWith(`${a.toLowerCase()}-`)).sort((a, b) => b.length - a.length)[0]
+}
+
 export function modelConfig(e: Stored, m: EndpointModel) {
   return {
     id: m.id,
-    name: m.name,
+    name: m.name === m.id ? modelName(m.id) : m.name,
     api: 'anthropic-messages' as Api,
     baseUrl: e.baseUrl,
     reasoning: e.reasoning,

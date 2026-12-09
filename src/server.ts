@@ -44,7 +44,7 @@ import { backfillCandidates, suggestTitle } from './auto-title.ts'
 import { ClaudeConnections } from './anthropic.ts'
 import { GeminiConnections, VertexConnections } from './google.ts'
 import { KeyError, OpenRouterConnections } from './model-keys.ts'
-import { CustomEndpoints, EndpointError, type EndpointView, isCustomProvider, localCustomCalls } from './custom-endpoints.ts'
+import { CustomEndpoints, EndpointError, type EndpointView, isCustomProvider, isTuned, localCustomCalls, tunedFor } from './custom-endpoints.ts'
 import { type KeyStatus, modelsPage } from './models-page.ts'
 import { AuthStreaks } from './auth-streaks.ts'
 import { ChatGPTConnections, CODEX, renewingChatGPT, withOwnerChatGPT, XAI, type Connection as SubscriptionConnection } from './chatgpt.ts'
@@ -755,7 +755,7 @@ export function createService(opts: ServeOptions) {
   }
   /** Which of the owner's connections pays for a call to this model, for the pickers. */
   const connectionOf = (did: string, model: { provider: string }): Connection =>
-    model.provider === CODEX ? 'chatgpt' : model.provider === XAI && chatgpt.has(did, XAI) ? 'grok' : isCustomProvider(model.provider) && ownKeys(did).includes(model.provider) ? 'custom' : ownKeys(did).includes(model.provider) ? (`${model.provider}-key` as Connection) : 'languid'
+    model.provider === CODEX ? 'chatgpt' : model.provider === XAI && chatgpt.has(did, XAI) ? 'grok' : isCustomProvider(model.provider) && ownKeys(did).includes(model.provider) ? (isTuned((model as { id?: string }).id ?? '') ? 'tuned' : 'custom') : ownKeys(did).includes(model.provider) ? (`${model.provider}-key` as Connection) : 'languid'
   /** Remembers a model the owner picked, newest first, for the pickers' Recent list. */
   const noteRecentModel = (did: string, value: string) => {
     const state = readState()
@@ -1357,6 +1357,39 @@ export function createService(opts: ServeOptions) {
       remove: (owner, key) => editTrainingRuns(owner, (keys) => keys.filter((k) => k !== key)),
     },
   )
+  // Tuned checkpoints (custom-endpoints.ts tunedFor) by the agent each was trained for: from the owner's training runs, kept 5 minutes.
+  const tunedRuns = new Map<string, { at: number; map: Promise<Map<string, string>> }>()
+  const tunedRunsOf = (did: string) => {
+    const had = tunedRuns.get(did)
+    if (had && Date.now() - had.at < 5 * 60_000) return had.map
+    const map = (async () => {
+      const out = new Map<string, string>()
+      if (!(reads.view().trainingRuns?.[did] ?? []).length) return out
+      for (const { key, run } of await training.list(did)) {
+        if (run.base.startsWith('tinker://')) out.set(run.base, run.agent)
+        if (run.sampler) out.set(run.sampler, run.agent)
+        for (const c of (await training.get(did, key))?.checkpoints ?? []) out.set(c.sampler, run.agent)
+      }
+      return out
+    })().catch((e: unknown) => {
+      log(`couldn't read ${did}'s training runs for the model menu: ${e instanceof Error ? e.message : e}`)
+      tunedRuns.delete(did)
+      return new Map<string, string>()
+    })
+    tunedRuns.set(did, { at: Date.now(), map })
+    return map
+  }
+  /** The models an agent's menus offer: a tuned checkpoint only to the agent it was trained for. */
+  const offeredTo = async <M extends { provider: string; id: string }>(did: string, agent: string, models: readonly M[]): Promise<readonly M[]> => {
+    if (!models.some((m) => isCustomProvider(m.provider) && isTuned(m.id))) return models
+    const runs = await tunedRunsOf(did)
+    const agents = agentsOf(reads.view(), did)
+    return models.filter((m) => {
+      if (!isCustomProvider(m.provider) || !isTuned(m.id)) return true
+      const forAgent = tunedFor(m.id, agents, runs)
+      return !forAgent || forAgent === agent
+    })
+  }
   /** Training is only for TRAINING_HANDLES for now (Cameron, 2026-12-09). */
   const trainingCaller = (caller: { did: string; handle?: string }) => {
     if (!trainingAllowed(caller.handle ?? reads.view().owners?.[caller.did]?.handle)) throw new XrpcHttpError(404, 'MethodNotImplemented', 'no such method')
@@ -7965,7 +7998,7 @@ export function createService(opts: ServeOptions) {
       if (req.method === 'GET' && rest.length === 1 && rest[0] === 'model-rows') {
         own()
         const h = await store(name, caller.did)
-        const available = await availableOnce(caller.did)
+        const available = await offeredTo(caller.did, name, await availableOnce(caller.did))
         const prefs = reads.view().preferences?.[caller.did]
         const asked = (url.searchParams.get('model') ?? '').slice(0, 512)
         return send(200, {
@@ -9971,7 +10004,7 @@ export function createService(opts: ServeOptions) {
       )
     }
 
-    const models = await keepRunnable(h, who.did)
+    const models = await offeredTo(who.did, name, await keepRunnable(h, who.did))
     // Lists the agent's computers from the PDS (a second refreshRunners here listed them twice).
     const computers = await agentComputers(who.did, name)
     const telemetry = await telemetryOf(name).then((t) => t.status()).catch((e: any) => {
@@ -11609,7 +11642,7 @@ export function createService(opts: ServeOptions) {
     await refreshRunners(h)
     // Questions a restart left open get a run again, so the page can show them and take the answer.
     adoptAllParked(h)
-    const available = await keepRunnable(h, caller.did)
+    const available = await offeredTo(caller.did, name, await keepRunnable(h, caller.did))
     const threads = h.threadList()
     const wanted = url.searchParams.get('thread')
     const thread = url.searchParams.has('new') ? undefined : wanted ? requireThread(h, wanted) : threads[0]?.rkey

@@ -400,3 +400,17 @@ test('the Model connections page and the CLI methods add, change and remove a se
   assert.equal((await xrpc('ai.languid.connection.removeServer', { server: 'Renamed' })).status, 200)
   assert.deepEqual(customEndpoints.list('alice'), [])
 })
+
+test('Tinker models by name, and a checkpoint only for the agent it was trained for', async () => {
+  const { modelName, tunedFor } = await import('../src/custom-endpoints.ts')
+  const ckpt = 'tinker://5f151fdf-ee23-5c3f-9a5c-5fc1599c7428:train:0/sampler_weights/void-neutral-v0-step150'
+  assert.equal(modelName(ckpt), 'void-neutral-v0 · step 150')
+  assert.equal(modelName('tinker://4aeeb863:train:0/sampler_weights/blip-mini-style'), 'blip-mini-style')
+  assert.equal(modelName('thinkingmachines/Inkling-2-Mini:peft:65536:free'), 'Inkling 2 Mini (free)')
+  assert.equal(modelName('thinkingmachines/Inkling-2-Small'), 'Inkling 2 Small')
+  assert.equal(modelName('qwen3-coder'), 'qwen3-coder')
+  assert.equal(tunedFor(ckpt, ['fern', 'void']), 'void')
+  assert.equal(tunedFor(ckpt, ['fern', 'voi']), undefined, 'a name prefix must end at a dash')
+  assert.equal(tunedFor(ckpt, ['fern', 'void'], new Map([[ckpt, 'fern']])), 'fern', 'a training run says best')
+  assert.equal(tunedFor('thinkingmachines/Inkling-2-Mini:peft:65536:free', ['fern']), undefined, 'a base model is for everyone')
+})
