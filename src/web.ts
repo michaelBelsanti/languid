@@ -6833,6 +6833,16 @@ export const CHAT_JS = String.raw`(() => {
     return box
   }
 
+  // An answered question goes, once: its call's line in the fold says what you chose. A Machine card stays, answered.
+  function settleApproval(box, approved, reason) {
+    if (box.classList.contains('mcard')) return answered(box, approved, reason)
+    if (!box.isConnected) return
+    box.remove()
+    const call = byId('details.tool', box.dataset.id)
+    call?.querySelector('.tool-name')?.append(' · you ' + (approved ? 'allowed' : 'denied') + (reason ? ': ' + reason : ''))
+    syncRunActivity()
+  }
+
   function answered(box, approved, reason) {
     const buttons = box.querySelector('.buttons')
     if (!buttons) return
@@ -6986,12 +6996,7 @@ export const CHAT_JS = String.raw`(() => {
       if (!byId('.approval', e.id)) { add(approvalNode(e)); attention('Needs you') }
     } else if (e.type === 'decision') {
       const box = byId('.approval', e.id)
-      // An answered question goes; its call's line in the fold says what you chose. A Machine card stays.
-      if (box && !box.classList.contains('mcard')) {
-        box.remove()
-        const call = byId('details.tool', e.id)
-        call?.querySelector('.tool-name')?.append(' · you ' + (e.approved ? 'allowed' : 'denied') + (e.reason ? ': ' + e.reason : ''))
-      } else if (box) answered(box, e.approved, e.reason)
+      if (box) settleApproval(box, e.approved, e.reason)
     }
   }
 
@@ -7195,6 +7200,9 @@ export const CHAT_JS = String.raw`(() => {
       if (r.signIn) return location.assign(r.signIn)
       // Only a computer's rule belongs in this list; a service or method rule lives in Settings → Permissions.
       if (r.rule && !r.rule.command && r.rule.computer) addRule(r.rule)
+      // Answered: the question goes now, not when (or whether) the run's decision event reaches this page, so
+      // the next one is where this one was (Cameron, 2026-12-09: approving didn't collapse them, so he had to scroll up).
+      if (!card) settleApproval(box, always || b.dataset.approve === 'yes')
     } catch (err) {
       if (err.status === 404) return lost()
       for (const x of box.querySelectorAll('button')) x.disabled = false
