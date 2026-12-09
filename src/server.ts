@@ -350,6 +350,12 @@ const MAX_AGENTS_PER_OWNER = Number(process.env.LANGUID_MAX_AGENTS_PER_OWNER ?? 
 /** Anyone with an atproto account on a PDS with Spaces may sign in and become an owner, with starting credit. Off: invite-only. */
 const OPEN_SIGNIN = process.env.LANGUID_OPEN_SIGNIN === '1'
 /**
+ * Signed-out docs pages: browsers revalidate each time (a 304 by ETag), an edge cache keeps them 10
+ * minutes, and serves them stale for a day while revalidating and for a week while the service is down
+ * (a deploy restarts its one machine: 2026-12-09, a docs tab hung for 35 s on a 503).
+ */
+const DOCS_CACHE = 'public, max-age=0, must-revalidate, s-maxage=600, stale-while-revalidate=86400, stale-if-error=604800, no-transform'
+/**
  * What an owner who comes in without an invite may spend to start, in US dollars: none (Cameron, 2026-12-07: open it up
  * "but not give anyone credit"), so they buy credit or connect a model before their first agent (needsCreditOrModel).
  * LANGUID_OPEN_SIGNIN_CREDIT_USD overrides.
@@ -13786,7 +13792,23 @@ export function createService(opts: ServeOptions) {
         res.writeHead(200, { 'content-type': 'text/markdown; charset=utf-8', 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' })
         return res.end(req.method === 'HEAD' ? undefined : found ? docMarkdown(found.doc, origin) : llmsTxt(origin))
       }
-      if (found) return writePage(req, res, docsPage(found.doc, origin, { signedIn: !!(logins && 'origin' in signIn && webSession(req.headers.cookie)), openSignup: OPEN_SIGNIN }))
+      if (found) {
+        // Without a session cookie a docs page is the same for everyone: cacheable at the edge (a Cloudflare
+        // cache rule for /docs without the cookie), served stale while the service restarts for a deploy,
+        // and revalidated by ETag. With one it shows "Open app" (and errors.js), so it stays no-store.
+        const anonymous = !(req.headers.cookie ?? '').includes(`${SESSION_COOKIE}=`)
+        const page = docsPage(found.doc, origin, { signedIn: !anonymous && !!(logins && 'origin' in signIn && webSession(req.headers.cookie)), openSignup: OPEN_SIGNIN })
+        if (anonymous && page.status === 200) {
+          const etag = `"${crypto.createHash('sha256').update(page.body).digest('base64url').slice(0, 22)}"`
+          const cache = { 'cache-control': DOCS_CACHE, etag, vary: 'Cookie' }
+          if (req.headers['if-none-match'] === etag) {
+            res.writeHead(304, cache)
+            return res.end()
+          }
+          page.headers = { ...page.headers, ...cache }
+        }
+        return writePage(req, res, page)
+      }
       return writePage(req, res, notFoundPage(url.pathname))
     }
     if (url.pathname === '/signup') {

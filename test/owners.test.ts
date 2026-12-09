@@ -300,6 +300,14 @@ test('owner invites, sign-up, and budgets', async (t) => {
   // The docs: linked from every page's header, with this service's own URL in the commands.
   const docs = await fetch(`${url}/docs/quickstart`)
   assert.equal(docs.status, 200)
+  // Signed out, a docs page is cacheable at the edge and revalidates by ETag; with a session it stays no-store.
+  assert.match(docs.headers.get('cache-control') ?? '', /public.*s-maxage=600.*stale-if-error/)
+  const etag = docs.headers.get('etag')!
+  assert.ok(etag)
+  assert.equal((await fetch(`${url}/docs/quickstart`, { headers: { 'if-none-match': etag } })).status, 304)
+  const withSession = await fetch(`${url}/docs/quickstart`, { headers: { cookie: 'languid_session=nope' } })
+  assert.equal(withSession.headers.get('cache-control'), 'no-store, no-transform')
+  assert.equal(withSession.headers.get('etag'), null)
   const docsHtml = await docs.text()
   // Another service than languid.ai: the install command names its URL (the quick start has no login step since 2026-12-08).
   // (One-line commands are highlighted, so look at the text.)
