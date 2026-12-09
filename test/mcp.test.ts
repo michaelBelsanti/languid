@@ -135,7 +135,7 @@ test('outside agents talk to an owner’s agents over MCP', { skip: skipWithoutS
     callback: async (params: URLSearchParams) => {
       const st = params.get('state') ?? ''
       if (handles.get(st) !== alice.handle) throw new Error('unknown state')
-      return { did: alice.did, state: st }
+      return { did: alice.did, handle: alice.handle, state: st }
     },
     act: async () => {
       throw new Error('not used')

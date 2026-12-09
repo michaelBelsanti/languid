@@ -97,9 +97,9 @@ test('open sign-in, no Spaces, and running an account as its own agent', { skip:
       // A sign-in may start from the account's DID (an agent's account signing in again) or its handle.
       const who = [bob, carol].find((p) => p.handle === a?.handle || p.did === a?.handle)
       if (!who || !a) throw new Error('unknown state')
-      if (who === carol) return { did: carol.did, state: st, scope: 'atproto repo:ai.languid.owner.profile?action=delete', pds: 'https://enoki.us-east.host.bsky.network' }
+      if (who === carol) return { did: carol.did, handle: carol.handle, state: st, scope: 'atproto repo:ai.languid.owner.profile?action=delete', pds: 'https://enoki.us-east.host.bsky.network' }
       if (who === bob) bobGrant = a.scope
-      return { did: who.did, state: st, scope: a.scope, pds }
+      return { did: who.did, handle: who.handle, state: st, scope: a.scope, pds }
     },
     // Stands in for bob's OAuth session.
     act: async (did: string) => {

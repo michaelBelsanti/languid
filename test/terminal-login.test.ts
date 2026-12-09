@@ -45,7 +45,7 @@ test('a terminal signs in without naming an account', async (t) => {
       const st = params.get('state') ?? ''
       const who = [alice, bob].find((p) => p.handle === handles.get(st))
       if (!who) throw new Error('unknown state')
-      return { did: who.did, state: st }
+      return { did: who.did, handle: who.handle, state: st }
     },
     act: async () => {
       throw new Error('not used')

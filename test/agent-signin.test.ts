@@ -14,7 +14,7 @@ test('an account that is someone else’s agent can’t sign in as an owner', as
       metadata: () => ({}),
       authorize: async (_input, state) => new URL(`https://host.invalid/oauth/authorize?state=${state}`),
       resolve: async () => who,
-      callback: async (params) => ({ did: who, state: params.get('state') }),
+      callback: async (params) => ({ did: who, state: params.get('state'), handle: who === VOID ? 'void.example' : 'cameron.stream' }),
       act: async () => {
         throw new Error('not used')
       },

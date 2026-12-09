@@ -96,7 +96,7 @@ test('an account the owner already has becomes their agent; the owner stays sign
       const who = [bob, dan].find((p) => p.handle === a?.handle)
       if (!who || !a) throw new Error('unknown state')
       granted.set(who.did, a.scope)
-      return { did: who.did, state: st, scope: a.scope, pds }
+      return { did: who.did, handle: who.handle, state: st, scope: a.scope, pds }
     },
     act: async (did: string) => {
       const s = await login(did)

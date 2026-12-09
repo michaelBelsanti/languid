@@ -103,7 +103,7 @@ test('sign-in gives a session scoped to its owner', { skip: skipWithoutStack(up)
       const st = params.get('state') ?? ''
       const who = [alice, bob, mallory].find((p) => p.handle === handles.get(st))
       if (!who) throw new Error('unknown state')
-      return { did: who.did, state: st }
+      return { did: who.did, handle: who.handle, state: st }
     },
     // Stands in for bob's OAuth session: calls made as bob on his PDS.
     act: async (did: string) => {

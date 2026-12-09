@@ -54,7 +54,7 @@ test('new passwords: length and match', () => {
   assert.equal(checkNewPassword('long enough 1', 'long enough 1'), undefined)
 })
 
-test('a reset signs out only that owner\'s browsers', () => {
+test('a reset ends every sign-in of that owner, and only theirs', () => {
   const state = fixture()
   state.sessions = {
     a: { did: 'did:plc:alice', handle: 'a', kind: 'web', createdAt: '', expiresAt: '' },
@@ -62,8 +62,8 @@ test('a reset signs out only that owner\'s browsers', () => {
     c: { did: 'did:plc:alice', handle: 'a', createdAt: '', expiresAt: '' },
     d: { did: 'did:plc:outside', handle: 'b', kind: 'web', createdAt: '', expiresAt: '' },
   }
-  assert.equal(revokeWebSessions(state, 'did:plc:alice'), 2)
-  assert.deepEqual(Object.keys(state.sessions).sort(), ['c', 'd'])
+  assert.equal(revokeWebSessions(state, 'did:plc:alice'), 3)
+  assert.deepEqual(Object.keys(state.sessions).sort(), ['d'])
 })
 
 test('handles and confirmed emails find owners; unconfirmed addresses never do', () => {
