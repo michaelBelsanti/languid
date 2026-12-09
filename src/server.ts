@@ -9296,7 +9296,10 @@ export function createService(opts: ServeOptions) {
     const path = settingsPath()
     /** A form on Settings → Apps (src/apps-page.ts) says where to come back to. */
     let returnTo: string | undefined
+    // A field that saves as you change it (form[data-autosave], FORMS_JS) asks for JSON: what happened, and where the page is now.
+    const autosave = /application\/json/.test(req.headers.accept ?? '')
     const back = (notice: { text: string; error?: boolean }, section: string) => {
+      if (autosave) return sendJson(res, notice.error ? 400 : 200, { ok: !notice.error, text: notice.text, at: settingsPath() })
       if (returnTo) {
         issueNotice(who.did, returnTo, notice.error ? 'error' : 'done', notice.text)
         const q = new URLSearchParams({ agent: name, ...(notice.error ? { error: notice.text } : { done: notice.text }) })

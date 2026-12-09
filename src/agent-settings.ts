@@ -154,7 +154,7 @@ export const SETTINGS_LIMITS = {
 
 /** The settings page's tabs, each a few cards; save handlers send the owner back to a card's tab. */
 export const SETTINGS_TABS = [
-  { id: 'general', label: 'General', sections: ['name', 'handle', 'app-passwords', 'model', 'instructions'] },
+  { id: 'general', label: 'General', sections: ['model', 'name', 'handle', 'instructions', 'app-passwords'] },
   { id: 'threads', label: 'Threads', sections: ['memory', 'archived', 'long-threads', 'jobs', 'tasks'] },
   { id: 'computers', label: 'Computers', sections: ['computers', 'rules'] },
   { id: 'tools', label: 'Tools', sections: ['mcp', 'mcp-local'] },
@@ -190,6 +190,8 @@ const CSS =
   'button.small{padding:.25rem .75rem;font-size:.88rem}' +
   'button.link{background:none;border:none;padding:0;color:var(--green);font:inherit;font-size:.85rem;cursor:pointer;text-decoration:underline}' +
   'p.notice{margin:1rem 0}' +
+  '.card h2 .saved{margin-left:var(--s-2);font-family:"Libre Franklin",Inter,system-ui,sans-serif;font-size:var(--t-xs);font-weight:var(--w-regular);color:var(--muted)}.card h2 .saved.err{color:var(--red)}' +
+  '#instructions p.count{margin:var(--s-2) 0 0;font-size:var(--t-sm)}' +
   '.app-body>main .card.danger{border-top:var(--hairline) solid var(--hair);padding-top:var(--s-5)}' +
   '.danger button{color:var(--red);border-color:var(--red)}.danger button:hover{background:rgb(var(--red-rgb)/.08);color:var(--red);border-color:var(--red)}' +
   '.status{font-size:.85rem;color:var(--muted);white-space:nowrap}.status.up{color:var(--green)}' +
@@ -274,6 +276,8 @@ const LOCAL_COMMANDS: [string, string][] = [
   ['Add one', 'languid mcp add notes -- npx -y @modelcontextprotocol/server-filesystem ~/notes'],
 ]
 
+/** Where an autosaving section says Saving…, Saved or what went wrong (FORMS_JS fills it). */
+const SAVED = ' <span class="saved" data-saved role="status" aria-live="polite"></span>'
 const hidden = (name: string, value: string) => `<input type="hidden" name="${esc(name)}" value="${esc(value)}">`
 const n = (x: number) => x.toLocaleString('en-US')
 const noticeHtml = (v?: Notice) => (v ? `<p class="notice${v.error ? ' error' : ''}" role="${v.error ? 'alert' : 'status'}">${esc(v.text)}</p>` : '')
@@ -281,7 +285,9 @@ const noticeHtml = (v?: Notice) => (v ? `<p class="notice${v.error ? ' error' : 
 export function agentSettingsPage(v: SettingsView): Page {
   const base = agentBase(v.agent)
   const action = `${base}/settings`
-  const form = (act: string, body: string, cls = '') => `<form method="post" action="${action}"${cls ? ` class="${cls}"` : ''}>${hidden('action', act)}${body}</form>`
+  // 'autosave': the form saves as a field changes (FORMS_JS), saying so in its section's heading (SAVED).
+  const form = (act: string, body: string, cls = '') =>
+    `<form method="post" action="${action}"${cls === 'autosave' ? ' data-autosave' : cls ? ` class="${cls}"` : ''}>${hidden('action', act)}${body}</form>`
   const current = `${v.model.provider}/${v.model.id}`
   const currentModel = v.models.find((m) => `${m.provider}/${m.id}` === current)
 
@@ -293,20 +299,21 @@ export function agentSettingsPage(v: SettingsView): Page {
   const handleLabel = v.handle.endsWith(v.handleDomain) ? v.handle.slice(0, -v.handleDomain.length) : v.handle
   // Only an account Languid made on its own PDS takes a new handle here; any other keeps the one its host gave it.
   const handleCard =
-    `<section class="card" id="handle"><h2>Handle</h2>` +
+    `<section class="card" id="handle"><h2>Handle${v.handleEditable ? SAVED : ''}</h2>` +
     (v.handleEditable
       ? form(
           'handle',
-          `<div class="field"><input name="handle" value="${esc(handleLabel)}" maxlength="20" aria-label="Handle" autocomplete="off" autocapitalize="off" spellcheck="false" required><span class="handle-domain">${esc(v.handleDomain)}</span><button class="small">Save</button></div>`,
+          `<div class="field"><input name="handle" value="${esc(handleLabel)}" maxlength="20" aria-label="Handle" autocomplete="off" autocapitalize="off" spellcheck="false" required><span class="handle-domain">${esc(v.handleDomain)}</span></div>`,
+          'autosave',
         )
       : `<p>${esc(v.handle)}</p>`) +
     `</section>`
   const nameCard =
-    `<section class="card" id="name"><h2>Display name</h2>` +
-    `<p class="muted">${v.ownAccount ? 'Shown in Languid' : `Shown in Languid and on ${esc(shown)}’s profile`}. Leave it empty to use <b>${esc(unnamed)}</b>.</p>` +
+    `<section class="card" id="name"><h2>Display name${SAVED}</h2>` +
     form(
       'name',
-      `<div class="field"><input name="displayName" value="${esc(v.displayName ?? '')}" placeholder="${esc(unnamed)}" maxlength="${SETTINGS_LIMITS.displayName}" aria-label="Display name" autocomplete="off"><button class="small">Save</button></div>`,
+      `<div class="field"><input name="displayName" value="${esc(v.displayName ?? '')}" placeholder="${esc(unnamed)}" maxlength="${SETTINGS_LIMITS.displayName}" aria-label="Display name" autocomplete="off"></div>`,
+      'autosave',
     ) +
     `</section>`
 
@@ -329,20 +336,21 @@ export function agentSettingsPage(v: SettingsView): Page {
     optgroup('Recent', recent, inRecent) +
     CONNECTIONS.map((c) => optgroup(c.label, v.models.filter((m) => (m.connection ?? 'languid') === c.id), false)).join('')
   const modelCard =
-    `<section class="card" id="model"><h2>Model for new threads</h2>` +
-    form('model', `<div class="field"><select name="model" aria-label="Model">${modelOptions}</select>` +
+    `<section class="card" id="model"><h2>Model${SAVED}</h2>` +
+    form('model', `<div class="field"><select name="model" aria-label="Model" title="Model for new threads">${modelOptions}</select>` +
       `<select name="reasoning" aria-label="Reasoning" title="Reasoning, for models that can">` +
       ['off', 'low', 'medium', 'high'].map((k) => `<option value="${k}"${k === (v.reasoning ?? 'medium') ? ' selected' : ''}>${k === 'off' ? 'No reasoning' : `${k.charAt(0).toUpperCase()}${k.slice(1)} reasoning`}</option>`).join('') +
-      `</select><button class="small">Save</button></div>`) +
+      `</select></div>`, 'autosave') +
     `</section>`
 
   // ---- instructions
   const promptCard =
-    `<section class="card" id="instructions"><h2>Instructions</h2>` +
+    `<section class="card" id="instructions"><h2>Instructions${SAVED}</h2>` +
     form(
       'prompt',
       `<textarea name="systemPrompt" rows="14" maxlength="${SETTINGS_LIMITS.systemPrompt}" aria-label="System prompt" required>${esc(v.systemPrompt)}</textarea>` +
-        `<p><button class="small">Save</button> <span class="muted">${n(v.systemPrompt.length)} of ${n(SETTINGS_LIMITS.systemPrompt)} characters</span></p>`,
+        `<p class="muted count">${n(v.systemPrompt.length)} of ${n(SETTINGS_LIMITS.systemPrompt)} characters</p>`,
+      'autosave',
     ) +
     `</section>`
 

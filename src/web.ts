@@ -2092,6 +2092,38 @@ export const FORMS_JS = String.raw`(() => {
       setTimeout(() => { b.textContent = was }, 1500)
     }, () => {})
   })
+  // A form that saves as you go (form[data-autosave], an agent's Settings): a select saves when picked, a field or box when you
+  // leave it changed, Enter saves too. Its section's [data-saved] says Saving…, Saved or what went wrong. A change made while
+  // one is saving goes after it. When the save moves the page (a new handle), it follows.
+  const autosave = (form) => {
+    if (form.dataset.saving) { form.dataset.again = '1'; return }
+    const status = (form.closest('section') || form).querySelector('[data-saved]')
+    const say = (text, err) => { if (status) { status.textContent = text; status.classList.toggle('err', !!err) } }
+    form.dataset.saving = '1'
+    say('Saving…')
+    const body = new URLSearchParams(new FormData(form))
+    fetch(form.getAttribute('action') || location.pathname, { method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' }, body, credentials: 'same-origin', keepalive: body.toString().length < 60000 })
+      .then((r) => r.json().catch(() => ({})).then((j) => {
+        if (!r.ok || !j.ok) throw new Error(j.text || 'That didn’t save. Try again.')
+        say('Saved')
+        if (j.at && j.at !== location.pathname) location.replace(j.at + location.search + location.hash)
+      }))
+      .catch((x) => say(x && x.message && x.message !== 'Failed to fetch' ? x.message : 'That didn’t save. Try again.', true))
+      .finally(() => {
+        delete form.dataset.saving
+        if (form.dataset.again) { delete form.dataset.again; autosave(form) }
+      })
+  }
+  document.addEventListener('change', (e) => {
+    const form = e.target && e.target.form
+    if (form instanceof HTMLFormElement && form.hasAttribute('data-autosave') && window.fetch) autosave(form)
+  })
+  document.addEventListener('submit', (e) => {
+    const form = e.target
+    if (!(form instanceof HTMLFormElement) || !form.hasAttribute('data-autosave') || !window.fetch) return
+    e.preventDefault()
+    autosave(form)
+  })
   // A switch (form[data-switch], a routine's on/off) flips at once and saves in the background; the page
   // doesn't reload. The reply says what the row shows now; a failure flips it back and says so beside it.
   document.addEventListener('submit', (e) => {
@@ -2333,7 +2365,7 @@ export function agentSwitch(v: RailView): string {
     `<details class="switch agent-switch" id="agent-switch"><summary title="Switch agent" data-nav="switch-agent"><span class="name">${esc(shown(cur))}</span>${ICON_CARET.replace('<svg ', '<svg class="caret" ')}</summary>` +
     `<div class="menu">` +
     v.agents.map((a) => `<a class="acct agent ${a.state ?? 'idle'}" href="${agentBase(a.name)}" title="${esc(a.handle)}"${a === cur ? ' aria-current="true"' : ''}><span class="name">${esc(shown(a))}</span>${a.state === 'waiting' ? '<span class="state">Needs you</span>' : ''}${a === cur ? NAV_CHECK : ''}</a>`).join('') +
-    `<hr><a class="act" href="/agents/new">${NAV_PLUS}New agent</a></div></details>` +
+    `<hr><a class="act" href="${agentBase(cur.name)}/settings" data-nav="agent-settings">${NAV_GEAR}Settings</a><a class="act" href="/agents/new">${NAV_PLUS}New agent</a></div></details>` +
     `<span class="crumb-sep" aria-hidden="true">/</span>`
   )
 }
@@ -5099,6 +5131,7 @@ export function chatPage(v: ChatView): Page {
     `<div class="menu thread-menu" id="thread-menu" role="menu" aria-label="Thread" hidden>` +
     `<button type="button" role="menuitem" class="act" data-rename${v.thread ? '' : ' hidden'}>${ICON_RENAME}Rename</button>` +
     `<button type="button" role="menuitem" class="act" data-archive${v.thread ? '' : ' hidden'}>${ICON_ARCHIVE}Archive</button>` +
+    `<a role="menuitem" class="act" href="${base}/settings">${NAV_GEAR}Agent settings</a>` +
     `<a role="menuitem" class="act" href="${esc(feedbackHref(base))}" data-feedback aria-haspopup="dialog" aria-expanded="false">${ICON_FEEDBACK}Send feedback</a>` +
     `</div></div>` +
     `<div class="head-acts">` +

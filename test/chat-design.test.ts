@@ -66,7 +66,7 @@ test('a thread with messages is named in the header: agent / thread opens its me
   assert.match(html, /<header class="rt-head"><label[^>]+aria-label="Menu"[^>]*>[^]*?<\/label><div class="crumb"><!--languid:app-agent--><button type="button" class="crumb-btn" id="thread-menu-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="thread-menu"><span class="title-edit" data-thread="t" data-name="Thread">Thread<\/span>/)
   // The thread's menu: Rename, Archive, and Send feedback (the megaphone's old place).
   const menu = html.match(/<div class="menu thread-menu" id="thread-menu" role="menu" aria-label="Thread" hidden>([^]*?)<\/div><\/div>/)?.[1] ?? ''
-  assert.deepEqual([...menu.matchAll(/<svg[^]*?<\/svg>([A-Z][a-z ]+)<\/(?:button|a)>/g)].map((m) => m[1]), ['Rename', 'Archive', 'Send feedback'])
+  assert.deepEqual([...menu.matchAll(/<svg[^]*?<\/svg>([A-Z][a-z ]+)<\/(?:button|a)>/g)].map((m) => m[1]), ['Rename', 'Archive', 'Agent settings', 'Send feedback'])
   assert.match(menu, /href="\/feedback\?from=%2Fagents%2Fscout" data-feedback/)
   assert.doesNotMatch(html, /class="tb-feedback"|class="thread-bar"/)
   // At the right: search (⌘K) as a magnifying glass, the details toggle, and the one filled pill.

@@ -137,6 +137,26 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   assert.match(await fresh(), /You are a test agent.\nBe brief.<\/textarea>/)
   r = await post({ action: 'prompt', systemPrompt: '   ' })
   assert.match(r.headers.get('location')!, /error=/)
+  // Saved as you go (form[data-autosave]): asked for JSON, the reply says what happened and where the page is, with no redirect.
+  {
+    const json = (body: Record<string, string>) =>
+      fetch(page, { method: 'POST', redirect: 'manual', headers: { cookie, origin: url, accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body) })
+    let j = await json({ action: 'prompt', systemPrompt: 'You are a test agent.\nBe brief, always.' })
+    assert.equal(j.status, 200)
+    assert.deepEqual(await j.json(), { ok: true, text: 'Saved. ' + entry.name + ' follows the new instructions from the next turn.', at: new URL(page).pathname })
+    j = await json({ action: 'prompt', systemPrompt: ' ' })
+    assert.equal(j.status, 400)
+    assert.equal((await j.json()).ok, false)
+    await json({ action: 'prompt', systemPrompt: 'You are a test agent.\nBe brief.' })
+  }
+  // General: the model first, every field saving as it changes, with no Save buttons and no helper sentences.
+  {
+    const g = await tabView()
+    assert.ok(g.indexOf('id="model"') < g.indexOf('id="name"') && g.indexOf('id="name"') < g.indexOf('id="instructions"'))
+    assert.equal((g.match(/<form method="post" action="[^"]*" data-autosave>/g) ?? []).length >= 3, true)
+    assert.doesNotMatch(g, /Leave it empty/)
+    assert.doesNotMatch(g.slice(g.indexOf('id="model"'), g.indexOf('id="app-passwords"') > 0 ? g.indexOf('id="app-passwords"') : undefined), />Save</)
+  }
 
   // Checking a change against the standards (no button in Settings; the routes stay): tried on a copy, then Switch anyway.
   {
