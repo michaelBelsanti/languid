@@ -34,23 +34,19 @@ export const MAX_SCOPE_REQUESTS = 10
 
 /** Whether an NSID's lexicon is published (`_lexicon.<authority>` names a repo holding com.atproto.lexicon.schema/<nsid>). */
 export async function lexiconPublished(nsid: string, localPds: string, signal?: AbortSignal): Promise<boolean> {
+  return (await lexiconDoc(nsid, localPds, signal).catch(() => undefined))?.id === nsid
+}
+
+/** A published lexicon's schema record (DNS `_lexicon` TXT, then its repo's com.atproto.lexicon.schema record), or undefined. */
+export async function lexiconDoc(nsid: string, localPds: string, signal?: AbortSignal): Promise<{ id?: unknown; description?: unknown; defs?: unknown } | undefined> {
   const parts = nsid.split('.')
   const authority = parts.slice(0, -1).reverse().join('.')
-  let did: string | undefined
-  try {
-    const txt = (await dns.resolveTxt(`_lexicon.${authority}`)).map((r) => r.join(''))
-    did = txt.map((t) => /^did=(did:[a-z]+:\S+)$/.exec(t)?.[1]).find(Boolean)
-  } catch {
-    return false
-  }
-  if (!did) return false
-  try {
-    const { pds } = await resolveRepo(did, localPds, signal)
-    const rec = await guardedFetch(xrpcUrl(pds, 'com.atproto.repo.getRecord', { repo: did, collection: 'com.atproto.lexicon.schema', rkey: nsid }), [new URL(localPds).origin], signal)
-    return rec?.value?.id === nsid
-  } catch {
-    return false
-  }
+  const txt = (await dns.resolveTxt(`_lexicon.${authority}`)).map((r) => r.join(''))
+  const did = txt.map((t) => /^did=(did:[a-z]+:\S+)$/.exec(t)?.[1]).find(Boolean)
+  if (!did) return undefined
+  const { pds } = await resolveRepo(did, localPds, signal)
+  const rec = await guardedFetch(xrpcUrl(pds, 'com.atproto.repo.getRecord', { repo: did, collection: 'com.atproto.lexicon.schema', rkey: nsid }), [new URL(localPds).origin], signal)
+  return rec?.value && typeof rec.value === 'object' ? rec.value : undefined
 }
 
 /**

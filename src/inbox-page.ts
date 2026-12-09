@@ -10,6 +10,7 @@ import { inviteCards, type InviteCard } from './groups-page.ts'
 import { formFields, formHtml } from './mcp-elicit.ts'
 import { agentBase, argsHtml, callIntention, esc, ICON_NEEDS_YOU, lowerFirst, mcpSub, page, scopeQuestionHtml, xrpcQuestionHtml, type Page } from './web.ts'
 import { REQUEST_SCOPES } from './scope-change.ts'
+import { toHtml, type CardNode } from './machine-card.ts'
 import { MESSAGE_METHOD } from './messaging.ts'
 import { XRPC_CALL, xrpcCallView } from './xrpc-view.ts'
 
@@ -35,6 +36,8 @@ export interface PendingApproval {
   machine?: { rkey: string; name?: string }
   /** An MCP server's question about the call (src/mcp-elicit.ts): a form to fill, or a link to open. */
   elicitation?: { mode: 'form' | 'url'; message: string; schema?: string; url?: string }
+  /** A record write's card body (src/record-card.ts), when the service drew one. */
+  record?: CardNode
   createdAt: string
 }
 
@@ -202,7 +205,8 @@ export function approvalsList(items: PendingApproval[], o: { action: string; now
     return (
       `<li><div class="approval"><p class="need">${ICON_NEEDS_YOU}Needs you${many}</p>` +
       whereLine(where, a.createdAt) +
-      ((a.tool === REQUEST_SCOPES ? scopeQuestionHtml(a.askName ?? a.agentName, a.arguments) : undefined) ??
+      ((a.record ? toHtml(a.record) : undefined) ??
+      (a.tool === REQUEST_SCOPES ? scopeQuestionHtml(a.askName ?? a.agentName, a.arguments) : undefined) ??
       (xrpc
         ? xrpcQuestionHtml(a.askName ?? a.agentName, xrpc)
         : `<p class="q">${esc(a.askName ?? a.agentName)} would like to ${intention ? esc(lowerFirst(intention)) : `run ${esc(a.tool)}`}</p>` +

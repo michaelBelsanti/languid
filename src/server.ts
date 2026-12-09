@@ -77,7 +77,7 @@ import { atprotoSigningKey, guardedFetch, resolveRepo, verifiedHandle, xrpcUrl }
 import { BSKY_APPVIEW, callAuthenticatedXrpc, parseServiceTarget, resolveService, serviceLabel } from './atproto/service-proxy.ts'
 import { BLUESKY_PATH, blueskyPage } from './bluesky-page.ts'
 import { channelPost } from './channel-post.ts'
-import { PostEmbeds } from './bsky-embed.ts'
+import { PostEmbeds, type PostEmbed } from './bsky-embed.ts'
 import { BSKY_WAKE_REASONS, BskyListener, bskyMessage, bskyTurn, parentsOf, rootOf, type BskyPost } from './bsky-listen.ts'
 import { DAILY_REPLIES, gate, MESSAGE_METHOD, MESSAGE_REPLY_METHOD, ReplyCap, WHO_LABEL } from './messaging.ts'
 import { ServiceAuth, ServiceAuthError, didDocument as serviceDidDocument, looksLikeJwt, serviceDid } from './service-auth.ts'
@@ -127,7 +127,7 @@ import { SEARCH_ACTIONS } from './search-settings.ts'
 import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_SECONDS, transcribe, transcribeRefusal } from './transcribe.ts'
 import { publishedClientRelease } from './client-release.ts'
 import { aboutYouPage } from './about-you-page.ts'
-import { ago, agentState, isOwnAccountAgent, setHandleExample, accountPage, FIRST_TASK_MAX, firstJobFromText, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, WELCOME_JS, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, type CreditConnecting, isAgentHome, AGENT_COOKIE, agentBase, setAgentHandles, APP_RAIL, APP_AGENT, agentSwitch, appRail, page, callChange, CHAT_JS, chatPage, modelMenuRest, DOCS_JS, esc, NAV_JS, FORMS_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, flowPage, APP_ICON, appManifest, COLOR_SCHEME_HINT, suggestedAgentBase, type ChatCall, type ChatItem, installCommandWindows, newAgentPage, SETTINGS_NAV, settingsNav, agentHead, type AgentTab, aboutFlowPage, aboutStateFrom, ABOUT_STEPS, type AboutState, type AboutStep, spaceRequestPage } from './web.ts'
+import { ago, agentAskLabel, agentState, isOwnAccountAgent, setHandleExample, accountPage, FIRST_TASK_MAX, firstJobFromText, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, WELCOME_JS, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, type CreditConnecting, isAgentHome, AGENT_COOKIE, agentBase, setAgentHandles, APP_RAIL, APP_AGENT, agentSwitch, appRail, page, callChange, CHAT_JS, chatPage, modelMenuRest, DOCS_JS, esc, NAV_JS, FORMS_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, flowPage, APP_ICON, appManifest, COLOR_SCHEME_HINT, suggestedAgentBase, type ChatCall, type ChatItem, installCommandWindows, newAgentPage, SETTINGS_NAV, settingsNav, agentHead, type AgentTab, aboutFlowPage, aboutStateFrom, ABOUT_STEPS, type AboutState, type AboutStep, spaceRequestPage } from './web.ts'
 import { budgetLeft, budgetRefusal, BudgetError, managedPrice, onLanguidKeys, MAX_INVITE_USES, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, installDefaultModel, houseModels, findOwnerDid, findOwnerInvite, HANDLE_LABEL, inviteRef, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { chatAdmissionKey, chatProof, chatProofSecret, validChatProof } from './chat-proof.ts'
@@ -222,7 +222,9 @@ import { AgentTelemetry, clientReport, errorReport, feedbackRecord, languidVersi
 import { isAdmin } from './admins.ts'
 import type { AgentActivity } from './signups.ts'
 import { describeRequest, describeScope, needsSignIn, onlySpaces, REQUEST_SCOPES, requestsOf, requestText, type ScopeChange } from './scope-change.ts'
-import { checkScopeChange, lexiconPublished } from './scope-check.ts'
+import { checkScopeChange, lexiconDoc, lexiconPublished } from './scope-check.ts'
+import { learnLexicon, postsToRead, recordCard, recordWrite } from './record-card.ts'
+import type { CardNode } from './machine-card.ts'
 import { outsideApproval, outsideThread } from './thread-origin.ts'
 import { sweepTempFiles } from './durable.ts'
 
@@ -7667,6 +7669,35 @@ export function createService(opts: ServeOptions) {
     return out
   }
 
+  /**
+   * Approvals for record writes with their card (src/record-card.ts): the posts they point at read from Bluesky first, and
+   * a lexicon's description for a collection without words of its own. Waits at most a couple of seconds for either.
+   */
+  async function withRecordCards<T extends { tool: string; arguments: string }>(list: T[], who: (a: T) => { who: string; handle?: string }): Promise<(T & { record?: CardNode })[]> {
+    const writes = list.map((a) => recordWrite(a.tool, a.arguments))
+    if (!writes.some(Boolean)) return list
+    const urls = [...new Set(writes.flatMap(postsToRead))]
+    const posts = new Map<string, PostEmbed>()
+    const timeout = <V,>(p: Promise<V>) => Promise.race([p, new Promise<undefined>((r) => setTimeout(r, 2500))])
+    await Promise.all([
+      ...urls.map(async (u) => {
+        const p = await timeout(postEmbeds.get(u))
+        if (p) posts.set(u, p)
+      }),
+      ...[...new Set(writes.flatMap((w) => (w ? [w.collection] : [])))].map((c) => learnLexicon(c, (nsid) => lexiconDoc(nsid, reads.view().pds, AbortSignal.timeout(5000)))),
+    ])
+    return list.map((a, i) => {
+      if (!writes[i]) return a
+      const record = recordCard({ ...who(a), tool: a.tool, argumentsJson: a.arguments, posts })
+      return record ? { ...a, record } : a
+    })
+  }
+
+  /** Who a card's question names (agentAskLabel): the handle for the owner's own account, else the agent's name. */
+  function askerOf(h: Harness, did: string): { who: string; handle?: string } {
+    return { who: agentAskLabel({ name: h.entry.name, displayName: displayNameOf(h.entry), handle: h.entry.agent.handle, you: isOwnAccountAgent(h.entry.agent.did, did) }), handle: h.entry.agent.handle }
+  }
+
   async function ownerApprovals(did: string): Promise<PendingApproval[]> {
     const state = reads.view()
     const items: PendingApproval[] = []
@@ -8358,6 +8389,7 @@ export function createService(opts: ServeOptions) {
           // The page draws calls that change a file as a diff, worked out here.
           const st = runStatus(r, url.searchParams.get('since'))
           // A Machine question comes drawn as its card, as the page would draw it (src/machine-card.ts).
+          const hh0 = await store(name, caller.did)
           const asksMachine = st.events.some((e) => e.type === 'approval' && MACHINE_CARD_TOOLS.has(e.tool))
           const cardCtx = asksMachine ? await machineCardContext(await store(name, caller.did), caller.did, zoneOf(req, url.searchParams.get('tz'))) : undefined
           const events = st.events.map((e) => {
@@ -8368,9 +8400,14 @@ export function createService(opts: ServeOptions) {
                 : undefined
             return change || card ? { ...e, ...(change ? { change } : {}), ...(card ? { card } : {}) } : e
           })
+          // A record write's question comes drawn as its card (src/record-card.ts).
+          const asks = events.filter((e): e is Extract<typeof e, { type: 'approval' }> => e.type === 'approval' && !('card' in e && e.card))
+          const drawn = asks.length ? await withRecordCards(asks, () => askerOf(hh0, caller.did)) : []
+          const byId = new Map(drawn.flatMap((d) => ('record' in d && d.record ? [[d.id, d.record] as const] : [])))
+          const shown = byId.size ? events.map((e) => (e.type === 'approval' && byId.has(e.id) ? { ...e, record: byId.get(e.id) } : e)) : events
           // The thread's name, once it has one, so a rename during the run (the agent's) shows at once.
           const thread = (await store(name, caller.did)).threads.find((t) => t.rkey === r.thread)
-          return send(200, { ...st, events, ...(thread?.value.named ? { title: thread.value.title } : {}) })
+          return send(200, { ...st, events: shown, ...(thread?.value.named ? { title: thread.value.title } : {}) })
         }
         if (req.method === 'POST' && rest.length === 3 && rest[2] === 'approve') {
           const { id, approved, always, edits, notNow } = await readJson(req, MAX_BODY.register)
@@ -11833,7 +11870,7 @@ export function createService(opts: ServeOptions) {
               id: live.id,
               since: live.events.length,
               calls: [...calls.values()].map((call) => approvals.has(call.id) ? { ...call, activity: 'awaiting' } : call),
-              approvals: [...approvals.values()],
+              approvals: await withRecordCards([...approvals.values()], () => askerOf(h, caller.did)),
             },
           }
         : {}),
@@ -13408,7 +13445,7 @@ export function createService(opts: ServeOptions) {
     ...inboxRoutes(pageCtx, {
       store,
       answerApproval,
-      ownerApprovals,
+      ownerApprovals: async (did) => withRecordCards(await ownerApprovals(did), (a) => ({ who: a.askName ?? a.agentName, handle: reads.view().agents[a.agent]?.agent.handle })),
       invites: ownerInvites,
       undoInstructions,
       signInAfter,

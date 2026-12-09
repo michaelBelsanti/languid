@@ -17,7 +17,8 @@ import { CONNECTION_SHOWN, CONNECTIONS, type Connection, HOUSE_LABEL, makerOf, R
 import { errorHead } from './tool-failures.ts'
 import { ABOUT_FOLLOW, ABOUT_GOALS, ABOUT_LIMITS, ABOUT_PACE, ABOUT_TECH, type AboutGoal, type AboutPace, type AboutTech } from './records.ts'
 import { CHANGE_CARD_CSS, changeCardHtml } from './change-card.ts'
-import { MACHINE_CARD_CSS, machineCardHtml, machineLineHtml, type MachineCardContext, type MachineLine } from './machine-card.ts'
+import { MACHINE_CARD_CSS, machineCardHtml, machineLineHtml, toHtml, type CardNode, type MachineCardContext, type MachineLine } from './machine-card.ts'
+import { RECORD_CARD_CSS } from './record-card.ts'
 import type { ChannelPost } from './channel-post.ts'
 import { XRPC_CALL, xrpcCallView, xrpcCallWhere, type XrpcCallView } from './xrpc-view.ts'
 import { REQUEST_SCOPES, scopeChangeView, scopeQuestion } from './scope-change.ts'
@@ -1170,6 +1171,7 @@ const STYLE = [
   SYSTEM,
   CHAT,
   MACHINE_CARD_CSS,
+  RECORD_CARD_CSS,
   CHANGE_CARD_CSS,
   DOCS_CSS,
   // Wide, the conversation sits in the middle of the space right of the sidebar, so the gutters either side match at every width.
@@ -4712,7 +4714,7 @@ export function xrpcQuestionHtml(who: string, x: XrpcCallView): string {
 export const mcpSub = (m: { server: string; tool: string; where: string; local?: boolean }) =>
   m.local ? `${esc(m.tool)} · MCP server ${esc(m.where)}` : `${esc(m.server)} · ${esc(m.tool)} · acts as you on ${esc(m.where)}`
 
-export function approvalHtml(run: string, agent: string, a: { id: string; tool: string; arguments: string; computer?: string; always?: { command?: string; service?: string; xrpc?: string; domain?: string; mcp?: boolean }; mcp?: { server: string; tool: string; where: string; local?: boolean } }, machine?: MachineCardContext, base?: string): string {
+export function approvalHtml(run: string, agent: string, a: { id: string; tool: string; arguments: string; record?: CardNode; computer?: string; always?: { command?: string; service?: string; xrpc?: string; domain?: string; mcp?: boolean }; mcp?: { server: string; tool: string; where: string; local?: boolean } }, machine?: MachineCardContext, base?: string): string {
   // An agent's Machine create or update is a Machine card (src/machine-card.ts).
   const card = machine && machineCardHtml(run, a, machine)
   if (card) return card
@@ -4722,7 +4724,7 @@ export function approvalHtml(run: string, agent: string, a: { id: string; tool: 
   const intention = callIntention(a.arguments)
   // An XRPC call: the method it calls, where, the agent's reason, and its parameters (xrpcQuestionHtml).
   const xrpc = a.tool === XRPC_CALL ? xrpcCallView(a.arguments) : undefined
-  const scopes = a.tool === REQUEST_SCOPES ? scopeQuestionHtml(agent, a.arguments) : undefined
+  const scopes = a.record ? toHtml(a.record) : a.tool === REQUEST_SCOPES ? scopeQuestionHtml(agent, a.arguments) : undefined
   return (
     `<div class="approval" data-id="${esc(a.id)}" data-run="${esc(run)}"><p class="need">${ICON_NEEDS_YOU}Needs you</p>` +
     (scopes ??
@@ -6715,7 +6717,9 @@ export const CHAT_JS = String.raw`(() => {
     const said = intention(e.arguments)
     const x = e.tool === ${JSON.stringify(XRPC_CALL)} ? xrpcView(e.arguments) : undefined
     const sc = e.tool === ${JSON.stringify(REQUEST_SCOPES)} ? parse(e.arguments) : undefined
-    if (sc && Array.isArray(sc.summary)) {
+    // A record write: the service drew its card (recordCard in record-card.ts).
+    if (Array.isArray(e.record)) box.appendChild(buildNode(e.record, false))
+    else if (sc && Array.isArray(sc.summary)) {
       // As scopeQuestionHtml in web.ts: the service wrote each request's summary.
       const reqs = Array.isArray(sc.requests) ? sc.requests : []
       const every = (k) => reqs.length > 0 && reqs.every((r) => r && r.kind === k)
