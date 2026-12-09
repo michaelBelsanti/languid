@@ -206,11 +206,13 @@ Before your agent runs a command (`bash`), edits a file (`edit`) or writes a fil
 
 ### Change the rules
 
-Rules apply to one agent on one computer. Change them in [Settings → What runs without asking](/agent/settings?tab=computers#rules):
+Rules apply to one agent on one computer. Change them in [Settings → What runs without asking](/agent/settings#rules); each change saves as you make it:
 
 - Set `bash`, `edit` and `write` each to **Ask me first**, **Always allow** or **Never allow**.
-- **Commands that run without asking**: one command per line, matched by its first words. `git status` covers `git status -s`, but `git push` needs its own line. A chain like `npm test && npm run build` runs without asking only if every part is listed. Commands with `$( )`, backticks, `<` or `>` always ask.
-- **Commands it may never run**: these never run, and you aren't asked. This holds even under **Allow all**.
+- **Commands that run without asking**: one command per line, matched by its first words. `git status` covers `git status -s`, but `git push` needs its own line. A chain like `npm test && npm run build` runs without asking only if every part is listed. Commands with `$( )`, backticks, `<` or `>` always ask. Allowing a program allows everything it can do.
+- **Commands it may never run**: these never run, and you aren't asked. This holds even under **Allow all**. Each line matches the command as typed: commands inside a script aren't checked.
+
+Reading files never asks.
 
 A never rule beats an always rule, and anything no rule covers asks.
 

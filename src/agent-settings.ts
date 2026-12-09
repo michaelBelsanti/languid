@@ -225,7 +225,8 @@ const CSS =
   'dl.facts dt{color:var(--muted)}dl.facts dd{margin:0;word-break:break-all}' +
   'details.advanced > summary{cursor:pointer;font-weight:600}' +
   '.crumbs{font-size:.88rem;margin:1rem 0 0}' +
-  '.rules-for{border-top:1px solid var(--line);padding-top:.6rem;margin-top:.8rem}.rules-for h3{margin:0 0 .3rem;font-size:.95rem}' +
+  '.rules-for{border-top:var(--hairline) solid var(--hair);padding-top:var(--s-3);margin-top:var(--s-3)}.app-body>main .rules-for h3,.rules-for h3{margin:0 0 var(--s-2);font-size:var(--t-sm);font-weight:var(--w-medium);letter-spacing:0;text-transform:none;color:var(--fg)}' +
+  '.rules-for .saved{margin-left:var(--s-2);font-size:var(--t-xs);font-weight:var(--w-regular);color:var(--muted)}.rules-doc{margin:var(--s-3) 0 0;font-size:var(--t-sm)}.rules-doc a{color:var(--muted)}' +
   '.modes{display:grid;gap:.4rem;margin:.4rem 0}' +
   '.mode{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;justify-content:space-between}.mode small{color:var(--muted);font-size:.85rem}' +
   // The Settings tab's own sections: smaller than the agent's tab rail, and they scroll sideways on a phone instead of wrapping.
@@ -481,7 +482,7 @@ export function agentSettingsPage(v: SettingsView): Page {
   const modeLabel = { ask: 'Ask me first', allow: 'Always allow', deny: 'Never allow' } as const
   const toolHelp: Record<string, string> = { bash: 'run commands', edit: 'edit files', write: 'write files' }
   const ruleForm = (c: { computer: string; rules: ComputerRules }) =>
-    `<div class="rules-for"><h3>${esc(c.computer)}</h3>` +
+    `<section class="rules-for"><h3>${esc(c.computer)}${SAVED}</h3>` +
     form(
       'rules',
       hidden('computer', c.computer) +
@@ -498,17 +499,18 @@ export function agentSettingsPage(v: SettingsView): Page {
         `</div>` +
         `<div class="num"><label for="allow-${esc(c.computer)}">Commands that run without asking</label>` +
         `<textarea class="code" id="allow-${esc(c.computer)}" name="allowCommands" rows="3" spellcheck="false" placeholder="git status&#10;npm test">${esc(c.rules.allowCommands.join('\n'))}</textarea>` +
-        `<small>One per line, matched by first words: <code>git status</code> covers <code>git status -s</code>; <code>git push</code> needs its own line. Chains need every part listed; <code>$( )</code>, backticks and redirects always ask. Allowing a program allows everything it can do.</small></div>` +
+        `</div>` +
         `<div class="num"><label for="deny-${esc(c.computer)}">Commands ${esc(shown)} may never run</label>` +
         `<textarea class="code" id="deny-${esc(c.computer)}" name="denyCommands" rows="3" spellcheck="false" placeholder="rm -rf&#10;git push --force">${esc(c.rules.denyCommands.join('\n'))}</textarea>` +
-        `<small>These never run, even under "Allow all". Each line matches only the command as typed: commands inside a script aren't checked.</small></div>` +
-        `<p><button class="small">Save rules for ${esc(c.computer)}</button></p>`,
+        `</div>`,
+      'autosave',
     ) +
-    `</div>`
+    `</section>`
   const rulesCard =
     `<section class="card" id="rules"><h3>What runs without asking</h3>` +
-    `<p class="muted">Reading never asks. <code>bash</code>, <code>edit</code> and <code>write</code> ask first unless a rule says otherwise; never beats always.</p>` +
-    (v.rules.length ? v.rules.map(ruleForm).join('') : `<p class="muted">No computers yet.</p>`) +
+    // How commands match lives in the docs (computers#change-the-rules), not here (no helper sentences, Cameron 2026-12-09).
+    (v.rules.length ? v.rules.map(ruleForm).join('') : '') +
+    `<p class="rules-doc"><a href="/docs/computers#change-the-rules" target="_blank" rel="noopener">How rules match</a></p>` +
     `</section>`
 
   // ---- sites web_fetch reads without asking (src/fetch-domains.ts)
