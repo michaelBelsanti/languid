@@ -193,7 +193,7 @@ export function heardOf(n: ColibriNotification, self: string): Heard {
 export const colibriId = (uri: string) => `colibri:${crypto.createHash('sha256').update(uri).digest('hex').slice(0, 40)}`
 
 /** A message as the shared inbound path takes it (src/inbound/): its id is the message's uri, so one heard both ways starts one turn. */
-export function colibriMessage(h: Heard, agent: string, owner: string, addressed: InboundMessage['addressed'], byAgent = false): InboundMessage {
+export function colibriMessage(h: Heard, agent: string, owner: string, addressed: InboundMessage['addressed'], byAgent = false, members: readonly string[] = []): InboundMessage {
   const a = h.message.author
   const handle = a.handle && a.handle !== 'handle.invalid' ? a.handle : undefined
   const place = h.thread ?? h.message.channel
@@ -203,7 +203,7 @@ export function colibriMessage(h: Heard, agent: string, owner: string, addressed
     bot: agent,
     place: { kind: h.thread ? 'thread' : 'group', id: place, ...(h.parent ? { parent: h.parent } : {}) },
     // Another Languid agent counts as a bot for the loop guard, labelled or not.
-    sender: { id: a.did, name: a.displayName || handle || a.did, ...(handle ? { handle } : {}), isBot: !!a.isBot || byAgent, relation: a.did === owner ? 'owner' : 'guest' },
+    sender: { id: a.did, name: a.displayName || handle || a.did, ...(handle ? { handle } : {}), isBot: !!a.isBot || byAgent, relation: a.did === owner ? 'owner' : members.includes(a.did) ? 'member' : 'guest' },
     text: withFiles(h.message),
     id: colibriId(h.message.uri),
     addressed,
@@ -232,6 +232,8 @@ export interface WakeAgent {
   /** Names people call it by (src/colibri-route.ts namesOf). */
   names: string[]
   owner: { did: string; handle?: string; name?: string }
+  /** The agent's members (AgentConfig.members): their turns are theirs, not a guest's. */
+  members?: readonly string[]
   settings: ColibriSettings
   /** Other Languid agents by DID: names, and whether its owner owns them too. */
   agents: Map<string, { names: string[]; mine: boolean }>
@@ -455,7 +457,7 @@ export async function colibriWake(
     ...(after.length ? { after } : {}),
     ...(w.settings.zone ? { zone: w.settings.zone } : {}),
   })
-  const msg = colibriMessage(h, w.agent, w.owner.did, addressed, isAgent(m.author.did))
+  const msg = colibriMessage(h, w.agent, w.owner.did, addressed, isAgent(m.author.did), w.members)
   // Images go to the model as images: the message's own, then those of the messages shown after it.
   const files = [m, ...after].flatMap((x) => x.files ?? [])
   const images = await colibriImages(files, w.fetchFile, (why) => w.note(`an image attachment couldn't be fetched (${why})`))

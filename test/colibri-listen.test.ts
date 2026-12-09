@@ -108,6 +108,9 @@ test('a wake routes by thread, then channel; its text is the <colibri> block, th
   // The owner mentioning their own agent is the owner; a bot is a bot.
   assert.equal(colibriMessage(heardOf(note({ author: { did: 'did:plc:owner' } }), ME), 'scout', 'did:plc:owner', 'mention').sender.relation, 'owner')
   assert.equal(colibriMessage(heardOf(note({ author: { did: OTHER, isBot: true } }), ME), 'scout', 'did:plc:owner', 'mention').sender.isBot, true)
+  // A member the owner named writes as a member, not a guest (Void runs as its own account; Cameron is a member).
+  assert.equal(colibriMessage(heardOf(note({ author: { did: 'did:plc:member' } }), ME), 'scout', 'did:plc:owner', 'mention', false, ['did:plc:member']).sender.relation, 'member')
+  assert.equal(colibriMessage(heardOf(note({ author: { did: 'did:plc:member' } }), ME), 'scout', 'did:plc:owner', 'mention').sender.relation, 'guest')
 })
 
 test('settings: levels by channel, then Space default, then mentions', () => {

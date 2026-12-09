@@ -2249,7 +2249,7 @@ export function createService(opts: ServeOptions) {
         try {
           th ??= (await h.newThread(`${via === 'web' ? 'chat' : 'run'} ${new Date().toISOString().slice(0, 16)}`)).rkey
           const thread = h.threads.find((t) => t.rkey === th)!.value
-          // A thread someone outside writes in (src/thread-origin.ts) never runs on Allow all or Auto.
+          // A thread someone outside writes in (src/thread-origin.ts) never runs on Allow all: Auto instead.
           if (outsideTurns(h, th, runSession.from)) approval = outsideApproval(approval)
           const had = thread.model
           if (picked && (had?.id !== picked.id || had?.provider !== picked.provider || had?.reasoning !== picked.reasoning)) await h.setThreadModel(th, picked)
@@ -2356,10 +2356,11 @@ export function createService(opts: ServeOptions) {
   }
 
   /** Whether someone other than the owner wrote the turn a run starts from: a chat-app guest, or a Bluesky, Colibri or group sender. */
-  function strangerTurn(caller: Caller, from: Sender | undefined): boolean {
+  function strangerTurn(caller: Caller, from: Sender | undefined, members: readonly string[] = []): boolean {
     if (!from) return false
     if (from.guest) return true
-    return from.did !== caller.did && STRANGER_VIAS.has(from.via)
+    // A member (AgentConfig.members) the owner named isn't a stranger: Cameron writes to Void, its own account, as cameron.stream.
+    return from.did !== caller.did && !members.includes(from.did) && STRANGER_VIAS.has(from.via)
   }
 
   /**
@@ -2376,7 +2377,9 @@ export function createService(opts: ServeOptions) {
       const asked = h.threads.find((t) => t.rkey === th)?.value.parent?.thread ?? th
       // The owner's latest message may be older than the latest summary: read all of it.
       await h.hydrate(asked)
-      const latest = h.messages.findLast((m) => m.value.thread === asked && m.value.role === 'user' && m.value.author === owner && !m.value.guest)
+      // The owner's, or a member's (AgentConfig.members): never a guest's, so what others wrote can't widen the request.
+      const trusted = new Set([owner, ...h.members()])
+      const latest = h.messages.findLast((m) => m.value.thread === asked && m.value.role === 'user' && trusted.has(m.value.author) && !m.value.guest)
       const request = latest ? latest.value.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n') : ''
       v = await autoApprove({ tool: call.tool, argumentsJson: call.argumentsJson, request })
     }
@@ -2411,7 +2414,7 @@ export function createService(opts: ServeOptions) {
     // Runs an app or an MCP client started don't get the owner's standing allow rules (approve, below), and
     // neither do runs someone else started through the owner's bot or account (a chat-app guest, a Bluesky
     // mention, a Colibri or group member): their text drives the turn, so every call that asks goes to the owner.
-    const stranger = strangerTurn(caller, runSession.from)
+    const stranger = strangerTurn(caller, runSession.from, h.members())
     const standingRules = caller.via !== 'app' && via !== 'mcp' && !stranger
     /** The run's model stream, given back when it ends. */
     let stream: (() => void) | undefined = o.release
@@ -8543,7 +8546,7 @@ export function createService(opts: ServeOptions) {
           await control?.setMode?.(approval)
           let allowed = 0
           const h = await store(name, caller.did)
-          // A thread someone outside writes in stays on Ask first (src/thread-origin.ts): nothing waiting is answered for the owner.
+          // A thread someone outside writes in runs on Auto, not Allow all (src/thread-origin.ts): nothing waiting is answered for the owner.
           if (approval === 'allow' && control && !outsideTurns(h, r.thread)) {
             for (const id of [...control.approvals.keys()]) {
               const asked = r.events.findLast((e) => e.type === 'approval' && e.id === id) as Extract<RunEvent, { type: 'approval' }> | undefined
@@ -8919,6 +8922,7 @@ export function createService(opts: ServeOptions) {
           did: h.entry.agent.did,
           names: namesOf({ handle: h.entry.agent.handle, displayName: displayNameOf(h.entry) }),
           owner: { did: owner, ...(ownerHandle ? { handle: ownerHandle } : {}) },
+          members: h.members(),
           settings: h.colibriSettings(),
           agents,
           routes: { get: (k) => h.entry.colibriRoutes?.[k], set: (k, thread) => h.setColibriRoute(k, thread) },

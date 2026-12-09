@@ -4350,7 +4350,7 @@ export interface ChatView {
   voice?: boolean
   /** Auto approvals (src/auto-approve.ts): on, or off because the owner is out of credit. */
   autoApproval?: 'on' | 'no_credit'
-  /** Someone outside Languid writes in this thread (src/thread-origin.ts): its runs ask first, whatever the agent's setting. */
+  /** Someone outside Languid writes in this thread (src/thread-origin.ts): its runs never go on Allow all (Auto instead). */
   outside?: boolean
   /** Models this owner picked lately, newest first. Values are provider/model IDs. */
   recentModels?: string[]
@@ -5145,7 +5145,8 @@ export function chatPage(v: ChatView): Page {
     : ''
   // Whether computer tools that change things ask first or just run: the agent's own setting (its config), which chat.js
   // saves when it changes, and sends with each message so it applies to the next run. Only computers run them.
-  const mode = v.outside ? 'ask' : (v.approval ?? 'ask')
+  // A thread someone outside writes in never runs on Allow all: it runs on Auto (src/thread-origin.ts).
+  const mode = v.outside && v.approval === 'allow' ? 'auto' : (v.approval ?? 'ask')
   const modeLabel = { ask: 'Ask first', allow: 'Allow all', auto: 'Auto' }[mode]
   const approvalPill = v.computers.length
     ? `<button type="button" role="menuitem" class="row" id="approval" aria-haspopup="listbox" aria-expanded="false" aria-controls="approval-menu" data-value="${mode}"${v.outside ? ' data-outside="1"' : ''} ` +
@@ -5160,11 +5161,10 @@ export function chatPage(v: ChatView): Page {
     ? `<div class="menu" id="approval-menu" role="listbox" aria-label="Permissions" hidden>` +
       `<div class="menu-head"><b>Permissions</b><span>commands and file changes</span></div>` +
       option('ask', 'Ask first', mode === 'ask', '', 'asks every time') +
-      (v.outside
-        ? `<p class="menu-note">Someone outside Languid wrote in this thread, so ${esc(shown)} asks you before every step here.</p>`
-        : option('allow', 'Allow all', mode === 'allow', '', 'never asks') +
-          option('auto', 'Auto', mode === 'auto', '', v.autoApproval === 'no_credit' ? 'needs credit' : 'asks before risky steps')) +
-      (!v.outside && v.autoApproval === 'no_credit' ? `<p class="menu-note">Auto needs credit. Add some on Billing; until then, ${esc(shown)} asks you every time.</p>` : '') +
+      (v.outside ? '' : option('allow', 'Allow all', mode === 'allow', '', 'never asks')) +
+      option('auto', 'Auto', mode === 'auto', '', v.autoApproval === 'no_credit' ? 'needs credit' : 'asks before risky steps') +
+      (v.outside ? `<p class="menu-note">Someone outside Languid wrote in this thread, so Allow all isn't offered here. Auto checks each step against what you asked.</p>` : '') +
+      (v.autoApproval === 'no_credit' ? `<p class="menu-note">Auto needs credit. Add some on Billing; until then, ${esc(shown)} asks you every time.</p>` : '') +
       `<div class="rules" data-rules${rules.length ? '' : ' hidden'}><div class="menu-label">Runs without asking</div>${rules.map(ruleRow).join('')}</div>` +
       `</div>`
     : ''
@@ -5888,9 +5888,9 @@ export const CHAT_JS = String.raw`(() => {
   const approvalPicker = document.getElementById('approval')
   const approvalMenu = document.getElementById('approval-menu')
   function choosePermission(value, runId) {
+    // A thread someone outside wrote in never runs on Allow all: it runs on Auto (src/thread-origin.ts).
+    if (approvalPicker?.dataset.outside && value === 'allow') value = 'auto'
     if (approvalPicker) setChoice(approvalPicker, approvalMenu, value)
-    // A thread someone outside wrote in only offers Ask first: picking it there leaves the agent's own setting alone.
-    if (approvalPicker?.dataset.outside) return Promise.resolve()
     api('/approval-mode', { approval: value }).catch((err) => { status.textContent = upper(err.message) })
     if (!runId) return Promise.resolve()
     return api('/runs/' + encodeURIComponent(runId) + '/mode', { approval: value }).catch((err) => {
@@ -7193,7 +7193,8 @@ export const CHAT_JS = String.raw`(() => {
       const r = await api('/runs/' + encodeURIComponent(box.dataset.run) + '/approve', { id: box.dataset.id, approved: always || b.dataset.approve === 'yes', ...(always ? { always } : {}), ...extra })
       // More access for an agent on your own account: Allow goes on to signing in again as it, in this tab.
       if (r.signIn) return location.assign(r.signIn)
-      if (r.rule && !r.rule.command) addRule(r.rule)
+      // Only a computer's rule belongs in this list; a service or method rule lives in Settings → Permissions.
+      if (r.rule && !r.rule.command && r.rule.computer) addRule(r.rule)
     } catch (err) {
       if (err.status === 404) return lost()
       for (const x of box.querySelectorAll('button')) x.disabled = false

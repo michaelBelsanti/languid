@@ -1,4 +1,4 @@
-// Threads someone outside writes in (src/thread-origin.ts): their runs ask first, never Allow all or Auto.
+// Threads someone outside writes in (src/thread-origin.ts): their runs never go on Allow all; Auto judges each call.
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
@@ -23,9 +23,9 @@ test('a Bluesky mention, a guest, or another account through an outside way in i
   assert.equal(outsideThread([turn('did:plc:someone', 'bluesky', { thread: 'other' })], 't', o), false)
 })
 
-test('Allow all and Auto become Ask first; Ask and Deny stay', () => {
-  assert.equal(outsideApproval('allow'), 'ask')
-  assert.equal(outsideApproval('auto'), 'ask')
+test('Allow all becomes Auto; Auto, Ask and Deny stay', () => {
+  assert.equal(outsideApproval('allow'), 'auto')
+  assert.equal(outsideApproval('auto'), 'auto')
   assert.equal(outsideApproval('ask'), 'ask')
   assert.equal(outsideApproval('deny'), 'deny')
 })
