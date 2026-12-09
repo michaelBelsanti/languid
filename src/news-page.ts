@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 327, date: '2026-12-09', title: 'Restarts lose less', body: 'When Languid restarts for an update, replies in progress get a moment to finish, Discord messages sent while it was down are answered, and eval runs it cuts off show as stopped instead of running forever.', href: '/docs/discord#how-your-agent-replies-on-discord' },
   { n: 326, date: '2026-12-09', title: 'Self-hosting: sign in on your network', body: 'On a self-hosted Languid, set LANGUID_LAN_URL to its address on your network, then run languid admin sign-in-link on the server: the link it prints signs you, or an admin, in on that browser without an atproto sign-in. Each link works once, within ten minutes.', href: '/docs/self-host#use-languid-from-another-computer' },
   { n: 325, date: '2026-12-09', title: 'Support Languid', body: 'Plans from $5 to $200 a month keep Languid going. Half of each comes back as model credit every month, and from $10 they add agent accounts, credit with no 5% fee and early access; from $20, a cloud sandbox with a volume. Supporters can be listed by handle or as anonymous.', href: '/plans' },
   { n: 324, date: '2026-12-09', title: 'Bluesky links show the post', body: 'When your agent puts a Bluesky post link on a line of its own, the chat shows the post itself: who wrote it, the text, its images and how many likes it has. Its time opens the post on Bluesky.', href: '/docs/agents#use-the-browser-chat' },

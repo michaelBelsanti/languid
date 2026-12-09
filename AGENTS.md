@@ -38,7 +38,7 @@ Production runs exactly what is on `origin/main`, and nothing else.
 
 - **Push, then deploy.** Never deploy a commit that exists only on your machine. If it isn't on `origin/main`, it doesn't go live.
 - **Deploy through `just`** (`just deploy`, `just deploy-host`, `just deploy-pds`), never with a bare `fly deploy`. The recipes fetch, then refuse unless the checkout is clean (no modified or untracked files) and `HEAD` is `origin/main`.
-- **One deploy at a time.** The recipes hold a lock on this computer (`~/.cache/languid/deploy.lock`) and refuse while another deploy runs; parallel `fly deploy`s to one app fail. When refused, wait, pull and deploy again. They also refuse code that doesn't typecheck or whose service won't load.
+- **One deploy at a time.** The recipes hold a lock on this computer (`~/.cache/languid/deploy.lock`); parallel `fly deploy`s to one app fail. A deploy that finds another running waits its turn. Once it has the lock, it does nothing if its commit is already live, and from a fresh deploy worktree it deploys origin/main instead if that moved on meanwhile (it includes yours); from anywhere else it refuses, and you pull and deploy again. They also refuse code that doesn't typecheck or whose service won't load.
 - **Pull before deploying.** If `origin/main` has moved on, deploying your older commit rolls back whatever someone else shipped.
 - **Don't get around the gate.** If it refuses, push, pull or rebase until it passes. Don't edit the check or run `fly deploy` by hand.
 - **Deploy from a fresh worktree** of `origin/main`, so nobody's uncommitted work goes along:
