@@ -53,3 +53,12 @@ test('watch passes calls through and observes streams and completes', async () =
   await new Promise((r) => setTimeout(r, 0))
   assert.deepEqual(fired, ['did:a openai-codex'])
 })
+
+test("OpenAI's invalidated ChatGPT token counts as a sign-in failure, and ChatGPT renewal treats it as refused", async () => {
+  const { AUTH_FAILURE } = await import('../src/auth-streaks.ts')
+  const { REFUSED } = await import('../src/chatgpt.ts')
+  const msg = 'Encountered invalidated oauth token for user, failing request'
+  assert.match(msg, AUTH_FAILURE)
+  assert.match(msg, REFUSED)
+  assert.doesNotMatch('the context window was exceeded', AUTH_FAILURE)
+})

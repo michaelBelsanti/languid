@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 306, date: '2026-12-09', title: 'Expired ChatGPT sign-ins say so', body: 'When OpenAI cancels your ChatGPT sign-in, Languid now renews it and tries again, or tells you to connect ChatGPT again, instead of failing each message with “invalidated oauth token”. Agents also read plain-text files in older encodings, such as Project Gutenberg books, without garbled accents.', href: '/docs/models#connect-a-chatgpt-plan' },
   { n: 305, date: '2026-12-09', title: 'Antigravity on your computer', body: 'Your agent can run Google\u2019s Antigravity CLI, agy, on a computer where you signed in, on your own Google account.', href: '/docs/antigravity' },
   { n: 304, date: '2026-12-09', title: 'Gemini and Vertex AI keys', body: 'Connect a Gemini API key or a Vertex AI key on Model connections, then pick a google or google-vertex model. Google bills you; it spends no Languid credit.', href: '/docs/models#connect-a-gemini-or-vertex-ai-key' },
   { n: 303, date: '2026-12-09', title: 'Switch agents in the terminal', body: 'languid chat void opens Void even when Void is under another account you\u2019re signed in to: it switches to that account for you. The first word of a handle is enough. languid switch lists every agent of every account signed in on your computer to pick from, and /agent does the same inside a chat. languid whoami says which agent languid chat opens.', href: '/docs/commands#sign-in-and-switch-accounts' },

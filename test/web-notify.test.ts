@@ -85,6 +85,15 @@ test('webFetch reads the charset from a <meta> tag when the header has none', as
   assert.equal(html5.title, '羅生門')
 })
 
+test('webFetch reads unlabelled non-UTF-8 text as windows-1252, and leaves UTF-8 alone', async () => {
+  // Project Gutenberg's "-8.txt" files: text/plain with no charset, ISO-8859-1 bytes.
+  const latin1 = Buffer.from('Title: Angéline de Montbrun\n', 'latin1')
+  const page = await webFetch('https://example.org/a.txt', 1000, undefined, async (url) => ({ status: 200, url, contentType: 'text/plain', body: latin1, truncated: false }))
+  assert.match(page.text, /Angéline de Montbrun/)
+  const utf8 = await webFetch('https://example.org/b.txt', 1000, undefined, async (url) => ({ status: 200, url, contentType: 'text/plain', body: Buffer.from('Angéline 羅生門'), truncated: false }))
+  assert.match(utf8.text, /Angéline 羅生門/)
+})
+
 test('url helpers and untrusted wrapping', () => {
   assert.deepEqual(urlsIn('see https://a.org/x, and (https://b.org/y).'), ['https://a.org/x', 'https://b.org/y'])
   assert.equal(sameUrlKey('https://a.org/x/#frag'), 'https://a.org/x')

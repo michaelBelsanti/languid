@@ -6,7 +6,7 @@
 import type { Api, AssistantMessage, Context, Model, Models } from '@earendil-works/pi-ai'
 
 /** Errors that mean the provider refused who we are, not what we asked. */
-export const AUTH_FAILURE = /authenticat|unauthori[sz]ed|\b401\b|\b403\b|forbidden|invalid[ _-]?(?:api[ _-]?)?key|incorrect api key|token (?:has )?expired|token_expired|sign-in has expired|connect \S+ again/i
+export const AUTH_FAILURE = /authenticat|unauthori[sz]ed|\b401\b|\b403\b|forbidden|invalid[ _-]?(?:api[ _-]?)?key|incorrect api key|token (?:has )?expired|token_expired|invalidated.{0,20}token|token.{0,20}invalidated|sign-in has expired|connect \S+ again/i
 /** Failures in a row before the ops log hears about it. */
 export const AUTH_STREAK = 3
 

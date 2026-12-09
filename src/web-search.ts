@@ -487,6 +487,15 @@ export async function webFetch(url: string, maxChars = FETCH_MAX_CHARS, signal?:
   } catch {
     raw = got.body.toString('utf8')
   }
+  // Nothing names an encoding and the bytes aren't UTF-8 (a Latin-1 plain-text file such as Project
+  // Gutenberg's "-8.txt" editions): read them as windows-1252, as browsers do, not as U+FFFD.
+  if (!charset && raw.includes('�')) {
+    try {
+      new TextDecoder('utf-8', { fatal: true }).decode(got.body)
+    } catch {
+      raw = new TextDecoder('windows-1252').decode(got.body)
+    }
+  }
   let title = ''
   let text: string
   if (type === 'text/html' || type === 'application/xhtml+xml' || (!type && /<html[\s>]/i.test(raw.slice(0, 2000)))) {

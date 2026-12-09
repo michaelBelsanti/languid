@@ -204,8 +204,8 @@ export function withOwnerChatGPT(host: Models, owner: Models, useHostCodex: () =
   })
 }
 
-/** OpenAI's replies to a ChatGPT access token it no longer accepts, and pi's when renewing it fails. */
-const REFUSED = /authentication token|token (?:has )?expired|token_expired|token.{0,20}invalidated|unauthorized|\b401\b/i
+/** OpenAI's replies to a ChatGPT access token it no longer accepts ("Encountered invalidated oauth token for user" since 2026-12), and pi's when renewing it fails. */
+export const REFUSED = /authentication token|token (?:has )?expired|token_expired|token.{0,20}invalidated|invalidated.{0,20}token|unauthorized|\b401\b/i
 const RENEW_FAILED = /OAuth refresh failed for openai-codex/
 export const RECONNECT_MESSAGE = 'Your ChatGPT sign-in has expired and couldn’t be renewed. Connect ChatGPT again under Settings, Model connections.'
 
