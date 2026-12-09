@@ -307,3 +307,58 @@ test('a chat turn in a Machine thread whose run finished is recovered like any c
   const intents = await h.repo.list(NSID.chatIntent)
   assert.ok(intents.some((r) => r.rkey === thread), 'a chat intent marks the turn for recovery')
 })
+
+test('a graceful stop lets a run going finish, then gives up on one that would not', { skip: skipWithoutStack(up), timeout: 45_000 }, async (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-drain-'))
+  process.env.LANGUID_HOME = home
+  const { loadState, saveState } = await import('../src/state.ts')
+  const { createAgent, ensureOwner, agentSession, deleteAccount } = await import('../src/manager.ts')
+  const { Harness } = await import('../src/harness.ts')
+  const { NSID } = await import('../src/records.ts')
+  const { createService } = await import('../src/server.ts')
+  const { LanguidClient } = await import('../src/client.ts')
+  const faux = fauxProvider({ tokensPerSecond: 10000 })
+  const model = faux.getModel()
+  const models = createModels()
+  models.setProvider(faux.provider)
+  const sfx = crypto.randomBytes(3).toString('hex')
+  const state = loadState()
+  const owner = await ensureOwner(state, `drn${sfx}.test`)
+  const entry = await createAgent(state, `d${sfx}`, { model: { provider: model.provider, model: model.id } })
+  const configured = loadState()
+  configured.preferences = { ...configured.preferences, [owner.did]: { autoTitle: false } }
+  saveState(configured)
+  const token = crypto.randomBytes(16).toString('hex')
+  let svc: Awaited<ReturnType<typeof createService>> | undefined
+  t.after(async () => {
+    await svc?.close().catch(() => undefined)
+    for (const did of [entry.agent.did, ...Object.values(loadState().authorities ?? {}).map((a) => a.did), owner.did]) await deleteAccount(pds, did)
+    fs.rmSync(home, { recursive: true, force: true })
+  })
+
+  // A reply that takes a second: the stop waits for it, and the turn ends as usual (its intent retired, so no repeat after the restart).
+  let asked!: () => void
+  const reached = new Promise<void>((r) => (asked = r))
+  faux.setResponses([
+    () => { asked(); return new Promise((r) => setTimeout(() => r(fauxAssistantMessage('finished in time')), 1000)) },
+    () => new Promise<never>(() => undefined),
+  ])
+  svc = createService({ host: '127.0.0.1', port: 0, token, models: async () => models, discord: false, wakeups: false, telemetry: false, limits: false })
+  const port = ((await svc.listen()).address() as import('node:net').AddressInfo).port
+  const client = new LanguidClient(`http://127.0.0.1:${port}`, token, entry.name)
+  const first = await client.run('slow question', { approval: 'deny' })
+  await reached
+  const started = Date.now()
+  assert.equal(await svc.drain(10_000, 50), 0, 'nothing left going')
+  assert.ok(Date.now() - started < 5000, 'it stopped waiting as soon as the run finished')
+  const h = new Harness(loadState(), entry, await agentSession(loadState(), entry), models)
+  await h.load()
+  assert.deepEqual(h.liveMessages(first.thread).at(-1)?.value.parts[0], { type: 'text', text: 'finished in time' })
+  assert.ok(!(await h.repo.list(NSID.chatIntent)).some((r) => r.rkey === first.thread), 'its chat intent is retired: no repeat after the restart')
+
+  // A reply that never comes: the stop gives up after its time, and the run is left to resume after the restart.
+  await client.run('never answered', { approval: 'deny' })
+  await new Promise((r) => setTimeout(r, 300))
+  assert.equal(await svc.drain(500, 50), 1)
+  assert.equal(await svc.interruptRuns('a test stop', 2000), 1)
+})
