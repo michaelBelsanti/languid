@@ -19,6 +19,8 @@
 import { hostAllowed, hostOf, normalizeDomain, withDomain } from './fetch-domains.ts'
 /** The web fetch method: its Always allow saves the site. */
 const WEB_FETCH_METHOD = 'ai.languid.web.fetch'
+/** Ways a turn reaches an agent from someone other than its owner (chat-app bots, Bluesky, Colibri, groups, agent messaging). */
+const STRANGER_VIAS: ReadonlySet<string> = new Set(['discord', 'telegram', 'bluesky', 'colibri', 'group', 'message', 'atproto'])
 import crypto from 'node:crypto'
 import http from 'node:http'
 import fs from 'node:fs'
@@ -2249,6 +2251,13 @@ export function createService(opts: ServeOptions) {
     }
   }
 
+  /** Whether someone other than the owner wrote the turn a run starts from: a chat-app guest, or a Bluesky, Colibri or group sender. */
+  function strangerTurn(caller: Caller, from: Sender | undefined): boolean {
+    if (!from) return false
+    if (from.guest) return true
+    return from.did !== caller.did && STRANGER_VIAS.has(from.via)
+  }
+
   /**
    * Auto mode's check of one call (src/auto-approve.ts), for a run and for pi alike: hard rules,
    * then the classifier, given the owner's latest message in the thread (a task's parent thread).
@@ -2263,7 +2272,7 @@ export function createService(opts: ServeOptions) {
       const asked = h.threads.find((t) => t.rkey === th)?.value.parent?.thread ?? th
       // The owner's latest message may be older than the latest summary: read all of it.
       await h.hydrate(asked)
-      const latest = h.messages.findLast((m) => m.value.thread === asked && m.value.role === 'user' && m.value.author === owner)
+      const latest = h.messages.findLast((m) => m.value.thread === asked && m.value.role === 'user' && m.value.author === owner && !m.value.guest)
       const request = latest ? latest.value.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n') : ''
       v = await autoApprove({ tool: call.tool, argumentsJson: call.argumentsJson, request })
     }
@@ -2295,11 +2304,14 @@ export function createService(opts: ServeOptions) {
     o: { model: ReturnType<Harness['model']>; auth: { source?: string }; approval: ApprovalMode; via: unknown; runSession: SessionOptions; release: () => void; resume?: boolean; run?: Run; title?: Promise<void>; computer?: unknown; durable?: boolean; machine?: { run: MachineRun; key: string; record?: SpaceRecord<Machine> } },
   ): Run {
     const { model, auth, via, runSession } = o
-    // Runs an app or an MCP client started don't get the owner's standing allow rules (approve, below).
-    const standingRules = caller.via !== 'app' && via !== 'mcp'
+    // Runs an app or an MCP client started don't get the owner's standing allow rules (approve, below), and
+    // neither do runs someone else started through the owner's bot or account (a chat-app guest, a Bluesky
+    // mention, a Colibri or group member): their text drives the turn, so every call that asks goes to the owner.
+    const stranger = strangerTurn(caller, runSession.from)
+    const standingRules = caller.via !== 'app' && via !== 'mcp' && !stranger
     /** The run's model stream, given back when it ends. */
     let stream: (() => void) | undefined = o.release
-    let approval = o.approval
+    let approval: ApprovalMode = stranger && (o.approval === 'allow' || o.approval === 'auto') ? 'ask' : o.approval
     const name = h.entry.name
     const key = runKey(name, th)
     // A parked run (adoptParked) goes on as itself, so whoever follows it sees the rest.
@@ -4496,6 +4508,7 @@ export function createService(opts: ServeOptions) {
       if (caller.via === 'app' && (approval === 'allow' || approval === 'auto' || approveWrites === true)) {
         throw new XrpcHttpError(403, 'OwnerSessionRequired', 'apps can start runs with approval "ask" or "deny" only')
       }
+      if (caller.via === 'app' && computer !== undefined) throw new XrpcHttpError(403, 'OwnerSessionRequired', "apps can't start runs on the owner's computers")
       return startRun(caller, { agent, prompt, thread, continue: latest, computer, cwd, via, clientMessageId, images }, approval ?? (approveWrites === true ? 'allow' : 'deny'))
     },
     // The owner answers a call waiting for their yes: writes their ai.languid.tool.approval and
@@ -4515,6 +4528,17 @@ export function createService(opts: ServeOptions) {
       if (via !== undefined && (typeof via !== 'string' || !via || via.length > 64)) throw invalid('via must be a string of 1 to 64 characters')
       if (caller.via === 'app' && typeof request === 'string' && approvalWaiters.stream(request)) {
         throw new XrpcHttpError(403, 'OwnerSessionRequired', 'answer this request in Pi or sign in to the web Inbox')
+      }
+      // An app holds only a token the owner's PDS signed, which any app password or OAuth app of theirs can get: it may
+      // say no to anything, but yes only to calls that can't reach a computer, change the agent, add access or let
+      // someone in, and never "always".
+      if (caller.via === 'app') {
+        if (always === true) throw new XrpcHttpError(403, 'OwnerSessionRequired', 'only the owner can save an "always allow" rule; sign in to the web Inbox')
+        const req = approved && typeof request === 'string' ? h.approvalRequest(request.slice(request.lastIndexOf('/') + 1)) : undefined
+        const v = req?.value
+        if (v && (v.computer || v.mcp || v.machine || v.fix || v.scopeChange || v.tool === MESSAGE_METHOD || v.tool === REQUEST_SCOPES)) {
+          throw new XrpcHttpError(403, 'OwnerSessionRequired', 'approve this request in the web Inbox')
+        }
       }
       const out = await answerApproval(h, request, approved, { always: always === true, by: caller.did, via: (via as string | undefined) ?? 'xrpc' })
       log(`${h.entry.name}: ${approved ? 'approved' : 'denied'} ${request}${out.rule ? ' (always)' : ''} via ${via ?? 'xrpc'}`)

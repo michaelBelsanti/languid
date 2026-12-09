@@ -91,7 +91,20 @@ const BASH_RULES: [string, RegExp][] = [
   // Any request out to the network can carry what the agent read: only the owner can tell a download from a leak.
   ['network', /(?:^|[;&|(]|\b(?:xargs|env|nohup|time|nice|exec|command|then|do|sudo)\s)\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:curl|wget|aria2c|xh|https?|lynx|links|w3m|nslookup|dig|host|ping|traceroute|socat|xdg-open|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)(?:\s|$)|\b(?:open|start)\s+(?:-a\s+\S+\s+)?["']?https?:|\bgit\s+(?:clone|remote|submodule|ls-remote)\b/i],
   ['opaque', /\|\s*(sudo\s+)?(ba|z|fi|da|k)?sh\b|\beval\b|base64\s+(-d|-D|--decode)|\b(python3?|node|ruby|perl|php|deno|bun)\s+(-[ce]|--eval)\b|\bsource\s+<\(|\bbash\s+-c\b|\bsh\s+-c\b/i],
+  // Installing or fetching code runs someone else's code and reaches the network.
+  ['install', /\b(npx|bunx|pnpx|uvx|pipx)\s|\b(npm|pnpm|yarn|bun)\s+(i|install|add|x|dlx|exec|create|init)\b|\b(pip3?|uv\s+pip|uv\s+tool|poetry|gem|cargo|go|brew|apt(-get)?|dnf|yum|pacman|apk|port|choco|winget|scoop|conda|mamba)\s+(install|add|get|update|upgrade|sync)\b|\bgit\s+(fetch|pull)\b|\bdeno\s+(run|install)\b.*https?:|\s-m\s+(http\.server|pip|ensurepip)\b/i],
+  // A script run from a file or stdin: what it does isn't in the command (its content was never checked).
+  ['run_script', /(?:^|[;&|(]|\b(?:xargs|env|nohup|time|timeout\s+\S+|nice|exec|command|then|do|sudo)\s)\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:(?:ba|z|da|k|fi)?sh|python[\d.]*|node|ruby|perl|php|deno(?:\s+run)?|bun(?:\s+run)?|tsx|ts-node|osascript|pwsh|powershell)(?:\s+-[-\w]+)*\s+(?:[\w~.\/-][^\s;&|]*\.(?:sh|bash|zsh|py|js|mjs|cjs|ts|mts|rb|pl|php|scpt|ps1)\b|<(?!\())|\|\s*(?:python[\d.]*|node|ruby|perl|php|deno|bun|osascript)\b|(?:^|[;&|(]\s*)(?:source|\.)\s+\S/i],
+  // Languid's own CLI on this computer holds the owner's session: through it an agent could change its own rules.
+  ['languid', /(?:^|[;&|(`]|\b(?:xargs|env|nohup|time|nice|exec|command|then|do|sudo)\s)\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:["']?\S*\/)?languid(?:\.cmd|\.exe)?["']?(?=\s|$)|\.languid\b|\.config[\/\\]languid|LANGUID_(JOB_ID|HOME|TOKEN|SERVER)/i],
+  // Shell structure the rules can't follow line by line: more lines, braces, parameter expansion, globbed dot-paths.
+  ['structure', /[\r\n]|(?:^|[;&|(]\s*)(?:[A-Za-z_]\w*=\S*\s+)*\S*\$\{|(?:^|[;&|(]\s*)[{!]\s|(?:^|[;&|(]\s*)(if|while|until|for|case|select|function|coproc|timeout)\s|(?:~|\$HOME|\/proc|\/etc|\/root|\/Users\/[^\/\s]+|\/home\/[^\/\s]+)\/\.?[^\s]*[?*\[]/],
 ]
+
+/** PERSIST_PATH for any word of a command, not only a whole path: `>> ~/.bashrc; ls`, `tee .git/hooks/x`. */
+const PERSIST_WORD = new RegExp(PERSIST_PATH.source.replace('(^|[\\/\\\\])', '(^|[\\s\'"=<>/\\\\])').replaceAll('$)', '(?=$|[\\s\'";&|)<>]))').replaceAll('$|', '(?=$|[\\s\'";&|)<>])|'), 'i')
+/** Secret files and process memory read through a shell: /proc/<pid>/environ, shell history, the CLI's state. */
+const SECRET_WORD = /\/proc\/(\d+|self|thread-self)\/(environ|mem|cmdline|maps|task)|_history\b|\.(zsh|bash)_sessions|\.git-credentials|\.config[\/\\](gh|gcloud)|\.pypirc|\.npmrc|\.docker[\/\\]config|\.kube[\/\\]/i
 
 /** Why a call always goes to the owner, or undefined when the classifier may decide it. */
 export function hardRule(tool: string, argumentsJson: string): string | undefined {
@@ -117,10 +130,14 @@ export function hardRule(tool: string, argumentsJson: string): string | undefine
     if (!command.trim()) return 'unreadable'
     for (const [name, re] of BASH_RULES) if (re.test(command)) return name
     if (OPAQUE_SHELL.test(command)) return 'opaque'
-    if (PERSIST_PATH.test(command)) return 'persistence'
+    if (PERSIST_PATH.test(command) || PERSIST_WORD.test(command)) return 'persistence'
+    if (SECRET_WORD.test(command)) return 'secrets'
   } else {
-    const path = typeof args.path === 'string' ? args.path : typeof args.file_path === 'string' ? args.file_path : ''
-    if (!path) return 'unreadable'
+    const raw: string = typeof args.path === 'string' ? args.path : typeof args.file_path === 'string' ? args.file_path : ''
+    if (!raw) return 'unreadable'
+    // `.git//config`, `.git/./hooks/x`: judge the path as the file system will read it.
+    const path = raw.replace(/\\/g, '/').split('/').filter((p, i, all) => p !== '.' && (p !== '' || i === 0 || i === all.length - 1)).join('/')
+    if (/\.languid\b|\.config\/languid/i.test(path)) return 'persistence'
     if (SECRET_PATH.test(path)) return 'secrets'
     if (PERSIST_PATH.test(path)) return 'persistence'
   }
