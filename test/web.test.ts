@@ -57,7 +57,7 @@ test('landing page and web sign-in', async (t) => {
       if (handles.get(st)?.startsWith('https://')) return { did: bob.did, state: st, handle: bob.handle }
       const who = [alice, bob, mallory].find((p) => p.handle === handles.get(st))
       if (!who) throw new Error('unknown state')
-      return { did: who.did, state: st }
+      return { did: who.did, state: st, handle: who.handle }
     },
     act: async () => {
       throw new Error('not used')
