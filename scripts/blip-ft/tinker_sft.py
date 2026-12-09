@@ -58,6 +58,7 @@ def main():
     ap.add_argument("--lr", type=float, default=1e-4)
     ap.add_argument("--rank", type=int, default=16)
     ap.add_argument("--batch", type=int, default=8)
+    ap.add_argument("--save-every", type=int, default=0, help="save a sampler checkpoint every N steps (0: only at the end)")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
     if a.base != FREE_BASE and "--base" not in sys.argv:
@@ -107,8 +108,11 @@ def main():
             nll = res.metrics.get("loss:sum", res.metrics.get("loss", float("nan"))) if res.metrics else float("nan")
             step += 1
             print(f"epoch {epoch + 1} step {step}/{steps} loss {nll:.4f} ({time.time() - t0:.0f}s)", flush=True)
+            if a.save_every and step % a.save_every == 0 and step < steps:
+                ckpt = client.save_weights_for_sampler(name=f"{a.name}-step{step}").result().path
+                print(json.dumps({"checkpoint": ckpt, "step": step}), flush=True)
     path = client.save_weights_for_sampler(name=a.name).result().path
-    print(json.dumps({"sampler": path, "base": a.base, "examples": len(data), "tokens": tokens, "seconds": round(time.time() - t0)}))
+    print(json.dumps({"sampler": path, "step": step, "base": a.base, "examples": len(data), "tokens": tokens, "seconds": round(time.time() - t0)}))
 
 
 if __name__ == "__main__":

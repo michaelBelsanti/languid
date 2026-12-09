@@ -27,7 +27,7 @@ import { getSupportedThinkingLevels, type AssistantMessage, type Model, type Mod
 import { DEFAULT_REASONING, Harness, type MachineRun } from './harness.ts'
 import { IDLE_LIMITS, idleCompactionDue, idleSettings } from './compaction.ts'
 import { APP_PASSWORD_NAME_HELP, APP_PASSWORD_NSIDS, APP_PASSWORD_OPERATIONS, appPasswordName, manageAppPasswords, type AppPasswordOperation } from './app-passwords.ts'
-import { accountOnPds, adoptOpsAgent, agentSession, checkHandle, createAccount, createAgent, createLinkedAgent, createSelfAgent, DELETE_GRACE_DAYS, deactivateAgent, deleteAccount, ensureBotLabel, hasBotLabel, handleDomain, installationAuthority, isOpsAgent, knownAccounts, moveHandle, normalizeAgentName, OPS_AGENT, OPS_AGENT_KEPT, opsAuthority, purgeDeletedAgents, resolveHandle, selfAgentName, setAccountPassword, setSelfAgentSessions } from './manager.ts'
+import { accountOnPds, adoptOpsAgent, agentSession, checkHandle, createAccount, createAgent, createLinkedAgent, createSelfAgent, DELETE_GRACE_DAYS, deactivateAgent, deleteAccount, ensureBotLabel, hasBotLabel, handleDomain, installationAuthority, isOpsAgent, knownAccounts, moveHandle, normalizeAgentName, OPS_AGENT, OPS_AGENT_KEPT, opsAuthority, purgeDeletedAgents, trainingAuthority, resolveHandle, selfAgentName, setAccountPassword, setSelfAgentSessions } from './manager.ts'
 import { casePage, evalsPage, type EvalRunRow } from './eval-page.ts'
 import type { ToolStreamEvent } from './tool-stream.ts'
 import type { Actor } from './atproto/space.ts'
@@ -192,6 +192,8 @@ import { adminOpsRoutes } from './routes/admin-ops.ts'
 import { adminControlRoutes } from './routes/admin-control.ts'
 import { usageRoutes } from './routes/usage.ts'
 import { inboxRoutes } from './routes/inbox.ts'
+import { trainingRoutes } from './routes/training.ts'
+import { parseReport, Training, trainingAllowed } from './training.ts'
 import { groupMethods, groupNotice, groupRoutes } from './routes/groups.ts'
 import { threadsPath, type InviteCard } from './groups-page.ts'
 import { feedbackRoutes } from './routes/feedback.ts'
@@ -1328,6 +1330,29 @@ export function createService(opts: ServeOptions) {
   const SIGNED_UP_COOKIE = 'languid_signed_up'
   setAgentHandles((name) => reads.agent(name)?.agent.handle)
   const agentsOf = (state: StateView, did: string) => Object.values(state.agents).filter((a) => a.owner === did).map((a) => a.name)
+  // Training runs (src/training.ts): spaces under the training account, signed in once and kept for 30 minutes.
+  const editTrainingRuns = (owner: string, fn: (keys: string[]) => string[]) =>
+    updateState(readState(), (st) => void ((st.trainingRuns ??= {})[owner] = fn(st.trainingRuns[owner] ?? [])))
+  let trainingActor: { at: number; actor: Promise<import('./atproto/space.ts').Actor> } | undefined
+  const training = new Training(
+    () => {
+      if (!trainingActor || Date.now() - trainingActor.at > 30 * 60_000) {
+        const actor = trainingAuthority(readState)
+        trainingActor = { at: Date.now(), actor }
+        actor.catch(() => (trainingActor = undefined))
+      }
+      return trainingActor.actor
+    },
+    {
+      keys: (owner) => [...(reads.view().trainingRuns?.[owner] ?? [])].reverse(),
+      add: (owner, key) => editTrainingRuns(owner, (keys) => [...keys, key]),
+      remove: (owner, key) => editTrainingRuns(owner, (keys) => keys.filter((k) => k !== key)),
+    },
+  )
+  /** Training is only for TRAINING_HANDLES for now (Cameron, 2026-12-09). */
+  const trainingCaller = (caller: { did: string; handle?: string }) => {
+    if (!trainingAllowed(caller.handle ?? reads.view().owners?.[caller.did]?.handle)) throw new XrpcHttpError(404, 'MethodNotImplemented', 'no such method')
+  }
   /**
    * The agent a URL's /agents/<segment> means: its full handle (scout.languid.ai, the form links use) or, from older
    * links, its name. Undefined when it means neither.
@@ -4766,6 +4791,44 @@ export function createService(opts: ServeOptions) {
   }
 
   // Run cases by key (all from one place) on scratch copies of the agent, optionally on another model. Owner only.
+  // Training (src/training.ts): the worker on the owner's computer claims queued runs and reports on them.
+  procedures['ai.languid.train.claim'] = async (input, caller) => {
+    trainingCaller(caller)
+    const worker = typeof input?.worker === 'string' && input.worker.trim() ? input.worker.trim().slice(0, 100) : 'a computer'
+    const got = await training.claim(caller.did, worker)
+    return got ? { key: got.key, run: got.run } : {}
+  }
+  procedures['ai.languid.train.report'] = async (input, caller) => {
+    trainingCaller(caller)
+    const key = typeof input?.key === 'string' ? input.key : ''
+    let report
+    try {
+      report = parseReport(input)
+    } catch (e) {
+      throw invalid(e instanceof Error ? e.message : 'bad report')
+    }
+    try {
+      const run = await training.report(caller.did, key, report)
+      return { status: run.status }
+    } catch (e) {
+      if (e instanceof Error && e.message === 'no such run') throw new XrpcHttpError(404, 'RunNotFound', 'no such run')
+      throw e
+    }
+  }
+  /** A run made outside the page, already trained (an import of an earlier run): created as queued, then reported on. */
+  procedures['ai.languid.train.create'] = async (input, caller) => {
+    trainingCaller(caller)
+    const agents = Object.values(reads.view().agents).filter((a) => a.owner === caller.did).map((a) => ({ name: a.name, did: a.agent.did }))
+    const form = new URLSearchParams()
+    for (const [k, v] of Object.entries(input ?? {})) if (typeof v === 'string' || typeof v === 'number') form.set(k, String(v))
+    try {
+      const { runFromForm } = await import('./training.ts')
+      return { key: await training.create(runFromForm(form, agents, caller.did)) }
+    } catch (e) {
+      throw invalid(e instanceof Error ? e.message : 'bad run')
+    }
+  }
+
   procedures['ai.languid.eval.runCases'] = async (input, caller) => {
     const keys = Array.isArray(input?.cases) ? (input.cases as unknown[]).filter((k): k is string => typeof k === 'string') : []
     if (!keys.length || keys.length > 200) throw invalid('cases must name 1 to 200 cases')
@@ -6368,7 +6431,7 @@ export function createService(opts: ServeOptions) {
           ? groups.index.groups(did).filter((g) => g.status === 'member').map((g) => ({ label: g.displayName ?? g.handle, href: threadsPath(state.agents[agent!].agent.handle, g.group), waiting: (g.cards ?? []).filter((c) => c.state === 'needsYou').length }))
           : []
         // Every app page has the rail (Rail + Trail: the chat 2026-12-05, every page 2026-12-07).
-        const railView = { handle: who.handle, avatar, agents, path, agent, creditUsd, accounts, inbox, notices, groups: sideGroups }
+        const railView = { handle: who.handle, avatar, agents, path, agent, creditUsd, accounts, inbox, notices, groups: sideGroups, training: trainingAllowed(who.handle) }
         nav = appRail(railView)
         // The header names the agent and switches it: on the agent's own pages, and Home, whose composer talks to it. Other
         // account pages (Inbox, Settings) are no one agent's.
@@ -12981,6 +13044,7 @@ export function createService(opts: ServeOptions) {
       resolveHandle: (handle) => resolveHandle(reads.view().pds, handle),
       setPassword: (did, password) => setAccountPassword(reads.view().pds, did, password),
     }),
+    ...trainingRoutes(pageCtx, { training, agentsOf: (did) => Object.values(reads.view().agents).filter((a) => a.owner === did).map((a) => ({ name: a.name, did: a.agent.did })) }),
     ...inboxRoutes(pageCtx, {
       store,
       answerApproval,

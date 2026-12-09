@@ -1,0 +1,151 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { parseReport, runFromForm, thin, Training, trainingAllowed, type TrainRun } from '../src/training.ts'
+import { lossChart, newRunPage, runPage, trainingPage } from '../src/training-page.ts'
+import { parseTrainerLine, trainOne } from '../src/train-worker.ts'
+import { appRail } from '../src/web.ts'
+import { XrpcError } from '../src/atproto/xrpc.ts'
+
+const run: TrainRun = {
+  owner: 'did:plc:owner',
+  agent: 'void',
+  name: 'void-neutral-v0',
+  base: 'thinkingmachines/Inkling-2-Mini:peft:65536:free',
+  method: 'sft',
+  data: { file: '~/train/sft.jsonl' },
+  settings: { rank: 16, batch: 16, learningRate: 1e-4, epochs: 1 },
+  checkEvery: 50,
+  status: 'done',
+  step: 447,
+  steps: 447,
+  evals: [{ label: 'Holdout', pass: 0.9, cases: 100 }],
+  basePass: 0.073,
+  createdAt: '2026-12-08T10:00:00Z',
+  updatedAt: '2026-12-08T12:00:00Z',
+}
+
+test('Training is only for the three accounts Cameron named', () => {
+  for (const h of ['void.comind.network', 'cameron.stream', 'cameron.languid.ai', 'Cameron.Stream']) assert.ok(trainingAllowed(h), h)
+  for (const h of ['scout.languid.ai', '', undefined, 'evil.cameron.stream']) assert.ok(!trainingAllowed(h), String(h))
+})
+
+test('the rail shows Training only when asked to', () => {
+  const v = { handle: 'cameron.stream', agents: [], path: '/training' }
+  assert.match(appRail({ ...v, training: true }), /href="\/training"[^>]*aria-current="page"/)
+  assert.doesNotMatch(appRail(v), /href="\/training"/)
+})
+
+test('a report keeps what is well formed and refuses a checkpoint that is not a tinker path', () => {
+  const r = parseReport({ step: 12, steps: 447, loss: [[11, 20.123456], [12, 'x'], ['a', 1]], status: 'running', evals: [{ label: 'Holdout', pass: 0.9, cases: 100 }, { label: 'x', pass: 3 }] })
+  assert.deepEqual(r, { step: 12, steps: 447, loss: [[11, 20.1235]], status: 'running', evals: [{ label: 'Holdout', pass: 0.9, cases: 100 }] })
+  assert.throws(() => parseReport({ checkpoint: { step: 1, sampler: 'https://evil' } }))
+  assert.equal(parseReport({ status: 'stopped' }).status, undefined, 'only the page stops a run')
+  assert.deepEqual(parseReport({ checkpoint: { step: 50, sampler: 'tinker://a:train:0/sampler_weights/x', probe: { pass: 11, total: 12 } } }).checkpoint, { step: 50, sampler: 'tinker://a:train:0/sampler_weights/x', probe: { pass: 11, total: 12 } })
+})
+
+test('a new run from the form: an agent of the owner, a known base, a ready method and a file', () => {
+  const form = (o: Record<string, string>) => new URLSearchParams({ agent: 'void', base: 'thinkingmachines/Inkling-2-Mini:peft:65536:free', method: 'sft', file: '~/t.jsonl', ...o })
+  const agents = [{ name: 'void', did: 'did:plc:void' }]
+  const r = runFromForm(form({ name: 'v1', rank: '32', every: '0' }), agents, 'did:plc:owner')
+  assert.equal(r.agentDid, 'did:plc:void')
+  assert.deepEqual(r.settings, { rank: 32, batch: 16, learningRate: 1e-4, epochs: 1 })
+  assert.equal(r.checkEvery, 0)
+  assert.throws(() => runFromForm(form({ agent: 'scout' }), agents, 'o'), /Pick an agent/)
+  assert.throws(() => runFromForm(form({ base: 'openai/gpt-5' }), agents, 'o'), /start from/)
+  assert.throws(() => runFromForm(form({ method: 'rl' }), agents, 'o'), /Only Copy good replies/)
+  assert.throws(() => runFromForm(form({ file: '' }), agents, 'o'), /training file/)
+  assert.throws(() => runFromForm(form({ rank: '7' }), agents, 'o'), /LoRA rank/)
+  assert.ok(runFromForm(form({ base: 'tinker://abc:train:0/sampler_weights/step-1' }), agents, 'o'))
+})
+
+test('thin keeps at most 2,000 points and always the last', () => {
+  const pts = Array.from({ length: 5001 }, (_, i) => [i, i] as [number, number])
+  const t = thin(pts)
+  assert.equal(t.length, 2000)
+  assert.deepEqual(t[t.length - 1], [5000, 5000])
+})
+
+test('the trainer’s lines become reports', () => {
+  assert.deepEqual(parseTrainerLine('epoch 1 step 3/447 loss 40.7847 (96s)'), { step: 3, steps: 447, loss: [[3, 40.7847]] })
+  assert.deepEqual(parseTrainerLine('{"checkpoint": "tinker://a/sampler_weights/x-step50", "step": 50}'), { checkpoint: { step: 50, sampler: 'tinker://a/sampler_weights/x-step50' } })
+  assert.deepEqual(parseTrainerLine('{"sampler": "tinker://a/sampler_weights/x", "step": 447}'), { checkpoint: { step: 447, sampler: 'tinker://a/sampler_weights/x' }, done: true })
+  assert.equal(parseTrainerLine('7147 conversations -> 7147 examples'), undefined)
+})
+
+test('without a Tinker key the worker fails the run with a reason, and starts nothing', async () => {
+  const saved = process.env.TINKER_API_KEY
+  delete process.env.TINKER_API_KEY
+  const reports: unknown[] = []
+  try {
+    const end = await trainOne({ trainClaim: async () => ({}), trainReport: async (_k, r) => (reports.push(r), { status: 'failed' }) }, 'k', run, () => undefined)
+    assert.equal(end, 'failed')
+    assert.match(JSON.stringify(reports), /TINKER_API_KEY/)
+  } finally {
+    if (saved !== undefined) process.env.TINKER_API_KEY = saved
+  }
+})
+
+test('pages: the list, the form and a run, with no internals in the copy', () => {
+  const list = String(trainingPage({ runs: [{ key: 'aaaaaaaaaaaaa', run }], now: Date.parse('2026-12-09T00:00:00Z') }).body)
+  assert.match(list, /<h1[^>]*>Training<\/h1>/)
+  assert.match(list, /href="\/training\/aaaaaaaaaaaaa"/)
+  assert.match(list, /Holdout 90% · base 7%/)
+  assert.match(list, /Inkling 2 Mini/)
+  const form = String(newRunPage({ agents: [{ name: 'void' }], checkpoints: [{ sampler: 'tinker://x', label: 'void-neutral-v0' }] }).body)
+  assert.match(form, /name="method" value="rl"[^>]*disabled/)
+  assert.match(form, /value="tinker:\/\/x"/)
+  assert.match(form, /Start training/)
+  const one = String(runPage({ view: { key: 'aaaaaaaaaaaaa', space: 's', run, loss: [[1, 41.7], [447, 19.7]], checkpoints: [{ step: 50, sampler: 'tinker://c', probe: { pass: 11, total: 12 }, createdAt: '' }] } }).body)
+  assert.match(one, /11 of 12 probes pass/)
+  assert.match(one, /The base model passes 7%/)
+  assert.doesNotMatch(one + list + form, /\b(PDS|DID|lexicon|record)s?\b/)
+})
+
+test('the loss chart says where it starts and ends', () => {
+  assert.match(lossChart([[1, 41.77], [447, 19.73]]), /Step 1 · 41\.8.*Step 447 · 19\.7/s)
+  assert.match(lossChart([]), /No loss yet/)
+})
+
+test('Training: create, list, claim, report, stop, on a fake space', async () => {
+  type Args = { space: string; collection: string; rkey: string; skey: string; record: unknown; members: unknown[] }
+  const records = new Map<string, unknown>()
+  const members: unknown[] = []
+  const actor = {
+    did: 'did:plc:training',
+    call: async (nsid: string, opts: { body?: Partial<Args>; params?: Partial<Args> }) => {
+      const b = (opts?.body ?? opts?.params) as Args
+      const k = (r: Args) => `${r.space} ${r.collection} ${r.rkey}`
+      if (nsid === 'com.atproto.space.createSpace') return { space: `at://did:plc:training/space/ai.languid.space.train/${b.skey}` }
+      if (nsid === 'com.atproto.memberspace.putMembers') return void members.push(...b.members)
+      if (nsid === 'com.atproto.space.putRecord') return void records.set(k(b), b.record)
+      if (nsid === 'com.atproto.space.getRecord') {
+        const v = records.get(k(b))
+        if (!v) throw new XrpcError('x', 404, 'RecordNotFound', 'no')
+        return { uri: 'u', cid: 'c', value: v }
+      }
+      if (nsid === 'com.atproto.space.listRecords') return { records: [...records].filter(([key]) => key.startsWith(`${b.space} ${b.collection} `)).map(([key, value]) => ({ uri: key, cid: 'c', value })) }
+      throw new Error(`unexpected ${nsid}`)
+    },
+  }
+  const index = new Map<string, string[]>()
+  const t = new Training(async () => actor as unknown as import('../src/atproto/space.ts').Actor, {
+    keys: (o) => [...(index.get(o) ?? [])].reverse(),
+    add: (o, key) => index.set(o, [...(index.get(o) ?? []), key]),
+    remove: () => undefined,
+  })
+  const { status: _s, createdAt: _c, updatedAt: _u, evals: _e, basePass: _b, step: _st, steps: _sts, ...input } = run
+  const key = await t.create(input)
+  assert.deepEqual(members, [{ did: 'did:plc:owner', read: true, write: false }])
+  assert.equal((await t.list('did:plc:owner'))[0].run.status, 'queued')
+  assert.equal(await t.get('did:plc:someone-else', key), undefined)
+  const claimed = await t.claim('did:plc:owner', 'mac')
+  assert.equal(claimed?.run.status, 'running')
+  await t.report('did:plc:owner', key, { step: 2, steps: 10, loss: [[1, 3], [2, 2]] })
+  await t.report('did:plc:owner', key, { loss: [[3, 1]], checkpoint: { step: 3, sampler: 'tinker://c' } })
+  const view = await t.get('did:plc:owner', key)
+  assert.deepEqual(view?.loss, [[1, 3], [2, 2], [3, 1]])
+  assert.equal(view?.run.sampler, 'tinker://c')
+  await t.stop('did:plc:owner', key)
+  assert.equal((await t.report('did:plc:owner', key, { status: 'running' })).status, 'stopped', 'a stopped run stays stopped')
+  assert.equal(await t.claim('did:plc:owner', 'mac'), undefined)
+})

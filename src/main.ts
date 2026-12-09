@@ -20,7 +20,7 @@ import type { FeedbackSink } from './store.ts'
 import { runnerPlist, runnerService } from './launch-agent.ts'
 import { ensureMacApp, installAppRunner, runnersDir, snailPaths } from './mac-app.ts'
 import { errorEvent } from './ops.ts'
-import { NSID, spaceAgentLexicon, spaceOwnerLexicon, spaceTelemetryLexicon, type Block } from './records.ts'
+import { NSID, spaceAgentLexicon, spaceOwnerLexicon, spaceTelemetryLexicon, spaceTrainLexicon, type Block } from './records.ts'
 import { tailnetSelf } from './tailscale.ts'
 import { LanguidClient, type RunResult } from './client.ts'
 import { CONNECTION_IDS, connectDevice, connectionId, connectionLine, KEY_PAGES, serverLine } from './connect.ts'
@@ -2038,7 +2038,7 @@ async function main() {
             }
           }
         }
-        for (const lexicon of [spaceAgentLexicon(), spaceOwnerLexicon(), spaceTelemetryLexicon()]) {
+        for (const lexicon of [spaceAgentLexicon(), spaceOwnerLexicon(), spaceTelemetryLexicon(), spaceTrainLexicon()]) {
           publish(lexicon).then(
             (r) => r.changed && console.log(`published the space type ${r.record.id}: ${r.record.defs.main.collections.length} collections`),
             (err) => console.log(c.yellow(`could not publish the space type ${lexicon.id}: ${err instanceof Error ? err.message : err}`)),
@@ -2255,7 +2255,7 @@ async function main() {
           console.log(`  DNS      TXT _lexicon.${group}.languid.ai  "did=${owner.did}"`)
           return
         }
-        for (const lexicon of [spaceOwnerLexicon(), spaceTelemetryLexicon()]) await publishLexicon(state, true, lexicon).then((r) => console.log(`${r.changed ? 'published' : 'already current:'} ${r.uri}`))
+        for (const lexicon of [spaceOwnerLexicon(), spaceTelemetryLexicon(), spaceTrainLexicon()]) await publishLexicon(state, true, lexicon).then((r) => console.log(`${r.changed ? 'published' : 'already current:'} ${r.uri}`))
         const { uri, record, changed } = await publishLexicon(state, true)
         const owner = state.owner
         const authority = NSID.spaceAgent.split('.').slice(0, -1).reverse().join('.')
@@ -2309,6 +2309,14 @@ async function main() {
       requireAgent(state, rest[0], cmd)
       throw new UsageError(`chat moved to pi. Run: bun run pi ${rest[0]}`, 'chat')
 
+    case 'train': {
+      // The computer that trains (src/train-worker.ts): claims the owner's queued runs and trains them on Tinker.
+      if (rest[0] !== 'work') throw new UsageError('use train work [once]', cmd)
+      const name = state.defaultAgent ?? Object.keys(state.agents)[0] ?? ''
+      const client = clientFromState(state, name)
+      const { work } = await import('./train-worker.ts')
+      return work(client, { once: rest[1] === 'once', log: (s) => console.log(s) })
+    }
     case 'eval': {
       const sub = rest[0]
       if (sub === 'judge' && values.default) {

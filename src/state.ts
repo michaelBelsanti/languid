@@ -188,6 +188,10 @@ export interface State {
   owner?: Account
   /** The service's ops account (ops.<handle domain>): authority of the ops space (src/ops.ts). Made on first use. */
   ops?: Account
+  /** The service's training account (training.<handle domain>): authority of every training run's space (src/training.ts). Made on first use. */
+  training?: Account
+  /** Pointers to each owner's training runs (run keys, newest last), by owner DID: the runs themselves live in their spaces. */
+  trainingRuns?: Record<string, string[]>
   /**
    * Old layout: space authority accounts this installation made on its own PDS, one per owner, by
    * owner DID. New spaces belong to the owner's own DID; these stay known (so `admin prune` leaves

@@ -546,6 +546,21 @@ export class LanguidClient {
     return this.post<{ written: number }>('ai.languid.eval.putCases', { cases, by })
   }
 
+  /** Training (src/training.ts): the oldest queued run of the signed-in owner's, now claimed by `worker`; {} when none waits. */
+  async trainClaim(worker: string) {
+    return this.post<{ key?: string; run?: import('./training.ts').TrainRun }>('ai.languid.train.claim', { worker })
+  }
+
+  /** Report on a training run: progress, loss, a checkpoint or its end. Answers with the run's status (stopped: stop). */
+  async trainReport(key: string, report: import('./training.ts').Report) {
+    return this.post<{ status: string }>('ai.languid.train.report', { key, ...report })
+  }
+
+  /** Queue a training run, as the page's form does (fields by the form's names). */
+  async trainCreate(fields: Record<string, string | number>) {
+    return (await this.post<{ key: string }>('ai.languid.train.create', fields)).key
+  }
+
   /** Run cases by key on scratch copies of the agent, optionally on another model; answers with the run's URI. */
   async runCases(input: { cases: string[]; by?: 'agent' | 'owner' | 'holdout'; trials?: number; model?: string; judge?: string }) {
     return (await this.post<{ run: string }>('ai.languid.eval.runCases', input)).run

@@ -179,7 +179,7 @@ export async function purgeDeletedAgents(state: State, now = new Date()) {
  */
 const RESERVED = new Set(
   ('pds www api app admin root languid mail smtp imap ftp ns1 ns2 docs blog status help support about ' +
-    'auth oauth login signup account accounts cdn static assets dev test staging plc relay appview xrpc ops sites').split(' '),
+    'auth oauth login signup account accounts cdn static assets dev test staging plc relay appview xrpc ops sites training').split(' '),
 )
 
 export function checkHandle(handle: string) {
@@ -389,6 +389,28 @@ export async function opsAuthority(read: () => State, save: (s: State) => void =
       opsMaking = undefined
     })
     account = await opsMaking
+  }
+  const session = await Session.login(read().pds, account.did, account.password)
+  return { did: account.did, call: (nsid, opts) => session.call(nsid, opts) }
+}
+
+/** The service's training account, signed in: made on this installation's PDS (as training.<handle domain>) the first time it's needed (src/training.ts). */
+let trainingMaking: Promise<Account> | undefined
+export async function trainingAuthority(read: () => State, save: (s: State) => void = saveState): Promise<Authority> {
+  let account = read().training
+  if (!account) {
+    trainingMaking ??= (async () => {
+      const state = read()
+      if (state.training) return state.training
+      const made = await createAccount(state.pds, `training${await handleDomain(state.pds)}`, undefined, { reserved: true })
+      const fresh = read()
+      fresh.training = made
+      save(fresh)
+      return made
+    })().finally(() => {
+      trainingMaking = undefined
+    })
+    account = await trainingMaking
   }
   const session = await Session.login(read().pds, account.did, account.password)
   return { did: account.did, call: (nsid, opts) => session.call(nsid, opts) }

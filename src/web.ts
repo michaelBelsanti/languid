@@ -1999,6 +1999,8 @@ const NAV_GEAR = ICON_NAV('<path d="M4.5 8h9M17.5 8h2M4.5 16h2M10.5 16h9"/><circ
 const RAIL_THREADS = ICON_NAV('<path d="M5 6h14M5 12h14M5 18h9"/>')
 const RAIL_MEMORY = ICON_NAV('<rect x="5" y="4" width="14" height="16" rx="2"/><path d="M9 9h6M9 13h6M9 17h3"/>')
 const RAIL_ROUTINES = ICON_NAV('<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>')
+/** Training (src/training.ts): a curve settling, over a baseline. */
+const RAIL_TRAINING = ICON_NAV('<path d="M4 5c1.5 7 3.5 10 7 10.5S17 14 20 14"/><path d="M4 19.5h16"/>')
 /** Tool calls: a wrench. While they run, a quarter arc turning on a faint ring takes its place. */
 export const ICON_WRENCH = ICON_NAV('<path d="M14.5 6.5a3.5 3.5 0 0 0 4.6 4.6l-7.6 7.6a1.8 1.8 0 0 1-2.6-2.6l7.6-7.6"/><path d="M14.5 6.5l2-2a3.5 3.5 0 0 1 2.6 6.6"/>').replace('<svg ', '<svg class="wrench" ')
 export const ICON_SPIN = '<svg class="spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8" stroke-opacity=".2"/><path d="M12 4a8 8 0 0 1 8 8"/></svg>'
@@ -2255,6 +2257,8 @@ export interface RailView {
   inbox?: number
   notices?: number
   groups?: { label: string; href: string; waiting?: number }[]
+  /** Show Training (only TRAINING_HANDLES, src/training.ts). */
+  training?: boolean
 }
 
 /** The first letter or digit of a name, as the rail's circles show it. */
@@ -2288,6 +2292,7 @@ export function appRail(v: RailView): string {
         btn(`${base}/memory`, RAIL_MEMORY, 'Memory', tab === 'memory') + `</a>` +
         btn(`${base}/routines`, RAIL_ROUTINES, 'Routines', tab === 'routines') + `</a>`
       : '') +
+    (v.training ? btn('/training', RAIL_TRAINING, 'Training', v.path === '/training' || v.path.startsWith('/training/')) + `</a>` : '') +
     (v.groups ?? []).map((g) => btn(g.href, ICON_GROUP, g.label, v.path === g.href, '', 'group') + (g.waiting ? `<span class="state count" title="${g.waiting} waiting on someone">${g.waiting}</span>` : '') + `</a>`).join('') +
     `</nav>` +
     `<div class="rail-foot">` +

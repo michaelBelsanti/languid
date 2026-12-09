@@ -57,6 +57,11 @@ export const NSID = {
   telemetrySharing: 'ai.languid.telemetry.sharing',
   telemetryFeedback: 'ai.languid.telemetry.feedback',
   telemetryFeedbackReply: 'ai.languid.telemetry.feedbackReply',
+  /** A training run's own space on this installation's PDS, under the training account (src/training.ts). */
+  spaceTrain: 'ai.languid.space.train',
+  trainRun: 'ai.languid.train.run',
+  trainLoss: 'ai.languid.train.loss',
+  trainCheckpoint: 'ai.languid.train.checkpoint',
   /** The agent's MCP servers and tool modes (src/mcp-config.ts), rkey "self". Only the service writes it, signed. */
   mcpServers: 'ai.languid.mcp.servers',
   /** The owner's settings for one group the agent is in (src/groups-service.ts), rkey: the group's DID. */
@@ -998,6 +1003,24 @@ export function spaceTelemetryLexicon() {
         title: 'Languid error reports and feedback',
         description: 'Error reports and feedback your agent sends to Languid. Languid reads them only once you share them.',
         collections: [NSID.telemetryError, NSID.telemetryFeedback, NSID.telemetryFeedbackReply, NSID.telemetrySharing].sort(),
+      },
+    },
+  }
+}
+
+/** The space type declaration for a training run (src/training.ts), published beside spaceAgentLexicon. */
+export function spaceTrainLexicon() {
+  return {
+    $type: 'com.atproto.lexicon.schema',
+    lexicon: 1,
+    id: NSID.spaceTrain,
+    defs: {
+      main: {
+        type: 'space',
+        key: 'any',
+        title: 'Languid training run',
+        description: 'One run that fine-tunes a model for your agent: its settings, loss and checkpoints.',
+        collections: [NSID.trainRun, NSID.trainLoss, NSID.trainCheckpoint].sort(),
       },
     },
   }

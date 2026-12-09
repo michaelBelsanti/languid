@@ -1,0 +1,138 @@
+// `languid train work`: the computer that trains (src/training.ts). It claims the owner's queued runs one at a
+// time, runs scripts/blip-ft/tinker_sft.py on Tinker with the key in TINKER_API_KEY, and reports steps,
+// loss and checkpoints back. A run stopped on the page stops here at the next report.
+//
+// Python comes from LANGUID_TRAIN_PYTHON (a venv with tinker, tinker-cookbook and tml-renderers;
+// scripts/blip-ft/tinker_sft.py says which versions), else python3.
+
+import { spawn } from 'node:child_process'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import type { Report, TrainRun } from './training.ts'
+
+export interface WorkerClient {
+  trainClaim: (worker: string) => Promise<{ key?: string; run?: TrainRun }>
+  trainReport: (key: string, report: Report) => Promise<{ status: string }>
+}
+
+const TRAINER = fileURLToPath(new URL('../scripts/blip-ft/tinker_sft.py', import.meta.url))
+
+/** One line of the trainer's output, as a report (or nothing). */
+export function parseTrainerLine(line: string): (Report & { done?: true }) | undefined {
+  const step = /step (\d+)\/(\d+) loss ([\d.eE+-]+|nan)/.exec(line)
+  if (step) {
+    const loss = Number(step[3])
+    return { step: Number(step[1]), steps: Number(step[2]), ...(Number.isFinite(loss) ? { loss: [[Number(step[1]), loss]] } : {}) }
+  }
+  if (!line.startsWith('{')) return undefined
+  try {
+    const j = JSON.parse(line)
+    if (typeof j.checkpoint === 'string' && Number.isInteger(j.step)) return { checkpoint: { step: j.step, sampler: j.checkpoint } }
+    if (typeof j.sampler === 'string') return { checkpoint: { step: Number.isInteger(j.step) ? j.step : 0, sampler: j.sampler }, done: true }
+  } catch {
+    return undefined
+  }
+  return undefined
+}
+
+/** Run one claimed run to its end; answers with how it ended. */
+export async function trainOne(client: WorkerClient, key: string, run: TrainRun, log: (s: string) => void): Promise<'done' | 'failed' | 'stopped'> {
+  if (!process.env.TINKER_API_KEY) {
+    await client.trainReport(key, { status: 'failed', error: 'TINKER_API_KEY is not set on the computer that trains.' })
+    return 'failed'
+  }
+  const file = (run.data.file ?? '').replace(/^~(?=\/)/, os.homedir())
+  const python = process.env.LANGUID_TRAIN_PYTHON || 'python3'
+  const args = [
+    TRAINER, path.resolve(file), '--name', `${run.name}`.replace(/[^\w.-]/g, '-'), '--base', run.base,
+    '--rank', String(run.settings.rank), '--batch', String(run.settings.batch), '--lr', String(run.settings.learningRate), '--epochs', String(run.settings.epochs),
+    ...(run.checkEvery ? ['--save-every', String(run.checkEvery)] : []),
+  ]
+  log(`training ${run.name}: ${python} ${args.slice(1).join(' ')}`)
+  const child = spawn(python, args, { stdio: ['ignore', 'pipe', 'pipe'], env: process.env })
+  let pending: Report = {}
+  let lastSent = 0
+  let stopped = false
+  let finalSampler: string | undefined
+  let tail = ''
+  const flush = async (force = false) => {
+    if (!force && Date.now() - lastSent < 15_000 && !pending.checkpoint) return
+    const report = pending
+    pending = {}
+    lastSent = Date.now()
+    try {
+      const { status } = await client.trainReport(key, report)
+      if (status === 'stopped' && !stopped) {
+        stopped = true
+        log(`training ${run.name}: stopped from the page`)
+        child.kill('SIGTERM')
+      }
+    } catch (e) {
+      log(`training ${run.name}: report failed: ${e instanceof Error ? e.message : e}`)
+      // Keep what wasn't sent for the next report.
+      pending = { ...report, ...pending, loss: [...(report.loss ?? []), ...(pending.loss ?? [])] }
+    }
+  }
+  let queue = Promise.resolve()
+  const onLine = (line: string) => {
+    const r = parseTrainerLine(line)
+    if (!r) return
+    if (r.done) finalSampler = r.checkpoint?.sampler
+    pending = {
+      ...pending,
+      ...(r.step !== undefined ? { step: r.step } : {}),
+      ...(r.steps !== undefined ? { steps: r.steps } : {}),
+      ...(r.loss ? { loss: [...(pending.loss ?? []), ...r.loss] } : {}),
+      ...(r.checkpoint ? { checkpoint: r.done ? { ...r.checkpoint, step: pending.step ?? r.checkpoint.step } : r.checkpoint } : {}),
+    }
+    queue = queue.then(() => flush())
+  }
+  let buf = ''
+  child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+    buf += chunk
+    let i: number
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, i).trim()
+      buf = buf.slice(i + 1)
+      if (line) {
+        log(line)
+        onLine(line)
+      }
+    }
+  })
+  child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
+    tail = (tail + chunk).slice(-2000)
+  })
+  const code = await new Promise<number | null>((ok) => child.on('close', ok))
+  if (buf.trim()) onLine(buf.trim())
+  await queue
+  if (stopped) {
+    await flush(true)
+    return 'stopped'
+  }
+  if (code === 0 && finalSampler) {
+    pending.status = 'done'
+    await flush(true)
+    return 'done'
+  }
+  const why = tail.trim().split('\n').filter(Boolean).pop() ?? `the trainer exited with ${code}`
+  pending = { ...pending, status: 'failed', error: why.slice(0, 500) }
+  await flush(true)
+  return 'failed'
+}
+
+/** Claim and train runs until there are none (once) or forever, checking every 30 seconds. */
+export async function work(client: WorkerClient, opts: { once?: boolean; log: (s: string) => void }) {
+  const worker = os.hostname().replace(/\.local$/, '')
+  for (;;) {
+    const got = await client.trainClaim(worker)
+    if (got.key && got.run) {
+      const end = await trainOne(client, got.key, got.run, opts.log)
+      opts.log(`training ${got.run.name}: ${end}`)
+      continue
+    }
+    if (opts.once) return
+    await new Promise((r) => setTimeout(r, 30_000))
+  }
+}
