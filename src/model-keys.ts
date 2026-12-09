@@ -9,6 +9,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { ModelRuntime } from '@earendil-works/pi-coding-agent'
+import { writeDurably } from './sealed-credentials.ts'
 import { canSeal, isSealed, seal, unseal } from './secrets.ts'
 import { home } from './state.ts'
 
@@ -70,8 +71,12 @@ export class KeyConnections {
     let stored: Stored | undefined
     try {
       stored = JSON.parse(fs.readFileSync(this.file(did), 'utf8'))
+      if (typeof stored?.key !== 'string') throw new SyntaxError('no key')
     } catch (e: any) {
-      if (e.code !== 'ENOENT') throw e
+      if (e.code !== 'ENOENT' && !(e instanceof SyntaxError)) throw e
+      // An empty or damaged key file (see SealedCredentialStore.load) reads as no key, so the owner can add it again.
+      if (e instanceof SyntaxError) console.error(`model keys: a ${this.spec.provider} key file was empty or damaged; treating it as removed`)
+      stored = undefined
     }
     this.cache.set(did, stored)
     return stored
@@ -110,7 +115,7 @@ export class KeyConnections {
     fs.mkdirSync(this.dir(did), { recursive: true, mode: 0o700 })
     const target = this.file(did)
     const tmp = `${target}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`
-    fs.writeFileSync(tmp, JSON.stringify(stored), { mode: 0o600 })
+    writeDurably(tmp, JSON.stringify(stored))
     fs.renameSync(tmp, target)
     this.cache.set(did, stored)
     await runtime.setRuntimeApiKey(this.spec.provider, key)

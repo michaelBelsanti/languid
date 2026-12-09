@@ -8,7 +8,7 @@ import { ANTHROPIC, checkAnthropicKey, ClaudeConnections } from '../src/anthropi
 import { CODEX, withOwnerChatGPT } from '../src/chatgpt.ts'
 import { hashToken } from '../src/hub.ts'
 import { meteredModels } from '../src/owners.ts'
-import { createService } from '../src/server.ts'
+import { createService, type ServeOptions } from '../src/server.ts'
 import { OPENROUTER, OpenRouterConnections } from '../src/model-keys.ts'
 
 const KEY = 'sk-ant-api03-' + 'A1b2'.repeat(10) + 'WXYZ'
@@ -245,4 +245,38 @@ test('OpenRouter connects through its own sign-in (PKCE); the old page address r
   const after = await (await get('/settings/models')).text()
   assert.match(after, /key ending <code>cd34<\/code>/i)
   assert.doesNotMatch(after, /cd34cd34/)
+})
+
+test('Model connections still loads when the plan check fails, and a failed form says nothing changed', async (t) => {
+  withSecretKey(t)
+  const dir = tmp(t)
+  const claude = new ClaudeConnections({ dir: (did) => path.join(dir, did), check: async () => 'ok' })
+  const broken = async (): Promise<never> => { throw new Error('runtime broke') }
+  const chatgpt = { runtime: broken, status: broken, close: async () => undefined } as unknown as ServeOptions['chatgpt']
+  const token = 'lgs_' + 'c'.repeat(43)
+  const sessions = { [hashToken(token)]: { did: 'alice', handle: 'alice.test', kind: 'web', expiresAt: new Date(Date.now() + 60_000).toISOString() } }
+  const service = createService({
+    host: '127.0.0.1', port: 0, token: 'unused', url: 'http://127.0.0.1:2590',
+    state: () => ({ agents: {}, runners: {}, sessions }) as unknown as ReturnType<NonNullable<ServeOptions['state']>>,
+    oauth: { metadata: () => ({}), forget: async () => undefined } as unknown as ServeOptions['oauth'],
+    chatgpt, claude, wakeups: false, limits: false,
+  })
+  const server = await service.listen()
+  t.after(() => service.close())
+  const url = `http://127.0.0.1:${(server.address() as import('node:net').AddressInfo).port}/settings/models`
+  const cookie = `languid_session=${token}`
+  const page = await fetch(url, { headers: { cookie } })
+  assert.equal(page.status, 200)
+  assert.match(await page.text(), /Model connections/)
+  const post = (origin: string, body: Record<string, string>) => fetch(url, {
+    method: 'POST', redirect: 'manual', headers: { cookie, origin, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body),
+  })
+  const elsewhere = await post('https://evil.test', { action: 'claude-remove' })
+  assert.equal(elsewhere.status, 403)
+  assert.match(await elsewhere.text(), /nothing was changed/)
+  const broke = await post('http://127.0.0.1:2590', { action: 'claude-remove' })
+  assert.equal(broke.status, 500)
+  const html = await broke.text()
+  assert.match(html, /nothing was changed/)
+  assert.doesNotMatch(html, /runtime broke/)
 })

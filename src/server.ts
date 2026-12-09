@@ -11357,8 +11357,14 @@ export function createService(opts: ServeOptions) {
     const who = signedInPage(req, res, ip)
     if (!who) return
     const view = async (status = 200, claudeError?: string, openrouterError?: string, pasted = false, own?: { error: string; input: URLSearchParams }, returnCookie?: string, googleError?: { id: 'gemini' | 'vertex'; error: string }) => {
-      const connection = await chatgpt.status(who.did)
-      const grokConnection = await chatgpt.status(who.did, XAI)
+      // A plan's status opens the owner's runtime; if that fails, show the plan as failed rather than losing the whole page.
+      const planStatus = (provider?: typeof XAI) =>
+        chatgpt.status(who.did, provider).catch((e: unknown) => {
+          log(`${who.handle} /settings/models: ${provider ?? 'chatgpt'} status failed: ${failureText(e)}`)
+          return { status: 'error' as const }
+        })
+      const connection = await planStatus()
+      const grokConnection = await planStatus(XAI)
       const consume = req.method === 'GET'
       const done = takeNotice(who.did, '/settings/models', 'done', url.searchParams.get('done'), consume)
       const error = takeNotice(who.did, '/settings/models', 'error', url.searchParams.get('error'), consume)
@@ -11574,8 +11580,14 @@ export function createService(opts: ServeOptions) {
       if (followCreditReturn(res, back)) return
       return await view(200, undefined, undefined, false, undefined, back.cookie)
     } catch (e: any) {
-      // Deliberately do not expose OAuth provider responses or credentials.
-      return writePage(req, res, simplePage(e instanceof XrpcHttpError ? e.status : 500, 'Connection unavailable', '<p>Could not update your model connection. Please try again.</p><p><a href="/settings/models">Back</a></p>'))
+      // Deliberately do not expose OAuth provider responses or credentials, to the page or the log (failureText scrubs).
+      const status = e instanceof XrpcHttpError ? e.status : 500
+      const what = req.method === 'POST' ? 'a form' : 'the page'
+      log(`${who.handle} /settings/models ${what} failed (${status}): ${failureText(e)}`)
+      if (status >= 500) ops.event({ level: 'error', kind: 'other', subject: who.did, method: 'settings/models', message: `Model connections ${what} failed: ${failureText(e)}` })
+      // A form from another address (an old tab, a different host name): nothing went wrong with the owner's keys.
+      if (status === 403) return writePage(req, res, simplePage(403, 'Reload and try again', '<p>That form came from an older or different page, so nothing was changed. Your keys and connections are as they were.</p><p><a href="/settings/models">Open Model connections</a></p>'))
+      return writePage(req, res, simplePage(status, 'Couldn’t save that', '<p>Something went wrong on our side, and nothing was changed. Your keys and connections are as they were.</p><p><a href="/settings/models">Back to Model connections</a></p>'))
     }
   }
 
