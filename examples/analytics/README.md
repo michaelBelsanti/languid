@@ -1,6 +1,6 @@
 # Languid Analytics example apps
 
-Three small apps for [Languid Analytics](https://languid.ai/docs/analytics), in plain JavaScript with no dependencies (Node.js 18 or later). The walkthrough is at [languid.ai/docs/analytics-examples](https://languid.ai/docs/analytics-examples).
+Three small apps for [Languid Analytics](https://languid.ai/docs/analytics), in plain JavaScript with no dependencies (Node.js 18 or later). The walkthrough is at [languid.ai/docs/analytics/examples](https://languid.ai/docs/analytics/examples).
 
 | Folder | What it shows |
 |---|---|

@@ -68,7 +68,7 @@ export const DOC_PAGES: DocPage[] = [
   { slug: 'analytics-quickstart', title: 'Quick start', section: 'Languid Analytics', file: 'docs/site/analytics-quickstart.md', description: 'Make a project, paste the snippet, and see your first event in five minutes.' },
   { slug: 'analytics-events', title: 'Define events', section: 'Languid Analytics', file: 'docs/site/analytics-events.md', description: 'Choose the events and properties a project saves, and what happens to events you haven\'t defined.' },
   { slug: 'analytics-privacy', title: 'Privacy and consent', section: 'Languid Analytics', file: 'docs/site/analytics-privacy.md', description: 'Ask people for consent, what Languid saves about them, where it lives, and how to tell your users.' },
-  { slug: 'analytics-examples', title: 'Example apps', section: 'Languid Analytics', file: 'docs/site/analytics-examples.md', description: 'Three small apps to copy: a web page with a consent banner, a Bluesky feed generator, and a dashboard that reads counts and a funnel.' },
+  { slug: 'analytics/examples', title: 'Example apps', section: 'Languid Analytics', file: 'docs/site/analytics-examples.md', description: 'Three small apps to copy: a web page with a consent banner, a Bluesky feed generator, and a dashboard that reads counts and a funnel.' },
   { slug: 'analytics-posthog', title: 'Coming from PostHog', section: 'Languid Analytics', file: 'docs/site/analytics-posthog.md', description: 'Move from PostHog: what stays the same, what to change, and what Languid doesn\'t do.' },
   { slug: 'analytics-js', title: 'JavaScript (web)', section: 'Analytics reference', file: 'docs/site/analytics-js.md', description: 'The browser script: init options and every method.' },
   { slug: 'analytics-node', title: 'Node.js', section: 'Analytics reference', file: 'docs/site/analytics-node.md', description: 'Send events from a server with the one-file Node.js client.' },
@@ -79,18 +79,18 @@ const href = (p: DocPage) => (p.slug ? `/docs/${p.slug}` : '/docs')
 const mdHref = (p: DocPage) => `/docs/${p.slug || 'index'}.md`
 
 /** The page at a path under /docs (`/docs`, `/docs/computers`), and whether it asks for the Markdown. */
-/** Docs pages that moved: old slug → new (Machines became Wake-ups on 2026-12-01, and Wake-ups became Routines on 2026-12-02; Editors became ACP on 2026-12-04). /docs/<old> redirects, its .md and card too. */
-export const DOC_REDIRECTS: Record<string, string> = { machines: 'routines', wakeups: 'routines', editors: 'acp' }
+/** Docs pages that moved: old slug → new (Machines became Wake-ups on 2026-12-01, and Wake-ups became Routines on 2026-12-02; Editors became ACP on 2026-12-04; analytics-examples became analytics/examples on 2026-12-09). /docs/<old> redirects, its .md and card too. */
+export const DOC_REDIRECTS: Record<string, string> = { machines: 'routines', wakeups: 'routines', editors: 'acp', 'analytics-examples': 'analytics/examples' }
 
 /** Where an old docs address now lives (`/docs/machines` → `/docs/routines`), keeping .md, .png and the rest. */
 export function docRedirect(pathname: string): string | undefined {
-  const m = /^\/docs\/([a-z-]+)((?:\.md|\.png)?\/?)$/.exec(pathname)
+  const m = /^\/docs\/([a-z-]+(?:\/[a-z-]+)?)((?:\.md|\.png)?\/?)$/.exec(pathname)
   const to = m && Object.hasOwn(DOC_REDIRECTS, m[1]) ? DOC_REDIRECTS[m[1]] : undefined
   return to && `/docs/${to}${m![2].replace(/\/$/, '')}`
 }
 
 export function docAt(pathname: string): { doc: DocPage; markdown: boolean } | undefined {
-  const m = /^\/docs(?:\/([a-z-]+?))?(\.md)?\/?$/.exec(pathname)
+  const m = /^\/docs(?:\/([a-z-]+?(?:\/[a-z-]+?)?))?(\.md)?\/?$/.exec(pathname)
   if (!m) return undefined
   const slug = m[1] === 'index' ? '' : (m[1] ?? '')
   if (m[2] && !m[1]) return undefined
@@ -100,7 +100,7 @@ export function docAt(pathname: string): { doc: DocPage; markdown: boolean } | u
 
 /** The docs page whose link card is at a path (`/docs/routines.png`, `/docs/index.png` for /docs). */
 export function docCardAt(pathname: string): DocPage | undefined {
-  const m = /^\/docs\/([a-z-]+)\.png$/.exec(pathname)
+  const m = /^\/docs\/([a-z-]+(?:\/[a-z-]+)?)\.png$/.exec(pathname)
   if (!m) return undefined
   const slug = m[1] === 'index' ? '' : m[1]
   return DOC_PAGES.find((p) => p.slug === slug)

@@ -31,7 +31,7 @@ PostHog docs read 2026-11-27 (product analytics install, posthog-js, posthog-nod
 
 ## Example apps
 
-`examples/analytics/` (2026-12-09, for recruiting Atmosphere testers): `setup.mjs` makes "Pebble demo" and defines its events over the API; `web/` a landing page with consent banner and a panel showing what was saved; `feed/` a Bluesky feed generator sending `feed_served` (subject none) with the Node client; `dashboard/` a local server reading trends and a funnel. Docs page: `docs/site/analytics-examples.md`. Zero dependencies; tested against the real routes with in-memory spaces, not yet against prod.
+`examples/analytics/` (2026-12-09, for recruiting Atmosphere testers): `setup.mjs` makes "Pebble demo" and defines its events over the API; `web/` a landing page with consent banner and a panel showing what was saved; `feed/` a Bluesky feed generator sending `feed_served` (subject none) with the Node client; `dashboard/` a local server reading trends and a funnel. Docs page: /docs/analytics/examples (`docs/site/analytics-examples.md`). Zero dependencies; tested against the real routes with in-memory spaces, not yet against prod.
 
 Capture answers now list `skipped: [{index, reason: no_consent|once}]` for events taken but not saved, so callers can tell (the demo's panel needs it).
 

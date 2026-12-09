@@ -16,7 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
-  { n: 334, date: '2026-12-09', title: 'Example apps for Languid Analytics', body: 'Three small apps to copy: a web page with a consent banner, a Bluesky feed generator that counts each page it serves, and a dashboard that reads counts and a funnel. The capture API also says now which events it took but didn\u2019t save, under skipped.', href: '/docs/analytics-examples' },
+  { n: 334, date: '2026-12-09', title: 'Example apps for Languid Analytics', body: 'Three small apps to copy: a web page with a consent banner, a Bluesky feed generator that counts each page it serves, and a dashboard that reads counts and a funnel. The capture API also says now which events it took but didn\u2019t save, under skipped.', href: '/docs/analytics/examples' },
   { n: 333, date: '2026-12-09', title: 'A centered front page', body: 'The signed-out front page now centers its heading, sign-in and the three lines under them.', href: '/docs' },
   { n: 332, date: '2026-12-09', title: 'Learn from your corrections', body: 'Standards has a Learn from your corrections switch: each night Languid reads your agent\u2019s conversations, and where you or a member corrected your agent, writes tests for the lesson. Run now reads the last 7 days. Lessons about what your agent did, such as which tool it used, are checked by replaying the step.', href: '/docs/standards#learn-from-your-corrections-every-night' },
   { n: 331, date: '2026-12-09', title: 'Product analytics is now Languid Analytics', body: 'Product analytics has a new name: Languid Analytics. It\u2019s the same feature in the same places, in Settings and in the docs.', href: '/docs/analytics' },
