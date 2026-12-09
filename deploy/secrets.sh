@@ -108,14 +108,14 @@ valid_key() { printf '%s' "$1" | grep -Eq '^[A-Za-z_][A-Za-z0-9_]*$' || die "inv
 stage() {
   role="$1"; app="${2:?usage: secrets.sh $1 <app> [--dry-run]}"; dry="${3:-}"
   case "$role" in
-    pds) pattern='PDS_JWT_SECRET|PDS_ADMIN_PASSWORD|PDS_PLC_ROTATION_KEY_K256_PRIVATE_KEY_HEX' ;;
-    host) pattern='PDS_ADMIN_PASSWORD|LANGUID_SERVER_TOKEN|LANGUID_SECRET_KEY|TS_AUTHKEY|STRIPE_SECRET_KEY|STRIPE_WEBHOOK_SECRET|STRIPE_WEBHOOK_SECRET_TEST|LANGUID_INKLING_BASE_URL|LANGUID_PROVIDER_DIAGNOSTICS|MODAL_TOKEN_ID|MODAL_TOKEN_SECRET|LANGUID_STEP_SECRET|LANGUID_REMOTE_STEPS|LANGUID_VAPID_PUBLIC_KEY|LANGUID_VAPID_PRIVATE_KEY|LANGUID_OAUTH_KEYS|COMAIL_DID|COMAIL_FROM|[A-Z0-9_]+_API_KEY' ;;
+    pds) pattern='PDS_JWT_SECRET|PDS_ADMIN_PASSWORD|PDS_PLC_ROTATION_KEY_K256_PRIVATE_KEY_HEX|PDS_RATE_LIMIT_BYPASS_KEY' ;;
+    host) pattern='PDS_ADMIN_PASSWORD|PDS_RATE_LIMIT_BYPASS_KEY|LANGUID_SERVER_TOKEN|LANGUID_SECRET_KEY|TS_AUTHKEY|STRIPE_SECRET_KEY|STRIPE_WEBHOOK_SECRET|STRIPE_WEBHOOK_SECRET_TEST|LANGUID_INKLING_BASE_URL|LANGUID_PROVIDER_DIAGNOSTICS|MODAL_TOKEN_ID|MODAL_TOKEN_SECRET|LANGUID_STEP_SECRET|LANGUID_REMOTE_STEPS|LANGUID_VAPID_PUBLIC_KEY|LANGUID_VAPID_PRIVATE_KEY|LANGUID_OAUTH_KEYS|COMAIL_DID|COMAIL_FROM|[A-Z0-9_]+_API_KEY' ;;
     runner) pattern='TS_AUTHKEY' ;;
   esac
   load
   lines=$(printf '%s\n' "$secrets" | grep -E "^($pattern)=" || true)
   # INKLING_API_KEY is Modal's copy; the host reads LANGUID_INKLING_API_KEY
-  [ "$role" = host ] && lines=$(printf '%s\n' "$lines" | grep -v '^INKLING_API_KEY=' | sed 's/^PDS_ADMIN_PASSWORD=/LANGUID_PDS_ADMIN_PASSWORD=/' || true)
+  [ "$role" = host ] && lines=$(printf '%s\n' "$lines" | grep -v '^INKLING_API_KEY=' | sed -e 's/^PDS_ADMIN_PASSWORD=/LANGUID_PDS_ADMIN_PASSWORD=/' -e 's/^PDS_RATE_LIMIT_BYPASS_KEY=/LANGUID_PDS_RATE_LIMIT_BYPASS_KEY=/' || true)
   [ -n "$lines" ] || die "no $role secrets in $source"
   keys=$(names "$lines" | tr '\n' ' ')
   if [ "$dry" = --dry-run ]; then
@@ -165,7 +165,7 @@ check() {
     grep -qxF -- "$k" "$tmp/fly" && y=fly
     printf '%-46s %-4s %-5s %s\n' "$k" "$b" "$f" "$y"
   done | { printf '%-46s %-4s %-5s %s\n' KEY BWS FILE "FLY ($app)"; cat; }
-  echo "(the host's LANGUID_PDS_ADMIN_PASSWORD comes from PDS_ADMIN_PASSWORD; NIMBUS_* are unused leftovers)"
+  echo "(the host's LANGUID_PDS_ADMIN_PASSWORD and LANGUID_PDS_RATE_LIMIT_BYPASS_KEY come from the PDS_ names; NIMBUS_* are unused leftovers)"
 }
 
 import() {
@@ -193,7 +193,7 @@ fly_import() {
   for name in $(fly secrets list -a "$app" --json | jq -r '.[] | (.Name // .name)' | sort -u); do
     case "$name" in NIMBUS_*) continue ;; esac
     # the host's copy of the PDS admin password is kept once, under the PDS's name
-    k=$name; [ "$name" = LANGUID_PDS_ADMIN_PASSWORD ] && k=PDS_ADMIN_PASSWORD
+    k=$name; [ "$name" = LANGUID_PDS_ADMIN_PASSWORD ] && k=PDS_ADMIN_PASSWORD; [ "$name" = LANGUID_PDS_RATE_LIMIT_BYPASS_KEY ] && k=PDS_RATE_LIMIT_BYPASS_KEY
     v=$(printf '%s\n' "$env" | sed -n "s/^$name=//p" | head -n 1)
     [ -n "$v" ] || { echo "skipped $name: not in the running machine's environment" >&2; continue; }
     have=$(printf '%s' "$json" | jq -r --arg k "$k" '[.[] | select(.key == $k)][0].value // empty')

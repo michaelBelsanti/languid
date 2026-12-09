@@ -82,6 +82,7 @@ import { DAILY_REPLIES, gate, MESSAGE_METHOD, MESSAGE_REPLY_METHOD, ReplyCap, WH
 import { ServiceAuth, ServiceAuthError, didDocument as serviceDidDocument, looksLikeJwt, serviceDid } from './service-auth.ts'
 import { decide, DEFAULT_POLICY, isServiceRule, isWriteRule, isXrpcRule, parsePolicy, serviceRule, writeRule, xrpcRule, XRPC_CALL_METHOD } from './policy.ts'
 import { SITE_HEADERS, SiteHost, sitesHostname } from './sites.ts'
+import { sendPdsBypass } from './pds-bypass.ts'
 import { DiscordBots } from './discord/bots.ts'
 import { TelegramBots } from './telegram/bots.ts'
 import { GuestLimits, Lru } from './inbound/guard.ts'
@@ -570,6 +571,8 @@ export function createService(opts: ServeOptions) {
   const peekState = opts.state ?? peekStateOnDisk
   /** Typed read-only accessors over peekState (src/state-access.ts): for every read that doesn't write back. */
   const reads = stateReader(peekState)
+  // The service's own calls to its PDS skip that PDS's per-IP limits (src/pds-bypass.ts).
+  sendPdsBypass(reads.view().pds ?? process.env.LANGUID_PDS)
   /** An agent's Permissions mode: the owner's choice, else Auto while they have credit and Ask first without (approvals.ts). */
   const permissionsOf = (h: { config: { approval?: string }; entry: { owner: string } }) => approvalOf(h.config.approval, !autoRefusal(reads.view(), h.entry.owner))
   const recoverySecret = chatProofSecret(opts.token)

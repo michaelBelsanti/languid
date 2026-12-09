@@ -18,6 +18,8 @@ primary_region = "sjc"
   PDS_DID_PLC_URL = "https://plc.directory"
   PDS_SERVICE_HANDLE_DOMAINS = ".languid.ai,.pds.languid.ai"
   PDS_INVITE_REQUIRED = "true"
+  # Per-IP and per-account limits (sign-in guesses above all); off unless set. The service sends PDS_RATE_LIMIT_BYPASS_KEY (src/pds-bypass.ts).
+  PDS_RATE_LIMITS_ENABLED = "true"
   PDS_CRAWLERS = ""
   LOG_ENABLED = "true"
   # Bluesky's AppView and moderation service, as Bluesky's own PDS setup configures them. Without them
