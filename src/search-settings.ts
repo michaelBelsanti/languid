@@ -34,7 +34,7 @@ export function webSearchSection(s: SearchSettingsView): string {
     `<li><label class="k-row"><input type="radio" name="provider" value="${esc(x.id)}"${x.id === s.selected ? ' checked' : ''}>` +
     `<span class="k-main"><span class="k-title">${esc(x.name)}</span>${x.blurb ? `<span class="k-sub">${esc(x.blurb)}</span>` : ''}</span><span class="k-meta">${esc(price(x))}</span></label></li>`
   const off = s.languidUnavailable
-    ? `<li><label class="k-row off"><input type="radio" name="provider" value="languid" disabled><span class="k-main"><span class="k-title">Languid</span><span class="k-sub">Searching on Languid credit isn't set up on this server yet.</span></span><span class="k-meta">not available</span></label></li>`
+    ? `<li><label class="k-row off"><input type="radio" name="provider" value="languid" disabled><span class="k-main"><span class="k-title">Languid</span></span><span class="k-meta">Not available</span></label></li>`
     : ''
   const picker = s.providers.length
     ? form('search-provider', `<ul class="k-list">${off}${s.providers.map(choice).join('')}</ul><p class="m-save"><button>Save</button></p>`)

@@ -11122,7 +11122,6 @@ export function createService(opts: ServeOptions) {
           // Languid's credit runs Inkling from the first message; connections are an optional upgrade.
           ...(houseModels()[0] === INKLING ? { house: 'Inkling 2 Small' } : {}),
           ...(budget?.budgetUsd !== undefined ? { creditLeft: Math.max(0, budget.budgetUsd - (budget.spentUsd ?? 0)) } : {}),
-          ...(searchProviderFor(state, who.did) ? { search: searchProviderFor(state, who.did)!.id === 'languid' ? 'Languid, on your credit' : `${searchProviderFor(state, who.did)!.name}, with your key` } : {}),
         },
       })
       const shown = page(status, 'Model connections · Languid', main, { app: true, settings: true, headers: connection.status === 'pending' || grokConnection.status === 'pending' ? { refresh: '3; url=/settings/models' } : {} })

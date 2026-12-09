@@ -303,7 +303,7 @@ test('Web search section: Languid unavailable, and a Billing link when credit ru
   const all = SEARCH_PROVIDERS.map((p) => ({ id: p.id, name: p.name, hosted: false }))
   const off = webSearchSection({ providers: [], all, own: {}, languidUnavailable: true })
   assert.match(off, /value="languid" disabled/)
-  assert.match(off, /not available/)
+  assert.match(off, /Not available/)
   const out = webSearchSection({ providers: [{ id: 'languid', name: 'Languid', blurb: '', priceUsd: 0.0084 }], selected: 'languid', all, own: {}, creditOut: true })
   assert.match(out, /href="\/billing"/)
   assert.match(out, /\$8\.40 per 1,000 searches/)

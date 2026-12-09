@@ -3,7 +3,6 @@ import { test } from 'node:test'
 import { chromium } from 'playwright-core'
 import { HOME_STYLE, homeMain } from '../src/home-page.ts'
 import { agentSettingsPage } from '../src/agent-settings.ts'
-import { modelsPage } from '../src/models-page.ts'
 import { docAt, docsPage } from '../src/docs.ts'
 import { usagePage } from '../src/usage-page.ts'
 import { recordUsage, summarizeUsage } from '../src/usage.ts'
@@ -369,45 +368,6 @@ test('Usage tables and docs inline code fit a phone without zooming the page out
       assert.ok(layout.doc <= width, `${path} is ${layout.doc}px wide at ${width}px`)
       await page.close()
     }
-  }
-})
-
-test('a "·" between facts never ends a line on a phone (Model connections)', { skip: !process.env.CHROME }, async (t) => {
-  const browser = await chromium.launch({ executablePath: process.env.CHROME })
-  t.after(() => browser.close())
-  const main = modelsPage({
-    chatgpt: { status: 'disconnected' }, grok: { status: 'disconnected' }, claude: { status: 'disconnected' }, openrouter: { status: 'disconnected' },
-    servers: [], allowLocal: false, search: { providers: [], all: [], own: {} }, background: { autoTitle: true, idleSummaries: true, homeIdeas: false },
-    summary: { house: 'Inkling 2 Small', creditLeft: 3.2 },
-  })
-  const html = String(renderPage(200, 'Models', main).body).replace(APP_RAIL, '')
-  for (const width of [320, 360, 393, 1024]) {
-    const page = await browser.newPage({ viewport: { width, height: 800 }, isMobile: width < 600, hasTouch: width < 600 })
-    await page.route('http://chat.test/**', async (route) => {
-      const p = new URL(route.request().url()).pathname
-      if (p === STYLE_HREF) return route.fulfill({ contentType: 'text/css', body: STYLE_CSS })
-      const font = FONT_FILES[p]
-      if (font) return route.fulfill({ contentType: font.type, body: font.data })
-      return p === '/settings/models' ? route.fulfill({ contentType: 'text/html', body: html }) : route.fulfill({ status: 404 })
-    })
-    await page.goto('http://chat.test/settings/models')
-    await page.evaluate(() => document.fonts.ready.then(() => undefined))
-    const items = await page.locator('.k-dots').first().evaluate((box) => {
-      const edge = box.getBoundingClientRect()
-      return [...box.querySelectorAll(':scope>span>span')].map((item, i, all) => {
-        const r = item.getBoundingClientRect()
-        const prev = all[i - 1]?.getBoundingClientRect()
-        return { text: item.textContent, left: r.left - edge.left, right: r.right - edge.right, startsLine: !prev || prev.top < r.top - 2 }
-      })
-    })
-    assert.equal(items.length, 3)
-    for (const it of items) {
-      // A line's first item puts its dot in the clipped gutter left of the box (.9em); any other item's dot shows.
-      assert.equal(it.left < 0, it.startsLine, `${it.text}: dot ${it.startsLine ? 'hidden at a line start' : 'shown mid-line'} at ${width}px`)
-      assert.ok(it.right <= 0.5, `${it.text} stays inside the box at ${width}px`)
-    }
-    if (width === 320) assert.ok(items.some((it, i) => i > 0 && it.startsLine), 'the facts wrap at 320px')
-    await page.close()
   }
 })
 

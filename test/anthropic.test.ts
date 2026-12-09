@@ -141,7 +141,7 @@ test('the Model connections page saves and removes a Claude key without ever sho
   })
   let html = await (await fetch(url, { headers: { cookie } })).text()
   assert.match(html, /<span class=\"k-title\">Claude<\/span>/)
-  assert.match(html, /Connect Claude/)
+  assert.match(html, /value="claude-save">/)
   assert.equal((await post('https://evil.test', { action: 'claude-save', key: KEY })).status, 403)
   assert.equal(claude.has('alice'), false)
   const bad = 'sk-ant-api03-' + 'Q'.repeat(40)
@@ -153,7 +153,7 @@ test('the Model connections page saves and removes a Claude key without ever sho
   assert.equal((await post('http://127.0.0.1:2590', { action: 'claude-save', key: KEY })).status, 303)
   const response = await fetch(url, { headers: { cookie } })
   html = await response.text()
-  assert.match(html, /key ending <code>WXYZ<\/code>/)
+  assert.match(html, /Key ending <code>WXYZ<\/code>/)
   assert.doesNotMatch(html, /A1b2A1b2/)
   assert.match(response.headers.get('cache-control')!, /no-store/)
   assert.equal((await post('http://127.0.0.1:2590', { action: 'claude-remove' })).status, 303)
@@ -198,8 +198,8 @@ test('OpenRouter connects through its own sign-in (PKCE); the old page address r
   assert.equal(old.status, 301)
   assert.equal(old.headers.get('location'), '/settings/models')
   const html = await (await get('/settings/models')).text()
-  assert.match(html, /value="openrouter-connect"><button>Connect OpenRouter<\/button>/)
-  assert.match(html, /<details class=\"m-alt\"><summary>Paste a key instead<\/summary>/)
+  assert.match(html, /value="openrouter-connect"><button>Sign in with OpenRouter<\/button>/)
+  assert.match(html, /value="openrouter-save">/)
 
   // A code with no sign-in started here is refused, and nothing is asked of OpenRouter.
   assert.equal((await get('/settings/models/openrouter?code=good')).status, 400)

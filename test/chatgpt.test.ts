@@ -120,7 +120,7 @@ test('website connection requires a web session and same-origin form; no secrets
   alice.succeed()
   await tick()
   html = await (await fetch(url, { headers: { cookie } })).text()
-  assert.match(html, /ChatGPT<\/span><span class=\"k-sub\">Your plan’s limits apply<\/span><\/span><span class=\"k-do\"><span class=\"k-tag on\"><i aria-hidden=\"true\"><\/i>Connected<\/span>/)
+  assert.match(html, /ChatGPT<\/span><span class="k-sub">Plan<\/span><\/span><span class="k-do"><form method="post" action="\/settings\/models"><input type="hidden" name="action" value="disconnect"><button class="k-quiet">Disconnect<\/button><\/form><span class="k-tag on"><i aria-hidden="true"><\/i>Connected<\/span>/)
   assert.doesNotMatch(html, /OWNER_SECRET|REFRESH_SECRET/)
   await post('http://127.0.0.1:2590', 'disconnect')
   assert.equal((await connections.status('alice')).status, 'disconnected')

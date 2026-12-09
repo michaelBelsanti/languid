@@ -105,7 +105,7 @@ Your plan's usage limits apply.
 Anthropic lets other apps use Claude only with an API key, billed at API prices. Claude plans can't connect here. To put your plan to work, have your agent run [Claude Code](claude-code.md) on your computer.
 
 1. Create a key in the [Claude Console](https://console.anthropic.com/settings/keys).
-2. On [Model connections](/settings/models), paste it under **Claude** and choose **Connect Claude**. Languid checks the key with Anthropic before saving it.
+2. On [Model connections](/settings/models#claude), choose **Connect** on the **Claude** row, paste the key and choose **Connect**. Languid checks the key with Anthropic before saving it.
 3. Pick an `anthropic` model, such as `anthropic/claude-sonnet-5-5`.
 
 ### Connect a Gemini or Vertex AI key
@@ -115,31 +115,31 @@ Google lets other apps use Gemini only with an API key, billed by Google. Antigr
 **Gemini API key**
 
 1. Create a key in [Google AI Studio](https://aistudio.google.com/apikey).
-2. On [Model connections](/settings/models#gemini), paste it under **Gemini** and choose **Connect Gemini**. Languid checks the key with Google before saving it.
+2. On [Model connections](/settings/models#gemini), choose **Connect** on the **Gemini** row, paste the key and choose **Connect**. Languid checks the key with Google before saving it.
 3. Pick a `google` model, such as `google/gemini-3.5-flash`.
 
 **Vertex AI key**
 
 1. Create an API key for Vertex AI in your Google Cloud project's [credentials](https://console.cloud.google.com/apis/credentials), or sign up for Vertex AI express mode.
-2. On [Model connections](/settings/models#vertex), paste it under **Vertex AI** and choose **Connect Vertex AI**.
+2. On [Model connections](/settings/models#vertex), choose **Connect** on the **Vertex AI** row, paste the key and choose **Connect**.
 3. Pick a `google-vertex` model, such as `google-vertex/gemini-3.5-flash`.
 
 ### Connect an OpenRouter account
 
 One [OpenRouter](https://openrouter.ai) account reaches most model providers.
 
-1. On [Model connections](/settings/models), choose **Connect OpenRouter**.
+1. On [Model connections](/settings/models#openrouter), choose **Connect** on the **OpenRouter** row, then **Sign in with OpenRouter**.
 2. Sign in on OpenRouter and approve Languid. OpenRouter makes a key for Languid and sends you back.
 3. Pick an `openrouter` model, such as `openrouter/google/gemini-3.5-flash`.
 
-- **Have a key already?** Choose **Paste a key instead**.
+- **Have a key already?** Paste it under **Sign in with OpenRouter** and choose **Connect**.
 - **Cap spending:** give the key a credit limit in [OpenRouter's settings](https://openrouter.ai/settings/keys).
 
 ### Connect your own model server
 
 Use this for a model you host yourself, or a gateway such as LiteLLM, that accepts requests in the format of Anthropic's Messages API (`POST /v1/messages`). Whoever runs the server pays for what your agent uses there, and it spends no Languid credit.
 
-1. On [Model connections](/settings/models#own-server), open **Add a server** under **Your own servers**.
+1. On [Model connections](/settings/models#own-server), choose **Add** on the **Your own server** row.
 2. Fill in:
    - **Name:** what the model menus call the server, such as Home GPU.
    - **Server address:** the address before `/v1/messages`, such as `https://models.example.com`. Pasting it with `/v1` or `/v1/messages` on the end works too.
@@ -152,7 +152,7 @@ Use this for a model you host yourself, or a gateway such as LiteLLM, that accep
 3. Choose **Add server**. Languid sends a short test message to the first model, and saves the server only if the server answers. If the test fails, the page shows the error your server sent.
 4. Pick one of the server's models in the chat's Model menu, under **Your own servers**.
 
-To change a saved server, open **Edit** under its name, change what you need and choose **Save changes**. Leave **API key** empty to keep the saved key; if you change the server's address, paste the key again, since Languid only sends a saved key to the address it was saved for. Languid sends the test message again before saving, and the server's models keep their ids, so threads using them carry on.
+To change a saved server, choose **Edit** on its row, change what you need and choose **Save changes**. Leave **API key** empty to keep the saved key; if you change the server's address, paste the key again, since Languid only sends a saved key to the address it was saved for. Languid sends the test message again before saving, and the server's models keep their ids, so threads using them carry on.
 
 From a terminal, `languid connect server "Home GPU" --url https://models.example.com --models my-model` adds a server and asks for its key. Add `--bearer` to send the key as `Authorization: Bearer`, and `--context`, `--max-tokens`, `--thinking` or `--images` as needed. The same command with a saved server's name changes it; add `--new-key` to replace the key. `languid disconnect server "Home GPU"` removes it.
 
