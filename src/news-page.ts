@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 308, date: '2026-12-09', title: 'Threads pick up after a restart', body: 'When Languid restarts mid-reply, an open thread follows your agent as it picks the work back up, in place of stopping with steps stuck on Running. A step your agent didn\u2019t describe shows the methods it called, such as app.bsky.actor.getProfile, and steps on your Bluesky account are labelled ATProto.', href: '/docs/agents#threads' },
   { n: 307, date: '2026-12-09', title: 'Your own account goes unnamed', body: 'When your agent runs as your own account, Home asks \u201cWhat should we work on?\u201d and the rest of Languid shows your handle, never a name like cameron-stream. Give it a display name in Settings to call it something else.', href: '/agent/settings?tab=general#name' },
   { n: 306, date: '2026-12-09', title: 'Expired ChatGPT sign-ins say so', body: 'When OpenAI cancels your ChatGPT sign-in, Languid now renews it and tries again, or tells you to connect ChatGPT again, instead of failing each message with “invalidated oauth token”. Agents also read plain-text files in older encodings, such as Project Gutenberg books, without garbled accents.', href: '/docs/models#connect-a-chatgpt-plan' },
   { n: 305, date: '2026-12-09', title: 'Antigravity on your computer', body: 'Your agent can run Google\u2019s Antigravity CLI, agy, on a computer where you signed in, on your own Google account.', href: '/docs/antigravity' },

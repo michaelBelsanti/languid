@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { CALL_INTENTION, callIntention as stated, intentionProblem, TOOL_SPECS, withoutIntention } from '../src/tools.ts'
-import { callDetail, callIntention, callSummary } from '../src/web.ts'
+import { callDetail, callIntention, callSummary, scriptMethods } from '../src/web.ts'
 
 test('every tool lists call_intention first and requires it', () => {
   for (const spec of TOOL_SPECS) {
@@ -36,6 +36,13 @@ test('a call needs an intention of a few characters', () => {
     assert.match(intentionProblem('bash', bad) ?? '', /bash requires call_intention.*Nothing was run/, JSON.stringify(bad))
   }
   assert.equal(stated({ call_intention: '  Read the log  ' }), 'Read the log')
+})
+
+test('a script with no intention is labelled by the methods it calls', () => {
+  const code = "const [p, s] = await Promise.all([tools.app_bsky_actor_getProfile({ actor }), tools.ai_languid_xrpc_call({ nsid: 'com.atproto.sync.getRepoStatus', params: { did } })])\nreturn tools.app_bsky_actor_getProfile({ actor: 'b' })"
+  assert.deepEqual(scriptMethods(code), ['app.bsky.actor.getProfile', 'com.atproto.sync.getRepoStatus'])
+  assert.equal(callSummary('xrpc', JSON.stringify({ code })), 'app.bsky.actor.getProfile, com.atproto.sync.getRepoStatus')
+  assert.equal(callSummary('xrpc', JSON.stringify({ code: 'return ALL_TOOLS.length' })), 'return ALL_TOOLS.length')
 })
 
 test('implementations get the arguments without the intention', () => {

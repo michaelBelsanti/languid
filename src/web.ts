@@ -4299,6 +4299,20 @@ export function callIntention(args: string): string | undefined {
   return t.length > INTENTION_SHOWN ? `${t.slice(0, INTENTION_SHOWN - 1)}…` : t
 }
 
+/**
+ * The methods an xrpc script calls, by NSID, in order and each once: `tools.app_bsky_actor_getProfile(`
+ * reads as app.bsky.actor.getProfile, and a general call names its method in `nsid`. chat.js has the same.
+ */
+export function scriptMethods(code: string): string[] {
+  const out: string[] = []
+  for (const m of code.matchAll(/tools\.([a-z][a-z0-9-]*(?:_[a-zA-Z0-9-]+){2,})\s*\(|\bnsid\s*:\s*['"`]([a-zA-Z0-9.-]+)['"`]/g)) {
+    const nsid = m[1] ? m[1].replace(/_/g, '.') : m[2]
+    if (nsid === 'ai.languid.xrpc.call' || out.includes(nsid)) continue
+    out.push(nsid)
+  }
+  return out
+}
+
 /** A tool call's arguments in one line: the command for bash, the path for file tools, else the JSON. */
 export function callSummary(tool: string, args: string): string {
   let shown = args
@@ -4314,7 +4328,7 @@ export function callSummary(tool: string, args: string): string {
     else if (typeof a.query === 'string') shown = a.query
     else if (typeof a.url === 'string') shown = a.url
     else if ((tool === 'task' || tool === 'notify') && typeof a.title === 'string') shown = a.title
-    else if (tool === 'xrpc' && typeof a.code === 'string') shown = a.code
+    else if (tool === 'xrpc' && typeof a.code === 'string') shown = scriptMethods(a.code).join(', ') || a.code
     else shown = JSON.stringify(rest)
   }
   shown = shown.replace(/\s+/g, ' ').trim()
@@ -4506,17 +4520,18 @@ export const lowerFirst = (s: string) => (/^[A-Z][a-z]/.test(s) ? s.charAt(0).to
  */
 function callLabel(tool: string, args: string, computer?: string, state = 'running', why?: string): string {
   const intention = callIntention(args)
+  const shown = intention ? '' : callSummary(tool, args)
   const where = computer ? ` · ${esc(computer)}` : ''
   return (
     `<span class="dot" role="img" aria-label="${state}"></span>` +
-    (intention ? `<span class="what">${esc(intention)}</span>` : `<span class="what"><code>${esc(callSummary(tool, args))}</code></span>`) +
+    (intention ? `<span class="what">${esc(intention)}</span>` : `<span class="what">${shown ? `<code>${esc(shown)}</code>` : ''}</span>`) +
     ` <span class="tool-name">${toolLabel(tool)}${where}${why ? ` · <span class="why">${esc(why)}</span>` : ''}${(state === 'running' || state === 'needs approval') ? '<span class="call-running" aria-hidden="true"> · Running</span>' : ''}</span>`
   )
 }
 
 /** Tools whose names mean nothing to a person, in plain words; any other tool shows its own name. chat.js has the same. */
 export const TOOL_LABEL: Record<string, string> = {
-  xrpc: 'Service call', web_fetch: 'Web page', web_search: 'Web search', send_message: 'Message', notify: 'Notification', task: 'Task',
+  xrpc: 'ATProto', web_fetch: 'Web page', web_search: 'Web search', send_message: 'Message', notify: 'Notification', task: 'Task',
   block_read: 'Memory', block_append: 'Memory', block_replace: 'Memory', block_rewrite: 'Memory', block_create: 'Memory', block_pin: 'Memory',
 }
 const toolLabel = (tool: string) => (TOOL_LABEL[tool] ? esc(TOOL_LABEL[tool]) : `<code>${esc(tool)}</code>`)
@@ -6282,6 +6297,15 @@ export const CHAT_JS = String.raw`(() => {
     const t = typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : ''
     return t.length > 160 ? t.slice(0, 159) + '…' : t
   }
+  function scriptMethods(code) {
+    const out = []
+    for (const m of code.matchAll(/tools\.([a-z][a-z0-9-]*(?:_[a-zA-Z0-9-]+){2,})\s*\(|\bnsid\s*:\s*['"${'`'}]([a-zA-Z0-9.-]+)['"${'`'}]/g)) {
+      const nsid = m[1] ? m[1].replace(/_/g, '.') : m[2]
+      if (nsid === 'ai.languid.xrpc.call' || out.includes(nsid)) continue
+      out.push(nsid)
+    }
+    return out
+  }
   function summary(tool, args) {
     let shown = args
     const a = parse(args)
@@ -6296,7 +6320,7 @@ export const CHAT_JS = String.raw`(() => {
       else if (typeof a.query === 'string') shown = a.query
       else if (typeof a.url === 'string') shown = a.url
       else if ((tool === 'task' || tool === 'notify') && typeof a.title === 'string') shown = a.title
-      else if (tool === 'xrpc' && typeof a.code === 'string') shown = a.code
+      else if (tool === 'xrpc' && typeof a.code === 'string') shown = scriptMethods(a.code).join(', ') || a.code
       else shown = JSON.stringify(rest)
     }
     shown = shown.replace(/\s+/g, ' ').trim()
@@ -6406,7 +6430,8 @@ export const CHAT_JS = String.raw`(() => {
     s.appendChild(dot)
     const said = intention(e.arguments)
     const what = s.appendChild(el('span', 'what', said || null))
-    if (!said) what.appendChild(el('code', null, summary(e.tool, e.arguments)))
+    const shown = said ? '' : summary(e.tool, e.arguments)
+    if (shown) what.appendChild(el('code', null, shown))
     s.appendChild(document.createTextNode(' '))
     const name = s.appendChild(el('span', 'tool-name'))
     if (TOOL_LABEL[e.tool]) name.appendChild(document.createTextNode(TOOL_LABEL[e.tool]))
@@ -6913,7 +6938,8 @@ export const CHAT_JS = String.raw`(() => {
     return box
   }
   // Resume the thread; box is its .resume line. If that fails, the line offers Continue instead.
-  async function pickUp(box) {
+  // While the service is still picking the thread up itself (503), ask again until its run is there.
+  async function pickUp(box, tries = 0) {
     if (run) return
     const b = box.querySelector('button')
     if (b) b.disabled = true
@@ -6929,9 +6955,13 @@ export const CHAT_JS = String.raw`(() => {
     } catch (err) {
       // Nothing left to pick up (another tab did): show the thread as it is now.
       if (err.status === 409) return location.reload()
+      if (err.status === 503 && tries < 40) {
+        if (b) box.replaceWith((box = resumeNode(true)))
+        return setTimeout(() => pickUp(box, tries + 1), Math.min(1000 * (tries + 1), 5000))
+      }
       if (b) b.disabled = false
       else box.replaceWith(resumeNode(false))
-      status.textContent = upper(err.message)
+      if (err.status !== 503) status.textContent = upper(err.message)
     }
   }
   log.addEventListener('click', (ev) => {

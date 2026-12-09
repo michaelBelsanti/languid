@@ -1239,6 +1239,9 @@ const notifyMethod: Method = {
 // (auth: "service-auth"). No credentials or JWTs ever enter the sandbox.
 
 function xrpcNsidOf(args: any): string {
+  // A common slip: the method's NSID put in `method`, which is the HTTP verb.
+  if ((typeof args?.nsid !== 'string' || !args.nsid) && typeof args?.method === 'string' && NSID_RE.test(args.method))
+    throw new Error(`nsid is required: pass the method's NSID as nsid ("${args.method}"); method is only GET or POST`)
   const nsid = need(args, 'nsid')
   if (!NSID_RE.test(nsid)) throw new Error(`nsid must be a valid NSID, like town.delve.notification.listNotifications (got ${JSON.stringify(nsid)})`)
   const asRecord = recordTypeError(nsid)
