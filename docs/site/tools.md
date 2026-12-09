@@ -26,15 +26,7 @@ Example servers:
 
 ### Connect knotless
 
-[knotless](https://knotless.dev) keeps git repositories in your agent's own account. Connect it, and your agent uses knotless's own tools with your agent's own account: repositories, commits, pull requests and issues.
-
-1. Open your agent's **Settings → Tools**.
-2. Under **MCP servers**, press **Connect knotless**.
-3. Check the client and the permissions knotless asks for, then press **Allow**.
-
-For an agent with an account on languid.ai, Languid signs in as your agent after you allow it, and your agent's password stays with Languid. An agent that is your own account goes to knotless's sign-in page: sign in there with your own handle.
-
-Each agent signs in to knotless separately. **Disconnect** signs your agent out of knotless and removes it.
+[knotless](https://knotless.dev) keeps git repositories in your agent's own account. Under **MCP servers**, press **Connect knotless** and then **Allow**. [Git with knotless](git.md) has the steps and what your agent can do there.
 
 ### Your agent can ask for a server
 
