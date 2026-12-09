@@ -78,21 +78,21 @@ export function newRunPage(v: { agents: { name: string; handle?: string }[]; age
     BASES.map((b) => opt(b.id, b.free ? `${b.name} · free` : b.name, b.id === base)).join('') +
     (v.checkpoints.length ? `<optgroup label="Your checkpoints">${v.checkpoints.map((c) => opt(c.sampler, c.label, c.sampler === base)).join('')}</optgroup>` : '') +
     `</select>`
-  // Only methods that run are offered; one is shown as it is, more as a segmented control.
+  // Only methods that run are offered: with one, no Method row (Cameron, 2026-12-09); with more, a segmented control.
   const ready = METHODS.filter(([k]) => READY_METHODS.includes(k))
   const picked = f?.get('method') ?? ready[0][0]
   const methods =
     ready.length === 1
-      ? `<input type="hidden" name="method" value="${ready[0][0]}"><span>${esc(ready[0][1])}</span>`
+      ? `<input type="hidden" name="method" value="${ready[0][0]}">`
       : `<span class="tr-seg" role="radiogroup" aria-label="Method">${ready.map(([k, name]) => `<label><input type="radio" name="method" value="${k}"${k === picked ? ' checked' : ''}>${esc(name)}</label>`).join('')}</span>`
   const field = (id: string, label: string, control: string) => `<div><dt><label for="${id}">${label}</label></dt><dd>${control}</dd></div>`
   const num = (name: string, label: string, d: string) => `<label>${label}<input name="${name}" value="${val(name, d)}" inputmode="decimal"></label>`
   const form =
-    `<form class="tr-form" method="post" action="${TRAINING_PATH}/new"><input type="hidden" name="action" value="create"><dl class="k-kv">` +
+    `<form class="tr-form" method="post" action="${TRAINING_PATH}/new"><input type="hidden" name="action" value="create">${ready.length === 1 ? methods : ''}<dl class="k-kv">` +
     field('tr-agent', 'Agent', agents) +
     field('tr-name', 'Name', `<input id="tr-name" name="name" value="${val('name', '')}" placeholder="${esc(agent ? `${(v.agents.find((a) => a.name === agent)?.handle ?? agent).split('.')[0]}-${new Date().toISOString().slice(0, 10)}` : '')}" maxlength="60">`) +
     field('tr-base', 'Start from', bases) +
-    `<div><dt>Method</dt><dd>${methods}</dd></div>` +
+    (ready.length === 1 ? '' : `<div><dt>Method</dt><dd>${methods}</dd></div>`) +
     field('tr-file', 'Training data', `<input id="tr-file" name="file" value="${val('file', '')}" placeholder="~/data/train.jsonl" spellcheck="false">`) +
     field('tr-every', 'Check every', `<input id="tr-every" class="n" name="every" value="${val('every', '50')}" inputmode="numeric"><span class="u">steps</span>`) +
     `<div><dt>Settings</dt><dd><details><summary>LoRA ${val('rank', '16')} · batch ${val('batch', '16')} · learning rate ${val('lr', '1e-4')} · ${val('epochs', '1')} epoch</summary><div class="grid">${num('rank', 'LoRA rank', '16')}${num('batch', 'Batch', '16')}${num('lr', 'Learning rate', '1e-4')}${num('epochs', 'Epochs', '1')}</div></details></dd></div>` +
