@@ -46,7 +46,7 @@
             "maxLength": 20,
             "items": {
               "type": "unknown",
-              "description": "{id, description, kind, kept, why, findings}"
+              "description": "{id, description, kind, kept, why, findings, via}: via is how a kept item's fixed side was made, rewrite (the reply's text) or replay (the step run again with the lesson)."
             }
           },
           "added": {

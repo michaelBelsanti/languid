@@ -75,8 +75,32 @@ export interface EvalsView {
   usedToday: number
   /** Models for the judge picker, as provider/id with a name. */
   models: { value: string; name: string }[]
+  /** Learning from conversations (the sleep-time pass): whether it runs nightly, and the latest pass. */
+  learn?: LearnView
   notice?: Notice
 }
+
+/** The Standards page's view of the sleep-time pass (src/sleep.ts). */
+export interface LearnView {
+  nightly: boolean
+  /** A pass started from the page is still going. */
+  running?: boolean
+  /** Why the last Run now failed. */
+  failed?: string
+  last?: {
+    createdAt: string
+    turns: number
+    findings: number
+    costUsd: number
+    stopped?: string
+    lessons: { description: string; kept: boolean; why: string; via?: 'rewrite' | 'replay' }[]
+    added: number
+  }
+}
+
+/** How far back Run now looks, and what it may spend. The nightly pass looks at one day, within $0.50. */
+export const LEARN_NOW_DAYS = 7
+export const LEARN_NOW_USD = 1
 
 const CSS =
   '<style>' +
@@ -147,7 +171,8 @@ const SP_CSS =
   '.sp-top .cc-head{font-size:var(--d-sm);line-height:1.25}' +
   '.sp-sub{margin:var(--s-1) 0 0;font-size:var(--t-sm);color:var(--muted)}' +
   '.sp-top .cc-score{max-width:22rem}' +
-  '.sp-acts{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-3);margin:var(--s-5) 0 0}.sp-acts .cp-cost{font-size:var(--t-sm);color:var(--muted)}' +
+  '.sp-acts{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-3);margin:var(--s-5) 0 0}.sp-acts .cp-cost,.k-do .cp-cost{font-size:var(--t-sm);color:var(--muted)}' +
+  '.sp-learn .k-title,.sp-learn .k-sub{white-space:normal}.sp-learn .sp-glyph{font-size:var(--t-md)}.sp-learn .sp-glyph.pass{color:var(--fg)}.sp-learn-foot{margin:var(--s-2) 0 0;font-size:var(--t-sm);color:var(--muted)}' +
   '.k-row .sp-glyph{flex:none;display:grid;place-items:center;width:1.5rem;color:var(--muted)}.sp-glyph svg{width:1.125rem;height:1.125rem}' +
   '.k-row .sp-right{flex:none;display:flex;align-items:center;gap:var(--s-3)}' +
   '.sp-priv{gap:.3rem}.sp-priv svg{width:.8rem;height:.8rem}' +
@@ -289,6 +314,9 @@ export function evalsPage(v: EvalsView): Page {
       `</section>`
   }
 
+  // ---- learning from conversations: the nightly switch, Run now, and what the latest pass kept.
+  const learnSec = v.learn ? learnSection(v.learn, form, who) : ''
+
   // ---- developer details: the judge, the daily budget, tries per test and the CLI, folded away.
   const judgeOptions =
     `<option value=""${v.judge ? '' : ' selected'}>${v.judgeDefault ? `${esc(v.judgeDefaultName ?? v.judgeDefault)} (default)` : 'None'}</option>` +
@@ -318,11 +346,43 @@ export function evalsPage(v: EvalsView): Page {
       notice(v.notice) +
       top +
       runCard +
+      learnSec +
       testsSec +
       past +
       dev,
     { path: `${base}/standards`, app: true },
   )
+}
+
+function learnSection(l: LearnView, form: (act: string, body: string, attrs?: string) => string, who: string): string {
+  const sw =
+    form(
+      'learn-nightly',
+      `${hidden('value', l.nightly ? 'off' : 'on')}<button type="submit" class="k-sw" role="switch" aria-checked="${l.nightly}" aria-label="Learn from ${esc(who)}’s conversations every night"><span class="lbl">${l.nightly ? 'On' : 'Off'}</span><span class="track" aria-hidden="true"></span></button>`,
+    )
+  const last = l.last
+  const kept = last ? last.lessons.filter((x) => x.kept).length : 0
+  const status = l.running
+    ? 'Looking now. Reload in a few minutes.'
+    : l.failed
+      ? `The last look failed: ${esc(l.failed)}`
+      : last
+        ? `Last looked ${esc(shortDay(last.createdAt))}: ${last.turns === 1 ? 'one reply' : `${last.turns} replies`}, ${kept === 1 ? 'one lesson' : `${kept} lessons`} kept${last.stopped ? ', stopped at its credit limit' : ''}`
+        : 'Not looked yet'
+  const run = form('learn-run', `<button type="submit"${l.running ? ' disabled' : ''}>Run now</button>`)
+  const rows =
+    `<li><div class="k-row"><span class="k-main"><span class="k-title">Every night</span><span class="k-sub">Up to $0.50 of credit a night</span></span><span class="k-do">${sw}</span></div></li>` +
+    `<li><div class="k-row"><span class="k-main"><span class="k-title">Last ${LEARN_NOW_DAYS} days</span><span class="k-sub">Up to $${LEARN_NOW_USD.toFixed(2)} of credit</span></span><span class="k-do">${run}</span></div></li>`
+  // Ids in a reason (praise:3m2x) mean nothing to the owner.
+  const reason = (why: string) => why.replace(/ \([a-z_]+:[^)]*\)/g, '').slice(0, 200)
+  const lesson = (x: NonNullable<LearnView['last']>['lessons'][number]) =>
+    `<li><div class="k-row"><span class="sp-glyph${x.kept ? ' pass' : ''}" aria-hidden="true">${x.kept ? '✓' : '–'}</span><span class="k-main"><span class="k-title">${esc(x.description)}</span>` +
+    `<span class="k-sub">${x.kept ? (x.via === 'replay' ? 'Kept: a replay with this lesson passes' : 'Kept') : `Dropped: ${esc(reason(x.why))}`}</span></span></div></li>`
+  const lessons = last?.lessons.length && !l.running && !l.failed
+    ? `<details class="cc-more"><summary>${status}</summary><ul class="k-list">${last.lessons.map(lesson).join('')}</ul>` +
+      `<p class="sp-learn-foot">${last.added === 1 ? 'One test' : `${last.added} tests`} added, $${last.costUsd.toFixed(2)} of credit</p></details>`
+    : `<p class="sp-learn-foot">${status}</p>`
+  return section('Learn from your corrections', `<div class="sp-learn"><ul class="k-list">${rows}</ul>${lessons}</div>`)
 }
 
 // ---- one case: /agents/<name>/standards/cases/<rkey> ---------------------------------

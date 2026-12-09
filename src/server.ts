@@ -5102,12 +5102,14 @@ export function createService(opts: ServeOptions) {
       const cost = (res.usage as { cost?: { total?: number } } | undefined)?.cost?.total ?? 0
       return { text: res.content.filter((c) => c.type === 'text').map((c) => (c as { text: string }).text).join(''), cost }
     }
-    const ask = sleep.budgeted((system, user) => call(inkling, system, user), opts.maxUsd)
+    // One budget for the whole pass: the examiner, the judge and step replays share it.
+    const meter: import('./sleep.ts').Meter = { spent: 0 }
+    const ask = sleep.budgeted((system, user) => call(inkling, system, user), opts.maxUsd, meter)
     // The agent's judge, else the installation's, else Auto's classifier when the owner can use it; none skips judging.
     const judgeSpec = evals.judgeFor(peekState(), h.config) ?? (decisionUsable(peekState(), h.entry.owner) ? AUTO_MODEL : undefined)
     const decider = isDecisionModel(judgeSpec) ? (decisionUsable(peekState(), h.entry.owner) ? decisionJudge(h.entry.owner, h.entry.name) : undefined) : undefined
     const judgeModel = judgeSpec && !isDecisionModel(judgeSpec) ? h.models.getModel(evals.splitModel(judgeSpec).provider as never, evals.splitModel(judgeSpec).model) : undefined
-    const judgeAsk = judgeModel ? sleep.budgeted((system, user) => call(judgeModel, system, user), opts.maxUsd) : undefined
+    const judgeAsk = judgeModel ? sleep.budgeted((system, user) => call(judgeModel, system, user), opts.maxUsd, meter) : undefined
     // The judge sees the whole step: the agent's instructions (clipped), earlier turns, its tool calls and results, then the reply.
     const instructions = (h.config.systemPrompt ?? '').slice(0, 1500)
     const stepOf = (prompt: string, reply: string, context?: string) => [instructions ? `The agent's instructions (start):\n${instructions}` : '', context ?? '', `[owner]: ${prompt}`, `[agent's reply]: ${reply}`].filter(Boolean).join('\n\n')
@@ -5133,7 +5135,7 @@ export function createService(opts: ServeOptions) {
       .filter((m) => inWindow.has(m.value.thread) && m.value.createdAt >= since)
       .map((m) => ({ rkey: m.rkey, uri: m.uri, thread: m.value.thread, role: m.value.role, author: m.value.author, text: text(m.value.parts), model: m.value.provider && m.value.model ? `${m.value.provider}/${m.value.model}` : undefined, stopReason: m.value.stopReason, wakeup: !!m.value.wakeup }))
     // A denied call marks the turn whose reply follows it.
-    const turns = sleep.turnsOf(messages as never, h.entry.owner)
+    const turns = sleep.turnsOf(messages as never, [h.entry.owner, ...h.members()])
     const deniedMessages = h.recordsOf<{ approved?: boolean; call?: { uri?: string } }>(NSID.toolApproval)
       .filter((a) => a.value.approved === false)
       .map((a) => h.calls.find((c) => c.uri === a.value.call?.uri)?.value)
@@ -5160,7 +5162,27 @@ export function createService(opts: ServeOptions) {
     const calls = h.calls
       .filter((c) => inWindow.has(c.value.thread))
       .map((c) => ({ thread: c.value.thread, message: c.value.message, tool: c.value.tool, args: c.value.argumentsJson, output: results.get(c.value.callId)?.output, isError: results.get(c.value.callId)?.isError }))
-    const done = await withSource('eval', () => sleep.sleepPass({ pass, owner: h.entry.owner, messages: messages as never, calls, denied, feedback, existing, samples, ask, judge, sftModels: (m) => !!m && (m === INKLING || canonicalModelId(m) === INKLING) }))
+    // Step replay: the agent answers the owner's message again in a scratch copy (an eval trial: approvals are
+    // denied, computers aren't copied, the space is deleted after), with the lesson added to its instructions.
+    // At most three a pass; each is charged to the pass's budget at the agent's model's price.
+    const { appendLines } = await import('./fix.ts')
+    let replays = 0
+    const replay: import('./sleep.ts').Replay = async (prompt, lesson) => {
+      if (meter.spent >= opts.maxUsd) throw new sleep.OverBudget(`stopped at the $${opts.maxUsd.toFixed(2)} budget`)
+      if (++replays > 3) return undefined
+      const t = await evals.openTrial(owner, h.entry, h.session, `replay-${pass}-${replays}`, { systemPrompt: appendLines(h.config.systemPrompt ?? '', [lesson]) })
+      try {
+        const fork = new Harness(h.state, t.entry, h.session, h.models, { approve: async () => false })
+        await fork.load()
+        const out = await evals.runTrial(fork, { name: 'Step replay', steps: [{ turns: [prompt.slice(0, 4000)] }], limits: { seconds: 180, toolCalls: 15 } })
+        const price = (h.models.getModel(h.config.provider as never, h.config.model) as { cost?: { input?: number; output?: number } } | undefined)?.cost
+        meter.spent += (out.usage.inputTokens * (price?.input ?? 0.3) + out.usage.outputTokens * (price?.output ?? 1)) / 1e6
+        return out.status === 'error' ? undefined : sleep.replayedStep(out.transcript)
+      } finally {
+        await t.close().catch((e) => log(`couldn't delete the replay space ${t.entry.space}: ${e instanceof Error ? e.message : e}`))
+      }
+    }
+    const done = await withSource('eval', () => sleep.sleepPass({ pass, owner: h.entry.owner, members: h.members(), messages: messages as never, calls, denied, feedback, existing, samples, ask, judge, replay, sftModels: (m) => !!m && (m === INKLING || canonicalModelId(m) === INKLING) }))
     const agentRepo = new SpaceRepo(h.session, h.entry.space)
     for (const c of [...done.practice, ...done.regressions]) {
       evals.checkCase(c.value, `case ${c.rkey}`)
@@ -5174,7 +5196,7 @@ export function createService(opts: ServeOptions) {
       }
     }
     invalidateWatch(h.entry.name, NSID.evalCase)
-    const spent = ask.spent() + (judgeAsk?.spent() ?? 0)
+    const spent = meter.spent
     const record = {
       $type: sleep.SLEEP_NSID,
       since,
@@ -5183,7 +5205,7 @@ export function createService(opts: ServeOptions) {
       turns: done.turns,
       signals: Object.fromEntries(['correction', 'reask', 'stopped', 'denied', 'thumbs_down', 'praise', 'acted_on', 'thumbs_up'].map((k) => [k, { candidates: done.candidates.filter((c) => c.signal === k).length, confirmed: done.findings.filter((f) => f.signal === k).length }])),
       findings: done.findings.slice(0, 200).map((f) => ({ signal: f.signal, kind: f.kind, note: f.note, ...(f.turn.reply.uri ? { message: f.turn.reply.uri } : {}) })),
-      items: done.validated.map((v) => ({ id: v.item.criterion.id, description: v.item.criterion.description, kind: v.item.criterion.kind, kept: v.kept, why: v.why, findings: v.item.findings })),
+      items: done.validated.map((v) => ({ id: v.item.criterion.id, description: v.item.criterion.description, kind: v.item.criterion.kind, kept: v.kept, why: v.why, findings: v.item.findings, ...(v.kept && v.via ? { via: v.via } : {}) })),
       added: { practice: done.practice.map((c) => c.rkey), tests: done.tests.map((c) => c.rkey), regressions: done.regressions.map((c) => c.rkey) },
       ...(done.stopped ? { stopped: done.stopped } : {}),
       createdAt: new Date().toISOString(),
@@ -5441,6 +5463,10 @@ export function createService(opts: ServeOptions) {
 
   /** Passes that failed since the service started, by key, for getSleep. */
   const sleepFailures = new Map<string, string>()
+  /** Passes started from the Standards page and still going, by agent. */
+  const sleepRunning = new Map<string, string>()
+  /** Why the latest pass started from the Standards page failed, by agent, until another starts. */
+  const sleepFailedFor = new Map<string, string>()
 
   // A sleep-time pass's record (or every pass, newest first, without `pass`). Owner only.
   queries['ai.languid.eval.getSleep'] = async (input, caller) => {
@@ -11051,6 +11077,29 @@ export function createService(opts: ServeOptions) {
           log(`${who.handle} set ${name}'s eval settings to ${JSON.stringify(next)}`)
           return back({ text: 'Saved the settings.' })
         }
+        if (action === 'learn-nightly') {
+          const on = form.get('value') === 'on'
+          const { sleep: _s, ...rest } = h.config.evals ?? {}
+          await withLock(h.entry.name, () => h.updateConfig({ evals: on ? { ...rest, sleep: true } : Object.keys(rest).length ? rest : undefined }))
+          log(`${who.handle} turned ${on ? 'on' : 'off'} the nightly sleep-time pass for ${name}`)
+          return back({ text: on ? `${displayNameOf(h.entry)} learns from the day's conversations every night.` : 'Stopped learning every night.' })
+        }
+        if (action === 'learn-run') {
+          if (sleepRunning.has(name)) return back({ text: 'Already looking. Reload in a few minutes.' })
+          const { LEARN_NOW_DAYS, LEARN_NOW_USD } = await import('./eval-page.ts')
+          const pass = tid()
+          sleepRunning.set(name, pass)
+          sleepFailedFor.delete(name)
+          void sleepAgent(name, who.did, { hours: LEARN_NOW_DAYS * 24, maxUsd: LEARN_NOW_USD, pass })
+            .catch((e) => {
+              sleepFailures.set(pass, e instanceof Error ? e.message : String(e))
+              sleepFailedFor.set(name, e instanceof Error ? e.message : String(e))
+              log(`sleep pass ${pass} for ${name} failed: ${e instanceof Error ? e.message : e}`)
+            })
+            .finally(() => sleepRunning.delete(name))
+          log(`${who.handle} started a sleep-time pass for ${name} (${pass})`)
+          return back({ text: `Looking over the last ${LEARN_NOW_DAYS} days. Reload in a few minutes.` })
+        }
         if (action === 'run' || action === 'gate') {
           const trials = Number(form.get('trials') ?? 3)
           if (!Number.isInteger(trials) || trials < 1 || trials > 10) return back({ text: 'Trials per case must be 1 to 10.', error: true })
@@ -11237,6 +11286,30 @@ export function createService(opts: ServeOptions) {
 
     const models = await (await ownerModels(who.did)).getAvailable()
     const state = reads.view()
+    // The latest sleep-time pass not undone, for Learn from your corrections.
+    const { SLEEP_NSID } = await import('./sleep.ts')
+    type SleepRec = { createdAt?: string; turns?: number; findings?: unknown[]; costUsdMicros?: number; stopped?: string; undoneAt?: string; items?: { description?: string; kept?: boolean; why?: string; via?: 'rewrite' | 'replay' }[]; added?: Record<string, string[]> }
+    const lastSleep = (await new SpaceRepo(owner, h.entry.space).list<SleepRec>(SLEEP_NSID).catch(() => []))
+      .filter((r) => !r.value.undoneAt)
+      .sort((a, b) => (a.rkey < b.rkey ? 1 : -1))[0]?.value
+    const learn: import('./eval-page.ts').LearnView = {
+      nightly: !!h.config.evals?.sleep,
+      ...(sleepRunning.has(name) ? { running: true } : {}),
+      ...(sleepFailedFor.has(name) ? { failed: sleepFailedFor.get(name)!.slice(0, 200) } : {}),
+      ...(lastSleep?.createdAt
+        ? {
+            last: {
+              createdAt: lastSleep.createdAt,
+              turns: lastSleep.turns ?? 0,
+              findings: lastSleep.findings?.length ?? 0,
+              costUsd: (lastSleep.costUsdMicros ?? 0) / 1e6,
+              ...(lastSleep.stopped ? { stopped: lastSleep.stopped } : {}),
+              lessons: (lastSleep.items ?? []).map((i) => ({ description: String(i.description ?? ''), kept: i.kept === true, why: String(i.why ?? ''), ...(i.via ? { via: i.via } : {}) })),
+              added: Object.values(lastSleep.added ?? {}).reduce((n, l) => n + (Array.isArray(l) ? l.length : 0), 0),
+            },
+          }
+        : {}),
+    }
     // The judge the agent gets without one of its own: the installation's if the owner can use it, else the agent's model.
     const ownSpec = `${h.config.provider}/${h.config.model}`
     const judgeDefault = evals.resolveJudge(state, { provider: h.config.provider, model: h.config.model }, {
@@ -11270,6 +11343,7 @@ export function createService(opts: ServeOptions) {
         dailyTrials: h.config.evals?.dailyTrials ?? evals.DEFAULT_DAILY_TRIALS,
         usedToday: await evals.trialsToday(h.session, h.entry),
         models: models.map((m) => ({ value: `${m.provider}/${m.id}`, name: `${m.name} (${m.provider})` })),
+        learn,
         ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
       }),
     )

@@ -82,3 +82,38 @@ test('one check, test by test, in plain words', () => {
   assert.match(html, /<details class="cc-more sp-past" open>/)
   assert.doesNotMatch(visible(html), /👍|👎|gate/)
 })
+
+test('learn from your corrections: the nightly switch, Run now, and what the last look kept, replays marked', () => {
+  const off = evalsPage({ ...base, learn: { nightly: false } }).body
+  assert.match(off, /<h2>Learn from your corrections<\/h2>/)
+  assert.match(off, /name="action" value="learn-nightly"><input type="hidden" name="value" value="on"><button type="submit" class="k-sw" role="switch" aria-checked="false"/)
+  assert.match(off, /Not looked yet/)
+  assert.match(off, /value="learn-run"><button type="submit">Run now<\/button>/)
+  const html = evalsPage({
+    ...base,
+    learn: {
+      nightly: true,
+      last: {
+        createdAt: '2026-12-09T10:00:00Z',
+        turns: 14,
+        findings: 3,
+        costUsd: 0.31,
+        added: 13,
+        lessons: [
+          { description: 'At most one question per reply', kept: true, why: 'fails the marked reply, passes the rewrite' },
+          { description: 'Look up the thread before replying', kept: true, why: 'passes a replay', via: 'replay' },
+          { description: 'Be nicer', kept: false, why: 'the marked reply already passes' },
+        ],
+      },
+    },
+  }).body
+  assert.match(html, /aria-checked="true"/)
+  assert.match(visible(html), /Last looked Dec 9: 14 replies, 2 lessons kept/)
+  assert.match(html, /Kept: a replay with this lesson passes/)
+  assert.match(html, /Dropped: the marked reply already passes/)
+  assert.match(html, /13 tests added, \$0\.31 of credit/)
+  const running = evalsPage({ ...base, learn: { nightly: true, running: true } }).body
+  assert.match(running, /Looking now/)
+  assert.match(running, /<button type="submit" disabled>Run now/)
+  assert.doesNotMatch(evalsPage(base).body, /Learn from your corrections/)
+})

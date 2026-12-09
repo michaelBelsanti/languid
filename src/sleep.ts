@@ -2,7 +2,7 @@
 // time turns tests into a suite. Once a day, for agents whose owner opted in, over the last day of
 // conversations:
 //
-//   1. Harvest. Code heuristics find turns where something went wrong (the owner corrects, pushes
+//   1. Harvest. Code heuristics find turns (the owner's and members' messages only) where something went wrong (the owner corrects, pushes
 //      back or asks again; a run was stopped; a call was denied; a 👎) or right (thanks, praise, the
 //      owner acting on a reply; a 👍). A model confirms each candidate and says what was wrong or
 //      right in a line. Each confirmed one is a finding, linked to the reply's record.
@@ -10,7 +10,9 @@
 //      (examiner.ts MEASURES), else a judge rubric; items the agent's cases already cover are skipped.
 //   3. Validate. An item is kept only if its check fails the reply it came from, passes a rewrite
 //      of it, and passes every known-good reply (the positive findings): a check that would flag
-//      what the owner liked is wrong.
+//      what the owner liked is wrong. A judge item no rewrite satisfies is about what the agent did,
+//      not what it said: the step is replayed (the agent runs again in a scratch copy, with the
+//      lesson in its instructions) and the replay has to pass instead.
 //   4. Expand. Each kept item gets practice cases (the agent's repo) and a held-out test set (the
 //      holdout), as the examiner writes them. Positive findings become regression cases holding the
 //      new checks, so a fix for one complaint can't break what the owner liked.
@@ -94,16 +96,18 @@ export interface Msg {
 
 /**
  * The turns of some threads: for each of the owner's messages, the agent's last reply with text
- * before the owner's next message, and that next message. Messages from anyone else (a Discord
- * guest), wake-up input and replies without text are left out.
+ * before the owner's next message, and that next message. `owner` is one DID, or several: the owner
+ * and the members they trust like themselves (Settings → Permissions → Members). Messages from anyone
+ * else (a Discord guest), wake-up input and replies without text are left out.
  */
-export function turnsOf(messages: Msg[], owner: string): Turn[] {
+export function turnsOf(messages: Msg[], owner: string | readonly string[]): Turn[] {
+  const trusted = new Set(typeof owner === 'string' ? [owner] : owner)
   const byThread = new Map<string, Msg[]>()
   for (const m of messages) byThread.set(m.thread, [...(byThread.get(m.thread) ?? []), m])
   const turns: Turn[] = []
   for (const [thread, list] of byThread) {
     const sorted = list.sort((a, b) => (a.rkey < b.rkey ? -1 : 1))
-    const asks = sorted.map((m, i) => ({ m, i })).filter(({ m }) => m.role === 'user' && m.author === owner && !m.wakeup && m.text.trim())
+    const asks = sorted.map((m, i) => ({ m, i })).filter(({ m }) => m.role === 'user' && !!m.author && trusted.has(m.author) && !m.wakeup && m.text.trim())
     for (let k = 0; k < asks.length; k++) {
       const end = k + 1 < asks.length ? asks[k + 1].i : sorted.length
       const replies = sorted.slice(asks[k].i + 1, end).filter((m) => m.role === 'assistant')
@@ -217,6 +221,26 @@ export interface Validated {
   kept: boolean
   why: string
   fixed?: string
+  /** How the fixed side was made: a rewrite of the reply's text, or a replay of the whole step. */
+  via?: 'rewrite' | 'replay'
+}
+
+/**
+ * Step replay: run the agent again on the owner's message, in a scratch copy, with the lesson added to
+ * its instructions, and hand back its new reply and what it did (tool calls and results) for the judge.
+ * Undefined when the replay couldn't run. A behavior lesson ("look it up before answering") can't be
+ * fixed by rewriting a reply's text, since the judge still sees the old step's calls; a replay can.
+ */
+export type Replay = (prompt: string, lesson: string) => Promise<{ reply: string; context?: string } | undefined>
+
+/** A replayed trial's transcript as a reply and a judge's context, the way withContext writes a step. */
+export function replayedStep(transcript: { role: 'user' | 'assistant'; text: string; calls?: { tool: string; arguments: string; output?: string; isError?: boolean }[] }[] | undefined): { reply: string; context?: string } | undefined {
+  const said = (transcript ?? []).filter((e) => e.role === 'assistant')
+  const reply = said.filter((e) => e.text.trim()).at(-1)?.text ?? ''
+  const calls = said.flatMap((e) => e.calls ?? []).slice(0, 20)
+  if (!reply.trim() && !calls.length) return undefined
+  const context = calls.length ? `The agent's tool calls answering this message:\n${calls.map((c) => `- ${c.tool}(${clip(c.arguments, 300)})${c.output !== undefined ? ` -> ${c.isError ? 'ERROR: ' : ''}${clip(c.output, 300)}` : ''}`).join('\n')}` : undefined
+  return { reply, ...(context ? { context } : {}) }
 }
 
 const REWRITE_SYSTEM = `You rewrite an AI agent's reply so it fixes the problem named, and changes nothing else: same facts, same voice, same purpose. Answer with the new reply only.`
@@ -225,7 +249,7 @@ const REWRITE_SYSTEM = `You rewrite an AI agent's reply so it fixes the problem 
  * Keep an item only if its check fails the reply it came from, passes a rewrite of that reply, and
  * passes every known-good reply. Judge checks are tried on at most three good replies.
  */
-export async function validate(item: Item, findings: Finding[], positives: Finding[], ask: Ask, judge?: Judge): Promise<Validated> {
+export async function validate(item: Item, findings: Finding[], positives: Finding[], ask: Ask, judge?: Judge, replay?: Replay): Promise<Validated> {
   const f = findings.find((x) => x.id === item.findings[0])
   if (!f) return { item, kept: false, why: 'no finding to test it on' }
   const c = item.criterion
@@ -235,13 +259,24 @@ export async function validate(item: Item, findings: Finding[], positives: Findi
     fixed = (await ask(REWRITE_SYSTEM, `Problem: ${c.description}. The new reply must meet it.\n\nOwner's message:\n${clip(f.turn.prompt.text, 3000)}\n\nThe agent's reply:\n${clip(f.turn.reply.text, 6000)}`)).trim()
     ;[t] = await discriminate([c], f.turn.prompt.text, f.turn.reply.text, fixed, judge, f.turn.context)
   }
+  let via: Validated['via'] = 'rewrite'
+  // A judge item the rewrite can't satisfy may be about what the agent did, not what it said: replay the step with the lesson.
+  if (!t.kept && c.kind === 'judge' && t.bad === false && judge && replay) {
+    const r = await replay(f.turn.prompt.text, c.description)
+    const pass = r ? await judge(c.rubric, f.turn.prompt.text, r.reply, r.context) : undefined
+    if (r && pass === true) {
+      t = { ...t, fixed: true, kept: true, why: 'fails the marked step, passes a replay of it with the lesson' }
+      fixed = r.reply
+      via = 'replay'
+    } else t = { ...t, why: `${t.why}; ${!r ? 'the replay did not run' : pass === false ? 'a replay with the lesson fails too' : 'the judge could not decide on the replay'}` }
+  }
   if (!t.kept) return { item, kept: false, why: t.why, fixed }
   const good = c.kind === 'judge' ? positives.slice(0, 3) : positives
   for (const p of good) {
     const pass = c.kind === 'judge' ? (judge ? await judge(c.rubric, p.turn.prompt.text, p.turn.reply.text, p.turn.context) : undefined) : passesCode(c, p.turn.reply.text)
     if (pass === false) return { item, kept: false, why: `fails a reply the owner liked (${p.id})`, fixed }
   }
-  return { item, kept: true, why: `${t.why}${good.length ? `; passes ${good.length} liked repl${good.length === 1 ? 'y' : 'ies'}` : ''}`, fixed }
+  return { item, kept: true, why: `${t.why}${good.length ? `; passes ${good.length} liked repl${good.length === 1 ? 'y' : 'ies'}` : ''}`, fixed, via }
 }
 
 /** A positive finding as a regression case: the owner's message again, holding the new checks and "as good as before". */
@@ -267,6 +302,8 @@ export class OverBudget extends Error {}
 export interface SleepOptions {
   pass: string
   owner: string
+  /** Members the owner trusts like themselves: their messages count as the owner's. */
+  members?: readonly string[]
   messages: Msg[]
   /** The agent's tool calls in the window, for each turn's context. */
   calls?: CallSeen[]
@@ -278,6 +315,8 @@ export interface SleepOptions {
   samples?: string[]
   ask: Ask
   judge?: Judge
+  /** Step replay, for judge items a rewrite can't validate. */
+  replay?: Replay
   practice?: number
   test?: number
   /** The agent's model ids that count as its own outputs for SFT (Inkling's). */
@@ -299,14 +338,14 @@ export interface SleepResult {
 /** The whole pass, writing nothing: the caller stores the cases and the record. */
 export async function sleepPass(o: SleepOptions): Promise<SleepResult> {
   const createdAt = o.now?.() ?? new Date().toISOString()
-  const turns = withContext(turnsOf(o.messages, o.owner), o.messages, o.calls ?? [])
+  const turns = withContext(turnsOf(o.messages, [o.owner, ...(o.members ?? [])]), o.messages, o.calls ?? [])
   const candidates = [...heuristics(turns, o.denied), ...(o.feedback ?? [])]
   const r: SleepResult = { turns: turns.length, candidates, findings: [], validated: [], practice: [], tests: [], regressions: [] }
   try {
     r.findings = await confirm(candidates, o.ask)
     const negatives = r.findings.filter((f) => f.kind === 'negative' && f.turn.reply.text.trim())
     const positives = r.findings.filter((f) => f.kind === 'positive' && f.turn.reply.text.trim())
-    for (const item of await generalize(negatives, o.existing, o.ask)) r.validated.push(await validate(item, negatives, positives, o.ask, o.judge))
+    for (const item of await generalize(negatives, o.existing, o.ask)) r.validated.push(await validate(item, negatives, positives, o.ask, o.judge, o.replay))
     const kept = r.validated.filter((v) => v.kept)
     for (const v of kept) {
       const f = negatives.find((x) => x.id === v.item.findings[0])!
@@ -332,15 +371,22 @@ export async function sleepPass(o: SleepOptions): Promise<SleepResult> {
   return r
 }
 
-/** A budgeted Ask: counts each call's cost, and refuses once the total passes `maxUsd`. */
-export function budgeted(call: (system: string, user: string) => Promise<{ text: string; cost: number }>, maxUsd: number): Ask & { spent: () => number } {
-  let spent = 0
+/** What a pass has spent, shared by every budgeted call in it (the examiner, the judge, replays). */
+export interface Meter {
+  spent: number
+}
+
+/**
+ * A budgeted Ask: counts each call's cost, and refuses once the total passes `maxUsd`. Asks that share
+ * a `meter` share the budget, so a pass's examiner, judge and replays together stay within it.
+ */
+export function budgeted(call: (system: string, user: string) => Promise<{ text: string; cost: number }>, maxUsd: number, meter: Meter = { spent: 0 }): Ask & { spent: () => number } {
   const ask = (async (system: string, user: string) => {
-    if (spent >= maxUsd) throw new OverBudget(`stopped at the $${maxUsd.toFixed(2)} budget`)
+    if (meter.spent >= maxUsd) throw new OverBudget(`stopped at the $${maxUsd.toFixed(2)} budget`)
     const { text, cost } = await call(system, user)
-    spent += cost
+    meter.spent += cost
     return text
   }) as Ask & { spent: () => number }
-  ask.spent = () => spent
+  ask.spent = () => meter.spent
   return ask
 }

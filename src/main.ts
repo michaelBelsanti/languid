@@ -2424,7 +2424,7 @@ async function main() {
         const signals = Object.entries(r.signals ?? {}).filter(([, v]) => v.candidates).map(([k, v]) => `${k} ${v.confirmed}/${v.candidates}`).join(', ')
         console.log(`${c.bold(`pass ${r.pass}`)}  ${r.turns} turns  $${((r.costUsdMicros ?? 0) / 1e6).toFixed(3)}${r.stopped ? c.dim(`  (${r.stopped})`) : ''}`)
         console.log(`signals (confirmed/found): ${signals || 'none'}`)
-        for (const k of r.items ?? []) console.log(`  ${k.kept ? c.green('kept   ') : c.dim('dropped')} ${k.id}: ${k.description} ${c.dim(`(${k.why})`)}`)
+        for (const k of r.items ?? []) console.log(`  ${k.kept ? c.green(k.via === 'replay' ? 'replayed' : 'kept    ') : c.dim('dropped ')} ${k.id}: ${k.description} ${c.dim(`(${k.why})`)}`)
         console.log(`added ${added.practice.length} practice, ${added.tests.length} held-out test and ${added.regressions.length} regression cases. Undo: languid eval sleep ${name} --undo ${r.pass}`)
         return
       }

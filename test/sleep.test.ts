@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { checkCase } from '../src/evals.ts'
-import { budgeted, confirm, generalize, heuristics, OverBudget, overlap, sleepPass, turnsOf, validate, withContext, type Finding, type Msg, type Turn } from '../src/sleep.ts'
+import { budgeted, confirm, generalize, heuristics, OverBudget, overlap, replayedStep, sleepPass, turnsOf, validate, withContext, type Finding, type Msg, type Turn } from '../src/sleep.ts'
 
 const OWNER = 'did:plc:owner'
 let n = 0
@@ -43,6 +43,8 @@ test('turns: the owner’s messages with the agent’s last reply with text, and
     ['b', 'please check the release notes for version 1.8.5', 'Here they are: pi retries through restarts.', 'done, ran it'],
   ])
   assert.equal(turns[3].reply.stopped, true)
+  // A member the owner trusts like themselves counts as the owner: the guest's thread is in then.
+  assert.deepEqual(turnsOf(day(), [OWNER, 'did:plc:guest']).filter((t) => t.thread === 'c').map((t) => t.prompt.text), ['a guest message'])
 })
 
 test('heuristics find corrections, re-asks, stops, denials, praise and follow-through', () => {
@@ -177,4 +179,48 @@ test('each turn carries its context: earlier messages and the tool calls answeri
   const bad: Finding = { id: 'f', signal: 'correction', kind: 'negative', turn: t, note: 'posted in #dev' }
   await validate(item, [bad], [], async () => 'Sent via the feedback tool.', async (_r, _p, reply, context) => (seen.push(context), reply.includes('feedback tool')))
   assert.deepEqual(seen, [t.context, t.context])
+})
+
+test('step replay: a behavior lesson no rewrite fixes is kept when a replay of the step with the lesson passes', async () => {
+  const t: Turn = { thread: 'a', prompt: { rkey: 'p', text: 'file this as feedback' }, reply: { rkey: 'r', text: 'Posted it.' }, context: "The agent's tool calls answering this message:\n- discord_send({}) -> sent" }
+  const bad: Finding = { id: 'f', signal: 'correction', kind: 'negative', turn: t, note: 'posted in Discord instead of the feedback tool' }
+  const item = { criterion: { id: 'tool', description: 'Use the feedback tool when asked to file feedback', kind: 'judge' as const, rubric: 'Passes if it called feedback_share' }, findings: ['f'] }
+  // The judge reads the step's calls: the rewrite still shows discord_send, so it fails.
+  const judge = async (_r: string, _p: string, _reply: string, context?: string) => /feedback_share/.test(context ?? '')
+  const lessons: string[] = []
+  const replay = async (_prompt: string, lesson: string) => (lessons.push(lesson), replayedStep([{ role: 'user', text: 'file this as feedback' }, { role: 'assistant', text: 'Filed.', calls: [{ tool: 'feedback_share', arguments: '{"text":"x"}', output: 'ok' }] }]))
+  const v = await validate(item, [bad], [], async () => 'Filed it as feedback.', judge, replay)
+  assert.equal(v.kept, true)
+  assert.equal(v.via, 'replay')
+  assert.match(v.why, /passes a replay/)
+  assert.deepEqual(lessons, ['Use the feedback tool when asked to file feedback'])
+  // Without replay it's dropped, as before; a replay that fails too says so.
+  assert.equal((await validate(item, [bad], [], async () => 'Filed.', judge)).kept, false)
+  const failing = await validate(item, [bad], [], async () => 'Filed.', judge, async () => ({ reply: 'Posted again.' }))
+  assert.equal(failing.kept, false)
+  assert.match(failing.why, /a replay with the lesson fails too/)
+  // Code checks never replay: a rewrite settles them.
+  const code = { criterion: { id: 'q', description: 'One question', kind: 'max' as const, measure: 'questions' as const, max: 0 }, findings: ['f'] }
+  await validate(code, [{ ...bad, turn: { ...t, reply: { rkey: 'r', text: 'Why?' } } }], [], async () => 'Why? Why?', judge, async () => assert.fail('no replay for a code check'))
+})
+
+test('replayedStep: the last reply with text and every call, as a judge reads a step', () => {
+  const r = replayedStep([
+    { role: 'user', text: 'hi' },
+    { role: 'assistant', text: '', calls: [{ tool: 'block_read', arguments: '{"label":"owner"}', output: 'Cameron' }] },
+    { role: 'assistant', text: 'Hello Cameron.', calls: [{ tool: 'web_fetch', arguments: '{}', isError: true, output: 'timeout' }] },
+  ])
+  assert.equal(r?.reply, 'Hello Cameron.')
+  assert.match(r?.context ?? '', /- block_read\(\{"label":"owner"\}\) -> Cameron\n- web_fetch\(\{\}\) -> ERROR: timeout/)
+  assert.equal(replayedStep([{ role: 'user', text: 'hi' }]), undefined)
+})
+
+test('asks that share a meter share one budget', async () => {
+  const meter = { spent: 0 }
+  const a = budgeted(async () => ({ text: '', cost: 0.3 }), 0.5, meter)
+  const b = budgeted(async () => ({ text: '', cost: 0.3 }), 0.5, meter)
+  await a('s', 'u')
+  await b('s', 'u')
+  await assert.rejects(a('s', 'u'), OverBudget)
+  assert.equal(b.spent(), 0.6)
 })

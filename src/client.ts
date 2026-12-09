@@ -88,7 +88,7 @@ export interface SleepResult {
   costUsdMicros?: number
   turns?: number
   signals?: Record<string, { candidates: number; confirmed: number }>
-  items?: { id: string; description: string; kind: string; kept: boolean; why: string }[]
+  items?: { id: string; description: string; kind: string; kept: boolean; why: string; via?: 'rewrite' | 'replay' }[]
   added?: { practice: string[]; tests: string[]; regressions: string[] }
   stopped?: string
 }

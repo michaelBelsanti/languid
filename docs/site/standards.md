@@ -1,5 +1,7 @@
 # Standards
 
+Standards are tests your agent keeps passing, made from your corrections.
+
 A standard is a test for your agent: a moment from a past conversation, plus your note on what a good reply looks like. Before you change your agent's [model](models.md) or [instructions](agents.md#write-your-agents-instructions), Languid replays your standards against the new setup, so you see whether the change breaks something that already works.
 
 Open [Standards](/agent/standards) from the menu under your agent's name to see your standards, check them, and see how each check went.
@@ -30,13 +32,42 @@ Each piece of feedback has its own page: your note, the reply you flagged, and *
 
 Your feedback itself stays held out. The practice set is what your agent can learn from; your feedback is what shows whether it did. Add `--baseline 1` to check your agent on the practice set straight away, and `languid eval results <handle> <run>` to see a run's pass rates again.
 
-## Every correction becomes a test
+## Learn from your corrections every night
 
-`languid eval sleep <handle> --nightly on` gives your agent a pass over each day's conversations while it's idle. Where you corrected it, asked again, stopped it or said no, it writes a check and practice standards for the lesson, and keeps the check only if it would have caught the reply and passes the replies you liked. Where you thanked it or acted on its reply, it writes a standard so that stays good. It spends at most $0.50 of credit a night. `languid eval sleep <handle>` runs it now, and each run prints what it added with an `--undo` line.
+Languid can read your agent's conversations each night and turn what you corrected into standards. Where you said no, asked again, stopped a run or turned down a call, it writes a test for the lesson. Where you thanked your agent or acted on a reply, it writes a test that keeps that reply as good. This spends your [credit](models.md#pay-with-languid-credit): up to $0.50 a night.
+
+Turn it on under **Learn from your corrections** on [Standards](/agent/standards):
+
+| Row | What it does |
+| --- | --- |
+| Every night | Reads the day's conversations at 10:00 UTC (2 AM Pacific), up to $0.50 of credit |
+| Last 7 days | **Run now** reads the last week once, up to $1.00 of credit. Reload the page after a few minutes |
+
+The fold under them says when Languid last looked, how many replies it read, and each lesson it found, kept or dropped with the reason.
+
+### Whose messages count
+
+Only your own messages, and those of the [members](agents.md#add-members) you added under **Settings → Permissions → Members**, count as corrections. Anyone else who talks to your agent (a Discord guest, a Bluesky or Colibri mention) never writes a lesson.
+
+### How Languid keeps a lesson
+
+Languid keeps a lesson only when its test would have caught the reply you corrected, passes a better version of it, and passes every reply you liked. A lesson about wording ("ask one question at a time") is tried on a rewrite of the reply. A lesson about what your agent did ("read the thread before answering") is tried on a replay: your agent answers your message again on a copy of itself, with the lesson added to your agent's instructions, and the judge reads what it did. The copy can't reach your computers, asks of it are turned down, and it's deleted afterwards.
+
+Each kept lesson gets about 8 practice standards your agent can learn from and 4 private ones it never sees. A lesson your existing standards already cover is skipped.
+
+### Undo a night's lessons
+
+Each look prints what it added, with an undo line. From a terminal:
+
+```sh
+languid eval sleep <handle> --since 7d        # look now
+languid eval sleep <handle> --nightly on      # or off
+languid eval sleep <handle> --undo <pass>     # take back everything one look added
+```
 
 ## Fixes in your Inbox
 
-When the nightly pass or `languid eval fix` finds a few lines of instructions that fix a lesson, your agent is checked with and without them on the lesson's held-out standards and a regression set. If the lines win by more than chance and break nothing, they show up in your [Inbox](/inbox):
+When a nightly look or `languid eval fix` finds a few lines of instructions that fix a lesson, your agent is checked with and without them on the lesson's held-out standards and a regression set. If the lines win by more than chance and break nothing, they show up in your [Inbox](/inbox):
 
 | Shows | |
 | --- | --- |
