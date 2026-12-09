@@ -5535,7 +5535,15 @@ export function createService(opts: ServeOptions) {
     if (!(model.cost?.input > 0 || model.cost?.output > 0)) throw invalid(`${id} has no Together price, so it can't be billed`)
     const auth = await models.getAuth('together').catch(() => undefined)
     if (!auth) throw new XrpcHttpError(501, 'NotConfigured', 'inference is not set up on this service')
-    if ((budgetLeft(reads.view(), caller.did) ?? Infinity) <= 0) throw new XrpcHttpError(402, 'BudgetExhausted', 'your credit is used up; add more on Billing')
+    const left = budgetLeft(reads.view(), caller.did) ?? Infinity
+    if (left <= 0) throw new XrpcHttpError(402, 'BudgetExhausted', 'your credit is used up; add more on Billing')
+    // No more output than the credit left can pay for, so one call can't run far past it.
+    const perToken = managedPrice((model.cost?.output ?? 0) / 1_000_000)
+    let outTokens: number | undefined = maxTokens
+    if (Number.isFinite(left) && perToken > 0) {
+      const affordable = Math.max(1, Math.floor(left / perToken))
+      if (affordable < (outTokens ?? model.maxTokens ?? Infinity)) outTokens = affordable
+    }
     // Holds one of the owner's model streams while it runs, like a chat turn.
     const end = limiter ? limiter.startStream(caller.did) : () => {}
     if (!end) throw new XrpcHttpError(429, 'RateLimitExceeded', 'too many model calls at once; try again shortly')
@@ -5551,14 +5559,11 @@ export function createService(opts: ServeOptions) {
             : ({ role: 'assistant', content: [{ type: 'text', text: m.content }], api: model.api, provider: model.provider, model: model.id, usage: zero, stopReason: 'stop', timestamp: now } as AssistantMessage),
         ),
       }
-      r = await models.streamSimple(model, ctx as any, { ...(maxTokens ? { maxTokens } : {}), signal: AbortSignal.timeout(15 * 60_000) }).result()
+      r = await models.streamSimple(model, ctx as any, { ...(outTokens ? { maxTokens: outTokens } : {}), signal: AbortSignal.timeout(15 * 60_000) }).result()
     } finally {
       end()
     }
-    if (r.stopReason === 'error' || r.stopReason === 'aborted') {
-      log(`ai.languid.model.complete ${agent} ${name} failed: ${r.errorMessage ?? r.stopReason}`)
-      throw new XrpcHttpError(502, 'InferenceFailed', 'the model call failed; try again')
-    }
+    // What the provider billed is charged even when the call failed or was cut off: it still generated those tokens.
     const u = r.usage
     const cost = u?.cost?.total ?? 0
     const state = readState()
@@ -5568,8 +5573,12 @@ export function createService(opts: ServeOptions) {
       o.spentUsd = (o.spentUsd ?? 0) + charged
       o.providerCostUsd = (o.providerCostUsd ?? 0) + cost
     }
-    recordUsage(state, caller.did, { at: new Date().toISOString(), agent, model: name, input: u?.input ?? 0, output: u?.output ?? 0, cached: u?.cacheRead ?? 0, cost, charged, source: 'api' })
+    if (cost > 0 || r.stopReason !== 'error') recordUsage(state, caller.did, { at: new Date().toISOString(), agent, model: name, input: u?.input ?? 0, output: u?.output ?? 0, cached: u?.cacheRead ?? 0, cost, charged, source: 'api' })
     saveState(state)
+    if (r.stopReason === 'error' || r.stopReason === 'aborted') {
+      log(`ai.languid.model.complete ${agent} ${name} failed: ${r.errorMessage ?? r.stopReason}`)
+      throw new XrpcHttpError(502, 'InferenceFailed', 'the model call failed; try again')
+    }
     log(`ai.languid.model.complete ${agent} ${name} ${r.stopReason}`)
     return {
       text: r.content.filter((c) => c.type === 'text').map((c: any) => c.text).join(''),

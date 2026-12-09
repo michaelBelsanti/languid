@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import test from 'node:test'
-import { applyStripeEvent, createCreditCheckout, creditAmount, grantCredit, grantsOf, stripeConfig, stripeWebhookSigner, verifyStripeSignature } from '../src/billing.ts'
+import { applyStripeEvent, grantFamiliarCredit, createCreditCheckout, creditAmount, grantCredit, grantsOf, stripeConfig, stripeWebhookSigner, verifyStripeSignature } from '../src/billing.ts'
 
 test('an amount the owner types: whole dollars from $10 to $500', () => {
   assert.equal(creditAmount('37'), 37)
@@ -186,4 +186,13 @@ test('starting a Familiar plan again buys a seat for each paused one', async () 
   const state = owner()
   applyStripeEvent(state, { type: 'checkout.session.completed', data: { object: { mode: 'subscription', subscription: 'sub_g', client_reference_id: 'did:x', payment_status: 'paid', metadata: { kind: 'familiar', did: 'did:x', seats: '3' } } } })
   assert.equal(state.billing['did:x'].familiar.seats, 3)
+})
+
+test('a seat added late in the month gets only that part of the month\'s credit; a new month gets it all', () => {
+  const state: any = { owners: { 'did:plc:a': { budgetUsd: 0 } } }
+  const end = '2026-12-31T00:00:00.000Z'
+  assert.equal(grantFamiliarCredit(state, 'did:plc:a', { id: 'sub_1', status: 'active', periodEnd: end, seats: 1 }, '2026-12-01T00:00:00.000Z'), 4)
+  const late = grantFamiliarCredit(state, 'did:plc:a', { id: 'sub_1', status: 'active', periodEnd: end, seats: 2 }, '2026-12-30T00:00:00.000Z')
+  assert.ok(late > 0 && late < 0.2, String(late))
+  assert.equal(grantFamiliarCredit(state, 'did:plc:a', { id: 'sub_1', status: 'active', periodEnd: '2027-01-31T00:00:00.000Z', seats: 2 }, '2026-12-31T00:01:00.000Z'), 8)
 })

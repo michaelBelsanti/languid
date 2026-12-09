@@ -245,13 +245,22 @@ export type StripeSubscription = { id?: string; items?: { data?: { id?: string; 
  * subscription, the period and the seat count, so a redelivered event or a later event in the same period grants
  * nothing, and a seat added mid-period grants only its own share). Owners with no budget (unlimited) get nothing.
  */
+/** A billing month, for prorating seat credit. */
+const MONTH_MS = (365.25 / 12) * 86_400_000
+
 export function grantFamiliarCredit(state: State, did: string, sub: { id: string; status: string; periodEnd?: string; seats?: number }, at: string): number {
   if (!isActive(sub) || isComp(sub) || !sub.periodEnd || sub.status === 'past_due') return 0
   if (state.owners?.[did]?.budgetUsd === undefined) return 0
   const seats = Math.max(0, Math.floor(sub.seats ?? 1))
+  // A seat first granted partway through the month gets that part of the month's credit, as its charge was prorated:
+  // otherwise seats added on the last day and dropped before renewal buy $4 of credit each for cents.
+  const left = (Date.parse(sub.periodEnd) - Date.parse(at)) / MONTH_MS
+  const share = !Number.isFinite(left) || left >= 0.97 ? 1 : Math.max(0, Math.min(1, left))
+  const usd = Math.round(FAMILIAR_CREDIT_USD * share * 100) / 100
   let granted = 0
+  if (usd <= 0) return 0
   for (let n = 1; n <= seats; n++) {
-    if (grantCredit(state, `familiar:${sub.id}:${sub.periodEnd}:${n}`, { did, usd: FAMILIAR_CREDIT_USD, source: 'familiar', at })) granted += FAMILIAR_CREDIT_USD
+    if (grantCredit(state, `familiar:${sub.id}:${sub.periodEnd}:${n}`, { did, usd, source: 'familiar', at })) granted += usd
   }
   return granted
 }
