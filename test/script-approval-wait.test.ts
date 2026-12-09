@@ -31,9 +31,11 @@ const create = `return await tools.ai_languid_machine_create({ name: 'Digest', g
 
 test("an approval longer than the script's time limit isn't cut off, and the allowed call runs", async (t) => {
   const saved = { ...scriptLimits }
-  scriptLimits.ms = scriptLimits.askingMs = 300
+  // Room for the script's own work while the full suite loads the machine (300 ms timed out there); the owner
+  // still answers well after the limit, which is what this test is about.
+  scriptLimits.ms = scriptLimits.askingMs = 1500
   t.after(() => Object.assign(scriptLimits, saved))
-  const { store, created } = slowOwner(1000)
+  const { store, created } = slowOwner(4000)
   const out = await runScript(store, create, undefined, undefined, 'call1')
   assert.equal(out.isError, false, out.text)
   assert.equal(created.length, 1, 'the call ran once the owner said yes')
