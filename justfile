@@ -77,10 +77,10 @@ wt-remove path *flags:
 deploy: _clean check deploy-host restart-local-runner
     @echo "deployed $(git rev-parse --short HEAD)"
 
-# Deploy the languid service (Fly, tailnet only), then smoke-check it (scripts/smoke.ts): fails loudly if the live service is broken
+# Deploy the languid service (Fly, tailnet only), then smoke-check it (scripts/smoke.ts): fails loudly if the live service is broken.
+# Waits its turn behind another deploy; if origin/main moved meanwhile, deploys that (deploy/fly/locked.sh)
 deploy-host: _clean _preflight
-    deploy/fly/locked.sh fly deploy . -a {{host_app}} --config deploy/fly/host.toml --image-label {{label}} --depot=true
-    node scripts/smoke.ts https://languid.ai --version {{trim_start_match(label, "git-")}}
+    DEPLOY_RECIPE=deploy-host DEPLOY_APP={{host_app}} deploy/fly/locked.sh sh -c 'fly deploy . -a {{host_app}} --config deploy/fly/host.toml --image-label {{label}} --depot=true && node scripts/smoke.ts https://languid.ai --version {{trim_start_match(label, "git-")}}'
 
 # Build and push the self-host image from origin/main to ATCR (atproto's container registry), as the Languid account: <image>:git-<commit> and :latest. Needs ATCR_APP_PASSWORD in the secrets source (an app password of LANGUID_BRAND_HANDLE's account)
 publish-image: _clean
@@ -97,11 +97,11 @@ publish-image: _clean
 
 # Deploy the PDS (rarely needed: it doesn't run languid code)
 deploy-pds: _clean
-    deploy/fly/locked.sh fly deploy . -a {{pds_app}} --config deploy/fly/pds.toml --image-label {{label}} --depot=true --ha=false
+    DEPLOY_RECIPE=deploy-pds deploy/fly/locked.sh fly deploy . -a {{pds_app}} --config deploy/fly/pds.toml --image-label {{label}} --depot=true --ha=false
 
 # Deploy the group host for Atmosphere groups (groups.languid.ai): the released bluesky-social/group-host image
 deploy-groups: _clean
-    deploy/fly/locked.sh fly deploy . -a languid-groups --config deploy/fly/groups.toml --image-label {{label}} --depot=true --ha=false
+    DEPLOY_RECIPE=deploy-groups deploy/fly/locked.sh fly deploy . -a languid-groups --config deploy/fly/groups.toml --image-label {{label}} --depot=true --ha=false
 
 # Restart this computer's runner (systemd user unit) so it runs the checked-out code
 restart-local-runner:
