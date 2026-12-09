@@ -144,6 +144,9 @@ pub struct Session {
     pub handle: String,
     #[serde(default)]
     pub agents: Vec<String>,
+    /// Each agent's handle by name, for its pages' addresses.
+    #[serde(default, rename = "agentHandles")]
+    pub agent_handles: std::collections::HashMap<String, String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]

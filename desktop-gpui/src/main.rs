@@ -32,6 +32,13 @@ impl AssetSource for Assets {
             "snail.svg" => Some(include_bytes!("../assets/snail.svg").as_slice().into()),
             "spiral.svg" => Some(include_bytes!("../assets/spiral.svg").as_slice().into()),
             "shell.svg" => Some(include_bytes!("../assets/shell.svg").as_slice().into()),
+            "logo.svg" => Some(include_bytes!("../assets/logo.svg").as_slice().into()),
+            "home.svg" => Some(include_bytes!("../assets/home.svg").as_slice().into()),
+            "inbox.svg" => Some(include_bytes!("../assets/inbox.svg").as_slice().into()),
+            "threads.svg" => Some(include_bytes!("../assets/threads.svg").as_slice().into()),
+            "memory.svg" => Some(include_bytes!("../assets/memory.svg").as_slice().into()),
+            "routines.svg" => Some(include_bytes!("../assets/routines.svg").as_slice().into()),
+            "settings.svg" => Some(include_bytes!("../assets/settings.svg").as_slice().into()),
             _ => None,
         })
     }
@@ -66,6 +73,10 @@ struct Languid {
     agents: Vec<String>,
     agent: Option<String>,
     menu_open: bool,
+    /// The threads list beside the rail (the rail's Threads button).
+    threads_open: bool,
+    account_open: bool,
+    agent_handles: std::collections::HashMap<String, String>,
     threads: Vec<ThreadInfo>,
     thread: Option<String>,
     turns: Vec<Turn>,
@@ -92,6 +103,9 @@ impl Languid {
             agents: vec![],
             agent: None,
             menu_open: false,
+            threads_open: true,
+            account_open: false,
+            agent_handles: Default::default(),
             threads: vec![],
             thread: None,
             turns: vec![],
@@ -212,6 +226,7 @@ impl Languid {
                     let wanted = std::env::var("LANGUID_AGENT").ok();
                     this.agent = wanted.filter(|a| s.agents.contains(a)).or_else(|| s.agents.first().cloned());
                     this.agents = s.agents;
+                    this.agent_handles = s.agent_handles;
                     this.loading = false;
                     this.load_threads(true, cx);
                 }
@@ -551,6 +566,149 @@ impl Languid {
         div().size_full().flex().items_center().justify_center().child(body)
     }
 
+    /// Open one of Languid's web pages (the rail's buttons for what the app doesn't draw yet).
+    fn open_web(&self, path: &str) {
+        let _ = open::that_detached(format!("{}{}", self.service, path));
+    }
+
+    /// The agent's pages on the web: /agents/<handle>.
+    fn agent_path(&self) -> String {
+        let a = self.agent.clone().unwrap_or_default();
+        let h = self.agent_handles.get(&a).cloned().unwrap_or(a);
+        format!("/agents/{h}")
+    }
+
+    /// The rail (Foot and shell, "Rail + Trail"): a 64px column of 40px icon buttons. The snail at
+    /// the top, then Home, Inbox, Threads, Memory and Routines; Settings and the account at the foot.
+    /// Threads shows the list beside it; the rest open on the web for now.
+    fn render_rail(&mut self, t: Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        let button = |id: &'static str, icon: &'static str, on: bool| {
+            div()
+                .id(id)
+                .size(px(40.))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(12.))
+                .text_color(if on { t.fg } else { t.muted })
+                .when(on, |d| d.bg(t.tint2))
+                .when(!on, |d| d.hover(move |s| s.bg(t.tint).text_color(t.fg)))
+                .cursor_pointer()
+                .child(svg().path(icon).size(px(20.)).text_color(if on { t.fg } else { t.muted }))
+        };
+        let web = |path: &'static str| cx.listener(move |this: &mut Self, _: &gpui::ClickEvent, _, _| this.open_web(path));
+        let agent_page = |sub: &'static str| {
+            cx.listener(move |this: &mut Self, _: &gpui::ClickEvent, _, _| {
+                let p = format!("{}{sub}", this.agent_path());
+                this.open_web(&p)
+            })
+        };
+        let initial = self.handle.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().to_string()).unwrap_or_else(|| "?".into());
+        let mut account = div().relative().child(
+            div()
+                .id("account")
+                .size(px(40.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .child(
+                    div()
+                        .size(px(30.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded_full()
+                        .border_1()
+                        .border_color(t.line)
+                        .font_family(DISPLAY)
+                        .text_size(px(T_XS))
+                        .text_color(t.fg)
+                        .child(initial),
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.account_open = !this.account_open;
+                    cx.notify();
+                })),
+        );
+        if self.account_open {
+            let row = |id: &'static str, text: &'static str| {
+                div()
+                    .id(id)
+                    .px(px(S3))
+                    .py(px(S2))
+                    .rounded(px(10.))
+                    .text_size(px(T_SM))
+                    .text_color(t.fg)
+                    .hover(move |s| s.bg(t.tint2))
+                    .cursor_pointer()
+                    .child(text)
+            };
+            account = account.child(deferred(
+                anchored().anchor(gpui::Anchor::BottomLeft).child(
+                    div()
+                        .id("account-menu")
+                        .ml(px(52.))
+                        .w(px(256.))
+                        .p(px(6.))
+                        .bg(t.bg)
+                        .border_1()
+                        .border_color(t.line)
+                        .rounded(px(R_PANEL))
+                        .flex()
+                        .flex_col()
+                        .child(div().px(px(S3)).py(px(S2)).text_size(px(T_XS)).text_color(t.muted).child(self.handle.clone()))
+                        .child(row("open-web", "Open Languid in the browser").on_click(web("/")))
+                        .child(row("docs", "Docs").on_click(web("/docs")))
+                        .child(div().my(px(S1)).h(px(1.)).bg(t.hair))
+                        .child(row("sign-out", "Sign out").on_click(cx.listener(|this, _, _, cx| {
+                            this.account_open = false;
+                            this.sign_out(cx)
+                        })))
+                        .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                            this.account_open = false;
+                            cx.notify();
+                        })),
+                ),
+            ));
+        }
+        titlebar(div().id("rail"))
+            .w(px(64.))
+            .h_full()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(px(6.))
+            .pt(px(if cfg!(target_os = "macos") { RAIL_TOP_MAC } else { 20. }))
+            .pb(px(S4))
+            .border_r_1()
+            .border_color(t.hair)
+            .child(
+                div()
+                    .id("logo")
+                    .mb(px(14.))
+                    .cursor_pointer()
+                    .child(svg().path("logo.svg").w(px(34.)).h(px(24.)).text_color(t.fg))
+                    .on_click(web("/")),
+            )
+            .child(button("rail-home", "home.svg", false).on_click(web("/")))
+            .child(button("rail-inbox", "inbox.svg", false).on_click(web("/inbox")))
+            .when(self.agent.is_some(), |d| {
+                d.child(button("rail-threads", "threads.svg", self.threads_open).on_click(cx.listener(|this, _, _, cx| {
+                    this.threads_open = !this.threads_open;
+                    cx.notify();
+                })))
+                .child(button("rail-memory", "memory.svg", false).on_click(agent_page("/memory")))
+                .child(button("rail-routines", "routines.svg", false).on_click(agent_page("/routines")))
+            })
+            .child(div().flex_1())
+            .child(button("rail-settings", "settings.svg", false).on_click(web("/settings")))
+            .child(account)
+    }
+
+    /// The agent's threads, beside the rail.
     fn render_sidebar(&mut self, t: Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let current = self.thread.clone();
         let rows = self.threads.iter().map(|th| {
@@ -576,7 +734,7 @@ impl Languid {
                 .on_click(cx.listener(move |this, _, _, cx| this.open_thread(rkey.clone(), cx)))
         });
         div()
-            .w(px(264.))
+            .w(px(256.))
             .h_full()
             .flex()
             .flex_col()
@@ -584,56 +742,25 @@ impl Languid {
             .border_r_1()
             .border_color(t.hair)
             .child(
-                // Lockup: the snail, then the wordmark. On a Mac the window buttons sit at its left.
-                titlebar(div().id("titlebar-left"))
+                titlebar(div().id("threads-top"))
                     .h(px(64.))
+                    .flex_none()
                     .px(px(S4))
-                    .when(cfg!(target_os = "macos"), |d| d.pl(px(TRAFFIC_LIGHTS)))
                     .flex()
                     .items_center()
-                    .gap(px(S2))
-                    .child(svg().path("snail.svg").size(px(18.)).text_color(t.fg))
-                    .child(display("Languid", D_SM).text_color(t.fg)),
+                    .child(display("Threads", D_SM).text_color(t.fg)),
             )
-            .child(div().px(px(S4)).pb(px(S2)).child(label("Threads", t)))
             .child(
                 div()
                     .id("threads")
                     .flex_1()
                     .overflow_y_scroll()
                     .px(px(S2))
+                    .pb(px(S3))
                     .flex()
                     .flex_col()
                     .gap(px(2.))
                     .children(rows),
-            )
-            .child(
-                div()
-                    .px(px(S4))
-                    .py(px(S3))
-                    .border_t_1()
-                    .border_color(t.hair)
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .child(
-                        div()
-                            .text_size(px(T_XS))
-                            .text_color(t.muted)
-                            .overflow_hidden()
-                            .text_ellipsis()
-                            .child(self.handle.clone()),
-                    )
-                    .child(
-                        div()
-                            .id("sign-out")
-                            .text_size(px(T_XS))
-                            .text_color(t.muted)
-                            .cursor_pointer()
-                            .hover(move |s| s.text_color(t.fg))
-                            .child("Sign out")
-                            .on_click(cx.listener(|this, _, _, cx| this.sign_out(cx))),
-                    ),
             )
     }
 
@@ -856,8 +983,8 @@ fn pick(a: gpui::WindowAppearance) -> Theme {
     }
 }
 
-/// Room at the left of the sidebar's top row for the Mac's window buttons.
-const TRAFFIC_LIGHTS: f32 = 84.;
+/// On a Mac the window buttons sit at the top of the rail, over the snail.
+const RAIL_TOP_MAC: f32 = 44.;
 
 /// The paper runs under a transparent title bar, so a top row of the app stands in for it:
 /// drag the window by it, and double-click to zoom, as the system's own would.
@@ -889,8 +1016,10 @@ impl Render for Languid {
         if self.client.is_none() {
             return root.child(self.render_sign_in(t, cx)).into_any_element();
         }
+        let threads = self.threads_open && self.agent.is_some();
         root.flex()
-            .child(self.render_sidebar(t, cx))
+            .child(self.render_rail(t, cx))
+            .when(threads, |d| d.child(self.render_sidebar(t, cx)))
             .child(
                 div()
                     .flex_1()
@@ -927,7 +1056,7 @@ fn main() {
                     titlebar: Some(gpui::TitlebarOptions {
                         title: Some("Languid".into()),
                         appears_transparent: cfg!(target_os = "macos"),
-                        traffic_light_position: Some(gpui::point(px(20.), px(25.))),
+                        traffic_light_position: Some(gpui::point(px(10.), px(16.))),
                     }),
                     ..Default::default()
                 },

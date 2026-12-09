@@ -5,6 +5,7 @@ A native desktop client for Languid, built on [GPUI](https://github.com/zed-indu
 What works so far:
 
 - **Sign in** through your browser, the same way `languid login` does: the app shows a code, opens the sign-in page, and waits for you to approve. The sign-in is kept in the system keychain (Keychain on macOS, Secret Service on Linux, Credential Manager on Windows). Without a keychain it lasts until you quit.
+- **The rail**, as on the web: the snail, Home, Inbox, Threads, Memory and Routines, then Settings and your account at the foot. Threads shows the list beside it; the others open that page on the web for now.
 - **Agent switcher**: your agents, from the header.
 - **Threads**: the agent's threads, most recent first.
 - **Chat**: a thread's history, and new messages with the reply appearing as it's written, the turning shell while the agent works and the step count when it's done. An action that needs your OK says so; answer it in Languid's Inbox for now.
