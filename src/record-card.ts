@@ -122,11 +122,11 @@ function question(w: RecordWrite): { verb: string; sub?: string } {
     case 'app.bsky.graph.block':
       return { verb: del ? 'unblock someone on Bluesky' : 'block someone on Bluesky' }
     case 'app.bsky.actor.profile':
-      return { verb: del ? 'remove its Bluesky profile' : 'change its Bluesky profile' }
+      return { verb: del ? 'remove the Bluesky profile' : 'change the Bluesky profile' }
     case 'app.bsky.feed.threadgate':
-      return { verb: 'change who can reply to its post' }
+      return { verb: 'change who can reply to a post' }
     case 'app.bsky.feed.postgate':
-      return { verb: 'change who can quote its post' }
+      return { verb: 'change who can quote a post' }
   }
   const what = lexiconDescription(w.collection)
   const verb = del ? 'delete a record' : w.op === 'put' ? 'write a record' : 'create a record'

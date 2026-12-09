@@ -34,7 +34,12 @@ export const MAX_SCOPE_REQUESTS = 10
 
 /** Whether an NSID's lexicon is published (`_lexicon.<authority>` names a repo holding com.atproto.lexicon.schema/<nsid>). */
 export async function lexiconPublished(nsid: string, localPds: string, signal?: AbortSignal): Promise<boolean> {
-  return (await lexiconDoc(nsid, localPds, signal).catch(() => undefined))?.id === nsid
+  try {
+    return (await lexiconDoc(nsid, localPds, signal))?.id === nsid
+  } catch {
+    // No _lexicon record, or its repo didn't answer: not published.
+    return false
+  }
 }
 
 /** A published lexicon's schema record (DNS `_lexicon` TXT, then its repo's com.atproto.lexicon.schema record), or undefined. */
