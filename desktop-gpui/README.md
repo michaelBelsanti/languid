@@ -25,7 +25,7 @@ On Debian or Ubuntu, install GPUI's libraries first:
 sudo apt install build-essential pkg-config libfontconfig-dev libwayland-dev libxkbcommon-dev libxcb1-dev libxkbcommon-x11-dev libvulkan1
 ```
 
-On macOS you need Xcode's command line tools (`xcode-select --install`), and Xcode itself if the Metal shaders fail to build.
+On macOS you need Xcode's command line tools (`xcode-select --install`). The Metal shaders compile when the app starts (GPUI's `runtime_shaders`), so the Metal toolchain isn't needed.
 
 | Setting | What it does |
 | --- | --- |
