@@ -230,7 +230,7 @@ export function machineHref(agent: string, m: NonNullable<Suggestion['machine']>
   return `${agentBase(agent)}/routines?${q}#new`
 }
 
-/** Home's main column, about `agent` (the one the sidebar shows), called `name`. `draft` fills the box (a suggestion's link). */
+/** Home's main column, about `agent` (the one the sidebar shows), called `name` (empty: the owner's own unnamed account). `draft` fills the box (a suggestion's link). */
 export function homeMain(v: HomeView, o: { agent: string; name: string; notice?: string; error?: string; sendError?: string; showSetup?: boolean; draft?: string }): string {
   const base = agentBase(o.agent)
   const ask =
@@ -239,10 +239,10 @@ export function homeMain(v: HomeView, o: { agent: string; name: string; notice?:
     // The chat's box: one row that grows, + at the left, Send at the right (filled once there's text); the model under it.
     `<div class="ask-box"><div class="tray" hidden></div>` +
     `<label class="plus" title="Add an image" hidden>${PLUS}<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple aria-label="Add an image"></label>` +
-    `<textarea name="text" rows="1" aria-label="Message" placeholder="What should ${esc(o.name)} work on?" required maxlength="20000"${o.draft ? ' autofocus' : ''}>${esc(o.draft ?? '')}</textarea>` +
+    `<textarea name="text" rows="1" aria-label="Message" placeholder="${o.name ? `What should ${esc(o.name)} work on?` : 'What should we work on?'}" required maxlength="20000"${o.draft ? ' autofocus' : ''}>${esc(o.draft ?? '')}</textarea>` +
     `<button class="go" aria-label="Send" title="Send">${UP}</button></div>` +
     (v.model
-      ? `<div class="bar"><button type="button" class="model" aria-haspopup="listbox" aria-expanded="false" aria-controls="home-models" data-value="${esc(v.modelValue ?? '')}" title="${esc(o.name)}’s model for new threads">${SPARK}<span>${esc(v.model)}</span>${CHEV}</button>` +
+      ? `<div class="bar"><button type="button" class="model" aria-haspopup="listbox" aria-expanded="false" aria-controls="home-models" data-value="${esc(v.modelValue ?? '')}" title="${o.name ? `${esc(o.name)}’s model` : 'Model'} for new threads">${SPARK}<span>${esc(v.model)}</span>${CHEV}</button>` +
         `<div class="model-menu" id="home-models" role="listbox" aria-label="Model" hidden>` +
         (v.modelChoices ?? []).map((m) => `<button type="button" role="option" class="opt" data-value="${esc(m.value)}" data-label="${esc(m.name)}" aria-selected="${m.value === v.modelValue}"><span>${esc(m.name)}</span>${PICKED}</button>`).join('') +
         `<a class="all" href="${base}/settings#model">All models and reasoning</a></div></div>`

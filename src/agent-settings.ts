@@ -282,7 +282,9 @@ export function agentSettingsPage(v: SettingsView): Page {
   const current = `${v.model.provider}/${v.model.id}`
   const currentModel = v.models.find((m) => `${m.provider}/${m.id}` === current)
 
-  const shown = v.displayName || v.agent
+  // The owner's own account goes by its handle: its name (cameron-stream) is only a key (2026-12-09).
+  const unnamed = v.ownAccount ? v.handle : v.agent
+  const shown = v.displayName || unnamed
 
   // ---- display name and handle
   const handleLabel = v.handle.endsWith(v.handleDomain) ? v.handle.slice(0, -v.handleDomain.length) : v.handle
@@ -298,10 +300,10 @@ export function agentSettingsPage(v: SettingsView): Page {
     `</section>`
   const nameCard =
     `<section class="card" id="name"><h2>Display name</h2>` +
-    `<p class="muted">Shown in Languid and on ${esc(shown)}’s profile. Leave it empty to use <b>${esc(v.agent)}</b>.</p>` +
+    `<p class="muted">${v.ownAccount ? 'Shown in Languid' : `Shown in Languid and on ${esc(shown)}’s profile`}. Leave it empty to use <b>${esc(unnamed)}</b>.</p>` +
     form(
       'name',
-      `<div class="field"><input name="displayName" value="${esc(v.displayName ?? '')}" placeholder="${esc(v.agent)}" maxlength="${SETTINGS_LIMITS.displayName}" aria-label="Display name" autocomplete="off"><button class="small">Save</button></div>`,
+      `<div class="field"><input name="displayName" value="${esc(v.displayName ?? '')}" placeholder="${esc(unnamed)}" maxlength="${SETTINGS_LIMITS.displayName}" aria-label="Display name" autocomplete="off"><button class="small">Save</button></div>`,
     ) +
     `</section>`
 
@@ -637,7 +639,7 @@ export function agentSettingsPage(v: SettingsView): Page {
     const clear = t.recent.length || fb.length ? form('telemetry-clear', `<button class="k-quiet">Delete all reports and feedback</button>`) : ''
     reportsCard =
       `<section class="card" id="errors"><h2>Error reports</h2>` +
-      `<p class="muted">What failed and where, with secrets removed, and feedback ${esc(v.agent)} sends. Never your messages, prompts or tool output.</p>` +
+      `<p class="muted">What failed and where, with secrets removed, and feedback ${esc(shown)} sends. Never your messages, prompts or tool output.</p>` +
       state +
       list +
       feedbackList +
@@ -649,7 +651,7 @@ export function agentSettingsPage(v: SettingsView): Page {
     `<section class="card" id="about"><h2>About</h2><dl class="facts">` +
     `<dt>Display name</dt><dd>${esc(shown)}</dd>` +
     `<dt>Handle</dt><dd>${esc(v.handle)}</dd>` +
-    `<dt>Name</dt><dd>${esc(v.agent)}</dd>` +
+    (v.ownAccount ? '' : `<dt>Name</dt><dd>${esc(v.agent)}</dd>`) +
     `<dt>DID</dt><dd><code>${esc(v.did)}</code></dd>` +
     `</dl></section>`
 

@@ -66,12 +66,13 @@ const GOAL_STARTERS: Record<AboutGoal, Suggestion> = {
 
 /**
  * The static ones: picking up the latest thread (or a starter for what they want help with), a Machine for their goal,
- * and telling the agent about a project. Starters with no threads.
+ * and telling the agent about a project. Starters with no threads. An empty `name` is the owner's own unnamed account.
  */
 export function staticSuggestions(o: { name: string; latest?: { rkey: string; name: string; ago: string }; goal?: AboutGoal }): Suggestion[] {
   const machine: Suggestion = GOAL_MACHINES[o.goal ?? 'look']
-  const project: Suggestion = { text: 'Here’s a project I’m working on…', sub: `Tell ${o.name} what you’re up to` }
-  if (!o.latest) return [o.goal ? GOAL_STARTERS[o.goal] : { text: 'What can you help me with?', sub: `A good first question for ${o.name}` }, machine, o.goal ? { text: 'What can you help me with?', sub: `A good first question for ${o.name}` } : project]
+  const project: Suggestion = { text: 'Here’s a project I’m working on…', sub: o.name ? `Tell ${o.name} what you’re up to` : 'Start with your project' }
+  const first: Suggestion = { text: 'What can you help me with?', sub: o.name ? `A good first question for ${o.name}` : 'A good first question' }
+  if (!o.latest) return [o.goal ? GOAL_STARTERS[o.goal] : first, machine, o.goal ? first : project]
   return [{ text: `Pick up “${clip(o.latest.name, 60)}”`, sub: `From ${o.latest.ago}`, thread: o.latest.rkey }, machine, o.goal ? GOAL_STARTERS[o.goal] : project]
 }
 

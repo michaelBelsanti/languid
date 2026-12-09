@@ -476,5 +476,10 @@ export function getAgent(state: State, name: string): AgentEntry {
   return a
 }
 
-/** What an agent is called in the app: its display name, or else its name. */
-export const displayNameOf = (entry: { name: string; displayName?: string }) => entry.displayName?.trim() || entry.name
+/**
+ * What an agent is called in the app: its display name, or else its name. An agent on an account the owner
+ * already had (`self`) has a name made from its handle (cameron-stream), a key that is never shown: the handle is
+ * (Cameron, 2026-12-09).
+ */
+export const displayNameOf = (entry: { name: string; displayName?: string; self?: true; agent?: { handle: string } }) =>
+  entry.displayName?.trim() || (entry.self && entry.agent?.handle ? entry.agent.handle : entry.name)

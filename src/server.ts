@@ -7408,7 +7408,9 @@ export function createService(opts: ServeOptions) {
     const first = threads[0]
     const age = first ? ago(first.updatedAt, now) : ''
     const answers = aboutAnswers(ownerProfiles.get(did))
-    const fallback = staticSuggestions({ name, ...(answers?.goal ? { goal: answers.goal } : {}), ...(first ? { latest: { rkey: first.rkey, name: first.name, ago: age === 'now' ? 'just now' : /^\d/.test(age) ? `${age} ago` : age } } : {}) })
+    // The owner's own account with no display name goes unnamed, as in Home's box.
+    const unnamed = h.entry.agent.did === did && !h.entry.displayName?.trim()
+    const fallback = staticSuggestions({ name: unnamed ? '' : name, ...(answers?.goal ? { goal: answers.goal } : {}), ...(first ? { latest: { rkey: first.rkey, name: first.name, ago: age === 'now' ? 'just now' : /^\d/.test(age) ? `${age} ago` : age } } : {}) })
     let day = new Date(now).toISOString().slice(0, 10)
     try { day = new Intl.DateTimeFormat('en-CA', { timeZone: zone }).format(new Date(now)) } catch {}
     // Turned off: the fixed ideas, with no request to a model.
@@ -7619,7 +7621,8 @@ export function createService(opts: ServeOptions) {
         handle: who.handle, did: who.did, agents: home.order,
         ...(deleted ? { notice: `Deleted ${deleted}. Its account can be restored for ${DELETE_GRACE_DAYS} days; ask the Languid maintainer.` } : {}),
         ...(failed ? { error: failed } : {}),
-        displayNames: Object.fromEntries(names.map((n) => [n, displayNameOf(state.agents[n])])),
+        // The owner's own account with no display name of its own goes unnamed on Home ("What should we work on?").
+        displayNames: Object.fromEntries(names.map((n) => [n, isOwnAccountAgent(state.agents[n].agent.did, who.did) && !state.agents[n].displayName?.trim() ? '' : displayNameOf(state.agents[n])])),
       }))
     }
     const landingQuery = req.method === 'GET' ? new URL(req.url ?? '/', 'http://x').searchParams : undefined

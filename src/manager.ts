@@ -660,7 +660,7 @@ export async function createLinkedAgent(
     const create = (collection: string, rkey: string, value: object) => ({ op: 'create' as const, collection, rkey, value: { $type: collection, ...value } })
     const writes = [
       create(NSID.agentConfig, 'self', config),
-      ...initialBlocks(name, agent.did, owner.did, opts.ownerAbout, opts.onboarding).map((b) => create(NSID.block, b.label, b)),
+      ...initialBlocks(agent.handle, agent.did, owner.did, opts.ownerAbout, opts.onboarding).map((b) => create(NSID.block, b.label, b)),
       ...toolDefinitionRecords().map((d) => create(NSID.toolDefinition, d.name, d)),
     ]
     for (let i = 0; i < writes.length; i += 100) await repo.applyWrites(writes.slice(i, i + 100))

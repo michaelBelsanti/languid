@@ -5,6 +5,8 @@ import { parseSuggestions, settle, staticSuggestions, writeSuggestions } from '.
 import { suggestedMachine } from '../src/machines.ts'
 import { RISK_TITLE } from '../src/computer-risk.ts'
 import { esc } from '../src/web.ts'
+import { displayNameOf } from '../src/state.ts'
+import { OLD_SELF_PERSONA, personaMemory } from '../src/records.ts'
 
 const view = (over: Partial<HomeView> = {}): HomeView => ({
   os: 'mac',
@@ -149,4 +151,18 @@ test('suggestions come from one call to the house model, from memory and thread 
   assert.equal(await writeSuggestions(models(answer), { agent: 'Scout', memory: '', titles: [] }), undefined)
   assert.equal(await writeSuggestions(models(answer, false), { agent: 'Scout', memory: 'x', titles: [] }), undefined)
   assert.equal(await writeSuggestions(models(new Error('out of credit')), { agent: 'Scout', memory: 'x', titles: [] }), undefined)
+})
+
+test("the owner's own account goes unnamed on Home: never the key made from its handle (2026-12-09)", () => {
+  const html = homeMain(view({ suggestions: staticSuggestions({ name: '' }) }), { agent: 'cameron-stream', name: '' })
+  assert.match(html, /placeholder="What should we work on\?"/)
+  assert.doesNotMatch(html, /cameron-stream work on|What should  work on|Tell  what/)
+  assert.match(html, /A good first question</)
+  // Everywhere else an agent on an account the owner already had goes by its handle until it gets a display name.
+  const self = { name: 'cameron-stream', self: true as const, agent: { handle: 'cameron.stream' } }
+  assert.equal(displayNameOf(self), 'cameron.stream')
+  assert.equal(displayNameOf({ ...self, displayName: 'Marsh' }), 'Marsh')
+  assert.equal(displayNameOf({ name: 'scout', agent: { handle: 'scout.languid.ai' } }), 'scout')
+  assert.doesNotMatch(personaMemory('cameron-stream', true), /cameron-stream/)
+  assert.match("I'm cameron-stream, my owner's agent. I run on their own account, so anything I post or write to its public repo appears as them.", OLD_SELF_PERSONA)
 })

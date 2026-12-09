@@ -36,6 +36,7 @@ import {
   OLD_ONBOARDING_MODEL_STEP,
   ONBOARDING_MODEL_STEP,
   OLD_PERSONA,
+  OLD_SELF_PERSONA,
   personaMemory,
   now,
   type AgentConfig,
@@ -1076,7 +1077,7 @@ export class AgentStore {
     // The starting persona and the onboarding block's model step said things that weren't true (2026-12-08): "an agent
     // hosted by languid", and Inkling 2 Small on Languid credit. Rewritten only while the agent hasn't changed them.
     const persona = this.blocks.get('persona')?.value
-    if (persona && OLD_PERSONA.test(persona.value)) {
+    if (persona && (OLD_PERSONA.test(persona.value) || (this.entry.agent.did === this.entry.owner && OLD_SELF_PERSONA.test(persona.value)))) {
       const value = personaMemory(this.entry.name, this.entry.agent.did === this.entry.owner)
       await this.exclusive(() => this.writeBlock({ ...persona, value, updatedAt: now() }))
     }
@@ -3347,9 +3348,10 @@ export class AgentStore {
       )
     }
     // Whose account the agent is on, said plainly: a self agent is its owner's account, and what it posts appears as them.
+    // A self agent's name is a key made from its handle (cameron-stream), so it goes by the handle (2026-12-09).
     const account = this.entry.agent.did === this.entry.owner ? ", on your owner's own account: what you post or write to its public repo appears as them" : ', an account of your own'
     parts.push(
-      `<environment>\nyou: ${this.entry.name} (${this.entry.agent.handle}, ${this.entry.agent.did})${account}\n` +
+      `<environment>\nyou: ${this.entry.self ? `${this.entry.agent.handle} (${this.entry.agent.did})` : `${this.entry.name} (${this.entry.agent.handle}, ${this.entry.agent.did})`}${account}\n` +
         `your owner: ${this.handles.has(this.entry.owner) ? `${this.handles.get(this.entry.owner)} (${this.entry.owner})` : this.entry.owner}\n` +
         `your PDS: ${this.entry.pds ?? this.state.pds}\nyour model: ${this.config.provider}/${this.config.model}\ncurrent date: ${new Date().toDateString()}\n</environment>`,
     )

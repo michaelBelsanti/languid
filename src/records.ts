@@ -264,10 +264,13 @@ export function withOwnerAnswers(block: string, answers: string, limit = 5000): 
  * The agent writes its character into the block as it develops one.
  */
 export function personaMemory(name: string, self: boolean): string {
+  // On the owner's own account it has no name of its own: its key (cameron-stream) is never shown (Cameron, 2026-12-09).
   return self
-    ? `I'm ${name}, my owner's agent. I run on their own account, so anything I post or write to its public repo appears as them.`
+    ? `I'm my owner's agent. I run on their own account, so anything I post or write to its public repo appears as them.`
     : `I'm ${name}, my owner's agent, on an account of my own.`
 }
+/** The persona an agent on its owner's own account started with from 2026-12-08 to 12-09, naming its key; one still unchanged is rewritten on load. */
+export const OLD_SELF_PERSONA = /^I'm [a-z0-9-]+, my owner's agent\. I run on their own account, so anything I post or write to its public repo appears as them\.$/
 /** The persona every agent started with before 2026-12-08; one still unchanged is rewritten on load (AgentStore.migrateBlocks). */
 export const OLD_PERSONA = /^I am ([a-z0-9-]+), an agent hosted by languid\. I am curious, direct, and careful with my owner's computers\.$/
 
