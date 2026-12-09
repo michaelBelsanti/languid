@@ -286,7 +286,7 @@ export async function webSearch(provider: SearchProvider, query: string, count =
 export function chargeSearch(state: State, did: string, agent: string, provider: SearchProvider, now = new Date(), ownKey = false, results?: number): number {
   const cost = results !== undefined && provider.costFor ? provider.costFor(results) : provider.priceUsd
   const o = state.owners?.[did]
-  const charged = o && !ownKey ? managedPrice(cost) : 0
+  const charged = o && !ownKey ? managedPrice(cost, o) : 0
   if (ownKey) {
     recordUsage(state, did, { at: now.toISOString(), agent, model: `search/${provider.id}`, input: 0, output: 0, cached: 0, cost, charged: 0, ownKey: true }, { fallback: 'search' })
     return 0

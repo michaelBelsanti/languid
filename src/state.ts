@@ -128,6 +128,8 @@ export interface OwnerEntry {
    * (Cameron, 2026-12-03). Unset: none free.
    */
   freeFamiliars?: number
+  /** On a supporter plan of $10 or more: model calls on Languid's keys cost the provider's price (billing.ts syncSupportPerks). */
+  noMarkup?: boolean
 }
 
 export interface SessionEntry {

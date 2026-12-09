@@ -29,12 +29,33 @@ export const PLANS = {
   sandbox: { usd: 10, name: 'Languid cloud sandbox', description: 'A Linux computer for your agents that starts when they use it' },
   volume: { usd: 3, name: 'Languid sandbox volume', description: '10 GB that keeps files in /workspace between runs' },
   familiar: { usd: 10, name: 'Languid agent account', description: 'An agent with its own account on Languid, and $4 of model credit each month' },
+  /** A supporter plan: its price is the tier picked on /plans (SUPPORT_TIERS), so `usd` here is the smallest. */
+  support: { usd: 5, name: 'Languid supporter', description: 'Supports Languid, with half of it back as model credit each month' },
 } as const
 export type Plan = keyof typeof PLANS
-export const isPlan = (v: unknown): v is Plan => v === 'sandbox' || v === 'volume' || v === 'familiar'
+export const isPlan = (v: unknown): v is Plan => v === 'sandbox' || v === 'volume' || v === 'familiar' || v === 'support'
 
 /** Model credit each Familiar seat brings every month, in US dollars. */
 export const FAMILIAR_CREDIT_USD = 4
+
+/**
+ * Supporter plans on /plans (Cameron, 2026-12-09: "a way to support me … $5, $10, $20, $100, and $200 plans"): monthly, one
+ * per owner, and SUPPORT_CREDIT_SHARE of the price comes back as model credit each paid month.
+ */
+export const SUPPORT_TIERS = [5, 10, 20, 100, 200] as const
+export const SUPPORT_CREDIT_SHARE = 0.5
+/** Agent accounts each tier includes (Cameron, 2026-12-09: "make that available at $10"). */
+export const SUPPORT_AGENT_ACCOUNTS: Record<number, number> = { 5: 0, 10: 1, 20: 2, 100: 5, 200: 10 }
+/** From this tier up: no markup on credit, and early access (Cameron, 2026-12-09). */
+export const SUPPORT_NO_MARKUP_FROM = 10
+export const SUPPORT_EARLY_FROM = 10
+/** From this tier up: a cloud sandbox with a volume, sold together (Cameron, 2026-12-09: "just easier to explain"). */
+export const SUPPORT_SANDBOX_FROM = 20
+/** The subscription id of a sandbox or volume a supporter plan includes: like a comp, nothing to cancel in Stripe. */
+export const INCLUDED = 'support'
+export const isSupportTier = (v: unknown): v is number => typeof v === 'number' && (SUPPORT_TIERS as readonly number[]).includes(v)
+/** The model credit a supporter tier brings each month, in US dollars. */
+export const supportCredit = (usd: number) => Math.round(usd * SUPPORT_CREDIT_SHARE * 100) / 100
 
 /** An owner's subscription to a plan, as Stripe last reported it. */
 export type Subscription = {
@@ -55,13 +76,18 @@ export type BillingEntry = {
   volume?: Subscription
   /** Familiars: one subscription, one seat (quantity) per Familiar paid for. */
   familiar?: Subscription & { seats?: number }
+  /** A supporter plan, and its monthly price in US dollars (a SUPPORT_TIERS tier). */
+  support?: Subscription & { usd?: number }
+  /** How /plans lists them under Supporters while their plan is live: by handle, or as anonymous. Unset: not listed. */
+  supportListing?: 'name' | 'anonymous'
   /** When the volume's files were deleted, 14 days after its subscription ended. */
   volumeDeletedAt?: string
 }
 
 /** A plan the installation owner gave someone, with no Stripe subscription behind it. */
 export const COMP = 'comp'
-export const isComp = (s?: Subscription) => s?.id === COMP
+/** A plan with no Stripe subscription of its own: given by the installation owner, or included with a supporter plan. */
+export const isComp = (s?: Subscription) => s?.id === COMP || s?.id === INCLUDED
 
 /** A subscription that's paid for, or in Stripe's retries after a failed payment. */
 export const isActive = (s?: Subscription) => !!s && ['active', 'trialing', 'past_due'].includes(s.status)
@@ -88,7 +114,7 @@ export type CreditGrant = {
   did: string
   /** Positive for credit, negative for a refund. */
   usd: number
-  source: 'stripe' | 'admin' | 'invite' | 'familiar'
+  source: 'stripe' | 'admin' | 'invite' | 'familiar' | 'support'
   /** What paid for it: a Checkout Session id, with its PaymentIntent for matching refunds. */
   ref?: { session?: string; paymentIntent?: string }
   at: string
@@ -177,12 +203,14 @@ export async function createCreditCheckout(
 /** A Checkout Session for a monthly plan (one seat). `back` is where Stripe returns to, by path: done and cancelled. */
 export async function createSubscriptionCheckout(
   cfg: StripeConfig,
-  opts: { did: string; handle: string; plan: Plan; origin: string; customer?: string; back?: { success: string; cancel: string }; seats?: number },
+  opts: { did: string; handle: string; plan: Plan; origin: string; customer?: string; back?: { success: string; cancel: string }; seats?: number; usd?: number },
   fetchImpl: typeof fetch = fetch,
 ): Promise<{ id: string; url: string }> {
-  const plan = PLANS[opts.plan]
+  // A supporter plan is priced by its tier; every other plan by PLANS.
+  if (opts.plan === 'support' && !isSupportTier(opts.usd)) throw new Error('pick one of the plans')
+  const plan = opts.plan === 'support' ? supportProduct(opts.usd!) : PLANS[opts.plan]
   const seats = Math.max(1, Math.floor(opts.seats ?? 1))
-  const meta = { kind: opts.plan, did: opts.did, ...(seats > 1 ? { seats } : {}) }
+  const meta = { kind: opts.plan, did: opts.did, ...(seats > 1 ? { seats } : {}), ...(opts.plan === 'support' ? { usd: opts.usd } : {}) }
   const body = stripeForm({
     mode: 'subscription',
     client_reference_id: opts.did,
@@ -213,6 +241,64 @@ export async function createSubscriptionCheckout(
   const json: any = await r.json().catch(() => ({}))
   if (!r.ok || typeof json?.url !== 'string') throw new Error(`Stripe didn't start a checkout: ${json?.error?.message ?? r.status}`)
   return { id: json.id, url: json.url }
+}
+
+/** What a supporter tier is called on Stripe's checkout, receipts and invoices. */
+export function supportProduct(usd: number) {
+  return { usd, name: `Languid supporter, $${usd} a month`, description: `Supports Languid, with $${supportCredit(usd)} of model credit each month` }
+}
+
+/**
+ * Move a supporter plan to another tier. A higher tier charges the rest of this month's difference now (prorated, and it
+ * fails if the card is declined); a lower one takes effect at renewal with no refund. Returns Stripe's subscription.
+ */
+export async function setSupportTier(cfg: StripeConfig, subscription: string, usd: number, fetchImpl: typeof fetch = fetch): Promise<StripeSubscription> {
+  if (!isSupportTier(usd)) throw new Error('pick one of the plans')
+  const auth = { authorization: `Bearer ${cfg.secretKey}` }
+  const url = `https://api.stripe.com/v1/subscriptions/${encodeURIComponent(subscription)}`
+  type Item = { id?: string; price?: { unit_amount?: number; product?: string | { id?: string } } }
+  const sub = (await (await fetchImpl(url, { headers: auth })).json().catch(() => ({}))) as { items?: { data?: Item[] }; error?: { message?: string } }
+  const first = sub?.items?.data?.[0]
+  const product = typeof first?.price?.product === 'string' ? first.price.product : first?.price?.product?.id
+  if (typeof first?.id !== 'string' || typeof product !== 'string') throw new Error(sub?.error?.message ?? 'no subscription item')
+  const up = usd * 100 > Number(first?.price?.unit_amount ?? 0)
+  const r = await fetchImpl(url, {
+    method: 'POST',
+    headers: { ...auth, 'content-type': 'application/x-www-form-urlencoded' },
+    body: stripeForm({
+      items: { 0: { id: first.id, price_data: { currency: 'usd', product, unit_amount: usd * 100, recurring: { interval: 'month' }, ...(cfg.tax ? { tax_behavior: 'exclusive' } : {}) } } },
+      metadata: { usd },
+      description: supportProduct(usd).name,
+      proration_behavior: up ? 'always_invoice' : 'none',
+      ...(up ? { payment_behavior: 'error_if_incomplete' } : {}),
+    }),
+  })
+  const json = (await r.json().catch(() => ({}))) as StripeSubscription
+  if (!r.ok) throw new Error(json?.error?.message ?? `HTTP ${r.status}`)
+  return json
+}
+
+/**
+ * Grant a supporter plan's monthly credit: supportCredit(tier) once per paid period. A move to a higher tier partway through
+ * the month grants only the difference, for the part of the month left (its charge was prorated too), so moving up on the
+ * last day and back down before renewal buys almost no credit. The grant ids hold the subscription, the period and the
+ * tier. Owners with no budget (unlimited) get nothing.
+ */
+export function grantSupportCredit(state: State, did: string, sub: { id: string; status: string; periodEnd?: string; usd?: number }, at: string): number {
+  if (!isActive(sub) || isComp(sub) || !sub.periodEnd || sub.status === 'past_due' || !isSupportTier(sub.usd)) return 0
+  if (state.owners?.[did]?.budgetUsd === undefined) return 0
+  const prefix = `support:${sub.id}:${sub.periodEnd}:`
+  const before = Object.keys(state.creditGrants ?? {})
+    .filter((k) => k.startsWith(prefix))
+    .map((k) => Number(k.slice(prefix.length)))
+    .filter(isSupportTier)
+  const top = Math.max(0, ...before)
+  if (top >= sub.usd) return 0
+  const left = (Date.parse(sub.periodEnd) - Date.parse(at)) / MONTH_MS
+  const share = !before.length || !Number.isFinite(left) || left >= 0.97 ? 1 : Math.max(0, Math.min(1, left))
+  const usd = Math.round((supportCredit(sub.usd) - (top ? supportCredit(top) : 0)) * share * 100) / 100
+  if (usd <= 0) return 0
+  return grantCredit(state, `${prefix}${sub.usd}`, { did, usd, source: 'support', at }) ? usd : 0
 }
 
 /**
@@ -338,12 +424,56 @@ export function applySubscription(state: State, obj: any, now = new Date()): { d
     ...(typeof end === 'number' ? { periodEnd: new Date(end * 1000).toISOString() } : {}),
     cancelAtPeriodEnd: !!obj.cancel_at_period_end,
     ...(plan === 'familiar' && quantity > 0 ? { seats: quantity } : {}),
+    ...(plan === 'support' ? supportUsdOf(obj, prior as { usd?: number } | undefined) : {}),
   }
   if (['canceled', 'unpaid', 'incomplete_expired'].includes(next.status)) next.endedAt ??= now.toISOString()
   else delete next.endedAt
   b[plan] = next as any
   if (plan === 'familiar') grantFamiliarCredit(state, did, next, now.toISOString())
+  if (plan === 'support') {
+    grantSupportCredit(state, did, next, now.toISOString())
+    syncSupportPerks(state, did, now)
+  }
   return { did, plan }
+}
+
+/** The tier of the owner's live supporter plan, or 0. A failed payment keeps it while Stripe retries. */
+export function supportTierOf(state: StateView, did: string): number {
+  const s = state.billing?.[did]?.support
+  return s && isActive(s) && isSupportTier(s.usd) ? s.usd : 0
+}
+
+/** Agent accounts the owner's supporter plan includes. */
+export const supportAgentAccounts = (state: StateView, did: string) => SUPPORT_AGENT_ACCOUNTS[supportTierOf(state, did)] ?? 0
+
+/**
+ * Keep the perks that live outside the plan in step with its tier: no markup (OwnerEntry.noMarkup), and a cloud sandbox
+ * with a volume, made as INCLUDED plans when the owner has none and ended when the tier drops below SUPPORT_SANDBOX_FROM.
+ * A sandbox or volume they pay for themselves is left alone. Agent accounts are counted where they're used.
+ */
+export function syncSupportPerks(state: State, did: string, now = new Date()) {
+  const tier = supportTierOf(state, did)
+  const o = state.owners?.[did]
+  if (o) {
+    if (tier >= SUPPORT_NO_MARKUP_FROM) o.noMarkup = true
+    else delete o.noMarkup
+  }
+  const b = ((state.billing ??= {})[did] ??= {})
+  for (const kind of ['sandbox', 'volume'] as const) {
+    const live = b[kind]
+    if (tier >= SUPPORT_SANDBOX_FROM) {
+      if (!isActive(live)) b[kind] = { id: INCLUDED, status: 'active' } as never
+    } else if (live?.id === INCLUDED && isActive(live)) {
+      b[kind] = { ...live, status: 'canceled', endedAt: now.toISOString() } as never
+    }
+  }
+}
+
+/** A supporter subscription's tier: its item's price before tax, else the tier in its metadata, else what was known. */
+function supportUsdOf(obj: { items?: { data?: { price?: { unit_amount?: unknown } }[] }; metadata?: { usd?: unknown } }, prior?: { usd?: number }): { usd?: number } {
+  const unit = Number(obj.items?.data?.[0]?.price?.unit_amount)
+  const usd = Number.isFinite(unit) && unit > 0 ? unit / 100 : Number(obj.metadata?.usd)
+  return isSupportTier(usd) ? { usd } : prior?.usd ? { usd: prior.usd } : {}
 }
 
 /** Whose billing a Stripe event is about, when it's a subscription event. */
@@ -396,7 +526,7 @@ export function applyStripeEvent(state: State, event: any, now = new Date()): st
     if (typeof obj.customer === 'string') b.stripeCustomer ??= obj.customer
     const plan: Plan = obj.metadata.kind
     // The subscription's own events carry its status; until one arrives, a completed checkout is active.
-    if (b[plan]?.id !== obj.subscription) b[plan] = { id: obj.subscription, status: obj.payment_status === 'paid' || obj.payment_status === 'no_payment_required' ? 'active' : 'incomplete', ...(plan === 'familiar' ? { seats: Math.max(1, Number(obj.metadata?.seats) || 1) } : {}) }
+    if (b[plan]?.id !== obj.subscription) b[plan] = { id: obj.subscription, status: obj.payment_status === 'paid' || obj.payment_status === 'no_payment_required' ? 'active' : 'incomplete', ...(plan === 'familiar' ? { seats: Math.max(1, Number(obj.metadata?.seats) || 1) } : {}), ...(plan === 'support' && isSupportTier(Number(obj.metadata?.usd)) ? { usd: Number(obj.metadata.usd) } : {}) }
     return `subscribed ${did} to ${plan} (${b[plan]!.status})`
   }
   if (event?.type === 'customer.subscription.created' || event?.type === 'customer.subscription.updated' || event?.type === 'customer.subscription.deleted') {

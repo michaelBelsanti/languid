@@ -78,8 +78,11 @@ export const openInviteUses = (state: StateView) =>
 /** Languid's fee on calls made on the service's keys: 5% on top of what the provider bills. Calls on an owner's own key pay nothing. */
 export const MANAGED_MARKUP = 0.05
 
-/** What an owner is charged for a call that cost the service `costUsd`. */
-export const managedPrice = (costUsd: number) => costUsd * (1 + MANAGED_MARKUP)
+/**
+ * What an owner is charged for a call that cost the service `costUsd`. Owners on a supporter plan of $10 or more
+ * (`noMarkup`, kept by billing.ts syncSupportPerks) pay the provider's price.
+ */
+export const managedPrice = (costUsd: number, owner?: { noMarkup?: boolean }) => (owner?.noMarkup ? costUsd : costUsd * (1 + MANAGED_MARKUP))
 
 /** What an owner may still spend, in US dollars, or undefined when they have no budget. */
 export function budgetLeft(state: StateView, did: string): number | undefined {
@@ -221,7 +224,7 @@ export function meteredModels(models: Models, did: string, readState: () => Stat
         const usage = message?.usage
         const toks = { input: usage?.input ?? 0, output: usage?.output ?? 0, cached: usage?.cacheRead ?? 0, ownKey }
         const cost = usage && !flat && typeof usage.cost?.total === 'number' && usage.cost.total > 0 ? usage.cost.total : 0
-        const charged = ownKey ? 0 : managedPrice(cost)
+        let charged = ownKey ? 0 : managedPrice(cost)
         const used = !!usage && !!(cost || toks.input || toks.output)
         if (!step && !used) return
         update((state) => {
@@ -231,6 +234,7 @@ export function meteredModels(models: Models, did: string, readState: () => Stat
           } else meterCall(state, did, agent, toks)
           if (!used) return
           const o = state.owners?.[did]
+          if (o?.noMarkup && !ownKey) charged = managedPrice(cost, o)
           // Kept on the reply's record (src/store.ts persistAssistant), which is written after this runs.
           Object.assign(message, { languidCharge: { cost, charged: o ? charged : 0 } })
           if (o && charged) {

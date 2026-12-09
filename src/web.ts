@@ -2639,9 +2639,10 @@ function flowHandleField(handle: string): string {
  * with its avatar, name and handle. A combobox: arrows move through them, Enter or a click signs in as
  * that account, Escape closes them. Without scripts it's a plain field.
  */
-function signInForm(handle: string): string {
+function signInForm(handle: string, next?: string): string {
   return (
     `<form class="signin" method="post" action="/oauth/web/start">` +
+    (next ? `<input type="hidden" name="next" value="${esc(next)}">` : '') +
     `<div class="handle-box"><span class="at" aria-hidden="true">@</span>` +
     `<input name="handle" id="handle" aria-label="Your handle" placeholder="you.example.com" value="${esc(handle)}" ` +
     `role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="handle-list" ` +
@@ -2665,7 +2666,7 @@ function createAccountForm(): string {
  */
 export function landingPage(
   signIn: { origin: string } | { reason: string } | { elsewhere: string },
-  attempt: { error?: string; handle?: string; status?: number; add?: boolean; note?: string; notInvited?: boolean } = {},
+  attempt: { error?: string; handle?: string; status?: number; add?: boolean; note?: string; notInvited?: boolean; /** A path on this site to go to once signed in (/plans). */ next?: string } = {},
 ): Page {
   let form: string
   let formAction: string | undefined
@@ -2681,7 +2682,7 @@ export function landingPage(
       `<div class="auth">` +
       (attempt.error ? `<p class="error" role="alert">${esc(sentence(attempt.error))}${attempt.notInvited && !INVITES_FROM ? ' Ask whoever runs this service for an invite.' : ''}</p>` : '') +
       (attempt.note ? `<p class="notice" role="status">${esc(attempt.note)}</p>` : '') +
-      signInForm(attempt.handle ?? '') +
+      signInForm(attempt.handle ?? '', attempt.next) +
       // Open sign-in: anyone with an atproto account comes in, so a new person can make one on the way.
       (process.env.LANGUID_OPEN_SIGNIN === '1' ? createAccountForm() : '') +
       // The password is typed on the account's own sign-in page; accounts on this service's server reset it here.

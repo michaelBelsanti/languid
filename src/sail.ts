@@ -109,7 +109,7 @@ export function inferenceRefusal(state: StateView, did: string, additionalUsd = 
 export function chargeInference(state: State, did: string, agent: string, model: string, speed: Speed, u: Usage, now = new Date()): number {
   const cost = sailCost(model, speed, u)
   const o = state.owners?.[did]
-  const charged = o ? managedPrice(cost) : 0
+  const charged = o ? managedPrice(cost, o) : 0
   if (o) {
     o.spentUsd = (o.spentUsd ?? 0) + charged
     o.providerCostUsd = (o.providerCostUsd ?? 0) + cost

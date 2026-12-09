@@ -74,7 +74,7 @@ export function chargeTranscription(state: State, did: string, agent: string, se
   }
   const cost = (Math.max(1, Math.ceil(seconds)) / 60) * PRICE_PER_MINUTE
   const o = state.owners?.[did]
-  const charged = o ? managedPrice(cost) : 0
+  const charged = o ? managedPrice(cost, o) : 0
   if (o) {
     o.spentUsd = (o.spentUsd ?? 0) + charged
     o.providerCostUsd = (o.providerCostUsd ?? 0) + cost

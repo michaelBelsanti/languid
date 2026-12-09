@@ -112,7 +112,7 @@ import { recordUsage, runSource, withSource } from './usage.ts'
 import { FairUseError, measureRecords, meterRun, meterSandbox, meterStorage, STEP_OPTION, storageDue, storageLocation } from './meter.ts'
 import { requestMemo, serverTiming, timeRequest } from './request-timing.ts'
 import { STYLE_PATH, styleResponse } from './static-css.ts'
-import { applyStripeEvent, applySubscription, createSubscriptionCheckout, customerOf, isActive, PLANS, setSeats, stripeConfig, stripeWebhookSigner, subscriptionEventOwner, type BillingEntry } from './billing.ts'
+import { applyStripeEvent, applySubscription, createSubscriptionCheckout, customerOf, isActive, PLANS, setSeats, stripeConfig, stripeWebhookSigner, subscriptionEventOwner, supportAgentAccounts, type BillingEntry } from './billing.ts'
 import { POLL_MS, RemoteSteps, spawnModalStepWorker, workerAuthorized } from './remote-steps.ts'
 import { INCLUDED_HOURS, ModalSandboxes, modalConfigured, SANDBOX_COMPUTER, type SandboxProvider } from './sandboxes.ts'
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from './images.ts'
@@ -7363,7 +7363,8 @@ export function createService(opts: ServeOptions) {
   function familiarsOf(did: string, state: StateView = reads.view()): { free: number; seats: number } | undefined {
     if (!stripeConfig()) return undefined
     const sub = state.billing?.[did]?.familiar
-    return { free: state.owners?.[did]?.freeFamiliars ?? 0, seats: isActive(sub) && sub!.status !== 'past_due' ? (sub!.seats ?? 1) : 0 }
+    // Free: the ones kept from before, and the agent accounts a supporter plan includes.
+    return { free: (state.owners?.[did]?.freeFamiliars ?? 0) + supportAgentAccounts(state, did), seats: isActive(sub) && sub!.status !== 'past_due' ? (sub!.seats ?? 1) : 0 }
   }
 
   /**
@@ -7373,8 +7374,9 @@ export function createService(opts: ServeOptions) {
   function pausedOf(did: string, state: StateView = reads.view()): string[] {
     if (!stripeConfig() || did === installOwner(state)) return []
     const sub = state.billing?.[did]?.familiar
-    if (!sub) return []
-    return pausedFamiliars(state, did, { free: state.owners?.[did]?.freeFamiliars ?? 0, seats: isActive(sub) ? (sub.seats ?? 1) : 0 })
+    const support = state.billing?.[did]?.support
+    if (!sub && !support) return []
+    return pausedFamiliars(state, did, { free: (state.owners?.[did]?.freeFamiliars ?? 0) + supportAgentAccounts(state, did), seats: isActive(sub) ? (sub!.seats ?? 1) : 0 })
   }
 
   /** Why this agent can't run now: a Familiar whose plan ended. Checked wherever a run starts. */
@@ -7895,7 +7897,9 @@ export function createService(opts: ServeOptions) {
     }
     const landingQuery = req.method === 'GET' ? new URL(req.url ?? '/', 'http://x').searchParams : undefined
     const note = landingQuery?.get('signin') === 'cancelled' ? 'Sign-in cancelled.' : landingQuery?.get('reset') === 'done' ? 'Password changed. Sign in with your new password.' : undefined
-    writePage(req, res, landingPage(signIn, note ? { note } : {}))
+    // From /plans: back there once signed in.
+    const next = returnPath(landingQuery?.get('next'))
+    writePage(req, res, landingPage(signIn, { ...(note ? { note } : {}), ...(next?.startsWith('/plans') ? { next } : {}) }))
   }
 
   /** Messages the chat page shows of a thread, at most. */

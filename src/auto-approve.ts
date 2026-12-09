@@ -334,7 +334,7 @@ export function chargeCheck(state: State, did: string, agent: string, usage: { i
   const cost = classifierCost(usage)
   if (!usage.input && !usage.output) return { cost: 0, charged: 0 }
   const o = state.owners?.[did]
-  const charged = o ? managedPrice(cost) : 0
+  const charged = o ? managedPrice(cost, o) : 0
   if (o) {
     o.spentUsd = (o.spentUsd ?? 0) + charged
     o.providerCostUsd = (o.providerCostUsd ?? 0) + cost

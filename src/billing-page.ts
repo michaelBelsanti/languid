@@ -2,7 +2,7 @@
 // plans: a cloud sandbox and a volume for it. Built on the page kit (src/ui-kit.ts): label/value rows,
 // one next-step box when something needs paying, and payments as a log. Plain forms, no script.
 
-import { CREDIT_MAX, CREDIT_MIN, CREDIT_PACKS, FAMILIAR_CREDIT_USD, isActive, isComp, PLANS, type CreditGrant, type Plan, type Subscription } from './billing.ts'
+import { INCLUDED, CREDIT_MAX, CREDIT_MIN, CREDIT_PACKS, FAMILIAR_CREDIT_USD, isActive, isComp, PLANS, supportCredit, type CreditGrant, type Plan, type Subscription } from './billing.ts'
 import { shortWhen } from './activity-page.ts'
 import { KIT_CSS, kv, notice, section, tag } from './ui-kit.ts'
 import { esc, page, type Page } from './web.ts'
@@ -22,6 +22,8 @@ export interface BillingView {
   volume?: Subscription
   /** Familiars: their subscription (seats), how many Familiars they have, and how many of those are free from before. */
   familiars?: { plan?: Subscription & { seats?: number }; used: number; free: number; paused?: string[] }
+  /** Their supporter plan (/plans), live or ended. */
+  support?: Subscription & { usd?: number }
   /** They've paid Stripe before, so the portal has a customer to show. */
   portal: boolean
   /** The viewer's time zone, for dates. */
@@ -50,13 +52,13 @@ const form = (fields: Record<string, string>, label: string, cls = '') =>
 const note = (html: string) => `<span class="k-note">${html}</span>`
 
 /** Each item's section in the docs. */
-const DOCS: Record<Plan, string> = { sandbox: '/docs/computers#what-the-cloud-computer-includes', volume: '/docs/computers#keep-files-on-a-volume', familiar: '/docs/agents#agent-accounts' }
+const DOCS: Record<Plan, string> = { sandbox: '/docs/computers#what-the-cloud-computer-includes', volume: '/docs/computers#keep-files-on-a-volume', familiar: '/docs/agents#agent-accounts', support: '/plans' }
 
 /** A plan's row: its state (a tag only for a failed payment or an ending plan) and the one thing to do with it. */
 function planRow(v: BillingView, which: Plan, live: Subscription | undefined, blocked?: string): string {
   const p = PLANS[which]
   const date = (iso?: string) => (iso ? shortWhen(iso, v.zone ?? 'UTC').replace(/,.*$/, '') : '')
-  if (live && isComp(live) && isActive(live)) return `<span>Active</span>${note('Given by Languid')}`
+  if (live && isComp(live) && isActive(live)) return `<span>Active</span>${note(live.id === INCLUDED ? 'With your supporter plan' : 'Given by Languid')}`
   if (live && isActive(live)) {
     const state =
       live.status === 'past_due'
@@ -127,7 +129,7 @@ export function billingPage(v: BillingView): Page {
   const familiars =
     f && (fp || f.used > 0)
       ? kv([
-          ['Agent accounts', `<span>${f.used}</span>${f.free ? note(`${Math.min(f.free, f.used)} free from before`) : ''}`],
+          ['Agent accounts', `<span>${f.used}</span>${f.free ? note(`${Math.min(f.free, f.used)} free`) : ''}`],
           ...(f.paused?.length
             ? ([
                 [
@@ -146,8 +148,28 @@ export function billingPage(v: BillingView): Page {
         ]) + `<p class="k-tip">Each new agent account takes a seat. <a href="/agents/new?where=new">New agent</a></p>`
       : ''
 
+  // Supporter plan: its tier and credit, and the one thing to do with it. Picking or switching a tier happens on /plans.
+  const sp = v.support && isActive(v.support) ? v.support : undefined
+  const spDate = (iso?: string) => (iso ? shortWhen(iso, zone).replace(/,.*$/, '') : '')
+  const support = sp
+    ? kv([
+        [
+          'Plan',
+          (isComp(sp)
+            ? `<span>Active</span>${note('Given by Languid')}`
+            : sp.status === 'past_due'
+              ? tag('Payment failed', 'bad') + note('Stripe is retrying your card')
+              : sp.cancelAtPeriodEnd
+                ? `<span>$${sp.usd ?? '?'} a month</span>` + tag(`Ends ${spDate(sp.periodEnd)}`)
+                : `<span>$${sp.usd ?? '?'} a month</span>${sp.periodEnd ? note(`Renews ${spDate(sp.periodEnd)}`) : ''}`) +
+            (isComp(sp) ? '' : `<a class="k-note" href="/plans">Switch</a>` + form({ action: sp.cancelAtPeriodEnd ? 'resume' : 'cancel', plan: 'support' }, sp.cancelAtPeriodEnd ? 'Keep it' : 'Cancel', sp.cancelAtPeriodEnd ? 'small' : 'k-quiet')),
+        ],
+        ...(sp.usd ? ([['Credit', `<span>${money(supportCredit(sp.usd))} each month</span>`]] as [string, string][]) : []),
+      ])
+    : ''
+
   // Payments and credit changes, newest first.
-  const label = { stripe: 'Payment', admin: 'Added by Languid', invite: 'Invite', familiar: 'Agent account credit' } as const
+  const label = { stripe: 'Payment', admin: 'Added by Languid', invite: 'Invite', familiar: 'Agent account credit', support: 'Supporter credit' } as const
   const history = v.grants.length
     ? `<ul class="k-log">${v.grants
         .map(
@@ -171,6 +193,7 @@ export function billingPage(v: BillingView): Page {
       notice(v.notice) +
       next +
       section('Model credit', credit, `<span>Provider price + ${v.markupPct}%</span>`) +
+      (support ? section('Supporter plan', support) : v.stripe ? section('Supporter plan', `<p class="k-empty">Support Languid from $5 a month, with half back as credit. <a href="/plans">See plans</a></p>`) : '') +
       (familiars ? section('Agent accounts', familiars, `<span>$${PLANS.familiar.usd} a month each</span>`) : '') +
       section('Cloud sandbox', plans, '<span>Monthly</span>') +
       (payment || history ? section('Payments', payment + history) : ''),

@@ -1,8 +1,9 @@
 // /billing: model credit and the monthly plans (cloud sandbox, volume), bought through Stripe.
 import type http from 'node:http'
-import { createCreditCheckout, createPortalSession, createSubscriptionCheckout, creditAmount, CREDIT_MAX, CREDIT_MIN, customerOf, grantsOf, isActive, isComp, isPlan, PLANS, setCancelAtPeriodEnd, setSeats, stripeConfig, applySubscription, type BillingEntry } from '../billing.ts'
+import { createCreditCheckout, createPortalSession, createSubscriptionCheckout, creditAmount, CREDIT_MAX, CREDIT_MIN, customerOf, grantsOf, isActive, isComp, isPlan, INCLUDED, isSupportTier, PLANS, supportAgentAccounts, setCancelAtPeriodEnd, setSeats, setSupportTier, stripeConfig, applySubscription, type BillingEntry } from '../billing.ts'
 import { hostedAgentsOf } from '../agent-tier.ts'
 import { billingPage } from '../billing-page.ts'
+import { plansPage } from '../plans-page.ts'
 import type { RunnerHub } from '../hub.ts'
 import { MANAGED_MARKUP } from '../owners.ts'
 import { INCLUDED_HOURS, SANDBOX_COMPUTER, type SandboxProvider } from '../sandboxes.ts'
@@ -77,7 +78,7 @@ export function billingRoutes(ctx: PageCtx, deps: BillingDeps): Route[] {
         if (action === 'seats' && plan === 'familiar') {
           // Only an unused seat goes: never below the Familiars they have beyond the free ones.
           const seats = Number(form.get('seats'))
-          const used = Math.max(0, hostedAgentsOf(state, who.did).length - (state.owners?.[who.did]?.freeFamiliars ?? 0))
+          const used = Math.max(0, hostedAgentsOf(state, who.did).length - (state.owners?.[who.did]?.freeFamiliars ?? 0) - supportAgentAccounts(state, who.did))
           if (!live || !isActive(live) || isComp(live) || !Number.isInteger(seats) || seats < Math.max(1, used) || seats >= (b?.familiar?.seats ?? 1)) return back('Nothing to change.', true)
           const sub = await setSeats(stripe, live.id, seats)
           updateState(readState(), (s) => applySubscription(s, sub))
@@ -85,6 +86,7 @@ export function billingRoutes(ctx: PageCtx, deps: BillingDeps): Route[] {
           return back(`You have ${seats} paid ${seats === 1 ? 'seat' : 'seats'} now.`)
         }
         if (action === 'subscribe') {
+          if (plan === 'support') return seeOther(res, '/plans')
           if (plan === 'familiar') {
             // Paused Familiars: a plan with a seat for each wakes them. Otherwise a new one starts from New agent.
             const paused = deps.pausedOf(who.did)
@@ -102,7 +104,7 @@ export function billingRoutes(ctx: PageCtx, deps: BillingDeps): Route[] {
         }
         if (action === 'cancel' || action === 'resume') {
           if (!live || !isActive(live)) return back('Nothing to change.', true)
-          if (isComp(live)) return back('Languid gave you this; nothing to cancel.', true)
+          if (isComp(live)) return back(live.id === INCLUDED ? 'It comes with your supporter plan.' : 'Languid gave you this; nothing to cancel.', true)
           const cancel = action === 'cancel'
           await setCancelAtPeriodEnd(stripe, live.id, cancel)
           const after = readState()
@@ -150,7 +152,8 @@ export function billingRoutes(ctx: PageCtx, deps: BillingDeps): Route[] {
         ? { ...b.sandbox, hoursUsed: sandboxHours(b), hoursIncluded: INCLUDED_HOURS, state: sandboxStarting.has(who.did) ? 'starting' : key && hub.online(key) ? 'running' : 'asleep' }
         : undefined,
       volume: b?.volume,
-      ...(stripe ? { familiars: { ...(b?.familiar ? { plan: b.familiar } : {}), used: hostedAgentsOf(state, who.did).length, free: o?.freeFamiliars ?? 0, paused: deps.pausedOf(who.did) } } : {}),
+      ...(b?.support ? { support: b.support } : {}),
+      ...(stripe ? { familiars: { ...(b?.familiar ? { plan: b.familiar } : {}), used: hostedAgentsOf(state, who.did).length, free: (o?.freeFamiliars ?? 0) + supportAgentAccounts(state, who.did), paused: deps.pausedOf(who.did) } } : {}),
       portal: !!customerOf(state, who.did),
       zone: zoneOf(req),
     })
@@ -160,5 +163,86 @@ export function billingRoutes(ctx: PageCtx, deps: BillingDeps): Route[] {
   }
 
 
-  return [{ match: (url) => url.pathname === '/billing', handle: billingRequest }]
+  /**
+   * `/plans`: the supporter plans, for anyone. Choose signs a visitor in first and brings them back to confirm; an owner
+   * with no plan goes to Stripe Checkout, and one with a plan moves to the tier picked. Like /billing, the plan changes
+   * only when Stripe's webhook says so, apart from a tier change, which Stripe answers at once.
+   */
+  async function plansRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
+    const who = ctx.webSession(req.headers.cookie)
+    const retry = ctx.pageLimit(ip, who)
+    if (retry) return ctx.tooMany(res, retry)
+    const stripe = stripeConfig()
+    const origin = 'origin' in signIn ? signIn.origin : (opts.url ?? '')
+    if (req.method === 'POST') {
+      if (!ctx.logins?.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
+      const form = new URLSearchParams(await readText(req, MAX_BODY.register))
+      if (form.get('action') === 'listing') {
+        if (!who) return seeOther(res, '/plans')
+        const to = form.get('listing')
+        const listing = to === 'name' || to === 'anonymous' ? to : undefined
+        updateState(readState(), (s) => {
+          const b = s.billing?.[who.did]
+          if (!b?.support) return
+          if (listing) b.supportListing = listing
+          else delete b.supportListing
+        })
+        return seeOtherWithNotice(res, who.did, '/plans', { text: listing === 'name' ? `Saved. Supporters lists you as ${who.handle}.` : listing === 'anonymous' ? 'Saved. Supporters counts you as anonymous.' : 'Saved. Supporters leaves you out.' }, '#supporters')
+      }
+      const usd = Number(form.get('usd'))
+      if (!isSupportTier(usd)) return seeOther(res, '/plans')
+      // Signed out: sign in (or make an account), then back here to confirm.
+      if (!who) return seeOther(res, `/?${new URLSearchParams({ next: `/plans?pick=${usd}` })}#sign-in`)
+      const back = (text: string, error = false) => seeOtherWithNotice(res, who.did, '/plans', { text, error })
+      if (!stripe) return back("Plans aren't on sale yet.", true)
+      const state = reads.view()
+      if (!state.owners?.[who.did]) return back('Make your first agent, then pick a plan.', true)
+      const live = state.billing?.[who.did]?.support
+      try {
+        if (live && isActive(live) && !isComp(live)) {
+          if (live.usd === usd) return back(`You're already on $${usd} a month.`)
+          const sub = await setSupportTier(stripe, live.id, usd)
+          updateState(readState(), (s) => applySubscription(s, sub))
+          log(`${who.handle} moved their supporter plan from $${live.usd} to $${usd}`)
+          return back(usd > (live.usd ?? 0) ? `You're on $${usd} a month now. Stripe charged the difference for the rest of this month.` : `You're on $${usd} a month from your next renewal.`)
+        }
+        if (isComp(live) && isActive(live)) return back('Languid gave you a plan already.', true)
+        const session = await createSubscriptionCheckout(stripe, { did: who.did, handle: who.handle, plan: 'support', usd, origin, customer: customerOf(state, who.did), back: { success: `/plans?subscribed=${usd}`, cancel: '/plans' } })
+        log(`${who.handle} started a $${usd} supporter checkout (${session.id})`)
+        return seeOther(res, session.url)
+      } catch (e) {
+        const why = e instanceof Error ? e.message : String(e)
+        log(`supporter plan for ${who.handle} failed: ${why}`)
+        return back(`Stripe didn't take that: ${why}`, true)
+      }
+    } else if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the buttons on the page.</p>'))
+    const consume = req.method === 'GET'
+    const done = who ? takeNotice(who.did, '/plans', 'done', url.searchParams.get('done'), consume) : undefined
+    const error = who ? takeNotice(who.did, '/plans', 'error', url.searchParams.get('error'), consume) : undefined
+    const subscribed = Number(url.searchParams.get('subscribed'))
+    const pick = Number(url.searchParams.get('pick'))
+    const view = reads.view()
+    const plan = who ? view.billing?.[who.did]?.support : undefined
+    // Live supporters who chose to be listed, biggest tier first.
+    const listed = Object.entries(view.billing ?? {})
+      .filter(([, b]) => b.supportListing && isActive(b.support))
+      .sort(([, a], [, b]) => (b.support?.usd ?? 0) - (a.support?.usd ?? 0))
+    const handles = listed.filter(([did, b]) => b.supportListing === 'name' && view.owners?.[did]?.handle).map(([did]) => view.owners![did].handle)
+    return writePage(req, res, plansPage({
+      supporters: { handles, anonymous: listed.length - handles.length },
+      ...(who && view.billing?.[who.did]?.supportListing ? { listing: view.billing[who.did].supportListing } : {}),
+      stripe: !!stripe,
+      signedIn: !!who,
+      ...(plan ? { plan } : {}),
+      ...(isSupportTier(pick) ? { pick } : {}),
+      notice: error ? { text: error, error: true } : done ? { text: done } : isSupportTier(subscribed) && who ? { text: 'Thank you. Your plan and its credit show here once Stripe confirms them, usually within a few seconds.' } : undefined,
+      markupPct: Math.round(MANAGED_MARKUP * 100),
+      zone: zoneOf(req),
+    }))
+  }
+
+  return [
+    { match: (url) => url.pathname === '/billing', handle: billingRequest },
+    { match: (url) => url.pathname === '/plans', handle: plansRequest },
+  ]
 }
