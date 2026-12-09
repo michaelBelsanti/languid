@@ -284,7 +284,7 @@ export function inboxPage(v: { items: PendingApproval[]; invites?: InviteCard[];
       inviteCards(invites, { now: v.now }) +
       signInCards(signIns) +
       pairingCards(pairs) +
-      (v.items.length ? approvalsList(v.items, { action: '/inbox', now: v.now }) : invites.length || signIns.length || pairs.length ? CSS : emptyState({ icon: '', art: INBOX_ZERO, title: 'Inbox zero', line: 'Time to touch some grass', action: { href: '/', label: 'Go Home' }, fill: true })),
+      (v.items.length ? approvalsList(v.items, { action: '/inbox', now: v.now }) : invites.length || signIns.length || pairs.length ? CSS : emptyState({ icon: '', art: INBOX_ZERO, title: 'Inbox zero', line: 'Time to touch some grass', fill: true })),
     // Allow on more access goes on to the agent's account's sign-in at its host: the form may lead there.
     { path: '/inbox', app: true, formAction: "'self' https:" },
   )
