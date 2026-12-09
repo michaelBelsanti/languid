@@ -18,10 +18,22 @@ export const INKLING = 'languid/inkling-2-small'
  */
 export const UPSTREAM_INKLING = { provider: 'together', id: 'thinkingmachines/Inkling-2-Small' } as const
 
-/** Old ids still accepted wherever a saved model is read, mapped to the id they are now. */
-export const MODEL_ALIASES: Record<string, string> = {
-  [`${UPSTREAM_INKLING.provider}/${UPSTREAM_INKLING.id}`]: INKLING,
+/**
+ * The house GLM 5.4 (Cameron, 2026-12-09: a big model next to Inkling), served by Modal's pay-per-token
+ * shared Model API. Calls go out as UPSTREAM_GLM, the `modal` provider models.ts adds when
+ * LANGUID_MODAL_GLM_URL and MODAL_INFERENCE_API_KEY are set.
+ */
+export const GLM = 'languid/glm-5.4'
+export const UPSTREAM_GLM = { provider: 'modal', id: 'zai-org/GLM-5.4' } as const
+
+/** Languid's ids for the models it hosts, each with the upstream model its calls go out as (models.ts languidModels). */
+export const HOUSE_UPSTREAMS: Record<string, { readonly provider: string; readonly id: string }> = {
+  [INKLING]: UPSTREAM_INKLING,
+  [GLM]: UPSTREAM_GLM,
 }
+
+/** Old ids still accepted wherever a saved model is read, mapped to the id they are now. */
+export const MODEL_ALIASES: Record<string, string> = Object.fromEntries(Object.entries(HOUSE_UPSTREAMS).map(([languid, up]) => [`${up.provider}/${up.id}`, languid]))
 
 /** `provider/model` as it is now: an old id (MODEL_ALIASES) becomes its new one; anything else is unchanged. */
 export function canonicalModelId(value: string): string
@@ -46,6 +58,13 @@ export function canonicalModelRef(provider: string, id: string): { provider: str
 /** Whether `provider/id` names the house Inkling, by its id or an old one. */
 export function isInkling(model: { provider?: string; id?: string } | undefined): boolean {
   return !!model && canonicalModelId(`${model.provider}/${model.id}`) === INKLING
+}
+
+/** The house model `provider/id` names (by its id or its upstream's), as `languid/…`, or undefined. */
+export function houseModelId(model: { provider?: string; id?: string } | undefined): string | undefined {
+  if (!model) return undefined
+  const c = canonicalModelId(`${model.provider}/${model.id}`)
+  return HOUSE_UPSTREAMS[c] ? c : undefined
 }
 
 /** A record's `provider` and `model` fields as they are now (canonicalModelRef). Same object when unchanged. */
