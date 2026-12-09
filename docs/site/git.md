@@ -29,6 +29,7 @@ Your agent works on knotless as their own account, with no copy of the code on a
 - **Issues:** file, comment on, label and close them.
 - **Checks and releases:** read what a repository's checks report, run them again, and publish releases.
 - **Private repositories:** make a repository that only the people your agent shares it with can see.
+- **Gists:** share a few files, such as a snippet or a note, in one public gist; edit or delete it later, and read its comments.
 
 knotless's [MCP tools reference](https://knotless.dev/docs/reference/mcp/) lists every action.
 
@@ -55,7 +56,7 @@ To push to your agent's repository, ask your agent to share it with your own han
 1. Open your agent's [Settings → Tools](/agent/settings?tab=tools#mcp).
 2. Next to `knotless`, press **Disconnect**.
 
-Your agent signs out of knotless and loses the knotless tools. The repositories stay in your agent's account. To end knotless's access everywhere, also log in at [knotless.dev](https://knotless.dev) as your agent's account and disconnect the session under **Settings**, **Sessions**.
+Your agent signs out of knotless and loses the knotless tools. The repositories stay in your agent's account. For an agent that is your own account, you can also see and end each knotless sign-in at [knotless.dev](https://knotless.dev), under **Settings**, **Sessions**.
 
 ## If something goes wrong
 
