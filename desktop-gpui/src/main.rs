@@ -630,10 +630,11 @@ impl Languid {
             .border_r_1()
             .border_color(t.hair)
             .child(
-                // Lockup: the snail, then the wordmark.
-                div()
+                // Lockup: the snail, then the wordmark. On a Mac the window buttons sit at its left.
+                titlebar(div().id("titlebar-left"))
                     .h(px(64.))
                     .px(px(S4))
+                    .when(cfg!(target_os = "macos"), |d| d.pl(px(TRAFFIC_LIGHTS)))
                     .flex()
                     .items_center()
                     .gap(px(S2))
@@ -740,7 +741,7 @@ impl Languid {
                 ),
             ));
         }
-        div()
+        titlebar(div().id("titlebar"))
             .h(px(64.))
             .flex_none()
             .px(px(S5))
@@ -901,6 +902,19 @@ fn pick(a: gpui::WindowAppearance) -> Theme {
     }
 }
 
+/// Room at the left of the sidebar's top row for the Mac's window buttons.
+const TRAFFIC_LIGHTS: f32 = 84.;
+
+/// The paper runs under a transparent title bar, so a top row of the app stands in for it:
+/// drag the window by it, and double-click to zoom, as the system's own would.
+fn titlebar(d: gpui::Stateful<gpui::Div>) -> gpui::Stateful<gpui::Div> {
+    d.window_control_area(gpui::WindowControlArea::Drag).on_click(|e, window, _| {
+        if e.click_count() == 2 {
+            window.titlebar_double_click();
+        }
+    })
+}
+
 fn relative_85() -> gpui::DefiniteLength {
     gpui::relative(0.85)
 }
@@ -955,7 +969,12 @@ fn main() {
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
                     app_id: Some("ai.languid.desktop".into()),
-                    titlebar: Some(gpui::TitlebarOptions { title: Some("Languid".into()), ..Default::default() }),
+                    // The paper runs to the top of the window; the Mac's buttons sit in the 64px header row.
+                    titlebar: Some(gpui::TitlebarOptions {
+                        title: Some("Languid".into()),
+                        appears_transparent: cfg!(target_os = "macos"),
+                        traffic_light_position: Some(gpui::point(px(20.), px(25.))),
+                    }),
                     ..Default::default()
                 },
                 move |window, cx| {
