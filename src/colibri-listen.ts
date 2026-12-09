@@ -13,7 +13,8 @@
 import crypto from 'node:crypto'
 import { COLIBRI, colibriEnabled, colibriLevel, spaceSettings, spaceSwitch } from './colibri.ts'
 import { colibriBlock, colibriNotes, personName } from './colibri-context.ts'
-import { claimWaitMs, colibriAddressing, namesOf, readMessage, routeMessage, stickyOf, threadOwnerOf, type ColibriMsg } from './colibri-route.ts'
+import { claimWaitMs, colibriAddressing, namesOf, readMessage, routeMessage, stickyOf, threadOwnerOf, withFiles, type ColibriFile, type ColibriMsg } from './colibri-route.ts'
+import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from './images.ts'
 import type { Addressing } from './inbound/addressing.ts'
 import { Bursts } from './inbound/debounce.ts'
 import { Lru } from './inbound/guard.ts'
@@ -201,7 +202,7 @@ export function colibriMessage(h: Heard, agent: string, owner: string, addressed
     place: { kind: h.thread ? 'thread' : 'group', id: place, ...(h.parent ? { parent: h.parent } : {}) },
     // Another Languid agent counts as a bot for the loop guard, labelled or not.
     sender: { id: a.did, name: a.displayName || handle || a.did, ...(handle ? { handle } : {}), isBot: !!a.isBot || byAgent, relation: a.did === owner ? 'owner' : 'guest' },
-    text: h.message.text,
+    text: withFiles(h.message),
     id: colibriId(h.message.uri),
     addressed,
     at: h.message.at,
@@ -240,6 +241,57 @@ export interface WakeAgent {
   /** The newest message time it was shown in a place (in memory). */
   shown: { get(place: string): number | undefined; set(place: string, at: number): void }
   note(line: string): void
+  /** Fetches an attachment's bytes (tests pass their own); undefined when it can't. */
+  fetchFile?(url: string): Promise<ArrayBuffer | undefined>
+}
+
+/** Downloads a file Colibri serves, at most MAX_IMAGE_BYTES; https only. Throws why it couldn't. */
+async function fetchFile(url: string): Promise<ArrayBuffer | undefined> {
+  if (!url.startsWith('https://')) throw new Error('not https')
+  const r = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(15_000) })
+  if (!r.ok) throw new Error(`HTTP ${r.status}`)
+  if (Number(r.headers.get('content-length') ?? 0) > MAX_IMAGE_BYTES) throw new Error('too big')
+  const b = await r.arrayBuffer()
+  if (b.byteLength > MAX_IMAGE_BYTES) throw new Error('too big')
+  return b
+}
+
+/**
+ * The images among `files`, as the model takes them: up to MAX_IMAGES, each up to MAX_IMAGE_BYTES (the preview when
+ * there is one). `failed` hears why a download didn't work (no content: a status or a size).
+ */
+export async function colibriImages(files: ColibriFile[], get: (url: string) => Promise<ArrayBuffer | undefined> = fetchFile, failed: (why: string) => void = () => undefined): Promise<{ data: string; mimeType: string }[]> {
+  const out: { data: string; mimeType: string }[] = []
+  for (const f of files) {
+    if (out.length >= MAX_IMAGES) break
+    const type = f.mimeType.split(';')[0].trim().toLowerCase()
+    if (!IMAGE_TYPES.has(type)) continue
+    // The preview is smaller but may be another type (webp); its bytes say.
+    for (const url of f.previewUrl ? [f.previewUrl, f.url] : [f.url]) {
+      let bytes: ArrayBuffer | undefined
+      try {
+        bytes = await get(url)
+      } catch (e) {
+        failed(e instanceof Error ? e.message : String(e))
+        continue
+      }
+      const kind = bytes ? sniffImage(new Uint8Array(bytes)) : undefined
+      if (bytes && kind) {
+        out.push({ data: Buffer.from(bytes).toString('base64'), mimeType: kind })
+        break
+      }
+    }
+  }
+  return out
+}
+
+/** An image's type from its first bytes: png, jpeg, gif or webp. */
+function sniffImage(b: Uint8Array): string | undefined {
+  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return 'image/png'
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg'
+  if (b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46) return 'image/gif'
+  if (b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) return 'image/webp'
+  return undefined
 }
 
 /** What the socket knows that a wake asks about. */
@@ -320,10 +372,13 @@ export async function colibriWake(
 
   // What came before, oldest first: for the routing (sticky, the thread's owner) and the block.
   const listed = (await w.call(COLIBRI.listMessages, { method: 'GET', params: { channel: place, limit: HISTORY } }).catch(() => undefined)) as { messages?: unknown[] } | undefined
-  const history = (listed?.messages ?? [])
-    .map((v) => readMessage(v, place))
-    .filter((x): x is ColibriMsg => !!x && x.uri !== m.uri && x.at <= m.at)
-    .sort((a, b) => a.at - b.at)
+  const read = (listed?.messages ?? []).map((v) => readMessage(v, place)).filter((x): x is ColibriMsg => !!x)
+  const history = read.filter((x) => x.uri !== m.uri && x.at <= m.at).sort((a, b) => a.at - b.at)
+  // A notification's message has no attachments: the listing's copy does.
+  if (!m.files) {
+    const files = read.find((x) => x.uri === m.uri)?.files
+    if (files) m.files = files
+  }
 
   // Agents: Languid's, and accounts Colibri labels bots.
   const agents = new Map(known)
@@ -376,6 +431,10 @@ export async function colibriWake(
     ...(w.settings.zone ? { zone: w.settings.zone } : {}),
   })
   const msg = colibriMessage(h, w.agent, w.owner.did, addressed, isAgent(m.author.did))
+  // Images go to the model as images: the message's own, then those of the messages shown after it.
+  const files = [m, ...after].flatMap((x) => x.files ?? [])
+  const images = await colibriImages(files, w.fetchFile, (why) => w.note(`an image attachment couldn't be fetched (${why})`))
+  if (images.length) msg.images = images
   const placeWords = `Colibri, ${community} #${channelName}${threadName ? `, thread "${threadName}"` : ''}`
   const got = await inbound.receive(msg, {
     entry: { agent: w.agent, owner: w.owner.did, author: m.author.did },

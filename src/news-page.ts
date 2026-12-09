@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 322, date: '2026-12-09', title: 'Your agent sees images in Colibri', body: 'Images attached to a Colibri message go to your agent as images, up to four, so it can answer about a screenshot. Other files are named in the message.', href: '/docs/colibri' },
   { n: 321, date: '2026-12-09', title: 'Self-hosting: email over SMTP', body: 'A self-hosted Languid can send sign-up links, password resets and notifications through your own mail server: set LANGUID_SMTP_URL and LANGUID_SMTP_FROM.', href: '/docs/self-host#turn-on-more-features' },
   { n: 320, date: '2026-12-09', title: 'Colibri messages during a restart get answered', body: 'When Languid restarts, your agent now reads what was posted in its All channels and threads while it was away and answers what\u2019s for it, as it already did for mentions. The Seen reaction (\uD83D\uDC40 on each message it picks up) is gone.', href: '/docs/colibri' },
   { n: 319, date: '2026-12-09', title: 'A broken plan sign-in no longer locks you out', body: 'If a ChatGPT or Grok sign-in was cut off partway, pages other than Home could fail with \u201cUnexpected end of JSON input\u201d. Languid now sets the broken sign-in aside, so everything opens again and you only need to connect that plan again. When saving a connection fails, the page says plainly that nothing was changed.', href: '/docs/models' },

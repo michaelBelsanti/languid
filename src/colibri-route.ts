@@ -38,13 +38,48 @@ export interface ColibriMsg {
   mentions: string[]
   /** The message it replies to: its uri and author, when known. */
   parent?: { uri?: string; author?: string }
+  /** Attached files (attachmentView): served by the AppView's blob proxy. */
+  files?: ColibriFile[]
+}
+
+export interface ColibriFile {
+  url: string
+  mimeType: string
+  /** A smaller rendition of an image, when Colibri made one. */
+  previewUrl?: string
+  name?: string
+  alt?: string
+  size?: number
+}
+
+/** A message's text with a note per attached file ("[image: shot.png]"), so the agent knows they're there. */
+export function withFiles(m: Pick<ColibriMsg, 'text' | 'files'>): string {
+  const notes = (m.files ?? []).map((f) => `[${f.mimeType.startsWith('image/') ? 'image' : 'file'}: ${f.name || f.mimeType}${f.alt ? ` (${f.alt.slice(0, 300)})` : ''}]`)
+  return [m.text, ...notes].filter(Boolean).join(' ')
+}
+
+/** The attachmentViews in `v` that have a URL and a type. */
+function readFiles(v: unknown): ColibriFile[] {
+  const out: ColibriFile[] = []
+  for (const a of Array.isArray(v) ? (v as Record<string, unknown>[]).slice(0, 10) : []) {
+    if (!a || !str(a.url) || !str(a.mimeType)) continue
+    out.push({
+      url: a.url,
+      mimeType: a.mimeType,
+      ...(str(a.previewUrl) ? { previewUrl: a.previewUrl } : {}),
+      ...(str(a.name) ? { name: a.name.slice(0, 256) } : {}),
+      ...(str(a.alt) ? { alt: a.alt } : {}),
+      ...(typeof a.size === 'number' ? { size: a.size } : {}),
+    })
+  }
+  return out
 }
 
 const str = (v: unknown): v is string => typeof v === 'string' && v.length > 0
 
 /** A messageView (social.colibri.beta.channel.defs) as the rules read it; undefined without the fields they need. */
 export function readMessage(v: unknown, channel?: string): ColibriMsg | undefined {
-  const m = v as { uri?: unknown; rkey?: unknown; channel?: unknown; author?: ColibriAuthor; text?: unknown; createdAt?: unknown; facets?: unknown; parent?: { uri?: unknown; author?: { did?: unknown } } } | undefined
+  const m = v as { uri?: unknown; rkey?: unknown; channel?: unknown; author?: ColibriAuthor; text?: unknown; createdAt?: unknown; facets?: unknown; attachments?: unknown; parent?: { uri?: unknown; author?: { did?: unknown } } } | undefined
   if (!m || !str(m.uri) || !m.author || !str(m.author.did)) return undefined
   const rkey = str(m.rkey) ? m.rkey : m.uri.split('/').pop() ?? ''
   const mentions: string[] = []
@@ -53,6 +88,7 @@ export function readMessage(v: unknown, channel?: string): ColibriMsg | undefine
       if (x?.$type?.endsWith('#mention') && str(x.did) && !mentions.includes(x.did)) mentions.push(x.did)
     }
   }
+  const files = readFiles(m.attachments)
   const parentUri = str(m.parent?.uri) ? m.parent.uri : undefined
   const parentAuthor = str(m.parent?.author?.did) ? m.parent.author.did : parentUri ? authorOfUri(parentUri) : undefined
   return {
@@ -64,6 +100,7 @@ export function readMessage(v: unknown, channel?: string): ColibriMsg | undefine
     at: Date.parse(String(m.createdAt ?? '')) || Date.now(),
     mentions,
     ...(parentUri || parentAuthor ? { parent: { ...(parentUri ? { uri: parentUri } : {}), ...(parentAuthor ? { author: parentAuthor } : {}) } } : {}),
+    ...(files.length ? { files } : {}),
   }
 }
 

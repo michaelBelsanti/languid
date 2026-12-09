@@ -6,7 +6,7 @@
 
 import type { Addressing } from './inbound/addressing.ts'
 import { DATA_NOTE, escText, safeName } from './inbound/render.ts'
-import type { ColibriAuthor, ColibriMsg } from './colibri-route.ts'
+import { withFiles, type ColibriAuthor, type ColibriMsg } from './colibri-route.ts'
 
 const attr = (s: string) => escText(s).replace(/"/g, '&quot;')
 
@@ -146,7 +146,7 @@ export function colibriBlock(c: ContextInput): string {
     lines.push(`<earlier${c.seenThrough !== undefined ? ' since="you last read"' : ''}>`)
     for (const h of shown) {
       const to = h.parent?.author && h.parent.author !== h.author.did ? ` → ${short(h.parent.author)}` : ''
-      lines.push(`[${localTime(h.at, zone, now)}] ${escText(short(h.author.did))}${escText(to)}: ${escText(oneLine(h.text) || '(no text)')}`)
+      lines.push(`[${localTime(h.at, zone, now)}] ${escText(short(h.author.did))}${escText(to)}: ${escText(oneLine(withFiles(h)) || '(no text)')}`)
     }
     lines.push('</earlier>')
   }
@@ -158,10 +158,10 @@ export function colibriBlock(c: ContextInput): string {
   if (previous) parts.push(`gap="${gapWords(now - previous.at)}"`)
   if (m.parent?.author) parts.push(`reply_to="${attr(short(m.parent.author))}"`)
   parts.push(`addressed="${attr(addressed)}"`)
-  lines.push(`<channel_message ${parts.join(' ')}>${escText(m.text)}</channel_message>`)
+  lines.push(`<channel_message ${parts.join(' ')}>${escText(withFiles(m))}</channel_message>`)
   if (c.after?.length) {
     lines.push('<after>')
-    for (const h of c.after) lines.push(`[${localTime(h.at, zone, now)}] ${escText(short(h.author.did))}: ${escText(oneLine(h.text, 1000) || '(no text)')}`)
+    for (const h of c.after) lines.push(`[${localTime(h.at, zone, now)}] ${escText(short(h.author.did))}: ${escText(oneLine(withFiles(h), 1000) || '(no text)')}`)
     lines.push('</after>')
   }
   lines.push('</colibri>')

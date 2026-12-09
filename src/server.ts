@@ -8619,7 +8619,7 @@ export function createService(opts: ServeOptions) {
         let thread = input.thread && h.threads.some((t) => t.rkey === input.thread) ? input.thread : undefined
         thread ??= await withLock(e.agent, async () => (await h.newThread(input.title)).rkey)
         beforeRun?.(thread)
-        return startRun({ did: e.owner, via: 'session' }, { agent: e.agent, prompt: input.text, thread, via: 'colibri', ...(input.place ? { place: input.place } : {}), from: { did: e.author, via: 'colibri', ...(input.place ? { place: input.place } : {}) }, clientMessageId: input.clientMessageId }, 'ask')
+        return startRun({ did: e.owner, via: 'session' }, { agent: e.agent, prompt: input.text, thread, via: 'colibri', ...(input.place ? { place: input.place } : {}), from: { did: e.author, via: 'colibri', ...(input.place ? { place: input.place } : {}) }, clientMessageId: input.clientMessageId, ...(input.images ? { images: input.images } : {}) }, 'ask')
       },
       run: chatAppRun,
       answer: async () => false,

@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { backoffMs, colibriId, colibriMessage, colibriWake, ColibriListener, heardOf, parseFrame, placeOf, socketUrl, SYNC, wakes, type ColibriEntry, type ColibriNotification, type ListenHost, type SocketLike, type WakeAgent, type WakeSignals } from '../src/colibri-listen.ts'
+import { backoffMs, colibriId, colibriImages, colibriMessage, colibriWake, ColibriListener, heardOf, parseFrame, placeOf, socketUrl, SYNC, wakes, type ColibriEntry, type ColibriNotification, type ListenHost, type SocketLike, type WakeAgent, type WakeSignals } from '../src/colibri-listen.ts'
 import { Inbound } from '../src/inbound/index.ts'
 import type { ColibriSettings } from '../src/records.ts'
 import { colibriWindows, GuestLimits } from '../src/inbound/guard.ts'
@@ -573,4 +573,24 @@ test('after a reconnect, it answers messages in an All channel posted while it w
   sockets[1].frame({ $type: SYNC.subscribed, communities: [COMMUNITY], channels: [CHANNEL] })
   await tick(30)
   assert.equal(woke.length, 1)
+})
+
+test('images: a mention with a screenshot wakes with the image (from the listing, as a notification carries none); other files are named', async () => {
+  const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]).buffer
+  const n = note()
+  const view = { uri: n.message!.uri, rkey: n.message!.rkey, channel: CHANNEL, author: { did: OTHER, handle: 'alice.test' }, text: n.message!.text, createdAt: new Date().toISOString(), attachments: [{ url: 'https://cdn.test/full.png', previewUrl: 'https://cdn.test/small', mimeType: 'image/png', name: 'shot.png' }, { url: 'https://cdn.test/notes.pdf', mimeType: 'application/pdf', name: 'notes.pdf' }, { mimeType: 'image/png' }] }
+  const got: { text: string; images?: { data: string; mimeType: string }[] }[] = []
+  const inbound = new Inbound<ColibriEntry>({ send: async (_e, input) => (got.push(input), { run: 'r1', thread: 'th', accepted: 'started', since: 0 }), run: () => undefined, answer: async () => false, log: () => undefined })
+  const asked: string[] = []
+  const fetchFile = async (url: string) => (asked.push(url), url === 'https://cdn.test/small' ? PNG : undefined)
+  const r = await colibriWake(inbound, wakeAgent({ messages: [view], fetchFile }), heardOf(n, ME), signals(), { community: 'The Ring' })
+  assert.equal(r.taken, true)
+  assert.deepEqual(got[0].images, [{ data: Buffer.from(PNG).toString('base64'), mimeType: 'image/png' }])
+  // The preview first; the PDF isn't fetched.
+  assert.deepEqual(asked, ['https://cdn.test/small'])
+  assert.match(got[0].text, /what time is it\? \[image: shot\.png\] \[file: notes\.pdf\]<\/channel_message>/)
+  // Not an image when the bytes say otherwise; the full file when there's no usable preview; at most four.
+  assert.deepEqual(await colibriImages([{ url: 'https://x/a', mimeType: 'image/png' }], async () => new TextEncoder().encode('<html>').buffer), [])
+  assert.equal((await colibriImages([{ url: 'https://x/a', previewUrl: 'https://x/p', mimeType: 'image/jpeg' }], async (u) => (u === 'https://x/a' ? PNG : undefined)))[0].mimeType, 'image/png')
+  assert.equal((await colibriImages(Array.from({ length: 6 }, (_, i) => ({ url: `https://x/${i}`, mimeType: 'image/png' })), async () => PNG)).length, 4)
 })
