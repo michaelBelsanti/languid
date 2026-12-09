@@ -112,7 +112,7 @@ import { recordUsage, runSource, withSource } from './usage.ts'
 import { FairUseError, measureRecords, meterRun, meterSandbox, meterStorage, STEP_OPTION, storageDue, storageLocation } from './meter.ts'
 import { requestMemo, serverTiming, timeRequest } from './request-timing.ts'
 import { STYLE_PATH, styleResponse } from './static-css.ts'
-import { applyStripeEvent, applySubscription, createSubscriptionCheckout, customerOf, isActive, PLANS, setSeats, stripeConfig, stripeWebhookSigner, subscriptionEventOwner, supportAgentAccounts, supportTierOf, SUPPORT_TRAINING_FROM, type BillingEntry } from './billing.ts'
+import { applyStripeEvent, applySubscription, createSubscriptionCheckout, customerOf, isActive, PLANS, setSeats, stripeConfig, stripeWebhookSigner, subscriptionEventOwner, supportAgentAccounts, type BillingEntry } from './billing.ts'
 import { POLL_MS, RemoteSteps, spawnModalStepWorker, workerAuthorized } from './remote-steps.ts'
 import { INCLUDED_HOURS, ModalSandboxes, modalConfigured, SANDBOX_COMPUTER, type SandboxProvider } from './sandboxes.ts'
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from './images.ts'
@@ -1446,8 +1446,9 @@ export function createService(opts: ServeOptions) {
    * Who may use Training: the one gate the rail, the pages and the XRPC methods all ask. For now TRAINING_HANDLES
    * (Cameron, 2026-12-09); later the $100+ support plans open it too (an owner entitlement, "training").
    */
-  // The three accounts, or a supporter plan of SUPPORT_TRAINING_FROM or more (the `training` perk).
-  const canTrain = (did: string, handle?: string) => trainingAllowed(handle ?? reads.view().owners?.[did]?.handle) || supportTierOf(reads.view(), did) >= SUPPORT_TRAINING_FROM
+  // The three accounts only. Supporters of SUPPORT_TRAINING_FROM or more get it once it's ready (Cameron, 2026-12-09: "close until ready"):
+  // add `|| supportTierOf(reads.view(), did) >= SUPPORT_TRAINING_FROM` then.
+  const canTrain = (did: string, handle?: string) => trainingAllowed(handle ?? reads.view().owners?.[did]?.handle)
   const trainingCaller = (caller: { did: string; handle?: string }) => {
     if (!canTrain(caller.did, caller.handle)) throw new XrpcHttpError(404, 'MethodNotImplemented', 'no such method')
   }
