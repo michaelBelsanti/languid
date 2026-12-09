@@ -10,6 +10,7 @@ import { languidVersion } from '../telemetry.ts'
 import { notFoundPage, simplePage } from '../web.ts'
 import type { PageCtx, Route } from './ctx.ts'
 import { isAdmin } from '../admins.ts'
+import { allUsage } from '../usage.ts'
 
 /** What a kept run shows the control room. */
 interface ControlRoomRun {
@@ -58,7 +59,7 @@ export function adminControlRoutes(ctx: PageCtx, deps: AdminControlDeps): Route[
       req,
       res,
       controlRoomPage({
-        usage: state.usage ?? {},
+        usage: allUsage(state),
         events,
         eventsFromMemory: fromMemory,
         runs: runs.list().map((r) => ({ status: r.status, startedAt: r.startedAt, ...(r.finishedAt ? { finishedAt: r.finishedAt } : {}), ...(r.stopped ? { stopped: true } : {}), ...(r.resumed ? { resumed: true } : {}), ...(r.pickup?.via ? { via: r.pickup.via } : {}) })),

@@ -196,3 +196,45 @@ test('the page says what ran with nobody chatting, why it spent, and the costlie
   assert.match(sb, /\$10\.00 a month by card, spends no credit/)
   assert.match(sb, /Sandbox volume<\/b><small>Not subscribed now/)
 })
+
+test('with a usage book open, calls go to usage.sqlite, survive a reopen, and state.json saves without usage', async () => {
+  const fs = await import('node:fs')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { UsageBook, useUsageBook, ownerUsage, allUsage, forgetUsage } = await import('../src/usage.ts')
+  const { keepUsageOutOfState, loadState, saveState } = await import('../src/state.ts')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-usage-book-'))
+  process.env.LANGUID_HOME = dir
+  const file = path.join(dir, 'usage.sqlite')
+  const at = '2026-12-09T10:00:00Z'
+  const kept = { days: { '2026-12-08': { scout: { m: { calls: 3, input: 30, output: 3, cached: 0, cost: 0.3, charged: 0.3 } } } }, recent: [] }
+  const book = new UsageBook(file)
+  try {
+    // Moving from state.json: owners the book lacks come over; one it has keeps its own row.
+    assert.equal(book.importMissing({ 'did:a': kept }), 1)
+    useUsageBook(book)
+    keepUsageOutOfState(true)
+    const state = { pds: 'p', agents: {}, runners: {} } as unknown as State
+    recordUsage(state, 'did:a', call(at, 'scout', 'm', 0.1, { source: 'chat' }))
+    recordUsage(state, 'did:b', call(at, 'scout', 'm', 0.2, { source: 'chat' }))
+    assert.equal(state.usage, undefined, 'nothing lands in state')
+    assert.equal(book.importMissing({ 'did:a': { days: {}, recent: [] } }), 0)
+    assert.equal(ownerUsage(state, 'did:a')!.days['2026-12-08'].scout.m.calls, 3)
+    assert.equal(summarizeUsage(state, 'did:a', 2, new Date(at)).total.calls, 4)
+    assert.deepEqual(Object.keys(allUsage(state)).sort(), ['did:a', 'did:b'])
+    forgetUsage(state, 'did:b')
+    assert.equal(ownerUsage(state, 'did:b'), undefined)
+    // A state still carrying usage (loaded before the move) saves without it.
+    saveState({ ...state, usage: { 'did:z': kept } } as State)
+    assert.equal(loadState().usage, undefined)
+  } finally {
+    useUsageBook(undefined)
+    keepUsageOutOfState(false)
+    book.close()
+  }
+  const again = new UsageBook(file)
+  assert.equal(again.get('did:a')!.recent.length, 1)
+  assert.equal(again.get('did:b'), undefined)
+  again.close()
+  fs.rmSync(dir, { recursive: true, force: true })
+})

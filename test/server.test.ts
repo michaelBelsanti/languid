@@ -9,6 +9,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall, PI_ATTRIBUTION, type AssistantMessage } from '@earendil-works/pi-ai'
 import { skipWithoutStack } from './stack.ts'
+import { ownerUsage } from '../src/usage.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
@@ -506,7 +507,7 @@ test('service records turns, compiles context, and runs tools', { skip: skipWith
   // ---- every request the service metered says why: chats, tools and pi's model calls alike ----
   const { untaggedUsage } = await import('../src/usage.ts')
   assert.equal(untaggedUsage(), 0, 'a metered model call had no reason (src/usage.ts withSource / withRunTally)')
-  const reasons = Object.assign({}, ...Object.values(loadState().usage?.[state.owner!.did]?.sources ?? {}))
+  const reasons = Object.assign({}, ...Object.values(ownerUsage(loadState(), state.owner!.did)?.sources ?? {}))
   assert.ok(reasons.pi?.calls, `pi's model calls count as pi: ${Object.keys(reasons)}`)
   assert.equal(reasons.other, undefined)
 })

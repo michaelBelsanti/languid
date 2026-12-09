@@ -355,6 +355,12 @@ export function peekState(): State {
   return peeked.state
 }
 
+let usageElsewhere = false
+/** Usage is kept in usage.sqlite (src/usage.ts UsageBook) from now on: saveState leaves `usage` out of state.json. */
+export function keepUsageOutOfState(on: boolean) {
+  usageElsewhere = on
+}
+
 export function saveState(state: State) {
   // A test that forgets LANGUID_HOME would rewrite this computer's own state.json, sealed with a test's
   // key when it sets one (2026-12-09: the CLI then failed with "state.json holds sealed secrets").
@@ -364,7 +370,9 @@ export function saveState(state: State) {
   const target = file()
   const tmp = `${target}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`
   try {
-    fs.writeFileSync(tmp, JSON.stringify(mapSecrets(state, seal), null, 2), { mode: 0o600 })
+    const sealed = mapSecrets(state, seal)
+    if (usageElsewhere) delete sealed.usage
+    fs.writeFileSync(tmp, JSON.stringify(sealed, null, 2), { mode: 0o600 })
     fs.renameSync(tmp, target)
     checked = undefined
   } catch (e) {

@@ -51,7 +51,7 @@ import { ChatGPTConnections, CODEX, renewingChatGPT, withOwnerChatGPT, XAI, type
 import { codexSpeeds } from './codex-speeds.ts'
 import { type Connection, naturalDesc, newestModel, pushRecent } from './model-groups.ts'
 import { isVia, now, NSID, onboardingMemory, languidSystemMemory, SYSTEM_DESCRIPTION, aboutAnswers, ABOUT_LIMITS, PACE_APPROVAL, ownerProfileMemory, publicProfileMemory, parseOwnerProfile, withOwnerAnswers, type OwnerProfile, type ApprovalRequest, type ToolApproval, type ChatIntent, type ComputerNode, type MessagePart, type Schedule, type ToolCall, type Wakeup, type Machine } from './records.ts'
-import { DEFAULT_SERVICE, displayNameOf, getAgent, home, loadState, peekState as peekStateOnDisk, saveState, updateState, type PendingTask, type State } from './state.ts'
+import { DEFAULT_SERVICE, displayNameOf, getAgent, home, keepUsageOutOfState, loadState, peekState as peekStateOnDisk, saveState, updateState, type PendingTask, type State } from './state.ts'
 import { stateReader, type StateView } from './state-access.ts'
 import { agentRefusal, FREE_HOSTED_AGENTS, grandfatherFamiliars, hostedAgentsOf, hostedHere, pausedFamiliars, sameHost } from './agent-tier.ts'
 import { approvalOf, moveRules } from './approvals.ts'
@@ -171,7 +171,7 @@ import { issueAction } from './ops-issues.ts'
 import { deliveryOf, hookFor, hookHash, hookIdOf, newHookId, openHookId, sealHookId, WEBHOOK_MAX_BODY, webhookPrompt } from './webhooks.ts'
 import { indexAgent, WorkIndex } from './work-index.ts'
 import { AGENT_OWN, blockChanges, CHANGE_OPTIONS, flattenInherited, isMemoryMachine, suggestedMachine, maintainerMachines, ERROR_TRIAGE_DAILY_RUNS, ERROR_TRIAGE_TRIGGER, type WatchedRecord, JOB_REVIEW_GOAL, machineEdits, MEMORY_MACHINE, mayOf, machinePolicy, migrateLegacy, MAX_STEPS, NEVER_EXPIRES, askingThreads, parked, parkedView, runNote, runsToday, validateMachine, type MachineCardFields } from './machines.ts'
-import { machineUsage, USAGE_DAYS } from './usage.ts'
+import { forgetUsage, machineUsage, UsageBook, usageBook, USAGE_DAYS, useUsageBook } from './usage.ts'
 import { chatKind, RUN_TRIM_AFTER_MS, runKey, Runs, RunTally, trimRunEvents, runRecord, runTotals, withRunTally, type RunOutcome, type RunRecord } from './runs.ts'
 import { ThreadState } from './thread-state.ts'
 import { McpTaskWatch, type ParkedMcpTask } from './mcp-tasks.ts'
@@ -626,6 +626,33 @@ export function createService(opts: ServeOptions) {
     secret: process.env.LANGUID_SECRET_KEY || opts.token,
     log,
   })
+  // Usage history lives in usage.sqlite, not state.json, which every model call rewrites (src/usage.ts).
+  // What state.json still holds moves over once; if the file won't open, usage stays in state as before.
+  // Another service in this process (tests) may have it open already: share it, and leave it to that one.
+  let book: UsageBook | undefined
+  let ownBook = false
+  const usageFile = path.join(home(), 'usage.sqlite')
+  try {
+    const shared = usageBook()?.file === usageFile ? usageBook() : undefined
+    ownBook = !shared
+    const b = shared ?? new UsageBook(usageFile)
+    book = b
+    // The file itself: what moves is what's on disk.
+    const s = loadState()
+    const moved = s.usage ? b.importMissing(s.usage) : 0
+    useUsageBook(b)
+    keepUsageOutOfState(true)
+    if (s.usage) {
+      delete s.usage
+      saveState(s)
+      log(`usage: moved ${moved} owner(s) from state.json to usage.sqlite`)
+    }
+  } catch (e) {
+    if (ownBook) book?.close()
+    book = undefined
+    ownBook = false
+    ops.event(errorEvent('error', 'bug', e, { message: 'usage.sqlite would not open; usage stays in state.json' }))
+  }
   // Which threads have work left, and how far each space's op log was read: pointers only (docs/work.md#index).
   const workIndex = new WorkIndex(path.join(home(), 'work-index.sqlite'))
   const opLogFor = (name: string): OpLog => ({
@@ -11209,7 +11236,7 @@ export function createService(opts: ServeOptions) {
         for (const [k, g] of Object.entries(s.creditGrants ?? {})) if (g.did === did) delete s.creditGrants![k]
         delete s.preferences?.[did]
         delete s.billing?.[did]
-        delete s.usage?.[did]
+        forgetUsage(s, did)
         saveState(s)
         deleted++
       } catch (e: any) {
@@ -14191,6 +14218,13 @@ export function createService(opts: ServeOptions) {
       // Machine runs stop at the abort; their records say where to go on after a restart.
       await Promise.all([...machineRuns])
       workIndex.close()
+      if (ownBook && book) {
+        if (usageBook() === book) {
+          useUsageBook(undefined)
+          keepUsageOutOfState(false)
+        }
+        book.close()
+      }
       await chatgpt.close()
       hub.close()
       if (volumeSweep) clearInterval(volumeSweep)

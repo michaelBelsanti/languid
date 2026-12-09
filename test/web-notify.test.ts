@@ -30,6 +30,7 @@ import {
 } from '../src/notify.ts'
 import { decide, DEFAULT_POLICY, withBuiltins } from '../src/policy.ts'
 import { machineToolNames, mayOf, permissionsFrom, machinePolicy } from '../src/machines.ts'
+import { ownerUsage } from '../src/usage.ts'
 
 test('htmlToText keeps headings, lists and links, drops scripts and chrome', () => {
   const html =
@@ -252,7 +253,7 @@ test('ai.languid.web.search bills the owner at cost plus 5%', async (t) => {
   assert.deepEqual(r.body, { provider: 'Languid', results: [{ title: 'Snails', url: 'https://snails.test/', snippet: 'Slow.' }] })
   assert.deepEqual(asked, ['languid:snails'])
   assert.ok(Math.abs(state.owners[me].spentUsd - 0.008 * 1.05) < 1e-12)
-  assert.equal(state.usage[me].recent[0].model, 'search/languid')
+  assert.equal(ownerUsage(state, me)!.recent[0].model, 'search/languid')
   assert.equal((await get('q=')).status, 400)
   state.owners[me].spentUsd = 5
   assert.equal((await get('q=snails')).status, 402)
@@ -366,9 +367,9 @@ test('own search keys: sealed, checked, free, and open to outside callers', asyn
   assert.equal(r.status, 200, await r.clone().text())
   assert.deepEqual(asked, ['exa:snails:exa-secret-1234'])
   assert.equal(state.owners[me].spentUsd, 5)
-  assert.equal(state.usage[me].recent[0].model, 'search/exa')
-  assert.equal(state.usage[me].recent[0].ownKey, true)
-  assert.equal(state.usage[me].recent[0].charged, 0)
+  assert.equal(ownerUsage(state, me)!.recent[0].model, 'search/exa')
+  assert.equal(ownerUsage(state, me)!.recent[0].ownKey, true)
+  assert.equal(ownerUsage(state, me)!.recent[0].charged, 0)
   const list: any = await (await fetch(`${url}/xrpc/ai.languid.web.listProviders`, { headers: { authorization: 'Bearer tok' } })).json()
   assert.deepEqual(list.providers.map((p: any) => [p.id, p.selected, p.ownKey, p.priceUsd]), [['exa', true, true, '0.000000']])
   assert.doesNotMatch(JSON.stringify(list), /secret|1234/)

@@ -6,6 +6,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
+import { ownerUsage } from '../src/usage.ts'
 
 test('ai.languid.voice.transcribe', async (t) => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-voice-'))
@@ -91,7 +92,7 @@ test('ai.languid.voice.transcribe', async (t) => {
   assert.deepEqual(heard, [{ bytes: Buffer.from('some opus bytes').length, type: 'audio/webm' }])
   const charged = 0.5 * PRICE_PER_MINUTE * 1.05
   assert.ok(Math.abs(state.owners[me].spentUsd - charged) < 1e-12)
-  const used = state.usage[me].recent[0]
+  const used = ownerUsage(state, me)!.recent[0]
   assert.equal(used.agent, 'scout')
   assert.equal(used.model, TRANSCRIBE_MODEL)
 

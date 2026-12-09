@@ -9,6 +9,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText } from '@earendil-works/pi-ai'
 import { skipWithoutStack } from './stack.ts'
+import { ownerUsage } from '../src/usage.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
@@ -62,7 +63,7 @@ test('a new thread is titled from its first message before its run ends, and onl
   assert.deepEqual(await thread(first.thread).then((x) => ({ title: x.title, named: x.named })), { title: 'Weekend hike planning', named: true })
   assert.equal(titler.state.callCount, 1)
   // Usage says why each request happened: the title, and the chat.
-  const why = loadState().usage?.[state.owner!.did]?.sources ?? {}
+  const why = ownerUsage(loadState(), state.owner!.did)?.sources ?? {}
   const today = Object.values(why).at(-1) ?? {}
   assert.ok(today.title?.calls, `a title source: ${JSON.stringify(why)}`)
   assert.ok(today.chat?.calls, 'a chat source')

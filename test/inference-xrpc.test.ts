@@ -10,6 +10,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { Lexicons } from '@atproto/lexicon'
 import { calculateCost, createModels, fauxAssistantMessage, fauxProvider } from '@earendil-works/pi-ai'
+import { ownerUsage } from '../src/usage.ts'
 
 // Answers match the published lexicons, chargedUsdMicros included.
 const lex = new Lexicons(['ai.languid.model.complete', 'ai.languid.model.getCompletion'].map((n) => JSON.parse(fs.readFileSync(new URL(`../lexicons/${n}.json`, import.meta.url), 'utf8'))))
@@ -127,7 +128,7 @@ test('ai.languid.model.complete', async (t) => {
   lex.assertValidXrpcOutput('ai.languid.model.complete', r.body)
   assert.ok(Math.abs(state.owners[me].spentUsd - cost * 1.05) < 1e-12)
   assert.ok(Math.abs(state.owners[me].providerCostUsd - cost) < 1e-12)
-  const recent = state.usage[me].recent[0]
+  const recent = ownerUsage(state, me)!.recent[0]
   assert.equal(recent.agent, 'scout')
   assert.equal(recent.model, `together/${id}`)
   assert.ok(Math.abs(recent.cost - cost) < 1e-12)
@@ -246,8 +247,8 @@ test('ai.languid.model.complete at balanced and flex runs on Sail', async (t) =>
   assert.equal(done.body.chargedUsdMicros, Math.round(done.body.chargedUsd * 1_000_000))
   lex.assertValidXrpcOutput('ai.languid.model.getCompletion', done.body)
   assert.ok(Math.abs(state.owners[me].spentUsd - flexCost * 1.05) < 1e-12)
-  assert.equal(state.usage[me].recent[0].model, `sail/${model}`)
-  assert.equal(state.usage[me].recent[0].agent, 'scout')
+  assert.equal(ownerUsage(state, me)!.recent[0].model, `sail/${model}`)
+  assert.equal(ownerUsage(state, me)!.recent[0].agent, 'scout')
   const again = await poll(id)
   assert.equal(again.body.text, 'slow answer')
   assert.ok(Math.abs(state.owners[me].spentUsd - flexCost * 1.05) < 1e-12, 'billed once')

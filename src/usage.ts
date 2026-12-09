@@ -4,8 +4,15 @@
 // added to a day's total for its agent and model, so the record stays small however many calls there
 // are: about a row per agent, model and day. The latest calls are kept as they were, for the Usage
 // page's list. Days older than USAGE_DAYS are dropped.
+//
+// On the service, usage lives in `usage.sqlite` beside state.json (Cameron, 2026-12-09): one row per
+// owner, written on each call, so a call no longer rewrites the whole state file. Without an open
+// book (the CLI, most tests) it stays in `state.usage` as before.
 
 import { AsyncLocalStorage } from 'node:async_hooks'
+import fs from 'node:fs'
+import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import type { State } from './state.ts'
 import type { RunKind, RunRecord, RunTally } from './runs.ts'
 import type { StateView } from './state-access.ts'
@@ -91,6 +98,88 @@ export const TOP_RUNS = 5
 /** One of an agent's run records, with the agent's name. */
 export type AgentRun = { agent: string; value: RunRecord }
 
+/**
+ * Every owner's usage, one row each (the OwnerUsage as JSON), kept in memory too. Not derived data:
+ * it holds the only copy of past usage, so a file that won't open is left alone and nothing is opened.
+ */
+export class UsageBook {
+  private db: DatabaseSync
+  private rows = new Map<string, OwnerUsage>()
+  readonly file: string
+
+  /** A file path, or ':memory:'. */
+  constructor(file: string) {
+    this.file = file
+    if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true })
+    this.db = new DatabaseSync(file)
+    this.db.exec('PRAGMA journal_mode = WAL; CREATE TABLE IF NOT EXISTS owner_usage (did TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL);')
+    for (const r of this.db.prepare('SELECT did, value FROM owner_usage').all() as { did: string; value: string }[]) this.rows.set(r.did, JSON.parse(r.value))
+  }
+
+  /** `did`'s usage, for reading only. */
+  get(did: string): OwnerUsage | undefined {
+    return this.rows.get(did)
+  }
+
+  /** Everyone's usage, for reading only. */
+  all(): Record<string, OwnerUsage> {
+    return Object.fromEntries(this.rows)
+  }
+
+  /** Change `did`'s usage and save it. */
+  change(did: string, fn: (u: OwnerUsage) => void) {
+    const u = this.rows.get(did) ?? { days: {}, recent: [] }
+    fn(u)
+    this.rows.set(did, u)
+    this.db.prepare('INSERT INTO owner_usage (did, value, updated_at) VALUES (?, ?, ?) ON CONFLICT (did) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at').run(did, JSON.stringify(u), Date.now())
+  }
+
+  delete(did: string) {
+    this.rows.delete(did)
+    this.db.prepare('DELETE FROM owner_usage WHERE did = ?').run(did)
+  }
+
+  /** Take usage kept in state.json: owners the book has no row for. Returns how many it took. */
+  importMissing(usage: Record<string, OwnerUsage> | undefined): number {
+    let n = 0
+    this.db.exec('BEGIN')
+    try {
+      for (const [did, u] of Object.entries(usage ?? {})) {
+        if (this.rows.has(did)) continue
+        this.rows.set(did, u)
+        this.db.prepare('INSERT INTO owner_usage (did, value, updated_at) VALUES (?, ?, ?)').run(did, JSON.stringify(u), Date.now())
+        n++
+      }
+      this.db.exec('COMMIT')
+    } catch (e) {
+      this.db.exec('ROLLBACK')
+      throw e
+    }
+    return n
+  }
+
+  close() {
+    this.db.close()
+  }
+}
+
+let book: UsageBook | undefined
+/** Keep usage in `book` from now on (the service, at boot), or in state again (undefined). */
+export function useUsageBook(b: UsageBook | undefined) {
+  book = b
+}
+export const usageBook = () => book
+
+/** `did`'s usage, wherever it's kept. For reading only. */
+export const ownerUsage = (state: Pick<StateView, 'usage'>, did: string): OwnerUsage | undefined => (book ? book.get(did) : (state.usage as Record<string, OwnerUsage> | undefined)?.[did])
+/** Every owner's usage, wherever it's kept. For reading only. */
+export const allUsage = (state: Pick<StateView, 'usage'>): Record<string, OwnerUsage> => (book ? book.all() : ((state.usage as Record<string, OwnerUsage> | undefined) ?? {}))
+/** Forget `did`'s usage (their account is gone). */
+export function forgetUsage(state: State, did: string) {
+  book?.delete(did)
+  delete state.usage?.[did]
+}
+
 const zero = (): UsageTotals => ({ calls: 0, input: 0, output: 0, cached: 0, cost: 0, charged: 0 })
 const add = (t: UsageTotals, c: Pick<UsageCall, 'input' | 'output' | 'cached' | 'cost' | 'charged'>, calls = 1) => {
   t.calls += calls
@@ -113,8 +202,13 @@ export function recordUsage(state: State, did: string, call: UsageCall, opts: { 
   const machine = call.machine ?? tag?.machine
   const source = call.source ?? tag?.source ?? (machine ? 'machine' : fallback)
   call = { ...call, model: canonicalModelId(call.model), source, ...(machine ? { machine } : {}) }
-  const all = (state.usage ??= {})
-  const u = (all[did] ??= { days: {}, recent: [] })
+  const c = call
+  if (book) book.change(did, (u) => addCall(u, c, machine, source))
+  else addCall(((state.usage ??= {})[did] ??= { days: {}, recent: [] }), c, machine, source)
+  tag?.run?.addCall(call)
+}
+
+function addCall(u: OwnerUsage, call: UsageCall, machine: string | undefined, source: UsageSource) {
   const day = call.at.slice(0, 10)
   const t = (((u.days[day] ??= {})[call.agent] ??= {})[call.model] ??= zero())
   add(t, call)
@@ -126,7 +220,6 @@ export function recordUsage(state: State, did: string, call: UsageCall, opts: { 
   for (const d of Object.keys(u.days)) if (d < cutoff) delete u.days[d]
   for (const d of Object.keys(u.machines ?? {})) if (d < cutoff) delete u.machines![d]
   for (const d of Object.keys(u.sources ?? {})) if (d < cutoff) delete u.sources![d]
-  tag?.run?.addCall(call)
 }
 
 /** A run record as the Usage page lists it. */
@@ -157,7 +250,7 @@ const costlier = (a: TopRun, b: TopRun) => b.charged - a.charged || b.cost - a.c
 /** What an agent's Machine runs used over the last `days` days, by Machine record key. */
 export function machineUsage(state: StateView, did: string, agent: string, days: number, now = new Date()): Map<string, UsageTotals> {
   const out = new Map<string, UsageTotals>()
-  const m = state.usage?.[did]?.machines ?? {}
+  const m = ownerUsage(state, did)?.machines ?? {}
   for (const day of lastDays(days, now)) {
     for (const [rkey, t] of Object.entries(m[day]?.[agent] ?? {})) {
       const sum = out.get(rkey) ?? zero()
@@ -198,7 +291,7 @@ export type UsageSummary = {
 
 /** `did`'s usage over the last `days` days: per day, in all, and by agent and by model, biggest first. */
 export function summarizeUsage(state: StateView, did: string, days: number, now = new Date(), runRecords?: AgentRun[]): UsageSummary {
-  const u = state.usage?.[did]
+  const u = ownerUsage(state, did)
   const range = lastDays(days, now)
   const total = zero()
   const agents = new Map<string, UsageTotals>()
