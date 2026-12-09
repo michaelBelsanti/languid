@@ -80,6 +80,31 @@ export interface TrainCheckpoint {
   createdAt: string
 }
 
+// Records hold no floats (the atproto data model has none): a run's learning rate and pass rates are kept as
+// decimal strings, and loss as integers in units of 1/LOSS_SCALE nats. encodeRun/decodeRun convert.
+const LOSS_SCALE = 10_000
+type StoredLoss = { scale: number; points: [number, number][] }
+type StoredRun = Omit<TrainRun, 'settings' | 'evals' | 'basePass'> & {
+  settings: Omit<TrainRun['settings'], 'learningRate'> & { learningRate: string }
+  evals?: (Omit<NonNullable<TrainRun['evals']>[number], 'pass'> & { pass: string })[]
+  basePass?: string
+}
+function encodeRun(run: TrainRun): Record<string, unknown> {
+  const { basePass, evals, ...rest } = run
+  const out: StoredRun = { ...rest, settings: { ...run.settings, learningRate: String(run.settings.learningRate) } }
+  if (evals) out.evals = evals.map((e) => ({ ...e, pass: String(e.pass) }))
+  if (basePass !== undefined) out.basePass = String(basePass)
+  return out as unknown as Record<string, unknown>
+}
+function decodeRun<T extends { value: StoredRun } | null | undefined>(rec: T): T extends null | undefined ? T : { value: TrainRun } {
+  if (!rec) return rec as never
+  const { basePass, evals, ...rest } = rec.value
+  const run: TrainRun = { ...rest, settings: { ...rest.settings, learningRate: Number(rest.settings.learningRate) } }
+  if (evals) run.evals = evals.map((e) => ({ ...e, pass: Number(e.pass) }))
+  if (basePass !== undefined) run.basePass = Number(basePass)
+  return { ...rec, value: run } as never
+}
+
 /** The loss curve: [step, loss] pairs, thinned to at most MAX_POINTS. */
 export interface TrainLoss {
   points: [number, number][]
@@ -136,7 +161,7 @@ export class Training {
     }
     await a.call('com.atproto.memberspace.putMembers', { body: { space, members: [{ did: input.owner, read: true, write: false }] } })
     const at = now()
-    await new SpaceRepo(a, space).put(NSID.trainRun, 'self', { ...input, status: 'queued', createdAt: at, updatedAt: at } satisfies TrainRun as unknown as Record<string, unknown>)
+    await new SpaceRepo(a, space).put(NSID.trainRun, 'self', encodeRun({ ...input, status: 'queued', createdAt: at, updatedAt: at } satisfies TrainRun))
     this.index.add(input.owner, key)
     return key
   }
@@ -145,17 +170,17 @@ export class Training {
   async get(owner: string, key: string): Promise<RunView | undefined> {
     if (!KEY.test(key) || !this.index.keys(owner).includes(key)) return undefined
     const repo = await this.repo(key)
-    const run = await repo.get<TrainRun>(NSID.trainRun, 'self')
+    const run = await repo.get<StoredRun>(NSID.trainRun, 'self').then(decodeRun)
     if (!run || run.value.owner !== owner) return undefined
     const [loss, checkpoints] = await Promise.all([
-      repo.get<TrainLoss>(NSID.trainLoss, 'self'),
+      repo.get<StoredLoss>(NSID.trainLoss, 'self'),
       repo.list<TrainCheckpoint>(NSID.trainCheckpoint),
     ])
     return {
       key,
       space: repo.space,
       run: run.value,
-      loss: loss?.value.points ?? [],
+      loss: (loss?.value.points ?? []).map(([step, v]) => [step, v / LOSS_SCALE] as [number, number]),
       checkpoints: checkpoints.map((c) => c.value).sort((x, y) => x.step - y.step),
     }
   }
@@ -166,7 +191,7 @@ export class Training {
     const out = await Promise.all(
       keys.map(async (key) => {
         // A run whose space is gone (deleted by hand) drops out of the list; anything else is an error.
-        const run = await (await this.repo(key)).get<TrainRun>(NSID.trainRun, 'self').catch((e: unknown) => {
+        const run = await (await this.repo(key)).get<StoredRun>(NSID.trainRun, 'self').then(decodeRun).catch((e: unknown) => {
           if (e instanceof XrpcError && e.error === 'SpaceNotFound') return null
           throw e
         })
@@ -182,7 +207,7 @@ export class Training {
     const next = queued[0]
     if (!next) return undefined
     const run: TrainRun = { ...next.run, status: 'running', worker: worker.slice(0, 100), step: 0, updatedAt: now() }
-    await (await this.repo(next.key)).put(NSID.trainRun, 'self', run as unknown as Record<string, unknown>)
+    await (await this.repo(next.key)).put(NSID.trainRun, 'self', encodeRun(run))
     return { key: next.key, run }
   }
 
@@ -193,7 +218,7 @@ export class Training {
     const repo = await this.repo(key)
     if (r.loss?.length) {
       const points = thin([...view.loss, ...r.loss].sort((x, y) => x[0] - y[0]))
-      await repo.put(NSID.trainLoss, 'self', { points } satisfies TrainLoss as unknown as Record<string, unknown>)
+      await repo.put(NSID.trainLoss, 'self', { scale: LOSS_SCALE, points: points.map(([step, v]) => [step, Math.round(v * LOSS_SCALE)]) } satisfies StoredLoss)
     }
     if (r.checkpoint) {
       const c: TrainCheckpoint = { step: r.checkpoint.step, sampler: r.checkpoint.sampler, ...(r.checkpoint.probe ? { probe: r.checkpoint.probe } : {}), createdAt: now() }
@@ -211,7 +236,7 @@ export class Training {
       ...(r.basePass !== undefined ? { basePass: r.basePass } : {}),
       updatedAt: now(),
     }
-    await repo.put(NSID.trainRun, 'self', run as unknown as Record<string, unknown>)
+    await repo.put(NSID.trainRun, 'self', encodeRun(run))
     return run
   }
 

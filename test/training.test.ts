@@ -117,7 +117,14 @@ test('Training: create, list, claim, report, stop, on a fake space', async () =>
       const k = (r: Args) => `${r.space} ${r.collection} ${r.rkey}`
       if (nsid === 'com.atproto.space.createSpace') return { space: `at://did:plc:training/space/ai.languid.space.train/${b.skey}` }
       if (nsid === 'com.atproto.memberspace.putMembers') return void members.push(...b.members)
-      if (nsid === 'com.atproto.space.putRecord') return void records.set(k(b), b.record)
+      if (nsid === 'com.atproto.space.putRecord') {
+        // Like the PDS: the atproto data model has no floats.
+        JSON.stringify(b.record, (_k, v) => {
+          if (typeof v === 'number' && !Number.isInteger(v)) throw new Error(`float ${v} in ${b.collection}`)
+          return v
+        })
+        return void records.set(k(b), b.record)
+      }
       if (nsid === 'com.atproto.space.getRecord') {
         const v = records.get(k(b))
         if (!v) throw new XrpcError('x', 404, 'RecordNotFound', 'no')
@@ -141,9 +148,12 @@ test('Training: create, list, claim, report, stop, on a fake space', async () =>
   const claimed = await t.claim('did:plc:owner', 'mac')
   assert.equal(claimed?.run.status, 'running')
   await t.report('did:plc:owner', key, { step: 2, steps: 10, loss: [[1, 3], [2, 2]] })
-  await t.report('did:plc:owner', key, { loss: [[3, 1]], checkpoint: { step: 3, sampler: 'tinker://c' } })
+  await t.report('did:plc:owner', key, { loss: [[3, 1.25]], checkpoint: { step: 3, sampler: 'tinker://c' }, evals: [{ label: 'Holdout', pass: 0.9 }], basePass: 0.073 })
   const view = await t.get('did:plc:owner', key)
-  assert.deepEqual(view?.loss, [[1, 3], [2, 2], [3, 1]])
+  assert.deepEqual(view?.loss, [[1, 3], [2, 2], [3, 1.25]])
+  assert.equal(view?.run.settings.learningRate, 1e-4)
+  assert.equal(view?.run.basePass, 0.073)
+  assert.equal(view?.run.evals?.[0].pass, 0.9)
   assert.equal(view?.run.sampler, 'tinker://c')
   await t.stop('did:plc:owner', key)
   assert.equal((await t.report('did:plc:owner', key, { status: 'running' })).status, 'stopped', 'a stopped run stays stopped')
