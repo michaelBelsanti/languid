@@ -5,6 +5,13 @@
 # or from the host itself; everyone else signs in (README, "Signing in").
 app = "languid-nimbus"
 primary_region = "sjc"
+# A deploy stops the machine with SIGTERM and kills it this long after. The service uses the time to let
+# the runs going finish (at most LANGUID_DRAIN_MS, 15s; a run still going then resumes after the restart),
+# note the ones it cuts off and close its stores (src/main.ts serve). Fly's default, 5s, cut writes short
+# (2026-12-09: an empty sign-in file). The new machine can't start before this one stops (the volume
+# moves with it), so a longer drain only makes a deploy longer.
+kill_signal = "SIGTERM"
+kill_timeout = "45s"
 
 [build]
   dockerfile = "Dockerfile"

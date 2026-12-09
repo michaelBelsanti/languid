@@ -1105,6 +1105,8 @@ export function createService(opts: ServeOptions) {
     })
   async function tickWakeups() {
     if (ticking) return ticking
+    // A stop is waiting for the runs going to finish: the next process starts what's due.
+    if (threadState.draining) return
     // Parked MCP tasks are polled beside the sweep, never holding it up.
     void mcpTaskWatch.tick()
     void sleepNightly()
@@ -10080,7 +10082,8 @@ export function createService(opts: ServeOptions) {
         typeof r.value.changes?.systemPrompt === 'string'
           ? { kind: 'prompt', systemPrompt: r.value.changes.systemPrompt }
           : { kind: 'model', value: String(r.value.target?.model ?? ''), name: nameOf(String(r.value.target?.model ?? '')), ...(reasoning ? { reasoning } : {}) }
-      const state = r.value.status === 'running' ? 'running' : r.value.status === 'error' ? 'error' : 'done'
+      const shown = evals.shownEvalRun(r.value)
+      const state = shown.status === 'running' ? 'running' : shown.status === 'error' ? 'error' : 'done'
       return writePage(
         req,
         res,
@@ -11048,7 +11051,7 @@ export function createService(opts: ServeOptions) {
     const cases = await evals.agentCases(readers, h.entry, { holdout: true })
     const { runs: runRecs, results: allResults } = await evals.runsOf(readers, h.entry)
     const row = (r: { uri: string; rkey: string; value: any; by: 'owner' | 'agent' }): EvalRunRow => {
-      const v = r.value
+      const v = evals.shownEvalRun(r.value)
       const changes = v.changes
         ? [
             ...(v.changes.systemPrompt !== undefined ? ['the system prompt'] : []),
@@ -14276,6 +14279,26 @@ export function createService(opts: ServeOptions) {
       resolve(server)
     })),
     /**
+     * A stop's first step: give the runs going (and eval runs) up to `ms` to finish on their own, so a
+     * deploy cuts off as few as it can. Pages, sends and streams keep working meanwhile; Machine wakeups
+     * wait for the next process. Runs waiting on the owner's approval don't hold it up: they resume
+     * after the restart anyway. Returns how many were still going when it gave up.
+     */
+    drain: async (ms: number, poll = 250) => {
+      threadState.draining = true
+      const until = Date.now() + ms
+      const evals = await import('./evals.ts')
+      const busy = () =>
+        runs.list().filter((r) => r.status === 'running' && !(runs.approvalsWaiting(r.id) > 0 && r.events.at(-1)?.type === 'approval')).length + machineRuns.size + evals.evalRunsGoing()
+      let left = busy()
+      if (left) log(`stopping: waiting up to ${Math.round(ms / 1000)}s for ${left} run(s) to finish`)
+      while (left && Date.now() < until) {
+        await new Promise((r) => setTimeout(r, poll))
+        left = busy()
+      }
+      return left
+    },
+    /**
      * The service is stopping (a deploy, a restart): runs live in memory and end with it, so record
      * an error report for each one still going, saying why. Waits at most `ms` for the writes.
      */
@@ -14295,13 +14318,15 @@ export function createService(opts: ServeOptions) {
         }
       })
       ops.event({ level: 'info', kind: 'boot', message: `stopping: ${reason}${going.length ? ` (${going.length} run(s) cut off)` : ''}` })
+      // Eval runs don't resume (their trials spend credit): they're marked stopped rather than left running.
+      const evalWrites = import('./evals.ts').then((evals) => evals.interruptEvalRuns(reason)).catch((e) => log(`eval runs not marked stopped: ${e?.message ?? e}`))
       const flushed = opts.ops ? Promise.all([ops.flush(), analytics.flush({ final: true }), projects.flushAll()]) : Promise.resolve()
       const writes = going.map((r) => {
         log(`run ${r.id} for ${r.agent} cut off: ${reason}`)
         const e = Object.assign(new Error(`a run on thread ${r.thread} was cut off: ${reason}`), { name: 'RunLost', stack: undefined })
         return opts.telemetry === false || !reads.agent(r.agent) ? Promise.resolve(undefined) : writeReport(r.agent, errorReport('run', e, { method: r.id.startsWith('wakeup:') ? 'wakeup' : 'ai.languid.agent.run' }))
       })
-      await Promise.race([Promise.all([...writes, ...queuedWrites, flushed]), new Promise((r) => setTimeout(r, ms))])
+      await Promise.race([Promise.all([...writes, ...queuedWrites, flushed, evalWrites]), new Promise((r) => setTimeout(r, ms))])
       return going.length
     },
     /** The ops log (src/ops.ts), for the process's own crash handlers. */

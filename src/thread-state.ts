@@ -155,6 +155,8 @@ export class ThreadState<Q extends { id: string }> {
   readonly approvalWaiters = new ApprovalWaiters()
   /** Recorded tool calls an external stream is running right now, by call URI. */
   readonly externalToolCalls = new BusyKeys()
+  /** Set while a stop waits for the runs going to finish (drain): no new Machine wakeups start. Runs still finish and retire normally. */
+  draining = false
   /** Set when the service starts stopping: runs cut off then are picked up, not reported as ended. */
   shuttingDown = false
   /** Set when the service closes: chat recovery after a restart stops sweeping. */

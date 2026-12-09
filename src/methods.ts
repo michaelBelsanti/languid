@@ -921,7 +921,7 @@ const getRun: Method = {
           const wantTx = args.includeTranscript === true || (args.includeTranscript !== false && !v.passed)
           return { uri: r.uri, value: wantTx && tx?.length ? { ...v, transcript: evals.clipTranscriptForAgent(tx) } : v }
         })
-      return { run: { uri: run.uri, value: run.value }, results }
+      return { run: { uri: run.uri, value: evals.shownEvalRun(run.value as Record<string, unknown>) }, results }
     }
     throw new Error(`no run ${key}`)
   },

@@ -847,7 +847,7 @@ export async function runsOf(readers: Readers, entry: AgentEntry) {
   const runs: (SpaceRecord<any> & { by: 'owner' | 'agent' })[] = []
   const results: SpaceRecord<any>[] = []
   for (const { author, repo } of evalRepos(readers, entry)) {
-    runs.push(...(await repo.list<any>(NSID.evalRun)).map((r) => ({ ...r, by: author })))
+    runs.push(...(await repo.list<any>(NSID.evalRun)).map((r) => ({ ...r, value: shownEvalRun(r.value), by: author })))
     results.push(...(await repo.list<any>(NSID.evalResult)))
   }
   if (readers.owner) {
@@ -962,6 +962,39 @@ export function judgeFor(state: StateView, config: any, wanted?: string): string
 
 export const DEFAULT_DAILY_TRIALS = 50
 
+/** Eval runs going in this process, by run URI: a stop marks them stopped (interruptEvalRuns) instead of leaving them `running`. */
+const inflight = new Map<string, { home: SpaceRepo; runKey: string; run: Record<string, any> }>()
+
+/** How many eval runs this process has going. */
+export const evalRunsGoing = () => inflight.size
+
+/**
+ * The service is stopping: record every eval run still going as stopped by an error that says why,
+ * so none stays `running` forever (2026-12-09: about 15 did after a day of deploys). Their trials
+ * aren't run again on their own, since that spends the owner's credit; the owner can start the run again.
+ */
+export async function interruptEvalRuns(reason: string): Promise<number> {
+  const going = [...inflight.values()]
+  inflight.clear()
+  await Promise.all(
+    going.map(({ home, runKey, run }) =>
+      home.put(NSID.evalRun, runKey, { ...run, status: 'error', error: `stopped before it finished: ${reason}`, finishedAt: new Date().toISOString() }).catch((e) => console.error(`eval run ${runKey} not marked stopped: ${e?.message ?? e}`)),
+    ),
+  )
+  return going.length
+}
+
+/** A run record still `running` this long after it started was cut off without a chance to say so (a crash, or a laptop closed mid-run). */
+export const EVAL_RUN_STALE_MS = 6 * 3600_000
+
+/** An eval run as pages and apps show it: one left `running` by a process that died shows as stopped. */
+export function shownEvalRun<T extends { status?: string; createdAt?: string; error?: string }>(v: T, now = Date.now()): T {
+  if (v.status !== 'running' || typeof v.createdAt !== 'string') return v
+  const at = Date.parse(v.createdAt)
+  if (!Number.isFinite(at) || now - at < EVAL_RUN_STALE_MS) return v
+  return { ...v, status: 'error', error: v.error ?? 'stopped before it finished, likely by a restart' }
+}
+
 /**
  * Run cases, each trial in a fork of the agent, and record it all: a run record in the writer's
  * repo in the agent's space (written first, as `running`) and a result per trial, failures
@@ -1023,6 +1056,7 @@ export async function evalAgent(state: State, entry: AgentEntry, cases: CaseRef[
   }
   const runRef = await home.create(NSID.evalRun, run)
   const runKey = runRef.uri.split('/').pop()!
+  inflight.set(runRef.uri, { home, runKey, run })
   opts.onStart?.(runRef.uri)
   const verdicts = new Map<CaseRef, boolean[]>()
   const results: { uri: string; value: any }[] = []
@@ -1069,6 +1103,8 @@ export async function evalAgent(state: State, entry: AgentEntry, cases: CaseRef[
     run.verdict = isCandidate ? (allPassed ? 'candidate-pass' : 'candidate-fail') : allPassed ? 'pass' : 'fail'
   }
   run.finishedAt = new Date().toISOString()
+  // A stop that already marked it stopped wins: this process is on its way out.
+  if (!inflight.delete(runRef.uri)) return { uri: runRef.uri, run, results }
   await home.put(NSID.evalRun, runKey, run)
   return { uri: runRef.uri, run, results }
 }

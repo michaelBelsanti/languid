@@ -2016,15 +2016,24 @@ async function main() {
       process.on('unhandledRejection', crash('unhandled rejection'))
       await svc.listen()
       console.log(`languid service listening on ${url}`)
-      // A deploy stops the service: note the runs it cuts off in their agents' error reports first.
-      for (const sig of ['SIGTERM', 'SIGINT'] as const) {
-        process.once(sig, () => {
-          void svc
-            .interruptRuns('the service stopped or restarted, likely for a deploy')
-            .catch(() => 0)
-            .finally(() => process.exit(0))
-        })
+      // A deploy stops the service (SIGTERM, then SIGKILL after kill_timeout in deploy/fly/host.toml):
+      // give the runs going a chance to finish, note the ones it still cuts off (they resume on the next
+      // boot), then close the stores so their last writes are on disk. A second signal while stopping
+      // waits for the first (Fly sometimes sends two); only a SIGKILL cuts it short.
+      let stopping: Promise<void> | undefined
+      const stop = (sig: string) => {
+        if (stopping) return
+        const drainMs = Math.max(0, Number(process.env.LANGUID_DRAIN_MS ?? 15_000) || 0)
+        const bounded = <T,>(p: Promise<T>, ms: number) => Promise.race([p, new Promise<undefined>((r) => setTimeout(r, ms))])
+        console.log(`${sig}: stopping`)
+        stopping = (async () => {
+          const left = await svc.drain(drainMs).catch(() => -1)
+          if (left) console.log(`stopping with ${left < 0 ? 'some' : left} run(s) still going; they resume after the restart`)
+          await svc.interruptRuns('the service stopped or restarted, likely for a deploy', 8000).catch(() => 0)
+          await bounded(svc.close().catch((e) => console.error(`closing: ${e?.message ?? e}`)), 10_000)
+        })().finally(() => process.exit(0))
       }
+      for (const sig of ['SIGTERM', 'SIGINT'] as const) process.on(sig, () => stop(sig))
       // Keep the published space type in step with the code, so a renamed or new collection is covered
       // by sign-in grants without anyone remembering to run publish-lexicon after a deploy.
       if (state.owner) {
