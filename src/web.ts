@@ -1402,7 +1402,9 @@ const STYLE = [
     'body:is(.rt,.app) .rail .rb{width:auto;height:44px;justify-content:flex-start;gap:12px;padding:0 10px}' +
     'body:is(.rt,.app) .rail .rb .state.count{position:static;margin-left:auto}body:is(.rt,.app) .rail .rb .dot{position:static;margin-left:auto}' +
     'body:is(.rt,.app) .rail-who>summary{width:auto;height:44px;justify-content:flex-start;gap:12px;padding:0 6px}' +
-    'body:is(.rt,.app) .rail .rail-who>.menu{position:static;width:auto;margin:4px 0}' +
+    // In the drawer's flow, but above the open menu's click-away cover (.who[open] summary::before, z-index 4), which otherwise
+    // takes every tap in it: switching accounts just closed the menu (Cameron, 2026-12-09).
+    'body:is(.rt,.app) .rail .rail-who>.menu{position:relative;z-index:5;width:auto;margin:4px 0}' +
     // The switcher on a phone: under the thread's title in the chat, before the page's name elsewhere; its menu drops below, inside the screen.
     'body:is(.rt,.app) .agent-switch>summary{height:44px;max-width:60vw}body:is(.rt,.app) .agent-switch>.menu{position:fixed;left:max(8px,env(safe-area-inset-left));right:max(8px,env(safe-area-inset-right));top:calc(env(safe-area-inset-top) + 56px);width:auto}' +
     'body:is(.rt,.app) .agent-switch .menu .acct{min-height:44px}' +

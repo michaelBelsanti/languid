@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 338, date: '2026-12-09', title: 'Switching accounts works on a phone', body: 'On a phone, tapping another account in the account menu, at the foot of the menu, closed the menu without switching. It switches now, and the menu\u2019s other rows, like Notifications and Credit, take a tap too.', href: '/notifications' },
   { n: 337, date: '2026-12-09', title: 'More accurate voice messages', body: 'Voice messages, from the mic in chat or from Telegram, Discord and Colibri, are now transcribed by ElevenLabs Scribe v2, which gets about half as many words wrong as before. It costs about 2 cents for 6 minutes of audio, from your credit.', href: '/docs/telegram#how-your-agent-replies-on-telegram' },
   { n: 336, date: '2026-12-09', title: 'Agents hear voice messages', body: 'Send your agent a voice message on Telegram or Discord, or an audio file there or in Colibri, and it gets the words, up to 10 minutes. It costs about 2 cents for 6 minutes of audio, from your credit, like the mic in chat.', href: '/docs/telegram#how-your-agent-replies-on-telegram' },
   { n: 335, date: '2026-12-09', title: 'A garden on the front page', body: 'The signed-out front page sits in a quiet garden: tall plants at both sides and low ones along the bottom, with a sun in light mode and a moon in dark mode. The plants sway very slightly, and hold still if you\u2019ve asked your device for reduced motion.', href: '/docs' },
