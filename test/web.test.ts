@@ -121,7 +121,8 @@ test('landing page and web sign-in', async (t) => {
   assert.match(landingHtml, /<a class="mark" href="\/"><svg class="logo" viewBox="6.5 18.5 53.5 38.5" fill="none" stroke="currentColor"[^>]*aria-hidden="true"><path d="M/)
   // It says it's open source, and under which license.
   assert.match(landingHtml, /<a href="https:\/\/tangled\.org\/cameron\.stream\/languid">Source code<\/a> · AGPL/)
-  assert.match(landingHtml, /<section class="hero" id="sign-in"><p class="lede">Your agent, everywhere\.<\/p><h1>Your agent for the Atmosphere<\/h1>/)
+  // The garden sits behind the hero, hidden from screen readers, ahead of the kicker and heading.
+  assert.match(landingHtml, /<section class="hero" id="sign-in"><div class="garden" aria-hidden="true">[^]*?<\/div><p class="lede">Your agent, everywhere\.<\/p><h1>Your agent for the Atmosphere<\/h1>/)
   assert.match(landingHtml, /<ul class="units" aria-label="What you get"><li><svg [^]*?<\/svg>Every conversation is yours\.<\/li><li><svg [^]*?<\/svg>Memory you can program\.<\/li><li><svg [^]*?<\/svg>At home in every app\.<\/li><\/ul>/)
   assert.equal(landingHtml.match(/<li><svg viewBox="0 0 200 200" aria-hidden="true"/g)?.length, 3)
   // Its only script is /docs.js, for the copy button: nothing inline.
