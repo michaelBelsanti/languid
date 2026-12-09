@@ -913,7 +913,7 @@ const getRun: Method = {
       const repo = new SpaceRepo(actor, store.entry.space, did)
       const run = await repo.get(NSID.evalRun, key)
       if (!run) continue
-      const results = (await repo.list<Record<string, unknown>>(NSID.evalResult))
+      const results = (await repo.listFrom<Record<string, unknown>>(NSID.evalResult, key))
         .filter((r) => r.value.run === run.uri && evals.authorOfRef(r.value.case as { $type?: string; uri: string }, store.entry) !== 'holdout')
         .map((r) => {
           const { transcript, ...v } = r.value

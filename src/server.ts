@@ -5146,7 +5146,8 @@ export function createService(opts: ServeOptions) {
     const repos = [new SpaceRepo(run.by === 'owner' ? owner : h.session, h.entry.space, run.by === 'owner' ? h.entry.owner : h.entry.agent.did), new SpaceRepo(owner, evals.holdoutSpace(h.entry), h.entry.owner)]
     const results: Record<string, unknown>[] = []
     for (const repo of repos) {
-      const list = await repo.list<Record<string, unknown>>(NSID.evalResult).catch((e) => {
+      // A run's results are written after it, so their TIDs sort at or after its rkey.
+      const list = await repo.listFrom<Record<string, unknown>>(NSID.evalResult, run.uri.split('/').pop()!).catch((e) => {
         if (e?.error === 'SpaceNotFound') return []
         throw e
       })

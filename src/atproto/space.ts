@@ -196,6 +196,38 @@ export class SpaceRepo {
     const key = (r: SpaceRecord) => `${r.collection}/${r.rkey}`
     return out.sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0))
   }
+
+  /**
+   * One collection's records with an rkey at or after `from` (TIDs: written at or after that time), oldest
+   * first. listRecords pages newest first, so this stops at the first older record instead of reading the
+   * whole collection: eval results carry transcripts, and reading every one to find a run's took up to 70s
+   * (ops log, 2026-12-09). Pages that aren't newest first fall back to reading everything.
+   */
+  async listFrom<T = any>(collection: string, from: string, pageSize = 100): Promise<SpaceRecord<T>[]> {
+    const out: SpaceRecord<T>[] = []
+    let cursor: string | undefined
+    let last: string | undefined
+    let ordered = true
+    do {
+      let page: any
+      try {
+        page = await this.session.call('com.atproto.space.listRecords', { params: { space: this.space, repo: this.repo, collection, cursor, limit: pageSize } })
+      } catch (e) {
+        if (e instanceof XrpcError && e.error === 'RepoNotFound') return out
+        throw e
+      }
+      let older = false
+      for (const r of page.records) {
+        if (last !== undefined && r.rkey > last) ordered = false
+        last = r.rkey
+        if (r.rkey < from) older = true
+        else out.push({ uri: `${this.space}/${this.repo}/${r.collection}/${r.rkey}`, collection: r.collection, rkey: r.rkey, cid: r.cid, value: r.value })
+      }
+      if (older && ordered) break
+      cursor = page.cursor
+    } while (cursor)
+    return out.sort((a, b) => (a.rkey < b.rkey ? -1 : a.rkey > b.rkey ? 1 : 0))
+  }
 }
 
 function withType(collection: string, record: Record<string, unknown>) {
