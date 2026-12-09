@@ -104,7 +104,7 @@ test('/plans shows every tier with its credit, marks the owner\'s own, and offer
   assert.match(out, /\$100 of model credit each month/)
   const mine = plansPage({ stripe: true, signedIn: true, markupPct: 5, plan: { id: 's', status: 'active', usd: 20 } }).body
   assert.match(mine, /Your plan/)
-  assert.match(mine, /Switch to \$200/)
+  assert.match(mine, /value="200"><button class="small">Switch</)
   assert.doesNotMatch(mine, /Choose \$20</)
   const picked = plansPage({ stripe: true, signedIn: true, markupPct: 5, pick: 10 }).body
   assert.match(picked, /Continue to checkout/)

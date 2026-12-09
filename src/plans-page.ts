@@ -50,9 +50,9 @@ const CSS =
   '.pl .pl-lede{margin:0 0 var(--s-6);font-size:var(--t-lg);color:var(--ink2);line-height:1.5;max-width:34rem}' +
   '.pl .notice,.pl .error{margin:0 0 var(--s-5)}' +
   // The table breaks out of the reading column to fit five tiers.
-  '.pl-grid{position:relative;left:50%;width:min(62rem,calc(100vw - 3rem));margin-left:calc(min(62rem,calc(100vw - 3rem))/-2);border-collapse:collapse;table-layout:fixed}' +
+  '.pl-grid{width:100%;border-collapse:collapse;table-layout:fixed}' +
   '.pl-grid th,.pl-grid td{padding:var(--s-3) var(--s-3);border-bottom:var(--hairline) solid var(--hair);text-align:center;vertical-align:middle;font-weight:var(--w-regular)}' +
-  '.pl-grid col.pl-lab{width:15rem}.pl-grid th[scope=row]{text-align:left;padding-left:0}' +
+  '.pl-grid col.pl-lab{width:17rem}.pl-grid th[scope=row]{text-align:left;padding-left:0}' +
   '.pl-grid th[scope=row] b{display:block;font-weight:var(--w-medium);font-size:var(--t-md);color:var(--fg)}.pl-grid th[scope=row] span{display:block;margin-top:2px;font-size:var(--t-sm);color:var(--muted);line-height:1.35}' +
   '.pl-grid thead th{vertical-align:bottom;padding-top:0;padding-bottom:var(--s-4)}' +
   '.pl-grid tfoot td,.pl-grid tfoot th{border-bottom:0;padding-top:var(--s-4)}' +
@@ -62,7 +62,7 @@ const CSS =
   '.pl-yes{display:inline-block;vertical-align:middle;color:var(--fg)}.pl-no{color:var(--faint)}' +
   '.pl-grid .pl-mine{box-shadow:inset 1px 0 var(--fg),inset -1px 0 var(--fg)}.pl-grid thead .pl-mine{box-shadow:inset 1px 0 var(--fg),inset -1px 0 var(--fg),inset 0 1px var(--fg)}.pl-grid tfoot .pl-mine{box-shadow:inset 1px 0 var(--fg),inset -1px 0 var(--fg),inset 0 -1px var(--fg)}' +
   '.pl-grid thead th.pl-mine{padding-top:var(--s-3)}' +
-  '.pl-act form{margin:0}.pl-act button{width:100%;justify-content:center}' +
+  '.pl-act form{margin:0}.pl-act button{width:100%;justify-content:center;white-space:nowrap;padding:0 var(--s-2)}' +
   '.pl .k-tag{display:inline-flex;align-items:center;gap:.35rem;height:1.375rem;padding:0 var(--s-2);border:var(--hairline) solid var(--fg);border-radius:var(--r-pill);font-size:var(--t-xs);color:var(--fg);white-space:nowrap}' +
   '.pl .k-tag i{width:.45rem;height:.45rem;border-radius:50%;background:currentColor}' +
   '.pl-off{font-size:var(--t-sm);color:var(--muted)}' +
@@ -77,7 +77,7 @@ const CSS =
   '.pl-listing legend{padding:0;margin:0 0 var(--s-2);font-size:var(--t-xs);font-weight:var(--w-medium);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}.pl-listing label{margin:0;min-width:0;white-space:nowrap;font-size:var(--t-sm);color:var(--ink2);display:inline-flex;align-items:center;gap:var(--s-2)}.pl-listing input[type=radio]{width:auto;height:auto;margin:0;padding:0}' +
   '.pl-next{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--s-3);margin:0 0 var(--s-5);padding:var(--s-3) var(--s-3) var(--s-3) var(--s-4);border:var(--hairline) solid var(--fg);border-radius:var(--r-panel)}' +
   '.pl-next p{margin:0}.pl-next form{margin:0}.pl-next button{background:var(--fg);color:var(--bg);border-color:var(--fg)}.pl-next button:hover{opacity:.86}' +
-  '.pl-every{margin:var(--s-7) 0 0}' +
+  '.pl-every,.pl-listing{max-width:40rem}.pl-every{margin:var(--s-7) 0 0}' +
   '.pl-every h2{margin:0 0 var(--s-2);font-family:inherit;font-size:var(--t-xs);font-weight:var(--w-medium);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}' +
   '.pl-every ul{list-style:none;margin:0;padding:0;border-top:var(--hairline) solid var(--hair)}' +
   '.pl-every li{margin:0;padding:var(--s-3) var(--s-2);border-bottom:var(--hairline) solid var(--hair);font-size:var(--t-md);color:var(--ink2);text-indent:0}.pl-every li::before{content:none}' +
@@ -98,7 +98,7 @@ export function plansPage(v: PlansView): Page {
       ? `<span class="pl-off">Opens soon</span>`
       : live?.usd === usd
         ? `<span class="k-tag"><i aria-hidden="true"></i>${live.cancelAtPeriodEnd ? `Ends ${esc(date(live.periodEnd))}` : 'Your plan'}</span>`
-        : choose(usd, live ? `Switch to ${dollars(usd)}` : `Choose ${dollars(usd)}`, 'small')
+        : choose(usd, live ? 'Switch' : `Choose ${dollars(usd)}`, 'small')
   const mine = (usd: number) => (live?.usd === usd ? ' class="pl-mine"' : '')
   const price = (usd: number) => `<span class="pl-usd">${dollars(usd)}</span><span class="pl-per">a month</span>`
 
@@ -167,6 +167,9 @@ export function plansPage(v: PlansView): Page {
       `</section>`,
     {
       path: '/plans',
+      // The page is wider than the reading column, header and footer included, so five tiers fit side by side.
+      bodyClass: 'plans',
+      style: 'body.plans{max-width:60rem}',
       formAction: "'self' https://checkout.stripe.com",
     },
   )
