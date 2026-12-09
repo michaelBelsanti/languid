@@ -607,6 +607,8 @@ impl Languid {
             let name = if th.name.is_empty() { "Untitled".to_string() } else { th.name.clone() };
             div()
                 .id(SharedString::from(format!("th-{}", th.rkey)))
+                // Rows keep their height: a long list scrolls instead of squashing them.
+                .flex_none()
                 .px(px(S3))
                 .py(px(S2))
                 .rounded(px(10.))

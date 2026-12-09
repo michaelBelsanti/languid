@@ -47,6 +47,9 @@ THREADS = {
     ],
 }
 
+# Enough threads to scroll the list.
+THREADS["scout"] += [{"rkey": f"3mold{i:02}", "name": f"Older thread {i}", "updatedAt": f"2026-11-{i:02}T09:00:00Z", "turns": []} for i in range(1, 29)]
+
 REPLY = "Here's a short plan.\n\nMonday, finish the desktop app's chat view. Tuesday, try it on the Mac. The rest of the week stays open for whatever that turns up."
 
 
