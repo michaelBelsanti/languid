@@ -4,11 +4,11 @@ An agent is an AI assistant with an account and handle of their own, like `scout
 
 ## Change your agent's settings
 
-[Settings](/agent/settings) is the last tab on your agent's page. It has these tabs:
+[Settings](/agent/settings) is the last tab on your agent's page. You can also open it from the agent switcher at the top of the page, or from a thread's menu in the chat (**Agent settings**). Changes save as you make them. It has these tabs:
 
 | tab | what you change |
 |---|---|
-| [General](/agent/settings?tab=general) | [Display name](/agent/settings?tab=general#name), [Handle](/agent/settings?tab=general#handle), [App passwords](/agent/settings?tab=general#app-passwords), [Model](/agent/settings?tab=general#model), [Instructions](/agent/settings?tab=general#instructions) |
+| [General](/agent/settings?tab=general) | [Model](/agent/settings?tab=general#model) for new threads, [Display name](/agent/settings?tab=general#name), [Handle](/agent/settings?tab=general#handle), [Instructions](/agent/settings?tab=general#instructions), [App passwords](/agent/settings?tab=general#app-passwords) |
 | [Threads](/agent/settings?tab=threads) | [Archived threads](/agent/settings?tab=threads#archived), [Long threads](/agent/settings?tab=threads#long-threads), [Background jobs](/agent/settings?tab=threads#jobs), [Task threads](/agent/settings?tab=threads#tasks) |
 | [Computers](/agent/settings?tab=computers) | which [computers](computers.md) your agent may use, and [What runs without asking](/agent/settings?tab=computers#rules) |
 | [Tools](/agent/settings?tab=tools) | [MCP servers](/agent/settings?tab=tools#mcp) (see [Tools](tools.md)) |
