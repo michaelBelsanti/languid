@@ -34,6 +34,8 @@ export function renderXrpcContext(policy: Policy, collections: Record<string, st
   const lines = [
     '<xrpc>',
     'Methods you can call from the xrpc tool, as tools.<NSID with dots as underscores>(args). `await describeTool(name)` shows one\'s full type.',
+    // Cameron, 2026-12-09: Void drafted Bluesky replies in prose and waited, so no approval card ever came.
+    "A call your owner must approve (a post, a record, anything your rules or memory say needs their yes) waits for them: they get a card with exactly what you'd send, and approve or deny it. So make the call; don't draft it in your reply and ask for approval there.",
   ]
   // Old names of methods (ai.languid.machine.*, ai.languid.wakeups.*) still work but aren't listed.
   for (const m of methods) if (!m.alias) lines.push(`- ${m.nsid} (${m.kind}): ${m.description}`)

@@ -1245,7 +1245,7 @@ export class AgentStore {
 
   /** Accounts the owner trusts like themselves (AgentConfig.members), counted only in a config the service sealed. */
   members(): string[] {
-    return (this.configTrusted ? this.config.members : undefined) ?? []
+    return (this.configTrusted ? this.config?.members : undefined) ?? []
   }
 
   /** A block subject as the agent names it ("self", "owner", a handle or a DID), as a DID. */

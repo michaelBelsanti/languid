@@ -9553,16 +9553,22 @@ export function createService(opts: ServeOptions) {
             said.push(`Wake on Bluesky mentions: ${wake === 'on' ? 'On' : 'Off'}`)
           }
           // Members (AgentConfig.members): a handle typed to add, or a chip pressed to take one off.
-          const addMember = String(form.get('member') ?? '').trim().replace(/^@/, '')
+          const addMember = String(form.get('member') ?? '').trim().replace(/^@/, '').slice(0, 253)
           const unmember = form.get('unmember')
           if (addMember || typeof unmember === 'string') {
             let members = h.members().filter((d) => d !== unmember)
             if (addMember) {
-              const did = addMember.startsWith('did:') ? addMember : (await resolveRepo(addMember, reads.view().pds, AbortSignal.timeout(5000)).catch(() => undefined))?.did
-              if (!did) throw invalid(`couldn't find ${addMember}`)
-              if (did === h.entry.owner || did === h.entry.agent.did) throw invalid(`${addMember} is already ${did === h.entry.owner ? 'the owner' : 'this agent'}`)
+              const did = addMember.startsWith('did:') ? addMember : await resolveRepo(addMember, reads.view().pds, AbortSignal.timeout(5000)).then(
+                (r) => r.did,
+                (e: unknown) => {
+                  log(`settings: member ${scrub(addMember, 80)} not found: ${e instanceof Error ? e.message : e}`)
+                  return undefined
+                },
+              )
+              if (!did) return back({ text: `Couldn't find ${addMember}.`, error: true }, 'abilities')
+              if (did === h.entry.owner || did === h.entry.agent.did) return back({ text: `${addMember} is already ${did === h.entry.owner ? 'the owner' : 'this agent'}.`, error: true }, 'abilities')
               if (!members.includes(did)) {
-                if (members.length >= 50) throw invalid('at most 50 members')
+                if (members.length >= 50) return back({ text: 'An agent can have at most 50 members.', error: true }, 'abilities')
                 members = [...members, did]
                 said.push(`Added ${addMember} to members`)
               }
