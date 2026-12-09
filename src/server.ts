@@ -3992,6 +3992,12 @@ export function createService(opts: ServeOptions) {
   const notifyLimiter = new NotifyLimiter()
   const pendingNotices = new PendingNotices()
   const serviceOrigin = () => ('origin' in signIn ? signIn.origin : opts.url ?? DEFAULT_SERVICE)
+  /**
+   * The address other computers reach this service at, for the install script and join commands:
+   * LANGUID_COMPUTERS_URL (a self-hosted install on 127.0.0.1 whose runners are elsewhere on the
+   * network, like http://192.168.1.5:2590), else the service's own address.
+   */
+  const computersOrigin = () => process.env.LANGUID_COMPUTERS_URL?.trim().replace(/\/+$/, '') || serviceOrigin()
   /** Remote MCP servers (src/mcp-host.ts): sign-ins sealed under the service's home, every request SSRF-checked. */
   let mcpHostOnce: McpHost | undefined
   /** Connect knotless (and other apps) for hosted agents: walks waiting on their owner's approval (src/mcp-connect.ts). */
@@ -4676,7 +4682,7 @@ export function createService(opts: ServeOptions) {
       }
       const inv = inviteComputer(caller.did, names, ttlMinutes === undefined ? 15 : Number(ttlMinutes), more)
       // The service's own address, for the join command: the caller may reach it under a local one.
-      return { ...inv, ...(opts.url ? { url: opts.url } : {}) }
+      return { ...inv, ...(process.env.LANGUID_COMPUTERS_URL ? { url: computersOrigin() } : opts.url ? { url: opts.url } : {}) }
     },
     // Stop one of the owner's join codes working, by the id ai.languid.computer.tokens lists.
     'ai.languid.computer.revokeToken': async ({ id }, caller) => revokeJoinToken(caller.did, id),
@@ -7739,7 +7745,7 @@ export function createService(opts: ServeOptions) {
       agent,
       view: {
         os: osOf(req.headers['user-agent']),
-        install: { sh: installCommand(origin), ps1: installCommandWindows(origin) },
+        install: { sh: installCommand(computersOrigin()), ps1: installCommandWindows(computersOrigin()) },
         mcpUrl: `${origin}/mcp`,
         computers,
         tools: { mcp, discord: discord.list(did).length > 0, telegram: telegram.list(did).some((b) => b.linked), models },
@@ -8403,7 +8409,7 @@ export function createService(opts: ServeOptions) {
           return back({ text: 'Revoked. Computers can no longer join with that code.' })
         }
         if (action === 'invite') {
-          const url = opts.url ?? (signIn as { origin: string }).origin
+          const url = process.env.LANGUID_COMPUTERS_URL ? computersOrigin() : (opts.url ?? (signIn as { origin: string }).origin)
           if (form.get('reusable')) {
             let more: { reusable: true; uses?: number; labels: Labels }
             const minutes = parseTtl(form.get('ttl') ?? '7d')
@@ -13657,7 +13663,7 @@ export function createService(opts: ServeOptions) {
     if ((url.pathname === '/install' || url.pathname === '/install.sh' || url.pathname === '/install.ps1') && (req.method === 'GET' || req.method === 'HEAD')) {
       const retry = limit('pages', ip)
       if (retry) return tooMany(res, retry)
-      const script = installScript('origin' in signIn ? signIn.origin : opts.url ?? DEFAULT_SERVICE, url.pathname === '/install.ps1' ? 'ps1' : 'sh')
+      const script = installScript(computersOrigin(), url.pathname === '/install.ps1' ? 'ps1' : 'sh')
       if (!script) return send(404, { error: 'NotFound', message: 'this service has no install script' })
       res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' })
       return res.end(req.method === 'HEAD' ? undefined : script)

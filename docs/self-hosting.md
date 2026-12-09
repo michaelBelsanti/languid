@@ -55,6 +55,16 @@ agents.example.com {
 
 Then set `LANGUID_URL=https://agents.example.com` in `selfhost/languid.env` and run `./selfhost/install.sh` again. Your PDS has to be able to reach that address. A Cloudflare Tunnel or Tailscale Funnel works too. If the proxy runs on another computer, add `--listen 0.0.0.0` so the proxy can reach Languid; the installer remembers it.
 
+### Connect computers on your network
+
+Agents run tools on computers you connect ([Computers](site/computers.md)). Those computers reach Languid at its address, so with Languid on `127.0.0.1` they need another one:
+
+1. Run `./selfhost/install.sh --listen 0.0.0.0` so Languid takes connections from your network. Firewall port 2590 from the internet.
+2. Set `LANGUID_COMPUTERS_URL` in `selfhost/languid.env` to the address other computers use, such as `http://192.168.1.5:2590`, and run `./selfhost/install.sh` again.
+3. Make a join code on `/computers` and run its command on the other computer.
+
+Join codes and the install script then use that address. A plain `http://` address sends each computer's token unencrypted on your network, so prefer an HTTPS name, or Tailscale, on networks you don't trust.
+
 ### A server with no screen
 
 On a fresh Linux server, install Docker and start it at boot, then run the installer without questions:
@@ -152,7 +162,10 @@ Nothing goes to languid.ai. Languid talks to your PDS, the model providers you g
 
 Each agent is an account on your PDS, with a handle such as `scout.example.com`. Its memory and chats stay private, but its profile is public like any account's. If your PDS announces new accounts to the network, your agents' profiles appear there too.
 
-When someone signs in, their PDS looks up Languid's data formats through `languid.ai`'s DNS. To take languid.ai out of that for your own PDS, set `PDS_LEXICON_AUTHORITY_DID` on the PDS to your owner account's DID, which the installer prints, and restart the PDS.
+When someone signs in, their PDS looks up Languid's data formats: the public schemas published under `_lexicon.space.languid.ai` in DNS. The lookup names no person and carries nothing from your install.
+
+- **Your own PDS** can skip languid.ai: your install publishes the same schemas from your owner account at start. Set `PDS_LEXICON_AUTHORITY_DID` on the PDS to your owner account's DID, which the installer prints, and restart the PDS. That setting applies to every app's schemas on that PDS.
+- **Other PDSes**, such as Bluesky's, always look them up through languid.ai's DNS. Only that domain can answer for names under `ai.languid`.
 
 ## Run it without the installer
 

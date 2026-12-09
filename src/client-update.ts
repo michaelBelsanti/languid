@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { newerVersion, parseClientRelease, releaseUrl, renderClientInstaller, type ClientRelease, type DownloadableRelease } from './client-release.ts'
+import { newerVersion, parseClientRelease, releaseUrl, renderClientInstaller, serviceUrl, type ClientRelease, type DownloadableRelease } from './client-release.ts'
 
 export const CLIENT_ROOT = path.resolve(import.meta.dirname, '..')
 export interface ClientInstall extends ClientRelease { service: string; binDir: string }
@@ -12,7 +12,7 @@ export function installedClient(root = CLIENT_ROOT): ClientInstall | undefined {
     const raw = JSON.parse(fs.readFileSync(path.join(root, 'client-install.json'), 'utf8').replace(/^\uFEFF/, ''))
     const release = parseClientRelease(raw)
     if (typeof raw.binDir !== 'string' || !path.isAbsolute(raw.binDir) || /[\x00-\x1f]/.test(raw.binDir)) return undefined
-    return { ...release, service: releaseUrl(raw.service), binDir: raw.binDir }
+    return { ...release, service: serviceUrl(raw.service), binDir: raw.binDir }
   } catch { return undefined }
 }
 export async function latestClient(service: string, timeout = 5000): Promise<DownloadableRelease> {

@@ -212,10 +212,13 @@ if [ -n "$JOIN_CODE" ]; then
   say "" "joining this computer to $SERVICE…"
   # Without a systemd service the runner stays in the foreground; another install mustn't wait on it.
   rmdir "$LOCK" 2>/dev/null || true
+  # A self-hosted service on a plain http:// network address (LANGUID_COMPUTERS_URL) is the operator's choice.
+  INSECURE=""
+  case $SERVICE in http://*) INSECURE="--insecure-http" ;; esac
   if [ -n "$JOIN_NAME" ]; then
-    LANGUID_JOIN_CODE=$JOIN_CODE "$BIN/languid" computer join "$SERVICE" --yes --name "$JOIN_NAME" </dev/null || fail "joining failed; the error is above"
+    LANGUID_JOIN_CODE=$JOIN_CODE "$BIN/languid" computer join "$SERVICE" --yes $INSECURE --name "$JOIN_NAME" </dev/null || fail "joining failed; the error is above"
   else
-    LANGUID_JOIN_CODE=$JOIN_CODE "$BIN/languid" computer join "$SERVICE" --yes </dev/null || fail "joining failed; the error is above"
+    LANGUID_JOIN_CODE=$JOIN_CODE "$BIN/languid" computer join "$SERVICE" --yes $INSECURE </dev/null || fail "joining failed; the error is above"
   fi
 elif [ -z "$first" ]; then
   say "updated"
