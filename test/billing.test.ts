@@ -189,7 +189,7 @@ test('starting a Familiar plan again buys a seat for each paused one', async () 
 })
 
 test('a seat added late in the month gets only that part of the month\'s credit; a new month gets it all', () => {
-  const state: any = { owners: { 'did:plc:a': { budgetUsd: 0 } } }
+  const state = { owners: { 'did:plc:a': { budgetUsd: 0 } } } as unknown as Parameters<typeof grantFamiliarCredit>[0]
   const end = '2026-12-31T00:00:00.000Z'
   assert.equal(grantFamiliarCredit(state, 'did:plc:a', { id: 'sub_1', status: 'active', periodEnd: end, seats: 1 }, '2026-12-01T00:00:00.000Z'), 4)
   const late = grantFamiliarCredit(state, 'did:plc:a', { id: 'sub_1', status: 'active', periodEnd: end, seats: 2 }, '2026-12-30T00:00:00.000Z')
