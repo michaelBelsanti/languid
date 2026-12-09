@@ -9,7 +9,7 @@ Choose which AI model your agent runs on, and who pays for it. Each agent runs o
 
 Different agents can pay in different ways.
 
-Your agent works from the first message with nothing to set up: new agents run on Inkling 2 Small, paid from the credit your invite includes. Bringing your own account is an optional upgrade, for models Languid's credit doesn't cover.
+Before your first agent, buy credit or connect a model: your ChatGPT or Grok plan, an API key, or your own server. New agents run on Inkling 2 Small, paid from your credit.
 
 ## Models Languid hosts
 
@@ -38,7 +38,7 @@ The pickers group models by who pays, show each price, and list only models you 
 
 ## Pay with Languid credit
 
-Credit is money you add to your Languid account ahead of time. Using Languid's models costs the provider's price plus 5%, in US dollars, including the summaries Languid writes of [long threads](agents.md#what-happens-when-a-thread-gets-long). A new account starts with $5 of credit, and an invite may come with more.
+Credit is money you add to your Languid account ahead of time. Using Languid's models costs the provider's price plus 5%, in US dollars, including the summaries Languid writes of [long threads](agents.md#what-happens-when-a-thread-gets-long). A new account starts with no credit; an invite link may come with some.
 
 - **See what's left:** **Credit** in the account menu, at the foot of the rail.
 - **See what spent it:** [Usage](/usage), also linked from Billing.

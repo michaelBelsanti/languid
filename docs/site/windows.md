@@ -8,18 +8,17 @@ You only need this page to let your agent work on your PC or to chat from PowerS
 
 You need:
 
-- an invite link
 - Windows 10 or later
 
 The installer brings Node and Git Bash if your PC lacks them.
 
 ## 1. Make your account
 
-1. Open your invite link in a browser.
-2. Pick a handle and a password, then choose **Make my account**.
+1. Go to [languid.ai](/) and choose **Create an account**.
+2. Pick a handle and a password, then choose **Create account**.
 3. Sign in with the same password.
 
-The link works once. Save the password somewhere safe. To reset it by email later, add an email in Notifications. If the page says **Invite used up**, ask for a new link.
+Save the password somewhere safe. To reset it by email later, add an email in Notifications. Already have a Bluesky or other atproto account? Sign in with it instead.
 
 ## 2. Install the CLI
 
