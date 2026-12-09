@@ -224,6 +224,7 @@ import type { AgentActivity } from './signups.ts'
 import { describeRequest, describeScope, needsSignIn, onlySpaces, REQUEST_SCOPES, requestsOf, requestText, type ScopeChange } from './scope-change.ts'
 import { checkScopeChange, lexiconPublished } from './scope-check.ts'
 import { outsideApproval, outsideThread } from './thread-origin.ts'
+import { sweepTempFiles } from './durable.ts'
 
 /** pi's thinking levels, weakest first: what a reasoning level may be. */
 const REASONING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
@@ -14224,6 +14225,11 @@ export function createService(opts: ServeOptions) {
         ops.event({ level: 'info', kind: 'boot', message: `started${process.env.FLY_MACHINE_ID ? ` on ${process.env.FLY_MACHINE_ID}` : ''}` })
         const prior = runMarker?.start(languidVersion())
         if (prior) ops.event({ level: 'error', kind: 'crash', message: uncleanExitMessage(prior) })
+        // Temporary files of writes a stop cut off between writing and renaming (src/durable.ts).
+        if (!opts.state) {
+          const swept = sweepTempFiles(home(), { depth: 3 })
+          if (swept) log(`removed ${swept} temporary file(s) a stop left behind`)
+        }
         void ops.flush()
         // The smoke check deploys run (src/smoke.ts), against itself once boot's busy minute is over:
         // a page or long id that breaks after a deploy is an ops event even when nobody deployed by hand.

@@ -12,6 +12,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { writeFileAtomic } from './durable.ts'
 
 export const ATTEMPT_HEADER = 'languid-attempt'
 export const RETRIED_HEADER = 'languid-retried'
@@ -123,8 +124,7 @@ export class RetryLedger {
     if (!this.file) return
     try {
       if (this.pending) {
-        fs.mkdirSync(path.dirname(this.file), { recursive: true })
-        fs.writeFileSync(this.file, JSON.stringify(this.pending))
+        writeFileAtomic(this.file, JSON.stringify(this.pending), { mkdir: true })
       } else fs.rmSync(this.file, { force: true })
     } catch {}
   }

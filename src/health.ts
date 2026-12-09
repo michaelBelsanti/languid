@@ -14,6 +14,7 @@
 import fs from 'node:fs'
 import { monitorEventLoopDelay } from 'node:perf_hooks'
 import v8 from 'node:v8'
+import { writeFileAtomic, writeFileAtomicQuiet } from './durable.ts'
 
 export const THRESHOLDS = {
   /** The event loop was blocked this long at least once in a minute. */
@@ -142,7 +143,7 @@ export function alertFileStore(file: string): NonNullable<HealthOptions['lastAle
         return undefined
       }
     },
-    write: (at) => fs.writeFileSync(file, JSON.stringify({ at }), { mode: 0o600 }),
+    write: (at) => writeFileAtomic(file, JSON.stringify({ at })),
   }
 }
 
@@ -485,11 +486,7 @@ export class RunMarker {
   }
 
   private write() {
-    try {
-      fs.writeFileSync(this.file, JSON.stringify(this.state), { mode: 0o600 })
-    } catch {
-      // Best effort.
-    }
+    writeFileAtomicQuiet(this.file, JSON.stringify(this.state))
   }
 }
 

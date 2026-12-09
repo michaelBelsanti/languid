@@ -5,9 +5,9 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
-import crypto from 'node:crypto'
 import type { ServiceModel } from './client.ts'
 import { home } from './state.ts'
+import { writeFileAtomic } from './durable.ts'
 
 const file = () => path.join(home(), 'pi-models.json')
 
@@ -32,9 +32,7 @@ export function saveModels(agent: string, models: ServiceModel[]) {
     const all = readAll()
     all[agent] = models
     fs.mkdirSync(home(), { recursive: true, mode: 0o700 })
-    const tmp = `${file()}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`
-    fs.writeFileSync(tmp, JSON.stringify(all), { mode: 0o600 })
-    fs.renameSync(tmp, file())
+    writeFileAtomic(file(), JSON.stringify(all))
   } catch {
     // Unwritable home: the next resume warns again, nothing worse.
   }

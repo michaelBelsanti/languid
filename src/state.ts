@@ -1,7 +1,6 @@
 // Local operator state: PDS location and account credentials.
 // Secrets live here (mode 0600), never in records.
 
-import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -9,6 +8,7 @@ import type { InviteEntry, Labels } from './enroll.ts'
 import type { DiscordBotEntry } from './discord/bots.ts'
 import type { TelegramEntry } from './telegram/bots.ts'
 import { seal, unseal } from './secrets.ts'
+import { writeFileAtomic } from './durable.ts'
 
 export interface Account {
   handle: string
@@ -370,19 +370,10 @@ export function saveState(state: State) {
   fs.mkdirSync(home(), { recursive: true, mode: 0o700 })
   fs.chmodSync(home(), 0o700)
   const target = file()
-  const tmp = `${target}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`
-  try {
-    const sealed = mapSecrets(state, seal)
-    if (usageElsewhere) delete sealed.usage
-    fs.writeFileSync(tmp, JSON.stringify(sealed, null, 2), { mode: 0o600 })
-    fs.renameSync(tmp, target)
-    checked = undefined
-  } catch (e) {
-    try {
-      fs.rmSync(tmp, { force: true })
-    } catch {}
-    throw e
-  }
+  const sealed = mapSecrets(state, seal)
+  if (usageElsewhere) delete sealed.usage
+  writeFileAtomic(target, JSON.stringify(sealed, null, 2))
+  checked = undefined
 }
 
 /**

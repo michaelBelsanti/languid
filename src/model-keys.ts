@@ -9,7 +9,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { ModelRuntime } from '@earendil-works/pi-coding-agent'
-import { writeDurably } from './sealed-credentials.ts'
+import { writeFileAtomic } from './durable.ts'
 import { canSeal, isSealed, seal, unseal } from './secrets.ts'
 import { home } from './state.ts'
 
@@ -114,9 +114,7 @@ export class KeyConnections {
     if (!isSealed(stored.key)) throw new KeyError('This Languid server has no encryption key set, so it won’t store API keys.')
     fs.mkdirSync(this.dir(did), { recursive: true, mode: 0o700 })
     const target = this.file(did)
-    const tmp = `${target}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`
-    writeDurably(tmp, JSON.stringify(stored))
-    fs.renameSync(tmp, target)
+    writeFileAtomic(target, JSON.stringify(stored))
     this.cache.set(did, stored)
     await runtime.setRuntimeApiKey(this.spec.provider, key)
     this.applied.add(runtime)

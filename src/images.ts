@@ -7,6 +7,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { home } from './state.ts'
 import { seal, unseal } from './secrets.ts'
+import { writeFileAtomic } from './durable.ts'
 
 export const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
 /** Largest image kept, in bytes: what providers accept comfortably. */
@@ -24,16 +25,7 @@ export function saveImage(data: Buffer, mimeType: string): { sha256: string; siz
   const file = path.join(dir(), sha256)
   if (!fs.existsSync(file)) {
     fs.mkdirSync(dir(), { recursive: true, mode: 0o700 })
-    const tmp = `${file}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`
-    try {
-      fs.writeFileSync(tmp, seal(data.toString('base64')), { mode: 0o600 })
-      fs.renameSync(tmp, file)
-    } catch (e) {
-      try {
-        fs.rmSync(tmp, { force: true })
-      } catch {}
-      throw e
-    }
+    writeFileAtomic(file, seal(data.toString('base64')))
   }
   return { sha256, size: data.length }
 }

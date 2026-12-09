@@ -34,6 +34,7 @@ import { authorizeUrl, canonicalResource, clientFor, discover, exchangeCode, iss
 import { seal, unseal } from './secrets.ts'
 import { otherFiles, sanitizeMcpSkills, skillFile, SKILLS_EXT, verifySkillFile, type McpSkill } from './mcp-skills.ts'
 import type { RunnerPool } from './hub.ts'
+import { writeFileAtomic } from './durable.ts'
 
 // ---- credentials ---------------------------------------------------------------------------------
 
@@ -63,9 +64,7 @@ export class McpCredentials {
   private save(owner: string, data: Record<string, string>) {
     fs.mkdirSync(this.dir, { recursive: true, mode: 0o700 })
     const f = this.file(owner)
-    const tmp = `${f}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`
-    fs.writeFileSync(tmp, JSON.stringify(data), { mode: 0o600 })
-    fs.renameSync(tmp, f)
+    writeFileAtomic(f, JSON.stringify(data))
   }
 
   get(owner: string, resource: string): McpCredential | undefined {

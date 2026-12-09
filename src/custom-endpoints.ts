@@ -30,6 +30,7 @@ import { checkMcpUrl, guardedMcpFetch, UnsafeUrl } from './mcp-net.ts'
 import { failed, REMOTE_OK } from './remote-steps.ts'
 import { canSeal, isSealed, seal, unseal } from './secrets.ts'
 import { home } from './state.ts'
+import { writeFileAtomic } from './durable.ts'
 
 /** Provider ids of owners' own servers start with this: `custom-3f9a1c/my-model`. */
 export const CUSTOM_PREFIX = 'custom-'
@@ -542,9 +543,7 @@ export class CustomEndpoints {
   private write(did: string, list: Stored[]) {
     fs.mkdirSync(this.dir(did), { recursive: true, mode: 0o700 })
     const target = this.file(did)
-    const tmp = `${target}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`
-    fs.writeFileSync(tmp, JSON.stringify(list), { mode: 0o600 })
-    fs.renameSync(tmp, target)
+    writeFileAtomic(target, JSON.stringify(list))
     this.cache.set(did, list)
   }
 

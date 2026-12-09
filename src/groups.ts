@@ -25,6 +25,7 @@ import { checkHost, IdentityError, PLC_URL, resolveRepo, verifiedHandle } from '
 import type { AgentSession } from './atproto/xrpc.ts'
 import { formatSpaceUri, parseSpaceUri, sameSpaceUri, spaceUriForm } from './space-uri.ts'
 import { home } from './state.ts'
+import { writeFileAtomic } from './durable.ts'
 
 /** The Atmosphere Groups methods and records Languid uses. Host-specific ones (org.atgrp.internal.*) are the reference host's. */
 export const ATGRP = {
@@ -367,10 +368,7 @@ export class GroupIndex {
   }
 
   private save() {
-    fs.mkdirSync(path.dirname(this.file), { recursive: true })
-    const tmp = `${this.file}.${process.pid}.tmp`
-    fs.writeFileSync(tmp, JSON.stringify(this.data), { mode: 0o600 })
-    fs.renameSync(tmp, this.file)
+    writeFileAtomic(this.file, JSON.stringify(this.data), { mkdir: true })
   }
 }
 

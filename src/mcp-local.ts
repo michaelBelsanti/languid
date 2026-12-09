@@ -19,6 +19,7 @@ import path from 'node:path'
 import { HttpMcpClient, StdioMcpClient, type McpResult, type McpTool } from './mcp-client.ts'
 import { home } from './state.ts'
 import type { RunResponse, ToolContent } from './runner.ts'
+import { writeFileAtomic } from './durable.ts'
 
 export interface LocalServerEntry {
   command?: string
@@ -84,10 +85,7 @@ export function writeMcpConfig(servers: Record<string, LocalServerEntry>, file =
   try {
     rest = JSON.parse(fs.readFileSync(file, 'utf8'))
   } catch {}
-  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
-  const tmp = `${file}.${process.pid}.tmp`
-  fs.writeFileSync(tmp, JSON.stringify({ ...rest, mcpServers: servers }, null, 2) + '\n', { mode: 0o600 })
-  fs.renameSync(tmp, file)
+  writeFileAtomic(file, JSON.stringify({ ...rest, mcpServers: servers }, null, 2) + '\n', { mkdir: true })
 }
 
 /** A report from a runner, trimmed to names and tool lists the host can show and offer. */

@@ -18,6 +18,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { home } from './state.ts'
+import { writeFileAtomic } from './durable.ts'
 
 /** How long a bash call waits before leaving its command running as a background job. */
 export const YIELD_MS = 10_000
@@ -147,16 +148,7 @@ export class JobManager {
 
   private save(meta: JobMeta) {
     const p = this.metaPath(meta.id)
-    const tmp = `${p}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`
-    try {
-      fs.writeFileSync(tmp, JSON.stringify(meta, null, 2), { mode: 0o600 })
-      fs.renameSync(tmp, p)
-    } catch (e) {
-      try {
-        fs.rmSync(tmp, { force: true })
-      } catch {}
-      throw e
-    }
+    writeFileAtomic(p, JSON.stringify(meta, null, 2))
   }
 
   update(id: string, patch: Partial<JobMeta>) {
