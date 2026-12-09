@@ -1,114 +1,102 @@
 /**
  * The garden behind the landing hero, drawn from the launch film's night garden ("The long way"): Marshell on a ground
- * line, and the way he came grown into daisies, buds, ferns and grass. Light mode is day (a sun), dark mode is night (a
- * crescent moon).
+ * line among plants. Light mode is day (a sun), dark mode is night (a crescent moon).
  *
- * Cameron, 2026-12-09, over three rounds: "I really like the lush, night garden design ... day and night modes ... with
- * some super gentle motion"; then "far too busy looking"; then "far too small. It should feel nestled in the garden."
- * So: tall plants frame the hero at both sides and meet low along the bottom, in faint thin lines, few of them, swaying
- * about half a degree. Nothing else moves, and nothing moves under prefers-reduced-motion. Placed by hand, not random.
+ * Cameron, 2026-12-09, over four rounds: "I really like the lush, night garden design ... day and night modes ... with
+ * some super gentle motion"; "far too busy looking"; "far too small. It should feel nestled in the garden"; then
+ * "Bigger, lusher, fewer. It's too tendril-y." So: three big plants at each edge of the window (broad leaves, a large
+ * flower, tall blades), outlined in ink with the faintest fill for mass, and only a slow half-degree sway. Placed by
+ * hand. Nothing moves under prefers-reduced-motion.
  */
 
 const f = (n: number) => (Math.round(n * 10) / 10).toString()
+const rad = (deg: number) => (deg * Math.PI) / 180
 
-type Kind = 'grass' | 'blade' | 'daisy' | 'bud' | 'sprout' | 'fern' | 'dandelion'
-/** One plant: where its foot is, what it is, how tall, its size (petal radius, or a scale for the rest), and a lean. */
-type Plant = [x: number, kind: Kind, h: number, size: number, lean?: number]
-
-function grass(x: number, g: number, h: number) {
-  return `<path d="M${f(x)} ${g}q-1 ${f(-h * 0.6)} -3.5 ${f(-h * 0.85)}M${f(x + 1)} ${g}q0.5 ${f(-h * 0.7)} 0.5 ${f(-h)}M${f(x + 2)} ${g}q2 ${f(-h * 0.5)} 4.5 ${f(-h * 0.7)}"/>`
+/**
+ * One broad leaf from (bx, by), pointing `deg` from straight up (positive leans right), `len` long and `w` wide at its
+ * widest: two cubic sides meeting at the tip, and a midrib.
+ */
+function leaf(bx: number, by: number, deg: number, len: number, w: number) {
+  const dx = Math.sin(rad(deg))
+  const dy = -Math.cos(rad(deg))
+  const nx = -dy
+  const ny = dx
+  const at = (t: number, side: number) => [bx + dx * len * t + nx * w * side, by + dy * len * t + ny * w * side]
+  const [a1x, a1y] = at(0.22, 0.62)
+  const [a2x, a2y] = at(0.7, 0.5)
+  const [b1x, b1y] = at(0.7, -0.5)
+  const [b2x, b2y] = at(0.22, -0.62)
+  const tx = bx + dx * len
+  const ty = by + dy * len
+  return (
+    `<path class="lf" d="M${f(bx)} ${f(by)}C${f(a1x)} ${f(a1y)} ${f(a2x)} ${f(a2y)} ${f(tx)} ${f(ty)}C${f(b1x)} ${f(b1y)} ${f(b2x)} ${f(b2y)} ${f(bx)} ${f(by)}Z"/>` +
+    `<path d="M${f(bx)} ${f(by)}L${f(bx + dx * len * 0.82)} ${f(by + dy * len * 0.82)}"/>`
+  )
 }
 
-/** A single long blade of grass, curving over at the top. */
-function blade(x: number, g: number, h: number, lean: number) {
-  return `<path d="M${f(x)} ${g}Q${f(x + lean * 0.2)} ${f(g - h * 0.7)} ${f(x + lean)} ${f(g - h)}"/>`
+/** A leafy clump: broad leaves fanned from one root, each on a short stalk. */
+function clump(x: number, g: number, leaves: [deg: number, len: number][], width = 0.42) {
+  let out = ''
+  for (const [deg, len] of leaves) {
+    const stalk = len * 0.18
+    const sx = x + Math.sin(rad(deg)) * stalk
+    const sy = g - Math.cos(rad(deg)) * stalk
+    out += `<path d="M${f(x)} ${g}L${f(sx)} ${f(sy)}"/>` + leaf(sx, sy, deg, len, len * width)
+  }
+  return out
 }
 
-function sprout(x: number, g: number, h: number, s: number) {
-  const t = g - h
-  return `<path d="M${f(x)} ${g}V${f(t)}M${f(x)} ${f(t + s)}q${f(-3 * s)} ${f(-0.5 * s)} ${f(-6.5 * s)} ${f(-5.5 * s)}q${f(4.5 * s)} 0 ${f(6.5 * s)} ${f(5.5 * s)}M${f(x)} ${f(t + s)}q${f(3 * s)} ${f(-0.5 * s)} ${f(6.5 * s)} ${f(-5.5 * s)}q${f(-4.5 * s)} 0 ${f(-6.5 * s)} ${f(5.5 * s)}"/>`
-}
-
-function bud(x: number, g: number, h: number, s: number, lean: number) {
-  const t = g - h
-  return `<path d="M${f(x)} ${g}Q${f(x + lean * 0.3)} ${f(g - h / 2)} ${f(x + lean)} ${f(t + 5 * s)}"/><ellipse cx="${f(x + lean)}" cy="${f(t)}" rx="${f(2.4 * s)}" ry="${f(5 * s)}"/>`
-}
-
-function daisy(x: number, g: number, h: number, r: number, lean: number) {
-  const cx = x + lean
-  const cy = g - h
+/** A big flower: one stem, two broad leaves on it, and a head of rounded petals. */
+function flower(x: number, g: number, h: number, r: number, lean: number) {
+  const hx = x + lean
+  const hy = g - h
+  const stem = `<path d="M${f(x)} ${g}C${f(x)} ${f(g - h * 0.45)} ${f(hx - lean * 0.2)} ${f(hy + h * 0.3)} ${f(hx)} ${f(hy + r * 0.3)}"/>`
+  const pt = (t: number) => [x + lean * t * t, g - h * t]
+  const [l1x, l1y] = pt(0.22)
+  const [l2x, l2y] = pt(0.42)
   let petals = ''
-  for (let i = 0; i < 8; i++) {
-    const a = (i * 45 * Math.PI) / 180
-    const px = cx + Math.cos(a) * r * 0.62
-    const py = cy + Math.sin(a) * r * 0.62
-    petals += `<ellipse cx="${f(px)}" cy="${f(py)}" rx="${f(r * 0.24)}" ry="${f(r * 0.42)}" transform="rotate(${i * 45 + 90} ${f(px)} ${f(py)})"/>`
-  }
-  return `<path d="M${f(x)} ${g}Q${f(x + lean * 0.2)} ${f(g - h / 2)} ${f(cx)} ${f(cy + r)}"/>${petals}<circle cx="${f(cx)}" cy="${f(cy)}" r="${f(r * 0.26)}"/>`
+  for (let i = 0; i < 8; i++) petals += leaf(hx, hy, i * 45 + 22.5, r, r * 0.6).replace(/<path d="M[^"]*"\/>$/, '')
+  return (
+    stem +
+    leaf(l1x, l1y, -58, h * 0.3, h * 0.3 * 0.42) +
+    leaf(l2x, l2y, 52, h * 0.24, h * 0.24 * 0.42) +
+    petals +
+    `<circle class="lf" cx="${f(hx)}" cy="${f(hy)}" r="${f(r * 0.3)}"/>`
+  )
 }
 
-function fern(x: number, g: number, h: number, s: number, lean: number) {
-  let leaves = ''
-  for (let i = 1; i < 11; i++) {
-    const k = i / 11
-    const sx = x + lean * k * k
-    const sy = g - h * k
-    const len = 11 * s * (1 - k * 0.7)
-    leaves += `M${f(sx)} ${f(sy)}q${f(-len * 0.6)} -2 ${f(-len)} ${f(-len * 0.7)}M${f(sx)} ${f(sy)}q${f(len * 0.6)} -2 ${f(len)} ${f(-len * 0.7)}`
-  }
-  return `<path d="M${f(x)} ${g}Q${f(x)} ${f(g - h / 2)} ${f(x + lean)} ${f(g - h)}${leaves}"/>`
+/** Tall broad blades from one root, like an iris without its flower. */
+function blades(x: number, g: number, h: number, w: number) {
+  return [[-14, 0.62], [-5, 1], [5, 0.84], [15, 0.55]].map(([deg, k]) => leaf(x + deg * 0.6, g, deg, h * k, w)).join('')
 }
 
-function dandelion(x: number, g: number, h: number, s: number, lean: number) {
-  const cx = x + lean
-  const cy = g - h
-  let rays = ''
-  for (let i = 0; i < 20; i++) {
-    const a = (i * 18 * Math.PI) / 180
-    rays += `M${f(cx)} ${f(cy)}l${f(Math.cos(a) * 11 * s)} ${f(Math.sin(a) * 11 * s)}`
-  }
-  return `<path d="M${f(x)} ${g}Q${f(x + lean * 0.2)} ${f(g - h / 2)} ${f(cx)} ${f(cy)}${rays}"/><circle class="dot" cx="${f(cx)}" cy="${f(cy)}" r="${f(1.6 * s)}"/>`
+/** Each plant sways about its own foot, slowly and very little; fixed delays, so every load is the same. */
+const sway = (inner: string, i: number) => {
+  const d = 10 + ((i * 7) % 5)
+  const a = 0.25 + ((i * 3) % 4) * 0.1
+  return `<g class="sw" style="--d:${d}s;--a:${f(a)}deg;animation-delay:-${f((i * 2.9) % d)}s">${inner}</g>`
 }
 
-function draw([x, kind, h, size, lean = 0]: Plant, g: number) {
-  if (kind === 'daisy') return daisy(x, g, h, size, lean)
-  if (kind === 'bud') return bud(x, g, h, size, lean)
-  if (kind === 'sprout') return sprout(x, g, h, size)
-  if (kind === 'fern') return fern(x, g, h, size, lean)
-  if (kind === 'blade') return blade(x, g, h, lean)
-  if (kind === 'dandelion') return dandelion(x, g, h, size, lean)
-  return grass(x, g, h)
-}
-
-/** Each plant sways about its own foot, slowly and only a little; the delays are fixed so the page is the same every load. */
-function sway(inner: string, i: number) {
-  const d = 9 + ((i * 7) % 6)
-  const a = 0.3 + ((i * 3) % 5) * 0.1
-  return `<g class="sw" style="--d:${d}s;--a:${f(a)}deg;animation-delay:-${f((i * 2.3) % d)}s">${inner}</g>`
-}
-
-const plants = (list: Plant[], g: number) => list.map((p, i) => sway(draw(p, g), i)).join('')
-
-/** The side clusters: 380 by 480, ground at the bottom, the tallest plants at the window's edge. x counts from that edge. */
-const SIDE_W = 380
-const SIDE_H = 480
-const LEFT: Plant[] = [
-  [16, 'fern', 410, 1.7, 18], [46, 'daisy', 345, 20, 10], [74, 'blade', 230, 0, 26], [92, 'bud', 270, 1.9, 6],
-  [124, 'daisy', 232, 17, -6], [158, 'fern', 180, 1.25, -12], [190, 'blade', 110, 0, -18], [212, 'bud', 138, 1.5, 4],
-  [246, 'daisy', 112, 13, 0], [282, 'grass', 34, 0], [312, 'sprout', 46, 1.5], [346, 'grass', 22, 0],
+/** The side clusters: 420 by 520, ground at the bottom. x counts from the window's edge; the tallest stand nearest it. */
+const SIDE_W = 420
+const SIDE_H = 520
+const LEFT = [
+  blades(44, SIDE_H, 470, 30),
+  flower(150, SIDE_H, 360, 44, 18),
+  clump(250, SIDE_H, [[-62, 150], [-28, 190], [8, 170], [42, 140], [74, 105]]),
 ]
-const RIGHT: Plant[] = [
-  [22, 'daisy', 380, 22, 12], [52, 'blade', 290, 0, 30], [66, 'fern', 315, 1.6, 14], [104, 'dandelion', 255, 1.5, -4],
-  [138, 'bud', 205, 1.7, 0], [164, 'blade', 150, 0, -20], [182, 'daisy', 170, 16, -8], [222, 'fern', 118, 1.1, -8],
-  [254, 'bud', 92, 1.4, 0], [284, 'daisy', 74, 12, 0], [318, 'grass', 28, 0], [350, 'sprout', 32, 1.3],
+const RIGHT = [
+  flower(70, SIDE_H, 430, 50, 22),
+  clump(190, SIDE_H, [[-66, 140], [-34, 210], [0, 235], [32, 185], [66, 120]]),
+  blades(330, SIDE_H, 190, 20),
 ]
 
-function side(list: Plant[], cls: 'left' | 'right') {
+function side(list: string[], cls: 'left' | 'right') {
   // The right cluster is drawn from its own edge too, then flipped, so x always counts from the window's edge.
   const flip = cls === 'right' ? ` transform="translate(${SIDE_W} 0) scale(-1 1)"` : ''
   return (
     `<svg class="side ${cls}" viewBox="0 0 ${SIDE_W} ${SIDE_H}" preserveAspectRatio="xMidYMax meet" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">` +
-    `<g class="plants"${flip}>${plants(list, SIDE_H)}</g></svg>`
+    `<g class="plants"${flip}>${list.map((p, i) => sway(p, i + (cls === 'right' ? 3 : 0))).join('')}</g></svg>`
   )
 }
 
@@ -118,10 +106,11 @@ const BED_H = 120
 const G = 104
 const SNAIL_X = 872
 const SNAIL_SCALE = 0.8
-/** What he has grown so far, low, running back toward the left cluster. */
-const RIBBON: Plant[] = [
-  [842, 'grass', 8, 0], [810, 'daisy', 38, 7], [780, 'grass', 7, 0], [744, 'bud', 34, 1], [702, 'sprout', 16, 1],
-  [658, 'daisy', 54, 7], [620, 'grass', 9, 0], [572, 'bud', 44, 1], [520, 'fern', 62, 1], [470, 'daisy', 70, 8],
+/** Two low clumps and a small flower behind him: what he has grown so far. */
+const RIBBON = [
+  clump(820, G, [[-50, 30], [-12, 40], [24, 34], [60, 24]]),
+  flower(700, G, 72, 13, 6),
+  clump(590, G, [[-58, 36], [-22, 50], [14, 46], [50, 32]]),
 ]
 
 function bed(snail: string) {
@@ -132,7 +121,7 @@ function bed(snail: string) {
   return (
     `<svg class="bed" viewBox="0 0 ${BED_W} ${BED_H}" preserveAspectRatio="xMidYMax slice" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">` +
     `<path class="ground" d="M0 ${G}H${f(left)}M${f(right)} ${G}H${BED_W}"/>` +
-    `<g class="plants">${plants(RIBBON, G)}</g>` +
+    `<g class="plants">${RIBBON.map((p, i) => sway(p, i + 6)).join('')}</g>` +
     `<g class="snail" transform="translate(${SNAIL_X} ${f(sy)}) scale(${SNAIL_SCALE})">${snail}</g></svg>`
   )
 }
@@ -153,23 +142,23 @@ export const LANDING_GARDEN_STYLE = [
   '.hero{position:relative;isolation:isolate;padding-bottom:clamp(9.5rem,14vw,11rem)}',
   '.garden{position:absolute;z-index:-1;left:50%;width:100vw;margin-left:-50vw;top:calc(-1 * clamp(3rem,10vw,7rem));bottom:0;pointer-events:none;color:var(--fg)}',
   '.garden svg{position:absolute;display:block;overflow:visible}',
-  '.garden :is(path,ellipse,circle){stroke-width:1px;vector-effect:non-scaling-stroke}',
-  '.garden .dot{fill:currentColor;stroke:none}',
+  '.garden :is(path,circle){stroke-width:1.25px;vector-effect:non-scaling-stroke}',
+  // Leaves and petals carry the faintest fill, for mass without weight.
+  '.garden .lf{fill:currentColor;fill-opacity:.05}',
   '.garden .orb{top:clamp(.5rem,3vw,2rem);right:max(1.25rem,calc(50% - 30rem));width:52px;height:52px;opacity:.4}',
-  '.garden .orb :is(circle,path){stroke-width:1.25px}',
   // The bed's ground sits 20px above the layer's foot (104 of 120 units, at 150px); the side clusters stand on it.
   '.garden .bed{left:0;right:0;bottom:0;width:100%;height:150px}',
-  '.garden .side{bottom:20px;height:min(30rem,calc(100% - 3rem));aspect-ratio:380/480;width:auto}',
+  '.garden .side{bottom:20px;height:min(33rem,calc(100% - 2rem));aspect-ratio:420/520;width:auto}',
   '.garden .left{left:0}.garden .right{right:0}',
-  '.garden .snail path{stroke-width:1.5px}.garden .snail{opacity:.7}',
+  '.garden .snail path{stroke-width:1.5px}.garden .snail{opacity:.75}',
   '.garden .ground{opacity:.35}',
-  '.garden .plants{opacity:.42}',
+  '.garden .plants{opacity:.45}',
   '.garden .sw{transform-box:fill-box;transform-origin:50% 100%;animation:garden-sway var(--d) ease-in-out infinite alternate}',
   '@keyframes garden-sway{from{transform:rotate(calc(var(--a) * -1))}to{transform:rotate(var(--a))}}',
   // Day in light mode, night in dark mode.
   '.garden .night{display:none}',
-  '@media (prefers-color-scheme:dark){.garden .day{display:none}.garden .night{display:inline}.garden .plants{opacity:.38}}',
+  '@media (prefers-color-scheme:dark){.garden .day{display:none}.garden .night{display:inline}.garden .plants{opacity:.42}.garden .lf{fill-opacity:.07}}',
   '@media (prefers-reduced-motion:reduce){.garden .sw{animation:none}}',
   // On a phone there is no room beside the heading: the clusters stay low, in the corners by the sign-in.
-  '@media (max-width:40rem){.garden .side{height:13rem}.garden .orb{width:40px;height:40px}.hero{padding-bottom:9.5rem}}',
+  '@media (max-width:40rem){.garden .side{height:14rem}.garden .orb{width:40px;height:40px}.hero{padding-bottom:9.5rem}}',
 ].join('')
