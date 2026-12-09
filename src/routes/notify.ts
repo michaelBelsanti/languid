@@ -1,5 +1,6 @@
 // /settings/notifications: where the owner's agents notify them, and the browser push endpoints.
 import type http from 'node:http'
+import { colibriEnabled } from '../colibri.ts'
 import { notifyPage } from '../notify-page.ts'
 import { addPushDevice, cancelEmailChange, type ChannelDeps, type ChannelId, CHANNELS, comailConfig, confirmEmailLink, emailLinkOwner, emailOf, emailVerified, finishEmailVerification, isOn, notice, type PendingNotices, pushKey, removeEmail, removePushDevice, setOn, settingsOf, startEmailVerification, TestEmailLimiter, unconfirmedEmailOf, validEmail, vapidKeys } from '../notify.ts'
 import { confirmCodeEmail, type MailDeps, sendAccountEmail } from '../account-email.ts'
@@ -201,7 +202,7 @@ export function notifyRoutes(ctx: PageCtx, deps: NotifyDeps): Route[] {
       notifyPage({
         discord: { bots: bots(), on: isOn(settings, 'discord') },
         telegram: { linked: telegram.list(who.did).filter((b) => b.linked).map((b) => ({ agent: b.agent, name: nameOf(b.agent) || b.username })), on: isOn(settings, 'telegram') },
-        colibri: agentsOf(state, who.did).filter((a) => state.agents[a]?.colibri).map((a) => ({ name: nameOf(a) || a, href: `${agentBase(a)}/settings/colibri` })),
+        colibri: agentsOf(state, who.did).filter((a) => colibriEnabled() && state.agents[a]?.colibri).map((a) => ({ name: nameOf(a) || a, href: `${agentBase(a)}/settings/colibri` })),
         email: { configured: !!comailConfig(), address: emailOf(settings), newAddress: unconfirmedEmailOf(settings), verified: emailVerified(settings), pending: !!settings?.email?.codeHash, linkSent: !!settings?.email?.linkHash, on: isOn(settings, 'email') },
         push: { configured: !!vk, publicKey: vk?.publicKey, devices: (settings?.push ?? []).map((d) => ({ id: d.id, label: d.label, createdAt: d.createdAt, key: pushKey(settings, d.id) })), on: isOn(settings, 'push') },
         zone: zoneOf(req),

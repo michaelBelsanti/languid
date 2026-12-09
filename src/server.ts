@@ -10058,7 +10058,7 @@ export function createService(opts: ServeOptions) {
           const named = (ds: string[] = []) => Promise.all(ds.map(async (did) => ({ did, handle: await handleOfDid(did).catch(() => did) })))
           return { who: m.who, allow: await named(m.allow), deny: await named(m.deny) }
         })(),
-        spaces: { groups: groups?.memberOf(h.entry.agent.did) ?? [], colibri: !!h.entry.colibri },
+        spaces: { groups: groups?.memberOf(h.entry.agent.did) ?? [], colibri: colibriEnabled() && !!h.entry.colibri },
         members: await Promise.all(h.members().map(async (did) => ({ did, handle: await handleOfDid(did).catch(() => did) }))),
         limitGuests: h.limitGuests(),
         bskyWake: h.bskyWake(),
@@ -13800,7 +13800,8 @@ export function createService(opts: ServeOptions) {
       return scopeSignInRoute(name, url, req, res, ip)
     }
     const colibriOf = /^\/agents\/([^/]+)\/settings\/colibri(?:\/([^/]+))?$/.exec(url.pathname)
-    if (colibriOf) {
+    // Colibri off (colibriEnabled): its pages answer 404 like any unknown path.
+    if (colibriOf && colibriEnabled()) {
       let name = ''
       let space: string | undefined
       try {
