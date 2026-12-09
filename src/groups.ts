@@ -108,13 +108,33 @@ export class GroupError extends Error {
   }
 }
 
+/** A response body, read until MAX_ANSWER_BYTES and no further. */
+async function readAnswer(res: Response, origin: string): Promise<string> {
+  if (!res.body) return ''
+  const reader = res.body.getReader()
+  const chunks: Uint8Array[] = []
+  let size = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    size += value.byteLength
+    if (size > MAX_ANSWER_BYTES) {
+      await reader.cancel()
+      throw new GroupError(`${origin} answered with too much`, 502)
+    }
+    chunks.push(value)
+  }
+  return Buffer.concat(chunks).toString('utf8')
+}
+
 /** One XRPC call to a host outside the installation: address-checked, no redirects, capped answer. */
 export async function remoteXrpc<T>(endpoint: string, nsid: string, opts: { params?: Record<string, string | number | undefined>; body?: unknown; token?: string; trusted: string[]; signal?: AbortSignal }): Promise<T> {
   const url = new URL(`/xrpc/${nsid}`, endpoint)
   for (const [k, v] of Object.entries(opts.params ?? {})) if (v !== undefined) url.searchParams.set(k, String(v))
   await checkHost(url, opts.trusted)
   const timeout = AbortSignal.timeout(XRPC_TIMEOUT_MS)
-  const headers: Record<string, string> = { accept: 'application/json' }
+  // identity: undici would inflate a gzip answer itself, before any size check could stop it.
+  const headers: Record<string, string> = { accept: 'application/json', 'accept-encoding': 'identity' }
   if (opts.token) headers.authorization = `Bearer ${opts.token}`
   if (opts.body !== undefined) headers['content-type'] = 'application/json'
   const res = await fetch(url, {
@@ -125,8 +145,11 @@ export async function remoteXrpc<T>(endpoint: string, nsid: string, opts: { para
     signal: opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout,
   })
   if (res.status >= 300 && res.status < 400) throw new GroupError(`${url.origin} answered with a redirect`, 502)
-  const text = await res.text()
-  if (text.length > MAX_ANSWER_BYTES) throw new GroupError(`${url.origin} answered with too much`, 502)
+  if (res.headers.get('content-encoding') && res.headers.get('content-encoding') !== 'identity') {
+    await res.body?.cancel()
+    throw new GroupError(`${url.origin} answered compressed`, 502)
+  }
+  const text = await readAnswer(res, url.origin)
   let data: Record<string, unknown> = {}
   try {
     data = text ? JSON.parse(text) : {}

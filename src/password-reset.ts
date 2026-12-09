@@ -71,11 +71,14 @@ export function pruneResets(state: State, now = Date.now()) {
   for (const [did, e] of Object.entries(state.passwordResets ?? {})) if (Date.parse(e.expiresAt) <= now) delete state.passwordResets![did]
 }
 
-/** End every browser session of `did` on this service. Returns how many. */
+/**
+ * End every sign-in of `did` on this service after a password reset: browsers, terminals, MCP apps and API keys,
+ * since any of them may be what someone else holds. Returns how many.
+ */
 export function revokeWebSessions(state: State, did: string): number {
   let n = 0
   for (const [key, s] of Object.entries(state.sessions ?? {})) {
-    if (s.did === did && s.kind === 'web') {
+    if (s.did === did) {
       delete state.sessions![key]
       n++
     }
@@ -148,7 +151,7 @@ export const passwordResetEmail = (link: string): Email => ({
 
 export const passwordChangedEmail = (handle: string, origin: string): Email => ({
   subject: 'Your Languid password was changed',
-  text: `The password for ${handle} was changed, and every browser signed in to Languid was signed out.\n\nIf you didn't do this, reset your password now: ${origin}/forgot-password\n\nLanguid`,
+  text: `The password for ${handle} was changed. Every browser, terminal and app signed in to Languid was signed out, and your API keys were revoked: make new ones in Settings if you need them.\n\nIf you didn't do this, reset your password now: ${origin}/forgot-password\n\nLanguid`,
 })
 
 export interface ResetDeps {

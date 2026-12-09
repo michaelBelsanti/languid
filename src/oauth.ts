@@ -542,9 +542,10 @@ export interface AgentSetup {
   prompt?: string
 }
 
-/** A path on this service to return to after a web sign-in; anything else (another host, `//x`) is dropped. */
+/** A path on this service to return to after a web sign-in; anything else (another host, `//x`, `/\t/x`) is dropped. */
 export function returnPath(next: unknown): string | undefined {
-  return typeof next === 'string' && next.length <= 4096 && /^\/(?![/\\])/.test(next) ? next : undefined
+  // No control characters, spaces or backslashes anywhere: browsers drop tabs and newlines, so `/\t/evil.example` is `//evil.example`.
+  return typeof next === 'string' && next.length <= 4096 && /^\/(?![/\\])/.test(next) && !/[\x00-\x20\x7f\\]/.test(next) ? next : undefined
 }
 
 const sha = (s: string) => crypto.createHash('sha256').update(s).digest('hex')

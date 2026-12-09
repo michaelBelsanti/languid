@@ -46,7 +46,7 @@ export async function lexiconPublished(nsid: string, localPds: string, signal?: 
   if (!did) return false
   try {
     const { pds } = await resolveRepo(did, localPds, signal)
-    const rec = await guardedFetch(xrpcUrl(pds, 'com.atproto.repo.getRecord', { repo: did, collection: 'com.atproto.lexicon.schema', rkey: nsid }), [new URL(localPds).origin, pds], signal)
+    const rec = await guardedFetch(xrpcUrl(pds, 'com.atproto.repo.getRecord', { repo: did, collection: 'com.atproto.lexicon.schema', rkey: nsid }), [new URL(localPds).origin], signal)
     return rec?.value?.id === nsid
   } catch {
     return false

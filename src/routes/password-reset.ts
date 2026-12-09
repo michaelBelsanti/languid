@@ -162,7 +162,7 @@ export function passwordResetRoutes(ctx: PageCtx, deps: PasswordResetRouteDeps):
     })
     const view = reads.view()
     const handle = view.owners?.[did]?.handle ?? did
-    log(`${handle} reset their password; ${signedOut} browser session(s) signed out`)
+    log(`${handle} reset their password; ${signedOut} session(s) and key(s) signed out`)
     const to = accountEmail(view, did)
     if (to) void sendAccountEmail(deps.accountMail, 'password-changed', to, passwordChangedEmail(handle, deps.serviceOrigin()))
     return seeOther(res, '/?reset=done')

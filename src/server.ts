@@ -12408,7 +12408,7 @@ export function createService(opts: ServeOptions) {
     const call = colibriAs({ did: who.did, session: await signedInSession(who.did), pds: reads.view().pds })
     const approve = grant.decision === 'approve'
     try {
-      await call(approve ? 'social.colibri.beta.community.approveApplication' : 'social.colibri.beta.community.dismissApplication', { method: 'POST', body: { community, subject: req.value.requester } })
+      await call(approve ? 'social.colibri.beta.community.approveApplication' : 'social.colibri.beta.community.dismissApplication', { method: 'POST', body: { community, subject: h.entry.agent.did } })
     } catch (e) {
       const code = e instanceof XrpcError ? e.error : undefined
       if (!(approve && code === 'AlreadyMember')) {
@@ -12480,7 +12480,9 @@ export function createService(opts: ServeOptions) {
     if (decision) return spaceRequestPage({ ...view, decided: { approved: decision.value.decision === 'approved' } })
     if (view.host === 'colibri') return answerColibri(who, h, req, view, grant)
     if (view.host === 'group') return spaceRequestPage({ ...view, status: 400, error: "The group's admins answer this in the group's own app." })
-    const { space, access, requester } = req.value
+    // The member to add is the agent the request page names, never a DID written into the record.
+    const { space, access } = req.value
+    const requester = h.entry.agent.did
     const authority = parseSpaceUri(space)!.spaceDid
     const actor = await spaceAuthorityActor(authority, who.did).catch(() => undefined)
     if (!actor) {
