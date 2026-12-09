@@ -1,6 +1,6 @@
 # languid on Fly.io: the service host or a runner, chosen by LANGUID_ROLE (see host.toml, runner.toml).
 # Build context is the repo root (see /.dockerignore, an allowlist).
-FROM node:22-slim
+FROM node:24-slim
 
 # Tailscale's official binaries.
 COPY --from=docker.io/tailscale/tailscale:stable /usr/local/bin/tailscaled /usr/local/bin/tailscale /usr/local/bin/
