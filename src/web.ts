@@ -898,16 +898,17 @@ const STYLE = [
   // A new thread is a greeting with the box right under it, together a little above the middle of the page.
   // The first message removes the greeting, and the box settles at the bottom like any conversation.
   '#chat:has(>#log>.empty:only-child){justify-content:center;padding-bottom:10vh}',
-  '#chat>#log:has(>.empty:only-child){flex:none;margin:0 0 1.5rem}',
+  // Auto side margins keep the greeting on the composer's centre line (Cameron, 2026-12-09: a bare 0 pinned it left).
+  '#chat>#log:has(>.empty:only-child){flex:none;margin:0 auto 1.5rem}',
   '.empty{text-align:center}',
-  '.empty h2{font-size:2.6rem;font-weight:500;letter-spacing:-.05em;line-height:1.1;margin:0}',
+  '.empty h2{font-size:2.25rem;font-weight:500;letter-spacing:-.04em;line-height:1.1;margin:0}',
   '.empty .handle{margin:.4rem 0 0;font-size:.85rem;color:var(--muted)}',
   '.empty .lede{margin:1.1rem auto 0;max-width:26rem;font-size:1rem;line-height:1.6;color:var(--muted)}',
   '.empty .facts{display:flex;flex-wrap:wrap;justify-content:center;gap:.45rem 1.5rem;margin:1.35rem 0 0;padding:0;list-style:none;font-size:.78rem;color:var(--faint)}',
   '.empty .facts li{padding:0;text-indent:0}.empty .facts li::before{content:none}',
   '.empty .facts a{color:inherit}.empty .facts code{padding:0;background:none;font-size:.95em;color:var(--muted)}',
   '.empty .facts .dot{display:inline-block;width:6px;height:6px;margin:0 .45rem .1em 0;border-radius:50%;vertical-align:middle;background:var(--faint)}.empty .facts .on .dot{background:var(--green)}',
-  '@media(max-width:540px){body.wide:not(:has(.app-nav a.item)){padding:1rem 1rem 0}.empty h2{font-size:2.1rem}}',
+  '@media(max-width:540px){body.wide:not(:has(.app-nav a.item)){padding:1rem 1rem 0}.empty h2{font-size:1.9rem}}',
   '#log>*{margin:0}',
   // An agent's words and its calls read as one turn; the gap opens where the speaker changes.
   '#log>.msg.user,#log>.msg.user+*{margin-top:var(--s-2)}',
@@ -1339,7 +1340,7 @@ const STYLE = [
   'body.rt form.composer .send.stop>.shell{display:none}body.rt form.composer .send.stop>svg:not(.shell){display:block}',
   'body.rt form.composer .activity{max-width:720px;margin:0 auto 8px}',
   // A new thread: who it's with, in the middle.
-  'body.rt #chat:has(>#log>.empty:only-child){justify-content:center}',
+  'body.rt #chat:has(>#log>.empty:only-child){justify-content:center;padding-bottom:14vh}',
   // Thread details.
   'body.rt .rt-details{position:fixed;top:64px;right:0;bottom:0;z-index:10;width:300px;box-sizing:border-box;padding:8px 24px 24px;border-left:1px solid var(--hair);background:var(--bg);overflow-y:auto;display:flex;flex-direction:column;gap:26px;font-size:13.5px}',
   'body.rt .rt-details section{display:flex;flex-direction:column}',

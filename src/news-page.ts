@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 302, date: '2026-12-09', title: 'A new thread lines up', body: 'Your agent\u2019s name and handle sit centred over the message box in a new thread, a little smaller, and the pair sits a little higher on the page.', href: '/docs/agents#threads' },
   { n: 301, date: '2026-12-09', title: 'Notices show their check again', body: 'Messages like “Allowed.” and “Saved.” show their check mark again, and errors their cross. An empty Inbox sits in the middle of the page, with a smaller button.', href: '/inbox' },
   { n: 300, date: '2026-12-09', title: 'Tidier notification counts', body: 'The counts on the Inbox and the bell in the side bar are small badges off the icon’s corner, in place of a large number over the icon. Settings in the side bar no longer carries a dot for What’s new; the dot stays next to What’s new inside Settings.', href: '/notifications' },
   { n: 299, date: '2026-12-08', title: 'Try a fine-tuned model from Tinker', body: 'Add Tinker as your own server and pick a fine-tuned checkpoint as your agent\u2019s model, or run your agent\u2019s eval cases on it with languid eval run --model. A checkpoint\u2019s first call can take a minute, so the test message waits up to two. Script checks can now see which tools a step called, in run.toolCalls.', href: '/docs/models#run-a-fine-tuned-model-from-tinker' },

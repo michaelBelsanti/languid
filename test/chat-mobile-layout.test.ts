@@ -498,3 +498,26 @@ test('the working line sits exactly where the work fold takes over', { skip: !pr
     await page.close()
   }
 })
+
+test('a new thread centres the agent name over the composer', { skip: !process.env.CHROME }, async (t) => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROME })
+  t.after(() => browser.close())
+  const html = String(chatPage({ agent: 'fern', displayName: 'Fern', handle: 'fern.test', model: 'test/model', models: [], computers: [], thread: '', threads: [], items: [], hidden: 0 }).body).replace(APP_RAIL, '')
+  const page = await browser.newPage({ viewport: { width: 1640, height: 1180 } })
+  await page.route('http://chat.test/**', async (route) => {
+    const path = new URL(route.request().url()).pathname
+    if (path === STYLE_HREF) return route.fulfill({ contentType: 'text/css', body: STYLE_CSS })
+    if (path === '/agents/fern') return route.fulfill({ contentType: 'text/html', body: html })
+    if (path === '/chat.js') return route.fulfill({ contentType: 'text/javascript', body: CHAT_JS })
+    return route.fulfill({ status: 404, body: '' })
+  })
+  await page.goto('http://chat.test/agents/fern')
+  for (const width of [1640, 393]) {
+    await page.setViewportSize({ width, height: width > 500 ? 1180 : 852 })
+    const mid = await page.evaluate(() => {
+      const centre = (s: string) => { const r = document.querySelector(s)!.getBoundingClientRect(); return r.left + r.width / 2 }
+      return { name: centre('.empty h2'), box: centre('form.composer') }
+    })
+    assert.ok(Math.abs(mid.name - mid.box) < 2, `name centre ${mid.name} vs composer centre ${mid.box} at ${width}px`)
+  }
+})
