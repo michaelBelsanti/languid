@@ -24,7 +24,7 @@ export interface PlansView {
 }
 
 /** One thing a plan includes, with what each tier gets of it: a value, true for included, or false. */
-type Perk = { label: string; sub: string; at: (usd: number) => string | boolean }
+type Perk = { label: string; sub: string; at: (usd: number) => string | boolean; soon?: boolean }
 
 function perkRows(markupPct: number): Perk[] {
   return [
@@ -33,12 +33,14 @@ function perkRows(markupPct: number): Perk[] {
     { label: `No ${markupPct}% fee on credit`, sub: 'Credit you buy costs what the provider charges', at: (usd) => usd >= SUPPORT_NO_MARKUP_FROM },
     { label: 'Early access', sub: 'New features before they open to everyone', at: (usd) => usd >= SUPPORT_EARLY_FROM },
     { label: 'Cloud sandbox', sub: 'A Linux computer for your agents, with a volume for files', at: (usd) => usd >= SUPPORT_SANDBOX_FROM },
-    { label: 'Training', sub: 'Fine-tune models for your agents', at: (usd) => usd >= SUPPORT_TRAINING_FROM },
+    { label: 'Training', sub: 'Fine-tune models for your agents', at: (usd) => usd >= SUPPORT_TRAINING_FROM, soon: true },
   ]
 }
 
 /** The icon set's check (monoline, 1.5px), and a dash for not included. */
 const CHECK = '<svg class="pl-yes" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-label="Included"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>'
+/** A perk on its way: in the plan, not open yet (Cameron, 2026-12-09: Training "is coming"). */
+const SOON = ' <span class="pl-soon">Coming soon</span>'
 const NO = '<span class="pl-no" aria-label="Not included">–</span>'
 const cell = (v: string | boolean) => (v === true ? CHECK : v === false ? NO : `<span class="pl-val">${esc(v)}</span>`)
 
@@ -66,6 +68,7 @@ const CSS =
   '.pl .k-tag{display:inline-flex;align-items:center;gap:.35rem;height:1.375rem;padding:0 var(--s-2);border:var(--hairline) solid var(--fg);border-radius:var(--r-pill);font-size:var(--t-xs);color:var(--fg);white-space:nowrap}' +
   '.pl .k-tag i{width:.45rem;height:.45rem;border-radius:50%;background:currentColor}' +
   '.pl-off{font-size:var(--t-sm);color:var(--muted)}' +
+  '.pl-soon{display:inline-flex;align-items:center;height:1.375rem;margin-left:var(--s-2);padding:0 var(--s-2);border:var(--hairline) solid var(--line);border-radius:var(--r-pill);font-size:var(--t-xs);font-weight:var(--w-regular);color:var(--muted);white-space:nowrap;vertical-align:middle}' +
   // Phone: a block per tier.
   '.pl-cards{display:none;list-style:none;margin:0;padding:0;border-top:var(--hairline) solid var(--hair)}' +
   '.pl-cards>li{margin:0;padding:var(--s-5) var(--s-1);border-bottom:var(--hairline) solid var(--hair);text-indent:0}.pl-cards>li::before{content:none}' +
@@ -106,7 +109,7 @@ export function plansPage(v: PlansView): Page {
   const grid =
     `<table class="pl-grid" aria-label="Plans"><colgroup><col class="pl-lab">${SUPPORT_TIERS.map(() => '<col>').join('')}</colgroup>` +
     `<thead><tr><td></td>${SUPPORT_TIERS.map((usd) => `<th scope="col"${mine(usd)}>${price(usd)}</th>`).join('')}</tr></thead>` +
-    `<tbody>${rows.map((r) => `<tr><th scope="row"><b>${esc(r.label)}</b><span>${esc(r.sub)}</span></th>${SUPPORT_TIERS.map((usd) => `<td${mine(usd)}>${cell(r.at(usd))}</td>`).join('')}</tr>`).join('')}</tbody>` +
+    `<tbody>${rows.map((r) => `<tr><th scope="row"><b>${esc(r.label)}${r.soon ? SOON : ''}</b><span>${esc(r.sub)}</span></th>${SUPPORT_TIERS.map((usd) => `<td${mine(usd)}>${cell(r.at(usd))}</td>`).join('')}</tr>`).join('')}</tbody>` +
     `<tfoot><tr><td></td>${SUPPORT_TIERS.map((usd) => `<td${mine(usd) ? ' class="pl-mine pl-act"' : ' class="pl-act"'}>${action(usd)}</td>`).join('')}</tr></tfoot></table>`
 
   // A phone: a block per tier, with only what it includes.
@@ -117,7 +120,7 @@ export function plansPage(v: PlansView): Page {
         const x = r.at(usd)
         if (x === false) return []
         const text = r.label === 'Model credit each month' ? `${x} of model credit each month` : r.label === 'Agent accounts' ? `${x} agent ${x === '1' ? 'account' : 'accounts'}` : r.label
-        return [`<li>${CHECK}${esc(text)}</li>`]
+        return [`<li>${CHECK}${esc(text)}${r.soon ? SOON : ''}</li>`]
       })
       return `<li><div class="pl-head"><p>${price(usd)}</p>${action(usd)}</div><ul>${has.join('')}</ul></li>`
     }).join('') +
