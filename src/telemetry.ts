@@ -178,6 +178,8 @@ const SECRETS: [RegExp, string][] = [
   [/\b((?:api[_-]?key|token|secret|password|passwd|auth|authorization|cookie|session)["']?\s*[:=]\s*["']?)[^\s"'&,;)}]{4,}/gi, '$1[redacted]'],
   [/([?&](?:key|token|code|state|sig|signature|access_token)=)[^&\s#]+/gi, '$1[redacted]'],
   [/(\/\/)[^/\s:@]+:[^/\s@]+@/g, '$1[redacted]@'],
+  // A Telegram bot token: <bot id>:<35 characters>, also inside api.telegram.org/bot<token>/ paths.
+  [/(\bbot|\b)\d{6,}:[A-Za-z0-9_-]{30,}/g, '$1[token]'],
   [/\b[A-Za-z0-9+_-]{40,}={0,2}/g, '[long]'],
 ]
 

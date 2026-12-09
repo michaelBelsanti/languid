@@ -4,6 +4,7 @@
 // is a languid thread of that agent, so they all share its blocks. A message becomes a run, as the
 // web chat's do, and the run's text is posted back; calls that need approval get Allow / Deny buttons.
 
+import { safeName } from '../inbound/render.ts'
 import type { State } from '../state.ts'
 import type { MessageAttachment } from '../store.ts'
 import { callDetail, callIntention } from '../web.ts'
@@ -396,7 +397,7 @@ export class DiscordBots {
     if (got.fresh) {
       this.note(e.appId, `${name} asked to pair`)
       const dm = await this.resolve(e, 'dm').catch(() => undefined)
-      if (dm) await this.post(e, dm.id, `Pairing request from ${name}${m.author?.username ? ` (@${m.author.username})` : ''}, code ${got.request.code}. Approve it in your Languid Inbox.`).catch(() => undefined)
+      if (dm) await this.post(e, dm.id, `Pairing request from ${safeName(name).replace(/:\/\//g, ' ')}${m.author?.username ? ` (@${m.author.username})` : ''}, code ${got.request.code}. Approve it in your Languid Inbox.`).catch(() => undefined)
     }
   }
 

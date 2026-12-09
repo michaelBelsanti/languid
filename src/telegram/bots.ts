@@ -499,7 +499,7 @@ export class TelegramBots {
     await this.say(e.key, chat, pairingReply(got.request.code))
     if (got.fresh) {
       this.note(e.key, `${name} asked to pair.`)
-      if (e.user) await this.post(e, { chat: e.user }, `Pairing request from ${name}${from.username ? ` (@${from.username})` : ''}, code ${got.request.code}. Approve it in your Inbox: ${this.host.origin()}/inbox`).catch(() => undefined)
+      if (e.user) await this.post(e, { chat: e.user }, `Pairing request from ${safeName(name).replace(/:\/\//g, ' ')}${from.username ? ` (@${from.username})` : ''}, code ${got.request.code}. Approve it in your Inbox: ${this.host.origin()}/inbox`).catch(() => undefined)
     }
   }
 
