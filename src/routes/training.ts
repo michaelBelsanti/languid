@@ -11,11 +11,13 @@ export interface TrainingDeps {
   canTrain: (did: string, handle?: string) => boolean
   /** The owner's agents, by name, with their DIDs. */
   agentsOf: (did: string) => { name: string; did?: string }[]
+  /** Start the holdout gate for a checkpoint (src/train-promote.ts); throws a sentence when it can't start. */
+  promote: (who: { did: string; handle?: string; via: 'session' }, key: string, step: number) => Promise<void>
 }
 
 export function trainingRoutes(ctx: PageCtx, deps: TrainingDeps): Route[] {
   const { log, signedInPage, readText, writePage, seeOther, seeOtherWithNotice, takeNotice } = ctx
-  const { training, agentsOf, canTrain } = deps
+  const { training, agentsOf, canTrain, promote } = deps
 
   async function request(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = signedInPage(req, res, ip, true)
@@ -67,6 +69,16 @@ export function trainingRoutes(ctx: PageCtx, deps: TrainingDeps): Route[] {
         await training.stop(who.did, key)
         log(`training: ${who.handle} stopped run ${key}`)
         return seeOtherWithNotice(res, who.did, path, { text: 'Stopped.' })
+      }
+      if (form.get('action') === 'use') {
+        const step = Number(form.get('step'))
+        try {
+          await promote({ did: who.did, handle: who.handle, via: 'session' }, key, step)
+          log(`training: ${who.handle} asked to use ${key} step ${step}`)
+          return seeOtherWithNotice(res, who.did, path, { text: `Checking step ${step} against ${view.run.agent}'s held-out cases. ${view.run.agent} switches to it only if it does at least as well as its model now.` })
+        } catch (e) {
+          return seeOtherWithNotice(res, who.did, path, { text: sentence(e instanceof Error ? e.message : 'That failed. Try again.'), error: true })
+        }
       }
       return seeOther(res, path)
     }

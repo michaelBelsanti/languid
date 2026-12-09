@@ -1,7 +1,7 @@
 // The Training pages (src/training.ts): every run of the owner's agents, a new run, and one run.
 // Mockup Cameron picked on 2026-12-09 (its own rail item).
 
-import { BASES, METHODS, READY_METHODS, TRAINING_PATH, type RunView, type TrainRun } from './training.ts'
+import { BASES, METHODS, READY_METHODS, TRAINING_PATH, type Promotion, type RunView, type TrainRun } from './training.ts'
 import { CHEVRON, KIT_CSS, kv, notice, section, tag } from './ui-kit.ts'
 import { ago, esc, page, type Page } from './web.ts'
 
@@ -127,6 +127,16 @@ export function lossChart(raw: [number, number][]): string {
   )
 }
 
+/** What the holdout gate said about a checkpoint, in a line; undefined when nobody asked. */
+export function promotionLine(p: Promotion | undefined, agent: string): string | undefined {
+  if (!p) return undefined
+  const of = (t?: { passed: number; trials: number }) => (t ? `${t.passed} of ${t.trials}` : '')
+  if (p.status === 'checking') return `Checking against ${agent}'s held-out cases`
+  if (p.status === 'used') return `${agent} uses it. It passed ${of(p.candidate)}. The old model passed ${of(p.current)}`
+  if (p.status === 'kept') return `Not used. It passed ${of(p.candidate)}. ${agent}'s model passed ${of(p.current)}`
+  return `The check failed: ${p.error ?? 'try again'}`
+}
+
 export function runPage(v: { view: RunView; notice?: { text: string; error?: boolean } }): Page {
   const { run, key } = v.view
   const stoppable = run.status === 'queued' || run.status === 'running'
@@ -148,7 +158,12 @@ export function runPage(v: { view: RunView; notice?: { text: string; error?: boo
         'Checkpoints',
         `<ul class="k-list">` +
           v.view.checkpoints
-            .map((c) => `<li><div class="k-row"><span class="k-main"><span class="k-title">Step ${c.step}</span><span class="k-sub tr-sampler">${esc(c.sampler)}</span></span>${c.probe ? `<span class="k-meta">${c.probe.pass} of ${c.probe.total} probes pass</span>` : ''}</div></li>`)
+            .map((c) => {
+              const checking = v.view.checkpoints.some((x) => x.promotion?.status === 'checking')
+              const use = c.promotion?.status === 'used' || checking ? '' : `<form method="post" action="${TRAINING_PATH}/${key}"><input type="hidden" name="action" value="use"><input type="hidden" name="step" value="${c.step}"><button>Use for ${esc(run.agent)}</button></form>`
+              const meta = promotionLine(c.promotion, run.agent) ?? (c.probe ? `${c.probe.pass} of ${c.probe.total} probes pass` : '')
+              return `<li><div class="k-row"><span class="k-main"><span class="k-title">Step ${c.step}</span><span class="k-sub tr-sampler">${esc(meta || c.sampler)}</span></span>${use}</div></li>`
+            })
             .join('') +
           `</ul>`,
       )

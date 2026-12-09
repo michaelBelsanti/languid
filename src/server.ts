@@ -5006,6 +5006,48 @@ export function createService(opts: ServeOptions) {
       throw invalid(e instanceof Error ? e.message : 'bad run')
     }
   }
+  // Use a checkpoint for its agent (src/train-promote.ts): the holdout gate on both models, in the background,
+  // and the agent switches only when the checkpoint does at least as well. The owner's click is their yes.
+  const promoting = new Set<string>()
+  const promoteCheckpoint = async (caller: Caller, key: string, step: number) => {
+    const view = await training.get(caller.did, key)
+    const c = view?.checkpoints.find((x) => x.step === step)
+    if (!view || !c) throw new Error('No such checkpoint.')
+    if (!agentsOf(reads.view(), caller.did).includes(view.run.agent)) throw new Error(`${view.run.agent} isn't one of your agents any more.`)
+    if (promoting.has(key)) throw new Error('A checkpoint of this run is being checked already. Wait for its answer.')
+    const { promote, isTinkerServer } = await import('./train-promote.ts')
+    const { h, owner, evals, readers } = await ownerEvals(view.run.agent, caller)
+    const cases = await evals.gateCases(readers, h.entry)
+    if (!cases.length) throw new Error(`${view.run.agent} has no held-out or gated cases to check it against. Add some first.`)
+    promoting.add(key)
+    void withSource('eval', () =>
+      promote(c.sampler, {
+        provider: async (sampler) => {
+          const server = customEndpoints.list(caller.did).find((e) => isTinkerServer(e.baseUrl))
+          if (!server) throw new Error('Connect Tinker as your own server first, in Model connections.')
+          if (!server.models.some((m) => m.id === sampler)) {
+            await customEndpoints.save(caller.did, {
+              name: server.name, baseUrl: server.baseUrl, auth: server.auth, models: [...server.models.map((m) => m.id), sampler].join(','),
+              contextWindow: server.contextWindow, maxTokens: server.maxTokens, reasoning: server.reasoning, images: server.images,
+            }, await chatgpt.runtime(caller.did), server.id)
+          }
+          await ownerModels(caller.did)
+          return server.provider
+        },
+        currentModel: async () => `${h.config.provider}/${h.config.model}`,
+        gate: async (model) => {
+          const out = await evals.evalAgent(readState(), h.entry, cases, { authority: owner, agent: h.session, writer: owner }, { models: h.models, trials: 1, model, gate: true })
+          invalidateWatch(h.entry.name, NSID.evalRun)
+          return { uri: out.uri, status: out.run.status, results: out.results }
+        },
+        setModel: (provider, model) => withLock(h.entry.name, () => h.setModel(provider, model)),
+        record: (p) => training.setPromotion(caller.did, key, step, p),
+      }),
+    )
+      .then((p) => log(`training: ${caller.handle ?? caller.did} checked ${view.run.name} step ${step} for ${view.run.agent}: ${p.status}${p.error ? ` (${p.error})` : ''}`))
+      .catch((e) => log(`training: checking ${view.run.name} step ${step} failed: ${e?.message ?? e}`))
+      .finally(() => promoting.delete(key))
+  }
   /** The run's space as the training account, and the agent it's for, owned by the caller; 404 otherwise. */
   const trainingRun = async (input: { key?: unknown } | undefined, caller: Caller) => {
     trainingCaller(caller)
@@ -13526,7 +13568,7 @@ export function createService(opts: ServeOptions) {
       resolveHandle: (handle) => resolveHandle(reads.view().pds, handle),
       setPassword: (did, password) => setAccountPassword(reads.view().pds, did, password),
     }),
-    ...trainingRoutes(pageCtx, { training, canTrain, agentsOf: (did) => Object.values(reads.view().agents).filter((a) => a.owner === did).map((a) => ({ name: a.name, did: a.agent.did })) }),
+    ...trainingRoutes(pageCtx, { training, canTrain, promote: promoteCheckpoint, agentsOf: (did) => Object.values(reads.view().agents).filter((a) => a.owner === did).map((a) => ({ name: a.name, did: a.agent.did })) }),
     ...inboxRoutes(pageCtx, {
       store,
       answerApproval,

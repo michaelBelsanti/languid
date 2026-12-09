@@ -81,7 +81,28 @@ export interface TrainCheckpoint {
   sampler: string
   /** Probes that passed every check, of how many. */
   probe?: { pass: number; total: number }
+  /** The owner asked to use it for the agent (src/train-promote.ts): the holdout gate's answer. */
+  promotion?: Promotion
   createdAt: string
+}
+
+/**
+ * A checkpoint's promotion: `checking` while the gate runs both models on the owner's gated and held-out
+ * cases, then `used` (the agent now runs on it), `kept` (it did worse than the agent's model, which stays)
+ * or `failed`. Pass rates are decimal strings (records hold no floats).
+ */
+export interface Promotion {
+  status: 'checking' | 'used' | 'kept' | 'failed'
+  /** provider/model the agent ran on, and the checkpoint's. */
+  from?: string
+  to?: string
+  /** Trials passed, of all, for the checkpoint and the agent's model. */
+  candidate?: { passed: number; trials: number }
+  current?: { passed: number; trials: number }
+  /** The two gate runs (eval run URIs in the agent's space). */
+  runs?: string[]
+  error?: string
+  at: string
 }
 
 // Records hold no floats (the atproto data model has none): a run's learning rate and pass rates are kept as
@@ -252,6 +273,14 @@ export class Training {
     }
     await repo.put(NSID.trainRun, 'self', encodeRun(run))
     return run
+  }
+
+  /** Record a checkpoint's promotion (src/train-promote.ts). Only on a run of this owner's. */
+  async setPromotion(owner: string, key: string, step: number, promotion: Promotion) {
+    const view = await this.get(owner, key)
+    const c = view?.checkpoints.find((x) => x.step === step)
+    if (!view || !c) throw new Error('no such checkpoint')
+    await (await this.repo(key)).put(NSID.trainCheckpoint, `step-${step}`, { ...c, promotion } as unknown as Record<string, unknown>)
   }
 
   /** Stop a queued or running run (the worker sees it on its next report). */
