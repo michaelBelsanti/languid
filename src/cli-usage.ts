@@ -119,6 +119,8 @@ export const COMMANDS: Record<string, string[]> = {
     'languid eval list <handle>  the agent\'s cases and recent runs',
     'languid eval show <handle> <run>  one run, trial by trial',
     'languid train work [once]                      train the runs you queue on the Training page, on Tinker (TINKER_API_KEY)',
+    'languid train sample <run> <case>… [--trials 4] [--model provider/model]  rollouts: trials in scratch copies, kept in the run\'s space',
+    'languid train data <run> [--sft | --pairs]  the run\'s rollouts, or its training data as JSONL',
   'languid eval judge <handle> [provider/model]  show or set the agent\'s judge model (--default: for every agent)',
     'languid eval export <handle> [--run <key>] [--since date] [--pairs] [--holdout]  trials as JSONL, for training',
     'languid eval holdout add <handle> <case.json | dir>…  held-out cases the agent can\'t read',

@@ -4863,10 +4863,57 @@ export function createService(opts: ServeOptions) {
     for (const [k, v] of Object.entries(input ?? {})) if (typeof v === 'string' || typeof v === 'number') form.set(k, String(v))
     try {
       const { runFromForm } = await import('./training.ts')
-      return { key: await training.create(runFromForm(form, agents, caller.did)) }
+      const { checkSources } = await import('./train-rollouts.ts')
+      const run = runFromForm(form, agents, caller.did)
+      // The results it trains on, cited: only rollouts in the owner's own training spaces, never holdout data.
+      const from = checkSources(input?.from, await training.did(), reads.view().trainingRuns?.[caller.did] ?? [])
+      if (from.length) run.data = { ...run.data, from }
+      return { key: await training.create(run) }
     } catch (e) {
       throw invalid(e instanceof Error ? e.message : 'bad run')
     }
+  }
+  /** The run's space as the training account, and the agent it's for, owned by the caller; 404 otherwise. */
+  const trainingRun = async (input: { key?: unknown } | undefined, caller: Caller) => {
+    trainingCaller(caller)
+    const key = typeof input?.key === 'string' ? input.key : ''
+    const view = await training.get(caller.did, key)
+    const repo = view && (await training.repoFor(caller.did, key))
+    if (!view || !repo) throw new XrpcHttpError(404, 'RunNotFound', 'no such run')
+    return { key, view, repo }
+  }
+  // Rollouts (src/train-rollouts.ts): k trials of each of the agent's cases on some model, in scratch forks,
+  // with the run and results written into the training run's space. Starts in the background.
+  procedures['ai.languid.train.sample'] = async (input, caller) => {
+    const { view, repo } = await trainingRun(input, caller)
+    const keys = Array.isArray(input?.cases) ? (input.cases as unknown[]).filter((k): k is string => typeof k === 'string') : []
+    const { MAX_K } = await import('./train-rollouts.ts')
+    const k = input?.k === undefined ? 4 : Number(input.k)
+    if (!keys.length || keys.length > 200) throw invalid('cases must name 1 to 200 cases')
+    if (!Number.isInteger(k) || k < 1 || k > MAX_K) throw invalid(`k must be 1 to ${MAX_K}`)
+    if (input?.by === 'holdout') throw invalid('held-out cases never run into a training space')
+    const by = input?.by === 'agent' ? 'agent' : 'owner'
+    const model = typeof input?.model === 'string' && input.model ? input.model : undefined
+    if (model && !/^[\w.-]+\/\S{1,300}$/.test(model)) throw invalid('model is provider/model')
+    const { h, owner, evals, cases } = await ownerEvals(view.run.agent, caller)
+    const list = await cases(keys, by)
+    let started!: (uri: string) => void
+    let failed!: (e: unknown) => void
+    const uri = new Promise<string>((ok, no) => ((started = ok), (failed = no)))
+    void withSource('eval', () => evals.evalAgent(readState(), h.entry, list, { authority: owner, agent: h.session, writer: owner }, { models: h.models, trials: k, model, sink: repo, onStart: started }))
+      .catch((e) => {
+        failed(e)
+        log(`rollouts for training run ${view.key} failed: ${e?.message ?? e}`)
+      })
+    return { run: await uri }
+  }
+  // A run's rollouts: each batch, or as training data (passing trials, or pass/fail pairs) with the refs it came from.
+  queries['ai.languid.train.getData'] = async (input, caller) => {
+    const { view, repo } = await trainingRun(input, caller)
+    const r = await import('./train-rollouts.ts')
+    if (input?.format !== 'sft' && input?.format !== 'pairs') return { rollouts: r.rolloutSummary(await r.rollouts(repo)) }
+    const { h } = await ownerEvals(view.run.agent, caller)
+    return r.trainingData(repo, h.entry, { pairs: input.format === 'pairs', ...(typeof input?.run === 'string' ? { run: input.run } : {}) })
   }
 
   procedures['ai.languid.eval.runCases'] = async (input, caller) => {

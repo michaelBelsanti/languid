@@ -1633,6 +1633,7 @@ const CLI_OPTIONS = {
   trigger: { type: 'string' },
   run: { type: 'string' },
   pairs: { type: 'boolean', default: false },
+  sft: { type: 'boolean', default: false },
   trust: { type: 'boolean', default: false },
   name: { type: 'string' },
   port: { type: 'string' },
@@ -2311,9 +2312,33 @@ async function main() {
 
     case 'train': {
       // The computer that trains (src/train-worker.ts): claims the owner's queued runs and trains them on Tinker.
-      if (rest[0] !== 'work') throw new UsageError('use train work [once]', cmd)
       const name = state.defaultAgent ?? Object.keys(state.agents)[0] ?? ''
       const client = clientFromState(state, name)
+      if (rest[0] === 'sample') {
+        // Rollouts into a run's space (src/train-rollouts.ts).
+        const [key, ...keys] = rest.slice(1)
+        if (!key || !keys.length) throw new UsageError('use train sample <run> <case>… [--trials 4] [--model provider/model] [--by agent]', cmd)
+        const run = await client.trainSample({ key, cases: keys, k: values.trials ? Number(values.trials) : 4, ...(values.model ? { model: values.model } : {}), ...(values.by === 'agent' ? { by: 'agent' as const } : {}) })
+        console.log(run)
+        return console.log(c.dim(`  when it's done: languid train data ${key}`))
+      }
+      if (rest[0] === 'data') {
+        // A run's rollouts, or (--sft, --pairs) its training data as JSONL.
+        const key = rest[1]
+        if (!key) throw new UsageError('use train data <run> [--sft | --pairs] [--run <eval run>]', cmd)
+        const format = values.pairs ? 'pairs' : rest[2] === 'sft' || values.sft ? 'sft' : undefined
+        const out = await client.trainData(key, format, values.run)
+        if (!format) {
+          if (!out.rollouts?.length) return console.log(c.dim('no rollouts yet: languid train sample <run> <case>…'))
+          for (const r of out.rollouts) console.log(`${r.createdAt.slice(0, 16).replace('T', ' ')}  ${r.passed}/${r.trials} passed  ${r.model}  ${c.dim(r.status)}  ${c.dim(r.uri)}`)
+          return
+        }
+        const rows = (format === 'pairs' ? out.pairs : out.sft) ?? []
+        for (const row of rows) process.stdout.write(JSON.stringify(row) + '\n')
+        if (!rows.length) console.error(c.dim('no examples: no passing trials with trajectories yet'))
+        return
+      }
+      if (rest[0] !== 'work') throw new UsageError('use train work [once], train sample <run> <case>…, or train data <run> [--sft | --pairs]', cmd)
       const { work } = await import('./train-worker.ts')
       return work(client, { once: rest[1] === 'once', log: (s) => console.log(s) })
     }

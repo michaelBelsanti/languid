@@ -561,6 +561,16 @@ export class LanguidClient {
     return (await this.post<{ key: string }>('ai.languid.train.create', fields)).key
   }
 
+  /** Rollouts (src/train-rollouts.ts): k trials of each case on a model, written into the training run's space. Answers with the eval run's URI. */
+  async trainSample(input: { key: string; cases: string[]; k?: number; model?: string; by?: 'agent' | 'owner' }) {
+    return (await this.post<{ run: string }>('ai.languid.train.sample', input)).run
+  }
+
+  /** A training run's rollouts: each batch, or as training data (sft: passing trials; pairs: pass/fail pairs) with the refs used. */
+  async trainData(key: string, format?: 'sft' | 'pairs', run?: string) {
+    return this.get<{ rollouts?: { uri: string; model: string; status: string; trials: number; passed: number; createdAt: string }[]; sft?: unknown[]; pairs?: unknown[]; from?: { uri: string; cid: string }[] }>('ai.languid.train.getData', { key, ...(format ? { format } : {}), ...(run ? { run } : {}) })
+  }
+
   /** Run cases by key on scratch copies of the agent, optionally on another model; answers with the run's URI. */
   async runCases(input: { cases: string[]; by?: 'agent' | 'owner' | 'holdout'; trials?: number; model?: string; judge?: string }) {
     return (await this.post<{ run: string }>('ai.languid.eval.runCases', input)).run

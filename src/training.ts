@@ -52,7 +52,11 @@ export interface TrainRun {
   base: string
   method: Method
   /** Where the examples come from: a JSONL file of chat examples on the computer that trains. */
-  data: { file?: string }
+  data: {
+    file?: string
+    /** The rollout results the examples came from (src/train-rollouts.ts), each in one of the owner's training spaces: never holdout data. */
+    from?: { uri: string; cid: string }[]
+  }
   settings: { rank: number; batch: number; learningRate: number; epochs: number }
   /** Probe the Standards every this many steps (0: only at the end). */
   checkEvery: number
@@ -141,6 +145,16 @@ export class Training {
   constructor(authority: TrainingAuthority, index: RunIndex) {
     this.authority = authority
     this.index = index
+  }
+
+  /** A run's space, as the training account, if the run is this owner's: where its rollouts go. */
+  async repoFor(owner: string, key: string): Promise<SpaceRepo | undefined> {
+    return (await this.get(owner, key)) ? this.repo(key) : undefined
+  }
+
+  /** The training account's DID. */
+  async did() {
+    return (await this.authority()).did
   }
 
   private async repo(key: string) {

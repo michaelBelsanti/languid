@@ -906,6 +906,11 @@ export interface EvalOptions {
   concurrency?: number | 'auto'
   /** Called when 'auto' changes how many trials run at once. */
   onLimit?: (limit: number, why: string) => void
+  /**
+   * Where the run and every result go instead of the agent's space: a training run's space (src/train-rollouts.ts).
+   * Held-out cases are refused, so holdout data never reaches a training space.
+   */
+  sink?: SpaceRepo
 }
 
 /**
@@ -965,7 +970,8 @@ export const DEFAULT_DAILY_TRIALS = 50
 export async function evalAgent(state: State, entry: AgentEntry, cases: CaseRef[], actors: EvalActors, opts: EvalOptions) {
   if (!cases.length) throw new Error('no cases to run; add some with: languid eval add <agent> <case.json | dir>')
   if (actors.authority.did !== entry.owner) throw new Error(`only ${entry.name}'s owner can make its scratch spaces`)
-  const home = new SpaceRepo(actors.writer, entry.space)
+  if (opts.sink && cases.some((c) => c.author === 'holdout')) throw new Error('held-out cases never run into a training space')
+  const home = opts.sink ?? new SpaceRepo(actors.writer, entry.space)
   const config = await new SpaceRepo(actors.agent, entry.space).get(NSID.agentConfig, 'self')
   if (!config) throw new Error(`${entry.name} has no config record`)
   const ownModel = `${(config.value as any).provider}/${(config.value as any).model}`
@@ -1096,6 +1102,35 @@ export interface CorpusOptions {
   holdout?: boolean
 }
 
+/** One trial as training data (corpus). */
+export interface CorpusLine {
+  result: string
+  resultCid?: string
+  /** The ATIF trajectory's blob ref, when the result kept one. */
+  trajectory?: unknown
+  run: string
+  case: string
+  caseCid: string
+  caseAuthor: CaseAuthor
+  model?: string
+  status: string
+  passed: boolean
+  score?: number
+  transcript: unknown[]
+  [k: string]: unknown
+}
+/** A passing and a failing trial of one case against one config (corpus with pairs). */
+export interface CorpusPair {
+  case: string
+  caseAuthor: CaseAuthor
+  config?: string
+  model?: string
+  chosen: unknown[]
+  rejected: unknown[]
+  chosenResult: string
+  rejectedResult: string
+}
+
 /**
  * The agent's eval results as training data, one JSON object per trial: the case and who wrote it,
  * what it ran against, the transcript, and each check's verdict. With `pairs`, a passing and a
@@ -1103,7 +1138,13 @@ export interface CorpusOptions {
  */
 export async function corpus(readers: Readers, entry: AgentEntry, opts: CorpusOptions = {}): Promise<object[]> {
   if (opts.holdout && !readers.owner) throw new Error('only the owner can export held-out trials')
-  const all = await runsOf(readers, entry)
+  return corpusOf(await runsOf(readers, entry), entry, opts)
+}
+
+/** corpus, from runs and results already read (a training space's rollouts, say). */
+// biome-ignore lint/suspicious/noExplicitAny: eval records as read, the same as runsOf's
+type AnyRecord = { uri: string; cid?: string; value: any }
+export function corpusOf(all: { runs: AnyRecord[]; results: AnyRecord[] }, entry: AgentEntry, opts: CorpusOptions = {}): CorpusLine[] | CorpusPair[] {
   const runs = new Map(all.runs.map((r) => [r.uri, r.value]))
   const lines = all.results
     .filter((r) => (!opts.run || r.value.run === opts.run || r.value.run.endsWith(`/${opts.run}`)) && (!opts.since || r.value.createdAt >= opts.since))
@@ -1113,6 +1154,8 @@ export async function corpus(readers: Readers, entry: AgentEntry, opts: CorpusOp
       const run = runs.get(v.run)
       return {
         result: r.uri,
+        ...(r.cid ? { resultCid: r.cid } : {}),
+        ...(v.trajectory ? { trajectory: v.trajectory } : {}),
         run: v.run,
         case: v.case.uri,
         caseCid: v.case.cid,
@@ -1140,7 +1183,7 @@ export async function corpus(readers: Readers, entry: AgentEntry, opts: CorpusOp
     const k = `${l.case} ${l.caseCid} ${l.config} ${l.model} ${JSON.stringify(l.changes ?? null)}`
     groups.set(k, [...(groups.get(k) ?? []), l])
   }
-  const pairs: object[] = []
+  const pairs: CorpusPair[] = []
   for (const g of groups.values()) {
     const good = g.filter((l) => l.passed && l.transcript.length)
     const bad = g.filter((l) => !l.passed && l.status === 'completed' && l.transcript.length)
