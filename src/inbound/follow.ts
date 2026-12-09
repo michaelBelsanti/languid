@@ -90,7 +90,7 @@ export async function follow(h: FollowHooks, start: Started, o: { quiet?: boolea
       } else if (ev.type === 'approval' && ev.id) {
         await h.ask(runId, ev as ApprovalEvent).catch((err) => h.note(`couldn't post an approval question; it waits in the Inbox: ${err?.message ?? err}`, true))
       } else if (ev.type === 'decision' && ev.id) {
-        await h.decided(runId, { id: ev.id, approved: !!ev.approved, ...(ev.reason ? { reason: ev.reason } : {}) }).catch(() => undefined)
+        await h.decided(runId, { id: ev.id, approved: !!ev.approved, ...(ev.reason ? { reason: ev.reason } : {}) }).catch((err) => h.note(`couldn't mark an approval question answered: ${err?.message ?? err}`, true))
       }
     }
     if (r.status !== 'running') {
@@ -111,7 +111,7 @@ export async function follow(h: FollowHooks, start: Started, o: { quiet?: boolea
         h.note(`the run failed: ${r.error ?? 'unknown error'}`, true)
         await h.failed(r.error).catch((err) => h.note(`couldn't post that the run failed: ${err?.message ?? err}`, true))
       }
-      await h.ended?.(r, lastText).catch(() => undefined)
+      await h.ended?.(r, lastText).catch((err) => h.note(`couldn't finish up after the run: ${err?.message ?? err}`, true))
       return { replied, usd, status: r.status }
     }
     if (!quiet && !h.asking(runId) && h.typing && Date.now() - lastTyping > (o.typingMs ?? 5000)) {

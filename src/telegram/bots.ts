@@ -1058,7 +1058,7 @@ export class TelegramBots {
 
   private async edit(e: TelegramEntry, chat: number, message: number | undefined, html: string) {
     if (!message) return
-    await this.api(this.tokenOf(e), 'editMessageText', { chat_id: chat, message_id: message, text: html.slice(0, MAX_TEXT), parse_mode: 'HTML' }).catch(() => {})
+    await this.api(this.tokenOf(e), 'editMessageText', { chat_id: chat, message_id: message, text: html.slice(0, MAX_TEXT), parse_mode: 'HTML' }).catch((err) => this.note(e.key, `couldn't update a message: ${err?.message ?? err}`, true))
   }
 
   private async onCallback(bot: string, q: any) {

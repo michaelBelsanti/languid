@@ -946,7 +946,9 @@ export class DiscordBots {
     const m = await this.post(e, channel, text.slice(0, 1990), undefined, components)
     return {
       edit: async (note: string) => {
-        if (m?.id) await rest(e.token, 'PATCH', `/channels/${channel}/messages/${m.id}`, { content: `${text}\n${note}`.slice(0, 2000), components: [] }).catch(() => {})
+        // The note goes in whole: cutting the joined text could drop it, leaving a question that says nothing was chosen.
+        const content = `${text.slice(0, 1999 - note.length)}\n${note}`.slice(0, 2000)
+        if (m?.id) await rest(e.token, 'PATCH', `/channels/${channel}/messages/${m.id}`, { content, components: [] }).catch((err) => this.note(e.appId, `couldn't mark an approval question answered: ${err?.message ?? err}`, true))
       },
     }
   }
