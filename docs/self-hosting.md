@@ -109,7 +109,8 @@ Chat, memory, routines, tools on your computers and agents' sites work as soon a
 |---|---|
 | Discord | Nothing more. Each person adds their bot on `/discord` ([Discord](site/discord.md)). |
 | Telegram | A public HTTPS address, since Telegram sends messages to it. Each person adds their bot on `/telegram/new` ([Telegram](site/telegram.md)). |
-| Voice messages and Auto approvals | `TOGETHER_API_KEY`. Without it, voice messages are off, and every Auto approval goes to the owner's Inbox. |
+| Voice messages | `LANGUID_TRANSCRIBE_URL`: any OpenAI-compatible speech-to-text server, such as [speaches](https://speaches.ai) or whisper.cpp's server (`http://host.docker.internal:8000/v1`), with `LANGUID_TRANSCRIBE_MODEL` (default `whisper-1`) and `LANGUID_TRANSCRIBE_API_KEY` if it wants one. Free to owners. Or `TOGETHER_API_KEY`, billed to owners' credit. Without either, voice messages are off. |
+| Auto approvals and eval judges | `LANGUID_DECISION_URL` and `LANGUID_DECISION_MODEL`: any OpenAI-compatible chat server and model, asked yes or no. Free to owners. Or `OPENROUTER_API_KEY`, which runs TypeSafe's Jev billed to owners' credit. Without either, every Auto approval goes to the owner's Inbox. |
 | Email: sign-up links, password resets, notifications | A comail account: `COMAIL_API_KEY`, `COMAIL_DID` and `COMAIL_FROM`. Without it, Languid sends no email. |
 | Browser notifications | An HTTPS address, or `127.0.0.1`. The installer adds the keys. |
 | Web search | Nothing: each person adds a Brave, Exa, Tavily or Parallel key in Settings. With `TAVILY_API_KEY` or `PARALLEL_API_KEY` set here, they can also search on your key, paid from their credit. |

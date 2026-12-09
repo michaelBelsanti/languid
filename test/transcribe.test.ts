@@ -35,3 +35,24 @@ test('transcribe posts the audio to Together and returns its text and length', a
   assert.equal(sent!.get('model'), 'openai/whisper-large-v3')
   assert.equal((sent!.get('file') as File).name, 'voice.webm')
 })
+
+test("LANGUID_TRANSCRIBE_URL sends voice to the operator's own server, free and without credit", async () => {
+  const env = { LANGUID_TRANSCRIBE_URL: 'http://192.168.1.20:8000/v1/', LANGUID_TRANSCRIBE_MODEL: 'Systran/faster-whisper-small', TOGETHER_API_KEY: 'tk' }
+  let url = ''
+  let auth: string | undefined
+  let model: unknown
+  const fake = (async (u: string, init: RequestInit) => {
+    url = u
+    auth = (init.headers as Record<string, string>).authorization
+    model = (init.body as FormData).get('model')
+    return new Response(JSON.stringify({ text: ' hi ', duration: 3 }), { status: 200 })
+  }) as unknown as typeof fetch
+  assert.deepEqual(await transcribe(Buffer.from('x'), 'audio/webm', env, fake), { text: 'hi', seconds: 3 })
+  assert.equal(url, 'http://192.168.1.20:8000/v1/audio/transcriptions')
+  assert.equal(auth, undefined)
+  assert.equal(model, 'Systran/faster-whisper-small')
+  const state = { agents: {}, owners: { 'did:plc:a': { budgetUsd: 0, spentUsd: 0 } } } as unknown as State
+  assert.equal(transcribeRefusal(state, 'did:plc:a', env), undefined)
+  assert.equal(chargeTranscription(state, 'did:plc:a', 'scout', 60, new Date(), env), 0)
+  assert.equal(state.owners!['did:plc:a'].spentUsd, 0)
+})

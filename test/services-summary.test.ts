@@ -11,7 +11,7 @@ test('a bare install names every optional service as off, with its setting', () 
 })
 
 test('keys turn services on, and a local model server counts as a model', () => {
-  const s = servicesSummary({ ANTHROPIC_API_KEY: 'k', TOGETHER_API_KEY: 't', LANGUID_OPENAI_BASE_URL: 'http://x/v1', LANGUID_OPENAI_MODELS: 'qwen', LANGUID_COLIBRI: '0' })
+  const s = servicesSummary({ ANTHROPIC_API_KEY: 'k', TOGETHER_API_KEY: 't', LANGUID_OPENAI_BASE_URL: 'http://x/v1', LANGUID_OPENAI_MODELS: 'qwen', LANGUID_COLIBRI: '0', LANGUID_DECISION_URL: 'http://x/v1', LANGUID_DECISION_MODEL: 'qwen' })
   assert.match(s, /models on anthropic, together, local/)
   assert.match(s, /on: voice messages, Auto approvals;/)
   assert.match(s, /Colibri \(LANGUID_COLIBRI=1\)/)

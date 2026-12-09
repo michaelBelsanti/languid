@@ -3,6 +3,8 @@
 // what works without guessing; docs/self-hosting.md has the same table.
 
 import { colibriEnabled } from './colibri.ts'
+import { decisionKey } from './auto-approve.ts'
+import { canTranscribe } from './transcribe.ts'
 
 /** Provider keys pi reads by their usual names: models the service itself can call. */
 const MODEL_KEYS = ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'OPENROUTER_API_KEY', 'XAI_API_KEY', 'GEMINI_API_KEY', 'GROQ_API_KEY', 'MISTRAL_API_KEY', 'CEREBRAS_API_KEY', 'DEEPSEEK_API_KEY', 'FIREWORKS_API_KEY', 'MOONSHOT_API_KEY', 'ZAI_API_KEY', 'NVIDIA_API_KEY', 'TOGETHER_API_KEY']
@@ -15,8 +17,8 @@ export function servicesSummary(env: NodeJS.ProcessEnv = process.env): string {
   if (set(env, 'LANGUID_OPENAI_BASE_URL', 'LANGUID_OPENAI_MODELS')) models.push(env.LANGUID_OPENAI_PROVIDER?.trim() || 'local')
   const services: [name: string, on: boolean, needs: string][] = [
     ['cloud sandboxes', set(env, 'MODAL_TOKEN_ID', 'MODAL_TOKEN_SECRET'), 'MODAL_TOKEN_ID, MODAL_TOKEN_SECRET'],
-    ['voice messages', set(env, 'TOGETHER_API_KEY'), 'TOGETHER_API_KEY'],
-    ['Auto approvals', set(env, 'TOGETHER_API_KEY'), 'TOGETHER_API_KEY'],
+    ['voice messages', canTranscribe(env), 'LANGUID_TRANSCRIBE_URL or TOGETHER_API_KEY'],
+    ['Auto approvals', !!decisionKey(env), 'LANGUID_DECISION_URL and LANGUID_DECISION_MODEL, or OPENROUTER_API_KEY'],
     ['email', set(env, 'COMAIL_API_KEY') && !!(env.COMAIL_DID || env.LANGUID_BRAND_DID)?.trim(), 'COMAIL_API_KEY, COMAIL_DID'],
     ['web search on service keys', set(env, 'TAVILY_API_KEY') || set(env, 'PARALLEL_API_KEY'), 'TAVILY_API_KEY or PARALLEL_API_KEY'],
     ['browser notifications', set(env, 'LANGUID_VAPID_PUBLIC_KEY', 'LANGUID_VAPID_PRIVATE_KEY'), 'LANGUID_VAPID_PUBLIC_KEY, LANGUID_VAPID_PRIVATE_KEY'],

@@ -1,5 +1,7 @@
 // Voice messages: the composer's mic records speech, and this turns it into text the owner edits
-// before sending. Whisper on Together, on Languid's key, billed to the owner's credit like other calls.
+// before sending. Whisper on Together, on Languid's key, billed to the owner's credit like other calls;
+// or, with LANGUID_TRANSCRIBE_URL, any OpenAI-compatible speech-to-text server (speaches, whisper.cpp,
+// vLLM, OpenAI itself), which costs owners nothing here.
 import type { State } from './state.ts'
 import { budgetLeft, managedPrice } from './owners.ts'
 import { recordUsage } from './usage.ts'
@@ -23,26 +25,35 @@ export function audioType(mimeType: unknown): string | undefined {
   return t in EXTENSIONS ? t : undefined
 }
 
-/** Whether the service can transcribe: it has a Together key. */
-export const canTranscribe = (env: NodeJS.ProcessEnv = process.env) => !!env.TOGETHER_API_KEY?.trim()
+/** Where voice goes: the operator's own server (LANGUID_TRANSCRIBE_URL), else Together on its key, else nowhere. */
+export function transcribeEndpoint(env: NodeJS.ProcessEnv = process.env): { url: string; key?: string; model: string; own: boolean } | undefined {
+  const base = env.LANGUID_TRANSCRIBE_URL?.trim().replace(/\/+$/, '')
+  if (base) return { url: `${base}/audio/transcriptions`, key: env.LANGUID_TRANSCRIBE_API_KEY?.trim() || undefined, model: env.LANGUID_TRANSCRIBE_MODEL?.trim() || 'whisper-1', own: true }
+  const key = env.TOGETHER_API_KEY?.trim()
+  return key ? { url: 'https://api.together.xyz/v1/audio/transcriptions', key, model: TRANSCRIBE_MODEL.slice('together/'.length), own: false } : undefined
+}
+
+/** Whether the service can transcribe. */
+export const canTranscribe = (env: NodeJS.ProcessEnv = process.env) => !!transcribeEndpoint(env)
 
 /** Why `did` may not transcribe now, or undefined if they may. */
-export function transcribeRefusal(state: StateView, did: string): string | undefined {
+export function transcribeRefusal(state: StateView, did: string, env: NodeJS.ProcessEnv = process.env): string | undefined {
+  if (transcribeEndpoint(env)?.own) return undefined
   const left = budgetLeft(state, did)
   return left !== undefined && left <= 0 ? "you've used your credit on this service, so voice messages are off until you add more (Billing)" : undefined
 }
 
 /** The text of `audio`, and how many seconds long it was. */
 export async function transcribe(audio: Buffer, mimeType: string, env: NodeJS.ProcessEnv = process.env, fetchImpl: typeof fetch = fetch): Promise<{ text: string; seconds: number }> {
-  const key = env.TOGETHER_API_KEY?.trim()
-  if (!key) throw new Error('voice messages are not set up on this service')
+  const to = transcribeEndpoint(env)
+  if (!to) throw new Error('voice messages are not set up on this service')
   const form = new FormData()
   form.set('file', new Blob([new Uint8Array(audio)], { type: mimeType }), `voice.${EXTENSIONS[mimeType] ?? 'webm'}`)
-  form.set('model', TRANSCRIBE_MODEL.slice('together/'.length))
+  form.set('model', to.model)
   form.set('response_format', 'verbose_json')
-  const r = await fetchImpl('https://api.together.xyz/v1/audio/transcriptions', {
+  const r = await fetchImpl(to.url, {
     method: 'POST',
-    headers: { authorization: `Bearer ${key}` },
+    headers: to.key ? { authorization: `Bearer ${to.key}` } : {},
     body: form,
     signal: AbortSignal.timeout(60_000),
   })
@@ -54,7 +65,13 @@ export async function transcribe(audio: Buffer, mimeType: string, env: NodeJS.Pr
 }
 
 /** Charge `did` for `seconds` of transcription and add it to their usage. Returns what they were charged. */
-export function chargeTranscription(state: State, did: string, agent: string, seconds: number, now = new Date()): number {
+export function chargeTranscription(state: State, did: string, agent: string, seconds: number, now = new Date(), env: NodeJS.ProcessEnv = process.env): number {
+  // The operator's own server: free here, and usage shows its model.
+  const to = transcribeEndpoint(env)
+  if (to?.own) {
+    recordUsage(state, did, { at: now.toISOString(), agent, model: `local/${to.model}`, input: 0, output: 0, cached: 0, cost: 0, charged: 0, source: 'voice' })
+    return 0
+  }
   const cost = (Math.max(1, Math.ceil(seconds)) / 60) * PRICE_PER_MINUTE
   const o = state.owners?.[did]
   const charged = o ? managedPrice(cost) : 0

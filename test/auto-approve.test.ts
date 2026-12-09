@@ -176,3 +176,23 @@ test('installs, scripts from files, the languid CLI, multi-line shells and globb
   for (const c of ['ls ~/code/languid', 'cd ~/code/languid && git log --oneline -5', 'bun test test/x.test.ts', 'ls *.ts', 'python3 --version']) assert.equal(hardRule('bash', bash(c)), undefined, c)
   for (const p of ['.git//config', '.git/./hooks/x', '/home/u/.languid/mcp.json']) assert.equal(hardRule('write', JSON.stringify({ path: p, content: 'x' })), 'persistence', p)
 })
+
+test("LANGUID_DECISION_URL asks the operator's own server one yes/no chat per question, free and without credit", async () => {
+  const env = { LANGUID_DECISION_URL: 'http://127.0.0.1:11434/v1', LANGUID_DECISION_MODEL: 'qwen3:8b', OPENROUTER_API_KEY: 'or' }
+  const urls: string[] = []
+  const replies = ['<think>hm</think>Yes.', 'yes']
+  const fake = (async (u: string, init: RequestInit) => {
+    urls.push(u)
+    assert.equal(JSON.parse(String(init.body)).model, 'qwen3:8b')
+    return new Response(JSON.stringify({ choices: [{ message: { content: replies[urls.length - 1] } }] }), { status: 200 })
+  }) as unknown as typeof fetch
+  const v = await review({ tool: 'write', argumentsJson: '{"path":"notes.md","content":"x"}', request: 'add a note' }, { env, fetch: fake })
+  assert.deepEqual(urls, ['http://127.0.0.1:11434/v1/chat/completions', 'http://127.0.0.1:11434/v1/chat/completions'])
+  assert.equal(v.decision, 'approved')
+  assert.deepEqual(v.usage, { input: 0, output: 0 })
+  const state = { agents: {}, owners: { 'did:plc:a': { budgetUsd: 0, spentUsd: 0 } } } as unknown as State
+  assert.equal(autoRefusal(state, 'did:plc:a', env), undefined)
+  replies[1] = 'maybe'
+  urls.length = 0
+  assert.equal((await review({ tool: 'write', argumentsJson: '{"path":"notes.md","content":"x"}', request: 'add a note' }, { env, fetch: fake })).decision, 'inbox')
+})
