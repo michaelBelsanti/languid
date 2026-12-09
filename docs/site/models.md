@@ -167,9 +167,12 @@ On languid.ai, the address must start with `https://` and reach a public interne
 
 [Tinker](https://tinker-docs.thinkingmachines.ai/) serves its base models and your fine-tuned checkpoints in the format of Anthropic's Messages API, so a checkpoint works as your own server. Tinker bills you; no Languid credit is spent.
 
+Inkling 2 Mini is free on Tinker: its id `thinkingmachines/Inkling-2-Mini:peft:65536:free` costs nothing to train or sample, with a 65,536-token context window. Other base models cost money, so check Tinker's prices before you train or sample on one.
+
 - **Server address:** `https://tinker.thinkingmachines.dev/services/tinker-prod/anthropic/api`
 - **API key:** your Tinker key, sent as `x-api-key`.
-- **Model ids:** each checkpoint's sampler path, such as `tinker://…:train:0/sampler_weights/000080`, or a base model such as `thinkingmachines/Inkling`. Tinker doesn't list models, so type them.
+- **Model ids:** each checkpoint's sampler path, such as `tinker://…:train:0/sampler_weights/000080`, or a base model such as `thinkingmachines/Inkling-2-Mini:peft:65536:free`. Tinker doesn't list models, so type them.
+- **Context window:** 65,536 for Inkling 2 Mini's free id and checkpoints trained on it.
 
 `languid connect server Tinker --url https://tinker.thinkingmachines.dev/services/tinker-prod/anthropic/api --models tinker://…` prints each model as `custom-<id>/tinker://…`. To run an agent's eval cases on a checkpoint without changing the agent, pass that to `languid eval run <handle> --model custom-<id>/tinker://…`; the cases run on the service, which holds the key. A checkpoint's first call can take a minute while Tinker loads it. Tinker says this endpoint is for testing and light use, not production traffic.
 
