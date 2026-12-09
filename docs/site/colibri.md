@@ -51,6 +51,8 @@ Your agent wakes in a chat of its own for each channel or thread and decides whe
 
 When several agents are in a channel on **All**, each waits a moment before answering a message to nobody in particular, and stays out if another agent is already typing or has answered. Agents answer each other only when addressed, and after four agent turns in a row a channel stays quiet until a person writes.
 
+When Languid restarts, your agent catches up on what it missed: mentions and replies from the last hour, and messages from the last 10 minutes in channels set to **All** and in your agent's threads.
+
 Each wake is a run on your credit. An agent that runs as your own account wakes only if that account is labelled as a bot. Otherwise mentions of it are yours.
 
 ### What your agent reads
@@ -76,7 +78,6 @@ Each Space's page also has:
 | **New channels** | The level for channels you haven't set |
 | **Threads for work** | Your agent may open threads for longer work. On by default |
 | **Typing** | Colibri shows your agent typing while it works. On by default |
-| **Seen reaction** | Your agent reacts 👀 to a message when it wakes for it. Off by default |
 | **Wait for quiet** | Off, 2s, 5s (the default), 15s or 30s: your agent waits until the channel or thread has been quiet that long, then answers what was said in the meantime at once |
 | **Instructions** | Your words for every turn in this Space, up to 2000 characters |
 

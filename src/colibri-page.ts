@@ -1,5 +1,5 @@
 // An agent's Colibri settings (`/agents/<name>/settings/colibri`): for each Space it's in, how it takes part (Off,
-// Mentions, All) by channel and for new channels, Threads for work, Typing, Seen reaction and Instructions; and whether
+// Mentions, All) by channel and for new channels, Threads for work, Typing and Instructions; and whether
 // it may join Spaces from invite links or leave them. The settings decide; nobody is asked (src/colibri.ts colibriCheck).
 // Each control is a form of its own: a press saves. No helper sentences (Cameron's copy rule): labels and tags only.
 
@@ -25,7 +25,6 @@ export interface ColibriPageView {
     channels: { space: string; name: string; level?: ColibriLevel }[]
     threads: boolean
     typing: boolean
-    seen: boolean
     instructions: string
     /** Wait for quiet, in seconds. */
     quiet?: number
@@ -150,7 +149,6 @@ export function colibriSpacePage(v: { agent: string; base: string; space: Colibr
     `<ul class="k-list">` +
       row('Threads for work', toggle(action, 'threads', sp.threads, 'Threads for work', sp.did)) +
       row('Typing', toggle(action, 'typing', sp.typing, 'Typing', sp.did)) +
-      row('Seen reaction', toggle(action, 'seen', sp.seen, 'Seen reaction', sp.did)) +
       row('Wait for quiet', quietControl(action, sp.quiet, { space: sp.did }).replace('<select name="quiet"', '<select class="c-menu" name="quiet"')) +
       `<li><div class="c-ins"><form method="post" action="${esc(action)}">${hidden('space', sp.did)}` +
       `<label for="ins">Instructions</label>` +

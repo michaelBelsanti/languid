@@ -592,7 +592,7 @@ export interface ColibriSpaceSettings {
   threads?: boolean
   /** Colibri typing while a run it woke is going (default on). */
   typing?: boolean
-  /** React 👀 to the message that woke it (default off). */
+  /** Was the Seen reaction (👀 on wake), removed 2026-12-09; old records may still have it. Ignored. */
   seen?: boolean
   /** The owner's words added to every turn in this Space. */
   instructions?: string

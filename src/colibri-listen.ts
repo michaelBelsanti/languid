@@ -5,7 +5,7 @@
 // (src/colibri-route.ts): an agent wakes only for what's addressed to it, its own threads, or, on All, what no
 // other agent has taken. Woken, it gets a run in the Languid thread kept for that channel or Colibri thread,
 // with a <colibri> block (src/colibri-context.ts), and answers with colibri_send. While the run goes it shows
-// as typing there (the Typing switch); with Seen reaction on it reacts 👀 first.
+// as typing there (the Typing switch).
 //
 // Nothing about Colibri's messages is kept: a route (place -> thread) per place, the Colibri threads it owns,
 // and in memory what it has handled and been shown. Logs say connected, disconnected and woke, never what was written.
@@ -239,8 +239,6 @@ export interface WakeAgent {
   call(nsid: string, o: { method: 'GET' | 'POST'; params?: Record<string, unknown>; body?: unknown }): Promise<unknown>
   /** The newest message time it was shown in a place (in memory). */
   shown: { get(place: string): number | undefined; set(place: string, at: number): void }
-  /** React to a message (Seen reaction). */
-  react?(message: string, emoji: string): Promise<unknown>
   note(line: string): void
 }
 
@@ -399,7 +397,6 @@ export async function colibriWake(
     return { taken: false, why: got.why }
   }
   w.shown.set(place, Math.max(m.at, ...after.map((x) => x.at)))
-  if (spaceSwitch(w.settings, channel, 'seen') && w.react) void w.react(m.uri, '👀').catch((e: unknown) => w.note(`seen reaction failed: ${e instanceof Error ? e.message : e}`))
   return { taken: true, run: got.sent.run, place, typing: spaceSwitch(w.settings, channel, 'typing') }
 }
 
@@ -479,6 +476,8 @@ export interface ListenOptions {
   recheckMs?: number
   /** Unseen mentions at most this old are answered after a reconnect. */
   catchUpMs?: number
+  /** Messages in places it hears everything in, at most this old, are answered after a reconnect (default 10 minutes). */
+  missedMs?: number
   /** Between typing frames while a run goes. */
   typingMs?: number
   backoff?: (n: number) => number
@@ -487,6 +486,9 @@ export interface ListenOptions {
 }
 
 const OPEN = 1
+
+/** At most this many places are read for missed messages after a reconnect. */
+const MISSED_PLACES = 20
 
 /** Typing stops after this long even if the run goes on. */
 const TYPING_MAX_MS = 10 * 60_000
@@ -739,6 +741,29 @@ class Conn {
     } catch (e) {
       this.l.host.log(`colibri ${this.agent.name}: catching up failed: ${e instanceof Error ? e.message : e}`)
     }
+    // Messages in places it hears everything in (All channels, its threads): no notification raises those, so one
+    // posted while the socket was down was lost (2026-12-09: "Void are you…" during a deploy went unanswered).
+    const missedSince = Date.now() - (this.l.o.missedMs ?? 10 * 60_000)
+    for (const place of [...this.channels].slice(0, MISSED_PLACES)) {
+      try {
+        await this.catchUpPlace(place, missedSince)
+      } catch (e) {
+        this.l.host.log(`colibri ${this.agent.name}: catching up on a place failed: ${e instanceof Error ? e.message : e}`)
+      }
+    }
+  }
+
+  /** The messages in `place` since `since` that came after the last agent post there (its own or a bot's), as one burst. */
+  private async catchUpPlace(place: string, since: number) {
+    const r = (await this.l.host.call(this.agent.name, COLIBRI.listMessages, { method: 'GET', params: { channel: place, limit: 20 } })) as { messages?: unknown[] } | undefined
+    const list = (r?.messages ?? []).map((v) => readMessage(v, place)).filter((x): x is ColibriMsg => !!x).sort((a, b) => a.at - b.at)
+    const lastAgent = Math.max(0, ...list.filter((x) => x.author.did === this.agent.did || x.author.isBot).map((x) => x.at))
+    const missed = list.filter((x) => x.author.did !== this.agent.did && !x.author.isBot && x.at > lastAgent && x.at >= since && !this.taken.has(x.uri))
+    if (!missed.length) return
+    const community = parseSpaceUri(place)?.spaceDid
+    const items: Heard[] = missed.map((x) => ({ kind: 'message', message: { ...x, channel: place }, ...(isThreadRef(place) ? { thread: place } : {}), ...(community ? { community } : {}) }))
+    const got = await this.wakeBurst(items)
+    if (!got.taken) this.l.host.log(`colibri ${this.agent.name}: ${items.length} missed message${items.length === 1 ? '' : 's'} not woken: ${got.why}`)
   }
 
   /** A notification, or a message in a place it listens to: the routing and the run are colibriWake's (through host.wake). */

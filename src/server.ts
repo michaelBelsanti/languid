@@ -210,7 +210,7 @@ import { discordRoutes } from './routes/discord.ts'
 import { telegramRoutes } from './routes/telegram.ts'
 import { isSpaceUri, parseSpaceUri } from './space-uri.ts'
 import { accessWords, addMember, COLIBRI_MOD_SCOPE, lacksManage, parseRequestPath, requestKey, requestPath, spaceHostOf, spaceWords, type AccessDecision, type AccessRequest, type SpaceAccessArgs, type SpaceAccessOutcome } from './space-access.ts'
-import { appViewCall, changeColibriSettings, COLIBRI, colibriEnabled, colibriAppView, colibriHooks, colibriLevel, readLevel, runColibri, spaceSettings, spaceSwitch, type AppViewCall, type ColibriAgent } from './colibri.ts'
+import { appViewCall, changeColibriSettings, COLIBRI, colibriEnabled, colibriAppView, colibriHooks, colibriLevel, readLevel, spaceSettings, spaceSwitch, type AppViewCall, type ColibriAgent } from './colibri.ts'
 import { colibriWake, ColibriListener, isThreadRef, socketUrl, SYNC, type ColibriEntry } from './colibri-listen.ts'
 import { namesOf } from './colibri-route.ts'
 import { Inbound } from './inbound/index.ts'
@@ -8670,7 +8670,6 @@ export function createService(opts: ServeOptions) {
           threads: { owns: (ref) => !!h.entry.colibriThreads?.[ref], own: (ref, channel) => h.ownColibriThread(ref, channel), channelOf: (ref) => h.entry.colibriThreads?.[ref]?.channel },
           call: (nsid, o) => call(nsid, o),
           shown: { get: (place) => colibriShown.get(shownKey(place)), set: (place, at) => colibriShown.set(shownKey(place), at) },
-          react: (message, emoji) => runColibri('colibri_send', { did: h.entry.agent.did, session: h.session, pds: state.pds }, { action: 'react', message, emoji }, { call }),
           note: (line) => log(`colibri ${agent}: ${line}`),
         },
         heard,
@@ -9236,7 +9235,6 @@ export function createService(opts: ServeOptions) {
             }),
             threads: spaceSwitch(settings, c.did, 'threads'),
             typing: spaceSwitch(settings, c.did, 'typing'),
-            seen: spaceSwitch(settings, c.did, 'seen'),
             instructions: mine?.instructions ?? '',
             ...(mine?.quiet !== undefined ? { quiet: mine.quiet } : {}),
           }

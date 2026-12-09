@@ -338,12 +338,12 @@ test('the settings page: one change at a time, and a page with a row per channel
   s = changeColibriSettings(s, { toggle: 'join', value: 'off' })!
   assert.equal(s.join, false)
   assert.equal(changeColibriSettings(s, { toggle: 'join', value: 'on' })!.join, undefined)
-  // Space switches: defaults are left unsaved (Threads and Typing on, Seen off).
+  // Space switches: defaults are left unsaved (Threads and Typing on).
   s = changeColibriSettings(s, { space: COMMUNITY, toggle: 'typing', value: 'off' })!
   assert.equal(s.spaces![COMMUNITY].typing, false)
   assert.equal(changeColibriSettings(s, { space: COMMUNITY, toggle: 'typing', value: 'on' })!.spaces![COMMUNITY].typing, undefined)
-  s = changeColibriSettings(s, { space: COMMUNITY, toggle: 'seen', value: 'on' })!
-  assert.equal(s.spaces![COMMUNITY].seen, true)
+  // The Seen reaction is gone (2026-12-09).
+  assert.equal(changeColibriSettings(s, { space: COMMUNITY, toggle: 'seen', value: 'on' }), undefined)
   s = changeColibriSettings(s, { space: COMMUNITY, instructions: '  Keep it short.\r\nThreads for work.  ' })!
   assert.equal(s.spaces![COMMUNITY].instructions, 'Keep it short.\nThreads for work.')
   assert.equal(changeColibriSettings(s, { space: COMMUNITY, instructions: 'x'.repeat(5000) })!.spaces![COMMUNITY].instructions!.length, 2000)
@@ -351,7 +351,7 @@ test('the settings page: one change at a time, and a page with a row per channel
   assert.equal(changeColibriSettings(s, { space: COMMUNITY, toggle: 'seen', value: 'maybe' }), undefined)
   assert.equal(changeColibriSettings(s, { space: COMMUNITY, channel: CHANNEL, level: 'loud' }), undefined)
   assert.equal(changeColibriSettings(s, { space: 'did:plc:other', channel: CHANNEL, level: 'off' }), undefined)
-  const sp = { did: COMMUNITY, name: 'The Ring', default: 'off' as const, channels: [{ space: CHANNEL, name: 'general', level: 'all' as const }, { space: ELSEWHERE, name: 'random' }], threads: true, typing: true, seen: false, instructions: 'Be <brief>' }
+  const sp = { did: COMMUNITY, name: 'The Ring', default: 'off' as const, channels: [{ space: CHANNEL, name: 'general', level: 'all' as const }, { space: ELSEWHERE, name: 'random' }], threads: true, typing: true, instructions: 'Be <brief>' }
   // The overview: a row per Space with how many channels it takes part in, opening the Space's page; then joining.
   const index = colibriSettingsPage({ agent: 'Void', base: '/agents/void.comind.network', spaces: [sp, { ...sp, did: 'did:plc:quiet', name: 'Quiet', channels: [{ space: ELSEWHERE, name: 'x' }] }], join: true, leave: false }).body
   assert.match(index, /<a class="k-row" href="\/agents\/void\.comind\.network\/settings\/colibri\/did%3Aplc%3Acommunity0000000000000000"><span class="k-main"><span class="k-title">The Ring<\/span><\/span><span class="k-meta">1 channel<\/span>/)
@@ -369,7 +369,8 @@ test('the settings page: one change at a time, and a page with a row per channel
   assert.match(html, /<div class="c-row off"><span class="k-title">#random/)
   assert.match(html, /<div class="c-row off"><span class="k-title">New channels/)
   assert.ok(!html.includes('Anytime'))
-  for (const label of ['Threads for work', 'Typing', 'Seen reaction', 'Instructions']) assert.ok(html.includes(label), label)
+  for (const label of ['Threads for work', 'Typing', 'Instructions']) assert.ok(html.includes(label), label)
+  assert.ok(!html.includes('Seen reaction'))
   assert.ok(html.includes('Be &#60;brief&#62;'))
 })
 
@@ -527,4 +528,49 @@ test('All: the socket subscribes to the channel, wakes on a plain message, types
   const THREAD = `at:space/${COMMUNITY}/social.colibri.beta.channel.thread/3thr`
   ws.frame({ $type: SYNC.threadEvent, event: 'create', community: COMMUNITY, channel: ELSEWHERE, thread: { space: THREAD, channel: ELSEWHERE, name: 'x' } })
   await until(() => ws.sent.some((f) => f.$type === SYNC.subscribe && (f.channels as string[] | undefined)?.includes(THREAD)))
+})
+
+test('after a reconnect, it answers messages in an All channel posted while it was away (no notification raises those)', async (t) => {
+  const sockets: FakeSocket[] = []
+  const woke: string[] = []
+  const inbound = new Inbound<ColibriEntry>({ send: async (_e, input) => (woke.push(input.clientMessageId), { run: 'run1', thread: 'th', accepted: 'started', since: 0 }), run: () => undefined, answer: async () => false, log: () => undefined })
+  const settings = { spaces: { [COMMUNITY]: { channels: { [CHANNEL]: 'all' as const } } } }
+  const at = (ago: number) => new Date(Date.now() - ago * 60_000).toISOString()
+  const msg = (rkey: string, did: string, ago: number, text: string, isBot = false) => ({ uri: `${CHANNEL}/${did}/${COLIBRI.message}/${rkey}`, rkey, channel: CHANNEL, author: { did, handle: did === ME ? 'scout.test' : 'alice.test', ...(isBot ? { isBot } : {}) }, text, createdAt: at(ago) })
+  // Newest first, as Colibri lists them: old chat, its own answer, then two messages while it was down.
+  const history = [msg('3kc', OTHER, 1, 'and is that the harness?'), msg('3kb', OTHER, 2, 'scout are you sending those eyes'), msg('3ka', ME, 3, 'Marshell. Noted.'), msg('3k0', OTHER, 4, 'No, Marshell')]
+  const l = new ColibriListener(
+    {
+      agents: () => [{ name: 'scout', did: ME, member: true }],
+      url: async () => 'wss://appview.test/x',
+      call: async (_a, nsid) =>
+        nsid === COLIBRI.listCommunities ? { communities: [{ did: COMMUNITY, name: 'The Ring' }] } : nsid === COLIBRI.listChannels ? { channels: [{ space: CHANNEL, type: COLIBRI.textChannel, name: 'general' }] } : nsid === COLIBRI.listMessages ? { messages: history } : { notifications: [] },
+      member: () => undefined,
+      listensIn: () => [CHANNEL],
+      running: () => false,
+      wake: (agent, h, where, sig, burst) => colibriWake(inbound, wakeAgent({ agent, settings, messages: history }), h, sig, where, burst),
+      log: () => undefined,
+      socket: () => {
+        const s = new FakeSocket()
+        sockets.push(s)
+        return s
+      },
+    },
+    { staggerMs: 1, heartbeatMs: 60_000, typingMs: 10, wait: async () => undefined },
+  )
+  t.after(() => l.stop())
+  l.start()
+  await until(() => sockets.length === 1)
+  sockets[0].emit('open')
+  sockets[0].frame({ $type: SYNC.subscribed, communities: [COMMUNITY], channels: [CHANNEL] })
+  // One wake for the two it missed, led by the one addressed to it (the later one shown with it); nothing before its own answer.
+  await until(() => woke.length === 1)
+  assert.equal(woke[0], colibriId(history[1].uri))
+  // A second catch-up (another reconnect) doesn't wake on them again.
+  sockets[0].emit('close')
+  await until(() => sockets.length === 2)
+  sockets[1].emit('open')
+  sockets[1].frame({ $type: SYNC.subscribed, communities: [COMMUNITY], channels: [CHANNEL] })
+  await tick(30)
+  assert.equal(woke.length, 1)
 })

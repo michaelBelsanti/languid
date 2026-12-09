@@ -226,10 +226,9 @@ export function spaceSettings(settings: ColibriSettings, ref: string | undefined
   return (community ? settings.spaces?.[community] : undefined) ?? {}
 }
 
-/** Whether a Space's switch is on: Threads for work and Typing default on, Seen reaction off. */
-export function spaceSwitch(settings: ColibriSettings, ref: string | undefined, which: 'threads' | 'typing' | 'seen'): boolean {
-  const v = spaceSettings(settings, ref)[which]
-  return which === 'seen' ? v === true : v !== false
+/** Whether a Space's switch is on: Threads for work and Typing, both on by default. */
+export function spaceSwitch(settings: ColibriSettings, ref: string | undefined, which: 'threads' | 'typing'): boolean {
+  return spaceSettings(settings, ref)[which] !== false
 }
 
 /** A channel's (or Colibri thread's) level in the agent's settings: the first ref with its own, else its Space's default, else `off`. */
@@ -282,7 +281,7 @@ export const MAX_INSTRUCTIONS = 2000
 
 /**
  * One change from the settings page: a channel's level (`space`, `channel`, `level`), a Space's level for new channels
- * (`space`, `level`), a Space's switch (`space`, `toggle` threads, typing or seen, `value` on or off), its Instructions
+ * (`space`, `level`), a Space's switch (`space`, `toggle` threads or typing, `value` on or off), its Instructions
  * (`space`, `instructions`), or a toggle for all Spaces (`toggle` join or leave, `value`). Undefined when the change makes no sense.
  */
 export function changeColibriSettings(
@@ -299,11 +298,11 @@ export function changeColibriSettings(
   if (!c.space?.startsWith('did:')) return undefined
   const space: ColibriSpaceSettings = { ...(s.spaces?.[c.space] ?? {}) }
   const done = () => ({ ...s, spaces: { ...(s.spaces ?? {}), [c.space!]: space } })
-  if (c.toggle === 'threads' || c.toggle === 'typing' || c.toggle === 'seen') {
+  if (c.toggle === 'threads' || c.toggle === 'typing') {
     if (c.value !== 'on' && c.value !== 'off') return undefined
     const on = c.value === 'on'
-    // The default is left unsaved.
-    if (on === (c.toggle !== 'seen')) delete space[c.toggle]
+    // The default (on) is left unsaved.
+    if (on) delete space[c.toggle]
     else space[c.toggle] = on
     return done()
   }
