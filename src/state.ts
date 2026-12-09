@@ -361,6 +361,9 @@ export function peekState(): State {
 }
 
 export function saveState(state: State) {
+  // A test that forgets LANGUID_HOME would rewrite this computer's own state.json, sealed with a test's
+  // key when it sets one (2026-12-09: the CLI then failed with "state.json holds sealed secrets").
+  if (process.env.NODE_TEST_CONTEXT && !process.env.LANGUID_HOME) throw new Error('tests must set LANGUID_HOME before saving state')
   fs.mkdirSync(home(), { recursive: true, mode: 0o700 })
   fs.chmodSync(home(), 0o700)
   const target = file()

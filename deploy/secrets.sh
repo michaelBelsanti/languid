@@ -8,6 +8,7 @@
 #   secrets.sh set KEY < value | unset KEY ...     change one secret in the source
 #   secrets.sh get KEY                             one value on stdout, for scripts
 #   secrets.sh run -- <cmd> ...                    run a command with the secrets in its environment
+#                                                  (not LANGUID_SECRET_KEY unless LANGUID_SECRETS_SEAL_KEY=1)
 #   secrets.sh names                               which source is used, and its key names
 # Access: BWS_ACCESS_TOKEN from the environment, else the macOS Keychain or Linux keyring item "languid-bws", else
 # ~/.config/languid/bws.env (mode 0600); BWS_PROJECT_ID from the environment or bws.env. Without both, it falls back
@@ -323,6 +324,9 @@ run() {
         die "invalid secret key: $k"
         ;;
     esac
+    # The service's sealing key stays out unless asked for: any languid command run with it seals the
+    # local ~/.languid/state.json, and the plain `languid` CLI can't open that file again.
+    [ "$k" = LANGUID_SECRET_KEY ] && [ "${LANGUID_SECRETS_SEAL_KEY:-}" != 1 ] && continue
     export "$k=$v"
   done
   unset nl rest line k v secrets

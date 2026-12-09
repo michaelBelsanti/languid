@@ -138,6 +138,10 @@ read-feedback *args:
 secrets *args:
     @deploy/secrets.sh "$@"
 
+# Open a laptop's ~/.languid/state.json that a command run with the service's sealing key sealed
+unseal-local-state:
+    @LANGUID_SECRETS_SEAL_KEY=1 deploy/secrets.sh run -- node scripts/unseal-local-state.ts
+
 # Refuse to deploy code that can't start: typecheck, then load the service's modules the way the image does
 _preflight:
     #!/usr/bin/env sh
