@@ -17,7 +17,7 @@ import { JobManager, JobYielded, jobBashOperations, type JobReport } from './job
 import { PI_TOOLS, type PiToolName } from './tools.ts'
 import { LocalMcp } from './mcp-local.ts'
 import { DESKTOP_TOOLS, findCuaDriver, runDesktop } from './desktop.ts'
-import { readProblem } from './sensitive-paths.ts'
+import { hideSecretLines, readProblem } from './sensitive-paths.ts'
 
 export interface RunRequest {
   tool: string
@@ -84,7 +84,8 @@ export async function execute(
         ? PI_TOOLS.bash.create(dir, { operations: jobBashOperations(jobs, { origin }) })
         : t.create(dir)
     const r: any = await def.execute(crypto.randomUUID(), params as any, signal, undefined, undefined as any)
-    const content = (r.content ?? []) as ToolContent[]
+    let content = (r.content ?? []) as ToolContent[]
+    if (tool === 'grep') content = content.map((c) => (c.type === 'text' ? { ...c, text: hideSecretLines(c.text ?? '').text } : c))
     return { output: textOf(content), isError: !!r.isError, content, details: r.details }
   } catch (e: any) {
     if (e instanceof JobYielded) return yielded(jobs, e)

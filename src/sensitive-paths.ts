@@ -115,6 +115,25 @@ export function secretSearch(root: string, home = os.homedir(), jobsDir?: string
 }
 
 /**
+ * grep's output without lines from files whose names say they hold credentials (`.env`, keys): rg searches hidden
+ * and globbed files too, so the search root alone can't keep them out. Each line starts with its file's path.
+ */
+export function hideSecretLines(text: string): { text: string; hidden: number } {
+  const files = new Set<string>()
+  const kept = text.split('\n').filter((line) => {
+    const m = /^(.+?)(?::\d+:|-\d+-)/.exec(line)
+    const file = m?.[1]
+    if (file && (SECRET_FILE.test(path.basename(file)) || /(^|\/)\.git\/config$/.test(file))) {
+      files.add(file)
+      return false
+    }
+    return true
+  })
+  if (!files.size) return { text, hidden: 0 }
+  return { text: `${kept.join('\n')}\n[lines from ${files.size} credential file(s) hidden: use bash, which asks your owner, to read them]`, hidden: files.size }
+}
+
+/**
  * Why a read-only tool call would open credentials, or undefined. `dir` is the call's working
  * directory. Only read and grep look inside files; find and ls list names.
  */
@@ -127,7 +146,11 @@ export function readProblem(tool: string, params: Record<string, any>, dir: stri
   let why: string | undefined
   let target = ''
   if (tool === 'read') why = secretPath((target = rel(params.path ?? params.file_path)), home, jobsDir)
-  else if (tool === 'grep') why = secretSearch((target = rel(params.path)), home, jobsDir)
+  else if (tool === 'grep') {
+    why = secretSearch((target = rel(params.path)), home, jobsDir)
+    // A glob that names a credential file asks for exactly what the output filter hides.
+    if (!why && typeof params.glob === 'string' && /\.env|netrc|npmrc|pypirc|credential|id_(rsa|dsa|ecdsa|ed25519)|\.(pem|key|p12|pfx|keystore|jks|kdbx)\b|git-credentials|pgpass/i.test(params.glob)) why = 'its glob names files that hold credentials'
+  }
   if (!why) return undefined
   return `${tool} won't open ${target}: ${why}. Search or read inside a project folder instead. If you really need this, use bash, which asks your owner first.`
 }

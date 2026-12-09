@@ -1046,7 +1046,9 @@ export class Logins {
     }
     // Started from a server, not a handle: the account's own handle, else the one the service already knows for it
     // (a re-sign-in to grant an agent more access, when resolving the handle back failed), and its DID only as a last resort.
-    if (!l.handle) l.handle = result.handle ?? this.knownHandle?.(result.did) ?? result.did
+    // A typed handle counts only when it's the account that actually signed in: picking another account at the
+    // sign-in server must not carry someone else's handle into the session.
+    if (!l.handle || l.handle.toLowerCase() !== result.handle?.toLowerCase()) l.handle = result.handle ?? this.knownHandle?.(result.did) ?? result.did
     try {
       this.granted?.(result.did, result.scope)
     } catch {

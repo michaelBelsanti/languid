@@ -1186,6 +1186,9 @@ export class AgentStore {
     if (this.config.approval !== 'ask') this.config = { ...this.config, approval: 'ask' }
     if (this.config.fetchDomains !== undefined) this.config = { ...this.config, fetchDomains: undefined }
     if (this.config.messaging !== undefined) this.config = { ...this.config, messaging: undefined }
+    // Nor what lets others in or spends credit on its own (Bluesky wake, Colibri, scheduled evals): a later putConfig
+    // would seal them as the owner's.
+    for (const k of ['bskyWake', 'colibri', 'evals'] as const) if (this.config[k] !== undefined) this.config = { ...this.config, [k]: undefined }
     console.error(`${this.entry.name}: ${NSID.agentConfig} has no proof from the service; its policy's allow rules ask instead`)
   }
 
