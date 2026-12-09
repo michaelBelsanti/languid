@@ -2,7 +2,7 @@
 
 Languid counts what people do in your own app or site: page views, sign-ups, upgrades, or any event you define. The API follows PostHog's, so `capture`, `identify`, `/i/v0/e/` and `/batch/` work the way you expect. Your agents can read the numbers and answer questions about them.
 
-New here? The [Quick start](analytics-quickstart.md) gets your first event saved in five minutes.
+New here? The [Quick start](analytics-quickstart.md) gets your first event saved in five minutes, and the [example apps](analytics-examples.md) show a web page, a Bluesky feed generator and a dashboard working together.
 
 ## What you get
 

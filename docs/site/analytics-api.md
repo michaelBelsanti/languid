@@ -22,7 +22,13 @@ curl -X POST @SERVICE@/i/v0/e/ \
 | `properties` | The event's properties, each one you defined. Add `"$consent": true` when the person agreed to usage events. |
 | `timestamp` | When it happened, as an ISO 8601 date within the last 31 days. Now, if you leave it out. |
 
-A saved event answers `200` with `{"status":"Ok","accepted":1}`. A usage event sent without `$consent` also answers `200`, and isn't saved. Your project's page shows what happened to each event under **Latest events**.
+A saved event answers `200` with `{"status":"Ok","accepted":1}`. A usage event sent without `$consent` also answers `200`, and isn't saved; neither is a second `once` event for the same person. The answer lists those under `skipped`, by their place in the request:
+
+```json
+{ "status": "Ok", "accepted": 1, "skipped": [{ "index": 0, "reason": "no_consent" }] }
+```
+
+`reason` is `no_consent` or `once`. Your project's page shows what happened to each event under **Latest events**.
 
 Languid also takes the same body at `/e/`, `/capture/` and `/xrpc/ai.languid.analytics.capture`.
 

@@ -29,6 +29,19 @@ PostHog docs read 2026-11-27 (product analytics install, posthog-js, posthog-nod
 - **Read API:** REST under `/api/analytics/projects/<id>/{trends,funnel,event-types}`. Trends from daily rollups (refreshed at read time, at most every 30 s per project); funnels from raw events in the window (90 days max), any events in order.
 - **Node client** is one file served at `/static/analytics-node.mjs`; publishing to npm is **not approved**.
 
+## Example apps
+
+`examples/analytics/` (2026-12-09, for recruiting Atmosphere testers): `setup.mjs` makes "Pebble demo" and defines its events over the API; `web/` a landing page with consent banner and a panel showing what was saved; `feed/` a Bluesky feed generator sending `feed_served` (subject none) with the Node client; `dashboard/` a local server reading trends and a funnel. Docs page: `docs/site/analytics-examples.md`. Zero dependencies; tested against the real routes with in-memory spaces, not yet against prod.
+
+Capture answers now list `skipped: [{index, reason: no_consent|once}]` for events taken but not saved, so callers can tell (the demo's panel needs it).
+
+Gaps found building them (not fixed, **not decided**):
+
+- `identify` doesn't link the anonymous ID, so a sign-up funnel breaks at sign-in unless the conversion event is sent before `identify` (the demo does that).
+- Reads need the full-power sign-in key, and the read API has no CORS: no read-only or per-project key, so any dashboard needs a server.
+- The browser script reports refusals only as console warnings: no `on_error`/result callback.
+- No find-or-create for projects by name; trends take one event per call; there's no API for the Sent but not defined list.
+
 ## Open questions
 
 - **Not decided:** an analytics account separate from the ops account; per-project rate limits beyond the shared buckets; an npm package; a hosted "what we collect" page per project.

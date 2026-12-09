@@ -88,6 +88,8 @@ test('product analytics: capture takes PostHog\'s body, checks the registry, and
     { event: 'signed_up', distinct_id: 'user-5', timestamp: '2020-01-01T00:00:00Z' },
   ])
   assert.equal(r.accepted, 4)
+  // Taken but not saved, so callers can tell: the page view without consent, the repeat sign-up.
+  assert.deepEqual(r.skipped, [{ index: 1, reason: 'no_consent' }, { index: 3, reason: 'once' }])
   assert.equal(r.ignored, 1)
   assert.deepEqual(r.rejected.map((x) => [x.index, x.error.code]), [[4, 'invalid_property'], [5, 'missing_distinct_id'], [6, 'invalid_property'], [7, 'unknown_event'], [9, 'invalid_payload']])
   assert.match(r.rejected[2].error.detail, /signed_up has no property email/)

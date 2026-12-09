@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pebble dashboard</title>
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #f6f5f2; --surface: #fcfcfb; --border: #e4e2dc;
+    --text: #0b0b0b; --text-2: #52514e; --muted: #8a8882;
+    --s1: #2a78d6; --s2: #eb6834; --grid: #ebe9e4;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { color-scheme: dark; --bg: #121211; --surface: #1a1a19; --border: #2d2d2b; --text: #f0efec; --text-2: #c3c2b7; --muted: #8f8e86; --s1: #3987e5; --s2: #d95926; --grid: #262624; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1040px; margin: 0 auto; padding: 28px 16px 48px; }
+  header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; margin-bottom: 20px; }
+  h1 { font-size: 22px; margin: 0; font-weight: 650; letter-spacing: -0.01em; }
+  h2 { font-size: 15px; margin: 0 0 2px; font-weight: 600; }
+  .sub { color: var(--text-2); font-size: 13px; margin: 0; }
+  a { color: var(--s1); }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 12px; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+  .tile .n { font-size: 30px; font-weight: 650; font-variant-numeric: tabular-nums; margin: 4px 0 0; }
+  .tile .l { color: var(--text-2); font-size: 13px; font-family: ui-monospace, monospace; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr)); gap: 12px; }
+  .chart { position: relative; margin-top: 12px; }
+  svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .axis { fill: var(--muted); font-size: 11px; }
+  .gridline { stroke: var(--grid); stroke-width: 1; }
+  .hit { fill: transparent; cursor: default; }
+  .legend { display: flex; gap: 14px; font-size: 12px; color: var(--text-2); margin-top: 8px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+  .tip { position: absolute; pointer-events: none; background: var(--text); color: var(--bg); font-size: 12px; padding: 6px 8px; border-radius: 6px; white-space: nowrap; transform: translate(-50%, -110%); opacity: 0; transition: opacity .1s; }
+  .funnel .row { display: grid; grid-template-columns: 120px 1fr 64px; align-items: center; gap: 10px; margin: 10px 0; font-size: 13px; }
+  .funnel .name { font-family: ui-monospace, monospace; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; }
+  .funnel .bar { height: 22px; background: var(--grid); border-radius: 4px; overflow: hidden; }
+  .funnel .bar span { display: block; height: 100%; background: var(--s1); border-radius: 4px; }
+  .funnel .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .funnel .num small { display: block; color: var(--muted); }
+  .empty { color: var(--muted); font-size: 13px; padding: 24px 0; text-align: center; }
+  .error { background: var(--surface); border: 1px solid var(--s2); border-radius: 12px; padding: 16px; }
+  @media (max-width: 520px) { .funnel .row { grid-template-columns: 92px 1fr 56px; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1 id="title">Loading…</h1>
+      <p class="sub" id="subtitle">Reading counts from Languid Analytics</p>
+    </div>
+    <p class="sub"><a id="link" href="#">Open in Languid</a> · <span id="updated"></span></p>
+  </header>
+  <section class="tiles" id="tiles"></section>
+  <section class="grid" id="charts"></section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id)
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
+const fmt = (n) => n.toLocaleString()
+const SERIES = ['var(--s1)', 'var(--s2)']
+
+// Daily bars, stacked by breakdown when there is one. Hover shows the day's numbers.
+function bars(rows, keys) {
+  const W = 460, H = 150, L = 28, B = 20, T = 6
+  const max = Math.max(1, ...rows.map((r) => r.count))
+  const step = Math.ceil(max / 4) || 1, top = step * 4
+  const bw = (W - L) / rows.length, gap = Math.min(4, bw * 0.25)
+  const y = (v) => T + (H - T - B) * (1 - v / top)
+  let s = ''
+  for (let v = 0; v <= top; v += step) s += `<line class="gridline" x1="${L}" x2="${W}" y1="${y(v)}" y2="${y(v)}"/><text class="axis" x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`
+  rows.forEach((r, i) => {
+    const x = L + i * bw + gap / 2, w = bw - gap
+    let base = 0
+    const parts = keys ? keys.map((k) => r.breakdown?.[k] ?? 0) : [r.count]
+    parts.forEach((v, j) => {
+      if (!v) return
+      const h = y(base) - y(base + v)
+      const last = parts.slice(j + 1).every((p) => !p)
+      // Rounded top on the last segment only; a 2px gap between stacked segments.
+      s += `<path fill="${SERIES[j]}" d="${roundTop(x, y(base + v), w, h - (base ? 2 : 0), last ? 4 : 0)}"/>`
+      base += v
+    })
+    if ((rows.length - 1 - i) % Math.ceil(rows.length / 7) === 0) s += `<text class="axis" x="${x + w / 2}" y="${H - 4}" text-anchor="middle">${r.day.slice(5)}</text>`
+    const tip = keys ? keys.map((k) => `${k} ${r.breakdown?.[k] ?? 0}`).join(' · ') : `${fmt(r.count)} events · ${fmt(r.people)} people`
+    s += `<rect class="hit" x="${L + i * bw}" y="0" width="${bw}" height="${H - B}" data-tip="${esc(r.day)}: ${esc(tip)}"/>`
+  })
+  return `<svg viewBox="0 0 ${W} ${H}" role="img">${s}</svg><div class="tip"></div>`
+}
+function roundTop(x, y, w, h, r) {
+  if (h <= 0) return ''
+  r = Math.min(r, w / 2, h)
+  return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`
+}
+function hover(card) {
+  const tip = card.querySelector('.tip'), chart = card.querySelector('.chart')
+  card.querySelectorAll('[data-tip]').forEach((el) => {
+    el.addEventListener('mouseenter', () => {
+      const r = el.getBoundingClientRect(), c = chart.getBoundingClientRect()
+      tip.textContent = el.dataset.tip
+      tip.style.left = `${r.left - c.left + r.width / 2}px`
+      tip.style.top = `${r.top - c.top + 24}px`
+      tip.style.opacity = 1
+    })
+    el.addEventListener('mouseleave', () => (tip.style.opacity = 0))
+  })
+}
+
+async function load() {
+  const res = await fetch('/data.json')
+  const d = await res.json()
+  if (!res.ok) {
+    $('title').textContent = 'Couldn’t read the project'
+    $('charts').innerHTML = `<div class="error">${esc(d.error)}</div>`
+    return
+  }
+  $('title').textContent = d.project.name
+  $('subtitle').textContent = `Last ${d.days} days, from the read API`
+  $('link').href = d.project.url
+  $('updated').textContent = `Updated ${new Date().toLocaleTimeString()}`
+  const total = (e) => e.trend.results.reduce((a, r) => a + r.count, 0)
+  $('tiles').innerHTML = d.events.map((e) => `<div class="card tile"><div class="l">${esc(e.name)}</div><p class="n">${fmt(total(e))}</p></div>`).join('')
+
+  let html = ''
+  if (d.funnel) {
+    const first = d.funnel.results[0]?.count || 0
+    html += `<div class="card funnel"><h2>Sign-up funnel</h2><p class="sub">People who did each step after the ones before it</p>${d.funnel.results
+      .map((s) => `<div class="row"><span class="name">${esc(s.event)}</span><div class="bar"><span style="width:${first ? (100 * s.count) / first : 0}%"></span></div><span class="num">${fmt(s.count)}${s.order ? `<small>${Math.round(100 * s.conversion_from_previous)}%</small>` : ''}</span></div>`)
+      .join('')}</div>`
+  }
+  for (const e of d.events) {
+    const keys = e.trend.breakdown ? [...new Set(e.trend.results.flatMap((r) => Object.keys(r.breakdown ?? {})))].sort() : undefined
+    const any = e.trend.results.some((r) => r.count)
+    html += `<div class="card" data-event="${esc(e.name)}"><h2>${esc(e.name)}</h2><p class="sub">${esc(e.description)}${e.class === 'usage' ? ' Saved with consent.' : ''}</p>
+      <div class="chart">${any ? bars(e.trend.results, keys?.length > 1 ? keys.slice(0, 2) : undefined) : '<p class="empty">Nothing yet</p>'}</div>
+      ${any && keys?.length > 1 ? `<div class="legend">${keys.slice(0, 2).map((k, j) => `<span><i style="background:${SERIES[j]}"></i>${esc(k)}</span>`).join('')}</div>` : ''}</div>`
+  }
+  $('charts').innerHTML = html
+  document.querySelectorAll('.card').forEach(hover)
+}
+load()
+setInterval(load, 30_000)
+</script>
+</body>
+</html>

@@ -79,10 +79,11 @@ export function productAnalyticsRoutes(ctx: PageCtx, deps: ProductAnalyticsDeps)
       log(`analytics: capture for project ${project.id} failed: ${errText(e)}`)
       return fail(res, 503, { type: 'validation_error', code: 'unavailable', detail: 'Languid can’t take events right now. Try again shortly.' })
     }
-    if (!r.rejected.length) return sendJson(res, 200, { status: 'Ok', accepted: r.accepted, ...(r.ignored ? { ignored: r.ignored } : {}) }, CORS)
+    const skipped = r.skipped.length ? { skipped: r.skipped } : {}
+    if (!r.rejected.length) return sendJson(res, 200, { status: 'Ok', accepted: r.accepted, ...(r.ignored ? { ignored: r.ignored } : {}), ...skipped }, CORS)
     if (!batch) return fail(res, 400, r.rejected[0].error)
     const n = r.rejected.length
-    return fail(res, 400, { type: 'validation_error', code: 'some_events_rejected', detail: `${n} of ${inputs.length} event${inputs.length === 1 ? '' : 's'} weren’t saved; the others were. See rejected.` }, { accepted: r.accepted, rejected: r.rejected })
+    return fail(res, 400, { type: 'validation_error', code: 'some_events_rejected', detail: `${n} of ${inputs.length} event${inputs.length === 1 ? '' : 's'} weren’t saved; the others were. See rejected.` }, { accepted: r.accepted, rejected: r.rejected, ...skipped })
   }
 
   function staticRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse) {

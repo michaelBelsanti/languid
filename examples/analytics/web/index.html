@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pebble analytics demo</title>
+<!--
+  A landing page for Pebble, a made-up Bluesky app, measured with Languid Analytics.
+
+  Open it with your project key: index.html?key=lpk_...  (add &host=http://localhost:2590 for a
+  local Languid). The page sends:
+    $pageview    on load, once the visitor accepts the banner (usage: needs consent)
+    cta_clicked  when a sign-up button is chosen                (usage: needs consent)
+    signed_up    when the sign-up form is sent                  (essential: always saved)
+
+  Everything marked "Languid" below is what you'd copy into your own site. The panel on the right
+  is only for the demo: it watches the script's requests to show what was sent and what Languid said.
+-->
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #fbfaf7; --surface: #ffffff; --border: #e6e3dc; --text: #1b1a17; --text-2: #5c5a54; --muted: #8d8a82;
+    --accent: #2f6fd1; --accent-ink: #ffffff; --soft: #eef3fb; --ok: #1d7a46; --warn: #a15c00; --bad: #b83232;
+    --code: #f3f1ec;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { color-scheme: dark; --bg: #131312; --surface: #1b1b1a; --border: #2e2d2a; --text: #f0eee8; --text-2: #bdbab0; --muted: #8b887f;
+      --accent: #5b94ea; --accent-ink: #0d1420; --soft: #1b2535; --ok: #5cc98a; --warn: #e3a64b; --bad: #ee7b7b; --code: #232321; }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .wrap { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 0; min-height: 100vh; }
+  .site { padding: 0 16px 48px; }
+  .site > * { max-width: 760px; margin-left: auto; margin-right: auto; }
+  nav { display: flex; align-items: center; justify-content: space-between; padding: 18px 0; }
+  .logo { font-weight: 700; font-size: 19px; letter-spacing: -0.01em; display: flex; align-items: center; gap: 8px; }
+  .logo i { width: 22px; height: 18px; border-radius: 50% 50% 46% 54% / 60% 60% 40% 40%; background: var(--accent); display: inline-block; }
+  .hero { padding: 56px 0 40px; }
+  h1 { font-size: clamp(32px, 6vw, 48px); line-height: 1.08; letter-spacing: -0.025em; margin: 0 0 16px; }
+  .lede { font-size: 18px; color: var(--text-2); max-width: 560px; margin: 0 0 28px; }
+  h2 { font-size: 24px; letter-spacing: -0.01em; margin: 0 0 16px; }
+  button { font: inherit; font-size: 15px; font-weight: 550; height: 40px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; padding: 24px 0 40px; }
+  .plan { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 20px; display: flex; flex-direction: column; gap: 8px; }
+  .plan .price { font-size: 28px; font-weight: 700; }
+  .plan ul { margin: 0 0 8px; padding-left: 18px; color: var(--text-2); font-size: 14px; flex: 1; }
+  footer { border-top: 1px solid var(--border); padding-top: 24px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; color: var(--text-2); font-size: 14px; }
+  .linkish { background: none; border: 0; padding: 0; height: auto; color: var(--accent); font-weight: 500; font-size: 14px; }
+
+  /* Consent banner */
+  .banner { position: fixed; left: 16px; bottom: 16px; max-width: 420px; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px; box-shadow: 0 8px 30px rgb(0 0 0 / .12); z-index: 5; }
+  .banner p { margin: 0 0 12px; font-size: 14px; color: var(--text-2); }
+  .banner .row { display: flex; gap: 8px; }
+
+  /* Sign-up dialog */
+  dialog { border: 1px solid var(--border); border-radius: 16px; background: var(--surface); color: var(--text); padding: 24px; width: min(420px, calc(100vw - 32px)); }
+  dialog::backdrop { background: rgb(0 0 0 / .35); }
+  label { display: block; font-size: 14px; font-weight: 550; margin: 14px 0 6px; }
+  input[type=text] { font: inherit; width: 100%; height: 40px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg); color: var(--text); }
+  .choices { display: flex; gap: 8px; flex-wrap: wrap; }
+  .choices label { margin: 0; font-weight: 450; display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px; border: 1px solid var(--border); border-radius: 10px; }
+  .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 22px; }
+  .hint { font-size: 13px; color: var(--muted); margin: 6px 0 0; }
+
+  /* The demo panel */
+  aside { border-left: 1px solid var(--border); background: var(--surface); position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; }
+  aside header { padding: 16px; border-bottom: 1px solid var(--border); }
+  aside h3 { margin: 0 0 4px; font-size: 14px; }
+  aside .state { font-size: 13px; color: var(--text-2); display: flex; flex-wrap: wrap; gap: 4px 12px; }
+  aside .state b { color: var(--text); font-weight: 600; }
+  #log { list-style: none; margin: 0; padding: 8px 16px 16px; overflow-y: auto; flex: 1; font-size: 13px; }
+  #log li { border-bottom: 1px solid var(--border); padding: 10px 0; }
+  #log .ev { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 600; }
+  #log .props { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--text-2); background: var(--code); border-radius: 6px; padding: 4px 6px; margin-top: 4px; word-break: break-all; }
+  #log .verdict { margin-top: 4px; }
+  .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); }
+  #log .empty { color: var(--muted); border: 0; }
+
+  .setup { max-width: 560px; margin: 12vh 16px; padding: 24px; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; }
+  @media (min-width: 600px) { .setup { margin: 12vh auto; } }
+  .setup code { background: var(--code); padding: 1px 5px; border-radius: 5px; }
+  .setup form { display: flex; gap: 8px; margin-top: 12px; }
+  .setup form input { flex: 1; min-width: 0; }
+
+  @media (max-width: 900px) {
+    .wrap { grid-template-columns: 1fr; }
+    aside { position: static; height: auto; max-height: 60vh; border-left: 0; border-top: 1px solid var(--border); }
+  }
+</style>
+</head>
+<body>
+
+<div class="setup" id="setup" hidden>
+  <h2>Pebble analytics demo</h2>
+  <p>This page needs a Languid Analytics project key. Run <code>setup.mjs</code> from <code>examples/analytics</code>, or make a project on <a href="https://languid.ai/analytics">languid.ai/analytics</a> and define the events listed in <a href="https://languid.ai/docs/analytics-examples#set-up-the-demo-project">Example apps</a>.</p>
+  <form id="setup-form">
+    <input type="text" name="key" placeholder="lpk_…" required pattern="lpk_.+" aria-label="Project key">
+    <button class="primary">Open</button>
+  </form>
+</div>
+
+<div class="wrap" id="app" hidden>
+  <div class="site">
+    <nav>
+      <span class="logo"><i></i>Pebble</span>
+      <span id="who" style="font-size:14px;color:var(--text-2)"></span>
+    </nav>
+
+    <section class="hero">
+      <h1>Bluesky, at a quieter pace.</h1>
+      <p class="lede">Pebble shows you a few posts at a time from people you choose, with no counts and no endless scroll. It works with any atproto account.</p>
+      <button class="primary" data-cta="hero">Get Pebble</button>
+    </section>
+
+    <section>
+      <h2>Plans</h2>
+      <div class="plans">
+        <div class="plan">
+          <strong>Free</strong>
+          <span class="price">$0</span>
+          <ul><li>Three calm feeds</li><li>Daily digest</li></ul>
+          <button data-cta="pricing" data-plan="free">Start free</button>
+        </div>
+        <div class="plan">
+          <strong>Pro</strong>
+          <span class="price">$4<small style="font-size:14px;font-weight:500;color:var(--muted)">/month</small></span>
+          <ul><li>Unlimited feeds</li><li>Quiet hours</li><li>Lists from your follows</li></ul>
+          <button class="primary" data-cta="pricing" data-plan="pro">Go Pro</button>
+        </div>
+      </div>
+    </section>
+
+    <footer>
+      <span>Pebble is a made-up app for the Languid Analytics demo.</span>
+      <span style="display:flex;gap:16px">
+        <button class="linkish" id="privacy">Privacy choices</button>
+        <button class="linkish" data-cta="footer">Sign up</button>
+      </span>
+    </footer>
+  </div>
+
+  <aside>
+    <header>
+      <h3>What this page sent to Languid</h3>
+      <div class="state">
+        <span>Consent: <b id="consent">not chosen</b></span>
+        <span>ID: <b id="distinct"></b></span>
+      </div>
+    </header>
+    <ul id="log"><li class="empty">Nothing yet. Accept the banner to send a page view, or choose a button.</li></ul>
+  </aside>
+</div>
+
+<div class="banner" id="banner" hidden>
+  <p>Pebble counts page views and button clicks to learn what works. Languid keeps a code for you, never your name. Is that OK?</p>
+  <div class="row">
+    <button class="primary" id="accept">Accept</button>
+    <button id="decline">No thanks</button>
+  </div>
+</div>
+
+<dialog id="signup">
+  <form method="dialog" id="signup-form">
+    <h2 style="margin:0">Make your Pebble account</h2>
+    <label for="handle">Your Bluesky handle</label>
+    <input type="text" id="handle" name="handle" placeholder="alice.bsky.social" required autocomplete="off">
+    <p class="hint">Languid gets a code made from it, not the handle.</p>
+    <label>Sign in with</label>
+    <div class="choices">
+      <label><input type="radio" name="method" value="oauth" checked> OAuth</label>
+      <label><input type="radio" name="method" value="app_password"> App password</label>
+    </div>
+    <label>Plan</label>
+    <div class="choices">
+      <label><input type="radio" name="plan" value="free" checked> Free</label>
+      <label><input type="radio" name="plan" value="pro"> Pro</label>
+    </div>
+    <div class="actions">
+      <button value="cancel" formnovalidate>Cancel</button>
+      <button class="primary" value="ok">Make account</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+// ---- Settings: the project key and Languid's address, from the URL or remembered from last time.
+const params = new URLSearchParams(location.search)
+const stored = (k) => { try { return localStorage.getItem('pebble-demo:' + k) } catch { return null } }
+const remember = (k, v) => { try { localStorage.setItem('pebble-demo:' + k, v) } catch {} }
+const KEY = params.get('key') || stored('key') || ''
+const HOST = (params.get('host') || stored('host') || 'https://languid.ai').replace(/\/+$/, '')
+const $ = (id) => document.getElementById(id)
+
+if (!KEY) {
+  $('setup').hidden = false
+  $('setup-form').onsubmit = (e) => {
+    e.preventDefault()
+    const key = new FormData(e.target).get('key').trim()
+    location.search = new URLSearchParams({ key, ...(params.get('host') ? { host: HOST } : {}) })
+  }
+} else {
+  remember('key', KEY)
+  remember('host', HOST)
+  $('app').hidden = false
+  watchRequests()
+  startLanguid()
+  wirePage()
+}
+
+// ---- Languid: the snippet from your project's page, then init. This is what goes in your <head>.
+function startLanguid() {
+  !function(w,d){if(w.languid)return;var q=[],l=w.languid={_q:q};['init','capture','identify','reset','opt_in_capturing','opt_out_capturing'].forEach(function(m){l[m]=function(){q.push([m].concat([].slice.call(arguments)))}});var s=d.createElement('script');s.async=1;s.src=HOST+'/static/analytics.js';d.head.appendChild(s)}(window,document);
+  languid.init(KEY, {
+    api_host: HOST,
+    loaded: (l) => {
+      // Ask only people who haven't chosen yet.
+      $('banner').hidden = l.has_opted_in_capturing() || l.has_opted_out_capturing()
+      showState()
+    },
+  })
+}
+
+// ---- Languid: your page's own events.
+function wirePage() {
+  $('accept').onclick = () => { languid.opt_in_capturing(); $('banner').hidden = true; showState() }
+  $('decline').onclick = () => { languid.opt_out_capturing(); $('banner').hidden = true; showState() }
+  $('privacy').onclick = () => { $('banner').hidden = false }
+
+  let plan = 'free'
+  document.querySelectorAll('[data-cta]').forEach((b) => {
+    b.onclick = () => {
+      plan = b.dataset.plan || plan
+      // A usage event: Languid saves it only if the person accepted.
+      languid.capture('cta_clicked', { cta: b.dataset.cta, ...(b.dataset.plan ? { plan: b.dataset.plan } : {}) }, { send_instantly: true })
+      $('signup-form').plan.value = plan
+      $('signup').showModal()
+    }
+  })
+
+  $('signup').onclose = () => {
+    if ($('signup').returnValue !== 'ok') return
+    const f = $('signup-form')
+    const handle = f.handle.value.trim().toLowerCase()
+    // An essential event: saved whether or not they accepted the banner. Sent before identify, so
+    // it has the same ID as their page view and click, and the sign-up funnel can follow them.
+    languid.capture('signed_up', { method: f.method.value, plan: f.plan.value }, { send_instantly: true })
+    // Your own ID for the person from now on. Languid saves an HMAC of it, never the handle.
+    languid.identify(handle)
+    $('who').innerHTML = ''
+    $('who').append(`Signed in as @${handle} · `)
+    const out = Object.assign(document.createElement('button'), { className: 'linkish', textContent: 'Sign out' })
+    out.onclick = () => { languid.reset(); $('who').textContent = ''; showState() }
+    $('who').append(out)
+    f.reset()
+    showState()
+  }
+}
+
+// ---- Demo only: show what the script sends and what Languid answers.
+function showState() {
+  if (!window.languid || !languid.__loaded) return
+  $('consent').textContent = languid.has_opted_in_capturing() ? 'accepted' : languid.has_opted_out_capturing() ? 'declined' : 'not chosen'
+  const id = languid.get_distinct_id()
+  $('distinct').textContent = id.length > 18 ? id.slice(0, 8) + '…' : id
+}
+function watchRequests() {
+  const real = window.fetch
+  window.fetch = async (url, opts) => {
+    const res = await real(url, opts)
+    if (typeof url === 'string' && url.startsWith(HOST + '/batch/')) {
+      const sent = JSON.parse(opts.body).batch
+      res.clone().json().then((answer) => logBatch(sent, answer, res.status)).catch(() => {})
+    }
+    return res
+  }
+}
+function logBatch(sent, answer, status) {
+  const log = $('log')
+  log.querySelector('.empty')?.remove()
+  const rejected = new Map((answer.rejected ?? []).map((r) => [r.index, r.error]))
+  // Taken but not saved: a usage event before consent, or a once-per-person event seen before.
+  const skipped = new Map((answer.skipped ?? []).map((r) => [r.index, r.reason]))
+  sent.forEach((e, i) => {
+    const li = document.createElement('li')
+    const props = Object.fromEntries(Object.entries(e.properties).filter(([k]) => !['$lib', '$lib_version'].includes(k)))
+    let verdict
+    if (status === 401 || status === 429 || status >= 500) verdict = ['bad', answer.detail || `HTTP ${status}`]
+    else if (rejected.has(i)) verdict = ['bad', 'Not saved: ' + rejected.get(i).detail]
+    else if (skipped.get(i) === 'no_consent') verdict = ['warn', 'Not saved: a usage event, and no consent yet']
+    else if (skipped.get(i) === 'once') verdict = ['warn', 'Not saved: once per person, and already saved']
+    else verdict = ['ok', 'Saved']
+    li.innerHTML = `<div class="ev"></div><div class="props"></div><div class="verdict ${verdict[0]}"></div>`
+    li.querySelector('.ev').textContent = e.event
+    li.querySelector('.props').textContent = JSON.stringify(props)
+    li.querySelector('.verdict').textContent = verdict[1]
+    log.prepend(li)
+  })
+}
+</script>
+</body>
+</html>

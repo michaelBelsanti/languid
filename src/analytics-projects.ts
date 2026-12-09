@@ -369,13 +369,15 @@ export class Projects {
    * Take events for a project: check each, keep the good ones. Returns, per event, nothing when it
    * was taken (saved, or skipped for consent), or why it was refused.
    */
-  async capture(p: Project, inputs: CaptureInput[]): Promise<{ accepted: number; ignored: number; rejected: { index: number; error: CaptureError }[] }> {
+  async capture(p: Project, inputs: CaptureInput[]): Promise<{ accepted: number; ignored: number; rejected: { index: number; error: CaptureError }[]; skipped: { index: number; reason: 'no_consent' | 'once' }[] }> {
     const live = await this.ready(p)
     const { analytics } = live
     const now = this.clock()
     let accepted = 0
     let ignored = 0
     const rejected: { index: number; error: CaptureError }[] = []
+    // Taken but not saved: a usage event without consent, or a once-per-person event seen before.
+    const skipped: { index: number; reason: 'no_consent' | 'once' }[] = []
     const note = (e: RecentEvent) => {
       live.recent.unshift(e)
       if (live.recent.length > RECENT) live.recent.length = RECENT
@@ -425,11 +427,12 @@ export class Projects {
       const r = analytics.track(event, distinct, clean, { consent: props.$consent === true, ...(at ? { at } : {}) })
       if (!r.ok) return refuse('invalid_property', r.reason)
       accepted++
+      if (r.dropped === 'consent' || r.dropped === 'once') skipped.push({ index, reason: r.dropped === 'consent' ? 'no_consent' : 'once' })
       const shown: Record<string, string | number | boolean> = {}
       for (const [k, v] of Object.entries(clean)) if (type.props[k] && (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean')) shown[k] = v
       note({ at: at ?? new Date(now).toISOString(), event, result: r.dropped === 'consent' ? 'no-consent' : r.dropped === 'once' ? 'once' : 'saved', props: shown })
     })
-    return { accepted, ignored, rejected }
+    return { accepted, ignored, rejected, skipped }
   }
 
   /** Note an event the project hasn't defined: its name and its props' names, for the page's Define form. */
