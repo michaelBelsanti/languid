@@ -64,11 +64,11 @@ export const DOC_PAGES: DocPage[] = [
   { slug: 'self-host', title: 'Self-host', section: 'Developers', file: 'docs/self-hosting.md', description: 'Run Languid on your own computer or server, against a PDS you already run.' },
   { slug: 'self-host-fly', title: 'Host on Fly.io', section: 'Developers', file: 'docs/hosting.md', description: 'The setup languid.ai runs: the PDS, the service and runners on Fly.io, with Tailscale.' },
   { slug: 'server-commands', title: 'Server commands', section: 'Developers', file: 'docs/site/server-commands.md', description: 'The languid commands for running a Languid server: setup, owner invites, feedback, agents\' data, evals and repairs.' },
-  { slug: 'analytics', title: 'Overview', section: 'Product analytics', file: 'docs/site/analytics.md', description: 'Count what people do in your own app or site, with a PostHog-style API and your events in a private space you own.' },
-  { slug: 'analytics-quickstart', title: 'Quick start', section: 'Product analytics', file: 'docs/site/analytics-quickstart.md', description: 'Make a project, paste the snippet, and see your first event in five minutes.' },
-  { slug: 'analytics-events', title: 'Define events', section: 'Product analytics', file: 'docs/site/analytics-events.md', description: 'Choose the events and properties a project saves, and what happens to events you haven\'t defined.' },
-  { slug: 'analytics-privacy', title: 'Privacy and consent', section: 'Product analytics', file: 'docs/site/analytics-privacy.md', description: 'Ask people for consent, what Languid saves about them, where it lives, and how to tell your users.' },
-  { slug: 'analytics-posthog', title: 'Coming from PostHog', section: 'Product analytics', file: 'docs/site/analytics-posthog.md', description: 'Move from PostHog: what stays the same, what to change, and what Languid doesn\'t do.' },
+  { slug: 'analytics', title: 'Overview', section: 'Languid Analytics', file: 'docs/site/analytics.md', description: 'Count what people do in your own app or site, with a PostHog-style API and your events in a private space you own.' },
+  { slug: 'analytics-quickstart', title: 'Quick start', section: 'Languid Analytics', file: 'docs/site/analytics-quickstart.md', description: 'Make a project, paste the snippet, and see your first event in five minutes.' },
+  { slug: 'analytics-events', title: 'Define events', section: 'Languid Analytics', file: 'docs/site/analytics-events.md', description: 'Choose the events and properties a project saves, and what happens to events you haven\'t defined.' },
+  { slug: 'analytics-privacy', title: 'Privacy and consent', section: 'Languid Analytics', file: 'docs/site/analytics-privacy.md', description: 'Ask people for consent, what Languid saves about them, where it lives, and how to tell your users.' },
+  { slug: 'analytics-posthog', title: 'Coming from PostHog', section: 'Languid Analytics', file: 'docs/site/analytics-posthog.md', description: 'Move from PostHog: what stays the same, what to change, and what Languid doesn\'t do.' },
   { slug: 'analytics-js', title: 'JavaScript (web)', section: 'Analytics reference', file: 'docs/site/analytics-js.md', description: 'The browser script: init options and every method.' },
   { slug: 'analytics-node', title: 'Node.js', section: 'Analytics reference', file: 'docs/site/analytics-node.md', description: 'Send events from a server with the one-file Node.js client.' },
   { slug: 'analytics-api', title: 'HTTP API', section: 'Analytics reference', file: 'docs/site/analytics-api.md', description: 'Send events, read counts and funnels, and define events over HTTP.' },
@@ -250,7 +250,7 @@ const ICON_SEARCH = icon('<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.
 const ICON_MENU = icon('<path d="M5 7h14M5 12h14M5 17h9"/>', 20)
 const ICON_CHEVRON = icon('<path d="M7 10l5 5 5-5"/>', 14)
 
-/** A page's name in Previous and Next: a section's Overview goes by the section (Product analytics), since the foot has no section label over it. */
+/** A page's name in Previous and Next: a section's Overview goes by the section (Languid Analytics), since the foot has no section label over it. */
 const footTitle = (p: DocPage) => (p.slug && p.title === 'Overview' ? p.section : p.title)
 
 /** The pages next to a page, in the sidebar's order: the foot's Previous and Next. */

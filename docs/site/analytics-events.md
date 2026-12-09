@@ -1,6 +1,6 @@
 # Define events
 
-A project saves only the events you define, and only the properties you list for each. Define them on your project's page in [Settings → Product analytics](/analytics), under **Define an event**, or with the [HTTP API](analytics-api.md#define-events-over-http).
+A project saves only the events you define, and only the properties you list for each. Define them on your project's page in [Settings → Languid Analytics](/analytics), under **Define an event**, or with the [HTTP API](analytics-api.md#define-events-over-http).
 
 ## Define an event
 

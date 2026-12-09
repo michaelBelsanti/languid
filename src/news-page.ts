@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 331, date: '2026-12-09', title: 'Product analytics is now Languid Analytics', body: 'Product analytics has a new name: Languid Analytics. It\u2019s the same feature in the same places, in Settings and in the docs.', href: '/docs/analytics' },
   { n: 330, date: '2026-12-09', title: 'Agent settings on one page', body: 'An agent\u2019s Settings is one page now, with its parts listed at the left: Model first, then Profile, Instructions, Threads, Computers, Tools, Permissions and Advanced. No more tabs inside tabs.', href: '/docs/agents#change-your-agents-settings' },
   { n: 329, date: '2026-12-09', title: 'Git with knotless docs', body: 'A new docs page shows how to connect your agent to knotless, what your agent can do there (repositories, commits, pull requests, issues, private repositories and gists), which actions ask you first, and how to clone your agent\u2019s repositories.', href: '/docs/git' },
   { n: 328, date: '2026-12-09', title: 'Approvals in plain words', body: 'When your agent wants to post, reply, like, repost or follow on Bluesky, its card says so (\u201cVoid would like to reply on Bluesky\u201d) and shows the post as it will read, with the post being answered above it. Records for other apps say what that app\u2019s lexicon calls them. The raw request is under Details.', href: '/docs/agents#wake-your-agent-on-bluesky-mentions' },

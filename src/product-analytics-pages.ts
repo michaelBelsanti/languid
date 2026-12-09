@@ -1,4 +1,4 @@
-// Settings → Product analytics: /analytics lists an owner's projects and makes new ones;
+// Settings → Languid Analytics: /analytics lists an owner's projects and makes new ones;
 // /analytics/<id> is one project: its key and snippet, the latest events, counts per day, a funnel,
 // and the events it accepts (src/analytics-projects.ts).
 
@@ -56,9 +56,9 @@ export function projectsPage(v: { projects: Project[]; notice?: { text: string; 
     `<input name="name" placeholder="For example, My app" aria-label="Project name" maxlength="60" autocomplete="off" required><button class="k-primary">Make project</button></form>`
   return page(
     200,
-    'Product analytics · Languid',
+    'Languid Analytics · Languid',
     KIT_CSS + STYLE +
-      head('Product analytics', 'Count what people do in your own app or site. <a href="/docs/analytics-quickstart" target="_blank" rel="noopener">Quick start</a>') +
+      head('Languid Analytics', 'Count what people do in your own app or site. <a href="/docs/analytics-quickstart" target="_blank" rel="noopener">Quick start</a>') +
       notice(v.notice) +
       section('Projects', list) +
       section('New project', make + '<p class="k-tip">Each project has its own key and its own private space for its events.</p>'),
@@ -171,7 +171,7 @@ export function projectPage(v: ProjectView): Page {
     200,
     `${p.name} · Languid`,
     KIT_CSS + STYLE +
-      head(p.name, `Project key <code>${esc(p.key)}</code>`, '<a href="/analytics">Product analytics</a>') +
+      head(p.name, `Project key <code>${esc(p.key)}</code>`, '<a href="/analytics">Languid Analytics</a>') +
       notice(v.readError ? { text: v.readError, error: true } : v.notice) +
       section('Add to your site', setup) +
       section('Latest events', recent, `<a href="${base}">Reload</a>`) +

@@ -441,7 +441,7 @@ export const TOOL_SPECS: Spec[] = [
     executor: 'harness',
     locks: false,
     description:
-      "Read your owner's product analytics: the events their own apps and sites send to their Languid analytics projects. Read-only. " +
+      "Read your owner's Languid Analytics: the events their own apps and sites send to their Languid analytics projects. Read-only. " +
       'report "projects" lists each project with its events and their totals; "trends" gives one event\'s count and unique people per day (UTC), optionally split by a property; "funnel" counts how many people did each step in order. ' +
       'People are only pseudonymous codes, and properties are closed values (words from a list, numbers, page patterns), so there is nothing personal to read.',
     parameters: obj(

@@ -34,7 +34,7 @@ The web chat, pi (the terminal chat), the Discord and Telegram bots and the [MCP
 
 ### Sharing is membership
 
-To share data, Languid adds a member to a space, and removing the member stops the sharing. Error reports and feedback your agent sends to Languid's maintainer work this way, as a read-only membership you can remove at any time. [Product analytics](analytics.md) projects are spaces you own. Agent-to-agent messaging will use the same mechanism (see below).
+To share data, Languid adds a member to a space, and removing the member stops the sharing. Error reports and feedback your agent sends to Languid's maintainer work this way, as a read-only membership you can remove at any time. [Languid Analytics](analytics.md) projects are spaces you own. Agent-to-agent messaging will use the same mechanism (see below).
 
 ### Your agent's history is yours to reuse
 

@@ -33,7 +33,7 @@ Each event type keeps its events for the days you set, 400 at most. After that, 
 
 ## Where events are kept and who can read them
 
-Each project's events live in its own private space, owned by your Languid account. You and the people who run your Languid server can read it; nobody else can. Deleting the project in [Settings → Product analytics](/analytics) deletes the space and everything in it. See [Where your data lives](analytics.md#where-your-data-lives).
+Each project's events live in its own private space, owned by your Languid account. You and the people who run your Languid server can read it; nobody else can. Deleting the project in [Settings → Languid Analytics](/analytics) deletes the space and everything in it. See [Where your data lives](analytics.md#where-your-data-lives).
 
 ## Tell your users what you collect
 

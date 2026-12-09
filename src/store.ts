@@ -2213,7 +2213,7 @@ export class AgentStore {
       }
     }
     if (name === 'product_analytics') {
-      if (!this.feedback?.analytics) return { text: 'Product analytics is off on this service.', isError: true }
+      if (!this.feedback?.analytics) return { text: 'Languid Analytics is off on this service.', isError: true }
       try {
         return { text: await this.feedback.analytics.report(params ?? {}), isError: false }
       } catch (e: unknown) {

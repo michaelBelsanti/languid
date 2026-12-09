@@ -22,8 +22,8 @@ test('the foot links the previous and next pages in the one sidebar order', () =
   const first = page('')
   assert.doesNotMatch(first, /rel="prev"/)
   assert.match(first, /rel="next">Next: Quick start</)
-  // Product analytics follows the Languid pages; its Overview goes by the section's name in the foot.
-  assert.match(page('server-commands'), /<a class="next" href="\/docs\/analytics" rel="next">Next: Product analytics<\/a>/)
+  // Languid Analytics follows the Languid pages; its Overview goes by the section's name in the foot.
+  assert.match(page('server-commands'), /<a class="next" href="\/docs\/analytics" rel="next">Next: Languid Analytics<\/a>/)
   assert.match(page('analytics'), /<a class="prev" href="\/docs\/server-commands" rel="prev">Server commands<\/a>/)
   assert.doesNotMatch(page(DOC_PAGES[DOC_PAGES.length - 1].slug), /rel="next"/)
 })
@@ -33,7 +33,7 @@ test('the sidebar lists every page in one tree, with no tabs', () => {
     const body = page(slug)
     assert.doesNotMatch(body, /docs-tabs/)
     for (const p of DOC_PAGES) assert.ok(body.includes(`<a href="${p.slug ? `/docs/${p.slug}` : '/docs'}" title=`), `${slug} lists ${p.slug}`)
-    assert.ok(body.indexOf('>Product analytics</p>') > body.indexOf('>Developers</p>'))
+    assert.ok(body.indexOf('>Languid Analytics</p>') > body.indexOf('>Developers</p>'))
   }
 })
 

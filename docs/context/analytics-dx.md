@@ -1,4 +1,4 @@
-# Product analytics for owners' apps: the PostHog comparison
+# Languid Analytics (product analytics for owners' apps): the PostHog comparison
 
 Cameron, 2026-11-27: "a new tab on the docs for using Languid for product analytics… figure out PostHog's API and developer experience, we want to basically copy from them." Audience: developers. The vision: Languid is agents that understand product analytics.
 
