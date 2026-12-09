@@ -12,6 +12,8 @@ import type { State } from '../state.ts'
 import type { MessageAttachment } from '../store.ts'
 import { callDetail, callIntention } from '../web.ts'
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from '../images.ts'
+import { MAX_AUDIO_BYTES } from '../transcribe.ts'
+import { heardNote, type Heard } from '../inbound/heard.ts'
 import { isTransientModelError } from '../harness.ts'
 import { UserError } from '../discord/bots.ts'
 import { splitMessage } from '../discord/gateway.ts'
@@ -98,6 +100,8 @@ export interface TelegramHost {
   /** Languid's own bot's token, when this service has one. */
   sharedToken?: () => string | undefined
   fetch?: typeof fetch
+  /** Voice messages and audio as text for the entry's agent, billed to its owner (src/transcribe.ts); without it they're only named. */
+  hear?(e: TelegramEntry, audio: Buffer, mimeType: string, seconds?: number): Promise<Heard>
 }
 
 export interface TelegramRow {
@@ -813,7 +817,18 @@ export class TelegramBots {
       } else notes.push(`[an image that couldn't be downloaded: ${label}]`)
     }
     if (m.document && !doc) notes.push(`[file: ${m.document.file_name ?? 'a file'}, not readable here]`)
-    if (m.voice || m.audio) notes.push('[a voice message or audio, not readable here]')
+    // Voice messages and audio files reach the agent as their transcript (Whisper, src/transcribe.ts).
+    for (const a of [m.voice, m.audio].filter(Boolean)) {
+      const what = a === m.voice ? 'voice message' : `audio: ${safeName(String(a.file_name ?? a.title ?? 'a file')).slice(0, 80)}`
+      const seconds = Number(a.duration) || undefined
+      if (!this.host.hear) {
+        notes.push(heardNote(what, { error: 'voice messages are not set up on this service' }, seconds))
+        continue
+      }
+      const bytes = (a.file_size ?? 0) <= MAX_AUDIO_BYTES ? await this.download(token, a.file_id, MAX_AUDIO_BYTES) : undefined
+      const heard: Heard = bytes ? await this.host.hear(e, bytes, String(a.mime_type ?? 'audio/ogg'), seconds) : { error: (a.file_size ?? 0) > MAX_AUDIO_BYTES ? `it's over ${MAX_AUDIO_BYTES / 1024 / 1024} MB` : "it couldn't be downloaded" }
+      notes.push(heardNote(what, heard, seconds))
+    }
     if (m.video || m.video_note) notes.push('[a video, not readable here]')
     const said = [text.trim(), ...notes].filter(Boolean).join('\n')
     if (!said) return this.note(e.key, `Skipped a message with no text${m.sticker ? ' (a sticker)' : ''}.`)
@@ -898,14 +913,14 @@ export class TelegramBots {
   }
 
   /** A file's bytes, if Telegram serves it and it fits. */
-  private async download(token: string, fileId: string): Promise<Buffer | undefined> {
+  private async download(token: string, fileId: string, max = MAX_IMAGE_BYTES): Promise<Buffer | undefined> {
     try {
       const file = await this.api(token, 'getFile', { file_id: fileId })
-      if (!file?.file_path || (file.file_size ?? 0) > MAX_IMAGE_BYTES) return undefined
+      if (!file?.file_path || (file.file_size ?? 0) > max) return undefined
       const res = await this.f(`https://api.telegram.org/file/bot${token}/${file.file_path}`, { signal: AbortSignal.timeout(30_000) })
       if (!res.ok) return undefined
       const bytes = Buffer.from(await res.arrayBuffer())
-      return bytes.byteLength <= MAX_IMAGE_BYTES ? bytes : undefined
+      return bytes.byteLength <= max ? bytes : undefined
     } catch {
       return undefined
     }
@@ -1103,7 +1118,7 @@ const botPath = (key: string) => `/telegram/${key}`
 const commandHelp = (shared: boolean) => `/new starts a new thread. /stop stops the current run.${shared ? ' /agent switches agents.' : ''}`
 
 const HELP = (agent: string, shared: boolean, topics = true) =>
-  `Talking to ${agent}. ${topics ? 'Each topic here is a separate thread' : 'This chat is one thread'}, also on Languid. Text and images work. Add this bot to a group to talk there too.\n\n${commandHelp(shared)}`
+  `Talking to ${agent}. ${topics ? 'Each topic here is a separate thread' : 'This chat is one thread'}, also on Languid. Text, images and voice messages work. Add this bot to a group to talk there too.\n\n${commandHelp(shared)}`
 
 /** Topics in private chats, and their sidebar, on or off (setMySettings). */
 const topicSettings = (on: boolean) => ({ has_topics_enabled: on, allows_users_to_create_topics: on, has_topic_sidebar: on })

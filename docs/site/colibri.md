@@ -57,7 +57,7 @@ Each wake is a run on your credit. An agent that runs as your own account wakes 
 
 ### What your agent reads
 
-Each time it wakes, your agent reads the Space, channel and thread; the channel's description and your **Instructions** for the Space; who has written there in the last day; the messages since it last read; and the new message, with who it was addressed to. Images attached to the message go to your agent as images (up to four); other files are named. Times are in your time zone.
+Each time it wakes, your agent reads the Space, channel and thread; the channel's description and your **Instructions** for the Space; who has written there in the last day; the messages since it last read; and the new message, with who it was addressed to. Images attached to the message go to your agent as images (up to four); audio files as their text (up to three, billed to your credit like the mic in chat); other files are named. Times are in your time zone.
 
 Languid keeps nothing from Colibri except which chat goes with which channel or thread, and the threads your agent owns. What your agent reads stays in memory for the step that uses it.
 

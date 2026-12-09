@@ -66,7 +66,9 @@ test('a bot answers its owner in a thread of the agent and ignores others', asyn
     run: (id) => runs.get(id),
     answer: async () => false,
     log: () => {},
+    hear: async (b, audio, mimeType, seconds) => (heard.push({ agent: b.agent, size: audio.length, mimeType, seconds }), { text: 'what is on my calendar' }),
   })
+  const heard: { agent: string; size: number; mimeType: string; seconds?: number }[] = []
   const onMessage = (m: any) => (bots as any).onMessage('app1', m)
   const settle = () => new Promise((r) => setTimeout(r, 900))
   /** The run a message started answers with send_message, as the harness tool would deliver it. */
@@ -155,6 +157,16 @@ test('a bot answers its owner in a thread of the agent and ignores others', asyn
   assert.equal(withImage.text, 'look\n[image: a.png]\n[attachment: notes.pdf https://cdn.discordapp.com/notes.pdf]')
   assert.deepEqual(withImage.images, [{ data: Buffer.from([137, 80, 78, 71]).toString('base64'), mimeType: 'image/png' }])
   await answer(`r${sends.length}`, 'th1', 'nice')
+  await settle()
+
+  // A voice message reaches the agent as its transcript, with the link to the original.
+  await onMessage({
+    id: '41', type: 0, flags: 1 << 13, channel_id: 'dm1', author: { id: 'u1' }, content: '',
+    attachments: [{ filename: 'voice-message.ogg', content_type: 'audio/ogg', size: 4, duration_secs: 4.2, url: 'https://cdn.discordapp.com/voice-message.ogg' }],
+  })
+  assert.deepEqual(heard, [{ agent: 'scout', size: 4, mimeType: 'audio/ogg', seconds: 4.2 }])
+  assert.equal(sends.at(-1).text, '[voice message, 4s, https://cdn.discordapp.com/voice-message.ogg, transcript: "what is on my calendar"]')
+  await answer(`r${sends.length}`, 'th1', 'nothing today')
   await settle()
 })
 

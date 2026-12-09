@@ -15,6 +15,8 @@ import { COLIBRI, colibriEnabled, colibriLevel, spaceSettings, spaceSwitch } fro
 import { colibriBlock, colibriNotes, personName } from './colibri-context.ts'
 import { claimWaitMs, colibriAddressing, namesOf, readMessage, routeMessage, stickyOf, threadOwnerOf, withFiles, type ColibriFile, type ColibriMsg } from './colibri-route.ts'
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from './images.ts'
+import { audioType, MAX_AUDIO_BYTES } from './transcribe.ts'
+import type { HearAudio } from './inbound/heard.ts'
 import type { Addressing } from './inbound/addressing.ts'
 import { Bursts } from './inbound/debounce.ts'
 import { Lru } from './inbound/guard.ts'
@@ -241,18 +243,20 @@ export interface WakeAgent {
   /** The newest message time it was shown in a place (in memory). */
   shown: { get(place: string): number | undefined; set(place: string, at: number): void }
   note(line: string): void
-  /** Fetches an attachment's bytes (tests pass their own); undefined when it can't. */
-  fetchFile?(url: string): Promise<ArrayBuffer | undefined>
+  /** Fetches an attachment's bytes, at most `max` (tests pass their own); undefined when it can't. */
+  fetchFile?(url: string, max?: number): Promise<ArrayBuffer | undefined>
+  /** Audio as text, billed to the owner (src/transcribe.ts); without it audio files are only named. */
+  hear?: HearAudio
 }
 
-/** Downloads a file Colibri serves, at most MAX_IMAGE_BYTES; https only. Throws why it couldn't. */
-async function fetchFile(url: string): Promise<ArrayBuffer | undefined> {
+/** Downloads a file Colibri serves, at most `max` bytes (MAX_IMAGE_BYTES); https only. Throws why it couldn't. */
+async function fetchFile(url: string, max = MAX_IMAGE_BYTES): Promise<ArrayBuffer | undefined> {
   if (!url.startsWith('https://')) throw new Error('not https')
   const r = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(15_000) })
   if (!r.ok) throw new Error(`HTTP ${r.status}`)
-  if (Number(r.headers.get('content-length') ?? 0) > MAX_IMAGE_BYTES) throw new Error('too big')
+  if (Number(r.headers.get('content-length') ?? 0) > max) throw new Error('too big')
   const b = await r.arrayBuffer()
-  if (b.byteLength > MAX_IMAGE_BYTES) throw new Error('too big')
+  if (b.byteLength > max) throw new Error('too big')
   return b
 }
 
@@ -283,6 +287,25 @@ export async function colibriImages(files: ColibriFile[], get: (url: string) => 
     }
   }
   return out
+}
+
+/** Transcribes up to three audio files among `files` in place (`heard`), when the agent can hear. */
+export async function hearFiles(files: ColibriFile[], w: Pick<WakeAgent, 'hear' | 'fetchFile'>): Promise<void> {
+  if (!w.hear) return
+  for (const f of files.filter((x) => audioType(x.mimeType)).slice(0, 3)) {
+    if ((f.size ?? 0) > MAX_AUDIO_BYTES) {
+      f.heard = { error: `it's over ${MAX_AUDIO_BYTES / 1024 / 1024} MB` }
+      continue
+    }
+    let bytes: ArrayBuffer | undefined
+    let why = "it couldn't be downloaded"
+    try {
+      bytes = await (w.fetchFile ?? fetchFile)(f.url, MAX_AUDIO_BYTES)
+    } catch (e) {
+      why = `it couldn't be downloaded: ${e instanceof Error ? e.message : String(e)}`
+    }
+    f.heard = bytes ? await w.hear(Buffer.from(bytes), audioType(f.mimeType) ?? f.mimeType) : { error: why }
+  }
 }
 
 /** An image's type from its first bytes: png, jpeg, gif or webp. */
@@ -412,6 +435,8 @@ export async function colibriWake(
   const threads = spaceSwitch(w.settings, channel, 'threads')
   const anchor = h.thread && w.routes.get(place) === undefined && thread?.anchorMessage ? readMessage(thread.anchorMessage) : undefined
   const seenThrough = w.shown.get(place)
+  // Audio attached to the message (and those shown after it) reaches the agent as its transcript.
+  await hearFiles([m, ...after].flatMap((x) => x.files ?? []), w)
   const block = colibriBlock({
     space: community,
     channel: channelName,

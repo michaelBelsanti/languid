@@ -56,3 +56,12 @@ test("LANGUID_TRANSCRIBE_URL sends voice to the operator's own server, free and 
   assert.equal(chargeTranscription(state, 'did:plc:a', 'scout', 60, new Date(), env), 0)
   assert.equal(state.owners!['did:plc:a'].spentUsd, 0)
 })
+
+test('heardNote: one line with the transcript, or why there is none', async () => {
+  const { heardNote } = await import('../src/inbound/heard.ts')
+  assert.equal(heardNote('voice message', { text: ' hi\n there ' }, 4.6), '[voice message, 5s, transcript: "hi there"]')
+  assert.equal(heardNote('voice message', { text: '' }, 2), '[voice message, 2s: no speech in it]')
+  assert.equal(heardNote('audio: a.mp3', { error: 'it was empty' }, undefined, 'https://x/a.mp3'), "[audio: a.mp3, https://x/a.mp3: couldn't be transcribed (it was empty)]")
+  assert.equal(audioType('audio/x-m4a'), 'audio/x-m4a')
+  assert.equal(audioType('audio/flac'), 'audio/flac')
+})

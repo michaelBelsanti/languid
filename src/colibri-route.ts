@@ -13,6 +13,7 @@
 //
 // Pure functions over Colibri's message views, so the rules can be tested without a socket.
 
+import { heardNote, type Heard } from './inbound/heard.ts'
 import { addressOf, type Addressing } from './inbound/addressing.ts'
 import type { Addressed } from './inbound/types.ts'
 import type { ColibriLevel } from './records.ts'
@@ -50,11 +51,15 @@ export interface ColibriFile {
   name?: string
   alt?: string
   size?: number
+  /** An audio file's transcript, or why there isn't one (src/colibri-listen.ts hears the message's own). */
+  heard?: Heard
 }
 
-/** A message's text with a note per attached file ("[image: shot.png]"), so the agent knows they're there. */
+/** A message's text with a note per attached file ("[image: shot.png]"; audio with its transcript when heard), so the agent knows they're there. */
 export function withFiles(m: Pick<ColibriMsg, 'text' | 'files'>): string {
-  const notes = (m.files ?? []).map((f) => `[${f.mimeType.startsWith('image/') ? 'image' : 'file'}: ${f.name || f.mimeType}${f.alt ? ` (${f.alt.slice(0, 300)})` : ''}]`)
+  const notes = (m.files ?? []).map((f) =>
+    f.heard ? heardNote(`audio: ${f.name || f.mimeType}`, f.heard) : `[${f.mimeType.startsWith('image/') ? 'image' : f.mimeType.startsWith('audio/') ? 'audio' : 'file'}: ${f.name || f.mimeType}${f.alt ? ` (${f.alt.slice(0, 300)})` : ''}]`,
+  )
   return [m.text, ...notes].filter(Boolean).join(' ')
 }
 

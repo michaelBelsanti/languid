@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { markdownToHtml, splitText, TelegramBots, type TelegramEntry } from '../src/telegram/bots.ts'
+import { markdownToHtml, splitText, TelegramBots, type TelegramEntry, type TelegramHost } from '../src/telegram/bots.ts'
 import type { State } from '../src/state.ts'
 
 test('markdownToHtml turns common marks into Telegram HTML and escapes the rest', () => {
@@ -15,12 +15,14 @@ test('markdownToHtml turns common marks into Telegram HTML and escapes the rest'
   for (const p of splitText('word '.repeat(2000))) assert.ok(p.length <= 3800)
 })
 
-function setup(o: { run?: string; events?: unknown[]; refuse?: (method: string, body: { text?: string } | undefined) => boolean } = {}) {
+function setup(o: { run?: string; events?: unknown[]; refuse?: (method: string, body: { text?: string } | undefined) => boolean; hear?: TelegramHost['hear'] } = {}) {
   let stopped = false
   let state = { agents: { a1: { owner: 'did:plc:owner' } } } as unknown as State
   const calls: { method: string; body: any }[] = []
   const sent: any[] = []
   const fakeFetch = (async (url: string, init?: any) => {
+    // A file's bytes (a voice message).
+    if (String(url).includes('/file/bot')) return new Response(Buffer.from('OggS voice'), { status: 200 })
     const method = String(url).split('/').pop()!
     const body = init?.body && typeof init.body === 'string' ? JSON.parse(init.body) : init?.body
     calls.push({ method, body })
@@ -29,6 +31,7 @@ function setup(o: { run?: string; events?: unknown[]; refuse?: (method: string, 
       method === 'getMe' ? (String(url).includes('bot111:') ? { id: 111, username: 'LanguidBot', first_name: 'Languid' } : { id: 222, username: 'my_agent_bot', first_name: 'My agent' })
       : method === 'sendMessage' ? { message_id: calls.length }
       : method === 'createForumTopic' ? { message_thread_id: 77, name: body.name, icon_color: 7322096 }
+      : method === 'getFile' ? { file_id: body.file_id, file_path: `voice/${body.file_id}.oga`, file_size: 10 }
       : true
     return new Response(JSON.stringify({ ok: true, result }), { status: 200 })
   }) as unknown as typeof fetch
@@ -57,6 +60,7 @@ function setup(o: { run?: string; events?: unknown[]; refuse?: (method: string, 
     origin: () => 'https://languid.example',
     sharedToken: () => '111:' + 'a'.repeat(35),
     fetch: fakeFetch,
+    ...(o.hear ? { hear: o.hear } : {}),
   })
   return { bots, calls, sent, state: () => state, finish: () => { stopped = true } }
 }
@@ -376,4 +380,48 @@ test('an approval question Telegram refuses doesn\'t stop the next one being ask
   assert.match(asked[1].body.text, /ls/)
   finish()
   await new Promise((r) => setTimeout(r, 800))
+})
+
+test('voice messages and audio reach the agent as their transcript, billed through the host; a failure says why', async () => {
+  const heard: { agent: string; bytes: string; mimeType: string; seconds?: number }[] = []
+  const { bots, calls, sent } = setup({
+    hear: async (e, audio, mimeType, seconds) => {
+      heard.push({ agent: e.agent, bytes: audio.toString(), mimeType, ...(seconds ? { seconds } : {}) })
+      return mimeType === 'audio/mpeg' ? { error: 'the speech-to-text service failed' } : { text: '  remind me to\n call mom ' }
+    },
+  })
+  await bots.startAll()
+  const secret = calls.find((c) => c.method === 'setWebhook')!.body.secret_token
+  const code = new URL(bots.linkUrl('did:plc:owner', 'a1')).searchParams.get('start')!
+  let id = 1
+  const msg = (m: Record<string, unknown>) => JSON.stringify({ message: { message_id: id++, from: { id: 42, first_name: 'Cam' }, chat: { id: 42, type: 'private' }, ...m } })
+  bots.hook('languid', secret, msg({ text: `/start ${code}` }))
+  await wait()
+
+  bots.hook('languid', secret, msg({ voice: { file_id: 'v1', file_unique_id: 'u1', duration: 5, mime_type: 'audio/ogg', file_size: 10 } }))
+  await wait()
+  assert.deepEqual(heard[0], { agent: 'a1', bytes: 'OggS voice', mimeType: 'audio/ogg', seconds: 5 })
+  assert.equal(sent.at(-1).input.text, '[voice message, 5s, transcript: "remind me to call mom"]')
+
+  bots.hook('languid', secret, msg({ caption: 'this one', audio: { file_id: 'a1', file_unique_id: 'u2', duration: 61, mime_type: 'audio/mpeg', file_name: 'song.mp3', file_size: 10 } }))
+  await wait()
+  assert.equal(sent.at(-1).input.text, 'this one\n[audio: song.mp3, 61s: couldn\'t be transcribed (the speech-to-text service failed)]')
+
+  // Too big to fetch: not downloaded, and the agent hears why.
+  bots.hook('languid', secret, msg({ voice: { file_id: 'v2', file_unique_id: 'u3', duration: 900, mime_type: 'audio/ogg', file_size: 50 * 1024 * 1024 } }))
+  await wait()
+  assert.equal(heard.length, 2)
+  assert.match(sent.at(-1).input.text, /^\[voice message, 900s: couldn't be transcribed \(it's over 8 MB\)\]$/)
+})
+
+test('without a transcriber, a voice message is named and the agent hears why', async () => {
+  const { bots, calls, sent } = setup()
+  await bots.startAll()
+  const secret = calls.find((c) => c.method === 'setWebhook')!.body.secret_token
+  const code = new URL(bots.linkUrl('did:plc:owner', 'a1')).searchParams.get('start')!
+  bots.hook('languid', secret, JSON.stringify({ message: { message_id: 1, from: { id: 42, first_name: 'Cam' }, chat: { id: 42, type: 'private' }, text: `/start ${code}` } }))
+  await wait()
+  bots.hook('languid', secret, JSON.stringify({ message: { message_id: 2, from: { id: 42, first_name: 'Cam' }, chat: { id: 42, type: 'private' }, voice: { file_id: 'v1', duration: 3, mime_type: 'audio/ogg' } } }))
+  await wait()
+  assert.equal(sent.at(-1).input.text, "[voice message, 3s: couldn't be transcribed (voice messages are not set up on this service)]")
 })

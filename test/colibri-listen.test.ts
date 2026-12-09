@@ -3,11 +3,12 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { backoffMs, colibriId, colibriImages, colibriMessage, colibriWake, ColibriListener, heardOf, parseFrame, placeOf, socketUrl, SYNC, wakes, type ColibriEntry, type ColibriNotification, type ListenHost, type SocketLike, type WakeAgent, type WakeSignals } from '../src/colibri-listen.ts'
+import { backoffMs, colibriId, colibriImages, hearFiles, colibriMessage, colibriWake, ColibriListener, heardOf, parseFrame, placeOf, socketUrl, SYNC, wakes, type ColibriEntry, type ColibriNotification, type ListenHost, type SocketLike, type WakeAgent, type WakeSignals } from '../src/colibri-listen.ts'
 import { Inbound } from '../src/inbound/index.ts'
 import type { ColibriSettings } from '../src/records.ts'
 import { colibriWindows, GuestLimits } from '../src/inbound/guard.ts'
 import { COLIBRI, colibriCheck, colibriLevel, runColibri, type AppViewCall } from '../src/colibri.ts'
+import type { ColibriFile } from '../src/colibri-route.ts'
 
 const COMMUNITY = 'did:plc:community0000000000000000'
 const ME = 'did:plc:agent00000000000000000000'
@@ -593,4 +594,29 @@ test('images: a mention with a screenshot wakes with the image (from the listing
   assert.deepEqual(await colibriImages([{ url: 'https://x/a', mimeType: 'image/png' }], async () => new TextEncoder().encode('<html>').buffer), [])
   assert.equal((await colibriImages([{ url: 'https://x/a', previewUrl: 'https://x/p', mimeType: 'image/jpeg' }], async (u) => (u === 'https://x/a' ? PNG : undefined)))[0].mimeType, 'image/png')
   assert.equal((await colibriImages(Array.from({ length: 6 }, (_, i) => ({ url: `https://x/${i}`, mimeType: 'image/png' })), async () => PNG)).length, 4)
+})
+
+test('audio: a voice file reaches the agent as its transcript; without a transcriber it is named; a failed fetch says why', async () => {
+  const n = note()
+  const view = { uri: n.message!.uri, rkey: n.message!.rkey, channel: CHANNEL, author: { did: OTHER, handle: 'alice.test' }, text: n.message!.text, createdAt: new Date().toISOString(), attachments: [{ url: 'https://cdn.test/memo.ogg', mimeType: 'audio/ogg; codecs=opus', name: 'memo.ogg', size: 100 }] }
+  const got: { text: string }[] = []
+  const inbound = new Inbound<ColibriEntry>({ send: async (_e, input) => (got.push(input), { run: 'r1', thread: 'th', accepted: 'started', since: 0 }), run: () => undefined, answer: async () => false, log: () => undefined })
+  const heard: { mimeType: string; size: number }[] = []
+  const r = await colibriWake(
+    inbound,
+    wakeAgent({ messages: [view], fetchFile: async (url, max) => (assert.equal(url, 'https://cdn.test/memo.ogg'), assert.ok((max ?? 0) > 5 * 1024 * 1024), new Uint8Array(100).buffer), hear: async (audio, mimeType) => (heard.push({ mimeType, size: audio.length }), { text: 'ship it' }) }),
+    heardOf(n, ME),
+    signals(),
+    { community: 'The Ring' },
+  )
+  assert.equal(r.taken, true)
+  assert.deepEqual(heard, [{ mimeType: 'audio/ogg', size: 100 }])
+  assert.match(got[0].text, /what time is it\? \[audio: memo\.ogg, transcript: "ship it"\]<\/channel_message>/)
+
+  const files: ColibriFile[] = [{ url: 'https://x/a.mp3', mimeType: 'audio/mpeg' }, { url: 'https://x/b.png', mimeType: 'image/png' }]
+  await hearFiles(files, {})
+  assert.equal(files[0].heard, undefined)
+  await hearFiles(files, { fetchFile: async () => undefined, hear: async () => ({ text: 'x' }) })
+  assert.deepEqual(files[0].heard, { error: "it couldn't be downloaded" })
+  assert.equal(files[1].heard, undefined)
 })

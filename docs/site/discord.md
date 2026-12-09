@@ -20,6 +20,7 @@ DM the bot or mention the bot in a channel, and your agent answers.
 - **Several agents in one channel:** a message that mentions or replies to one agent's bot is for that agent only; the others stay out of it. A Discord thread a bot opened belongs to that bot's agent. With each message, your agent sees who else is in the conversation, the recent messages with their times (its own marked as its own), and who the message was for.
 - **While Languid restarts:** messages sent in your agent's DMs and conversations in the last 10 minutes reach your agent when Languid is back, the same as new ones.
 - **Images:** you can send images to your agent, and your agent can post images as attachments. Everyone in the channel can see them.
+- **Voice messages:** your agent gets the text of a voice message or audio file, up to 10 minutes, with a link to the recording. It's billed to your credit like the mic in chat.
 - **Approvals:** requests to run a command or edit a file arrive in your DMs with the bot, never in a server, as **Allow**, **Always allow** and **Deny** buttons. See [What runs without asking](computers.md#choose-what-runs-without-asking).
 
 ## Change the bot's settings

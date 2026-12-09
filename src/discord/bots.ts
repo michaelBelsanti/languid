@@ -10,6 +10,8 @@ import type { MessageAttachment } from '../store.ts'
 import { callDetail, callIntention } from '../web.ts'
 import { DiscordError, Gateway, INTENTS, rest, splitMessage } from './gateway.ts'
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from '../images.ts'
+import { audioType, MAX_AUDIO_BYTES } from '../transcribe.ts'
+import { heardNote, type Heard } from '../inbound/heard.ts'
 import { isTransientModelError } from '../harness.ts'
 import { addressingOf, conversationContext, displayName, HISTORY_MESSAGES, messageTime, type DiscordMessage, type DiscordUser } from './context.ts'
 import { DEFAULT_QUIET, quietLabel, quietMs } from '../inbound/debounce.ts'
@@ -26,6 +28,11 @@ const MISSED_MS = 10 * 60_000
 /** At most this many of its places are read for missed messages, and this many messages in each. */
 const MISSED_PLACES = 20
 const MISSED_MESSAGES = 20
+
+/** Discord's flag on a voice message (MessageFlags.IS_VOICE_MESSAGE). */
+const VOICE_MESSAGE_FLAG = 1 << 13
+/** Most audio attachments one message has transcribed. */
+const MAX_HEARD_PER_MESSAGE = 3
 
 export interface DiscordBotEntry {
   /** The Discord application's id; its key in state.discordBots. */
@@ -86,6 +93,8 @@ export interface BotHost {
   /** Guest limits shared with the other apps. */
   guestLimits?: GuestLimits
   log(line: string): void
+  /** Voice messages and audio as text for the bot's agent, billed to its owner (src/transcribe.ts); without it they're only linked. */
+  hear?(bot: DiscordBotEntry, audio: Buffer, mimeType: string, seconds?: number): Promise<Heard>
   /** A message's first sign of an answer (typing or a reply), from when it arrived; its run's start. Numbers only (src/health.ts). */
   replied?(bot: string, firstMs: number, runStartMs: number, lagMs?: number): void
 }
@@ -736,6 +745,7 @@ export class DiscordBots {
     // Images go to the model as images (up to MAX_IMAGES, each up to MAX_IMAGE_BYTES); anything else as a link.
     const images: { data: string; mimeType: string }[] = []
     const attachments: string[] = []
+    let heardAudio = 0
     for (const a of m.attachments ?? []) {
       const type = String(a.content_type ?? '').split(';')[0]
       if (IMAGE_TYPES.has(type) && a.size <= MAX_IMAGE_BYTES && images.length < MAX_IMAGES) {
@@ -745,6 +755,29 @@ export class DiscordBots {
           attachments.push(`[image: ${a.filename}]`)
           continue
         }
+      }
+      // Voice messages and audio files: their transcript, with the link to the original (Whisper, src/transcribe.ts).
+      if (audioType(type) && heardAudio < MAX_HEARD_PER_MESSAGE) {
+        heardAudio++
+        const voice = ((m.flags ?? 0) & VOICE_MESSAGE_FLAG) !== 0
+        const what = voice ? 'voice message' : `audio: ${String(a.filename).slice(0, 80)}`
+        const seconds = Number(a.duration_secs) || undefined
+        let heard: Heard
+        if (!this.host.hear) heard = { error: 'voice messages are not set up on this service' }
+        else if (a.size > MAX_AUDIO_BYTES) heard = { error: `it's over ${MAX_AUDIO_BYTES / 1024 / 1024} MB` }
+        else {
+          let bytes: ArrayBuffer | undefined
+          try {
+            const r = await fetch(a.url, { signal: AbortSignal.timeout(30_000) })
+            if (r.ok) bytes = await r.arrayBuffer()
+            else this.host.log(`discord ${e.name}: an audio attachment couldn't be fetched (HTTP ${r.status})`)
+          } catch (err) {
+            this.host.log(`discord ${e.name}: an audio attachment couldn't be fetched: ${err instanceof Error ? err.message : String(err)}`)
+          }
+          heard = bytes && bytes.byteLength <= MAX_AUDIO_BYTES ? await this.host.hear(e, Buffer.from(bytes), type, seconds) : { error: "it couldn't be downloaded" }
+        }
+        attachments.push(heardNote(what, heard, seconds, a.url))
+        continue
       }
       attachments.push(`[attachment: ${a.filename} ${a.url}]`)
     }

@@ -7,6 +7,7 @@ import { budgetLeft, managedPrice } from './owners.ts'
 import { recordUsage } from './usage.ts'
 import { meterTranscription } from './meter.ts'
 import type { StateView } from './state-access.ts'
+export type { Heard } from './inbound/heard.ts'
 
 /** The model, as usage shows it. */
 export const TRANSCRIBE_MODEL = 'together/openai/whisper-large-v3'
@@ -17,13 +18,16 @@ export const MAX_SECONDS = 300
 /** And at most this big (5 minutes of Opus is well under 2 MB). */
 export const MAX_AUDIO_BYTES = 8 * 1024 * 1024
 
-const EXTENSIONS: Record<string, string> = { 'audio/webm': 'webm', 'audio/ogg': 'ogg', 'audio/mp4': 'm4a', 'audio/mpeg': 'mp3', 'audio/wav': 'wav', 'audio/x-m4a': 'm4a' }
+const EXTENSIONS: Record<string, string> = { 'audio/webm': 'webm', 'audio/ogg': 'ogg', 'audio/opus': 'ogg', 'audio/mp4': 'm4a', 'audio/m4a': 'm4a', 'audio/mpeg': 'mp3', 'audio/mp3': 'mp3', 'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/wave': 'wav', 'audio/x-m4a': 'm4a', 'audio/flac': 'flac', 'audio/x-flac': 'flac' }
 
 /** The recording's type without codecs, if it's one Whisper reads. */
 export function audioType(mimeType: unknown): string | undefined {
   const t = typeof mimeType === 'string' ? mimeType.split(';')[0].trim().toLowerCase() : ''
   return t in EXTENSIONS ? t : undefined
 }
+
+/** A voice message or audio file heard in a chat app (Telegram, Discord, Colibri) is transcribed if at most this long. */
+export const MAX_HEARD_SECONDS = 600
 
 /** Where voice goes: the operator's own server (LANGUID_TRANSCRIBE_URL), else Together on its key, else nowhere. */
 export function transcribeEndpoint(env: NodeJS.ProcessEnv = process.env): { url: string; key?: string; model: string; own: boolean } | undefined {

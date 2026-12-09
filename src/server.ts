@@ -124,7 +124,7 @@ import { CHANNELS, comailConfig, deliver, isOn, notice, NotifyLimiter, PendingNo
 import { checkCredit, confirmLinkEmail, sendAccountEmail, type MailDeps } from './account-email.ts'
 import { NOTIFY_JS, SW_JS } from './notify-page.ts'
 import { SEARCH_ACTIONS } from './search-settings.ts'
-import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_SECONDS, transcribe, transcribeRefusal } from './transcribe.ts'
+import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_HEARD_SECONDS, MAX_SECONDS, transcribe, transcribeRefusal, type Heard } from './transcribe.ts'
 import { publishedClientRelease } from './client-release.ts'
 import { aboutYouPage } from './about-you-page.ts'
 import { ago, agentAskLabel, agentState, isOwnAccountAgent, setHandleExample, accountPage, FIRST_TASK_MAX, firstJobFromText, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, WELCOME_JS, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, type CreditConnecting, isAgentHome, AGENT_COOKIE, agentBase, setAgentHandles, APP_RAIL, APP_AGENT, agentSwitch, appRail, page, callChange, CHAT_JS, chatPage, modelMenuRest, DOCS_JS, esc, NAV_JS, FORMS_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, flowPage, APP_ICON, appManifest, COLOR_SCHEME_HINT, suggestedAgentBase, type ChatCall, type ChatItem, installCommandWindows, newAgentPage, SETTINGS_NAV, settingsNav, agentHead, type AgentTab, aboutFlowPage, aboutStateFrom, ABOUT_STEPS, type AboutState, type AboutStep, spaceRequestPage } from './web.ts'
@@ -3975,10 +3975,38 @@ export function createService(opts: ServeOptions) {
       throw new XrpcHttpError(502, 'TranscriptionFailed', "couldn't turn that recording into text; try again")
     })
     const billed = Number.isFinite(seconds) ? seconds : Math.min(MAX_SECONDS, Math.max(1, Number(heard) || 1))
-    const state = readState()
-    chargeTranscription(state, caller.did, agent, Math.min(billed, MAX_SECONDS * 2))
-    saveState(state)
+    chargeVoice(caller.did, agent, Math.min(billed, MAX_SECONDS * 2))
     return { text }
+  }
+  /** Bills `seconds` of transcription to `owner` under `agent`. */
+  function chargeVoice(owner: string, agent: string, seconds: number) {
+    const state = readState()
+    chargeTranscription(state, owner, agent, seconds)
+    saveState(state)
+  }
+  /**
+   * A voice message or audio file heard in a chat app (Telegram, Discord, Colibri), as text for
+   * `agent`, billed to `owner`'s credit like the composer's mic. Never throws: the agent reads why
+   * there's no transcript and can say so (Cameron, 2026-12-09: a Telegram voice message got "I can't
+   * listen to voice messages").
+   */
+  async function transcribeHeard(owner: string, agent: string, audio: Buffer, mimeType: string, heard?: number): Promise<Heard> {
+    if (!canTranscribe()) return { error: 'voice messages are not set up on this service' }
+    const type = audioType(mimeType)
+    if (!type) return { error: `${String(mimeType || 'this kind of audio').slice(0, 40)} isn't a format it reads` }
+    if (!audio.length) return { error: 'it was empty' }
+    if (audio.length > MAX_AUDIO_BYTES) return { error: `it's over ${MAX_AUDIO_BYTES / 1024 / 1024} MB` }
+    if (heard && heard > MAX_HEARD_SECONDS) return { error: `it's over ${MAX_HEARD_SECONDS / 60} minutes` }
+    if (transcribeRefusal(reads.view(), owner)) return { error: "the owner's credit on Languid has run out" }
+    try {
+      const { text, seconds } = await (opts.transcribe ?? transcribe)(audio, type)
+      const billed = Number.isFinite(seconds) ? seconds : Math.max(1, Number(heard) || 1)
+      chargeVoice(owner, agent, Math.min(billed, MAX_HEARD_SECONDS))
+      return { text }
+    } catch (e) {
+      log(`transcribe heard audio for ${agent} failed: ${e instanceof Error ? e.message : String(e)}`)
+      return { error: 'the speech-to-text service failed' }
+    }
   }
   // ---- web search and fetch (src/web-search.ts) ----------------------------------------------------
   // Agents search through st.webHost; outside clients through ai.languid.web.search and
@@ -8761,6 +8789,7 @@ export function createService(opts: ServeOptions) {
     inboundFailed,
     guestLimits,
     log,
+    hear: (bot, audio, mimeType, seconds) => transcribeHeard(bot.owner, bot.agent, audio, mimeType, seconds),
     replied: (bot, firstMs, runStartMs, lagMs) => health.discordReply(bot, firstMs, runStartMs, lagMs),
   })
   observeRest((kind, what) => health.discordApi(kind, what))
@@ -8790,6 +8819,7 @@ export function createService(opts: ServeOptions) {
     log,
     origin: () => serviceOrigin(),
     sharedToken: () => process.env.TELEGRAM_BOT_TOKEN || undefined,
+    hear: (e, audio, mimeType, seconds) => transcribeHeard(e.owner, e.agent, audio, mimeType, seconds),
   })
 
   /**
@@ -8896,6 +8926,7 @@ export function createService(opts: ServeOptions) {
           call: (nsid, o) => call(nsid, o),
           shown: { get: (place) => colibriShown.get(shownKey(place)), set: (place, at) => colibriShown.set(shownKey(place), at) },
           note: (line) => log(`colibri ${agent}: ${line}`),
+          hear: (audio, mimeType, seconds) => transcribeHeard(owner, agent, audio, mimeType, seconds),
         },
         heard,
         signals,
