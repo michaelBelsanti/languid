@@ -2,7 +2,7 @@
   "rules": {
     "correctness/noUnusedVariables": 2,
     "languid/silentCatch": 133,
-    "suspicious/noEmptyBlockStatements": 257,
+    "suspicious/noEmptyBlockStatements": 253,
     "suspicious/noExplicitAny": 1433
   },
   "files": {
@@ -123,6 +123,9 @@
       "suspicious/noEmptyBlockStatements": 2,
       "suspicious/noExplicitAny": 8
     },
+    "src/durable.ts": {
+      "suspicious/noEmptyBlockStatements": 1
+    },
     "src/evals.ts": {
       "languid/silentCatch": 1,
       "suspicious/noEmptyBlockStatements": 2,
@@ -159,7 +162,6 @@
       "suspicious/noExplicitAny": 2
     },
     "src/images.ts": {
-      "suspicious/noEmptyBlockStatements": 1,
       "suspicious/noExplicitAny": 1
     },
     "src/inbound/follow.ts": {
@@ -169,7 +171,7 @@
       "languid/silentCatch": 1
     },
     "src/jobs.ts": {
-      "suspicious/noEmptyBlockStatements": 5,
+      "suspicious/noEmptyBlockStatements": 4,
       "suspicious/noExplicitAny": 1
     },
     "src/letta-export.ts": {
@@ -241,7 +243,7 @@
     },
     "src/oauth.ts": {
       "languid/silentCatch": 9,
-      "suspicious/noEmptyBlockStatements": 6,
+      "suspicious/noEmptyBlockStatements": 4,
       "suspicious/noExplicitAny": 7
     },
     "src/ops-issues.ts": {
@@ -321,7 +323,7 @@
       "suspicious/noEmptyBlockStatements": 4
     },
     "src/sealed-credentials.ts": {
-      "suspicious/noEmptyBlockStatements": 2,
+      "suspicious/noEmptyBlockStatements": 1,
       "suspicious/noExplicitAny": 1
     },
     "src/sensitive-paths.ts": {
@@ -351,7 +353,6 @@
       "languid/silentCatch": 1
     },
     "src/state.ts": {
-      "suspicious/noEmptyBlockStatements": 1,
       "suspicious/noExplicitAny": 2
     },
     "src/step.ts": {
@@ -512,7 +513,7 @@
       "suspicious/noExplicitAny": 5
     },
     "test/discord.test.ts": {
-      "suspicious/noEmptyBlockStatements": 2,
+      "suspicious/noEmptyBlockStatements": 3,
       "suspicious/noExplicitAny": 13
     },
     "test/e2e.test.ts": {
