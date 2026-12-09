@@ -101,6 +101,7 @@ pub const MONO: &str = if cfg!(target_os = "macos") {
 pub const T_XS: f32 = 12.;
 pub const T_SM: f32 = 14.;
 pub const T_MD: f32 = 16.;
+pub const T_LG: f32 = 18.;
 pub const D_SM: f32 = 20.;
 pub const D_MD: f32 = 24.;
 

@@ -6,6 +6,7 @@
 
 mod api;
 mod input;
+mod markdown;
 mod theme;
 
 use api::{Client, LoginPoll, LoginStart, ThreadInfo, Turn};
@@ -494,55 +495,6 @@ fn running(t: Theme) -> impl IntoElement {
         )
 }
 
-/// A reply's text: paragraphs, with fenced code as a Block.
-fn rich(text: &str, t: Theme) -> gpui::Div {
-    let mut out = div().flex().flex_col().gap(px(S3));
-    let mut in_code = false;
-    let mut code = String::new();
-    let mut para = String::new();
-    let flush = |out: gpui::Div, para: &mut String| {
-        if para.trim().is_empty() {
-            para.clear();
-            return out;
-        }
-        let p = std::mem::take(para);
-        out.child(div().child(p.trim_end().to_string()))
-    };
-    for line in text.lines() {
-        if line.trim_start().starts_with("```") {
-            if in_code {
-                out = out.child(
-                    div()
-                        .bg(t.code)
-                        .rounded(px(R_BLOCK))
-                        .px(px(S4))
-                        .py(px(S3))
-                        .font_family(MONO)
-                        .text_size(px(T_SM))
-                        .child(std::mem::take(&mut code).trim_end().to_string()),
-                );
-            } else {
-                out = flush(out, &mut para);
-            }
-            in_code = !in_code;
-            continue;
-        }
-        if in_code {
-            code.push_str(line);
-            code.push('\n');
-        } else if line.trim().is_empty() {
-            out = flush(out, &mut para);
-        } else {
-            para.push_str(line);
-            para.push('\n');
-        }
-    }
-    if in_code && !code.is_empty() {
-        para.push_str(&code);
-    }
-    flush(out, &mut para)
-}
-
 // ---- Screens -------------------------------------------------------------------------------
 
 impl Languid {
@@ -789,7 +741,7 @@ impl Languid {
             );
         }
         let mut last_user = false;
-        for turn in &self.turns {
+        for (n, turn) in self.turns.iter().enumerate() {
             match turn {
                 Turn::User(text) => {
                     log = log.child(
@@ -823,7 +775,7 @@ impl Languid {
                                 .child(format!("Done · {steps} step{}", if *steps == 1 { "" } else { "s" })),
                         );
                     }
-                    log = log.child(reply.child(rich(text, t).text_color(t.fg)));
+                    log = log.child(reply.child(markdown::render(&markdown::parse(text), t, &format!("t{n}")).text_color(t.fg)));
                     last_user = false;
                 }
             }
@@ -846,7 +798,7 @@ impl Languid {
                     .child(doing),
             );
             if !live.partial.is_empty() {
-                block = block.child(rich(&live.partial, t).text_color(t.fg));
+                block = block.child(markdown::render(&markdown::parse(&live.partial), t, "live").text_color(t.fg));
             }
             log = log.child(block);
         }

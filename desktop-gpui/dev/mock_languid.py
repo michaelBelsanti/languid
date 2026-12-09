@@ -30,6 +30,8 @@ THREADS = {
             {"role": "toolResult", "content": [{"type": "text", "text": "..."}]},
             {"role": "assistant", "content": [{"type": "toolCall", "name": "bash"}, {"type": "toolCall", "name": "read"}]},
             {"role": "assistant", "content": [{"type": "text", "text": "CI resolves two copies of the parser, and your machine has one.\n\nPinning it in the workspace root fixes both packages:\n\n```\npnpm add -w @atproto/lex@0.4.0\npnpm install\n```\n\nThe second copy came from an old preview build."}]},
+            {"role": "user", "content": "What would you split out of notes?"},
+            {"role": "assistant", "content": [{"type": "text", "text": "The `notes` block is at ~19.9k/20k chars. I'd split it roughly like this:\n\n- **languid-ops**: harness quirks, deploy habits (`just deploy`, origin/main only), feedback filed.\n- **colibri**: invite links, *beta* namespace, The Ring membership.\n  - the 2026-12-02 tool name list\n- **projects**: repo census, ollama models on clipper.\n\n## Why\n\n1. Each block stays well under the limit.\n2. `block_replace` edits get cheaper.\n\n> Pinned `owner` stays as-is.\n\n| Block | Size |\n| --- | --- |\n| notes | 19,894 |\n| owner | 2,310 |\n\nSee [the memory docs](https://languid.ai/docs/memory). Want me to go ahead?"}]},
             {"role": "user", "content": "Pinned it. Green now, thanks."},
             {"role": "assistant", "content": [{"type": "text", "text": "Good. I'll keep an eye on the next few runs."}]},
         ]},
