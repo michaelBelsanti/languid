@@ -25,6 +25,6 @@ test('Allow removes the card and notes the answer on the call, with no decision 
   await page.click('#log .approval[data-id=c1] button.yes')
   await page.waitForSelector('#log .approval[data-id=c1]', { state: 'detached', timeout: 3000 })
   assert.deepEqual(fx.answers, [{ id: 'c1', approved: true }])
-  assert.match(await page.locator('#log details.tool[data-id=c1] .tool-name').textContent(), /you allowed/)
+  assert.match((await page.locator('#log details.tool[data-id=c1] .tool-name').textContent()) ?? '', /you allowed/)
   await page.close()
 })

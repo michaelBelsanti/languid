@@ -344,7 +344,7 @@ test('the agent writes and runs its own cases; the holdout is out of its reach; 
   assert.deepEqual(g.run.value.holdout, { cases: 1, passAll: 0, passAny: 0, mean: 0 })
   assert.equal(g.results.length, 1, 'the held-out trial is not in the agent\'s repo')
   // The PDS pages newest first, so a run's results come from the first page; the earlier run's are left out.
-  const fromGate = await new SpaceRepo(h.session, entry.space, entry.agent.did).listFrom(NSID.evalResult, gate.run.split('/').pop()!, 1)
+  const fromGate = await new SpaceRepo(h.session, entry.space, entry.agent.did).listFrom<{ run: string }>(NSID.evalResult, gate.run.split('/').pop()!, 1)
   assert.deepEqual(fromGate.map((r) => r.value.run), [gate.run])
   assert.equal(JSON.stringify(g).includes('secret'), false, 'nothing of the held-out case reaches the agent')
   const heldResults = await new SpaceRepo(owner, holdout).list(NSID.evalResult)

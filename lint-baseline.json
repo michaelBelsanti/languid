@@ -1,8 +1,8 @@
 {
   "rules": {
     "correctness/noUnusedVariables": 2,
-    "languid/silentCatch": 133,
-    "suspicious/noEmptyBlockStatements": 253,
+    "languid/silentCatch": 131,
+    "suspicious/noEmptyBlockStatements": 251,
     "suspicious/noExplicitAny": 1433
   },
   "files": {
@@ -116,7 +116,7 @@
     },
     "src/discord/bots.ts": {
       "languid/silentCatch": 11,
-      "suspicious/noEmptyBlockStatements": 3,
+      "suspicious/noEmptyBlockStatements": 2,
       "suspicious/noExplicitAny": 10
     },
     "src/discord/gateway.ts": {
@@ -163,9 +163,6 @@
     },
     "src/images.ts": {
       "suspicious/noExplicitAny": 1
-    },
-    "src/inbound/follow.ts": {
-      "languid/silentCatch": 2
     },
     "src/inbound/index.ts": {
       "languid/silentCatch": 1
@@ -371,7 +368,7 @@
     },
     "src/telegram/bots.ts": {
       "languid/silentCatch": 2,
-      "suspicious/noEmptyBlockStatements": 7,
+      "suspicious/noEmptyBlockStatements": 6,
       "suspicious/noExplicitAny": 18
     },
     "src/telemetry.ts": {

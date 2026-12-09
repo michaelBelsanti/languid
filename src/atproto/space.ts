@@ -203,13 +203,13 @@ export class SpaceRepo {
    * whole collection: eval results carry transcripts, and reading every one to find a run's took up to 70s
    * (ops log, 2026-12-09). Pages that aren't newest first fall back to reading everything.
    */
-  async listFrom<T = any>(collection: string, from: string, pageSize = 100): Promise<SpaceRecord<T>[]> {
+  async listFrom<T = unknown>(collection: string, from: string, pageSize = 100): Promise<SpaceRecord<T>[]> {
     const out: SpaceRecord<T>[] = []
     let cursor: string | undefined
     let last: string | undefined
     let ordered = true
     do {
-      let page: any
+      let page: { records: { collection: string; rkey: string; cid: string; value: T }[]; cursor?: string }
       try {
         page = await this.session.call('com.atproto.space.listRecords', { params: { space: this.space, repo: this.repo, collection, cursor, limit: pageSize } })
       } catch (e) {

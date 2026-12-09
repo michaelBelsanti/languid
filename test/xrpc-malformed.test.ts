@@ -36,7 +36,7 @@ test('malformed input to any XRPC method is refused, not a 500', { skip: skipWit
   const models = createModels()
   models.setProvider(fauxProvider().provider)
   const svc = createService({ host: '127.0.0.1', port: 0, token, limits: false, models: async () => models })
-  const url = `http://127.0.0.1:${((await svc.listen()).address() as any).port}`
+  const url = `http://127.0.0.1:${((await svc.listen()).address() as import('node:net').AddressInfo).port}`
   t.after(async () => {
     await svc.close()
     for (const did of [entry.agent.did, ...Object.values(state.authorities ?? {}).map((a) => a.did), state.owner!.did]) await deleteAccount(pds, did)
