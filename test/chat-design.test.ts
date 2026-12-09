@@ -64,13 +64,15 @@ test('with a computer, the composer has a permissions pill that starts at Ask fi
 test('a thread with messages is named in the header: agent / thread opens its menu, then ⌘K Threads, details and New thread', () => {
   const html = styled(chatPage({ ...view, thread: 't', items: [{ role: 'user', text: 'hi', at: '2026-11-14T00:00:00Z' }] }).body)
   assert.match(html, /<header class="rt-head"><label[^>]+aria-label="Menu"[^>]*>[^]*?<\/label><div class="crumb"><!--languid:app-agent--><button type="button" class="crumb-btn" id="thread-menu-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="thread-menu"><span class="title-edit" data-thread="t" data-name="Thread">Thread<\/span>/)
-  // The thread's menu: Rename, Archive, and Send feedback (the megaphone's old place).
+  // Send feedback: the megaphone beside search on a computer, and the thread menu's last item on a phone.
+  assert.match(html, /<div class="head-acts"><a class="k-chip" href="[^"]*" data-feedback[^>]*aria-label="Send feedback"[^>]*>[^]*?<\/a><a class="k-chip" href="[^"]*\?find"/)
+  // The thread's menu: Rename, Archive, Agent settings, and Send feedback (shown on a phone only).
   const menu = html.match(/<div class="menu thread-menu" id="thread-menu" role="menu" aria-label="Thread" hidden>([^]*?)<\/div><\/div>/)?.[1] ?? ''
   assert.deepEqual([...menu.matchAll(/<svg[^]*?<\/svg>([A-Z][a-z ]+)<\/(?:button|a)>/g)].map((m) => m[1]), ['Rename', 'Archive', 'Agent settings', 'Send feedback'])
   assert.match(menu, /href="\/feedback\?from=%2Fagents%2Fscout" data-feedback/)
   assert.doesNotMatch(html, /class="tb-feedback"|class="thread-bar"/)
-  // At the right: search (⌘K) as a magnifying glass, the details toggle, and the one filled pill.
-  assert.match(html, /<div class="head-acts"><a class="k-chip" href="\/agents\/scout\?find" data-find data-base="\/agents\/scout" aria-haspopup="dialog" aria-label="Search threads" title="Search threads \(⌘K\)"><svg[^]*?<\/svg><\/a><button type="button" class="details-toggle" id="details-toggle" aria-pressed="false" aria-controls="details"[^>]*>[^]*?<\/button><a class="new-pill" href="\/agents\/scout\?new"/)
+  // At the right: the megaphone, search (⌘K) as a magnifying glass, the details toggle, and the one filled pill.
+  assert.match(html, /<div class="head-acts"><a class="k-chip"[^>]*aria-label="Send feedback"[^>]*><svg[^]*?<\/svg><\/a><a class="k-chip" href="\/agents\/scout\?find" data-find data-base="\/agents\/scout" aria-haspopup="dialog" aria-label="Search threads" title="Search threads \(⌘K\)"><svg[^]*?<\/svg><\/a><button type="button" class="details-toggle" id="details-toggle" aria-pressed="false" aria-controls="details"[^>]*>[^]*?<\/button><a class="new-pill" href="\/agents\/scout\?new"/)
   assert.doesNotMatch(html, /class="empty"/)
   // A new thread has no thread to rename or archive yet.
   assert.match(styled(chatPage(view).body), /data-rename hidden>[^]*?data-archive hidden>/)

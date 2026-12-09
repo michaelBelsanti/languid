@@ -1300,8 +1300,12 @@ const STYLE = [
   'body.rt .crumb .title-input{width:min(32rem,60vw);height:36px;padding:0 14px;border:1px solid var(--fg);border-radius:var(--r-pill);background:var(--bg);color:var(--fg);font:inherit;font-size:var(--t-sm);outline:none}',
   'body.rt .thread-menu{position:absolute;top:calc(100% + 4px);left:0;z-index:25;min-width:13rem;display:flex;flex-direction:column;padding:6px;border:1px solid var(--line);border-radius:var(--r-panel);background:var(--bg)}',
   'body.rt .thread-menu .act{display:flex;align-items:center;gap:10px;min-height:36px;padding:0 10px;border:0;border-radius:10px;background:none;color:var(--fg);font:inherit;font-size:var(--t-sm);text-align:left;text-decoration:none;cursor:pointer}',
+  // Its buttons sit in a column: no button+button gap (Archive stood 8px right of Rename).
+  'body.rt .thread-menu .act{margin:0}',
   'body.rt .thread-menu .act:hover,body.rt .thread-menu .act:focus-visible{background:var(--tint2)}body.rt .thread-menu svg{width:16px;height:16px;flex:none;color:var(--muted)}',
   'body.rt .head-acts{flex:none;display:flex;align-items:center;gap:8px;color:var(--muted)}',
+  // Send feedback is the header's megaphone on a computer (Cameron, 2026-12-09: "next to the magnifying glass"), the thread menu's on a phone.
+  '@media(min-width:48rem){body.rt .thread-menu .fb-menu{display:none}}',
   // Search threads (⌘K): a magnifying glass in the details toggle's box (Cameron, 2026-12-08).
   'body.rt .k-chip{display:flex;align-items:center;justify-content:center;width:32px;height:28px;padding:0;border:1px solid var(--line);border-radius:var(--r-pill);color:var(--fg);text-decoration:none;box-sizing:border-box}body.rt .k-chip svg{width:16px;height:16px}',
   `body.rt .k-chip:hover{background:var(--tint);color:var(--fg)}`,
@@ -5137,9 +5141,11 @@ export function chatPage(v: ChatView): Page {
     `<button type="button" role="menuitem" class="act" data-rename${v.thread ? '' : ' hidden'}>${ICON_RENAME}Rename</button>` +
     `<button type="button" role="menuitem" class="act" data-archive${v.thread ? '' : ' hidden'}>${ICON_ARCHIVE}Archive</button>` +
     `<a role="menuitem" class="act" href="${base}/settings">${NAV_GEAR}Agent settings</a>` +
-    `<a role="menuitem" class="act" href="${esc(feedbackHref(base))}" data-feedback aria-haspopup="dialog" aria-expanded="false">${ICON_FEEDBACK}Send feedback</a>` +
+    // On a phone, where the header has no room for the megaphone, Send feedback is here instead.
+    `<a role="menuitem" class="act fb-menu" href="${esc(feedbackHref(base))}" data-feedback aria-haspopup="dialog" aria-expanded="false">${ICON_FEEDBACK}Send feedback</a>` +
     `</div></div>` +
     `<div class="head-acts">` +
+    `<a class="k-chip" href="${esc(feedbackHref(base))}" data-feedback aria-haspopup="dialog" aria-expanded="false" aria-label="Send feedback" title="Send feedback">${ICON_FEEDBACK}</a>` +
     `<a class="k-chip" href="${base}?find" data-find data-base="${esc(base)}" aria-haspopup="dialog" aria-label="Search threads" title="Search threads (⌘K)">${ICON_SEARCH}</a>` +
     `<button type="button" class="details-toggle" id="details-toggle" aria-pressed="false" aria-controls="details" aria-label="Thread details" title="Thread details">${ICON_PANEL}</button>` +
     `<a class="new-pill" href="${base}?new" data-nav="new-thread" aria-label="New thread"><span>New thread</span>${ICON_PLUS}</a>` +
