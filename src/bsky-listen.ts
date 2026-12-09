@@ -156,7 +156,7 @@ export function bskyTurn(n: BskyNotification, o: { self: string; parents: BskyPo
     DATA_NOTE,
     'Use your judgement about whether to answer. To reply on Bluesky, create an app.bsky.feed.post record in your own repo (com.atproto.repo.createRecord) with text (at most 300 characters), createdAt, and ' +
       `reply ${JSON.stringify({ root, parent })}. ` +
-      'Stay quiet if it needs nothing from you. Nothing you write here is posted unless you create that record.',
+      'Nothing you write here is posted unless you create that record. Creating it asks your owner first when your rules say so, with the post shown to them to approve, so create it rather than asking them in your reply.',
   ]
     .filter(Boolean)
     .join('\n\n')

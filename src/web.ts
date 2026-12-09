@@ -4252,6 +4252,8 @@ export interface ChatView {
   voice?: boolean
   /** Auto approvals (src/auto-approve.ts): on, or off because the owner is out of credit. */
   autoApproval?: 'on' | 'no_credit'
+  /** Someone outside Languid writes in this thread (src/thread-origin.ts): its runs ask first, whatever the agent's setting. */
+  outside?: boolean
   /** Models this owner picked lately, newest first. Values are provider/model IDs. */
   recentModels?: string[]
   /** Tools that run on a computer without asking: its ai.languid.computer.permissions records. */
@@ -4543,6 +4545,10 @@ function callLabel(tool: string, args: string, computer?: string, state = 'runni
   )
 }
 
+/** Tools whose result is a note to the agent only (wait_for_owner's "Marked: …"): the chat shows the call, not that note, unless it failed. chat.js has the same. */
+export const AGENT_ONLY_OUTPUT: ReadonlySet<string> = new Set(['wait_for_owner', 'dismiss'])
+const shownOutput = (tool: string, output: string | undefined, isError?: boolean) => (output === undefined || (AGENT_ONLY_OUTPUT.has(tool) && !isError) ? '' : output)
+
 /** Tools whose names mean nothing to a person, in plain words; any other tool shows its own name. chat.js has the same. */
 export const TOOL_LABEL: Record<string, string> = {
   xrpc: 'ATProto', web_fetch: 'Web page', web_search: 'Web search', send_message: 'Message', notify: 'Notification', task: 'Task',
@@ -4575,7 +4581,7 @@ function callHtml(c: ChatCall): string {
   const task = taskThread(c.tool, c.output)
   return (
     `<details class="tool${callState(c)}" data-id="${esc(c.id)}"><summary>${callLabel(c.tool, c.arguments, c.computer, callStateLabel(c), c.isError && c.output !== undefined && !c.activity ? failReason(c.output) : undefined)}</summary>` +
-    `<div class="io">${argsHtml(c.tool, c.arguments, 'args')}<pre class="out">${c.output === undefined ? '' : esc(clip(c.output))}</pre>` +
+    `<div class="io">${argsHtml(c.tool, c.arguments, 'args')}<pre class="out">${esc(clip(shownOutput(c.tool, c.output, c.isError)))}</pre>` +
     (task ? `<p class="task-link"><a href="?thread=${esc(task)}">Open thread</a></p>` : '') +
     `</div></details>`
   )
@@ -5018,10 +5024,10 @@ export function chatPage(v: ChatView): Page {
     : ''
   // Whether computer tools that change things ask first or just run: the agent's own setting (its config), which chat.js
   // saves when it changes, and sends with each message so it applies to the next run. Only computers run them.
-  const mode = v.approval ?? 'ask'
+  const mode = v.outside ? 'ask' : (v.approval ?? 'ask')
   const modeLabel = { ask: 'Ask first', allow: 'Allow all', auto: 'Auto' }[mode]
   const approvalPill = v.computers.length
-    ? `<button type="button" role="menuitem" class="row" id="approval" aria-haspopup="listbox" aria-expanded="false" aria-controls="approval-menu" data-value="${mode}" ` +
+    ? `<button type="button" role="menuitem" class="row" id="approval" aria-haspopup="listbox" aria-expanded="false" aria-controls="approval-menu" data-value="${mode}"${v.outside ? ' data-outside="1"' : ''} ` +
       `title="Whether ${esc(shown)} asks before bash, edit and write">${ICON_SHIELD}<b>Permissions</b><span>${modeLabel}</span>${ICON_CHEVRON}</button>`
     : ''
   const rules = v.alwaysAllowed ?? []
@@ -5033,9 +5039,11 @@ export function chatPage(v: ChatView): Page {
     ? `<div class="menu" id="approval-menu" role="listbox" aria-label="Permissions" hidden>` +
       `<div class="menu-head"><b>Permissions</b><span>commands and file changes</span></div>` +
       option('ask', 'Ask first', mode === 'ask', '', 'asks every time') +
-      option('allow', 'Allow all', mode === 'allow', '', 'never asks') +
-      option('auto', 'Auto', mode === 'auto', '', v.autoApproval === 'no_credit' ? 'needs credit' : 'asks before risky steps') +
-      (v.autoApproval === 'no_credit' ? `<p class="menu-note">Auto needs credit. Add some on Billing; until then, ${esc(shown)} asks you every time.</p>` : '') +
+      (v.outside
+        ? `<p class="menu-note">Someone outside Languid wrote in this thread, so ${esc(shown)} asks you before every step here.</p>`
+        : option('allow', 'Allow all', mode === 'allow', '', 'never asks') +
+          option('auto', 'Auto', mode === 'auto', '', v.autoApproval === 'no_credit' ? 'needs credit' : 'asks before risky steps')) +
+      (!v.outside && v.autoApproval === 'no_credit' ? `<p class="menu-note">Auto needs credit. Add some on Billing; until then, ${esc(shown)} asks you every time.</p>` : '') +
       `<div class="rules" data-rules${rules.length ? '' : ' hidden'}><div class="menu-label">Runs without asking</div>${rules.map(ruleRow).join('')}</div>` +
       `</div>`
     : ''
@@ -5701,6 +5709,8 @@ export const CHAT_JS = String.raw`(() => {
   const approvalMenu = document.getElementById('approval-menu')
   function choosePermission(value, runId) {
     if (approvalPicker) setChoice(approvalPicker, approvalMenu, value)
+    // A thread someone outside wrote in only offers Ask first: picking it there leaves the agent's own setting alone.
+    if (approvalPicker?.dataset.outside) return Promise.resolve()
     api('/approval-mode', { approval: value }).catch((err) => { status.textContent = upper(err.message) })
     if (!runId) return Promise.resolve()
     return api('/runs/' + encodeURIComponent(runId) + '/mode', { approval: value }).catch((err) => {
@@ -6369,6 +6379,7 @@ export const CHAT_JS = String.raw`(() => {
   }
   // The same as TOOL_LABEL, failReason and clipUrls in web.ts.
   const TOOL_LABEL = ${JSON.stringify(TOOL_LABEL)}
+  const AGENT_ONLY_OUTPUT = new Set(${JSON.stringify([...AGENT_ONLY_OUTPUT])})
   function failReason(output) {
     const t = String(output || '').split(/\n\s*Received arguments:/)[0].trim().split('\n')[0].replace(/^Error:\s*/i, '').trim()
     return t.length > 60 ? t.slice(0, 59) + '…' : t
@@ -6779,7 +6790,7 @@ export const CHAT_JS = String.raw`(() => {
     } else if (e.type === 'tool_result') {
       const d = byId('details.tool', e.id) || addCall(callNode({ id: e.id, tool: e.tool, arguments: '' }))
       const out = e.output.length > 4000 ? e.output.slice(0, 4000) + '\n… (' + (e.output.length - 4000) + ' more characters)' : e.output
-      d.querySelector('.out').textContent = out
+      d.querySelector('.out').textContent = AGENT_ONLY_OUTPUT.has(e.tool) && !e.isError ? '' : out
       const task = e.tool === 'task' ? /(?:^|\n)(?:Task|Helper) thread: ([a-z0-9]+)\s*$/.exec(e.output || '') : null
       if (task && !d.querySelector('.task-link')) {
         const a = el('a', null, 'Open thread')

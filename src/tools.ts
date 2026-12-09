@@ -319,7 +319,8 @@ export const TOOL_SPECS: Spec[] = [
     executor: 'harness',
     description:
       'Mark this conversation as waiting on your owner. Call it when your reply asks them a question, needs their decision, or needs something only they can do before you can go on; then end your turn with that question. ' +
-      'Machines that run after a conversation goes quiet, and memory after conversations, leave it alone until they write in it again. Don\'t call it for an optional offer ("want me to…?") that you can go on without.',
+      'Machines that run after a conversation goes quiet, and memory after conversations, leave it alone until they write in it again. Don\'t call it for an optional offer ("want me to…?") that you can go on without. ' +
+      'Not for asking leave to do something one of your tools does (a post, a record, a command): make the call, and if it needs their yes, Languid shows them a card to approve and puts it in their Inbox.',
     parameters: obj({ need: str('What you need from them, in a few words, such as "pick a launch date"') }, ['need']),
   },
   {

@@ -217,6 +217,7 @@ import { isAdmin } from './admins.ts'
 import type { AgentActivity } from './signups.ts'
 import { describeRequest, describeScope, needsSignIn, onlySpaces, REQUEST_SCOPES, requestsOf, requestText, type ScopeChange } from './scope-change.ts'
 import { checkScopeChange, lexiconPublished } from './scope-check.ts'
+import { outsideApproval, outsideThread } from './thread-origin.ts'
 
 /** pi's thinking levels, weakest first: what a reasoning level may be. */
 const REASONING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
@@ -2044,6 +2045,13 @@ export function createService(opts: ServeOptions) {
   }
 
   /** startRunNow, noting a failure in the funnel when an owner's first message doesn't go through. */
+  /** Whether a run in `th` follows someone outside (src/thread-origin.ts): a turn already in it, or the one starting it. */
+  function outsideTurns(h: AgentStore, th: string, from?: Sender): boolean {
+    const o = { owner: h.entry.owner, self: h.entry.agent.did }
+    const next = from ? [{ value: { thread: th, role: 'user', author: from.did, via: from.via, guest: from.guest } }] : []
+    return outsideThread([...h.messages, ...next], th, o)
+  }
+
   async function startRun(...args: Parameters<typeof startRunNow>): ReturnType<typeof startRunNow> {
     try {
       return await startRunNow(...args)
@@ -2133,6 +2141,8 @@ export function createService(opts: ServeOptions) {
         try {
           th ??= (await h.newThread(`${via === 'web' ? 'chat' : 'run'} ${new Date().toISOString().slice(0, 16)}`)).rkey
           const thread = h.threads.find((t) => t.rkey === th)!.value
+          // A thread someone outside writes in (src/thread-origin.ts) never runs on Allow all or Auto.
+          if (outsideTurns(h, th, runSession.from)) approval = outsideApproval(approval)
           const had = thread.model
           if (picked && (had?.id !== picked.id || had?.provider !== picked.provider || had?.reasoning !== picked.reasoning)) await h.setThreadModel(th, picked)
           const content = images.length ? [{ type: 'text' as const, text }, ...images.map((i) => ({ type: 'image' as const, data: i.data, mimeType: i.mimeType }))] : text
@@ -2325,6 +2335,7 @@ export function createService(opts: ServeOptions) {
       // The chat's permission control, changed while the run goes: the calls still to come follow it.
       setMode: (m: ApprovalMode) => withLock(name, async () => {
         if (!runs.isCurrent(run) || stopped) return
+        if (outsideTurns(h, th)) m = outsideApproval(m)
         if (o.durable) await h.setChatApproval(th, m)
         approval = m
       }),
@@ -8121,8 +8132,9 @@ export function createService(opts: ServeOptions) {
           const control = runs.controls(r.id)
           await control?.setMode?.(approval)
           let allowed = 0
-          if (approval === 'allow' && control) {
-            const h = await store(name, caller.did)
+          const h = await store(name, caller.did)
+          // A thread someone outside writes in stays on Ask first (src/thread-origin.ts): nothing waiting is answered for the owner.
+          if (approval === 'allow' && control && !outsideTurns(h, r.thread)) {
             for (const id of [...control.approvals.keys()]) {
               const asked = r.events.findLast((e) => e.type === 'approval' && e.id === id) as Extract<RunEvent, { type: 'approval' }> | undefined
               if (asked?.tool === 'feedback_share' || (asked?.tool && CHANGE_CARD_TOOLS.has(asked.tool))) continue
@@ -11479,6 +11491,7 @@ export function createService(opts: ServeOptions) {
       autoApproval: autoRefusal(state, caller.did) ? 'no_credit' : 'on',
       alwaysAllowed: h.alwaysAllowed(),
       approval: permissionsOf(h),
+      ...(thread && outsideTurns(h, thread) ? { outside: true } : {}),
       computers: [...h.computers.keys()].map((m) => ({ name: m, online: h.runners.online(m) })),
       threads,
       thread,

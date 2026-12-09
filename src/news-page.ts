@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 311, date: '2026-12-09', title: 'Bluesky replies wait for your yes', body: 'When your agent wants to answer a Bluesky mention and you\u2019ve set posting to Ask, it now tries the post, so you get a card in the thread and an item in your Inbox to approve, in place of a question in its reply. Threads started from Bluesky, Discord or Telegram guests, Colibri or groups always ask first, whatever Permissions is set to.', href: '/docs/agents#wake-your-agent-on-bluesky-mentions' },
   { n: 310, date: '2026-12-09', title: 'Threads has its own page', body: 'Threads in the sidebar opens a page with all your agent\u2019s threads, where you can search them, see archived ones and archive more. \u2318K still opens quick search.', href: '/docs/agents#threads' },
   { n: 309, date: '2026-12-09', title: 'Model connections in one list', body: 'Settings \u2192 Models is one list: your Languid credit, then ChatGPT, Grok, Claude, OpenRouter, Gemini, Vertex AI and your own servers, each with Connect or Connected. A key\u2019s form opens under its row.', href: '/settings/models' },
   { n: 308, date: '2026-12-09', title: 'Threads pick up after a restart', body: 'When Languid restarts mid-reply, an open thread follows your agent as it picks the work back up, in place of stopping with steps stuck on Running. A step your agent didn\u2019t describe shows the methods it called, such as app.bsky.actor.getProfile, and steps on your Bluesky account are labelled ATProto.', href: '/docs/agents#threads' },

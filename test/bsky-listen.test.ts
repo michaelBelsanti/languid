@@ -155,3 +155,9 @@ test('a failed read is logged once, not every tick', async () => {
   for (let i = 0; i < 5; i++) await l.tick(NOW)
   assert.equal(lines.length, 1)
 })
+
+test('the wake prompt says posting asks the owner, not to ask in prose', () => {
+  const text = bskyTurn(parseNotification(notif({ text: 'test' }))!, { self: SELF, parents: [], owner: 'did:plc:owner' })
+  assert.doesNotMatch(text, /Stay quiet/)
+  assert.match(text, /create it rather than asking them in your reply/)
+})
