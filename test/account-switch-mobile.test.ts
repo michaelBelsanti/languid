@@ -16,7 +16,7 @@ test('another account in the rail menu can be tapped, on a phone and on a deskto
     accounts: [{ did: 'did:plc:void', handle: 'void.test' }, { did: 'did:plc:other', handle: 'other.test' }],
   })
   const html = String(view.body).replace(APP_RAIL, () => rail)
-  for (const size of [{ width: 393, height: 852, mobile: true }, { width: 1280, height: 800, mobile: false }]) {
+  for (const size of [{ width: 390, height: 844, mobile: true }, { width: 1280, height: 800, mobile: false }]) {
     const page = await browser.newPage({ viewport: { width: size.width, height: size.height }, isMobile: size.mobile, hasTouch: size.mobile })
     let switched = ''
     await page.route('http://chat.test/**', async (route) => {
@@ -45,6 +45,16 @@ test('another account in the rail menu can be tapped, on a phone and on a deskto
       return !!el && b.contains(el)
     })
     assert.ok(hit, `the account button is on top (${size.mobile ? 'phone' : 'desktop'})`)
+    if (size.mobile) {
+      // Inside the drawer, not shifted by the desktop menu's offset beside the rail.
+      const fit = await page.evaluate(() => {
+        const nav = document.querySelector('.app-nav.rail')!.getBoundingClientRect()
+        const menu = document.querySelector('.rail-who > .menu')!.getBoundingClientRect()
+        return { navL: nav.left, navR: nav.right, menuL: menu.left, menuR: menu.right }
+      })
+      assert.ok(fit.menuL >= fit.navL && fit.menuR <= fit.navR, `menu ${fit.menuL}-${fit.menuR} inside drawer ${fit.navL}-${fit.navR}`)
+      if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT })
+    }
     if (size.mobile) await target.tap()
     else await target.click()
     await page.waitForURL('**/oauth/web/switch')
