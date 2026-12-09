@@ -157,7 +157,7 @@ export const SETTINGS_TABS = [
   { id: 'computers', label: 'Computers', sections: ['computers', 'rules'] },
   { id: 'tools', label: 'Tools', sections: ['mcp', 'mcp-local'] },
   { id: 'permissions', label: 'Permissions', sections: ['access', 'abilities', 'more', 'approval', 'sites', 'services', 'writes', 'scripts'] },
-  { id: 'advanced', label: 'Advanced', sections: ['errors', 'about', 'delete'] },
+  { id: 'advanced', label: 'Advanced', sections: ['errors', 'about', 'move', 'delete'] },
 ] as const
 
 /** The tab a card is on (General for anything unknown). */
@@ -763,6 +763,18 @@ export function agentSettingsPage(v: SettingsView): Page {
         `</dl>`) +
     `</section>`
 
+  // ---- move: to another account the owner has, which signs in to take it (src/transfer.ts).
+  const moveCard =
+    v.opsAccount || v.ownAccount
+      ? ''
+      : `<section class="card" id="move"><h2>Move to another account</h2>` +
+        `<p class="muted">Credit, model connections and paid seats stay with this account.</p>` +
+        form(
+          'move',
+          `<div class="field"><input name="account" placeholder="you.bsky.social" aria-label="Handle of the account to move it to" autocomplete="off" autocapitalize="off" spellcheck="false" required><button class="small">Move</button></div>`,
+        ) +
+        `</section>`
+
   // ---- delete: last, apart from the rest, and only with the handle typed out.
   const deleteCard =
     `<section class="card danger" id="delete"><h2>Delete agent</h2>` +
@@ -862,6 +874,7 @@ export function agentSettingsPage(v: SettingsView): Page {
     scripts: '',
     errors: reportsCard,
     about,
+    move: moveCard,
     delete: deleteCard,
   }
   // Permissions was called Records; old links still land there.

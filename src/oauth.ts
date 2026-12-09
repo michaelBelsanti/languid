@@ -526,10 +526,12 @@ interface Login {
    * Web sign-in to run the account itself as an agent: asks for SELF_AGENT_SCOPE, then `selfAgent` makes the agent.
    * `space-grant`: the owner of a Space answers an agent's request to join it (`grant`), with SPACE_MEMBERS_SCOPE added.
    */
-  intent?: 'self-agent' | 'link-agent' | 'space-grant'
+  intent?: 'self-agent' | 'link-agent' | 'space-grant' | 'move-agent'
+  /** A move-agent sign-in: the agent the signed-in owner (`owner`) gives to the account signing in. */
+  move?: string
   /** A space-grant sign-in: which request, and the answer given before signing in. */
   grant?: SpaceGrant
-  /** A link-agent sign-in: the signed-in owner whose agent the account becomes. */
+  /** A link-agent sign-in: the signed-in owner whose agent the account becomes. A move-agent sign-in: the owner moving it. */
   owner?: string
   /** A self- or link-agent sign-in from the welcome page: the first message to send the new agent. */
   setup?: AgentSetup
@@ -608,6 +610,7 @@ export class Logins {
   private homePds?: string
   private selfAgent?: (who: { did: string; handle: string; pds?: string }, setup?: AgentSetup) => Promise<string>
   private linkAgent?: (who: { did: string; handle: string; pds?: string }, owner: string, setup?: AgentSetup) => Promise<string>
+  private moveAgent?: (who: { did: string; handle: string }, owner: string, agent: string) => Promise<string>
   private kept: (did: string) => boolean
   private granted?: (did: string, scope: string | undefined) => void
   private knownHandle?: (did: string) => string | undefined
@@ -642,6 +645,8 @@ export class Logins {
     selfAgent?: (who: { did: string; handle: string; pds?: string }, setup?: AgentSetup) => Promise<string>
     /** Run an account the owner already has as their agent (a link-agent sign-in): make it, and say where to go. The owner stays signed in. */
     linkAgent?: (who: { did: string; handle: string; pds?: string }, owner: string, setup?: AgentSetup) => Promise<string>
+    /** Move an owner's agent to the account that just signed in (a move-agent sign-in): do it, and say where to go. Throws LoginError to show a reason. */
+    moveAgent?: (who: { did: string; handle: string }, owner: string, agent: string) => Promise<string>
     /**
      * A Space's owner signed in to answer an agent's request to join it: act on it, and the page to show. Unless `kept`,
      * the account's sign-in is dropped once the answer is in.
@@ -677,6 +682,7 @@ export class Logins {
     if (opts.homePds) this.homePds = new URL(opts.homePds).origin
     this.selfAgent = opts.selfAgent
     this.linkAgent = opts.linkAgent
+    this.moveAgent = opts.moveAgent
     this.spaceGrant = opts.spaceGrant
     this.kept = opts.kept ?? opts.allowed
     this.granted = opts.granted
@@ -801,8 +807,9 @@ export class Logins {
    * A browser starts a web login from the sign-in form on `/`: bind this browser to it and send it to
    * the PDS. The form must come from this service's own page.
    */
-  async startWeb(handle: unknown, originHeader: string | undefined, next?: unknown, intent?: Login['intent'], owner?: string, setup?: AgentSetup, grant?: SpaceGrant): Promise<Page> {
-    if (intent === 'link-agent' && !owner) throw new LoginError(400, 'sign in first')
+  async startWeb(handle: unknown, originHeader: string | undefined, next?: unknown, intent?: Login['intent'], owner?: string, setup?: AgentSetup, grant?: SpaceGrant, move?: string): Promise<Page> {
+    if ((intent === 'link-agent' || intent === 'move-agent') && !owner) throw new LoginError(400, 'sign in first')
+    if (intent === 'move-agent' && !move) throw new LoginError(400, 'no agent to move')
     if (intent === 'space-grant' && !grant) throw new LoginError(400, 'no request to answer')
     if (!this.sameOrigin(originHeader)) throw new LoginError(403, "this sign-in didn't come from this service's own page")
     const h = parseHandle(handle)
@@ -830,7 +837,7 @@ export class Logins {
       }
       resolved = did ?? undefined
     }
-    const l: Login = { id: rand(16), kind: 'web', secretHash: '', code: '', handle: h, createdAt: Date.now(), status: 'pending', browser: rand(), state: rand(), next: returnPath(next), ...(intent ? { intent } : {}), ...(intent === 'link-agent' ? { owner } : {}), ...(intent === 'space-grant' ? { grant } : {}), ...(intent && setup?.prompt ? { setup: { prompt: setup.prompt.slice(0, 2000) } } : {}) }
+    const l: Login = { id: rand(16), kind: 'web', secretHash: '', code: '', handle: h, createdAt: Date.now(), status: 'pending', browser: rand(), state: rand(), next: returnPath(next), ...(intent ? { intent } : {}), ...(intent === 'link-agent' || intent === 'move-agent' ? { owner } : {}), ...(intent === 'move-agent' ? { move } : {}), ...(intent === 'space-grant' ? { grant } : {}), ...(intent && setup?.prompt ? { setup: { prompt: setup.prompt.slice(0, 2000) } } : {}) }
     let to: URL
     try {
       to = await this.authorizeAll(h, l.state!, (all) => this.scopeFor(h, resolved, intent, grant, all))
@@ -1116,6 +1123,17 @@ export class Logins {
       this.pending.delete(l.id)
       this.save()
       let next = l.next
+      // The signed-in owner gives one of their agents to this account. Only once it has moved does this account sign in here.
+      if (l.intent === 'move-agent') {
+        try {
+          if (!this.moveAgent || !l.owner || !l.move) throw new LoginError(400, "this service can't move agents")
+          next = returnPath(await this.moveAgent({ did: l.did, handle: l.handle }, l.owner, l.move)) ?? next
+        } catch (e: unknown) {
+          if (!this.kept(l.did)) await this.protocol.forget(l.did).catch((x: unknown) => console.warn(`move-agent: couldn't drop ${l.did}'s sign-in: ${x instanceof Error ? x.message : String(x)}`))
+          const page = Logins.errorPage(e instanceof LoginError ? e : new LoginError(400, `couldn't move the agent to ${l.handle}: ${e instanceof Error ? e.message : String(e)}`))
+          return { ...page, headers: { ...page.headers, 'set-cookie': clearFlow } }
+        }
+      }
       if (l.intent === 'self-agent') {
         try {
           if (!this.selfAgent) throw new LoginError(400, "this service can't run an account as an agent")

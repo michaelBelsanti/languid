@@ -32,37 +32,37 @@ export interface MigrationReport {
   leftovers: string[]
 }
 
-const key = (r: { collection: string; rkey: string }) => `${r.collection}/${r.rkey}`
+export const key = (r: { collection: string; rkey: string }) => `${r.collection}/${r.rkey}`
 
 /** JSON with sorted keys, for comparing record values. */
-function canonical(v: unknown): string {
+export function canonical(v: unknown): string {
   return JSON.stringify(v, (_k, x) =>
     x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x,
   )
 }
 
 /** `value` with every occurrence of `from` in its strings replaced by `to`. */
-function replaceIn(value: unknown, from: string, to: string): unknown {
+export function replaceIn(value: unknown, from: string, to: string): unknown {
   if (typeof value === 'string') return value.split(from).join(to)
   if (Array.isArray(value)) return value.map((v) => replaceIn(v, from, to))
   if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, replaceIn(v, from, to)]))
   return value
 }
 
-const mentions = (value: unknown, s: string) => JSON.stringify(value).includes(s)
+export const mentions = (value: unknown, s: string) => JSON.stringify(value).includes(s)
 
-function countByCollection(records: { collection: string }[]) {
+export function countByCollection(records: { collection: string }[]) {
   const out: Record<string, number> = {}
   for (const r of records) out[r.collection] = (out[r.collection] ?? 0) + 1
   return Object.fromEntries(Object.entries(out).sort())
 }
 
 /** The records of `to` that are missing or differ from (rewritten) `from`. */
-function diff(from: SpaceRecord[], to: SpaceRecord[], rewrite: (v: unknown) => unknown) {
+export function diff(from: SpaceRecord[], to: SpaceRecord[], rewrite: (v: unknown, r: SpaceRecord) => unknown) {
   const have = new Map(to.map((r) => [key(r), canonical(r.value)]))
   const writes: { op: 'create' | 'update'; collection: string; rkey: string; value: Record<string, unknown> }[] = []
   for (const r of from) {
-    const value = rewrite(r.value) as Record<string, unknown>
+    const value = rewrite(r.value, r) as Record<string, unknown>
     const existing = have.get(key(r))
     if (existing === canonical(value)) continue
     writes.push({ op: existing === undefined ? 'create' : 'update', collection: r.collection, rkey: r.rkey, value })
@@ -74,7 +74,7 @@ function diff(from: SpaceRecord[], to: SpaceRecord[], rewrite: (v: unknown) => u
  * Copy one member's repo from the old space to the new one until they match. Re-lists the old repo
  * after each pass, so records written meanwhile are picked up; fails if it doesn't settle.
  */
-async function copyRepo(from: SpaceRepo, to: SpaceRepo, rewrite: (v: unknown) => unknown) {
+export async function copyRepo(from: SpaceRepo, to: SpaceRepo, rewrite: (v: unknown, r: SpaceRecord) => unknown) {
   for (let pass = 0; pass < 4; pass++) {
     const [src, dst] = await Promise.all([from.list(), to.list()])
     const extra = dst.filter((r) => !src.some((s) => key(s) === key(r)))

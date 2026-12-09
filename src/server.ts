@@ -127,6 +127,7 @@ import { ago, agentState, isOwnAccountAgent, setHandleExample, accountPage, FIRS
 import { budgetLeft, budgetRefusal, BudgetError, managedPrice, onLanguidKeys, MAX_INVITE_USES, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, installDefaultModel, houseModels, findOwnerDid, findOwnerInvite, HANDLE_LABEL, inviteRef, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { chatAdmissionKey, chatProof, chatProofSecret, validChatProof } from './chat-proof.ts'
+import { transferAgent, transferRefusal } from './transfer.ts'
 import { createGroups } from './groups-service.ts'
 import { GroupIndex, groupsEnabled } from './groups.ts'
 import { AgentStore, needsApproval, transcriptKey, type AgentLink, type RunningWork, type Sender, type SessionOptions, type ScriptApproval } from './store.ts'
@@ -6139,6 +6140,7 @@ export function createService(opts: ServeOptions) {
       homePds: reads.view().pds,
       selfAgent: runSelfAgent,
       linkAgent: async (who, owner, setup) => makeLinkedAgent(who, owner, setup?.prompt),
+      moveAgent: moveAgentTo,
       spaceGrant: answerSpaceRequest,
       // A sign-in as an agent's account: whatever waited on what it now grants goes ahead (resumeGranted).
       knownHandle: knownHandleOf,
@@ -7334,6 +7336,43 @@ export function createService(opts: ServeOptions) {
    * owner's DID, written by the agent through its own OAuth sign-in. A first agent gets the welcome's memory Machine and
    * hello. Returns where to go: the chat.
    */
+  /**
+   * The end of a move-agent sign-in: owner `from` gives agent `name` to the account that just signed in (src/transfer.ts).
+   * Both have signed in here: `from` started it while signed in, `who` just finished signing in. Returns where to go.
+   */
+  async function moveAgentTo(who: { did: string; handle: string }, from: string, name: string): Promise<string> {
+    return withLock(name, async () => {
+      const state = readState()
+      const refused = transferRefusal(state, name, from, who.did)
+      if (refused) throw new LoginError(400, refused)
+      const fromHandle = state.owners?.[from]?.handle ?? (from === state.owner?.did ? state.owner.handle : from)
+      let fromActor: Actor
+      try {
+        fromActor = await ownerActor(from)
+      } catch (e: unknown) {
+        throw new LoginError(401, `Sign out and sign in again as ${fromHandle}, then move ${name}. ${e instanceof Error ? e.message : ''}`.trim())
+      }
+      const toActor = await ownerActor(who.did)
+      const agentDid = state.agents[name].agent.did
+      // Only a proof the service made in the old space is made again; anything else moves as it is (and counts for nothing).
+      const resign = (oldSpace: string, newSpace: string) => (old: Record<string, unknown>, next: Record<string, unknown>, collection: string, rkey: string) => {
+        if (!validChatProof(chatProof(recoverySecret, oldSpace, agentDid), collection, rkey, old as { serviceProof?: string })) return next
+        const { serviceProof: _old, ...body } = next
+        return { ...body, serviceProof: chatProof(recoverySecret, newSpace, agentDid)(collection, rkey, body) }
+      }
+      // Stop its runs first, so nothing writes to the old space while it's copied.
+      for (const r of runs.list()) if (r.agent === name && r.status === 'running') await runs.controls(r.id)?.stop(true)
+      const report = await transferAgent(state, name, { from: fromActor, to: { ...toActor, handle: who.handle }, resign })
+      workIndex.purge(report.oldSpace)
+      stores.delete(name)
+      loadedStores.delete(name)
+      storeSpaces.delete(name)
+      log(`agent ${name} moved from ${from} to ${who.did}: ${JSON.stringify({ agent: report.agentRecords, owner: report.ownerRecords, skipped: report.ownerSkipped, blobs: report.blobs })}`)
+      approverActors.delete(from)
+      return agentBase(name)
+    })
+  }
+
   async function makeLinkedAgent(agent: { did: string; handle: string; pds?: string }, ownerDid: string, prompt?: string): Promise<string> {
     const state = reads.view()
     const ownerHandle = state.owners?.[ownerDid]?.handle ?? (ownerDid === state.owner?.did ? state.owner.handle : ownerDid)
@@ -9641,6 +9680,18 @@ export function createService(opts: ServeOptions) {
         if (action === 'telemetry-clear') {
           const deleted = await (await telemetryOf(name)).clear()
           return back({ text: `Deleted ${deleted} error report${deleted === 1 ? '' : 's'}.` }, 'errors')
+        }
+        // Move to another account: sign in with it here; the move happens when that sign-in comes back (moveAgentTo).
+        if (action === 'move') {
+          const account = (form.get('account') ?? '').trim().replace(/^@/, '').slice(0, 253)
+          const refused = transferRefusal(reads.view(), name, who.did, '')
+          if (refused) return back({ text: refused, error: true }, 'move')
+          if (!account || !logins) return back({ text: 'Type the handle of the account to move it to.', error: true }, 'move')
+          try {
+            return writePage(req, res, await logins.startWeb(account, req.headers.origin, undefined, 'move-agent', who.did, undefined, undefined, name))
+          } catch (e: unknown) {
+            return back({ text: (e instanceof LoginError ? sentence(e.message) : `Couldn't open ${account}'s sign-in page. Try again in a minute.`).slice(0, 200), error: true }, 'move')
+          }
         }
         if (action === 'delete') {
           if (isOpsAgent(reads.view(), name)) return back({ text: OPS_AGENT_KEPT, error: true }, 'delete')
