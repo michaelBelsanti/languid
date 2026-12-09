@@ -393,7 +393,10 @@ function getOnce(u: URL, signal: AbortSignal): Promise<{ status: number; headers
   })
 }
 
-/** GET `url`, following up to FETCH_MAX_REDIRECTS redirects, each hop checked like the first. */
+/** A host without its www. */
+const siteOf = (host: string) => host.toLowerCase().replace(/^www\./, '')
+
+/** GET `url`, following up to FETCH_MAX_REDIRECTS redirects on the same site, each hop checked like the first. */
 export async function guardedWebGet(url: string, signal?: AbortSignal): Promise<Got> {
   const timeout = AbortSignal.timeout(FETCH_TIMEOUT_MS)
   const s = signal ? AbortSignal.any([signal, timeout]) : timeout
@@ -408,7 +411,11 @@ export async function guardedWebGet(url: string, signal?: AbortSignal): Promise<
       const loc = r.headers.location
       if (!loc) throw new FetchError(`${u.host} redirected without saying where`)
       if (hop >= FETCH_MAX_REDIRECTS) throw new FetchError(`more than ${FETCH_MAX_REDIRECTS} redirects`)
-      u = fetchableUrl(new URL(loc, u).toString())
+      const next = fetchableUrl(new URL(loc, u).toString())
+      // Another site is a new fetch: the approval that let this URL open was for its own site, and a redirect
+      // on an allowed site must not carry the agent (and what it put in the URL) anywhere else.
+      if (siteOf(next.hostname) !== siteOf(u.hostname)) throw new FetchError(`${u.host} redirected to another site: ${next.toString().slice(0, 500)} (fetch that URL to follow it)`)
+      u = next
       continue
     }
     return { status: r.status, url: u.toString(), contentType: String(r.headers['content-type'] ?? ''), body: r.body, truncated: r.truncated }

@@ -1171,7 +1171,7 @@ export function urlFromThread(store: AgentStore, url: string, callId?: string): 
   // A site's front page the owner named without a scheme ("look up delve.town") opens too.
   const host = siteRoot(url)
   for (const m of store.messages) {
-    if (m.value.thread !== thread || m.value.role !== 'user' || m.value.author !== store.entry.owner) continue
+    if (m.value.thread !== thread || m.value.role !== 'user' || m.value.author !== store.entry.owner || m.value.guest) continue
     for (const p of m.value.parts as any[]) {
       if (p?.type !== 'text' || typeof p.text !== 'string') continue
       if (urlsIn(p.text).some((u) => sameUrlKey(u) === key)) return true
