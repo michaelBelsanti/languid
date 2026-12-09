@@ -36,6 +36,8 @@ export const COMMANDS: Record<string, string[]> = {
   ],
   chat: [
     'languid [chat] [handle] [pi options…]  talk to an agent in pi, from any directory, like languid chat scout.languid.ai (default: the last agent you talked to)',
+    '    any agent of any account signed in here, by handle or its first word (languid chat void); --agent <handle> works too',
+    '    in the chat, /agent switches to another agent',
     '    your agent works on this computer when it is set up (languid computer setup); --computer <name> picks another',
   ],
   acp: [
@@ -62,6 +64,8 @@ export const COMMANDS: Record<string, string[]> = {
     'languid disconnect server <name>  remove one of your own servers',
   ],
   account: [
+    'languid switch [handle]  talk to another agent, under any account signed in here; languid chat opens it from then on (asks which without a handle)',
+    '    languid use [handle] is the same',
     'languid account list  the accounts signed in here; * marks the current one',
     'languid account use [handle]  switch to another signed-in account (asks which without a handle)',
     '    any command: --as <handle> runs as another signed-in account, without switching',
@@ -198,7 +202,7 @@ const SECTIONS: [string, string[]][] = [
 ]
 
 /** Commands handled under another command's help. */
-const HELP_ALIASES: Record<string, string> = { logout: 'login', whoami: 'login', disconnect: 'connect', telemetry: 'errors', machine: 'computer', wakeups: 'routines' }
+const HELP_ALIASES: Record<string, string> = { logout: 'login', whoami: 'login', disconnect: 'connect', telemetry: 'errors', machine: 'computer', wakeups: 'routines', switch: 'account', use: 'account' }
 
 /** Every word src/main.ts takes as a command, aliases included. */
 export const COMMAND_NAMES: ReadonlySet<string> = new Set([...Object.keys(COMMANDS), ...Object.keys(HELP_ALIASES)])

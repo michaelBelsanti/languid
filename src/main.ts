@@ -35,6 +35,7 @@ import { c, commandHelp, fullUsage, helpTopic, unknownCommand, unknownOption } f
 import { Bus } from './dbus.ts'
 import { computerName, currentLogin, DEFAULT_SERVICE, findLogin, forgetLogin, getAgent, home, loadState, registrations, savedLogins, saveState, setRunner, updateState, useLogin, type SavedLogin } from './state.ts'
 import { detectSpaceUriForm } from './space-uri.ts'
+import { agentLabel, allAgents, matchAgents, type AccountAgent } from './agent-directory.ts'
 import { billsFrom, costReport, estimateCosts } from './meter.ts'
 
 const ROOT = path.resolve(import.meta.dirname, '..')
@@ -727,13 +728,21 @@ async function chatCommand(args: string[]) {
     console.log()
     state = loadState()
   }
+  const { agent: flagged, rest: unflagged } = takeAgentFlag(args)
+  const arg = flagged ?? (unflagged[0] && !unflagged[0].startsWith('-') ? unflagged[0] : undefined)
+  const rest = arg && !flagged ? unflagged.slice(1) : unflagged
+  // The agent's handle names it; pi and the service address it by name. A signed-in client looks under
+  // every account signed in here, and switches to the one that owns the agent.
+  let named: string | undefined
+  if (arg && crossAccount(state)) {
+    const hit = await findAgentAnywhere(state, arg, 'chat')
+    if (switchAccountFor(state, hit)) state = loadState()
+    named = hit.name
+  }
   const { url } = activeServer(state)
   if (!url) throw new Error('not signed in; run: languid login')
   await requireChatService(url)
-  const arg = args[0] && !args[0].startsWith('-') ? args[0] : undefined
-  const rest = arg ? args.slice(1) : args
-  // The agent's handle names it; pi and the service address it by name.
-  const named = arg ? await agentByHandle(state, arg) : undefined
+  if (arg && !named) named = await agentByHandle(state, arg)
   const local = Object.keys(state.agents)
   // Nothing named or remembered: open the owner's only agent, or ask (and offer to make one).
   let agent = named ?? rememberedAgent(state) ?? (local.length === 1 ? local[0] : undefined) ?? (await pickAgent(state))
@@ -772,17 +781,152 @@ async function chatCommand(args: string[]) {
     childEnv.LANGUID_SERVER = asLogin.url
     delete childEnv.LANGUID_SERVER_TOKEN
   }
-  if (process.stdin.isTTY && process.stderr.isTTY) {
+  if (process.stdin.isTTY && process.stderr.isTTY && !switched) {
     const notice = await clientUpdateNotice(home())
     if (notice) console.error(c.yellow(notice))
   }
+  // pi's /agent writes the agent to switch to here and quits; this then opens that agent.
+  const switchFile = path.join(os.tmpdir(), `languid-switch-${process.pid}-${crypto.randomUUID()}`)
+  childEnv.LANGUID_SWITCH_FILE = switchFile
   const child = spawn(pi, ['-e', pkg, '--languid', agent, ...piArgs], { stdio: 'inherit', env: childEnv })
-  for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => {})
+  if (!switched) for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => {})
   const code: number = await new Promise((resolve, reject) => {
     child.on('error', reject)
     child.on('exit', (status, signal) => resolve(status ?? (signal ? 1 : 0)))
   })
+  let next = ''
+  try {
+    next = fs.readFileSync(switchFile, 'utf8').trim()
+    fs.rmSync(switchFile, { force: true })
+  } catch {
+    // No switch asked for: pi quit as usual.
+  }
+  if (next) {
+    switched = true
+    // A fresh chat with the other agent; options given for this one (its computer, say) may not fit it.
+    return chatCommand([next])
+  }
   process.exit(code)
+}
+
+/** Set once pi's /agent has reopened the chat with another agent. */
+let switched = false
+
+/** `--agent <handle>` (or `--agent=<handle>`) among chat's arguments, taken out of what goes to pi. */
+function takeAgentFlag(args: string[]): { agent?: string; rest: string[] } {
+  const rest: string[] = []
+  let agent: string | undefined
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]
+    if (a === '--') {
+      rest.push(...args.slice(i))
+      break
+    }
+    if (a === '--agent') agent = args[++i]
+    else if (a.startsWith('--agent=')) agent = a.slice(8)
+    else rest.push(a)
+  }
+  if (agent === '') throw new UsageError('--agent needs a handle', 'chat')
+  return { agent, rest }
+}
+
+/** Whether agents are looked up across the accounts signed in here: a signed-in client, not an installation or a raw token. */
+function crossAccount(state: ReturnType<typeof loadState>): boolean {
+  return !state.owner && !process.env.LANGUID_SERVER_TOKEN && savedLogins(state).length > 0
+}
+
+/**
+ * The agent a typed handle, name or first label ("void") means, under any account signed in here,
+ * the current account's first. Fails saying which agents there are when none or several match.
+ */
+async function findAgentAnywhere(state: ReturnType<typeof loadState>, typed: string, cmd: string): Promise<AccountAgent> {
+  const cur = asLogin ?? currentLogin(state)
+  const { agents, unreachable } = await allAgents(savedLogins(state), cur)
+  const hits = matchAgents(agents, typed)
+  const mine = hits.filter((h) => sameLogin(h.login, cur))
+  const hit = hits.length === 1 ? hits[0] : mine.length === 1 ? mine[0] : undefined
+  if (hit) return hit
+  if (hits.length) throw new UsageError(`"${typed}" could be ${hits.map(agentLabel).join(' or ')}; use the full handle`, cmd)
+  const down = unreachable.length ? `; couldn't check ${unreachable.map((l) => l.handle).join(', ')} (sign in again with: languid login <handle>)` : ''
+  const yours = agents.length ? `; yours: ${agents.map(agentLabel).join(', ')}` : ''
+  throw new UsageError(`no agent "${typed.replace(/^@/, '')}" under the accounts signed in here${yours}${down}`, cmd)
+}
+
+/**
+ * Make the account that owns `hit` the one this command uses, if it isn't already. Under --as only for
+ * this run; otherwise it stays the current account, as `languid account use` would. True if it switched.
+ */
+function switchAccountFor(state: ReturnType<typeof loadState>, hit: AccountAgent): boolean {
+  const cur = asLogin ?? currentLogin(state)
+  if (sameLogin(hit.login, cur)) return false
+  if (asLogin) {
+    asLogin = hit.login
+    process.env.LANGUID_AS = hit.login.did
+    process.env.LANGUID_SERVER = hit.login.url
+  } else {
+    useLogin(state, hit.login)
+    saveState(state)
+  }
+  const verb = asLogin ? 'using' : 'switched to'
+  console.error(c.dim(hit.handle === hit.login.handle ? `${verb} the account ${hit.handle}` : `${hit.handle} is under ${hit.login.handle}; ${verb} that account`))
+  return true
+}
+
+/**
+ * `languid switch [handle]` (or `languid use`): make an agent the one `languid chat` opens, switching
+ * to the account it's under. Without a handle, pick from every agent of every account signed in here.
+ */
+async function switchCommand(state: ReturnType<typeof loadState>, rest: string[]) {
+  if (!crossAccount(state)) throw new UsageError('not signed in; run: languid login', 'account')
+  const cur = currentLogin(state)
+  let hit: AccountAgent | undefined
+  if (rest[0]) {
+    try {
+      hit = await findAgentAnywhere(state, rest[0], 'account')
+    } catch (e) {
+      // An account's own handle, for an account with no agent of that handle: switch accounts.
+      let login: SavedLogin | undefined
+      try {
+        login = findLogin(state, rest[0])
+      } catch {
+        throw e
+      }
+      return accountCommand(state, ['use', login.handle])
+    }
+  } else {
+    const { agents, unreachable } = await allAgents(savedLogins(state), cur)
+    if (!agents.length) throw new UsageError(unreachable.length ? `couldn't reach ${unreachable.map((l) => l.handle).join(', ')}; sign in again with: languid login <handle>` : 'you have no agents yet; make one with: languid agent create <name>', 'account')
+    const isCurrent = (a: AccountAgent) => sameLogin(a.login, cur) && a.name === state.defaultAgent
+    if (!process.stdin.isTTY || !process.stdout.isTTY) {
+      agents.forEach((a) => console.log(`${isCurrent(a) ? '*' : ' '} ${agentLabel(a)}`))
+      return console.log(c.dim('switch with: languid switch <handle>'))
+    }
+    const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
+    try {
+      console.log('Which agent?')
+      agents.forEach((a, i) => console.log(`  ${i + 1}. ${a.handle}${a.handle === a.login.handle ? '' : c.dim(` under ${a.login.handle}`)}${isCurrent(a) ? c.dim(' (current)') : ''}`))
+      if (unreachable.length) console.log(c.yellow(`  couldn't reach ${unreachable.map((l) => l.handle).join(', ')}; sign in again with: languid login <handle>`))
+      for (;;) {
+        const ans = (await rl.question(`[1-${agents.length}] `)).trim()
+        const n = Number(ans)
+        if (Number.isInteger(n) && n >= 1 && n <= agents.length) {
+          hit = agents[n - 1]
+          break
+        }
+        const m = matchAgents(agents, ans)
+        if (m.length === 1) {
+          hit = m[0]
+          break
+        }
+      }
+    } finally {
+      rl.close()
+    }
+  }
+  useLogin(state, hit.login)
+  state.defaultAgent = hit.name
+  saveState(state)
+  console.log(`now ${hit.handle}${hit.handle === hit.login.handle ? '' : c.dim(` under ${hit.login.handle}`)} ${c.dim('· languid chat opens it')}`)
 }
 
 /**
@@ -1924,12 +2068,16 @@ async function main() {
       saveState(state)
       console.log(`signed out ${target.handle} from ${target.url}`)
       const left = savedLogins(state)
-      if (wasCurrent && left.length) console.log(c.dim(`still signed in here: ${left.map((a) => a.handle).join(', ')}; switch with: languid account use <handle>`))
+      if (wasCurrent && left.length) console.log(c.dim(`still signed in here: ${left.map((a) => a.handle).join(', ')}; switch with: languid switch`))
       return
     }
 
     case 'account':
       return accountCommand(state, rest)
+
+    case 'use':
+    case 'switch':
+      return switchCommand(state, rest)
 
     case 'connect':
     case 'disconnect':
@@ -1941,8 +2089,10 @@ async function main() {
       const me = await xrpc<{ did: string; handle?: string; via: string; agents: string[] }>(url, 'ai.languid.session.get', { headers: { authorization: `Bearer ${token}` } })
       console.log(`${me.handle ?? state.owner?.handle ?? '(installation owner)'} ${c.dim(me.did)}`)
       console.log(c.dim(`${url} · ${me.via === 'session' ? 'signed in' : 'installation token'} · agents: ${me.agents.join(', ') || 'none'}`))
+      const opens = rememberedAgent(state)
+      if (opens) console.log(`languid chat opens ${(me as { agentHandles?: Record<string, string> }).agentHandles?.[opens] ?? opens}`)
       const others = savedLogins(state).filter((a) => !(a.did === me.did && a.url === url))
-      if (others.length) console.log(c.dim(`also signed in here: ${others.map((a) => a.handle).join(', ')} (languid account use <handle>)`))
+      if (others.length) console.log(c.dim(`also signed in here: ${others.map((a) => a.handle).join(', ')} (languid switch)`))
       return
     }
 

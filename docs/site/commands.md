@@ -9,6 +9,7 @@ Every `languid` command an owner uses, from a terminal on your own computer. `la
 | `@LOGIN@` | Sign in this terminal. It opens your browser. `--url <address>` signs in to another Languid, such as your own |
 | `languid whoami` | Who you're signed in as, and your agents |
 | `languid logout [handle]` | Sign out. Without a handle, the account you're using now |
+| `languid switch [handle]` | Talk to another agent, under any account signed in here: `languid switch void`. `languid chat` opens it from then on. Without a handle, it lists all your agents to pick from. `languid use` does the same |
 | `languid account list` | Every account signed in on this computer. `*` marks the one in use |
 | `languid account use [handle]` | Switch to another signed-in account. Without a handle, it asks which |
 | `languid --as <handle> <command>` | Run one command as another signed-in account, without switching |
@@ -32,7 +33,7 @@ See [Agents and memory](agents.md#use-the-browser-chat) and [Threads](agents.md#
 | command | what it does |
 |---|---|
 | `languid` | Open the agent you used last, or sign in and make your first one |
-| `languid chat [handle]` | Open an agent in pi, the terminal chat, in the folder you're in: `languid chat scout.languid.ai`, or `languid chat alice.bsky.social` for your own account. Without a handle, the agent you used last |
+| `languid chat [handle]` | Open an agent in pi, the terminal chat, in the folder you're in: `languid chat scout.languid.ai`, or `languid chat alice.bsky.social` for your own account. Any account signed in here works, and the first word of a handle is enough: `languid chat void` switches to the account Void is under. Without a handle, the agent you used last |
 | `languid chat <handle> --computer <name>` | The same, with commands and file changes on another [computer](computers.md) |
 | `languid run <handle> <prompt>` | Send one message without pi and print the reply, in a new thread |
 | `languid acp <handle>` | Your agent in any app that speaks the Agent Client Protocol: editors such as Zed, terminal and phone apps, other agents. The app starts it; see [Agent Client Protocol](acp.md) |
@@ -165,6 +166,7 @@ Type these in a pi chat, the terminal chat that `languid` opens.
 |---|---|
 | `/model` | Pick your agent's [model](models.md#change-your-agents-model) |
 | `/connect [name]` | Connect ChatGPT, Grok, Claude or OpenRouter for your agents. `/login` does the same here |
+| `/agent [handle]` | Talk to another of your agents, under any account signed in here. Without a handle, it lists them |
 | `/threads` | Open any of your agent's [threads](agents.md#threads), from any computer |
 | `/threads new` | Start a new thread |
 | `/rename` | Name this thread |

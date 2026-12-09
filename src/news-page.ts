@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 303, date: '2026-12-09', title: 'Switch agents in the terminal', body: 'languid chat void opens Void even when Void is under another account you\u2019re signed in to: it switches to that account for you. The first word of a handle is enough. languid switch lists every agent of every account signed in on your computer to pick from, and /agent does the same inside a chat. languid whoami says which agent languid chat opens.', href: '/docs/commands#sign-in-and-switch-accounts' },
   { n: 302, date: '2026-12-09', title: 'A new thread lines up', body: 'Your agent\u2019s name and handle sit centred over the message box in a new thread, a little smaller, and the pair sits a little higher on the page.', href: '/docs/agents#threads' },
   { n: 301, date: '2026-12-09', title: 'Notices show their check again', body: 'Messages like “Allowed.” and “Saved.” show their check mark again, and errors their cross. An empty Inbox sits in the middle of the page, with a smaller button.', href: '/inbox' },
   { n: 300, date: '2026-12-09', title: 'Tidier notification counts', body: 'The counts on the Inbox and the bell in the side bar are small badges off the icon’s corner, in place of a large number over the icon. Settings in the side bar no longer carries a dot for What’s new; the dot stays next to What’s new inside Settings.', href: '/notifications' },

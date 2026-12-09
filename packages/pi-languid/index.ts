@@ -39,6 +39,7 @@ import { recordWhenFree } from '../../src/pi-busy.ts'
 import { WakeWatcher } from '../../src/pi-wake.ts'
 import { languidFlag, saveModels, savedModels } from '../../src/pi-models.ts'
 import { loadState, savedLogins, type State } from '../../src/state.ts'
+import { agentLabel, allAgents, matchAgents } from '../../src/agent-directory.ts'
 import { describeError } from '../../src/cli-errors.ts'
 import { callIntention, PI_TOOLS, TOOL_SPECS, withoutIntention, type PiToolName } from '../../src/tools.ts'
 import { footerLine, statusLine } from './status.ts'
@@ -105,6 +106,7 @@ export function clientForAgent(state: State, agent: string, env: NodeJS.ProcessE
 /** The commands the chat header lists under the agent. */
 export const HEADER_COMMANDS: [string, string][] = [
   ['/threads', 'switch conversations'],
+  ['/agent', 'talk to another agent'],
   ['/model', 'choose a model'],
   ['/permissions', 'ask first, auto or allow all'],
   ['/approvals', 'what runs without asking'],
@@ -951,6 +953,44 @@ export default function languid(pi: ExtensionAPI) {
           for (const m of messages) sm.appendMessage(m as any)
         },
       })
+    },
+  })
+
+  // Switching agents (and maybe accounts) reopens the chat: languid chat waits for pi, reads the
+  // agent from LANGUID_SWITCH_FILE and opens it, as `languid chat <handle>` would.
+  pi.registerCommand('agent', {
+    description: 'languid: talk to another of your agents, under any account signed in here',
+    handler: async (args, ctx) => {
+      const file = process.env.LANGUID_SWITCH_FILE
+      if (!file) return ctx.ui.notify('languid: open another agent with: languid chat <handle>', 'info')
+      const state = loadState()
+      const as = process.env.LANGUID_AS
+      const current = savedLogins(state).find((l) => (!client || l.url === client.url) && l.did === (as ?? state.login?.did))
+      const { agents, unreachable } = await allAgents(savedLogins(state), current)
+      const isHere = (a: (typeof agents)[number]) => a.name === agent && (!client || a.login.url === client.url)
+      let target: (typeof agents)[number] | undefined
+      const typed = args.trim()
+      if (typed) {
+        const hits = matchAgents(agents, typed)
+        target = hits.length === 1 ? hits[0] : hits.find((h) => current && h.login.did === current.did && h.login.url === current.url)
+        if (!target) {
+          const down = unreachable.length ? `; couldn't check ${unreachable.map((l) => l.handle).join(', ')}` : ''
+          return ctx.ui.notify(
+            hits.length ? `languid: "${typed}" could be ${hits.map(agentLabel).join(' or ')}; use the full handle` : `languid: no agent "${typed}"; yours: ${agents.map(agentLabel).join(', ') || 'none'}${down}`,
+            'warning',
+          )
+        }
+      } else {
+        if (!agents.length) return ctx.ui.notify(`languid: couldn't list your agents${unreachable.length ? `; sign in again with: languid login ${unreachable[0].handle}` : ''}`, 'warning')
+        const options = agents.map((a, i) => `${i + 1}. ${agentLabel(a)}${isHere(a) ? '  ← current' : ''}`)
+        const picked = await ctx.ui.select('Talk to which agent?', options)
+        target = picked === undefined ? undefined : agents[options.indexOf(picked)]
+      }
+      if (!target || isHere(target)) return
+      await ctx.waitForIdle()
+      fs.writeFileSync(file, target.handle, { mode: 0o600 })
+      ctx.ui.notify(`languid: opening ${agentLabel(target)}…`, 'info')
+      ctx.shutdown()
     },
   })
 
