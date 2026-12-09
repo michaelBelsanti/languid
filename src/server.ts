@@ -13801,7 +13801,8 @@ export function createService(opts: ServeOptions) {
         if (anonymous && page.status === 200) {
           const etag = `"${crypto.createHash('sha256').update(page.body).digest('base64url').slice(0, 22)}"`
           const cache = { 'cache-control': DOCS_CACHE, etag, vary: 'Cookie' }
-          if (req.headers['if-none-match'] === etag) {
+          // Cloudflare compresses the page and weakens the tag (W/"…"), so compare without that, as RFC 9110 does for If-None-Match.
+          if (String(req.headers['if-none-match'] ?? '').split(',').some((t) => t.trim().replace(/^W\//, '') === etag)) {
             res.writeHead(304, cache)
             return res.end()
           }

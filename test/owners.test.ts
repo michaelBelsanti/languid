@@ -305,6 +305,7 @@ test('owner invites, sign-up, and budgets', async (t) => {
   const etag = docs.headers.get('etag')!
   assert.ok(etag)
   assert.equal((await fetch(`${url}/docs/quickstart`, { headers: { 'if-none-match': etag } })).status, 304)
+  assert.equal((await fetch(`${url}/docs/quickstart`, { headers: { 'if-none-match': `"x", W/${etag}` } })).status, 304, 'a tag Cloudflare weakened still matches')
   const withSession = await fetch(`${url}/docs/quickstart`, { headers: { cookie: 'languid_session=nope' } })
   assert.equal(withSession.headers.get('cache-control'), 'no-store, no-transform')
   assert.equal(withSession.headers.get('etag'), null)
