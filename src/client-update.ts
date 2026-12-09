@@ -3,7 +3,6 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { newerVersion, parseClientRelease, releaseUrl, renderClientInstaller, serviceUrl, type ClientRelease, type DownloadableRelease } from './client-release.ts'
-import { writeFileAtomic } from './durable.ts'
 
 export const CLIENT_ROOT = path.resolve(import.meta.dirname, '..')
 export interface ClientInstall extends ClientRelease { service: string; binDir: string }
@@ -44,7 +43,10 @@ export async function clientUpdateNotice(cacheDir: string, root = CLIENT_ROOT): 
     } else {
       try { release = await latestClient(installed.service, 800) } catch {}
       fs.mkdirSync(cacheDir, { recursive: true, mode: 0o700 })
-      writeFileAtomic(cacheFile, JSON.stringify({ service: installed.service, checkedAt: Date.now(), release }))
+      // Only a day's cache, so a plain write and rename will do: the updater must run with just cli.ts, client-release.ts and this file (test/client-update-e2e.test.ts).
+      const temporary = `${cacheFile}.${process.pid}.tmp`
+      fs.writeFileSync(temporary, JSON.stringify({ service: installed.service, checkedAt: Date.now(), release }), { mode: 0o600 })
+      fs.renameSync(temporary, cacheFile)
     }
   } catch { return undefined }
   if (release && newerVersion(release.version, installed.version)) return `Languid ${release.version} is available (installed: ${installed.version}). Run languid update when ready.`
