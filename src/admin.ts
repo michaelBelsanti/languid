@@ -368,13 +368,15 @@ export interface AdminLogsView {
   fromMemory: boolean
   level?: string
   kind?: string
+  /** Only events about this agent, owner or DID. */
+  subject?: string
 }
 
-/** `/admin/logs`: the service's ops events (src/ops.ts), newest first, filtered by level and kind. */
+/** `/admin/logs`: the service's ops events (src/ops.ts), newest first, filtered by level, kind and subject. */
 export function adminLogsPage(v: AdminLogsView): Page {
-  const shown = v.events.filter((e) => (!v.level || e.level === v.level) && (!v.kind || e.kind === v.kind)).slice(0, 500)
-  const link = (level?: string, kind?: string) => {
-    const q = new URLSearchParams({ ...(level ? { level } : {}), ...(kind ? { kind } : {}) }).toString()
+  const shown = v.events.filter((e) => (!v.level || e.level === v.level) && (!v.kind || e.kind === v.kind) && (!v.subject || e.subject === v.subject)).slice(0, 500)
+  const link = (level?: string, kind?: string, subject = v.subject) => {
+    const q = new URLSearchParams({ ...(level ? { level } : {}), ...(kind ? { kind } : {}), ...(subject ? { subject } : {}) }).toString()
     return `/admin/logs${q ? `?${q}` : ''}`
   }
   const filter = (label: string, values: readonly string[], current: string | undefined, href: (x?: string) => string) =>
@@ -396,7 +398,7 @@ export function adminLogsPage(v: AdminLogsView): Page {
         )
         .join('') +
       `</tbody></table></div>`
-    : `<p class="muted">Nothing logged${v.level || v.kind ? ' with these filters' : ''}.</p>`
+    : `<p class="muted">Nothing logged${v.level || v.kind || v.subject ? ' with these filters' : ''}.</p>`
   return page(
     200,
     'Logs · Languid',
@@ -407,6 +409,7 @@ export function adminLogsPage(v: AdminLogsView): Page {
       (v.fromMemory ? `<p class="notice error" role="alert">The ops space couldn't be read; these are only what this process saw since it started.</p>` : '') +
       filter('Level', LEVELS, v.level, (x) => link(x, v.kind)) +
       filter('Kind', KINDS, v.kind, (x) => link(v.level, x)) +
+      (v.subject ? `<p class="filters"><span class="muted">Subject</span> <b>${esc(v.subject)}</b> <a href="${esc(link(v.level, v.kind, ''))}">all</a></p>` : '') +
       rows,
     { path: '/admin', app: true },
   )

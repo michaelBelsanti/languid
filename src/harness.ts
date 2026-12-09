@@ -853,7 +853,7 @@ export class ThreadTurn {
         const model = this.lastAssistant
         const cause = k.kind === 'error' ? errorCause(text) : undefined
         this.h.onToolFailed?.({ thread: this.thread, tool: r.toolName, ...k, ...(cause ? { cause } : {}), repeat: n, provider: model?.provider, model: model?.model })
-        if (n >= REPEAT_STOP && !this.loop && k.kind !== 'aborted') this.loop = new ToolLoopError({ tool: r.toolName, count: n, error: text })
+        if (n >= REPEAT_STOP && !this.loop && k.kind !== 'aborted') this.loop = new ToolLoopError({ tool: r.toolName, count: n, error: text, args: calls.find((c) => c.id === r.toolCallId)?.arguments, kind: k.kind, ...(cause ? { cause } : {}) })
         else if (n >= REPEAT_WARN && k.kind !== 'aborted') r = { ...r, content: [...(r.content ?? []), { type: 'text', text: repeatWarning(r.toolName, n) }] } as ToolResultMessage
       } else this.failed.note(r.toolName, false)
       await this.h.persistToolResult(this.thread, r)

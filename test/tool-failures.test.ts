@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { errorCause, explainToolError, FailureTally, invalidFields, loopStopText, REPEAT_STOP, REPEAT_WARN, repeatWarning } from '../src/tool-failures.ts'
+import { errorCause, explainToolError, FailureTally, invalidFields, loopStopText, REPEAT_STOP, REPEAT_WARN, repeatWarning, scrubText, toolLoopNote } from '../src/tool-failures.ts'
 import { threadToolSpecs } from '../src/tools.ts'
 
 const VALIDATION = 'Validation failed for tool "send_message":\n  - to: missing\n\nReceived arguments:\n{\n  "text": "a private reply"\n}'
@@ -66,4 +66,32 @@ test('a failed call tells ops why in one fixed word, never its text', () => {
   assert.equal(errorCause('the model said something odd'), undefined)
   // Arguments pi-ai quotes after a validation error are the model's content: never read.
   assert.equal(errorCause('Validation failed\n  Received arguments: {"q":"timeout 404"}'), undefined)
+})
+
+const ASKED = "denied: ai.languid.web.fetch: the URL is not from a search, your owner, or a site your owner allowed; not approved: your owner was already asked in their Inbox, and a routine run can't wait inside a script, so this call didn't run. Always allow there saves news.example.com, and later runs read it without asking. Don't retry it in this run."
+
+test('a call waiting on the owner is owner-asked, not denied', () => {
+  assert.equal(errorCause(ASKED), 'owner-asked')
+  assert.equal(errorCause('no one was asked: this run was started with changes denied'), 'no-one-to-ask')
+  assert.equal(errorCause('denied: not approved: your owner said no'), 'denied')
+})
+
+test('scrubText takes out URLs, emails, hosts and paths but keeps method ids', () => {
+  assert.equal(scrubText('read https://a.example.com/x?y=1 for bo@x.org at news.example.com via ai.languid.web.fetch in /home/me/s.txt'), 'read <url> for <email> at <host> via ai.languid.web.fetch in <path>')
+})
+
+test("the tool loop note scrubs someone else's agent and shows the owner's own in full", () => {
+  const base = { thread: '3abc', tool: 'web_fetch', count: 3, error: ASKED, args: { url: 'https://news.example.com/today', maxChars: 4000 }, kind: 'error' as const, cause: 'owner-asked', agent: 'bangarang', model: 'languid/inkling-2-small', origin: 'https://languid.ai', agentPath: '/agents/bangarang.languid.ai' }
+  const other = toolLoopNote({ ...base, owner: 'someone.bsky.social', own: false })
+  assert.match(other.title, /bangarang: web_fetch failed 3 times/)
+  assert.match(other.body, /owner someone\.bsky\.social/)
+  assert.match(other.body, /error, owner-asked/)
+  assert.match(other.body, /saves <host>/)
+  assert.doesNotMatch(other.body, /news\.example\.com/)
+  assert.match(other.body, /url: text, 30 characters; maxChars: number/)
+  assert.match(other.body, /\/admin\/logs\?kind=tool&subject=bangarang/)
+  assert.doesNotMatch(other.body, /\?thread=/)
+  const own = toolLoopNote({ ...base, owner: 'cameron.example', own: true })
+  assert.match(own.body, /news\.example\.com\/today/)
+  assert.match(own.body, /\(https:\/\/languid\.ai\/agents\/bangarang\.languid\.ai\?thread=3abc\)/)
 })

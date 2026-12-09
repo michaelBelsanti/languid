@@ -41,8 +41,9 @@ export function adminOpsRoutes(ctx: PageCtx, deps: AdminOpsDeps): Route[] {
     if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>This page only shows logs.</p>'))
     const level = url.searchParams.get('level') ?? undefined
     const kind = url.searchParams.get('kind') ?? undefined
+    const subject = url.searchParams.get('subject')?.trim().slice(0, 300) || undefined
     const { events, fromMemory } = await ops.list()
-    return writePage(req, res, adminLogsPage({ events, fromMemory, ...(level && (LEVELS as readonly string[]).includes(level) ? { level } : {}), ...(kind && (KINDS as readonly string[]).includes(kind) ? { kind } : {}) }))
+    return writePage(req, res, adminLogsPage({ events, fromMemory, ...(subject ? { subject } : {}), ...(level && (LEVELS as readonly string[]).includes(level) ? { level } : {}), ...(kind && (KINDS as readonly string[]).includes(kind) ? { kind } : {}) }))
   }
 
   /** `/admin/feedback`: what agents sent the maintainer, from every agent whose owner shares it. Installation owner only. */

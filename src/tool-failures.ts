@@ -31,6 +31,9 @@ export interface ToolFailure {
  */
 export function errorCause(error: string): string | undefined {
   const e = errorHead(error).slice(0, 2000)
+  // A call waiting on its owner's yes (a routine run asks in the Inbox and goes on) or with no one to ask: not a refusal.
+  if (/your owner was (already )?asked/i.test(e)) return 'owner-asked'
+  if (/no one was asked|this run can't ask|not available in this session/i.test(e)) return 'no-one-to-ask'
   if (/\b429\b|rate.?limit|too many requests/i.test(e)) return 'rate-limited'
   if (/timed? ?out|timeout|deadline exceeded/i.test(e)) return 'timeout'
   if (/ENOTFOUND|ECONNREFUSED|ECONNRESET|EAI_AGAIN|ETIMEDOUT|socket hang up|fetch failed|network error/i.test(e)) return 'network'
@@ -50,6 +53,10 @@ export interface ToolLoop {
   count: number
   /** What went wrong, without the arguments the model sent. */
   error: string
+  /** The last failing call's arguments (the model's content: shown only to the agent's own owner). */
+  args?: unknown
+  kind?: FailureKind
+  cause?: string
   provider?: string
   model?: string
 }
@@ -90,6 +97,70 @@ export const repeatWarning = (tool: string, n: number) =>
 export const loopStopText = (tool: string, count: number, error: string) => {
   const first = errorHead(error).replace(/\s+/g, ' ').slice(0, 200)
   return `Stopped this turn: ${tool} failed ${count} times in a row with the same error, so the agent was not asked again. Last error: ${first}`
+}
+
+/** Text with URLs, emails, host names and paths taken out, for a note about someone else's agent. */
+export function scrubText(text: string): string {
+  return text
+    .replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s<>"'`)\]]+/gi, '<url>')
+    .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '<email>')
+    .replace(/(^|[\s(='"])(?:~|\.{1,2})?\/[\w.@%+-]+(?:\/[\w.@%+-]*)+/g, '$1<path>')
+    .replace(/\b(?:[a-z0-9-]+\.)+[a-z]{2,}\b/gi, (m) => (/^ai\.languid\./i.test(m) ? m : '<host>'))
+}
+
+/** An argument's shape without its value: "url: text, 48 characters". */
+function argShape(name: string, v: unknown): string {
+  if (typeof v === 'string') return `${name}: text, ${v.length} character${v.length === 1 ? '' : 's'}`
+  if (Array.isArray(v)) return `${name}: list of ${v.length}`
+  if (v && typeof v === 'object') return `${name}: object`
+  return `${name}: ${v === null ? 'null' : typeof v}`
+}
+
+/** Arguments as JSON with long strings cut, for the agent's own owner. */
+function argsJson(args: unknown): string {
+  const cut = (v: unknown): unknown => (typeof v === 'string' ? (v.length > 300 ? `${v.slice(0, 300)}…` : v) : Array.isArray(v) ? v.slice(0, 20).map(cut) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).slice(0, 30).map(([k, x]) => [k, cut(x)])) : v)
+  const s = JSON.stringify(cut(args), null, 2) ?? ''
+  return s.length > 1500 ? `${s.slice(0, 1500)}…` : s
+}
+
+export interface ToolLoopNoteInput extends Omit<ToolLoop, 'provider' | 'model'> {
+  agent: string
+  /** The agent owner's handle (or DID). */
+  owner: string
+  /** The agent belongs to the person reading the note: its error, arguments and thread are theirs to see. */
+  own: boolean
+  model: string
+  /** The service's origin, for links. */
+  origin: string
+  /** The agent's base path (/agents/<handle>). */
+  agentPath: string
+}
+
+/** The ops note about a run stopped on a repeating tool failure, in Markdown. */
+export function toolLoopNote(v: ToolLoopNoteInput): { title: string; body: string } {
+  const error = errorHead(v.error).replace(/\s+/g, ' ').trim()
+  const shownError = (v.own ? error : scrubText(error)).slice(0, 600)
+  const args = v.args && typeof v.args === 'object' && !Array.isArray(v.args) ? (v.args as Record<string, unknown>) : undefined
+  const code = (s: string) => `\`${s.replace(/`/g, "'")}\``
+  const lines = [
+    `**${v.agent}** (owner ${v.owner}): ${code(v.tool)} failed ${v.count} times in a row the same way on ${v.model}, so the run was stopped.`,
+    '',
+    `- Kind: ${v.kind ?? 'error'}${v.cause ? `, ${v.cause}` : ''}`,
+    `- Error${v.own ? '' : ' (URLs, hosts and paths removed)'}:`,
+    '',
+    '```',
+    shownError.replace(/```/g, "'''"),
+    '```',
+    '',
+  ]
+  if (args && Object.keys(args).length) {
+    if (v.own) lines.push('- Arguments:', '', '```json', argsJson(args).replace(/```/g, "'''"), '```', '')
+    else lines.push(`- Arguments (values withheld): ${Object.entries(args).slice(0, 20).map(([k, x]) => argShape(k, x)).join('; ')}`)
+  }
+  const logs = `${v.origin}/admin/logs?kind=tool&subject=${encodeURIComponent(v.agent)}`
+  lines.push(v.own ? `- [Open the thread](${v.origin}${v.agentPath}?thread=${encodeURIComponent(v.thread)})` : `- Thread ${code(v.thread)}: in its owner's private space.`)
+  lines.push(`- [${v.agent}'s failed tool calls](${logs})`)
+  return { title: `${v.agent}: ${v.tool} failed ${v.count} times, run stopped`, body: lines.join('\n') }
 }
 
 /** One run's failed calls, by tool and error. A call that succeeds clears its tool's tally. */

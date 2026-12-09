@@ -51,7 +51,7 @@ import { ChatGPTConnections, CODEX, renewingChatGPT, withOwnerChatGPT, XAI, type
 import { codexSpeeds } from './codex-speeds.ts'
 import { type Connection, naturalDesc, newestModel, pushRecent } from './model-groups.ts'
 import { isVia, now, NSID, onboardingMemory, languidSystemMemory, SYSTEM_DESCRIPTION, aboutAnswers, ABOUT_LIMITS, PACE_APPROVAL, ownerProfileMemory, publicProfileMemory, parseOwnerProfile, withOwnerAnswers, type OwnerProfile, type ApprovalRequest, type ToolApproval, type ChatIntent, type ComputerNode, type MessagePart, type Schedule, type ToolCall, type Wakeup, type Machine } from './records.ts'
-import { DEFAULT_SERVICE, displayNameOf, getAgent, home, keepUsageOutOfState, loadState, peekState as peekStateOnDisk, saveState, updateState, type PendingTask, type State } from './state.ts'
+import { DEFAULT_SERVICE, displayNameOf, getAgent, home, keepUsageOutOfState, loadState, peekState as peekStateOnDisk, saveState, updateState, type AgentEntry, type PendingTask, type State } from './state.ts'
 import { stateReader, type StateView } from './state-access.ts'
 import { agentRefusal, FREE_HOSTED_AGENTS, grandfatherFamiliars, hostedAgentsOf, hostedHere, pausedFamiliars, sameHost } from './agent-tier.ts'
 import { approvalOf, moveRules } from './approvals.ts'
@@ -227,6 +227,7 @@ import { learnLexicon, postsToRead, recordCard, recordWrite } from './record-car
 import type { CardNode } from './machine-card.ts'
 import { outsideApproval, outsideThread } from './thread-origin.ts'
 import { sweepTempFiles } from './durable.ts'
+import { type ToolLoop, toolLoopNote } from './tool-failures.ts'
 
 /** pi's thinking levels, weakest first: what a reasoning level may be. */
 const REASONING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
@@ -751,15 +752,18 @@ export function createService(opts: ServeOptions) {
       .then((n) => n && log(`archived ${n} old stall notes`))
       .catch((e) => log(`old stall notes not archived: ${e?.message ?? e}`))
   }, 30_000).unref?.()
-  // A run stopped by a repeating tool failure: a note in the installation owner's Inbox, at most hourly.
+  // A run stopped by a repeating tool failure: a note in the installation owner's Inbox, at most hourly. It carries
+  // the error and arguments only when the agent is the installation owner's own; anyone else's are scrubbed.
   let toolLoopAlertAt = 0
-  const toolLoopAlert = (agent: string, tool: string, count: number, model: string) => {
+  const toolLoopAlert = (entry: AgentEntry, e: ToolLoop) => {
     const to = reads.installOwner()
     if (!to || !reads.ops() || Date.now() - toolLoopAlertAt < 60 * 60_000) return
     toolLoopAlertAt = Date.now()
-    void opsMessages
-      .send({ title: 'A run stopped on a repeating tool failure', body: `${agent}: ${tool} failed ${count} times in a row the same way on ${model}, so the run was stopped.\n\nEvery failed tool call is in /admin/logs?kind=tool.`, to })
-      .catch((e) => log(`tool loop alert not sent: ${e?.message ?? e}`))
+    const state = reads.view()
+    const ownerDid = entry.owner ?? to
+    const owner = state.owners?.[ownerDid]?.handle ?? (ownerDid === state.owner?.did ? state.owner.handle : ownerDid)
+    const note = toolLoopNote({ ...e, agent: entry.name, owner, own: ownerDid === to, model: `${e.provider ?? '?'}/${e.model ?? '?'}`, origin: serviceOrigin(), agentPath: agentBase(entry.name) })
+    void opsMessages.send({ ...note, to }).catch((err) => log(`tool loop alert not sent: ${err?.message ?? err}`))
   }
   const feedbackTriage = new FeedbackTriageJournal(() => opsSpace.open())
   // An approval waits for the owner in the Inbox until they answer, however long that takes (Cameron,
@@ -1566,7 +1570,7 @@ export function createService(opts: ServeOptions) {
           const message = `run stopped: ${e.tool} failed ${e.count} times in a row the same way on ${e.provider ?? '?'}/${e.model ?? '?'}`
           log(`${entry.name}: ${message} (thread ${e.thread})`)
           ops.event({ level: 'warn', kind: 'tool', subject: entry.name, message })
-          toolLoopAlert(entry.name, e.tool, e.count, `${e.provider ?? '?'}/${e.model ?? '?'}`)
+          toolLoopAlert(entry, e)
         }
         st.webHost = {
           search: async (agent, query, count, signal) => {
