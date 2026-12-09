@@ -252,7 +252,7 @@ test('owners manage routines on the Routines page', { skip: skipWithoutStack(up)
   let { status, html } = await view()
   assert.equal(status, 200)
   assert.match(html, /<a href="[^"]+\/routines" aria-current="page">Routines<\/a>/)
-  assert.match(html, /<div class="k-zero">.*<h2>No routines yet<\/h2><p>Like a brief every morning at 8\.<\/p><a class="k-zero-go" href="[^"]+\/routines\?new">New routine<\/a><\/div>/)
+  assert.match(html, /<div class="k-zero fill">.*<h2>No routines yet<\/h2><p>Like a brief every morning at 8\.<\/p><a class="k-zero-go" href="[^"]+\/routines\?new">New routine<\/a><\/div>/)
   assert.doesNotMatch(html, /name="name" required/, 'the page is the list')
   assert.match((await view(`${list}?new`)).html, /name="name" required maxlength="200" value=""/)
 

@@ -138,7 +138,7 @@ test('landing page and web sign-in', async (t) => {
   const iconHref = landingHtml.match(/<link rel="icon" href="(\/favicon\.svg\?v=[0-9a-f]{10})" type="image\/svg\+xml">/)?.[1]
   assert.ok(iconHref, 'favicon link carries a content hash')
   assert.equal((await fetch(`${url}${iconHref}`)).status, 200)
-  assert.match(landing.headers.get('content-security-policy')!, /img-src 'self' https:\/\/cdn\.bsky\.app;/)
+  assert.match(landing.headers.get('content-security-policy')!, /img-src 'self' data: https:\/\/cdn\.bsky\.app;/)
   const icon = await fetch(`${url}/favicon.svg`)
   assert.equal(icon.status, 200)
   assert.equal(icon.headers.get('content-type'), 'image/svg+xml')

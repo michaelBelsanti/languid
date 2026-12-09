@@ -1417,7 +1417,8 @@ function headers(formAction = "'self'", script: boolean | 'only' | 'signin' = fa
   const scripts = script === 'only' ? "; script-src 'self'; connect-src 'self'" : script ? "; script-src 'self'; connect-src 'self'" : ''
   // The chat composer previews pasted images from blob: URLs before they're sent.
   // App pages (script true or 'only') show Bluesky avatars in the sidebar.
-  const images = script === true ? "'self' blob: https://cdn.bsky.app" : script === 'signin' || script === 'only' ? "'self' https://cdn.bsky.app" : "'self'"
+  // data: carries the notice check and cross (NOTICE_CHECK, masks count as images): without it every notice lost its glyph.
+  const images = script === true ? "'self' data: blob: https://cdn.bsky.app" : script === 'signin' || script === 'only' ? "'self' data: https://cdn.bsky.app" : "'self' data:"
   return {
     'content-type': 'text/html; charset=utf-8',
     // no-transform: Cloudflare leaves the page as sent (it would add its Web Analytics script, which the CSP blocks).

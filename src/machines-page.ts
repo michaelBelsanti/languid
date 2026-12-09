@@ -386,6 +386,7 @@ export function machinesPage(v: MachinesView): Page {
                 title: 'No routines yet',
                 line: 'Like a brief every morning at 8.',
                 action: { href: `${list}?new`, label: 'New routine' },
+                fill: true,
               })) +
           `</div>`),
     { path: list, app: true, script: true },
