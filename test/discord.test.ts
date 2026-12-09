@@ -381,20 +381,20 @@ test('after a restart, a bot answers DM messages it missed, not ones it answered
   ]
   const old = [{ id: '201', type: 0, channel_id: 'dm2', author: { id: 'u1' }, content: 'last week', timestamp: at(60 * 24 * 7) }]
   const realFetch = globalThis.fetch
-  globalThis.fetch = (async (url: string) => {
+  globalThis.fetch = (async (url: string | URL | Request) => {
     const path = String(url).replace('https://discord.com/api/v10', '')
     if (path.startsWith('/channels/dm1/messages?')) return new Response(JSON.stringify(history), { status: 200 })
     if (path.startsWith('/channels/dm2/messages?')) return new Response(JSON.stringify(old), { status: 200 })
     if (path === '/channels/dm1' || path === '/channels/dm2') return new Response(JSON.stringify({ type: 1 }), { status: 200 })
     if (path.startsWith('/channels/') && path.includes('/messages?before=')) return new Response('[]', { status: 200 })
     return new Response(null, { status: 204 })
-  }) as any
+  }) as typeof fetch
   t.after(() => {
     globalThis.fetch = realFetch
   })
   const bot: DiscordBotEntry = { appId: 'app1', token: 't'.repeat(60), owner: 'did:plc:owner', agent: 'scout', name: 'scout', botUserId: 'bot1', discordOwner: 'u1', addedAt: new Date(now).toISOString(), routes: { dm1: 'th1', dm2: 'th2' } }
   const state: State = { pds: '', agents: {}, runners: {}, discordBots: { app1: bot } }
-  const sends: any[] = []
+  const sends: { clientMessageId: string; thread?: string }[] = []
   const bots = new DiscordBots({
     quietMs: () => 0,
     load: () => structuredClone(state),

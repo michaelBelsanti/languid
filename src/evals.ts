@@ -963,7 +963,7 @@ export function judgeFor(state: StateView, config: any, wanted?: string): string
 export const DEFAULT_DAILY_TRIALS = 50
 
 /** Eval runs going in this process, by run URI: a stop marks them stopped (interruptEvalRuns) instead of leaving them `running`. */
-const inflight = new Map<string, { home: SpaceRepo; runKey: string; run: Record<string, any> }>()
+const inflight = new Map<string, { home: SpaceRepo; runKey: string; run: Record<string, unknown> }>()
 
 /** How many eval runs this process has going. */
 export const evalRunsGoing = () => inflight.size

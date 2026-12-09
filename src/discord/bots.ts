@@ -644,18 +644,24 @@ export class DiscordBots {
     const places = Object.keys(e.routes ?? {}).slice(-MISSED_PLACES)
     let woke = 0
     for (const channel of places) {
-      const list = await rest(e.token, 'GET', `/channels/${channel}/messages?limit=${MISSED_MESSAGES}`).catch(() => undefined)
+      let list: unknown
+      try {
+        list = await rest(e.token, 'GET', `/channels/${channel}/messages?limit=${MISSED_MESSAGES}`)
+      } catch (err) {
+        this.host.log(`discord ${e.name}: couldn't read channel ${channel} to catch up: ${(err as Error)?.message ?? err}`)
+        continue
+      }
       if (!Array.isArray(list)) continue
       const sorted = (list as DiscordMessage[]).filter((m) => m && typeof m.id === 'string').sort((a, b) => messageTime(a) - messageTime(b))
       const lastOwn = Math.max(0, ...sorted.filter((m) => m.author?.id === e.botUserId).map(messageTime))
       const missed = sorted.filter((m) => !m.author?.bot && messageTime(m) > lastOwn && now - messageTime(m) <= MISSED_MS && !this.caughtUp.has(m.id))
       for (const m of missed) {
         this.caughtUp.set(m.id, true)
-        // A channel's messages carry no guild_id over REST; the place's route says it isn't a DM.
-        const msg = { channel_id: channel, ...m } as any
+        // A channel's messages carry no guild_id over REST: the channel says which server it's in, if any.
+        const msg: Record<string, unknown> = { channel_id: channel, ...m }
         if (!msg.guild_id) {
-          const c = await this.channel(appId, e.token, channel).catch(() => undefined)
-          if (c?.guild) msg.guild_id = c.guild
+          const c = await this.channel(appId, e.token, channel)
+          if (c.guild) msg.guild_id = c.guild
         }
         await this.onMessage(appId, msg).catch((err) => this.note(appId, `a missed message failed: ${err?.message ?? err}`, true))
         woke++

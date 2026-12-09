@@ -2019,9 +2019,10 @@ async function main() {
       // A deploy stops the service (SIGTERM, then SIGKILL after kill_timeout in deploy/fly/host.toml):
       // give the runs going a chance to finish, note the ones it still cuts off (they resume on the next
       // boot), then close the stores so their last writes are on disk. A second signal while stopping
-      // waits for the first (Fly sometimes sends two); only a SIGKILL cuts it short.
+      // waits for the first (Fly sometimes sends two); a second Ctrl-C quits at once.
       let stopping: Promise<void> | undefined
       const stop = (sig: string) => {
+        if (stopping && sig === 'SIGINT') process.exit(130)
         if (stopping) return
         const drainMs = Math.max(0, Number(process.env.LANGUID_DRAIN_MS ?? 15_000) || 0)
         const bounded = <T,>(p: Promise<T>, ms: number) => Promise.race([p, new Promise<undefined>((r) => setTimeout(r, ms))])
