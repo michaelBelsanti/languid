@@ -124,7 +124,7 @@ import { CHANNELS, comailConfig, deliver, isOn, notice, NotifyLimiter, PendingNo
 import { checkCredit, confirmLinkEmail, sendAccountEmail, type MailDeps } from './account-email.ts'
 import { NOTIFY_JS, SW_JS } from './notify-page.ts'
 import { SEARCH_ACTIONS } from './search-settings.ts'
-import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_HEARD_SECONDS, MAX_SECONDS, transcribe, transcribeRefusal, type Heard } from './transcribe.ts'
+import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_HEARD_SECONDS, MAX_SECONDS, transcribe, transcribeRefusal, type Heard, type Transcribed } from './transcribe.ts'
 import { publishedClientRelease } from './client-release.ts'
 import { aboutYouPage } from './about-you-page.ts'
 import { ago, agentAskLabel, agentState, isOwnAccountAgent, setHandleExample, accountPage, FIRST_TASK_MAX, firstJobFromText, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, WELCOME_JS, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, type CreditConnecting, isAgentHome, AGENT_COOKIE, agentBase, setAgentHandles, APP_RAIL, APP_AGENT, agentSwitch, appRail, page, callChange, CHAT_JS, chatPage, modelMenuRest, DOCS_JS, esc, NAV_JS, FORMS_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, flowPage, APP_ICON, appManifest, COLOR_SCHEME_HINT, suggestedAgentBase, type ChatCall, type ChatItem, installCommandWindows, newAgentPage, SETTINGS_NAV, settingsNav, agentHead, type AgentTab, aboutFlowPage, aboutStateFrom, ABOUT_STEPS, type AboutState, type AboutStep, spaceRequestPage } from './web.ts'
@@ -425,8 +425,8 @@ export interface ServeOptions {
   approvalPollMs?: number | false
   /** How long a thread goes unused before only stubs of its records stay in memory (default STUB_IDLE_MS; tests). */
   stubIdleMs?: number
-  /** Speech to text (default transcribe.ts, Whisper on Together); tests pass a fake. */
-  transcribe?: (audio: Buffer, mimeType: string) => Promise<{ text: string; seconds: number }>
+  /** Speech to text (default transcribe.ts: Scribe v2 on OpenRouter); tests pass a fake. */
+  transcribe?: (audio: Buffer, mimeType: string) => Promise<Transcribed>
   /** Web search and fetch (default web-search.ts); tests pass fakes. */
   webSearch?: typeof webSearch
   /** Checks owners' own search keys with the provider (tests stub it). */
@@ -3970,18 +3970,18 @@ export function createService(opts: ServeOptions) {
     if (bytes.length > MAX_AUDIO_BYTES) throw invalid(`a recording is at most ${MAX_AUDIO_BYTES / 1024 / 1024} MB`)
     const refusal = transcribeRefusal(reads.view(), caller.did)
     if (refusal) throw new XrpcHttpError(402, 'BudgetExhausted', refusal)
-    const { text, seconds } = await (opts.transcribe ?? transcribe)(bytes, type).catch((e) => {
+    const { text, seconds, model, cost } = await (opts.transcribe ?? transcribe)(bytes, type).catch((e) => {
       log(`transcribe for ${caller.handle ?? caller.did} failed: ${e?.message ?? e}`)
       throw new XrpcHttpError(502, 'TranscriptionFailed', "couldn't turn that recording into text; try again")
     })
     const billed = Number.isFinite(seconds) ? seconds : Math.min(MAX_SECONDS, Math.max(1, Number(heard) || 1))
-    chargeVoice(caller.did, agent, Math.min(billed, MAX_SECONDS * 2))
+    chargeVoice(caller.did, agent, Math.min(billed, MAX_SECONDS * 2), { model, cost })
     return { text }
   }
   /** Bills `seconds` of transcription to `owner` under `agent`. */
-  function chargeVoice(owner: string, agent: string, seconds: number) {
+  function chargeVoice(owner: string, agent: string, seconds: number, used: Pick<Transcribed, 'model' | 'cost'>) {
     const state = readState()
-    chargeTranscription(state, owner, agent, seconds)
+    chargeTranscription(state, owner, agent, seconds, new Date(), process.env, used)
     saveState(state)
   }
   /**
@@ -3999,9 +3999,9 @@ export function createService(opts: ServeOptions) {
     if (heard && heard > MAX_HEARD_SECONDS) return { error: `it's over ${MAX_HEARD_SECONDS / 60} minutes` }
     if (transcribeRefusal(reads.view(), owner)) return { error: "the owner's credit on Languid has run out" }
     try {
-      const { text, seconds } = await (opts.transcribe ?? transcribe)(audio, type)
+      const { text, seconds, model, cost } = await (opts.transcribe ?? transcribe)(audio, type)
       const billed = Number.isFinite(seconds) ? seconds : Math.max(1, Number(heard) || 1)
-      chargeVoice(owner, agent, Math.min(billed, MAX_HEARD_SECONDS))
+      chargeVoice(owner, agent, Math.min(billed, MAX_HEARD_SECONDS), { model, cost })
       return { text }
     } catch (e) {
       log(`transcribe heard audio for ${agent} failed: ${e instanceof Error ? e.message : String(e)}`)

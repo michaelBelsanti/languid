@@ -13,7 +13,7 @@ test('ai.languid.voice.transcribe', async (t) => {
   process.env.LANGUID_HOME = home
   const key = process.env.TOGETHER_API_KEY
   const { createService } = await import('../src/server.ts')
-  const { PRICE_PER_MINUTE, TRANSCRIBE_MODEL } = await import('../src/transcribe.ts')
+  const { TRANSCRIBE_MODEL } = await import('../src/transcribe.ts')
   const me = 'did:plc:owner'
   const state: any = {
     owner: { did: me, handle: 'owner.test' },
@@ -39,7 +39,7 @@ test('ai.languid.voice.transcribe', async (t) => {
     transcribe: async (audio, type) => {
       if (fail) throw new Error('boom')
       heard.push({ bytes: audio.length, type })
-      return { text: 'hello there', seconds: 30 }
+      return { text: 'hello there', seconds: 30, model: TRANSCRIBE_MODEL, cost: 0.002 }
     },
   })
   const url = `http://127.0.0.1:${((await svc.listen()).address() as any).port}`
@@ -86,11 +86,11 @@ test('ai.languid.voice.transcribe', async (t) => {
   assert.deepEqual([other.status, other.body.error], [404, 'AgentNotFound'])
   assert.equal((await call({ ...ok, agent: 'nope' })).status, 404)
 
-  // Success: the text, charged at cost plus 5%, in usage under the agent.
+  // Success: the text, charged at what the provider said it cost plus 5%, in usage under the agent.
   const r = await call(ok)
   assert.deepEqual([r.status, r.body], [200, { text: 'hello there' }])
   assert.deepEqual(heard, [{ bytes: Buffer.from('some opus bytes').length, type: 'audio/webm' }])
-  const charged = 0.5 * PRICE_PER_MINUTE * 1.05
+  const charged = 0.002 * 1.05
   assert.ok(Math.abs(state.owners[me].spentUsd - charged) < 1e-12)
   const used = ownerUsage(state, me)!.recent[0]
   assert.equal(used.agent, 'scout')

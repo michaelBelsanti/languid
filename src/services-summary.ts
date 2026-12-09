@@ -18,7 +18,7 @@ export function servicesSummary(env: NodeJS.ProcessEnv = process.env): string {
   if (set(env, 'LANGUID_OPENAI_BASE_URL', 'LANGUID_OPENAI_MODELS')) models.push(env.LANGUID_OPENAI_PROVIDER?.trim() || 'local')
   const services: [name: string, on: boolean, needs: string][] = [
     ['cloud sandboxes', set(env, 'MODAL_TOKEN_ID', 'MODAL_TOKEN_SECRET'), 'MODAL_TOKEN_ID, MODAL_TOKEN_SECRET'],
-    ['voice messages', canTranscribe(env), 'LANGUID_TRANSCRIBE_URL or TOGETHER_API_KEY'],
+    ['voice messages', canTranscribe(env), 'LANGUID_TRANSCRIBE_URL, OPENROUTER_API_KEY or TOGETHER_API_KEY'],
     ['Auto approvals', !!decisionKey(env), 'LANGUID_DECISION_URL and LANGUID_DECISION_MODEL, or OPENROUTER_API_KEY'],
     ['email', !!comailConfig(env), 'LANGUID_SMTP_URL, or COMAIL_API_KEY and COMAIL_DID'],
     ['web search on service keys', set(env, 'TAVILY_API_KEY') || set(env, 'PARALLEL_API_KEY'), 'TAVILY_API_KEY or PARALLEL_API_KEY'],

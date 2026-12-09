@@ -2,8 +2,9 @@
 
 Send a recording and get back the words spoken in it.
 
-- **Price:** $0.0015 a minute of audio, plus 5%, from your [credit](models.md#pay-with-languid-credit).
-- **Audio:** WebM, Ogg, MP4, MP3 or WAV, up to 8 MB.
+- **Model:** ElevenLabs Scribe v2. If it's unavailable, Whisper large v3 answers instead.
+- **Price:** what the model costs, about $0.0037 a minute of audio (Whisper: $0.0015), plus 5%, from your [credit](models.md#pay-with-languid-credit).
+- **Audio:** WebM, Ogg, MP4, MP3, WAV or FLAC, up to 8 MB.
 - **Sign-in:** your sign-in key, as on [Services](api.md#sign-in).
 
 ## Transcribe a recording
