@@ -50,6 +50,8 @@ export interface ChatFixture {
   polls: RunEvent[][]
   /** Every body POSTed to /send. */
   sends: unknown[]
+  /** Every body POSTed to the run's /approve. */
+  answers: unknown[]
 }
 
 export async function openChat(browser: Browser, opts: { width: number; height: number; items: ChatItem[]; dark?: boolean; reducedMotion?: boolean; mobile?: boolean; run?: boolean; polls?: RunEvent[][] }): Promise<ChatFixture> {
@@ -67,7 +69,7 @@ export async function openChat(browser: Browser, opts: { width: number; height: 
     reducedMotion: opts.reducedMotion ? 'reduce' : 'no-preference',
     ...(opts.mobile ? { isMobile: true, hasTouch: true } : {}),
   })
-  const fx: ChatFixture = { page, polls: opts.polls ?? [], sends: [] }
+  const fx: ChatFixture = { page, polls: opts.polls ?? [], sends: [], answers: [] }
   // Every node added to the thread after load, with its classes as it went in (window.added).
   await page.addInitScript(() => {
     const added: string[] = []
@@ -88,6 +90,10 @@ export async function openChat(browser: Browser, opts: { width: number; height: 
     if (path === '/agents/scout/send') {
       fx.sends.push(req.postDataJSON())
       return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ run: 'r1', thread: 't', since: 0 }) })
+    }
+    if (path === '/agents/scout/runs/r1/approve') {
+      fx.answers.push(req.postDataJSON())
+      return route.fulfill({ contentType: 'application/json', body: '{}' })
     }
     if (path === '/agents/scout/runs/r1') {
       const events = fx.polls.shift()
