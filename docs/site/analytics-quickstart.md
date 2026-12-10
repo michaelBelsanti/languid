@@ -57,6 +57,7 @@ The event shows under **Latest events**. If something's wrong, such as a propert
 
 ## Next steps
 
+- [Your project page](analytics-project.md): read live events, daily counts and funnels, and ask your agent about your numbers.
 - [Define events](analytics-events.md): every option, and the list of events your site sent that you haven't defined yet.
 - [JavaScript (web)](analytics-js.md): all init options and methods.
 - [Node.js](analytics-node.md) and [HTTP API](analytics-api.md): send events from your server.

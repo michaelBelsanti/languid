@@ -58,7 +58,7 @@ export function projectsPage(v: { projects: Project[]; notice?: { text: string; 
     200,
     'Languid Analytics · Languid',
     KIT_CSS + STYLE +
-      head('Languid Analytics', 'Count what people do in your own app or site. <a href="/docs/analytics-quickstart" target="_blank" rel="noopener">Quick start</a>') +
+      head('Languid Analytics', 'Count what people do in your own app or site. <a href="/docs/analytics" target="_blank" rel="noopener">Docs</a> · <a href="/docs/analytics-quickstart" target="_blank" rel="noopener">Quick start</a>') +
       toast(v.notice) +
       section('Projects', list) +
       section('New project', make + '<p class="k-tip">Each project has its own key and its own private space for its events.</p>'),
@@ -171,7 +171,7 @@ export function projectPage(v: ProjectView): Page {
     200,
     `${p.name} · Languid`,
     KIT_CSS + STYLE +
-      head(p.name, `Project key <code>${esc(p.key)}</code>`, '<a href="/analytics">Languid Analytics</a>') +
+      head(p.name, `Project key <code>${esc(p.key)}</code> · <a href="/docs/analytics-project" target="_blank" rel="noopener">Guide</a>`, '<a href="/analytics">Languid Analytics</a>') +
       (v.readError ? notice({ text: v.readError, error: true }) : '') + toast(v.notice) +
       section('Add to your site', setup) +
       section('Latest events', recent, `<a href="${base}">Reload</a>`) +

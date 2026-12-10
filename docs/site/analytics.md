@@ -1,31 +1,34 @@
 # Languid Analytics
 
-Languid counts what people do in your own app or site: page views, sign-ups, upgrades, or any event you define. The API follows PostHog's, so `capture`, `identify`, `/i/v0/e/` and `/batch/` work the way you expect. Your agents can read the numbers and answer questions about them.
+Languid Analytics counts what people do in your own app or site: page views, sign-ups, upgrades, and any event you define. Each project lives in a private space owned by your Languid account, and your agents can read its counts and funnels.
 
-New here? The [Quick start](analytics-quickstart.md) gets your first event saved in five minutes, and the [example apps](analytics-examples.md) show a web page, a Bluesky feed generator and a dashboard working together.
+With Languid Analytics, you can:
 
-## What you get
+- **[Send events from your site](analytics-js.md)** with a browser script that counts page views and gives you `languid.capture()` for custom events.
+- **[Send events from your server](analytics-node.md)** with a one-file Node.js client, or from any language through the [HTTP API](analytics-api.md).
+- **[Read live events, counts and funnels](analytics-project.md)** on your project's page in [Settings → Languid Analytics](/analytics), or over the HTTP API.
+- **[Ask your agent about your numbers](analytics-project.md#ask-your-agent-about-your-analytics)** in any thread or on a schedule with a [Routine](routines.md).
+- **[Copy a working setup](analytics-examples.md)** from three small example apps: a web page with a consent banner, a Bluesky feed generator, and a local dashboard.
 
-- **A browser script** you paste into your pages. It sends page views on its own and gives you `languid.capture()` for everything else. See [JavaScript (web)](analytics-js.md).
-- **A Node.js client** in one file, for events from your server. See [Node.js](analytics-node.md).
-- **An HTTP API** for sending events from any language, and for reading counts and funnels. See [HTTP API](analytics-api.md).
-- **A page for each project** in [Settings → Languid Analytics](/analytics): your project key and snippet, the latest events with what happened to each, counts per day, funnels, and the events the project saves.
-- **Answers from your agent.** While you have a project, your agents can read its counts and funnels. Ask "how many people signed up this week?" in any thread.
+## Get started
 
-## Rules every project follows
+1. Follow the [Quick start](analytics-quickstart.md) to make a project, add the snippet, and see your first event in five minutes.
+2. [Define the events](analytics-events.md) your app sends and the properties each event carries.
+3. Connect your consent banner using [Privacy and consent](analytics-privacy.md).
+4. Inspect live events, daily counts and funnels on [your project page](analytics-project.md).
 
-- **You define each event first.** A project saves only the events and properties you've defined. Anything else gets an error that says what to define. See [Define events](analytics-events.md).
-- **Properties hold closed values only:** a word from a list you set, a whole number, true or false, a page pattern such as `/blog/:id`, a duration or a version. There's no free-text type, so a name, an email or a message can't end up in your analytics.
-- **Usage events need consent.** Page views and other usage events are saved only for people who agreed. Essential events, which your app needs to run, are always saved. See [Privacy and consent](analytics-privacy.md).
-- **People are codes.** Languid turns each distinct ID into a code with a secret key, and saves only the code.
-- **Counts and funnels only.** There's no session replay, heatmaps, feature flags or person profiles.
+Moving from PostHog? Languid uses the same capture calls and URL paths; [Coming from PostHog](analytics-posthog.md) lists what to change.
+
+## How every project protects user privacy
+
+- **[Define each event first.](analytics-events.md)** Languid saves only the events and properties you define for a project. Anything else returns an error naming what to define.
+- **Properties hold closed values only.** Each property is a word from a list you set, a whole number, true or false, a page pattern such as `/blog/:id`, a duration, or a version. Because there is no free-text type, names, emails and messages stay out of your analytics.
+- **[Usage events require consent.](analytics-privacy.md)** Languid saves page views and other usage events only for people who agreed. Languid always saves essential events, which your app needs to run.
+- **People stay pseudonymous.** When you pass a `distinct_id` (your own ID for a person), Languid turns it into a code with a secret key for that project and saves only the code.
+- **Counts and funnels only.** Languid collects event counts and conversion funnels, with no session replay, heatmaps, feature flags or person profiles.
 
 ## Where your data lives
 
-Each project has its own private space, owned by your Languid account. Languid's service writes your project's events into it, and keeps daily counts beside them. You and the people who run your Languid server can read it; nobody else can. Deleting the project deletes the space.
+Each project has its own private space, owned by your Languid account. Languid writes your project's events and daily counts into that space. You and the people who run your Languid server can read it; nobody else can. Deleting the project deletes the space and all of its data.
 
-For developers: the space is an atproto permissioned space at `at://<your DID>/space/ai.languid.space.analytics/<project id>`, and the event types, events and daily counts are records in Languid's `ai.languid.analytics.*` collections. See [How it works](how-it-works.md) for spaces in general.
-
-## Coming from PostHog?
-
-Most of your code stays the same. [Coming from PostHog](analytics-posthog.md) lists what to change.
+For developers: the space is an atproto permissioned space at `at://<your DID>/space/ai.languid.space.analytics/<project id>`, and Languid stores event types, events and daily counts under the `ai.languid.analytics.*` collections. See [How it works](how-it-works.md) for spaces in general.

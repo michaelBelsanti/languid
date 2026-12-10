@@ -2,7 +2,7 @@
 
 Cameron, 2026-11-27: "a new tab on the docs for using Languid for product analytics… figure out PostHog's API and developer experience, we want to basically copy from them." Audience: developers. The vision: Languid is agents that understand product analytics.
 
-Code: `src/analytics-projects.ts` (projects, capture checks, reads), `src/routes/product-analytics.ts` (capture, read API, static files, pages), `src/product-analytics-pages.ts`, `src/analytics-sdk/` (browser script, Node client), the `product_analytics` agent tool. Built on `src/analytics/` (the registry, batching client and rollups Languid uses for itself). Public docs: the **Product analytics** and **Analytics reference** sections of the docs (`docs/site/analytics*.md`).
+Code: `src/analytics-projects.ts` (projects, capture checks, reads), `src/routes/product-analytics.ts` (capture, read API, static files, pages), `src/product-analytics-pages.ts`, `src/analytics-sdk/` (browser script, Node client), the `product_analytics` agent tool. Built on `src/analytics/` (the registry, batching client and rollups Languid uses for itself). Public docs: the **Languid Analytics** and **Analytics reference** sections of the docs (`docs/site/analytics*.md`).
 
 ## What we mirror as-is
 
