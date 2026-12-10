@@ -30,15 +30,15 @@ test('the foot links the previous and next pages within the active tab', () => {
   assert.doesNotMatch(page(DOC_PAGES[DOC_PAGES.length - 1].slug), /rel="next"/)
 })
 
-test('the top bar switches between Languid and Analytics tabs, and the sidebar lists only the active tab', () => {
+test('the sidebar switches between Languid and Analytics, and lists only the current product\'s pages', () => {
   const main = page('')
-  assert.match(main, /<nav class="docs-tabs" aria-label="Docs tabs"><a href="\/docs" aria-current="page">Languid<\/a><a href="\/docs\/analytics">Analytics<\/a><\/nav>/)
+  assert.match(main, /<aside class="docs-panel" id="docs-panel" aria-label="Docs"><nav class="docs-prods" aria-label="Products"><a href="\/docs" aria-current="page">Languid<\/a><a href="\/docs\/analytics">Analytics<\/a><\/nav>/)
   for (const p of DOC_PAGES) {
     const link = `<a href="${p.slug ? `/docs/${p.slug}` : '/docs'}" title=`
     assert.equal(main.includes(link), p.tab === undefined, `main tab ${p.tab ? 'omits' : 'lists'} ${p.slug}`)
   }
   const analytics = page('analytics-api')
-  assert.match(analytics, /<nav class="docs-tabs" aria-label="Docs tabs"><a href="\/docs">Languid<\/a><a href="\/docs\/analytics" aria-current="page">Analytics<\/a><\/nav>/)
+  assert.match(analytics, /<aside class="docs-panel" id="docs-panel" aria-label="Docs"><nav class="docs-prods" aria-label="Products"><a href="\/docs">Languid<\/a><a href="\/docs\/analytics" aria-current="page">Analytics<\/a><\/nav>/)
   for (const p of DOC_PAGES) {
     const link = `<a href="${p.slug ? `/docs/${p.slug}` : '/docs'}" title=`
     assert.equal(analytics.includes(link), p.tab === 'analytics', `analytics tab ${p.tab === 'analytics' ? 'lists' : 'omits'} ${p.slug}`)
@@ -53,9 +53,10 @@ test('a page lists its sections at the right, and a one-section page has none', 
   if (one) assert.doesNotMatch(String(docsPage(one, ORIGIN).body), /docs-rail|docs-otp/)
 })
 
-test('the bar names where you are, links the Markdown, and leads into the app', () => {
+test('the bar links the Markdown and leads into the app; the kicker names the section', () => {
   const body = page('computers')
-  assert.match(body, /<p class="docs-crumb"><span>Computers and tools<\/span><span class="sl" aria-hidden="true">\/<\/span><b>Computers<\/b><\/p>/)
+  assert.doesNotMatch(body, /docs-tabs|docs-crumb/)
+  assert.match(body, /<p class="docs-kicker">Computers and tools<\/p>/)
   assert.match(body, /<a class="docs-md" href="\/docs\/computers\.md">Markdown<\/a>/)
   assert.match(body, /<nav class="docs-nav" aria-label="Account"><a href="\/#sign-in">Sign in<\/a><\/nav>/)
   assert.match(String(docsPage(DOC_PAGES[0], ORIGIN, { signedIn: true }).body), /<nav class="docs-nav" aria-label="Account"><a href="\/">Open app<\/a><\/nav>/)

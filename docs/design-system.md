@@ -152,13 +152,13 @@ Every page has one intended reader and one purpose. Each piece of text answers o
 
 **The docs shell** ("Classic", Cameron, 2026-12-05; `docsPage` in `src/docs.ts`, `DOCS_CSS` in `src/web.ts`):
 
-- One bar across the top: the mark ("Languid docs", the page's only snail) over a 264px sidebar, the docs tabs (**Languid** and **Analytics**, Comfortaa over the header's hairline rail with a 2px ink underline; Cameron, 2026-12-10), then where you are (section / page), Search (⌘K), Markdown, and the one filled pill into the app.
-- The sidebar holds the active tab's pages under small-caps section labels; the current page is the tinted pill. Previous and Next stay within the active tab.
+- One bar across the top: the mark ("Languid docs", the page's only snail) over a 264px sidebar, then Search (⌘K), Markdown, and the one filled pill into the app. No tabs or breadcrumb; the section name sits small above the page title.
+- The sidebar opens with the products (**Languid** and **Analytics**), Comfortaa pill rows, the current one tinted, a hairline under the pair (Cameron, 2026-12-10, direction D). Under it, the current product's pages under small-caps section labels; the current page is the tinted pill. Previous and Next stay within the current product.
 - The page reads in a column of about 660px. "On this page" sits at the right from 1200px, the section in view in ink with a dot. Previous and Next close every page.
 - Text is ink. The paragraph under the title is body text, not gray (Cameron, 2026-12-08: the gray lede was "really ugly"). Links are ink with a `--faint` underline, which turns ink on hover (Cameron, 2026-12-08: `--line` underlines were too dark to see).
 - Code sits on the code fill with no border. The docs are the one place code takes colour (`--syn-k` lilac for flags and keywords, `--syn-s` clay for strings, the command in ink); a one-line shell command shows a faint `$` that Copy leaves out.
 - Search (⌘K, Ctrl+K or /) finds pages, headings and `languid` commands from `/docs/search.json`; Enter on a command copies it.
-- On a phone the bar is menu, mark and search, with the tabs in a hairline rail right under it; the pages are a sheet, the sections a row under the tabs, and nothing sticks.
+- On a phone the bar is menu, mark and search; the products and pages are a sheet, the sections a row under the bar, and nothing sticks.
 
 ## Slides
 

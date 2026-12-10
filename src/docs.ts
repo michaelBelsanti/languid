@@ -23,7 +23,7 @@ export interface DocPage {
   tab?: 'analytics'
 }
 
-/** The docs tabs, across the top bar: each lists only its own pages in the sidebar. */
+/** The docs products, at the top of the sidebar: each lists only its own pages under it. */
 export const DOC_TABS: { tab: DocPage['tab']; title: string; href: string }[] = [
   { tab: undefined, title: 'Languid', href: '/docs' },
   { tab: 'analytics', title: 'Analytics', href: '/docs/analytics' },
@@ -268,16 +268,16 @@ export function docNeighbours(doc: DocPage): { prev?: DocPage; next?: DocPage } 
 }
 
 /**
- * A docs page: one bar across the top (the mark over the sidebar, the docs tabs, where you are,
- * search, Markdown and the way into the app), the tab's pages down the left, the page, and its
- * sections down the right. On a phone the tabs sit in a rail under the bar, the pages fold into a
- * sheet behind the menu button, and the sections fold into a row under the tabs.
+ * A docs page: one bar across the top (the mark over the sidebar, search, Markdown and the way
+ * into the app), the products and then the current product's pages down the left, the page, and
+ * its sections down the right. On a phone the products and pages fold into a sheet behind the
+ * menu button, and the sections fold into a row under the bar.
  */
 export function docsPage(doc: DocPage, origin: string, who: { signedIn: boolean; openSignup?: boolean } = { signedIn: false }): Page {
   const r = renderedDoc(doc, origin)
   const pages = DOC_PAGES.filter((p) => p.tab === doc.tab)
   const sections = [...new Set(pages.map((p) => p.section))]
-  const tabs = `<nav class="docs-tabs" aria-label="Docs tabs">${DOC_TABS.map((t) => `<a href="${t.href}"${t.tab === doc.tab ? ' aria-current="page"' : ''}>${esc(t.title)}</a>`).join('')}</nav>`
+  const prods = `<nav class="docs-prods" aria-label="Products">${DOC_TABS.map((t) => `<a href="${t.href}"${t.tab === doc.tab ? ' aria-current="page"' : ''}>${esc(t.title)}</a>`).join('')}</nav>`
   const tree =
     `<nav class="docs-tree" aria-label="Docs pages">` +
     sections
@@ -301,8 +301,6 @@ export function docsPage(doc: DocPage, origin: string, who: { signedIn: boolean;
     `<header class="docs-top">` +
     `<label for="docs-nav" class="docs-menu" role="button" tabindex="0" aria-label="Docs pages" aria-controls="docs-panel" aria-expanded="false">${ICON_MENU}</label>` +
     `<a class="docs-brand" href="/docs">${LOGO}<span>Languid<span class="path">docs</span></span></a>` +
-    tabs +
-    `<p class="docs-crumb"><span>${esc(doc.section)}</span><span class="sl" aria-hidden="true">/</span><b>${esc(doc.title)}</b></p>` +
     `<div class="docs-acts">` +
     `<button type="button" class="docs-search" aria-label="Search the docs" aria-keyshortcuts="Meta+K Control+K /" hidden>${ICON_SEARCH}<span class="l">Search</span><kbd>⌘K</kbd></button>` +
     `<a class="docs-md" href="${mdHref(doc)}">Markdown</a>` +
@@ -311,7 +309,7 @@ export function docsPage(doc: DocPage, origin: string, who: { signedIn: boolean;
   return page(
     200,
     doc.slug ? `${doc.title} · Languid docs` : 'Languid docs',
-    `<aside class="docs-panel" id="docs-panel" aria-label="Docs">${tree}` +
+    `<aside class="docs-panel" id="docs-panel" aria-label="Docs">${prods}${tree}` +
       `<p class="docs-panel-foot"><a href="${mdHref(doc)}">Markdown</a>${nav}</p></aside>` +
       `<label for="docs-nav" class="docs-scrim" aria-hidden="true"></label>` +
       (toc ? `<details class="docs-otp"><summary><span class="l">On this page</span><span class="cur">${r.headings[0].text}</span>${ICON_CHEVRON}</summary><nav aria-label="On this page">${toc}</nav></details>` : '') +
