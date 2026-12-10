@@ -21,6 +21,8 @@ export interface TrainingDeps {
   estimate?: (who: { did: string; handle?: string; via: 'session' }, key: string) => Promise<{ usd: number; reusable: boolean; modelName: string; evaluateLabel?: string; evaluateTag?: string; evaluateTitle?: string } | undefined>
   /** A base that is one of the owner's checkpoints, by its readable name ("from void-tools-v6 step 150"). */
   baseName?: (did: string, base: string) => Promise<string | undefined>
+  /** The owner's 👍 (good) or 👎 on a reply a check failed (a disputed moment): a mark that validation uses. */
+  confirm?: (who: { did: string; handle?: string; via: 'session' }, agent: string, ref: string, good: boolean) => Promise<void>
   /** What each agent with a run is scored on: episodes by source, held-out evals. */
   cases?: (did: string, agents: string[]) => Promise<import('../training-page.ts').AgentCases[]>
   /** Build a history run's training data in the background (server.ts buildDataset); one build per run at a time. */
@@ -56,7 +58,21 @@ export function trainingRoutes(ctx: PageCtx, deps: TrainingDeps): Route[] {
     const agents = agentsOf(who.did).map((a) => ({ ...a, handle: ctx.handleOf(a.name) }))
 
     if (path === TRAINING_PATH) {
-      if (form) return seeOther(res, TRAINING_PATH)
+      if (form) {
+        const agent = form.get('agent') ?? ''
+        const ref = form.get('ref') ?? ''
+        const verdict = form.get('verdict')
+        if (form.get('action') === 'confirm' && deps.confirm && agents.some((a) => a.name === agent) && /^[\w:~.-]{1,200}$/.test(ref) && (verdict === 'good' || verdict === 'bad')) {
+          try {
+            await deps.confirm({ did: who.did, handle: who.handle, via: 'session' }, agent, ref, verdict === 'good')
+            return seeOtherWithNotice(res, who.did, TRAINING_PATH, { text: verdict === 'good' ? 'Marked good. Its checks are validated again on the next run.' : 'Marked bad. Its checks are validated again on the next run.' })
+          } catch (e) {
+            log(`training: ${who.handle} couldn't mark ${ref}: ${e instanceof Error ? e.message : e}`)
+            return seeOtherWithNotice(res, who.did, TRAINING_PATH, { text: sentence(e instanceof Error ? e.message : 'That failed. Try again.'), error: true })
+          }
+        }
+        return seeOther(res, TRAINING_PATH)
+      }
       const runs = await training.list(who.did)
       const counts = cases ? await cases(who.did, [...new Set(runs.map((r) => r.run.agent))]).catch((e: unknown) => (log(`training: case counts failed: ${e instanceof Error ? e.message : e}`), [])) : []
       const handles = Object.fromEntries([...new Set(runs.map((r) => r.run.agent))].map((a) => [a, ctx.handleOf(a)]))

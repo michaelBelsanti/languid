@@ -99,20 +99,22 @@ export interface ChecksRecord {
   checks: Record<string, Omit<Validation[string], 'agreement'> & { agreement: number }>
   /** What the judge read for two good moments (private, like the episodes): to check its input. */
   samples?: { episode: string; step: string }[]
+  /** Known-good moments a judge check failed, for the owner to answer (👍/👎 on the Training page). Private, like the episodes. */
+  disputed?: import('./episode-checks.ts').Disputed[]
   at: string
 }
 
-export async function saveValidation(owner: Actor, space: string, rec: { episodes: string; judge?: string; criteria: Criterion[]; validation: Validation; samples?: { episode: string; step: string }[] }) {
+export async function saveValidation(owner: Actor, space: string, rec: { episodes: string; judge?: string; criteria: Criterion[]; validation: Validation; samples?: { episode: string; step: string }[]; disputed?: import('./episode-checks.ts').Disputed[] }) {
   const checks: ChecksRecord['checks'] = {}
   for (const [k, v] of Object.entries(rec.validation)) checks[k] = { ...v, agreement: Math.round(v.agreement * 1000) }
-  const value: ChecksRecord = { episodes: rec.episodes, ...(rec.judge ? { judge: rec.judge } : {}), criteria: rec.criteria, checks, ...(rec.samples?.length ? { samples: rec.samples } : {}), at: new Date().toISOString() }
+  const value: ChecksRecord = { episodes: rec.episodes, ...(rec.judge ? { judge: rec.judge } : {}), criteria: rec.criteria, checks, ...(rec.samples?.length ? { samples: rec.samples } : {}), ...(rec.disputed?.length ? { disputed: rec.disputed } : {}), at: new Date().toISOString() }
   await new SpaceRepo(owner, space, owner.did).put(CHECKS_NSID, 'self', value as unknown as Record<string, unknown>)
 }
 
 /** Moments the owner marked bad (languid train episodes mark-bad): episode ids or threads, in the holdout space. */
 export interface Marks {
   /** bad (the default): a known-bad moment; silent: silence was right there (an unanswered wake is never silent otherwise). */
-  marks: { ref: string; kind?: 'bad' | 'silent'; /** An eval's check (eval:<name>) the moment is known-bad for. */ eval?: string; note?: string; at: string }[]
+  marks: { ref: string; /** bad (default); silent: silence was right; good: the owner confirmed a reply a check had failed. */ kind?: 'bad' | 'silent' | 'good'; /** An eval's check (eval:<name>) the moment is known-bad for. */ eval?: string; note?: string; at: string }[]
 }
 export async function loadMarks(owner: Actor, space: string): Promise<Marks['marks']> {
   const r = await new SpaceRepo(owner, space, owner.did).get<Marks>(NSID.trainMarks, 'self').catch((e) => {
@@ -125,15 +127,15 @@ export async function loadMarks(owner: Actor, space: string): Promise<Marks['mar
     return { ...m, ...(check ? { eval: renamedCheck(check) } : {}) }
   })
 }
-export async function addMark(owner: Actor, space: string, ref: string, note?: string, kind: 'bad' | 'silent' = 'bad', check?: string) {
+export async function addMark(owner: Actor, space: string, ref: string, note?: string, kind: 'bad' | 'silent' | 'good' = 'bad', check?: string) {
   const marks = (await loadMarks(owner, space)).filter((m) => m.ref !== ref || m.eval !== check)
-  marks.push({ ref, ...(kind === 'silent' ? { kind } : {}), ...(check ? { eval: check } : {}), ...(note ? { note: note.slice(0, 500) } : {}), at: new Date().toISOString() })
+  marks.push({ ref, ...(kind !== 'bad' ? { kind } : {}), ...(check ? { eval: check } : {}), ...(note ? { note: note.slice(0, 500) } : {}), at: new Date().toISOString() })
   await new SpaceRepo(owner, space, owner.did).put(NSID.trainMarks, 'self', { marks: marks.slice(-500) } as unknown as Record<string, unknown>)
   return marks.length
 }
 
 /** The agent's last validation: its questions and each check's verdict. */
-export async function loadValidation(owner: Actor, space: string): Promise<{ episodes: string; judge?: string; criteria: Criterion[]; validation: Validation; at: string } | undefined> {
+export async function loadValidation(owner: Actor, space: string): Promise<{ episodes: string; judge?: string; criteria: Criterion[]; validation: Validation; disputed?: import('./episode-checks.ts').Disputed[]; at: string } | undefined> {
   const r = await new SpaceRepo(owner, space, owner.did).get<ChecksRecord>(CHECKS_NSID, 'self').catch((e) => {
     if (e instanceof XrpcError && (e.error === 'SpaceNotFound' || e.error === 'RecordNotFound')) return null
     throw e
@@ -142,7 +144,7 @@ export async function loadValidation(owner: Actor, space: string): Promise<{ epi
   const validation: Validation = {}
   for (const [k, v] of Object.entries(r.value.checks)) validation[renamedCheck(k)] = { ...v, agreement: v.agreement / 1000 }
   const criteria = r.value.criteria.map((c) => ({ ...c, name: renamedCheck(c.name) }))
-  return { episodes: r.value.episodes, ...(r.value.judge ? { judge: r.value.judge } : {}), criteria, validation, at: r.value.at }
+  return { episodes: r.value.episodes, ...(r.value.judge ? { judge: r.value.judge } : {}), criteria, validation, ...(r.value.disputed?.length ? { disputed: r.value.disputed } : {}), at: r.value.at }
 }
 
 /** Episode sets by blob CID, the newest 12. */

@@ -50,6 +50,9 @@ const CSS =
   '.tr-confirm-box{position:absolute;right:0;top:calc(100% + var(--s-2));z-index:2;width:16rem;padding:var(--s-3);background:var(--bg);border:var(--hairline) solid var(--muted);border-radius:var(--r-block)}' +
   '.tr-confirm-box p{margin:0 0 var(--s-3);font-size:var(--t-sm)}.tr-confirm-box form{display:flex;justify-content:flex-end}' +
   '.tr-base{display:block;font-size:var(--t-sm);color:var(--muted);padding-top:var(--s-1)}' +
+  '.tr-disp{padding:0 var(--s-2) var(--s-3)}.tr-disp ul{list-style:none;margin:0;padding:0;display:grid;gap:var(--s-3)}.tr-disp li{margin:0;padding:var(--s-3);border:var(--hairline) solid var(--hair);border-radius:var(--r-block)}.tr-disp li::before{content:none}' +
+  '.tr-disp blockquote{margin:0 0 var(--s-2);padding-left:var(--s-3);border-left:2px solid var(--hair);color:var(--muted);font-size:var(--t-sm);white-space:pre-wrap}.tr-disp p{margin:0;white-space:pre-wrap}' +
+  '.tr-disp-do{display:flex;align-items:center;gap:var(--s-2);padding-top:var(--s-2)}.tr-disp-do .k-sub{flex:1;font-size:var(--t-sm);color:var(--muted)}.tr-disp-do form{margin:0}.tr-disp-do button{height:var(--control);min-width:2.75rem}' +
   '.k-head h1 .k-tag{vertical-align:middle;margin-left:var(--s-2)}.tr-ckrow{align-items:center}.tr-step{font-size:var(--t-sm);color:var(--muted)}' +
   '.tr-nums{display:flex;flex-wrap:wrap;gap:var(--s-1) var(--s-4);font-size:var(--t-sm);color:var(--muted);font-variant-numeric:tabular-nums;padding-top:var(--s-1)}.tr-nums b{font-weight:var(--w-medium);color:var(--fg)}.tr-nums .miss b{color:var(--red)}.tr-nums .miss b::after{content:" \\2715";font-size:.8em}' +
   '.tr-state{flex:none}.tr-ckrow .k-do button{height:var(--control)}' +
@@ -95,6 +98,10 @@ export interface AgentCases {
   busy?: string
   /** Its baseline in a few words (training.ts baselineLine): read-only, made on its own. */
   baseline?: string
+  /** The agent's name, for the owner's answers. */
+  name?: string
+  /** Replies counted as good that a check failed: the owner says which is right (👍 the reply, 👎 it). */
+  disputed?: { episode: string; checks: string[]; message: string; reply: string }[]
   /** Each check's validation: agreement (0 to 1) over how many moments, and whether it is flagged (left out of rewards and the gate). */
   checks?: { name: string; title?: string; question?: string; agreement: number; moments: number; bad?: number; exact?: boolean; flagged: boolean }[]
 }
@@ -111,6 +118,15 @@ export function trainingPage(v: { runs: { key: string; run: TrainRun }[]; now: n
   }
   const active = v.runs.filter((r) => r.run.status === 'queued' || r.run.status === 'running')
   const ended = v.runs.filter((r) => !active.includes(r))
+  // A reply a check failed though it counted as good: one tap says whether the reply or the check is wrong.
+  const disputedList = (agent: string, list: NonNullable<AgentCases['disputed']>) =>
+    `<div class="tr-disp"><p class="k-tip">Good replies?</p><ul>${list
+      .map((d) => {
+        const vote = (verdict: 'good' | 'bad', label: string, glyph: string) =>
+          `<form method="post" action="${TRAINING_PATH}"><input type="hidden" name="action" value="confirm"><input type="hidden" name="agent" value="${esc(agent)}"><input type="hidden" name="ref" value="${esc(d.episode)}"><input type="hidden" name="verdict" value="${verdict}"><button aria-label="${label}" title="${label}">${glyph}</button></form>`
+        return `<li><blockquote>${esc(d.message)}</blockquote><p>${esc(d.reply)}</p><div class="tr-disp-do"><span class="k-sub">Failed ${esc(d.checks.join(', '))}</span>${vote('good', 'Good reply', '👍')}${vote('bad', 'Bad reply', '👎')}</div></li>`
+      })
+      .join('')}</ul></div>`
   const caseRow = (c: AgentCases) => {
     const tags = Object.entries(c.sources).filter(([, n]) => n > 0).map(([k, n]) => tag(`${n} ${SOURCE_NAME[k] ?? k}`)).join(' ')
     const total = Object.values(c.sources).reduce((a, n) => a + n, 0)
@@ -124,6 +140,7 @@ export function trainingPage(v: { runs: { key: string; run: TrainRun }[]; now: n
       `<li><div class="k-row"><span class="k-main"><span class="k-title">${esc(c.agent)}</span>` +
       `<span class="k-sub">${total ? `${total} episodes · ${c.holdout} held out` : 'No episodes'} · ${c.evals} held-out evals${c.baseline ? `<span class="tr-base">${esc(c.baseline)}</span>` : ''}</span></span><span class="tr-tags">${c.busy ? tag(c.busy, 'on') : ''}${tags}</span></div>` +
       (checks ? `<table class="tr-table tr-val"><thead><tr><th>Check</th><th class="n">Validation</th><th></th></tr></thead><tbody>${checks}</tbody></table>` : '') +
+      (c.disputed?.length && c.name ? disputedList(c.name, c.disputed) : '') +
       `</li>`
     )
   }

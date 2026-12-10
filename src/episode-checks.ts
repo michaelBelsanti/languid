@@ -189,29 +189,58 @@ export function messageOf(text: string): string {
  * whose name says persona, guidelines, communication, style, voice, tone or identity). A judge asked whether a reply
  * sounds like the agent can't know without them (2026-12-10: Void's real replies passed its voice check 2 of 12).
  */
-export function personaOf(system: string | undefined, max = 1200): string {
+export function personaOf(system: string | undefined, max = PERSONA_BUDGET): string {
   if (!system) return ''
   const named = /persona|guideline|communicat|style|voice|tone|identity/i
   const parts: string[] = []
   for (const m of system.matchAll(/<file path="([^"]*)"[^>]*>([\s\S]*?)<\/file>/g)) if (named.test(m[1])) parts.push(`${m[1]}: ${m[2].trim()}`)
   for (const m of system.matchAll(/<block[^>]*\blabel="([^"]*)"[^>]*>([\s\S]*?)<\/block>/g)) if (named.test(m[1])) parts.push(`${m[1]}: ${m[2].trim()}`)
   for (const m of system.matchAll(/<([a-z_-]+)\b[^>]*>([\s\S]*?)<\/\1>/gi)) if (named.test(m[1]) && !/^(file|block)$/i.test(m[1])) parts.push(`${m[1]}: ${m[2].trim()}`)
-  return clip([...new Set(parts)].join('\n'), max)
+  const all = [...new Set(parts)].join('\n')
+  if (all.length <= max) return all
+  // Too long for the judge: the voice and style sections first, whole, then the rest as it fits (2026-12-10: a
+  // persona was cut mid-sentence right where its Voice section began).
+  const sections = all.split(/\n(?=#{1,4} |[A-Z][A-Za-z ]{1,30}:\s)/)
+  const voice = sections.filter((x) => /^#{0,4} ?(voice|style|tone|how (i|you) (write|speak|sound)|writing|communicat)/i.test(x.trim()))
+  const rest = sections.filter((x) => !voice.includes(x))
+  let out = ''
+  for (const x of [...voice, ...rest]) {
+    if (out.length + x.length + 1 <= max) out += `${out ? '\n' : ''}${x}`
+    else if (!out) out = clip(x, max)
+  }
+  return out
 }
+
+/** How much of the judge's window the persona and guidelines may take: before earlier turns and most call results. */
+export const PERSONA_BUDGET = 2_600
+
+/** Calls whose results say how the agent should sound or act (a calibration, guidelines or style lookup): read whole. */
+const GUIDING = /calibrat|guideline|style|voice|persona|tone/i
 
 export function stepText(e: Episode, calls: { name: string; args: Record<string, unknown>; text?: string }[], reply: string, ctx?: EpContext): string {
   const userAt = e.messages.map((m) => m.role).lastIndexOf('user')
   const last = userAt >= 0 ? e.messages[userAt] : undefined
   // Who the agent is, and the turn or two before the message (oldest cut first), so a judge reads the reply in context.
   const persona = personaOf(ctx?.system)
-  const before = e.messages.slice(Math.max(0, userAt - 2), Math.max(0, userAt)).map((m) => `[earlier ${m.role}]: ${clip(m.role === 'user' ? messageOf(m.text) : m.text, 300)}`)
-  const head = [...(persona ? [`[the agent's persona and guidelines]: ${persona}`] : []), ...before, `[message]: ${clip(messageOf(last?.role === 'user' ? last.text : ''), 1200)}`].join('\n')
+  const message = `[message]: ${clip(messageOf(last?.role === 'user' ? last.text : ''), 1000)}`
   const tail = `[reply]: ${clip(reply, 1200)}`
-  // A send's text is the reply: the call says so; any other call shows what it returned (Grounded reads them first).
-  const shown = calls.map((c) => (sendsOf(c.name, c.args) > 0 ? { line: `[call] ${c.name}: sent the reply below`, result: '' } : { line: `[call] ${c.name}(${clip(JSON.stringify(c.args), 160)})`, result: c.text ?? '' }))
-  const room = Math.max(0, STEP_BUDGET - head.length - tail.length - shown.reduce((n, c) => n + c.line.length + 6, 0))
-  const each = shown.length ? Math.max(80, Math.floor(room / shown.length)) : 0
-  const lines = shown.map((c) => (c.result ? `${c.line} -> ${clip(c.result, each)}` : c.line))
+  // A send's text is the reply: the call says so; any other call shows what it returned (Grounded reads them first). A
+  // calibration or guidelines lookup is read whole (up to 1,200), the others share what is left.
+  const shown = calls.map((c) => (sendsOf(c.name, c.args) > 0 ? { line: `[call] ${c.name}: sent the reply below`, result: '', guiding: false } : { line: `[call] ${c.name}(${clip(JSON.stringify(c.args), 160)})`, result: c.text ?? '', guiding: GUIDING.test(`${c.name} ${JSON.stringify(c.args)}`) }))
+  const guided = shown.filter((c) => c.guiding && c.result).reduce((n, c) => n + Math.min(c.result.length, 1200), 0)
+  // Earlier turns give way first: as many of the last two as fit after the persona, message, reply and guiding results.
+  const fixed = (persona ? persona.length + 40 : 0) + message.length + tail.length + guided
+  const before: string[] = []
+  for (const m of e.messages.slice(Math.max(0, userAt - 2), Math.max(0, userAt)).reverse()) {
+    const line = `[earlier ${m.role}]: ${clip(m.role === 'user' ? messageOf(m.text) : m.text, 300)}`
+    if (fixed + before.join('\n').length + line.length + 400 > STEP_BUDGET) break
+    before.unshift(line)
+  }
+  const head = [...(persona ? [`[the agent's persona and guidelines]: ${persona}`] : []), ...before, message].join('\n')
+  const others = shown.filter((c) => !c.guiding)
+  const room = Math.max(0, STEP_BUDGET - head.length - tail.length - guided - shown.reduce((n, c) => n + c.line.length + 6, 0))
+  const each = others.length ? Math.max(80, Math.floor(room / others.length)) : 0
+  const lines = shown.map((c) => (c.result ? `${c.line} -> ${clip(c.result, c.guiding ? 1200 : each)}` : c.line))
   // Too many calls to show them all: the newest ones, which led to the reply.
   let body = lines.join('\n')
   while (lines.length > 1 && head.length + body.length + tail.length > STEP_BUDGET) {
@@ -243,8 +272,10 @@ export interface CheckValidation {
   moments?: number
   /** Exact by construction (Right action on uncorrected moments): agrees with no judge to doubt. */
   exact?: boolean
-  /** Of its known-bad moments, how many are synthetic (made from good ones; exact checks only). */
+  /** Of its known-bad moments, how many are synthetic (made from good ones). */
   synthetic?: number
+  /** Its rewritten known-bad replies: tried, made (a different reply), unchanged, failed, then judged and caught; the first failure's reason (never the text). */
+  rewrites?: { tried: number; made: number; same: number; failed: number; judged: number; caught: number; error?: string }
   /** Known-good moments: passed, of how many it judged. */
   good: [number, number]
   /** Known-bad moments: failed (caught), of how many it judged. */
@@ -287,8 +318,20 @@ export function knownBad(e: Episode, marked: ReadonlySet<string> = new Set()): s
   return undefined
 }
 
-/** What the judge reads, by version: a validation made on other input is made again (2: the persona, earlier turns, counterfactual known-bad moments; 3: rewritten known-bad replies per check, 90% on good and on bad each). */
-export const JUDGE_INPUT = 3
+/** What the judge reads, by version: a validation made on other input is made again (2: the persona, earlier turns, counterfactual known-bad moments; 3: rewritten known-bad replies per check, 90% on good and on bad each; 4: the persona whole with its voice first, calibration results whole, owner-confirmed goods). */
+export const JUDGE_INPUT = 4
+
+/** A known-good moment a judge check failed, for its owner to confirm or reject (the Training page). Owner-only data. */
+export interface Disputed {
+  episode: string
+  thread?: string
+  /** The checks that failed it. */
+  checks: string[]
+  message: string
+  reply: string
+}
+/** At most this many disputed moments are kept for the owner to answer. */
+export const DISPUTED_MAX = 8
 
 /** Rewritten known-bad replies per judge check (each a rewrite and a judge request). */
 export const REWRITES_PER_CHECK = 4
@@ -356,7 +399,14 @@ export async function validateChecks(
    * A good reply rewritten as little as it takes to fail one criterion (a cheap model; server.ts): each judge check's
    * own known-bad moments, up to REWRITES_PER_CHECK, marked synthetic. Undefined (or a failed rewrite): none.
    */
-  rewrite?: (reply: string, criterion: Criterion) => Promise<string | undefined>,
+  rewrite?: (reply: string, criterion: Criterion) => Promise<string>,
+  /**
+   * Moments (episode ids or threads) the owner confirmed good with 👍 on the Training page: when there are any, the
+   * known-good moments are these (and thumbs-up episodes), not every uncorrected reply.
+   */
+  confirmed: ReadonlySet<string> = new Set(),
+  /** Filled with known-good moments a judge check failed: for the owner to confirm (👍) or reject (👎). */
+  disputed: Disputed[] = [],
 ): Promise<Validation> {
   const out: Validation = {}
   const lived = set.episodes.filter((e) => e.recorded)
@@ -389,7 +439,12 @@ export async function validateChecks(
     return out
   }
   const said = (e: Episode) => replyOf(e.recorded ?? [], e.recordedReply ?? '')
-  const good = set.episodes.filter((e) => (e.source?.kind === 'thumbs-up' || (e.kind === 'inbound' && !knownBad(e, marked))) && said(e)).slice(-POOL)
+  const isConfirmed = (e: Episode) => confirmed.has(e.id) || (!!e.thread && confirmed.has(e.thread))
+  // The owner's own word, when they have given it: confirmed moments are the known-good ones; else every uncorrected reply.
+  const good = (confirmed.size
+    ? set.episodes.filter((e) => (e.source?.kind === 'thumbs-up' || isConfirmed(e)) && !knownBad(e, marked) && said(e))
+    : set.episodes.filter((e) => (e.source?.kind === 'thumbs-up' || (e.kind === 'inbound' && !knownBad(e, marked))) && said(e))
+  ).slice(-POOL)
   // Judge checks are tested on replies someone said were bad (👎, corrections, marks), never on loops or double
   // sends: those say nothing about voice or substance.
   const judged = (k: string | undefined) => k === 'corrected' || k === 'marked'
@@ -407,17 +462,30 @@ export async function validateChecks(
   // Criterion-specific known-bad moments: the same good moments, the reply rewritten to break only that criterion, the
   // rest of the moment as it was. Each is asked about its own criterion only.
   const rewritten = new Map<string, ('yes' | 'no' | undefined)[]>()
+  const rewriteStats = new Map<string, NonNullable<CheckValidation['rewrites']>>()
   if (rewrite) {
     const base = good.slice(0, REWRITES_PER_CHECK)
     for (const c of criteria.filter((x) => !x.from)) {
+      const st = { tried: 0, made: 0, same: 0, failed: 0, judged: 0, caught: 0 } as NonNullable<CheckValidation['rewrites']>
       const answers = await Promise.all(base.map(async (e) => {
-        const broken = await rewrite(said(e), c).catch((err: unknown) => void console.error(`validation: no rewrite of ${e.id} for ${c.name}: ${err instanceof Error ? err.message : err}`))
-        if (!broken || broken.trim() === said(e).trim()) return undefined
+        st.tried++
+        let broken: string
+        try {
+          broken = await rewrite(said(e), c)
+        } catch (err) {
+          st.failed++
+          st.error ??= (err instanceof Error ? err.message : String(err)).slice(0, 200)
+          return undefined
+        }
+        if (!broken.trim() || broken.trim() === said(e).trim()) return void st.same++
+        st.made++
         const moment = withReply(e, broken)
         const [a] = await judge.askAll([c.question], stepText(moment, moment.recorded ?? [], broken, set.contexts[e.context]))
+        if (a === 'yes' || a === 'no') (st.judged++, a === 'no' && st.caught++)
         return a === 'yes' || a === 'no' ? a : undefined
       }))
       rewritten.set(c.name, answers)
+      rewriteStats.set(c.name, st)
     }
   }
   for (const c of criteria) {
@@ -445,7 +513,15 @@ export async function validateChecks(
     const made = (rewritten.get(c.name) ?? []).filter((v): v is 'yes' | 'no' => !!v)
     for (const v of made) (b[1]++, v === 'no' && b[0]++)
     const synthetic = pool.filter((x) => x.synthetic).length + made.length
-    out[c.name] = { ...verdict(g, b, c.from ? { minBad: 1 } : {}), ...(synthetic ? { synthetic } : {}) }
+    out[c.name] = { ...verdict(g, b, c.from ? { minBad: 1 } : {}), ...(synthetic ? { synthetic } : {}), ...(rewriteStats.has(c.name) ? { rewrites: rewriteStats.get(c.name) } : {}) }
+  }
+  // Known-good moments a judge check failed, never one the owner confirmed: is the check wrong, or the reply? The owner says.
+  for (const [i, e] of good.entries()) {
+    if (isConfirmed(e) || e.source?.kind === 'thumbs-up') continue
+    const failed = criteria.filter((c) => goodAnswers[i]?.get(c.name) === 'no').map((c) => c.name)
+    if (!failed.length || disputed.length >= DISPUTED_MAX) continue
+    const last = [...e.messages].reverse().find((m) => m.role === 'user')
+    disputed.push({ episode: e.id, ...(e.thread ? { thread: e.thread } : {}), checks: failed, message: clip(messageOf(last?.text ?? ''), 400), reply: clip(said(e), 600) })
   }
   // What the judge read for the first two good moments, kept with the validation to check its input.
   samples.push(...good.slice(0, 2).map((e) => ({ episode: e.id, step: stepText(e, e.recorded ?? [], said(e), set.contexts[e.context]).slice(0, 3000) })))

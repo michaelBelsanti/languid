@@ -144,3 +144,34 @@ test('each judge check gets its own known-bad replies: a good reply rewritten to
   assert.equal(none['standard:you'].flagged, true)
   assert.match(rewritePrompt('Hello you.', criteria[0] as never), /smallest change that makes it clearly fail this criterion[\s\S]*Answer with the rewritten reply only/)
 })
+
+test('the persona is never cut mid-voice: a long one gives its Voice section first, whole; a calibration result is read whole', async () => {
+  const { personaOf, stepText, PERSONA_BUDGET } = await import('../src/episode-checks.ts')
+  const long = `<file path="persona.md">## Who\n${'background '.repeat(300)}\n## Voice\nplain, declarative, no contractions, short paragraphs.\n## Topics\n${'topics '.repeat(100)}</file>`
+  const p = personaOf(long)
+  assert.ok(p.length <= PERSONA_BUDGET)
+  assert.match(p, /^## Voice\nplain, declarative, no contractions, short paragraphs\./, 'voice first and whole')
+  const e = ep({ messages: [{ role: 'user', text: 'hello' }] })
+  const calib = 'x'.repeat(900)
+  const step = stepText(e, [{ name: 'voice_calibration', args: {}, text: calib }, { name: 'web_search', args: { q: 'a' }, text: 'y'.repeat(4000) }], 'hi', { system: long, tools: [] })
+  assert.ok(step.includes(calib), 'the calibration result whole')
+})
+
+test('replies a check fails though they counted as good go to the owner; their 👍 makes the known-good set', async () => {
+  const { validateChecks } = await import('../src/episode-checks.ts')
+  const send = (t: string) => ({ name: 'send_message', args: { text: t }, text: '{}' })
+  const good = ['a', 'b', 'c'].map((id) => ep({ id, thread: `t-${id}`, kind: 'inbound', channel: 'colibri', messages: [{ role: 'user', text: `q ${id}` }], recorded: [send(id === 'b' ? 'reply b — with a dash' : `reply ${id}`)] }))
+  const crit = [{ name: 'standard:dash', title: 'No dashes', question: 'Is the reply free of em-dashes?' }]
+  const judge = { askAll: async (qs: string[], step: string) => qs.map(() => (/\[reply\]: [^\n]*—/.test(step) ? 'no' : 'yes') as 'yes' | 'no') }
+  const disputed: import('../src/episode-checks.ts').Disputed[] = []
+  await validateChecks({ contexts: { c: { system: 's', tools: [] } }, episodes: good } as never, crit as never, judge, undefined, undefined, [], undefined, new Set(), disputed)
+  assert.deepEqual(disputed.map((d) => [d.episode, d.checks, d.reply]), [['b', ['standard:dash'], 'reply b — with a dash']])
+  // The owner confirmed a and c only (b was a slip): the known-good set is theirs, and nothing is disputed.
+  const again: typeof disputed = []
+  const v = await validateChecks({ contexts: { c: { system: 's', tools: [] } }, episodes: good } as never, crit as never, judge, new Set(['b']), undefined, [], undefined, new Set(['a', 'c']), again)
+  assert.deepEqual([v['standard:dash'].good, again.length], [[2, 2], 0])
+  // On the Training page: the reply, what failed it, one tap each way.
+  const { trainingPage } = await import('../src/training-page.ts')
+  const html = String(trainingPage({ runs: [], now: Date.parse("2026-12-10T00:00:00Z"), cases: [{ agent: 'void.example', name: 'void', sources: {}, holdout: 0, evals: 0, disputed: [{ episode: 'b', checks: ['No dashes'], message: 'q b', reply: 'reply b — with a dash' }] }] }).body)
+  assert.match(html, /<blockquote>q b<\/blockquote><p>reply b — with a dash<\/p>[\s\S]*Failed No dashes[\s\S]*name="verdict" value="good"><button aria-label="Good reply"[\s\S]*name="verdict" value="bad"><button aria-label="Bad reply"/)
+})
