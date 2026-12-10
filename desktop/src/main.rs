@@ -546,7 +546,7 @@ impl Languid {
         // While the agent works, a message joins the run in progress (the service queues it).
         if self.live.as_ref().is_some_and(|l| !l.run.is_empty()) {
             self.composer.update(cx, |c, cx| c.clear(window, cx));
-            self.turns.push(Turn::User(text.clone()));
+            self.turns.push(Turn::you(text.clone()));
             self.scroll.scroll_to_bottom();
             cx.notify();
             let thread = self.thread.clone();
@@ -563,7 +563,7 @@ impl Languid {
             return;
         }
         self.composer.update(cx, |c, cx| c.clear(window, cx));
-        self.turns.push(Turn::User(text.clone()));
+        self.turns.push(Turn::you(text.clone()));
         self.error = None;
         self.live = Some(Live { run: String::new(), since: 0, partial: String::new(), steps: 0, waiting: None });
         self.scroll.scroll_to_bottom();
@@ -634,14 +634,12 @@ impl Languid {
                         since = status.next;
                         let Some(live) = this.live.as_mut() else { return true };
                         let mut refresh = false;
+                        // Something new said: read the thread again as the service lays it out.
+                        let said = status.events.iter().any(|e| e.kind == "text");
                         for ev in status.events {
                             match ev.kind.as_str() {
                                 "text" => {
-                                    let text = ev.text.unwrap_or_default();
-                                    if !text.trim().is_empty() {
-                                        this.turns.push(Turn::Agent { text, steps: live.steps });
-                                        live.steps = 0;
-                                    }
+                                    live.steps = 0;
                                     live.partial.clear();
                                 }
                                 "tool_call" => live.steps += 1,
@@ -658,10 +656,14 @@ impl Languid {
                         if refresh {
                             this.refresh_approvals(cx);
                         }
+                        if said {
+                            this.reload_items(cx);
+                        }
                         this.scroll.scroll_to_bottom();
                         let done = status.status != "running";
                         if done {
                             this.live = None;
+                            this.reload_items(cx);
                             if let (Some(a), Some(th)) = (this.agent.clone(), this.thread.clone()) {
                                 this.turn_cache.insert((a, th), this.turns.clone());
                             }
@@ -728,17 +730,16 @@ impl Languid {
         let now: std::collections::HashSet<String> = all.iter().map(|a| a.uri.clone()).collect();
         if let Some(seen) = &self.announced {
             for a in all.iter().filter(|a| !seen.contains(&a.uri)) {
-                let who = self.label(&a.agent);
                 cx.show_system_notification(gpui::SystemNotification {
                     tag: a.uri.clone().into(),
-                    title: format!("{who} would like to use {}", a.tool).into(),
-                    body: a.intention.clone().unwrap_or_else(|| a.details()).into(),
+                    title: a.question.clone().into(),
+                    body: a.sub.clone().into(),
                     actions: {
                         let mut v = vec![
                             gpui::SystemNotificationAction { id: "allow".into(), label: "Allow".into() },
                             gpui::SystemNotificationAction { id: "deny".into(), label: "Deny".into() },
                         ];
-                        if a.always.is_some() {
+                        if a.always_label.is_some() {
                             v.push(gpui::SystemNotificationAction { id: "always".into(), label: "Always allow".into() });
                         }
                         v
@@ -839,6 +840,26 @@ impl Languid {
                 });
             }),
         }
+    }
+
+    /// Read the open thread again from the service, keeping what's on screen until it comes.
+    fn reload_items(&mut self, cx: &mut Context<Self>) {
+        let (Some(client), Some(agent), Some(thread)) = (self.client.clone(), self.agent.clone(), self.thread.clone()) else { return };
+        let key = (agent.clone(), thread.clone());
+        let task = cx.background_executor().spawn(async move { client.turns(&agent, &thread) });
+        cx.spawn(async move |this, cx| {
+            if let Ok(turns) = task.await {
+                let _ = this.update(cx, |this, cx| {
+                    this.turn_cache.insert(key.clone(), turns.clone());
+                    if this.agent.as_ref() == Some(&key.0) && this.thread.as_ref() == Some(&key.1) {
+                        this.turns = turns;
+                        this.scroll.scroll_to_bottom();
+                        cx.notify();
+                    }
+                });
+            }
+        })
+        .detach();
     }
 
     /// Stop the run in this thread (Stop, or Escape).
@@ -1555,12 +1576,10 @@ impl Languid {
     /// to its thread.
     fn approval_card(&self, a: &Approval, inbox: bool, t: Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let busy = self.answering.contains(&a.uri);
-        let what = match a.computer.as_deref() {
-            Some(c) => format!("{} on {c}", a.tool),
-            None => a.tool.clone(),
-        };
-        let sentence = a.intention.clone().filter(|s| !s.trim().is_empty()).unwrap_or_else(|| format!("{} would like to use {}", self.label(&a.agent), a.tool));
-        let details = a.details();
+        // The card's words are the service's (approval.list); the app only lays them out.
+        let what = a.sub.clone();
+        let sentence = a.question.clone();
+        let details = a.details.clone();
         let id = |k: &str| SharedString::from(format!("{k}-{}", a.uri));
         let (yes, no, open) = (a.clone(), a.clone(), a.clone());
         div()
@@ -1636,7 +1655,7 @@ impl Languid {
                             .on_click(cx.listener(move |this, _, _, cx| this.answer(no.clone(), false, false, cx))),
                     )
                     // Always allow follows quietly: it also saves the rule the request offers.
-                    .when_some(a.always_words(), |d, words| {
+                    .when_some(a.always_label.clone(), |d, words| {
                         let always = a.clone();
                         d.child(
                             div()
@@ -1821,7 +1840,7 @@ impl Languid {
                 for r in list.clone() {
                     let (rkey, on) = (r.rkey.clone(), r.value.enabled);
                     let last = r.last_run.clone();
-                    let mut meta = div().flex().items_center().gap(px(S2)).text_size(px(T_SM)).text_color(t.muted).child(r.when());
+                    let mut meta = div().flex().items_center().gap(px(S2)).text_size(px(T_SM)).text_color(t.muted).child(r.when.clone());
                     if let Some(l) = &last {
                         let thread = l.thread.clone();
                         meta = meta.child("·").child(
@@ -2043,7 +2062,8 @@ impl Languid {
         for (n, turn) in self.turns.iter().enumerate() {
             let fresh = n >= fresh_from;
             match turn {
-                Turn::User(text) => {
+                Turn::You { text, from } => {
+                    let _ = from;
                     log = log.child(arrive(
                         format!("{thread_key}.{n}"),
                         fresh,
@@ -2100,7 +2120,18 @@ impl Languid {
                     log = log.child(marker);
                     last_user = false;
                 }
-                Turn::Agent { text, steps } => {
+                Turn::Task { title, outcome, reply } => {
+                    log = log.child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(S2))
+                            .child(div().text_size(px(T_SM)).text_color(t.muted).child(format!("Task · {title} · {outcome}")))
+                            .child(markdown::render(&markdown::parse(reply), t, &format!("k{n}"), &copier).text_color(t.fg)),
+                    );
+                    last_user = false;
+                }
+                Turn::Reply { text, steps, error } => {
                     let mut reply = div().flex().flex_col().gap(px(S2)).when(last_user, |d| d.mt(px(S2)));
                     if *steps > 0 {
                         reply = reply.child(
@@ -2115,14 +2146,15 @@ impl Languid {
                         );
                     }
                     // The reply: full ink, and the only thing with Copy.
-                    log = log.child(arrive(
-                        format!("{thread_key}.{n}"),
-                        fresh,
-                        200,
-                        reply
+                    if !text.is_empty() {
+                        reply = reply
                             .child(markdown::render(&markdown::parse(text), t, &format!("t{n}"), &copier).text_color(t.fg))
-                            .child(div().flex().ml(px(-S2)).child(copier.button(format!("reply-{n}"), text.clone(), t))),
-                    ));
+                            .child(div().flex().ml(px(-S2)).child(copier.button(format!("reply-{n}"), text.clone(), t)));
+                    }
+                    if let Some(e) = error {
+                        reply = reply.child(div().text_size(px(T_SM)).text_color(t.red).child(e.clone()));
+                    }
+                    log = log.child(arrive(format!("{thread_key}.{n}"), fresh, 200, reply));
                     last_user = false;
                 }
             }

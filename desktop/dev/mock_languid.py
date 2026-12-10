@@ -83,6 +83,43 @@ THREADS["scout"] += [{"rkey": f"3mold{i:02}", "name": f"Older thread {i}", "upda
 REPLY = "Here's a short plan.\n\nMonday, finish the desktop app's chat view. Tuesday, try it on the Mac. The rest of the week stays open for whatever that turns up."
 
 
+def items(turns: list) -> list:
+    """The thread as the service lays it out for apps (ai.languid.thread.getItems)."""
+    out, steps = [], 0
+    for m in turns:
+        c = m["content"]
+        text = c if isinstance(c, str) else "\n\n".join(p["text"] for p in c if p.get("type") == "text")
+        if m["role"] == "user":
+            if text.startswith("Routine (not an owner message)"):
+                name = text.split('"')[1]
+                goal = text.split("Goal:\n")[1].split("\n\n")[0]
+                out.append({"kind": "routine", "name": name, "goal": goal, "at": ""})
+            else:
+                out.append({"kind": "you", "text": text, "at": ""})
+            steps = 0
+        elif m["role"] == "assistant":
+            if text:
+                out.append({"kind": "reply", "text": text, "steps": steps, "at": ""})
+                steps = 0
+            steps += sum(1 for p in c if isinstance(c, list) and p.get("type") == "toolCall")
+    return out
+
+
+def words(a: dict) -> dict:
+    """An approval card in the service's words (src/app-view.ts)."""
+    args = json.loads(a["arguments"])
+    who = {"scout": "Scout"}.get(a["agent"], a["agent"])
+    intent = args.get("call_intention", "")
+    on = f" on {a['computer']}" if a.get("computer") else ""
+    al = a.get("always")
+    return {
+        "question": f"{who} would like to {intent[0].lower() + intent[1:]}" if intent else f"{who} would like to run {a['tool']}",
+        "sub": f"{a['tool']}{on}",
+        "details": "\n".join(f"{k}: {v}" for k, v in args.items() if k != "call_intention"),
+        **({"alwaysLabel": f"Always allow {al['command']}{on}" if al.get("command") else f"Always allow {a['tool']}{on}"} if al is not None else {}),
+    }
+
+
 def run_status(run: dict, since: int) -> dict:
     if run.get("stopped"):
         return {"run": run["id"], "thread": run["thread"], "status": "error", "error": "stopped", "stopped": True, "events": [], "next": since}
@@ -144,15 +181,19 @@ class Handler(BaseHTTPRequestHandler):
             if m == "ai.languid.thread.list":
                 ts = sorted(THREADS.get(q.get("agent"), []), key=lambda t: t["updatedAt"], reverse=True)
                 return self.send(200, {"threads": [{k: t[k] for k in ("rkey", "name", "updatedAt")} for t in ts]})
+            if m == "ai.languid.thread.getItems":
+                t = next((t for t in THREADS.get(q.get("agent"), []) if t["rkey"] == q.get("thread")), None)
+                return self.send(200, {"items": items(t["turns"]), "hidden": 0}) if t else self.send(404, {"error": "ThreadNotFound", "message": "no such thread"})
             if m == "ai.languid.agent.getContext":
                 t = next((t for t in THREADS.get(q.get("agent"), []) if t["rkey"] == q.get("thread")), None)
                 return self.send(200, {"messages": t["turns"]}) if t else self.send(404, {"error": "ThreadNotFound", "message": "no such thread"})
             if m == "ai.languid.agent.describe":
                 return self.send(200, {"name": q.get("agent"), "blocks": BLOCKS.get(q.get("agent"), []), "approval": MODES.get(q.get("agent"), "ask")})
             if m == "ai.languid.routines.list":
-                return self.send(200, {"machines": MACHINES.get(q.get("agent"), [])})
+                when = {"threadSettled": lambda t: f"After a conversation goes quiet for {t['quietMinutes']} minutes", "schedule": lambda t: "Every day"}
+                return self.send(200, {"machines": [{**m, "when": when[m["value"]["trigger"]["type"]](m["value"]["trigger"])} for m in MACHINES.get(q.get("agent"), [])]})
             if m == "ai.languid.approval.list":
-                return self.send(200, {"approvals": [{k: v for k, v in a.items() if k != "agent"} for a in APPROVALS if a["agent"] == q.get("agent")]})
+                return self.send(200, {"approvals": [{**{k: v for k, v in a.items() if k != "agent"}, **words(a)} for a in APPROVALS if a["agent"] == q.get("agent")]})
             if m == "ai.languid.agent.getRun":
                 run = RUNS.get(q.get("run"))
                 return self.send(200, run_status(run, int(q.get("since", 0)))) if run else self.send(404, {"error": "RunNotFound", "message": "no run"})
