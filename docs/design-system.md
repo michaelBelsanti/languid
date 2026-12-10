@@ -7,7 +7,7 @@ The tokens live in `src/web.ts` (`SCALE`, `TOKENS_LIGHT`, `TOKENS_DARK`, `FOOT_A
 ## Four rules
 
 1. **The shell is state.** An agent's state is drawn with the snail's shell, never with colour. Idle is the spiral, faint and still. Running turns the whole spiral steadily about its own centre; with reduced motion it stands still. Done is the whole shell. Needs you is the shell with its head up. Failed or stopped is a plain X.
-2. **A question means you.** Anything waiting on the owner (an approval, the Inbox count, the message box when the agent is asking) shows the asking icon, a question mark that starts as a curl of shell (`ICON_NEEDS_YOU`). In a list of agents, the one waiting shows its shell with the head up. Neither is ever red.
+2. **The Inbox means you.** Anything waiting on the owner (an approval request card, the Inbox count, Home's approvals, the message box when the agent is asking) shows the Inbox icon (`ICON_INBOX`, the rail's Inbox), never a question mark (Cameron, 2026-12-10: the question-mark glyph left every approval card). In a list of agents, the one waiting shows its shell with the head up. Neither is ever red.
 3. **Ink and paper.** No colour (save the docs' code highlighting), no shadows, no tinted cards, no gradients. Space separates things; hairlines divide rows. The only filled surface is the block under code, commands and diffs.
 4. **Fast.** The name is slow; the interface isn't. Every transition is 120ms ease-out or less. Hovers are instant and never change an element's size. Nothing fades, pulses or lingers, with one exception: new chat messages fade in. What arrives in a chat while you watch (a reply, a step, an approval, your own message) rises 4px into place over 200ms ease-out (120ms for your own); nothing in history on load, nothing with reduced motion (Cameron, 2026-12-05). The running spiral is the only loop.
 
@@ -71,7 +71,7 @@ Everything in the app is one of these.
 - **Block.** Code, commands and diffs: `--code` fill and `--r-block`. Preformatted blocks get a copy button: the copy icon plus the word "Copy", which becomes the check plus "Copied".
 - **Tool line.** A folded tool call in the chat is one muted line with no fill: the check (or X, or an empty ring while running), the command in `--t-xs` monospace, then the tool and computer. Opening it shows the call and its output as a Block (Cameron, 2026-11-27).
 - **Folded turn.** A turn's calls fold into one line; what the agent says between calls stays out, full ink, between folds, so a turn can have several (Cameron, 2026-12-03: "useful information that was hidden in the work block"). Each fold is one line: the turning shell and what the agent is doing now while it runs ("Waiting for you" while a question is open), then the check and Done with the step count. Open, the steps hang off a hairline, the words in `--ink2` a size down. What the agent says after its last call is the reply: full ink, outside the fold, and the only thing with 👍/👎 and copy. The fold stays closed when steps fail; it only counts them (Cameron, 2026-11-27: "Failures happen all the time, it's okay if they hide"). A failed call's line says why; tools with internal names show plain words (Web page, ATProto); a call with no stated intention shows what it does (the command, the address, the methods a script calls). An answered question leaves the log, and its call's line says "you allowed" or "you denied" (Cameron, 2026-11-27, "C").
-- **Glyph.** Shell states, the asking icon, check, X and the icon set.
+- **Glyph.** Shell states, the Inbox icon, check, X and the icon set.
 
 Tabs are Comfortaa labels over a hairline rail; the chosen tab gets a 2px ink underline. On a phone the rail scrolls sideways; it never wraps. Switches are a thin pill with a round knob.
 
@@ -117,7 +117,7 @@ One filled button per page.
 
 ## Icons
 
-Drawn for Languid on a 24px grid: monoline, 1.5px round strokes and joins, `currentColor`, no fills except dots (`ICON_NAV` and `icon()` in `src/web.ts`). Show them at 16, 20 or 24px. Draw new icons in the same hand; don't pull in an icon library. Memory is the shell itself; the asking icon starts as a curl of shell.
+Drawn for Languid on a 24px grid: monoline, 1.5px round strokes and joins, `currentColor`, no fills except dots (`ICON_NAV` and `icon()` in `src/web.ts`). Show them at 16, 20 or 24px. Draw new icons in the same hand; don't pull in an icon library. Memory is the shell itself; the Inbox icon starts as a curl of shell.
 
 ## The logo
 
@@ -167,7 +167,7 @@ One thing per slide, in one sentence of plain text. No subtitles or secondary li
 ## Left out on purpose
 
 - **No cards.** Panels, tiles and shadows go; space separates things. (Some older settings pages still use bordered cards; replace them when you touch those pages.)
-- **No colour for state.** The shell, the asking icon, the check and the X replace green, amber and red, and read the same in both themes.
+- **No colour for state.** The shell, the Inbox icon, the check and the X replace green, amber and red, and read the same in both themes.
 - **No snail decoration.** The mark appears whole, as the logo or an empty state.
 - **No slow motion.** Changes land in 120ms. New chat messages fading in is the one exception (see Fast).
 - **No time pressure.** No elapsed timers, countdowns or "worked for 1m 12s" on agent work. Say what the agent is doing, never how long it's taking (Cameron, 2026-11-27: "We never add time pressure").

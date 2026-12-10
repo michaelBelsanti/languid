@@ -2027,8 +2027,6 @@ const ICON_NAV = (body: string) =>
   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`
 /** Two people: a group (Atmosphere groups the agent is in). */
 export const ICON_GROUP = ICON_NAV('<circle cx="9" cy="9" r="3"/><circle cx="16.5" cy="10" r="2.3"/><path d="M3.5 19c.6-3 2.8-4.5 5.5-4.5s4.9 1.5 5.5 4.5M15 14.6c2.6-.2 4.6 1.2 5.2 4"/>')
-/** The asking icon: a question mark that starts as a curl of shell. The alert for anything waiting on its owner. */
-export const ICON_NEEDS_YOU = ICON_NAV('<path d="M12.2 9.3c-.7 0-1-.9-.4-1.3.9-.6 2.3-.1 2.4 1.1.1 1.6-1.6 2-3.1 1.6C9.4 10.2 8.6 8.3 9.4 6.6 10.3 4.9 12.5 4.3 14.4 5 16.6 5.8 17.4 8.4 16.3 10.4c-.8 1.4-2.3 1.9-3.4 2.7-.6.5-.8 1.1-.8 1.9"/><circle cx="12.1" cy="18.6" r=".9" fill="currentColor" stroke="none"/>')
 /**
  * Inside every copy button: the copy glyph and "Copy", and the check and "Copied", which a button
  * with the class done shows instead. Docs, the landing and chat code blocks all use it.
@@ -2041,7 +2039,8 @@ export const COPY_INNER =
   `<span class="c-idle">${ICON_COPY}Copy</span>` +
   `<span class="c-done">${ICON_COPIED}Copied</span>`
 const NAV_HOME = ICON_NAV('<path d="M4.5 10.5 12 4.5l7.5 6V19a.5.5 0 0 1-.5.5h-4.5v-5h-5v5H5a.5.5 0 0 1-.5-.5z"/>')
-const NAV_INBOX = ICON_NAV('<path d="M4.5 13.5 7 5.5h10l2.5 8V18a.5.5 0 0 1-.5.5H5a.5.5 0 0 1-.5-.5z"/><path d="M4.5 13.5H9l1 2h4l1-2h4.5"/>')
+/** The Inbox: the rail's button, and the head of every approval card (Cameron, 2026-12-10: no question mark on approvals). */
+export const ICON_INBOX = ICON_NAV('<path d="M4.5 13.5 7 5.5h10l2.5 8V18a.5.5 0 0 1-.5.5H5a.5.5 0 0 1-.5-.5z"/><path d="M4.5 13.5H9l1 2h4l1-2h4.5"/>')
 const NAV_BELL = ICON_NAV('<path d="M6.5 16v-5a5.5 5.5 0 0 1 11 0v5l1.5 2h-14z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>')
 const NAV_DOCS = ICON_NAV('<path d="M7 3.5h7l4 4V20a.5.5 0 0 1-.5.5h-10A.5.5 0 0 1 7 20z"/><path d="M14 3.5v4h4M9.5 12h6M9.5 15.5h4"/>')
 /** Send feedback: a megaphone, its grip under it and a sound line at its mouth. */
@@ -2478,7 +2477,7 @@ export function appRail(v: RailView): string {
     agent +
     `<nav class="rail-items" aria-label="App">` +
     btn('/', NAV_HOME, 'Home', v.path === '/') + `</a>` +
-    btn('/inbox', NAV_INBOX, 'Inbox', v.path === '/inbox') + (waiting ? `<span class="state count" title="${waiting} waiting on you">${waiting}</span>` : '') + `</a>` +
+    btn('/inbox', ICON_INBOX, 'Inbox', v.path === '/inbox') + (waiting ? `<span class="state count" title="${waiting} waiting on you">${waiting}</span>` : '') + `</a>` +
     (cur
       ? btn(`${base}/threads`, RAIL_THREADS, 'Threads', v.path === base || v.path === `${base}/threads`, ` data-base="${esc(base)}"`) + `</a>` +
         btn(`${base}/memory`, RAIL_MEMORY, 'Memory', tab === 'memory') + `</a>` +
@@ -4701,7 +4700,7 @@ export function approvalHtml(run: string, agent: string, a: { id: string; tool: 
   const xrpc = a.tool === XRPC_CALL ? xrpcCallView(a.arguments) : undefined
   const scopes = a.record ? toHtml(a.record) : a.tool === REQUEST_SCOPES ? scopeQuestionHtml(agent, a.arguments) : undefined
   return (
-    `<div class="approval" data-id="${esc(a.id)}" data-run="${esc(run)}"><p class="need">${ICON_NEEDS_YOU}Approval request</p>` +
+    `<div class="approval" data-id="${esc(a.id)}" data-run="${esc(run)}"><p class="need">${ICON_INBOX}Approval request</p>` +
     (scopes ??
       (xrpc
       ? xrpcQuestionHtml(agent, xrpc)
@@ -6294,7 +6293,7 @@ ${ATTACHMENTS_JS}
     box.dataset.id = e.id
     box.dataset.run = run
     const need = el('p', 'need', 'Approval request')
-    need.insertAdjacentHTML('afterbegin', ${JSON.stringify(ICON_NEEDS_YOU)})
+    need.insertAdjacentHTML('afterbegin', ${JSON.stringify(ICON_INBOX)})
     box.appendChild(need)
     const said = intention(e.arguments)
     const x = e.tool === ${JSON.stringify(XRPC_CALL)} ? xrpcView(e.arguments) : undefined

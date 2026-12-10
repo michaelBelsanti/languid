@@ -10,7 +10,7 @@ import crypto from 'node:crypto'
 import type { Suggestion } from './home-suggest.ts'
 import { ATTACH_FILE, ATTACH_TRAY, ATTACHMENTS_JS } from './attachments.ts'
 import { MODEL_PICKER_JS } from './model-picker.ts'
-import { agentBase, type AgentState, COPY_INNER, esc, ICON_NEEDS_YOU, type ModelPickerView, modelPickerHtml, riskNotice, shellGlyph, toast } from './web.ts'
+import { agentBase, type AgentState, COPY_INNER, esc, ICON_INBOX, type ModelPickerView, modelPickerHtml, riskNotice, shellGlyph, toast } from './web.ts'
 
 export type HomeOs = 'mac' | 'linux' | 'windows'
 
@@ -247,7 +247,7 @@ const UP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-wi
  * Something waits on you: the asking icon, as the Inbox count and approval cards show it (docs/design-system.md, rule 2).
  * A function, not a constant: web.ts imports this module, so its icons aren't set yet while this one loads.
  */
-const asking = () => ICON_NEEDS_YOU.replace('<svg ', '<svg class="asking" ')
+const asking = () => ICON_INBOX.replace('<svg ', '<svg class="asking" ')
 
 /** Where a routine suggestion opens: the agent's Routines page with New routine filled in. */
 export function machineHref(agent: string, m: NonNullable<Suggestion['machine']>): string {

@@ -6,7 +6,7 @@
 import type { GroupSettings } from './groups-service.ts'
 import { sortCards, type CardPointer, type CardState, type GroupPointer, type GroupSpace } from './groups.ts'
 import { CHEVRON, KIT_CSS, section } from './ui-kit.ts'
-import { esc, toast, ICON_GROUP, ICON_NEEDS_YOU, page, shellGlyph, type Page } from './web.ts'
+import { esc, toast, ICON_GROUP, ICON_INBOX, page, shellGlyph, type Page } from './web.ts'
 
 type Notice = { text: string; error?: boolean }
 type AgentRef = { name: string; did: string; handle: string; displayName?: string }
@@ -92,7 +92,7 @@ export function groupsPage(v: { agents: AgentRef[]; rows: GroupRow[]; enabled?: 
     `<span class="k-main"><span class="k-title">${esc(label(r.group))}${r.group.roles.filter((x) => x !== 'member').map((x) => `<span class="k-badge">${esc(x)}</span>`).join('') || (r.group.roles.length ? '<span class="k-badge">member</span>' : '')}</span>` +
     `<span class="k-sub">${several ? `${esc(agentLabel(r.agent))} · ` : ''}${esc(spacesLine(r.group.spaces))}</span></span>${CHEVRON}</a></li>`
   const pendingRow = (r: GroupRow) =>
-    `<li><div class="k-row g-row"><span class="k-av">${ICON_NEEDS_YOU}</span>` +
+    `<li><div class="k-row g-row"><span class="k-av">${ICON_INBOX}</span>` +
     `<span class="k-main"><span class="k-title">${esc(label(r.group))}</span><span class="k-sub">${several ? `${esc(agentLabel(r.agent))} · ` : ''}Waiting for an admin to approve</span></span>` +
     `<form class="k-do" method="post" action="/settings/groups">${hidden('action', 'withdraw')}${hidden('agent', r.agent.name)}${hidden('group', r.group.group)}<button class="k-quiet">Withdraw</button></form></div></li>`
   return page(
@@ -226,7 +226,7 @@ export function inviteCards(invites: InviteCard[], o: { now: number }): string {
         const form = (action: 'join' | 'decline', text: string, cls: string) =>
           `<form method="post" action="/inbox/groups">${hidden('action', action)}${hidden('agent', i.agent.name)}${hidden('group', i.group)}<button class="${cls}">${text}</button></form>`
         return (
-          `<li><div class="approval g-invite"><p class="need">${ICON_NEEDS_YOU}Invite</p>` +
+          `<li><div class="approval g-invite"><p class="need">${ICON_INBOX}Invite</p>` +
           `<p class="where">${esc(name)} · <time datetime="${esc(i.createdAt)}">${esc(ago(i.createdAt))}</time></p>` +
           `<p class="q">${esc(label(i))} invited ${esc(name)} to join${role ? ` as<span class="g-badge">${esc(role)}</span>` : ''}</p>` +
           (i.message ? `<p class="said">${esc(i.message)}</p>` : '') +

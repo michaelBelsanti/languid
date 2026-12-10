@@ -387,7 +387,7 @@ td:first-child { font-family: var(--mono); font-size: .85rem; white-space: nowra
     <div class="parts">
       <div class="sec-head" style="margin-bottom:14px"><span class="eyebrow">Anatomy</span><h2 id="anat-h">The shell does the work</h2></div>
       <div class="part"><span class="ic" data-glyph="shell"></span><span class="name">The shell is state</span><span class="means">An agent carries its memory the way a snail carries its house. The spiral shows what it's doing.</span></div>
-      <div class="part"><span class="ic" data-glyph="antennae"></span><span class="name">A question means you</span><span class="means">The asking icon, a question mark that starts as a curl of shell, is the only alert. Next to an agent's name, the shell lifts its head instead.</span></div>
+      <div class="part"><span class="ic" data-glyph="antennae"></span><span class="name">The Inbox means you</span><span class="means">The Inbox icon is the only alert. Next to an agent's name, the shell lifts its head instead.</span></div>
       <div class="part"><span class="ic" data-glyph="mark"></span><span class="name">The mark stays whole</span><span class="means">The logo is used at its own thickness and never cut up for decoration.</span></div>
     </div>
   </section>
@@ -396,7 +396,7 @@ td:first-child { font-family: var(--mono); font-size: .85rem; white-space: nowra
     <div class="sec-head"><span class="eyebrow">Rules</span><h2 id="rules-h">Four rules</h2></div>
     <div class="rules">
       <div class="rule"><div class="spec" data-spec="shell"></div><span class="n">The shell is state</span><p>Idle is the shell's centre dot. Running draws the spiral outward and loops. Done is the whole shell. Needs you is the shell with its head up. Failed or stopped is a plain X: no shell, because nothing is being carried.</p></div>
-      <div class="rule"><div class="spec" data-spec="antennae"></div><span class="n">A question means you</span><p>Anything waiting on you, like an approval, the Home count or the message box, shows the asking icon. In a list of agents, the one that's waiting shows its shell with the head up. Neither is ever red.</p></div>
+      <div class="rule"><div class="spec" data-spec="antennae"></div><span class="n">The Inbox means you</span><p>Anything waiting on you, like an approval request, the Home count or the message box, shows the Inbox icon, never a question mark. In a list of agents, the one that's waiting shows its shell with the head up. Neither is ever red.</p></div>
       <div class="rule"><div class="spec" data-spec="ink"></div><span class="n">Ink and paper</span><p>No colour, no shadows, no tinted cards. Lists are separated by space. The only fill is under code.</p></div>
       <div class="rule"><div class="spec" data-spec="fast"></div><span class="n">Fast</span><p>The name is slow; the interface isn't. Every change happens in 120ms or less, with no fades or pulses. The running spiral is the only loop.</p></div>
     </div>
@@ -423,7 +423,7 @@ td:first-child { font-family: var(--mono); font-size: .85rem; white-space: nowra
   </section>
 
   <section style="display:grid;gap:24px" aria-labelledby="ic-h">
-    <div class="sec-head"><span class="eyebrow">Icons</span><h2 id="ic-h">Drawn for Languid</h2><p class="muted">One set, drawn on a 24px grid with the mark's round 1.5px line. The asking icon starts as a curl of shell; memory is the shell itself.</p></div>
+    <div class="sec-head"><span class="eyebrow">Icons</span><h2 id="ic-h">Drawn for Languid</h2><p class="muted">One set, drawn on a 24px grid with the mark's round 1.5px line. Memory is the shell itself.</p></div>
     <div class="stages" id="stagesI"></div>
   </section>
 
@@ -468,7 +468,7 @@ td:first-child { font-family: var(--mono); font-size: .85rem; white-space: nowra
       <div><b>Label</b>Section labels, table heads and eyebrows: t-xs, medium, uppercase, 0.08em tracking, muted.</div>
       <div><b>Badge</b>A 22px pill with a 1px line and t-xs text, sitting a gap after what it describes.</div>
       <div><b>Block</b>Code, commands and diffs: the fill colour and r-block. The only filled surface.</div>
-      <div><b>Glyph</b>The shell states, the asking icon, check and X, and the icon set: 1.5px round lines on a 24px grid, shown at 16, 20 or 24px.</div>
+      <div><b>Glyph</b>The shell states, the Inbox icon, check and X, and the icon set: 1.5px round lines on a 24px grid, shown at 16, 20 or 24px.</div>
     </div>
   </section>
 
@@ -493,7 +493,7 @@ td:first-child { font-family: var(--mono); font-size: .85rem; white-space: nowra
     <div class="sec-head"><span class="eyebrow">Left out on purpose</span><h2 id="not-h">What it doesn't do</h2></div>
     <div class="nots">
       <div><b>No cards</b>Panels, tiles and shadows go. Space separates things.</div>
-      <div><b>No colour for state</b>The shell, the asking icon, the check and the X replace green, amber and red, and read the same in both themes.</div>
+      <div><b>No colour for state</b>The shell, the Inbox icon, the check and the X replace green, amber and red, and read the same in both themes.</div>
       <div><b>No snail decoration</b>The mark appears whole, as the logo or an empty state. Only the shell and the head are used as glyphs.</div>
       <div><b>No slow motion</b>Nothing fades, pulses or lingers. Changes land in 120ms.</div>
     </div>
@@ -515,8 +515,8 @@ td:first-child { font-family: var(--mono); font-size: .85rem; white-space: nowra
   const shellHead = (style) => svg('8 19 50 37', `<path d="${SPIRAL}"/><path d="M26 54 H44 Q53 54 53 45 C53 39 50 35 49 30"/><path d="${ANT}"/>`, style);
   const head = (style) => svg('36 27 23 29', HEAD, style);
   const ICONS = {
-  // A question mark whose hook begins as a little shell curl: the agent is asking.
-  'needs-you': '<path d="M12.2 9.3c-.7 0-1-.9-.4-1.3.9-.6 2.3-.1 2.4 1.1.1 1.6-1.6 2-3.1 1.6C9.4 10.2 8.6 8.3 9.4 6.6 10.3 4.9 12.5 4.3 14.4 5 16.6 5.8 17.4 8.4 16.3 10.4c-.8 1.4-2.3 1.9-3.4 2.7-.6.5-.8 1.1-.8 1.9"/><circle cx="12.1" cy="18.6" r=".9" fill="currentColor" stroke="none"/>',
+  // The Inbox tray: anything waiting on you (Cameron, 2026-12-10: no question mark on approvals).
+  inbox: '<path d="M4.5 13.5 7 5.5h10l2.5 8V18a.5.5 0 0 1-.5.5H5a.5.5 0 0 1-.5-.5z"/><path d="M4.5 13.5H9l1 2h4l1-2h4.5"/>',
   failed: '<path d="M7 7l10 10M17 7 7 17"/>',
   done: '<path d="M5.5 12.5l4.5 4.5 8.5-9.5"/>',
   home: '<path d="M4.5 10.5 12 4.5l7.5 6V19a.5.5 0 0 1-.5.5h-4.5v-5h-5v5H5a.5.5 0 0 1-.5-.5z"/>',
@@ -548,12 +548,12 @@ td:first-child { font-family: var(--mono); font-size: .85rem; white-space: nowra
   document.getElementById('anatomySvg').innerHTML = `${full}
     <g style="stroke-width:.35"><path class="callout" d="M24 37 L-2 14"/></g>
     <text x="-4" y="10">Shell</text>`;
-  const glyphs = { shell: spiral('height:30px;width:auto'), antennae: ic('needs-you', 34), mark: markSvg('height:22px;width:auto') };
+  const glyphs = { shell: spiral('height:30px;width:auto'), antennae: ic('inbox', 34), mark: markSvg('height:22px;width:auto') };
   document.querySelectorAll('[data-glyph]').forEach(el => el.innerHTML = glyphs[el.dataset.glyph]);
 
   // Rule specimens
   document.querySelector('[data-spec="shell"]').innerHTML = shellDot('height:30px;width:auto') + `<span class="spin">${spiral('height:30px;width:auto')}</span>` + spiral('height:30px;width:auto') + shellHead('height:30px;width:auto') + broken('height:30px;width:auto');
-  document.querySelector('[data-spec="antennae"]').innerHTML = `<span style="font:400 1.3rem var(--display)">scout</span><span style="margin-left:auto;display:flex;align-items:center;gap:8px;font-size:13px;font-weight:500">Needs you ${ic('needs-you', 20)}</span>`;
+  document.querySelector('[data-spec="antennae"]').innerHTML = `<span style="font:400 1.3rem var(--display)">scout</span><span style="margin-left:auto;display:flex;align-items:center;gap:8px;font-size:13px;font-weight:500">Needs you ${ic('inbox', 20)}</span>`;
   document.querySelector('[data-spec="ink"]').innerHTML = `<span style="width:30px;height:30px;border-radius:50%;background:var(--ink)"></span><span style="width:30px;height:30px;border-radius:50%;background:var(--paper);box-shadow:inset 0 0 0 1px var(--line)"></span>`;
   document.querySelector('[data-spec="fast"]').innerHTML = `<span style="font:400 2.4rem/1 var(--display)">120</span><span class="muted" style="font-size:14px">ms</span>`;
 
@@ -589,7 +589,7 @@ td:first-child { font-family: var(--mono); font-size: .85rem; white-space: nowra
     <span class="stage-label">${theme === 'light' ? 'Home on paper' : 'Home on ink'}</span>
     <div style="display:grid;gap:6px"><span class="stage-label">Tuesday 17 November</span><span style="font:400 2.3rem/1.05 var(--display);letter-spacing:0">Good morning</span></div>
     <div class="ask">
-      <span class="hd">${ic('needs-you', 17)}<span class="t">Needs you</span><span class="w">2 min ago</span></span>
+      <span class="hd">${ic('inbox', 17)}<span class="t">Approval request</span><span class="w">2 min ago</span></span>
       <span class="who"><b>scout</b> wants to run a command on <b>laptop</b>, in <u style="text-underline-offset:.22em;text-decoration-thickness:1px;text-decoration-color:var(--s-line)">Clean up old checkpoints</u>.</span>
       <pre>find ~/runs -mtime +7 -name "ckpt-*" -delete</pre>
       <div class="row"><button type="button" class="btn primary">Allow</button><button type="button" class="btn secondary">Always allow <code>find</code></button><button type="button" class="btn quiet">Deny</button></div>
@@ -610,7 +610,7 @@ td:first-child { font-family: var(--mono); font-size: .85rem; white-space: nowra
   const chat = (theme) => `<div class="stage chat ${theme}">
     <aside class="side">
       <span class="brand">${markSvg('')}Languid</span>
-      <span class="nav">${ic('home', 15)}Home<span class="r">${ic('needs-you', 14)} 1</span></span>
+      <span class="nav">${ic('home', 15)}Home<span class="r">${ic('inbox', 14)} 1</span></span>
       <span class="lbl2">Agents</span>
       <span class="nav on">${shellHead()}<span class="an">scout</span></span>
       <span class="thr on">Clean up old checkpoints</span>
@@ -629,7 +629,7 @@ td:first-child { font-family: var(--mono); font-size: .85rem; white-space: nowra
       <div class="top"><span class="who">scout</span><span class="tt">Clean up old checkpoints</span>
         <div class="tabs" role="tablist" aria-label="scout sections (${theme})"><button class="tab" role="tab" aria-selected="true">Chat</button><button class="tab" role="tab" aria-selected="false">Memory</button><button class="tab" role="tab" aria-selected="false">Permissions</button><button class="tab" role="tab" aria-selected="false">Settings</button><span class="ft"></span></div></div>
       <div class="log">
-        <button type="button" class="jump">${ic('needs-you', 15)}Jump to what needs you</button>
+        <button type="button" class="jump">${ic('inbox', 15)}Jump to what's waiting</button>
         <span class="earlier">Show 4 earlier messages</span>
         <span class="day">Today · 3:10 am</span>
         <div class="me">Can you clear out the checkpoints older than a week in <code>~/runs</code>?</div>
@@ -641,7 +641,7 @@ td:first-child { font-family: var(--mono); font-size: .85rem; white-space: nowra
           <div class="diff"><div><span class="g"> </span>[checkpoints]</div><div class="rm"><span class="g">−</span>keep = 3</div><div class="ad"><span class="g">+</span>keep = 3            # newest checkpoints kept</div><div class="ad"><span class="g">+</span>max_age_days = 7    # scout deletes older ones</div></div></div>
         <div class="mem">${spiral()}<span>Remembered <b>“Keep the last 3 checkpoints in ~/runs”</b></span></div>
         <div class="ask">
-          <span class="hd">${ic('needs-you', 17)}<span class="t">Needs you</span><span class="w">2 min ago</span></span>
+          <span class="hd">${ic('inbox', 17)}<span class="t">Approval request</span><span class="w">2 min ago</span></span>
           <span class="who">Delete 6 checkpoints on <b>laptop</b>?</span>
           <pre>find ~/runs -mtime +7 -name "ckpt-*" -delete</pre>
           <div class="row"><button type="button" class="btn primary">Allow <kbd>⌘↵</kbd></button><button type="button" class="btn secondary">Always allow <code>find</code></button><button type="button" class="btn quiet">Deny <kbd>esc</kbd></button></div>
@@ -700,7 +700,7 @@ td:first-child { font-family: var(--mono); font-size: .85rem; white-space: nowra
         <span class="why">Send appears as a small ink circle. ↵ sends, ⇧↵ adds a line.</span></div>
       <div class="cstate"><span class="k">Working</span>${box({ id: theme + '-w', act: 'stop', lead: `<span class="spin">${spiral()}</span>`, hint: 'Reading the run config<span class="sep">·</span>12s<span class="sep">·</span><kbd>esc</kbd>&nbsp;stop', ph: 'Add to what scout is doing' })}
         <span class="why">The status line moves into the box: scout's shell winds while it works, and the same spot as Send becomes Stop.</span></div>
-      <div class="cstate"><span class="k">Needs you</span>${box({ id: theme + '-n', asking: true, lead: ic('needs-you', 24), hint: '<b>scout needs you</b><span class="sep">·</span><kbd>⌘↵</kbd>&nbsp;allow<span class="sep">·</span><kbd>esc</kbd>&nbsp;deny', ph: 'Or tell scout what to do instead' })}
+      <div class="cstate"><span class="k">Needs you</span>${box({ id: theme + '-n', asking: true, lead: ic('inbox', 24), hint: '<b>scout needs you</b><span class="sep">·</span><kbd>⌘↵</kbd>&nbsp;allow<span class="sep">·</span><kbd>esc</kbd>&nbsp;deny', ph: 'Or tell scout what to do instead' })}
         <span class="why">With a question open the box takes a full ink edge and says how to answer. Typing a reply answers no, with your words as the reason.</span></div>
       <div class="cstate"><span class="k">Failed</span>${box({ id: theme + '-f', lead: ic('failed', 17), hint: 'The run stopped: clipper went offline<span class="sep">·</span><button type="button" class="ph">Try again on laptop</button>' })}
         <span class="why">A failure says what happened and offers the one obvious next step.</span></div>

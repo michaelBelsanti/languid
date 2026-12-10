@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 369, date: '2026-12-10', title: 'The Inbox icon on approval requests', body: 'Approval request cards in your Inbox and in chats, and the approvals on Home, now show the Inbox icon instead of a question mark.', href: '/inbox' },
   { n: 368, date: '2026-12-10', title: 'Sign-in requests that clear', body: 'When your agent needs a new sign-in for more access, its card in your Inbox now lists what it would get in plain words, such as Delete its spaces, with one Sign in button. Once you sign in, the card goes away. Before, it could stay after you signed in, and coming back from the sign-in could fail with \u201cthis sign-in timed out or was started in another browser\u201d.', href: '/inbox' },
   { n: 367, date: '2026-12-10', title: 'AI at a human pace', body: 'The home page now leads with “AI at a human pace”.', href: '/docs' },
   { n: 366, date: '2026-12-10', title: 'Standards are Evals', body: 'The Standards tab on your agent\u2019s page is now Evals, and so is everything that said standards: the Training page, Check now, routines that start when an eval is saved, and the docs. Your evals, grades and settings are as they were, and old links still open.', href: '/docs/evals' },

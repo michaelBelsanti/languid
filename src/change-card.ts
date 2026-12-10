@@ -34,7 +34,8 @@ const h = (tag: string, attrs: Record<string, string | true | false | undefined>
 }
 
 const SVG_ATTRS = { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' }
-const ASKING_GLYPH = h('svg', SVG_ATTRS, h('path', { d: 'M9 9.5a3 3 0 1 1 4.5 2.6c-.9.5-1.5 1.2-1.5 2.4' }), h('circle', { cx: '12', cy: '17.8', r: '.8', fill: 'currentColor' }))
+// The Inbox glyph (web.ts ICON_INBOX), as every approval card's head: no question mark (Cameron, 2026-12-10).
+const INBOX_GLYPH = h('svg', SVG_ATTRS, h('path', { d: 'M4.5 13.5 7 5.5h10l2.5 8V18a.5.5 0 0 1-.5.5H5a.5.5 0 0 1-.5-.5z' }), h('path', { d: 'M4.5 13.5H9l1 2h4l1-2h4.5' }))
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s)
 
@@ -178,7 +179,7 @@ export function changeCard(run: string, base: string, a: { id: string; tool: str
   const p = parseChangeProposal(a.tool, a.arguments)
   if (!p) return undefined
   return h('div', { class: 'approval ccard', 'data-id': a.id, 'data-run': run, 'data-change': p.evidence.runKey },
-    h('p', { class: 'need' }, ASKING_GLYPH, p.fix ? 'Instructions' : 'Proposed change'),
+    h('p', { class: 'need' }, INBOX_GLYPH, p.fix ? 'Instructions' : 'Proposed change'),
     ...proposalBody(p, base),
     h('div', { class: 'buttons' },
       h('button', { type: 'button', class: 'yes', 'data-approve': 'yes' }, p.fix ? 'Approve' : 'Apply change'),
