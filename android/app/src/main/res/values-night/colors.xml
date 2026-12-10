@@ -2,4 +2,7 @@
 <resources>
     <color name="paper">#131210</color>
     <color name="ink">#D3CEC5</color>
+    <color name="line">#3A3631</color>
+    <color name="tint">#17D3CEC5</color>
+    <color name="selection">#40D3CEC5</color>
 </resources>

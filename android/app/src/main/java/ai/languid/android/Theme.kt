@@ -1,6 +1,8 @@
 package ai.languid.android
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
+import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
@@ -62,5 +64,8 @@ object T {
 
 @Composable
 fun LanguidTheme(content: @Composable () -> Unit) {
-    CompositionLocalProvider(LocalTokens provides if (isSystemInDarkTheme()) Dark else Light, content = content)
+    val t = if (isSystemInDarkTheme()) Dark else Light
+    // Compose's default selection handles and highlight are blue; use ink instead.
+    val selection = TextSelectionColors(handleColor = t.fg, backgroundColor = t.fg.copy(alpha = if (t.dark) 0.25f else 0.2f))
+    CompositionLocalProvider(LocalTokens provides t, LocalTextSelectionColors provides selection, content = content)
 }
