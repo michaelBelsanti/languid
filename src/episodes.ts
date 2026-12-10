@@ -87,6 +87,8 @@ export interface Episode {
   expect?: 'send' | 'silent'
   /** The agent's trace shows its model failed (an error or an aborted call) and it never answered: known-bad. */
   modelFailed?: boolean
+  /** Made from a real moment to be known-bad (episode-checks.ts withoutSends); counts for exact checks only. */
+  synthetic?: boolean
   /** What the agent really said at the end of the wake, for validating the judge's checks. */
   recordedReply?: string
   /** What the agent really did: its calls and their results, for calls the model repeats. */

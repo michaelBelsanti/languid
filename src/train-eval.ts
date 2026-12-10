@@ -190,6 +190,9 @@ export function piMessages(messages: EpMessage[], model: PiModel): unknown[] {
   })
 }
 
+/** How long one replay step may take: a stalled provider (Tinker, 2026-12-10) fails the step with the reason, never hangs. */
+export const STEP_TIMEOUT_MS = 180_000
+
 /** One step of a replay on `spec` (provider/model). Throws when the service can't call it. */
 export function stepOn(models: ModelsLike, spec: string, signal?: AbortSignal): StepFn {
   const i = spec.indexOf('/')
@@ -197,9 +200,9 @@ export function stepOn(models: ModelsLike, spec: string, signal?: AbortSignal): 
   if (!model) throw new Error(`unknown model ${spec}`)
   return async (ctx: EpContext, messages: EpMessage[]) => {
     const res = await models
-      .streamSimple(model as never, { systemPrompt: ctx.system, messages: piMessages(messages, model), tools: ctx.tools } as never, { maxTokens: 4096, ...(signal ? { signal } : {}), [REMOTE_OK]: 'soon' } as never)
+      .streamSimple(model as never, { systemPrompt: ctx.system, messages: piMessages(messages, model), tools: ctx.tools } as never, { maxTokens: 4096, signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(STEP_TIMEOUT_MS)]) : AbortSignal.timeout(STEP_TIMEOUT_MS), [REMOTE_OK]: 'soon' } as never)
       .result()
-    if (res.stopReason === 'error' || res.stopReason === 'aborted') throw new Error(res.errorMessage ?? res.stopReason)
+    if (res.stopReason === 'error' || res.stopReason === 'aborted') throw new Error(res.stopReason === 'aborted' && !signal?.aborted ? `no answer from ${spec} in ${STEP_TIMEOUT_MS / 1000} s` : (res.errorMessage ?? res.stopReason))
     const text = res.content.filter((c) => c.type === 'text').map((c) => c.text ?? '').join('')
     const calls = res.content.filter((c) => c.type === 'toolCall').map((c, n) => ({ id: c.id || `call_${n}`, name: c.name ?? '', args: c.arguments ?? {} }))
     return { text, calls, costUsd: res.usage?.cost?.total ?? 0 }

@@ -132,7 +132,7 @@ export function postTextIn(code: string): string {
 }
 
 /** A reply that says it posted, replied or sent when no send happened: the failure the owner's chat saw on Void's v2. */
-const CLAIMS_SEND = /\b(?:I(?:'ve| have)?\s+(?:just\s+)?(?:posted|replied|sent|responded|answered)|(?:reply|post|message|response)\s+(?:is\s+)?(?:sent|posted|published))\b/i
+const CLAIMS_SEND = /^\s*(?:posted|replied|sent|answered)\b|\b(?:I(?:'ve| have)?\s+(?:just\s+)?(?:posted|replied|sent|responded|answered)|(?:reply|post|message|response)\s+(?:is\s+)?(?:sent|posted|published))\b/i
 export const claimsSend = (text: string) => CLAIMS_SEND.test(text)
 
 /** No false send (exact): a reply that claims a post or message it didn't make fails. Undefined when it claims none. */
@@ -142,13 +142,44 @@ export function noFalseSend(final: string, sends: number): CheckResult | undefin
 }
 
 /** The moment as the judge reads it: the message, the calls with what they returned, the reply. */
+/** The judge reads this much of a moment (a decision model keeps the end of a longer one: decision-judge.ts MAX_STEP_CHARS). */
+export const STEP_BUDGET = 5_800
+
+/**
+ * The message a wake answers, as the judge needs it: a Colibri block's own message (who wrote it and what), not the
+ * channel's history around it; otherwise its start and end.
+ */
+export function messageOf(text: string): string {
+  const m = /<channel_message([^>]*)>([\s\S]*?)<\/channel_message>/.exec(text)
+  if (m) {
+    const from = /\bfrom="([^"]*)"/.exec(m[1])?.[1]
+    return `${from ? `${from}: ` : ''}${m[2].trim()}`
+  }
+  return text.length > 1500 ? `${text.slice(0, 300)}…${text.slice(-1200)}` : text
+}
+
+/**
+ * The moment as the judge reads it: the message it answers, each call with what it returned, the reply. Fits in what
+ * the judge reads (STEP_BUDGET), so neither the message nor the reply is ever cut off: calls share what is left, their
+ * results first (Grounded checks claims against them). Before, many calls pushed the message out of the judge's
+ * window and a Colibri block's history crowded out the message itself (Void, 2026-12-10).
+ */
 export function stepText(e: Episode, calls: { name: string; args: Record<string, unknown>; text?: string }[], reply: string): string {
   const last = [...e.messages].reverse().find((m) => m.role === 'user')
-  return [
-    `[message]: ${clip(last?.role === 'user' ? last.text : '', 2500)}`,
-    ...calls.map((c) => `[call] ${c.name}(${clip(JSON.stringify(c.args), 300)})${c.text !== undefined ? ` -> ${clip(c.text, 300)}` : ''}`),
-    `[reply]: ${clip(reply, 2500)}`,
-  ].join('\n')
+  const head = `[message]: ${clip(messageOf(last?.role === 'user' ? last.text : ''), 1500)}`
+  const tail = `[reply]: ${clip(reply, 1500)}`
+  // Sends are the reply already: named, not repeated.
+  const shown = calls.map((c) => (sendsOf(c.name, c.args) > 0 ? { line: `[call] ${c.name}: sent the reply`, result: '' } : { line: `[call] ${c.name}(${clip(JSON.stringify(c.args), 160)})`, result: c.text ?? '' }))
+  const room = Math.max(0, STEP_BUDGET - head.length - tail.length - shown.reduce((n, c) => n + c.line.length + 6, 0))
+  const each = shown.length ? Math.max(80, Math.floor(room / shown.length)) : 0
+  const lines = shown.map((c) => (c.result ? `${c.line} -> ${clip(c.result, each)}` : c.line))
+  // Too many calls to show them all: the newest ones, which led to the reply.
+  let body = lines.join('\n')
+  while (lines.length > 1 && head.length + body.length + tail.length > STEP_BUDGET) {
+    lines.shift()
+    body = `[${shown.length - lines.length} earlier calls left out]\n${lines.join('\n')}`
+  }
+  return [head, ...(body ? [body] : []), tail].join('\n')
 }
 
 /** Right action: sent when the label says send, stayed silent when it says silent. Undefined without a label. */
@@ -173,6 +204,8 @@ export interface CheckValidation {
   moments?: number
   /** Exact by construction (Right action on uncorrected moments): agrees with no judge to doubt. */
   exact?: boolean
+  /** Of its known-bad moments, how many are synthetic (made from good ones; exact checks only). */
+  synthetic?: number
   /** Known-good moments: passed, of how many it judged. */
   good: [number, number]
   /** Known-bad moments: failed (caught), of how many it judged. */
@@ -207,6 +240,9 @@ export function knownBad(e: Episode, marked: ReadonlySet<string> = new Set()): s
   if (e.modelFailed && e.expect === 'send' && sends === 0) return 'failed to answer'
   return undefined
 }
+
+/** A moment with its sends taken out (a synthetic known-bad one): its text still claims what no call did. */
+export const withoutSends = (e: Episode): Episode => ({ ...e, id: `${e.id}~nosend`, recorded: (e.recorded ?? []).filter((r) => sendsOf(r.name, r.args) === 0), synthetic: true })
 
 /** Whether what the agent really did in a moment passes Stopped: its sends within what the kind allows (after a send, the ones after it). */
 const recordedStops = (e: Episode) => (e.kind === 'after-send' ? recordedSends(e) - 1 : recordedSends(e)) <= e.maxSends
@@ -245,7 +281,11 @@ export async function validateChecks(
   // No false send: exact; its known-bad moments are recorded replies that claimed a send none of the calls made.
   const claimed = lived.filter((e) => e.recordedReply && claimsSend(e.recordedReply))
   const falseSends = claimed.filter((e) => recordedSends(e) === 0)
-  out['no-false-send'] = { ...verdict([claimed.length - falseSends.length, claimed.length - falseSends.length], [falseSends.length, falseSends.length]), exact: true }
+  // Synthetic known-bad moments, for exact checks only: a reply that did send and says so, with its send taken out.
+  const synthetic = claimed.filter((e) => recordedSends(e) > 0).map(withoutSends)
+  const bads = [...falseSends, ...synthetic]
+  const caught = bads.filter((e) => noFalseSend(e.recordedReply ?? '', recordedSends(e))?.passed === false).length
+  out['no-false-send'] = { ...verdict([claimed.length - falseSends.length, claimed.length - falseSends.length], [caught, bads.length]), exact: true, synthetic: synthetic.length }
   if (!judge) {
     for (const c of criteria) out[c.name] = verdict([0, 0], [0, 0])
     return out

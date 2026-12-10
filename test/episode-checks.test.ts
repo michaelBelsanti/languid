@@ -253,5 +253,5 @@ test('no false send: a reply that says it posted when nothing was sent fails, ex
   const liar = ep({ id: 'liar', recorded: [], recordedReply: "I've replied to Ana." })
   const honest = ep({ id: 'ok', recorded: [post('hi')], recordedReply: "I've replied to Ana." })
   const v = await validateChecks({ contexts: { c: ctx }, episodes: [liar, honest] }, [])
-  assert.deepEqual([v['no-false-send'].good, v['no-false-send'].bad, v['no-false-send'].exact], [[1, 1], [1, 1], true])
+  assert.deepEqual([v['no-false-send'].good, v['no-false-send'].bad, v['no-false-send'].exact], [[1, 1], [2, 2], true], 'the real false send, and the honest reply with its send taken out')
 })

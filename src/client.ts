@@ -607,18 +607,45 @@ export class LanguidClient {
 
   /** A long Training call's job (generating episodes, validating checks): how it's going, and its result once done. */
   async trainGetJob(job: string) {
-    return this.get<{ id: string; kind: string; agent: string; status: 'running' | 'done' | 'failed'; progress?: string; result?: unknown; error?: string; startedAt: string; endedAt?: string }>('ai.languid.train.getJob', { job })
+    // A short wait: a poll that hangs on a busy host is retried, not waited out (trainWaitJob).
+    return xrpc<{ id: string; kind: string; agent: string; status: 'running' | 'done' | 'failed'; progress?: string; result?: unknown; error?: string; startedAt: string; endedAt?: string }>(this.url, 'ai.languid.train.getJob', {
+      params: { agent: this.agent, job },
+      headers: this.headers,
+      ledger: this.ledger,
+      signal: AbortSignal.timeout(20_000),
+    })
   }
 
-  /** Follow a job to its end, calling `seen` with each new progress line. */
-  async trainWaitJob(job: string, seen: (progress: string) => void) {
+  /**
+   * Follow a job to its end, calling `seen` with each new progress line. A busy or restarting service doesn't end it:
+   * timeouts, 5xx (Cloudflare's 524 too) and dropped connections are tried again, backing off to 30 s, for as long as
+   * the job exists; a job missing over a restart is looked for again for a few minutes (jobs are kept across restarts).
+   */
+  async trainWaitJob(job: string, seen: (progress: string) => void, o: { sleep?: (ms: number) => Promise<void>; missingFor?: number } = {}) {
+    const sleep = o.sleep ?? ((ms: number) => new Promise<void>((ok) => setTimeout(ok, ms)))
     let last = ''
+    let wait = 3000
+    let missing = 0
     for (;;) {
-      const j = await this.trainGetJob(job)
+      let j: Awaited<ReturnType<LanguidClient['trainGetJob']>>
+      try {
+        j = await this.trainGetJob(job)
+        wait = 3000
+        missing = 0
+      } catch (e) {
+        const msg = e instanceof Error ? `${e.message} ${(e as { cause?: { code?: string } }).cause?.code ?? ''}` : String(e)
+        const gone = /JobNotFound|\b404\b/.test(msg)
+        if (gone && ++missing > (o.missingFor ?? 10)) throw new Error('the job is gone: the service lost it; run the command again')
+        if (!gone && !transient(msg)) throw e
+        seen(gone ? 'the service is restarting; waiting for the job' : `the service is busy (${msg.trim().slice(0, 60)}); trying again`)
+        await sleep(wait)
+        wait = Math.min(30_000, wait * 2)
+        continue
+      }
       if (j.progress && j.progress !== last) seen((last = j.progress))
       if (j.status === 'done') return j.result
       if (j.status === 'failed') throw new Error(j.error ?? 'the job failed')
-      await new Promise((ok) => setTimeout(ok, 3000))
+      await sleep(3000)
     }
   }
 
@@ -999,3 +1026,6 @@ export class LanguidClient {
     return this.post('ai.languid.agent.setModel', { reasoning })
   }
 }
+
+/** An error worth trying again: a timeout, a dropped connection, or the service (or Cloudflare in front of it) failing for now. */
+export const transient = (msg: string) => /timeout|timed out|UND_ERR|ECONNRESET|ECONNREFUSED|EPIPE|socket hang up|fetch failed|other side closed|\b5\d\d\b|\b52[0-9]\b/i.test(msg)

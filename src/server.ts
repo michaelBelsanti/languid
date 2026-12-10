@@ -5832,8 +5832,12 @@ export function createService(opts: ServeOptions) {
     const { cpuRoom } = await import('./cpu-room.ts')
     const threads = h.threadList({ runs: true, archived: true }).slice(0, 80)
     const trajs: { thread: string; t: import('./atif.ts').AtifTrajectory }[] = []
+    // Gently: a pause and a turn of the event loop around each thread, so pages are served between them (Void's
+    // generation ran the host's CPU up and stalled the CLI following it, 2026-12-10).
+    const breathe = () => new Promise((ok) => setTimeout(ok, 150))
     for (const [i, t] of threads.entries()) {
       await cpuRoom()
+      await breathe()
       trainJobProgress(input?.__job, `${i + 1}/${threads.length} threads`)
       const traj = await h.exportTrajectory(t.rkey).catch((e: unknown) => {
         log(`training: no trajectory for ${h.entry.name}/${t.rkey}: ${e instanceof Error ? e.message : e}`)
@@ -5849,6 +5853,7 @@ export function createService(opts: ServeOptions) {
     // One set per channel, each the newest wakes of that channel, so no set outgrows a blob and each regenerates alone.
     const byChannel = new Map<string, import('./episodes.ts').EpisodeSet>()
     for (const { thread, t } of trajs) {
+      await new Promise((ok) => setImmediate(ok))
       const got = ep.episodesFrom(t, { thread, ...(channels?.length ? { channels } : {}), ...(fallback ? { fallback } : {}), silent })
       for (const e of got.episodes) {
         const set = byChannel.get(e.channel) ?? { contexts: {}, episodes: [] }
