@@ -134,6 +134,9 @@ export async function loadValidation(owner: Actor, space: string): Promise<{ epi
   return { episodes: r.value.episodes, ...(r.value.judge ? { judge: r.value.judge } : {}), criteria: r.value.criteria, validation, at: r.value.at }
 }
 
+/** Episode sets by blob CID, the newest 12. */
+const blobCache = new Map<string, EpisodeSet>()
+
 /** Every episode set of the agent's, merged, and a version naming exactly which sets (by CID). Undefined when there are none. */
 export async function loadEpisodes(owner: Actor, space: string): Promise<{ set: EpisodeSet; version: string; records: { rkey: string; value: EpisodesRecord }[] } | undefined> {
   const repo = new SpaceRepo(owner, space, owner.did)
@@ -146,7 +149,13 @@ export async function loadEpisodes(owner: Actor, space: string): Promise<{ set: 
   for (const r of records) {
     const cid = blobCid(r.value.blob)
     if (!cid) continue
-    const got = (await owner.call('com.atproto.space.getBlob', { params: { space, repo: owner.did, cid } })) as EpisodeSet
+    // A blob never changes under its CID: read once, kept (a trainer scoring rollouts read Void's sets on every call).
+    let got = blobCache.get(cid)
+    if (!got) {
+      got = (await owner.call('com.atproto.space.getBlob', { params: { space, repo: owner.did, cid } })) as EpisodeSet
+      blobCache.set(cid, got)
+      for (const old of [...blobCache.keys()].slice(0, Math.max(0, blobCache.size - 12))) blobCache.delete(old)
+    }
     Object.assign(set.contexts, got.contexts ?? {})
     set.episodes.push(...(got.episodes ?? []).filter((e) => !silentByDefault(e)))
   }

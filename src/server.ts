@@ -5299,7 +5299,11 @@ export function createService(opts: ServeOptions) {
     // The marks are part of what was validated: a new mark validates again.
     const version = `${eps.version}|${marks.map((m) => m.ref).sort().join(',')}`
     const had = o.fresh ? undefined : await te.loadValidation(owner, space)
-    const same = had && had.episodes === version && had.judge === j?.spec && JSON.stringify(had.criteria) === JSON.stringify(criteria)
+    // By content, keys sorted: a record read back from the PDS has its keys in CBOR's order, so comparing JSON text
+    // never matched and every call validated again (Void's: every few seconds, 2026-12-10, loading the episodes and
+    // asking the judge each time).
+    const { canonical } = await import('./tool-stubs.ts')
+    const same = had && had.episodes === version && had.judge === j?.spec && canonical(had.criteria) === canonical(criteria)
     let validation = same ? had.validation : undefined
     if (!validation) {
       validation = await withSource('eval', () => ec.validateChecks(eps.set, criteria, judge, marked, standardMarks, samples))
@@ -5831,30 +5835,38 @@ export function createService(opts: ServeOptions) {
     const channels = Array.isArray(input?.channels) ? (input.channels as unknown[]).filter((c): c is import('./outbound-sends.ts').Channel => CHANNELS.includes(c as never)) : undefined
     const { cpuRoom } = await import('./cpu-room.ts')
     const threads = h.threadList({ runs: true, archived: true }).slice(0, 80)
-    const trajs: { thread: string; t: import('./atif.ts').AtifTrajectory }[] = []
-    // Gently: a pause and a turn of the event loop around each thread, so pages are served between them (Void's
-    // generation ran the host's CPU up and stalled the CLI following it, 2026-12-10).
+    // One thread at a time, never holding the exports: each becomes its episodes and is let go. Gently: a pause and a
+    // turn of the event loop around each, so pages are served between them (Void's generation took the host's CPU,
+    // 2026-12-10).
     const breathe = () => new Promise((ok) => setTimeout(ok, 150))
-    for (const [i, t] of threads.entries()) {
+    const exportOne = async (rkey: string) => {
       await cpuRoom()
       await breathe()
-      trainJobProgress(input?.__job, `${i + 1}/${threads.length} threads`)
-      const traj = await h.exportTrajectory(t.rkey).catch((e: unknown) => {
-        log(`training: no trajectory for ${h.entry.name}/${t.rkey}: ${e instanceof Error ? e.message : e}`)
+      return h.exportTrajectory(rkey).catch((e: unknown) => {
+        log(`training: no trajectory for ${h.entry.name}/${rkey}: ${e instanceof Error ? e.message : e}`)
         return undefined
       })
-      if (traj) trajs.push({ thread: t.rkey, t: traj })
     }
-    // A thread with no reply in it (an unanswered Bluesky mention) has no prompt of its own: it gets the agent's newest.
-    const newest = trajs.find((x) => x.t.steps[0]?.source === 'system' && x.t.agent.tool_definitions?.length)
-    const fallback = newest ? ep.contextFromAtif(newest.t) : undefined
+    // A thread with no reply in it (an unanswered Bluesky mention) has no prompt of its own: it gets the agent's newest,
+    // from the newest thread that has one.
+    let fallback: import('./episodes.ts').EpContext | undefined
+    for (const t of threads.slice(0, 10)) {
+      const x = await exportOne(t.rkey)
+      if (x?.steps[0]?.source === 'system' && x.agent.tool_definitions?.length) {
+        fallback = ep.contextFromAtif(x)
+        break
+      }
+    }
     // Wakes the owner marked: silence was right there.
     const silent = new Set((await te.loadMarks(owner, space)).filter((m) => m.kind === 'silent').map((m) => m.ref))
     // One set per channel, each the newest wakes of that channel, so no set outgrows a blob and each regenerates alone.
     const byChannel = new Map<string, import('./episodes.ts').EpisodeSet>()
-    for (const { thread, t } of trajs) {
+    for (const [i, t] of threads.entries()) {
+      trainJobProgress(input?.__job, `${i + 1}/${threads.length} threads`)
+      const traj = await exportOne(t.rkey)
+      if (!traj) continue
       await new Promise((ok) => setImmediate(ok))
-      const got = ep.episodesFrom(t, { thread, ...(channels?.length ? { channels } : {}), ...(fallback ? { fallback } : {}), silent })
+      const got = ep.episodesFrom(traj, { thread: t.rkey, ...(channels?.length ? { channels } : {}), ...(fallback ? { fallback } : {}), silent })
       for (const e of got.episodes) {
         const set = byChannel.get(e.channel) ?? { contexts: {}, episodes: [] }
         byChannel.set(e.channel, set)
@@ -5881,7 +5893,7 @@ export function createService(opts: ServeOptions) {
     }
     // The one set for every channel, from before sets were per channel, would count each moment twice.
     if (!channels?.length) await new SpaceRepo(owner, space, owner.did).delete(te.EPISODES_NSID, 'generated').catch((e: unknown) => log(`training: old episode set for ${h.entry.name} not removed: ${e instanceof Error ? e.message : e}`))
-    log(`training: ${caller.handle ?? caller.did} cut ${count} episodes (${holdout} held out) from ${trajs.length} of ${h.entry.name}'s threads: ${JSON.stringify(perChannel)}`)
+    log(`training: ${caller.handle ?? caller.did} cut ${count} episodes (${holdout} held out) from ${threads.length} of ${h.entry.name}'s threads: ${JSON.stringify(perChannel)}`)
     return { count, holdout, kinds, channels: perChannel }
   }
   // Mark a moment bad (a thread, or one episode by id): a known-bad case every check must fail to count. Owner only.
