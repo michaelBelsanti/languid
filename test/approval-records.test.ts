@@ -214,7 +214,7 @@ test('approvals are records, answered over XRPC, and outlive a restart', { skip:
   await client.setApproval('ask')
   faux.setResponses([script('saved-mode'), fauxAssistantMessage([fauxText('Asked.')])])
   const bySetting = await client.run('save one more')
-  const askedBySetting = (await until(bySetting.run, (st) => st.events.some((e: any) => e.type === 'approval'))).events.find((e: any) => e.type === 'approval')
+  const askedBySetting = (await until(bySetting.run, (st) => st.events.some((e: { type: string }) => e.type === 'approval'))).events.find((e: { type: string }) => e.type === 'approval')
   assert.ok(askedBySetting, 'it asks, as the saved setting says')
   await client.stopRun(bySetting.run)
   await until(bySetting.run, (st) => st.status !== 'running')
