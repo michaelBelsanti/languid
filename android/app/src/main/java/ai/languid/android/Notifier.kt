@@ -1,0 +1,133 @@
+package ai.languid.android
+
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import java.util.concurrent.TimeUnit
+
+/** Whether a Languid screen is on show; set by MainActivity. Nothing is notified while it is. */
+object Visible {
+    @Volatile var on = false
+}
+
+/**
+ * Local notifications: a waiting approval (any agent) and a finished run, while the app isn't on screen.
+ * Polls ai.languid.approval.list; there is no push. Title and text are the service's words as given.
+ */
+object Notifier {
+    private const val CHANNEL = "needs_you"
+    private const val WORK = "approvals"
+    const val EXTRA_AGENT = "languid.agent"
+    const val EXTRA_THREAD = "languid.thread"
+
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("languid.notify", Context.MODE_PRIVATE)
+
+    fun allowed(ctx: Context): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+    /** Ask for the permission once, after sign-in. */
+    fun shouldAsk(ctx: Context): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !allowed(ctx) && !prefs(ctx).getBoolean("asked", false)
+
+    fun markAsked(ctx: Context) {
+        prefs(ctx).edit().putBoolean("asked", true).apply()
+    }
+
+    private fun channel(ctx: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Needs you", NotificationManager.IMPORTANCE_DEFAULT))
+    }
+
+    fun schedule(ctx: Context) {
+        channel(ctx)
+        val req = PeriodicWorkRequestBuilder<ApprovalWorker>(15, TimeUnit.MINUTES)
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .build()
+        WorkManager.getInstance(ctx).enqueueUniquePeriodicWork(WORK, ExistingPeriodicWorkPolicy.KEEP, req)
+    }
+
+    fun cancelAll(ctx: Context) {
+        WorkManager.getInstance(ctx).cancelUniqueWork(WORK)
+        NotificationManagerCompat.from(ctx).cancelAll()
+        prefs(ctx).edit().remove("seen").apply()
+    }
+
+    /**
+     * The approvals waiting now. Each new one is notified once, unless the app is on screen (then it's only marked seen).
+     * The seen set is trimmed to what's still waiting, so it stays small.
+     */
+    fun approvals(ctx: Context, list: List<Approval>, label: (String) -> String) {
+        val p = prefs(ctx)
+        val seen = p.getStringSet("seen", emptySet()).orEmpty()
+        if (!Visible.on) list.filter { it.uri !in seen }.forEach { a ->
+            post(ctx, a.uri.hashCode(), label(a.agent), a.question, a.agent, a.thread)
+        }
+        p.edit().putStringSet("seen", list.map { it.uri }.toSet()).apply()
+    }
+
+    fun answered(ctx: Context, a: Approval) = NotificationManagerCompat.from(ctx).cancel(a.uri.hashCode())
+
+    /** A run you started has finished while the app was away: the reply's text, as written. */
+    fun finished(ctx: Context, run: String, title: String, text: String, agent: String, thread: String?) {
+        if (Visible.on || text.isBlank()) return
+        post(ctx, run.hashCode(), title, text, agent, thread)
+    }
+
+    private fun post(ctx: Context, id: Int, title: String, text: String, agent: String, thread: String?) {
+        if (!allowed(ctx)) return
+        channel(ctx)
+        val open = Intent(ctx, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra(EXTRA_AGENT, agent)
+            .putExtra(EXTRA_THREAD, thread)
+        val pi = PendingIntent.getActivity(ctx, id, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val n = NotificationCompat.Builder(ctx, CHANNEL)
+            .setSmallIcon(R.drawable.ic_notify)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(pi)
+            .setAutoCancel(true)
+            .build()
+        try {
+            NotificationManagerCompat.from(ctx).notify(id, n)
+        } catch (_: SecurityException) {
+            // Permission withdrawn between the check and the post.
+        }
+    }
+}
+
+/** Every 15 minutes while signed in: read every agent's waiting approvals and notify the new ones. */
+class ApprovalWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
+    override suspend fun doWork(): Result {
+        val login = Store(applicationContext).login() ?: return Result.success()
+        val client = Client(login)
+        return try {
+            val s = client.session()
+            val all = s.agents.flatMap { client.approvals(it) }
+            Notifier.approvals(applicationContext, all) { s.labels[it]?.takeIf(String::isNotBlank) ?: it }
+            Result.success()
+        } catch (e: ApiError) {
+            if (e.unauthorized) Result.success() else Result.retry()
+        } catch (_: Offline) {
+            Result.retry()
+        }
+    }
+}

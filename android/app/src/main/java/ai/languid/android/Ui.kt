@@ -2,7 +2,10 @@ package ai.languid.android
 
 import android.content.Intent
 import android.net.Uri
+import android.Manifest
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -34,6 +37,15 @@ private val Block = RoundedCornerShape(12.dp)
 @Composable
 fun App(m: AppModel = viewModel()) {
     val c = T.c
+    val ctx = LocalContext.current
+    // Notifications: asked once, after sign-in, never at launch.
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    LaunchedEffect(m.session != null) {
+        if (m.session != null && Notifier.shouldAsk(ctx)) {
+            Notifier.markAsked(ctx)
+            ask.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
     Box(Modifier.fillMaxSize().background(c.bg).systemBarsPadding().imePadding()) {
         if (!m.signedIn) SignIn(m) else Main(m)
         m.error?.let { ErrorLine(it) { m.error = null } }

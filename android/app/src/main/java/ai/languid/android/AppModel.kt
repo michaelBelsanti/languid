@@ -21,6 +21,9 @@ data class Live(val run: String, val partial: String = "", val steps: Int = 0, v
 
 class AppModel(app: Application) : AndroidViewModel(app) {
     private val store = Store(app)
+    private val ctx get() = getApplication<Application>()
+    /** Where a tapped notification asked to go, until the session has loaded. */
+    private var pendingOpen: Pair<String, String?>? = null
     private var client: Client? = null
 
     var signIn by mutableStateOf<LoginStart?>(null); private set
@@ -65,11 +68,13 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private fun start(login: Login) {
         client = Client(login)
         signedIn = true
+        Notifier.schedule(ctx)
         call {
             val s = io { client!!.session() }
             session = s
             val saved = store.agent
             selectAgent(if (saved != null && saved in s.agents) saved else s.agents.firstOrNull())
+            pendingOpen?.let { (a, t) -> pendingOpen = null; openFrom(a, t) }
             watchInbox()
         }
     }
@@ -98,6 +103,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     fun signOut() {
         store.forget()
+        Notifier.cancelAll(ctx)
         client = null
         signedIn = false
         session = null
@@ -133,6 +139,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         call {
             val all = io { agents.flatMap { c.approvals(it) } }
             approvals.clear(); approvals.addAll(all)
+            Notifier.approvals(ctx, all, ::label)
         }
     }
 
@@ -145,6 +152,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     fun answer(a: Approval, approved: Boolean, always: Boolean = false) {
         approvals.remove(a)
+        Notifier.answered(ctx, a)
         call {
             io { client!!.answer(a, approved, always) }
             refreshInbox()
@@ -180,6 +188,17 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             val list = io { client!!.turns(a, t) }
             if (agent == a && thread == t) { turns.clear(); turns.addAll(list) }
         }
+    }
+
+    /** From a notification: the agent's thread, or the Inbox when there's no thread. */
+    fun openFrom(agentName: String, threadKey: String?) {
+        val s = session
+        if (s == null) { pendingOpen = agentName to threadKey; return }
+        if (agentName !in s.agents) return
+        switcher = false
+        selectAgent(agentName)
+        if (threadKey == null) screen = Screen.Inbox
+        else openThread(threads.firstOrNull { it.rkey == threadKey } ?: ThreadInfo(threadKey, "", ""))
     }
 
     fun openApprovalThread(ap: Approval) {
@@ -234,12 +253,25 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             if (said || status.status != "running") reloadTurns()
             if (status.status != "running") {
                 live = null
+                if (!Visible.on) notifyFinished(started, status)
                 if (status.status == "error" && !status.stopped && status.error != "stopped") error = status.error ?: "The run failed."
                 loadThreads()
                 return
             }
             delay(400)
         }
+    }
+
+    /** The reply as the service wrote it, or its error, for a notification while the app is away. */
+    private suspend fun notifyFinished(started: Started, status: RunStatus) {
+        val a = agent ?: return
+        if (status.stopped || status.error == "stopped") return
+        val text = if (status.status == "error") status.error.orEmpty() else try {
+            (io { client!!.turns(a, started.thread) }.lastOrNull() as? Turn.Agent)?.text.orEmpty()
+        } catch (_: java.io.IOException) {
+            ""
+        }
+        Notifier.finished(ctx, started.run, label(a), text, a, started.thread)
     }
 
     fun stop() {
