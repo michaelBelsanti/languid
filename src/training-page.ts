@@ -2,7 +2,7 @@
 // Mockup Cameron picked on 2026-12-09 (its own rail item).
 
 import { MIN_BAD } from './episode-checks.ts'
-import { BASES, checkName, METHODS, READY_METHODS, TRAINING_PATH, type GateState, type Promotion, type RunView, type Scores, type Tally, type TrainCheckpoint, type TrainRun } from './training.ts'
+import { BASES, checkName, failReason, METHODS, READY_METHODS, TRAINING_PATH, type GateState, type Promotion, type RunView, type Scores, type Tally, type TrainCheckpoint, type TrainRun } from './training.ts'
 import { CHEVRON, KIT_CSS, kv, notice, section, tag } from './ui-kit.ts'
 import { ago, esc, toast, page, type Page } from './web.ts'
 
@@ -251,9 +251,9 @@ const share = (t: Tally) => `${Math.round((t.passed / t.trials) * 100)}%`
 function scoreCells(sc: Scores | undefined, live = true): string {
   if (!sc) return `<td class="n"></td><td class="n"></td><td class="n"></td>`
   if (sc.status === 'running' && !live) return `<td class="n" colspan="3">${tag('Interrupted', 'bad')}</td>`
-  if (sc.status === 'failed' && sc.error) return `<td class="n" colspan="3"><span title="${esc(sc.error)}">${tag('Failed', 'bad')}</span></td>`
+  // The reason on the tag itself, the full error on hover.
+  if (sc.status === 'failed') return `<td class="n" colspan="3"><span${sc.error ? ` title="${esc(sc.error)}"` : ''}>${tag(`Failed · ${failReason(sc)}`, 'bad')}</span></td>`
   if (sc.status === 'running') return `<td class="n vs" colspan="3">${sc.progress ? `Evaluating ${sc.progress[0]}/${sc.progress[1]}` : 'Evaluating'}</td>`
-  if (sc.status === 'failed') return `<td class="n" colspan="3">${tag('Failed', 'bad')}</td>`
   const cell = (t: Tally | undefined) => (t?.trials ? `<span title="${of(t)}">${share(t)}</span>` : '<span class="vs">None</span>')
   return `<td class="n">${cell(sc.standards)}</td><td class="n">${cell(sc.stopping)}</td><td class="n">${sc.cost !== undefined ? money(sc.cost) : ''}</td>`
 }
@@ -280,11 +280,13 @@ export function runPage(v: RunPageView): Page {
   const stoppable = run.status === 'queued' || run.status === 'running'
   const busy = v.live !== false && (v.view.checkpoints.some((c) => c.scores?.status === 'running' && !v.gates?.[c.step]?.label.startsWith('Evaluation failed')) || run.current?.status === 'running')
   const post = (action: string, label: string, extra = '', attrs = '') => `<form method="post" action="${TRAINING_PATH}/${key}"><input type="hidden" name="action" value="${action}">${extra}<button${attrs}>${esc(label)}</button></form>`
+  // After a failed evaluation the button says so: the way to retry is the same button.
+  const failedOnce = v.view.checkpoints.some((c) => c.scores?.status === 'failed' || v.gates?.[c.step]?.label.startsWith('Evaluation failed'))
   // Scoring the current model spends the owner's credit: its own button, with the estimate on it, never part of Evaluate.
   const cc = v.currentCost
   const acts =
     (cc && !cc.reusable ? post('score-current', `Score ${cc.modelName} · about ${money(cc.usd)}`, '', busy ? ' disabled' : '') : '') +
-    (v.view.checkpoints.length ? post('evaluate', busy ? 'Evaluating' : 'Evaluate', '', busy ? ' disabled' : '') : '') +
+    (v.view.checkpoints.length ? post('evaluate', busy ? 'Evaluating' : failedOnce ? 'Evaluate again' : 'Evaluate', '', busy ? ' disabled' : '') : '') +
     (stoppable ? post('stop', 'Stop') : '')
   const settingsKnown = run.settings.rank > 0
   const who = v.agentHandle ?? run.agent

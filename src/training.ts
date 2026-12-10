@@ -490,15 +490,34 @@ export type GateState = { open: boolean; label: string }
  * passes at least as many held-out Standards as that model, stops on at least STOP_BAR of every kind of
  * held-out episode, and stops at least as often as that model. The server decides; the page shows it.
  */
+/**
+ * Why an evaluation failed, in a few words for the row itself (not only on hover): its stored error read for the
+ * cause the owner can act on. A score left running past SCORES_STALE_MS died with the service.
+ */
+export function failReason(s: Scores | undefined, now = Date.now()): string {
+  if (!s) return ''
+  const e = s.error ?? ''
+  if (s.status === 'running' && now - Date.parse(s.at) > SCORES_STALE_MS) return 'stopped by a restart'
+  if (/Trials are paused/i.test(e)) return 'trials paused'
+  if (/restart|interrupted/i.test(e)) return 'stopped by a restart'
+  if (/cap|max.?cost|spend/i.test(e)) return 'hit the spending cap'
+  if (/timed? ?out|timeout|aborted/i.test(e)) return 'timed out'
+  if (/credit|balance|402\b|payment/i.test(e)) return 'out of credit'
+  if (/\b(401|403)\b|unauthori[sz]ed|forbidden|api key|sign in/i.test(e)) return 'model sign-in failed'
+  if (/model calls failed|sampler|tinker|\b(429|5\d\d)\b|rate limit|overloaded|fetch failed|ECONN/i.test(e)) return 'model calls failed'
+  if (/no (held-out )?standards|no episodes/i.test(e)) return e.replace(/\.$/, '').slice(0, 40).toLowerCase()
+  return e ? (e.length > 40 ? `${e.slice(0, 39)}…` : e) : 'no reason saved'
+}
+
 export function gateFor(c: TrainCheckpoint, current: Scores | undefined, agentModel: string, now = Date.now()): GateState {
   const s = c.scores
   const stale = (x: Scores) => x.status === 'running' && now - Date.parse(x.at) > SCORES_STALE_MS
   if (!s) return { open: false, label: 'Not evaluated' }
   if (s.status === 'running' && !stale(s)) return { open: false, label: 'Evaluating' }
-  if (s.status !== 'done') return { open: false, label: 'Evaluation failed' }
+  if (s.status !== 'done') return { open: false, label: `Evaluation failed · ${failReason(s, now)}` }
   if (!current || current.model !== agentModel) return { open: false, label: 'Current model not scored' }
   if (current.status === 'running' && !stale(current)) return { open: false, label: 'Evaluating' }
-  if (current.status !== 'done') return { open: false, label: 'Evaluation failed' }
+  if (current.status !== 'done') return { open: false, label: `Current model's evaluation failed · ${failReason(current, now)}` }
   if (!s.standards?.trials || !current.standards?.trials) return { open: false, label: 'No held-out Standards' }
   if (!s.stopping?.trials || !current.stopping?.trials) return { open: false, label: 'No episodes' }
   if (s.episodes !== current.episodes) return { open: false, label: 'Scored on other episodes' }
