@@ -48,6 +48,7 @@ const CSS =
   '.tr-cost{cursor:help}.tr-confirm{position:relative}.tr-confirm>summary{list-style:none;cursor:pointer;display:inline-flex;align-items:center;height:var(--control);padding:0 var(--s-4);border:var(--hairline) solid var(--muted);border-radius:var(--r-pill);font-size:var(--t-sm);line-height:1;color:var(--fg);white-space:nowrap}.tr-confirm>summary:hover,.tr-confirm[open]>summary{border-color:var(--fg);background:var(--tint2)}.tr-confirm>summary::-webkit-details-marker{display:none}' +
   '.tr-confirm-box{position:absolute;right:0;top:calc(100% + var(--s-2));z-index:2;width:16rem;padding:var(--s-3);background:var(--bg);border:var(--hairline) solid var(--muted);border-radius:var(--r-block)}' +
   '.tr-confirm-box p{margin:0 0 var(--s-3);font-size:var(--t-sm)}.tr-confirm-box form{display:flex;justify-content:flex-end}' +
+  '.tr-era{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2);margin:0 0 var(--s-3);padding:0 var(--s-2)}.tr-era-label{font-size:var(--t-sm);font-weight:600}.tr-era label{display:inline-flex;align-items:center;gap:var(--s-1);font-size:var(--t-sm);color:var(--muted)}.tr-era input{height:var(--control);font:inherit;font-size:var(--t-sm)}.tr-era button{height:var(--control)}.tr-era .k-sub{flex-basis:100%;font-size:var(--t-sm);color:var(--muted)}' +
   '.tr-base{display:block;font-size:var(--t-sm);color:var(--muted);padding-top:var(--s-1)}' +
   '.tr-disp{padding:0 var(--s-2) var(--s-3)}.tr-disp ul{list-style:none;margin:0;padding:0;display:grid;gap:var(--s-3)}.tr-disp li{margin:0;padding:var(--s-3);border:var(--hairline) solid var(--hair);border-radius:var(--r-block)}.tr-disp li::before{content:none}' +
   '.tr-disp blockquote{margin:0 0 var(--s-2);padding-left:var(--s-3);border-left:2px solid var(--hair);color:var(--muted);font-size:var(--t-sm);white-space:pre-wrap}.tr-disp p{margin:0;white-space:pre-wrap}' +
@@ -101,10 +102,27 @@ export interface AgentCases {
   baseline?: string
   /** The agent's name, for the owner's answers. */
   name?: string
+  /** When its replies to others were good (validation's known-good moments); unset: all of them. */
+  era?: { from?: string; until?: string }
   /** Replies counted as good that a check failed: the owner says which is right (👍 the reply, 👎 it). */
   disputed?: { episode: string; checks: string[]; message: string; reply: string; thread?: string; wake?: string }[]
   /** Each check's validation: agreement (0 to 1) over how many moments, and whether it is flagged (left out of rewards and the gate). */
   checks?: { name: string; title?: string; question?: string; agreement: number; moments: number; bad?: number; goodOf?: [number, number]; badOf?: [number, number]; exact?: boolean; flagged: boolean }[]
+}
+
+/**
+ * When an agent's replies to others were good: validation counts those as known-good (with the owner's 👍 anywhere),
+ * and leaves the rest out. Dates, `until` not included.
+ */
+function eraForm(agent: string, era?: { from?: string; until?: string }): string {
+  return (
+    `<form method="post" action="${TRAINING_PATH}" class="tr-era"><input type="hidden" name="action" value="era"><input type="hidden" name="agent" value="${esc(agent)}">` +
+    `<span class="tr-era-label">Good replies</span>` +
+    `<label>From<input type="date" name="from" value="${esc(era?.from ?? '')}"></label>` +
+    `<label>Until<input type="date" name="until" value="${esc(era?.until ?? '')}"></label>` +
+    `<button class="k-btn">Save</button>` +
+    `<span class="k-sub">${era?.from || era?.until ? 'Replies to others outside these dates count as neither good nor bad.' : 'Every reply to others counts as good. Set dates to use only the ones from when it was good.'}</span></form>`
+  )
 }
 
 export function trainingPage(v: { runs: { key: string; run: TrainRun }[]; now: number; cases?: AgentCases[]; handles?: Record<string, string>; safety?: { refused: number; since: string }; notice?: { text: string; error?: boolean } }): Page {
@@ -137,6 +155,7 @@ export function trainingPage(v: { runs: { key: string; run: TrainRun }[]; now: n
       `<li><div class="k-row"><span class="k-main"><span class="k-title">${esc(c.agent)}</span>` +
       `<span class="k-sub">${total ? `${total} episodes · ${c.holdout} held out` : 'No episodes'} · ${c.evals} held-out evals${c.baseline ? `<span class="tr-base">${esc(c.baseline)}</span>` : ''}</span></span><span class="tr-tags">${c.busy ? tag(c.busy, 'on') : ''}${tags}</span></div>` +
       (checks ? `<table class="tr-table tr-val"><thead><tr><th>Check</th><th class="n">Validation</th><th></th></tr></thead><tbody>${checks}</tbody></table>` : '') +
+      (c.name ? eraForm(c.name, c.era) : '') +
       `</li>`
     )
   }

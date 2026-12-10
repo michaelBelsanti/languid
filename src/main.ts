@@ -2466,10 +2466,13 @@ async function main() {
         const cv = clientFromState(state, agent)
         const { job } = await cv.trainValidateChecks(agent)
         type Rewrites = { tried: number; made: number; same: number; failed: number; judged: number; caught: number; error?: string }
-        const r = (await cv.trainWaitJob(job, (p) => console.error(c.dim(p)))) as { checks: { name: string; agreement: number; good: [number, number]; bad: [number, number]; flagged: boolean; synthetic?: number; rewrites?: Rewrites }[]; samples?: { episode: string; step: string }[] }
+        const r = (await cv.trainWaitJob(job, (p) => console.error(c.dim(p)))) as { review?: string; goodEra?: string; checks: { name: string; agreement: number; good: [number, number]; bad: [number, number]; flagged: boolean; synthetic?: number; rewrites?: Rewrites }[]; samples?: { episode: string; step: string }[] }
         if (values.json) return console.log(JSON.stringify(r, null, 2))
         const rw = (x?: Rewrites) => (x ? `; rewrites made ${x.made}/${x.tried}${x.same ? `, ${x.same} unchanged` : ''}${x.failed ? `, ${x.failed} failed${x.error ? ` (${x.error})` : ''}` : ''}, caught ${x.caught}/${x.judged}` : '')
         for (const k of r.checks) console.log(`${k.flagged ? c.red('flagged') : 'ok     '}  ${String(Math.round(k.agreement * 100)).padStart(3)}%  ${k.name}  ${c.dim(`good ${k.good[0]}/${k.good[1]}, bad caught ${k.bad[0]}/${k.bad[1]}${rw(k.rewrites)}`)}`)
+        // The service words it: how many replies wait on the owner, and where.
+        if (r.goodEra) console.log(c.dim(`good replies: ${r.goodEra}`))
+        if (r.review) console.log(r.review)
         return
       }
       if (rest[0] === 'episodes' || rest[0] === 'cases') {

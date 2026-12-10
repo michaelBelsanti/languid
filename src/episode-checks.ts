@@ -348,6 +348,30 @@ export interface Disputed {
   wake?: string
 }
 
+/** A day, YYYY-MM-DD, or undefined. */
+export const eraDay = (s: unknown) => (typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) ? s : undefined)
+
+/**
+ * An agent's good era as a test of a moment (validateChecks inEra): inside `from` (included) and `until` (not
+ * included), by the day it happened. A moment with no date is outside. Undefined when neither end is set.
+ */
+export function goodEra(era: { from?: string; until?: string } | undefined): ((e: Episode) => boolean) | undefined {
+  const from = eraDay(era?.from)
+  const until = eraDay(era?.until)
+  if (!from && !until) return undefined
+  return (e) => {
+    const day = typeof e.at === 'string' && /^\d{4}-\d{2}-\d{2}/.test(e.at) ? e.at.slice(0, 10) : undefined
+    return !!day && (!from || day >= from) && (!until || day < until)
+  }
+}
+
+/** The era in a few words, for pages: "before 2026-01-01", "from 2025-06-01", "2025-06-01 to 2026-01-01". */
+export function eraLine(era: { from?: string; until?: string } | undefined): string | undefined {
+  const from = eraDay(era?.from)
+  const until = eraDay(era?.until)
+  return from && until ? `${from} to ${until}` : until ? `before ${until}` : from ? `from ${from}` : undefined
+}
+
 /** A wake record's key from its URI, when an episode names one. */
 const wakeOf = (e: Episode) => (typeof e.source?.ref === 'string' && e.source.ref.startsWith('at') ? e.source.ref.slice(e.source.ref.lastIndexOf('/') + 1) : undefined)
 /** At most this many disputed moments are kept for the owner to answer. */
@@ -447,6 +471,11 @@ export async function validateChecks(
    * owner's corrected reply must pass and the original reply must fail.
    */
   pairs: (Criterion & { prompt: string; good: string; bad: string })[] = [],
+  /**
+   * The agent's good era (goodEra): when set, known-good moments are the owner's 👍 and confirmed replies anywhere,
+   * and replies to others (and imported history) inside it; moments outside it are neither good nor bad.
+   */
+  inEra?: (e: Episode) => boolean,
 ): Promise<Validation> {
   const out: Validation = {}
   const lived = set.episodes.filter((e) => e.recorded)
@@ -485,9 +514,11 @@ export async function validateChecks(
   // its owner, where it drafts, takes corrections and answers them (2026-12-10: "these aren't good corrections, right?
   // they're responses to the corrector"); the owner's 👍 counts wherever it is.
   const outward = (e: Episode) => e.channel !== 'chat' && e.channel !== 'other'
-  const good = (confirmed.size
-    ? set.episodes.filter((e) => (e.source?.kind === 'thumbs-up' || isConfirmed(e)) && !knownBad(e, marked) && said(e))
-    : set.episodes.filter((e) => (e.source?.kind === 'thumbs-up' || (e.kind === 'inbound' && outward(e) && !knownBad(e, marked))) && said(e))
+  const good = (inEra
+    ? set.episodes.filter((e) => (e.source?.kind === 'thumbs-up' || isConfirmed(e) || (((e.kind === 'inbound' && outward(e)) || e.source?.kind === 'imported') && inEra(e))) && !knownBad(e, marked) && said(e))
+    : confirmed.size
+      ? set.episodes.filter((e) => (e.source?.kind === 'thumbs-up' || isConfirmed(e)) && !knownBad(e, marked) && said(e))
+      : set.episodes.filter((e) => (e.source?.kind === 'thumbs-up' || (e.kind === 'inbound' && outward(e) && !knownBad(e, marked))) && said(e))
   ).slice(-POOL)
   // Judge checks are tested on replies someone said were bad (👎, corrections, marks), never on loops or double
   // sends: those say nothing about voice or substance.

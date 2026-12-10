@@ -23,6 +23,8 @@ export interface TrainingDeps {
   baseName?: (did: string, base: string) => Promise<string | undefined>
   /** The owner's 👍 (good) or 👎 on a reply a check failed (a disputed moment): a mark that validation uses. */
   confirm?: (who: { did: string; handle?: string; via: 'session' }, agent: string, ref: string, good: boolean) => Promise<void>
+  /** When the agent's replies to others were good (YYYY-MM-DD, `until` not included); both empty clears it. Throws a sentence. */
+  setEra?: (who: { did: string; handle?: string; via: 'session' }, agent: string, era: { from?: string; until?: string }) => Promise<void>
   /** Replies of each agent waiting on the owner's 👍/👎 (for the Inbox too). */
   toMark?: (did: string) => Promise<{ agent: string; label: string; count: number }[]>
   /** One check's page: its validation and the replies it disagreed with. Undefined: no such check. */
@@ -73,6 +75,15 @@ export function trainingRoutes(ctx: PageCtx, deps: TrainingDeps): Route[] {
             return seeOtherWithNotice(res, who.did, back.startsWith(`${TRAINING_PATH}/`) && /^[\w/%.:-]+$/.test(back) ? back : TRAINING_PATH, { text: verdict === 'good' ? 'Marked good.' : 'Marked bad.' })
           } catch (e) {
             log(`training: ${who.handle} couldn't mark ${ref}: ${e instanceof Error ? e.message : e}`)
+            return seeOtherWithNotice(res, who.did, TRAINING_PATH, { text: sentence(e instanceof Error ? e.message : 'That failed. Try again.'), error: true })
+          }
+        }
+        if (form.get('action') === 'era' && deps.setEra && agents.some((a) => a.name === agent)) {
+          try {
+            await deps.setEra({ did: who.did, handle: who.handle, via: 'session' }, agent, { from: form.get('from') ?? '', until: form.get('until') ?? '' })
+            return seeOtherWithNotice(res, who.did, TRAINING_PATH, { text: 'Saved. Validate the checks again to use it.' })
+          } catch (e) {
+            log(`training: ${who.handle} couldn't set ${agent}'s good era: ${e instanceof Error ? e.message : e}`)
             return seeOtherWithNotice(res, who.did, TRAINING_PATH, { text: sentence(e instanceof Error ? e.message : 'That failed. Try again.'), error: true })
           }
         }

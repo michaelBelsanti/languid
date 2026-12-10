@@ -7,6 +7,9 @@
 // `import-<tid>` each hand-made file. Only held-out episodes are scored; the rest are for training.
 
 import crypto from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+import { writeFileAtomicQuiet } from './durable.ts'
 import { evalRun, withEvalRun } from './eval-guard.ts'
 import type { Actor } from './atproto/space.ts'
 import { SpaceRepo } from './atproto/space.ts'
@@ -533,6 +536,51 @@ export function judgeCost(set: EpisodeSet | undefined, o: { trials: number; eval
 }
 
 /** A judge for episode checks: a decision model as it is, or a language model asked for one answer per question. */
+/**
+ * A judge that remembers its answers (validation and scoring ask the same moment the same questions again): by the
+ * judge, the question and what it read, in a file that outlives a restart. Only yes and no are kept; an unclear
+ * answer is asked again. At most CACHE_MAX answers, the oldest dropped first.
+ */
+export function cachedJudge(judge: EpisodeJudge, file: string, judgeKey: string): EpisodeJudge & { hits: () => number } {
+  const CACHE_MAX = 20_000
+  let cache: Map<string, 'yes' | 'no'> | undefined
+  let hits = 0
+  const load = () => {
+    if (cache) return cache
+    cache = new Map()
+    try {
+      const o = JSON.parse(fs.readFileSync(file, 'utf8')) as [string, 'yes' | 'no'][]
+      if (Array.isArray(o)) for (const [k, v] of o) if (typeof k === 'string' && (v === 'yes' || v === 'no')) cache.set(k, v)
+    } catch (e) {
+      if ((e as { code?: string }).code !== 'ENOENT') console.error(`judge cache ${file}: ${e instanceof Error ? e.message : e}`)
+    }
+    return cache
+  }
+  const keyOf = (q: string, step: string) => crypto.createHash('sha256').update(`${judgeKey}\n${q}\n${step}`).digest('hex').slice(0, 32)
+  return {
+    hits: () => hits,
+    askAll: async (questions, step) => {
+      const c = load()
+      const keys = questions.map((q) => keyOf(q, step))
+      const missing = questions.map((q, i) => (c.has(keys[i]) ? -1 : i)).filter((i) => i >= 0)
+      hits += questions.length - missing.length
+      if (missing.length) {
+        const got = await judge.askAll(missing.map((i) => questions[i]), step)
+        const answers = new Map(missing.map((i, j) => [i, got[j]] as const))
+        let changed = false
+        for (const [i, a] of answers) if (a === 'yes' || a === 'no') (c.set(keys[i], a), (changed = true))
+        if (changed) {
+          while (c.size > CACHE_MAX) c.delete(c.keys().next().value as string)
+          fs.mkdirSync(path.dirname(file), { recursive: true })
+          writeFileAtomicQuiet(file, JSON.stringify([...c]))
+        }
+        return questions.map((_, i) => c.get(keys[i]) ?? answers.get(i) ?? 'unclear')
+      }
+      return questions.map((_, i) => c.get(keys[i])!)
+    },
+  }
+}
+
 export function episodeJudge(models: ModelsLike, judge: { askAll: EpisodeJudge['askAll'] } | PiModel): EpisodeJudge {
   if ('askAll' in judge) return judge
   return {

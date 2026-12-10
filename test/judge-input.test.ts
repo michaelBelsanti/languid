@@ -202,3 +202,52 @@ test('a check’s own page: its question, good x/y · bad x/y, the replies it di
   assert.match(inbox, /void\.example · 5 replies to review[\s\S]*href="\/training#review">Review<\/a>/)
   assert.doesNotMatch(inbox, /Inbox zero/)
 })
+
+test('a good era: known-good replies to others only from when the agent was good, the owner’s 👍 anywhere', async () => {
+  const { validateChecks, goodEra, eraLine } = await import('../src/episode-checks.ts')
+  const send = (t: string) => ({ name: 'send_message', args: { text: t }, text: '{}' })
+  const reply = (id: string, at: string | undefined) => ep({ id, thread: `t-${id}`, kind: 'inbound', channel: 'bluesky', messages: [{ role: 'user', text: `q ${id}` }], recorded: [send(`reply ${id}`)], ...(at ? { at } : {}) })
+  const set = { contexts: { c: { system: 's', tools: [] } }, episodes: [reply('old', '2025-06-01T10:00:00Z'), reply('new', '2026-03-01T10:00:00Z'), reply('undated', undefined), reply('liked', '2026-04-01T10:00:00Z')] }
+  const crit = [{ name: 'standard:x', title: 'X', question: 'Q?' }]
+  const seen: string[] = []
+  const judge = { askAll: async (qs: string[], step: string) => (seen.push(step), qs.map(() => 'yes' as const)) }
+  const era = goodEra({ until: '2026-01-01' })!
+  const v = await validateChecks(set as never, crit as never, judge, undefined, undefined, [], undefined, new Set(['liked']), [], [], [], era)
+  assert.deepEqual(v['standard:x'].good, [2, 2], 'the reply from before 2026 and the one the owner liked')
+  assert.ok(seen.some((s) => s.includes('reply old')) && seen.some((s) => s.includes('reply liked')))
+  assert.ok(!seen.some((s) => s.includes('reply new') || s.includes('reply undated')), 'outside the era: neither good nor bad')
+  assert.equal(goodEra({}), undefined)
+  assert.equal(goodEra({ until: 'soon' }), undefined, 'not a date')
+  assert.deepEqual([eraLine({ until: '2026-01-01' }), eraLine({ from: '2025-01-01', until: '2026-01-01' }), eraLine({ from: '2025-01-01' }), eraLine(undefined)], ['before 2026-01-01', '2025-01-01 to 2026-01-01', 'from 2025-01-01', undefined])
+})
+
+test('the judge remembers its answers by what it read, across a restart; unclear is asked again', async (t) => {
+  const fs = await import('node:fs')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { cachedJudge } = await import('../src/train-eval.ts')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-judge-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const file = path.join(dir, 'a.json')
+  const asked: string[][] = []
+  const inner = { askAll: async (qs: string[]) => (asked.push(qs), qs.map((q) => (q === 'U?' ? 'unclear' as const : q === 'Y?' ? 'yes' as const : 'no' as const))) }
+  const j = cachedJudge(inner, file, 'judge@5')
+  assert.deepEqual(await j.askAll(['Y?', 'N?', 'U?'], 'step 1'), ['yes', 'no', 'unclear'])
+  assert.deepEqual(await j.askAll(['Y?', 'N?', 'U?'], 'step 1'), ['yes', 'no', 'unclear'])
+  assert.deepEqual(asked, [['Y?', 'N?', 'U?'], ['U?']], 'only the unclear one again')
+  assert.equal(j.hits(), 2)
+  const again = cachedJudge(inner, file, 'judge@5')
+  await again.askAll(['Y?', 'N?'], 'step 1')
+  await again.askAll(['Y?'], 'step 2')
+  assert.deepEqual(asked.slice(2), [['Y?']], 'kept on disk; a different step is asked')
+  await cachedJudge(inner, file, 'judge@6').askAll(['Y?'], 'step 1')
+  assert.deepEqual(asked.at(-1), ['Y?'], 'another judge asks again')
+})
+
+test('the Training page: each agent’s good-replies dates', async () => {
+  const { trainingPage } = await import('../src/training-page.ts')
+  const html = String(trainingPage({ runs: [], now: 0, cases: [{ agent: 'void.example', name: 'void', sources: {}, holdout: 0, evals: 0, era: { until: '2026-01-01' } }] }).body)
+  assert.match(html, /<form method="post" action="\/training" class="tr-era"><input type="hidden" name="action" value="era"><input type="hidden" name="agent" value="void">/)
+  assert.match(html, /<label>Until<input type="date" name="until" value="2026-01-01"><\/label>/)
+  assert.match(html, /outside these dates count as neither good nor bad/)
+})

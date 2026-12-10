@@ -489,6 +489,11 @@ export interface AgentConfig {
     gradeDailyCents?: number
     /** The owner answered "Grade <agent> against its evals?" (yes or no): never asked again. */
     gradeAsked?: boolean
+    /**
+     * When the agent's replies to others were good (src/episode-checks.ts goodEra): validation's known-good moments
+     * are its replies inside these dates (YYYY-MM-DD; `until` not included), with the owner's 👍 anywhere. Unset: all.
+     */
+    goodEra?: { from?: string; until?: string }
   }
   createdAt: string
   updatedAt: string

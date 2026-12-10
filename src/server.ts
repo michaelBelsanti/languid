@@ -5732,8 +5732,12 @@ export function createService(opts: ServeOptions) {
     const [te, ec, evals] = await Promise.all([import('./train-eval.ts'), import('./episode-checks.ts'), import('./evals.ts')])
     const criteria = ec.criteriaFor(eps.set, rubricsOf(cases))
     const j = evals.trainingJudge(reads.view(), h.entry, h.config as never, h.models)
-    const judge = j ? te.episodeJudge(h.models as never, j.judge as never) : undefined
+    // The judge remembers its answers by what it read (te.cachedJudge): validating again asks only what changed.
+    const judge = j ? te.cachedJudge(te.episodeJudge(h.models as never, j.judge as never), path.join(home(), 'judge-cache', `${crypto.createHash('sha256').update(`${h.entry.owner} ${h.entry.name}`).digest('hex').slice(0, 32)}.json`), `${j.spec}@${ec.JUDGE_INPUT}`) : undefined
     const samples: { episode: string; step: string }[] = []
+    // The agent's good era (src/episode-checks.ts goodEra): known-good replies only from when it was good.
+    const eraSet = h.config.evals?.goodEra
+    const inEra = ec.goodEra(eraSet)
     const marks = await te.loadMarks(owner, space)
     const marked = new Set(marks.filter((m) => m.kind !== 'silent' && m.kind !== 'good').map((m) => m.ref))
     // Replies the owner confirmed good (👍 on a disputed moment): validation's known-good moments when there are any.
@@ -5748,7 +5752,7 @@ export function createService(opts: ServeOptions) {
     const cx = await import('./corrections.ts')
     const { heldOut } = cx.splitCorrections(await te.loadCorrections(owner, space))
     const pairs = heldOut.map((r) => ({ ...cx.correctionCriterion(r.rkey, r.value), onlyThread: r.value.source.thread }))
-    const markKey = [...marks.map((m) => `${m.kind ?? 'bad'}:${m.ref}`), ...heldOut.map((r) => `rewrite:${r.rkey}`)].sort().join(',')
+    const markKey = [...marks.map((m) => `${m.kind ?? 'bad'}:${m.ref}`), ...heldOut.map((r) => `rewrite:${r.rkey}`), ...(inEra ? [`era:${ec.eraLine(eraSet)}`] : [])].sort().join(',')
     // Within the record's 2,000 characters however many marks there are.
     const version = `${eps.version}|${markKey.length > 300 ? crypto.createHash('sha256').update(markKey).digest('hex').slice(0, 32) : markKey}`
     const had = o.fresh ? undefined : await te.loadValidation(owner, space)
@@ -5761,11 +5765,11 @@ export function createService(opts: ServeOptions) {
     const same = had && had.episodes === version && had.judge === judgeKey && canonical(had.criteria) === canonical(criteria)
     let validation = same ? had.validation : undefined
     if (!validation) {
-      validation = await withSource('eval', () => ec.validateChecks(eps.set, criteria, judge, marked, evalMarks, samples, rewriterFor(h), confirmed, disputed, badSamples, pairs))
+      validation = await withSource('eval', () => ec.validateChecks(eps.set, criteria, judge, marked, evalMarks, samples, rewriterFor(h), confirmed, disputed, badSamples, pairs, inEra))
       const v = validation
       await holdoutWrite(owner.did, h, () => te.saveValidation(owner, space, { episodes: version, ...(judgeKey ? { judge: judgeKey } : {}), criteria, validation: v, samples, disputed }))
       const flagged = Object.entries(validation).filter(([, v]) => v.flagged).map(([k]) => k)
-      log(`training: validated ${Object.keys(validation).length} checks for ${h.entry.name}${flagged.length ? `; flagged ${flagged.join(', ')}` : ''}`)
+      log(`training: validated ${Object.keys(validation).length} checks for ${h.entry.name}${flagged.length ? `; flagged ${flagged.join(', ')}` : ''}${judge ? `; ${judge.hits()} judge answers reused` : ''}`)
     }
     // Scoring replays asks the held-out corrections' checks too, each only in its own thread.
     const all = [...criteria, ...pairs.map(({ good: _g, bad: _b, prompt: _p, ...c }) => c)]
@@ -6335,8 +6339,10 @@ export function createService(opts: ServeOptions) {
       // Jobs change by the second: never from the cache.
       const name = agents.find((a) => (reads.agent(a)?.agent.handle ?? a) === c.agent) ?? c.agent
       const busy = trainJobOf(name, 'generate') ? 'Generating' : trainJobOf(name, 'checks') ? 'Validating' : undefined
-      const { busy: _b, ...rest } = c
-      return busy ? { ...rest, busy } : rest
+      const { busy: _b, era: _e, ...rest } = c
+      // The good era as saved now, not as cached.
+      const era = loadedStores.get(name)?.config.evals?.goodEra ?? c.era
+      return { ...rest, ...(busy ? { busy } : {}), ...(era ? { era } : {}) }
     })
   const casesNow = async (did: string, agents: string[]) => {
     const te = await import('./train-eval.ts')
@@ -6653,7 +6659,17 @@ export function createService(opts: ServeOptions) {
     const eps = await te.loadEpisodes(owner, space)
     if (!eps) throw invalid(`${h.entry.name} has no episodes yet: languid train episodes generate ${h.entry.name}`)
     const { validation, criteria, samples, badSamples } = await checksFor(h, owner, space, eps, await evals.gateCases(readers, h.entry), { fresh: true })
+    // Replies waiting on the owner's 👍/👎, as the Training page counts them.
+    const [saved, marks] = await Promise.all([te.loadValidation(owner, space), te.loadMarks(owner, space)])
+    const answered = new Set(marks.map((m) => m.ref))
+    const reviewCount = currentDisputed(saved).filter((d) => !d.passedBad && !answered.has(d.episode)).length
+    for (const k of [...trainingCache.keys()]) if (k.startsWith(`cases ${caller.did} `) || k === `to mark ${caller.did}`) trainingCache.delete(k)
+    const { eraLine } = await import('./episode-checks.ts')
+    const era = eraLine(h.config.evals?.goodEra)
     return {
+      reviewCount,
+      review: `${reviewCount} ${reviewCount === 1 ? 'reply' : 'replies'} to review · ${'origin' in signIn ? signIn.origin : opts.url}/training#review`,
+      ...(era ? { goodEra: era } : {}),
       checks: Object.entries(validation ?? {}).map(([name, v]) => ({ name, title: criteria?.find((c) => c.name === name)?.title, question: criteria?.find((c) => c.name === name)?.question, agreement: v.agreement, good: v.good, bad: v.bad, flagged: v.flagged, exact: !!v.exact, ...(v.synthetic ? { synthetic: v.synthetic } : {}), ...(v.rewrites ? { rewrites: v.rewrites } : {}) })),
       // What the judge read for two good moments: to check its input when a check fails everything.
       samples,
@@ -15800,7 +15816,18 @@ export function createService(opts: ServeOptions) {
       return est ? { usd: est.current.usd, reusable: est.current.reusable, modelName: est.modelName, evaluateLabel: est.evaluate.label, evaluateTag: est.evaluate.tag, evaluateTitle: est.evaluate.title } : undefined
     }, buildData: async (who, key) => {
       await procedures['ai.languid.train.buildDataset']({ key }, who as Caller)
-    }, gates: gatesOf, cases: casesOf, toMark: repliesToMark, checkPage: checkPageOf, confirm: async (who, agent, ref, good) => {
+    }, gates: gatesOf, cases: casesOf, toMark: repliesToMark, checkPage: checkPageOf, setEra: async (who, agent, era) => {
+      // When the agent's replies to others were good: validation's known-good moments (src/episode-checks.ts goodEra).
+      const { h } = await ownerEvals(agent, who as Caller)
+      const { eraDay } = await import('./episode-checks.ts')
+      const from = eraDay(era.from)
+      const until = eraDay(era.until)
+      if (from && until && from >= until) throw new Error('The start has to come before the end.')
+      const { goodEra: _g, ...rest } = h.config.evals ?? {}
+      await withLock(h.entry.name, () => h.updateConfig({ evals: { ...rest, ...(from || until ? { goodEra: { ...(from ? { from } : {}), ...(until ? { until } : {}) } } : {}) } }))
+      for (const k of [...trainingCache.keys()]) if (k.startsWith(`cases ${who.did} `) || k === `to mark ${who.did}`) trainingCache.delete(k)
+      log(`training: ${who.handle ?? who.did} set ${h.entry.name}'s good era to ${from ?? '…'}–${until ?? '…'}`)
+    }, confirm: async (who, agent, ref, good) => {
       // The owner's 👍 or 👎 on a reply a check failed: a mark in the holdout space, which validates again.
       const { h, owner, evals } = await ownerEvals(agent, who as Caller)
       const te = await import('./train-eval.ts')
