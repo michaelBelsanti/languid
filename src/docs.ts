@@ -318,7 +318,8 @@ export function docsPage(doc: DocPage, origin: string, who: { signedIn: boolean;
       (prev ? `<a class="prev" href="${href(prev)}" rel="prev">${esc(prev.title)}</a>` : '<span></span>') +
       (next ? `<a class="next" href="${href(next)}" rel="next">Next: ${esc(next.title)}</a>` : '<span></span>') +
       `</nav></article>` +
-      (toc ? `<aside class="docs-rail" aria-label="On this page"><p class="docs-label">On this page</p><nav>${toc}</nav></aside>` : '') +
+      // The rail's column stays when there is no list, so the article starts at the same place on every page.
+      (toc ? `<aside class="docs-rail" aria-label="On this page"><p class="docs-label">On this page</p><nav>${toc}</nav></aside>` : '<div class="docs-rail" aria-hidden="true"></div>') +
       `</div>` +
       `<dialog class="docs-find" aria-label="Search the docs"><form method="dialog" class="q">${ICON_SEARCH}` +
       `<input type="search" placeholder="Search the docs" aria-label="Search the docs" role="combobox" aria-expanded="true" aria-controls="docs-find-list" aria-autocomplete="list" autocomplete="off" autocapitalize="none" spellcheck="false">` +

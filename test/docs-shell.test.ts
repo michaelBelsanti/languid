@@ -50,7 +50,11 @@ test('a page lists its sections at the right, and a one-section page has none', 
   assert.match(computers, /<aside class="docs-rail" aria-label="On this page">.*<a href="#connect-this-computer" data-toc>Connect this computer<\/a>/)
   assert.match(computers, /<details class="docs-otp">/)
   const one = DOC_PAGES.find((p) => (String(docsPage(p, ORIGIN).body).match(/<h2 /g) ?? []).length < 2)
-  if (one) assert.doesNotMatch(String(docsPage(one, ORIGIN).body), /docs-rail|docs-otp/)
+  if (one) {
+    const body = String(docsPage(one, ORIGIN).body)
+    assert.doesNotMatch(body, /docs-otp|On this page/)
+    assert.match(body, /<div class="docs-rail" aria-hidden="true"><\/div>/)
+  }
 })
 
 test('the bar links the Markdown and leads into the app; the kicker names the section', () => {
