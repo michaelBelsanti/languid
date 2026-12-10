@@ -53,7 +53,10 @@ test('a new run from the form: an agent of the owner, a known base, a ready meth
   assert.throws(() => runFromForm(form({ agent: 'scout' }), agents, 'o'), /Pick an agent/)
   assert.throws(() => runFromForm(form({ base: 'openai/gpt-5' }), agents, 'o'), /start from/)
   assert.throws(() => runFromForm(form({ method: 'rl' }), agents, 'o'), /Only Copy good replies/)
-  assert.throws(() => runFromForm(form({ file: '' }), agents, 'o'), /training file/)
+  assert.throws(() => runFromForm(form({ data: 'file', file: '' }), agents, 'o'), /training file/)
+  assert.deepEqual(runFromForm(form({ data: 'file' }), agents, 'o').data, { source: 'file', file: '~/t.jsonl' })
+  // History is the default: no file needed.
+  assert.deepEqual(runFromForm(form({ file: '' }), agents, 'o').data, { source: 'history' })
   assert.throws(() => runFromForm(form({ rank: '7' }), agents, 'o'), /LoRA rank/)
   assert.ok(runFromForm(form({ base: 'tinker://abc:train:0/sampler_weights/step-1' }), agents, 'o'))
 })
@@ -110,6 +113,7 @@ test('the loss chart says where it starts and ends', () => {
 test('Training: create, list, claim, report, stop, on a fake space', async () => {
   type Args = { space: string; collection: string; rkey: string; skey: string; record: unknown; members: unknown[] }
   const records = new Map<string, unknown>()
+  const blobs = new Map<string, unknown>()
   const members: unknown[] = []
   const actor = {
     did: 'did:plc:training',
@@ -131,6 +135,12 @@ test('Training: create, list, claim, report, stop, on a fake space', async () =>
         if (!v) throw new XrpcError('x', 404, 'RecordNotFound', 'no')
         return { uri: 'u', cid: 'c', value: v }
       }
+      if (nsid === 'com.atproto.repo.uploadBlob') {
+        const cid = `bafy${blobs.size}`
+        blobs.set(cid, structuredClone(opts.body))
+        return { blob: { $type: 'blob', ref: { $link: cid }, mimeType: 'application/json', size: 1 } }
+      }
+      if (nsid === 'com.atproto.space.getBlob') return blobs.get((b as unknown as { cid: string }).cid)
       if (nsid === 'com.atproto.space.listRecords') return { records: [...records].filter(([key]) => key.startsWith(`${b.space} ${b.collection} `)).map(([key, value]) => ({ uri: key, cid: 'c', value })) }
       throw new Error(`unexpected ${nsid}`)
     },
@@ -159,4 +169,15 @@ test('Training: create, list, claim, report, stop, on a fake space', async () =>
   await t.stop('did:plc:owner', key)
   assert.equal((await t.report('did:plc:owner', key, { status: 'running' })).status, 'stopped', 'a stopped run stays stopped')
   assert.equal(await t.claim('did:plc:owner', 'mac'), undefined)
+
+  // A history run: no computer claims it until its data is built, and then only one that downloads it.
+  const hk = await t.create({ ...input, name: 'from-history', data: { source: 'history' } })
+  assert.equal(await t.claim('did:plc:owner', 'mac', true), undefined, 'not built yet')
+  const examples = Array.from({ length: 5 }, (_, i) => ({ messages: [{ role: 'user', content: `q${i} ${'x'.repeat(40)}` }], tools: [] }))
+  await t.setDataset('did:plc:owner', hk, examples, { threads: 2, examples: 5, turns: 5, heldOut: 3, tokens: 100, excluded: { 'held-out': 3 } }, 200)
+  assert.equal((await t.get('did:plc:owner', hk))?.run.data.dataset?.blobs.length, 3, 'in parts under the size')
+  assert.deepEqual(await t.dataset('did:plc:owner', hk), examples)
+  await assert.rejects(t.dataset('did:plc:someone-else', hk), /no such run/)
+  assert.equal(await t.claim('did:plc:owner', 'old-mac'), undefined, 'a worker that only trains on files')
+  assert.equal((await t.claim('did:plc:owner', 'mac', true))?.key, hk)
 })

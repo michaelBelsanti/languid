@@ -2477,7 +2477,21 @@ async function main() {
         for (const s of r.sets) console.log(`${s.key}  ${s.count} episodes, ${s.holdout} held out  ${c.dim(`${s.label} · ${s.createdAt.slice(0, 10)}`)}`)
         return
       }
-      if (rest[0] !== 'work') throw new UsageError('use train work [once], train log, train evaluate, train episodes, train sample <run> <case>…, or train data <run> [--sft | --pairs]', cmd)
+      if (rest[0] === 'dataset') {
+        // Training data from the agent's own history (src/train-dataset.ts), built on the service: its counts, and a
+        // few examples described. A run started with History on the page trains on exactly this.
+        const agent = rest[1]
+        if (!agent) throw new UsageError('use train dataset <agent> [--json]', cmd)
+        const cd = clientFromState(state, agent)
+        const { job } = await cd.trainBuildDataset({ agent })
+        const r = (await cd.trainWaitJob(job, (p) => console.error(c.dim(`reading ${p}`)))) as { stats: { threads: number; examples: number; turns: number; heldOut: number; tokens: number; excluded: Record<string, number> }; samples: unknown[] }
+        if (values.json) return console.log(JSON.stringify(r, null, 2))
+        const s = r.stats
+        console.log(`${s.examples} examples (${s.turns} turns) from ${s.threads} threads, about ${s.tokens.toLocaleString('en-US')} tokens; ${s.heldOut} turns held out`)
+        console.log(c.dim(`left out: ${Object.entries(s.excluded).map(([k, n]) => `${n} ${k}`).join(', ') || 'nothing'}`))
+        return
+      }
+      if (rest[0] !== 'work') throw new UsageError('use train work [once], train log, train evaluate, train episodes, train dataset <agent>, train sample <run> <case>…, or train data <run> [--sft | --pairs]', cmd)
       const { work } = await import('./train-worker.ts')
       return work(client, { once: rest[1] === 'once', log: (s) => console.log(s) })
     }

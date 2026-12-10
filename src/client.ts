@@ -565,7 +565,18 @@ export class LanguidClient {
 
   /** Training (src/training.ts): the oldest queued run of the signed-in owner's, now claimed by `worker`; {} when none waits. */
   async trainClaim(worker: string) {
-    return this.post<{ key?: string; run?: import('./training.ts').TrainRun }>('ai.languid.train.claim', { worker })
+    // history: this client downloads a history run's data (src/train-worker.ts datasetFile); older ones only train on files.
+    return this.post<{ key?: string; run?: import('./training.ts').TrainRun }>('ai.languid.train.claim', { worker, history: true })
+  }
+
+  /** Build training data from an agent's history: into a run (key), or a preview of its counts (agent). Answers with a job. */
+  async trainBuildDataset(input: { agent: string } | { key: string }) {
+    return this.post<{ job: string }>('ai.languid.train.buildDataset', input)
+  }
+
+  /** A history run's built examples, for the computer that trains it. */
+  async trainGetDataset(key: string) {
+    return this.get<{ examples: { messages: unknown[]; tools: unknown[] }[] }>('ai.languid.train.getDataset', { key })
   }
 
   /** Report on a training run: progress, loss, a checkpoint or its end. Answers with the run's status (stopped: stop). */

@@ -281,6 +281,15 @@ export function splitHoldout(episodes: Episode[], share = HOLDOUT_SHARE): Episod
   return list.map((e, i) => ({ ...e, holdout: i >= cut || looped(e) || ALWAYS_HELD.has(e.source?.kind) }))
 }
 
+/**
+ * One channel's generated set: its newest MAX_PER_CHANNEL moments, split by splitHoldout. The one cut both generating
+ * episodes (server.ts putEpisodes) and building training data from history (src/train-dataset.ts) go through, so
+ * training data never holds a moment the gate scores on.
+ */
+export function cutChannel(episodes: Episode[]): Episode[] {
+  return splitHoldout([...episodes].sort((a, b) => (a.at ?? '').localeCompare(b.at ?? '')).slice(-MAX_PER_CHANNEL))
+}
+
 // Hand-made cases: one JSON object per line with kind, messages (OpenAI chat format), max_sends and an
 // optional at, all under one ATIF file's prompt and tools (its first step's message and its tool definitions).
 

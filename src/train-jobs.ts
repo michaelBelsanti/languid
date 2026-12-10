@@ -3,7 +3,7 @@
 // work. After a restart, a job that spends nothing (generating: no model calls) starts again; one that spends credit
 // (validating calls the judge) is marked failed and waits for the owner to run it again.
 
-export type TrainJobKind = 'generate' | 'checks'
+export type TrainJobKind = 'generate' | 'checks' | 'dataset'
 
 export interface TrainJobState {
   id: string
@@ -26,7 +26,7 @@ export interface TrainJobState {
 }
 
 /** Kinds that cost nothing to run again: no model or judge calls. */
-export const FREE_KINDS: ReadonlySet<TrainJobKind> = new Set(['generate'])
+export const FREE_KINDS: ReadonlySet<TrainJobKind> = new Set(['generate', 'dataset'])
 /** A job a restart started this many times is failed instead (something in it keeps taking the service down). */
 export const MAX_RESTARTS = 3
 /** Finished jobs are kept this long, for getJob. */

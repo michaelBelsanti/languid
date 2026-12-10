@@ -5272,7 +5272,7 @@ export function createService(opts: ServeOptions) {
   procedures['ai.languid.train.claim'] = async (input, caller) => {
     trainingCaller(caller)
     const worker = typeof input?.worker === 'string' && input.worker.trim() ? input.worker.trim().slice(0, 100) : 'a computer'
-    const got = await training.claim(caller.did, worker)
+    const got = await training.claim(caller.did, worker, input?.history === true)
     return got ? { key: got.key, run: got.run } : {}
   }
   procedures['ai.languid.train.report'] = async (input, caller) => {
@@ -5676,9 +5676,9 @@ export function createService(opts: ServeOptions) {
   const saveTrainJob = (j: TrainJob) => {
     try {
       editTrainJobs((all) => {
-        // Not the in-memory save time, and not a checks result (it holds what the judge read: the agent's own text).
+        // Not the in-memory save time, and not a checks or dataset result (they hold the agent's own text).
         const { savedAt: _s, result, ...rest } = j
-        all[j.id] = { ...rest, ...(result !== undefined && j.kind !== 'checks' ? { result } : {}) }
+        all[j.id] = { ...rest, ...(result !== undefined && j.kind !== 'checks' && j.kind !== 'dataset' ? { result } : {}) }
         // The newest 50.
         for (const old of Object.keys(all).slice(0, Math.max(0, Object.keys(all).length - 50))) delete all[old]
       })
@@ -5696,7 +5696,8 @@ export function createService(opts: ServeOptions) {
       .finally(() => saveTrainJob(job))
   }
   const startTrainJob = (kind: TrainJob['kind'], agent: string, owner: string, run: (id: string) => Promise<unknown>, input: Record<string, unknown> = {}) => {
-    const going = [...trainJobs.values()].find((j) => j.kind === kind && j.agent === agent && j.status === 'running')
+    // One per agent and kind, and per run for a run's own job (a preview of an agent's data isn't its run's build).
+    const going = [...trainJobs.values()].find((j) => j.kind === kind && j.agent === agent && j.status === 'running' && j.input?.key === input.key)
     if (going) return going.id
     const id = tid()
     const job: TrainJob = { id, kind, agent, owner, input, status: 'running', startedAt: new Date().toISOString() }
@@ -5727,7 +5728,7 @@ export function createService(opts: ServeOptions) {
       for (const job of resume) {
         log(`training: starting ${job.kind} for ${job.agent} again after a restart (${job.restarts} so far)`)
         const caller = { did: job.owner, via: 'session', handle: reads.view().owners?.[job.owner]?.handle } as Caller
-        const handler = job.kind === 'generate' ? procedures['ai.languid.train.putEpisodes'] : procedures['ai.languid.train.validateChecks']
+        const handler = job.kind === 'generate' ? procedures['ai.languid.train.putEpisodes'] : job.kind === 'dataset' ? procedures['ai.languid.train.buildDataset'] : procedures['ai.languid.train.validateChecks']
         runTrainJob(job, (id) => handler({ ...job.input, __job: id }, caller))
       }
     })().catch((e) => log(`training: resuming jobs failed: ${e instanceof Error ? e.message : e}`))
@@ -5973,7 +5974,7 @@ export function createService(opts: ServeOptions) {
     let holdout = 0
     const perChannel: Record<string, number> = {}
     for (const [channel, set] of byChannel) {
-      set.episodes = ep.splitHoldout(set.episodes.sort((a, b) => (a.at ?? '').localeCompare(b.at ?? '')).slice(-ep.MAX_PER_CHANNEL))
+      set.episodes = ep.cutChannel(set.episodes)
       // Too big for one blob (long prompts): the oldest half goes until it fits.
       while (set.episodes.length > 1 && JSON.stringify(set).length > 9_000_000) set.episodes = set.episodes.slice(Math.floor(set.episodes.length / 2))
       const used = new Set(set.episodes.map((e) => e.context))
@@ -6014,6 +6015,60 @@ export function createService(opts: ServeOptions) {
     if (input?.format !== 'train') return { sets }
     const train = (got?.set.episodes ?? []).filter((e) => !e.holdout)
     return { sets, contexts: Object.fromEntries([...new Set(train.map((e) => e.context))].map((k) => [k, got!.set.contexts[k]])), episodes: train }
+  }
+
+  // Training data from the agent's own history (src/train-dataset.ts), built here for any agent. With `key`, into that
+  // run's space (the run waits for it before a computer may claim it); without, a preview: counts and a few examples
+  // described. Reading every thread takes minutes: a job, followed with getJob. Calls no model.
+  procedures['ai.languid.train.buildDataset'] = async (input, caller) => {
+    trainingCaller(caller)
+    const key = typeof input?.key === 'string' ? input.key : undefined
+    const run = key ? (await trainingRun({ key }, caller)).view.run : undefined
+    if (run && run.data.source !== 'history') throw invalid('that run trains on a file')
+    const agent = run?.agent ?? input?.agent
+    if (typeof input?.__job !== 'string') {
+      const { h } = await ownerEvals(agent, caller)
+      return { job: startTrainJob('dataset', h.entry.name, caller.did, (id) => procedures['ai.languid.train.buildDataset']({ ...input, __job: id }, caller), { agent: h.entry.name, ...(key ? { key } : {}) }) }
+    }
+    const ds = await import('./train-dataset.ts')
+    const te = await import('./train-eval.ts')
+    const { cpuRoom } = await import('./cpu-room.ts')
+    const { h, owner, evals } = await ownerEvals(agent, caller)
+    const holdout = evals.holdoutSpace(h.entry)
+    try {
+      const [stored, marks] = await Promise.all([te.loadEpisodes(owner, holdout), te.loadMarks(owner, holdout)])
+      const threads = h.threadList({ runs: true, archived: true }).map((t) => t.rkey)
+      // One thread at a time and gently, as generating episodes does: pages are served between them.
+      const got = await ds.buildDataset({
+        threads,
+        stored: stored?.set.episodes ?? [],
+        marks,
+        progress: (p) => trainJobProgress(input.__job, p),
+        load: async (rkey) => {
+          await cpuRoom()
+          await new Promise((ok) => setTimeout(ok, 150))
+          return h.exportTrajectory(rkey).catch((e: unknown) => {
+            log(`training: no trajectory for ${h.entry.name}/${rkey}: ${e instanceof Error ? e.message : e}`)
+            return undefined
+          })
+        },
+      })
+      log(`training: ${caller.handle ?? caller.did} built ${got.stats.examples} examples from ${got.stats.threads} of ${h.entry.name}'s threads (${got.stats.heldOut} turns held out)${key ? ` for run ${key}` : ''}: ${JSON.stringify(got.stats.excluded)}`)
+      if (key) {
+        if (!got.examples.length) throw new Error(`${h.entry.name} has no turns to train on yet`)
+        await training.setDataset(caller.did, key, got.examples, got.stats)
+      }
+      return { stats: got.stats, samples: got.examples.slice(-3).map(ds.describe) }
+    } catch (e) {
+      if (key) await training.fail(caller.did, key, `Training data: ${e instanceof Error ? e.message : String(e)}`.slice(0, 500)).catch((x: unknown) => log(`training: run ${key} not marked failed: ${x instanceof Error ? x.message : x}`))
+      throw e
+    }
+  }
+  // A history run's examples, for the computer that trains it (languid train work). Owner only.
+  queries['ai.languid.train.getDataset'] = async (input, caller) => {
+    const { key, view } = await trainingRun(input, caller)
+    if (view.run.data.source !== 'history' || !view.run.data.dataset) throw new XrpcHttpError(404, 'DatasetNotFound', 'that run has no training data built')
+    return { examples: await training.dataset(caller.did, key) }
   }
 
   procedures['ai.languid.eval.runCases'] = async (input, caller) => {
@@ -14501,6 +14556,8 @@ export function createService(opts: ServeOptions) {
     }, estimate: async (who, key) => {
       const est = inBackground(`estimate ${who.did} ${key}`, 5 * 60_000, () => estimateRun(who as Caller, key))
       return est ? { usd: est.current.usd, reusable: est.current.reusable, modelName: est.modelName } : undefined
+    }, buildData: async (who, key) => {
+      await procedures['ai.languid.train.buildDataset']({ key }, who as Caller)
     }, gates: gatesOf, cases: casesOf, agentsOf: (did) => Object.values(reads.view().agents).filter((a) => a.owner === did).map((a) => ({ name: a.name, did: a.agent.did })) }),
     ...inboxRoutes(pageCtx, {
       store,

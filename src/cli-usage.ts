@@ -140,6 +140,7 @@ export const COMMANDS: Record<string, string[]> = {
     'languid train evaluate <run> [--trials 4] [--max-cost 2]  score its checkpoints on held-out Standards and episodes (stops at the cap)',
     '    --current [--force] [--yes]  also score the agent\'s model: shows the estimate and asks first; reuses its scores unless --force',
     'languid train episodes generate|list|export <handle> [--channel colibri]…  episodes from the agent\'s own threads (export: the training split)',
+    'languid train dataset <handle> [--json]        training data from the agent\'s own history, held-out turns left out: its counts',
     'languid train episodes import <handle> --cases cases.jsonl --context context.atif.json  hand-made episodes, all held out',
     'languid train episodes mark-bad <handle> <thread | episode> [--standard <name>] [--note "…"]  a known-bad moment (for one Standard with --standard)',
     'languid train episodes mark-silent <handle> <thread | wake> [--note "…"]  silence was right there (an unanswered wake is never silent otherwise)',

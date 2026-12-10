@@ -56,6 +56,10 @@ export interface TrainRun {
     file?: string
     /** The rollout results the examples came from (src/train-rollouts.ts), each in one of the owner's training spaces: never holdout data. */
     from?: { uri: string; cid: string }[]
+    /** history: built on the service from the agent's own threads (src/train-dataset.ts) into this run's space. */
+    source?: 'history' | 'file'
+    /** The built examples, once built: blobs in the run's space, and what went in and was left out. */
+    dataset?: DatasetRef
   }
   settings: { rank: number; batch: number; learningRate: number; epochs: number }
   /** Probe the Standards every this many steps (0: only at the end). */
@@ -84,6 +88,21 @@ export interface TrainRun {
   createdAt: string
   updatedAt: string
 }
+
+/** A run's history dataset: its examples in blobs (each under a blob's size), and its counts (src/train-dataset.ts DatasetStats). */
+export interface DatasetRef {
+  blobs: unknown[]
+  threads: number
+  examples: number
+  turns: number
+  heldOut: number
+  tokens: number
+  excluded: Record<string, number>
+  builtAt: string
+}
+
+/** A run that trains on history waits for its examples before a computer may claim it. */
+export const claimable = (run: TrainRun) => run.data.source !== 'history' || !!run.data.dataset
 
 export interface TrainCheckpoint {
   step: number
@@ -321,8 +340,9 @@ export class Training {
   }
 
   /** The oldest queued run of the owner's, marked running by `worker`; undefined when none waits. */
-  async claim(owner: string, worker: string): Promise<{ key: string; run: TrainRun } | undefined> {
-    const queued = (await this.list(owner)).filter((r) => r.run.status === 'queued').reverse()
+  async claim(owner: string, worker: string, history = false): Promise<{ key: string; run: TrainRun } | undefined> {
+    // A history run goes only to a worker that downloads its data, once it is built.
+    const queued = (await this.list(owner)).filter((r) => r.run.status === 'queued' && claimable(r.run) && (history || r.run.data.source !== 'history')).reverse()
     const next = queued[0]
     if (!next) return undefined
     const run: TrainRun = { ...next.run, status: 'running', worker: worker.slice(0, 100), step: 0, updatedAt: now() }
@@ -397,6 +417,53 @@ export class Training {
     const c = view?.checkpoints.find((x) => x.step === step)
     if (!view || !c) throw new Error('no such checkpoint')
     await (await this.repo(key)).put(NSID.trainCheckpoint, `step-${step}`, encodeCheckpoint({ ...c, promotion }))
+  }
+
+  /** Keep a history run's built examples in its space, a blob per part under `partChars`, and their counts on the run. */
+  async setDataset(owner: string, key: string, examples: unknown[], counts: Omit<DatasetRef, 'blobs' | 'builtAt'>, partChars = 8_000_000) {
+    const view = await this.get(owner, key)
+    if (!view) throw new Error('no such run')
+    const a = await this.authority()
+    const blobs: unknown[] = []
+    let part: unknown[] = []
+    let size = 0
+    const upload = async () => {
+      if (!part.length) return
+      blobs.push((await a.call<{ blob: unknown }>('com.atproto.repo.uploadBlob', { body: { examples: part } })).blob)
+      part = []
+      size = 0
+    }
+    for (const e of examples) {
+      const n = JSON.stringify(e).length
+      if (size + n > partChars) await upload()
+      part.push(e)
+      size += n
+    }
+    await upload()
+    const run: TrainRun = { ...view.run, data: { ...view.run.data, dataset: { ...counts, blobs, builtAt: now() } }, updatedAt: now() }
+    await (await this.repo(key)).put(NSID.trainRun, 'self', encodeRun(run))
+    return run
+  }
+
+  /** A history run's examples, read back from its blobs. Only on a run of this owner's. */
+  async dataset(owner: string, key: string): Promise<unknown[]> {
+    const view = await this.get(owner, key)
+    if (!view) throw new Error('no such run')
+    const a = await this.authority()
+    const out: unknown[] = []
+    for (const b of view.run.data.dataset?.blobs ?? []) {
+      const ref = (b as { ref?: { $link?: string } | string } | undefined)?.ref
+      const cid = typeof ref === 'string' ? ref : ref?.$link
+      if (!cid) continue
+      const got = (await a.call('com.atproto.space.getBlob', { params: { space: view.space, repo: a.did, cid } })) as { examples?: unknown[] }
+      out.push(...(got.examples ?? []))
+    }
+    return out
+  }
+
+  /** Mark a run failed with a reason (its history couldn't be built). */
+  async fail(owner: string, key: string, error: string) {
+    return this.report(owner, key, { status: 'failed', error })
   }
 
   /** Stop a queued or running run (the worker sees it on its next report). */
@@ -629,8 +696,10 @@ export function runFromForm(form: URLSearchParams, agents: { name: string; did?:
   if (!BASES.some((b) => b.id === base) && !/^tinker:\/\/\S{1,300}$/.test(base)) throw new Error('Pick a model to start from.')
   const method = form.get('method') as Method
   if (!READY_METHODS.includes(method)) throw new Error('Only Copy good replies can run for now.')
+  // History (the default): built on the service from the agent's own threads. File: a JSONL path on the computer that trains.
+  const history = form.get('data') !== 'file'
   const file = (form.get('file') ?? '').trim()
-  if (!file || file.length > 500 || /[\r\n]/.test(file)) throw new Error('Give the path of a training file on the computer that trains.')
+  if (!history && (!file || file.length > 500 || /[\r\n]/.test(file))) throw new Error('Give the path of a training file on the computer that trains.')
   const n = (k: string, d: number) => {
     const v = Number(form.get(k) ?? d)
     return Number.isFinite(v) ? v : Number.NaN
@@ -643,5 +712,5 @@ export function runFromForm(form: URLSearchParams, agents: { name: string; did?:
   const checkEvery = n('every', 50)
   if (!Number.isInteger(checkEvery) || checkEvery < 0 || checkEvery > 100_000) throw new Error('Check every 0 or more steps.')
   const name = (form.get('name') ?? '').trim().slice(0, 60) || `${(agent.handle ?? agent.name).split('.')[0]}-${new Date().toISOString().slice(0, 10)}`
-  return { owner, agent: agent.name, ...(agent.did ? { agentDid: agent.did } : {}), name, base, method, data: { file }, settings, checkEvery }
+  return { owner, agent: agent.name, ...(agent.did ? { agentDid: agent.did } : {}), name, base, method, data: history ? { source: 'history' } : { source: 'file', file }, settings, checkEvery }
 }

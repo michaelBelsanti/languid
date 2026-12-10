@@ -182,6 +182,18 @@ Training runs and their checkpoints show on the Training page with each checkpoi
 
 `languid connect server Tinker --url https://tinker.thinkingmachines.dev/services/tinker-prod/anthropic/api --models tinker://…` prints each model as `custom-<id>/tinker://…`. To run an agent's eval cases on a checkpoint without changing the agent, pass that to `languid eval run <handle> --model custom-<id>/tinker://…`; the cases run on the service, which holds the key. A checkpoint's first call can take a minute while Tinker loads it. Tinker says this endpoint is for testing and light use, not production traffic.
 
+### Train on your agent's own history
+
+A new run on the Training page trains on **History** unless you pick **File**. Languid turns your agent's own threads into training examples: the system prompt and tools it had, each message, and every tool call with its result, ending at its reply. A computer running `languid train work` downloads them when it picks the run up. **File** trains on a JSONL file on that computer instead.
+
+Never in the examples:
+
+- the moments Training scores checkpoints on: the newest 30% on each channel and everything after them, and every reply you rated 👍 or 👎 or corrected;
+- moments you marked bad, replies aimed at the wrong post, replies that sent more than once, and turns where the model failed;
+- Discord, whose terms don't allow training on its messages.
+
+The run's page shows how many examples and threads went in and how many turns were held out. `languid train dataset <handle>` shows the same counts without starting a run.
+
 ## Choose a web search service
 
 Pick your agents' search service under [Web search](/settings/models#search) on Model connections.

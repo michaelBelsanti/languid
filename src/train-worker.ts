@@ -6,6 +6,7 @@
 // scripts/blip-ft/tinker_sft.py says which versions), else python3.
 
 import { spawn } from 'node:child_process'
+import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -14,6 +15,20 @@ import type { Report, TrainRun } from './training.ts'
 export interface WorkerClient {
   trainClaim: (worker: string) => Promise<{ key?: string; run?: TrainRun }>
   trainReport: (key: string, report: Report) => Promise<{ status: string }>
+  /** A history run's examples, built on the service (src/train-dataset.ts). */
+  trainGetDataset?: (key: string) => Promise<{ examples: { messages: unknown[]; tools: unknown[] }[] }>
+}
+
+/** A history run's examples as the trainer's JSONL file, in a temporary folder; undefined for a run that names its file. */
+export async function datasetFile(client: WorkerClient, key: string, run: TrainRun): Promise<string | undefined> {
+  if (run.data.source !== 'history') return undefined
+  if (!client.trainGetDataset) throw new Error('this languid is too old to train on history: update it')
+  const { examples } = await client.trainGetDataset(key)
+  if (!examples.length) throw new Error('the run has no training examples')
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'languid-train-'))
+  const file = path.join(dir, `${key}.jsonl`)
+  await fs.writeFile(file, examples.map((e) => JSON.stringify({ messages: e.messages, tools: e.tools })).join('\n') + '\n', { mode: 0o600 })
+  return file
 }
 
 const TRAINER = fileURLToPath(new URL('../scripts/blip-ft/tinker_sft.py', import.meta.url))
@@ -44,7 +59,21 @@ export async function trainOne(client: WorkerClient, key: string, run: TrainRun,
     await client.trainReport(key, { status: 'failed', error: 'TINKER_API_KEY is not set on the computer that trains.' })
     return 'failed'
   }
-  const file = (run.data.file ?? '').replace(/^~(?=\/)/, os.homedir())
+  let fetched: string | undefined
+  try {
+    fetched = await datasetFile(client, key, run)
+  } catch (e) {
+    await client.trainReport(key, { status: 'failed', error: `Training data: ${e instanceof Error ? e.message : e}`.slice(0, 500) })
+    return 'failed'
+  }
+  try {
+    return await trainFile(client, key, run, fetched ?? (run.data.file ?? '').replace(/^~(?=\/)/, os.homedir()), log)
+  } finally {
+    if (fetched) await fs.rm(path.dirname(fetched), { recursive: true, force: true })
+  }
+}
+
+async function trainFile(client: WorkerClient, key: string, run: TrainRun, file: string, log: (s: string) => void): Promise<'done' | 'failed' | 'stopped'> {
   const python = process.env.LANGUID_TRAIN_PYTHON || 'python3'
   const args = [
     TRAINER, path.resolve(file), '--name', `${run.name}`.replace(/[^\w.-]/g, '-'), '--base', run.base,

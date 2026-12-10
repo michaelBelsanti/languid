@@ -27,6 +27,7 @@ const CSS =
   '.tr-seg{display:inline-flex;border:var(--hairline) solid var(--muted);border-radius:var(--r-pill);height:var(--control);overflow:hidden}' +
   '.tr-seg label{display:flex;align-items:center;margin:0;padding:0 var(--s-3);font-size:var(--t-sm);color:var(--muted);cursor:pointer}.tr-seg label+label{border-left:var(--hairline) solid var(--muted)}' +
   '.tr-seg label:has(input:checked){background:var(--fg);color:var(--bg)}.tr-seg input{position:absolute;opacity:0;width:1px;height:1px}' +
+  '.tr-form dd.tr-data{flex-wrap:wrap;gap:var(--s-2)}.tr-data #tr-file{display:none}.tr-data:has(input[value=file]:checked) #tr-file{display:block}' +
   '.tr-form details{width:100%}.tr-form .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s-3);max-width:26rem;padding-top:var(--s-3)}.tr-form .grid label{display:grid;gap:var(--s-1);margin:0;font-size:var(--t-sm);color:var(--muted)}.tr-form .grid input{width:100%}' +
   '.tr-form details summary{cursor:pointer;font-size:var(--t-sm);color:var(--muted);width:fit-content}.tr-form .go{display:flex;justify-content:flex-end;gap:var(--s-2);padding-top:var(--s-5)}' +
   '.tr-chart{max-width:46rem}.tr-chart svg{display:block;width:100%;height:auto;color:var(--fg)}.tr-chart .ax{display:flex;justify-content:space-between;font-size:var(--t-xs);color:var(--muted);padding-top:var(--s-1);font-variant-numeric:tabular-nums}' +
@@ -48,7 +49,7 @@ const CSS =
   '</style>'
 
 const statusLine = (r: TrainRun) =>
-  r.status === 'queued' ? 'Waiting for a computer' :
+  r.status === 'queued' ? (r.data.source === 'history' && !r.data.dataset ? 'Building training data' : 'Waiting for a computer') :
   r.status === 'running' ? (r.steps ? `Step ${r.step ?? 0} of ${r.steps}` : r.step ? `Step ${r.step}` : 'Starting') :
   r.status === 'done' ? `Finished ${r.updatedAt.slice(0, 10)}` :
   r.status === 'stopped' ? 'Stopped' : 'Failed'
@@ -150,6 +151,7 @@ export function newRunPage(v: { agents: { name: string; handle?: string }[]; age
     ready.length === 1
       ? `<input type="hidden" name="method" value="${ready[0][0]}">`
       : `<span class="tr-seg" role="radiogroup" aria-label="Method">${ready.map(([k, name]) => `<label><input type="radio" name="method" value="${k}"${k === picked ? ' checked' : ''}>${esc(name)}</label>`).join('')}</span>`
+  const dataPick = f?.get('data') === 'file' ? 'file' : 'history'
   const field = (id: string, label: string, control: string) => `<div><dt><label for="${id}">${label}</label></dt><dd>${control}</dd></div>`
   const num = (name: string, label: string, d: string) => `<label>${label}<input name="${name}" value="${val(name, d)}" inputmode="decimal"></label>`
   const form =
@@ -158,7 +160,10 @@ export function newRunPage(v: { agents: { name: string; handle?: string }[]; age
     field('tr-name', 'Name', `<input id="tr-name" name="name" value="${val('name', '')}" placeholder="${esc(agent ? `${(v.agents.find((a) => a.name === agent)?.handle ?? agent).split('.')[0]}-${new Date().toISOString().slice(0, 10)}` : '')}" maxlength="60">`) +
     field('tr-base', 'Start from', bases) +
     (ready.length === 1 ? '' : `<div><dt>Method</dt><dd>${methods}</dd></div>`) +
-    field('tr-file', 'Training data', `<input id="tr-file" name="file" value="${val('file', '')}" placeholder="~/data/train.jsonl" spellcheck="false">`) +
+    `<div><dt>Training data</dt><dd class="tr-data"><span class="tr-seg" role="radiogroup" aria-label="Training data">` +
+    `<label><input type="radio" name="data" value="history"${dataPick === 'history' ? ' checked' : ''}>History</label>` +
+    `<label><input type="radio" name="data" value="file"${dataPick === 'file' ? ' checked' : ''}>File</label></span>` +
+    `<input id="tr-file" name="file" value="${val('file', '')}" placeholder="~/data/train.jsonl" spellcheck="false" aria-label="Training file on the computer that trains"></dd></div>` +
     field('tr-every', 'Check every', `<input id="tr-every" class="n" name="every" value="${val('every', '50')}" inputmode="numeric"><span class="u">steps</span>`) +
     `<div><dt>Settings</dt><dd><details><summary>LoRA ${val('rank', '16')} · batch ${val('batch', '16')} · learning rate ${val('lr', '1e-4')} · ${val('epochs', '1')} epoch</summary><div class="grid">${num('rank', 'LoRA rank', '16')}${num('batch', 'Batch', '16')}${num('lr', 'Learning rate', '1e-4')}${num('epochs', 'Epochs', '1')}</div></details></dd></div>` +
     `<div><dt>Runs on</dt><dd><span>Your computer, with <code>languid train work</code></span></dd></div>` +
@@ -275,6 +280,18 @@ export interface RunPageView {
   notice?: { text: string; error?: boolean }
 }
 
+const n = (x: number) => x.toLocaleString('en-US')
+/** A history run's data: how many examples and threads, about how many tokens, and how many turns were held out. */
+function dataRows(run: TrainRun): [string, string][] {
+  const d = run.data.dataset
+  if (!d) return [['Training data', 'History']]
+  const tokens = d.tokens >= 1e6 ? `${(d.tokens / 1e6).toFixed(1)}M` : d.tokens >= 1e3 ? `${Math.round(d.tokens / 1e3)}K` : String(d.tokens)
+  return [
+    ['Training data', `History · ${n(d.examples)} examples from ${n(d.threads)} threads · about ${tokens} tokens`],
+    ['Held out', `${n(d.heldOut)} turns`],
+  ]
+}
+
 export function runPage(v: RunPageView): Page {
   const { run, key } = v.view
   const stoppable = run.status === 'queued' || run.status === 'running'
@@ -349,6 +366,7 @@ export function runPage(v: RunPageView): Page {
     : ''
   const settings = section('Settings', kv([
     ...(run.data.file ? [['Training file', esc(run.data.file)] as [string, string]] : []),
+    ...(run.data.source === 'history' ? dataRows(run) : []),
     ...(settingsKnown
       ? ([
           ['Batch', String(run.settings.batch)],

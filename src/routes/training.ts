@@ -21,13 +21,17 @@ export interface TrainingDeps {
   estimate?: (who: { did: string; handle?: string; via: 'session' }, key: string) => Promise<{ usd: number; reusable: boolean; modelName: string } | undefined>
   /** What each agent with a run is scored on: episodes by source, held-out Standards. */
   cases?: (did: string, agents: string[]) => Promise<import('../training-page.ts').AgentCases[]>
+  /** Build a history run's training data in the background (server.ts buildDataset); one build per run at a time. */
+  buildData?: (who: { did: string; handle?: string; via: 'session' }, key: string) => Promise<void>
   /** Each checkpoint's gate, and the agent's model now by name. */
   gates?: (did: string, view: RunView) => Promise<{ gates: Record<number, GateState>; currentName?: string; currentIsNow?: boolean; live?: boolean }>
 }
 
 export function trainingRoutes(ctx: PageCtx, deps: TrainingDeps): Route[] {
   const { log, signedInPage, readText, writePage, seeOther, seeOtherWithNotice, takeNotice } = ctx
-  const { training, agentsOf, canTrain, promote, evaluate, gates, cases, scoreCurrent, estimate } = deps
+  const { training, agentsOf, canTrain, promote, evaluate, gates, cases, scoreCurrent, estimate, buildData } = deps
+  const build = (who: { did: string; handle?: string }, key: string) =>
+    buildData?.({ did: who.did, handle: who.handle, via: 'session' }, key).catch((e: unknown) => log(`training: data for ${key} not started: ${e instanceof Error ? e.message : e}`))
 
   async function request(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = signedInPage(req, res, ip, true)
@@ -64,9 +68,11 @@ export function trainingRoutes(ctx: PageCtx, deps: TrainingDeps): Route[] {
         (await training.list(who.did)).filter((r) => r.run.sampler && r.run.status === 'done').map((r) => ({ sampler: r.run.sampler!, label: r.run.name }))
       if (form) {
         try {
-          const key = await training.create(runFromForm(form, agents, who.did))
+          const input = runFromForm(form, agents, who.did)
+          const key = await training.create(input)
           log(`training: ${who.handle} queued run ${key}`)
-          return seeOtherWithNotice(res, who.did, `${TRAINING_PATH}/${key}`, { text: 'Queued. A computer running languid train work picks it up.' })
+          if (input.data.source === 'history') await build(who, key)
+          return seeOtherWithNotice(res, who.did, `${TRAINING_PATH}/${key}`, { text: input.data.source === 'history' ? 'Queued. Its training data is being built.' : 'Queued. A computer running languid train work picks it up.' })
         } catch (e) {
           const text = sentence(e instanceof Error ? e.message : 'That failed. Try again.')
           log(`training: ${who.handle} couldn't queue a run: ${text}`)
@@ -115,6 +121,8 @@ export function trainingRoutes(ctx: PageCtx, deps: TrainingDeps): Route[] {
       }
       return seeOther(res, path)
     }
+    // A history run still without its data (its build was lost to restarts): build it again; a running build is reused.
+    if (view.run.status === 'queued' && view.run.data.source === 'history' && !view.run.data.dataset) void build(who, key)
     const g = gates
       ? await gates(who.did, view).catch((e: unknown) => {
           log(`training: no gates for ${key}: ${e instanceof Error ? e.message : e}`)
