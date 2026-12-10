@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import type { AtifStep, AtifTrajectory } from '../src/atif.ts'
 import { cutChannel, episodesFrom, type Episode } from '../src/episodes.ts'
-import { buildDataset, describe, EPISODE_THREADS, MAX_EXAMPLE_TOKENS, toJsonl, wakeKey, type BuildInput } from '../src/train-dataset.ts'
+import { buildDataset, describe, EPISODE_THREADS, EVAL_LEAK_WINDOWS, MAX_EXAMPLE_TOKENS, toJsonl, toolNames, wakeKey, type BuildInput } from '../src/train-dataset.ts'
 import { claimable, type TrainRun } from '../src/training.ts'
 import { datasetFile } from '../src/train-worker.ts'
 import { newRunPage } from '../src/training-page.ts'
@@ -23,6 +23,7 @@ const search = (n: number): AtifStep => ({
   tool_calls: [{ tool_call_id: `c${n}`, function_name: 'web_search', arguments: { q: 'snails' } }],
   observation: { results: [{ source_call_id: `c${n}`, content: 'Snails are gastropods.' }] },
 })
+const VOID = EVAL_LEAK_WINDOWS[0].agent
 const traj = (steps: AtifStep[]): AtifTrajectory => ({ schema_version: 'ATIF-v1.6', agent: { name: 'scout', version: '1', tool_definitions: TOOLS }, steps })
 
 /** Threads newest first, as the store lists them. */
@@ -114,7 +115,7 @@ test('marked moments, eval-leak windows, Discord and failed turns are left out',
   }
   // A wake in the eval-leak window (old threads list order doesn't matter: the window is by time).
   threads.a3 = traj([sys(), { ...user(0, 'leaked'), timestamp: new Date(leak).toISOString() }, { ...reply(0, 'leak reply'), timestamp: new Date(leak + 1000).toISOString() }])
-  const d = await buildDataset(input(threads, { marks: [{ ref: 'a0' }] }))
+  const d = await buildDataset(input(threads, { marks: [{ ref: 'a0' }], agent: VOID }))
   const text = JSON.stringify(d.examples)
   for (const s of ['marked thread', 'discord', 'will fail', 'leaked']) assert.ok(!text.includes(s), s)
   // A failed turn is skipped, not the thread: the retry after it is kept.
@@ -170,4 +171,64 @@ test('the new run form offers History (the default) or a file', () => {
   assert.match(html, /name="data" value="file">/)
   const asFile = newRunPage({ agents: [{ name: 'scout' }], checkpoints: [], form: new URLSearchParams({ data: 'file' }) }).body
   assert.match(asFile, /name="data" value="file" checked/)
+})
+
+test('an eval-leak window is only its own agent’s: another agent’s turns in those hours are kept', async () => {
+  const leak = Date.parse('2026-12-10T04:00:00Z')
+  const threads: Record<string, AtifTrajectory> = { ...tenThreads(), a3: traj([sys(), { ...user(0, 'real chat'), timestamp: new Date(leak).toISOString() }, { ...reply(0, 'real reply'), timestamp: new Date(leak + 1000).toISOString() }]) }
+  // Its own channel so the time cut doesn't take it: a Bluesky mention, the only one.
+  threads.a3.steps[1].extra = { record: 'at://x/post/1', via: 'bluesky' }
+  for (const t of Object.keys(threads).filter((k) => k.startsWith('t'))) threads[t].steps.push(user(-100 + Number(t.slice(1)), 'old mention', { via: 'bluesky' }), reply(-99 + Number(t.slice(1)), 'old answer'))
+  const other = await buildDataset(input(threads, { agent: 'did:plc:someoneelse0000000000000' }))
+  const voidData = await buildDataset(input(threads, { agent: VOID }))
+  assert.equal(other.stats.excluded['eval-leak'], undefined)
+  assert.equal(voidData.stats.excluded['eval-leak'], 1)
+  assert.ok(!JSON.stringify(voidData.examples).includes('real chat'))
+  // Without the DID nothing is taken for a leak either.
+  assert.equal((await buildDataset(input(threads))).stats.excluded['eval-leak'], undefined)
+})
+
+/** Every tool call an example makes names a tool in its tools list. */
+const callsDefined = (examples: { messages: { tool_calls?: { function: { name: string } }[] }[]; tools: unknown[] }[]) => {
+  for (const e of examples) {
+    const names = toolNames(e.tools)
+    for (const c of e.messages.flatMap((m) => m.tool_calls ?? [])) assert.ok(names.has(c.function.name), `${c.function.name} is called but not in tools`)
+  }
+}
+
+test('a thread without its own tool definitions takes the nearest-in-time thread’s; a call no definition covers is left out', async () => {
+  const threads = tenThreads()
+  const bare = (steps: AtifStep[]): AtifTrajectory => ({ ...traj(steps), agent: { name: 'scout', version: '1' } })
+  const OTHER = [{ type: 'function' as const, function: { name: 'bash', description: 'Run', parameters: {} } }]
+  // Near t00 in time (hours 0-2) and t01 (10-12); t00 has other tools, so the nearest is the one that counts.
+  threads.t00 = { ...threads.t00, agent: { name: 'scout', version: '1', tool_definitions: OTHER } }
+  threads.a1 = bare([sys(), user(3, 'search please'), search(4), reply(5, 'found it')])
+  threads.a2 = bare([sys(), user(13, 'run bash'), { ...search(14), tool_calls: [{ tool_call_id: 'b1', function_name: 'bash', arguments: {} }], observation: { results: [{ source_call_id: 'b1', content: 'ok' }] } }, reply(15, 'ran'), user(16, 'after'), reply(17, 'kept')])
+  const d = await buildDataset(input(threads))
+  callsDefined(d.examples)
+  const a1 = d.examples.find((e) => e.thread === 'a1')
+  // Nearest to hour 3 is t00 (bash only): web_search isn't covered, so it's left out; nearest to 13 is t01 (web_search).
+  assert.equal(a1, undefined)
+  const a2 = d.examples.filter((e) => e.thread === 'a2')
+  assert.equal(a2.length, 1)
+  assert.deepEqual(a2[0].tools, TOOLS)
+  assert.deepEqual(a2[0].messages.map((m) => m.content), ['You are Scout.', 'after', 'kept'])
+  // a1's turn, a2's bash turn, and t00's own search (its tools are bash only).
+  assert.equal(d.stats.excluded['no-tool-definition'], 3)
+  // The bare thread near t02's own tools (web_search) gets them and is kept.
+  threads.a1 = bare([sys(), user(23, 'search please'), search(24), reply(25, 'found it')])
+  const d2 = await buildDataset(input(threads))
+  callsDefined(d2.examples)
+  assert.deepEqual(d2.examples.find((e) => e.thread === 'a1')?.tools, TOOLS)
+})
+
+test('a call whose result is missing is never sent with an empty result: the example is cut before it', async () => {
+  const threads = tenThreads()
+  threads.t00 = traj([sys(), user(0, 'first'), reply(1, 'one'), user(2, 'lost'), { ...search(3), observation: undefined }, reply(4, 'guess'), user(5, 'third'), reply(6, 'three')])
+  const d = await buildDataset(input(threads))
+  const e = d.examples.filter((x) => x.thread === 't00')
+  assert.deepEqual(e.map((x) => x.messages.map((m) => m.content)), [['You are Scout.', 'first', 'one'], ['You are Scout.', 'third', 'three']])
+  assert.equal(d.stats.excluded['no-tool-result'], 1)
+  for (const x of d.examples) for (const m of x.messages) if (m.role === 'tool') assert.ok(m.content, 'no empty tool result')
+  callsDefined(d.examples)
 })

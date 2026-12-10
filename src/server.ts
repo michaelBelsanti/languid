@@ -6047,6 +6047,7 @@ export function createService(opts: ServeOptions) {
       // One thread at a time and gently, as generating episodes does: pages are served between them.
       const got = await ds.buildDataset({
         threads,
+        agent: h.entry.agent.did,
         stored: stored?.set.episodes ?? [],
         marks,
         progress: (p) => trainJobProgress(input.__job, p),

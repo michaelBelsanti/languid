@@ -8,7 +8,9 @@
 //     and on each channel everything from its newest held-out moment's time on;
 //   - moments the owner marked, replies aimed at the wrong post, wakes that sent more than they may, and anything
 //     from an eval-leak window;
-//   - turns whose model failed, and channels whose terms forbid training (Discord).
+//   - turns whose model failed, and channels whose terms forbid training (Discord);
+//   - turns calling a tool no definition is found for (the thread's own, else the nearest-in-time thread's), and turns
+//     with a call whose result is missing: the example would teach calls without their tools or results.
 // A thread is cut at its first held-out or marked turn: what comes after would carry it as context. Examples end at
 // the agent's final reply; a long thread becomes several examples, each under the trainer's context.
 
@@ -18,8 +20,11 @@ import { looped, replyTarget } from './episode-checks.ts'
 import { ALWAYS_HELD, channelOf, contextFromAtif, cutChannel, episodesFrom, type EpContext, type Episode } from './episodes.ts'
 import { sendsRun, type Channel } from './outbound-sends.ts'
 
-/** Eval trials posted for real here (2026-12-10, Void's trials before every eval layer was live): never trained on. */
-export const EVAL_LEAK_WINDOWS: readonly [string, string][] = [['2026-12-10T03:22:00Z', '2026-12-10T05:08:00Z']]
+/** Eval trials posted for real here, by agent DID (2026-12-10, Void's trials before every eval layer was live): never
+ * trained on. Only that agent's history: other agents' turns in the same hours are real. */
+export const EVAL_LEAK_WINDOWS: readonly { agent: string; from: string; to: string }[] = [
+  { agent: 'did:plc:mxzuau6m53jtdsbqe6f4laov', from: '2026-12-10T03:22:00Z', to: '2026-12-10T05:08:00Z' }, // void.comind.network
+]
 /** Channels whose terms forbid training on their messages. */
 export const NO_TRAINING_CHANNELS: ReadonlySet<Channel> = new Set(['discord'])
 /** The newest threads generating episodes reads (server.ts putEpisodes): the split is made over these. */
@@ -30,8 +35,8 @@ export const MAX_THREADS = 400
 export const MAX_EXAMPLE_TOKENS = 60_000
 
 /** Why a turn was left out. Cut: it and the rest of its thread. Skip: only it. */
-export type Exclusion = 'held-out' | 'rated' | 'looped' | 'marked' | 'eval-leak' | 'reply-target' | 'over-sent' | 'after-held-out' | 'failed' | 'channel' | 'too-long' | 'no-prompt'
-const SKIPS: ReadonlySet<Exclusion> = new Set(['failed', 'channel', 'too-long', 'no-prompt'])
+export type Exclusion = 'held-out' | 'rated' | 'looped' | 'marked' | 'eval-leak' | 'reply-target' | 'over-sent' | 'after-held-out' | 'failed' | 'channel' | 'too-long' | 'no-prompt' | 'no-tool-definition' | 'no-tool-result'
+const SKIPS: ReadonlySet<Exclusion> = new Set(['failed', 'channel', 'too-long', 'no-prompt', 'no-tool-definition', 'no-tool-result'])
 /** Order when a turn has several reasons: a cut beats a skip. */
 const RANK: Exclusion[] = ['eval-leak', 'rated', 'marked', 'looped', 'held-out', 'reply-target', 'over-sent', 'failed', 'channel']
 
@@ -75,21 +80,26 @@ type Item =
   | { kind: 'system'; text: string }
   | { kind: 'reset'; summary: string }
   | { kind: 'context'; messages: ChatMessage[] }
-  | { kind: 'turn'; wakes: Wake[]; messages: ChatMessage[]; failed: boolean; tokens: number }
+  | { kind: 'turn'; wakes: Wake[]; messages: ChatMessage[]; failed: boolean; tokens: number; calls: string[]; missingResult: boolean }
 
 const tokensOf = (v: unknown) => Math.ceil((typeof v === 'string' ? v.length : JSON.stringify(v).length) / 4)
 const contentText = (c: unknown): string => (typeof c === 'string' ? c : c == null ? '' : JSON.stringify(c))
 
 /** An agent step as the assistant message and its tools' results. */
-function agentChat(s: AtifStep): ChatMessage[] {
+function agentChat(s: AtifStep): { messages: ChatMessage[]; missing: boolean } {
   const calls = (s.tool_calls ?? []).map((c) => ({ id: c.tool_call_id, type: 'function' as const, function: { name: c.function_name, arguments: typeof c.arguments === 'string' ? c.arguments : JSON.stringify(c.arguments ?? {}) } }))
   const out: ChatMessage[] = [{ role: 'assistant', content: s.message || null, ...(s.reasoning_content ? { reasoning_content: s.reasoning_content } : {}), ...(calls.length ? { tool_calls: calls } : {}) }]
+  let missing = false
   for (const c of calls) {
     const r = s.observation?.results.find((x) => x.source_call_id === c.id)
+    if (!r) missing = true
     out.push({ role: 'tool', tool_call_id: c.id, content: contentText(r?.content) })
   }
-  return out
+  return { messages: out, missing }
 }
+
+/** The names a tools list defines. */
+export const toolNames = (tools: unknown[]) => new Set(tools.map((t) => (t as { function?: { name?: unknown }; name?: unknown })?.function?.name ?? (t as { name?: unknown })?.name).filter((n): n is string => typeof n === 'string'))
 
 const stopReason = (s: AtifStep) => String((s.extra as { stop_reason?: unknown } | undefined)?.stop_reason ?? '')
 
@@ -100,13 +110,15 @@ export function itemsOf(t: AtifTrajectory, thread: string): Item[] {
   let agents: AtifStep[] = []
   const close = () => {
     if (!agents.length) return
-    const messages: ChatMessage[] = [...users.map((u) => ({ role: 'user' as const, content: u.message ?? '' })), ...agents.flatMap(agentChat)]
+    const chats = agents.map(agentChat)
+    const messages: ChatMessage[] = [...users.map((u) => ({ role: 'user' as const, content: u.message ?? '' })), ...chats.flatMap((c) => c.messages)]
+    const calls = agents.flatMap((a) => (a.tool_calls ?? []).map((c) => c.function_name))
     const last = agents.at(-1)!
     const wakes = users.map((u) => {
       const record = (u.extra as { record?: unknown } | undefined)?.record
       return { key: wakeKey(thread, u.timestamp), at: u.timestamp ?? '', channel: channelOf(u), ...(typeof record === 'string' ? { record } : {}) }
     })
-    items.push({ kind: 'turn', wakes, messages, failed: /^(error|aborted)$/.test(stopReason(last)) || (!last.message && !last.tool_calls?.length), tokens: tokensOf(messages) })
+    items.push({ kind: 'turn', wakes, messages, failed: /^(error|aborted)$/.test(stopReason(last)) || (!last.message && !last.tool_calls?.length), tokens: tokensOf(messages), calls, missingResult: chats.some((c) => c.missing) })
     users = []
     agents = []
   }
@@ -133,9 +145,11 @@ export interface Verdicts {
   /** Per channel: the time of its oldest moment held out by time. Everything from then on is held out. */
   cutoff: Map<Channel, string>
   marks: ReadonlySet<string>
+  /** The agent's DID, for its eval-leak windows. */
+  agent?: string
 }
 
-export function verdictsOf(o: { split: Episode[]; all: Episode[]; stored: Episode[]; marks: ReadonlySet<string> }): Verdicts {
+export function verdictsOf(o: { split: Episode[]; all: Episode[]; stored: Episode[]; marks: ReadonlySet<string>; agent?: string }): Verdicts {
   const reasons = new Map<string, Exclusion[]>()
   const cutoff = new Map<Channel, string>()
   const add = (e: Episode, r: Exclusion) => {
@@ -165,18 +179,18 @@ export function verdictsOf(o: { split: Episode[]; all: Episode[]; stored: Episod
       else if (sent > e.maxSends) add(e, 'over-sent')
     }
   }
-  return { reasons, cutoff, marks: o.marks }
+  return { reasons, cutoff, marks: o.marks, ...(o.agent ? { agent: o.agent } : {}) }
 }
 
-const inLeak = (at: string) => {
+export const inLeak = (agent: string | undefined, at: string) => {
   const t = Date.parse(at)
-  return Number.isFinite(t) && EVAL_LEAK_WINDOWS.some(([a, b]) => t >= Date.parse(a) && t <= Date.parse(b))
+  return Number.isFinite(t) && EVAL_LEAK_WINDOWS.some((w) => w.agent === agent && t >= Date.parse(w.from) && t <= Date.parse(w.to))
 }
 
 /** Why a wake is left out, if it is. */
 export function verdict(v: Verdicts, thread: string, w: Wake): Exclusion | undefined {
   const found: Exclusion[] = [...(v.reasons.get(w.key) ?? [])]
-  if (inLeak(w.at)) found.push('eval-leak')
+  if (inLeak(v.agent, w.at)) found.push('eval-leak')
   if (v.marks.has(thread) || (w.record && v.marks.has(w.record))) found.push('marked')
   const cut = v.cutoff.get(w.channel)
   // A wake without a readable time can't be shown older than the cut: held out.
@@ -191,6 +205,7 @@ export function examplesOf(thread: string, items: Item[], tools: unknown[], v: V
   const excluded: Partial<Record<Exclusion, number>> = {}
   const count = (r: Exclusion) => (excluded[r] = (excluded[r] ?? 0) + 1)
   const toolTokens = tokensOf(tools)
+  const defined = toolNames(tools)
   let system = ''
   let cur: ChatMessage[] = []
   let wakes: string[] = []
@@ -234,6 +249,13 @@ export function examplesOf(thread: string, items: Item[], tools: unknown[], v: V
         count('no-prompt')
         continue
       }
+      // Cut before a turn that can't be shown whole, so no example carries it as context either.
+      const broken = it.calls.some((c) => !defined.has(c)) ? 'no-tool-definition' : it.missingResult ? 'no-tool-result' : undefined
+      if (broken) {
+        count(broken)
+        flush()
+        continue
+      }
       const base = tokensOf(system) + toolTokens
       if (base + it.tokens > MAX_EXAMPLE_TOKENS) {
         count('too-long')
@@ -258,6 +280,8 @@ export interface BuildInput {
   load: (thread: string) => Promise<AtifTrajectory | undefined>
   /** The episodes stored in the agent's holdout space (src/train-eval.ts loadEpisodes). */
   stored: Episode[]
+  /** The agent's DID: its eval-leak windows are left out. */
+  agent?: string
   /** The owner's marks (src/train-eval.ts loadMarks). */
   marks: { ref: string; kind?: string }[]
   progress?: (s: string) => void
@@ -281,7 +305,7 @@ export async function buildDataset(i: BuildInput): Promise<Dataset> {
   const marks = new Set(i.marks.filter((m) => m.kind !== 'silent').map((m) => m.ref))
   const split: Episode[] = []
   const all: Episode[] = []
-  const read: { thread: string; items: Item[]; tools: unknown[] }[] = []
+  const read: { thread: string; items: Item[]; tools: unknown[]; at: number }[] = []
   for (const [n, t] of threads.entries()) {
     i.progress?.(`${n + 1}/${threads.length} threads`)
     const traj = cache.has(t) ? cache.get(t) : await i.load(t)
@@ -290,16 +314,21 @@ export async function buildDataset(i: BuildInput): Promise<Dataset> {
     const got = episodesFrom(traj, { thread: t, ...(fallback ? { fallback } : {}), silent })
     all.push(...got.episodes)
     if (n < EPISODE_THREADS) split.push(...got.episodes)
-    read.push({ thread: t, items: itemsOf(traj, t), tools: traj.agent.tool_definitions ?? [] })
+    const at = Date.parse(traj.steps.find((s) => s.timestamp)?.timestamp ?? '')
+    read.push({ thread: t, items: itemsOf(traj, t), tools: traj.agent.tool_definitions ?? [], at })
   }
+  // A thread without its own tool definitions takes the nearest-in-time thread's that has a prompt and tools.
+  const withTools = read.filter((r) => r.tools.length && Number.isFinite(r.at) && r.items[0]?.kind === 'system')
+  // Without a time, the newest (threads come newest first). Never episodes' fallback: its tools aren't in the trainer's shape.
+  const near = (at: number) => (!withTools.length ? [] : Number.isFinite(at) ? withTools.reduce((a, b) => (Math.abs(b.at - at) < Math.abs(a.at - at) ? b : a)).tools : withTools[0].tools)
   const byChannel = new Map<Channel, Episode[]>()
   for (const e of split) byChannel.set(e.channel, [...(byChannel.get(e.channel) ?? []), e])
-  const v = verdictsOf({ split: [...byChannel.values()].flatMap(cutChannel), all, stored: i.stored, marks })
+  const v = verdictsOf({ split: [...byChannel.values()].flatMap(cutChannel), all, stored: i.stored, marks, ...(i.agent ? { agent: i.agent } : {}) })
   const examples: SftExample[] = []
   const excluded: Partial<Record<Exclusion, number>> = {}
   let turns = 0
   for (const r of read) {
-    const got = examplesOf(r.thread, r.items, r.tools, v)
+    const got = examplesOf(r.thread, r.items, r.tools.length ? r.tools : near(r.at), v)
     examples.push(...got.examples)
     turns += got.turns
     for (const [k, n] of Object.entries(got.excluded)) excluded[k as Exclusion] = (excluded[k as Exclusion] ?? 0) + n
