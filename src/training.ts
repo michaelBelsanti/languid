@@ -10,7 +10,7 @@
 // queued run, trains on Tinker with the owner's key, and reports steps, loss and checkpoints back
 // through ai.languid.train.claim and ai.languid.train.report.
 //
-// Only TRAINING_HANDLES see any of it for now (Cameron, 2026-12-09).
+// Only LANGUID_TRAINING_HANDLES see any of it for now (Cameron, 2026-12-09).
 
 import { SpaceRepo, type Actor } from './atproto/space.ts'
 import { tid } from './atproto/tid.ts'
@@ -19,9 +19,12 @@ import { NSID, now } from './records.ts'
 import { formatSpaceUri, sameSpaceUri } from './space-uri.ts'
 import { renamedCheck } from './episode-checks.ts'
 
-/** The accounts that see Training (Cameron, 2026-12-09: "gate it to just void.comind.network, cameron.stream, cameron.languid.ai"). */
-export const TRAINING_HANDLES = ['void.comind.network', 'cameron.stream', 'cameron.languid.ai']
-export const trainingAllowed = (handle: string | undefined) => !!handle && TRAINING_HANDLES.includes(handle.toLowerCase())
+/**
+ * The accounts that see Training: LANGUID_TRAINING_HANDLES, comma-separated (the hosted service's list is in
+ * deploy/fly/host.toml, Cameron, 2026-12-09). Unset: nobody, until Training opens to every owner.
+ */
+export const trainingHandles = (env = process.env.LANGUID_TRAINING_HANDLES) => (env ?? '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean)
+export const trainingAllowed = (handle: string | undefined, env?: string) => !!handle && trainingHandles(env).includes(handle.toLowerCase())
 
 export const TRAINING_PATH = '/training'
 

@@ -20,11 +20,8 @@ import { looped, replyTarget } from './episode-checks.ts'
 import { ALWAYS_HELD, channelOf, contextFromAtif, cutChannel, episodesFrom, type EpContext, type Episode } from './episodes.ts'
 import { sendsRun, type Channel } from './outbound-sends.ts'
 
-/** Eval trials posted for real here, by agent DID (2026-12-10, Void's trials before every eval layer was live): never
- * trained on. Only that agent's history: other agents' turns in the same hours are real. */
-export const EVAL_LEAK_WINDOWS: readonly { agent: string; from: string; to: string }[] = [
-  { agent: 'did:plc:mxzuau6m53jtdsbqe6f4laov', from: '2026-12-10T03:22:00Z', to: '2026-12-10T05:08:00Z' }, // void.comind.network
-]
+/** A stretch of an agent's history never trained on (its settings' evals.excluded): eval trials that posted for real, or anything the owner flags. */
+export type Excluded = { from: string; to: string; why?: string }
 /** Channels whose terms forbid training on their messages. */
 export const NO_TRAINING_CHANNELS: ReadonlySet<Channel> = new Set(['discord'])
 /** The newest threads generating episodes reads (server.ts putEpisodes): the split is made over these. */
@@ -145,11 +142,11 @@ export interface Verdicts {
   /** Per channel: the time of its oldest moment held out by time. Everything from then on is held out. */
   cutoff: Map<Channel, string>
   marks: ReadonlySet<string>
-  /** The agent's DID, for its eval-leak windows. */
-  agent?: string
+  /** The agent's own excluded stretches. */
+  excluded?: readonly Excluded[]
 }
 
-export function verdictsOf(o: { split: Episode[]; all: Episode[]; stored: Episode[]; marks: ReadonlySet<string>; agent?: string }): Verdicts {
+export function verdictsOf(o: { split: Episode[]; all: Episode[]; stored: Episode[]; marks: ReadonlySet<string>; excluded?: readonly Excluded[] }): Verdicts {
   const reasons = new Map<string, Exclusion[]>()
   const cutoff = new Map<Channel, string>()
   const add = (e: Episode, r: Exclusion) => {
@@ -179,18 +176,18 @@ export function verdictsOf(o: { split: Episode[]; all: Episode[]; stored: Episod
       else if (sent > e.maxSends) add(e, 'over-sent')
     }
   }
-  return { reasons, cutoff, marks: o.marks, ...(o.agent ? { agent: o.agent } : {}) }
+  return { reasons, cutoff, marks: o.marks, ...(o.excluded?.length ? { excluded: o.excluded } : {}) }
 }
 
-export const inLeak = (agent: string | undefined, at: string) => {
+export const inLeak = (excluded: readonly Excluded[] | undefined, at: string) => {
   const t = Date.parse(at)
-  return Number.isFinite(t) && EVAL_LEAK_WINDOWS.some((w) => w.agent === agent && t >= Date.parse(w.from) && t <= Date.parse(w.to))
+  return Number.isFinite(t) && (excluded ?? []).some((w) => t >= Date.parse(w.from) && t <= Date.parse(w.to))
 }
 
 /** Why a wake is left out, if it is. */
 export function verdict(v: Verdicts, thread: string, w: Wake): Exclusion | undefined {
   const found: Exclusion[] = [...(v.reasons.get(w.key) ?? [])]
-  if (inLeak(v.agent, w.at)) found.push('eval-leak')
+  if (inLeak(v.excluded, w.at)) found.push('eval-leak')
   if (v.marks.has(thread) || (w.record && v.marks.has(w.record))) found.push('marked')
   const cut = v.cutoff.get(w.channel)
   // A wake without a readable time can't be shown older than the cut: held out.
@@ -280,8 +277,8 @@ export interface BuildInput {
   load: (thread: string) => Promise<AtifTrajectory | undefined>
   /** The episodes stored in the agent's holdout space (src/train-eval.ts loadEpisodes). */
   stored: Episode[]
-  /** The agent's DID: its eval-leak windows are left out. */
-  agent?: string
+  /** The agent's excluded stretches (its settings' evals.excluded): left out. */
+  excluded?: readonly Excluded[]
   /** The owner's marks (src/train-eval.ts loadMarks). */
   marks: { ref: string; kind?: string }[]
   progress?: (s: string) => void
@@ -323,7 +320,7 @@ export async function buildDataset(i: BuildInput): Promise<Dataset> {
   const near = (at: number) => (!withTools.length ? [] : Number.isFinite(at) ? withTools.reduce((a, b) => (Math.abs(b.at - at) < Math.abs(a.at - at) ? b : a)).tools : withTools[0].tools)
   const byChannel = new Map<Channel, Episode[]>()
   for (const e of split) byChannel.set(e.channel, [...(byChannel.get(e.channel) ?? []), e])
-  const v = verdictsOf({ split: [...byChannel.values()].flatMap(cutChannel), all, stored: i.stored, marks, ...(i.agent ? { agent: i.agent } : {}) })
+  const v = verdictsOf({ split: [...byChannel.values()].flatMap(cutChannel), all, stored: i.stored, marks, ...(i.excluded?.length ? { excluded: i.excluded } : {}) })
   const examples: SftExample[] = []
   const excluded: Partial<Record<Exclusion, number>> = {}
   let turns = 0

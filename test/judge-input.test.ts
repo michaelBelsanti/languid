@@ -267,3 +267,59 @@ test('the good era over XRPC: read with getGoodEra, set with setGoodEra (the CLI
   assert.deepEqual(JSON.parse(seen[0].body!), { agent: 'void', until: '2026-01-01' })
   assert.match(seen[1].url, /\/xrpc\/ai\.languid\.train\.getGoodEra\?agent=void$/)
 })
+
+test('known-good for any agent: stretches whose replies were corrected or misfired at a raised rate are left out', async () => {
+  const { stretchesOf, validateChecks } = await import('../src/episode-checks.ts')
+  const send = (t: string) => ({ name: 'send_message', args: { text: t }, text: '{}' })
+  // Model A: 10 replies, none bad. Model B: 10 replies, 5 corrected by the owner (thumbs-down).
+  const mk = (model: string, i: number, bad: boolean) => ep({ id: `${model}${i}`, thread: `t-${model}${i}`, kind: 'inbound', channel: 'bluesky', model, at: `2025-0${model === 'a' ? 3 : 9}-1${i % 10}T00:00:00Z`, messages: [{ role: 'user', text: `q ${model}${i}` }], recorded: [send(`reply ${model}${i}`)], ...(bad ? { source: { kind: 'thumbs-down' as const } } : {}) })
+  const eps = [...Array.from({ length: 10 }, (_, i) => mk('a', i, false)), ...Array.from({ length: 10 }, (_, i) => mk('b', i, i < 5))]
+  const s = stretchesOf(eps)
+  assert.deepEqual(s.map((x) => [x.label, x.moments, x.bad, x.regressed]), [['a', 10, 0, false], ['b', 10, 5, true]])
+  const seen: string[] = []
+  const judge = { askAll: async (qs: string[], step: string) => (seen.push(step), qs.map(() => 'yes' as const)) }
+  const out: import('../src/episode-checks.ts').Stretch[] = []
+  await validateChecks({ contexts: { c: { system: 's', tools: [] } }, episodes: eps } as never, [{ name: 'standard:x', title: 'X', question: 'Q?' }] as never, judge, undefined, undefined, [], undefined, new Set(), [], [], [], undefined, out)
+  assert.ok(!seen.some((x) => /reply b[5-9]/.test(x)), 'the regressed stretch’s uncorrected replies are not known-good')
+  assert.ok(seen.some((x) => /reply a\d/.test(x)))
+  assert.equal(out.length, 2)
+  // Months when the trace has no model; one stretch alone is never regressed.
+  const one = stretchesOf(eps.slice(10).map((e) => ({ ...e, model: undefined })))
+  assert.deepEqual(one.map((x) => [x.label, x.regressed]), [['Sep 2025', false]])
+})
+
+test('imported good replies: JSONL in either shape, deduped, validation’s references (a bounded sample), never episodes', async () => {
+  const { goodRepliesFrom } = await import('../src/train-eval.ts')
+  const { validateChecks, validationLine, REF_SAMPLE } = await import('../src/episode-checks.ts')
+  const lines = [
+    JSON.stringify({ message: 'hi', reply: 'hello there', at: '2025-05-01T00:00:00Z', channel: 'bluesky' }),
+    JSON.stringify({ messages: [{ role: 'system', content: 's' }, { role: 'user', content: 'how?' }, { role: 'assistant', content: 'like this' }] }),
+    JSON.stringify({ message: 'hi', reply: 'hello there' }),
+  ].join('\n')
+  const refs = goodRepliesFrom(lines, 'c')
+  assert.deepEqual(refs.map((r) => [r.messages[0].text, r.recordedReply, r.channel, r.at ?? '']), [['hi', 'hello there', 'bluesky', '2025-05-01T00:00:00.000Z'], ['how?', 'like this', 'other', '']])
+  assert.throws(() => goodRepliesFrom('{"message":"x"}', 'c'), /line 1: needs a message and a reply/)
+  const many = goodRepliesFrom(Array.from({ length: 40 }, (_, i) => JSON.stringify({ message: `m${i}`, reply: `good ${i}` })).join('\n'), 'c')
+  const seen: string[] = []
+  const judge = { askAll: async (qs: string[], step: string) => (seen.push(step), qs.map(() => 'yes' as const)) }
+  const v = await validateChecks({ contexts: { c: { system: 's', tools: [] } }, episodes: [], references: many } as never, [{ name: 'standard:x', title: 'X', question: 'Q?' }] as never, judge)
+  assert.equal(v['standard:x'].good[1], REF_SAMPLE)
+  assert.equal(validationLine({ good: [0, 0], bad: [0, 0] }), 'No replies to check against')
+  assert.equal(validationLine({ good: [0, 0], bad: [1, 2] }), 'No good replies to check against · bad 1/2')
+  assert.equal(validationLine({ good: [3, 4], bad: [1, 2] }), 'good 3/4 · bad 1/2')
+})
+
+test('the persona for any agent: named voice blocks first; else every memory block; else the prompt itself', async () => {
+  const { personaOf } = await import('../src/episode-checks.ts')
+  assert.match(personaOf('<block label="persona">I am terse.</block><block label="notes">x</block>'), /^persona: I am terse\.$/)
+  assert.equal(personaOf('<block label="about_me">I write in lowercase.</block><block label="facts">sky is blue</block>'), 'about_me: I write in lowercase.\nfacts: sky is blue')
+  assert.equal(personaOf('You are Fern, a gardener who speaks plainly.'), 'You are Fern, a gardener who speaks plainly.')
+})
+
+test('the good-replies dates are an override: not on the page until set', async () => {
+  const { trainingPage } = await import('../src/training-page.ts')
+  const html = String(trainingPage({ runs: [], now: 0, cases: [{ agent: 'fern.example', name: 'fern', sources: {}, holdout: 0, evals: 0, checks: [{ name: 'standard:x', title: 'X', agreement: 0, moments: 0, goodOf: [0, 0], badOf: [0, 0], flagged: true }] }] }).body)
+  assert.doesNotMatch(html, /class="tr-era"/)
+  assert.match(html, /No replies to check against/)
+  assert.doesNotMatch(html, /good 0\/0/)
+})

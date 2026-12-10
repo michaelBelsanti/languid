@@ -1,4 +1,4 @@
-// /training: the owner's training runs (src/training.ts). Gated to TRAINING_HANDLES.
+// /training: the owner's training runs (src/training.ts). Gated to LANGUID_TRAINING_HANDLES.
 import type http from 'node:http'
 import { newRunPage, runPage, trainingPage } from '../training-page.ts'
 import { runFromForm, Training, TRAINING_PATH, type GateState, type RunView } from '../training.ts'

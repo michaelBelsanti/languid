@@ -95,6 +95,8 @@ export interface Episode {
   recorded?: { name: string; args: Record<string, unknown>; text: string; isError?: boolean }[]
   /** When the moment happened. */
   at?: string
+  /** The model that answered (its trace's model_name): which stretch of the agent's history it is (stretchesOf). */
+  model?: string
   /** Held out from training: never in a training set, used to decide promotion. */
   holdout: boolean
   /** Where it came from (a thread rkey), for the owner. */
@@ -104,6 +106,11 @@ export interface Episode {
 export interface EpisodeSet {
   contexts: Record<string, EpContext>
   episodes: Episode[]
+  /**
+   * Known-good replies the owner imported (languid train import-good): validation's reference moments only, never
+   * replayed, scored or trained on. Filled by loadEpisodes from sets saved with `references`.
+   */
+  references?: Episode[]
 }
 
 export const DEFAULT_MAX_STEPS = 8
@@ -234,7 +241,8 @@ export function episodesFrom(
       : { kind: 'generated-wake', ...(typeof record === 'string' ? { ref: record } : opts.thread ? { ref: opts.thread } : {}) }
     const recordedReply = clip(did.map((d) => d.message ?? '').filter(Boolean).at(-1) ?? '', 4000)
     const sent = recorded.reduce((n, r) => n + sendsRun(r), 0)
-    const base = { channel, context: key, maxSteps, recorded, source, ...(recordedReply ? { recordedReply } : {}), ...(s.timestamp ? { at: s.timestamp } : {}), ...(opts.thread ? { thread: opts.thread } : {}), holdout: false }
+    const model = did.find((d) => typeof d.model_name === 'string' && d.model_name)?.model_name
+    const base = { channel, context: key, maxSteps, recorded, source, ...(recordedReply ? { recordedReply } : {}), ...(s.timestamp ? { at: s.timestamp } : {}), ...(model ? { model: model.slice(0, 200) } : {}), ...(opts.thread ? { thread: opts.thread } : {}), holdout: false }
     const messages = [...before, { role: 'user' as const, text }]
     const echo = isEcho(text)
     // The label (Cameron's Void runs, 2026-12-10): a wake the agent left unanswered is never "silent" by default, since

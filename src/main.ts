@@ -2460,6 +2460,26 @@ async function main() {
         // The service words the estimate (training.ts evaluateEstimate); an older service sends only the cap.
         return console.log(`scoring ${r.checkpoints} checkpoint${r.checkpoints === 1 ? '' : 's'}${r.current ? ' and the agent\'s current model' : r.reused ? ' (the current model\'s scores are reused)' : ''}: ${r.estimate ?? `at most $${(r.maxCost ?? 2).toFixed(2)}`}. The run's page shows the scores.`)
       }
+      if (rest[0] === 'import-good') {
+        // Past replies that were good (JSONL: { message, reply, at?, channel? } or { messages }): validation's references.
+        const [agent, file] = rest.slice(1)
+        if (!agent || !file) throw new UsageError('use train import-good <agent> <replies.jsonl>', cmd)
+        const r = await clientFromState(state, agent).trainImportGood(agent, fs.readFileSync(file, 'utf8'))
+        if (values.json) return console.log(JSON.stringify(r, null, 2))
+        console.log(r.says)
+        return console.log(c.dim(`languid train checks ${agent} validates with them`))
+      }
+      if (rest[0] === 'exclude') {
+        // Stretches of the agent's history never trained on (eval trials that posted for real, or anything flagged).
+        const agent = rest[1]
+        if (!agent) throw new UsageError('use train exclude <agent> [--from <time> --to <time> [--note "…"]] [--clear]', cmd)
+        const from = typeof values.from === 'string' ? values.from : undefined
+        const to = typeof values.to === 'string' ? values.to : undefined
+        const why = typeof values.note === 'string' ? values.note : undefined
+        const r = await clientFromState(state, agent).trainExcluded({ agent, ...(values.clear ? { clear: true } : {}), ...(from !== undefined ? { from } : {}), ...(to !== undefined ? { to } : {}), ...(why ? { why } : {}) })
+        if (values.json) return console.log(JSON.stringify(r, null, 2))
+        return console.log(r.says)
+      }
       if (rest[0] === 'era') {
         // When the agent's replies to others were good (validation's known-good moments): read, set or clear it.
         const agent = rest[1]
@@ -2480,10 +2500,12 @@ async function main() {
         const cv = clientFromState(state, agent)
         const { job } = await cv.trainValidateChecks(agent)
         type Rewrites = { tried: number; made: number; same: number; failed: number; judged: number; caught: number; error?: string }
-        const r = (await cv.trainWaitJob(job, (p) => console.error(c.dim(p)))) as { review?: string; goodEra?: string; checks: { name: string; agreement: number; good: [number, number]; bad: [number, number]; flagged: boolean; synthetic?: number; rewrites?: Rewrites }[]; samples?: { episode: string; step: string }[] }
+        const r = (await cv.trainWaitJob(job, (p) => console.error(c.dim(p)))) as { review?: string; goodEra?: string; goods?: string; checks: { name: string; agreement: number; good: [number, number]; bad: [number, number]; flagged: boolean; synthetic?: number; rewrites?: Rewrites }[]; samples?: { episode: string; step: string }[] }
         if (values.json) return console.log(JSON.stringify(r, null, 2))
         const rw = (x?: Rewrites) => (x ? `; rewrites made ${x.made}/${x.tried}${x.same ? `, ${x.same} unchanged` : ''}${x.failed ? `, ${x.failed} failed${x.error ? ` (${x.error})` : ''}` : ''}, caught ${x.caught}/${x.judged}` : '')
-        for (const k of r.checks) console.log(`${k.flagged ? c.red('flagged') : 'ok     '}  ${String(Math.round(k.agreement * 100)).padStart(3)}%  ${k.name}  ${c.dim(`good ${k.good[0]}/${k.good[1]}, bad caught ${k.bad[0]}/${k.bad[1]}${rw(k.rewrites)}`)}`)
+        // The service words each check's validation (`says`), so "no good replies" never reads as 0%.
+        for (const k of r.checks as (typeof r.checks[number] & { says?: string })[]) console.log(`${k.flagged ? c.red('flagged') : 'ok     '}  ${k.says && !k.good[1] ? '    ' : `${String(Math.round(k.agreement * 100)).padStart(3)}%`}  ${k.name}  ${c.dim(`${k.says ?? `good ${k.good[0]}/${k.good[1]}, bad caught ${k.bad[0]}/${k.bad[1]}`}${rw(k.rewrites)}`)}`)
+        if (r.goods) console.log(c.dim(`good replies: ${r.goods}`))
         // The service words it: how many replies wait on the owner, and where.
         if (r.goodEra) console.log(c.dim(`good replies: ${r.goodEra}`))
         if (r.review) console.log(r.review)

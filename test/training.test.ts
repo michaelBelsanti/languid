@@ -24,9 +24,15 @@ const run: TrainRun = {
   updatedAt: '2026-12-08T12:00:00Z',
 }
 
-test('Training is only for the three accounts Cameron named', () => {
-  for (const h of ['void.comind.network', 'cameron.stream', 'cameron.languid.ai', 'Cameron.Stream']) assert.ok(trainingAllowed(h), h)
-  for (const h of ['scout.languid.ai', '', undefined, 'evil.cameron.stream']) assert.ok(!trainingAllowed(h), String(h))
+test('Training is only for the accounts the service lists (LANGUID_TRAINING_HANDLES); none in the code', async () => {
+  const list = ' a.example, B.example ,c.example'
+  for (const h of ['a.example', 'b.example', 'C.example']) assert.ok(trainingAllowed(h, list), h)
+  for (const h of ['scout.languid.ai', '', undefined, 'evil.a.example']) assert.ok(!trainingAllowed(h, list), String(h))
+  assert.ok(!trainingAllowed('a.example', ''), 'unset: nobody')
+  // The hosted service's list is its settings, not the code.
+  const fs = await import('node:fs')
+  assert.match(fs.readFileSync('deploy/fly/host.toml', 'utf8'), /LANGUID_TRAINING_HANDLES = "[^"]+"/)
+  assert.doesNotMatch(fs.readFileSync('src/training.ts', 'utf8'), /comind|cameron\.stream/)
 })
 
 test('the rail shows Training only when asked to', () => {

@@ -1,6 +1,7 @@
 // The Training pages (src/training.ts): every run of the owner's agents, a new run, and one run.
 // Mockup Cameron picked on 2026-12-09 (its own rail item).
 
+import { validationLine } from './episode-checks.ts'
 import { ABSOLUTE_BARS, BASES, checkName, STOP_BAR, lastPointStep, METHODS, runStatusLine, READY_METHODS, TRAINING_PATH, type GateState, type Promotion, type RunView, type TrainCheckpoint, type TrainRun } from './training.ts'
 import { CHEVRON, KIT_CSS, notice, section, tag } from './ui-kit.ts'
 import { ago, esc, toast, page, type Page } from './web.ts'
@@ -143,7 +144,7 @@ export function trainingPage(v: { runs: { key: string; run: TrainRun }[]; now: n
     // Each check's validation on the agent's own moments: how many it judged as expected, of how many. Never a share of nothing.
     // Each check: good x/y · bad x/y (Exact when nothing was judged), Not validated when it is out; it opens its page.
     const agree = (k: NonNullable<AgentCases['checks']>[number]) =>
-      k.goodOf || k.badOf ? `good ${k.goodOf?.[0] ?? 0}/${k.goodOf?.[1] ?? 0} · bad ${k.badOf?.[0] ?? 0}/${k.badOf?.[1] ?? 0}` : k.exact ? 'Exact' : 'No moments'
+      k.goodOf || k.badOf ? validationLine({ good: k.goodOf ?? [0, 0], bad: k.badOf ?? [0, 0], exact: k.exact }) : k.exact ? 'Exact' : 'No replies to check against'
     const checks = (c.checks ?? [])
       .map((k) => {
         const href = c.name ? `${TRAINING_PATH}/${encodeURIComponent(c.name)}/checks/${encodeURIComponent(k.name)}` : ''
@@ -155,7 +156,8 @@ export function trainingPage(v: { runs: { key: string; run: TrainRun }[]; now: n
       `<li><div class="k-row"><span class="k-main"><span class="k-title">${esc(c.agent)}</span>` +
       `<span class="k-sub">${total ? `${total} episodes · ${c.holdout} held out` : 'No episodes'} · ${c.evals} held-out evals${c.baseline ? `<span class="tr-base">${esc(c.baseline)}</span>` : ''}</span></span><span class="tr-tags">${c.busy ? tag(c.busy, 'on') : ''}${tags}</span></div>` +
       (checks ? `<table class="tr-table tr-val"><thead><tr><th>Check</th><th class="n">Validation</th><th></th></tr></thead><tbody>${checks}</tbody></table>` : '') +
-      (c.name ? eraForm(c.name, c.era) : '') +
+      // The dates are an override (good replies are picked on their own): shown only once set.
+      (c.name && (c.era?.from || c.era?.until) ? eraForm(c.name, c.era) : '') +
       `</li>`
     )
   }

@@ -2457,7 +2457,7 @@ export interface RailView {
   inbox?: number
   notices?: number
   groups?: { label: string; href: string; waiting?: number }[]
-  /** Show Training (only TRAINING_HANDLES, src/training.ts). */
+  /** Show Training (only LANGUID_TRAINING_HANDLES, src/training.ts). */
   training?: boolean
 }
 

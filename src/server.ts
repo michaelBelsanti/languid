@@ -5750,7 +5750,7 @@ export function createService(opts: ServeOptions) {
     eps: { set: import('./episodes.ts').EpisodeSet; version: string },
     cases: import('./evals.ts').CaseRef[],
     o: { fresh?: boolean } = {},
-  ): Promise<import('./episodes.ts').CheckOptions & { samples?: { episode: string; step: string }[]; badSamples?: { check: string; question: string; reply: string; answer?: string }[] }> => {
+  ): Promise<import('./episodes.ts').CheckOptions & { samples?: { episode: string; step: string }[]; badSamples?: { check: string; question: string; reply: string; answer?: string }[]; stretches?: import('./episode-checks.ts').Stretch[]; eraSet?: { from?: string; until?: string } }> => {
     const [te, ec, evals] = await Promise.all([import('./train-eval.ts'), import('./episode-checks.ts'), import('./evals.ts')])
     const criteria = ec.criteriaFor(eps.set, rubricsOf(cases))
     const j = evals.trainingJudge(reads.view(), h.entry, h.config as never, h.models)
@@ -5766,6 +5766,7 @@ export function createService(opts: ServeOptions) {
     const confirmed = new Set(marks.filter((m) => m.kind === 'good').map((m) => m.ref))
     const disputed: import('./episode-checks.ts').Disputed[] = []
     const badSamples: { check: string; question: string; reply: string; answer?: string }[] = []
+    const stretches: import('./episode-checks.ts').Stretch[] = []
     // Marks naming an eval are known-bad for that eval's check.
     const evalMarks = new Map<string, Set<string>>()
     for (const m of marks) if (m.eval) evalMarks.set(m.ref, new Set([...(evalMarks.get(m.ref) ?? []), m.eval]))
@@ -5774,7 +5775,8 @@ export function createService(opts: ServeOptions) {
     const cx = await import('./corrections.ts')
     const { heldOut } = cx.splitCorrections(await te.loadCorrections(owner, space))
     const pairs = heldOut.map((r) => ({ ...cx.correctionCriterion(r.rkey, r.value), onlyThread: r.value.source.thread }))
-    const markKey = [...marks.map((m) => `${m.kind ?? 'bad'}:${m.ref}`), ...heldOut.map((r) => `rewrite:${r.rkey}`), ...(inEra ? [`era:${ec.eraLine(eraSet)}`] : [])].sort().join(',')
+    // `good:2`: known-good picked by stretches and imported good replies (2026-12-10), so older validations are made again.
+    const markKey = [...marks.map((m) => `${m.kind ?? 'bad'}:${m.ref}`), ...heldOut.map((r) => `rewrite:${r.rkey}`), ...(inEra ? [`era:${ec.eraLine(eraSet)}`] : []), 'good:2'].sort().join(',')
     // Within the record's 2,000 characters however many marks there are.
     const version = `${eps.version}|${markKey.length > 300 ? crypto.createHash('sha256').update(markKey).digest('hex').slice(0, 32) : markKey}`
     const had = o.fresh ? undefined : await te.loadValidation(owner, space)
@@ -5787,7 +5789,7 @@ export function createService(opts: ServeOptions) {
     const same = had && had.episodes === version && had.judge === judgeKey && canonical(had.criteria) === canonical(criteria)
     let validation = same ? had.validation : undefined
     if (!validation) {
-      validation = await withSource('eval', () => ec.validateChecks(eps.set, criteria, judge, marked, evalMarks, samples, rewriterFor(h), confirmed, disputed, badSamples, pairs, inEra))
+      validation = await withSource('eval', () => ec.validateChecks(eps.set, criteria, judge, marked, evalMarks, samples, rewriterFor(h), confirmed, disputed, badSamples, pairs, inEra, stretches))
       const v = validation
       await holdoutWrite(owner.did, h, () => te.saveValidation(owner, space, { episodes: version, ...(judgeKey ? { judge: judgeKey } : {}), criteria, validation: v, samples, disputed }))
       const flagged = Object.entries(validation).filter(([, v]) => v.flagged).map(([k]) => k)
@@ -5795,7 +5797,7 @@ export function createService(opts: ServeOptions) {
     }
     // Scoring replays asks the held-out corrections' checks too, each only in its own thread.
     const all = [...criteria, ...pairs.map(({ good: _g, bad: _b, prompt: _p, ...c }) => c)]
-    return { ...(judge ? { judge } : {}), criteria: judge ? all : [], validation, samples, badSamples }
+    return { ...(judge ? { judge } : {}), criteria: judge ? all : [], validation, samples, badSamples, stretches, eraSet: inEra ? eraSet : undefined }
   }
 
   // Scoring (src/train-eval.ts): checkpoints and the agent's current model on its held-out evals and episodes.
@@ -6680,7 +6682,14 @@ export function createService(opts: ServeOptions) {
     const space = await evals.openHoldout(owner, h.entry)
     const eps = await te.loadEpisodes(owner, space)
     if (!eps) throw invalid(`${h.entry.name} has no episodes yet: languid train episodes generate ${h.entry.name}`)
-    const { validation, criteria, samples, badSamples } = await checksFor(h, owner, space, eps, await evals.gateCases(readers, h.entry), { fresh: true })
+    const { validation, criteria, samples, badSamples, stretches } = await checksFor(h, owner, space, eps, await evals.gateCases(readers, h.entry), { fresh: true })
+    const ecx = await import('./episode-checks.ts')
+    // Which good replies it checked against, in a line: imported ones, and stretches left out as regressed.
+    const left = (stretches ?? []).filter((s) => s.regressed)
+    const goods = [
+      eps.set.references?.length ? `${eps.set.references.length} imported good replies (${Math.min(eps.set.references.length, ecx.REF_SAMPLE)} read)` : '',
+      left.length ? `left out: ${left.map((s) => `${s.label} (${s.bad} of ${s.moments} replies bad)`).join(', ')}` : '',
+    ].filter(Boolean).join(' · ')
     // Replies waiting on the owner's 👍/👎, as the Training page counts them.
     const [saved, marks] = await Promise.all([te.loadValidation(owner, space), te.loadMarks(owner, space)])
     const answered = new Set(marks.map((m) => m.ref))
@@ -6692,7 +6701,9 @@ export function createService(opts: ServeOptions) {
       reviewCount,
       review: `${reviewCount} ${reviewCount === 1 ? 'reply' : 'replies'} to review · ${'origin' in signIn ? signIn.origin : opts.url}/training#review`,
       ...(era ? { goodEra: era } : {}),
-      checks: Object.entries(validation ?? {}).map(([name, v]) => ({ name, title: criteria?.find((c) => c.name === name)?.title, question: criteria?.find((c) => c.name === name)?.question, agreement: v.agreement, good: v.good, bad: v.bad, flagged: v.flagged, exact: !!v.exact, ...(v.synthetic ? { synthetic: v.synthetic } : {}), ...(v.rewrites ? { rewrites: v.rewrites } : {}) })),
+      ...(goods ? { goods } : {}),
+      ...(stretches?.length ? { stretches } : {}),
+      checks: Object.entries(validation ?? {}).map(([name, v]) => ({ name, title: criteria?.find((c) => c.name === name)?.title, question: criteria?.find((c) => c.name === name)?.question, agreement: v.agreement, good: v.good, bad: v.bad, flagged: v.flagged, exact: !!v.exact, says: ecx.validationLine(v), ...(v.synthetic ? { synthetic: v.synthetic } : {}), ...(v.rewrites ? { rewrites: v.rewrites } : {}) })),
       // What the judge read for two good moments: to check its input when a check fails everything.
       samples,
       // One rewritten known-bad reply per check, its question and the judge's raw answer: to see whether the rewrite
@@ -6913,6 +6924,55 @@ export function createService(opts: ServeOptions) {
     log(`training: ${caller.handle ?? caller.did} set ${h.entry.name}'s good era to ${eraLine(goodEra) ?? 'all replies'}`)
     return { agent: h.entry.agent.handle ?? h.entry.name, ...(goodEra ? { goodEra } : {}), says: goodEra ? `good replies: ${eraLine(goodEra)}` : 'good replies: all replies to others' }
   }
+  // Past replies the owner says were good (languid train import-good): validation's reference moments, kept in the
+  // agent's private holdout space, merged and deduped with earlier imports; never replayed or trained on.
+  procedures['ai.languid.train.importGood'] = async (input, caller) => {
+    trainingCaller(caller)
+    const te = await import('./train-eval.ts')
+    const { h, owner, evals } = await ownerEvals(input?.agent, caller)
+    if (typeof input?.replies !== 'string' || !input.replies.trim()) throw invalid('replies is JSONL text: one { message, reply, at?, channel? } or { messages } per line')
+    if (input.replies.length > 8_000_000) throw invalid('at most 8 MB of replies at a time')
+    const space = await evals.openHoldout(owner, h.entry)
+    const eps = await te.loadEpisodes(owner, space)
+    // The judge reads the agent's persona from its prompt: the newest context its episodes have, else none.
+    const context = Object.keys(eps?.set.contexts ?? {}).at(-1) ?? 'none'
+    let fresh
+    try {
+      fresh = te.goodRepliesFrom(input.replies, context)
+    } catch (e) {
+      throw invalid(e instanceof Error ? e.message : 'bad replies')
+    }
+    const had = (eps?.records.find((r) => r.rkey === te.GOOD_KEY) ? eps.set.references : undefined) ?? []
+    const byId = new Map([...had, ...fresh].map((e) => [e.id, e]))
+    const all = [...byId.values()].sort((a, b) => (a.at ?? '').localeCompare(b.at ?? '')).slice(-te.GOOD_MAX)
+    const contexts = context === 'none' ? { none: { system: '', tools: [] } } : { [context]: eps!.set.contexts[context] }
+    await holdoutWrite(owner.did, h, () => te.saveEpisodes(owner, space, te.GOOD_KEY, { contexts, episodes: [], references: all }, { source: 'import', label: 'Good replies' }))
+    for (const k of [...trainingCache.keys()]) if (k.startsWith(`cases ${caller.did} `)) trainingCache.delete(k)
+    const added = all.length - had.filter((e) => byId.has(e.id)).length
+    log(`training: ${caller.handle ?? caller.did} imported ${fresh.length} good replies for ${h.entry.name} (${all.length} kept)`)
+    return { added: Math.max(0, added), kept: all.length, says: `${all.length} good replies kept (${Math.max(0, added)} new); validation reads ${Math.min(all.length, (await import('./episode-checks.ts')).REF_SAMPLE)} of them` }
+  }
+  // Stretches of an agent's history never trained on: read, add or clear (languid train exclude).
+  procedures['ai.languid.train.setExcluded'] = async (input, caller) => {
+    trainingCaller(caller)
+    const { h } = await ownerEvals(input?.agent, caller)
+    const now = h.config.evals?.excluded ?? []
+    let next = now
+    if (input?.clear === true) next = []
+    else if (input?.from !== undefined || input?.to !== undefined) {
+      const from = typeof input?.from === 'string' ? Date.parse(input.from) : NaN
+      const to = typeof input?.to === 'string' ? Date.parse(input.to) : NaN
+      if (!Number.isFinite(from) || !Number.isFinite(to) || from >= to) throw invalid('from and to are times, from before to')
+      const why = typeof input?.why === 'string' ? input.why.slice(0, 200) : undefined
+      next = [...now, { from: new Date(from).toISOString(), to: new Date(to).toISOString(), ...(why ? { why } : {}) }].slice(-50)
+    }
+    if (next !== now) {
+      const { excluded: _x, ...rest } = h.config.evals ?? {}
+      await withLock(h.entry.name, () => h.updateConfig({ evals: { ...rest, ...(next.length ? { excluded: next } : {}) } }))
+      log(`training: ${caller.handle ?? caller.did} set ${h.entry.name}'s excluded stretches (${next.length})`)
+    }
+    return { agent: h.entry.agent.handle ?? h.entry.name, excluded: next, says: next.length ? next.map((x) => `left out of training: ${x.from} to ${x.to}${x.why ? ` (${x.why})` : ''}`).join('\n') : 'nothing left out by time' }
+  }
   // The agent's good era, read and set (thin clients: the CLI does what the Training page's form does).
   queries['ai.languid.train.getGoodEra'] = async (input, caller) => {
     trainingCaller(caller)
@@ -6981,7 +7041,8 @@ export function createService(opts: ServeOptions) {
       // One thread at a time and gently, as generating episodes does: pages are served between them.
       const got = await ds.buildDataset({
         threads,
-        agent: h.entry.agent.did,
+        // The agent's own excluded stretches (evals.excluded: eval trials that posted for real, or what the owner flags).
+        ...(h.config.evals?.excluded?.length ? { excluded: h.config.evals.excluded } : {}),
         stored: stored?.set.episodes ?? [],
         marks,
         progress: (p) => trainJobProgress(input.__job, p),

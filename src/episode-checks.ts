@@ -47,6 +47,8 @@ export const MIN_VALIDATION = 3
 const MAX_EVALS = 9
 const MAX_CORRECTIONS = 8
 const POOL = 15
+/** Imported good replies validation reads (spread over all of them). */
+export const REF_SAMPLE = 15
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s)
 /** A rubric item's short name: its words, lowercase, up to about 48 characters. */
@@ -205,6 +207,13 @@ export function personaOf(system: string | undefined, max = PERSONA_BUDGET): str
   for (const m of system.matchAll(/<file path="([^"]*)"[^>]*>([\s\S]*?)<\/file>/g)) if (named.test(m[1])) parts.push(`${m[1]}: ${m[2].trim()}`)
   for (const m of system.matchAll(/<block[^>]*\blabel="([^"]*)"[^>]*>([\s\S]*?)<\/block>/g)) if (named.test(m[1])) parts.push(`${m[1]}: ${m[2].trim()}`)
   for (const m of system.matchAll(/<([a-z_-]+)\b[^>]*>([\s\S]*?)<\/\1>/gi)) if (named.test(m[1]) && !/^(file|block)$/i.test(m[1])) parts.push(`${m[1]}: ${m[2].trim()}`)
+  // No block named for voice: every memory block and file the prompt has (any agent's, whatever it calls them), else
+  // the start of the prompt itself. The judge still needs to know who is speaking.
+  if (!parts.length) {
+    for (const m of system.matchAll(/<file path="([^"]*)"[^>]*>([\s\S]*?)<\/file>/g)) parts.push(`${m[1]}: ${m[2].trim()}`)
+    for (const m of system.matchAll(/<block[^>]*\blabel="([^"]*)"[^>]*>([\s\S]*?)<\/block>/g)) parts.push(`${m[1]}: ${m[2].trim()}`)
+    if (!parts.length) return clip(system.trim(), max)
+  }
   const all = [...new Set(parts)].join('\n')
   if (all.length <= max) return all
   // Too long for the judge: the voice and style sections first, whole, then the rest as it fits (2026-12-10: a
@@ -348,6 +357,63 @@ export interface Disputed {
   wake?: string
 }
 
+/** A stretch of the agent's replies to others: one model (from its trace), or one month when the model isn't known. */
+export interface Stretch {
+  key: string
+  label: string
+  moments: number
+  /** Replies the owner corrected, marked or 👎'd, or that misfired (a wrong reply target, a claimed send that never happened, a loop). */
+  bad: number
+  regressed: boolean
+}
+
+/** Fewer replies than this say nothing about a stretch. */
+export const STRETCH_MIN = 8
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+export const stretchKey = (e: Episode) => (e.model ? `model:${e.model}` : typeof e.at === 'string' && /^\d{4}-\d{2}/.test(e.at) ? `month:${e.at.slice(0, 7)}` : undefined)
+
+/**
+ * The agent's stretches, and which regressed: a stretch with at least STRETCH_MIN replies to others whose share of bad
+ * ones is at least twice the best stretch's (plus five points) and at least 15%. Read from what happened, for any
+ * agent: its owner's corrections and marks, and exact misfires. One stretch alone is never regressed.
+ */
+export function stretchesOf(episodes: Episode[], marked: ReadonlySet<string> = new Set()): Stretch[] {
+  const by = new Map<string, { moments: number; bad: number; first: string }>()
+  for (const e of episodes) {
+    if (e.kind !== 'inbound' || e.channel === 'chat' || e.channel === 'other' || e.synthetic || !(e.recorded?.length || e.recordedReply)) continue
+    const key = stretchKey(e)
+    if (!key) continue
+    const s = by.get(key) ?? { moments: 0, bad: 0, first: e.at ?? '' }
+    s.moments++
+    if (e.at && (!s.first || e.at < s.first)) s.first = e.at
+    const misfired = replyTarget(e, e.recorded ?? [])?.passed === false || (!!e.recordedReply && noFalseSend(e.recordedReply, recordedSends(e))?.passed === false)
+    if (knownBad(e, marked) || e.source?.kind === 'thumbs-down' || misfired) s.bad++
+    by.set(key, s)
+  }
+  const rate = (s: { moments: number; bad: number }) => s.bad / s.moments
+  const sized = [...by.values()].filter((s) => s.moments >= STRETCH_MIN)
+  const best = sized.length >= 2 ? Math.min(...sized.map(rate)) : undefined
+  return [...by.entries()]
+    .sort((a, b) => a[1].first.localeCompare(b[1].first))
+    .map(([key, s]) => ({
+      key,
+      label: key.startsWith('model:') ? key.slice(6) : `${MONTHS[Number(key.slice(11, 13)) - 1] ?? ''} ${key.slice(6, 10)}`.trim(),
+      moments: s.moments,
+      bad: s.bad,
+      regressed: best !== undefined && s.moments >= STRETCH_MIN && rate(s) >= Math.max(0.15, 2 * best + 0.05),
+    }))
+}
+
+/** A check's validation in a few words, for every client: what it was tested on, or why it couldn't be. */
+export function validationLine(v: { good: [number, number]; bad: [number, number]; exact?: boolean }): string {
+  if (v.exact && !v.good[1] && !v.bad[1]) return 'Exact'
+  if (!v.good[1] && !v.bad[1]) return 'No replies to check against'
+  if (!v.good[1]) return `No good replies to check against · bad ${v.bad[0]}/${v.bad[1]}`
+  if (!v.bad[1]) return `good ${v.good[0]}/${v.good[1]} · no bad replies to check against`
+  return `good ${v.good[0]}/${v.good[1]} · bad ${v.bad[0]}/${v.bad[1]}`
+}
+
 /** A day, YYYY-MM-DD, or undefined. */
 export const eraDay = (s: unknown) => (typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) ? s : undefined)
 
@@ -476,6 +542,8 @@ export async function validateChecks(
    * and replies to others (and imported history) inside it; moments outside it are neither good nor bad.
    */
   inEra?: (e: Episode) => boolean,
+  /** Filled with the agent's stretches (by model, else by month) and which were left out as regressed (stretchesOf). */
+  stretches: Stretch[] = [],
 ): Promise<Validation> {
   const out: Validation = {}
   const lived = set.episodes.filter((e) => e.recorded)
@@ -514,12 +582,23 @@ export async function validateChecks(
   // its owner, where it drafts, takes corrections and answers them (2026-12-10: "these aren't good corrections, right?
   // they're responses to the corrector"); the owner's 👍 counts wherever it is.
   const outward = (e: Episode) => e.channel !== 'chat' && e.channel !== 'other'
-  const good = (inEra
-    ? set.episodes.filter((e) => (e.source?.kind === 'thumbs-up' || isConfirmed(e) || (((e.kind === 'inbound' && outward(e)) || e.source?.kind === 'imported') && inEra(e))) && !knownBad(e, marked) && said(e))
-    : confirmed.size
-      ? set.episodes.filter((e) => (e.source?.kind === 'thumbs-up' || isConfirmed(e)) && !knownBad(e, marked) && said(e))
-      : set.episodes.filter((e) => (e.source?.kind === 'thumbs-up' || (e.kind === 'inbound' && outward(e) && !knownBad(e, marked))) && said(e))
-  ).slice(-POOL)
+  // Known-good, for every agent with no hand setup: the owner's 👍 and confirmed replies anywhere, and its replies to
+  // others that nobody corrected, from stretches (a model, else a month) whose replies weren't corrected or misfired
+  // at a raised rate (stretchesOf). The owner's dates (goodEra), when set, replace the stretches.
+  const found = stretchesOf(set.episodes, marked)
+  stretches.push(...found)
+  const regressed = new Set(found.filter((s) => s.regressed).map((s) => s.key))
+  const fits = inEra ?? ((e: Episode) => !regressed.has(stretchKey(e) ?? ''))
+  // The owner's imported good replies (languid train import-good), when there are any: a bounded sample spread over
+  // them, with the rest (whatever their dates: the owner said they were good).
+  const refs = (set.references ?? []).filter((e) => said(e) && !knownBad(e, marked))
+  const sampled = refs.length <= REF_SAMPLE ? refs : Array.from({ length: REF_SAMPLE }, (_, i) => refs[Math.floor((i * refs.length) / REF_SAMPLE)])
+  const good = [
+    ...sampled,
+    ...set.episodes
+      .filter((e) => (e.source?.kind === 'thumbs-up' || isConfirmed(e) || (((e.kind === 'inbound' && outward(e)) || e.source?.kind === 'imported') && fits(e))) && !knownBad(e, marked) && said(e))
+      .slice(-POOL),
+  ]
   // Judge checks are tested on replies someone said were bad (👎, corrections, marks), never on loops or double
   // sends: those say nothing about voice or substance.
   const judged = (k: string | undefined) => k === 'corrected' || k === 'marked'

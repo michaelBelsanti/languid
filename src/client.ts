@@ -746,6 +746,16 @@ export class LanguidClient {
     return this.post<{ agent: string; goodEra?: { from?: string; until?: string }; says: string }>('ai.languid.train.setGoodEra', input)
   }
 
+  /** Import past replies the owner says were good (JSONL text) as validation's known-good references. */
+  async trainImportGood(agent: string, replies: string) {
+    return this.post<{ added: number; kept: number; says: string }>('ai.languid.train.importGood', { agent, replies })
+  }
+
+  /** Stretches of the agent's history never trained on: add one (from, to, why), clear them, or read them. */
+  async trainExcluded(input: { agent: string; from?: string; to?: string; why?: string; clear?: boolean }) {
+    return this.post<{ agent: string; excluded: { from: string; to: string; why?: string }[]; says: string }>('ai.languid.train.setExcluded', input)
+  }
+
   /** Mark a moment bad for validating the agent's checks: a thread key, or an episode id. */
   async trainMarkBad(input: { agent: string; ref: string; note?: string; kind?: 'bad' | 'silent'; eval?: string }) {
     return this.post<{ marks: number }>('ai.languid.train.markBad', input)

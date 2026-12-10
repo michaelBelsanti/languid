@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import type { AtifStep, AtifTrajectory } from '../src/atif.ts'
 import { cutChannel, episodesFrom, type Episode } from '../src/episodes.ts'
-import { buildDataset, describe, EPISODE_THREADS, EVAL_LEAK_WINDOWS, MAX_EXAMPLE_TOKENS, toJsonl, toolNames, wakeKey, type BuildInput } from '../src/train-dataset.ts'
+import { buildDataset, describe, EPISODE_THREADS, MAX_EXAMPLE_TOKENS, toJsonl, toolNames, wakeKey, type BuildInput } from '../src/train-dataset.ts'
 import { claimable, type TrainRun } from '../src/training.ts'
 import { datasetFile } from '../src/train-worker.ts'
 import { newRunPage } from '../src/training-page.ts'
@@ -23,7 +23,8 @@ const search = (n: number): AtifStep => ({
   tool_calls: [{ tool_call_id: `c${n}`, function_name: 'web_search', arguments: { q: 'snails' } }],
   observation: { results: [{ source_call_id: `c${n}`, content: 'Snails are gastropods.' }] },
 })
-const VOID = EVAL_LEAK_WINDOWS[0].agent
+/** An agent's own excluded stretch (its settings' evals.excluded). */
+const LEAK = [{ from: '2026-12-10T03:22:00Z', to: '2026-12-10T05:08:00Z', why: 'eval trials posted' }]
 const traj = (steps: AtifStep[]): AtifTrajectory => ({ schema_version: 'ATIF-v1.6', agent: { name: 'scout', version: '1', tool_definitions: TOOLS }, steps })
 
 /** Threads newest first, as the store lists them. */
@@ -115,7 +116,7 @@ test('marked moments, eval-leak windows, Discord and failed turns are left out',
   }
   // A wake in the eval-leak window (old threads list order doesn't matter: the window is by time).
   threads.a3 = traj([sys(), { ...user(0, 'leaked'), timestamp: new Date(leak).toISOString() }, { ...reply(0, 'leak reply'), timestamp: new Date(leak + 1000).toISOString() }])
-  const d = await buildDataset(input(threads, { marks: [{ ref: 'a0' }], agent: VOID }))
+  const d = await buildDataset(input(threads, { marks: [{ ref: 'a0' }], excluded: LEAK }))
   const text = JSON.stringify(d.examples)
   for (const s of ['marked thread', 'discord', 'will fail', 'leaked']) assert.ok(!text.includes(s), s)
   // A failed turn is skipped, not the thread: the retry after it is kept.
@@ -173,14 +174,14 @@ test('the new run form offers History (the default) or a file', () => {
   assert.match(asFile, /name="data" value="file" checked/)
 })
 
-test('an eval-leak window is only its own agent’s: another agent’s turns in those hours are kept', async () => {
+test('an excluded stretch is only its own agent’s: another agent’s turns in those hours are kept', async () => {
   const leak = Date.parse('2026-12-10T04:00:00Z')
   const threads: Record<string, AtifTrajectory> = { ...tenThreads(), a3: traj([sys(), { ...user(0, 'real chat'), timestamp: new Date(leak).toISOString() }, { ...reply(0, 'real reply'), timestamp: new Date(leak + 1000).toISOString() }]) }
   // Its own channel so the time cut doesn't take it: a Bluesky mention, the only one.
   threads.a3.steps[1].extra = { record: 'at://x/post/1', via: 'bluesky' }
   for (const t of Object.keys(threads).filter((k) => k.startsWith('t'))) threads[t].steps.push(user(-100 + Number(t.slice(1)), 'old mention', { via: 'bluesky' }), reply(-99 + Number(t.slice(1)), 'old answer'))
-  const other = await buildDataset(input(threads, { agent: 'did:plc:someoneelse0000000000000' }))
-  const voidData = await buildDataset(input(threads, { agent: VOID }))
+  const other = await buildDataset(input(threads, {}))
+  const voidData = await buildDataset(input(threads, { excluded: LEAK }))
   assert.equal(other.stats.excluded['eval-leak'], undefined)
   assert.equal(voidData.stats.excluded['eval-leak'], 1)
   assert.ok(!JSON.stringify(voidData.examples).includes('real chat'))

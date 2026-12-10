@@ -84,6 +84,53 @@ export async function saveEpisodes(owner: Actor, space: string, rkey: string, se
 }
 
 export const importKey = () => `import-${tid()}`
+/** The record holding the owner's imported known-good replies (one, merged on each import). */
+export const GOOD_KEY = 'good-replies'
+/** At most this many imported good replies are kept. */
+export const GOOD_MAX = 3000
+
+/**
+ * Past replies the owner says were good, from JSONL (languid train import-good): each line `{ message, reply, at?,
+ * channel? }`, or a chat example `{ messages: [...] }` (the last user message and the assistant's reply after it).
+ * Deduped by message and reply. Throws a sentence naming the line on anything malformed.
+ */
+export function goodRepliesFrom(jsonl: string, context: string): import('./episodes.ts').Episode[] {
+  const out = new Map<string, import('./episodes.ts').Episode>()
+  const text = (c: unknown): string => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((p) => (typeof p === 'string' ? p : typeof (p as { text?: unknown })?.text === 'string' ? (p as { text: string }).text : '')).join('') : '')
+  jsonl.split('\n').forEach((raw, i) => {
+    const line = raw.trim()
+    if (!line) return
+    let o: Record<string, unknown>
+    try {
+      o = JSON.parse(line)
+    } catch {
+      throw new Error(`line ${i + 1}: not JSON`)
+    }
+    let message = text(o.message ?? o.prompt)
+    let reply = text(o.reply ?? o.completion)
+    if (Array.isArray(o.messages)) {
+      const ms = o.messages as { role?: string; content?: unknown }[]
+      const a = ms.map((m) => m?.role).lastIndexOf('assistant')
+      const u = ms.slice(0, a < 0 ? 0 : a).map((m) => m?.role).lastIndexOf('user')
+      if (a >= 0) reply = text(ms[a].content)
+      if (u >= 0) message = text(ms[u].content)
+    }
+    if (!message.trim() || !reply.trim()) throw new Error(`line ${i + 1}: needs a message and a reply`)
+    const atRaw = o.at ?? o.date ?? o.createdAt ?? o.timestamp
+    const at = typeof atRaw === 'string' && Number.isFinite(Date.parse(atRaw)) ? new Date(Date.parse(atRaw)).toISOString() : undefined
+    const channel = (['colibri', 'bluesky', 'discord', 'telegram', 'group'] as const).find((c) => c === o.channel) ?? 'other'
+    const id = `good-${crypto.createHash('sha256').update(`${message}\n${reply}`).digest('hex').slice(0, 16)}`
+    // A repeat keeps the first, unless only the repeat says when it was.
+    if (out.has(id) && (out.get(id)!.at || !at)) return
+    out.set(id, {
+      id, kind: 'inbound', source: { kind: 'imported', ref: 'good' }, channel, context,
+      messages: [{ role: 'user', text: message.slice(0, 12_000) }], maxSends: 1, maxSteps: 1,
+      recordedReply: reply.slice(0, 4000), ...(at ? { at } : {}), holdout: true,
+    })
+  })
+  if (!out.size) throw new Error('the file has no replies')
+  return [...out.values()]
+}
 
 /**
  * An episode from a set written before 2026-12-10's labels: an unanswered wake labeled silent with no signal for it
@@ -183,6 +230,8 @@ export async function loadEpisodes(owner: Actor, space: string): Promise<{ set: 
     }
     Object.assign(set.contexts, got.contexts ?? {})
     set.episodes.push(...(got.episodes ?? []).filter((e) => !silentByDefault(e)))
+    // Imported known-good replies: references for validation, never episodes.
+    if (got.references?.length) (set.references ??= []).push(...got.references)
   }
   const version = records.map((r) => r.cid).sort().join(',')
   return { set, version: version.length > 200 ? (await import('node:crypto')).createHash('sha256').update(version).digest('hex').slice(0, 32) : version, records: records.map((r) => ({ rkey: r.rkey, value: r.value })) }
