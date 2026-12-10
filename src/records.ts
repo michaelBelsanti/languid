@@ -602,7 +602,6 @@ export const isVia = (v: unknown): v is Via => typeof v === 'string' && VIA_TOKE
  * gives it: src/colibri-route.ts). `anytime` is the old name for `all`, still read. Not a question to anyone.
  */
 export type ColibriLevel = 'off' | 'mentions' | 'all'
-export const COLIBRI_LEVELS: readonly ColibriLevel[] = ['off', 'mentions', 'all']
 /** A level as stored: `anytime` (before 2026-12-05) reads as `all`. */
 export type StoredColibriLevel = ColibriLevel | 'anytime'
 export interface ColibriSpaceSettings {

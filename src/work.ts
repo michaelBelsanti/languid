@@ -164,6 +164,3 @@ export function unfinished(r: AgentRecords, at = Date.now()): Unfinished[] {
   }
   return out.sort((a, b) => (a.thread < b.thread ? -1 : a.thread > b.thread ? 1 : 0))
 }
-
-/** Whether a worker can move the thread forward now (everything but `parked`). */
-export const runnable = (u: Unfinished) => u.kind !== 'parked'

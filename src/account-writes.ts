@@ -12,7 +12,6 @@ import { appOf, clearAppsCache, isNsid, kindOne, kindPlural, type OwnAccount } f
 import { resolveGate, type AccountGates, type Resolved } from './account-gates.ts'
 import type { PdsCall } from './atproto/xrpc.ts'
 import { tid } from './atproto/tid.ts'
-import { NSID } from './records.ts'
 
 export type WriteAction = 'create' | 'update' | 'delete'
 
@@ -330,5 +329,3 @@ export async function undoChanges(env: WriteEnv, changes: { rkey: string; value:
 
 /** The change log, newest first. */
 export const newestFirst = <T extends { rkey: string }>(list: T[]) => [...list].sort((a, b) => (a.rkey < b.rkey ? 1 : a.rkey > b.rkey ? -1 : 0))
-
-export const CHANGE_NSID = NSID.accountChange

@@ -13,7 +13,6 @@ import { FORMERLY_PUBLIC, PUBLIC_COLLECTIONS } from './records.ts'
 export type GateAction = 'read' | 'write' | 'delete'
 export type Gate = 'always' | 'ask' | 'never'
 export const GATE_ACTIONS: readonly GateAction[] = ['read', 'write', 'delete']
-export const GATES: readonly Gate[] = ['always', 'ask', 'never']
 
 export type GateRules = Record<string, Partial<Record<GateAction, Gate>>>
 
@@ -43,7 +42,6 @@ export function floorRefuses(nsid: string): boolean {
 const PATTERN_RE = /^(?:\*|[a-zA-Z][a-zA-Z0-9-]*(?:\.[a-zA-Z0-9-]+)*(?:\.?\*)?)$/
 export const isGatePattern = (s: unknown): s is string => typeof s === 'string' && s.length <= 320 && PATTERN_RE.test(s)
 export const isGate = (s: unknown): s is Gate => s === 'always' || s === 'ask' || s === 'never'
-export const isGateAction = (s: unknown): s is GateAction => s === 'read' || s === 'write' || s === 'delete'
 
 /** How specific a key is for `nsid`: -1 when it doesn't match; an exact NSID beats every prefix, a longer prefix a shorter one. */
 export function specificity(pattern: string, nsid: string): number {
