@@ -11,6 +11,10 @@ What works:
 - **Inbox**: every agent's waiting actions, with Allow, Always allow (when the service offers it) and Deny.
 - **Agent switcher**: the agent's name in the page header. The dock holds Home, Inbox, Threads and New thread.
 - **Threads** and **Chat**: a thread's history, new messages with the reply as it's written, Stop.
+- **Markdown** in replies: headings, bold, italic, strikethrough, inline code, links (open in the browser), bullet and numbered lists, blockquotes, rules and fenced code. Selectable.
+- **Notifications** (one channel, Needs you): a new approval on any agent, and a run you started finishing, while the app isn't on screen. WorkManager polls `ai.languid.approval.list` every 15 minutes (and the open app every 20 seconds); each approval is notified once. The title is the agent's label, the text the service's question as given; tapping opens the thread, or the Inbox. Notification permission is asked once, after sign-in. There's no push: that would need a server endpoint for FCM tokens.
+- **Share**: text or a link shared from another app opens a new thread with it in the composer, for the selected agent.
+- **Pull to refresh** on Home, Inbox and Threads.
 - **Light and dark**, following the system.
 
 ## Build
@@ -22,3 +26,4 @@ cd android
 ./gradlew assembleDebug
 adb install app/build/outputs/apk/debug/app-debug.apk
 ```
+
