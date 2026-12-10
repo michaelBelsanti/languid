@@ -9,9 +9,7 @@ import type { PageCtx, Route } from './ctx.ts'
 const getOrHead = (req: http.IncomingMessage) => req.method === 'GET' || req.method === 'HEAD'
 
 export function docsRoutes(ctx: PageCtx, deps: { openSignup: boolean }): Route[] {
-  const { opts, signIn, limit, tooMany, writePage, seeOther, webSession, sendJson } = ctx
-  /** Anything but a GET or HEAD gets what the dispatcher's fallback gives an unknown method. */
-  const noMethod = (url: URL, req: http.IncomingMessage, res: http.ServerResponse) => sendJson(res, 404, { error: 'MethodNotImplemented', message: `${req.method} ${url.pathname}` })
+  const { opts, signIn, limit, tooMany, writePage, seeOther, webSession } = ctx
   const origin = () => ('origin' in signIn ? signIn.origin : (opts.url ?? DEFAULT_SERVICE))
   const write = (req: http.IncomingMessage, res: http.ServerResponse, type: string, cache: string, body: string | Buffer, extra?: Record<string, string | number>) => {
     res.writeHead(200, { 'content-type': type, 'cache-control': cache, 'x-content-type-options': 'nosniff', ...extra })
@@ -49,16 +47,15 @@ export function docsRoutes(ctx: PageCtx, deps: { openSignup: boolean }): Route[]
   }
 
   return [
-    { match: (url) => url.pathname === '/pricing', handle: (url, req, res) => (getOrHead(req) ? seeOther(res, '/docs/models#pay-with-languid-credit') : noMethod(url, req, res)) },
+    { match: (url, req) => url.pathname === '/pricing' && getOrHead(req), handle: (_url, _req, res) => seeOther(res, '/docs/models#pay-with-languid-credit') },
     {
-      match: (url) => url.pathname === '/robots.txt' || url.pathname === '/sitemap.xml',
+      match: (url, req) => (url.pathname === '/robots.txt' || url.pathname === '/sitemap.xml') && getOrHead(req),
       handle: async (url, req, res) => {
-        if (!getOrHead(req)) return noMethod(url, req, res)
         const { robotsTxt, sitemapXml } = await import('../docs.ts')
         const robots = url.pathname === '/robots.txt'
         return write(req, res, robots ? 'text/plain; charset=utf-8' : 'application/xml; charset=utf-8', 'public, max-age=3600', robots ? robotsTxt(origin()) : sitemapXml(origin()))
       },
     },
-    { match: (url) => url.pathname === '/docs' || url.pathname.startsWith('/docs/') || url.pathname === '/llms.txt', handle: (url, req, res, ip) => (getOrHead(req) ? docsRequest(url, req, res, ip) : noMethod(url, req, res)) },
+    { match: (url, req) => (url.pathname === '/docs' || url.pathname.startsWith('/docs/') || url.pathname === '/llms.txt') && getOrHead(req), handle: docsRequest },
   ]
 }

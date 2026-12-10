@@ -3,7 +3,7 @@
     "correctness/noUnusedVariables": 2,
     "languid/silentCatch": 131,
     "suspicious/noEmptyBlockStatements": 251,
-    "suspicious/noExplicitAny": 1430
+    "suspicious/noExplicitAny": 1429
   },
   "files": {
     "packages/pi-languid/index.ts": {
@@ -132,7 +132,7 @@
     "src/evals.ts": {
       "languid/silentCatch": 1,
       "suspicious/noEmptyBlockStatements": 2,
-      "suspicious/noExplicitAny": 46
+      "suspicious/noExplicitAny": 45
     },
     "src/factory.ts": {
       "suspicious/noExplicitAny": 13

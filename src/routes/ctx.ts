@@ -45,8 +45,11 @@ export interface PageCtx {
   handleOf: (agent: string) => string
 }
 
-/** One route: a path it serves, and its handler. The dispatcher tries these in order before its if-chain. */
+/**
+ * One route: the requests it serves, and its handler. The dispatcher tries these in order before its
+ * if-chain; a request no route matches (a path, or a method on it, that isn't the route's) goes on to it.
+ */
 export interface Route {
-  match: (url: URL) => boolean
+  match: (url: URL, req: http.IncomingMessage) => boolean
   handle: (url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) => unknown
 }

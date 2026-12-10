@@ -9,12 +9,9 @@ const INSTALL_PATHS = new Set(['/install', '/install.sh', '/install.ps1'])
 
 export function installRoutes(ctx: PageCtx, deps: { computersOrigin: () => string }): Route[] {
   const { limit, tooMany, sendJson } = ctx
-  /** GET or HEAD under the page limit; otherwise answered here (false). */
-  const allowed = (url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) => {
-    if (req.method !== 'GET' && req.method !== 'HEAD') {
-      sendJson(res, 404, { error: 'MethodNotImplemented', message: `${req.method} ${url.pathname}` })
-      return false
-    }
+  const getOrHead = (req: http.IncomingMessage) => req.method === 'GET' || req.method === 'HEAD'
+  /** Under the page limit; otherwise answered here with a 429 (false). */
+  const allowed = (res: http.ServerResponse, ip: string) => {
     const retry = limit('pages', ip)
     if (retry) {
       tooMany(res, retry)
@@ -28,18 +25,18 @@ export function installRoutes(ctx: PageCtx, deps: { computersOrigin: () => strin
   }
   return [
     {
-      match: (url) => url.pathname === '/client-release.json',
-      handle: (url, req, res, ip) => {
-        if (!allowed(url, req, res, ip)) return
+      match: (url, req) => url.pathname === '/client-release.json' && getOrHead(req),
+      handle: (_url, req, res, ip) => {
+        if (!allowed(res, ip)) return
         const release = publishedClientRelease()
         if (!release) return sendJson(res, 503, { error: 'ReleaseUnavailable', message: 'no client release has been published' })
         return write(req, res, 'application/json; charset=utf-8', 'public, max-age=300', JSON.stringify(release))
       },
     },
     {
-      match: (url) => INSTALL_PATHS.has(url.pathname),
+      match: (url, req) => INSTALL_PATHS.has(url.pathname) && getOrHead(req),
       handle: (url, req, res, ip) => {
-        if (!allowed(url, req, res, ip)) return
+        if (!allowed(res, ip)) return
         const script = installScript(deps.computersOrigin(), url.pathname === '/install.ps1' ? 'ps1' : 'sh')
         if (!script) return sendJson(res, 404, { error: 'NotFound', message: 'this service has no install script' })
         return write(req, res, 'text/plain; charset=utf-8', 'no-cache', script)

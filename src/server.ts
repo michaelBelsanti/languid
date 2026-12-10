@@ -217,6 +217,7 @@ import { serveStaticFile } from './routes/static-files.ts'
 import { docsRoutes } from './routes/docs.ts'
 import { computersRoutes } from './routes/computers.ts'
 import { installRoutes } from './routes/install.ts'
+import { shortcutRoutes } from './routes/shortcuts.ts'
 import { edgeCached, signedOut } from './edge-cache.ts'
 import { isSpaceUri, parseSpaceUri } from './space-uri.ts'
 import { accessWords, addMember, COLIBRI_MOD_SCOPE, lacksManage, parseRequestPath, requestKey, requestPath, spaceHostOf, spaceWords, type AccessDecision, type AccessRequest, type SpaceAccessArgs, type SpaceAccessOutcome } from './space-access.ts'
@@ -12424,15 +12425,6 @@ export function createService(opts: ServeOptions) {
     })
   }
 
-  /** /settings/tools: the current agent's Tools settings, so docs and messages can link one address for every owner. */
-  function toolsSettingsRequest(req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
-    const who = logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined
-    const retry = pageLimit(ip, who)
-    if (retry) return tooMany(res, retry)
-    const agent = who ? currentAgent(reads.agentNamesOf(who.did), req.headers.cookie) : undefined
-    seeOther(res, agent ? `${agentBase(agent)}/settings?tab=tools#mcp` : '/')
-  }
-
   /**
    * Model connections: the owner's own ChatGPT plan, SuperGrok / X plan, Claude (Anthropic API) key and OpenRouter account,
    * and Web search: which search service their agents use, and their own search keys.
@@ -14378,6 +14370,7 @@ export function createService(opts: ServeOptions) {
   const routes: Route[] = [
     ...docsRoutes(pageCtx, { openSignup: OPEN_SIGNIN }),
     ...installRoutes(pageCtx, { computersOrigin }),
+    ...shortcutRoutes(pageCtx, { currentAgent }),
     ...computersRoutes(pageCtx, {
       hub,
       agentsOf,
@@ -14518,7 +14511,7 @@ export function createService(opts: ServeOptions) {
       res.writeHead(301, { location: `/settings/apps${url.pathname}${url.search}` })
       return res.end()
     }
-    for (const r of routes) if (r.match(url)) return r.handle(url, req, res, ip)
+    for (const r of routes) if (r.match(url, req)) return r.handle(url, req, res, ip)
     // Files held in memory (the icon, the font, the page scripts) cost nothing to send and aren't limited:
     // every page loads them, and in a room on one address they'd use up its page budget.
     if (serveStaticFile(url, req, res)) return
@@ -14735,10 +14728,6 @@ export function createService(opts: ServeOptions) {
     }
     if (url.pathname === CLIENT_ERRORS_PATH && req.method === 'POST' && logins) return clientErrorsRequest(req, res)
     if (url.pathname === '/nav-click' && req.method === 'POST' && logins) return navClickRequest(req, res)
-    if (url.pathname === '/settings' || url.pathname === '/settings/') {
-      // The sidebar's Settings row opens on Models, the first Connections section.
-      return seeOther(res, '/settings/models')
-    }
     if (url.pathname === '/settings/apps/bluesky') return blueskySettingsRequest(req, res, ip, url)
     if (url.pathname === '/settings/apps') {
       const who = signedInPage(req, res, ip)
@@ -14754,26 +14743,6 @@ export function createService(opts: ServeOptions) {
     }
     if (url.pathname === '/api/keys') return apiKeysRequest(req, res, ip, send)
     if (url.pathname === '/settings/models' || url.pathname.startsWith('/settings/models/')) return modelConnectionsRequest(req, res, ip, url)
-    if (url.pathname === '/settings/chatgpt') {
-      // The page's old address, from when it was only ChatGPT.
-      res.writeHead(301, { location: '/settings/models' + url.search })
-      return res.end()
-    }
-    if (url.pathname === '/settings/credits') {
-      return seeOther(res, `/billing${url.search}`)
-    }
-    if (url.pathname === '/settings/tools' && (req.method === 'GET' || req.method === 'HEAD')) return toolsSettingsRequest(req, res, ip)
-    // The docs link to "your agent's" pages (/agent/settings?tab=tools): the current agent's, as /settings/tools picks it.
-    const agentPage = /^\/agent(?:\/(settings|memory|apps|routines|wakeups|machines|activity|records|standards))?\/?$/.exec(url.pathname)
-    if (agentPage && (req.method === 'GET' || req.method === 'HEAD')) {
-      const who = logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined
-      const retry = pageLimit(ip, who)
-      if (retry) return tooMany(res, retry)
-      const agent = who ? currentAgent(reads.agentNamesOf(who.did), req.headers.cookie) : undefined
-      // Machines, then Wake-ups, became Routines.
-      const page = agentPage[1] === 'machines' || agentPage[1] === 'wakeups' ? 'routines' : agentPage[1]
-      return seeOther(res, agent ? `${agentBase(agent)}${page ? `/${page}` : ''}${url.search}` : '/')
-    }
     if (url.pathname === NEWS_PATH) {
       const who = signedInPage(req, res, ip, true)
       if (!who) return

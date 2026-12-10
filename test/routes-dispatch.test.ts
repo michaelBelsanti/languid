@@ -95,6 +95,16 @@ const ROWS: Row[] = [
   ["GET","/docs/no-such-page","out",404,"Languid"],
   ["GET","/docs/no-such-page","owner",404,"Languid"],
   ["GET","/docs/no-such-page","other",404,"Languid"],
+  // A method a route module doesn't serve goes on to the if-chain, as before the move.
+  ["POST","/docs","out",401,"application/json"],
+  ["POST","/docs","owner",401,"application/json"],
+  ["POST","/docs","other",401,"application/json"],
+  ["POST","/install","out",401,"application/json"],
+  ["POST","/install","owner",401,"application/json"],
+  ["POST","/install","other",401,"application/json"],
+  ["POST","/settings/tools","out",401,"application/json"],
+  ["POST","/settings/tools","owner",401,"application/json"],
+  ["POST","/settings/tools","other",401,"application/json"],
   ["GET","/llms.txt","out",200,"text/markdown"],
   ["GET","/llms.txt","owner",200,"text/markdown"],
   ["GET","/llms.txt","other",200,"text/markdown"],
@@ -116,6 +126,9 @@ const ROWS: Row[] = [
   ["GET","/settings","out",303,"/settings/models"],
   ["GET","/settings","owner",303,"/settings/models"],
   ["GET","/settings","other",303,"/settings/models"],
+  ["GET","/settings/","out",303,"/settings/models"],
+  ["GET","/settings/","owner",303,"/settings/models"],
+  ["GET","/settings/","other",303,"/settings/models"],
   ["GET","/settings/apps","out",303,"/"],
   ["GET","/settings/apps","owner",200,"Apps · Languid"],
   ["GET","/settings/apps","other",200,"Apps · Languid"],
@@ -371,7 +384,7 @@ function routeModulePaths(): { file: string; path: string; prefix: boolean }[] {
   const out: { file: string; path: string; prefix: boolean }[] = []
   for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.ts')).sort()) {
     for (const line of fs.readFileSync(path.join(dir, file), 'utf8').split('\n')) {
-      if (!/\bmatch: \(url\) =>/.test(line)) continue
+      if (!/\bmatch: \(url(?:, req)?\) =>/.test(line)) continue
       for (const m of line.matchAll(/url\.pathname(?: === |\.startsWith\()(?:'([^']+)'|`([^`]+)`|([A-Z_]+_PATH))/g)) {
         const raw = m[1] ?? m[2] ?? `\${${m[3]}}`
         const resolved = raw.replace(/\$\{([A-Z_]+_PATH)\}/g, (_, name: string) => constants.get(name) ?? assert.fail(`${file}: unknown ${name}`))
