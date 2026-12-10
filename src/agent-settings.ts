@@ -258,6 +258,7 @@ const CSS =
   '@media(max-width:47.99rem){.mcp-tools li{flex-wrap:wrap;gap:var(--s-1) var(--s-3)}.mcp-tools .what{flex:1 1 100%}.mcp-tools .what>summary{flex-wrap:wrap;row-gap:0}.mcp-tools .t{max-width:100%}.mcp-tools .d{flex-basis:100%}}' +
   '.seg{display:inline-flex;flex:none;border:var(--hairline) solid var(--muted);border-radius:var(--r-pill);height:var(--control);box-sizing:border-box;overflow:hidden}' +
   '.seg label{display:flex;align-items:center;padding:0 var(--s-3);font-size:var(--t-sm);cursor:pointer;color:var(--muted)}' +
+  '.app-body .seg>label{margin-right:0}' +
   '.seg label+label{border-left:var(--hairline) solid var(--muted)}.seg label:first-child{border-radius:var(--r-pill) 0 0 var(--r-pill)}.seg label:last-child{border-radius:0 var(--r-pill) var(--r-pill) 0}' +
   'button.fill{background:var(--fg);border-color:var(--fg);color:var(--bg)}button.fill:hover{background:var(--fg);color:var(--bg);opacity:.86}' +
   '.seg input{position:absolute;opacity:0;width:1px;height:1px}' +
