@@ -5253,7 +5253,15 @@ export function createService(opts: ServeOptions) {
    * were declared is refused (ScopeMissingError): the scope is kept for the owner's next sign-in, and the caller gets
    * a clean 403 with where to sign in, never a 500.
    */
+  /**
+   * What scoreReply reads for an agent (its episodes, Standards and checks), kept two minutes: a training run calls it
+   * for every rollout, and loading the episode blobs each time took most of the host's CPU (2026-12-10, 92% steal
+   * while Void trained). Any write to the holdout space (episodes, marks, validation) drops it.
+   */
+  const scoreContexts = new Map<string, { at: number; value: Promise<{ eps: NonNullable<Awaited<ReturnType<typeof import('./train-eval.ts').loadEpisodes>>>; checks: import('./episodes.ts').CheckOptions } | undefined> }>()
+  const SCORE_CONTEXT_MS = 2 * 60_000
   const holdoutWrite = async <T>(ownerDid: string, h: Harness, fn: () => Promise<T>): Promise<T> => {
+    scoreContexts.delete(h.entry.name)
     try {
       const out = await fn()
       // It worked: the sign-in covers it, so nothing waits on a sign-in for it any more (no Inbox card).
@@ -5722,7 +5730,21 @@ export function createService(opts: ServeOptions) {
     const [te, ep] = await Promise.all([import('./train-eval.ts'), import('./episodes.ts')])
     const { h, owner, evals, readers } = await ownerEvals(input?.agent, caller)
     const space = evals.holdoutSpace(h.entry)
-    const eps = await te.loadEpisodes(owner, space)
+    const cached = scoreContexts.get(h.entry.name)
+    let loading = cached && Date.now() - cached.at < SCORE_CONTEXT_MS ? cached.value : undefined
+    if (!loading) {
+      loading = (async () => {
+        const eps = await te.loadEpisodes(owner, space)
+        return eps ? { eps, checks: await checksFor(h, owner, space, eps, await evals.gateCases(readers, h.entry)) } : undefined
+      })()
+      const entry = { at: Date.now(), value: loading }
+      scoreContexts.set(h.entry.name, entry)
+      // A failed load isn't kept. One that wrote (checksFor saving a new validation) dropped itself: the next call
+      // reads it back unchanged and keeps that.
+      loading.catch(() => scoreContexts.get(h.entry.name) === entry && scoreContexts.delete(h.entry.name))
+    }
+    const ctx = await loading
+    const eps = ctx?.eps
     const e = eps?.set.episodes.find((x) => x.id === input?.episode)
     if (!eps || !e) throw new XrpcHttpError(404, 'EpisodeNotFound', 'no such episode')
     if (e.holdout) throw invalid('held-out episodes are never scored for training')
@@ -5741,8 +5763,7 @@ export function createService(opts: ServeOptions) {
       if (i >= steps.length) throw new Error('the rollout ended before a reply without calls')
       return steps[i++]
     }
-    const checks = await checksFor(h, owner, space, eps, await evals.gateCases(readers, h.entry))
-    const r = await withSource('eval', () => ep.runEpisode(e, eps.set.contexts[e.context], replay, checks))
+    const r = await withSource('eval', () => ep.runEpisode(e, eps.set.contexts[e.context], replay, ctx.checks))
     return { passed: r.passed, reward: r.reward, end: r.end, sends: r.sends, checks: r.checks, ...(r.error ? { error: r.error } : {}) }
   }
   // Episodes (src/episodes.ts), kept private in the agent's holdout space: cut from its own threads (generate), or a
