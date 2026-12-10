@@ -27,6 +27,10 @@ lint:
 lint-baseline:
     node scripts/lint-ratchet.ts --update
 
+# Check each Connection's MCP server against the internet: it answers, and signs in as src/connections.ts says
+connections-check:
+    node scripts/connections-check.ts
+
 # Run some tests against this checkout's dev stack: just test test/agents.test.ts [more files]
 test +files:
     ./dev/stack up --quiet

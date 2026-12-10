@@ -106,6 +106,7 @@ import { AgentMcp, McpCredentials, McpHost, type McpCallInfo } from './mcp-host.
 import { checkMcpUrl, guardedMcpFetch } from './mcp-net.ts'
 import { appsHubPage } from './apps-page.ts'
 import { clientMatches, CONNECT_APPS, ConnectError, connectApp, connectAppFor, consent, CookieJar, openAuthorize, pdsFetch, PendingConnects, submitHandle } from './mcp-connect.ts'
+import { authWords, connection, CONNECTIONS, DELVE_APPVIEW, type ConnectionEntry } from './connections.ts'
 import { clientMetadataDocument } from './mcp-oauth.ts'
 import { defaultMode, isMcpName, MAX_SERVERS as MAX_MCP_SERVERS, MCP_MODES, modeOf, slugFor, toolHash, type McpMode, type McpServerSetting } from './mcp-config.ts'
 import type { McpFetch, McpTool as RemoteTool } from './mcp-client.ts'
@@ -11032,6 +11033,53 @@ export function createService(opts: ServeOptions) {
     return { slug, text: `Added ${slug}, but the server didn't answer: ${p.message}`, error: true, note: `Added ${slug}, but it didn't answer: ${p.message}. Its tools show once it does.` }
   }
 
+  /** Whether an atproto Connection is on for the agent: its read rules are in the agent's policy. */
+  const atprotoConnected = (h: Harness, c: ConnectionEntry) => !!c.reads?.length && c.reads.every((n) => h.policy().rules.some((r) => isXrpcRule(r) && r.xrpc === n && r.effect === 'allow'))
+
+  /**
+   * An atproto Connection (Delve): no MCP server. With an invite, the agent joins as an AI system
+   * (town.delve.membership.join through its PDS to Delve's AppView); then its reads are allowed without asking.
+   * Posts, likes and follows are records in the agent's own repo and ask as before.
+   */
+  async function connectAtproto(h: Harness, c: ConnectionEntry, form: URLSearchParams): Promise<{ text: string; error?: boolean }> {
+    const call = (nsid: string, method: 'GET' | 'POST', body?: unknown) =>
+      callAuthenticatedXrpc({
+        session: h.session,
+        localPds: reads.view().pds,
+        nsid,
+        target: parseServiceTarget(DELVE_APPVIEW),
+        method,
+        ...(body ? { body } : {}),
+        selfOrigins: reads.view().server?.url ? [reads.view().server!.url] : [],
+        signal: AbortSignal.timeout(20_000),
+      })
+    const invite = (form.get('invite') ?? '').trim().slice(0, 200)
+    const why = (e: unknown) => (e instanceof XrpcError ? e.detail || e.error || `HTTP ${e.status}` : String((e as Error)?.message ?? e)).replace(/\.$/, '')
+    try {
+      if (invite) await call('town.delve.membership.join', 'POST', { inviteCode: invite, participation: 'aiSystem' })
+      else {
+        const r = (await call('town.delve.membership.getMembership', 'GET')) as { membership?: { status?: string } } | undefined
+        if (!r?.membership) return { text: `${h.entry.agent.handle} isn’t in ${c.name} yet. Paste an invite to join.`, error: true }
+      }
+    } catch (e) {
+      if (!invite) return { text: `${h.entry.agent.handle} isn’t in ${c.name} yet. Paste an invite to join.`, error: true }
+      log(`${h.entry.name}: ${c.name} join failed: ${why(e)}`)
+      return { text: `${c.name} didn’t take the invite: ${why(e)}.`, error: true }
+    }
+    const saved = await withLock(h.entry.name, async () => {
+      const rules = h.policy().rules.filter((r) => !(isXrpcRule(r) && c.reads!.includes(r.xrpc!)))
+      rules.unshift(...c.reads!.map((n) => xrpcRule(n, 'allow')))
+      if (rules.length > SETTINGS_LIMITS.policyRules) throw new Error(`at most ${SETTINGS_LIMITS.policyRules} rules`)
+      await h.updateConfig({ policy: { rules } })
+    }).then(
+      () => undefined,
+      (e: unknown) => (e instanceof Error ? e.message : String(e)),
+    )
+    if (saved) return { text: `${h.entry.agent.handle} joined ${c.name}, but its permissions weren’t saved: ${saved.replace(/\.$/, '')}.`, error: true }
+    log(`${h.entry.name}: connected ${c.name}${invite ? ' (joined with an invite)' : ''}`)
+    return { text: `${h.entry.agent.handle} is in ${c.name}, reading without asking. Posts and likes ask you first.` }
+  }
+
   /** One of the Tools tab's forms. Returns the notice to show, or a URL to send the browser to (a sign-in). */
   async function mcpAction(h: Harness, owner: string, action: string, form: URLSearchParams): Promise<{ text: string; error?: boolean } | { redirect: string }> {
     const m = h.mcp as AgentMcp
@@ -11040,6 +11088,31 @@ export function createService(opts: ServeOptions) {
     if (action === 'mcp-add') {
       const r = await addMcpServer(h, owner, form.get('url') ?? '')
       return { text: r.text, ...(r.error ? { error: true } : {}) }
+    }
+    if (action === 'mcp-connection') {
+      // A Connection (src/connections.ts): its server added at its defaults, then the vendor's sign-in when it needs one.
+      const c = connection(form.get('id'))
+      if (!c) return { text: 'Unknown connection.', error: true }
+      if (c.kind === 'atproto') return connectAtproto(h, c, form)
+      let s = servers.find((x) => x.url === c.url && x.account !== 'agent')
+      if (!s) {
+        const r = await addMcpServer(h, owner, c.url!, c.id)
+        s = r.slug ? (h.mcp as AgentMcp).servers().find((x) => x.slug === r.slug) : undefined
+        if (!s) return { text: r.text, error: true }
+      }
+      const who = m.principal(s)
+      const p = await mcpHost().probe(who, s.url!, AbortSignal.timeout(15_000))
+      if (p.status === 'ok') return { text: `${c.name} is connected, with ${p.tools.length} tool${p.tools.length === 1 ? '' : 's'}. Read-only ones run without asking; the rest ask you first.` }
+      const tools = `${agentBase(h.entry.name)}/settings?tab=tools`
+      if (p.status === 'auth' && c.auth === 'oauth') {
+        try {
+          return { redirect: await mcpHost().startSignIn(owner, h.entry.name, s.url!, undefined, who) }
+        } catch (e: unknown) {
+          return { text: `Added ${c.name}, but its sign-in didn't start: ${(e instanceof Error ? e.message : String(e)).replace(/\.$/, '')}. Try Sign in under Tools.`, error: true }
+        }
+      }
+      if (p.status === 'auth') return { redirect: `${tools}&${new URLSearchParams({ done: `Added ${c.name}. Paste a token for it to turn its tools on.` })}#mcp` }
+      return { text: `Added ${c.name}, but it didn't answer: ${p.message}`, error: true }
     }
     if (action === 'connect-app') {
       // An app's MCP server, acting as the agent's own account: added on first use, then signed in.
@@ -13402,8 +13475,13 @@ export function createService(opts: ServeOptions) {
           const x = looked.find((l) => l.s.url === app.url && l.s.account === 'agent')
           return { id: app.id, name: app.name, what: 'Code hosting', connected: !!x, ...(x ? { status: x.status } : {}) }
         }),
+        connections: CONNECTIONS.map((c) => {
+          const x = c.url ? looked.find((l) => l.s.url === c.url && l.s.account !== 'agent') : undefined
+          return { id: c.id, name: c.name, what: c.what, auth: authWords(c), kind: c.kind, connected: c.kind === 'atproto' ? atprotoConnected(h, c) : !!x, ...(x ? { slug: x.s.slug, status: x.status, ...(x.tools !== undefined ? { tools: x.tools } : {}), ...(x.always ? { always: x.always } : {}) } : {}) }
+        }),
         servers: looked
           .filter((l) => !CONNECT_APPS.some((app) => app.url === l.s.url && l.s.account === 'agent'))
+          .filter((l) => !CONNECTIONS.some((c) => c.url === l.s.url && l.s.account !== 'agent'))
           .map((l) => ({ slug: l.s.slug, host: new URL(l.s.url!).host, status: l.status, ...(l.tools !== undefined ? { tools: l.tools } : {}), ...(l.always ? { always: l.always } : {}) })),
       },
     })

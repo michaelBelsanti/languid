@@ -11,6 +11,7 @@ import { parseSpaceUri, spaceRefOf } from './space-uri.ts'
 import { parseInvite } from './colibri.ts'
 import { extraScope, scopesOfExtra } from './scopes.ts'
 import { checkMcpUrl } from './mcp-net.ts'
+import { connection, connectionFor, CONNECTIONS, DELVE_APPVIEW } from './connections.ts'
 import { NSID } from './records.ts'
 import { LINKED_AGENT_SPACE_SCOPE, SELF_AGENT_SPACE_SCOPE, TELEMETRY_SPACE_SCOPE } from './oauth.ts'
 
@@ -63,8 +64,18 @@ export async function checkScopeChange(input: unknown, published: (nsid: string)
   if (Array.isArray(a.requests)) {
     for (const r of a.requests) {
       const kind = (r as { kind?: unknown } | null)?.kind
-      if (kind !== 'oauth-scope' && kind !== 'space' && kind !== 'mcp-server') throw new Error(`requests: kind ${JSON.stringify(kind)} isn't one Languid can ask for (only "oauth-scope", "space" or "mcp-server")`)
-      const x = r as { space?: unknown; access?: unknown; url?: unknown; name?: unknown }
+      if (kind !== 'oauth-scope' && kind !== 'space' && kind !== 'mcp-server' && kind !== 'connection')
+        throw new Error(`requests: kind ${JSON.stringify(kind)} isn't one Languid can ask for (only "oauth-scope", "space", "mcp-server" or "connection")`)
+      const x = r as { space?: unknown; access?: unknown; url?: unknown; name?: unknown; id?: unknown }
+      if (kind === 'connection') {
+        const c = connection(typeof x.id === 'string' ? x.id.trim().toLowerCase() : undefined)
+        if (!c) throw new Error(`a "connection" request needs id, one of: ${CONNECTIONS.filter((y) => y.kind === 'mcp').map((y) => y.id).join(', ')}`)
+        if (c.kind !== 'mcp' || !c.url)
+          throw new Error(`${c.name} needs no request: call its methods with xrpc (service "${DELVE_APPVIEW}"). Your owner joins it with an invite on Settings → Apps.`)
+        // As an MCP server request, with the catalog's address and name: the card says Connect <name>.
+        Object.assign(r as object, { kind: 'mcp-server', url: c.url, name: c.name, connection: c.id })
+        continue
+      }
       if (kind === 'mcp-server' && typeof x.url !== 'string') throw new Error('an "mcp-server" request needs url: the server\'s https:// address')
       if (kind === 'mcp-server' && x.name !== undefined && typeof x.name !== 'string') throw new Error('an "mcp-server" request\'s name is a string')
       if (kind === 'space' && !spaceRefOf(x.space)) throw new Error('a "space" request needs space: a Space URI, like at:space/did:plc:.../<type>/<key>')
@@ -82,7 +93,8 @@ export async function checkScopeChange(input: unknown, published: (nsid: string)
       // Only https servers on the public internet; the host checks again, against the agent's servers, when it adds one.
       const url = checkMcpUrl(r.url.slice(0, 2000)).toString()
       const name = r.name?.replace(/\s+/g, ' ').trim().slice(0, 40)
-      if (!requests.some((x) => x.kind === 'mcp-server' && x.url === url)) requests.push({ kind: 'mcp-server', url, ...(name ? { name } : {}) })
+      const known = connectionFor(url)
+      if (!requests.some((x) => x.kind === 'mcp-server' && x.url === url)) requests.push({ kind: 'mcp-server', url, ...(known ? { name: known.name, connection: known.id } : name ? { name } : {}) })
       continue
     }
     if (r.kind === 'space') {

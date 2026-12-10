@@ -4,6 +4,7 @@
 // Forms post to the agent's own settings handlers with `to`, which sends the owner back here.
 
 import type { Choice } from './abilities.ts'
+import { CONNECTION_MARKS } from './connection-icons.ts'
 import { CHEVRON, KIT_CSS, section, tag } from './ui-kit.ts'
 import { esc, toast, page, type Page } from './web.ts'
 
@@ -22,6 +23,20 @@ export interface AppsServer {
   status: 'ok' | 'auth' | 'error'
 }
 
+export interface AppsConnection {
+  id: string
+  name: string
+  what: string
+  /** How it signs in, in a word or two. */
+  auth: string
+  kind: 'mcp' | 'atproto'
+  connected: boolean
+  slug?: string
+  status?: AppsServer['status']
+  tools?: number
+  always?: number
+}
+
 export interface AppsView {
   agents: AppsAgent[]
   /** The agent shown; undefined when the owner has none. */
@@ -35,6 +50,8 @@ export interface AppsView {
     colibri?: { spaces: boolean }
     /** Apps the agent signs in to as its own account (CONNECT_APPS): connected once added. */
     connect: { id: string; name: string; what: string; connected: boolean; status?: AppsServer['status'] }[]
+    /** Connections (src/connections.ts): MCP ones are in Tools once connected, atproto ones in Apps. */
+    connections?: AppsConnection[]
     servers: AppsServer[]
   }
   mcpUrl: string
@@ -53,14 +70,19 @@ const CSS =
   '.k-row .k-sub code{font-size:var(--t-xs);background:none;padding:0}' +
   '.k-row .k-do button.k-quiet{color:var(--muted)}.app-body>main .k-row .k-do button.k-quiet:hover{color:var(--fg)}' +
   '.ap-add{margin-top:var(--s-3)}' +
+  '.k-row .k-av svg{width:1rem;height:1rem;fill:currentColor}' +
+  '.ap-join{display:flex;gap:var(--s-2);align-items:center}.ap-join input{flex:0 1 9rem;width:9rem;min-width:0}.ap-join button{flex:none;white-space:nowrap}' +
+  '@media (max-width:560px){.ap-join input{flex-basis:6.5rem;width:6.5rem}}' +
   '</style>'
 
-const av = (letter: string, on: boolean) => `<span class="k-av${on ? ' on' : ''}" aria-hidden="true">${esc(letter)}</span>`
+/** A row's circle: the service's mark when there is one, else its letter. */
+const av = (letter: string, on: boolean, mark?: string) =>
+  `<span class="k-av${on ? ' on' : ''}" aria-hidden="true">${mark && CONNECTION_MARKS[mark] ? `<svg viewBox="0 0 24 24"><path d="${CONNECTION_MARKS[mark]}"/></svg>` : esc(letter)}</span>`
 const sub = (parts: string[]) => parts.filter(Boolean).map(esc).join(' · ')
-const linkRow = (href: string, letter: string, on: boolean, title: string, line: string, right = '') =>
-  `<li><a class="k-row" href="${esc(href)}">${av(letter, on)}<span class="k-main"><span class="k-title">${esc(title)}</span>${line ? `<span class="k-sub">${line}</span>` : ''}</span>${right}${CHEVRON}</a></li>`
-const plainRow = (letter: string, on: boolean, title: string, line: string, right: string) =>
-  `<li><div class="k-row">${av(letter, on)}<span class="k-main"><span class="k-title">${esc(title)}</span>${line ? `<span class="k-sub">${line}</span>` : ''}</span><span class="k-do">${right}</span></div></li>`
+const linkRow = (href: string, letter: string, on: boolean, title: string, line: string, right = '', mark?: string) =>
+  `<li><a class="k-row" href="${esc(href)}">${av(letter, on, mark)}<span class="k-main"><span class="k-title">${esc(title)}</span>${line ? `<span class="k-sub">${line}</span>` : ''}</span>${right}${CHEVRON}</a></li>`
+const plainRow = (letter: string, on: boolean, title: string, line: string, right: string, mark?: string) =>
+  `<li><div class="k-row">${av(letter, on, mark)}<span class="k-main"><span class="k-title">${esc(title)}</span>${line ? `<span class="k-sub">${line}</span>` : ''}</span><span class="k-do">${right}</span></div></li>`
 const hidden = (name: string, value: string) => `<input type="hidden" name="${esc(name)}" value="${esc(value)}">`
 const copy = (text: string, label = 'Copy') => `<button type="button" class="k-quiet" data-copy-text="${esc(text)}">${esc(label)}</button>`
 
@@ -86,10 +108,12 @@ export function appsHubPage(v: AppsView): Page {
   const head = `<div class="k-head"><div><h1>Apps</h1>${agentPills(v, '/settings/apps')}</div></div>`
   let apps = ''
   let tools = ''
+  let connect = ''
   if (a) {
+    const conns = a.connections ?? []
     const b = a.bluesky
     const appRows =
-      linkRow(`/settings/apps/bluesky#agent-${encodeURIComponent(a.name)}`, 'B', true, 'Bluesky', sub([a.handle, wakeWords(b.wake), postWords(b.post)])) +
+      linkRow(`/settings/apps/bluesky#agent-${encodeURIComponent(a.name)}`, 'B', true, 'Bluesky', sub([a.handle, wakeWords(b.wake), postWords(b.post)]), '', 'bluesky') +
       (a.colibri ? linkRow(`${a.base}/settings/colibri`, 'C', a.colibri.spaces, 'Colibri', a.colibri.spaces ? 'In a Space' : 'Join a Space') : '') +
       a.connect
         .map((c) =>
@@ -103,9 +127,27 @@ export function appsHubPage(v: AppsView): Page {
                 `<form method="post" action="${esc(a.base)}/settings">${hidden('action', 'connect-app')}${hidden('app', c.id)}${hidden('to', '/settings/apps')}<button class="small">Connect</button></form>`,
               ),
         )
+        .join('') +
+      conns
+        .filter((c) => c.kind === 'atproto' && c.connected)
+        .map((c) => plainRow(c.name.slice(0, 1), true, c.name, esc(sub([c.what, 'Reads without asking', 'Posts ask first'])), ''))
         .join('')
     apps = section('Apps', `<ul class="k-list">${appRows}</ul>`)
-    const serverRows = a.servers
+    const connRows = conns
+      .filter((c) => c.kind === 'mcp' && c.connected)
+      .map((c) =>
+        linkRow(
+          `${a.base}/settings?tab=tools#mcp`,
+          c.name.slice(0, 1),
+          c.status === 'ok',
+          c.name,
+          sub([c.what, c.tools !== undefined ? `${c.tools} tool${c.tools === 1 ? '' : 's'}` : '', c.always ? `${c.always} without asking` : '']),
+          c.status === 'auth' ? tag('Needs sign-in', 'bad') : c.status === 'error' ? tag('Unreachable', 'bad') : '',
+          c.id,
+        ),
+      )
+      .join('')
+    const serverRows = connRows + a.servers
       .map((s) =>
         linkRow(
           `${a.base}/settings?tab=tools#mcp`,
@@ -123,6 +165,24 @@ export function appsHubPage(v: AppsView): Page {
         `<form method="post" action="${esc(a.base)}/settings" class="k-inline${serverRows ? ' ap-add' : ''}">${hidden('action', 'mcp-add')}${hidden('to', '/settings/apps')}` +
         `<input name="url" type="url" placeholder="https://mcp.example.com/mcp" aria-label="MCP server address" spellcheck="false" autocapitalize="off" required><button>Add server</button></form>`,
     )
+    const form = (c: AppsConnection, inner: string) =>
+      `<form method="post" action="${esc(a.base)}/settings"${c.kind === 'atproto' ? ' class="ap-join"' : ''}>${hidden('action', 'mcp-connection')}${hidden('id', c.id)}${hidden('to', '/settings/apps')}${inner}</form>`
+    const rows = conns
+      .filter((c) => !c.connected)
+      .map((c) =>
+        plainRow(
+          c.name.slice(0, 1),
+          false,
+          c.name,
+          esc(sub([c.what, c.auth])),
+          c.kind === 'atproto'
+            ? form(c, `<input name="invite" placeholder="Invite" aria-label="${esc(c.name)} invite" spellcheck="false" autocapitalize="off" autocomplete="off"><button class="small">Join</button>`)
+            : form(c, '<button class="small">Connect</button>'),
+          c.id,
+        ),
+      )
+      .join('')
+    if (rows) connect = section('Connect', `<ul class="k-list">${rows}</ul>`)
   }
   const from = section(
     a ? `Talk to ${a.label} from` : 'Talk to your agents from',
@@ -136,5 +196,5 @@ export function appsHubPage(v: AppsView): Page {
     `<a href="/docs/mcp" target="_blank" rel="noopener">How it works</a>`,
   )
   // Connect for an agent on its owner's own account redirects to the app's sign-in page on another site: form-action must allow it.
-  return page(200, 'Apps · Languid', KIT_CSS + CSS + head + toast(v.notice) + apps + tools + from, { path: '/settings/apps', app: true, settings: true, formAction: "'self' https:" })
+  return page(200, 'Apps · Languid', KIT_CSS + CSS + head + toast(v.notice) + apps + tools + connect + from, { path: '/settings/apps', app: true, settings: true, formAction: "'self' https:" })
 }

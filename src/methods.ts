@@ -1624,7 +1624,7 @@ const notificationsMethod: Method = {
 /** OAuth access is only for an agent on its owner's account; joining a Space or adding an MCP server is for any agent. */
 function selfForScopes(change: ScopeChange, store: AgentStore) {
   if (store.entry.self || !needsSignIn(change.requests)) return
-  throw new Error(`${store.entry.agent.handle} signs in with its own password and has every OAuth permission; ask only for "space" or "mcp-server" requests`)
+  throw new Error(`${store.entry.agent.handle} signs in with its own password and has every OAuth permission; ask only for "space", "mcp-server" or "connection" requests`)
 }
 
 const requestScopesMethod: Method = {
@@ -1634,7 +1634,7 @@ const requestScopesMethod: Method = {
     "Ask your owner for more access: to join a Space, to add a remote MCP server to your tools, or more OAuth access on the account you run as. To read a Space or group, use space_read (load_tools spaces) first: it names what to ask for. " +
     'A Space: { kind: "space", space: "at:space/<owner DID>/<type>/<key>", access: "read" | "write" }. If it is your owner\'s, their yes adds you; otherwise send the Space\'s owner the link in `spaces[].link`. A Colibri channel\'s URI: you ask Colibri to join (add invite if you have one); moderators approve in Colibri or at the link. An org.atgrp.* Space: the group\'s admins decide in its app. Answers come to this thread as messages. ' +
     'OAuth access (only on your owner\'s own account): { kind: "oauth-scope", scope }, as a ScopeMissingError names it, e.g. "rpc:*?aud=did:web:api.bsky.chat#bsky_chat". Your owner signs in again to grant it; this thread gets a message when they have: then try again. ' +
-    'An MCP server: { kind: "mcp-server", url: "https://...", name? }. Your owner\'s yes adds it and turns its tools on: read-only ones run without asking, the rest ask your owner first. Its tools are yours from your next step; if it needs a sign-in, the result has a link for your owner. ' +
+    'An MCP server: { kind: "mcp-server", url, name? }, or one Languid checked: { kind: "connection", id: "linear" } (a wrong id lists them). Your owner\'s yes adds it from your next step: read-only tools run without asking, the rest ask first. ' +
     'reason: a sentence for your owner (and the Space\'s owner).',
   input: obj(
     {
@@ -1642,13 +1642,14 @@ const requestScopesMethod: Method = {
         type: 'array',
         items: obj(
           {
-            kind: { type: 'string', enum: ['space', 'mcp-server', 'oauth-scope'] },
+            kind: { type: 'string', enum: ['space', 'mcp-server', 'connection', 'oauth-scope'] },
             space: str('kind "space": the Space to join (at:space/... URI)'),
             access: { type: 'string', enum: ['read', 'write'], description: 'kind "space": read (default), or read and write' },
             invite: str('kind "space", Colibri only: an invite link or code, if you have one'),
             scope: str('kind "oauth-scope": an OAuth permission'),
             url: str('kind "mcp-server": the server\'s https:// URL'),
             name: str('kind "mcp-server": a short name for it, if you like'),
+            id: str('kind "connection"'),
           },
           ['kind'],
         ),
@@ -1682,7 +1683,9 @@ const requestScopesMethod: Method = {
       kind === 'space'
         ? `ask to ${spaces.length === 1 ? `${accessWords(spaces[0].access)} in the Space ${spaceWords(spaces[0].space)}` : `join ${spaces.length} Spaces`}`
         : kind === 'mcp-server'
-          ? `ask to add ${servers.length === 1 ? `the MCP server ${new URL(servers[0].url).host}` : `${servers.length} MCP servers`}`
+          ? servers.every((r) => r.connection && r.name)
+            ? `ask to connect ${servers.map((r) => r.name).join(' and ')}`
+            : `ask to add ${servers.length === 1 ? `the MCP server ${new URL(servers[0].url).host}` : `${servers.length} MCP servers`}`
           : kind === 'mixed'
             ? 'ask for more access'
             : `ask for more access on ${store.entry.agent.handle}`

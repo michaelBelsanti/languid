@@ -13,7 +13,7 @@ export type ScopeRequest =
   /** Join a Space as a member (src/space-access.ts): any agent, not only one on its owner's account. */
   | { kind: 'space'; space: string; access: 'read' | 'write'; invite?: string }
   /** Add a remote MCP server to the agent's tools (server.ts addMcpServer): any agent. Its tools start on: Always if read-only, else Ask. */
-  | { kind: 'mcp-server'; url: string; name?: string }
+  | { kind: 'mcp-server'; url: string; name?: string; connection?: string }
 
 /** Whether every request joins a Space: such a change needs no new sign-in for the agent's account. */
 export const onlySpaces = (rs: readonly ScopeRequest[]) => rs.length > 0 && rs.every((r) => r.kind === 'space')
@@ -42,7 +42,7 @@ function describeSpace(r: { space: string; access: 'read' | 'write' }): string {
 
 /** One request in words: describeScope for a scope, "Read and write in club-notes (app.example.chat)" for a Space. */
 export const describeRequest = (r: ScopeRequest) =>
-  r.kind === 'space' ? describeSpace(r) : r.kind === 'mcp-server' ? `Add the MCP server ${r.name ? `${r.name} at ` : ''}${r.url}` : describeScope(r.scope)
+  r.kind === 'space' ? describeSpace(r) : r.kind === 'mcp-server' ? (r.connection && r.name ? `Connect ${r.name} (${r.url})` : `Add the MCP server ${r.name ? `${r.name} at ` : ''}${r.url}`) : describeScope(r.scope)
 
 /** A request as it is: the scope, or the Space's URI. */
 export const requestText = (r: ScopeRequest) => (r.kind === 'space' ? r.space : r.kind === 'mcp-server' ? r.url : r.scope)
@@ -157,10 +157,11 @@ export function permissionLabels(scopes: readonly string[], says?: (scope: strin
 export function requestsOf(a: { requests?: unknown; scopes?: unknown } | undefined): ScopeRequest[] {
   const out: ScopeRequest[] = []
   if (Array.isArray(a?.requests)) {
-    for (const r of a.requests as { kind?: unknown; scope?: unknown; space?: unknown; access?: unknown; invite?: unknown; url?: unknown; name?: unknown }[]) {
+    for (const r of a.requests as { kind?: unknown; scope?: unknown; space?: unknown; access?: unknown; invite?: unknown; url?: unknown; name?: unknown; connection?: unknown }[]) {
       if (r?.kind === 'oauth-scope' && typeof r.scope === 'string') out.push({ kind: 'oauth-scope', scope: r.scope })
       else if (r?.kind === 'space' && typeof r.space === 'string') out.push({ kind: 'space', space: r.space, access: r.access === 'write' ? 'write' : 'read', ...(typeof r.invite === 'string' ? { invite: r.invite } : {}) })
-      else if (r?.kind === 'mcp-server' && typeof r.url === 'string') out.push({ kind: 'mcp-server', url: r.url, ...(typeof r.name === 'string' && r.name.trim() ? { name: r.name.trim() } : {}) })
+      else if (r?.kind === 'mcp-server' && typeof r.url === 'string')
+        out.push({ kind: 'mcp-server', url: r.url, ...(typeof r.name === 'string' && r.name.trim() ? { name: r.name.trim() } : {}), ...(typeof r.connection === 'string' ? { connection: r.connection } : {}) })
     }
   }
   if (Array.isArray(a?.scopes)) for (const s of a.scopes) if (typeof s === 'string') out.push({ kind: 'oauth-scope', scope: s })
@@ -270,8 +271,11 @@ export function accessCard(who: string, change: ScopeChange, names: Record<strin
   }
   // MCP servers only.
   if (rs.every((r) => r.kind === 'mcp-server')) {
-    const hosts = (rs as Extract<ScopeRequest, { kind: 'mcp-server' }>[]).map((r) => r.name ?? new URL(r.url).host)
-    return { q: `Let ${who} add ${list(hosts)}?`, what: [], next: 'Its read-only tools run without asking. The rest ask you first.', details }
+    const servers = rs as Extract<ScopeRequest, { kind: 'mcp-server' }>[]
+    const hosts = servers.map((r) => r.name ?? new URL(r.url).host)
+    // Connections (src/connections.ts) by name: "Let Void connect Sentry and Linear?"
+    const verb = servers.every((r) => r.connection) ? 'connect' : 'add'
+    return { q: `Let ${who} ${verb} ${list(hosts)}?`, what: [], next: 'Its read-only tools run without asking. The rest ask you first.', details }
   }
   // Anything else: each thing in words, once.
   const what = [...new Set(rs.map((r) => (r.kind === 'oauth-scope' && readGrantAuthority(r.scope) ? `Read ${nameOf(readGrantAuthority(r.scope)!)}` : describeRequest(r))))]
