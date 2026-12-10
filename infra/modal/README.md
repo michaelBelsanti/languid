@@ -53,6 +53,8 @@ modal run infra/modal/steps.py::smoke     # one model-free step through the imag
 
 Redeploy when `src/step.ts`, `src/step-worker.ts` or pi's version changes: the image copies those two files and pins pi.
 
+`steps.py` and `jobs.py` set their own image builder version (`MODAL_IMAGE_BUILDER_VERSION = "2026.10"` at the top of each file), so they don't use the workspace default (2023.12, the oldest Modal supports) or a computer's own Modal config. A computer that runs `just deploy-host` needs a Modal client that knows that version (1.6.4 or newer does).
+
 # LoRA adapters
 
 `lora.py`, app `lora`: LoRA SFT of a small open model (default `Qwen/Qwen3.5-9B`) on one GPU, and a vLLM server for the base and every adapter in the `lora-adapters` volume (multi-LoRA, OpenAI-compatible, native tool calls through the `qwen3_coder` parser). Both scale to zero: `train` exits when it's done or at `LORA_TRAIN_TIMEOUT` (90 minutes), and `serve` keeps no container warm (`min_containers=0`, five-minute scaledown). Ask Cameron before running either: they bill by the GPU-hour.
