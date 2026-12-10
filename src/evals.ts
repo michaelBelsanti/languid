@@ -31,7 +31,7 @@ import type { StateView } from './state-access.ts'
 import { parseSpaceUri } from './space-uri.ts'
 import { budgetRefusal } from './owners.ts'
 import { AUTO_MODEL } from './auto-approve.ts'
-import { sendsOf } from './outbound-sends.ts'
+import { NOT_RUN, sendsOf } from './outbound-sends.ts'
 import { FixtureRun, historyMessages, renderInbound, type Fixtures, type HistorySpec, type InboundTurn } from './eval-fixtures.ts'
 import { decisionAvailable, decisionJudge, decisionUsable, isDecisionModel, judgeByDecision, type DecisionJudge } from './decision-judge.ts'
 
@@ -323,8 +323,6 @@ function scored(v: unknown, fallback: string): Graded {
   return { verdict: s >= 500 ? 'pass' : 'fail', score: s, reason: show(reason, 900) }
 }
 
-/** A tool result that says the call never ran: its arguments failed validation, or were cut off (src/harness.ts runCalls). */
-const NOT_RUN = /^(Validation failed for tool|Tool call "[^"]*" was not executed)/
 
 /**
  * What a script check sees: the step, plus `toolCalls` (each tool call and nested XRPC method by name

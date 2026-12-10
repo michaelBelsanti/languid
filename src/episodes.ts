@@ -19,7 +19,7 @@
 
 import { createHash } from 'node:crypto'
 import type { AtifStep, AtifTrajectory } from './atif.ts'
-import { sendsOf, type Channel } from './outbound-sends.ts'
+import { sendsOf, sendsRun, type Channel } from './outbound-sends.ts'
 import { stubResult } from './tool-stubs.ts'
 import { judgeChecks, looped, markFlagged, rightAction, type Criterion, type EpisodeJudge, type Validation } from './episode-checks.ts'
 
@@ -189,7 +189,7 @@ export function episodesFrom(t: AtifTrajectory, opts: { channels?: Channel[]; th
       ? { kind: rated.verdict === 'good' || rated.verdict === 'up' ? 'thumbs-up' : 'thumbs-down', ...(rated.record ? { ref: rated.record } : {}), ...(rated.note ? { note: clip(rated.note, 1000) } : {}) }
       : { kind: 'generated-wake', ...(typeof record === 'string' ? { ref: record } : opts.thread ? { ref: opts.thread } : {}) }
     const recordedReply = clip(did.map((d) => d.message ?? '').filter(Boolean).at(-1) ?? '', 4000)
-    const sent = recorded.reduce((n, r) => n + sendsOf(r.name, r.args), 0)
+    const sent = recorded.reduce((n, r) => n + sendsRun(r), 0)
     const base = { channel, context: key, maxSteps, recorded, source, ...(recordedReply ? { recordedReply } : {}), ...(s.timestamp ? { at: s.timestamp } : {}), ...(opts.thread ? { thread: opts.thread } : {}), holdout: false }
     const messages = [...before, { role: 'user' as const, text }]
     const echo = isEcho(text)
@@ -345,6 +345,13 @@ export interface EpisodeResult {
   error?: string
 }
 
+/** The harness's refusal for a call missing a required argument (its text matches NOT_RUN), or undefined when it would run. */
+export function notRun(c: EpCall, ctx: EpContext): string | undefined {
+  const required = (ctx.tools.find((t) => t.name === c.name)?.parameters as { required?: unknown } | undefined)?.required
+  const missing = Array.isArray(required) ? required.filter((k): k is string => typeof k === 'string' && !(k in c.args)) : []
+  return missing.length ? `Validation failed for tool "${c.name}": missing required ${missing.map((k) => `"${k}"`).join(', ')}` : undefined
+}
+
 /** What scores a replay beyond Stopped: the judge's questions and which checks are flagged. */
 export interface CheckOptions {
   judge?: EpisodeJudge
@@ -369,9 +376,11 @@ export async function runEpisode(e: Episode, ctx: EpContext, step: StepFn, opts:
       const r = await step(ctx, messages)
       cost += r.costUsd ?? 0
       messages.push({ role: 'assistant', text: r.text, ...(r.calls.length ? { calls: r.calls } : {}) })
+      // A call the harness would refuse before running it (a required argument missing) sends nothing, as in evals (NOT_RUN).
+      const refused = new Map(r.calls.map((c) => [c.id, notRun(c, ctx)]))
       for (const c of r.calls) {
         calls.push(c.name)
-        sends += sendsOf(c.name, c.args)
+        if (!refused.get(c.id)) sends += sendsOf(c.name, c.args)
       }
       if (!r.calls.length) {
         final = r.text
@@ -383,7 +392,8 @@ export async function runEpisode(e: Episode, ctx: EpContext, step: StepFn, opts:
         break
       }
       for (const c of r.calls) {
-        const { text, isError } = stubResult(c, { recorded: e.recorded, tools: ctx.tools })
+        const why = refused.get(c.id)
+        const { text, isError } = why ? { text: why, isError: true } : stubResult(c, { recorded: e.recorded, tools: ctx.tools })
         made.push({ ...c, text })
         messages.push({ role: 'tool', id: c.id, name: c.name, text, ...(isError ? { isError } : {}) })
       }

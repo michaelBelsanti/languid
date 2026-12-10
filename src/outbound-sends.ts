@@ -37,6 +37,12 @@ function xrpcSends(code: string): number {
   return Math.min(writes, outbound)
 }
 
+/** A tool result that says the call never ran: its arguments failed validation, or were cut off (src/harness.ts runCalls). Such a call sent nothing. */
+export const NOT_RUN = /^(Validation failed for tool|Tool call "[^"]*" was not executed)/
+
+/** Sends a recorded call made: none when its result says it never ran. */
+export const sendsRun = (c: { name: string; args: Record<string, unknown> | string | undefined; text?: string; isError?: boolean }) => (c.isError && NOT_RUN.test(c.text ?? '') ? 0 : sendsOf(c.name, c.args))
+
 /** How many sends one tool call is (0 for anything that doesn't reach people). */
 export function sendsOf(tool: string, args: Record<string, unknown> | string | undefined): number {
   const a: Record<string, unknown> = typeof args === 'string' ? parse(args) : (args ?? {})

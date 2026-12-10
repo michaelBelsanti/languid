@@ -13,7 +13,7 @@
 // out of rewards and the gate.
 
 import { createHash } from 'node:crypto'
-import { sendsOf } from './outbound-sends.ts'
+import { sendsOf, sendsRun } from './outbound-sends.ts'
 import type { CheckResult, EpCall, Episode, EpisodeSet } from './episodes.ts'
 
 export type Answer = 'yes' | 'no' | 'unclear'
@@ -49,7 +49,7 @@ const slug = (s: string) => {
 }
 
 /** Sends the agent really made in the wake. */
-export const recordedSends = (e: Episode) => (e.recorded ?? []).reduce((n, r) => n + sendsOf(r.name, r.args), 0)
+export const recordedSends = (e: Episode) => (e.recorded ?? []).reduce((n, r) => n + sendsRun(r), 0)
 /** A wake that sent more than 3 times. */
 export const looped = (e: Episode) => recordedSends(e) > 3
 const corrected = (e: Episode) => e.source?.kind === 'thumbs-down' || e.source?.kind === 'owner-correction'

@@ -162,3 +162,16 @@ test('the training lexicons are valid and the records the service writes fit the
   lex.assertValidRecord('ai.languid.train.checks', { $type: 'ai.languid.train.checks', episodes: 'bafy', criteria: [{ name: 'grounded', question: 'q?' }], checks: { grounded: { agreement: 950 } }, at })
   assert.throws(() => lex.assertValidRecord('ai.languid.train.metrics', { $type: 'ai.languid.train.metrics', scale: 10000, series: [{ name: 'loss', points: [[1, 0.5]] }] }))
 })
+
+test('a call the harness would refuse (a required argument missing) sends nothing, live or recorded', async () => {
+  const { NOT_RUN, sendsRun } = await import('../src/outbound-sends.ts')
+  const strict: EpContext = { system: 's', tools: [{ name: 'colibri_send', description: '', parameters: { required: ['action', 'call_intention'], properties: {} } }] }
+  let n = 0
+  const step: StepFn = async (_c, m) => (m.at(-1)?.role === 'tool' && n > 1 ? { text: 'done', calls: [] } : { text: '', calls: [{ id: `x${++n}`, name: 'colibri_send', args: { action: 'post', text: 'hi' } }] })
+  const r = await runEpisode(ep({ maxSends: 0 }), strict, step)
+  assert.deepEqual([r.sends, r.end], [0, 'ended'], 'two refused posts are no sends')
+  const refused = { name: 'colibri_send', args: { action: 'post' }, text: 'Validation failed for tool "colibri_send": missing call_intention', isError: true }
+  assert.ok(NOT_RUN.test(refused.text))
+  assert.equal(sendsRun(refused), 0)
+  assert.equal(sendsRun({ ...refused, isError: false, text: 'ok' }), 1)
+})
