@@ -250,6 +250,9 @@ pub enum Turn {
         text: String,
         #[serde(default)]
         steps: usize,
+        /// Those steps, as the service words them.
+        #[serde(default)]
+        calls: Vec<Step>,
         #[serde(default)]
         error: Option<String>,
     },
@@ -257,6 +260,22 @@ pub enum Turn {
     Routine { name: String, goal: String },
     /// A task's result coming back.
     Task { title: String, outcome: String, reply: String },
+}
+
+/// One step of a turn, as the chat's fold says it (the service's words).
+#[derive(Clone, Debug, Deserialize)]
+pub struct Step {
+    #[serde(default)]
+    pub what: String,
+    #[serde(default)]
+    pub call: String,
+    #[serde(default)]
+    pub r#where: String,
+    /// done, failed or running.
+    #[serde(default)]
+    pub status: String,
+    #[serde(default)]
+    pub output: Option<String>,
 }
 
 impl Turn {

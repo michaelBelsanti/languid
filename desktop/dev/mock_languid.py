@@ -85,9 +85,16 @@ THREADS["scout"] += [{"rkey": f"3mold{i:02}", "name": f"Older thread {i}", "upda
 REPLY = "Here's a short plan.\n\nMonday, finish the desktop app's chat view. Tuesday, try it on the Mac. The rest of the week stays open for whatever that turns up."
 
 
+STEPS = [
+    {"what": "Read the CI log", "call": "gh run view 9921 --log-failed", "where": "bash on cumulus", "status": "done", "output": "error: two copies of @atproto/lex (0.3.1, 0.4.0)"},
+    {"what": "Check which packages pull the old parser", "call": "pnpm why @atproto/lex", "where": "bash on cumulus", "status": "failed", "output": "ERR_PNPM_NO_IMPORTER_MANIFEST_FOUND"},
+    {"what": "packages/api/package.json", "call": "packages/api/package.json", "where": "read on cumulus", "status": "done", "output": "{ \"dependencies\": { \"@atproto/lex\": \"^0.3.1\" } }"},
+]
+
+
 def items(turns: list) -> list:
     """The thread as the service lays it out for apps (ai.languid.thread.getItems)."""
-    out, steps = [], 0
+    out, steps = [], []
     for m in turns:
         c = m["content"]
         text = c if isinstance(c, str) else "\n\n".join(p["text"] for p in c if p.get("type") == "text")
@@ -98,12 +105,14 @@ def items(turns: list) -> list:
                 out.append({"kind": "routine", "name": name, "goal": goal, "at": ""})
             else:
                 out.append({"kind": "you", "text": text, "at": ""})
-            steps = 0
+            steps = []
         elif m["role"] == "assistant":
             if text:
-                out.append({"kind": "reply", "text": text, "steps": steps, "at": ""})
-                steps = 0
-            steps += sum(1 for p in c if isinstance(c, list) and p.get("type") == "toolCall")
+                out.append({"kind": "reply", "text": text, "steps": len(steps), "calls": steps, "at": ""})
+                steps = []
+            for p in (c if isinstance(c, list) else []):
+                if p.get("type") == "toolCall":
+                    steps.append(STEPS[len(steps) % len(STEPS)])
     return out
 
 

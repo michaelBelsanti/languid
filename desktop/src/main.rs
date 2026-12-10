@@ -149,6 +149,9 @@ struct Languid {
     /// The Copy button just used, which says Copied for a moment.
     copied: Option<String>,
     copied_reset: Option<Task<()>>,
+    /// Folds opened to show their steps (by turn), and steps opened to show their output.
+    opened_steps: std::collections::HashSet<usize>,
+    opened_output: std::collections::HashSet<(usize, usize)>,
     /// Routine markers opened to show the goal, by turn.
     opened: std::collections::HashSet<usize>,
 }
@@ -198,6 +201,8 @@ impl Languid {
             answering: Default::default(),
             approvals_poll: None,
             opened: Default::default(),
+            opened_steps: Default::default(),
+            opened_output: Default::default(),
             copied: None,
             memory: None,
             routines: None,
@@ -476,6 +481,10 @@ impl Languid {
             // Leave the run going on the service; stop following it here.
             self.live = None;
             self.poller = None;
+        }
+        if self.thread.as_ref() != Some(&rkey) {
+            self.opened_steps.clear();
+            self.opened_output.clear();
         }
         self.thread = Some(rkey.clone());
         self.error = None;
@@ -2373,19 +2382,88 @@ impl Languid {
                     );
                     last_user = false;
                 }
-                Turn::Reply { text, steps, error } => {
+                Turn::Reply { text, steps, calls, error } => {
                     let mut reply = div().flex().flex_col().gap(px(S2)).when(last_user, |d| d.mt(px(S2)));
                     if *steps > 0 {
+                        // The fold: one line, Done and the count; open, the steps hang off a hairline.
+                        let open = self.opened_steps.contains(&n);
+                        let failed = calls.iter().filter(|c| c.status == "failed").count();
                         reply = reply.child(
                             div()
+                                .id(SharedString::from(format!("fold-{n}")))
                                 .flex()
                                 .items_center()
                                 .gap(px(S2))
                                 .text_size(px(T_SM))
                                 .text_color(t.muted)
+                                .when(!calls.is_empty(), |d| d.cursor_pointer().hover(move |s| s.text_color(t.fg)))
                                 .child("✓")
-                                .child(format!("Done · {steps} step{}", if *steps == 1 { "" } else { "s" })),
+                                .child(format!(
+                                    "Done · {steps} step{}{}",
+                                    if *steps == 1 { "" } else { "s" },
+                                    if failed > 0 { format!(" · {failed} didn't work") } else { String::new() }
+                                ))
+                                .when(!calls.is_empty(), |d| d.child(div().text_color(t.faint).child(if open { "▴" } else { "▾" })))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    if !this.opened_steps.remove(&n) {
+                                        this.opened_steps.insert(n);
+                                    }
+                                    cx.notify();
+                                })),
                         );
+                        if open {
+                            let mut list = div().ml(px(5.)).pl(px(S4)).border_l_1().border_color(t.hair).flex().flex_col().gap(px(S2));
+                            for (k, c) in calls.iter().enumerate() {
+                                let key = (n, k);
+                                let out_open = self.opened_output.contains(&key);
+                                let glyph = match c.status.as_str() {
+                                    "failed" => svg().path("x.svg").size(px(10.)).flex_none().text_color(t.muted).into_any_element(),
+                                    "running" => running(t).into_any_element(),
+                                    _ => div().text_color(t.muted).child("✓").into_any_element(),
+                                };
+                                list = list.child(
+                                    div()
+                                        .id(SharedString::from(format!("step-{n}-{k}")))
+                                        .flex()
+                                        .flex_col()
+                                        .gap(px(2.))
+                                        .when(c.output.is_some(), |d| d.cursor_pointer())
+                                        .child(div().flex().items_center().gap(px(S2)).text_size(px(T_SM)).text_color(t.ink2).child(glyph).child(c.what.clone()))
+                                        .child(
+                                            div()
+                                                .flex()
+                                                .gap(px(S2))
+                                                .pl(px(S5))
+                                                .text_size(px(T_XS))
+                                                .text_color(t.muted)
+                                                .when(c.call != c.what, |d| d.child(div().font_family(MONO).overflow_hidden().whitespace_nowrap().text_ellipsis().max_w(px(380.)).child(c.call.clone())))
+                                                .child(c.r#where.clone()),
+                                        )
+                                        .when(out_open, |d| {
+                                            d.child(
+                                                div()
+                                                    .ml(px(S5))
+                                                    .mt(px(S1))
+                                                    .bg(t.code)
+                                                    .rounded(px(R_BLOCK))
+                                                    .px(px(S3))
+                                                    .py(px(S2))
+                                                    .font_family(MONO)
+                                                    .text_size(px(T_XS))
+                                                    .text_color(t.fg)
+                                                    .child(c.output.clone().unwrap_or_default()),
+                                            )
+                                        })
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            if !this.opened_output.remove(&key) {
+                                                this.opened_output.insert(key);
+                                            }
+                                            cx.notify();
+                                        })),
+                                );
+                            }
+                            reply = reply.child(list);
+                        }
                     }
                     // The reply: full ink, and the only thing with Copy.
                     if !text.is_empty() {
