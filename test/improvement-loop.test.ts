@@ -125,7 +125,7 @@ test('changeCard and Inbox render service-verified proof without Allow all', () 
 
 test('a routine on failing standards runs fires only on baseline failures, and eval_propose always asks', () => {
   const nowMs = Date.parse('2026-11-25T12:00:00Z')
-  const fixer = { trigger: CHANGE_OPTIONS.find((o) => o.key === 'standards-fail')!.trigger }
+  const fixer = { trigger: CHANGE_OPTIONS.find((o) => o.key === 'eval-fail')!.trigger }
   // Fixer only fires on baseline failures (never on passing runs or candidate runs, avoiding loops).
   const trigger = fixer.trigger as Extract<NonNullable<typeof fixer.trigger>, { type: 'recordWritten' }>
   const since = '2026-11-25T00:00:00.000Z'
@@ -150,7 +150,7 @@ test('a routine on failing standards runs fires only on baseline failures, and e
 
   // The New routine form offers the standards changes under When something changes.
   const page = machinesPage({ agent: 'scout.languid.ai', handle: 'scout.languid.ai', machines: [], agentModel: 'Inkling 2 Small', models: [], zone: 'UTC', now: nowMs, creating: true })
-  assert.match(page.body, /<option value="standards-fail">An eval run fails<\/option>/)
+  assert.match(page.body, /<option value="eval-fail">An eval run fails<\/option>/)
   assert.doesNotMatch(page.body, /Case writer|Gatekeeper|Model scout|name="runEvals"/)
 })
 
@@ -381,7 +381,7 @@ test('agent debugging methods (getCase, deleteCase, listRuns, getRun transcripts
   // 2) A valid passing gate run asks the owner with the service-verified evidence card.
   // 3) The owner says yes: the exact systemPrompt is applied and the run completes.
   // A routine on failing standards runs that may run standards and propose changes (what the Fixer template was).
-  const fixerTemplate = { name: 'Fixer', goal: 'Diagnose the failing standards run and propose a verified fix.', trigger: CHANGE_OPTIONS.find((o) => o.key === 'standards-fail')!.trigger, permissions: permissionsFrom({ readRecords: true, runEvals: true, proposeChanges: true }), dailyRuns: 5 }
+  const fixerTemplate = { name: 'Fixer', goal: 'Diagnose the failing standards run and propose a verified fix.', trigger: CHANGE_OPTIONS.find((o) => o.key === 'eval-fail')!.trigger, permissions: permissionsFrom({ readRecords: true, runEvals: true, proposeChanges: true }), dailyRuns: 5 }
   const fixerVal = validateMachine(fixerTemplate, entry.owner)
   await h.repo.put(NSID.machine, 'fixer', { $type: NSID.machine, ...fixerVal })
   await h.load()

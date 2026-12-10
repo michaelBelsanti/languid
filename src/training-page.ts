@@ -73,7 +73,7 @@ const fmt = (v: number) => {
 const SOURCE_NAME: Record<string, string> = {
   'generated-wake': 'from threads',
   imported: 'imported',
-  'standard-attribute': 'from Evals',
+  'eval-attribute': 'from Evals',
   'thumbs-up': 'good replies',
   'thumbs-down': 'bad replies',
   'owner-correction': 'corrections',
@@ -84,7 +84,7 @@ export interface AgentCases {
   agent: string
   sources: Record<string, number>
   holdout: number
-  standards: number
+  evals: number
   /** A job going for the agent: Generating (episodes) or Validating (checks). */
   busy?: string
   /** Each check's validation: agreement (0 to 1) over how many moments, and whether it is flagged (left out of rewards and the gate). */
@@ -114,7 +114,7 @@ export function trainingPage(v: { runs: { key: string; run: TrainRun }[]; now: n
       .join('')
     return (
       `<li><div class="k-row"><span class="k-main"><span class="k-title">${esc(c.agent)}</span>` +
-      `<span class="k-sub">${total ? `${total} episodes · ${c.holdout} held out` : 'No episodes'} · ${c.standards} held-out evals</span></span><span class="tr-tags">${c.busy ? tag(c.busy, 'on') : ''}${tags}</span></div>` +
+      `<span class="k-sub">${total ? `${total} episodes · ${c.holdout} held out` : 'No episodes'} · ${c.evals} held-out evals</span></span><span class="tr-tags">${c.busy ? tag(c.busy, 'on') : ''}${tags}</span></div>` +
       (checks ? `<table class="tr-table tr-val"><thead><tr><th>Check</th><th class="n">Validation</th><th></th></tr></thead><tbody>${checks}</tbody></table>` : '') +
       `</li>`
     )
@@ -260,7 +260,7 @@ function scoreCells(sc: Scores | undefined, live = true): string {
   if (sc.status === 'failed') return `<td class="n" colspan="3"><span${sc.error ? ` title="${esc(sc.error)}"` : ''}>${tag(`Failed · ${failReason(sc)}`, 'bad')}</span></td>`
   if (sc.status === 'running') return `<td class="n vs" colspan="3">${sc.progress ? `Evaluating ${sc.progress[0]}/${sc.progress[1]}` : 'Evaluating'}</td>`
   const cell = (t: Tally | undefined) => (t?.trials ? `<span title="${of(t)}">${share(t)}</span>` : '<span class="vs">None</span>')
-  return `<td class="n">${cell(sc.standards)}</td><td class="n">${cell(sc.stopping)}</td><td class="n">${sc.cost !== undefined ? money(sc.cost) : ''}</td>`
+  return `<td class="n">${cell(sc.evals)}</td><td class="n">${cell(sc.stopping)}</td><td class="n">${sc.cost !== undefined ? money(sc.cost) : ''}</td>`
 }
 
 export interface RunPageView {

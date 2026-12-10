@@ -98,7 +98,7 @@ test('Routines pages render source thread, changed blocks, No changes, and closi
   assert.match(newHtml, /<input type="time" name="time" value="\d\d:00" aria-label="Time">/)
   assert.match(newHtml, /<input type="date" name="date" value="\d{4}-\d\d-\d\d" aria-label="Date" data-next-hour>/)
   assert.match(newHtml, /<select name="zone" aria-label="Time zone" data-zone-guess>/)
-  assert.match(newHtml, /<option value="standard">An eval is saved<\/option>/)
+  assert.match(newHtml, /<option value="eval">An eval is saved<\/option>/)
   assert.doesNotMatch(newHtml, /Shared feedback arrives/, 'the ops space only for the maintainer')
   assert.match(machinesPage({ ...common, machines: [], creating: true, maintainer: true }).body, /<option value="feedback">Shared feedback arrives<\/option>/)
   assert.match(newHtml, /<input type="checkbox" role="switch" name="enabled" id="m-on" form="m-form" checked>/)
@@ -270,7 +270,7 @@ test('owners manage routines on the Routines page', { skip: skipWithoutStack(up)
   assert.equal(morning.value.model, undefined, "the agent's model")
   assert.equal(morning.value.dailyRuns, 50)
   // When something changes, made off.
-  r = await post({ action: 'save', name: 'Standards', goal: 'Look at the new standard.', when: 'change', change: 'standard', model: '' })
+  r = await post({ action: 'save', name: 'Standards', goal: 'Look at the new standard.', when: 'change', change: 'eval', model: '' })
   assert.equal(r.location.searchParams.get('done'), 'Added.')
   const watcher = (await machines()).find((m) => m.value.name === 'Standards')!
   assert.deepEqual(watcher.value.trigger, { $type: 'ai.languid.machine#recordWritten', type: 'recordWritten', collection: 'ai.languid.eval.case' })

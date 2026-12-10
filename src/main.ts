@@ -1655,6 +1655,8 @@ const CLI_OPTIONS = {
   current: { type: 'boolean', default: false },
   force: { type: 'boolean', default: false },
   'max-cost': { type: 'string' },
+  eval: { type: 'string' },
+  // The old name of --eval.
   standard: { type: 'string' },
   'batch-size': { type: 'string' },
   'remove-checkpoint': { type: 'string', multiple: true },
@@ -2420,7 +2422,7 @@ async function main() {
           if (est.current.reusable && !values.force) console.log(c.dim(`${est.modelName} has scores for these episodes already; they're reused (--force to score it again)`))
           else {
             const cap = maxCost ?? 2
-            console.log(`Scoring ${est.modelName}: ${est.replays} replays (${est.trials} each of the held-out episodes) and ${est.standards} held-out evals, about $${est.current.usd.toFixed(2)} of your credit. It stops at $${cap.toFixed(2)}${est.current.usd > cap ? ' (under the estimate: raise it with --max-cost)' : ''}.`)
+            console.log(`Scoring ${est.modelName}: ${est.replays} replays (${est.trials} each of the held-out episodes) and ${est.evals ?? est.standards} held-out evals, about $${est.current.usd.toFixed(2)} of your credit. It stops at $${cap.toFixed(2)}${est.current.usd > cap ? ' (under the estimate: raise it with --max-cost)' : ''}.`)
             if (!values.yes) {
               if (!process.stdin.isTTY) throw new UsageError('scoring the current model spends credit: run it in a terminal, or pass --yes', cmd)
               const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
@@ -2452,7 +2454,7 @@ async function main() {
         if (sub === 'mark-bad' || sub === 'mark-silent') {
           const ref = rest[3]
           if (!ref) throw new UsageError(`use train episodes ${sub} <agent> <thread | wake> [--note "…"]`, cmd)
-          const r = await c2.trainMarkBad({ agent, ref, ...(values.note ? { note: values.note } : {}), ...(sub === 'mark-silent' ? { kind: 'silent' as const } : {}), ...(values.standard ? { standard: values.standard } : {}) })
+          const r = await c2.trainMarkBad({ agent, ref, ...(values.note ? { note: values.note } : {}), ...(sub === 'mark-silent' ? { kind: 'silent' as const } : {}), ...((values.eval ?? values.standard) ? { eval: values.eval ?? values.standard } : {}) })
           return console.log(sub === 'mark-silent' ? `marked ${ref}: silence was right there (${r.marks} marked); languid train episodes generate ${agent} uses it` : `marked ${ref} bad (${r.marks} marked); languid train checks ${agent} validates again`)
         }
         if (sub === 'generate') {

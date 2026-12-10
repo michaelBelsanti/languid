@@ -406,9 +406,9 @@ function gradingSection(g: GradingView, form: (act: string, body: string, attrs?
   const head = `<li><div class="k-row"><span class="k-main"><span class="k-title">Grade every reply</span><span class="k-sub">Up to $${g.capPerDay.toFixed(2)} of credit a day</span></span><span class="k-do">${sw}</span></div></li>`
   const s = g.summary
   const share = (t: [number, number]) => (t[1] ? `<span title="${t[0]} of ${t[1]}">${Math.round((t[0] / t[1]) * 100)}%</span>` : '<span class="muted">–</span>')
-  const table = s?.standards.length
+  const table = s?.evals.length
     ? `<table class="sp-grades"><thead><tr><th>Eval</th><th class="n">7 days</th><th class="n">30 days</th><th>Trend</th></tr></thead><tbody>` +
-      s.standards.map((t) => `<tr><td>${esc(t.title)}</td><td class="n">${share(t.week)}</td><td class="n">${share(t.month)}</td><td class="t">${trendLine(t.days)}</td></tr>`).join('') +
+      s.evals.map((t) => `<tr><td>${esc(t.title)}</td><td class="n">${share(t.week)}</td><td class="n">${share(t.month)}</td><td class="t">${trendLine(t.days)}</td></tr>`).join('') +
       `</tbody></table>`
     : ''
   const failing = s?.failing.length

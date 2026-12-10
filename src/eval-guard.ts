@@ -2,7 +2,7 @@
 // aggressive design to make sure that evals are JUST EVALS"). Eval trials that ran on the host used the agent's real
 // session, and its policy let them post to Bluesky: 35 posts on Void's account in one night.
 //
-// This is the host's last layer: every run made for an eval (a trial, a held-out Standards run, an episode replay,
+// This is the host's last layer: every run made for an eval (a trial, a held-out eval run, an episode replay,
 // checkpoint scoring, a trainer's reward, a rollout sample, the sleep-time pass, the examiner) runs inside
 // withEvalRun, and every outbound path asks evalRefusal before it acts:
 //
@@ -18,7 +18,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { parseSpaceUri } from './space-uri.ts'
 
-export type EvalKind = 'trial' | 'standards' | 'episode' | 'checkpoint' | 'reward' | 'sample' | 'sleep' | 'examiner'
+export type EvalKind = 'trial' | 'gate' | 'episode' | 'checkpoint' | 'reward' | 'sample' | 'sleep' | 'examiner'
 
 export interface EvalRun {
   kind: EvalKind

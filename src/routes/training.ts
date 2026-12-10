@@ -19,7 +19,7 @@ export interface TrainingDeps {
   scoreCurrent?: (who: { did: string; handle?: string; via: 'session' }, key: string) => Promise<unknown>
   /** What scoring the current model would cost, and whether its scores are current already. */
   estimate?: (who: { did: string; handle?: string; via: 'session' }, key: string) => Promise<{ usd: number; reusable: boolean; modelName: string } | undefined>
-  /** What each agent with a run is scored on: episodes by source, held-out Standards. */
+  /** What each agent with a run is scored on: episodes by source, held-out evals. */
   cases?: (did: string, agents: string[]) => Promise<import('../training-page.ts').AgentCases[]>
   /** Build a history run's training data in the background (server.ts buildDataset); one build per run at a time. */
   buildData?: (who: { did: string; handle?: string; via: 'session' }, key: string) => Promise<void>

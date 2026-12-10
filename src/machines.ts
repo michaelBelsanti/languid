@@ -109,9 +109,9 @@ export const listedWakeup = (m: Pick<Machine, 'name' | 'trigger'>) => !!m.trigge
 
 /** "When something changes", as the form offers it: what arrives, in words, and the trigger it makes. Maintainer-only ones read the ops space and shared feedback. */
 export const CHANGE_OPTIONS: { key: string; label: string; maintainer?: boolean; trigger: Extract<MachineTrigger, { type: 'recordWritten' }> }[] = [
-  { key: 'standard', label: 'An eval is saved', trigger: { type: 'recordWritten', collection: 'ai.languid.eval.case' } },
-  { key: 'standards-run', label: 'An eval run finishes', trigger: { type: 'recordWritten', collection: 'ai.languid.eval.run', match: { status: 'completed' } } },
-  { key: 'standards-fail', label: 'An eval run fails', trigger: { type: 'recordWritten', collection: 'ai.languid.eval.run', match: { status: 'completed', verdict: 'fail' } } },
+  { key: 'eval', label: 'An eval is saved', trigger: { type: 'recordWritten', collection: 'ai.languid.eval.case' } },
+  { key: 'eval-run', label: 'An eval run finishes', trigger: { type: 'recordWritten', collection: 'ai.languid.eval.run', match: { status: 'completed' } } },
+  { key: 'eval-fail', label: 'An eval run fails', trigger: { type: 'recordWritten', collection: 'ai.languid.eval.run', match: { status: 'completed', verdict: 'fail' } } },
   { key: 'feedback', label: 'Shared feedback arrives', maintainer: true, trigger: { type: 'recordWritten', collection: 'ai.languid.telemetry.feedback' } },
   { key: 'error-report', label: 'A shared error report arrives', maintainer: true, trigger: { type: 'recordWritten', collection: 'ai.languid.telemetry.error' } },
   { key: 'ops-errors', label: 'Errors land in the ops log', maintainer: true, trigger: { type: 'recordWritten', collection: 'ai.languid.ops.event', match: { level: 'error' }, quietMinutes: 10 } },

@@ -14,7 +14,7 @@
 //   (other)     a hand-made case (languid train cases import): its own kind and max
 //
 // Checks: `stopped` (ended its turn within the steps, sends within what the kind allows) is a gate. More
-// checks (right action, grounded, each Standard) can join; an episode's reward is 0 when a gate fails, else
+// checks (right action, grounded, each eval) can join; an episode's reward is 0 when a gate fails, else
 // the share of the other applicable checks passed (1 when there are none).
 
 import { createHash } from 'node:crypto'
@@ -53,16 +53,16 @@ export interface EpContext {
 
 /**
  * Where an episode came from. Owner ratings and corrections are only ever held out (scored, never trained on);
- * the sleep-time pass and Standards' attributes write theirs into the same store with their own source.
+ * the sleep-time pass and evals' attributes write theirs into the same store with their own source.
  */
-export type EpisodeSourceKind = 'generated-wake' | 'imported' | 'standard-attribute' | 'thumbs-up' | 'thumbs-down' | 'owner-correction'
-export const SOURCE_KINDS: EpisodeSourceKind[] = ['generated-wake', 'imported', 'standard-attribute', 'thumbs-up', 'thumbs-down', 'owner-correction']
+export type EpisodeSourceKind = 'generated-wake' | 'imported' | 'eval-attribute' | 'thumbs-up' | 'thumbs-down' | 'owner-correction'
+export const SOURCE_KINDS: EpisodeSourceKind[] = ['generated-wake', 'imported', 'eval-attribute', 'thumbs-up', 'thumbs-down', 'owner-correction']
 /** Sources that are held out whatever the split says. */
 export const ALWAYS_HELD: ReadonlySet<EpisodeSourceKind> = new Set(['thumbs-up', 'thumbs-down', 'owner-correction'])
 
 export interface EpisodeSource {
   kind: EpisodeSourceKind
-  /** What it came from: the wake's message record, the rated message, the Standard and attribute, or the file's name. */
+  /** What it came from: the wake's message record, the rated message, the eval and attribute, or the file's name. */
   ref?: string
   /** An owner's note on it (a 👎's reason, a correction): a judge question of its own (src/episode-checks.ts). */
   note?: string
@@ -222,8 +222,13 @@ export function episodesFrom(
       return { name: c.function_name, args: c.arguments ?? {}, text: clip(r?.content ?? ''), ...((r?.extra as { is_error?: boolean } | undefined)?.is_error ? { isError: true } : {}) }
     }))
     const record = (s.extra as { record?: unknown } | undefined)?.record
-    // A reply the owner rated (👍/👎, saved as a Standard) makes the wake theirs: held out, with the note as a correction.
-    const rated = did.flatMap((d) => ((d.extra as { outcome?: { saved_as_standard?: { record?: string; verdict?: string; note?: string }[] } } | undefined)?.outcome?.saved_as_standard ?? []))[0]
+    // A reply the owner rated (👍/👎, saved as an eval) makes the wake theirs: held out, with the note as a correction.
+    // saved_as_standard: trajectories exported before Standards became Evals.
+    type Saved = { record?: string; verdict?: string; note?: string }[]
+    const rated = did.flatMap((d) => {
+      const o = (d.extra as { outcome?: { saved_as_eval?: Saved; saved_as_standard?: Saved } } | undefined)?.outcome
+      return o?.saved_as_eval ?? o?.saved_as_standard ?? []
+    })[0]
     const source: EpisodeSource = rated
       ? { kind: rated.verdict === 'good' || rated.verdict === 'up' ? 'thumbs-up' : 'thumbs-down', ...(rated.record ? { ref: rated.record } : {}), ...(rated.note ? { note: clip(rated.note, 1000) } : {}) }
       : { kind: 'generated-wake', ...(typeof record === 'string' ? { ref: record } : opts.thread ? { ref: opts.thread } : {}) }

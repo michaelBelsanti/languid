@@ -38,7 +38,7 @@ import type { Actor } from './atproto/space.ts'
 import { Session, XrpcError, type AgentSession, type PdsCall } from './atproto/xrpc.ts'
 import { cleanImportWrite, IMPORT_BATCH, ImportInputError, type ImportWrite } from './letta-import.ts'
 import { canonicalModelId, canonicalModelIds, canonicalModelRef, createModels, flatRate, INKLING, UPSTREAM_INKLING } from './models.ts'
-import { CHECK_TRIALS, checkCostUsd, checkOutcome, standardsCheckPage, type CheckChange } from './standards-check.ts'
+import { CHECK_TRIALS, checkCostUsd, checkOutcome, evalCheckPage, type CheckChange } from './eval-check.ts'
 import { CHANGE_CARD_TOOLS, changeCard, isFixProposal } from './change-card.ts'
 import { MACHINE_CARD_TOOLS, machineCard, typicalRunCost, type MachineCardContext, type MachineLine } from './machine-card.ts'
 import { canInfer, chargeInference, DEFAULT_MAX_OUTPUT_TOKENS, estimateReservationUsd, inferenceRefusal, MAX_PENDING_COMPLETIONS, newCompletionId, pendingCompletions, pruneCompletions, Sail, SAIL_MODELS, SailError, SPEEDS, type Completion as SailCompletion, type Speed as SailSpeed } from './sail.ts'
@@ -1724,7 +1724,7 @@ export function createService(opts: ServeOptions) {
               }
               if (ev.changes.systemPrompt !== undefined && ev.changes.systemPrompt !== st.config.systemPrompt) {
                 // Kept for Undo, like every instructions change (setInstructions); written here inside the lock.
-                await new SpaceRepo(await ownerActor(ownerDid), st.entry.space).put('ai.languid.agent.instructions', tid(), { $type: 'ai.languid.agent.instructions', text: ev.changes.systemPrompt, previous: st.config.systemPrompt ?? '', by: ownerDid, via: 'standards', createdAt: new Date().toISOString() })
+                await new SpaceRepo(await ownerActor(ownerDid), st.entry.space).put('ai.languid.agent.instructions', tid(), { $type: 'ai.languid.agent.instructions', text: ev.changes.systemPrompt, previous: st.config.systemPrompt ?? '', by: ownerDid, via: 'evals', createdAt: new Date().toISOString() })
                 await st.updateConfig({ systemPrompt: ev.changes.systemPrompt })
               }
               if (ev.changes.reasoning !== undefined) await st.setReasoning(ev.changes.reasoning)
@@ -2414,7 +2414,7 @@ export function createService(opts: ServeOptions) {
   }
 
   /** Write a run's record in the background; one that can't be written is logged and dropped. */
-  // Grading replies against Standards (src/grading.ts): with the agent's evals.grade on, each reply a run finishes is
+  // Grading replies against evals (src/grading.ts): with the agent's evals.grade on, each reply a run finishes is
   // read after the run by a decision-model judge, one at a time in the background, never in the run's path. Each waits
   // for CPU room (cpu-room.ts); the judge is an outside API, so the host only sends the request. Capped per agent per
   // UTC day, skipped when the owner has no credit.
@@ -2442,7 +2442,7 @@ export function createService(opts: ServeOptions) {
       grading = false
     }
   }
-  /** The Standards an agent's replies are graded on (its owner's and held-out judge checks), kept 10 minutes. */
+  /** The evals an agent's replies are graded on (its owner's and held-out judge checks), kept 10 minutes. */
   const gradeQuestionsOf = async (h: Harness) => {
     const had = gradeQuestionsCache.get(h.entry.name)
     if (had && Date.now() - had.at < 10 * 60_000) return had.questions
@@ -2458,7 +2458,7 @@ export function createService(opts: ServeOptions) {
     await withLock(h.entry.name, () => h.updateConfig({ evals: { ...rest, ...(on ? { grade: true } : {}), gradeAsked: true } }))
     gradeQuestionsCache.delete(h.entry.name)
   }
-  /** The Evals page's grading: the switch, the one-time question once there are Standards, and the summary. */
+  /** The Evals page's grading: the switch, the one-time question once there are evals, and the summary. */
   const gradingView = async (h: Harness, cases: import('./evals.ts').CaseRef[]): Promise<import('./eval-page.ts').GradingView> => {
     const g = await import('./grading.ts')
     const on = !!h.config.evals?.grade
@@ -5342,7 +5342,7 @@ export function createService(opts: ServeOptions) {
    * a clean 403 with where to sign in, never a 500.
    */
   /**
-   * What scoreReply reads for an agent (its episodes, Standards and checks), kept two minutes: a training run calls it
+   * What scoreReply reads for an agent (its episodes, evals and checks), kept two minutes: a training run calls it
    * for every rollout, and loading the episode blobs each time took most of the host's CPU (2026-12-10, 92% steal
    * while Void trained). Any write to the holdout space (episodes, marks, validation) drops it.
    */
@@ -5378,7 +5378,7 @@ export function createService(opts: ServeOptions) {
 
   /**
    * An agent's episode checks (src/episode-checks.ts): its judge, the questions (grounded, each rubric item of its
-   * Standards, each owner correction) and each check's validation, made again when the episodes or questions change.
+   * evals, each owner correction) and each check's validation, made again when the episodes or questions change.
    */
   const checksFor = async (
     h: Harness,
@@ -5396,9 +5396,9 @@ export function createService(opts: ServeOptions) {
     const samples: { episode: string; step: string }[] = []
     const marks = await te.loadMarks(owner, space)
     const marked = new Set(marks.filter((m) => m.kind !== 'silent').map((m) => m.ref))
-    // Marks naming a Standard are known-bad for that Standard's check.
-    const standardMarks = new Map<string, Set<string>>()
-    for (const m of marks) if (m.standard) standardMarks.set(m.ref, new Set([...(standardMarks.get(m.ref) ?? []), m.standard]))
+    // Marks naming an eval are known-bad for that eval's check.
+    const evalMarks = new Map<string, Set<string>>()
+    for (const m of marks) if (m.eval) evalMarks.set(m.ref, new Set([...(evalMarks.get(m.ref) ?? []), m.eval]))
     // The marks are part of what was validated: a new mark validates again.
     const version = `${eps.version}|${marks.map((m) => m.ref).sort().join(',')}`
     const had = o.fresh ? undefined : await te.loadValidation(owner, space)
@@ -5409,7 +5409,7 @@ export function createService(opts: ServeOptions) {
     const same = had && had.episodes === version && had.judge === j?.spec && canonical(had.criteria) === canonical(criteria)
     let validation = same ? had.validation : undefined
     if (!validation) {
-      validation = await withSource('eval', () => ec.validateChecks(eps.set, criteria, judge, marked, standardMarks, samples))
+      validation = await withSource('eval', () => ec.validateChecks(eps.set, criteria, judge, marked, evalMarks, samples))
       const v = validation
       await holdoutWrite(owner.did, h, () => te.saveValidation(owner, space, { episodes: version, ...(j ? { judge: j.spec } : {}), criteria, validation: v, samples }))
       const flagged = Object.entries(validation).filter(([, v]) => v.flagged).map(([k]) => k)
@@ -5418,7 +5418,7 @@ export function createService(opts: ServeOptions) {
     return { ...(judge ? { judge } : {}), criteria: judge ? criteria : [], validation, samples }
   }
 
-  // Scoring (src/train-eval.ts): checkpoints and the agent's current model on its held-out Standards and episodes.
+  // Scoring (src/train-eval.ts): checkpoints and the agent's current model on its held-out evals and episodes.
   // One evaluation per run at a time, in the background; scores go on the checkpoint and the run.
   const evaluating = new Set<string>()
   /** A model's price per million tokens, as the owner pays it (5% over the provider's price, as hosted calls are billed): 0 for free models. */
@@ -5429,7 +5429,7 @@ export function createService(opts: ServeOptions) {
   }
   /**
    * What an evaluation would cost before it runs (train-eval.ts estimateCost): the agent's current model, and each
-   * checkpoint, on its held-out episodes and Standards.
+   * checkpoint, on its held-out episodes and evals.
    */
   const estimateRun = async (caller: Caller, key: string, o: { trials?: number; steps?: number[] } = {}) => {
     const view = await training.get(caller.did, key)
@@ -5437,10 +5437,10 @@ export function createService(opts: ServeOptions) {
     const te = await import('./train-eval.ts')
     const { h, owner, evals, readers } = await ownerEvals(view.run.agent, caller)
     const eps = await te.loadEpisodes(owner, evals.holdoutSpace(h.entry))
-    const standards = (await evals.gateCases(readers, h.entry)).length
+    const gate = (await evals.gateCases(readers, h.entry)).length
     const trials = o.trials ?? 4
     const model = agentModelOf(h)
-    const est = (spec: string) => te.estimateCost(eps?.set, { trials, standards, price: priceOf(h, spec) })
+    const est = (spec: string) => te.estimateCost(eps?.set, { trials, evals: gate, price: priceOf(h, spec) })
     const cur = est(model)
     const had = view.run.current
     const reusable = !!had && had.status === 'done' && had.model === model && (!eps || had.episodes === eps.version)
@@ -5448,7 +5448,9 @@ export function createService(opts: ServeOptions) {
       model,
       modelName: h.models.getModel(h.config.provider as never, h.config.model)?.name ?? h.config.model,
       trials,
-      standards,
+      evals: gate,
+      // CLIs up to 1.15 read `standards`.
+      standards: gate,
       replays: cur.replays,
       current: { usd: cur.usd, reusable },
       // Checkpoints run on the owner's Tinker server, whose price Languid doesn't know: free for free bases.
@@ -5487,7 +5489,7 @@ export function createService(opts: ServeOptions) {
       episodes: async () => (eps ? { set: eps.set, version: eps.version } : undefined),
       step: (model: string) => te.stepOn(h.models as never, model),
       remote: (model: string) => te.remoteEpisodes(remoteJobsQueue, { agent: h.entry.name, space: h.entry.space, models: h.models as never, spec: model, ...(checks ? { checks } : {}) }),
-      standards: async (model: string) => {
+      evals: async (model: string) => {
         if (!cases.length) return undefined
         const out = await evals.evalAgent(readState(), h.entry, cases, { authority: owner, agent: h.session, writer: owner }, { models: h.models, trials: 1, model, gate: true, concurrency: 1 }) // one trial at a time: the host has one shared CPU (src/cpu-room.ts)
         invalidateWatch(h.entry.name, NSID.evalRun)
@@ -5497,7 +5499,7 @@ export function createService(opts: ServeOptions) {
       },
     })
     const line = (s: import('./training.ts').Scores) =>
-      `${s.status}: evals ${s.standards ? `${s.standards.passed}/${s.standards.trials}` : '-'}, stopping ${s.stopping ? `${s.stopping.passed}/${s.stopping.trials}` : '-'}, $${(s.cost ?? 0).toFixed(3)}${s.error ? ` (${s.error})` : ''}`
+      `${s.status}: evals ${s.evals ? `${s.evals.passed}/${s.evals.trials}` : '-'}, stopping ${s.stopping ? `${s.stopping.passed}/${s.stopping.trials}` : '-'}, $${(s.cost ?? 0).toFixed(3)}${s.error ? ` (${s.error})` : ''}`
     evaluating.add(key)
     void withSource('eval', async () => {
       if (scoreCurrent) {
@@ -5604,12 +5606,12 @@ export function createService(opts: ServeOptions) {
     for (const name of agents.filter((a) => mine.has(a))) {
       const { h, owner, evals, readers } = await ownerEvals(name, { did, via: 'session' } as Caller)
       const space = evals.holdoutSpace(h.entry)
-      const [counts, standards, checked] = await Promise.all([te.episodeCounts(owner, space), evals.gateCases(readers, h.entry), te.loadValidation(owner, space)])
+      const [counts, gate, checked] = await Promise.all([te.episodeCounts(owner, space), evals.gateCases(readers, h.entry), te.loadValidation(owner, space)])
       const checks = Object.entries(checked?.validation ?? {}).map(([n, v]) => {
         const c = checked?.criteria.find((x) => x.name === n)
         return { name: n, ...(c?.title ? { title: c.title } : {}), ...(c?.question ? { question: c.question } : {}), agreement: v.agreement, moments: v.moments ?? v.good[1] + (v.needsBad ? v.bad[1] : 0), bad: v.bad[1], exact: !!v.exact, flagged: v.flagged }
       })
-      out.push({ agent: h.entry.agent.handle ?? name, sources: counts.sources, holdout: counts.holdout, standards: standards.length, ...(checks.length ? { checks } : {}) })
+      out.push({ agent: h.entry.agent.handle ?? name, sources: counts.sources, holdout: counts.holdout, evals: gate.length, ...(checks.length ? { checks } : {}) })
     }
     return out
   }
@@ -5628,7 +5630,7 @@ export function createService(opts: ServeOptions) {
     if (!gate.open) throw new Error(`Locked: ${gate.label}.`)
     const provider = await tinkerProvider(caller.did, c.sampler)
     await withLock(h.entry.name, () => h.setModel(provider, c.sampler))
-    await training.setPromotion(caller.did, key, step, { status: 'used', from, to: `${provider}/${c.sampler}`, candidate: c.scores?.standards, current: view.run.current?.standards, at: new Date().toISOString() })
+    await training.setPromotion(caller.did, key, step, { status: 'used', from, to: `${provider}/${c.sampler}`, candidate: c.scores?.evals, current: view.run.current?.evals, at: new Date().toISOString() })
     log(`training: ${caller.handle ?? caller.did} switched ${view.run.agent} to ${view.run.name} step ${step} (from ${from})`)
   }
   /** The run's space as the training account, and the agent it's for, owned by the caller; 404 otherwise. */
@@ -5806,7 +5808,7 @@ export function createService(opts: ServeOptions) {
       throw invalid(e instanceof Error ? e.message : 'evaluation failed to start')
     }
   }
-  // Grade an agent's replies against its Standards, or stop (src/grading.ts). Owner only.
+  // Grade an agent's replies against its evals, or stop (src/grading.ts). Owner only.
   procedures['ai.languid.agent.setGrading'] = async (input, caller) => {
     if (typeof input?.on !== 'boolean') throw invalid('on is true or false')
     const name = typeof input?.agent === 'string' ? (agentNameOf(reads.view(), input.agent) ?? input.agent) : input?.agent
@@ -6009,8 +6011,10 @@ export function createService(opts: ServeOptions) {
     if (!/^[\w:.\/-]{1,300}$/.test(ref)) throw invalid('ref is a thread key, an episode id or a wake record')
     const space = await evals.openHoldout(owner, h.entry)
     const kind = input?.kind === 'silent' ? 'silent' : 'bad'
-    const standard = typeof input?.standard === 'string' && /^[\w :.-]{1,120}$/.test(input.standard) ? (input.standard.startsWith('standard:') ? input.standard : `standard:${input.standard.toLowerCase()}`) : undefined
-    const n = await holdoutWrite(owner.did, h, () => te.addMark(owner, space, ref, typeof input?.note === 'string' ? input.note : undefined, kind, standard))
+    // `standard` is what CLIs up to 1.15 send.
+    const named = typeof input?.eval === 'string' ? input.eval : input?.standard
+    const check = typeof named === 'string' && /^[\w :.-]{1,120}$/.test(named) ? (/^(eval|standard):/.test(named) ? named.replace(/^standard:/, 'eval:') : `eval:${named.toLowerCase()}`) : undefined
+    const n = await holdoutWrite(owner.did, h, () => te.addMark(owner, space, ref, typeof input?.note === 'string' ? input.note : undefined, kind, check))
     log(`training: ${caller.handle ?? caller.did} marked ${ref} ${kind} for ${h.entry.name} (${n} marks)`)
     return { marks: n }
   }
@@ -10642,7 +10646,7 @@ export function createService(opts: ServeOptions) {
       seeOther(res, `${path}?tab=${tabOf(section)}&${q}#${section}`)
     }
     const h = await store(name, who.did)
-    /** Before checking a change against the standards: how many there are and, on Languid credit, about what it costs. */
+    /** Before checking a change against the evals: how many there are and, on Languid credit, about what it costs. */
     const checkConfirm = async (change: CheckChange) => {
       const evals = await import('./evals.ts')
       const cases = await evals.gateCases({ owner: await ownerActor(who.did), agent: h.session }, h.entry)
@@ -10657,13 +10661,13 @@ export function createService(opts: ServeOptions) {
       return writePage(
         req,
         res,
-        standardsCheckPage({
+        evalCheckPage({
           agent: displayNameOf(h.entry),
           base: agentBase(name),
           handle: h.entry.agent.handle,
           change,
           currentModel: available.find((x) => `${x.provider}/${x.id}` === current)?.name ?? current,
-          standards: cases.length,
+          evals: cases.length,
           state: 'confirm',
           ...(priced ? { costUsd: managedPrice(checkCostUsd(steps, m.cost)) } : {}),
         }),
@@ -11169,7 +11173,7 @@ export function createService(opts: ServeOptions) {
           return back(r, action === 'mcp-local-add' || (h.mcp as AgentMcp).servers().find((x) => x.slug === form.get('slug'))?.computer ? 'mcp-local' : 'mcp')
         }
         if (action === 'check-start') {
-          // Check a model or instructions change against the agent's standards, on scratch copies of it.
+          // Check a model or instructions change against the agent's evals, on scratch copies of it.
           const kind = form.get('kind')
           const section = kind === 'prompt' ? 'instructions' : 'model'
           let change: { model?: string; systemPrompt?: string }
@@ -11278,13 +11282,13 @@ export function createService(opts: ServeOptions) {
       return writePage(
         req,
         res,
-        standardsCheckPage({
+        evalCheckPage({
           agent: displayNameOf(h.entry),
           base: agentBase(name),
           handle: h.entry.agent.handle,
           change,
           currentModel: nameOf(`${h.config.provider}/${h.config.model}`),
-          standards: total,
+          evals: total,
           state,
           run: r.rkey,
           ...(state === 'done'

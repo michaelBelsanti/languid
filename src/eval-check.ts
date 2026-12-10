@@ -6,26 +6,26 @@
 import { usd, TYPICAL_RUN } from './machine-card.ts'
 import { esc, page, plainCaseName, type Page } from './web.ts'
 
-/** Trials per standard when checking a change: one each keeps it quick and cheap. */
+/** Trials per eval when checking a change: one each keeps it quick and cheap. */
 export const CHECK_TRIALS = 1
 
-/** What checking costs on Languid credit, before markup: a typical turn per step, every trial of every standard. */
+/** What checking costs on Languid credit, before markup: a typical turn per step, every trial of every eval. */
 export function checkCostUsd(steps: number, cost: { input: number; output: number }, trials = CHECK_TRIALS): number {
   return (steps * trials * (TYPICAL_RUN.input * cost.input + TYPICAL_RUN.output * cost.output)) / 1e6
 }
 
-/** How a check went: standards that passed every trial, of all of them, and the ones that failed by name. */
+/** How a check went: evals that passed every trial, of all of them, and the ones that failed by name. */
 export interface CheckOutcome {
   passed: number
   total: number
-  /** The owner's standards that failed, by name. */
+  /** The owner's evals that failed, by name. */
   failing: string[]
-  /** Held-out standards that failed; their names stay out of sight. */
+  /** Held-out evals that failed; their names stay out of sight. */
   failingHeld: number
 }
 
 /**
- * The outcome of a finished check run from its results (`value.run` is the run's URI). A standard
+ * The outcome of a finished check run from its results (`value.run` is the run's URI). An eval
  * passes when every trial of it did; trials that never finished count as failed.
  */
 export function checkOutcome(
@@ -33,7 +33,7 @@ export function checkOutcome(
   cases: { uri: string; name: string }[],
   results: { value: { run?: string; case?: { uri?: string }; passed?: boolean } }[],
   trials = CHECK_TRIALS,
-  /** The run's summary of held-out standards: how many, and pass^k per mille. */
+  /** The run's summary of held-out evals: how many, and pass^k per mille. */
   held?: { cases: number; passAll: number },
 ): CheckOutcome {
   const verdicts = new Map<string, boolean[]>()
@@ -68,8 +68,8 @@ export interface CheckView {
   change: CheckChange
   /** The model the agent uses now, by name. */
   currentModel: string
-  /** Standards the check runs. */
-  standards: number
+  /** Evals the check runs. */
+  evals: number
   /**
    * confirm: before it runs, with what it costs. running: started, not done. done: with its outcome.
    * error: the run stopped.
@@ -98,12 +98,12 @@ const CSS =
 const hidden = (name: string, value: string) => `<input type="hidden" name="${esc(name)}" value="${esc(value)}">`
 
 /** The check's page, under the agent's settings: confirm it, wait for it, then switch or keep the current one. */
-export function standardsCheckPage(v: CheckView): Page {
+export function evalCheckPage(v: CheckView): Page {
   const base = v.base
   const action = `${base}/settings`
   const back = `${base}/settings#${v.change.kind === 'model' ? 'model' : 'instructions'}`
   const what = v.change.kind === 'model' ? `${esc(v.change.name)}` : 'the new instructions'
-  const count = `${v.standards} eval${v.standards === 1 ? '' : 's'}`
+  const count = `${v.evals} eval${v.evals === 1 ? '' : 's'}`
   const carry =
     v.change.kind === 'model'
       ? hidden('model', v.change.value) + (v.change.reasoning ? hidden('reasoning', v.change.reasoning) : '')

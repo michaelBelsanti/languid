@@ -1,5 +1,5 @@
 // What each tool does outside the conversation (src/eval-guard.ts: evals are just evals). An eval run (a trial, a
-// held-out Standards run, a replay) runs a tool for real only when it has no side effects (`none`) or writes only into
+// held-out eval run, a replay) runs a tool for real only when it has no side effects (`none`) or writes only into
 // the run's own scratch copy of the agent (`scratch`); every other tool answers with a stub (src/tool-stubs.ts) and
 // never runs. A tool with no entry here (a computer's tools, an MCP server's, one added later) counts as `external`.
 // test/eval-safety.test.ts fails when a built-in tool has no entry.

@@ -11,11 +11,11 @@ const set: EpisodeSet = { contexts: { c: { system: 's'.repeat(36_000), tools: []
 
 test('the estimate: held-out episodes x trials x calls at the model’s price, plus the Standards; free models cost nothing', () => {
   // Each held-out prompt is 10,000 tokens; 2 calls per replay; $3/M in, $15/M out (400 out per call).
-  const e = estimateCost(set, { trials: 4, standards: 10, price: { input: 3, output: 15 } })
+  const e = estimateCost(set, { trials: 4, evals: 10, price: { input: 3, output: 15 } })
   assert.equal(e.replays, 8)
   const perCall = (10_000 * 3 + 400 * 15) / 1e6
   assert.ok(Math.abs(e.usd - (8 * 2 * perCall + 10 * 3 * perCall)) < 0.001)
-  assert.equal(estimateCost(set, { trials: 4, standards: 10 }).usd, 0)
+  assert.equal(estimateCost(set, { trials: 4, evals: 10 }).usd, 0)
 })
 
 test('the spending cap: no new replay starts once it is reached, and a stopped evaluation is not a score', async () => {
@@ -31,13 +31,13 @@ test('the spending cap: no new replay starts once it is reached, and a stopped e
     currentRun()?.addCall({ model: 'x/y', input: 1, output: 1, cached: 0, cost: 0.01, charged: 0.01 })
     return { text: 'ok', calls: [] }
   }
-  const { scores } = await scoreModel('x/y', { trials: 1, record: async (s) => void records.push(s), episodes: async () => ({ set: many, version: 'v' }), standards: async () => undefined, step, spend, now: () => '2026-12-10T00:00:00Z' })
+  const { scores } = await scoreModel('x/y', { trials: 1, record: async (s) => void records.push(s), episodes: async () => ({ set: many, version: 'v' }), evals: async () => undefined, step, spend, now: () => '2026-12-10T00:00:00Z' })
   assert.equal(scores.status, 'failed')
   assert.match(scores.error ?? '', /stopped at the \$0\.05 spending cap/)
   assert.ok(calls < 30 && calls >= 5, `stopped early (${calls} calls)`)
   assert.ok(spend.spent >= 0.05 && spend.spent < 0.15)
   // The next model in the same evaluation doesn't start at all.
-  const next = await scoreModel('x/z', { trials: 1, record: async () => undefined, episodes: async () => ({ set: many, version: 'v' }), standards: async () => undefined, step, spend })
+  const next = await scoreModel('x/z', { trials: 1, record: async () => undefined, episodes: async () => ({ set: many, version: 'v' }), evals: async () => undefined, step, spend })
   assert.match(next.scores.error ?? '', /spending cap/)
 })
 

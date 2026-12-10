@@ -119,7 +119,7 @@ test('replay: a call the agent really made gets its recorded result; others get 
 
 test('scores: a failed gate is 0; otherwise the share of the other checks', () => {
   assert.deepEqual(score([{ name: 'stopped', gate: true, passed: false }, { name: 'grounded', gate: false, passed: true }]), { passed: false, reward: 0 })
-  assert.deepEqual(score([{ name: 'stopped', gate: true, passed: true }, { name: 'grounded', gate: false, passed: true }, { name: 'standard:brief', gate: false, passed: false }]), { passed: true, reward: 0.5 })
+  assert.deepEqual(score([{ name: 'stopped', gate: true, passed: true }, { name: 'grounded', gate: false, passed: true }, { name: 'eval:brief', gate: false, passed: false }]), { passed: true, reward: 0.5 })
   assert.deepEqual(score([{ name: 'stopped', gate: true, passed: true }]), { passed: true, reward: 1 })
 })
 

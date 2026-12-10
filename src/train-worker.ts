@@ -43,7 +43,7 @@ export function parseTrainerLine(line: string): (Report & { done?: true }) | und
   if (!line.startsWith('{')) return undefined
   try {
     const j = JSON.parse(line)
-    // A probe samples a temporary sampler to check the Standards mid-run: not a checkpoint.
+    // A probe samples a temporary sampler to check the evals mid-run: not a checkpoint.
     if (j.probe !== undefined || j.kind === 'probe' || j.type === 'probe') return undefined
     if (typeof j.checkpoint === 'string' && Number.isInteger(j.step)) return { checkpoint: { step: j.step, sampler: j.checkpoint } }
     if (typeof j.sampler === 'string') return { checkpoint: { step: Number.isInteger(j.step) ? j.step : 0, sampler: j.sampler }, done: true }

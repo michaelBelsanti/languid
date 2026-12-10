@@ -1387,7 +1387,7 @@ export function shownEvalRun<T extends { status?: string; createdAt?: string; er
 export function evalAgent(state: State, entry: AgentEntry, cases: CaseRef[], actors: EvalActors, opts: EvalOptions): ReturnType<typeof evalAgentNow> {
   if (trialsPaused()) return Promise.reject(new Error(TRIALS_PAUSED))
   // An eval run, whoever started it (src/eval-guard.ts).
-  return evalRun() ? evalAgentNow(state, entry, cases, actors, opts) : withEvalRun({ kind: opts.gate ? 'standards' : opts.sink ? 'sample' : 'trial', agent: entry.name }, () => evalAgentNow(state, entry, cases, actors, opts))
+  return evalRun() ? evalAgentNow(state, entry, cases, actors, opts) : withEvalRun({ kind: opts.gate ? 'gate' : opts.sink ? 'sample' : 'trial', agent: entry.name }, () => evalAgentNow(state, entry, cases, actors, opts))
 }
 
 async function evalAgentNow(state: State, entry: AgentEntry, cases: CaseRef[], actors: EvalActors, opts: EvalOptions) {

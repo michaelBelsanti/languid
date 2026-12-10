@@ -224,7 +224,7 @@ function build(src: AtifSource, thread: string, seen: Set<string>): AtifTrajecto
       wakeup: v.wakeup?.uri,
       run: run ? prune({ record: run.uri, kind: run.value.kind, via: run.value.via, machine: run.value.machine, status: run.value.status }) : undefined,
       outcome: stopped || v.stopReason === 'error' || cases.length
-        ? prune({ stopped: stopped || undefined, error: v.stopReason === 'error' || undefined, saved_as_standard: cases.length ? cases.map((e) => prune({ record: e.uri, verdict: e.value.origin?.verdict, note: e.value.origin?.note })) : undefined })
+        ? prune({ stopped: stopped || undefined, error: v.stopReason === 'error' || undefined, saved_as_eval: cases.length ? cases.map((e) => prune({ record: e.uri, verdict: e.value.origin?.verdict, note: e.value.origin?.note })) : undefined })
         : undefined,
     })
     return prune({

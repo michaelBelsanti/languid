@@ -84,7 +84,7 @@ test('a rated reply (👍 or 👎) is held out, and its thread is cut there so i
   threads.t00 = traj([
     sys(),
     user(0, 'first'), reply(1, 'one'),
-    user(2, 'second'), reply(3, 'two', { outcome: { saved_as_standard: [{ record: 'at://owner/case/1', verdict: 'up' }] } }),
+    user(2, 'second'), reply(3, 'two', { outcome: { saved_as_eval: [{ record: 'at://owner/case/1', verdict: 'up' }] } }),
     user(4, 'third'), reply(5, 'three'),
   ])
   const d = await buildDataset(input(threads))

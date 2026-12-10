@@ -615,7 +615,7 @@ export class LanguidClient {
 
   /** What scoring a run's current model would cost, before it runs, and whether its scores can be reused. */
   async trainEstimate(key: string, trials?: number) {
-    return this.get<{ model: string; modelName: string; trials: number; standards: number; replays: number; current: { usd: number; reusable: boolean }; checkpoints: { step: number; usd?: number }[] }>('ai.languid.train.estimate', { key, ...(trials ? { trials } : {}) })
+    return this.get<{ model: string; modelName: string; trials: number; evals: number; standards?: number; replays: number; current: { usd: number; reusable: boolean }; checkpoints: { step: number; usd?: number }[] }>('ai.languid.train.estimate', { key, ...(trials ? { trials } : {}) })
   }
 
   /** Make episodes for an agent: cut from its threads (generate), or hand-made cases under an ATIF file's prompt and tools (import). */
@@ -683,7 +683,7 @@ export class LanguidClient {
   }
 
   /** Mark a moment bad for validating the agent's checks: a thread key, or an episode id. */
-  async trainMarkBad(input: { agent: string; ref: string; note?: string; kind?: 'bad' | 'silent'; standard?: string }) {
+  async trainMarkBad(input: { agent: string; ref: string; note?: string; kind?: 'bad' | 'silent'; eval?: string }) {
     return this.post<{ marks: number }>('ai.languid.train.markBad', input)
   }
 

@@ -1,7 +1,7 @@
 // Eval trials and episode scoring on job workers (docs/work.md, "Remote jobs"; Cameron, 2026-12-10: "Phases 0 and 1,
 // host signs"). A trial used to run in this process against a scratch space on the PDS: every record it wrote was a
 // signed commit, every read a TLS round trip with gzip to inflate, and its scripts ran in QuickJS here. Void's
-// three Standards trials took 92% of the shared host CPU. Now a job worker (src/job-worker.ts, on Modal) runs the
+// three eval trials took 92% of the shared host CPU. Now a job worker (src/job-worker.ts, on Modal) runs the
 // trial on an in-memory copy of the agent (src/memory-space.ts), and the service only:
 //
 // - hands over the job: the forked records, the case, the models it may call. No credentials, ever.

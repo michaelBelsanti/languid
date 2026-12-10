@@ -1,5 +1,5 @@
 // Scoring models for Training (src/training.ts): a checkpoint, or the agent's current model, on the agent's
-// held-out Standards and its held-out episodes (src/episodes.ts). The service decides from these scores
+// held-out evals and its held-out episodes (src/episodes.ts). The service decides from these scores
 // whether a checkpoint may be used for its agent (training.ts gateFor).
 //
 // Episode sets are private: records in the agent's holdout space (the owner is its only member), each
@@ -15,7 +15,7 @@ import { XrpcError } from './atproto/xrpc.ts'
 import { runEpisodes, tallyEpisodes, type CheckOptions, type EpContext, type EpMessage, type Episode, type EpisodeResult, type EpisodeSet, type StepFn } from './episodes.ts'
 import type { RemoteJobs } from './remote-jobs.ts'
 import type { ScorePayload } from './job-worker.ts'
-import type { Criterion, EpisodeJudge, Validation } from './episode-checks.ts'
+import { renamedCheck, type Criterion, type EpisodeJudge, type Validation } from './episode-checks.ts'
 import { REMOTE_OK } from './remote-steps.ts'
 import { RunTally, withRunTally } from './runs.ts'
 import type { Scores, Tally } from './training.ts'
@@ -34,7 +34,10 @@ export async function episodeCounts(owner: Actor, space: string): Promise<{ sour
   for (const r of records) {
     count += r.value.count
     holdout += r.value.holdout
-    for (const [k, n] of Object.entries(r.value.sources ?? { [r.value.source === 'import' ? 'imported' : 'generated-wake']: r.value.count })) sources[k] = (sources[k] ?? 0) + n
+    for (const [k, n] of Object.entries(r.value.sources ?? { [r.value.source === 'import' ? 'imported' : 'generated-wake']: r.value.count })) {
+      const kind = k === 'standard-attribute' ? 'eval-attribute' : k // the source's name before Standards became Evals
+      sources[kind] = (sources[kind] ?? 0) + n
+    }
   }
   return { sources, count, holdout }
 }
@@ -106,18 +109,22 @@ export async function saveValidation(owner: Actor, space: string, rec: { episode
 /** Moments the owner marked bad (languid train episodes mark-bad): episode ids or threads, in the holdout space. */
 export interface Marks {
   /** bad (the default): a known-bad moment; silent: silence was right there (an unanswered wake is never silent otherwise). */
-  marks: { ref: string; kind?: 'bad' | 'silent'; /** A Standard's check (standard:<name>) the moment is known-bad for. */ standard?: string; note?: string; at: string }[]
+  marks: { ref: string; kind?: 'bad' | 'silent'; /** An eval's check (eval:<name>) the moment is known-bad for. */ eval?: string; note?: string; at: string }[]
 }
 export async function loadMarks(owner: Actor, space: string): Promise<Marks['marks']> {
   const r = await new SpaceRepo(owner, space, owner.did).get<Marks>(NSID.trainMarks, 'self').catch((e) => {
     if (e instanceof XrpcError && (e.error === 'SpaceNotFound' || e.error === 'RecordNotFound')) return null
     throw e
   })
-  return r?.value.marks ?? []
+  // Marks saved before Standards became Evals name their check in `standard` (standard:<name>); the next write saves them as `eval`.
+  return (r?.value.marks ?? []).map(({ standard, ...m }: Marks['marks'][number] & { standard?: string }) => {
+    const check = m.eval ?? standard
+    return { ...m, ...(check ? { eval: renamedCheck(check) } : {}) }
+  })
 }
-export async function addMark(owner: Actor, space: string, ref: string, note?: string, kind: 'bad' | 'silent' = 'bad', standard?: string) {
-  const marks = (await loadMarks(owner, space)).filter((m) => m.ref !== ref || m.standard !== standard)
-  marks.push({ ref, ...(kind === 'silent' ? { kind } : {}), ...(standard ? { standard } : {}), ...(note ? { note: note.slice(0, 500) } : {}), at: new Date().toISOString() })
+export async function addMark(owner: Actor, space: string, ref: string, note?: string, kind: 'bad' | 'silent' = 'bad', check?: string) {
+  const marks = (await loadMarks(owner, space)).filter((m) => m.ref !== ref || m.eval !== check)
+  marks.push({ ref, ...(kind === 'silent' ? { kind } : {}), ...(check ? { eval: check } : {}), ...(note ? { note: note.slice(0, 500) } : {}), at: new Date().toISOString() })
   await new SpaceRepo(owner, space, owner.did).put(NSID.trainMarks, 'self', { marks: marks.slice(-500) } as unknown as Record<string, unknown>)
   return marks.length
 }
@@ -130,8 +137,9 @@ export async function loadValidation(owner: Actor, space: string): Promise<{ epi
   })
   if (!r) return undefined
   const validation: Validation = {}
-  for (const [k, v] of Object.entries(r.value.checks)) validation[k] = { ...v, agreement: v.agreement / 1000 }
-  return { episodes: r.value.episodes, ...(r.value.judge ? { judge: r.value.judge } : {}), criteria: r.value.criteria, validation, at: r.value.at }
+  for (const [k, v] of Object.entries(r.value.checks)) validation[renamedCheck(k)] = { ...v, agreement: v.agreement / 1000 }
+  const criteria = r.value.criteria.map((c) => ({ ...c, name: renamedCheck(c.name) }))
+  return { episodes: r.value.episodes, ...(r.value.judge ? { judge: r.value.judge } : {}), criteria, validation, at: r.value.at }
 }
 
 /** Episode sets by blob CID, the newest 12. */
@@ -219,8 +227,8 @@ export function stepOn(models: ModelsLike, spec: string, signal?: AbortSignal): 
 }
 
 export interface ScoreDeps {
-  /** The agent's held-out Standards on a model: its gate cases run once (evals.ts evalAgent with gate). Undefined when the agent has none. */
-  standards: (model: string) => Promise<Tally | undefined>
+  /** The agent's held-out evals on a model: its gate cases run once (evals.ts evalAgent with gate). Undefined when the agent has none. */
+  evals: (model: string) => Promise<Tally | undefined>
   /** The agent's held-out episodes, and their version. Undefined when it has none. */
   episodes: () => Promise<{ set: EpisodeSet; version: string } | undefined>
   step: (model: string) => StepFn
@@ -236,7 +244,7 @@ export interface ScoreDeps {
 }
 
 /**
- * Score one model: held-out Standards, then held-out episodes `trials` times each. Records `running`
+ * Score one model: held-out evals, then held-out episodes `trials` times each. Records `running`
  * first, then the scores (or `failed` with the reason). The cost is what its model calls cost.
  */
 export async function scoreModel(model: string, deps: ScoreDeps): Promise<{ scores: Scores; results: EpisodeResult[] }> {
@@ -250,9 +258,9 @@ export async function scoreModel(model: string, deps: ScoreDeps): Promise<{ scor
   const over = () => !!spend && spend.spent + tally.cost >= spend.max
   let expected = 0
   try {
-    const { standards, eps } = await withRunTally(tally, async () => {
+    const { evals, eps } = await withRunTally(tally, async () => {
       if (over()) throw new Error(capped(spend!))
-      const standards = await deps.standards(model)
+      const evals = await deps.evals(model)
       const eps = await deps.episodes()
       expected = eps ? eps.set.episodes.filter((e) => e.holdout).length * deps.trials : 0
       // Progress on the record every 10 replays, so the page can say how far it is without waiting on anything.
@@ -260,7 +268,7 @@ export async function scoreModel(model: string, deps: ScoreDeps): Promise<{ scor
         if (done % 10 === 0 && done < of) deps.record({ status: 'running', model, progress: [done, of], at: at() }).catch((e: unknown) => console.error(`training: progress for ${model} not saved: ${e instanceof Error ? e.message : e}`))
       }
       if (eps && !over()) results = await runEpisodes(eps.set, deps.step(model), { trials: deps.trials, holdoutOnly: true, ...deps.checks, stop: over, onResult, remote: deps.remote?.(model) })
-      return { standards, eps }
+      return { evals, eps }
     })
     // Stopped at the cap: what ran isn't a score to compare.
     if (results.length < expected) throw new Error(capped(spend!))
@@ -268,7 +276,7 @@ export async function scoreModel(model: string, deps: ScoreDeps): Promise<{ scor
     scores = {
       status: 'done',
       model,
-      ...(standards ? { standards } : {}),
+      ...(evals ? { evals } : {}),
       ...(eps && t.trials ? { stopping: { passed: t.passed, trials: t.trials, kinds: t.kinds }, episodes: eps.version } : {}),
       ...(Object.keys(t.checks).length ? { checks: t.checks } : {}),
       ...(deps.checks?.validation ? { flagged: Object.entries(deps.checks.validation).filter(([, v]) => v.flagged).map(([k]) => k) } : {}),
@@ -294,7 +302,7 @@ const capped = (s: Spend) => `stopped at the $${s.max.toFixed(2)} spending cap`
 
 /** The default cap on what one evaluation may spend (Cameron, 2026-12-10: a paid run never by default). */
 export const DEFAULT_MAX_COST = 2
-/** Assumed per replay and per Standards trial, for estimates: model calls, and output tokens per call. */
+/** Assumed per replay and per eval trial, for estimates: model calls, and output tokens per call. */
 const CALLS_PER_REPLAY = 2
 const CALLS_PER_CASE = 3
 const OUTPUT_TOKENS = 400
@@ -304,10 +312,10 @@ const tokens = (chars: number) => Math.ceil(chars / 4)
 
 /**
  * What scoring one model should cost, before it runs: each held-out episode's prompt (its system prompt, tools and
- * messages) sent about twice per replay, `trials` times, and each held-out Standard run once with about three calls on
+ * messages) sent about twice per replay, `trials` times, and each held-out eval run once with about three calls on
  * the agent's prompt, at the model's price per million tokens. Free models (Tinker's free tier) cost 0.
  */
-export function estimateCost(set: EpisodeSet | undefined, o: { trials: number; standards: number; price?: { input: number; output: number } }): { usd: number; replays: number; promptTokens: number } {
+export function estimateCost(set: EpisodeSet | undefined, o: { trials: number; evals: number; price?: { input: number; output: number } }): { usd: number; replays: number; promptTokens: number } {
   const price = o.price ?? { input: 0, output: 0 }
   const call = (promptTok: number) => (promptTok * price.input + OUTPUT_TOKENS * price.output) / 1e6
   let usd = 0
@@ -323,8 +331,8 @@ export function estimateCost(set: EpisodeSet | undefined, o: { trials: number; s
     replays += o.trials
     usd += o.trials * CALLS_PER_REPLAY * call(p)
   }
-  // Standards run the agent itself: its prompt is about the size of the biggest episode's (or 20,000 tokens without episodes).
-  usd += o.standards * CALLS_PER_CASE * call(biggest || 20_000)
+  // Evals run the agent itself: its prompt is about the size of the biggest episode's (or 20,000 tokens without episodes).
+  usd += o.evals * CALLS_PER_CASE * call(biggest || 20_000)
   return { usd, replays, promptTokens }
 }
 

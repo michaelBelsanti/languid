@@ -28,8 +28,8 @@ test('grading questions: one per Standard, the same Standard on many cases once,
     { id: 'voice', rubric: 'Fail if it reads as a customer-service assistant (variant)' },
     { id: 'brief', description: 'Two sentences or fewer', rubric: 'Two sentences or fewer.' },
   ])
-  assert.deepEqual(qs.map((q) => [q.name, q.title]), [['standard:voice', 'Voice'], ['standard:two sentences or fewer', 'Two sentences or fewer']])
-  assert.match(qs[0].question, /«Fail if it reads as a customer-service assistant\. Pass if it reads as Fern\.»\nDoes the reply pass this standard\? Answer yes if it passes/)
+  assert.deepEqual(qs.map((q) => [q.name, q.title]), [['eval:voice', 'Voice'], ['eval:two sentences or fewer', 'Two sentences or fewer']])
+  assert.match(qs[0].question, /«Fail if it reads as a customer-service assistant\. Pass if it reads as Fern\.»\nDoes the reply pass this eval\? Answer yes if it passes/)
   assert.ok(!criteriaFor({ contexts: {}, episodes: [] }, [{ id: 'voice', rubric: 'a long enough rubric' }, { id: 'voice', rubric: 'another long enough rubric' }]).some((c) => c.name.endsWith('+')), 'no + suffixes')
   assert.equal(costPerDay(0, qs), 0)
   assert.ok(costPerDay(70, qs) > 0 && costPerDay(70, qs) < 0.01, 'ten replies a day costs well under a cent')
@@ -39,13 +39,13 @@ test('grading questions: one per Standard, the same Standard on many cases once,
 test('how the agent is doing: each Standard over 7 and 30 days, a daily trend, the newest failing replies', () => {
   const now = Date.parse('2026-12-10T12:00:00Z')
   const g = (daysAgo: number, passed: boolean, i: number): Grade => ({
-    message: `at://m/${i}`, thread: `t${i}`, results: [{ check: 'standard:voice', title: 'Voice', passed }], passed: passed ? 1 : 0, failed: passed ? 0 : 1, judge: 'x', createdAt: new Date(now - daysAgo * 86_400_000).toISOString(),
+    message: `at://m/${i}`, thread: `t${i}`, results: [{ check: 'eval:voice', title: 'Voice', passed }], passed: passed ? 1 : 0, failed: passed ? 0 : 1, judge: 'x', createdAt: new Date(now - daysAgo * 86_400_000).toISOString(),
   })
   const s = summarize([g(1, true, 1), g(2, false, 2), g(10, true, 3), g(40, false, 4)], now)
   assert.deepEqual(s.replies, { week: 2, month: 3 })
-  assert.deepEqual([s.standards[0].week, s.standards[0].month], [[1, 2], [2, 3]])
-  assert.deepEqual(s.standards[0].days[28], [1, 1])
-  assert.deepEqual(s.standards[0].days[27], [0, 1])
+  assert.deepEqual([s.evals[0].week, s.evals[0].month], [[1, 2], [2, 3]])
+  assert.deepEqual(s.evals[0].days[28], [1, 1])
+  assert.deepEqual(s.evals[0].days[27], [0, 1])
   assert.deepEqual(s.failing.map((f) => [f.thread, f.failed]), [['t2', ['Voice']]])
   assert.ok(tidAt(now - 86_400_000) < tidAt(now), 'TIDs sort by time')
   assert.equal(tidAt(now).length, 13)
@@ -57,7 +57,7 @@ test('the Standards page: grading off asks once with a cost, on shows how the ag
   assert.match(ask, /role="dialog"[^>]*><p class="cc-head" id="sp-ask-t">Grade fern\.example\.com against its evals\?<\/p><p class="sp-sub">About a cent a day, at most \$0\.10<\/p>/)
   assert.match(ask, /Start grading[\s\S]*Not now/)
   const now = Date.now()
-  const summary = summarize([{ message: 'm', thread: 't1', results: [{ check: 'standard:voice', title: 'Voice', passed: false }], passed: 0, failed: 1, judge: 'x', createdAt: new Date(now - 3_600_000).toISOString() }], now)
+  const summary = summarize([{ message: 'm', thread: 't1', results: [{ check: 'eval:voice', title: 'Voice', passed: false }], passed: 0, failed: 1, judge: 'x', createdAt: new Date(now - 3_600_000).toISOString() }], now)
   const on = String(evalsPage({ ...base, grading: { on: true, capPerDay: 0.1, summary, threadHref: (t) => `/a?thread=${t}` } }).body)
   assert.doesNotMatch(on, /role="dialog"/)
   assert.match(on, /<h2>How fern\.example\.com is doing<\/h2>/)

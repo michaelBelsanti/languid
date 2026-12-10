@@ -1,7 +1,7 @@
 // Background work waits here while the host is short of CPU (2026-12-10). The hosted service runs on a
 // shared Fly CPU: once its average use passes the 6.25% baseline, the burst credit runs out and Fly
 // takes most of the core back (steal), so every page waits behind whatever is running. A training
-// evaluation of Void (three Standards trials at once, in this process) did that: 92% steal, health
+// evaluation of Void (three eval trials at once, in this process) did that: 92% steal, health
 // checks failing and pages taking seconds. Evals and episode scoring call cpuRoom() before each trial
 // and wait, a few seconds at a time, until the host is neither stolen from nor busy, so requests go first.
 //

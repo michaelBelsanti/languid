@@ -15,7 +15,7 @@
           "count": { "type": "integer", "minimum": 0 },
           "holdout": { "type": "integer", "minimum": 0, "description": "Episodes held out: scored, never exported for training." },
           "kinds": { "type": "unknown", "description": "Episodes by kind (inbound, echo, after-send, or a hand-made case's own): { kind: count }." },
-          "sources": { "type": "unknown", "description": "Episodes by source (generated-wake, imported, standard-attribute, thumbs-up, thumbs-down, owner-correction): { source: count }." },
+          "sources": { "type": "unknown", "description": "Episodes by source (generated-wake, imported, eval-attribute, thumbs-up, thumbs-down, owner-correction): { source: count }." },
           "blob": { "type": "blob", "accept": ["application/json"], "maxSize": 10000000, "description": "The set: { contexts: { key: { system, tools } }, episodes: [...] }." },
           "createdAt": { "type": "string", "format": "datetime" }
         }

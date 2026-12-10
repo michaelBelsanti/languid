@@ -77,7 +77,7 @@ test('a thread becomes a valid ATIF trajectory: system steps, tool linkage, metr
   assert.deepEqual([t.steps[i - 1].source, t.steps[i - 1].message], ['system', 'You are scout. Tuesday.'])
   assert.equal(t.steps.filter((s) => s.source === 'system' && !pick(s.extra, 'context_management')).length, 2)
   // Outcomes: saved as a standard; stopped, with its run.
-  assert.equal(pick(t.steps[i].extra, 'outcome.saved_as_standard.0.verdict'), 'good')
+  assert.equal(pick(t.steps[i].extra, 'outcome.saved_as_eval.0.verdict'), 'good')
   const stopped = t.steps.at(-1)!
   assert.equal(pick(stopped.extra, 'outcome.stopped'), true)
   assert.equal(pick(stopped.extra, 'run.status'), 'stopped')

@@ -22,7 +22,7 @@
       "type": "object",
       "required": ["name", "question"],
       "properties": {
-        "name": { "type": "string", "maxLength": 120, "description": "grounded, standard:<item>, correction:<n>." },
+        "name": { "type": "string", "maxLength": 120, "description": "grounded, eval:<item>, correction:<n>." },
         "question": { "type": "string", "maxLength": 2000, "description": "Asked of the judge about one reply; yes passes." },
         "from": { "type": "string", "maxLength": 100, "description": "A correction: the episode it came from." }
       }

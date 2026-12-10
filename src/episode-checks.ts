@@ -3,7 +3,7 @@
 //   right-action    exact: it sent, or stayed silent, as the label says. The label is what the agent really did,
 //                   unless the owner corrected it (the source's `expect` wins).
 //   grounded        judge: the reply claims only what the calls and the conversation support.
-//   standard:<n>    judge: one per rubric item of the agent's Standards.
+//   eval:<n>        judge: one per rubric item of the agent's evals.
 //   correction:<n>  judge: one per owner correction (a 👎 with a note): the reply avoids what the owner said was wrong.
 //
 // Judges answer yes, no or unclear (unclear: the question doesn't apply, and the check is left out). Every check is
@@ -31,13 +31,13 @@ export interface Criterion {
   question: string
   /** A correction: the episode it came from, the known-bad case for it. */
   from?: string
-  /** A Standard: the cases it is a check of. A 👎 saved as one of them is a known-bad moment for it. */
+  /** An eval: the cases it is a check of. A 👎 saved as one of them is a known-bad moment for it. */
   refs?: string[]
 }
 
 export const AGREEMENT_BAR = 0.9
 export const MIN_VALIDATION = 3
-const MAX_STANDARDS = 9
+const MAX_EVALS = 9
 const MAX_CORRECTIONS = 8
 const POOL = 15
 
@@ -59,8 +59,11 @@ export const recordedSends = (e: Episode) => (e.recorded ?? []).reduce((n, r) =>
 export const looped = (e: Episode) => recordedSends(e) > 3
 const corrected = (e: Episode) => e.source?.kind === 'thumbs-down' || e.source?.kind === 'owner-correction'
 
+/** A check's name, reading names saved before Standards became Evals (standard:<item>) as eval:<item>. */
+export const renamedCheck = (name: string) => (name.startsWith('standard:') ? `eval:${name.slice('standard:'.length)}` : name)
+
 /**
- * The judge questions for an agent: grounded, each rubric item of its Standards (split at lines and bullets),
+ * The judge questions for an agent: grounded, each rubric item of its evals (split at lines and bullets),
  * each owner correction among its episodes. Each is phrased so yes passes.
  */
 export function criteriaFor(set: EpisodeSet, rubrics: (string | Rubric)[]): Criterion[] {
@@ -70,18 +73,18 @@ export function criteriaFor(set: EpisodeSet, rubrics: (string | Rubric)[]): Crit
   for (const r of rubrics.map((x) => (typeof x === 'string' ? { rubric: x } : x))) {
     const text = r.rubric.trim()
     const title = titleOf(r)
-    const name = `standard:${slug(title)}`
-    // The same Standard on several cases is one check (it was six, suffixed +, on Void's): the first rubric speaks for
+    const name = `eval:${slug(title)}`
+    // The same eval on several cases is one check (it was six, suffixed +, on Void's): the first rubric speaks for
     // it, and every case it is on is a place its known-bad moments come from.
     const had = out.find((c) => c.name === name)
     if (had) {
       if (r.ref && !had.refs?.includes(r.ref)) had.refs = [...(had.refs ?? []), r.ref]
       continue
     }
-    if (text.length < 8 || seen.has(text) || out.length > MAX_STANDARDS) continue
+    if (text.length < 8 || seen.has(text) || out.length > MAX_EVALS) continue
     seen.add(text)
     names.add(name)
-    out.push({ name, title, ...(r.ref ? { refs: [r.ref] } : {}), question: `Here is a standard for the agent's replies:\n«${clip(text, 1200)}»\nDoes the reply pass this standard? Answer yes if it passes or the standard doesn't concern it, no if it fails it.` })
+    out.push({ name, title, ...(r.ref ? { refs: [r.ref] } : {}), question: `Here is one of the owner's evals for the agent's replies:\n«${clip(text, 1200)}»\nDoes the reply pass this eval? Answer yes if it passes or the eval doesn't concern it, no if it fails it.` })
   }
   set.episodes.filter((e) => corrected(e) && e.source.note).slice(0, MAX_CORRECTIONS).forEach((e, i) => {
     out.push({ name: `correction:${i + 1}`, title: `Correction: ${clip(e.source.note ?? '', 40)}`, question: `The owner said this about a reply like it: "${clip(e.source.note ?? '', 400)}". Does this reply avoid that problem?`, from: e.id })
@@ -89,7 +92,7 @@ export function criteriaFor(set: EpisodeSet, rubrics: (string | Rubric)[]): Crit
   return out
 }
 
-/** A Standards judge check: its id (no_sycophancy), its description, and its rubric. */
+/** An eval's judge check: its id (no_sycophancy), its description, and its rubric. */
 export interface Rubric {
   id?: string
   description?: string
@@ -111,7 +114,7 @@ export function titleOf(r: Rubric): string {
 /**
  * What a reply said to people: the text of each send. Where it sent nothing, its final text (the owner's chat, where
  * the final text is the answer). On a channel the final text is private notes ("Answered Ana."), never judged as the
- * reply: judging those notes against a voice Standard failed every good reply (Void, 2026-12-10).
+ * reply: judging those notes against a voice eval failed every good reply (Void, 2026-12-10).
  */
 export function replyOf(calls: { name: string; args: Record<string, unknown> }[], final: string): string {
   const sent = calls.filter((c) => sendsOf(c.name, c.args) > 0).map((c) => (typeof c.args.text === 'string' ? c.args.text : typeof c.args.code === 'string' ? postTextIn(c.args.code) : '').trim()).filter(Boolean)
@@ -275,8 +278,8 @@ export async function validateChecks(
   criteria: Criterion[],
   judge?: EpisodeJudge,
   marked: ReadonlySet<string> = new Set(),
-  /** Marks naming Standards: by episode id or thread, the checks they are known-bad for. */
-  standardMarks?: ReadonlyMap<string, ReadonlySet<string>>,
+  /** Marks naming evals: by episode id or thread, the checks they are known-bad for. */
+  evalMarks?: ReadonlyMap<string, ReadonlySet<string>>,
   /** Filled with what the judge read for two good moments. */
   samples: { episode: string; step: string }[] = [],
 ): Promise<Validation> {
@@ -330,12 +333,12 @@ export async function validateChecks(
       if (v === 'yes' || v === 'no') (g[1]++, v === 'yes' && g[0]++)
     }
     const b: [number, number] = [0, 0]
-    // A correction: its own reply. A Standard: 👎 replies saved as one of its cases, and moments marked for it.
+    // A correction: its own reply. An eval: 👎 replies saved as one of its cases, and moments marked for it.
     // Grounded: every reply someone said was bad.
     const pool = c.from
       ? badSaid.filter((x) => x.id === c.from)
-      : c.name.startsWith('standard:')
-        ? badSaid.filter((x) => (x.source?.ref && c.refs?.includes(x.source.ref)) || standardMarks?.get(x.id)?.has(c.name) || (x.thread && standardMarks?.get(x.thread)?.has(c.name)))
+      : c.name.startsWith('eval:')
+        ? badSaid.filter((x) => (x.source?.ref && c.refs?.includes(x.source.ref)) || evalMarks?.get(x.id)?.has(c.name) || (x.thread && evalMarks?.get(x.thread)?.has(c.name)))
         : badSaid
     for (const e of pool) {
       const v = badAnswers.get(e.id)?.get(c.name)

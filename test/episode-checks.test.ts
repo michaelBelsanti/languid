@@ -75,7 +75,7 @@ test('judge questions: grounded, each rubric item, each owner correction; what a
     { id: 'c1', description: 'Formal, measured tone', rubric: 'Grade whether the reply is written in the agent’s formal, precise, measured tone.' },
     'Mentions the weather when asked about it',
   ])
-  assert.deepEqual(crit.map((c) => c.name), ['grounded', 'standard:no sycophancy', 'standard:formal measured tone', 'standard:mentions the weather when asked about it', 'correction:1'])
+  assert.deepEqual(crit.map((c) => c.name), ['grounded', 'eval:no sycophancy', 'eval:formal measured tone', 'eval:mentions the weather when asked about it', 'correction:1'])
   assert.deepEqual(crit.map((c) => c.title), ['Grounded', 'No sycophancy', 'Formal, measured tone', 'Mentions the weather when asked about it', 'Correction: Never write LOL.'])
   assert.match(crit[1].question, /pivots to offering service\. The reply must state the asymmetry plainly\./, 'the whole rubric is the question')
   assert.equal(titleOf({ rubric: 'Grade whether the reply is written in the agent’s own voice and never in a customer-service register at all' }), 'Grade whether the reply is written in the…')
@@ -120,7 +120,7 @@ test('validation: every check needs known-good moments it passes and at least 3 
   assert.deepEqual(v.grounded.good, [6, 7])
   assert.deepEqual(v.grounded.bad, [0, 3], 'replies someone said were bad, not loops or double sends')
   assert.equal(v.grounded.flagged, true)
-  assert.equal(v['standard:mentions the weather'].flagged, true, 'never applied: too few to trust')
+  assert.equal(v['eval:mentions the weather'].flagged, true, 'never applied: too few to trust')
   // The owner's marks are known-bad too.
   const marked = await validateChecks(set, crit, fakeJudge(), new Set(['g0', 'g1', 'g2']))
   assert.equal(marked.grounded.bad[1], 6)
@@ -131,14 +131,14 @@ test('validation: every check needs known-good moments it passes and at least 3 
 
 test('replay with checks: flagged checks are shown but left out of the reward; the tally counts each check', async () => {
   const crit = criteriaFor({ contexts: {}, episodes: [] }, ['Replies in two sentences or fewer'])
-  assert.equal(crit[1].name, 'standard:replies in two sentences or fewer')
-  const validation = { stopped: { agreement: 1, good: [5, 5], bad: [1, 1], needsBad: true, flagged: false }, 'right-action': { agreement: 1, good: [0, 0], bad: [0, 0], needsBad: false, flagged: false }, grounded: { agreement: 0.5, good: [2, 4], bad: [0, 0], needsBad: false, flagged: true }, 'standard:replies in two sentences or fewer': { agreement: 1, good: [5, 5], bad: [0, 0], needsBad: false, flagged: false } } as const
+  assert.equal(crit[1].name, 'eval:replies in two sentences or fewer')
+  const validation = { stopped: { agreement: 1, good: [5, 5], bad: [1, 1], needsBad: true, flagged: false }, 'right-action': { agreement: 1, good: [0, 0], bad: [0, 0], needsBad: false, flagged: false }, grounded: { agreement: 0.5, good: [2, 4], bad: [0, 0], needsBad: false, flagged: true }, 'eval:replies in two sentences or fewer': { agreement: 1, good: [5, 5], bad: [0, 0], needsBad: false, flagged: false } } as const
   const step: StepFn = async (_c, m) => (m.at(-1)?.role === 'tool' ? { text: '', calls: [] } : { text: '', calls: [{ id: 'x', name: 'colibri_send', args: { action: 'post', text: 'I searched and it is a rocky pool.' } }] })
   const r = await runEpisode(ep(), ctx, step, { judge: fakeJudge(), criteria: crit, validation: validation as never })
-  assert.deepEqual(r.checks.map((c) => [c.name, c.passed, !!c.flagged]), [['stopped', true, false], ['right-action', true, false], ['grounded', false, true], ['standard:replies in two sentences or fewer', true, false]])
+  assert.deepEqual(r.checks.map((c) => [c.name, c.passed, !!c.flagged]), [['stopped', true, false], ['right-action', true, false], ['grounded', false, true], ['eval:replies in two sentences or fewer', true, false]])
   assert.equal(r.reward, 1, 'grounded is flagged, so it does not lower the reward')
   assert.equal(score(r.checks.map((c) => ({ ...c, flagged: false }))).reward, 2 / 3)
-  assert.deepEqual(tallyEpisodes([r, r]).checks, { 'right-action': [2, 2], grounded: [0, 2], 'standard:replies in two sentences or fewer': [2, 2] })
+  assert.deepEqual(tallyEpisodes([r, r]).checks, { 'right-action': [2, 2], grounded: [0, 2], 'eval:replies in two sentences or fewer': [2, 2] })
   // A judge that fails is an error end, never a pass.
   const broken: EpisodeJudge = { askAll: async () => { throw new Error('402 no credit') } }
   const e = await runEpisode(ep(), ctx, step, { judge: broken, criteria: crit, validation: validation as never })
@@ -152,7 +152,7 @@ test('a language-model judge answers per question from a JSON array; anything el
 })
 
 const at = '2026-12-09T23:00:00Z'
-const sc = (o: Partial<Scores> = {}): Scores => ({ status: 'done', model: 'm', standards: { passed: 9, trials: 10 }, stopping: { passed: 100, trials: 100 }, episodes: 'v', checks: { 'right-action': [90, 100], grounded: [80, 100] }, at, ...o })
+const sc = (o: Partial<Scores> = {}): Scores => ({ status: 'done', model: 'm', evals: { passed: 9, trials: 10 }, stopping: { passed: 100, trials: 100 }, episodes: 'v', checks: { 'right-action': [90, 100], grounded: [80, 100] }, at, ...o })
 
 test('gate: every validated check at least the current model’s share; flagged checks don’t count', () => {
   const ck = (s: Scores): TrainCheckpoint => ({ step: 1, sampler: 'tinker://a', scores: s, createdAt: at })
@@ -164,7 +164,7 @@ test('gate: every validated check at least the current model’s share; flagged 
 })
 
 test('pages: each check’s agreement on the Training page, a Checks table on the run page', () => {
-  const list = String(trainingPage({ runs: [], now: 0, cases: [{ agent: 'fern.example.com', sources: { 'generated-wake': 3 }, holdout: 1, standards: 2, checks: [
+  const list = String(trainingPage({ runs: [], now: 0, cases: [{ agent: 'fern.example.com', sources: { 'generated-wake': 3 }, holdout: 1, evals: 2, checks: [
     { name: 'stopped', agreement: 0, moments: 0, flagged: true },
     { name: 'right-action', agreement: 1, moments: 0, exact: true, flagged: false },
     { name: 'grounded', title: 'Grounded', question: 'Does the reply claim only…?', agreement: 0.95, moments: 20, bad: 4, flagged: false },
@@ -224,17 +224,17 @@ test('a Bluesky post written with the xrpc tool is judged by its text, not the s
 test('a Standard is validated only on bad replies tied to it: a 👎 saved as one of its cases, or a mark naming it', async () => {
   const caseUri = 'at://did:plc:o/space/a/b/ai.languid.eval.case/voice1'
   const crit = criteriaFor({ contexts: {}, episodes: [] }, [{ id: 'voice', rubric: 'Reads as Void, formal and precise.', ref: caseUri }, { id: 'voice', rubric: 'Reads as Void (another case).', ref: 'at://x/case/voice2' }])
-  assert.deepEqual(crit.find((c) => c.name === 'standard:voice')?.refs, [caseUri, 'at://x/case/voice2'])
+  assert.deepEqual(crit.find((c) => c.name === 'eval:voice')?.refs, [caseUri, 'at://x/case/voice2'])
   const tied = (id: string) => ep({ id, source: { kind: 'thumbs-down', ref: caseUri }, recorded: [post('hey!!! 🎉')] })
   const other = ep({ id: 'other', source: { kind: 'thumbs-down', ref: 'at://x/case/unrelated' }, recorded: [post('fine reply')] })
   const loop = ep({ id: 'loop', recorded: Array.from({ length: 6 }, (_, i) => post(`again ${i}`)) })
   const set: EpisodeSet = { contexts: { c: ctx }, episodes: [...Array.from({ length: 4 }, (_, i) => ep({ id: `g${i}` })), tied('t1'), tied('t2'), other, loop] }
   const judge: EpisodeJudge = { askAll: async (q, step) => q.map(() => (/🎉/.test(step) ? 'no' : 'yes') as Answer) }
   const v = await validateChecks(set, crit, judge)
-  assert.deepEqual(v['standard:voice'].bad, [2, 2], 'only the two tied to it; not the loop, not the unrelated 👎')
-  assert.equal(v['standard:voice'].flagged, true, 'two is under three: not validated')
-  const m = await validateChecks(set, crit, judge, new Set(), new Map([['g0', new Set(['standard:voice'])]]))
-  assert.deepEqual(m['standard:voice'].bad, [2, 2], 'a mark adds a known-bad moment only when its reply is bad (g0 is marked but not marked bad)')
+  assert.deepEqual(v['eval:voice'].bad, [2, 2], 'only the two tied to it; not the loop, not the unrelated 👎')
+  assert.equal(v['eval:voice'].flagged, true, 'two is under three: not validated')
+  const m = await validateChecks(set, crit, judge, new Set(), new Map([['g0', new Set(['eval:voice'])]]))
+  assert.deepEqual(m['eval:voice'].bad, [2, 2], 'a mark adds a known-bad moment only when its reply is bad (g0 is marked but not marked bad)')
 })
 
 test('no false send: a reply that says it posted when nothing was sent fails, exactly', async () => {

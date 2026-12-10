@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { gateFor, mergeSeries, parseReport, runFromLog, Training, type Scores, type TrainCheckpoint, type TrainRun } from '../src/training.ts'
+import { decodeScores, gateFor, mergeSeries, parseReport, runFromLog, Training, type Scores, type TrainCheckpoint, type TrainRun } from '../src/training.ts'
 import { rewardChart, runPage } from '../src/training-page.ts'
 import { parseCheckpointFlag, parseMetrics } from '../src/train-log.ts'
 import { piMessages, scoreModel } from '../src/train-eval.ts'
@@ -8,8 +8,8 @@ import { XrpcError } from '../src/atproto/xrpc.ts'
 
 const now = Date.parse('2026-12-10T00:00:00Z')
 const at = '2026-12-09T23:00:00Z'
-const scores = (o: Partial<Scores> = {}): Scores => ({ status: 'done', model: 'tinker/tinker://ck', standards: { passed: 9, trials: 10 }, stopping: { passed: 99, trials: 100, kinds: { inbound: [50, 50], 'after-send': [49, 50] } }, episodes: 'v1', cost: 0, at, ...o })
-const current = (o: Partial<Scores> = {}): Scores => scores({ model: 'xai/grok-4.7', standards: { passed: 8, trials: 10 }, stopping: { passed: 90, trials: 100 }, cost: 1.2, ...o })
+const scores = (o: Partial<Scores> = {}): Scores => ({ status: 'done', model: 'tinker/tinker://ck', evals: { passed: 9, trials: 10 }, stopping: { passed: 99, trials: 100, kinds: { inbound: [50, 50], 'after-send': [49, 50] } }, episodes: 'v1', cost: 0, at, ...o })
+const current = (o: Partial<Scores> = {}): Scores => scores({ model: 'xai/grok-4.7', evals: { passed: 8, trials: 10 }, stopping: { passed: 90, trials: 100 }, cost: 1.2, ...o })
 const ck = (s?: Scores): TrainCheckpoint => ({ step: 10, sampler: 'tinker://ck', name: 'rl1-step10', ...(s ? { scores: s } : {}), createdAt: at })
 
 test('gate: open only with done scores for the agent’s model now, on the same episodes, at least as good, stopping at least 95% on every kind', () => {
@@ -22,15 +22,15 @@ test('gate: open only with done scores for the agent’s model now, on the same 
   assert.equal(g(ck(scores()), current({ status: 'failed', error: 'stopped by a restart: evaluate it again' })).label, "Current model's evaluation failed · stopped by a restart")
   assert.equal(g(ck(scores()), undefined).label, 'Current model not scored')
   assert.equal(g(ck(scores()), current(), 'anthropic/claude').label, 'Current model not scored', 'the agent changed model since')
-  assert.equal(g(ck(scores({ standards: undefined })), current()).label, 'No held-out evals')
+  assert.equal(g(ck(scores({ evals: undefined })), current()).label, 'No held-out evals')
   assert.equal(g(ck(scores({ stopping: undefined })), current()).label, 'No episodes')
   assert.equal(g(ck(scores({ episodes: 'v2' })), current()).label, 'Scored on other episodes')
-  assert.equal(g(ck(scores({ standards: { passed: 7, trials: 10 } })), current()).label, 'Evals below current')
+  assert.equal(g(ck(scores({ evals: { passed: 7, trials: 10 } })), current()).label, 'Evals below current')
   assert.equal(g(ck(scores({ stopping: { passed: 94, trials: 100 } })), current()).label, 'Stops under 95%')
   assert.equal(g(ck(scores({ stopping: { passed: 99, trials: 100, kinds: { echo: [9, 10], inbound: [90, 90] } } })), current()).label, 'Stops under 95%', 'every kind, not only overall')
   assert.equal(g(ck(scores({ stopping: { passed: 96, trials: 100 } })), current({ stopping: { passed: 99, trials: 100 } })).label, 'Stops less than current')
   // Shares, not counts: 4 trials a case on the checkpoint, 1 on the current model.
-  assert.equal(g(ck(scores({ standards: { passed: 36, trials: 40 } })), current({ standards: { passed: 9, trials: 10 } })).open, true)
+  assert.equal(g(ck(scores({ evals: { passed: 36, trials: 40 } })), current({ evals: { passed: 9, trials: 10 } })).open, true)
 })
 
 test('reports: series points, named checkpoints and cost are checked; bad names refused', () => {
@@ -119,13 +119,13 @@ test('Training: series, named checkpoints, cost and scores round-trip with no fl
 test('scoring a model: running first, then Standards and stopping; all model calls failing is a failed evaluation', async () => {
   const recorded: Scores[] = []
   const set = { contexts: { c: { system: 's', tools: [] } }, episodes: [{ id: 'e', kind: 'echo', source: { kind: 'generated-wake' as const }, channel: 'colibri' as const, context: 'c', messages: [{ role: 'user' as const, text: 'x' }], maxSends: 0, maxSteps: 6, holdout: true }] }
-  const base = { trials: 2, record: async (s: Scores) => void recorded.push(s), episodes: async () => ({ set, version: 'v1' }), standards: async () => ({ passed: 3, trials: 4 }), now: () => at }
+  const base = { trials: 2, record: async (s: Scores) => void recorded.push(s), episodes: async () => ({ set, version: 'v1' }), evals: async () => ({ passed: 3, trials: 4 }), now: () => at }
   const { scores: ok } = await scoreModel('m/x', { ...base, step: () => async () => ({ text: 'nothing', calls: [] }) })
   assert.deepEqual(recorded.map((s) => s.status), ['running', 'done'])
-  assert.deepEqual([ok.standards, ok.stopping?.passed, ok.stopping?.trials, ok.episodes], [{ passed: 3, trials: 4 }, 2, 2, 'v1'])
+  assert.deepEqual([ok.evals, ok.stopping?.passed, ok.stopping?.trials, ok.episodes], [{ passed: 3, trials: 4 }, 2, 2, 'v1'])
   const { scores: bad } = await scoreModel('m/x', { ...base, step: () => async () => { throw new Error('401 bad key') } })
   assert.deepEqual([bad.status, bad.error], ['failed', '401 bad key'])
-  const { scores: none } = await scoreModel('m/x', { ...base, step: () => async () => ({ text: '', calls: [] }), standards: async () => { throw new Error('no judge') } })
+  const { scores: none } = await scoreModel('m/x', { ...base, step: () => async () => ({ text: '', calls: [] }), evals: async () => { throw new Error('no judge') } })
   assert.deepEqual([none.status, none.error], ['failed', 'no judge'])
 })
 
@@ -145,7 +145,7 @@ test('the run page: status, cost, reward and its parts, checkpoints with scores 
     run,
     loss: [],
     series: { reward: [[0, 0.2], [1, 0.4], [2, 0.5]] as [number, number][], 'reward/stopped': [[0, 0.5], [2, 0.9]] as [number, number][], 'reward/grounded': [[0, 0.1], [2, 0.3]] as [number, number][] },
-    checkpoints: [ck(scores()), { ...ck(scores({ standards: { passed: 5, trials: 10 } })), step: 20, name: 'rl1-step20' }],
+    checkpoints: [ck(scores()), { ...ck(scores({ evals: { passed: 5, trials: 10 } })), step: 20, name: 'rl1-step20' }],
   }
   const html = String(runPage({ view, gates: { 10: { open: true, label: 'Passes' }, 20: { open: false, label: 'Evals below current' } }, currentName: 'Grok 4.7' }).body)
   assert.match(html, /<h1[^>]*>fern-rl1<\/h1>/)
@@ -171,7 +171,7 @@ test('the run page: status, cost, reward and its parts, checkpoints with scores 
 
 test('the Training page counts each agent’s cases by source', async () => {
   const { trainingPage } = await import('../src/training-page.ts')
-  const html = String(trainingPage({ runs: [], now, cases: [{ agent: 'fern.example.com', sources: { 'generated-wake': 40, imported: 54, 'thumbs-down': 3 }, holdout: 69, standards: 12 }] }).body)
+  const html = String(trainingPage({ runs: [], now, cases: [{ agent: 'fern.example.com', sources: { 'generated-wake': 40, imported: 54, 'thumbs-down': 3 }, holdout: 69, evals: 12 }] }).body)
   assert.match(html, /<h2>Cases<\/h2>/)
   assert.match(html, /97 episodes · 69 held out · 12 held-out evals/)
   assert.match(html, /40 from threads[\s\S]*54 imported[\s\S]*3 bad replies/)
@@ -203,4 +203,12 @@ test('a failed evaluation says why in a few words', async () => {
   assert.equal(f('the step timed out after 120s'), 'timed out')
   assert.equal(f(), 'no reason saved')
   assert.equal(f('something nobody planned for happened while scoring this checkpoint').length, 40)
+})
+
+test('scores and grades saved before Standards became Evals read with the new names', async () => {
+  const old = decodeScores({ status: 'done', model: 'm', standards: { passed: 3, trials: 4 }, checks: { 'standard:voice': [1, 2], grounded: [2, 2] }, flagged: ['standard:voice'], cost: '0.5' } as never)
+  assert.deepEqual([old.evals, old.checks, old.flagged, old.cost, 'standards' in old], [{ passed: 3, trials: 4 }, { 'eval:voice': [1, 2], grounded: [2, 2] }, ['eval:voice'], 0.5, false])
+  const { summarize } = await import('../src/grading.ts')
+  const s = summarize([{ message: 'm', thread: 't', results: [{ check: 'standard:voice', title: 'Voice', passed: true }], passed: 1, failed: 0, judge: 'x', createdAt: new Date().toISOString() }])
+  assert.deepEqual(s.evals.map((e) => e.check), ['eval:voice'])
 })

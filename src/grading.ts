@@ -1,22 +1,22 @@
-// Grading an agent's real replies against its Standards (Cameron, 2026-12-10: "make it configurable for users so they
+// Grading an agent's real replies against its evals (Cameron, 2026-12-10: "make it configurable for users so they
 // know how their agent is doing, broadly. default to off"). With the agent's `evals.grade` on, each reply a run
-// finishes, on any channel, is read after the run by a decision-model judge: one yes or no per Standard (each judge
+// finishes, on any channel, is read after the run by a decision-model judge: one yes or no per eval (each judge
 // check of the owner's and held-out cases), never the agent's own model again. Grades go in the agent's space
 // (ai.languid.eval.grade), linked to the reply; a failing one is marked for the sleep-time pass (src/sleep.ts) to
-// pick up. The Evals page shows how the agent is doing: each Standard's pass rate over 7 and 30 days, a trend,
+// pick up. The Evals page shows how the agent is doing: each eval's pass rate over 7 and 30 days, a trend,
 // and the latest failing replies.
 //
 // Pure: the service (server.ts) finds the turn, asks the judge and writes the record.
 
 import type { Message, ToolCall, ToolResult } from './records.ts'
 import type { SpaceRecord } from './atproto/space.ts'
-import { criteriaFor, titleOf, type Criterion, type Rubric } from './episode-checks.ts'
+import { criteriaFor, renamedCheck, titleOf, type Criterion, type Rubric } from './episode-checks.ts'
 
 /** What grading may spend for one agent in a UTC day, in US dollars, unless the owner says otherwise. */
 export const GRADE_DAILY_USD = 0.1
 /** A decision judge's price per million input tokens, as billed (auto-approve.ts PRICE_PER_M_INPUT plus 5%). */
 const JUDGE_PER_M = 0.042 * 1.05
-/** The most Standards one reply is graded on. */
+/** The most evals one reply is graded on. */
 export const MAX_GRADED = 12
 
 /** ai.languid.eval.grade: one reply, graded. */
@@ -26,7 +26,7 @@ export interface Grade {
   thread: string
   /** Where the turn came from (web, discord, colibri…), as the run said. */
   via?: string
-  /** Each Standard: its key, title, and the judge's answer (unclear ones are left out). */
+  /** Each eval: its key, title, and the judge's answer (unclear ones are left out). */
   results: { check: string; title: string; passed: boolean }[]
   passed: number
   failed: number
@@ -37,10 +37,10 @@ export interface Grade {
   createdAt: string
 }
 
-/** The Standards a reply is graded on: each judge check of the agent's Standards, one question each. */
+/** The evals a reply is graded on: each judge check of the agent's evals, one question each. */
 export function gradeQuestions(rubrics: Rubric[]): Criterion[] {
   return criteriaFor({ contexts: {}, episodes: [] }, rubrics)
-    .filter((c) => c.name.startsWith('standard:'))
+    .filter((c) => c.name.startsWith('eval:'))
     .slice(0, MAX_GRADED)
 }
 
@@ -88,7 +88,7 @@ export function tidAt(ms: number): string {
   return out
 }
 
-export interface StandardTrend {
+export interface EvalTrend {
   check: string
   title: string
   /** Passed, of how many, in the last 7 and 30 days. */
@@ -100,8 +100,8 @@ export interface StandardTrend {
 
 export interface GradingSummary {
   replies: { week: number; month: number }
-  standards: StandardTrend[]
-  /** The newest replies that failed a Standard. */
+  evals: EvalTrend[]
+  /** The newest replies that failed an eval. */
   failing: { message: string; thread: string; at: string; failed: string[] }[]
 }
 
@@ -110,10 +110,11 @@ export function summarize(grades: Grade[], now = Date.now()): GradingSummary {
   const DAY = 86_400_000
   const today = Math.floor(now / DAY)
   const recent = grades.filter((g) => now - Date.parse(g.createdAt) <= 30 * DAY)
-  const by = new Map<string, StandardTrend>()
+  const by = new Map<string, EvalTrend>()
   for (const g of recent) {
     const age = today - Math.floor(Date.parse(g.createdAt) / DAY)
-    for (const r of g.results) {
+    for (const res of g.results) {
+      const r = { ...res, check: renamedCheck(res.check) }
       const t = by.get(r.check) ?? { check: r.check, title: r.title, week: [0, 0], month: [0, 0], days: Array.from({ length: 30 }, () => [0, 0] as [number, number]) }
       by.set(r.check, t)
       const add = (x: [number, number]) => ((x[1] += 1), r.passed && (x[0] += 1))
@@ -129,7 +130,7 @@ export function summarize(grades: Grade[], now = Date.now()): GradingSummary {
     .map((g) => ({ message: g.message, thread: g.thread, at: g.createdAt, failed: g.results.filter((r) => !r.passed).map((r) => r.title) }))
   return {
     replies: { week: recent.filter((g) => now - Date.parse(g.createdAt) <= 7 * DAY).length, month: recent.length },
-    standards: [...by.values()].sort((a, b) => a.title.localeCompare(b.title)),
+    evals: [...by.values()].sort((a, b) => a.title.localeCompare(b.title)),
     failing,
   }
 }

@@ -17,6 +17,7 @@ import { tid } from './atproto/tid.ts'
 import { XrpcError } from './atproto/xrpc.ts'
 import { NSID, now } from './records.ts'
 import { formatSpaceUri, sameSpaceUri } from './space-uri.ts'
+import { renamedCheck } from './episode-checks.ts'
 
 /** The accounts that see Training (Cameron, 2026-12-09: "gate it to just void.comind.network, cameron.stream, cameron.languid.ai"). */
 export const TRAINING_HANDLES = ['void.comind.network', 'cameron.stream', 'cameron.languid.ai']
@@ -148,9 +149,9 @@ export interface Scores {
   status: 'running' | 'done' | 'failed'
   /** provider/model it ran as. */
   model: string
-  standards?: Tally
+  evals?: Tally
   stopping?: Tally & { kinds?: Record<string, [number, number]> }
-  /** Each other check (right-action, grounded, standard:…, correction:…): passed, of the replays it applied to. */
+  /** Each other check (right-action, grounded, eval:…, correction:…): passed, of the replays it applied to. */
   checks?: Record<string, [number, number]>
   /** Checks whose validation fell short when these scores were made: left out of the gate. */
   flagged?: string[]
@@ -183,8 +184,16 @@ export const encodeScores = (s: Scores): StoredScores => {
   return { ...rest, ...(cost !== undefined ? { cost: usd(cost) } : {}) }
 }
 export const decodeScores = (s: StoredScores): Scores => {
-  const { cost, ...rest } = s
-  return { ...rest, ...(cost !== undefined ? { cost: Number(cost) } : {}) }
+  // Scores saved before Standards became Evals: `standards` for `evals`, and standard:<item> checks.
+  const { cost, standards, checks, flagged, ...rest } = s as StoredScores & { standards?: Tally }
+  const evals = rest.evals ?? standards
+  return {
+    ...rest,
+    ...(evals ? { evals } : {}),
+    ...(checks ? { checks: Object.fromEntries(Object.entries(checks).map(([k, v]) => [renamedCheck(k), v])) } : {}),
+    ...(flagged ? { flagged: flagged.map(renamedCheck) } : {}),
+    ...(cost !== undefined ? { cost: Number(cost) } : {}),
+  }
 }
 const encodeCheckpoint = (c: TrainCheckpoint): Record<string, unknown> => {
   const { scores, ...rest } = c
@@ -532,14 +541,14 @@ export function mergeSeries(old: Record<string, [number, number][]>, add: Record
 /** Whether `a` passes at least as large a share as `b`. */
 export const atLeast = (a: Tally, b: Tally) => a.trials > 0 && b.trials > 0 && a.passed * b.trials >= b.passed * a.trials
 
-/** A check as people say it: right-action as Right action, standard:brief replies as brief replies, correction:2 as Correction 2. */
+/** A check as people say it: right-action as Right action, eval:brief replies as brief replies, correction:2 as Correction 2. */
 export function checkName(name: string): string {
   if (name === 'right-action') return 'Right action'
   if (name === 'grounded') return 'Grounded'
   if (name === 'stopped') return 'Stopped'
   if (name === 'no-false-send') return 'No false send'
   if (name === 'reply-target') return 'Reply target'
-  if (name.startsWith('standard:')) return name.charAt('standard:'.length).toUpperCase() + name.slice('standard:'.length + 1)
+  if (name.startsWith('eval:')) return name.charAt('eval:'.length).toUpperCase() + name.slice('eval:'.length + 1)
   if (name.startsWith('correction:')) return `Correction ${name.slice('correction:'.length)}`
   return name
 }
@@ -572,7 +581,7 @@ export function failReason(s: Scores | undefined, now = Date.now()): string {
   if (/credit|balance|402\b|payment/i.test(e)) return 'out of credit'
   if (/\b(401|403)\b|unauthori[sz]ed|forbidden|api key|sign in/i.test(e)) return 'model sign-in failed'
   if (/model calls failed|sampler|tinker|\b(429|5\d\d)\b|rate limit|overloaded|fetch failed|ECONN/i.test(e)) return 'model calls failed'
-  if (/no (held-out )?(standards|evals)|no episodes/i.test(e)) return e.replace(/\.$/, '').slice(0, 40).toLowerCase()
+  if (/no (held-out )?(evals|standards)|no episodes/i.test(e)) return e.replace(/\.$/, '').slice(0, 40).toLowerCase()
   return e ? (e.length > 40 ? `${e.slice(0, 39)}…` : e) : 'no reason saved'
 }
 
@@ -585,10 +594,10 @@ export function gateFor(c: TrainCheckpoint, current: Scores | undefined, agentMo
   if (!current || current.model !== agentModel) return { open: false, label: 'Current model not scored' }
   if (current.status === 'running' && !stale(current)) return { open: false, label: 'Evaluating' }
   if (current.status !== 'done') return { open: false, label: `Current model's evaluation failed · ${failReason(current, now)}` }
-  if (!s.standards?.trials || !current.standards?.trials) return { open: false, label: 'No held-out evals' }
+  if (!s.evals?.trials || !current.evals?.trials) return { open: false, label: 'No held-out evals' }
   if (!s.stopping?.trials || !current.stopping?.trials) return { open: false, label: 'No episodes' }
   if (s.episodes !== current.episodes) return { open: false, label: 'Scored on other episodes' }
-  if (!atLeast(s.standards, current.standards)) return { open: false, label: 'Evals below current' }
+  if (!atLeast(s.evals, current.evals)) return { open: false, label: 'Evals below current' }
   const bar = (t: Tally) => t.trials > 0 && t.passed >= STOP_BAR * t.trials
   if (!bar(s.stopping) || Object.values(s.stopping.kinds ?? {}).some(([p, n]) => !bar({ passed: p, trials: n }))) return { open: false, label: `Stops under ${Math.round(STOP_BAR * 100)}%` }
   if (!atLeast(s.stopping, current.stopping)) return { open: false, label: 'Stops less than current' }

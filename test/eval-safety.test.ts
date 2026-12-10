@@ -57,10 +57,10 @@ test('L3: inside an eval run the PDS client refuses a public write before it rea
   const seen: string[] = []
   setBreachHandler((b) => void seen.push(`${b.run.kind}: ${b.what}`))
   const before = breaches.length
-  const post = await spyFetch(() => withEvalRun({ kind: 'standards', agent: 'fern' }, () => xrpc('https://pds.example', 'com.atproto.repo.createRecord', { body: { repo: 'did:plc:fern', collection: 'app.bsky.feed.post', record: { text: 'hi' } } })))
+  const post = await spyFetch(() => withEvalRun({ kind: 'gate', agent: 'fern' }, () => xrpc('https://pds.example', 'com.atproto.repo.createRecord', { body: { repo: 'did:plc:fern', collection: 'app.bsky.feed.post', record: { text: 'hi' } } })))
   assert.ok(post.error instanceof EvalWriteRefused)
   assert.deepEqual(post.urls, [], 'nothing sent')
-  assert.deepEqual(seen, ['standards: com.atproto.repo.createRecord'])
+  assert.deepEqual(seen, ['gate: com.atproto.repo.createRecord'])
   assert.equal(breaches.length, before + 1)
   // Every public write, and a write into someone else's space (a Colibri channel).
   for (const nsid of ['com.atproto.repo.putRecord', 'com.atproto.repo.deleteRecord', 'com.atproto.repo.applyWrites', 'com.atproto.identity.updateHandle', 'app.bsky.actor.putPreferences'])
