@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 
 /** Icons from ICON_NAV / icon() in src/web.ts: 24px grid, 1.5px round strokes, currentColor. */
 object Icons {
+    const val down = "M7 10l5 5 5-5"
     const val home = "M4.5 10.5 12 4.5l7.5 6V19a.5.5 0 0 1-.5.5h-4.5v-5h-5v5H5a.5.5 0 0 1-.5-.5z"
     const val ask = "M12.2 9.3c-.7 0-1-.9-.4-1.3.9-.6 2.3-.1 2.4 1.1.1 1.6-1.6 2-3.1 1.6C9.4 10.2 8.6 8.3 9.4 6.6 10.3 4.9 12.5 4.3 14.4 5 16.6 5.8 17.4 8.4 16.3 10.4c-.8 1.4-2.3 1.9-3.4 2.7-.6.5-.8 1.1-.8 1.9"
     const val threads = "M9 7h10.5M9 12h10.5M9 17h7"

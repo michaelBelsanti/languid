@@ -65,14 +65,6 @@ fun Text(text: String, style: TextStyle, modifier: Modifier = Modifier, maxLines
 fun Label(text: String, modifier: Modifier = Modifier) = Text(text.uppercase(), T.label.copy(color = T.c.muted), modifier)
 
 @Composable
-fun Initial(name: String, size: Dp = 26.dp) {
-    val c = T.c
-    Box(Modifier.size(size).border(1.dp, c.line, CircleShape), contentAlignment = Alignment.Center) {
-        Text(name.take(1).uppercase(), TextStyle(fontFamily = Display, fontSize = (size.value * 0.48f).sp, color = c.fg))
-    }
-}
-
-@Composable
 fun Hairline() = Box(Modifier.fillMaxWidth().height(1.dp).background(T.c.hair))
 
 @Composable
@@ -152,17 +144,22 @@ fun Dock(m: AppModel) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         DockSlot(m.screen == Screen.Home && !m.switcher, { m.switcher = false; m.screen = Screen.Home }) { Glyph(Icons.home, it, 24.dp) }
         DockSlot(m.screen == Screen.Inbox && !m.switcher, { m.switcher = false; m.screen = Screen.Inbox }, count = m.approvals.size) { AskGlyph(it, 24.dp) }
-        DockSlot(m.switcher, { m.switcher = !m.switcher }) { Initial(m.agent?.let(m::label) ?: "?", 26.dp) }
+        DockSlot(m.switcher, { m.switcher = !m.switcher }, padH = 12.dp) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(m.agent?.let(m::label) ?: "Agents", T.name.copy(color = it, fontSize = 15.sp, lineHeight = 20.sp), Modifier.widthIn(max = 110.dp), maxLines = 1)
+                Glyph(Icons.down, c.muted, 12.dp)
+            }
+        }
         DockSlot(m.screen == Screen.Threads && !m.switcher, { m.switcher = false; m.loadThreads(); m.screen = Screen.Threads }) { ThreadsGlyph(it, 24.dp) }
         DockSlot(false, { m.switcher = false; m.newThread() }) { Glyph(Icons.compose, it, 22.dp) }
     }
 }
 
 @Composable
-fun DockSlot(on: Boolean, onClick: () -> Unit, count: Int = 0, icon: @Composable (androidx.compose.ui.graphics.Color) -> Unit) {
+fun DockSlot(on: Boolean, onClick: () -> Unit, count: Int = 0, padH: Dp = 0.dp, icon: @Composable (androidx.compose.ui.graphics.Color) -> Unit) {
     val c = T.c
     Box(
-        Modifier.height(44.dp).widthIn(min = 52.dp).clip(Pill).background(if (on) c.tint2 else c.bg).clickable(onClick = onClick),
+        Modifier.height(44.dp).widthIn(min = 52.dp).clip(Pill).background(if (on) c.tint2 else c.bg).clickable(onClick = onClick).padding(horizontal = padH),
         contentAlignment = Alignment.Center,
     ) {
         icon(if (on) c.fg else c.muted)
@@ -388,7 +385,6 @@ fun Switcher(m: AppModel) {
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (current) c.tint else c.bg).clickable { m.selectAgent(a) }.padding(horizontal = 8.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Initial(m.label(a), 32.dp)
                     Column(Modifier.weight(1f)) {
                         Text(m.label(a), T.name.copy(color = c.fg, fontSize = 17.sp))
                         val h = m.handle(a)
