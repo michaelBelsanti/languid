@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 368, date: '2026-12-10', title: 'Sign-in requests that clear', body: 'When your agent needs a new sign-in for more access, its card in your Inbox now lists what it would get in plain words, such as Delete its spaces, with one Sign in button. Once you sign in, the card goes away. Before, it could stay after you signed in, and coming back from the sign-in could fail with \u201cthis sign-in timed out or was started in another browser\u201d.', href: '/inbox' },
   { n: 367, date: '2026-12-10', title: 'AI at a human pace', body: 'The home page now leads with “AI at a human pace”.', href: '/docs' },
   { n: 366, date: '2026-12-10', title: 'Standards are Evals', body: 'The Standards tab on your agent\u2019s page is now Evals, and so is everything that said standards: the Training page, Check now, routines that start when an eval is saved, and the docs. Your evals, grades and settings are as they were, and old links still open.', href: '/docs/evals' },
   { n: 365, date: '2026-12-10', title: 'Languid for Android', body: 'Install the Android app from languid.ai: your threads with each step as it happens, the Inbox with Allow and Deny, pictures and voice in the message box, and a notification when an agent asks for approval or a reply you started finishes. You can also share text or a link from any app into a new thread.', href: '/docs/android' },

@@ -94,10 +94,8 @@ export function describeScope(scope: string): string {
     }
     case 'blob':
       return `Upload files${list('accept').length && !list('accept').includes('*/*') ? ` (${many(list('accept'))})` : ''}`
-    case 'space': {
-      const type = positional ?? params.get('type') ?? 'any'
-      return `${verbs(params.getAll('action'), 'Use')} ${type === '*' ? 'any' : type} spaces`
-    }
+    case 'space':
+      return spacePermissionLabel(positional ?? params.get('type') ?? '*', params)
     case 'account':
       return `Change your account settings (${list('attr').join(', ') || 'any'})`
     case 'identity':
@@ -107,6 +105,49 @@ export function describeScope(scope: string): string {
     default:
       return scope
   }
+}
+
+/** Languid's own space types, as a permission list names them. */
+const SPACE_NOUNS: Record<string, string> = {
+  'ai.languid.space.agent': 'its spaces',
+  'ai.languid.space.owner': 'your profile',
+  'ai.languid.space.telemetry': 'its error reports',
+}
+
+/**
+ * A `space:` permission in plain words, for a list of what a sign-in grants: "Delete its spaces", "Keep its training
+ * data", "Create and manage its spaces". Languid's own space types by name; another app's by its domain
+ * ("Write in colibri.social spaces"). Never the NSID: a card that needs it puts it in a title.
+ */
+function spacePermissionLabel(type: string, params: URLSearchParams): string {
+  const many = (xs: string[]) => (xs.length <= 1 ? (xs[0] ?? '') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`)
+  const domain = type.split('.').slice(0, 2).reverse().join('.')
+  const noun = type === '*' ? 'any spaces' : (SPACE_NOUNS[type] ?? `${domain} spaces`)
+  const manage = params.getAll('manage')
+  const actions = params.getAll('action')
+  const collections = params.getAll('collection')
+  // Managing the spaces themselves: make them, change who's in them, delete them.
+  if (manage.length && !actions.length) {
+    const said = [manage.includes('create') && 'create', manage.includes('update') && 'manage', manage.includes('delete') && 'delete'].filter((x): x is string => !!x)
+    return `${many(said).replace(/^./, (x) => x.toUpperCase())} ${noun}`
+  }
+  if (collections.length && collections.every((c) => c.startsWith('ai.languid.train.'))) return 'Keep its training data'
+  if (collections.length && collections.every((c) => c === 'ai.languid.tool.approval')) return 'Answer its approval requests'
+  const writes = !actions.length || actions.some((a) => a === 'create' || a === 'update' || a === 'delete')
+  if (!writes) return `Read ${noun}`
+  return type in SPACE_NOUNS ? `Read and write ${noun}` : `Read and write in ${noun}`
+}
+
+/** What a sign-in grants, one line per scope, in plain words (describeScope), with the scope itself for a title. */
+export function permissionLabels(scopes: readonly string[], says?: (scope: string) => string | undefined): { label: string; scope: string }[] {
+  const out: { label: string; scope: string }[] = []
+  for (const scope of scopes) {
+    const label = says?.(scope) ?? describeScope(scope)
+    const same = out.find((x) => x.label === label)
+    if (same) same.scope = `${same.scope} ${scope}`
+    else out.push({ label, scope })
+  }
+  return out
 }
 
 /** The requests in a call's arguments: `requests`, or `scopes` (plain scope strings) for short. Unchecked. */

@@ -185,7 +185,7 @@ test('a scope change is checked so no sign-in is turned away, and reads in words
   assert.equal(describeScope('rpc:app.bsky.feed.getActorLikes?aud=did:web:api.bsky.app%23bsky_appview'), 'Call app.bsky.feed.getActorLikes on Bluesky')
   assert.equal(describeScope('repo:com.example.note?action=create&action=update'), 'Create and change com.example.note on your account')
   assert.equal(describeScope('blob:image/*'), 'Upload files (image/*)')
-  assert.equal(describeScope('space:com.example.space?action=read'), 'Read com.example.space spaces')
+  assert.equal(describeScope('space:com.example.space?action=read'), 'Read example.com spaces')
 
   const args = JSON.stringify({ ...ok, reason: 'See what you liked' })
   assert.deepEqual(scopeChangeView(args), { lines: ['Call app.bsky.feed.getActorLikes on Bluesky'], scopes: ['rpc:app.bsky.feed.getActorLikes?aud=did:web:api.bsky.app%23bsky_appview'], reason: 'See what you liked', ask: 'oauth' })

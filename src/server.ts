@@ -234,7 +234,7 @@ import { AgentTelemetry, clientReport, errorReport, feedbackRecord, languidVersi
 import { isAdmin } from './admins.ts'
 import type { StepContext } from './trace.ts'
 import type { AgentActivity } from './signups.ts'
-import { describeRequest, describeScope, needsSignIn, onlySpaces, REQUEST_SCOPES, requestsOf, requestText, type ScopeChange } from './scope-change.ts'
+import { describeRequest, describeScope, needsSignIn, permissionLabels, onlySpaces, REQUEST_SCOPES, requestsOf, requestText, type ScopeChange } from './scope-change.ts'
 import { checkScopeChange, lexiconDoc, lexiconPublished } from './scope-check.ts'
 import { ACCOUNT_WRITE_TOOLS, learnLexicon, postsToRead, recordCard, recordWrite } from './record-card.ts'
 import { appStep, approvalWords, routineWhen, type AppItem, type AppStep } from './app-view.ts'
@@ -1961,8 +1961,8 @@ export function createService(opts: ServeOptions) {
       if (!allowed.length) continue
       const grant = await protocol?.granted?.(a.agent.did).catch(() => undefined)
       if (!grant) continue
-      const missing = expandScopes(allowed).filter((x) => !grantCovers(grant.scope, x))
-      if (missing.length) out.push({ agent: a.name, askName: a.agent.handle, lines: [...new Set(missing.map((x) => extraScope(x)?.says ?? describeScope(x)))] })
+      const missing = expandScopes(allowed).filter((x) => !grantCovers(grant.scope, x, a.agent.did))
+      if (missing.length) out.push({ agent: a.name, askName: a.agent.handle, permissions: permissionLabels(missing, (x) => extraScope(x)?.says) })
     }
     return out
   }
@@ -1995,12 +1995,13 @@ export function createService(opts: ServeOptions) {
   /** Whether a grant covers a scope: the same string, or the same service's whole-service scope (EXTRA_SCOPES). */
   /**
    * Whether a grant holds one scope: the same string, or for a service's rpc scope, the host's own form of it. Each of a
-   * service's scopes counts on its own (Colibri's AppView scope doesn't cover posting into its channels).
+   * service's scopes counts on its own (Colibri's AppView scope doesn't cover posting into its channels). `did` is the
+   * account the grant is for: hosts write a space: scope's `self` authority out as it.
    */
-  const grantCovers = (granted: string, scope: string) => {
+  const grantCovers = (granted: string, scope: string, did: string) => {
     const held = granted.split(' ')
     // A space: scope by what it allows: the host may grant it in another form (src/scope-cover.ts).
-    if (grantCoversScope(granted, scope)) return true
+    if (grantCoversScope(granted, scope, did)) return true
     const e = extraScope(scope)
     return !!e && scope === e.scope && held.some((x) => x.startsWith('rpc:*?') && extraScope(x)?.id === e.id)
   }
@@ -2018,7 +2019,7 @@ export function createService(opts: ServeOptions) {
     if (!h.entry.self) return []
     const want = expandScopes([...scopesIn(change), ...(change.requests.some((r) => r.kind === 'space' && spaceHostOf(r.space) === 'colibri') ? [COLIBRI_APPVIEW_SCOPE] : [])])
     const granted = (await protocol?.granted?.(h.entry.agent.did).catch(() => undefined))?.scope ?? ''
-    return want.filter((x) => !grantCovers(granted, x))
+    return want.filter((x) => !grantCovers(granted, x, h.entry.agent.did))
   }
 
   /**
@@ -2028,7 +2029,7 @@ export function createService(opts: ServeOptions) {
   async function resumeGranted(did: string, scope: string | undefined) {
     if (scope === undefined) return
     const waiting = reads.view().oauthScopes?.resume?.[did] ?? []
-    const ready = waiting.filter((e) => expandScopes(e.scopes).every((x) => grantCovers(scope, x)))
+    const ready = waiting.filter((e) => expandScopes(e.scopes).every((x) => grantCovers(scope, x, did)))
     if (!ready.length) return
     changeOauthScopes((o) => {
       const r = o.resume
@@ -2181,7 +2182,7 @@ export function createService(opts: ServeOptions) {
         return undefined
       })
     )?.scope
-    if (entry.owner !== reads.view().owner?.did && !(granted && grantCovers(granted, evals.TRIAL_DELETE_SCOPE))) {
+    if (entry.owner !== reads.view().owner?.did && !(granted && grantCovers(granted, evals.TRIAL_DELETE_SCOPE, entry.owner))) {
       keepScopes(entry.owner, [evals.TRIAL_DELETE_SCOPE])
       log(`trial cleanup: ${name}: the owner's sign-in doesn't allow deleting spaces yet; waiting for a sign-in (granted agent-space scopes: ${granted === undefined ? 'no sign-in found' : granted.split(' ').filter((x) => x.startsWith(`space:${NSID.spaceAgent}`)).join(' ') || 'none'})`)
       return
@@ -10488,7 +10489,7 @@ export function createService(opts: ServeOptions) {
       if (wanted.length) keepScopes(did, wanted)
     } else {
       const granted = (await protocol?.granted?.(did).catch(() => undefined))?.scope ?? ''
-      wanted = expandScopes(reads.view().oauthScopes?.allowed?.[did] ?? []).filter((x) => !grantCovers(granted, x))
+      wanted = expandScopes(reads.view().oauthScopes?.allowed?.[did] ?? []).filter((x) => !grantCovers(granted, x, did))
       // A service's other scopes (Colibri's posting) go in the sign-in too.
       if (wanted.length) keepScopes(did, wanted)
     }
@@ -10505,8 +10506,8 @@ export function createService(opts: ServeOptions) {
     log(`${who.handle} signs in again as ${h.entry.agent.handle} to allow ${wanted.join(' ')} for ${name}`)
     try {
       const page = h.entry.linked
-        ? await logins!.startWeb(h.entry.agent.handle, serviceOrigin(), undefined, 'link-agent', who.did)
-        : await logins!.startWeb(did, serviceOrigin(), agentBase(name))
+        ? await logins!.startWeb(h.entry.agent.handle, serviceOrigin(), undefined, 'link-agent', who.did, undefined, undefined, undefined, who.did)
+        : await logins!.startWeb(did, serviceOrigin(), agentBase(name), undefined, undefined, undefined, undefined, undefined, who.did)
       return writePage(req, res, page)
     } catch (e: unknown) {
       if (fresh) {
@@ -11376,7 +11377,7 @@ export function createService(opts: ServeOptions) {
               const held = new Set(grant ? grant.scope.split(' ') : [])
               const base = new Set(SELF_AGENT_SCOPE.split(' ').filter((x) => !EXTRA_SCOPES.some((e) => e.scope === x)))
               const declared = reads.view().oauthScopes?.declared ?? {}
-              const has = (x: string) => held.has(x) || grantedExtras(grant?.scope ?? '').some((e) => e.scope === x)
+              const has = (x: string) => held.has(x) || grantedExtras(grant?.scope ?? '').some((e) => e.scope === x) || (!!grant && grantCovers(grant.scope, x, h.entry.agent.did))
               const items: { scope: string; what: string; granted: boolean; readyAt?: string }[] = []
               const whole = grantedExtras(grant?.scope ?? '')
               for (const e of EXTRA_SCOPES) items.push({ scope: e.id, what: e.what, granted: whole.some((g) => g.id === e.id) })
@@ -14472,7 +14473,7 @@ export function createService(opts: ServeOptions) {
         if (typed) form.set('handle', await expandHandle(typed))
         return page(await logins.chooseHandle(form, req.headers.cookie, req.headers.origin))
       }
-      if (req.method === 'GET' && url.pathname === '/oauth/callback') return page(await logins.callback(url.searchParams, req.headers.cookie))
+      if (req.method === 'GET' && url.pathname === '/oauth/callback') return page(await logins.callback(url.searchParams, req.headers.cookie, webSession(req.headers.cookie)?.did))
       if (req.method === 'POST' && url.pathname === '/oauth/login/decide') {
         const form = new URLSearchParams(await readText(req, MAX_BODY.register))
         return page(logins.decide(form, req.headers.cookie, req.headers.origin))

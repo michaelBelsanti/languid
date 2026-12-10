@@ -560,6 +560,12 @@ interface Login {
   owner?: string
   /** A self- or link-agent sign-in from the welcome page: the first message to send the new agent. */
   setup?: AgentSetup
+  /**
+   * Started by someone already signed in here (an owner signing in again as their agent's account): their DID. Its
+   * callback may then find it by the OAuth state when the flow cookie doesn't come back, but only in a browser signed
+   * in as them (2026-12-10: Void's sign-in from the Inbox came back without the cookie).
+   */
+  by?: string
 }
 
 /** What the welcome page hands an agent made at the end of a sign-in: its first message. */
@@ -834,7 +840,7 @@ export class Logins {
    * A browser starts a web login from the sign-in form on `/`: bind this browser to it and send it to
    * the PDS. The form must come from this service's own page.
    */
-  async startWeb(handle: unknown, originHeader: string | undefined, next?: unknown, intent?: Login['intent'], owner?: string, setup?: AgentSetup, grant?: SpaceGrant, move?: string): Promise<Page> {
+  async startWeb(handle: unknown, originHeader: string | undefined, next?: unknown, intent?: Login['intent'], owner?: string, setup?: AgentSetup, grant?: SpaceGrant, move?: string, by?: string): Promise<Page> {
     if ((intent === 'link-agent' || intent === 'move-agent') && !owner) throw new LoginError(400, 'sign in first')
     if (intent === 'move-agent' && !move) throw new LoginError(400, 'no agent to move')
     if (intent === 'space-grant' && !grant) throw new LoginError(400, 'no request to answer')
@@ -864,7 +870,7 @@ export class Logins {
       }
       resolved = did ?? undefined
     }
-    const l: Login = { id: rand(16), kind: 'web', secretHash: '', code: '', handle: h, createdAt: Date.now(), status: 'pending', browser: rand(), state: rand(), next: returnPath(next), ...(intent ? { intent } : {}), ...(intent === 'link-agent' || intent === 'move-agent' ? { owner } : {}), ...(intent === 'move-agent' ? { move } : {}), ...(intent === 'space-grant' ? { grant } : {}), ...(intent && setup?.prompt ? { setup: { prompt: setup.prompt.slice(0, 2000) } } : {}) }
+    const l: Login = { id: rand(16), kind: 'web', secretHash: '', code: '', handle: h, createdAt: Date.now(), status: 'pending', browser: rand(), state: rand(), next: returnPath(next), ...(intent ? { intent } : {}), ...(intent === 'link-agent' || intent === 'move-agent' ? { owner } : {}), ...(intent === 'move-agent' ? { move } : {}), ...(intent === 'space-grant' ? { grant } : {}), ...(intent && setup?.prompt ? { setup: { prompt: setup.prompt.slice(0, 2000) } } : {}), ...(by ? { by } : {}) }
     let to: URL
     try {
       to = await this.authorizeAll(h, l.state!, (all) => this.scopeFor(h, resolved, intent, grant, all))
@@ -1038,12 +1044,29 @@ export class Logins {
 
   /**
    * The PDS sends the browser back. On success, a CLI login asks the owner to confirm the code their
-   * terminal shows; a web login sets the browser's session cookie and goes to `/`.
+   * terminal shows; a web login sets the browser's session cookie and goes to `/`. `signedIn` is the DID of the
+   * browser's session here, if it has one: a sign-in it started (`by`) comes back to it even without the flow cookie.
    */
-  async callback(params: URLSearchParams, cookieHeader: string | undefined): Promise<Page> {
+  async callback(params: URLSearchParams, cookieHeader: string | undefined, signedIn?: string): Promise<Page> {
     this.sweep()
     const browser = cookie(cookieHeader, FLOW_COOKIE)
-    const l = browser ? [...this.pending.values()].find((p) => p.browser && same(p.browser, browser)) : undefined
+    let l = browser ? [...this.pending.values()].find((p) => p.browser && same(p.browser, browser)) : undefined
+    // No flow cookie came back (or another sign-in's): a sign-in this browser's own session started is found by the
+    // state its host sent back, which the OAuth client checks against what it stored. Someone else's callback link
+    // opened here finds nothing: its sign-in wasn't started by this session.
+    let early: Awaited<ReturnType<OAuthProtocol['callback']>> | undefined
+    if ((!l || l.status !== 'pending') && signedIn && params.has('code') && !params.has('error')) {
+      const mine = [...this.pending.values()].filter((p) => p.kind === 'web' && p.status === 'pending' && p.by && same(p.by, signedIn))
+      if (mine.length) {
+        early = await this.protocol.callback(params).catch((e: unknown) => {
+          console.warn(`sign-in came back without its cookie and couldn't be finished: ${e instanceof Error ? e.message : String(e)}`)
+          return undefined
+        })
+        const found = early?.state ? mine.find((p) => p.state && same(p.state, early!.state!)) : undefined
+        if (found) l = found
+        else early = undefined
+      }
+    }
     // Cancelled at the PDS: nothing failed, so the browser goes back with a neutral note.
     if (params.get('error') === 'access_denied') {
       if (l?.status === 'pending') this.fail(l, 'cancelled at the PDS')
@@ -1059,9 +1082,9 @@ export class Logins {
       this.fail(l, `sign-in failed: ${returned}`)
       throw new LoginError(400, returned)
     }
-    let result
+    let result = early
     try {
-      result = await this.protocol.callback(params)
+      result ??= await this.protocol.callback(params)
     } catch (e: any) {
       this.fail(l, `sign-in failed: ${e?.message ?? e}`)
       throw new LoginError(400, "sign-in didn't finish. Try again.")

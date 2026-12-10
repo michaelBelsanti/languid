@@ -287,7 +287,7 @@ test('open sign-in, no Spaces, and running an account as its own agent', { skip:
   assert.equal(opens.status, 303)
   assert.match(opens.headers.get('location') ?? '', /^https:\/\/pds\.invalid\/oauth\/authorize/)
   // The Inbox keeps a card until a sign-in grants it; Settings shows the row in words, its Allow able to leave for the host.
-  assert.match(await (await fetch(`${url}/inbox`, { headers: { cookie } })).text(), /is waiting for you to sign in/)
+  assert.match(await (await fetch(`${url}/inbox`, { headers: { cookie } })).text(), /would like more access<\/p><ul class="grants">/)
   const settings = await fetch(`${url}/agents/${bob.handle}/settings?tab=permissions`, { headers: { cookie } })
   assert.match(settings.headers.get('content-security-policy') ?? '', /form-action 'self' https:/)
   const access = await settings.text()
@@ -304,7 +304,7 @@ test('open sign-in, no Spaces, and running an account as its own agent', { skip:
   // sign-in already asks for all of Colibri, its AppView and posting into its channels' Spaces.
   const { COLIBRI_APPVIEW_SCOPE, COLIBRI_SPACE_SCOPE } = await import('../src/scopes.ts')
   for (const x of [COLIBRI_APPVIEW_SCOPE, COLIBRI_SPACE_SCOPE]) assert.ok(asked.get(more.st)?.scope.split(' ').includes(x), x)
-  assert.doesNotMatch(await (await fetch(`${url}/inbox`, { headers: { cookie } })).text(), /is waiting for you to sign in/)
+  assert.doesNotMatch(await (await fetch(`${url}/inbox`, { headers: { cookie } })).text(), /would like more access<\/p><ul class="grants">/)
   // Asked again for what it holds: no sign-in, and the sign-in page says so and lets waiting threads go ahead.
   const askAgain = await svc.raiseScopeChange(name, bob.did, { requests: [{ kind: 'oauth-scope', scope: 'colibri' }], reason: 'Post in The Ring.' })
   const allowAgain = await fetch(`${url}/inbox`, form({ request: askAgain, agent: name, action: 'allow' }, cookie))

@@ -46,8 +46,8 @@ export interface PendingSignIn {
   agent: string
   /** Who the card reads as: the account's handle. */
   askName: string
-  /** What it waits for, in words: "Join, read and post in Colibri Spaces". */
-  lines: string[]
+  /** What the sign-in grants, in plain words ("Delete its spaces"), each with its scopes for a title. */
+  permissions: { label: string; scope: string }[]
 }
 
 type Notice = { text: string; error?: boolean }
@@ -72,6 +72,10 @@ const CSS =
   '.inbox .ask-form input[type=number]{max-width:10rem}' +
   '.inbox .ask-form .buttons{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.5rem}' +
   '.inbox .link-out{overflow-wrap:anywhere}' +
+  // What a sign-in grants: a short list in words under the question, each with a small dot, before Sign in.
+  '.inbox .grants{list-style:none;margin:var(--s-2) 0 0;padding:0;display:flex;flex-direction:column;gap:var(--s-1)}' +
+  '.inbox .grants li{display:flex;align-items:baseline;gap:var(--s-2);font-size:var(--t-sm);color:var(--ink2,var(--fg))}' +
+  '.inbox .grants li::before{content:"";flex:none;width:5px;height:5px;border-radius:50%;background:var(--muted);transform:translateY(-1px)}' +
   '.notice.toast button.link{all:unset;cursor:pointer;text-decoration:underline;text-underline-offset:3px;color:inherit}' +
   CHANGE_CARD_CSS +
   '.inbox .approval.cfix .need{font-size:var(--t-xs);font-weight:var(--w-regular);letter-spacing:0;text-transform:none;color:var(--muted);margin:0 0 var(--s-1)}.inbox .approval.cfix .need svg{color:var(--fg)}' +
@@ -232,7 +236,10 @@ export function messageBody(text: string): string {
     .join('')
 }
 
-/** A card per agent waiting on its owner's sign-in: what it would get, and one button that opens the sign-in. */
+/**
+ * A card per agent waiting on its owner's sign-in, as the other approval cards: the head, who would like more access,
+ * what the sign-in grants in plain words (the scope only in a title), and Sign in.
+ */
 function signInCards(list: PendingSignIn[]): string {
   if (!list.length) return ''
   return (
@@ -240,10 +247,10 @@ function signInCards(list: PendingSignIn[]): string {
     list
       .map(
         (p) =>
-          `<li class="approval"><p class="need">${ICON_NEEDS_YOU}Approval request</p>` +
-          `<p class="q">${esc(p.askName)} is waiting for you to sign in</p>` +
-          `<pre>${esc(p.lines.join('\n'))}</pre>` +
-          `<div class="buttons"><form method="post" action="${esc(agentBase(p.agent))}/access/sign-in"><button class="yes">Sign in to allow</button></form></div></li>`,
+          `<li><div class="approval signin"><p class="need">${ICON_NEEDS_YOU}Approval request</p>` +
+          `<p class="q">${esc(p.askName)} would like more access</p>` +
+          `<ul class="grants">${p.permissions.map((x) => `<li title="${esc(x.scope)}">${esc(x.label)}</li>`).join('')}</ul>` +
+          `<div class="buttons"><form method="post" action="${esc(agentBase(p.agent))}/access/sign-in"><button class="yes">Sign in</button></form></div></div></li>`,
       )
       .join('') +
     `</ul>`
