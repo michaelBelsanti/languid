@@ -235,6 +235,36 @@ pub fn parse(src: &str) -> Vec<Block> {
 
 // ---- Drawing -------------------------------------------------------------------------------
 
+/// What a Copy button does, and which one was just used (it says Copied for a moment).
+#[derive(Clone)]
+pub struct Copier {
+    pub copied: Option<String>,
+    pub copy: std::rc::Rc<dyn Fn(String, String, &mut App)>,
+}
+
+impl Copier {
+    /// A Copy button: the copy icon and "Copy", then the check and "Copied" (Foot and shell's Block).
+    pub fn button(&self, key: String, text: String, t: Theme) -> gpui::Stateful<gpui::Div> {
+        let done = self.copied.as_deref() == Some(key.as_str());
+        let copy = self.copy.clone();
+        div()
+            .id(ElementId::Name(format!("copy:{key}").into()))
+            .flex()
+            .items_center()
+            .gap(px(S1))
+            .px(px(S2))
+            .h(px(24.))
+            .rounded_full()
+            .text_size(px(T_XS))
+            .text_color(t.muted)
+            .cursor_pointer()
+            .hover(move |s| s.text_color(t.fg))
+            .child(gpui::svg().path(if done { "copied.svg" } else { "copy.svg" }).size(px(14.)).text_color(t.muted))
+            .child(if done { "Copied" } else { "Copy" })
+            .on_click(move |_, _, cx| copy(key.clone(), text.clone(), cx))
+    }
+}
+
 fn runs(i: &Inline, t: Theme, base_family: &'static str) -> Vec<TextRun> {
     let mut out = Vec::new();
     let mut at = 0;
@@ -284,7 +314,7 @@ fn inline_el(id: ElementId, i: &Inline, t: Theme, family: &'static str) -> impl 
 }
 
 /// Draw blocks; `key` keeps element ids unique within the window.
-pub fn render(blocks: &[Block], t: Theme, key: &str) -> gpui::Div {
+pub fn render(blocks: &[Block], t: Theme, key: &str, copier: &Copier) -> gpui::Div {
     let mut out = div().flex().flex_col().gap(px(S3)).min_w_0();
     for (n, b) in blocks.iter().enumerate() {
         let id = format!("{key}.{n}");
@@ -299,19 +329,22 @@ pub fn render(blocks: &[Block], t: Theme, key: &str) -> gpui::Div {
                 }))
                 .child(inline_el(ElementId::Name(id.into()), i, t, DISPLAY)),
             Block::Code(c) => div()
+                .relative()
                 .bg(t.code)
                 .rounded(px(R_BLOCK))
                 .px(px(S4))
                 .py(px(S3))
+                .pr(px(80.))
                 .font_family(MONO)
                 .text_size(px(T_SM))
-                .child(c.clone()),
+                .child(c.clone())
+                .child(div().absolute().top(px(6.)).right(px(6.)).font_family(SANS).child(copier.button(id.clone(), c.clone(), t))),
             Block::Quote(inner) => div()
                 .pl(px(S4))
                 .border_l_2()
                 .border_color(t.line)
                 .text_color(t.ink2)
-                .child(render(inner, t, &id)),
+                .child(render(inner, t, &id, copier)),
             Block::List { start, items } => {
                 let mut list = div().flex().flex_col().gap(px(S1));
                 for (k, item) in items.iter().enumerate() {
@@ -324,7 +357,7 @@ pub fn render(blocks: &[Block], t: Theme, key: &str) -> gpui::Div {
                             .flex()
                             .gap(px(S2))
                             .child(div().flex_none().min_w(px(16.)).text_color(t.muted).child(marker))
-                            .child(div().flex_1().min_w_0().child(render(item, t, &format!("{id}.{k}")).gap(px(S2)))),
+                            .child(div().flex_1().min_w_0().child(render(item, t, &format!("{id}.{k}"), copier).gap(px(S2)))),
                     );
                 }
                 list
@@ -354,7 +387,7 @@ pub fn render(blocks: &[Block], t: Theme, key: &str) -> gpui::Div {
     out
 }
 
-use gpui::prelude::FluentBuilder as _;
+use gpui::prelude::{FluentBuilder as _, InteractiveElement as _, StatefulInteractiveElement as _};
 
 #[cfg(test)]
 mod tests {

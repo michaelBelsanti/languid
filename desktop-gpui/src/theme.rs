@@ -122,6 +122,8 @@ pub fn load_fonts(cx: &App) {
         include_bytes!("../../src/fonts/comfortaa-400.ttf").as_slice().into(),
         include_bytes!("../../src/fonts/libre-franklin-400.ttf").as_slice().into(),
         include_bytes!("../../src/fonts/libre-franklin-500.ttf").as_slice().into(),
+        include_bytes!("../assets/fonts/libre-franklin-italic-400.ttf").as_slice().into(),
+        include_bytes!("../assets/fonts/libre-franklin-italic-500.ttf").as_slice().into(),
     ];
     if let Err(e) = cx.text_system().add_fonts(fonts) {
         eprintln!("languid-desktop: couldn't load fonts: {e:#}");

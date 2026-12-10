@@ -39,6 +39,8 @@ impl AssetSource for Assets {
             "memory.svg" => Some(include_bytes!("../assets/memory.svg").as_slice().into()),
             "routines.svg" => Some(include_bytes!("../assets/routines.svg").as_slice().into()),
             "settings.svg" => Some(include_bytes!("../assets/settings.svg").as_slice().into()),
+            "copy.svg" => Some(include_bytes!("../assets/copy.svg").as_slice().into()),
+            "copied.svg" => Some(include_bytes!("../assets/copied.svg").as_slice().into()),
             "asking.svg" => Some(include_bytes!("../assets/asking.svg").as_slice().into()),
             _ => None,
         })
@@ -101,6 +103,9 @@ struct Languid {
     /// Approvals being answered: their buttons wait.
     answering: std::collections::HashSet<String>,
     approvals_poll: Option<Task<()>>,
+    /// The Copy button just used, which says Copied for a moment.
+    copied: Option<String>,
+    copied_reset: Option<Task<()>>,
     /// Routine markers opened to show the goal, by turn.
     opened: std::collections::HashSet<usize>,
 }
@@ -137,6 +142,8 @@ impl Languid {
             answering: Default::default(),
             approvals_poll: None,
             opened: Default::default(),
+            copied: None,
+            copied_reset: None,
         };
         if let Some(login) = api::Login::saved() {
             this.service = login.url.clone();
@@ -540,6 +547,30 @@ impl Languid {
             self.open_thread(t, cx);
         }
         cx.notify();
+    }
+
+    /// Copy buttons for this render: put the text on the clipboard and say Copied for 1.5s.
+    fn copier(&self, cx: &mut Context<Self>) -> markdown::Copier {
+        let this = cx.entity().downgrade();
+        markdown::Copier {
+            copied: self.copied.clone(),
+            copy: std::rc::Rc::new(move |key, text, cx: &mut App| {
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+                let _ = this.update(cx, |this, cx| {
+                    this.copied = Some(key.clone());
+                    this.copied_reset = Some(cx.spawn(async move |this, cx| {
+                        cx.background_executor().timer(Duration::from_millis(1500)).await;
+                        let _ = this.update(cx, |this, cx| {
+                            if this.copied.as_ref() == Some(&key) {
+                                this.copied = None;
+                                cx.notify();
+                            }
+                        });
+                    }));
+                    cx.notify();
+                });
+            }),
+        }
     }
 
     fn thread_name(&self) -> String {
@@ -1162,6 +1193,7 @@ impl Languid {
                     })),
             );
         }
+        let copier = self.copier(cx);
         let mut last_user = false;
         for (n, turn) in self.turns.iter().enumerate() {
             match turn {
@@ -1213,7 +1245,7 @@ impl Languid {
                                 .border_color(t.hair)
                                 .text_size(px(T_SM))
                                 .text_color(t.ink2)
-                                .child(markdown::render(&markdown::parse(goal), t, &format!("g{n}"))),
+                                .child(markdown::render(&markdown::parse(goal), t, &format!("g{n}"), &copier)),
                         );
                     }
                     log = log.child(marker);
@@ -1233,7 +1265,12 @@ impl Languid {
                                 .child(format!("Done · {steps} step{}", if *steps == 1 { "" } else { "s" })),
                         );
                     }
-                    log = log.child(reply.child(markdown::render(&markdown::parse(text), t, &format!("t{n}")).text_color(t.fg)));
+                    // The reply: full ink, and the only thing with Copy.
+                    log = log.child(
+                        reply
+                            .child(markdown::render(&markdown::parse(text), t, &format!("t{n}"), &copier).text_color(t.fg))
+                            .child(div().flex().ml(px(-S2)).child(copier.button(format!("reply-{n}"), text.clone(), t))),
+                    );
                     last_user = false;
                 }
             }
@@ -1256,7 +1293,7 @@ impl Languid {
                     .child(doing),
             );
             if !live.partial.is_empty() {
-                block = block.child(markdown::render(&markdown::parse(&live.partial), t, "live").text_color(t.fg));
+                block = block.child(markdown::render(&markdown::parse(&live.partial), t, "live", &copier).text_color(t.fg));
             }
             log = log.child(block);
         }
