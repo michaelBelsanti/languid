@@ -16,7 +16,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -347,24 +346,6 @@ fun AgentTurn(text: String, steps: Int, error: String? = null) {
         }
         if (text.isNotBlank()) Markdown(text)
         error?.let { Text(it, T.sm.copy(color = c.muted)) }
-    }
-}
-
-/** Paragraphs and fenced code; the code block is the one filled surface. */
-@Composable
-fun Markdown(text: String) {
-    val c = T.c
-    SelectionContainer {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            text.split("```").forEachIndexed { i, part ->
-                if (i % 2 == 1) {
-                    val code = part.substringAfter('\n', part).trimEnd()
-                    Text(code, T.code.copy(color = c.fg), Modifier.fillMaxWidth().clip(Block).background(c.code).padding(horizontal = 12.dp, vertical = 9.dp))
-                } else if (part.isNotBlank()) {
-                    Text(part.trim().replace("**", ""), T.md.copy(color = c.ink2, fontSize = 15.sp))
-                }
-            }
-        }
     }
 }
 
