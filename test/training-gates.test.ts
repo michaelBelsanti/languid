@@ -158,9 +158,9 @@ test('the run page: status, cost, reward and its parts, checkpoints with scores 
   assert.match(html, /<span title="8 of 10">80%<\/span>/)
   assert.match(html, /<span title="99 of 100">99%<\/span>/)
   assert.match(html, /\$1\.20/)
-  const rows = html.split('<tr>').slice(2)
-  assert.match(rows[1], /rl1-step10[\s\S]*<button aria-label="Use for fern">Use<\/button>/)
-  assert.match(rows[2], /Standards below current[\s\S]*<button disabled aria-label="Use for fern">Use<\/button>/)
+  const row = (name: string) => html.split('<tr>').find((r) => r.includes(`>${name}</span>`)) ?? ''
+  assert.match(row('rl1-step10'), /<button aria-label="Use for fern">Use<\/button>/)
+  assert.match(row('rl1-step20'), /Standards below current[\s\S]*<button disabled aria-label="Use for fern">Use<\/button>/)
   assert.match(html, /<button>Evaluate<\/button>/)
   assert.doesNotMatch(html, /\b(PDS|DID|lexicon|record)s?\b/)
   assert.doesNotMatch(html, /Loss/, 'no loss section for an RL run with no loss')

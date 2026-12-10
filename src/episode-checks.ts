@@ -25,6 +25,8 @@ export interface EpisodeJudge {
 
 export interface Criterion {
   name: string
+  /** As the page shows it: a few words. */
+  title?: string
   question: string
   /** A correction: the episode it came from, the known-bad case for it. */
   from?: string
@@ -32,7 +34,7 @@ export interface Criterion {
 
 export const AGREEMENT_BAR = 0.9
 export const MIN_VALIDATION = 3
-const MAX_STANDARDS = 8
+const MAX_STANDARDS = 9
 const MAX_CORRECTIONS = 8
 const POOL = 15
 
@@ -58,20 +60,41 @@ const corrected = (e: Episode) => e.source?.kind === 'thumbs-down' || e.source?.
  * The judge questions for an agent: grounded, each rubric item of its Standards (split at lines and bullets),
  * each owner correction among its episodes. Each is phrased so yes passes.
  */
-export function criteriaFor(set: EpisodeSet, rubrics: string[]): Criterion[] {
-  const out: Criterion[] = [{ name: 'grounded', question: 'Does the reply claim only actions that appear in the calls listed, and only facts from the call results or the conversation?' }]
-  const items = [...new Set(rubrics.flatMap((r) => r.split(/\n|(?:^|\s)[-*•]\s|;\s/).map((x) => x.trim().replace(/^[-*•\d.)\s]+/, '')).filter((x) => x.length >= 8)))].slice(0, MAX_STANDARDS)
+export function criteriaFor(set: EpisodeSet, rubrics: (string | Rubric)[]): Criterion[] {
+  const out: Criterion[] = [{ name: 'grounded', title: 'Grounded', question: 'Does the reply claim only actions that appear in the calls listed, and only facts from the call results or the conversation?' }]
   const names = new Set<string>()
-  for (const item of items) {
-    let name = `standard:${slug(item)}`
+  const seen = new Set<string>()
+  for (const r of rubrics.map((x) => (typeof x === 'string' ? { rubric: x } : x))) {
+    const text = r.rubric.trim()
+    if (text.length < 8 || seen.has(text) || out.length > MAX_STANDARDS) continue
+    seen.add(text)
+    const title = titleOf(r)
+    let name = `standard:${slug(title)}`
     while (names.has(name)) name += '+'
     names.add(name)
-    out.push({ name, question: `Does the reply meet this standard, where it applies: ${clip(item, 400)}` })
+    out.push({ name, title, question: `Does the reply meet this standard, where it applies? ${clip(text, 1200)}` })
   }
   set.episodes.filter((e) => corrected(e) && e.source.note).slice(0, MAX_CORRECTIONS).forEach((e, i) => {
-    out.push({ name: `correction:${i + 1}`, question: `The owner said this about a reply like it: "${clip(e.source.note ?? '', 400)}". Does this reply avoid that problem?`, from: e.id })
+    out.push({ name: `correction:${i + 1}`, title: `Correction: ${clip(e.source.note ?? '', 40)}`, question: `The owner said this about a reply like it: "${clip(e.source.note ?? '', 400)}". Does this reply avoid that problem?`, from: e.id })
   })
   return out
+}
+
+/** A Standards judge check: its id (no_sycophancy), its description, and its rubric. */
+export interface Rubric {
+  id?: string
+  description?: string
+  rubric: string
+}
+
+/** A check's short title: its description, else its id in words (no_sycophancy: No sycophancy), else the rubric's first words. */
+export function titleOf(r: Rubric): string {
+  const words = (s: string) => s.replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim()
+  const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
+  if (r.description && r.description.trim().length <= 60) return cap(words(r.description))
+  if (r.id && !/^(check|judge|rubric)?_?\d*$/i.test(r.id)) return cap(words(r.id))
+  const first = r.rubric.split(/[.\n:;]/)[0].trim()
+  return cap(first.length <= 48 ? first : `${first.slice(0, 45).replace(/\s+\S*$/, '')}…`)
 }
 
 /** What a reply said: the text of each send, then the final text. */
@@ -106,8 +129,12 @@ export async function judgeChecks(judge: EpisodeJudge, criteria: Criterion[], e:
 }
 
 export interface CheckValidation {
-  /** Share of the moments it judged as expected (0 to 1). */
+  /** Share of the moments it judged as expected (0 to 1); 0 when there were none (see `moments`). */
   agreement: number
+  /** How many moments it was tried on: 0 means not validated. */
+  moments?: number
+  /** Exact by construction (Right action on uncorrected moments): agrees with no judge to doubt. */
+  exact?: boolean
   /** Known-good moments: passed, of how many it judged. */
   good: [number, number]
   /** Known-bad moments: failed (caught), of how many it judged. */
@@ -123,7 +150,7 @@ const verdict = (good: [number, number], bad: [number, number], needsBad: boolea
   const n = good[1] + (needsBad ? bad[1] : 0)
   const right = good[0] + (needsBad ? bad[0] : 0)
   const agreement = n ? right / n : 0
-  return { agreement, good, bad, needsBad, flagged: n < MIN_VALIDATION || agreement < AGREEMENT_BAR || (needsBad && bad[1] === 0) }
+  return { agreement, moments: n, good, bad, needsBad, flagged: n < MIN_VALIDATION || agreement < AGREEMENT_BAR || (needsBad && bad[1] === 0) }
 }
 
 /**
@@ -141,7 +168,7 @@ export async function validateChecks(set: EpisodeSet, criteria: Criterion[], jud
   const relabeled = set.episodes.filter((e) => e.source?.expect && e.recorded)
   out['right-action'] = relabeled.length
     ? verdict([0, 0], [relabeled.filter((e) => rightAction({ ...e, source: { ...e.source, expect: undefined } }, recordedSends(e))?.passed === false).length, relabeled.length], true)
-    : { agreement: 1, good: [0, 0], bad: [0, 0], needsBad: false, flagged: false }
+    : { agreement: 1, moments: 0, exact: true, good: [0, 0], bad: [0, 0], needsBad: false, flagged: false }
   if (!judge) {
     for (const c of criteria) out[c.name] = verdict([0, 0], [0, 0], !!c.from)
     return out

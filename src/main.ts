@@ -1652,6 +1652,8 @@ const CLI_OPTIONS = {
   base: { type: 'string' },
   method: { type: 'string' },
   current: { type: 'boolean', default: false },
+  force: { type: 'boolean', default: false },
+  'max-cost': { type: 'string' },
   'max-tokens': { type: 'string' },
   thinking: { type: 'boolean' },
   'no-thinking': { type: 'boolean' },
@@ -2386,9 +2388,28 @@ async function main() {
       }
       if (rest[0] === 'evaluate') {
         const key = rest[1]
-        if (!key) throw new UsageError('use train evaluate <run> [--current] [--trials 4]', cmd)
-        const r = await client.trainEvaluate({ key, ...(values.current ? { current: true } : {}), ...(values.trials ? { trials: Number(values.trials) } : {}) })
-        return console.log(`scoring ${r.checkpoints} checkpoint${r.checkpoints === 1 ? '' : 's'}${r.current ? ' and the agent\'s current model' : ''}; the run's page shows the scores`)
+        if (!key) throw new UsageError('use train evaluate <run> [--current [--force]] [--trials 4] [--max-cost 2] [--yes]', cmd)
+        const trials = values.trials ? Number(values.trials) : undefined
+        const maxCost = values['max-cost'] !== undefined ? Number(String(values['max-cost']).replace(/^\$/, '')) : undefined
+        if (maxCost !== undefined && !(maxCost > 0)) throw new UsageError('--max-cost is dollars, like 2', cmd)
+        // Scoring the agent's current model spends credit: only with --current, after the estimate and a yes.
+        if (values.current) {
+          const est = await client.trainEstimate(key, trials)
+          if (est.current.reusable && !values.force) console.log(c.dim(`${est.modelName} has scores for these episodes already; they're reused (--force to score it again)`))
+          else {
+            const cap = maxCost ?? 2
+            console.log(`Scoring ${est.modelName}: ${est.replays} replays (${est.trials} each of the held-out episodes) and ${est.standards} held-out Standards, about $${est.current.usd.toFixed(2)} of your credit. It stops at $${cap.toFixed(2)}${est.current.usd > cap ? ' (under the estimate: raise it with --max-cost)' : ''}.`)
+            if (!values.yes) {
+              if (!process.stdin.isTTY) throw new UsageError('scoring the current model spends credit: run it in a terminal, or pass --yes', cmd)
+              const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
+              const ans = (await rl.question('Go ahead? [y/N] ')).trim().toLowerCase()
+              rl.close()
+              if (ans !== 'y' && ans !== 'yes') return console.log('Not scored.')
+            }
+          }
+        }
+        const r = await client.trainEvaluate({ key, ...(values.current ? { current: true } : {}), ...(values.force ? { force: true } : {}), ...(trials ? { trials } : {}), ...(maxCost !== undefined ? { maxCost } : {}) })
+        return console.log(`scoring ${r.checkpoints} checkpoint${r.checkpoints === 1 ? '' : 's'}${r.current ? ' and the agent\'s current model' : r.reused ? ' (the current model\'s scores are reused)' : ''}, at most $${(r.maxCost ?? 2).toFixed(2)}; the run's page shows the scores`)
       }
       if (rest[0] === 'checks') {
         // The episode checks (src/episode-checks.ts), validated again now on what the agent really did.

@@ -134,6 +134,8 @@ export interface Scores {
   episodes?: string
   /** What the evaluation cost, in US dollars. */
   cost?: number
+  /** While running: replays done, of how many. */
+  progress?: [number, number]
   error?: string
   at: string
 }

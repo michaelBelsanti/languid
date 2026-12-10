@@ -39,7 +39,7 @@ const CSS =
   '.tr-part svg{display:block;width:100%;height:3rem;color:var(--fg)}' +
   '.tr-scroll{max-width:46rem;overflow-x:auto}.tr-ck td,.tr-ck th{white-space:nowrap;vertical-align:middle}.tr-ck td.n{text-align:right}.tr-ck th.n{text-align:right}.tr-ck td:last-child{text-align:right;padding-right:0}' +
   '.tr-ck .k-title{display:block}.tr-ck .vs{color:var(--muted)}.tr-ck td:nth-child(n+2){width:1%}.tr-ck td:last-child .k-tag{margin-right:var(--s-2)}.tr-ck form{display:inline}.tr-ck button{height:var(--control-sm);padding:0 var(--s-3);font-size:var(--t-xs)}' +
-  '.tr-checks{display:flex;gap:var(--s-3);align-items:baseline;padding:0 var(--s-2) var(--s-3)}.tr-checks .u{font-size:var(--t-xs);color:var(--muted);flex:none}.tr-checks .tr-tags{justify-content:flex-start}.tr-cks td.n,.tr-cks th.n{text-align:right;white-space:nowrap}.tr-cks td:first-child{white-space:nowrap}' +
+  '.tr-val{margin:0 0 var(--s-3);padding:0 var(--s-2)}.tr-val td.n,.tr-val th.n{text-align:right;white-space:nowrap}.tr-val td:last-child{text-align:right;width:1%;white-space:nowrap}.tr-cks td.n,.tr-cks th.n{text-align:right;white-space:nowrap}.tr-cks td:first-child{white-space:nowrap}' +
   '.k-head .k-acts{align-items:center}.tr-tags{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:var(--s-1)}' +
   // A phone: Model, Standards and Stopping in a row, the gate and Use on a line under it; no Step or Cost.
   '@media (max-width:40rem){.tr-ck,.tr-ck thead,.tr-ck tbody{display:block}.tr-ck tr{display:grid;grid-template-columns:minmax(0,1fr) 5.5rem 5.5rem;align-items:center;border-bottom:var(--hairline) solid var(--hair)}' +
@@ -83,17 +83,17 @@ export interface AgentCases {
   sources: Record<string, number>
   holdout: number
   standards: number
-  /** Each check's agreement in validation (0 to 1), and whether it is flagged (left out of rewards and the gate). */
-  checks?: { name: string; agreement: number; flagged: boolean }[]
+  /** Each check's validation: agreement (0 to 1) over how many moments, and whether it is flagged (left out of rewards and the gate). */
+  checks?: { name: string; title?: string; question?: string; agreement: number; moments: number; exact?: boolean; flagged: boolean }[]
 }
 
-export function trainingPage(v: { runs: { key: string; run: TrainRun }[]; now: number; cases?: AgentCases[]; notice?: { text: string; error?: boolean } }): Page {
+export function trainingPage(v: { runs: { key: string; run: TrainRun }[]; now: number; cases?: AgentCases[]; handles?: Record<string, string>; notice?: { text: string; error?: boolean } }): Page {
   const row = ({ key, run }: { key: string; run: TrainRun }) => {
     const best = run.evals?.find((e) => /holdout/i.test(e.label)) ?? run.evals?.[0]
     const meta = best ? `${best.label} ${pct(best.pass)}${run.basePass !== undefined ? ` · base ${pct(run.basePass)}` : ''}` : ago(run.updatedAt, v.now)
     return (
       `<li><a class="k-row" href="${TRAINING_PATH}/${key}"><span class="k-main"><span class="k-title">${esc(run.name)}</span>` +
-      `<span class="k-sub">${esc(run.agent)} · ${esc(METHOD_NAME[run.method] ?? run.method)} · ${esc(modelName(run.base))} · ${esc(statusLine(run))}</span></span>` +
+      `<span class="k-sub">${esc(v.handles?.[run.agent] ?? run.agent)} · ${esc(METHOD_NAME[run.method] ?? run.method)} · ${esc(modelName(run.base))} · ${esc(statusLine(run))}</span></span>` +
       `${statusTag(run)}<span class="k-meta">${esc(meta)}</span>${CHEVRON}</a></li>`
     )
   }
@@ -102,12 +102,16 @@ export function trainingPage(v: { runs: { key: string; run: TrainRun }[]; now: n
   const caseRow = (c: AgentCases) => {
     const tags = Object.entries(c.sources).filter(([, n]) => n > 0).map(([k, n]) => tag(`${n} ${SOURCE_NAME[k] ?? k}`)).join(' ')
     const total = Object.values(c.sources).reduce((a, n) => a + n, 0)
-    // Each check's agreement with what the owner and the agent's history say; a flagged one (left out of the gate) is marked.
-    const checks = (c.checks ?? []).map((k) => tag(`${checkName(k.name)} ${Math.round(k.agreement * 100)}%`, k.flagged ? 'bad' : 'off')).join(' ')
+    // Each check's validation on the agent's own moments: how many it judged as expected, of how many. Never a share of nothing.
+    const agree = (k: NonNullable<AgentCases['checks']>[number]) =>
+      k.exact ? 'Exact' : k.moments ? `${Math.round(k.agreement * k.moments)}/${k.moments} agree` : 'Not validated'
+    const checks = (c.checks ?? [])
+      .map((k) => `<tr><td title="${esc(k.question ?? '')}">${esc(k.title ?? checkName(k.name))}</td><td class="n">${agree(k)}</td><td>${k.flagged && !k.exact && k.name !== 'stopped' ? tag('Left out', 'bad') : ''}</td></tr>`)
+      .join('')
     return (
       `<li><div class="k-row"><span class="k-main"><span class="k-title">${esc(c.agent)}</span>` +
       `<span class="k-sub">${total ? `${total} episodes · ${c.holdout} held out` : 'No episodes'} · ${c.standards} held-out Standards</span></span><span class="tr-tags">${tags}</span></div>` +
-      (checks ? `<div class="tr-checks"><span class="u">Checks</span><span class="tr-tags">${checks}</span></div>` : '') +
+      (checks ? `<table class="tr-table tr-val"><thead><tr><th>Check</th><th class="n">Validation</th><th></th></tr></thead><tbody>${checks}</tbody></table>` : '') +
       `</li>`
     )
   }
@@ -243,7 +247,7 @@ const share = (t: Tally) => `${Math.round((t.passed / t.trials) * 100)}%`
 /** A model's scores in a table row's cells: Standards, Stopping (each a share, the counts on hover), cost. */
 function scoreCells(sc: Scores | undefined): string {
   if (!sc) return `<td class="n"></td><td class="n"></td><td class="n"></td>`
-  if (sc.status === 'running') return `<td class="n vs" colspan="3">Evaluating</td>`
+  if (sc.status === 'running') return `<td class="n vs" colspan="3">${sc.progress ? `Evaluating ${sc.progress[0]}/${sc.progress[1]}` : 'Evaluating'}</td>`
   if (sc.status === 'failed') return `<td class="n" colspan="3">${tag('Failed', 'bad')}</td>`
   const cell = (t: Tally | undefined) => (t?.trials ? `<span title="${of(t)}">${share(t)}</span>` : '<span class="vs">None</span>')
   return `<td class="n">${cell(sc.standards)}</td><td class="n">${cell(sc.stopping)}</td><td class="n">${sc.cost !== undefined ? money(sc.cost) : ''}</td>`
@@ -253,8 +257,14 @@ export interface RunPageView {
   view: RunView
   /** The gate for each checkpoint, by step (server-decided). */
   gates?: Record<number, GateState>
-  /** The agent's model now, as people say it. */
+  /** The name of the model the current-model scores are for. */
   currentName?: string
+  /** Whether that model is the one the agent runs on now. */
+  currentIsNow?: boolean
+  /** The agent's handle, which the page shows for it. */
+  agentHandle?: string
+  /** What scoring the agent's current model would cost (server-estimated), and whether its scores are current already. */
+  currentCost?: { usd: number; reusable: boolean; modelName: string }
   notice?: { text: string; error?: boolean }
 }
 
@@ -263,11 +273,15 @@ export function runPage(v: RunPageView): Page {
   const stoppable = run.status === 'queued' || run.status === 'running'
   const busy = v.view.checkpoints.some((c) => c.scores?.status === 'running' && !v.gates?.[c.step]?.label.startsWith('Evaluation failed')) || run.current?.status === 'running'
   const post = (action: string, label: string, extra = '', attrs = '') => `<form method="post" action="${TRAINING_PATH}/${key}"><input type="hidden" name="action" value="${action}">${extra}<button${attrs}>${esc(label)}</button></form>`
+  // Scoring the current model spends the owner's credit: its own button, with the estimate on it, never part of Evaluate.
+  const cc = v.currentCost
   const acts =
+    (cc && !cc.reusable ? post('score-current', `Score ${cc.modelName} · about ${money(cc.usd)}`, '', busy ? ' disabled' : '') : '') +
     (v.view.checkpoints.length ? post('evaluate', busy ? 'Evaluating' : 'Evaluate', '', busy ? ' disabled' : '') : '') +
     (stoppable ? post('stop', 'Stop') : '')
   const settingsKnown = run.settings.rank > 0
-  const facts = [run.agent, METHOD_NAME[run.method] ?? run.method, modelName(run.base), ...(settingsKnown ? [`LoRA ${run.settings.rank}`] : []), statusLine(run)].map(esc).join(' · ')
+  const who = v.agentHandle ?? run.agent
+  const facts = [who, METHOD_NAME[run.method] ?? run.method, modelName(run.base), ...(settingsKnown ? [`LoRA ${run.settings.rank}`] : []), statusLine(run)].map(esc).join(' · ')
   const tags = `${runTag(run)}${run.cost !== undefined ? `<span class="k-tag">${esc(money(run.cost))}</span>` : ''}`
   const series = v.view.series ?? { loss: v.view.loss }
   const hasReward = !!series.reward?.length || Object.keys(series).some((k) => k.startsWith('reward/'))
@@ -288,15 +302,15 @@ export function runPage(v: RunPageView): Page {
     const g = v.gates?.[c.step]
     const used = c.promotion?.status === 'used'
     const use = used
-      ? tag(`${run.agent} uses it`, 'on')
+      ? tag(`${who} uses it`, 'on')
       : g
-        ? `${g.open || g.label === 'Evaluating' ? '' : tag(g.label)}${post('use', 'Use', `<input type="hidden" name="step" value="${c.step}">`, `${g.open && !checking ? '' : ' disabled'} aria-label="Use for ${esc(run.agent)}"`)}`
+        ? `${g.open ? '' : tag(g.label)}${post('use', 'Use', `<input type="hidden" name="step" value="${c.step}">`, `${g.open && !checking ? '' : ' disabled'} aria-label="Use for ${esc(who)}"`)}`
         : ''
-    const sub = promotionLine(c.promotion, run.agent) ?? (c.probe ? `${c.probe.pass} of ${c.probe.total} probes pass` : '')
+    const sub = promotionLine(c.promotion, who) ?? (c.probe ? `${c.probe.pass} of ${c.probe.total} probes pass` : '')
     return `<tr><td><span class="k-title" title="${esc(c.sampler)}">${esc(c.name ?? `Step ${c.step}`)}</span>${sub ? `<span class="tr-sampler">${esc(sub)}</span>` : ''}</td><td class="n">${c.step}</td>${scoreCells(c.scores)}<td>${use}</td></tr>`
   }
   const currentRow = run.current
-    ? `<tr><td><span class="k-title">${esc(v.currentName ?? modelName(run.current.model))}</span><span class="tr-sampler">${esc(run.agent)} now</span></td><td class="n"></td>${scoreCells(run.current)}<td></td></tr>`
+    ? `<tr class="cur"><td><span class="k-title">${esc(v.currentName ?? modelName(run.current.model))}</span><span class="tr-sampler">${esc(v.currentIsNow === false ? `${who} before` : `${who} now`)}</span></td><td class="n"></td>${scoreCells(run.current)}<td></td></tr>`
     : ''
   const ckpts = v.view.checkpoints.length
     ? section(

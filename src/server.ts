@@ -204,6 +204,7 @@ import { inboxRoutes } from './routes/inbox.ts'
 import { trainingRoutes } from './routes/training.ts'
 import { parseReport, Training, trainingAllowed } from './training.ts'
 import { MANY_SENDS, sendsOf } from './outbound-sends.ts'
+import { grantCoversScope } from './scope-cover.ts'
 import { groupMethods, groupNotice, groupRoutes } from './routes/groups.ts'
 import { threadsPath, type InviteCard } from './groups-page.ts'
 import { feedbackRoutes } from './routes/feedback.ts'
@@ -1971,7 +1972,8 @@ export function createService(opts: ServeOptions) {
    */
   const grantCovers = (granted: string, scope: string) => {
     const held = granted.split(' ')
-    if (held.includes(scope)) return true
+    // A space: scope by what it allows: the host may grant it in another form (src/scope-cover.ts).
+    if (grantCoversScope(granted, scope)) return true
     const e = extraScope(scope)
     return !!e && scope === e.scope && held.some((x) => x.startsWith('rpc:*?') && extraScope(x)?.id === e.id)
   }
@@ -5122,7 +5124,17 @@ export function createService(opts: ServeOptions) {
    */
   const holdoutWrite = async <T>(ownerDid: string, h: Harness, fn: () => Promise<T>): Promise<T> => {
     try {
-      return await fn()
+      const out = await fn()
+      // It worked: the sign-in covers it, so nothing waits on a sign-in for it any more (no Inbox card).
+      const { TRAINING_SPACE_SCOPE } = await import('./oauth.ts')
+      if (reads.view().oauthScopes?.allowed?.[ownerDid]?.includes(TRAINING_SPACE_SCOPE)) {
+        changeOauthScopes((o) => {
+          const left = (o.allowed?.[ownerDid] ?? []).filter((x) => x !== TRAINING_SPACE_SCOPE && x !== 'blob:*/*')
+          if (o.allowed) left.length ? (o.allowed[ownerDid] = left) : delete o.allowed[ownerDid]
+        })
+        log(`training: ${h.entry.name}'s owner's sign-in reaches the training records; nothing waits on a sign-in for them`)
+      }
+      return out
     } catch (e) {
       if (!(e instanceof XrpcError && (e.error === 'ScopeMissingError' || /missing required scope/i.test(e.detail ?? e.message)))) throw e
       const { TRAINING_SPACE_SCOPE } = await import('./oauth.ts')
@@ -5146,7 +5158,7 @@ export function createService(opts: ServeOptions) {
     o: { fresh?: boolean } = {},
   ): Promise<import('./episodes.ts').CheckOptions> => {
     const [te, ec, evals] = await Promise.all([import('./train-eval.ts'), import('./episode-checks.ts'), import('./evals.ts')])
-    const rubrics = cases.flatMap((c) => c.value.steps.flatMap((st) => (st.checks ?? []).flatMap((k) => (k.grader?.$type?.endsWith('#judgeCheck') && typeof k.grader.rubric === 'string' ? [k.grader.rubric as string] : []))))
+    const rubrics = cases.flatMap((c) => c.value.steps.flatMap((st) => (st.checks ?? []).flatMap((k) => (k.grader?.$type?.endsWith('#judgeCheck') && typeof k.grader.rubric === 'string' ? [{ id: k.id, ...(k.description ? { description: k.description } : {}), rubric: k.grader.rubric as string }] : []))))
     const criteria = ec.criteriaFor(eps.set, rubrics)
     const j = evals.trainingJudge(reads.view(), h.entry, h.config as never, h.models)
     const judge = j ? te.episodeJudge(h.models as never, j.judge as never) : undefined
@@ -5166,7 +5178,46 @@ export function createService(opts: ServeOptions) {
   // Scoring (src/train-eval.ts): checkpoints and the agent's current model on its held-out Standards and episodes.
   // One evaluation per run at a time, in the background; scores go on the checkpoint and the run.
   const evaluating = new Set<string>()
-  const evaluateRun = async (caller: Caller, key: string, o: { steps?: number[]; current?: boolean; trials?: number } = {}) => {
+  /** A model's price per million tokens, as the owner pays it (5% over the provider's price, as hosted calls are billed): 0 for free models. */
+  const priceOf = (h: Harness, spec: string) => {
+    const i = spec.indexOf('/')
+    const c = (h.models.getModel(spec.slice(0, i) as never, spec.slice(i + 1)) as { cost?: { input?: number; output?: number } } | undefined)?.cost
+    return { input: (c?.input ?? 0) * 1.05, output: (c?.output ?? 0) * 1.05 }
+  }
+  /**
+   * What an evaluation would cost before it runs (train-eval.ts estimateCost): the agent's current model, and each
+   * checkpoint, on its held-out episodes and Standards.
+   */
+  const estimateRun = async (caller: Caller, key: string, o: { trials?: number; steps?: number[] } = {}) => {
+    const view = await training.get(caller.did, key)
+    if (!view) throw new XrpcHttpError(404, 'RunNotFound', 'no such run')
+    const te = await import('./train-eval.ts')
+    const { h, owner, evals, readers } = await ownerEvals(view.run.agent, caller)
+    const eps = await te.loadEpisodes(owner, evals.holdoutSpace(h.entry))
+    const standards = (await evals.gateCases(readers, h.entry)).length
+    const trials = o.trials ?? 4
+    const model = agentModelOf(h)
+    const est = (spec: string) => te.estimateCost(eps?.set, { trials, standards, price: priceOf(h, spec) })
+    const cur = est(model)
+    const had = view.run.current
+    const reusable = !!had && had.status === 'done' && had.model === model && (!eps || had.episodes === eps.version)
+    return {
+      model,
+      modelName: h.models.getModel(h.config.provider as never, h.config.model)?.name ?? h.config.model,
+      trials,
+      standards,
+      replays: cur.replays,
+      current: { usd: cur.usd, reusable },
+      // Checkpoints run on the owner's Tinker server, whose price Languid doesn't know: free for free bases.
+      checkpoints: view.checkpoints.filter((c) => (o.steps ? o.steps.includes(c.step) : true)).map((c) => ({ step: c.step, usd: freeRun(view.run) ? 0 : undefined })),
+    }
+  }
+  /** What scoring a new checkpoint on its own may spend (its Standards and the judge): never the current model. */
+  const AUTO_SCORE_MAX_COST = 0.5
+  /** Whether a run's checkpoints cost nothing to sample: it started from Tinker's free tier. */
+  const freeRun = (run: import('./training.ts').TrainRun) => /:free$/.test(run.base)
+
+  const evaluateRun = async (caller: Caller, key: string, o: { steps?: number[]; current?: boolean; trials?: number; maxCost?: number; force?: boolean } = {}) => {
     const view = await training.get(caller.did, key)
     if (!view) throw new XrpcHttpError(404, 'RunNotFound', 'no such run')
     if (!agentsOf(reads.view(), caller.did).includes(view.run.agent)) throw new Error(`${view.run.agent} isn't one of your agents any more.`)
@@ -5180,13 +5231,17 @@ export function createService(opts: ServeOptions) {
     const trials = o.trials ?? 4
     const current = agentModelOf(h)
     const targets = view.checkpoints.filter((c) => (o.steps ? o.steps.includes(c.step) : true))
-    // The current model is scored when asked, or when its scores are missing or for another model or other episodes.
+    // The current model is scored only when asked (it spends the owner's credit: never by default, Cameron 2026-12-10,
+    // after an evaluate scored it unasked), and not again when its scores are for this model and these episodes.
     const had = view.run.current
-    const scoreCurrent = o.current === true || (o.current !== false && (!had || had.status !== 'done' || had.model !== current || (!!eps && had.episodes !== eps.version)))
+    const reusable = !!had && had.status === 'done' && had.model === current && (!eps || had.episodes === eps.version)
+    const scoreCurrent = o.current === true && (o.force === true || !reusable)
+    const spend = { max: o.maxCost ?? te.DEFAULT_MAX_COST, spent: 0 }
     const checks = eps ? await checksFor(h, owner, space, eps, cases) : undefined
     const deps = (record: (s: import('./training.ts').Scores) => Promise<void>) => ({
       trials,
       record,
+      spend,
       ...(checks ? { checks } : {}),
       episodes: async () => (eps ? { set: eps.set, version: eps.version } : undefined),
       step: (model: string) => te.stepOn(h.models as never, model),
@@ -5220,30 +5275,68 @@ export function createService(opts: ServeOptions) {
       }
     })
       .catch((e) => log(`training: evaluating ${view.run.name} failed: ${e?.message ?? e}`))
-      .finally(() => evaluating.delete(key))
-    return { checkpoints: targets.length, current: scoreCurrent }
+      .finally(() => {
+        evaluating.delete(key)
+        log(`training: evaluating ${view.run.name} spent $${spend.spent.toFixed(3)} of its $${spend.max.toFixed(2)} cap`)
+      })
+    return { checkpoints: targets.length, current: scoreCurrent, reused: o.current === true && !scoreCurrent, maxCost: spend.max }
   }
-  // A new checkpoint is scored as it arrives (its own scores only: the current model's wait for Evaluate, which spends on it).
+  // A new checkpoint is scored as it arrives, only when sampling it is free (a run from Tinker's free tier), and only its
+  // own scores, under a small cap: its Standards and the judge still spend a little of the owner's credit. A paid base
+  // waits for Evaluate. The current model is never scored here.
   training.onCheckpoint = (owner, key, added) => {
-    void evaluateRun({ did: owner, via: 'session' } as Caller, key, { steps: added.map((c) => c.step), current: false }).catch((e) =>
-      log(`training: not scoring new checkpoints of ${key}: ${e instanceof Error ? e.message : e}`),
-    )
+    void (async () => {
+      const view = await training.get(owner, key)
+      if (!view || !freeRun(view.run)) return log(`training: not scoring new checkpoints of ${key} on their own: ${view?.run.base ?? 'the run'} isn't free to sample`)
+      await evaluateRun({ did: owner, via: 'session' } as Caller, key, { steps: added.map((c) => c.step), current: false, maxCost: AUTO_SCORE_MAX_COST })
+    })().catch((e) => log(`training: not scoring new checkpoints of ${key}: ${e instanceof Error ? e.message : e}`))
   }
 
   /** Each checkpoint's gate (training.ts gateFor), against the agent's model now. */
+  // The Training pages never wait on loading an agent, its episodes or a PDS fan-out (Cameron, 2026-12-10: "very slow"):
+  // what needs them is worked out in the background and kept a few minutes; until then the page shows what it has.
+  const trainingCache = new Map<string, { at: number; value?: unknown; pending?: boolean }>()
+  const inBackground = <T>(key: string, ttlMs: number, fn: () => Promise<T>): T | undefined => {
+    const had = trainingCache.get(key)
+    if (had && !had.pending && Date.now() - had.at > ttlMs) trainingCache.set(key, { ...had, pending: true }) // stale: refresh, still show it
+    else if (had) return had.value as T | undefined
+    else trainingCache.set(key, { at: 0, pending: true })
+    void fn().then(
+      (value) => trainingCache.set(key, { at: Date.now(), value }),
+      (e: unknown) => {
+        trainingCache.delete(key)
+        log(`training: ${key}: ${e instanceof Error ? e.message : e}`)
+      },
+    )
+    return had?.value as T | undefined
+  }
+  /** A model's name as the menus say it, from the agent's models when it is loaded. */
+  const modelNameIn = (h: Harness | undefined, spec: string) => {
+    const i = spec.indexOf('/')
+    return (h?.models.getModel(spec.slice(0, i) as never, spec.slice(i + 1)) as { name?: string } | undefined)?.name
+  }
+  /** Each checkpoint's gate (training.ts gateFor) against the agent's model now, from the agent when it is loaded; locked until then. */
   const gatesOf = async (did: string, view: import('./training.ts').RunView) => {
     const { gateFor } = await import('./training.ts')
     // The agent may be gone (deleted, moved): the page shows no gates rather than failing.
     if (!agentsOf(reads.view(), did).includes(view.run.agent)) return { gates: {}, currentName: undefined }
-    const h = await store(view.run.agent, did)
-    const model = agentModelOf(h)
+    const h = loadedStores.get(view.run.agent)
+    if (!h) void store(view.run.agent, did).catch((e) => log(`training: loading ${view.run.agent}: ${e?.message ?? e}`))
+    const model = h ? agentModelOf(h) : undefined
     const gates: Record<number, import('./training.ts').GateState> = {}
-    for (const c of view.checkpoints) gates[c.step] = gateFor(c, view.run.current, model)
-    return { gates, currentName: h.models.getModel(h.config.provider as never, h.config.model)?.name ?? h.config.model }
+    for (const c of view.checkpoints) gates[c.step] = model ? gateFor(c, view.run.current, model) : { open: false, label: 'Checking' }
+    const scored = view.run.current?.model
+    return {
+      gates,
+      // The row shows the model its scores are for; whether that is the agent's model now is its own fact.
+      currentName: scored ? (modelNameIn(h, scored) ?? scored.slice(scored.indexOf('/') + 1)) : undefined,
+      currentIsNow: !!scored && !!model && scored === model,
+    }
   }
 
-  /** What each agent is scored on, for the Training page: its episodes by source and its held-out Standards. */
-  const casesOf = async (did: string, agents: string[]) => {
+  /** What each agent is scored on, for the Training page, from the background (inBackground): none the first time. */
+  const casesOf = async (did: string, agents: string[]) => inBackground(`cases ${did} ${agents.join(',')}`, 5 * 60_000, () => casesNow(did, agents)) ?? []
+  const casesNow = async (did: string, agents: string[]) => {
     const te = await import('./train-eval.ts')
     const mine = new Set(agentsOf(reads.view(), did))
     const out: import('./training-page.ts').AgentCases[] = []
@@ -5251,7 +5344,10 @@ export function createService(opts: ServeOptions) {
       const { h, owner, evals, readers } = await ownerEvals(name, { did, via: 'session' } as Caller)
       const space = evals.holdoutSpace(h.entry)
       const [counts, standards, checked] = await Promise.all([te.episodeCounts(owner, space), evals.gateCases(readers, h.entry), te.loadValidation(owner, space)])
-      const checks = Object.entries(checked?.validation ?? {}).map(([n, v]) => ({ name: n, agreement: v.agreement, flagged: v.flagged }))
+      const checks = Object.entries(checked?.validation ?? {}).map(([n, v]) => {
+        const c = checked?.criteria.find((x) => x.name === n)
+        return { name: n, ...(c?.title ? { title: c.title } : {}), ...(c?.question ? { question: c.question } : {}), agreement: v.agreement, moments: v.moments ?? v.good[1] + (v.needsBad ? v.bad[1] : 0), exact: !!v.exact, flagged: v.flagged }
+      })
       out.push({ agent: h.entry.agent.handle ?? name, sources: counts.sources, holdout: counts.holdout, standards: standards.length, ...(checks.length ? { checks } : {}) })
     }
     return out
@@ -5356,12 +5452,22 @@ export function createService(opts: ServeOptions) {
     const steps = Array.isArray(input?.steps) ? (input.steps as unknown[]).filter((n): n is number => Number.isInteger(n)) : undefined
     const trials = input?.trials === undefined ? undefined : Number(input.trials)
     if (trials !== undefined && (!Number.isInteger(trials) || trials < 1 || trials > 8)) throw invalid('trials must be 1 to 8')
+    const maxCost = input?.maxCost === undefined ? undefined : Number(input.maxCost)
+    if (maxCost !== undefined && !(maxCost > 0 && maxCost <= 100)) throw invalid('maxCost is dollars, more than 0 and at most 100')
     try {
-      return await evaluateRun(caller, key, { ...(steps ? { steps } : {}), ...(typeof input?.current === 'boolean' ? { current: input.current } : {}), ...(trials ? { trials } : {}) })
+      // The current model is scored only with current: true, the caller's explicit yes to spending on it.
+      return await evaluateRun(caller, key, { ...(steps ? { steps } : {}), current: input?.current === true, ...(input?.force === true ? { force: true } : {}), ...(trials ? { trials } : {}), ...(maxCost !== undefined ? { maxCost } : {}) })
     } catch (e) {
       if (e instanceof XrpcHttpError) throw e
       throw invalid(e instanceof Error ? e.message : 'evaluation failed to start')
     }
+  }
+  // What an evaluation would cost, before it runs: the current model's estimate, and whether its scores can be reused.
+  queries['ai.languid.train.estimate'] = async (input, caller) => {
+    trainingCaller(caller)
+    const trials = input?.trials === undefined ? undefined : Number(input.trials)
+    if (trials !== undefined && (!Number.isInteger(trials) || trials < 1 || trials > 8)) throw invalid('trials must be 1 to 8')
+    return estimateRun(caller, typeof input?.key === 'string' ? input.key : '', { ...(trials ? { trials } : {}) })
   }
   // Validate an agent's episode checks again now (src/episode-checks.ts): each check on what the agent really did.
   procedures['ai.languid.train.validateChecks'] = async (input, caller) => {
@@ -14061,7 +14167,14 @@ export function createService(opts: ServeOptions) {
       resolveHandle: (handle) => resolveHandle(reads.view().pds, handle),
       setPassword: (did, password) => setAccountPassword(reads.view().pds, did, password),
     }),
-    ...trainingRoutes(pageCtx, { training, canTrain, promote: promoteCheckpoint, evaluate: (who, key) => evaluateRun(who as Caller, key), gates: gatesOf, cases: casesOf, agentsOf: (did) => Object.values(reads.view().agents).filter((a) => a.owner === did).map((a) => ({ name: a.name, did: a.agent.did })) }),
+    ...trainingRoutes(pageCtx, { training, canTrain, promote: promoteCheckpoint, evaluate: (who, key) => evaluateRun(who as Caller, key), scoreCurrent: async (who, key) => {
+      // The cap is the estimate with room to spare, so a run the owner saw the price of finishes, and one far over it stops.
+      const est = await estimateRun(who as Caller, key)
+      return evaluateRun(who as Caller, key, { current: true, steps: [], maxCost: Math.max(0.5, Math.ceil(est.current.usd * 1.5 * 100) / 100) })
+    }, estimate: async (who, key) => {
+      const est = inBackground(`estimate ${who.did} ${key}`, 5 * 60_000, () => estimateRun(who as Caller, key))
+      return est ? { usd: est.current.usd, reusable: est.current.reusable, modelName: est.modelName } : undefined
+    }, gates: gatesOf, cases: casesOf, agentsOf: (did) => Object.values(reads.view().agents).filter((a) => a.owner === did).map((a) => ({ name: a.name, did: a.agent.did })) }),
     ...inboxRoutes(pageCtx, {
       store,
       answerApproval,

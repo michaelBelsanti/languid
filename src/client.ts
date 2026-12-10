@@ -586,8 +586,13 @@ export class LanguidClient {
   }
 
   /** Score a run's checkpoints and, when missing or stale, the agent's current model, in the background. */
-  async trainEvaluate(input: { key: string; steps?: number[]; current?: boolean; trials?: number }) {
-    return this.post<{ checkpoints: number; current: boolean }>('ai.languid.train.evaluate', input)
+  async trainEvaluate(input: { key: string; steps?: number[]; current?: boolean; force?: boolean; trials?: number; maxCost?: number }) {
+    return this.post<{ checkpoints: number; current: boolean; reused?: boolean; maxCost?: number }>('ai.languid.train.evaluate', input)
+  }
+
+  /** What scoring a run's current model would cost, before it runs, and whether its scores can be reused. */
+  async trainEstimate(key: string, trials?: number) {
+    return this.get<{ model: string; modelName: string; trials: number; standards: number; replays: number; current: { usd: number; reusable: boolean }; checkpoints: { step: number; usd?: number }[] }>('ai.languid.train.estimate', { key, ...(trials ? { trials } : {}) })
   }
 
   /** Make episodes for an agent: cut from its threads (generate), or hand-made cases under an ATIF file's prompt and tools (import). */

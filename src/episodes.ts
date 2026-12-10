@@ -457,15 +457,17 @@ export function tallyEpisodes(results: EpisodeResult[]): EpisodeTally {
 }
 
 /** Run every held-out episode `trials` times, a few at once. */
-export async function runEpisodes(set: EpisodeSet, step: StepFn, opts: { trials: number; concurrency?: number; holdoutOnly?: boolean; signal?: AbortSignal } & CheckOptions): Promise<EpisodeResult[]> {
+export async function runEpisodes(set: EpisodeSet, step: StepFn, opts: { trials: number; concurrency?: number; holdoutOnly?: boolean; signal?: AbortSignal; stop?: () => boolean; onResult?: (done: number, of: number) => void } & CheckOptions): Promise<EpisodeResult[]> {
   const list = set.episodes.filter((e) => !opts.holdoutOnly || e.holdout)
   const jobs = list.flatMap((e) => Array.from({ length: opts.trials }, () => e))
   const out: EpisodeResult[] = []
   let next = 0
   const worker = async () => {
-    while (next < jobs.length && !opts.signal?.aborted) {
+    // `stop`: a spending cap reached; replays already going finish, no new one starts.
+    while (next < jobs.length && !opts.signal?.aborted && !opts.stop?.()) {
       const e = jobs[next++]
       out.push(await runEpisode(e, set.contexts[e.context], step, opts))
+      opts.onResult?.(out.length, jobs.length)
     }
   }
   await Promise.all(Array.from({ length: Math.min(opts.concurrency ?? 6, jobs.length) }, worker))

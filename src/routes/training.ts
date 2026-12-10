@@ -13,17 +13,21 @@ export interface TrainingDeps {
   agentsOf: (did: string) => { name: string; did?: string }[]
   /** Use a checkpoint for its agent if its gate is open (server.ts promoteCheckpoint); throws a sentence when it can't. */
   promote: (who: { did: string; handle?: string; via: 'session' }, key: string, step: number) => Promise<void>
-  /** Score a run's checkpoints and the agent's current model in the background; throws a sentence when it can't start. */
+  /** Score a run's checkpoints in the background (never the current model); throws a sentence when it can't start. */
   evaluate?: (who: { did: string; handle?: string; via: 'session' }, key: string) => Promise<unknown>
+  /** Score the agent's current model, on the owner's click, under a cap from the estimate. */
+  scoreCurrent?: (who: { did: string; handle?: string; via: 'session' }, key: string) => Promise<unknown>
+  /** What scoring the current model would cost, and whether its scores are current already. */
+  estimate?: (who: { did: string; handle?: string; via: 'session' }, key: string) => Promise<{ usd: number; reusable: boolean; modelName: string } | undefined>
   /** What each agent with a run is scored on: episodes by source, held-out Standards. */
   cases?: (did: string, agents: string[]) => Promise<import('../training-page.ts').AgentCases[]>
   /** Each checkpoint's gate, and the agent's model now by name. */
-  gates?: (did: string, view: RunView) => Promise<{ gates: Record<number, GateState>; currentName?: string }>
+  gates?: (did: string, view: RunView) => Promise<{ gates: Record<number, GateState>; currentName?: string; currentIsNow?: boolean }>
 }
 
 export function trainingRoutes(ctx: PageCtx, deps: TrainingDeps): Route[] {
   const { log, signedInPage, readText, writePage, seeOther, seeOtherWithNotice, takeNotice } = ctx
-  const { training, agentsOf, canTrain, promote, evaluate, gates, cases } = deps
+  const { training, agentsOf, canTrain, promote, evaluate, gates, cases, scoreCurrent, estimate } = deps
 
   async function request(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = signedInPage(req, res, ip, true)
@@ -49,7 +53,8 @@ export function trainingRoutes(ctx: PageCtx, deps: TrainingDeps): Route[] {
       if (form) return seeOther(res, TRAINING_PATH)
       const runs = await training.list(who.did)
       const counts = cases ? await cases(who.did, [...new Set(runs.map((r) => r.run.agent))]).catch((e: unknown) => (log(`training: case counts failed: ${e instanceof Error ? e.message : e}`), [])) : []
-      return writePage(req, res, trainingPage({ runs, now: Date.now(), cases: counts, notice: noticeFor(TRAINING_PATH) }))
+      const handles = Object.fromEntries([...new Set(runs.map((r) => r.run.agent))].map((a) => [a, ctx.handleOf(a)]))
+      return writePage(req, res, trainingPage({ runs, now: Date.now(), cases: counts, handles, notice: noticeFor(TRAINING_PATH) }))
     }
 
     if (path === `${TRAINING_PATH}/new`) {
@@ -88,6 +93,15 @@ export function trainingRoutes(ctx: PageCtx, deps: TrainingDeps): Route[] {
           return seeOtherWithNotice(res, who.did, path, { text: sentence(e instanceof Error ? e.message : 'That failed. Try again.'), error: true })
         }
       }
+      if (form.get('action') === 'score-current' && scoreCurrent) {
+        try {
+          await scoreCurrent({ did: who.did, handle: who.handle, via: 'session' }, key)
+          log(`training: ${who.handle} asked to score the current model for ${key}`)
+          return seeOtherWithNotice(res, who.did, path, { text: 'Scoring.' })
+        } catch (e) {
+          return seeOtherWithNotice(res, who.did, path, { text: sentence(e instanceof Error ? e.message : 'That failed. Try again.'), error: true })
+        }
+      }
       if (form.get('action') === 'evaluate' && evaluate) {
         try {
           await evaluate({ did: who.did, handle: who.handle, via: 'session' }, key)
@@ -105,7 +119,13 @@ export function trainingRoutes(ctx: PageCtx, deps: TrainingDeps): Route[] {
           return undefined
         })
       : undefined
-    return writePage(req, res, runPage({ view, notice: noticeFor(path), ...(g ? { gates: g.gates, currentName: g.currentName } : {}) }))
+    const est = estimate
+      ? await estimate({ did: who.did, handle: who.handle, via: 'session' }, key).catch((e: unknown) => {
+          log(`training: no estimate for ${key}: ${e instanceof Error ? e.message : e}`)
+          return undefined
+        })
+      : undefined
+    return writePage(req, res, runPage({ view, agentHandle: ctx.handleOf(view.run.agent) ?? view.run.agent, notice: noticeFor(path), ...(g ? { gates: g.gates, currentName: g.currentName, currentIsNow: g.currentIsNow } : {}), ...(est ? { currentCost: est } : {}) }))
   }
 
   return [{ match: (url) => url.pathname === TRAINING_PATH || url.pathname.startsWith(`${TRAINING_PATH}/`), handle: request }]

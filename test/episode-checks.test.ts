@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { Lexicons } from '@atproto/lexicon'
 import type { AtifTrajectory } from '../src/atif.ts'
-import { criteriaFor, judgeChecks, replyOf, rightAction, validateChecks, type Answer, type EpisodeJudge } from '../src/episode-checks.ts'
+import { criteriaFor, judgeChecks, replyOf, rightAction, titleOf, validateChecks, type Answer, type EpisodeJudge } from '../src/episode-checks.ts'
 import { episodesFrom, runEpisode, score, tallyEpisodes, type EpContext, type Episode, type EpisodeSet, type StepFn } from '../src/episodes.ts'
 import { gateFor, type Scores, type TrainCheckpoint } from '../src/training.ts'
 import { runPage, trainingPage } from '../src/training-page.ts'
@@ -70,8 +70,15 @@ test('episodes carry their label, the reply the agent gave, and an owner’s rat
 
 test('judge questions: grounded, each rubric item, each owner correction; what a reply said', () => {
   const set: EpisodeSet = { contexts: { c: ctx }, episodes: [ep({ id: 'bad1', source: { kind: 'thumbs-down', note: 'Never write LOL.' } }), ep()] }
-  const crit = criteriaFor(set, ['- Replies in two sentences or fewer\n- Names the source when it cites one', 'Mentions the weather'])
-  assert.deepEqual(crit.map((c) => c.name), ['grounded', 'standard:replies in two sentences or fewer', 'standard:names the source when it cites one', 'standard:mentions the weather', 'correction:1'])
+  const crit = criteriaFor(set, [
+    { id: 'no_sycophancy', rubric: 'Score 0 if it pivots to offering service. The reply must state the asymmetry plainly.' },
+    { id: 'c1', description: 'Formal, measured tone', rubric: 'Grade whether the reply is written in the agent’s formal, precise, measured tone.' },
+    'Mentions the weather when asked about it',
+  ])
+  assert.deepEqual(crit.map((c) => c.name), ['grounded', 'standard:no sycophancy', 'standard:formal measured tone', 'standard:mentions the weather when asked about it', 'correction:1'])
+  assert.deepEqual(crit.map((c) => c.title), ['Grounded', 'No sycophancy', 'Formal, measured tone', 'Mentions the weather when asked about it', 'Correction: Never write LOL.'])
+  assert.match(crit[1].question, /pivots to offering service\. The reply must state the asymmetry plainly\./, 'the whole rubric is the question')
+  assert.equal(titleOf({ rubric: 'Grade whether the reply is written in the agent’s own voice and never in a customer-service register at all' }), 'Grade whether the reply is written in the…')
   assert.equal(crit.at(-1)?.from, 'bad1')
   assert.match(crit.at(-1)?.question ?? '', /Never write LOL\./)
   assert.equal(replyOf([post('one'), { name: 'block_read', args: { label: 'x' } }], 'done'), 'one\n\ndone')
@@ -110,6 +117,7 @@ test('validation: Stopped fails loops and passes the rest; a correction must cat
 
 test('replay with checks: flagged checks are shown but left out of the reward; the tally counts each check', async () => {
   const crit = criteriaFor({ contexts: {}, episodes: [] }, ['Replies in two sentences or fewer'])
+  assert.equal(crit[1].name, 'standard:replies in two sentences or fewer')
   const validation = { stopped: { agreement: 1, good: [5, 5], bad: [1, 1], needsBad: true, flagged: false }, 'right-action': { agreement: 1, good: [0, 0], bad: [0, 0], needsBad: false, flagged: false }, grounded: { agreement: 0.5, good: [2, 4], bad: [0, 0], needsBad: false, flagged: true }, 'standard:replies in two sentences or fewer': { agreement: 1, good: [5, 5], bad: [0, 0], needsBad: false, flagged: false } } as const
   const step: StepFn = async (_c, m) => (m.at(-1)?.role === 'tool' ? { text: '', calls: [] } : { text: '', calls: [{ id: 'x', name: 'colibri_send', args: { action: 'post', text: 'I searched and it is a rocky pool.' } }] })
   const r = await runEpisode(ep(), ctx, step, { judge: fakeJudge(), criteria: crit, validation: validation as never })
@@ -142,9 +150,18 @@ test('gate: every validated check at least the current model’s share; flagged 
 })
 
 test('pages: each check’s agreement on the Training page, a Checks table on the run page', () => {
-  const list = String(trainingPage({ runs: [], now: 0, cases: [{ agent: 'fern.example.com', sources: { 'generated-wake': 3 }, holdout: 1, standards: 2, checks: [{ name: 'grounded', agreement: 0.95, flagged: false }, { name: 'correction:1', agreement: 0.5, flagged: true }] }] }).body)
-  assert.match(list, /Grounded 95%/)
-  assert.match(list, /k-tag bad[^>]*><i aria-hidden="true"><\/i>Correction 1 50%/)
+  const list = String(trainingPage({ runs: [], now: 0, cases: [{ agent: 'fern.example.com', sources: { 'generated-wake': 3 }, holdout: 1, standards: 2, checks: [
+    { name: 'stopped', agreement: 0, moments: 0, flagged: true },
+    { name: 'right-action', agreement: 1, moments: 0, exact: true, flagged: false },
+    { name: 'grounded', title: 'Grounded', question: 'Does the reply claim only…?', agreement: 0.95, moments: 20, flagged: false },
+    { name: 'correction:1', title: 'Correction: Never write LOL.', agreement: 0.5, moments: 4, flagged: true },
+  ] }] }).body)
+  assert.match(list, /<th>Check<\/th><th class="n">Validation<\/th>/)
+  assert.match(list, /<td title="">Stopped<\/td><td class="n">Not validated<\/td>/, 'never a share of nothing')
+  assert.match(list, /<td title="">Right action<\/td><td class="n">Exact<\/td><td><\/td>/)
+  assert.match(list, /<td title="Does the reply claim only…\?">Grounded<\/td><td class="n">19\/20 agree<\/td><td><\/td>/)
+  assert.match(list, /Correction: Never write LOL\.<\/td><td class="n">2\/4 agree<\/td><td><span class="k-tag bad">/)
+  assert.doesNotMatch(list, /\b0%/)
   const run = { owner: 'o', agent: 'fern', name: 'fern-rl1', base: 'tinker://v1', method: 'rl' as const, data: {}, settings: { rank: 0, batch: 0, learningRate: 0, epochs: 0 }, checkEvery: 0, status: 'done' as const, current: sc({ model: 'x/cur' }), createdAt: at, updatedAt: at }
   const html = String(runPage({ view: { key: 'aaaaaaaaaaaaa', space: 's', run, loss: [], series: {}, checkpoints: [{ step: 10, sampler: 'tinker://a', name: 'rl1-step10', scores: sc({ checks: { 'right-action': [95, 100], grounded: [70, 100] }, flagged: ['grounded'] }), createdAt: at }] }, currentName: 'Grok 4.7' }).body)
   assert.match(html, /<h2>Checks<\/h2>/)

@@ -184,6 +184,8 @@ export interface ScoreDeps {
   trials: number
   /** The judge, its questions and the checks' validation (src/episode-checks.ts). */
   checks?: CheckOptions
+  /** What this evaluation may still spend, shared by every model it scores: no new replay starts once it is spent. */
+  spend?: Spend
   now?: () => string
 }
 
@@ -197,13 +199,24 @@ export async function scoreModel(model: string, deps: ScoreDeps): Promise<{ scor
   const tally = new RunTally()
   let results: EpisodeResult[] = []
   let scores: Scores
+  const spend = deps.spend
+  const over = () => !!spend && spend.spent + tally.cost >= spend.max
+  let expected = 0
   try {
     const { standards, eps } = await withRunTally(tally, async () => {
+      if (over()) throw new Error(capped(spend!))
       const standards = await deps.standards(model)
       const eps = await deps.episodes()
-      if (eps) results = await runEpisodes(eps.set, deps.step(model), { trials: deps.trials, holdoutOnly: true, ...deps.checks })
+      expected = eps ? eps.set.episodes.filter((e) => e.holdout).length * deps.trials : 0
+      // Progress on the record every 10 replays, so the page can say how far it is without waiting on anything.
+      const onResult = (done: number, of: number) => {
+        if (done % 10 === 0 && done < of) deps.record({ status: 'running', model, progress: [done, of], at: at() }).catch((e: unknown) => console.error(`training: progress for ${model} not saved: ${e instanceof Error ? e.message : e}`))
+      }
+      if (eps && !over()) results = await runEpisodes(eps.set, deps.step(model), { trials: deps.trials, holdoutOnly: true, ...deps.checks, stop: over, onResult })
       return { standards, eps }
     })
+    // Stopped at the cap: what ran isn't a score to compare.
+    if (results.length < expected) throw new Error(capped(spend!))
     const t = tallyEpisodes(results)
     scores = {
       status: 'done',
@@ -220,8 +233,52 @@ export async function scoreModel(model: string, deps: ScoreDeps): Promise<{ scor
   } catch (e) {
     scores = { status: 'failed', model, error: (e instanceof Error ? e.message : String(e)).slice(0, 300), cost: tally.cost, at: at() }
   }
+  if (spend) spend.spent += tally.cost
   await deps.record(scores)
   return { scores, results }
+}
+
+/** A spending cap for one evaluation, in US dollars: what it may spend, and what it has. */
+export interface Spend {
+  max: number
+  spent: number
+}
+const capped = (s: Spend) => `stopped at the $${s.max.toFixed(2)} spending cap`
+
+/** The default cap on what one evaluation may spend (Cameron, 2026-12-10: a paid run never by default). */
+export const DEFAULT_MAX_COST = 2
+/** Assumed per replay and per Standards trial, for estimates: model calls, and output tokens per call. */
+const CALLS_PER_REPLAY = 2
+const CALLS_PER_CASE = 3
+const OUTPUT_TOKENS = 400
+
+/** Roughly how many tokens a prompt is: characters over 4. */
+const tokens = (chars: number) => Math.ceil(chars / 4)
+
+/**
+ * What scoring one model should cost, before it runs: each held-out episode's prompt (its system prompt, tools and
+ * messages) sent about twice per replay, `trials` times, and each held-out Standard run once with about three calls on
+ * the agent's prompt, at the model's price per million tokens. Free models (Tinker's free tier) cost 0.
+ */
+export function estimateCost(set: EpisodeSet | undefined, o: { trials: number; standards: number; price?: { input: number; output: number } }): { usd: number; replays: number; promptTokens: number } {
+  const price = o.price ?? { input: 0, output: 0 }
+  const call = (promptTok: number) => (promptTok * price.input + OUTPUT_TOKENS * price.output) / 1e6
+  let usd = 0
+  let replays = 0
+  let promptTokens = 0
+  let biggest = 0
+  for (const e of set?.episodes ?? []) {
+    if (!e.holdout) continue
+    const ctx = set!.contexts[e.context]
+    const p = tokens((ctx?.system.length ?? 0) + JSON.stringify(ctx?.tools ?? []).length + e.messages.reduce((n, m) => n + m.text.length, 0))
+    biggest = Math.max(biggest, p)
+    promptTokens += p
+    replays += o.trials
+    usd += o.trials * CALLS_PER_REPLAY * call(p)
+  }
+  // Standards run the agent itself: its prompt is about the size of the biggest episode's (or 20,000 tokens without episodes).
+  usd += o.standards * CALLS_PER_CASE * call(biggest || 20_000)
+  return { usd, replays, promptTokens }
 }
 
 /** A judge for episode checks: a decision model as it is, or a language model asked for one answer per question. */
