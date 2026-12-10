@@ -138,7 +138,7 @@ export const COMMANDS: Record<string, string[]> = {
     '    [--batch-size 16]  the loss is a sum over the batch: shown as the mean per example   [--remove-checkpoint <step>]…  take out a checkpoint logged by mistake',
     '    log any trainer\'s steps (loss, reward, reward parts) and checkpoints to a run on the Training page',
     'languid train show <handle | run> [--failures [--step N] [--check name]] [--json]  a run\'s checkpoints and scores (a handle: its newest run); --failures: the replays that failed an exact check, with the wake, calls and reply',
-    'languid train evaluate <run> [--trials 4] [--max-cost 2]  score its checkpoints on held-out evals and episodes (stops at the cap)',
+    'languid train evaluate <run> [--step 50[,100]] [--trials 4] [--max-cost 2]  score its checkpoints (or only those steps) on held-out evals and episodes (stops at the cap)',
     '    --current [--force] [--yes]  also score the agent\'s model: shows the estimate and asks first; reuses its scores unless --force',
     'languid train episodes generate|list|export <handle> [--channel colibri]…  episodes from the agent\'s own threads (export: the training split)',
     'languid train dataset <handle> [--json]        training data from the agent\'s own history, held-out turns left out: its counts',

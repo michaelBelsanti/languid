@@ -2462,7 +2462,7 @@ async function main() {
       }
       if (rest[0] === 'evaluate') {
         const key = rest[1]
-        if (!key) throw new UsageError('use train evaluate <run> [--current [--force]] [--trials 4] [--max-cost 2] [--yes]', cmd)
+        if (!key) throw new UsageError('use train evaluate <run> [--step 50[,100]] [--current [--force]] [--trials 4] [--max-cost 2] [--yes]', cmd)
         const trials = values.trials ? Number(values.trials) : undefined
         const maxCost = values['max-cost'] !== undefined ? Number(String(values['max-cost']).replace(/^\$/, '')) : undefined
         if (maxCost !== undefined && !(maxCost > 0)) throw new UsageError('--max-cost is dollars, like 2', cmd)
@@ -2482,7 +2482,10 @@ async function main() {
             }
           }
         }
-        const r = await client.trainEvaluate({ key, ...(values.current ? { current: true } : {}), ...(values.force ? { force: true } : {}), ...(trials ? { trials } : {}), ...(maxCost !== undefined ? { maxCost } : {}) })
+        // --step: only those checkpoints (comma-separated), not every one.
+        const steps = typeof values.step === 'string' ? values.step.split(',').map((x) => Number(x.trim())) : undefined
+        if (steps?.some((n) => !Number.isInteger(n) || n < 0)) throw new UsageError('--step takes checkpoint steps, like 50 or 50,100', cmd)
+        const r = await client.trainEvaluate({ key, ...(steps ? { steps } : {}), ...(values.current ? { current: true } : {}), ...(values.force ? { force: true } : {}), ...(trials ? { trials } : {}), ...(maxCost !== undefined ? { maxCost } : {}) })
         // The service words the estimate (training.ts evaluateEstimate); an older service sends only the cap.
         return console.log(`scoring ${r.checkpoints} checkpoint${r.checkpoints === 1 ? '' : 's'}${r.current ? ' and the agent\'s current model' : r.reused ? ' (the current model\'s scores are reused)' : ''}: ${r.estimate ?? `at most $${(r.maxCost ?? 2).toFixed(2)}`}. The run's page shows the scores.`)
       }
