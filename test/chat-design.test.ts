@@ -342,10 +342,10 @@ test('a Settings page keeps its sub-nav in a column at the left on a computer, a
   assert.doesNotMatch(html, /\.settings-shell>\.set-nav\{display:none\}/)
 })
 
-test('an agent page has its name, handle and computers, and one tab rail over its six pages', () => {
+test('an agent page has its name, handle and computers, and one tab rail over its seven pages', () => {
   const head = agentHead('scout', 'routines', { displayName: 'Scout', handle: 'scout.test', computers: [{ name: 'clipper', online: true }] })
   assert.match(head, /^<div class="agent-head"><h1>Scout<\/h1><p class="meta">scout\.test · Works on clipper<\/p><\/div><nav class="tab-rail" aria-label="Agent pages">/)
-  assert.deepEqual([...head.matchAll(/<a href="\/agents\/scout\/([a-z]+)"[^>]*>([^<]+)<\/a>/g)].map((m) => m[2]), ['Memory', 'Routines', 'Activity', 'Standards', 'Records', 'Settings'])
+  assert.deepEqual([...head.matchAll(/<a href="\/agents\/scout\/([a-z]+)"[^>]*>([^<]+)<\/a>/g)].map((m) => m[2]), ['Memory', 'Apps', 'Routines', 'Activity', 'Standards', 'Records', 'Settings'])
   assert.match(head, /<a href="\/agents\/scout\/routines" aria-current="page">Routines<\/a>/)
   // A name that is the handle isn't said twice: the line under it has only the computers.
   const own = agentHead('void-comind-network', 'standards', { displayName: 'void.comind.network', handle: 'void.comind.network', computers: [{ name: 'clipper', online: true }] })

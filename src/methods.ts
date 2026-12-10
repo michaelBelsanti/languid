@@ -9,6 +9,7 @@
 // public repo (its DID or handle). The policy floor refuses any other repo, and ai.languid.*.
 
 import { guardedFetch, PLC_URL, resolveRepo, xrpcUrl } from './atproto/identity.ts'
+import { getOwnRecord, listApps, listOwnRecords, needCollection, ownRecordUri, type OwnAccount } from './account-apps.ts'
 import { checkPostLength, finishPost, POST_COLLECTION, recordTypeError } from './bsky-post.ts'
 import { BSKY_APPVIEW, callAuthenticatedXrpc, parseServiceTarget, serviceLabel, type AuthMode } from './atproto/service-proxy.ts'
 import { XrpcError } from './atproto/xrpc.ts'
@@ -52,6 +53,8 @@ export interface Method {
   description: string
   /** An old name of another method: callable, and left out of the prompt's list of methods (renderXrpcContext). */
   alias?: boolean
+  /** Callable, but left out of the prompt's list of methods: the tool pack that wraps it (TOOL_PACKS) is how the agent finds it. */
+  unlisted?: boolean
   input: Schema
   output?: Schema
   /** What a call touches, for the policy. `self` is the agent's own account. */
@@ -1546,7 +1549,84 @@ const requestScopesMethod: Method = {
   },
 }
 
+// ---- the agent's own account, app by app (src/account-apps.ts) -----------------------------------
+// Phase 1 of agents as account operators: reads of the agent's own public repo only (its owner's, for a self agent),
+// through its own session. Reads are always allowed (policy.ts BUILTIN_RULES); writes come later, gated per NSID.
+
+const ownAccount = (ctx: MethodContext): OwnAccount => ({ did: ctx.store.entry.agent.did, handle: ctx.store.entry.agent.handle })
+const ownCall = (ctx: MethodContext) => ctx.store.session.call.bind(ctx.store.session)
+
+const listAppsMethod: Method = {
+  nsid: 'ai.languid.account.listApps',
+  kind: 'query',
+  unlisted: true,
+  description:
+    `List the apps on your own account (the atproto account in <environment>): its collections grouped by app (app.bsky.* is Bluesky, sh.tangled.* Tangled, others by domain), each with a record count (counting stops at 1000: "capped") and the newest createdAt. Read a collection with ai.languid.account.listRecords.`,
+  input: obj({}),
+  output: obj(
+    {
+      did: str('Your account'),
+      apps: {
+        type: 'array',
+        items: obj({ name: str('App'), namespace: str('Its NSID namespace'), count: { type: 'integer' }, capped: { type: 'boolean' }, latest: str('Newest createdAt'), collections: { type: 'array', items: obj({ nsid: str('Collection'), name: str('What it holds'), count: { type: 'integer' }, capped: { type: 'boolean' }, latest: str('Newest createdAt') }, ['nsid', 'name']) } }, ['name', 'namespace', 'count', 'collections']),
+      },
+    },
+    ['did', 'apps'],
+  ),
+  target: () => ({ repo: 'network', write: false }),
+  shape: { collection: false, repos: ['network'] },
+  async run(_args, ctx) {
+    const self = ownAccount(ctx)
+    const apps = await listApps(ownCall(ctx), self.did)
+    return { did: self.did, apps: apps.map(({ id, ...a }) => ({ ...a, namespace: id })) }
+  },
+}
+
+const listAccountRecords: Method = {
+  nsid: 'ai.languid.account.listRecords',
+  kind: 'query',
+  unlisted: true,
+  description: 'List records in one collection of your own account, newest first. Long strings are shortened; read one record in full with ai.languid.account.getRecord.',
+  input: obj({ collection: str('Collection NSID, e.g. app.bsky.feed.post'), limit: int('Records per page', 1, MAX_LIST_LIMIT, 25), cursor: str('From the previous page') }, ['collection']),
+  output: listOut,
+  target: (args) => ({ repo: 'network', collection: typeof args?.collection === 'string' ? args.collection : undefined, write: false }),
+  shape: { collection: true, repos: ['network'] },
+  async run(args, ctx) {
+    needCollection(args?.collection)
+    const page = await listOwnRecords(ownCall(ctx), ownAccount(ctx), args ?? {})
+    return { records: page.records.map((r) => ({ ...r, value: preview(r.value) })), ...(page.cursor ? { cursor: page.cursor } : {}) }
+  },
+}
+
+/** The collection and rkey of a getRecord call, for the policy; undefined when the URI isn't the agent's own (run refuses it). */
+const ownTarget = (uri: unknown, self: Self) => {
+  try {
+    return ownRecordUri(uri, self)
+  } catch {
+    return undefined
+  }
+}
+
+const getAccountRecord: Method = {
+  nsid: 'ai.languid.account.getRecord',
+  kind: 'query',
+  unlisted: true,
+  description: 'Get one record of your own account, in full, by its at:// URI. Records in other accounts are refused: read those with com.atproto.repo.getRecord.',
+  input: obj({ uri: str('at://<your DID>/<collection>/<record key>') }, ['uri']),
+  output: recordOut,
+  target: (args, self) => {
+    const t = ownTarget(args?.uri, self)
+    return { repo: 'network', ...(t ? { collection: t.collection, rkey: t.rkey } : {}), write: false }
+  },
+  shape: { collection: true, repos: ['network'] },
+  async run(args, ctx) {
+    return getOwnRecord(ownCall(ctx), ownAccount(ctx), args ?? {})
+  },
+}
+
+export const ACCOUNT_METHODS: Method[] = [listAppsMethod, listAccountRecords, getAccountRecord]
+
 export const OUTSIDE_METHODS: Method[] = [webSearchMethod, webFetchMethod, notifyMethod, xrpcCallMethod, notificationsMethod, requestScopesMethod]
 
-export const METHODS: Method[] = [describeRepo, listRecords, getRecord, createRecord, putRecord, deleteRecord, uploadBlob, searchRecords, ...blockMethods, renameThread, ...SITE_METHODS, ...MACHINE_METHODS, ...EVAL_METHODS, ...OUTSIDE_METHODS]
+export const METHODS: Method[] = [describeRepo, listRecords, getRecord, createRecord, putRecord, deleteRecord, uploadBlob, searchRecords, ...blockMethods, renameThread, ...SITE_METHODS, ...MACHINE_METHODS, ...EVAL_METHODS, ...OUTSIDE_METHODS, ...ACCOUNT_METHODS]
 export const methodByNsid = new Map(METHODS.map((m) => [m.nsid, m]))

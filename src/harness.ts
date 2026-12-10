@@ -47,7 +47,7 @@ import { AgentStore, type SessionOptions, type StoreHooks } from './store.ts'
 import { strictModels } from './strict-tools.ts'
 import { visible } from './policy.ts'
 import { COLIBRI_INVITE_WINDOW, colibriInviteNote, offerColibri } from './colibri.ts'
-import { CALL_INTENTION_GUIDANCE, COLIBRI_TOOLS, GROUP_TOOLS, MAINTAINER_TOOLS, METHOD_TOOLS, specByName, takesLock, threadToolSpecs, TOOL_SPECS, withIntention } from './tools.ts'
+import { ACCOUNT_TOOLS, CALL_INTENTION_GUIDANCE, COLIBRI_TOOLS, GROUP_TOOLS, MAINTAINER_TOOLS, METHOD_TOOLS, specByName, takesLock, threadToolSpecs, TOOL_SPECS, withIntention } from './tools.ts'
 
 export type HarnessHooks = StoreHooks & {
   onTextDelta?: (delta: string) => void
@@ -348,6 +348,7 @@ export class Harness extends AgentStore {
         if (!this.evalHost?.applyChange) return false
         return visible(this.policy(), nsid, { collection: true, repos: ['self'] })
       }
+      if (ACCOUNT_TOOLS.has(s.name)) return visible(this.policy(), nsid, { collection: s.name !== 'account_apps', repos: ['network'] })
       if (!(s.name === 'notify' ? this.notifyHost : this.webHost)) return false
       return visible(this.policy(), nsid, { collection: false, repos: ['network'] })
     })

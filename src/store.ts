@@ -2363,7 +2363,7 @@ export class AgentStore {
     return files
   }
 
-  /** web_search, web_fetch, notify and eval_propose: their method, under the policy (a Machine's, in a run). Web text comes back marked untrusted. */
+  /** web_search, web_fetch, notify, eval_propose and the account tools: their method, under the policy (a Machine's, in a run). Web text comes back marked untrusted. */
   private async runMethodTool(name: string, toolCallId: string, params: any, signal?: AbortSignal, policy: Policy = this.policy(), approve?: ScriptApproval | null): Promise<ToolOutcome> {
     const nsid = METHOD_TOOLS[name]
     const args =
@@ -2373,7 +2373,13 @@ export class AgentStore {
           ? { query: params?.query, count: params?.count }
           : name === 'eval_propose'
             ? { run: params?.run, summary: params?.summary }
-            : { url: params?.url, maxChars: params?.maxChars }
+            : name === 'account_apps'
+              ? {}
+              : name === 'account_records'
+                ? { collection: params?.collection, limit: params?.limit, cursor: params?.cursor }
+                : name === 'account_record'
+                  ? { uri: params?.uri }
+                  : { url: params?.url, maxChars: params?.maxChars }
     const r = await callMethod(this, nsid, args, toolCallId, policy, signal, approve)
     if (r.calls.length) this.nestedCalls.set(toolCallId, r.calls)
     if (r.error !== undefined) return { text: r.error.replace(/^denied: /, 'Not allowed: '), isError: true }
@@ -2385,6 +2391,11 @@ export class AgentStore {
     if (name === 'web_fetch') {
       const head = `${v.title ? `# ${v.title}\n` : ''}URL: ${v.url}${v.status && v.status >= 400 ? `\nStatus: ${v.status}` : ''}\n\n`
       return { text: untrusted(v.url, head + v.text + (v.truncated ? '\n\n[cut short]' : '')), isError: false }
+    }
+    if (name === 'account_apps') return { text: JSON.stringify(v), isError: false }
+    if (name === 'account_records' || name === 'account_record') {
+      const what = name === 'account_record' ? String(args.uri) : `${String(args.collection)} in your account`
+      return { text: untrusted(what.slice(0, 300), JSON.stringify(v, null, 1)), isError: false }
     }
     if (name === 'eval_propose') {
       const applied = Array.isArray(v?.applied) ? v.applied.join(', ') : 'changes'

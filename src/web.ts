@@ -2407,6 +2407,7 @@ export const isSettingsPath = (path: string) => SETTINGS_PATHS.some((p) => path 
 /** An agent's pages, the tabs of its page (agentHead), in order; the first is where its name leads. */
 export const AGENT_TABS = [
   ['memory', 'Memory'],
+  ['apps', 'Apps'],
   ['routines', 'Routines'],
   ['activity', 'Activity'],
   ['standards', 'Standards'],
@@ -2603,7 +2604,7 @@ export const SETTINGS_NAV = '<!--languid:settings-nav-->'
 /** Where the server puts an agent page's head (agentHead): the page writes it with its tab after the colon. */
 export const AGENT_HEAD = (tab: AgentTab) => `<!--languid:agent-head:${tab}-->`
 
-/** The head of an agent's page: its name in Comfortaa, its handle and computers, and the tab rail over its six pages. */
+/** The head of an agent's page: its name in Comfortaa, its handle and computers, and the tab rail over its seven pages. */
 export function agentHead(agent: string, tab: AgentTab, o: { displayName?: string; handle?: string; computers?: { name: string; online: boolean }[] } = {}): string {
   const base = agentBase(agent)
   const computers = o.computers?.length ? `Works on ${o.computers.map((c) => esc(c.name)).join(', ')}` : ''
@@ -4754,6 +4755,7 @@ const shownOutput = (tool: string, output: string | undefined, isError?: boolean
 export const TOOL_LABEL: Record<string, string> = {
   xrpc: 'ATProto', web_fetch: 'Web page', web_search: 'Web search', send_message: 'Message', notify: 'Notification', task: 'Task',
   block_read: 'Memory', block_append: 'Memory', block_replace: 'Memory', block_rewrite: 'Memory', block_create: 'Memory', block_pin: 'Memory',
+  account_apps: 'Apps', account_records: 'Apps', account_record: 'Apps',
 }
 const toolLabel = (tool: string) => (TOOL_LABEL[tool] ? esc(TOOL_LABEL[tool]) : `<code>${esc(tool)}</code>`)
 

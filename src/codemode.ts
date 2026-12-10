@@ -37,8 +37,8 @@ export function renderXrpcContext(policy: Policy, collections: Record<string, st
     // Cameron, 2026-12-09: Void drafted Bluesky replies in prose and waited, so no approval card ever came.
     "A call your owner must approve (a post, a record, anything your rules or memory say needs their yes) waits for them: they get a card with exactly what you'd send, and approve or deny it. So make the call; don't draft it in your reply and ask for approval there.",
   ]
-  // Old names of methods (ai.languid.machine.*, ai.languid.wakeups.*) still work but aren't listed.
-  for (const m of methods) if (!m.alias) lines.push(`- ${m.nsid} (${m.kind}): ${m.description}`)
+  // Old names of methods (ai.languid.machine.*, ai.languid.wakeups.*) still work but aren't listed; nor are methods a tool pack offers.
+  for (const m of methods) if (!m.alias && !m.unlisted) lines.push(`- ${m.nsid} (${m.kind}): ${m.description}`)
   const listable = Object.entries(collections).filter(([c]) => decide(policy, { method: 'com.atproto.repo.listRecords', repo: 'self', collection: c, write: false }).effect === 'allow')
   if (listable.length && methods.some((m) => m.nsid.startsWith('com.atproto.repo.'))) {
     lines.push('Collections in your space (omit `repo` to read them):')

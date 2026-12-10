@@ -188,8 +188,8 @@ test('xrpc scripts read records and edit blocks under the agent policy', { skip:
   // The policy hides methods and refuses calls, also for collections a call returns.
   fresh.config = { ...fresh.config, policy: { rules: [{ method: 'com.atproto.repo.*', collection: 'ai.languid.conversation.*', effect: 'allow' }] } }
   const narrow = await run(`return ALL_TOOLS.map((t) => t.name)`)
-  // Web search, notify and authenticated XRPC are built into every policy that has no rule of its own for them (policy.ts withBuiltins).
-  assert.deepEqual(narrow.value, ['com_atproto_repo_listRecords', 'com_atproto_repo_getRecord', 'ai_languid_web_search', 'ai_languid_web_fetch', 'ai_languid_notify_send', 'ai_languid_xrpc_call', 'ai_languid_bsky_notifications', 'ai_languid_auth_requestScopes'])
+  // Web search, notify, authenticated XRPC and reading the account are built into every policy that has no rule of its own for them (policy.ts withBuiltins).
+  assert.deepEqual(narrow.value, ['com_atproto_repo_listRecords', 'com_atproto_repo_getRecord', 'ai_languid_web_search', 'ai_languid_web_fetch', 'ai_languid_notify_send', 'ai_languid_xrpc_call', 'ai_languid_bsky_notifications', 'ai_languid_auth_requestScopes', 'ai_languid_account_listApps', 'ai_languid_account_listRecords', 'ai_languid_account_getRecord'])
   const denied = await runScript(fresh, `return await tools.com_atproto_repo_getRecord({ collection: '${NSID.block}', rkey: 'persona' })`)
   assert.equal(denied.isError, true)
   assert.match(denied.text, /denied: .*no policy rule allows it/)

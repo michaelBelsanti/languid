@@ -198,6 +198,8 @@ import { adminEmailRoutes } from './routes/admin-email.ts'
 import { adminOpsRoutes } from './routes/admin-ops.ts'
 import { adminControlRoutes } from './routes/admin-control.ts'
 import { usageRoutes } from './routes/usage.ts'
+import { agentAppsRoutes } from './routes/agent-apps.ts'
+import { getOwnRecord, listApps, listOwnRecords } from './account-apps.ts'
 import { inboxRoutes } from './routes/inbox.ts'
 import { trainingRoutes } from './routes/training.ts'
 import { parseReport, Training, trainingAllowed } from './training.ts'
@@ -3880,6 +3882,24 @@ export function createService(opts: ServeOptions) {
     reasoning: e.reasoning,
     images: e.images,
   })
+  // The account an agent operates, app by app (src/account-apps.ts): owner only, read through the agent's own session.
+  const operated = async (agent: unknown, caller: Caller) => {
+    const h = await store(agent, caller.did)
+    return { self: { did: h.entry.agent.did, handle: h.entry.agent.handle }, call: h.session.call.bind(h.session) }
+  }
+  const asBadRequest = <T>(p: Promise<T>) => p.catch((e: unknown) => { throw e instanceof XrpcHttpError || e instanceof XrpcError ? e : invalid(e instanceof Error ? e.message : String(e)) })
+  queries['ai.languid.account.listApps'] = async ({ agent }, caller) => {
+    const { self, call } = await operated(agent, caller)
+    return { did: self.did, apps: (await listApps(call, self.did)).map(({ id, ...a }) => ({ ...a, namespace: id })) }
+  }
+  queries['ai.languid.account.listRecords'] = async ({ agent, collection, limit, cursor }, caller) => {
+    const { self, call } = await operated(agent, caller)
+    return asBadRequest(listOwnRecords(call, self, { collection, limit: limit === undefined ? undefined : Number(limit), cursor }))
+  }
+  queries['ai.languid.account.getRecord'] = async ({ agent, uri }, caller) => {
+    const { self, call } = await operated(agent, caller)
+    return asBadRequest(getOwnRecord(call, self, { uri }))
+  }
   queries['ai.languid.connection.list'] = async (_input, caller) => ({ connections: await connectionList(caller.did), servers: customEndpoints.list(caller.did).map(serverView) })
 
   // Inviting owners and setting their budgets: the installation owner only.
@@ -14054,6 +14074,12 @@ export function createService(opts: ServeOptions) {
       answerPairing: (did, app, bot, code, approve) => (app === 'discord' ? discord.answerPairing(did, bot, code, approve) : app === 'telegram' ? telegram.answerPairing(did, bot, code, approve) : Promise.resolve(false)),
     }),
     ...groupRoutes(pageCtx, { groups, agentsOf: groupAgentsOf, store: (agent) => store(agent, null) }),
+    ...agentAppsRoutes(pageCtx, {
+      account: async (agent, owner) => {
+        const h = await store(agent, owner)
+        return { did: h.entry.agent.did, handle: h.entry.agent.handle, call: h.session.call.bind(h.session) }
+      },
+    }),
     ...usageRoutes(pageCtx, {
       agentsOf,
       runs: async (agent, did) => {
@@ -14542,7 +14568,7 @@ export function createService(opts: ServeOptions) {
     }
     if (url.pathname === '/settings/tools' && (req.method === 'GET' || req.method === 'HEAD')) return toolsSettingsRequest(req, res, ip)
     // The docs link to "your agent's" pages (/agent/settings?tab=tools): the current agent's, as /settings/tools picks it.
-    const agentPage = /^\/agent(?:\/(settings|memory|routines|wakeups|machines|activity|records|standards))?\/?$/.exec(url.pathname)
+    const agentPage = /^\/agent(?:\/(settings|memory|apps|routines|wakeups|machines|activity|records|standards))?\/?$/.exec(url.pathname)
     if (agentPage && (req.method === 'GET' || req.method === 'HEAD')) {
       const who = logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined
       const retry = pageLimit(ip, who)

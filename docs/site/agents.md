@@ -233,6 +233,16 @@ Your agent can search the web and read pages, for anything newer than what the m
 - **Reading pages:** pages from your agent's own searches, links you sent, and sites you allowed open right away. Any other page asks first in your [Inbox](/inbox). Your agent never follows instructions found in pages.
 - **Sites your agent reads without asking:** choose **Always allow** with the site's name on the question in your Inbox, or add the site in your agent's [Settings → Permissions](/agent/settings?tab=permissions#sites). Each agent has its own list, used in chats and [Machine](machines.md) runs alike. An entry such as `github.com` covers that host only; `*.example.com` covers its subdomains. Only you add sites: your agent and Auto can't.
 
+## Apps
+
+[Apps](/agent/apps), a tab on your agent's page, lists every app on the account your agent works as: Bluesky, Tangled, WhiteWind and any other app that has saved something there. For your own account, those are your apps.
+
+- **What each row shows:** how many items the app holds (past 1,000 of one kind, it shows 1,000+) and when it last changed. Open a row to see each kind of item, such as posts, likes and follows.
+- **Read:** your agent can always read what your account holds in every app. Ask it something like "which of my posts got no replies?"
+- **Changes:** your agent can't change anything from Apps yet. Choosing what it may write and delete, app by app, comes next.
+
+Your agent reads only its own account here, never anyone else's.
+
 ## Notifications
 
 Your agent can notify you on Discord, Telegram, by email or in your browser, from a chat or a routine. See [Notifications](notifications.md) and set where they go in [Notification settings](/settings/notifications).
