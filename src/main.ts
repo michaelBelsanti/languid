@@ -1627,6 +1627,7 @@ const CLI_OPTIONS = {
   since: { type: 'string' },
   until: { type: 'string' },
   from: { type: 'string' },
+  clear: { type: 'boolean' },
   to: { type: 'string' },
   'service-usd': { type: 'string' },
   'pds-usd': { type: 'string' },
@@ -2458,6 +2459,19 @@ async function main() {
         const r = await client.trainEvaluate({ key, ...(values.current ? { current: true } : {}), ...(values.force ? { force: true } : {}), ...(trials ? { trials } : {}), ...(maxCost !== undefined ? { maxCost } : {}) })
         // The service words the estimate (training.ts evaluateEstimate); an older service sends only the cap.
         return console.log(`scoring ${r.checkpoints} checkpoint${r.checkpoints === 1 ? '' : 's'}${r.current ? ' and the agent\'s current model' : r.reused ? ' (the current model\'s scores are reused)' : ''}: ${r.estimate ?? `at most $${(r.maxCost ?? 2).toFixed(2)}`}. The run's page shows the scores.`)
+      }
+      if (rest[0] === 'era') {
+        // When the agent's replies to others were good (validation's known-good moments): read, set or clear it.
+        const agent = rest[1]
+        if (!agent) throw new UsageError('use train era <agent> [--until YYYY-MM-DD] [--from YYYY-MM-DD] [--clear]', cmd)
+        const ce = clientFromState(state, agent)
+        const from = typeof values.from === 'string' ? values.from : undefined
+        const until = typeof values.until === 'string' ? values.until : undefined
+        const r = values.clear ? await ce.trainSetGoodEra({ agent, from: '', until: '' }) : from !== undefined || until !== undefined ? await ce.trainSetGoodEra({ agent, ...(from !== undefined ? { from } : {}), ...(until !== undefined ? { until } : {}) }) : await ce.trainGoodEra(agent)
+        if (values.json) return console.log(JSON.stringify(r, null, 2))
+        console.log(r.says)
+        if (values.clear || from !== undefined || until !== undefined) console.log(c.dim(`languid train checks ${agent} validates again with it`))
+        return
       }
       if (rest[0] === 'checks') {
         // The episode checks (src/episode-checks.ts), validated again now on what the agent really did.

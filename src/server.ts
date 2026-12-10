@@ -6894,6 +6894,38 @@ export function createService(opts: ServeOptions) {
     return { count, holdout, kinds, channels: perChannel }
   }
   // Mark a moment bad (a thread, or one episode by id): a known-bad case every check must fail to count. Owner only.
+  /**
+   * When an agent's replies to others were good: validation's known-good moments (src/episode-checks.ts goodEra).
+   * One path for the Training page and ai.languid.train.setGoodEra. Both ends empty clears it.
+   */
+  const setGoodEra = async (caller: Caller, agent: unknown, era: { from?: unknown; until?: unknown }) => {
+    const { h } = await ownerEvals(agent, caller)
+    const { eraDay, eraLine } = await import('./episode-checks.ts')
+    const typed = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined)
+    const from = eraDay(typed(era.from))
+    const until = eraDay(typed(era.until))
+    if ((typed(era.from) && !from) || (typed(era.until) && !until)) throw invalid('Dates are YYYY-MM-DD.')
+    if (from && until && from >= until) throw invalid('The start has to come before the end.')
+    const goodEra = from || until ? { ...(from ? { from } : {}), ...(until ? { until } : {}) } : undefined
+    const { goodEra: _g, ...rest } = h.config.evals ?? {}
+    await withLock(h.entry.name, () => h.updateConfig({ evals: { ...rest, ...(goodEra ? { goodEra } : {}) } }))
+    for (const k of [...trainingCache.keys()]) if (k.startsWith(`cases ${caller.did} `) || k === `to mark ${caller.did}`) trainingCache.delete(k)
+    log(`training: ${caller.handle ?? caller.did} set ${h.entry.name}'s good era to ${eraLine(goodEra) ?? 'all replies'}`)
+    return { agent: h.entry.agent.handle ?? h.entry.name, ...(goodEra ? { goodEra } : {}), says: goodEra ? `good replies: ${eraLine(goodEra)}` : 'good replies: all replies to others' }
+  }
+  // The agent's good era, read and set (thin clients: the CLI does what the Training page's form does).
+  queries['ai.languid.train.getGoodEra'] = async (input, caller) => {
+    trainingCaller(caller)
+    const { h } = await ownerEvals(input?.agent, caller)
+    const { eraLine } = await import('./episode-checks.ts')
+    const goodEra = h.config.evals?.goodEra
+    const line = eraLine(goodEra)
+    return { agent: h.entry.agent.handle ?? h.entry.name, ...(line ? { goodEra } : {}), says: line ? `good replies: ${line}` : 'good replies: all replies to others' }
+  }
+  procedures['ai.languid.train.setGoodEra'] = async (input, caller) => {
+    trainingCaller(caller)
+    return setGoodEra(caller, input?.agent, { from: input?.from, until: input?.until })
+  }
   procedures['ai.languid.train.markBad'] = async (input, caller) => {
     trainingCaller(caller)
     const te = await import('./train-eval.ts')
@@ -15838,18 +15870,7 @@ export function createService(opts: ServeOptions) {
       return est ? { usd: est.current.usd, reusable: est.current.reusable, modelName: est.modelName, evaluateLabel: est.evaluate.label, evaluateTag: est.evaluate.tag, evaluateTitle: est.evaluate.title } : undefined
     }, buildData: async (who, key) => {
       await procedures['ai.languid.train.buildDataset']({ key }, who as Caller)
-    }, gates: gatesOf, cases: casesOf, toMark: repliesToMark, checkPage: checkPageOf, setEra: async (who, agent, era) => {
-      // When the agent's replies to others were good: validation's known-good moments (src/episode-checks.ts goodEra).
-      const { h } = await ownerEvals(agent, who as Caller)
-      const { eraDay } = await import('./episode-checks.ts')
-      const from = eraDay(era.from)
-      const until = eraDay(era.until)
-      if (from && until && from >= until) throw new Error('The start has to come before the end.')
-      const { goodEra: _g, ...rest } = h.config.evals ?? {}
-      await withLock(h.entry.name, () => h.updateConfig({ evals: { ...rest, ...(from || until ? { goodEra: { ...(from ? { from } : {}), ...(until ? { until } : {}) } } : {}) } }))
-      for (const k of [...trainingCache.keys()]) if (k.startsWith(`cases ${who.did} `) || k === `to mark ${who.did}`) trainingCache.delete(k)
-      log(`training: ${who.handle ?? who.did} set ${h.entry.name}'s good era to ${from ?? '…'}–${until ?? '…'}`)
-    }, confirm: async (who, agent, ref, good) => {
+    }, gates: gatesOf, cases: casesOf, toMark: repliesToMark, checkPage: checkPageOf, setEra: async (who, agent, era) => void (await setGoodEra(who as Caller, agent, era)), confirm: async (who, agent, ref, good) => {
       // The owner's 👍 or 👎 on a reply a check failed: a mark in the holdout space, which validates again.
       const { h, owner, evals } = await ownerEvals(agent, who as Caller)
       const te = await import('./train-eval.ts')

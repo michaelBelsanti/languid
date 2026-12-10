@@ -251,3 +251,19 @@ test('the Training page: each agent’s good-replies dates', async () => {
   assert.match(html, /<label>Until<input type="date" name="until" value="2026-01-01"><\/label>/)
   assert.match(html, /outside these dates count as neither good nor bad/)
 })
+
+test('the good era over XRPC: read with getGoodEra, set with setGoodEra (the CLI does what the page’s form does)', async (t) => {
+  const seen: { url: string; method: string; body?: string }[] = []
+  const real = globalThis.fetch
+  t.after(() => void (globalThis.fetch = real))
+  globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
+    seen.push({ url: String(url), method: init?.method ?? 'GET', ...(typeof init?.body === 'string' ? { body: init.body } : {}) })
+    return new Response(JSON.stringify({ agent: 'void.example', goodEra: { until: '2026-01-01' }, says: 'good replies: before 2026-01-01' }), { status: 200, headers: { 'content-type': 'application/json' } })
+  }) as typeof fetch
+  const c = new LanguidClient('https://x.example', 't', 'void')
+  assert.equal((await c.trainSetGoodEra({ agent: 'void', until: '2026-01-01' })).says, 'good replies: before 2026-01-01')
+  await c.trainGoodEra('void')
+  assert.match(seen[0].url, /\/xrpc\/ai\.languid\.train\.setGoodEra$/)
+  assert.deepEqual(JSON.parse(seen[0].body!), { agent: 'void', until: '2026-01-01' })
+  assert.match(seen[1].url, /\/xrpc\/ai\.languid\.train\.getGoodEra\?agent=void$/)
+})

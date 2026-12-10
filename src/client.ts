@@ -736,6 +736,16 @@ export class LanguidClient {
     return this.get<{ results: { uri: string; createdAt: string; run: string; trial?: number; case?: string; model?: string; ranOn: string; status?: string; passed?: boolean; sends: { tool: string; at?: string; collection?: string; text?: string; reply?: { root?: string; parent?: string } }[] }[]; unread?: { space: string; repo: string; reason: string }[] }>('ai.languid.eval.listResults', input)
   }
 
+  /** When the agent's replies to others were good (validation's known-good moments); `says` is the service's line. */
+  async trainGoodEra(agent: string) {
+    return this.get<{ agent: string; goodEra?: { from?: string; until?: string }; says: string }>('ai.languid.train.getGoodEra', { agent })
+  }
+
+  /** Set the agent's good era (YYYY-MM-DD, `until` not included); both empty clears it. */
+  async trainSetGoodEra(input: { agent: string; from?: string; until?: string }) {
+    return this.post<{ agent: string; goodEra?: { from?: string; until?: string }; says: string }>('ai.languid.train.setGoodEra', input)
+  }
+
   /** Mark a moment bad for validating the agent's checks: a thread key, or an episode id. */
   async trainMarkBad(input: { agent: string; ref: string; note?: string; kind?: 'bad' | 'silent'; eval?: string }) {
     return this.post<{ marks: number }>('ai.languid.train.markBad', input)
