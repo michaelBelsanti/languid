@@ -23,10 +23,10 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import crypto from 'node:crypto'
 import type { Api, AssistantMessage, Context, Model, Models } from '@earendil-works/pi-ai'
 
-export type JobKind = 'trial' | 'score' | 'reply'
-export const JOB_KINDS: readonly JobKind[] = ['trial', 'score', 'reply']
+export type JobKind = 'trial' | 'score' | 'reply' | 'fetch'
+export const JOB_KINDS: readonly JobKind[] = ['trial', 'score', 'reply', 'fetch']
 /** Kinds that mostly wait on the network (a replay, a trainer's reward): many share a worker. */
-export const LIGHT_KINDS: ReadonlySet<JobKind> = new Set(['score', 'reply'])
+export const LIGHT_KINDS: ReadonlySet<JobKind> = new Set(['score', 'reply', 'fetch'])
 
 /** How long a job waits to be claimed before it runs here. Covers a cold start of the job image. */
 export const JOB_CLAIM_WAIT_MS = 3 * 60_000
@@ -160,9 +160,16 @@ export class RemoteJobs {
    * Queue a job. Resolves with the worker's result, or undefined when it should run here instead (no worker took
    * it in time, its worker lapsed or failed). Rejects only when `signal` aborts.
    */
-  submit(kind: JobKind, payload: unknown, host: JobHost, signal?: AbortSignal, o: { claimWaitMs?: number } = {}): Promise<unknown | undefined> {
+  submit(kind: JobKind, payload: unknown, host: JobHost, signal?: AbortSignal, o: { claimWaitMs?: number; warmOnly?: boolean } = {}): Promise<unknown | undefined> {
     if (!this.available()) {
       this.stats.local++
+      return Promise.resolve(undefined)
+    }
+    // Someone is waiting on it (a tool call in a chat): only to a worker already polling for it, never through a cold
+    // start. Otherwise it runs here, and a worker starts for the next one.
+    if (o.warmOnly && !this.waiters.some((w) => w.kinds.has(kind))) {
+      this.stats.local++
+      this.ensureWorker()
       return Promise.resolve(undefined)
     }
     const within = AsyncLocalStorage.snapshot()

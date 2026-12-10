@@ -357,3 +357,24 @@ test('a trial reads only queries, and a worker without a commit gets no jobs fro
   const jobs = new RemoteJobs({ spawn: noSpawn, secret: SECRET, version: 'new' })
   assert.deepEqual(await jobRequest(jobs, 'claim', { worker: 'old', kinds: ['trial'] }), [200, { stop: true }])
 })
+
+test('a web fetch goes only to a worker already polling, and keeps the service guard there', async (t) => {
+  const keep = setInterval(() => undefined, 1000)
+  t.after(() => clearInterval(keep))
+  const { runFetchJob } = await import('../src/job-worker.ts')
+  let spawns = 0
+  const jobs = new RemoteJobs({ spawn: async () => void spawns++, secret: SECRET })
+  // Nobody polling: here at once, and a worker starts for the next one.
+  assert.equal(await jobs.submit('fetch', { url: 'https://example.com', maxChars: 100 }, { agent: '(web)', space: '' }, undefined, { warmOnly: true }), undefined)
+  assert.equal(spawns, 1)
+  // A worker polling: it takes the fetch.
+  const claim = jobs.claim('w', ['fetch'], 2000)
+  await new Promise((r) => setTimeout(r, 10))
+  const going = jobs.submit('fetch', { url: 'http://127.0.0.1/', maxChars: 100 }, { agent: '(web)', space: '' }, undefined, { warmOnly: true })
+  const c = (await claim)!
+  assert.equal(c.job.kind, 'fetch')
+  const result = await runFetchJob(c.job.payload as never)
+  assert.ok('refused' in result, JSON.stringify(result))
+  jobs.complete(c.token, result)
+  assert.deepEqual(await going, result)
+})

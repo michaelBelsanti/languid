@@ -4217,6 +4217,19 @@ export function createService(opts: ServeOptions) {
     return { provider: provider.name, results }
   }
   async function fetchFor(url: string, maxChars: number, signal?: AbortSignal) {
+    // On a job worker when one is already polling (remote-jobs.ts): the download and the HTML-to-text happen there,
+    // and the service only checks the answer. Nothing to sign or write: a page is a GET, the tool call was allowed here.
+    if (remoteJobsQueue && !opts.webFetch) {
+      const there = (await remoteJobsQueue.submit('fetch', { url, maxChars }, { agent: '(web)', space: '' }, signal, { warmOnly: true, claimWaitMs: 5_000 }).catch((e: unknown) => {
+        // Aborted while waiting: the fetch below sees the same signal.
+        log(`web fetch job: ${e instanceof Error ? e.message : e}`)
+        return undefined
+      })) as import('./job-worker.ts').FetchResult | undefined
+      if (there && 'refused' in there && typeof there.refused === 'string') throw invalid(there.refused)
+      if (there && 'failed' in there && typeof there.failed === 'string') throw new XrpcHttpError(502, 'FetchFailed', `couldn't read that page: ${there.failed}`)
+      const page = there && 'page' in there ? (there.page as Awaited<ReturnType<typeof webFetch>>) : undefined
+      if (page && typeof page.text === 'string' && typeof page.url === 'string') return { ...page, text: page.text.slice(0, FETCH_MAX_CHARS) }
+    }
     try {
       return await (opts.webFetch ?? webFetch)(url, maxChars, signal)
     } catch (e: any) {

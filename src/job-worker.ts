@@ -54,6 +54,25 @@ export interface ScorePayload {
   models: Model<Api>[]
 }
 
+/** A fetch job: one web page, read as text (web-search.ts webFetch), for a tool call the service already allowed. */
+export interface FetchPayload {
+  url: string
+  maxChars: number
+}
+
+/** A fetch's answer: the page, or why it can't be read (FetchError's message), or another failure. */
+export type FetchResult = { page: unknown } | { refused: string } | { failed: string }
+
+/** Fetch a page here, with the same guards as on the service (no private addresses, size and time limits). */
+export async function runFetchJob(p: FetchPayload): Promise<FetchResult> {
+  const { webFetch, FetchError } = await import('./web-search.ts')
+  try {
+    return { page: await webFetch(String(p.url ?? ''), Number(p.maxChars) || undefined) }
+  } catch (e) {
+    return e instanceof FetchError ? { refused: e.message } : { failed: errorText(e) }
+  }
+}
+
 /** A reply job: a trainer's rollout (its model calls, given) replayed against one episode and scored. */
 export interface ReplyPayload {
   episode: Episode
@@ -203,6 +222,7 @@ export async function workJobs(o: JobWorkerOptions): Promise<number> {
       if (job.kind === 'trial') result = await runTrialJob(job.payload as TrialPayload, call)
       else if (job.kind === 'score') result = await runScoreJob(job.payload as ScorePayload, call)
       else if (job.kind === 'reply') result = await runReplyJob(job.payload as ReplyPayload, call)
+      else if (job.kind === 'fetch') result = await runFetchJob(job.payload as FetchPayload)
       else throw new Error(`unknown job kind ${job.kind}`)
     } catch (e) {
       log(`${job.kind} failed: ${errorText(e)}`)
@@ -219,7 +239,7 @@ export async function workJobs(o: JobWorkerOptions): Promise<number> {
 
   const heavy = new Set<Promise<void>>()
   const light = new Set<Promise<void>>()
-  const wanted = o.kinds ?? (['trial', 'score', 'reply'] as JobKind[])
+  const wanted = o.kinds ?? (['trial', 'score', 'reply', 'fetch'] as JobKind[])
   while (Date.now() - started < MAX_LIFE_MS) {
     // Trials and light jobs (replays, rewards) have their own room: a batch of rewards never waits behind trials.
     const kinds = wanted.filter((k) => (k === 'trial' ? heavy.size < SLOTS : light.size < LIGHT_SLOTS))

@@ -94,7 +94,7 @@ process against a scratch space on the PDS (2026-12-10: three Standards trials t
   trainer's rollout scored against one episode (`ai.languid.train.scoreReply`: the host keeps the agent's episodes and
   checks two minutes and sends one episode). A worker runs 3 trials and 16 light jobs (`score`, `reply`) at once, so
   rewards never wait behind trials. A `reply` waits 20 seconds for a worker (a trainer is waiting), then runs on the
-  host after at most 30 seconds of `cpuRoom()`. Model steps keep their own queue above.
+  host after at most 30 seconds of `cpuRoom()`. `fetch` is one web page read as text (`web_fetch`, `ai.languid.web.fetch`): the tool call is allowed on the service first, and it goes to a worker only when one is already polling (no cold start for someone waiting), else it runs on the service as before. Model steps keep their own queue above.
 - **In memory.** The worker (`src/job-worker.ts`) runs the service's own Harness on `MemorySpace`
   (`src/memory-space.ts`): the agent's config, blocks, tool definitions and Machines as the fork would have them,
   and everything the trial writes. Nothing reaches a PDS: no scratch space is made. It answers the
