@@ -312,6 +312,13 @@ test('owner invites, sign-up, and budgets', async (t) => {
   assert.equal(withSession.headers.get('cache-control'), 'no-store, no-transform')
   assert.equal(withSession.headers.get('etag'), null)
   const docsHtml = await docs.text()
+  // The signed-out front page is cacheable at the edge too; signed in (a session cookie), never.
+  const front = await fetch(`${url}/`)
+  assert.equal(front.status, 200)
+  assert.match(front.headers.get('cache-control') ?? '', /public.*s-maxage=600/)
+  assert.equal((await fetch(`${url}/`, { headers: { 'if-none-match': front.headers.get('etag')! } })).status, 304)
+  const frontSession = await fetch(`${url}/`, { headers: { cookie: 'languid_session=nope' } })
+  assert.match(frontSession.headers.get('cache-control') ?? '', /no-store/)
   // Another service than languid.ai: the install command names its URL (the quick start has no login step since 2026-12-08).
   // (One-line commands are highlighted, so look at the text.)
   assert.ok(docsHtml.replace(/<[^>]+>/g, '').includes(`curl -fsSL ${url}/install | sh`))

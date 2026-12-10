@@ -110,8 +110,9 @@ test('landing page and web sign-in', async (t) => {
   assert.match(landing.headers.get('content-security-policy')!, /form-action 'self' https: http:;/)
   assert.match(landing.headers.get('content-security-policy')!, /default-src 'none'/)
   assert.equal(landing.headers.get('referrer-policy'), 'same-origin')
-  // Cloudflare adds nothing to a page (its Web Analytics script would break the CSP).
-  assert.equal(landing.headers.get('cache-control'), 'no-store, no-transform')
+  // Cloudflare adds nothing to a page (its Web Analytics script would break the CSP). Signed out, the edge may keep it.
+  assert.match(landing.headers.get('cache-control')!, /no-transform/)
+  assert.match(landing.headers.get('cache-control')!, /^public, .*s-maxage=600/)
   assert.equal(landing.headers.get('x-content-type-options'), 'nosniff')
   assert.equal(landing.headers.get('x-frame-options'), 'DENY')
   assert.equal(landing.headers.get('cross-origin-opener-policy'), 'same-origin')

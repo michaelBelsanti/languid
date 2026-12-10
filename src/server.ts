@@ -9012,7 +9012,19 @@ export function createService(opts: ServeOptions) {
     const note = landingQuery?.get('signin') === 'cancelled' ? 'Sign-in cancelled.' : landingQuery?.get('reset') === 'done' ? 'Password changed. Sign in with your new password.' : undefined
     // From /plans: back there once signed in.
     const next = returnPath(landingQuery?.get('next'))
-    writePage(req, res, landingPage(signIn, { ...(note ? { note } : {}), ...(next?.startsWith('/plans') ? { next } : {}) }))
+    const page = landingPage(signIn, { ...(note ? { note } : {}), ...(next?.startsWith('/plans') ? { next } : {}) })
+    // Signed out, the front page is the same for everyone at one URL: cacheable at the edge like the docs (a Cloudflare
+    // cache rule for / without any languid_ cookie), and revalidated by ETag.
+    if (req.method === 'GET' && !(req.headers.cookie ?? '').includes(`${SESSION_COOKIE}=`) && !req.headers.authorization && page.status === 200) {
+      const etag = `"${crypto.createHash('sha256').update(page.body).digest('base64url').slice(0, 22)}"`
+      const cache = { 'cache-control': DOCS_CACHE, etag, vary: 'Cookie' }
+      if (String(req.headers['if-none-match'] ?? '').split(',').some((t) => t.trim().replace(/^W\//, '') === etag)) {
+        res.writeHead(304, cache)
+        return res.end()
+      }
+      page.headers = { ...page.headers, ...cache }
+    }
+    writePage(req, res, page)
   }
 
   /** Messages the chat page shows of a thread, at most. */
