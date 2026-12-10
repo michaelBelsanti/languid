@@ -146,6 +146,11 @@ export class RemoteJobs {
     this.now = opts.now ?? Date.now
   }
 
+  /** Whether a worker built from `version` runs another commit than the service: it gets no jobs, and stops. */
+  stale(version: unknown): boolean {
+    return !!this.opts.version && typeof version === 'string' && !!version && version !== this.opts.version
+  }
+
   /** Whether jobs go to workers now (not paused after a failed start). */
   available(): boolean {
     return this.now() >= this.pausedUntil
@@ -422,6 +427,9 @@ export const JOB_METHODS = ['claim', 'call', 'complete'] as const
 export async function jobRequest(jobs: RemoteJobs, method: string, input: Record<string, unknown>, signal?: AbortSignal): Promise<[number, unknown]> {
   try {
     if (method === 'claim') {
+      // A worker from before the last deploy would only refuse what it took (2026-12-10: two warm ones did, for minutes,
+      // and every trial and reward fell back onto the host). It's told to stop instead, and a current one starts.
+      if (jobs.stale(input.version)) return [200, { stop: true }]
       const worker = typeof input.worker === 'string' ? input.worker.slice(0, 100) : 'worker'
       const kinds = Array.isArray(input.kinds) ? (input.kinds.filter((k) => JOB_KINDS.includes(k as JobKind)) as JobKind[]) : [...JOB_KINDS]
       return [200, (await jobs.claim(worker, kinds, JOB_POLL_MS, signal)) ?? {}]

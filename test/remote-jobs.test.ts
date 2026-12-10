@@ -281,3 +281,13 @@ test('a worker busy with trials still takes rewards, and a reward waits only its
   assert.equal(await jobs.submit('reply', {}, { agent: 'a', space: 's' }, undefined, { claimWaitMs: 30 }), undefined)
   assert.ok(Date.now() - started < 5_000)
 })
+
+test('a worker from another commit gets no job and is told to stop', async () => {
+  const jobs = new RemoteJobs({ spawn: noSpawn, secret: SECRET, version: 'new' })
+  void jobs.submit('trial', {}, { agent: 'a', space: 's' })
+  assert.deepEqual(await jobRequest(jobs, 'claim', { worker: 'old', version: 'old', kinds: ['trial'] }), [200, { stop: true }])
+  const [, fresh] = await jobRequest(jobs, 'claim', { worker: 'cur', version: 'new', kinds: ['trial'] })
+  assert.ok((fresh as { token?: string }).token)
+  const stopped = await workJobs({ host: '', secret: SECRET, post: async () => ({ stop: true }), log: () => undefined })
+  assert.equal(stopped, 0)
+})

@@ -85,6 +85,7 @@ interface Answer {
   result?: unknown
   error?: string
   pending?: string
+  stop?: boolean
 }
 
 /** Options that can cross to the service as JSON: no functions, no signal. */
@@ -226,15 +227,19 @@ export async function workJobs(o: JobWorkerOptions): Promise<number> {
       await Promise.race(inflight)
       continue
     }
-    let claimed: { token?: string; job?: Job }
+    let claimed: { token?: string; job?: Job; stop?: boolean }
     try {
-      claimed = await post('claim', { worker: id, kinds })
+      claimed = await post('claim', { worker: id, kinds, ...(process.env.LANGUID_COMMIT ? { version: process.env.LANGUID_COMMIT } : {}) })
       failures = 0
     } catch (e) {
       log(`claim failed: ${errorText(e)}`)
       if (++failures >= 5) break
       await new Promise((r) => setTimeout(r, 1000 * failures))
       continue
+    }
+    if (claimed?.stop) {
+      log('the service runs another commit: stopping')
+      break
     }
     if (claimed?.token && claimed.job) {
       lastWork = Date.now()
