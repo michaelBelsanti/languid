@@ -42,12 +42,15 @@ kill_timeout = "45s"
   LANGUID_GUEST_MODELS = "together/deepseek-ai/,openrouter/deepseek/"
   LANGUID_GUEST_MODEL = "languid/inkling-2-small"
   # Picked by Languid: first in the model pickers, and open to everyone on the service's keys.
-  LANGUID_HOUSE_MODELS = "languid/inkling-2-small"
+  LANGUID_HOUSE_MODELS = "languid/inkling-2-small,languid/glm-5.4"
   # languid/inkling-2-small is Languid's id for Inkling 2 Small (src/model-aliases.ts); calls to it go out
   # as together/thinkingmachines/Inkling-2-Small, served by Modal's pay-per-token shared endpoint, not
   # Together, when the secret MODAL_INFERENCE_API_KEY is also set (src/models.ts modalInkling). Remove this
   # line to go back to Together: the id stays languid/inkling-2-small.
   LANGUID_MODAL_INFERENCE_URL = "https://cpfiffer--ep-languid-inkling-server.us-west.modal.direct/v1"
+  # languid/glm-5.4 is GLM 5.4 on Modal's pay-per-token shared endpoint languid-glm (no idle cost), with the
+  # same MODAL_INFERENCE_API_KEY (src/models.ts modalProvider). Remove this line and its id above to drop it.
+  LANGUID_MODAL_GLM_URL = "https://cpfiffer--ep-languid-glm-server.us-west.modal.direct/v1"
   # The judge for eval checks of agents without one of their own: Jev, Auto's decision model on OpenRouter asked yes or no per criterion (src/decision-judge.ts), billed to the owner's credit.
   LANGUID_EVAL_JUDGE = "openrouter/typesafe/jev-1.13"
 

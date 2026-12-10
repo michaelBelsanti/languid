@@ -53,8 +53,8 @@ test('GLM 5.4 is listed as languid, priced at Modal rate, and always reasons', a
   assert.equal(m.name, 'GLM 5.4')
   assert.deepEqual(m.cost, { input: 1.4, output: 4.4, cacheRead: 0.26, cacheWrite: 0 })
   assert.equal(`${models.getModel('modal' as never, 'zai-org/GLM-5.4')!.provider}`, 'languid')
-  // No Off or Minimal: GLM 5.4 can't turn reasoning off.
-  assert.deepEqual(getSupportedThinkingLevels(m), ['low', 'medium', 'high'])
+  // Modal's efforts only: GLM 5.4 can't turn reasoning off.
+  assert.deepEqual(getSupportedThinkingLevels(m), ['low', 'high', 'max'])
   const languid = models.getModels('languid' as never).map((x) => x.id).sort()
   assert.deepEqual(languid, ['glm-5.4', 'inkling-2-small'])
   assert.ok(!models.getModels().some((x) => x.provider === 'modal'))
@@ -92,7 +92,7 @@ test('a call to GLM goes to Modal as zai-org/GLM-5.4 with Z.ai sampling, and cac
     assert.equal(body?.model, 'zai-org/GLM-5.4')
     assert.equal(body?.temperature, 1)
     assert.equal(body?.top_p, 0.95)
-    assert.equal(body?.reasoning_effort, undefined)
+    assert.equal(body?.reasoning_effort, 'high')
     assert.equal(auth, 'Bearer wk-test.ws-test')
     assert.equal(`${out.provider}/${out.model}`, GLM)
     // 200k uncached in at $1.40, 800k cached at $0.26, 100k out at $4.40 per million.

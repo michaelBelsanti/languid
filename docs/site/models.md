@@ -13,13 +13,15 @@ Your agent works from the first message with nothing to set up: new agents run o
 
 ## Models Languid hosts
 
-| model | id |
+| model | price per million tokens (in / out / cached in) |
 |---|---|
-| Inkling 2 Small | `languid/inkling-2-small` |
+| Inkling 2 Small, `languid/inkling-2-small` | $0.315 / $1.05 / $0.0315 |
+| GLM 5.4, `languid/glm-5.4` | $1.47 / $4.62 / $0.273 |
 
-- New agents start on Inkling 2 Small.
-- The model pickers list it first, under **Picked by Languid**.
-- Your credit pays for Inkling 2 Small only. Every other model runs on an account you connect.
+- New agents start on Inkling 2 Small: fast and cheap, good for most chat.
+- GLM 5.4 is the larger model, for harder work: longer tool-using tasks, code and careful reasoning. It costs about five times as much. It always thinks, so its reasoning levels are Low, High and Max, and it reads text only.
+- The model pickers list both first, under **Picked by Languid**.
+- Your credit pays for these two only. Every other model runs on an account you connect.
 
 ## Change your agent's model
 
@@ -36,7 +38,7 @@ The pickers group models by who pays, show each price, and list only models you 
 
 ## Pay with Languid credit
 
-Credit is money you add to your Languid account ahead of time. Using Inkling 2 Small costs the provider's price plus 5%, in US dollars, including the summaries Languid writes of [long threads](agents.md#what-happens-when-a-thread-gets-long). A new account starts with $5 of credit, and an invite may come with more.
+Credit is money you add to your Languid account ahead of time. Using Languid's models costs the provider's price plus 5%, in US dollars, including the summaries Languid writes of [long threads](agents.md#what-happens-when-a-thread-gets-long). A new account starts with $5 of credit, and an invite may come with more.
 
 - **See what's left:** **Credit** in the account menu, at the foot of the rail.
 - **See what spent it:** [Usage](/usage), also linked from Billing.

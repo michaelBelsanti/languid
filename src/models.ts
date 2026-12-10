@@ -54,8 +54,10 @@ export { canonicalModelId, canonicalModelIds, canonicalModelRef, GLM, HOUSE_UPST
  * GLM 5.4 on Modal's pay-per-token shared Model API, as the models.json provider `modal` (UPSTREAM_GLM),
  * when LANGUID_MODAL_GLM_URL (the shared endpoint `languid-glm`, ending /v1) and MODAL_INFERENCE_API_KEY
  * (the Modal proxy token Inkling uses) are set. Priced at Modal's rate ($1.40 in, $4.40 out, $0.26
- * cached per million); owners pay it plus MANAGED_MARKUP. GLM 5.4 always reasons: it has no Off or
- * Minimal level, and no reasoning field is sent. Z.ai's sampling: temperature 1, top_p 0.95.
+ * cached per million); owners pay it plus MANAGED_MARKUP. GLM 5.4 always reasons: Modal takes
+ * `reasoning_effort` low, high or max, so those are its levels (no Off, Minimal or Medium; measured
+ * 2026-12-10, `none` still reasoned). Z.ai's sampling: temperature 1, top_p 0.95. Text only: Modal lists
+ * images, but a plain red square came back "Yellow" (2026-12-10).
  */
 export function modalProvider(env: NodeJS.ProcessEnv = process.env): { name: string; provider: Record<string, unknown> } | undefined {
   const baseUrl = env.LANGUID_MODAL_GLM_URL?.trim()
@@ -73,11 +75,11 @@ export function modalProvider(env: NodeJS.ProcessEnv = process.env): { name: str
           name: 'GLM 5.4',
           reasoning: true,
           input: ['text'],
-          contextWindow: 200_000,
-          maxTokens: 65_536,
+          contextWindow: 1_048_576,
+          maxTokens: 131_072,
           cost: { input: 1.4, output: 4.4, cacheRead: 0.26, cacheWrite: 0 },
-          compat: { thinkingFormat: 'openai', supportsReasoningEffort: false },
-          thinkingLevelMap: { off: null, minimal: null },
+          compat: { thinkingFormat: 'openai', supportsReasoningEffort: true },
+          thinkingLevelMap: { off: null, minimal: null, low: 'low', medium: null, high: 'high', max: 'max' },
           samplingParams: { temperature: 1, top_p: 0.95 },
         },
       ],
