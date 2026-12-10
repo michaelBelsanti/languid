@@ -66,5 +66,6 @@ test("a judge saved as Tev1 or Qwen3.5 9B runs Auto's classifier under its name"
     assert.equal(decisionName(old), 'Jev')
   }
   assert.equal(decisionName(AUTO_MODEL), 'Jev')
+  assert.equal(decisionName(AUTO_MODEL, { LANGUID_DECISION_URL: 'http://127.0.0.1:11434/v1', LANGUID_DECISION_MODEL: 'qwen3:8b' }), 'qwen3:8b', 'your own decision model, by its name')
   assert.equal(decisionName('openrouter/x/agent'), 'x/agent')
 })

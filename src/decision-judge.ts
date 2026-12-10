@@ -4,7 +4,7 @@
 // request goes on Languid's OpenRouter key and is charged to the owner's credit (chargeCheck, source
 // eval), whatever key the agent's own model runs on.
 
-import { askDecision, AUTO_MODEL, AUTO_MODEL_NAME, autoRefusal, chargeCheck, DECISION_MODELS, decisionInstructions, decisionKey, type Answer, type DecisionQuestion } from './auto-approve.ts'
+import { askDecision, AUTO_MODEL, AUTO_MODEL_NAME, autoRefusal, chargeCheck, DECISION_MODELS, decisionInstructions, decisionKey, ownDecisionServer, type Answer, type DecisionQuestion } from './auto-approve.ts'
 import { loadState, saveState, type State } from './state.ts'
 import type { StateView } from './state-access.ts'
 
@@ -21,7 +21,8 @@ export const MAX_STEP_CHARS = 6_000
 const MAX_CRITERION_CHARS = 1_000
 
 /** A decision model's short name: Auto's classifier by its name, also under a retired spec (it runs AUTO_MODEL). */
-export const decisionName = (spec: string) => (DECISION_MODELS.has(spec) ? AUTO_MODEL_NAME : spec.slice(spec.indexOf('/') + 1))
+/** A decision model's name where people see it: the operator's own model (LANGUID_DECISION_MODEL) when it answers instead of Jev. */
+export const decisionName = (spec: string, env: NodeJS.ProcessEnv = process.env) => (DECISION_MODELS.has(spec) ? (ownDecisionServer(env)?.model ?? AUTO_MODEL_NAME) : spec.slice(spec.indexOf('/') + 1))
 
 export const isDecisionModel = (spec: string | undefined) => !!spec && DECISION_MODELS.has(spec)
 
