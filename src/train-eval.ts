@@ -228,6 +228,21 @@ export function stepOn(models: ModelsLike, spec: string, signal?: AbortSignal): 
   }
 }
 
+/** How long a probe waits for a checkpoint's first answer: a fine-tuned sampler loads on its first call. */
+export const PROBE_TIMEOUT_MS = 120_000
+
+/** One short message to `spec`, to see that it answers before an evaluation spends anything (untilProviderAnswers). */
+export async function probeModel(models: ModelsLike, spec: string): Promise<void> {
+  const i = spec.indexOf('/')
+  const model = models.getModel(spec.slice(0, i) as never, spec.slice(i + 1)) as PiModel | undefined
+  if (!model) throw new Error(`unknown model ${spec}`)
+  const res = await models
+    .streamSimple(model as never, { systemPrompt: '', messages: [{ role: 'user', content: 'Reply with OK.', timestamp: Date.now() }] } as never, { maxTokens: 16, signal: AbortSignal.timeout(PROBE_TIMEOUT_MS), [REMOTE_OK]: 'soon' } as never)
+    .result()
+  if (res.stopReason === 'aborted') throw new Error(`no answer in ${PROBE_TIMEOUT_MS / 1000} seconds`)
+  if (res.stopReason === 'error') throw new Error(res.errorMessage ?? 'the probe failed')
+}
+
 export interface ScoreDeps {
   /** The agent's held-out evals on a model: its gate cases run once (evals.ts evalAgent with gate). Undefined when the agent has none. */
   evals: (model: string) => Promise<Tally | undefined>
@@ -293,6 +308,50 @@ export async function scoreModel(model: string, deps: ScoreDeps): Promise<{ scor
   if (spend) spend.spent += tally.cost
   await deps.record(scores)
   return { scores, results }
+}
+
+/**
+ * Provider queues (2026-12-10: every v6 checkpoint failed in ten minutes while Tinker's free tier queued requests for
+ * 20 minutes). Before an evaluation spends anything, its model is probed once; a probe that times out or finds the
+ * provider busy is tried again after 2, 5, 10 and 20 minutes (then every 20), up to 45 minutes on a free tier and 15 on
+ * a paid one, and the evaluation shows it is waiting meanwhile. Only then does it fail: "provider not answering".
+ */
+export const PROVIDER_RETRY_MS = [2, 5, 10, 20].map((m) => m * 60_000)
+export const providerPatienceMs = (free: boolean) => (free ? 45 : 15) * 60_000
+
+/** Whether an error is a provider that is queueing or overloaded, not one that refused (a bad key, no such model). */
+export const providerBusy = (e: unknown) =>
+  /no answer in \d+ seconds|timed? ?out|timeout|\b(429|502|503|504)\b|overloaded|queue|rate.?limit|ECONNRESET|socket hang up/i.test(e instanceof Error ? e.message : String(e))
+
+/** An evaluation that waited the whole window: its error, the reason failReason (training.ts) shows. */
+export const PROVIDER_NOT_ANSWERING = 'provider not answering'
+
+/**
+ * Run `probe` until it answers: on a busy provider, `onWait` is told why and when the next try is, then it sleeps and
+ * tries again, until the window for a free or paid tier is spent. Any other error is thrown at once.
+ */
+export async function untilProviderAnswers<T>(
+  probe: () => Promise<T>,
+  o: { free: boolean; onWait: (reason: string, retryAt: Date) => Promise<void>; sleep?: (ms: number) => Promise<void>; now?: () => number },
+): Promise<T> {
+  const now = o.now ?? Date.now
+  const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
+  const start = now()
+  const patience = providerPatienceMs(o.free)
+  for (let i = 0; ; i++) {
+    try {
+      return await probe()
+    } catch (e) {
+      if (!providerBusy(e)) throw e
+      const why = (e instanceof Error ? e.message : String(e)).slice(0, 200)
+      const delay = PROVIDER_RETRY_MS[Math.min(i, PROVIDER_RETRY_MS.length - 1)]
+      const waited = now() - start
+      if (waited + delay > patience) throw new Error(`${PROVIDER_NOT_ANSWERING}: no answer for ${Math.round(waited / 60_000)} minutes (${why})`)
+      const at = new Date(now() + delay)
+      await o.onWait(`${o.free ? 'the free tier is' : 'the provider is'} queueing (${why}); trying again at ${at.toISOString().slice(11, 16)} UTC, ${Math.round(waited / 60_000)} of ${patience / 60_000} minutes waited`, at)
+      await sleep(delay)
+    }
+  }
 }
 
 /** A spending cap for one evaluation, in US dollars: what it may spend, and what it has. */

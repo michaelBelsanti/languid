@@ -165,6 +165,8 @@ export interface Scores {
   cost?: number
   /** While running: replays done, of how many. */
   progress?: [number, number]
+  /** While running: waiting on a provider that is queueing (train-eval.ts untilProviderAnswers), and why. */
+  waiting?: string
   error?: string
   at: string
 }
@@ -613,6 +615,7 @@ export function failReason(s: Scores | undefined, now = Date.now()): string {
   const e = s.error ?? ''
   if (s.status === 'running' && now - Date.parse(s.at) > SCORES_STALE_MS) return 'stopped by a restart'
   if (/Trials are paused/i.test(e)) return 'trials paused'
+  if (/provider not answering/i.test(e)) return 'provider not answering'
   if (/restart|interrupted/i.test(e)) return 'stopped by a restart'
   if (/cap|max.?cost|spend/i.test(e)) return 'stopped at cap'
   if (/timed? ?out|timeout|aborted/i.test(e)) return 'timed out'

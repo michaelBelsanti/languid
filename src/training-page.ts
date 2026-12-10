@@ -262,6 +262,7 @@ const failedTag = (sc: Scores) => tag(stoppedAtCap(sc) ? 'Stopped at cap' : `Fai
 function attemptTag(a: Scores | undefined, live: boolean): string {
   if (!a) return ''
   const note = 'Not a score: the row shows the last complete evaluation.'
+  if (a.status === 'running' && live && a.waiting) return ` <span title="${esc(`${a.waiting}. ${note}`)}">${tag('Waiting on provider', 'on')}</span>`
   if (a.status === 'running' && live) return ` <span title="${esc(note)}">${tag(a.progress ? `Evaluating ${a.progress[0]}/${a.progress[1]}` : 'Evaluating', 'on')}</span>`
   if (a.status === 'running') return ` <span title="${esc(note)}">${tag('Interrupted', 'bad')}</span>`
   return ` <span title="${esc(`${a.error ?? ''} ${note}`.trim())}">${failedTag(a)}</span>`
@@ -273,6 +274,7 @@ function scoreCells(sc: Scores | undefined, live = true): string {
   if (sc.status === 'running' && !live) return `<td class="n" colspan="3">${tag('Interrupted', 'bad')}</td>`
   // The reason on the tag itself, the full error on hover.
   if (sc.status === 'failed') return `<td class="n" colspan="3"><span${sc.error ? ` title="${esc(sc.error)}"` : ''}>${failedTag(sc)}</span></td>`
+  if (sc.status === 'running' && sc.waiting) return `<td class="n" colspan="3"><span title="${esc(sc.waiting)}">${tag('Waiting on provider', 'on')}</span></td>`
   if (sc.status === 'running') return `<td class="n vs" colspan="3">${sc.progress ? `Evaluating ${sc.progress[0]}/${sc.progress[1]}` : 'Evaluating'}</td>`
   const cell = (t: Tally | undefined) => (t?.trials ? `<span title="${of(t)}">${share(t)}</span>` : '<span class="vs">None</span>')
   return `<td class="n">${cell(sc.evals)}</td><td class="n">${cell(sc.stopping)}</td><td class="n">${sc.cost !== undefined ? money(sc.cost) : ''}</td>`

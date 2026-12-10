@@ -2419,6 +2419,7 @@ async function main() {
         const pct = (t?: { passed: number; trials: number }) => (t?.trials ? `${t.passed}/${t.trials}` : '-')
         const line = (s?: import('./client.ts').TrainScoresShow) => {
           if (!s) return 'not evaluated'
+          if (s.state === 'waiting on provider') return `waiting on provider: ${s.waiting ?? ''}`
           if (s.state === 'running') return `evaluating${s.progress ? ` ${s.progress[0]}/${s.progress[1]}` : ''}`
           if (s.state !== 'done') return `${s.state}${s.reason && s.state === 'failed' ? `: ${s.reason}` : ''}`
           const kinds = Object.entries(s.stopping?.kinds ?? {}).map(([k, [p, n]]) => `${k} ${p}/${n}`).join(', ')

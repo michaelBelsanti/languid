@@ -5415,13 +5415,15 @@ export function createService(opts: ServeOptions) {
     }
   }
   // A checkpoint on the owner's Tinker server (custom-endpoints.ts): its provider, adding the id to the server's models when missing.
-  const tinkerProvider = async (did: string, sampler: string) => {
+  // Several samplers are added in one save (its test message is one probe of the server, not one per checkpoint).
+  const tinkerProvider = async (did: string, sampler: string | string[]) => {
     const { isTinkerServer } = await import('./train-promote.ts')
     const server = customEndpoints.list(did).find((e) => isTinkerServer(e.baseUrl))
     if (!server) throw new Error('Connect Tinker as your own server first, in Model connections.')
-    if (!server.models.some((m) => m.id === sampler)) {
+    const missing = [...new Set(typeof sampler === 'string' ? [sampler] : sampler)].filter((x) => !server.models.some((m) => m.id === x))
+    if (missing.length) {
       await customEndpoints.save(did, {
-        name: server.name, baseUrl: server.baseUrl, auth: server.auth, models: [...server.models.map((m) => m.id), sampler].join(','),
+        name: server.name, baseUrl: server.baseUrl, auth: server.auth, models: [...server.models.map((m) => m.id), ...missing].join(','),
         contextWindow: server.contextWindow, maxTokens: server.maxTokens, reasoning: server.reasoning, images: server.images,
       }, await chatgpt.runtime(did), server.id)
     }
@@ -5619,14 +5621,35 @@ export function createService(opts: ServeOptions) {
         const { scores } = await te.scoreModel(current, deps((s) => training.setCurrent(caller.did, key, s)))
         log(`training: ${view.run.agent}'s ${current} scored ${line(scores)}`)
       }
-      for (const c of targets) {
-        let model: string
+      // The checkpoints' server, probed once for the whole evaluation (adding every sampler is one test message), with
+      // patience for a provider that queues: the rows say they are waiting, nothing is spent, and only after the
+      // window do they fail ("provider not answering"), keeping any earlier complete scores (training.ts keepComplete).
+      // A restart while waiting ends it as "stopped by a restart", like any running evaluation; it never resumes itself.
+      let provider: string | undefined
+      if (targets.length) {
+        const free = freeRun(view.run) || targets.some((c) => /:free\b/.test(c.sampler))
         try {
-          model = `${await tinkerProvider(caller.did, c.sampler)}/${c.sampler}`
+          // The probe: adding the samplers (a test message when any is new), then one message to the first checkpoint.
+          const probe = async () => {
+            const p = await tinkerProvider(caller.did, targets.map((c) => c.sampler))
+            await te.probeModel(h.models as never, `${p}/${targets[0].sampler}`)
+            return p
+          }
+          provider = await te.untilProviderAnswers(probe, {
+            free,
+            onWait: async (reason) => {
+              log(`training: ${view.run.name}: waiting on its provider: ${reason}`)
+              const at = new Date().toISOString()
+              for (const c of targets) await training.setScores(caller.did, key, c.step, { status: 'running', model: c.sampler, waiting: reason, at }).catch((e: unknown) => log(`training: waiting not saved: ${e instanceof Error ? e.message : e}`))
+            },
+          })
         } catch (e) {
-          await training.setScores(caller.did, key, c.step, { status: 'failed', model: c.sampler, error: (e instanceof Error ? e.message : String(e)).slice(0, 300), at: new Date().toISOString() })
-          continue
+          const error = (e instanceof Error ? e.message : String(e)).slice(0, 300)
+          for (const c of targets) await training.setScores(caller.did, key, c.step, { status: 'failed', model: c.sampler, error, at: new Date().toISOString() })
         }
+      }
+      for (const c of provider ? targets : []) {
+        const model = `${provider}/${c.sampler}`
         const { scores } = await te.scoreModel(model, deps((s) => training.setScores(caller.did, key, c.step, s)))
         log(`training: ${view.run.name} step ${c.step} scored ${line(scores)}`)
       }
@@ -5955,7 +5978,7 @@ export function createService(opts: ServeOptions) {
     const { failReason, stoppedAtCap } = await import('./training.ts')
     const g = await gatesOf(caller.did, view).catch((e: unknown) => (log(`training: no gates for ${key}: ${e instanceof Error ? e.message : e}`), undefined))
     const gates: Record<number, import('./training.ts').GateState> = g?.gates ?? {}
-    const state = (s: import('./training.ts').Scores) => (s.status === 'failed' && stoppedAtCap(s) ? 'stopped at cap' : s.status)
+    const state = (s: import('./training.ts').Scores) => (s.status === 'failed' && stoppedAtCap(s) ? 'stopped at cap' : s.status === 'running' && s.waiting ? 'waiting on provider' : s.status)
     const scores = (s: import('./training.ts').Scores | undefined) =>
       s
         ? {
@@ -5968,6 +5991,7 @@ export function createService(opts: ServeOptions) {
             ...(s.flagged?.length ? { flagged: s.flagged } : {}),
             ...(s.cost !== undefined ? { cost: s.cost } : {}),
             ...(s.progress ? { progress: s.progress } : {}),
+            ...(s.waiting ? { waiting: s.waiting } : {}),
             ...(s.episodes ? { episodes: s.episodes } : {}),
             at: s.at,
           }

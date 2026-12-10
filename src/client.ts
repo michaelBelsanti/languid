@@ -1060,7 +1060,7 @@ export const transient = (msg: string) => /timeout|timed out|UND_ERR|ECONNRESET|
 
 /** One model's scores as ai.languid.train.getRun gives them. */
 export interface TrainScoresShow {
-  state: 'running' | 'done' | 'failed' | 'stopped at cap'
+  state: 'running' | 'waiting on provider' | 'done' | 'failed' | 'stopped at cap'
   model: string
   reason?: string
   error?: string
@@ -1070,6 +1070,8 @@ export interface TrainScoresShow {
   flagged?: string[]
   cost?: number
   progress?: [number, number]
+  /** While waiting on a provider that is queueing: why, and when the next try is. */
+  waiting?: string
   episodes?: string
   at: string
 }

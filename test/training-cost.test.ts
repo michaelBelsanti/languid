@@ -69,3 +69,38 @@ test('evaluating checkpoints: a free base costs only the judge, a paid base adds
   assert.ok(decision > 0 && decision < 0.01, `45 decision requests cost cents at most: ${decision}`)
   assert.ok(judgeCost(set, { trials: 4, evals: 5, questions: 6, judge: { decision: false, price: { input: 3, output: 15 } } }) > decision * 10)
 })
+
+test('a queueing provider: probed once, waited on with backoff, failed only after the window; other errors at once', async () => {
+  const { untilProviderAnswers, providerBusy, PROVIDER_NOT_ANSWERING } = await import('../src/train-eval.ts')
+  const { failReason } = await import('../src/training.ts')
+  let t = 0
+  const clock = { now: () => t, sleep: async (ms: number) => void (t += ms) }
+  // Answers on the third try: two waits (2 and 5 minutes), each shown.
+  let tries = 0
+  const waits: string[] = []
+  const ok = await untilProviderAnswers(async () => {
+    if (++tries < 3) throw new Error('A test message to thinkingmachines/Inkling-2-Mini:peft:65536:free failed: couldn’t reach the server (no answer in 120 seconds)')
+    return 'tinker'
+  }, { free: true, onWait: async (why) => void waits.push(why), ...clock })
+  assert.equal(ok, 'tinker')
+  assert.equal(tries, 3)
+  assert.equal(t, 7 * 60_000)
+  assert.equal(waits.length, 2)
+  assert.match(waits[0], /free tier is queueing .*no answer in 120 seconds.*trying again at/)
+  // Never answers: a free tier waits 2+5+10+20 minutes, then fails as "provider not answering".
+  t = 0
+  let n = 0
+  await assert.rejects(untilProviderAnswers(async () => { n++; throw new Error('no answer in 120 seconds') }, { free: true, onWait: async () => undefined, ...clock }), (e: Error) => e.message.startsWith(PROVIDER_NOT_ANSWERING) && failReason({ status: 'failed', model: 'm', error: e.message, at: '' }) === 'provider not answering')
+  assert.equal(t, 37 * 60_000)
+  assert.equal(n, 5)
+  // A paid tier is less patient: 2+5 minutes, then the next 10 would pass 15.
+  t = 0
+  await assert.rejects(untilProviderAnswers(async () => { throw new Error('503 Service Unavailable') }, { free: false, onWait: async () => undefined, ...clock }))
+  assert.equal(t, 7 * 60_000)
+  // A refusal isn't a queue: no waiting.
+  t = 0
+  await assert.rejects(untilProviderAnswers(async () => { throw new Error('401 invalid api key') }, { free: true, onWait: async () => assert.fail('no wait'), ...clock }), /invalid api key/)
+  assert.equal(t, 0)
+  assert.equal(providerBusy(new Error('429 rate limited')), true)
+  assert.equal(providerBusy(new Error('no such model')), false)
+})
