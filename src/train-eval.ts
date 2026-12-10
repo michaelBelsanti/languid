@@ -73,6 +73,13 @@ export async function saveEpisodes(owner: Actor, space: string, rkey: string, se
 
 export const importKey = () => `import-${tid()}`
 
+/**
+ * An episode from a set written before 2026-12-10's labels: an unanswered wake labeled silent with no signal for it
+ * (not its own message, not the owner's mark). Those taught that never acting passes; they're left out when loaded.
+ */
+export const silentByDefault = (e: import('./episodes.ts').Episode) =>
+  e.kind === 'inbound' && e.expect === 'silent' && !e.source?.expect && (e.recorded?.length ?? 0) === 0 && e.source?.kind === 'generated-wake'
+
 export const CHECKS_NSID = NSID.trainChecks
 
 /** An agent's checks and how each did in validation, on one version of its episodes (records hold no floats: agreement in thousandths). */
@@ -93,7 +100,8 @@ export async function saveValidation(owner: Actor, space: string, rec: { episode
 
 /** Moments the owner marked bad (languid train episodes mark-bad): episode ids or threads, in the holdout space. */
 export interface Marks {
-  marks: { ref: string; note?: string; at: string }[]
+  /** bad (the default): a known-bad moment; silent: silence was right there (an unanswered wake is never silent otherwise). */
+  marks: { ref: string; kind?: 'bad' | 'silent'; note?: string; at: string }[]
 }
 export async function loadMarks(owner: Actor, space: string): Promise<Marks['marks']> {
   const r = await new SpaceRepo(owner, space, owner.did).get<Marks>(NSID.trainMarks, 'self').catch((e) => {
@@ -102,9 +110,9 @@ export async function loadMarks(owner: Actor, space: string): Promise<Marks['mar
   })
   return r?.value.marks ?? []
 }
-export async function addMark(owner: Actor, space: string, ref: string, note?: string) {
+export async function addMark(owner: Actor, space: string, ref: string, note?: string, kind: 'bad' | 'silent' = 'bad') {
   const marks = (await loadMarks(owner, space)).filter((m) => m.ref !== ref)
-  marks.push({ ref, ...(note ? { note: note.slice(0, 500) } : {}), at: new Date().toISOString() })
+  marks.push({ ref, ...(kind === 'silent' ? { kind } : {}), ...(note ? { note: note.slice(0, 500) } : {}), at: new Date().toISOString() })
   await new SpaceRepo(owner, space, owner.did).put(NSID.trainMarks, 'self', { marks: marks.slice(-500) } as unknown as Record<string, unknown>)
   return marks.length
 }
@@ -135,7 +143,7 @@ export async function loadEpisodes(owner: Actor, space: string): Promise<{ set: 
     if (!cid) continue
     const got = (await owner.call('com.atproto.space.getBlob', { params: { space, repo: owner.did, cid } })) as EpisodeSet
     Object.assign(set.contexts, got.contexts ?? {})
-    set.episodes.push(...(got.episodes ?? []))
+    set.episodes.push(...(got.episodes ?? []).filter((e) => !silentByDefault(e)))
   }
   const version = records.map((r) => r.cid).sort().join(',')
   return { set, version: version.length > 200 ? (await import('node:crypto')).createHash('sha256').update(version).digest('hex').slice(0, 32) : version, records: records.map((r) => ({ rkey: r.rkey, value: r.value })) }

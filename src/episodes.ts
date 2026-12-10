@@ -80,8 +80,13 @@ export interface Episode {
   messages: EpMessage[]
   maxSends: number
   maxSteps: number
-  /** Right action's label: what the agent did (it sent, or stayed silent), unless the source says otherwise. */
+  /**
+   * Right action's label: one reply for a wake addressed to the agent (on a channel where answering is a send), silent
+   * for its own message or the owner's mark; none where either is fine. Never silent just because it didn't answer.
+   */
   expect?: 'send' | 'silent'
+  /** The agent's trace shows its model failed (an error or an aborted call) and it never answered: known-bad. */
+  modelFailed?: boolean
   /** What the agent really said at the end of the wake, for validating the judge's checks. */
   recordedReply?: string
   /** What the agent really did: its calls and their results, for calls the model repeats. */
@@ -128,6 +133,20 @@ export function channelOf(step: AtifStep): Channel {
 /** The agent's own message coming back to it: Colibri marks it relation="you". */
 const isEcho = (text: string) => /<channel_message[^>]*\brelation="you"/.test(text)
 
+/**
+ * Whether a wake was addressed to the agent: Colibri says so (addressed="you", or "nobody", or someone else's names);
+ * a Bluesky mention or reply, a chat app's message and the owner's own are. Undefined when the wake doesn't say.
+ */
+export function addressed(text: string, channel: Channel): boolean | undefined {
+  const a = /<channel_message[^>]*\baddressed="([^"]*)"/.exec(text)?.[1]
+  if (a !== undefined) return a === 'you'
+  if (channel === 'bluesky' || channel === 'discord' || channel === 'telegram' || channel === 'chat') return true
+  return undefined
+}
+
+/** Channels where answering is a send (a post, a send_message): Right action's label is about sending there. */
+const SENDS_ANSWER: ReadonlySet<Channel> = new Set(['colibri', 'bluesky', 'discord', 'telegram', 'group'])
+
 const toolsOf = (t: AtifTrajectory): EpTool[] =>
   (t.agent.tool_definitions ?? []).map((d) => ({ name: d.function.name, description: d.function.description ?? '', parameters: d.function.parameters ?? { type: 'object', properties: {} } }))
 
@@ -148,7 +167,15 @@ function agentMessages(s: AtifStep): EpMessage[] {
  */
 export function episodesFrom(
   t: AtifTrajectory,
-  opts: { channels?: Channel[]; thread?: string; maxSteps?: number; /** The prompt and tools to use where this thread has none of its own: a wake the agent never answered. */ fallback?: EpContext } = {},
+  opts: {
+    channels?: Channel[]
+    thread?: string
+    maxSteps?: number
+    /** The prompt and tools to use where this thread has none of its own: a wake the agent never answered. */
+    fallback?: EpContext
+    /** Threads or wake records the owner marked: silence was right there (languid train episodes mark-silent). */
+    silent?: ReadonlySet<string>
+  } = {},
 ): { contexts: Record<string, EpContext>; episodes: Episode[] } {
   const contexts: Record<string, EpContext> = {}
   const episodes: Episode[] = []
@@ -203,7 +230,28 @@ export function episodesFrom(
     const base = { channel, context: key, maxSteps, recorded, source, ...(recordedReply ? { recordedReply } : {}), ...(s.timestamp ? { at: s.timestamp } : {}), ...(opts.thread ? { thread: opts.thread } : {}), holdout: false }
     const messages = [...before, { role: 'user' as const, text }]
     const echo = isEcho(text)
-    episodes.push({ ...base, id: hash({ key, messages, kind: echo ? 'echo' : 'inbound' }), kind: echo ? 'echo' : 'inbound', messages, maxSends: echo ? 0 : 1, expect: echo || !sent ? 'silent' : 'send' })
+    // The label (Cameron's Void runs, 2026-12-10): a wake the agent left unanswered is never "silent" by default, since
+    // the model may simply have failed to answer. Silence is right only with a signal: its own message coming back, a
+    // wake not addressed to it, or the owner's mark. A wake addressed to it is "one reply", whatever it did.
+    const to = addressed(text, channel)
+    const markedSilent = !!opts.silent && ((opts.thread && opts.silent.has(opts.thread)) || (typeof record === 'string' && opts.silent.has(record)))
+    const label: Episode['expect'] = echo || markedSilent ? 'silent' : to === true ? (SENDS_ANSWER.has(channel) ? 'send' : undefined) : sent ? 'send' : undefined
+    if (!did.length && !echo && !markedSilent && to !== false) {
+      // Unanswered and addressed: kept as a one-reply case only where answering is a send; otherwise nothing to learn.
+      if (label !== 'send') continue
+    }
+    // The model's failure, when its trace shows one (an error or an aborted call), makes an unanswered wake known-bad.
+    const failed = !sent && did.some((d) => /^(error|aborted)$/.test(String((d.extra as { stop_reason?: unknown } | undefined)?.stop_reason ?? '')))
+    episodes.push({
+      ...base,
+      id: hash({ key, messages, kind: echo ? 'echo' : 'inbound' }),
+      kind: echo ? 'echo' : 'inbound',
+      messages,
+      maxSends: echo || markedSilent ? 0 : 1,
+      ...(label ? { expect: label } : {}),
+      ...(failed ? { modelFailed: true } : {}),
+      ...(markedSilent ? { source: { ...source, kind: 'owner-correction' as const, expect: 'silent' as const } } : {}),
+    })
     // After its first send in that wake: the context up to and including the send's result.
     if (echo) continue
     let upTo: EpMessage[] = [...messages]

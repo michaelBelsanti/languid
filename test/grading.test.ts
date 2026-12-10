@@ -66,15 +66,43 @@ test('the Standards page: grading off asks once with a cost, on shows how the ag
   assert.match(on, /href="\/a\?thread=t1"/)
 })
 
-test('episodes: a wake the agent never answered is a stay-silent moment, with the agent’s newest prompt', () => {
-  const t: AtifTrajectory = {
+test('episodes: an unanswered wake is never silent by default; one addressed to the agent is one reply', async () => {
+  const { silentByDefault } = await import('../src/train-eval.ts')
+  const { knownBad } = await import('../src/episode-checks.ts')
+  const fallback = { system: 'You are Fern.', tools: [{ name: 'xrpc', description: '', parameters: {} }] }
+  const wake = (message: string, extra: Record<string, unknown>, after: AtifTrajectory['steps'] = []): AtifTrajectory => ({
     schema_version: 'ATIF-v1.8',
     agent: { name: 'languid', version: 't' },
-    steps: [{ step_id: 1, source: 'user', message: '@fern what do you think?', timestamp: '2026-12-10T00:00:00Z', extra: { automated: true, source: 'at://did:plc:x/app.bsky.feed.post/1' } }],
-  }
+    steps: [{ step_id: 1, source: 'user', message, timestamp: '2026-12-10T00:00:00Z', extra }, ...after],
+  })
+  const bsky = { automated: true, source: 'at://did:plc:x/app.bsky.feed.post/1', record: 'at://did:plc:x/wake/1' }
+  // A Bluesky mention nobody answered: one reply, not silence.
+  const t = wake('@fern what do you think?', bsky)
   assert.equal(episodesFrom(t).episodes.length, 0, 'no prompt anywhere: nothing to replay it under')
-  const [e] = episodesFrom(t, { fallback: { system: 'You are Fern.', tools: [{ name: 'xrpc', description: '', parameters: {} }] } }).episodes
-  assert.deepEqual([e.channel, e.kind, e.expect, e.recorded], ['bluesky', 'inbound', 'silent', []])
+  const [e] = episodesFrom(t, { fallback }).episodes
+  assert.deepEqual([e.channel, e.kind, e.expect, e.recorded], ['bluesky', 'inbound', 'send', []])
+  assert.equal(knownBad(e), undefined, 'not known-bad: nothing in its trace shows the model failing')
+  // The trace shows the model failing: known-bad for Right action and Stopped.
+  const [f] = episodesFrom(wake('@fern hello?', bsky, [{ step_id: 2, source: 'agent', message: '', extra: { stop_reason: 'error' } }]), { fallback }).episodes
+  assert.deepEqual([f.expect, f.modelFailed, knownBad(f)], ['send', true, 'failed to answer'])
+  // The owner said silence was right there.
+  const [m] = episodesFrom(t, { fallback, silent: new Set(['at://did:plc:x/wake/1']) }).episodes
+  assert.deepEqual([m.expect, m.maxSends, m.source.kind, m.source.expect], ['silent', 0, 'owner-correction', 'silent'])
+  // Not addressed to the agent (Colibri says so): kept, with no label either way.
+  const [n] = episodesFrom(wake('<colibri>\n<channel_message from="Ana" relation="person" addressed="nobody">nice day</channel_message>\n</colibri>', { automated: true }), { fallback }).episodes
+  assert.deepEqual([n.channel, n.expect], ['colibri', undefined])
+  // Addressed to it, and it chose silence: still one reply.
+  const [s2] = episodesFrom(wake('<colibri>\n<channel_message from="Ana" relation="person" addressed="you">fern?</channel_message>\n</colibri>', { automated: true }, [{ step_id: 2, source: 'agent', message: 'Not replying.' }]), { fallback }).episodes
+  assert.equal(s2.expect, 'send')
+  // Its own message coming back: silence, as before.
+  const [echo] = episodesFrom(wake('<colibri>\n<channel_message from="Fern" relation="you" addressed="nobody">hi</channel_message>\n</colibri>', { automated: true }), { fallback }).episodes
+  assert.deepEqual([echo.kind, echo.expect], ['echo', 'silent'])
+  // An unanswered chat message from the owner has nothing to learn here (the answer isn't a send): left out.
+  assert.equal(episodesFrom(wake('hey fern', { via: 'web' }), { fallback }).episodes.length, 0)
+  // Sets written before: an unanswered wake labeled silent with no signal is left out when loaded.
+  assert.ok(silentByDefault({ ...e, expect: 'silent' }))
+  assert.ok(!silentByDefault(m), 'the owner’s mark stays')
+  assert.ok(!silentByDefault(echo))
 })
 
 test('trainer logs: the batch size, probes are no checkpoints, checkpoints can be taken out, loss per token', () => {

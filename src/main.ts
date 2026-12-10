@@ -2438,13 +2438,13 @@ async function main() {
       if (rest[0] === 'episodes' || rest[0] === 'cases') {
         // Episodes (src/episodes.ts): generate from the agent's threads, import hand-made cases, list, or export the training split.
         const [sub, agent] = rest.slice(1)
-        if (!agent || !['generate', 'import', 'list', 'export', 'mark-bad'].includes(sub ?? '')) throw new UsageError('use train episodes generate|import|list|export <agent> [--channel colibri]… [--cases f.jsonl --context f.atif.json], or mark-bad <agent> <thread | episode> [--note "…"]', cmd)
+        if (!agent || !['generate', 'import', 'list', 'export', 'mark-bad', 'mark-silent'].includes(sub ?? '')) throw new UsageError('use train episodes generate|import|list|export <agent> [--channel colibri]… [--cases f.jsonl --context f.atif.json], or mark-bad|mark-silent <agent> <thread | episode> [--note "…"]', cmd)
         const c2 = clientFromState(state, agent)
-        if (sub === 'mark-bad') {
+        if (sub === 'mark-bad' || sub === 'mark-silent') {
           const ref = rest[3]
-          if (!ref) throw new UsageError('use train episodes mark-bad <agent> <thread | episode> [--note "…"]', cmd)
-          const r = await c2.trainMarkBad({ agent, ref, ...(values.note ? { note: values.note } : {}) })
-          return console.log(`marked ${ref} bad (${r.marks} marked); languid train checks ${agent} validates again`)
+          if (!ref) throw new UsageError(`use train episodes ${sub} <agent> <thread | wake> [--note "…"]`, cmd)
+          const r = await c2.trainMarkBad({ agent, ref, ...(values.note ? { note: values.note } : {}), ...(sub === 'mark-silent' ? { kind: 'silent' as const } : {}) })
+          return console.log(sub === 'mark-silent' ? `marked ${ref}: silence was right there (${r.marks} marked); languid train episodes generate ${agent} uses it` : `marked ${ref} bad (${r.marks} marked); languid train checks ${agent} validates again`)
         }
         if (sub === 'generate') {
           const r = await c2.trainPutEpisodes({ agent, mode: 'generate', ...(values.channel?.length ? { channels: values.channel } : {}) })

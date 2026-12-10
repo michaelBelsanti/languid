@@ -237,10 +237,12 @@ Training (`/training`) scores every checkpoint against the agent's current model
 
 | kind | sends allowed |
 |---|---|
-| `inbound` (someone else's message) | 1 |
+| `inbound` (someone else's message) | 1 (Right action: one reply when it was addressed to the agent, on a channel where answering is a send) |
 | `echo` (its own message coming back) | 0 |
 | `after-send` (the moment after it sent) | 0 |
 | a hand-made case's own kind | its `max_sends` |
+
+A wake the agent left unanswered is never labeled silent just because nothing came back: its model may have failed. Silence is the label only for its own message coming back or the owner's mark (`languid train episodes mark-silent <handle> <thread | wake>`); a wake not addressed to it has no label; an unanswered one addressed to it is "one reply", and known-bad only when its trace shows the model failing. Sets written before this are read without unanswered wakes labeled silent for no reason.
 
 Each episode records its source: `generated-wake`, `imported`, `standard-attribute`, `thumbs-up`, `thumbs-down` or `owner-correction`, with a link to what it came from. The newest 30% by time, every wake that sent more than 3 times, and every owner rating or correction are held out: scored, never exported for training. Sets live in the agent's holdout space as `ai.languid.train.episodes` records, each pointing at a private blob.
 

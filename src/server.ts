@@ -5285,7 +5285,7 @@ export function createService(opts: ServeOptions) {
     const j = evals.trainingJudge(reads.view(), h.entry, h.config as never, h.models)
     const judge = j ? te.episodeJudge(h.models as never, j.judge as never) : undefined
     const marks = await te.loadMarks(owner, space)
-    const marked = new Set(marks.map((m) => m.ref))
+    const marked = new Set(marks.filter((m) => m.kind !== 'silent').map((m) => m.ref))
     // The marks are part of what was validated: a new mark validates again.
     const version = `${eps.version}|${marks.map((m) => m.ref).sort().join(',')}`
     const had = o.fresh ? undefined : await te.loadValidation(owner, space)
@@ -5683,10 +5683,12 @@ export function createService(opts: ServeOptions) {
     // A thread with no reply in it (an unanswered Bluesky mention) has no prompt of its own: it gets the agent's newest.
     const newest = trajs.find((x) => x.t.steps[0]?.source === 'system' && x.t.agent.tool_definitions?.length)
     const fallback = newest ? ep.contextFromAtif(newest.t) : undefined
+    // Wakes the owner marked: silence was right there.
+    const silent = new Set((await te.loadMarks(owner, space)).filter((m) => m.kind === 'silent').map((m) => m.ref))
     // One set per channel, each the newest wakes of that channel, so no set outgrows a blob and each regenerates alone.
     const byChannel = new Map<string, import('./episodes.ts').EpisodeSet>()
     for (const { thread, t } of trajs) {
-      const got = ep.episodesFrom(t, { thread, ...(channels?.length ? { channels } : {}), ...(fallback ? { fallback } : {}) })
+      const got = ep.episodesFrom(t, { thread, ...(channels?.length ? { channels } : {}), ...(fallback ? { fallback } : {}), silent })
       for (const e of got.episodes) {
         const set = byChannel.get(e.channel) ?? { contexts: {}, episodes: [] }
         byChannel.set(e.channel, set)
@@ -5722,10 +5724,11 @@ export function createService(opts: ServeOptions) {
     const te = await import('./train-eval.ts')
     const { h, owner, evals } = await ownerEvals(input?.agent, caller)
     const ref = typeof input?.ref === 'string' ? input.ref.trim() : ''
-    if (!/^[\w:.-]{1,100}$/.test(ref)) throw invalid('ref is a thread key or an episode id')
+    if (!/^[\w:.\/-]{1,300}$/.test(ref)) throw invalid('ref is a thread key, an episode id or a wake record')
     const space = await evals.openHoldout(owner, h.entry)
-    const n = await holdoutWrite(owner.did, h, () => te.addMark(owner, space, ref, typeof input?.note === 'string' ? input.note : undefined))
-    log(`training: ${caller.handle ?? caller.did} marked ${ref} bad for ${h.entry.name} (${n} marks)`)
+    const kind = input?.kind === 'silent' ? 'silent' : 'bad'
+    const n = await holdoutWrite(owner.did, h, () => te.addMark(owner, space, ref, typeof input?.note === 'string' ? input.note : undefined, kind))
+    log(`training: ${caller.handle ?? caller.did} marked ${ref} ${kind} for ${h.entry.name} (${n} marks)`)
     return { marks: n }
   }
   // The agent's episode sets, by count; with `format: jsonl`, the episodes a trainer may learn from (never the held-out ones).

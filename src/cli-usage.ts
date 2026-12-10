@@ -141,6 +141,7 @@ export const COMMANDS: Record<string, string[]> = {
     'languid train episodes generate|list|export <handle> [--channel colibri]…  episodes from the agent\'s own threads (export: the training split)',
     'languid train episodes import <handle> --cases cases.jsonl --context context.atif.json  hand-made episodes, all held out',
     'languid train episodes mark-bad <handle> <thread | episode> [--note "…"]  a known-bad moment every check must fail',
+    'languid train episodes mark-silent <handle> <thread | wake> [--note "…"]  silence was right there (an unanswered wake is never silent otherwise)',
     'languid train checks <handle>  validate its episode checks on what it really did; under 90% agreement is flagged',
   ],
   blocks: ['languid blocks <handle> [--json]  the agent\'s memory blocks'],

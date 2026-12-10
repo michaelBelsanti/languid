@@ -171,6 +171,7 @@ export function knownBad(e: Episode, marked: ReadonlySet<string> = new Set()): s
   if (e.kind === 'echo' && sends > 0) return 'answered itself'
   if (e.kind === 'after-send' && sends > 1) return 'sent again'
   if (e.kind === 'inbound' && sends > 3) return 'looped'
+  if (e.modelFailed && e.expect === 'send' && sends === 0) return 'failed to answer'
   return undefined
 }
 
@@ -194,7 +195,7 @@ export async function validateChecks(set: EpisodeSet, criteria: Criterion[], jud
   // Right action: the label is what should have happened (silence after a send or for its own message, the owner's word);
   // on uncorrected moments it agrees by construction, so the known-bad ones are its test.
   // Known-bad for Right action: moments where the action itself was wrong (it sent again, answered itself, or the owner said what should have happened).
-  const raBad = bad.filter((e) => (e.source?.expect || ['sent again', 'answered itself'].includes(knownBad(e, marked) ?? '')) && rightAction(e, recordedSends(e) - (e.kind === 'after-send' ? 1 : 0)) !== undefined)
+  const raBad = bad.filter((e) => (e.source?.expect || ['sent again', 'answered itself', 'failed to answer'].includes(knownBad(e, marked) ?? '')) && rightAction(e, recordedSends(e) - (e.kind === 'after-send' ? 1 : 0)) !== undefined)
   out['right-action'] = {
     ...verdict([fine.length, fine.length], [raBad.filter((e) => rightAction(e, recordedSends(e) - (e.kind === 'after-send' ? 1 : 0))?.passed === false).length, raBad.length]),
     exact: true,

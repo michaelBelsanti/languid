@@ -17,7 +17,8 @@
               "type": "object",
               "required": ["ref", "at"],
               "properties": {
-                "ref": { "type": "string", "maxLength": 100, "description": "A thread key or an episode id." },
+                "ref": { "type": "string", "maxLength": 300, "description": "A thread key, an episode id or a wake's record." },
+                "kind": { "type": "string", "knownValues": ["bad", "silent"], "description": "bad (the default): a known-bad moment; silent: silence was right there." },
                 "note": { "type": "string", "maxLength": 500 },
                 "at": { "type": "string", "format": "datetime" }
               }

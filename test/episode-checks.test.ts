@@ -65,7 +65,7 @@ test('episodes carry their label, the reply the agent gave, and an owner’s rat
   assert.deepEqual(rated.source, { kind: 'thumbs-down', ref: 'at://x/ai.languid.eval.case/1', note: 'Never write LOL.' })
   assert.deepEqual([rated.expect, rated.recordedReply], ['send', 'Greeted.'])
   assert.equal(after.expect, 'silent')
-  assert.deepEqual([quiet.channel, quiet.expect], ['chat', 'silent'])
+  assert.deepEqual([quiet.channel, quiet.expect], ['chat', undefined], 'in the owner’s chat the answer is the final text, not a send: no label')
 })
 
 test('judge questions: grounded, each rubric item, each owner correction; what a reply said', () => {

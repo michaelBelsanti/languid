@@ -611,7 +611,7 @@ export class LanguidClient {
   }
 
   /** Mark a moment bad for validating the agent's checks: a thread key, or an episode id. */
-  async trainMarkBad(input: { agent: string; ref: string; note?: string }) {
+  async trainMarkBad(input: { agent: string; ref: string; note?: string; kind?: 'bad' | 'silent' }) {
     return this.post<{ marks: number }>('ai.languid.train.markBad', input)
   }
 
