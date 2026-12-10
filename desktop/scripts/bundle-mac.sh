@@ -3,7 +3,7 @@
 # bundle with its icon, so macOS shows it in the Dock and delivers its notifications (it delivers
 # them only from a bundle). Unsigned: the first open needs right-click, Open.
 #
-#   cd desktop-gpui && scripts/bundle-mac.sh && open "target/Languid Desktop.app"
+#   cd desktop && scripts/bundle-mac.sh && open "target/Languid Desktop.app"
 set -eu
 cd "$(dirname "$0")/.."
 [ "$(uname)" = Darwin ] || { echo "bundle-mac.sh runs on macOS" >&2; exit 1; }

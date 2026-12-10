@@ -20,7 +20,7 @@ What works so far:
 You need Rust; `rust-toolchain.toml` picks the version GPUI needs (1.100 or later).
 
 ```sh
-cd desktop-gpui
+cd desktop
 cargo run
 ```
 
