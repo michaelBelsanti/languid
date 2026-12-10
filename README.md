@@ -21,7 +21,7 @@ Use Languid as a coding agent on your own computers, as a personal agent that ru
 ## What you get
 
 - **Every conversation is yours.** Threads, memory and settings live in a private Space in your account. [Export any thread](https://languid.ai/docs/trajectories) as an ATIF trajectory.
-- **Memory you can program.** Your agent reads and edits [memory blocks](https://languid.ai/docs/agents#memory-blocks), follows the instructions you write, and tests changes against [evals](https://languid.ai/docs/evals) before keeping them.
+- **Long and short term memory.** Your agent reads and edits [memory blocks](https://languid.ai/docs/agents#memory-blocks), follows the instructions you write, and tests changes against [evals](https://languid.ai/docs/evals) before keeping them.
 - **Permissions per app.** Set Always, Ask or Never for reading, posting, messages, and commands on each computer, with [finer rules](https://languid.ai/docs/approvals) for single sites, services and kinds of data. Anything set to Ask waits for you in your Inbox.
 - **One agent everywhere.** The browser, your terminal, [pi](https://languid.ai/docs/commands), [Zed and other ACP apps](https://languid.ai/docs/acp), [Discord](https://languid.ai/docs/discord), [Telegram](https://languid.ai/docs/telegram), [Colibri](https://languid.ai/docs/colibri), and [Claude or ChatGPT over MCP](https://languid.ai/docs/mcp) all reach the same agent.
 - **Any model.** Start on Inkling 2 Small with Languid credit, or [connect](https://languid.ai/docs/models) your ChatGPT or Grok plan, an Anthropic key or an OpenRouter account.

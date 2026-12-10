@@ -2856,7 +2856,7 @@ export function landingPage(
       `<ul class="units" aria-label="What you get">${LANDING_UNITS.map((u, i) => `<li>${LANDING_VIGNETTES[i] ?? ''}${esc(u)}</li>`).join('')}</ul>` +
       `<figure class="scene" aria-hidden="true">${LANDING_SCENE}</figure>` +
       `<section class="points" aria-label="What Languid is">${LANDING_POINTS.map(
-        ([icon, title, text]) => `<div class="point">${ICON_NAV(icon)}<h2>${esc(title)}</h2><p>${text}</p></div>`,
+        ([art, title, text]) => `<div class="point"><svg viewBox="0 0 100 100" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">${art}</g></svg><h2>${esc(title)}</h2><p>${text}</p></div>`,
       ).join('')}</section>` +
       (install
         ? `<section class="start"><h2>Prefer the terminal?</h2><div class="cmd"><pre><code>${esc(install)}</code></pre><button type="button" class="copy" aria-label="Copy command" hidden>${COPY_INNER}</button></div>` +
@@ -2871,49 +2871,49 @@ export function landingPage(
 }
 
 /** Three short units under the hero (Cameron, 2026-12-07). */
-const LANDING_UNITS = ['Every conversation is yours.', 'Memory you can program.', 'At home in every app.']
+const LANDING_UNITS = ['Every conversation is yours.', 'Long and short term memory.', 'At home in every app.']
 
 /** What Languid does beyond the three units, one line each (Cameron, 2026-12-07). Icons on the Foot and shell grid. */
-const LANDING_POINTS: [icon: string, title: string, text: string][] = [
+const LANDING_POINTS: [art: string, title: string, text: string][] = [
   [
-    '<circle cx="8.5" cy="15.5" r="3.5"/><path d="M11 13l7.5-7.5M15.5 8.5 17.5 10.5"/>',
+    '<path d="M10 84H90"/><path d="M22 84V30M78 84V30"/><path d="M19 30Q22 25 25 30M75 30Q78 25 81 30"/><rect x="28" y="40" width="44" height="36" rx="2"/><path d="M39 40V76M50 40V76M61 40V76"/><path d="M72 55H83"/><circle cx="83" cy="55" r="2.5"/>',
     'Permissions for every app',
-    'Choose Always, Ask or Never for what your agent reads, posts and runs in each app, down to a single kind of data.',
+    'Always, Ask or Never, per app and per kind of data.',
   ],
   [
-    '<path d="M12 4.5 19.5 8.5 12 12.5 4.5 8.5z"/><path d="M4.5 12.5 12 16.5l7.5-4M4.5 16 12 20l7.5-4"/>',
+    '<path d="M26 34V28H84V66H80"/><rect x="18" y="34" width="62" height="44" rx="2"/><path d="M18 36 38 52M80 36 60 52"/><path d="M49 34V78M18 56H80"/><path d="M49 56C40 44 33 52 49 56C65 52 58 44 49 56"/><path d="M49 56 42 66M49 56 56 66"/>',
     'Your history, ready to train on',
-    'Download any conversation as a trajectory to study or fine-tune your own models.',
+    'Download any conversation as a trajectory.',
   ],
   [
-    '<path d="M12 4.5c.6 3.6 2.4 5.4 6 6-3.6.6-5.4 2.4-6 6-.6-3.6-2.4-5.4-6-6 3.6-.6 5.4-2.4 6-6z"/><path d="M18 16.5c.2 1.1.8 1.7 1.9 1.9-1.1.2-1.7.8-1.9 1.9-.2-1.1-.8-1.7-1.9-1.9 1.1-.2 1.7-.8 1.9-1.9z"/>',
+    '<path d="M68 36 80 14"/><rect x="14" y="36" width="72" height="44" rx="9"/><circle cx="37" cy="58" r="13"/><path d="M29 53H45M27 58H47M29 63H45"/><circle cx="67" cy="52" r="7"/><path d="M67 52 71 47"/><circle cx="62" cy="70" r="2.5"/><circle cx="73" cy="70" r="2.5"/><path d="M24 80V86M76 80V86"/>',
     'Use the model you like',
-    'Start on Inkling 2 Small with Languid credit, or bring your ChatGPT or Grok plan, Anthropic key or OpenRouter account.',
+    'Inkling 2 Small, or your ChatGPT, Grok, Anthropic or OpenRouter account.',
   ],
   [
-    '<rect x="4.5" y="5.5" width="15" height="10" rx="1.5"/><path d="M2.5 19h19"/>',
+    '<path d="M38 36Q34 26 44 26Q48 17 58 21Q68 19 68 28Q75 30 71 36Z"/><rect x="26" y="48" width="48" height="31" rx="2"/><path d="M19 80H81L87 86H13Z"/>',
     'Works on your computers',
-    'Connect a computer with one command. Your agent runs commands there and can hand coding work to Claude Code.',
+    'Connect one with a single command. Hand coding work to Claude Code.',
   ],
   [
-    '<circle cx="12" cy="12" r="7.5"/><path d="M12 8v4l2.5 2.5"/>',
+    '<path d="M72 12A12 12 0 1 0 85 30A9.5 9.5 0 1 1 72 12Z"/><circle cx="44" cy="58" r="24"/><path d="M44 58V43M44 58 54 64"/><path d="M44 36V39M44 77V80M22 58H25M63 58H66"/><path d="M32 84 28 89M56 84 60 89"/>',
     'Your agent works on a schedule',
-    'Routines wake your agent at a time you pick, when something changes or from a link, and tell you when the work is done.',
+    'A time, a change or a link wakes your agent.',
   ],
   [
-    '<path d="M5 7h9M5 12h9M5 17h5"/><path d="m14.5 16.5 2 2 3.5-4"/>',
+    '<path d="M10 84H90"/><path d="M16 84V72H36V58H56V44H76V84"/><path d="M68 44V16"/><path d="M68 16 83 21.5 68 27"/>',
     'Tasks that finish',
-    'Your agent runs long jobs as background tasks that keep going until done and report back to your conversation.',
+    'Long jobs run in the background and report back.',
   ],
   [
-    '<path d="M9 7 4 12l5 5M15 7l5 5-5 5"/>',
+    '<path d="M4 50H12"/><rect x="12" y="40" width="22" height="20" rx="4"/><path d="M34 45H42M34 55H42"/><rect x="56" y="38" width="24" height="24" rx="4"/><path d="M60 45H64M60 55H64"/><path d="M80 50H96"/><path d="M49 34 47 29M49 66 51 71"/>',
     'An open API',
-    'Everything the web app does, your own code can do through the same API.',
+    'Everything the web app does, your code can do.',
   ],
   [
-    '<path d="M4.5 11 12 4.5l7.5 6.5"/><path d="M6.5 9.5v10h11v-10"/>',
+    '<path d="M18 84V48L50 22 82 48V84Z"/><path d="M18 60H82"/><path d="M34 35V60M66 35V60M50 22V60"/><path d="M44 84V68H56V84"/><path d="M28 84Q28 76 24 72M28 84Q30 76 34 74"/>',
     'Host Languid yourself',
-    'Languid is open source under the AGPL. Run the whole service on your own hardware.',
+    'Open source under the AGPL.',
   ],
 ]
 
@@ -2958,7 +2958,7 @@ const LANDING_STYLE = [
   '.scene :is(path,circle){stroke-width:1.5px;vector-effect:non-scaling-stroke}',
   '.scene .thin{stroke-width:1px}.scene .dots{stroke-width:1.75px;stroke-dasharray:0 6}',
   '.points{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s-7) var(--s-6);margin:var(--s-7) 0 0;padding-top:var(--s-7);border-top:var(--hairline) solid var(--hair)}',
-  '.point svg{width:28px;height:28px;color:var(--fg)}',
+  '.point svg{display:block;width:56px;height:56px;color:var(--fg)}',
   `.point h2{margin:var(--s-3) 0 var(--s-2);font-family:${DISPLAY};font-weight:var(--w-regular);font-size:var(--d-sm);line-height:1.2}`,
   '.point p{margin:0;color:var(--ink2);font-size:var(--t-md);max-width:34ch}',
   '.landing :not(pre)>code{font-family:' + MONO + ';font-size:.86em;background:var(--code);padding:.1em .4em;border-radius:6px}',
@@ -2971,7 +2971,7 @@ const LANDING_STYLE = [
   '.foot a{color:var(--muted)}.foot a:hover{color:var(--fg)}',
   // Eight points: four across on a wide screen, two on a tablet, one on a phone, so no row is left half empty.
   '@media (min-width:56rem){.points{grid-template-columns:repeat(4,minmax(0,1fr))}}',
-  '@media (max-width:40rem){body.landing{padding:1rem 1rem 2rem}.points{gap:var(--s-6);grid-template-columns:1fr}}',
+  '@media (max-width:40rem){body.landing{padding:1rem 1rem 2rem}.points{gap:var(--s-6);grid-template-columns:1fr}.point svg{width:48px;height:48px}}',
 ].join('')
 
 /** What connecting a computer exposes, shown before every command or button that connects one. */

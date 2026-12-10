@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 370, date: '2026-12-10', title: 'Drawings for every point on the home page', body: 'The eight points under the home page\u2019s heading now each have a small drawing in the same hand as the three above them, with shorter lines of text. The second of those three now says Long and short term memory.', href: '/docs' },
   { n: 369, date: '2026-12-10', title: 'The Inbox icon on approval requests', body: 'Approval request cards in your Inbox and in chats, and the approvals on Home, now show the Inbox icon instead of a question mark.', href: '/inbox' },
   { n: 368, date: '2026-12-10', title: 'Sign-in requests that clear', body: 'When your agent needs a new sign-in for more access, its card in your Inbox now lists what it would get in plain words, such as Delete its spaces, with one Sign in button. Once you sign in, the card goes away. Before, it could stay after you signed in, and coming back from the sign-in could fail with \u201cthis sign-in timed out or was started in another browser\u201d.', href: '/inbox' },
   { n: 367, date: '2026-12-10', title: 'AI at a human pace', body: 'The home page now leads with “AI at a human pace”.', href: '/docs' },
