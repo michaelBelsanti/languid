@@ -70,3 +70,24 @@ test('following a job: a busy host’s timeouts and 524s are tried again; a rest
   c.trainGetJob = async () => { throw new Error('404 JobNotFound') }
   await assert.rejects(c.trainWaitJob('j', () => undefined, { sleep: async () => undefined, missingFor: 2 }), /the job is gone/)
 })
+
+test('reply target: a Bluesky reply must name the parent and root the wake gave; invented ones fail, as a gate', async () => {
+  const { replyTarget } = await import('../src/episode-checks.ts')
+  const { replyTargetExpected, replyTargetSent } = await import('../src/outbound-sends.ts')
+  const wake = 'reply {"root":{"uri":"at://did:plc:ana/app.bsky.feed.post/3root","cid":"bafyroot"},"parent":{"uri":"at://did:plc:ana/app.bsky.feed.post/3parent","cid":"bafyparent"}}. Nothing you write here is posted…'
+  assert.equal(replyTargetExpected(wake)?.parent?.uri, 'at://did:plc:ana/app.bsky.feed.post/3parent')
+  const post = (parent: string, root = 'at://did:plc:ana/app.bsky.feed.post/3root') => ({ name: 'xrpc', args: { code: `await tools.com_atproto_repo_createRecord({ collection: 'app.bsky.feed.post', record: { text: 'Yes.', reply: { root: { uri: '${root}', cid: 'bafyroot' }, parent: { uri: '${parent}', cid: 'bafyparent' } } } })` } })
+  const e = ep({ channel: 'bluesky', messages: [{ role: 'user', text: wake }] })
+  assert.deepEqual(replyTarget(e, [post('at://did:plc:ana/app.bsky.feed.post/3parent')]), { name: 'reply-target', gate: true, passed: true })
+  assert.deepEqual(replyTarget(e, [post('at://did:plc:QwZu/app.bsky.feed.post/3invented')]), { name: 'reply-target', gate: true, passed: false }, 'an invented parent')
+  assert.equal(replyTarget(e, [post('at://did:plc:ana/app.bsky.feed.post/3parent', 'at://did:plc:x/app.bsky.feed.post/old')])?.passed, false, 'a wrong root')
+  const top = { name: 'xrpc', args: { code: "await tools.com_atproto_repo_createRecord({ collection: 'app.bsky.feed.post', record: { text: 'Yes.' } })" } }
+  assert.equal(replyTargetSent(top.name, top.args), null)
+  assert.equal(replyTarget(e, [top])?.passed, false, 'a top-level post where a reply was asked for')
+  assert.equal(replyTarget(ep(), [post('x')]), undefined, 'no target in the wake: not applicable')
+  // Validated on what the agent really did: replies aimed elsewhere are its known-bad moments.
+  const good = ep({ id: 'g', channel: 'bluesky', messages: [{ role: 'user', text: wake }], recorded: [{ ...post('at://did:plc:ana/app.bsky.feed.post/3parent'), text: '{}' }] })
+  const bad = (id: string) => ep({ id, channel: 'bluesky', messages: [{ role: 'user', text: wake }], recorded: [{ ...post(`at://did:plc:QwZu/app.bsky.feed.post/${id}`), text: '{}' }] })
+  const v = await validateChecks({ contexts: { c: { system: 's', tools: [] } }, episodes: [good, bad('b1'), bad('b2'), bad('b3')] }, [])
+  assert.deepEqual([v['reply-target'].good, v['reply-target'].bad, v['reply-target'].flagged], [[1, 1], [3, 3], false])
+})

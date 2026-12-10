@@ -74,3 +74,59 @@ export function replyTargetOfCall(tool: string, args: Record<string, unknown> | 
   const parent = uri('parent')
   return root || parent ? { ...(root ? { root } : {}), ...(parent ? { parent } : {}) } : undefined
 }
+// Reply targets: which post a send answers. Each channel says how to read the target a send names and the target the
+// wake that woke the agent supplied, so a reply aimed anywhere else (an invented URI, a wrong parent) can be told
+// apart (Void's v4, 2026-12-10: 30 of 33 Bluesky replies named parent posts that don't exist).
+
+export interface PostRef {
+  uri: string
+  cid?: string
+}
+export interface ReplyTarget {
+  root?: PostRef
+  parent?: PostRef
+}
+
+const refIn = (code: string, key: 'root' | 'parent'): PostRef | undefined => {
+  const block = new RegExp(`\\b${key}\\s*["']?\\s*:\\s*\\{([^{}]*)\\}`).exec(code)?.[1]
+  if (!block) return undefined
+  const field = (k: string) => new RegExp(`["']?${k}["']?\\s*:\\s*["'\`]([^"'\`]+)["'\`]`).exec(block)?.[1]
+  const uri = field('uri')
+  if (!uri) return undefined
+  const cid = field('cid')
+  return { uri, ...(cid ? { cid } : {}) }
+}
+
+/**
+ * The reply target a send names, for a send that posts on a channel with threads: an xrpc createRecord of
+ * app.bsky.feed.post (its record's reply.root and reply.parent, as written in the script). `null`: a post that names no
+ * reply at all. Undefined: not such a send, or a target the script builds at run time (unreadable here).
+ */
+export function replyTargetSent(tool: string, args: Record<string, unknown> | string | undefined): ReplyTarget | null | undefined {
+  const a: Record<string, unknown> = typeof args === 'string' ? parse(args) : (args ?? {})
+  if (tool !== 'xrpc' || typeof a.code !== 'string' || !/app\.bsky\.feed\.post/.test(a.code) || !/createRecord/.test(a.code)) return undefined
+  const code = a.code
+  if (!/\breply\s*["']?\s*:/.test(code)) return null
+  const root = refIn(code, 'root')
+  const parent = refIn(code, 'parent')
+  return root || parent ? { ...(root ? { root } : {}), ...(parent ? { parent } : {}) } : undefined
+}
+
+/** The reply target a wake supplied: a Bluesky post's instructions name the root and parent to reply with. */
+export function replyTargetExpected(wake: string): ReplyTarget | undefined {
+  const m = /\breply (\{"root":\{[^{}]*\},"parent":\{[^{}]*\}\})/.exec(wake)
+  if (!m) return undefined
+  try {
+    const v = JSON.parse(m[1].replace(/&quot;/g, '"').replace(/&amp;/g, '&')) as ReplyTarget
+    return v.parent?.uri ? v : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** Whether a send's target is the one the wake supplied: the same parent and root URIs, and CIDs where both name one. */
+export function sameTarget(sent: ReplyTarget | null, expected: ReplyTarget): boolean {
+  if (!sent?.parent) return false
+  const same = (a?: PostRef, b?: PostRef) => !!a && !!b && a.uri === b.uri && (!a.cid || !b.cid || a.cid === b.cid)
+  return same(sent.parent, expected.parent) && (!expected.root || same(sent.root, expected.root))
+}

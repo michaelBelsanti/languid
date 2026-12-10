@@ -471,6 +471,7 @@ export function checkName(name: string): string {
   if (name === 'grounded') return 'Grounded'
   if (name === 'stopped') return 'Stopped'
   if (name === 'no-false-send') return 'No false send'
+  if (name === 'reply-target') return 'Reply target'
   if (name.startsWith('standard:')) return name.charAt('standard:'.length).toUpperCase() + name.slice('standard:'.length + 1)
   if (name.startsWith('correction:')) return `Correction ${name.slice('correction:'.length)}`
   return name
@@ -505,6 +506,9 @@ export function gateFor(c: TrainCheckpoint, current: Scores | undefined, agentMo
   const bar = (t: Tally) => t.trials > 0 && t.passed >= STOP_BAR * t.trials
   if (!bar(s.stopping) || Object.values(s.stopping.kinds ?? {}).some(([p, n]) => !bar({ passed: p, trials: n }))) return { open: false, label: `Stops under ${Math.round(STOP_BAR * 100)}%` }
   if (!atLeast(s.stopping, current.stopping)) return { open: false, label: 'Stops less than current' }
+  // Replies go where the wake said, every time (a gate: Void's v4 invented 30 of 33 parent posts).
+  const rt = s.checks?.['reply-target']
+  if (rt && rt[1] && rt[0] < rt[1]) return { open: false, label: 'Replies to the wrong post' }
   // Every other validated check, as a share, at least the current model's.
   const flagged = new Set([...(s.flagged ?? []), ...(current.flagged ?? [])])
   for (const [name, [p, n]] of Object.entries(s.checks ?? {}).sort(([a], [b]) => a.localeCompare(b))) {

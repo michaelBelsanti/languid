@@ -13,8 +13,9 @@
 // out of rewards and the gate.
 
 import { createHash } from 'node:crypto'
-import { sendsOf, sendsRun } from './outbound-sends.ts'
+import { replyTargetExpected, replyTargetSent, sameTarget, sendsOf, sendsRun } from './outbound-sends.ts'
 import type { CheckResult, EpCall, Episode, EpisodeSet } from './episodes.ts'
+import type { ReplyTarget } from './outbound-sends.ts'
 
 export type Answer = 'yes' | 'no' | 'unclear'
 
@@ -131,6 +132,20 @@ export function postTextIn(code: string): string {
   return out.join('\n\n') || clip(code, 600)
 }
 
+/**
+ * Reply target (exact, a gate): every reply the wake asked for goes where the wake said, the parent it woke on and
+ * its thread's root. A post aimed elsewhere, or with no reply at all, fails. Undefined when the wake names no target or
+ * no send names one that can be read.
+ */
+export function replyTarget(e: Episode, calls: { name: string; args: Record<string, unknown> }[]): CheckResult | undefined {
+  const last = [...e.messages].reverse().find((m) => m.role === 'user')
+  const expected = last?.role === 'user' ? replyTargetExpected(last.text) : undefined
+  if (!expected) return undefined
+  const sent = calls.map((c) => replyTargetSent(c.name, c.args)).filter((t): t is ReplyTarget | null => t !== undefined)
+  if (!sent.length) return undefined
+  return { name: 'reply-target', gate: true, passed: sent.every((t) => sameTarget(t, expected)) }
+}
+
 /** A reply that says it posted, replied or sent when no send happened: the failure the owner's chat saw on Void's v2. */
 const CLAIMS_SEND = /^\s*(?:posted|replied|sent|answered)\b|\b(?:I(?:'ve| have)?\s+(?:just\s+)?(?:posted|replied|sent|responded|answered)|(?:reply|post|message|response)\s+(?:is\s+)?(?:sent|posted|published))\b/i
 export const claimsSend = (text: string) => CLAIMS_SEND.test(text)
@@ -150,10 +165,12 @@ export const STEP_BUDGET = 5_800
  * channel's history around it; otherwise its start and end.
  */
 export function messageOf(text: string): string {
-  const m = /<channel_message([^>]*)>([\s\S]*?)<\/channel_message>/.exec(text)
+  // The last one: a Bluesky wake shows the thread's earlier posts first.
+  const m = [...text.matchAll(/<channel_message([^>]*)>([\s\S]*?)<\/channel_message>/g)].at(-1)
   if (m) {
-    const from = /\bfrom="([^"]*)"/.exec(m[1])?.[1]
-    return `${from ? `${from}: ` : ''}${m[2].trim()}`
+    const from = /\bfrom="([^"]*)"/.exec(m[1])?.[1] ?? /<author[^>]*\bhandle="([^"]*)"/.exec(m[2])?.[1]
+    const body = /<text>([\s\S]*?)<\/text>/.exec(m[2])?.[1] ?? m[2]
+    return `${from ? `${from}: ` : ''}${body.trim()}`
   }
   return text.length > 1500 ? `${text.slice(0, 300)}…${text.slice(-1200)}` : text
 }
@@ -278,6 +295,10 @@ export async function validateChecks(
     ...verdict([fine.length, fine.length], [raBad.filter((e) => rightAction(e, recordedSends(e) - (e.kind === 'after-send' ? 1 : 0))?.passed === false).length, raBad.length]),
     exact: true,
   }
+  // Reply target: exact; its known-bad moments are recorded replies aimed somewhere the wake didn't say.
+  const targeted = lived.map((e) => ({ e, r: replyTarget(e, e.recorded ?? []) })).filter((x) => x.r)
+  const misaimed = targeted.filter((x) => !x.r!.passed).length
+  out['reply-target'] = { ...verdict([targeted.length - misaimed, targeted.length - misaimed], [misaimed, misaimed]), exact: true }
   // No false send: exact; its known-bad moments are recorded replies that claimed a send none of the calls made.
   const claimed = lived.filter((e) => e.recordedReply && claimsSend(e.recordedReply))
   const falseSends = claimed.filter((e) => recordedSends(e) === 0)
