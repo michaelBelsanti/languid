@@ -251,7 +251,8 @@ import { AgentTelemetry, clientReport, errorReport, feedbackRecord, languidVersi
 import { isAdmin } from './admins.ts'
 import type { StepContext } from './trace.ts'
 import type { AgentActivity } from './signups.ts'
-import { describeRequest, describeScope, needsSignIn, permissionLabels, onlySpaces, REQUEST_SCOPES, requestsOf, requestText, type ScopeChange } from './scope-change.ts'
+import { accessCard, describeRequest, describeScope, needsSignIn, permissionLabels, onlySpaces, readsAsGrants, REQUEST_SCOPES, requestsOf, requestText, type ScopeChange } from './scope-change.ts'
+import { ownerNames } from './space-read.ts'
 import { checkScopeChange, lexiconDoc, lexiconPublished } from './scope-check.ts'
 import { ACCOUNT_WRITE_TOOLS, learnLexicon, postsToRead, recordCard, recordWrite } from './record-card.ts'
 import { appStep, approvalWords, routineWhen, type AppItem, type AppStep } from './app-view.ts'
@@ -2089,7 +2090,8 @@ export function createService(opts: ServeOptions) {
    * record otherwise. Returns the request's URI. Throws on a change a sign-in couldn't ask for (scope-check.ts).
    */
   async function raiseScopeChange(h: Harness, input: unknown, o: { thread?: string; call?: { uri: string; cid: string } } = {}): Promise<string> {
-    const change = await checkScopeChange(input, (nsid) => lexiconPublished(nsid, reads.view().pds))
+    const checked = await checkScopeChange(input, (nsid) => lexiconPublished(nsid, reads.view().pds))
+    const change = h.entry.self ? readsAsGrants(checked) : checked
     if (change.requests.some((r) => r.kind === 'mcp-server')) throw invalid('an MCP server is one the agent asks for')
     if (!h.entry.self && !onlySpaces(change.requests)) throw invalid(`${h.entry.agent.handle} signs in with its own password and has every OAuth permission`)
     const config = h.configRecord()
@@ -2099,7 +2101,7 @@ export function createService(opts: ServeOptions) {
       thread: o.thread ?? '',
       call,
       tool: REQUEST_SCOPES,
-      arguments: JSON.stringify({ ...change, summary: change.requests.map(describeRequest) }),
+      arguments: JSON.stringify({ ...change, summary: change.requests.map(describeRequest), card: accessCard(h.entry.agent.handle, change, await ownerNames(change, reads.view().pds)) }),
       intention: onlySpaces(change.requests) ? 'ask to join a Space' : `ask for more access on ${h.entry.agent.handle}`,
       scopeChange: change,
       expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),

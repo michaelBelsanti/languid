@@ -188,3 +188,103 @@ export function scopeChangeView(argumentsJson: string): { lines: string[]; scope
   const reason = typeof a?.reason === 'string' ? visible(a.reason.replace(/\s+/g, ' ').trim()) : ''
   return { lines: requests.map((r) => visible(describeRequest(r))), scopes: requests.map((r) => visible(requestText(r))), ...(reason ? { reason } : {}), ask: askKind(requests) }
 }
+
+/** The read grant an OAuth sign-in needs on a Space's authority before its PDS mints delegation tokens for it (src/space-read.ts). */
+export const spaceReadScope = (authority: string) => `space:*?authority=${authority}&action=read`
+
+/** The authority a read grant (spaceReadScope) is for, or undefined for any other scope. */
+export const readGrantAuthority = (scope: string): string | undefined => /^space:\*\?authority=(did:[a-z]+:[^&\s]+)&action=read$/.exec(scope)?.[1]
+
+/**
+ * For an agent that is its owner's own account: a request to read a Space becomes the read grant on its authority. The
+ * account is the owner's, so it is a member already where the owner is (cameron.stream asked to join Delve's Deep space,
+ * which Cameron had joined, 2026-12-10); reading only needs the grant. Writing still asks to join.
+ */
+export function readsAsGrants(change: ScopeChange): ScopeChange {
+  const requests: ScopeRequest[] = []
+  for (const r of change.requests) {
+    const authority = r.kind === 'space' && r.access === 'read' ? /^(?:at:space\/|at:\/\/)(did:[^/]+)/.exec(r.space)?.[1] : undefined
+    const x: ScopeRequest = authority ? { kind: 'oauth-scope', scope: spaceReadScope(authority) } : r
+    if (!requests.some((y) => JSON.stringify(y) === JSON.stringify(x))) requests.push(x)
+  }
+  return { ...change, requests }
+}
+
+/** How a Space's owner reads on a card: its name (from its handle, or its own) and handle. */
+export interface OwnerName {
+  name: string
+  handle?: string
+}
+
+/** A name for an account from its handle: a group's slug (deep-space.groups.delve.town → Deep space), else the handle. */
+export function nameFromHandle(handle: string): string {
+  const labels = handle.split('.')
+  if (labels.length >= 3 && (labels[0].includes('-') || labels[1] === 'groups')) {
+    const words = labels[0].replace(/[-_]+/g, ' ').trim()
+    if (words) return words[0].toUpperCase() + words.slice(1)
+  }
+  return handle
+}
+
+/**
+ * An access request's card, as every client draws it (thin clients: the service writes it into the request's arguments):
+ * the question, what each request lets the agent do (only when the question doesn't say it all), what happens after
+ * Allow, and the protocol details behind a fold. Never raw DIDs or URIs outside `details`.
+ */
+export interface AccessCard {
+  q: string
+  what: string[]
+  next: string
+  details: string[]
+}
+
+export function accessCard(who: string, change: ScopeChange, names: Record<string, OwnerName> = {}): AccessCard {
+  const nameOf = (did: string) => names[did]?.name ?? 'an account’s Spaces'
+  const handleOf = (did: string) => names[did]?.handle
+  const list = (xs: string[]) => (xs.length <= 1 ? (xs[0] ?? '') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`)
+  const rs = change.requests
+  const reads = rs.flatMap((r) => (r.kind === 'oauth-scope' && readGrantAuthority(r.scope) ? [readGrantAuthority(r.scope)!] : []))
+  const spaceOf = (uri: string) => /^(?:at:space\/|at:\/\/)(did:[^/]+)\/(?:space\/)?([^/]+)/.exec(uri)
+  const details = [...(change.reason ? [`Why: ${change.reason}`] : []), ...rs.map((r) => requestText(r).replace(/%23/g, '#'))]
+  const signIn = 'You’ll sign in again to allow it.'
+  // Only reads: "Let cameron.stream read Deep space?"
+  if (reads.length === rs.length) {
+    const handles = reads.map(handleOf).filter((h): h is string => !!h && !reads.some((d) => names[d]?.name === h))
+    return { q: `Let ${who} read ${list(reads.map(nameOf))}?`, what: handles.map((h) => `Everything you can read at ${h}`), next: signIn, details }
+  }
+  // Only joins: by who decides.
+  if (rs.every((r) => r.kind === 'space')) {
+    const spaces = rs as Extract<ScopeRequest, { kind: 'space' }>[]
+    // Several Spaces of one owner (a group's) read as that owner.
+    const owners = new Set(spaces.map((r) => spaceOf(r.space)?.[1]))
+    const one = spaces.length === 1 || owners.size === 1 ? spaces[0] : undefined
+    const m = one ? spaceOf(one.space) : null
+    const type = m?.[2] ?? ''
+    const where = m ? nameOf(m[1]) : `${spaces.length} Spaces`
+    if (type.startsWith('org.atgrp.') || type.startsWith('fyi.opensocial.')) return { q: `Let ${who} ask to join ${where}?`, what: [], next: 'The group’s admins decide in the group’s app.', details }
+    if (type.startsWith('social.colibri.')) return { q: `Let ${who} join ${where} on Colibri?`, what: [], next: one?.invite ? `The invite lets ${who} in at once.` : 'Colibri’s moderators decide.', details }
+    // A member-list Space by its key, and whose it is.
+    const key = one && spaces.length === 1 ? /^(?:at:space\/|at:\/\/)did:[^/]+\/(?:space\/)?[^/]+\/([^/]+)/.exec(one.space)?.[1] : undefined
+    const verb = one ? (one.access === 'write' ? 'read and write in' : 'read') : 'join'
+    return { q: `Let ${who} ${verb} ${key ?? where}?`, what: key && m ? [`A Space of ${names[m[1]]?.handle ?? names[m[1]]?.name ?? 'another account'}`] : [], next: `If it’s your Space, ${who} joins at once. Otherwise its owner approves.`, details }
+  }
+  // MCP servers only.
+  if (rs.every((r) => r.kind === 'mcp-server')) {
+    const hosts = (rs as Extract<ScopeRequest, { kind: 'mcp-server' }>[]).map((r) => r.name ?? new URL(r.url).host)
+    return { q: `Let ${who} add ${list(hosts)}?`, what: [], next: 'Its read-only tools run without asking. The rest ask you first.', details }
+  }
+  // Anything else: each thing in words, once.
+  const what = [...new Set(rs.map((r) => (r.kind === 'oauth-scope' && readGrantAuthority(r.scope) ? `Read ${nameOf(readGrantAuthority(r.scope)!)}` : describeRequest(r))))]
+  return { q: `Let ${who} have more access?`, what, next: needsSignIn(rs) ? signIn : 'Allow to grant it.', details }
+}
+
+/** The card a request's arguments carry (written by the service), if any. */
+export function cardOf(argumentsJson: string): AccessCard | undefined {
+  try {
+    const c = JSON.parse(argumentsJson)?.card
+    if (c && typeof c.q === 'string' && typeof c.next === 'string' && Array.isArray(c.what) && Array.isArray(c.details)) return { q: c.q, next: c.next, what: c.what.map(String), details: c.details.map(String) }
+  } catch {
+    // Not JSON: no card.
+  }
+  return undefined
+}

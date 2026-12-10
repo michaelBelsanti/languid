@@ -1,7 +1,7 @@
 // Approval prompt formatting shared by packages/pi-languid/index.ts and tests.
 
 import { XRPC_CALL, xrpcCallView, xrpcCallWhere } from './xrpc-view.ts'
-import { REQUEST_SCOPES, scopeChangeView, scopeQuestion } from './scope-change.ts'
+import { cardOf, REQUEST_SCOPES, scopeChangeView, scopeQuestion } from './scope-change.ts'
 
 export function formatApprovalPrompt(opts: {
   agent?: string
@@ -27,6 +27,8 @@ export function formatStreamToolApprovalPrompt(opts: {
 }): string {
   const who = opts.agent || 'this agent'
   // More access: each request in words, the reason, then the scopes.
+  const card = opts.tool === REQUEST_SCOPES ? cardOf(opts.args) : undefined
+  if (card) return `${card.q}\n${card.next}${card.what.length ? `\n\n${card.what.map((l) => `- ${l}`).join('\n')}` : ''}\n\n${card.details.join('\n')}`
   const sc = opts.tool === REQUEST_SCOPES ? scopeChangeView(opts.args) : undefined
   if (sc) return `${scopeQuestion(who, sc.ask).q}\n${scopeQuestion(who, sc.ask).sub}${sc.reason ? `\n“${sc.reason}”` : ''}\n\n${sc.lines.map((l) => `- ${l}`).join('\n')}\n\n${sc.scopes.join('\n')}`
   // An XRPC call reads as the method, where it goes, the agent's reason, and its parameters.

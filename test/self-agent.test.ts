@@ -263,7 +263,7 @@ test('open sign-in, no Spaces, and running an account as its own agent', { skip:
   assert.ok(agentSpace.every((r) => r.kind === 'oauth-scope' && OWN_ACCOUNT_SCOPE.split(' ').includes(r.scope)), JSON.stringify(agentSpace))
   const asking = await svc.raiseScopeChange(name, bob.did, { requests: [{ kind: 'oauth-scope', scope: 'rpc:com.example.note.save?aud=did:web:notes.example%23notes' }], reason: 'Save notes you ask for.' })
   const inbox = await (await fetch(`${url}/inbox`, { headers: { cookie } })).text()
-  assert.match(inbox, /would like more access/)
+  assert.match(inbox, /Let [^<]+ have more access\?/)
   assert.match(inbox, /Call com\.example\.note\.save on notes\.example/)
   assert.match(inbox, /Save notes you ask for\./)
   // Allow goes straight on to the sign-in page (2026-12-03: Allow, then nothing; the access waited in Settings).

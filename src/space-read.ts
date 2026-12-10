@@ -19,9 +19,9 @@ import { resolveRepo, verifiedHandle } from './atproto/identity.ts'
 import { type AgentSession, XrpcError } from './atproto/xrpc.ts'
 import { credentialKey, GroupError, recordText, remoteXrpc, trustedOrigins } from './groups.ts'
 import { formatSpaceUri, parseSpaceUri } from './space-uri.ts'
+import { nameFromHandle, type OwnerName, readGrantAuthority, type ScopeChange, spaceReadScope } from './scope-change.ts'
 
-/** The read grant an OAuth sign-in needs on a Space's authority before its PDS mints delegation tokens for it. */
-export const spaceReadScope = (authority: string) => `space:*?authority=${authority}&action=read`
+export { spaceReadScope }
 
 /** A space credential and the key it is bound to. Memory only. */
 interface Credential {
@@ -333,4 +333,17 @@ export async function runSpaceRead(session: AgentSession, params: Record<string,
     }
     return { text: e instanceof Error ? e.message : String(e), isError: true }
   }
+}
+
+/** Names for the Space owners a scope change is about (read grants and Spaces), for its card: each handle, verified. */
+export async function ownerNames(change: ScopeChange, localPds: string): Promise<Record<string, OwnerName>> {
+  const dids = new Set<string>()
+  for (const r of change.requests) {
+    const d = r.kind === 'oauth-scope' ? readGrantAuthority(r.scope) : r.kind === 'space' ? parseSpaceUri(r.space)?.spaceDid : undefined
+    if (d) dids.add(d)
+  }
+  const handles = await handlesOf([...dids], localPds)
+  const out: Record<string, OwnerName> = {}
+  for (const [did, handle] of handles) out[did] = { name: nameFromHandle(handle), handle }
+  return out
 }

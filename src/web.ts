@@ -21,7 +21,7 @@ import { MACHINE_CARD_CSS, machineCardHtml, machineLineHtml, toHtml, type CardNo
 import { RECORD_CARD_CSS } from './record-card.ts'
 import type { ChannelPost } from './channel-post.ts'
 import { XRPC_CALL, xrpcCallView, xrpcCallWhere, type XrpcCallView } from './xrpc-view.ts'
-import { REQUEST_SCOPES, scopeChangeView, scopeQuestion } from './scope-change.ts'
+import { cardOf, REQUEST_SCOPES, scopeChangeView, scopeQuestion } from './scope-change.ts'
 import { LANGS_JSON, RULES_JS, SCAN_JS } from './highlight.ts'
 import { LANDING_VIGNETTES } from './landing-vignettes.ts'
 import { LANDING_GARDEN_STYLE, landingGarden } from './landing-garden.ts'
@@ -1051,6 +1051,9 @@ const STYLE = [
   '.approval .scopes{margin-top:.5rem;overflow-wrap:anywhere}.approval .scopes code{font-size:var(--t-xs)}',
   '.approval details.raw{margin-top:var(--s-2)}.approval details.raw summary{font-size:var(--t-xs);color:var(--muted);cursor:pointer}',
   '.approval .said{margin:.6rem 0 0;padding-left:.75rem;border-left:1px solid var(--line);white-space:pre-wrap;overflow-wrap:anywhere}',
+  // An access request's card (scope-change.ts accessCard): what it lets the agent do, then what happens after Allow.
+  '.approval .what{margin:.5rem 0 0;padding:0;list-style:none;font-size:var(--t-sm)}.approval .what>li{margin:.15rem 0;padding:0;text-indent:0;overflow-wrap:anywhere}.approval .what>li::before{content:none}',
+  '.approval .next{margin:.4rem 0 0;font-size:var(--t-sm);color:var(--muted)}',
   '.approval pre{margin:.75rem 0 0;padding:.6rem .8rem;border-radius:var(--r-block);background:var(--code);font-size:var(--t-xs);white-space:pre-wrap;overflow-wrap:anywhere}',
   '.approval .buttons{display:flex;gap:.5rem;margin-top:.85rem}',
   // A diff of what a call changes in a file: the file and counts, then lines on green or red.
@@ -1367,6 +1370,7 @@ const STYLE = [
   'body.rt #log .approval .q{margin:0;font-size:15px;font-weight:var(--w-medium);line-height:1.35;color:var(--fg)}',
   `body.rt #log .approval .sub{margin:0;justify-self:end;max-width:14rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:1px 6px;border-radius:6px;background:var(--box);font-family:${MONO};font-size:12px;color:var(--muted)}`,
   'body.rt #log .approval pre{margin:0;font-size:13px}',
+  'body.rt #log .approval :is(.what,.next,details.raw){margin:0}body.rt #log .approval .scopes{margin:var(--s-2) 0 0}',
   'body.rt #log .approval .buttons{display:flex;flex-wrap:wrap;gap:8px;margin:0}',
   'body.rt #log .approval .buttons button{height:32px;padding:0 16px;border-radius:var(--r-pill);font-size:13px}',
   'body.rt #log .approval .buttons [data-approve=always]{border:1px solid var(--muted);background:transparent;color:var(--fg)}',
@@ -4411,6 +4415,8 @@ export function callDetail(tool: string, args: string): string {
   if (tool === 'send_message' && typeof a.text === 'string') return a.text
   if (tool === 'feedback' && typeof a.text === 'string') return a.text
   if (tool === 'xrpc' && typeof a.code === 'string') return a.code
+  const card = tool === REQUEST_SCOPES ? cardOf(args) : undefined
+  if (card) return [card.q, ...card.what, card.next, '', ...card.details].join('\n')
   const sc = tool === REQUEST_SCOPES ? scopeChangeView(args) : undefined
   if (sc) return `${sc.lines.join('\n')}${sc.reason ? `\n\nWhy: ${sc.reason}` : ''}\n\n${sc.scopes.join('\n')}`
   const x = tool === XRPC_CALL ? xrpcCallView(args) : undefined
@@ -4680,6 +4686,16 @@ const alwaysButton = (agent: string, tool: string, computer: string | undefined,
 
 /** More access for an agent on its owner's account (scope-change.ts): each request in words, the reason, then the scopes themselves. The Inbox shows the same. */
 export function scopeQuestionHtml(who: string, args: string): string | undefined {
+  // The card the service wrote (scope-change.ts accessCard): the question, what it lets the agent do, what happens next.
+  const c = cardOf(args)
+  if (c) {
+    return (
+      `<p class="q">${esc(c.q)}</p>` +
+      (c.what.length ? `<ul class="what">${c.what.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '') +
+      `<p class="next">${esc(c.next)}</p>` +
+      (c.details.length ? `<details class="raw"><summary>Details</summary><p class="scopes">${c.details.map((x) => (x.startsWith('Why: ') ? esc(x) : `<code>${esc(x)}</code>`)).join('<br>')}</p></details>` : '')
+    )
+  }
   const v = scopeChangeView(args)
   if (!v) return undefined
   const { q, sub } = scopeQuestion(who, v.ask)
@@ -6380,7 +6396,27 @@ ${ATTACHMENTS_JS}
     const sc = e.tool === ${JSON.stringify(REQUEST_SCOPES)} ? parse(e.arguments) : undefined
     // A record write: the service drew its card (recordCard in record-card.ts).
     if (Array.isArray(e.record)) box.appendChild(buildNode(e.record, false))
-    else if (sc && Array.isArray(sc.summary)) {
+    else if (sc && sc.card && typeof sc.card.q === 'string') {
+      // As scopeQuestionHtml in web.ts: the card the service wrote, drawn as is.
+      const c = sc.card
+      box.classList.add('acard')
+      box.appendChild(el('p', 'q', c.q))
+      const what = Array.isArray(c.what) ? c.what.map(String) : []
+      if (what.length) {
+        const ul = el('ul', 'what')
+        for (const w of what) ul.appendChild(el('li', null, w))
+        box.appendChild(ul)
+      }
+      if (typeof c.next === 'string') box.appendChild(el('p', 'next', c.next))
+      const details = Array.isArray(c.details) ? c.details.map(String) : []
+      if (details.length) {
+        const raw = el('p', 'scopes')
+        for (const d of details) raw.append(...(raw.childNodes.length ? [document.createElement('br')] : []), d.startsWith('Why: ') ? document.createTextNode(d) : el('code', null, d))
+        const fold = el('details', 'raw')
+        fold.append(el('summary', null, 'Details'), raw)
+        box.appendChild(fold)
+      }
+    } else if (sc && Array.isArray(sc.summary)) {
       // As scopeQuestionHtml in web.ts: the service wrote each request's summary.
       const reqs = Array.isArray(sc.requests) ? sc.requests : []
       const every = (k) => reqs.length > 0 && reqs.every((r) => r && r.kind === k)

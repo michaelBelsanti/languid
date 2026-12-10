@@ -229,8 +229,8 @@ test("a Space's owner approves or denies on the request page, signing in there",
   const cookie = signedIn.headers.getSetCookie().find((c) => c.startsWith('languid_session=') && !c.startsWith('languid_session=;'))!.split(';')[0]
   const asking = await svc.raiseScopeChange(entry.name, state.owner!.did, { requests: [{ kind: 'space', space: home }], reason: 'Read the shared notes.' })
   const inbox = await (await fetch(`${url}/inbox`, { headers: { cookie } })).text()
-  assert.match(inbox, /would like to join a Space/)
-  assert.match(inbox, new RegExp(`Read home${sfx} \\(${NSID.spaceAgent.replace(/\./g, '\\.')}\\)`))
+  assert.match(inbox, new RegExp(`Let [^<]+ read home${sfx}\\?`))
+  assert.match(inbox, /its owner approves/)
   assert.match(inbox, /Read the shared notes\./)
   const allow = await fetch(`${url}/inbox`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded', origin: url, cookie }, body: new URLSearchParams({ request: asking, agent: entry.name, action: 'allow' }) })
   assert.equal(allow.status, 303, await allow.clone().text())

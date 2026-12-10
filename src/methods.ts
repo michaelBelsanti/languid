@@ -22,7 +22,8 @@ import type { SpaceRecord } from './atproto/space.ts'
 import { tid } from './atproto/tid.ts'
 import { COLIBRI, colibriAppView } from './colibri.ts'
 import { NSID, type Machine } from './records.ts'
-import { askKind, describeRequest, needsSignIn, REQUEST_SCOPES, type ScopeChange } from './scope-change.ts'
+import { accessCard, askKind, describeRequest, needsSignIn, readsAsGrants, REQUEST_SCOPES, type ScopeChange } from './scope-change.ts'
+import { ownerNames } from './space-read.ts'
 import { accessWords, spaceWords, type SpaceAccessOutcome } from './space-access.ts'
 // Used only inside calls: machines.ts imports this file, so nothing of it is read at load.
 import { AGENT_OWN, machineCardFields, machineQuestion } from './machines.ts'
@@ -1630,7 +1631,7 @@ const requestScopesMethod: Method = {
   nsid: REQUEST_SCOPES,
   kind: 'procedure',
   description:
-    "Ask your owner for more access: to join a Space, to add a remote MCP server to your tools, or more OAuth access on the account you run as. " +
+    "Ask your owner for more access: to join a Space, to add a remote MCP server to your tools, or more OAuth access on the account you run as. To read a Space or group, use space_read (load_tools spaces) first: it names what to ask for. " +
     'A Space: { kind: "space", space: "at:space/<owner DID>/<type>/<key>", access: "read" | "write" }. If it is your owner\'s, their yes adds you; otherwise send the Space\'s owner the link in `spaces[].link`. A Colibri channel\'s URI: you ask Colibri to join (add invite if you have one); moderators approve in Colibri or at the link. An org.atgrp.* Space: the group\'s admins decide in its app. Answers come to this thread as messages. ' +
     'OAuth access (only on your owner\'s own account): { kind: "oauth-scope", scope }, as a ScopeMissingError names it, e.g. "rpc:*?aud=did:web:api.bsky.chat#bsky_chat". Your owner signs in again to grant it; this thread gets a message when they have: then try again. ' +
     'An MCP server: { kind: "mcp-server", url: "https://...", name? }. Your owner\'s yes adds it and turns its tools on: read-only ones run without asking, the rest ask your owner first. Its tools are yours from your next step; if it needs a sign-in, the result has a link for your owner. ' +
@@ -1670,9 +1671,10 @@ const requestScopesMethod: Method = {
   shape: { collection: false, repos: ['self'] },
   async approval(args, store) {
     if (!store.scopeHost) throw new Error('asking for more access works only on the Languid service')
-    const change = await store.scopeHost.check(args)
+    const checked = await store.scopeHost.check(args)
+    const change = store.entry.self ? readsAsGrants(checked) : checked
     selfForScopes(change, store)
-    // `summary`: each request in words, for the chat's card (chat.js reads it as is).
+    // `summary`: each request in words; `card`: the card every client draws as is (scope-change.ts accessCard).
     const spaces = change.requests.flatMap((r) => (r.kind === 'space' ? [r] : []))
     const servers = change.requests.flatMap((r) => (r.kind === 'mcp-server' ? [r] : []))
     const kind = askKind(change.requests)
@@ -1684,12 +1686,15 @@ const requestScopesMethod: Method = {
           : kind === 'mixed'
             ? 'ask for more access'
             : `ask for more access on ${store.entry.agent.handle}`
-    return { intention, args: { ...change, summary: change.requests.map(describeRequest) } }
+    // Handles are looked up best effort (handlesOf): a card without them still reads.
+    const names = store.state?.pds ? await ownerNames(change, store.state.pds) : {}
+    return { intention, args: { ...change, summary: change.requests.map(describeRequest), card: accessCard(store.entry.agent.handle, change, names) } }
   },
   async run(args, ctx) {
     const host = ctx.store.scopeHost
     if (!host) throw new Error('asking for more access works only on the Languid service')
-    const change = await host.check(args)
+    const checked = await host.check(args)
+    const change = ctx.store.entry.self ? readsAsGrants(checked) : checked
     selfForScopes(change, ctx.store)
     const notes: string[] = []
     const oauth = change.requests.filter((r) => r.kind === 'oauth-scope')

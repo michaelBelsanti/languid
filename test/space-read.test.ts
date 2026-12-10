@@ -61,3 +61,30 @@ test('a member reads another member\'s records in a Space on its host', { skip: 
     for (const a of [carolAccount, daveAccount, erinAccount]) await deleteAccount(pds, a.did).catch(() => undefined)
   }
 })
+
+test('an own-account agent reads where its owner is: a read request is the read grant, and the card says so plainly', async () => {
+  const { accessCard, readsAsGrants, cardOf } = await import('../src/scope-change.ts')
+  const g = 'did:plc:7kvbrbemel65hjadm4efbsxx'
+  // cameron.stream's request, 2026-12-10: both group Spaces, to read.
+  const asked = { reason: 'Read the Deep space group.', requests: [{ kind: 'space' as const, space: `at:space/${g}/org.atgrp.members/self`, access: 'read' as const }, { kind: 'space' as const, space: `at:space/${g}/org.atgrp.meta/self`, access: 'read' as const }] }
+  const change = readsAsGrants(asked)
+  assert.deepEqual(change.requests, [{ kind: 'oauth-scope', scope: spaceReadScope(g) }])
+  // Writing still asks to join.
+  assert.equal(readsAsGrants({ reason: 'x', requests: [{ kind: 'space', space: `at:space/${g}/app.example.chat/k`, access: 'write' }] }).requests[0].kind, 'space')
+  const names = { [g]: { name: 'Deep space', handle: 'deep-space.groups.delve.town' } }
+  const card = accessCard('cameron.stream', change, names)
+  assert.deepEqual(card, {
+    q: 'Let cameron.stream read Deep space?',
+    what: ['Everything you can read at deep-space.groups.delve.town'],
+    next: 'You’ll sign in again to allow it.',
+    details: ['Why: Read the Deep space group.', spaceReadScope(g)],
+  })
+  // No DID or URI outside the details; no line twice.
+  assert.ok(![card.q, ...card.what, card.next].some((x) => /did:|at:space/.test(x)))
+  assert.deepEqual(cardOf(JSON.stringify({ ...change, card })), card)
+  // A join, for an agent with its own account: who decides, once.
+  const join = accessCard('basil.languid.ai', asked, names)
+  assert.equal(join.q, 'Let basil.languid.ai ask to join Deep space?')
+  assert.equal(join.next, 'The group’s admins decide in the group’s app.')
+  assert.equal(accessCard('basil.languid.ai', { reason: 'x', requests: [asked.requests[0]] }, names).q, 'Let basil.languid.ai ask to join Deep space?')
+})
