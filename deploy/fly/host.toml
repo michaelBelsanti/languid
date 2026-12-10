@@ -28,6 +28,9 @@ kill_timeout = "45s"
   TS_HOSTNAME = "nimbus-host"
   TS_TAGS = "tag:nimbus"
   TS_EPHEMERAL = "false"
+  # Eval trials run (src/evals.ts trialsPaused): every eval run is held to its scratch space by the layers in
+  # docs/context/rules.md "Evals are just evals". Remove this line and deploy to pause them.
+  LANGUID_TRIALS = "on"
   LANGUID_PDS = "https://pds.languid.ai"
   # The same PDS over Fly's private network, for password sessions and public reads (src/pds-bypass.ts): about
   # 2 ms a call against 40-200 ms through the public URL, and no TLS or gzip on the host. OAuth (DPoP) calls keep

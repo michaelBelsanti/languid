@@ -38,7 +38,7 @@ Cameron's standing rules for anyone (person or agent) working on Languid. They a
   3. The chokepoint: inside an eval run (src/eval-guard.ts withEvalRun, the one "is this an eval" property every layer reads), the PDS clients refuse any write outside Languid's own private spaces, and the Discord, Telegram, email, push and notification senders refuse outright. A refusal is an ops `eval-breach`.
   4. Tests: test/eval-safety.test.ts runs each layer and a whole trial whose model posts, and fails when a built-in tool has no side-effects entry.
 - **Replies go only to posts that exist** (Cameron, 2026-12-10, decision card "Refuse unresolvable reply targets"): before any app.bsky.feed.post with a `reply` is written, by any path, the PDS clients look up its parent and root on their authors' PDSes (src/reply-guard.ts). A missing post, an unknown or malformed DID, or a different cid refuses the write with an error the agent sees; a lookup that can't be done (a PDS or PLC down) lets it through, logged. Both go to ops, kind `sends`. No limit on how many posts, and no other runtime guard on posting.
-- Trials on the hosted service stay off until `LANGUID_TRIALS=on` is set there. Turn them on only after a free eval on a test agent shows 0 real writes. Nothing starts an evaluation but its owner's click.
+- Trials on the hosted service run only while `LANGUID_TRIALS = "on"` is in deploy/fly/host.toml (on again 2026-12-10, Cameron's "Go: turn trials on" after every layer was live and tested). If an eval ever leaks, remove that line and deploy at once. Nothing starts an evaluation but its owner's click.
 
 ## Money
 
