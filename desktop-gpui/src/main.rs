@@ -91,6 +91,11 @@ struct Live {
 struct Languid {
     /// The command palette (Cmd+K): its search field and the row picked.
     palette: Option<Entity<TextInput>>,
+    /// Languid didn't answer the last call: say so quietly and keep trying.
+    offline: bool,
+    /// What we've seen, to show at once when you go back to it (then refreshed).
+    turn_cache: std::collections::HashMap<(String, String), Vec<Turn>>,
+    thread_cache: std::collections::HashMap<String, Vec<ThreadInfo>>,
     /// Turns from here on arrived while you watched: they rise into place.
     fresh_from: usize,
     fresh_gen: u64,
@@ -145,6 +150,9 @@ impl Languid {
         let service = std::env::var("LANGUID_URL").unwrap_or_else(|_| api::DEFAULT_SERVICE.to_string());
         let mut this = Self {
             palette: None,
+            offline: false,
+            turn_cache: Default::default(),
+            thread_cache: Default::default(),
             fresh_from: 0,
             fresh_gen: 0,
             announced: None,
@@ -191,7 +199,10 @@ impl Languid {
 
     /// A failed call: a 401 sends the owner back to sign in; anything else shows under the header.
     fn fail(&mut self, e: anyhow::Error, cx: &mut Context<Self>) {
-        if api::is_unauthorized(&e) && std::env::var("LANGUID_API_KEY").is_err() {
+        if api::is_offline(&e) {
+            // Not an error to read: the header says Offline, and the next poll tries again.
+            self.offline = true;
+        } else if api::is_unauthorized(&e) && std::env::var("LANGUID_API_KEY").is_err() {
             api::Login::forget();
             self.client = None;
             self.live = None;
@@ -313,11 +324,25 @@ impl Languid {
             cx.notify();
             return;
         };
-        let task = cx.background_executor().spawn(async move { client.threads(&agent) });
+        if self.threads.is_empty() {
+            if let Some(cached) = self.thread_cache.get(&agent) {
+                self.threads = cached.clone();
+            }
+        }
+        let task = cx.background_executor().spawn({
+            let agent = agent.clone();
+            async move { client.threads(&agent) }
+        });
         cx.spawn(async move |this, cx| {
             let r = task.await;
             let _ = this.update(cx, |this, cx| match r {
+                // Another agent was chosen meanwhile: keep this for later only.
+                Ok(threads) if this.agent.as_ref() != Some(&agent) => {
+                    this.thread_cache.insert(agent.clone(), threads);
+                }
                 Ok(threads) => {
+                    this.offline = false;
+                    this.thread_cache.insert(agent.clone(), threads.clone());
                     this.threads = threads;
                     if open_first {
                         if let Some(first) = this.threads.first().map(|t| t.rkey.clone()) {
@@ -443,25 +468,50 @@ impl Languid {
             self.poller = None;
         }
         self.thread = Some(rkey.clone());
-        self.turns.clear();
-        self.loading = true;
         self.error = None;
+        let key = (agent.clone(), rkey.clone());
+        // What we saw last time shows at once; the service's copy replaces it when it comes.
+        match self.turn_cache.get(&key) {
+            Some(cached) => {
+                self.turns = cached.clone();
+                self.loading = false;
+            }
+            None => {
+                self.turns.clear();
+                self.loading = true;
+            }
+        }
+        self.fresh_from = self.turns.len();
+        self.fresh_gen += 1;
+        self.scroll.scroll_to_bottom();
         cx.notify();
         let task = cx.background_executor().spawn(async move { client.turns(&agent, &rkey) });
         cx.spawn(async move |this, cx| {
             let r = task.await;
             let _ = this.update(cx, |this, cx| {
-                this.loading = false;
+                let here = this.agent.as_ref() == Some(&key.0) && this.thread.as_ref() == Some(&key.1);
                 match r {
                     Ok(turns) => {
-                        this.turns = turns;
-                        // History on load stays still.
-                        this.fresh_from = this.turns.len();
-                        this.fresh_gen += 1;
-                        this.scroll.scroll_to_bottom();
-                        cx.notify();
+                        this.offline = false;
+                        this.turn_cache.insert(key.clone(), turns.clone());
+                        // Only if you're still here, and not while a run is adding to it.
+                        if here && this.live.is_none() {
+                            let grew = turns.len() != this.turns.len();
+                            this.turns = turns;
+                            this.loading = false;
+                            // History on load stays still.
+                            this.fresh_from = this.turns.len();
+                            if grew {
+                                this.scroll.scroll_to_bottom();
+                            }
+                            cx.notify();
+                        }
                     }
-                    Err(e) => this.fail(e, cx),
+                    Err(e) if here => {
+                        this.loading = false;
+                        this.fail(e, cx)
+                    }
+                    Err(_) => {}
                 }
             });
         })
@@ -561,12 +611,19 @@ impl Languid {
                     .update(cx, |this, cx| {
                         let status = match r {
                             Ok(s) => s,
+                            // The network dropped or Languid restarted: the run goes on there; keep asking.
+                            Err(e) if api::is_offline(&e) => {
+                                this.offline = true;
+                                cx.notify();
+                                return false;
+                            }
                             Err(e) => {
                                 this.live = None;
                                 this.fail(e, cx);
                                 return true;
                             }
                         };
+                        this.offline = false;
                         since = status.next;
                         let Some(live) = this.live.as_mut() else { return true };
                         let mut refresh = false;
@@ -598,6 +655,9 @@ impl Languid {
                         let done = status.status != "running";
                         if done {
                             this.live = None;
+                            if let (Some(a), Some(th)) = (this.agent.clone(), this.thread.clone()) {
+                                this.turn_cache.insert((a, th), this.turns.clone());
+                            }
                             if status.status == "error" && !status.stopped && status.error.as_deref() != Some("stopped") {
                                 this.error = Some(status.error.unwrap_or_else(|| "The run failed.".into()));
                             }
@@ -639,11 +699,16 @@ impl Languid {
             let r = task.await;
             let _ = this.update(cx, |this, cx| match r {
                 Ok(all) => {
+                    this.offline = false;
                     this.announce(&all, cx);
                     this.approvals = all;
                     cx.notify();
                 }
                 Err(e) if api::is_unauthorized(&e) => this.fail(e, cx),
+                Err(e) if api::is_offline(&e) => {
+                    this.offline = true;
+                    cx.notify();
+                }
                 Err(e) => eprintln!("languid-desktop: approvals: {e:#}"),
             });
         })
@@ -1771,7 +1836,28 @@ impl Languid {
                             .child(page.map(String::from).unwrap_or_else(|| self.thread_name())),
                     ),
             )
-            .when(page.is_none(), |d| d.child(outline("new-thread", "New thread", t).on_click(cx.listener(|this, _, window, cx| this.new_thread(&NewThread, window, cx)))))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(S3))
+                    .when(self.offline, |d| {
+                        d.child(
+                            div()
+                                .h(px(22.))
+                                .px(px(S2))
+                                .flex()
+                                .items_center()
+                                .rounded_full()
+                                .border_1()
+                                .border_color(t.line)
+                                .text_size(px(T_XS))
+                                .text_color(t.muted)
+                                .child("Offline · trying again"),
+                        )
+                    })
+                    .when(page.is_none(), |d| d.child(outline("new-thread", "New thread", t).on_click(cx.listener(|this, _, window, cx| this.new_thread(&NewThread, window, cx))))),
+            )
     }
 
     fn render_chat(&mut self, t: Theme, cx: &mut Context<Self>) -> impl IntoElement {

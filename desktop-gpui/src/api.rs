@@ -31,7 +31,7 @@ fn describe(e: ureq::Error) -> anyhow::Error {
             }
             e
         }
-        other => anyhow!("couldn't reach Languid: {other}"),
+        other => anyhow!("couldn't reach Languid: {other}").context(Offline),
     }
 }
 
@@ -42,6 +42,19 @@ impl std::fmt::Display for Unauthorized {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("your sign-in has run out or was ended")
     }
+}
+
+/// Languid didn't answer (no network, or it's restarting): try again soon.
+#[derive(Debug)]
+pub struct Offline;
+impl std::fmt::Display for Offline {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Languid isn't reachable")
+    }
+}
+
+pub fn is_offline(e: &anyhow::Error) -> bool {
+    e.downcast_ref::<Offline>().is_some()
 }
 
 pub fn is_unauthorized(e: &anyhow::Error) -> bool {
