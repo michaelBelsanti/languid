@@ -172,6 +172,16 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Read the open thread again from the service, keeping what's on screen until it comes. */
+    private fun reloadTurns() {
+        val a = agent ?: return
+        val t = thread ?: return
+        call {
+            val list = io { client!!.turns(a, t) }
+            if (agent == a && thread == t) { turns.clear(); turns.addAll(list) }
+        }
+    }
+
     fun openApprovalThread(ap: Approval) {
         if (ap.agent != agent) selectAgent(ap.agent)
         val t = ap.thread ?: return
@@ -211,18 +221,17 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             since = status.next
             var l = live ?: return
             var refresh = false
+            // Something new said: read the thread again as the service lays it out.
+            val said = status.events.any { it.type == "text" }
             for (ev in status.events) when (ev.type) {
-                "text" -> {
-                    val text = ev.text.orEmpty()
-                    if (text.isNotBlank()) { turns.add(Turn.Agent(text, l.steps)); l = l.copy(steps = 0) }
-                    l = l.copy(partial = "")
-                }
+                "text" -> l = l.copy(steps = 0, partial = "")
                 "tool_call" -> l = l.copy(steps = l.steps + 1)
                 "approval" -> { l = l.copy(waiting = ev.tool ?: "an action"); refresh = true }
                 "tool_result" -> l = l.copy(waiting = null)
             }
             live = l.copy(partial = status.partial.orEmpty())
             if (refresh) refreshInbox()
+            if (said || status.status != "running") reloadTurns()
             if (status.status != "running") {
                 live = null
                 if (status.status == "error" && !status.stopped && status.error != "stopped") error = status.error ?: "The run failed."

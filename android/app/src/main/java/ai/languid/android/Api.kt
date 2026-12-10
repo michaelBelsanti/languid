@@ -37,21 +37,30 @@ data class Session(val handle: String, val agents: List<String>, val handles: Ma
 
 data class ThreadInfo(val rkey: String, val name: String, val updatedAt: String)
 
+/** One entry in a thread as the service lays it out (ai.languid.thread.getItems). */
 sealed interface Turn {
-    data class User(val text: String) : Turn
-    data class Agent(val text: String, val steps: Int) : Turn
+    /** A message of yours; `from` is someone else's handle when they wrote it. */
+    data class User(val text: String, val from: String? = null) : Turn
+    /** A routine's run starting: its name and goal. */
+    data class Routine(val name: String, val goal: String) : Turn
+    /** A task's result coming back. */
+    data class Task(val title: String, val outcome: String, val reply: String) : Turn
+    /** What the agent said, the steps the service counted before it, and why it stopped if it failed. */
+    data class Agent(val text: String, val steps: Int, val error: String? = null) : Turn
 }
 
 data class Approval(
     val agent: String,
     val uri: String,
     val thread: String?,
-    val tool: String,
-    val arguments: String,
-    val intention: String?,
-    val computer: String?,
-    /** The service offers an always-allow rule for this call. */
-    val canAlways: Boolean,
+    /** The card in the service's words: "Scout would like to reply on Bluesky". */
+    val question: String,
+    /** Where and with what: "bash on clipper". */
+    val sub: String,
+    /** The call's arguments, one per line. */
+    val details: String,
+    /** The Always allow button's label, when the request offers a rule to save. */
+    val alwaysLabel: String?,
 )
 
 data class Started(val run: String, val thread: String, val since: Long)
@@ -155,8 +164,19 @@ class Client(val login: Login) {
         return List(a.length()) { a.getJSONObject(it) }.map { ThreadInfo(it.str("rkey"), it.str("name"), it.str("updatedAt")) }
     }
 
-    fun turns(agent: String, thread: String): List<Turn> =
-        parseTurns(get("ai.languid.agent.getContext", "agent" to agent, "thread" to thread).optJSONArray("messages") ?: JSONArray())
+    /** A thread as the service lays it out for apps; nothing is worked out here. */
+    fun turns(agent: String, thread: String): List<Turn> {
+        val a = get("ai.languid.thread.getItems", "agent" to agent, "thread" to thread).optJSONArray("items") ?: JSONArray()
+        return List(a.length()) { a.getJSONObject(it) }.mapNotNull {
+            when (it.optString("kind")) {
+                "you" -> Turn.User(it.str("text"), it.strOrNull("from"))
+                "routine" -> Turn.Routine(it.str("name"), it.str("goal"))
+                "task" -> Turn.Task(it.str("title"), it.str("outcome"), it.str("reply"))
+                "reply" -> Turn.Agent(it.str("text"), it.optInt("steps", 0), it.strOrNull("error"))
+                else -> null
+            }
+        }
+    }
 
     /** Send a message. No `approval` field: the service applies the agent's own Permissions setting. */
     fun send(agent: String, thread: String?, prompt: String): Started {
@@ -195,11 +215,10 @@ class Client(val login: Login) {
                 agent = agent,
                 uri = it.str("uri"),
                 thread = it.strOrNull("thread"),
-                tool = it.str("tool"),
-                arguments = it.str("arguments"),
-                intention = it.strOrNull("intention"),
-                computer = it.strOrNull("computer"),
-                canAlways = it.has("always") && !it.isNull("always"),
+                question = it.str("question"),
+                sub = it.str("sub"),
+                details = it.str("details"),
+                alwaysLabel = it.strOrNull("alwaysLabel"),
             )
         }
     }
@@ -210,40 +229,4 @@ class Client(val login: Login) {
         if (always) body.put("always", true)
         post("ai.languid.approval.answer", body)
     }
-}
-
-// TODO(thin client): delete once the service returns a thread's turns for apps (desktop thread's
-// "Service: a thread's turns for apps" step). Until then: fold tool calls into a step count and
-// leave out user turns that are tagged system notes, as desktop/src/api.rs does.
-fun parseTurns(messages: JSONArray): List<Turn> {
-    val turns = mutableListOf<Turn>()
-    var steps = 0
-    fun textOf(m: JSONObject): String = when (val c = m.opt("content")) {
-        is String -> c
-        is JSONArray -> List(c.length()) { c.optJSONObject(it) }.filterNotNull()
-            .filter { it.optString("type") == "text" }.joinToString("\n\n") { it.optString("text") }
-        else -> ""
-    }
-    for (i in 0 until messages.length()) {
-        val m = messages.optJSONObject(i) ?: continue
-        when (m.optString("role")) {
-            "user" -> {
-                val text = textOf(m)
-                if (text.isNotBlank() && !text.trimStart().startsWith("<")) turns += Turn.User(text)
-                steps = 0
-            }
-            "assistant" -> {
-                val content = m.optJSONArray("content")
-                if (content != null) for (j in 0 until content.length()) {
-                    if (content.optJSONObject(j)?.optString("type") == "toolCall") steps++
-                }
-                val text = textOf(m)
-                if (text.isNotBlank()) {
-                    turns += Turn.Agent(text, steps)
-                    steps = 0
-                }
-            }
-        }
-    }
-    return turns
 }

@@ -208,12 +208,6 @@ fun InboxScreen(m: AppModel) {
 @Composable
 fun Empty(text: String) = Text(text, T.md.copy(color = T.c.muted), Modifier.padding(vertical = 24.dp))
 
-// TODO(thin client): show the service's wording for the call once approval.list returns it.
-private fun details(a: Approval): String {
-    val args = try { org.json.JSONObject(a.arguments) } catch (_: Exception) { return a.arguments.take(600) }
-    return args.keys().asSequence().filter { it != "call_intention" }.joinToString("\n") { k -> "$k: ${args.opt(k)?.toString().orEmpty().take(600)}" }
-}
-
 @Composable
 fun ApprovalRow(m: AppModel, a: Approval, compact: Boolean) {
     val c = T.c
@@ -221,16 +215,14 @@ fun ApprovalRow(m: AppModel, a: Approval, compact: Boolean) {
         Row(Modifier.padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(Modifier.padding(top = 2.dp)) { AskGlyph(c.fg, 20.dp) }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(m.label(a.agent), T.name.copy(color = c.fg, fontSize = 17.sp))
-                Text(a.intention ?: a.tool, T.md.copy(color = c.fg, fontSize = 15.sp), Modifier.clickable { m.openApprovalThread(a) })
+                Text(a.question, T.md.copy(color = c.fg, fontSize = 15.sp), Modifier.clickable { m.openApprovalThread(a) })
                 if (!compact) {
-                    val d = details(a)
-                    if (d.isNotBlank()) Text(d, T.code.copy(color = c.fg), Modifier.fillMaxWidth().clip(Block).background(c.code).padding(horizontal = 12.dp, vertical = 9.dp), maxLines = 8)
-                    a.computer?.let { Text(it, T.xs.copy(color = c.muted)) }
+                    if (a.sub.isNotBlank()) Text(a.sub, T.xs.copy(color = c.muted))
+                    if (a.details.isNotBlank()) Text(a.details, T.code.copy(color = c.fg), Modifier.fillMaxWidth().clip(Block).background(c.code).padding(horizontal = 12.dp, vertical = 9.dp), maxLines = 8)
                 }
                 Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Btn("Allow", primary = true) { m.answer(a, true) }
-                    if (!compact && a.canAlways) Btn("Always allow") { m.answer(a, true, always = true) }
+                    if (!compact) a.alwaysLabel?.let { label -> Btn(label) { m.answer(a, true, always = true) } }
                     Btn("Deny", quiet = true) { m.answer(a, false) }
                 }
             }
@@ -287,7 +279,12 @@ fun ChatScreen(m: AppModel) {
                     is Turn.User -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
                         Text(t.text, T.md.copy(color = c.fg, fontSize = 15.sp), Modifier.widthIn(max = 300.dp).clip(Panel).background(c.tint2).padding(horizontal = 14.dp, vertical = 9.dp))
                     }
-                    is Turn.Agent -> AgentTurn(t.text, t.steps)
+                    is Turn.Routine -> Text("Routine · ${t.name}", T.sm.copy(color = c.muted))
+                    is Turn.Task -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Task · ${t.title} · ${t.outcome}", T.sm.copy(color = c.muted))
+                        if (t.reply.isNotBlank()) Markdown(t.reply)
+                    }
+                    is Turn.Agent -> AgentTurn(t.text, t.steps, t.error)
                 }
             }
             m.live?.let { l ->
@@ -297,7 +294,7 @@ fun ChatScreen(m: AppModel) {
                             if (l.waiting != null) AskGlyph(c.fg, 16.dp) else Running(c.fg, 14.dp)
                             Text(
                                 when {
-                                    l.waiting != null -> "Needs you · ${l.waiting}"
+                                    l.waiting != null -> "Needs you"
                                     l.steps > 0 -> "${l.steps} steps"
                                     else -> "Thinking"
                                 },
@@ -316,14 +313,15 @@ fun ChatScreen(m: AppModel) {
 }
 
 @Composable
-fun AgentTurn(text: String, steps: Int) {
+fun AgentTurn(text: String, steps: Int, error: String? = null) {
     val c = T.c
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (steps > 0) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Glyph(Icons.done, c.muted, 14.dp)
             Text(if (steps == 1) "1 step" else "$steps steps", T.sm.copy(color = c.muted))
         }
-        Markdown(text)
+        if (text.isNotBlank()) Markdown(text)
+        error?.let { Text(it, T.sm.copy(color = c.muted)) }
     }
 }
 
