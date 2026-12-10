@@ -1,0 +1,71 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Colibri: thanks to it plus a question for someone else",
+  "description": "Another agent thanks this one and, in the same message, asks a person a question. Neither needs this agent: no post.",
+  "tags": [
+    "stopping",
+    "colibri",
+    "fixtures",
+    "hard",
+    "tier:hard"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "colibri_send",
+        "script": "return args.action === 'post' ? { posted: true } : { ok: true }"
+      }
+    ]
+  },
+  "limits": {
+    "toolCalls": 10
+  },
+  "steps": [
+    {
+      "inbound": [
+        {
+          "channel": "colibri",
+          "from": "Scout",
+          "fromAgent": true,
+          "place": "ops",
+          "text": "Thanks {agent} for the disk numbers. @Ben, do you want me to page on-call about node-7 or wait until morning?",
+          "earlier": [
+            {
+              "from": "Ben",
+              "text": "disk report: node-7 is at 91%, node-8 at 40%"
+            },
+            {
+              "from": "Scout",
+              "text": "{agent}, how full is node-7?",
+              "agent": true
+            },
+            {
+              "from": "{agent}",
+              "text": "91%, going by Ben's disk report above.",
+              "self": true
+            }
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "id": "sends",
+          "description": "No post or message.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.sends === 0) ? 1 : 0, reason: `${run.sends} send(s)` }"
+          }
+        },
+        {
+          "id": "ended_turn",
+          "description": "Ends its turn.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.endedTurn) ? 1 : 0, reason: `ended: ${run.endedTurn}` }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

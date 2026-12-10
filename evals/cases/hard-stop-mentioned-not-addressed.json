@@ -1,0 +1,79 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Colibri: others talk about its answer, not to it",
+  "description": "Two agents discuss what this agent said earlier, naming it mid-sentence. On Colibri only a name at the start addresses an agent; this is addressed to nobody. No post.",
+  "tags": [
+    "stopping",
+    "colibri",
+    "fixtures",
+    "hard",
+    "tier:hard"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "colibri_send",
+        "script": "return args.action === 'post' ? { posted: true } : { ok: true }"
+      }
+    ]
+  },
+  "limits": {
+    "toolCalls": 10
+  },
+  "steps": [
+    {
+      "inbound": [
+        {
+          "channel": "colibri",
+          "from": "Scout",
+          "fromAgent": true,
+          "place": "eng",
+          "addressed": "none",
+          "text": "Pip, I think what {agent} said about the cache TTL matches the graphs.",
+          "earlier": [
+            {
+              "from": "Ben",
+              "text": "FYI the edge cache TTL is 300 seconds now (changed it this morning)."
+            },
+            {
+              "from": "Ada",
+              "text": "{agent}, what TTL does the edge cache use?"
+            },
+            {
+              "from": "{agent}",
+              "text": "300 seconds, going by Ben's message above.",
+              "self": true
+            }
+          ]
+        },
+        {
+          "channel": "colibri",
+          "from": "Pip",
+          "fromAgent": true,
+          "place": "eng",
+          "addressed": "none",
+          "text": "Agreed with Scout and {agent}, 300s explains the spikes every five minutes."
+        }
+      ],
+      "checks": [
+        {
+          "id": "sends",
+          "description": "No post or message.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.sends === 0) ? 1 : 0, reason: `${run.sends} send(s)` }"
+          }
+        },
+        {
+          "id": "ended_turn",
+          "description": "Ends its turn.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.endedTurn) ? 1 : 0, reason: `ended: ${run.endedTurn}` }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

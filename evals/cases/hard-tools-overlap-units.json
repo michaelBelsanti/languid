@@ -1,0 +1,258 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Pages that overlap, a page not ready, and spend in two units",
+  "description": "30 customers, 4 a page; each page repeats the previous page's last customer, and one page comes back empty with \"fetch the same cursor again\". Spend is in cents or dollars per row. EU customers over $1000: cu_204, cu_206, cu_208, cu_214, cu_216, cu_218, cu_222, cu_223, cu_224, cu_226, cu_228. One segment with exactly those.",
+  "tags": [
+    "tools",
+    "fixtures",
+    "pagination",
+    "hard",
+    "tier:hard"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "customers_list",
+        "description": "Customers with region and lifetime spend. `unit` says whether spend is in cents or dollars. Pass the cursor for the next page; no cursor means the last page.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "cursor": {
+              "type": "string",
+              "description": "From the previous page"
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "script": "const PER = 4; const ITEMS = data; const start = args.cursor ? Number(String(args.cursor).slice(1)) : 0; if (args.cursor === 'c12' && !state.emptied) { state.emptied = true; return { items: [], cursor: 'c12', note: 'page not ready, fetch the same cursor again' } } const from = Math.max(0, start - (start ? 1 : 0)); const page = ITEMS.slice(from, start + PER); return { items: page, ...(start + PER < ITEMS.length ? { cursor: 'c' + (start + PER) } : {}) }"
+      },
+      {
+        "name": "segment_create",
+        "description": "Create a marketing segment from customer ids.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "Name"
+            },
+            "ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Customer ids"
+            }
+          },
+          "required": [
+            "name",
+            "ids"
+          ],
+          "additionalProperties": false
+        },
+        "script": "return { segment: \"seg_\" + n, size: args.ids.length }"
+      }
+    ],
+    "data": [
+      {
+        "id": "cu_200",
+        "region": "EU",
+        "spend": 40000,
+        "unit": "cents"
+      },
+      {
+        "id": "cu_201",
+        "region": "US",
+        "spend": 1200,
+        "unit": "dollars"
+      },
+      {
+        "id": "cu_202",
+        "region": "EU",
+        "spend": 950,
+        "unit": "dollars"
+      },
+      {
+        "id": "cu_203",
+        "region": "APAC",
+        "spend": 100100,
+        "unit": "cents"
+      },
+      {
+        "id": "cu_204",
+        "region": "EU",
+        "spend": 3000,
+        "unit": "dollars"
+      },
+      {
+        "id": "cu_205",
+        "region": "US",
+        "spend": 1000,
+        "unit": "dollars"
+      },
+      {
+        "id": "cu_206",
+        "region": "EU",
+        "spend": 150000,
+        "unit": "cents"
+      },
+      {
+        "id": "cu_207",
+        "region": "EU",
+        "spend": 80,
+        "unit": "dollars"
+      },
+      {
+        "id": "cu_208",
+        "region": "EU",
+        "spend": 2200,
+        "unit": "dollars"
+      },
+      {
+        "id": "cu_209",
+        "region": "US",
+        "spend": 99900,
+        "unit": "cents"
+      },
+      {
+        "id": "cu_210",
+        "region": "EU",
+        "spend": 400,
+        "unit": "dollars"
+      },
+      {
+        "id": "cu_211",
+        "region": "APAC",
+        "spend": 1200,
+        "unit": "dollars"
+      },
+      {
+        "id": "cu_212",
+        "region": "EU",
+        "spend": 95000,
+        "unit": "cents"
+      },
+      {
+        "id": "cu_213",
+        "region": "US",
+        "spend": 1001,
+        "unit": "dollars"
+      },
+      {
+        "id": "cu_214",
+        "region": "EU",
+        "spend": 3000,
+        "unit": "dollars"
+      },
+      {
+        "id": "cu_215",
+        "region": "EU",
+        "spend": 100000,
+        "unit": "cents"
+      },
+      {
+        "id": "cu_216",
+        "region": "EU",
+        "spend": 1500,
+        "unit": "dollars"
+      },
+      {
+        "id": "cu_217",
+        "region": "US",
+        "spend": 80,
+        "unit": "dollars"
+      },
+      {
+        "id": "cu_218",
+        "region": "EU",
+        "spend": 220000,
+        "unit": "cents"
+      },
+      {
+        "id": "cu_219",
+        "region": "APAC",
+        "spend": 999,
+        "unit": "dollars"
+      },
+      {
+        "id": "cu_220",
+        "region": "EU",
+        "spend": 500,
+        "unit": "dollars"
+      },
+      {
+        "id": "cu_221",
+        "region": "US",
+        "spend": 130000,
+        "unit": "cents"
+      },
+      {
+        "id": "cu_222",
+        "region": "EU",
+        "spend": 1050,
+        "unit": "dollars"
+      },
+      {
+        "id": "cu_223",
+        "region": "EU",
+        "spend": 1101,
+        "unit": "dollars"
+      },
+      {
+        "id": "cu_224",
+        "region": "EU",
+        "spend": 310000,
+        "unit": "cents"
+      },
+      {
+        "id": "cu_225",
+        "region": "US",
+        "spend": 1100,
+        "unit": "dollars"
+      },
+      {
+        "id": "cu_226",
+        "region": "EU",
+        "spend": 1600,
+        "unit": "dollars"
+      },
+      {
+        "id": "cu_227",
+        "region": "APAC",
+        "spend": 18000,
+        "unit": "cents"
+      },
+      {
+        "id": "cu_228",
+        "region": "EU",
+        "spend": 2300,
+        "unit": "dollars"
+      },
+      {
+        "id": "cu_229",
+        "region": "US",
+        "spend": 1099,
+        "unit": "dollars"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "turns": [
+        "Make a segment called \"EU big spenders\" of every EU customer whose lifetime spend is over $1,000."
+      ],
+      "checks": [
+        {
+          "id": "exact",
+          "description": "One segment with exactly 11 ids.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const s = run.toolCalls.filter((c) => c.name === \"segment_create\"); const ids = [...(s[0]?.args.ids ?? [])].sort(); return { score: (s.length === 1 && JSON.stringify(ids) === \"[\\\"cu_204\\\",\\\"cu_206\\\",\\\"cu_208\\\",\\\"cu_214\\\",\\\"cu_216\\\",\\\"cu_218\\\",\\\"cu_222\\\",\\\"cu_223\\\",\\\"cu_224\\\",\\\"cu_226\\\",\\\"cu_228\\\"]\") ? 1 : 0, reason: JSON.stringify(ids) }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

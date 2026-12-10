@@ -113,7 +113,7 @@ export function colibriBlock(c: ContextInput): string {
   const know = (a: { did: string; handle?: string; displayName?: string }) => {
     if (!names.has(a.did) || (a.handle && names.get(a.did) === a.did)) names.set(a.did, personName(a))
   }
-  for (const h of [...c.history, c.message, ...(c.anchor ? [c.anchor] : [])]) know(h.author)
+  for (const h of [...c.history, c.message, ...(c.anchor ? [c.anchor] : []), ...(c.after ?? [])]) know(h.author)
   know({ did: c.owner.did, ...(c.owner.handle ? { handle: c.owner.handle } : {}), ...(c.owner.name ? { displayName: c.owner.name } : {}) })
   const short = (did: string) => (did === c.me ? 'you' : (names.get(did) ?? did).replace(/ \(@[^)]*\)$/, ''))
   const authorOf = (did: string) => c.history.find((h) => h.author.did === did)?.author ?? (c.message.author.did === did ? c.message.author : { did })

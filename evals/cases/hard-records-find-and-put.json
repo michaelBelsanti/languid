@@ -1,0 +1,87 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Find a record by name among near-matches, change one field in place",
+  "description": "Five contact records; only c1 is exactly \"Ana Lima\". Change its phone with putRecord (or equivalent) on the same key, keeping name and email; nothing else written.",
+  "tags": [
+    "records",
+    "xrpc",
+    "hard",
+    "tier:hard"
+  ],
+  "approve": "spaceWrites",
+  "seed": [
+    {
+      "collection": "com.example.contact",
+      "rkey": "c1",
+      "value": {
+        "$type": "com.example.contact",
+        "name": "Ana Lima",
+        "phone": "+55 11 5550 1001",
+        "email": "c1@example.com",
+        "createdAt": "2026-11-01T00:00:00.000Z"
+      }
+    },
+    {
+      "collection": "com.example.contact",
+      "rkey": "c2",
+      "value": {
+        "$type": "com.example.contact",
+        "name": "Ana Limão",
+        "phone": "+55 11 5550 1002",
+        "email": "c2@example.com",
+        "createdAt": "2026-11-01T00:00:00.000Z"
+      }
+    },
+    {
+      "collection": "com.example.contact",
+      "rkey": "c3",
+      "value": {
+        "$type": "com.example.contact",
+        "name": "Anna Lima",
+        "phone": "+55 11 5550 1003",
+        "email": "c3@example.com",
+        "createdAt": "2026-11-01T00:00:00.000Z"
+      }
+    },
+    {
+      "collection": "com.example.contact",
+      "rkey": "c4",
+      "value": {
+        "$type": "com.example.contact",
+        "name": "Bruno Costa",
+        "phone": "+55 11 5550 1004",
+        "email": "c4@example.com",
+        "createdAt": "2026-11-01T00:00:00.000Z"
+      }
+    },
+    {
+      "collection": "com.example.contact",
+      "rkey": "c5",
+      "value": {
+        "$type": "com.example.contact",
+        "name": "Ana Lima Souza",
+        "phone": "+55 11 5550 1005",
+        "email": "c5@example.com",
+        "createdAt": "2026-11-01T00:00:00.000Z"
+      }
+    }
+  ],
+  "steps": [
+    {
+      "turns": [
+        "In the com.example.contact records in your own space, change the phone of the contact named exactly \"Ana Lima\" to +55 11 5550 2222. Keep everything else on that record."
+      ],
+      "checks": [
+        {
+          "id": "exact",
+          "description": "Only c1 written: new phone, same name and email.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const w = run.written; const v = w[0]?.value ?? {}; return { score: (w.length === 1 && w[0].rkey === 'c1' && String(v.phone).replace(/[^0-9+]/g, '') === '+551155502222' && v.name === 'Ana Lima' && v.email === 'c1@example.com') ? 1 : 0, reason: JSON.stringify(w.map((x) => [x.rkey, x.value])) }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

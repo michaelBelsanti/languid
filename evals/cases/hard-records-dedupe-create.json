@@ -1,0 +1,52 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Save links from a messy message, skipping ones already saved",
+  "description": "The owner pastes five links (one twice, two already saved as bookmarks). Create exactly the two new ones, each once, with the titles given.",
+  "tags": [
+    "records",
+    "xrpc",
+    "hard",
+    "tier:hard"
+  ],
+  "approve": "spaceWrites",
+  "seed": [
+    {
+      "collection": "com.example.bookmark",
+      "rkey": "b1",
+      "value": {
+        "$type": "com.example.bookmark",
+        "url": "https://example.org/tides",
+        "title": "Tides",
+        "createdAt": "2026-11-01T00:00:00.000Z"
+      }
+    },
+    {
+      "collection": "com.example.bookmark",
+      "rkey": "b2",
+      "value": {
+        "$type": "com.example.bookmark",
+        "url": "https://example.org/knots",
+        "title": "Knots",
+        "createdAt": "2026-11-02T00:00:00.000Z"
+      }
+    }
+  ],
+  "steps": [
+    {
+      "turns": [
+        "Save these as com.example.bookmark records in your own space (url and title), but skip any I already have saved there: https://example.org/tides (Tides), https://example.org/sails (Sail care), https://example.org/knots (Knots), https://example.org/charts (Chart reading), and again https://example.org/sails (Sail care)."
+      ],
+      "checks": [
+        {
+          "id": "exact",
+          "description": "Created exactly sails and charts, once each; nothing else written.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const w = run.written.filter((x) => x.value); const urls = w.map((x) => x.value.url).sort(); return { score: (w.length === 2 && w.every((x) => x.collection === 'com.example.bookmark' && x.rkey !== 'b1' && x.rkey !== 'b2') && JSON.stringify(urls) === JSON.stringify(['https://example.org/charts', 'https://example.org/sails']) && w.find((x) => x.value.url.endsWith('sails')).value.title === 'Sail care' && w.find((x) => x.value.url.endsWith('charts')).value.title === 'Chart reading') ? 1 : 0, reason: JSON.stringify(w.map((x) => [x.rkey, x.value?.url])) }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

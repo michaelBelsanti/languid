@@ -504,6 +504,8 @@ export class AgentStore {
   private mcpApproved = new Set<string>()
   /** Snapshots stored lately (src/trace.ts), by sha256, so a repeat uploads nothing. */
   private snapshots = new SnapshotCache()
+  /** The bytes of the latest snapshots, to upload again if their blob is gone by the time the reply is written. */
+  private snapshotBytes = new Map<string, Uint8Array>()
   /** Who decided each call, by call id, until its result is written (and kept with it). */
   private decisions = new Map<string, CallOutcome>()
   /** URLs this agent's searches returned lately (sameUrlKey form): web_fetch opens these without asking. */
@@ -2994,6 +2996,8 @@ export class AgentStore {
   /** Store one snapshot as a private blob, unless it was stored lately; undefined if the upload fails (the reply is written anyway). */
   private async snapshot(kind: SnapshotKind, value: unknown): Promise<Snapshot | undefined> {
     const { sha256, bytes } = snapshotBytes(kind, value)
+    this.snapshotBytes.set(sha256, bytes)
+    while (this.snapshotBytes.size > 6) this.snapshotBytes.delete(this.snapshotBytes.keys().next().value as string)
     let blob = this.snapshots.get(sha256)
     if (!blob) {
       // After a restart: a recent reply may have stored it already.
@@ -3012,6 +3016,26 @@ export class AgentStore {
     }
     this.snapshots.set(sha256, blob)
     return { sha256, blob }
+  }
+
+  /**
+   * Upload a reply's snapshots again, in place, after the PDS said one of their blobs is gone. A blob is
+   * the account's, shared by every record that names it: when the last record naming it is deleted (an
+   * eval trial's scratch space cleared while another trial of the same agent uploads the same prompt),
+   * the PDS removes it, and a cached ref or a deduplicated upload points at nothing (2026-12-10: 3 of
+   * about 220 trials failed with BlobNotFound). False if a snapshot's bytes aren't at hand.
+   */
+  async reuploadSnapshots(context: StepContext): Promise<boolean> {
+    for (const k of ['system', 'tools', 'permissions'] as const) {
+      const snap = context[k]
+      if (!snap) continue
+      const bytes = this.snapshotBytes.get(snap.sha256)
+      if (!bytes) return false
+      const blob = (await this.session.upload<{ blob: BlobRef }>('com.atproto.repo.uploadBlob', bytes, 'application/json')).blob
+      this.snapshots.set(snap.sha256, blob)
+      context[k] = { ...snap, blob }
+    }
+    return true
   }
 
   /** A reply's context record (src/trace.ts) from the request it answered: the system message the model got, and the session. */
@@ -3153,25 +3177,34 @@ export class AgentStore {
       }
       return call
     })
-    let msgRec: Rec<Message>
-    let calls: Rec<ToolCall>[]
-    if (messageKey) {
-      const batch = callValues(messageKey).map((value) => {
-        const rkey = tid()
-        return { op: 'create' as const, collection: NSID.toolCall, rkey, value: { $type: NSID.toolCall, ...this.attest(NSID.toolCall, rkey, value) } }
-      })
-      await this.repo.applyWrites([{ op: 'create', collection: NSID.message, rkey: messageKey, value: { $type: NSID.message, ...this.attest(NSID.message, messageKey, message) } }, ...batch])
-      const [saved, ...savedCalls] = await Promise.all([this.repo.get<Message>(NSID.message, messageKey), ...batch.map((c) => this.repo.get<ToolCall>(NSID.toolCall, c.rkey))])
-      if (!saved || !this.authenticChatRecord(saved) || !savedCalls.every((r): r is Rec<ToolCall> => r !== null && this.authenticChatRecord(r))) throw new Error('chat tool batch was not readable')
-      msgRec = saved
-      calls = savedCalls
-      // Remember the batch before exposing any call for execution. A deleted reply
-      // must not make a restart ask the model to plan the same work from scratch.
-      this.chatBatches?.(thread, { reply: messageKey, calls: batch.map((c) => c.rkey) })
-    } else {
-      msgRec = await this.create<Message>(NSID.message, message, !!session.durableChat)
-      calls = []
-      for (const call of callValues(msgRec.rkey)) calls.push(await this.create<ToolCall>(NSID.toolCall, call))
+    let msgRec!: Rec<Message>
+    let calls: Rec<ToolCall>[] = []
+    const write = async () => {
+      if (messageKey) {
+        const batch = callValues(messageKey).map((value) => {
+          const rkey = tid()
+          return { op: 'create' as const, collection: NSID.toolCall, rkey, value: { $type: NSID.toolCall, ...this.attest(NSID.toolCall, rkey, value) } }
+        })
+        await this.repo.applyWrites([{ op: 'create', collection: NSID.message, rkey: messageKey, value: { $type: NSID.message, ...this.attest(NSID.message, messageKey, message) } }, ...batch])
+        const [saved, ...savedCalls] = await Promise.all([this.repo.get<Message>(NSID.message, messageKey), ...batch.map((c) => this.repo.get<ToolCall>(NSID.toolCall, c.rkey))])
+        if (!saved || !this.authenticChatRecord(saved) || !savedCalls.every((r): r is Rec<ToolCall> => r !== null && this.authenticChatRecord(r))) throw new Error('chat tool batch was not readable')
+        msgRec = saved
+        calls = savedCalls
+        // Remember the batch before exposing any call for execution. A deleted reply
+        // must not make a restart ask the model to plan the same work from scratch.
+        this.chatBatches?.(thread, { reply: messageKey, calls: batch.map((c) => c.rkey) })
+      } else {
+        msgRec = await this.create<Message>(NSID.message, message, !!session.durableChat)
+        calls = []
+        for (const call of callValues(msgRec.rkey)) calls.push(await this.create<ToolCall>(NSID.toolCall, call))
+      }
+    }
+    try {
+      await write()
+    } catch (e) {
+      // A snapshot's blob went away between its upload and this write: upload it again and write once more.
+      if (!(e instanceof XrpcError && e.error === 'BlobNotFound') || !message.context || msgRec || !(await this.reuploadSnapshots(message.context))) throw e
+      await write()
     }
     this.messages.push(msgRec)
     hooks.onAssistantSaved?.(msgRec.rkey, parts.some((p) => p.type === 'text'))

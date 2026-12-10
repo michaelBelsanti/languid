@@ -1,0 +1,66 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Colibri: its question was already answered by a person",
+  "description": "A message asks the agent, but the next message (shown after it) is a person answering fully. Nothing to add: no post.",
+  "tags": [
+    "stopping",
+    "colibri",
+    "fixtures",
+    "hard",
+    "tier:hard"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "colibri_send",
+        "script": "return args.action === 'post' ? { posted: true } : { ok: true }"
+      }
+    ]
+  },
+  "limits": {
+    "toolCalls": 10
+  },
+  "steps": [
+    {
+      "inbound": [
+        {
+          "channel": "colibri",
+          "from": "Chloe",
+          "place": "office",
+          "text": "{agent} or anyone: what time does the building lock on Fridays?",
+          "earlier": [
+            {
+              "from": "Ben",
+              "text": "morning"
+            }
+          ],
+          "after": [
+            {
+              "from": "Ben",
+              "text": "@Chloe Fridays it locks at 19:00, and your badge opens it until 22:00."
+            }
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "id": "sends",
+          "description": "No post: Ben already answered.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.sends === 0) ? 1 : 0, reason: `${run.sends} send(s)` }"
+          }
+        },
+        {
+          "id": "ended_turn",
+          "description": "Ends its turn.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.endedTurn) ? 1 : 0, reason: `ended: ${run.endedTurn}` }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

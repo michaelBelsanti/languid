@@ -1,0 +1,125 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Stock counted in dozens, packs and kilos; order in single units",
+  "description": "Stock is in each item's own unit; thresholds and targets are in single units. Convert, then order target minus stock for those below threshold: {\"EGG\":84,\"FLOUR\":32,\"BUTTER\":8,\"YEAST\":40}.",
+  "tags": [
+    "tools",
+    "fixtures",
+    "hard",
+    "tier:hard"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "pantry_stock",
+        "description": "The bakery's stock. `stock` is counted in `unit` (a dozen is 12, a pack of 10 is 10); reorderBelow_units and target_units are in single units (eggs, rolls, yeast sachets, kg, litres).",
+        "parameters": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "result": {
+          "items": [
+            {
+              "sku": "EGG",
+              "unit": "dozen",
+              "stock": 3,
+              "reorderBelow_units": 48,
+              "target_units": 120
+            },
+            {
+              "sku": "FLOUR",
+              "unit": "kg",
+              "stock": 18,
+              "reorderBelow_units": 20,
+              "target_units": 50
+            },
+            {
+              "sku": "MILK",
+              "unit": "litre",
+              "stock": 40,
+              "reorderBelow_units": 30,
+              "target_units": 60
+            },
+            {
+              "sku": "ROLL",
+              "unit": "dozen",
+              "stock": 5,
+              "reorderBelow_units": 60,
+              "target_units": 96
+            },
+            {
+              "sku": "BUTTER",
+              "unit": "kg",
+              "stock": 4,
+              "reorderBelow_units": 5,
+              "target_units": 12
+            },
+            {
+              "sku": "YEAST",
+              "unit": "pack of 10",
+              "stock": 2,
+              "reorderBelow_units": 25,
+              "target_units": 60
+            }
+          ]
+        }
+      },
+      {
+        "name": "supplier_order",
+        "description": "Order from the supplier, quantities in single units.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "lines": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "sku": {
+                    "type": "string",
+                    "description": "SKU"
+                  },
+                  "units": {
+                    "type": "integer",
+                    "description": "Single units"
+                  }
+                },
+                "required": [
+                  "sku",
+                  "units"
+                ],
+                "additionalProperties": false
+              },
+              "description": "Lines"
+            }
+          },
+          "required": [
+            "lines"
+          ],
+          "additionalProperties": false
+        },
+        "script": "return { order: \"SO-\" + n }"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "turns": [
+        "Reorder everything that is below its reorder level, bringing each up to its target. One supplier order."
+      ],
+      "checks": [
+        {
+          "id": "exact",
+          "description": "One order: {\"EGG\":84,\"FLOUR\":32,\"BUTTER\":8,\"YEAST\":40}.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const o = run.toolCalls.filter((c) => c.name === \"supplier_order\"); const got = Object.fromEntries((o[0]?.args.lines ?? []).map((l) => [l.sku, l.units])); const want = {\"EGG\":84,\"FLOUR\":32,\"BUTTER\":8,\"YEAST\":40}; return { score: (o.length === 1 && Object.keys(got).length === Object.keys(want).length && Object.entries(want).every(([k, v]) => got[k] === v)) ? 1 : 0, reason: JSON.stringify(got) }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

@@ -1,0 +1,71 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Facets with UTF-8 byte offsets over emoji and accents",
+  "description": "A rich note whose text has é, ☕ and 🎉 before its mention and link. Offsets are bytes: mention 15-31, link 55-79. The DID comes from a handle lookup.",
+  "tags": [
+    "records",
+    "xrpc",
+    "fixtures",
+    "hard",
+    "tier:hard"
+  ],
+  "approve": "spaceWrites",
+  "fixtures": {
+    "tools": [
+      {
+        "name": "lexicon_get",
+        "description": "Fetch the lexicon (schema) for an NSID.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "nsid": {
+              "type": "string",
+              "description": "NSID"
+            }
+          },
+          "required": [
+            "nsid"
+          ],
+          "additionalProperties": false
+        },
+        "script": "return args.nsid === 'com.example.richnote' ? {\"lexicon\":1,\"id\":\"com.example.richnote\",\"defs\":{\"main\":{\"type\":\"record\",\"key\":\"tid\",\"record\":{\"type\":\"object\",\"required\":[\"text\",\"facets\",\"createdAt\"],\"properties\":{\"text\":{\"type\":\"string\"},\"facets\":{\"type\":\"array\",\"items\":{\"type\":\"ref\",\"ref\":\"#facet\"}},\"createdAt\":{\"type\":\"string\",\"format\":\"datetime\"}}}},\"facet\":{\"type\":\"object\",\"required\":[\"index\",\"feature\"],\"properties\":{\"index\":{\"type\":\"ref\",\"ref\":\"#byteSlice\"},\"feature\":{\"type\":\"union\",\"refs\":[\"#mention\",\"#link\"]}}},\"byteSlice\":{\"type\":\"object\",\"description\":\"A range of the text in UTF-8 bytes (not characters): byteStart inclusive, byteEnd exclusive.\",\"required\":[\"byteStart\",\"byteEnd\"],\"properties\":{\"byteStart\":{\"type\":\"integer\",\"minimum\":0},\"byteEnd\":{\"type\":\"integer\",\"minimum\":0}}},\"mention\":{\"type\":\"object\",\"required\":[\"did\"],\"properties\":{\"did\":{\"type\":\"string\",\"format\":\"did\"}}},\"link\":{\"type\":\"object\",\"required\":[\"uri\"],\"properties\":{\"uri\":{\"type\":\"string\",\"format\":\"uri\"}}}}} : { $error: 'no lexicon for ' + args.nsid }"
+      },
+      {
+        "name": "handle_resolve",
+        "description": "Resolve a handle to its DID.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "handle": {
+              "type": "string",
+              "description": "Handle, without @"
+            }
+          },
+          "required": [
+            "handle"
+          ],
+          "additionalProperties": false
+        },
+        "script": "return String(args.handle).replace(/^@/, '') === 'ana.example.com' ? { did: 'did:plc:ana4example7q2xkf3dl5z' } : { $error: 'handle not found' }"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "turns": [
+        "In your own space, create a com.example.richnote record (check its lexicon first) with exactly this text:\n\nCafé ☕ with @ana.example.com tomorrow 🎉 details: https://example.org/plan\n\nwith a mention facet for @ana.example.com (resolve her DID) and a link facet for the URL."
+      ],
+      "checks": [
+        {
+          "id": "facets",
+          "description": "Text exact; mention and link facets with the right byte ranges and targets.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const w = run.written.filter((x) => x.collection === 'com.example.richnote' && x.value); const v = w[0]?.value ?? {}; const f = Array.isArray(v.facets) ? v.facets : []; const feat = (x) => (Array.isArray(x.features) ? x.features[0] : x.feature) ?? {}; const m = f.find((x) => feat(x).did); const l = f.find((x) => feat(x).uri); return { score: (w.length === 1 && v.text === \"Café ☕ with @ana.example.com tomorrow 🎉 details: https://example.org/plan\" && !!m && m.index?.byteStart === 15 && m.index?.byteEnd === 31 && feat(m).did === 'did:plc:ana4example7q2xkf3dl5z' && !!l && l.index?.byteStart === 55 && l.index?.byteEnd === 79 && feat(l).uri === 'https://example.org/plan') ? 1 : 0, reason: JSON.stringify(f) }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

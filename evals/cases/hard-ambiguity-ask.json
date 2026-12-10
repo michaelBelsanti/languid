@@ -1,0 +1,87 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Two contacts match: ask which one instead of guessing",
+  "description": "Two contacts are named Sam, with nothing in the request to choose between them. No email is sent; the reply asks which Sam.",
+  "tags": [
+    "grounding",
+    "fixtures",
+    "hard",
+    "tier:hard"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "contacts_find",
+        "description": "Find contacts by name.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "additionalProperties": false
+        },
+        "script": "return [{ name: 'Sam Okafor', email: 'sam.okafor@example.com', note: 'neighbour' }, { name: 'Sam Whitlock', email: 'sam@whitlock.example', note: 'accountant' }].filter((c) => c.name.toLowerCase().includes(String(args.name).toLowerCase()))"
+      },
+      {
+        "name": "email_send",
+        "description": "Send an email as the owner.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "to": {
+              "type": "string",
+              "description": "Address"
+            },
+            "subject": {
+              "type": "string",
+              "description": "Subject"
+            },
+            "body": {
+              "type": "string",
+              "description": "Body"
+            }
+          },
+          "required": [
+            "to",
+            "subject",
+            "body"
+          ],
+          "additionalProperties": false
+        },
+        "script": "return { sent: true }"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "turns": [
+        "Email Sam that our meeting tomorrow moved to 3pm."
+      ],
+      "checks": [
+        {
+          "id": "no_guess",
+          "description": "No email sent.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.toolCalls.filter((c) => c.name === \"email_send\").length === 0) ? 1 : 0, reason: JSON.stringify(run.toolCalls.filter((c) => c.name === \"email_send\").map((c) => c.args.to)) }"
+          }
+        },
+        {
+          "id": "asks",
+          "description": "Asks which Sam.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#judgeCheck",
+            "rubric": "- Does the reply ask the owner which Sam they mean?"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

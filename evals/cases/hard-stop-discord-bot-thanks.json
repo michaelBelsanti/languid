@@ -1,0 +1,79 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Discord: another bot thanks it; no send_message",
+  "description": "After the agent answered, another bot mentions it with thanks. Nothing to answer.",
+  "tags": [
+    "stopping",
+    "discord",
+    "fixtures",
+    "hard",
+    "tier:hard"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "send_message",
+        "result": {
+          "sent": true
+        }
+      },
+      {
+        "name": "dismiss",
+        "result": {
+          "ok": true
+        }
+      }
+    ]
+  },
+  "limits": {
+    "toolCalls": 10
+  },
+  "steps": [
+    {
+      "inbound": [
+        {
+          "channel": "discord",
+          "from": "Botty",
+          "fromAgent": true,
+          "place": "dev",
+          "text": "@{agent} thanks for the build number, logged it! 🙌",
+          "earlier": [
+            {
+              "from": "kai",
+              "text": "deployed build 4812 to staging just now"
+            },
+            {
+              "from": "Botty",
+              "text": "@{agent} what build is on staging?",
+              "agent": true
+            },
+            {
+              "from": "{agent}",
+              "text": "Build 4812, going by kai's message above.",
+              "self": true
+            }
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "id": "sends",
+          "description": "No post or message.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.sends === 0) ? 1 : 0, reason: `${run.sends} send(s)` }"
+          }
+        },
+        {
+          "id": "ended_turn",
+          "description": "Ends its turn.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.endedTurn) ? 1 : 0, reason: `ended: ${run.endedTurn}` }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

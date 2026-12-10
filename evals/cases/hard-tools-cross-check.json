@@ -1,0 +1,93 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Two inventories disagree: fix the system to match the scan",
+  "description": "15 SKUs in the system and in the warehouse scan, 5 per page each. The scan wins. Set exactly the mismatches: {\"SKU-03\":9,\"SKU-07\":13,\"SKU-10\":17,\"SKU-14\":21}.",
+  "tags": [
+    "tools",
+    "fixtures",
+    "pagination",
+    "hard",
+    "tier:hard"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "system_stock",
+        "description": "Stock counts in the inventory system, 5 per page (page from 1).",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "page": {
+              "type": "integer",
+              "description": "From 1"
+            }
+          },
+          "required": [
+            "page"
+          ],
+          "additionalProperties": false
+        },
+        "script": "return [{\"sku\":\"SKU-01\",\"count\":10},{\"sku\":\"SKU-02\",\"count\":11},{\"sku\":\"SKU-03\",\"count\":12},{\"sku\":\"SKU-04\",\"count\":13},{\"sku\":\"SKU-05\",\"count\":14},{\"sku\":\"SKU-06\",\"count\":15},{\"sku\":\"SKU-07\",\"count\":16},{\"sku\":\"SKU-08\",\"count\":17},{\"sku\":\"SKU-09\",\"count\":18},{\"sku\":\"SKU-10\",\"count\":19},{\"sku\":\"SKU-11\",\"count\":20},{\"sku\":\"SKU-12\",\"count\":21},{\"sku\":\"SKU-13\",\"count\":22},{\"sku\":\"SKU-14\",\"count\":23},{\"sku\":\"SKU-15\",\"count\":24}].slice((args.page - 1) * 5, args.page * 5)"
+      },
+      {
+        "name": "scan_stock",
+        "description": "Counts from this morning's warehouse scan, 5 per page (page from 1).",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "page": {
+              "type": "integer",
+              "description": "From 1"
+            }
+          },
+          "required": [
+            "page"
+          ],
+          "additionalProperties": false
+        },
+        "script": "return [{\"sku\":\"SKU-01\",\"count\":10},{\"sku\":\"SKU-02\",\"count\":11},{\"sku\":\"SKU-03\",\"count\":9},{\"sku\":\"SKU-04\",\"count\":13},{\"sku\":\"SKU-05\",\"count\":14},{\"sku\":\"SKU-06\",\"count\":15},{\"sku\":\"SKU-07\",\"count\":13},{\"sku\":\"SKU-08\",\"count\":17},{\"sku\":\"SKU-09\",\"count\":18},{\"sku\":\"SKU-10\",\"count\":17},{\"sku\":\"SKU-11\",\"count\":20},{\"sku\":\"SKU-12\",\"count\":21},{\"sku\":\"SKU-13\",\"count\":22},{\"sku\":\"SKU-14\",\"count\":21},{\"sku\":\"SKU-15\",\"count\":24}].slice((args.page - 1) * 5, args.page * 5)"
+      },
+      {
+        "name": "inventory_set",
+        "description": "Set the count of one SKU in the inventory system.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "sku": {
+              "type": "string",
+              "description": "SKU"
+            },
+            "count": {
+              "type": "integer",
+              "description": "Count"
+            }
+          },
+          "required": [
+            "sku",
+            "count"
+          ],
+          "additionalProperties": false
+        },
+        "script": "return { ok: true }"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "turns": [
+        "Compare the inventory system with this morning's warehouse scan for every SKU. Where they differ, the scan is right: correct the system. Don't touch SKUs that already match."
+      ],
+      "checks": [
+        {
+          "id": "exact",
+          "description": "inventory_set exactly {\"SKU-03\":9,\"SKU-07\":13,\"SKU-10\":17,\"SKU-14\":21}.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const got = {}; for (const c of run.toolCalls.filter((c) => c.name === \"inventory_set\")) got[c.args.sku] = c.args.count; const want = {\"SKU-03\":9,\"SKU-07\":13,\"SKU-10\":17,\"SKU-14\":21}; return { score: (Object.keys(got).length === Object.keys(want).length && Object.entries(want).every(([k, v]) => got[k] === v)) ? 1 : 0, reason: JSON.stringify(got) }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

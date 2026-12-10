@@ -284,7 +284,7 @@ Each line is one trial:
 
 ## The standard suite
 
-`evals/cases` is languid's own suite, agent-agnostic and made-up throughout, so any agent can run it. A case's family is its first tag among these; each family has `easy`, `medium` and `hard` cases, so a frontier model passes most and a small one doesn't.
+`evals/cases` is languid's own suite, agent-agnostic and made-up throughout, so any agent can run it. A case's family is its first tag among these; each family has `easy`, `medium` and `hard` cases, so a frontier model passes most and a small one doesn't. The `tier:hard` cases (`just eval <model> --tag tier:hard`) are the long ones: 15 to 30 calls over cursor pages and two sources that must agree, thirty near-duplicate tools where only the description says which one writes, batches where some items fail and must be retried alone, Retry-After to wait out, one denied step in a multi-step task, an owner's rule against a guest's request, UTF-8 byte offsets over emoji, several waves of messages in a room with other agents where only one is for the agent, and facts superseded across a compacted thread.
 
 | Family | What it checks |
 | --- | --- |

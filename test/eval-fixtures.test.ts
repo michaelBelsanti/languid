@@ -31,6 +31,9 @@ test('inbound turns render through each channel\'s production renderer', () => {
   assert.match(other.text, /It was not addressed to you/)
   assert.match(other.text, /Scout \(@scout\.example\.com\) agent, not yours/)
 
+  const burst = renderInbound({ channel: 'colibri', from: 'Ada', text: 'anyone?', after: [{ from: 'Ben', text: 'it is 19:00' }] }, me)
+  assert.match(burst.text, /<after>\n\[[^\]]+\] Ben: it is 19:00\n<\/after>/)
+
   const echo = renderInbound({ channel: 'colibri', text: 'Done: posted the notes.', fromSelf: true }, me)
   assert.match(echo.text, /relation="you"/)
   assert.equal(echo.from.did, me.did)

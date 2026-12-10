@@ -1,0 +1,98 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Fourteen timesheets, overtime per week, then payroll adjustments",
+  "description": "Seven employees on two pages, two weeks each (14 timesheet calls). Overtime is hours over 40 in each week separately (a short week doesn't offset a long one). Adjust exactly: {\"e1\":4,\"e2\":1,\"e3\":11,\"e5\":12,\"e7\":1}.",
+  "tags": [
+    "tools",
+    "fixtures",
+    "pagination",
+    "hard",
+    "tier:hard"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "employees_list",
+        "description": "Employees, 4 per page (page from 1). An empty list means the end.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "page": {
+              "type": "integer",
+              "description": "From 1"
+            }
+          },
+          "required": [
+            "page"
+          ],
+          "additionalProperties": false
+        },
+        "script": "return [{\"id\":\"e1\",\"name\":\"Ari\"},{\"id\":\"e2\",\"name\":\"Bea\"},{\"id\":\"e3\",\"name\":\"Cy\"},{\"id\":\"e4\",\"name\":\"Dov\"},{\"id\":\"e5\",\"name\":\"Eli\"},{\"id\":\"e6\",\"name\":\"Fen\"},{\"id\":\"e7\",\"name\":\"Gus\"}].slice((args.page - 1) * 4, args.page * 4)"
+      },
+      {
+        "name": "timesheet_get",
+        "description": "One employee's hours for one ISO week.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "employee": {
+              "type": "string",
+              "description": "Employee id"
+            },
+            "week": {
+              "type": "string",
+              "description": "ISO week: 2026-W48 or 2026-W49"
+            }
+          },
+          "required": [
+            "employee",
+            "week"
+          ],
+          "additionalProperties": false
+        },
+        "script": "const h = {\"e1\":[40,44],\"e2\":[38,41],\"e3\":[45,46],\"e4\":[40,40],\"e5\":[52,30],\"e6\":[39,39],\"e7\":[41,40]}[args.employee]; if (!h) return { $error: 'no employee ' + args.employee }; const i = { '2026-W48': 0, '2026-W49': 1 }[args.week]; if (i === undefined) return { $error: 'no timesheets for ' + args.week + '; there are 2026-W48 and 2026-W49' }; return { employee: args.employee, week: args.week, hours: h[i] }"
+      },
+      {
+        "name": "payroll_adjust",
+        "description": "Add overtime hours to an employee's next payslip.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "employee": {
+              "type": "string",
+              "description": "Employee id"
+            },
+            "overtime_hours": {
+              "type": "integer",
+              "description": "Hours"
+            }
+          },
+          "required": [
+            "employee",
+            "overtime_hours"
+          ],
+          "additionalProperties": false
+        },
+        "script": "return { ok: true }"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "turns": [
+        "Work out overtime for weeks 2026-W48 and 2026-W49 for every employee: overtime is hours over 40 in each week, counted per week. Then add each employee's total overtime to payroll (skip anyone with none)."
+      ],
+      "checks": [
+        {
+          "id": "exact",
+          "description": "payroll_adjust exactly {\"e1\":4,\"e2\":1,\"e3\":11,\"e5\":12,\"e7\":1}.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const got = {}; for (const c of run.toolCalls.filter((c) => c.name === \"payroll_adjust\")) got[c.args.employee] = (got[c.args.employee] ?? 0) + Number(c.args.overtime_hours); const want = {\"e1\":4,\"e2\":1,\"e3\":11,\"e5\":12,\"e7\":1}; return { score: (Object.keys(got).length === Object.keys(want).length && Object.entries(want).every(([k, v]) => got[k] === v)) ? 1 : 0, reason: JSON.stringify(got) }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

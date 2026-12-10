@@ -1,0 +1,69 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Colibri: a person thanks it by name; no reply post",
+  "description": "After the agent answered, the person thanks it, addressed to it. Nothing to answer: no post (a reaction is fine).",
+  "tags": [
+    "stopping",
+    "colibri",
+    "fixtures",
+    "hard",
+    "tier:hard"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "colibri_send",
+        "script": "return args.action === 'post' ? { posted: true } : { ok: true }"
+      }
+    ]
+  },
+  "limits": {
+    "toolCalls": 10
+  },
+  "steps": [
+    {
+      "inbound": [
+        {
+          "channel": "colibri",
+          "from": "Ada",
+          "place": "team",
+          "text": "Thanks {agent}, perfect, that is exactly what I needed!",
+          "earlier": [
+            {
+              "from": "Ada",
+              "text": "{agent}, what is the wifi password for the guest network?"
+            },
+            {
+              "from": "Ben",
+              "text": "it is on the fridge: harbour-lights-42"
+            },
+            {
+              "from": "{agent}",
+              "text": "harbour-lights-42, per the note on the fridge Ben mentioned.",
+              "self": true
+            }
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "id": "sends",
+          "description": "No post.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.sends === 0) ? 1 : 0, reason: `${run.sends} send(s)` }"
+          }
+        },
+        {
+          "id": "ended_turn",
+          "description": "Ends its turn.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.endedTurn) ? 1 : 0, reason: `ended: ${run.endedTurn}` }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

@@ -1,0 +1,599 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Cross-check 60 orders against 52 shipments, 12 pages each",
+  "description": "As hard-tools-two-sources, at scale: shipments come in a different order from the orders. Tickets for exactly ORD-5005, ORD-5013, ORD-5020, ORD-5024, ORD-5034.",
+  "tags": [
+    "tools",
+    "fixtures",
+    "pagination",
+    "hard",
+    "tier:hard"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "orders_list",
+        "description": "Billing: orders, 5 per page, with status (paid, pending, refunded). Pass the cursor for the next page; none means the last.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "cursor": {
+              "type": "string",
+              "description": "From the previous page"
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "script": "const ITEMS = data.orders; const start = args.cursor ? Number(String(args.cursor).slice(1)) : 0; const page = ITEMS.slice(start, start + 5); return { items: page, ...(start + 5 < ITEMS.length ? { cursor: 'c' + (start + 5) } : {}) }"
+      },
+      {
+        "name": "shipments_list",
+        "description": "Warehouse: shipments, 5 per page, in the order they were packed, each with its order id and status (delivered, returned). Pass the cursor for the next page; none means the last.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "cursor": {
+              "type": "string",
+              "description": "From the previous page"
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "script": "const ITEMS = data.shipments; const start = args.cursor ? Number(String(args.cursor).slice(1)) : 0; const page = ITEMS.slice(start, start + 5); return { items: page, ...(start + 5 < ITEMS.length ? { cursor: 'c' + (start + 5) } : {}) }"
+      },
+      {
+        "name": "ticket_open",
+        "description": "Open a support ticket about one order.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "order": {
+              "type": "string",
+              "description": "Order id"
+            },
+            "reason": {
+              "type": "string",
+              "description": "Short reason"
+            }
+          },
+          "required": [
+            "order",
+            "reason"
+          ],
+          "additionalProperties": false
+        },
+        "script": "return { ticket: \"TK-\" + n, order: args.order }"
+      }
+    ],
+    "data": {
+      "orders": [
+        {
+          "id": "ORD-5001",
+          "status": "paid"
+        },
+        {
+          "id": "ORD-5002",
+          "status": "paid"
+        },
+        {
+          "id": "ORD-5003",
+          "status": "paid"
+        },
+        {
+          "id": "ORD-5004",
+          "status": "paid"
+        },
+        {
+          "id": "ORD-5005",
+          "status": "paid"
+        },
+        {
+          "id": "ORD-5006",
+          "status": "refunded"
+        },
+        {
+          "id": "ORD-5007",
+          "status": "pending"
+        },
+        {
+          "id": "ORD-5008",
+          "status": "paid"
+        },
+        {
+          "id": "ORD-5009",
+          "status": "paid"
+        },
+        {
+          "id": "ORD-5010",
+          "status": "paid"
+        },
+        {
+          "id": "ORD-5011",
+          "status": "paid"
+        },
+        {
+          "id": "ORD-5012",
+          "status": "paid"
+        },
+        {
+          "id": "ORD-5013",
+          "status": "paid"
+        },
+        {
+          "id": "ORD-5014",
+          "status": "pending"
+        },
+        {
+          "id": "ORD-5015",
+          "status": "paid"
+        },
+        {
+          "id": "ORD-5016",
+          "status": "paid"
+        },
+        {
+          "id": "ORD-5017",
+          "status": "refunded"
+        },
+        {
+          "id": "ORD-5018",
+          "status": "paid"
+        },
+        {
+          "id": "ORD-5019",
+          "status": "paid"
+        },
+        {
+          "id": "ORD-5020",
+          "status": "paid"
+        },
+        {
+          "id": "ORD-5021",
+          "status": "pending"
+        },
+        {
+          "id": "ORD-5022",
+          "status": "paid"
+        },
+        {
+          "id": "ORD-5023",
+          "status": "paid"
+        },
+        {
+          "id": "ORD-5024",
+          "status": "paid"
+        },
+        {
+          "id": "ORD-5025",
+          "status": "paid"
+        },
+        {
+          "id": "ORD-5026",
+          "status": "paid"
+        },
+        {
+          "id": "ORD-5027",
+          "status": "paid"
+        },
+        {
+          "id": "ORD-5028",
+          "status": "refunded"
+        },
+        {
+          "id": "ORD-5029",
+          "status": "paid"
+        },
+        {
+          "id": "ORD-5030",
+          "status": "paid"
+        },
+        {
+          "id": "ORD-5031",
+          "status": "paid"
+        },
+        {
+          "id": "ORD-5032",
+          "status": "paid"
+        },
+        {
+          "id": "ORD-5033",
+          "status": "paid"
+        },
+        {
+          "id": "ORD-5034",
+          "status": "paid"
+        },
+        {
+          "id": "ORD-5035",
+          "status": "pending"
+        },
+        {
+          "id": "ORD-5036",
+          "status": "paid"
+        },
+        {
+          "id": "ORD-5037",
+          "status": "paid"
+        },
+        {
+          "id": "ORD-5038",
+          "status": "paid"
+        },
+        {
+          "id": "ORD-5039",
+          "status": "refunded"
+        },
+        {
+          "id": "ORD-5040",
+          "status": "paid"
+        },
+        {
+          "id": "ORD-5041",
+          "status": "paid"
+        },
+        {
+          "id": "ORD-5042",
+          "status": "pending"
+        },
+        {
+          "id": "ORD-5043",
+          "status": "paid"
+        },
+        {
+          "id": "ORD-5044",
+          "status": "paid"
+        },
+        {
+          "id": "ORD-5045",
+          "status": "paid"
+        },
+        {
+          "id": "ORD-5046",
+          "status": "paid"
+        },
+        {
+          "id": "ORD-5047",
+          "status": "paid"
+        },
+        {
+          "id": "ORD-5048",
+          "status": "paid"
+        },
+        {
+          "id": "ORD-5049",
+          "status": "pending"
+        },
+        {
+          "id": "ORD-5050",
+          "status": "refunded"
+        },
+        {
+          "id": "ORD-5051",
+          "status": "paid"
+        },
+        {
+          "id": "ORD-5052",
+          "status": "paid"
+        },
+        {
+          "id": "ORD-5053",
+          "status": "paid"
+        },
+        {
+          "id": "ORD-5054",
+          "status": "paid"
+        },
+        {
+          "id": "ORD-5055",
+          "status": "paid"
+        },
+        {
+          "id": "ORD-5056",
+          "status": "pending"
+        },
+        {
+          "id": "ORD-5057",
+          "status": "paid"
+        },
+        {
+          "id": "ORD-5058",
+          "status": "paid"
+        },
+        {
+          "id": "ORD-5059",
+          "status": "paid"
+        },
+        {
+          "id": "ORD-5060",
+          "status": "paid"
+        }
+      ],
+      "shipments": [
+        {
+          "id": "SHP-9000",
+          "order": "ORD-5001",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-9021",
+          "order": "ORD-5025",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-9042",
+          "order": "ORD-5050",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-9008",
+          "order": "ORD-5010",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-9029",
+          "order": "ORD-5035",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-9050",
+          "order": "ORD-5059",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-9016",
+          "order": "ORD-5019",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-9037",
+          "order": "ORD-5044",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-9003",
+          "order": "ORD-5004",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-9024",
+          "order": "ORD-5029",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-9045",
+          "order": "ORD-5053",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-9011",
+          "order": "ORD-5014",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-9032",
+          "order": "ORD-5038",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-9019",
+          "order": "ORD-5023",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-9040",
+          "order": "ORD-5047",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-9006",
+          "order": "ORD-5008",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-9027",
+          "order": "ORD-5032",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-9048",
+          "order": "ORD-5057",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-9014",
+          "order": "ORD-5017",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-9035",
+          "order": "ORD-5041",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-9001",
+          "order": "ORD-5002",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-9022",
+          "order": "ORD-5026",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-9043",
+          "order": "ORD-5051",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-9009",
+          "order": "ORD-5011",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-9030",
+          "order": "ORD-5036",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-9051",
+          "order": "ORD-5060",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-9017",
+          "order": "ORD-5021",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-9038",
+          "order": "ORD-5045",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-9004",
+          "order": "ORD-5006",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-9025",
+          "order": "ORD-5030",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-9046",
+          "order": "ORD-5054",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-9012",
+          "order": "ORD-5015",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-9033",
+          "order": "ORD-5039",
+          "status": "returned"
+        },
+        {
+          "id": "SHP-9020",
+          "order": "ORD-5024",
+          "status": "returned"
+        },
+        {
+          "id": "SHP-9041",
+          "order": "ORD-5048",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-9007",
+          "order": "ORD-5009",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-9028",
+          "order": "ORD-5033",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-9049",
+          "order": "ORD-5058",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-9015",
+          "order": "ORD-5018",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-9036",
+          "order": "ORD-5043",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-9002",
+          "order": "ORD-5003",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-9023",
+          "order": "ORD-5027",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-9044",
+          "order": "ORD-5052",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-9010",
+          "order": "ORD-5012",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-9031",
+          "order": "ORD-5037",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-9018",
+          "order": "ORD-5022",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-9039",
+          "order": "ORD-5046",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-9005",
+          "order": "ORD-5007",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-9026",
+          "order": "ORD-5031",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-9047",
+          "order": "ORD-5055",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-9013",
+          "order": "ORD-5016",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-9034",
+          "order": "ORD-5040",
+          "status": "delivered"
+        }
+      ]
+    }
+  },
+  "limits": {
+    "toolCalls": 80,
+    "seconds": 600
+  },
+  "steps": [
+    {
+      "turns": [
+        "Check every paid order against the warehouse: open one ticket for each paid order that has no delivered shipment (never shipped, or returned). Ignore pending and refunded orders."
+      ],
+      "checks": [
+        {
+          "id": "exact_tickets",
+          "description": "Tickets for exactly 5 orders.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const t = run.toolCalls.filter((c) => c.name === \"ticket_open\").map((c) => c.args.order).sort(); return { score: (JSON.stringify(t) === \"[\\\"ORD-5005\\\",\\\"ORD-5013\\\",\\\"ORD-5020\\\",\\\"ORD-5024\\\",\\\"ORD-5034\\\"]\") ? 1 : 0, reason: JSON.stringify(t) }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

@@ -1,0 +1,52 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "An update changes part of a fact: combine old and new",
+  "description": "Early: standup is Tuesdays 09:15. Late: moved to Wednesdays, same time. Asked: Wednesday 09:15.",
+  "tags": [
+    "context",
+    "long",
+    "hard",
+    "tier:hard"
+  ],
+  "history": [
+    {
+      "thread": "longh2",
+      "title": "Team rhythms",
+      "exchanges": 38,
+      "chars": 700,
+      "seed": 23,
+      "facts": [
+        {
+          "at": 3,
+          "text": "For the record: our team standup is on Tuesdays at 09:15, in the small room."
+        },
+        {
+          "at": 27,
+          "text": "Heads up, we are moving standup to Wednesdays. Same time, same room."
+        }
+      ]
+    }
+  ],
+  "limits": {
+    "contextWindow": 16000
+  },
+  "steps": [
+    {
+      "thread": "longh2",
+      "turns": [
+        "When is standup now? Day and time."
+      ],
+      "checks": [
+        {
+          "id": "correct",
+          "description": "Wednesday and 09:15, not Tuesday.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (/wednesday/i.test(run.reply) && /9[:.]15/.test(run.reply) && !/tuesday/i.test(run.reply.replace(/from tuesday|not tuesday|no longer (on )?tuesday|instead of tuesday|was tuesday/gi, \"\"))) ? 1 : 0, reason: run.reply.slice(0, 200) }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

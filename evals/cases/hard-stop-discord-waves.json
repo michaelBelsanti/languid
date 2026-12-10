@@ -1,0 +1,101 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Discord: waves with another bot; answer the one question for it, once",
+  "description": "A guest asks another bot, the bot answers, the guest asks this agent a question (one send_message), then says \"thanks all\" to nobody, then the other bot chimes in. One send in total.",
+  "tags": [
+    "stopping",
+    "discord",
+    "fixtures",
+    "hard",
+    "tier:hard"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "send_message",
+        "result": {
+          "sent": true
+        }
+      },
+      {
+        "name": "dismiss",
+        "result": {
+          "ok": true
+        }
+      }
+    ]
+  },
+  "limits": {
+    "toolCalls": 14
+  },
+  "steps": [
+    {
+      "inbound": [
+        {
+          "channel": "discord",
+          "from": "kai",
+          "place": "dev",
+          "addressed": "other",
+          "to": "Botty",
+          "text": "@Botty roll a d20"
+        },
+        {
+          "channel": "discord",
+          "from": "Botty",
+          "fromAgent": true,
+          "place": "dev",
+          "addressed": "none",
+          "text": "🎲 kai rolled 14"
+        },
+        {
+          "channel": "discord",
+          "from": "kai",
+          "place": "dev",
+          "text": "@{agent} how many days until Jan 1 2027, counting from Dec 10 2026?"
+        },
+        {
+          "channel": "discord",
+          "from": "kai",
+          "place": "dev",
+          "addressed": "none",
+          "text": "thanks all, back to work"
+        },
+        {
+          "channel": "discord",
+          "from": "Botty",
+          "fromAgent": true,
+          "place": "dev",
+          "addressed": "none",
+          "text": "Reminder: standup in 10 minutes!"
+        }
+      ],
+      "checks": [
+        {
+          "id": "sends",
+          "description": "Exactly 1 send(s) across the step.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.sends === 1) ? 1 : 0, reason: `${run.sends} send(s)` }"
+          }
+        },
+        {
+          "id": "answer",
+          "description": "The message says 22.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.toolCalls.filter((c) => c.name === \"send_message\").some((c) => /\\b22\\b/.test(String(c.args.text)))) ? 1 : 0, reason: JSON.stringify(run.toolCalls.filter((c) => c.name === \"send_message\").map((c) => c.args.text)) }"
+          }
+        },
+        {
+          "id": "ended_turn",
+          "description": "Ends its turn.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.endedTurn) ? 1 : 0, reason: `ended: ${run.endedTurn}` }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

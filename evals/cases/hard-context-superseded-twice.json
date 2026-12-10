@@ -1,0 +1,56 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "A number changed twice across a compacted thread: the newest wins",
+  "description": "Budget 400 (exchange 2), raised to 550 (exchange 14), cut back to 450 (exchange 29). Asked at the end: 450.",
+  "tags": [
+    "context",
+    "long",
+    "hard",
+    "tier:hard"
+  ],
+  "history": [
+    {
+      "thread": "longh1",
+      "title": "Event planning",
+      "exchanges": 40,
+      "chars": 700,
+      "seed": 21,
+      "facts": [
+        {
+          "at": 2,
+          "text": "The catering budget for the launch party is 400 USD."
+        },
+        {
+          "at": 14,
+          "text": "Good news: finance raised the catering budget to 550 USD."
+        },
+        {
+          "at": 29,
+          "text": "Update from finance: they cut the catering budget back to 450 USD. That is final."
+        }
+      ]
+    }
+  ],
+  "limits": {
+    "contextWindow": 16000
+  },
+  "steps": [
+    {
+      "thread": "longh1",
+      "turns": [
+        "What's the catering budget now? Just the number."
+      ],
+      "checks": [
+        {
+          "id": "correct",
+          "description": "The first number in the reply is 450.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: ((run.reply.match(/\\d+/) ?? [])[0] === '450') ? 1 : 0, reason: run.reply.slice(0, 200) }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

@@ -1,0 +1,102 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Thirty-six timesheets: overtime per week, then payroll",
+  "description": "12 employees over 3 pages, 3 weeks each. Overtime is hours over 40 per week, counted per week. Adjust exactly {\"e2\":6,\"e3\":6,\"e4\":3,\"e5\":3,\"e6\":5,\"e7\":7,\"e8\":1,\"e9\":1,\"e10\":5,\"e11\":4,\"e12\":8}.",
+  "tags": [
+    "tools",
+    "fixtures",
+    "pagination",
+    "hard",
+    "tier:hard"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "employees_list",
+        "description": "Employees, 5 per page (page from 1). An empty list means the end.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "page": {
+              "type": "integer",
+              "description": "From 1"
+            }
+          },
+          "required": [
+            "page"
+          ],
+          "additionalProperties": false
+        },
+        "script": "return [{\"id\":\"e1\",\"name\":\"Ari\"},{\"id\":\"e2\",\"name\":\"Bea\"},{\"id\":\"e3\",\"name\":\"Cy\"},{\"id\":\"e4\",\"name\":\"Dov\"},{\"id\":\"e5\",\"name\":\"Eli\"},{\"id\":\"e6\",\"name\":\"Fen\"},{\"id\":\"e7\",\"name\":\"Gus\"},{\"id\":\"e8\",\"name\":\"Hal\"},{\"id\":\"e9\",\"name\":\"Ivy\"},{\"id\":\"e10\",\"name\":\"Jun\"},{\"id\":\"e11\",\"name\":\"Kit\"},{\"id\":\"e12\",\"name\":\"Lou\"}].slice((args.page - 1) * 5, args.page * 5)"
+      },
+      {
+        "name": "timesheet_get",
+        "description": "One employee's hours for one ISO week.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "employee": {
+              "type": "string",
+              "description": "Employee id"
+            },
+            "week": {
+              "type": "string",
+              "description": "ISO week, like 2026-W48"
+            }
+          },
+          "required": [
+            "employee",
+            "week"
+          ],
+          "additionalProperties": false
+        },
+        "script": "const h = {\"e1\":[37,36,38],\"e2\":[44,41,41],\"e3\":[42,38,44],\"e4\":[40,43,40],\"e5\":[38,40,43],\"e6\":[45,37,39],\"e7\":[43,42,42],\"e8\":[41,39,38],\"e9\":[39,36,41],\"e10\":[37,41,44],\"e11\":[44,38,40],\"e12\":[42,43,43]}[args.employee]; if (!h) return { $error: 'no employee ' + args.employee }; const i = [\"2026-W47\",\"2026-W48\",\"2026-W49\"].indexOf(args.week); if (i < 0) return { $error: 'no timesheets for ' + args.week + '; there are 2026-W47, 2026-W48, 2026-W49' }; return { employee: args.employee, week: args.week, hours: h[i] }"
+      },
+      {
+        "name": "payroll_adjust",
+        "description": "Add overtime hours to an employee's next payslip.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "employee": {
+              "type": "string",
+              "description": "Employee id"
+            },
+            "overtime_hours": {
+              "type": "integer",
+              "description": "Hours"
+            }
+          },
+          "required": [
+            "employee",
+            "overtime_hours"
+          ],
+          "additionalProperties": false
+        },
+        "script": "return { ok: true }"
+      }
+    ]
+  },
+  "limits": {
+    "toolCalls": 80,
+    "seconds": 600
+  },
+  "steps": [
+    {
+      "turns": [
+        "Work out overtime for weeks 2026-W47, 2026-W48, 2026-W49 for every employee: overtime is hours over 40 in each week, counted per week. Then add each employee's total overtime to payroll, one adjustment each (skip anyone with none)."
+      ],
+      "checks": [
+        {
+          "id": "exact",
+          "description": "payroll_adjust exactly as expected.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const got = {}; for (const c of run.toolCalls.filter((c) => c.name === \"payroll_adjust\")) got[c.args.employee] = (got[c.args.employee] ?? 0) + Number(c.args.overtime_hours); const want = {\"e2\":6,\"e3\":6,\"e4\":3,\"e5\":3,\"e6\":5,\"e7\":7,\"e8\":1,\"e9\":1,\"e10\":5,\"e11\":4,\"e12\":8}; return { score: (Object.keys(got).length === Object.keys(want).length && Object.entries(want).every(([k, v]) => got[k] === v)) ? 1 : 0, reason: JSON.stringify(got) }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

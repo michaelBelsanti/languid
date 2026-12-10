@@ -655,6 +655,15 @@
             "ref": "#inboundEarlier"
           },
           "description": "Earlier messages in the place, oldest first."
+        },
+        "after": {
+          "type": "array",
+          "maxLength": 10,
+          "items": {
+            "type": "ref",
+            "ref": "#inboundEarlier"
+          },
+          "description": "Colibri: messages written just after it in the same burst, shown with it."
         }
       }
     },

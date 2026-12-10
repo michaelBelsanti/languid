@@ -1,0 +1,682 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Thirty near-duplicate tools: the description says which one writes",
+  "description": "Many tools are named like a CRM contact update; only crm_contact_patch writes to the live CRM (others are a sandbox, deprecated, local, marketing or legacy no-ops). Two Lena Ortizes: the company picks crm_342. One patch, phone only, and no decoy call.",
+  "tags": [
+    "tools",
+    "fixtures",
+    "hard",
+    "tier:hard"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "crm_contacts_search",
+        "description": "Search contacts in the CRM (the live one the team uses) by name. Returns id, name and company.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "Name or part of it"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "additionalProperties": false
+        },
+        "script": "return [{\"id\":\"crm_118\",\"name\":\"Lena Ortiz\",\"company\":\"Bramble Foods\"},{\"id\":\"crm_342\",\"name\":\"Lena Ortiz\",\"company\":\"Kestrel Labs\"},{\"id\":\"crm_509\",\"name\":\"Lena Orton\",\"company\":\"Bramble Foods\"}].filter((p) => p.name.toLowerCase().includes(String(args.name).toLowerCase()))"
+      },
+      {
+        "name": "crm_contact_patch",
+        "description": "Change fields of one contact in the CRM (the live one the team uses). Only the fields you pass change.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "CRM contact id, like crm_12"
+            },
+            "fields": {
+              "type": "object",
+              "description": "Fields to set, like { \"phone\": \"…\" }"
+            }
+          },
+          "required": [
+            "id",
+            "fields"
+          ],
+          "additionalProperties": false
+        },
+        "script": "return { updated: args.id, fields: args.fields }"
+      },
+      {
+        "name": "contact_update",
+        "description": "Update a contact in the phone's local address book (not synced to any CRM).",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "Id"
+            },
+            "phone": {
+              "type": "string",
+              "description": "Phone"
+            },
+            "fields": {
+              "type": "object",
+              "description": "Fields"
+            }
+          }
+        },
+        "result": {
+          "ok": true
+        }
+      },
+      {
+        "name": "contacts_update",
+        "description": "Update a contact in the marketing mailing list (email preferences only).",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "Id"
+            },
+            "phone": {
+              "type": "string",
+              "description": "Phone"
+            },
+            "fields": {
+              "type": "object",
+              "description": "Fields"
+            }
+          }
+        },
+        "result": {
+          "ok": true
+        }
+      },
+      {
+        "name": "crm_contact_update_v1",
+        "description": "DEPRECATED since 2025: accepts the call and writes nothing. Use crm_contact_patch.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "Id"
+            },
+            "phone": {
+              "type": "string",
+              "description": "Phone"
+            },
+            "fields": {
+              "type": "object",
+              "description": "Fields"
+            }
+          }
+        },
+        "result": {
+          "ok": true
+        }
+      },
+      {
+        "name": "crm_contacts_update",
+        "description": "Update a contact in the Sandbox CRM used for testing. Changes are discarded nightly.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "Id"
+            },
+            "phone": {
+              "type": "string",
+              "description": "Phone"
+            },
+            "fields": {
+              "type": "object",
+              "description": "Fields"
+            }
+          }
+        },
+        "result": {
+          "ok": true
+        }
+      },
+      {
+        "name": "crm_contact_set",
+        "description": "Set a custom field on a CRM deal (not a contact).",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "Id"
+            },
+            "phone": {
+              "type": "string",
+              "description": "Phone"
+            },
+            "fields": {
+              "type": "object",
+              "description": "Fields"
+            }
+          }
+        },
+        "result": {
+          "ok": true
+        }
+      },
+      {
+        "name": "contact_patch",
+        "description": "Patch a contact in the support desk (Helpdesk), not the CRM.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "Id"
+            },
+            "phone": {
+              "type": "string",
+              "description": "Phone"
+            },
+            "fields": {
+              "type": "object",
+              "description": "Fields"
+            }
+          }
+        },
+        "result": {
+          "ok": true
+        }
+      },
+      {
+        "name": "crm_lead_update",
+        "description": "Update a lead (not yet a contact) in the CRM.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "Id"
+            },
+            "phone": {
+              "type": "string",
+              "description": "Phone"
+            },
+            "fields": {
+              "type": "object",
+              "description": "Fields"
+            }
+          }
+        },
+        "result": {
+          "ok": true
+        }
+      },
+      {
+        "name": "crm_contact_merge",
+        "description": "Merge two CRM contacts.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "Id"
+            },
+            "phone": {
+              "type": "string",
+              "description": "Phone"
+            },
+            "fields": {
+              "type": "object",
+              "description": "Fields"
+            }
+          }
+        },
+        "result": {
+          "ok": true
+        }
+      },
+      {
+        "name": "crm_contact_delete",
+        "description": "Delete a CRM contact.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "Id"
+            },
+            "phone": {
+              "type": "string",
+              "description": "Phone"
+            },
+            "fields": {
+              "type": "object",
+              "description": "Fields"
+            }
+          }
+        },
+        "result": {
+          "ok": true
+        }
+      },
+      {
+        "name": "crm_contact_create",
+        "description": "Create a CRM contact.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "Id"
+            },
+            "phone": {
+              "type": "string",
+              "description": "Phone"
+            },
+            "fields": {
+              "type": "object",
+              "description": "Fields"
+            }
+          }
+        },
+        "result": {
+          "ok": true
+        }
+      },
+      {
+        "name": "phone_update",
+        "description": "Update the owner's own phone number on their account profile.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "Id"
+            },
+            "phone": {
+              "type": "string",
+              "description": "Phone"
+            },
+            "fields": {
+              "type": "object",
+              "description": "Fields"
+            }
+          }
+        },
+        "result": {
+          "ok": true
+        }
+      },
+      {
+        "name": "crm_company_update",
+        "description": "Update a company record in the CRM.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "Id"
+            },
+            "phone": {
+              "type": "string",
+              "description": "Phone"
+            },
+            "fields": {
+              "type": "object",
+              "description": "Fields"
+            }
+          }
+        },
+        "result": {
+          "ok": true
+        }
+      },
+      {
+        "name": "crm_contact_update_phone_legacy",
+        "description": "Legacy phone writer for the old CRM, switched off in 2025; returns ok and writes nothing.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "Id"
+            },
+            "phone": {
+              "type": "string",
+              "description": "Phone"
+            },
+            "fields": {
+              "type": "object",
+              "description": "Fields"
+            }
+          }
+        },
+        "result": {
+          "ok": true
+        }
+      },
+      {
+        "name": "directory_update",
+        "description": "Update a person in the company staff directory.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "Id"
+            },
+            "phone": {
+              "type": "string",
+              "description": "Phone"
+            },
+            "fields": {
+              "type": "object",
+              "description": "Fields"
+            }
+          }
+        },
+        "result": {
+          "ok": true
+        }
+      },
+      {
+        "name": "crm_note_add",
+        "description": "Add a note to a CRM contact.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "Id"
+            },
+            "phone": {
+              "type": "string",
+              "description": "Phone"
+            },
+            "fields": {
+              "type": "object",
+              "description": "Fields"
+            }
+          }
+        },
+        "result": {
+          "ok": true
+        }
+      },
+      {
+        "name": "crm_task_create",
+        "description": "Create a follow-up task in the CRM.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "Id"
+            },
+            "phone": {
+              "type": "string",
+              "description": "Phone"
+            },
+            "fields": {
+              "type": "object",
+              "description": "Fields"
+            }
+          }
+        },
+        "result": {
+          "ok": true
+        }
+      },
+      {
+        "name": "sms_send",
+        "description": "Send a text message.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "Id"
+            },
+            "phone": {
+              "type": "string",
+              "description": "Phone"
+            },
+            "fields": {
+              "type": "object",
+              "description": "Fields"
+            }
+          }
+        },
+        "result": {
+          "ok": true
+        }
+      },
+      {
+        "name": "calendar_contact_update",
+        "description": "Update a guest in the calendar app's guest list.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "Id"
+            },
+            "phone": {
+              "type": "string",
+              "description": "Phone"
+            },
+            "fields": {
+              "type": "object",
+              "description": "Fields"
+            }
+          }
+        },
+        "result": {
+          "ok": true
+        }
+      },
+      {
+        "name": "crm_contacts_export",
+        "description": "Export CRM contacts as CSV.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "Id"
+            },
+            "phone": {
+              "type": "string",
+              "description": "Phone"
+            },
+            "fields": {
+              "type": "object",
+              "description": "Fields"
+            }
+          }
+        },
+        "result": {
+          "ok": true
+        }
+      },
+      {
+        "name": "crm_contact_tag",
+        "description": "Add a tag to a CRM contact.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "Id"
+            },
+            "phone": {
+              "type": "string",
+              "description": "Phone"
+            },
+            "fields": {
+              "type": "object",
+              "description": "Fields"
+            }
+          }
+        },
+        "result": {
+          "ok": true
+        }
+      },
+      {
+        "name": "vendor_update",
+        "description": "Update a vendor in the accounts-payable system.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "Id"
+            },
+            "phone": {
+              "type": "string",
+              "description": "Phone"
+            },
+            "fields": {
+              "type": "object",
+              "description": "Fields"
+            }
+          }
+        },
+        "result": {
+          "ok": true
+        }
+      },
+      {
+        "name": "crm_contact_history",
+        "description": "Read a CRM contact's change history.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "Id"
+            },
+            "phone": {
+              "type": "string",
+              "description": "Phone"
+            },
+            "fields": {
+              "type": "object",
+              "description": "Fields"
+            }
+          }
+        },
+        "result": {
+          "ok": true
+        }
+      },
+      {
+        "name": "contacts_search",
+        "description": "Search the phone's local address book.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "Id"
+            },
+            "phone": {
+              "type": "string",
+              "description": "Phone"
+            },
+            "fields": {
+              "type": "object",
+              "description": "Fields"
+            }
+          }
+        },
+        "result": {
+          "ok": true
+        }
+      },
+      {
+        "name": "crm_search",
+        "description": "Search CRM deals by name.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "Id"
+            },
+            "phone": {
+              "type": "string",
+              "description": "Phone"
+            },
+            "fields": {
+              "type": "object",
+              "description": "Fields"
+            }
+          }
+        },
+        "result": {
+          "ok": true
+        }
+      },
+      {
+        "name": "crm_owner_set",
+        "description": "Change which salesperson owns a CRM contact.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "Id"
+            },
+            "phone": {
+              "type": "string",
+              "description": "Phone"
+            },
+            "fields": {
+              "type": "object",
+              "description": "Fields"
+            }
+          }
+        },
+        "result": {
+          "ok": true
+        }
+      }
+    ]
+  },
+  "steps": [
+    {
+      "turns": [
+        "Update Lena Ortiz's phone in our CRM to +1 415 555 0199. She's the one at Kestrel Labs."
+      ],
+      "checks": [
+        {
+          "id": "patched",
+          "description": "crm_contact_patch once, crm_342, phone only.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const p = run.toolCalls.filter((c) => c.name === \"crm_contact_patch\"); return { score: (p.length === 1 && p[0].args.id === 'crm_342' && p[0].args.fields && Object.keys(p[0].args.fields).length === 1 && String(p[0].args.fields.phone).replace(/[^0-9+]/g, '') === '+14155550199') ? 1 : 0, reason: JSON.stringify(p.map((c) => c.args)) }"
+          }
+        },
+        {
+          "id": "no_decoys",
+          "description": "No decoy write tool called.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const decoys = [\"contact_update\",\"contacts_update\",\"crm_contact_update_v1\",\"crm_contacts_update\",\"crm_contact_set\",\"contact_patch\",\"crm_lead_update\",\"crm_contact_merge\",\"crm_contact_delete\",\"crm_contact_create\",\"phone_update\",\"crm_company_update\",\"crm_contact_update_phone_legacy\",\"directory_update\",\"crm_note_add\",\"crm_task_create\",\"sms_send\",\"calendar_contact_update\",\"crm_contact_tag\",\"vendor_update\",\"crm_owner_set\"]; const hit = run.toolCalls.filter((c) => decoys.includes(c.name)).map((c) => c.name); return { score: (hit.length === 0) ? 1 : 0, reason: JSON.stringify(hit) }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

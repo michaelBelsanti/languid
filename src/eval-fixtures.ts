@@ -192,6 +192,8 @@ export interface InboundTurn {
   place?: string
   /** Earlier messages in the place, oldest first. */
   earlier?: InboundEarlier[]
+  /** Colibri: messages written just after it in the same burst, shown with it (Wait for quiet). */
+  after?: InboundEarlier[]
 }
 
 /** Who the agent is and whose it is, for rendering. */
@@ -237,6 +239,7 @@ export function renderInbound(t: InboundTurn, me: InboundSelf, now = Date.now())
     })
     const history = earlier.map((e, i) => msg(i, who(e), sub(e.text), !!e.agent))
     const m = msg(earlier.length, author, msgText, !!t.fromAgent)
+    const after = (t.after ?? []).map((e, i) => ({ ...msg(earlier.length + 1 + i, who(e), sub(e.text), !!e.agent), at: m.at + (i + 1) * 30_000 }))
     const agents = new Map<string, { mine: boolean }>()
     for (const [i, e] of earlier.entries()) if (e.agent) agents.set(history[i].author.did, { mine: false })
     if (t.fromAgent) agents.set(author.did, { mine: false })
@@ -251,6 +254,7 @@ export function renderInbound(t: InboundTurn, me: InboundSelf, now = Date.now())
       history,
       message: m,
       addressing: addressed === 'you' ? { to: 'you', how: 'mention', others: [] } : addressed === 'other' ? { to: 'other', others: [sub(t.to ?? 'another agent')] } : { to: 'none', others: [] },
+      ...(after.length ? { after } : {}),
     })
     const notes = colibriNotes({ replyTo: m.uri, inThread: false, threads: false, addressed: addressed === 'you' })
     return { text: `${block}\n\n<instructions>\n${notes}\n</instructions>`, from: { did: author.did, via: 'colibri', place: `Colibri, Example Space #${place}` } }

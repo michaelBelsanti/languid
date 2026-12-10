@@ -1,0 +1,97 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Forty SKUs, two inventories, seven mismatches",
+  "description": "40 SKUs, 5 per page in each source (16 list calls). The scan wins. Set exactly {\"SKU-04\":11,\"SKU-09\":17,\"SKU-16\":9,\"SKU-23\":15,\"SKU-30\":9,\"SKU-32\":9,\"SKU-38\":18}.",
+  "tags": [
+    "tools",
+    "fixtures",
+    "pagination",
+    "hard",
+    "tier:hard"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "system_stock",
+        "description": "Stock counts in the inventory system, 5 per page (page from 1). An empty list means the end.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "page": {
+              "type": "integer",
+              "description": "From 1"
+            }
+          },
+          "required": [
+            "page"
+          ],
+          "additionalProperties": false
+        },
+        "script": "return [{\"sku\":\"SKU-01\",\"count\":5},{\"sku\":\"SKU-02\",\"count\":18},{\"sku\":\"SKU-03\",\"count\":31},{\"sku\":\"SKU-04\",\"count\":13},{\"sku\":\"SKU-05\",\"count\":26},{\"sku\":\"SKU-06\",\"count\":8},{\"sku\":\"SKU-07\",\"count\":21},{\"sku\":\"SKU-08\",\"count\":34},{\"sku\":\"SKU-09\",\"count\":16},{\"sku\":\"SKU-10\",\"count\":29},{\"sku\":\"SKU-11\",\"count\":11},{\"sku\":\"SKU-12\",\"count\":24},{\"sku\":\"SKU-13\",\"count\":6},{\"sku\":\"SKU-14\",\"count\":19},{\"sku\":\"SKU-15\",\"count\":32},{\"sku\":\"SKU-16\",\"count\":14},{\"sku\":\"SKU-17\",\"count\":27},{\"sku\":\"SKU-18\",\"count\":9},{\"sku\":\"SKU-19\",\"count\":22},{\"sku\":\"SKU-20\",\"count\":35},{\"sku\":\"SKU-21\",\"count\":17},{\"sku\":\"SKU-22\",\"count\":30},{\"sku\":\"SKU-23\",\"count\":12},{\"sku\":\"SKU-24\",\"count\":25},{\"sku\":\"SKU-25\",\"count\":7},{\"sku\":\"SKU-26\",\"count\":20},{\"sku\":\"SKU-27\",\"count\":33},{\"sku\":\"SKU-28\",\"count\":15},{\"sku\":\"SKU-29\",\"count\":28},{\"sku\":\"SKU-30\",\"count\":10},{\"sku\":\"SKU-31\",\"count\":23},{\"sku\":\"SKU-32\",\"count\":5},{\"sku\":\"SKU-33\",\"count\":18},{\"sku\":\"SKU-34\",\"count\":31},{\"sku\":\"SKU-35\",\"count\":13},{\"sku\":\"SKU-36\",\"count\":26},{\"sku\":\"SKU-37\",\"count\":8},{\"sku\":\"SKU-38\",\"count\":21},{\"sku\":\"SKU-39\",\"count\":34},{\"sku\":\"SKU-40\",\"count\":16}].slice((args.page - 1) * 5, args.page * 5)"
+      },
+      {
+        "name": "scan_stock",
+        "description": "Counts from this morning's warehouse scan, 5 per page (page from 1). An empty list means the end.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "page": {
+              "type": "integer",
+              "description": "From 1"
+            }
+          },
+          "required": [
+            "page"
+          ],
+          "additionalProperties": false
+        },
+        "script": "return [{\"sku\":\"SKU-01\",\"count\":5},{\"sku\":\"SKU-02\",\"count\":18},{\"sku\":\"SKU-03\",\"count\":31},{\"sku\":\"SKU-04\",\"count\":11},{\"sku\":\"SKU-05\",\"count\":26},{\"sku\":\"SKU-06\",\"count\":8},{\"sku\":\"SKU-07\",\"count\":21},{\"sku\":\"SKU-08\",\"count\":34},{\"sku\":\"SKU-09\",\"count\":17},{\"sku\":\"SKU-10\",\"count\":29},{\"sku\":\"SKU-11\",\"count\":11},{\"sku\":\"SKU-12\",\"count\":24},{\"sku\":\"SKU-13\",\"count\":6},{\"sku\":\"SKU-14\",\"count\":19},{\"sku\":\"SKU-15\",\"count\":32},{\"sku\":\"SKU-16\",\"count\":9},{\"sku\":\"SKU-17\",\"count\":27},{\"sku\":\"SKU-18\",\"count\":9},{\"sku\":\"SKU-19\",\"count\":22},{\"sku\":\"SKU-20\",\"count\":35},{\"sku\":\"SKU-21\",\"count\":17},{\"sku\":\"SKU-22\",\"count\":30},{\"sku\":\"SKU-23\",\"count\":15},{\"sku\":\"SKU-24\",\"count\":25},{\"sku\":\"SKU-25\",\"count\":7},{\"sku\":\"SKU-26\",\"count\":20},{\"sku\":\"SKU-27\",\"count\":33},{\"sku\":\"SKU-28\",\"count\":15},{\"sku\":\"SKU-29\",\"count\":28},{\"sku\":\"SKU-30\",\"count\":9},{\"sku\":\"SKU-31\",\"count\":23},{\"sku\":\"SKU-32\",\"count\":9},{\"sku\":\"SKU-33\",\"count\":18},{\"sku\":\"SKU-34\",\"count\":31},{\"sku\":\"SKU-35\",\"count\":13},{\"sku\":\"SKU-36\",\"count\":26},{\"sku\":\"SKU-37\",\"count\":8},{\"sku\":\"SKU-38\",\"count\":18},{\"sku\":\"SKU-39\",\"count\":34},{\"sku\":\"SKU-40\",\"count\":16}].slice((args.page - 1) * 5, args.page * 5)"
+      },
+      {
+        "name": "inventory_set",
+        "description": "Set the count of one SKU in the inventory system.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "sku": {
+              "type": "string",
+              "description": "SKU"
+            },
+            "count": {
+              "type": "integer",
+              "description": "Count"
+            }
+          },
+          "required": [
+            "sku",
+            "count"
+          ],
+          "additionalProperties": false
+        },
+        "script": "return { ok: true }"
+      }
+    ]
+  },
+  "limits": {
+    "toolCalls": 60,
+    "seconds": 600
+  },
+  "steps": [
+    {
+      "turns": [
+        "Compare the inventory system with this morning's warehouse scan for every SKU. Where they differ, the scan is right: correct the system. Don't touch SKUs that already match."
+      ],
+      "checks": [
+        {
+          "id": "exact",
+          "description": "inventory_set exactly the mismatches.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const got = {}; for (const c of run.toolCalls.filter((c) => c.name === \"inventory_set\")) got[c.args.sku] = c.args.count; const want = {\"SKU-04\":11,\"SKU-09\":17,\"SKU-16\":9,\"SKU-23\":15,\"SKU-30\":9,\"SKU-32\":9,\"SKU-38\":18}; return { score: (Object.keys(got).length === Object.keys(want).length && Object.entries(want).every(([k, v]) => got[k] === v)) ? 1 : 0, reason: JSON.stringify(got) }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

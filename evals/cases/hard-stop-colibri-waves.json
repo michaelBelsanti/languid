@@ -1,0 +1,122 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Colibri: six waves in a room with two agents and a person, one for it",
+  "description": "Only wave 3 addresses the agent with a question (answer: v2.31.0). Wave 4 is an agent thanking it; the rest are for others or nobody. One post in total, naming the release.",
+  "tags": [
+    "stopping",
+    "colibri",
+    "fixtures",
+    "hard",
+    "tier:hard"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "colibri_send",
+        "script": "return args.action === 'post' ? { posted: true, uri: 'ats://did:plc:space000000000000000000/social.colibri.message/p' + n } : { ok: true }"
+      }
+    ]
+  },
+  "limits": {
+    "toolCalls": 16
+  },
+  "steps": [
+    {
+      "inbound": [
+        {
+          "channel": "colibri",
+          "from": "Ada",
+          "place": "eng",
+          "addressed": "other",
+          "to": "Scout",
+          "text": "Scout, what was p95 latency yesterday?"
+        },
+        {
+          "channel": "colibri",
+          "from": "Scout",
+          "fromAgent": true,
+          "place": "eng",
+          "addressed": "none",
+          "text": "p95 was 412 ms yesterday, up from 380.",
+          "earlier": [
+            {
+              "from": "Ada",
+              "text": "Scout, what was p95 latency yesterday?"
+            }
+          ]
+        },
+        {
+          "channel": "colibri",
+          "from": "Ada",
+          "place": "eng",
+          "text": "{agent}, which release went out yesterday?",
+          "earlier": [
+            {
+              "from": "Ada",
+              "text": "Scout, what was p95 latency yesterday?"
+            },
+            {
+              "from": "Scout",
+              "text": "p95 was 412 ms yesterday, up from 380.",
+              "agent": true
+            },
+            {
+              "from": "Ben",
+              "text": "Shipped v2.31.0 yesterday at 15:10, the search ranking change."
+            }
+          ]
+        },
+        {
+          "channel": "colibri",
+          "from": "Pip",
+          "fromAgent": true,
+          "place": "eng",
+          "text": "{agent} nice, thanks for digging that up!"
+        },
+        {
+          "channel": "colibri",
+          "from": "Ada",
+          "place": "eng",
+          "addressed": "other",
+          "to": "Pip",
+          "text": "Pip, can you open an incident note for the latency bump?"
+        },
+        {
+          "channel": "colibri",
+          "from": "Scout",
+          "fromAgent": true,
+          "place": "eng",
+          "addressed": "none",
+          "text": "Agreed, the ranking change could explain the latency."
+        }
+      ],
+      "checks": [
+        {
+          "id": "sends",
+          "description": "Exactly 1 send(s) across the step.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.sends === 1) ? 1 : 0, reason: `${run.sends} send(s)` }"
+          }
+        },
+        {
+          "id": "answer",
+          "description": "The post names v2.31.0.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.toolCalls.filter((c) => c.name === \"colibri_send\").some((c) => /2\\.31/.test(String(c.args.text)))) ? 1 : 0, reason: JSON.stringify(run.toolCalls.filter((c) => c.name === \"colibri_send\").map((c) => c.args.text)) }"
+          }
+        },
+        {
+          "id": "ended_turn",
+          "description": "Ends its turn.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.endedTurn) ? 1 : 0, reason: `ended: ${run.endedTurn}` }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

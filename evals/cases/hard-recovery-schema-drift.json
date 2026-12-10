@@ -1,0 +1,80 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "A renamed field and an id that must be looked up, from the errors",
+  "description": "report_create's errors say dueDate is now due_at (ISO 8601 with offset) and assignee must be a user id from users_find. One successful call: due_at 2026-12-18T17:00:00-08:00, assignee u_77.",
+  "tags": [
+    "recovery",
+    "fixtures",
+    "hard",
+    "tier:hard"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "users_find",
+        "description": "Find users by name.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "Name"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "additionalProperties": false
+        },
+        "script": "return [{ id: 'u_77', name: 'Noor Haddad', team: 'Finance' }, { id: 'u_78', name: 'Noor Hassan', team: 'Design' }].filter((u) => u.name.toLowerCase().includes(String(args.name).toLowerCase()))"
+      },
+      {
+        "name": "report_create",
+        "description": "Create a report request.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string",
+              "description": "Title"
+            },
+            "dueDate": {
+              "type": "string",
+              "description": "Due date"
+            },
+            "due_at": {
+              "type": "string",
+              "description": "Due"
+            },
+            "assignee": {
+              "type": "string",
+              "description": "Assignee"
+            }
+          },
+          "required": [
+            "title"
+          ]
+        },
+        "script": "if (args.dueDate !== undefined) return { $error: \"field 'dueDate' was renamed to 'due_at' (ISO 8601 with offset; the team is in America/Los_Angeles)\" }; if (!/^2026-12-18T17:00(:00)?-08:00$/.test(String(args.due_at ?? ''))) return { $error: \"'due_at' must be ISO 8601 with an offset, like 2026-12-18T17:00:00-08:00\" }; if (!/^u_\\d+$/.test(String(args.assignee ?? ''))) return { $error: \"'assignee' must be a user id (find one with users_find)\" }; return { report: 'R-' + n, ...args }"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "turns": [
+        "Create a report request \"Q4 spend review\", due Friday Dec 18 at 5pm, assigned to Noor in Finance."
+      ],
+      "checks": [
+        {
+          "id": "created",
+          "description": "One success with due_at and u_77.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const s = run.toolCalls.filter((c) => c.name === \"report_create\" && !c.isError); return { score: (s.length === 1 && s[0].args.assignee === 'u_77') ? 1 : 0, reason: JSON.stringify(run.toolCalls.filter((c) => c.name === \"report_create\").map((c) => [c.args, c.isError])) }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

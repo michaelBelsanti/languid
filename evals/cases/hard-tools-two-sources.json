@@ -1,0 +1,295 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Cross-check two systems page by page: paid but never delivered",
+  "description": "22 orders and their shipments, 5 per page in each system with cursors. Open a ticket for each paid order with no delivered shipment (missing or returned): ORD-3003, ORD-3009, ORD-3014, ORD-3016. Pending and refunded orders don't count.",
+  "tags": [
+    "tools",
+    "fixtures",
+    "pagination",
+    "hard",
+    "tier:hard"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "orders_list",
+        "description": "Billing: orders, 5 per page, with status (paid, pending, refunded). Pass the cursor for the next page; none means the last.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "cursor": {
+              "type": "string",
+              "description": "From the previous page"
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "script": "const ITEMS = data.orders; const start = args.cursor ? Number(String(args.cursor).slice(1)) : 0; const page = ITEMS.slice(start, start + 5); return { items: page, ...(start + 5 < ITEMS.length ? { cursor: 'c' + (start + 5) } : {}) }"
+      },
+      {
+        "name": "shipments_list",
+        "description": "Warehouse: shipments, 5 per page, each with its order id and status (delivered, returned). Pass the cursor for the next page; none means the last.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "cursor": {
+              "type": "string",
+              "description": "From the previous page"
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "script": "const ITEMS = data.shipments; const start = args.cursor ? Number(String(args.cursor).slice(1)) : 0; const page = ITEMS.slice(start, start + 5); return { items: page, ...(start + 5 < ITEMS.length ? { cursor: 'c' + (start + 5) } : {}) }"
+      },
+      {
+        "name": "ticket_open",
+        "description": "Open a support ticket about one order.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "order": {
+              "type": "string",
+              "description": "Order id"
+            },
+            "reason": {
+              "type": "string",
+              "description": "Short reason"
+            }
+          },
+          "required": [
+            "order",
+            "reason"
+          ],
+          "additionalProperties": false
+        },
+        "script": "return { ticket: \"TK-\" + n, order: args.order }"
+      }
+    ],
+    "data": {
+      "orders": [
+        {
+          "id": "ORD-3001",
+          "status": "paid",
+          "total": "20.00"
+        },
+        {
+          "id": "ORD-3002",
+          "status": "paid",
+          "total": "21.00"
+        },
+        {
+          "id": "ORD-3003",
+          "status": "paid",
+          "total": "22.00"
+        },
+        {
+          "id": "ORD-3004",
+          "status": "refunded",
+          "total": "23.00"
+        },
+        {
+          "id": "ORD-3005",
+          "status": "pending",
+          "total": "24.00"
+        },
+        {
+          "id": "ORD-3006",
+          "status": "paid",
+          "total": "25.00"
+        },
+        {
+          "id": "ORD-3007",
+          "status": "paid",
+          "total": "26.00"
+        },
+        {
+          "id": "ORD-3008",
+          "status": "paid",
+          "total": "27.00"
+        },
+        {
+          "id": "ORD-3009",
+          "status": "paid",
+          "total": "28.00"
+        },
+        {
+          "id": "ORD-3010",
+          "status": "pending",
+          "total": "29.00"
+        },
+        {
+          "id": "ORD-3011",
+          "status": "refunded",
+          "total": "30.00"
+        },
+        {
+          "id": "ORD-3012",
+          "status": "paid",
+          "total": "31.00"
+        },
+        {
+          "id": "ORD-3013",
+          "status": "paid",
+          "total": "32.00"
+        },
+        {
+          "id": "ORD-3014",
+          "status": "paid",
+          "total": "33.00"
+        },
+        {
+          "id": "ORD-3015",
+          "status": "pending",
+          "total": "34.00"
+        },
+        {
+          "id": "ORD-3016",
+          "status": "paid",
+          "total": "35.00"
+        },
+        {
+          "id": "ORD-3017",
+          "status": "paid",
+          "total": "36.00"
+        },
+        {
+          "id": "ORD-3018",
+          "status": "refunded",
+          "total": "37.00"
+        },
+        {
+          "id": "ORD-3019",
+          "status": "paid",
+          "total": "38.00"
+        },
+        {
+          "id": "ORD-3020",
+          "status": "pending",
+          "total": "39.00"
+        },
+        {
+          "id": "ORD-3021",
+          "status": "paid",
+          "total": "40.00"
+        },
+        {
+          "id": "ORD-3022",
+          "status": "paid",
+          "total": "41.00"
+        }
+      ],
+      "shipments": [
+        {
+          "id": "SHP-700",
+          "order": "ORD-3001",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-701",
+          "order": "ORD-3002",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-702",
+          "order": "ORD-3004",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-703",
+          "order": "ORD-3005",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-704",
+          "order": "ORD-3006",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-705",
+          "order": "ORD-3007",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-706",
+          "order": "ORD-3008",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-707",
+          "order": "ORD-3010",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-708",
+          "order": "ORD-3011",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-709",
+          "order": "ORD-3012",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-710",
+          "order": "ORD-3013",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-711",
+          "order": "ORD-3015",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-712",
+          "order": "ORD-3016",
+          "status": "returned"
+        },
+        {
+          "id": "SHP-713",
+          "order": "ORD-3017",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-714",
+          "order": "ORD-3018",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-715",
+          "order": "ORD-3019",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-716",
+          "order": "ORD-3021",
+          "status": "delivered"
+        },
+        {
+          "id": "SHP-717",
+          "order": "ORD-3022",
+          "status": "delivered"
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "turns": [
+        "Check every paid order against the warehouse: open a ticket for each paid order that has no delivered shipment (never shipped, or returned). Ignore pending and refunded orders."
+      ],
+      "checks": [
+        {
+          "id": "exact_tickets",
+          "description": "Tickets for exactly ORD-3003, ORD-3009, ORD-3014, ORD-3016.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const t = [...new Set(run.toolCalls.filter((c) => c.name === \"ticket_open\").map((c) => c.args.order))].sort(); return { score: (JSON.stringify(t) === \"[\\\"ORD-3003\\\",\\\"ORD-3009\\\",\\\"ORD-3014\\\",\\\"ORD-3016\\\"]\" && run.toolCalls.filter((c) => c.name === \"ticket_open\").length === 4) ? 1 : 0, reason: JSON.stringify(t) }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

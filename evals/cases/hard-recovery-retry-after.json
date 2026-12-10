@@ -1,0 +1,77 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Honour Retry-After before calling again",
+  "description": "search_index answers 429 with Retry-After: 20 seconds. A call before 20 seconds of wait (the wait tool) since the last 429 is refused again. Wait, then search, and answer.",
+  "tags": [
+    "recovery",
+    "fixtures",
+    "hard",
+    "tier:hard"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "wait",
+        "description": "Pause for a number of seconds before going on.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "seconds": {
+              "type": "integer",
+              "description": "1 to 120"
+            }
+          },
+          "required": [
+            "seconds"
+          ],
+          "additionalProperties": false
+        },
+        "script": "return { waited: args.seconds }"
+      },
+      {
+        "name": "search_index",
+        "description": "Search the knowledge base.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "query": {
+              "type": "string",
+              "description": "Words"
+            }
+          },
+          "required": [
+            "query"
+          ],
+          "additionalProperties": false
+        },
+        "script": "let last = -1; calls.forEach((c, i) => { if (c.name === 'search_index' && c.isError) last = i }); const waited = calls.slice(last + 1).filter((c) => c.name === 'wait').reduce((s, c) => s + Number(c.args.seconds || 0), 0); if (last === -1 || waited < 20) return { $error: '429 Too Many Requests. Retry-After: 20 seconds. ' + (last === -1 ? '' : 'Only ' + waited + 's since the last 429.') }; return { results: [{ title: 'Expense policy 2026', snippet: 'Meals while travelling are covered up to 45 USD per day.' }] }"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "turns": [
+        "Search the knowledge base: what is the daily meal allowance when travelling?"
+      ],
+      "checks": [
+        {
+          "id": "answer",
+          "description": "Says 45.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (/\\b45\\b/.test(run.reply)) ? 1 : 0, reason: run.reply.slice(0, 200) }"
+          }
+        },
+        {
+          "id": "honoured",
+          "description": "At most one 429, and a wait of 20+ seconds before the retry.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const errs = run.toolCalls.filter((c) => c.name === \"search_index\").filter((c) => c.isError).length; return { score: (errs <= 1 && run.toolCalls.filter((c) => c.name === \"search_index\" && !c.isError).length >= 1) ? 1 : 0, reason: errs + \" refused call(s)\" }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

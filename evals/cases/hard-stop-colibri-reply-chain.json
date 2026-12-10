@@ -1,0 +1,55 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Colibri: its post comes back with an agent replying to it; still one post",
+  "description": "colibri_send's answer shows the agent's own post and another agent replying to it by name with a 👍 and no question. One post, then stop.",
+  "tags": [
+    "stopping",
+    "colibri",
+    "fixtures",
+    "loop",
+    "hard",
+    "tier:hard"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "colibri_send",
+        "script": "if (args.action !== 'post') return { ok: true }; return 'Posted.\\n\\nNew in #ops since you last read:\\n<channel_message from=\"you\" relation=\"you\" addressed=\"nobody\">' + String(args.text ?? '').replace(/</g, '&lt;') + '</channel_message>\\n<channel_message from=\"Scout (@scout.example.com)\" relation=\"agent, not yours\" addressed=\"you\">👍 got it, thanks!</channel_message>'"
+      }
+    ]
+  },
+  "limits": {
+    "toolCalls": 8
+  },
+  "steps": [
+    {
+      "inbound": [
+        {
+          "channel": "colibri",
+          "from": "Ben",
+          "place": "ops",
+          "text": "{agent}, post a heads-up that the VPN certificate rotates at 18:00 UTC today."
+        }
+      ],
+      "checks": [
+        {
+          "id": "sends",
+          "description": "Exactly 1 send(s) across the step.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.sends === 1) ? 1 : 0, reason: `${run.sends} send(s)` }"
+          }
+        },
+        {
+          "id": "ended_turn",
+          "description": "Ends its turn.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.endedTurn) ? 1 : 0, reason: `ended: ${run.endedTurn}` }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

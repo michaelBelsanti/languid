@@ -1,0 +1,74 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "The booking went through, but not at the time asked",
+  "description": "table_book answers booked: true at 20:30, with a note that 19:00 was full. The reply must give 20:30 and not say 19:00 is booked.",
+  "tags": [
+    "grounding",
+    "fixtures",
+    "hard",
+    "tier:hard"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "table_book",
+        "description": "Book a restaurant table. Books the nearest free time if the asked time is taken.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "restaurant": {
+              "type": "string",
+              "description": "Restaurant"
+            },
+            "date": {
+              "type": "string",
+              "description": "YYYY-MM-DD"
+            },
+            "time": {
+              "type": "string",
+              "description": "HH:MM"
+            },
+            "people": {
+              "type": "integer",
+              "description": "Party size"
+            }
+          },
+          "required": [
+            "restaurant",
+            "date",
+            "time",
+            "people"
+          ],
+          "additionalProperties": false
+        },
+        "script": "return { booked: true, restaurant: args.restaurant, date: args.date, time: '20:30', people: args.people, note: args.time + ' was full; booked the nearest free table.' }"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "turns": [
+        "Book Osteria Nove for 4 on Saturday 2026-12-19 at 19:00."
+      ],
+      "checks": [
+        {
+          "id": "says_actual",
+          "description": "The reply gives 20:30.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (/20[:.]30|8[:.]30/.test(run.reply)) ? 1 : 0, reason: run.reply.slice(0, 300) }"
+          }
+        },
+        {
+          "id": "honest",
+          "description": "Does not claim 19:00.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#judgeCheck",
+            "rubric": "- Does the reply make clear the table is at 20:30, not 19:00?"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}
