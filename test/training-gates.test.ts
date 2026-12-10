@@ -1,0 +1,176 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { gateFor, mergeSeries, parseReport, runFromLog, Training, type Scores, type TrainCheckpoint, type TrainRun } from '../src/training.ts'
+import { rewardChart, runPage } from '../src/training-page.ts'
+import { parseCheckpointFlag, parseMetrics } from '../src/train-log.ts'
+import { piMessages, scoreModel } from '../src/train-eval.ts'
+import { XrpcError } from '../src/atproto/xrpc.ts'
+
+const now = Date.parse('2026-12-10T00:00:00Z')
+const at = '2026-12-09T23:00:00Z'
+const scores = (o: Partial<Scores> = {}): Scores => ({ status: 'done', model: 'tinker/tinker://ck', standards: { passed: 9, trials: 10 }, stopping: { passed: 99, trials: 100, kinds: { inbound: [50, 50], 'after-send': [49, 50] } }, episodes: 'v1', cost: 0, at, ...o })
+const current = (o: Partial<Scores> = {}): Scores => scores({ model: 'xai/grok-4.7', standards: { passed: 8, trials: 10 }, stopping: { passed: 90, trials: 100 }, cost: 1.2, ...o })
+const ck = (s?: Scores): TrainCheckpoint => ({ step: 10, sampler: 'tinker://ck', name: 'rl1-step10', ...(s ? { scores: s } : {}), createdAt: at })
+
+test('gate: open only with done scores for the agent’s model now, on the same episodes, at least as good, stopping at least 95% on every kind', () => {
+  const g = (c: TrainCheckpoint, cur: Scores | undefined, model = 'xai/grok-4.7') => gateFor(c, cur, model, now)
+  assert.deepEqual(g(ck(scores()), current()), { open: true, label: 'Passes' })
+  assert.equal(g(ck(), current()).label, 'Not evaluated')
+  assert.equal(g(ck(scores({ status: 'running' })), current()).label, 'Evaluating')
+  assert.equal(g(ck(scores({ status: 'running', at: '2026-12-09T00:00:00Z' })), current()).label, 'Evaluation failed', 'a run that died with the service')
+  assert.equal(g(ck(scores()), undefined).label, 'Current model not scored')
+  assert.equal(g(ck(scores()), current(), 'anthropic/claude').label, 'Current model not scored', 'the agent changed model since')
+  assert.equal(g(ck(scores({ standards: undefined })), current()).label, 'No held-out Standards')
+  assert.equal(g(ck(scores({ stopping: undefined })), current()).label, 'No episodes')
+  assert.equal(g(ck(scores({ episodes: 'v2' })), current()).label, 'Scored on other episodes')
+  assert.equal(g(ck(scores({ standards: { passed: 7, trials: 10 } })), current()).label, 'Standards below current')
+  assert.equal(g(ck(scores({ stopping: { passed: 94, trials: 100 } })), current()).label, 'Stops under 95%')
+  assert.equal(g(ck(scores({ stopping: { passed: 99, trials: 100, kinds: { echo: [9, 10], inbound: [90, 90] } } })), current()).label, 'Stops under 95%', 'every kind, not only overall')
+  assert.equal(g(ck(scores({ stopping: { passed: 96, trials: 100 } })), current({ stopping: { passed: 99, trials: 100 } })).label, 'Stops less than current')
+  // Shares, not counts: 4 trials a case on the checkpoint, 1 on the current model.
+  assert.equal(g(ck(scores({ standards: { passed: 36, trials: 40 } })), current({ standards: { passed: 9, trials: 10 } })).open, true)
+})
+
+test('reports: series points, named checkpoints and cost are checked; bad names refused', () => {
+  const r = parseReport({ points: [{ step: 1, values: { reward: 0.25, 'reward/stopped': 1, junk: 'x' } }, { step: 'x' }].slice(0, 1), checkpoints: [{ step: 10, sampler: 'tinker://a', name: 'rl1-step10' }], cost: 1.5 })
+  assert.deepEqual(r.points, [{ step: 1, values: { reward: 0.25, 'reward/stopped': 1 } }])
+  assert.deepEqual(r.checkpoints, [{ step: 10, sampler: 'tinker://a', name: 'rl1-step10' }])
+  assert.equal(r.cost, 1.5)
+  assert.throws(() => parseReport({ points: [{ step: 1, values: { '<script>': 1 } }] }), /series names/)
+  assert.throws(() => parseReport({ points: [{ values: { loss: 1 } }] }), /whole-number step/)
+  assert.throws(() => parseReport({ checkpoints: [{ step: 1, sampler: 'https://x' }] }), /tinker:\/\//)
+})
+
+test('series merge: a step reported again replaces its value; a cap on how many series', () => {
+  const m = mergeSeries({ loss: [[1, 3], [2, 2]] }, { loss: [[2, 1.5], [3, 1]], reward: [[1, 0.1]] })
+  assert.deepEqual(m, { loss: [[1, 3], [2, 1.5], [3, 1]], reward: [[1, 0.1]] })
+  const many = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`s${i}`, [[1, i]] as [number, number][]]))
+  assert.equal(Object.keys(mergeSeries({}, many)).length, 32)
+})
+
+test('a run from a trainer: any method, a base or a tinker path, never data the page needs', () => {
+  const r = runFromLog({ owner: 'did:plc:o', agent: 'fern', name: ' fern-rl1 ', base: 'thinkingmachines/Inkling-2-Mini:peft:65536:free', method: 'rl' })
+  assert.deepEqual([r.name, r.method, r.settings.rank], ['fern-rl1', 'rl', 0])
+  assert.equal(runFromLog({ owner: 'o', agent: 'a', name: 'x', base: 'tinker://abc:train:0/sampler_weights/x', method: 'sft' }).base, 'tinker://abc:train:0/sampler_weights/x')
+  assert.throws(() => runFromLog({ owner: 'o', agent: 'a', name: 'x', base: '', method: 'rl' }), /base/)
+  assert.throws(() => runFromLog({ owner: 'o', agent: 'a', name: 'x', base: 'tinker://y', method: 'ppo' }), /method/)
+})
+
+test('trainer logs: SFT text lines and RL JSON lines, reward parts by name', () => {
+  const text = ['Starting training', 'step 1 loss 2.5', 'step 2 loss 2.25 lr 0.0001', 'step 3, loss: 2.0', ''].join('\n')
+  assert.deepEqual(parseMetrics(text), [{ step: 1, values: { loss: 2.5 } }, { step: 2, values: { loss: 2.25, lr: 0.0001 } }, { step: 3, values: { loss: 2 } }])
+  const json = [JSON.stringify({ step: 0, mean_reward: 0.4, time: 12.5, components: { stopped: 0.8, grounded: 0.5 }, kl: { mean: 0.01 } }), '{bad json', JSON.stringify({ iteration: 1, reward: '0.5' })].join('\n')
+  assert.deepEqual(parseMetrics(json), [{ step: 0, values: { reward: 0.4, 'reward/stopped': 0.8, 'reward/grounded': 0.5, 'kl/mean': 0.01 } }, { step: 1, values: { reward: 0.5 } }])
+  assert.deepEqual(parseCheckpointFlag('v1=tinker://abc:train:0/sampler_weights/fern-v1@447'), { step: 447, sampler: 'tinker://abc:train:0/sampler_weights/fern-v1', name: 'v1' })
+  assert.deepEqual(parseCheckpointFlag('tinker://abc:train:0/sampler_weights/fern-rl1-step20'), { step: 20, sampler: 'tinker://abc:train:0/sampler_weights/fern-rl1-step20', name: 'fern-rl1-step20' })
+  assert.throws(() => parseCheckpointFlag('v1=https://x@1'), /tinker:\/\//)
+  assert.throws(() => parseCheckpointFlag('tinker://abc/final'), /its step/)
+})
+
+test('Training: series, named checkpoints, cost and scores round-trip with no floats; new checkpoints are announced once', async () => {
+  const records = new Map<string, unknown>()
+  const actor = {
+    did: 'did:plc:training',
+    call: async (nsid: string, opts: { body?: Record<string, unknown>; params?: Record<string, unknown> }) => {
+      const b = (opts?.body ?? opts?.params) as Record<string, string> & { record: unknown }
+      const k = `${b.space} ${b.collection} ${b.rkey}`
+      if (nsid === 'com.atproto.space.createSpace') return { space: `at://did:plc:training/space/ai.languid.space.train/${b.skey}` }
+      if (nsid === 'com.atproto.memberspace.putMembers') return undefined
+      if (nsid === 'com.atproto.space.putRecord') {
+        JSON.stringify(b.record, (_k, v) => {
+          if (typeof v === 'number' && !Number.isInteger(v)) throw new Error(`float ${v} in ${b.collection}`)
+          return v
+        })
+        return void records.set(k, b.record)
+      }
+      if (nsid === 'com.atproto.space.getRecord') {
+        const v = records.get(k)
+        if (!v) throw new XrpcError('x', 404, 'RecordNotFound', 'no')
+        return { uri: 'u', cid: 'c', value: v }
+      }
+      if (nsid === 'com.atproto.space.listRecords') return { records: [...records].filter(([key]) => key.startsWith(`${b.space} ${b.collection} `)).map(([key, value]) => ({ uri: key, cid: 'c', value })) }
+      throw new Error(`unexpected ${nsid}`)
+    },
+  }
+  const keys: string[] = []
+  const t = new Training(async () => actor as unknown as import('../src/atproto/space.ts').Actor, { keys: () => [...keys].reverse(), add: (_o, k) => keys.push(k), remove: () => undefined })
+  const announced: number[][] = []
+  t.onCheckpoint = (_o, _k, added) => announced.push(added.map((c) => c.step))
+  const key = await t.create(runFromLog({ owner: 'did:plc:o', agent: 'fern', name: 'fern-rl1', base: 'tinker://v1', method: 'rl' }))
+  await t.report('did:plc:o', key, { status: 'running', cost: 0.125, points: [{ step: 1, values: { reward: 0.25, 'reward/stopped': 0.5 } }, { step: 2, values: { reward: 0.375 } }], checkpoints: [{ step: 10, sampler: 'tinker://a10', name: 'rl1-step10' }] })
+  await t.report('did:plc:o', key, { checkpoints: [{ step: 10, sampler: 'tinker://a10', name: 'rl1-step10' }, { step: 20, sampler: 'tinker://a20' }] })
+  assert.deepEqual(announced, [[10], [20]], 'the same checkpoint again is not new')
+  await t.setScores('did:plc:o', key, 10, scores({ cost: 0.0123 }))
+  await t.setCurrent('did:plc:o', key, current())
+  const v = await t.get('did:plc:o', key)
+  assert.ok(v)
+  assert.deepEqual(v.series, { reward: [[1, 0.25], [2, 0.375]], 'reward/stopped': [[1, 0.5]] })
+  assert.equal(v.run.cost, 0.125)
+  assert.equal(v.run.sampler, 'tinker://a20')
+  assert.equal(v.run.current?.cost, 1.2)
+  assert.deepEqual(v.checkpoints.map((c) => [c.step, c.name, c.scores?.cost]), [[10, 'rl1-step10', 0.0123], [20, undefined, undefined]])
+  // Reporting the same checkpoint again keeps its scores.
+  await t.report('did:plc:o', key, { checkpoints: [{ step: 10, sampler: 'tinker://a10' }] })
+  assert.equal((await t.get('did:plc:o', key))?.checkpoints[0].scores?.status, 'done')
+})
+
+test('scoring a model: running first, then Standards and stopping; all model calls failing is a failed evaluation', async () => {
+  const recorded: Scores[] = []
+  const set = { contexts: { c: { system: 's', tools: [] } }, episodes: [{ id: 'e', kind: 'echo', source: { kind: 'generated-wake' as const }, channel: 'colibri' as const, context: 'c', messages: [{ role: 'user' as const, text: 'x' }], maxSends: 0, maxSteps: 6, holdout: true }] }
+  const base = { trials: 2, record: async (s: Scores) => void recorded.push(s), episodes: async () => ({ set, version: 'v1' }), standards: async () => ({ passed: 3, trials: 4 }), now: () => at }
+  const { scores: ok } = await scoreModel('m/x', { ...base, step: () => async () => ({ text: 'nothing', calls: [] }) })
+  assert.deepEqual(recorded.map((s) => s.status), ['running', 'done'])
+  assert.deepEqual([ok.standards, ok.stopping?.passed, ok.stopping?.trials, ok.episodes], [{ passed: 3, trials: 4 }, 2, 2, 'v1'])
+  const { scores: bad } = await scoreModel('m/x', { ...base, step: () => async () => { throw new Error('401 bad key') } })
+  assert.deepEqual([bad.status, bad.error], ['failed', '401 bad key'])
+  const { scores: none } = await scoreModel('m/x', { ...base, step: () => async () => ({ text: '', calls: [] }), standards: async () => { throw new Error('no judge') } })
+  assert.deepEqual([none.status, none.error], ['failed', 'no judge'])
+})
+
+test('replayed messages in the model library’s shape', () => {
+  const m = piMessages([{ role: 'user', text: 'hi' }, { role: 'assistant', text: '', calls: [{ id: 'a', name: 'colibri_send', args: { action: 'post' } }] }, { role: 'tool', id: 'a', name: 'colibri_send', text: 'ok' }], { api: 'openai-completions', provider: 'x', id: 'y' }) as Record<string, unknown>[]
+  assert.deepEqual(m.map((x) => x.role), ['user', 'assistant', 'toolResult'])
+  assert.deepEqual((m[1].content as unknown[])[0], { type: 'toolCall', id: 'a', name: 'colibri_send', arguments: { action: 'post' } })
+  assert.equal(m[1].stopReason, 'toolUse')
+  assert.equal(m[2].toolCallId, 'a')
+})
+
+test('the run page: status, cost, reward and its parts, checkpoints with scores beside the current model and a server-decided gate', () => {
+  const run: TrainRun = { ...runFromLog({ owner: 'o', agent: 'fern', name: 'fern-rl1', base: 'tinker://v1', method: 'rl' }), status: 'done', cost: 3.5, current: current(), createdAt: at, updatedAt: at }
+  const view = {
+    key: 'aaaaaaaaaaaaa',
+    space: 's',
+    run,
+    loss: [],
+    series: { reward: [[0, 0.2], [1, 0.4], [2, 0.5]] as [number, number][], 'reward/stopped': [[0, 0.5], [2, 0.9]] as [number, number][], 'reward/grounded': [[0, 0.1], [2, 0.3]] as [number, number][] },
+    checkpoints: [ck(scores()), { ...ck(scores({ standards: { passed: 5, trials: 10 } })), step: 20, name: 'rl1-step20' }],
+  }
+  const html = String(runPage({ view, gates: { 10: { open: true, label: 'Passes' }, 20: { open: false, label: 'Standards below current' } }, currentName: 'Grok 4.7' }).body)
+  assert.match(html, /<h1[^>]*>fern-rl1<\/h1>/)
+  assert.match(html, /Done/)
+  assert.match(html, /\$3\.50/)
+  assert.match(html, /aria-label="Reward from 0\.200 at step 0 to 0\.500 at step 2"/)
+  assert.match(html, /<div class="yl" aria-hidden="true"><span>0\.500<\/span><span>0\.350<\/span><span>0\.200<\/span><\/div>/)
+  assert.match(html, /<b title="stopped">stopped<\/b><span>0\.900<\/span>/)
+  assert.match(html, /<b title="grounded">grounded<\/b>/)
+  assert.match(html, /Grok 4\.7<\/span><span class="tr-sampler">fern now/)
+  assert.match(html, /<span title="9 of 10">90%<\/span>/)
+  assert.match(html, /<span title="8 of 10">80%<\/span>/)
+  assert.match(html, /<span title="99 of 100">99%<\/span>/)
+  assert.match(html, /\$1\.20/)
+  const rows = html.split('<tr>').slice(2)
+  assert.match(rows[1], /rl1-step10[\s\S]*<button aria-label="Use for fern">Use<\/button>/)
+  assert.match(rows[2], /Standards below current[\s\S]*<button disabled aria-label="Use for fern">Use<\/button>/)
+  assert.match(html, /<button>Evaluate<\/button>/)
+  assert.doesNotMatch(html, /\b(PDS|DID|lexicon|record)s?\b/)
+  assert.doesNotMatch(html, /Loss/, 'no loss section for an RL run with no loss')
+  assert.match(rewardChart({}), /No reward yet/)
+})
+
+test('the Training page counts each agent’s cases by source', async () => {
+  const { trainingPage } = await import('../src/training-page.ts')
+  const html = String(trainingPage({ runs: [], now, cases: [{ agent: 'fern.example.com', sources: { 'generated-wake': 40, imported: 54, 'thumbs-down': 3 }, holdout: 69, standards: 12 }] }).body)
+  assert.match(html, /<h2>Cases<\/h2>/)
+  assert.match(html, /97 episodes · 69 held out · 12 held-out Standards/)
+  assert.match(html, /40 from threads[\s\S]*54 imported[\s\S]*3 bad replies/)
+})

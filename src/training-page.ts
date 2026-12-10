@@ -1,7 +1,7 @@
 // The Training pages (src/training.ts): every run of the owner's agents, a new run, and one run.
 // Mockup Cameron picked on 2026-12-09 (its own rail item).
 
-import { BASES, METHODS, READY_METHODS, TRAINING_PATH, type Promotion, type RunView, type TrainRun } from './training.ts'
+import { BASES, METHODS, READY_METHODS, TRAINING_PATH, type GateState, type Promotion, type RunView, type Scores, type Tally, type TrainCheckpoint, type TrainRun } from './training.ts'
 import { CHEVRON, KIT_CSS, kv, notice, section, tag } from './ui-kit.ts'
 import { ago, esc, toast, page, type Page } from './web.ts'
 
@@ -32,17 +32,59 @@ const CSS =
   '.tr-table{width:100%;max-width:46rem;border-collapse:collapse;font-variant-numeric:tabular-nums}.tr-table th,.tr-table td{text-align:left;padding:var(--s-2) var(--s-3) var(--s-2) 0;border-bottom:var(--hairline) solid var(--hair);font-size:var(--t-sm)}' +
   '.tr-table th{font-size:var(--t-xs);font-weight:var(--w-medium);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}' +
   '.tr-sampler{font-family:var(--mono,ui-monospace,monospace);font-size:var(--t-xs);color:var(--muted);overflow-wrap:anywhere}' +
+  '.tr-chart{padding-top:var(--s-2)}.tr-chart .plot{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:var(--s-2)}.tr-chart .plot svg{height:12.5rem}' +
+  '.tr-chart .yl{display:flex;flex-direction:column;justify-content:space-between;align-items:flex-end;margin:-.45rem 0;font-size:var(--t-xs);line-height:1;color:var(--muted);font-variant-numeric:tabular-nums}' +
+  '.tr-parts{display:grid;grid-template-columns:repeat(auto-fill,minmax(13rem,1fr));gap:var(--s-4) var(--s-5);max-width:46rem;margin-top:var(--s-5)}' +
+  '.tr-part{min-width:0}.tr-part .h{display:flex;justify-content:space-between;gap:var(--s-2);font-size:var(--t-xs);color:var(--muted);padding-bottom:var(--s-1)}.tr-part .h b{font-weight:var(--w-regular);color:var(--fg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tr-part .h span{font-variant-numeric:tabular-nums}' +
+  '.tr-part svg{display:block;width:100%;height:3rem;color:var(--fg)}' +
+  '.tr-scroll{max-width:46rem;overflow-x:auto}.tr-ck td,.tr-ck th{white-space:nowrap;vertical-align:middle}.tr-ck td.n{text-align:right}.tr-ck th.n{text-align:right}.tr-ck td:last-child{text-align:right;padding-right:0}' +
+  '.tr-ck .k-title{display:block}.tr-ck .vs{color:var(--muted)}.tr-ck td:nth-child(n+2){width:1%}.tr-ck td:last-child .k-tag{margin-right:var(--s-2)}.tr-ck form{display:inline}.tr-ck button{height:var(--control-sm);padding:0 var(--s-3);font-size:var(--t-xs)}' +
+  '.k-head .k-acts{align-items:center}.tr-tags{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:var(--s-1)}' +
+  // A phone: Model, Standards and Stopping in a row, the gate and Use on a line under it; no Step or Cost.
+  '@media (max-width:40rem){.tr-ck,.tr-ck thead,.tr-ck tbody{display:block}.tr-ck tr{display:grid;grid-template-columns:minmax(0,1fr) 5.5rem 5.5rem;align-items:center;border-bottom:var(--hairline) solid var(--hair)}' +
+  '.tr-ck th,.tr-ck td{border-bottom:0}.tr-ck tr>:nth-child(2),.tr-ck tr>:nth-child(5),.tr-ck th:last-child{display:none}.tr-ck td:last-child{grid-column:1/-1;text-align:left;padding-top:0}.tr-ck td:last-child:empty{display:none}}' +
   '</style>'
 
 const statusLine = (r: TrainRun) =>
   r.status === 'queued' ? 'Waiting for a computer' :
-  r.status === 'running' ? (r.steps ? `Step ${r.step ?? 0} of ${r.steps}` : 'Starting') :
+  r.status === 'running' ? (r.steps ? `Step ${r.step ?? 0} of ${r.steps}` : r.step ? `Step ${r.step}` : 'Starting') :
   r.status === 'done' ? `Finished ${r.updatedAt.slice(0, 10)}` :
   r.status === 'stopped' ? 'Stopped' : 'Failed'
 
 const statusTag = (r: TrainRun) => (r.status === 'failed' ? tag('Failed', 'bad') : r.status === 'running' ? tag('Running', 'on') : r.status === 'queued' ? tag('Queued') : '')
+/** The run page's tag: every status, done and stopped included. */
+const runTag = (r: TrainRun) => (r.status === 'done' ? tag('Done') : r.status === 'stopped' ? tag('Stopped') : statusTag(r))
 
-export function trainingPage(v: { runs: { key: string; run: TrainRun }[]; now: number; notice?: { text: string; error?: boolean } }): Page {
+/** Dollars, to the cent. */
+export const money = (usd: number) => (usd >= 0.01 || usd === 0 ? `$${usd.toFixed(2)}` : '<$0.01')
+
+/** A value on an axis: short, at most 3 significant digits. */
+const fmt = (v: number) => {
+  const a = Math.abs(v)
+  if (a === 0) return '0'
+  if (a >= 1000) return `${(v / 1000).toFixed(a >= 10_000 ? 0 : 1)}k`
+  return a >= 100 ? v.toFixed(0) : a >= 10 ? v.toFixed(1) : a >= 1 ? v.toFixed(2) : v.toFixed(3)
+}
+
+/** Episode sources as people say them (episodes.ts EpisodeSourceKind). */
+const SOURCE_NAME: Record<string, string> = {
+  'generated-wake': 'from threads',
+  imported: 'imported',
+  'standard-attribute': 'from Standards',
+  'thumbs-up': 'good replies',
+  'thumbs-down': 'bad replies',
+  'owner-correction': 'corrections',
+}
+
+/** What an agent is scored on: its episodes by source and its held-out Standards. */
+export interface AgentCases {
+  agent: string
+  sources: Record<string, number>
+  holdout: number
+  standards: number
+}
+
+export function trainingPage(v: { runs: { key: string; run: TrainRun }[]; now: number; cases?: AgentCases[]; notice?: { text: string; error?: boolean } }): Page {
   const row = ({ key, run }: { key: string; run: TrainRun }) => {
     const best = run.evals?.find((e) => /holdout/i.test(e.label)) ?? run.evals?.[0]
     const meta = best ? `${best.label} ${pct(best.pass)}${run.basePass !== undefined ? ` · base ${pct(run.basePass)}` : ''}` : ago(run.updatedAt, v.now)
@@ -54,14 +96,23 @@ export function trainingPage(v: { runs: { key: string; run: TrainRun }[]; now: n
   }
   const active = v.runs.filter((r) => r.run.status === 'queued' || r.run.status === 'running')
   const ended = v.runs.filter((r) => !active.includes(r))
+  const caseRow = (c: AgentCases) => {
+    const tags = Object.entries(c.sources).filter(([, n]) => n > 0).map(([k, n]) => tag(`${n} ${SOURCE_NAME[k] ?? k}`)).join(' ')
+    const total = Object.values(c.sources).reduce((a, n) => a + n, 0)
+    return (
+      `<li><div class="k-row"><span class="k-main"><span class="k-title">${esc(c.agent)}</span>` +
+      `<span class="k-sub">${total ? `${total} episodes · ${c.holdout} held out` : 'No episodes'} · ${c.standards} held-out Standards</span></span><span class="tr-tags">${tags}</span></div></li>`
+    )
+  }
   const body = !v.runs.length
     ? `<p class="k-empty">No runs yet.</p>`
     : (active.length ? section('Running', `<ul class="k-list">${active.map(row).join('')}</ul>`) : '') +
       (ended.length ? section('Finished', `<ul class="k-list">${ended.map(row).join('')}</ul>`) : '')
+  const cases = v.cases?.length ? section('Cases', `<ul class="k-list">${v.cases.map(caseRow).join('')}</ul>`) : ''
   return page(
     200,
     'Training · Languid',
-    `${KIT_CSS}${CSS}<div class="k-head"><div><h1>Training</h1>${v.runs.length ? `<p>${v.runs.length} run${v.runs.length === 1 ? '' : 's'}</p>` : ''}</div><div class="k-acts"><a class="k-btn k-primary" href="${TRAINING_PATH}/new">New run</a></div></div>${toast(v.notice)}${body}`,
+    `${KIT_CSS}${CSS}<div class="k-head"><div><h1>Training</h1>${v.runs.length ? `<p>${v.runs.length} run${v.runs.length === 1 ? '' : 's'}</p>` : ''}</div><div class="k-acts"><a class="k-btn k-primary" href="${TRAINING_PATH}/new">New run</a></div></div>${toast(v.notice)}${body}${cases}`,
     { path: TRAINING_PATH, app: true },
   )
 }
@@ -106,25 +157,67 @@ export function newRunPage(v: { agents: { name: string; handle?: string }[]; age
   )
 }
 
-/** The loss curve as a polyline over hairlines, 640 by 200. */
-export function lossChart(raw: [number, number][]): string {
-  if (raw.length < 2) return '<p class="k-empty">No loss yet.</p>'
-  // A noisy curve reads better as a moving average of 10 points once there are many.
-  const points: [number, number][] = raw.length > 100 ? raw.map(([s], i) => { const w = raw.slice(Math.max(0, i - 9), i + 1); return [s, w.reduce((a, p) => a + p[1], 0) / w.length] }) : raw
-  const maxStep = points[points.length - 1][0] || 1
+/** A noisy curve reads better as a moving average of 10 points once there are many. */
+const smooth = (raw: [number, number][]): [number, number][] =>
+  raw.length > 100 ? raw.map(([st], i) => { const w = raw.slice(Math.max(0, i - 9), i + 1); return [st, w.reduce((a, p) => a + p[1], 0) / w.length] }) : raw
+
+/**
+ * A step series as a line over hairlines (inline SVG, ink on paper, no animation): the value axis on the
+ * left with its top, middle and bottom, the steps underneath. `name` is the series as people say it.
+ */
+export function lineChart(raw: [number, number][], name: string, empty: string): string {
+  if (raw.length < 2) return `<p class="k-empty">${esc(empty)}</p>`
+  const points = smooth(raw)
+  const s0 = points[0][0]
+  const s1 = points[points.length - 1][0]
   const ys = points.map((p) => p[1])
-  const lo = Math.min(...ys)
-  const hi = Math.max(...ys)
-  const span = hi - lo || 1
-  const xy = points.map(([s, l]) => `${((s / maxStep) * 640).toFixed(1)},${(8 + ((hi - l) / span) * 184).toFixed(1)}`).join(' ')
-  const first = points[0]
-  const last = points[points.length - 1]
+  let lo = Math.min(...ys)
+  let hi = Math.max(...ys)
+  if (hi === lo) (hi += 0.5), (lo -= 0.5)
+  const W = 600
+  const H = 200
+  const x = (st: number) => ((st - s0) / (s1 - s0 || 1)) * W
+  const y = (v: number) => 1 + ((hi - v) / (hi - lo)) * (H - 2)
+  const xy = points.map(([st, v]) => `${x(st).toFixed(1)},${y(v).toFixed(1)}`).join(' ')
+  const first = raw[0]
+  const last = raw[raw.length - 1]
   return (
-    `<div class="tr-chart"><svg viewBox="0 0 640 200" role="img" aria-label="Loss from ${first[1].toFixed(1)} at step ${first[0]} to ${last[1].toFixed(1)} at step ${last[0]}">` +
-    `<path d="M0 8H640M0 100H640M0 192H640" stroke="var(--hair)" stroke-width="1" vector-effect="non-scaling-stroke"/>` +
+    `<div class="tr-chart"><div class="plot"><div class="yl" aria-hidden="true"><span>${fmt(hi)}</span><span>${fmt((hi + lo) / 2)}</span><span>${fmt(lo)}</span></div>` +
+    `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${esc(name)} from ${fmt(first[1])} at step ${first[0]} to ${fmt(last[1])} at step ${last[0]}">` +
+    `<path d="M0 1H${W}M0 ${H / 2}H${W}M0 ${H - 1}H${W}" stroke="var(--hair)" stroke-width="1" vector-effect="non-scaling-stroke"/>` +
     `<polyline fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" vector-effect="non-scaling-stroke" points="${xy}"/></svg>` +
-    `<div class="ax"><span>Step ${first[0]} · ${first[1].toFixed(1)}</span><span>Step ${last[0]} · ${last[1].toFixed(1)}</span></div></div>`
+    `<span></span><div class="ax"><span>Step ${first[0]}</span><span>${esc(name)} ${fmt(last[1])} at step ${last[0]}</span></div></div></div>`
   )
+}
+
+/** The loss curve (kept for runs from the worker). */
+export const lossChart = (raw: [number, number][]) => lineChart(raw, 'Loss', 'No loss yet.')
+
+/** One part of the reward, small: its name, its last value, and its line on a shared 0–1 scale when it fits there. */
+function partChart(name: string, raw: [number, number][]): string {
+  const points = smooth(raw)
+  const ys = points.map((p) => p[1])
+  const unit = ys.every((v) => v >= 0 && v <= 1)
+  const lo = unit ? 0 : Math.min(...ys)
+  const hi = unit ? 1 : Math.max(...ys) === lo ? lo + 1 : Math.max(...ys)
+  const s0 = points[0][0]
+  const s1 = points[points.length - 1][0] || 1
+  const xy = points.map(([st, v]) => `${(((st - s0) / (s1 - s0 || 1)) * 200).toFixed(1)},${(46 - ((v - lo) / (hi - lo)) * 44).toFixed(1)}`).join(' ')
+  const last = raw[raw.length - 1]
+  return (
+    `<div class="tr-part"><div class="h"><b title="${esc(name)}">${esc(name)}</b><span>${fmt(last[1])}</span></div>` +
+    `<svg viewBox="0 0 200 48" preserveAspectRatio="none" role="img" aria-label="${esc(name)}: ${fmt(raw[0][1])} to ${fmt(last[1])}">` +
+    `<path d="M0 47.5H200" stroke="var(--hair)" stroke-width="1" vector-effect="non-scaling-stroke"/>` +
+    (points.length > 1 ? `<polyline fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round" vector-effect="non-scaling-stroke" points="${xy}"/>` : '') +
+    `</svg></div>`
+  )
+}
+
+/** The reward: its mean per step, then each part of it, small and side by side. */
+export function rewardChart(series: Record<string, [number, number][]>): string {
+  const parts = Object.entries(series).filter(([k, v]) => k.startsWith('reward/') && v.length).sort(([a], [b]) => a.localeCompare(b))
+  const mean = series.reward ?? []
+  return lineChart(mean, 'Reward', 'No reward yet.') + (parts.length ? `<div class="tr-parts">${parts.map(([k, v]) => partChart(k.slice('reward/'.length), v)).join('')}</div>` : '')
 }
 
 /** What the holdout gate said about a checkpoint, in a line; undefined when nobody asked. */
@@ -137,50 +230,94 @@ export function promotionLine(p: Promotion | undefined, agent: string): string |
   return `The check failed: ${p.error ?? 'try again'}`
 }
 
-export function runPage(v: { view: RunView; notice?: { text: string; error?: boolean } }): Page {
+const of = (t?: Tally) => (t ? `${t.passed} of ${t.trials}` : '')
+const share = (t: Tally) => `${Math.round((t.passed / t.trials) * 100)}%`
+
+/** A model's scores in a table row's cells: Standards, Stopping (each a share, the counts on hover), cost. */
+function scoreCells(sc: Scores | undefined): string {
+  if (!sc) return `<td class="n"></td><td class="n"></td><td class="n"></td>`
+  if (sc.status === 'running') return `<td class="n vs" colspan="3">Evaluating</td>`
+  if (sc.status === 'failed') return `<td class="n" colspan="3">${tag('Failed', 'bad')}</td>`
+  const cell = (t: Tally | undefined) => (t?.trials ? `<span title="${of(t)}">${share(t)}</span>` : '<span class="vs">None</span>')
+  return `<td class="n">${cell(sc.standards)}</td><td class="n">${cell(sc.stopping)}</td><td class="n">${sc.cost !== undefined ? money(sc.cost) : ''}</td>`
+}
+
+export interface RunPageView {
+  view: RunView
+  /** The gate for each checkpoint, by step (server-decided). */
+  gates?: Record<number, GateState>
+  /** The agent's model now, as people say it. */
+  currentName?: string
+  notice?: { text: string; error?: boolean }
+}
+
+export function runPage(v: RunPageView): Page {
   const { run, key } = v.view
   const stoppable = run.status === 'queued' || run.status === 'running'
-  const acts = stoppable
-    ? `<form method="post" action="${TRAINING_PATH}/${key}"><input type="hidden" name="action" value="stop"><button>Stop</button></form>`
-    : ''
-  const facts = [run.agent, METHOD_NAME[run.method] ?? run.method, modelName(run.base), `LoRA ${run.settings.rank}`, statusLine(run)].map(esc).join(' · ')
-  const loss = section('Loss', lossChart(v.view.loss))
+  const busy = v.view.checkpoints.some((c) => c.scores?.status === 'running' && !v.gates?.[c.step]?.label.startsWith('Evaluation failed')) || run.current?.status === 'running'
+  const post = (action: string, label: string, extra = '', attrs = '') => `<form method="post" action="${TRAINING_PATH}/${key}"><input type="hidden" name="action" value="${action}">${extra}<button${attrs}>${esc(label)}</button></form>`
+  const acts =
+    (v.view.checkpoints.length ? post('evaluate', busy ? 'Evaluating' : 'Evaluate', '', busy ? ' disabled' : '') : '') +
+    (stoppable ? post('stop', 'Stop') : '')
+  const settingsKnown = run.settings.rank > 0
+  const facts = [run.agent, METHOD_NAME[run.method] ?? run.method, modelName(run.base), ...(settingsKnown ? [`LoRA ${run.settings.rank}`] : []), statusLine(run)].map(esc).join(' · ')
+  const tags = `${runTag(run)}${run.cost !== undefined ? `<span class="k-tag">${esc(money(run.cost))}</span>` : ''}`
+  const series = v.view.series ?? { loss: v.view.loss }
+  const hasReward = !!series.reward?.length || Object.keys(series).some((k) => k.startsWith('reward/'))
+  const charts =
+    (series.loss?.length || run.method === 'sft' ? section('Loss', lossChart(series.loss ?? v.view.loss)) : '') +
+    (hasReward || run.method === 'rl' ? section('Reward', rewardChart(series)) : '')
   const evals = run.evals?.length
     ? section(
         'Standards',
         `<table class="tr-table"><thead><tr><th>Set</th><th>Cases</th><th>This run</th></tr></thead><tbody>` +
           run.evals.map((e) => `<tr><td>${esc(e.label)}</td><td>${e.cases ?? ''}</td><td>${pct(e.pass)}</td></tr>`).join('') +
-          `</tbody></table>${run.basePass !== undefined ? `<p class="k-tip">The base model passes ${pct(run.basePass)}.</p>` : ''}`,
+          (run.basePass !== undefined ? `<tr><td>Base model</td><td></td><td>${pct(run.basePass)}</td></tr>` : '') +
+          `</tbody></table>`,
       )
+    : ''
+  const checking = v.view.checkpoints.some((x) => x.promotion?.status === 'checking')
+  const row = (c: TrainCheckpoint) => {
+    const g = v.gates?.[c.step]
+    const used = c.promotion?.status === 'used'
+    const use = used
+      ? tag(`${run.agent} uses it`, 'on')
+      : g
+        ? `${g.open || g.label === 'Evaluating' ? '' : tag(g.label)}${post('use', 'Use', `<input type="hidden" name="step" value="${c.step}">`, `${g.open && !checking ? '' : ' disabled'} aria-label="Use for ${esc(run.agent)}"`)}`
+        : ''
+    const sub = promotionLine(c.promotion, run.agent) ?? (c.probe ? `${c.probe.pass} of ${c.probe.total} probes pass` : '')
+    return `<tr><td><span class="k-title" title="${esc(c.sampler)}">${esc(c.name ?? `Step ${c.step}`)}</span>${sub ? `<span class="tr-sampler">${esc(sub)}</span>` : ''}</td><td class="n">${c.step}</td>${scoreCells(c.scores)}<td>${use}</td></tr>`
+  }
+  const currentRow = run.current
+    ? `<tr><td><span class="k-title">${esc(v.currentName ?? modelName(run.current.model))}</span><span class="tr-sampler">${esc(run.agent)} now</span></td><td class="n"></td>${scoreCells(run.current)}<td></td></tr>`
     : ''
   const ckpts = v.view.checkpoints.length
     ? section(
         'Checkpoints',
-        `<ul class="k-list">` +
-          v.view.checkpoints
-            .map((c) => {
-              const checking = v.view.checkpoints.some((x) => x.promotion?.status === 'checking')
-              const use = c.promotion?.status === 'used' || checking ? '' : `<form method="post" action="${TRAINING_PATH}/${key}"><input type="hidden" name="action" value="use"><input type="hidden" name="step" value="${c.step}"><button>Use for ${esc(run.agent)}</button></form>`
-              const meta = promotionLine(c.promotion, run.agent) ?? (c.probe ? `${c.probe.pass} of ${c.probe.total} probes pass` : '')
-              return `<li><div class="k-row"><span class="k-main"><span class="k-title">Step ${c.step}</span><span class="k-sub tr-sampler">${esc(meta || c.sampler)}</span></span>${use}</div></li>`
-            })
-            .join('') +
-          `</ul>`,
+        `<div class="tr-scroll"><table class="tr-table tr-ck"><thead><tr><th>Model</th><th class="n">Step</th><th class="n">Standards</th><th class="n">Stopping</th><th class="n">Cost</th><th></th></tr></thead><tbody>` +
+          currentRow +
+          v.view.checkpoints.map(row).join('') +
+          `</tbody></table></div>`,
       )
     : ''
   const settings = section('Settings', kv([
-    ['Training file', esc(run.data.file ?? '')],
-    ['Batch', String(run.settings.batch)],
-    ['Learning rate', String(run.settings.learningRate)],
-    ['Epochs', String(run.settings.epochs)],
-    ['Checks', run.checkEvery ? `Every ${run.checkEvery} steps, and at the end` : 'At the end'],
+    ...(run.data.file ? [['Training file', esc(run.data.file)] as [string, string]] : []),
+    ...(settingsKnown
+      ? ([
+          ['Batch', String(run.settings.batch)],
+          ['Learning rate', String(run.settings.learningRate)],
+          ['Epochs', String(run.settings.epochs)],
+          ['Checks', run.checkEvery ? `Every ${run.checkEvery} steps, and at the end` : 'At the end'],
+        ] as [string, string][])
+      : []),
+    ['Started from', esc(modelName(run.base))],
     ...(run.worker ? [['Computer', esc(run.worker)] as [string, string]] : []),
   ]))
   const err = run.status === 'failed' && run.error ? notice({ text: run.error, error: true }) : ''
   return page(
     200,
     `${run.name} · Training · Languid`,
-    `${KIT_CSS}${CSS}<p class="k-crumb"><a href="${TRAINING_PATH}">Training</a></p><div class="k-head"><div><h1>${esc(run.name)}</h1><p>${facts}</p></div><div class="k-acts">${acts}</div></div>${toast(v.notice)}${err}${loss}${evals}${ckpts}${settings}`,
+    `${KIT_CSS}${CSS}<p class="k-crumb"><a href="${TRAINING_PATH}">Training</a></p><div class="k-head"><div><h1>${esc(run.name)}</h1><p>${facts}</p></div><div class="k-acts">${tags}${acts}</div></div>${toast(v.notice)}${err}${charts}${ckpts}${evals}${settings}`,
     { path: TRAINING_PATH, app: true },
   )
 }

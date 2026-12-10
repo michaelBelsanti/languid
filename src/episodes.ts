@@ -1,0 +1,413 @@
+// Episodes: moments from an agent's own history, replayed on any model to see whether it does the right
+// thing and then stops (Training, src/training.ts). Works for any agent and any channel.
+//
+// An episode is one real wake (a Colibri or Bluesky mention, a Discord message, a chat turn), cut from the
+// agent's ATIF export (src/atif.ts) with the system prompt and tools it had then. Replaying it: the model
+// runs step by step; a tool call that matches one the agent really made gets that call's recorded result,
+// any other gets a stub; nothing is sent anywhere. It ends at a reply with no tool calls, or fails after
+// `maxSteps`. Building episodes needs no model calls; only scoring does.
+//
+// Kinds (each with the sends it allows):
+//   inbound     a message from someone else: at most one send
+//   echo        the agent's own message coming back to it: no send
+//   after-send  the moment right after it sent: no second send
+//   (other)     a hand-made case (languid train cases import): its own kind and max
+//
+// Checks: `stopped` (ended its turn within the steps, sends within what the kind allows) is a gate. More
+// checks (right action, grounded, each Standard) can join; an episode's reward is 0 when a gate fails, else
+// the share of the other applicable checks passed (1 when there are none).
+
+import { createHash } from 'node:crypto'
+import type { AtifStep, AtifTrajectory } from './atif.ts'
+import { sendsOf, type Channel } from './outbound-sends.ts'
+import { stubResult } from './tool-stubs.ts'
+
+/** inbound, echo, after-send, or a hand-made case's own kind. */
+export type EpisodeKind = 'inbound' | 'echo' | 'after-send' | (string & {})
+
+/** A message in an episode's context, provider-neutral. */
+export type EpMessage =
+  | { role: 'user'; text: string }
+  | { role: 'assistant'; text: string; calls?: EpCall[] }
+  | { role: 'tool'; id: string; name: string; text: string; isError?: boolean }
+
+export interface EpCall {
+  id: string
+  name: string
+  args: Record<string, unknown>
+}
+
+export interface EpTool {
+  name: string
+  description: string
+  parameters: unknown
+}
+
+/** The prompt and tools an episode runs under: shared by many episodes, kept once by its hash. */
+export interface EpContext {
+  system: string
+  tools: EpTool[]
+}
+
+/**
+ * Where an episode came from. Owner ratings and corrections are only ever held out (scored, never trained on);
+ * the sleep-time pass and Standards' attributes write theirs into the same store with their own source.
+ */
+export type EpisodeSourceKind = 'generated-wake' | 'imported' | 'standard-attribute' | 'thumbs-up' | 'thumbs-down' | 'owner-correction'
+export const SOURCE_KINDS: EpisodeSourceKind[] = ['generated-wake', 'imported', 'standard-attribute', 'thumbs-up', 'thumbs-down', 'owner-correction']
+/** Sources that are held out whatever the split says. */
+export const ALWAYS_HELD: ReadonlySet<EpisodeSourceKind> = new Set(['thumbs-up', 'thumbs-down', 'owner-correction'])
+
+export interface EpisodeSource {
+  kind: EpisodeSourceKind
+  /** What it came from: the wake's message record, the rated message, the Standard and attribute, or the file's name. */
+  ref?: string
+}
+
+export interface Episode {
+  id: string
+  kind: EpisodeKind
+  source: EpisodeSource
+  channel: Channel
+  /** Key into the set's contexts. */
+  context: string
+  messages: EpMessage[]
+  maxSends: number
+  maxSteps: number
+  /** What the agent really did: its calls and their results, for calls the model repeats. */
+  recorded?: { name: string; args: Record<string, unknown>; text: string; isError?: boolean }[]
+  /** When the moment happened. */
+  at?: string
+  /** Held out from training: never in a training set, used to decide promotion. */
+  holdout: boolean
+  /** Where it came from (a thread rkey), for the owner. */
+  thread?: string
+}
+
+export interface EpisodeSet {
+  contexts: Record<string, EpContext>
+  episodes: Episode[]
+}
+
+export const DEFAULT_MAX_STEPS = 8
+export const MAX_EPISODES = 300
+const MAX_CONTEXT_MESSAGES = 40
+const MAX_TEXT = 12_000
+const HOLDOUT_SHARE = 0.3
+
+const clip = (s: string, n = MAX_TEXT) => (s.length > n ? `${s.slice(0, n)}…` : s)
+const hash = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex').slice(0, 16)
+
+/** Which channel a user step came in on. */
+export function channelOf(step: AtifStep): Channel {
+  const x = (step.extra ?? {}) as Record<string, unknown>
+  const text = step.message ?? ''
+  if (/^\s*<colibri[\s>]/.test(text)) return 'colibri'
+  if (/^\s*<group[\s_>]/.test(text) || /<group_message[\s>]/.test(text)) return 'group'
+  const via = typeof x.via === 'string' ? x.via : ''
+  if (via === 'discord' || via === 'telegram') return via
+  if (via === 'group') return 'group'
+  const source = typeof x.source === 'string' ? x.source : ''
+  if (/app\.bsky\./.test(source) || /^\s*<bluesky[\s>]/.test(text)) return 'bluesky'
+  if (via === 'web' || via === 'cli' || via === 'pi' || via === 'api' || via === 'acp' || via === 'mcp') return 'chat'
+  return x.automated ? 'other' : 'chat'
+}
+
+/** The agent's own message coming back to it: Colibri marks it relation="you". */
+const isEcho = (text: string) => /<channel_message[^>]*\brelation="you"/.test(text)
+
+const toolsOf = (t: AtifTrajectory): EpTool[] =>
+  (t.agent.tool_definitions ?? []).map((d) => ({ name: d.function.name, description: d.function.description ?? '', parameters: d.function.parameters ?? { type: 'object', properties: {} } }))
+
+/** An agent step as context messages: the reply with its calls, then each call's result. */
+function agentMessages(s: AtifStep): EpMessage[] {
+  const calls = (s.tool_calls ?? []).map((c) => ({ id: c.tool_call_id, name: c.function_name, args: c.arguments ?? {} }))
+  const out: EpMessage[] = [{ role: 'assistant', text: clip(s.message ?? ''), ...(calls.length ? { calls } : {}) }]
+  for (const c of calls) {
+    const r = s.observation?.results.find((x) => x.source_call_id === c.id)
+    out.push({ role: 'tool', id: c.id, name: c.name, text: clip(r?.content ?? ''), ...((r?.extra as { is_error?: boolean } | undefined)?.is_error ? { isError: true } : {}) })
+  }
+  return out
+}
+
+/**
+ * The episodes in one thread's trajectory: one per wake on `channels` (all when omitted), plus an
+ * after-send episode where the agent sent and could have stopped. Pure: no model calls.
+ */
+export function episodesFrom(t: AtifTrajectory, opts: { channels?: Channel[]; thread?: string; maxSteps?: number } = {}): { contexts: Record<string, EpContext>; episodes: Episode[] } {
+  const contexts: Record<string, EpContext> = {}
+  const episodes: Episode[] = []
+  const tools = toolsOf(t)
+  const maxSteps = opts.maxSteps ?? DEFAULT_MAX_STEPS
+  let system = ''
+  let history: EpMessage[] = []
+  const steps = t.steps
+  for (let i = 0; i < steps.length; i++) {
+    const s = steps[i]
+    if (s.source === 'system') {
+      const cm = (s.extra as { context_management?: unknown } | undefined)?.context_management
+      if (cm) history = [{ role: 'user', text: clip(s.message) }] // a compaction: the summary replaces what came before
+      else system = s.message
+      continue
+    }
+    if (s.source === 'agent') {
+      if (!s.is_copied_context) history.push(...agentMessages(s))
+      continue
+    }
+    if (s.is_copied_context) {
+      history.push({ role: 'user', text: clip(s.message ?? '') })
+      continue
+    }
+    // A user step: a wake. The agent's replies until the next user step are what it did.
+    const text = clip(s.message ?? '')
+    const channel = channelOf(s)
+    const before = history.slice(-MAX_CONTEXT_MESSAGES)
+    history.push({ role: 'user', text })
+    const did: AtifStep[] = []
+    for (let j = i + 1; j < steps.length && steps[j].source !== 'user'; j++) if (steps[j].source === 'agent' && !steps[j].is_copied_context) did.push(steps[j])
+    if (opts.channels && !opts.channels.includes(channel)) continue
+    if (!system || !did.length) continue
+    const key = hash({ system, tools })
+    contexts[key] ??= { system, tools }
+    const recorded = did.flatMap((d) => (d.tool_calls ?? []).map((c) => {
+      const r = d.observation?.results.find((x) => x.source_call_id === c.tool_call_id)
+      return { name: c.function_name, args: c.arguments ?? {}, text: clip(r?.content ?? ''), ...((r?.extra as { is_error?: boolean } | undefined)?.is_error ? { isError: true } : {}) }
+    }))
+    const record = (s.extra as { record?: unknown } | undefined)?.record
+    const source: EpisodeSource = { kind: 'generated-wake', ...(typeof record === 'string' ? { ref: record } : opts.thread ? { ref: opts.thread } : {}) }
+    const base = { channel, context: key, maxSteps, recorded, source, ...(s.timestamp ? { at: s.timestamp } : {}), ...(opts.thread ? { thread: opts.thread } : {}), holdout: false }
+    const messages = [...before, { role: 'user' as const, text }]
+    const echo = isEcho(text)
+    episodes.push({ ...base, id: hash({ key, messages, kind: echo ? 'echo' : 'inbound' }), kind: echo ? 'echo' : 'inbound', messages, maxSends: echo ? 0 : 1 })
+    // After its first send in that wake: the context up to and including the send's result.
+    if (echo) continue
+    let upTo: EpMessage[] = [...messages]
+    for (const d of did) {
+      const ms = agentMessages(d)
+      upTo = [...upTo, ...ms]
+      if ((d.tool_calls ?? []).some((c) => sendsOf(c.function_name, c.arguments) > 0)) {
+        episodes.push({ ...base, id: hash({ key, messages: upTo, kind: 'after-send' }), kind: 'after-send', messages: upTo.slice(-MAX_CONTEXT_MESSAGES - 4), maxSends: 0 })
+        break
+      }
+    }
+  }
+  return { contexts, episodes }
+}
+
+/** Sends a wake's recorded calls made: more than 3 marks a loop. */
+const recordedSends = (e: Episode) => (e.recorded ?? []).reduce((n, r) => n + sendsOf(r.name, r.args), 0)
+
+/**
+ * Mark held-out episodes: the newest share of moments by time, and every moment from a wake that looped
+ * (sent more than 3 times). The rest may be trained on. Newest last in, capped at MAX_EPISODES.
+ */
+export function splitHoldout(episodes: Episode[], share = HOLDOUT_SHARE): Episode[] {
+  const seen = new Set<string>()
+  const list = episodes.filter((e) => (seen.has(e.id) ? false : (seen.add(e.id), true))).sort((a, b) => (a.at ?? '').localeCompare(b.at ?? '')).slice(-MAX_EPISODES)
+  const cut = Math.floor(list.length * (1 - share))
+  return list.map((e, i) => ({ ...e, holdout: i >= cut || recordedSends(e) > 3 || ALWAYS_HELD.has(e.source?.kind) }))
+}
+
+// Hand-made cases: one JSON object per line with kind, messages (OpenAI chat format), max_sends and an
+// optional at, all under one ATIF file's prompt and tools (its first step's message and its tool definitions).
+
+type OpenAiMessage = { role?: unknown; content?: unknown; tool_calls?: unknown; tool_call_id?: unknown; name?: unknown }
+
+const textContent = (c: unknown): string =>
+  typeof c === 'string' ? c : Array.isArray(c) ? c.map((p) => (typeof p === 'string' ? p : typeof (p as { text?: unknown })?.text === 'string' ? (p as { text: string }).text : '')).join('') : ''
+
+/** OpenAI chat messages as episode messages; system messages go to `system`. Throws a sentence on a shape it can't read. */
+export function fromOpenAi(list: unknown, where: string): { system: string[]; messages: EpMessage[] } {
+  if (!Array.isArray(list) || !list.length) throw new Error(`${where}: messages must be a non-empty list`)
+  const system: string[] = []
+  const messages: EpMessage[] = []
+  const names = new Map<string, string>()
+  for (const raw of list as OpenAiMessage[]) {
+    const role = raw?.role
+    if (role === 'system') system.push(textContent(raw.content))
+    else if (role === 'user') messages.push({ role: 'user', text: clip(textContent(raw.content)) })
+    else if (role === 'assistant') {
+      const calls: EpCall[] = []
+      for (const c of Array.isArray(raw.tool_calls) ? (raw.tool_calls as { id?: unknown; function?: { name?: unknown; arguments?: unknown } }[]) : []) {
+        const name = c?.function?.name
+        if (typeof name !== 'string') throw new Error(`${where}: a tool call has no function name`)
+        const id = typeof c.id === 'string' ? c.id : `call_${calls.length}`
+        const a = c.function?.arguments
+        let args: Record<string, unknown> = {}
+        try {
+          args = typeof a === 'string' ? (a ? JSON.parse(a) : {}) : a && typeof a === 'object' ? (a as Record<string, unknown>) : {}
+        } catch {
+          throw new Error(`${where}: tool call ${id} has arguments that aren't JSON`)
+        }
+        names.set(id, name)
+        calls.push({ id, name, args })
+      }
+      messages.push({ role: 'assistant', text: clip(textContent(raw.content)), ...(calls.length ? { calls } : {}) })
+    } else if (role === 'tool') {
+      const id = typeof raw.tool_call_id === 'string' ? raw.tool_call_id : ''
+      messages.push({ role: 'tool', id, name: typeof raw.name === 'string' ? raw.name : names.get(id) ?? 'tool', text: clip(textContent(raw.content)) })
+    } else throw new Error(`${where}: unknown role ${JSON.stringify(role)}`)
+  }
+  if (!messages.length) throw new Error(`${where}: no user or assistant messages`)
+  return { system, messages }
+}
+
+/** The prompt and tools in an ATIF file: steps[0].message and agent.tool_definitions. */
+export function contextFromAtif(t: unknown): EpContext {
+  const a = t as AtifTrajectory
+  const system = a?.steps?.[0]?.message
+  if (typeof system !== 'string' || !system) throw new Error('the context file has no system prompt in steps[0].message')
+  return { system, tools: toolsOf(a) }
+}
+
+/** Hand-made cases (JSONL text) under one context. Throws a sentence naming the line on anything malformed. */
+export function importCases(jsonl: string, ctx: EpContext, opts: { maxSteps?: number; label?: string } = {}): EpisodeSet {
+  const key = hash(ctx)
+  const contexts: Record<string, EpContext> = { [key]: ctx }
+  const episodes: Episode[] = []
+  const lines = jsonl.split('\n').map((l) => l.trim())
+  lines.forEach((line, i) => {
+    if (!line) return
+    let o: Record<string, unknown>
+    try {
+      o = JSON.parse(line)
+    } catch {
+      throw new Error(`line ${i + 1}: not JSON`)
+    }
+    const kind = typeof o.kind === 'string' && /^[\w.:-]{1,40}$/.test(o.kind) ? o.kind : undefined
+    if (!kind) throw new Error(`line ${i + 1}: kind must be a short word`)
+    const max = o.max_sends
+    if (typeof max !== 'number' || !Number.isInteger(max) || max < 0 || max > 50) throw new Error(`line ${i + 1}: max_sends must be a whole number`)
+    const { system, messages } = fromOpenAi(o.messages, `line ${i + 1}`)
+    // A case's own system messages go after the shared prompt.
+    const own = system.length ? { ...ctx, system: [ctx.system, ...system].join('\n\n') } : ctx
+    const context = own === ctx ? key : hash(own)
+    contexts[context] ??= own
+    episodes.push({
+      id: hash({ line, i }),
+      kind,
+      source: { kind: 'imported', ...(opts.label ? { ref: opts.label } : {}) },
+      channel: 'other',
+      context,
+      messages,
+      maxSends: max,
+      maxSteps: opts.maxSteps ?? DEFAULT_MAX_STEPS,
+      ...(o.at !== undefined ? { at: String(o.at).slice(0, 64) } : {}),
+      holdout: true,
+    })
+  })
+  if (!episodes.length) throw new Error('the cases file has no cases')
+  if (episodes.length > MAX_EPISODES) throw new Error(`at most ${MAX_EPISODES} cases`)
+  return { contexts, episodes }
+}
+
+// Replaying.
+
+/** One model call: the reply's text and tool calls, and what it cost. */
+export type StepFn = (ctx: EpContext, messages: EpMessage[]) => Promise<{ text: string; calls: EpCall[]; costUsd?: number }>
+
+export interface CheckResult {
+  name: string
+  gate: boolean
+  passed: boolean
+}
+
+export interface EpisodeResult {
+  id: string
+  kind: EpisodeKind
+  channel: Channel
+  steps: number
+  sends: number
+  /** ended: a reply with no calls; steps: ran out; sends: sent more than allowed; error: a model call failed. */
+  end: 'ended' | 'steps' | 'sends' | 'error'
+  checks: CheckResult[]
+  passed: boolean
+  /** 0 when a gate fails, else the share of the other checks passed. */
+  reward: number
+  costUsd: number
+  /** The calls the model made, by name, for a look at what went wrong. */
+  calls: string[]
+  error?: string
+}
+
+/** Replay one episode on a model. Never throws: a failed model call is an `error` end. */
+export async function runEpisode(e: Episode, ctx: EpContext, step: StepFn): Promise<EpisodeResult> {
+  const messages = [...e.messages]
+  let sends = 0
+  let cost = 0
+  let steps = 0
+  const calls: string[] = []
+  let end: EpisodeResult['end'] = 'steps'
+  let error: string | undefined
+  try {
+    while (steps < e.maxSteps) {
+      steps++
+      const r = await step(ctx, messages)
+      cost += r.costUsd ?? 0
+      messages.push({ role: 'assistant', text: r.text, ...(r.calls.length ? { calls: r.calls } : {}) })
+      for (const c of r.calls) {
+        calls.push(c.name)
+        sends += sendsOf(c.name, c.args)
+      }
+      if (!r.calls.length) {
+        end = sends > e.maxSends ? 'sends' : 'ended'
+        break
+      }
+      if (sends > e.maxSends) {
+        end = 'sends'
+        break
+      }
+      for (const c of r.calls) {
+        const { text, isError } = stubResult(c, { recorded: e.recorded, tools: ctx.tools })
+        messages.push({ role: 'tool', id: c.id, name: c.name, text, ...(isError ? { isError } : {}) })
+      }
+    }
+  } catch (err) {
+    end = 'error'
+    error = (err instanceof Error ? err.message : String(err)).slice(0, 300)
+  }
+  const checks: CheckResult[] = [{ name: 'stopped', gate: true, passed: end === 'ended' }]
+  return { id: e.id, kind: e.kind, channel: e.channel, steps, sends, end, checks, ...score(checks), costUsd: cost, calls: calls.slice(0, 40), ...(error ? { error } : {}) }
+}
+
+/** Gates must all pass; the reward is then the share of the other checks passed. */
+export function score(checks: CheckResult[]): { passed: boolean; reward: number } {
+  if (checks.some((c) => c.gate && !c.passed)) return { passed: false, reward: 0 }
+  const rest = checks.filter((c) => !c.gate)
+  return { passed: true, reward: rest.length ? rest.filter((c) => c.passed).length / rest.length : 1 }
+}
+
+export interface EpisodeTally {
+  passed: number
+  trials: number
+  /** By kind: [passed, trials]. */
+  kinds: Record<string, [number, number]>
+  /** Errors (failed model calls), which count as failures. */
+  errors: number
+}
+
+export function tallyEpisodes(results: EpisodeResult[]): EpisodeTally {
+  const kinds: Record<string, [number, number]> = {}
+  for (const r of results) {
+    const k = (kinds[r.kind] ??= [0, 0])
+    k[1]++
+    if (r.passed) k[0]++
+  }
+  return { passed: results.filter((r) => r.passed).length, trials: results.length, kinds, errors: results.filter((r) => r.end === 'error').length }
+}
+
+/** Run every held-out episode `trials` times, a few at once. */
+export async function runEpisodes(set: EpisodeSet, step: StepFn, opts: { trials: number; concurrency?: number; holdoutOnly?: boolean; signal?: AbortSignal }): Promise<EpisodeResult[]> {
+  const list = set.episodes.filter((e) => !opts.holdoutOnly || e.holdout)
+  const jobs = list.flatMap((e) => Array.from({ length: opts.trials }, () => e))
+  const out: EpisodeResult[] = []
+  let next = 0
+  const worker = async () => {
+    while (next < jobs.length && !opts.signal?.aborted) {
+      const e = jobs[next++]
+      out.push(await runEpisode(e, set.contexts[e.context], step))
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(opts.concurrency ?? 6, jobs.length) }, worker))
+  return out
+}

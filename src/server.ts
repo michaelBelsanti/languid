@@ -201,6 +201,7 @@ import { usageRoutes } from './routes/usage.ts'
 import { inboxRoutes } from './routes/inbox.ts'
 import { trainingRoutes } from './routes/training.ts'
 import { parseReport, Training, trainingAllowed } from './training.ts'
+import { MANY_SENDS, sendsOf } from './outbound-sends.ts'
 import { groupMethods, groupNotice, groupRoutes } from './routes/groups.ts'
 import { threadsPath, type InviteCard } from './groups-page.ts'
 import { feedbackRoutes } from './routes/feedback.ts'
@@ -2338,6 +2339,8 @@ export function createService(opts: ServeOptions) {
   function writeRunRecord(h: Harness, rec: RunRecord, tally?: RunTally) {
     void h.writeRun(rec).catch((e: any) => log(`${h.entry.name}: run record for ${rec.thread} not written: ${e?.message ?? e}`))
     meterRunEnd(h, rec, tally)
+    // A run that says a lot outside Languid may be looping: visible in the ops log, never stopped for it.
+    if ((rec.sends ?? 0) > MANY_SENDS) ops.event({ level: 'warn', kind: 'sends', subject: h.entry.name, message: `${h.entry.name} sent ${rec.sends} times in one ${rec.kind} run (thread ${rec.thread}, ${rec.toolCalls} tool calls, ${rec.model})` })
   }
 
   /** Count a run that ended to its agent's runtime (meter.ts), and sample what the agent stores once a day while it's loaded. */
@@ -2597,6 +2600,7 @@ export function createService(opts: ServeOptions) {
       onAssistantSaved: (rkey: string, hasText: boolean) => via === 'web' && hasText && push({ type: 'saved', message: rkey }),
       onToolCall: (call: any) => {
         tally.tool(call.assignedComputer)
+        tally.sends += sendsOf(call.tool, call.argumentsJson)
         push({ type: 'tool_call', id: call.callId, tool: call.tool, arguments: call.argumentsJson, computer: call.assignedComputer, machine: call.assignedComputer })
       },
       onToolResult: (r: any) => push({ type: 'tool_result', id: r.callId, tool: r.tool, output: r.output, isError: r.isError }),
@@ -5061,47 +5065,129 @@ export function createService(opts: ServeOptions) {
       throw invalid(e instanceof Error ? e.message : 'bad run')
     }
   }
-  // Use a checkpoint for its agent (src/train-promote.ts): the holdout gate on both models, in the background,
-  // and the agent switches only when the checkpoint does at least as well. The owner's click is their yes.
-  const promoting = new Set<string>()
+  // A checkpoint on the owner's Tinker server (custom-endpoints.ts): its provider, adding the id to the server's models when missing.
+  const tinkerProvider = async (did: string, sampler: string) => {
+    const { isTinkerServer } = await import('./train-promote.ts')
+    const server = customEndpoints.list(did).find((e) => isTinkerServer(e.baseUrl))
+    if (!server) throw new Error('Connect Tinker as your own server first, in Model connections.')
+    if (!server.models.some((m) => m.id === sampler)) {
+      await customEndpoints.save(did, {
+        name: server.name, baseUrl: server.baseUrl, auth: server.auth, models: [...server.models.map((m) => m.id), sampler].join(','),
+        contextWindow: server.contextWindow, maxTokens: server.maxTokens, reasoning: server.reasoning, images: server.images,
+      }, await chatgpt.runtime(did), server.id)
+    }
+    await ownerModels(did)
+    return server.provider
+  }
+  /** The agent's model now, as provider/model. */
+  const agentModelOf = (h: Harness) => `${h.config.provider}/${h.config.model}`
+
+  // Scoring (src/train-eval.ts): checkpoints and the agent's current model on its held-out Standards and episodes.
+  // One evaluation per run at a time, in the background; scores go on the checkpoint and the run.
+  const evaluating = new Set<string>()
+  const evaluateRun = async (caller: Caller, key: string, o: { steps?: number[]; current?: boolean; trials?: number } = {}) => {
+    const view = await training.get(caller.did, key)
+    if (!view) throw new XrpcHttpError(404, 'RunNotFound', 'no such run')
+    if (!agentsOf(reads.view(), caller.did).includes(view.run.agent)) throw new Error(`${view.run.agent} isn't one of your agents any more.`)
+    if (evaluating.has(key)) throw new Error('This run is being evaluated already.')
+    const te = await import('./train-eval.ts')
+    const { h, owner, evals, readers } = await ownerEvals(view.run.agent, caller)
+    const space = await evals.openHoldout(owner, h.entry)
+    const cases = await evals.gateCases(readers, h.entry)
+    const eps = await te.loadEpisodes(owner, space)
+    if (!cases.length && !eps) throw new Error(`${view.run.agent} has no held-out Standards or episodes to score against. Add some first.`)
+    const trials = o.trials ?? 4
+    const current = agentModelOf(h)
+    const targets = view.checkpoints.filter((c) => (o.steps ? o.steps.includes(c.step) : true))
+    // The current model is scored when asked, or when its scores are missing or for another model or other episodes.
+    const had = view.run.current
+    const scoreCurrent = o.current === true || (o.current !== false && (!had || had.status !== 'done' || had.model !== current || (!!eps && had.episodes !== eps.version)))
+    const deps = (record: (s: import('./training.ts').Scores) => Promise<void>) => ({
+      trials,
+      record,
+      episodes: async () => (eps ? { set: eps.set, version: eps.version } : undefined),
+      step: (model: string) => te.stepOn(h.models as never, model),
+      standards: async (model: string) => {
+        if (!cases.length) return undefined
+        const out = await evals.evalAgent(readState(), h.entry, cases, { authority: owner, agent: h.session, writer: owner }, { models: h.models, trials: 1, model, gate: true })
+        invalidateWatch(h.entry.name, NSID.evalRun)
+        if (out.run.status !== 'completed') throw new Error(`the Standards run didn't finish: ${out.run.error ?? out.run.status}`)
+        const { tally } = await import('./train-promote.ts')
+        return tally(out.results)
+      },
+    })
+    const line = (s: import('./training.ts').Scores) =>
+      `${s.status}: Standards ${s.standards ? `${s.standards.passed}/${s.standards.trials}` : '-'}, stopping ${s.stopping ? `${s.stopping.passed}/${s.stopping.trials}` : '-'}, $${(s.cost ?? 0).toFixed(3)}${s.error ? ` (${s.error})` : ''}`
+    evaluating.add(key)
+    void withSource('eval', async () => {
+      if (scoreCurrent) {
+        const { scores } = await te.scoreModel(current, deps((s) => training.setCurrent(caller.did, key, s)))
+        log(`training: ${view.run.agent}'s ${current} scored ${line(scores)}`)
+      }
+      for (const c of targets) {
+        let model: string
+        try {
+          model = `${await tinkerProvider(caller.did, c.sampler)}/${c.sampler}`
+        } catch (e) {
+          await training.setScores(caller.did, key, c.step, { status: 'failed', model: c.sampler, error: (e instanceof Error ? e.message : String(e)).slice(0, 300), at: new Date().toISOString() })
+          continue
+        }
+        const { scores } = await te.scoreModel(model, deps((s) => training.setScores(caller.did, key, c.step, s)))
+        log(`training: ${view.run.name} step ${c.step} scored ${line(scores)}`)
+      }
+    })
+      .catch((e) => log(`training: evaluating ${view.run.name} failed: ${e?.message ?? e}`))
+      .finally(() => evaluating.delete(key))
+    return { checkpoints: targets.length, current: scoreCurrent }
+  }
+  // A new checkpoint is scored as it arrives (its own scores only: the current model's wait for Evaluate, which spends on it).
+  training.onCheckpoint = (owner, key, added) => {
+    void evaluateRun({ did: owner, via: 'session' } as Caller, key, { steps: added.map((c) => c.step), current: false }).catch((e) =>
+      log(`training: not scoring new checkpoints of ${key}: ${e instanceof Error ? e.message : e}`),
+    )
+  }
+
+  /** Each checkpoint's gate (training.ts gateFor), against the agent's model now. */
+  const gatesOf = async (did: string, view: import('./training.ts').RunView) => {
+    const { gateFor } = await import('./training.ts')
+    // The agent may be gone (deleted, moved): the page shows no gates rather than failing.
+    if (!agentsOf(reads.view(), did).includes(view.run.agent)) return { gates: {}, currentName: undefined }
+    const h = await store(view.run.agent, did)
+    const model = agentModelOf(h)
+    const gates: Record<number, import('./training.ts').GateState> = {}
+    for (const c of view.checkpoints) gates[c.step] = gateFor(c, view.run.current, model)
+    return { gates, currentName: h.models.getModel(h.config.provider as never, h.config.model)?.name ?? h.config.model }
+  }
+
+  /** What each agent is scored on, for the Training page: its episodes by source and its held-out Standards. */
+  const casesOf = async (did: string, agents: string[]) => {
+    const te = await import('./train-eval.ts')
+    const mine = new Set(agentsOf(reads.view(), did))
+    const out: import('./training-page.ts').AgentCases[] = []
+    for (const name of agents.filter((a) => mine.has(a))) {
+      const { h, owner, evals, readers } = await ownerEvals(name, { did, via: 'session' } as Caller)
+      const [counts, standards] = await Promise.all([te.episodeCounts(owner, evals.holdoutSpace(h.entry)), evals.gateCases(readers, h.entry)])
+      out.push({ agent: h.entry.agent.handle ?? name, sources: counts.sources, holdout: counts.holdout, standards: standards.length })
+    }
+    return out
+  }
+
+  // Use a checkpoint for its agent: the server checks the gate on the stored scores again, then switches the
+  // agent's model. The owner's click is their yes; a locked checkpoint is refused with the gate's reason.
   const promoteCheckpoint = async (caller: Caller, key: string, step: number) => {
     const view = await training.get(caller.did, key)
     const c = view?.checkpoints.find((x) => x.step === step)
     if (!view || !c) throw new Error('No such checkpoint.')
     if (!agentsOf(reads.view(), caller.did).includes(view.run.agent)) throw new Error(`${view.run.agent} isn't one of your agents any more.`)
-    if (promoting.has(key)) throw new Error('A checkpoint of this run is being checked already. Wait for its answer.')
-    const { promote, isTinkerServer } = await import('./train-promote.ts')
-    const { h, owner, evals, readers } = await ownerEvals(view.run.agent, caller)
-    const cases = await evals.gateCases(readers, h.entry)
-    if (!cases.length) throw new Error(`${view.run.agent} has no held-out or gated cases to check it against. Add some first.`)
-    promoting.add(key)
-    void withSource('eval', () =>
-      promote(c.sampler, {
-        provider: async (sampler) => {
-          const server = customEndpoints.list(caller.did).find((e) => isTinkerServer(e.baseUrl))
-          if (!server) throw new Error('Connect Tinker as your own server first, in Model connections.')
-          if (!server.models.some((m) => m.id === sampler)) {
-            await customEndpoints.save(caller.did, {
-              name: server.name, baseUrl: server.baseUrl, auth: server.auth, models: [...server.models.map((m) => m.id), sampler].join(','),
-              contextWindow: server.contextWindow, maxTokens: server.maxTokens, reasoning: server.reasoning, images: server.images,
-            }, await chatgpt.runtime(caller.did), server.id)
-          }
-          await ownerModels(caller.did)
-          return server.provider
-        },
-        currentModel: async () => `${h.config.provider}/${h.config.model}`,
-        gate: async (model) => {
-          const out = await evals.evalAgent(readState(), h.entry, cases, { authority: owner, agent: h.session, writer: owner }, { models: h.models, trials: 1, model, gate: true })
-          invalidateWatch(h.entry.name, NSID.evalRun)
-          return { uri: out.uri, status: out.run.status, results: out.results }
-        },
-        setModel: (provider, model) => withLock(h.entry.name, () => h.setModel(provider, model)),
-        record: (p) => training.setPromotion(caller.did, key, step, p),
-      }),
-    )
-      .then((p) => log(`training: ${caller.handle ?? caller.did} checked ${view.run.name} step ${step} for ${view.run.agent}: ${p.status}${p.error ? ` (${p.error})` : ''}`))
-      .catch((e) => log(`training: checking ${view.run.name} step ${step} failed: ${e?.message ?? e}`))
-      .finally(() => promoting.delete(key))
+    const { gateFor } = await import('./training.ts')
+    const h = await store(view.run.agent, caller.did)
+    const from = agentModelOf(h)
+    const gate = gateFor(c, view.run.current, from)
+    if (!gate.open) throw new Error(`Locked: ${gate.label}.`)
+    const provider = await tinkerProvider(caller.did, c.sampler)
+    await withLock(h.entry.name, () => h.setModel(provider, c.sampler))
+    await training.setPromotion(caller.did, key, step, { status: 'used', from, to: `${provider}/${c.sampler}`, candidate: c.scores?.standards, current: view.run.current?.standards, at: new Date().toISOString() })
+    log(`training: ${caller.handle ?? caller.did} switched ${view.run.agent} to ${view.run.name} step ${step} (from ${from})`)
   }
   /** The run's space as the training account, and the agent it's for, owned by the caller; 404 otherwise. */
   const trainingRun = async (input: { key?: unknown } | undefined, caller: Caller) => {
@@ -5144,6 +5230,109 @@ export function createService(opts: ServeOptions) {
     if (input?.format !== 'sft' && input?.format !== 'pairs') return { rollouts: r.rolloutSummary(await r.rollouts(repo)) }
     const { h } = await ownerEvals(view.run.agent, caller)
     return r.trainingData(repo, h.entry, { pairs: input.format === 'pairs', ...(typeof input?.run === 'string' ? { run: input.run } : {}) })
+  }
+
+  // Ingest from any trainer (languid train log): points, checkpoints, cost and status for a run, found by key or by
+  // name among the agent's runs; a name that isn't there yet makes the run (base and method needed), already running.
+  procedures['ai.languid.train.log'] = async (input, caller) => {
+    trainingCaller(caller)
+    const agent = typeof input?.agent === 'string' ? input.agent : ''
+    const entry = Object.values(reads.view().agents).find((a) => a.owner === caller.did && (a.name === agent || a.agent.handle.toLowerCase() === agent.toLowerCase()))
+    if (!entry) throw new XrpcHttpError(404, 'AgentNotFound', 'no such agent of yours')
+    const ref = typeof input?.run === 'string' ? input.run.trim() : ''
+    if (!ref) throw invalid('run is a run key or name')
+    let report
+    try {
+      report = parseReport(input)
+    } catch (e) {
+      throw invalid(e instanceof Error ? e.message : 'bad report')
+    }
+    const runs = (await training.list(caller.did)).filter((r) => r.run.agent === entry.name)
+    let key = runs.find((r) => r.key === ref)?.key ?? runs.find((r) => r.run.name === ref)?.key
+    const created = !key
+    if (!key) {
+      try {
+        const { runFromLog } = await import('./training.ts')
+        key = await training.create(runFromLog({ owner: caller.did, agent: entry.name, agentDid: entry.agent.did, name: ref, base: input?.base, method: input?.method }))
+      } catch (e) {
+        throw invalid(e instanceof Error ? e.message : 'bad run')
+      }
+      // Never queued: a computer running `languid train work` must not pick up a run another trainer runs.
+      report.status ??= 'running'
+    }
+    const run = await training.report(caller.did, key, report)
+    log(`training: ${caller.handle ?? caller.did} logged ${report.points?.length ?? 0} points, ${(report.checkpoints?.length ?? 0) + (report.checkpoint ? 1 : 0)} checkpoints to ${entry.name}'s ${run.name}${created ? ' (new)' : ''}`)
+    return { key, status: run.status, created }
+  }
+  // Score a run's checkpoints (all, or `steps`) and the agent's current model when its scores are missing or stale (or `current`).
+  procedures['ai.languid.train.evaluate'] = async (input, caller) => {
+    trainingCaller(caller)
+    const key = typeof input?.key === 'string' ? input.key : ''
+    const steps = Array.isArray(input?.steps) ? (input.steps as unknown[]).filter((n): n is number => Number.isInteger(n)) : undefined
+    const trials = input?.trials === undefined ? undefined : Number(input.trials)
+    if (trials !== undefined && (!Number.isInteger(trials) || trials < 1 || trials > 8)) throw invalid('trials must be 1 to 8')
+    try {
+      return await evaluateRun(caller, key, { ...(steps ? { steps } : {}), ...(typeof input?.current === 'boolean' ? { current: input.current } : {}), ...(trials ? { trials } : {}) })
+    } catch (e) {
+      if (e instanceof XrpcHttpError) throw e
+      throw invalid(e instanceof Error ? e.message : 'evaluation failed to start')
+    }
+  }
+  // Episodes (src/episodes.ts), kept private in the agent's holdout space: cut from its own threads (generate), or a
+  // hand-made file under one ATIF file's prompt and tools (import). Building them calls no model.
+  procedures['ai.languid.train.putEpisodes'] = async (input, caller) => {
+    trainingCaller(caller)
+    const ep = await import('./episodes.ts')
+    const te = await import('./train-eval.ts')
+    const { CHANNELS } = await import('./outbound-sends.ts')
+    const { h, owner, evals } = await ownerEvals(input?.agent, caller)
+    const space = await evals.openHoldout(owner, h.entry)
+    if (input?.mode === 'import') {
+      const cases = typeof input?.cases === 'string' ? input.cases : ''
+      if (!cases || cases.length > 8_000_000) throw invalid('cases is the JSONL text, up to 8 MB')
+      let set
+      try {
+        set = ep.importCases(cases, ep.contextFromAtif(input?.context), { ...(Number.isInteger(input?.maxSteps) ? { maxSteps: Math.min(20, Math.max(1, Number(input.maxSteps))) } : {}), ...(typeof input?.label === 'string' ? { label: input.label.slice(0, 80) } : {}) })
+      } catch (e) {
+        throw invalid(e instanceof Error ? e.message : 'bad cases')
+      }
+      const label = typeof input?.label === 'string' ? input.label.slice(0, 80) : 'cases'
+      const rec = await te.saveEpisodes(owner, space, te.importKey(), set, { source: 'import', label })
+      log(`training: ${caller.handle ?? caller.did} imported ${rec.count} episodes for ${h.entry.name}`)
+      return { count: rec.count, holdout: rec.holdout, kinds: rec.kinds }
+    }
+    const channels = Array.isArray(input?.channels) ? (input.channels as unknown[]).filter((c): c is import('./outbound-sends.ts').Channel => CHANNELS.includes(c as never)) : undefined
+    const threads = h.threadList({ runs: true, archived: true }).slice(0, 80)
+    const all: import('./episodes.ts').EpisodeSet = { contexts: {}, episodes: [] }
+    for (const t of threads) {
+      const traj = await h.exportTrajectory(t.rkey).catch((e: unknown) => {
+        log(`training: no trajectory for ${h.entry.name}/${t.rkey}: ${e instanceof Error ? e.message : e}`)
+        return undefined
+      })
+      if (!traj) continue
+      const got = ep.episodesFrom(traj, { thread: t.rkey, ...(channels?.length ? { channels } : {}) })
+      Object.assign(all.contexts, got.contexts)
+      all.episodes.push(...got.episodes)
+    }
+    all.episodes = ep.splitHoldout(all.episodes)
+    const used = new Set(all.episodes.map((e) => e.context))
+    for (const k of Object.keys(all.contexts)) if (!used.has(k)) delete all.contexts[k]
+    if (!all.episodes.length) return { count: 0, holdout: 0, kinds: {} }
+    const rkey = `generated${channels?.length ? `-${[...channels].sort().join('-')}` : ''}`
+    const rec = await te.saveEpisodes(owner, space, rkey, all, { source: 'generated', label: channels?.length ? channels.join(', ') : 'all channels' })
+    log(`training: ${caller.handle ?? caller.did} cut ${rec.count} episodes (${rec.holdout} held out) from ${threads.length} of ${h.entry.name}'s threads`)
+    return { count: rec.count, holdout: rec.holdout, kinds: rec.kinds }
+  }
+  // The agent's episode sets, by count; with `format: jsonl`, the episodes a trainer may learn from (never the held-out ones).
+  queries['ai.languid.train.getEpisodes'] = async (input, caller) => {
+    trainingCaller(caller)
+    const te = await import('./train-eval.ts')
+    const { h, owner, evals } = await ownerEvals(input?.agent, caller)
+    const got = await te.loadEpisodes(owner, evals.holdoutSpace(h.entry))
+    const sets = (got?.records ?? []).map((r) => ({ key: r.rkey, source: r.value.source, label: r.value.label, count: r.value.count, holdout: r.value.holdout, kinds: r.value.kinds, ...(r.value.sources ? { sources: r.value.sources } : {}), createdAt: r.value.createdAt }))
+    if (input?.format !== 'train') return { sets }
+    const train = (got?.set.episodes ?? []).filter((e) => !e.holdout)
+    return { sets, contexts: Object.fromEntries([...new Set(train.map((e) => e.context))].map((k) => [k, got!.set.contexts[k]])), episodes: train }
   }
 
   procedures['ai.languid.eval.runCases'] = async (input, caller) => {
@@ -13702,7 +13891,7 @@ export function createService(opts: ServeOptions) {
       resolveHandle: (handle) => resolveHandle(reads.view().pds, handle),
       setPassword: (did, password) => setAccountPassword(reads.view().pds, did, password),
     }),
-    ...trainingRoutes(pageCtx, { training, canTrain, promote: promoteCheckpoint, agentsOf: (did) => Object.values(reads.view().agents).filter((a) => a.owner === did).map((a) => ({ name: a.name, did: a.agent.did })) }),
+    ...trainingRoutes(pageCtx, { training, canTrain, promote: promoteCheckpoint, evaluate: (who, key) => evaluateRun(who as Caller, key), gates: gatesOf, cases: casesOf, agentsOf: (did) => Object.values(reads.view().agents).filter((a) => a.owner === did).map((a) => ({ name: a.name, did: a.agent.did })) }),
     ...inboxRoutes(pageCtx, {
       store,
       answerApproval,

@@ -72,6 +72,10 @@ export interface TrainRun {
   evals?: { label: string; pass: number; cases?: number; run?: string }[]
   /** The base model's pass rate on the same Standards, for comparison. */
   basePass?: number
+  /** What training cost so far, in US dollars, as the trainer reports it. */
+  cost?: number
+  /** The agent's current model, scored the way checkpoints are (Evaluate): what a checkpoint must match. */
+  current?: Scores
   createdAt: string
   updatedAt: string
 }
@@ -79,6 +83,10 @@ export interface TrainRun {
 export interface TrainCheckpoint {
   step: number
   sampler: string
+  /** The trainer's name for it (void-tools-v1). */
+  name?: string
+  /** Its scores on the agent's held-out Standards and episodes (Evaluate). */
+  scores?: Scores
   /** Probes that passed every check, of how many. */
   probe?: { pass: number; total: number }
   /** The owner asked to use it for the agent (src/train-promote.ts): the holdout gate's answer. */
@@ -105,28 +113,74 @@ export interface Promotion {
   at: string
 }
 
+/** Passed, of how many. */
+export type Tally = { passed: number; trials: number }
+
+/**
+ * One model's scores (a checkpoint's, or the agent's current model's): the agent's held-out Standards
+ * (evals.ts gateCases) and its held-out episodes (src/episodes.ts: did it act and then stop?), by kind.
+ */
+export interface Scores {
+  status: 'running' | 'done' | 'failed'
+  /** provider/model it ran as. */
+  model: string
+  standards?: Tally
+  stopping?: Tally & { kinds?: Record<string, [number, number]> }
+  /** The episode sets scored, by CID, so two scores compare only on the same episodes. */
+  episodes?: string
+  /** What the evaluation cost, in US dollars. */
+  cost?: number
+  error?: string
+  at: string
+}
+
 // Records hold no floats (the atproto data model has none): a run's learning rate and pass rates are kept as
 // decimal strings, and loss as integers in units of 1/LOSS_SCALE nats. encodeRun/decodeRun convert.
 const LOSS_SCALE = 10_000
 type StoredLoss = { scale: number; points: [number, number][] }
-type StoredRun = Omit<TrainRun, 'settings' | 'evals' | 'basePass'> & {
+type StoredScores = Omit<Scores, 'cost'> & { cost?: string }
+type StoredRun = Omit<TrainRun, 'settings' | 'evals' | 'basePass' | 'cost' | 'current'> & {
   settings: Omit<TrainRun['settings'], 'learningRate'> & { learningRate: string }
   evals?: (Omit<NonNullable<TrainRun['evals']>[number], 'pass'> & { pass: string })[]
   basePass?: string
+  cost?: string
+  current?: StoredScores
+}
+type StoredCheckpoint = Omit<TrainCheckpoint, 'scores'> & { scores?: StoredScores }
+const usd = (n: number) => n.toFixed(6).replace(/\.?0+$/, '')
+export const encodeScores = (s: Scores): StoredScores => {
+  const { cost, ...rest } = s
+  return { ...rest, ...(cost !== undefined ? { cost: usd(cost) } : {}) }
+}
+export const decodeScores = (s: StoredScores): Scores => {
+  const { cost, ...rest } = s
+  return { ...rest, ...(cost !== undefined ? { cost: Number(cost) } : {}) }
+}
+const encodeCheckpoint = (c: TrainCheckpoint): Record<string, unknown> => {
+  const { scores, ...rest } = c
+  return { ...rest, ...(scores ? { scores: encodeScores(scores) } : {}) }
+}
+const decodeCheckpoint = (c: StoredCheckpoint): TrainCheckpoint => {
+  const { scores, ...rest } = c
+  return { ...rest, ...(scores ? { scores: decodeScores(scores) } : {}) }
 }
 function encodeRun(run: TrainRun): Record<string, unknown> {
-  const { basePass, evals, ...rest } = run
+  const { basePass, evals, cost, current, ...rest } = run
   const out: StoredRun = { ...rest, settings: { ...run.settings, learningRate: String(run.settings.learningRate) } }
   if (evals) out.evals = evals.map((e) => ({ ...e, pass: String(e.pass) }))
   if (basePass !== undefined) out.basePass = String(basePass)
+  if (cost !== undefined) out.cost = usd(cost)
+  if (current) out.current = encodeScores(current)
   return out as unknown as Record<string, unknown>
 }
 function decodeRun<T extends { value: StoredRun } | null | undefined>(rec: T): T extends null | undefined ? T : { value: TrainRun } {
   if (!rec) return rec as never
-  const { basePass, evals, ...rest } = rec.value
+  const { basePass, evals, cost, current, ...rest } = rec.value
   const run: TrainRun = { ...rest, settings: { ...rest.settings, learningRate: Number(rest.settings.learningRate) } }
   if (evals) run.evals = evals.map((e) => ({ ...e, pass: Number(e.pass) }))
   if (basePass !== undefined) run.basePass = Number(basePass)
+  if (cost !== undefined) run.cost = Number(cost)
+  if (current) run.current = decodeScores(current)
   return { ...rec, value: run } as never
 }
 
@@ -136,11 +190,25 @@ export interface TrainLoss {
 }
 const MAX_POINTS = 2000
 
+/**
+ * A run's step series (ai.languid.train.metrics, rkey self): `loss` for supervised runs; `reward` (the mean
+ * per step) for reinforcement runs, with each part of the reward as `reward/<part>` (one per Standard, rubric
+ * item or correction the reward is built from); anything else a trainer reports under its own name. Values
+ * are integers in 1/SCALE units (records hold no floats).
+ */
+type StoredMetrics = { scale: number; series: { name: string; points: [number, number][] }[] }
+export const MAX_SERIES = 32
+const SERIES_POINTS = 1000
+export const SERIES_NAME = /^[A-Za-z0-9][\w.:/ -]{0,63}$/
+
 export interface RunView {
   key: string
   space: string
   run: TrainRun
+  /** The loss curve (the `loss` series). */
   loss: [number, number][]
+  /** Every series by name, loss included. */
+  series: Record<string, [number, number][]>
   checkpoints: TrainCheckpoint[]
 }
 
@@ -207,16 +275,21 @@ export class Training {
     const repo = await this.repo(key)
     const run = await repo.get<StoredRun>(NSID.trainRun, 'self').then(decodeRun)
     if (!run || run.value.owner !== owner) return undefined
-    const [loss, checkpoints] = await Promise.all([
+    const [loss, metrics, checkpoints] = await Promise.all([
       repo.get<StoredLoss>(NSID.trainLoss, 'self'),
-      repo.list<TrainCheckpoint>(NSID.trainCheckpoint),
+      repo.get<StoredMetrics>(NSID.trainMetrics, 'self'),
+      repo.list<StoredCheckpoint>(NSID.trainCheckpoint),
     ])
+    const series = decodeSeries(metrics?.value)
+    // Runs from before the metrics record keep their loss in the loss record.
+    if (!series.loss && loss?.value.points.length) series.loss = loss.value.points.map(([step, v]) => [step, v / LOSS_SCALE] as [number, number])
     return {
       key,
       space: repo.space,
       run: run.value,
-      loss: (loss?.value.points ?? []).map(([step, v]) => [step, v / LOSS_SCALE] as [number, number]),
-      checkpoints: checkpoints.map((c) => c.value).sort((x, y) => x.step - y.step),
+      loss: series.loss ?? [],
+      series,
+      checkpoints: checkpoints.map((c) => decodeCheckpoint(c.value)).sort((x, y) => x.step - y.step || (x.name ?? '').localeCompare(y.name ?? '')),
     }
   }
 
@@ -251,19 +324,29 @@ export class Training {
     const view = await this.get(owner, key)
     if (!view) throw new Error('no such run')
     const repo = await this.repo(key)
-    if (r.loss?.length) {
-      const points = thin([...view.loss, ...r.loss].sort((x, y) => x[0] - y[0]))
-      await repo.put(NSID.trainLoss, 'self', { scale: LOSS_SCALE, points: points.map(([step, v]) => [step, Math.round(v * LOSS_SCALE)]) } satisfies StoredLoss)
+    const points: Record<string, [number, number][]> = { ...(r.loss?.length ? { loss: r.loss } : {}) }
+    for (const p of r.points ?? []) for (const [name, v] of Object.entries(p.values)) (points[name] ??= []).push([p.step, v])
+    if (Object.keys(points).length) {
+      const merged = mergeSeries(view.series, points)
+      await repo.put(NSID.trainMetrics, 'self', encodeSeries(merged))
     }
-    if (r.checkpoint) {
-      const c: TrainCheckpoint = { step: r.checkpoint.step, sampler: r.checkpoint.sampler, ...(r.checkpoint.probe ? { probe: r.checkpoint.probe } : {}), createdAt: now() }
-      await repo.put(NSID.trainCheckpoint, `step-${c.step}`, c as unknown as Record<string, unknown>)
+    const added: TrainCheckpoint[] = []
+    for (const k of [...(r.checkpoint ? [r.checkpoint] : []), ...(r.checkpoints ?? [])]) {
+      const old = view.checkpoints.find((c) => c.step === k.step)
+      // The same checkpoint again keeps its scores; a different one at that step starts over.
+      const c: TrainCheckpoint = old && old.sampler === k.sampler
+        ? { ...old, ...(k.name ? { name: k.name } : {}), ...(k.probe ? { probe: k.probe } : {}) }
+        : { step: k.step, sampler: k.sampler, ...(k.name ? { name: k.name } : {}), ...(k.probe ? { probe: k.probe } : {}), createdAt: now() }
+      await repo.put(NSID.trainCheckpoint, `step-${c.step}`, encodeCheckpoint(c))
+      if (!old || old.sampler !== k.sampler) added.push(c)
     }
+    const last = [...(r.checkpoint ? [r.checkpoint] : []), ...(r.checkpoints ?? [])].sort((x, y) => x.step - y.step).at(-1)
     const run: TrainRun = {
       ...view.run,
       ...(r.step !== undefined ? { step: r.step } : {}),
       ...(r.steps !== undefined ? { steps: r.steps } : {}),
-      ...(r.checkpoint ? { sampler: r.checkpoint.sampler } : {}),
+      ...(last && last.step >= Math.max(0, ...view.checkpoints.map((c) => c.step)) ? { sampler: last.sampler } : {}),
+      ...(r.cost !== undefined ? { cost: r.cost } : {}),
       // A stopped run stays stopped: the worker learns it from the status this answers with.
       ...(r.status && view.run.status !== 'stopped' ? { status: r.status } : {}),
       ...(r.error ? { error: r.error.slice(0, 500) } : {}),
@@ -272,7 +355,26 @@ export class Training {
       updatedAt: now(),
     }
     await repo.put(NSID.trainRun, 'self', encodeRun(run))
+    if (added.length) this.onCheckpoint?.(owner, key, added)
     return run
+  }
+
+  /** Called with checkpoints a report added (the service scores them). */
+  onCheckpoint?: (owner: string, key: string, added: TrainCheckpoint[]) => void
+
+  /** Record a checkpoint's scores. Only on a run of this owner's. */
+  async setScores(owner: string, key: string, step: number, scores: Scores) {
+    const view = await this.get(owner, key)
+    const c = view?.checkpoints.find((x) => x.step === step)
+    if (!view || !c) throw new Error('no such checkpoint')
+    await (await this.repo(key)).put(NSID.trainCheckpoint, `step-${step}`, encodeCheckpoint({ ...c, scores }))
+  }
+
+  /** Record the agent's current model's scores on the run. */
+  async setCurrent(owner: string, key: string, current: Scores) {
+    const view = await this.get(owner, key)
+    if (!view) throw new Error('no such run')
+    await (await this.repo(key)).put(NSID.trainRun, 'self', encodeRun({ ...view.run, current, updatedAt: now() }))
   }
 
   /** Record a checkpoint's promotion (src/train-promote.ts). Only on a run of this owner's. */
@@ -280,7 +382,7 @@ export class Training {
     const view = await this.get(owner, key)
     const c = view?.checkpoints.find((x) => x.step === step)
     if (!view || !c) throw new Error('no such checkpoint')
-    await (await this.repo(key)).put(NSID.trainCheckpoint, `step-${step}`, { ...c, promotion } as unknown as Record<string, unknown>)
+    await (await this.repo(key)).put(NSID.trainCheckpoint, `step-${step}`, encodeCheckpoint({ ...c, promotion }))
   }
 
   /** Stop a queued or running run (the worker sees it on its next report). */
@@ -292,11 +394,18 @@ export class Training {
   }
 }
 
+export type CheckpointReport = { step: number; sampler: string; name?: string; probe?: { pass: number; total: number } }
+
 export interface Report {
   step?: number
   steps?: number
   loss?: [number, number][]
-  checkpoint?: { step: number; sampler: string; probe?: { pass: number; total: number } }
+  /** Step series by name: loss, reward, reward/<part>, or the trainer's own. */
+  points?: { step: number; values: Record<string, number> }[]
+  checkpoint?: CheckpointReport
+  checkpoints?: CheckpointReport[]
+  /** Training cost so far, in US dollars. */
+  cost?: number
   /** stopped: only the owner, from the page (Training.stop). */
   status?: 'running' | 'done' | 'failed' | 'stopped'
   error?: string
@@ -305,13 +414,69 @@ export interface Report {
 }
 
 /** Keep at most MAX_POINTS, evenly, always with the last. */
-export function thin(points: [number, number][]): [number, number][] {
-  if (points.length <= MAX_POINTS) return points
-  const every = points.length / MAX_POINTS
+export function thin(points: [number, number][], max = MAX_POINTS): [number, number][] {
+  if (points.length <= max) return points
+  const every = points.length / max
   const out: [number, number][] = []
-  for (let i = 0; i < MAX_POINTS - 1; i++) out.push(points[Math.floor(i * every)])
+  for (let i = 0; i < max - 1; i++) out.push(points[Math.floor(i * every)])
   out.push(points[points.length - 1])
   return out
+}
+
+/** Series from the metrics record, in real units. */
+function decodeSeries(m: StoredMetrics | undefined): Record<string, [number, number][]> {
+  const out: Record<string, [number, number][]> = {}
+  for (const x of m?.series ?? []) out[x.name] = x.points.map(([step, v]) => [step, v / (m?.scale || LOSS_SCALE)] as [number, number])
+  return out
+}
+function encodeSeries(series: Record<string, [number, number][]>): StoredMetrics {
+  return { scale: LOSS_SCALE, series: Object.entries(series).map(([name, points]) => ({ name, points: points.map(([step, v]) => [step, Math.round(v * LOSS_SCALE)] as [number, number]) })) }
+}
+/** New points into the old series: a step reported again replaces its value; each series thinned. */
+export function mergeSeries(old: Record<string, [number, number][]>, add: Record<string, [number, number][]>): Record<string, [number, number][]> {
+  const out: Record<string, [number, number][]> = { ...old }
+  for (const [name, points] of Object.entries(add)) {
+    if (!out[name] && Object.keys(out).length >= MAX_SERIES) continue
+    const by = new Map((out[name] ?? []).map((p) => [p[0], p[1]]))
+    for (const [step, v] of points) by.set(step, v)
+    out[name] = thin([...by].sort((a, b) => a[0] - b[0]) as [number, number][], SERIES_POINTS)
+  }
+  return out
+}
+
+/** Whether `a` passes at least as large a share as `b`. */
+export const atLeast = (a: Tally, b: Tally) => a.trials > 0 && b.trials > 0 && a.passed * b.trials >= b.passed * a.trials
+
+/** The share a model must stop on, overall and on every kind of episode. */
+export const STOP_BAR = 0.95
+/** Scores older than this (a run that died with the service) count as failed. */
+export const SCORES_STALE_MS = 3 * 3600_000
+
+export type GateState = { open: boolean; label: string }
+
+/**
+ * Whether a checkpoint may be used for its agent: its latest scores and the current model's are done, on
+ * the same episodes, the current model's are for the model the agent runs on now, and the checkpoint
+ * passes at least as many held-out Standards as that model, stops on at least STOP_BAR of every kind of
+ * held-out episode, and stops at least as often as that model. The server decides; the page shows it.
+ */
+export function gateFor(c: TrainCheckpoint, current: Scores | undefined, agentModel: string, now = Date.now()): GateState {
+  const s = c.scores
+  const stale = (x: Scores) => x.status === 'running' && now - Date.parse(x.at) > SCORES_STALE_MS
+  if (!s) return { open: false, label: 'Not evaluated' }
+  if (s.status === 'running' && !stale(s)) return { open: false, label: 'Evaluating' }
+  if (s.status !== 'done') return { open: false, label: 'Evaluation failed' }
+  if (!current || current.model !== agentModel) return { open: false, label: 'Current model not scored' }
+  if (current.status === 'running' && !stale(current)) return { open: false, label: 'Evaluating' }
+  if (current.status !== 'done') return { open: false, label: 'Evaluation failed' }
+  if (!s.standards?.trials || !current.standards?.trials) return { open: false, label: 'No held-out Standards' }
+  if (!s.stopping?.trials || !current.stopping?.trials) return { open: false, label: 'No episodes' }
+  if (s.episodes !== current.episodes) return { open: false, label: 'Scored on other episodes' }
+  if (!atLeast(s.standards, current.standards)) return { open: false, label: 'Standards below current' }
+  const bar = (t: Tally) => t.trials > 0 && t.passed >= STOP_BAR * t.trials
+  if (!bar(s.stopping) || Object.values(s.stopping.kinds ?? {}).some(([p, n]) => !bar({ passed: p, trials: n }))) return { open: false, label: `Stops under ${Math.round(STOP_BAR * 100)}%` }
+  if (!atLeast(s.stopping, current.stopping)) return { open: false, label: 'Stops less than current' }
+  return { open: true, label: 'Passes' }
 }
 
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' ? (v as Record<string, unknown>) : {})
@@ -335,14 +500,28 @@ export function parseReport(input: unknown): Report {
       .filter((p): p is [number, number] => Array.isArray(p) && int(p[0], 0, 10_000_000) !== undefined && num(p[1]) !== undefined)
       .map((p) => [p[0], Math.round(p[1] * 1e4) / 1e4])
   }
-  const c = o.checkpoint ? obj(o.checkpoint) : undefined
-  if (c) {
-    const cs = int(c.step, 0, 10_000_000)
-    if (cs === undefined || typeof c.sampler !== 'string' || !/^tinker:\/\/\S{1,300}$/.test(c.sampler)) throw new Error('a checkpoint needs a step and a tinker:// sampler path')
-    const pass = int(obj(c.probe).pass, 0, 100_000)
-    const total = int(obj(c.probe).total, 1, 100_000)
-    r.checkpoint = { step: cs, sampler: c.sampler, ...(pass !== undefined && total !== undefined && pass <= total ? { probe: { pass, total } } : {}) }
+  if (o.checkpoint) r.checkpoint = parseCheckpoint(o.checkpoint)
+  if (Array.isArray(o.checkpoints)) {
+    if (o.checkpoints.length > 100) throw new Error('at most 100 checkpoints a report')
+    r.checkpoints = (o.checkpoints as unknown[]).map(parseCheckpoint)
   }
+  if (Array.isArray(o.points)) {
+    if (o.points.length > 5000) throw new Error('at most 5000 points a report')
+    r.points = []
+    for (const p of (o.points as unknown[]).map(obj)) {
+      const step = int(p.step, 0, 10_000_000)
+      if (step === undefined) throw new Error('each point needs a whole-number step')
+      const values: Record<string, number> = {}
+      for (const [k, v] of Object.entries(obj(p.values))) {
+        if (!SERIES_NAME.test(k)) throw new Error(`series names are letters, digits and . _ : / - (got ${JSON.stringify(k.slice(0, 80))})`)
+        const n = num(v)
+        if (n !== undefined && Math.abs(n) < 1e9) values[k] = Math.round(n * 1e4) / 1e4
+      }
+      if (Object.keys(values).length) r.points.push({ step, values })
+    }
+  }
+  const cost = num(o.cost)
+  if (cost !== undefined && cost >= 0 && cost < 1e6) r.cost = cost
   if (o.status === 'running' || o.status === 'done' || o.status === 'failed') r.status = o.status
   if (typeof o.error === 'string') r.error = o.error.slice(0, 500)
   if (Array.isArray(o.evals)) {
@@ -357,6 +536,27 @@ export function parseReport(input: unknown): Report {
   const bp = num(o.basePass)
   if (bp !== undefined && bp >= 0 && bp <= 1) r.basePass = bp
   return r
+}
+
+function parseCheckpoint(v: unknown): CheckpointReport {
+  const c = obj(v)
+  const cs = int(c.step, 0, 10_000_000)
+  if (cs === undefined || typeof c.sampler !== 'string' || !/^tinker:\/\/\S{1,300}$/.test(c.sampler)) throw new Error('a checkpoint needs a step and a tinker:// sampler path')
+  const pass = int(obj(c.probe).pass, 0, 100_000)
+  const total = int(obj(c.probe).total, 1, 100_000)
+  const name = typeof c.name === 'string' && /^[\w.:-]{1,80}$/.test(c.name) ? c.name : undefined
+  return { step: cs, sampler: c.sampler, ...(name ? { name } : {}), ...(pass !== undefined && total !== undefined && pass <= total ? { probe: { pass, total } } : {}) }
+}
+
+/** A run a trainer reports on that the page didn't start (languid train log): any method, data optional. */
+export function runFromLog(input: { agent: string; agentDid?: string; name: string; base?: unknown; method?: unknown; owner: string }): Omit<TrainRun, 'status' | 'createdAt' | 'updatedAt'> {
+  const base = typeof input.base === 'string' ? input.base : ''
+  if (!BASES.some((b) => b.id === base) && !/^tinker:\/\/\S{1,300}$/.test(base) && !/^[\w.-]+\/[\w.:-]{1,200}$/.test(base)) throw new Error('base must be a Tinker base model id or a tinker:// path')
+  const method = METHODS.some(([k]) => k === input.method) ? (input.method as Method) : undefined
+  if (!method) throw new Error(`method is ${METHODS.map(([k]) => k).join(', ')}`)
+  const name = input.name.trim().slice(0, 60)
+  if (!name) throw new Error('a run needs a name')
+  return { owner: input.owner, agent: input.agent, ...(input.agentDid ? { agentDid: input.agentDid } : {}), name, base, method, data: {}, settings: { rank: 0, batch: 0, learningRate: 0, epochs: 0 }, checkEvery: 0 }
 }
 
 /** A new run from the page's form, checked. Throws a sentence for the owner when something is off. */

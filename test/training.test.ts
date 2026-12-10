@@ -96,14 +96,14 @@ test('pages: the list, the form and a run, with no internals in the copy', () =>
   assert.match(form, /<input type="hidden" name="method" value="sft">/)
   assert.match(form, /value="tinker:\/\/x"/)
   assert.match(form, /Start training/)
-  const one = String(runPage({ view: { key: 'aaaaaaaaaaaaa', space: 's', run, loss: [[1, 41.7], [447, 19.7]], checkpoints: [{ step: 50, sampler: 'tinker://c', probe: { pass: 11, total: 12 }, createdAt: '' }] } }).body)
+  const one = String(runPage({ view: { key: 'aaaaaaaaaaaaa', space: 's', run, loss: [[1, 41.7], [447, 19.7]], series: { loss: [[1, 41.7], [447, 19.7]] }, checkpoints: [{ step: 50, sampler: 'tinker://c', probe: { pass: 11, total: 12 }, createdAt: '' }] } }).body)
   assert.match(one, /11 of 12 probes pass/)
-  assert.match(one, /The base model passes 7%/)
+  assert.match(one, /<td>Base model<\/td><td><\/td><td>7%<\/td>/)
   assert.doesNotMatch(one + list + form, /\b(PDS|DID|lexicon|record)s?\b/)
 })
 
 test('the loss chart says where it starts and ends', () => {
-  assert.match(lossChart([[1, 41.77], [447, 19.73]]), /Step 1 · 41\.8.*Step 447 · 19\.7/s)
+  assert.match(lossChart([[1, 41.77], [447, 19.73]]), /Loss from 41\.8 at step 1 to 19\.7 at step 447.*<span>Step 1<\/span><span>Loss 19\.7 at step 447<\/span>/s)
   assert.match(lossChart([]), /No loss yet/)
 })
 

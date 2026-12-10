@@ -1644,6 +1644,14 @@ const CLI_OPTIONS = {
   'x-api-key': { type: 'boolean' },
   'new-key': { type: 'boolean', default: false },
   context: { type: 'string' },
+  metrics: { type: 'string' },
+  checkpoint: { type: 'string', multiple: true },
+  channel: { type: 'string', multiple: true },
+  cases: { type: 'string' },
+  cost: { type: 'string' },
+  base: { type: 'string' },
+  method: { type: 'string' },
+  current: { type: 'boolean', default: false },
   'max-tokens': { type: 'string' },
   thinking: { type: 'boolean' },
   'no-thinking': { type: 'boolean' },
@@ -1716,7 +1724,8 @@ async function main() {
   const [rawCommand, ...typed] = positionals
   // Keep existing scripts and installed runner services working.
   // Old names: machine is computer; wakeups is routines (renamed 2026-12-02).
-  const cmd = rawCommand === 'machine' ? 'computer' : rawCommand === 'wakeups' ? 'routines' : rawCommand
+  // training is train (Cameron's threads say both).
+  const cmd = rawCommand === 'machine' ? 'computer' : rawCommand === 'wakeups' ? 'routines' : rawCommand === 'training' ? 'train' : rawCommand
   const state = loadState()
   // An agent is named by its handle, as in languid chat (or by its name, as before).
   const rest = cmd && AGENT_ARG_COMMANDS.has(cmd) ? await handlesToNames(state, typed) : typed
@@ -2356,7 +2365,56 @@ async function main() {
         if (!rows.length) console.error(c.dim('no examples: no passing trials with trajectories yet'))
         return
       }
-      if (rest[0] !== 'work') throw new UsageError('use train work [once], train sample <run> <case>…, or train data <run> [--sft | --pairs]', cmd)
+      if (rest[0] === 'log') {
+        // Any trainer's metrics and checkpoints into a run on the Training page (src/train-log.ts parses the files).
+        const [agent, runRef] = rest.slice(1)
+        if (!agent || !runRef) throw new UsageError('use train log <agent> <run> [--metrics file] [--checkpoint name=tinker://…@step]… [--cost usd] [--status running|done|failed] [--base id --method sft|rl]', cmd)
+        const { parseMetrics, parseCheckpointFlag } = await import('./train-log.ts')
+        const points = values.metrics ? parseMetrics(fs.readFileSync(values.metrics, 'utf8')) : []
+        const checkpoints = (values.checkpoint ?? []).map(parseCheckpointFlag)
+        const status = values.status === 'running' || values.status === 'done' || values.status === 'failed' ? values.status : undefined
+        if (values.status && !status) throw new UsageError('--status is running, done or failed', cmd)
+        const cost = values.cost !== undefined ? Number(values.cost) : undefined
+        if (cost !== undefined && !(cost >= 0)) throw new UsageError('--cost is dollars, like 1.25', cmd)
+        const c2 = clientFromState(state, agent)
+        // Points go in batches, so a long run's file fits the service's request limit.
+        let out = await c2.trainLog({ agent, run: runRef, ...(values.base ? { base: values.base } : {}), ...(values.method ? { method: values.method } : {}), points: points.slice(0, 2000), checkpoints, ...(cost !== undefined ? { cost } : {}), ...(points.length <= 2000 && status ? { status } : {}) })
+        for (let i = 2000; i < points.length; i += 2000) out = await c2.trainLog({ agent, run: out.key, points: points.slice(i, i + 2000), ...(i + 2000 >= points.length && status ? { status } : {}) })
+        console.log(`${out.created ? 'made' : 'logged to'} ${runRef} (${out.key}): ${points.length} steps, ${checkpoints.length} checkpoints, ${out.status}`)
+        return console.log(c.dim(`  ${activeServer(state).url ?? ''}/training/${out.key}`))
+      }
+      if (rest[0] === 'evaluate') {
+        const key = rest[1]
+        if (!key) throw new UsageError('use train evaluate <run> [--current] [--trials 4]', cmd)
+        const r = await client.trainEvaluate({ key, ...(values.current ? { current: true } : {}), ...(values.trials ? { trials: Number(values.trials) } : {}) })
+        return console.log(`scoring ${r.checkpoints} checkpoint${r.checkpoints === 1 ? '' : 's'}${r.current ? ' and the agent\'s current model' : ''}; the run's page shows the scores`)
+      }
+      if (rest[0] === 'episodes' || rest[0] === 'cases') {
+        // Episodes (src/episodes.ts): generate from the agent's threads, import hand-made cases, list, or export the training split.
+        const [sub, agent] = rest.slice(1)
+        if (!agent || !['generate', 'import', 'list', 'export'].includes(sub ?? '')) throw new UsageError('use train episodes generate|import|list|export <agent> [--channel colibri]… [--cases f.jsonl --context f.atif.json]', cmd)
+        const c2 = clientFromState(state, agent)
+        if (sub === 'generate') {
+          const r = await c2.trainPutEpisodes({ agent, mode: 'generate', ...(values.channel?.length ? { channels: values.channel } : {}) })
+          return console.log(r.count ? `${r.count} episodes, ${r.holdout} held out: ${Object.entries(r.kinds).map(([k, n]) => `${n} ${k}`).join(', ')}` : 'no episodes: no wakes with a reply in its threads')
+        }
+        if (sub === 'import') {
+          if (!values.cases || !values.context) throw new UsageError('use train episodes import <agent> --cases cases.jsonl --context context.atif.json', cmd)
+          const r = await c2.trainPutEpisodes({ agent, mode: 'import', cases: fs.readFileSync(values.cases, 'utf8'), context: JSON.parse(fs.readFileSync(values.context, 'utf8')), label: path.basename(values.cases) })
+          return console.log(`${r.count} episodes, all held out: ${Object.entries(r.kinds).map(([k, n]) => `${n} ${k}`).join(', ')}`)
+        }
+        if (sub === 'export') {
+          const r = await c2.trainGetEpisodes(agent, 'train')
+          for (const e of r.episodes ?? []) process.stdout.write(JSON.stringify({ ...(e as object), context: r.contexts?.[(e as { context: string }).context] }) + '\n')
+          if (!r.episodes?.length) console.error(c.dim('no episodes to train on: languid train episodes generate <agent>'))
+          return
+        }
+        const r = await c2.trainGetEpisodes(agent)
+        if (!r.sets.length) return console.log(c.dim('no episodes yet: languid train episodes generate <agent>'))
+        for (const s of r.sets) console.log(`${s.key}  ${s.count} episodes, ${s.holdout} held out  ${c.dim(`${s.label} · ${s.createdAt.slice(0, 10)}`)}`)
+        return
+      }
+      if (rest[0] !== 'work') throw new UsageError('use train work [once], train log, train evaluate, train episodes, train sample <run> <case>…, or train data <run> [--sft | --pairs]', cmd)
       const { work } = await import('./train-worker.ts')
       return work(client, { once: rest[1] === 'once', log: (s) => console.log(s) })
     }

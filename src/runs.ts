@@ -59,6 +59,8 @@ export interface RunRecord {
   /** Any of its calls ran on the owner's own key or plan. */
   ownKey?: boolean
   toolCalls: number
+  /** Sends to people outside Languid (src/outbound-sends.ts): posts, channel messages, replies a chat app relays. */
+  sends?: number
   approvals: { asked: number; approved: number; denied: number; auto: number }
   events?: RunEventEntry[]
   createdAt: string
@@ -74,6 +76,8 @@ export class RunTally {
   charged = 0
   ownKey = false
   toolCalls = 0
+  /** Sends to people outside Languid (src/outbound-sends.ts sendsOf). */
+  sends = 0
   /** Tool calls by where they ran (meter.ts). */
   tools: Record<Placement, number> = { runner: 0, sandbox: 0, service: 0 }
   model?: string
@@ -143,6 +147,7 @@ export function runRecord(
     chargedUsdMicros: micros(t.charged),
     ...(t.ownKey ? { ownKey: true } : {}),
     toolCalls: t.toolCalls,
+    ...(t.sends ? { sends: t.sends } : {}),
     approvals: { ...t.approvals },
     ...(t.events.length ? { events: t.events } : {}),
     createdAt: finishedAt,

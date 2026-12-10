@@ -571,6 +571,30 @@ export class LanguidClient {
     return this.get<{ rollouts?: { uri: string; model: string; status: string; trials: number; passed: number; createdAt: string }[]; sft?: unknown[]; pairs?: unknown[]; from?: { uri: string; cid: string }[] }>('ai.languid.train.getData', { key, ...(format ? { format } : {}), ...(run ? { run } : {}) })
   }
 
+  /**
+   * Log to a training run from any trainer (ai.languid.train.log): step points by series name (loss, reward,
+   * reward/<part>, …), checkpoints, cost in dollars and status. `run` is a key or a name; a new name makes the run
+   * (with base and method).
+   */
+  async trainLog(input: { agent: string; run: string; base?: string; method?: string; status?: 'running' | 'done' | 'failed'; cost?: number; step?: number; steps?: number; points?: { step: number; values: Record<string, number> }[]; checkpoints?: { step: number; sampler: string; name?: string }[] }) {
+    return this.post<{ key: string; status: string; created: boolean }>('ai.languid.train.log', input)
+  }
+
+  /** Score a run's checkpoints and, when missing or stale, the agent's current model, in the background. */
+  async trainEvaluate(input: { key: string; steps?: number[]; current?: boolean; trials?: number }) {
+    return this.post<{ checkpoints: number; current: boolean }>('ai.languid.train.evaluate', input)
+  }
+
+  /** Make episodes for an agent: cut from its threads (generate), or hand-made cases under an ATIF file's prompt and tools (import). */
+  async trainPutEpisodes(input: { agent: string; mode: 'generate'; channels?: string[] } | { agent: string; mode: 'import'; cases: string; context: unknown; label?: string; maxSteps?: number }) {
+    return this.post<{ count: number; holdout: number; kinds: Record<string, number> }>('ai.languid.train.putEpisodes', input)
+  }
+
+  /** The agent's episode sets; with format train, the episodes a trainer may learn from. */
+  async trainGetEpisodes(agent: string, format?: 'train') {
+    return this.get<{ sets: { key: string; source: string; label: string; count: number; holdout: number; kinds: Record<string, number>; createdAt: string }[]; contexts?: Record<string, unknown>; episodes?: unknown[] }>('ai.languid.train.getEpisodes', { agent, ...(format ? { format } : {}) })
+  }
+
   /** Run cases by key on scratch copies of the agent, optionally on another model; answers with the run's URI. */
   async runCases(input: { cases: string[]; by?: 'agent' | 'owner' | 'holdout'; trials?: number; model?: string; judge?: string }) {
     return (await this.post<{ run: string }>('ai.languid.eval.runCases', input)).run

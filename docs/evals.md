@@ -202,6 +202,35 @@ languid eval gate <agent> [--trials 3]
 
 It runs the owner's cases that have a gate check, and the held-out ones, against the agent as it is now. It passes only if pass^k is 100% on both. The agent can run it too (`startRun` with `gate: true`), with or without `changes`, and learns only whether it passed and the counts. Cases the agent wrote don't count towards the gate.
 
+## Episodes and checkpoints
+
+Training (`/training`) scores every checkpoint against the agent's current model before the agent may use it. Code: `src/episodes.ts`, `src/train-eval.ts`, `src/training.ts` (`gateFor`).
+
+**Episodes** are moments from the agent's own threads, replayed on any model: one per wake on any channel (Colibri, Bluesky, Discord, Telegram, groups, chat), with the system prompt and tools the agent had then, from its [ATIF export](site/trajectories.md). The model runs step by step. A tool call the agent really made gets its recorded result; any other gets a stub (`src/tool-stubs.ts`). Nothing is sent. An episode passes **Stopped** when the model ends its turn within its steps (8 by default) and sends no more than its kind allows. What counts as a send is one registry, `src/outbound-sends.ts`.
+
+| kind | sends allowed |
+|---|---|
+| `inbound` (someone else's message) | 1 |
+| `echo` (its own message coming back) | 0 |
+| `after-send` (the moment after it sent) | 0 |
+| a hand-made case's own kind | its `max_sends` |
+
+Each episode records its source: `generated-wake`, `imported`, `standard-attribute`, `thumbs-up`, `thumbs-down` or `owner-correction`, with a link to what it came from. The newest 30% by time, every wake that sent more than 3 times, and every owner rating or correction are held out: scored, never exported for training. Sets live in the agent's holdout space as `ai.languid.train.episodes` records, each pointing at a private blob.
+
+```sh
+languid train episodes generate <agent> [--channel colibri]…   # from its threads; no model calls
+languid train episodes import <agent> --cases cases.jsonl --context context.atif.json
+languid train episodes list|export <agent>                       # export: the training split, as JSONL
+```
+
+A hand-made file has one case per line, `{ "kind", "messages" (OpenAI chat format), "max_sends", "at"? }`, all under the context file's `steps[0].message` and `agent.tool_definitions`. Imported cases are all held out.
+
+**Scores.** `languid train evaluate <run> [--current]` (or **Evaluate** on the run's page) scores each checkpoint, and the agent's current model when its scores are missing or stale, on the [held-out Standards](#the-holdout-and-the-gate) (once each) and the held-out episodes (4 trials each). A new checkpoint is scored as it arrives; the current model's scores wait for Evaluate, since they cost the owner's credit. Each episode's checks are kept so more can join: Stopped is a gate, and an episode's reward is 0 when a gate fails, else the share of its other checks passed.
+
+**The gate.** **Use** on a checkpoint is open only when its scores and the current model's are done, on the same episodes, for the model the agent runs on now, and the checkpoint passes at least as large a share of held-out Standards, stops on at least 95% of every kind of episode, and stops at least as often as the current model. The service checks again on the click, then switches the agent's model.
+
+**Logging from a trainer.** `ai.languid.train.log` takes `{ agent, run (key or name), base?, method? (sft, dpo, rl: needed to make a new run), status?, cost? (dollars), points?: [{ step, values: { loss | reward | reward/<part> | … } }], checkpoints?: [{ step, sampler: "tinker://…", name? }] }` and answers `{ key, status, created }`. `languid train log <agent> <run> --metrics <log> --checkpoint name=tinker://…@step` reads text lines (`step 12 loss 1.23`) and JSON lines (`{"step": 12, "reward": 0.6, "components": {"stopped": 1}}`; parts become `reward/<part>`). The run page draws loss, the reward and each part of it.
+
 ## The corpus
 
 ```sh
