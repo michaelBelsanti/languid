@@ -255,7 +255,7 @@ test('service records turns, compiles context, and runs tools', { skip: skipWith
     fauxAssistantMessage([fauxText('Checking.'), fauxToolCall('ls', { call_intention: 'Test the tool', path: dir }), fauxToolCall('bash', { call_intention: 'Test the tool', command: `touch ${marker2}` })], { stopReason: 'toolUse' }),
     fauxAssistantMessage([fauxText('There is one file.')]),
   ])
-  const started = await client.run('what is in the dir?', { continue: true })
+  const started = await client.run('what is in the dir?', { continue: true, approveWrites: false })
   assert.equal(started.thread, thread, 'continue picks the latest thread')
   // While it runs, pi can't write into its thread (the run is its one writer).
   await assert.rejects(client.recordMessage(thread, { role: 'user', content: 'hi', timestamp: Date.now() }), /ThreadBusy/)
@@ -267,7 +267,7 @@ test('service records turns, compiles context, and runs tools', { skip: skipWith
   assert.equal(st.status, 'done', st.error ?? '')
   assert.deepEqual(st.events.map((e) => e.type), ['text', 'tool_call', 'tool_call', 'tool_result', 'tool_result', 'text'])
   const shellResult = st.events.find((e) => e.type === 'tool_result' && e.tool === 'bash') as any
-  assert.equal(shellResult.isError, true, 'writes are denied without approveWrites')
+  assert.equal(shellResult.isError, true, 'writes are denied with approveWrites: false')
   assert.equal(fs.existsSync(marker2), false)
   const later = await client.getRun(started.run, 3)
   assert.equal(later.events[0].seq, 3, 'since skips seen events')

@@ -42,7 +42,8 @@ See [Agents and memory](agents.md#use-the-browser-chat) and [Threads](agents.md#
 
 - `-c` continues the latest thread; `--thread <id>` continues a chosen one (`languid thread list <handle>` shows their IDs).
 - `--computer <name>` runs commands on another computer.
-- `--yes` lets commands (`bash`) and file changes (`edit`, `write`) run. `languid run` can't stop to ask you, so without `--yes` or `--auto` they don't run. `--yes` never approves an outside service that needs your OK.
+- Without `--yes` or `--auto`, your agent's own Permissions setting decides, as in the chat. Steps that need your OK wait in your [Inbox](/inbox).
+- `--yes` lets commands (`bash`) and file changes (`edit`, `write`) run. It never approves an outside service that needs your OK.
 - `--auto` lets [Auto](computers.md#let-a-model-approve-safe-actions-auto) approve safe actions. The rest wait in your [Inbox](/inbox).
 - With no prompt, `languid run` reads it from stdin: `languid run scout.languid.ai -c <<< "and the tests?"`
 

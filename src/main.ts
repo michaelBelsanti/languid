@@ -1919,8 +1919,9 @@ async function main() {
         const result = await client.runToCompletion(prompt, {
           thread: values.thread,
           continue: values.continue || undefined,
-          // --auto: Auto's check approves what the prompt asked for; the rest waits in the web Inbox.
-          ...(values.auto ? { approval: 'auto' as const } : { approveWrites: values.yes }),
+          // --auto: Auto's check approves what the prompt asked for; --yes allows all. Neither: the agent's own
+          // Permissions setting, on the service (thin clients, Cameron 2026-12-10); what waits goes to the Inbox.
+          ...(values.auto ? { approval: 'auto' as const } : values.yes ? { approveWrites: true } : {}),
           computer: values.computer,
           cwd,
           onEvent: (e) => {
@@ -1931,6 +1932,7 @@ async function main() {
               console.error(c.dim(`  ⚙ ${what}${e.computer ? ` @${e.computer}` : ''}`))
             }
             else if (e.type === 'tool_result') console.error(e.isError ? c.red(`    ✗ ${oneLine(e.output, 120)}`) : c.dim(`    ✓ ${oneLine(e.output, 120)}`))
+            else if (e.type === 'approval') console.error(c.yellow(`  ? waiting for your OK on ${e.tool}: answer in your Inbox`))
           },
         })
         console.error(c.dim(`${name} · thread ${result.thread} · via service`))
