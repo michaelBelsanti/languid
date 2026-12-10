@@ -78,6 +78,7 @@ import { awaitingOwner, machineInput, machinePolicy, machinesContext, machineToo
 import type { ToolContent } from './runner.ts'
 import { BSKY_WAKE_REASONS, type BskyReason } from './bsky-listen.ts'
 import { updateState, type AgentEntry, type State } from './state.ts'
+import { isMemorySpace } from './memory-space.ts'
 import { sameUrlKey, untrusted, type FetchedPage, type SearchResult } from './web-search.ts'
 import { callMethod, renderXrpcContext, runScript } from './codemode.ts'
 import { SPACE_COLLECTIONS } from './methods.ts'
@@ -1363,6 +1364,15 @@ export class AgentStore {
   chatApprovalReleased?: (thread: string, call: string, op: 'check' | 'release') => boolean
   chatBatches?: (thread: string, batch?: { reply: string; calls: string[] }) => { reply: string; calls: string[] }[]
 
+  /**
+   * Save a change to this agent's entry in state.json. Never for a trial's store (an in-memory copy, src/memory-space.ts):
+   * it shares the agent's name, and its Colibri or Bluesky routes would otherwise become the real agent's.
+   */
+  private saveEntry(set: (e: AgentEntry | undefined) => void) {
+    if (isMemorySpace(this.session)) return
+    updateState(this.state, (s) => set(s.agents[this.entry.name]))
+  }
+
   private attest<T extends object>(collection: string, rkey: string, value: T): T {
     if (!this.chatProof) throw new Error('chat recovery authority is not configured')
     return { ...value, serviceProof: this.chatProof(collection, rkey, value) }
@@ -1653,7 +1663,7 @@ export class AgentStore {
     }
     set(this.entry)
     try {
-      updateState(this.state, (s) => set(s.agents[this.entry.name]))
+      this.saveEntry(set)
     } catch {
       // A client without the service's state: the pointer lives in memory for this process.
     }
@@ -1671,7 +1681,7 @@ export class AgentStore {
     }
     set(this.entry)
     try {
-      updateState(this.state, (s) => set(s.agents[this.entry.name]))
+      this.saveEntry(set)
     } catch {
       // A client without the service's state: kept in memory for this process.
     }
@@ -1732,7 +1742,7 @@ export class AgentStore {
       if (e) e.colibriRoutes = { ...(e.colibriRoutes ?? {}), [place]: thread }
     }
     set(this.entry)
-    updateState(this.state, (s) => set(s.agents[this.entry.name]))
+    this.saveEntry(set)
   }
 
   /** A Colibri thread the agent owns (it opened it, or was the first agent addressed there): kept in state.json, at most 300. */
@@ -1749,7 +1759,7 @@ export class AgentStore {
     }
     set(this.entry)
     try {
-      updateState(this.state, (s) => set(s.agents[this.entry.name]))
+      this.saveEntry(set)
     } catch {
       // A client without the service's state: kept in memory for this process.
     }

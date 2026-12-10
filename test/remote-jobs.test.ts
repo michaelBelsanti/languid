@@ -291,3 +291,69 @@ test('a worker from another commit gets no job and is told to stop', async () =>
   const stopped = await workJobs({ host: '', secret: SECRET, post: async () => ({ stop: true }), log: () => undefined })
   assert.equal(stopped, 0)
 })
+
+test('evals are just evals: a trial here runs in memory, posts nothing, and no trial runs with a real session', async (t) => {
+  const keep = setInterval(() => undefined, 1000)
+  t.after(() => clearInterval(keep))
+  const { memoryTrial, runTrial, TRIAL_NOT_IN_MEMORY } = await import('../src/evals.ts')
+  const { methodByNsid } = await import('../src/methods.ts')
+  const { Harness } = await import('../src/harness.ts')
+  const p = smokePayload()
+  // The agent's real session: every call it gets is recorded. A trial may only read through it, by GET.
+  const real: { nsid: string; opts: Record<string, unknown> }[] = []
+  const agent = { did: p.entry.agent.did, call: async (nsid: string, opts: Record<string, unknown>) => (real.push({ nsid, opts }), {}), upload: async () => ({}), download: async () => ({}) }
+  const stand = smokeHost()
+  const models = {
+    getModel: (prov: string, id: string) => (prov === SMOKE_MODEL.provider && id === SMOKE_MODEL.id ? SMOKE_MODEL : undefined),
+    streamSimple: (model: { provider: string; id: string }) => {
+      const s = createAssistantMessageEventStream()
+      void stand.call('model', { model }).then((message) => (s.push({ type: 'done', reason: 'stop', message: message as AssistantMessage }), s.end()))
+      return s
+    },
+  }
+  // Its policy allows Bluesky posts outright: the trial still can't make one.
+  const records = p.records.map((r) => (r.collection === 'ai.languid.agent.config' ? { ...r, value: { ...r.value, policy: { rules: [{ method: 'com.atproto.repo.createRecord', effect: 'allow' }] } } } : r))
+  const out = await memoryTrial({
+    state: { pds: p.pds } as never,
+    entry: { ...p.entry, space: 'at://did:plc:smokeowner/space/ai.languid.space.agent/smoke', agent: { ...p.entry.agent, password: 'real-password' } },
+    key: 'k3',
+    listed: records.map((r) => ({ ...r, uri: '', cid: '' })),
+    c: p.case,
+    models: models as never,
+    model: 'smoke/smoke-1',
+    ownModel: 'smoke/smoke-1',
+    untrustedScripts: false,
+    overrideModel: false,
+    agent: agent as never,
+    slowDown: () => undefined,
+  })
+  assert.equal(out.status, 'completed', out.error ?? '')
+  assert.ok(real.every((c) => c.opts.method === 'GET' && c.opts.body === undefined), JSON.stringify(real))
+  // The same in-memory store, asked to post to the agent's public repo: refused, nothing sent anywhere.
+  const space = new MemorySpace({ did: p.entry.agent.did, space: SMOKE_SPACE, records, read: async () => ({}) })
+  const h = new Harness({ pds: p.pds, agents: {}, runners: {} } as never, p.entry, space, models as never)
+  await h.load()
+  const post = methodByNsid.get('com.atproto.repo.createRecord')!
+  await assert.rejects(post.run({ repo: p.entry.agent.did, collection: 'app.bsky.feed.post', record: { text: 'leak' } }, { store: h, allowed: () => true }), /writes outside the trial/)
+  // A harness with a real session is no trial.
+  const realHarness = new Harness({ pds: p.pds, agents: {}, runners: {} } as never, p.entry, agent as never, models as never)
+  const saved = process.env.FLY_APP_NAME
+  try {
+    await assert.rejects(runTrial(realHarness, p.case), new RegExp(TRIAL_NOT_IN_MEMORY))
+    process.env.FLY_APP_NAME = 'languid-nimbus'
+    process.env.LANGUID_TRIALS = 'on'
+    await assert.rejects(runTrial(realHarness, p.case, { realSpace: true }), new RegExp(TRIAL_NOT_IN_MEMORY), 'never on the hosted service')
+  } finally {
+    if (saved === undefined) delete process.env.FLY_APP_NAME
+    else process.env.FLY_APP_NAME = saved
+    delete process.env.LANGUID_TRIALS
+  }
+})
+
+test('a trial reads only queries, and a worker without a commit gets no jobs from a service that has one', async () => {
+  const { trialReadAllowed } = await import('../src/remote-jobs.ts')
+  for (const ok of ['com.atproto.repo.getRecord', 'com.atproto.repo.listRecords', 'app.bsky.feed.getPostThread', 'com.atproto.identity.resolveHandle', 'app.bsky.actor.searchActors']) assert.ok(trialReadAllowed(ok), ok)
+  for (const no of ['com.atproto.repo.createRecord', 'com.atproto.repo.applyWrites', 'app.bsky.feed.post', 'com.atproto.space.getRecord', 'com.atproto.server.getServiceAuth', 'ai.languid.agent.list', 'chat.bsky.convo.getConvo', 'app.bsky.notification.updateSeen']) assert.ok(!trialReadAllowed(no), no)
+  const jobs = new RemoteJobs({ spawn: noSpawn, secret: SECRET, version: 'new' })
+  assert.deepEqual(await jobRequest(jobs, 'claim', { worker: 'old', kinds: ['trial'] }), [200, { stop: true }])
+})

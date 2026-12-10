@@ -148,7 +148,7 @@ export class RemoteJobs {
 
   /** Whether a worker built from `version` runs another commit than the service: it gets no jobs, and stops. */
   stale(version: unknown): boolean {
-    return !!this.opts.version && typeof version === 'string' && !!version && version !== this.opts.version
+    return !!this.opts.version && version !== this.opts.version
   }
 
   /** Whether jobs go to workers now (not paused after a failed start). */
@@ -327,37 +327,8 @@ export class RemoteJobs {
     return entry.error !== undefined ? { error: entry.error } : { result: entry.value }
   }
 
-  private async serve(p: Pending, op: string, args: unknown): Promise<unknown> {
-    const a = (args && typeof args === 'object' ? args : {}) as Record<string, unknown>
-    if (op === 'model') {
-      if (!p.host.models) throw new Error('this job makes no model calls')
-      const m = a.model as Partial<Model<Api>> | undefined
-      const model = m?.provider && m.id ? p.host.models.getModel(m.provider as never, m.id as never) : undefined
-      if (!model) throw new Error(`unknown model ${m?.provider}/${m?.id}`)
-      const options: Record<string, unknown> = {}
-      for (const [k, v] of Object.entries((a.options ?? {}) as Record<string, unknown>)) if (!FORBIDDEN_OPTIONS.has(k)) options[k] = v
-      const message: AssistantMessage = await p.host.models.streamSimple(model as Model<Api>, a.context as Context, options as never).result()
-      return message
-    }
-    if (op === 'judge') {
-      if (!p.host.askAll) throw new Error('this job has no judge')
-      const questions = Array.isArray(a.questions) ? a.questions.map(String).slice(0, 200) : []
-      return p.host.askAll(questions, String(a.step ?? ''))
-    }
-    if (op === 'retry') {
-      p.host.onRetry?.(String(a.error ?? '').slice(0, 2000))
-      return {}
-    }
-    if (op === 'read') {
-      if (!p.host.read) throw new Error('this job reads nothing')
-      const nsid = String(a.nsid ?? '')
-      // Queries only, and never a space: the trial's own space is the worker's, every other one is out of reach.
-      if (!/^[a-z][a-z0-9-]*(\.[a-z0-9-]+)+\.[a-zA-Z]+$/.test(nsid) || nsid.startsWith('com.atproto.space.') || nsid.startsWith('com.atproto.server.') || nsid.startsWith('com.atproto.admin.') || nsid.startsWith('ai.languid.')) {
-        throw new Error(`a trial can't read ${nsid}`)
-      }
-      return p.host.read(nsid, (a.params ?? {}) as Record<string, unknown>)
-    }
-    throw new Error(`unknown call ${op}`)
+  private serve(p: Pending, op: string, args: unknown): Promise<unknown> {
+    return serveJobCall(p.host, op, args)
   }
 
   /** The worker's result. False if the lease is gone (the job ran or will run elsewhere). */
@@ -416,6 +387,48 @@ let current: RemoteJobs | undefined
 export const remoteJobs = () => current
 export function setRemoteJobs(jobs: RemoteJobs | undefined) {
   current = jobs
+}
+
+/**
+ * Reads a trial may make outside its own space: queries by name (get, list, search, describe, resolve), never a
+ * space, the server, an admin method or the service's own. Anything else is refused, whatever the agent's policy says
+ * (Cameron, 2026-12-10: "evals are JUST EVALS"); the service sends them as GETs, which no procedure answers.
+ */
+export function trialReadAllowed(nsid: string): boolean {
+  if (!/^[a-z][a-z0-9-]*(\.[a-z0-9-]+)+\.[a-zA-Z]+$/.test(nsid)) return false
+  if (/^(com\.atproto\.(space|server|admin|temp)|ai\.languid|tools\.ozone|chat\.bsky)\./.test(nsid)) return false
+  return /^(get|list|search|describe|resolve|query)[A-Z]/.test(nsid.slice(nsid.lastIndexOf('.') + 1))
+}
+
+/** One call of a job's (a worker's, or an in-memory trial's here): a model call, a judge's answers, a read, a retry. */
+export async function serveJobCall(host: JobHost, op: string, args: unknown): Promise<unknown> {
+  const a = (args && typeof args === 'object' ? args : {}) as Record<string, unknown>
+  if (op === 'model') {
+    if (!host.models) throw new Error('this job makes no model calls')
+    const m = a.model as Partial<Model<Api>> | undefined
+    const model = m?.provider && m.id ? host.models.getModel(m.provider as never, m.id as never) : undefined
+    if (!model) throw new Error(`unknown model ${m?.provider}/${m?.id}`)
+    const options: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries((a.options ?? {}) as Record<string, unknown>)) if (!FORBIDDEN_OPTIONS.has(k)) options[k] = v
+    const message: AssistantMessage = await host.models.streamSimple(model as Model<Api>, a.context as Context, options as never).result()
+    return message
+  }
+  if (op === 'judge') {
+    if (!host.askAll) throw new Error('this job has no judge')
+    const questions = Array.isArray(a.questions) ? a.questions.map(String).slice(0, 200) : []
+    return host.askAll(questions, String(a.step ?? ''))
+  }
+  if (op === 'retry') {
+    host.onRetry?.(String(a.error ?? '').slice(0, 2000))
+    return {}
+  }
+  if (op === 'read') {
+    if (!host.read) throw new Error('this job reads nothing')
+    const nsid = String(a.nsid ?? '')
+    if (!trialReadAllowed(nsid)) throw new Error(`a trial can't read ${nsid}`)
+    return host.read(nsid, (a.params ?? {}) as Record<string, unknown>)
+  }
+  throw new Error(`unknown call ${op}`)
 }
 
 export const JOB_METHODS = ['claim', 'call', 'complete'] as const

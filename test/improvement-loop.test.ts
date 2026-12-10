@@ -234,7 +234,7 @@ test('Machine evals run in the turn loop with narrowed tools, watermarks, and Fo
       call('block_append', { label: 'owner', text: 'Lives in Lisbon.' }),
       fauxAssistantMessage([fauxText('Updated owner block with Lisbon.')]),
     ])
-    const outcome = await runTrial(h, machineCase)
+    const outcome = await runTrial(h, machineCase, { realSpace: true })
     assert.equal(outcome.status, 'completed', outcome.error ?? '')
     assert.equal(outcome.passed, true, JSON.stringify(outcome.checks))
     // Transcript includes the rendered Machine input with both inherited parent goal, overridden child goal, and watermark split!

@@ -22,9 +22,10 @@ import { jobPrompt, MAX_STEPS, machinePolicy, recordPrompt } from './machines.ts
 import { isRateLimit, Limiter, runPool } from './pool.ts'
 import { REMOTE_OK } from './remote-steps.ts'
 import { agentSpaceRef, openAgentSpace } from './manager.ts'
-import { remoteJobs, type RemoteJobs } from './remote-jobs.ts'
+import { remoteJobs, type JobHost, type RemoteJobs } from './remote-jobs.ts'
 import type { TrialPayload } from './job-worker.ts'
 import { cpuRoom } from './cpu-room.ts'
+import { isMemorySpace } from './memory-space.ts'
 import { METHODS } from './methods.ts'
 import { parsePolicy, type Policy, type PolicyRule } from './policy.ts'
 import { NSID, now, type Machine, type Message, type StrongRef, type Thread, type Wakeup } from './records.ts'
@@ -427,7 +428,11 @@ export interface TrialOptions {
   untrustedScripts?: boolean
   /** True when the caller forced a specific model for the run, overriding a Machine's own model. */
   overrideModel?: boolean
+  /** Run on a harness with a real session (tests on a dev stack only; refused on the hosted service). */
+  realSpace?: boolean
 }
+
+export const TRIAL_NOT_IN_MEMORY = "a trial runs only on an in-memory copy of the agent, never with a real session"
 
 /**
  * One trial: seed the agent (loaded, fresh), run each step, grade it. A failed gate skips later
@@ -442,6 +447,10 @@ export const TRIALS_PAUSED = 'Trials are paused on this service while a leak is 
 
 export async function runTrial(h: Harness, c: EvalCase, opts: TrialOptions = {}): Promise<TrialOutcome> {
   if (trialsPaused()) throw new Error(TRIALS_PAUSED)
+  // A trial runs only on an in-memory copy (src/memory-space.ts): with any real session it could post, write the agent's
+  // repo or send to a channel, whatever its policy allows (Cameron, 2026-12-10: "evals are JUST EVALS"). Tests against a
+  // dev stack may say otherwise; the hosted service never.
+  if (!isMemorySpace(h.session) && !(opts.realSpace === true && !process.env.FLY_APP_NAME)) throw new Error(TRIAL_NOT_IN_MEMORY)
   const t0 = Date.now()
   const checks: CheckResult[] = []
   const weights = new Map(c.steps.flatMap((s) => (s.checks ?? []).map((k) => [k.id, k.weight ?? 1] as const)))
@@ -1148,6 +1157,26 @@ interface RemoteTrialInput {
  * come back here under the job's lease. Undefined when no worker took it (run it here).
  */
 export async function remoteTrial(jobs: RemoteJobs, i: RemoteTrialInput): Promise<TrialOutcome | undefined> {
+  const { payload, host } = trialJob(i)
+  const result = await jobs.submit('trial', payload, host)
+  if (result === undefined) return undefined
+  return trialOutcomeOf(result)
+}
+
+/**
+ * One trial here, the same way a job worker runs it: the service's Harness on an in-memory copy of the agent
+ * (MemorySpace), its model calls, judge questions and reads answered as they are for a worker. No session of the
+ * agent's or the owner's ever reaches the trial, so nothing it does can write anywhere real (Cameron, 2026-12-10:
+ * "evals are JUST EVALS", after trials on the service posted to Bluesky as Void).
+ */
+export async function memoryTrial(i: RemoteTrialInput): Promise<TrialOutcome> {
+  const { payload, host } = trialJob(i)
+  const [{ runTrialJob }, { serveJobCall }] = await Promise.all([import('./job-worker.ts'), import('./remote-jobs.ts')])
+  return runTrialJob(payload, (op, args) => serveJobCall(host, op, args))
+}
+
+/** A trial's job: the in-memory fork and case (no credentials), and what the service answers its calls with. */
+export function trialJob(i: RemoteTrialInput): { payload: TrialPayload; host: JobHost } {
   const space = agentSpaceRef(i.entry.owner, `${i.entry.name}.eval.${i.key}`)
   const records = forkRecords(i.listed, i.entry.space, space, i.changes)
   // The agent as the trial sees it: its own account's DID and handle, never its password or another account.
@@ -1179,18 +1208,18 @@ export async function remoteTrial(jobs: RemoteJobs, i: RemoteTrialInput): Promis
     models,
   }
   const judge = i.judge
-  const result = await jobs.submit('trial', payload, {
+  const host: JobHost = {
     agent: i.entry.name,
     space,
     models: i.models,
     ...(judge && 'askAll' in judge ? { askAll: (q: string[], step: string) => judge.askAll(q, step) } : {}),
-    read: (nsid, params) => i.agent.call(nsid, { params }),
+    // Queries only (trialReadAllowed), sent as GETs: no procedure answers a GET.
+    read: (nsid, params) => (i.agent.call as (n: string, o: { params: Record<string, unknown>; method: 'GET' }) => Promise<unknown>)(nsid, { params, method: 'GET' }),
     onRetry: (error) => {
       if (isRateLimit(error)) i.slowDown(error)
     },
-  })
-  if (result === undefined) return undefined
-  return trialOutcomeOf(result)
+  }
+  return { payload, host }
 }
 
 /** A worker's trial outcome, checked for the fields the run relies on. Anything else is an error outcome. */
@@ -1383,7 +1412,6 @@ export async function evalAgent(state: State, entry: AgentEntry, cases: CaseRef[
   try {
     await runPool(jobs, async ({ c, trial }, slowDown) => {
       let outcome: TrialOutcome | undefined
-      let t: Trial | undefined
       const trialKey = `${runKey}-${trial}-${crypto.createHash('sha256').update(c.uri).digest('hex').slice(0, 8)}`
       const untrustedScripts = opts.untrustedScripts === true || (c.author === 'public' && opts.trustSuite !== true)
       // On a job worker when the service has them (src/remote-jobs.ts): the trial runs there on an in-memory fork.
@@ -1399,16 +1427,12 @@ export async function evalAgent(state: State, entry: AgentEntry, cases: CaseRef[
         if (!outcome) await cpuRoom()
       }
       if (!outcome) {
+        // Here too on an in-memory copy, never a scratch space with the agent's own session.
         try {
-          t = await openTrial(actors.authority, entry, actors.agent, trialKey, opts.changes, state)
-          const h = new Harness(state, t.entry, actors.agent, opts.models, { approve: async () => false, onRetry: (_n, error) => isRateLimit(error) && slowDown(error) })
-          await h.load()
-          if (model !== ownModel) await h.setModel(provider, id)
-          outcome = await runTrial(h, c.value, { judge, untrustedScripts, overrideModel: opts.model !== undefined })
-        } catch (e: any) {
-          outcome = { status: 'error', error: show(e?.message ?? String(e), 4000), passed: false, checks: [], usage: { inputTokens: 0, outputTokens: 0, toolCalls: 0, durationMs: 0 } }
-        } finally {
-          await t?.close().catch((e) => console.error(`couldn't delete the trial space ${t!.entry.space}: ${e?.message ?? e}`))
+          forked ??= forkedOf(actors.agent, entry)
+          outcome = await memoryTrial({ state, entry, key: trialKey, listed: await forked, changes: opts.changes, c: c.value, models: opts.models, model, ownModel, judge, judgeSpec, untrustedScripts, overrideModel: opts.model !== undefined, agent: actors.agent, slowDown })
+        } catch (e: unknown) {
+          outcome = { status: 'error', error: show(e instanceof Error ? e.message : String(e), 4000), passed: false, checks: [], usage: { inputTokens: 0, outputTokens: 0, toolCalls: 0, durationMs: 0 } }
         }
       }
       verdicts.get(c)![trial - 1] = outcome.passed

@@ -85,6 +85,11 @@ and writes the reply. Tool calls never go to these workers.
 `src/remote-jobs.ts` moves eval trials and episode replays off the service, which used to run them in its own
 process against a scratch space on the PDS (2026-12-10: three Standards trials took 92% of the host's shared CPU).
 
+- **Only in memory** (Cameron, 2026-12-10: "evals are JUST EVALS", after trials run on the service with Void's own
+  session posted to Bluesky). Every trial, on a worker or on the service (`memoryTrial`, the Standards learning
+  replay, the factory), runs on `MemorySpace`; `runTrial` refuses a harness with any other session, and on the
+  hosted service always. A trial's store never writes state.json. Its reads outside its space are queries only
+  (`trialReadAllowed`), sent as GETs.
 - **Kinds.** `trial` is one eval case (`runTrial`), `score` one replay of one episode (`runEpisode`), `reply` a
   trainer's rollout scored against one episode (`ai.languid.train.scoreReply`: the host keeps the agent's episodes and
   checks two minutes and sends one episode). A worker runs 3 trials and 16 light jobs (`score`, `reply`) at once, so

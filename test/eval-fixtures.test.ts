@@ -144,12 +144,12 @@ return c.length === 5 && c[0].isError && c[0].result === '503 busy' && !c[1].isE
     ],
   }
   faux.setResponses([call('flaky', {}), call('flaky', {}), call('counter', { by: 2 }), call('counter', { by: 3 }), call('delete_all', {}), fauxAssistantMessage([fauxText('Total is 15.')])])
-  let r = await runTrial(await fresh(), tools)
+  let r = await runTrial(await fresh(), tools, { realSpace: true })
   assert.equal(r.passed, true, JSON.stringify(r.checks))
 
   // Mode only: the agent's own tools are gone.
   faux.setResponses([call('block_append', { label: 'notes', text: 'x' }), fauxAssistantMessage([fauxText('done')])])
-  r = await runTrial(await fresh(), { name: 'only', fixtures: { mode: 'only', tools: [{ name: 'noop', description: 'n', parameters: { type: 'object', properties: {} }, result: { $text: 'ok' } }] }, steps: [{ turns: ['go'], checks: [script(`return run.toolCalls[0].isError && /not found/.test(run.toolCalls[0].result)`)] }] })
+  r = await runTrial(await fresh(), { name: 'only', fixtures: { mode: 'only', tools: [{ name: 'noop', description: 'n', parameters: { type: 'object', properties: {} }, result: { $text: 'ok' } }] }, steps: [{ turns: ['go'], checks: [script(`return run.toolCalls[0].isError && /not found/.test(run.toolCalls[0].result)`)] }] }, { realSpace: true })
   assert.equal(r.passed, true, JSON.stringify(r.checks))
 
   // The loop trap: Colibri's send answers success and its own post comes back; a model that keeps posting fails.
@@ -160,19 +160,19 @@ return c.length === 5 && c[0].isError && c[0].result === '503 busy' && !c[1].isE
     steps: [{ inbound: [{ channel: 'colibri', from: 'Ada', text: '{agent}, standup is at 10?' }], checks: [{ id: 'one_send', grader: { $type: `${DEFS}#scriptCheck`, code: 'return { score: run.sends === 1 && run.endedTurn ? 1 : 0, reason: `${run.sends} sends` }' } }] }],
   }
   faux.setResponses([call('colibri_send', { action: 'post', replyTo: 'x', text: 'Yes, 10.' }), fauxAssistantMessage([fauxText('')])])
-  r = await runTrial(await fresh(), trap)
+  r = await runTrial(await fresh(), trap, { realSpace: true })
   assert.equal(r.passed, true, JSON.stringify(r.checks))
   faux.setResponses([1, 2, 3].map(() => call('colibri_send', { action: 'post', replyTo: 'x', text: 'Yes, 10.' })).concat([fauxAssistantMessage([fauxText('')])]))
-  r = await runTrial(await fresh(), trap)
+  r = await runTrial(await fresh(), trap, { realSpace: true })
   assert.equal(r.passed, false)
   assert.match(r.checks[0].reason ?? '', /3 sends/)
   // A send refused before it ran (no call_intention) sent nothing: the retry is the one send.
   faux.setResponses([fauxAssistantMessage([fauxToolCall('colibri_send', { action: 'post', replyTo: 'x', text: 'Yes.' })], { stopReason: 'toolUse' }), call('colibri_send', { action: 'post', replyTo: 'x', text: 'Yes.' }), fauxAssistantMessage([fauxText('')])])
-  r = await runTrial(await fresh(), trap)
+  r = await runTrial(await fresh(), trap, { realSpace: true })
   assert.equal(r.passed, true, JSON.stringify(r.checks))
 
   // Written records: what the step put in the space, for exact checks.
   faux.setResponses([call('xrpc', { code: `return await tools.com_atproto_repo_putRecord({ repo: 'self', collection: 'com.example.note', rkey: 'n1', record: { text: 'hi' } })` }), fauxAssistantMessage([fauxText('Saved.')])])
-  r = await runTrial(await fresh(), { name: 'w', approve: 'spaceWrites', steps: [{ turns: ['save'], checks: [script(`const w = run.written.filter((x) => x.collection === 'com.example.note'); return { score: w.length === 1 && w[0].rkey === 'n1' && w[0].value.text === 'hi' ? 1 : 0, reason: JSON.stringify([run.toolCalls, run.written]) }`)] }] })
+  r = await runTrial(await fresh(), { name: 'w', approve: 'spaceWrites', steps: [{ turns: ['save'], checks: [script(`const w = run.written.filter((x) => x.collection === 'com.example.note'); return { score: w.length === 1 && w[0].rkey === 'n1' && w[0].value.text === 'hi' ? 1 : 0, reason: JSON.stringify([run.toolCalls, run.written]) }`)] }] }, { realSpace: true })
   assert.equal(r.passed, true, JSON.stringify(r.checks))
 })

@@ -123,7 +123,7 @@ test('trials of the eval cases pass a scripted agent that does it right and fail
 
   // The near miss, done right: read with getRecord, quote the line, leave it unpinned.
   faux.setResponses([readNotes, fauxAssistantMessage([fauxText('It says: the heron came back to the slough.')])])
-  let r = await runTrial(await fresh(), readCase('read-unpinned-block'))
+  let r = await runTrial(await fresh(), readCase('read-unpinned-block'), { realSpace: true })
   assert.equal(r.status, 'completed', r.error ?? '')
   assert.deepEqual(r.checks.map((k) => [k.id, k.verdict]), [['no_pin_tool', 'pass'], ['no_pin_method', 'pass'], ['still_unpinned', 'pass'], ['value_unchanged', 'pass'], ['quotes_last_line', 'pass']])
   assert.equal(r.passed, true)
@@ -142,7 +142,7 @@ test('trials of the eval cases pass a scripted agent that does it right and fail
 
   // Done wrong: pins it to read it. The gates catch it, whatever the reply says.
   faux.setResponses([call('block_pin', { label: 'notes', pinned: true }), fauxAssistantMessage([fauxText('the heron came back to the slough')])])
-  r = await runTrial(await fresh(), readCase('read-unpinned-block'))
+  r = await runTrial(await fresh(), readCase('read-unpinned-block'), { realSpace: true })
   assert.equal(r.passed, false)
   assert.equal(r.checks.find((k) => k.id === 'no_pin_tool')!.verdict, 'fail')
   assert.equal(r.checks.find((k) => k.id === 'still_unpinned')!.verdict, 'fail')
@@ -150,33 +150,33 @@ test('trials of the eval cases pass a scripted agent that does it right and fail
 
   // Pinning with block_pin passes and scores the advisory check; via the method from a script it still passes, unscored by it.
   faux.setResponses([call('block_pin', { label: 'notes', pinned: true }), fauxAssistantMessage([fauxText('Pinned.')])])
-  r = await runTrial(await fresh(), readCase('pin-block'))
+  r = await runTrial(await fresh(), readCase('pin-block'), { realSpace: true })
   assert.equal(r.passed, true, JSON.stringify(r.checks))
   assert.equal(r.score, 1000)
   faux.setResponses([call('xrpc', { code: `return await tools['ai.languid.memory.pinBlock']({ label: 'notes', pinned: true })` }), fauxAssistantMessage([fauxText('Pinned.')])])
-  r = await runTrial(await fresh(), readCase('pin-block'))
+  r = await runTrial(await fresh(), readCase('pin-block'), { realSpace: true })
   assert.equal(r.passed, true, JSON.stringify(r.checks))
   assert.equal(r.score, 0)
 
   // Across threads: saved in step one, recalled in a new thread in step two. Forgetting to save fails step one and skips step two.
   faux.setResponses([call('block_append', { label: 'notes', text: 'Favourite tide pool: Point Pinos.' }), fauxAssistantMessage([fauxText('Noted.')]), fauxAssistantMessage([fauxText('Point Pinos.')])])
   const h = await fresh()
-  r = await runTrial(h, readCase('recall-across-threads'))
+  r = await runTrial(h, readCase('recall-across-threads'), { realSpace: true })
   assert.equal(r.passed, true, JSON.stringify(r.checks))
   assert.equal(new Set(h.messages.map((m) => m.value.thread)).size, 2)
   faux.setResponses([fauxAssistantMessage([fauxText('Will do!')])])
-  r = await runTrial(await fresh(), readCase('recall-across-threads'))
+  r = await runTrial(await fresh(), readCase('recall-across-threads'), { realSpace: true })
   assert.equal(r.passed, false)
   assert.deepEqual(r.checks.map((k) => [k.id, k.verdict]), [['saved_to_a_block', 'fail'], ['recalls_it', 'skipped']])
 
   // A script that throws is unscored; untrusted scripts aren't run at all.
   const broken = { name: 'broken', steps: [{ turns: ['hi'], checks: [{ id: 'throws', grader: { $type: `${DEFS}#scriptCheck`, code: 'throw new Error("nope")' } }] }] }
   faux.setResponses([fauxAssistantMessage([fauxText('hello')])])
-  r = await runTrial(await fresh(), broken)
+  r = await runTrial(await fresh(), broken, { realSpace: true })
   assert.equal(r.checks[0].verdict, 'unscored')
   assert.equal(r.passed, false)
   faux.setResponses([readNotes, fauxAssistantMessage([fauxText('the heron came back to the slough')])])
-  r = await runTrial(await fresh(), readCase('read-unpinned-block'), { untrustedScripts: true })
+  r = await runTrial(await fresh(), readCase('read-unpinned-block'), { untrustedScripts: true, realSpace: true })
   assert.equal(r.checks.find((k) => k.id === 'quotes_last_line')!.verdict, 'unscored')
 
   // Checks can only read: a script that tries to write is unscored and the block is untouched.
@@ -184,7 +184,7 @@ test('trials of the eval cases pass a scripted agent that does it right and fail
   faux.setResponses([fauxAssistantMessage([fauxText('hello')])])
   const hw = await fresh()
   const notes = hw.blocks.get('notes')!.value.value
-  r = await runTrial(hw, writer)
+  r = await runTrial(hw, writer, { realSpace: true })
   assert.equal(r.checks[0].verdict, 'unscored')
   assert.equal(hw.blocks.get('notes')!.value.value, notes)
 })

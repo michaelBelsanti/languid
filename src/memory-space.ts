@@ -5,8 +5,8 @@
 // answers it as the agent, within the job's lease); every other procedure is refused, so a trial can't post,
 // write another repo, or reach the agent's real space.
 //
-// CIDs here are content hashes in a CID-like form: equal values get equal CIDs and changed ones new CIDs, which
-// is all the store and the graders compare. They aren't real DAG-CBOR CIDs and never leave the worker.
+// CIDs here are well-formed CIDv1s over the value's canonical JSON (not its DAG-CBOR): equal values get equal CIDs and
+// changed ones new CIDs, which is all the store and the graders compare, and a result citing one passes the lexicon.
 
 import crypto from 'node:crypto'
 import { XrpcError } from './atproto/xrpc.ts'
@@ -71,12 +71,18 @@ const b32 = (buf: Buffer) => {
   return out
 }
 
-export const memoryCid = (bytes: string | Uint8Array) => `bafyrei${b32(crypto.createHash('sha256').update(bytes).digest()).slice(0, 52)}`
+/** A well-formed CIDv1 (dag-cbor, sha2-256) over the bytes given: results that cite it pass the lexicon's cid format. */
+export const memoryCid = (bytes: string | Uint8Array) => `b${b32(Buffer.concat([Buffer.from([0x01, 0x71, 0x12, 0x20]), crypto.createHash('sha256').update(bytes).digest()]))}`
 
 const notFound = (nsid: string, what: string) => new XrpcError(nsid, 400, 'RecordNotFound', `${what} not found`)
 const refused = (nsid: string, why: string) => new XrpcError(nsid, 403, 'NotAllowed', why)
 
+/** Whether a session is a MemorySpace: a trial's, which reaches nothing real. */
+export const isMemorySpace = (session: unknown): session is MemorySpace => !!session && (session as { inMemory?: unknown }).inMemory === true
+
 export class MemorySpace implements AgentSession {
+  /** Marks a trial's session (isMemorySpace): its store keeps state.json and every real write out of reach. */
+  readonly inMemory = true
   readonly did: string
   readonly space: string
   private records = new Map<string, Stored>()

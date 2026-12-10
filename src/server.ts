@@ -6043,17 +6043,26 @@ export function createService(opts: ServeOptions) {
     const replay: import('./sleep.ts').Replay = async (prompt, lesson) => {
       if (meter.spent >= opts.maxUsd) throw new sleep.OverBudget(`stopped at the $${opts.maxUsd.toFixed(2)} budget`)
       if (++replays > 3) return undefined
-      const t = await evals.openTrial(owner, h.entry, h.session, `replay-${pass}-${replays}`, { systemPrompt: appendLines(h.config.systemPrompt ?? '', [lesson]) }, h.state)
-      try {
-        const fork = new Harness(h.state, t.entry, h.session, h.models, { approve: async () => false })
-        await fork.load()
-        const out = await evals.runTrial(fork, { name: 'Step replay', steps: [{ turns: [prompt.slice(0, 4000)] }], limits: { seconds: 180, toolCalls: 15 } })
-        const price = (h.models.getModel(h.config.provider as never, h.config.model) as { cost?: { input?: number; output?: number } } | undefined)?.cost
-        meter.spent += (out.usage.inputTokens * (price?.input ?? 0.3) + out.usage.outputTokens * (price?.output ?? 1)) / 1e6
-        return out.status === 'error' ? undefined : sleep.replayedStep(out.transcript)
-      } finally {
-        await t.close().catch((e) => log(`couldn't delete the replay space ${t.entry.space}: ${e instanceof Error ? e.message : e}`))
-      }
+      // On an in-memory copy like every trial (evals.ts memoryTrial): nothing it does reaches the agent's real repo.
+      const own = `${h.config.provider}/${h.config.model}`
+      const out = await evals.memoryTrial({
+        state: h.state,
+        entry: h.entry,
+        key: `replay-${pass}-${replays}`,
+        listed: await evals.forkedOf(h.session, h.entry),
+        changes: { systemPrompt: appendLines(h.config.systemPrompt ?? '', [lesson]) },
+        c: { name: 'Step replay', steps: [{ turns: [prompt.slice(0, 4000)] }], limits: { seconds: 180, toolCalls: 15 } } as never,
+        models: h.models,
+        model: own,
+        ownModel: own,
+        untrustedScripts: true,
+        overrideModel: false,
+        agent: h.session,
+        slowDown: () => undefined,
+      })
+      const price = (h.models.getModel(h.config.provider as never, h.config.model) as { cost?: { input?: number; output?: number } } | undefined)?.cost
+      meter.spent += (out.usage.inputTokens * (price?.input ?? 0.3) + out.usage.outputTokens * (price?.output ?? 1)) / 1e6
+      return out.status === 'error' ? undefined : sleep.replayedStep(out.transcript)
     }
     const done = await withSource('eval', () => sleep.sleepPass({ pass, owner: h.entry.owner, members: h.members(), messages: messages as never, calls, denied, feedback, existing, samples, ask, judge, replay, sftModels: (m) => !!m && (m === INKLING || canonicalModelId(m) === INKLING) }))
     const agentRepo = new SpaceRepo(h.session, h.entry.space)

@@ -12,12 +12,14 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { Model, Models } from '@earendil-works/pi-ai'
-import { type CheckResult, type EvalCase, openTrial, runTrial, type TrialOutcome, verdictOf } from './evals.ts'
+import { type CheckResult, type EvalCase, forkedOf, forkRecords, runTrial, type TrialOutcome, verdictOf } from './evals.ts'
+import { MemorySpace } from './memory-space.ts'
+import { trialReadAllowed } from './remote-jobs.ts'
 import { Harness } from './harness.ts'
 import type { RunnerPool } from './hub.ts'
 import { JobManager } from './jobs.ts'
 import { isRateLimit } from './pool.ts'
-import type { Authority } from './manager.ts'
+import { agentSpaceRef, type Authority } from './manager.ts'
 import { NSID } from './records.ts'
 import { execute, type RunRequest, type RunResponse } from './runner.ts'
 import type { AgentEntry, State } from './state.ts'
@@ -355,10 +357,17 @@ export async function runFactoryTrial(state: State, authority: Authority, entry:
   let reply = ''
   let cost: number | undefined
   const runner = workspaceRunner(workspace, opts.how)
-  const t = await openTrial(authority, entry, session, key, {}, state)
   try {
+    // On an in-memory copy of the agent, like every trial (evals.ts memoryTrial): its session never reaches the fork.
+    const space = agentSpaceRef(entry.owner, `${entry.name}.eval.${key}`)
+    const memory = new MemorySpace({
+      did: entry.agent.did,
+      space,
+      records: forkRecords(await forkedOf(session, entry), entry.space, space),
+      read: (nsid, params) => (trialReadAllowed(nsid) ? session.call(nsid, { params, method: 'GET' }) : Promise.reject(new Error(`a trial can't read ${nsid}`))),
+    })
     const now = new Date().toISOString()
-    const h = new Harness(state, t.entry, session, opts.models, { approve: async () => true, onRetry: (_n, error) => isRateLimit(error) && opts.onRateLimit?.(error) })
+    const h = new Harness(state, { ...entry, space, agent: { ...entry.agent, password: '' } }, memory, opts.models, { approve: async () => true, onRetry: (_n, error) => isRateLimit(error) && opts.onRateLimit?.(error) })
     await h.repo.put(NSID.computer, WORKSPACE, { name: WORKSPACE, hostname: `${os.hostname()}-factory`, os: `${process.platform} (confined to one directory, no network)`, capabilities: ['posix-shell'], createdAt: now, lastSeenAt: now })
     h.runners = runner
     await h.load()
@@ -373,7 +382,6 @@ export async function runFactoryTrial(state: State, authority: Authority, entry:
     outcome = { ...outcome, status: 'error', error: e?.message ?? String(e) }
   } finally {
     runner.close()
-    await t.close().catch((e) => console.error(`couldn't delete the trial space ${t.entry.space}: ${e?.message ?? e}`))
   }
 
   let checks: CheckResult[]
