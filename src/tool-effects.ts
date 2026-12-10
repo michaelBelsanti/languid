@@ -39,6 +39,7 @@ export const TOOL_EFFECTS: Readonly<Record<string, SideEffects>> = {
   wait_for_owner: 'external',
   account_write: 'external',
   account_undo: 'external',
+  tile_publish: 'external',
   notify: 'external',
   feedback: 'external',
   feedback_triage: 'external',

@@ -46,6 +46,7 @@ export const DOC_PAGES: DocPage[] = [
   { slug: 'antigravity', title: 'Antigravity', section: 'Computers and tools', file: 'docs/site/antigravity.md', description: 'Let your agent run Google\'s Antigravity CLI on your computers, on your own Google account.' },
   { slug: 'tools', title: 'MCP tools', section: 'Computers and tools', file: 'docs/site/tools.md', description: 'Give your agent tools from other services and from your own computer through MCP, and choose which ones ask first.' },
   { slug: 'git', title: 'Git with knotless', section: 'Computers and tools', file: 'docs/site/git.md', description: 'Let your agent keep git repositories on knotless in their own account: commits, pull requests, issues, private repositories and gists.' },
+  { slug: 'tiles', title: 'Tiles', section: 'Computers and tools', file: 'docs/site/tiles.md', description: 'Let your agent answer with a small app that runs in the chat.' },
   { slug: 'sites', title: 'Sites', section: 'Computers and tools', file: 'docs/site/sites.md', description: 'Let your agent publish a small static website.' },
   { slug: 'terminal', title: 'Terminal', section: 'Talk to your agent', file: 'docs/site/terminal.md', description: 'Talk to your agent in a terminal with the languid command: install it, open a chat, approve actions, and send messages from scripts.' },
   { slug: 'discord', title: 'Discord', section: 'Talk to your agent', file: 'docs/site/discord.md', description: 'Give your agent a Discord bot and chat there.' },

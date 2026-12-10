@@ -360,7 +360,7 @@ export class Harness extends AgentStore {
         if (!this.evalHost?.applyChange) return false
         return visible(this.policy(), nsid, { collection: true, repos: ['self'] })
       }
-      if (ACCOUNT_TOOLS.has(s.name)) return visible(this.policy(), nsid, { collection: s.name === 'account_records' || s.name === 'account_record', repos: ['network'], write: s.name === 'account_write' || s.name === 'account_undo' })
+      if (ACCOUNT_TOOLS.has(s.name)) return visible(this.policy(), nsid, { collection: s.name === 'account_records' || s.name === 'account_record', repos: ['network'], write: s.name === 'account_write' || s.name === 'account_undo' || s.name === 'tile_publish' })
       if (!(s.name === 'notify' ? this.notifyHost : this.webHost)) return false
       return visible(this.policy(), nsid, { collection: false, repos: ['network'] })
     })

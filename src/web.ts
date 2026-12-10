@@ -5,6 +5,7 @@
 // The look follows the first languid.ai (2024): lowercase, `# headings`, dashed rules, green on
 // hover, and the snail. The text is Inter, served from src/fonts; code stays monospace.
 
+import { TILES_JS_HREF } from './tiles-js.ts'
 import { HOME_JS_HREF, homeMain, SETUP_STEP_LABEL, type HomeView, type SetupStep } from './home-page.ts'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -967,6 +968,9 @@ const STYLE = [
   '.ch-row{margin:var(--s-2) 0 0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:var(--t-sm);line-height:1.45;color:var(--ink2)}.ch-row .ch-name{margin-right:var(--s-2)}',
   // A bsky.app post link alone on its line in a reply (embedPosts in the chat script): the post, framed like a channel post.
   '.bsky-embed{max-width:460px}.md>.bsky-embed{margin:var(--s-3) 0}.bsky-embed .ch-by{margin:0}.bsky-embed .ch-text{margin:var(--s-1) 0 0}.bsky-embed .bsky-counts{margin:var(--s-2) 0 0}',
+  // A Web Tile's URI alone on its line in a reply (embedTiles in the chat script): the tile, running, and its name.
+  '.md>.tile-embed{margin:var(--s-3) 0}.tile-embed iframe{display:block;width:100%;border:1px solid var(--hair);border-radius:var(--r-block);background:var(--box)}',
+  '.tile-cap{margin:var(--s-1) 0 0;font-size:var(--t-xs);color:var(--muted)}.tile-cap a{color:inherit;text-decoration:none}.tile-cap a:hover{color:var(--fg);text-decoration:underline}',
   '.bsky-pics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s-1);margin-top:var(--s-3)}.bsky-pics[data-n="1"]{grid-template-columns:minmax(0,1fr)}',
   '.bsky-pics img{display:block;width:100%;aspect-ratio:1;object-fit:cover;border-radius:var(--r-block);background:var(--box)}.bsky-pics[data-n="1"] img{aspect-ratio:auto;max-height:360px}',
   '.bsky-counts{margin:var(--s-2) 0 0;font-size:var(--t-xs);color:var(--muted)}',
@@ -1469,7 +1473,8 @@ function headers(formAction = "'self'", script: boolean | 'only' | 'signin' = fa
   // The chat page loads /chat.js and talks to the service with fetch; the docs load /docs.js. App pages load /nav.js ('only'),
   // which fetches from this service too (the feedback box, the thread switcher, sidebar clicks for owners who share usage).
   // The sign-in pages also ask the service for handle suggestions, which show Bluesky CDN avatars ('signin').
-  const scripts = script === 'only' ? "; script-src 'self'; connect-src 'self'" : script ? "; script-src 'self'; connect-src 'self'" : ''
+  // The chat runs Web Tiles in frames on the tile loader's own host (src/tiles.ts).
+  const scripts = script === 'only' ? "; script-src 'self'; connect-src 'self'" : script ? "; script-src 'self'; connect-src 'self'; frame-src https://load.webtil.es" : ''
   // The chat's and Home's composers preview pasted images from blob: URLs before they're sent.
   // App pages (script true or 'only') show Bluesky avatars in the sidebar.
   // data: carries the notice check and cross (NOTICE_CHECK, masks count as images): without it every notice lost its glyph.
@@ -1652,7 +1657,7 @@ export const NAV_JS = String.raw`(() => {
         if (!j.agent) { form.replaceWith(node('p', 'fb-done', 'Make an agent first, then send feedback here.')); return }
         if (!j.shared) { note.textContent = 'Sending also shares ' + j.name + '’s feedback with Languid.'; note.hidden = false }
       })
-      .catch(() => undefined)
+      .catch((err) => console.debug('feedback state not read', err && err.message))
     box.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit() }
     })
@@ -4588,7 +4593,7 @@ const shownOutput = (tool: string, output: string | undefined, isError?: boolean
 export const TOOL_LABEL: Record<string, string> = {
   xrpc: 'ATProto', web_fetch: 'Web page', web_search: 'Web search', send_message: 'Message', notify: 'Notification', task: 'Task',
   memory: 'Memory', memory_search: 'Memory', memory_query: 'Memory', block_read: 'Memory', block_append: 'Memory', block_replace: 'Memory', block_rewrite: 'Memory', block_create: 'Memory', block_pin: 'Memory',
-  account_apps: 'Apps', account_records: 'Apps', account_record: 'Apps', account_write: 'Apps', account_undo: 'Apps',
+  account_apps: 'Apps', account_records: 'Apps', account_record: 'Apps', account_write: 'Apps', account_undo: 'Apps', tile_publish: 'Tile',
 }
 const toolLabel = (tool: string) => (TOOL_LABEL[tool] ? esc(TOOL_LABEL[tool]) : `<code>${esc(tool)}</code>`)
 
@@ -5527,6 +5532,66 @@ export const CHAT_JS = String.raw`(() => {
       })
     }
   }
+  // A Web Tile's at:// URI alone on its line becomes the tile, running (src/tiles.ts). The service reads the tile and hands
+  // over its files; the page runs them with the tile loader (/tiles.js) in a frame on load.webtil.es, on an origin of the
+  // tile's own, cut off from the network. A tile starts once it is on screen. The URI stays when the tile can't be read.
+  const TILE_URI = /^at:\/\/did:[a-z]+:[A-Za-z0-9._:%-]+\/ing\.dasl\.masl\/[A-Za-z0-9._:~-]+$/
+  let tileKit = null
+  let tileN = 0
+  const tileLib = () => tileKit || (tileKit = import(${JSON.stringify(TILES_JS_HREF)}).then((m) => {
+    const ship = new m.TileMothership({ loadDomain: 'load.webtil.es' })
+    ship.init()
+    const mem = new m.MemoryTileLoader()
+    ship.addLoader(mem)
+    return { m, ship, mem }
+  }))
+  const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0))
+  async function runTile(p, uri) {
+    const view = await api('/tile?uri=' + encodeURIComponent(uri))
+    const { m, ship, mem } = await tileLib()
+    if (!p.isConnected) return
+    const resources = {}
+    for (const [path, r] of Object.entries(view.resources)) resources[path] = { src: unb64(r.data), 'content-type': r.contentType }
+    const id = 'tile' + ++tileN
+    mem.addTile(id, { name: view.name, ...(view.description ? { description: view.description } : {}), ...(view.sizing ? { sizing: view.sizing } : {}), resources })
+    const tile = await ship.loadTile('memory://' + id, {})
+    const box = el('figure', 'tile-embed')
+    const height = Math.min(720, Math.max(120, (view.sizing && view.sizing.height) || 360))
+    const frame = tile.renderContent(height, { refuse: ['sync-xhr', 'picture-in-picture', 'gamepad'] })
+    frame.title = view.name
+    box.appendChild(frame)
+    const cap = box.appendChild(el('figcaption', 'tile-cap'))
+    const name = cap.appendChild(el('a', '', view.name))
+    name.href = view.page
+    name.target = '_blank'
+    name.rel = 'noopener noreferrer'
+    if (view.description) name.title = view.description
+    const stick = atBottom()
+    p.replaceWith(box)
+    m.tileSize(tile, frame, { limits: { maxHeight: 720 } })
+    m.tileLinks(tile, { frame, open: m.linkPrompt(document.body) })
+    if (stick) toBottom()
+  }
+  const tileWatch = 'IntersectionObserver' in window ? new IntersectionObserver((seen) => {
+    for (const e of seen) {
+      if (!e.isIntersecting) continue
+      tileWatch.unobserve(e.target)
+      const uri = e.target.dataset.tile
+      runTile(e.target, uri).catch((err) => {
+        // The URI stays as it is.
+        console.debug('tile not shown', err && err.message)
+      })
+    }
+  }, { rootMargin: '200px' }) : null
+  function embedTiles(node) {
+    if (!tileWatch) return
+    for (const p of node.querySelectorAll('p')) {
+      const uri = p.textContent.trim()
+      if (!TILE_URI.test(uri) || p.querySelector('a:not([href^="at:"])')) continue
+      p.dataset.tile = uri
+      tileWatch.observe(p)
+    }
+  }
   /** Shows text as markdown, or as plain text if rendering fails, and keeps the markdown for the reply's copy button. */
   const sources = new WeakMap()
   const render = (node, text) => {
@@ -5535,6 +5600,7 @@ export const CHAT_JS = String.raw`(() => {
       node.replaceChildren(md(text))
       node.classList.add('md')
       embedPosts(node)
+      embedTiles(node)
     } catch {
       node.textContent = text
       node.classList.remove('md')

@@ -77,6 +77,7 @@ import { atprotoSigningKey, guardedFetch, resolveRepo, verifiedHandle, xrpcUrl }
 import { BSKY_APPVIEW, callAuthenticatedXrpc, parseServiceTarget, resolveService, serviceLabel } from './atproto/service-proxy.ts'
 import { channelPost } from './channel-post.ts'
 import { PostEmbeds, type PostEmbed } from './bsky-embed.ts'
+import { TileReader } from './tiles.ts'
 import { BSKY_WAKE_REASONS, BskyListener, bskyMessage, bskyTurn, parentsOf, rootOf, type BskyPost } from './bsky-listen.ts'
 import { DAILY_REPLIES, gate, MESSAGE_METHOD, MESSAGE_REPLY_METHOD, ReplyCap, WHO_LABEL } from './messaging.ts'
 import { ServiceAuth, ServiceAuthError, didDocument as serviceDidDocument, looksLikeJwt, serviceDid } from './service-auth.ts'
@@ -9717,6 +9718,12 @@ export function createService(opts: ServeOptions) {
         const post = await postEmbeds.get((url.searchParams.get('url') ?? '').slice(0, 400))
         return post ? send(200, post) : send(404, { error: 'NotFound', message: 'no such Bluesky post' })
       }
+      // A Web Tile's at:// URI on its own line in a reply, run by the chat from its files (src/tiles.ts).
+      if (req.method === 'GET' && rest.length === 1 && rest[0] === 'tile') {
+        own()
+        const tile = await tileReader.get((url.searchParams.get('uri') ?? '').slice(0, 800))
+        return tile ? send(200, tile) : send(404, { error: 'NotFound', message: 'no such tile' })
+      }
       // The model menu's rows behind Show all, which the chat page leaves out (web.ts modelMenuRest).
       if (req.method === 'GET' && rest.length === 1 && rest[0] === 'model-rows') {
         own()
@@ -10321,6 +10328,7 @@ export function createService(opts: ServeOptions) {
     })
   }
   const postEmbeds = new PostEmbeds({ log })
+  const tileReader = new TileReader({ localPds: () => reads.pds(), log })
   const bskyListener = new BskyListener({
     agents: () =>
       Object.values(reads.view().agents)

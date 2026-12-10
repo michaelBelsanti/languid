@@ -2679,6 +2679,8 @@ export class AgentStore {
                     ? { writes: params?.writes }
                     : name === 'account_undo'
                         ? { ...(params?.change ? { change: params.change } : {}), ...(params?.run ? { run: params.run } : {}) }
+                        : name === 'tile_publish'
+                          ? { name: params?.name, description: params?.description, files: params?.files, sizing: params?.sizing, icon: params?.icon, ...(params?.rkey ? { rkey: params.rkey } : {}) }
                         : { url: params?.url, maxChars: params?.maxChars }
     const r = await callMethod(this, nsid, args, toolCallId, policy, signal, approve)
     if (r.calls.length) this.nestedCalls.set(toolCallId, r.calls)
@@ -2693,6 +2695,7 @@ export class AgentStore {
       return { text: untrusted(v.url, head + v.text + (v.truncated ? '\n\n[cut short]' : '')), isError: false }
     }
     if (name === 'account_apps' || name === 'account_write' || name === 'account_undo') return { text: JSON.stringify(v), isError: false }
+    if (name === 'tile_publish') return { text: `Published, public: ${v.uri}\nOn the web: ${v.url}\nPut ${v.uri} alone on a line of your reply to show it.${v.change ? `\nUndo: account_undo change ${v.change}.` : ''}`, isError: false }
     if (name === 'account_records' || name === 'account_record') {
       const what = name === 'account_record' ? String(args.uri) : `${String(args.collection)} in your account`
       return { text: untrusted(what.slice(0, 300), JSON.stringify(v, null, 1)), isError: false }

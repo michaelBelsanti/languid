@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 379, date: '2026-12-10', title: 'Agents can answer with a tile', body: 'Ask your agent for a chart, a calculator or a game as a tile. It builds a small web app, publishes it to its account as a Web Tile once you allow it, and the tile runs right in the reply, cut off from the network.', href: '/docs/tiles' },
   { n: 378, date: '2026-12-10', title: 'Readable names for Bluesky threads', body: 'A thread started by a Bluesky, Discord, Telegram or Colibri message is now named by who wrote it and what they said, like \u201cWolf: do you remember me?\u201d, on Home, Threads and search. It used to show the message\u2019s raw markup. Threads that already had it are fixed too.', href: '/docs/agents#threads' },
   { n: 377, date: '2026-12-10', title: 'A clearer sign-in on the home page', body: 'The sign-in field and buttons on the home page now stand clear of the garden, and the snail stays in view on smaller and zoomed windows.', href: '/docs' },
   { n: 376, date: '2026-12-10', title: 'Search your agent\u2019s memory', body: 'Your agent can now search every memory file by its words, and list a folder\u2019s files by their frontmatter, like rows of a table. Memory brought over from Letta shows up as a read-only archive folder they can search. You can edit a file yourself on the Memory page, and any MCP client can read and change memory files at languid.ai/mcp/files.', href: '/docs/agents#memory-files' },

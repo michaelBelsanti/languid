@@ -112,6 +112,7 @@ export const TOOL_PACKS = {
   evals: { tools: ['eval_propose'], what: 'propose changes to yourself that an eval run verified' },
   messaging: { tools: ['message_agent'], what: "message another Languid agent and get its reply" },
   apps: { tools: ['account_apps', 'account_records', 'account_record', 'account_write', 'account_undo'], what: "your account's data in each app: read, change, undo" },
+  tiles: { tools: ['tile_publish'], what: 'answer with a small interactive web app (a Web Tile: a chart, a calculator, a game, an explainer), published to your account and run in the chat' },
 } as const
 export type PackId = keyof typeof TOOL_PACKS
 export const isPack = (x: unknown): x is PackId => typeof x === 'string' && Object.hasOwn(TOOL_PACKS, x)
@@ -471,6 +472,48 @@ export const TOOL_SPECS: Spec[] = [
     pack: 'apps',
     description: 'Undo one change to your own account (change) or every change of one run (run), newest first, with the keys account_write returned (older ones: ai.languid.account.listChanges in xrpc). Goes through the same gates as account_write.',
     parameters: obj({ change: str('A change key; empty to undo a run'), run: str('A run; empty to undo one change') }, []),
+  },
+  {
+    name: 'tile_publish',
+    executor: 'harness',
+    locks: false,
+    pack: 'tiles',
+    description:
+      'Publish a Web Tile (https://webtil.es/llms.txt) to your own account as an ing.dasl.masl record: a small web app that carries all its files and runs cut off from the network. ' +
+      'index.html is what runs; declare its charset and a <title>. Any HTML, CSS and JS works, loading only the tile\'s own files by path (/app.js): no CDN, remote font, image or fetch to anywhere else, and no localStorage that lasts. ' +
+      'Paths are exact (no directory index); route on the hash. Lay out for any size, with color-scheme: light dark. Your owner may be asked first; publishing is public. ' +
+      'Put the returned uri alone on a line of your reply: the chat runs the tile there. To change a tile, publish again with its rkey.',
+    parameters: obj(
+      {
+        name: str('Its title, at most 100 characters'),
+        description: str('One or two sentences on what it is, at most 300 characters'),
+        files: {
+          type: 'array',
+          description: 'Every file of the tile; index.html at the top is what runs',
+          items: obj(
+            {
+              path: str('Like "index.html", "app.js" or "img/logo.png"'),
+              data: str('The contents: text, or base64 with encoding "base64"'),
+              encoding: { type: 'string', enum: ['utf8', 'base64'], description: 'How data is written; default utf8' },
+              mimeType: str('Content type; omit to infer it from the extension'),
+            },
+            ['path', 'data'],
+          ),
+        },
+        sizing: {
+          type: 'object',
+          description: 'The size it wants, in CSS pixels; the chat decides',
+          properties: {
+            width: { type: 'number' },
+            height: { type: 'number' },
+            fit: { type: 'string', enum: ['none', 'height', 'width', 'both'], description: 'height: as tall as its content' },
+          },
+        },
+        icon: str('Path of a square image among the files'),
+        rkey: str('The record key of a tile of yours to replace; omit for a new tile'),
+      },
+      ['name', 'files'],
+    ),
   },
   {
     name: 'web_search',
@@ -846,10 +889,11 @@ export const METHOD_TOOLS: Record<string, string> = {
   account_record: 'ai.languid.account.getRecord',
   account_write: 'ai.languid.account.applyWrites',
   account_undo: 'ai.languid.account.undo',
+  tile_publish: 'ai.languid.account.publishTile',
 }
 
 /** The account tools: each reads the agent's own account through its own session, on any host. */
-export const ACCOUNT_TOOLS = new Set(['account_apps', 'account_records', 'account_record', 'account_write', 'account_undo'])
+export const ACCOUNT_TOOLS = new Set(['account_apps', 'account_records', 'account_record', 'account_write', 'account_undo', 'tile_publish'])
 
 /** Tools whose individual methods can ask for owner approval while they execute. */
 export const asksForMethods = (tool: string) => tool === 'xrpc' || Object.hasOwn(METHOD_TOOLS, tool)

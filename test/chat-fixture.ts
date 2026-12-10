@@ -1,6 +1,7 @@
 // A chat page in Chromium with the service faked: /send starts a run and each poll of it hands out the next
 // batch of events from `polls`. For the Chrome layout tests (they run with CHROME set).
 import type { Browser, Page } from 'playwright-core'
+import { TILES_JS, TILES_JS_HREF } from '../src/tiles-js.ts'
 import { APP_RAIL, CHAT_JS, FONT_FILES, STYLE_CSS, STYLE_HREF, chatPage, type ChatItem } from '../src/web.ts'
 
 export type RunEvent = Record<string, unknown> & { type: string }
@@ -54,7 +55,7 @@ export interface ChatFixture {
   answers: unknown[]
 }
 
-export async function openChat(browser: Browser, opts: { width: number; height: number; items: ChatItem[]; dark?: boolean; reducedMotion?: boolean; mobile?: boolean; run?: boolean; polls?: RunEvent[][] }): Promise<ChatFixture> {
+export async function openChat(browser: Browser, opts: { width: number; height: number; items: ChatItem[]; dark?: boolean; reducedMotion?: boolean; mobile?: boolean; run?: boolean; polls?: RunEvent[][]; tiles?: Record<string, unknown>; csp?: boolean }): Promise<ChatFixture> {
   const view = chatPage({
     agent: 'scout', handle: 'scout.test', model: 'test/model', models: [], computers: [],
     thread: 't', threads: [{ rkey: 't', title: 'Build', name: 'Build', preview: 'Build', updatedAt: '2026-12-01T00:00:00Z' }],
@@ -85,7 +86,12 @@ export async function openChat(browser: Browser, opts: { width: number; height: 
     const req = route.request()
     const path = new URL(req.url()).pathname
     if (path === STYLE_HREF) return route.fulfill({ contentType: 'text/css', body: STYLE_CSS })
-    if (path === '/agents/scout') return route.fulfill({ contentType: 'text/html', body: html })
+    if (path === '/agents/scout') return route.fulfill({ contentType: 'text/html', body: html, ...(opts.csp ? { headers: { 'content-security-policy': String(view.headers?.['content-security-policy']) } } : {}) })
+    if (path === new URL(TILES_JS_HREF, 'http://x').pathname) return route.fulfill({ contentType: 'text/javascript', body: TILES_JS })
+    if (path === '/agents/scout/tile') {
+      const tile = opts.tiles?.[new URL(req.url()).searchParams.get('uri') ?? '']
+      return route.fulfill({ status: tile ? 200 : 404, contentType: 'application/json', body: JSON.stringify(tile ?? { error: 'NotFound' }) })
+    }
     if (path === '/chat.js') return route.fulfill({ contentType: 'text/javascript', body: CHAT_JS })
     if (path === '/agents/scout/send') {
       fx.sends.push(req.postDataJSON())

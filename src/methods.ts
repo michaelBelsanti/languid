@@ -12,6 +12,8 @@ import { guardedFetch, PLC_URL, resolveRepo, xrpcUrl } from './atproto/identity.
 import { getOwnRecord, listApps, listOwnRecords, needCollection, ownRecordUri, type OwnAccount } from './account-apps.ts'
 import { applyWrites, inverseOf, newestFirst, parseWrites, planWrites, toUndo, undoChanges, writesSentence, type AccountWrite, type Plan, type RunWrites, type WriteEnv } from './account-writes.ts'
 import { currentRun } from './runs.ts'
+import { refuseInEval } from './eval-guard.ts'
+import { tileChanged, tileFilesOf, tileMetaOf, tilePageUrl, tileRecord, TILE_NSID, uploadTileFiles } from './tiles.ts'
 import { gateAt } from './account-gates.ts'
 import { checkPostLength, finishPost, POST_COLLECTION, recordTypeError } from './bsky-post.ts'
 import { BSKY_APPVIEW, callAuthenticatedXrpc, parseServiceTarget, serviceLabel, type AuthMode } from './atproto/service-proxy.ts'
@@ -1942,7 +1944,95 @@ const undoMethod: Method = {
   },
 }
 
-export const ACCOUNT_METHODS: Method[] = [listAppsMethod, listAccountRecords, getAccountRecord, applyWritesMethod, listChangesMethod, undoMethod]
+// Web Tiles (src/tiles.ts): a tile is one ing.dasl.masl record and its files as blobs, written through the account's gate
+// for ing.dasl.masl (Ask unless the owner says otherwise), logged and undoable like any account write. Never in an eval.
+
+const tileWrite = (args: { rkey?: unknown } | undefined): AccountWrite => {
+  const rkey = typeof args?.rkey === 'string' && args.rkey ? args.rkey : undefined
+  if (rkey !== undefined && !/^[A-Za-z0-9._:~-]{1,512}$/.test(rkey)) throw new Error('rkey is not a record key')
+  return rkey ? { action: 'update', collection: TILE_NSID, rkey } : { action: 'create', collection: TILE_NSID }
+}
+
+const publishTileMethod: Method = {
+  nsid: 'ai.languid.account.publishTile',
+  kind: 'procedure',
+  unlisted: true,
+  description:
+    'Publish a Web Tile (an ing.dasl.masl record) to your own account: a small web app that carries all its files and is cut off from the network. ' +
+    'Publishing is public. Give rkey to replace a tile you published before (same URI, prev set for you).',
+  input: obj(
+    {
+      name: str('Its title, at most 100 characters'),
+      description: str('One or two sentences on what it is, at most 300 characters'),
+      files: { type: 'array', description: 'Every file; index.html at the top is what runs', items: obj({ path: str('Like "index.html" or "app.js"'), data: str('Text, or base64 with encoding "base64"'), encoding: { type: 'string', enum: ['utf8', 'base64'] }, mimeType: str('Omit to infer it from the extension') }, ['path', 'data']) },
+      sizing: { type: 'object', description: 'The size it wants in CSS pixels: width, height, minWidth, minHeight, maxWidth, maxHeight, and fit (none, height, width or both: follow its content)' },
+      icon: str('Path of a square image among the files'),
+      categories: { type: 'array', items: { type: 'string' }, description: 'Up to 8, like "tools" or "games"' },
+      rkey: str('The record key of a tile of yours to replace; omit for a new tile'),
+    },
+    ['name', 'files'],
+  ),
+  output: obj({ uri: str('The tile: put it alone on a line of your reply to show it'), cid: str('Its manifest CID'), url: str('Where it runs on the web'), change: str('Its change log entry, for undo') }, ['uri', 'cid', 'url']),
+  target: () => ({ repo: 'network', write: true }),
+  shape: { collection: false, repos: ['network'], write: true },
+  ask(args, store) {
+    try {
+      const plan = planWrites(store.accountGates(), [tileWrite(args)], runSoFar())
+      plans.set(args, plan)
+      return plan.refused ? undefined : plan.ask
+    } catch {
+      return undefined
+    }
+  },
+  approval(args) {
+    const files = Array.isArray(args?.files) ? args.files : []
+    const paths = files.slice(0, 30).map((f: { path?: unknown; data?: unknown }) => `${typeof f?.path === 'string' ? f.path.slice(0, 200) : '?'} (${typeof f?.data === 'string' ? f.data.length : 0} chars)`)
+    if (files.length > 30) paths.push(`… and ${files.length - 30} more`)
+    const name = typeof args?.name === 'string' ? args.name.slice(0, 100) : ''
+    return { intention: `${args?.rkey ? 'update' : 'publish'} the tile "${name}"`, args: { name, ...(typeof args?.description === 'string' ? { description: args.description.slice(0, 300) } : {}), files: paths } }
+  },
+  async run(args, ctx) {
+    refuseInEval(`${TILE_NSID} publish`)
+    const write = tileWrite(args)
+    const plan = planWrites(ctx.store.accountGates(), [write], runSoFar())
+    if (plan.refused) throw new Error(plan.refused)
+    const files = tileFilesOf(args?.files)
+    const meta = tileMetaOf(args ?? {}, files.map((f) => f.path))
+    const self = ownAccount(ctx)
+    const call = ownCall(ctx)
+    // Replacing a tile: the new manifest names the old one.
+    let prev: string | undefined
+    if (write.rkey) {
+      const old = await call<{ value?: { cid?: unknown } }>('com.atproto.repo.getRecord', { params: { repo: self.did, collection: TILE_NSID, rkey: write.rkey } }).catch((e: unknown) => {
+        // Only a missing record means there is nothing to replace; anything else is the PDS failing.
+        if ((e as { error?: string })?.error === 'RecordNotFound' || /RecordNotFound|Could not locate record/i.test(String((e as Error)?.message))) return undefined
+        throw e
+      })
+      if (!old) throw new Error(`you have no tile ${write.rkey} to replace; omit rkey to publish a new one`)
+      if (typeof old.value?.cid === 'string') prev = old.value.cid
+    }
+    // The record has to fit before anything is uploaded.
+    const placeholder: BlobRef = { $type: 'blob', ref: { $link: 'bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku' }, mimeType: 'application/octet-stream', size: MAX_BLOB_BYTES }
+    const size = Buffer.byteLength(JSON.stringify(tileRecord(meta, files, new Map(files.map((f) => [f.path, placeholder])), prev)))
+    if (size > MAX_RECORD_BYTES) throw new Error(`the tile's manifest is ${size} bytes as a record; at most ${MAX_RECORD_BYTES}. Use fewer files`)
+    const big = files.find((f) => f.bytes.length > MAX_BLOB_BYTES)
+    if (big) throw new Error(`${big.path} is ${big.bytes.length} bytes; at most ${MAX_BLOB_BYTES} per file`)
+    const blobs = await uploadTileFiles(files, (bytes) => ctx.store.session.upload<{ blob: BlobRef }>('com.atproto.repo.uploadBlob', bytes, 'application/octet-stream'), ctx.signal)
+    const record = tileRecord(meta, files, blobs, prev)
+    const asked = plans.get(args)
+    const env = writeEnv(ctx, !asked || asked.ask ? 'asked' : 'always')
+    const { $type: _t, ...value } = record
+    const out = await applyWrites(env, [{ ...write, value }])
+    countWrites([write], out.results.length)
+    const done = out.results[0]
+    if (!done) throw new Error(out.error ?? 'the tile was not written')
+    tileChanged(done.uri)
+    const rkey = done.uri.split('/').pop()!
+    return { uri: done.uri, cid: record.cid, url: tilePageUrl(self.did, rkey), change: done.change }
+  },
+}
+
+export const ACCOUNT_METHODS: Method[] = [listAppsMethod, listAccountRecords, getAccountRecord, applyWritesMethod, listChangesMethod, undoMethod, publishTileMethod]
 
 export const OUTSIDE_METHODS: Method[] = [webSearchMethod, webFetchMethod, notifyMethod, xrpcCallMethod, notificationsMethod, requestScopesMethod]
 

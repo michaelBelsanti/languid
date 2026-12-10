@@ -18,6 +18,7 @@ export const APP_NAMES: readonly (readonly [string, string])[] = [
   ['events.smokesignal', 'Smoke Signal'],
   ['fyi.unravel.frontpage', 'Frontpage'],
   ['ai.languid', 'Languid'],
+  ['ing.dasl', 'Web Tiles'],
 ]
 const BY_LENGTH = [...APP_NAMES].sort((a, b) => b[0].length - a[0].length)
 
@@ -37,6 +38,7 @@ const KIND_NAMES: Record<string, string> = {
   'app.bsky.graph.starterpack': 'Starter packs',
   'app.bsky.actor.profile': 'Profile',
   'chat.bsky.actor.declaration': 'Chat settings',
+  'ing.dasl.masl': 'Tiles',
 }
 
 /** Most records counted per collection; past it a count reads "1000+". */
