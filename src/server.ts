@@ -17,6 +17,7 @@
 //     overwriting each other.
 
 import { setBreachHandler, withEvalRun } from './eval-guard.ts'
+import { configureReplyGuard } from './reply-guard.ts'
 import { hostAllowed, hostOf, normalizeDomain, withDomain } from './fetch-domains.ts'
 /** The web fetch method: its Always allow saves the site. */
 const WEB_FETCH_METHOD = 'ai.languid.web.fetch'
@@ -650,6 +651,14 @@ export function createService(opts: ServeOptions) {
   setBreachHandler((b) => {
     log(`EVAL BREACH refused: ${b.what} (${b.run.kind}${b.run.agent ? ` for ${b.run.agent}` : ''})`)
     ops.event({ level: 'error', kind: 'eval-breach', message: `an eval run (${b.run.kind}) tried ${b.what}; refused, nothing sent`, ...(b.run.agent ? { subject: b.run.agent } : {}) })
+  })
+  // Replies go only to posts that exist (src/reply-guard.ts): refusals, and checks a lookup failure skipped, go to ops.
+  configureReplyGuard({
+    pds: reads.view().pds ?? process.env.LANGUID_PDS,
+    report: (r) => {
+      log(`reply guard: ${r.message}`)
+      ops.event({ level: 'warn', kind: 'sends', message: r.message })
+    },
   })
   /** Product analytics (src/analytics/): events checked against the registry, kept in the ops space. */
   const analytics = new Analytics({

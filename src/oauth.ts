@@ -49,6 +49,7 @@ export { BSKY_APPVIEW_SCOPE, BSKY_CHAT_SCOPE, EXTRA_SCOPES, extraScope, grantedE
 import { COLIBRI_MOD_SCOPE, SPACE_MEMBERS_SCOPE } from './space-access.ts'
 import { timedPds } from './request-timing.ts'
 import { guardXrpc } from './eval-guard.ts'
+import { guardReplyTargets } from './reply-guard.ts'
 import { spaceArgsInForm } from './space-uri.ts'
 import { agentAccountPage, esc, noSpacesPage, notInvitedPage, sentence, simplePage, terminalConfirmPage, terminalDonePage, terminalHandlePage, type Page } from './web.ts'
 import { writeFileAtomic, writeFileAtomicQuiet } from './durable.ts'
@@ -488,6 +489,8 @@ type OAuthSessionLike = { fetchHandler(pathname: string, init?: RequestInit): Pr
 async function oauthCall(session: OAuthSessionLike, nsid: string, opts: { params?: Record<string, unknown>; body?: unknown; method?: 'GET' | 'POST'; headers?: Record<string, string>; signal?: AbortSignal } = {}) {
   // An eval run never writes outside Languid's own private spaces (src/eval-guard.ts).
   guardXrpc(nsid, opts)
+  // A reply goes only to a post that exists (src/reply-guard.ts).
+  await guardReplyTargets(nsid, opts.body)
   opts = spaceArgsInForm(nsid, opts)
   const query = new URLSearchParams()
   for (const [k, v] of Object.entries(opts.params ?? {})) {
