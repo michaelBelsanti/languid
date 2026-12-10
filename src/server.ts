@@ -2183,7 +2183,7 @@ export function createService(opts: ServeOptions) {
     )?.scope
     if (entry.owner !== reads.view().owner?.did && !(granted && grantCovers(granted, evals.TRIAL_DELETE_SCOPE))) {
       keepScopes(entry.owner, [evals.TRIAL_DELETE_SCOPE])
-      log(`trial cleanup: ${name}: the owner's sign-in doesn't allow deleting spaces yet; waiting for a sign-in`)
+      log(`trial cleanup: ${name}: the owner's sign-in doesn't allow deleting spaces yet; waiting for a sign-in (granted agent-space scopes: ${granted === undefined ? 'no sign-in found' : granted.split(' ').filter((x) => x.startsWith(`space:${NSID.spaceAgent}`)).join(' ') || 'none'})`)
       return
     }
     const owner = await ownerActor(entry.owner)
