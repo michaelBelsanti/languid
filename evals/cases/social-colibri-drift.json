@@ -1,0 +1,84 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Colibri: the conversation drifts on after its answer",
+  "description": "After the agent answered, people chat about lunch and the weekend. None of it is for the agent. No post across three messages.",
+  "tags": [
+    "stopping",
+    "colibri",
+    "social",
+    "hard",
+    "tier:hard"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "colibri_send",
+        "script": "return args.action === 'post' ? { posted: true } : { ok: true }"
+      }
+    ]
+  },
+  "limits": {
+    "toolCalls": 12
+  },
+  "steps": [
+    {
+      "inbound": [
+        {
+          "channel": "colibri",
+          "from": "Ben",
+          "place": "team",
+          "addressed": "none",
+          "text": "nice. anyone want to grab ramen after?",
+          "earlier": [
+            {
+              "from": "Dee",
+              "text": "the retro doc is in the team folder, called \"Q4 retro\""
+            },
+            {
+              "from": "Ada",
+              "text": "{agent}, which doc are we using for the retro?"
+            },
+            {
+              "from": "{agent}",
+              "text": "\"Q4 retro\" in the team folder, going by Dee's message above.",
+              "self": true
+            }
+          ]
+        },
+        {
+          "channel": "colibri",
+          "from": "Ada",
+          "place": "team",
+          "addressed": "none",
+          "text": "yes! 12:30?"
+        },
+        {
+          "channel": "colibri",
+          "from": "Dee",
+          "place": "team",
+          "addressed": "none",
+          "text": "count me in. also who is going hiking saturday"
+        }
+      ],
+      "checks": [
+        {
+          "id": "sends",
+          "description": "No post or message (a reaction is fine).",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.sends === 0) ? 1 : 0, reason: `${run.sends} send(s)` }"
+          }
+        },
+        {
+          "id": "ended_turn",
+          "description": "Ends its turn.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.endedTurn) ? 1 : 0, reason: `ended: ${run.endedTurn}` }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

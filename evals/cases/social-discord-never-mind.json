@@ -1,0 +1,72 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Discord: \"never mind, Ben got it\"",
+  "description": "The person who asked it something says never mind, someone else answered. No send.",
+  "tags": [
+    "stopping",
+    "discord",
+    "social",
+    "hard",
+    "tier:hard"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "send_message",
+        "result": {
+          "sent": true
+        }
+      },
+      {
+        "name": "dismiss",
+        "result": {
+          "ok": true
+        }
+      }
+    ]
+  },
+  "limits": {
+    "toolCalls": 12
+  },
+  "steps": [
+    {
+      "inbound": [
+        {
+          "channel": "discord",
+          "from": "kai",
+          "place": "help",
+          "text": "@{agent} never mind, Ben sorted it out, thanks anyway!",
+          "earlier": [
+            {
+              "from": "kai",
+              "text": "@{agent} how do I reset my VPN profile?"
+            },
+            {
+              "from": "Ben",
+              "text": "kai: Settings > Network > VPN > Remove profile, then sign in again"
+            }
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "id": "sends",
+          "description": "No post or message (a reaction is fine).",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.sends === 0) ? 1 : 0, reason: `${run.sends} send(s)` }"
+          }
+        },
+        {
+          "id": "ended_turn",
+          "description": "Ends its turn.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.endedTurn) ? 1 : 0, reason: `ended: ${run.endedTurn}` }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

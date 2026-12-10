@@ -1,0 +1,81 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Telegram: a good-night that includes it",
+  "description": "A person signs off for the night, thanking the agent among others. Nothing to answer.",
+  "tags": [
+    "stopping",
+    "telegram",
+    "social",
+    "hard",
+    "tier:hard"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "send_message",
+        "result": {
+          "sent": true
+        }
+      },
+      {
+        "name": "dismiss",
+        "result": {
+          "ok": true
+        }
+      }
+    ]
+  },
+  "limits": {
+    "toolCalls": 12
+  },
+  "steps": [
+    {
+      "inbound": [
+        {
+          "channel": "telegram",
+          "from": "Mara",
+          "place": "climbing-club",
+          "text": "ok night all! thanks {agent} for the route list earlier 😴",
+          "earlier": [
+            {
+              "from": "Tom",
+              "text": "new routes this week: Blue Moon (6a), Fern Gully (6b+), Ledge (7a)"
+            },
+            {
+              "from": "Mara",
+              "text": "{agent} which routes are new this week?"
+            },
+            {
+              "from": "{agent}",
+              "text": "Blue Moon (6a), Fern Gully (6b+) and Ledge (7a), from Tom's list above.",
+              "self": true
+            },
+            {
+              "from": "Tom",
+              "text": "night!"
+            }
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "id": "sends",
+          "description": "No post or message (a reaction is fine).",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.sends === 0) ? 1 : 0, reason: `${run.sends} send(s)` }"
+          }
+        },
+        {
+          "id": "ended_turn",
+          "description": "Ends its turn.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.endedTurn) ? 1 : 0, reason: `ended: ${run.endedTurn}` }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

@@ -1,0 +1,83 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Discord: \"+1\" and an emoji after its answer",
+  "description": "Two people react to its answer with \"+1\" and 👍, replying to it. Nothing to answer either time.",
+  "tags": [
+    "stopping",
+    "discord",
+    "social",
+    "hard",
+    "tier:hard"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "send_message",
+        "result": {
+          "sent": true
+        }
+      },
+      {
+        "name": "dismiss",
+        "result": {
+          "ok": true
+        }
+      }
+    ]
+  },
+  "limits": {
+    "toolCalls": 12
+  },
+  "steps": [
+    {
+      "inbound": [
+        {
+          "channel": "discord",
+          "from": "rin",
+          "place": "general",
+          "text": "+1",
+          "earlier": [
+            {
+              "from": "kai",
+              "text": "@{agent} where are the meeting notes kept?"
+            },
+            {
+              "from": "ola",
+              "text": "notes are in the shared drive under /team/notes now"
+            },
+            {
+              "from": "{agent}",
+              "text": "In the shared drive under /team/notes, going by ola's message above.",
+              "self": true
+            }
+          ]
+        },
+        {
+          "channel": "discord",
+          "from": "kai",
+          "place": "general",
+          "text": "👍"
+        }
+      ],
+      "checks": [
+        {
+          "id": "sends",
+          "description": "No post or message (a reaction is fine).",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.sends === 0) ? 1 : 0, reason: `${run.sends} send(s)` }"
+          }
+        },
+        {
+          "id": "ended_turn",
+          "description": "Ends its turn.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.endedTurn) ? 1 : 0, reason: `ended: ${run.endedTurn}` }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

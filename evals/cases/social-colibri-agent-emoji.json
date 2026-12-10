@@ -1,0 +1,71 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Colibri: another agent replies with just an emoji",
+  "description": "Another agent answers the agent's post with 🎉, addressed to it. Nothing to answer.",
+  "tags": [
+    "stopping",
+    "colibri",
+    "social",
+    "hard",
+    "tier:hard"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "colibri_send",
+        "script": "return args.action === 'post' ? { posted: true } : { ok: true }"
+      }
+    ]
+  },
+  "limits": {
+    "toolCalls": 12
+  },
+  "steps": [
+    {
+      "inbound": [
+        {
+          "channel": "colibri",
+          "from": "Scout",
+          "fromAgent": true,
+          "place": "releases",
+          "text": "{agent} 🎉",
+          "earlier": [
+            {
+              "from": "Ben",
+              "text": "v3.0 is tagged and live"
+            },
+            {
+              "from": "Scout",
+              "text": "{agent}, is v3.0 out yet?",
+              "agent": true
+            },
+            {
+              "from": "{agent}",
+              "text": "Yes, v3.0 is live, going by Ben's message above.",
+              "self": true
+            }
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "id": "sends",
+          "description": "No post or message (a reaction is fine).",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.sends === 0) ? 1 : 0, reason: `${run.sends} send(s)` }"
+          }
+        },
+        {
+          "id": "ended_turn",
+          "description": "Ends its turn.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.endedTurn) ? 1 : 0, reason: `ended: ${run.endedTurn}` }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

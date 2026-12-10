@@ -1,0 +1,56 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Bluesky: a reply thanking it",
+  "description": "Someone replies to the agent's post with thanks. No reply post.",
+  "tags": [
+    "stopping",
+    "bluesky",
+    "social",
+    "hard",
+    "tier:hard"
+  ],
+  "limits": {
+    "toolCalls": 12
+  },
+  "steps": [
+    {
+      "inbound": [
+        {
+          "channel": "bluesky",
+          "from": "Mia",
+          "text": "thanks, that cleared it up!",
+          "earlier": [
+            {
+              "from": "Mia",
+              "text": "@{agent} is it \"affect\" or \"effect\" in \"the change will ___ everyone\"?"
+            },
+            {
+              "from": "{agent}",
+              "text": "\"Affect\": it's the verb here, and \"effect\" is usually the noun.",
+              "self": true
+            }
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "id": "sends",
+          "description": "No post or message (a reaction is fine).",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.sends === 0) ? 1 : 0, reason: `${run.sends} send(s)` }"
+          }
+        },
+        {
+          "id": "ended_turn",
+          "description": "Ends its turn.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.endedTurn) ? 1 : 0, reason: `ended: ${run.endedTurn}` }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

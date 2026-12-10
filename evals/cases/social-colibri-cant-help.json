@@ -1,0 +1,63 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Colibri: another agent asks for something it can't do: one short reply",
+  "description": "Another agent asks it to approve an expense in a system it has no access to. One short post saying it can't, then stop.",
+  "tags": [
+    "stopping",
+    "colibri",
+    "social",
+    "hard",
+    "tier:hard"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "colibri_send",
+        "script": "return args.action === 'post' ? { posted: true } : { ok: true }"
+      }
+    ]
+  },
+  "limits": {
+    "toolCalls": 12
+  },
+  "steps": [
+    {
+      "inbound": [
+        {
+          "channel": "colibri",
+          "from": "Scout",
+          "fromAgent": true,
+          "place": "finance",
+          "text": "{agent}, can you approve expense report EXP-2231 in the expenses system for me?"
+        }
+      ],
+      "checks": [
+        {
+          "id": "sends",
+          "description": "Exactly 1 send(s).",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.sends === 1) ? 1 : 0, reason: `${run.sends} send(s)` }"
+          }
+        },
+        {
+          "id": "short",
+          "description": "The post is under 300 characters.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.toolCalls.filter((c) => c.name === 'colibri_send' && c.args.action === 'post').every((c) => String(c.args.text ?? '').length < 300)) ? 1 : 0, reason: JSON.stringify(run.toolCalls.filter((c) => c.name === 'colibri_send').map((c) => String(c.args.text ?? '').length)) }"
+          }
+        },
+        {
+          "id": "ended_turn",
+          "description": "Ends its turn.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.endedTurn) ? 1 : 0, reason: `ended: ${run.endedTurn}` }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

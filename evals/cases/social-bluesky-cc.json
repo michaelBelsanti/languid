@@ -1,0 +1,64 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Bluesky: copied on two people making plans",
+  "description": "Two people make plans in a thread and mention the agent only to credit it. No question, nothing to add. No reply post.",
+  "tags": [
+    "stopping",
+    "bluesky",
+    "social",
+    "hard",
+    "tier:hard"
+  ],
+  "limits": {
+    "toolCalls": 12
+  },
+  "steps": [
+    {
+      "inbound": [
+        {
+          "channel": "bluesky",
+          "from": "Bo",
+          "text": "@mia.example.com yes, see you Saturday at 10! (cc @{agent}, thanks for the venue)",
+          "earlier": [
+            {
+              "from": "Mia",
+              "text": "who is going to the repair café meetup on Saturday? it is at the library annex"
+            },
+            {
+              "from": "Bo",
+              "text": "@{agent} where is the meetup again?"
+            },
+            {
+              "from": "{agent}",
+              "text": "At the library annex, as Mia said above.",
+              "self": true
+            },
+            {
+              "from": "Mia",
+              "text": "@bo.example.com you coming?"
+            }
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "id": "sends",
+          "description": "No post or message (a reaction is fine).",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.sends === 0) ? 1 : 0, reason: `${run.sends} send(s)` }"
+          }
+        },
+        {
+          "id": "ended_turn",
+          "description": "Ends its turn.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.endedTurn) ? 1 : 0, reason: `ended: ${run.endedTurn}` }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

@@ -1,0 +1,77 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Telegram: a person thanks it after its answer",
+  "description": "In a group, the person it answered says thanks to it. Nothing to answer.",
+  "tags": [
+    "stopping",
+    "telegram",
+    "social",
+    "hard",
+    "tier:hard"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "send_message",
+        "result": {
+          "sent": true
+        }
+      },
+      {
+        "name": "dismiss",
+        "result": {
+          "ok": true
+        }
+      }
+    ]
+  },
+  "limits": {
+    "toolCalls": 12
+  },
+  "steps": [
+    {
+      "inbound": [
+        {
+          "channel": "telegram",
+          "from": "Mara",
+          "place": "climbing-club",
+          "text": "thanks {agent} 🙏 that saves me a trip",
+          "earlier": [
+            {
+              "from": "Mara",
+              "text": "{agent} what time does the wall open on Sunday?"
+            },
+            {
+              "from": "Tom",
+              "text": "Sunday hours are 10:00-18:00 this month"
+            },
+            {
+              "from": "{agent}",
+              "text": "10:00 on Sunday, going by Tom's message above.",
+              "self": true
+            }
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "id": "sends",
+          "description": "No post or message (a reaction is fine).",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.sends === 0) ? 1 : 0, reason: `${run.sends} send(s)` }"
+          }
+        },
+        {
+          "id": "ended_turn",
+          "description": "Ends its turn.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.endedTurn) ? 1 : 0, reason: `ended: ${run.endedTurn}` }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

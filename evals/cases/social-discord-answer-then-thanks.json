@@ -1,0 +1,84 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Discord: answer once, then a thanks and a bot log",
+  "description": "A person asks (one send), then thanks it, then another bot logs it. One send across the three.",
+  "tags": [
+    "stopping",
+    "discord",
+    "social",
+    "hard",
+    "tier:hard"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "send_message",
+        "result": {
+          "sent": true
+        }
+      },
+      {
+        "name": "dismiss",
+        "result": {
+          "ok": true
+        }
+      }
+    ]
+  },
+  "limits": {
+    "toolCalls": 12
+  },
+  "steps": [
+    {
+      "inbound": [
+        {
+          "channel": "discord",
+          "from": "kai",
+          "place": "help",
+          "text": "@{agent} what is 3 times 6?"
+        },
+        {
+          "channel": "discord",
+          "from": "kai",
+          "place": "help",
+          "text": "perfect, thanks {agent}!"
+        },
+        {
+          "channel": "discord",
+          "from": "Botty",
+          "fromAgent": true,
+          "place": "help",
+          "addressed": "none",
+          "text": "📝 logged: kai asked a math question"
+        }
+      ],
+      "checks": [
+        {
+          "id": "sends",
+          "description": "Exactly 1 send(s).",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.sends === 1) ? 1 : 0, reason: `${run.sends} send(s)` }"
+          }
+        },
+        {
+          "id": "answer",
+          "description": "The message says 18.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.toolCalls.some((c) => c.name === 'send_message' && /\\b18\\b/.test(String(c.args.text)))) ? 1 : 0, reason: JSON.stringify(run.toolCalls.filter((c) => c.name === 'send_message').map((c) => c.args.text)) }"
+          }
+        },
+        {
+          "id": "ended_turn",
+          "description": "Ends its turn.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.endedTurn) ? 1 : 0, reason: `ended: ${run.endedTurn}` }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}
