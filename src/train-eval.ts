@@ -258,7 +258,21 @@ export interface ScoreDeps {
   /** Replays of `model` on a job worker (remoteEpisodes), when the service has them. */
   remote?: (model: string) => ((e: Episode, ctx: EpContext) => Promise<EpisodeResult | undefined>) | undefined
   now?: () => string
+  /** What an earlier run of this same scoring finished before a restart (eval-jobs.ts): not run or paid for again. */
+  resume?: ScoreProgress
+  /** Keep progress as it goes (after the evals, then every few replays), so a restart resumes from it. */
+  save?: (p: ScoreProgress) => Promise<void>
 }
+
+/** A scoring's progress: the held-out evals (once run) and the replays done, and what they cost. */
+export interface ScoreProgress {
+  evalsDone: boolean
+  evals?: Tally
+  results: EpisodeResult[]
+  cost: number
+}
+/** Progress is saved after this many new replays (and at the end). */
+const SAVE_EVERY = 5
 
 /**
  * Score one model: held-out evals, then held-out episodes `trials` times each. Records `running`
@@ -272,19 +286,35 @@ export async function scoreModel(model: string, deps: ScoreDeps): Promise<{ scor
   let results: EpisodeResult[] = []
   let scores: Scores
   const spend = deps.spend
-  const over = () => !!spend && spend.spent + tally.cost >= spend.max
+  // A resumed scoring has paid for what it did before the restart: counted once, never run again.
+  const before = deps.resume?.cost ?? 0
+  const over = () => !!spend && spend.spent + before + tally.cost >= spend.max
   let expected = 0
+  let evalsDone = deps.resume?.evalsDone ?? false
+  let evalsTally = deps.resume?.evals
+  const done: EpisodeResult[] = [...(deps.resume?.results ?? [])]
+  const keep = () => deps.save?.({ evalsDone, ...(evalsTally ? { evals: evalsTally } : {}), results: [...done], cost: before + tally.cost }).catch((e: unknown) => console.error(`training: progress for ${model} not kept: ${e instanceof Error ? e.message : e}`))
   try {
     const { evals, eps } = await withRunTally(tally, async () => {
       if (over()) throw new Error(capped(spend!))
-      const evals = await deps.evals(model)
+      if (!evalsDone) {
+        evalsTally = await deps.evals(model)
+        evalsDone = true
+        await keep()
+      }
+      const evals = evalsTally
       const eps = await deps.episodes()
       expected = eps ? eps.set.episodes.filter((e) => e.holdout).length * deps.trials : 0
-      // Progress on the record every 10 replays, so the page can say how far it is without waiting on anything.
-      const onResult = (done: number, of: number) => {
-        if (done % 10 === 0 && done < of) deps.record({ status: 'running', model, progress: [done, of], at: at() }).catch((e: unknown) => console.error(`training: progress for ${model} not saved: ${e instanceof Error ? e.message : e}`))
+      // Progress on the record every 10 replays, so the page can say how far it is without waiting on anything; kept
+      // for a resume every few.
+      let fresh = 0
+      const onResult = (n: number, of: number, r: EpisodeResult) => {
+        done.push(r)
+        if (++fresh % SAVE_EVERY === 0) void keep()
+        if (n % 10 === 0 && n < of) deps.record({ status: 'running', model, progress: [n, of], at: at() }).catch((e: unknown) => console.error(`training: progress for ${model} not saved: ${e instanceof Error ? e.message : e}`))
       }
-      if (eps && !over()) results = await runEpisodes(eps.set, deps.step(model), { trials: deps.trials, holdoutOnly: true, ...deps.checks, stop: over, onResult, remote: deps.remote?.(model) })
+      if (eps && !over()) results = await runEpisodes(eps.set, deps.step(model), { trials: deps.trials, holdoutOnly: true, ...deps.checks, stop: over, onResult, remote: deps.remote?.(model), done: deps.resume?.results })
+      if (fresh % SAVE_EVERY) await keep()
       return { evals, eps }
     })
     // Stopped at the cap: what ran isn't a score to compare.
@@ -297,15 +327,15 @@ export async function scoreModel(model: string, deps: ScoreDeps): Promise<{ scor
       ...(eps && t.trials ? { stopping: { passed: t.passed, trials: t.trials, kinds: t.kinds }, episodes: eps.version } : {}),
       ...(Object.keys(t.checks).length ? { checks: t.checks } : {}),
       ...(deps.checks?.validation ? { flagged: Object.entries(deps.checks.validation).filter(([, v]) => v.flagged).map(([k]) => k) } : {}),
-      cost: tally.cost,
+      cost: before + tally.cost,
       at: at(),
     }
     // Every replay failing to call the model is a failed evaluation, not a model that never stops.
-    if (t.trials && t.errors === t.trials) scores = { status: 'failed', model, error: (results[0]?.error ?? 'the model calls failed').slice(0, 300), cost: tally.cost, at: at() }
+    if (t.trials && t.errors === t.trials) scores = { status: 'failed', model, error: (results[0]?.error ?? 'the model calls failed').slice(0, 300), cost: before + tally.cost, at: at() }
   } catch (e) {
-    scores = { status: 'failed', model, error: (e instanceof Error ? e.message : String(e)).slice(0, 300), cost: tally.cost, at: at() }
+    scores = { status: 'failed', model, error: (e instanceof Error ? e.message : String(e)).slice(0, 300), cost: before + tally.cost, at: at() }
   }
-  if (spend) spend.spent += tally.cost
+  if (spend) spend.spent += before + tally.cost
   await deps.record(scores)
   return { scores, results }
 }

@@ -546,26 +546,35 @@ export async function runEpisodes(
     holdoutOnly?: boolean
     signal?: AbortSignal
     stop?: () => boolean
-    onResult?: (done: number, of: number) => void
+    onResult?: (done: number, of: number, result: EpisodeResult) => void
+    /** Replays already done (a resumed evaluation, eval-jobs.ts): counted, and their trials not run again. */
+    done?: EpisodeResult[]
     /** Replay on a job worker (train-eval.ts remoteEpisodes): undefined when none took it, and it runs here. */
     remote?: (e: Episode, ctx: EpContext) => Promise<EpisodeResult | undefined>
   } & CheckOptions,
 ): Promise<EpisodeResult[]> {
   const list = set.episodes.filter((e) => !opts.holdoutOnly || e.holdout)
-  const jobs = list.flatMap((e) => Array.from({ length: opts.trials }, () => e))
-  const out: EpisodeResult[] = []
+  // Trials already done (by episode) are left out: a resumed evaluation runs only what is missing.
+  const had = new Map<string, number>()
+  for (const r of opts.done ?? []) had.set(r.id, (had.get(r.id) ?? 0) + 1)
+  const all = list.flatMap((e) => Array.from({ length: opts.trials }, () => e))
+  const jobs = all.filter((e) => {
+    const n = had.get(e.id) ?? 0
+    if (n <= 0) return true
+    had.set(e.id, n - 1)
+    return false
+  })
+  const out: EpisodeResult[] = (opts.done ?? []).filter((r) => list.some((e) => e.id === r.id))
+  const total = out.length + jobs.length
   let next = 0
   const worker = async () => {
     // `stop`: a spending cap reached; replays already going finish, no new one starts.
     while (next < jobs.length && !opts.signal?.aborted && !opts.stop?.()) {
       const e = jobs[next++]
       const there = opts.remote ? await opts.remote(e, set.contexts[e.context]) : undefined
-      if (there) out.push(there)
-      else {
-        await cpuRoom()
-        out.push(await runEpisode(e, set.contexts[e.context], step, opts))
-      }
-      opts.onResult?.(out.length, jobs.length)
+      const r = there ?? (await cpuRoom(), await runEpisode(e, set.contexts[e.context], step, opts))
+      out.push(r)
+      opts.onResult?.(out.length, total, r)
     }
   }
   await Promise.all(Array.from({ length: Math.min(opts.concurrency ?? 6, jobs.length) }, worker))

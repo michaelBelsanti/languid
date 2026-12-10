@@ -7,6 +7,10 @@ Cameron's standing rules for anyone (person or agent) working on Languid. They a
 - Ultra high velocity project, and Cameron is the only user. If you have faith in the code, commit, push and deploy it immediately without asking. He expects immediacy.
 - Merge your own work into `main` yourself.
 
+## Async first
+
+- **Languid is async-first, always** (Cameron, 2026-12-10, after a deploy stopped Void's checkpoint evaluations: "single thing about language needs to be robust to any kind of restart and operating asynchronously"). Every training and eval job is a durable, resumable unit of work: a request only starts it and answers at once; its progress is kept as it goes (src/eval-jobs.ts, train-jobs.ts, the grading queue, pending sleep passes); any restart resumes it on its own, never failing it. Nothing lives only in process memory.
+
 ## Clients
 
 - Thin clients (Cameron, 2026-12-10: "thin clients, thin clients, thin clients"). The service decides policy and logic (approvals and permissions modes, how a thread reads, names, wording); every client (web, CLI, desktop, Pi, MCP) only renders what it returns and relays the owner's input. If a client needs something worked out, add it to the service's API. The desktop app had sent `approval: "ask"` with every message, overriding the agent's saved Auto.

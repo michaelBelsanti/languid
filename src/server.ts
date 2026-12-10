@@ -257,7 +257,7 @@ import { ACCOUNT_WRITE_TOOLS, learnLexicon, postsToRead, recordCard, recordWrite
 import { appStep, approvalWords, routineWhen, type AppItem, type AppStep } from './app-view.ts'
 import type { CardNode } from './machine-card.ts'
 import { outsideApproval, outsideThread } from './thread-origin.ts'
-import { sweepTempFiles } from './durable.ts'
+import { sweepTempFiles, writeFileAtomicQuiet } from './durable.ts'
 import { type ToolLoop, toolLoopNote } from './tool-failures.ts'
 
 /** pi's thinking levels, weakest first: what a reasoning level may be. */
@@ -2465,7 +2465,18 @@ export function createService(opts: ServeOptions) {
   // read after the run by a decision-model judge, one at a time in the background, never in the run's path. Each waits
   // for CPU room (cpu-room.ts); the judge is an outside API, so the host only sends the request. Capped per agent per
   // UTC day, skipped when the owner has no credit.
-  const gradeQueue: { name: string; owner: string; thread: string; via?: string; startedAt: string; finishedAt: string }[] = []
+  // The queue is kept in a file (grade-queue.json) as it changes, so a restart grades what was waiting instead of
+  // dropping it (Cameron, 2026-12-10: everything robust to any restart). A reply is taken off only once graded.
+  const GRADE_QUEUE_FILE = path.join(home(), 'grade-queue.json')
+  const gradeQueue: { name: string; owner: string; thread: string; via?: string; startedAt: string; finishedAt: string }[] = (() => {
+    try {
+      const had = JSON.parse(fs.readFileSync(GRADE_QUEUE_FILE, 'utf8'))
+      return Array.isArray(had) ? had.slice(0, 100) : []
+    } catch {
+      return []
+    }
+  })()
+  const keepGradeQueue = () => void writeFileAtomicQuiet(GRADE_QUEUE_FILE, JSON.stringify(gradeQueue))
   const gradeSpent = new Map<string, { day: string; usd: number }>()
   const gradeQuestionsCache = new Map<string, { at: number; questions: import('./episode-checks.ts').Criterion[] }>()
   let grading = false
@@ -2473,17 +2484,20 @@ export function createService(opts: ServeOptions) {
     if (!h.config.evals?.grade || rec.status !== 'done' || rec.kind === 'helper') return
     if (gradeQueue.length >= 100) return log(`grading: queue full; ${h.entry.name}'s reply in ${rec.thread} isn't graded`)
     gradeQueue.push({ name: h.entry.name, owner: h.entry.owner, thread: rec.thread, ...(rec.via ? { via: rec.via } : {}), startedAt: rec.startedAt, finishedAt: rec.finishedAt })
+    keepGradeQueue()
     if (!grading) void drainGrades()
   }
   const drainGrades = async () => {
     grading = true
     try {
-      for (let job = gradeQueue.shift(); job; job = gradeQueue.shift()) {
+      for (let job = gradeQueue[0]; job; job = gradeQueue[0]) {
         try {
           await gradeOne(job)
         } catch (e) {
           log(`grading: ${job.name}'s reply in ${job.thread} not graded: ${e instanceof Error ? e.message : e}`)
         }
+        gradeQueue.shift()
+        keepGradeQueue()
       }
     } finally {
       grading = false
@@ -2569,7 +2583,9 @@ export function createService(opts: ServeOptions) {
       ...(failed ? { source: 'graded-reply' as const } : {}),
       createdAt: new Date().toISOString(),
     }
-    await new SpaceRepo(h.session, h.entry.space).create(NSID.evalGrade, { $type: NSID.evalGrade, ...grade } as unknown as Record<string, unknown>)
+    // Keyed by the reply's finish time: a reply graded again after a restart replaces its grade, never adds a second.
+    const { tidAt } = await import('./grading.ts')
+    await new SpaceRepo(h.session, h.entry.space).put(NSID.evalGrade, tidAt(Date.parse(job.finishedAt) || Date.now()), { $type: NSID.evalGrade, ...grade } as unknown as Record<string, unknown>)
     log(`grading: ${job.name}'s reply in ${job.thread}: ${grade.passed} of ${results.length} evals`)
   }
 
@@ -5607,12 +5623,15 @@ export function createService(opts: ServeOptions) {
   // A trainer's log may name the base without the suffix (thinkingmachines/Inkling-2-Mini): the free tier covers that model.
   const freeRun = (run: import('./training.ts').TrainRun) => /:free$/.test(run.base) || BASES.some((b) => b.free && b.id.split(':')[0] === run.base.split(':')[0])
 
+  // Evaluations are jobs that outlive any restart (src/eval-jobs.ts; Cameron, 2026-12-10: "why did rl1 stop on restart?
+  // single thing about language needs to be robust to any kind of restart and operating asynchronously"). Evaluate
+  // makes the job; it is kept as it goes; a boot resumes every unfinished one from where it stopped, under its own cap.
   const evaluateRun = async (caller: Caller, key: string, o: { steps?: number[]; current?: boolean; trials?: number; maxCost?: number; force?: boolean } = {}) => {
     const view = await training.get(caller.did, key)
     if (!view) throw new XrpcHttpError(404, 'RunNotFound', 'no such run')
     if (!agentsOf(reads.view(), caller.did).includes(view.run.agent)) throw new Error(`${view.run.agent} isn't one of your agents any more.`)
     if (evaluating.has(key)) throw new Error('This run is being evaluated already.')
-    const te = await import('./train-eval.ts')
+    const [te, ej] = await Promise.all([import('./train-eval.ts'), import('./eval-jobs.ts')])
     const { h, owner, evals, readers } = await ownerEvals(view.run.agent, caller)
     const space = await evals.openHoldout(owner, h.entry)
     const cases = await evals.gateCases(readers, h.entry)
@@ -5626,97 +5645,188 @@ export function createService(opts: ServeOptions) {
     const had = view.run.current
     const reusable = !!had && had.status === 'done' && had.model === current && (!eps || had.episodes === eps.version)
     const scoreCurrent = o.current === true && (o.force === true || !reusable)
-    const spend = { max: o.maxCost ?? te.DEFAULT_MAX_COST, spent: 0 }
+    const maxCost = o.maxCost ?? te.DEFAULT_MAX_COST
+    const job = ej.newJob({
+      id: `${key}-${Date.now().toString(36)}`,
+      owner: caller.did,
+      key,
+      agent: view.run.agent,
+      request: { ...(o.steps ? { steps: o.steps } : {}), current: o.current === true, ...(o.force ? { force: true } : {}), trials, maxCost },
+      steps: targets.map((c) => c.step),
+      scoreCurrent,
+    })
+    ej.saveJob(job)
+    startEvalJob(job)
+    const estimate = await checkpointEstimate(h, view.run, eps, cases, { checkpoints: targets.length, trials, cap: maxCost }).catch((e: unknown) => void log(`training: no estimate for ${key}: ${e instanceof Error ? e.message : e}`))
+    return { checkpoints: targets.length, current: scoreCurrent, reused: o.current === true && !scoreCurrent, maxCost, ...(estimate ? { estimate: estimate.label } : {}) }
+  }
+
+  /** Run an evaluation job in the background: one per run at a time. */
+  const startEvalJob = (job: import('./eval-jobs.ts').EvalJob, resumed = false) => {
+    evaluating.add(job.key)
+    void withSource('eval', () => runEvalJob(job, resumed))
+      .catch((e) => log(`training: evaluation ${job.id} stopped: ${e?.message ?? e}; it resumes at the next start`))
+      .finally(() => evaluating.delete(job.key))
+  }
+
+  /**
+   * An evaluation job, from wherever it is: the current model (when its request asked), then each checkpoint left, each
+   * scoring resuming from its kept progress. The job's file goes when it ends; a restart before that resumes it.
+   */
+  const runEvalJob = async (job: import('./eval-jobs.ts').EvalJob, resumed: boolean) => {
+    const [te, ej, evalsMod] = await Promise.all([import('./train-eval.ts'), import('./eval-jobs.ts'), import('./evals.ts')])
+    const view = await training.get(job.owner, job.key)
+    if (!view || !agentsOf(reads.view(), job.owner).includes(view.run.agent)) {
+      log(`training: evaluation ${job.id} ended: its run or agent is gone`)
+      return ej.endJob(job.id)
+    }
+    const at = () => new Date().toISOString()
+    const steps = new Set(job.queue.filter((t): t is number => typeof t === 'number'))
+    const targets = view.checkpoints.filter((c) => steps.has(c.step))
+    // Trials paused on this service (LANGUID_TRIALS): the job waits, kept, for a start where they are on.
+    if (evalsMod.trialsPaused()) {
+      for (const c of targets) await training.setScores(job.owner, job.key, c.step, { status: 'running', model: c.sampler, waiting: 'trials are paused on this service; it resumes when they are on', at: at() }).catch((e: unknown) => log(`training: waiting not saved: ${e instanceof Error ? e.message : e}`))
+      return log(`training: evaluation ${job.id} waits: trials are paused`)
+    }
+    // Counted only when it really runs again (a job waiting on paused trials isn't coming back from anything).
+    if (resumed) {
+      job.resumed = (job.resumed ?? 0) + 1
+      ej.saveJob(job)
+    }
+    const caller: Caller = { did: job.owner, via: 'session' }
+    const { h, owner, evals, readers } = await ownerEvals(view.run.agent, caller)
+    const space = await evals.openHoldout(owner, h.entry)
+    const cases = await evals.gateCases(readers, h.entry)
+    const eps = await te.loadEpisodes(owner, space)
     const checks = eps ? await checksFor(h, owner, space, eps, cases) : undefined
-    const deps = (record: (s: import('./training.ts').Scores) => Promise<void>) => ({
-      trials,
+    const spend = { max: job.request.maxCost, spent: job.spent }
+    const save = () => ej.saveJob(job)
+    const deps = (record: (s: import('./training.ts').Scores) => Promise<void>, target: import('./eval-jobs.ts').EvalTarget, model: string) => {
+      // Progress for another target or model (the agent's model changed meanwhile) isn't resumed, but what it cost
+      // still counts against the cap.
+      if (job.progress && (job.progress.target !== target || job.progress.model !== model)) {
+        spend.spent += job.progress.cost
+        job.spent = spend.spent
+        delete job.progress
+        save()
+      }
+      return {
+      trials: job.request.trials,
       record,
       spend,
       ...(checks ? { checks } : {}),
       episodes: async () => (eps ? { set: eps.set, version: eps.version } : undefined),
-      step: (model: string) => te.stepOn(h.models as never, model),
-      remote: (model: string) => te.remoteEpisodes(remoteJobsQueue, { agent: h.entry.name, space: h.entry.space, models: h.models as never, spec: model, ...(checks ? { checks } : {}) }),
-      evals: async (model: string) => {
+      step: (m: string) => te.stepOn(h.models as never, m),
+      remote: (m: string) => te.remoteEpisodes(remoteJobsQueue, { agent: h.entry.name, space: h.entry.space, models: h.models as never, spec: m, ...(checks ? { checks } : {}) }),
+      evals: async (m: string) => {
         if (!cases.length) return undefined
-        const out = await evals.evalAgent(readState(), h.entry, cases, { authority: owner, agent: h.session, writer: owner }, { models: h.models, trials: 1, model, gate: true, concurrency: 1 }) // one trial at a time: the host has one shared CPU (src/cpu-room.ts)
+        const out = await evals.evalAgent(readState(), h.entry, cases, { authority: owner, agent: h.session, writer: owner }, { models: h.models, trials: 1, model: m, gate: true, concurrency: 1 }) // one trial at a time: the host has one shared CPU (src/cpu-room.ts)
         invalidateWatch(h.entry.name, NSID.evalRun)
         if (out.run.status !== 'completed') throw new Error(`the eval run didn't finish: ${out.run.error ?? out.run.status}`)
         const { tally } = await import('./train-promote.ts')
         return tally(out.results)
       },
-    })
+      // What this scoring did before a restart, if it is the same target on the same model (and episodes).
+      ...(job.progress && job.progress.target === target && job.progress.model === model ? { resume: job.progress } : {}),
+      save: async (p: import('./train-eval.ts').ScoreProgress) => {
+        job.progress = { target, model, ...p }
+        save()
+      },
+      }
+    }
+    const done = (target: import('./eval-jobs.ts').EvalTarget) => {
+      job.queue = job.queue.filter((t) => t !== target)
+      job.spent = spend.spent
+      delete job.progress
+      save()
+    }
     const line = (s: import('./training.ts').Scores) =>
       `${s.status}: evals ${s.evals ? `${s.evals.passed}/${s.evals.trials}` : '-'}, stopping ${s.stopping ? `${s.stopping.passed}/${s.stopping.trials}` : '-'}, $${(s.cost ?? 0).toFixed(3)}${s.error ? ` (${s.error})` : ''}`
-    evaluating.add(key)
-    void withSource('eval', async () => {
-      if (scoreCurrent) {
-        const { scores } = await te.scoreModel(current, deps((s) => training.setCurrent(caller.did, key, s)))
-        log(`training: ${view.run.agent}'s ${current} scored ${line(scores)}`)
-      }
-      // The checkpoints' server, probed once for the whole evaluation (adding every sampler is one test message), with
-      // patience for a provider that queues: the rows say they are waiting, nothing is spent, and only after the
-      // window do they fail ("provider not answering"), keeping any earlier complete scores (training.ts keepComplete).
-      // A restart while waiting ends it as "stopped by a restart", like any running evaluation; it never resumes itself.
-      let provider: string | undefined
-      if (targets.length) {
-        const free = freeRun(view.run) || targets.some((c) => /:free\b/.test(c.sampler))
-        try {
-          // The probe: adding the samplers (a test message when any is new), then one message to the first checkpoint.
-          const probe = async () => {
-            const p = await tinkerProvider(caller.did, targets.map((c) => c.sampler))
-            await te.probeModel(h.models as never, `${p}/${targets[0].sampler}`)
-            return p
-          }
-          provider = await te.untilProviderAnswers(probe, {
-            free,
-            onWait: async (reason) => {
-              log(`training: ${view.run.name}: waiting on its provider: ${reason}`)
-              const at = new Date().toISOString()
-              for (const c of targets) await training.setScores(caller.did, key, c.step, { status: 'running', model: c.sampler, waiting: reason, at }).catch((e: unknown) => log(`training: waiting not saved: ${e instanceof Error ? e.message : e}`))
-            },
-          })
-        } catch (e) {
-          const error = (e instanceof Error ? e.message : String(e)).slice(0, 300)
-          for (const c of targets) await training.setScores(caller.did, key, c.step, { status: 'failed', model: c.sampler, error, at: new Date().toISOString() })
+    if (job.queue.includes('current')) {
+      const current = agentModelOf(h)
+      const { scores } = await te.scoreModel(current, deps((s) => training.setCurrent(job.owner, job.key, s), 'current', current))
+      log(`training: ${view.run.agent}'s ${current} scored ${line(scores)}`)
+      done('current')
+    }
+    // The checkpoints' server, probed once before anything is spent, with patience for a provider that queues: the rows
+    // say they are waiting, and only after the window do they fail ("provider not answering"), keeping any earlier
+    // complete scores (training.ts keepComplete). A restart while waiting resumes the wait.
+    let provider: string | undefined
+    if (targets.length) {
+      const free = freeRun(view.run) || targets.some((c) => /:free\b/.test(c.sampler))
+      try {
+        const probe = async () => {
+          const p = await tinkerProvider(job.owner, targets.map((c) => c.sampler))
+          await te.probeModel(h.models as never, `${p}/${targets[0].sampler}`)
+          return p
         }
+        provider = await te.untilProviderAnswers(probe, {
+          free,
+          onWait: async (reason) => {
+            log(`training: ${view.run.name}: waiting on its provider: ${reason}`)
+            for (const c of targets) await training.setScores(job.owner, job.key, c.step, { status: 'running', model: c.sampler, waiting: reason, at: at() }).catch((e: unknown) => log(`training: waiting not saved: ${e instanceof Error ? e.message : e}`))
+          },
+        })
+      } catch (e) {
+        const error = (e instanceof Error ? e.message : String(e)).slice(0, 300)
+        for (const c of targets) await training.setScores(job.owner, job.key, c.step, { status: 'failed', model: c.sampler, error, at: at() })
+        log(`training: evaluation ${job.id} ended: ${error}`)
+        return ej.endJob(job.id)
       }
-      for (const c of provider ? targets : []) {
-        const model = `${provider}/${c.sampler}`
-        const { scores } = await te.scoreModel(model, deps((s) => training.setScores(caller.did, key, c.step, s)))
-        log(`training: ${view.run.name} step ${c.step} scored ${line(scores)}`)
-      }
-    })
-      .catch((e) => log(`training: evaluating ${view.run.name} failed: ${e?.message ?? e}`))
-      .finally(() => {
-        evaluating.delete(key)
-        log(`training: evaluating ${view.run.name} spent $${spend.spent.toFixed(3)} of its $${spend.max.toFixed(2)} cap`)
-      })
-    const estimate = await checkpointEstimate(h, view.run, eps, cases, { checkpoints: targets.length, trials, cap: spend.max }).catch((e: unknown) => void log(`training: no estimate for ${key}: ${e instanceof Error ? e.message : e}`))
-    return { checkpoints: targets.length, current: scoreCurrent, reused: o.current === true && !scoreCurrent, maxCost: spend.max, ...(estimate ? { estimate: estimate.label } : {}) }
+    }
+    for (const c of provider ? targets : []) {
+      const model = `${provider}/${c.sampler}`
+      const { scores } = await te.scoreModel(model, deps((s) => training.setScores(job.owner, job.key, c.step, s), c.step, model))
+      log(`training: ${view.run.name} step ${c.step} scored ${line(scores)}`)
+      done(c.step)
+    }
+    log(`training: evaluating ${view.run.name} spent $${spend.spent.toFixed(3)} of its $${spend.max.toFixed(2)} cap${job.resumed ? ` (resumed ${job.resumed}×)` : ''}`)
+    ej.endJob(job.id)
   }
-  // No evaluation ever starts on its own (Cameron, 2026-12-10: "if we're eval-ing something, it cannot go public";
-  // the post-boot re-score of interrupted runs restarted Void's evaluations at 05:17). After a restart, scores left
-  // running are marked failed with the reason, once, and wait for their owner's Evaluate; new checkpoints aren't scored.
+
+  // After any restart, every unfinished evaluation resumes on its own (Cameron, 2026-12-10). Still nothing starts that an
+  // owner didn't ask for: a job exists only because of an Evaluate. Scores left running with no job (from before jobs
+  // were kept), and those a restart stopped in the last six hours ("stopped by a restart"), become jobs of what they
+  // were: those checkpoints, and the current model only if it was being scored.
   setTimeout(() => {
     void (async () => {
+      const ej = await import('./eval-jobs.ts')
+      const te = await import('./train-eval.ts')
+      // Replies waiting to be graded when the service stopped.
+      if (gradeQueue.length && !grading) {
+        log(`grading: ${gradeQueue.length} repl${gradeQueue.length === 1 ? 'y' : 'ies'} waiting from before the restart`)
+        void drainGrades()
+      }
+      const jobs = ej.unfinishedJobs()
+      for (const j of jobs) {
+        if ((j.resumed ?? 0) >= ej.MAX_RESUMES) {
+          log(`training: evaluation ${j.id} resumed ${j.resumed} times without finishing; ended`)
+          ej.endJob(j.id)
+          continue
+        }
+        if (evaluating.has(j.key)) continue
+        log(`training: resuming evaluation ${j.id} of ${j.key}: ${j.queue.join(', ')} left, $${j.spent.toFixed(3)} spent${j.progress ? `, ${j.progress.results.length} replays of ${j.progress.target} kept` : ''}`)
+        startEvalJob(j, true)
+      }
+      const since = Date.now() - 6 * 3600_000
+      const stopped = (s: import('./training.ts').Scores | undefined) => !!s && (s.status === 'running' || (s.status === 'failed' && /^stopped by a restart/.test(s.error ?? '') && Date.parse(s.at) > since))
       for (const [owner, keys] of Object.entries(reads.view().trainingRuns ?? {})) {
         if (!keys.length) continue
         for (const { key, run } of await training.list(owner).catch((e: unknown) => (log(`training: listing ${owner}'s runs: ${e instanceof Error ? e.message : e}`), []))) {
+          if (evaluating.has(key) || jobs.some((j) => j.key === key)) continue
           const view = await training.get(owner, key).catch((e: unknown) => void log(`training: reading ${key}: ${e instanceof Error ? e.message : e}`))
           if (!view) continue
-          const at = new Date().toISOString()
-          // An attempt beside complete scores (training.ts keepComplete) ends the same way; the complete scores stay.
-          const cutShort = (s: import('./training.ts').Scores) => ({ ...s, status: 'failed' as const, error: 'stopped by a restart: evaluate it again', at })
-          const cur = run.currentAttempt?.status === 'running' ? run.currentAttempt : run.current?.status === 'running' ? run.current : undefined
-          if (cur) await training.setCurrent(owner, key, cutShort(cur))
-          for (const c of view.checkpoints) {
-            const s = c.attempt?.status === 'running' ? c.attempt : c.scores?.status === 'running' ? c.scores : undefined
-            if (s) await training.setScores(owner, key, c.step, cutShort(s))
-          }
+          const steps = view.checkpoints.filter((c) => stopped(c.attempt ?? c.scores)).map((c) => c.step)
+          const current = stopped(run.currentAttempt ?? run.current)
+          if (!steps.length && !current) continue
+          const job = ej.newJob({ id: `${key}-${Date.now().toString(36)}`, owner, key, agent: run.agent, request: { steps, current, trials: 4, maxCost: te.DEFAULT_MAX_COST }, steps, scoreCurrent: current })
+          ej.saveJob(job)
+          log(`training: resuming ${run.name}'s interrupted evaluation of ${[...(current ? ['the current model'] : []), ...steps.map((s) => `step ${s}`)].join(', ')}`)
+          startEvalJob(job)
         }
       }
-    })().catch((e) => log(`training: marking interrupted evaluations failed: ${e instanceof Error ? e.message : e}`))
-  }, 60_000).unref()
+    })().catch((e) => log(`training: resuming evaluations: ${e instanceof Error ? e.message : e}`))
+  }, 20_000).unref()
   training.onCheckpoint = (_owner, key, added) => log(`training: ${added.length} new checkpoint${added.length === 1 ? '' : 's'} on ${key}; scored when its owner asks (Evaluate)`)
 
   /** Each checkpoint's gate (training.ts gateFor), against the agent's model now. */
@@ -5900,7 +6010,8 @@ export function createService(opts: ServeOptions) {
     // Saved now and then, not on every step: state.json is written whole.
     if (!j.savedAt || Date.now() - j.savedAt > 15_000) (j.savedAt = Date.now()), saveTrainJob(j)
   }
-  // After a restart: free jobs start again (from the start: a generation writes its sets only at the end), the others fail.
+  // After a restart every job resumes (Cameron, 2026-12-10): a generation from its cursor, a dataset build and a checks
+  // validation again from the start (a validation is the owner's own request: its judge calls stay within it).
   setTimeout(() => {
     void (async () => {
       const { afterRestart } = await import('./train-jobs.ts')
@@ -6187,10 +6298,24 @@ export function createService(opts: ServeOptions) {
         return undefined
       })
     }
+    // A cursor (Cameron, 2026-12-10: robust to any restart): every 10 threads, what is cut so far and where it got are
+    // kept in a file of the job's; a restart resumes there, over the same threads in the same order.
+    type Cursor = { agent: string; threads: string[]; i: number; byChannel: [string, import('./episodes.ts').EpisodeSet][]; fallback?: import('./episodes.ts').EpContext }
+    const cursorFile = typeof input?.__job === 'string' ? path.join(home(), 'train-cursors', `${String(input.__job).replace(/[^A-Za-z0-9_-]/g, '_')}.json`) : undefined
+    const cursor = ((): Cursor | undefined => {
+      try {
+        const c = cursorFile ? (JSON.parse(fs.readFileSync(cursorFile, 'utf8')) as Cursor) : undefined
+        return c && c.agent === h.entry.name && Array.isArray(c.threads) ? c : undefined
+      } catch {
+        return undefined
+      }
+    })()
+    const order = cursor?.threads ?? threads.map((t) => t.rkey)
+    if (cursor) log(`training: generating ${h.entry.name}'s episodes from thread ${cursor.i + 1} of ${order.length}, where a restart stopped it`)
     // A thread with no reply in it (an unanswered Bluesky mention) has no prompt of its own: it gets the agent's newest,
     // from the newest thread that has one.
-    let fallback: import('./episodes.ts').EpContext | undefined
-    for (const t of threads.slice(0, 10)) {
+    let fallback: import('./episodes.ts').EpContext | undefined = cursor?.fallback
+    for (const t of cursor ? [] : threads.slice(0, 10)) {
       const x = await exportOne(t.rkey)
       if (x?.steps[0]?.source === 'system' && x.agent.tool_definitions?.length) {
         fallback = ep.contextFromAtif(x)
@@ -6200,13 +6325,25 @@ export function createService(opts: ServeOptions) {
     // Wakes the owner marked: silence was right there.
     const silent = new Set((await te.loadMarks(owner, space)).filter((m) => m.kind === 'silent').map((m) => m.ref))
     // One set per channel, each the newest wakes of that channel, so no set outgrows a blob and each regenerates alone.
-    const byChannel = new Map<string, import('./episodes.ts').EpisodeSet>()
-    for (const [i, t] of threads.entries()) {
-      trainJobProgress(input?.__job, `${i + 1}/${threads.length} threads`)
-      const traj = await exportOne(t.rkey)
+    const byChannel = new Map<string, import('./episodes.ts').EpisodeSet>(cursor?.byChannel ?? [])
+    const keepCursor = (i: number) => {
+      if (!cursorFile) return
+      fs.mkdirSync(path.dirname(cursorFile), { recursive: true, mode: 0o700 })
+      writeFileAtomicQuiet(cursorFile, JSON.stringify({ agent: h.entry.name, threads: order, i, byChannel: [...byChannel], ...(fallback ? { fallback } : {}) } satisfies Cursor))
+    }
+    const kinds: Record<string, number> = {}
+    let count = 0
+    let holdout = 0
+    const perChannel: Record<string, number> = {}
+    try {
+    for (let i = cursor?.i ?? 0; i < order.length; i++) {
+      const rkey = order[i]
+      trainJobProgress(input?.__job, `${i + 1}/${order.length} threads`)
+      if (i % 10 === 0) keepCursor(i)
+      const traj = await exportOne(rkey)
       if (!traj) continue
       await new Promise((ok) => setImmediate(ok))
-      const got = ep.episodesFrom(traj, { thread: t.rkey, ...(channels?.length ? { channels } : {}), ...(fallback ? { fallback } : {}), silent })
+      const got = ep.episodesFrom(traj, { thread: rkey, ...(channels?.length ? { channels } : {}), ...(fallback ? { fallback } : {}), silent })
       for (const e of got.episodes) {
         const set = byChannel.get(e.channel) ?? { contexts: {}, episodes: [] }
         byChannel.set(e.channel, set)
@@ -6214,10 +6351,6 @@ export function createService(opts: ServeOptions) {
         set.episodes.push(e)
       }
     }
-    const kinds: Record<string, number> = {}
-    let count = 0
-    let holdout = 0
-    const perChannel: Record<string, number> = {}
     for (const [channel, set] of byChannel) {
       set.episodes = ep.cutChannel(set.episodes)
       // Too big for one blob (long prompts): the oldest half goes until it fits.
@@ -6230,6 +6363,10 @@ export function createService(opts: ServeOptions) {
       holdout += rec.holdout
       perChannel[channel] = rec.count
       for (const [k, n] of Object.entries(rec.kinds)) kinds[k] = (kinds[k] ?? 0) + n
+    }
+    } finally {
+      // Finished, or failed for its own reasons: no cursor to resume (a crash never gets here).
+      if (cursorFile) fs.rmSync(cursorFile, { force: true })
     }
     // The one set for every channel, from before sets were per channel, would count each moment twice.
     if (!channels?.length) await new SpaceRepo(owner, space, owner.did).delete(te.EPISODES_NSID, 'generated').catch((e: unknown) => log(`training: old episode set for ${h.entry.name} not removed: ${e instanceof Error ? e.message : e}`))
@@ -6431,6 +6568,37 @@ export function createService(opts: ServeOptions) {
   // The sleep-time pass (src/sleep.ts) over one agent's last `hours` of conversations, within `maxUsd`
   // of model spend: findings, rubric items, and the practice, test and regression cases it adds, all
   // tagged sleep:<pass> and recorded in an ai.languid.eval.sleep record in the owner's repo.
+  // An owner's sleep pass, asked for now: kept in a file until it ends, so a restart makes it again with the same key
+  // (its record is put under that key: made again, it replaces, never doubles). Nightly passes catch up by themselves.
+  const SLEEPS_FILE = path.join(home(), 'pending-sleeps.json')
+  type PendingSleep = { name: string; owner: string; hours: number; maxUsd: number; pass: string; restarts?: number }
+  const pendingSleeps = (): PendingSleep[] => {
+    try {
+      const v = JSON.parse(fs.readFileSync(SLEEPS_FILE, 'utf8'))
+      return Array.isArray(v) ? v : []
+    } catch {
+      return []
+    }
+  }
+  const keepSleeps = (list: PendingSleep[]) => void writeFileAtomicQuiet(SLEEPS_FILE, JSON.stringify(list))
+  const askedSleep = (p: PendingSleep) => {
+    keepSleeps([...pendingSleeps().filter((x) => x.pass !== p.pass), p])
+    return sleepAgent(p.name, p.owner, { hours: p.hours, maxUsd: p.maxUsd, pass: p.pass }).finally(() => keepSleeps(pendingSleeps().filter((x) => x.pass !== p.pass)))
+  }
+  setTimeout(() => {
+    for (const p of pendingSleeps()) {
+      if ((p.restarts ?? 0) >= 10) {
+        log(`sleep pass ${p.pass} for ${p.name} stopped by 10 restarts in a row; dropped`)
+        keepSleeps(pendingSleeps().filter((x) => x.pass !== p.pass))
+        continue
+      }
+      log(`sleep pass ${p.pass} for ${p.name}: making it again after a restart`)
+      void askedSleep({ ...p, restarts: (p.restarts ?? 0) + 1 }).catch((e) => {
+        sleepFailures.set(p.pass, e instanceof Error ? e.message : String(e))
+        log(`sleep pass ${p.pass} for ${p.name} failed: ${e instanceof Error ? e.message : e}`)
+      })
+    }
+  }, 30_000).unref()
   async function sleepAgent(name: string, ownerDid: string, opts: { hours: number; maxUsd: number; pass?: string }): Promise<Awaited<ReturnType<typeof sleepAgentNow>>> {
     // The sleep-time pass replays steps and runs cases: an eval run (src/eval-guard.ts).
     return withEvalRun({ kind: 'sleep', agent: name }, () => sleepAgentNow(name, ownerDid, opts))
@@ -6814,7 +6982,7 @@ export function createService(opts: ServeOptions) {
     if (!(maxUsd > 0 && maxUsd <= 5)) throw invalid('maxUsd must be above 0 and at most 5')
     // A pass takes minutes: it goes on in the background, and getSleep reads its record when it's done.
     const pass = tid()
-    void sleepAgent(h.entry.name, caller.did, { hours, maxUsd, pass }).catch((e) => {
+    void askedSleep({ name: h.entry.name, owner: caller.did, hours, maxUsd, pass }).catch((e) => {
       sleepFailures.set(pass, e instanceof Error ? e.message : String(e))
       log(`sleep pass ${pass} for ${h.entry.name} failed: ${e instanceof Error ? e.message : e}`)
     })
@@ -6849,6 +7017,8 @@ export function createService(opts: ServeOptions) {
   let sleeping = false
   async function sleepNightly() {
     const day = new Date().toISOString().slice(0, 10)
+    // In the 10:00 UTC hour (checking every agent's config loads it: not all day). A restart within the hour still makes
+    // the day's pass; one already made today is found by its record, below.
     if (sleeping || new Date().getUTCHours() !== 10) return
     sleeping = true
     try {
@@ -12477,7 +12647,7 @@ export function createService(opts: ServeOptions) {
           const pass = tid()
           sleepRunning.set(name, pass)
           sleepFailedFor.delete(name)
-          void sleepAgent(name, who.did, { hours: LEARN_NOW_DAYS * 24, maxUsd: LEARN_NOW_USD, pass })
+          void askedSleep({ name, owner: who.did, hours: LEARN_NOW_DAYS * 24, maxUsd: LEARN_NOW_USD, pass })
             .catch((e) => {
               sleepFailures.set(pass, e instanceof Error ? e.message : String(e))
               sleepFailedFor.set(name, e instanceof Error ? e.message : String(e))

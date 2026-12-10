@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 380, date: '2026-12-10', title: 'Evaluations carry on through restarts', body: 'An evaluation on a training run now keeps its progress as it goes, down to each replay, and picks up where it left off after Languid restarts, under the same spending cap, without paying for anything twice. Generating episodes, checking your checks, grading replies and a sleep pass you asked for carry on after a restart too.', href: '/training' },
   { n: 379, date: '2026-12-10', title: 'Agents can answer with a tile', body: 'Ask your agent for a chart, a calculator or a game as a tile. It builds a small web app, publishes it to its account as a Web Tile once you allow it, and the tile runs right in the reply, cut off from the network.', href: '/docs/tiles' },
   { n: 378, date: '2026-12-10', title: 'Readable names for Bluesky threads', body: 'A thread started by a Bluesky, Discord, Telegram or Colibri message is now named by who wrote it and what they said, like \u201cWolf: do you remember me?\u201d, on Home, Threads and search. It used to show the message\u2019s raw markup. Threads that already had it are fixed too.', href: '/docs/agents#threads' },
   { n: 377, date: '2026-12-10', title: 'A clearer sign-in on the home page', body: 'The sign-in field and buttons on the home page now stand clear of the garden, and the snail stays in view on smaller and zoomed windows.', href: '/docs' },
