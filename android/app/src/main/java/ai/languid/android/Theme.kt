@@ -59,12 +59,14 @@ object T {
     val label = TextStyle(fontFamily = Sans, fontSize = 12.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.96.sp)
     val name = TextStyle(fontFamily = Display, fontSize = 20.sp, lineHeight = 24.sp)
     val title = TextStyle(fontFamily = Display, fontSize = 32.sp, lineHeight = 36.sp)
+    val big = TextStyle(fontFamily = Display, fontSize = 24.sp, lineHeight = 28.sp)
     val code = TextStyle(fontFamily = Mono, fontSize = 13.sp, lineHeight = 19.sp)
 }
 
 @Composable
-fun LanguidTheme(content: @Composable () -> Unit) {
-    val t = if (isSystemInDarkTheme()) Dark else Light
+fun LanguidTheme(mode: String = "system", content: @Composable () -> Unit) {
+    val dark = when (mode) { "light" -> false; "dark" -> true; else -> isSystemInDarkTheme() }
+    val t = if (dark) Dark else Light
     // Compose's default selection handles and highlight are blue; use ink instead.
     val selection = TextSelectionColors(handleColor = t.fg, backgroundColor = t.fg.copy(alpha = if (t.dark) 0.25f else 0.2f))
     CompositionLocalProvider(LocalTokens provides t, LocalTextSelectionColors provides selection, content = content)

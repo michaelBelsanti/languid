@@ -1,41 +1,78 @@
 package ai.languid.android
 
-import android.content.Intent
-import android.net.Uri
 import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.*
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
+import java.time.Duration
+import java.time.Instant
 
+// Radii, one system: pills for controls, the dock and the composer; 12 for code; 18 for menus, the popover and tiles; 24 for a sheet's top.
 private val Pill = RoundedCornerShape(999.dp)
 private val Panel = RoundedCornerShape(18.dp)
 private val Block = RoundedCornerShape(12.dp)
+private val Sheet = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+/** The composer: a pill at one line (48dp tall), keeping the same 24dp corners as it grows. */
+private val Field = RoundedCornerShape(24.dp)
+
+/** All motion: 120ms, ease-out. */
+private fun <T> quick() = tween<T>(120, easing = FastOutSlowInEasing)
 
 @Composable
 fun App(m: AppModel = viewModel()) {
@@ -55,32 +92,49 @@ fun App(m: AppModel = viewModel()) {
     }
 }
 
-// ---------- Controls (Foot and shell: pills at 32dp, one filled per place) ----------
-
-@Composable
-fun Btn(text: String, primary: Boolean = false, quiet: Boolean = false, onClick: () -> Unit) {
-    val c = T.c
-    val mod = Modifier.height(32.dp).clip(Pill).let {
-        when {
-            primary -> it.background(c.fg)
-            quiet -> it
-            else -> it.border(1.dp, c.muted, Pill)
-        }
-    }.clickable(onClick = onClick).padding(horizontal = if (quiet) 8.dp else 14.dp)
-    Box(mod, contentAlignment = Alignment.Center) {
-        Text(text, T.sm.copy(color = if (primary) c.bg else c.fg))
-    }
-}
+// ---------- Controls ----------
 
 @Composable
 fun Text(text: String, style: TextStyle, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE) =
     androidx.compose.foundation.text.BasicText(text, modifier, style, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
 
 @Composable
+fun Text(text: AnnotatedString, style: TextStyle, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE) =
+    androidx.compose.foundation.text.BasicText(text, modifier, style, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+
+/** A pill button: filled (one per place), outlined, or quiet text. */
+@Composable
+fun Btn(text: String, primary: Boolean = false, quiet: Boolean = false, height: Dp = 32.dp, onClick: () -> Unit) {
+    val c = T.c
+    val mod = Modifier.height(height).clip(Pill).let {
+        when {
+            primary -> it.background(c.fg)
+            quiet -> it
+            else -> it.border(1.dp, c.line, Pill)
+        }
+    }.clickable(onClick = onClick).padding(horizontal = if (quiet) 8.dp else if (height > 40.dp) 28.dp else 14.dp)
+    Box(mod, contentAlignment = Alignment.Center) {
+        Text(text, T.sm.copy(color = if (primary) c.bg else c.fg, fontWeight = FontWeight.Medium))
+    }
+}
+
+/** A round icon button: outlined, filled ink, or bare. */
+@Composable
+fun Round(size: Dp = 36.dp, filled: Boolean = false, outlined: Boolean = true, onClick: () -> Unit, content: @Composable (Color) -> Unit) {
+    val c = T.c
+    Box(
+        Modifier.size(size).clip(CircleShape)
+            .then(if (filled) Modifier.background(c.fg) else if (outlined) Modifier.border(1.dp, c.line, CircleShape) else Modifier)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { content(if (filled) c.bg else c.fg) }
+}
+
+@Composable
 fun Label(text: String, modifier: Modifier = Modifier) = Text(text.uppercase(), T.label.copy(color = T.c.muted), modifier)
 
 @Composable
-fun Hairline() = Box(Modifier.fillMaxWidth().height(1.dp).background(T.c.hair))
+fun Hairline(modifier: Modifier = Modifier) = Box(modifier.fillMaxWidth().height(1.dp).background(T.c.hair))
 
 @Composable
 fun ErrorLine(text: String, onDismiss: () -> Unit) {
@@ -96,6 +150,25 @@ fun ErrorLine(text: String, onDismiss: () -> Unit) {
     }
 }
 
+/** Big tabs in Comfortaa: the current one ink, the others faint. */
+@Composable
+fun Tabs(names: List<String>, current: Int, onPick: (Int) -> Unit, modifier: Modifier = Modifier) {
+    val c = T.c
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
+        names.forEachIndexed { i, n ->
+            Text(n, T.big.copy(color = if (i == current) c.fg else c.faint), Modifier.clickable(remember { MutableInteractionSource() }, null) { onPick(i) })
+        }
+    }
+}
+
+private val scrim: Color @Composable get() = if (T.c.dark) Color(0x80000000) else Color(0x38000000)
+
+private fun open(ctx: android.content.Context, url: String) = ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+
+/** Swallows taps so they don't reach a scrim underneath. */
+@Composable
+private fun Modifier.solid(): Modifier = clickable(remember { MutableInteractionSource() }, null) {}
+
 // ---------- Sign in ----------
 
 @Composable
@@ -103,21 +176,41 @@ fun SignIn(m: AppModel) {
     val c = T.c
     val ctx = LocalContext.current
     val s = m.signIn
-    Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center) {
-        Text("Languid", T.title.copy(color = c.fg, fontSize = 44.sp, lineHeight = 48.sp))
-        Spacer(Modifier.height(32.dp))
+    var own by remember { mutableStateOf<String?>(null) }
+    Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        Mark(c.fg, 64.dp)
+        Spacer(Modifier.height(20.dp))
+        Text("Languid", T.title.copy(color = c.fg, fontSize = 34.sp, lineHeight = 40.sp))
+        Spacer(Modifier.height(36.dp))
         if (s == null) {
-            Btn("Sign in", primary = true) { m.beginSignIn() }
-        } else {
-            Label("Code")
-            Spacer(Modifier.height(8.dp))
-            Text(s.code, T.title.copy(color = c.fg, fontFamily = Mono, letterSpacing = 4.sp))
-            Spacer(Modifier.height(20.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Btn("Open sign-in page", primary = true) { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(s.url))) }
-                Btn("Cancel", quiet = true) { m.signOut() }
+            val address = own
+            if (address != null) {
+                Box(Modifier.widthIn(max = 320.dp).fillMaxWidth().height(44.dp).clip(Pill).border(1.dp, c.line, Pill).padding(horizontal = 18.dp), contentAlignment = Alignment.CenterStart) {
+                    if (address.isEmpty()) Text("Your Languid's address", T.md.copy(color = c.muted, fontSize = 15.sp))
+                    BasicTextField(
+                        address, { own = it }, singleLine = true,
+                        textStyle = T.md.copy(color = c.fg, fontSize = 15.sp), cursorBrush = SolidColor(c.fg),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                        keyboardActions = KeyboardActions(onGo = { m.beginSignIn(address) }),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
             }
-            LaunchedEffect(s.url) { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(s.url))) }
+            Btn("Sign in", primary = true, height = 44.dp) { m.beginSignIn(own ?: DEFAULT_SERVICE) }
+            Spacer(Modifier.height(14.dp))
+            Btn(if (own == null) "Self-hosting?" else "Use languid.ai", quiet = true) { own = if (own == null) "" else null }
+        } else {
+            Text("Your code", T.sm.copy(color = c.muted))
+            Spacer(Modifier.height(10.dp))
+            Text(s.code, T.title.copy(color = c.fg, fontFamily = Mono, fontSize = 34.sp, letterSpacing = 4.sp))
+            Spacer(Modifier.height(24.dp))
+            Btn("Open the browser again") { open(ctx, s.url) }
+            Spacer(Modifier.height(16.dp))
+            Text("Waiting for sign-in", T.sm.copy(color = c.muted))
+            Spacer(Modifier.height(8.dp))
+            Btn("Cancel", quiet = true) { m.cancelSignIn() }
+            LaunchedEffect(s.url) { open(ctx, s.url) }
         }
     }
 }
@@ -126,8 +219,15 @@ fun SignIn(m: AppModel) {
 
 @Composable
 fun Main(m: AppModel) {
-    BackHandler(enabled = m.switcher || m.screen != Screen.Home) {
-        if (m.switcher) m.switcher = false else m.screen = if (m.screen == Screen.Chat) Screen.Threads else Screen.Home
+    var menu by remember { mutableStateOf(false) }
+    BackHandler(enabled = m.popover || m.attachSheet || menu || m.screen != Screen.Home) {
+        when {
+            m.popover -> m.popover = false
+            m.attachSheet -> m.attachSheet = false
+            menu -> menu = false
+            m.screen == Screen.Chat -> m.go(m.back)
+            else -> m.go(Screen.Home)
+        }
     }
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -135,112 +235,112 @@ fun Main(m: AppModel) {
                 Screen.Home -> HomeScreen(m)
                 Screen.Inbox -> InboxScreen(m)
                 Screen.Threads -> ThreadsScreen(m)
-                Screen.Chat -> ChatScreen(m)
+                Screen.New -> NewScreen(m)
+                Screen.Chat -> ChatScreen(m, onMenu = { menu = true })
+                Screen.Settings -> SettingsScreen(m)
             }
         }
-        if (m.screen == Screen.Home || m.screen == Screen.Chat) Composer(m)
-        Dock(m)
+        if (m.screen == Screen.Home || m.screen == Screen.New) Composer(m)
+        if (m.screen != Screen.Chat && m.screen != Screen.Settings) Dock(m)
     }
-    if (m.switcher) Switcher(m)
+    if (m.popover) Popover(m)
+    if (menu && m.screen == Screen.Chat) ThreadMenu(m) { menu = false }
+    AttachSheet(m)
 }
 
+/** Header on Home, Inbox, Threads and New: the agent's name opens the switcher; the account's letter opens Settings. */
 @Composable
-fun Badge(text: String) {
-    val c = T.c
-    Box(Modifier.height(22.dp).clip(Pill).background(c.bg).border(1.dp, c.line, Pill).padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
-        Text(text, T.xs.copy(color = c.muted))
-    }
-}
-
-@Composable
-fun Dock(m: AppModel) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-        DockSlot(m.screen == Screen.Home, { m.switcher = false; m.screen = Screen.Home }) { Glyph(Icons.home, it, 24.dp) }
-        DockSlot(m.screen == Screen.Inbox, { m.switcher = false; m.screen = Screen.Inbox }, count = m.approvals.size) { AskGlyph(it, 24.dp) }
-        DockSlot(m.screen == Screen.Threads, { m.switcher = false; m.loadThreads(); m.screen = Screen.Threads }) { ThreadsGlyph(it, 24.dp) }
-        DockSlot(false, { m.switcher = false; m.newThread() }) { Glyph(Icons.compose, it, 22.dp) }
-    }
-}
-
-@Composable
-fun DockSlot(on: Boolean, onClick: () -> Unit, count: Int = 0, padH: Dp = 0.dp, icon: @Composable (androidx.compose.ui.graphics.Color) -> Unit) {
-    val c = T.c
-    Box(
-        Modifier.height(44.dp).widthIn(min = 52.dp).clip(Pill).background(if (on) c.tint2 else c.bg).clickable(onClick = onClick).padding(horizontal = padH),
-        contentAlignment = Alignment.Center,
-    ) {
-        icon(if (on) c.fg else c.muted)
-        if (count > 0) Box(Modifier.align(Alignment.TopEnd).padding(top = 5.dp, end = 8.dp)) {
-            Box(Modifier.sizeIn(minWidth = 16.dp, minHeight = 16.dp).clip(Pill).background(c.bg).border(1.dp, c.line, Pill).padding(horizontal = 3.dp), contentAlignment = Alignment.Center) {
-                Text("$count", T.xs.copy(color = c.fg, fontSize = 10.sp))
-            }
-        }
-    }
-}
-
-/** The page header on every signed-in screen: the agent's name opens the switcher, as on the web. */
-@Composable
-fun AgentHeader(m: AppModel, sub: String = "", onBack: (() -> Unit)? = null) {
+fun Header(m: AppModel) {
     val c = T.c
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = if (onBack != null) 14.dp else 20.dp, end = 14.dp, top = 8.dp, bottom = 4.dp),
+        Modifier.fillMaxWidth().height(60.dp).padding(start = 10.dp, end = 16.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        onBack?.let { back ->
-            Box(Modifier.size(40.dp).clip(CircleShape).border(1.dp, c.line, CircleShape).clickable(onClick = back), contentAlignment = Alignment.Center) { Glyph(Icons.back, c.fg, 18.dp) }
+        Row(
+            Modifier.weight(1f, fill = false).height(40.dp).clip(Pill).background(if (m.popover) c.tint2 else Color.Transparent)
+                .clickable { m.popover = !m.popover }.padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(m.agent?.let(m::label) ?: "Agents", T.name.copy(color = c.fg), Modifier.weight(1f, fill = false), maxLines = 1)
+            Glyph(Icons.down, c.muted, 16.dp)
         }
-        Column(Modifier.weight(1f)) {
-            Row(
-                Modifier.clip(Block).clickable { m.switcher = !m.switcher }.padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(m.agent?.let(m::label) ?: "Agents", T.name.copy(color = c.fg, fontSize = 22.sp, lineHeight = 28.sp), Modifier.weight(1f, fill = false), maxLines = 1)
-                Glyph(Icons.down, c.muted, 12.dp)
-            }
-            if (sub.isNotBlank()) Text(sub, T.xs.copy(color = c.muted), maxLines = 1)
-        }
-        if (m.offline) Badge("Offline")
+        Spacer(Modifier.weight(1f))
+        if (m.offline) Text("Offline", T.xs.copy(color = c.muted))
+        Round(36.dp, onClick = { m.go(Screen.Settings) }) { Text(m.initial, T.sm.copy(color = it, fontWeight = FontWeight.Medium)) }
     }
 }
 
+/** The agent switcher under the name: text only, the current agent on a tint, then web pages for the rest. */
 @Composable
-fun HomeScreen(m: AppModel) {
-    Column(Modifier.fillMaxSize()) {
-    AgentHeader(m)
-    Refreshable(m) {
-    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
-        if (m.approvals.isNotEmpty()) {
-            item {
-                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Label("Needs you · ${m.approvals.size}", Modifier.weight(1f))
-                    Btn("Open Inbox") { m.screen = Screen.Inbox }
+fun Popover(m: AppModel) {
+    val c = T.c
+    val ctx = LocalContext.current
+    val s = m.session ?: return
+    Box(Modifier.fillMaxSize().background(scrim).clickable(remember { MutableInteractionSource() }, null) { m.popover = false }) {
+        Column(
+            Modifier.padding(start = 12.dp, top = 56.dp).width(252.dp)
+                .clip(Panel).background(c.bg).border(1.dp, c.line, Panel).solid().padding(6.dp),
+        ) {
+            s.agents.forEach { a ->
+                Column(
+                    Modifier.fillMaxWidth().clip(Block).background(if (a == m.agent) c.tint else Color.Transparent)
+                        .clickable { m.selectAgent(a) }.padding(horizontal = 12.dp, vertical = 9.dp),
+                ) {
+                    Text(m.label(a), T.name.copy(color = c.fg, fontSize = 17.sp, lineHeight = 22.sp), maxLines = 1)
+                    val h = m.handle(a)
+                    if (h.isNotBlank()) Text(h, T.xs.copy(color = c.muted), maxLines = 1)
                 }
             }
-            items(m.approvals.take(3), key = { "a" + it.uri }) { ApprovalRow(m, it, compact = true) }
+            Hairline(Modifier.padding(vertical = 6.dp))
+            PopoverAction("New agent") { m.popover = false; open(ctx, m.web("/agents/new")) }
+            m.agent?.let { a ->
+                PopoverAction("${m.label(a)}'s settings") { m.popover = false; open(ctx, m.web("/agents/${Uri.encode(m.handle(a).ifBlank { a })}/settings")) }
+            }
         }
-        item { Label("Threads", Modifier.padding(top = 18.dp, bottom = 4.dp)) }
-        items(m.threads.take(6), key = { "t" + it.rkey }) { ThreadRow(m, it) }
-    }
-    }
     }
 }
 
 @Composable
-fun InboxScreen(m: AppModel) {
-    LaunchedEffect(Unit) { m.refreshInbox() }
-    Column(Modifier.fillMaxSize()) {
-    AgentHeader(m)
-    Refreshable(m) {
-    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
-        item { Label("Inbox", Modifier.padding(top = 6.dp, bottom = 4.dp)) }
-        if (m.approvals.isEmpty()) item { Empty("Nothing waiting") }
-        items(m.approvals, key = { it.uri }) { ApprovalRow(m, it, compact = false) }
-    }
-    }
+private fun PopoverAction(text: String, onClick: () -> Unit) =
+    Text(text, T.sm.copy(color = T.c.fg), Modifier.fillMaxWidth().clip(Block).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp), maxLines = 1)
+
+/** One outlined pill across the width: Home, Inbox, Threads, New. The current slot shows its name. */
+@Composable
+fun Dock(m: AppModel) {
+    val c = T.c
+    Row(
+        Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 10.dp).clip(Pill).border(1.dp, c.line, Pill).padding(4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
+    ) {
+        DockSlot(m, Screen.Home, "Home", Icons.home)
+        DockSlot(m, Screen.Inbox, "Inbox", Icons.inbox, count = m.approvals.size)
+        DockSlot(m, Screen.Threads, "Threads", Icons.threads)
+        DockSlot(m, Screen.New, "New", Icons.new)
     }
 }
 
-/** Pull down to read the page again; the indicator is the shell's spiral, drawn as you pull. */
+@Composable
+fun DockSlot(m: AppModel, s: Screen, label: String, icon: String, count: Int = 0) {
+    val c = T.c
+    val on = m.screen == s
+    Box(
+        Modifier.height(44.dp).widthIn(min = 56.dp).clip(Pill).background(if (on) c.tint2 else Color.Transparent)
+            .clickable { m.go(s) }.padding(horizontal = if (on) 16.dp else 0.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Glyph(icon, if (on) c.fg else c.muted, 22.dp)
+            if (on) Text(label, T.sm.copy(color = c.fg, fontSize = 13.5.sp, fontWeight = FontWeight.Medium))
+        }
+        if (count > 0) Box(Modifier.align(Alignment.TopEnd).padding(top = 3.dp, end = if (on) 0.dp else 6.dp)) {
+            Box(Modifier.sizeIn(minWidth = 17.dp, minHeight = 17.dp).clip(Pill).background(c.fg).padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
+                Text("$count", T.xs.copy(color = c.bg, fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Medium))
+            }
+        }
+    }
+}
+
+/** Pull down to read the page again; the indicator is the shell's spiral, drawn as you pull and still while it reads. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun Refreshable(m: AppModel, content: @Composable BoxScope.() -> Unit) {
@@ -255,30 +355,80 @@ fun Refreshable(m: AppModel, content: @Composable BoxScope.() -> Unit) {
                     .graphicsLayer { translationY = f * 64.dp.toPx() - 36.dp.toPx(); alpha = f }
                     .size(36.dp).clip(CircleShape).background(c.bg).border(1.dp, c.line, CircleShape),
                 contentAlignment = Alignment.Center,
-            ) { if (m.refreshing) Running(c.fg, 18.dp) else Spiral(c.fg, 18.dp, 0.36f + 0.64f * f) }
+            ) { Spiral(c.fg, 18.dp, f) }
         },
         content = content,
     )
 }
 
 @Composable
-fun Empty(text: String) = Text(text, T.md.copy(color = T.c.muted), Modifier.padding(vertical = 24.dp))
+fun Empty(title: String, line: String = "") {
+    val c = T.c
+    Column(Modifier.fillMaxWidth().padding(vertical = 56.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(title, T.big.copy(color = c.fg))
+        if (line.isNotEmpty()) Text(line, T.sm.copy(color = c.muted))
+    }
+}
+
+// ---------- Home ----------
 
 @Composable
-fun ApprovalRow(m: AppModel, a: Approval, compact: Boolean) {
+fun HomeScreen(m: AppModel) {
+    Column(Modifier.fillMaxSize()) {
+        Header(m)
+        Refreshable(m) {
+            LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+                if (m.approvals.isNotEmpty()) {
+                    item { Label("Approvals · ${m.approvals.size}", Modifier.padding(top = 8.dp, bottom = 2.dp)) }
+                    items(m.approvals, key = { "a" + it.uri }) { ApprovalRow(m, it, full = false) }
+                }
+                item { Label("Recent", Modifier.padding(top = 22.dp, bottom = 2.dp)) }
+                if (m.threads.isEmpty()) item { Text("No threads yet.", T.sm.copy(color = T.c.muted), Modifier.padding(vertical = 12.dp)) }
+                items(m.threads.take(3), key = { "t" + it.rkey }) { ThreadRow(m, it) }
+            }
+        }
+    }
+}
+
+// ---------- Inbox ----------
+
+@Composable
+fun InboxScreen(m: AppModel) {
+    LaunchedEffect(Unit) { m.refreshInbox() }
+    Column(Modifier.fillMaxSize()) {
+        Header(m)
+        Tabs(listOf("Approvals", "Done"), if (m.inboxDone) 1 else 0, { m.inboxDone = it == 1 }, Modifier.padding(start = 20.dp, top = 6.dp, bottom = 8.dp))
+        Refreshable(m) {
+            LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+                if (!m.inboxDone) {
+                    if (m.approvals.isEmpty()) item { Empty("Inbox zero", "Time to touch some grass") }
+                    items(m.approvals, key = { it.uri }) { ApprovalRow(m, it, full = true) }
+                } else {
+                    if (m.answered.isEmpty()) item { Empty("Nothing answered yet") }
+                    items(m.answered, key = { "d" + it.approval.uri }) { AnsweredRow(m, it) }
+                }
+            }
+        }
+    }
+}
+
+/** An approval request in the service's words: who asks and what, then Allow, Always allow (when offered) and Deny. */
+@Composable
+fun ApprovalRow(m: AppModel, a: Approval, full: Boolean) {
     val c = T.c
     Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.padding(vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(Modifier.padding(top = 2.dp)) { AskGlyph(c.fg, 20.dp) }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(a.question, T.md.copy(color = c.fg, fontSize = 15.sp), Modifier.clickable { m.openApprovalThread(a) })
-                if (!compact) {
-                    if (a.sub.isNotBlank()) Text(a.sub, T.xs.copy(color = c.muted))
-                    if (a.details.isNotBlank()) Text(a.details, T.code.copy(color = c.fg), Modifier.fillMaxWidth().clip(Block).background(c.code).padding(horizontal = 12.dp, vertical = 9.dp), maxLines = 8)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Column(Modifier.clickable { m.openApprovalThread(a) }, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    if (full) Text(m.label(a.agent), T.name.copy(color = c.fg, fontSize = 17.sp, lineHeight = 22.sp), maxLines = 1)
+                    Text(a.question, T.md.copy(color = c.fg, fontSize = 15.sp, lineHeight = 21.sp))
+                    if (full && a.sub.isNotBlank()) Text(a.sub, T.xs.copy(color = c.muted))
                 }
-                Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (full && a.details.isNotBlank()) Code(a.details)
+                Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Btn("Allow", primary = true) { m.answer(a, true) }
-                    if (!compact) a.alwaysLabel?.let { label -> Btn(label) { m.answer(a, true, always = true) } }
+                    if (full) a.alwaysLabel?.let { label -> Btn(label) { m.answer(a, true, always = true) } }
                     Btn("Deny", quiet = true) { m.answer(a, false) }
                 }
             }
@@ -288,51 +438,182 @@ fun ApprovalRow(m: AppModel, a: Approval, compact: Boolean) {
 }
 
 @Composable
-fun ThreadsScreen(m: AppModel) {
-    Column(Modifier.fillMaxSize()) {
-    AgentHeader(m)
-    Refreshable(m) {
-    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
-        item { Label("Threads", Modifier.padding(top = 6.dp, bottom = 4.dp)) }
-        if (m.threads.isEmpty()) item { Empty("No threads") }
-        items(m.threads, key = { it.rkey }) { ThreadRow(m, it) }
-    }
-    }
-    }
-}
+fun Code(text: String) = Text(text, T.code.copy(color = T.c.fg), Modifier.fillMaxWidth().clip(Block).background(T.c.code).padding(horizontal = 12.dp, vertical = 9.dp), maxLines = 8)
 
 @Composable
-fun ThreadRow(m: AppModel, t: ThreadInfo) {
+fun AnsweredRow(m: AppModel, d: Answered) {
     val c = T.c
-    val waiting = m.approvals.any { it.agent == m.agent && it.thread == t.rkey }
-    val running = m.live != null && m.thread == t.rkey
-    Column(Modifier.fillMaxWidth().clickable { m.openThread(t) }) {
-        Row(Modifier.padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
-                when {
-                    waiting -> AskGlyph(c.fg, 20.dp)
-                    running -> Running(c.fg, 18.dp)
-                }
-            }
-            Text(t.name.ifBlank { "Untitled" }, T.md.copy(color = c.fg, fontSize = 15.sp), Modifier.weight(1f), maxLines = 1)
+    Column(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(start = 32.dp, top = 14.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(m.label(d.approval.agent), T.name.copy(color = c.fg, fontSize = 17.sp, lineHeight = 22.sp), maxLines = 1)
+            Text(d.approval.question, T.md.copy(color = c.muted, fontSize = 15.sp, lineHeight = 21.sp))
+            Text(if (d.allowed) "Allowed" else "Denied", T.xs.copy(color = c.muted))
         }
         Hairline()
     }
 }
 
+// ---------- Threads ----------
+
+/** A thread's state in words, as the web says them. */
+fun stateWord(state: String?, awaiting: Boolean): String? = when {
+    state == "running" -> "Running"
+    state == "waiting" -> "Waiting for approval"
+    state == "failed" -> "Failed"
+    awaiting -> "Asked you"
+    else -> null
+}
+
+/** now, 12m, 2h, 1d, 1w. */
+fun age(iso: String): String = try {
+    val d = Duration.between(Instant.parse(iso), Instant.now())
+    when {
+        d.toMinutes() < 1 -> "now"
+        d.toHours() < 1 -> "${d.toMinutes()}m"
+        d.toDays() < 1 -> "${d.toHours()}h"
+        d.toDays() < 7 -> "${d.toDays()}d"
+        else -> "${d.toDays() / 7}w"
+    }
+} catch (_: Exception) {
+    ""
+}
+
 @Composable
-fun ChatScreen(m: AppModel) {
+fun ThreadsScreen(m: AppModel) {
+    val c = T.c
+    val focus = remember { FocusRequester() }
+    Column(Modifier.fillMaxSize()) {
+        Header(m)
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 6.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Tabs(listOf("Active", "All"), if (m.threadsAll) 1 else 0, { m.threadsAll = it == 1 }, Modifier.weight(1f))
+            Round(36.dp, onClick = { m.search = if (m.search == null) "" else null }) { Glyph(if (m.search == null) Icons.search else Icons.x, it, 18.dp) }
+        }
+        m.search?.let { q ->
+            Box(Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(44.dp).clip(Pill).border(1.dp, c.line, Pill).padding(horizontal = 16.dp), contentAlignment = Alignment.CenterStart) {
+                if (q.isEmpty()) Text("Search threads", T.md.copy(color = c.muted, fontSize = 15.sp))
+                BasicTextField(q, { m.search = it }, singleLine = true, textStyle = T.md.copy(color = c.fg, fontSize = 15.sp), cursorBrush = SolidColor(c.fg), modifier = Modifier.fillMaxWidth().focusRequester(focus))
+            }
+            LaunchedEffect(Unit) { focus.requestFocus() }
+        }
+        val q = m.search.orEmpty().trim()
+        val shown = m.threads.filter { t ->
+            (m.threadsAll || threadState(m, t) != null || t.awaiting) && (q.isEmpty() || t.name.contains(q, ignoreCase = true))
+        }
+        Refreshable(m) {
+            LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+                if (shown.isEmpty()) item {
+                    Text(
+                        when { q.isNotEmpty() -> "No threads match."; m.threads.isEmpty() -> "No threads yet."; else -> "No active threads." },
+                        T.sm.copy(color = c.muted), Modifier.padding(vertical = 16.dp),
+                    )
+                }
+                items(shown, key = { it.rkey }) { ThreadRow(m, it) }
+            }
+        }
+    }
+}
+
+/** running, waiting or failed, counting this phone's own run and the Inbox; null when idle or done. */
+fun threadState(m: AppModel, t: ThreadInfo): String? = when {
+    m.approvals.any { it.agent == m.agent && it.thread == t.rkey } -> "waiting"
+    m.live?.thread == t.rkey -> "running"
+    else -> t.state
+}
+
+@Composable
+fun ThreadRow(m: AppModel, t: ThreadInfo) {
+    val c = T.c
+    val state = threadState(m, t)
+    val word = stateWord(state, t.awaiting)
+    val preview = t.preview.lineSequence().firstOrNull().orEmpty()
+    val second = buildAnnotatedString {
+        if (word != null) withStyle(SpanStyle(color = c.fg, fontWeight = FontWeight.Medium)) { append(word) }
+        if (word != null && preview.isNotBlank()) append(" · ")
+        append(preview)
+    }
+    Column(Modifier.fillMaxWidth().clickable { m.openThread(t) }) {
+        Row(Modifier.padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.padding(top = 2.dp).size(20.dp), contentAlignment = Alignment.Center) { StateGlyph(state, 16.dp) }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(t.name.ifBlank { "Untitled" }, T.md.copy(color = c.fg, fontSize = 15.sp, lineHeight = 21.sp), maxLines = 1)
+                if (second.isNotEmpty()) Text(second, T.xs.copy(color = c.muted, fontSize = 12.5.sp, lineHeight = 17.sp), maxLines = 1)
+            }
+            Text(age(t.updatedAt), T.xs.copy(color = c.faint), Modifier.padding(top = 3.dp))
+        }
+        Hairline()
+    }
+}
+
+// ---------- New thread ----------
+
+@Composable
+fun NewScreen(m: AppModel) {
+    val c = T.c
+    val h = m.home
+    Column(Modifier.fillMaxSize()) {
+        Header(m)
+        LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp), verticalArrangement = Arrangement.Bottom) {
+            item {
+                Text(h?.greeting?.ifBlank { null } ?: "What's next?", T.title.copy(color = c.fg, fontSize = 30.sp, lineHeight = 36.sp), Modifier.padding(top = 24.dp, bottom = 18.dp))
+            }
+            h?.ideas?.let { ideas ->
+                items(ideas.size) { i ->
+                    val idea = ideas[i]
+                    if (i > 0) Hairline()
+                    Row(
+                        Modifier.fillMaxWidth().clickable { m.openIdea(idea) }.padding(vertical = 13.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Glyph(if (idea.thread != null) Icons.threads else Icons.send, c.muted, 16.dp)
+                        Column(Modifier.weight(1f)) {
+                            Text(idea.text, T.sm.copy(color = c.fg, fontSize = 15.sp, lineHeight = 21.sp), maxLines = 2)
+                            if (idea.sub.isNotBlank()) Text(idea.sub, T.xs.copy(color = c.muted), maxLines = 1)
+                        }
+                    }
+                }
+            }
+            item { Spacer(Modifier.height(8.dp)) }
+        }
+    }
+}
+
+// ---------- Thread ----------
+
+@Composable
+fun ChatScreen(m: AppModel, onMenu: () -> Unit) {
     val c = T.c
     val list = rememberLazyListState()
-    val count = m.turns.size + (if (m.live != null) 1 else 0)
-    LaunchedEffect(count, m.live?.partial) { if (count > 0) list.animateScrollToItem(count - 1) }
+    val live = m.live
+    val asking = m.approvals.firstOrNull { it.agent == m.agent && it.thread != null && it.thread == m.thread }
+    val count = m.turns.size + (if (live != null || asking != null) 1 else 0)
+    LaunchedEffect(count, live?.partial, live?.steps?.size) { if (count > 0) list.animateScrollToItem(count - 1) }
+    val state = when {
+        asking != null -> "waiting for approval"
+        live != null -> "working"
+        m.turns.isNotEmpty() -> "done"
+        else -> ""
+    }
     Column(Modifier.fillMaxSize()) {
-        AgentHeader(m, sub = m.threadName, onBack = { m.screen = Screen.Threads })
-        LazyColumn(Modifier.weight(1f).padding(horizontal = 18.dp), state = list, verticalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
+        Row(
+            Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Round(40.dp, onClick = { m.go(m.back) }) { Glyph(Icons.back, it, 20.dp) }
+            Column(Modifier.weight(1f)) {
+                Text(m.threadName.ifBlank { "New thread" }, T.name.copy(color = c.fg, fontSize = 17.sp, lineHeight = 22.sp), maxLines = 1)
+                Text(listOfNotNull(m.agent?.let(m::label), state.ifBlank { null }).joinToString(" · "), T.xs.copy(color = c.muted), maxLines = 1)
+            }
+            if (m.offline) Text("Offline", T.xs.copy(color = c.muted))
+            Round(40.dp, outlined = false, onClick = onMenu) { MoreGlyph(it, 20.dp) }
+        }
+        LazyColumn(
+            Modifier.weight(1f).padding(horizontal = 18.dp), state = list,
+            verticalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(top = 4.dp, bottom = 12.dp),
+        ) {
             items(m.turns.size) { i ->
                 when (val t = m.turns[i]) {
                     is Turn.User -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                        Text(t.text, T.md.copy(color = c.fg, fontSize = 15.sp), Modifier.widthIn(max = 300.dp).clip(Panel).background(c.tint2).padding(horizontal = 14.dp, vertical = 9.dp))
+                        Text(t.text, T.md.copy(color = c.fg, fontSize = 15.sp, lineHeight = 22.sp), Modifier.widthIn(max = 300.dp).clip(Panel).background(c.tint2).padding(horizontal = 14.dp, vertical = 9.dp))
                     }
                     is Turn.Routine -> Text("Routine · ${t.name}", T.sm.copy(color = c.muted))
                     is Turn.Task -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -342,27 +623,68 @@ fun ChatScreen(m: AppModel) {
                     is Turn.Agent -> AgentTurn(t.text, t.steps, t.error)
                 }
             }
-            m.live?.let { l ->
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (live != null || asking != null) item {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (live != null) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (l.waiting != null) AskGlyph(c.fg, 16.dp) else Running(c.fg, 14.dp)
-                            Text(
-                                when {
-                                    l.waiting != null -> "Needs you"
-                                    l.steps > 0 -> "${l.steps} steps"
-                                    else -> "Thinking"
-                                },
-                                T.sm.copy(color = c.muted),
-                            )
+                            Running(c.fg, 16.dp)
+                            val n = live.steps.size
+                            Text(if (n == 0) "Working" else "Working · $n ${if (n == 1) "step" else "steps"}", T.sm.copy(color = c.fg))
                         }
-                        if (l.waiting != null) {
-                            m.approvals.firstOrNull { it.thread == m.thread }?.let { ApprovalRow(m, it, compact = false) }
-                        }
-                        if (l.partial.isNotBlank()) Markdown(l.partial)
+                        Steps(live.steps)
                     }
+                    asking?.let { InlineApproval(m, it) }
+                    if (live != null && live.partial.isNotBlank()) Markdown(live.partial)
                 }
             }
+        }
+        Composer(m, inThread = true, asking = asking != null)
+    }
+}
+
+/** The run's latest steps: what the agent said it's doing and the tool it called; older ones fade toward the top. */
+@Composable
+fun Steps(steps: List<Step>) {
+    val c = T.c
+    val shown = steps.takeLast(5)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(start = 2.dp)) {
+        shown.forEachIndexed { i, s ->
+            val fromEnd = shown.size - 1 - i
+            val current = fromEnd == 0 && !s.done
+            Row(
+                Modifier.alpha((1f - fromEnd * 0.2f).coerceAtLeast(0.25f)),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(Modifier.size(14.dp), contentAlignment = Alignment.Center) {
+                    if (current) Box(Modifier.size(6.dp).clip(CircleShape).background(c.fg)) else Glyph(Icons.done, c.muted, 14.dp)
+                }
+                Text(s.text ?: s.tool, T.sm.copy(color = if (current) c.fg else c.muted), Modifier.weight(1f, fill = false), maxLines = 1)
+                if (s.text != null && s.tool.isNotBlank()) Box(Modifier.height(20.dp).clip(Pill).border(1.dp, c.line, Pill).padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+                    Text(s.tool, T.xs.copy(color = c.muted, fontSize = 11.5.sp, lineHeight = 14.sp), maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+/** The approval request in the thread, in the service's words, with its buttons. */
+@Composable
+fun InlineApproval(m: AppModel, a: Approval) {
+    val c = T.c
+    Column(Modifier.fillMaxWidth().clip(Panel).border(1.dp, c.line, Panel).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(Modifier.padding(top = 1.dp)) { AskGlyph(c.fg, 18.dp) }
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text("Approval request", T.label.copy(color = c.muted))
+                Text(a.question, T.md.copy(color = c.fg, fontSize = 15.sp, lineHeight = 21.sp))
+                if (a.sub.isNotBlank()) Text(a.sub, T.xs.copy(color = c.muted))
+            }
+        }
+        if (a.details.isNotBlank()) Code(a.details)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Btn("Allow", primary = true) { m.answer(a, true) }
+            a.alwaysLabel?.let { label -> Btn(label) { m.answer(a, true, always = true) } }
+            Btn("Deny", quiet = true) { m.answer(a, false) }
         }
     }
 }
@@ -380,60 +702,287 @@ fun AgentTurn(text: String, steps: Int, error: String? = null) {
     }
 }
 
+/** ⋯ in a thread: Rename, and Stop while a run goes. */
 @Composable
-fun Composer(m: AppModel) {
+fun ThreadMenu(m: AppModel, close: () -> Unit) {
     val c = T.c
-    val asking = m.screen == Screen.Chat && m.live?.waiting != null
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).clip(Panel).border(1.dp, if (asking) c.fg else c.line, Panel).padding(6.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Box(Modifier.weight(1f).padding(start = 10.dp, top = 8.dp, bottom = 8.dp)) {
-            if (m.draft.isEmpty()) Text("Message ${m.agent?.let(m::label).orEmpty()}", T.md.copy(color = c.muted, fontSize = 15.sp))
-            BasicTextField(
-                value = m.draft, onValueChange = { m.draft = it },
-                textStyle = T.md.copy(color = c.fg, fontSize = 15.sp),
-                cursorBrush = SolidColor(c.fg), maxLines = 6, modifier = Modifier.fillMaxWidth(),
-            )
+    var renaming by remember { mutableStateOf<String?>(null) }
+    Box(Modifier.fillMaxSize().background(scrim).clickable(remember { MutableInteractionSource() }, null, onClick = close)) {
+        val r = renaming
+        if (r == null) {
+            Column(
+                Modifier.align(Alignment.TopEnd).padding(end = 12.dp, top = 58.dp).width(200.dp)
+                    .clip(Panel).background(c.bg).border(1.dp, c.line, Panel).solid().padding(6.dp),
+            ) {
+                MenuRow(Icons.rename, "Rename") { renaming = m.threadName }
+                if (m.live != null) MenuRow(null, "Stop") { m.stop(); close() }
+            }
+        } else {
+            val focus = remember { FocusRequester() }
+            Column(
+                Modifier.align(Alignment.TopCenter).padding(horizontal = 16.dp, vertical = 58.dp).fillMaxWidth()
+                    .clip(Panel).background(c.bg).border(1.dp, c.line, Panel).solid().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text("Rename thread", T.name.copy(color = c.fg, fontSize = 17.sp))
+                Box(Modifier.fillMaxWidth().height(44.dp).clip(Pill).border(1.dp, c.line, Pill).padding(horizontal = 16.dp), contentAlignment = Alignment.CenterStart) {
+                    BasicTextField(
+                        r, { renaming = it }, singleLine = true, textStyle = T.md.copy(color = c.fg, fontSize = 15.sp), cursorBrush = SolidColor(c.fg),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { m.rename(r); close() }),
+                        modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Btn("Save", primary = true) { m.rename(r); close() }
+                    Btn("Cancel", quiet = true, onClick = close)
+                }
+                LaunchedEffect(Unit) { focus.requestFocus() }
+            }
         }
-        val running = m.screen == Screen.Chat && m.live != null
-        Box(
-            Modifier.size(36.dp).clip(CircleShape).background(c.fg).clickable { if (running) m.stop() else m.send() },
-            contentAlignment = Alignment.Center,
-        ) { Glyph(if (running) Icons.stop else Icons.send, c.bg, 18.dp) }
     }
 }
 
 @Composable
-fun Switcher(m: AppModel) {
+private fun MenuRow(icon: String?, text: String, onClick: () -> Unit) {
     val c = T.c
-    val s = m.session ?: return
-    Box(Modifier.fillMaxSize().background(if (c.dark) androidx.compose.ui.graphics.Color(0x80000000) else androidx.compose.ui.graphics.Color(0x38000000)).clickable { m.switcher = false }) {
-        Column(
-            Modifier.align(Alignment.TopCenter).padding(start = 12.dp, end = 12.dp, top = 60.dp)
-                .clip(Panel).background(c.bg).border(1.dp, c.line, Panel).clickable(enabled = false) {}.padding(16.dp),
-        ) {
-            Label("Agents", Modifier.padding(bottom = 4.dp))
-            s.agents.forEach { a ->
-                val current = a == m.agent
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (current) c.tint else c.bg).clickable { m.selectAgent(a) }.padding(horizontal = 8.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(m.label(a), T.name.copy(color = c.fg, fontSize = 17.sp))
-                        val h = m.handle(a)
-                        if (h.isNotBlank()) Text(h, T.xs.copy(color = c.muted))
-                    }
-                    when {
-                        current -> Glyph(Icons.done, c.muted, 18.dp)
-                        m.approvals.any { it.agent == a } -> AskGlyph(c.muted, 18.dp)
+    Row(
+        Modifier.fillMaxWidth().clip(Block).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (icon != null) Glyph(icon, c.fg, 18.dp) else StopGlyph(c.fg, 18.dp)
+        Text(text, T.sm.copy(color = c.fg))
+    }
+}
+
+// ---------- Composer ----------
+
+/**
+ * The message box: a pill with + (attach), the text, the mic and send, each round button inset 6dp all round.
+ * In a thread it spans the width; while a run goes, Stop takes Send's place until there's something to queue.
+ */
+@Composable
+fun Composer(m: AppModel, inThread: Boolean = false, asking: Boolean = false) {
+    val c = T.c
+    val ctx = LocalContext.current
+    val running = inThread && m.live != null
+    val who = m.agent?.let(m::label).orEmpty()
+    val awaiting = inThread && m.threads.any { it.rkey == m.thread && it.awaiting }
+    val hint = when {
+        m.recording -> "Listening"
+        m.transcribing -> "Writing it down"
+        awaiting -> "Answer $who"
+        running -> "Add to the queue"
+        else -> "Message $who"
+    }
+    val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) m.startRecording() }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
+        if (m.pictures.isNotEmpty()) Row(Modifier.padding(bottom = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            m.pictures.forEach { p ->
+                Box {
+                    Image(p.preview, "Picture to send", Modifier.size(56.dp).clip(Block).border(1.dp, c.line, Block), contentScale = ContentScale.Crop)
+                    Box(Modifier.align(Alignment.TopEnd).padding(3.dp).size(20.dp).clip(CircleShape).background(c.bg).clickable { m.removePicture(p) }, contentAlignment = Alignment.Center) {
+                        Glyph(Icons.x, c.fg, 12.dp)
                     }
                 }
             }
-            Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Btn("Sign out", quiet = true) { m.switcher = false; m.signOut() }
+        }
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(Field).border(1.dp, if (asking) c.fg else c.line, Field).padding(6.dp),
+            verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Round(36.dp, onClick = { m.openAttach() }) { Glyph(Icons.new, it, 18.dp) }
+            Box(Modifier.weight(1f).heightIn(min = 36.dp).padding(start = 4.dp, top = 7.dp, bottom = 7.dp), contentAlignment = Alignment.CenterStart) {
+                if (m.draft.isEmpty()) Text(hint, T.md.copy(color = c.muted, fontSize = 15.sp, lineHeight = 22.sp), maxLines = 1)
+                BasicTextField(
+                    value = m.draft, onValueChange = { m.draft = it },
+                    textStyle = T.md.copy(color = c.fg, fontSize = 15.sp, lineHeight = 22.sp),
+                    cursorBrush = SolidColor(c.fg), maxLines = 6, modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            val empty = m.draft.isBlank() && m.pictures.isEmpty()
+            if (empty) Round(36.dp, filled = m.recording, outlined = false, onClick = {
+                when {
+                    m.recording -> m.stopRecording()
+                    ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED -> m.startRecording()
+                    else -> mic.launch(Manifest.permission.RECORD_AUDIO)
+                }
+            }) { Glyph(Icons.mic, if (m.transcribing) c.muted else it, 20.dp) }
+            if (running && empty) {
+                Round(36.dp, onClick = { m.stop() }) { StopGlyph(it, 18.dp) }
+            } else {
+                Round(36.dp, filled = !empty, outlined = empty, onClick = { m.send() }) { Glyph(Icons.send, if (empty) c.muted else it, 18.dp) }
             }
         }
+    }
+}
+
+// ---------- Attach ----------
+
+/** + : Camera and Photos, and which computer the thread works on (when there are any). */
+@Composable
+fun AttachSheet(m: AppModel) {
+    val c = T.c
+    val ctx = LocalContext.current
+    var pickComputer by remember { mutableStateOf(false) }
+    val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(4)) { uris ->
+        uris.forEach(m::addPicture)
+        m.attachSheet = false
+    }
+    var shot by remember { mutableStateOf<Uri?>(null) }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val u = shot
+        if (ok && u != null) m.addPicture(u)
+        m.attachSheet = false
+    }
+    if (m.attachSheet) Box(Modifier.fillMaxSize().background(scrim).clickable(remember { MutableInteractionSource() }, null) { m.attachSheet = false })
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+        AnimatedVisibility(m.attachSheet, enter = slideInVertically(quick()) { it / 3 } + fadeIn(quick()), exit = slideOutVertically(quick()) { it / 3 } + fadeOut(quick())) {
+            Column(
+                Modifier.fillMaxWidth().clip(Sheet).background(c.bg).border(1.dp, c.line, Sheet).solid()
+                    .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Box(Modifier.align(Alignment.CenterHorizontally).size(width = 36.dp, height = 4.dp).clip(Pill).background(c.line))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Tile(Icons.camera, "Camera", Modifier.weight(1f)) {
+                        val u = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", m.cameraFile())
+                        shot = u
+                        camera.launch(u)
+                    }
+                    Tile(Icons.photo, "Photos", Modifier.weight(1f)) {
+                        photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    }
+                }
+                if (m.computers.isNotEmpty()) {
+                    Column(Modifier.fillMaxWidth().clip(Panel).border(1.dp, c.line, Panel)) {
+                        Row(
+                            Modifier.fillMaxWidth().clickable { pickComputer = !pickComputer }.padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Glyph(Icons.computer, c.fg, 20.dp)
+                            Text("Computer", T.sm.copy(color = c.fg, fontSize = 15.sp), Modifier.weight(1f))
+                            Text(m.computer ?: "None", T.sm.copy(color = c.muted), maxLines = 1)
+                            Glyph(Icons.down, c.muted, 14.dp)
+                        }
+                        if (pickComputer) {
+                            Hairline()
+                            (listOf<Computer?>(null) + m.computers).forEach { pc ->
+                                Row(
+                                    Modifier.fillMaxWidth().clickable { m.computer = pc?.name; pickComputer = false }.padding(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(pc?.name ?: "None", T.sm.copy(color = c.fg), Modifier.weight(1f))
+                                    if (pc != null && !pc.online) Text("Offline", T.xs.copy(color = c.muted))
+                                    if (m.computer == pc?.name) Glyph(Icons.done, c.fg, 16.dp, Modifier.padding(start = 8.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Tile(icon: String, label: String, modifier: Modifier, onClick: () -> Unit) {
+    val c = T.c
+    Column(
+        modifier.height(88.dp).clip(Panel).border(1.dp, c.line, Panel).clickable(onClick = onClick).padding(14.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Glyph(icon, c.fg, 22.dp)
+        Text(label, T.sm.copy(color = c.fg, fontWeight = FontWeight.Medium))
+    }
+}
+
+// ---------- Settings ----------
+
+@Composable
+fun SettingsScreen(m: AppModel) {
+    val c = T.c
+    val ctx = LocalContext.current
+    val s = m.session
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Round(40.dp, onClick = { m.go(Screen.Home) }) { Glyph(Icons.back, it, 20.dp) }
+            Text("Settings", T.name.copy(color = c.fg, fontSize = 17.sp))
+        }
+        LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+            item {
+                Column(Modifier.padding(top = 8.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(s?.handle.orEmpty(), T.big.copy(color = c.fg), maxLines = 1)
+                    credit(s)?.let { Text(it, T.sm.copy(color = c.muted)) }
+                }
+            }
+            item { Label("App", Modifier.padding(bottom = 4.dp)) }
+            item { SwitchRow(Icons.bell, "Notify on approval requests", m.notifyApprovals, m::pickNotifyApprovals) }
+            item { SwitchRow(Icons.bell, "Notify when a reply is ready", m.notifyReplies, m::pickNotifyReplies) }
+            item {
+                Column {
+                    Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Glyph(Icons.settings, c.fg, 20.dp)
+                        Text("Theme", T.sm.copy(color = c.fg, fontSize = 15.sp), Modifier.weight(1f))
+                        Row(Modifier.clip(Pill).border(1.dp, c.line, Pill).padding(3.dp)) {
+                            listOf("system" to "System", "light" to "Light", "dark" to "Dark").forEach { (k, n) ->
+                                Box(
+                                    Modifier.height(28.dp).clip(Pill).background(if (m.theme == k) c.tint2 else Color.Transparent).clickable { m.pickTheme(k) }.padding(horizontal = 12.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) { Text(n, T.xs.copy(color = if (m.theme == k) c.fg else c.muted, fontWeight = FontWeight.Medium)) }
+                            }
+                        }
+                    }
+                    Hairline()
+                }
+            }
+            item { Label("Account", Modifier.padding(top = 24.dp, bottom = 4.dp)) }
+            item { LinkRow(Icons.settings, "Models and keys") { open(ctx, m.web("/settings/models")) } }
+            item { LinkRow(Icons.external, "Open Languid on the web") { open(ctx, m.web("/")) } }
+            item {
+                Column {
+                    Row(Modifier.fillMaxWidth().clickable { m.signOut() }.padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Glyph(Icons.out, c.fg, 20.dp)
+                        Text("Sign out", T.sm.copy(color = c.fg, fontSize = 15.sp), Modifier.weight(1f))
+                        Text(BuildInfo.VERSION, T.xs.copy(color = c.faint))
+                    }
+                    Hairline()
+                }
+            }
+        }
+    }
+}
+
+private fun credit(s: Session?): String? {
+    val budget = s?.budgetUsd ?: return null
+    val spent = s.spentUsd ?: 0.0
+    return "$%.2f of $%.2f credit used".format(spent, budget)
+}
+
+@Composable
+private fun SwitchRow(icon: String, text: String, on: Boolean, set: (Boolean) -> Unit) {
+    val c = T.c
+    Column {
+        Row(Modifier.fillMaxWidth().clickable { set(!on) }.padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Glyph(icon, c.fg, 20.dp)
+            Text(text, T.sm.copy(color = c.fg, fontSize = 15.sp), Modifier.weight(1f))
+            // A thin pill with a round knob: ink when on.
+            Box(Modifier.size(width = 40.dp, height = 24.dp).clip(Pill).background(if (on) c.fg else Color.Transparent).border(1.dp, if (on) c.fg else c.line, Pill).padding(3.dp)) {
+                Box(Modifier.align(if (on) Alignment.CenterEnd else Alignment.CenterStart).size(16.dp).clip(CircleShape).background(if (on) c.bg else c.line))
+            }
+        }
+        Hairline()
+    }
+}
+
+@Composable
+private fun LinkRow(icon: String, text: String, onClick: () -> Unit) {
+    val c = T.c
+    Column {
+        Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Glyph(icon, c.fg, 20.dp)
+            Text(text, T.sm.copy(color = c.fg, fontSize = 15.sp), Modifier.weight(1f))
+            Glyph(Icons.external, c.muted, 16.dp)
+        }
+        Hairline()
     }
 }

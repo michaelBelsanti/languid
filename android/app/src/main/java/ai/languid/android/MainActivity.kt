@@ -22,7 +22,7 @@ class MainActivity : ComponentActivity() {
             window.isNavigationBarContrastEnforced = false
             window.isStatusBarContrastEnforced = false
         }
-        setContent { LanguidTheme { App(model) } }
+        setContent { LanguidTheme(model.theme) { App(model) } }
         if (savedInstanceState == null) handle(intent)
     }
 
