@@ -1,6 +1,6 @@
 # Languid for Android (experimental)
 
-A native Android client for Languid in Kotlin and Jetpack Compose, in the Foot and shell design system (`docs/design-system.md`). It isn't released and isn't in `just check` or CI.
+A native Android client for Languid in Kotlin and Jetpack Compose, in the Foot and shell design system (`docs/design-system.md`). Experimental: signed APKs are served at https://languid.ai/android/languid.apk ([docs/site/android.md](../docs/site/android.md)); it isn't on Google Play and isn't in `just check` or CI.
 
 A thin client: it calls the same XRPC methods as the desktop app (`desktop/src/api.rs`) and holds no policy of its own. Messages carry no permissions mode; the service applies the agent's saved setting. Always allow is saved by the service.
 
@@ -33,3 +33,6 @@ cd android
 adb install app/build/outputs/apk/debug/app-debug.apk
 ```
 
+## Release
+
+`just android-release` builds `app-release.apk` (R8-shrunk) signed with Languid's release key and checks it with `apksigner`. The key is a PKCS12 keystore in the secrets source (`ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`), never in git; without it, the release build is unsigned. `just android-release --publish`, from a clean worktree at `origin/main`, puts the APK on the host's volume (`/data/nimbus/downloads/languid.apk`), which `/android/languid.apk` serves. Bump `versionCode` and `versionName` in `app/build.gradle.kts` (and `BuildInfo.VERSION`) first: Android installs over the old app only with a higher `versionCode` and the same key.

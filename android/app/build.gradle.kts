@@ -1,8 +1,16 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
+// Release signing: the keystore and its password from the environment (scripts/android-release.sh
+// pulls them from the secrets source) or from local.properties, which is gitignored. Never in git.
+val local = Properties().apply { rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) } }
+fun secret(name: String): String? = System.getenv(name)?.takeIf { it.isNotEmpty() } ?: local.getProperty(name)
+val keystore = secret("ANDROID_KEYSTORE_FILE")
 
 android {
     namespace = "ai.languid.android"
@@ -16,9 +24,23 @@ android {
         versionName = "0.3.0"
     }
 
+    signingConfigs {
+        if (keystore != null) create("release") {
+            storeFile = file(keystore)
+            storeType = "pkcs12"
+            storePassword = secret("ANDROID_KEYSTORE_PASSWORD")
+            keyAlias = "languid"
+            keyPassword = secret("ANDROID_KEYSTORE_PASSWORD")
+        }
+    }
+
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // Unsigned without a keystore; scripts/android-release.sh refuses to publish that.
+            signingConfig = signingConfigs.findByName("release")
         }
     }
     compileOptions {
