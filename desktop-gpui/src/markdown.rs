@@ -3,7 +3,7 @@
 
 use crate::theme::*;
 use gpui::{
-    App, ElementId, FontStyle, FontWeight, InteractiveText, IntoElement, ParentElement,
+    App, ElementId, FontStyle, FontWeight, ParentElement,
     StrikethroughStyle, Styled, StyledText, TextRun, UnderlineStyle, div, font, px,
 };
 use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
@@ -239,6 +239,10 @@ pub fn parse(src: &str) -> Vec<Block> {
 #[derive(Clone)]
 pub struct Copier {
     pub copied: Option<String>,
+    /// The mouse selection now (which text, what range), to draw it.
+    pub selection: Option<(String, Range<usize>)>,
+    /// Where focus goes on a selection, so Cmd+C copies it.
+    pub focus: gpui::FocusHandle,
     pub copy: std::rc::Rc<dyn Fn(String, String, &mut App)>,
 }
 
@@ -300,17 +304,140 @@ fn plain(len: usize, t: Theme, family: &'static str) -> TextRun {
     TextRun { len, font: font(family), color: t.fg, background_color: None, underline: None, strikethrough: None }
 }
 
-fn inline_el(id: ElementId, i: &Inline, t: Theme, family: &'static str) -> impl IntoElement {
-    let styled = StyledText::new(i.text.clone()).with_runs(runs(i, t, family));
-    let urls: Vec<String> = i.links.iter().map(|(_, u)| u.clone()).collect();
-    let ranges: Vec<Range<usize>> = i.links.iter().map(|(r, _)| r.clone()).collect();
-    InteractiveText::new(id, styled).on_click(ranges, move |ix, _, _: &mut App| {
-        if let Some(url) = urls.get(ix) {
-            if url.starts_with("https://") || url.starts_with("http://") {
-                let _ = open::that_detached(url);
+/// Text selected with the mouse in a reply: which run of text, and from where to where. One
+/// paragraph (or cell, or heading) at a time. Cmd+C copies it.
+#[derive(Default)]
+pub struct Selection {
+    pub key: Option<String>,
+    anchor: usize,
+    head: usize,
+    dragging: bool,
+    text: String,
+}
+
+impl gpui::Global for Selection {}
+
+impl Selection {
+    fn range(&self) -> Range<usize> {
+        self.anchor.min(self.head)..self.anchor.max(self.head)
+    }
+
+    /// The selected text, if any.
+    pub fn selected(&self) -> Option<String> {
+        let r = self.range();
+        (self.key.is_some() && !r.is_empty()).then(|| self.text.get(r).unwrap_or("").to_string())
+    }
+
+    /// What to draw: the selected text's key and range.
+    pub fn shown(cx: &App) -> Option<(String, Range<usize>)> {
+        let s = cx.global::<Selection>();
+        s.key.clone().map(|k| (k, s.range()))
+    }
+
+    pub fn clear(&mut self) {
+        self.key = None;
+        self.dragging = false;
+    }
+}
+
+/// The word around an index.
+fn word_at(text: &str, i: usize) -> Range<usize> {
+    use unicode_segmentation::UnicodeSegmentation;
+    for (start, w) in text.split_word_bound_indices() {
+        if i >= start && i < start + w.len() {
+            return start..start + w.len();
+        }
+    }
+    i..i
+}
+
+/// Paint the selection's background over the runs.
+fn with_selection(runs: Vec<TextRun>, sel: Range<usize>, color: gpui::Hsla) -> Vec<TextRun> {
+    if sel.is_empty() {
+        return runs;
+    }
+    let mut out = vec![];
+    let mut at = 0;
+    for r in runs {
+        let (start, end) = (at, at + r.len);
+        at = end;
+        // Split this run at the selection's edges.
+        let cuts = [start, sel.start.clamp(start, end), sel.end.clamp(start, end), end];
+        for w in cuts.windows(2) {
+            if w[1] > w[0] {
+                let inside = w[0] >= sel.start && w[1] <= sel.end;
+                out.push(TextRun { len: w[1] - w[0], background_color: if inside { Some(color) } else { r.background_color }, ..r.clone() });
             }
         }
-    })
+    }
+    out
+}
+
+/// A run of text you can select with the mouse (drag; double-click for a word, three for all),
+/// with its links clickable.
+fn inline_el(id: String, i: &Inline, t: Theme, family: &'static str, copier: &Copier) -> gpui::Stateful<gpui::Div> {
+    let mut runs = runs(i, t, family);
+    if let Some((key, range)) = &copier.selection {
+        if *key == id {
+            runs = with_selection(runs, range.clone(), t.selection);
+        }
+    }
+    let styled = StyledText::new(i.text.clone()).with_runs(runs);
+    let layout = styled.layout().clone();
+    let (l1, l2, l3) = (layout.clone(), layout.clone(), layout);
+    let (k1, k2) = (id.clone(), id.clone());
+    let text = i.text.clone();
+    let links = i.links.clone();
+    let focus = copier.focus.clone();
+    let index = |l: &gpui::TextLayout, p| match l.index_for_position(p) {
+        Ok(i) | Err(i) => i,
+    };
+    div()
+        .id(ElementId::Name(id.into()))
+        .cursor(gpui::CursorStyle::IBeam)
+        .child(styled)
+        .on_mouse_down(gpui::MouseButton::Left, move |e, window, cx| {
+            let i = index(&l1, e.position);
+            let (a, h) = match e.click_count {
+                1 => (i, i),
+                2 => {
+                    let w = word_at(&text, i);
+                    (w.start, w.end)
+                }
+                _ => (0, text.len()),
+            };
+            *cx.global_mut::<Selection>() = Selection { key: Some(k1.clone()), anchor: a, head: h, dragging: e.click_count == 1, text: text.clone() };
+            // Cmd+C copies the selection, not the message box.
+            window.focus(&focus, cx);
+            window.refresh();
+        })
+        .on_mouse_move(move |e, window, cx| {
+            let sel = cx.global::<Selection>();
+            if sel.dragging && sel.key.as_deref() == Some(k2.as_str()) && e.pressed_button == Some(gpui::MouseButton::Left) {
+                let i = index(&l2, e.position);
+                cx.global_mut::<Selection>().head = i;
+                window.refresh();
+            }
+        })
+        .on_mouse_up(gpui::MouseButton::Left, move |e, _, cx| {
+            let sel = cx.global_mut::<Selection>();
+            sel.dragging = false;
+            if sel.range().is_empty() {
+                let i = index(&l3, e.position);
+                if let Some((_, url)) = links.iter().find(|(r, _)| r.contains(&i)) {
+                    if url.starts_with("https://") || url.starts_with("http://") {
+                        let _ = open::that_detached(url);
+                    }
+                }
+            }
+        })
+}
+
+/// Plain text you can select, such as your own messages.
+pub fn selectable(id: String, text: &str, t: Theme, copier: &Copier) -> gpui::Stateful<gpui::Div> {
+    let mut i = Inline::default();
+    i.push(text, Marks::default());
+    inline_el(id, &i, t, SANS, copier)
 }
 
 /// Draw blocks; `key` keeps element ids unique within the window.
@@ -319,7 +446,7 @@ pub fn render(blocks: &[Block], t: Theme, key: &str, copier: &Copier) -> gpui::D
     for (n, b) in blocks.iter().enumerate() {
         let id = format!("{key}.{n}");
         out = out.child(match b {
-            Block::Para(i) => div().child(inline_el(ElementId::Name(id.into()), i, t, SANS)),
+            Block::Para(i) => div().child(inline_el(id, i, t, SANS, copier)),
             Block::Heading(level, i) => div()
                 .when(n > 0, |d| d.pt(px(S2)))
                 .text_size(px(match level {
@@ -327,7 +454,7 @@ pub fn render(blocks: &[Block], t: Theme, key: &str, copier: &Copier) -> gpui::D
                     2 => D_SM,
                     _ => T_LG,
                 }))
-                .child(inline_el(ElementId::Name(id.into()), i, t, DISPLAY)),
+                .child(inline_el(id, i, t, DISPLAY, copier)),
             Block::Code(c) => div()
                 .relative()
                 .bg(t.code)
@@ -375,7 +502,7 @@ pub fn render(blocks: &[Block], t: Theme, key: &str, copier: &Copier) -> gpui::D
                                 .px(px(S2))
                                 .py(px(S2))
                                 .when(r == 0, |d| d.font_weight(FontWeight::MEDIUM))
-                                .child(inline_el(ElementId::Name(format!("{id}.{r}.{c}").into()), cell, t, SANS)),
+                                .child(inline_el(format!("{id}.{r}.{c}"), cell, t, SANS, copier)),
                         );
                     }
                     table = table.child(line);

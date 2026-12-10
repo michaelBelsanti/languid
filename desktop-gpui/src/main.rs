@@ -22,7 +22,7 @@ use std::borrow::Cow;
 use std::time::Duration;
 use theme::*;
 
-actions!(languid, [Quit, NewThread, Stop, Palette, ClosePalette, Agent1, Agent2, Agent3, Agent4, Agent5, Agent6, Agent7, Agent8, Agent9]);
+actions!(languid, [Quit, NewThread, Stop, CopySelection, Palette, ClosePalette, Agent1, Agent2, Agent3, Agent4, Agent5, Agent6, Agent7, Agent8, Agent9]);
 
 /// Something the palette can do.
 #[derive(Clone)]
@@ -689,6 +689,8 @@ impl Languid {
         let this = cx.entity().downgrade();
         markdown::Copier {
             copied: self.copied.clone(),
+            selection: markdown::Selection::shown(cx),
+            focus: self.focus.clone(),
             copy: std::rc::Rc::new(move |key, text, cx: &mut App| {
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
                 let _ = this.update(cx, |this, cx| {
@@ -1742,7 +1744,7 @@ impl Languid {
                                 .rounded_bl(px(14.))
                                 .rounded_br(px(4.))
                                 .text_color(t.fg)
-                                .child(text.clone()),
+                                .child(markdown::selectable(format!("u{n}"), text, t, &copier)),
                         ),
                     );
                     last_user = true;
@@ -1966,6 +1968,13 @@ impl Render for Languid {
             .on_action(cx.listener(Self::new_thread))
             .on_action(cx.listener(Self::stop))
             .on_action(cx.listener(Self::open_palette))
+            .on_action(cx.listener(|_, _: &CopySelection, _, cx| {
+                if let Some(text) = cx.global::<markdown::Selection>().selected() {
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+                }
+            }))
+            // A press anywhere drops the selection; a press on text then starts a new one.
+            .capture_any_mouse_down(|_, _, cx| cx.global_mut::<markdown::Selection>().clear())
             .on_action(cx.listener(|this, _: &Agent1, _, cx| this.agent_n(0, cx)))
             .on_action(cx.listener(|this, _: &Agent2, _, cx| this.agent_n(1, cx)))
             .on_action(cx.listener(|this, _: &Agent3, _, cx| this.agent_n(2, cx)))
@@ -2015,11 +2024,13 @@ fn main() {
         .run(|cx: &mut App| {
             load_fonts(cx);
             input::bind_keys(cx);
+            cx.set_global(markdown::Selection::default());
             cx.bind_keys([
                 KeyBinding::new(crate::primary_key!("q"), Quit, None),
                 KeyBinding::new(crate::primary_key!("n"), NewThread, None),
                 KeyBinding::new("escape", Stop, None),
                 KeyBinding::new(crate::primary_key!("k"), Palette, None),
+                KeyBinding::new(crate::primary_key!("c"), CopySelection, None),
                 KeyBinding::new("escape", ClosePalette, Some("Palette")),
                 KeyBinding::new(crate::primary_key!("1"), Agent1, None),
                 KeyBinding::new(crate::primary_key!("2"), Agent2, None),
