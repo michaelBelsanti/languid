@@ -111,6 +111,15 @@ export async function saveValidation(owner: Actor, space: string, rec: { episode
   await new SpaceRepo(owner, space, owner.did).put(CHECKS_NSID, 'self', value as unknown as Record<string, unknown>)
 }
 
+/** The agent's corrections (src/corrections.ts), in its holdout space: none when the space isn't there yet. */
+export async function loadCorrections(owner: Actor, space: string) {
+  const { CORRECTION_NSID } = await import('./corrections.ts')
+  return new SpaceRepo(owner, space, owner.did).list<import('./corrections.ts').Correction>(CORRECTION_NSID).catch((e: unknown) => {
+    if (e instanceof XrpcError && (e.error === 'SpaceNotFound' || e.error === 'RecordNotFound')) return []
+    throw e
+  })
+}
+
 /** Moments the owner marked bad (languid train episodes mark-bad): episode ids or threads, in the holdout space. */
 export interface Marks {
   /** bad (the default): a known-bad moment; silent: silence was right there (an unanswered wake is never silent otherwise). */

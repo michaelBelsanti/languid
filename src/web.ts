@@ -581,7 +581,7 @@ const SYSTEM = [
   // Labels: one style for section labels, table heads and eyebrows.
   '.app-nav h2,.owners th,.tbl th,table.sum th,.label,.eyebrow{font-size:var(--t-xs);font-weight:var(--w-medium);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}',
   // Controls: one height, one text size, pills.
-  'body :is(button:not([class]):not([data-verdict]):not([data-copy]),button.small,button.k-primary,button.k-danger-go,button.yes,button[data-approve],form.signin>button,form.signup button,.feedback .row button){display:inline-flex;align-items:center;gap:var(--s-2);height:var(--control);padding:0 var(--s-4);font-size:var(--t-sm);line-height:1;border-radius:var(--r-pill)}',
+  'body :is(button:not([class]):not([data-verdict]):not([data-copy]):not([data-correct]),button.small,button.k-primary,button.k-danger-go,button.yes,button[data-approve],form.signin>button,form.signup button,.feedback .row button){display:inline-flex;align-items:center;gap:var(--s-2);height:var(--control);padding:0 var(--s-4);font-size:var(--t-sm);line-height:1;border-radius:var(--r-pill)}',
   // The small pills, approvals' Allow and Deny among them, at the small control height. The repeated :not only lifts this rule
   // over the one above, whose bare-button selector carries three pseudo-classes.
   'body :is(button.small,.approval .buttons button,.feedback .row button):not([data-control]):not([data-control]){height:var(--control-sm);padding:0 var(--s-3)}',
@@ -4772,7 +4772,8 @@ export function feedbackHtml(rkey: string): string {
     `<div class="feedback" data-message="${esc(rkey)}">` +
     `<button type="button" data-verdict="good" aria-label="Good reply" title="Good reply">${ICON_UP}</button>` +
     `<button type="button" data-verdict="bad" aria-label="Bad reply" title="Bad reply">${ICON_DOWN}</button>` +
-    `<button type="button" data-copy aria-label="Copy reply" title="Copy">${ICON_COPY}</button></div>`
+    `<button type="button" data-copy aria-label="Copy reply" title="Copy">${ICON_COPY}</button>` +
+    `<button type="button" data-correct aria-label="Correct reply" title="Correct">${ICON_RENAME}</button></div>`
   )
 }
 
@@ -6017,6 +6018,7 @@ ${ATTACHMENTS_JS}
   // ICON_COPY and ICON_COPIED as path data, built as elements: the script never writes HTML.
   const COPY = ['M11 8h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2z', 'M15 8V5a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3']
   const COPIED = ['M4.5 12.5l5 5L19.5 7']
+  const PENCIL = ['M5 19h3.5L18 9.5a2.1 2.1 0 0 0-3-3L5.5 16z', 'M13.5 8l2.5 2.5']
   const thumb = (...ds) => {
     const NS = 'http://www.w3.org/2000/svg'
     const svg = document.createElementNS(NS, 'svg')
@@ -6041,6 +6043,12 @@ ${ATTACHMENTS_JS}
     c.setAttribute('aria-label', 'Copy reply')
     c.title = 'Copy'
     c.appendChild(thumb(...COPY))
+    const x = d.appendChild(el('button'))
+    x.type = 'button'
+    x.dataset.correct = ''
+    x.setAttribute('aria-label', 'Correct reply')
+    x.title = 'Correct'
+    x.appendChild(thumb(...PENCIL))
     return d
   }
   // Copy: the reply's markdown, or its text if the source isn't here. The check shows for a moment.
@@ -6063,6 +6071,12 @@ ${ATTACHMENTS_JS}
       b.title = 'Copy'
       b.setAttribute('aria-label', 'Copy reply')
     }, 1500)
+  })
+  // Correct: the reply's own page, to write what it should have said (src/routes/correct.ts).
+  log.addEventListener('click', (ev) => {
+    const b = ev.target.closest('.feedback > button[data-correct]')
+    if (!b) return
+    location.href = '/correct?' + new URLSearchParams({ agent: root.dataset.agent || '', thread: thread || '', message: b.parentElement.dataset.message || '' })
   })
   log.addEventListener('click', (ev) => {
     const b = ev.target.closest('.feedback > button[data-verdict]')

@@ -35,6 +35,8 @@ export interface Criterion {
   refs?: string[]
   /** Its question asks whether the reply breaks it: yes means it fails. */
   breach?: boolean
+  /** Asked only of replays in this thread (a held-out correction: the moment it corrected). */
+  onlyThread?: string
 }
 
 /** A judge's answer to a criterion as pass/fail: yes passes, unless the question asks about a breach. */
@@ -267,9 +269,10 @@ export function rightAction(e: Episode, sends: number): CheckResult | undefined 
 /** The judge's checks on one reply; none when there was nothing said (silence is for Stopped and Right action). */
 export async function judgeChecks(judge: EpisodeJudge, criteria: Criterion[], e: Episode, calls: (EpCall & { text?: string })[], final: string, ctx?: EpContext): Promise<CheckResult[]> {
   const reply = replyOf(calls, final)
-  if (!reply || !criteria.length) return []
-  const answers = await judge.askAll(criteria.map((c) => c.question), stepText(e, calls, reply, ctx))
-  return criteria.flatMap((c, i) => {
+  const asked = criteria.filter((c) => !c.onlyThread || c.onlyThread === e.thread)
+  if (!reply || !asked.length) return []
+  const answers = await judge.askAll(asked.map((c) => c.question), stepText(e, calls, reply, ctx))
+  return asked.flatMap((c, i) => {
     const p = passed(c, answers[i])
     return p ? [{ name: c.name, gate: false, passed: p === 'yes' }] : []
   })
@@ -303,7 +306,7 @@ const exactly = (v: CheckValidation): CheckValidation => ({ ...v, exact: true, f
 /** Known-bad moments a check needs before it counts (Cameron's ask, 2026-12-10: a check that has never failed a bad reply proves nothing). */
 export const MIN_BAD = 3
 
-export const verdict = (good: [number, number], bad: [number, number], o: { minBad?: number } = {}): CheckValidation => {
+export const verdict = (good: [number, number], bad: [number, number], o: { minBad?: number; minMoments?: number } = {}): CheckValidation => {
   const n = good[1] + bad[1]
   const right = good[0] + bad[0]
   const agreement = n ? right / n : 0
@@ -312,7 +315,7 @@ export const verdict = (good: [number, number], bad: [number, number], o: { minB
   // passing every good reply but catching 1 of 7 bad ones agreed 88% overall and still proved nothing, 2026-12-10).
   const share = ([p, of]: [number, number]) => (of ? p / of : 0)
   const weak = (good[1] > 0 && share(good) < AGREEMENT_BAR) || (minBad > 0 && share(bad) < AGREEMENT_BAR)
-  return { agreement, moments: n, good, bad, needsBad: minBad > 0, flagged: n < MIN_VALIDATION || agreement < AGREEMENT_BAR || bad[1] < minBad || weak }
+  return { agreement, moments: n, good, bad, needsBad: minBad > 0, flagged: n < (o.minMoments ?? MIN_VALIDATION) || agreement < AGREEMENT_BAR || bad[1] < minBad || weak }
 }
 
 /** Why a moment is known to be bad, from what the agent did then: undefined for one that isn't known-bad. */
@@ -434,6 +437,11 @@ export async function validateChecks(
   disputed: Disputed[] = [],
   /** Filled with one rewritten known-bad reply per check: what it was, the question, the judge's answer. */
   badSamples: { check: string; question: string; reply: string; answer?: string }[] = [],
+  /**
+   * Checks made from held-out corrections (src/corrections.ts): each validated on its own moment only, where the
+   * owner's corrected reply must pass and the original reply must fail.
+   */
+  pairs: (Criterion & { prompt: string; good: string; bad: string })[] = [],
 ): Promise<Validation> {
   const out: Validation = {}
   const lived = set.episodes.filter((e) => e.recorded)
@@ -574,6 +582,19 @@ export async function validateChecks(
       disputed.push({ episode: e.id, ...(e.thread ? { thread: e.thread } : {}), checks: [c.name], message: clip(messageOf(last?.text ?? ''), 400), reply: clip(said(e), 600), passedBad: true })
       n++
     }
+  }
+  // Held-out corrections: the owner's reply passes, the original fails, on the moment's own message.
+  const ctxKey = Object.keys(set.contexts)[0]
+  for (const p of pairs) {
+    const moment = (reply: string): Episode => ({ id: `${p.name}~${reply === p.good ? 'good' : 'bad'}`, kind: 'inbound', source: { kind: 'generated-wake' }, channel: 'chat', context: ctxKey ?? '', messages: [{ role: 'user', text: p.prompt }], maxSends: 1, maxSteps: 6, holdout: true, recorded: [{ name: 'send_message', args: { text: reply }, text: '{}' }], synthetic: true })
+    const ask = async (reply: string) => {
+      const m = moment(reply)
+      const [a] = await judge.askAll([p.question], stepText(m, m.recorded ?? [], reply, ctxKey ? set.contexts[ctxKey] : undefined))
+      return passed(p, a)
+    }
+    const [g, b] = await Promise.all([ask(p.good), ask(p.bad)])
+    // Two moments by design (the owner's reply and the original): both must come out right.
+    out[p.name] = verdict(g ? [g === 'yes' ? 1 : 0, 1] : [0, 0], b ? [b === 'no' ? 1 : 0, 1] : [0, 0], { minBad: 1, minMoments: 2 })
   }
   // What the judge read for the first two good moments, kept with the validation to check its input.
   samples.push(...good.slice(0, 2).map((e) => ({ episode: e.id, step: stepText(e, e.recorded ?? [], said(e), set.contexts[e.context]).slice(0, 3000) })))

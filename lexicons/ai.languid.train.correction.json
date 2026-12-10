@@ -1,0 +1,47 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.train.correction",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "tid",
+      "description": "An owner's correction of one of their agent's replies, in the agent's holdout space: what it said (and thought) and what it should have said (and thought). The newest 30% of an agent's corrections are held out as checks; the rest train it.",
+      "record": {
+        "type": "object",
+        "required": ["source", "original", "corrected", "createdAt"],
+        "properties": {
+          "source": {
+            "type": "object",
+            "required": ["thread", "message"],
+            "properties": {
+              "thread": { "type": "string", "maxLength": 200 },
+              "message": { "type": "string", "maxLength": 200, "description": "The corrected reply's message record key." },
+              "step": { "type": "integer", "minimum": 0 }
+            }
+          },
+          "prompt": { "type": "string", "maxLength": 4000, "description": "What the agent was answering." },
+          "original": {
+            "type": "object",
+            "required": ["reply"],
+            "properties": {
+              "reply": { "type": "string", "maxLength": 8000 },
+              "reasoning": { "type": "string", "maxLength": 16000 }
+            }
+          },
+          "corrected": {
+            "type": "object",
+            "required": ["reply", "how"],
+            "properties": {
+              "reply": { "type": "string", "maxLength": 8000 },
+              "reasoning": { "type": "string", "maxLength": 16000 },
+              "how": { "type": "string", "knownValues": ["rewritten", "continued"] },
+              "model": { "type": "string", "maxLength": 300 }
+            }
+          },
+          "note": { "type": "string", "maxLength": 1000 },
+          "createdAt": { "type": "string", "format": "datetime" }
+        }
+      }
+    }
+  }
+}

@@ -18,7 +18,7 @@
               "required": ["ref", "at"],
               "properties": {
                 "ref": { "type": "string", "maxLength": 300, "description": "A thread key, an episode id or a wake's record." },
-                "kind": { "type": "string", "knownValues": ["bad", "silent"], "description": "bad (the default): a known-bad moment; silent: silence was right there." },
+                "kind": { "type": "string", "knownValues": ["bad", "silent", "good"], "description": "bad (the default): a known-bad moment; silent: silence was right there; good: the owner confirmed a reply a check had failed." },
                 "eval": { "type": "string", "maxLength": 130, "description": "An eval's check (eval:<name>) the moment is known-bad for." },
                 "note": { "type": "string", "maxLength": 500 },
                 "at": { "type": "string", "format": "datetime" }

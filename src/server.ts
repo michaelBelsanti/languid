@@ -18,6 +18,7 @@
 
 import { setBreachHandler, withEvalRun } from './eval-guard.ts'
 import { configureReplyGuard } from './reply-guard.ts'
+import { correctRoutes } from './routes/correct.ts'
 import { configureToolSchemaReport } from './strict-tools.ts'
 import { JUDGE_INPUT as JUDGE_INPUT_NOW } from './episode-checks.ts'
 import { hostAllowed, hostOf, normalizeDomain, withDomain } from './fetch-domains.ts'
@@ -5529,6 +5530,40 @@ export function createService(opts: ServeOptions) {
   const SCORE_CONTEXT_MS = 2 * 60_000
   /** How long a trainer's reward waits for a job worker before it's scored here. */
   const REPLY_CLAIM_WAIT_MS = 20_000
+  /**
+   * A reply to correct (src/corrections.ts, /correct): the agent's reply in a thread of the owner's, its reasoning when
+   * it was kept, and what it answered. Undefined for anything else.
+   */
+  const correctionSource = async (who: { did: string; handle?: string }, agent: string, thread: string, message: string) => {
+    const name = agentNameOf(reads.view(), agent) ?? agent
+    if (!agentsOf(reads.view(), who.did).includes(name)) return undefined
+    const h = await store(name, who.did)
+    if (!h.threads.some((t) => t.rkey === thread)) return undefined
+    await h.hydrate(thread)
+    const inThread = h.messages.filter((m) => m.value.thread === thread).sort((a, b) => (a.rkey < b.rkey ? -1 : 1))
+    const at = inThread.findIndex((m) => m.rkey === message && m.value.role === 'assistant')
+    if (at < 0) return undefined
+    type Part = { type: string; text?: string; thinking?: string; redacted?: boolean }
+    const parts = (inThread[at].value.parts ?? []) as Part[]
+    const reply = parts.filter((p) => p.type === 'text').map((p) => p.text ?? '').join('\n').trim()
+    const thinking = parts.filter((p) => p.type === 'thinking' && !p.redacted && p.thinking).map((p) => p.thinking!).join('\n\n').trim()
+    const asked = [...inThread.slice(0, at)].reverse().find((m) => m.value.role === 'user')
+    const prompt = ((asked?.value.parts ?? []) as Part[]).filter((p) => p.type === 'text').map((p) => p.text ?? '').join('\n').trim()
+    return { who: h.entry.agent.handle ?? name, prompt, reply, ...(thinking ? { reasoning: thinking } : {}), back: `${agentBase(name)}?thread=${encodeURIComponent(thread)}` }
+  }
+  /** Save a correction in the agent's holdout space (private, like its episodes); back to the thread. */
+  const saveCorrection = async (who: { did: string; handle?: string }, agent: string, thread: string, message: string, change: { reply: string; reasoning?: string; note?: string }) => {
+    const src = await correctionSource(who, agent, thread, message)
+    if (!src) throw new Error('That reply is not one of your agent\'s.')
+    const { correctionFrom, CORRECTION_NSID } = await import('./corrections.ts')
+    const c = correctionFrom({ thread, message, prompt: src.prompt, original: src.reply, originalReasoning: src.reasoning, reply: change.reply, ...(change.reasoning !== undefined ? { reasoning: change.reasoning } : {}), ...(change.note ? { note: change.note } : {}) })
+    const name = agentNameOf(reads.view(), agent) ?? agent
+    const { h, owner, evals } = await ownerEvals(name, { did: who.did, handle: who.handle, via: 'session' } as Caller)
+    const space = await evals.openHoldout(owner, h.entry)
+    await holdoutWrite(owner.did, h, () => new SpaceRepo(owner, space, owner.did).put(CORRECTION_NSID, tid(), { $type: CORRECTION_NSID, ...c } as unknown as Record<string, unknown>))
+    log(`training: ${who.handle ?? who.did} corrected ${name}'s reply ${message}`)
+    return { path: agentBase(name), suffix: `&thread=${encodeURIComponent(thread)}` }
+  }
   const holdoutWrite = async <T>(ownerDid: string, h: Harness, fn: () => Promise<T>): Promise<T> => {
     scoreContexts.delete(h.entry.name)
     try {
@@ -5641,7 +5676,11 @@ export function createService(opts: ServeOptions) {
     const evalMarks = new Map<string, Set<string>>()
     for (const m of marks) if (m.eval) evalMarks.set(m.ref, new Set([...(evalMarks.get(m.ref) ?? []), m.eval]))
     // The marks are part of what was validated: a new mark validates again.
-    const markKey = marks.map((m) => `${m.kind ?? 'bad'}:${m.ref}`).sort().join(',')
+    // Held-out corrections: a check each, asked only of replays of their own thread (src/corrections.ts).
+    const cx = await import('./corrections.ts')
+    const { heldOut } = cx.splitCorrections(await te.loadCorrections(owner, space))
+    const pairs = heldOut.map((r) => ({ ...cx.correctionCriterion(r.rkey, r.value), onlyThread: r.value.source.thread }))
+    const markKey = [...marks.map((m) => `${m.kind ?? 'bad'}:${m.ref}`), ...heldOut.map((r) => `rewrite:${r.rkey}`)].sort().join(',')
     // Within the record's 2,000 characters however many marks there are.
     const version = `${eps.version}|${markKey.length > 300 ? crypto.createHash('sha256').update(markKey).digest('hex').slice(0, 32) : markKey}`
     const had = o.fresh ? undefined : await te.loadValidation(owner, space)
@@ -5654,13 +5693,15 @@ export function createService(opts: ServeOptions) {
     const same = had && had.episodes === version && had.judge === judgeKey && canonical(had.criteria) === canonical(criteria)
     let validation = same ? had.validation : undefined
     if (!validation) {
-      validation = await withSource('eval', () => ec.validateChecks(eps.set, criteria, judge, marked, evalMarks, samples, rewriterFor(h), confirmed, disputed, badSamples))
+      validation = await withSource('eval', () => ec.validateChecks(eps.set, criteria, judge, marked, evalMarks, samples, rewriterFor(h), confirmed, disputed, badSamples, pairs))
       const v = validation
       await holdoutWrite(owner.did, h, () => te.saveValidation(owner, space, { episodes: version, ...(judgeKey ? { judge: judgeKey } : {}), criteria, validation: v, samples, disputed }))
       const flagged = Object.entries(validation).filter(([, v]) => v.flagged).map(([k]) => k)
       log(`training: validated ${Object.keys(validation).length} checks for ${h.entry.name}${flagged.length ? `; flagged ${flagged.join(', ')}` : ''}`)
     }
-    return { ...(judge ? { judge } : {}), criteria: judge ? criteria : [], validation, samples, badSamples }
+    // Scoring replays asks the held-out corrections' checks too, each only in its own thread.
+    const all = [...criteria, ...pairs.map(({ good: _g, bad: _b, prompt: _p, ...c }) => c)]
+    return { ...(judge ? { judge } : {}), criteria: judge ? all : [], validation, samples, badSamples }
   }
 
   // Scoring (src/train-eval.ts): checkpoints and the agent's current model on its held-out evals and episodes.
@@ -6793,7 +6834,11 @@ export function createService(opts: ServeOptions) {
     const { h, owner, evals } = await ownerEvals(agent, caller)
     const holdout = evals.holdoutSpace(h.entry)
     try {
-      const [stored, marks] = await Promise.all([te.loadEpisodes(owner, holdout), te.loadMarks(owner, holdout)])
+      const [stored, marked, corrections] = await Promise.all([te.loadEpisodes(owner, holdout), te.loadMarks(owner, holdout), te.loadCorrections(owner, holdout)])
+      // A corrected reply never trains as it was: its thread is left out, and the train share of corrections comes in
+      // as examples of the corrected reply instead (src/corrections.ts; the newest 30% stay held out as checks).
+      const cx = await import('./corrections.ts')
+      const marks = [...marked, ...corrections.map((r) => ({ ref: r.value.source.thread, at: r.value.createdAt }))]
       const threads = h.threadList({ runs: true, archived: true }).map((t) => t.rkey)
       // One thread at a time and gently, as generating episodes does: pages are served between them.
       const got = await ds.buildDataset({
@@ -6811,6 +6856,17 @@ export function createService(opts: ServeOptions) {
           })
         },
       })
+      const { train } = cx.splitCorrections(corrections)
+      let corrected = 0
+      for (const r of train) {
+        const t = await h.exportTrajectory(r.value.source.thread).catch((e: unknown) => void log(`training: no trajectory for ${h.entry.name}/${r.value.source.thread}: ${e instanceof Error ? e.message : e}`))
+        const ex = t ? cx.correctionExample(t as never, r.value) : undefined
+        if (!ex) continue
+        got.examples.push({ messages: ex.messages, tools: ex.tools, thread: r.value.source.thread, wakes: [] })
+        corrected++
+      }
+      got.stats.examples = got.examples.length
+      if (corrected) log(`training: ${corrected} of ${h.entry.name}'s ${train.length} training corrections in its data`)
       log(`training: ${caller.handle ?? caller.did} built ${got.stats.examples} examples from ${got.stats.threads} of ${h.entry.name}'s threads (${got.stats.heldOut} turns held out)${key ? ` for run ${key}` : ''}: ${JSON.stringify(got.stats.excluded)}`)
       if (key) {
         if (!got.examples.length) throw new Error(`${h.entry.name} has no turns to train on yet`)
@@ -15594,6 +15650,7 @@ export function createService(opts: ServeOptions) {
       resolveHandle: (handle) => resolveHandle(reads.view().pds, handle),
       setPassword: (did, password) => setAccountPassword(reads.view().pds, did, password),
     }),
+    ...correctRoutes(pageCtx, { load: correctionSource, save: saveCorrection }),
     ...trainingRoutes(pageCtx, { training, canTrain, promote: promoteCheckpoint, evaluate: (who, key) => evaluateRun(who as Caller, key), scoreCurrent: async (who, key) => {
       // The cap is the estimate with room to spare, so a run the owner saw the price of finishes, and one far over it stops.
       const est = await estimateRun(who as Caller, key)

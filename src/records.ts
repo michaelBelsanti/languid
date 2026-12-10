@@ -69,6 +69,7 @@ export const NSID = {
   trainEpisodes: 'ai.languid.train.episodes',
   trainChecks: 'ai.languid.train.checks',
   trainMarks: 'ai.languid.train.marks',
+  trainCorrection: 'ai.languid.train.correction',
   /** One change the agent made to its account through ai.languid.account.applyWrites, with the record before and after (src/account-writes.ts). */
   accountChange: 'ai.languid.account.change',
   /** The agent's MCP servers and tool modes (src/mcp-config.ts), rkey "self". Only the service writes it, signed. */

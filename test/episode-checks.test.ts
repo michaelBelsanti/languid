@@ -192,9 +192,10 @@ test('pages: each check’s agreement on the Training page, a Checks table on th
 test('the training lexicons are valid and the records the service writes fit them', () => {
   const root = path.resolve(import.meta.dirname, '..')
   const files = fs.readdirSync(path.join(root, 'lexicons')).filter((f) => f.startsWith('ai.languid.train.'))
-  assert.deepEqual(files.sort(), ['ai.languid.train.checks.json', 'ai.languid.train.episodes.json', 'ai.languid.train.marks.json', 'ai.languid.train.metrics.json'])
+  assert.deepEqual(files.sort(), ['ai.languid.train.checks.json', 'ai.languid.train.correction.json', 'ai.languid.train.episodes.json', 'ai.languid.train.marks.json', 'ai.languid.train.metrics.json'])
   const lex = new Lexicons(files.map((f) => JSON.parse(fs.readFileSync(path.join(root, 'lexicons', f), 'utf8'))))
   lex.assertValidRecord('ai.languid.train.metrics', { $type: 'ai.languid.train.metrics', scale: 10000, series: [{ name: 'reward/stopped', points: [[1, 5000], [2, 7500]] }] })
+  lex.assertValidRecord('ai.languid.train.correction', { $type: 'ai.languid.train.correction', source: { thread: 't', message: 'm' }, original: { reply: 'a' }, corrected: { reply: 'b', how: 'rewritten' }, createdAt: at })
   lex.assertValidRecord('ai.languid.train.checks', { $type: 'ai.languid.train.checks', episodes: 'bafy', criteria: [{ name: 'grounded', question: 'q?' }], checks: { grounded: { agreement: 950 } }, at })
   assert.throws(() => lex.assertValidRecord('ai.languid.train.metrics', { $type: 'ai.languid.train.metrics', scale: 10000, series: [{ name: 'loss', points: [[1, 0.5]] }] }))
 })
