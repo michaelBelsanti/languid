@@ -433,7 +433,15 @@ export interface TrialOptions {
  * One trial: seed the agent (loaded, fresh), run each step, grade it. A failed gate skips later
  * steps. Never throws for the agent's failures; they're in the outcome.
  */
+/**
+ * Trials are paused on the hosted service (2026-12-10: eval trials looked to be posting to Bluesky for real) until
+ * LANGUID_TRIALS=on. A laptop, a self-host and the tests run them as before.
+ */
+export const trialsPaused = (env: NodeJS.ProcessEnv = process.env) => !!env.FLY_APP_NAME && env.LANGUID_TRIALS !== 'on'
+export const TRIALS_PAUSED = 'Trials are paused on this service while a leak is fixed.'
+
 export async function runTrial(h: Harness, c: EvalCase, opts: TrialOptions = {}): Promise<TrialOutcome> {
+  if (trialsPaused()) throw new Error(TRIALS_PAUSED)
   const t0 = Date.now()
   const checks: CheckResult[] = []
   const weights = new Map(c.steps.flatMap((s) => (s.checks ?? []).map((k) => [k.id, k.weight ?? 1] as const)))
@@ -1306,6 +1314,7 @@ export function shownEvalRun<T extends { status?: string; createdAt?: string; er
  * included. Held-out cases' results go in the holdout space, and the run keeps only their summary.
  */
 export async function evalAgent(state: State, entry: AgentEntry, cases: CaseRef[], actors: EvalActors, opts: EvalOptions) {
+  if (trialsPaused()) throw new Error(TRIALS_PAUSED)
   if (!cases.length) throw new Error('no cases to run; add some with: languid eval add <agent> <case.json | dir>')
   if (actors.authority.did !== entry.owner) throw new Error(`only ${entry.name}'s owner can make its scratch spaces`)
   if (opts.sink && cases.some((c) => c.author === 'holdout')) throw new Error('held-out cases never run into a training space')

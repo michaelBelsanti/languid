@@ -5440,6 +5440,8 @@ export function createService(opts: ServeOptions) {
   // credit, is marked failed instead and waits for its owner's click. A minute after start, one run at a time.
   setTimeout(() => {
     void (async () => {
+      // Not while trials are paused (evals.ts trialsPaused): scoring a checkpoint runs its held-out Standards as trials.
+      if ((await import('./evals.ts')).trialsPaused()) return log('training: not resuming evaluations: trials are paused')
       for (const [owner, keys] of Object.entries(reads.view().trainingRuns ?? {})) {
         if (!keys.length) continue
         for (const { key, run } of await training.list(owner).catch(() => [])) {
@@ -5463,6 +5465,7 @@ export function createService(opts: ServeOptions) {
   // own scores, under a small cap: its Standards and the judge still spend a little of the owner's credit. A paid base
   // waits for Evaluate. The current model is never scored here.
   training.onCheckpoint = (owner, key, added) => {
+    if (process.env.FLY_APP_NAME && process.env.LANGUID_TRIALS !== 'on') return log(`training: not scoring new checkpoints of ${key}: trials are paused`)
     void (async () => {
       const view = await training.get(owner, key)
       if (!view || !freeRun(view.run)) return log(`training: not scoring new checkpoints of ${key} on their own: ${view?.run.base ?? 'the run'} isn't free to sample`)
