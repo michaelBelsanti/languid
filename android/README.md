@@ -9,7 +9,7 @@ What works:
 - **Sign in** through the browser, as `languid login` does: the app shows a code and opens the sign-in page.
 - **Home**: what waits on you, and the agent's latest threads.
 - **Inbox**: every agent's waiting actions, with Allow, Always allow (when the service offers it) and Deny.
-- **Agent switcher**: the middle of the dock.
+- **Agent switcher**: the agent's name in the page header. The dock holds Home, Inbox, Threads and New thread.
 - **Threads** and **Chat**: a thread's history, new messages with the reply as it's written, Stop.
 - **Light and dark**, following the system.
 

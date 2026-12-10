@@ -122,7 +122,6 @@ fun Main(m: AppModel) {
                 Screen.Threads -> ThreadsScreen(m)
                 Screen.Chat -> ChatScreen(m)
             }
-            if (m.offline) Box(Modifier.align(Alignment.TopEnd).padding(14.dp)) { Badge("Offline") }
         }
         if (m.screen == Screen.Home || m.screen == Screen.Chat) Composer(m)
         Dock(m)
@@ -140,17 +139,10 @@ fun Badge(text: String) {
 
 @Composable
 fun Dock(m: AppModel) {
-    val c = T.c
-    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        DockSlot(m.screen == Screen.Home && !m.switcher, { m.switcher = false; m.screen = Screen.Home }) { Glyph(Icons.home, it, 24.dp) }
-        DockSlot(m.screen == Screen.Inbox && !m.switcher, { m.switcher = false; m.screen = Screen.Inbox }, count = m.approvals.size) { AskGlyph(it, 24.dp) }
-        DockSlot(m.switcher, { m.switcher = !m.switcher }, padH = 12.dp) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(m.agent?.let(m::label) ?: "Agents", T.name.copy(color = it, fontSize = 15.sp, lineHeight = 20.sp), Modifier.widthIn(max = 110.dp), maxLines = 1)
-                Glyph(Icons.down, c.muted, 12.dp)
-            }
-        }
-        DockSlot(m.screen == Screen.Threads && !m.switcher, { m.switcher = false; m.loadThreads(); m.screen = Screen.Threads }) { ThreadsGlyph(it, 24.dp) }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+        DockSlot(m.screen == Screen.Home, { m.switcher = false; m.screen = Screen.Home }) { Glyph(Icons.home, it, 24.dp) }
+        DockSlot(m.screen == Screen.Inbox, { m.switcher = false; m.screen = Screen.Inbox }, count = m.approvals.size) { AskGlyph(it, 24.dp) }
+        DockSlot(m.screen == Screen.Threads, { m.switcher = false; m.loadThreads(); m.screen = Screen.Threads }) { ThreadsGlyph(it, 24.dp) }
         DockSlot(false, { m.switcher = false; m.newThread() }) { Glyph(Icons.compose, it, 22.dp) }
     }
 }
@@ -171,16 +163,36 @@ fun DockSlot(on: Boolean, onClick: () -> Unit, count: Int = 0, padH: Dp = 0.dp, 
     }
 }
 
+/** The page header on every signed-in screen: the agent's name opens the switcher, as on the web. */
 @Composable
-fun Header(title: String) {
-    Text(title, T.title.copy(color = T.c.fg), Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 8.dp))
+fun AgentHeader(m: AppModel, sub: String = "", onBack: (() -> Unit)? = null) {
+    val c = T.c
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = if (onBack != null) 14.dp else 20.dp, end = 14.dp, top = 8.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        onBack?.let { back ->
+            Box(Modifier.size(40.dp).clip(CircleShape).border(1.dp, c.line, CircleShape).clickable(onClick = back), contentAlignment = Alignment.Center) { Glyph(Icons.back, c.fg, 18.dp) }
+        }
+        Column(Modifier.weight(1f)) {
+            Row(
+                Modifier.clip(Block).clickable { m.switcher = !m.switcher }.padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(m.agent?.let(m::label) ?: "Agents", T.name.copy(color = c.fg, fontSize = 22.sp, lineHeight = 28.sp), Modifier.weight(1f, fill = false), maxLines = 1)
+                Glyph(Icons.down, c.muted, 12.dp)
+            }
+            if (sub.isNotBlank()) Text(sub, T.xs.copy(color = c.muted), maxLines = 1)
+        }
+        if (m.offline) Badge("Offline")
+    }
 }
 
 @Composable
 fun HomeScreen(m: AppModel) {
-    val c = T.c
+    Column(Modifier.fillMaxSize()) {
+    AgentHeader(m)
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
-        item { Text("Home", T.title.copy(color = c.fg), Modifier.padding(top = 20.dp, bottom = 12.dp)) }
         if (m.approvals.isNotEmpty()) {
             item {
                 Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -193,15 +205,19 @@ fun HomeScreen(m: AppModel) {
         item { Label("Threads", Modifier.padding(top = 18.dp, bottom = 4.dp)) }
         items(m.threads.take(6), key = { "t" + it.rkey }) { ThreadRow(m, it) }
     }
+    }
 }
 
 @Composable
 fun InboxScreen(m: AppModel) {
     LaunchedEffect(Unit) { m.refreshInbox() }
+    Column(Modifier.fillMaxSize()) {
+    AgentHeader(m)
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
-        item { Text("Inbox", T.title.copy(color = T.c.fg), Modifier.padding(top = 20.dp, bottom = 8.dp)) }
+        item { Label("Inbox", Modifier.padding(top = 6.dp, bottom = 4.dp)) }
         if (m.approvals.isEmpty()) item { Empty("Nothing waiting") }
         items(m.approvals, key = { it.uri }) { ApprovalRow(m, it, compact = false) }
+    }
     }
 }
 
@@ -233,10 +249,13 @@ fun ApprovalRow(m: AppModel, a: Approval, compact: Boolean) {
 
 @Composable
 fun ThreadsScreen(m: AppModel) {
+    Column(Modifier.fillMaxSize()) {
+    AgentHeader(m)
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
-        item { Text("Threads", T.title.copy(color = T.c.fg), Modifier.padding(top = 20.dp, bottom = 8.dp)) }
+        item { Label("Threads", Modifier.padding(top = 6.dp, bottom = 4.dp)) }
         if (m.threads.isEmpty()) item { Empty("No threads") }
         items(m.threads, key = { it.rkey }) { ThreadRow(m, it) }
+    }
     }
 }
 
@@ -266,13 +285,7 @@ fun ChatScreen(m: AppModel) {
     val count = m.turns.size + (if (m.live != null) 1 else 0)
     LaunchedEffect(count, m.live?.partial) { if (count > 0) list.animateScrollToItem(count - 1) }
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(Modifier.size(40.dp).clip(CircleShape).border(1.dp, c.line, CircleShape).clickable { m.screen = Screen.Threads }, contentAlignment = Alignment.Center) { Glyph(Icons.back, c.fg, 18.dp) }
-            Column(Modifier.weight(1f)) {
-                Text(m.agent?.let(m::label).orEmpty(), T.name.copy(color = c.fg))
-                if (m.threadName.isNotBlank()) Text(m.threadName, T.xs.copy(color = c.muted), maxLines = 1)
-            }
-        }
+        AgentHeader(m, sub = m.threadName, onBack = { m.screen = Screen.Threads })
         LazyColumn(Modifier.weight(1f).padding(horizontal = 18.dp), state = list, verticalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
             items(m.turns.size) { i ->
                 when (val t = m.turns[i]) {
@@ -373,7 +386,7 @@ fun Switcher(m: AppModel) {
     val s = m.session ?: return
     Box(Modifier.fillMaxSize().background(if (c.dark) androidx.compose.ui.graphics.Color(0x80000000) else androidx.compose.ui.graphics.Color(0x38000000)).clickable { m.switcher = false }) {
         Column(
-            Modifier.align(Alignment.BottomCenter).systemBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = 64.dp)
+            Modifier.align(Alignment.TopCenter).padding(start = 12.dp, end = 12.dp, top = 60.dp)
                 .clip(Panel).background(c.bg).border(1.dp, c.line, Panel).clickable(enabled = false) {}.padding(16.dp),
         ) {
             Label("Agents", Modifier.padding(bottom = 4.dp))
