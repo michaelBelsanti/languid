@@ -335,6 +335,8 @@ export interface EvalHost {
 
 /** A thread with at most this many records to read back has them read one by one; a longer one is paged. */
 const HYDRATE_ONE_BY_ONE = 60
+/** How long a client-run call's context waits for its reply to be recorded (a client records it as soon as the stream ends). */
+const HELD_CONTEXT_MS = 15 * 60_000
 /** How many threads hydrateAll reads back at once: dozens at a time blocked the event loop for seconds. */
 export const HYDRATE_THREADS_AT_ONCE = 4
 /** Collections whose records are stubbed when their thread goes idle (stubMessage, stubCall, stubResult). */
@@ -3067,7 +3069,9 @@ export class AgentStore {
     if (!blob) {
       try {
         blob = (await this.session.upload<{ blob: BlobRef }>('com.atproto.repo.uploadBlob', bytes, 'application/json')).blob
-      } catch {
+      } catch (e) {
+        // The reply is written without it, and its trajectory has no ${kind}: say so, not silently.
+        console.error(`${this.entry.name}: the ${kind} snapshot wasn't stored: ${e instanceof Error ? e.message : String(e)}`)
         return undefined
       }
     }
@@ -3115,6 +3119,32 @@ export class AgentStore {
       ...env,
     }
     return { ...(sys ? { system: sys } : {}), ...(tools ? { tools } : {}), ...(permissions ? { permissions } : {}), env: e }
+  }
+
+  /**
+   * What a client-run model call (ai.languid.model.stream) saw, waiting for the client to record its
+   * reply (ai.languid.message.record), by thread and the reply's timestamp: the service made the call,
+   * so the reply's record carries the prompt and tools it was sent, as a service-run reply's does.
+   */
+  private heldContexts = new Map<string, { context: StepContext; requestAt: number; latencyMs: number; at: number }>()
+
+  /** Keep a client-run call's context until its reply is recorded (takeStepContext). */
+  holdStepContext(thread: string, timestamp: number, held: { context: StepContext; requestAt: number; latencyMs: number }) {
+    const now = Date.now()
+    for (const [k, v] of this.heldContexts) if (now - v.at > HELD_CONTEXT_MS) this.heldContexts.delete(k)
+    this.heldContexts.set(`${thread}|${timestamp}`, { ...held, at: now })
+    while (this.heldContexts.size > 64) this.heldContexts.delete(this.heldContexts.keys().next().value as string)
+  }
+
+  /** The held context of the client-run call that produced the reply with this timestamp, once; undefined if none. */
+  takeStepContext(thread: string, timestamp: unknown): { context: StepContext; requestAt: number; latencyMs: number } | undefined {
+    if (typeof timestamp !== 'number') return undefined
+    const key = `${thread}|${timestamp}`
+    const held = this.heldContexts.get(key)
+    if (!held) return undefined
+    this.heldContexts.delete(key)
+    if (Date.now() - held.at > HELD_CONTEXT_MS) return undefined
+    return { context: held.context, requestAt: held.requestAt, latencyMs: held.latencyMs }
   }
 
   /** Parsed snapshot blobs lately read for exports, by CID. */

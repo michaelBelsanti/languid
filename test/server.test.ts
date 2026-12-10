@@ -427,6 +427,20 @@ test('service records turns, compiles context, and runs tools', { skip: skipWith
   }])
   const imageReply = await client.streamModel(label, imageThread).result()
   assert.equal(imageReply.stopReason, 'stop', imageReply.errorMessage ?? '')
+  // The reply pi records keeps what the service sent the model: the prompt and the exact tools offered.
+  await client.recordMessage(imageThread, imageReply, { computer: 'box' })
+  const clientTraj = await client.exportTrajectory(imageThread)
+  const streamedStep = clientTraj.steps.filter((x) => x.source === 'agent').at(-1)!
+  assert.equal(streamedStep.message, 'I can see the image')
+  assert.ok(streamedStep.extra?.tools_sha256 && streamedStep.extra?.system_sha256, 'a client-run reply records its context snapshots')
+  assert.ok(clientTraj.agent.tool_definitions?.some((d) => d.function.name === 'read'), 'the tools the call was offered, computer tools included')
+  assert.equal(clientTraj.steps[0].source, 'system')
+  assert.notEqual(clientTraj.steps[0].extra?.reconstructed, true, 'the system prompt sent, not one reconstructed')
+  // A reply the service didn't make (no held call with its timestamp) gets no context.
+  await client.recordMessage(imageThread, { role: 'user', content: 'and again', timestamp: Date.now() })
+  await client.recordMessage(imageThread, assistant([{ type: 'text', text: 'made elsewhere' }], 'stop'))
+  const unheld = (await client.exportTrajectory(imageThread)).steps.filter((x) => x.source === 'agent').at(-1)!
+  assert.equal(unheld.extra?.tools_sha256, undefined)
   await assert.rejects(new LanguidClient(url, 'wrong', entry.name).getContext(imageThread), /401|AuthRequired/)
   const { AgentStore } = await import('../src/store.ts')
   const imageSession = await agentSession(state, entry)

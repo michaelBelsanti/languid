@@ -232,6 +232,7 @@ import type { PendingSignIn } from './inbox-page.ts'
 import { COLIBRI_APPVIEW_SCOPE, scopesOfExtra, stampClientScopes } from './scopes.ts'
 import { AgentTelemetry, clientReport, errorReport, feedbackRecord, languidVersion, replyRecord, scrub, setTelemetryRecipient, TELEMETRY_RECIPIENT, TelemetryError, type ErrorReport, type FeedbackItem, type Source } from './telemetry.ts'
 import { isAdmin } from './admins.ts'
+import type { StepContext } from './trace.ts'
 import type { AgentActivity } from './signups.ts'
 import { describeRequest, describeScope, needsSignIn, onlySpaces, REQUEST_SCOPES, requestsOf, requestText, type ScopeChange } from './scope-change.ts'
 import { checkScopeChange, lexiconDoc, lexiconPublished } from './scope-check.ts'
@@ -4858,7 +4859,9 @@ export function createService(opts: ServeOptions) {
         } else if (message.role === 'toolResult') await s.persistToolResult(th, message as ToolResultMessage)
         else if (message.role === 'assistant') {
           await refreshRunners(s)
-          await s.persistAssistant(th, message as AssistantMessage, sessionOf(s, { computer, cwd }))
+          // A reply to a call this service made for the client (ai.languid.model.stream): its record keeps what the call was sent.
+          const held = s.takeStepContext(th, (message as AssistantMessage).timestamp)
+          await s.persistAssistant(th, message as AssistantMessage, sessionOf(s, { computer, cwd }), held ?? {})
           const calls = (message as AssistantMessage).content.filter((b) => b.type === 'toolCall')
           return {
             calls: calls.map((tc) => {
@@ -7365,6 +7368,9 @@ export function createService(opts: ServeOptions) {
     let model
     let messages
     let stream: ReturnType<Models['streamSimple']>
+    let contextOf: Promise<StepContext | undefined> | undefined
+    let heldThread: string | undefined
+    const requestAt = Date.now()
     try {
       s = await store(input.agent, caller.did)
       await refreshRunners(s)
@@ -7406,10 +7412,25 @@ export function createService(opts: ServeOptions) {
       }
       const notices = await s.turnNotices(thread)
       await s.restorePrompt(thread).catch((e) => log(`restoring the prompt of ${thread} failed: ${e?.message ?? e}`))
-      const compiled = s.compileRequest(thread, tools, { ...sessionOf(s, input), ...(notices.length ? { notices } : {}) })
+      const session = { ...sessionOf(s, input), ...(notices.length ? { notices } : {}) }
+      const compiled = s.compileRequest(thread, tools, session)
       messages = compiled.messages
       // The app runs this turn and reports the reply itself, so nothing records the update: kept from now on, in memory.
       compiled.prompt.commit(s.liveMessages(thread).at(-1)?.rkey)
+      // What this call is sent (the prompt and the exact tools), stored while it streams and kept for the
+      // reply the client records (ai.languid.message.record), as a service-run reply's is (src/harness.ts).
+      const first = messages[0]?.role === 'system' ? messages[0] : undefined
+      const { update, base, sections } = compiled.prompt
+      const h = s
+      contextOf = h.stepContext(first, session).then((c) => {
+        if (update) c.update = update
+        if (update || base) c.prompt = { base, sections }
+        return c
+      }, (e: unknown) => {
+        log(`ai.languid.model.stream ${h.entry.name}: the step's context wasn't stored: ${e instanceof Error ? e.message : String(e)}`)
+        return undefined
+      })
+      heldThread = thread
       const [m, msgs] = [model, messages]
       stream = withSource('pi', () => s.models.streamSimple(m, { messages: msgs } as any, {
         signal: abort.signal,
@@ -7435,6 +7456,16 @@ export function createService(opts: ServeOptions) {
       const out: any = { ...event }
       if (event.type === 'text_delta' || event.type === 'thinking_delta') delete out.partial
       if (event.type === 'done' || event.type === 'error') stop = event.type === 'done' ? event.reason : `${event.reason}: ${event.error.errorMessage ?? ''}`
+      // Held before the client hears the reply is done, so its record finds the context (store.takeStepContext).
+      if ((event.type === 'done' || event.type === 'error') && contextOf && heldThread) {
+        const final = event.type === 'done' ? event.message : event.error
+        const context = await contextOf
+        if (context) {
+          const requested = `${model.provider}/${model.id}`
+          if (final.provider && final.model && `${final.provider}/${final.model}` !== requested) context.env = { ...context.env, requested }
+          s.holdStepContext(heldThread, final.timestamp, { context, requestAt, latencyMs: Date.now() - requestAt })
+        }
+      }
       if (event.type === 'error' && event.reason === 'error') {
         const err = Object.assign(new Error(event.error.errorMessage ?? 'the model call failed'), { name: 'ModelError', stack: undefined })
         reportError(s.entry.name, 'model', err, { method: 'ai.languid.model.stream', provider: model.provider, model: model.id })
