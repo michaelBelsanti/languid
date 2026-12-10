@@ -201,6 +201,8 @@ export interface State {
    * by id, the agent, kind, input and how far it got. Finished ones are kept a day.
    */
   trainingJobs?: Record<string, import('./train-jobs.ts').TrainJobState>
+  /** Each agent's baseline, by agent name (training.ts Baseline): its model scored on a fixed, capped sample. */
+  trainingBaselines?: Record<string, import('./training.ts').Baseline>
   /**
    * Old layout: space authority accounts this installation made on its own PDS, one per owner, by
    * owner DID. New spaces belong to the owner's own DID; these stay known (so `admin prune` leaves

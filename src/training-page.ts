@@ -43,6 +43,11 @@ const CSS =
   '.tr-ck .k-title{display:block}.tr-ck .vs{color:var(--muted)}.tr-ck td:nth-child(n+2){width:1%}.tr-ck td:last-child .k-tag{margin-right:var(--s-2)}.tr-ck form{display:inline}.tr-ck button{height:var(--control-sm);padding:0 var(--s-3);font-size:var(--t-xs)}' +
   '.tr-val{margin:0 0 var(--s-3);padding:0 var(--s-2)}.tr-val td.n,.tr-val th.n{text-align:right;white-space:nowrap}.tr-val td:last-child{text-align:right;width:1%;white-space:nowrap}.tr-cks td.n,.tr-cks th.n{text-align:right;white-space:nowrap}.tr-cks td:first-child{white-space:nowrap}' +
   '.k-head .k-acts{align-items:center}.tr-tags{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:var(--s-1)}' +
+  // The cost beside Evaluate: a plain tag, the details on hover. Stop run asks first, in a small box under the button.
+  '.tr-cost{cursor:help}.tr-confirm{position:relative}.tr-confirm>summary{list-style:none;cursor:pointer;display:inline-flex;align-items:center;height:var(--control);padding:0 var(--s-4);border:var(--hairline) solid var(--muted);border-radius:var(--r-pill);font-size:var(--t-sm);line-height:1;color:var(--fg);white-space:nowrap}.tr-confirm>summary:hover,.tr-confirm[open]>summary{border-color:var(--fg);background:var(--tint2)}.tr-confirm>summary::-webkit-details-marker{display:none}' +
+  '.tr-confirm-box{position:absolute;right:0;top:calc(100% + var(--s-2));z-index:2;width:16rem;padding:var(--s-3);background:var(--bg);border:var(--hairline) solid var(--muted);border-radius:var(--r-2,8px);box-shadow:0 4px 16px rgba(0,0,0,.12)}' +
+  '.tr-confirm-box p{margin:0 0 var(--s-3);font-size:var(--t-sm)}.tr-confirm-box form{display:flex;justify-content:flex-end}' +
+  '.tr-base{display:block;font-size:var(--t-sm);color:var(--muted);padding-top:var(--s-1)}' +
   // A phone: Model, Evals and Stopping in a row, the gate and Use on a line under it; no Step or Cost.
   '@media (max-width:40rem){.tr-ck,.tr-ck thead,.tr-ck tbody{display:block}.tr-ck tr{display:grid;grid-template-columns:minmax(0,1fr) 5.5rem 5.5rem;align-items:center;border-bottom:var(--hairline) solid var(--hair)}' +
   '.tr-ck th,.tr-ck td{border-bottom:0}.tr-ck tr>:nth-child(2),.tr-ck tr>:nth-child(5),.tr-ck th:last-child{display:none}.tr-ck td:last-child{grid-column:1/-1;text-align:left;padding-top:0}.tr-ck td:last-child:empty{display:none}}' +
@@ -84,6 +89,8 @@ export interface AgentCases {
   evals: number
   /** A job going for the agent: Generating (episodes) or Validating (checks). */
   busy?: string
+  /** Its baseline in a few words (training.ts baselineLine): read-only, made on its own. */
+  baseline?: string
   /** Each check's validation: agreement (0 to 1) over how many moments, and whether it is flagged (left out of rewards and the gate). */
   checks?: { name: string; title?: string; question?: string; agreement: number; moments: number; bad?: number; exact?: boolean; flagged: boolean }[]
 }
@@ -111,7 +118,7 @@ export function trainingPage(v: { runs: { key: string; run: TrainRun }[]; now: n
       .join('')
     return (
       `<li><div class="k-row"><span class="k-main"><span class="k-title">${esc(c.agent)}</span>` +
-      `<span class="k-sub">${total ? `${total} episodes · ${c.holdout} held out` : 'No episodes'} · ${c.evals} held-out evals</span></span><span class="tr-tags">${c.busy ? tag(c.busy, 'on') : ''}${tags}</span></div>` +
+      `<span class="k-sub">${total ? `${total} episodes · ${c.holdout} held out` : 'No episodes'} · ${c.evals} held-out evals${c.baseline ? `<span class="tr-base">${esc(c.baseline)}</span>` : ''}</span></span><span class="tr-tags">${c.busy ? tag(c.busy, 'on') : ''}${tags}</span></div>` +
       (checks ? `<table class="tr-table tr-val"><thead><tr><th>Check</th><th class="n">Validation</th><th></th></tr></thead><tbody>${checks}</tbody></table>` : '') +
       `</li>`
     )
@@ -290,7 +297,11 @@ export interface RunPageView {
   /** The agent's handle, which the page shows for it. */
   agentHandle?: string
   /** What scoring the agent's current model would cost (server-estimated), and whether its scores are current already. */
-  currentCost?: { usd: number; reusable: boolean; modelName: string; evaluateLabel?: string }
+  currentCost?: { usd: number; reusable: boolean; modelName: string; evaluateLabel?: string; evaluateTag?: string; evaluateTitle?: string }
+  /** The base's readable name ("from void-tools-v6 step 150") when it is one of the owner's checkpoints; the path on hover. */
+  baseName?: string
+  /** The row the checkpoints are compared with is the agent's baseline (training.ts Baseline), not this run's own. */
+  baseline?: boolean
   notice?: { text: string; error?: boolean }
 }
 
@@ -313,15 +324,21 @@ export function runPage(v: RunPageView): Page {
   const post = (action: string, label: string, extra = '', attrs = '') => `<form method="post" action="${TRAINING_PATH}/${key}"><input type="hidden" name="action" value="${action}">${extra}<button${attrs}>${esc(label)}</button></form>`
   // After a failed evaluation the button says so: the way to retry is the same button.
   const failedOnce = v.view.checkpoints.some((c) => c.scores?.status === 'failed' || c.attempt?.status === 'failed' || v.gates?.[c.step]?.label.startsWith('Evaluation failed'))
-  // Scoring the current model spends the owner's credit: its own button, with the estimate on it, never part of Evaluate.
+  // Buttons say only what they do (Cameron, 2026-12-10: "what do these buttons mean"). While the run trains: Stop run,
+  // asked twice. Once it has ended: Evaluate, its cost in a tag beside it, the cap and how sampling is billed on hover.
+  // No baseline button: the agent's baseline is made on its own when the gate first needs it.
   const cc = v.currentCost
-  const acts =
-    (cc && !cc.reusable ? post('score-current', `Score ${cc.modelName} · about ${money(cc.usd)}`, '', busy ? ' disabled' : '') : '') +
-    (v.view.checkpoints.length ? post('evaluate', busy ? 'Evaluating' : `${failedOnce ? 'Evaluate again' : 'Evaluate'}${cc?.evaluateLabel ? ` · ${cc.evaluateLabel}` : ''}`, '', busy ? ' disabled' : '') : '') +
-    (stoppable ? post('stop', 'Stop') : '')
+  const costTag = cc?.evaluateTag && !busy ? `<span class="k-tag tr-cost" title="${esc(cc.evaluateTitle ?? '')}">${esc(cc.evaluateTag)}</span>` : ''
+  const stop = `<details class="tr-confirm"><summary class="k-btn">Stop run</summary><div class="tr-confirm-box"><p>Stop training ${esc(run.name)}? Checkpoints so far stay.</p>${post('stop', 'Stop run')}</div></details>`
+  const acts = stoppable
+    ? stop
+    : v.view.checkpoints.length
+      ? `${post('evaluate', busy ? 'Evaluating' : failedOnce ? 'Evaluate again' : 'Evaluate', '', busy ? ' disabled' : '')}${costTag}`
+      : ''
   const settingsKnown = run.settings.rank > 0
   const who = v.agentHandle ?? run.agent
-  const facts = [who, METHOD_NAME[run.method] ?? run.method, modelName(run.base), ...(settingsKnown ? [`LoRA ${run.settings.rank}`] : []), statusLine(run, lastPointStep(v.view))].map(esc).join(' · ')
+  const base = v.baseName ? `<span title="${esc(run.base)}">${esc(v.baseName)}</span>` : `<span title="${esc(run.base)}">${esc(modelName(run.base))}</span>`
+  const facts = [esc(who), esc(METHOD_NAME[run.method] ?? run.method), base, ...(settingsKnown ? [esc(`LoRA ${run.settings.rank}`)] : []), esc(statusLine(run, lastPointStep(v.view)))].join(' · ')
   const tags = `${runTag(run)}${run.cost !== undefined ? `<span class="k-tag">${esc(money(run.cost))}</span>` : ''}`
   // A trainer's batch sum divided by its batch (TrainRun.lossBatch): the mean over examples of each one's mean loss per token.
   const lb = run.lossBatch && run.lossBatch > 1 ? run.lossBatch : 1
@@ -353,7 +370,7 @@ export function runPage(v: RunPageView): Page {
     return `<tr><td><span class="k-title" title="${esc(c.sampler)}">${esc(c.name ?? `Step ${c.step}`)}</span>${attemptTag(c.attempt, v.live !== false)}${sub ? `<span class="tr-sampler">${esc(sub)}</span>` : ''}</td><td class="n">${c.step}</td>${scoreCells(c.scores, v.live !== false)}<td>${use}</td></tr>`
   }
   const currentRow = run.current
-    ? `<tr class="cur"><td><span class="k-title">${esc(v.currentName ?? modelName(run.current.model))}</span>${attemptTag(run.currentAttempt, v.live !== false)}<span class="tr-sampler">${esc(v.currentIsNow === false ? `${who} before` : `${who} now`)}</span></td><td class="n"></td>${scoreCells(run.current, v.live !== false)}<td></td></tr>`
+    ? `<tr class="cur"><td><span class="k-title">${esc(v.currentName ?? modelName(run.current.model))}</span>${attemptTag(run.currentAttempt, v.live !== false)}<span class="tr-sampler">${esc(v.baseline ? `${who}'s baseline` : v.currentIsNow === false ? `${who} before` : `${who} now`)}</span></td><td class="n"></td>${scoreCells(run.current, v.live !== false)}<td></td></tr>`
     : ''
   const ckpts = v.view.checkpoints.length
     ? section(

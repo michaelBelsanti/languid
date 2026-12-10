@@ -5537,7 +5537,9 @@ export function createService(opts: ServeOptions) {
     const j = evals.trainingJudge(reads.view(), h.entry, h.config as never, h.models)
     const { isDecisionModel } = await import('./decision-judge.ts')
     const questions = eps ? ec.criteriaFor(eps.set, rubricsOf(cases)).length : 0
-    const judgeUsd = te.judgeCost(eps?.set, { trials: o.trials, evals: cases.length, questions, ...(j ? { judge: isDecisionModel(j.spec) ? { decision: true as const } : { decision: false as const, price: priceOf(h, j.spec) } } : {}) })
+    // Checkpoints are scored on the agent's fixed sample (the baseline's), so that is what the judge reads.
+    const sample = te.sampleFor(eps?.set, cases, { price: priceOf(h, agentModelOf(h)), cap: te.BASELINE_CAP })
+    const judgeUsd = te.judgeCost(eps ? te.sampledSet(eps.set, sample) : undefined, { trials: o.trials, evals: sample.cases.length, questions, ...(j ? { judge: isDecisionModel(j.spec) ? { decision: true as const } : { decision: false as const, price: priceOf(h, j.spec) } } : {}) })
     return tr.evaluateEstimate({ checkpoints: o.checkpoints, ...(freeRun(run) ? { modelUsd: 0 } : {}), judgeUsd, cap: o.cap })
   }
   const checksFor = async (
@@ -5626,7 +5628,7 @@ export function createService(opts: ServeOptions) {
   // Evaluations are jobs that outlive any restart (src/eval-jobs.ts; Cameron, 2026-12-10: "why did rl1 stop on restart?
   // single thing about language needs to be robust to any kind of restart and operating asynchronously"). Evaluate
   // makes the job; it is kept as it goes; a boot resumes every unfinished one from where it stopped, under its own cap.
-  const evaluateRun = async (caller: Caller, key: string, o: { steps?: number[]; current?: boolean; trials?: number; maxCost?: number; force?: boolean } = {}) => {
+  const evaluateRun = async (caller: Caller, key: string, o: { steps?: number[]; current?: boolean; trials?: number; maxCost?: number; force?: boolean; full?: boolean } = {}) => {
     const view = await training.get(caller.did, key)
     if (!view) throw new XrpcHttpError(404, 'RunNotFound', 'no such run')
     if (!agentsOf(reads.view(), caller.did).includes(view.run.agent)) throw new Error(`${view.run.agent} isn't one of your agents any more.`)
@@ -5655,6 +5657,7 @@ export function createService(opts: ServeOptions) {
       steps: targets.map((c) => c.step),
       scoreCurrent,
     })
+    if (o.full) job.full = true
     ej.saveJob(job)
     startEvalJob(job)
     const estimate = await checkpointEstimate(h, view.run, eps, cases, { checkpoints: targets.length, trials, cap: maxCost }).catch((e: unknown) => void log(`training: no estimate for ${key}: ${e instanceof Error ? e.message : e}`))
@@ -5670,10 +5673,133 @@ export function createService(opts: ServeOptions) {
   }
 
   /**
+   * What scoring for a job needs, for a run's checkpoints or an agent's baseline: the agent, its held-out evals and
+   * episodes, and the fixed sample they are cut to (train-eval.ts sampleFor: at most BASELINE_CAP on the agent's model),
+   * unless the job asked for everything (`full`). Each scoring resumes from the job's kept progress.
+   */
+  const evalSetup = async (job: import('./eval-jobs.ts').EvalJob, agent: string) => {
+    const [te, ej] = await Promise.all([import('./train-eval.ts'), import('./eval-jobs.ts')])
+    const caller: Caller = { did: job.owner, via: 'session' }
+    const { h, owner, evals, readers } = await ownerEvals(agent, caller)
+    const space = await evals.openHoldout(owner, h.entry)
+    const allCases = await evals.gateCases(readers, h.entry)
+    const eps = await te.loadEpisodes(owner, space)
+    const sample = job.full ? undefined : te.sampleFor(eps?.set, allCases, { price: priceOf(h, agentModelOf(h)), cap: te.BASELINE_CAP })
+    const inSample = sample ? new Set(sample.cases) : undefined
+    const cases = inSample ? allCases.filter((c) => inSample.has(c.uri)) : allCases
+    const set = eps && sample ? { set: te.sampledSet(eps.set, sample), version: sample.version } : eps ? { set: eps.set, version: eps.version } : undefined
+    const checks = eps ? await checksFor(h, owner, space, eps, allCases) : undefined
+    const spend = { max: job.request.maxCost, spent: job.spent }
+    const save = () => ej.saveJob(job)
+    const deps = (record: (s: import('./training.ts').Scores) => Promise<void>, target: import('./eval-jobs.ts').EvalTarget, model: string) => {
+      // Progress for another target or model (the agent's model changed meanwhile) isn't resumed, but what it cost
+      // still counts against the cap.
+      if (job.progress && (job.progress.target !== target || job.progress.model !== model)) {
+        spend.spent += job.progress.cost
+        job.spent = spend.spent
+        delete job.progress
+        save()
+      }
+      return {
+        trials: job.request.trials,
+        record,
+        spend,
+        ...(checks ? { checks } : {}),
+        episodes: async () => set,
+        step: (m: string) => te.stepOn(h.models as never, m),
+        remote: (m: string) => te.remoteEpisodes(remoteJobsQueue, { agent: h.entry.name, space: h.entry.space, models: h.models as never, spec: m, ...(checks ? { checks } : {}) }),
+        evals: async (m: string) => {
+          if (!cases.length) return undefined
+          const out = await evals.evalAgent(readState(), h.entry, cases, { authority: owner, agent: h.session, writer: owner }, { models: h.models, trials: 1, model: m, gate: true, concurrency: 1 }) // one trial at a time: the host has one shared CPU (src/cpu-room.ts)
+          invalidateWatch(h.entry.name, NSID.evalRun)
+          if (out.run.status !== 'completed') throw new Error(`the eval run didn't finish: ${out.run.error ?? out.run.status}`)
+          const { tally } = await import('./train-promote.ts')
+          return tally(out.results)
+        },
+        // What this scoring did before a restart, if it is the same target on the same model (and episodes).
+        ...(job.progress && job.progress.target === target && job.progress.model === model ? { resume: job.progress } : {}),
+        save: async (p: import('./train-eval.ts').ScoreProgress) => {
+          job.progress = { target, model, ...p }
+          save()
+        },
+      }
+    }
+    const done = (target: import('./eval-jobs.ts').EvalTarget) => {
+      job.queue = job.queue.filter((t) => t !== target)
+      job.spent = spend.spent
+      delete job.progress
+      save()
+    }
+    const line = (s: import('./training.ts').Scores) =>
+      `${s.status}: evals ${s.evals ? `${s.evals.passed}/${s.evals.trials}` : '-'}, stopping ${s.stopping ? `${s.stopping.passed}/${s.stopping.trials}` : '-'}, $${(s.cost ?? 0).toFixed(3)}${s.error ? ` (${s.error})` : ''}`
+    return { h, owner, sample, spend, deps, done, line }
+  }
+
+  /** Change an agent's stored baseline (state.json, one write path). */
+  const editBaseline = (agent: string, fn: (b: import('./training.ts').Baseline | undefined) => import('./training.ts').Baseline | undefined) =>
+    editTrainingState((st) => {
+      const all = (st.trainingBaselines ??= {})
+      const next = fn(all[agent])
+      if (next) all[agent] = next
+      else delete all[agent]
+    })
+
+  /**
+   * Make the agent's baseline on `sample` if it has no valid one (its model now, this sample): a durable job, capped at
+   * BASELINE_CAP, on the owner's credit; skipped while the owner has none ("needs credit"). Never offered as a button
+   * (Cameron, 2026-12-10: "Why would that button be visible during a run?").
+   */
+  const ensureBaseline = async (h: Harness, owner: string, sample: import('./train-eval.ts').Sample) => {
+    const name = h.entry.name
+    const model = agentModelOf(h)
+    const b = reads.view().trainingBaselines?.[name]
+    if (b && b.model === model && b.sample.version === sample.version && (b.status === 'running' || b.status === 'done')) return
+    if (evaluating.has(`baseline:${name}`)) return
+    const at = new Date().toISOString()
+    const m = h.models.getModel(h.config.provider as never, h.config.model) as { provider: string; id?: string; cost?: { input: number; output: number } } | undefined
+    if (m && budgetRefusal(reads.view(), owner, m, ownerFunded(owner, m))) {
+      editBaseline(name, () => ({ model, sample, status: 'needs-credit', at }))
+      return log(`training: ${name}'s baseline waits: its owner has no credit for ${model}`)
+    }
+    const [te, ej] = await Promise.all([import('./train-eval.ts'), import('./eval-jobs.ts')])
+    editBaseline(name, (had) => ({ model, sample, status: 'running', at, ...(had && had.model === model && had.sample.version === sample.version && had.scores ? { scores: had.scores } : {}) }))
+    const job = { ...ej.newJob({ id: `baseline-${name}-${Date.now().toString(36)}`, owner, key: `baseline:${name}`, agent: name, request: { current: true, trials: te.SAMPLE_TRIALS, maxCost: te.BASELINE_CAP }, steps: [], scoreCurrent: true }), baseline: true }
+    ej.saveJob(job)
+    log(`training: scoring ${name}'s baseline (${model}) on a sample of ${sample.episodes.length} episodes and ${sample.cases.length} evals, about $${sample.usd.toFixed(2)}, cap $${te.BASELINE_CAP}`)
+    startEvalJob(job)
+  }
+
+  /** An agent's baseline job: its model now, on the sample, its scores kept on the agent (keepComplete). */
+  const runBaselineJob = async (job: import('./eval-jobs.ts').EvalJob, resumed: boolean) => {
+    const [te, ej, evalsMod, tr] = await Promise.all([import('./train-eval.ts'), import('./eval-jobs.ts'), import('./evals.ts'), import('./training.ts')])
+    if (!agentsOf(reads.view(), job.owner).includes(job.agent)) {
+      editBaseline(job.agent, () => undefined)
+      return ej.endJob(job.id)
+    }
+    if (evalsMod.trialsPaused()) return log(`training: ${job.agent}'s baseline waits: trials are paused`)
+    if (resumed) {
+      job.resumed = (job.resumed ?? 0) + 1
+      ej.saveJob(job)
+    }
+    const { h, sample, deps, done, line } = await evalSetup(job, job.agent)
+    const model = agentModelOf(h)
+    const record = async (s: import('./training.ts').Scores) =>
+      editBaseline(job.agent, (b) => {
+        const kept = tr.keepComplete(b?.model === model ? b.scores : undefined, s)
+        return { model, sample: sample ?? b!.sample, status: s.status === 'running' ? 'running' : kept.scores.status === 'done' ? 'done' : 'failed', ...kept, at: new Date().toISOString() }
+      })
+    const { scores } = await te.scoreModel(model, deps(record, 'current', model))
+    log(`training: ${job.agent}'s baseline (${model}) scored ${line(scores)}`)
+    done('current')
+    ej.endJob(job.id)
+  }
+
+  /**
    * An evaluation job, from wherever it is: the current model (when its request asked), then each checkpoint left, each
    * scoring resuming from its kept progress. The job's file goes when it ends; a restart before that resumes it.
    */
   const runEvalJob = async (job: import('./eval-jobs.ts').EvalJob, resumed: boolean) => {
+    if (job.baseline) return runBaselineJob(job, resumed)
     const [te, ej, evalsMod] = await Promise.all([import('./train-eval.ts'), import('./eval-jobs.ts'), import('./evals.ts')])
     const view = await training.get(job.owner, job.key)
     if (!view || !agentsOf(reads.view(), job.owner).includes(view.run.agent)) {
@@ -5693,55 +5819,7 @@ export function createService(opts: ServeOptions) {
       job.resumed = (job.resumed ?? 0) + 1
       ej.saveJob(job)
     }
-    const caller: Caller = { did: job.owner, via: 'session' }
-    const { h, owner, evals, readers } = await ownerEvals(view.run.agent, caller)
-    const space = await evals.openHoldout(owner, h.entry)
-    const cases = await evals.gateCases(readers, h.entry)
-    const eps = await te.loadEpisodes(owner, space)
-    const checks = eps ? await checksFor(h, owner, space, eps, cases) : undefined
-    const spend = { max: job.request.maxCost, spent: job.spent }
-    const save = () => ej.saveJob(job)
-    const deps = (record: (s: import('./training.ts').Scores) => Promise<void>, target: import('./eval-jobs.ts').EvalTarget, model: string) => {
-      // Progress for another target or model (the agent's model changed meanwhile) isn't resumed, but what it cost
-      // still counts against the cap.
-      if (job.progress && (job.progress.target !== target || job.progress.model !== model)) {
-        spend.spent += job.progress.cost
-        job.spent = spend.spent
-        delete job.progress
-        save()
-      }
-      return {
-      trials: job.request.trials,
-      record,
-      spend,
-      ...(checks ? { checks } : {}),
-      episodes: async () => (eps ? { set: eps.set, version: eps.version } : undefined),
-      step: (m: string) => te.stepOn(h.models as never, m),
-      remote: (m: string) => te.remoteEpisodes(remoteJobsQueue, { agent: h.entry.name, space: h.entry.space, models: h.models as never, spec: m, ...(checks ? { checks } : {}) }),
-      evals: async (m: string) => {
-        if (!cases.length) return undefined
-        const out = await evals.evalAgent(readState(), h.entry, cases, { authority: owner, agent: h.session, writer: owner }, { models: h.models, trials: 1, model: m, gate: true, concurrency: 1 }) // one trial at a time: the host has one shared CPU (src/cpu-room.ts)
-        invalidateWatch(h.entry.name, NSID.evalRun)
-        if (out.run.status !== 'completed') throw new Error(`the eval run didn't finish: ${out.run.error ?? out.run.status}`)
-        const { tally } = await import('./train-promote.ts')
-        return tally(out.results)
-      },
-      // What this scoring did before a restart, if it is the same target on the same model (and episodes).
-      ...(job.progress && job.progress.target === target && job.progress.model === model ? { resume: job.progress } : {}),
-      save: async (p: import('./train-eval.ts').ScoreProgress) => {
-        job.progress = { target, model, ...p }
-        save()
-      },
-      }
-    }
-    const done = (target: import('./eval-jobs.ts').EvalTarget) => {
-      job.queue = job.queue.filter((t) => t !== target)
-      job.spent = spend.spent
-      delete job.progress
-      save()
-    }
-    const line = (s: import('./training.ts').Scores) =>
-      `${s.status}: evals ${s.evals ? `${s.evals.passed}/${s.evals.trials}` : '-'}, stopping ${s.stopping ? `${s.stopping.passed}/${s.stopping.trials}` : '-'}, $${(s.cost ?? 0).toFixed(3)}${s.error ? ` (${s.error})` : ''}`
+    const { h, owner, sample, spend, deps, done, line } = await evalSetup(job, view.run.agent)
     if (job.queue.includes('current')) {
       const current = agentModelOf(h)
       const { scores } = await te.scoreModel(current, deps((s) => training.setCurrent(job.owner, job.key, s), 'current', current))
@@ -5779,6 +5857,8 @@ export function createService(opts: ServeOptions) {
       const { scores } = await te.scoreModel(model, deps((s) => training.setScores(job.owner, job.key, c.step, s), c.step, model))
       log(`training: ${view.run.name} step ${c.step} scored ${line(scores)}`)
       done(c.step)
+      // The gate needs the agent's baseline on the same sample: made now if there isn't a valid one (never a button).
+      if (scores.status === 'done' && sample) await ensureBaseline(h, owner.did, sample).catch((e: unknown) => log(`training: baseline for ${h.entry.name} not started: ${e instanceof Error ? e.message : e}`))
     }
     log(`training: evaluating ${view.run.name} spent $${spend.spent.toFixed(3)} of its $${spend.max.toFixed(2)} cap${job.resumed ? ` (resumed ${job.resumed}×)` : ''}`)
     ej.endJob(job.id)
@@ -5864,16 +5944,43 @@ export function createService(opts: ServeOptions) {
     // Scores still 'running' with no evaluation going here were cut short (a restart): failed, not Evaluating.
     const live = evaluating.has(view.key)
     const cut = <S extends import('./training.ts').Scores | undefined>(x: S): S => (x && x.status === 'running' && !live ? ({ ...x, status: 'failed', error: 'interrupted' } as S) : x)
-    for (const c of view.checkpoints) gates[c.step] = model ? gateFor({ ...c, scores: cut(c.scores) }, cut(view.run.current), model) : { open: false, label: 'Checking' }
-    const scored = view.run.current?.model
+    // The agent's baseline for its model now (training.ts Baseline), else a run's own current-model scores (before
+    // baselines). A done checkpoint waits on a baseline being made, or one its owner's credit can't pay for.
+    const b = model ? (reads.view().trainingBaselines?.[view.run.agent] as import('./training.ts').Baseline | undefined) : undefined
+    const base = b && b.model === model ? b : undefined
+    const against = base?.scores?.status === 'done' ? base.scores : base ? undefined : cut(view.run.current)
+    for (const c of view.checkpoints) {
+      const s = cut(c.scores)
+      if (!model) gates[c.step] = { open: false, label: 'Checking' }
+      else if (!against && s?.status === 'done' && base?.status === 'needs-credit') gates[c.step] = { open: false, label: 'Baseline needs credit' }
+      else if (!against && s?.status === 'done' && base) gates[c.step] = { open: false, label: 'Waiting on baseline' }
+      else gates[c.step] = gateFor({ ...c, scores: s }, against, model)
+    }
+    const scored = (against ?? view.run.current)?.model
     return {
       gates,
       live,
+      // The row the page compares with: the agent's baseline when it has one.
+      ...(base ? { baseline: { scores: base.scores, attempt: base.attempt, running: base.status === 'running', model: base.model } } : {}),
       // The row shows the model its scores are for; whether that is the agent's model now is its own fact.
       currentName: scored ? (modelNameIn(h, scored) ?? scored.slice(scored.indexOf('/') + 1)) : undefined,
       currentIsNow: !!scored && !!model && scored === model,
     }
   }
+
+  /**
+   * The owner's checkpoints by sampler path, as people name them ("from void-tools-v6 step 150"): a run that starts from
+   * one shows that, its tinker:// path on hover. From the background, kept 5 minutes.
+   */
+  const checkpointNames = async (did: string) =>
+    inBackground(`checkpoint names ${did}`, 5 * 60_000, async () => {
+      const out = new Map<string, string>()
+      for (const { key, run } of await training.list(did)) {
+        const v = await training.get(did, key).catch((e: unknown) => void log(`training: reading ${key} for checkpoint names: ${e instanceof Error ? e.message : e}`))
+        for (const c of v?.checkpoints ?? []) out.set(c.sampler, `from ${c.name ?? `${run.name} step ${c.step}`}`)
+      }
+      return out
+    }) ?? new Map<string, string>()
 
   /** What each agent is scored on, for the Training page, from the background (inBackground): none the first time. */
   const casesOf = async (did: string, agents: string[]) =>
@@ -5896,7 +6003,10 @@ export function createService(opts: ServeOptions) {
         const c = checked?.criteria.find((x) => x.name === n)
         return { name: n, ...(c?.title ? { title: c.title } : {}), ...(c?.question ? { question: c.question } : {}), agreement: v.agreement, moments: v.moments ?? v.good[1] + (v.needsBad ? v.bad[1] : 0), bad: v.bad[1], exact: !!v.exact, flagged: v.flagged }
       })
-      out.push({ agent: h.entry.agent.handle ?? name, sources: counts.sources, holdout: counts.holdout, evals: gate.length, ...(checks.length ? { checks } : {}) })
+      const { baselineLine } = await import('./training.ts')
+      const b = reads.view().trainingBaselines?.[name] as import('./training.ts').Baseline | undefined
+      const baseline = baselineLine(b && b.model === agentModelOf(h) ? b : undefined, (spec) => modelNameIn(h, spec) ?? spec.slice(spec.indexOf('/') + 1))
+      out.push({ agent: h.entry.agent.handle ?? name, sources: counts.sources, holdout: counts.holdout, evals: gate.length, baseline, ...(checks.length ? { checks } : {}) })
     }
     return out
   }
@@ -5911,7 +6021,9 @@ export function createService(opts: ServeOptions) {
     const { gateFor } = await import('./training.ts')
     const h = await store(view.run.agent, caller.did)
     const from = agentModelOf(h)
-    const gate = gateFor(c, view.run.current, from)
+    const b = reads.view().trainingBaselines?.[view.run.agent]
+    const base = b && b.model === from ? b : undefined
+    const gate = gateFor(c, base ? (base.scores?.status === 'done' ? (base.scores as import('./training.ts').Scores) : undefined) : view.run.current, from)
     if (!gate.open) throw new Error(`Locked: ${gate.label}.`)
     const provider = await tinkerProvider(caller.did, c.sampler)
     await withLock(h.entry.name, () => h.setModel(provider, c.sampler))
@@ -6088,7 +6200,7 @@ export function createService(opts: ServeOptions) {
     if (maxCost !== undefined && !(maxCost > 0 && maxCost <= 100)) throw invalid('maxCost is dollars, more than 0 and at most 100')
     try {
       // The current model is scored only with current: true, the caller's explicit yes to spending on it.
-      return await evaluateRun(caller, key, { ...(steps ? { steps } : {}), current: input?.current === true, ...(input?.force === true ? { force: true } : {}), ...(trials ? { trials } : {}), ...(maxCost !== undefined ? { maxCost } : {}) })
+      return await evaluateRun(caller, key, { ...(steps ? { steps } : {}), ...(input?.full === true ? { full: true } : {}), current: input?.current === true, ...(input?.force === true ? { force: true } : {}), ...(trials ? { trials } : {}), ...(maxCost !== undefined ? { maxCost } : {}) })
     } catch (e) {
       if (e instanceof XrpcHttpError) throw e
       throw invalid(e instanceof Error ? e.message : 'evaluation failed to start')
@@ -15150,10 +15262,10 @@ export function createService(opts: ServeOptions) {
       return evaluateRun(who as Caller, key, { current: true, steps: [], maxCost: Math.max(0.5, Math.ceil(est.current.usd * 1.5 * 100) / 100) })
     }, estimate: async (who, key) => {
       const est = inBackground(`estimate ${who.did} ${key}`, 5 * 60_000, () => estimateRun(who as Caller, key))
-      return est ? { usd: est.current.usd, reusable: est.current.reusable, modelName: est.modelName, evaluateLabel: est.evaluate.label } : undefined
+      return est ? { usd: est.current.usd, reusable: est.current.reusable, modelName: est.modelName, evaluateLabel: est.evaluate.label, evaluateTag: est.evaluate.tag, evaluateTitle: est.evaluate.title } : undefined
     }, buildData: async (who, key) => {
       await procedures['ai.languid.train.buildDataset']({ key }, who as Caller)
-    }, gates: gatesOf, cases: casesOf, agentsOf: (did) => Object.values(reads.view().agents).filter((a) => a.owner === did).map((a) => ({ name: a.name, did: a.agent.did })) }),
+    }, gates: gatesOf, cases: casesOf, baseName: async (did, base) => (await checkpointNames(did)).get(base), agentsOf: (did) => Object.values(reads.view().agents).filter((a) => a.owner === did).map((a) => ({ name: a.name, did: a.agent.did })) }),
     ...inboxRoutes(pageCtx, {
       store,
       answerApproval,

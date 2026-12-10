@@ -256,3 +256,44 @@ test('a run’s status line is the same everywhere: a logged run with points or 
   await t.report('did:plc:o', key, { status: 'running', points: [{ step: 3, values: { reward: 0.2 } }, { step: 5, values: { reward: 0.4 } }] })
   assert.equal((await t.get('did:plc:o', key))?.run.step, 5)
 })
+
+test('the run page header: while training only Stop run (asked twice); after, Evaluate with its cost in a tag; never a baseline button; the base by name', () => {
+  const view = (status: TrainRun['status']) => ({ key: 'k', space: 's', run: { ...runFromLog({ owner: 'did:plc:o', agent: 'void', name: 'rl2', base: 'tinker://abc/sampler_weights/000150', method: 'rl' }), status, createdAt: at, updatedAt: at }, loss: [], series: {}, checkpoints: [ck(scores())] })
+  const cost = { usd: 115.19, reusable: false, modelName: 'Grok 4.7', evaluateTag: '~$0.08', evaluateTitle: 'About $0.08, all of it the judge. It stops at $2.00.' }
+  const running = String(runPage({ view: view('running'), currentCost: cost, baseName: 'from void-tools-v6 step 150' }).body)
+  assert.doesNotMatch(running, /Score Grok|\$115/, 'no baseline button, ever')
+  assert.doesNotMatch(running, /<button[^>]*>Evaluate/, 'nothing to evaluate while it trains')
+  assert.match(running, /<summary class="k-btn">Stop run<\/summary>[\s\S]*Stop training rl2\?[\s\S]*<button>Stop run<\/button>/)
+  assert.match(running, /<span title="tinker:\/\/abc\/sampler_weights\/000150">from void-tools-v6 step 150<\/span>/)
+  const done = String(runPage({ view: view('done'), currentCost: cost }).body)
+  assert.match(done, /<button>Evaluate<\/button><\/form><span class="k-tag tr-cost" title="About \$0\.08, all of it the judge\. It stops at \$2\.00\.">~\$0\.08<\/span>/)
+  assert.doesNotMatch(done, /<button>[^<]*·/, 'no sentence inside a button')
+  assert.doesNotMatch(done, /Stop run/)
+})
+
+test('a baseline sample: fixed, stratified by kind, within the cap at the agent’s price; everything on a free model', async () => {
+  const { sampleFor, sampledSet } = await import('../src/train-eval.ts')
+  const { evaluateEstimate, baselineLine } = await import('../src/training.ts')
+  const ctx = { system: 'x'.repeat(72_000), tools: [] }
+  const episodes = Array.from({ length: 40 }, (_, i) => ({ id: `e${i}`, kind: i % 4 === 0 ? 'echo' : 'inbound', source: { kind: 'generated-wake' as const }, channel: 'bluesky' as const, context: 'c', messages: [{ role: 'user' as const, text: 'hi' }], maxSends: 1, maxSteps: 6, holdout: true }))
+  const set = { contexts: { c: ctx }, episodes } as never
+  const cases = Array.from({ length: 246 }, (_, i) => ({ uri: `at://case/${i}`, cid: `c${i}` }))
+  const grok = { input: 3.15, output: 15.75 }
+  const s = sampleFor(set, cases, { price: grok, cap: 2 })
+  assert.ok(s.usd <= 2 * 0.85 && s.usd > 1, `fits the cap: $${s.usd}`)
+  assert.ok(s.episodes.some((id) => Number(id.slice(1)) % 4 === 0) && s.episodes.some((id) => Number(id.slice(1)) % 4 !== 0), 'every kind of episode')
+  assert.ok(s.cases.length > 0, 'and some evals')
+  assert.deepEqual(sampleFor(set, cases, { price: grok, cap: 2 }), s, 'the same inputs, the same sample')
+  assert.equal(sampledSet(set, s).episodes.length, s.episodes.length)
+  const free = sampleFor(set, cases, { price: { input: 0, output: 0 }, cap: 2 })
+  assert.deepEqual([free.episodes.length, free.cases.length], [40, 246], 'a free model scores on everything')
+  assert.notEqual(free.version, s.version)
+  // The cost tag and its hover.
+  assert.deepEqual([evaluateEstimate({ checkpoints: 2, modelUsd: 0, judgeUsd: 0.04, cap: 2 }).tag, evaluateEstimate({ checkpoints: 1, judgeUsd: 0.08, cap: 2 }).tag], ['~$0.08', '~$0.08 + Tinker'])
+  assert.match(evaluateEstimate({ checkpoints: 2, modelUsd: 0, judgeUsd: 0.04, cap: 2 }).title, /free on Tinker's free tier\. It stops at \$2\.00\./)
+  // The agent's row.
+  const name = () => 'Grok 4.7'
+  assert.equal(baselineLine(undefined, name), 'Baseline · made when a checkpoint is first evaluated')
+  assert.equal(baselineLine({ model: 'xai/grok-4.7', sample: s, status: 'needs-credit', at }, name), 'Baseline · Grok 4.7 · needs credit')
+  assert.equal(baselineLine({ model: 'xai/grok-4.7', sample: s, status: 'done', scores: scores({ at: '2026-12-10T18:00:00Z' }), at }, name), 'Baseline · Grok 4.7 · evals 90% · stops 99% · Dec 10')
+})

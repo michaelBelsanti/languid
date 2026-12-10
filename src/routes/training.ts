@@ -18,18 +18,20 @@ export interface TrainingDeps {
   /** Score the agent's current model, on the owner's click, under a cap from the estimate. */
   scoreCurrent?: (who: { did: string; handle?: string; via: 'session' }, key: string) => Promise<unknown>
   /** What scoring the current model would cost, and whether its scores are current already. */
-  estimate?: (who: { did: string; handle?: string; via: 'session' }, key: string) => Promise<{ usd: number; reusable: boolean; modelName: string } | undefined>
+  estimate?: (who: { did: string; handle?: string; via: 'session' }, key: string) => Promise<{ usd: number; reusable: boolean; modelName: string; evaluateLabel?: string; evaluateTag?: string; evaluateTitle?: string } | undefined>
+  /** A base that is one of the owner's checkpoints, by its readable name ("from void-tools-v6 step 150"). */
+  baseName?: (did: string, base: string) => Promise<string | undefined>
   /** What each agent with a run is scored on: episodes by source, held-out evals. */
   cases?: (did: string, agents: string[]) => Promise<import('../training-page.ts').AgentCases[]>
   /** Build a history run's training data in the background (server.ts buildDataset); one build per run at a time. */
   buildData?: (who: { did: string; handle?: string; via: 'session' }, key: string) => Promise<void>
   /** Each checkpoint's gate, and the agent's model now by name. */
-  gates?: (did: string, view: RunView) => Promise<{ gates: Record<number, GateState>; currentName?: string; currentIsNow?: boolean; live?: boolean }>
+  gates?: (did: string, view: RunView) => Promise<{ gates: Record<number, GateState>; currentName?: string; currentIsNow?: boolean; live?: boolean; baseline?: { scores?: import('../training.ts').Scores; attempt?: import('../training.ts').Scores; running: boolean; model?: string } }>
 }
 
 export function trainingRoutes(ctx: PageCtx, deps: TrainingDeps): Route[] {
   const { log, signedInPage, readText, writePage, seeOther, seeOtherWithNotice, takeNotice } = ctx
-  const { training, agentsOf, canTrain, promote, evaluate, gates, cases, scoreCurrent, estimate, buildData } = deps
+  const { training, agentsOf, canTrain, promote, evaluate, gates, cases, scoreCurrent, estimate, buildData, baseName } = deps
   const build = (who: { did: string; handle?: string }, key: string) =>
     buildData?.({ did: who.did, handle: who.handle, via: 'session' }, key).catch((e: unknown) => log(`training: data for ${key} not started: ${e instanceof Error ? e.message : e}`))
 
@@ -135,7 +137,10 @@ export function trainingRoutes(ctx: PageCtx, deps: TrainingDeps): Route[] {
           return undefined
         })
       : undefined
-    return writePage(req, res, runPage({ view, agentHandle: ctx.handleOf(view.run.agent) ?? view.run.agent, notice: noticeFor(path), ...(g ? { gates: g.gates, currentName: g.currentName, currentIsNow: g.currentIsNow, live: g.live } : {}), ...(est ? { currentCost: est } : {}) }))
+    const from = baseName ? await baseName(who.did, view.run.base).catch((e: unknown) => void log(`training: no name for ${view.run.base}: ${e instanceof Error ? e.message : e}`)) : undefined
+    // The row checkpoints are compared with: the agent's baseline when it has one (its scores, or none yet while it is made).
+    const shown = g?.baseline ? { ...view, run: { ...view.run, current: g.baseline.scores ?? (g.baseline.running ? { status: 'running' as const, model: g.baseline.model ?? '', at: new Date().toISOString() } : undefined), currentAttempt: g.baseline.attempt } } : view
+    return writePage(req, res, runPage({ view: shown, agentHandle: ctx.handleOf(view.run.agent) ?? view.run.agent, notice: noticeFor(path), ...(g ? { gates: g.gates, currentName: g.currentName, currentIsNow: g.currentIsNow, live: g.live, baseline: !!g.baseline } : {}), ...(est ? { currentCost: est } : {}), ...(from ? { baseName: from } : {}) }))
   }
 
   return [{ match: (url) => url.pathname === TRAINING_PATH || url.pathname.startsWith(`${TRAINING_PATH}/`), handle: request }]

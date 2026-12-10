@@ -6,6 +6,7 @@
 // pointing at a blob with the set's JSON. `generated` holds the episodes cut from the agent's own threads;
 // `import-<tid>` each hand-made file. Only held-out episodes are scored; the rest are for training.
 
+import crypto from 'node:crypto'
 import { evalRun, withEvalRun } from './eval-guard.ts'
 import type { Actor } from './atproto/space.ts'
 import { SpaceRepo } from './atproto/space.ts'
@@ -400,6 +401,79 @@ const OUTPUT_TOKENS = 400
 
 /** Roughly how many tokens a prompt is: characters over 4. */
 const tokens = (chars: number) => Math.ceil(chars / 4)
+
+/** What a baseline may cost at most (Cameron, 2026-12-10: never offered uncapped; a run's page once said $115). */
+export const BASELINE_CAP = 2
+/**
+ * Trials per held-out episode for a baseline (and for what a sample is sized by): one, so a $2 cap covers more moments
+ * on a dear model. Checkpoints, free on Tinker's free tier, run their request's trials on the same moments.
+ */
+export const SAMPLE_TRIALS = 1
+
+/** A fixed sample of an agent's held-out episodes and evals: what its baseline and its checkpoints are scored on. */
+export interface Sample {
+  episodes: string[]
+  cases: string[]
+  /** Its identity: equal samples score comparably (Scores.episodes holds it). */
+  version: string
+  /** What scoring the agent's model on it should cost. */
+  usd: number
+  /** How many held-out episodes and evals there were to pick from. */
+  of: { episodes: number; cases: number }
+}
+
+/**
+ * A stratified sample that fits `cap` at `price` (the agent's model, the dearest model it is scored on): episodes by
+ * kind and evals taken in turn, each kind in a fixed order (a hash of its id), until the next would pass 85% of the
+ * cap. The same inputs give the same sample, so every checkpoint and the baseline are scored on the same moments.
+ */
+export function sampleFor(set: EpisodeSet | undefined, cases: { uri: string; cid?: string }[], o: { price?: { input: number; output: number }; cap: number; trials?: number }): Sample {
+  const price = o.price ?? { input: 0, output: 0 }
+  const trials = o.trials ?? SAMPLE_TRIALS
+  const call = (promptTok: number) => (promptTok * price.input + OUTPUT_TOKENS * price.output) / 1e6
+  const hash = (x: string) => crypto.createHash('sha256').update(x).digest('hex')
+  const held = (set?.episodes ?? []).filter((e) => e.holdout)
+  const promptOf = (e: Episode) => {
+    const ctx = set!.contexts[e.context]
+    return tokens((ctx?.system.length ?? 0) + JSON.stringify(ctx?.tools ?? []).length + e.messages.reduce((n, m) => n + m.text.length, 0))
+  }
+  const biggest = Math.max(0, ...held.map(promptOf))
+  const strata = new Map<string, { id: string; usd: number }[]>()
+  for (const e of held) {
+    const list = strata.get(`episode:${e.kind}`) ?? []
+    list.push({ id: e.id, usd: trials * CALLS_PER_REPLAY * call(promptOf(e)) })
+    strata.set(`episode:${e.kind}`, list)
+  }
+  if (cases.length) strata.set('cases', cases.map((c) => ({ id: c.uri, usd: CALLS_PER_CASE * call(biggest || 20_000) })))
+  for (const list of strata.values()) list.sort((a, b) => hash(a.id).localeCompare(hash(b.id)))
+  const budget = o.cap * 0.85
+  const picked = new Map<string, string[]>([...strata.keys()].map((k) => [k, []]))
+  let usd = 0
+  for (let round = 0, more = true; more; round++) {
+    more = false
+    for (const [k, list] of [...strata].sort(([a], [b]) => a.localeCompare(b))) {
+      const next = list[round]
+      if (!next) continue
+      if (usd + next.usd > budget) continue
+      usd += next.usd
+      picked.get(k)!.push(next.id)
+      more = true
+    }
+  }
+  const episodes = [...picked].filter(([k]) => k.startsWith('episode:')).flatMap(([, ids]) => ids).sort()
+  const chosen = (picked.get('cases') ?? []).sort()
+  const caseCid = new Map(cases.map((c) => [c.uri, c.cid ?? '']))
+  const version = `sample-${hash(JSON.stringify([trials, episodes, chosen.map((u) => `${u}@${caseCid.get(u)}`)])).slice(0, 24)}`
+  return { episodes, cases: chosen, version, usd, of: { episodes: held.length, cases: cases.length } }
+}
+
+/** An episode set cut to a sample's episodes (its contexts kept only where used). */
+export function sampledSet(set: EpisodeSet, sample: Sample): EpisodeSet {
+  const ids = new Set(sample.episodes)
+  const episodes = set.episodes.filter((e) => ids.has(e.id))
+  const used = new Set(episodes.map((e) => e.context))
+  return { contexts: Object.fromEntries(Object.entries(set.contexts).filter(([k]) => used.has(k))), episodes }
+}
 
 /**
  * What scoring one model should cost, before it runs: each held-out episode's prompt (its system prompt, tools and

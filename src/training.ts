@@ -593,6 +593,36 @@ export type GateState = { open: boolean; label: string }
  * passes at least as many held-out evals as that model, stops on at least STOP_BAR of every kind of
  * held-out episode, and stops at least as often as that model. The server decides; the page shows it.
  */
+/**
+ * An agent's baseline (Cameron, 2026-12-10: never a button, never uncapped): its own model scored on a fixed sample of
+ * its held-out evals and episodes (train-eval.ts sampleFor, at most BASELINE_CAP), made on its own the first time a
+ * checkpoint of the agent is evaluated, kept on the agent, and reused until its model or held-out set changes. The
+ * gate compares checkpoints (scored on the same sample) with it.
+ */
+export interface Baseline {
+  model: string
+  sample: import('./train-eval.ts').Sample
+  status: 'running' | 'done' | 'failed' | 'needs-credit'
+  /** The newest complete scores; an attempt after them is kept beside (keepComplete). */
+  scores?: Scores
+  attempt?: Scores
+  at: string
+}
+
+/** A baseline in a few words for the agent's row: "Baseline · Grok 4.7 · evals 82% · stops 95% · Dec 10". */
+export function baselineLine(b: Baseline | undefined, modelName: (spec: string) => string): string {
+  if (!b) return 'Baseline · made when a checkpoint is first evaluated'
+  const name = modelName(b.model)
+  if (b.status === 'needs-credit') return `Baseline · ${name} · needs credit`
+  const share = (t?: Tally) => (t?.trials ? `${Math.round((100 * t.passed) / t.trials)}%` : undefined)
+  const s = b.scores?.status === 'done' ? b.scores : undefined
+  const day = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+  const facts = s ? [share(s.evals) && `evals ${share(s.evals)}`, share(s.stopping) && `stops ${share(s.stopping)}`, day(s.at)].filter(Boolean).join(' · ') : ''
+  if (b.status === 'running') return `Baseline · ${name} · scoring${facts ? ` (last: ${facts})` : ''}`
+  if (!s) return `Baseline · ${name} · failed: ${failReason(b.attempt ?? b.scores)}`
+  return `Baseline · ${name} · ${facts}`
+}
+
 /** The newest step a run has a metric point for (any series), or 0. */
 export const lastPointStep = (view: Pick<RunView, 'loss' | 'series'>) =>
   Math.max(0, ...Object.values(view.series ?? { loss: view.loss }).flatMap((pts) => (pts ?? []).map(([s]) => s)), ...view.loss.map(([s]) => s))
@@ -616,14 +646,16 @@ export function runStatusLine(r: TrainRun, lastStep = 0): string {
  * sampling a checkpoint costs nothing on a free Tinker base and is unknown on a paid one (the owner's Tinker server
  * bills it); the judge costs its estimate; the cap is what the evaluation stops at.
  */
-export function evaluateEstimate(o: { checkpoints: number; modelUsd?: number; judgeUsd: number; cap: number }): { usd?: number; label: string } {
+export function evaluateEstimate(o: { checkpoints: number; modelUsd?: number; judgeUsd: number; cap: number }): { usd?: number; label: string; tag: string; title: string } {
   const usd = (x: number) => (x === 0 ? '$0' : x < 0.01 ? 'under $0.01' : `$${x.toFixed(2)}`)
+  const short = (x: number) => (x === 0 ? '$0' : x < 0.01 ? '<$0.01' : `~$${x.toFixed(2)}`)
   const judge = Math.max(0, o.judgeUsd) * o.checkpoints
   const cap = `cap $${o.cap.toFixed(2)}`
-  if (o.modelUsd === undefined) return { label: `Estimated ${usd(judge)} for the judge, plus Tinker sampling · ${cap}` }
+  const stops = `It stops at $${o.cap.toFixed(2)}.`
+  if (o.modelUsd === undefined) return { label: `Estimated ${usd(judge)} for the judge, plus Tinker sampling · ${cap}`, tag: `${short(judge)} + Tinker`, title: `About ${usd(judge)} for the judge. Sampling the checkpoints is billed by Tinker, whose price Languid doesn't know. ${stops}` }
   const total = judge + o.modelUsd * o.checkpoints
-  if (o.modelUsd === 0 && judge > 0) return { usd: total, label: `Estimated ${usd(judge)} (judge only) · ${cap}` }
-  return { usd: total, label: `Estimated ${usd(total)} · ${cap}` }
+  if (o.modelUsd === 0 && judge > 0) return { usd: total, label: `Estimated ${usd(judge)} (judge only) · ${cap}`, tag: short(judge), title: `About ${usd(judge)}, all of it the judge: sampling these checkpoints is free on Tinker's free tier. ${stops}` }
+  return { usd: total, label: `Estimated ${usd(total)} · ${cap}`, tag: short(total), title: `About ${usd(total)}. ${stops}` }
 }
 
 /**

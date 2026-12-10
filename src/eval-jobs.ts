@@ -31,6 +31,10 @@ export interface EvalJob {
   progress?: { target: EvalTarget; model: string } & ScoreProgress
   /** How many restarts it has come back from. */
   resumed?: number
+  /** An agent's baseline (training.ts Baseline), not a run's: its key is `baseline:<agent>`. */
+  baseline?: boolean
+  /** Score on everything held out, not the fixed sample the baseline is on (its scores then don't compare). */
+  full?: boolean
   startedAt: string
   updatedAt: string
 }
