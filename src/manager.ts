@@ -762,7 +762,8 @@ export async function createSelfAgent(
     const create = (collection: string, rkey: string, value: object) => ({ op: 'create' as const, collection, rkey, value: { $type: collection, ...value } })
     const writes = [
       create(NSID.agentConfig, 'self', config),
-      ...initialBlocks(name, owner.did, owner.did, opts.ownerAbout, opts.onboarding).map((b) => create(NSID.file, tid(), newFileOf(b))),
+      // Blocks, not files: an owner's sign-in from before files can't write them; they become files once it can (store.ts migrateToFiles).
+      ...initialBlocks(name, owner.did, owner.did, opts.ownerAbout, opts.onboarding).map((b) => create(NSID.block, b.label, b)),
       ...toolDefinitionRecords().map((d) => create(NSID.toolDefinition, d.name, d)),
     ]
     for (let i = 0; i < writes.length; i += 100) await repo.applyWrites(writes.slice(i, i + 100))

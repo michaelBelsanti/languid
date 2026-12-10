@@ -1035,6 +1035,7 @@ export class AgentStore {
     this.config = withCanonicalModel(cfg.value)
     this.configRef = { uri: cfg.uri, cid: cfg.cid }
     this.legacyBlocks = of<Block>(NSID.block)
+    this.filesRefused = false
     this.files = new Map()
     for (const r of of<FileRecord>(NSID.file).sort((a, b) => (a.value.updatedAt < b.value.updatedAt ? 1 : -1))) {
       if (typeof r.value?.path !== 'string') continue
@@ -1130,6 +1131,9 @@ export class AgentStore {
       console.error(`${this.entry.name}: moved ${planned.length} memory block${planned.length === 1 ? '' : 's'} to files`)
     } catch (e) {
       console.error(`${this.entry.name}: blocks not moved to files yet (${e instanceof Error ? e.message : String(e)}); they stand in until the next open`)
+      // Most often the sign-in this agent writes with was granted before files existed (an agent on its owner's own
+      // account): until it covers ai.languid.file, changes keep going to the blocks (putFile).
+      this.filesRefused = true
       for (const p of planned) this.files.set(p.value.path, { uri: p.block.uri, cid: p.block.cid, collection: NSID.block, rkey: p.block.rkey, value: p.value })
     }
   }
@@ -1168,7 +1172,7 @@ export class AgentStore {
     const rec = this.files.get(SYSTEM_PATH)
     const limit = Math.max(5000, sys.value.length)
     const v = rec?.value
-    if (v && rec.collection === NSID.file && v.text === sys.value && v.description === sys.description && v.readOnly && v.limit === limit && !v.subject) return
+    if (v && (rec.collection === NSID.file || this.filesRefused) && v.text === sys.value && v.description === sys.description && v.readOnly && v.limit === limit && !v.subject) return
     const t = now()
     await this.exclusive(() =>
       this.putFile(
@@ -3867,6 +3871,9 @@ export class AgentStore {
     }
   }
 
+  /** The space refused file records this open (the agent's sign-in predates them): blocks stand in, and changes go to them. */
+  filesRefused = false
+
   /** Write a file: a new record, or `prev` changed. Saves `prev`'s text as a revision first when the text or frontmatter changed. */
   private async putFile(next: FileRecord, prev: Rec<FileRecord> | undefined, how: FileChange = {}): Promise<Rec<FileRecord>> {
     if (!next.blob) {
@@ -3874,6 +3881,7 @@ export class AgentStore {
       const limit = limitOf(next)
       if (len > limit) throw new Error(`${shown(next.path)} would be ${len} characters; its limit is ${limit}. Shorten it, or split it into more files.`)
     }
+    if (this.filesRefused) return this.putAsBlock(next, prev)
     const value = { $type: NSID.file, ...next, updatedAt: now() } as FileRecord
     // A file still standing in for a block (its move failed) gets a record of its own on its first write.
     const rkey = prev && prev.collection === NSID.file ? prev.rkey : tid()
@@ -3882,6 +3890,36 @@ export class AgentStore {
     if (prev && prev.value.path !== value.path) this.files.delete(prev.value.path)
     const rec = { uri, cid, collection: NSID.file, rkey, value }
     this.files.set(value.path, rec)
+    return rec
+  }
+
+  /**
+   * A file written as the block it stands in for, while the space refuses files: only a top-level `<label>.md`, which is
+   * what a block becomes when it moves. No revision is kept (that is a file record too).
+   */
+  private async putAsBlock(next: FileRecord, prev: Rec<FileRecord> | undefined): Promise<Rec<FileRecord>> {
+    // A stand-in keeps its block's label, whatever path it shows as (people/<handle>.md for a block about someone).
+    const same = prev && prev.collection === NSID.block && prev.value.path === next.path
+    const label = same ? prev.rkey : labelOf(next.path)
+    if (!same && (!/^[A-Za-z0-9_-]{1,64}$/.test(label) || pathOfLabel(label) !== next.path))
+      throw new Error(`${shown(next.path)}: your sign-in doesn't cover memory files yet, so only names like notes.md (letters, digits, - and _) work for now. Your owner can sign in to Languid again to allow folders.`)
+    if (next.props && Object.keys(next.props).length) throw new Error(`frontmatter keys of your own need memory files, which your sign-in doesn't cover yet; keep description, pinned and subject for now`)
+    const block: Block = {
+      label,
+      description: next.description ?? '',
+      value: next.text ?? '',
+      limit: limitOf(next),
+      readOnly: next.readOnly === true,
+      pinned: next.pinned === true,
+      ...(next.subject ? { subject: next.subject } : {}),
+      ...(next.imported ? { imported: next.imported } : {}),
+      updatedAt: now(),
+    }
+    const { uri, cid } = await this.repo.put(NSID.block, label, { $type: NSID.block, ...block })
+    if (prev && prev.collection === NSID.block && prev.rkey !== label) await this.repo.delete(NSID.block, prev.rkey)
+    if (prev && prev.value.path !== next.path) this.files.delete(prev.value.path)
+    const rec = { uri, cid, collection: NSID.block, rkey: label, value: { ...next, block: label, updatedAt: block.updatedAt } }
+    this.files.set(next.path, rec)
     return rec
   }
 
@@ -3902,7 +3940,7 @@ export class AgentStore {
   }
 
   private async saveRevision(prev: Rec<FileRecord>, how: FileChange, deleted = false) {
-    if (prev.value.blob) return
+    if (prev.value.blob || this.filesRefused) return
     const p = prev.value
     const rev: FileRevision = {
       file: prev.uri,
@@ -4022,7 +4060,7 @@ export class AgentStore {
     if (fixed) throw new Error(`${shown(fixed.value.path)} is read-only, so it can't be deleted`)
     for (const r of recs) {
       await this.saveRevision(r, how, true)
-      if (r.collection === NSID.file) await this.repo.delete(NSID.file, r.rkey)
+      await this.repo.delete(r.collection === NSID.block ? NSID.block : NSID.file, r.rkey)
       this.files.delete(r.value.path)
     }
     return recs.length

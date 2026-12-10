@@ -177,4 +177,49 @@ test('blocks become files once, the memory tool works on them, and every change 
   const reread = await open()
   assert.equal(reread.files.get('contacts/bob.md')!.value.text, 'Met at the conference.')
   assert.equal(reread.files.get('ideas.md')!.value.description, 'Ideas')
+
+  // A space that refuses files (an owner's sign-in from before them): the blocks stand in, and changes go to them.
+  const old = await createAgent(state, `g${sfx}`, { model: { provider: model.provider, model: model.id } })
+  const oldSession = await agentSession(state, old)
+  const oldRepo = new SpaceRepo(oldSession, old.space)
+  for (const r of await oldRepo.list(NSID.file)) await oldRepo.delete(NSID.file, r.rkey)
+  await oldRepo.put(NSID.block, 'notes', { label: 'notes', description: 'Notes', value: 'Old note.', limit: 5000, readOnly: false, pinned: false, updatedAt: at })
+  await oldRepo.put(NSID.block, 'pal', { label: 'pal', description: 'A pal', value: 'Hi.', limit: 5000, readOnly: false, pinned: false, subject: stranger, updatedAt: at })
+  const refuse = (w: { collection: string }[]) => {
+    if (w.some((x) => x.collection === NSID.file || x.collection === NSID.fileRevision)) throw new Error('403 ScopeMissingError')
+  }
+  const proto = SpaceRepo.prototype as unknown as { applyWritesChunked: Function; put: Function }
+  const [chunked, put] = [proto.applyWritesChunked, proto.put]
+  proto.applyWritesChunked = function (w: { collection: string }[], ...rest: unknown[]) {
+    refuse(w)
+    return chunked.call(this, w, ...rest)
+  }
+  proto.put = function (collection: string, ...rest: unknown[]) {
+    refuse([{ collection }])
+    return put.call(this, collection, ...rest)
+  }
+  try {
+    const g = new Harness(state, old, oldSession, models)
+    await g.load()
+    assert.equal(g.filesRefused, true)
+    assert.equal(g.files.get('notes.md')!.value.text, 'Old note.')
+    const gm = (args: Record<string, unknown>) => g.exclusive(() => g.memoryTool(args))
+    await gm({ command: 'str_replace', path: 'notes.md', old_str: 'Old note.', new_str: 'New note.' })
+    assert.equal((await oldRepo.get(NSID.block, 'notes'))!.value.value, 'New note.')
+    await gm({ command: 'str_replace', path: `people/${stranger}.md`, old_str: 'Hi.', new_str: 'Hello.' })
+    assert.equal((await oldRepo.get(NSID.block, 'pal'))!.value.value, 'Hello.')
+    await gm({ command: 'create', path: 'ideas.md', file_text: 'One.' })
+    assert.equal((await oldRepo.get(NSID.block, 'ideas'))!.value.value, 'One.')
+    await assert.rejects(gm({ command: 'create', path: 'projects/a.md', file_text: 'x' }), /sign in to Languid again/)
+  } finally {
+    proto.applyWritesChunked = chunked
+    proto.put = put
+  }
+  // Once files are allowed, the next open moves the blocks, changes included.
+  const moved = new Harness(state, old, oldSession, models)
+  await moved.load()
+  assert.equal(moved.filesRefused, false)
+  assert.equal(moved.files.get('notes.md')!.value.text, 'New note.')
+  assert.equal(moved.files.get('ideas.md')!.value.text, 'One.')
+  assert.equal(moved.files.get(`people/${stranger}.md`)!.value.text, 'Hello.')
 })
