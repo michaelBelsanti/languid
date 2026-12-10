@@ -162,6 +162,70 @@ pub enum Turn {
     User(String),
     /// What the agent said, and how many tool calls came before it in that message.
     Agent { text: String, steps: usize },
+    /// A routine's run starting (not something the owner wrote): its name and goal.
+    Routine { name: String, goal: String },
+}
+
+/// A routine's wakeup as the service writes it (machineInput in src/machines.ts):
+/// `Routine (not an owner message): "<name>". …` then `Goal:\n<goal>`.
+pub fn routine_of(text: &str) -> Option<Turn> {
+    let rest = text.strip_prefix("Routine (not an owner message)")?;
+    let name = rest
+        .strip_prefix(": \"")
+        .and_then(|r| r.split_once("\"."))
+        .map(|(n, _)| n.to_string())
+        .unwrap_or_else(|| "Routine".into());
+    let goal = text
+        .split_once("Goal:\n")
+        .map(|(_, g)| g.split("\n\n").next().unwrap_or("").trim().to_string())
+        .unwrap_or_default();
+    Some(Turn::Routine { name, goal })
+}
+
+/// An action an agent waits on the owner's OK for (`ai.languid.approval.list`).
+#[derive(Clone, Debug, Deserialize)]
+pub struct Approval {
+    pub uri: String,
+    #[serde(default)]
+    pub thread: Option<String>,
+    #[serde(default)]
+    pub tool: String,
+    #[serde(default)]
+    pub arguments: Value,
+    #[serde(default)]
+    pub intention: Option<String>,
+    #[serde(default)]
+    pub computer: Option<String>,
+    /// Which agent asks (filled in by the client).
+    #[serde(skip)]
+    pub agent: String,
+}
+
+impl Approval {
+    /// The call's details as lines to show: its arguments, one per line, without the intention
+    /// (shown as the card's sentence). Long values are cut.
+    pub fn details(&self) -> String {
+        let args = match &self.arguments {
+            Value::String(s) => serde_json::from_str::<Value>(s).unwrap_or(Value::String(s.clone())),
+            v => v.clone(),
+        };
+        let cut = |s: &str| if s.chars().count() > 600 { format!("{}…", s.chars().take(600).collect::<String>()) } else { s.to_string() };
+        match args {
+            Value::Object(m) => m
+                .iter()
+                .filter(|(k, _)| k.as_str() != "call_intention")
+                .map(|(k, v)| match v {
+                    Value::String(s) if !s.contains('\n') => format!("{k}: {}", cut(s)),
+                    Value::String(s) => format!("{k}:\n{}", cut(s)),
+                    v => format!("{k}: {}", cut(&v.to_string())),
+                })
+                .collect::<Vec<_>>()
+                .join("\n"),
+            Value::Null => String::new(),
+            Value::String(s) => cut(&s),
+            v => cut(&v.to_string()),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -254,6 +318,22 @@ impl Client {
         Ok(serde_json::from_value(self.post("ai.languid.agent.run", body)?)?)
     }
 
+    /// What the agent waits on the owner for, all threads.
+    pub fn approvals(&self, agent: &str) -> Result<Vec<Approval>> {
+        let v = self.get("ai.languid.approval.list", &[("agent", agent)])?;
+        let mut list: Vec<Approval> = serde_json::from_value(v["approvals"].clone())?;
+        for a in &mut list {
+            a.agent = agent.to_string();
+        }
+        Ok(list)
+    }
+
+    /// Allow or deny one waiting action.
+    pub fn answer(&self, agent: &str, request: &str, approved: bool) -> Result<()> {
+        self.post("ai.languid.approval.answer", json!({ "agent": agent, "request": request, "approved": approved, "via": "desktop" }))?;
+        Ok(())
+    }
+
     pub fn run(&self, run: &str, since: u64) -> Result<RunStatus> {
         let since = since.to_string();
         Ok(serde_json::from_value(self.get("ai.languid.agent.getRun", &[("run", run), ("since", &since)])?)?)
@@ -282,8 +362,10 @@ pub fn parse_turns(messages: &Value) -> Vec<Turn> {
         match m["role"].as_str() {
             Some("user") => {
                 let text = text_of(&m["content"]);
+                if let Some(r) = routine_of(&text) {
+                    turns.push(r);
                 // System notes and wakes ride in user turns wrapped in tags; leave those out.
-                if !text.trim().is_empty() && !text.trim_start().starts_with('<') {
+                } else if !text.trim().is_empty() && !text.trim_start().starts_with('<') {
                     turns.push(Turn::User(text));
                 }
                 steps = 0;
@@ -319,5 +401,18 @@ mod tests {
         let t = parse_turns(&v);
         assert_eq!(t.len(), 2);
         assert!(matches!(&t[1], Turn::Agent { text, steps: 1 } if text == "Done."));
+    }
+
+    #[test]
+    fn a_routine_is_a_marker() {
+        let text = "Routine (not an owner message): \"Memory keeper\". Your owner set up this routine.\n\nGoal:\nKeep notes tidy.\n\n<conversation thread=\"x\">hi</conversation>";
+        assert!(matches!(routine_of(text), Some(Turn::Routine { name, goal }) if name == "Memory keeper" && goal == "Keep notes tidy."));
+        assert!(routine_of("hello").is_none());
+    }
+
+    #[test]
+    fn approval_details_leave_out_the_intention() {
+        let a: Approval = serde_json::from_value(json!({ "uri": "at://x", "tool": "bash", "arguments": "{\"call_intention\":\"Clean up\",\"command\":\"rm drafts/*.md\"}" })).unwrap();
+        assert_eq!(a.details(), "command: rm drafts/*.md");
     }
 }

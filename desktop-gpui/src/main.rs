@@ -9,7 +9,7 @@ mod input;
 mod markdown;
 mod theme;
 
-use api::{Client, LoginPoll, LoginStart, ThreadInfo, Turn};
+use api::{Approval, Client, LoginPoll, LoginStart, ThreadInfo, Turn};
 use gpui::{
     Animation, AnimationExt, App, AssetSource, Bounds, Context, Entity, FocusHandle, Focusable,
     FontWeight, KeyBinding, QuitMode, ScrollHandle, SharedString, Task,
@@ -39,6 +39,7 @@ impl AssetSource for Assets {
             "memory.svg" => Some(include_bytes!("../assets/memory.svg").as_slice().into()),
             "routines.svg" => Some(include_bytes!("../assets/routines.svg").as_slice().into()),
             "settings.svg" => Some(include_bytes!("../assets/settings.svg").as_slice().into()),
+            "asking.svg" => Some(include_bytes!("../assets/asking.svg").as_slice().into()),
             _ => None,
         })
     }
@@ -53,6 +54,13 @@ impl AssetSource for Assets {
 struct SignIn {
     started: Option<LoginStart>,
     error: Option<String>,
+}
+
+/// What the main column shows: the chat, or one of the rail's pages.
+#[derive(Clone, Copy, PartialEq)]
+enum View {
+    Chat,
+    Inbox,
 }
 
 /// The run the agent is working on in the open thread.
@@ -87,6 +95,14 @@ struct Languid {
     scroll: ScrollHandle,
     focus: FocusHandle,
     poller: Option<Task<()>>,
+    view: View,
+    /// Everything waiting on the owner, across agents (the Inbox).
+    approvals: Vec<Approval>,
+    /// Approvals being answered: their buttons wait.
+    answering: std::collections::HashSet<String>,
+    approvals_poll: Option<Task<()>>,
+    /// Routine markers opened to show the goal, by turn.
+    opened: std::collections::HashSet<usize>,
 }
 
 impl Languid {
@@ -116,6 +132,11 @@ impl Languid {
             scroll: ScrollHandle::new(),
             focus: cx.focus_handle(),
             poller: None,
+            view: View::Chat,
+            approvals: vec![],
+            answering: Default::default(),
+            approvals_poll: None,
+            opened: Default::default(),
         };
         if let Some(login) = api::Login::saved() {
             this.service = login.url.clone();
@@ -200,6 +221,9 @@ impl Languid {
     }
 
     fn sign_out(&mut self, cx: &mut Context<Self>) {
+        self.approvals.clear();
+        self.approvals_poll = None;
+        self.view = View::Chat;
         api::Login::forget();
         self.client = None;
         self.live = None;
@@ -227,6 +251,7 @@ impl Languid {
                     this.agent = wanted.filter(|a| s.agents.contains(a)).or_else(|| s.agents.first().cloned());
                     this.agents = s.agents;
                     this.agent_handles = s.agent_handles;
+                    this.watch_approvals(cx);
                     this.loading = false;
                     this.load_threads(true, cx);
                 }
@@ -388,6 +413,7 @@ impl Languid {
                         };
                         since = status.next;
                         let Some(live) = this.live.as_mut() else { return true };
+                        let mut refresh = false;
                         for ev in status.events {
                             match ev.kind.as_str() {
                                 "text" => {
@@ -399,13 +425,19 @@ impl Languid {
                                     live.partial.clear();
                                 }
                                 "tool_call" => live.steps += 1,
-                                "approval" => live.waiting = ev.tool.or(Some("an action".into())),
+                                "approval" => {
+                                    live.waiting = ev.tool.or(Some("an action".into()));
+                                    refresh = true;
+                                }
                                 "tool_result" => live.waiting = None,
                                 _ => {}
                             }
                         }
                         live.partial = status.partial.unwrap_or_default();
                         live.since = since;
+                        if refresh {
+                            this.refresh_approvals(cx);
+                        }
                         this.scroll.scroll_to_bottom();
                         let done = status.status != "running";
                         if done {
@@ -425,6 +457,89 @@ impl Languid {
                 cx.background_executor().timer(Duration::from_millis(400)).await;
             }
         }));
+    }
+
+    /// Keep the Inbox current: now, then every 20 seconds while signed in.
+    fn watch_approvals(&mut self, cx: &mut Context<Self>) {
+        self.approvals_poll = Some(cx.spawn(async move |this, cx| loop {
+            if this.update(cx, |this, cx| this.refresh_approvals(cx)).is_err() {
+                return;
+            }
+            cx.background_executor().timer(Duration::from_secs(20)).await;
+        }));
+    }
+
+    fn refresh_approvals(&mut self, cx: &mut Context<Self>) {
+        let Some(client) = self.client.clone() else { return };
+        let agents = self.agents.clone();
+        let task = cx.background_executor().spawn(async move {
+            let mut all = vec![];
+            for a in agents {
+                all.extend(client.approvals(&a)?);
+            }
+            anyhow::Ok(all)
+        });
+        cx.spawn(async move |this, cx| {
+            let r = task.await;
+            let _ = this.update(cx, |this, cx| match r {
+                Ok(all) => {
+                    this.approvals = all;
+                    cx.notify();
+                }
+                Err(e) if api::is_unauthorized(&e) => this.fail(e, cx),
+                Err(e) => eprintln!("languid-desktop: approvals: {e:#}"),
+            });
+        })
+        .detach();
+    }
+
+    fn answer(&mut self, a: Approval, approved: bool, cx: &mut Context<Self>) {
+        let Some(client) = self.client.clone() else { return };
+        if !self.answering.insert(a.uri.clone()) {
+            return;
+        }
+        cx.notify();
+        let task = cx.background_executor().spawn({
+            let a = a.clone();
+            async move { client.answer(&a.agent, &a.uri, approved) }
+        });
+        cx.spawn(async move |this, cx| {
+            let r = task.await;
+            let _ = this.update(cx, |this, cx| {
+                this.answering.remove(&a.uri);
+                match r {
+                    Ok(()) => {
+                        this.approvals.retain(|x| x.uri != a.uri);
+                        if let Some(live) = this.live.as_mut() {
+                            live.waiting = None;
+                        }
+                    }
+                    // Answered elsewhere already (409 NotWaiting): it's gone either way.
+                    Err(e) if format!("{e:#}").contains("NotWaiting") => this.approvals.retain(|x| x.uri != a.uri),
+                    Err(e) => this.fail(e, cx),
+                }
+                this.refresh_approvals(cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Open the thread an approval came from.
+    fn open_approval_thread(&mut self, a: &Approval, cx: &mut Context<Self>) {
+        self.view = View::Chat;
+        if self.agent.as_deref() != Some(a.agent.as_str()) {
+            // Switch agents without opening its latest thread: this one opens instead.
+            self.agent = Some(a.agent.clone());
+            self.threads.clear();
+            self.live = None;
+            self.poller = None;
+            self.load_threads(false, cx);
+        }
+        if let Some(t) = a.thread.clone() {
+            self.open_thread(t, cx);
+        }
+        cx.notify();
     }
 
     fn thread_name(&self) -> String {
@@ -604,6 +719,7 @@ impl Languid {
                 this.open_web(&p)
             })
         };
+        let waiting = self.approvals.len();
         let initial = self.handle.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().to_string()).unwrap_or_else(|| "?".into());
         let mut account = div().relative().child(
             div()
@@ -694,10 +810,44 @@ impl Languid {
                     .on_click(web("/")),
             )
             .child(button("rail-home", "home.svg", false).on_click(web("/")))
-            .child(button("rail-inbox", "inbox.svg", false).on_click(web("/inbox")))
+            .child(
+                div()
+                    .relative()
+                    .child(button("rail-inbox", "inbox.svg", self.view == View::Inbox).on_click(cx.listener(|this, _, _, cx| {
+                        this.view = if this.view == View::Inbox { View::Chat } else { View::Inbox };
+                        this.refresh_approvals(cx);
+                        cx.notify();
+                    })))
+                    // A count only while something waits on the owner.
+                    .when(waiting > 0, |d| {
+                        d.child(
+                            div()
+                                .absolute()
+                                .top(px(2.))
+                                .right(px(0.))
+                                .min_w(px(18.))
+                                .h(px(18.))
+                                .px(px(5.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded_full()
+                                .bg(t.fg)
+                                .text_color(t.bg)
+                                .text_size(px(11.))
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(waiting.to_string()),
+                        )
+                    }),
+            )
             .when(self.agent.is_some(), |d| {
-                d.child(button("rail-threads", "threads.svg", self.threads_open).on_click(cx.listener(|this, _, _, cx| {
-                    this.threads_open = !this.threads_open;
+                d.child(button("rail-threads", "threads.svg", self.threads_open && self.view == View::Chat).on_click(cx.listener(|this, _, _, cx| {
+                    if this.view != View::Chat {
+                        this.view = View::Chat;
+                        this.threads_open = true;
+                    } else {
+                        this.threads_open = !this.threads_open;
+                    }
                     cx.notify();
                 })))
                 .child(button("rail-memory", "memory.svg", false).on_click(agent_page("/memory")))
@@ -731,7 +881,10 @@ impl Languid {
                 .whitespace_nowrap()
                 .text_ellipsis()
                 .child(name)
-                .on_click(cx.listener(move |this, _, _, cx| this.open_thread(rkey.clone(), cx)))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.view = View::Chat;
+                    this.open_thread(rkey.clone(), cx)
+                }))
         });
         div()
             .w(px(256.))
@@ -761,6 +914,148 @@ impl Languid {
                     .flex_col()
                     .gap(px(2.))
                     .children(rows),
+            )
+    }
+
+    /// One action waiting on the owner: the agent's reason as the sentence, the call's details as
+    /// a Block, then Allow (the one filled pill) and Deny. In the Inbox it names the agent and links
+    /// to its thread.
+    fn approval_card(&self, a: &Approval, inbox: bool, t: Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        let busy = self.answering.contains(&a.uri);
+        let what = match a.computer.as_deref() {
+            Some(c) => format!("{} on {c}", a.tool),
+            None => a.tool.clone(),
+        };
+        let sentence = a.intention.clone().filter(|s| !s.trim().is_empty()).unwrap_or_else(|| format!("{} would like to use {}", a.agent, a.tool));
+        let details = a.details();
+        let id = |k: &str| SharedString::from(format!("{k}-{}", a.uri));
+        let (yes, no, open) = (a.clone(), a.clone(), a.clone());
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(S3))
+            .p(px(S4))
+            .rounded(px(R_PANEL))
+            .border_1()
+            .border_color(t.line)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(S2))
+                    .text_size(px(T_SM))
+                    .text_color(t.muted)
+                    .child(svg().path("asking.svg").size(px(16.)).text_color(t.fg))
+                    .when(inbox, |d| d.child(div().font_family(DISPLAY).text_color(t.fg).child(a.agent.clone())).child("·"))
+                    .child(what),
+            )
+            .child(div().text_color(t.fg).child(sentence))
+            .when(!details.is_empty(), |d| {
+                d.child(
+                    div()
+                        .bg(t.code)
+                        .rounded(px(R_BLOCK))
+                        .px(px(S4))
+                        .py(px(S3))
+                        .font_family(MONO)
+                        .text_size(px(T_XS + 1.))
+                        .text_color(t.fg)
+                        .child(details),
+                )
+            })
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(S2))
+                    .child(
+                        div()
+                            .id(id("allow"))
+                            .h(px(CONTROL))
+                            .px(px(S4))
+                            .flex()
+                            .items_center()
+                            .rounded_full()
+                            .bg(t.fg)
+                            .text_color(t.bg)
+                            .text_size(px(T_SM))
+                            .font_weight(FontWeight::MEDIUM)
+                            .when(busy, |d| d.opacity(0.4))
+                            .when(!busy, |d| d.cursor_pointer().hover(|s| s.opacity(0.86)))
+                            .child("Allow")
+                            .on_click(cx.listener(move |this, _, _, cx| this.answer(yes.clone(), true, cx))),
+                    )
+                    .child(
+                        div()
+                            .id(id("deny"))
+                            .h(px(CONTROL))
+                            .px(px(S4))
+                            .flex()
+                            .items_center()
+                            .rounded_full()
+                            .border_1()
+                            .border_color(t.muted)
+                            .text_color(t.fg)
+                            .text_size(px(T_SM))
+                            .when(busy, |d| d.opacity(0.4))
+                            .when(!busy, |d| d.cursor_pointer().hover(move |s| s.border_color(t.fg)))
+                            .child("Deny")
+                            .on_click(cx.listener(move |this, _, _, cx| this.answer(no.clone(), false, cx))),
+                    )
+                    .when(inbox && a.thread.is_some(), |d| {
+                        d.child(div().flex_1()).child(
+                            div()
+                                .id(id("open"))
+                                .text_size(px(T_SM))
+                                .text_color(t.muted)
+                                .cursor_pointer()
+                                .hover(move |s| s.text_color(t.fg))
+                                .child("Open thread")
+                                .on_click(cx.listener(move |this, _, _, cx| this.open_approval_thread(&open, cx))),
+                        )
+                    }),
+            )
+    }
+
+    /// The Inbox: everything waiting on the owner, from every agent.
+    fn render_inbox(&mut self, t: Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        let list: Vec<Approval> = self.approvals.clone();
+        let mut col = div().flex().flex_col().gap(px(S4)).py(px(S5));
+        if list.is_empty() {
+            col = col.child(
+                div()
+                    .pt(px(96.))
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap(px(S3))
+                    .child(svg().path("shell.svg").size(px(24.)).text_color(t.faint))
+                    .child(div().text_color(t.muted).child("Nothing waits for you.")),
+            );
+        }
+        for a in &list {
+            col = col.child(self.approval_card(a, true, t, cx));
+        }
+        div()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .child(
+                titlebar(div().id("inbox-top"))
+                    .h(px(64.))
+                    .flex_none()
+                    .px(px(S5))
+                    .flex()
+                    .items_center()
+                    .child(display("Inbox", D_SM).text_color(t.fg)),
+            )
+            .child(
+                div()
+                    .id("inbox")
+                    .flex_1()
+                    .overflow_y_scroll()
+                    .child(div().w_full().flex().justify_center().px(px(S5)).child(div().w_full().max_w(px(640.)).child(col))),
             )
     }
 
@@ -888,6 +1183,42 @@ impl Languid {
                     );
                     last_user = true;
                 }
+                Turn::Routine { name, goal } => {
+                    let open = self.opened.contains(&n);
+                    let mut marker = div().flex().flex_col().gap(px(S2)).when(last_user, |d| d.mt(px(S2))).child(
+                        div()
+                            .id(SharedString::from(format!("routine-{n}")))
+                            .flex()
+                            .items_center()
+                            .gap(px(S2))
+                            .text_size(px(T_SM))
+                            .text_color(t.muted)
+                            .cursor_pointer()
+                            .hover(move |s| s.text_color(t.fg))
+                            .child(svg().path("routines.svg").size(px(16.)).text_color(t.muted))
+                            .child(format!("Routine · {name}"))
+                            .child(div().text_color(t.faint).child(if open { "▴" } else { "▾" }))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if !this.opened.remove(&n) {
+                                    this.opened.insert(n);
+                                }
+                                cx.notify();
+                            })),
+                    );
+                    if open && !goal.is_empty() {
+                        marker = marker.child(
+                            div()
+                                .pl(px(S4))
+                                .border_l_1()
+                                .border_color(t.hair)
+                                .text_size(px(T_SM))
+                                .text_color(t.ink2)
+                                .child(markdown::render(&markdown::parse(goal), t, &format!("g{n}"))),
+                        );
+                    }
+                    log = log.child(marker);
+                    last_user = false;
+                }
                 Turn::Agent { text, steps } => {
                     let mut reply = div().flex().flex_col().gap(px(S2)).when(last_user, |d| d.mt(px(S2)));
                     if *steps > 0 {
@@ -909,7 +1240,7 @@ impl Languid {
         }
         if let Some(live) = &self.live {
             let doing = match (&live.waiting, live.steps) {
-                (Some(tool), _) => format!("Waiting for you: {tool}. Answer in Languid's Inbox."),
+                (Some(_), _) => "Waiting for you".into(),
                 (None, 0) if live.partial.is_empty() => "Thinking".into(),
                 (None, 0) => "Writing".into(),
                 (None, n) => format!("Working · {n} step{}", if n == 1 { "" } else { "s" }),
@@ -928,6 +1259,15 @@ impl Languid {
                 block = block.child(markdown::render(&markdown::parse(&live.partial), t, "live").text_color(t.fg));
             }
             log = log.child(block);
+        }
+        let here: Vec<Approval> = self
+            .approvals
+            .iter()
+            .filter(|a| Some(&a.agent) == self.agent.as_ref() && a.thread.is_some() && a.thread == self.thread)
+            .cloned()
+            .collect();
+        for a in here {
+            log = log.child(self.approval_card(&a, false, t, cx));
         }
         if let Some(e) = &self.error {
             log = log.child(div().text_size(px(T_SM)).text_color(t.red).child(e.clone()));
@@ -1016,7 +1356,7 @@ impl Render for Languid {
         if self.client.is_none() {
             return root.child(self.render_sign_in(t, cx)).into_any_element();
         }
-        let threads = self.threads_open && self.agent.is_some();
+        let threads = self.threads_open && self.agent.is_some() && self.view == View::Chat;
         root.flex()
             .child(self.render_rail(t, cx))
             .when(threads, |d| d.child(self.render_sidebar(t, cx)))
@@ -1027,8 +1367,8 @@ impl Render for Languid {
                     .h_full()
                     .flex()
                     .flex_col()
-                    .child(self.render_header(t, cx))
-                    .child(self.render_chat(t, cx)),
+                    .when(self.view == View::Chat, |d| d.child(self.render_header(t, cx)).child(self.render_chat(t, cx)))
+                    .when(self.view == View::Inbox, |d| d.child(self.render_inbox(t, cx))),
             )
             .into_any_element()
     }
