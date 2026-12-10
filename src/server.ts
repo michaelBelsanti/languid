@@ -2168,6 +2168,12 @@ export function createService(opts: ServeOptions) {
     const entry = reads.view().agents[name]
     if (!entry || reads.view().trialCleanupDone?.[name]) return
     const evals = await import('./evals.ts')
+    // v771-v794 kept `space:…?manage=delete` for the next sign-in, which also means every default action ("read"
+    // included), so no grant covered it and its Inbox card would never go: the narrow TRIAL_DELETE_SCOPE replaces it.
+    const stale = `space:${NSID.spaceAgent}?manage=delete`
+    if (reads.view().oauthScopes?.allowed?.[entry.owner]?.includes(stale)) changeOauthScopes((o) => {
+      if (o.allowed?.[entry.owner]) o.allowed[entry.owner] = o.allowed[entry.owner].filter((x) => x !== stale)
+    })
     const granted = (
       await protocol?.granted?.(entry.owner).catch((e) => {
         log(`trial cleanup: ${name}: couldn't read the owner's sign-in: ${e?.message ?? e}`)

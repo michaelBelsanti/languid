@@ -763,7 +763,7 @@ export function summarize(byCase: boolean[][], trials: number) {
 export const FORKED: string[] = [NSID.agentConfig, NSID.block, NSID.toolDefinition, NSID.machine]
 
 /** What deleting a scratch space needs from its authority's sign-in (OAUTH_SCOPE asks for it since 2026-12-10). */
-export const TRIAL_DELETE_SCOPE = `space:${NSID.spaceAgent}?manage=delete`
+export const TRIAL_DELETE_SCOPE = `space:${NSID.spaceAgent}?action=read_self&manage=delete`
 
 /** Scratch spaces of trials running in this process: never swept as leftovers. */
 const openTrials = new Set<string>()

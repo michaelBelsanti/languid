@@ -16,6 +16,12 @@ const { loadState, saveState } = await import('../src/state.ts')
 const DID = 'did:plc:mxzuau6m53jtdsbqe6f4laov'
 const trial = (k: string) => `at:space/${DID}/ai.languid.space.agent/void-comind-network.eval.3n4bwbp5sl72q-1-${k}`
 
+test('the delete scope is covered by a sign-in that allows manage=delete, and only by one', async () => {
+  const { grantCoversScope } = await import('../src/scope-cover.ts')
+  assert.equal(grantCoversScope('atproto space:ai.languid.space.agent?action=read_self&manage=create&manage=update&manage=delete', TRIAL_DELETE_SCOPE), true)
+  assert.equal(grantCoversScope('atproto space:ai.languid.space.agent?action=read_self&manage=create&manage=update', TRIAL_DELETE_SCOPE), false)
+})
+
 test('only an agent space named <agent>.eval.<key> counts as a trial space', () => {
   assert.equal(isTrialSpace(trial('d3bbaa60')), true)
   assert.equal(isTrialSpace(`at:space/${DID}/ai.languid.space.agent/void-comind-network`), false)
