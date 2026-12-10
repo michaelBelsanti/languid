@@ -50,6 +50,7 @@ impl AssetSource for Assets {
             "settings.svg" => Some(include_bytes!("../assets/settings.svg").as_slice().into()),
             "copy.svg" => Some(include_bytes!("../assets/copy.svg").as_slice().into()),
             "copied.svg" => Some(include_bytes!("../assets/copied.svg").as_slice().into()),
+            "shield.svg" => Some(include_bytes!("../assets/shield.svg").as_slice().into()),
             "search.svg" => Some(include_bytes!("../assets/search.svg").as_slice().into()),
             "asking.svg" => Some(include_bytes!("../assets/asking.svg").as_slice().into()),
             _ => None,
@@ -91,6 +92,9 @@ struct Live {
 struct Languid {
     /// The command palette (Cmd+K): its search field and the row picked.
     palette: Option<Entity<TextInput>>,
+    /// Each agent's Permissions setting as the service has it, for the pill.
+    modes: std::collections::HashMap<String, String>,
+    mode_menu: bool,
     /// Languid didn't answer the last call: say so quietly and keep trying.
     offline: bool,
     /// What we've seen, to show at once when you go back to it (then refreshed).
@@ -150,6 +154,8 @@ impl Languid {
         let service = std::env::var("LANGUID_URL").unwrap_or_else(|_| api::DEFAULT_SERVICE.to_string());
         let mut this = Self {
             palette: None,
+            modes: Default::default(),
+            mode_menu: false,
             offline: false,
             turn_cache: Default::default(),
             thread_cache: Default::default(),
@@ -307,6 +313,7 @@ impl Languid {
                     this.agent_handles = s.agent_handles;
                     this.agent_labels = s.agent_labels;
                     this.watch_approvals(cx);
+                    this.load_modes(cx);
                     this.loading = false;
                     this.load_threads(true, cx);
                 }
@@ -726,10 +733,16 @@ impl Languid {
                     tag: a.uri.clone().into(),
                     title: format!("{who} would like to use {}", a.tool).into(),
                     body: a.intention.clone().unwrap_or_else(|| a.details()).into(),
-                    actions: vec![
-                        gpui::SystemNotificationAction { id: "allow".into(), label: "Allow".into() },
-                        gpui::SystemNotificationAction { id: "deny".into(), label: "Deny".into() },
-                    ],
+                    actions: {
+                        let mut v = vec![
+                            gpui::SystemNotificationAction { id: "allow".into(), label: "Allow".into() },
+                            gpui::SystemNotificationAction { id: "deny".into(), label: "Deny".into() },
+                        ];
+                        if a.always.is_some() {
+                            v.push(gpui::SystemNotificationAction { id: "always".into(), label: "Always allow".into() });
+                        }
+                        v
+                    },
                 });
             }
             for gone in seen.difference(&now) {
@@ -743,8 +756,9 @@ impl Languid {
     fn notification_response(&mut self, r: gpui::SystemNotificationResponse, window: &mut Window, cx: &mut Context<Self>) {
         let Some(a) = self.approvals.iter().find(|a| a.uri.as_str() == r.tag.as_ref()).cloned() else { return };
         match r.action_id.as_deref() {
-            Some("allow") => self.answer(a, true, cx),
-            Some("deny") => self.answer(a, false, cx),
+            Some("allow") => self.answer(a, true, false, cx),
+            Some("deny") => self.answer(a, false, false, cx),
+            Some("always") => self.answer(a, true, true, cx),
             _ => {
                 window.activate_window();
                 self.open_approval_thread(&a, cx);
@@ -752,7 +766,7 @@ impl Languid {
         }
     }
 
-    fn answer(&mut self, a: Approval, approved: bool, cx: &mut Context<Self>) {
+    fn answer(&mut self, a: Approval, approved: bool, always: bool, cx: &mut Context<Self>) {
         let Some(client) = self.client.clone() else { return };
         if !self.answering.insert(a.uri.clone()) {
             return;
@@ -760,7 +774,7 @@ impl Languid {
         cx.notify();
         let task = cx.background_executor().spawn({
             let a = a.clone();
-            async move { client.answer(&a.agent, &a.uri, approved) }
+            async move { client.answer(&a.agent, &a.uri, approved, always) }
         });
         cx.spawn(async move |this, cx| {
             let r = task.await;
@@ -1040,6 +1054,130 @@ impl Languid {
                 ),
         )
         .with_priority(2)
+    }
+
+    /// The open agent's Permissions setting, as the service has it (shown on the pill; the service
+    /// applies it to each run, the app never sends it).
+    fn mode(&self) -> String {
+        self.agent.as_ref().and_then(|a| self.modes.get(a)).cloned().unwrap_or_else(|| "ask".into())
+    }
+
+    /// Every agent's saved permissions mode.
+    fn load_modes(&mut self, cx: &mut Context<Self>) {
+        let Some(client) = self.client.clone() else { return };
+        let agents = self.agents.clone();
+        let task = cx.background_executor().spawn(async move {
+            agents.into_iter().filter_map(|a| client.approval_mode(&a).ok().map(|m| (a, m))).collect::<Vec<_>>()
+        });
+        cx.spawn(async move |this, cx| {
+            let modes = task.await;
+            let _ = this.update(cx, |this, cx| {
+                this.modes.extend(modes);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Save a new permissions mode for the open agent, as the web chat's Permissions menu does.
+    fn set_mode(&mut self, mode: &'static str, cx: &mut Context<Self>) {
+        self.mode_menu = false;
+        let (Some(client), Some(agent)) = (self.client.clone(), self.agent.clone()) else { return };
+        let before = self.mode();
+        self.modes.insert(agent.clone(), mode.into());
+        cx.notify();
+        let task = cx.background_executor().spawn({
+            let agent = agent.clone();
+            async move { client.set_approval_mode(&agent, mode) }
+        });
+        cx.spawn(async move |this, cx| {
+            if let Err(e) = task.await {
+                let _ = this.update(cx, |this, cx| {
+                    this.modes.insert(agent, before);
+                    this.fail(e, cx)
+                });
+            }
+        })
+        .detach();
+    }
+
+    /// The composer's Permissions pill: whether the agent asks before commands and file changes.
+    fn permissions_pill(&mut self, t: Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        let mode = self.mode();
+        let label = match mode.as_str() {
+            "auto" => "Auto",
+            "allow" => "Allow all",
+            _ => "Ask first",
+        };
+        let mut wrap = div().relative().flex_none().child(
+            div()
+                .id("permissions")
+                .h(px(CONTROL))
+                .px(px(S3))
+                .flex()
+                .items_center()
+                .gap(px(S1))
+                .rounded_full()
+                .text_size(px(T_SM))
+                .text_color(t.muted)
+                .cursor_pointer()
+                .hover(move |s| s.text_color(t.fg).bg(t.tint))
+                .child(svg().path("shield.svg").size(px(16.)).text_color(t.muted))
+                .child(label)
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.mode_menu = !this.mode_menu;
+                    cx.notify();
+                })),
+        );
+        if self.mode_menu {
+            let option = |id: &'static str, value: &'static str, name: &'static str, note: &'static str, on: bool| {
+                div()
+                    .id(id)
+                    .flex()
+                    .flex_col()
+                    .px(px(S3))
+                    .py(px(S2))
+                    .rounded(px(10.))
+                    .when(on, |d| d.bg(t.tint2))
+                    .hover(move |s| s.bg(t.tint2))
+                    .cursor_pointer()
+                    .child(div().text_size(px(T_SM)).text_color(t.fg).child(name))
+                    .child(div().text_size(px(T_XS)).text_color(t.muted).child(note))
+                    .on_click(cx.listener(move |this, _, _, cx| this.set_mode(value, cx)))
+            };
+            wrap = wrap.child(deferred(
+                div()
+                    .id("permissions-menu")
+                    .absolute()
+                    .bottom(px(CONTROL + 8.))
+                    .right(px(0.))
+                    .w(px(260.))
+                    .p(px(6.))
+                    .bg(t.bg)
+                    .border_1()
+                    .border_color(t.line)
+                    .rounded(px(R_PANEL))
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .px(px(S3))
+                            .py(px(S2))
+                            .flex()
+                            .justify_between()
+                            .child(div().text_size(px(T_SM)).font_weight(FontWeight::MEDIUM).text_color(t.fg).child("Permissions"))
+                            .child(div().text_size(px(T_XS)).text_color(t.muted).child("commands and file changes")),
+                    )
+                    .child(option("mode-ask", "ask", "Ask first", "asks every time", mode == "ask"))
+                    .child(option("mode-auto", "auto", "Auto", "asks before risky steps", mode == "auto"))
+                    .child(option("mode-allow", "allow", "Allow all", "never asks", mode == "allow"))
+                    .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                        this.mode_menu = false;
+                        cx.notify();
+                    })),
+            ));
+        }
+        wrap
     }
 
     /// What to call an agent: its handle when it's your own account, else its display name or
@@ -1475,7 +1613,7 @@ impl Languid {
                             .when(busy, |d| d.opacity(0.4))
                             .when(!busy, |d| d.cursor_pointer().hover(|s| s.opacity(0.86)))
                             .child("Allow")
-                            .on_click(cx.listener(move |this, _, _, cx| this.answer(yes.clone(), true, cx))),
+                            .on_click(cx.listener(move |this, _, _, cx| this.answer(yes.clone(), true, false, cx))),
                     )
                     .child(
                         div()
@@ -1492,8 +1630,25 @@ impl Languid {
                             .when(busy, |d| d.opacity(0.4))
                             .when(!busy, |d| d.cursor_pointer().hover(move |s| s.border_color(t.fg)))
                             .child("Deny")
-                            .on_click(cx.listener(move |this, _, _, cx| this.answer(no.clone(), false, cx))),
+                            .on_click(cx.listener(move |this, _, _, cx| this.answer(no.clone(), false, false, cx))),
                     )
+                    // Always allow follows quietly: it also saves the rule the request offers.
+                    .when_some(a.always_words(), |d, words| {
+                        let always = a.clone();
+                        d.child(
+                            div()
+                                .id(id("always"))
+                                .px(px(S2))
+                                .text_size(px(T_SM))
+                                .text_color(t.muted)
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .text_ellipsis()
+                                .when(!busy, |d| d.cursor_pointer().hover(move |s| s.text_color(t.fg)))
+                                .child(words)
+                                .on_click(cx.listener(move |this, _, _, cx| this.answer(always.clone(), true, true, cx))),
+                        )
+                    })
                     .when(inbox && a.thread.is_some(), |d| {
                         d.child(div().flex_1()).child(
                             div()
@@ -2039,6 +2194,7 @@ impl Languid {
                         .text_color(t.fg)
                         .line_height(px(22.))
                         .child(div().flex_1().py(px(5.)).child(self.composer.clone()))
+                        .child(self.permissions_pill(t, cx))
                         .child(if running && empty {
                             // The one filled pill becomes Stop while the agent works.
                             primary("stop", "Stop", t).on_click(cx.listener(|this, _, window, cx| this.stop(&Stop, window, cx)))

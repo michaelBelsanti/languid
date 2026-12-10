@@ -49,10 +49,11 @@ THREADS = {
     ],
 }
 
+MODES = {"scout": "auto", "void": "ask"}
 APPROVALS = [
     {"uri": "at://did:plc:mock/ai.languid.approval.request/3maaa", "agent": "scout", "thread": "3mnames", "tool": "bash", "computer": "cumulus",
      "arguments": json.dumps({"call_intention": "Delete the old drafts so the folder only has this week's", "command": "rm drafts/2026-11-*.md"}),
-     "intention": "Delete the old drafts so the folder only has this week's"},
+     "intention": "Delete the old drafts so the folder only has this week's", "always": {"command": "rm drafts/"}},
     {"uri": "at://did:plc:mock/ai.languid.approval.request/3mbbb", "agent": "void", "thread": "3mvoid", "tool": "app.bsky.feed.post",
      "arguments": json.dumps({"call_intention": "Reply to the question about Spaces", "text": "Spaces are private by default. Only members can read them."}),
      "intention": "Reply to the question about Spaces"},
@@ -147,7 +148,7 @@ class Handler(BaseHTTPRequestHandler):
                 t = next((t for t in THREADS.get(q.get("agent"), []) if t["rkey"] == q.get("thread")), None)
                 return self.send(200, {"messages": t["turns"]}) if t else self.send(404, {"error": "ThreadNotFound", "message": "no such thread"})
             if m == "ai.languid.agent.describe":
-                return self.send(200, {"name": q.get("agent"), "blocks": BLOCKS.get(q.get("agent"), [])})
+                return self.send(200, {"name": q.get("agent"), "blocks": BLOCKS.get(q.get("agent"), []), "approval": MODES.get(q.get("agent"), "ask")})
             if m == "ai.languid.routines.list":
                 return self.send(200, {"machines": MACHINES.get(q.get("agent"), [])})
             if m == "ai.languid.approval.list":
@@ -173,6 +174,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, {"status": "done", "did": "did:plc:mock", "handle": "cameron.example", "token": TOKEN, "expiresAt": "2027-12-09T00:00:00Z"})
             if not self.authed():
                 return
+            if u.path == "/xrpc/ai.languid.agent.setApproval":
+                MODES[b["agent"]] = b["approval"]
+                return self.send(200, {"approval": b["approval"]})
             if u.path == "/xrpc/ai.languid.agent.stopRun":
                 run = RUNS.get(b.get("run"))
                 if run:
@@ -195,6 +199,7 @@ class Handler(BaseHTTPRequestHandler):
                     threads.append(t)
                 t["turns"].append({"role": "user", "content": b["prompt"]})
                 t["updatedAt"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+                print(f"run with approval {b.get('approval')}", flush=True)
                 rid = str(uuid.uuid4())
                 RUNS[rid] = {"id": rid, "thread": t["rkey"], "thread_ref": t, "started": time.time(), "recorded": False}
                 return self.send(200, {"run": rid, "thread": t["rkey"], "accepted": "started", "since": 0})

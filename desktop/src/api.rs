@@ -323,12 +323,30 @@ pub struct Approval {
     pub intention: Option<String>,
     #[serde(default)]
     pub computer: Option<String>,
+    /// The rule Always allow would save, when one fits.
+    #[serde(default)]
+    pub always: Option<Value>,
     /// Which agent asks (filled in by the client).
     #[serde(skip)]
     pub agent: String,
 }
 
 impl Approval {
+    /// What Always allow would let run from now on, in words; None when it isn't offered.
+    pub fn always_words(&self) -> Option<String> {
+        let a = self.always.as_ref()?;
+        let on = self.computer.as_deref().map(|c| format!(" on {c}")).unwrap_or_default();
+        Some(if let Some(c) = a["command"].as_str() {
+            format!("Always allow {c}{on}")
+        } else if let Some(x) = a["xrpc"].as_str() {
+            format!("Always allow {x}")
+        } else if let Some(d) = a["domain"].as_str() {
+            format!("Always allow {d}")
+        } else {
+            format!("Always allow {}{on}", self.tool)
+        })
+    }
+
     /// The call's details as lines to show: its arguments, one per line, without the intention
     /// (shown as the card's sentence). Long values are cut.
     pub fn details(&self) -> String {
@@ -434,12 +452,12 @@ impl Client {
         Ok(parse_turns(&v["messages"]))
     }
 
+    /// Send a message. No permissions mode: the service applies the agent's own setting.
     pub fn send(&self, agent: &str, thread: Option<&str>, prompt: &str) -> Result<Started> {
         let mut body = json!({
             "agent": agent,
             "prompt": prompt,
             "clientMessageId": uuid::Uuid::new_v4().to_string(),
-            "approval": "ask",
             "via": "desktop",
         });
         if let Some(t) = thread {
@@ -479,8 +497,25 @@ impl Client {
     }
 
     /// Allow or deny one waiting action.
-    pub fn answer(&self, agent: &str, request: &str, approved: bool) -> Result<()> {
-        self.post("ai.languid.approval.answer", json!({ "agent": agent, "request": request, "approved": approved, "via": "desktop" }))?;
+    /// Allow or deny one waiting action; `always` also saves the rule the request offers.
+    pub fn answer(&self, agent: &str, request: &str, approved: bool, always: bool) -> Result<()> {
+        let mut body = json!({ "agent": agent, "request": request, "approved": approved, "via": "desktop" });
+        if always {
+            body["always"] = json!(true);
+        }
+        self.post("ai.languid.approval.answer", body)?;
+        Ok(())
+    }
+
+    /// The agent's saved permissions mode: ask, auto or allow.
+    pub fn approval_mode(&self, agent: &str) -> Result<String> {
+        let v = self.get("ai.languid.agent.describe", &[("agent", agent)])?;
+        Ok(v["approval"].as_str().unwrap_or("ask").to_string())
+    }
+
+    /// Save the agent's permissions mode.
+    pub fn set_approval_mode(&self, agent: &str, mode: &str) -> Result<()> {
+        self.post("ai.languid.agent.setApproval", json!({ "agent": agent, "approval": mode }))?;
         Ok(())
     }
 
