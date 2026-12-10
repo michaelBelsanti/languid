@@ -2190,12 +2190,23 @@ export function createService(opts: ServeOptions) {
     const owner = await ownerActor(entry.owner)
     const h = await store(name, entry.owner)
     const cases = await evals.gateCases({ owner, agent: h.session }, h.entry).catch(() => [])
-    const found = await evals.findLeftoverTrials(owner, h.entry, cases)
-    log(`trial cleanup: ${name}: ${found.length} leftover trial space(s)${found.length ? `: ${found.map((x) => x.split('/').pop()).join(', ')}` : ''}`)
     const state = readState()
+    const agentCall = { did: entry.agent.did, call: h.session.call.bind(h.session) }
+    // What an earlier, cut-off scan found goes first.
+    const earlier = state.leftoverTrials?.[entry.owner] ?? []
+    if (earlier.length) {
+      const gone = await evals.removeLeftoverTrials(state, owner, agentCall)
+      log(`trial cleanup: ${name}: deleted ${gone.length} of ${earlier.length} found by an earlier scan${gone.length ? `: ${gone.map((x) => x.split('/').pop()).join(', ')}` : ''}`)
+    }
+    const found = await evals.findLeftoverTrials(owner, h.entry, cases, {
+      log: (x) => log(`trial cleanup: ${name}: ${x}`),
+      // Kept as found, so a restart part-way keeps what was found.
+      onFound: (space) => evals.keepLeftovers(state, entry.owner, [space]),
+    })
+    log(`trial cleanup: ${name}: ${found.length} leftover trial space(s)${found.length ? `: ${found.map((x) => x.split('/').pop()).join(', ')}` : ''}`)
     if (found.length) {
       evals.keepLeftovers(state, entry.owner, found)
-      const gone = await evals.removeLeftoverTrials(state, owner, { did: entry.agent.did, call: h.session.call.bind(h.session) })
+      const gone = await evals.removeLeftoverTrials(state, owner, agentCall)
       const still: string[] = []
       for (const space of found) {
         const there = await owner.call('com.atproto.space.getSpace', { params: { space } }).then(() => true, () => false)

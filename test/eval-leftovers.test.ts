@@ -76,7 +76,7 @@ test('leftover trial spaces are worked out from eval runs and results, and kept 
     did: DID,
     call: async (nsid: string, o: { params: Record<string, string> }) => {
       if (nsid === 'com.atproto.space.listRecords') {
-        if (o.params.collection === 'ai.languid.eval.run' && o.params.space === home) return { records: [{ collection: 'ai.languid.eval.run', rkey: '3n4bwbp5sl72q', cid: 'c', value: { trials: 1, cases: [{ uri: caseB }] } }] }
+        if (o.params.collection === 'ai.languid.eval.run' && o.params.space === home) return { records: [{ collection: 'ai.languid.eval.run', rkey: '3n4bwbp5sl72q', cid: 'c', value: { trials: 1, gate: true, status: 'running', createdAt: '2026-12-10T03:20:00Z', cases: [{ uri: caseB }] } }, { collection: 'ai.languid.eval.run', rkey: '3n4newrun', cid: 'c', value: { trials: 1, createdAt: '2026-12-10T15:00:00Z', cases: [{ uri: caseA }] } }] }
         if (o.params.collection === 'ai.languid.eval.result' && o.params.space !== home) return { records: [{ collection: 'ai.languid.eval.result', rkey: 'r1', cid: 'c', value: { run: runUri, case: { uri: caseA } } }] }
         return { records: [] }
       }

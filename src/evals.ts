@@ -844,29 +844,51 @@ export async function removeLeftoverTrials(state: State, authority: Actor, agent
  * delete one): each run's `<agent>.eval.<run>-<trial>-<case hash>` from its eval runs, their results and `cases`, then
  * kept only when getSpace finds it. Read-only.
  */
-export async function findLeftoverTrials(owner: Actor, entry: AgentEntry, cases: CaseRef[] = []): Promise<string[]> {
+export async function findLeftoverTrials(owner: Actor, entry: AgentEntry, cases: CaseRef[] = [], o: { log?: (s: string) => void; onFound?: (space: string) => void } = {}): Promise<string[]> {
   const notFound = (e: unknown) => (e instanceof XrpcError && (e.error === 'SpaceNotFound' || e.error === 'RecordNotFound' || e.status === 404) ? [] : Promise.reject(e))
   const home = new SpaceRepo(owner, entry.space, entry.owner)
-  const runs = await home.list<{ trials?: number; cases?: { uri?: string }[] }>(NSID.evalRun).catch(notFound)
+  const runs = await home.list<{ trials?: number; gate?: boolean; status?: string; createdAt?: string; cases?: { uri?: string }[] }>(NSID.evalRun).catch(notFound)
   const results = [
     ...(await home.list<{ run?: string; case?: { uri?: string } }>(NSID.evalResult).catch(notFound)),
     ...(await new SpaceRepo(owner, holdoutSpace(entry), entry.owner).list<{ run?: string; case?: { uri?: string } }>(NSID.evalResult).catch(notFound)),
   ]
   const hash = (uri: string) => crypto.createHash('sha256').update(uri).digest('hex').slice(0, 8)
+  const caseUris = new Map<string, Set<string>>()
+  for (const x of results) if (x.value.run && x.value.case?.uri) (caseUris.get(x.value.run) ?? caseUris.set(x.value.run, new Set()).get(x.value.run)!).add(x.value.case.uri)
   const candidates = new Set<string>()
+  let considered = 0
   for (const r of runs) {
-    const uris = new Set<string>([...cases.map((c) => c.uri), ...(r.value.cases ?? []).flatMap((c) => (c.uri ? [c.uri] : []))])
-    for (const x of results) if (x.value.run === r.uri && x.value.case?.uri) uris.add(x.value.case.uri)
+    // From 2026-12-10T05:31Z every trial runs on an in-memory copy (ffbe1c4f): no scratch space on the PDS.
+    if (r.value.createdAt && r.value.createdAt >= IN_MEMORY_TRIALS_SINCE) continue
+    considered++
+    const uris = new Set<string>([...(r.value.cases ?? []).flatMap((c) => (c.uri ? [c.uri] : [])), ...(caseUris.get(r.uri) ?? [])])
+    // A held-out run lists no cases, and a trial cut off before its result names none: the agent's gate cases stand in.
+    if (r.value.gate && r.value.status !== 'completed') for (const c of cases) uris.add(c.uri)
     const trials = Math.min(Math.max(1, Number(r.value.trials) || 1), 20)
     for (let t = 1; t <= trials; t++) for (const u of uris) candidates.add(agentSpaceRef(entry.owner, `${entry.name}.eval.${r.rkey}-${t}-${hash(u)}`))
   }
+  o.log?.(`${runs.length} eval run(s), ${considered} from before in-memory trials, ${candidates.size} possible space(s) to check`)
+  const list = [...candidates]
   const found: string[] = []
-  for (const space of candidates) {
-    const got = await owner.call('com.atproto.space.getSpace', { params: { space } }).then(() => true, (e) => (e instanceof XrpcError && (e.error === 'SpaceNotFound' || e.status === 404) ? false : Promise.reject(e)))
-    if (got && isTrialSpace(space)) found.push(space)
+  let next = 0
+  let checked = 0
+  const worker = async () => {
+    while (next < list.length) {
+      const space = list[next++]
+      const got = await owner.call('com.atproto.space.getSpace', { params: { space } }).then(() => true, (e) => (e instanceof XrpcError && (e.error === 'SpaceNotFound' || e.status === 404) ? false : Promise.reject(e)))
+      if (got && isTrialSpace(space)) {
+        found.push(space)
+        o.onFound?.(space)
+      }
+      if (++checked % 200 === 0) o.log?.(`checked ${checked} of ${list.length}, found ${found.length}`)
+    }
   }
+  await Promise.all(Array.from({ length: Math.min(4, list.length) }, worker))
   return found
 }
+
+/** When trials stopped making scratch spaces on the PDS (ffbe1c4f, deployed 2026-12-10). */
+export const IN_MEMORY_TRIALS_SINCE = '2026-12-10T05:31:00Z'
 
 /** A scratch space holding a fork of the agent, for one trial. */
 export interface Trial {
