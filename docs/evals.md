@@ -189,6 +189,10 @@ Self-runs spend the owner's model credit. Each agent has a daily trial budget on
 
 The source case is not moved: owner feedback stays in the holdout, so it measures what training on the practice set did. With `--baseline n` a run of the agent's current model on the practice cases starts right away; `languid eval results <agent> <run>` (`ai.languid.eval.getRunResults`) prints a run's pass rate by check and the failing trials.
 
+## Grading replies
+
+With `evals.grade` on the agent's config (off by default; `ai.languid.agent.setGrading`, `languid agent grading <handle> on|off`, the Standards page's switch), each reply a run finishes is graded after the run (`src/grading.ts`, server.ts `queueGrade`): one background queue, `cpuRoom()` before each, a decision model only (Auto's, the same as the episode judge), one yes or no per Standard (each judge check of the owner's and held-out cases, the same Standard on several cases once). Capped per agent per UTC day (`evals.gradeDailyCents`, default 10), skipped with no credit. Grades are `ai.languid.eval.grade` records in the agent's space, linked to the reply; a failing one carries `source: graded-reply` for the sleep-time pass. `evals.gradeAsked` records the owner's answer to the one-time question the Standards page shows once there are Standards.
+
 ## The sleep-time pass
 
 Every correction becomes a test, and idle time turns tests into a suite. `languid eval sleep <agent> [--since 24h] [--budget 0.50]` (XRPC `ai.languid.eval.sleep`; `src/sleep.ts`) reads the agent's recent conversations and adds what it learns as cases. `--nightly on` runs it every night at 10:00 UTC for that agent, over the last day, within $0.50. Owners see it as **Learn from your corrections** on the Standards page: the nightly switch, **Run now** (the last 7 days, within $1), and the latest pass's lessons kept and dropped. One budget covers the whole pass: Inkling's calls, the judge's and step replays share a meter (`Meter` in `src/sleep.ts`).

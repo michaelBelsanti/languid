@@ -1,0 +1,30 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.train.marks",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "literal:self",
+      "description": "Moments the owner marked bad (languid train episodes mark-bad), in the agent's holdout space: known-bad cases every episode check must fail before it counts.",
+      "record": {
+        "type": "object",
+        "required": ["marks"],
+        "properties": {
+          "marks": {
+            "type": "array",
+            "maxLength": 500,
+            "items": {
+              "type": "object",
+              "required": ["ref", "at"],
+              "properties": {
+                "ref": { "type": "string", "maxLength": 100, "description": "A thread key or an episode id." },
+                "note": { "type": "string", "maxLength": 500 },
+                "at": { "type": "string", "format": "datetime" }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

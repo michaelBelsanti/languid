@@ -74,6 +74,11 @@ export interface TrainRun {
   basePass?: number
   /** What training cost so far, in US dollars, as the trainer reports it. */
   cost?: number
+  /**
+   * The trainer's loss is a sum over a batch of this many examples (Tinker's loss:sum is the sum of each example's mean
+   * per token): the page divides by it, to show loss per token. Absent: the loss is per token already.
+   */
+  lossBatch?: number
   /** The agent's current model, scored the way checkpoints are (Evaluate): what a checkpoint must match. */
   current?: Scores
   createdAt: string
@@ -336,6 +341,8 @@ export class Training {
       const merged = mergeSeries(view.series, points)
       await repo.put(NSID.trainMetrics, 'self', encodeSeries(merged))
     }
+    for (const step of r.removeCheckpoints ?? []) if (view.checkpoints.some((c) => c.step === step)) await repo.delete(NSID.trainCheckpoint, `step-${step}`)
+    if (r.removeCheckpoints?.length) view.checkpoints = view.checkpoints.filter((c) => !r.removeCheckpoints!.includes(c.step))
     const added: TrainCheckpoint[] = []
     for (const k of [...(r.checkpoint ? [r.checkpoint] : []), ...(r.checkpoints ?? [])]) {
       const old = view.checkpoints.find((c) => c.step === k.step)
@@ -353,6 +360,7 @@ export class Training {
       ...(r.steps !== undefined ? { steps: r.steps } : {}),
       ...(last && last.step >= Math.max(0, ...view.checkpoints.map((c) => c.step)) ? { sampler: last.sampler } : {}),
       ...(r.cost !== undefined ? { cost: r.cost } : {}),
+      ...(r.lossBatch !== undefined ? { lossBatch: r.lossBatch } : {}),
       // A stopped run stays stopped: the worker learns it from the status this answers with.
       ...(r.status && view.run.status !== 'stopped' ? { status: r.status } : {}),
       ...(r.error ? { error: r.error.slice(0, 500) } : {}),
@@ -412,6 +420,10 @@ export interface Report {
   checkpoints?: CheckpointReport[]
   /** Training cost so far, in US dollars. */
   cost?: number
+  /** The loss is a sum over batches of this many examples (TrainRun.lossBatch). */
+  lossBatch?: number
+  /** Checkpoints to remove, by step: ones a log put there by mistake (a probe's sampler). */
+  removeCheckpoints?: number[]
   /** stopped: only the owner, from the page (Training.stop). */
   status?: 'running' | 'done' | 'failed' | 'stopped'
   error?: string
@@ -545,6 +557,9 @@ export function parseReport(input: unknown): Report {
   }
   const cost = num(o.cost)
   if (cost !== undefined && cost >= 0 && cost < 1e6) r.cost = cost
+  const lb = int(o.lossBatch, 1, 65_536)
+  if (lb !== undefined) r.lossBatch = lb
+  if (Array.isArray(o.removeCheckpoints)) r.removeCheckpoints = (o.removeCheckpoints as unknown[]).map((x) => int(x, 0, 10_000_000)).filter((x): x is number => x !== undefined).slice(0, 200)
   if (o.status === 'running' || o.status === 'done' || o.status === 'failed') r.status = o.status
   if (typeof o.error === 'string') r.error = o.error.slice(0, 500)
   if (Array.isArray(o.evals)) {

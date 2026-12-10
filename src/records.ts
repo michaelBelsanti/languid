@@ -50,6 +50,7 @@ export const NSID = {
   evalSuite: 'ai.languid.eval.suite',
   evalRun: 'ai.languid.eval.run',
   evalResult: 'ai.languid.eval.result',
+  evalGrade: 'ai.languid.eval.grade',
   spaceAgent: 'ai.languid.space.agent',
   /** An owner's own private space (skey `self`), holding what's about them rather than one agent: the owner profile. */
   spaceOwner: 'ai.languid.space.owner',
@@ -67,6 +68,7 @@ export const NSID = {
   trainMetrics: 'ai.languid.train.metrics',
   trainEpisodes: 'ai.languid.train.episodes',
   trainChecks: 'ai.languid.train.checks',
+  trainMarks: 'ai.languid.train.marks',
   /** One change the agent made to its account through ai.languid.account.applyWrites, with the record before and after (src/account-writes.ts). */
   accountChange: 'ai.languid.account.change',
   /** The agent's MCP servers and tool modes (src/mcp-config.ts), rkey "self". Only the service writes it, signed. */
@@ -469,7 +471,18 @@ export interface AgentConfig {
   /** What the agent may read, write and delete on its account, by NSID (src/account-gates.ts). Counted only in a config the service sealed. */
   accountGates?: AccountGates
   /** Evals (docs/evals.md): the judge model for judgeChecks, as provider/model, and how many trials a day the agent may start itself (default 50). */
-  evals?: { judge?: string; dailyTrials?: number; /** The nightly sleep-time pass (src/sleep.ts) is on. */ sleep?: boolean }
+  evals?: {
+    judge?: string
+    dailyTrials?: number
+    /** The nightly sleep-time pass (src/sleep.ts) is on. */
+    sleep?: boolean
+    /** Grade each finished reply against the agent's Standards with a decision model (src/grading.ts). Off by default. */
+    grade?: boolean
+    /** What grading may spend a UTC day, in US cents (records hold no floats; default GRADE_DAILY_USD). */
+    gradeDailyCents?: number
+    /** The owner answered "Grade <agent> against its Standards?" (yes or no): never asked again. */
+    gradeAsked?: boolean
+  }
   createdAt: string
   updatedAt: string
 }

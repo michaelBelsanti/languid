@@ -77,7 +77,21 @@ export interface EvalsView {
   models: { value: string; name: string }[]
   /** Learning from conversations (the sleep-time pass): whether it runs nightly, and the latest pass. */
   learn?: LearnView
+  /** Grading replies against Standards (src/grading.ts). */
+  grading?: GradingView
   notice?: Notice
+}
+
+/** The Standards page's view of grading: the switch, the one-time question, and how the agent is doing. */
+export interface GradingView {
+  on: boolean
+  /** Ask the owner once (they have Standards and never answered): with what it should cost a day. */
+  ask?: { costPerDay: number }
+  /** What grading may spend a day, in dollars. */
+  capPerDay: number
+  summary?: import('./grading.ts').GradingSummary
+  /** A reply's link, by its thread. */
+  threadHref: (thread: string) => string
 }
 
 /** The Standards page's view of the sleep-time pass (src/sleep.ts). */
@@ -164,6 +178,15 @@ const EYE_OFF =
 const THUMB = VERDICT_ICONS.good.replace(/^<svg[^>]*>|<\/svg>$/g, '')
 
 /** Score first (Cameron, 2026-12-03): one figure on top as on the Inbox's fix card, then the tests, past checks and the rest folded away. */
+const GRADE_CSS =
+  '<style>' +
+  '.sp-ask{border:var(--hairline) solid var(--line);border-radius:var(--r-panel);padding:var(--s-4) var(--s-5);margin:0 0 var(--s-6);max-width:40rem}.sp-ask .cc-head{margin:0}.sp-ask .sp-sub{margin:var(--s-1) 0 var(--s-4)}' +
+  '.sp-ask-go{display:inline-block;margin:0 var(--s-2) 0 0}' +
+  '.sp-grades{width:100%;border-collapse:collapse;margin-top:var(--s-4);font-variant-numeric:tabular-nums}.sp-grades th,.sp-grades td{text-align:left;padding:var(--s-2) var(--s-3) var(--s-2) 0;border-bottom:var(--hairline) solid var(--hair);font-size:var(--t-sm)}' +
+  '.sp-grades th{font-size:var(--t-xs);font-weight:var(--w-medium);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}.sp-grades .n{text-align:right;width:4.5rem}.sp-grades .t{width:7rem}' +
+  '.sp-trend{display:block;width:7rem;height:1.5rem;color:var(--fg)}.sp-h{font-size:var(--t-xs);font-weight:var(--w-medium);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:var(--s-5) 0 var(--s-2)}' +
+  '</style>'
+
 const SP_CSS =
   '<style>' +
   '.sp-top{max-width:46rem;margin:0 0 var(--s-6)}' +
@@ -316,6 +339,16 @@ export function evalsPage(v: EvalsView): Page {
   // ---- learning from conversations: the nightly switch, Run now, and what the latest pass kept.
   const learnSec = v.learn ? learnSection(v.learn, form, who) : ''
 
+  // ---- how the agent is doing: each reply graded against the Standards, the one-time question first.
+  const gradeSec = v.grading ? gradingSection(v.grading, form, who) : ''
+  const gradeAsk = v.grading?.ask
+    ? `<section class="sp-ask" role="dialog" aria-labelledby="sp-ask-t"><p class="cc-head" id="sp-ask-t">Grade ${esc(who)} against its Standards?</p>` +
+      `<p class="sp-sub">About ${v.grading.ask.costPerDay < 0.01 ? 'a cent' : `$${v.grading.ask.costPerDay.toFixed(2)}`} a day, at most $${v.grading.capPerDay.toFixed(2)}</p>` +
+      form('grade-ask', `${hidden('value', 'on')}<button class="k-primary">Start grading</button>`, ' class="sp-ask-go"') +
+      form('grade-ask', `${hidden('value', 'off')}<button>Not now</button>`, ' class="sp-ask-go"') +
+      `</section>`
+    : ''
+
   // ---- developer details: the judge, the daily budget, tries per test and the CLI, folded away.
   const judgeOptions =
     `<option value=""${v.judge ? '' : ' selected'}>${v.judgeDefault ? `${esc(v.judgeDefaultName ?? v.judgeDefault)} (default)` : 'None'}</option>` +
@@ -341,16 +374,50 @@ export function evalsPage(v: EvalsView): Page {
       CSS +
       CASE_CSS +
       SP_CSS +
+      GRADE_CSS +
       AGENT_HEAD('standards') +
       toast(v.notice) +
+      gradeAsk +
       top +
       runCard +
+      gradeSec +
       learnSec +
       testsSec +
       past +
       dev,
     { path: `${base}/standards`, app: true },
   )
+}
+
+/** A line of daily pass rates over 30 days, small; days with no graded reply leave a gap. */
+function trendLine(days: [number, number][]): string {
+  const pts = days.map(([p, n], i) => (n ? `${((i / 29) * 100).toFixed(1)},${(22 - (p / n) * 20).toFixed(1)}` : undefined))
+  const runs: string[][] = [[]]
+  for (const p of pts) p ? runs[runs.length - 1].push(p) : runs[runs.length - 1].length && runs.push([])
+  const lines = runs.filter((r) => r.length).map((r) => (r.length === 1 ? `<circle cx="${r[0].split(',')[0]}" cy="${r[0].split(',')[1]}" r="1.2" fill="currentColor"/>` : `<polyline fill="none" stroke="currentColor" stroke-width="1.25" vector-effect="non-scaling-stroke" points="${r.join(' ')}"/>`))
+  return `<svg class="sp-trend" viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true"><path d="M0 23.5H100" stroke="var(--hair)" stroke-width="1" vector-effect="non-scaling-stroke"/>${lines.join('')}</svg>`
+}
+
+function gradingSection(g: GradingView, form: (act: string, body: string, attrs?: string) => string, who: string): string {
+  const sw = form(
+    'grade',
+    `${hidden('value', g.on ? 'off' : 'on')}<button type="submit" class="k-sw" role="switch" aria-checked="${g.on}" aria-label="Grade ${esc(who)}’s replies against its Standards"><span class="lbl">${g.on ? 'On' : 'Off'}</span><span class="track" aria-hidden="true"></span></button>`,
+  )
+  const head = `<li><div class="k-row"><span class="k-main"><span class="k-title">Grade every reply</span><span class="k-sub">Up to $${g.capPerDay.toFixed(2)} of credit a day</span></span><span class="k-do">${sw}</span></div></li>`
+  const s = g.summary
+  const share = (t: [number, number]) => (t[1] ? `<span title="${t[0]} of ${t[1]}">${Math.round((t[0] / t[1]) * 100)}%</span>` : '<span class="muted">–</span>')
+  const table = s?.standards.length
+    ? `<table class="sp-grades"><thead><tr><th>Standard</th><th class="n">7 days</th><th class="n">30 days</th><th>Trend</th></tr></thead><tbody>` +
+      s.standards.map((t) => `<tr><td>${esc(t.title)}</td><td class="n">${share(t.week)}</td><td class="n">${share(t.month)}</td><td class="t">${trendLine(t.days)}</td></tr>`).join('') +
+      `</tbody></table>`
+    : ''
+  const failing = s?.failing.length
+    ? `<p class="sp-h">Failing replies</p><ul class="k-list">` +
+      s.failing.map((f) => `<li><a class="k-row" href="${esc(g.threadHref(f.thread))}"><span class="k-main"><span class="k-title">${esc(f.failed.join(', '))}</span><span class="k-sub">${esc(shortDay(f.at))}</span></span>${CHEVRON}</a></li>`).join('') +
+      `</ul>`
+    : ''
+  const count = s ? `<span>${s.replies.week} ${s.replies.week === 1 ? 'reply' : 'replies'} this week</span>` : ''
+  return section(`How ${who} is doing`, `<div class="sp-learn"><ul class="k-list">${head}</ul>${table}${failing}</div>`, g.on || s?.replies.month ? count : '')
 }
 
 function learnSection(l: LearnView, form: (act: string, body: string, attrs?: string) => string, who: string): string {

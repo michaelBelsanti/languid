@@ -26,6 +26,12 @@ Under it, **Tests** lists each one with its last tries (✓ or ✗). Held-out on
 
 Each piece of feedback has its own page: your note, the reply you flagged, and **Check now**, which runs it against your agent now. **Developer details** at the foot show what the check asks, how it's graded, and every trial with its transcript.
 
+## See how your agent is doing
+
+Turn on **Grade every reply** under **How <agent> is doing** on the Standards page (or `languid agent grading <handle> on`). After each run, a small decision model reads the agent's reply, on any channel, and answers yes or no for each of your standards. It never runs your agent's model again, so it costs about a cent a day for a busy agent, at most $0.10 a day, from your credit; with no credit it waits.
+
+The page then shows each standard's pass rate over the last 7 and 30 days, with a trend, and the latest replies that failed one, linked to their threads. The sleep-time pass can [learn from](#learn-from-your-corrections-every-night) those replies. Grading is off until you turn it on; when you save your first standard, the Standards page asks once.
+
 ## Turn feedback into practice
 
 `languid eval examine <handle> <feedback>` reads one piece of your feedback and works out what it means in checks a script can run. "Too many questions" becomes "at most one question per reply". It keeps a check only if it fails the reply you flagged and passes a fixed version of it. Then it writes about 20 practice standards: new messages, modelled on your own recent ones, where the same problem could show up. They hold those checks and are tagged `practice`.

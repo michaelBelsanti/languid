@@ -1,6 +1,7 @@
 // The Training pages (src/training.ts): every run of the owner's agents, a new run, and one run.
 // Mockup Cameron picked on 2026-12-09 (its own rail item).
 
+import { MIN_BAD } from './episode-checks.ts'
 import { BASES, checkName, METHODS, READY_METHODS, TRAINING_PATH, type GateState, type Promotion, type RunView, type Scores, type Tally, type TrainCheckpoint, type TrainRun } from './training.ts'
 import { CHEVRON, KIT_CSS, kv, notice, section, tag } from './ui-kit.ts'
 import { ago, esc, toast, page, type Page } from './web.ts'
@@ -84,7 +85,7 @@ export interface AgentCases {
   holdout: number
   standards: number
   /** Each check's validation: agreement (0 to 1) over how many moments, and whether it is flagged (left out of rewards and the gate). */
-  checks?: { name: string; title?: string; question?: string; agreement: number; moments: number; exact?: boolean; flagged: boolean }[]
+  checks?: { name: string; title?: string; question?: string; agreement: number; moments: number; bad?: number; exact?: boolean; flagged: boolean }[]
 }
 
 export function trainingPage(v: { runs: { key: string; run: TrainRun }[]; now: number; cases?: AgentCases[]; handles?: Record<string, string>; notice?: { text: string; error?: boolean } }): Page {
@@ -104,7 +105,7 @@ export function trainingPage(v: { runs: { key: string; run: TrainRun }[]; now: n
     const total = Object.values(c.sources).reduce((a, n) => a + n, 0)
     // Each check's validation on the agent's own moments: how many it judged as expected, of how many. Never a share of nothing.
     const agree = (k: NonNullable<AgentCases['checks']>[number]) =>
-      k.exact ? 'Exact' : k.moments ? `${Math.round(k.agreement * k.moments)}/${k.moments} agree` : 'Not validated'
+      k.exact && !k.moments ? 'Exact' : !k.exact && (k.bad ?? 0) < MIN_BAD ? `Not validated (bad ${k.bad ?? 0})` : k.moments ? `${Math.round(k.agreement * k.moments)}/${k.moments} agree` : 'Not validated'
     const checks = (c.checks ?? [])
       .map((k) => `<tr><td title="${esc(k.question ?? '')}">${esc(k.title ?? checkName(k.name))}</td><td class="n">${agree(k)}</td><td>${k.flagged && !k.exact && k.name !== 'stopped' ? tag('Left out', 'bad') : ''}</td></tr>`)
       .join('')
@@ -283,10 +284,13 @@ export function runPage(v: RunPageView): Page {
   const who = v.agentHandle ?? run.agent
   const facts = [who, METHOD_NAME[run.method] ?? run.method, modelName(run.base), ...(settingsKnown ? [`LoRA ${run.settings.rank}`] : []), statusLine(run)].map(esc).join(' · ')
   const tags = `${runTag(run)}${run.cost !== undefined ? `<span class="k-tag">${esc(money(run.cost))}</span>` : ''}`
-  const series = v.view.series ?? { loss: v.view.loss }
+  // Loss per token: a trainer's batch sum divided by its batch (TrainRun.lossBatch).
+  const lb = run.lossBatch && run.lossBatch > 1 ? run.lossBatch : 1
+  const rawLoss = (v.view.series ?? { loss: v.view.loss }).loss ?? v.view.loss
+  const series: Record<string, [number, number][]> = { ...(v.view.series ?? {}), ...(rawLoss.length ? { loss: rawLoss.map(([st, x]) => [st, x / lb] as [number, number]) } : {}) }
   const hasReward = !!series.reward?.length || Object.keys(series).some((k) => k.startsWith('reward/'))
   const charts =
-    (series.loss?.length || run.method === 'sft' ? section('Loss', lossChart(series.loss ?? v.view.loss)) : '') +
+    (series.loss?.length || run.method === 'sft' ? section(lb > 1 ? 'Loss per token' : 'Loss', lineChart(series.loss ?? [], lb > 1 ? 'Loss per token' : 'Loss', 'No loss yet.')) : '') +
     (hasReward || run.method === 'rl' ? section('Reward', rewardChart(series)) : '')
   const evals = run.evals?.length
     ? section(

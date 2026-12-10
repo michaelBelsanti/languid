@@ -76,6 +76,13 @@ export function parseMetrics(text: string): Point[] {
   return out
 }
 
+/** The batch size a trainer's log states ("batch_size": 16, batch_size=16, "batch size 16"), if it does. */
+export function parseBatchSize(text: string): number | undefined {
+  const m = /\bbatch[_ -]?size["'\s]*[:=]?\s*(\d{1,5})\b/i.exec(text)
+  const n = m ? Number(m[1]) : Number.NaN
+  return Number.isInteger(n) && n >= 1 ? n : undefined
+}
+
 /** `--checkpoint [name=]tinker://…[@step]`: the step from @N, else from a trailing stepN in the path. */
 export function parseCheckpointFlag(flag: string): { step: number; sampler: string; name?: string } {
   const eq = flag.indexOf('=')

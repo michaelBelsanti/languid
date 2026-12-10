@@ -581,7 +581,7 @@ export class LanguidClient {
    * reward/<part>, …), checkpoints, cost in dollars and status. `run` is a key or a name; a new name makes the run
    * (with base and method).
    */
-  async trainLog(input: { agent: string; run: string; base?: string; method?: string; status?: 'running' | 'done' | 'failed'; cost?: number; step?: number; steps?: number; points?: { step: number; values: Record<string, number> }[]; checkpoints?: { step: number; sampler: string; name?: string }[] }) {
+  async trainLog(input: { agent: string; run: string; base?: string; method?: string; status?: 'running' | 'done' | 'failed'; cost?: number; lossBatch?: number; removeCheckpoints?: number[]; step?: number; steps?: number; points?: { step: number; values: Record<string, number> }[]; checkpoints?: { step: number; sampler: string; name?: string }[] }) {
     return this.post<{ key: string; status: string; created: boolean }>('ai.languid.train.log', input)
   }
 
@@ -608,6 +608,16 @@ export class LanguidClient {
   /** A trainer's reward for one rollout on a training episode: the checks and the reward, flagged checks left out. */
   async trainScoreReply(input: { agent: string; episode: string; steps: { text: string; calls: { name: string; args: Record<string, unknown> }[] }[] }) {
     return this.post<{ passed: boolean; reward: number; end: string; sends: number; checks: { name: string; gate: boolean; passed: boolean; flagged?: boolean }[]; error?: string }>('ai.languid.train.scoreReply', input)
+  }
+
+  /** Mark a moment bad for validating the agent's checks: a thread key, or an episode id. */
+  async trainMarkBad(input: { agent: string; ref: string; note?: string }) {
+    return this.post<{ marks: number }>('ai.languid.train.markBad', input)
+  }
+
+  /** Grade the agent's replies against its Standards (a decision model, after each run), or stop. */
+  async setGrading(on: boolean) {
+    return this.post<{ on: boolean }>('ai.languid.agent.setGrading', { on })
   }
 
   /** The agent's episode sets; with format train, the episodes a trainer may learn from. */

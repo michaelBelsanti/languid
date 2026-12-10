@@ -101,6 +101,8 @@ export interface EpisodeSet {
 
 export const DEFAULT_MAX_STEPS = 8
 export const MAX_EPISODES = 300
+/** The newest wakes kept per channel when cutting episodes from an agent's threads. */
+export const MAX_PER_CHANNEL = 150
 const MAX_CONTEXT_MESSAGES = 40
 const MAX_TEXT = 12_000
 const HOLDOUT_SHARE = 0.3
@@ -144,10 +146,14 @@ function agentMessages(s: AtifStep): EpMessage[] {
  * The episodes in one thread's trajectory: one per wake on `channels` (all when omitted), plus an
  * after-send episode where the agent sent and could have stopped. Pure: no model calls.
  */
-export function episodesFrom(t: AtifTrajectory, opts: { channels?: Channel[]; thread?: string; maxSteps?: number } = {}): { contexts: Record<string, EpContext>; episodes: Episode[] } {
+export function episodesFrom(
+  t: AtifTrajectory,
+  opts: { channels?: Channel[]; thread?: string; maxSteps?: number; /** The prompt and tools to use where this thread has none of its own: a wake the agent never answered. */ fallback?: EpContext } = {},
+): { contexts: Record<string, EpContext>; episodes: Episode[] } {
   const contexts: Record<string, EpContext> = {}
   const episodes: Episode[] = []
-  const tools = toolsOf(t)
+  const own = toolsOf(t)
+  const tools = own.length ? own : (opts.fallback?.tools ?? [])
   const maxSteps = opts.maxSteps ?? DEFAULT_MAX_STEPS
   let system = ''
   let history: EpMessage[] = []
@@ -176,9 +182,12 @@ export function episodesFrom(t: AtifTrajectory, opts: { channels?: Channel[]; th
     const did: AtifStep[] = []
     for (let j = i + 1; j < steps.length && steps[j].source !== 'user'; j++) if (steps[j].source === 'agent' && !steps[j].is_copied_context) did.push(steps[j])
     if (opts.channels && !opts.channels.includes(channel)) continue
-    if (!system || !did.length) continue
-    const key = hash({ system, tools })
-    contexts[key] ??= { system, tools }
+    // A wake the agent never answered (most Bluesky mentions) is the stay-silent kind: kept, with the prompt the agent had
+    // then, or the agent's latest when the thread has none.
+    const sys = system || opts.fallback?.system || ''
+    if (!sys) continue
+    const key = hash({ system: sys, tools })
+    contexts[key] ??= { system: sys, tools }
     const recorded = did.flatMap((d) => (d.tool_calls ?? []).map((c) => {
       const r = d.observation?.results.find((x) => x.source_call_id === c.tool_call_id)
       return { name: c.function_name, args: c.arguments ?? {}, text: clip(r?.content ?? ''), ...((r?.extra as { is_error?: boolean } | undefined)?.is_error ? { isError: true } : {}) }

@@ -59,7 +59,7 @@ export const OAUTH_SCOPE = [
  * Grants made before these collections were in the agent space type don't reach them (ScopeMissingError, 2026-12-10:
  * Void's import), so the first write that is refused keeps this for the owner's next sign-in (server.ts holdoutWrite).
  */
-export const TRAINING_SPACE_SCOPE = `space:${NSID.spaceAgent}?collection=${NSID.trainEpisodes}&collection=${NSID.trainChecks}&action=read_self&action=create&action=update&action=delete`
+export const TRAINING_SPACE_SCOPE = `space:${NSID.spaceAgent}?collection=${NSID.trainEpisodes}&collection=${NSID.trainChecks}&collection=${NSID.trainMarks}&action=read_self&action=create&action=update&action=delete`
 
 /** The `space:` grant that lets the service write as the account itself in its agent spaces: everything an agent writes there. */
 export const SELF_AGENT_SPACE_SCOPE = `space:${NSID.spaceAgent}?action=read_self&action=create&action=update&action=delete`

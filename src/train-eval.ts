@@ -91,6 +91,24 @@ export async function saveValidation(owner: Actor, space: string, rec: { episode
   await new SpaceRepo(owner, space, owner.did).put(CHECKS_NSID, 'self', value as unknown as Record<string, unknown>)
 }
 
+/** Moments the owner marked bad (languid train episodes mark-bad): episode ids or threads, in the holdout space. */
+export interface Marks {
+  marks: { ref: string; note?: string; at: string }[]
+}
+export async function loadMarks(owner: Actor, space: string): Promise<Marks['marks']> {
+  const r = await new SpaceRepo(owner, space, owner.did).get<Marks>(NSID.trainMarks, 'self').catch((e) => {
+    if (e instanceof XrpcError && (e.error === 'SpaceNotFound' || e.error === 'RecordNotFound')) return null
+    throw e
+  })
+  return r?.value.marks ?? []
+}
+export async function addMark(owner: Actor, space: string, ref: string, note?: string) {
+  const marks = (await loadMarks(owner, space)).filter((m) => m.ref !== ref)
+  marks.push({ ref, ...(note ? { note: note.slice(0, 500) } : {}), at: new Date().toISOString() })
+  await new SpaceRepo(owner, space, owner.did).put(NSID.trainMarks, 'self', { marks: marks.slice(-500) } as unknown as Record<string, unknown>)
+  return marks.length
+}
+
 /** The agent's last validation: its questions and each check's verdict. */
 export async function loadValidation(owner: Actor, space: string): Promise<{ episodes: string; judge?: string; criteria: Criterion[]; validation: Validation; at: string } | undefined> {
   const r = await new SpaceRepo(owner, space, owner.did).get<ChecksRecord>(CHECKS_NSID, 'self').catch((e) => {

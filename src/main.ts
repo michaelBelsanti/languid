@@ -1654,6 +1654,8 @@ const CLI_OPTIONS = {
   current: { type: 'boolean', default: false },
   force: { type: 'boolean', default: false },
   'max-cost': { type: 'string' },
+  'batch-size': { type: 'string' },
+  'remove-checkpoint': { type: 'string', multiple: true },
   'max-tokens': { type: 'string' },
   thinking: { type: 'boolean' },
   'no-thinking': { type: 'boolean' },
@@ -1780,6 +1782,14 @@ async function main() {
     }
 
     case 'agent': {
+      if (rest[0] === 'grading') {
+        // Grade the agent's replies against its Standards (src/grading.ts): a decision model after each run.
+        const [name, onOff] = rest.slice(1)
+        if (!name || (onOff !== 'on' && onOff !== 'off')) throw new UsageError('use agent grading <handle> on|off', 'agent')
+        if (!(await serviceUp(state))) throw new UsageError('agent grading needs a running languid service', 'agent')
+        await clientFromState(state, name).setGrading(onOff === 'on')
+        return console.log(onOff === 'on' ? `${name}'s replies are graded against its Standards after each run (a decision model, at most $0.10 a day). See them on its Standards page.` : `${name}'s replies aren't graded.`)
+      }
       if (rest[0] === 'instructions') {
         // An agent's instructions: show, set, append lines, or undo the last change. Through the service, as the owner.
         const name = rest[1]
@@ -2372,8 +2382,14 @@ async function main() {
         // Any trainer's metrics and checkpoints into a run on the Training page (src/train-log.ts parses the files).
         const [agent, runRef] = rest.slice(1)
         if (!agent || !runRef) throw new UsageError('use train log <agent> <run> [--metrics file] [--checkpoint name=tinker://…@step]… [--cost usd] [--status running|done|failed] [--base id --method sft|rl]', cmd)
-        const { parseMetrics, parseCheckpointFlag } = await import('./train-log.ts')
-        const points = values.metrics ? parseMetrics(fs.readFileSync(values.metrics, 'utf8')) : []
+        const { parseMetrics, parseCheckpointFlag, parseBatchSize } = await import('./train-log.ts')
+        const logText = values.metrics ? fs.readFileSync(values.metrics, 'utf8') : ''
+        const points = logText ? parseMetrics(logText) : []
+        // Tinker's loss:sum is over a batch: the page shows it per token when it knows the batch.
+        const batch = values['batch-size'] !== undefined ? Number(values['batch-size']) : parseBatchSize(logText)
+        if (batch !== undefined && !(Number.isInteger(batch) && batch >= 1)) throw new UsageError('--batch-size is a whole number', cmd)
+        const remove = (values['remove-checkpoint'] ?? []).map(Number)
+        if (remove.some((n) => !Number.isInteger(n) || n < 0)) throw new UsageError('--remove-checkpoint takes a step', cmd)
         const checkpoints = (values.checkpoint ?? []).map(parseCheckpointFlag)
         const status = values.status === 'running' || values.status === 'done' || values.status === 'failed' ? values.status : undefined
         if (values.status && !status) throw new UsageError('--status is running, done or failed', cmd)
@@ -2381,7 +2397,7 @@ async function main() {
         if (cost !== undefined && !(cost >= 0)) throw new UsageError('--cost is dollars, like 1.25', cmd)
         const c2 = clientFromState(state, agent)
         // Points go in batches, so a long run's file fits the service's request limit.
-        let out = await c2.trainLog({ agent, run: runRef, ...(values.base ? { base: values.base } : {}), ...(values.method ? { method: values.method } : {}), points: points.slice(0, 2000), checkpoints, ...(cost !== undefined ? { cost } : {}), ...(points.length <= 2000 && status ? { status } : {}) })
+        let out = await c2.trainLog({ agent, run: runRef, ...(values.base ? { base: values.base } : {}), ...(values.method ? { method: values.method } : {}), ...(batch ? { lossBatch: batch } : {}), ...(remove.length ? { removeCheckpoints: remove } : {}), points: points.slice(0, 2000), checkpoints, ...(cost !== undefined ? { cost } : {}), ...(points.length <= 2000 && status ? { status } : {}) })
         for (let i = 2000; i < points.length; i += 2000) out = await c2.trainLog({ agent, run: out.key, points: points.slice(i, i + 2000), ...(i + 2000 >= points.length && status ? { status } : {}) })
         console.log(`${out.created ? 'made' : 'logged to'} ${runRef} (${out.key}): ${points.length} steps, ${checkpoints.length} checkpoints, ${out.status}`)
         return console.log(c.dim(`  ${activeServer(state).url ?? ''}/training/${out.key}`))
@@ -2422,8 +2438,14 @@ async function main() {
       if (rest[0] === 'episodes' || rest[0] === 'cases') {
         // Episodes (src/episodes.ts): generate from the agent's threads, import hand-made cases, list, or export the training split.
         const [sub, agent] = rest.slice(1)
-        if (!agent || !['generate', 'import', 'list', 'export'].includes(sub ?? '')) throw new UsageError('use train episodes generate|import|list|export <agent> [--channel colibri]… [--cases f.jsonl --context f.atif.json]', cmd)
+        if (!agent || !['generate', 'import', 'list', 'export', 'mark-bad'].includes(sub ?? '')) throw new UsageError('use train episodes generate|import|list|export <agent> [--channel colibri]… [--cases f.jsonl --context f.atif.json], or mark-bad <agent> <thread | episode> [--note "…"]', cmd)
         const c2 = clientFromState(state, agent)
+        if (sub === 'mark-bad') {
+          const ref = rest[3]
+          if (!ref) throw new UsageError('use train episodes mark-bad <agent> <thread | episode> [--note "…"]', cmd)
+          const r = await c2.trainMarkBad({ agent, ref, ...(values.note ? { note: values.note } : {}) })
+          return console.log(`marked ${ref} bad (${r.marks} marked); languid train checks ${agent} validates again`)
+        }
         if (sub === 'generate') {
           const r = await c2.trainPutEpisodes({ agent, mode: 'generate', ...(values.channel?.length ? { channels: values.channel } : {}) })
           return console.log(r.count ? `${r.count} episodes, ${r.holdout} held out: ${Object.entries(r.kinds).map(([k, n]) => `${n} ${k}`).join(', ')}` : 'no episodes: no wakes with a reply in its threads')

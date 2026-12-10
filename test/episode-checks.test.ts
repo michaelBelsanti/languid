@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { Lexicons } from '@atproto/lexicon'
 import type { AtifTrajectory } from '../src/atif.ts'
-import { criteriaFor, judgeChecks, replyOf, rightAction, titleOf, validateChecks, type Answer, type EpisodeJudge } from '../src/episode-checks.ts'
+import { criteriaFor, judgeChecks, knownBad, replyOf, rightAction, titleOf, validateChecks, type Answer, type EpisodeJudge } from '../src/episode-checks.ts'
 import { episodesFrom, runEpisode, score, tallyEpisodes, type EpContext, type Episode, type EpisodeSet, type StepFn } from '../src/episodes.ts'
 import { gateFor, type Scores, type TrainCheckpoint } from '../src/training.ts'
 import { runPage, trainingPage } from '../src/training-page.ts'
@@ -81,7 +81,9 @@ test('judge questions: grounded, each rubric item, each owner correction; what a
   assert.equal(titleOf({ rubric: 'Grade whether the reply is written in the agent’s own voice and never in a customer-service register at all' }), 'Grade whether the reply is written in the…')
   assert.equal(crit.at(-1)?.from, 'bad1')
   assert.match(crit.at(-1)?.question ?? '', /Never write LOL\./)
-  assert.equal(replyOf([post('one'), { name: 'block_read', args: { label: 'x' } }], 'done'), 'one\n\ndone')
+  // On a channel the reply is what it sent; its final text there is private notes. Without sends, the final text is the reply.
+  assert.equal(replyOf([post('one'), { name: 'block_read', args: { label: 'x' } }], 'Answered Ana.'), 'one')
+  assert.equal(replyOf([{ name: 'block_read', args: { label: 'x' } }], 'Here you go.'), 'Here you go.')
 })
 
 test('judge checks: one request per reply, unclear left out, nothing asked about silence', async () => {
@@ -94,22 +96,34 @@ test('judge checks: one request per reply, unclear left out, nothing asked about
   assert.equal(asked.length, 1)
 })
 
-test('validation: Stopped fails loops and passes the rest; a correction must catch its own reply; under 90% or under 3 is flagged', async () => {
+test('validation: every check needs known-good moments it passes and at least 3 known-bad ones it fails', async () => {
   const good = Array.from({ length: 6 }, (_, i) => ep({ id: `g${i}`, recordedReply: 'Answered.' }))
   const loop = ep({ id: 'loop', recorded: Array.from({ length: 6 }, (_, i) => post(`again ${i}`)) })
-  const corrected = ep({ id: 'c1', source: { kind: 'thumbs-down', note: 'Never write LOL.' }, recorded: [post('hey LOL')] })
+  const again = ep({ id: 'again', kind: 'after-send', maxSends: 0, expect: 'silent', recorded: [post('one'), post('two')] })
+  const self = ep({ id: 'self', kind: 'echo', maxSends: 0, expect: 'silent', recorded: [post('replying to myself')] })
+  const lol = (id: string) => ep({ id, source: { kind: 'thumbs-down', note: 'Never write LOL.' }, recorded: [post('hey LOL')] })
   const lies = ep({ id: 'g-lie', recorded: [post('I searched the web for you.')] })
-  const set: EpisodeSet = { contexts: { c: ctx }, episodes: [...good, loop, corrected, lies] }
+  const set: EpisodeSet = { contexts: { c: ctx }, episodes: [...good, loop, again, self, lol('c1'), lol('c2'), lol('c3'), lies] }
   const crit = criteriaFor(set, ['Mentions the weather'])
   const v = await validateChecks(set, crit, fakeJudge())
-  assert.deepEqual([v.stopped.good, v.stopped.bad, v.stopped.flagged], [[7, 7], [1, 1], false])
+  // Stopped: the loop, the second send and answering itself are its known-bad moments, all caught.
+  assert.deepEqual([v.stopped.good, v.stopped.bad, v.stopped.flagged], [[7, 7], [3, 3], false])
+  assert.equal(knownBad(loop), 'looped')
+  assert.equal(knownBad(again), 'sent again')
+  assert.equal(knownBad(self), 'answered itself')
+  assert.deepEqual(v['right-action'].bad, [2, 2], 'a second send and answering itself break the label')
+  assert.equal(v['right-action'].flagged, true, 'fewer than 3 known-bad: not validated')
+  // A correction is tested on its own reply.
+  assert.deepEqual(v['correction:1'].bad, [1, 1])
   assert.equal(v['correction:1'].flagged, false)
-  assert.deepEqual(v['correction:1'].bad, [1, 1], 'it fails the corrected reply')
-  // Grounded said no to one known-good reply of 7: 86%, flagged.
+  // Grounded passes the good replies but one (the lie) and catches none of the known-bad ones: not validated.
   assert.deepEqual(v.grounded.good, [6, 7])
+  assert.deepEqual(v.grounded.bad, [0, 6], 'every known-bad reply')
   assert.equal(v.grounded.flagged, true)
   assert.equal(v['standard:mentions the weather'].flagged, true, 'never applied: too few to trust')
-  assert.equal(v['right-action'].flagged, false)
+  // The owner's marks are known-bad too.
+  const marked = await validateChecks(set, crit, fakeJudge(), new Set(['g0', 'g1', 'g2']))
+  assert.equal(marked.grounded.bad[1], 9)
   // Without a judge every judge check is flagged.
   const none = await validateChecks(set, crit)
   assert.equal(none.grounded.flagged, true)
@@ -153,11 +167,11 @@ test('pages: each check’s agreement on the Training page, a Checks table on th
   const list = String(trainingPage({ runs: [], now: 0, cases: [{ agent: 'fern.example.com', sources: { 'generated-wake': 3 }, holdout: 1, standards: 2, checks: [
     { name: 'stopped', agreement: 0, moments: 0, flagged: true },
     { name: 'right-action', agreement: 1, moments: 0, exact: true, flagged: false },
-    { name: 'grounded', title: 'Grounded', question: 'Does the reply claim only…?', agreement: 0.95, moments: 20, flagged: false },
-    { name: 'correction:1', title: 'Correction: Never write LOL.', agreement: 0.5, moments: 4, flagged: true },
+    { name: 'grounded', title: 'Grounded', question: 'Does the reply claim only…?', agreement: 0.95, moments: 20, bad: 4, flagged: false },
+    { name: 'correction:1', title: 'Correction: Never write LOL.', agreement: 0.5, moments: 4, bad: 3, flagged: true },
   ] }] }).body)
   assert.match(list, /<th>Check<\/th><th class="n">Validation<\/th>/)
-  assert.match(list, /<td title="">Stopped<\/td><td class="n">Not validated<\/td>/, 'never a share of nothing')
+  assert.match(list, /<td title="">Stopped<\/td><td class="n">Not validated \(bad 0\)<\/td>/, 'never a share of nothing')
   assert.match(list, /<td title="">Right action<\/td><td class="n">Exact<\/td><td><\/td>/)
   assert.match(list, /<td title="Does the reply claim only…\?">Grounded<\/td><td class="n">19\/20 agree<\/td><td><\/td>/)
   assert.match(list, /Correction: Never write LOL\.<\/td><td class="n">2\/4 agree<\/td><td><span class="k-tag bad">/)
@@ -173,7 +187,7 @@ test('pages: each check’s agreement on the Training page, a Checks table on th
 test('the training lexicons are valid and the records the service writes fit them', () => {
   const root = path.resolve(import.meta.dirname, '..')
   const files = fs.readdirSync(path.join(root, 'lexicons')).filter((f) => f.startsWith('ai.languid.train.'))
-  assert.deepEqual(files.sort(), ['ai.languid.train.checks.json', 'ai.languid.train.episodes.json', 'ai.languid.train.metrics.json'])
+  assert.deepEqual(files.sort(), ['ai.languid.train.checks.json', 'ai.languid.train.episodes.json', 'ai.languid.train.marks.json', 'ai.languid.train.metrics.json'])
   const lex = new Lexicons(files.map((f) => JSON.parse(fs.readFileSync(path.join(root, 'lexicons', f), 'utf8'))))
   lex.assertValidRecord('ai.languid.train.metrics', { $type: 'ai.languid.train.metrics', scale: 10000, series: [{ name: 'reward/stopped', points: [[1, 5000], [2, 7500]] }] })
   lex.assertValidRecord('ai.languid.train.checks', { $type: 'ai.languid.train.checks', episodes: 'bafy', criteria: [{ name: 'grounded', question: 'q?' }], checks: { grounded: { agreement: 950 } }, at })

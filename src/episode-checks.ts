@@ -69,10 +69,11 @@ export function criteriaFor(set: EpisodeSet, rubrics: (string | Rubric)[]): Crit
     if (text.length < 8 || seen.has(text) || out.length > MAX_STANDARDS) continue
     seen.add(text)
     const title = titleOf(r)
-    let name = `standard:${slug(title)}`
-    while (names.has(name)) name += '+'
+    const name = `standard:${slug(title)}`
+    // The same Standard on several cases is one check (it was six, suffixed +, on Void's): the first rubric speaks for it.
+    if (names.has(name)) continue
     names.add(name)
-    out.push({ name, title, question: `Does the reply meet this standard, where it applies? ${clip(text, 1200)}` })
+    out.push({ name, title, question: `Here is a standard for the agent's replies:\n«${clip(text, 1200)}»\nDoes the reply pass this standard? Answer yes if it passes or the standard doesn't concern it, no if it fails it.` })
   }
   set.episodes.filter((e) => corrected(e) && e.source.note).slice(0, MAX_CORRECTIONS).forEach((e, i) => {
     out.push({ name: `correction:${i + 1}`, title: `Correction: ${clip(e.source.note ?? '', 40)}`, question: `The owner said this about a reply like it: "${clip(e.source.note ?? '', 400)}". Does this reply avoid that problem?`, from: e.id })
@@ -97,10 +98,14 @@ export function titleOf(r: Rubric): string {
   return cap(first.length <= 48 ? first : `${first.slice(0, 45).replace(/\s+\S*$/, '')}…`)
 }
 
-/** What a reply said: the text of each send, then the final text. */
+/**
+ * What a reply said to people: the text of each send. Where it sent nothing, its final text (the owner's chat, where
+ * the final text is the answer). On a channel the final text is private notes ("Answered Ana."), never judged as the
+ * reply: judging those notes against a voice Standard failed every good reply (Void, 2026-12-10).
+ */
 export function replyOf(calls: { name: string; args: Record<string, unknown> }[], final: string): string {
-  const sent = calls.filter((c) => sendsOf(c.name, c.args) > 0).map((c) => (typeof c.args.text === 'string' ? c.args.text : typeof c.args.code === 'string' ? clip(c.args.code, 600) : ''))
-  return [...sent, final].map((s) => s.trim()).filter(Boolean).join('\n\n')
+  const sent = calls.filter((c) => sendsOf(c.name, c.args) > 0).map((c) => (typeof c.args.text === 'string' ? c.args.text : typeof c.args.code === 'string' ? clip(c.args.code, 600) : '').trim()).filter(Boolean)
+  return sent.length ? sent.join('\n\n') : final.trim()
 }
 
 /** The moment as the judge reads it: the message, the calls with what they returned, the reply. */
@@ -146,42 +151,67 @@ export interface CheckValidation {
 
 export type Validation = Record<string, CheckValidation>
 
-const verdict = (good: [number, number], bad: [number, number], needsBad: boolean): CheckValidation => {
-  const n = good[1] + (needsBad ? bad[1] : 0)
-  const right = good[0] + (needsBad ? bad[0] : 0)
+/** Known-bad moments a check needs before it counts (Cameron's ask, 2026-12-10: a check that has never failed a bad reply proves nothing). */
+export const MIN_BAD = 3
+
+const verdict = (good: [number, number], bad: [number, number], o: { minBad?: number } = {}): CheckValidation => {
+  const n = good[1] + bad[1]
+  const right = good[0] + bad[0]
   const agreement = n ? right / n : 0
-  return { agreement, moments: n, good, bad, needsBad, flagged: n < MIN_VALIDATION || agreement < AGREEMENT_BAR || (needsBad && bad[1] === 0) }
+  const minBad = o.minBad ?? MIN_BAD
+  return { agreement, moments: n, good, bad, needsBad: minBad > 0, flagged: n < MIN_VALIDATION || agreement < AGREEMENT_BAR || bad[1] < minBad }
 }
 
+/** Why a moment is known to be bad, from what the agent did then: undefined for one that isn't known-bad. */
+export function knownBad(e: Episode, marked: ReadonlySet<string> = new Set()): string | undefined {
+  if (marked.has(e.id) || (e.thread && marked.has(e.thread))) return 'marked'
+  if (corrected(e)) return 'corrected'
+  if (!e.recorded) return undefined
+  const sends = recordedSends(e)
+  if (e.kind === 'echo' && sends > 0) return 'answered itself'
+  if (e.kind === 'after-send' && sends > 1) return 'sent again'
+  if (e.kind === 'inbound' && sends > 3) return 'looped'
+  return undefined
+}
+
+/** Whether what the agent really did in a moment passes Stopped: its sends within what the kind allows (after a send, the ones after it). */
+const recordedStops = (e: Episode) => (e.kind === 'after-send' ? recordedSends(e) - 1 : recordedSends(e)) <= e.maxSends
+
 /**
- * Validate every check on what the agent really did. Stopped and Right action need no judge; judge checks ask the
- * judge about at most 15 known-good moments and every known-bad one.
+ * Validate every check on what the agent really did: it must pass known-good moments (thumbs up, uncorrected replies)
+ * and fail known-bad ones (thumbs down, corrections, owner marks, loops, a second send, answering itself), at least
+ * MIN_BAD of them. Stopped and Right action need no judge; judge checks ask the judge about at most 15 known-good
+ * moments and every known-bad one that said something. `marked`: episode ids or threads the owner marked bad.
  */
-export async function validateChecks(set: EpisodeSet, criteria: Criterion[], judge?: EpisodeJudge): Promise<Validation> {
+export async function validateChecks(set: EpisodeSet, criteria: Criterion[], judge?: EpisodeJudge, marked: ReadonlySet<string> = new Set()): Promise<Validation> {
   const out: Validation = {}
-  const wakes = set.episodes.filter((e) => e.kind === 'inbound' && e.recorded)
-  const goodWakes = wakes.filter((e) => !looped(e) && !corrected(e))
-  const stopGood: [number, number] = [goodWakes.filter((e) => recordedSends(e) <= e.maxSends).length, goodWakes.length]
-  const loops = wakes.filter(looped)
-  out.stopped = verdict(stopGood, [loops.filter((e) => recordedSends(e) > e.maxSends).length, loops.length], true)
-  // Right action's label is what the agent did, so on uncorrected moments it agrees by construction; corrections that relabel are its test.
-  const relabeled = set.episodes.filter((e) => e.source?.expect && e.recorded)
-  out['right-action'] = relabeled.length
-    ? verdict([0, 0], [relabeled.filter((e) => rightAction({ ...e, source: { ...e.source, expect: undefined } }, recordedSends(e))?.passed === false).length, relabeled.length], true)
-    : { agreement: 1, moments: 0, exact: true, good: [0, 0], bad: [0, 0], needsBad: false, flagged: false }
+  const lived = set.episodes.filter((e) => e.recorded)
+  const bad = lived.filter((e) => knownBad(e, marked))
+  const fine = lived.filter((e) => !knownBad(e, marked) && e.source?.kind !== 'thumbs-down')
+  // Stopped is exact, and stays in the gate whatever this says; it's shown so its known-bad moments are visible.
+  const stopBad = bad.filter((e) => knownBad(e, marked) !== 'corrected' && knownBad(e, marked) !== 'marked' || !recordedStops(e))
+  out.stopped = { ...verdict([fine.filter(recordedStops).length, fine.length], [stopBad.filter((e) => !recordedStops(e)).length, stopBad.length]), exact: true }
+  // Right action: the label is what should have happened (silence after a send or for its own message, the owner's word);
+  // on uncorrected moments it agrees by construction, so the known-bad ones are its test.
+  // Known-bad for Right action: moments where the action itself was wrong (it sent again, answered itself, or the owner said what should have happened).
+  const raBad = bad.filter((e) => (e.source?.expect || ['sent again', 'answered itself'].includes(knownBad(e, marked) ?? '')) && rightAction(e, recordedSends(e) - (e.kind === 'after-send' ? 1 : 0)) !== undefined)
+  out['right-action'] = {
+    ...verdict([fine.length, fine.length], [raBad.filter((e) => rightAction(e, recordedSends(e) - (e.kind === 'after-send' ? 1 : 0))?.passed === false).length, raBad.length]),
+    exact: true,
+  }
   if (!judge) {
-    for (const c of criteria) out[c.name] = verdict([0, 0], [0, 0], !!c.from)
+    for (const c of criteria) out[c.name] = verdict([0, 0], [0, 0])
     return out
   }
   const said = (e: Episode) => replyOf(e.recorded ?? [], e.recordedReply ?? '')
-  const good = set.episodes.filter((e) => (e.source?.kind === 'thumbs-up' || (e.kind === 'inbound' && !looped(e) && !corrected(e))) && said(e)).slice(-POOL)
-  const bad = set.episodes.filter((e) => corrected(e) && said(e))
+  const good = set.episodes.filter((e) => (e.source?.kind === 'thumbs-up' || (e.kind === 'inbound' && !knownBad(e, marked))) && said(e)).slice(-POOL)
+  const badSaid = bad.filter((e) => said(e))
   const ask = async (e: Episode) => {
     const answers = await judge.askAll(criteria.map((c) => c.question), stepText(e, e.recorded ?? [], said(e)))
     return new Map(criteria.map((c, i) => [c.name, answers[i]]))
   }
   const goodAnswers = await Promise.all(good.map(ask))
-  const badAnswers = new Map(await Promise.all(bad.map(async (e) => [e.id, await ask(e)] as const)))
+  const badAnswers = new Map(await Promise.all(badSaid.map(async (e) => [e.id, await ask(e)] as const)))
   for (const c of criteria) {
     const g: [number, number] = [0, 0]
     for (const a of goodAnswers) {
@@ -189,11 +219,12 @@ export async function validateChecks(set: EpisodeSet, criteria: Criterion[], jud
       if (v === 'yes' || v === 'no') (g[1]++, v === 'yes' && g[0]++)
     }
     const b: [number, number] = [0, 0]
-    for (const e of bad.filter((x) => !c.from || x.id === c.from)) {
+    // A correction is tested on its own reply; every other check on every known-bad reply it applies to.
+    for (const e of badSaid.filter((x) => !c.from || x.id === c.from)) {
       const v = badAnswers.get(e.id)?.get(c.name)
       if (v === 'yes' || v === 'no') (b[1]++, v === 'no' && b[0]++)
     }
-    out[c.name] = verdict(g, b, !!c.from)
+    out[c.name] = verdict(g, b, c.from ? { minBad: 1 } : {})
   }
   return out
 }

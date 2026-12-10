@@ -2342,9 +2342,122 @@ export function createService(opts: ServeOptions) {
   }
 
   /** Write a run's record in the background; one that can't be written is logged and dropped. */
+  // Grading replies against Standards (src/grading.ts): with the agent's evals.grade on, each reply a run finishes is
+  // read after the run by a decision-model judge, one at a time in the background, never in the run's path. Each waits
+  // for CPU room (cpu-room.ts); the judge is an outside API, so the host only sends the request. Capped per agent per
+  // UTC day, skipped when the owner has no credit.
+  const gradeQueue: { name: string; owner: string; thread: string; via?: string; startedAt: string; finishedAt: string }[] = []
+  const gradeSpent = new Map<string, { day: string; usd: number }>()
+  const gradeQuestionsCache = new Map<string, { at: number; questions: import('./episode-checks.ts').Criterion[] }>()
+  let grading = false
+  const queueGrade = (h: Harness, rec: RunRecord) => {
+    if (!h.config.evals?.grade || rec.status !== 'done' || rec.kind === 'helper') return
+    if (gradeQueue.length >= 100) return log(`grading: queue full; ${h.entry.name}'s reply in ${rec.thread} isn't graded`)
+    gradeQueue.push({ name: h.entry.name, owner: h.entry.owner, thread: rec.thread, ...(rec.via ? { via: rec.via } : {}), startedAt: rec.startedAt, finishedAt: rec.finishedAt })
+    if (!grading) void drainGrades()
+  }
+  const drainGrades = async () => {
+    grading = true
+    try {
+      for (let job = gradeQueue.shift(); job; job = gradeQueue.shift()) {
+        try {
+          await gradeOne(job)
+        } catch (e) {
+          log(`grading: ${job.name}'s reply in ${job.thread} not graded: ${e instanceof Error ? e.message : e}`)
+        }
+      }
+    } finally {
+      grading = false
+    }
+  }
+  /** The Standards an agent's replies are graded on (its owner's and held-out judge checks), kept 10 minutes. */
+  const gradeQuestionsOf = async (h: Harness) => {
+    const had = gradeQuestionsCache.get(h.entry.name)
+    if (had && Date.now() - had.at < 10 * 60_000) return had.questions
+    const [g, evals] = await Promise.all([import('./grading.ts'), import('./evals.ts')])
+    const cases = await evals.gateCases({ owner: await ownerActor(h.entry.owner), agent: h.session }, h.entry)
+    const questions = g.gradeQuestions(cases.flatMap((c) => c.value.steps.flatMap((st) => (st.checks ?? []).flatMap((k) => (k.grader?.$type?.endsWith('#judgeCheck') && typeof k.grader.rubric === 'string' ? [{ id: k.id, ...(k.description ? { description: k.description } : {}), rubric: k.grader.rubric as string }] : [])))))
+    gradeQuestionsCache.set(h.entry.name, { at: Date.now(), questions })
+    return questions
+  }
+  /** Turn grading on or off for an agent; either answer means the owner was asked. */
+  const setGrading = async (h: Harness, on: boolean) => {
+    const { grade: _g, gradeAsked: _a, ...rest } = h.config.evals ?? {}
+    await withLock(h.entry.name, () => h.updateConfig({ evals: { ...rest, ...(on ? { grade: true } : {}), gradeAsked: true } }))
+    gradeQuestionsCache.delete(h.entry.name)
+  }
+  /** The Standards page's grading: the switch, the one-time question once there are Standards, and the summary. */
+  const gradingView = async (h: Harness, cases: import('./evals.ts').CaseRef[]): Promise<import('./eval-page.ts').GradingView> => {
+    const g = await import('./grading.ts')
+    const on = !!h.config.evals?.grade
+    const cap = h.config.evals?.gradeDailyCents !== undefined ? h.config.evals.gradeDailyCents / 100 : g.GRADE_DAILY_USD
+    const rubrics = cases.filter((c) => c.author !== 'agent').flatMap((c) => c.value.steps.flatMap((st) => (st.checks ?? []).flatMap((k) => (k.grader?.$type?.endsWith('#judgeCheck') && typeof k.grader.rubric === 'string' ? [{ id: k.id, rubric: k.grader.rubric as string }] : []))))
+    const weekAgo = new Date(Date.now() - 7 * 86_400_000).toISOString()
+    const replies = h.messages.filter((m) => m.value.role === 'assistant' && m.value.createdAt >= weekAgo).length
+    const ask = !on && !h.config.evals?.gradeAsked && rubrics.length > 0
+    const grades = on ? await gradesOf(h).catch((e: unknown) => (log(`grading: ${h.entry.name}'s grades: ${e instanceof Error ? e.message : e}`), [])) : []
+    return {
+      on,
+      capPerDay: cap,
+      ...(ask ? { ask: { costPerDay: g.costPerDay(replies, g.gradeQuestions(rubrics), cap) } } : {}),
+      ...(grades.length ? { summary: g.summarize(grades) } : {}),
+      threadHref: (thread) => `${agentBase(h.entry.name)}?thread=${encodeURIComponent(thread)}`,
+    }
+  }
+  /** Read an agent's grades from the last 30 days, newest last. */
+  const gradesOf = async (h: Harness) => {
+    const g = await import('./grading.ts')
+    const recs = await new SpaceRepo(h.session, h.entry.space).listFrom<import('./grading.ts').Grade>(NSID.evalGrade, g.tidAt(Date.now() - 30 * 86_400_000)).catch((e: unknown) => {
+      if (e instanceof XrpcError && (e.error === 'RecordNotFound' || e.error === 'SpaceNotFound')) return []
+      throw e
+    })
+    return recs.map((r) => r.value)
+  }
+  const gradeOne = async (job: (typeof gradeQueue)[number]) => {
+    const { cpuRoom } = await import('./cpu-room.ts')
+    await cpuRoom()
+    const h = loadedStores.get(job.name) ?? (await store(job.name, job.owner))
+    if (!h.config.evals?.grade) return
+    const { decisionJudge, decisionUsable } = await import('./decision-judge.ts')
+    const { AUTO_MODEL } = await import('./auto-approve.ts')
+    // Decision models only (Cameron, 2026-12-10): pennies per thousand replies. No credit, no grading.
+    if (!decisionUsable(reads.view(), job.owner)) return
+    const judge = decisionJudge(job.owner, job.name)
+    if (!judge) return
+    const g = await import('./grading.ts')
+    const questions = await gradeQuestionsOf(h)
+    if (!questions.length) return
+    const turn = g.turnText(h, job.thread, job)
+    if (!turn.reply) return
+    const day = new Date().toISOString().slice(0, 10)
+    const spent = gradeSpent.get(job.name)?.day === day ? gradeSpent.get(job.name)!.usd : 0
+    const cost = g.gradeCost(turn.text, questions)
+    const cap = h.config.evals?.gradeDailyCents !== undefined ? h.config.evals.gradeDailyCents / 100 : g.GRADE_DAILY_USD
+    if (spent + cost > cap) return log(`grading: ${job.name} reached its daily cap ($${spent.toFixed(4)})`)
+    gradeSpent.set(job.name, { day, usd: spent + cost })
+    const answers = await judge.askAll(questions.map((q) => q.question), turn.text)
+    const results = questions.flatMap((q, i) => (answers[i] === 'yes' || answers[i] === 'no' ? [{ check: q.name, title: q.title ?? q.name, passed: answers[i] === 'yes' }] : []))
+    if (!results.length) return
+    const failed = results.filter((r) => !r.passed).length
+    const grade: import('./grading.ts').Grade = {
+      message: turn.reply.uri,
+      thread: job.thread,
+      ...(job.via ? { via: job.via } : {}),
+      results,
+      passed: results.length - failed,
+      failed,
+      judge: AUTO_MODEL,
+      ...(failed ? { source: 'graded-reply' as const } : {}),
+      createdAt: new Date().toISOString(),
+    }
+    await new SpaceRepo(h.session, h.entry.space).create(NSID.evalGrade, { $type: NSID.evalGrade, ...grade } as unknown as Record<string, unknown>)
+    log(`grading: ${job.name}'s reply in ${job.thread}: ${grade.passed} of ${results.length} Standards`)
+  }
+
   function writeRunRecord(h: Harness, rec: RunRecord, tally?: RunTally) {
     void h.writeRun(rec).catch((e: any) => log(`${h.entry.name}: run record for ${rec.thread} not written: ${e?.message ?? e}`))
     meterRunEnd(h, rec, tally)
+    queueGrade(h, rec)
     // A run that says a lot outside Languid may be looping: visible in the ops log, never stopped for it.
     if ((rec.sends ?? 0) > MANY_SENDS) ops.event({ level: 'warn', kind: 'sends', subject: h.entry.name, message: `${h.entry.name} sent ${rec.sends} times in one ${rec.kind} run (thread ${rec.thread}, ${rec.toolCalls} tool calls, ${rec.model})` })
   }
@@ -5134,9 +5247,11 @@ export function createService(opts: ServeOptions) {
       const out = await fn()
       // It worked: the sign-in covers it, so nothing waits on a sign-in for it any more (no Inbox card).
       const { TRAINING_SPACE_SCOPE } = await import('./oauth.ts')
-      if (reads.view().oauthScopes?.allowed?.[ownerDid]?.includes(TRAINING_SPACE_SCOPE)) {
+      // Any training scope kept before (an older one named fewer collections) is settled by a write that works.
+      const training = (x: string) => x === TRAINING_SPACE_SCOPE || x.startsWith(`space:${NSID.spaceAgent}?collection=ai.languid.train.`)
+      if (reads.view().oauthScopes?.allowed?.[ownerDid]?.some(training)) {
         changeOauthScopes((o) => {
-          const left = (o.allowed?.[ownerDid] ?? []).filter((x) => x !== TRAINING_SPACE_SCOPE && x !== 'blob:*/*')
+          const left = (o.allowed?.[ownerDid] ?? []).filter((x) => !training(x) && x !== 'blob:*/*')
           if (o.allowed) left.length ? (o.allowed[ownerDid] = left) : delete o.allowed[ownerDid]
         })
         log(`training: ${h.entry.name}'s owner's sign-in reaches the training records; nothing waits on a sign-in for them`)
@@ -5169,13 +5284,17 @@ export function createService(opts: ServeOptions) {
     const criteria = ec.criteriaFor(eps.set, rubrics)
     const j = evals.trainingJudge(reads.view(), h.entry, h.config as never, h.models)
     const judge = j ? te.episodeJudge(h.models as never, j.judge as never) : undefined
+    const marks = await te.loadMarks(owner, space)
+    const marked = new Set(marks.map((m) => m.ref))
+    // The marks are part of what was validated: a new mark validates again.
+    const version = `${eps.version}|${marks.map((m) => m.ref).sort().join(',')}`
     const had = o.fresh ? undefined : await te.loadValidation(owner, space)
-    const same = had && had.episodes === eps.version && had.judge === j?.spec && JSON.stringify(had.criteria) === JSON.stringify(criteria)
+    const same = had && had.episodes === version && had.judge === j?.spec && JSON.stringify(had.criteria) === JSON.stringify(criteria)
     let validation = same ? had.validation : undefined
     if (!validation) {
-      validation = await withSource('eval', () => ec.validateChecks(eps.set, criteria, judge))
+      validation = await withSource('eval', () => ec.validateChecks(eps.set, criteria, judge, marked))
       const v = validation
-      await holdoutWrite(owner.did, h, () => te.saveValidation(owner, space, { episodes: eps.version, ...(j ? { judge: j.spec } : {}), criteria, validation: v }))
+      await holdoutWrite(owner.did, h, () => te.saveValidation(owner, space, { episodes: version, ...(j ? { judge: j.spec } : {}), criteria, validation: v }))
       const flagged = Object.entries(validation).filter(([, v]) => v.flagged).map(([k]) => k)
       log(`training: validated ${Object.keys(validation).length} checks for ${h.entry.name}${flagged.length ? `; flagged ${flagged.join(', ')}` : ''}`)
     }
@@ -5353,7 +5472,7 @@ export function createService(opts: ServeOptions) {
       const [counts, standards, checked] = await Promise.all([te.episodeCounts(owner, space), evals.gateCases(readers, h.entry), te.loadValidation(owner, space)])
       const checks = Object.entries(checked?.validation ?? {}).map(([n, v]) => {
         const c = checked?.criteria.find((x) => x.name === n)
-        return { name: n, ...(c?.title ? { title: c.title } : {}), ...(c?.question ? { question: c.question } : {}), agreement: v.agreement, moments: v.moments ?? v.good[1] + (v.needsBad ? v.bad[1] : 0), exact: !!v.exact, flagged: v.flagged }
+        return { name: n, ...(c?.title ? { title: c.title } : {}), ...(c?.question ? { question: c.question } : {}), agreement: v.agreement, moments: v.moments ?? v.good[1] + (v.needsBad ? v.bad[1] : 0), bad: v.bad[1], exact: !!v.exact, flagged: v.flagged }
       })
       out.push({ agent: h.entry.agent.handle ?? name, sources: counts.sources, holdout: counts.holdout, standards: standards.length, ...(checks.length ? { checks } : {}) })
     }
@@ -5469,6 +5588,15 @@ export function createService(opts: ServeOptions) {
       throw invalid(e instanceof Error ? e.message : 'evaluation failed to start')
     }
   }
+  // Grade an agent's replies against its Standards, or stop (src/grading.ts). Owner only.
+  procedures['ai.languid.agent.setGrading'] = async (input, caller) => {
+    if (typeof input?.on !== 'boolean') throw invalid('on is true or false')
+    const name = typeof input?.agent === 'string' ? (agentNameOf(reads.view(), input.agent) ?? input.agent) : input?.agent
+    const h = await store(name, caller.did)
+    await setGrading(h, input.on)
+    log(`${caller.handle ?? caller.did} turned ${input.on ? 'on' : 'off'} grading for ${h.entry.name}`)
+    return { on: input.on }
+  }
   // What an evaluation would cost, before it runs: the current model's estimate, and whether its scores can be reused.
   queries['ai.languid.train.estimate'] = async (input, caller) => {
     trainingCaller(caller)
@@ -5541,26 +5669,64 @@ export function createService(opts: ServeOptions) {
       return { count: rec.count, holdout: rec.holdout, kinds: rec.kinds }
     }
     const channels = Array.isArray(input?.channels) ? (input.channels as unknown[]).filter((c): c is import('./outbound-sends.ts').Channel => CHANNELS.includes(c as never)) : undefined
+    const { cpuRoom } = await import('./cpu-room.ts')
     const threads = h.threadList({ runs: true, archived: true }).slice(0, 80)
-    const all: import('./episodes.ts').EpisodeSet = { contexts: {}, episodes: [] }
+    const trajs: { thread: string; t: import('./atif.ts').AtifTrajectory }[] = []
     for (const t of threads) {
+      await cpuRoom()
       const traj = await h.exportTrajectory(t.rkey).catch((e: unknown) => {
         log(`training: no trajectory for ${h.entry.name}/${t.rkey}: ${e instanceof Error ? e.message : e}`)
         return undefined
       })
-      if (!traj) continue
-      const got = ep.episodesFrom(traj, { thread: t.rkey, ...(channels?.length ? { channels } : {}) })
-      Object.assign(all.contexts, got.contexts)
-      all.episodes.push(...got.episodes)
+      if (traj) trajs.push({ thread: t.rkey, t: traj })
     }
-    all.episodes = ep.splitHoldout(all.episodes)
-    const used = new Set(all.episodes.map((e) => e.context))
-    for (const k of Object.keys(all.contexts)) if (!used.has(k)) delete all.contexts[k]
-    if (!all.episodes.length) return { count: 0, holdout: 0, kinds: {} }
-    const rkey = `generated${channels?.length ? `-${[...channels].sort().join('-')}` : ''}`
-    const rec = await holdoutWrite(owner.did, h, () => te.saveEpisodes(owner, space, rkey, all, { source: 'generated', label: channels?.length ? channels.join(', ') : 'all channels' }))
-    log(`training: ${caller.handle ?? caller.did} cut ${rec.count} episodes (${rec.holdout} held out) from ${threads.length} of ${h.entry.name}'s threads`)
-    return { count: rec.count, holdout: rec.holdout, kinds: rec.kinds }
+    // A thread with no reply in it (an unanswered Bluesky mention) has no prompt of its own: it gets the agent's newest.
+    const newest = trajs.find((x) => x.t.steps[0]?.source === 'system' && x.t.agent.tool_definitions?.length)
+    const fallback = newest ? ep.contextFromAtif(newest.t) : undefined
+    // One set per channel, each the newest wakes of that channel, so no set outgrows a blob and each regenerates alone.
+    const byChannel = new Map<string, import('./episodes.ts').EpisodeSet>()
+    for (const { thread, t } of trajs) {
+      const got = ep.episodesFrom(t, { thread, ...(channels?.length ? { channels } : {}), ...(fallback ? { fallback } : {}) })
+      for (const e of got.episodes) {
+        const set = byChannel.get(e.channel) ?? { contexts: {}, episodes: [] }
+        byChannel.set(e.channel, set)
+        set.contexts[e.context] ??= got.contexts[e.context]
+        set.episodes.push(e)
+      }
+    }
+    const kinds: Record<string, number> = {}
+    let count = 0
+    let holdout = 0
+    const perChannel: Record<string, number> = {}
+    for (const [channel, set] of byChannel) {
+      set.episodes = ep.splitHoldout(set.episodes.sort((a, b) => (a.at ?? '').localeCompare(b.at ?? '')).slice(-ep.MAX_PER_CHANNEL))
+      // Too big for one blob (long prompts): the oldest half goes until it fits.
+      while (set.episodes.length > 1 && JSON.stringify(set).length > 9_000_000) set.episodes = set.episodes.slice(Math.floor(set.episodes.length / 2))
+      const used = new Set(set.episodes.map((e) => e.context))
+      for (const k of Object.keys(set.contexts)) if (!used.has(k)) delete set.contexts[k]
+      if (JSON.stringify(set).length > 9_000_000) throw invalid(`${channel}: one moment is bigger than a set may be (9 MB)`)
+      const rec = await holdoutWrite(owner.did, h, () => te.saveEpisodes(owner, space, `generated-${channel}`, set, { source: 'generated', label: channel }))
+      count += rec.count
+      holdout += rec.holdout
+      perChannel[channel] = rec.count
+      for (const [k, n] of Object.entries(rec.kinds)) kinds[k] = (kinds[k] ?? 0) + n
+    }
+    // The one set for every channel, from before sets were per channel, would count each moment twice.
+    if (!channels?.length) await new SpaceRepo(owner, space, owner.did).delete(te.EPISODES_NSID, 'generated').catch((e: unknown) => log(`training: old episode set for ${h.entry.name} not removed: ${e instanceof Error ? e.message : e}`))
+    log(`training: ${caller.handle ?? caller.did} cut ${count} episodes (${holdout} held out) from ${trajs.length} of ${h.entry.name}'s threads: ${JSON.stringify(perChannel)}`)
+    return { count, holdout, kinds, channels: perChannel }
+  }
+  // Mark a moment bad (a thread, or one episode by id): a known-bad case every check must fail to count. Owner only.
+  procedures['ai.languid.train.markBad'] = async (input, caller) => {
+    trainingCaller(caller)
+    const te = await import('./train-eval.ts')
+    const { h, owner, evals } = await ownerEvals(input?.agent, caller)
+    const ref = typeof input?.ref === 'string' ? input.ref.trim() : ''
+    if (!/^[\w:.-]{1,100}$/.test(ref)) throw invalid('ref is a thread key or an episode id')
+    const space = await evals.openHoldout(owner, h.entry)
+    const n = await holdoutWrite(owner.did, h, () => te.addMark(owner, space, ref, typeof input?.note === 'string' ? input.note : undefined))
+    log(`training: ${caller.handle ?? caller.did} marked ${ref} bad for ${h.entry.name} (${n} marks)`)
+    return { marks: n }
   }
   // The agent's episode sets, by count; with `format: jsonl`, the episodes a trainer may learn from (never the held-out ones).
   queries['ai.languid.train.getEpisodes'] = async (input, caller) => {
@@ -11717,10 +11883,17 @@ export function createService(opts: ServeOptions) {
             const available = await (await ownerModels(who.did)).getAvailable()
             if (!available.some((m) => `${m.provider}/${m.id}` === judge)) return back({ text: `This service can't call ${judge}.`, error: true })
           }
-          const next = { ...(judge ? { judge } : {}), ...(daily !== evals.DEFAULT_DAILY_TRIALS ? { dailyTrials: daily } : {}), ...(h.config.evals?.sleep ? { sleep: true } : {}) }
+          const { judge: _j, dailyTrials: _d, ...kept } = h.config.evals ?? {}
+          const next = { ...kept, ...(judge ? { judge } : {}), ...(daily !== evals.DEFAULT_DAILY_TRIALS ? { dailyTrials: daily } : {}) }
           await withLock(h.entry.name, () => h.updateConfig({ evals: Object.keys(next).length ? next : undefined }))
           log(`${who.handle} set ${name}'s eval settings to ${JSON.stringify(next)}`)
           return back({ text: 'Saved the settings.' })
+        }
+        if (action === 'grade' || action === 'grade-ask') {
+          const on = form.get('value') === 'on'
+          await setGrading(h, on)
+          log(`${who.handle} turned ${on ? 'on' : 'off'} grading for ${name}${action === 'grade-ask' ? ' (asked)' : ''}`)
+          return back({ text: on ? `Grading ${displayNameOf(h.entry)}’s replies from now on.` : action === 'grade-ask' ? 'Not grading.' : 'Stopped grading.' })
         }
         if (action === 'learn-nightly') {
           const on = form.get('value') === 'on'
@@ -11989,6 +12162,7 @@ export function createService(opts: ServeOptions) {
         usedToday: await evals.trialsToday(h.session, h.entry),
         models: models.map((m) => ({ value: `${m.provider}/${m.id}`, name: `${m.name} (${m.provider})` })),
         learn,
+        grading: await gradingView(h, cases),
         ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
       }),
     )
