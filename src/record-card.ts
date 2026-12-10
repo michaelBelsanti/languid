@@ -102,6 +102,10 @@ export async function learnLexicon(nsid: string, read: (nsid: string) => Promise
 
 /** What a record write would do, in words after "… would like to" ("reply on Bluesky"), for apps (src/app-view.ts). */
 export function recordQuestion(tool: string, argumentsJson: string): { verb: string; sub?: string } | undefined {
+  if (ACCOUNT_WRITE_TOOLS.has(tool)) {
+    const a = accountArgs(argumentsJson)
+    return a ? { verb: a.undo ? `undo: ${a.summary}` : a.summary } : undefined
+  }
   const w = recordWrite(tool, argumentsJson)
   return w ? question(w) : undefined
 }
@@ -191,6 +195,7 @@ function profileNode(w: RecordWrite): CardNode | undefined {
  * request under Details. `posts` are the posts the service read (postsToRead), by bsky.app link. Undefined for any other call.
  */
 export function recordCard(o: { who: string; handle?: string; tool: string; argumentsJson: string; posts?: ReadonlyMap<string, PostEmbed> }): CardNode | undefined {
+  if (ACCOUNT_WRITE_TOOLS.has(o.tool)) return accountWritesCard(o)
   const w = recordWrite(o.tool, o.argumentsJson)
   if (!w) return undefined
   const q = question(w)
@@ -217,12 +222,100 @@ export function recordCard(o: { who: string; handle?: string; tool: string; argu
   )
 }
 
+// ---- account writes (ai.languid.account.applyWrites and undo; src/account-writes.ts) ----
+
+/** The methods whose approval is a batch of writes to the agent's own account. */
+export const ACCOUNT_WRITE_TOOLS: ReadonlySet<string> = new Set(['ai.languid.account.applyWrites', 'ai.languid.account.undo'])
+
+interface ShownWrite {
+  action: 'create' | 'update' | 'delete'
+  collection: string
+  rkey?: string
+  value?: Record<string, unknown>
+  before?: Record<string, unknown>
+}
+
+/** The card arguments methods.ts writesCardArgs saves with the request. */
+function accountArgs(argumentsJson: string): { summary: string; count: number; writes: ShownWrite[]; undo?: boolean } | undefined {
+  let a: unknown
+  try {
+    a = JSON.parse(argumentsJson)
+  } catch {
+    return undefined
+  }
+  if (!isObj(a) || typeof a.summary !== 'string' || !Array.isArray(a.writes)) return undefined
+  const writes = a.writes.filter((w): w is ShownWrite => isObj(w) && typeof w.collection === 'string' && (w.action === 'create' || w.action === 'update' || w.action === 'delete'))
+  return { summary: a.summary, count: typeof a.count === 'number' ? a.count : writes.length, writes, ...(a.undo === true ? { undo: true } : {}) }
+}
+
+/** A field's value in a line: text as it is, anything else as short JSON. */
+const fieldText = (v: unknown) => {
+  const t = typeof v === 'string' ? v : JSON.stringify(v)
+  return t === undefined ? '' : t.length > 160 ? `${t.slice(0, 159)}…` : t
+}
+const MARKER = 'ai.languid.agent'
+
+/** What one write changes, field by field: + for a field it sets, − for one it removes. The marker and $type are left out. */
+export function fieldDiff(before: Record<string, unknown> | undefined, after: Record<string, unknown> | undefined): { sign: '+' | '−'; field: string; text: string }[] {
+  const out: { sign: '+' | '−'; field: string; text: string }[] = []
+  const keys = [...new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})])].filter((k) => k !== '$type' && k !== MARKER)
+  for (const k of keys) {
+    const b = before?.[k]
+    const a = after?.[k]
+    if (JSON.stringify(a) === JSON.stringify(b)) continue
+    if (b !== undefined) out.push({ sign: '−', field: k, text: fieldText(b) })
+    if (a !== undefined) out.push({ sign: '+', field: k, text: fieldText(a) })
+  }
+  return out
+}
+
+/** One write as the card shows it: a post as its text, a follow or like as what it points at, anything else as a field diff. */
+function writeLine(w: ShownWrite): CardNode {
+  const kind = w.collection
+  const rec = w.action === 'delete' ? w.before : w.value
+  const sign = w.action === 'delete' ? '−' : w.action === 'create' ? '+' : '~'
+  const lead = (text: string) => h('div', { class: 'aw-line' }, h('span', { class: 'aw-sign', 'aria-hidden': 'true' }, sign), h('span', {}, text))
+  if (kind === 'app.bsky.feed.post' && rec) return lead(fieldText(rec.text) || '(no text)')
+  if ((kind === 'app.bsky.graph.follow' || kind === 'app.bsky.graph.block') && rec && typeof rec.subject === 'string') return lead(rec.subject)
+  if ((kind === 'app.bsky.feed.like' || kind === 'app.bsky.feed.repost') && rec && isObj(rec.subject) && typeof rec.subject.uri === 'string') return lead(rec.subject.uri)
+  if (kind === 'app.bsky.graph.listitem' && rec && typeof rec.subject === 'string') return lead(rec.subject)
+  if (kind === 'app.bsky.graph.list' && rec && typeof rec.name === 'string') return lead(`List: ${rec.name}`)
+  const diff = fieldDiff(w.action === 'create' ? undefined : w.before, w.action === 'delete' ? undefined : w.value)
+  return h(
+    'div',
+    { class: 'aw-item' },
+    h('p', { class: 'aw-what' }, `${w.collection}${w.rkey ? ` / ${w.rkey}` : ''}`),
+    ...diff.slice(0, 12).map((d) => h('div', { class: 'aw-line' }, h('span', { class: 'aw-sign', 'aria-hidden': 'true' }, d.sign), h('span', { class: 'aw-field' }, d.field), h('span', {}, d.text))),
+    diff.length > 12 && h('p', { class: 'sub' }, `${diff.length - 12} more fields`),
+  )
+}
+
+/** The approval card for a batch of account writes: the sentence, then each write, then the request under Details. */
+function accountWritesCard(o: { who: string; tool: string; argumentsJson: string }): CardNode | undefined {
+  const a = accountArgs(o.argumentsJson)
+  if (!a) return undefined
+  const kinds = [...new Set(a.writes.map((w) => w.collection))]
+  const hidden = a.count - a.writes.length
+  return h(
+    'div',
+    { class: 'rec aw' },
+    h('p', { class: 'q' }, `${o.who} would like to ${a.undo ? `undo: ${a.summary}` : a.summary}`),
+    h('p', { class: 'sub' }, kinds.length === 1 ? kinds[0] : `${kinds.length} kinds`),
+    h('div', { class: 'aw-list' }, ...a.writes.map(writeLine)),
+    hidden > 0 && h('p', { class: 'sub' }, `${hidden} more`),
+    h('details', { class: 'raw' }, h('summary', {}, 'Details'), h('p', { class: 'sub' }, o.tool), h('pre', {}, JSON.stringify(a.writes, null, 2))),
+  )
+}
+
 export const recordCardHtml = (o: Parameters<typeof recordCard>[0]): string | undefined => {
   const n = recordCard(o)
   return n === undefined ? undefined : toHtml(n)
 }
 
 export const RECORD_CARD_CSS = [
+  '.rec .aw-list{margin:var(--s-2) 0;padding:var(--s-2) var(--s-3);background:var(--code);border-radius:var(--r-block);font-size:var(--t-sm);max-height:18rem;overflow:auto}',
+  '.rec .aw-line{display:flex;gap:var(--s-2);min-width:0;overflow-wrap:anywhere}.rec .aw-sign{flex:none;width:1em;color:var(--muted)}.rec .aw-field{flex:none;color:var(--muted)}',
+  '.rec .aw-item+.aw-item,.rec .aw-line+.aw-item,.rec .aw-item+.aw-line{margin-top:var(--s-2)}.rec .aw-what{margin:0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:var(--t-xs);color:var(--muted);overflow-wrap:anywhere}',
   '.rec .bsky-embed{margin:var(--s-2) 0}.rec .rec-draft{border-color:var(--fg)}',
   '.rec .rec-label{margin:var(--s-3) 0 0;font-size:var(--t-xs);color:var(--muted)}',
   '.rec .rec-label+.bsky-embed{margin-top:var(--s-1)}',

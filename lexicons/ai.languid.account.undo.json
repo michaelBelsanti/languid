@@ -1,0 +1,45 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.account.undo",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Inside an agent's run: undo one change (change) or every change of a run (run), newest first, through the same gates as a write.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "change": {
+              "type": "string"
+            },
+            "run": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "results"
+          ],
+          "properties": {
+            "results": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "ai.languid.account.applyWrites#result"
+              }
+            },
+            "error": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  }
+}

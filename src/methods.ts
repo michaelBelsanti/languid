@@ -10,6 +10,9 @@
 
 import { guardedFetch, PLC_URL, resolveRepo, xrpcUrl } from './atproto/identity.ts'
 import { getOwnRecord, listApps, listOwnRecords, needCollection, ownRecordUri, type OwnAccount } from './account-apps.ts'
+import { applyWrites, inverseOf, newestFirst, parseWrites, planWrites, toUndo, undoChanges, writesSentence, type AccountWrite, type Plan, type RunWrites, type WriteEnv } from './account-writes.ts'
+import { currentRun } from './runs.ts'
+import { gateAt } from './account-gates.ts'
 import { checkPostLength, finishPost, POST_COLLECTION, recordTypeError } from './bsky-post.ts'
 import { BSKY_APPVIEW, callAuthenticatedXrpc, parseServiceTarget, serviceLabel, type AuthMode } from './atproto/service-proxy.ts'
 import { XrpcError } from './atproto/xrpc.ts'
@@ -1561,7 +1564,7 @@ const listAppsMethod: Method = {
   kind: 'query',
   unlisted: true,
   description:
-    `List the apps on your own account (the atproto account in <environment>): its collections grouped by app (app.bsky.* is Bluesky, sh.tangled.* Tangled, others by domain), each with a record count (counting stops at 1000: "capped") and the newest createdAt. Read a collection with ai.languid.account.listRecords.`,
+    `List the apps on your own account (the atproto account in <environment>): its collections grouped by app (app.bsky.* is Bluesky, sh.tangled.* Tangled, others by domain), each with a record count (counting stops at 1000: "capped"), the newest createdAt, and its gates (read, write, delete: always, ask or never). Read a collection with ai.languid.account.listRecords.`,
   input: obj({}),
   output: obj(
     {
@@ -1578,7 +1581,10 @@ const listAppsMethod: Method = {
   async run(_args, ctx) {
     const self = ownAccount(ctx)
     const apps = await listApps(ownCall(ctx), self.did)
-    return { did: self.did, apps: apps.map(({ id, ...a }) => ({ ...a, namespace: id })) }
+    // What each may do there now (src/account-gates.ts), so the agent knows what will ask before it writes.
+    const g = ctx.store.accountGates?.()
+    const gates = (key: string) => ({ read: gateAt(g, key, 'read').gate, write: gateAt(g, key, 'write').gate, delete: gateAt(g, key, 'delete').gate })
+    return { did: self.did, apps: apps.map(({ id, ...a }) => ({ ...a, namespace: id, gates: gates(`${id}.*`), collections: a.collections.map((c) => ({ ...c, gates: gates(c.nsid) })) })) }
   },
 }
 
@@ -1624,7 +1630,144 @@ const getAccountRecord: Method = {
   },
 }
 
-export const ACCOUNT_METHODS: Method[] = [listAppsMethod, listAccountRecords, getAccountRecord]
+// Writes (phase 2): through each collection's gate (src/account-gates.ts), the agent marker on creates and updates, a change log
+// in the agent's space, and undo. The policy lets them through (BUILTIN_RULES); the gates decide, in `ask` and `run`.
+
+/** What the run this call is part of has written so far through applyWrites. */
+const runSoFar = (): RunWrites => {
+  const r = currentRun()
+  return { writes: r?.accountWrites ?? 0, deletes: r?.accountDeletes ?? 0 }
+}
+const countWrites = (writes: AccountWrite[], done: number) => {
+  const r = currentRun()
+  if (!r) return
+  const deletes = writes.slice(0, done).filter((w) => w.action === 'delete').length
+  r.accountDeletes += deletes
+  r.accountWrites += done - deletes
+}
+/** Each call's plan, from `ask` to `run`: whether it asked the owner. */
+const plans = new WeakMap<object, Plan>()
+
+const writeEnv = (ctx: MethodContext, approval: WriteEnv['approval']): WriteEnv => {
+  const thread = ctx.callId ? ctx.store.getCall?.(ctx.callId)?.value.thread : undefined
+  return { self: ownAccount(ctx), call: ownCall(ctx), log: ctx.store.accountChangeLog(), run: currentRun()?.id ?? ctx.callId, ...(thread ? { thread } : {}), ...(ctx.callId ? { callId: ctx.callId } : {}), approval }
+}
+
+/** What an approval card shows for writes: the sentence, and each write with the record it replaces (shortened). */
+async function writesCardArgs(writes: AccountWrite[], store: AgentStore, more: Record<string, unknown> = {}) {
+  const self = { did: store.entry.agent.did, handle: store.entry.agent.handle }
+  const call = store.session.call.bind(store.session)
+  const SHOWN = 30
+  const shown = await Promise.all(
+    writes.slice(0, SHOWN).map(async (w) => {
+      let before: unknown
+      if (w.action !== 'create' && w.rkey) before = await call('com.atproto.repo.getRecord', { params: { repo: self.did, collection: w.collection, rkey: w.rkey } }).then((r: { value?: unknown }) => r?.value, () => undefined)
+      return { action: w.action, collection: w.collection, ...(w.rkey ? { rkey: w.rkey } : {}), ...(w.value ? { value: preview(w.value) } : {}), ...(before !== undefined ? { before: preview(before) } : {}) }
+    }),
+  )
+  return { summary: writesSentence(writes), count: writes.length, writes: shown, ...more }
+}
+
+const writeItem = obj(
+  {
+    action: { type: 'string', enum: ['create', 'update', 'delete'], description: 'What to do' },
+    collection: str('Collection NSID, e.g. app.bsky.graph.list'),
+    rkey: str('Record key: needed to update or delete; omit to create with a new key'),
+    value: { type: 'object', description: 'The record, for create and update (its $type is set for you)' },
+  },
+  ['action', 'collection'],
+)
+
+const applyWritesMethod: Method = {
+  nsid: 'ai.languid.account.applyWrites',
+  kind: 'procedure',
+  unlisted: true,
+  description:
+    'Create, update and delete records in your own account, up to 200 at once. Each collection has a gate your owner sets: Always runs, Ask asks them once for the whole batch, Never refuses it. Bluesky is read only until your owner turns on writes. Every change is logged and can be undone (ai.languid.account.undo).',
+  input: obj({ writes: { type: 'array', items: writeItem, description: 'The writes, applied in order' } }, ['writes']),
+  output: obj({ results: { type: 'array', items: obj({ uri: str('Record'), cid: str('CID'), action: str('What was done'), change: str('Its change log entry') }) }, run: str('The run, for undo'), error: str('Set when only some went through') }, ['results']),
+  target: () => ({ repo: 'network', write: true }),
+  shape: { collection: false, repos: ['network'], write: true },
+  ask(args, store) {
+    try {
+      const plan = planWrites(store.accountGates(), parseWrites(args?.writes), runSoFar())
+      plans.set(args, plan)
+      return plan.refused ? undefined : plan.ask
+    } catch {
+      return undefined
+    }
+  },
+  async approval(args, store) {
+    const writes = parseWrites(args?.writes)
+    return { intention: writesSentence(writes), args: await writesCardArgs(writes, store) }
+  },
+  async run(args, ctx) {
+    const writes = parseWrites(args?.writes)
+    const plan = planWrites(ctx.store.accountGates(), writes, runSoFar())
+    if (plan.refused) throw new Error(plan.refused)
+    // No plan from `ask`: the policy asked the owner itself.
+    const asked = plans.get(args)
+    const env = writeEnv(ctx, !asked || asked.ask ? 'asked' : 'always')
+    const out = await applyWrites(env, writes)
+    countWrites(writes, out.results.length)
+    return { ...out, ...(env.run ? { run: env.run } : {}) }
+  },
+}
+
+const listChangesMethod: Method = {
+  nsid: 'ai.languid.account.listChanges',
+  kind: 'query',
+  unlisted: true,
+  description: 'List the changes you made to your own account, newest first: each record, what was done, the run it was part of, and whether it was undone.',
+  input: obj({ limit: int('How many', 1, 100, 25), run: str('Only this run') }),
+  output: obj({ changes: { type: 'array', items: obj({ change: str('Its key, for undo'), uri: str('Record'), action: str('create, update or delete'), status: str('applied, planned or failed'), run: str('Its run'), undoneBy: str('The change that undid it'), undoes: str('The change it undid'), createdAt: str('When') }) } }, ['changes']),
+  target: () => ({ repo: 'network', write: false }),
+  shape: { collection: false, repos: ['network'] },
+  async run(args, ctx) {
+    const limit = Math.min(100, Math.max(1, Number(args?.limit) || 25))
+    const list = newestFirst(ctx.store.accountChangeLog().list()).filter((c) => !args?.run || c.value.run === args.run)
+    return { changes: list.slice(0, limit).map(({ rkey, value: v }) => ({ change: rkey, uri: v.uri, action: v.action, status: v.status, ...(v.run ? { run: v.run } : {}), ...(v.undoneBy ? { undoneBy: v.undoneBy } : {}), ...(v.undoes ? { undoes: v.undoes } : {}), createdAt: v.createdAt })) }
+  },
+}
+
+const undoTarget = (args: { change?: unknown; run?: unknown } | undefined, store: AgentStore) => toUndo(store.accountChangeLog().list(), { change: typeof args?.change === 'string' ? args.change : undefined, run: typeof args?.run === 'string' ? args.run : undefined })
+
+const undoMethod: Method = {
+  nsid: 'ai.languid.account.undo',
+  kind: 'procedure',
+  unlisted: true,
+  description: 'Undo one change to your own account (change) or every change of a run (run), newest first: a create is deleted, an update or delete put back as it was. Goes through the same gates as a write.',
+  input: obj({ change: str('A change key from listChanges'), run: str('A run from listChanges') }),
+  output: obj({ results: { type: 'array', items: obj({ uri: str('Record'), action: str('What was done'), change: str('The undo’s change log entry') }) }, error: str('Set when only some went through') }, ['results']),
+  target: () => ({ repo: 'network', write: true }),
+  shape: { collection: false, repos: ['network'], write: true },
+  ask(args, store) {
+    try {
+      const writes = undoTarget(args, store).map((c) => inverseOf(c.value))
+      const plan = planWrites(store.accountGates(), writes, runSoFar())
+      plans.set(args, plan)
+      return plan.refused ? undefined : plan.ask
+    } catch {
+      return undefined
+    }
+  },
+  async approval(args, store) {
+    const writes = undoTarget(args, store).map((c) => inverseOf(c.value))
+    return { intention: `undo: ${writesSentence(writes)}`, args: await writesCardArgs(writes, store, { undo: true }) }
+  },
+  async run(args, ctx) {
+    const changes = undoTarget(args, ctx.store)
+    const writes = changes.map((c) => inverseOf(c.value))
+    const plan = planWrites(ctx.store.accountGates(), writes, runSoFar())
+    if (plan.refused) throw new Error(plan.refused)
+    const asked = plans.get(args)
+    const out = await undoChanges(writeEnv(ctx, !asked || asked.ask ? 'asked' : 'always'), changes)
+    countWrites(writes, out.results.length)
+    return out
+  },
+}
+
+export const ACCOUNT_METHODS: Method[] = [listAppsMethod, listAccountRecords, getAccountRecord, applyWritesMethod, listChangesMethod, undoMethod]
 
 export const OUTSIDE_METHODS: Method[] = [webSearchMethod, webFetchMethod, notifyMethod, xrpcCallMethod, notificationsMethod, requestScopesMethod]
 

@@ -7,6 +7,8 @@
 import type { CallOutcome, StepContext } from './trace.ts'
 import { formatSpaceUri } from './space-uri.ts'
 
+import type { AccountGates } from './account-gates.ts'
+
 export const NSID = {
   /** No longer written: the agent's name, once public. Existing copies are deleted (`languid admin privatize`). */
   agentProfile: 'ai.languid.agent.profile',
@@ -65,6 +67,8 @@ export const NSID = {
   trainMetrics: 'ai.languid.train.metrics',
   trainEpisodes: 'ai.languid.train.episodes',
   trainChecks: 'ai.languid.train.checks',
+  /** One change the agent made to its account through ai.languid.account.applyWrites, with the record before and after (src/account-writes.ts). */
+  accountChange: 'ai.languid.account.change',
   /** The agent's MCP servers and tool modes (src/mcp-config.ts), rkey "self". Only the service writes it, signed. */
   mcpServers: 'ai.languid.mcp.servers',
   /** The owner's settings for one group the agent is in (src/groups-service.ts), rkey: the group's DID. */
@@ -462,6 +466,8 @@ export interface AgentConfig {
   limitGuests?: boolean
   /** Which Bluesky notifications wake the agent (src/bsky-listen.ts): `true` (older configs) is all three. Off by default. Counted only in a config the service sealed. */
   bskyWake?: boolean | { mention?: boolean; reply?: boolean; quote?: boolean }
+  /** What the agent may read, write and delete on its account, by NSID (src/account-gates.ts). Counted only in a config the service sealed. */
+  accountGates?: AccountGates
   /** Evals (docs/evals.md): the judge model for judgeChecks, as provider/model, and how many trials a day the agent may start itself (default 50). */
   evals?: { judge?: string; dailyTrials?: number; /** The nightly sleep-time pass (src/sleep.ts) is on. */ sleep?: boolean }
   createdAt: string

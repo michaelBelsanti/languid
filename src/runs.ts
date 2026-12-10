@@ -11,6 +11,7 @@
 // withRunTally, and every metered call (src/owners.ts) adds itself to the tally it finds there.
 // Records are kept: they are the agent's history. About 1 KB each.
 
+import { tid } from './atproto/tid.ts'
 import { usageTag, type UsageSource } from './usage.ts'
 import { placementOf, type Placement } from './meter.ts'
 import { scrub } from './telemetry.ts'
@@ -68,6 +69,11 @@ export interface RunRecord {
 
 /** What a run has used so far. One per run, filled in while it goes. */
 export class RunTally {
+  /** Names the run before its record exists: the account change log groups a run's writes by it (src/account-writes.ts). */
+  readonly id = tid()
+  /** Records written and deleted through ai.languid.account.applyWrites, for its caps. */
+  accountWrites = 0
+  accountDeletes = 0
   modelCalls = 0
   input = 0
   output = 0

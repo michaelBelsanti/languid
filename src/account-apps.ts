@@ -78,6 +78,21 @@ export function kindName(nsid: string): string {
   return words ? words[0].toUpperCase() + words.slice(1) : nsid
 }
 
+/** A kind's name for many of it, lower case: "posts", "repo issues", "blog entries". */
+export function kindPlural(nsid: string): string {
+  const k = kindName(nsid).toLowerCase()
+  if (k.endsWith('s') || k === 'profile' || k.endsWith('settings')) return k
+  return /[^aeiou]y$/.test(k) ? `${k.slice(0, -1)}ies` : `${k}s`
+}
+
+/** One of a kind, lower case, with its article: "a post", "a repo issue", "the profile". */
+export function kindOne(nsid: string): string {
+  const k = kindName(nsid).toLowerCase()
+  if (k === 'profile' || k.endsWith('settings')) return `the ${k}`
+  const one = KIND_NAMES[nsid] ? (k.endsWith('ies') ? `${k.slice(0, -3)}y` : k.endsWith('s') && !k.endsWith('ss') ? k.slice(0, -1) : k) : k
+  return `${/^[aeiou]/.test(one) ? 'an' : 'a'} ${one}`
+}
+
 export interface AppCollection {
   nsid: string
   name: string
@@ -189,8 +204,8 @@ export function listApps(call: PdsCall, did: string, now = Date.now()): Promise<
   return apps
 }
 
-/** Forget every cached listing (tests). */
-export const clearAppsCache = () => cache.clear()
+/** Forget one account's cached listing (after a write), or every one (tests). */
+export const clearAppsCache = (did?: string) => (did === undefined ? cache.clear() : cache.delete(did))
 
 /** The account a method reads: always the agent's own. */
 export interface OwnAccount {

@@ -87,9 +87,9 @@ export const BUILTIN_RULES: PolicyRule[] = [
   { method: 'ai.languid.bsky.notifications', effect: 'allow' },
   // More access on the owner's account (methods.ts requestScopes): the owner says yes, then signs in again.
   { method: 'ai.languid.auth.requestScopes', effect: 'approve' },
-  // Reading the agent's own account, app by app (methods.ts ACCOUNT_METHODS): reads never ask (2026-12-09, phase 1).
-  { method: 'ai.languid.account.list*', effect: 'allow' },
-  { method: 'ai.languid.account.get*', effect: 'allow' },
+  // The agent's own account, app by app (methods.ts ACCOUNT_METHODS): reads never ask (2026-12-09); writes and undo go
+  // through the account's own gates (src/account-gates.ts), which ask or refuse there.
+  { method: 'ai.languid.account.*', effect: 'allow' },
 ]
 
 /**

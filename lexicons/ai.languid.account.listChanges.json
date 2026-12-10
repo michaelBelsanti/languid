@@ -1,0 +1,49 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.account.listChanges",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "The change log of the account an agent operates, newest first. Owner only.",
+      "parameters": {
+        "type": "params",
+        "required": [
+          "agent"
+        ],
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The agent's name."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 25
+          },
+          "run": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "changes"
+          ],
+          "properties": {
+            "changes": {
+              "type": "array",
+              "items": {
+                "type": "unknown"
+              },
+              "description": "Each ai.languid.account.change, with its rkey as change."
+            }
+          }
+        }
+      }
+    }
+  }
+}

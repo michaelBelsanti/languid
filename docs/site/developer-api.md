@@ -313,7 +313,19 @@ curl "@SERVICE@/xrpc/ai.languid.account.listApps?agent=scout" \
 - **`ai.languid.account.listRecords`:** `agent`, `collection` (an NSID), `limit` (1 to 100, default 25) and `cursor`. Answers `records` (`uri`, `cid`, `value`) and `cursor` while there is more.
 - **`ai.languid.account.getRecord`:** `agent` and `uri`, an `at://` URI in the agent's own repo (its DID or handle). A URI in any other repo is a `400 InvalidRequest`.
 
-Inside a run, the agent calls the same reads as `ai.languid.account.*` in its `xrpc` tool or with the `apps` tool pack (`account_apps`, `account_records`, `account_record`). They never ask for approval.
+Inside a run, the agent calls the same reads as `ai.languid.account.*` in its `xrpc` tool or with the `apps` tool pack (`account_apps`, `account_records`, `account_record`). They never ask for approval. `listApps` also gives each app and collection its `gates`.
+
+### Writes, gates and undo
+
+The agent changes its account with `ai.languid.account.applyWrites` (tool `account_write`): up to 200 creates, updates and deletes on its own repo, as `{ "writes": [{ "action": "create", "collection": "app.bsky.graph.list", "value": { … } }] }` (`rkey` to update or delete). Your API key can't call it; only a run can.
+
+- **Gates:** each collection's read, write and delete is `always`, `ask` or `never`, set on the Apps tab. Keys are an NSID or a prefix ending in `*` (`app.bsky.*`, `app.bsky.graph.list*`); for each action the most specific key that sets it wins, and unset actions come from the key above. Defaults: read `always`, write and delete `ask`, `ai.languid.*` `always`. `app.bsky.*` and `chat.bsky.*` writes and deletes are `never` until the owner labels the account as automated. The service's own collections (`ai.languid.agent.link`, `ai.languid.agent.owner`) and `com.atproto.*` are never written.
+- **Batches:** any `never` refuses the whole batch; any `ask` asks the owner once, with a card that shows each write. A run that writes more than 25 records or deletes more than 5 asks once with the full list, unless the app's root (`sh.tangled.*`) is `always` for that action.
+- **Marker:** creates and updates carry `"ai.languid.agent": { "did": "<agent DID>", "op": "create" | "update" }`.
+- **Change log:** each write is an `ai.languid.account.change` record in the agent's private space: `uri`, `action`, `before`, `after`, `run`, `approval` (`always`, `asked` or `owner`), `status`. A change of more than 25 writes saves every `before` first. Writes go 10 at a time, a second apart.
+- **Undo:** `ai.languid.account.undo` (tool `account_undo`) with `change` or `run` deletes what was created and puts back what was updated or deleted, newest first, through the same gates. Your own Undo on the Apps tab doesn't ask.
+
+`ai.languid.account.listChanges?agent=scout` lists the log, newest first (`limit`, `run`).
 
 ## Which methods to use
 
@@ -328,6 +340,7 @@ Inside a run, the agent calls the same reads as `ai.languid.account.*` in its `x
 | `ai.languid.account.listApps` | GET | The apps on your agent's account, with counts. See [Read your agent's account](#read-your-agents-account). |
 | `ai.languid.account.listRecords` | GET | One collection of your agent's account, newest first. |
 | `ai.languid.account.getRecord` | GET | One record of your agent's account. |
+| `ai.languid.account.listChanges` | GET | The changes your agent made to its account. |
 
 Building something else?
 

@@ -126,16 +126,17 @@ test('the account methods read the agent’s own session, are always allowed, an
   assert.equal(decide(withBuiltins({ rules: [{ method: 'com.atproto.repo.getRecord', effect: 'allow' }] }), { method: 'ai.languid.account.listApps', repo: 'network', write: false }).effect, 'allow')
   const calls: string[] = []
   const session = { did: self.did, call: fakePds({ 'app.bsky.feed.post': 3 }, calls) }
-  const ctx = { store: { entry: { agent: self }, session }, allowed: () => true } as unknown as MethodContext
+  const ctx = { store: { entry: { agent: self }, session, accountGates: () => undefined }, allowed: () => true } as unknown as MethodContext
   await assert.rejects(methodByNsid.get('ai.languid.account.getRecord')!.run({ uri: 'at://did:plc:else/app.bsky.feed.post/1' }, ctx), /another account/)
   assert.equal(calls.length, 0)
   clearAppsCache()
   const out = await methodByNsid.get('ai.languid.account.listApps')!.run({}, ctx)
-  assert.deepEqual(out, { did: self.did, apps: [{ name: 'Bluesky', count: 3, capped: false, latest: '2026-12-09T00:00:00.000Z', collections: [{ nsid: 'app.bsky.feed.post', name: 'Posts', count: 3, capped: false, latest: '2026-12-09T00:00:00.000Z' }], namespace: 'app.bsky' }] })
+  const ro = { read: 'always', write: 'never', delete: 'never' }
+  assert.deepEqual(out, { did: self.did, apps: [{ name: 'Bluesky', count: 3, capped: false, latest: '2026-12-09T00:00:00.000Z', collections: [{ nsid: 'app.bsky.feed.post', name: 'Posts', count: 3, capped: false, latest: '2026-12-09T00:00:00.000Z', gates: ro }], namespace: 'app.bsky', gates: ro }] })
   clearAppsCache()
 })
 
-test('the Apps tab: a row per app with its count and Read Always, opening to its kinds; an empty account says No apps yet', () => {
+test('the Apps tab: a row per app with its count and gates, opening to its kinds; an empty account says No apps yet', () => {
   const html = String(
     accountAppsPage({
       agent: 'scout',
@@ -148,12 +149,10 @@ test('the Apps tab: a row per app with its count and Read Always, opening to its
     }).body,
   )
   assert.ok(html.includes(AGENT_HEAD('apps')))
-  assert.match(html, /<span>App<\/span><span class="aa-n">Items<\/span><span class="aa-r">Read<\/span>/)
-  assert.match(html, /<details><summary class="aa-row"><span class="aa-name"><b>Bluesky<\/b><small>Updated 3 Dec 2026<\/small><\/span><span class="aa-n">1,612\+<\/span><span class="aa-r">Always<\/span>/)
-  assert.match(html, /<a class="aa-row aa-kind" href="\/agents\/scout\/records\/repo\/did%3Aplc%3Ame\/app\.bsky\.feed\.post"><span class="aa-name"><b>Posts<\/b><code>app\.bsky\.feed\.post<\/code><\/span><span class="aa-n">1,000\+<\/span><span class="aa-r">Always<\/span>/)
+  assert.match(html, /<span>App<\/span><span class="aa-n">Items<\/span><span class="aa-g">Read<\/span><span class="aa-g">Write<\/span><span class="aa-g">Delete<\/span>/)
+  assert.match(html, /<details><summary class="aa-row"><span class="aa-name"><b>Bluesky<\/b><small><span class="aa-cnt">1,612\+ · <\/span>Updated 3 Dec 2026<\/small><\/span><span class="aa-n">1,612\+<\/span><span class="aa-g inh">Always<\/span>/)
+  assert.match(html, /<div class="aa-row aa-kind"><span class="aa-name"><a href="\/agents\/scout\/records\/repo\/did%3Aplc%3Ame\/app\.bsky\.feed\.post">Posts<\/a><code>app\.bsky\.feed\.post<\/code><\/span><span class="aa-n">1,000\+<\/span><span class="aa-g inh">Always<\/span>/)
   assert.match(html, /@media\(max-width:47\.99rem\)\{\.aa-row\{/)
-  // Phase 1 reads only: no write or delete columns, no explaining.
-  assert.doesNotMatch(html, />Write<|>Delete</)
   assert.doesNotMatch(html, /No apps yet/)
 
   const empty = String(accountAppsPage({ agent: 'scout', did: self.did, apps: [] }).body)

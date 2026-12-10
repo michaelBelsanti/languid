@@ -1,0 +1,102 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.account.applyWrites",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Inside an agent's run: create, update and delete up to 200 records in the agent's own repo, each through its gate (always, ask, never). Creates and updates carry the ai.languid.agent marker; each write is logged as an ai.languid.account.change.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "writes"
+          ],
+          "properties": {
+            "writes": {
+              "type": "array",
+              "maxLength": 200,
+              "items": {
+                "type": "ref",
+                "ref": "#write"
+              }
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "results"
+          ],
+          "properties": {
+            "results": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "#result"
+              }
+            },
+            "error": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "write": {
+      "type": "object",
+      "required": [
+        "action",
+        "collection"
+      ],
+      "properties": {
+        "action": {
+          "type": "string",
+          "knownValues": [
+            "create",
+            "update",
+            "delete"
+          ]
+        },
+        "collection": {
+          "type": "string",
+          "format": "nsid"
+        },
+        "rkey": {
+          "type": "string",
+          "format": "record-key"
+        },
+        "value": {
+          "type": "unknown"
+        }
+      }
+    },
+    "result": {
+      "type": "object",
+      "required": [
+        "uri",
+        "action",
+        "change"
+      ],
+      "properties": {
+        "uri": {
+          "type": "string",
+          "format": "at-uri"
+        },
+        "cid": {
+          "type": "string",
+          "format": "cid"
+        },
+        "action": {
+          "type": "string"
+        },
+        "change": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

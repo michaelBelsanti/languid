@@ -1,0 +1,99 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.account.change",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "tid",
+      "description": "One change an agent made to the account it operates (ai.languid.account.applyWrites or undo), in its private space: the record before and after, so the owner can undo it.",
+      "record": {
+        "type": "object",
+        "required": [
+          "uri",
+          "action",
+          "approval",
+          "status",
+          "createdAt"
+        ],
+        "properties": {
+          "uri": {
+            "type": "string",
+            "format": "at-uri"
+          },
+          "action": {
+            "type": "string",
+            "knownValues": [
+              "create",
+              "update",
+              "delete"
+            ]
+          },
+          "before": {
+            "type": "ref",
+            "ref": "#recordState"
+          },
+          "after": {
+            "type": "ref",
+            "ref": "#recordState"
+          },
+          "run": {
+            "type": "string",
+            "description": "The run it was part of; owner-<tid> for the owner's own changes on the Apps tab."
+          },
+          "thread": {
+            "type": "string"
+          },
+          "call": {
+            "type": "string"
+          },
+          "approval": {
+            "type": "string",
+            "knownValues": [
+              "always",
+              "asked",
+              "owner"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "knownValues": [
+              "planned",
+              "applied",
+              "failed"
+            ]
+          },
+          "undoes": {
+            "type": "string",
+            "description": "The change (rkey) this one undid."
+          },
+          "undoneBy": {
+            "type": "string",
+            "description": "The change (rkey) that undid this one."
+          },
+          "error": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "datetime"
+          }
+        }
+      }
+    },
+    "recordState": {
+      "type": "object",
+      "required": [
+        "value"
+      ],
+      "properties": {
+        "cid": {
+          "type": "string",
+          "format": "cid"
+        },
+        "value": {
+          "type": "unknown"
+        }
+      }
+    }
+  }
+}

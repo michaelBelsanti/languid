@@ -82,6 +82,8 @@ import { sameUrlKey, untrusted, type FetchedPage, type SearchResult } from './we
 import { callMethod, renderXrpcContext, runScript } from './codemode.ts'
 import { SPACE_COLLECTIONS } from './methods.ts'
 import type { McpProvider } from './mcp-host.ts'
+import type { AccountGates } from './account-gates.ts'
+import type { AccountChange, ChangeLog } from './account-writes.ts'
 import { askInsteadOfAllow, DEFAULT_POLICY, parsePolicy, withBuiltins, type Policy } from './policy.ts'
 import { agentShellProblem, decideCall, emptyRules, NO_RULES, type CallDecision, type ComputerRules } from './permissions.ts'
 import { withCanonicalModel } from './model-aliases.ts'
@@ -1192,7 +1194,7 @@ export class AgentStore {
     if (this.config.messaging !== undefined) this.config = { ...this.config, messaging: undefined }
     // Nor what lets others in (members too) or spends credit on its own (Bluesky wake, Colibri, scheduled evals): a later putConfig
     // would seal them as the owner's.
-    for (const k of ['bskyWake', 'colibri', 'evals', 'members'] as const) if (this.config[k] !== undefined) this.config = { ...this.config, [k]: undefined }
+    for (const k of ['bskyWake', 'colibri', 'evals', 'members', 'accountGates'] as const) if (this.config[k] !== undefined) this.config = { ...this.config, [k]: undefined }
     console.error(`${this.entry.name}: ${NSID.agentConfig} has no proof from the service; its policy's allow rules ask instead`)
   }
 
@@ -1313,6 +1315,11 @@ export class AgentStore {
       const { colibri: _c, ...rest } = next
       next = rest
     }
+    // What it may write on its account: only the owner's own choice through the service counts.
+    if (!this.configTrusted && !opts.domainsGiven && next.accountGates !== undefined) {
+      const { accountGates: _g, ...rest } = next
+      next = rest
+    }
     const sealed = this.sealControl(NSID.agentConfig, 'self', next)
     const { uri, cid } = await this.repo.put(NSID.agentConfig, 'self', { ...sealed })
     this.config = sealed
@@ -1379,6 +1386,19 @@ export class AgentStore {
     list.push(rec)
     this.otherRecords.set(NSID.run, list)
     return rec
+  }
+
+  /** The change log of the agent's writes to its account (src/account-writes.ts), kept in its space. */
+  accountChangeLog(): ChangeLog {
+    return {
+      put: async (rkey, value) => {
+        const { uri, cid } = await this.repo.put(NSID.accountChange, rkey, { $type: NSID.accountChange, ...value })
+        const list = (this.otherRecords.get(NSID.accountChange) ?? []).filter((r) => r.rkey !== rkey)
+        list.push({ uri, cid, collection: NSID.accountChange, rkey, value })
+        this.otherRecords.set(NSID.accountChange, list)
+      },
+      list: () => this.recordsOf<AccountChange>(NSID.accountChange).map((r) => ({ rkey: r.rkey, value: r.value })),
+    }
   }
 
   /** The agent's run records, newest first. */
@@ -1581,13 +1601,18 @@ export class AgentStore {
    * Change the owner-set parts of the config record (the settings page). A field given as undefined
    * is removed, so the default applies again.
    */
-  async updateConfig(patch: Partial<Pick<AgentConfig, 'systemPrompt' | 'compaction' | 'policy' | 'wakeOnJobEnd' | 'evals' | 'approval' | 'fetchDomains' | 'messaging' | 'members' | 'colibri' | 'limitGuests' | 'bskyWake'>>) {
+  async updateConfig(patch: Partial<Pick<AgentConfig, 'systemPrompt' | 'compaction' | 'policy' | 'wakeOnJobEnd' | 'evals' | 'approval' | 'fetchDomains' | 'messaging' | 'members' | 'colibri' | 'limitGuests' | 'bskyWake' | 'accountGates'>>) {
     return this.exclusive(async () => {
       const next: Record<string, unknown> = { ...this.config, ...patch, updatedAt: now() }
       for (const key of Object.keys(next)) if (next[key] === undefined) delete next[key]
       // A policy or approval mode given now is the owner's (through the service), so it counts as given.
-      await this.putConfig(next as unknown as AgentConfig, { trusted: 'policy' in patch, approvalGiven: 'approval' in patch, domainsGiven: 'fetchDomains' in patch || 'messaging' in patch || 'members' in patch || 'colibri' in patch || 'limitGuests' in patch || 'bskyWake' in patch })
+      await this.putConfig(next as unknown as AgentConfig, { trusted: 'policy' in patch, approvalGiven: 'approval' in patch, domainsGiven: 'fetchDomains' in patch || 'messaging' in patch || 'members' in patch || 'colibri' in patch || 'limitGuests' in patch || 'bskyWake' in patch || 'accountGates' in patch })
     })
+  }
+
+  /** What the agent may do on its account (src/account-gates.ts): the defaults unless the service sealed the config. */
+  accountGates(): AccountGates | undefined {
+    return this.configTrusted ? this.config.accountGates : undefined
   }
 
   /** The sites web_fetch opens without asking (src/fetch-domains.ts): none unless the service sealed the config. */
@@ -2379,7 +2404,11 @@ export class AgentStore {
                 ? { collection: params?.collection, limit: params?.limit, cursor: params?.cursor }
                 : name === 'account_record'
                   ? { uri: params?.uri }
-                  : { url: params?.url, maxChars: params?.maxChars }
+                  : name === 'account_write'
+                    ? { writes: params?.writes }
+                    : name === 'account_undo'
+                        ? { ...(params?.change ? { change: params.change } : {}), ...(params?.run ? { run: params.run } : {}) }
+                        : { url: params?.url, maxChars: params?.maxChars }
     const r = await callMethod(this, nsid, args, toolCallId, policy, signal, approve)
     if (r.calls.length) this.nestedCalls.set(toolCallId, r.calls)
     if (r.error !== undefined) return { text: r.error.replace(/^denied: /, 'Not allowed: '), isError: true }
@@ -2392,7 +2421,7 @@ export class AgentStore {
       const head = `${v.title ? `# ${v.title}\n` : ''}URL: ${v.url}${v.status && v.status >= 400 ? `\nStatus: ${v.status}` : ''}\n\n`
       return { text: untrusted(v.url, head + v.text + (v.truncated ? '\n\n[cut short]' : '')), isError: false }
     }
-    if (name === 'account_apps') return { text: JSON.stringify(v), isError: false }
+    if (name === 'account_apps' || name === 'account_write' || name === 'account_undo') return { text: JSON.stringify(v), isError: false }
     if (name === 'account_records' || name === 'account_record') {
       const what = name === 'account_record' ? String(args.uri) : `${String(args.collection)} in your account`
       return { text: untrusted(what.slice(0, 300), JSON.stringify(v, null, 1)), isError: false }

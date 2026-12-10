@@ -237,11 +237,14 @@ Your agent can search the web and read pages, for anything newer than what the m
 
 [Apps](/agent/apps), a tab on your agent's page, lists every app on the account your agent works as: Bluesky, Tangled, WhiteWind and any other app that has saved something there. For your own account, those are your apps.
 
-- **What each row shows:** how many items the app holds (past 1,000 of one kind, it shows 1,000+) and when it last changed. Open a row to see each kind of item, such as posts, likes and follows.
-- **Read:** your agent can always read what your account holds in every app. Ask it something like "which of my posts got no replies?"
-- **Changes:** your agent can't change anything from Apps yet. Choosing what it may write and delete, app by app, comes next.
+- **What each row shows:** how many items the app holds (past 1,000 of one kind, it shows 1,000+), when it last changed, and what your agent may do there: **Read**, **Write** and **Delete**. Open a row to see each kind of item, such as posts, likes and follows, each with its own Write and Delete.
+- **Always, Ask or Never:** press a Write or Delete to change it. Always lets your agent go ahead, Ask sends you one card in your [Inbox](/inbox) for the whole batch, with what would change, and Never stops it. A kind of item you haven't set follows its app, shown faint; pressing it again after Never goes back to following its app.
+- **To start with:** your agent reads everything, asks before it writes or deletes anything, and keeps Languid's own items to itself.
+- **Bluesky** starts read only. Turning on Write or Delete for Bluesky first asks **Label this account as automated?**: **Label and turn on** adds Bluesky's automated label to your profile, keeping everything else on it. That change shows under Recent changes, so you can undo it.
+- **Big changes ask:** more than 25 writes or 5 deletes in one go asks you once with the full list, unless you set the whole app to Always.
+- **Recent changes:** every change your agent makes is listed under the apps. **Undo** puts one back; **Undo run** puts back everything from one go, newest first. Items your agent adds or changes are marked as its own.
 
-Your agent reads only its own account here, never anyone else's.
+Your agent only ever works on its own account, never anyone else's.
 
 ## Notifications
 

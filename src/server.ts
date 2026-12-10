@@ -200,6 +200,7 @@ import { adminControlRoutes } from './routes/admin-control.ts'
 import { usageRoutes } from './routes/usage.ts'
 import { agentAppsRoutes } from './routes/agent-apps.ts'
 import { getOwnRecord, listApps, listOwnRecords } from './account-apps.ts'
+import { newestFirst } from './account-writes.ts'
 import { inboxRoutes } from './routes/inbox.ts'
 import { trainingRoutes } from './routes/training.ts'
 import { parseReport, Training, trainingAllowed } from './training.ts'
@@ -228,7 +229,7 @@ import { isAdmin } from './admins.ts'
 import type { AgentActivity } from './signups.ts'
 import { describeRequest, describeScope, needsSignIn, onlySpaces, REQUEST_SCOPES, requestsOf, requestText, type ScopeChange } from './scope-change.ts'
 import { checkScopeChange, lexiconDoc, lexiconPublished } from './scope-check.ts'
-import { learnLexicon, postsToRead, recordCard, recordWrite } from './record-card.ts'
+import { ACCOUNT_WRITE_TOOLS, learnLexicon, postsToRead, recordCard, recordWrite } from './record-card.ts'
 import { approvalWords, routineWhen, type AppItem } from './app-view.ts'
 import type { CardNode } from './machine-card.ts'
 import { outsideApproval, outsideThread } from './thread-origin.ts'
@@ -3897,6 +3898,12 @@ export function createService(opts: ServeOptions) {
   queries['ai.languid.account.listRecords'] = async ({ agent, collection, limit, cursor }, caller) => {
     const { self, call } = await operated(agent, caller)
     return asBadRequest(listOwnRecords(call, self, { collection, limit: limit === undefined ? undefined : Number(limit), cursor }))
+  }
+  queries['ai.languid.account.listChanges'] = async ({ agent, limit, run }, caller) => {
+    const h = await store(agent, caller.did)
+    const n = Math.min(100, Math.max(1, Number(limit) || 25))
+    const list = newestFirst(h.accountChangeLog().list()).filter((c) => !run || c.value.run === run)
+    return { changes: list.slice(0, n).map(({ rkey, value }) => ({ change: rkey, ...value })) }
   }
   queries['ai.languid.account.getRecord'] = async ({ agent, uri }, caller) => {
     const { self, call } = await operated(agent, caller)
@@ -8240,7 +8247,8 @@ export function createService(opts: ServeOptions) {
    */
   async function withRecordCards<T extends { tool: string; arguments: string }>(list: T[], who: (a: T) => { who: string; handle?: string }): Promise<(T & { record?: CardNode })[]> {
     const writes = list.map((a) => recordWrite(a.tool, a.arguments))
-    if (!writes.some(Boolean)) return list
+    const batches = list.map((a) => ACCOUNT_WRITE_TOOLS.has(a.tool))
+    if (!writes.some(Boolean) && !batches.some(Boolean)) return list
     const urls = [...new Set(writes.flatMap(postsToRead))]
     const posts = new Map<string, PostEmbed>()
     const timeout = <V,>(p: Promise<V>) => Promise.race([p, new Promise<undefined>((r) => setTimeout(r, 2500))])
@@ -8252,7 +8260,7 @@ export function createService(opts: ServeOptions) {
       ...[...new Set(writes.flatMap((w) => (w ? [w.collection] : [])))].map((c) => learnLexicon(c, (nsid) => lexiconDoc(nsid, reads.view().pds, AbortSignal.timeout(5000)))),
     ])
     return list.map((a, i) => {
-      if (!writes[i]) return a
+      if (!writes[i] && !batches[i]) return a
       const record = recordCard({ ...who(a), tool: a.tool, argumentsJson: a.arguments, posts })
       return record ? { ...a, record } : a
     })
@@ -14190,7 +14198,14 @@ export function createService(opts: ServeOptions) {
     ...agentAppsRoutes(pageCtx, {
       account: async (agent, owner) => {
         const h = await store(agent, owner)
-        return { did: h.entry.agent.did, handle: h.entry.agent.handle, call: h.session.call.bind(h.session) }
+        return {
+          did: h.entry.agent.did,
+          handle: h.entry.agent.handle,
+          call: h.session.call.bind(h.session),
+          gates: () => h.accountGates(),
+          setGates: async (g) => void (await h.updateConfig({ accountGates: g })),
+          log: () => h.accountChangeLog(),
+        }
       },
     }),
     ...usageRoutes(pageCtx, {
