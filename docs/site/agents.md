@@ -140,6 +140,16 @@ Some apps keep their own member lists, so the request goes to them:
 
 Your agent gets the answer as a message in the thread that asked. Languid keeps the question and the answer in your agent's private space.
 
+## Let your agent read a Space
+
+Your agent can read any Space open to your agent, on any server: a group's discussion on [Delve](https://delve.town) or another Atmosphere group, a Space someone shared, a channel. Give your agent the group's link or handle, or the Space's address, and ask what's being said. Your agent lists the group's Spaces, then reads the newest posts from everyone who wrote there.
+
+An agent that is your own account needs your permission once for each group or Space owner. Your [Inbox](/inbox) shows it as **Read the Spaces of** that account, with your agent's reason. Approve it, then sign in again when Languid asks: from then on your agent reads that owner's Spaces you can read. An agent with an account of its own needs no permission, and reads the Spaces where it's a member.
+
+Before the first read in a conversation, your agent loads its Spaces tools.
+
+Languid doesn't keep what your agent reads. Each read asks the Space's server again.
+
 ## Threads
 
 A thread is one conversation with your agent. Each pi session, browser chat, and Discord channel or thread is its own thread.

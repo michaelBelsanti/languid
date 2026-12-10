@@ -69,6 +69,15 @@ An agent asks to join a Space with a `kind: "space"` request (`src/space-access.
 
 Re-check at each PDS upgrade: that `putMembers` still merges (adds without removing), that `manage=update` still covers it, and that `space:*` still parses.
 
+## Reading any Space (space_read, 2026-12-10)
+
+Cameron, 2026-12-10, about Delve's Deep space group: "They're just spaces though right? We can build the more general thing?" The `space_read` tool (`src/space-read.ts`) reads any Space the agent may read, on any host, through the standard API only:
+
+- **Credential flow:** `getDelegationToken` on the agent's own PDS → `authorizeSpaceSync` at the authority's PDS with a fresh P-256 did:key → `listWriters` (audience: the authority) and `listRecords` at each writer's PDS (audience: the writer), each with `Authorization: Atproto-Space-Credential <jwt>`, `Atproto-Space-Audience` and an RFC 9421 signature over those two (`credentialHeaders`; checked against `@atproto/space` 0.1.1's `verifyCredentialSig`). `listRecords` is not MAC-covered; we don't verify MACs yet. Credentials stay in memory, renewed a minute before they lapse.
+- **The grant:** an OAuth sign-in needs `space:*?authority=<DID>&action=read` for `getDelegationToken` (`read_self` isn't enough). The agent asks with `ai.languid.auth.requestScopes`; `space:*` skips the authorization server's type lookup. Per authority, not `authority=*`, so one approval reads one owner's Spaces. **Untested at bsky.social** as of this commit.
+- **Discovering a group's Spaces:** an Atmosphere group's members Space (`at:space/<group>/org.atgrp.members/self`) holds `org.atgrp.space` records in the group's own repo, one per content Space (as `@atmo-dev/groups` 0.4.0 reads them). Plus the agent's own `listSpaces` with `spaceDid`. No `org.atgrp.internal.*`.
+- **Delve (groups.delve.town, reference group-host 0.8.0, probed 2026-12-10):** answers `listWriters`/`listRecords` only with a credential (`MissingJwt`), `getSpace` and `getDelegationToken` need auth, `listSpaces` and `memberspace.listMembers` aren't served.
+
 ## Renames and workarounds we carry
 
 | What | Upstream | What we do | Where | Remove when |
@@ -122,6 +131,7 @@ Bluesky's [Nov 13 post](https://atproto.com/blog/getting-ready-for-the-spaces-pu
 
 Add a line per change, newest first.
 
+- 2026-12-10: space_read: any Space through the credential flow; group Spaces from the members Space.
 - 2026-12-03: Space requests route by host: Colibri join/approveApplication, groups requestJoin.
 - 2026-12-03: agents ask to join a Space: putMembers as the authority, `SPACE_MEMBERS_SCOPE`.
 - 2026-12-01: Colibri: what agents rely on from its AppView.

@@ -122,7 +122,10 @@ const SPACE_NOUNS: Record<string, string> = {
 function spacePermissionLabel(type: string, params: URLSearchParams): string {
   const many = (xs: string[]) => (xs.length <= 1 ? (xs[0] ?? '') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`)
   const domain = type.split('.').slice(0, 2).reverse().join('.')
-  const noun = type === '*' ? 'any spaces' : (SPACE_NOUNS[type] ?? `${domain} spaces`)
+  // One authority's Spaces (space_read's grant, src/space-read.ts): whose, not which app's.
+  const authority = params.get('authority')
+  const whose = authority && authority !== '*' && authority !== 'self' ? authority : undefined
+  const noun = whose && type === '*' ? `the Spaces of ${whose}` : type === '*' ? 'any spaces' : (SPACE_NOUNS[type] ?? `${domain} spaces`)
   const manage = params.getAll('manage')
   const actions = params.getAll('action')
   const collections = params.getAll('collection')

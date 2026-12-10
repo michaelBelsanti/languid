@@ -5477,7 +5477,7 @@ export function createService(opts: ServeOptions) {
   // replay then failed with "unknown model".
   const tinkerLocks = new Map<string, Promise<unknown>>()
   const tinkerProvider = (did: string, sampler: string | string[]): Promise<string> => {
-    const next = (tinkerLocks.get(did) ?? Promise.resolve()).catch(() => undefined).then(() => tinkerProviderNow(did, sampler))
+    const next = (tinkerLocks.get(did) ?? Promise.resolve()).catch((e: unknown) => log(`tinker: an earlier sampler update for ${did} failed: ${e instanceof Error ? e.message : String(e)}`)).then(() => tinkerProviderNow(did, sampler))
     tinkerLocks.set(did, next)
     return next
   }

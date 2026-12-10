@@ -129,7 +129,7 @@ async function readAnswer(res: Response, origin: string): Promise<string> {
 }
 
 /** One XRPC call to a host outside the installation: address-checked, no redirects, capped answer. */
-export async function remoteXrpc<T>(endpoint: string, nsid: string, opts: { params?: Record<string, string | number | undefined>; body?: unknown; token?: string; trusted: string[]; signal?: AbortSignal }): Promise<T> {
+export async function remoteXrpc<T>(endpoint: string, nsid: string, opts: { params?: Record<string, string | number | undefined>; body?: unknown; token?: string; headers?: Record<string, string>; trusted: string[]; signal?: AbortSignal }): Promise<T> {
   const url = new URL(`/xrpc/${nsid}`, endpoint)
   for (const [k, v] of Object.entries(opts.params ?? {})) if (v !== undefined) url.searchParams.set(k, String(v))
   await checkHost(url, opts.trusted)
@@ -137,6 +137,7 @@ export async function remoteXrpc<T>(endpoint: string, nsid: string, opts: { para
   // identity: undici would inflate a gzip answer itself, before any size check could stop it.
   const headers: Record<string, string> = { accept: 'application/json', 'accept-encoding': 'identity' }
   if (opts.token) headers.authorization = `Bearer ${opts.token}`
+  Object.assign(headers, opts.headers)
   if (opts.body !== undefined) headers['content-type'] = 'application/json'
   const res = await fetch(url, {
     method: opts.body !== undefined ? 'POST' : 'GET',

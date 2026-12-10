@@ -90,6 +90,7 @@ import type { AccountChange, ChangeLog } from './account-writes.ts'
 import { askInsteadOfAllow, DEFAULT_POLICY, parsePolicy, withBuiltins, type Policy } from './policy.ts'
 import { agentShellProblem, decideCall, emptyRules, NO_RULES, type CallDecision, type ComputerRules } from './permissions.ts'
 import { withCanonicalModel } from './model-aliases.ts'
+import { runSpaceRead } from './space-read.ts'
 import { appViewCall, COLIBRI, COLIBRI_HINT, colibriAppView, colibriCheck, colibriEnabled, colibriHooks, runColibri } from './colibri.ts'
 import { VISITOR_EXCLUDED, VISITOR_TOOLS, visitorNote } from './messaging.ts'
 import { DESKTOP_INTRO, GROUP_POSTS, HELPER_EXCLUDED, intentionProblem, isPack, TOOL_PACKS, type PackId, METHOD_TOOLS, migratePrompt, piTools, specByName, takesLock, withoutIntention } from './tools.ts'
@@ -2488,6 +2489,7 @@ export class AgentStore {
         }),
       })
     }
+    if (name === 'space_read') return runSpaceRead(this.session, params ?? {}, { localPds: this.state.pds, oauth: !!this.entry.self })
     if (name.startsWith('group_')) {
       const thread = this.callsById.get(toolCallId)?.value.thread
       if (!this.groups || !thread) return { text: 'Groups are off on this service.', isError: true }

@@ -1,7 +1,7 @@
 {
   "rules": {
     "correctness/noUnusedVariables": 2,
-    "languid/silentCatch": 131,
+    "languid/silentCatch": 130,
     "suspicious/noEmptyBlockStatements": 251,
     "suspicious/noExplicitAny": 1428
   },
@@ -403,9 +403,6 @@
     "src/web-search.ts": {
       "suspicious/noEmptyBlockStatements": 1,
       "suspicious/noExplicitAny": 10
-    },
-    "src/web.ts": {
-      "languid/silentCatch": 1
     },
     "src/work-index.ts": {
       "suspicious/noExplicitAny": 1
