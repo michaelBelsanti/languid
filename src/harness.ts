@@ -12,6 +12,7 @@
 //   - each reply is written (plus one tool.call record per call) before its calls run, and each
 //     tool result once its call ends. Nothing is held in memory between steps but the records.
 
+import { createHash } from 'node:crypto'
 import type { AgentTool, ThinkingLevel } from '@earendil-works/pi-agent-core'
 import { clampThinkingLevel, createInitialSystemMessage, normalizeContext, PI_ATTRIBUTION, validateToolArguments, type AssistantMessage, type Model, type Models, type Tool, type ToolCall, type ToolResultMessage } from '@earendil-works/pi-ai'
 import { MANAGED_MARKUP } from './owners.ts'
@@ -29,6 +30,7 @@ import {
   findCut,
   messageOpening,
   serializeChunks,
+  PRESSURE_NOTE,
   SUMMARY_SYSTEM_PROMPT,
   SUMMARY_TOKENS,
   summaryMaxTokens,
@@ -198,6 +200,18 @@ export class Harness extends AgentStore {
     if (!this.models.getModel(provider as any, model)) throw new Error(`Unknown model ${provider}/${model}`)
     await super.setModel(provider, model)
     // Running turns pick the new model up at their next step.
+  }
+
+  /**
+   * The conversation's cache key for a model call: pi sends it as OpenAI's and xAI's prompt_cache_key
+   * and OpenRouter's session id, which route the thread's requests to the server holding its cached
+   * prompt (measured 2026-12-09: Grok read 6% of an unchanged prompt from cache on some steps without
+   * it). A hash, so no DID or record key goes to the provider. Not for Anthropic's Messages API, where
+   * pi also opens a server-side thread for a session, which Languid doesn't use.
+   */
+  cacheSession(thread: string, model: { api: string }): { sessionId?: string } {
+    if (model.api === 'anthropic-messages') return {}
+    return { sessionId: createHash('sha256').update(`${this.entry.agent.did} ${thread}`).digest('hex').slice(0, 32) }
   }
 
   /** Use the same thread-specific tool catalog for the model prompt and runtime validation. */
@@ -475,7 +489,7 @@ export class Harness extends AgentStore {
     let res: AssistantMessage
     try {
       res = await this.models
-        .streamSimple(model, normalizeContext({ messages } as any), { reasoning: level === 'off' ? undefined : level, identity: { attribution: PI_ATTRIBUTION }, signal: opts.signal, [REMOTE_OK]: 'now' } as any)
+        .streamSimple(model, normalizeContext({ messages } as any), { reasoning: level === 'off' ? undefined : level, identity: { attribution: PI_ATTRIBUTION }, signal: opts.signal, [REMOTE_OK]: 'now', ...this.cacheSession(thread, model) } as any)
         .result()
     } catch (e) {
       if (opts.signal?.aborted) throw e
@@ -588,6 +602,8 @@ export class ThreadTurn {
   requestAt?: number
   /** The rkey of the newest message record in the latest request's context. */
   private contextEnd?: string
+  /** This run's system message, and what it was rendered for (see keepSystem). */
+  private system?: { key: string; message: unknown }
   /** Writes into this thread that the next model request must see. */
   private writes = new Set<Promise<unknown>>()
   private active = false
@@ -640,6 +656,7 @@ export class ThreadTurn {
     this.aborted = false
     this.failed = new FailureTally()
     this.loop = undefined
+    this.system = undefined
     let failures = 0
     this.h.threadHooks.set(this.thread, this.hooks)
     try {
@@ -724,6 +741,24 @@ export class ThreadTurn {
     return !last || last.value.role !== 'assistant' || last.value.stopReason !== 'toolUse' || this.h.canContinue(this.thread)
   }
 
+  /**
+   * The run's first system message, for every step of the run. The provider caches a request's prompt
+   * as a prefix, and the system message comes first: a memory edit, a job's "running for 3m" or a task
+   * finishing changed it between steps, and each step then read the whole thread again at full price
+   * (measured 2026-12-09: 9% of the prefix cached after such a change, 97% when it held). The agent
+   * sees what it changed in its tool results, and the next run renders the prompt afresh. It is
+   * rendered again when the tools change (a pack loaded), after a compaction, or for the pressure note.
+   */
+  private keepSystem<T extends { role: string }>(messages: T[]): T[] {
+    const first = messages[0] as (T & { content?: unknown; toolsAdded?: unknown }) | undefined
+    if (first?.role !== 'system') return messages
+    const text = typeof first.content === 'string' ? first.content : ''
+    const key = JSON.stringify([this.h.latestSummary(this.thread)?.rkey ?? '', text.endsWith(PRESSURE_NOTE), first.toolsAdded ?? []])
+    if (this.system?.key === key) return [this.system.message as T, ...messages.slice(1)]
+    this.system = { key, message: first }
+    return messages
+  }
+
   private async settle() {
     while (this.writes.size) await Promise.all([...this.writes])
   }
@@ -761,7 +796,7 @@ export class ThreadTurn {
         this.contextEnd = live.reduce<string | undefined>((max, m) => (max === undefined || m.rkey > max ? m.rkey : max), undefined)
         model = h.model(this.thread)
         const level = h.reasoning(this.thread)
-        const messages = h.compileTranscript(this.thread, this.tools, this.options).filter((m: any) => LLM_ROLES.has(m.role))
+        const messages = this.keepSystem(h.compileTranscript(this.thread, this.tools, this.options).filter((m: any) => LLM_ROLES.has(m.role)))
         const hooks = () => h.hooksFor(this.thread) as HarnessHooks
         let message: AssistantMessage
         let lane: string | undefined
@@ -778,7 +813,7 @@ export class ThreadTurn {
               ...(m ? { maxTokens: this.tools.length ? MACHINE_MAX_TOKENS : 1024 } : {}),
               signal,
               // STEP_OPTION: counted as a step, after the fair-use check (meter.ts).
-              options: { identity: { attribution: PI_ATTRIBUTION }, transport: 'auto', [REMOTE_OK]: m ? 'soon' : 'now', [STEP_OPTION]: true },
+              options: { identity: { attribution: PI_ATTRIBUTION }, transport: 'auto', [REMOTE_OK]: m ? 'soon' : 'now', [STEP_OPTION]: true, ...h.cacheSession(this.thread, model) },
               onEvent: (e) => {
                 if (e.type === 'text_delta') hooks().onTextDelta?.(e.delta)
                 else if (e.type === 'thinking_delta') hooks().onThinkingDelta?.(e.delta)

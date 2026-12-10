@@ -3285,7 +3285,7 @@ export class AgentStore {
       .map((w) => {
         const from = w.task ? this.threads.find((x) => x.rkey === w.thread)?.value.parent?.thread : undefined
         const origin = from ? (from === thread ? ', started here' : `, started in thread ${from}`) : ''
-        return `- ${w.task ? 'task' : 'thread'} ${w.thread} "${title(w.thread)}"${origin} [${w.state}, started ${ago(w.since)} ago]`
+        return `- ${w.task ? 'task' : 'thread'} ${w.thread} "${title(w.thread)}"${origin} [${w.state}, started ${at(w.since)}]`
       })
   }
 
@@ -3677,9 +3677,13 @@ export class AgentStore {
   }
 }
 
-const ago = (iso: string) => {
-  const m = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60_000))
-  return m < 60 ? `${m}m` : m < 2880 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`
+/**
+ * A time in the system prompt, to the minute in UTC. Not "3m ago": a time that counts up changes the
+ * prompt every minute, and with it the provider's cached prefix of the whole conversation after it.
+ */
+const at = (iso: string) => {
+  const t = Date.parse(iso)
+  return Number.isNaN(t) ? 'at an unknown time' : `at ${new Date(t).toISOString().slice(0, 16).replace('T', ' ')} UTC`
 }
 
 /** One line of <jobs>. */
@@ -3687,8 +3691,8 @@ function jobLine(id: string, j: ToolJob) {
   const cmd = j.command.replace(/\s+/g, ' ').slice(0, 100)
   const state =
     j.status === 'running'
-      ? `running for ${ago(j.startedAt)}`
-      : `${j.status === 'exited' ? `exited ${j.exitCode}` : j.status} ${ago(j.finishedAt ?? j.startedAt)} ago`
+      ? `running, started ${at(j.startedAt)}`
+      : `${j.status === 'exited' ? `exited ${j.exitCode}` : j.status} ${at(j.finishedAt ?? j.startedAt)}`
   return `- ${id} on ${tagSafe(j.computer)} [${state}]: ${tagSafe(cmd)} (log: ${tagSafe(j.logPath)})`
 }
 

@@ -321,15 +321,23 @@ test('with one run slot, tasks wait in line, show in <running>, and every result
   await client.setModel(faux.provider.id, faux.getModel().id)
 
   let running = ''
+  let firstSystem = ''
+  let held = false
   const brain = (ctx: any) => {
     const all = said(ctx)
     const job = /Do job (\d)/.exec(all)?.[1]
-    if (all.includes('You are working on a task')) return fauxAssistantMessage([fauxText(`Did ${job}.`)])
+    if (all.includes('You are working on a task')) {
+      // The first task's prompt lists its sisters, still in line.
+      running ||= /<running>[\s\S]*?<\/running>/.exec(system(ctx))?.[0] ?? ''
+      return fauxAssistantMessage([fauxText(`Did ${job}.`)])
+    }
     if (ctx.messages.at(-1)?.role === 'toolResult') {
-      running = /<running>[\s\S]*?<\/running>/.exec(system(ctx))?.[0] ?? ''
+      // The run keeps the system prompt its first step had, so the provider's cached prefix holds.
+      held = system(ctx) === firstSystem
       return fauxAssistantMessage([fauxText('Started three.')])
     }
     if (/Task [a-z0-9]+ \("[^"]*"\) finished/.test(lastText(ctx))) return fauxAssistantMessage([fauxText('Noted.')])
+    firstSystem = system(ctx)
     return fauxAssistantMessage([1, 2, 3].map((i) => fauxToolCall('task', { call_intention: `Job ${i}`, prompt: `Do job ${i}.` })), { stopReason: 'toolUse' })
   }
   faux.setResponses(Array(100).fill(brain))
@@ -343,8 +351,11 @@ test('with one run slot, tasks wait in line, show in <running>, and every result
   const got = st.events.filter((e: any) => e.type === 'tool_result')
   assert.equal(got.length, 3)
   for (const r of got) assert.equal(r.isError, false, r.output)
-  // The starting run held the only slot, so its tasks were still in line when it went on.
-  assert.equal((running.match(/^- task [a-z0-9]+ "Do job \d\.", started here \[waiting for a run slot, started \d+m ago\]$/gm) ?? []).length, 3, running)
+  assert.ok(held, 'the run kept its first system prompt')
+  // Tasks still going are listed with the minute they started, not a time that counts up.
+  const lines = running.split('\n').filter((l) => l.startsWith('- task '))
+  assert.ok(lines.length >= 1, running)
+  for (const l of lines) assert.match(l, /^- task [a-z0-9]+ "Do job \d\.", started in thread [a-z0-9]+ \[[^,\]]+, started at \d{4}-\d\d-\d\d \d\d:\d\d UTC\]$/, running)
   const h = await eventually('three results', async () => {
     const h = new Harness(loadState(), loadState().agents[scout.name], await agentSession(loadState(), scout), models)
     await h.load()
