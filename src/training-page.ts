@@ -4,7 +4,7 @@
 import { validationLine } from './episode-checks.ts'
 import { rolloutsLine, type Rollout } from './rollouts.ts'
 import { ABSOLUTE_BARS, BASES, checkName, STOP_BAR, lastPointStep, METHODS, runStatusLine, READY_METHODS, TRAINING_PATH, type GateState, type Promotion, type RunView, type TrainCheckpoint, type TrainRun } from './training.ts'
-import { CHEVRON, KIT_CSS, notice, section, tag } from './ui-kit.ts'
+import { CHEVRON, KIT_CSS, notice, section, segmented, tag } from './ui-kit.ts'
 import { ago, esc, toast, page, type Page } from './web.ts'
 
 const METHOD_NAME = Object.fromEntries(METHODS.map(([k, name]) => [k, name])) as Record<string, string>
@@ -25,9 +25,6 @@ const CSS =
   '.tr-form .k-kv dd>select,.tr-form .k-kv dd>input:not(.n){flex:1 1 auto;width:100%;max-width:26rem;min-width:0}' +
   '.tr-form .k-kv dd>input.n{flex:none;width:5rem;text-align:right;font-variant-numeric:tabular-nums}.tr-form .u{font-size:var(--t-sm);color:var(--muted)}' +
   '.tr-form .k-kv dd{font-size:var(--t-sm)}' +
-  '.tr-seg{display:inline-flex;border:var(--hairline) solid var(--muted);border-radius:var(--r-pill);height:var(--control);overflow:hidden}' +
-  '.tr-seg label{display:flex;align-items:center;margin:0;padding:0 var(--s-3);font-size:var(--t-sm);color:var(--muted);cursor:pointer}.tr-seg label+label{border-left:var(--hairline) solid var(--muted)}' +
-  '.tr-seg label:has(input:checked){background:var(--fg);color:var(--bg)}.tr-seg input{position:absolute;opacity:0;width:1px;height:1px}' +
   '.tr-form dd.tr-data{flex-wrap:wrap;gap:var(--s-2)}.tr-data #tr-file{display:none}.tr-data:has(input[value=file]:checked) #tr-file{display:block}' +
   '.tr-form details{width:100%}.tr-form .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s-3);max-width:26rem;padding-top:var(--s-3)}.tr-form .grid label{display:grid;gap:var(--s-1);margin:0;font-size:var(--t-sm);color:var(--muted)}.tr-form .grid input{width:100%}' +
   '.tr-form details summary{cursor:pointer;font-size:var(--t-sm);color:var(--muted);width:fit-content}.tr-form .go{display:flex;justify-content:flex-end;gap:var(--s-2);padding-top:var(--s-5)}' +
@@ -239,7 +236,7 @@ export function newRunPage(v: { agents: { name: string; handle?: string }[]; age
   const methods =
     ready.length === 1
       ? `<input type="hidden" name="method" value="${ready[0][0]}">`
-      : `<span class="tr-seg" role="radiogroup" aria-label="Method">${ready.map(([k, name]) => `<label><input type="radio" name="method" value="${k}"${k === picked ? ' checked' : ''}>${esc(name)}</label>`).join('')}</span>`
+      : segmented({ name: 'method', label: 'Method', value: picked, options: ready.map(([k, name]) => [k, esc(name)]) })
   const dataPick = f?.get('data') === 'file' ? 'file' : 'history'
   const field = (id: string, label: string, control: string) => `<div><dt><label for="${id}">${label}</label></dt><dd>${control}</dd></div>`
   const num = (name: string, label: string, d: string) => `<label>${label}<input name="${name}" value="${val(name, d)}" inputmode="decimal"></label>`
@@ -249,9 +246,8 @@ export function newRunPage(v: { agents: { name: string; handle?: string }[]; age
     field('tr-name', 'Name', `<input id="tr-name" name="name" value="${val('name', '')}" placeholder="${esc(agent ? `${(v.agents.find((a) => a.name === agent)?.handle ?? agent).split('.')[0]}-${new Date().toISOString().slice(0, 10)}` : '')}" maxlength="60">`) +
     field('tr-base', 'Start from', bases) +
     (ready.length === 1 ? '' : `<div><dt>Method</dt><dd>${methods}</dd></div>`) +
-    `<div><dt>Training data</dt><dd class="tr-data"><span class="tr-seg" role="radiogroup" aria-label="Training data">` +
-    `<label><input type="radio" name="data" value="history"${dataPick === 'history' ? ' checked' : ''}>History</label>` +
-    `<label><input type="radio" name="data" value="file"${dataPick === 'file' ? ' checked' : ''}>File</label></span>` +
+    `<div><dt>Training data</dt><dd class="tr-data">` +
+    segmented({ name: 'data', label: 'Training data', value: dataPick, options: [['history', 'History'], ['file', 'File']] }) +
     `<input id="tr-file" name="file" value="${val('file', '')}" placeholder="~/data/train.jsonl" spellcheck="false" aria-label="Training file on the computer that trains"></dd></div>` +
     field('tr-every', 'Check every', `<input id="tr-every" class="n" name="every" value="${val('every', '50')}" inputmode="numeric"><span class="u">steps</span>`) +
     `<div><dt>Settings</dt><dd><details><summary>LoRA ${val('rank', '16')} · batch ${val('batch', '16')} · learning rate ${val('lr', '1e-4')} · ${val('epochs', '1')} epoch</summary><div class="grid">${num('rank', 'LoRA rank', '16')}${num('batch', 'Batch', '16')}${num('lr', 'Learning rate', '1e-4')}${num('epochs', 'Epochs', '1')}</div></details></dd></div>` +

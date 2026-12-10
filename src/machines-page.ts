@@ -120,14 +120,7 @@ const CSS =
   '.m-form .m-f>.m-l{margin:0;font-size:var(--t-sm);color:var(--muted);line-height:1.2}' +
   '.app-body>main .m-form :is(input#m-name,select#m-model){width:100%;max-width:none}' +
   '.app-body>main .m-form textarea{width:100%;min-height:8.5rem;margin:0;resize:vertical;border-radius:var(--r-panel);line-height:1.55}' +
-  // When: a segmented pill, one segment per kind, and only the chosen one's controls under it.
-  '.m-form .m-seg{display:flex;width:100%;margin:0;padding:3px;border:var(--hairline) solid var(--muted);border-radius:var(--r-pill);box-sizing:border-box}' +
-  '.m-form .m-seg>label{flex:1 1 0;min-width:0;display:flex;align-items:center;justify-content:center;gap:var(--s-2);height:calc(var(--control) - 6px);margin:0;padding:0 var(--s-3);border-radius:var(--r-pill);font-size:var(--t-sm);color:var(--muted);white-space:nowrap;cursor:pointer;transition:background .15s,color .15s}' +
-  '.m-form .m-seg>label:hover{color:var(--fg);background:var(--tint)}' +
-  '.m-form .m-seg>label svg{flex:none;width:1rem;height:1rem}.m-form .m-seg>label>span{overflow:hidden;text-overflow:ellipsis}' +
-  '.m-form .m-seg input{position:absolute;opacity:0;width:1px;height:1px;margin:0;pointer-events:none}' +
-  '.m-form .m-seg>label:has(input:checked){background:var(--fg);color:var(--bg)}' +
-  '.m-form .m-seg>label:has(input:focus-visible){outline:1.5px solid var(--fg);outline-offset:3px}' +
+  // When: a segmented pill (the kit's .k-seg, across the form), one segment per kind, and only the chosen one's controls under it.
   '.m-form .m-pane{display:none;flex-wrap:wrap;align-items:center;gap:var(--s-2);margin:var(--s-1) 0 0;font-size:var(--t-sm);color:var(--muted)}' +
   '.m-form:has(input[name=when][value=keep]:checked) .m-pane[data-when=keep],.m-form:has(input[name=when][value=schedule]:checked) .m-pane[data-when=schedule],.m-form:has(input[name=when][value=change]:checked) .m-pane[data-when=change]{display:flex}' +
   '.m-form .m-pane>*{flex:none;margin:0}.m-form .m-pane .m-w{color:var(--muted)}.m-form .m-pane .m-g{display:inline-flex;align-items:center;gap:var(--s-2)}' +
@@ -146,7 +139,7 @@ const CSS =
   '.m-on:has(input:checked) .track{background:var(--fg)}.m-on:has(input:checked) .track::after{left:calc(100% - 1rem);background:var(--bg)}' +
   '.m-on:has(input:focus-visible) .track{outline:1.5px solid var(--fg);outline-offset:3px}' +
   '.m-form .m-acts{display:flex;align-items:center;gap:var(--s-4);margin:var(--s-1) 0 0}.m-form .m-err{margin:0;color:var(--red);font-size:var(--t-sm)}' +
-  '@media(max-width:47.99rem){.m-form{gap:var(--s-4)}.m-form .m-seg>label{padding:0 var(--s-2)}.m-form .m-seg>label svg{display:none}' +
+  '@media(max-width:47.99rem){.m-form{gap:var(--s-4)}.m-form .k-seg{--seg-px:var(--s-2)}.m-form .k-seg svg{display:none}' +
   '.app-body>main .m-form .m-pane select[name=zone]{flex-basis:100%;max-width:none}.app-body>main .m-form .m-pane select[name=change]{flex:1 1 100%;min-width:0}}' +
   '.app-body>main a.k-quiet{color:var(--muted);text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:.2em;font-size:var(--t-sm)}.app-body>main a.k-quiet:hover{color:var(--red)}' +
   '.m-hook{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2)}.m-hook code{font-size:var(--t-sm);overflow-wrap:anywhere;min-width:0;max-width:100%}.m-hook form{margin:0}' +
@@ -269,7 +262,7 @@ function machineForm(v: { agentModel: string; models: ModelOption[]; zone: strin
     `<label><input type="radio" name="when" value="${value}"${picked === value ? ' checked' : ''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SEG_ICONS[value]}</svg><span>${label}</span></label>`
   const w = (text: string, cls = '') => `<span class="m-w${cls ? ` ${cls}` : ''}">${text}</span>`
   const when =
-    `<div class="m-seg" role="radiogroup" aria-labelledby="m-when">` +
+    `<div class="k-seg fill" role="radiogroup" aria-labelledby="m-when">` +
     (keep ? seg('keep', 'Current') : '') +
     seg('schedule', 'Schedule') +
     seg('change', 'Change') +

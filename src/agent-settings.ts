@@ -16,7 +16,7 @@ import type { Block } from './records.ts'
 import type { TelemetryStatus } from './telemetry.ts'
 import { CONNECTIONS, type Connection, HOUSE_LABEL, makerOf, RECENT_SHOWN } from './model-groups.ts'
 import { AGENT_HEAD, agentBase, esc, toast, page, type Page } from './web.ts'
-import { CHEVRON, KIT_CSS, tag } from './ui-kit.ts'
+import { CHEVRON, KIT_CSS, segmented, tag } from './ui-kit.ts'
 import { DELETE_GRACE_DAYS } from './manager.ts'
 import { appPasswordsCard } from './agent-password-page.ts'
 import type { McpMode } from './mcp-config.ts'
@@ -254,21 +254,13 @@ const CSS =
   '.mcp-tools .d{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--t-sm);color:var(--muted)}' +
   '.mcp-tools .what[open]>summary .d{display:none}.mcp-tools .what>p{margin:var(--s-1) 0 0;font-size:var(--t-sm);color:var(--ink2);overflow-wrap:anywhere}' +
   '.mcp-tools .what>summary:hover .t{text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:.2em}' +
-  '.mcp-tools .seg{height:var(--control-sm)}.mcp-tools .seg label{padding:0 var(--s-2);font-size:var(--t-xs)}' +
   '@media(max-width:47.99rem){.mcp-tools li{flex-wrap:wrap;gap:var(--s-1) var(--s-3)}.mcp-tools .what{flex:1 1 100%}.mcp-tools .what>summary{flex-wrap:wrap;row-gap:0}.mcp-tools .t{max-width:100%}.mcp-tools .d{flex-basis:100%}}' +
-  '.seg{display:inline-flex;flex:none;border:var(--hairline) solid var(--muted);border-radius:var(--r-pill);height:var(--control);box-sizing:border-box;overflow:hidden}' +
-  '.seg label{display:flex;align-items:center;padding:0 var(--s-3);font-size:var(--t-sm);cursor:pointer;color:var(--muted)}' +
-  '.app-body .seg>label{margin-right:0}' +
-  '.seg label+label{border-left:var(--hairline) solid var(--muted)}.seg label:first-child{border-radius:var(--r-pill) 0 0 var(--r-pill)}.seg label:last-child{border-radius:0 var(--r-pill) var(--r-pill) 0}' +
   'button.fill{background:var(--fg);border-color:var(--fg);color:var(--bg)}button.fill:hover{background:var(--fg);color:var(--bg);opacity:.86}' +
-  '.seg input{position:absolute;opacity:0;width:1px;height:1px}' +
   '.app-body>main .abilities li.group,.abilities li.group{font-size:var(--t-xs);font-weight:var(--w-medium);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);padding-top:var(--s-4);border-bottom:0}' +
   '.chips{display:flex;flex-wrap:wrap;gap:var(--s-1);margin-top:var(--s-1)}' +
   'button.chip{background:none;cursor:pointer;height:auto;line-height:inherit}' +
   '.chip{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:var(--t-xs);border:var(--hairline) solid var(--line);border-radius:var(--r-pill);padding:0 var(--s-2);color:var(--muted)}' +
   '.more .card{border:0;padding:0;margin:var(--s-5) 0 0}.more summary{cursor:pointer;color:var(--muted);font-size:var(--t-sm)}' +
-  '.seg label:has(input:checked){background:var(--fg);color:var(--bg)}' +
-  '.seg label:has(input:focus-visible){outline:var(--stroke) solid var(--fg);outline-offset:-4px}' +
   '.badge{display:inline-flex;align-items:center;height:22px;padding:0 var(--s-2);border:var(--hairline) solid var(--line);border-radius:var(--r-pill);font-size:var(--t-xs);color:var(--muted);margin-left:var(--s-2);vertical-align:middle}' +
   '.badge.ink{border-color:var(--fg);color:var(--fg)}' +
   '.mcp-head{display:flex;flex-wrap:wrap;gap:var(--s-2);align-items:center;justify-content:space-between}' +
@@ -696,11 +688,8 @@ export function agentSettingsPage(v: SettingsView): Page {
     (t.description ? `<p>${esc(t.description)}</p>` : '') +
     `</details>` +
     hidden(`hash:${t.name}`, t.hash) +
-    `<span class="seg" role="radiogroup" aria-label="${esc(t.title || t.name)}">` +
-    (['ask', 'always', 'never'] as const)
-      .map((m) => `<label><input type="radio" name="mode:${esc(t.name)}" value="${m}"${t.mode === m ? ' checked' : ''}>${modeWord[m]}</label>`)
-      .join('') +
-    `</span></li>`
+    segmented({ name: `mode:${t.name}`, label: t.title || t.name, value: t.mode, size: 'sm', options: (['ask', 'always', 'never'] as const).map((m) => [m, modeWord[m]]) }) +
+    `</li>`
   const signInBox = (s: McpServerView, where: string) =>
     `<div class="k-next"><p><b>Sign in to ${where}</b></p>` +
     form('mcp-signin', hidden('slug', s.slug) + `<button class="small fill">Sign in</button>`) +
@@ -818,9 +807,7 @@ export function agentSettingsPage(v: SettingsView): Page {
   const choiceWord: Record<Choice, string> = { always: 'Always', ask: 'Ask', never: 'Never' }
   const toChoice = (m: string): Choice => (m === 'allow' ? 'always' : m === 'deny' ? 'never' : 'ask')
   const seg = (name: string, label: string, current: string, options: [string, string][]) =>
-    `<span class="seg" role="radiogroup" aria-label="${esc(label)}">` +
-    options.map(([value, word]) => `<label><input type="radio" name="${esc(name)}" value="${value}"${value === current ? ' checked' : ''}>${word}</label>`).join('') +
-    `</span>`
+    segmented({ name, label, value: current, options })
   const threeWay = (name: string, label: string, current: Choice) => seg(name, label, current, (['always', 'ask', 'never'] as const).map((c) => [c, choiceWord[c]]))
   const chips = (xs: string[]) => (xs.length ? `<span class="chips">${xs.map((x) => `<span class="chip">${esc(x)}</span>`).join('')}</span>` : '')
   const row = (label: string, control: string, extra = '', id = '') => `<li${id ? ` id="${id}"` : ''}><span class="what">${esc(label)}${extra}</span>${control}</li>`

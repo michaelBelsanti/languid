@@ -568,6 +568,30 @@ const CHAT = [
  * height and text size for buttons, inputs and selects; one badge; one list row; one table; one
  * label style; three radii. Pages keep their own layout; their controls and rows look the same.
  */
+/**
+ * The segmented control (`.k-seg`, the kit's `segmented`): one pill with one even outline, 3px inside it, and the chosen
+ * segment a filled ink pill, so the inner and outer curves stay concentric. No per-segment borders, no dividers (Cameron,
+ * 2026-12-10: Training's "History | File" looked like two buttons glued together). Segments are labels around a radio,
+ * links (aria-current) or buttons (aria-pressed). `.sm` is the small control height; `.fill` spreads it across its row.
+ * A page tunes a segment's side padding and text size with --seg-px and --seg-fs on the `.k-seg`.
+ * Solid colours only: hover is --box, never a tint.
+ */
+export const SEG_CSS = (() => {
+  // Labels and links lift over `.app-body>main label`; buttons over the shared bare-button rule (its three :not()s).
+  const i = 'body .k-seg.k-seg>:is(label,a)'
+  const b = 'body .k-seg.k-seg>button:not([data-control]):not([data-control]):not([data-control])'
+  return (
+    '.k-seg{--seg-px:var(--s-3);--seg-fs:var(--t-sm);display:inline-flex;flex:none;align-items:stretch;gap:2px;height:var(--control);margin:0;padding:3px;border:var(--hairline) solid var(--muted);border-radius:var(--r-pill);background:var(--bg);box-sizing:border-box;vertical-align:middle;max-width:100%}' +
+    '.k-seg.sm{--seg-px:var(--s-2);--seg-fs:var(--t-xs);height:var(--control-sm);padding:2px}.k-seg.fill{display:flex;width:100%}.k-seg.fill>*{flex:1 1 0}' +
+    `${i},${b}{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:var(--s-2);height:auto;min-width:0;margin:0;padding:0 var(--seg-px);border:0;border-radius:var(--r-pill);background:var(--bg);color:var(--muted);font:inherit;font-size:var(--seg-fs);line-height:1;white-space:nowrap;text-decoration:none;cursor:pointer;transition:background var(--fast),color var(--fast)}` +
+    `${i}:hover,${b}:hover{background:var(--box);color:var(--fg)}` +
+    `${i}:has(input:checked),${i}[aria-current],${i}.on,${b}[aria-pressed=true],${b}.on{background:var(--fg);color:var(--bg)}` +
+    `${i}>:is(input[type=radio],input[type=checkbox]){position:absolute;width:1px;height:1px;margin:0;padding:0;border:0;clip-path:inset(50%);pointer-events:none}` +
+    `${i}:has(input:focus-visible),${i}:focus-visible,${b}:focus-visible{outline:var(--stroke) solid var(--fg);outline-offset:2px}` +
+    '.k-seg svg{flex:none;width:1rem;height:1rem}.k-seg>*>span{overflow:hidden;text-overflow:ellipsis}'
+  )
+})()
+
 const SYSTEM = [
   // Type: display sizes for headings and names, four text sizes for the rest, no 550s.
   // Page titles: one size everywhere.
@@ -588,6 +612,7 @@ const SYSTEM = [
   // Remove and delete: quiet text everywhere; the last step of a delete is the one red button (as in KIT_CSS, for pages without it).
   '.app-body>main button.k-quiet{border:0;padding:0;height:auto;background:none;color:var(--muted);text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:.2em}.app-body>main button.k-quiet:hover{background:none;color:var(--red)}',
   '.app-body>main button.k-danger-go{background:var(--red);border-color:var(--red);color:var(--bg)}.app-body>main button.k-danger-go:hover{background:var(--red);color:var(--bg);opacity:.86}',
+  SEG_CSS,
   // A small pill beside a field takes the field's height, so the row lines up.
   'body :has(>:is(input:not([type=hidden]):not([type=checkbox]):not([type=radio]),select))>button.small:not([data-control]):not([data-control]):not([data-control]){height:var(--control);padding:0 var(--s-4)}',
   'body .approval .buttons button:not([data-control]):not([data-control]){padding:0 var(--s-4);font-size:var(--t-sm);border-radius:var(--r-pill)}',

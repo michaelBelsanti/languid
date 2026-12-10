@@ -310,8 +310,10 @@ svg.g path { vector-effect: non-scaling-stroke; stroke-width: var(--stroke); }
 .radio input:focus-visible + .dot { outline: var(--stroke) solid var(--s-ink); outline-offset: 3px; }
 .radio .spec { font-size: 1.45rem; line-height: 1.15; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .radio .nm2 { font-size: 12px; color: var(--s-muted); white-space: nowrap; }
-.seg { display: inline-flex; gap: 4px; padding: 3px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--s-line); justify-self: start; }
-.seg button { appearance: none; border: 0; background: none; cursor: pointer; font-size: 13px; padding: 5px 12px; border-radius: 999px; color: var(--s-ink-2); }
+.seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 999px; border: var(--hair) solid var(--s-muted); background: var(--s-bg); justify-self: start; }
+.seg button { appearance: none; border: 0; background: var(--s-bg); cursor: pointer; font-size: 13px; padding: 5px 12px; border-radius: 999px; color: var(--s-muted); }
+.seg button:hover { background: var(--s-fill); color: var(--s-ink); }
+.seg button:focus-visible { outline: var(--stroke) solid var(--s-ink); outline-offset: 2px; }
 .seg button[aria-pressed="true"] { background: var(--s-ink); color: var(--s-bg); }
 .preview { padding-top: 6px; display: grid; gap: 4px; }
 .preview .h { font: 400 2rem/1.1 var(--display); letter-spacing: 0; }
@@ -461,11 +463,12 @@ td:first-child { font-family: var(--mono); font-size: .85rem; white-space: nowra
   </section>
 
   <section style="display:grid;gap:18px" aria-labelledby="sys-h">
-    <div class="sec-head"><span class="eyebrow">System</span><h2 id="sys-h">Six components, one scale</h2><p class="muted">Everything in the app is one of these, built only from the tokens above.</p></div>
+    <div class="sec-head"><span class="eyebrow">System</span><h2 id="sys-h">Seven components, one scale</h2><p class="muted">Everything in the app is one of these, built only from the tokens above.</p></div>
     <div class="nots">
       <div><b>Control</b>Button, input or select: a pill at control height in t-sm, a 1px line in muted, ink on hover. The main action is the one filled pill.</div>
       <div><b>Row</b>Lists and tables: s-3 padding, a hairline under each, t-md text with t-sm meta in muted. Tables label their columns with the label style.</div>
       <div><b>Label</b>Section labels, table heads and eyebrows: t-xs, medium, uppercase, 0.08em tracking, muted.</div>
+      <div><b>Segmented</b>A few options as one pill: one 1px muted outline, 3px inside, the chosen one a filled ink pill. No dividers. .k-seg, or segmented() in the kit; Appearance below uses it.</div>
       <div><b>Badge</b>A 22px pill with a 1px line and t-xs text, sitting a gap after what it describes.</div>
       <div><b>Block</b>Code, commands and diffs: the fill colour and r-block. The only filled surface.</div>
       <div><b>Glyph</b>The shell states, the Inbox icon, check and X, and the icon set: 1.5px round lines on a 24px grid, shown at 16, 20 or 24px.</div>

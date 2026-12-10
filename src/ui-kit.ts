@@ -102,6 +102,21 @@ export const KIT_CSS =
 
 export const CHEVRON = '<svg class="k-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10 7 5 5-5 5"/></svg>'
 
+/**
+ * A segmented control: one of a few radio options as one pill (`.k-seg`, styled for every page in src/web.ts SEG_CSS).
+ * Options are [value, label]; labels are HTML (an icon and a <span> are fine). `sm` is the small control height, `fill`
+ * spreads it across its row. Name it with `label`, or `labelledBy` when a visible label sits elsewhere.
+ */
+export function segmented(o: { name: string; value: string; options: [string, string][]; label?: string; labelledBy?: string; size?: 'sm'; fill?: boolean }): string {
+  const cls = ['k-seg', o.size, o.fill ? 'fill' : ''].filter(Boolean).join(' ')
+  const named = o.labelledBy ? ` aria-labelledby="${esc(o.labelledBy)}"` : o.label ? ` aria-label="${esc(o.label)}"` : ''
+  return (
+    `<span class="${cls}" role="radiogroup"${named}>` +
+    o.options.map(([v, l]) => `<label><input type="radio" name="${esc(o.name)}" value="${esc(v)}"${v === o.value ? ' checked' : ''}>${l}</label>`).join('') +
+    `</span>`
+  )
+}
+
 /** A status tag: on (filled dot), off (ring) or bad (a cross, in red text). */
 export const tag = (text: string, state: 'on' | 'off' | 'bad' = 'off') => `<span class="k-tag${state === 'off' ? '' : ` ${state}`}"><i aria-hidden="true"></i>${esc(text)}</span>`
 

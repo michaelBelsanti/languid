@@ -145,12 +145,11 @@ export const HOME_STYLE =
   '.step .body>p{margin:0 0 var(--s-2);color:var(--ink2);font-size:var(--t-sm);max-width:36rem}.step .body .cmd{background:var(--bg);margin:var(--s-2) 0}' +
   '.step .risk{font-size:var(--t-xs);color:var(--muted);margin:var(--s-3) 0 0}.step .risk h3{font-size:var(--t-sm);color:var(--ink2)}' +
   '.os{display:flex;flex-direction:column}.os>input{position:absolute;opacity:0;pointer-events:none}' +
-  '.os .tabs{display:inline-flex;width:fit-content;border:1px solid var(--line);border-radius:999px;padding:2px;margin:var(--s-1) 0 var(--s-1);background:var(--bg)}' +
-  '.os .tabs label{padding:.15rem .8rem;border-radius:999px;font-size:var(--t-xs);color:var(--muted);cursor:pointer}' +
+  '.os .k-seg{width:fit-content;margin:var(--s-1) 0}' +
   '.os .p{display:none}' +
-  '#os-mac:checked~.tabs [for=os-mac],#os-linux:checked~.tabs [for=os-linux],#os-windows:checked~.tabs [for=os-windows]{background:var(--fg);color:var(--bg)}' +
+  'body #os-mac:checked~.k-seg [for=os-mac],body #os-linux:checked~.k-seg [for=os-linux],body #os-windows:checked~.k-seg [for=os-windows]{background:var(--fg);color:var(--bg)}' +
   '#os-mac:checked~.p-mac,#os-linux:checked~.p-linux,#os-windows:checked~.p-windows{display:block}' +
-  '.os>input:focus-visible~.tabs{outline:1.5px solid var(--fg);outline-offset:2px}' +
+  '.os>input:focus-visible~.k-seg{outline:var(--stroke) solid var(--fg);outline-offset:2px}' +
   '.os .p p{margin:0;font-size:var(--t-sm);color:var(--ink2)}' +
   '.tool{padding:var(--s-2) 0;border-top:1px solid var(--hair)}.tool:first-child{border-top:0;padding-top:0}' +
   '.tool h3{display:flex;align-items:baseline;gap:var(--s-2);margin:0;font-family:inherit;font-size:var(--t-sm);font-weight:var(--w-medium)}' +
@@ -214,7 +213,7 @@ function computerStep(v: HomeView, open: boolean, done: boolean): string {
     `<details class="step${done ? ' done' : ''}"${open ? ' open' : ''}><summary><span class="ck">${done ? CHECK : ''}</span><span class="t">Connect this computer</span><span class="go">${done ? 'Add another' : 'Show'}</span></summary>` +
     `<div class="body"><div class="os">` +
     `<input type="radio" name="os" id="os-mac"${on('mac')}><input type="radio" name="os" id="os-linux"${on('linux')}><input type="radio" name="os" id="os-windows"${on('windows')}>` +
-    `<div class="tabs"><label for="os-mac">macOS</label><label for="os-linux">Linux</label><label for="os-windows">Windows</label></div>` +
+    `<div class="k-seg sm"><label for="os-mac">macOS</label><label for="os-linux">Linux</label><label for="os-windows">Windows</label></div>` +
     panel('mac', sh, 'Terminal', '') +
     panel('linux', sh, 'a terminal', '') +
     panel('windows', ps1, 'PowerShell', 'Needs Node 22.18 or newer and Git for Windows. <a href="/docs/windows">Windows guide</a>') +
