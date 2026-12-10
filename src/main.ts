@@ -2433,7 +2433,8 @@ async function main() {
           }
         }
         const r = await client.trainEvaluate({ key, ...(values.current ? { current: true } : {}), ...(values.force ? { force: true } : {}), ...(trials ? { trials } : {}), ...(maxCost !== undefined ? { maxCost } : {}) })
-        return console.log(`scoring ${r.checkpoints} checkpoint${r.checkpoints === 1 ? '' : 's'}${r.current ? ' and the agent\'s current model' : r.reused ? ' (the current model\'s scores are reused)' : ''}, at most $${(r.maxCost ?? 2).toFixed(2)}; the run's page shows the scores`)
+        // The service words the estimate (training.ts evaluateEstimate); an older service sends only the cap.
+        return console.log(`scoring ${r.checkpoints} checkpoint${r.checkpoints === 1 ? '' : 's'}${r.current ? ' and the agent\'s current model' : r.reused ? ' (the current model\'s scores are reused)' : ''}: ${r.estimate ?? `at most $${(r.maxCost ?? 2).toFixed(2)}`}. The run's page shows the scores.`)
       }
       if (rest[0] === 'checks') {
         // The episode checks (src/episode-checks.ts), validated again now on what the agent really did.

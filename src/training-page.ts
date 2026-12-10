@@ -276,7 +276,7 @@ export interface RunPageView {
   /** The agent's handle, which the page shows for it. */
   agentHandle?: string
   /** What scoring the agent's current model would cost (server-estimated), and whether its scores are current already. */
-  currentCost?: { usd: number; reusable: boolean; modelName: string }
+  currentCost?: { usd: number; reusable: boolean; modelName: string; evaluateLabel?: string }
   notice?: { text: string; error?: boolean }
 }
 
@@ -303,7 +303,7 @@ export function runPage(v: RunPageView): Page {
   const cc = v.currentCost
   const acts =
     (cc && !cc.reusable ? post('score-current', `Score ${cc.modelName} · about ${money(cc.usd)}`, '', busy ? ' disabled' : '') : '') +
-    (v.view.checkpoints.length ? post('evaluate', busy ? 'Evaluating' : failedOnce ? 'Evaluate again' : 'Evaluate', '', busy ? ' disabled' : '') : '') +
+    (v.view.checkpoints.length ? post('evaluate', busy ? 'Evaluating' : `${failedOnce ? 'Evaluate again' : 'Evaluate'}${cc?.evaluateLabel ? ` · ${cc.evaluateLabel}` : ''}`, '', busy ? ' disabled' : '') : '') +
     (stoppable ? post('stop', 'Stop') : '')
   const settingsKnown = run.settings.rank > 0
   const who = v.agentHandle ?? run.agent

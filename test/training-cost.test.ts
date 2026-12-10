@@ -55,3 +55,17 @@ test('a granted space scope covers what was asked, in any form the host writes i
   assert.ok(grantCoversScope('blob:*/* atproto', 'blob:*/*'))
   assert.ok(!grantCoversScope('atproto', 'rpc:app.bsky.feed.getTimeline?aud=*'))
 })
+
+test('evaluating checkpoints: a free base costs only the judge, a paid base adds Tinker sampling, and the cap is beside it', async () => {
+  const { evaluateEstimate } = await import('../src/training.ts')
+  const { judgeCost } = await import('../src/train-eval.ts')
+  assert.equal(evaluateEstimate({ checkpoints: 2, modelUsd: 0, judgeUsd: 0.006, cap: 2 }).label, 'Estimated $0.01 (judge only) · cap $2.00')
+  assert.equal(evaluateEstimate({ checkpoints: 1, modelUsd: 0, judgeUsd: 0.002, cap: 2 }).label, 'Estimated under $0.01 (judge only) · cap $2.00')
+  assert.equal(evaluateEstimate({ checkpoints: 3, modelUsd: 0, judgeUsd: 0, cap: 2 }).label, 'Estimated $0 · cap $2.00', 'no paid judge')
+  assert.equal(evaluateEstimate({ checkpoints: 1, judgeUsd: 0.05, cap: 5 }).label, 'Estimated $0.05 for the judge, plus Tinker sampling · cap $5.00', 'a paid base: its sampling price is the owner’s Tinker bill')
+  const set = { contexts: {}, episodes: Array.from({ length: 10 }, (_, i) => ({ id: `e${i}`, holdout: true })) } as never
+  assert.equal(judgeCost(set, { trials: 4, evals: 5, questions: 6 }), 0, 'no judge')
+  const decision = judgeCost(set, { trials: 4, evals: 5, questions: 6, judge: { decision: true } })
+  assert.ok(decision > 0 && decision < 0.01, `45 decision requests cost cents at most: ${decision}`)
+  assert.ok(judgeCost(set, { trials: 4, evals: 5, questions: 6, judge: { decision: false, price: { input: 3, output: 15 } } }) > decision * 10)
+})

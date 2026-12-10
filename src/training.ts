@@ -567,6 +567,21 @@ export type GateState = { open: boolean; label: string }
  * held-out episode, and stops at least as often as that model. The server decides; the page shows it.
  */
 /**
+ * What an evaluation of checkpoints will cost, in words the CLI and the Evaluate button both show (the service decides):
+ * sampling a checkpoint costs nothing on a free Tinker base and is unknown on a paid one (the owner's Tinker server
+ * bills it); the judge costs its estimate; the cap is what the evaluation stops at.
+ */
+export function evaluateEstimate(o: { checkpoints: number; modelUsd?: number; judgeUsd: number; cap: number }): { usd?: number; label: string } {
+  const usd = (x: number) => (x === 0 ? '$0' : x < 0.01 ? 'under $0.01' : `$${x.toFixed(2)}`)
+  const judge = Math.max(0, o.judgeUsd) * o.checkpoints
+  const cap = `cap $${o.cap.toFixed(2)}`
+  if (o.modelUsd === undefined) return { label: `Estimated ${usd(judge)} for the judge, plus Tinker sampling · ${cap}` }
+  const total = judge + o.modelUsd * o.checkpoints
+  if (o.modelUsd === 0 && judge > 0) return { usd: total, label: `Estimated ${usd(judge)} (judge only) · ${cap}` }
+  return { usd: total, label: `Estimated ${usd(total)} · ${cap}` }
+}
+
+/**
  * Why an evaluation failed, in a few words for the row itself (not only on hover): its stored error read for the
  * cause the owner can act on. A score left running past SCORES_STALE_MS died with the service.
  */

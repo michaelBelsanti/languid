@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 372, date: '2026-12-10', title: 'Evaluate shows what it will cost', body: 'On a training run\u2019s page, the Evaluate button and `languid train evaluate` now show an estimate before you start, like \u201cEstimated $0.01 (judge only) \u00b7 cap $2.00\u201d. Checkpoints on Tinker\u2019s free tier cost nothing to sample, so only the judge is counted. On a paid base, the estimate says Tinker sampling comes on top.', href: '/training' },
   { n: 371, date: '2026-12-10', title: 'A bolder garden on the home page', body: 'The garden behind the home page heading is drawn in strong ink now, and the snail sits on the ground in plain view.', href: '/docs' },
   { n: 370, date: '2026-12-10', title: 'Drawings for every point on the home page', body: 'The eight points under the home page\u2019s heading now each have a small drawing in the same hand as the three above them, with shorter lines of text. The second of those three now says Long and short term memory.', href: '/docs' },
   { n: 369, date: '2026-12-10', title: 'The Inbox icon on approval requests', body: 'Approval request cards in your Inbox and in chats, and the approvals on Home, now show the Inbox icon instead of a question mark.', href: '/inbox' },

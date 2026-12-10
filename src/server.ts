@@ -201,7 +201,7 @@ import { getOwnRecord, listApps, listOwnRecords } from './account-apps.ts'
 import { newestFirst } from './account-writes.ts'
 import { inboxRoutes } from './routes/inbox.ts'
 import { trainingRoutes } from './routes/training.ts'
-import { parseReport, Training, trainingAllowed } from './training.ts'
+import { BASES, parseReport, Training, trainingAllowed } from './training.ts'
 import { MANY_SENDS, sendsOf } from './outbound-sends.ts'
 import { grantCoversScope } from './scope-cover.ts'
 import { groupMethods, groupNotice, groupRoutes } from './routes/groups.ts'
@@ -5381,6 +5381,21 @@ export function createService(opts: ServeOptions) {
    * An agent's episode checks (src/episode-checks.ts): its judge, the questions (grounded, each rubric item of its
    * evals, each owner correction) and each check's validation, made again when the episodes or questions change.
    */
+  /** The judge rubrics in held-out evals: what episode checks are made from (episode-checks.ts criteriaFor). */
+  const rubricsOf = (cases: import('./evals.ts').CaseRef[]) =>
+    cases.flatMap((c) => c.value.steps.flatMap((st) => (st.checks ?? []).flatMap((k) => (k.grader?.$type?.endsWith('#judgeCheck') && typeof k.grader.rubric === 'string' ? [{ id: k.id, ...(k.description ? { description: k.description } : {}), rubric: k.grader.rubric as string, ref: c.uri }] : []))))
+  /**
+   * What evaluating `checkpoints` of a run will cost (training.ts evaluateEstimate): sampling is free on a free Tinker
+   * base and unknown on a paid one; the judge is estimated from the episodes, the questions and its price.
+   */
+  const checkpointEstimate = async (h: Harness, run: import('./training.ts').TrainRun, eps: { set: import('./episodes.ts').EpisodeSet } | undefined, cases: import('./evals.ts').CaseRef[], o: { checkpoints: number; trials: number; cap: number }) => {
+    const [te, ec, evals, tr] = await Promise.all([import('./train-eval.ts'), import('./episode-checks.ts'), import('./evals.ts'), import('./training.ts')])
+    const j = evals.trainingJudge(reads.view(), h.entry, h.config as never, h.models)
+    const { isDecisionModel } = await import('./decision-judge.ts')
+    const questions = eps ? ec.criteriaFor(eps.set, rubricsOf(cases)).length : 0
+    const judgeUsd = te.judgeCost(eps?.set, { trials: o.trials, evals: cases.length, questions, ...(j ? { judge: isDecisionModel(j.spec) ? { decision: true as const } : { decision: false as const, price: priceOf(h, j.spec) } } : {}) })
+    return tr.evaluateEstimate({ checkpoints: o.checkpoints, ...(freeRun(run) ? { modelUsd: 0 } : {}), judgeUsd, cap: o.cap })
+  }
   const checksFor = async (
     h: Harness,
     owner: import('./atproto/space.ts').Actor,
@@ -5390,8 +5405,7 @@ export function createService(opts: ServeOptions) {
     o: { fresh?: boolean } = {},
   ): Promise<import('./episodes.ts').CheckOptions & { samples?: { episode: string; step: string }[] }> => {
     const [te, ec, evals] = await Promise.all([import('./train-eval.ts'), import('./episode-checks.ts'), import('./evals.ts')])
-    const rubrics = cases.flatMap((c) => c.value.steps.flatMap((st) => (st.checks ?? []).flatMap((k) => (k.grader?.$type?.endsWith('#judgeCheck') && typeof k.grader.rubric === 'string' ? [{ id: k.id, ...(k.description ? { description: k.description } : {}), rubric: k.grader.rubric as string, ref: c.uri }] : []))))
-    const criteria = ec.criteriaFor(eps.set, rubrics)
+    const criteria = ec.criteriaFor(eps.set, rubricsOf(cases))
     const j = evals.trainingJudge(reads.view(), h.entry, h.config as never, h.models)
     const judge = j ? te.episodeJudge(h.models as never, j.judge as never) : undefined
     const samples: { episode: string; step: string }[] = []
@@ -5438,7 +5452,8 @@ export function createService(opts: ServeOptions) {
     const te = await import('./train-eval.ts')
     const { h, owner, evals, readers } = await ownerEvals(view.run.agent, caller)
     const eps = await te.loadEpisodes(owner, evals.holdoutSpace(h.entry))
-    const gate = (await evals.gateCases(readers, h.entry)).length
+    const gateCases = await evals.gateCases(readers, h.entry)
+    const gate = gateCases.length
     const trials = o.trials ?? 4
     const model = agentModelOf(h)
     const est = (spec: string) => te.estimateCost(eps?.set, { trials, evals: gate, price: priceOf(h, spec) })
@@ -5456,10 +5471,13 @@ export function createService(opts: ServeOptions) {
       current: { usd: cur.usd, reusable },
       // Checkpoints run on the owner's Tinker server, whose price Languid doesn't know: free for free bases.
       checkpoints: view.checkpoints.filter((c) => (o.steps ? o.steps.includes(c.step) : true)).map((c) => ({ step: c.step, usd: freeRun(view.run) ? 0 : undefined })),
+      // Evaluating the checkpoints, in the words the CLI and the Evaluate button show.
+      evaluate: await checkpointEstimate(h, view.run, eps, gateCases, { checkpoints: view.checkpoints.filter((c) => (o.steps ? o.steps.includes(c.step) : true)).length, trials, cap: te.DEFAULT_MAX_COST }),
     }
   }
   /** Whether a run's checkpoints cost nothing to sample: it started from Tinker's free tier. */
-  const freeRun = (run: import('./training.ts').TrainRun) => /:free$/.test(run.base)
+  // A trainer's log may name the base without the suffix (thinkingmachines/Inkling-2-Mini): the free tier covers that model.
+  const freeRun = (run: import('./training.ts').TrainRun) => /:free$/.test(run.base) || BASES.some((b) => b.free && b.id.split(':')[0] === run.base.split(':')[0])
 
   const evaluateRun = async (caller: Caller, key: string, o: { steps?: number[]; current?: boolean; trials?: number; maxCost?: number; force?: boolean } = {}) => {
     const view = await training.get(caller.did, key)
@@ -5524,7 +5542,8 @@ export function createService(opts: ServeOptions) {
         evaluating.delete(key)
         log(`training: evaluating ${view.run.name} spent $${spend.spent.toFixed(3)} of its $${spend.max.toFixed(2)} cap`)
       })
-    return { checkpoints: targets.length, current: scoreCurrent, reused: o.current === true && !scoreCurrent, maxCost: spend.max }
+    const estimate = await checkpointEstimate(h, view.run, eps, cases, { checkpoints: targets.length, trials, cap: spend.max }).catch((e: unknown) => void log(`training: no estimate for ${key}: ${e instanceof Error ? e.message : e}`))
+    return { checkpoints: targets.length, current: scoreCurrent, reused: o.current === true && !scoreCurrent, maxCost: spend.max, ...(estimate ? { estimate: estimate.label } : {}) }
   }
   // No evaluation ever starts on its own (Cameron, 2026-12-10: "if we're eval-ing something, it cannot go public";
   // the post-boot re-score of interrupted runs restarted Void's evaluations at 05:17). After a restart, scores left
@@ -14598,7 +14617,7 @@ export function createService(opts: ServeOptions) {
       return evaluateRun(who as Caller, key, { current: true, steps: [], maxCost: Math.max(0.5, Math.ceil(est.current.usd * 1.5 * 100) / 100) })
     }, estimate: async (who, key) => {
       const est = inBackground(`estimate ${who.did} ${key}`, 5 * 60_000, () => estimateRun(who as Caller, key))
-      return est ? { usd: est.current.usd, reusable: est.current.reusable, modelName: est.modelName } : undefined
+      return est ? { usd: est.current.usd, reusable: est.current.reusable, modelName: est.modelName, evaluateLabel: est.evaluate.label } : undefined
     }, buildData: async (who, key) => {
       await procedures['ai.languid.train.buildDataset']({ key }, who as Caller)
     }, gates: gatesOf, cases: casesOf, agentsOf: (did) => Object.values(reads.view().agents).filter((a) => a.owner === did).map((a) => ({ name: a.name, did: a.agent.did })) }),

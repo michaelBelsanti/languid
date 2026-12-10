@@ -10,6 +10,8 @@ import { evalRun, withEvalRun } from './eval-guard.ts'
 import type { Actor } from './atproto/space.ts'
 import { SpaceRepo } from './atproto/space.ts'
 import { tid } from './atproto/tid.ts'
+import { PRICE_PER_M_INPUT } from './auto-approve.ts'
+import { managedPrice } from './owners.ts'
 import { NSID } from './records.ts'
 import { XrpcError } from './atproto/xrpc.ts'
 import { runEpisodes, tallyEpisodes, type CheckOptions, type EpContext, type EpMessage, type Episode, type EpisodeResult, type EpisodeSet, type StepFn } from './episodes.ts'
@@ -334,6 +336,22 @@ export function estimateCost(set: EpisodeSet | undefined, o: { trials: number; e
   // Evals run the agent itself: its prompt is about the size of the biggest episode's (or 20,000 tokens without episodes).
   usd += o.evals * CALLS_PER_CASE * call(biggest || 20_000)
   return { usd, replays, promptTokens }
+}
+
+/**
+ * What the judge costs scoring one model: one request per replay (the step, cut to the decision model's window, and
+ * every question), and one per held-out eval. A decision model bills input only (auto-approve.ts); a language model
+ * judge bills at its price, with a short answer.
+ */
+export function judgeCost(set: EpisodeSet | undefined, o: { trials: number; evals: number; questions: number; judge?: { decision: true } | { decision: false; price: { input: number; output: number } } }): number {
+  if (!o.judge) return 0
+  const holdout = (set?.episodes ?? []).filter((e) => e.holdout).length
+  const requests = holdout * o.trials + o.evals
+  if (!requests) return 0
+  // A judged step is at most MAX_STEP_CHARS (decision-judge.ts), about 1,500 tokens, and each question about 40.
+  const input = 1_500 + 40 * Math.max(1, o.questions)
+  const one = o.judge.decision ? managedPrice((input * PRICE_PER_M_INPUT) / 1e6) : (input * o.judge.price.input + 600 * o.judge.price.output) / 1e6
+  return requests * one
 }
 
 /** A judge for episode checks: a decision model as it is, or a language model asked for one answer per question. */

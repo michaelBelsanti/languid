@@ -610,7 +610,7 @@ export class LanguidClient {
 
   /** Score a run's checkpoints and, when missing or stale, the agent's current model, in the background. */
   async trainEvaluate(input: { key: string; steps?: number[]; current?: boolean; force?: boolean; trials?: number; maxCost?: number }) {
-    return this.post<{ checkpoints: number; current: boolean; reused?: boolean; maxCost?: number }>('ai.languid.train.evaluate', input)
+    return this.post<{ checkpoints: number; current: boolean; reused?: boolean; maxCost?: number; estimate?: string }>('ai.languid.train.evaluate', input)
   }
 
   /** What scoring a run's current model would cost, before it runs, and whether its scores can be reused. */
