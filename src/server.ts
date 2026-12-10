@@ -2159,6 +2159,46 @@ export function createService(opts: ServeOptions) {
    * An owner, to write as: the installation owner with the password this installation holds, anyone
    * else through their OAuth session. Evals are written this way, as is the authority over scratch spaces.
    */
+  /**
+   * One-time cleanup of the trial scratch spaces an agent's earlier evals left on its owner's PDS (2026-12-10: no sign-in
+   * could delete one before db2f1ca). Lists what it finds, deletes it with the owner's own in-process sign-in, then
+   * checks each is gone. Does nothing until the owner's sign-in allows manage=delete, and runs once per agent.
+   */
+  async function cleanupTrialSpaces(name: string) {
+    const entry = reads.view().agents[name]
+    if (!entry || reads.view().trialCleanupDone?.[name]) return
+    const evals = await import('./evals.ts')
+    const granted = (
+      await protocol?.granted?.(entry.owner).catch((e) => {
+        log(`trial cleanup: ${name}: couldn't read the owner's sign-in: ${e?.message ?? e}`)
+        return undefined
+      })
+    )?.scope
+    if (entry.owner !== reads.view().owner?.did && !(granted && grantCovers(granted, evals.TRIAL_DELETE_SCOPE))) {
+      keepScopes(entry.owner, [evals.TRIAL_DELETE_SCOPE])
+      log(`trial cleanup: ${name}: the owner's sign-in doesn't allow deleting spaces yet; waiting for a sign-in`)
+      return
+    }
+    const owner = await ownerActor(entry.owner)
+    const h = await store(name, entry.owner)
+    const cases = await evals.gateCases({ owner, agent: h.session }, h.entry).catch(() => [])
+    const found = await evals.findLeftoverTrials(owner, h.entry, cases)
+    log(`trial cleanup: ${name}: ${found.length} leftover trial space(s)${found.length ? `: ${found.map((x) => x.split('/').pop()).join(', ')}` : ''}`)
+    const state = readState()
+    if (found.length) {
+      evals.keepLeftovers(state, entry.owner, found)
+      const gone = await evals.removeLeftoverTrials(state, owner, { did: entry.agent.did, call: h.session.call.bind(h.session) })
+      const still: string[] = []
+      for (const space of found) {
+        const there = await owner.call('com.atproto.space.getSpace', { params: { space } }).then(() => true, () => false)
+        if (there) still.push(space)
+      }
+      log(`trial cleanup: ${name}: deleted ${gone.length}, confirmed gone ${found.length - still.length}${still.length ? `, still there: ${still.map((x) => x.split('/').pop()).join(', ')}` : ''}`)
+      if (still.length) return
+    }
+    updateState(state, (s) => void ((s.trialCleanupDone ??= {})[name] = new Date().toISOString()))
+  }
+
   async function ownerActor(did: string): Promise<Actor> {
     const state = reads.view()
     if (state.owner && did === state.owner.did) return installationAuthority(state)
@@ -15127,6 +15167,15 @@ export function createService(opts: ServeOptions) {
             profiler.start().catch((e) => log(`stall profile not started: ${e?.message ?? e}`))
           }, BOOT_GRACE_MS)
           t.unref?.()
+        }
+        // Void's leftover eval scratch spaces on comind.network (Cameron, 2026-12-10: "delete them please"), once.
+        if (!opts.state) {
+          // Tried after boot, then every 30 minutes until done: it waits for a sign-in that allows deleting spaces.
+          const tryCleanup = () => void cleanupTrialSpaces('void-comind-network').catch((e) => log(`trial cleanup failed: ${e?.message ?? e}`))
+          const t = setTimeout(tryCleanup, 2 * BOOT_GRACE_MS)
+          t.unref?.()
+          const every = setInterval(() => (reads.view().trialCleanupDone?.['void-comind-network'] ? clearInterval(every) : tryCleanup()), 30 * 60_000)
+          every.unref?.()
         }
         if (reads.owner()) void backfillSignIns().catch((e) => log(`funnel: sign-in backfill failed: ${e?.message ?? e}`))
         // The ops agent and its Machines are the maintainer's tools for languid.ai; a self-hosted

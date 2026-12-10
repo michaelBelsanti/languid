@@ -52,3 +52,38 @@ test('a refused delete is kept with the scope for the next sign-in, then deleted
   assert.deepEqual(deleted, [trial('aaaa1111')])
   assert.equal(loadState().leftoverTrials?.[DID], undefined)
 })
+
+test('leftover trial spaces are worked out from eval runs and results, and kept only when they exist', async () => {
+  const { findLeftoverTrials } = await import('../src/evals.ts')
+  const { agentSpaceRef } = await import('../src/manager.ts')
+  const crypto = await import('node:crypto')
+  const entry = { name: 'void-comind-network', owner: DID, agent: { did: DID }, space: agentSpaceRef(DID, 'void-comind-network') } as never
+  const hash = (u: string) => crypto.createHash('sha256').update(u).digest('hex').slice(0, 8)
+  const home = agentSpaceRef(DID, 'void-comind-network')
+  const runUri = `${home}/${DID}/ai.languid.eval.run/3n4bwbp5sl72q`
+  const caseA = 'at://case/a'
+  const caseB = 'at://case/b'
+  const caseC = 'at://case/c'
+  const exists = new Set([trial(hash(caseA)), trial(hash(caseC))])
+  const asked: string[] = []
+  const owner = {
+    did: DID,
+    call: async (nsid: string, o: { params: Record<string, string> }) => {
+      if (nsid === 'com.atproto.space.listRecords') {
+        if (o.params.collection === 'ai.languid.eval.run' && o.params.space === home) return { records: [{ collection: 'ai.languid.eval.run', rkey: '3n4bwbp5sl72q', cid: 'c', value: { trials: 1, cases: [{ uri: caseB }] } }] }
+        if (o.params.collection === 'ai.languid.eval.result' && o.params.space !== home) return { records: [{ collection: 'ai.languid.eval.result', rkey: 'r1', cid: 'c', value: { run: runUri, case: { uri: caseA } } }] }
+        return { records: [] }
+      }
+      if (nsid === 'com.atproto.space.getSpace') {
+        asked.push(o.params.space)
+        if (exists.has(o.params.space)) return { space: o.params.space }
+        throw new XrpcError(nsid, 400, 'SpaceNotFound', 'no such space')
+      }
+      throw new Error(`unexpected ${nsid}`)
+    },
+  }
+  const found = await findLeftoverTrials(owner as never, entry, [{ uri: caseC } as never])
+  assert.deepEqual(found.sort(), [trial(hash(caseA)), trial(hash(caseC))].sort())
+  assert.equal(asked.length, 3)
+  assert.ok(asked.every((x) => x.includes('/ai.languid.space.agent/void-comind-network.eval.3n4bwbp5sl72q-1-')))
+})

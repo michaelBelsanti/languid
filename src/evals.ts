@@ -790,6 +790,16 @@ export function keepLeftover(state: State, did: string, space: string, needsScop
   }
 }
 
+/** Add spaces found some other way (findLeftoverTrials) to the authority's leftovers. */
+export function keepLeftovers(state: State, did: string, spaces: string[]) {
+  const add = spaces.filter(isTrialSpace)
+  if (!add.length) return
+  updateState(state, (s) => {
+    const l = (s.leftoverTrials ??= {})
+    l[did] = [...new Set([...(l[did] ?? []), ...add])]
+  })
+}
+
 /**
  * Delete the scratch spaces earlier trials left behind for this authority (keepLeftover), skipping any trial running
  * now. Stops at the first refusal other than SpaceNotFound (a sign-in still without manage=delete): they wait for next time.
@@ -827,6 +837,35 @@ export async function removeLeftoverTrials(state: State, authority: Actor, agent
     console.log(`deleted ${gone.length} leftover trial space(s) of ${authority.did}`)
   }
   return gone
+}
+
+/**
+ * Trial scratch spaces an agent's earlier evals may have left on its owner's PDS (before 2026-12-10 no sign-in could
+ * delete one): each run's `<agent>.eval.<run>-<trial>-<case hash>` from its eval runs, their results and `cases`, then
+ * kept only when getSpace finds it. Read-only.
+ */
+export async function findLeftoverTrials(owner: Actor, entry: AgentEntry, cases: CaseRef[] = []): Promise<string[]> {
+  const notFound = (e: unknown) => (e instanceof XrpcError && (e.error === 'SpaceNotFound' || e.error === 'RecordNotFound' || e.status === 404) ? [] : Promise.reject(e))
+  const home = new SpaceRepo(owner, entry.space, entry.owner)
+  const runs = await home.list<{ trials?: number; cases?: { uri?: string }[] }>(NSID.evalRun).catch(notFound)
+  const results = [
+    ...(await home.list<{ run?: string; case?: { uri?: string } }>(NSID.evalResult).catch(notFound)),
+    ...(await new SpaceRepo(owner, holdoutSpace(entry), entry.owner).list<{ run?: string; case?: { uri?: string } }>(NSID.evalResult).catch(notFound)),
+  ]
+  const hash = (uri: string) => crypto.createHash('sha256').update(uri).digest('hex').slice(0, 8)
+  const candidates = new Set<string>()
+  for (const r of runs) {
+    const uris = new Set<string>([...cases.map((c) => c.uri), ...(r.value.cases ?? []).flatMap((c) => (c.uri ? [c.uri] : []))])
+    for (const x of results) if (x.value.run === r.uri && x.value.case?.uri) uris.add(x.value.case.uri)
+    const trials = Math.min(Math.max(1, Number(r.value.trials) || 1), 20)
+    for (let t = 1; t <= trials; t++) for (const u of uris) candidates.add(agentSpaceRef(entry.owner, `${entry.name}.eval.${r.rkey}-${t}-${hash(u)}`))
+  }
+  const found: string[] = []
+  for (const space of candidates) {
+    const got = await owner.call('com.atproto.space.getSpace', { params: { space } }).then(() => true, (e) => (e instanceof XrpcError && (e.error === 'SpaceNotFound' || e.status === 404) ? false : Promise.reject(e)))
+    if (got && isTrialSpace(space)) found.push(space)
+  }
+  return found
 }
 
 /** A scratch space holding a fork of the agent, for one trial. */

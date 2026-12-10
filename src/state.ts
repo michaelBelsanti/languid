@@ -222,6 +222,8 @@ export interface State {
   oauthScopes?: { client?: string[]; clientAt?: Record<string, string>; declared?: Record<string, string>; allowed?: Record<string, string[]>; resume?: Record<string, { agent: string; scopes: string[]; thread?: string; space?: string; what: string }[]> }
   /** Eval trials' scratch spaces whose delete failed, by their authority's DID: deleted at its next eval (src/evals.ts removeLeftoverTrials). */
   leftoverTrials?: Record<string, string[]>
+  /** Agents whose earlier trial scratch spaces were cleaned up once (server.ts cleanupTrialSpaces), and when. */
+  trialCleanupDone?: Record<string, string>
   runners: Record<string, RunnerEntry>
   /** Computer join codes (`languid computer invite`), by sha256 of the code: single-use, or reusable (src/enroll.ts). */
   invites?: Record<string, InviteEntry>
