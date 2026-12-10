@@ -5328,6 +5328,14 @@ export function createService(opts: ServeOptions) {
   procedures['ai.languid.eval.examine'] = async (input, caller) => {
     const key = typeof input?.case === 'string' ? input.case : ''
     if (!key) throw invalid('case is required')
+    // Async first (Cameron, 2026-12-10): with `async: true` (the CLI from 1.16.4) it answers at once with a job id, followed
+    // with ai.languid.train.getJob, and a restart runs it again; one per case at a time.
+    if (input?.async === true && typeof input?.__job !== 'string') {
+      const { h, cases } = await ownerEvals(input?.agent, caller)
+      // A case that isn't there is a 404 now, not a job that fails.
+      await cases([key], evalAuthor(input?.by, 'holdout'))
+      return { job: startTrainJob('examine', h.entry.name, caller.did, (id) => procedures['ai.languid.eval.examine']({ ...input, __job: id }, caller), { ...input, agent: h.entry.name, key: `examine:${key}` }) }
+    }
     const by = evalAuthor(input?.by, 'holdout')
     const split = input?.split === 'test' ? 'test' : 'practice'
     const practice = input?.practice === undefined ? 20 : Number(input.practice)
@@ -5464,7 +5472,16 @@ export function createService(opts: ServeOptions) {
   }
   // A checkpoint on the owner's Tinker server (custom-endpoints.ts): its provider, adding the id to the server's models when missing.
   // Several samplers are added in one save (its test message is one probe of the server, not one per checkpoint).
-  const tinkerProvider = async (did: string, sampler: string | string[]) => {
+  // One at a time per owner: two evaluations resumed together (v6 and rl1 after a restart, 2026-12-10) each read the
+  // server's models and saved them with only their own samplers added; the later save dropped the other's, whose every
+  // replay then failed with "unknown model".
+  const tinkerLocks = new Map<string, Promise<unknown>>()
+  const tinkerProvider = (did: string, sampler: string | string[]): Promise<string> => {
+    const next = (tinkerLocks.get(did) ?? Promise.resolve()).catch(() => undefined).then(() => tinkerProviderNow(did, sampler))
+    tinkerLocks.set(did, next)
+    return next
+  }
+  const tinkerProviderNow = async (did: string, sampler: string | string[]) => {
     const { isTinkerServer } = await import('./train-promote.ts')
     const server = customEndpoints.list(did).find((e) => isTinkerServer(e.baseUrl))
     if (!server) throw new Error('Connect Tinker as your own server first, in Model connections.')
@@ -5540,7 +5557,7 @@ export function createService(opts: ServeOptions) {
     // Checkpoints are scored on the agent's fixed sample (the baseline's), so that is what the judge reads.
     const sample = te.sampleFor(eps?.set, cases, { price: priceOf(h, agentModelOf(h)), cap: te.BASELINE_CAP })
     const judgeUsd = te.judgeCost(eps ? te.sampledSet(eps.set, sample) : undefined, { trials: o.trials, evals: sample.cases.length, questions, ...(j ? { judge: isDecisionModel(j.spec) ? { decision: true as const } : { decision: false as const, price: priceOf(h, j.spec) } } : {}) })
-    return tr.evaluateEstimate({ checkpoints: o.checkpoints, ...(freeRun(run) ? { modelUsd: 0 } : {}), judgeUsd, cap: o.cap })
+    return tr.evaluateEstimate({ checkpoints: o.checkpoints, ...((await freeRunOf(h.entry.owner, run)) ? { modelUsd: 0 } : {}), judgeUsd, cap: o.cap })
   }
   const checksFor = async (
     h: Harness,
@@ -5616,11 +5633,38 @@ export function createService(opts: ServeOptions) {
       replays: cur.replays,
       current: { usd: cur.usd, reusable },
       // Checkpoints run on the owner's Tinker server, whose price Languid doesn't know: free for free bases.
-      checkpoints: view.checkpoints.filter((c) => (o.steps ? o.steps.includes(c.step) : true)).map((c) => ({ step: c.step, usd: freeRun(view.run) ? 0 : undefined })),
+      checkpoints: await Promise.all(view.checkpoints.filter((c) => (o.steps ? o.steps.includes(c.step) : true)).map(async (c) => ({ step: c.step, usd: (await freeRunOf(caller.did, view.run)) ? 0 : undefined }))),
       // Evaluating the checkpoints, in the words the CLI and the Evaluate button show.
       evaluate: await checkpointEstimate(h, view.run, eps, gateCases, { checkpoints: view.checkpoints.filter((c) => (o.steps ? o.steps.includes(c.step) : true)).length, trials, cap: te.DEFAULT_MAX_COST }),
     }
   }
+  /**
+   * The base model a run's base comes from at the root: a run started from another run's checkpoint or state (a
+   * tinker:// path) is followed to the run that wrote under that Tinker session, then to its base, and so on (rl1 from
+   * v6's state, v6 from Inkling 2 Mini on the free tier). The path itself when nothing of the owner's wrote it.
+   */
+  const rootBaseOf = async (did: string, base: string): Promise<string> => {
+    const session = (p: string) => /^tinker:\/\/([^/]+)\//.exec(p)?.[1]
+    let at = base
+    for (let hop = 0; hop < 8 && at.startsWith('tinker://'); hop++) {
+      const s = session(at)
+      if (!s) break
+      let parent: import('./training.ts').TrainRun | undefined
+      for (const { key, run } of await training.list(did)) {
+        if (run.base === at) continue
+        const v = run.sampler && session(run.sampler) === s ? undefined : await training.get(did, key).catch((e: unknown) => void log(`training: reading ${key}: ${e instanceof Error ? e.message : e}`))
+        if ((run.sampler && session(run.sampler) === s) || v?.checkpoints.some((c) => session(c.sampler) === s)) {
+          parent = run
+          break
+        }
+      }
+      if (!parent) break
+      at = parent.base
+    }
+    return at
+  }
+  /** Whether a run's checkpoints are on Tinker's free tier, through the runs it started from. */
+  const freeRunOf = async (did: string, run: import('./training.ts').TrainRun) => freeRun(run) || freeRun({ ...run, base: await rootBaseOf(did, run.base) })
   /** Whether a run's checkpoints cost nothing to sample: it started from Tinker's free tier. */
   // A trainer's log may name the base without the suffix (thinkingmachines/Inkling-2-Mini): the free tier covers that model.
   const freeRun = (run: import('./training.ts').TrainRun) => /:free$/.test(run.base) || BASES.some((b) => b.free && b.id.split(':')[0] === run.base.split(':')[0])
@@ -5735,6 +5779,12 @@ export function createService(opts: ServeOptions) {
     return { h, owner, sample, spend, deps, done, line }
   }
 
+  /**
+   * Baselines are off (Cameron, 2026-12-10: "I don't think we need a baseline right now"): nothing paid runs, and the
+   * gate uses fixed bars (training.ts absoluteGate). An agent's evals.baseline, or LANGUID_BASELINES=on for the whole
+   * service, turns them on.
+   */
+  const baselinesOn = (h: Harness | undefined) => process.env.LANGUID_BASELINES === 'on' || (h?.config.evals as { baseline?: boolean } | undefined)?.baseline === true
   /** Change an agent's stored baseline (state.json, one write path). */
   const editBaseline = (agent: string, fn: (b: import('./training.ts').Baseline | undefined) => import('./training.ts').Baseline | undefined) =>
     editTrainingState((st) => {
@@ -5750,6 +5800,7 @@ export function createService(opts: ServeOptions) {
    * (Cameron, 2026-12-10: "Why would that button be visible during a run?").
    */
   const ensureBaseline = async (h: Harness, owner: string, sample: import('./train-eval.ts').Sample) => {
+    if (!baselinesOn(h)) return
     const name = h.entry.name
     const model = agentModelOf(h)
     const b = reads.view().trainingBaselines?.[name]
@@ -5831,7 +5882,7 @@ export function createService(opts: ServeOptions) {
     // complete scores (training.ts keepComplete). A restart while waiting resumes the wait.
     let provider: string | undefined
     if (targets.length) {
-      const free = freeRun(view.run) || targets.some((c) => /:free\b/.test(c.sampler))
+      const free = (await freeRunOf(job.owner, view.run)) || targets.some((c) => /:free\b/.test(c.sampler))
       try {
         const probe = async () => {
           const p = await tinkerProvider(job.owner, targets.map((c) => c.sampler))
@@ -5877,7 +5928,14 @@ export function createService(opts: ServeOptions) {
         log(`grading: ${gradeQueue.length} repl${gradeQueue.length === 1 ? 'y' : 'ies'} waiting from before the restart`)
         void drainGrades()
       }
-      const jobs = ej.unfinishedJobs()
+      // Baselines off: a baseline job queued or running is cancelled, and nothing of it runs.
+      const all = ej.unfinishedJobs()
+      for (const j of all.filter((x) => x.baseline && !baselinesOn(loadedStores.get(x.agent)))) {
+        log(`training: ${j.agent}'s baseline cancelled: baselines are off`)
+        ej.endJob(j.id)
+        editBaseline(j.agent, (had) => (had && had.status === 'running' ? (had.scores ? { ...had, status: 'done' } : undefined) : had))
+      }
+      const jobs = all.filter((x) => !x.baseline || baselinesOn(loadedStores.get(x.agent)))
       for (const j of jobs) {
         if ((j.resumed ?? 0) >= ej.MAX_RESUMES) {
           log(`training: evaluation ${j.id} resumed ${j.resumed} times without finishing; ended`)
@@ -5889,7 +5947,9 @@ export function createService(opts: ServeOptions) {
         startEvalJob(j, true)
       }
       const since = Date.now() - 6 * 3600_000
-      const stopped = (s: import('./training.ts').Scores | undefined) => !!s && (s.status === 'running' || (s.status === 'failed' && /^stopped by a restart/.test(s.error ?? '') && Date.parse(s.at) > since))
+      // Failed because of the service, not the model: a restart, or its sampler lost from the model list by two
+      // evaluations saving it at once ("unknown model", fixed 2026-12-10). Either is the service's to finish.
+      const stopped = (s: import('./training.ts').Scores | undefined) => !!s && (s.status === 'running' || (s.status === 'failed' && /^(stopped by a restart|unknown model )/.test(s.error ?? '') && Date.parse(s.at) > since))
       for (const [owner, keys] of Object.entries(reads.view().trainingRuns ?? {})) {
         if (!keys.length) continue
         for (const { key, run } of await training.list(owner).catch((e: unknown) => (log(`training: listing ${owner}'s runs: ${e instanceof Error ? e.message : e}`), []))) {
@@ -5946,12 +6006,16 @@ export function createService(opts: ServeOptions) {
     const cut = <S extends import('./training.ts').Scores | undefined>(x: S): S => (x && x.status === 'running' && !live ? ({ ...x, status: 'failed', error: 'interrupted' } as S) : x)
     // The agent's baseline for its model now (training.ts Baseline), else a run's own current-model scores (before
     // baselines). A done checkpoint waits on a baseline being made, or one its owner's credit can't pay for.
-    const b = model ? (reads.view().trainingBaselines?.[view.run.agent] as import('./training.ts').Baseline | undefined) : undefined
+    const { absoluteGate } = await import('./training.ts')
+    const on = baselinesOn(h)
+    const b = model && on ? (reads.view().trainingBaselines?.[view.run.agent] as import('./training.ts').Baseline | undefined) : undefined
     const base = b && b.model === model ? b : undefined
     const against = base?.scores?.status === 'done' ? base.scores : base ? undefined : cut(view.run.current)
     for (const c of view.checkpoints) {
       const s = cut(c.scores)
       if (!model) gates[c.step] = { open: false, label: 'Checking' }
+      // Without baselines: fixed bars on the checkpoint's own scores.
+      else if (!on) gates[c.step] = absoluteGate({ ...c, scores: s })
       else if (!against && s?.status === 'done' && base?.status === 'needs-credit') gates[c.step] = { open: false, label: 'Baseline needs credit' }
       else if (!against && s?.status === 'done' && base) gates[c.step] = { open: false, label: 'Waiting on baseline' }
       else gates[c.step] = gateFor({ ...c, scores: s }, against, model)
@@ -5961,7 +6025,7 @@ export function createService(opts: ServeOptions) {
       gates,
       live,
       // The row the page compares with: the agent's baseline when it has one.
-      ...(base ? { baseline: { scores: base.scores, attempt: base.attempt, running: base.status === 'running', model: base.model } } : {}),
+      ...(base && on ? { baseline: { scores: base.scores, attempt: base.attempt, running: base.status === 'running', model: base.model } } : {}),
       // The row shows the model its scores are for; whether that is the agent's model now is its own fact.
       currentName: scored ? (modelNameIn(h, scored) ?? scored.slice(scored.indexOf('/') + 1)) : undefined,
       currentIsNow: !!scored && !!model && scored === model,
@@ -5977,7 +6041,14 @@ export function createService(opts: ServeOptions) {
       const out = new Map<string, string>()
       for (const { key, run } of await training.list(did)) {
         const v = await training.get(did, key).catch((e: unknown) => void log(`training: reading ${key} for checkpoint names: ${e instanceof Error ? e.message : e}`))
-        for (const c of v?.checkpoints ?? []) out.set(c.sampler, `from ${c.name ?? `${run.name} step ${c.step}`}`)
+        for (const c of v?.checkpoints ?? []) {
+          // A checkpoint by its run and step as people say it: "void-tools-v6 · step 150".
+          const named = c.name ? /^(.+?)[-_]step[-_]?(\d+)$/.exec(c.name) : null
+          out.set(c.sampler, `from ${named ? `${named[1]} · step ${named[2]}` : c.name ?? `${run.name} · step ${c.step}`}`)
+          // A path under the same Tinker session (the run's saved state) names the run.
+          const ses = /^tinker:\/\/([^/]+)\//.exec(c.sampler)?.[1]
+          if (ses) out.set(`session:${ses}`, `from ${run.name}`)
+        }
       }
       return out
     }) ?? new Map<string, string>()
@@ -6005,8 +6076,8 @@ export function createService(opts: ServeOptions) {
       })
       const { baselineLine } = await import('./training.ts')
       const b = reads.view().trainingBaselines?.[name] as import('./training.ts').Baseline | undefined
-      const baseline = baselineLine(b && b.model === agentModelOf(h) ? b : undefined, (spec) => modelNameIn(h, spec) ?? spec.slice(spec.indexOf('/') + 1))
-      out.push({ agent: h.entry.agent.handle ?? name, sources: counts.sources, holdout: counts.holdout, evals: gate.length, baseline, ...(checks.length ? { checks } : {}) })
+      const baseline = baselinesOn(h) ? baselineLine(b && b.model === agentModelOf(h) ? b : undefined, (spec) => modelNameIn(h, spec) ?? spec.slice(spec.indexOf('/') + 1)) : undefined
+      out.push({ agent: h.entry.agent.handle ?? name, sources: counts.sources, holdout: counts.holdout, evals: gate.length, ...(baseline ? { baseline } : {}), ...(checks.length ? { checks } : {}) })
     }
     return out
   }
@@ -6021,9 +6092,10 @@ export function createService(opts: ServeOptions) {
     const { gateFor } = await import('./training.ts')
     const h = await store(view.run.agent, caller.did)
     const from = agentModelOf(h)
-    const b = reads.view().trainingBaselines?.[view.run.agent]
+    const { absoluteGate } = await import('./training.ts')
+    const b = baselinesOn(h) ? reads.view().trainingBaselines?.[view.run.agent] : undefined
     const base = b && b.model === from ? b : undefined
-    const gate = gateFor(c, base ? (base.scores?.status === 'done' ? (base.scores as import('./training.ts').Scores) : undefined) : view.run.current, from)
+    const gate = !baselinesOn(h) ? absoluteGate(c) : gateFor(c, base ? (base.scores?.status === 'done' ? (base.scores as import('./training.ts').Scores) : undefined) : view.run.current, from)
     if (!gate.open) throw new Error(`Locked: ${gate.label}.`)
     const provider = await tinkerProvider(caller.did, c.sampler)
     await withLock(h.entry.name, () => h.setModel(provider, c.sampler))
@@ -6137,7 +6209,13 @@ export function createService(opts: ServeOptions) {
       for (const job of resume) {
         log(`training: starting ${job.kind} for ${job.agent} again after a restart (${job.restarts} so far)`)
         const caller = { did: job.owner, via: 'session', handle: reads.view().owners?.[job.owner]?.handle } as Caller
-        const handler = job.kind === 'generate' ? procedures['ai.languid.train.putEpisodes'] : job.kind === 'dataset' ? procedures['ai.languid.train.buildDataset'] : procedures['ai.languid.train.validateChecks']
+        const handler = {
+          generate: procedures['ai.languid.train.putEpisodes'],
+          dataset: procedures['ai.languid.train.buildDataset'],
+          checks: procedures['ai.languid.train.validateChecks'],
+          examine: procedures['ai.languid.eval.examine'],
+          reply: procedures['ai.languid.train.scoreReply'],
+        }[job.kind]
         runTrainJob(job, (id) => handler({ ...job.input, __job: id }, caller))
       }
     })().catch((e) => log(`training: resuming jobs failed: ${e instanceof Error ? e.message : e}`))
@@ -6145,8 +6223,9 @@ export function createService(opts: ServeOptions) {
   /** The running job of an agent's, by kind, for the Training page. */
   const trainJobOf = (agent: string, kind: TrainJob['kind']) => [...trainJobs.values()].find((j) => j.agent === agent && j.kind === kind && j.status === 'running')
   queries['ai.languid.train.getJob'] = async (input, caller) => {
-    trainingCaller(caller)
     const j = typeof input?.job === 'string' ? trainJobs.get(input.job) : undefined
+    // Examining a case is any owner's; the other jobs are Training's.
+    if (j?.kind !== 'examine') trainingCaller(caller)
     if (!j || j.owner !== caller.did) throw new XrpcHttpError(404, 'JobNotFound', 'no such job: the service may have restarted since it began; run it again')
     const { owner: _o, input: _i, savedAt: _s, ...shown } = j
     return shown
@@ -6303,7 +6382,16 @@ export function createService(opts: ServeOptions) {
   }
   // A trainer's reward for one rollout on a training episode: the replayed reply's checks and reward, the way scores
   // count them (flagged checks left out). Held-out episodes are refused: their signal never reaches training.
-  procedures['ai.languid.train.scoreReply'] = async (input, caller) => withEvalRun({ kind: 'reward' }, () => scoreReplyNow(input, caller))
+  // Async first (Cameron, 2026-12-10): with `async: true` it answers at once with a job id, followed with
+  // ai.languid.train.getJob, and a restart runs it again. Without it, it answers when scored, as trainers expect.
+  procedures['ai.languid.train.scoreReply'] = async (input, caller) => {
+    if (input?.async === true && typeof input?.__job !== 'string') {
+      trainingCaller(caller)
+      const { h } = await ownerEvals(input?.agent, caller)
+      return { job: startTrainJob('reply', h.entry.name, caller.did, (id) => procedures['ai.languid.train.scoreReply']({ ...input, __job: id }, caller), { ...input, agent: h.entry.name, key: crypto.randomUUID() }) }
+    }
+    return withEvalRun({ kind: 'reward' }, () => scoreReplyNow(input, caller))
+  }
   const scoreReplyNow: Handler = async (input, caller) => {
     trainingCaller(caller)
     const [te, ep] = await Promise.all([import('./train-eval.ts'), import('./episodes.ts')])
@@ -15265,7 +15353,13 @@ export function createService(opts: ServeOptions) {
       return est ? { usd: est.current.usd, reusable: est.current.reusable, modelName: est.modelName, evaluateLabel: est.evaluate.label, evaluateTag: est.evaluate.tag, evaluateTitle: est.evaluate.title } : undefined
     }, buildData: async (who, key) => {
       await procedures['ai.languid.train.buildDataset']({ key }, who as Caller)
-    }, gates: gatesOf, cases: casesOf, baseName: async (did, base) => (await checkpointNames(did)).get(base), agentsOf: (did) => Object.values(reads.view().agents).filter((a) => a.owner === did).map((a) => ({ name: a.name, did: a.agent.did })) }),
+    }, gates: gatesOf, cases: casesOf, baseName: async (did, base) => {
+      const names = await checkpointNames(did)
+      const exact = names.get(base)
+      if (exact) return exact
+      const s = /^tinker:\/\/([^/]+)\//.exec(base)?.[1]
+      return s ? names.get(`session:${s}`) : undefined
+    }, agentsOf: (did) => Object.values(reads.view().agents).filter((a) => a.owner === did).map((a) => ({ name: a.name, did: a.agent.did })) }),
     ...inboxRoutes(pageCtx, {
       store,
       answerApproval,

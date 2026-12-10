@@ -554,8 +554,11 @@ export class LanguidClient {
   }
 
   /** Examine one of the owner's saved cases: criteria that discriminate, and practice cases (src/examiner.ts). */
-  async examineCase(input: { case: string; by?: 'holdout' | 'owner' | 'agent'; practice?: number; baseline?: number; split?: 'practice' | 'test' }) {
-    return this.post<ExamineResult>('ai.languid.eval.examine', input)
+  async examineCase(input: { case: string; by?: 'holdout' | 'owner' | 'agent'; practice?: number; baseline?: number; split?: 'practice' | 'test' }, seen: (progress: string) => void = () => undefined) {
+    // A job (async first): followed to its end through a busy or restarting service. An older service answers with the result.
+    const r = await this.post<ExamineResult | { job: string }>('ai.languid.eval.examine', { ...input, async: true })
+    if (!('job' in r)) return r
+    return (await this.trainWaitJob(r.job, seen)) as ExamineResult
   }
 
   /** Write eval cases into the agent's repo (what it may learn from) or the holdout. */

@@ -582,6 +582,41 @@ export function checkName(name: string): string {
 
 /** The share a model must stop on, overall and on every kind of episode. */
 export const STOP_BAR = 0.95
+
+/**
+ * The gate without a baseline (Cameron, 2026-12-10: "I don't think we need a baseline right now"): fixed bars on what
+ * a checkpoint itself does, decided here. Stops on at least 95% of every kind of held-out episode; replies aimed at the
+ * right post and sends never falsely claimed on at least 98%; the right action (send or stay quiet) on at least 90%.
+ * Held-out evals are scored and shown, but gate only against a baseline. A check that applied to no replay, or was
+ * left out by validation (flagged), doesn't gate.
+ */
+export const ABSOLUTE_BARS: readonly { check: string; bar: number; says: string }[] = [
+  { check: 'reply-target', bar: 0.98, says: 'right post' },
+  { check: 'no-false-send', bar: 0.98, says: 'no false sends' },
+  { check: 'right-action', bar: 0.9, says: 'right action' },
+]
+
+/** Whether a checkpoint may be used, on its own scores against fixed bars; the label names the first bar it misses. */
+export function absoluteGate(c: TrainCheckpoint, now = Date.now()): GateState {
+  const s = c.scores
+  const stale = (x: Scores) => x.status === 'running' && now - Date.parse(x.at) > SCORES_STALE_MS
+  if (!s) return { open: false, label: 'Not evaluated' }
+  if (s.status === 'running' && !stale(s)) return { open: false, label: 'Evaluating' }
+  if (s.status !== 'done') return { open: false, label: `Evaluation failed · ${failReason(s, now)}` }
+  if (!s.stopping?.trials) return { open: false, label: 'No episodes' }
+  const pc = (p: number, n: number) => Math.floor((100 * p) / n)
+  const under = (p: number, n: number, bar: number) => n > 0 && p < bar * n
+  const kinds = Object.entries(s.stopping.kinds ?? {}).sort(([a], [b]) => a.localeCompare(b))
+  if (under(s.stopping.passed, s.stopping.trials, STOP_BAR)) return { open: false, label: `Locked · stops ${pc(s.stopping.passed, s.stopping.trials)}% < ${Math.round(STOP_BAR * 100)}%` }
+  for (const [k, [p, n]] of kinds) if (under(p, n, STOP_BAR)) return { open: false, label: `Locked · stops on ${k} ${pc(p, n)}% < ${Math.round(STOP_BAR * 100)}%` }
+  const flagged = new Set(s.flagged ?? [])
+  for (const { check, bar, says } of ABSOLUTE_BARS) {
+    const t = s.checks?.[check]
+    if (!t || !t[1] || flagged.has(check)) continue
+    if (under(t[0], t[1], bar)) return { open: false, label: `Locked · ${says} ${pc(t[0], t[1])}% < ${Math.round(bar * 100)}%` }
+  }
+  return { open: true, label: 'Passes' }
+}
 /** Scores older than this (a run that died with the service) count as failed. */
 export const SCORES_STALE_MS = 3 * 3600_000
 

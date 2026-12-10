@@ -2614,7 +2614,7 @@ async function main() {
         if (values.by !== undefined && values.by !== 'holdout' && values.by !== 'owner') throw new UsageError('--by is holdout or owner', cmd)
         const practice = values.practice === undefined ? undefined : Number(values.practice)
         const baseline = values.baseline === undefined ? undefined : Number(values.baseline)
-        const done = await client.examineCase({ case: ref, ...(values.by ? { by: values.by as 'holdout' | 'owner' } : {}), ...(practice !== undefined ? { practice } : {}), ...(baseline !== undefined ? { baseline } : {}) })
+        const done = await client.examineCase({ case: ref, ...(values.by ? { by: values.by as 'holdout' | 'owner' } : {}), ...(practice !== undefined ? { practice } : {}), ...(baseline !== undefined ? { baseline } : {}) }, (p) => console.error(c.dim(p)))
         if (values.json) console.log(JSON.stringify(done, null, 2))
         else {
           console.log(`${c.bold(done.source.case)}  ${done.source.note}  ${c.dim(`(examined with ${done.model})`)}`)

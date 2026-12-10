@@ -40,6 +40,8 @@ const CSS =
   '.tr-part{min-width:0}.tr-part .h{display:flex;justify-content:space-between;gap:var(--s-2);font-size:var(--t-xs);color:var(--muted);padding-bottom:var(--s-1)}.tr-part .h b{font-weight:var(--w-regular);color:var(--fg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tr-part .h span{font-variant-numeric:tabular-nums}' +
   '.tr-part svg{display:block;width:100%;height:3rem;color:var(--fg)}' +
   '.tr-scroll{max-width:46rem;overflow-x:auto}.tr-ck td,.tr-ck th{white-space:nowrap;vertical-align:middle}.tr-ck td.n{text-align:right}.tr-ck th.n{text-align:right}.tr-ck td:last-child{text-align:right;padding-right:0}' +
+  // A locked Use reads as locked, whatever the table's button style.
+  '.tr-ck button:disabled{opacity:.4;cursor:not-allowed;border-color:var(--hair);background:transparent}.tr-ck button:disabled:hover{background:transparent}' +
   '.tr-ck .k-title{display:block}.tr-ck .vs{color:var(--muted)}.tr-ck td:nth-child(n+2){width:1%}.tr-ck td:last-child .k-tag{margin-right:var(--s-2)}.tr-ck form{display:inline}.tr-ck button{height:var(--control-sm);padding:0 var(--s-3);font-size:var(--t-xs)}' +
   '.tr-val{margin:0 0 var(--s-3);padding:0 var(--s-2)}.tr-val td.n,.tr-val th.n{text-align:right;white-space:nowrap}.tr-val td:last-child{text-align:right;width:1%;white-space:nowrap}.tr-cks td.n,.tr-cks th.n{text-align:right;white-space:nowrap}.tr-cks td:first-child{white-space:nowrap}' +
   '.k-head .k-acts{align-items:center}.tr-tags{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:var(--s-1)}' +
@@ -188,27 +190,57 @@ const smooth = (raw: [number, number][]): [number, number][] =>
  * A step series as a line over hairlines (inline SVG, ink on paper, no animation): the value axis on the
  * left with its top, middle and bottom, the steps underneath. `name` is the series as people say it.
  */
-export function lineChart(raw: [number, number][], name: string, empty: string): string {
+export function lineChart(input: [number, number][], name: string, empty: string, o: { zero?: boolean } = {}): string {
+  // In step order, one value per step (the last reported): a series logged in parts, or again after a restart, is
+  // never drawn out of order (2026-12-10: rl1's reward ran off the top of its chart, with a gap in the middle).
+  const byStep = new Map<number, number>()
+  for (const [st, v] of input) if (Number.isFinite(st) && Number.isFinite(v)) byStep.set(st, v)
+  const raw = [...byStep].sort((p, q) => p[0] - q[0])
   if (raw.length < 2) return `<p class="k-empty">${esc(empty)}</p>`
   const points = smooth(raw)
   const s0 = points[0][0]
   const s1 = points[points.length - 1][0]
+  // The domain holds every point drawn, with 5% room above and below; nothing is ever clipped. A reward near 0 keeps
+  // 0 on the axis, so its size reads right.
   const ys = points.map((p) => p[1])
   let lo = Math.min(...ys)
   let hi = Math.max(...ys)
+  if (o.zero && lo > 0 && lo <= (hi - lo) * 0.5) lo = 0
+  if (o.zero && hi < 0 && -hi <= (hi - lo) * 0.5) hi = 0
   if (hi === lo) (hi += 0.5), (lo -= 0.5)
+  const pad = (hi - lo) * 0.05
+  if (!(o.zero && lo === 0)) lo -= pad
+  hi += pad
   const W = 600
   const H = 200
   const x = (st: number) => ((st - s0) / (s1 - s0 || 1)) * W
   const y = (v: number) => 1 + ((hi - v) / (hi - lo)) * (H - 2)
-  const xy = points.map(([st, v]) => `${x(st).toFixed(1)},${y(v).toFixed(1)}`).join(' ')
+  const at = ([st, v]: [number, number]) => `${x(st).toFixed(1)},${y(v).toFixed(1)}`
+  // Steps the trainer didn't report (a gap well over the usual spacing) are a dashed bridge, not a solid line.
+  const gaps = points.slice(1).map((p, i) => p[0] - points[i][0])
+  const usual = [...gaps].sort((p, q) => p - q)[Math.floor(gaps.length / 2)] || 1
+  const runs: [number, number][][] = [[points[0]]]
+  const bridges: string[] = []
+  for (let i = 1; i < points.length; i++) {
+    if (points[i][0] - points[i - 1][0] > Math.max(3 * usual, usual + 2)) {
+      bridges.push(`M${at(points[i - 1])}L${at(points[i])}`)
+      runs.push([])
+    }
+    runs[runs.length - 1].push(points[i])
+  }
+  const line = (r: [number, number][]) =>
+    r.length > 1
+      ? `<polyline fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" vector-effect="non-scaling-stroke" points="${r.map(at).join(' ')}"/>`
+      : `<circle cx="${x(r[0][0]).toFixed(1)}" cy="${y(r[0][1]).toFixed(1)}" r="1.5" fill="currentColor"/>`
   const first = raw[0]
   const last = raw[raw.length - 1]
   return (
     `<div class="tr-chart"><div class="plot"><div class="yl" aria-hidden="true"><span>${fmt(hi)}</span><span>${fmt((hi + lo) / 2)}</span><span>${fmt(lo)}</span></div>` +
-    `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${esc(name)} from ${fmt(first[1])} at step ${first[0]} to ${fmt(last[1])} at step ${last[0]}">` +
+    `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" overflow="visible" role="img" aria-label="${esc(name)} from ${fmt(first[1])} at step ${first[0]} to ${fmt(last[1])} at step ${last[0]}">` +
     `<path d="M0 1H${W}M0 ${H / 2}H${W}M0 ${H - 1}H${W}" stroke="var(--hair)" stroke-width="1" vector-effect="non-scaling-stroke"/>` +
-    `<polyline fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" vector-effect="non-scaling-stroke" points="${xy}"/></svg>` +
+    (bridges.length ? `<path class="gap" d="${bridges.join('')}" fill="none" stroke="currentColor" stroke-width="1.25" stroke-dasharray="3 4" opacity=".55" vector-effect="non-scaling-stroke"/>` : '') +
+    runs.map(line).join('') +
+    `</svg>` +
     `<span></span><div class="ax"><span>Step ${first[0]}</span><span>${esc(name)} ${fmt(last[1])} at step ${last[0]}</span></div></div></div>`
   )
 }
@@ -240,7 +272,7 @@ function partChart(name: string, raw: [number, number][]): string {
 export function rewardChart(series: Record<string, [number, number][]>): string {
   const parts = Object.entries(series).filter(([k, v]) => k.startsWith('reward/') && v.length).sort(([a], [b]) => a.localeCompare(b))
   const mean = series.reward ?? []
-  return lineChart(mean, 'Reward', 'No reward yet.') + (parts.length ? `<div class="tr-parts">${parts.map(([k, v]) => partChart(k.slice('reward/'.length), v)).join('')}</div>` : '')
+  return lineChart(mean, 'Reward', 'No reward yet.', { zero: true }) + (parts.length ? `<div class="tr-parts">${parts.map(([k, v]) => partChart(k.slice('reward/'.length), v)).join('')}</div>` : '')
 }
 
 /** What the holdout gate said about a checkpoint, in a line; undefined when nobody asked. */
@@ -406,7 +438,8 @@ export function runPage(v: RunPageView): Page {
           ['Checks', run.checkEvery ? `Every ${run.checkEvery} steps, and at the end` : 'At the end'],
         ] as [string, string][])
       : []),
-    ['Started from', esc(modelName(run.base))],
+    // The run it started from by name ("void-tools-v6 · step 150"), the Tinker path on hover, as in the subtitle.
+    ['Started from', `<span title="${esc(run.base)}">${esc(v.baseName ? v.baseName.replace(/^from /, '') : modelName(run.base))}</span>`],
     ...(run.worker ? [['Computer', esc(run.worker)] as [string, string]] : []),
   ]))
   const err = run.status === 'failed' && run.error ? notice({ text: run.error, error: true }) : ''

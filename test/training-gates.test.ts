@@ -167,7 +167,7 @@ test('the run page: status, cost, reward and its parts, checkpoints with scores 
   assert.match(html, /Done/)
   assert.match(html, /\$3\.50/)
   assert.match(html, /aria-label="Reward from 0\.200 at step 0 to 0\.500 at step 2"/)
-  assert.match(html, /<div class="yl" aria-hidden="true"><span>0\.500<\/span><span>0\.350<\/span><span>0\.200<\/span><\/div>/)
+  assert.match(html, /<div class="yl" aria-hidden="true"><span>0\.515<\/span><span>0\.350<\/span><span>0\.185<\/span><\/div>/)
   assert.match(html, /<b title="stopped">stopped<\/b><span>0\.900<\/span>/)
   assert.match(html, /<b title="grounded">grounded<\/b>/)
   assert.match(html, /Grok 4\.7<\/span><span class="tr-sampler">fern now/)
@@ -296,4 +296,34 @@ test('a baseline sample: fixed, stratified by kind, within the cap at the agent�
   assert.equal(baselineLine(undefined, name), 'Baseline · made when a checkpoint is first evaluated')
   assert.equal(baselineLine({ model: 'xai/grok-4.7', sample: s, status: 'needs-credit', at }, name), 'Baseline · Grok 4.7 · needs credit')
   assert.equal(baselineLine({ model: 'xai/grok-4.7', sample: s, status: 'done', scores: scores({ at: '2026-12-10T18:00:00Z' }), at }, name), 'Baseline · Grok 4.7 · evals 90% · stops 99% · Dec 10')
+})
+
+test('the reward chart holds every point: steps in order, room above and below, 0 kept near it, gaps dashed', async () => {
+  const { lineChart } = await import('../src/training-page.ts')
+  // rl1-like: logged in two parts, out of order and once again after a restart, rising to about 2.5, steps 11–29 missing.
+  const pts: [number, number][] = [[30, 2.1], [31, 2.3], [32, 2.5], [1, 0.4], [2, 0.6], [3, 0.9], [4, 1.1], [5, 1.2], [6, 1.25], [7, 1.3], [8, 1.4], [9, 1.5], [10, 1.6], [32, 2.45]]
+  const html = lineChart(pts, 'Reward', 'none', { zero: true })
+  const ys = [...html.matchAll(/points="([^"]+)"/g)].flatMap((m) => m[1].split(' ').map((p) => Number(p.split(',')[1])))
+  assert.ok(ys.every((v) => v >= 0 && v <= 200), `every point inside the plot: ${ys}`)
+  const [top, , bottom] = [...html.matchAll(/<span>([\d.]+)<\/span>/g)].map((m) => Number(m[1]))
+  assert.ok(top >= 2.45 && bottom === 0, `axis from 0 to above the peak: ${bottom}–${top}`)
+  assert.match(html, /class="gap"[^>]*stroke-dasharray/, 'the missing steps as a dashed bridge')
+  assert.equal((html.match(/<polyline/g) ?? []).length, 2, 'two solid runs either side of it')
+  assert.match(html, /Reward 2\.45 at step 32/, 'the last value reported for a step is the one shown')
+})
+
+test('without a baseline, the gate is fixed bars on the checkpoint itself; the label names the first one missed', async () => {
+  const { absoluteGate } = await import('../src/training.ts')
+  const g = (o: Partial<Scores>) => absoluteGate(ck(scores({ checks: {}, ...o })), now)
+  const ok = { passed: 99, trials: 100, kinds: { inbound: [60, 60], echo: [39, 40] } as Record<string, [number, number]> }
+  assert.deepEqual(g({ stopping: ok, checks: { 'reply-target': [49, 50], 'no-false-send': [100, 100], 'right-action': [91, 100] } }), { open: true, label: 'Passes' })
+  assert.equal(g({ stopping: { passed: 91, trials: 100 } }).label, 'Locked · stops 91% < 95%')
+  assert.equal(g({ stopping: { passed: 97, trials: 100, kinds: { inbound: [60, 60], echo: [37, 40] } } }).label, 'Locked · stops on echo 92% < 95%')
+  assert.equal(g({ stopping: ok, checks: { 'reply-target': [47, 50] } }).label, 'Locked · right post 94% < 98%')
+  assert.equal(g({ stopping: ok, checks: { 'no-false-send': [97, 100] } }).label, 'Locked · no false sends 97% < 98%')
+  assert.equal(g({ stopping: ok, checks: { 'right-action': [85, 100] } }).label, 'Locked · right action 85% < 90%')
+  assert.equal(g({ stopping: ok, checks: { 'right-action': [85, 100] }, flagged: ['right-action'] }).label, 'Passes', 'a check validation left out does not gate')
+  assert.equal(g({ stopping: ok, evals: { passed: 1, trials: 40 } }).label, 'Passes', 'held-out evals are shown, not gated, without a baseline')
+  assert.equal(g({ status: 'failed', error: 'stopped by a restart: evaluate it again' }).label, 'Evaluation failed · stopped by a restart')
+  assert.equal(absoluteGate(ck(), now).label, 'Not evaluated')
 })
