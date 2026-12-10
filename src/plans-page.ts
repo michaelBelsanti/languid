@@ -49,7 +49,7 @@ const cell = (v: string | boolean) => (v === true ? CHECK : v === false ? NO : `
 const CSS =
   '.pl{padding:var(--s-6) 0 var(--s-7)}' +
   '.pl h1{font-size:var(--d-xl);line-height:1.05;margin:0 0 var(--s-3)}' +
-  '.pl .pl-lede{margin:0 0 var(--s-6);font-size:var(--t-lg);color:var(--ink2);line-height:1.5;max-width:34rem}' +
+  '.pl .pl-lede{margin:0 0 var(--s-6);font-size:var(--t-lg);color:var(--ink2);line-height:1.5;max-width:40rem}' +
   '.pl .notice,.pl .error{margin:0 0 var(--s-5)}' +
   // The table breaks out of the reading column to fit five tiers.
   '.pl-grid{width:100%;border-collapse:collapse;table-layout:fixed}' +
@@ -155,7 +155,7 @@ export function plansPage(v: PlansView): Page {
     'Plans · Languid',
     `<style>${CSS}</style><section class="pl">` +
       `<h1>Support Languid</h1>` +
-      `<p class="pl-lede">One person builds Languid. A monthly plan keeps it going, and every plan gives you model credit back.</p>` +
+      `<p class="pl-lede">Languid offers plans designed to support development of the project. They are not competitive with inference plans from foundation labs — if you need the most intelligence possible, use them instead.</p>` +
       notice +
       next +
       grid +
