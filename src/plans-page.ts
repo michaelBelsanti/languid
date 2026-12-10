@@ -28,11 +28,11 @@ type Perk = { label: string; sub: string; at: (usd: number) => string | boolean;
 
 function perkRows(markupPct: number): Perk[] {
   return [
-    { label: 'Model credit each month', sub: 'Half of your plan, for Languid’s hosted model, web search and Auto approvals', at: (usd) => dollars(supportCredit(usd)) },
-    { label: 'Agent accounts', sub: 'Agents with their own handle, run by Languid', at: (usd) => (SUPPORT_AGENT_ACCOUNTS[usd] ? String(SUPPORT_AGENT_ACCOUNTS[usd]) : false) },
-    { label: `No ${markupPct}% fee on credit`, sub: 'Credit you buy costs what the provider charges', at: (usd) => usd >= SUPPORT_NO_MARKUP_FROM },
-    { label: 'Early access', sub: 'New features before they open to everyone', at: (usd) => usd >= SUPPORT_EARLY_FROM },
-    { label: 'Cloud sandbox', sub: 'A Linux computer for your agents, with a volume for files', at: (usd) => usd >= SUPPORT_SANDBOX_FROM },
+    { label: 'Model credit each month', sub: 'Languid’s model, web search and Auto', at: (usd) => dollars(supportCredit(usd)) },
+    { label: 'Agent accounts', sub: 'Agents with their own handle', at: (usd) => (SUPPORT_AGENT_ACCOUNTS[usd] ? String(SUPPORT_AGENT_ACCOUNTS[usd]) : false) },
+    { label: `No ${markupPct}% fee on credit`, sub: 'Credit costs what the provider charges', at: (usd) => usd >= SUPPORT_NO_MARKUP_FROM },
+    { label: 'Early access', sub: 'New features before everyone else', at: (usd) => usd >= SUPPORT_EARLY_FROM },
+    { label: 'Cloud sandbox', sub: 'A Linux computer with a volume for files', at: (usd) => usd >= SUPPORT_SANDBOX_FROM },
     { label: 'Training', sub: 'Fine-tune models for your agents', at: (usd) => usd >= SUPPORT_TRAINING_FROM, soon: true },
   ]
 }
@@ -54,10 +54,10 @@ const CSS =
   // The table breaks out of the reading column to fit five tiers.
   '.pl-grid{width:100%;margin-top:var(--s-5);border-collapse:collapse;table-layout:fixed}' +
   '.pl-grid th,.pl-grid td{padding:var(--s-3) var(--s-3);border-bottom:var(--hairline) solid var(--hair);text-align:center;vertical-align:middle;font-weight:var(--w-regular)}' +
-  '.pl-grid col.pl-lab{width:19rem}.pl-grid th[scope=row]{text-align:left;padding-left:0}' +
+  '.pl-grid col.pl-lab{width:21rem}.pl-grid th[scope=row]{text-align:left;padding-left:0}' +
   '.pl-grid th[scope=row] b{display:block;font-weight:var(--w-medium);font-size:var(--t-md);line-height:1.5rem;color:var(--fg)}' +
-  // Each value sits on its row's label line, not in the middle of the label and its description.
-  '.pl-grid tbody td{vertical-align:top}.pl-grid tbody td>*{display:inline-flex;align-items:center;justify-content:center;height:1.5rem;vertical-align:top}.pl-grid th[scope=row]>span{display:block;margin-top:2px;font-size:var(--t-sm);color:var(--muted);line-height:1.35}' +
+  // Every row the same height, its values centred in it (Cameron, 2026-12-10: "the numbers should be centered").
+  '.pl-grid tbody tr{height:4.5rem}.pl-grid tbody th,.pl-grid tbody td{padding-top:var(--s-3);padding-bottom:var(--s-3)}.pl-grid th[scope=row]>span{display:block;margin-top:2px;font-size:var(--t-sm);color:var(--muted);line-height:1.35}' +
   '.pl-grid thead th{vertical-align:bottom;padding-top:0;padding-bottom:var(--s-4)}' +
   '.pl-grid tfoot td,.pl-grid tfoot th{border-bottom:0;padding-top:var(--s-4)}' +
   '.pl-usd{display:block;font-family:Comfortaa,"Libre Franklin",system-ui,sans-serif;font-size:var(--d-lg);line-height:1;font-variant-numeric:tabular-nums;color:var(--fg)}' +
@@ -87,6 +87,7 @@ const CSS =
   '.pl-every ul{list-style:none;margin:0;padding:0;border-top:var(--hairline) solid var(--hair)}' +
   '.pl-every li{margin:0;padding:var(--s-3) var(--s-2);border-bottom:var(--hairline) solid var(--hair);font-size:var(--t-md);color:var(--ink2);text-indent:0}.pl-every li::before{content:none}' +
   '.pl-every ul.pl-wall{display:flex;flex-wrap:wrap;gap:var(--s-2) var(--s-4);border:0;padding:var(--s-2) 0}.pl-every ul.pl-wall li{border:0;padding:0}.pl-wall .pl-anon{color:var(--muted)}' +
+  '@media(max-width:69.99rem){.pl-grid col.pl-lab{width:18.5rem}}' +
   '@media(max-width:55.99rem){.pl{padding-top:var(--s-4)}.pl-grid{display:none}.pl-cards{display:block}.pl-every li{padding:var(--s-3) var(--s-1)}}'
 
 const dollars = (n: number) => (Number.isInteger(n) ? `$${n}` : `$${n.toFixed(2)}`)
