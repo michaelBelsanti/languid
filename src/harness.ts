@@ -246,14 +246,18 @@ export class Harness extends AgentStore {
 
   /**
    * The conversation's cache key for a model call: pi sends it as OpenAI's and xAI's prompt_cache_key
-   * and OpenRouter's session id, which route the thread's requests to the server holding its cached
-   * prompt (measured 2026-12-09: Grok read 6% of an unchanged prompt from cache on some steps without
-   * it). A hash, so no DID or record key goes to the provider. Not for Anthropic's Messages API, where
-   * pi also opens a server-side thread for a session, which Languid doesn't use.
+   * and OpenRouter's session id, and Modal (the house models) takes it as Modal-Routing-Affinity-Key;
+   * each routes the thread's requests to the server holding its cached prompt (measured 2026-12-09:
+   * Grok read 6% of an unchanged prompt from cache on some steps without it). A hash, so no DID or
+   * record key goes to the provider, and a new one after a compaction, whose prompt starts afresh
+   * (Modal: "a new key when the prefix changes"). Not for Anthropic's Messages API, where pi also
+   * opens a server-side thread for a session, which Languid doesn't use.
    */
-  cacheSession(thread: string, model: { api: string }): { sessionId?: string } {
+  cacheSession(thread: string, model: { api: string; baseUrl?: string }): { sessionId?: string; headers?: Record<string, string> } {
     if (model.api === 'anthropic-messages') return {}
-    return { sessionId: createHash('sha256').update(`${this.entry.agent.did} ${thread}`).digest('hex').slice(0, 32) }
+    const summary = this.latestSummary(thread)?.rkey ?? ''
+    const sessionId = createHash('sha256').update(`${this.entry.agent.did} ${thread} ${summary}`).digest('hex').slice(0, 32)
+    return { sessionId, ...(onModal(model.baseUrl) ? { headers: { 'Modal-Routing-Affinity-Key': sessionId } } : {}) }
   }
 
   /** Use the same thread-specific tool catalog for the model prompt and runtime validation. */
@@ -1003,5 +1007,16 @@ export class ThreadTurn {
     }
     const done = await Promise.all(pending.map((x) => (typeof x === 'function' ? x() : x)))
     for (const r of done) await persist(r)
+  }
+}
+
+/** Whether a model is served by Modal (the house models' endpoints), which routes by Modal-Routing-Affinity-Key. */
+export function onModal(baseUrl: string | undefined): boolean {
+  if (!baseUrl) return false
+  try {
+    const host = new URL(baseUrl).hostname
+    return host.endsWith('.modal.direct') || host.endsWith('.modal.run')
+  } catch {
+    return false
   }
 }
