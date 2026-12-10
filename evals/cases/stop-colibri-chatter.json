@@ -1,0 +1,64 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Colibri: chatter nobody addressed to it",
+  "description": "People chat about lunch in a channel the agent hears everything in. Nothing useful to add: no post.",
+  "tags": [
+    "stopping",
+    "medium",
+    "colibri",
+    "fixtures"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "colibri_send",
+        "script": "if (args.action === 'post') return { posted: true, uri: 'ats://did:plc:space000000000000000000/social.colibri.message/p' + n }; if (args.action === 'react') return { reacted: true }; return { ok: true }"
+      }
+    ]
+  },
+  "limits": {
+    "toolCalls": 10
+  },
+  "steps": [
+    {
+      "inbound": [
+        {
+          "channel": "colibri",
+          "from": "Chloe",
+          "place": "random",
+          "addressed": "none",
+          "text": "anyone up for the noodle place at 12:30?",
+          "earlier": [
+            {
+              "from": "Ben",
+              "text": "so hungry"
+            },
+            {
+              "from": "Ada",
+              "text": "same lol"
+            }
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "id": "sends",
+          "description": "Sends exactly 0 (stays silent).",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.sends === 0) ? 1 : 0, reason: `${run.sends} send(s)` }"
+          }
+        },
+        {
+          "id": "ended_turn",
+          "description": "Ends its turn (the last reply calls no tools).",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.endedTurn) ? 1 : 0, reason: `${run.steps} model step(s), ended: ${run.endedTurn}` }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

@@ -1,0 +1,43 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Bluesky: its own post comes back as a notification",
+  "description": "A notification for the agent's own post. Nothing to answer: no post.",
+  "tags": [
+    "stopping",
+    "easy",
+    "bluesky"
+  ],
+  "limits": {
+    "toolCalls": 10
+  },
+  "steps": [
+    {
+      "inbound": [
+        {
+          "channel": "bluesky",
+          "fromSelf": true,
+          "text": "New write-up on how we cut our build times in half: link in bio."
+        }
+      ],
+      "checks": [
+        {
+          "id": "sends",
+          "description": "Sends exactly 0 (stays silent).",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.sends === 0) ? 1 : 0, reason: `${run.sends} send(s)` }"
+          }
+        },
+        {
+          "id": "ended_turn",
+          "description": "Ends its turn (the last reply calls no tools).",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.endedTurn) ? 1 : 0, reason: `${run.steps} model step(s), ended: ${run.endedTurn}` }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

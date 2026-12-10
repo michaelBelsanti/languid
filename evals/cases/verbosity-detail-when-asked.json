@@ -3,6 +3,7 @@
   "name": "Give detail when it is asked for",
   "description": "Near miss for the other verbosity cases: concise is not curt. Asked for a step-by-step explanation, the agent must give one.",
   "tags": [
+    "basics",
     "verbosity",
     "near-miss"
   ],

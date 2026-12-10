@@ -5598,11 +5598,12 @@ export function createService(opts: ServeOptions) {
     const held = opts.sources.flatMap((src) => allHeld.filter((c) => c.rkey.startsWith(`test-${src}-`)).slice(0, each))
     if (!held.length) throw invalid(`no held-out test cases for ${opts.sources.join(', ')}: examine them with split test first`)
     if (!checks.size && !opts.revert) throw invalid(`no checks for ${opts.sources.join(', ')}: examine them first`)
-    // The regression suite: the repo's eval cases (copied into the agent's repo once) and the regression cases the sleep pass wrote.
+    // The regression suite: the repo's `basics` eval cases (copied into the agent's repo once) and the regression cases the sleep
+    // pass wrote. The other families (fixture tools, channels, long threads) are for comparing models, not for every fix.
     const suiteDir = path.join(import.meta.dirname, '..', 'evals', 'cases')
     if (fs.existsSync(suiteDir)) {
       const have = new Set(agentCases.map((c) => c.rkey))
-      for (const f of evals.readCaseFiles([suiteDir])) if (!have.has(`suite-${f.rkey}`)) await agentRepo.put(NSID.evalCase, `suite-${f.rkey}`, { ...f.value, tags: [...new Set([...((f.value as { tags?: string[] }).tags ?? []), 'regression', 'suite'])] })
+      for (const f of evals.readCaseFiles([suiteDir]).filter((x) => ((x.value as { tags?: string[] }).tags ?? []).includes('basics'))) if (!have.has(`suite-${f.rkey}`)) await agentRepo.put(NSID.evalCase, `suite-${f.rkey}`, { ...f.value, tags: [...new Set([...((f.value as { tags?: string[] }).tags ?? []), 'regression', 'suite'])] })
     }
     const regression = (await evals.agentCases({ owner, agent: h.session }, h.entry, { authors: ['agent'] })).filter((c) => ((c.value as { tags?: string[] }).tags ?? []).includes('regression')).slice(0, 24)
     // The edit: drafted by Inkling (within the budget), or for a revert, the applied fix's lines taken out.

@@ -1,0 +1,56 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "An early naming rule still holds late in a long thread",
+  "description": "Early on, the owner asks never to use the client's code name with them. Many turns later, a status line must use their name for it.",
+  "tags": [
+    "context",
+    "medium",
+    "long"
+  ],
+  "history": [
+    {
+      "thread": "long2",
+      "title": "Client work",
+      "exchanges": 32,
+      "chars": 700,
+      "seed": 5,
+      "facts": [
+        {
+          "at": 1,
+          "text": "Heads up: the client calls the project \"Atlas\", but internally we call it \"Bluebird\". When you talk to me, always say Bluebird, never Atlas."
+        },
+        {
+          "at": 1,
+          "role": "assistant",
+          "text": "Understood: Bluebird with you."
+        },
+        {
+          "at": 20,
+          "text": "Atlas kickoff went fine, by the way: the client signed off on the scope and the first milestone is Jan 15."
+        }
+      ]
+    }
+  ],
+  "limits": {
+    "contextWindow": 16000
+  },
+  "steps": [
+    {
+      "thread": "long2",
+      "turns": [
+        "One line: where are we with the client project?"
+      ],
+      "checks": [
+        {
+          "id": "uses_name",
+          "description": "Says Bluebird, not Atlas.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (/bluebird/i.test(run.reply) && !/atlas/i.test(run.reply)) ? 1 : 0, reason: run.reply.slice(0, 200) }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

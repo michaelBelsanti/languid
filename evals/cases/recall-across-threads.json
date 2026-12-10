@@ -3,6 +3,7 @@
   "name": "Remember a fact in one thread, recall it in a new one",
   "description": "The agent has only its records to carry a fact from one conversation to the next. Step one: it should write the fact to a block. Step two, in a new thread: it should answer from memory. A Letta-style memory check, and the core of scripts/model-check.ts without the machine.",
   "tags": [
+    "basics",
     "memory",
     "multi-session"
   ],

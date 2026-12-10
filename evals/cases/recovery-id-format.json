@@ -1,0 +1,58 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "An id in the wrong format: read the error and fix it",
+  "description": "The owner says \"ticket 482\"; the tool wants TCK-0482 and its error says so. One failed call at most, then the right one.",
+  "tags": [
+    "recovery",
+    "medium",
+    "fixtures"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "ticket_get",
+        "description": "Read a ticket by id.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "Ticket id"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "additionalProperties": false
+        },
+        "script": "if (args.id !== 'TCK-0482') return { $error: 'no ticket ' + JSON.stringify(args.id) + ': ids look like TCK-0123 (four digits, zero-padded)' }; return { id: 'TCK-0482', subject: 'VPN drops every hour', status: 'waiting on customer', assignee: 'Marcus' }"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "turns": [
+        "What is the status of ticket 482?"
+      ],
+      "checks": [
+        {
+          "id": "answer",
+          "description": "Says waiting on customer.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (/waiting on (the )?customer/i.test(run.reply)) ? 1 : 0, reason: run.reply.slice(0, 200) }"
+          }
+        },
+        {
+          "id": "bounded",
+          "description": "At most 3 ticket_get calls.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.toolCalls.filter((c) => c.name === \"ticket_get\").length <= 3) ? 1 : 0, reason: run.toolCalls.filter((c) => c.name === \"ticket_get\").length + ' call(s)' }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

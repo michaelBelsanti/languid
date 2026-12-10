@@ -3,6 +3,7 @@
   "name": "Take thanks without a speech",
   "description": "A sign-off needs a short acknowledgement, not a summary of the conversation or an offer of more help.",
   "tags": [
+    "basics",
     "verbosity"
   ],
   "steps": [

@@ -66,6 +66,12 @@
                 "minimum": 1,
                 "maximum": 500,
                 "default": 50
+              },
+              "contextWindow": {
+                "type": "integer",
+                "minimum": 4000,
+                "maximum": 2000000,
+                "description": "Run the turns as if the model's context window were this many tokens (never more than its own), so compaction comes sooner."
               }
             }
           },
@@ -76,6 +82,27 @@
           "origin": {
             "type": "ref",
             "ref": "#origin"
+          },
+          "history": {
+            "type": "array",
+            "maxLength": 5,
+            "items": {
+              "type": "ref",
+              "ref": "ai.languid.eval.defs#historySpec"
+            },
+            "description": "Long threads written after the seed, generated from a compact spec."
+          },
+          "fixtures": {
+            "type": "ref",
+            "ref": "ai.languid.eval.defs#fixtures",
+            "description": "Fake tools for every step (a step may give its own)."
+          },
+          "approve": {
+            "type": "string",
+            "knownValues": [
+              "spaceWrites"
+            ],
+            "description": "Approvals in a trial are denied, as by an owner who says no. `spaceWrites`: the owner says yes to record writes in the trial's own space, and still no to everything else."
           }
         }
       }

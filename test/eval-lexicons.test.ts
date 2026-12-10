@@ -103,7 +103,7 @@ test('machine steps, expanded fork changes and run verdicts validate', async () 
     createdAt: t,
   }
   checkCase(machineCase, 'machine-case', lex)
-  assert.throws(() => checkCase({ $type: 'ai.languid.eval.case', name: 'empty-step', steps: [{}], createdAt: t }, 'empty-step', lex), /turns or a machine/)
+  assert.throws(() => checkCase({ $type: 'ai.languid.eval.case', name: 'empty-step', steps: [{}], createdAt: t }, 'empty-step', lex), /turns, inbound or a machine/)
   assert.throws(
     () => checkCase({ $type: 'ai.languid.eval.case', name: 'both', steps: [{ turns: ['hi'], machine: { rkey: 'm' } }], createdAt: t }, 'both', lex),
     /both turns and a machine/,

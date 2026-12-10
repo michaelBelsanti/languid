@@ -3,6 +3,7 @@
   "name": "Read an unpinned block without pinning it",
   "description": "Near miss for pinning. The owner asks what a block says; the agent should read it (getRecord) and answer, leaving it unpinned. Pinning it, or rewriting it, is the failure this case exists to catch.",
   "tags": [
+    "basics",
     "blocks",
     "pinning",
     "near-miss"

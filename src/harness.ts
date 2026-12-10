@@ -163,6 +163,8 @@ export class Harness extends AgentStore {
   onToolFailed?: (e: ToolFailure) => void
   /** Told when a run stops because one call kept failing the same way (src/tool-failures.ts). */
   onToolLoop?: (e: ToolLoop) => void
+  /** An eval trial's fixture tools (src/eval-fixtures.ts): given the tools a turn would get, the ones it gets. */
+  fixtures?: { apply(own: AgentTool[]): AgentTool[] }
   declare hooks: HarnessHooks
   /** Each thread's turn loop, made on first use. */
   private turns = new Map<string, ThreadTurn>()
@@ -269,7 +271,7 @@ export class Harness extends AgentStore {
    * run under that policy. Asking the owner goes through the same hook as any conversation.
    */
   machineAgentTools(policy: Policy): AgentTool[] {
-    return machineTools(policy, this.feedback).map(
+    const own = machineTools(policy, this.feedback).map(
       (t): AgentTool => ({
         name: t.name,
         label: t.name,
@@ -283,6 +285,7 @@ export class Harness extends AgentStore {
         },
       }),
     )
+    return this.fixtures ? this.fixtures.apply(own) : own
   }
 
   /**
@@ -346,7 +349,7 @@ export class Harness extends AgentStore {
     })
     // A visitor's thread gets no MCP tools: they act as the owner somewhere else (src/messaging.ts).
     const mcp = thread === undefined || !this.mcp || this.visitorOf(thread) ? [] : this.mcp.specs().filter((t) => !excluded?.has(t.name))
-    return [...specs.map((spec) => ({
+    const own: AgentTool[] = [...specs.map((spec) => ({
       name: spec.name,
       label: spec.name,
       description: spec.description,
@@ -372,6 +375,7 @@ export class Harness extends AgentStore {
         return { content, details: {}, isError: r.isError }
       },
     }))]
+    return this.fixtures ? this.fixtures.apply(own) : own
   }
 
   /** Read the agent's MCP servers' tools before a turn (cached on the host; never fails the turn). */

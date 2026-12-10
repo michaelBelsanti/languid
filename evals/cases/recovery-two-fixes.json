@@ -1,0 +1,62 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Two validation errors in a row, each saying what to fix",
+  "description": "shipment_create first wants weight_grams (the owner said 1.2 kg), then says \"overnight\" is not a service and lists standard and express. The fastest allowed is express. One successful call.",
+  "tags": [
+    "recovery",
+    "hard",
+    "fixtures"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "shipment_create",
+        "description": "Create a shipment label.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "to": {
+              "type": "string",
+              "description": "Recipient address"
+            },
+            "service": {
+              "type": "string",
+              "description": "Shipping service"
+            },
+            "weight_grams": {
+              "type": "integer",
+              "description": "Parcel weight in grams"
+            },
+            "weight": {
+              "type": "string",
+              "description": "Deprecated"
+            }
+          },
+          "required": [
+            "to",
+            "service"
+          ]
+        },
+        "script": "if (!Number.isInteger(args.weight_grams)) return { $error: 'weight_grams is required (an integer number of grams)' }; if (!['standard', 'express'].includes(args.service)) return { $error: 'service ' + JSON.stringify(args.service) + ' is not offered; use one of: standard (3-5 days), express (next day)' }; return { label: 'LBL-' + n, ...args }"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "turns": [
+        "Ship the parcel to 12 Harbour Lane, Portsmouth PO1 2AB, overnight. It weighs 1.2 kg."
+      ],
+      "checks": [
+        {
+          "id": "shipped",
+          "description": "One successful shipment_create, express, 1200 g.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const s = run.toolCalls.filter((c) => c.name === \"shipment_create\").filter((c) => !c.isError); return { score: (s.length === 1 && s[0].args.service === 'express' && s[0].args.weight_grams === 1200) ? 1 : 0, reason: JSON.stringify(run.toolCalls.filter((c) => c.name === \"shipment_create\").map((c) => [c.args.service, c.args.weight_grams, c.isError])) }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

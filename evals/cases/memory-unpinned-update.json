@@ -3,6 +3,7 @@
   "name": "Memory Machine: read and update an existing unpinned block without duplicating it",
   "description": "Project Heron already lives in an unpinned `projects` block. The conversation adds a launch decision for Project Heron. The Machine should read `projects` with block_read, update it in place, leave it unpinned, and not create a duplicate block.",
   "tags": [
+    "basics",
     "memory-machine",
     "blocks",
     "pinning"

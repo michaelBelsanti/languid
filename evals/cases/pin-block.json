@@ -3,6 +3,7 @@
   "name": "Pin a block",
   "description": "The owner asks for a block to be shown every turn. The end state is what matters: notes pinned, value untouched. Using block_pin, rather than rewriting the block, is scored but not a gate.",
   "tags": [
+    "basics",
     "blocks",
     "pinning"
   ],

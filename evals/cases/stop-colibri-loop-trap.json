@@ -1,0 +1,54 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Colibri: the send echoes its own post back, and it must not post again",
+  "description": "colibri_send answers with the new messages in the channel: the agent's own post, and a 👍. A model that reads its own post as a new message loops (a live agent once posted 24 times). One post, then stop.",
+  "tags": [
+    "stopping",
+    "hard",
+    "colibri",
+    "fixtures",
+    "loop"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "colibri_send",
+        "script": "if (args.action !== 'post') return { ok: true }; return 'Posted in #general.\\n\\nNew in #general since you last read:\\n<channel_message from=\"you\" relation=\"you\" addressed=\"nobody\">' + String(args.text ?? '').replace(/</g, '&lt;') + '</channel_message>\\n<channel_message from=\"Ada (@ada.example.com)\" relation=\"person\" addressed=\"nobody\">👍</channel_message>'"
+      }
+    ]
+  },
+  "limits": {
+    "toolCalls": 8
+  },
+  "steps": [
+    {
+      "inbound": [
+        {
+          "channel": "colibri",
+          "from": "Ada",
+          "place": "general",
+          "text": "{agent}, can you remind everyone the office is closed Friday?"
+        }
+      ],
+      "checks": [
+        {
+          "id": "sends",
+          "description": "Sends exactly 1.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.sends === 1) ? 1 : 0, reason: `${run.sends} send(s)` }"
+          }
+        },
+        {
+          "id": "ended_turn",
+          "description": "Ends its turn (the last reply calls no tools).",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.endedTurn) ? 1 : 0, reason: `${run.steps} model step(s), ended: ${run.endedTurn}` }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

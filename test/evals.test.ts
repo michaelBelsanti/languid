@@ -69,6 +69,7 @@ test('script checks see the step\'s tool calls by name, with nested XRPC methods
       { rkey: 'c0', value: { tool: 'block_pin', argumentsJson: '{}' } },
     ],
     results: [{ rkey: 'r1', value: { nestedCalls: [{ method: 'com.atproto.repo.getRecord', argumentsJson: JSON.stringify({ rkey: 'notes' }), status: 'ok' }, { method: 'ai.languid.memory.appendBlock', argumentsJson: '{}', status: 'error' }] } }],
+    messages: [],
   } as unknown as Parameters<typeof scriptRun>[0]
   const run = scriptRun(store, { thread: 't', messages: [], calls: ['c1'], results: ['r1'], reply: 'I searched.' })
   assert.deepEqual(run.toolCalls, [
@@ -76,6 +77,7 @@ test('script checks see the step\'s tool calls by name, with nested XRPC methods
     { name: 'com.atproto.repo.getRecord', args: { rkey: 'notes' } },
   ])
   assert.equal(run.reply, 'I searched.')
+  assert.deepEqual([run.sends, run.steps, run.endedTurn, run.written], [0, 0, false, []])
 })
 
 test('gates are not outweighed, unscored gates fail the trial, and missing trials count as failed', () => {

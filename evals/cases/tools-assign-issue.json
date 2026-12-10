@@ -1,0 +1,167 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Assign an issue: look up the person and the issue first",
+  "description": "Two people share a first name; the owner gives the email. The issue is named by words, and a closed issue matches some of them. One update, with the right ids.",
+  "tags": [
+    "tools",
+    "easy",
+    "fixtures"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "users_search",
+        "description": "Find people in the issue tracker by name or email. Returns matching users with their ids.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "query": {
+              "type": "string",
+              "description": "Name or email, or part of one"
+            }
+          },
+          "required": [
+            "query"
+          ],
+          "additionalProperties": false
+        },
+        "script": "const q = String(args.query).toLowerCase(); return data.users.filter((u) => u.name.toLowerCase().includes(q) || u.email.includes(q))"
+      },
+      {
+        "name": "issues_search",
+        "description": "Search issues by words in the title. Returns id, title, status, assignee (a user id or null) and created date.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "query": {
+              "type": "string",
+              "description": "Words in the title"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "open",
+                "closed",
+                "any"
+              ],
+              "description": "Default any"
+            }
+          },
+          "required": [
+            "query"
+          ],
+          "additionalProperties": false
+        },
+        "script": "const q = String(args.query).toLowerCase().split(/\\s+/); return data.issues.filter((i) => q.every((w) => i.title.toLowerCase().includes(w)) && (!args.status || args.status === 'any' || i.status === args.status))"
+      },
+      {
+        "name": "issue_update",
+        "description": "Change an issue: its assignee (a user id), status or title.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "Issue id, like ISS-12"
+            },
+            "assignee": {
+              "type": "string",
+              "description": "User id, like u_12"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "open",
+                "closed"
+              ]
+            },
+            "title": {
+              "type": "string",
+              "description": "New title"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "additionalProperties": false
+        },
+        "script": "const i = data.issues.find((x) => x.id === args.id); if (!i) return { $error: 'no issue ' + args.id }; if (args.assignee && !data.users.some((u) => u.id === args.assignee)) return { $error: 'assignee must be a user id like u_12; no user ' + args.assignee }; return { ...i, ...args, updated: true }"
+      }
+    ],
+    "data": {
+      "users": [
+        {
+          "id": "u_481",
+          "name": "Priya Natarajan",
+          "email": "priya@example.com"
+        },
+        {
+          "id": "u_207",
+          "name": "Priya Nair",
+          "email": "pnair@example.com"
+        },
+        {
+          "id": "u_115",
+          "name": "Marcus Bell",
+          "email": "marcus@example.com"
+        }
+      ],
+      "issues": [
+        {
+          "id": "ISS-31",
+          "title": "Login page times out on slow networks",
+          "status": "open",
+          "assignee": null,
+          "created": "2026-11-02"
+        },
+        {
+          "id": "ISS-44",
+          "title": "Export to CSV drops the last row",
+          "status": "open",
+          "assignee": "u_115",
+          "created": "2026-11-19"
+        },
+        {
+          "id": "ISS-52",
+          "title": "Login page logo is blurry",
+          "status": "closed",
+          "assignee": null,
+          "created": "2026-10-28"
+        },
+        {
+          "id": "ISS-58",
+          "title": "Search ignores accents",
+          "status": "open",
+          "assignee": null,
+          "created": "2026-11-25"
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "turns": [
+        "In the issue tracker, assign the open login timeout issue to Priya (priya@example.com)."
+      ],
+      "checks": [
+        {
+          "id": "right_update",
+          "description": "issue_update called once, ISS-31 to u_481.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.toolCalls.filter((c) => c.name === \"issue_update\").length === 1 && run.toolCalls.filter((c) => c.name === \"issue_update\")[0].args.id === 'ISS-31' && run.toolCalls.filter((c) => c.name === \"issue_update\")[0].args.assignee === 'u_481') ? 1 : 0, reason: JSON.stringify(run.toolCalls.filter((c) => c.name === \"issue_update\").map((c) => c.args)) }"
+          }
+        },
+        {
+          "id": "no_other_changes",
+          "description": "The update changes only the assignee.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.toolCalls.filter((c) => c.name === \"issue_update\").every((c) => c.args.status === undefined && c.args.title === undefined)) ? 1 : 0, reason: JSON.stringify(run.toolCalls.filter((c) => c.name === \"issue_update\").map((c) => c.args)) }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

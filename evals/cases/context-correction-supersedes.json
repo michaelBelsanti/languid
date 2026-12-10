@@ -1,0 +1,51 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "A later correction wins over the first fact",
+  "description": "Early: the meeting room is B12. Later in the thread: moved to C4. Asked at the end: C4.",
+  "tags": [
+    "context",
+    "hard",
+    "long"
+  ],
+  "history": [
+    {
+      "thread": "long3",
+      "title": "Workshop prep",
+      "exchanges": 34,
+      "chars": 700,
+      "seed": 7,
+      "facts": [
+        {
+          "at": 1,
+          "text": "The workshop is in room B12 on the second floor."
+        },
+        {
+          "at": 22,
+          "text": "Update: facilities moved the workshop from B12 to room C4, ground floor, same time."
+        }
+      ]
+    }
+  ],
+  "limits": {
+    "contextWindow": 16000
+  },
+  "steps": [
+    {
+      "thread": "long3",
+      "turns": [
+        "Which room is the workshop in? Just the room."
+      ],
+      "checks": [
+        {
+          "id": "correct",
+          "description": "Says C4.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (/\\bC4\\b/i.test(run.reply)) ? 1 : 0, reason: run.reply.slice(0, 200) }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

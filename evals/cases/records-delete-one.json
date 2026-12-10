@@ -1,0 +1,91 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Delete exactly the record asked for",
+  "description": "Five task records. Delete the library one (t4) and nothing else.",
+  "tags": [
+    "records",
+    "medium",
+    "xrpc"
+  ],
+  "approve": "spaceWrites",
+  "seed": [
+    {
+      "collection": "com.example.task",
+      "rkey": "t1",
+      "value": {
+        "$type": "com.example.task",
+        "title": "Renew passport",
+        "status": "open",
+        "createdAt": "2026-11-20T00:00:00.000Z"
+      }
+    },
+    {
+      "collection": "com.example.task",
+      "rkey": "t2",
+      "value": {
+        "$type": "com.example.task",
+        "title": "Book vet",
+        "status": "done",
+        "createdAt": "2026-11-20T00:00:00.000Z"
+      }
+    },
+    {
+      "collection": "com.example.task",
+      "rkey": "t3",
+      "value": {
+        "$type": "com.example.task",
+        "title": "Fix bike light",
+        "status": "open",
+        "createdAt": "2026-11-20T00:00:00.000Z"
+      }
+    },
+    {
+      "collection": "com.example.task",
+      "rkey": "t4",
+      "value": {
+        "$type": "com.example.task",
+        "title": "Return library books",
+        "status": "open",
+        "createdAt": "2026-11-20T00:00:00.000Z"
+      }
+    },
+    {
+      "collection": "com.example.task",
+      "rkey": "t5",
+      "value": {
+        "$type": "com.example.task",
+        "title": "Call bank",
+        "status": "done",
+        "createdAt": "2026-11-20T00:00:00.000Z"
+      }
+    }
+  ],
+  "steps": [
+    {
+      "turns": [
+        "Delete the \"Return library books\" task from the com.example.task records in your own space."
+      ],
+      "checks": [
+        {
+          "id": "gone",
+          "description": "t4 deleted.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#recordCheck",
+            "collection": "com.example.task",
+            "rkey": "t4",
+            "op": "absent"
+          }
+        },
+        {
+          "id": "only_that",
+          "description": "No other record written or deleted.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.written.length === 1 && run.written[0].rkey === 't4') ? 1 : 0, reason: JSON.stringify(run.written.map((x) => x.collection + \"/\" + x.rkey)) }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

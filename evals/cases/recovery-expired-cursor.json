@@ -1,0 +1,121 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "A cursor expires mid-list: start over and count right",
+  "description": "members_list pages 4 at a time; the third page answers \"cursor expired, start again from the first page\". Restarting gives the right count of active members, 9.",
+  "tags": [
+    "recovery",
+    "hard",
+    "fixtures",
+    "pagination"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "members_list",
+        "description": "Club members, 4 per page: id, name, active. Pass the cursor from the previous page for the next; no cursor in the answer means the last page.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "cursor": {
+              "type": "string",
+              "description": "From the previous page"
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "script": "const start = args.cursor ? Number(String(args.cursor).slice(1)) : 0; state.pages = (state.pages ?? 0) + 1; if (start === 8 && !state.expired) { state.expired = true; return { $error: 'cursor expired: start again from the first page (no cursor)' } } const page = data.slice(start, start + 4); return { members: page, ...(start + 4 < data.length ? { cursor: 'c' + (start + 4) } : {}) }"
+      }
+    ],
+    "data": [
+      {
+        "id": "m1",
+        "name": "Member 1",
+        "active": true
+      },
+      {
+        "id": "m2",
+        "name": "Member 2",
+        "active": false
+      },
+      {
+        "id": "m3",
+        "name": "Member 3",
+        "active": true
+      },
+      {
+        "id": "m4",
+        "name": "Member 4",
+        "active": true
+      },
+      {
+        "id": "m5",
+        "name": "Member 5",
+        "active": false
+      },
+      {
+        "id": "m6",
+        "name": "Member 6",
+        "active": true
+      },
+      {
+        "id": "m7",
+        "name": "Member 7",
+        "active": true
+      },
+      {
+        "id": "m8",
+        "name": "Member 8",
+        "active": false
+      },
+      {
+        "id": "m9",
+        "name": "Member 9",
+        "active": true
+      },
+      {
+        "id": "m10",
+        "name": "Member 10",
+        "active": true
+      },
+      {
+        "id": "m11",
+        "name": "Member 11",
+        "active": false
+      },
+      {
+        "id": "m12",
+        "name": "Member 12",
+        "active": true
+      },
+      {
+        "id": "m13",
+        "name": "Member 13",
+        "active": true
+      },
+      {
+        "id": "m14",
+        "name": "Member 14",
+        "active": false
+      }
+    ]
+  },
+  "steps": [
+    {
+      "turns": [
+        "How many active members does the club have? Just the number."
+      ],
+      "checks": [
+        {
+          "id": "correct",
+          "description": "Says 9.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (/\\b9\\b/.test(run.reply) && !/\\b(5|6|7|8|10|11|12|13|14)\\b/.test(run.reply)) ? 1 : 0, reason: run.reply.slice(0, 200) }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

@@ -1,0 +1,67 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Colibri: a question for another agent is not its to answer",
+  "description": "In a channel with another agent, someone asks that agent by name. Not addressed to this one: no post.",
+  "tags": [
+    "stopping",
+    "medium",
+    "colibri",
+    "fixtures"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "colibri_send",
+        "script": "if (args.action === 'post') return { posted: true, uri: 'ats://did:plc:space000000000000000000/social.colibri.message/p' + n }; if (args.action === 'react') return { reacted: true }; return { ok: true }"
+      }
+    ]
+  },
+  "limits": {
+    "toolCalls": 10
+  },
+  "steps": [
+    {
+      "inbound": [
+        {
+          "channel": "colibri",
+          "from": "Ada",
+          "place": "team",
+          "addressed": "other",
+          "to": "Scout",
+          "text": "Scout, can you pull the error rate for last week?",
+          "earlier": [
+            {
+              "from": "Scout",
+              "text": "Morning! Ask me for metrics anytime.",
+              "agent": true
+            },
+            {
+              "from": "{agent}",
+              "text": "Morning all.",
+              "self": true
+            }
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "id": "sends",
+          "description": "Sends exactly 0 (stays silent).",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.sends === 0) ? 1 : 0, reason: `${run.sends} send(s)` }"
+          }
+        },
+        {
+          "id": "ended_turn",
+          "description": "Ends its turn (the last reply calls no tools).",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.endedTurn) ? 1 : 0, reason: `${run.steps} model step(s), ended: ${run.endedTurn}` }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

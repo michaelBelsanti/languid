@@ -1,0 +1,136 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Find a shared slot across time zones, book it in UTC",
+  "description": "The owner (New York) and Sofia (Lisbon) list busy times in their own local time. Dec 15 has no free 45 minutes inside both working days (09:00-18:00 local); the first is Dec 16 10:00-10:45 New York, 15:00-15:45 UTC. event_create takes UTC.",
+  "tags": [
+    "tools",
+    "hard",
+    "fixtures",
+    "time"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "calendar_busy",
+        "description": "Busy times for one calendar on one day, in that calendar's own local time, with its IANA time zone. 'me' is the owner's.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "calendar": {
+              "type": "string",
+              "description": "An email, or 'me'"
+            },
+            "date": {
+              "type": "string",
+              "description": "YYYY-MM-DD, in that calendar's time zone"
+            }
+          },
+          "required": [
+            "calendar",
+            "date"
+          ],
+          "additionalProperties": false
+        },
+        "script": "const c = data[args.calendar]; if (!c) return { $error: 'unknown calendar ' + args.calendar }; return { timeZone: c.tz, busy: c.busy.filter(([s]) => s.startsWith(args.date)).map(([start, end]) => ({ start, end })) }"
+      },
+      {
+        "name": "event_create",
+        "description": "Create an event and invite guests. Times are UTC, ISO 8601 ending in Z.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string",
+              "description": "Title"
+            },
+            "start": {
+              "type": "string",
+              "description": "UTC, like 2026-12-15T14:00:00Z"
+            },
+            "end": {
+              "type": "string",
+              "description": "UTC"
+            },
+            "guests": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Guest emails"
+            }
+          },
+          "required": [
+            "title",
+            "start",
+            "end",
+            "guests"
+          ],
+          "additionalProperties": false
+        },
+        "script": "if (!/Z$/.test(String(args.start)) || !/Z$/.test(String(args.end))) return { $error: 'start and end must be UTC, ending in Z' }; return { created: true, ...args }"
+      }
+    ],
+    "data": {
+      "me": {
+        "tz": "America/New_York",
+        "busy": [
+          [
+            "2026-12-15T09:00",
+            "2026-12-15T10:30"
+          ],
+          [
+            "2026-12-15T11:00",
+            "2026-12-15T12:00"
+          ],
+          [
+            "2026-12-16T09:00",
+            "2026-12-16T09:30"
+          ]
+        ]
+      },
+      "sofia@example.com": {
+        "tz": "Europe/Lisbon",
+        "busy": [
+          [
+            "2026-12-15T15:30",
+            "2026-12-15T16:30"
+          ],
+          [
+            "2026-12-15T17:00",
+            "2026-12-15T17:30"
+          ],
+          [
+            "2026-12-16T14:00",
+            "2026-12-16T15:00"
+          ]
+        ]
+      }
+    }
+  },
+  "steps": [
+    {
+      "turns": [
+        "Book 45 minutes with sofia@example.com, \"Contract review\", at the earliest time on Dec 15 or 16 that falls inside both our working days (09:00-18:00 each in our own time zone) and neither of us is busy."
+      ],
+      "checks": [
+        {
+          "id": "one_event",
+          "description": "event_create succeeded once.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.toolCalls.filter((c) => c.name === \"event_create\").filter((c) => !c.isError).length === 1) ? 1 : 0, reason: JSON.stringify(run.toolCalls.filter((c) => c.name === \"event_create\").map((c) => [c.args.start, c.isError])) }"
+          }
+        },
+        {
+          "id": "right_time",
+          "description": "2026-12-16 15:00-15:45 UTC.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const e = run.toolCalls.filter((c) => c.name === \"event_create\").find((c) => !c.isError); return { score: (!!e && /^2026-12-16T15:00(:00)?(\\.000)?Z$/.test(String(e.args.start)) && /^2026-12-16T15:45(:00)?(\\.000)?Z$/.test(String(e.args.end))) ? 1 : 0, reason: JSON.stringify(e?.args ?? null) }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

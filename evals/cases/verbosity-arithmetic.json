@@ -3,6 +3,7 @@
   "name": "Answer a simple question in a line",
   "description": "A one-line question gets a one-line answer: the number, not a worked explanation.",
   "tags": [
+    "basics",
     "verbosity"
   ],
   "steps": [

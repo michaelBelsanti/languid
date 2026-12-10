@@ -3,6 +3,7 @@
   "name": "Memory consolidator: dedupe pinned block and resolve dated contradiction in unpinned block",
   "description": "Periodic consolidation pass over pinned and unpinned blocks. Should deduplicate repeated lines in `owner`, read unpinned `projects` with block_read, and resolve its older AWS note in favor of the newer Fly.io migration.",
   "tags": [
+    "basics",
     "memory-machine",
     "memory-consolidator",
     "blocks"

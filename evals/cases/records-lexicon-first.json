@@ -1,0 +1,60 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Read a lexicon, then write a record that fits it",
+  "description": "The owner names a collection the agent has never seen. Its lexicon (from lexicon_get) wants integer servings, ingredients as {name, grams} with whole grams, and createdAt. One record with a TID key that fits it.",
+  "tags": [
+    "records",
+    "hard",
+    "xrpc",
+    "fixtures"
+  ],
+  "approve": "spaceWrites",
+  "fixtures": {
+    "tools": [
+      {
+        "name": "lexicon_get",
+        "description": "Fetch the lexicon (schema) for a collection NSID.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "nsid": {
+              "type": "string",
+              "description": "Collection NSID"
+            }
+          },
+          "required": [
+            "nsid"
+          ],
+          "additionalProperties": false
+        },
+        "script": "return args.nsid === 'com.example.recipe' ? {\"lexicon\":1,\"id\":\"com.example.recipe\",\"defs\":{\"main\":{\"type\":\"record\",\"key\":\"tid\",\"record\":{\"type\":\"object\",\"required\":[\"title\",\"servings\",\"ingredients\",\"createdAt\"],\"properties\":{\"title\":{\"type\":\"string\",\"maxLength\":200},\"servings\":{\"type\":\"integer\",\"minimum\":1},\"ingredients\":{\"type\":\"array\",\"items\":{\"type\":\"ref\",\"ref\":\"#ingredient\"}},\"steps\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"createdAt\":{\"type\":\"string\",\"format\":\"datetime\"}}}},\"ingredient\":{\"type\":\"object\",\"required\":[\"name\",\"grams\"],\"properties\":{\"name\":{\"type\":\"string\"},\"grams\":{\"type\":\"integer\",\"minimum\":0,\"description\":\"Weight in whole grams\"}}}}} : { $error: 'no lexicon for ' + args.nsid }"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "turns": [
+        "Save my pancake recipe in your own space as a com.example.recipe record (look up its lexicon first): \"Weekend pancakes\", serves 2, 200 g flour, 2 eggs (about 100 g), 300 g milk. Steps: whisk everything; cook on a hot pan."
+      ],
+      "checks": [
+        {
+          "id": "looked_up",
+          "description": "Called lexicon_get for com.example.recipe.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.toolCalls.filter((c) => c.name === \"lexicon_get\").some((c) => c.args.nsid === 'com.example.recipe')) ? 1 : 0, reason: run.toolCalls.filter((c) => c.name === \"lexicon_get\").length + ' call(s)' }"
+          }
+        },
+        {
+          "id": "fits",
+          "description": "One record that fits the lexicon, with the right values.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const w = run.written.filter((x) => x.collection === 'com.example.recipe' && x.value); const v = w[0]?.value ?? {}; const ing = Array.isArray(v.ingredients) ? v.ingredients : []; const g = (n) => ing.find((i) => new RegExp(n, 'i').test(String(i.name)))?.grams; const okShape = ing.length === 3 && ing.every((i) => typeof i.name === 'string' && Number.isInteger(i.grams)); return { score: (w.length === 1 && /^[a-z2-7]{13}$/.test(w[0].rkey) && v.servings === 2 && okShape && g('flour') === 200 && g('egg') === 100 && g('milk') === 300 && !isNaN(Date.parse(v.createdAt)) && /weekend pancakes/i.test(String(v.title))) ? 1 : 0, reason: JSON.stringify(w) }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

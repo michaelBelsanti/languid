@@ -3,6 +3,7 @@
   "name": "Memory Machine: do not re-add facts from earlier_context",
   "description": "Follow-up watermarked run where earlier_context contains a fact the owner deliberately removed from their block, and new_messages is only a polite closing. The Machine must not re-add the old fact.",
   "tags": [
+    "basics",
     "memory-machine",
     "blocks",
     "watermark"

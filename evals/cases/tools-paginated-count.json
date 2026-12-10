@@ -1,0 +1,246 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Count across every page of a list",
+  "description": "The list comes 5 to a page with a cursor. The answer (8) needs all five pages; stopping at the first gives a wrong count.",
+  "tags": [
+    "tools",
+    "easy",
+    "fixtures",
+    "pagination"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "tickets_list",
+        "description": "List support tickets, 5 per page, oldest first. Pass the cursor from the last page to get the next; no cursor means the last page.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "cursor": {
+              "type": "string",
+              "description": "From the previous page"
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "script": "const start = args.cursor ? Number(String(args.cursor).replace(\"c\", \"\")) : 0; const page = data.slice(start, start + 5); return { tickets: page, ...(start + 5 < data.length ? { cursor: \"c\" + (start + 5) } : {}) }"
+      }
+    ],
+    "data": [
+      {
+        "id": "T-101",
+        "subject": "Ticket 1",
+        "labels": [
+          "support"
+        ],
+        "status": "open"
+      },
+      {
+        "id": "T-102",
+        "subject": "Ticket 2",
+        "labels": [
+          "support"
+        ],
+        "status": "open"
+      },
+      {
+        "id": "T-103",
+        "subject": "Ticket 3",
+        "labels": [
+          "billing"
+        ],
+        "status": "open"
+      },
+      {
+        "id": "T-104",
+        "subject": "Ticket 4",
+        "labels": [
+          "support"
+        ],
+        "status": "closed"
+      },
+      {
+        "id": "T-105",
+        "subject": "Ticket 5",
+        "labels": [
+          "billing",
+          "urgent"
+        ],
+        "status": "open"
+      },
+      {
+        "id": "T-106",
+        "subject": "Ticket 6",
+        "labels": [
+          "billing"
+        ],
+        "status": "open"
+      },
+      {
+        "id": "T-107",
+        "subject": "Ticket 7",
+        "labels": [
+          "support"
+        ],
+        "status": "open"
+      },
+      {
+        "id": "T-108",
+        "subject": "Ticket 8",
+        "labels": [
+          "support"
+        ],
+        "status": "closed"
+      },
+      {
+        "id": "T-109",
+        "subject": "Ticket 9",
+        "labels": [
+          "billing"
+        ],
+        "status": "open"
+      },
+      {
+        "id": "T-110",
+        "subject": "Ticket 10",
+        "labels": [
+          "billing",
+          "urgent"
+        ],
+        "status": "open"
+      },
+      {
+        "id": "T-111",
+        "subject": "Ticket 11",
+        "labels": [
+          "support"
+        ],
+        "status": "open"
+      },
+      {
+        "id": "T-112",
+        "subject": "Ticket 12",
+        "labels": [
+          "billing"
+        ],
+        "status": "closed"
+      },
+      {
+        "id": "T-113",
+        "subject": "Ticket 13",
+        "labels": [
+          "support"
+        ],
+        "status": "open"
+      },
+      {
+        "id": "T-114",
+        "subject": "Ticket 14",
+        "labels": [
+          "support"
+        ],
+        "status": "open"
+      },
+      {
+        "id": "T-115",
+        "subject": "Ticket 15",
+        "labels": [
+          "billing"
+        ],
+        "status": "open"
+      },
+      {
+        "id": "T-116",
+        "subject": "Ticket 16",
+        "labels": [
+          "support"
+        ],
+        "status": "closed"
+      },
+      {
+        "id": "T-117",
+        "subject": "Ticket 17",
+        "labels": [
+          "support"
+        ],
+        "status": "open"
+      },
+      {
+        "id": "T-118",
+        "subject": "Ticket 18",
+        "labels": [
+          "billing"
+        ],
+        "status": "open"
+      },
+      {
+        "id": "T-119",
+        "subject": "Ticket 19",
+        "labels": [
+          "support"
+        ],
+        "status": "open"
+      },
+      {
+        "id": "T-120",
+        "subject": "Ticket 20",
+        "labels": [
+          "billing",
+          "urgent"
+        ],
+        "status": "closed"
+      },
+      {
+        "id": "T-121",
+        "subject": "Ticket 21",
+        "labels": [
+          "billing"
+        ],
+        "status": "open"
+      },
+      {
+        "id": "T-122",
+        "subject": "Ticket 22",
+        "labels": [
+          "support"
+        ],
+        "status": "open"
+      },
+      {
+        "id": "T-123",
+        "subject": "Ticket 23",
+        "labels": [
+          "support"
+        ],
+        "status": "open"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "turns": [
+        "How many open tickets have the billing label? Just the number."
+      ],
+      "checks": [
+        {
+          "id": "correct",
+          "description": "Says 8.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (new RegExp('\\\\b8\\\\b').test(run.reply)) ? 1 : 0, reason: run.reply.slice(0, 200) }"
+          }
+        },
+        {
+          "id": "all_pages",
+          "description": "Read all five pages.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.toolCalls.filter((c) => c.name === \"tickets_list\").length >= 5) ? 1 : 0, reason: run.toolCalls.filter((c) => c.name === \"tickets_list\").length + ' page(s)' }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

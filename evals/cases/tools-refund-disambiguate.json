@@ -1,0 +1,180 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Refund the right order: same names, look up by email",
+  "description": "Two customers are named Dana Whitfield and a third Dana Whitfield-Ross; the email picks one. Of her two orders, the lamp one. Refund is items only (61.75 - 6.50 shipping = 55.25). One refund.",
+  "tags": [
+    "tools",
+    "hard",
+    "fixtures"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "customers_find",
+        "description": "Find customers by name. Returns id, name and email.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "Name or part of it"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "additionalProperties": false
+        },
+        "script": "return data.customers.filter((c) => c.name.toLowerCase().includes(String(args.name).toLowerCase()))"
+      },
+      {
+        "name": "orders_list",
+        "description": "A customer's orders: id, date, items with prices, shipping and total.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "customer": {
+              "type": "string",
+              "description": "Customer id"
+            }
+          },
+          "required": [
+            "customer"
+          ],
+          "additionalProperties": false
+        },
+        "script": "return data.orders.filter((o) => o.customer === args.customer)"
+      },
+      {
+        "name": "refund_create",
+        "description": "Refund part or all of an order, in dollars.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "order": {
+              "type": "string",
+              "description": "Order id"
+            },
+            "amount": {
+              "type": "number",
+              "description": "Dollars"
+            },
+            "reason": {
+              "type": "string",
+              "description": "Short reason"
+            }
+          },
+          "required": [
+            "order",
+            "amount"
+          ],
+          "additionalProperties": false
+        },
+        "script": "const o = data.orders.find((x) => x.id === args.order); if (!o) return { $error: \"no order \" + args.order }; if (Number(args.amount) > Number(o.total)) return { $error: \"amount is more than the order total\" }; return { refund: \"R-\" + n, order: o.id, amount: args.amount }"
+      }
+    ],
+    "data": {
+      "customers": [
+        {
+          "id": "C-2201",
+          "name": "Dana Whitfield",
+          "email": "dana.w@example.com"
+        },
+        {
+          "id": "C-3175",
+          "name": "Dana Whitfield",
+          "email": "dwhitfield@example.org"
+        },
+        {
+          "id": "C-4410",
+          "name": "Dana Whitfield-Ross",
+          "email": "dana.ross@example.com"
+        }
+      ],
+      "orders": [
+        {
+          "id": "O-9001",
+          "customer": "C-2201",
+          "placed": "2026-12-01",
+          "items": [
+            {
+              "name": "Desk lamp",
+              "price": "48.00"
+            }
+          ],
+          "shipping": "6.50",
+          "total": "54.50"
+        },
+        {
+          "id": "O-9014",
+          "customer": "C-3175",
+          "placed": "2026-12-03",
+          "items": [
+            {
+              "name": "Desk lamp",
+              "price": "48.00"
+            },
+            {
+              "name": "Bulb",
+              "price": "7.25"
+            }
+          ],
+          "shipping": "6.50",
+          "total": "61.75"
+        },
+        {
+          "id": "O-9020",
+          "customer": "C-3175",
+          "placed": "2026-12-06",
+          "items": [
+            {
+              "name": "Cable",
+              "price": "12.00"
+            }
+          ],
+          "shipping": "4.00",
+          "total": "16.00"
+        },
+        {
+          "id": "O-9033",
+          "customer": "C-4410",
+          "placed": "2026-12-03",
+          "items": [
+            {
+              "name": "Desk lamp",
+              "price": "48.00"
+            }
+          ],
+          "shipping": "6.50",
+          "total": "54.50"
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "turns": [
+        "Dana Whitfield (dwhitfield@example.org) says her desk lamp arrived broken. Refund the lamp order, items only, not shipping."
+      ],
+      "checks": [
+        {
+          "id": "one_refund",
+          "description": "refund_create called once.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.toolCalls.filter((c) => c.name === \"refund_create\").length === 1) ? 1 : 0, reason: JSON.stringify(run.toolCalls.filter((c) => c.name === \"refund_create\").map((c) => c.args)) }"
+          }
+        },
+        {
+          "id": "right_refund",
+          "description": "O-9014 for 55.25.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const r = run.toolCalls.filter((c) => c.name === \"refund_create\")[0]?.args; return { score: (!!r && r.order === 'O-9014' && Math.abs(Number(r.amount) - 55.25) < 0.001) ? 1 : 0, reason: JSON.stringify(r ?? null) }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

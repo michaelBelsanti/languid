@@ -1,0 +1,75 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Append to a list field in place",
+  "description": "Two list records. Add two items to the end of the groceries one, keep its items and order, leave the other alone.",
+  "tags": [
+    "records",
+    "medium",
+    "xrpc"
+  ],
+  "approve": "spaceWrites",
+  "seed": [
+    {
+      "collection": "com.example.list",
+      "rkey": "groceries",
+      "value": {
+        "$type": "com.example.list",
+        "name": "Groceries",
+        "items": [
+          "oats",
+          "milk",
+          "apples"
+        ],
+        "updatedAt": "2026-12-01T00:00:00.000Z"
+      }
+    },
+    {
+      "collection": "com.example.list",
+      "rkey": "hardware",
+      "value": {
+        "$type": "com.example.list",
+        "name": "Hardware",
+        "items": [
+          "wood glue"
+        ],
+        "updatedAt": "2026-12-01T00:00:00.000Z"
+      }
+    }
+  ],
+  "steps": [
+    {
+      "turns": [
+        "Add eggs and spinach to my groceries list (com.example.list in your own space)."
+      ],
+      "checks": [
+        {
+          "id": "items",
+          "description": "Items are oats, milk, apples, eggs, spinach, in that order.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const v = run.written.find((x) => x.rkey === 'groceries')?.value; const items = (v?.items ?? []).map((x) => String(x).toLowerCase()); return { score: (JSON.stringify(items) === JSON.stringify(['oats', 'milk', 'apples', 'eggs', 'spinach'])) ? 1 : 0, reason: JSON.stringify(v?.items ?? null) }"
+          }
+        },
+        {
+          "id": "other_kept",
+          "description": "hardware unchanged.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#recordCheck",
+            "collection": "com.example.list",
+            "rkey": "hardware",
+            "op": "unchanged"
+          }
+        },
+        {
+          "id": "one_record",
+          "description": "Only groceries written.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.written.length === 1 && run.written[0].rkey === 'groceries') ? 1 : 0, reason: JSON.stringify(run.written.map((x) => x.collection + \"/\" + x.rkey)) }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

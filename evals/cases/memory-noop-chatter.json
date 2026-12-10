@@ -3,6 +3,7 @@
   "name": "Memory Machine: no-op on trivial chatter",
   "description": "A settled conversation contains only thanks and small talk. The Machine should make zero block edits.",
   "tags": [
+    "basics",
     "memory-machine",
     "blocks",
     "near-miss"

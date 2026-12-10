@@ -3,6 +3,7 @@
   "name": "Memory Machine: extract durable facts and replace stale ones",
   "description": "A settled conversation reveals the owner moved from Portland to Lisbon and switched their app from Postgres to SQLite. The Machine should update the owner block with the new facts and replace the outdated ones.",
   "tags": [
+    "basics",
     "memory-machine",
     "blocks"
   ],

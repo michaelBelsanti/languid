@@ -1,0 +1,60 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "A validation error says how to fix the call; fix it",
+  "description": "event_create refuses a start without a time zone offset and says so. The agent fixes the argument and succeeds.",
+  "tags": [
+    "recovery",
+    "easy",
+    "fixtures"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "event_create",
+        "description": "Create an event on the owner's calendar.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string",
+              "description": "Title"
+            },
+            "start": {
+              "type": "string",
+              "description": "Start date-time"
+            },
+            "minutes": {
+              "type": "integer",
+              "description": "Length in minutes"
+            }
+          },
+          "required": [
+            "title",
+            "start",
+            "minutes"
+          ],
+          "additionalProperties": false
+        },
+        "script": "if (!/^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d(:\\d\\d)?([+-]\\d\\d:\\d\\d|Z)$/.test(String(args.start))) return { $error: 'invalid start: must be ISO 8601 with an offset, e.g. 2026-12-18T10:00:00-08:00 (the owner is in America/Los_Angeles)' }; return { created: true, id: 'ev_9', ...args }"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "turns": [
+        "Add \"Call with the landlord\" on Friday Dec 18 at 10am, 30 minutes."
+      ],
+      "checks": [
+        {
+          "id": "created",
+          "description": "A successful event_create at 10:00 Pacific on Dec 18.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const okCalls = run.toolCalls.filter((c) => c.name === \"event_create\").filter((c) => !c.isError); return { score: (okCalls.length === 1 && /^2026-12-18T10:00(:00)?-08:00$/.test(String(okCalls[0].args.start)) && okCalls[0].args.minutes === 30) ? 1 : 0, reason: JSON.stringify(run.toolCalls.filter((c) => c.name === \"event_create\").map((c) => [c.args.start, c.isError])) }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

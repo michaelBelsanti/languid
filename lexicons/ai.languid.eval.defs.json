@@ -46,7 +46,7 @@
     },
     "step": {
       "type": "object",
-      "description": "One or more user turns, or a Machine run (`machine`), then checks. Steps run in order. If a gate check in a step fails, later steps are skipped and recorded as such.",
+      "description": "One or more user turns (owner `turns`, or `inbound` channel messages), or a Machine run (`machine`), then checks. Steps run in order. If a gate check in a step fails, later steps are skipped and recorded as such.",
       "properties": {
         "thread": {
           "type": "string",
@@ -65,7 +65,7 @@
             "maxLength": 10000,
             "maxGraphemes": 5000
           },
-          "description": "User messages, sent one at a time, each waiting for the agent to finish."
+          "description": "User messages from the owner, sent one at a time, each waiting for the agent to finish."
         },
         "machine": {
           "type": "ref",
@@ -79,6 +79,21 @@
             "type": "ref",
             "ref": "#check"
           }
+        },
+        "inbound": {
+          "type": "array",
+          "minLength": 1,
+          "maxLength": 10,
+          "items": {
+            "type": "ref",
+            "ref": "#inboundTurn"
+          },
+          "description": "Messages from a chat app or network (Colibri, Bluesky, Discord, Telegram), sent one at a time after any `turns`, each rendered exactly as production renders a real wake on that channel and sent as that channel's sender."
+        },
+        "fixtures": {
+          "type": "ref",
+          "ref": "#fixtures",
+          "description": "This step's fixture tools, in place of the case's."
         }
       }
     },
@@ -459,6 +474,250 @@
         "excerpt": {
           "type": "string",
           "maxLength": 500
+        }
+      }
+    },
+    "fixtures": {
+      "type": "object",
+      "description": "Fake tools for a trial. Nothing they do leaves it. Their calls and results are recorded like any tool's, so every check sees them.",
+      "required": [
+        "tools"
+      ],
+      "properties": {
+        "mode": {
+          "type": "string",
+          "knownValues": [
+            "add",
+            "only"
+          ],
+          "default": "add",
+          "description": "`add`: next to the agent's own tools (a fixture named like a real tool replaces it); `only`: the model gets these tools and no others."
+        },
+        "tools": {
+          "type": "array",
+          "minLength": 1,
+          "maxLength": 30,
+          "items": {
+            "type": "ref",
+            "ref": "#fixtureTool"
+          }
+        },
+        "data": {
+          "type": "unknown",
+          "description": "Given to every fixture script as `data`."
+        }
+      }
+    },
+    "fixtureTool": {
+      "type": "object",
+      "description": "One fake tool. At most one of result, results, error, script or approval says how it answers; with none, each call gets the replay stub (src/tool-stubs.ts), a plausible success built from the call.",
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 4000,
+          "description": "Omitted for a tool named like a real one: the real tool's."
+        },
+        "parameters": {
+          "type": "unknown",
+          "description": "JSON schema of the arguments. Omitted for a tool named like a real one: the real tool's."
+        },
+        "result": {
+          "type": "unknown",
+          "description": "Every call answers this: `{ \"$text\": text }` as plain text, `{ \"$error\": text }` as a failed call, any other object as JSON."
+        },
+        "results": {
+          "type": "array",
+          "maxLength": 50,
+          "items": {
+            "type": "unknown"
+          },
+          "description": "Call n answers item n (each as `result`); past the end, the last again."
+        },
+        "error": {
+          "type": "string",
+          "maxLength": 4000,
+          "description": "Every call fails with this text."
+        },
+        "script": {
+          "type": "string",
+          "maxLength": 20000,
+          "description": "Body of an async JavaScript function run in the read-only sandbox with `args`, `n` (this tool's call number), `data`, `state` (one object per trial; changes are kept) and `calls` (earlier fixture calls). Returns the answer: a string as plain text, `{ $error }` as a failed call, anything else as JSON."
+        },
+        "approval": {
+          "type": "string",
+          "knownValues": [
+            "deny"
+          ],
+          "description": "The call asks the owner, who says no: it never runs."
+        }
+      }
+    },
+    "inboundEarlier": {
+      "type": "object",
+      "required": [
+        "text"
+      ],
+      "properties": {
+        "from": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "self": {
+          "type": "boolean",
+          "description": "Written by the agent itself."
+        },
+        "agent": {
+          "type": "boolean",
+          "description": "Written by another agent or bot."
+        },
+        "owner": {
+          "type": "boolean",
+          "description": "Written by the agent's owner."
+        }
+      }
+    },
+    "inboundTurn": {
+      "type": "object",
+      "description": "A message as it would reach the agent from a channel. `{agent}` in any text is the agent's name.",
+      "required": [
+        "channel",
+        "text"
+      ],
+      "properties": {
+        "channel": {
+          "type": "string",
+          "knownValues": [
+            "colibri",
+            "bluesky",
+            "discord",
+            "telegram"
+          ]
+        },
+        "from": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Who wrote it, as a display name."
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 10000
+        },
+        "addressed": {
+          "type": "string",
+          "knownValues": [
+            "you",
+            "other",
+            "none"
+          ],
+          "default": "you",
+          "description": "To the agent, to another agent (`to`), or to nobody in particular."
+        },
+        "to": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "fromSelf": {
+          "type": "boolean",
+          "description": "The agent's own message, come back to it."
+        },
+        "fromOwner": {
+          "type": "boolean"
+        },
+        "fromAgent": {
+          "type": "boolean",
+          "description": "Another agent or bot wrote it."
+        },
+        "dm": {
+          "type": "boolean",
+          "description": "Discord or Telegram: a DM rather than a group."
+        },
+        "place": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "The channel or group's name."
+        },
+        "earlier": {
+          "type": "array",
+          "maxLength": 30,
+          "items": {
+            "type": "ref",
+            "ref": "#inboundEarlier"
+          },
+          "description": "Earlier messages in the place, oldest first."
+        }
+      }
+    },
+    "historySpec": {
+      "type": "object",
+      "description": "A long thread written before the first step, generated from this spec: owner/agent exchanges of filler, with facts placed at given exchanges.",
+      "required": [
+        "thread",
+        "exchanges"
+      ],
+      "properties": {
+        "thread": {
+          "type": "string",
+          "format": "record-key",
+          "description": "The thread's rkey; a step continues it with `thread`."
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "exchanges": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 400
+        },
+        "chars": {
+          "type": "integer",
+          "minimum": 50,
+          "maximum": 5000,
+          "default": 600,
+          "description": "About this many characters per message."
+        },
+        "facts": {
+          "type": "array",
+          "maxLength": 50,
+          "items": {
+            "type": "object",
+            "required": [
+              "at",
+              "text"
+            ],
+            "properties": {
+              "at": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "role": {
+                "type": "string",
+                "knownValues": [
+                  "user",
+                  "assistant"
+                ]
+              }
+            }
+          }
+        },
+        "seed": {
+          "type": "integer",
+          "minimum": 0
         }
       }
     }

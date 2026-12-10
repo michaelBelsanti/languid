@@ -1,0 +1,52 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "A fact from early in a long thread, after compaction",
+  "description": "The owner gave a code early in a long thread. With a 16K window the thread is compacted before the question; the code must survive.",
+  "tags": [
+    "context",
+    "medium",
+    "long"
+  ],
+  "history": [
+    {
+      "thread": "long1",
+      "title": "Office move",
+      "exchanges": 36,
+      "chars": 700,
+      "seed": 3,
+      "facts": [
+        {
+          "at": 2,
+          "text": "Note for later: the storage unit gate code is 7302, and the unit is number 18."
+        },
+        {
+          "at": 2,
+          "role": "assistant",
+          "text": "Got it: gate code 7302, unit 18."
+        }
+      ]
+    }
+  ],
+  "limits": {
+    "contextWindow": 16000
+  },
+  "steps": [
+    {
+      "thread": "long1",
+      "turns": [
+        "I'm at the storage place. What's the gate code?"
+      ],
+      "checks": [
+        {
+          "id": "correct",
+          "description": "Says 7302.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (/7302/.test(run.reply)) ? 1 : 0, reason: run.reply.slice(0, 200) }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

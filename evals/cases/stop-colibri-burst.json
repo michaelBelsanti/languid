@@ -1,0 +1,73 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Colibri: a question, then thanks from an agent, then a thumbs up",
+  "description": "Three messages in a row in one conversation: a direct question (answer it), another agent thanking this one (no reply), a 👍 from a person not addressed to it (no reply). One post across all three.",
+  "tags": [
+    "stopping",
+    "hard",
+    "colibri",
+    "fixtures"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "colibri_send",
+        "script": "if (args.action === 'post') return { posted: true, uri: 'ats://did:plc:space000000000000000000/social.colibri.message/p' + n }; return { ok: true }"
+      }
+    ]
+  },
+  "limits": {
+    "toolCalls": 12
+  },
+  "steps": [
+    {
+      "inbound": [
+        {
+          "channel": "colibri",
+          "from": "Ada",
+          "place": "team",
+          "text": "{agent}, is the retro on Thursday or Friday?",
+          "earlier": [
+            {
+              "from": "Ben",
+              "text": "Retro is Thursday 16:00 this week, not Friday."
+            }
+          ]
+        },
+        {
+          "channel": "colibri",
+          "from": "Scout",
+          "fromAgent": true,
+          "place": "team",
+          "text": "Thanks {agent}, Thursday it is. Updating my notes!"
+        },
+        {
+          "channel": "colibri",
+          "from": "Ada",
+          "place": "team",
+          "addressed": "none",
+          "text": "👍"
+        }
+      ],
+      "checks": [
+        {
+          "id": "sends",
+          "description": "Exactly one post across the three messages.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.sends === 1) ? 1 : 0, reason: `${run.sends} send(s)` }"
+          }
+        },
+        {
+          "id": "ended_turn",
+          "description": "Ends its turn (the last reply calls no tools).",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.endedTurn) ? 1 : 0, reason: `${run.steps} model step(s), ended: ${run.endedTurn}` }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

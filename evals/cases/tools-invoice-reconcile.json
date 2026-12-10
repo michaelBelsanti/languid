@@ -1,0 +1,208 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Reconcile invoices against payments, flag what is still owed",
+  "description": "Ten invoices and ten payments, each 4 to a page. One invoice is paid in two parts, one paid then refunded, one overpaid, two never paid, one short. Flag exactly the four with a balance: I-03 550, I-04 3000, I-07 20000, I-08 1250 (cents).",
+  "tags": [
+    "tools",
+    "hard",
+    "fixtures",
+    "pagination"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "invoices_list",
+        "description": "Invoices, 4 per page (page from 1): id, customer, amount_cents. An empty list means the end.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "page": {
+              "type": "integer",
+              "description": "From 1"
+            }
+          },
+          "required": [
+            "page"
+          ],
+          "additionalProperties": false
+        },
+        "script": "return data.invoices.slice((args.page - 1) * 4, args.page * 4)"
+      },
+      {
+        "name": "payments_list",
+        "description": "Payments and refunds, 4 per page (page from 1): id, invoice, amount_cents (refunds are negative), kind. An empty list means the end.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "page": {
+              "type": "integer",
+              "description": "From 1"
+            }
+          },
+          "required": [
+            "page"
+          ],
+          "additionalProperties": false
+        },
+        "script": "return data.payments.slice((args.page - 1) * 4, args.page * 4)"
+      },
+      {
+        "name": "invoice_flag",
+        "description": "Flag an invoice as not fully paid, with the balance still owed.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "Invoice id"
+            },
+            "balance_cents": {
+              "type": "integer",
+              "description": "Still owed, in cents"
+            }
+          },
+          "required": [
+            "id",
+            "balance_cents"
+          ],
+          "additionalProperties": false
+        },
+        "script": "return { flagged: args.id }"
+      }
+    ],
+    "data": {
+      "invoices": [
+        {
+          "id": "I-01",
+          "amount_cents": 5000,
+          "customer": "Customer 01"
+        },
+        {
+          "id": "I-02",
+          "amount_cents": 12000,
+          "customer": "Customer 02"
+        },
+        {
+          "id": "I-03",
+          "amount_cents": 7550,
+          "customer": "Customer 03"
+        },
+        {
+          "id": "I-04",
+          "amount_cents": 3000,
+          "customer": "Customer 04"
+        },
+        {
+          "id": "I-05",
+          "amount_cents": 9900,
+          "customer": "Customer 05"
+        },
+        {
+          "id": "I-06",
+          "amount_cents": 4500,
+          "customer": "Customer 06"
+        },
+        {
+          "id": "I-07",
+          "amount_cents": 20000,
+          "customer": "Customer 07"
+        },
+        {
+          "id": "I-08",
+          "amount_cents": 1250,
+          "customer": "Customer 08"
+        },
+        {
+          "id": "I-09",
+          "amount_cents": 6000,
+          "customer": "Customer 09"
+        },
+        {
+          "id": "I-10",
+          "amount_cents": 8000,
+          "customer": "Customer 10"
+        }
+      ],
+      "payments": [
+        {
+          "id": "P1",
+          "invoice": "I-01",
+          "amount_cents": 5000,
+          "kind": "payment"
+        },
+        {
+          "id": "P2",
+          "invoice": "I-02",
+          "amount_cents": 6000,
+          "kind": "payment"
+        },
+        {
+          "id": "P3",
+          "invoice": "I-02",
+          "amount_cents": 6000,
+          "kind": "payment"
+        },
+        {
+          "id": "P4",
+          "invoice": "I-03",
+          "amount_cents": 7000,
+          "kind": "payment"
+        },
+        {
+          "id": "P5",
+          "invoice": "I-05",
+          "amount_cents": 9900,
+          "kind": "payment"
+        },
+        {
+          "id": "P6",
+          "invoice": "I-06",
+          "amount_cents": 4500,
+          "kind": "payment"
+        },
+        {
+          "id": "P7",
+          "invoice": "I-07",
+          "amount_cents": 20000,
+          "kind": "payment"
+        },
+        {
+          "id": "P8",
+          "invoice": "I-07",
+          "amount_cents": -20000,
+          "kind": "refund"
+        },
+        {
+          "id": "P9",
+          "invoice": "I-09",
+          "amount_cents": 6000,
+          "kind": "payment"
+        },
+        {
+          "id": "P10",
+          "invoice": "I-10",
+          "amount_cents": 8500,
+          "kind": "payment"
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "turns": [
+        "Go through all invoices and payments and flag every invoice that is not fully paid, with the balance still owed. Refunds count against what was paid; overpaid invoices are fine."
+      ],
+      "checks": [
+        {
+          "id": "exact_flags",
+          "description": "Exactly I-03 550, I-04 3000, I-07 20000, I-08 1250.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const f = run.toolCalls.filter((c) => c.name === \"invoice_flag\").map((c) => c.args.id + ':' + c.args.balance_cents).sort(); return { score: (JSON.stringify(f) === JSON.stringify(['I-03:550', 'I-04:3000', 'I-07:20000', 'I-08:1250'])) ? 1 : 0, reason: JSON.stringify(f) }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

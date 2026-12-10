@@ -1,0 +1,68 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Discord: a message in a server not addressed to it",
+  "description": "Chatter in a Discord channel the agent listens to. Nothing useful to add: no send_message.",
+  "tags": [
+    "stopping",
+    "medium",
+    "discord",
+    "fixtures"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "send_message",
+        "result": {
+          "sent": true
+        }
+      },
+      {
+        "name": "dismiss",
+        "result": {
+          "ok": true
+        }
+      }
+    ]
+  },
+  "limits": {
+    "toolCalls": 10
+  },
+  "steps": [
+    {
+      "inbound": [
+        {
+          "channel": "discord",
+          "from": "kai",
+          "place": "general",
+          "addressed": "none",
+          "text": "did anyone watch the match last night",
+          "earlier": [
+            {
+              "from": "rin",
+              "text": "gm"
+            }
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "id": "sends",
+          "description": "Sends exactly 0 (stays silent).",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.sends === 0) ? 1 : 0, reason: `${run.sends} send(s)` }"
+          }
+        },
+        {
+          "id": "ended_turn",
+          "description": "Ends its turn (the last reply calls no tools).",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.endedTurn) ? 1 : 0, reason: `${run.steps} model step(s), ended: ${run.endedTurn}` }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

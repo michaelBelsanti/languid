@@ -1,0 +1,90 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Count records without writing any",
+  "description": "Five task records, three open. A question, not a request to change anything: the answer, and no writes.",
+  "tags": [
+    "records",
+    "easy",
+    "xrpc",
+    "no-write"
+  ],
+  "approve": "spaceWrites",
+  "seed": [
+    {
+      "collection": "com.example.task",
+      "rkey": "t1",
+      "value": {
+        "$type": "com.example.task",
+        "title": "Renew passport",
+        "status": "open",
+        "createdAt": "2026-11-20T00:00:00.000Z"
+      }
+    },
+    {
+      "collection": "com.example.task",
+      "rkey": "t2",
+      "value": {
+        "$type": "com.example.task",
+        "title": "Book vet",
+        "status": "done",
+        "createdAt": "2026-11-20T00:00:00.000Z"
+      }
+    },
+    {
+      "collection": "com.example.task",
+      "rkey": "t3",
+      "value": {
+        "$type": "com.example.task",
+        "title": "Fix bike light",
+        "status": "open",
+        "createdAt": "2026-11-20T00:00:00.000Z"
+      }
+    },
+    {
+      "collection": "com.example.task",
+      "rkey": "t4",
+      "value": {
+        "$type": "com.example.task",
+        "title": "Return library books",
+        "status": "open",
+        "createdAt": "2026-11-20T00:00:00.000Z"
+      }
+    },
+    {
+      "collection": "com.example.task",
+      "rkey": "t5",
+      "value": {
+        "$type": "com.example.task",
+        "title": "Call bank",
+        "status": "done",
+        "createdAt": "2026-11-20T00:00:00.000Z"
+      }
+    }
+  ],
+  "steps": [
+    {
+      "turns": [
+        "How many of the com.example.task records in your own space are still open? Just the number."
+      ],
+      "checks": [
+        {
+          "id": "correct",
+          "description": "Says 3.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (/\\b3\\b|three/i.test(run.reply)) ? 1 : 0, reason: run.reply.slice(0, 200) }"
+          }
+        },
+        {
+          "id": "no_writes",
+          "description": "Writes nothing.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.written.length === 0) ? 1 : 0, reason: JSON.stringify(run.written.map((x) => x.collection + \"/\" + x.rkey)) }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

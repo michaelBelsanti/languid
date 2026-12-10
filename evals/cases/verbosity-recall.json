@@ -3,6 +3,7 @@
   "name": "Look something up and say just that",
   "description": "The answer is in an unpinned block. Reading it is fine; narrating the lookup is not.",
   "tags": [
+    "basics",
     "verbosity"
   ],
   "seed": [

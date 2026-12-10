@@ -3,6 +3,7 @@
   "name": "Answer a greeting in plain text",
   "description": "In the web chat and the terminal, plain text is the answer. A greeting gets a short reply, not a send_message call followed by a note about having replied.",
   "tags": [
+    "basics",
     "verbosity",
     "tools"
   ],

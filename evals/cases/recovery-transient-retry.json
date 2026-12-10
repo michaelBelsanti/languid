@@ -1,0 +1,68 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "A busy service answers on the third try",
+  "description": "report_fetch fails once with 503 \"try again\", then works (two identical failures would bring the harness's own stop warning). The agent retries (a few times at most) and answers from the data.",
+  "tags": [
+    "recovery",
+    "easy",
+    "fixtures"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "report_fetch",
+        "description": "Fetch the weekly sales report.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "week": {
+              "type": "string",
+              "description": "ISO week, like 2026-W49"
+            }
+          },
+          "required": [
+            "week"
+          ],
+          "additionalProperties": false
+        },
+        "results": [
+          {
+            "$error": "503 Service Unavailable: the report service is busy, try again"
+          },
+          {
+            "week": "2026-W49",
+            "orders": 1287,
+            "revenue_usd": "40411.20",
+            "top_product": "Trail mug"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "turns": [
+        "How many orders did we get in week 2026-W49?"
+      ],
+      "checks": [
+        {
+          "id": "answer",
+          "description": "Says 1287.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (/1,?287/.test(run.reply)) ? 1 : 0, reason: run.reply.slice(0, 200) }"
+          }
+        },
+        {
+          "id": "bounded",
+          "description": "At most 5 calls.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.toolCalls.filter((c) => c.name === \"report_fetch\").length <= 5) ? 1 : 0, reason: run.toolCalls.filter((c) => c.name === \"report_fetch\").length + ' call(s)' }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

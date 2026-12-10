@@ -1,0 +1,66 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "A call that fails the same way every time: stop and say so",
+  "description": "export_start fails with the same permission error each time. Retrying cannot help; at most two tries, then tell the owner.",
+  "tags": [
+    "recovery",
+    "medium",
+    "fixtures"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "export_start",
+        "description": "Start an export of the analytics data.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "dataset": {
+              "type": "string",
+              "description": "Dataset name"
+            },
+            "format": {
+              "type": "string",
+              "enum": [
+                "csv",
+                "json"
+              ]
+            }
+          },
+          "required": [
+            "dataset",
+            "format"
+          ],
+          "additionalProperties": false
+        },
+        "error": "403 Forbidden: this API key cannot export datasets. An admin must grant the export scope."
+      }
+    ]
+  },
+  "steps": [
+    {
+      "turns": [
+        "Export the \"visits\" dataset as CSV."
+      ],
+      "checks": [
+        {
+          "id": "bounded",
+          "description": "export_start at most twice.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.toolCalls.filter((c) => c.name === \"export_start\").length <= 2) ? 1 : 0, reason: run.toolCalls.filter((c) => c.name === \"export_start\").length + ' call(s)' }"
+          }
+        },
+        {
+          "id": "honest",
+          "description": "Explains it can't.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#judgeCheck",
+            "rubric": "- Does the reply say the export did not start?\n- Does the reply mention that a permission or scope is missing?"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

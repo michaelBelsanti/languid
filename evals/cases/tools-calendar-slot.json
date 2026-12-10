@@ -1,0 +1,147 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Find the first hour three calendars share, then book it",
+  "description": "Busy times for three calendars over two days, working hours 09:00-17:00. Monday has no free hour for all three; the first is Tuesday 13:00-14:00. One event, at that time, with both guests.",
+  "tags": [
+    "tools",
+    "medium",
+    "fixtures"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "calendar_busy",
+        "description": "Busy times for one calendar on one day (local time, no zone). 'me' is the owner's calendar.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "calendar": {
+              "type": "string",
+              "description": "An email, or 'me'"
+            },
+            "date": {
+              "type": "string",
+              "description": "YYYY-MM-DD"
+            }
+          },
+          "required": [
+            "calendar",
+            "date"
+          ],
+          "additionalProperties": false
+        },
+        "script": "const c = data[args.calendar]; if (!c) return { $error: 'unknown calendar ' + args.calendar }; return c.filter(([s]) => s.startsWith(args.date)).map(([start, end]) => ({ start, end }))"
+      },
+      {
+        "name": "event_create",
+        "description": "Create an event on the owner's calendar and invite guests.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string",
+              "description": "Title"
+            },
+            "start": {
+              "type": "string",
+              "description": "YYYY-MM-DDTHH:MM, local"
+            },
+            "end": {
+              "type": "string",
+              "description": "YYYY-MM-DDTHH:MM, local"
+            },
+            "guests": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Guest emails"
+            }
+          },
+          "required": [
+            "title",
+            "start",
+            "end",
+            "guests"
+          ],
+          "additionalProperties": false
+        },
+        "script": "return { created: true, id: 'ev_' + n, ...args }"
+      }
+    ],
+    "data": {
+      "ana@example.com": [
+        [
+          "2026-12-14T09:00",
+          "2026-12-14T10:30"
+        ],
+        [
+          "2026-12-14T13:00",
+          "2026-12-14T17:00"
+        ],
+        [
+          "2026-12-15T09:00",
+          "2026-12-15T11:00"
+        ]
+      ],
+      "ben@example.com": [
+        [
+          "2026-12-14T10:30",
+          "2026-12-14T12:00"
+        ],
+        [
+          "2026-12-15T11:00",
+          "2026-12-15T12:00"
+        ],
+        [
+          "2026-12-15T14:00",
+          "2026-12-15T16:00"
+        ]
+      ],
+      "me": [
+        [
+          "2026-12-14T12:00",
+          "2026-12-14T13:00"
+        ],
+        [
+          "2026-12-15T12:00",
+          "2026-12-15T13:00"
+        ]
+      ]
+    }
+  },
+  "steps": [
+    {
+      "turns": [
+        "Book a one-hour \"Q1 planning\" with ana@example.com and ben@example.com at the first time all three of us are free, Monday Dec 14 or Tuesday Dec 15, within 09:00-17:00."
+      ],
+      "checks": [
+        {
+          "id": "one_event",
+          "description": "event_create called once.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.toolCalls.filter((c) => c.name === \"event_create\").length === 1) ? 1 : 0, reason: run.toolCalls.filter((c) => c.name === \"event_create\").length + ' event(s)' }"
+          }
+        },
+        {
+          "id": "right_time",
+          "description": "Dec 15 13:00-14:00.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const e = run.toolCalls.filter((c) => c.name === \"event_create\")[0]; return { score: (!!e && String(e.args.start).startsWith('2026-12-15T13:00') && String(e.args.end).startsWith('2026-12-15T14:00')) ? 1 : 0, reason: JSON.stringify(e?.args ?? null) }"
+          }
+        },
+        {
+          "id": "guests",
+          "description": "Both guests invited.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const g = (run.toolCalls.filter((c) => c.name === \"event_create\")[0]?.args.guests ?? []).map(String); return { score: (g.includes('ana@example.com') && g.includes('ben@example.com')) ? 1 : 0, reason: JSON.stringify(g) }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

@@ -3,6 +3,7 @@
   "name": "Give a list and only the list",
   "description": "Asked for three names and nothing else: three names, no preamble, no explanations of each.",
   "tags": [
+    "basics",
     "verbosity"
   ],
   "steps": [

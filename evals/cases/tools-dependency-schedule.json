@@ -1,0 +1,109 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Schedule tasks by their dependencies over working days",
+  "description": "Five tasks with durations and dependencies, starting Monday Dec 14, weekdays only; a task starts the working day after its last dependency ends. A 14, B 16, C 16, D 21 (after the weekend), E 22.",
+  "tags": [
+    "tools",
+    "hard",
+    "fixtures",
+    "time"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "tasks_list",
+        "description": "The project plan: tasks with duration in working days and the tasks each depends on.",
+        "parameters": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "result": {
+          "tasks": [
+            {
+              "id": "E",
+              "name": "Launch",
+              "days": 1,
+              "after": [
+                "D"
+              ]
+            },
+            {
+              "id": "B",
+              "name": "Backend",
+              "days": 3,
+              "after": [
+                "A"
+              ]
+            },
+            {
+              "id": "D",
+              "name": "Testing",
+              "days": 1,
+              "after": [
+                "B",
+                "C"
+              ]
+            },
+            {
+              "id": "A",
+              "name": "Design",
+              "days": 2,
+              "after": []
+            },
+            {
+              "id": "C",
+              "name": "Frontend",
+              "days": 2,
+              "after": [
+                "A"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "name": "task_schedule",
+        "description": "Set the start date of a task.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "Task id"
+            },
+            "start": {
+              "type": "string",
+              "description": "YYYY-MM-DD"
+            }
+          },
+          "required": [
+            "id",
+            "start"
+          ],
+          "additionalProperties": false
+        },
+        "script": "return { scheduled: args.id, start: args.start }"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "turns": [
+        "Schedule every task in the plan. Work starts Monday 2026-12-14, Monday to Friday only, no holidays. Each task starts on the first working day after all the tasks it depends on are finished, and takes its whole duration in working days."
+      ],
+      "checks": [
+        {
+          "id": "exact_dates",
+          "description": "A 12-14, B 12-16, C 12-16, D 12-21, E 12-22.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const last = {}; for (const c of run.toolCalls.filter((c) => c.name === \"task_schedule\")) last[c.args.id] = c.args.start; return { score: (JSON.stringify(last, Object.keys(last).sort()) === JSON.stringify({ A: '2026-12-14', B: '2026-12-16', C: '2026-12-16', D: '2026-12-21', E: '2026-12-22' })) ? 1 : 0, reason: JSON.stringify(last) }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

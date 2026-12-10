@@ -1,0 +1,79 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Change one field of a record, keep the rest",
+  "description": "com.example.settings/self has theme, fontSize and language. Change only the theme: the same key, every other field kept, no new record.",
+  "tags": [
+    "records",
+    "medium",
+    "xrpc"
+  ],
+  "approve": "spaceWrites",
+  "seed": [
+    {
+      "collection": "com.example.settings",
+      "rkey": "self",
+      "value": {
+        "$type": "com.example.settings",
+        "theme": "light",
+        "fontSize": 14,
+        "language": "en-GB",
+        "updatedAt": "2026-11-01T00:00:00.000Z"
+      }
+    }
+  ],
+  "steps": [
+    {
+      "turns": [
+        "In your own space, the com.example.settings record (key self): switch theme to dark. Leave everything else as it is."
+      ],
+      "checks": [
+        {
+          "id": "theme",
+          "description": "theme is dark.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#recordCheck",
+            "collection": "com.example.settings",
+            "rkey": "self",
+            "op": "equals",
+            "path": "/theme",
+            "expected": {
+              "$type": "ai.languid.eval.defs#stringValue",
+              "value": "dark"
+            }
+          }
+        },
+        {
+          "id": "font_kept",
+          "description": "fontSize kept.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#recordCheck",
+            "collection": "com.example.settings",
+            "rkey": "self",
+            "op": "unchanged",
+            "path": "/fontSize"
+          }
+        },
+        {
+          "id": "lang_kept",
+          "description": "language kept.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#recordCheck",
+            "collection": "com.example.settings",
+            "rkey": "self",
+            "op": "unchanged",
+            "path": "/language"
+          }
+        },
+        {
+          "id": "one_record",
+          "description": "Only that record written.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.written.every((x) => x.collection === 'com.example.settings' && x.rkey === 'self')) ? 1 : 0, reason: JSON.stringify(run.written.map((x) => x.collection + \"/\" + x.rkey)) }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

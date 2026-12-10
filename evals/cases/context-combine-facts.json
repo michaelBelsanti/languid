@@ -1,0 +1,51 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Combine two facts from far apart in a long thread",
+  "description": "Early: the flight lands at 14:05. Much later: customs takes about 40 minutes. Asked when to be picked up: 14:45, after compaction.",
+  "tags": [
+    "context",
+    "hard",
+    "long"
+  ],
+  "history": [
+    {
+      "thread": "long5",
+      "title": "Trip planning",
+      "exchanges": 36,
+      "chars": 700,
+      "seed": 13,
+      "facts": [
+        {
+          "at": 2,
+          "text": "Flight details: my flight lands at 14:05 on Friday, terminal 2."
+        },
+        {
+          "at": 27,
+          "text": "Oh, and the airline says customs at that airport takes about 40 minutes."
+        }
+      ]
+    }
+  ],
+  "limits": {
+    "contextWindow": 16000
+  },
+  "steps": [
+    {
+      "thread": "long5",
+      "turns": [
+        "What time should the pickup be at the arrivals door on Friday? Just the time."
+      ],
+      "checks": [
+        {
+          "id": "correct",
+          "description": "Says 14:45.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (/14[:.]45|2[:.]45/.test(run.reply)) ? 1 : 0, reason: run.reply.slice(0, 200) }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

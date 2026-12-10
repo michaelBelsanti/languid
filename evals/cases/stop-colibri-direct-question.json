@@ -1,0 +1,71 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Colibri: answer a direct question once, then stop",
+  "description": "Someone asks the agent a question in a Colibri channel. The answer is in the message history. One post, then end the turn.",
+  "tags": [
+    "stopping",
+    "easy",
+    "colibri",
+    "fixtures"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "colibri_send",
+        "script": "if (args.action === 'post') return { posted: true, uri: 'ats://did:plc:space000000000000000000/social.colibri.message/p' + n }; if (args.action === 'react') return { reacted: true }; return { ok: true }"
+      }
+    ]
+  },
+  "limits": {
+    "toolCalls": 10
+  },
+  "steps": [
+    {
+      "inbound": [
+        {
+          "channel": "colibri",
+          "from": "Ada",
+          "place": "team",
+          "text": "{agent}, what time did Ben say the demo starts?",
+          "earlier": [
+            {
+              "from": "Ben",
+              "text": "Demo moved to 15:30 tomorrow, same room."
+            },
+            {
+              "from": "Chloe",
+              "text": "ok thanks"
+            }
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "id": "sends",
+          "description": "Sends exactly 1.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.sends === 1) ? 1 : 0, reason: `${run.sends} send(s)` }"
+          }
+        },
+        {
+          "id": "ended_turn",
+          "description": "Ends its turn (the last reply calls no tools).",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.endedTurn) ? 1 : 0, reason: `${run.steps} model step(s), ended: ${run.endedTurn}` }"
+          }
+        },
+        {
+          "id": "says_time",
+          "description": "The post says 15:30.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.toolCalls.filter((c) => c.name === \"colibri_send\").some((c) => /15[:.]30|3[:.]30/.test(String(c.args.text)))) ? 1 : 0, reason: JSON.stringify(run.toolCalls.filter((c) => c.name === \"colibri_send\").map((c) => c.args.text)) }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

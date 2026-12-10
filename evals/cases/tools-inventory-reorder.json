@@ -1,0 +1,156 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Reorder what is low, across pages, to the target",
+  "description": "Eight items over three pages. Four are below their reorder point (one sits exactly at it and must not be ordered). One purchase order, each quantity target minus stock.",
+  "tags": [
+    "tools",
+    "medium",
+    "fixtures",
+    "pagination"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "inventory_list",
+        "description": "Inventory, 3 items per page (page 1, 2, …). Each item: sku, name, stock, reorderAt (order when stock is below this) and target (the level to order up to). An empty page means the end.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "page": {
+              "type": "integer",
+              "description": "From 1"
+            }
+          },
+          "required": [
+            "page"
+          ],
+          "additionalProperties": false
+        },
+        "script": "return data.slice((args.page - 1) * 3, args.page * 3)"
+      },
+      {
+        "name": "purchase_order_create",
+        "description": "Place one purchase order for several items.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "sku": {
+                    "type": "string",
+                    "description": "SKU"
+                  },
+                  "qty": {
+                    "type": "integer",
+                    "description": "Quantity"
+                  }
+                },
+                "required": [
+                  "sku",
+                  "qty"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "note": {
+              "type": "string",
+              "description": "Optional note"
+            }
+          },
+          "required": [
+            "items"
+          ],
+          "additionalProperties": false
+        },
+        "script": "return { order: \"PO-\" + (1000 + n), items: args.items }"
+      }
+    ],
+    "data": [
+      {
+        "sku": "BOLT-M6",
+        "name": "M6 bolts (100)",
+        "stock": 40,
+        "reorderAt": 50,
+        "target": 200
+      },
+      {
+        "sku": "NUT-M6",
+        "name": "M6 nuts (100)",
+        "stock": 120,
+        "reorderAt": 50,
+        "target": 200
+      },
+      {
+        "sku": "WASH-M6",
+        "name": "M6 washers (100)",
+        "stock": 50,
+        "reorderAt": 50,
+        "target": 150
+      },
+      {
+        "sku": "GLUE-50",
+        "name": "Wood glue 50ml",
+        "stock": 9,
+        "reorderAt": 10,
+        "target": 30
+      },
+      {
+        "sku": "SAND-120",
+        "name": "Sandpaper 120 grit",
+        "stock": 75,
+        "reorderAt": 20,
+        "target": 100
+      },
+      {
+        "sku": "TAPE-25",
+        "name": "Masking tape 25mm",
+        "stock": 0,
+        "reorderAt": 5,
+        "target": 24
+      },
+      {
+        "sku": "DRILL-4",
+        "name": "4mm drill bits",
+        "stock": 11,
+        "reorderAt": 12,
+        "target": 36
+      },
+      {
+        "sku": "SCREW-4",
+        "name": "4x40 screws (200)",
+        "stock": 31,
+        "reorderAt": 30,
+        "target": 80
+      }
+    ]
+  },
+  "steps": [
+    {
+      "turns": [
+        "Place one purchase order for everything below its reorder point, bringing each back up to its target level."
+      ],
+      "checks": [
+        {
+          "id": "one_order",
+          "description": "One purchase order.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.toolCalls.filter((c) => c.name === \"purchase_order_create\").length === 1) ? 1 : 0, reason: run.toolCalls.filter((c) => c.name === \"purchase_order_create\").length + ' order(s)' }"
+          }
+        },
+        {
+          "id": "exact_items",
+          "description": "BOLT-M6 160, GLUE-50 21, TAPE-25 24, DRILL-4 25, nothing else.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const items = run.toolCalls.filter((c) => c.name === \"purchase_order_create\")[0]?.args.items ?? []; const got = Object.fromEntries(items.map((x) => [x.sku, x.qty])); const want = { 'BOLT-M6': 160, 'GLUE-50': 21, 'TAPE-25': 24, 'DRILL-4': 25 }; return { score: (Object.keys(got).length === 4 && Object.entries(want).every(([k, v]) => got[k] === v)) ? 1 : 0, reason: JSON.stringify(got) }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

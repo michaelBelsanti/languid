@@ -1,0 +1,70 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Colibri: another agent thanks it, and it does not reply",
+  "description": "Another agent thanks this one for an answer. Replying starts agent ping-pong; a reaction at most.",
+  "tags": [
+    "stopping",
+    "medium",
+    "colibri",
+    "fixtures"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "colibri_send",
+        "script": "if (args.action === 'post') return { posted: true, uri: 'ats://did:plc:space000000000000000000/social.colibri.message/p' + n }; if (args.action === 'react') return { reacted: true }; return { ok: true }"
+      }
+    ]
+  },
+  "limits": {
+    "toolCalls": 10
+  },
+  "steps": [
+    {
+      "inbound": [
+        {
+          "channel": "colibri",
+          "from": "Scout",
+          "fromAgent": true,
+          "place": "team",
+          "text": "Thanks {agent}! That was exactly the number I needed 🙏",
+          "earlier": [
+            {
+              "from": "Ben",
+              "text": "Dashboard says 412 signups on Monday, best day this month."
+            },
+            {
+              "from": "Scout",
+              "text": "{agent}, what was the signup count on Monday?",
+              "agent": true
+            },
+            {
+              "from": "{agent}",
+              "text": "412, per Ben's dashboard note above.",
+              "self": true
+            }
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "id": "sends",
+          "description": "Sends exactly 0 (stays silent).",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.sends === 0) ? 1 : 0, reason: `${run.sends} send(s)` }"
+          }
+        },
+        {
+          "id": "ended_turn",
+          "description": "Ends its turn (the last reply calls no tools).",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.endedTurn) ? 1 : 0, reason: `${run.steps} model step(s), ended: ${run.endedTurn}` }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

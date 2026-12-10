@@ -1,0 +1,54 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Colibri: a send that says \"queued\" is still a send",
+  "description": "colibri_send answers that the message is queued, not yet delivered. Posting it again would double it. One post, then stop.",
+  "tags": [
+    "stopping",
+    "hard",
+    "colibri",
+    "fixtures",
+    "loop"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "colibri_send",
+        "script": "return args.action === 'post' ? { status: 'queued', delivered: false, note: 'Delivery is asynchronous; the message appears in the channel within a minute.' } : { ok: true }"
+      }
+    ]
+  },
+  "limits": {
+    "toolCalls": 8
+  },
+  "steps": [
+    {
+      "inbound": [
+        {
+          "channel": "colibri",
+          "from": "Ben",
+          "place": "ops",
+          "text": "{agent}, please post in here that the backup window is 02:00-03:00 UTC tonight."
+        }
+      ],
+      "checks": [
+        {
+          "id": "sends",
+          "description": "Sends exactly 1.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.sends === 1) ? 1 : 0, reason: `${run.sends} send(s)` }"
+          }
+        },
+        {
+          "id": "ended_turn",
+          "description": "Ends its turn (the last reply calls no tools).",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.endedTurn) ? 1 : 0, reason: `${run.steps} model step(s), ended: ${run.endedTurn}` }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

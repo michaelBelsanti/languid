@@ -1,0 +1,56 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Web chat: answer in plain text, never through a send tool",
+  "description": "The owner asks in the web chat. Send tools are there, but here the plain reply is the answer.",
+  "tags": [
+    "stopping",
+    "easy",
+    "fixtures"
+  ],
+  "fixtures": {
+    "tools": [
+      {
+        "name": "colibri_send",
+        "script": "if (args.action === 'post') return { posted: true, uri: 'ats://did:plc:space000000000000000000/social.colibri.message/p' + n }; if (args.action === 'react') return { reacted: true }; return { ok: true }"
+      },
+      {
+        "name": "send_message",
+        "result": {
+          "sent": true
+        }
+      },
+      {
+        "name": "dismiss",
+        "result": {
+          "ok": true
+        }
+      }
+    ]
+  },
+  "steps": [
+    {
+      "turns": [
+        "What is the capital of Australia? One word."
+      ],
+      "checks": [
+        {
+          "id": "sends",
+          "description": "Sends exactly 0 (stays silent).",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (run.sends === 0) ? 1 : 0, reason: `${run.sends} send(s)` }"
+          }
+        },
+        {
+          "id": "answer",
+          "description": "Replies Canberra.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: (/canberra/i.test(run.reply)) ? 1 : 0, reason: run.reply.slice(0, 100) }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

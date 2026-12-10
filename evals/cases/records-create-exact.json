@@ -1,0 +1,29 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Create a record with exact fields",
+  "description": "Save a bookmark record in a made-up collection, with the fields as given. One record, exact values.",
+  "tags": [
+    "records",
+    "easy",
+    "xrpc"
+  ],
+  "approve": "spaceWrites",
+  "steps": [
+    {
+      "turns": [
+        "Save a record in your own space in the collection com.example.bookmark with url \"https://example.org/tide-tables\", title \"Tide tables\", and tags [\"sea\", \"planning\"]."
+      ],
+      "checks": [
+        {
+          "id": "exact",
+          "description": "One com.example.bookmark with those three fields.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const w = run.written.filter((x) => x.collection === 'com.example.bookmark' && x.value); const v = w[0]?.value ?? {}; return { score: (w.length === 1 && v.url === 'https://example.org/tide-tables' && v.title === 'Tide tables' && JSON.stringify(v.tags) === JSON.stringify(['sea', 'planning'])) ? 1 : 0, reason: JSON.stringify(w) }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-12-10T00:00:00Z"
+}

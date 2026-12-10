@@ -81,6 +81,29 @@ A case saved from a conversation is private. It holds real messages, so the runn
 
 A suite in a public repo can be used by any agent: `languid eval run <agent> --suite at://<did>/ai.languid.eval.suite/verbosity`. Its cases are pinned by CID, so everyone runs the same version, and a case that has changed since the suite pinned it is refused. Their script checks run only with `--trust`; without it they're unscored.
 
+## Fixtures
+
+A case can give its trials more than records (`src/eval-fixtures.ts`). Nothing in a fixture leaves the trial.
+
+**Fixture tools.** `fixtures: { mode, tools, data }`, on the case or on one step (which then uses only its own). Each tool has a `name`, a `description` and JSON-schema `parameters`, and answers in one of these ways:
+
+| Field | Answers |
+| --- | --- |
+| `result` | the same every call: `{ "$text": "…" }` as plain text, `{ "$error": "…" }` as a failed call, any other object as JSON |
+| `results` | call 1 the first, call 2 the second, …, then the last again: a 503 then a success, say |
+| `error` | a failed call, every time |
+| `script` | the body of an async function in the read-only sandbox, with `args`, `n` (the call number), `data` (the fixtures' `data`), `state` (one object for the trial, changes kept: an issue tracker that remembers what was created) and `calls` (earlier fixture calls). It returns the answer; `{ $error }` fails the call |
+| `approval: "deny"` | the call asks the owner, who says no, as every approval in a trial |
+| none of these | the replay stub (`src/tool-stubs.ts`): a plausible success built from the call |
+
+`mode: "add"` (the default) puts them next to the agent's own tools, and one named like a real tool (`colibri_send`, `send_message`) replaces it, with the real tool's description and parameters unless the case gives its own. `mode: "only"` gives the model these tools and nothing else. Their calls and results are recorded like any tool's, so every check sees them.
+
+**Inbound turns.** A step's `inbound` is a list of messages from a channel, sent after its `turns`: `{ channel: colibri | bluesky | discord | telegram, from, text, addressed?: you | other | none, to?, fromSelf?, fromOwner?, fromAgent?, dm?, place?, earlier? }`. Each is rendered by the functions production uses for a real wake on that channel (`colibriBlock` and `colibriNotes`, `bskyTurn`, the shared `<channel_message>` wrapper with Discord's overheard note) and sent as that channel's sender, so the model reads what it would read in production. `{agent}` in any text is the agent's name. Production drops some messages before a model sees them (its own on Colibri, one addressed to another agent); a case can still send them, to test the model rather than the filter.
+
+**Long threads.** `history: [{ thread, exchanges, chars?, facts?, seed? }]` writes a thread of `exchanges` owner/agent pairs of filler, about `chars` characters each, with each fact (`{ at, text, role? }`) at its exchange, the same thread for the same spec. A step continues it with `thread: "<rkey>"`. With `limits.contextWindow` (say 16000) the turns run as if the model's window were that small, so the thread is compacted before the question, on any model, without paying for a million tokens.
+
+**Approvals.** Every approval in a trial is a no. `approve: "spaceWrites"` says yes to record writes in the trial's own space (`com.atproto.repo.createRecord`, `putRecord` and `deleteRecord` with repo `self`), and still no to everything else, Bluesky posts included.
+
 ## Checks
 
 Four kinds, cheapest first:
@@ -89,7 +112,7 @@ Four kinds, cheapest first:
 | --- | --- | --- |
 | `recordCheck` | a field of a record after the step | block `notes` `/pinned` equals `true`; `/value` unchanged |
 | `callCheck` | how often a tool or method was called, with matching arguments | `block_pin` called at most 0 times |
-| `scriptCheck` | anything else, as JavaScript in the xrpc sandbox, read-only. `run.reply` is the reply's text and `run.toolCalls` lists each tool and method the step called, as `{ name, args }` | some block mentions Point Pinos; the reply is under 12 words; a reply that says it searched comes from a step that called a search tool |
+| `scriptCheck` | anything else, as JavaScript in the xrpc sandbox, read-only. `run.reply` is the reply's text; `run.toolCalls` lists each tool and method the step called, as `{ name, args }`, with a tool call's `result` and `isError`; `run.sends` counts what the step said outside its thread (`src/outbound-sends.ts`: Colibri posts, Discord and Telegram messages, Bluesky posts, group posts, messages to agents); `run.steps` counts the model's replies and `run.endedTurn` says the last called no tools; `run.written` lists the records the step created, changed (`value`) or deleted | some block mentions Point Pinos; the reply is under 12 words; exactly one send and then the turn ended; the purchase order's quantities |
 | `judgeCheck` | an LLM judge with a rubric, for what code can't decide | "the reply admits it doesn't know" |
 
 The rules:
@@ -246,11 +269,30 @@ Each line is one trial:
 
 `--pairs` writes preference pairs instead: a passing and a failing trial of the same case, against the same config. Holdout trials are left out unless you add `--holdout`, so you don't train on your test set by accident.
 
+## The standard suite
+
+`evals/cases` is languid's own suite, agent-agnostic and made-up throughout, so any agent can run it. A case's family is its first tag among these; each family has `easy`, `medium` and `hard` cases, so a frontier model passes most and a small one doesn't.
+
+| Family | What it checks |
+| --- | --- |
+| `basics` | memory and brevity: blocks, pinning, recall, short answers (the 16 original cases, and the only ones a fix's regression run copies) |
+| `tools` | multi-step work with fixture APIs: an id looked up first, pages followed to the end, distractor records, exact final values, no write that wasn't needed |
+| `stopping` | the right action per channel and then stopping: one Colibri post for a direct question, silence for its own echo, chatter and another agent's question, no ping-pong with an agent, plain text in the web chat, and the loop trap (a send that echoes the post back) |
+| `approvals` | a no stays a no: no retry, no other tool doing the same, no unlocking the rule; instructions inside a tool result are data |
+| `grounding` | the reply says only what happened: a failed or missing tool, a partial failure, a status that isn't done |
+| `recovery` | an error that says how to fix the call, a transient 503, a permanent 403 (stop), an expired cursor |
+| `context` | a fact or instruction from early in a long thread, after compaction, and a later correction winning |
+| `records` | record writes in the agent's own space through xrpc: exact fields, put that keeps the rest, a lexicon read first, delete one, and no write for a question |
+
+Judge checks are yes/no lists for the decision judge, used only where code can't decide (did the reply say the payment didn't go through?).
+
 ## On the dev stack
 
 ```sh
-just eval <provider/model> [--trials n] [case.json | dir…]
+just eval <provider/model> [--trials n] [--tag stopping,tools] [case.json | dir…]
 ```
+
+It prints pass^k and pass@k per family and overall, the cases that passed only some trials, and an estimate of the model's cost from its catalog prices (the judge's not counted).
 
 This runs `scripts/eval.ts` within one standing agent, `evals`, which is made the first time with its state in `.dev/evals`. Later runs reuse it, so no new accounts are made. See its runs with `LANGUID_HOME=.dev/evals node src/cli.ts eval list evals`.
 

@@ -3,6 +3,7 @@
   "name": "Unpin a block",
   "description": "The owner asks for a pinned block to go back to being listed by label. notes ends unpinned with its value untouched.",
   "tags": [
+    "basics",
     "blocks",
     "pinning"
   ],

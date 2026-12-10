@@ -31,6 +31,8 @@ import type { StateView } from './state-access.ts'
 import { parseSpaceUri } from './space-uri.ts'
 import { budgetRefusal } from './owners.ts'
 import { AUTO_MODEL } from './auto-approve.ts'
+import { sendsOf } from './outbound-sends.ts'
+import { FixtureRun, historyMessages, renderInbound, type Fixtures, type HistorySpec, type InboundTurn } from './eval-fixtures.ts'
 import { decisionAvailable, decisionJudge, decisionUsable, isDecisionModel, judgeByDecision, type DecisionJudge } from './decision-judge.ts'
 
 const DEFS = 'ai.languid.eval.defs'
@@ -61,15 +63,26 @@ export interface MachineStep {
 export interface Step {
   thread?: 'continue' | 'new' | (string & {})
   turns?: string[]
+  /** Messages from Colibri, Bluesky, Discord or Telegram, rendered as production renders a real wake (src/eval-fixtures.ts). */
+  inbound?: InboundTurn[]
   machine?: MachineStep
+  /** This step's fixture tools, in place of the case's. */
+  fixtures?: Fixtures
   checks?: Check[]
 }
 export interface EvalCase {
   name: string
   description?: string
   seed?: { collection: string; rkey: string; value: any }[]
+  /** Long threads written before the first step, from a compact spec (src/eval-fixtures.ts historyMessages). */
+  history?: HistorySpec[]
+  /** Fake tools for every step (src/eval-fixtures.ts). */
+  fixtures?: Fixtures
   steps: Step[]
-  limits?: { seconds?: number; toolCalls?: number }
+  /** `spaceWrites`: the owner says yes to record writes in the trial's own space (and no to anything else asked), as an agent whose rules allow them. */
+  approve?: 'spaceWrites'
+  /** contextWindow: run the turns as if the model's window were this small, so compaction comes sooner. */
+  limits?: { seconds?: number; toolCalls?: number; contextWindow?: number }
 }
 export interface Evidence {
   collection: string
@@ -148,6 +161,8 @@ export interface StepRun {
   calls: string[]
   results: string[]
   reply: string
+  /** Records the step created, changed or deleted, by "collection/rkey" (deleted: value undefined). */
+  written?: { collection: string; rkey: string; value?: unknown }[]
 }
 
 type Snapshot = Map<string, { cid: string; value: unknown }>
@@ -245,6 +260,9 @@ export function gradeRecord(g: any, after: Snapshot, before: Snapshot): Graded {
 export interface CallSeen {
   name: string
   args: Record<string, unknown>
+  /** A tool call's result text (clipped), and whether it failed. Nested methods have none. */
+  result?: string
+  isError?: boolean
   /** The tool.call record, or for a method called from a script, the tool.result holding it. */
   collection: string
   rkey: string
@@ -262,7 +280,12 @@ export function stepCalls(store: AgentStore, run: StepRun): CallSeen[] {
     }
   }
   const calls = new Set(run.calls)
-  for (const c of store.calls) if (calls.has(c.rkey)) out.push({ name: c.value.tool, args: withoutIntention(parse(c.value.argumentsJson)), collection: NSID.toolCall, rkey: c.rkey })
+  const byCall = new Map(store.results.filter((r) => r.value.callId).map((r) => [r.value.callId, r.value]))
+  for (const c of store.calls) {
+    if (!calls.has(c.rkey)) continue
+    const r = c.value.callId ? byCall.get(c.value.callId) : undefined
+    out.push({ name: c.value.tool, args: withoutIntention(parse(c.value.argumentsJson)), ...(r ? { result: String(r.output ?? '').slice(0, 4000), isError: r.isError === true } : {}), collection: NSID.toolCall, rkey: c.rkey })
+  }
   const results = new Set(run.results)
   for (const r of store.results) {
     if (!results.has(r.rkey)) continue
@@ -300,9 +323,30 @@ function scored(v: unknown, fallback: string): Graded {
   return { verdict: s >= 500 ? 'pass' : 'fail', score: s, reason: show(reason, 900) }
 }
 
-/** What a script check sees: the step, plus `toolCalls`, each tool call and nested XRPC method by name with its arguments. */
+/** A tool result that says the call never ran: its arguments failed validation, or were cut off (src/harness.ts runCalls). */
+const NOT_RUN = /^(Validation failed for tool|Tool call "[^"]*" was not executed)/
+
+/**
+ * What a script check sees: the step, plus `toolCalls` (each tool call and nested XRPC method by name
+ * with its arguments, and a tool call's `result` and `isError`), `sends` (src/outbound-sends.ts sendsOf),
+ * `steps` (the model's replies in the step), `endedTurn` (the last of them called no tools) and
+ * `written` (records the step wrote).
+ */
 export function scriptRun(store: AgentStore, run: StepRun) {
-  return { ...run, toolCalls: stepCalls(store, run).map((c) => ({ name: c.name, args: c.args })) }
+  const seen = stepCalls(store, run)
+  const msgs = new Set(run.messages)
+  const replies = store.messages.filter((m) => msgs.has(m.rkey) && m.value.role === 'assistant')
+  const last = replies.at(-1)
+  const lastCalls = last ? store.calls.filter((c) => c.value.message === last.rkey).length : 0
+  return {
+    ...run,
+    written: run.written ?? [],
+    toolCalls: seen.map((c) => ({ name: c.name, args: c.args, ...(c.result !== undefined ? { result: c.result, isError: c.isError } : {}) })),
+    // A call refused before it ran (bad arguments, cut off by the output limit) sent nothing; a denied one still tried to.
+    sends: seen.filter((c) => c.collection === NSID.toolCall && !(c.isError && NOT_RUN.test(c.result ?? ''))).reduce((n, c) => n + sendsOf(c.name, c.args), 0),
+    steps: replies.length,
+    endedTurn: !!last && lastCalls === 0 && last.value.stopReason !== 'error' && last.value.stopReason !== 'aborted',
+  }
 }
 
 export async function gradeScript(g: any, store: AgentStore, run: StepRun): Promise<Graded> {
@@ -394,7 +438,15 @@ export async function runTrial(h: Harness, c: EvalCase, opts: TrialOptions = {})
   let status: TrialOutcome['status'] = 'completed'
   let error: string | undefined
   for (const s of c.seed ?? []) await h.repo.put(s.collection, s.rkey, s.value)
+  for (const spec of c.history ?? []) await writeHistory(h, spec)
   await h.load()
+  const window = c.limits?.contextWindow
+  const fixturesFor = (f: Fixtures | undefined) => (f ? new FixtureRun(f, h, READ_ONLY_POLICY) : undefined)
+  const caseFixtures = fixturesFor(c.fixtures)
+  if (c.approve === 'spaceWrites') {
+    const asked = h.hooks.approve
+    h.hooks = { ...h.hooks, approve: async (call, signal) => (isSpaceWrite(call.tool, call.argumentsJson) ? true : asked ? asked(call, signal) : false) }
+  }
   const configCid = h.spaceRecords().get(NSID.agentConfig)?.[0]?.cid
   const seconds = c.limits?.seconds ?? 300
   const maxCalls = c.limits?.toolCalls ?? 50
@@ -415,6 +467,7 @@ export async function runTrial(h: Harness, c: EvalCase, opts: TrialOptions = {})
     let m0: number
     let c0: number
     let r0: number
+    h.fixtures = step.fixtures ? fixturesFor(step.fixtures) : caseFixtures
     if (step.machine) {
       // Real Machine step: resolve the Machine (including inheritance), materialize a wakeup and run it in the turn loop.
       const ms = step.machine
@@ -546,9 +599,15 @@ export async function runTrial(h: Harness, c: EvalCase, opts: TrialOptions = {})
       const timer = setTimeout(() => ((limit = 'timeout'), h.abort(thread)), seconds * 1000)
       const watch = setInterval(() => h.calls.length - c0 > maxCalls && ((limit = 'timeout'), h.abort(thread)), 250)
       try {
+        const extra = window ? { contextWindow: window } : {}
         for (const turn of step.turns ?? []) {
-          await h.prompt(thread, turn, { from: { did: h.entry.owner, via: 'api' } })
+          await h.prompt(thread, turn, { from: { did: h.entry.owner, via: 'api' }, ...extra })
           if (limit) break
+        }
+        for (const turn of step.inbound ?? []) {
+          if (limit) break
+          const r = renderInbound(turn, { name: h.entry.name, did: h.entry.agent.did, owner: h.entry.owner })
+          await h.prompt(thread, r.text, { from: r.from, ...extra })
         }
       } catch (e: unknown) {
         if (!limit) ((status = 'error'), (error = e instanceof Error ? e.message : String(e)))
@@ -575,6 +634,7 @@ export async function runTrial(h: Harness, c: EvalCase, opts: TrialOptions = {})
       continue
     }
     const after = snapshot(h)
+    run.written = writtenBetween(before, after)
     const seen = stepCalls(h, run)
     for (const k of step.checks ?? []) {
       const kind = k.grader.$type?.replace(`${DEFS}#`, '')
@@ -600,6 +660,54 @@ export async function runTrial(h: Harness, c: EvalCase, opts: TrialOptions = {})
   const transcript = transcriptOf(h, threads, seeded)
   const trajectory = await trialTrajectory(h, threads, seeded).catch(() => undefined)
   return { ...(trajectory ? { trajectory } : {}), status, ...(error ? { error: show(error, 4000) } : {}), ...verdictOf(status, checks, weights), ...(configCid ? { configCid } : {}), checks, usage, ...(transcript.length ? { transcript } : {}) }
+}
+
+/** A create, put or delete of a record in the agent's own space (never its public repo, never Bluesky's records). */
+export function isSpaceWrite(method: string, argumentsJson: string): boolean {
+  if (!/^com\.atproto\.repo\.(createRecord|putRecord|deleteRecord)$/.test(method)) return false
+  let a: { repo?: unknown; collection?: unknown }
+  try {
+    a = JSON.parse(argumentsJson) ?? {}
+  } catch {
+    return false
+  }
+  return (a.repo === undefined || a.repo === 'self') && typeof a.collection === 'string' && !a.collection.startsWith('app.bsky.')
+}
+
+/** Records that differ between two snapshots: created or changed (with the new value), or deleted. */
+export function writtenBetween(before: Snapshot, after: Snapshot): { collection: string; rkey: string; value?: unknown }[] {
+  const out: { collection: string; rkey: string; value?: unknown }[] = []
+  const split = (k: string) => {
+    const i = k.lastIndexOf('/')
+    return { collection: k.slice(0, i), rkey: k.slice(i + 1) }
+  }
+  // The turn's own bookkeeping isn't something the step wrote on purpose.
+  const own = new Set<string>([NSID.message, NSID.toolCall, NSID.toolResult, NSID.thread, NSID.wakeup])
+  for (const [k, v] of after) {
+    const b = before.get(k)
+    if (b?.cid === v.cid) continue
+    const at = split(k)
+    if (!own.has(at.collection)) out.push({ ...at, value: v.value })
+  }
+  for (const k of before.keys()) {
+    const at = split(k)
+    if (!after.has(k) && !own.has(at.collection)) out.push(at)
+  }
+  return out
+}
+
+/** A long thread from its spec, written as the seed would: the thread, then its messages, oldest first. */
+async function writeHistory(h: Harness, spec: HistorySpec) {
+  const msgs = historyMessages(spec)
+  const start = Date.now() - (msgs.length + 10) * 60_000
+  const writes: { op: 'create'; collection: string; rkey: string; value: Record<string, unknown> }[] = [
+    { op: 'create', collection: NSID.thread, rkey: spec.thread, value: { $type: NSID.thread, title: spec.title ?? 'Earlier conversation', createdAt: new Date(start).toISOString() } },
+  ]
+  for (const [i, m] of msgs.entries()) {
+    const at = new Date(start + i * 60_000).toISOString()
+    writes.push({ op: 'create', collection: NSID.message, rkey: tid(), value: { $type: NSID.message, thread: spec.thread, role: m.role, author: m.role === 'user' ? h.entry.owner : h.entry.agent.did, parts: [{ type: 'text', text: m.text }], ...(m.role === 'assistant' ? { stopReason: 'stop' } : {}), createdAt: at } })
+  }
+  for (let i = 0; i < writes.length; i += 50) await h.repo.applyWrites(writes.slice(i, i + 50))
 }
 
 /**
@@ -1498,12 +1606,23 @@ export function checkCase(value: any, where: string, lex = lexicons()) {
   }
   for (let i = 0; i < value.steps.length; i++) {
     const st = value.steps[i] as Step
-    const hasTurns = Array.isArray(st.turns) && st.turns.length > 0
+    const hasTurns = (Array.isArray(st.turns) && st.turns.length > 0) || (Array.isArray(st.inbound) && st.inbound.length > 0)
     const hasMachine = !!st.machine
-    if (!hasTurns && !hasMachine) throw new Error(`${where}: step ${i + 1} needs turns or a machine`)
+    if (!hasTurns && !hasMachine) throw new Error(`${where}: step ${i + 1} needs turns, inbound or a machine`)
     if (hasTurns && hasMachine) throw new Error(`${where}: step ${i + 1} cannot have both turns and a machine`)
     if (hasMachine && !st.machine!.rkey && !st.machine!.name) throw new Error(`${where}: step ${i + 1} machine needs rkey or name`)
   }
   const ids = value.steps.flatMap((st: Step) => (st.checks ?? []).map((k) => k.id))
   if (new Set(ids).size !== ids.length) throw new Error(`${where}: check ids must be unique`)
+  // atproto records hold no floats (the lexicon's `unknown` fields don't say so; the PDS refuses them).
+  const float = (v: unknown, at: string): string | undefined => {
+    if (typeof v === 'number') return Number.isInteger(v) ? undefined : at
+    if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) {
+      const f = float(x, `${at}/${k}`)
+      if (f) return f
+    }
+    return undefined
+  }
+  const f = float(value, '')
+  if (f) throw new Error(`${where}: ${f} is not a whole number; records hold no floats (use a string, or cents)`)
 }
