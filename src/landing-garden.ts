@@ -115,7 +115,8 @@ const RIBBON = [
 ]
 
 function bed(snail: string) {
-  const sy = G - 54 * SNAIL_SCALE
+  // A few units above the ground: the ink band below is the ground now, and his foot must never merge with its edge.
+  const sy = G - 58 * SNAIL_SCALE
   // Break the ground just left and right of Marshell (brand rule).
   const left = SNAIL_X + 9 * SNAIL_SCALE - 7
   const right = SNAIL_X + 57 * SNAIL_SCALE + 7
@@ -155,7 +156,7 @@ export const LANDING_GARDEN_STYLE = [
   '.garden .side{bottom:20px;height:min(33rem,calc(100% - 2rem),calc((50vw - 13.5rem) * 1.238));aspect-ratio:420/520;width:auto}',
   '.garden .left{left:0}.garden .right{right:0}',
   '.garden .snail path{stroke-width:2.6px}.garden .halo path{stroke:var(--bg);stroke-width:12px}',
-  '.garden .ground{opacity:.9}',
+  '.garden .ground{display:none}',
   '.garden .plants{opacity:.85}',
   '.garden .sw{transform-box:fill-box;transform-origin:50% 100%;animation:garden-sway var(--d) ease-in-out infinite alternate}',
   '@keyframes garden-sway{from{transform:rotate(calc(var(--a) * -1))}to{transform:rotate(var(--a))}}',

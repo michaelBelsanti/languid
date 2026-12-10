@@ -2858,11 +2858,13 @@ export function landingPage(
         ? `<p class="invite">New here? This Languid is invite-only. ${INVITES_FROM ? `Ask ${bluesky(INVITES_FROM)} for an invite link.` : 'Ask whoever runs it for an invite link.'}</p>`
         : '') +
       `</section>` +
-      `<ul class="units" aria-label="What you get">${LANDING_UNITS.map((u, i) => `<li>${LANDING_VIGNETTES[i] ?? ''}${esc(u)}</li>`).join('')}</ul>` +
-      `<figure class="scene" aria-hidden="true">${LANDING_SCENE}</figure>` +
+      // Bands alternate down the page (Cameron, 2026-12-10: "light background above the ground line ... a large dark block underneath").
+      `<div class="band"><ul class="units" aria-label="What you get">${LANDING_UNITS.map((u, i) => `<li>${LANDING_VIGNETTES[i] ?? ''}${esc(u)}</li>`).join('')}</ul>` +
+      `<figure class="scene" aria-hidden="true">${LANDING_SCENE}</figure></div>` +
       `<section class="points" aria-label="What Languid is">${LANDING_POINTS.map(
         ([art, title, text]) => `<div class="point"><svg viewBox="0 0 100 100" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">${art}</g></svg><h2>${esc(title)}</h2><p>${text}</p></div>`,
       ).join('')}</section>` +
+      `<div class="band band-end">` +
       (install
         ? `<section class="start"><h2>Prefer the terminal?</h2><div class="cmd"><pre><code>${esc(install)}</code></pre><button type="button" class="copy" aria-label="Copy command" hidden>${COPY_INNER}</button></div>` +
           `<p>Optional: install the <code>languid</code> command to chat from a terminal and let your agent work on your computer. Everything else works in the browser.</p></section>`
@@ -2870,7 +2872,7 @@ export function landingPage(
       `<footer class="foot">${officialService() ? '' : `<p>A self-hosted install at ${esc(new URL(origin).host)}.</p>`}` +
       `<p class="links"><a href="/docs">Docs</a><a href="/llms.txt">llms.txt</a>` +
       (SOURCE_URL ? `<span><a href="${esc(SOURCE_URL)}">Source code</a> · AGPL</span>` : '') +
-      `</p></footer><script src="${DOCS_JS_HREF}" defer></script>`,
+      `</p></footer></div><script src="${DOCS_JS_HREF}" defer></script>`,
     { formAction, nav, path: '', footer: false, bodyClass: 'landing', style: LANDING_STYLE + LANDING_GARDEN_STYLE, script: 'signin' },
   )
 }
@@ -2979,6 +2981,16 @@ const LANDING_STYLE = [
   // Eight points: four across on a wide screen, two on a tablet, one on a phone, so no row is left half empty.
   '@media (min-width:56rem){.points{grid-template-columns:repeat(4,minmax(0,1fr))}}',
   '@media (max-width:40rem){body.landing{padding:1rem 1rem 2rem}.points{gap:var(--s-6);grid-template-columns:1fr}.point svg{width:48px;height:48px}}',
+  // Bands: the page alternates contrast. Under the hero, an ink block whose top edge is the garden's ground (the bed's
+  // ground sits max(20px, 1vw) above the hero's foot); the eight points on paper; the terminal and footer on ink again.
+  // A band takes the other scheme's tokens, so everything in it (lines, text, code, links) flips with it.
+  `.band{position:relative;isolation:isolate;color:var(--fg);padding:clamp(3rem,7vw,5rem) 0;${TOKENS_DARK}}`,
+  `@media (prefers-color-scheme:dark){.band{${TOKENS_LIGHT}}}`,
+  '.band::before{content:"";position:absolute;z-index:-1;inset:0 auto;left:50%;width:100vw;margin-left:-50vw;background:var(--bg)}',
+  '.hero+.band{margin-top:calc(-1 * max(20px,1vw))}.band .units{margin-top:0}',
+  '.band+.points{margin-top:0;padding:clamp(3rem,7vw,5rem) 0;border-top:0}',
+  '.band-end{padding-bottom:var(--s-6)}.band-end .start{margin-top:0}.band-end .foot{margin-top:clamp(3rem,7vw,5rem)}.band-end>.foot:first-child{margin-top:0;border-top:0;padding-top:0}',
+  'body.landing{padding-bottom:0}',
 ].join('')
 
 /** What connecting a computer exposes, shown before every command or button that connects one. */
