@@ -90,7 +90,7 @@ export interface AgentCases {
   checks?: { name: string; title?: string; question?: string; agreement: number; moments: number; bad?: number; exact?: boolean; flagged: boolean }[]
 }
 
-export function trainingPage(v: { runs: { key: string; run: TrainRun }[]; now: number; cases?: AgentCases[]; handles?: Record<string, string>; notice?: { text: string; error?: boolean } }): Page {
+export function trainingPage(v: { runs: { key: string; run: TrainRun }[]; now: number; cases?: AgentCases[]; handles?: Record<string, string>; safety?: { refused: number; since: string }; notice?: { text: string; error?: boolean } }): Page {
   const row = ({ key, run }: { key: string; run: TrainRun }) => {
     const best = run.evals?.find((e) => /holdout/i.test(e.label)) ?? run.evals?.[0]
     const meta = best ? `${best.label} ${pct(best.pass)}${run.basePass !== undefined ? ` · base ${pct(run.basePass)}` : ''}` : ago(run.updatedAt, v.now)
@@ -126,7 +126,7 @@ export function trainingPage(v: { runs: { key: string; run: TrainRun }[]; now: n
   return page(
     200,
     'Training · Languid',
-    `${KIT_CSS}${CSS}<div class="k-head"><div><h1>Training</h1>${v.runs.length ? `<p>${v.runs.length} run${v.runs.length === 1 ? '' : 's'}</p>` : ''}</div><div class="k-acts"><a class="k-btn k-primary" href="${TRAINING_PATH}/new">New run</a></div></div>${toast(v.notice)}${body}${cases}`,
+    `${KIT_CSS}${CSS}<div class="k-head"><div><h1>Training</h1>${v.runs.length ? `<p>${v.runs.length} run${v.runs.length === 1 ? '' : 's'}</p>` : ''}${v.safety ? `<p class="tr-safety">Eval safety · ${v.safety.refused ? `${tag(`${v.safety.refused} refused`, 'bad')}` : '0 real writes'} since ${esc(v.safety.since.slice(0, 16).replace('T', ' '))}</p>` : ''}</div><div class="k-acts"><a class="k-btn k-primary" href="${TRAINING_PATH}/new">New run</a></div></div>${toast(v.notice)}${body}${cases}`,
     { path: TRAINING_PATH, app: true },
   )
 }

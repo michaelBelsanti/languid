@@ -54,7 +54,9 @@ export function trainingRoutes(ctx: PageCtx, deps: TrainingDeps): Route[] {
       const runs = await training.list(who.did)
       const counts = cases ? await cases(who.did, [...new Set(runs.map((r) => r.run.agent))]).catch((e: unknown) => (log(`training: case counts failed: ${e instanceof Error ? e.message : e}`), [])) : []
       const handles = Object.fromEntries([...new Set(runs.map((r) => r.run.agent))].map((a) => [a, ctx.handleOf(a)]))
-      return writePage(req, res, trainingPage({ runs, now: Date.now(), cases: counts, handles, notice: noticeFor(TRAINING_PATH) }))
+      // Evals are just evals (src/eval-guard.ts): what the last layer refused since this process started.
+      const { breaches, guardSince } = await import('../eval-guard.ts')
+      return writePage(req, res, trainingPage({ runs, now: Date.now(), cases: counts, handles, safety: { refused: breaches.length, since: guardSince }, notice: noticeFor(TRAINING_PATH) }))
     }
 
     if (path === `${TRAINING_PATH}/new`) {

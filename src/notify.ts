@@ -8,6 +8,7 @@
 // Web pushes carry no payload, so the push service sees nothing: the browser's service worker asks
 // the service for the text (GET /notifications/pending, with the owner's session) and shows it.
 
+import { refuseInEval } from './eval-guard.ts'
 import type { StateView } from './state-access.ts'
 import crypto from 'node:crypto'
 import { isSealed, seal, unseal } from './secrets.ts'
@@ -149,6 +150,7 @@ export class SendError extends Error {
 
 /** One email through comail (docs.comail.at/docs/send-api), or the operator's SMTP server. */
 export async function sendEmail(cfg: ComailConfig, msg: { to: string; subject: string; text: string; category?: string }, f: typeof fetch = fetch): Promise<void> {
+  refuseInEval('email')
   const subject = msg.subject.replace(/[\r\n]+/g, ' ').slice(0, 200)
   if (cfg.smtp !== undefined) return sendSmtp(cfg, { to: msg.to, subject, text: msg.text })
   const r = await f('https://smtp.atmos.email/v1/send', {
@@ -369,6 +371,7 @@ export function vapidAuthorization(keys: VapidKeys, endpoint: string, now = Date
 
 /** Wake a browser: an empty push. Returns 'gone' when the subscription has expired. */
 export async function sendPush(keys: VapidKeys, endpoint: string, f: typeof fetch = fetch): Promise<'ok' | 'gone'> {
+  refuseInEval('browser push')
   parseSubscription({ endpoint })
   const r = await f(endpoint, {
     method: 'POST',
@@ -512,6 +515,7 @@ export interface Delivery {
 
 /** Send `n` through every attached channel the owner left on. */
 export async function deliver(d: ChannelDeps, n: Notice): Promise<Delivery> {
+  refuseInEval('a notification')
   const s = settingsOf(d.state, d.did)
   const out: Delivery = { sent: [], failed: [] }
   await Promise.all(

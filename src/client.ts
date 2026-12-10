@@ -627,6 +627,11 @@ export class LanguidClient {
     return this.post<{ passed: boolean; reward: number; end: string; sends: number; checks: { name: string; gate: boolean; passed: boolean; flagged?: boolean }[]; error?: string }>('ai.languid.train.scoreReply', input)
   }
 
+  /** The agent's eval results between two times, each with what its trial tried to send. */
+  async evalListResults(input: { since?: string; until?: string; space?: 'main' | 'holdout' | 'all' }) {
+    return this.get<{ results: { uri: string; createdAt: string; run: string; trial?: number; case?: string; model?: string; ranOn: string; status?: string; passed?: boolean; sends: { tool: string; at?: string; collection?: string; text?: string; reply?: { root?: string; parent?: string } }[] }[] }>('ai.languid.eval.listResults', input)
+  }
+
   /** Mark a moment bad for validating the agent's checks: a thread key, or an episode id. */
   async trainMarkBad(input: { agent: string; ref: string; note?: string; kind?: 'bad' | 'silent'; standard?: string }) {
     return this.post<{ marks: number }>('ai.languid.train.markBad', input)

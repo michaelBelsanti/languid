@@ -128,6 +128,7 @@ export const COMMANDS: Record<string, string[]> = {
     'languid eval fix <handle> <case>… [--budget 2] [--revert]  draft an instruction edit for the cases\' checks, test it, and propose it in the Inbox',
     '    every correction becomes a test: turn the last day of conversations into checks and practice',
     'languid eval results <handle> <run>  an eval run\'s pass rates, by case and check (from any signed-in computer)',
+    'languid eval results <handle> --since <iso> [--until <iso>] [--json]  every trial between two times, with what it tried to send',
   ],
   train: [
     'languid train work [once]                      train the runs you queue on the Training page, on Tinker (TINKER_API_KEY)',

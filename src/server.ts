@@ -16,6 +16,7 @@
 //     compare-and-swap, so a single writer is what keeps block edits from
 //     overwriting each other.
 
+import { setBreachHandler, withEvalRun } from './eval-guard.ts'
 import { hostAllowed, hostOf, normalizeDomain, withDomain } from './fetch-domains.ts'
 /** The web fetch method: its Always allow saves the site. */
 const WEB_FETCH_METHOD = 'ai.languid.web.fetch'
@@ -645,6 +646,11 @@ export function createService(opts: ServeOptions) {
     log,
   })
   const ops = new OpsLog(() => opsSpace.open(), log)
+  // Evals are just evals (src/eval-guard.ts): a write or send an eval run tried, refused, is a breach of the layers above.
+  setBreachHandler((b) => {
+    log(`EVAL BREACH refused: ${b.what} (${b.run.kind}${b.run.agent ? ` for ${b.run.agent}` : ''})`)
+    ops.event({ level: 'error', kind: 'eval-breach', message: `an eval run (${b.run.kind}) tried ${b.what}; refused, nothing sent`, ...(b.run.agent ? { subject: b.run.agent } : {}) })
+  })
   /** Product analytics (src/analytics/): events checked against the registry, kept in the ops space. */
   const analytics = new Analytics({
     namespace: ANALYTICS_NS,
@@ -5763,7 +5769,8 @@ export function createService(opts: ServeOptions) {
   }
   // A trainer's reward for one rollout on a training episode: the replayed reply's checks and reward, the way scores
   // count them (flagged checks left out). Held-out episodes are refused: their signal never reaches training.
-  procedures['ai.languid.train.scoreReply'] = async (input, caller) => {
+  procedures['ai.languid.train.scoreReply'] = async (input, caller) => withEvalRun({ kind: 'reward' }, () => scoreReplyNow(input, caller))
+  const scoreReplyNow: Handler = async (input, caller) => {
     trainingCaller(caller)
     const [te, ep] = await Promise.all([import('./train-eval.ts'), import('./episodes.ts')])
     const { h, owner, evals, readers } = await ownerEvals(input?.agent, caller)
@@ -5944,6 +5951,75 @@ export function createService(opts: ServeOptions) {
 
   // An eval run's results, trial by trial, without transcripts: for `languid eval examine --wait`. Held-out
   // results (in the holdout space) are included: this is the owner. Owner only.
+  // An agent's eval results between two times, each with what its trial tried to send (a post's collection, text and
+  // reply target, read from its trajectory): to see what a trial did outside, if anything. Reads only; owner only;
+  // works while trials are paused.
+  queries['ai.languid.eval.listResults'] = async (input, caller) => {
+    const { h, owner, evals } = await ownerEvals(input?.agent, caller)
+    const since = typeof input?.since === 'string' ? input.since : '1970-01-01'
+    const until = typeof input?.until === 'string' ? input.until : '9999'
+    const which = input?.space === 'holdout' ? ['holdout'] : input?.space === 'main' ? ['main'] : ['main', 'holdout']
+    const { tidAt } = await import('./grading.ts')
+    const from = tidAt(Date.parse(since) || 0)
+    const repos: { space: string; repo: SpaceRepo; actor: import('./atproto/space.ts').Actor; did: string }[] = []
+    if (which.includes('main')) {
+      repos.push({ space: h.entry.space, repo: new SpaceRepo(owner, h.entry.space, h.entry.owner), actor: owner, did: h.entry.owner })
+      repos.push({ space: h.entry.space, repo: new SpaceRepo(h.session, h.entry.space, h.entry.agent.did), actor: h.session, did: h.entry.agent.did })
+    }
+    if (which.includes('holdout')) repos.push({ space: evals.holdoutSpace(h.entry), repo: new SpaceRepo(owner, evals.holdoutSpace(h.entry), h.entry.owner), actor: owner, did: h.entry.owner })
+    const runs = new Map<string, Record<string, unknown> | null>()
+    const out: Record<string, unknown>[] = []
+    const { sendsOf, replyTargetOfCall } = await import('./outbound-sends.ts')
+    const { postTextIn } = await import('./episode-checks.ts')
+    for (const r of repos) {
+      const list = await r.repo.listFrom<{ createdAt?: string; run?: string; trial?: number; case?: { uri?: string }; worker?: string; status?: string; passed?: boolean; trajectory?: { ref?: string | { $link?: string } } }>(NSID.evalResult, from).catch((e: unknown) => {
+        if (e instanceof XrpcError && e.error === 'SpaceNotFound') return []
+        throw e
+      })
+      for (const rec of list) {
+        const v = rec.value
+        const at = String(v.createdAt ?? '')
+        if (at < since || at > until) continue
+        if (out.length >= 300) break
+        const runUri = String(v.run ?? '')
+        if (runUri && !runs.has(runUri)) runs.set(runUri, (await evals.findRun({ owner, agent: h.session }, h.entry, runUri).catch((e: unknown) => void log(`listResults: run ${runUri}: ${e instanceof Error ? e.message : e}`)))?.value ?? null)
+        const run = runs.get(runUri)
+        // What it tried to send, from its trajectory: every tool call that sends.
+        const sends: Record<string, unknown>[] = []
+        const cid = typeof v.trajectory?.ref === 'string' ? v.trajectory.ref : v.trajectory?.ref?.$link
+        if (cid) {
+          const traj = (await r.actor.call('com.atproto.space.getBlob', { params: { space: r.space, repo: r.did, cid } }).catch((e: unknown) => void log(`listResults: trajectory ${cid}: ${e instanceof Error ? e.message : e}`))) as import('./atif.ts').AtifTrajectory | undefined
+          for (const st of traj?.steps ?? []) {
+            for (const c of st.tool_calls ?? []) {
+              if (sendsOf(c.function_name, c.arguments) === 0) continue
+              const code = typeof c.arguments?.code === 'string' ? c.arguments.code : ''
+              const target = replyTargetOfCall(c.function_name, c.arguments)
+              sends.push({
+                tool: c.function_name,
+                at: st.timestamp,
+                ...(code ? { collection: /app\.bsky\.feed\.post/.test(code) ? 'app.bsky.feed.post' : undefined, text: postTextIn(code) } : { text: typeof c.arguments?.text === 'string' ? c.arguments.text : undefined }),
+                ...(target ? { reply: target } : {}),
+              })
+            }
+          }
+        }
+        out.push({
+          uri: rec.uri,
+          createdAt: at,
+          run: runUri,
+          trial: v.trial,
+          case: v.case?.uri,
+          model: (run as { target?: { model?: string } } | null)?.target?.model,
+          ranOn: v.worker ? 'worker' : 'host',
+          status: v.status,
+          passed: v.passed,
+          sends,
+        })
+      }
+    }
+    out.sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)))
+    return { results: out }
+  }
   queries['ai.languid.eval.getRunResults'] = async (input, caller) => {
     const { h, owner, evals, readers } = await ownerEvals(input?.agent, caller)
     const run = typeof input?.run === 'string' ? await evals.findRun(readers, h.entry, input.run) : undefined
@@ -5968,7 +6044,11 @@ export function createService(opts: ServeOptions) {
   // The sleep-time pass (src/sleep.ts) over one agent's last `hours` of conversations, within `maxUsd`
   // of model spend: findings, rubric items, and the practice, test and regression cases it adds, all
   // tagged sleep:<pass> and recorded in an ai.languid.eval.sleep record in the owner's repo.
-  async function sleepAgent(name: string, ownerDid: string, opts: { hours: number; maxUsd: number; pass?: string }) {
+  async function sleepAgent(name: string, ownerDid: string, opts: { hours: number; maxUsd: number; pass?: string }): Promise<Awaited<ReturnType<typeof sleepAgentNow>>> {
+    // The sleep-time pass replays steps and runs cases: an eval run (src/eval-guard.ts).
+    return withEvalRun({ kind: 'sleep', agent: name }, () => sleepAgentNow(name, ownerDid, opts))
+  }
+  async function sleepAgentNow(name: string, ownerDid: string, opts: { hours: number; maxUsd: number; pass?: string }) {
     const h = await store(name, ownerDid)
     const owner = await ownerActor(ownerDid)
     const evals = await import('./evals.ts')

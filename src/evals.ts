@@ -5,6 +5,7 @@
 //
 // Grading runs over an AgentStore, so the tests can grade records without a model.
 
+import { evalRun, withEvalRun } from './eval-guard.ts'
 import { toAtif, type AtifTrajectory } from './atif.ts'
 import { spawnSync } from 'node:child_process'
 import crypto from 'node:crypto'
@@ -451,6 +452,8 @@ export async function runTrial(h: Harness, c: EvalCase, opts: TrialOptions = {})
   // repo or send to a channel, whatever its policy allows (Cameron, 2026-12-10: "evals are JUST EVALS"). Tests against a
   // dev stack may say otherwise; the hosted service never.
   if (!isMemorySpace(h.session) && !(opts.realSpace === true && !process.env.FLY_APP_NAME)) throw new Error(TRIAL_NOT_IN_MEMORY)
+  // A trial is an eval run, whoever started it: nothing it does may leave its scratch space (src/eval-guard.ts).
+  if (!evalRun()) return withEvalRun({ kind: 'trial', agent: h.entry.name }, () => runTrial(h, c, opts))
   const t0 = Date.now()
   const checks: CheckResult[] = []
   const weights = new Map(c.steps.flatMap((s) => (s.checks ?? []).map((k) => [k.id, k.weight ?? 1] as const)))
@@ -1342,8 +1345,13 @@ export function shownEvalRun<T extends { status?: string; createdAt?: string; er
  * repo in the agent's space (written first, as `running`) and a result per trial, failures
  * included. Held-out cases' results go in the holdout space, and the run keeps only their summary.
  */
-export async function evalAgent(state: State, entry: AgentEntry, cases: CaseRef[], actors: EvalActors, opts: EvalOptions) {
-  if (trialsPaused()) throw new Error(TRIALS_PAUSED)
+export function evalAgent(state: State, entry: AgentEntry, cases: CaseRef[], actors: EvalActors, opts: EvalOptions): ReturnType<typeof evalAgentNow> {
+  if (trialsPaused()) return Promise.reject(new Error(TRIALS_PAUSED))
+  // An eval run, whoever started it (src/eval-guard.ts).
+  return evalRun() ? evalAgentNow(state, entry, cases, actors, opts) : withEvalRun({ kind: opts.gate ? 'standards' : opts.sink ? 'sample' : 'trial', agent: entry.name }, () => evalAgentNow(state, entry, cases, actors, opts))
+}
+
+async function evalAgentNow(state: State, entry: AgentEntry, cases: CaseRef[], actors: EvalActors, opts: EvalOptions) {
   if (!cases.length) throw new Error('no cases to run; add some with: languid eval add <agent> <case.json | dir>')
   if (actors.authority.did !== entry.owner) throw new Error(`only ${entry.name}'s owner can make its scratch spaces`)
   if (opts.sink && cases.some((c) => c.author === 'holdout')) throw new Error('held-out cases never run into a training space')

@@ -1625,6 +1625,7 @@ const CLI_OPTIONS = {
   holdout: { type: 'boolean', default: false },
   suite: { type: 'string' },
   since: { type: 'string' },
+  until: { type: 'string' },
   from: { type: 'string' },
   to: { type: 'string' },
   'service-usd': { type: 'string' },
@@ -2549,6 +2550,18 @@ async function main() {
         for (const k of r.items ?? []) console.log(`  ${k.kept ? c.green(k.via === 'replay' ? 'replayed' : 'kept    ') : c.dim('dropped ')} ${k.id}: ${k.description} ${c.dim(`(${k.why})`)}`)
         console.log(`added ${added.practice.length} practice, ${added.tests.length} held-out test and ${added.regressions.length} regression cases. Undo: languid eval sleep ${name} --undo ${r.pass}`)
         return
+      }
+      if (sub === 'results' && (values.since !== undefined || values.until !== undefined)) {
+        // Every result between two times, with what its trial tried to send.
+        const name = rest[1]
+        if (!name) throw new UsageError('use eval results <handle> --since <iso> [--until <iso>] [--json]', cmd)
+        const r = await clientFromState(state, name).evalListResults({ ...(values.since ? { since: values.since } : {}), ...(values.until ? { until: values.until } : {}) })
+        if (values.json) return console.log(JSON.stringify(r, null, 2))
+        for (const x of r.results) {
+          console.log(`${x.createdAt.slice(0, 19)}  ${x.ranOn}  ${x.model ?? ''}  trial ${x.trial ?? ''}  ${c.dim(x.run)}`)
+          for (const s of x.sends) console.log(`    ${s.tool}${s.collection ? ` ${s.collection}` : ''}${s.reply?.parent ? ` → ${s.reply.parent}` : ''}: ${(s.text ?? '').replace(/\s+/g, ' ').slice(0, 100)}`)
+        }
+        return console.log(c.dim(`${r.results.length} results, ${r.results.reduce((n, x) => n + x.sends.length, 0)} sends tried`))
       }
       if (sub === 'examine' || sub === 'results') {
         // Through the service, as the owner: these work from any signed-in computer.

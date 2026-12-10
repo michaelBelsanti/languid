@@ -12,6 +12,9 @@
 //   - each reply is written (plus one tool.call record per call) before its calls run, and each
 //     tool result once its call ends. Nothing is held in memory between steps but the records.
 
+import { evalRun, isFake } from './eval-guard.ts'
+import { COMPUTER_TOOLS, runsInEval } from './tool-effects.ts'
+import { stubFor } from './tool-stubs.ts'
 import { learnWindow, windowOf } from './model-windows.ts'
 import { createHash } from 'node:crypto'
 import type { AgentTool, ThinkingLevel } from '@earendil-works/pi-agent-core'
@@ -984,6 +987,13 @@ export class ThreadTurn {
     }
     const execute = async (call: ToolCall, p: { tool: AgentTool<any>; args: any }): Promise<ToolResultMessage> => {
       const started = performance.now()
+      // An eval run never runs a tool with outside effects (src/tool-effects.ts): it gets a stub, and nothing happens.
+      // Fixture tools are fakes; a confined workspace's computer tools (the factory) reach nothing outside it.
+      const run = evalRun()
+      if (run && !runsInEval(call.name) && !isFake(p.tool) && !(run.confined && COMPUTER_TOOLS.has(call.name))) {
+        const stub = stubFor({ id: call.id, name: call.name, args: p.args ?? {} })
+        return results({ content: [{ type: 'text', text: stub.text }], details: { evalStub: true } }, call, 0)
+      }
       try {
         const r = await p.tool.execute(call.id, p.args, signal, () => {})
         return results(r as any, call, Math.round(performance.now() - started))

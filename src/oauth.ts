@@ -48,6 +48,7 @@ import { BSKY_APPVIEW_SCOPE, COLIBRI_SPACE_SCOPE_V1, EXTRA_SCOPES, scopesOfExtra
 export { BSKY_APPVIEW_SCOPE, BSKY_CHAT_SCOPE, EXTRA_SCOPES, extraScope, grantedExtras } from './scopes.ts'
 import { COLIBRI_MOD_SCOPE, SPACE_MEMBERS_SCOPE } from './space-access.ts'
 import { timedPds } from './request-timing.ts'
+import { guardXrpc } from './eval-guard.ts'
 import { spaceArgsInForm } from './space-uri.ts'
 import { agentAccountPage, esc, noSpacesPage, notInvitedPage, sentence, simplePage, terminalConfirmPage, terminalDonePage, terminalHandlePage, type Page } from './web.ts'
 import { writeFileAtomic, writeFileAtomicQuiet } from './durable.ts'
@@ -485,6 +486,8 @@ type OAuthSessionLike = { fetchHandler(pathname: string, init?: RequestInit): Pr
 
 /** One XRPC call through an OAuth session (DPoP and token refresh are the session's). Fails with XrpcError. */
 async function oauthCall(session: OAuthSessionLike, nsid: string, opts: { params?: Record<string, unknown>; body?: unknown; method?: 'GET' | 'POST'; headers?: Record<string, string>; signal?: AbortSignal } = {}) {
+  // An eval run never writes outside Languid's own private spaces (src/eval-guard.ts).
+  guardXrpc(nsid, opts)
   opts = spaceArgsInForm(nsid, opts)
   const query = new URLSearchParams()
   for (const [k, v] of Object.entries(opts.params ?? {})) {

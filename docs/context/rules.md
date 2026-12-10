@@ -30,6 +30,15 @@ Cameron's standing rules for anyone (person or agent) working on Languid. They a
 - On Cameron's computer, Claude Code allow rules cover only the bare commands `git push origin *`, `git push`, `just deploy-host` and `git pull --ff-only*`. Run them alone, with no `cd &&` chaining or piped output, or auto mode blocks them. There is no allow rule for `git merge`. If auto mode still blocks a deploy, push or merge, Cameron has to type the go-ahead himself; a request relayed from another agent doesn't count.
 - Add a What's new entry for every user-facing change ([copy.md](copy.md#whats-new)).
 
+## Evals are just evals
+
+- **If we're eval-ing something, it cannot go public** (Cameron, 2026-12-10, after Void's eval trials posted 35 times to Bluesky from his real account: "I want an extremely aggressive design to make sure that evals are JUST EVALS"). No eval, trial, held-out Standards run, episode replay, checkpoint score, reward, sample, sleep pass or examiner run may write outside its own scratch or private space, or send anything on any channel. Every layer alone must hold:
+  1. No real session: trials run on an in-memory copy of the agent (src/memory-space.ts), never the agent's or owner's credentials.
+  2. Tools: every tool declares its side effects (src/tool-effects.ts; undeclared counts as external). An eval run gets a stub for every external tool, and the xrpc tool's scripts get a stub for every write but the agent's own records (codemode.ts evalWriteAllowed).
+  3. The chokepoint: inside an eval run (src/eval-guard.ts withEvalRun, the one "is this an eval" property every layer reads), the PDS clients refuse any write outside Languid's own private spaces, and the Discord, Telegram, email, push and notification senders refuse outright. A refusal is an ops `eval-breach`.
+  4. Tests: test/eval-safety.test.ts runs each layer and a whole trial whose model posts, and fails when a built-in tool has no side-effects entry.
+- Trials on the hosted service stay off until `LANGUID_TRIALS=on` is set there. Turn them on only after a free eval on a test agent shows 0 real writes. Nothing starts an evaluation but its owner's click.
+
 ## Money
 
 - Never start, warm or leave running paid GPUs or other per-hour compute (Modal etc.) without asking Cameron first, and never override a scale-to-zero plan on your own judgment. (2026-11-18: a warm Inkling container on Modal cost about $30 and he was upset.)

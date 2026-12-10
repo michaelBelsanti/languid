@@ -4,6 +4,7 @@
 import { tracked, type RetryLedger } from '../client-retry.ts'
 import { timedPds } from '../request-timing.ts'
 import { spaceArgsInForm } from '../space-uri.ts'
+import { guardXrpc } from '../eval-guard.ts'
 
 export class XrpcError extends Error {
   status: number
@@ -30,6 +31,8 @@ export async function xrpc<T = any>(
   nsid: string,
   opts: { params?: Record<string, unknown>; body?: unknown; headers?: Headers; method?: 'GET' | 'POST'; ledger?: RetryLedger; signal?: AbortSignal } = {},
 ): Promise<T> {
+  // An eval run never writes outside Languid's own private spaces (src/eval-guard.ts).
+  guardXrpc(nsid, opts)
   opts = spaceArgsInForm(nsid, opts)
   const url = new URL(`/xrpc/${nsid}`, service)
   for (const [k, v] of Object.entries(opts.params ?? {})) {

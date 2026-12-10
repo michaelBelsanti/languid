@@ -7,6 +7,7 @@
 // sandbox-exec (macOS) or bwrap (Linux): no writes outside the workspace, no network, no reads of
 // the home directory, and a scrubbed environment. Without either, the factory refuses to run.
 
+import { withEvalRun } from './eval-guard.ts'
 import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -373,7 +374,8 @@ export async function runFactoryTrial(state: State, authority: Authority, entry:
     await h.load()
     if (opts.model) await h.setModel(opts.model.provider, opts.model.model)
     const c: EvalCase = { name: s.spec.name, steps: [{ turns: [briefTurn(s.spec.brief)] }], limits: s.spec.limits }
-    outcome = await runTrial(h, c)
+    // An eval run on a confined workspace: its computer tools may run there, and nothing else goes out (src/eval-guard.ts).
+    outcome = await withEvalRun({ kind: 'trial', agent: entry.name, confined: true }, () => runTrial(h, c))
     const last = h.messages.filter((m) => m.value.role === 'assistant').at(-1)
     reply = last ? last.value.parts.filter((p) => p.type === 'text').map((p: any) => p.text).join('\n') : ''
     const price = (h.model() as any).cost

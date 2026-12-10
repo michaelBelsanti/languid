@@ -6,6 +6,7 @@
 // pointing at a blob with the set's JSON. `generated` holds the episodes cut from the agent's own threads;
 // `import-<tid>` each hand-made file. Only held-out episodes are scored; the rest are for training.
 
+import { evalRun, withEvalRun } from './eval-guard.ts'
 import type { Actor } from './atproto/space.ts'
 import { SpaceRepo } from './atproto/space.ts'
 import { tid } from './atproto/tid.ts'
@@ -227,6 +228,7 @@ export interface ScoreDeps {
  * first, then the scores (or `failed` with the reason). The cost is what its model calls cost.
  */
 export async function scoreModel(model: string, deps: ScoreDeps): Promise<{ scores: Scores; results: EpisodeResult[] }> {
+  if (!evalRun()) return withEvalRun({ kind: 'checkpoint' }, () => scoreModel(model, deps))
   const at = deps.now ?? (() => new Date().toISOString())
   await deps.record({ status: 'running', model, at: at() })
   const tally = new RunTally()

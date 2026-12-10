@@ -407,7 +407,7 @@ const isOwn = (repo: unknown, self: Self) => typeof repo === 'string' && (repo =
  * which only means something in the public repo (2026-12-08: Void wrote its post into its space, the PDS refused it, and
  * it asked its owner for a space permission it didn't need).
  */
-const writesSelf = (args: { repo?: unknown; collection?: unknown } | undefined) => isSelf(args?.repo) && !(typeof args?.collection === 'string' && args.collection.startsWith('app.bsky.'))
+export const writesSelf = (args: { repo?: unknown; collection?: unknown } | undefined) => isSelf(args?.repo) && !(typeof args?.collection === 'string' && args.collection.startsWith('app.bsky.'))
 
 function writeTarget(args: any, self: Self): Omit<PolicyRequest, 'method'> {
   const collection = typeof args?.collection === 'string' ? args.collection : undefined

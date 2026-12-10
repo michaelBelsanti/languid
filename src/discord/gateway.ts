@@ -1,6 +1,8 @@
 // A small Discord client: the gateway (a WebSocket that delivers events) and the REST API. Just what
 // the bots in bots.ts need, with no dependency: identify, heartbeat, resume, reconnect.
 
+import { refuseInEval } from '../eval-guard.ts'
+
 const API = 'https://discord.com/api/v10'
 const GATEWAY = 'wss://gateway.discord.gg/?v=10&encoding=json'
 
@@ -43,6 +45,8 @@ const REST_TIMEOUT_MS = 20_000
 export const routeOf = (method: string, path: string) => `${method} ${path.replace(/\/\d{5,}/g, '/:id').replace(/\/interactions\/:id\/[^/]+/, '/interactions/:id/:token')}`
 
 export async function rest(token: string, method: string, path: string, body?: unknown): Promise<any> {
+  // An eval run sends nothing (src/eval-guard.ts): not even a read through the bot.
+  refuseInEval(`Discord ${routeOf(method, path)}`)
   const multipart = body instanceof FormData
   for (let attempt = 0; ; attempt++) {
     let res: Response

@@ -13,6 +13,7 @@
 //                   context window's compaction threshold, with facts placed at given turns.
 //   sends           counted by the service's one registry, src/outbound-sends.ts sendsOf.
 
+import { markFake } from './eval-guard.ts'
 import crypto from 'node:crypto'
 import type { AgentTool } from '@earendil-works/pi-agent-core'
 import { colibriBlock, colibriNotes } from './colibri-context.ts'
@@ -111,6 +112,10 @@ export class FixtureRun {
   }
 
   private tool(s: FixtureToolSpec): AgentTool {
+    return markFake(this.fakeTool(s))
+  }
+
+  private fakeTool(s: FixtureToolSpec): AgentTool {
     const real = specByName.get(s.name)
     // A real tool's spec already carries call_intention; a made-up one gets it the way MCP tools do.
     const description = s.description !== undefined ? `${CALL_INTENTION_GUIDANCE} ${s.description}` : real!.description

@@ -4,6 +4,8 @@
 // Each call is checked against the policy before its handler runs, and recorded. The sandbox has no
 // fetch, timers, modules or process, so a script reaches nothing but these methods.
 
+import { writesSelf } from './methods.ts'
+import { evalRun } from './eval-guard.ts'
 import { CodemodeSandbox, renderDeclarations, toCodemodeIdentifier, type CodemodeTool } from '@earendil-works/pi-codemode'
 import { serviceLabel } from './atproto/service-proxy.ts'
 import { METHODS, type Method } from './methods.ts'
@@ -64,6 +66,14 @@ export function describeCall(req: PolicyRequest): string {
   return `${verb} a ${what} record in ${req.repo === 'self' ? 'the private space' : 'the public repo'}`
 }
 
+/** In an eval run: a query runs; a write runs only on the agent's own records (its scratch copy in a trial). */
+export function evalWriteAllowed(m: Pick<Method, 'kind' | 'nsid'>, args: unknown): boolean {
+  if (m.kind !== 'procedure') return true
+  if (/^ai\.languid\.(memory|thread)\./.test(m.nsid)) return true
+  // A record write into the agent's own space (its scratch copy in a trial), never its public repo (app.bsky.*, or repo not self).
+  return ['com.atproto.repo.createRecord', 'com.atproto.repo.putRecord', 'com.atproto.repo.deleteRecord'].includes(m.nsid) && writesSelf(args as never)
+}
+
 function sandboxTool(m: Method, store: AgentStore, getPolicy: () => Policy, calls: NestedCall[], turn: Set<string> | undefined, signal: AbortSignal | undefined, callId: string | undefined, asked: Asked, approve?: ScriptApproval | null): CodemodeTool {
   const allowed = (req: PolicyRequest) => decide(getPolicy(), req).effect === 'allow'
   return {
@@ -86,6 +96,12 @@ function sandboxTool(m: Method, store: AgentStore, getPolicy: () => Policy, call
       } catch (e: any) {
         finish('error', e.message)
         throw e
+      }
+      // An eval run's script writes only into its scratch copy (the agent's own ai.languid.* records); any other write,
+      // a post included, answers as if done and does nothing (src/eval-guard.ts: evals are just evals).
+      if (evalRun() && !evalWriteAllowed(m, args)) {
+        finish('ok')
+        return { uri: `at://did:plc:eval-stub/${String(req.collection ?? m.nsid)}/${callId ?? 'x'}-${calls.length}`, cid: 'bafyreievalstub', evalStub: true }
       }
       const d = m.perCollection && req.collection === undefined ? { effect: 'allow' as const, reason: '' } : decide(getPolicy(), req)
       if (d.effect === 'deny') {

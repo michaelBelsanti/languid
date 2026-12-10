@@ -64,3 +64,13 @@ function parse(s: string): Record<string, unknown> {
     return {}
   }
 }
+
+/** A send's reply target, when it names one: Bluesky's reply.parent and reply.root in an xrpc createRecord script. */
+export function replyTargetOfCall(tool: string, args: Record<string, unknown> | undefined): { root?: string; parent?: string } | undefined {
+  const code = typeof args?.code === 'string' ? args.code : ''
+  if (tool !== 'xrpc' || !/\breply\s*["']?\s*:/.test(code)) return undefined
+  const uri = (key: string) => new RegExp(`\\b${key}\\s*["']?\\s*:\\s*\\{[^{}]*?["']?uri["']?\\s*:\\s*["'\`]([^"'\`]+)`).exec(code)?.[1]
+  const root = uri('root')
+  const parent = uri('parent')
+  return root || parent ? { ...(root ? { root } : {}), ...(parent ? { parent } : {}) } : undefined
+}

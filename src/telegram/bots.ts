@@ -7,6 +7,7 @@
 // languid thread of the agent. A message becomes a run, as the web chat's do; the agent answers with
 // send_message, and calls that need approval get Allow / Deny buttons.
 
+import { refuseInEval } from '../eval-guard.ts'
 import crypto from 'node:crypto'
 import type { State } from '../state.ts'
 import type { MessageAttachment } from '../store.ts'
@@ -215,6 +216,8 @@ export class TelegramBots {
 
   /** Call a Bot API method. Never logs or throws the URL: it holds the token. */
   async api(token: string, method: string, body?: Record<string, unknown> | FormData): Promise<any> {
+    // An eval run sends nothing (src/eval-guard.ts).
+    refuseInEval(`Telegram ${method}`)
     for (let attempt = 0; ; attempt++) {
       let res: Response
       try {
