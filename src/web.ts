@@ -2157,7 +2157,23 @@ export const FORMS_JS = String.raw`(() => {
     const flash = ['done', 'error', 'deleted'].filter((k) => u.searchParams.has(k))
     if (flash.length) {
       for (const k of flash) u.searchParams.delete(k)
-      history.replaceState(history.state, '', u.pathname + u.search + u.hash)
+      // Not while the page's view transition in runs: the address changes once it has finished (or at once without one).
+      let stripped = false
+      const strip = () => {
+        if (stripped) return
+        stripped = true
+        history.replaceState(history.state, '', u.pathname + u.search + u.hash)
+      }
+      let waiting = false
+      if (typeof onpagereveal !== 'undefined') {
+        addEventListener('pagereveal', (e) => {
+          if (e.viewTransition) {
+            waiting = true
+            e.viewTransition.finished.then(strip, strip)
+          } else strip()
+        }, { once: true })
+        setTimeout(() => waiting || strip(), 1000)
+      } else strip()
     }
   }
   const SPIRAL = ${JSON.stringify(shellGlyph('running').replace(/ role="img" aria-label="[^"]*"/, ' aria-hidden="true"'))}
