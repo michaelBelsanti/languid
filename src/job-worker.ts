@@ -60,11 +60,20 @@ export interface JobWorkerOptions {
   idleMs?: number
   kinds?: JobKind[]
   /** Override the transport (tests): method and body to the answer. */
-  post?: (method: string, body: unknown) => Promise<any>
+  post?: (method: string, body: unknown) => Promise<Answer>
   log?: (msg: string) => void
 }
 
 type Call = (op: string, args: unknown, signal?: AbortSignal) => Promise<unknown>
+
+/** What the service answers a worker: a claim, a call's result (or that it's pending), or nothing. */
+interface Answer {
+  token?: string
+  job?: Job
+  result?: unknown
+  error?: string
+  pending?: string
+}
 
 /** Options that can cross to the service as JSON: no functions, no signal. */
 function wire(options: Record<string, unknown> | undefined): Record<string, unknown> {
@@ -112,11 +121,11 @@ export async function runTrialJob(p: TrialPayload, call: Call): Promise<TrialOut
   const state = { pds: p.pds, agents: { [p.entry.name]: p.entry }, runners: {} } as never
   const space = new MemorySpace({ did: p.entry.agent.did, space: p.entry.space, records: p.records, read: (nsid, params) => call('read', { nsid, params }) })
   const models = jobModels(p.models ?? [], call)
-  const h = new Harness(state, p.entry, space, models, { approve: async () => false, onRetry: (_n, error) => void call('retry', { error: errorText(error) }).catch(() => undefined) })
+  const h = new Harness(state, p.entry, space, models, { approve: async () => false, onRetry: (_n, error) => void call('retry', { error: errorText(error) }).catch((e) => console.error(`retry not reported: ${errorText(e)}`)) })
   await h.load()
   if (p.model) await h.setModel(p.model.provider, p.model.id)
-  let judge: Model<any> | { spec: string; askAll: (q: string[], step: string) => Promise<any> } | undefined
-  if (p.judge && 'decision' in p.judge) judge = { spec: p.judge.decision, askAll: async (questions, step) => (await call('judge', { questions, step })) as string[] }
+  let judge: Model<Api> | { spec: string; askAll: (q: string[], step: string) => Promise<('yes' | 'no' | 'unclear')[]> } | undefined
+  if (p.judge && 'decision' in p.judge) judge = { spec: p.judge.decision, askAll: async (questions, step) => (await call('judge', { questions, step })) as ('yes' | 'no' | 'unclear')[] }
   else if (p.judge) judge = models.getModel(p.judge.model.provider as never, p.judge.model.id as never)
   return runTrial(h, p.case, { ...(judge ? { judge } : {}), untrustedScripts: p.untrustedScripts === true, overrideModel: p.overrideModel === true })
 }
@@ -142,7 +151,7 @@ export async function workJobs(o: JobWorkerOptions): Promise<number> {
         body: JSON.stringify(body),
       })
       if (!res.ok) throw new Error(`${method}: ${res.status} ${(await res.text()).slice(0, 200)}`)
-      return res.json()
+      return res.json() as Promise<Answer>
     })
   const started = Date.now()
   let lastWork = Date.now()

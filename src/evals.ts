@@ -10,7 +10,7 @@ import { spawnSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import type { Model } from '@earendil-works/pi-ai'
+import type { Api, Model } from '@earendil-works/pi-ai'
 import { Lexicons } from '@atproto/lexicon'
 import { guardedFetch, resolveRepo, xrpcUrl } from './atproto/identity.ts'
 import { SpaceRepo, type Actor, type SpaceRecord } from './atproto/space.ts'
@@ -1126,7 +1126,7 @@ interface RemoteTrialInput {
   models: Harness['models']
   model: string
   ownModel: string
-  judge?: Model<any> | DecisionJudge
+  judge?: Model<Api> | DecisionJudge
   judgeSpec?: string
   untrustedScripts: boolean
   overrideModel: boolean
@@ -1152,7 +1152,7 @@ export async function remoteTrial(jobs: RemoteJobs, i: RemoteTrialInput): Promis
     if (m?.provider && m.id) specs.add(`${m.provider}/${m.id}`)
   }
   if (i.judge && !('askAll' in i.judge)) specs.add(`${i.judge.provider}/${i.judge.id}`)
-  const models: Model<any>[] = []
+  const models: Model<Api>[] = []
   for (const spec of specs) {
     const { provider, model } = splitModel(spec)
     const m = i.models.getModel(provider as never, model as never)
@@ -1383,8 +1383,8 @@ export async function evalAgent(state: State, entry: AgentEntry, cases: CaseRef[
         try {
           forked ??= forkedOf(actors.agent, entry)
           outcome = await remoteTrial(jobs, { state, entry, key: trialKey, listed: await forked, changes: opts.changes, c: c.value, models: opts.models, model, ownModel, judge, judgeSpec, untrustedScripts, overrideModel: opts.model !== undefined, agent: actors.agent, slowDown })
-        } catch (e: any) {
-          outcome = { status: 'error', error: show(e?.message ?? String(e), 4000), passed: false, checks: [], usage: { inputTokens: 0, outputTokens: 0, toolCalls: 0, durationMs: 0 } }
+        } catch (e: unknown) {
+          outcome = { status: 'error', error: show(e instanceof Error ? e.message : String(e), 4000), passed: false, checks: [], usage: { inputTokens: 0, outputTokens: 0, toolCalls: 0, durationMs: 0 } }
         }
         // Undefined: no worker took it. It runs here, once the host has CPU to spare.
         if (!outcome) await cpuRoom()

@@ -83,7 +83,7 @@ deploy-host: _clean _preflight
     DEPLOY_RECIPE=deploy-host DEPLOY_APP={{host_app}} deploy/fly/locked.sh sh -c 'fly deploy . -a {{host_app}} --config deploy/fly/host.toml --image-label {{label}} --depot=true && node scripts/smoke.ts https://languid.ai --version {{trim_start_match(label, "git-")}}'
     @# The self-host image, from the same commit, in the background: never fails or slows the deploy.
     -deploy/publish-image.sh {{label}} --background
-    # Job workers run the service's own code (src/job-worker.ts): same commit, or jobs run on the host.
+    @# Job workers run the service's own code (src/job-worker.ts): same commit, or jobs run on the host.
     -modal deploy infra/modal/jobs.py >/dev/null && echo "job workers (languid-jobs) deployed" || echo "job workers not deployed: trials run on the host until: modal deploy infra/modal/jobs.py"
 
 # Build and push the self-host image from origin/main to ATCR (atproto's container registry), as the Languid account: <image>:git-<commit> and :latest. Needs ATCR_APP_PASSWORD in the secrets source (an app password of LANGUID_BRAND_HANDLE's account)

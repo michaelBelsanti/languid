@@ -32,6 +32,20 @@ interface Op {
   value?: unknown
 }
 
+/** A call's params or body, as the space methods take them (unchecked: whatever the caller sent). */
+interface Args {
+  space?: string
+  repo?: string
+  collection: string
+  rkey: string
+  cursor?: string
+  limit?: number
+  excludeValues?: boolean
+  since?: string
+  record?: Record<string, unknown>
+  writes?: { $type?: string; collection: string; rkey: string; value?: Record<string, unknown> }[]
+}
+
 /** A query the memory space doesn't hold: the service reads it as the agent. */
 export type Reader = (nsid: string, params: Record<string, unknown>) => Promise<unknown>
 
@@ -122,13 +136,12 @@ export class MemorySpace implements AgentSession {
 
   // biome-ignore lint/suspicious/noExplicitAny: as Session.call
   async call<T = any>(nsid: string, opts: { params?: Record<string, unknown>; body?: unknown } = {}): Promise<T> {
-    const p = (opts.params ?? {}) as Record<string, any>
-    const b = (opts.body ?? {}) as Record<string, any>
-    const out = await this.answer(nsid, p, b, opts.body !== undefined)
+    const params = opts.params ?? {}
+    const out = await this.answer(nsid, params as unknown as Args, (opts.body ?? {}) as Args, opts.body !== undefined, params)
     return JSON.parse(JSON.stringify(out ?? {})) as T
   }
 
-  private async answer(nsid: string, p: Record<string, any>, b: Record<string, any>, hasBody: boolean): Promise<unknown> {
+  private async answer(nsid: string, p: Args, b: Args, hasBody: boolean, raw: Record<string, unknown>): Promise<unknown> {
     switch (nsid) {
       case 'com.atproto.space.getRecord': {
         this.mine(nsid, p)
@@ -142,7 +155,8 @@ export class MemorySpace implements AgentSession {
         const all = [...this.records.entries()]
           .filter(([k]) => p.collection === undefined || k.startsWith(`${p.collection}/`))
           .sort(([a], [z]) => (a < z ? 1 : a > z ? -1 : 0))
-        const from = typeof p.cursor === 'string' ? all.findIndex(([k]) => k < p.cursor) : 0
+        const cursor = p.cursor
+        const from = typeof cursor === 'string' ? all.findIndex(([k]) => k < cursor) : 0
         const limit = Math.max(1, Math.min(1000, Number(p.limit ?? 50)))
         const page = from < 0 ? [] : all.slice(from, from + limit)
         const records = page.map(([k, s]) => {
@@ -180,7 +194,7 @@ export class MemorySpace implements AgentSession {
         }
         const rev = this.nextRev()
         this.writes += writes.length
-        const results = writes.map((w: any) => (String(w.$type).endsWith('#delete') ? (this.drop(w.collection, w.rkey, rev), {}) : { uri: this.uri(w.collection, w.rkey), cid: this.set(w.collection, w.rkey, w.value ?? {}, rev) }))
+        const results = writes.map((w) => (String(w.$type).endsWith('#delete') ? (this.drop(w.collection, w.rkey, rev), {}) : { uri: this.uri(w.collection, w.rkey), cid: this.set(w.collection, w.rkey, w.value ?? {}, rev) }))
         return { results }
       }
       case 'com.atproto.space.clearRecords': {
@@ -204,7 +218,7 @@ export class MemorySpace implements AgentSession {
     }
     if (nsid.startsWith('com.atproto.space.') || hasBody) throw refused(nsid, `a trial can't call ${nsid}: it writes outside the trial`)
     if (!this.read) throw refused(nsid, `a trial can't read ${nsid} here`)
-    return this.read(nsid, p)
+    return this.read(nsid, raw)
   }
 
   // biome-ignore lint/suspicious/noExplicitAny: as Session.upload

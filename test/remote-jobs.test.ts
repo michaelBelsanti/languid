@@ -19,7 +19,7 @@ const { remoteEpisodes, episodeResultOf } = await import('../src/train-eval.ts')
 const { workerAuthorized } = await import('../src/remote-steps.ts')
 
 const SECRET = 'job-secret'
-const noSpawn = async () => {}
+const noSpawn = async () => undefined
 
 test('a lease token holds only with its secret, unchanged and before its expiry', () => {
   const t = signLease(SECRET, { j: 'job1', a: 'scout', s: 'at://x/space/y/z', e: 2_000 })
@@ -139,7 +139,7 @@ test('a trial runs on a worker over HTTP, its model calls answered here, and onl
       },
     }) as Models
     const p = smokePayload()
-    const worker = workJobs({ host, secret: SECRET, idleMs: 300, log: () => {} })
+    const worker = workJobs({ host, secret: SECRET, idleMs: 300, log: () => undefined })
     const outcome = await remoteTrial(jobs, {
       state: { pds: p.pds, agents: {}, runners: {} } as never,
       entry: { ...p.entry, space: 'at://did:plc:smokeowner/space/ai.languid.space.agent/smoke', agent: { ...p.entry.agent, password: 'secret-password' } },
@@ -152,7 +152,7 @@ test('a trial runs on a worker over HTTP, its model calls answered here, and onl
       untrustedScripts: false,
       overrideModel: false,
       agent: { did: 'did:plc:smokeagent', call: async () => ({}) } as never,
-      slowDown: () => {},
+      slowDown: () => undefined,
     })
     assert.ok(outcome)
     assert.equal(outcome.status, 'completed', outcome.error ?? '')
@@ -181,7 +181,7 @@ test('the payload never carries the agent password, and a bad outcome is an erro
     untrustedScripts: false,
     overrideModel: false,
     agent: {} as never,
-    slowDown: () => {},
+    slowDown: () => undefined,
   })
   const c = (await jobs.claim('w', ['trial'], 1000))!
   const wire = JSON.stringify(c.job)
@@ -194,7 +194,7 @@ test('the payload never carries the agent password, and a bad outcome is an erro
 
 test('an unclaimed job runs here, and a failed spawn sends jobs here at once', async (t) => {
   // The queue's timers don't hold the process open (the server does): this test does.
-  const keep = setInterval(() => {}, 1000)
+  const keep = setInterval(() => undefined, 1000)
   t.after(() => clearInterval(keep))
   const jobs = new RemoteJobs({ spawn: noSpawn, secret: SECRET, claimWaitMs: 20 })
   assert.equal(await jobs.submit('score', {}, { agent: 'a', space: 's' }), undefined)
@@ -204,7 +204,7 @@ test('an unclaimed job runs here, and a failed spawn sends jobs here at once', a
 })
 
 test('an episode replays on a worker: steps and the judge answered here', async (t) => {
-  const keep = setInterval(() => {}, 1000)
+  const keep = setInterval(() => undefined, 1000)
   t.after(() => clearInterval(keep))
   const jobs = new RemoteJobs({ spawn: noSpawn, secret: SECRET })
   const episode = { id: 'e1', kind: 'inbound', source: { kind: 'generated-wake' }, channel: 'colibri', context: 'c', messages: [{ role: 'user', text: 'hi' }], maxSends: 1, maxSteps: 4, holdout: true } as never
