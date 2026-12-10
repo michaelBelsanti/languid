@@ -52,10 +52,12 @@ const CSS =
   '.pl .pl-lede{margin:0 0 var(--s-6);font-size:var(--t-lg);color:var(--ink2);line-height:1.5;max-width:40rem}' +
   '.pl .notice,.pl .error{margin:0 0 var(--s-5)}' +
   // The table breaks out of the reading column to fit five tiers.
-  '.pl-grid{width:100%;border-collapse:collapse;table-layout:fixed}' +
+  '.pl-grid{width:100%;margin-top:var(--s-5);border-collapse:collapse;table-layout:fixed}' +
   '.pl-grid th,.pl-grid td{padding:var(--s-3) var(--s-3);border-bottom:var(--hairline) solid var(--hair);text-align:center;vertical-align:middle;font-weight:var(--w-regular)}' +
-  '.pl-grid col.pl-lab{width:17rem}.pl-grid th[scope=row]{text-align:left;padding-left:0}' +
-  '.pl-grid th[scope=row] b{display:block;font-weight:var(--w-medium);font-size:var(--t-md);color:var(--fg)}.pl-grid th[scope=row]>span{display:block;margin-top:2px;font-size:var(--t-sm);color:var(--muted);line-height:1.35}' +
+  '.pl-grid col.pl-lab{width:19rem}.pl-grid th[scope=row]{text-align:left;padding-left:0}' +
+  '.pl-grid th[scope=row] b{display:block;font-weight:var(--w-medium);font-size:var(--t-md);line-height:1.5rem;color:var(--fg)}' +
+  // Each value sits on its row's label line, not in the middle of the label and its description.
+  '.pl-grid tbody td{vertical-align:top}.pl-grid tbody td>*{display:inline-flex;align-items:center;justify-content:center;height:1.5rem;vertical-align:top}.pl-grid th[scope=row]>span{display:block;margin-top:2px;font-size:var(--t-sm);color:var(--muted);line-height:1.35}' +
   '.pl-grid thead th{vertical-align:bottom;padding-top:0;padding-bottom:var(--s-4)}' +
   '.pl-grid tfoot td,.pl-grid tfoot th{border-bottom:0;padding-top:var(--s-4)}' +
   '.pl-usd{display:block;font-family:Comfortaa,"Libre Franklin",system-ui,sans-serif;font-size:var(--d-lg);line-height:1;font-variant-numeric:tabular-nums;color:var(--fg)}' +
