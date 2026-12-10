@@ -238,11 +238,13 @@ pub struct AgentState {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Turn {
-    /// Something you wrote (`from`: someone else, through a chat app).
+    /// Something you wrote (`from`: someone else, through a chat app), and how many images came with it.
     You {
         text: String,
         #[serde(default)]
         from: Option<String>,
+        #[serde(default)]
+        images: usize,
     },
     /// What the agent said, and how many steps it took since it last said something.
     Reply {
@@ -280,8 +282,8 @@ pub struct Step {
 
 impl Turn {
     /// Your own message, as the app shows it while the service has it.
-    pub fn you(text: String) -> Self {
-        Turn::You { text, from: None }
+    pub fn you(text: String, images: usize) -> Self {
+        Turn::You { text, from: None, images }
     }
 }
 
@@ -463,7 +465,7 @@ impl Client {
     }
 
     /// Send a message. No permissions mode: the service applies the agent's own setting.
-    pub fn send(&self, agent: &str, thread: Option<&str>, prompt: &str) -> Result<Started> {
+    pub fn send(&self, agent: &str, thread: Option<&str>, prompt: &str, images: &[(String, String)]) -> Result<Started> {
         let mut body = json!({
             "agent": agent,
             "prompt": prompt,
@@ -472,6 +474,10 @@ impl Client {
         });
         if let Some(t) = thread {
             body["thread"] = json!(t);
+        }
+        // Images: base64 data and type, as the web chat sends them.
+        if !images.is_empty() {
+            body["images"] = json!(images.iter().map(|(data, mime)| json!({ "data": data, "mimeType": mime })).collect::<Vec<_>>());
         }
         Ok(serde_json::from_value(self.post("ai.languid.agent.run", body)?)?)
     }

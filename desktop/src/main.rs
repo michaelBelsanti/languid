@@ -52,6 +52,7 @@ impl AssetSource for Assets {
             "copied.svg" => Some(include_bytes!("../assets/copied.svg").as_slice().into()),
             "shield.svg" => Some(include_bytes!("../assets/shield.svg").as_slice().into()),
             "search.svg" => Some(include_bytes!("../assets/search.svg").as_slice().into()),
+            "image.svg" => Some(include_bytes!("../assets/image.svg").as_slice().into()),
             "x.svg" => Some(include_bytes!("../assets/x.svg").as_slice().into()),
             "chat.svg" => Some(include_bytes!("../assets/chat.svg").as_slice().into()),
             "asking.svg" => Some(include_bytes!("../assets/asking.svg").as_slice().into()),
@@ -94,6 +95,8 @@ struct Live {
 struct Languid {
     /// The command palette (Cmd+K): its search field and the row picked.
     palette: Option<Entity<TextInput>>,
+    /// Images pasted into the message box, waiting to go with the next message.
+    attachments: Vec<std::sync::Arc<gpui::Image>>,
     /// Each agent's Permissions setting as the service has it, for the pill.
     modes: std::collections::HashMap<String, String>,
     mode_menu: bool,
@@ -161,9 +164,11 @@ impl Languid {
         let composer = cx.new(|cx| TextInput::new("Message", cx));
         cx.subscribe_in(&composer, window, |this, _, _: &input::Submitted, window, cx| this.send(window, cx))
             .detach();
+        cx.subscribe(&composer, |this, _, e: &input::PastedImages, cx| this.attach(e.0.clone(), cx)).detach();
         let service = std::env::var("LANGUID_URL").unwrap_or_else(|_| api::DEFAULT_SERVICE.to_string());
         let mut this = Self {
             palette: None,
+            attachments: vec![],
             modes: Default::default(),
             mode_menu: false,
             picker: None,
@@ -551,23 +556,32 @@ impl Languid {
 
     fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.composer.read(cx).text();
+        // The pasted images go with it, as base64 and their type.
+        let images: Vec<(String, String)> = std::mem::take(&mut self.attachments)
+            .into_iter()
+            .map(|i| {
+                use base64::Engine as _;
+                (base64::engine::general_purpose::STANDARD.encode(&i.bytes), image_mime(i.format).to_string())
+            })
+            .collect();
+        let count = images.len();
         // From Home, a message starts a new thread.
-        if self.view == View::Home && !text.trim().is_empty() {
+        if self.view == View::Home && (!text.trim().is_empty() || count > 0) {
             self.new_thread(&NewThread, window, cx);
             self.view = View::Chat;
         }
         let (Some(client), Some(agent)) = (self.client.clone(), self.agent.clone()) else { return };
-        if text.trim().is_empty() {
+        if text.trim().is_empty() && count == 0 {
             return;
         }
         // While the agent works, a message joins the run in progress (the service queues it).
         if self.live.as_ref().is_some_and(|l| !l.run.is_empty()) {
             self.composer.update(cx, |c, cx| c.clear(window, cx));
-            self.turns.push(Turn::you(text.clone()));
+            self.turns.push(Turn::you(text.clone(), count));
             self.scroll.scroll_to_bottom();
             cx.notify();
             let thread = self.thread.clone();
-            let task = cx.background_executor().spawn(async move { client.send(&agent, thread.as_deref(), &text) });
+            let task = cx.background_executor().spawn(async move { client.send(&agent, thread.as_deref(), &text, &images) });
             cx.spawn(async move |this, cx| {
                 if let Err(e) = task.await {
                     let _ = this.update(cx, |this, cx| this.fail(e, cx));
@@ -580,7 +594,7 @@ impl Languid {
             return;
         }
         self.composer.update(cx, |c, cx| c.clear(window, cx));
-        self.turns.push(Turn::you(text.clone()));
+        self.turns.push(Turn::you(text.clone(), count));
         self.error = None;
         self.live = Some(Live { run: String::new(), since: 0, partial: String::new(), steps: 0, waiting: None });
         self.scroll.scroll_to_bottom();
@@ -588,7 +602,7 @@ impl Languid {
         let thread = self.thread.clone();
         let sent = cx.background_executor().spawn({
             let client = client.clone();
-            async move { client.send(&agent, thread.as_deref(), &text) }
+            async move { client.send(&agent, thread.as_deref(), &text, &images) }
         });
         self.poller = Some(cx.spawn(async move |this, cx| {
             let started = match sent.await {
@@ -902,6 +916,28 @@ impl Languid {
                         cx.notify();
                     }
                 });
+            }
+        })
+        .detach();
+    }
+
+    /// Images for the next message: PNG, JPEG, GIF and WebP, as the service takes, four at most.
+    fn attach(&mut self, images: Vec<gpui::Image>, cx: &mut Context<Self>) {
+        for i in images {
+            if self.attachments.len() < 4 && matches!(i.format, gpui::ImageFormat::Png | gpui::ImageFormat::Jpeg | gpui::ImageFormat::Gif | gpui::ImageFormat::Webp) {
+                self.attachments.push(std::sync::Arc::new(i));
+            }
+        }
+        cx.notify();
+    }
+
+    /// The attach button: pick images from disk.
+    fn pick_images(&mut self, cx: &mut Context<Self>) {
+        let rx = cx.prompt_for_paths(gpui::PathPromptOptions { files: true, directories: false, multiple: true, prompt: Some("Attach".into()) });
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = rx.await {
+                let images: Vec<gpui::Image> = paths.iter().filter_map(|p| input::image_file(p)).collect();
+                let _ = this.update(cx, |this, cx| this.attach(images, cx));
             }
         })
         .detach();
@@ -2313,8 +2349,9 @@ impl Languid {
         for (n, turn) in self.turns.iter().enumerate() {
             let fresh = n >= fresh_from;
             match turn {
-                Turn::You { text, from } => {
+                Turn::You { text, from, images } => {
                     let _ = from;
+                    let pics = *images;
                     log = log.child(arrive(
                         format!("{thread_key}.{n}"),
                         fresh,
@@ -2330,7 +2367,22 @@ impl Languid {
                                 .rounded_bl(px(14.))
                                 .rounded_br(px(4.))
                                 .text_color(t.fg)
-                                .child(markdown::selectable(format!("u{n}"), text, t, &copier)),
+                                .flex()
+                                .flex_col()
+                                .gap(px(S1))
+                                .when(pics > 0, |d| {
+                                    d.child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap(px(S1))
+                                            .text_size(px(T_XS))
+                                            .text_color(t.muted)
+                                            .child(svg().path("image.svg").size(px(14.)).text_color(t.muted))
+                                            .child(if pics == 1 { "1 image".to_string() } else { format!("{pics} images") }),
+                                    )
+                                })
+                                .when(!text.trim().is_empty(), |d| d.child(markdown::selectable(format!("u{n}"), text, t, &copier))),
                         ),
                     ));
                     last_user = true;
@@ -2537,10 +2589,49 @@ impl Languid {
     fn composer_box(&mut self, placeholder: &str, t: Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let placeholder = placeholder.to_string();
         self.composer.update(cx, |c, _| c.set_placeholder(placeholder));
-        let empty = self.composer.read(cx).text().trim().is_empty();
+        let empty = self.composer.read(cx).text().trim().is_empty() && self.attachments.is_empty();
         let running = self.live.is_some() && self.view == View::Chat;
         let can_send = self.agent.is_some() && !empty && (!running || self.live.as_ref().is_some_and(|l| !l.run.is_empty()));
-        div().w_full().flex().justify_center().px(px(S5)).pt(px(S3)).pb(px(S5)).child(
+        let thumbs = self.attachments.clone();
+        div().w_full().flex().flex_col().items_center().px(px(S5)).pt(px(S3)).pb(px(S5)).gap(px(S2)).when(!thumbs.is_empty(), |d| {
+            let mut row = div().w_full().max_w(px(640.)).flex().gap(px(S2));
+            for (k, i) in thumbs.into_iter().enumerate() {
+                row = row.child(
+                    div()
+                        .relative()
+                        .size(px(56.))
+                        .rounded(px(R_BLOCK))
+                        .overflow_hidden()
+                        .border_1()
+                        .border_color(t.line)
+                        .child(gpui::img(i).size_full().object_fit(gpui::ObjectFit::Cover))
+                        .child(
+                            div()
+                                .id(SharedString::from(format!("unattach-{k}")))
+                                .absolute()
+                                .top(px(2.))
+                                .right(px(2.))
+                                .size(px(18.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded_full()
+                                .bg(t.bg)
+                                .border_1()
+                                .border_color(t.line)
+                                .cursor_pointer()
+                                .child(svg().path("x.svg").size(px(8.)).text_color(t.fg))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    if k < this.attachments.len() {
+                                        this.attachments.remove(k);
+                                    }
+                                    cx.notify();
+                                })),
+                        ),
+                );
+            }
+            d.child(row)
+        }).child(
             div()
                 .w_full()
                 .max_w(px(640.))
@@ -2555,6 +2646,21 @@ impl Languid {
                 .text_size(px(T_MD))
                 .text_color(t.fg)
                 .line_height(px(22.))
+                .child(
+                    div()
+                        .id("attach")
+                        .size(px(CONTROL))
+                        .flex_none()
+                        .ml(px(-S2))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded_full()
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(t.tint))
+                        .child(svg().path("image.svg").size(px(18.)).text_color(t.muted))
+                        .on_click(cx.listener(|this, _, _, cx| this.pick_images(cx))),
+                )
                 .child(div().flex_1().py(px(5.)).child(self.composer.clone()))
                 .child(self.model_pill(t, cx))
                 .child(self.permissions_pill(t, cx))
@@ -2630,6 +2736,16 @@ fn shell_state(state: &str, t: Theme) -> gpui::AnyElement {
         "waiting" => svg().path("asking.svg").size(px(16.)).flex_none().text_color(t.fg).into_any_element(),
         "failed" => svg().path("x.svg").size(px(12.)).flex_none().text_color(t.muted).into_any_element(),
         _ => div().into_any_element(),
+    }
+}
+
+/// An image's type as the service takes it.
+fn image_mime(f: gpui::ImageFormat) -> &'static str {
+    match f {
+        gpui::ImageFormat::Jpeg => "image/jpeg",
+        gpui::ImageFormat::Gif => "image/gif",
+        gpui::ImageFormat::Webp => "image/webp",
+        _ => "image/png",
     }
 }
 
@@ -2715,6 +2831,11 @@ impl Render for Languid {
             .on_action(cx.listener(Self::new_thread))
             .on_action(cx.listener(Self::stop))
             .on_action(cx.listener(Self::open_palette))
+            // Image files dropped on the window go with the next message.
+            .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, _, cx| {
+                let images: Vec<gpui::Image> = paths.paths().iter().filter_map(|p| input::image_file(p)).collect();
+                this.attach(images, cx);
+            }))
             .on_action(cx.listener(|this, _: &GoHome, _, cx| this.show(View::Home, cx)))
             .on_action(cx.listener(|this, _: &GoInbox, _, cx| this.show(View::Inbox, cx)))
             .on_action(cx.listener(|this, _: &GoThreads, _, cx| {

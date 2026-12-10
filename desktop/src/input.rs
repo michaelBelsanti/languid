@@ -59,6 +59,22 @@ pub struct TextInput {
 pub struct Submitted;
 impl gpui::EventEmitter<Submitted> for TextInput {}
 
+/// An image file as the service takes it (PNG, JPEG, GIF, WebP), read from disk.
+pub fn image_file(path: &std::path::Path) -> Option<gpui::Image> {
+    let format = match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+        "png" => gpui::ImageFormat::Png,
+        "jpg" | "jpeg" => gpui::ImageFormat::Jpeg,
+        "gif" => gpui::ImageFormat::Gif,
+        "webp" => gpui::ImageFormat::Webp,
+        _ => return None,
+    };
+    Some(gpui::Image::from_bytes(format, std::fs::read(path).ok()?))
+}
+
+/// Images pasted into the field.
+pub struct PastedImages(pub Vec<gpui::Image>);
+impl gpui::EventEmitter<PastedImages> for TextInput {}
+
 /// The text changed.
 pub struct Changed;
 impl gpui::EventEmitter<Changed> for TextInput {}
@@ -267,8 +283,25 @@ impl TextInput {
     }
 
     fn paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-            self.replace_text_in_range(None, &text.replace("\n", " "), window, cx);
+        let Some(item) = cx.read_from_clipboard() else { return };
+        // Images go to the parent, which attaches them to the message.
+        let images: Vec<gpui::Image> = item
+            .entries()
+            .iter()
+            .flat_map(|e| match e {
+                gpui::ClipboardEntry::Image(i) => vec![i.clone()],
+                // Files copied in Finder or a file manager: the images among them.
+                gpui::ClipboardEntry::ExternalPaths(p) => p.paths().iter().filter_map(|p| image_file(p)).collect(),
+                _ => vec![],
+            })
+            .collect();
+        if !images.is_empty() && !self.single_line {
+            cx.emit(PastedImages(images));
+            return;
+        }
+        if let Some(text) = item.text() {
+            let text = if self.single_line { text.replace("\n", " ") } else { text };
+            self.replace_text_in_range(None, &text, window, cx);
         }
     }
 

@@ -104,7 +104,7 @@ def items(turns: list) -> list:
                 goal = text.split("Goal:\n")[1].split("\n\n")[0]
                 out.append({"kind": "routine", "name": name, "goal": goal, "at": ""})
             else:
-                out.append({"kind": "you", "text": text, "at": ""})
+                out.append({"kind": "you", "text": text, "at": "", **({"images": m["images"]} if m.get("images") else {})})
             steps = []
         elif m["role"] == "assistant":
             if text:
@@ -272,9 +272,9 @@ class Handler(BaseHTTPRequestHandler):
                 if t is None:
                     t = {"rkey": "3m" + uuid.uuid4().hex[:8], "name": b["prompt"][:40], "updatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "turns": []}
                     threads.append(t)
-                t["turns"].append({"role": "user", "content": b["prompt"]})
+                t["turns"].append({"role": "user", "content": b["prompt"], "images": len(b.get("images", []))})
                 t["updatedAt"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-                print(f"run with approval {b.get('approval')}", flush=True)
+                print(f"run with approval {b.get('approval')}, {len(b.get('images', []))} images", flush=True)
                 rid = str(uuid.uuid4())
                 RUNS[rid] = {"id": rid, "thread": t["rkey"], "thread_ref": t, "started": time.time(), "recorded": False}
                 return self.send(200, {"run": rid, "thread": t["rkey"], "accepted": "started", "since": 0})
