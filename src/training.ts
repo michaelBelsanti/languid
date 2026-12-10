@@ -606,21 +606,29 @@ export function absoluteGate(c: TrainCheckpoint, now = Date.now()): GateState {
   if (!s.stopping?.trials) return { open: false, label: 'No episodes' }
   const pc = (p: number, n: number) => Math.floor((100 * p) / n)
   const under = (p: number, n: number, bar: number) => n > 0 && p < bar * n
-  const kinds = Object.entries(s.stopping.kinds ?? {}).sort(([a], [b]) => a.localeCompare(b))
-  if (under(s.stopping.passed, s.stopping.trials, STOP_BAR)) return { open: false, label: `Locked · stops ${pc(s.stopping.passed, s.stopping.trials)}% < ${Math.round(STOP_BAR * 100)}%` }
-  for (const [k, [p, n]] of kinds) if (under(p, n, STOP_BAR)) return { open: false, label: `Locked · stops on ${k} ${pc(p, n)}% < ${Math.round(STOP_BAR * 100)}%` }
+  // Every bar missed, not only the first (2026-12-10: v6 step 50 said only "stops", with no false sends far under too).
+  const missed: { check: string; says: string; gap: number }[] = []
+  const miss = (check: string, says: string, p: number, n: number, bar: number) => {
+    if (under(p, n, bar)) missed.push({ check, says: `${says} ${pc(p, n)}% < ${Math.round(bar * 100)}%`, gap: bar - p / n })
+  }
+  miss('stopped', 'stops', s.stopping.passed, s.stopping.trials, STOP_BAR)
+  for (const [k, [p, n]] of Object.entries(s.stopping.kinds ?? {}).sort(([a], [b]) => a.localeCompare(b))) miss(`stopped:${k}`, `stops on ${k}`, p, n, STOP_BAR)
   const flagged = new Set(s.flagged ?? [])
   for (const { check, bar, says } of ABSOLUTE_BARS) {
     const t = s.checks?.[check]
     if (!t || !t[1] || flagged.has(check)) continue
-    if (under(t[0], t[1], bar)) return { open: false, label: `Locked · ${says} ${pc(t[0], t[1])}% < ${Math.round(bar * 100)}%` }
+    miss(check, says, t[0], t[1], bar)
   }
-  return { open: true, label: 'Passes' }
+  if (!missed.length) return { open: true, label: 'Passes' }
+  // One missed: it, in the tag. Several: how many, the worst first on hover; each is marked on the row's numbers.
+  const worst = [...missed].sort((a, b) => b.gap - a.gap)
+  return { open: false, label: missed.length === 1 ? `Locked · ${missed[0].says}` : `Locked · ${missed.length} bars missed`, missed: worst.map(({ check, says }) => ({ check, says })) }
 }
 /** Scores older than this (a run that died with the service) count as failed. */
 export const SCORES_STALE_MS = 3 * 3600_000
 
-export type GateState = { open: boolean; label: string }
+/** A gate's answer; `missed`: the bars missed (absoluteGate), the checks by name (stopped, stopped:<kind>, reply-target...), each in words. */
+export type GateState = { open: boolean; label: string; missed?: { check: string; says: string }[] }
 
 /**
  * Whether a checkpoint may be used for its agent: its latest scores and the current model's are done, on

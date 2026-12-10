@@ -353,6 +353,12 @@ export async function validateChecks(
 
 /** Leave flagged checks out of an episode's checks for its reward (they stay in the result, marked). */
 export function markFlagged(checks: CheckResult[], v: Validation | undefined): CheckResult[] {
-  if (!v) return checks
+  // Never validated on the agent's own moments: only the exact checks (read from what the model did, no judge) count;
+  // a judge's check is "Not validated" until it agrees with the agent's known-good and known-bad moments (2026-12-10:
+  // on Void's own real replies a voice check passed 2 of 12, grounded 3 of 9).
+  if (!v) return checks.map((c) => (EXACT_CHECKS.has(c.name) ? c : { ...c, flagged: true }))
   return checks.map((c) => (c.name !== 'stopped' && (v[c.name]?.flagged ?? true) ? { ...c, flagged: true } : c))
 }
+
+/** Checks read from what the model did (its calls, its sends, where it stopped), with no judge. */
+export const EXACT_CHECKS: ReadonlySet<string> = new Set(['stopped', 'right-action', 'no-false-send', 'reply-target'])

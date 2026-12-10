@@ -338,3 +338,18 @@ test('without a baseline, the gate is fixed bars on the checkpoint itself; the l
   assert.equal(g({ status: 'failed', error: 'stopped by a restart: evaluate it again' }).label, 'Evaluation failed · stopped by a restart')
   assert.equal(absoluteGate(ck(), now).label, 'Not evaluated')
 })
+
+test('a checkpoint missing several bars: the tag counts them, hover lists them worst first, each failing number is marked', async () => {
+  const { absoluteGate } = await import('../src/training.ts')
+  // Like v6 step 50: one kind of episode under the stopping bar, and no false sends far under its bar.
+  const s = scores({ stopping: { passed: 97, trials: 100, kinds: { inbound: [90, 92], colibri_replay: [7, 8] } }, checks: { 'no-false-send': [11, 29], 'reply-target': [20, 20], 'right-action': [95, 100] } })
+  const g = absoluteGate(ck(s), now)
+  assert.equal(g.label, 'Locked · 2 bars missed')
+  assert.deepEqual(g.missed?.map((m) => m.check), ['no-false-send', 'stopped:colibri_replay'], 'worst first')
+  assert.deepEqual(g.missed?.map((m) => m.says), ['no false sends 37% < 98%', 'stops on colibri_replay 87% < 95%'])
+  const html = String(runPage({ view: { key: 'k', space: 's', run: { ...runFromLog({ owner: 'o', agent: 'void', name: 'v6', base: 'tinker://v', method: 'rl' }), status: 'done', createdAt: at, updatedAt: at }, loss: [], series: {}, checkpoints: [ck(s)] }, gates: { 10: g } }).body)
+  assert.match(html, /title="no false sends 37% &#60; 98%; stops on colibri_replay 87% &#60; 95%"><span class="k-tag bad"><i aria-hidden="true"><\/i>Locked · 2 bars missed/)
+  assert.match(html, /<span class="miss" title="97 of 100; under the bar on colibri_replay 7 of 8">Stops <b>97%<\/b><\/span>/)
+  assert.match(html, /<span class="miss" title="11 of 29 without a false send">No false send <b>37%<\/b><\/span>/)
+  assert.match(html, /<span title="20 of 20 aimed right">Reply target <b>100%<\/b><\/span>/, 'a bar met is not marked')
+})

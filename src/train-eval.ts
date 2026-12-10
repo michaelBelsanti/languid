@@ -214,11 +214,11 @@ export function piMessages(messages: EpMessage[], model: PiModel): unknown[] {
 export const STEP_TIMEOUT_MS = 180_000
 
 /** One step of a replay on `spec` (provider/model). Throws when the service can't call it. */
-export function stepOn(models: ModelsLike, spec: string, signal?: AbortSignal): StepFn {
+export function stepOn(models: ModelsLike, spec: string, signal?: AbortSignal, patience?: { free: boolean; onWait?: (reason: string) => void }): StepFn {
   const i = spec.indexOf('/')
   const model = models.getModel(spec.slice(0, i) as never, spec.slice(i + 1)) as PiModel | undefined
   if (!model) throw new Error(`unknown model ${spec}`)
-  return async (ctx: EpContext, messages: EpMessage[]) => {
+  const once = async (ctx: EpContext, messages: EpMessage[]) => {
     const res = await models
       .streamSimple(model as never, { systemPrompt: ctx.system, messages: piMessages(messages, model), tools: ctx.tools } as never, { maxTokens: 4096, signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(STEP_TIMEOUT_MS)]) : AbortSignal.timeout(STEP_TIMEOUT_MS), [REMOTE_OK]: 'soon' } as never)
       .result()
@@ -227,6 +227,10 @@ export function stepOn(models: ModelsLike, spec: string, signal?: AbortSignal): 
     const calls = res.content.filter((c) => c.type === 'toolCall').map((c, n) => ({ id: c.id || `call_${n}`, name: c.name ?? '', args: c.arguments ?? {} }))
     return { text, calls, costUsd: res.usage?.cost?.total ?? 0 }
   }
+  // In an evaluation every call waits out a provider that queues (2026-12-10: v6 step 100 failed on one call with no
+  // answer in 180 s): the same backoff and window as the first probe (untilProviderAnswers), never a failed replay.
+  if (!patience) return once
+  return (ctx, messages) => untilProviderAnswers(() => once(ctx, messages), { free: patience.free, onWait: async (r) => patience.onWait?.(r) })
 }
 
 /** How long a probe waits for a checkpoint's first answer: a fine-tuned sampler loads on its first call. */
@@ -352,7 +356,7 @@ export const providerPatienceMs = (free: boolean) => (free ? 45 : 15) * 60_000
 
 /** Whether an error is a provider that is queueing or overloaded, not one that refused (a bad key, no such model). */
 export const providerBusy = (e: unknown) =>
-  /no answer in \d+ seconds|timed? ?out|timeout|\b(429|502|503|504)\b|overloaded|queue|rate.?limit|ECONNRESET|socket hang up/i.test(e instanceof Error ? e.message : String(e))
+  /no answer in \d+ seconds|no answer from .+ in \d+ ?s|timed? ?out|timeout|\b(429|502|503|504)\b|overloaded|queue|rate.?limit|ECONNRESET|socket hang up/i.test(e instanceof Error ? e.message : String(e))
 
 /** An evaluation that waited the whole window: its error, the reason failReason (training.ts) shows. */
 export const PROVIDER_NOT_ANSWERING = 'provider not answering'

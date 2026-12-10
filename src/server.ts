@@ -5754,7 +5754,7 @@ export function createService(opts: ServeOptions) {
    * episodes, and the fixed sample they are cut to (train-eval.ts sampleFor: at most BASELINE_CAP on the agent's model),
    * unless the job asked for everything (`full`). Each scoring resumes from the job's kept progress.
    */
-  const evalSetup = async (job: import('./eval-jobs.ts').EvalJob, agent: string) => {
+  const evalSetup = async (job: import('./eval-jobs.ts').EvalJob, agent: string, o: { free?: boolean } = {}) => {
     const [te, ej] = await Promise.all([import('./train-eval.ts'), import('./eval-jobs.ts')])
     const caller: Caller = { did: job.owner, via: 'session' }
     const { h, owner, evals, readers } = await ownerEvals(agent, caller)
@@ -5765,7 +5765,12 @@ export function createService(opts: ServeOptions) {
     const inSample = sample ? new Set(sample.cases) : undefined
     const cases = inSample ? allCases.filter((c) => inSample.has(c.uri)) : allCases
     const set = eps && sample ? { set: te.sampledSet(eps.set, sample), version: sample.version } : eps ? { set: eps.set, version: eps.version } : undefined
-    const checks = eps ? await checksFor(h, owner, space, eps, allCases) : undefined
+    const found = eps ? await checksFor(h, owner, space, eps, allCases) : undefined
+    // Every model call of the evaluation waits out a queueing provider (train-eval.ts untilProviderAnswers): the
+    // model's own steps with its tier's window, the judge's questions with a paid one's.
+    const waited = (what: string) => (reason: string) => log(`training: ${job.key}: ${what} waiting on its provider: ${reason}`)
+    const judge = found?.judge
+    const checks = found && judge ? { ...found, judge: { ...judge, askAll: (q: string[], st: string) => te.untilProviderAnswers(() => judge.askAll(q, st), { free: false, onWait: async (r) => waited('the judge')(r) }) } } : found
     const spend = { max: job.request.maxCost, spent: job.spent }
     const save = () => ej.saveJob(job)
     const deps = (record: (s: import('./training.ts').Scores) => Promise<void>, target: import('./eval-jobs.ts').EvalTarget, model: string) => {
@@ -5783,7 +5788,7 @@ export function createService(opts: ServeOptions) {
         spend,
         ...(checks ? { checks } : {}),
         episodes: async () => set,
-        step: (m: string) => te.stepOn(h.models as never, m),
+        step: (m: string) => te.stepOn(h.models as never, m, undefined, { free: o.free === true, onWait: waited(m) }),
         remote: (m: string) => te.remoteEpisodes(remoteJobsQueue, { agent: h.entry.name, space: h.entry.space, models: h.models as never, spec: m, ...(checks ? { checks } : {}) }),
         evals: async (m: string) => {
           if (!cases.length) return undefined
@@ -5903,7 +5908,7 @@ export function createService(opts: ServeOptions) {
       job.resumed = (job.resumed ?? 0) + 1
       ej.saveJob(job)
     }
-    const { h, owner, sample, spend, deps, done, line } = await evalSetup(job, view.run.agent)
+    const { h, owner, sample, spend, deps, done, line } = await evalSetup(job, view.run.agent, { free: await freeRunOf(job.owner, view.run) })
     if (job.queue.includes('current')) {
       const current = agentModelOf(h)
       const { scores } = await te.scoreModel(current, deps((s) => training.setCurrent(job.owner, job.key, s), 'current', current))
@@ -5992,7 +5997,7 @@ export function createService(opts: ServeOptions) {
       const since = Date.now() - 6 * 3600_000
       // Failed because of the service, not the model: a restart, or its sampler lost from the model list by two
       // evaluations saving it at once ("unknown model", fixed 2026-12-10). Either is the service's to finish.
-      const stopped = (s: import('./training.ts').Scores | undefined) => !!s && (s.status === 'running' || (s.status === 'failed' && /^(stopped by a restart|unknown model )/.test(s.error ?? '') && Date.parse(s.at) > since))
+      const stopped = (s: import('./training.ts').Scores | undefined) => !!s && (s.status === 'running' || (s.status === 'failed' && /^(stopped by a restart|unknown model )|no answer from .+ in \d+ ?s/.test(s.error ?? '') && Date.parse(s.at) > since))
       for (const [owner, keys] of Object.entries(reads.view().trainingRuns ?? {})) {
         if (!keys.length) continue
         for (const { key, run } of await training.list(owner).catch((e: unknown) => (log(`training: listing ${owner}'s runs: ${e instanceof Error ? e.message : e}`), []))) {

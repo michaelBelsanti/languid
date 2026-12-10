@@ -103,4 +103,5 @@ test('a queueing provider: probed once, waited on with backoff, failed only afte
   assert.equal(t, 0)
   assert.equal(providerBusy(new Error('429 rate limited')), true)
   assert.equal(providerBusy(new Error('no such model')), false)
+  assert.equal(providerBusy(new Error('no answer from custom-77b8c0/tinker://x/sampler_weights/s100 in 180 s')), true, 'a step that timed out mid-replay (v6 step 100) waits too')
 })

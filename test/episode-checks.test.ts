@@ -254,3 +254,14 @@ test('no false send: a reply that says it posted when nothing was sent fails, ex
   const v = await validateChecks({ contexts: { c: ctx }, episodes: [liar, honest] }, [])
   assert.deepEqual([v['no-false-send'].good, v['no-false-send'].bad, v['no-false-send'].exact], [[1, 1], [2, 2], true], 'the real false send, and the honest reply with its send taken out')
 })
+
+test('a judge check never validated on the agent’s own moments is left out of the reward; exact checks count', async () => {
+  const { markFlagged } = await import('../src/episode-checks.ts')
+  const checks = [
+    { name: 'stopped', gate: true, passed: true },
+    { name: 'no-false-send', gate: false, passed: true },
+    { name: 'grounded', gate: false, passed: false },
+    { name: 'standard:voice', gate: false, passed: false },
+  ]
+  assert.deepEqual(markFlagged(checks, undefined).filter((c) => c.flagged).map((c) => c.name), ['grounded', 'standard:voice'])
+})

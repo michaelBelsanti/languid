@@ -51,7 +51,7 @@ const CSS =
   '.tr-confirm-box p{margin:0 0 var(--s-3);font-size:var(--t-sm)}.tr-confirm-box form{display:flex;justify-content:flex-end}' +
   '.tr-base{display:block;font-size:var(--t-sm);color:var(--muted);padding-top:var(--s-1)}' +
   '.k-head h1 .k-tag{vertical-align:middle;margin-left:var(--s-2)}.tr-ckrow{align-items:center}.tr-step{font-size:var(--t-sm);color:var(--muted)}' +
-  '.tr-nums{display:flex;flex-wrap:wrap;gap:var(--s-1) var(--s-4);font-size:var(--t-sm);color:var(--muted);font-variant-numeric:tabular-nums;padding-top:var(--s-1)}.tr-nums b{font-weight:var(--w-medium);color:var(--fg)}' +
+  '.tr-nums{display:flex;flex-wrap:wrap;gap:var(--s-1) var(--s-4);font-size:var(--t-sm);color:var(--muted);font-variant-numeric:tabular-nums;padding-top:var(--s-1)}.tr-nums b{font-weight:var(--w-medium);color:var(--fg)}.tr-nums .miss b{color:var(--red)}.tr-nums .miss b::after{content:" \\2715";font-size:.8em}' +
   '.tr-state{flex:none}.tr-ckrow .k-do button{height:var(--control)}' +
   '@media (max-width:40rem){.tr-ckrow{flex-wrap:wrap}.tr-ckrow .k-main{flex-basis:100%}}' +
   // A phone: Model, Evals and Stopping in a row, the gate and Use on a line under it; no Step or Cost.
@@ -361,20 +361,25 @@ export function runPage(v: RunPageView): Page {
     const g = v.gates?.[c.step]
     if (!g) return ''
     const e = (c.attempt ?? c.scores)?.error
-    return g.open ? tag('Passes', 'on') : `<span${e ? ` title="${esc(e)}"` : ''}>${tag(g.label, /^Evaluation failed|^Locked/.test(g.label) ? 'bad' : undefined)}</span>`
+    const why = g.missed?.length ? g.missed.map((m) => m.says).join('; ') : e
+    return g.open ? tag('Passes', 'on') : `<span${why ? ` title="${esc(why)}"` : ''}>${tag(g.label, /^Evaluation failed|^Locked/.test(g.label) ? 'bad' : undefined)}</span>`
   }
   // Its numbers: what the gate reads, each only when there is one.
   const pctOf = (t?: [number, number]) => (t?.[1] ? `${Math.floor((100 * t[0]) / t[1])}%` : undefined)
   const nums = (c: TrainCheckpoint) => {
     const s = c.scores?.status === 'done' ? c.scores : undefined
     if (!s) return ''
-    const parts: [string, string | undefined, string][] = [
-      ['Stops', s.stopping?.trials ? pctOf([s.stopping.passed, s.stopping.trials]) : undefined, s.stopping ? `${s.stopping.passed} of ${s.stopping.trials}` : ''],
-      ['Reply target', pctOf(s.checks?.['reply-target']), s.checks?.['reply-target'] ? `${s.checks['reply-target'][0]} of ${s.checks['reply-target'][1]}` : ''],
-      ['No false send', pctOf(s.checks?.['no-false-send']), s.checks?.['no-false-send'] ? `${s.checks['no-false-send'][0]} of ${s.checks['no-false-send'][1]}` : ''],
-      ['Right action', pctOf(s.checks?.['right-action']), s.checks?.['right-action'] ? `${s.checks['right-action'][0]} of ${s.checks['right-action'][1]}` : ''],
+    // A number under its bar is marked, so nothing failing hides behind the tag.
+    const missed = new Set((v.gates?.[c.step]?.missed ?? []).map((m) => m.check))
+    const kindsMissed = [...missed].filter((m) => m.startsWith('stopped:')).map((m) => m.slice('stopped:'.length))
+    const parts: [string, string, string | undefined, string][] = [
+      ['stopped', 'Stops', s.stopping?.trials ? pctOf([s.stopping.passed, s.stopping.trials]) : undefined, s.stopping ? `${s.stopping.passed} of ${s.stopping.trials}${kindsMissed.length ? `; under the bar on ${kindsMissed.map((k) => `${k} ${s.stopping?.kinds?.[k]?.[0]} of ${s.stopping?.kinds?.[k]?.[1]}`).join(', ')}` : ''}` : ''],
+      ['reply-target', 'Reply target', pctOf(s.checks?.['reply-target']), s.checks?.['reply-target'] ? `${s.checks['reply-target'][0]} of ${s.checks['reply-target'][1]} aimed right` : ''],
+      ['no-false-send', 'No false send', pctOf(s.checks?.['no-false-send']), s.checks?.['no-false-send'] ? `${s.checks['no-false-send'][0]} of ${s.checks['no-false-send'][1]} without a false send` : ''],
+      ['right-action', 'Right action', pctOf(s.checks?.['right-action']), s.checks?.['right-action'] ? `${s.checks['right-action'][0]} of ${s.checks['right-action'][1]}` : ''],
     ]
-    const shown = parts.filter(([, val]) => val).map(([label, val, title]) => `<span title="${esc(title)}">${esc(label)} <b>${esc(val!)}</b></span>`)
+    const bad = (check: string) => missed.has(check) || (check === 'stopped' && kindsMissed.length > 0)
+    const shown = parts.filter(([, , val]) => val).map(([check, label, val, title]) => `<span${bad(check) ? ' class="miss"' : ''} title="${esc(title)}">${esc(label)} <b>${esc(val!)}</b></span>`)
     if (s.cost !== undefined && s.cost > 0) shown.push(`<span>${esc(money(s.cost))}</span>`)
     return shown.length ? `<span class="tr-nums">${shown.join('')}</span>` : ''
   }
