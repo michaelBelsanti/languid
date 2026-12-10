@@ -56,7 +56,6 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var screen by mutableStateOf(Screen.Home)
     /** The page a thread was opened from, for its back button. */
     var back by mutableStateOf(Screen.Home); private set
-    var popover by mutableStateOf(false)
     var attachSheet by mutableStateOf(false)
     val threads = mutableStateListOf<ThreadInfo>()
     val approvals = mutableStateListOf<Approval>()
@@ -177,7 +176,6 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         get() = session?.handle?.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: ""
 
     fun selectAgent(name: String?) {
-        popover = false
         if (name == null || name == agent) return
         agent = name
         store.agent = name
@@ -245,7 +243,6 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun go(s: Screen) {
-        popover = false
         attachSheet = false
         search = null
         when (s) {
@@ -266,7 +263,6 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     fun openThread(t: ThreadInfo) {
         val a = agent ?: return
-        popover = false
         attachSheet = false
         if (screen != Screen.Chat && screen != Screen.Settings) back = screen
         thread = t.rkey

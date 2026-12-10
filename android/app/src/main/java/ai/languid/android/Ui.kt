@@ -63,7 +63,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import java.time.Duration
 import java.time.Instant
 
-// Radii, one system: pills for controls, the dock and the composer; 12 for code; 18 for menus, the popover and tiles; 24 for a sheet's top.
+// Radii, one system: pills for controls, the dock and the composer; 12 for code; 18 for menus and tiles; 24 for a sheet's top.
 private val Pill = RoundedCornerShape(999.dp)
 private val Panel = RoundedCornerShape(18.dp)
 private val Block = RoundedCornerShape(12.dp)
@@ -220,9 +220,8 @@ fun SignIn(m: AppModel) {
 @Composable
 fun Main(m: AppModel) {
     var menu by remember { mutableStateOf(false) }
-    BackHandler(enabled = m.popover || m.attachSheet || menu || m.screen != Screen.Home) {
+    BackHandler(enabled = m.attachSheet || menu || m.screen != Screen.Home) {
         when {
-            m.popover -> m.popover = false
             m.attachSheet -> m.attachSheet = false
             menu -> menu = false
             m.screen == Screen.Chat -> m.go(m.back)
@@ -243,66 +242,28 @@ fun Main(m: AppModel) {
         if (m.screen == Screen.Home || m.screen == Screen.New) Composer(m)
         if (m.screen != Screen.Chat && m.screen != Screen.Settings) Dock(m)
     }
-    if (m.popover) Popover(m)
     if (menu && m.screen == Screen.Chat) ThreadMenu(m) { menu = false }
     AttachSheet(m)
 }
 
-/** Header on Home, Inbox, Threads and New: the agent's name opens the switcher; the account's letter opens Settings. */
+/** Header on Home, Inbox, Threads and New: only the account's letter, which opens Settings (and the agents in it). */
 @Composable
 fun Header(m: AppModel) {
     val c = T.c
     Row(
-        Modifier.fillMaxWidth().height(60.dp).padding(start = 10.dp, end = 16.dp),
+        Modifier.fillMaxWidth().height(56.dp).padding(start = 20.dp, end = 16.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Row(
-            Modifier.weight(1f, fill = false).height(40.dp).clip(Pill).background(if (m.popover) c.tint2 else Color.Transparent)
-                .clickable { m.popover = !m.popover }.padding(horizontal = 10.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Text(m.agent?.let(m::label) ?: "Agents", T.name.copy(color = c.fg), Modifier.weight(1f, fill = false), maxLines = 1)
-            Glyph(Icons.down, c.muted, 16.dp)
-        }
         Spacer(Modifier.weight(1f))
         if (m.offline) Text("Offline", T.xs.copy(color = c.muted))
         Round(36.dp, onClick = { m.go(Screen.Settings) }) { Text(m.initial, T.sm.copy(color = it, fontWeight = FontWeight.Medium)) }
     }
 }
 
-/** The agent switcher under the name: text only, the current agent on a tint, then web pages for the rest. */
+/** A plain text row (Settings' agent actions): opens a page on the web. */
 @Composable
-fun Popover(m: AppModel) {
-    val c = T.c
-    val ctx = LocalContext.current
-    val s = m.session ?: return
-    Box(Modifier.fillMaxSize().background(scrim).clickable(remember { MutableInteractionSource() }, null) { m.popover = false }) {
-        Column(
-            Modifier.padding(start = 12.dp, top = 56.dp).width(252.dp)
-                .clip(Panel).background(c.bg).border(1.dp, c.line, Panel).solid().padding(6.dp),
-        ) {
-            s.agents.forEach { a ->
-                Column(
-                    Modifier.fillMaxWidth().clip(Block).background(if (a == m.agent) c.tint else Color.Transparent)
-                        .clickable { m.selectAgent(a) }.padding(horizontal = 12.dp, vertical = 9.dp),
-                ) {
-                    Text(m.label(a), T.name.copy(color = c.fg, fontSize = 17.sp, lineHeight = 22.sp), maxLines = 1)
-                    val h = m.handle(a)
-                    if (h.isNotBlank()) Text(h, T.xs.copy(color = c.muted), maxLines = 1)
-                }
-            }
-            Hairline(Modifier.padding(vertical = 6.dp))
-            PopoverAction("New agent") { m.popover = false; open(ctx, m.web("/agents/new")) }
-            m.agent?.let { a ->
-                PopoverAction("${m.label(a)}'s settings") { m.popover = false; open(ctx, m.web("/agents/${Uri.encode(m.handle(a).ifBlank { a })}/settings")) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PopoverAction(text: String, onClick: () -> Unit) =
-    Text(text, T.sm.copy(color = T.c.fg), Modifier.fillMaxWidth().clip(Block).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp), maxLines = 1)
+private fun TextRow(text: String, onClick: () -> Unit) =
+    Text(text, T.sm.copy(color = T.c.fg, fontSize = 15.sp), Modifier.fillMaxWidth().clip(Block).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 11.dp), maxLines = 1)
 
 /** One outlined pill across the width: Home, Inbox, Threads, New. The current slot shows its name. */
 @Composable
@@ -533,9 +494,12 @@ fun ThreadRow(m: AppModel, t: ThreadInfo) {
     }
     Column(Modifier.fillMaxWidth().clickable { m.openThread(t) }) {
         Row(Modifier.padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.padding(top = 2.dp).size(20.dp), contentAlignment = Alignment.Center) { StateGlyph(state, 16.dp) }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(t.name.ifBlank { "Untitled" }, T.md.copy(color = c.fg, fontSize = 15.sp, lineHeight = 21.sp), maxLines = 1)
+                // The state glyph sits before the title when there is one; a row without one starts at the edge.
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (state == "running" || state == "waiting" || state == "failed") StateGlyph(state, 15.dp)
+                    Text(t.name.ifBlank { "Untitled" }, T.md.copy(color = c.fg, fontSize = 15.sp, lineHeight = 21.sp), Modifier.weight(1f, fill = false), maxLines = 1)
+                }
                 if (second.isNotEmpty()) Text(second, T.xs.copy(color = c.muted, fontSize = 12.5.sp, lineHeight = 17.sp), maxLines = 1)
             }
             Text(age(t.updatedAt), T.xs.copy(color = c.faint), Modifier.padding(top = 3.dp))
@@ -913,6 +877,25 @@ fun SettingsScreen(m: AppModel) {
                 Column(Modifier.padding(top = 8.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(s?.handle.orEmpty(), T.big.copy(color = c.fg), maxLines = 1)
                     credit(s)?.let { Text(it, T.sm.copy(color = c.muted)) }
+                }
+            }
+            s?.let { session ->
+                item { Label("Agents", Modifier.padding(bottom = 6.dp)) }
+                items(session.agents, key = { "agent:$it" }) { a ->
+                    Column(
+                        Modifier.fillMaxWidth().clip(Block).background(if (a == m.agent) c.tint else Color.Transparent)
+                            .clickable { m.selectAgent(a); m.go(Screen.Home) }.padding(horizontal = 12.dp, vertical = 10.dp),
+                    ) {
+                        Text(m.label(a), T.name.copy(color = c.fg, fontSize = 17.sp, lineHeight = 22.sp), maxLines = 1)
+                        val h = m.handle(a)
+                        if (h.isNotBlank()) Text(h, T.xs.copy(color = c.muted), maxLines = 1)
+                    }
+                }
+                item {
+                    Column(Modifier.padding(top = 4.dp, bottom = 24.dp)) {
+                        TextRow("New agent") { open(ctx, m.web("/agents/new")) }
+                        m.agent?.let { a -> TextRow("${m.label(a)}'s settings") { open(ctx, m.web("/agents/${Uri.encode(m.handle(a).ifBlank { a })}/settings")) } }
+                    }
                 }
             }
             item { Label("App", Modifier.padding(bottom = 4.dp)) }
