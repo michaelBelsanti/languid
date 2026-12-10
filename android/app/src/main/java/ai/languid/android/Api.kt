@@ -33,9 +33,39 @@ sealed interface LoginPoll {
     data class Done(val login: Login) : LoginPoll
 }
 
-data class Session(val handle: String, val agents: List<String>, val handles: Map<String, String>, val labels: Map<String, String>)
+data class Session(
+    val handle: String,
+    val agents: List<String>,
+    val handles: Map<String, String>,
+    val labels: Map<String, String>,
+    /** The owner's spend limit and what's spent against it, in dollars, when the service sets one. */
+    val budgetUsd: Double? = null,
+    val spentUsd: Double? = null,
+)
 
-data class ThreadInfo(val rkey: String, val name: String, val updatedAt: String)
+/**
+ * A thread in a list. `state`: running, waiting or failed, as the service draws it (null when idle);
+ * `awaiting`: the agent asked a question here that hasn't been answered; `preview`: its first message.
+ */
+data class ThreadInfo(
+    val rkey: String,
+    val name: String,
+    val updatedAt: String,
+    val state: String? = null,
+    val preview: String = "",
+    val awaiting: Boolean = false,
+)
+
+/** One of Home's ideas: words for the message box, or a thread to pick up. */
+data class Idea(val text: String, val sub: String, val thread: String?)
+
+/** Home as the service lays it out (ai.languid.home.get): the greeting, ideas, and each agent's state. */
+data class Home(val greeting: String, val ideas: List<Idea>, val states: Map<String, String>)
+
+data class Computer(val name: String, val online: Boolean)
+
+/** A picture to send with a message, base64. */
+data class Picture(val data: String, val mimeType: String)
 
 /** One entry in a thread as the service lays it out (ai.languid.thread.getItems). */
 sealed interface Turn {
@@ -65,7 +95,16 @@ data class Approval(
 
 data class Started(val run: String, val thread: String, val since: Long)
 
-data class RunEvent(val type: String, val text: String?, val tool: String?)
+/** One event of a run; `arguments` is the call's JSON, as given. */
+data class RunEvent(val type: String, val text: String?, val tool: String?, val id: String? = null, val arguments: String? = null) {
+    /** The intention the agent stated for a call (call_intention), in its own words; null when it gave none. */
+    val intention: String?
+        get() = try {
+            arguments?.let { JSONObject(it).optString("call_intention").trim().takeIf(String::isNotEmpty) }
+        } catch (_: Exception) {
+            null
+        }
+}
 
 data class RunStatus(
     val status: String,
@@ -155,13 +194,48 @@ class Client(val login: Login) {
     fun session(): Session {
         val v = get("ai.languid.session.get")
         val agents = v.optJSONArray("agents")?.let { a -> List(a.length()) { a.getString(it) } } ?: emptyList()
-        return Session(v.str("handle"), agents, v.strMap("agentHandles"), v.strMap("agentLabels"))
+        return Session(
+            v.str("handle"), agents, v.strMap("agentHandles"), v.strMap("agentLabels"),
+            budgetUsd = if (v.has("budgetUsd")) v.optDouble("budgetUsd") else null,
+            spentUsd = if (v.has("spentUsd")) v.optDouble("spentUsd") else null,
+        )
     }
+
+    /** Home for this agent in the phone's time zone. */
+    fun home(agent: String, zone: String): Home {
+        val v = get("ai.languid.home.get", "agent" to agent, "zone" to zone)
+        val ideas = v.optJSONArray("ideas") ?: JSONArray()
+        val agents = v.optJSONArray("agents") ?: JSONArray()
+        return Home(
+            v.str("greeting"),
+            List(ideas.length()) { ideas.getJSONObject(it) }.map { Idea(it.str("text"), it.str("sub"), it.strOrNull("thread")) },
+            List(agents.length()) { agents.getJSONObject(it) }.associate { it.str("name") to it.str("state") },
+        )
+    }
+
+    /** The run answering in a thread now, or null. */
+    fun activeRun(agent: String, thread: String): String? =
+        get("ai.languid.thread.activity", "agent" to agent, "thread" to thread).str("run").ifEmpty { null }
+
+    fun rename(agent: String, thread: String, title: String) {
+        post("ai.languid.thread.rename", JSONObject().put("agent", agent).put("thread", thread).put("title", title))
+    }
+
+    fun computers(): List<Computer> {
+        val a = get("ai.languid.computer.list").optJSONArray("computers") ?: JSONArray()
+        return List(a.length()) { a.getJSONObject(it) }.map { Computer(it.str("name"), it.optBoolean("online")) }
+    }
+
+    /** A voice recording into text (ai.languid.voice.transcribe). */
+    fun transcribe(agent: String, audio: String, mimeType: String, seconds: Double): String =
+        post("ai.languid.voice.transcribe", JSONObject().put("agent", agent).put("audio", audio).put("mimeType", mimeType).put("seconds", seconds)).str("text")
 
     /** The agent's threads, most recently active first. */
     fun threads(agent: String): List<ThreadInfo> {
         val a = get("ai.languid.thread.list", "agent" to agent).optJSONArray("threads") ?: JSONArray()
-        return List(a.length()) { a.getJSONObject(it) }.map { ThreadInfo(it.str("rkey"), it.str("name"), it.str("updatedAt")) }
+        return List(a.length()) { a.getJSONObject(it) }.map {
+            ThreadInfo(it.str("rkey"), it.str("name"), it.str("updatedAt"), it.strOrNull("state"), it.str("preview"), it.optBoolean("awaiting"))
+        }
     }
 
     /** A thread as the service lays it out for apps; nothing is worked out here. */
@@ -179,13 +253,15 @@ class Client(val login: Login) {
     }
 
     /** Send a message. No `approval` field: the service applies the agent's own Permissions setting. */
-    fun send(agent: String, thread: String?, prompt: String): Started {
+    fun send(agent: String, thread: String?, prompt: String, images: List<Picture> = emptyList(), computer: String? = null): Started {
         val body = JSONObject()
             .put("agent", agent)
             .put("prompt", prompt)
             .put("clientMessageId", UUID.randomUUID().toString())
             .put("via", "android")
         if (thread != null) body.put("thread", thread)
+        if (computer != null) body.put("computer", computer)
+        if (images.isNotEmpty()) body.put("images", JSONArray(images.map { JSONObject().put("data", it.data).put("mimeType", it.mimeType) }))
         val v = post("ai.languid.agent.run", body)
         return Started(v.str("run"), v.str("thread"), v.optLong("since", 0))
     }
@@ -195,7 +271,7 @@ class Client(val login: Login) {
         val ev = v.optJSONArray("events") ?: JSONArray()
         return RunStatus(
             status = v.str("status"),
-            events = List(ev.length()) { ev.getJSONObject(it) }.map { RunEvent(it.str("type"), it.strOrNull("text"), it.strOrNull("tool")) },
+            events = List(ev.length()) { ev.getJSONObject(it) }.map { RunEvent(it.str("type"), it.strOrNull("text"), it.strOrNull("tool"), it.strOrNull("id"), it.strOrNull("arguments")) },
             next = v.optLong("next", since),
             partial = v.strOrNull("partial"),
             error = v.strOrNull("error"),

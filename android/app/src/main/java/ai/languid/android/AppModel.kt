@@ -1,10 +1,19 @@
 package ai.languid.android
 
 import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
+import android.media.MediaRecorder
+import android.net.Uri
+import android.os.Build
+import android.util.Base64
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
@@ -14,27 +23,45 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
+import java.util.TimeZone
 
-enum class Screen { Home, Inbox, Threads, Chat }
+enum class Screen { Home, Inbox, Threads, New, Chat, Settings }
 
-/** A run being written: its reply so far, steps taken, and what it waits on. */
-data class Live(val run: String, val partial: String = "", val steps: Int = 0, val waiting: String? = null)
+/** One step of a run: the agent's stated intention (as given) and the tool it called. */
+data class Step(val id: String, val text: String?, val tool: String, val done: Boolean = false)
+
+/** A run being written: its reply so far, its steps, and what it waits on. */
+data class Live(val run: String, val thread: String, val partial: String = "", val steps: List<Step> = emptyList(), val waiting: String? = null)
+
+/** An approval answered from this phone, for Inbox's Done tab. */
+data class Answered(val approval: Approval, val allowed: Boolean)
+
+/** A picture waiting to go with the next message. */
+data class Attached(val picture: Picture, val preview: ImageBitmap)
 
 class AppModel(app: Application) : AndroidViewModel(app) {
     private val store = Store(app)
+    private var client: Client? = null
     private val ctx get() = getApplication<Application>()
     /** Where a tapped notification asked to go, until the session has loaded. */
     private var pendingOpen: Pair<String, String?>? = null
-    private var client: Client? = null
 
     var signIn by mutableStateOf<LoginStart?>(null); private set
     var signedIn by mutableStateOf(false); private set
     var session by mutableStateOf<Session?>(null); private set
     var agent by mutableStateOf<String?>(null); private set
     var screen by mutableStateOf(Screen.Home)
-    var switcher by mutableStateOf(false)
+    /** The page a thread was opened from, for its back button. */
+    var back by mutableStateOf(Screen.Home); private set
+    var popover by mutableStateOf(false)
+    var attachSheet by mutableStateOf(false)
     val threads = mutableStateListOf<ThreadInfo>()
     val approvals = mutableStateListOf<Approval>()
+    val answered = mutableStateListOf<Answered>()
+    var home by mutableStateOf<Home?>(null); private set
     var thread by mutableStateOf<String?>(null); private set
     var threadName by mutableStateOf(""); private set
     val turns = mutableStateListOf<Turn>()
@@ -43,9 +70,23 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var offline by mutableStateOf(false); private set
     var draft by mutableStateOf("")
     var refreshing by mutableStateOf(false); private set
+    var threadsAll by mutableStateOf(false)
+    var inboxDone by mutableStateOf(false)
+    var search by mutableStateOf<String?>(null)
+    val pictures = mutableStateListOf<Attached>()
+    val computers = mutableStateListOf<Computer>()
+    var computer by mutableStateOf<String?>(null)
+    var recording by mutableStateOf(false); private set
+    var transcribing by mutableStateOf(false); private set
+    var theme by mutableStateOf(store.theme); private set
+    var notifyApprovals by mutableStateOf(store.notifyApprovals); private set
+    var notifyReplies by mutableStateOf(store.notifyReplies); private set
 
     private var runJob: Job? = null
     private var signInJob: Job? = null
+    private var recorder: MediaRecorder? = null
+    private var recordFile: File? = null
+    private var recordStart = 0L
 
     init {
         store.login()?.let { start(it) }
@@ -81,15 +122,17 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun beginSignIn() {
+    /** Sign in at Languid, or at the owner's own service (Self-hosting?): an address like example.com or https://example.com. */
+    fun beginSignIn(at: String = DEFAULT_SERVICE) {
+        val service = at.trim().trimEnd('/').let { if (it.isEmpty()) DEFAULT_SERVICE else if ("://" in it) it else "https://$it" }
         signInJob?.cancel()
         signInJob = viewModelScope.launch {
             try {
-                val started = io { Auth.start(DEFAULT_SERVICE) }
+                val started = io { Auth.start(service) }
                 signIn = started
                 while (isActive) {
                     delay(2000)
-                    when (val p = io { Auth.poll(DEFAULT_SERVICE, started) }) {
+                    when (val p = io { Auth.poll(service, started) }) {
                         is LoginPoll.Done -> { store.save(p.login); signIn = null; start(p.login); return@launch }
                         is LoginPoll.Denied -> { signIn = null; error = p.message; return@launch }
                         LoginPoll.Expired -> { signIn = null; return@launch }
@@ -103,35 +146,61 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun cancelSignIn() {
+        signInJob?.cancel()
+        signIn = null
+    }
+
     fun signOut() {
         store.forget()
         Notifier.cancelAll(ctx)
+        signInJob?.cancel()
+        runJob?.cancel()
         client = null
         signedIn = false
         session = null
         agent = null
-        threads.clear(); approvals.clear(); turns.clear()
+        home = null
+        threads.clear(); approvals.clear(); answered.clear(); turns.clear(); pictures.clear(); computers.clear()
         live = null
+        screen = Screen.Home
     }
 
     fun label(name: String): String = session?.labels?.get(name)?.takeIf { it.isNotBlank() } ?: name
     fun handle(name: String): String = session?.handles?.get(name).orEmpty()
 
+    /** An agent's state as Home reads it: running, waiting, failed, done or idle. */
+    fun stateOf(name: String): String = if (approvals.any { it.agent == name }) "waiting" else home?.states?.get(name).orEmpty()
+
+    /** The account's first letter, for the account button. */
+    val initial: String
+        get() = session?.handle?.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: ""
+
     fun selectAgent(name: String?) {
-        switcher = false
+        popover = false
         if (name == null || name == agent) return
         agent = name
         store.agent = name
         thread = null
         turns.clear()
+        computer = null
         loadThreads()
+        loadHome()
     }
 
     fun loadThreads(): Job? {
         val a = agent ?: return null
         return call {
             val list = io { client!!.threads(a) }
-            threads.clear(); threads.addAll(list)
+            if (agent == a) { threads.clear(); threads.addAll(list) }
+        }
+    }
+
+    fun loadHome(): Job? {
+        val a = agent ?: return null
+        return call {
+            val h = io { client!!.home(a, TimeZone.getDefault().id) }
+            if (agent == a) home = h
         }
     }
 
@@ -141,29 +210,33 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         return call {
             val all = io { agents.flatMap { c.approvals(it) } }
             approvals.clear(); approvals.addAll(all)
-            Notifier.approvals(ctx, all, ::label)
+            if (store.notifyApprovals) Notifier.approvals(ctx, all, ::label)
         }
     }
 
-    /** Pulled down on Home, Inbox or Threads: read threads and every agent's approvals again. */
+    /** Pulled down on Home, Inbox or Threads: read threads, Home and every agent's approvals again. */
     fun refresh() {
         if (refreshing) return
         refreshing = true
         viewModelScope.launch {
-            listOfNotNull(loadThreads(), refreshInbox()).joinAll()
+            listOfNotNull(loadThreads(), loadHome(), refreshInbox()).joinAll()
             refreshing = false
         }
     }
 
     private fun watchInbox() = viewModelScope.launch {
+        var n = 0
         while (isActive && signedIn) {
             refreshInbox()
+            // Thread and agent states change with runs elsewhere: read them now and then.
+            if (n++ % 3 == 0 && screen != Screen.Chat) { loadThreads(); loadHome() }
             delay(20_000)
         }
     }
 
     fun answer(a: Approval, approved: Boolean, always: Boolean = false) {
         approvals.remove(a)
+        answered.add(0, Answered(a, approved))
         Notifier.answered(ctx, a)
         call {
             io { client!!.answer(a, approved, always) }
@@ -171,32 +244,51 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun newThread() {
-        thread = null
-        threadName = ""
-        turns.clear()
-        live = null
-        screen = Screen.Chat
+    fun go(s: Screen) {
+        popover = false
+        attachSheet = false
+        search = null
+        when (s) {
+            Screen.Threads -> loadThreads()
+            Screen.Inbox -> refreshInbox()
+            Screen.Home -> { loadHome(); loadThreads() }
+            Screen.New -> { runJob?.cancel(); thread = null; threadName = ""; turns.clear(); live = null; loadHome() }
+            else -> {}
+        }
+        screen = s
     }
 
     /** Shared from another app: a new thread for the selected agent, the text waiting in the composer. */
     fun share(text: String) {
-        switcher = false
-        newThread()
+        go(Screen.New)
         draft = text
     }
 
     fun openThread(t: ThreadInfo) {
         val a = agent ?: return
+        popover = false
+        attachSheet = false
+        if (screen != Screen.Chat && screen != Screen.Settings) back = screen
         thread = t.rkey
         threadName = t.name
         turns.clear()
+        runJob?.cancel()
         live = null
         screen = Screen.Chat
         call {
             val list = io { client!!.turns(a, t.rkey) }
             if (thread == t.rkey) { turns.clear(); turns.addAll(list) }
+            // A run going in it already (from another device, or a routine): follow it from its start.
+            val run = io { client!!.activeRun(a, t.rkey) }
+            if (run != null && thread == t.rkey && live == null) {
+                runJob = viewModelScope.launch { follow(Started(run, t.rkey, 0), notify = false) }
+            }
         }
+    }
+
+    fun openIdea(i: Idea) {
+        val t = i.thread
+        if (t != null) openThread(threads.firstOrNull { it.rkey == t } ?: ThreadInfo(t, i.text, "")) else draft = i.text
     }
 
     /** Read the open thread again from the service, keeping what's on screen until it comes. */
@@ -214,10 +306,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val s = session
         if (s == null) { pendingOpen = agentName to threadKey; return }
         if (agentName !in s.agents) return
-        switcher = false
         selectAgent(agentName)
-        if (threadKey == null) screen = Screen.Inbox
-        else openThread(threads.firstOrNull { it.rkey == threadKey } ?: ThreadInfo(threadKey, "", ""))
+        if (threadKey == null) go(Screen.Inbox) else openThread(threads.firstOrNull { it.rkey == threadKey } ?: ThreadInfo(threadKey, "", ""))
     }
 
     fun openApprovalThread(ap: Approval) {
@@ -226,18 +316,45 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         openThread(threads.firstOrNull { it.rkey == t } ?: ThreadInfo(t, "", ""))
     }
 
+    fun rename(title: String) {
+        val a = agent ?: return
+        val t = thread ?: return
+        val clean = title.trim()
+        if (clean.isEmpty()) return
+        threadName = clean
+        call {
+            io { client!!.rename(a, t, clean) }
+            loadThreads()
+        }
+    }
+
     fun send() {
         val a = agent ?: return
         val text = draft.trim()
-        if (text.isEmpty() || live != null) return
+        if (text.isEmpty() && pictures.isEmpty()) return
+        val images = pictures.map { it.picture }
+        val on = computer
         draft = ""
-        if (screen != Screen.Chat) newThread()
+        pictures.clear()
+        attachSheet = false
+        // A run going in this thread: the message joins it (the service queues it), and this screen keeps following that run.
+        val going = live
+        if (going != null && screen == Screen.Chat) {
+            turns.add(Turn.User(text))
+            call { io { client!!.send(a, going.thread, text, images, on) } }
+            return
+        }
+        if (screen != Screen.Chat) {
+            back = if (screen == Screen.New) Screen.Home else screen
+            thread = null; threadName = text.lineSequence().first().take(80); turns.clear(); live = null
+            screen = Screen.Chat
+        }
         turns.add(Turn.User(text))
         runJob = viewModelScope.launch {
             try {
-                val started = io { client!!.send(a, thread, text) }
+                val started = io { client!!.send(a, thread, text, images, on) }
                 thread = started.thread
-                follow(started)
+                follow(started, notify = true)
             } catch (e: ApiError) {
                 if (e.unauthorized) signOut() else error = e.message
             } catch (_: Offline) {
@@ -246,8 +363,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private suspend fun follow(started: Started) {
-        live = Live(started.run)
+    private suspend fun follow(started: Started, notify: Boolean) {
+        live = Live(started.run, started.thread)
         var since = started.since
         while (true) {
             val status = try {
@@ -258,23 +375,24 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             }
             since = status.next
             var l = live ?: return
+            if (l.run != started.run) return
             var refresh = false
-            // Something new said: read the thread again as the service lays it out.
             val said = status.events.any { it.type == "text" }
             for (ev in status.events) when (ev.type) {
-                "text" -> l = l.copy(steps = 0, partial = "")
-                "tool_call" -> l = l.copy(steps = l.steps + 1)
-                "approval" -> { l = l.copy(waiting = ev.tool ?: "an action"); refresh = true }
-                "tool_result" -> l = l.copy(waiting = null)
+                "tool_call" -> l = l.copy(steps = l.steps.map { it.copy(done = true) } + Step(ev.id ?: "${l.steps.size}", ev.intention, ev.tool.orEmpty()))
+                "tool_result" -> l = l.copy(steps = l.steps.map { if (it.id == ev.id) it.copy(done = true) else it }, waiting = null)
+                "approval" -> { l = l.copy(waiting = ev.tool ?: ""); refresh = true }
+                "decision" -> l = l.copy(waiting = null)
             }
             live = l.copy(partial = status.partial.orEmpty())
             if (refresh) refreshInbox()
             if (said || status.status != "running") reloadTurns()
             if (status.status != "running") {
                 live = null
-                if (!Visible.on) notifyFinished(started, status)
                 if (status.status == "error" && !status.stopped && status.error != "stopped") error = status.error ?: "The run failed."
+                if (notify && !Visible.on && store.notifyReplies) notifyFinished(started, status)
                 loadThreads()
+                loadHome()
                 return
             }
             delay(400)
@@ -287,7 +405,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         if (status.stopped || status.error == "stopped") return
         val text = if (status.status == "error") status.error.orEmpty() else try {
             (io { client!!.turns(a, started.thread) }.lastOrNull() as? Turn.Agent)?.text.orEmpty()
-        } catch (_: java.io.IOException) {
+        } catch (_: IOException) {
             ""
         }
         Notifier.finished(ctx, started.run, label(a), text, a, started.thread)
@@ -296,5 +414,119 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun stop() {
         val r = live?.run ?: return
         call { io { client!!.stop(r) } }
+    }
+
+    // ---------- Attach ----------
+
+    fun openAttach() {
+        attachSheet = true
+        call {
+            val list = io { client!!.computers() }
+            computers.clear(); computers.addAll(list)
+        }
+    }
+
+    /** A photo or picture for the next message: at most 4, scaled to 1600 px and sent as JPEG. */
+    fun addPicture(uri: Uri) {
+        if (pictures.size >= 4) return
+        call {
+            val attached = io { load(uri) } ?: return@call
+            if (pictures.size < 4) pictures.add(attached)
+        }
+    }
+
+    fun removePicture(a: Attached) {
+        pictures.remove(a)
+    }
+
+    private fun load(uri: Uri): Attached? {
+        val bmp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            ImageDecoder.decodeBitmap(ImageDecoder.createSource(ctx.contentResolver, uri)) { d, info, _ ->
+                val s = info.size
+                val k = 1600f / maxOf(s.width, s.height)
+                if (k < 1f) d.setTargetSize((s.width * k).toInt(), (s.height * k).toInt())
+                d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            }
+        } else {
+            ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }?.let { b ->
+                val k = 1600f / maxOf(b.width, b.height)
+                if (k < 1f) Bitmap.createScaledBitmap(b, (b.width * k).toInt(), (b.height * k).toInt(), true) else b
+            }
+        } ?: return null
+        val out = ByteArrayOutputStream()
+        bmp.compress(Bitmap.CompressFormat.JPEG, 85, out)
+        val k = 160f / maxOf(bmp.width, bmp.height)
+        val thumb = Bitmap.createScaledBitmap(bmp, maxOf(1, (bmp.width * k).toInt()), maxOf(1, (bmp.height * k).toInt()), true)
+        return Attached(Picture(Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP), "image/jpeg"), thumb.asImageBitmap())
+    }
+
+    /** Where the camera writes a photo before it's attached. */
+    fun cameraFile(): File = File(ctx.cacheDir, "camera").apply { mkdirs() }.let { File(it, "photo.jpg") }
+
+    // ---------- Voice ----------
+
+    fun startRecording() {
+        if (recording || transcribing) return
+        val f = File(ctx.cacheDir, "voice.m4a")
+        try {
+            @Suppress("DEPRECATION")
+            val r = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) MediaRecorder(ctx) else MediaRecorder()
+            r.setAudioSource(MediaRecorder.AudioSource.MIC)
+            r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            r.setAudioSamplingRate(44_100)
+            r.setAudioEncodingBitRate(64_000)
+            r.setOutputFile(f.absolutePath)
+            r.prepare()
+            r.start()
+            recorder = r
+            recordFile = f
+            recordStart = System.currentTimeMillis()
+            recording = true
+        } catch (e: Exception) {
+            error = e.message
+        }
+    }
+
+    /** Stop recording and put what the service heard into the message box. */
+    fun stopRecording() {
+        val r = recorder ?: return
+        val f = recordFile ?: return
+        recorder = null
+        recording = false
+        val seconds = (System.currentTimeMillis() - recordStart) / 1000.0
+        try {
+            r.stop()
+        } catch (_: RuntimeException) {
+            // Stopped before any audio arrived: nothing to send.
+            r.release(); f.delete(); return
+        }
+        r.release()
+        val a = agent ?: return
+        transcribing = true
+        call {
+            try {
+                val audio = io { Base64.encodeToString(f.readBytes(), Base64.NO_WRAP) }
+                val text = io { client!!.transcribe(a, audio, "audio/mp4", seconds) }.trim()
+                if (text.isNotEmpty()) draft = if (draft.isBlank()) text else "${draft.trimEnd()} $text"
+            } finally {
+                transcribing = false
+                f.delete()
+            }
+        }
+    }
+
+    // ---------- Settings ----------
+
+    fun pickTheme(t: String) { theme = t; store.theme = t }
+    fun pickNotifyApprovals(on: Boolean) { notifyApprovals = on; store.notifyApprovals = on }
+    fun pickNotifyReplies(on: Boolean) { notifyReplies = on; store.notifyReplies = on }
+
+    /** A page of Languid on the web, for what the app doesn't do itself. */
+    fun web(path: String): String = (client?.login?.url ?: DEFAULT_SERVICE) + path
+
+    override fun onCleared() {
+        recorder?.release()
+        super.onCleared()
     }
 }

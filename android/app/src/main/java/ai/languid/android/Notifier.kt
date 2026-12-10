@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -34,6 +35,9 @@ object Notifier {
     private const val WORK = "approvals"
     const val EXTRA_AGENT = "languid.agent"
     const val EXTRA_THREAD = "languid.thread"
+    private const val EXTRA_REQUEST = "languid.request"
+    private const val EXTRA_APPROVED = "languid.approved"
+    private const val ACTION_ANSWER = "ai.languid.android.ANSWER"
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("languid.notify", Context.MODE_PRIVATE)
 
@@ -51,7 +55,7 @@ object Notifier {
 
     private fun channel(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Needs you", NotificationManager.IMPORTANCE_DEFAULT))
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Approval requests", NotificationManager.IMPORTANCE_DEFAULT))
     }
 
     fun schedule(ctx: Context) {
@@ -76,7 +80,7 @@ object Notifier {
         val p = prefs(ctx)
         val seen = p.getStringSet("seen", emptySet()).orEmpty()
         if (!Visible.on) list.filter { it.uri !in seen }.forEach { a ->
-            post(ctx, a.uri.hashCode(), label(a.agent), a.question, a.agent, a.thread)
+            post(ctx, a.uri.hashCode(), label(a.agent), a.question, a.agent, a.thread, request = a.uri)
         }
         p.edit().putStringSet("seen", list.map { it.uri }.toSet()).apply()
     }
@@ -89,7 +93,22 @@ object Notifier {
         post(ctx, run.hashCode(), title, text, agent, thread)
     }
 
-    private fun post(ctx: Context, id: Int, title: String, text: String, agent: String, thread: String?) {
+    /** Allow or Deny from the notification itself: answered by [AnswerReceiver]. */
+    private fun answerIntent(ctx: Context, id: Int, agent: String, request: String, approved: Boolean): PendingIntent {
+        val i = Intent(ctx, AnswerReceiver::class.java).setAction(ACTION_ANSWER)
+            .putExtra(EXTRA_AGENT, agent).putExtra(EXTRA_REQUEST, request).putExtra(EXTRA_APPROVED, approved).putExtra("id", id)
+        return PendingIntent.getBroadcast(ctx, id * 2 + if (approved) 1 else 0, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    }
+
+    /** The notification an answer came from, and what to send. */
+    internal fun answerOf(i: Intent): Triple<Int, Approval, Boolean>? {
+        if (i.action != ACTION_ANSWER) return null
+        val agent = i.getStringExtra(EXTRA_AGENT) ?: return null
+        val request = i.getStringExtra(EXTRA_REQUEST) ?: return null
+        return Triple(i.getIntExtra("id", 0), Approval(agent, request, null, "", "", "", null), i.getBooleanExtra(EXTRA_APPROVED, false))
+    }
+
+    private fun post(ctx: Context, id: Int, title: String, text: String, agent: String, thread: String?, request: String? = null) {
         if (!allowed(ctx)) return
         channel(ctx)
         val open = Intent(ctx, MainActivity::class.java)
@@ -97,14 +116,19 @@ object Notifier {
             .putExtra(EXTRA_AGENT, agent)
             .putExtra(EXTRA_THREAD, thread)
         val pi = PendingIntent.getActivity(ctx, id, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val n = NotificationCompat.Builder(ctx, CHANNEL)
+        val b = NotificationCompat.Builder(ctx, CHANNEL)
             .setSmallIcon(R.drawable.ic_notify)
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(pi)
             .setAutoCancel(true)
-            .build()
+        if (request != null) {
+            b.addAction(0, "Allow", answerIntent(ctx, id, agent, request, true))
+            b.addAction(0, "Deny", answerIntent(ctx, id, agent, request, false))
+            b.addAction(0, "Open", pi)
+        }
+        val n = b.build()
         try {
             NotificationManagerCompat.from(ctx).notify(id, n)
         } catch (_: SecurityException) {
@@ -113,10 +137,31 @@ object Notifier {
     }
 }
 
+/** Allow or Deny tapped on a notification: answer it with the stored sign-in, then clear the notification. */
+class AnswerReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val (id, approval, approved) = Notifier.answerOf(intent) ?: return
+        val login = Store(context).login() ?: return
+        val done = goAsync()
+        Thread {
+            try {
+                Client(login).answer(approval, approved)
+                NotificationManagerCompat.from(context).cancel(id)
+            } catch (_: java.io.IOException) {
+                // Not answered (offline, or already answered elsewhere): the notification stays, and Open still works.
+            } finally {
+                done.finish()
+            }
+        }.start()
+    }
+}
+
 /** Every 15 minutes while signed in: read every agent's waiting approvals and notify the new ones. */
 class ApprovalWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
-        val login = Store(applicationContext).login() ?: return Result.success()
+        val store = Store(applicationContext)
+        val login = store.login() ?: return Result.success()
+        if (!store.notifyApprovals) return Result.success()
         val client = Client(login)
         return try {
             val s = client.session()
