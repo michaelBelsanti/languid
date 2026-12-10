@@ -1,5 +1,6 @@
-// The docs shell (design "Classic", 2026-12-05): the mark once, Previous and Next in the sidebar's order (no tabs since the same day),
-// the sections at the right, and a search index that covers every page.
+// The docs shell (design "Classic", 2026-12-05): the mark once, Languid and Analytics tabs across
+// the top bar, Previous and Next in the active tab's order, the sections at the right, and a search
+// index that covers every page.
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
@@ -15,25 +16,32 @@ test('the snail appears exactly once on a docs page', () => {
   }
 })
 
-test('the foot links the previous and next pages in the one sidebar order', () => {
+test('the foot links the previous and next pages within the active tab', () => {
   const computers = page('computers')
   assert.match(computers, /<a class="prev" href="\/docs\/import-letta" rel="prev">Bring an agent from Letta<\/a>/)
   assert.match(computers, /<a class="next" href="\/docs\/claude-code" rel="next">Next: Claude Code<\/a>/)
   const first = page('')
   assert.doesNotMatch(first, /rel="prev"/)
   assert.match(first, /rel="next">Next: Quick start</)
-  // Languid Analytics follows the Languid pages; its Overview goes by the section's name in the foot.
-  assert.match(page('server-commands'), /<a class="next" href="\/docs\/analytics" rel="next">Next: Languid Analytics<\/a>/)
-  assert.match(page('analytics'), /<a class="prev" href="\/docs\/server-commands" rel="prev">Server commands<\/a>/)
+  // Languid and Analytics are separate sequences: Server commands has nothing after it, and Analytics Overview nothing before.
+  assert.doesNotMatch(page('server-commands'), /rel="next"/)
+  assert.doesNotMatch(page('analytics'), /rel="prev"/)
+  assert.match(page('analytics'), /<a class="next" href="\/docs\/analytics-quickstart" rel="next">Next: Quick start<\/a>/)
   assert.doesNotMatch(page(DOC_PAGES[DOC_PAGES.length - 1].slug), /rel="next"/)
 })
 
-test('the sidebar lists every page in one tree, with no tabs', () => {
-  for (const slug of ['', 'analytics-api']) {
-    const body = page(slug)
-    assert.doesNotMatch(body, /docs-tabs/)
-    for (const p of DOC_PAGES) assert.ok(body.includes(`<a href="${p.slug ? `/docs/${p.slug}` : '/docs'}" title=`), `${slug} lists ${p.slug}`)
-    assert.ok(body.indexOf('>Languid Analytics</p>') > body.indexOf('>Developers</p>'))
+test('the top bar switches between Languid and Analytics tabs, and the sidebar lists only the active tab', () => {
+  const main = page('')
+  assert.match(main, /<nav class="docs-tabs" aria-label="Docs tabs"><a href="\/docs" aria-current="page">Languid<\/a><a href="\/docs\/analytics">Analytics<\/a><\/nav>/)
+  for (const p of DOC_PAGES) {
+    const link = `<a href="${p.slug ? `/docs/${p.slug}` : '/docs'}" title=`
+    assert.equal(main.includes(link), p.tab === undefined, `main tab ${p.tab ? 'omits' : 'lists'} ${p.slug}`)
+  }
+  const analytics = page('analytics-api')
+  assert.match(analytics, /<nav class="docs-tabs" aria-label="Docs tabs"><a href="\/docs">Languid<\/a><a href="\/docs\/analytics" aria-current="page">Analytics<\/a><\/nav>/)
+  for (const p of DOC_PAGES) {
+    const link = `<a href="${p.slug ? `/docs/${p.slug}` : '/docs'}" title=`
+    assert.equal(analytics.includes(link), p.tab === 'analytics', `analytics tab ${p.tab === 'analytics' ? 'lists' : 'omits'} ${p.slug}`)
   }
 })
 

@@ -334,11 +334,16 @@ const DOCS_CSS = [
   'body.docs>main{display:block;margin:0;padding:0;max-width:none}',
   'body.docs>footer{margin:0 0 0 var(--side);padding:2rem 2rem 3rem;font-size:var(--t-sm);color:var(--muted)}',
   // The bar.
-  'body.docs .docs-top{position:sticky;top:0;z-index:5;display:flex;align-items:center;height:var(--bar);padding:0 1.25rem 0 0;background:var(--bg)}',
+  'body.docs .docs-top{position:sticky;top:0;z-index:5;box-sizing:border-box;display:flex;align-items:center;height:var(--bar);padding:0 1.25rem 0 0;background:var(--bg);border-bottom:1px solid var(--hair)}',
   'body.docs .docs-menu{display:none}',
   `body.docs .docs-brand{flex:none;box-sizing:border-box;width:var(--side);height:100%;display:flex;align-items:center;gap:10px;padding:0 1.5rem 0 1.75rem;border-right:1px solid var(--hair);color:var(--fg);text-decoration:none;font-family:${DISPLAY};font-size:1rem;line-height:1}`,
   'body.docs .docs-brand .logo{width:24px;height:17px;top:0;flex:none}body.docs .docs-brand .path{margin-left:6px;color:var(--faint)}',
-  'body.docs .docs-crumb{flex:1;min-width:0;display:flex;align-items:center;gap:10px;margin:0;padding:0 1rem 0 1.75rem;font-size:var(--t-sm);color:var(--muted);white-space:nowrap;overflow:hidden}',
+  `body.docs .docs-tabs{flex:none;display:flex;align-items:stretch;gap:20px;height:100%;padding:0 0 0 1.75rem}`,
+  `body.docs .docs-tabs a{position:relative;display:inline-flex;align-items:center;font-family:${DISPLAY};font-size:15px;color:var(--muted);text-decoration:none;white-space:nowrap}`,
+  'body.docs .docs-tabs a:hover,body.docs .docs-tabs a[aria-current]{color:var(--fg)}',
+  'body.docs .docs-tabs a[aria-current]::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;background:var(--fg)}',
+  'body.docs .docs-tabs a:focus-visible{outline-offset:-3px}',
+  'body.docs .docs-crumb{flex:1;min-width:0;display:flex;align-items:center;gap:10px;margin:0 0 0 1.5rem;padding:0 1rem 0 1.5rem;border-left:1px solid var(--hair);font-size:var(--t-sm);color:var(--muted);white-space:nowrap;overflow:hidden}',
   'body.docs .docs-crumb b{min-width:0;overflow:hidden;text-overflow:ellipsis;font-weight:var(--w-regular);color:var(--fg)}body.docs .docs-crumb .sl{color:var(--faint)}',
   'body.docs .docs-acts{flex:none;display:flex;align-items:center;gap:8px;margin-left:auto}',
   'body.docs .docs-search{display:inline-flex;align-items:center;gap:8px;box-sizing:border-box;width:220px;height:30px;padding:0 10px 0 12px;border:1px solid var(--line);border-radius:var(--r-pill);background:transparent;color:var(--muted);font:inherit;font-size:13px;line-height:1;cursor:pointer}',
@@ -353,7 +358,7 @@ const DOCS_CSS = [
   // The pages.
   'body.docs .docs-panel{position:fixed;top:var(--bar);left:0;bottom:0;z-index:4;box-sizing:border-box;width:var(--side);padding:0 12px 1.5rem 16px;overflow-y:auto;overscroll-behavior:contain;border-right:1px solid var(--hair);background:var(--bg)}',
   'body.docs .docs-label{margin:18px 12px 6px;font-size:11px;font-weight:var(--w-medium);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}',
-  'body.docs .docs-tree{display:flex;flex-direction:column;gap:1px}body.docs .docs-tree>.docs-label:first-child{margin-top:6px}',
+  'body.docs .docs-tree{display:flex;flex-direction:column;gap:1px}body.docs .docs-tree>.docs-label:first-child{margin-top:14px}',
   'body.docs .docs-tree a{display:block;padding:4px 12px;border-radius:14px;font-size:13.5px;line-height:20px;color:var(--ink2);text-decoration:none}',
   'body.docs .docs-tree a[aria-current]{background:var(--tint2);color:var(--fg)}body.docs .docs-tree a:not([aria-current]):hover{background:var(--tint);color:var(--fg)}',
   'body.docs .docs-tree a:focus-visible{outline-offset:-1.5px}',
@@ -374,8 +379,8 @@ const DOCS_CSS = [
   'body.docs .docs-rail .docs-label{margin:0 0 12px}body.docs .docs-rail nav{display:flex;flex-direction:column;gap:9px}',
   'body.docs .docs-rail a{display:flex;align-items:flex-start;gap:8px;color:var(--muted);text-decoration:none}body.docs .docs-rail a:hover{color:var(--fg)}',
   'body.docs .docs-rail a.on{color:var(--fg)}body.docs .docs-rail a.on::before{content:"";flex:none;width:5px;height:5px;margin-top:.45em;border-radius:50%;background:var(--fg)}',
-  '@media(max-width:74.99rem){body.docs .docs-rail{display:none}}',
-  '@media(max-width:62rem){body.docs .docs-crumb{visibility:hidden}body.docs .docs-search{width:auto}body.docs .docs-search kbd{display:none}}',
+  '@media(max-width:74.99rem){body.docs .docs-rail{display:none}body.docs .docs-crumb{display:none}}',
+  '@media(max-width:62rem){body.docs .docs-search{width:auto}body.docs .docs-search kbd{display:none}}',
   // Steps: each number in a hairline ring, then the trail to the next one: a drop with one loop, and a line.
   'article.docs>ol,article.docs .note ol{list-style:none;counter-reset:step;padding-left:0;margin:18px 0}',
   'article.docs>ol>li,article.docs .note ol>li{counter-increment:step;position:relative;margin:0;padding:0 0 22px 46px;text-indent:0}',
@@ -432,10 +437,13 @@ const DOCS_CSS = [
   // A phone: a 56px bar with the menu, the mark and search; the sections in a row under it; nothing sticks.
   '@media(max-width:47.99rem){' +
     'body.docs{--bar:56px}' +
-    'body.docs .docs-top{position:static;gap:2px;height:56px;padding:0 6px 0 8px}' +
-    'body.docs .docs-menu{display:inline-grid;place-items:center;flex:none;width:44px;height:44px;border-radius:var(--r-pill);color:var(--fg);cursor:pointer}body.docs .docs-menu:hover{background:var(--tint2)}' +
-    'body.docs .docs-brand{flex:1;min-width:0;width:auto;height:44px;gap:8px;padding:0 4px;border:0;font-size:15px}body.docs .docs-brand .logo{width:22px;height:16px}' +
+    'body.docs .docs-top{position:static;flex-wrap:wrap;gap:0 2px;height:auto;padding:0;border-bottom:0}' +
+    'body.docs .docs-menu{display:inline-grid;place-items:center;flex:none;width:44px;height:44px;margin:6px 0 6px 8px;border-radius:var(--r-pill);color:var(--fg);cursor:pointer}body.docs .docs-menu:hover{background:var(--tint2)}' +
+    'body.docs .docs-brand{flex:1;min-width:0;width:auto;height:44px;margin:6px 0;gap:8px;padding:0 4px;border:0;font-size:15px}body.docs .docs-brand .logo{width:22px;height:16px}' +
+    'body.docs .docs-top .docs-acts{margin:6px 6px 6px auto}' +
     'body.docs .docs-top :is(.docs-crumb,.docs-md,.docs-nav){display:none}' +
+    'body.docs .docs-tabs{order:10;flex:1 0 100%;box-sizing:border-box;max-width:100%;height:44px;padding:0 20px;gap:22px;border-top:1px solid var(--hair);border-bottom:1px solid var(--hair);overflow-x:auto}' +
+    'body.docs .docs-tabs a{font-size:14.5px}body.docs .docs-tabs a[aria-current]::after{bottom:0}' +
     'body.docs .docs-search{width:44px;height:44px;padding:0;border:0;justify-content:center}body.docs .docs-search:hover{background:var(--tint2)}body.docs .docs-search :is(.l,kbd){display:none}body.docs .docs-search svg{width:19px;height:19px}' +
     // The pages: a sheet from the left over a dim.
     'body.docs .docs-panel{top:0;z-index:40;width:min(19rem,86vw);padding:max(16px,env(safe-area-inset-top)) 12px max(1rem,env(safe-area-inset-bottom)) 12px;transform:translateX(-100%);visibility:hidden;transition:transform var(--fast) ease-out,visibility var(--fast)}' +
@@ -444,7 +452,7 @@ const DOCS_CSS = [
     'body.docs .docs-tree a{padding:10px 12px;border-radius:20px;font-size:15px}' +
     'body.docs .docs-panel-foot{display:flex;flex-wrap:wrap;gap:8px;margin:20px 8px 0;padding-top:12px;border-top:1px solid var(--hair)}body.docs .docs-panel-foot a{height:40px;padding:0 14px;font-size:14px}' +
     // The sections: one row, the one in view named, the list under it when opened.
-    'body.docs .docs-otp{display:block;margin:0 16px;border-top:1px solid var(--hair);border-bottom:1px solid var(--hair)}' +
+    'body.docs .docs-otp{display:block;margin:0 16px;border-bottom:1px solid var(--hair)}' +
     'body.docs .docs-otp>summary{display:flex;align-items:center;gap:8px;height:44px;padding:0 4px;list-style:none;font-size:13.5px;color:var(--muted);cursor:pointer}body.docs .docs-otp>summary::-webkit-details-marker{display:none}' +
     'body.docs .docs-otp .l{flex:none}body.docs .docs-otp .cur{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--fg)}body.docs .docs-otp>summary svg{flex:none}body.docs .docs-otp[open]>summary svg{transform:rotate(180deg)}' +
     'body.docs .docs-otp nav{display:flex;flex-direction:column;padding:0 0 8px}body.docs .docs-otp nav a{display:flex;align-items:center;min-height:40px;padding:0 4px;font-size:14px;color:var(--muted);text-decoration:none}body.docs .docs-otp nav a.on{color:var(--fg)}' +
