@@ -5,7 +5,8 @@
  * Cameron, 2026-12-09, over four rounds: "I really like the lush, night garden design ... day and night modes ... with
  * some super gentle motion"; "far too busy looking"; "far too small. It should feel nestled in the garden"; then
  * "Bigger, lusher, fewer. It's too tendril-y." So: three big plants at each edge of the window (broad leaves, a large
- * flower, tall blades), outlined in ink with the faintest fill for mass, and only a slow half-degree sway. Placed by
+ * flower, tall blades), and only a slow half-degree sway. Bold, high-contrast ink in a woodcut look, leaves filled with
+ * the page colour (Cameron, 2026-12-10: "we lost a lot of the contrast that I was expecting"; Marshell must show). Placed by
  * hand. Nothing moves under prefers-reduced-motion.
  */
 
@@ -122,6 +123,8 @@ function bed(snail: string) {
     `<svg class="bed" viewBox="0 0 ${BED_W} ${BED_H}" preserveAspectRatio="xMidYMax slice" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">` +
     `<path class="ground" d="M0 ${G}H${f(left)}M${f(right)} ${G}H${BED_W}"/>` +
     `<g class="plants">${RIBBON.map((p, i) => sway(p, i + 6)).join('')}</g>` +
+    // A page-coloured halo under Marshell, so plants behind him never cross his lines.
+    `<g class="halo" transform="translate(${SNAIL_X} ${f(sy)}) scale(${SNAIL_SCALE})">${snail}</g>` +
     `<g class="snail" transform="translate(${SNAIL_X} ${f(sy)}) scale(${SNAIL_SCALE})">${snail}</g></svg>`
   )
 }
@@ -139,26 +142,26 @@ export function landingGarden(snail: string): string {
 export const LANDING_GARDEN_STYLE = [
   // The layer is 100vw wide; clip the page sideways so a classic scrollbar can't make it scroll.
   'body.landing{overflow-x:clip}',
-  '.hero{position:relative;isolation:isolate;padding-bottom:clamp(9.5rem,14vw,11rem)}',
+  '.hero{position:relative;isolation:isolate;padding-bottom:clamp(7rem,9vw,8rem)}',
   '.garden{position:absolute;z-index:-1;left:50%;width:100vw;margin-left:-50vw;top:calc(-1 * clamp(3rem,10vw,7rem));bottom:0;pointer-events:none;color:var(--fg)}',
   '.garden svg{position:absolute;display:block;overflow:visible}',
-  '.garden :is(path,circle){stroke-width:1.25px;vector-effect:non-scaling-stroke}',
-  // Leaves and petals carry the faintest fill, for mass without weight.
-  '.garden .lf{fill:currentColor;fill-opacity:.05}',
-  '.garden .orb{top:clamp(.5rem,3vw,2rem);right:max(1.25rem,calc(50% - 30rem));width:52px;height:52px;opacity:.4}',
+  '.garden :is(path,circle){stroke-width:2.2px;vector-effect:non-scaling-stroke}',
+  // Woodcut: leaves and petals are filled with the page colour, so the nearer ones cover the ones behind.
+  '.garden .lf{fill:var(--bg)}',
+  '.garden .orb{top:clamp(.5rem,3vw,2rem);right:max(1.25rem,calc(50% - 30rem));width:52px;height:52px;opacity:.85}',
   // The bed's ground sits 20px above the layer's foot (104 of 120 units, at 150px); the side clusters stand on it.
   '.garden .bed{left:0;right:0;bottom:0;width:100%;height:150px}',
   '.garden .side{bottom:20px;height:min(33rem,calc(100% - 2rem));aspect-ratio:420/520;width:auto}',
   '.garden .left{left:0}.garden .right{right:0}',
-  '.garden .snail path{stroke-width:1.5px}.garden .snail{opacity:.75}',
-  '.garden .ground{opacity:.35}',
-  '.garden .plants{opacity:.45}',
+  '.garden .snail path{stroke-width:2.6px}.garden .halo path{stroke:var(--bg);stroke-width:12px}',
+  '.garden .ground{opacity:.9}',
+  '.garden .plants{opacity:.85}',
   '.garden .sw{transform-box:fill-box;transform-origin:50% 100%;animation:garden-sway var(--d) ease-in-out infinite alternate}',
   '@keyframes garden-sway{from{transform:rotate(calc(var(--a) * -1))}to{transform:rotate(var(--a))}}',
   // Day in light mode, night in dark mode.
   '.garden .night{display:none}',
-  '@media (prefers-color-scheme:dark){.garden .day{display:none}.garden .night{display:inline}.garden .plants{opacity:.42}.garden .lf{fill-opacity:.07}}',
+  '@media (prefers-color-scheme:dark){.garden .day{display:none}.garden .night{display:inline}.garden .plants{opacity:.8}}',
   '@media (prefers-reduced-motion:reduce){.garden .sw{animation:none}}',
   // On a phone there is no room beside the heading: the clusters stay low, in the corners by the sign-in.
-  '@media (max-width:40rem){.garden .side{height:14rem}.garden .orb{width:40px;height:40px}.hero{padding-bottom:9.5rem}}',
+  '@media (max-width:40rem){.garden .side{height:11rem}.garden .orb{width:40px;height:40px}.hero{padding-bottom:9.5rem}}',
 ].join('')
