@@ -533,6 +533,11 @@ export class LanguidClient {
     return this.get<{ items: import('./app-view.ts').AppItem[]; hidden: number }>('ai.languid.thread.getItems', { thread })
   }
 
+  /** The model menu for apps: the agent's current model and the offered ones, grouped. */
+  async modelPicker() {
+    return this.get<{ current: { provider: string; id: string; name: string; reasoning: string; levels?: string[] }; groups: { label: string; models: { provider: string; id: string; name: string; levels?: string[] }[] }[] }>('ai.languid.model.picker', {})
+  }
+
   /** Home for apps: the greeting in `zone`, the day's ideas for this agent, and every agent with its state. */
   async home(zone?: string) {
     return this.get<{ greeting: string; ideas: { text: string; sub: string; thread?: string }[]; agents: { name: string; state: string; thread?: string }[] }>('ai.languid.home.get', zone ? { zone } : {})

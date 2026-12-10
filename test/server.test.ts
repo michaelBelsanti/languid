@@ -273,6 +273,9 @@ test('service records turns, compiles context, and runs tools', { skip: skipWith
   const items = (await client.threadItems(thread)).items
   assert.deepEqual(items.slice(-2).map((i) => (i.kind === 'reply' ? [i.kind, i.text, i.steps] : [i.kind])), [['reply', 'Checking.', 0], ['reply', 'There is one file.', 2]])
   // Home for apps: a greeting, three ideas, the agent and its state; threads carry no state once their runs are done.
+  const picker = await client.modelPicker()
+  assert.equal(picker.current.id, faux.getModel().id, 'the agent is on the model the test set')
+  assert.ok(picker.groups.some((g) => g.models.some((m) => m.id === faux.getModel().id)), 'and it is offered')
   const home = await client.home('UTC')
   assert.match(home.greeting, /^(Morning|Afternoon|Evening), /)
   assert.equal(home.ideas.length, 3)

@@ -3931,6 +3931,34 @@ export function createService(opts: ServeOptions) {
     },
     // The owner's open reusable join codes: id, uses, expiry, labels. Never the codes themselves.
     'ai.languid.computer.tokens': async (_input, caller) => ({ tokens: joinTokens(caller.did) }),
+    // The model menu for apps, grouped as the web's is: favorites, Languid's own, recent, then the rest; with the
+    // agent's current model and reasoning (thin clients: apps draw this and send the pick to agent.setModel).
+    'ai.languid.model.picker': async ({ agent }, caller) => {
+      const h = await store(agent, caller.did)
+      const available = await offeredTo(caller.did, h.entry.name, await keepRunnable(h, caller.did).catch(() => []))
+      const item = pickerModel(caller.did)
+      const prefs = reads.preferences(caller.did)
+      const key = (m: { provider: string; id: string }) => `${m.provider}/${m.id}`
+      const seen = new Set<string>()
+      const pick = (keys: string[]) =>
+        keys.flatMap((k) => {
+          const m = available.find((x) => key(x) === k)
+          if (!m || seen.has(k)) return []
+          seen.add(k)
+          return [item(m)]
+        })
+      const groups = [
+        { label: 'Favorites', models: pick(canonicalModelIds(prefs?.favoriteModels)) },
+        { label: 'Languid', models: pick(houseModels()) },
+        { label: 'Recent', models: pick(canonicalModelIds(prefs?.recentModels)) },
+        { label: 'All models', models: pick(available.map(key)) },
+      ].filter((g) => g.models.length)
+      const cur = available.find((m) => m.provider === h.config.provider && m.id === h.config.model)
+      return {
+        current: { ...(cur ? item(cur) : { provider: h.config.provider, id: h.config.model, name: h.config.model }), reasoning: h.config.reasoning ?? DEFAULT_REASONING },
+        groups,
+      }
+    },
     'ai.languid.model.list': async (_input, caller) => {
       const models = await (await ownerModels(caller.did)).getAvailable()
       return {
