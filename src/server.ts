@@ -5262,6 +5262,8 @@ export function createService(opts: ServeOptions) {
    */
   const scoreContexts = new Map<string, { at: number; value: Promise<{ eps: NonNullable<Awaited<ReturnType<typeof import('./train-eval.ts').loadEpisodes>>>; checks: import('./episodes.ts').CheckOptions } | undefined> }>()
   const SCORE_CONTEXT_MS = 2 * 60_000
+  /** How long a trainer's reward waits for a job worker before it's scored here. */
+  const REPLY_CLAIM_WAIT_MS = 20_000
   const holdoutWrite = async <T>(ownerDid: string, h: Harness, fn: () => Promise<T>): Promise<T> => {
     scoreContexts.delete(h.entry.name)
     try {
@@ -5802,12 +5804,34 @@ export function createService(opts: ServeOptions) {
       })
       return { text: typeof o.text === 'string' ? o.text.slice(0, 20_000) : '', calls }
     })
-    let i = 0
-    const replay: import('./episodes.ts').StepFn = async () => {
-      if (i >= steps.length) throw new Error('the rollout ended before a reply without calls')
-      return steps[i++]
+    // On a job worker when the service has them (src/remote-jobs.ts): the replay and its checks run there, the judge's
+    // questions come back here. A trainer waits on this call, so a worker gets 20 seconds to take it (a cold start),
+    // then it runs here.
+    const remote = remoteJobsQueue?.available() ? remoteJobsQueue : undefined
+    const judge = ctx.checks.judge
+    const payload: import('./job-worker.ts').ReplyPayload = {
+      episode: e,
+      context: eps.set.contexts[e.context],
+      steps,
+      ...(ctx.checks.criteria ? { criteria: ctx.checks.criteria } : {}),
+      ...(ctx.checks.validation ? { validation: ctx.checks.validation } : {}),
+      ...(judge ? { judge: true } : {}),
     }
-    const r = await withSource('eval', () => ep.runEpisode(e, eps.set.contexts[e.context], replay, ctx.checks))
+    const there = remote
+      ? await withSource('eval', () => remote.submit('reply', payload, { agent: h.entry.name, space, ...(judge ? { askAll: (q: string[], step: string) => judge.askAll(q, step) } : {}) }, undefined, { claimWaitMs: REPLY_CLAIM_WAIT_MS }))
+      : undefined
+    let r: import('./episodes.ts').EpisodeResult
+    if (there !== undefined) r = te.episodeResultOf(there, e)
+    else {
+      // Waits for CPU, but never past the trainer's patience: Cloudflare gives a request 100 seconds.
+      if (remote) await Promise.race([(await import('./cpu-room.ts')).cpuRoom(), new Promise((resolve) => setTimeout(resolve, 30_000).unref())])
+      let i = 0
+      const replay: import('./episodes.ts').StepFn = async () => {
+        if (i >= steps.length) throw new Error('the rollout ended before a reply without calls')
+        return steps[i++]
+      }
+      r = await withSource('eval', () => ep.runEpisode(e, eps.set.contexts[e.context], replay, ctx.checks))
+    }
     return { passed: r.passed, reward: r.reward, end: r.end, sends: r.sends, checks: r.checks, ...(r.error ? { error: r.error } : {}) }
   }
   // Episodes (src/episodes.ts), kept private in the agent's holdout space: cut from its own threads (generate), or a

@@ -85,8 +85,11 @@ and writes the reply. Tool calls never go to these workers.
 `src/remote-jobs.ts` moves eval trials and episode replays off the service, which used to run them in its own
 process against a scratch space on the PDS (2026-12-10: three Standards trials took 92% of the host's shared CPU).
 
-- **Kinds.** `trial` is one eval case (`runTrial`), `score` one replay of one episode (`runEpisode`). Model steps keep
-  their own queue above.
+- **Kinds.** `trial` is one eval case (`runTrial`), `score` one replay of one episode (`runEpisode`), `reply` a
+  trainer's rollout scored against one episode (`ai.languid.train.scoreReply`: the host keeps the agent's episodes and
+  checks two minutes and sends one episode). A worker runs 3 trials and 16 light jobs (`score`, `reply`) at once, so
+  rewards never wait behind trials. A `reply` waits 20 seconds for a worker (a trainer is waiting), then runs on the
+  host after at most 30 seconds of `cpuRoom()`. Model steps keep their own queue above.
 - **In memory.** The worker (`src/job-worker.ts`) runs the service's own Harness on `MemorySpace`
   (`src/memory-space.ts`): the agent's config, blocks, tool definitions and Machines as the fork would have them,
   and everything the trial writes. Nothing reaches a PDS: no scratch space is made. It answers the

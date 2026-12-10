@@ -21,8 +21,9 @@ import type { EpContext, Episode, EpisodeResult } from './episodes.ts'
 
 const IDLE_MS = Number(process.env.LANGUID_JOB_IDLE_MS ?? 60_000)
 const MAX_LIFE_MS = 25 * 60_000
-/** Mirrors JOB_WORKER_SLOTS. */
+/** Mirrors JOB_WORKER_SLOTS and JOB_WORKER_LIGHT_SLOTS: trials, and replays and rewards, at once. */
 const SLOTS = 3
+const LIGHT_SLOTS = 16
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 /** A trial job: the forked agent, the case, and how to grade it. */
@@ -51,6 +52,17 @@ export interface ScorePayload {
   validation?: Validation
   judge?: boolean
   models: Model<Api>[]
+}
+
+/** A reply job: a trainer's rollout (its model calls, given) replayed against one episode and scored. */
+export interface ReplyPayload {
+  episode: Episode
+  context: EpContext
+  /** One per model call of the rollout. */
+  steps: { text: string; calls: { id: string; name: string; args: Record<string, unknown> }[] }[]
+  criteria?: Criterion[]
+  validation?: Validation
+  judge?: boolean
 }
 
 export interface JobWorkerOptions {
@@ -138,6 +150,18 @@ export async function runScoreJob(p: ScorePayload, call: Call): Promise<EpisodeR
   return runEpisode(p.episode, p.context, stepOn(models as never, p.model), { ...(judge ? { judge } : {}), ...(p.criteria ? { criteria: p.criteria } : {}), ...(p.validation ? { validation: p.validation } : {}) })
 }
 
+/** Score one rollout: replay its steps through runEpisode, the judge's questions answered by the service. */
+export async function runReplyJob(p: ReplyPayload, call: Call): Promise<EpisodeResult> {
+  const { runEpisode } = await import('./episodes.ts')
+  let i = 0
+  const replay = async () => {
+    if (i >= p.steps.length) throw new Error('the rollout ended before a reply without calls')
+    return p.steps[i++]
+  }
+  const judge = p.judge ? { askAll: async (questions: string[], step: string) => (await call('judge', { questions, step })) as ('yes' | 'no' | 'unclear')[] } : undefined
+  return runEpisode(p.episode, p.context, replay, { ...(judge ? { judge } : {}), ...(p.criteria ? { criteria: p.criteria } : {}), ...(p.validation ? { validation: p.validation } : {}) })
+}
+
 /** Claim and run jobs until idle. Resolves with how many ran. */
 export async function workJobs(o: JobWorkerOptions): Promise<number> {
   const id = o.id ?? `jobs-${crypto.randomUUID().slice(0, 8)}`
@@ -177,6 +201,7 @@ export async function workJobs(o: JobWorkerOptions): Promise<number> {
       if (job.version && mine && job.version !== mine) throw new Error(`this worker is ${mine}, the service ${job.version}: deploy infra/modal/jobs.py again`)
       if (job.kind === 'trial') result = await runTrialJob(job.payload as TrialPayload, call)
       else if (job.kind === 'score') result = await runScoreJob(job.payload as ScorePayload, call)
+      else if (job.kind === 'reply') result = await runReplyJob(job.payload as ReplyPayload, call)
       else throw new Error(`unknown job kind ${job.kind}`)
     } catch (e) {
       log(`${job.kind} failed: ${errorText(e)}`)
@@ -191,14 +216,19 @@ export async function workJobs(o: JobWorkerOptions): Promise<number> {
     }
   }
 
+  const heavy = new Set<Promise<void>>()
+  const light = new Set<Promise<void>>()
+  const wanted = o.kinds ?? (['trial', 'score', 'reply'] as JobKind[])
   while (Date.now() - started < MAX_LIFE_MS) {
-    if (inflight.size >= SLOTS) {
+    // Trials and light jobs (replays, rewards) have their own room: a batch of rewards never waits behind trials.
+    const kinds = wanted.filter((k) => (k === 'trial' ? heavy.size < SLOTS : light.size < LIGHT_SLOTS))
+    if (!kinds.length) {
       await Promise.race(inflight)
       continue
     }
     let claimed: { token?: string; job?: Job }
     try {
-      claimed = await post('claim', { worker: id, ...(o.kinds ? { kinds: o.kinds } : {}) })
+      claimed = await post('claim', { worker: id, kinds })
       failures = 0
     } catch (e) {
       log(`claim failed: ${errorText(e)}`)
@@ -208,11 +238,14 @@ export async function workJobs(o: JobWorkerOptions): Promise<number> {
     }
     if (claimed?.token && claimed.job) {
       lastWork = Date.now()
+      const room = claimed.job.kind === 'trial' ? heavy : light
       const p = run(claimed.token, claimed.job).finally(() => {
         inflight.delete(p)
+        room.delete(p)
         lastWork = Date.now()
       })
       inflight.add(p)
+      room.add(p)
       continue
     }
     if (!inflight.size && Date.now() - lastWork >= (o.idleMs ?? IDLE_MS)) break

@@ -238,3 +238,46 @@ test('an episode replays on a worker: steps and the judge answered here', async 
   assert.deepEqual(asked, [['Is it kind?']])
   assert.equal(episodeResultOf({ nope: 1 }, episode).end, 'error')
 })
+
+test("a trainer's rollout is scored on a worker: the replay there, the judge's questions here", async (t) => {
+  const keep = setInterval(() => undefined, 1000)
+  t.after(() => clearInterval(keep))
+  const { runReplyJob } = await import('../src/job-worker.ts')
+  const jobs = new RemoteJobs({ spawn: noSpawn, secret: SECRET })
+  const asked: string[][] = []
+  const episode = { id: 'e2', kind: 'inbound', source: { kind: 'generated-wake' }, channel: 'colibri', context: 'c', messages: [{ role: 'user', text: 'hi' }], maxSends: 1, maxSteps: 4, holdout: false } as never
+  const going = jobs.submit(
+    'reply',
+    { episode, context: { system: 's', tools: [] }, steps: [{ text: 'hello', calls: [] }], criteria: [{ name: 'kind', question: 'Is it kind?' }], judge: true },
+    { agent: 'void', space: 's', askAll: async (q) => (asked.push(q), q.map(() => 'no')) },
+    undefined,
+    { claimWaitMs: 5_000 },
+  )
+  const c = (await jobs.claim('w', ['reply'], 1000))!
+  assert.equal(c.job.kind, 'reply')
+  const result = await runReplyJob(c.job.payload as never, async (op, args) => {
+    const r = await jobs.call(c.token, { op, args })
+    if (r.error) throw new Error(r.error)
+    return r.result
+  })
+  jobs.complete(c.token, result)
+  const r = episodeResultOf(await going, episode)
+  assert.equal(r.end, 'ended')
+  assert.deepEqual(asked, [['Is it kind?']])
+  assert.ok(r.checks.some((k) => k.name === 'kind' && !k.passed), JSON.stringify(r.checks))
+})
+
+test('a worker busy with trials still takes rewards, and a reward waits only its own claim time', async (t) => {
+  const keep = setInterval(() => undefined, 1000)
+  t.after(() => clearInterval(keep))
+  const jobs = new RemoteJobs({ spawn: noSpawn, secret: SECRET, claimWaitMs: 60_000 })
+  for (let i = 0; i < 3; i++) void jobs.submit('trial', { i }, { agent: 'a', space: 's' })
+  for (let i = 0; i < 3; i++) assert.equal((await jobs.claim('w', ['trial', 'reply'], 0))?.job.kind, 'trial')
+  // Its trial room is full: it asks only for light kinds, and gets the reward.
+  void jobs.submit('trial', { i: 4 }, { agent: 'a', space: 's' })
+  void jobs.submit('reply', {}, { agent: 'a', space: 's' })
+  assert.equal((await jobs.claim('w', ['reply', 'score'], 0))?.job.kind, 'reply')
+  const started = Date.now()
+  assert.equal(await jobs.submit('reply', {}, { agent: 'a', space: 's' }, undefined, { claimWaitMs: 30 }), undefined)
+  assert.ok(Date.now() - started < 5_000)
+})

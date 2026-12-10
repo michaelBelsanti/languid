@@ -14,7 +14,8 @@
 // over the job id, agent, space and expiry keyed by the worker secret. It dies with the lease: a finished, failed or
 // lapsed job refuses it, and no token reaches another agent's job.
 //
-// Kinds: `trial` (one eval case, evals.ts runTrial) and `score` (one episode replay, episodes.ts runEpisode). Model
+// Kinds: `trial` (one eval case, evals.ts runTrial), `score` (one episode replay, episodes.ts runEpisode) and `reply`
+// (a trainer's rollout scored against one episode, ai.languid.train.scoreReply). Model
 // steps keep their own queue (src/remote-steps.ts). Off unless LANGUID_REMOTE_STEPS=modal: then trials and scores
 // wait for a worker, and run here (after cpuRoom) only when none takes them or one fails.
 
@@ -22,8 +23,10 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import crypto from 'node:crypto'
 import type { Api, AssistantMessage, Context, Model, Models } from '@earendil-works/pi-ai'
 
-export type JobKind = 'trial' | 'score'
-export const JOB_KINDS: readonly JobKind[] = ['trial', 'score']
+export type JobKind = 'trial' | 'score' | 'reply'
+export const JOB_KINDS: readonly JobKind[] = ['trial', 'score', 'reply']
+/** Kinds that mostly wait on the network (a replay, a trainer's reward): many share a worker. */
+export const LIGHT_KINDS: ReadonlySet<JobKind> = new Set(['score', 'reply'])
 
 /** How long a job waits to be claimed before it runs here. Covers a cold start of the job image. */
 export const JOB_CLAIM_WAIT_MS = 3 * 60_000
@@ -31,8 +34,10 @@ export const JOB_CLAIM_WAIT_MS = 3 * 60_000
 export const JOB_LEASE_MS = 30 * 60_000
 /** The longest one claim or one call waits before answering. */
 export const JOB_POLL_MS = 20_000
-/** Jobs one worker runs at once (0.5 CPU: trials mostly wait on model calls, but scripts and transcripts use CPU). */
+/** Trials one worker runs at once (0.5 CPU: trials mostly wait on model calls, but scripts and transcripts use CPU). */
 export const JOB_WORKER_SLOTS = 3
+/** Light jobs (LIGHT_KINDS) one worker runs at once, besides its trials. */
+export const JOB_WORKER_LIGHT_SLOTS = 16
 /** After a failed spawn, jobs run here for this long without waiting. */
 export const JOB_PAUSE_MS = 5 * 60_000
 
@@ -150,7 +155,7 @@ export class RemoteJobs {
    * Queue a job. Resolves with the worker's result, or undefined when it should run here instead (no worker took
    * it in time, its worker lapsed or failed). Rejects only when `signal` aborts.
    */
-  submit(kind: JobKind, payload: unknown, host: JobHost, signal?: AbortSignal): Promise<unknown | undefined> {
+  submit(kind: JobKind, payload: unknown, host: JobHost, signal?: AbortSignal, o: { claimWaitMs?: number } = {}): Promise<unknown | undefined> {
     if (!this.available()) {
       this.stats.local++
       return Promise.resolve(undefined)
@@ -180,7 +185,7 @@ export class RemoteJobs {
         this.forget(p)
         reject(signal.reason)
       }, { once: true })
-      const wait = this.opts.claimWaitMs ?? JOB_CLAIM_WAIT_MS
+      const wait = o.claimWaitMs ?? this.opts.claimWaitMs ?? JOB_CLAIM_WAIT_MS
       p.timer = setTimeout(() => {
         const silent = this.lastSpawn && this.lastPoll < this.lastSpawn
         if (silent) this.pausedUntil = this.now() + JOB_PAUSE_MS
@@ -211,8 +216,12 @@ export class RemoteJobs {
   private ensureWorker() {
     const t = this.now()
     for (const [id, seen] of this.workers) if (t - seen > JOB_POLL_MS + 10_000) this.workers.delete(id)
-    const busy = [...this.byId.values()].filter((p) => p.token).length + this.queue.length
-    if (this.workers.size && busy <= this.workers.size * JOB_WORKER_SLOTS) return
+    const all = [...this.byId.values()]
+    const light = all.filter((p) => LIGHT_KINDS.has(p.job.kind)).length
+    const busy = all.length
+    // A worker's room: JOB_WORKER_SLOTS trials and JOB_WORKER_LIGHT_SLOTS light jobs.
+    const load = (busy - light) / JOB_WORKER_SLOTS + light / JOB_WORKER_LIGHT_SLOTS
+    if (this.workers.size && load <= this.workers.size) return
     if (this.spawning || t - this.lastSpawn < 5_000) return
     this.lastSpawn = t
     this.stats.spawns++
