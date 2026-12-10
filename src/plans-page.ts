@@ -155,7 +155,7 @@ export function plansPage(v: PlansView): Page {
     'Plans · Languid',
     `<style>${CSS}</style><section class="pl">` +
       `<h1>Support Languid</h1>` +
-      `<p class="pl-lede">Languid offers plans designed to support development of the project. They are not competitive with inference plans from foundation labs — if you need the most intelligence possible, use them instead.</p>` +
+      `<p class="pl-lede">Languid offers plans designed to support development of the project.</p>` +
       notice +
       next +
       grid +
