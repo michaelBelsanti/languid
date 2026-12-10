@@ -1,7 +1,7 @@
 // Per-thread chat state kept beside live runs (src/thread-state.ts). No dev stack needed.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ApprovalWaiters, BusyKeys, MessageQueues, ThreadState } from '../src/thread-state.ts'
+import { ApprovalWaiters, BusyKeys, ClientTurns, MessageQueues, ThreadState } from '../src/thread-state.ts'
 
 type M = { id: string; text: string }
 const msg = (id: string): M => ({ id, text: `text ${id}` })
@@ -107,4 +107,40 @@ test('a run or a stream waits on an approval request, and the stream is woken on
   assert.ok(w.dropStream('at://r2'))
   assert.equal(w.dropStream('at://r2'), false, 'answered already')
   assert.equal(w.waiting('at://r2'), false)
+})
+
+test("a client's turn is open from its user message to a reply without tools, or until it goes quiet", async () => {
+  let now = 1_000_000
+  const turns = new ClientTurns(1000, () => now)
+  assert.equal(turns.active('a/t'), false)
+  await turns.idle('a/t') // nothing open: at once
+  turns.note('a/t', true)
+  assert.ok(turns.active('a/t'))
+  let woke = false
+  const waiting = turns.idle('a/t').then(() => (woke = true))
+  now += 900
+  turns.touch('a/t') // a model call or a tool run keeps it open
+  now += 900
+  assert.ok(turns.active('a/t'))
+  await new Promise((r) => setImmediate(r))
+  assert.equal(woke, false)
+  turns.note('a/t', false) // the reply that ends the turn
+  await waiting
+  assert.ok(woke)
+  // A client that goes away mid-turn: after idleMs the turn counts as over.
+  turns.note('a/t', true)
+  now += 1000
+  assert.equal(turns.active('a/t'), false)
+  turns.touch('a/t')
+  assert.equal(turns.active('a/t'), false, 'touch never reopens a turn')
+  // A guess from records older than idleMs opens nothing.
+  turns.note('a/u', true, now - 2000)
+  assert.equal(turns.active('a/u'), false)
+  // A wait is given up when its signal aborts.
+  turns.note('a/v', true)
+  const ac = new AbortController()
+  const gave = turns.idle('a/v', ac.signal)
+  ac.abort()
+  await assert.rejects(gave, /aborted/)
+  turns.note('a/v', false)
 })

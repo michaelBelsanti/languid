@@ -137,6 +137,86 @@ export class ApprovalWaiters {
   }
 }
 
+/**
+ * Threads a client (pi, the desktop app) is driving a turn in right now: it records each message itself
+ * (ai.languid.message.record), and between its user message and its last reply no service-side run may
+ * start there, or the client's next write is refused as ThreadBusy. A turn is open after a user message
+ * or a reply that asks for tools, and ends with any other reply, or after `idleMs` without a write from
+ * the client (it went away mid-turn). Automatic wakes (a task's result, say) wait for it to end.
+ */
+export class ClientTurns {
+  private readonly turns = new Map<string, number>()
+  private readonly waiters = new Map<string, Set<() => void>>()
+  private readonly timers = new Map<string, ReturnType<typeof setTimeout>>()
+  readonly idleMs: number
+  private readonly now: () => number
+
+  constructor(idleMs = 10 * 60_000, now: () => number = Date.now) {
+    this.idleMs = idleMs
+    this.now = now
+  }
+
+  /** The client wrote to the thread: its turn is open (`open`), or it just ended. `at` is when (a restart's guess from records). */
+  note(key: string, open: boolean, at = this.now()) {
+    if (!open) return this.end(key)
+    if (this.now() - at >= this.idleMs) return
+    this.turns.set(key, Math.max(at, this.turns.get(key) ?? 0))
+    this.arm(key)
+  }
+
+  /** The client is still at it (a model call or a tool run for its open turn): keep the turn open. */
+  touch(key: string) {
+    if (this.active(key)) this.note(key, true)
+  }
+
+  active(key: string): boolean {
+    const at = this.turns.get(key)
+    if (at === undefined) return false
+    if (this.now() - at < this.idleMs) return true
+    this.end(key)
+    return false
+  }
+
+  /** Resolves once no client turn is open in the thread (at once if none is); rejects if `signal` aborts. */
+  idle(key: string, signal?: AbortSignal): Promise<void> {
+    if (!this.active(key)) return Promise.resolve()
+    return new Promise((resolve, reject) => {
+      if (signal?.aborted) return reject(new Error('aborted'))
+      const done = () => {
+        signal?.removeEventListener('abort', abort)
+        resolve()
+      }
+      const abort = () => {
+        this.waiters.get(key)?.delete(done)
+        reject(new Error('aborted'))
+      }
+      signal?.addEventListener('abort', abort, { once: true })
+      let set = this.waiters.get(key)
+      if (!set) this.waiters.set(key, (set = new Set()))
+      set.add(done)
+    })
+  }
+
+  private arm(key: string) {
+    const old = this.timers.get(key)
+    if (old) clearTimeout(old)
+    const at = this.turns.get(key) ?? this.now()
+    const t = setTimeout(() => this.active(key), Math.max(0, at + this.idleMs - this.now()) + 5)
+    t.unref?.()
+    this.timers.set(key, t)
+  }
+
+  private end(key: string) {
+    this.turns.delete(key)
+    const t = this.timers.get(key)
+    if (t) clearTimeout(t)
+    this.timers.delete(key)
+    const set = this.waiters.get(key)
+    this.waiters.delete(key)
+    for (const w of set ?? []) w()
+  }
+}
+
 /** A thread's in-memory chat state beside its live run (src/runs.ts). */
 export class ThreadState<Q extends { id: string }> {
   /** Messages queued on a thread with a run. */
@@ -149,6 +229,8 @@ export class ThreadState<Q extends { id: string }> {
   readonly drivingTasks = new BusyKeys()
   /** Tasks whose result is being delivered right now, by runKey. */
   readonly deliveringTasks = new BusyKeys()
+  /** Threads a client is driving a turn in, by runKey: automatic wakes wait for it to end. */
+  readonly clientTurns = new ClientTurns()
   /** Approval requests being answered right now, by URI, so two answers can't both be written. */
   readonly answering = new BusyKeys()
   /** Who waits on each open approval request. */

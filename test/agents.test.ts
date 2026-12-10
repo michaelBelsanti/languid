@@ -10,7 +10,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from '@earendil-works/pi-ai'
+import { type AssistantMessage, type ToolResultMessage, createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from '@earendil-works/pi-ai'
 import { skipWithoutStack } from './stack.ts'
 import { isContextUpdate } from '../src/prompt-context.ts'
 
@@ -284,6 +284,74 @@ test('tasks return at once, run on child threads, wake their thread with the res
   assert.equal(after.messages.filter((m) => m.value.thread === child).length, 0, 'their messages go too')
   assert.ok(after.threads.some((x) => x.rkey === run1.thread), 'ordinary threads stay')
   assert.doesNotMatch(await (await fetch(`${settings}?tab=threads`, { headers: { cookie } })).text(), /task thread/, 'the card goes when there are none')
+})
+
+test("a task's result waits for a client's turn in its thread to end, and never cuts in", { skip: skipWithoutStack(up) }, async (t) => {
+  process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-agents-'))
+  const { loadState } = await import('../src/state.ts')
+  const { createAgent, ensureOwner, deleteAccount } = await import('../src/manager.ts')
+  const { createService } = await import('../src/server.ts')
+  const { LanguidClient } = await import('../src/client.ts')
+
+  const sfx = crypto.randomBytes(3).toString('hex')
+  const state = loadState()
+  await ensureOwner(state, `ct${sfx}.test`)
+  const scout = await createAgent(state, `c${sfx}`)
+  const faux = fauxProvider({ tokensPerSecond: 1000 })
+  const models = createModels()
+  models.setProvider(faux.provider)
+  const port = await freePort()
+  const url = `http://127.0.0.1:${port}`
+  const token = crypto.randomBytes(16).toString('hex')
+  const svc = createService({ host: '127.0.0.1', port, token, url, oauth, models: async () => models, discord: false } as unknown as Parameters<typeof createService>[0])
+  await svc.listen()
+  t.after(async () => {
+    await svc.close()
+    for (const did of [scout.agent.did, state.owner!.did]) await deleteAccount(pds, did).catch(() => undefined)
+    fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
+  })
+  const client = new LanguidClient(url, token, scout.name)
+  await client.setModel(faux.provider.id, faux.getModel().id)
+  // The task answers at once; the woken thread says it got the result.
+  faux.setResponses(Array(20).fill((ctx: Parameters<typeof said>[0]) => {
+    if (said(ctx).includes('You are working on a task')) return fauxAssistantMessage([fauxText('The answer is 42.')])
+    return fauxAssistantMessage([fauxText(/finished/.test(lastText(ctx)) ? 'Got it: 42.' : 'hm')])
+  }))
+  const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }
+  const reply = (content: AssistantMessage['content'], stopReason: 'toolUse' | 'stop'): AssistantMessage => ({ role: 'assistant', content, api: 'faux', provider: 'faux', model: 'faux', usage, stopReason, timestamp: Date.now() })
+
+  // pi's turn, recorded by pi itself: the user's message, then a reply that starts a task.
+  const result = (toolCallId: string, toolName: string, text: string): ToolResultMessage => ({ role: 'toolResult', toolCallId, toolName, content: [{ type: 'text', text }], isError: false, timestamp: Date.now() })
+  const thread = await client.createThread('pi session')
+  await client.recordMessage(thread, { role: 'user', content: 'look it up', timestamp: Date.now() })
+  const args = { call_intention: 'Look it up', prompt: 'Find the answer.' }
+  await client.recordMessage(thread, reply([{ type: 'toolCall', id: 'c1', name: 'task', arguments: args }], 'toolUse'))
+  const started = await client.executeTool('c1', 'task', args, true)
+  assert.equal(started.isError, false, started.output)
+  await client.recordMessage(thread, result('c1', 'task', started.output))
+  // The task ends while pi's turn goes on: no service-side run may start in pi's thread.
+  const child = /Task thread: ([a-z0-9]+)/.exec(started.output)![1]
+  await eventually('the task to answer', async () => (await client.getContext(child)).some((m) => m.role === 'assistant'))
+  await new Promise((r) => setTimeout(r, 1500))
+  assert.equal((await client.threadActivity(thread)).pending, 1, 'the result waits')
+  assert.equal((await client.threadActivity(thread)).run, '', "no run cuts into pi's turn")
+  // pi goes on writing (another tool round), and nothing is refused.
+  await client.recordMessage(thread, reply([{ type: 'toolCall', id: 'c2', name: 'read', arguments: { path: 'x' } }], 'toolUse'))
+  await client.recordMessage(thread, result('c2', 'read', 'x'))
+  assert.equal((await client.threadActivity(thread)).run, '')
+  // pi's turn ends: now the result wakes the thread.
+  await client.recordMessage(thread, reply([{ type: 'text', text: 'Started a task.' }], 'stop'))
+  const woke = await eventually('the woken run', async () => {
+    const a = await client.threadActivity(thread)
+    return a.run || a.last ? a : undefined
+  })
+  const run = await eventually('the woken run to end', async () => {
+    const st = await client.getRun(woke.run || woke.last!, 0)
+    return st.status !== 'running' && st
+  })
+  assert.equal(run.status, 'done', run.error ?? '')
+  assert.ok(run.events.some((e) => e.type === 'text' && e.text === 'Got it: 42.'), 'the result is answered after the turn')
+  assert.equal(loadState().tasks, undefined, 'delivered')
 })
 
 test('a task call links its thread', async () => {

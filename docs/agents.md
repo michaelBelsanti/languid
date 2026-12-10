@@ -15,7 +15,7 @@ An agent can start tasks with `task`: itself, on a thread of its own, working in
 
 ## The wakeup
 
-When a task's run ends (finished, failed or stopped), `deliverTask` writes its result into the starting thread as a message from the agent with `via: "task"` and `task: <task thread rkey>`: how it ended, its last reply, and `Task thread: <rkey>`. Then that thread runs to answer it, with the starting run's approval mode and client label. If the thread already has a run, that run takes the message. The chat shows the message as a Task finished / stopped / failed line that opens to the reply.
+When a task's run ends (finished, failed or stopped), `deliverTask` writes its result into the starting thread as a message from the agent with `via: "task"` and `task: <task thread rkey>`: how it ended, its last reply, and `Task thread: <rkey>`. Then that thread runs to answer it, with the starting run's approval mode and client label. If the thread already has a run, that run takes the message. If a client that records its own turns (pi, the CLI) is mid-turn in the thread, between its user message and a reply that asks for no tools, the result waits for that turn to end (`ClientTurns` in `src/thread-state.ts`); a client that goes quiet for 10 minutes counts as done. A run cutting in would refuse the client's next write with `ThreadBusy`. The same goes for an MCP task's result and a Space's answer (`startWake`). The chat shows the message as a Task finished / stopped / failed line that opens to the reply.
 
 The service guarantees the wakeup:
 

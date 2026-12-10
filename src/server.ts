@@ -1126,7 +1126,7 @@ export function createService(opts: ServeOptions) {
   const bootedAt = Date.now()
   /** In-memory chat state per thread: queued messages and the work being done on each right now (src/thread-state.ts). */
   const threadState = new ThreadState<Queued>()
-  const { queues, sending, pickingUp, drivingTasks, deliveringTasks, answering, approvalWaiters, externalToolCalls } = threadState
+  const { queues, sending, pickingUp, drivingTasks, deliveringTasks, clientTurns, answering, approvalWaiters, externalToolCalls } = threadState
   /**
    * Keep only stubs of threads nobody used for STUB_IDLE_MS (src/store.ts stubIdle): their bodies are
    * read back from the PDS when something needs them (hydrate). Never a thread a run, a pickup, a queue
@@ -1899,6 +1899,48 @@ export function createService(opts: ServeOptions) {
     if (!isVia(via)) throw invalid('via must be a short lowercase label (letters, digits, ".", "_" or "-"), such as "discord"')
     return { did: caller.did, via }
   }
+  const clientTurnBusy = (thread: string) => new XrpcHttpError(409, 'ThreadBusy', `a client's turn is going on thread ${thread}; try again when it ends`)
+  /**
+   * Whether a client's turn is open in the thread (ClientTurns). The first time after a boot, the
+   * thread's records say: a recent latest message that is a reply asking for tools, or a user's typed
+   * in pi or the CLI (the clients that record their own turns), with no service-side run going or to
+   * pick up, is a client's turn the restart didn't see end.
+   */
+  const guessedTurns = new Set<string>()
+  async function clientTurnOpen(h: Harness, thread: string): Promise<boolean> {
+    const key = runKey(h.entry.name, thread)
+    if (!guessedTurns.has(key)) {
+      guessedTurns.add(key)
+      await h.hydrateTail(thread)
+      const last = h.liveMessages(thread).at(-1)
+      const open = !!last && (last.value.role === 'user' ? last.value.via === 'pi' || last.value.via === 'cli' : last.value.stopReason === 'toolUse')
+      const at = last ? Date.parse(last.value.createdAt) : NaN
+      // Only a turn the last process saw going: this one notes its own (message.record).
+      if (open && at < bootedAt && !runs.busy(h.entry.name, thread) && !h.chatIntent(thread) && !last.value.task) clientTurns.note(key, true, at)
+    }
+    return clientTurns.active(key)
+  }
+  /**
+   * Start a run for an automatic wake (a task's result, an MCP task's, a Space's answer) once no client
+   * turn is going in its thread: it waits for that turn to end rather than cut in (src/thread-state.ts).
+   */
+  async function startWake(...args: Parameters<typeof startRun>): ReturnType<typeof startRun> {
+    const [, input] = args
+    for (;;) {
+      if (typeof input.thread === 'string' && typeof input.agent === 'string') {
+        const h = await store(input.agent, null)
+        if (await clientTurnOpen(h, input.thread)) {
+          log(`${h.entry.name}: a wake for ${input.thread} waits for the client's turn there to end`)
+          await clientTurns.idle(runKey(h.entry.name, input.thread), wakeupAbort.signal)
+        }
+      }
+      try {
+        return await startRun(...args)
+      } catch (e) {
+        if (!(e instanceof XrpcHttpError && e.error === 'ThreadBusy' && typeof input.thread === 'string' && typeof input.agent === 'string' && clientTurns.active(runKey(input.agent, input.thread)))) throw e
+      }
+    }
+  }
   const busyThread = (s: Harness, thread: string) => {
     const id = runs.activeId(s.entry.name, thread)
     if (id) throw new XrpcHttpError(409, 'ThreadBusy', `a service-side run (${id}) is active on thread ${thread}`)
@@ -2370,6 +2412,8 @@ export function createService(opts: ServeOptions) {
         const key = th ? runKey(name, th) : undefined
         const active = th ? runs.activeFor(name, th) : undefined
         if (th && ((!active && h.chatIntent(th)) || active?.stopped)) throw recoveringThread(th)
+        // A client (pi) is mid-turn here, recording its own messages: a run now would refuse its next write.
+        if (th && !active && clientTurns.active(runKey(name, th))) throw clientTurnBusy(th)
         // A message never joins a run that lets more run unasked than its sender may (an app's or an MCP
         // client's message into a chat on Allow all).
         const activeMode = active ? runs.controls(active.id)?.mode?.() : undefined
@@ -4583,7 +4627,7 @@ export function createService(opts: ServeOptions) {
       const h = await store(t.agent, null)
       const from = { did: h.entry.agent.did, via: 'task' }
       try {
-        await startRun({ did: t.owner, via: 'token' }, { agent: t.agent, prompt: text, thread: t.thread, via: t.via, from }, t.approval)
+        await startWake({ did: t.owner, via: 'token' }, { agent: t.agent, prompt: text, thread: t.thread, via: t.via, from }, t.approval)
       } catch (e) {
         // No run (the owner is out of credit, say): the result still lands in the thread.
         await withLock(t.agent, () => h.persistUser(t.thread, { role: 'user', content: text, timestamp: Date.now() }, from))
@@ -5042,6 +5086,8 @@ export function createService(opts: ServeOptions) {
         } else throw invalid(`unsupported message role ${message.role}`)
         return {}
       })
+      // The client's turn goes on until a reply that asks for no tools (ClientTurns).
+      clientTurns.note(runKey(s.entry.name, th), message.role !== 'assistant' || (message as AssistantMessage).stopReason === 'toolUse')
       if (!('calls' in recorded) || !recorded.calls) return recorded
       // Auto and Allow all apply to computer tools (bash, edit, write) and asking MCP calls, as in a
       // run. Sharing feedback is always the owner's own yes, and Auto never approves MCP calls
@@ -5064,6 +5110,7 @@ export function createService(opts: ServeOptions) {
       if (!call) throw invalid(`tool call ${callId} was not recorded; record its assistant message first`)
       if (call.value.tool !== tool) throw invalid(`tool call ${callId} is ${call.value.tool}, not ${tool}`)
       await s.hydrateTail(call.value.thread)
+      clientTurns.touch(runKey(s.entry.name, call.value.thread))
       const blocked = s.callProblem(callId, tool)
       if (blocked) return { output: blocked, isError: true }
       if (tool === 'feedback_share' && approved !== true) return { output: 'the owner did not agree to share', isError: true }
@@ -8220,6 +8267,7 @@ export function createService(opts: ServeOptions) {
       const thread = requireThread(s, input.thread)
       await s.prepareThread(thread)
       busyThread(s, thread)
+      clientTurns.touch(runKey(s.entry.name, thread))
       try {
         model = s.model()
       } catch (e: any) {
@@ -14574,12 +14622,17 @@ export function createService(opts: ServeOptions) {
       const text = [head, reply, `Task thread: ${child}`].filter(Boolean).join('\n\n')
       void groups.taskEnded(agent, child, !!failure || !!r?.stopped || r?.status === 'error')
       const from = { did: h.entry.agent.did, via: 'task' }
+      // A client (pi) mid-turn in the parent thread finishes first; the result waits, kept in state.tasks.
+      if (await clientTurnOpen(h, t.parent)) {
+        log(`${agent}: task ${child}'s result waits for the client's turn on ${t.parent} to end`)
+        await clientTurns.idle(runKey(agent, t.parent), wakeupAbort.signal)
+      }
       const end = limiter ? await limiter.waitStream(t.owner, wakeupAbort.signal) : () => {}
       if (!end) return
       stream = once(end)
       if (h.messages.some((m) => m.value.task === child)) return dropTask(agent, child)
       try {
-        await startRun({ did: t.owner, via: 'token' }, { agent, prompt: text, thread: t.parent, via: t.via, from, task: child, stream }, t.approval)
+        await startWake({ did: t.owner, via: 'token' }, { agent, prompt: text, thread: t.parent, via: t.via, from, task: child, stream }, t.approval)
         stream = undefined
         log(`${agent}: task ${child} delivered to ${t.parent}`)
       } catch (e: any) {
@@ -14802,7 +14855,7 @@ export function createService(opts: ServeOptions) {
     const from = { did: h.entry.agent.did, via: 'space-access' }
     try {
       // The agent's own Permissions mode, as a Routine's run has: asks reach the owner (Inbox, notifications).
-      await startRun({ did: h.entry.owner, via: 'token' }, { agent: h.entry.name, prompt: text, ...(thread ? { thread } : {}), via: 'agent', from }, permissionsOf(h))
+      await startWake({ did: h.entry.owner, via: 'token' }, { agent: h.entry.name, prompt: text, ...(thread ? { thread } : {}), via: 'agent', from }, permissionsOf(h))
     } catch (e) {
       if (thread) await withLock(h.entry.name, () => h.persistUser(thread, { role: 'user', content: text, timestamp: Date.now() }, from)).catch(() => undefined)
       log(`${h.entry.name}: Space answer delivered${thread ? ` to ${thread}` : ''} without a run: ${e instanceof Error ? e.message : String(e)}`)
