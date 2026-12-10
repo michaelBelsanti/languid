@@ -1419,8 +1419,10 @@ export function createService(opts: ServeOptions) {
   setAgentHandles((name) => reads.agent(name)?.agent.handle)
   const agentsOf = (state: StateView, did: string) => Object.values(state.agents).filter((a) => a.owner === did).map((a) => a.name)
   // Training runs (src/training.ts): spaces under the training account, signed in once and kept for 30 minutes.
+  /** One write path for Training's state: its runs index and its jobs. */
+  const editTrainingState = (fn: (st: State) => void) => updateState(readState(), fn)
   const editTrainingRuns = (owner: string, fn: (keys: string[]) => string[]) =>
-    updateState(readState(), (st) => void ((st.trainingRuns ??= {})[owner] = fn(st.trainingRuns[owner] ?? [])))
+    editTrainingState((st) => void ((st.trainingRuns ??= {})[owner] = fn(st.trainingRuns[owner] ?? [])))
   let trainingActor: { at: number; actor: Promise<import('./atproto/space.ts').Actor> } | undefined
   const training = new Training(
     () => {
@@ -5601,35 +5603,77 @@ export function createService(opts: ServeOptions) {
   // Long Training calls (generating episodes, validating checks) run as jobs, off the request: the call answers with a
   // job id at once, and getJob says how it's going. In memory: a restart ends them, and getJob then says so (never
   // pending forever). One per agent and kind at a time.
-  type TrainJob = { id: string; kind: 'generate' | 'checks'; agent: string; owner: string; status: 'running' | 'done' | 'failed'; progress?: string; result?: unknown; error?: string; startedAt: string; endedAt?: string }
-  const trainJobs = new Map<string, TrainJob>()
-  const startTrainJob = (kind: TrainJob['kind'], agent: string, owner: string, run: (id: string) => Promise<unknown>) => {
-    const going = [...trainJobs.values()].find((j) => j.kind === kind && j.agent === agent && j.status === 'running')
-    if (going) return going.id
-    const id = tid()
-    const job: TrainJob = { id, kind, agent, owner, status: 'running', startedAt: new Date().toISOString() }
-    trainJobs.set(id, job)
-    void withSource('eval', () => run(id))
+  // Kept in state.json (src/train-jobs.ts): a restart starts free jobs again and fails the others with a reason.
+  type TrainJob = import('./train-jobs.ts').TrainJobState
+  const trainJobs = new Map<string, TrainJob>(Object.entries(reads.view().trainingJobs ?? {}))
+  /** Change the saved jobs (one write path for them). */
+  const editTrainJobs = (fn: (all: Record<string, TrainJob>) => void) => editTrainingState((st) => fn((st.trainingJobs ??= {})))
+  const saveTrainJob = (j: TrainJob) => {
+    try {
+      editTrainJobs((all) => {
+        // Not the in-memory save time, and not a checks result (it holds what the judge read: the agent's own text).
+        const { savedAt: _s, result, ...rest } = j
+        all[j.id] = { ...rest, ...(result !== undefined && j.kind !== 'checks' ? { result } : {}) }
+        // The newest 50.
+        for (const old of Object.keys(all).slice(0, Math.max(0, Object.keys(all).length - 50))) delete all[old]
+      })
+    } catch (e) {
+      log(`training: job ${j.id} not saved: ${e instanceof Error ? e.message : e}`)
+    }
+  }
+  const runTrainJob = (job: TrainJob, run: (id: string) => Promise<unknown>) => {
+    void withSource('eval', () => run(job.id))
       .then((result) => Object.assign(job, { status: 'done', result, endedAt: new Date().toISOString() }))
       .catch((e: unknown) => {
         Object.assign(job, { status: 'failed', error: (e instanceof Error ? e.message : String(e)).slice(0, 500), endedAt: new Date().toISOString() })
-        log(`training: ${kind} for ${agent} failed: ${job.error}`)
+        log(`training: ${job.kind} for ${job.agent} failed: ${job.error}`)
       })
-    // Keep the last 50.
+      .finally(() => saveTrainJob(job))
+  }
+  const startTrainJob = (kind: TrainJob['kind'], agent: string, owner: string, run: (id: string) => Promise<unknown>, input: Record<string, unknown> = {}) => {
+    const going = [...trainJobs.values()].find((j) => j.kind === kind && j.agent === agent && j.status === 'running')
+    if (going) return going.id
+    const id = tid()
+    const job: TrainJob = { id, kind, agent, owner, input, status: 'running', startedAt: new Date().toISOString() }
+    trainJobs.set(id, job)
+    saveTrainJob(job)
+    runTrainJob(job, run)
     for (const old of [...trainJobs.keys()].slice(0, Math.max(0, trainJobs.size - 50))) trainJobs.delete(old)
     return id
   }
   const trainJobProgress = (id: unknown, progress: string) => {
     const j = typeof id === 'string' ? trainJobs.get(id) : undefined
-    if (j) j.progress = progress
+    if (!j) return
+    j.progress = progress
+    // Saved now and then, not on every step: state.json is written whole.
+    if (!j.savedAt || Date.now() - j.savedAt > 15_000) (j.savedAt = Date.now()), saveTrainJob(j)
   }
+  // After a restart: free jobs start again (from the start: a generation writes its sets only at the end), the others fail.
+  setTimeout(() => {
+    void (async () => {
+      const { afterRestart } = await import('./train-jobs.ts')
+      const { keep, resume } = afterRestart(Object.fromEntries(trainJobs))
+      trainJobs.clear()
+      for (const [id, j] of Object.entries(keep)) trainJobs.set(id, j)
+      editTrainJobs((all) => {
+        for (const id of Object.keys(all)) delete all[id]
+        Object.assign(all, keep)
+      })
+      for (const job of resume) {
+        log(`training: starting ${job.kind} for ${job.agent} again after a restart (${job.restarts} so far)`)
+        const caller = { did: job.owner, via: 'session', handle: reads.view().owners?.[job.owner]?.handle } as Caller
+        const handler = job.kind === 'generate' ? procedures['ai.languid.train.putEpisodes'] : procedures['ai.languid.train.validateChecks']
+        runTrainJob(job, (id) => handler({ ...job.input, __job: id }, caller))
+      }
+    })().catch((e) => log(`training: resuming jobs failed: ${e instanceof Error ? e.message : e}`))
+  }, 30_000).unref()
   /** The running job of an agent's, by kind, for the Training page. */
   const trainJobOf = (agent: string, kind: TrainJob['kind']) => [...trainJobs.values()].find((j) => j.agent === agent && j.kind === kind && j.status === 'running')
   queries['ai.languid.train.getJob'] = async (input, caller) => {
     trainingCaller(caller)
     const j = typeof input?.job === 'string' ? trainJobs.get(input.job) : undefined
     if (!j || j.owner !== caller.did) throw new XrpcHttpError(404, 'JobNotFound', 'no such job: the service may have restarted since it began; run it again')
-    const { owner: _o, ...shown } = j
+    const { owner: _o, input: _i, savedAt: _s, ...shown } = j
     return shown
   }
   // Ingest from any trainer (languid train log): points, checkpoints, cost and status for a run, found by key or by
@@ -5709,7 +5753,7 @@ export function createService(opts: ServeOptions) {
     // Long (a judge request per moment): a job the caller follows with ai.languid.train.getJob.
     if (typeof input?.__job !== 'string') {
       const { h } = await ownerEvals(input?.agent, caller)
-      return { job: startTrainJob('checks', h.entry.name, caller.did, (id) => procedures['ai.languid.train.validateChecks']({ ...input, __job: id }, caller)) }
+      return { job: startTrainJob('checks', h.entry.name, caller.did, (id) => procedures['ai.languid.train.validateChecks']({ ...input, __job: id }, caller), { agent: h.entry.name }) }
     }
     const te = await import('./train-eval.ts')
     const { h, owner, evals, readers } = await ownerEvals(input?.agent, caller)
@@ -5773,7 +5817,7 @@ export function createService(opts: ServeOptions) {
     // Cutting episodes from every thread takes minutes (Cloudflare gives a request 100 s): a job, followed with getJob.
     if (input?.mode !== 'import' && typeof input?.__job !== 'string') {
       const { h } = await ownerEvals(input?.agent, caller)
-      return { job: startTrainJob('generate', h.entry.name, caller.did, (id) => procedures['ai.languid.train.putEpisodes']({ ...input, __job: id }, caller)) }
+      return { job: startTrainJob('generate', h.entry.name, caller.did, (id) => procedures['ai.languid.train.putEpisodes']({ ...input, __job: id }, caller), { agent: h.entry.name, mode: 'generate', ...(Array.isArray(input?.channels) ? { channels: input.channels } : {}) }) }
     }
     const ep = await import('./episodes.ts')
     const te = await import('./train-eval.ts')

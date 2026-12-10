@@ -195,6 +195,11 @@ export interface State {
   /** Pointers to each owner's training runs (run keys, newest last), by owner DID: the runs themselves live in their spaces. */
   trainingRuns?: Record<string, string[]>
   /**
+   * Training jobs (generating episodes, validating checks), so a restart doesn't lose them (server.ts startTrainJob):
+   * by id, the agent, kind, input and how far it got. Finished ones are kept a day.
+   */
+  trainingJobs?: Record<string, import('./train-jobs.ts').TrainJobState>
+  /**
    * Old layout: space authority accounts this installation made on its own PDS, one per owner, by
    * owner DID. New spaces belong to the owner's own DID; these stay known (so `admin prune` leaves
    * them alone) while a space of theirs still exists.
