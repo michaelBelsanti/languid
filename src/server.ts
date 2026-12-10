@@ -9234,7 +9234,10 @@ export function createService(opts: ServeOptions) {
         else if (m.value.task) {
           const t = taskResult(h, m.value.task, text)
           all.push({ kind: 'task', title: t.title, outcome: t.outcome, reply: t.reply, at })
-        } else all.push({ kind: 'you', text, at, ...(m.value.author === viewer ? {} : { from: h.handles.get(m.value.author) ?? m.value.author }) })
+        } else {
+          const images = m.value.parts.filter((p) => p.type === 'image').length
+          all.push({ kind: 'you', text, at, ...(images ? { images } : {}), ...(m.value.author === viewer ? {} : { from: h.handles.get(m.value.author) ?? m.value.author }) })
+        }
         steps = []
         continue
       }
