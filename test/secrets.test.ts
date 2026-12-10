@@ -80,3 +80,23 @@ test('saveState enforces 0700 on LANGUID_HOME and leaves no temp files behind', 
   assert.deepEqual(fs.readdirSync(dir), ['state.json'])
   fs.rmSync(dir, { recursive: true, force: true })
 })
+
+test('an unchanged secret keeps its sealed form across saves, and a new key seals afresh', async () => {
+  const { seal, unseal } = await import('../src/secrets.ts')
+  const saved = process.env.LANGUID_SECRET_KEY
+  try {
+    process.env.LANGUID_SECRET_KEY = crypto.randomBytes(32).toString('base64')
+    const a = seal('memo-secret')
+    assert.equal(seal('memo-secret'), a, 'sealed once, reused')
+    assert.equal(unseal(a), 'memo-secret')
+    assert.notEqual(seal('other-secret'), a)
+    process.env.LANGUID_SECRET_KEY = crypto.randomBytes(32).toString('base64')
+    const b = seal('memo-secret')
+    assert.notEqual(b, a, 'another key: sealed again')
+    assert.equal(unseal(b), 'memo-secret')
+    assert.throws(() => unseal(a), /wrong key/)
+  } finally {
+    if (saved === undefined) delete process.env.LANGUID_SECRET_KEY
+    else process.env.LANGUID_SECRET_KEY = saved
+  }
+})
