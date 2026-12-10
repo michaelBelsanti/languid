@@ -400,3 +400,19 @@ export class TileReader {
     return { uri, cid: typeof rec.cid === 'string' ? rec.cid : '', name: m.name, ...(m.description ? { description: m.description } : {}), ...(m.sizing ? { sizing: m.sizing } : {}), page: tilePageUrl(p.did, p.rkey), resources }
   }
 }
+
+/**
+ * Ask appmosphe.re to index an account now, so a tile's page opens right after it is published instead of after the
+ * next relay sweep (2026-12-10: Void's first tile 404'd there). The tile is public already; only its DID goes. Best
+ * effort, a few seconds at most: a failure is logged and the publish still stands.
+ */
+export async function requestTileIndex(did: string, fetcher: typeof fetch = fetch): Promise<boolean> {
+  try {
+    const r = await fetcher('https://appmosphe.re/api/index', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ actor: did }), signal: AbortSignal.timeout(5000) })
+    if (!r.ok) console.warn(`appmosphe.re index for ${did}: ${r.status}`)
+    return r.ok
+  } catch (e: unknown) {
+    console.warn(`appmosphe.re index for ${did}: ${e instanceof Error ? e.message : e}`)
+    return false
+  }
+}

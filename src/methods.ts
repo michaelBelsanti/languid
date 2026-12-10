@@ -13,7 +13,7 @@ import { getOwnRecord, listApps, listOwnRecords, needCollection, ownRecordUri, t
 import { applyWrites, inverseOf, newestFirst, parseWrites, planWrites, toUndo, undoChanges, writesSentence, type AccountWrite, type Plan, type RunWrites, type WriteEnv } from './account-writes.ts'
 import { currentRun } from './runs.ts'
 import { refuseInEval } from './eval-guard.ts'
-import { tileChanged, tileFilesOf, tileMetaOf, tilePageUrl, tileRecord, TILE_NSID, uploadTileFiles } from './tiles.ts'
+import { requestTileIndex, tileChanged, tileFilesOf, tileMetaOf, tilePageUrl, tileRecord, TILE_NSID, uploadTileFiles } from './tiles.ts'
 import { gateAt } from './account-gates.ts'
 import { checkPostLength, finishPost, POST_COLLECTION, recordTypeError } from './bsky-post.ts'
 import { BSKY_APPVIEW, callAuthenticatedXrpc, parseServiceTarget, serviceLabel, type AuthMode } from './atproto/service-proxy.ts'
@@ -2027,6 +2027,8 @@ const publishTileMethod: Method = {
     const done = out.results[0]
     if (!done) throw new Error(out.error ?? 'the tile was not written')
     tileChanged(done.uri)
+    // The tile's page on appmosphe.re 404s until its index sees the record, which otherwise waits for a relay sweep.
+    await requestTileIndex(self.did)
     const rkey = done.uri.split('/').pop()!
     return { uri: done.uri, cid: record.cid, url: tilePageUrl(self.did, rkey), change: done.change }
   },

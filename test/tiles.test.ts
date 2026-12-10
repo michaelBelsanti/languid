@@ -98,7 +98,20 @@ test('publishing a tile: the gate decides, the files go up as blobs, and the rec
   assert.deepEqual(never.calls, [])
 
   const f = fakeStore('always')
-  const out = (await m.run(args, f.ctx)) as { uri: string; cid: string; url: string }
+  // The index is asked to look at the account at once; never the real appmosphe.re from a test.
+  const indexed: string[] = []
+  const realFetch = globalThis.fetch
+  globalThis.fetch = (async (u: string | URL, init?: RequestInit) => {
+    indexed.push(`${String(u)} ${String(init?.body)}`)
+    return new Response('{}')
+  }) as typeof fetch
+  let out: { uri: string; cid: string; url: string }
+  try {
+    out = (await m.run(args, f.ctx)) as typeof out
+  } finally {
+    globalThis.fetch = realFetch
+  }
+  assert.deepEqual(indexed, ['https://appmosphe.re/api/index {"actor":"did:plc:me"}'])
   assert.match(out.uri, /^at:\/\/did:plc:me\/ing\.dasl\.masl\/[a-z2-7]{13}$/)
   const rkey = out.uri.split('/').pop()!
   assert.equal(out.url, `https://appmosphe.re/@did:plc:me/${rkey}`)
@@ -114,7 +127,14 @@ test('publishing a tile: the gate decides, the files go up as blobs, and the rec
   assert.equal([...f.log.values()][0].status, 'applied')
 
   // Publishing again with its rkey replaces it, naming the old manifest.
-  const again = (await m.run({ ...args, name: 'Hello 2', rkey }, f.ctx)) as { uri: string }
+  globalThis.fetch = (async () => new Response('', { status: 503 })) as typeof fetch
+  let again: { uri: string }
+  try {
+    // An index that doesn't answer leaves the publish standing.
+    again = (await m.run({ ...args, name: 'Hello 2', rkey }, f.ctx)) as typeof again
+  } finally {
+    globalThis.fetch = realFetch
+  }
   assert.equal(again.uri, out.uri)
   const rec2 = f.records.get(`ing.dasl.masl/${rkey}`) as unknown as StoredTile
   assert.equal(rec2.tile.name, 'Hello 2')
