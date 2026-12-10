@@ -6,7 +6,7 @@
 import type { Models } from '@earendil-works/pi-ai'
 import { INKLING } from './models.ts'
 import { REMOTE_OK } from './remote-steps.ts'
-import { stripTempPaths } from './thread-names.ts'
+import { readableTurn, stripTempPaths } from './thread-names.ts'
 
 /** The model that writes titles: the house Inkling 2 Small. */
 export const TITLE_MODEL = INKLING
@@ -53,7 +53,7 @@ export async function suggestTitle(
 ): Promise<string | undefined> {
   const miss = (reason: string) => (o.onMiss?.(reason), undefined)
   // A pasted image's temp path says nothing about the thread; a message that was only that keeps "Pasted image".
-  const text = stripTempPaths(message)
+  const text = stripTempPaths(readableTurn(message))
   if (!text) return undefined
   try {
     const slash = TITLE_MODEL.indexOf('/')
@@ -102,7 +102,7 @@ export function backfillCandidates(threads: ThreadLike[], messages: MessageLike[
     else if (m.value.role === 'assistant' && first.has(th) && !reply.has(th)) reply.set(th, textOf(m))
   })
   return [...first]
-    .filter(([, text]) => !!stripTempPaths(text))
+    .filter(([, text]) => !!stripTempPaths(readableTurn(text)))
     .sort(([a], [b]) => lastSeen.get(b)! - lastSeen.get(a)!)
     .slice(0, limit)
     .map(([thread, message]) => ({ thread, message, ...(reply.get(thread) ? { reply: reply.get(thread) } : {}) }))

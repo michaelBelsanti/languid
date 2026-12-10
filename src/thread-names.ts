@@ -3,6 +3,8 @@
 // thread lists show paths. Lists and auto-titling strip them; a message that was only such a path is
 // named "Pasted image".
 
+import { channelPost } from './channel-post.ts'
+
 /** What a thread is called when its first message was only a pasted image. */
 export const PASTED_IMAGE = 'Pasted image'
 
@@ -20,3 +22,19 @@ export function hasTempPath(text: string): boolean {
   TEMP_PATH.lastIndex = 0
   return yes
 }
+
+/**
+ * What a chat-app turn says, in words: "Wolf: hi there" from the <channel_message> wrappers the agent
+ * reads (src/channel-post.ts), never the markup, URIs or DIDs. Text without a wrapper comes back as it was.
+ */
+export function readableTurn(text: string): string {
+  if (!text.includes('<channel_message ')) return text
+  const app = /<channel_message [^>]*\bapp="([a-z]+)"/.exec(text)?.[1]
+  const post = channelPost(text, app ?? 'bluesky')
+  if (!post) return text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()
+  const words = post.text.replace(/\s+/g, ' ').trim()
+  const who = post.author.name && post.author.name !== 'Someone' ? post.author.name : post.author.handle
+  return who ? (words ? `${who}: ${words}` : `${who} on ${APP_NAMES[post.app] ?? post.app}`) : words
+}
+
+const APP_NAMES: Record<string, string> = { bluesky: 'Bluesky', discord: 'Discord', telegram: 'Telegram', colibri: 'Colibri' }

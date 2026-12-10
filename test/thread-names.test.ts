@@ -1,6 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { stripTempPaths } from '../src/thread-names.ts'
+import { readableTurn, stripTempPaths } from '../src/thread-names.ts'
+import { bskyTurn } from '../src/bsky-listen.ts'
+import { channelMessage } from '../src/inbound/render.ts'
 import { suggestTitle } from '../src/auto-title.ts'
 import { AgentStore } from '../src/store.ts'
 import { NSID } from '../src/records.ts'
@@ -52,4 +54,24 @@ test("thread lists name pasted images and leave Machine runs' threads out", () =
   assert.deepEqual(store.threadList({ runs: true }).map((t: any) => t.rkey), ['d', 'c', 'b', 'a'])
   assert.equal(store.lastText('d'), 'The tag is 22px.')
   assert.equal(store.lastText('a'), '')
+})
+
+test('a chat-app turn is named by who wrote it and what they said, never its markup', () => {
+  const author = { did: 'did:plc:mxzuau6m53jtdsbqe6f4l', handle: 'wolf.bsky.social', displayName: 'Wolf' }
+  const turn = bskyTurn(
+    { uri: 'at://did:plc:mxzuau6m53jtdsbqe6f4l/app.bsky.feed.post/3x', cid: 'c', at: Date.parse('2026-12-10T15:48:00Z'), author, text: 'do you <remember> me?', reason: 'reply', reply: { root: { uri: 'at://did:plc:a/app.bsky.feed.post/1', cid: 'r' }, parent: { uri: 'at://did:plc:a/app.bsky.feed.post/1', cid: 'r' } } } as unknown as Parameters<typeof bskyTurn>[0],
+    { self: 'did:plc:void', owner: 'did:plc:owner', parents: [{ uri: 'at://did:plc:a/app.bsky.feed.post/1', at: Date.parse('2026-12-10T15:00:00Z'), author: { did: 'did:plc:void', handle: 'void.example' }, text: 'an earlier post' }] as unknown as Parameters<typeof bskyTurn>[1]['parents'] },
+  )
+  assert.equal(readableTurn(turn), 'Wolf: do you <remember> me?')
+  assert.equal(readableTurn(channelMessage('discord', { from: 'Ann (@ann)', relation: 'guest', at: 0, text: 'hello there' })), 'Ann: hello there')
+  assert.equal(readableTurn('just a plain message'), 'just a plain message')
+
+  const store = Object.create(AgentStore.prototype) as Pick<AgentStore, 'threadList' | 'lastText'> & Record<string, unknown>
+  const rec = <T,>(collection: string, rkey: string, value: T) => ({ collection, rkey, uri: `at://x/${collection}/${rkey}`, cid: 'c', value })
+  store.threads = [rec(NSID.thread, 'a', { title: 'Bluesky: @wolf.bsky.social', createdAt: '2026-12-10T00:00:00Z' })]
+  store.messages = [rec(NSID.message, '1', { thread: 'a', role: 'user', parts: [{ type: 'text', text: turn }], createdAt: '2026-12-10T15:48:00Z' })]
+  store.otherRecords = new Map()
+  const [t] = store.threadList()
+  assert.equal(t.name, 'Wolf: do you <remember> me?')
+  assert.equal(store.lastText('a'), 'Wolf: do you <remember> me?')
 })

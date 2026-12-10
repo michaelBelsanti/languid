@@ -14,7 +14,7 @@ import type { SpaceAccessHost } from './space-access.ts'
 import type { RunRecord } from './runs.ts'
 import { validChatProof, type ChatProof } from './chat-proof.ts'
 import os from 'node:os'
-import { hasTempPath, PASTED_IMAGE, stripTempPaths } from './thread-names.ts'
+import { hasTempPath, PASTED_IMAGE, readableTurn, stripTempPaths } from './thread-names.ts'
 import { skillsContext } from './skills.ts'
 import {
   createInitialSystemMessage,
@@ -445,7 +445,7 @@ function previewOf(m: Message, text: string) {
   let got = previews.get(m)
   if (!got) {
     // The preview is 80 characters: tidying the first few thousand is plenty, however long the message.
-    const preview = stripTempPaths(text.slice(0, PREVIEW_SCAN)).slice(0, 80)
+    const preview = stripTempPaths(readableTurn(text).slice(0, PREVIEW_SCAN)).slice(0, 80)
     got = { preview, pasted: !preview && (hasTempPath(text) || m.parts.some((p) => p.type === 'image')) }
     previews.set(m, got)
   }
@@ -2301,7 +2301,7 @@ export class AgentStore {
         const first = msgs.find((m) => m.value.role === 'user')
         const { preview, pasted } = first ? previewOf(first.value, raw(first)) : { preview: '', pasted: false }
         // An auto-title written from a pasted image's path doesn't count as a name.
-        const named = t.value.named === true && !(t.value.autoTitled && hasTempPath(t.value.title))
+        const named = t.value.named === true && !(t.value.autoTitled && hasTempPath(t.value.title)) && !t.value.title.includes('<channel_message ')
         return {
           rkey: t.rkey,
           title: t.value.title,
@@ -2379,7 +2379,7 @@ export class AgentStore {
     const texts = new Map<string, string[]>(stubTexts)
     for (const m of this.messages) {
       if (stubTexts && this.hasStubs(m.value.thread)) continue
-      const text = stripTempPaths(m.value.parts.filter((p): p is Extract<MessagePart, { type: 'text' }> => p.type === 'text').map((p) => p.text).join(' '))
+      const text = stripTempPaths(readableTurn(m.value.parts.filter((p): p is Extract<MessagePart, { type: 'text' }> => p.type === 'text').map((p) => p.text).join(' ')))
       if (!text) continue
       const xs = texts.get(m.value.thread)
       if (xs) xs.push(text)
@@ -2408,7 +2408,7 @@ export class AgentStore {
 
   /** A thread's latest words, as Home shows them: the agent's last reply with text, else its last message's text. */
   lastText(rkey: string, max = 280): string {
-    const text = (m: Rec<Message>) => stripTempPaths(m.value.parts.filter((p): p is Extract<MessagePart, { type: 'text' }> => p.type === 'text').map((p) => p.text).join(' '))
+    const text = (m: Rec<Message>) => stripTempPaths(readableTurn(m.value.parts.filter((p): p is Extract<MessagePart, { type: 'text' }> => p.type === 'text').map((p) => p.text).join(' ')))
     const msgs = this.messages.filter((m) => m.value.thread === rkey)
     let said = ''
     for (let i = msgs.length - 1; i >= 0 && !said; i--) if (msgs[i].value.role === 'assistant') said = text(msgs[i])
