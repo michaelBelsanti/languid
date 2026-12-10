@@ -28,7 +28,7 @@ import java.io.File
 import java.io.IOException
 import java.util.TimeZone
 
-enum class Screen { Home, Inbox, Threads, New, Chat, Settings }
+enum class Screen { Threads, Inbox, New, Chat, Settings }
 
 /** One step of a run: the agent's stated intention (as given) and the tool it called. */
 data class Step(val id: String, val text: String?, val tool: String, val done: Boolean = false)
@@ -53,9 +53,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var signedIn by mutableStateOf(false); private set
     var session by mutableStateOf<Session?>(null); private set
     var agent by mutableStateOf<String?>(null); private set
-    var screen by mutableStateOf(Screen.Home)
+    var screen by mutableStateOf(Screen.Threads)
     /** The page a thread was opened from, for its back button. */
-    var back by mutableStateOf(Screen.Home); private set
+    var back by mutableStateOf(Screen.Threads); private set
     var attachSheet by mutableStateOf(false)
     val threads = mutableStateListOf<ThreadInfo>()
     val approvals = mutableStateListOf<Approval>()
@@ -162,7 +162,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         home = null
         threads.clear(); approvals.clear(); answered.clear(); turns.clear(); pictures.clear(); computers.clear()
         live = null
-        screen = Screen.Home
+        screen = Screen.Threads
     }
 
     fun label(name: String): String = session?.labels?.get(name)?.takeIf { it.isNotBlank() } ?: name
@@ -246,9 +246,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         attachSheet = false
         search = null
         when (s) {
-            Screen.Threads -> loadThreads()
             Screen.Inbox -> refreshInbox()
-            Screen.Home -> { loadHome(); loadThreads() }
+            Screen.Threads -> { loadThreads(); loadHome() }
             Screen.New -> { runJob?.cancel(); thread = null; threadName = ""; turns.clear(); live = null; loadHome() }
             else -> {}
         }
@@ -341,7 +340,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             return
         }
         if (screen != Screen.Chat) {
-            back = if (screen == Screen.New) Screen.Home else screen
+            back = if (screen == Screen.New) Screen.Threads else screen
             thread = null; threadName = text.lineSequence().first().take(80); turns.clear(); live = null
             screen = Screen.Chat
         }

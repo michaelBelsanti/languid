@@ -4,21 +4,20 @@ A native Android client for Languid in Kotlin and Jetpack Compose, in the Foot a
 
 A thin client: it calls the same XRPC methods as the desktop app (`desktop/src/api.rs`) and holds no policy of its own. Messages carry no permissions mode; the service applies the agent's saved setting. Always allow is saved by the service.
 
-What works (0.3.1):
+What works (0.3.2):
 
 - **Sign in** through the browser, as `languid login` does: the app shows a code and opens the sign-in page. **Self-hosting?** signs in at another Languid's address.
-- **Header**: only the account's letter, which opens Settings. Switching agents is rare, so the agents are listed there, with New agent and the agent's settings on the web. The message box names the current agent.
-- **Dock**: one pill with Home, Inbox, Threads and New; the current one shows its name, Inbox its count.
-- **Home**: approval requests with Allow and Deny, then the three latest threads.
+- **Header**: one header on every tab: the page's title at the top left (Threads, Inbox, New thread, Settings) and the account's letter at the top right, which opens Settings. Switching agents is rare, so the agents are listed there, with New agent and the agent's settings on the web. The message box names the current agent.
+- **Dock**: one pill with Threads, Inbox and New thread, icons only; the current one sits on a tint, Inbox shows its count.
+- **Threads** (where the app opens): Active and All, a search by title, each row with its state, first line and age, and the message box to start a thread.
 - **Inbox**: Approvals (every agent's, with Allow, Always allow when the service offers it, and Deny) and Done (answered from this phone).
-- **Threads**: Active and All, a search by title, each row with its state, first line and age.
-- **New**: Home's greeting and ideas from the service, and the composer.
+- **New thread**: the service's greeting and ideas, and the message box.
 - **Thread**: back, title, agent and state; ⋯ to rename or stop. While a run goes: Working · N steps with the steps as the agent states them, the approval request inline, and messages typed meanwhile join the run (the service queues them).
 - **Composer**: + for Camera, Photos (up to 4 pictures) and the thread's computer; voice through `voice.transcribe`; Send, or Stop while a run goes.
 - **Markdown** in replies: headings, bold, italic, strikethrough, inline code, links (open in the browser), bullet and numbered lists, blockquotes, rules and fenced code. Selectable.
 - **Notifications** (one channel, Approval requests, with the snail mark): a new approval on any agent, with Allow and Deny on the notification, and a run you started finishing, while the app isn't on screen. Each can be turned off in Settings. WorkManager polls `ai.languid.approval.list` every 15 minutes (and the open app every 20 seconds); each approval is notified once. Notification permission is asked once, after sign-in; camera and microphone only when used. There's no push: that would need a server endpoint for FCM tokens.
 - **Share**: text or a link shared from another app opens a new thread with it in the composer, for the selected agent.
-- **Pull to refresh** on Home, Inbox and Threads.
+- **Pull to refresh** on Threads and Inbox.
 - **Settings**: agents (tap one to switch), notifications, theme (System, Light, Dark), Models and keys and Languid on the web, Sign out.
 
 Not here, because the service has no owner method the app could call yet: making a thread a routine, adding to memory, and files other than pictures.

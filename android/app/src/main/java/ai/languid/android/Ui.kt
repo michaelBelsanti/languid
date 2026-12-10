@@ -150,17 +150,6 @@ fun ErrorLine(text: String, onDismiss: () -> Unit) {
     }
 }
 
-/** Big tabs in Comfortaa: the current one ink, the others faint. */
-@Composable
-fun Tabs(names: List<String>, current: Int, onPick: (Int) -> Unit, modifier: Modifier = Modifier) {
-    val c = T.c
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
-        names.forEachIndexed { i, n ->
-            Text(n, T.big.copy(color = if (i == current) c.fg else c.faint), Modifier.clickable(remember { MutableInteractionSource() }, null) { onPick(i) })
-        }
-    }
-}
-
 private val scrim: Color @Composable get() = if (T.c.dark) Color(0x80000000) else Color(0x38000000)
 
 private fun open(ctx: android.content.Context, url: String) = ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
@@ -220,18 +209,17 @@ fun SignIn(m: AppModel) {
 @Composable
 fun Main(m: AppModel) {
     var menu by remember { mutableStateOf(false) }
-    BackHandler(enabled = m.attachSheet || menu || m.screen != Screen.Home) {
+    BackHandler(enabled = m.attachSheet || menu || m.screen != Screen.Threads) {
         when {
             m.attachSheet -> m.attachSheet = false
             menu -> menu = false
             m.screen == Screen.Chat -> m.go(m.back)
-            else -> m.go(Screen.Home)
+            else -> m.go(Screen.Threads)
         }
     }
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (m.screen) {
-                Screen.Home -> HomeScreen(m)
                 Screen.Inbox -> InboxScreen(m)
                 Screen.Threads -> ThreadsScreen(m)
                 Screen.New -> NewScreen(m)
@@ -239,24 +227,41 @@ fun Main(m: AppModel) {
                 Screen.Settings -> SettingsScreen(m)
             }
         }
-        if (m.screen == Screen.Home || m.screen == Screen.New) Composer(m)
+        if (m.screen == Screen.Threads || m.screen == Screen.New) Composer(m)
         if (m.screen != Screen.Chat && m.screen != Screen.Settings) Dock(m)
     }
     if (menu && m.screen == Screen.Chat) ThreadMenu(m) { menu = false }
     AttachSheet(m)
 }
 
-/** Header on Home, Inbox, Threads and New: only the account's letter, which opens Settings (and the agents in it). */
+/**
+ * The one header every tab uses, so it can't drift: the page's title at the top left in Comfortaa,
+ * and the account's letter at the top right (it opens Settings, where the agents are). Settings puts a close button there.
+ */
 @Composable
-fun Header(m: AppModel) {
+fun Header(m: AppModel, title: String, trailing: (@Composable () -> Unit)? = null) {
     val c = T.c
     Row(
-        Modifier.fillMaxWidth().height(56.dp).padding(start = 20.dp, end = 16.dp),
+        Modifier.fillMaxWidth().height(60.dp).padding(start = 20.dp, end = 16.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Spacer(Modifier.weight(1f))
+        Text(title, T.big.copy(color = c.fg), Modifier.weight(1f), maxLines = 1)
         if (m.offline) Text("Offline", T.xs.copy(color = c.muted))
-        Round(36.dp, onClick = { m.go(Screen.Settings) }) { Text(m.initial, T.sm.copy(color = it, fontWeight = FontWeight.Medium)) }
+        if (trailing != null) trailing() else Round(36.dp, onClick = { m.go(Screen.Settings) }) { Text(m.initial, T.sm.copy(color = it, fontWeight = FontWeight.Medium)) }
+    }
+}
+
+/** Two or more choices in one outlined pill, the current one on a tint (Active / All, Approvals / Done, the theme). */
+@Composable
+fun Segments(names: List<String>, current: Int, onPick: (Int) -> Unit, modifier: Modifier = Modifier) {
+    val c = T.c
+    Row(modifier.clip(Pill).border(1.dp, c.line, Pill).padding(3.dp)) {
+        names.forEachIndexed { i, n ->
+            Box(
+                Modifier.height(30.dp).clip(Pill).background(if (i == current) c.tint2 else Color.Transparent).clickable { onPick(i) }.padding(horizontal = 14.dp),
+                contentAlignment = Alignment.Center,
+            ) { Text(n, T.sm.copy(color = if (i == current) c.fg else c.muted, fontWeight = FontWeight.Medium)) }
+        }
     }
 }
 
@@ -265,37 +270,35 @@ fun Header(m: AppModel) {
 private fun TextRow(text: String, onClick: () -> Unit) =
     Text(text, T.sm.copy(color = T.c.fg, fontSize = 15.sp), Modifier.fillMaxWidth().clip(Block).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 11.dp), maxLines = 1)
 
-/** One outlined pill across the width: Home, Inbox, Threads, New. The current slot shows its name. */
+/** One outlined pill across the width: Threads, Inbox, New thread. Icons only; the current one sits on a tint. */
 @Composable
 fun Dock(m: AppModel) {
     val c = T.c
     Row(
         Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 10.dp).clip(Pill).border(1.dp, c.line, Pill).padding(4.dp),
-        horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
-        DockSlot(m, Screen.Home, "Home", Icons.home)
-        DockSlot(m, Screen.Inbox, "Inbox", Icons.inbox, count = m.approvals.size)
         DockSlot(m, Screen.Threads, "Threads", Icons.threads)
-        DockSlot(m, Screen.New, "New", Icons.new)
+        DockSlot(m, Screen.Inbox, "Inbox", Icons.inbox, count = m.approvals.size)
+        DockSlot(m, Screen.New, "New thread", Icons.new)
     }
 }
 
 @Composable
-fun DockSlot(m: AppModel, s: Screen, label: String, icon: String, count: Int = 0) {
+fun RowScope.DockSlot(m: AppModel, s: Screen, label: String, icon: String, count: Int = 0) {
     val c = T.c
     val on = m.screen == s
     Box(
-        Modifier.height(44.dp).widthIn(min = 56.dp).clip(Pill).background(if (on) c.tint2 else Color.Transparent)
-            .clickable { m.go(s) }.padding(horizontal = if (on) 16.dp else 0.dp),
+        Modifier.weight(1f).height(44.dp).clip(Pill).background(if (on) c.tint2 else Color.Transparent)
+            .clickable(onClickLabel = label) { m.go(s) },
         contentAlignment = Alignment.Center,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box {
             Glyph(icon, if (on) c.fg else c.muted, 22.dp)
-            if (on) Text(label, T.sm.copy(color = c.fg, fontSize = 13.5.sp, fontWeight = FontWeight.Medium))
-        }
-        if (count > 0) Box(Modifier.align(Alignment.TopEnd).padding(top = 3.dp, end = if (on) 0.dp else 6.dp)) {
-            Box(Modifier.sizeIn(minWidth = 17.dp, minHeight = 17.dp).clip(Pill).background(c.fg).padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
-                Text("$count", T.xs.copy(color = c.bg, fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Medium))
+            if (count > 0) Box(Modifier.align(Alignment.TopEnd).offset(x = 12.dp, y = (-7).dp)) {
+                Box(Modifier.sizeIn(minWidth = 17.dp, minHeight = 17.dp).clip(Pill).background(c.fg).padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
+                    Text("$count", T.xs.copy(color = c.bg, fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Medium))
+                }
             }
         }
     }
@@ -331,34 +334,14 @@ fun Empty(title: String, line: String = "") {
     }
 }
 
-// ---------- Home ----------
-
-@Composable
-fun HomeScreen(m: AppModel) {
-    Column(Modifier.fillMaxSize()) {
-        Header(m)
-        Refreshable(m) {
-            LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
-                if (m.approvals.isNotEmpty()) {
-                    item { Label("Approvals · ${m.approvals.size}", Modifier.padding(top = 8.dp, bottom = 2.dp)) }
-                    items(m.approvals, key = { "a" + it.uri }) { ApprovalRow(m, it, full = false) }
-                }
-                item { Label("Recent", Modifier.padding(top = 22.dp, bottom = 2.dp)) }
-                if (m.threads.isEmpty()) item { Text("No threads yet.", T.sm.copy(color = T.c.muted), Modifier.padding(vertical = 12.dp)) }
-                items(m.threads.take(3), key = { "t" + it.rkey }) { ThreadRow(m, it) }
-            }
-        }
-    }
-}
-
 // ---------- Inbox ----------
 
 @Composable
 fun InboxScreen(m: AppModel) {
     LaunchedEffect(Unit) { m.refreshInbox() }
     Column(Modifier.fillMaxSize()) {
-        Header(m)
-        Tabs(listOf("Approvals", "Done"), if (m.inboxDone) 1 else 0, { m.inboxDone = it == 1 }, Modifier.padding(start = 20.dp, top = 6.dp, bottom = 8.dp))
+        Header(m, "Inbox")
+        Segments(listOf("Approvals", "Done"), if (m.inboxDone) 1 else 0, { m.inboxDone = it == 1 }, Modifier.padding(start = 16.dp, top = 2.dp, bottom = 8.dp))
         Refreshable(m) {
             LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
                 if (!m.inboxDone) {
@@ -444,9 +427,10 @@ fun ThreadsScreen(m: AppModel) {
     val c = T.c
     val focus = remember { FocusRequester() }
     Column(Modifier.fillMaxSize()) {
-        Header(m)
-        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 6.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Tabs(listOf("Active", "All"), if (m.threadsAll) 1 else 0, { m.threadsAll = it == 1 }, Modifier.weight(1f))
+        Header(m, "Threads")
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Segments(listOf("Active", "All"), if (m.threadsAll) 1 else 0, { m.threadsAll = it == 1 })
+            Spacer(Modifier.weight(1f))
             Round(36.dp, onClick = { m.search = if (m.search == null) "" else null }) { Glyph(if (m.search == null) Icons.search else Icons.x, it, 18.dp) }
         }
         m.search?.let { q ->
@@ -515,10 +499,10 @@ fun NewScreen(m: AppModel) {
     val c = T.c
     val h = m.home
     Column(Modifier.fillMaxSize()) {
-        Header(m)
+        Header(m, "New thread")
         LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp), verticalArrangement = Arrangement.Bottom) {
-            item {
-                Text(h?.greeting?.ifBlank { null } ?: "What's next?", T.title.copy(color = c.fg, fontSize = 30.sp, lineHeight = 36.sp), Modifier.padding(top = 24.dp, bottom = 18.dp))
+            h?.greeting?.takeIf { it.isNotBlank() }?.let { g ->
+                item { Text(g, T.name.copy(color = c.fg), Modifier.padding(top = 16.dp, bottom = 12.dp)) }
             }
             h?.ideas?.let { ideas ->
                 items(ideas.size) { i ->
@@ -868,14 +852,11 @@ fun SettingsScreen(m: AppModel) {
     val ctx = LocalContext.current
     val s = m.session
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Round(40.dp, onClick = { m.go(Screen.Home) }) { Glyph(Icons.back, it, 20.dp) }
-            Text("Settings", T.name.copy(color = c.fg, fontSize = 17.sp))
-        }
+        Header(m, "Settings") { Round(36.dp, onClick = { m.go(Screen.Threads) }) { Glyph(Icons.x, it, 18.dp) } }
         LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
             item {
                 Column(Modifier.padding(top = 8.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(s?.handle.orEmpty(), T.big.copy(color = c.fg), maxLines = 1)
+                    Text(s?.handle.orEmpty(), T.name.copy(color = c.fg), maxLines = 1)
                     credit(s)?.let { Text(it, T.sm.copy(color = c.muted)) }
                 }
             }
@@ -884,7 +865,7 @@ fun SettingsScreen(m: AppModel) {
                 items(session.agents, key = { "agent:$it" }) { a ->
                     Column(
                         Modifier.fillMaxWidth().clip(Block).background(if (a == m.agent) c.tint else Color.Transparent)
-                            .clickable { m.selectAgent(a); m.go(Screen.Home) }.padding(horizontal = 12.dp, vertical = 10.dp),
+                            .clickable { m.selectAgent(a); m.go(Screen.Threads) }.padding(horizontal = 12.dp, vertical = 10.dp),
                     ) {
                         Text(m.label(a), T.name.copy(color = c.fg, fontSize = 17.sp, lineHeight = 22.sp), maxLines = 1)
                         val h = m.handle(a)
@@ -906,14 +887,8 @@ fun SettingsScreen(m: AppModel) {
                     Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         Glyph(Icons.settings, c.fg, 20.dp)
                         Text("Theme", T.sm.copy(color = c.fg, fontSize = 15.sp), Modifier.weight(1f))
-                        Row(Modifier.clip(Pill).border(1.dp, c.line, Pill).padding(3.dp)) {
-                            listOf("system" to "System", "light" to "Light", "dark" to "Dark").forEach { (k, n) ->
-                                Box(
-                                    Modifier.height(28.dp).clip(Pill).background(if (m.theme == k) c.tint2 else Color.Transparent).clickable { m.pickTheme(k) }.padding(horizontal = 12.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) { Text(n, T.xs.copy(color = if (m.theme == k) c.fg else c.muted, fontWeight = FontWeight.Medium)) }
-                            }
-                        }
+                        val modes = listOf("system" to "System", "light" to "Light", "dark" to "Dark")
+                        Segments(modes.map { it.second }, modes.indexOfFirst { it.first == m.theme }, { m.pickTheme(modes[it].first) })
                     }
                     Hairline()
                 }
