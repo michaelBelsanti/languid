@@ -23,6 +23,8 @@ export interface InboxDeps {
   signInAfter?: (h: Harness, requestUri: string) => Promise<string | undefined>
   /** Access the owner allowed for agents on their account that no sign-in has granted yet: one Inbox card each. */
   pendingSignIns?: (did: string) => Promise<PendingSignIn[]>
+  /** Each agent's replies waiting on the owner's 👍/👎 in Training (the Inbox means you). */
+  toReview?: (did: string) => Promise<{ agent: string; label: string; count: number }[]>
   /** Pairing requests waiting on the owner's Discord and Telegram bots (src/inbound/pairing.ts). */
   pairings?: (did: string) => PairingRow[]
   /** Approve or deny one; false when it's gone or expired. */
@@ -31,7 +33,7 @@ export interface InboxDeps {
 
 export function inboxRoutes(ctx: PageCtx, deps: InboxDeps): Route[] {
   const { reads, log, signedInPage, readText, writePage, seeOther, issueNotice, takeNotice } = ctx
-  const { store, answerApproval, ownerApprovals, invites, undoInstructions, signInAfter, pendingSignIns, pairings, answerPairing } = deps
+  const { store, answerApproval, ownerApprovals, invites, undoInstructions, signInAfter, pendingSignIns, pairings, answerPairing, toReview } = deps
 
   async function inboxRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = signedInPage(req, res, ip, true)
@@ -137,12 +139,12 @@ export function inboxRoutes(ctx: PageCtx, deps: InboxDeps): Route[] {
       }
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the buttons on the page.</p>'))
-    const [items, waitingInvites, signIns] = await Promise.all([ownerApprovals(who.did), invites ? invites(who.did).catch(() => []) : Promise.resolve([]), pendingSignIns ? pendingSignIns(who.did).catch(() => []) : Promise.resolve([])])
+    const [items, waitingInvites, signIns, reviews] = await Promise.all([ownerApprovals(who.did), invites ? invites(who.did).catch(() => []) : Promise.resolve([]), pendingSignIns ? pendingSignIns(who.did).catch(() => []) : Promise.resolve([]), toReview ? toReview(who.did).catch(() => []) : Promise.resolve([])])
     const consume = req.method === 'GET'
     const done = takeNotice(who.did, '/inbox', 'done', url.searchParams.get('done'), consume)
     const error = takeNotice(who.did, '/inbox', 'error', url.searchParams.get('error'), consume)
     const undo = done && url.searchParams.get('undo')
-    return writePage(req, res, inboxPage({ items, invites: waitingInvites, signIns, pairings: pairings?.(who.did) ?? [], now: Date.now(), notice: error ? { text: error, error: true } : done ? { text: done } : undefined, ...(undo && Object.hasOwn(reads.view().agents, undo) ? { undo } : {}) }))
+    return writePage(req, res, inboxPage({ items, invites: waitingInvites, signIns, reviews, pairings: pairings?.(who.did) ?? [], now: Date.now(), notice: error ? { text: error, error: true } : done ? { text: done } : undefined, ...(undo && Object.hasOwn(reads.view().agents, undo) ? { undo } : {}) }))
   }
 
   return [

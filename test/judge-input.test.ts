@@ -173,5 +173,32 @@ test('replies a check fails though they counted as good go to the owner; their �
   // On the Training page: the reply, what failed it, one tap each way.
   const { trainingPage } = await import('../src/training-page.ts')
   const html = String(trainingPage({ runs: [], now: Date.parse("2026-12-10T00:00:00Z"), cases: [{ agent: 'void.example', name: 'void', sources: {}, holdout: 0, evals: 0, disputed: [{ episode: 'b', checks: ['No dashes'], message: 'q b', reply: 'reply b — with a dash' }] }] }).body)
-  assert.match(html, /<blockquote>q b<\/blockquote><p>reply b — with a dash<\/p>[\s\S]*Failed No dashes[\s\S]*name="verdict" value="good"><button aria-label="Good reply"[\s\S]*name="verdict" value="bad"><button aria-label="Bad reply"/)
+  assert.match(html, /<h2>Replies to review<\/h2>[\s\S]*<blockquote>q b<\/blockquote><p>reply b — with a dash<\/p>[\s\S]*<span class="k-tag bad"><i aria-hidden="true"><\/i>No dashes<\/span>[\s\S]*name="verdict" value="bad">[\s\S]*👎 Bad reply[\s\S]*name="verdict" value="good">[\s\S]*👍 Good reply/)
+  assert.ok(html.indexOf('Replies to review') < html.indexOf('<h2>Cases'), 'at the top, before the runs and cases')
+})
+
+test('known-good replies are the agent’s replies to other people, never its owner chats (drafting, answering corrections)', async () => {
+  const { validateChecks } = await import('../src/episode-checks.ts')
+  const send = (t: string) => ({ name: 'send_message', args: { text: t }, text: '{}' })
+  const outward = ['a', 'b'].map((id) => ep({ id, thread: `t-${id}`, kind: 'inbound', channel: 'bluesky', messages: [{ role: 'user', text: `q ${id}` }], recorded: [send(`reply ${id}`)] }))
+  const chat = ep({ id: 'c', thread: 't-c', kind: 'inbound', channel: 'chat', messages: [{ role: 'user', text: 'Too contracted. Try again.' }], recorded: [], recordedReply: 'You are right, here is the fix.' })
+  const crit = [{ name: 'standard:x', title: 'X', question: 'Q?' }]
+  const seen: string[] = []
+  const judge = { askAll: async (qs: string[], step: string) => (seen.push(step), qs.map(() => 'yes' as const)) }
+  const v = await validateChecks({ contexts: { c: { system: 's', tools: [] } }, episodes: [...outward, chat] } as never, crit as never, judge)
+  assert.deepEqual(v['standard:x'].good, [2, 2])
+  assert.ok(!seen.some((s) => s.includes('Too contracted')), 'the owner chat is never a known-good moment')
+})
+
+test('a check’s own page: its question, good x/y · bad x/y, the replies it disagreed with; the Inbox counts replies to review', async () => {
+  const { checkPage } = await import('../src/training-page.ts')
+  const html = String(checkPage({ agent: 'void', who: 'void.example', check: { name: 'eval:voice', title: 'Voice', question: 'Does the reply break this eval?', goodOf: [4, 10], badOf: [1, 1], flagged: true }, failedGood: [{ episode: 'e1', checks: ['eval:voice'], message: 'hi', reply: 'a reply — dash' }], passedBad: [] }).body)
+  assert.match(html, /<h1>Voice <span class="k-tag bad"><i aria-hidden="true"><\/i>Not validated<\/span><\/h1><p>good 4\/10 · bad 1\/1<\/p>/)
+  assert.match(html, /<h2>Question<\/h2>[\s\S]*Does the reply break this eval\?/)
+  assert.match(html, /<h2>Good replies it failed<\/h2>[\s\S]*a reply — dash[\s\S]*name="back" value="\/training\/void\/checks\/eval%3Avoice"/)
+  assert.doesNotMatch(html, /Bad replies it passed/)
+  const { inboxPage } = await import('../src/inbox-page.ts')
+  const inbox = String(inboxPage({ items: [], reviews: [{ agent: 'void', label: 'void.example', count: 5 }], now: 0 }).body)
+  assert.match(inbox, /void\.example · 5 replies to review[\s\S]*href="\/training#review">Review<\/a>/)
+  assert.doesNotMatch(inbox, /Inbox zero/)
 })

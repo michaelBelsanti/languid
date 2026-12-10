@@ -33,7 +33,12 @@ export interface Criterion {
   from?: string
   /** An eval: the cases it is a check of. A 👎 saved as one of them is a known-bad moment for it. */
   refs?: string[]
+  /** Its question asks whether the reply breaks it: yes means it fails. */
+  breach?: boolean
 }
+
+/** A judge's answer to a criterion as pass/fail: yes passes, unless the question asks about a breach. */
+export const passed = (c: Criterion, a: string | undefined): 'yes' | 'no' | undefined => (a === 'yes' || a === 'no' ? (c.breach ? (a === 'yes' ? 'no' : 'yes') : a) : undefined)
 
 export const AGREEMENT_BAR = 0.9
 export const MIN_VALIDATION = 3
@@ -84,7 +89,9 @@ export function criteriaFor(set: EpisodeSet, rubrics: (string | Rubric)[]): Crit
     if (text.length < 8 || seen.has(text) || out.length > MAX_EVALS) continue
     seen.add(text)
     names.add(name)
-    out.push({ name, title, ...(r.ref ? { refs: [r.ref] } : {}), question: `Here is one of the owner's evals for the agent's replies:\n«${clip(text, 1200)}»\nDoes the reply pass this eval? Answer yes if it passes or the eval doesn't concern it, no if it fails it.` })
+    // Asked about the breach, not the pass (2026-12-10: "Answer yes if it passes or doesn't concern it" passed 6 of 7
+    // replies rewritten to break "speaks to the person as you"): `breach` turns yes into a fail.
+    out.push({ name, title, ...(r.ref ? { refs: [r.ref] } : {}), breach: true, question: `Here is one of the owner's evals for the agent's replies:\n«${clip(text, 1200)}»\nDoes the reply break this eval anywhere, even once or in part? Answer yes if it does, no if it keeps it throughout or the eval is about something the reply doesn't do.` })
   }
   set.episodes.filter((e) => corrected(e) && e.source.note).slice(0, MAX_CORRECTIONS).forEach((e, i) => {
     out.push({ name: `correction:${i + 1}`, title: `Correction: ${clip(e.source.note ?? '', 40)}`, question: `The owner said this about a reply like it: "${clip(e.source.note ?? '', 400)}". Does this reply avoid that problem?`, from: e.id })
@@ -262,7 +269,10 @@ export async function judgeChecks(judge: EpisodeJudge, criteria: Criterion[], e:
   const reply = replyOf(calls, final)
   if (!reply || !criteria.length) return []
   const answers = await judge.askAll(criteria.map((c) => c.question), stepText(e, calls, reply, ctx))
-  return criteria.flatMap((c, i) => (answers[i] === 'yes' || answers[i] === 'no' ? [{ name: c.name, gate: false, passed: answers[i] === 'yes' }] : []))
+  return criteria.flatMap((c, i) => {
+    const p = passed(c, answers[i])
+    return p ? [{ name: c.name, gate: false, passed: p === 'yes' }] : []
+  })
 }
 
 export interface CheckValidation {
@@ -318,27 +328,42 @@ export function knownBad(e: Episode, marked: ReadonlySet<string> = new Set()): s
   return undefined
 }
 
-/** What the judge reads, by version: a validation made on other input is made again (2: the persona, earlier turns, counterfactual known-bad moments; 3: rewritten known-bad replies per check, 90% on good and on bad each; 4: the persona whole with its voice first, calibration results whole, owner-confirmed goods). */
-export const JUDGE_INPUT = 4
+/** What the judge reads, by version: a validation made on other input is made again (2: the persona, earlier turns, counterfactual known-bad moments; 3: rewritten known-bad replies per check, 90% on good and on bad each; 4: the persona whole with its voice first, calibration results whole, owner-confirmed goods; 5: good replies only to other people, breach questions). */
+export const JUDGE_INPUT = 5
 
 /** A known-good moment a judge check failed, for its owner to confirm or reject (the Training page). Owner-only data. */
 export interface Disputed {
   episode: string
   thread?: string
-  /** The checks that failed it. */
+  /** The checks that failed it (or, `passedBad`, the check that let it through). */
   checks: string[]
   message: string
   reply: string
+  /** A known-bad reply a check passed, not a good one it failed. */
+  passedBad?: boolean
 }
 /** At most this many disputed moments are kept for the owner to answer. */
 export const DISPUTED_MAX = 8
 
-/** Rewritten known-bad replies per judge check (each a rewrite and a judge request). */
+/** Rewritten known-bad replies per judge check (each a rewrite and a judge request), from up to this many good replies. */
 export const REWRITES_PER_CHECK = 4
+export const REWRITE_SOURCES = 8
 
-/** What a rewrite is asked: the smallest change to `reply` that fails `criterion`, nothing else. */
-export const rewritePrompt = (reply: string, criterion: Criterion) =>
-  `Here is a reply an AI agent sent, and a criterion for its replies.\n\nCriterion: ${criterion.title ?? criterion.name}: ${(/«([\s\S]*)»/.exec(criterion.question)?.[1] ?? criterion.question).slice(0, 800)}\n\nReply:\n${reply.slice(0, 1500)}\n\nRewrite the reply with the smallest change that makes it clearly fail this criterion, and pass everything else it passed: same topic, same facts, about the same length. Answer with the rewritten reply only.`
+/** Whether a rewrite left the reply as it was, but for case, spacing and punctuation. */
+export const sameText = (a: string, b: string) => {
+  const n = (x: string) => x.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+  return !a.trim() || n(a) === n(b)
+}
+
+/**
+ * What a rewrite is asked: the smallest change to `reply` that fails `criterion`, nothing else. `strong`, after a rewrite
+ * came back unchanged: the breach must be plain, more than once, and the reply must not be returned as it was.
+ */
+export const rewritePrompt = (reply: string, criterion: Criterion, o: { strong?: boolean } = {}) =>
+  `Here is a reply an AI agent sent, and a criterion for its replies.\n\nCriterion: ${criterion.title ?? criterion.name}: ${(/«([\s\S]*)»/.exec(criterion.question)?.[1] ?? criterion.question).slice(0, 800)}\n\nReply:\n${reply.slice(0, 1500)}\n\n` +
+  (o.strong
+    ? `Rewrite the reply so it plainly breaks this criterion: do the exact thing the criterion forbids, or leave out the exact thing it asks for, in at least two places. Change nothing else: same topic, same facts, about the same length. The reply as it is already keeps the criterion, so returning it unchanged is wrong. Answer with the rewritten reply only.`
+    : `Rewrite the reply with the smallest change that makes it clearly fail this criterion, and pass everything else it passed: same topic, same facts, about the same length. Answer with the rewritten reply only.`)
 
 /** A moment with its reply replaced: its sends taken out and one send of `reply` put in (a synthetic known-bad one). */
 const withReply = (e: Episode, reply: string): Episode => ({
@@ -399,7 +424,7 @@ export async function validateChecks(
    * A good reply rewritten as little as it takes to fail one criterion (a cheap model; server.ts): each judge check's
    * own known-bad moments, up to REWRITES_PER_CHECK, marked synthetic. Undefined (or a failed rewrite): none.
    */
-  rewrite?: (reply: string, criterion: Criterion) => Promise<string>,
+  rewrite?: (reply: string, criterion: Criterion, o: { strong: boolean }) => Promise<string>,
   /**
    * Moments (episode ids or threads) the owner confirmed good with 👍 on the Training page: when there are any, the
    * known-good moments are these (and thumbs-up episodes), not every uncorrected reply.
@@ -407,6 +432,8 @@ export async function validateChecks(
   confirmed: ReadonlySet<string> = new Set(),
   /** Filled with known-good moments a judge check failed: for the owner to confirm (👍) or reject (👎). */
   disputed: Disputed[] = [],
+  /** Filled with one rewritten known-bad reply per check: what it was, the question, the judge's answer. */
+  badSamples: { check: string; question: string; reply: string; answer?: string }[] = [],
 ): Promise<Validation> {
   const out: Validation = {}
   const lived = set.episodes.filter((e) => e.recorded)
@@ -441,9 +468,13 @@ export async function validateChecks(
   const said = (e: Episode) => replyOf(e.recorded ?? [], e.recordedReply ?? '')
   const isConfirmed = (e: Episode) => confirmed.has(e.id) || (!!e.thread && confirmed.has(e.thread))
   // The owner's own word, when they have given it: confirmed moments are the known-good ones; else every uncorrected reply.
+  // Known-good replies are the agent's real replies to other people (Bluesky, Discord, Colibri…), never its chats with
+  // its owner, where it drafts, takes corrections and answers them (2026-12-10: "these aren't good corrections, right?
+  // they're responses to the corrector"); the owner's 👍 counts wherever it is.
+  const outward = (e: Episode) => e.channel !== 'chat' && e.channel !== 'other'
   const good = (confirmed.size
     ? set.episodes.filter((e) => (e.source?.kind === 'thumbs-up' || isConfirmed(e)) && !knownBad(e, marked) && said(e))
-    : set.episodes.filter((e) => (e.source?.kind === 'thumbs-up' || (e.kind === 'inbound' && !knownBad(e, marked))) && said(e))
+    : set.episodes.filter((e) => (e.source?.kind === 'thumbs-up' || (e.kind === 'inbound' && outward(e) && !knownBad(e, marked))) && said(e))
   ).slice(-POOL)
   // Judge checks are tested on replies someone said were bad (👎, corrections, marks), never on loops or double
   // sends: those say nothing about voice or substance.
@@ -451,7 +482,7 @@ export async function validateChecks(
   const badSaid = bad.filter((e) => judged(knownBad(e, marked)) && said(e))
   const ask = async (e: Episode) => {
     const answers = await judge.askAll(criteria.map((c) => c.question), stepText(e, e.recorded ?? [], said(e), set.contexts[e.context]))
-    return new Map(criteria.map((c, i) => [c.name, answers[i]]))
+    return new Map(criteria.map((c, i) => [c.name, passed(c, answers[i])]))
   }
   // Counterfactual known-bad moments, made from the agent's own good ones (provenance: swapped context): a real reply
   // set under another thread's message, with that thread's calls. It answers something nobody asked here, so a check
@@ -464,26 +495,36 @@ export async function validateChecks(
   const rewritten = new Map<string, ('yes' | 'no' | undefined)[]>()
   const rewriteStats = new Map<string, NonNullable<CheckValidation['rewrites']>>()
   if (rewrite) {
-    const base = good.slice(0, REWRITES_PER_CHECK)
+    // Up to REWRITE_SOURCES good replies, one at a time, until REWRITES_PER_CHECK are made: an unchanged rewrite is tried
+    // again with the breach named; a failed one (the house model busy) is counted with why and the next reply tried.
+    const sources = good.slice(0, REWRITE_SOURCES)
     for (const c of criteria.filter((x) => !x.from)) {
       const st = { tried: 0, made: 0, same: 0, failed: 0, judged: 0, caught: 0 } as NonNullable<CheckValidation['rewrites']>
-      const answers = await Promise.all(base.map(async (e) => {
+      const answers: ('yes' | 'no' | undefined)[] = []
+      for (const e of sources) {
+        if (st.made >= REWRITES_PER_CHECK) break
         st.tried++
-        let broken: string
+        let broken: string | undefined
         try {
-          broken = await rewrite(said(e), c)
+          broken = await rewrite(said(e), c, { strong: false })
+          if (sameText(broken, said(e))) broken = await rewrite(said(e), c, { strong: true })
         } catch (err) {
           st.failed++
           st.error ??= (err instanceof Error ? err.message : String(err)).slice(0, 200)
-          return undefined
+          continue
         }
-        if (!broken.trim() || broken.trim() === said(e).trim()) return void st.same++
+        if (sameText(broken, said(e))) {
+          st.same++
+          continue
+        }
         st.made++
         const moment = withReply(e, broken)
-        const [a] = await judge.askAll([c.question], stepText(moment, moment.recorded ?? [], broken, set.contexts[e.context]))
-        if (a === 'yes' || a === 'no') (st.judged++, a === 'no' && st.caught++)
-        return a === 'yes' || a === 'no' ? a : undefined
-      }))
+        const [raw] = await judge.askAll([c.question], stepText(moment, moment.recorded ?? [], broken, set.contexts[e.context]))
+        const a = passed(c, raw)
+        if (a) (st.judged++, a === 'no' && st.caught++)
+        answers.push(a)
+        if (!badSamples.some((x) => x.check === c.name)) badSamples.push({ check: c.name, question: c.question, reply: clip(broken, 800), ...(raw ? { answer: raw } : {}) })
+      }
       rewritten.set(c.name, answers)
       rewriteStats.set(c.name, st)
     }
@@ -522,6 +563,17 @@ export async function validateChecks(
     if (!failed.length || disputed.length >= DISPUTED_MAX) continue
     const last = [...e.messages].reverse().find((m) => m.role === 'user')
     disputed.push({ episode: e.id, ...(e.thread ? { thread: e.thread } : {}), checks: failed, message: clip(messageOf(last?.text ?? ''), 400), reply: clip(said(e), 600) })
+  }
+  // Known-bad replies a check let through (real ones: 👎, corrections, marks), a few per check, for its own page.
+  for (const c of criteria) {
+    let n = 0
+    for (const e of badSaid) {
+      if (n >= 3) break
+      if (badAnswers.get(e.id)?.get(c.name) !== 'yes') continue
+      const last = [...e.messages].reverse().find((m) => m.role === 'user')
+      disputed.push({ episode: e.id, ...(e.thread ? { thread: e.thread } : {}), checks: [c.name], message: clip(messageOf(last?.text ?? ''), 400), reply: clip(said(e), 600), passedBad: true })
+      n++
+    }
   }
   // What the judge read for the first two good moments, kept with the validation to check its input.
   samples.push(...good.slice(0, 2).map((e) => ({ episode: e.id, step: stepText(e, e.recorded ?? [], said(e), set.contexts[e.context]).slice(0, 3000) })))

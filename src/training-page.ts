@@ -1,7 +1,6 @@
 // The Training pages (src/training.ts): every run of the owner's agents, a new run, and one run.
 // Mockup Cameron picked on 2026-12-09 (its own rail item).
 
-import { MIN_BAD } from './episode-checks.ts'
 import { ABSOLUTE_BARS, BASES, checkName, STOP_BAR, lastPointStep, METHODS, runStatusLine, READY_METHODS, TRAINING_PATH, type GateState, type Promotion, type RunView, type TrainCheckpoint, type TrainRun } from './training.ts'
 import { CHEVRON, KIT_CSS, notice, section, tag } from './ui-kit.ts'
 import { ago, esc, toast, page, type Page } from './web.ts'
@@ -52,7 +51,9 @@ const CSS =
   '.tr-base{display:block;font-size:var(--t-sm);color:var(--muted);padding-top:var(--s-1)}' +
   '.tr-disp{padding:0 var(--s-2) var(--s-3)}.tr-disp ul{list-style:none;margin:0;padding:0;display:grid;gap:var(--s-3)}.tr-disp li{margin:0;padding:var(--s-3);border:var(--hairline) solid var(--hair);border-radius:var(--r-block)}.tr-disp li::before{content:none}' +
   '.tr-disp blockquote{margin:0 0 var(--s-2);padding-left:var(--s-3);border-left:2px solid var(--hair);color:var(--muted);font-size:var(--t-sm);white-space:pre-wrap}.tr-disp p{margin:0;white-space:pre-wrap}' +
-  '.tr-disp-do{display:flex;align-items:center;gap:var(--s-2);padding-top:var(--s-2)}.tr-disp-do .k-sub{flex:1;font-size:var(--t-sm);color:var(--muted)}.tr-disp-do form{margin:0}.tr-disp-do button{height:var(--control);min-width:2.75rem}' +
+  '.tr-disp-do{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2);padding-top:var(--s-3)}.tr-disp-do .tr-tags{flex:1;justify-content:flex-start}.tr-disp-do form{margin:0}.tr-disp-do button{height:var(--control)}' +
+  '.tr-who{margin:0 0 var(--s-2);font-size:var(--t-xs);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}.tr-disp details{margin-top:var(--s-3)}.tr-disp details>summary{list-style:none;cursor:pointer;width:fit-content;display:inline-flex;align-items:center;height:var(--control);padding:0 var(--s-4);border:var(--hairline) solid var(--muted);border-radius:var(--r-pill);font-size:var(--t-sm)}.tr-disp details>summary:hover{border-color:var(--fg);background:var(--tint2)}.tr-disp details>ul{margin-top:var(--s-3)}.tr-disp details>summary::-webkit-details-marker{display:none}.tr-disp details[open]>summary{display:none}' +
+  '.tr-chev{display:inline-flex;vertical-align:middle;margin-left:var(--s-2);color:var(--faint)}.tr-chev svg{width:1rem;height:1rem}.tr-val td a{color:inherit;text-decoration:none}.tr-val td a:hover{text-decoration:underline}.tr-q{margin:0;white-space:pre-wrap;font-size:var(--t-sm)}' +
   '.k-head h1 .k-tag{vertical-align:middle;margin-left:var(--s-2)}.tr-ckrow{align-items:center}.tr-step{font-size:var(--t-sm);color:var(--muted)}' +
   '.tr-nums{display:flex;flex-wrap:wrap;gap:var(--s-1) var(--s-4);font-size:var(--t-sm);color:var(--muted);font-variant-numeric:tabular-nums;padding-top:var(--s-1)}.tr-nums b{font-weight:var(--w-medium);color:var(--fg)}.tr-nums .miss b{color:var(--red)}.tr-nums .miss b::after{content:" \\2715";font-size:.8em}' +
   '.tr-state{flex:none}.tr-ckrow .k-do button{height:var(--control)}' +
@@ -103,7 +104,7 @@ export interface AgentCases {
   /** Replies counted as good that a check failed: the owner says which is right (👍 the reply, 👎 it). */
   disputed?: { episode: string; checks: string[]; message: string; reply: string }[]
   /** Each check's validation: agreement (0 to 1) over how many moments, and whether it is flagged (left out of rewards and the gate). */
-  checks?: { name: string; title?: string; question?: string; agreement: number; moments: number; bad?: number; exact?: boolean; flagged: boolean }[]
+  checks?: { name: string; title?: string; question?: string; agreement: number; moments: number; bad?: number; goodOf?: [number, number]; badOf?: [number, number]; exact?: boolean; flagged: boolean }[]
 }
 
 export function trainingPage(v: { runs: { key: string; run: TrainRun }[]; now: number; cases?: AgentCases[]; handles?: Record<string, string>; safety?: { refused: number; since: string }; notice?: { text: string; error?: boolean } }): Page {
@@ -118,29 +119,24 @@ export function trainingPage(v: { runs: { key: string; run: TrainRun }[]; now: n
   }
   const active = v.runs.filter((r) => r.run.status === 'queued' || r.run.status === 'running')
   const ended = v.runs.filter((r) => !active.includes(r))
-  // A reply a check failed though it counted as good: one tap says whether the reply or the check is wrong.
-  const disputedList = (agent: string, list: NonNullable<AgentCases['disputed']>) =>
-    `<div class="tr-disp"><p class="k-tip">Good replies?</p><ul>${list
-      .map((d) => {
-        const vote = (verdict: 'good' | 'bad', label: string, glyph: string) =>
-          `<form method="post" action="${TRAINING_PATH}"><input type="hidden" name="action" value="confirm"><input type="hidden" name="agent" value="${esc(agent)}"><input type="hidden" name="ref" value="${esc(d.episode)}"><input type="hidden" name="verdict" value="${verdict}"><button aria-label="${label}" title="${label}">${glyph}</button></form>`
-        return `<li><blockquote>${esc(d.message)}</blockquote><p>${esc(d.reply)}</p><div class="tr-disp-do"><span class="k-sub">Failed ${esc(d.checks.join(', '))}</span>${vote('good', 'Good reply', '👍')}${vote('bad', 'Bad reply', '👎')}</div></li>`
-      })
-      .join('')}</ul></div>`
   const caseRow = (c: AgentCases) => {
     const tags = Object.entries(c.sources).filter(([, n]) => n > 0).map(([k, n]) => tag(`${n} ${SOURCE_NAME[k] ?? k}`)).join(' ')
     const total = Object.values(c.sources).reduce((a, n) => a + n, 0)
     // Each check's validation on the agent's own moments: how many it judged as expected, of how many. Never a share of nothing.
+    // Each check: good x/y · bad x/y (Exact when nothing was judged), Not validated when it is out; it opens its page.
     const agree = (k: NonNullable<AgentCases['checks']>[number]) =>
-      k.exact && !k.moments ? 'Exact' : !k.exact && (k.bad ?? 0) < MIN_BAD ? `Not validated (bad ${k.bad ?? 0})` : k.moments ? `${Math.round(k.agreement * k.moments)}/${k.moments} agree` : 'Not validated'
+      k.goodOf || k.badOf ? `good ${k.goodOf?.[0] ?? 0}/${k.goodOf?.[1] ?? 0} · bad ${k.badOf?.[0] ?? 0}/${k.badOf?.[1] ?? 0}` : k.exact ? 'Exact' : 'No moments'
     const checks = (c.checks ?? [])
-      .map((k) => `<tr><td title="${esc(k.question ?? '')}">${esc(k.title ?? checkName(k.name))}</td><td class="n">${agree(k)}</td><td>${k.flagged && !k.exact && k.name !== 'stopped' ? tag('Left out', 'bad') : ''}</td></tr>`)
+      .map((k) => {
+        const href = c.name ? `${TRAINING_PATH}/${encodeURIComponent(c.name)}/checks/${encodeURIComponent(k.name)}` : ''
+        const cell = (x: string) => (href ? `<a href="${href}">${x}</a>` : x)
+        return `<tr><td title="${esc(k.question ?? '')}">${cell(esc(k.title ?? checkName(k.name)))}</td><td class="n">${agree(k)}</td><td>${k.flagged && !k.exact ? tag('Not validated', 'bad') : ''}${href ? `<a class="tr-chev" href="${href}" aria-label="Open">${CHEVRON}</a>` : ''}</td></tr>`
+      })
       .join('')
     return (
       `<li><div class="k-row"><span class="k-main"><span class="k-title">${esc(c.agent)}</span>` +
       `<span class="k-sub">${total ? `${total} episodes · ${c.holdout} held out` : 'No episodes'} · ${c.evals} held-out evals${c.baseline ? `<span class="tr-base">${esc(c.baseline)}</span>` : ''}</span></span><span class="tr-tags">${c.busy ? tag(c.busy, 'on') : ''}${tags}</span></div>` +
       (checks ? `<table class="tr-table tr-val"><thead><tr><th>Check</th><th class="n">Validation</th><th></th></tr></thead><tbody>${checks}</tbody></table>` : '') +
-      (c.disputed?.length && c.name ? disputedList(c.name, c.disputed) : '') +
       `</li>`
     )
   }
@@ -149,10 +145,50 @@ export function trainingPage(v: { runs: { key: string; run: TrainRun }[]; now: n
     : (active.length ? section('Running', `<ul class="k-list">${active.map(row).join('')}</ul>`) : '') +
       (ended.length ? section('Finished', `<ul class="k-list">${ended.map(row).join('')}</ul>`) : '')
   const cases = v.cases?.length ? section('Cases', `<ul class="k-list">${v.cases.map(caseRow).join('')}</ul>`) : ''
+  // Replies waiting on the owner, first: a check failed them though they were counted as good. Three shown, the rest folded.
+  const waiting = (v.cases ?? []).flatMap((c) => (c.name ? (c.disputed ?? []).map((d) => ({ agent: c.name!, who: c.agent, d })) : []))
+  const review = waiting.length
+    ? section(
+        'Replies to review',
+        `<div class="tr-disp" id="review"><ul>${waiting.slice(0, 3).map((x) => reviewCard(x.agent, x.who, x.d, TRAINING_PATH)).join('')}</ul>` +
+          (waiting.length > 3 ? `<details><summary class="k-btn">Show ${waiting.length - 3} more</summary><ul>${waiting.slice(3).map((x) => reviewCard(x.agent, x.who, x.d, TRAINING_PATH)).join('')}</ul></details>` : '') +
+          `</div>`,
+        `<span>${waiting.length}</span>`,
+      )
+    : ''
   return page(
     200,
     'Training · Languid',
-    `${KIT_CSS}${CSS}<div class="k-head"><div><h1>Training</h1>${v.runs.length ? `<p>${v.runs.length} run${v.runs.length === 1 ? '' : 's'}</p>` : ''}${v.safety ? `<p class="tr-safety">Eval safety · ${v.safety.refused ? `${tag(`${v.safety.refused} refused`, 'bad')}` : '0 real writes'} since ${esc(v.safety.since.slice(0, 16).replace('T', ' '))}</p>` : ''}</div><div class="k-acts"><a class="k-btn k-primary" href="${TRAINING_PATH}/new">New run</a></div></div>${toast(v.notice)}${body}${cases}`,
+    `${KIT_CSS}${CSS}<div class="k-head"><div><h1>Training</h1>${v.runs.length ? `<p>${v.runs.length} run${v.runs.length === 1 ? '' : 's'}</p>` : ''}${v.safety ? `<p class="tr-safety">Eval safety · ${v.safety.refused ? `${tag(`${v.safety.refused} refused`, 'bad')}` : '0 real writes'} since ${esc(v.safety.since.slice(0, 16).replace('T', ' '))}</p>` : ''}</div><div class="k-acts"><a class="k-btn k-primary" href="${TRAINING_PATH}/new">New run</a></div></div>${toast(v.notice)}${review}${body}${cases}`,
+    { path: TRAINING_PATH, app: true },
+  )
+}
+
+/** One reply for the owner to judge: the message (muted), the reply, a red tag per check that failed it, Bad and Good. */
+export function reviewCard(agent: string, who: string, d: { episode: string; checks: string[]; message: string; reply: string }, back: string): string {
+  const vote = (verdict: 'good' | 'bad', label: string, glyph: string) =>
+    `<form method="post" action="${TRAINING_PATH}"><input type="hidden" name="action" value="confirm"><input type="hidden" name="agent" value="${esc(agent)}"><input type="hidden" name="ref" value="${esc(d.episode)}"><input type="hidden" name="verdict" value="${verdict}"><input type="hidden" name="back" value="${esc(back)}"><button aria-label="${label}">${glyph} ${label}</button></form>`
+  return (
+    `<li><p class="tr-who">${esc(who)}</p><blockquote>${esc(d.message)}</blockquote><p>${esc(d.reply)}</p>` +
+    `<div class="tr-disp-do"><span class="tr-tags">${d.checks.map((c) => tag(c, 'bad')).join('')}</span>${vote('bad', 'Bad reply', '👎')}${vote('good', 'Good reply', '👍')}</div></li>`
+  )
+}
+
+/** One check's own page: its question, how it did on good and bad replies, and the replies it disagreed with. */
+export function checkPage(v: { agent: string; who: string; check: { name: string; title?: string; question?: string; goodOf?: [number, number]; badOf?: [number, number]; exact?: boolean; flagged: boolean }; failedGood: { episode: string; checks: string[]; message: string; reply: string }[]; passedBad: { episode: string; checks: string[]; message: string; reply: string }[]; notice?: { text: string; error?: boolean } }): Page {
+  const k = v.check
+  const back = `${TRAINING_PATH}/${encodeURIComponent(v.agent)}/checks/${encodeURIComponent(k.name)}`
+  const counts = `good ${k.goodOf?.[0] ?? 0}/${k.goodOf?.[1] ?? 0} · bad ${k.badOf?.[0] ?? 0}/${k.badOf?.[1] ?? 0}`
+  const list = (title: string, xs: typeof v.failedGood) =>
+    xs.length ? section(title, `<div class="tr-disp"><ul>${xs.map((d) => reviewCard(v.agent, v.who, { ...d, checks: [k.title ?? checkName(k.name)] }, back)).join('')}</ul></div>`) : ''
+  return page(
+    200,
+    `${k.title ?? checkName(k.name)} · Training · Languid`,
+    `${KIT_CSS}${CSS}<p class="k-crumb"><a href="${TRAINING_PATH}">Training</a> · ${esc(v.who)}</p><div class="k-head"><div><h1>${esc(k.title ?? checkName(k.name))} ${k.flagged && !k.exact ? tag('Not validated', 'bad') : tag(k.exact ? 'Exact' : 'Validated', 'on')}</h1><p>${esc(counts)}</p></div></div>${toast(v.notice)}` +
+      (k.question ? section('Question', `<p class="tr-q">${esc(k.question)}</p>`) : '') +
+      list('Good replies it failed', v.failedGood) +
+      list('Bad replies it passed', v.passedBad) +
+      (!v.failedGood.length && !v.passedBad.length ? `<p class="k-empty">No disagreements.</p>` : ''),
     { path: TRAINING_PATH, app: true },
   )
 }

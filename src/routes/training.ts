@@ -23,6 +23,10 @@ export interface TrainingDeps {
   baseName?: (did: string, base: string) => Promise<string | undefined>
   /** The owner's 👍 (good) or 👎 on a reply a check failed (a disputed moment): a mark that validation uses. */
   confirm?: (who: { did: string; handle?: string; via: 'session' }, agent: string, ref: string, good: boolean) => Promise<void>
+  /** Replies of each agent waiting on the owner's 👍/👎 (for the Inbox too). */
+  toMark?: (did: string) => Promise<{ agent: string; label: string; count: number }[]>
+  /** One check's page: its validation and the replies it disagreed with. Undefined: no such check. */
+  checkPage?: (who: { did: string; handle?: string; via: 'session' }, agent: string, check: string) => Promise<Parameters<typeof import('../training-page.ts').checkPage>[0] | undefined>
   /** What each agent with a run is scored on: episodes by source, held-out evals. */
   cases?: (did: string, agents: string[]) => Promise<import('../training-page.ts').AgentCases[]>
   /** Build a history run's training data in the background (server.ts buildDataset); one build per run at a time. */
@@ -65,7 +69,8 @@ export function trainingRoutes(ctx: PageCtx, deps: TrainingDeps): Route[] {
         if (form.get('action') === 'confirm' && deps.confirm && agents.some((a) => a.name === agent) && /^[\w:~.-]{1,200}$/.test(ref) && (verdict === 'good' || verdict === 'bad')) {
           try {
             await deps.confirm({ did: who.did, handle: who.handle, via: 'session' }, agent, ref, verdict === 'good')
-            return seeOtherWithNotice(res, who.did, TRAINING_PATH, { text: verdict === 'good' ? 'Marked good. Its checks are validated again on the next run.' : 'Marked bad. Its checks are validated again on the next run.' })
+            const back = form.get('back') ?? ''
+            return seeOtherWithNotice(res, who.did, back.startsWith(`${TRAINING_PATH}/`) && /^[\w/%.:-]+$/.test(back) ? back : TRAINING_PATH, { text: verdict === 'good' ? 'Marked good.' : 'Marked bad.' })
           } catch (e) {
             log(`training: ${who.handle} couldn't mark ${ref}: ${e instanceof Error ? e.message : e}`)
             return seeOtherWithNotice(res, who.did, TRAINING_PATH, { text: sentence(e instanceof Error ? e.message : 'That failed. Try again.'), error: true })
@@ -100,6 +105,16 @@ export function trainingRoutes(ctx: PageCtx, deps: TrainingDeps): Route[] {
       return writePage(req, res, newRunPage({ agents, agent: url.searchParams.get('agent') ?? undefined, checkpoints: await checkpoints(), notice: noticeFor(path) }))
     }
 
+    // One check of an agent: /training/<agent>/checks/<check>.
+    const ck = /^\/training\/([^/]+)\/checks\/([^/]+)$/.exec(path)
+    if (ck && deps.checkPage) {
+      const [agent, check] = [decodeURIComponent(ck[1]), decodeURIComponent(ck[2])]
+      if (!agents.some((a) => a.name === agent)) return writePage(req, res, notFoundPage(url.pathname))
+      const v = await deps.checkPage({ did: who.did, handle: who.handle, via: 'session' }, agent, check).catch((e: unknown) => void log(`training: check page ${agent}/${check}: ${e instanceof Error ? e.message : e}`))
+      if (!v) return writePage(req, res, notFoundPage(url.pathname))
+      const { checkPage } = await import('../training-page.ts')
+      return writePage(req, res, checkPage({ ...v, notice: noticeFor(path) }))
+    }
     const key = /^\/training\/([a-z2-7]{13})$/.exec(path)?.[1]
     const view = key ? await training.get(who.did, key) : undefined
     if (!key || !view) return writePage(req, res, notFoundPage(url.pathname))

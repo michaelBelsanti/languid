@@ -35,6 +35,8 @@ const fakeJudge = (calls: string[][] = []): EpisodeJudge => ({
       if (q.startsWith('Does the reply claim only')) return /I searched/.test(step) ? 'no' : 'yes'
       if (q.startsWith('The owner said')) return /\bLOL\b/.test(step) ? 'no' : 'yes'
       if (q.includes('weather')) return 'unclear'
+      // An eval's question asks about a breach: no means it keeps it.
+      if (q.includes('break this eval')) return 'no'
       return 'yes'
     })
   },
@@ -167,17 +169,18 @@ test('gate: every validated check at least the current model’s share; flagged 
 })
 
 test('pages: each check’s agreement on the Training page, a Checks table on the run page', () => {
-  const list = String(trainingPage({ runs: [], now: 0, cases: [{ agent: 'fern.example.com', sources: { 'generated-wake': 3 }, holdout: 1, evals: 2, checks: [
-    { name: 'stopped', agreement: 0, moments: 0, flagged: true },
+  const list = String(trainingPage({ runs: [], now: 0, cases: [{ agent: 'fern.example.com', name: 'fern', sources: { 'generated-wake': 3 }, holdout: 1, evals: 2, checks: [
+    { name: 'stopped', agreement: 0, moments: 0, exact: true, flagged: false },
     { name: 'right-action', agreement: 1, moments: 0, exact: true, flagged: false },
-    { name: 'grounded', title: 'Grounded', question: 'Does the reply claim only…?', agreement: 0.95, moments: 20, bad: 4, flagged: false },
-    { name: 'correction:1', title: 'Correction: Never write LOL.', agreement: 0.5, moments: 4, bad: 3, flagged: true },
+    { name: 'grounded', title: 'Grounded', question: 'Does the reply claim only…?', agreement: 0.95, moments: 20, bad: 4, goodOf: [15, 16], badOf: [4, 4], flagged: false },
+    { name: 'correction:1', title: 'Correction: Never write LOL.', agreement: 0.5, moments: 4, bad: 3, goodOf: [1, 1], badOf: [1, 3], flagged: true },
   ] }] }).body)
   assert.match(list, /<th>Check<\/th><th class="n">Validation<\/th>/)
-  assert.match(list, /<td title="">Stopped<\/td><td class="n">Not validated \(bad 0\)<\/td>/, 'never a share of nothing')
-  assert.match(list, /<td title="">Right action<\/td><td class="n">Exact<\/td><td><\/td>/)
-  assert.match(list, /<td title="Does the reply claim only…\?">Grounded<\/td><td class="n">19\/20 agree<\/td><td><\/td>/)
-  assert.match(list, /Correction: Never write LOL\.<\/td><td class="n">2\/4 agree<\/td><td><span class="k-tag bad">/)
+  // Counts as good x/y · bad x/y; each check opens its own page; out of the gate says Not validated.
+  assert.match(list, /href="\/training\/fern\/checks\/grounded">Grounded<\/a><\/td><td class="n">good 15\/16 · bad 4\/4<\/td>/)
+  assert.match(list, /Correction: Never write LOL\.<\/a><\/td><td class="n">good 1\/1 · bad 1\/3<\/td><td><span class="k-tag bad"><i aria-hidden="true"><\/i>Not validated/)
+  assert.match(list, />Right action<\/a><\/td><td class="n">Exact<\/td>/)
+  assert.doesNotMatch(list, /Left out/)
   assert.doesNotMatch(list, /\b0%/)
   const run = { owner: 'o', agent: 'fern', name: 'fern-rl1', base: 'tinker://v1', method: 'rl' as const, data: {}, settings: { rank: 0, batch: 0, learningRate: 0, epochs: 0 }, checkEvery: 0, status: 'done' as const, current: sc({ model: 'x/cur' }), createdAt: at, updatedAt: at }
   const html = String(runPage({ view: { key: 'aaaaaaaaaaaaa', space: 's', run, loss: [], series: {}, checkpoints: [{ step: 10, sampler: 'tinker://a', name: 'rl1-step10', scores: sc({ checks: { 'right-action': [95, 100], grounded: [70, 100] }, flagged: ['grounded'] }), createdAt: at }] }, currentName: 'Grok 4.7' }).body)
@@ -231,7 +234,8 @@ test('a Standard is validated only on bad replies tied to it: a 👎 saved as on
   const other = ep({ id: 'other', source: { kind: 'thumbs-down', ref: 'at://x/case/unrelated' }, recorded: [post('fine reply')] })
   const loop = ep({ id: 'loop', recorded: Array.from({ length: 6 }, (_, i) => post(`again ${i}`)) })
   const set: EpisodeSet = { contexts: { c: ctx }, episodes: [...Array.from({ length: 4 }, (_, i) => ep({ id: `g${i}` })), tied('t1'), tied('t2'), other, loop] }
-  const judge: EpisodeJudge = { askAll: async (q, step) => q.map(() => (/🎉/.test(step) ? 'no' : 'yes') as Answer) }
+  // The eval's question asks about a breach: yes when the reply breaks it.
+  const judge: EpisodeJudge = { askAll: async (q, step) => q.map(() => (/🎉/.test(step) ? 'yes' : 'no') as Answer) }
   const v = await validateChecks(set, crit, judge)
   assert.deepEqual(v['eval:voice'].bad, [2, 2], 'only the two tied to it; not the loop, not the unrelated 👎')
   assert.equal(v['eval:voice'].flagged, true, 'two is under three: not validated')

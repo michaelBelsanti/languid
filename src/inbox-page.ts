@@ -279,10 +279,21 @@ function pairingCards(list: PairingRow[]): string {
   )
 }
 
-export function inboxPage(v: { items: PendingApproval[]; invites?: InviteCard[]; signIns?: PendingSignIn[]; pairings?: PairingRow[]; now: number; notice?: Notice; undo?: string }): Page {
+/** A card per agent with replies to review in Training: how many, and Review. */
+function reviewCards(list: { agent: string; label: string; count: number }[]): string {
+  if (!list.length) return ''
+  return (
+    `<ul class="inbox">` +
+    list.map((r) => `<li><div class="approval"><p class="need">${ICON_INBOX}Training</p><p class="q">${esc(r.label)} · ${r.count} repl${r.count === 1 ? 'y' : 'ies'} to review</p><div class="buttons"><a class="yes k-btn" href="/training#review">Review</a></div></div></li>`).join('') +
+    `</ul>`
+  )
+}
+
+export function inboxPage(v: { items: PendingApproval[]; invites?: InviteCard[]; signIns?: PendingSignIn[]; pairings?: PairingRow[]; reviews?: { agent: string; label: string; count: number }[]; now: number; notice?: Notice; undo?: string }): Page {
   const invites = v.invites ?? []
   const signIns = v.signIns ?? []
   const pairs = v.pairings ?? []
+  const reviews = v.reviews ?? []
   return page(
     200,
     'Inbox · Languid',
@@ -295,7 +306,8 @@ export function inboxPage(v: { items: PendingApproval[]; invites?: InviteCard[];
       inviteCards(invites, { now: v.now }) +
       signInCards(signIns) +
       pairingCards(pairs) +
-      (v.items.length ? approvalsList(v.items, { action: '/inbox', now: v.now }) : invites.length || signIns.length || pairs.length ? CSS : emptyState({ icon: '', art: INBOX_ZERO, title: 'Inbox zero', line: 'Time to touch some grass', fill: true })),
+      reviewCards(reviews) +
+      (v.items.length ? approvalsList(v.items, { action: '/inbox', now: v.now }) : invites.length || signIns.length || pairs.length || reviews.length ? CSS : emptyState({ icon: '', art: INBOX_ZERO, title: 'Inbox zero', line: 'Time to touch some grass', fill: true })),
     // Allow on more access goes on to the agent's account's sign-in at its host: the form may lead there.
     { path: '/inbox', app: true, formAction: "'self' https:" },
   )

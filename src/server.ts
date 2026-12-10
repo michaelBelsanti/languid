@@ -19,6 +19,7 @@
 import { setBreachHandler, withEvalRun } from './eval-guard.ts'
 import { configureReplyGuard } from './reply-guard.ts'
 import { configureToolSchemaReport } from './strict-tools.ts'
+import { JUDGE_INPUT as JUDGE_INPUT_NOW } from './episode-checks.ts'
 import { hostAllowed, hostOf, normalizeDomain, withDomain } from './fetch-domains.ts'
 /** The web fetch method: its Always allow saves the site. */
 const WEB_FETCH_METHOD = 'ai.languid.web.fetch'
@@ -2579,7 +2580,12 @@ export function createService(opts: ServeOptions) {
     if (spent + cost > cap) return log(`grading: ${job.name} reached its daily cap ($${spent.toFixed(4)})`)
     gradeSpent.set(job.name, { day, usd: spent + cost })
     const answers = await judge.askAll(questions.map((q) => q.question), turn.text)
-    const results = questions.flatMap((q, i) => (answers[i] === 'yes' || answers[i] === 'no' ? [{ check: q.name, title: q.title ?? q.name, passed: answers[i] === 'yes' }] : []))
+    // A question about a breach (episode-checks.ts passed): yes there means it failed.
+    const { passed: passOf } = await import('./episode-checks.ts')
+    const results = questions.flatMap((q, i) => {
+      const p = passOf(q, answers[i])
+      return p ? [{ check: q.name, title: q.title ?? q.name, passed: p === 'yes' }] : []
+    })
     if (!results.length) return
     const failed = results.filter((r) => !r.passed).length
     const grade: import('./grading.ts').Grade = {
@@ -5573,18 +5579,42 @@ export function createService(opts: ServeOptions) {
    * The model that writes criterion-specific known-bad replies (episode-checks.ts rewritePrompt): Languid's own small
    * house model when this service has it, else the agent's judge model if that is a language model. None: no rewrites.
    */
-  const rewriterFor = (h: Harness): ((reply: string, c: import('./episode-checks.ts').Criterion) => Promise<string>) | undefined => {
-    const m = h.models.getModel('languid' as never, 'inkling-2-small') ?? h.models.getModel(h.config.provider as never, h.config.model)
-    if (!m) {
+  // House-model rewrites one at a time across the service (2026-12-10: four at once got "429 Too many concurrent
+  // requests" on languid/inkling-2-small).
+  let rewriteChain: Promise<unknown> = Promise.resolve()
+  const oneAtATime = <T>(fn: () => Promise<T>): Promise<T> => {
+    // The one before failing is its caller's to report; this one runs either way.
+    const next = rewriteChain.then(fn, fn)
+    rewriteChain = next
+    return next
+  }
+  const rewriterFor = (h: Harness): ((reply: string, c: import('./episode-checks.ts').Criterion, o: { strong: boolean }) => Promise<string>) | undefined => {
+    const house = h.models.getModel('languid' as never, 'inkling-2-small')
+    const own = h.models.getModel(h.config.provider as never, h.config.model)
+    if (!house && !own) {
       log(`training: no model to write known-bad replies for ${h.entry.name}`)
       return undefined
     }
-    return async (reply, c) => {
-      const { rewritePrompt } = await import('./episode-checks.ts')
-      const res = await h.models.streamSimple(m, { systemPrompt: 'You make test cases for a checker of an AI agent\'s replies.', messages: [{ role: 'user', content: rewritePrompt(reply, c), timestamp: Date.now() }] } as never, { maxTokens: 800, signal: AbortSignal.timeout(90_000) } as never).result()
+    const call = async (m: NonNullable<typeof own>, prompt: string) => {
+      const res = await h.models.streamSimple(m, { systemPrompt: 'You make test cases for a checker of an AI agent\'s replies.', messages: [{ role: 'user', content: prompt, timestamp: Date.now() }] } as never, { maxTokens: 800, signal: AbortSignal.timeout(90_000) } as never).result()
       // Why it failed, for the validation's counts (never the text).
       if (res.stopReason === 'error' || res.stopReason === 'aborted') throw new Error(`${m.provider}/${m.id}: ${res.errorMessage ?? res.stopReason}`)
       return res.content.filter((x) => x.type === 'text').map((x) => (x as { text: string }).text).join('').trim()
+    }
+    return async (reply, c, o) => {
+      const [{ rewritePrompt, sameText }, te] = await Promise.all([import('./episode-checks.ts'), import('./train-eval.ts')])
+      const prompt = rewritePrompt(reply, c, o)
+      // The house model, one at a time, waiting out a busy one (429) a few minutes; then the agent's own model when
+      // the house one fails or, asked plainly, still returns the reply unchanged.
+      if (house) {
+        try {
+          const out = await oneAtATime(() => te.untilProviderAnswers(() => call(house, prompt), { free: false, onWait: async (r) => log(`training: rewrites for ${h.entry.name} waiting on the house model: ${r}`) }))
+          if (!o.strong || !sameText(out, reply) || !own || own === house) return out
+        } catch (e) {
+          if (!own || own === house) throw e
+        }
+      }
+      return call(own!, prompt)
     }
   }
   const checksFor = async (
@@ -5594,7 +5624,7 @@ export function createService(opts: ServeOptions) {
     eps: { set: import('./episodes.ts').EpisodeSet; version: string },
     cases: import('./evals.ts').CaseRef[],
     o: { fresh?: boolean } = {},
-  ): Promise<import('./episodes.ts').CheckOptions & { samples?: { episode: string; step: string }[] }> => {
+  ): Promise<import('./episodes.ts').CheckOptions & { samples?: { episode: string; step: string }[]; badSamples?: { check: string; question: string; reply: string; answer?: string }[] }> => {
     const [te, ec, evals] = await Promise.all([import('./train-eval.ts'), import('./episode-checks.ts'), import('./evals.ts')])
     const criteria = ec.criteriaFor(eps.set, rubricsOf(cases))
     const j = evals.trainingJudge(reads.view(), h.entry, h.config as never, h.models)
@@ -5605,6 +5635,7 @@ export function createService(opts: ServeOptions) {
     // Replies the owner confirmed good (👍 on a disputed moment): validation's known-good moments when there are any.
     const confirmed = new Set(marks.filter((m) => m.kind === 'good').map((m) => m.ref))
     const disputed: import('./episode-checks.ts').Disputed[] = []
+    const badSamples: { check: string; question: string; reply: string; answer?: string }[] = []
     // Marks naming an eval are known-bad for that eval's check.
     const evalMarks = new Map<string, Set<string>>()
     for (const m of marks) if (m.eval) evalMarks.set(m.ref, new Set([...(evalMarks.get(m.ref) ?? []), m.eval]))
@@ -5622,13 +5653,13 @@ export function createService(opts: ServeOptions) {
     const same = had && had.episodes === version && had.judge === judgeKey && canonical(had.criteria) === canonical(criteria)
     let validation = same ? had.validation : undefined
     if (!validation) {
-      validation = await withSource('eval', () => ec.validateChecks(eps.set, criteria, judge, marked, evalMarks, samples, rewriterFor(h), confirmed, disputed))
+      validation = await withSource('eval', () => ec.validateChecks(eps.set, criteria, judge, marked, evalMarks, samples, rewriterFor(h), confirmed, disputed, badSamples))
       const v = validation
       await holdoutWrite(owner.did, h, () => te.saveValidation(owner, space, { episodes: version, ...(judgeKey ? { judge: judgeKey } : {}), criteria, validation: v, samples, disputed }))
       const flagged = Object.entries(validation).filter(([, v]) => v.flagged).map(([k]) => k)
       log(`training: validated ${Object.keys(validation).length} checks for ${h.entry.name}${flagged.length ? `; flagged ${flagged.join(', ')}` : ''}`)
     }
-    return { ...(judge ? { judge } : {}), criteria: judge ? criteria : [], validation, samples }
+    return { ...(judge ? { judge } : {}), criteria: judge ? criteria : [], validation, samples, badSamples }
   }
 
   // Scoring (src/train-eval.ts): checkpoints and the agent's current model on its held-out evals and episodes.
@@ -6141,6 +6172,53 @@ export function createService(opts: ServeOptions) {
       return out
     }) ?? new Map<string, string>()
 
+  /** A validation's disputed replies, only when it was made on today's judge input (older ones came from owner chats). */
+  const currentDisputed = (v: { judge?: string; disputed?: import('./episode-checks.ts').Disputed[] } | undefined) =>
+    v?.judge?.endsWith(`@${JUDGE_INPUT_NOW}`) ? (v.disputed ?? []) : []
+  /** One check's page (/training/<agent>/checks/<check>): its validation and the replies it disagreed with. */
+  const checkPageOf = async (who: { did: string; handle?: string; via: 'session' }, agent: string, check: string) => {
+    const te = await import('./train-eval.ts')
+    const { h, owner, evals } = await ownerEvals(agent, who as Caller)
+    const space = evals.holdoutSpace(h.entry)
+    const [v, marks] = await Promise.all([te.loadValidation(owner, space), te.loadMarks(owner, space)])
+    const val = v?.validation[check]
+    if (!v || !val) return undefined
+    const c = v.criteria.find((x) => x.name === check)
+    const answered = new Set(marks.map((m) => m.ref))
+    const mine = currentDisputed(v).filter((d) => d.checks.includes(check) && !answered.has(d.episode))
+    return {
+      agent: h.entry.name,
+      who: h.entry.agent.handle ?? h.entry.name,
+      check: { name: check, ...(c?.title ? { title: c.title } : {}), ...(c?.question ? { question: c.question } : {}), goodOf: val.good, badOf: val.bad, exact: !!val.exact, flagged: val.flagged },
+      failedGood: mine.filter((d) => !d.passedBad),
+      passedBad: mine.filter((d) => d.passedBad),
+    }
+  }
+  /**
+   * Replies of each of the owner's agents that a judge check failed though they counted as good, not yet answered
+   * (👍/👎 on the Training page): for the Inbox ("The Inbox means you"), the Training page and run pages. From the
+   * background, kept two minutes.
+   */
+  const repliesToMark = async (did: string): Promise<{ agent: string; label: string; count: number }[]> =>
+    inBackground(`to mark ${did}`, 2 * 60_000, async () => {
+      const te = await import('./train-eval.ts')
+      const out: { agent: string; label: string; count: number }[] = []
+      const withRuns = new Set((await training.list(did).catch(() => [])).map((r) => r.run.agent))
+      for (const name of agentsOf(reads.view(), did).filter((a) => withRuns.has(a))) {
+        try {
+          const { h, owner, evals } = await ownerEvals(name, { did, via: 'session' } as Caller)
+          const space = evals.holdoutSpace(h.entry)
+          const [v, marks] = await Promise.all([te.loadValidation(owner, space), te.loadMarks(owner, space)])
+          const answered = new Set(marks.map((m) => m.ref))
+          const count = currentDisputed(v).filter((d) => !d.passedBad && !answered.has(d.episode)).length
+          if (count) out.push({ agent: name, label: h.entry.agent.handle ?? name, count })
+        } catch (e) {
+          log(`training: replies to mark for ${name}: ${e instanceof Error ? e.message : e}`)
+        }
+      }
+      return out
+    }) ?? []
+
   /** What each agent is scored on, for the Training page, from the background (inBackground): none the first time. */
   const casesOf = async (did: string, agents: string[]) =>
     (inBackground(`cases ${did} ${agents.join(',')}`, 5 * 60_000, () => casesNow(did, agents)) ?? []).map((c) => {
@@ -6160,14 +6238,14 @@ export function createService(opts: ServeOptions) {
       const [counts, gate, checked] = await Promise.all([te.episodeCounts(owner, space), evals.gateCases(readers, h.entry), te.loadValidation(owner, space)])
       const checks = Object.entries(checked?.validation ?? {}).map(([n, v]) => {
         const c = checked?.criteria.find((x) => x.name === n)
-        return { name: n, ...(c?.title ? { title: c.title } : {}), ...(c?.question ? { question: c.question } : {}), agreement: v.agreement, moments: v.moments ?? v.good[1] + (v.needsBad ? v.bad[1] : 0), bad: v.bad[1], exact: !!v.exact, flagged: v.flagged }
+        return { name: n, ...(c?.title ? { title: c.title } : {}), ...(c?.question ? { question: c.question } : {}), agreement: v.agreement, moments: v.moments ?? v.good[1] + (v.needsBad ? v.bad[1] : 0), bad: v.bad[1], goodOf: v.good, badOf: v.bad, exact: !!v.exact, flagged: v.flagged }
       })
       const { baselineLine } = await import('./training.ts')
       const b = reads.view().trainingBaselines?.[name] as import('./training.ts').Baseline | undefined
       const baseline = baselinesOn(h) ? baselineLine(b && b.model === agentModelOf(h) ? b : undefined, (spec) => modelNameIn(h, spec) ?? spec.slice(spec.indexOf('/') + 1)) : undefined
       const titleOf = (n: string) => checked?.criteria.find((c) => c.name === n)?.title ?? n
       const answered = new Set((await te.loadMarks(owner, space).catch(() => [])).map((m) => m.ref))
-      const disputed = (checked?.disputed ?? []).filter((d) => !answered.has(d.episode)).map((d) => ({ episode: d.episode, checks: d.checks.map(titleOf), message: d.message, reply: d.reply }))
+      const disputed = currentDisputed(checked).filter((d) => !d.passedBad && !answered.has(d.episode)).map((d) => ({ episode: d.episode, checks: d.checks.map(titleOf), message: d.message, reply: d.reply }))
       out.push({ agent: h.entry.agent.handle ?? name, name, ...(disputed.length ? { disputed } : {}), sources: counts.sources, holdout: counts.holdout, evals: gate.length, ...(baseline ? { baseline } : {}), ...(checks.length ? { checks } : {}) })
     }
     return out
@@ -6464,11 +6542,14 @@ export function createService(opts: ServeOptions) {
     const space = await evals.openHoldout(owner, h.entry)
     const eps = await te.loadEpisodes(owner, space)
     if (!eps) throw invalid(`${h.entry.name} has no episodes yet: languid train episodes generate ${h.entry.name}`)
-    const { validation, criteria, samples } = await checksFor(h, owner, space, eps, await evals.gateCases(readers, h.entry), { fresh: true })
+    const { validation, criteria, samples, badSamples } = await checksFor(h, owner, space, eps, await evals.gateCases(readers, h.entry), { fresh: true })
     return {
       checks: Object.entries(validation ?? {}).map(([name, v]) => ({ name, title: criteria?.find((c) => c.name === name)?.title, question: criteria?.find((c) => c.name === name)?.question, agreement: v.agreement, good: v.good, bad: v.bad, flagged: v.flagged, exact: !!v.exact, ...(v.synthetic ? { synthetic: v.synthetic } : {}), ...(v.rewrites ? { rewrites: v.rewrites } : {}) })),
       // What the judge read for two good moments: to check its input when a check fails everything.
       samples,
+      // One rewritten known-bad reply per check, its question and the judge's raw answer: to see whether the rewrite
+      // breaks the check or the question lets it through.
+      ...(badSamples?.length ? { badSamples } : {}),
     }
   }
   // A trainer's reward for one rollout on a training episode: the replayed reply's checks and reward, the way scores
@@ -15444,13 +15525,13 @@ export function createService(opts: ServeOptions) {
       return est ? { usd: est.current.usd, reusable: est.current.reusable, modelName: est.modelName, evaluateLabel: est.evaluate.label, evaluateTag: est.evaluate.tag, evaluateTitle: est.evaluate.title } : undefined
     }, buildData: async (who, key) => {
       await procedures['ai.languid.train.buildDataset']({ key }, who as Caller)
-    }, gates: gatesOf, cases: casesOf, confirm: async (who, agent, ref, good) => {
+    }, gates: gatesOf, cases: casesOf, toMark: repliesToMark, checkPage: checkPageOf, confirm: async (who, agent, ref, good) => {
       // The owner's 👍 or 👎 on a reply a check failed: a mark in the holdout space, which validates again.
       const { h, owner, evals } = await ownerEvals(agent, who as Caller)
       const te = await import('./train-eval.ts')
       const space = await evals.openHoldout(owner, h.entry)
       await holdoutWrite(owner.did, h, () => te.addMark(owner, space, ref, undefined, good ? 'good' : 'bad'))
-      for (const k of [...trainingCache.keys()]) if (k.startsWith(`cases ${who.did} `)) trainingCache.delete(k)
+      for (const k of [...trainingCache.keys()]) if (k.startsWith(`cases ${who.did} `) || k === `to mark ${who.did}`) trainingCache.delete(k)
       log(`training: ${who.handle ?? who.did} marked a reply of ${h.entry.name}'s ${good ? 'good' : 'bad'}`)
     }, baseName: async (did, base) => {
       const exact = (await checkpointNames(did)).get(base)
@@ -15461,6 +15542,7 @@ export function createService(opts: ServeOptions) {
       return parent ? `from ${parent.run.name}${parent.step !== undefined ? ` · step ${parent.step}` : ' · final state'}` : undefined
     }, agentsOf: (did) => Object.values(reads.view().agents).filter((a) => a.owner === did).map((a) => ({ name: a.name, did: a.agent.did })) }),
     ...inboxRoutes(pageCtx, {
+      toReview: repliesToMark,
       store,
       answerApproval,
       ownerApprovals: async (did) => withRecordCards(await ownerApprovals(did), (a) => ({ who: a.askName ?? a.agentName, handle: reads.view().agents[a.agent]?.agent.handle })),
