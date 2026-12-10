@@ -14,7 +14,7 @@ test('a grant covers a space: scope whose self authority the host wrote out as t
   const granted = [
     'atproto',
     `space:ai.languid.space.agent?authority=${VOID}&action=read_self&manage=create&manage=update&manage=delete`,
-    `space:ai.languid.space.agent?authority=${VOID}&collection=ai.languid.eval.case&collection=ai.languid.train.checks&collection=ai.languid.train.episodes&collection=ai.languid.train.marks&action=read_self&action=create&action=update&action=delete`,
+    `space:ai.languid.space.agent?authority=${VOID}&collection=ai.languid.eval.case&collection=ai.languid.train.checks&collection=ai.languid.train.correction&collection=ai.languid.train.episodes&collection=ai.languid.train.marks&action=read_self&action=create&action=update&action=delete`,
   ].join(' ')
   assert.ok(grantCoversScope(granted, TRIAL_DELETE_SCOPE, VOID))
   assert.ok(grantCoversScope(granted, TRAINING_SPACE_SCOPE, VOID))
