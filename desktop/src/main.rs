@@ -1960,7 +1960,7 @@ impl Languid {
         div().flex().items_center().gap(px(S2)).text_size(px(T_SM)).text_color(t.muted).child(running(t)).child("Loading")
     }
 
-    /// Home (direction B): the greeting, what needs you with Allow and Deny on each, the day's
+    /// Home (direction B): the greeting, approval requests with Allow and Deny on each, the day's
     /// ideas, and the message box, which starts a new thread. All of it from the service.
     fn render_home(&mut self, t: Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let home = self.home.clone();
@@ -1973,7 +1973,7 @@ impl Languid {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child(label(format!("Needs you · {}", needs.len()), t))
+                    .child(label(format!("{} · {}", if needs.len() == 1 { "Approval request" } else { "Approval requests" }, needs.len()), t))
                     .child(outline("open-inbox", "Open Inbox", t).on_click(cx.listener(|this, _, _, cx| this.show(View::Inbox, cx)))),
             );
             for a in needs.iter().take(4) {
