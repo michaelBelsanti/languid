@@ -63,7 +63,6 @@ import { hashToken, RunnerHub } from './hub.ts'
 import { ACCOUNTS_COOKIE, atprotoProtocol, CLIENT_SCOPE, cookie, EXTRA_SCOPES, extraScope, grantedExtras, SELF_AGENT_SCOPE, grantsSelfAgent, grantsTelemetry, LoginError, Logins, oauthKeysFromEnv, oauthOrigin, returnPath, SESSION_COOKIE, type AgentSetup, type OAuthProtocol, type Page, type SpaceGrant } from './oauth.ts'
 import { freeName, inviteId, inviteOpen, MAX_TTL_MINUTES, newJoinCode, parseLabels, parseUses, spendInvite, type InviteEntry, type JoinToken, type Labels } from './enroll.ts'
 import { agentSettingsPage, SETTINGS_LIMITS, tabOf } from './agent-settings.ts'
-import { apiKeyName, apiKeysPage, createApiKey, listApiKeys, revokeApiKey, API_KEY_NAME_MAX } from './api-keys.ts'
 import { correctionPrompt, memoryPage } from './memory-page.ts'
 import { UNITS, validZone, zonedToIso } from './schedules-page.ts'
 import { formProblem, listWhen, machinePage, machinesPage, nextScheduledRun } from './machines-page.ts'
@@ -219,6 +218,7 @@ import { docsRoutes } from './routes/docs.ts'
 import { computersRoutes } from './routes/computers.ts'
 import { installRoutes } from './routes/install.ts'
 import { shortcutRoutes } from './routes/shortcuts.ts'
+import { apiKeysRoutes } from './routes/api-keys.ts'
 import { edgeCached, signedOut } from './edge-cache.ts'
 import { isSpaceUri, parseSpaceUri } from './space-uri.ts'
 import { accessWords, addMember, COLIBRI_MOD_SCOPE, lacksManage, parseRequestPath, requestKey, requestPath, spaceHostOf, spaceWords, type AccessDecision, type AccessRequest, type SpaceAccessArgs, type SpaceAccessOutcome } from './space-access.ts'
@@ -4088,39 +4088,6 @@ export function createService(opts: ServeOptions) {
     }
   }
   queries[APP_PASSWORD_NSIDS.list] = (input, caller) => agentAppPasswordOperation(input?.agent, caller, 'list')
-
-  /** Settings → API keys' calls: list (GET), create (POST { name }), revoke (DELETE { id }), for the browser's signed-in owner only. */
-  async function apiKeysRequest(req: http.IncomingMessage, res: http.ServerResponse, ip: string, send: (status: number, body: unknown) => void) {
-    const who = logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined
-    res.setHeader('cache-control', 'no-store')
-    const retry = pageLimit(ip, who)
-    if (retry) return tooMany(res, retry)
-    if (!who) return send(401, { error: 'AuthRequired', message: 'Sign in first.' })
-    if (req.method === 'GET') return send(200, { keys: listApiKeys(reads.view(), who.did) })
-    if (req.method !== 'POST' && req.method !== 'DELETE') return send(405, { error: 'MethodNotAllowed' })
-    if (!logins!.sameOrigin(req.headers.origin)) return send(403, { error: 'Forbidden', message: 'Send this request from Languid.' })
-    if (!/^application\/json(;|$)/i.test(req.headers['content-type'] ?? '')) return send(400, { error: 'InvalidRequest', message: 'Send JSON.' })
-    let input: { name?: unknown; id?: unknown } | undefined
-    try {
-      input = await readJson(req, 2048)
-    } catch {
-      return send(400, { error: 'InvalidRequest', message: 'Send JSON.' })
-    }
-    const state = readState()
-    if (req.method === 'DELETE') {
-      if (!revokeApiKey(state, who.did, input?.id)) return send(404, { error: 'KeyNotFound', message: 'No such key. Reload the page.' })
-      saveState(state)
-      log(`api key revoked: ${who.handle}`)
-      return send(200, { ok: true })
-    }
-    const name = apiKeyName(input?.name)
-    if (!name) return send(400, { error: 'InvalidRequest', message: `Enter a name of up to ${API_KEY_NAME_MAX} characters.` })
-    const made = createApiKey(state, { did: who.did, handle: who.handle }, name)
-    if ('error' in made) return send(400, { error: 'TooManyKeys', message: made.error })
-    saveState(state)
-    log(`api key created: ${who.handle}`)
-    return send(200, { key: made.key, view: made.view })
-  }
 
   async function appPasswordsRequest(segment: string, req: http.IncomingMessage, res: http.ServerResponse, ip: string, send: (status: number, body: unknown) => void) {
     const who = logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined
@@ -14464,6 +14431,7 @@ export function createService(opts: ServeOptions) {
     ...docsRoutes(pageCtx, { openSignup: OPEN_SIGNIN }),
     ...installRoutes(pageCtx, { computersOrigin }),
     ...shortcutRoutes(pageCtx, { currentAgent }),
+    ...apiKeysRoutes(pageCtx),
     ...computersRoutes(pageCtx, {
       hub,
       agentsOf,
@@ -14828,13 +14796,6 @@ export function createService(opts: ServeOptions) {
       const origin = 'origin' in signIn ? signIn.origin : (opts.url ?? '')
       return writePage(req, res, await appsView(who.did, url, req.headers.cookie, `${origin}/mcp`))
     }
-    if (url.pathname === '/settings/api-keys' && (req.method === 'GET' || req.method === 'HEAD')) {
-      const who = signedInPage(req, res, ip)
-      if (!who) return
-      const origin = 'origin' in signIn ? signIn.origin : (opts.url ?? '')
-      return writePage(req, res, apiKeysPage(origin))
-    }
-    if (url.pathname === '/api/keys') return apiKeysRequest(req, res, ip, send)
     if (url.pathname === '/settings/models' || url.pathname.startsWith('/settings/models/')) return modelConnectionsRequest(req, res, ip, url)
     if (url.pathname === NEWS_PATH) {
       const who = signedInPage(req, res, ip, true)
