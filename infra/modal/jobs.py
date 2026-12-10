@@ -15,6 +15,11 @@ import subprocess
 
 import modal
 
+# Modal's image builder version, pinned here instead of taken from the workspace (whose default is 2023.12, the
+# oldest Modal supports), so `just deploy-host` builds on every computer. `modal deploy`/`modal run` read it when they
+# build the image, after importing this file. Changing it rebuilds every layer once. Same in jobs.py and steps.py.
+os.environ["MODAL_IMAGE_BUILDER_VERSION"] = "2026.10"
+
 # The repo root, locally; in the container the image is already built.
 ROOT = pathlib.Path(__file__).resolve().parents[2] if modal.is_local() else pathlib.Path("/")
 # The commit the image carries: a job from a service on another commit is refused and runs on the service, so a
