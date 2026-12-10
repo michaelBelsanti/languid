@@ -29,6 +29,10 @@ kill_timeout = "45s"
   TS_TAGS = "tag:nimbus"
   TS_EPHEMERAL = "false"
   LANGUID_PDS = "https://pds.languid.ai"
+  # The same PDS over Fly's private network, for password sessions and public reads (src/pds-bypass.ts): about
+  # 2 ms a call against 40-200 ms through the public URL, and no TLS or gzip on the host. OAuth (DPoP) calls keep
+  # the public URL. Remove the line to send everything the public way.
+  LANGUID_PDS_PRIVATE_URL = "http://languid-pds.internal:3000"
   LANGUID_URL = "https://languid.ai"
   # Open sign-in: any atproto account, or Create an account, becomes an owner with no invite (Cameron,
   # 2026-12-07: "Sure you can open signups"). They start with no credit (LANGUID_OPEN_SIGNIN_CREDIT_USD

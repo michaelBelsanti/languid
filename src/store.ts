@@ -1914,9 +1914,9 @@ export class AgentStore {
     this.removed++
     const inThread = <T extends { thread: string }>(xs: Rec<T>[]) => xs.filter((r) => r.value.thread === rkey)
     const doomed: Rec<any>[] = [...inThread(this.messages), ...inThread(this.calls), ...inThread(this.results), ...inThread(this.summaries), ...inThread([...this.jobs.values()])]
-    for (const r of doomed) await this.repo.delete(r.collection, r.rkey)
     const thread = this.threads.find((t) => t.rkey === rkey)
-    if (thread) await this.repo.delete(thread.collection, rkey)
+    // In transactions of 100, the thread record last: a thread with 400 records was 400 commits.
+    await this.repo.applyWritesChunked([...doomed, ...(thread ? [thread] : [])].map((r) => ({ op: 'delete' as const, collection: r.collection, rkey: r.rkey })))
     const gone = new Set(doomed.map((r) => r.uri))
     const keep = <T>(xs: Rec<T>[]) => xs.filter((r) => !gone.has(r.uri))
     this.messages = keep(this.messages)
@@ -2741,6 +2741,8 @@ export class AgentStore {
 
   /** Approvers' answers, by the request's record key. */
   private approverAnswers = new Map<string, Rec<ToolApproval>>()
+  /** Each approver's repo rev when its answers were last listed (refreshApprovals). */
+  private approverRevs = new Map<string, string>()
 
   /**
    * Read every approver's tool.approval records again. Returns the ones not seen before (written
@@ -2752,7 +2754,12 @@ export class AgentStore {
     const next = new Map<string, Rec<ToolApproval>>()
     for (const did of this.approvers()) {
       const repo = new SpaceRepo(await this.approverActor(did), this.entry.space, did)
+      // The approver's latest commit first: unchanged since the last listing, nothing new to read
+      // (their answers so far stay, by the loop below). A repo that can't say lists as before.
+      const rev = await repo.latestCommit().then((c) => c?.rev, () => undefined)
+      if (rev && this.approverRevs.get(did) === rev) continue
       const listed = await repo.list<ToolApproval>(NSID.toolApproval)
+      if (rev) this.approverRevs.set(did, rev)
       for (const r of approverRecords(listed as Rec<ToolApproval>[], did)) {
         if (!this.approverAnswers.has(r.rkey)) fresh.push(r)
         next.set(r.rkey, r)
@@ -3234,9 +3241,32 @@ export class AgentStore {
         // must not make a restart ask the model to plan the same work from scratch.
         this.chatBatches?.(thread, { reply: messageKey, calls: batch.map((c) => c.rkey) })
       } else {
-        msgRec = await this.create<Message>(NSID.message, message, !!session.durableChat)
-        calls = []
-        for (const call of callValues(msgRec.rkey)) calls.push(await this.create<ToolCall>(NSID.toolCall, call))
+        if (!toolCalls.length) {
+          msgRec = await this.create<Message>(NSID.message, message, !!session.durableChat)
+          calls = []
+        } else {
+          // The reply and its calls in one transaction, as the durable path does: one commit, not 1 + n.
+          const key = tid()
+          const sealed = session.durableChat ? this.attest(NSID.message, key, message) : message
+          const callRecs = callValues(key).map((value) => ({ rkey: tid(), value }))
+          const refs = (await this.repo.applyWrites([
+            { op: 'create', collection: NSID.message, rkey: key, value: { $type: NSID.message, ...sealed } },
+            ...callRecs.map((c) => ({ op: 'create' as const, collection: NSID.toolCall, rkey: c.rkey, value: { $type: NSID.toolCall, ...c.value } })),
+          ])) ?? []
+          // A PDS that doesn't say the cids (or a stand-in repo): read them back.
+          const refOf = async (i: number, collection: string, rkey: string) => {
+            const r = refs[i]
+            if (r?.cid) return { uri: r.uri, cid: r.cid }
+            const got = await this.repo.get(collection, rkey)
+            if (!got) throw new Error(`${collection}/${rkey} was not readable after writing it`)
+            return { uri: got.uri, cid: got.cid }
+          }
+          msgRec = { ...(await refOf(0, NSID.message, key)), collection: NSID.message, rkey: key, value: sealed }
+          calls = []
+          for (const [i, c] of callRecs.entries()) {
+            calls.push({ ...(await refOf(i + 1, NSID.toolCall, c.rkey)), collection: NSID.toolCall, rkey: c.rkey, value: c.value })
+          }
+        }
       }
     }
     try {

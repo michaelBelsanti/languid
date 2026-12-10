@@ -13,7 +13,7 @@ import path from 'node:path'
 import type { Model } from '@earendil-works/pi-ai'
 import { Lexicons } from '@atproto/lexicon'
 import { guardedFetch, resolveRepo, xrpcUrl } from './atproto/identity.ts'
-import { SpaceRepo, type Actor, type SpaceRecord } from './atproto/space.ts'
+import { SpaceRepo, type Actor, type SpaceRecord, type SpaceWrite } from './atproto/space.ts'
 import { tid } from './atproto/tid.ts'
 import { XrpcError, type PdsCall, type AgentSession } from './atproto/xrpc.ts'
 import { runScript } from './codemode.ts'
@@ -866,6 +866,10 @@ export async function openTrial(authority: Actor, entry: AgentEntry, session: Ag
     const copiedBlocks = new Set<string>()
     const copiedMachines = new Set<string>()
     const oldSpacePrefix = `${entry.space}/`
+    // Every record goes in as one applyWrites per APPLY_WRITES_CHUNK, not one putRecord each: a
+    // put is a signed commit on the PDS, and an agent with 300 blocks and Machines made a trial open
+    // with 300 of them (CPU on the host and the PDS, 2026-12-10).
+    const writes: SpaceWrite[] = []
     for (const c of FORKED) {
       for (const r of await from.list(c)) {
         let value = { ...(r.value as Record<string, unknown>) }
@@ -897,13 +901,13 @@ export async function openTrial(authority: Actor, entry: AgentEntry, session: Ag
             else if (m.model !== undefined) value.model = m.model
           }
         }
-        await to.put(c, r.rkey, value)
+        writes.push({ op: 'create', collection: c, rkey: r.rkey, value: { ...value, $type: c } })
       }
     }
     // New blocks in changes.blocks are created on the fork so agents can test adding a block too.
     for (const b of changes.blocks ?? []) {
       if (copiedBlocks.has(b.label)) continue
-      await to.put(NSID.block, b.label, {
+      writes.push({ op: 'create', collection: NSID.block, rkey: b.label, value: {
         $type: NSID.block,
         label: b.label,
         description: b.description ?? b.label,
@@ -912,11 +916,12 @@ export async function openTrial(authority: Actor, entry: AgentEntry, session: Ag
         readOnly: false,
         pinned: b.pinned ?? false,
         updatedAt: now(),
-      })
+      } })
     }
     for (const m of changes.machines ?? []) {
       if (!copiedMachines.has(m.rkey)) throw new Error(`no routine "${m.rkey}" to change`)
     }
+    await to.applyWritesChunked(writes)
   } catch (e) {
     await close().catch(() => {})
     throw e

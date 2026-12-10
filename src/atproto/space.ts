@@ -39,6 +39,14 @@ export interface SpaceOp {
   value?: unknown
 }
 
+/** One write in an applyWrites transaction. A delete carries no value. */
+export type SpaceWrite =
+  | { op: 'create' | 'update'; collection: string; rkey: string; value: Record<string, unknown> }
+  | { op: 'delete'; collection: string; rkey: string; value?: undefined }
+
+/** Writes per applyWrites transaction when copying or clearing many records. */
+export const APPLY_WRITES_CHUNK = 100
+
 export class SpaceRepo {
   session: Actor
   space: string
@@ -62,20 +70,31 @@ export class SpaceRepo {
     })
   }
 
-  /** Creates and updates in one transaction; values are written as given (with their $type). */
-  async applyWrites(writes: { op: 'create' | 'update'; collection: string; rkey: string; value: Record<string, unknown> }[]) {
-    await this.session.call('com.atproto.space.applyWrites', {
+  /**
+   * Creates, updates and deletes in one transaction; values are written as given (with their $type).
+   * Returns each write's uri and cid where the PDS says (a delete has no cid; an older PDS may say nothing).
+   */
+  async applyWrites(writes: SpaceWrite[]): Promise<{ uri: string; cid?: string }[]> {
+    const out = await this.session.call<{ results?: { cid?: string }[] } | undefined>('com.atproto.space.applyWrites', {
       body: {
         space: this.space,
         repo: this.repo,
-        writes: writes.map((w) => ({
-          $type: `com.atproto.space.applyWrites#${w.op}`,
-          collection: w.collection,
-          rkey: w.rkey,
-          value: w.value,
-        })),
+        writes: writes.map((w) =>
+          w.op === 'delete'
+            ? { $type: 'com.atproto.space.applyWrites#delete', collection: w.collection, rkey: w.rkey }
+            : { $type: `com.atproto.space.applyWrites#${w.op}`, collection: w.collection, rkey: w.rkey, value: w.value },
+        ),
       },
     })
+    const results = Array.isArray(out?.results) ? out.results : []
+    return writes.map((w, i) => ({ uri: `${this.space}/${this.repo}/${w.collection}/${w.rkey}`, ...(typeof results[i]?.cid === 'string' ? { cid: results[i].cid } : {}) }))
+  }
+
+  /** applyWrites in transactions of at most `size` writes, in order. */
+  async applyWritesChunked(writes: SpaceWrite[], size = APPLY_WRITES_CHUNK): Promise<{ uri: string; cid?: string }[]> {
+    const out: { uri: string; cid?: string }[] = []
+    for (let i = 0; i < writes.length; i += size) out.push(...(await this.applyWrites(writes.slice(i, i + size))))
+    return out
   }
 
   async get<T = any>(collection: string, rkey: string): Promise<SpaceRecord<T> | null> {
