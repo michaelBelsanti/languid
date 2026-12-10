@@ -2723,7 +2723,10 @@ export function page(
     headers: { ...headers(opts.formAction, opts.script, opts.microphone), ...opts.headers },
     body:
       `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">` +
-      `<meta name="theme-color" content="#faf9f6" media="(prefers-color-scheme:light)"><meta name="theme-color" content="#131210" media="(prefers-color-scheme:dark)">` +
+      // The landing is light on top in both schemes (its bands), so the phone browser's bar is paper there too.
+      (opts.bodyClass === 'landing'
+        ? `<meta name="theme-color" content="#faf9f6">`
+        : `<meta name="theme-color" content="#faf9f6" media="(prefers-color-scheme:light)"><meta name="theme-color" content="#131210" media="(prefers-color-scheme:dark)">`) +
       `<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">` +
       `<title>${esc(title)}</title>${shareMeta(opts.share)}` +
       `<link rel="icon" href="${FAVICON_HREF}" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon.png"><link rel="manifest" href="/manifest.webmanifest">` +
