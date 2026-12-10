@@ -430,3 +430,28 @@ test('Tinker models by name, and a checkpoint only for the agent it was trained 
   assert.equal(tunedFor(ckpt, ['fern', 'void'], new Map([[ckpt, 'fern']])), 'fern', 'a training run says best')
   assert.equal(tunedFor('thinkingmachines/Inkling-2-Mini:peft:65536:free', ['fern']), undefined, 'a base model is for everyone')
 })
+
+test('continuing a reply: only a Tinker server, sent with the chat template continuing the last message', async (t) => {
+  secretKey(t)
+  const { seal } = await import('../src/secrets.ts')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-custom-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const seen: { url: string; auth?: string; body: Record<string, unknown> }[] = []
+  const fetch = (async (url: string, init: { headers: Record<string, string>; body: string }) => {
+    seen.push({ url, auth: init.headers.authorization, body: JSON.parse(init.body) })
+    return new Response(JSON.stringify({ choices: [{ message: { content: ' and that is all.' } }] }), { status: 200 })
+  }) as never
+  const stored = (id: string, baseUrl: string) => ({ id, name: id, baseUrl, auth: 'bearer', key: seal(KEY), hint: '', models: [{ id: 'm' }], contextWindow: 1000, maxTokens: 100 })
+  fs.mkdirSync(path.join(dir, 'alice'), { recursive: true })
+  fs.writeFileSync(path.join(dir, 'alice', 'custom-endpoints.json'), JSON.stringify([stored('tk', 'https://tinker.thinkingmachines.dev/services/tinker-prod/anthropic/api'), stored('gw', 'https://gw.example.com')]))
+  const endpoints = new CustomEndpoints({ dir: (did) => path.join(dir, did), fetch })
+  assert.equal(endpoints.canContinue('alice', 'custom-tk'), true)
+  assert.equal(endpoints.canContinue('alice', 'custom-gw'), false, 'not a Tinker server')
+  assert.equal(endpoints.canContinue('alice', 'anthropic'), false, 'closed providers: no')
+  const msgs = [{ role: 'user', content: 'hi' }, { role: 'assistant', content: 'Well' }]
+  assert.equal(await endpoints.continueChat('alice', 'custom-tk', 'tinker://run/sampler/1', msgs), ' and that is all.')
+  assert.equal(seen[0].url, 'https://tinker.thinkingmachines.dev/services/tinker-prod/oai/api/v1/chat/completions')
+  assert.equal(seen[0].auth, `Bearer ${KEY}`)
+  assert.deepEqual([seen[0].body.continue_final_message, seen[0].body.add_generation_prompt, seen[0].body.messages], [true, false, msgs])
+  await assert.rejects(endpoints.continueChat('alice', 'custom-gw', 'm', msgs), /Tinker server/)
+})

@@ -102,7 +102,7 @@ export interface AgentCases {
   /** The agent's name, for the owner's answers. */
   name?: string
   /** Replies counted as good that a check failed: the owner says which is right (👍 the reply, 👎 it). */
-  disputed?: { episode: string; checks: string[]; message: string; reply: string }[]
+  disputed?: { episode: string; checks: string[]; message: string; reply: string; thread?: string; wake?: string }[]
   /** Each check's validation: agreement (0 to 1) over how many moments, and whether it is flagged (left out of rewards and the gate). */
   checks?: { name: string; title?: string; question?: string; agreement: number; moments: number; bad?: number; goodOf?: [number, number]; badOf?: [number, number]; exact?: boolean; flagged: boolean }[]
 }
@@ -165,17 +165,21 @@ export function trainingPage(v: { runs: { key: string; run: TrainRun }[]; now: n
 }
 
 /** One reply for the owner to judge: the message (muted), the reply, a red tag per check that failed it, Bad and Good. */
-export function reviewCard(agent: string, who: string, d: { episode: string; checks: string[]; message: string; reply: string }, back: string): string {
+export function reviewCard(agent: string, who: string, d: { episode: string; checks: string[]; message: string; reply: string; thread?: string; wake?: string }, back: string): string {
   const vote = (verdict: 'good' | 'bad', label: string, glyph: string) =>
     `<form method="post" action="${TRAINING_PATH}"><input type="hidden" name="action" value="confirm"><input type="hidden" name="agent" value="${esc(agent)}"><input type="hidden" name="ref" value="${esc(d.episode)}"><input type="hidden" name="verdict" value="${verdict}"><input type="hidden" name="back" value="${esc(back)}"><button aria-label="${label}">${glyph} ${label}</button></form>`
   return (
     `<li><p class="tr-who">${esc(who)}</p><blockquote>${esc(d.message)}</blockquote><p>${esc(d.reply)}</p>` +
-    `<div class="tr-disp-do"><span class="tr-tags">${d.checks.map((c) => tag(c, 'bad')).join('')}</span>${vote('bad', 'Bad reply', '👎')}${vote('good', 'Good reply', '👍')}</div></li>`
+    `<div class="tr-disp-do"><span class="tr-tags">${d.checks.map((c) => tag(c, 'bad')).join('')}</span>` +
+    // Correct it: write what it should have said (src/routes/correct.ts), when the moment can be found.
+    (d.thread && d.wake ? `<a class="k-btn" href="/correct?${esc(new URLSearchParams({ agent, thread: d.thread, after: d.wake }).toString())}">✎ Correct</a>` : '') +
+    `${vote('bad', 'Bad reply', '👎')}${vote('good', 'Good reply', '👍')}</div></li>`
   )
 }
 
 /** One check's own page: its question, how it did on good and bad replies, and the replies it disagreed with. */
-export function checkPage(v: { agent: string; who: string; check: { name: string; title?: string; question?: string; goodOf?: [number, number]; badOf?: [number, number]; exact?: boolean; flagged: boolean }; failedGood: { episode: string; checks: string[]; message: string; reply: string }[]; passedBad: { episode: string; checks: string[]; message: string; reply: string }[]; notice?: { text: string; error?: boolean } }): Page {
+type Shown = { episode: string; checks: string[]; message: string; reply: string; thread?: string; wake?: string }
+export function checkPage(v: { agent: string; who: string; check: { name: string; title?: string; question?: string; goodOf?: [number, number]; badOf?: [number, number]; exact?: boolean; flagged: boolean }; failedGood: Shown[]; passedBad: Shown[]; notice?: { text: string; error?: boolean } }): Page {
   const k = v.check
   const back = `${TRAINING_PATH}/${encodeURIComponent(v.agent)}/checks/${encodeURIComponent(k.name)}`
   const counts = `good ${k.goodOf?.[0] ?? 0}/${k.goodOf?.[1] ?? 0} · bad ${k.badOf?.[0] ?? 0}/${k.badOf?.[1] ?? 0}`

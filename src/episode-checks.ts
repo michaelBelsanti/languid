@@ -344,7 +344,12 @@ export interface Disputed {
   reply: string
   /** A known-bad reply a check passed, not a good one it failed. */
   passedBad?: boolean
+  /** The message it answered (its record key): with the thread, where the correction page finds the reply. */
+  wake?: string
 }
+
+/** A wake record's key from its URI, when an episode names one. */
+const wakeOf = (e: Episode) => (typeof e.source?.ref === 'string' && e.source.ref.startsWith('at') ? e.source.ref.slice(e.source.ref.lastIndexOf('/') + 1) : undefined)
 /** At most this many disputed moments are kept for the owner to answer. */
 export const DISPUTED_MAX = 8
 
@@ -570,7 +575,8 @@ export async function validateChecks(
     const failed = criteria.filter((c) => goodAnswers[i]?.get(c.name) === 'no').map((c) => c.name)
     if (!failed.length || disputed.length >= DISPUTED_MAX) continue
     const last = [...e.messages].reverse().find((m) => m.role === 'user')
-    disputed.push({ episode: e.id, ...(e.thread ? { thread: e.thread } : {}), checks: failed, message: clip(messageOf(last?.text ?? ''), 400), reply: clip(said(e), 600) })
+    const w = wakeOf(e)
+    disputed.push({ episode: e.id, ...(e.thread ? { thread: e.thread } : {}), ...(w ? { wake: w } : {}), checks: failed, message: clip(messageOf(last?.text ?? ''), 400), reply: clip(said(e), 600) })
   }
   // Known-bad replies a check let through (real ones: 👎, corrections, marks), a few per check, for its own page.
   for (const c of criteria) {
@@ -579,7 +585,8 @@ export async function validateChecks(
       if (n >= 3) break
       if (badAnswers.get(e.id)?.get(c.name) !== 'yes') continue
       const last = [...e.messages].reverse().find((m) => m.role === 'user')
-      disputed.push({ episode: e.id, ...(e.thread ? { thread: e.thread } : {}), checks: [c.name], message: clip(messageOf(last?.text ?? ''), 400), reply: clip(said(e), 600), passedBad: true })
+      const w = wakeOf(e)
+      disputed.push({ episode: e.id, ...(e.thread ? { thread: e.thread } : {}), ...(w ? { wake: w } : {}), checks: [c.name], message: clip(messageOf(last?.text ?? ''), 400), reply: clip(said(e), 600), passedBad: true })
       n++
     }
   }

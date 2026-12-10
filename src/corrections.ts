@@ -20,7 +20,7 @@ export interface Correction {
   /** What the agent was answering, as text: for the check made from a held-out correction. */
   prompt?: string
   original: { reply: string; reasoning?: string }
-  /** `rewritten`: the owner wrote it; `continued`: a model continued from the owner's edit (phase 2). */
+  /** `rewritten`: the owner wrote it; `continued`: the agent's model continued from the owner's start of it. */
   corrected: { reply: string; reasoning?: string; how: 'rewritten' | 'continued'; model?: string }
   note?: string
   createdAt: string
@@ -42,7 +42,7 @@ export const MAX_REASONING = 16_000
 export const MAX_NOTE = 1_000
 
 /** A correction from what the owner sent, checked: the reply is required and must differ from the original. */
-export function correctionFrom(input: { thread?: unknown; message?: unknown; prompt?: unknown; original?: unknown; originalReasoning?: unknown; reply?: unknown; reasoning?: unknown; note?: unknown }): Correction {
+export function correctionFrom(input: { thread?: unknown; message?: unknown; prompt?: unknown; original?: unknown; originalReasoning?: unknown; reply?: unknown; reasoning?: unknown; note?: unknown; continuedBy?: unknown }): Correction {
   const str = (x: unknown, max: number) => (typeof x === 'string' ? x.slice(0, max) : '')
   const thread = str(input.thread, 200)
   const message = str(input.message, 200)
@@ -59,7 +59,7 @@ export function correctionFrom(input: { thread?: unknown; message?: unknown; pro
     source: { thread, message },
     ...(prompt ? { prompt } : {}),
     original: { reply: original, ...(originalReasoning ? { reasoning: originalReasoning } : {}) },
-    corrected: { reply, ...(reasoning ? { reasoning } : {}), how: 'rewritten' },
+    corrected: { reply, ...(reasoning ? { reasoning } : {}), ...(typeof input.continuedBy === 'string' && input.continuedBy ? { how: 'continued' as const, model: input.continuedBy.slice(0, 300) } : { how: 'rewritten' as const }) },
     ...(note ? { note } : {}),
     createdAt: new Date().toISOString(),
   }
@@ -92,6 +92,18 @@ export function correctionExample(t: Atif, c: Correction): { messages: ChatMessa
     }
   }
   return { messages, tools: chat.tools }
+}
+
+/**
+ * The conversation up to a reply, for continuing it (phase 2: "Continue from here"): the system prompt, the earlier
+ * turns, and the turn's own earlier calls, as chat messages; undefined when the reply isn't in the trajectory.
+ */
+export function messagesBefore(t: Atif, message: string): ChatMessage[] | undefined {
+  const at = t.steps.findIndex((s) => s.source === 'agent' && String(s.extra?.record ?? '').endsWith(`/${message}`))
+  if (at < 0) return undefined
+  // toChat wants a final reply: a placeholder, taken off again.
+  const chat = toChat({ ...t, steps: [...t.steps.slice(0, at), { source: 'agent', message: '.' }] })
+  return chat ? chat.messages.slice(0, -1) : undefined
 }
 
 /**

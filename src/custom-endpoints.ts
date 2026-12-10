@@ -586,6 +586,41 @@ export class CustomEndpoints {
     this.cache.set(did, list)
   }
 
+  /**
+   * Whether a provider of the owner's can continue a reply from a prefix (corrections, src/corrections.ts): a Tinker
+   * server, whose OpenAI-compatible path takes `continue_final_message`. Closed providers can't.
+   */
+  canContinue(did: string, provider: string): boolean {
+    const e = this.read(did).find((x) => CUSTOM_PREFIX + x.id === provider)
+    return !!e && /\/anthropic\/api$/.test(e.baseUrl) && new URL(e.baseUrl).hostname === 'tinker.thinkingmachines.dev'
+  }
+
+  /**
+   * Continue an assistant message the owner started: the conversation, ending with the assistant's partial reply, sent
+   * to the server's OpenAI-compatible chat path with the chat template's continuation (vLLM's `continue_final_message`,
+   * no new generation prompt). Returns what the model wrote after the prefix. The key stays here.
+   */
+  async continueChat(did: string, provider: string, model: string, messages: { role: string; content: string | null }[], maxTokens = 800): Promise<string> {
+    const e = this.read(did).find((x) => CUSTOM_PREFIX + x.id === provider)
+    if (!e || !this.canContinue(did, provider)) throw new EndpointError('Continuing a reply works on a Tinker server for now.')
+    const root = e.baseUrl.replace(/\/anthropic\/api$/, '/oai/api')
+    const res = await this.f(`${root}/v1/chat/completions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${unseal(e.key)}` },
+      body: JSON.stringify({ model, messages, max_tokens: maxTokens, continue_final_message: true, add_generation_prompt: false }),
+      signal: AbortSignal.timeout(180_000),
+    })
+    const body = await readCapped(res)
+    if (!res.ok) throw new EndpointError(`${e.name} answered ${res.status}: ${body.slice(0, 200)}`)
+    let out: { choices?: { message?: { content?: string } }[] }
+    try {
+      out = JSON.parse(body)
+    } catch {
+      throw new EndpointError(`${e.name} didn't answer with JSON`)
+    }
+    return out.choices?.[0]?.message?.content ?? ''
+  }
+
   /** The owner's servers, for pages: no keys. */
   list(did: string): EndpointView[] {
     return this.read(did).map(({ key: _, ...e }) => ({ ...e, provider: CUSTOM_PREFIX + e.id }))

@@ -6,9 +6,11 @@ import type { PageCtx, Route } from './ctx.ts'
 
 export interface CorrectDeps {
   /** The reply to correct, or undefined when it isn't one of this owner's agent's replies. */
-  load: (who: { did: string; handle?: string }, agent: string, thread: string, message: string) => Promise<{ who: string; prompt: string; reply: string; reasoning?: string; back: string } | undefined>
+  load: (who: { did: string; handle?: string }, agent: string, thread: string, message: string, after?: string) => Promise<{ who: string; message: string; prompt: string; reply: string; reasoning?: string; back: string; canContinue?: boolean } | undefined>
+  /** Continue the reply from what the owner wrote of it, on the agent's own (open) model: the whole reply, and the model. */
+  continue?: (who: { did: string; handle?: string }, agent: string, thread: string, message: string, prefix: string) => Promise<{ reply: string; model: string }>
   /** Save the correction; returns where to go after. Throws a sentence when it can't. */
-  save: (who: { did: string; handle?: string }, agent: string, thread: string, message: string, edit: { reply: string; reasoning?: string; note?: string }) => Promise<{ path: string; suffix?: string }>
+  save: (who: { did: string; handle?: string }, agent: string, thread: string, message: string, edit: { reply: string; reasoning?: string; note?: string; continuedBy?: string }) => Promise<{ path: string; suffix?: string }>
 }
 
 const CSS =
@@ -18,7 +20,7 @@ const CSS =
   '.cx textarea.reasoning{min-height:7rem;font-size:var(--t-sm)}.cx input{width:100%}.cx .go{display:flex;justify-content:flex-end;gap:var(--s-2)}' +
   '</style>'
 
-export function correctPage(v: { agent: string; thread: string; message: string; who: string; prompt: string; reply: string; reasoning?: string; back: string; notice?: { text: string; error?: boolean } }) {
+export function correctPage(v: { agent: string; thread: string; message: string; who: string; prompt: string; reply: string; reasoning?: string; back: string; canContinue?: boolean; continuedBy?: string; note?: string; notice?: { text: string; error?: boolean } }) {
   return page(
     200,
     `Correct a reply · ${v.who} · Languid`,
@@ -27,8 +29,10 @@ export function correctPage(v: { agent: string; thread: string; message: string;
       (v.prompt ? section('Message', `<blockquote>${esc(v.prompt)}</blockquote>`) : '') +
       (v.reasoning !== undefined ? `<label>Reasoning<textarea class="reasoning" name="reasoning">${esc(v.reasoning)}</textarea></label>` : '') +
       `<label>Reply<textarea name="reply" required>${esc(v.reply)}</textarea></label>` +
-      `<label>Note<input name="note" maxlength="1000"></label>` +
-      `<div class="go"><a class="k-btn" href="${esc(v.back)}">Cancel</a><button class="k-primary">Save correction</button></div></form>`,
+      `<label>Note<input name="note" maxlength="1000" value="${esc(v.note ?? '')}"></label>` +
+      (v.continuedBy ? `<input type="hidden" name="continued_by" value="${esc(v.continuedBy)}">` : '') +
+      // Continue from here: the agent's own model writes on from the reply as it now stands (open models only).
+      `<div class="go"><a class="k-btn" href="${esc(v.back)}">Cancel</a>${v.canContinue ? `<button name="action" value="continue" formnovalidate>Continue from here</button>` : ''}<button class="k-primary" name="action" value="save">Save correction</button></div></form>`,
     { path: '/correct', app: true },
   )
 }
@@ -50,23 +54,35 @@ export function correctRoutes(ctx: PageCtx, deps: CorrectDeps): Route[] {
         const get = (k: string) => form?.get(k) ?? url.searchParams.get(k)
         const agent = get('agent') ?? ''
         const thread = ok(get('thread'))
-        const message = ok(get('message'))
-        if (!agent || !thread || !message) return writePage(req, res, notFoundPage(url.pathname))
-        const r = await deps.load(who, agent, thread, message).catch((e: unknown) => void log(`correct: ${agent}/${thread}/${message}: ${e instanceof Error ? e.message : e}`))
+        const asked = ok(get('message'))
+        const after = ok(get('after'))
+        if (!agent || !thread || (!asked && !after)) return writePage(req, res, notFoundPage(url.pathname))
+        const r = await deps.load(who, agent, thread, asked ?? '', after).catch((e: unknown) => void log(`correct: ${agent}/${thread}/${asked ?? after}: ${e instanceof Error ? e.message : e}`))
         if (!r) return writePage(req, res, notFoundPage(url.pathname))
+        const message = r.message
         const args = `&agent=${encodeURIComponent(agent)}&thread=${encodeURIComponent(thread)}&message=${encodeURIComponent(message)}`
+        if (form && form.get('action') === 'continue' && deps.continue && r.canContinue) {
+          try {
+            const got = await deps.continue(who, agent, thread, message, form.get('reply') ?? '')
+            const reasoning = form.get('reasoning')
+            return writePage(req, res, correctPage({ agent, thread, ...r, reply: got.reply, ...(reasoning !== null ? { reasoning } : {}), continuedBy: got.model, note: form.get('note') ?? '' }))
+          } catch (e) {
+            return seeOtherWithNotice(res, who.did, '/correct', { text: sentence(e instanceof Error ? e.message : 'That failed. Try again.'), error: true }, args)
+          }
+        }
         if (form) {
           try {
             const reasoning = form.get('reasoning')
             const note = form.get('note')
-            const back = await deps.save(who, agent, thread, message, { reply: form.get('reply') ?? '', ...(reasoning !== null ? { reasoning } : {}), ...(note ? { note } : {}) })
+            const continuedBy = form.get('continued_by')
+            const back = await deps.save(who, agent, thread, message, { reply: form.get('reply') ?? '', ...(reasoning !== null ? { reasoning } : {}), ...(note ? { note } : {}), ...(continuedBy ? { continuedBy } : {}) })
             return seeOtherWithNotice(res, who.did, back.path, { text: 'Correction saved.' }, back.suffix ?? '')
           } catch (e) {
             return seeOtherWithNotice(res, who.did, '/correct', { text: sentence(e instanceof Error ? e.message : 'That failed. Try again.'), error: true }, args)
           }
         }
         const notice = takeNotice(who.did, '/correct', 'error', url.searchParams.get('error'), true)
-        return writePage(req, res, correctPage({ agent, thread, message, ...r, ...(notice ? { notice: { text: notice, error: true } } : {}) }))
+        return writePage(req, res, correctPage({ agent, thread, ...r, ...(notice ? { notice: { text: notice, error: true } } : {}) }))
       },
     },
   ]

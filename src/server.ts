@@ -5581,14 +5581,18 @@ export function createService(opts: ServeOptions) {
    * A reply to correct (src/corrections.ts, /correct): the agent's reply in a thread of the owner's, its reasoning when
    * it was kept, and what it answered. Undefined for anything else.
    */
-  const correctionSource = async (who: { did: string; handle?: string }, agent: string, thread: string, message: string) => {
+  const correctionSource = async (who: { did: string; handle?: string }, agent: string, thread: string, message: string, after?: string) => {
     const name = agentNameOf(reads.view(), agent) ?? agent
     if (!agentsOf(reads.view(), who.did).includes(name)) return undefined
     const h = await store(name, who.did)
     if (!h.threads.some((t) => t.rkey === thread)) return undefined
     await h.hydrate(thread)
     const inThread = h.messages.filter((m) => m.value.thread === thread).sort((a, b) => (a.rkey < b.rkey ? -1 : 1))
-    const at = inThread.findIndex((m) => m.rkey === message && m.value.role === 'assistant')
+    // By the reply's own key, or (from Training's lists) the first reply with text after the message it answered.
+    const w = after ? inThread.findIndex((m) => m.rkey === after) : -1
+    const at = message
+      ? inThread.findIndex((m) => m.rkey === message && m.value.role === 'assistant')
+      : w < 0 ? -1 : inThread.findIndex((m, i) => i > w && m.value.role === 'assistant' && ((m.value.parts ?? []) as { type: string; text?: string }[]).some((p) => p.type === 'text' && p.text?.trim()))
     if (at < 0) return undefined
     type Part = { type: string; text?: string; thinking?: string; redacted?: boolean }
     const parts = (inThread[at].value.parts ?? []) as Part[]
@@ -5596,14 +5600,31 @@ export function createService(opts: ServeOptions) {
     const thinking = parts.filter((p) => p.type === 'thinking' && !p.redacted && p.thinking).map((p) => p.thinking!).join('\n\n').trim()
     const asked = [...inThread.slice(0, at)].reverse().find((m) => m.value.role === 'user')
     const prompt = ((asked?.value.parts ?? []) as Part[]).filter((p) => p.type === 'text').map((p) => p.text ?? '').join('\n').trim()
-    return { who: h.entry.agent.handle ?? name, prompt, reply, ...(thinking ? { reasoning: thinking } : {}), back: `${agentBase(name)}?thread=${encodeURIComponent(thread)}` }
+    // Continue from here: only on an open model the owner serves (a Tinker server); closed providers can't take a prefix.
+    const canContinue = customEndpoints.canContinue(who.did, h.config.provider)
+    return { who: h.entry.agent.handle ?? name, message: inThread[at].rkey, prompt, reply, ...(thinking ? { reasoning: thinking } : {}), back: `${agentBase(name)}?thread=${encodeURIComponent(thread)}`, canContinue }
+  }
+  /** The agent's own model writes on from the owner's start of the reply (corrections, phase 2). */
+  const continueCorrection = async (who: { did: string; handle?: string }, agent: string, thread: string, message: string, prefix: string) => {
+    const src = await correctionSource(who, agent, thread, message)
+    if (!src?.canContinue) throw new Error('This agent\'s model can\'t continue a reply.')
+    const name = agentNameOf(reads.view(), agent) ?? agent
+    const h = await store(name, who.did)
+    const t = await h.exportTrajectory(thread)
+    const { messagesBefore } = await import('./corrections.ts')
+    const before = messagesBefore(t as never, src.message)
+    if (!before) throw new Error('That reply isn\'t in the thread\'s history.')
+    const start = prefix.slice(0, 8_000)
+    const more = await customEndpoints.continueChat(who.did, h.config.provider, h.config.model, [...before.map((m) => ({ role: m.role, content: m.content })), { role: 'assistant', content: start }])
+    log(`training: ${who.handle ?? who.did} continued ${name}'s reply ${message} on ${h.config.provider}/${h.config.model}`)
+    return { reply: `${start}${more}`, model: `${h.config.provider}/${h.config.model}` }
   }
   /** Save a correction in the agent's holdout space (private, like its episodes); back to the thread. */
-  const saveCorrection = async (who: { did: string; handle?: string }, agent: string, thread: string, message: string, change: { reply: string; reasoning?: string; note?: string }) => {
+  const saveCorrection = async (who: { did: string; handle?: string }, agent: string, thread: string, message: string, change: { reply: string; reasoning?: string; note?: string; continuedBy?: string }) => {
     const src = await correctionSource(who, agent, thread, message)
     if (!src) throw new Error('That reply is not one of your agent\'s.')
     const { correctionFrom, CORRECTION_NSID } = await import('./corrections.ts')
-    const c = correctionFrom({ thread, message, prompt: src.prompt, original: src.reply, originalReasoning: src.reasoning, reply: change.reply, ...(change.reasoning !== undefined ? { reasoning: change.reasoning } : {}), ...(change.note ? { note: change.note } : {}) })
+    const c = correctionFrom({ thread, message, prompt: src.prompt, original: src.reply, originalReasoning: src.reasoning, reply: change.reply, ...(change.reasoning !== undefined ? { reasoning: change.reasoning } : {}), ...(change.note ? { note: change.note } : {}), ...(change.continuedBy ? { continuedBy: change.continuedBy } : {}) })
     const name = agentNameOf(reads.view(), agent) ?? agent
     const { h, owner, evals } = await ownerEvals(name, { did: who.did, handle: who.handle, via: 'session' } as Caller)
     const space = await evals.openHoldout(owner, h.entry)
@@ -6334,7 +6355,7 @@ export function createService(opts: ServeOptions) {
       const baseline = baselinesOn(h) ? baselineLine(b && b.model === agentModelOf(h) ? b : undefined, (spec) => modelNameIn(h, spec) ?? spec.slice(spec.indexOf('/') + 1)) : undefined
       const titleOf = (n: string) => checked?.criteria.find((c) => c.name === n)?.title ?? n
       const answered = new Set((await te.loadMarks(owner, space).catch(() => [])).map((m) => m.ref))
-      const disputed = currentDisputed(checked).filter((d) => !d.passedBad && !answered.has(d.episode)).map((d) => ({ episode: d.episode, checks: d.checks.map(titleOf), message: d.message, reply: d.reply }))
+      const disputed = currentDisputed(checked).filter((d) => !d.passedBad && !answered.has(d.episode)).map((d) => ({ episode: d.episode, checks: d.checks.map(titleOf), message: d.message, reply: d.reply, ...(d.thread ? { thread: d.thread } : {}), ...(d.wake ? { wake: d.wake } : {}) }))
       out.push({ agent: h.entry.agent.handle ?? name, name, ...(disputed.length ? { disputed } : {}), sources: counts.sources, holdout: counts.holdout, evals: gate.length, ...(baseline ? { baseline } : {}), ...(checks.length ? { checks } : {}) })
     }
     return out
@@ -15769,7 +15790,7 @@ export function createService(opts: ServeOptions) {
       resolveHandle: (handle) => resolveHandle(reads.view().pds, handle),
       setPassword: (did, password) => setAccountPassword(reads.view().pds, did, password),
     }),
-    ...correctRoutes(pageCtx, { load: correctionSource, save: saveCorrection }),
+    ...correctRoutes(pageCtx, { load: correctionSource, save: saveCorrection, continue: continueCorrection }),
     ...trainingRoutes(pageCtx, { training, canTrain, promote: promoteCheckpoint, evaluate: (who, key) => evaluateRun(who as Caller, key), scoreCurrent: async (who, key) => {
       // The cap is the estimate with room to spare, so a run the owner saw the price of finishes, and one far over it stops.
       const est = await estimateRun(who as Caller, key)
