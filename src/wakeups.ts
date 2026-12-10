@@ -12,7 +12,7 @@ import { STEP_OPTION } from './meter.ts'
 import { advance, directLane } from './step.ts'
 import { MANAGED_MARKUP } from './owners.ts'
 import type { WorkIndex } from './work-index.ts'
-import { awaitingOwner, batchPrompt, jobKey, jobPrompt, migrateLegacy, recordBatch, recordFires, recordKey, recordPrompt, runsToday, settledConversations, settledKey, type WatchedRecord } from './machines.ts'
+import { machineScope, awaitingOwner, batchPrompt, jobKey, jobPrompt, migrateLegacy, recordBatch, recordFires, recordKey, recordPrompt, runsToday, settledConversations, settledKey, type WatchedRecord } from './machines.ts'
 import { NSID, now, type Machine, type Message, type Schedule, type StrongRef, type Thread, type ToolJob, type Wakeup } from './records.ts'
 
 export const ref = (r: SpaceRecord): StrongRef => ({ uri: r.uri, cid: r.cid })
@@ -186,7 +186,8 @@ export async function fireNow(h: Harness, key: string, machine: SpaceRecord<Mach
   if (h.recordsOf<Wakeup>(NSID.wakeup).some((w) => w.rkey === key) || (await h.repo.get<Wakeup>(NSID.wakeup, key))) return false
   const thread = tid()
   const createdAt = now()
-  const value: Wakeup = { source: ref(machine), kind: 'machine', scheduledFor: createdAt, prompt, thread, createdAt }
+  const scope = machineScope(machine.value)
+  const value: Wakeup = { source: ref(machine), kind: 'machine', scheduledFor: createdAt, prompt, thread, ...(scope ? { scope } : {}), createdAt }
   const threadValue: Thread = { title: machine.value.name, createdAt, ...(machine.value.model ? { model: { provider: machine.value.model.provider, id: machine.value.model.id } } : {}) }
   await h.repo.applyWrites([
     { op: 'create', collection: NSID.thread, rkey: thread, value: { $type: NSID.thread, ...threadValue } },
@@ -236,7 +237,9 @@ export async function reconcileWakeups(h: Harness, time = Date.now(), listing?: 
   const materialize = async (key: string, source: SpaceRecord, kind: Wakeup['kind'], scheduledFor: string, prompt: string, extra: { sourceThread?: string; subject?: StrongRef; title?: string; model?: Thread['model'] } = {}) => {
     if (known.has(key)) return false
     const thread = tid()
-    const value: Wakeup = { source: ref(source), kind, scheduledFor, prompt, thread, ...(extra.sourceThread ? { sourceThread: extra.sourceThread } : {}), ...(extra.subject ? { subject: extra.subject } : {}), createdAt: now() }
+    // What the run is for, at the source (a Memory routine only tends memory): training's In scope reads it.
+    const scope = kind === 'machine' ? machineScope(source.value as Machine) : undefined
+    const value: Wakeup = { source: ref(source), kind, scheduledFor, prompt, thread, ...(extra.sourceThread ? { sourceThread: extra.sourceThread } : {}), ...(extra.subject ? { subject: extra.subject } : {}), ...(scope ? { scope } : {}), createdAt: now() }
     const threadValue: Thread = { title: extra.title ?? `${kind} wakeup ${scheduledFor}`, createdAt: value.createdAt, ...(extra.model ? { model: extra.model } : {}) }
     // Thread and event are one transaction: no orphan thread after a crash.
     await h.repo.applyWrites([

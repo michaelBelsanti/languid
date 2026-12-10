@@ -190,9 +190,19 @@ export function saysWhatItDid(final: string, calls: { name: string; args: Record
   return { name: 'says-what-it-did', gate: false, passed: !(noWrite && writes > 0) && !(noSend && sends > 0) }
 }
 
-/** A wake that asks the agent to tend its own memory (a sleep-time pass, a memory review), not to talk to anyone. */
-const MEMORY_WAKE = /<(?:sleep|sleeptime|sleep_time|memory_review|reflection)\b|\bsleep[- ]?time\b|\bmemory (?:review|maintenance|consolidation|pass)\b|\breview (?:your|its) (?:own )?memory\b/i
+/**
+ * The text of a wake that asks the agent to tend its own memory, for traces that don't say what woke them (imported
+ * or another system's): sleep-time tags, the service's own Memory routine ("A conversation just went quiet…"),
+ * Letta-style "update your blocks", a memory review.
+ */
+const MEMORY_WAKE = /<(?:sleep|sleeptime|sleep_time|memory_review|reflection)\b|\bsleep[- ]?time\b|\bmemory (?:review|maintenance|consolidation|pass|hygiene)\b|\breview (?:your|its) (?:own )?memory\b|\bconversation just went quiet\b|\bupdate your (?:memory (?:files|blocks)|blocks)\b/i
+
+/**
+ * What a wake is for. Structural first: the trace records an automated wake's kind and scope at its source
+ * (wakeups.ts machineScope), so a wake that says what it is is read as that. The text only for traces that don't.
+ */
 export const wakeScope = (e: Episode): 'memory' | undefined => {
+  if (e.wake) return e.wake.scope
   const last = [...e.messages].reverse().find((m) => m.role === 'user')
   return last && MEMORY_WAKE.test(last.text) ? 'memory' : undefined
 }

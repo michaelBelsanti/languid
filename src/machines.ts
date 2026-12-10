@@ -55,6 +55,16 @@ export function permissionsFrom(may: { editMemory?: boolean; askMemory?: boolean
   return rules.length ? { rules } : undefined
 }
 
+/**
+ * What a Machine's runs are for, from its permissions: `memory` when its rules allow only memory edits, reads and web
+ * search (the Memory routines), so a run that sends anything is out of scope. Undefined otherwise.
+ */
+export function machineScope(m: Pick<Machine, 'permissions'> | undefined): 'memory' | undefined {
+  const rules = m?.permissions?.rules ?? []
+  const quiet = (method: string | undefined) => !!method && (method === EDIT_MEMORY || method === LEGACY_EDIT_MEMORY || method === SEARCH_WEB || READ_RECORDS.includes(method))
+  return rules.length && rules.some((r) => r.method === EDIT_MEMORY || r.method === LEGACY_EDIT_MEMORY) && rules.every((r) => r.effect === 'deny' || quiet(r.method)) ? 'memory' : undefined
+}
+
 /** The checkboxes a Machine's rules amount to, for the form. `other`: rules the form doesn't make (set over XRPC). */
 export function mayOf(m: Pick<Machine, 'permissions'>) {
   const rules = m.permissions?.rules ?? []

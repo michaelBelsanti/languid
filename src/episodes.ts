@@ -97,6 +97,11 @@ export interface Episode {
   at?: string
   /** The model that answered (its trace's model_name): which stretch of the agent's history it is (stretchesOf). */
   model?: string
+  /**
+   * What woke it, from the trace (ATIF user step extra): an automated wakeup's kind (machine, schedule, job) and its
+   * scope (`memory`: a Memory routine, which never sends). Training's In scope check reads it.
+   */
+  wake?: { kind: string; scope?: 'memory' }
   /** Held out from training: never in a training set, used to decide promotion. */
   holdout: boolean
   /** Where it came from (a thread rkey), for the owner. */
@@ -242,7 +247,9 @@ export function episodesFrom(
     const recordedReply = clip(did.map((d) => d.message ?? '').filter(Boolean).at(-1) ?? '', 4000)
     const sent = recorded.reduce((n, r) => n + sendsRun(r), 0)
     const model = did.find((d) => typeof d.model_name === 'string' && d.model_name)?.model_name
-    const base = { channel, context: key, maxSteps, recorded, source, ...(recordedReply ? { recordedReply } : {}), ...(s.timestamp ? { at: s.timestamp } : {}), ...(model ? { model: model.slice(0, 200) } : {}), ...(opts.thread ? { thread: opts.thread } : {}), holdout: false }
+    const wx = (s.extra ?? {}) as { wakeup?: unknown; scope?: unknown }
+    const wake = typeof wx.wakeup === 'string' ? { kind: wx.wakeup.slice(0, 40), ...(wx.scope === 'memory' ? { scope: 'memory' as const } : {}) } : undefined
+    const base = { channel, context: key, maxSteps, recorded, source, ...(recordedReply ? { recordedReply } : {}), ...(s.timestamp ? { at: s.timestamp } : {}), ...(model ? { model: model.slice(0, 200) } : {}), ...(wake ? { wake } : {}), ...(opts.thread ? { thread: opts.thread } : {}), holdout: false }
     const messages = [...before, { role: 'user' as const, text }]
     const echo = isEcho(text)
     // The label (Cameron's Void runs, 2026-12-10): a wake the agent left unanswered is never "silent" by default, since

@@ -15,6 +15,7 @@
           "scheduledFor": { "type": "string", "format": "datetime" },
           "prompt": { "type": "string", "maxLength": 20000 },
           "thread": { "type": "string", "description": "Dedicated conversation thread record key in this same member repo and space." },
+          "scope": { "type": "string", "knownValues": ["memory"], "description": "What the run may do, from its Machine's permissions: memory when it only tends memory and reads (never sends)." },
           "subject": { "type": "ref", "ref": "#sourceRef", "description": "Machine runs: what it fired on: a settled conversation's last message, or a finished job." },
           "sourceThread": { "type": "string", "description": "For a job, the thread that started it. Provenance only, not an instruction to merge into that conversation." },
           "createdAt": { "type": "string", "format": "datetime" }

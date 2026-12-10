@@ -668,6 +668,11 @@ export interface Wakeup {
   sourceThread?: string
   /** Machine runs: what it fired on, e.g. the settled conversation's last message, or the finished job. */
   subject?: StrongRef
+  /**
+   * What the run may do, from its Machine's permissions (machines.ts machineScope): `memory` when it may only tend
+   * memory and read, so it never talks to anyone. Training's In scope check reads it (src/episode-checks.ts).
+   */
+  scope?: 'memory'
   createdAt: string
 }
 

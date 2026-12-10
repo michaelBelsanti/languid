@@ -271,7 +271,7 @@ function build(src: AtifSource, thread: string, seen: Set<string>): AtifTrajecto
   const flushBefore = (at: string | undefined) => {
     for (; w < wakeups.length && (at === undefined || wakeups[w].value.createdAt <= at); w++) {
       const x = wakeups[w].value
-      push(prune({ source: 'user' as const, message: x.prompt, timestamp: x.createdAt, extra: prune({ record: wakeups[w].uri, wakeup: x.kind, source: x.source.uri, subject: x.subject?.uri, automated: true }) }))
+      push(prune({ source: 'user' as const, message: x.prompt, timestamp: x.createdAt, extra: prune({ record: wakeups[w].uri, wakeup: x.kind, scope: x.scope, source: x.source.uri, subject: x.subject?.uri, automated: true }) }))
     }
     for (; s < summaries.length && (at === undefined || summaries[s].value.createdAt <= at); s++) {
       const x = summaries[s]
