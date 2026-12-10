@@ -13,6 +13,7 @@ import { NSID } from './records.ts'
 import { XrpcError } from './atproto/xrpc.ts'
 import { runEpisodes, tallyEpisodes, type CheckOptions, type EpContext, type EpMessage, type EpisodeResult, type EpisodeSet, type StepFn } from './episodes.ts'
 import type { Criterion, EpisodeJudge, Validation } from './episode-checks.ts'
+import { REMOTE_OK } from './remote-steps.ts'
 import { RunTally, withRunTally } from './runs.ts'
 import type { Scores, Tally } from './training.ts'
 
@@ -165,7 +166,7 @@ export function stepOn(models: ModelsLike, spec: string, signal?: AbortSignal): 
   if (!model) throw new Error(`unknown model ${spec}`)
   return async (ctx: EpContext, messages: EpMessage[]) => {
     const res = await models
-      .streamSimple(model as never, { systemPrompt: ctx.system, messages: piMessages(messages, model), tools: ctx.tools } as never, { maxTokens: 4096, ...(signal ? { signal } : {}) } as never)
+      .streamSimple(model as never, { systemPrompt: ctx.system, messages: piMessages(messages, model), tools: ctx.tools } as never, { maxTokens: 4096, ...(signal ? { signal } : {}), [REMOTE_OK]: 'soon' } as never)
       .result()
     if (res.stopReason === 'error' || res.stopReason === 'aborted') throw new Error(res.errorMessage ?? res.stopReason)
     const text = res.content.filter((c) => c.type === 'text').map((c) => c.text ?? '').join('')
@@ -288,7 +289,7 @@ export function episodeJudge(models: ModelsLike, judge: { askAll: EpisodeJudge['
     askAll: async (questions, step) => {
       const prompt = `${step}\n\nAnswer each question about the reply above with yes, no or unclear (unclear: it doesn't apply). Reply with only a JSON array of the answers, in order.\n${questions.map((q, i) => `${i + 1}. ${q}`).join('\n')}`
       const res = await models
-        .streamSimple(judge as never, { systemPrompt: 'You check an AI agent’s replies against questions. Be strict and literal.', messages: [{ role: 'user', content: prompt, timestamp: Date.now() }] } as never, { maxTokens: 600 } as never)
+        .streamSimple(judge as never, { systemPrompt: 'You check an AI agent’s replies against questions. Be strict and literal.', messages: [{ role: 'user', content: prompt, timestamp: Date.now() }] } as never, { maxTokens: 600, [REMOTE_OK]: 'soon' } as never)
         .result()
       if (res.stopReason === 'error' || res.stopReason === 'aborted') throw new Error(res.errorMessage ?? res.stopReason)
       const text = res.content.filter((c) => c.type === 'text').map((c) => c.text ?? '').join('')

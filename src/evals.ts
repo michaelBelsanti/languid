@@ -20,6 +20,7 @@ import { runScript } from './codemode.ts'
 import { Harness } from './harness.ts'
 import { jobPrompt, MAX_STEPS, machinePolicy, recordPrompt } from './machines.ts'
 import { isRateLimit, Limiter, runPool } from './pool.ts'
+import { REMOTE_OK } from './remote-steps.ts'
 import { agentSpaceRef, openAgentSpace } from './manager.ts'
 import { METHODS } from './methods.ts'
 import { parsePolicy, type Policy, type PolicyRule } from './policy.ts'
@@ -390,7 +391,7 @@ export async function gradeJudge(g: any, h: Harness, judge: Model<any> | Decisio
   const prompt = [`Rubric:\n${g.rubric}`, `Transcript:\n${lines.join('\n')}`, ...(records.length ? [`Records after the step:\n${records.join('\n')}`] : [])].join('\n\n')
   try {
     const res = await h.models
-      .streamSimple(judge, { systemPrompt: JUDGE_SYSTEM, messages: [{ role: 'user', content: prompt, timestamp: Date.now() }] } as any, { maxTokens: 1000 } as any)
+      .streamSimple(judge, { systemPrompt: JUDGE_SYSTEM, messages: [{ role: 'user', content: prompt, timestamp: Date.now() }] } as any, { maxTokens: 1000, [REMOTE_OK]: 'soon' } as any)
       .result()
     if (res.stopReason === 'error' || res.stopReason === 'aborted') return unscored(`judge failed: ${res.errorMessage ?? res.stopReason}`)
     const text = res.content.filter((c) => c.type === 'text').map((c: any) => c.text).join('')
