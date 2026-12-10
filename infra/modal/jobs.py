@@ -17,6 +17,13 @@ import modal
 
 # The repo root, locally; in the container the image is already built.
 ROOT = pathlib.Path(__file__).resolve().parents[2] if modal.is_local() else pathlib.Path("/")
+# The commit the image carries: a job from a service on another commit is refused and runs on the service, so a
+# host deploy (`just deploy-host`, which deploys this too) never grades with stale code.
+COMMIT = (
+    subprocess.run(["git", "rev-parse", "--short=12", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+    if modal.is_local()
+    else os.environ.get("LANGUID_COMMIT", "")
+)
 
 image = (
     # The host's Node (deploy/fly/Dockerfile).
@@ -29,6 +36,7 @@ image = (
     .add_local_file(ROOT / "pnpm-workspace.yaml", "/app/pnpm-workspace.yaml", copy=True)
     .add_local_file(ROOT / "packages/pi-languid/package.json", "/app/packages/pi-languid/package.json", copy=True)
     .run_commands("corepack enable && pnpm install --frozen-lockfile --prod")
+    .env({"LANGUID_COMMIT": COMMIT})
     .add_local_file(ROOT / "tsconfig.json", "/app/tsconfig.json")
     .add_local_file(ROOT / "client-release.json", "/app/client-release.json")
     .add_local_dir(ROOT / "src", "/app/src")

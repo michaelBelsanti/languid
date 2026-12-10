@@ -56,6 +56,8 @@ export interface Job {
   id: string
   kind: JobKind
   payload: unknown
+  /** The service's commit: a worker built from another one refuses the job, which then runs here. */
+  version?: string
 }
 
 interface Pending {
@@ -83,6 +85,8 @@ export interface RemoteJobsOptions {
   claimWaitMs?: number
   leaseMs?: number
   now?: () => number
+  /** The service's commit, sent with each job (Job.version). */
+  version?: string
 }
 
 /** Model options a worker may set. Credentials, endpoints and headers are the service's alone. */
@@ -154,7 +158,7 @@ export class RemoteJobs {
     const within = AsyncLocalStorage.snapshot()
     return new Promise((resolve, reject) => {
       const p: Pending = {
-        job: { id: crypto.randomUUID(), kind, payload },
+        job: { id: crypto.randomUUID(), kind, payload, ...(this.opts.version ? { version: this.opts.version } : {}) },
         host,
         queuedAt: this.now(),
         within,

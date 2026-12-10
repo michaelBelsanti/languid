@@ -163,6 +163,9 @@ export async function workJobs(o: JobWorkerOptions): Promise<number> {
     }
     let result: unknown
     try {
+      // The trial runs the service's code: a worker built from another commit would grade with other rules.
+      const mine = process.env.LANGUID_COMMIT
+      if (job.version && mine && job.version !== mine) throw new Error(`this worker is ${mine}, the service ${job.version}: deploy infra/modal/jobs.py again`)
       if (job.kind === 'trial') result = await runTrialJob(job.payload as TrialPayload, call)
       else if (job.kind === 'score') result = await runScoreJob(job.payload as ScorePayload, call)
       else throw new Error(`unknown job kind ${job.kind}`)

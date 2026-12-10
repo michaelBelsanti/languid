@@ -155,7 +155,7 @@ test('a trial runs on a worker over HTTP, its model calls answered here, and onl
       slowDown: () => {},
     })
     assert.ok(outcome)
-    assert.equal(outcome.status, 'completed', outcome.error)
+    assert.equal(outcome.status, 'completed', outcome.error ?? '')
     assert.equal(outcome.passed, true, JSON.stringify(outcome.checks))
     assert.equal(stand.seen.length, 2, 'both model calls were made here')
     assert.ok(outcome.transcript?.length)

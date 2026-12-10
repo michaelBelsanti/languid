@@ -799,7 +799,7 @@ export function createService(opts: ServeOptions) {
   // Remote jobs (remote-jobs.ts): eval trials and episode replays on Modal job workers, on in-memory copies of the
   // agent. On with remote steps; LANGUID_REMOTE_JOBS=off keeps them here. They run here when no worker takes them.
   const remoteJobsQueue: RemoteJobs | undefined =
-    opts.remoteJobs ?? (remoteSteps && stepSecret && process.env.LANGUID_REMOTE_JOBS !== 'off' && modalConfigured() ? new RemoteJobs({ spawn: spawnModalJobWorker(), secret: stepSecret, log }) : undefined)
+    opts.remoteJobs ?? (remoteSteps && stepSecret && process.env.LANGUID_REMOTE_JOBS !== 'off' && modalConfigured() ? new RemoteJobs({ spawn: spawnModalJobWorker(), secret: stepSecret, log, ...(process.env.FLY_IMAGE_REF ? { version: languidVersion() } : {}) }) : undefined)
   if (remoteJobsQueue) {
     setRemoteJobs(remoteJobsQueue)
     log('remote jobs: on (Modal)')
