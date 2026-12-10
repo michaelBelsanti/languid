@@ -355,7 +355,7 @@ export async function runFactoryTrial(state: State, authority: Authority, entry:
   let reply = ''
   let cost: number | undefined
   const runner = workspaceRunner(workspace, opts.how)
-  const t = await openTrial(authority, entry, session, key)
+  const t = await openTrial(authority, entry, session, key, {}, state)
   try {
     const now = new Date().toISOString()
     const h = new Harness(state, t.entry, session, opts.models, { approve: async () => true, onRetry: (_n, error) => isRateLimit(error) && opts.onRateLimit?.(error) })

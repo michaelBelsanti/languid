@@ -32,7 +32,7 @@ test('oauthOrigin accepts only loopback or HTTPS on 443', async () => {
   assert.equal(loopbackId.searchParams.get('redirect_uri'), 'http://127.0.0.1:2590/oauth/callback')
   // An owner's sign-in: identity, plus creating and managing their own agent spaces. Nothing on their public repo.
   const { OAUTH_SCOPE, CLIENT_SCOPE } = await import('../src/oauth.ts')
-  assert.equal(OAUTH_SCOPE, 'atproto space:ai.languid.space.agent?action=read_self&manage=create&manage=update space:ai.languid.space.agent?collection=ai.languid.tool.approval&action=create&action=update space:ai.languid.space.owner?skey=self&collection=ai.languid.owner.profile&action=read_self&action=create&action=update&manage=create&manage=update repo:ai.languid.owner.profile?action=delete')
+  assert.equal(OAUTH_SCOPE, 'atproto space:ai.languid.space.agent?action=read_self&manage=create&manage=update&manage=delete space:ai.languid.space.agent?collection=ai.languid.tool.approval&action=create&action=update space:ai.languid.space.owner?skey=self&collection=ai.languid.owner.profile&action=read_self&action=create&action=update&manage=create&manage=update repo:ai.languid.owner.profile?action=delete')
   // The client may ask for more: what an account running as its own agent grants, and its error reports space.
   assert.equal(loopbackId.searchParams.get('scope'), CLIENT_SCOPE)
   assert.equal(clientMetadata('https://languid.ai', false).client_id, 'https://languid.ai/oauth/client-metadata.json')

@@ -5865,7 +5865,7 @@ export function createService(opts: ServeOptions) {
     const replay: import('./sleep.ts').Replay = async (prompt, lesson) => {
       if (meter.spent >= opts.maxUsd) throw new sleep.OverBudget(`stopped at the $${opts.maxUsd.toFixed(2)} budget`)
       if (++replays > 3) return undefined
-      const t = await evals.openTrial(owner, h.entry, h.session, `replay-${pass}-${replays}`, { systemPrompt: appendLines(h.config.systemPrompt ?? '', [lesson]) })
+      const t = await evals.openTrial(owner, h.entry, h.session, `replay-${pass}-${replays}`, { systemPrompt: appendLines(h.config.systemPrompt ?? '', [lesson]) }, h.state)
       try {
         const fork = new Harness(h.state, t.entry, h.session, h.models, { approve: async () => false })
         await fork.load()

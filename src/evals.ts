@@ -25,7 +25,7 @@ import { agentSpaceRef, openAgentSpace } from './manager.ts'
 import { METHODS } from './methods.ts'
 import { parsePolicy, type Policy, type PolicyRule } from './policy.ts'
 import { NSID, now, type Machine, type Message, type StrongRef, type Thread, type Wakeup } from './records.ts'
-import type { AgentEntry, State } from './state.ts'
+import { updateState, type AgentEntry, type State } from './state.ts'
 import type { AgentStore } from './store.ts'
 import { piTools, withoutIntention } from './tools.ts'
 import type { StateView } from './state-access.ts'
@@ -739,6 +739,73 @@ export function summarize(byCase: boolean[][], trials: number) {
 /** What a trial starts from: the agent as it is (config, blocks, tools, Machines), without its conversations, results or computers. */
 export const FORKED: string[] = [NSID.agentConfig, NSID.block, NSID.toolDefinition, NSID.machine]
 
+/** What deleting a scratch space needs from its authority's sign-in (OAUTH_SCOPE asks for it since 2026-12-10). */
+export const TRIAL_DELETE_SCOPE = `space:${NSID.spaceAgent}?manage=delete`
+
+/** Scratch spaces of trials running in this process: never swept as leftovers. */
+const openTrials = new Set<string>()
+
+const isScopeMissing = (e: unknown) => e instanceof XrpcError && (e.error === 'ScopeMissingError' || /missing required scope/i.test(e.message))
+
+/** Only a trial's scratch space is ever deleted as a leftover: an agent space named `<agent>.eval.<key>`. */
+export const isTrialSpace = (space: string) => /^at:space\/did:[a-z0-9]+:[A-Za-z0-9._:%-]+\/ai\.languid\.space\.agent\/[a-z0-9-]+\.eval\.[A-Za-z0-9._-]+$/.test(space)
+
+/** Remember a scratch space whose delete failed, to delete at the authority's next eval. */
+export function keepLeftover(state: State, did: string, space: string, needsScope: boolean) {
+  if (!isTrialSpace(space)) return
+  try {
+    updateState(state, (s) => {
+      const l = (s.leftoverTrials ??= {})
+      l[did] = [...new Set([...(l[did] ?? []), space])]
+      if (needsScope) {
+        const allowed = ((s.oauthScopes ??= {}).allowed ??= {})
+        allowed[did] = [...new Set([...(allowed[did] ?? []), TRIAL_DELETE_SCOPE])]
+      }
+    })
+  } catch (e) {
+    console.error(`couldn't note the trial space ${space} to delete later: ${e instanceof Error ? e.message : e}`)
+  }
+}
+
+/**
+ * Delete the scratch spaces earlier trials left behind for this authority (keepLeftover), skipping any trial running
+ * now. Stops at the first refusal other than SpaceNotFound (a sign-in still without manage=delete): they wait for next time.
+ */
+export async function removeLeftoverTrials(state: State, authority: Actor, agent?: { did: string; call: PdsCall }): Promise<string[]> {
+  const spaces = (state.leftoverTrials?.[authority.did] ?? []).filter((x) => isTrialSpace(x) && !openTrials.has(x))
+  const gone: string[] = []
+  for (const space of spaces) {
+    try {
+      if (agent && agent.did !== authority.did) await agent.call('com.atproto.space.clearRecords', { body: { space, repo: agent.did } }).catch(() => {
+        // Best effort: the delete below says whether the space went.
+      })
+      await authority.call('com.atproto.space.clearRecords', { body: { space, repo: authority.did } }).catch(() => {
+        // Best effort, as above.
+      })
+      await authority.call('com.atproto.space.deleteSpace', { body: { space } })
+      gone.push(space)
+    } catch (e) {
+      if (e instanceof XrpcError && (e.error === 'SpaceNotFound' || e.status === 404)) gone.push(space)
+      else break
+    }
+  }
+  if (gone.length) {
+    try {
+      updateState(state, (s) => {
+        const left = (s.leftoverTrials?.[authority.did] ?? []).filter((x) => !gone.includes(x))
+        if (s.leftoverTrials) {
+          if (left.length) s.leftoverTrials[authority.did] = left
+          else delete s.leftoverTrials[authority.did]
+        }
+      })
+    } catch (e) {
+      console.error(`deleted ${gone.length} leftover trial spaces but couldn't note it: ${e instanceof Error ? e.message : e}`)
+    }
+    console.log(`deleted ${gone.length} leftover trial space(s) of ${authority.did}`)
+  }
+  return gone
+}
+
 /** A scratch space holding a fork of the agent, for one trial. */
 export interface Trial {
   entry: AgentEntry
@@ -776,12 +843,22 @@ export function hasForkChanges(c?: ForkChanges): boolean {
  * Fork the agent into a new space under the same owner, with the same members. Nothing else is
  * created: no account, no DID. Computers aren't copied, so the trial can't reach a real one.
  */
-export async function openTrial(authority: Actor, entry: AgentEntry, session: AgentSession, key: string, changes: ForkChanges = {}): Promise<Trial> {
+export async function openTrial(authority: Actor, entry: AgentEntry, session: AgentSession, key: string, changes: ForkChanges = {}, state?: State): Promise<Trial> {
   const space = await openAgentSpace(authority, `${entry.name}.eval.${key}`, [entry.owner, entry.agent.did])
+  openTrials.add(space)
   const close = async () => {
-    // The agent's records go first (as the agent), then the space and the authority's repo in it.
-    await session.call('com.atproto.space.clearRecords', { body: { space, repo: entry.agent.did } }).catch(() => {})
-    await authority.call('com.atproto.space.deleteSpace', { body: { space } })
+    try {
+      // The agent's records go first (as the agent), then the space and the authority's repo in it.
+      await session.call('com.atproto.space.clearRecords', { body: { space, repo: entry.agent.did } }).catch(() => {})
+      await authority.call('com.atproto.space.deleteSpace', { body: { space } })
+    } catch (e) {
+      // Kept, and deleted at the authority's next eval (removeLeftoverTrials): a sign-in from before OAUTH_SCOPE
+      // asked for manage=delete can't delete it, so the scope is kept for the next sign-in too.
+      if (state) keepLeftover(state, authority.did, space, isScopeMissing(e))
+      throw e
+    } finally {
+      openTrials.delete(space)
+    }
   }
   try {
     const from = new SpaceRepo(session, entry.space)
@@ -1137,6 +1214,7 @@ export async function evalAgent(state: State, entry: AgentEntry, cases: CaseRef[
   const home = opts.sink ?? new SpaceRepo(actors.writer, entry.space)
   const config = await new SpaceRepo(actors.agent, entry.space).get(NSID.agentConfig, 'self')
   if (!config) throw new Error(`${entry.name} has no config record`)
+  await removeLeftoverTrials(state, actors.authority, { did: entry.agent.did, call: actors.agent.call.bind(actors.agent) }).catch(() => [])
   const ownModel = `${(config.value as any).provider}/${(config.value as any).model}`
   const model = opts.model ?? ownModel
   const { provider, model: id } = splitModel(model)
@@ -1198,7 +1276,7 @@ export async function evalAgent(state: State, entry: AgentEntry, cases: CaseRef[
       let outcome: TrialOutcome
       let t: Trial | undefined
       try {
-        t = await openTrial(actors.authority, entry, actors.agent, `${runKey}-${trial}-${crypto.createHash('sha256').update(c.uri).digest('hex').slice(0, 8)}`, opts.changes)
+        t = await openTrial(actors.authority, entry, actors.agent, `${runKey}-${trial}-${crypto.createHash('sha256').update(c.uri).digest('hex').slice(0, 8)}`, opts.changes, state)
         const h = new Harness(state, t.entry, actors.agent, opts.models, { approve: async () => false, onRetry: (_n, error) => isRateLimit(error) && slowDown(error) })
         await h.load()
         if (model !== ownModel) await h.setModel(provider, id)

@@ -48,7 +48,7 @@ export type { Page }
  */
 export const OAUTH_SCOPE = [
   'atproto',
-  `space:${NSID.spaceAgent}?action=read_self&manage=create&manage=update`,
+  `space:${NSID.spaceAgent}?action=read_self&manage=create&manage=update&manage=delete`,
   `space:${NSID.spaceAgent}?collection=${NSID.toolApproval}&action=create&action=update`,
   `space:${NSID.spaceOwner}?skey=self&collection=${NSID.ownerProfile}&action=read_self&action=create&action=update&manage=create&manage=update`,
   `repo:${NSID.ownerProfile}?action=delete`,

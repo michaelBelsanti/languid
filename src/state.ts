@@ -215,6 +215,8 @@ export interface State {
    */
   /** `client`: the scopes the client metadata listed at the last start; `clientAt`: when a deploy added each new one (src/scopes.ts stampClientScopes). */
   oauthScopes?: { client?: string[]; clientAt?: Record<string, string>; declared?: Record<string, string>; allowed?: Record<string, string[]>; resume?: Record<string, { agent: string; scopes: string[]; thread?: string; space?: string; what: string }[]> }
+  /** Eval trials' scratch spaces whose delete failed, by their authority's DID: deleted at its next eval (src/evals.ts removeLeftoverTrials). */
+  leftoverTrials?: Record<string, string[]>
   runners: Record<string, RunnerEntry>
   /** Computer join codes (`languid computer invite`), by sha256 of the code: single-use, or reusable (src/enroll.ts). */
   invites?: Record<string, InviteEntry>
