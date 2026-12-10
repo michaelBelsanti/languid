@@ -130,7 +130,15 @@ export function appsHubPage(v: AppsView): Page {
         .join('') +
       conns
         .filter((c) => c.kind === 'atproto' && c.connected)
-        .map((c) => plainRow(c.name.slice(0, 1), true, c.name, esc(sub([c.what, 'Reads without asking', 'Posts ask first'])), ''))
+        .map((c) =>
+          plainRow(
+            c.name.slice(0, 1),
+            true,
+            c.name,
+            esc(sub([c.what, 'Wakes on mentions and replies', 'Posts ask first'])),
+            `<form method="post" action="${esc(a.base)}/settings">${hidden('action', 'mcp-connection-remove')}${hidden('id', c.id)}${hidden('to', '/settings/apps')}<button class="small k-quiet">Disconnect</button></form>`,
+          ),
+        )
         .join('')
     apps = section('Apps', `<ul class="k-list">${appRows}</ul>`)
     const connRows = conns

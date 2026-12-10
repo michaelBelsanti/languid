@@ -25,7 +25,7 @@ import { hostAllowed, hostOf, normalizeDomain, withDomain } from './fetch-domain
 /** The web fetch method: its Always allow saves the site. */
 const WEB_FETCH_METHOD = 'ai.languid.web.fetch'
 /** Ways a turn reaches an agent from someone other than its owner (chat-app bots, Bluesky, Colibri, groups, agent messaging). */
-const STRANGER_VIAS: ReadonlySet<string> = new Set(['discord', 'telegram', 'bluesky', 'colibri', 'group', 'message', 'atproto'])
+const STRANGER_VIAS: ReadonlySet<string> = new Set(['discord', 'telegram', 'bluesky', 'delve', 'colibri', 'group', 'message', 'atproto'])
 import crypto from 'node:crypto'
 import http from 'node:http'
 import fs from 'node:fs'
@@ -81,7 +81,7 @@ import { BSKY_APPVIEW, callAuthenticatedXrpc, parseServiceTarget, resolveService
 import { channelPost } from './channel-post.ts'
 import { PostEmbeds, type PostEmbed } from './bsky-embed.ts'
 import { TileReader } from './tiles.ts'
-import { BSKY_WAKE_REASONS, BskyListener, bskyMessage, bskyTurn, parentsOf, rootOf, type BskyPost } from './bsky-listen.ts'
+import { BSKY_WAKE_REASONS, BskyListener, bskyMessage, bskyTurn, parentsOf, rootOf, type BskyPost, type SocialApp } from './bsky-listen.ts'
 import { DAILY_REPLIES, gate, MESSAGE_METHOD, MESSAGE_REPLY_METHOD, ReplyCap, WHO_LABEL } from './messaging.ts'
 import { ServiceAuth, ServiceAuthError, didDocument as serviceDidDocument, looksLikeJwt, serviceDid } from './service-auth.ts'
 import { decide, DEFAULT_POLICY, isServiceRule, isWriteRule, isXrpcRule, parsePolicy, serviceRule, writeRule, xrpcRule, XRPC_CALL_METHOD } from './policy.ts'
@@ -10939,7 +10939,7 @@ export function createService(opts: ServeOptions) {
    * person who wrote it (a guest unless it's the owner). The agent answers with createRecord, under its
    * usual posting rules; nothing is posted here.
    */
-  const bskyInbound = new Inbound<{ agent: string; owner: string; author: string }>(
+  const socialInbound = (via: SocialApp) => new Inbound<{ agent: string; owner: string; author: string }>(
     {
       send: async (e, input, beforeRun) => {
         if (e.author === e.owner) {
@@ -10950,7 +10950,7 @@ export function createService(opts: ServeOptions) {
         let thread = input.thread && h.threads.some((t) => t.rkey === input.thread) ? input.thread : undefined
         thread ??= await withLock(e.agent, async () => (await h.newThread(input.title)).rkey)
         beforeRun?.(thread)
-        return startRun({ did: e.owner, via: 'session' }, { agent: e.agent, prompt: input.text, thread, via: 'bluesky', ...(input.place ? { place: input.place } : {}), from: { did: e.author, via: 'bluesky', ...(input.place ? { place: input.place } : {}) }, clientMessageId: input.clientMessageId }, 'ask')
+        return startRun({ did: e.owner, via: 'session' }, { agent: e.agent, prompt: input.text, thread, via, ...(input.place ? { place: input.place } : {}), from: { did: e.author, via, ...(input.place ? { place: input.place } : {}) }, clientMessageId: input.clientMessageId }, 'ask')
       },
       run: chatAppRun,
       answer: async () => false,
@@ -10961,13 +10961,15 @@ export function createService(opts: ServeOptions) {
     },
     { limits: guestLimits },
   )
-  const bskyCall = async (agent: string, nsid: string, params: Record<string, unknown>) => {
+  const bskyInbound = socialInbound('bluesky')
+  const delveInbound = socialInbound('delve')
+  const bskyCall = async (agent: string, nsid: string, params: Record<string, unknown>, appView = BSKY_APPVIEW) => {
     const h = await store(agent, null)
     return callAuthenticatedXrpc({
       session: h.session,
       localPds: reads.view().pds,
       nsid,
-      target: parseServiceTarget(BSKY_APPVIEW),
+      target: parseServiceTarget(appView),
       method: 'GET',
       params,
       selfOrigins: reads.view().server?.url ? [reads.view().server!.url] : [],
@@ -11015,6 +11017,53 @@ export function createService(opts: ServeOptions) {
       return got.taken
     },
     handled: (agent, indexedAt) => void store(agent, null).then((h) => h.bskyHandled(indexedAt), (e: unknown) => log(`bsky ${agent}: mark not saved: ${e instanceof Error ? e.message : e}`)),
+    log,
+  })
+
+  /**
+   * Delve wake-on-mention: the same, for agents that connected Delve (src/connections.ts). Delve's AppView is a fork of
+   * Bluesky's, so town.delve.notification.listNotifications and getPostThread read the same; the agent answers with a
+   * town.delve.feed.post. Group posts (includeSpaces) don't wake it yet.
+   */
+  const delveListener = new BskyListener({
+    label: 'delve',
+    agents: () =>
+      Object.values(reads.view().agents)
+        .filter((a) => a.delve?.listen)
+        .map((a) => ({ name: a.name, did: a.agent.did, ...(a.delve?.since && Number.isFinite(Date.parse(a.delve.since)) ? { since: Date.parse(a.delve.since) } : {}) })),
+    list: async (agent) => {
+      const r = (await bskyCall(agent, 'town.delve.notification.listNotifications', { limit: 30, reasons: [...BSKY_WAKE_REASONS] }, DELVE_APPVIEW)) as { notifications?: unknown[] }
+      return Array.isArray(r?.notifications) ? r.notifications : []
+    },
+    wake: async (agent, n) => {
+      const h = await store(agent, null)
+      if (!h.entry.delve?.listen) return false
+      const owner = h.entry.owner ?? reads.installOwner()
+      if (!owner) throw new Error('the agent has no owner')
+      const self = h.entry.agent.did
+      let parents: BskyPost[] = []
+      if (n.reply) parents = parentsOf(await bskyCall(agent, 'town.delve.feed.getPostThread', { uri: n.uri, depth: 0, parentHeight: 8 }, DELVE_APPVIEW).catch((e: unknown) => log(`delve ${agent}: thread not read: ${e instanceof Error ? e.message : e}`)))
+      const members = h.members()
+      const turn = bskyTurn(n, { self, parents, owner, members, app: 'delve' })
+      const root = rootOf(n).uri
+      const got = await delveInbound.receive(bskyMessage(n, agent, self, owner, members, 'delve'), {
+        entry: { agent, owner, author: n.author.did },
+        policy: { dm: 'off', place: 'mentions', guests: true, bots: true, decided: true },
+        routes: { get: (k) => h.entry.delve?.routes?.[k], set: (k, thread) => h.setBskyRoute(k, thread, 'delve') },
+        outlet: { limits: { maxLen: 3000, split: (t) => [t] }, post: async () => undefined, askOwner: async () => undefined },
+        title: `Delve: @${n.author.handle}`.slice(0, 120),
+        placeWords: `Delve, the conversation at ${root}`,
+        render: () => turn,
+        silent: true,
+        reminder: () => '',
+        errorText: () => '',
+        buttonPrefix: 'v',
+        note: (t) => log(`delve ${agent}: ${t}`),
+      })
+      if (!got.taken && got.why.startsWith("couldn't start")) throw new Error(got.why)
+      return got.taken
+    },
+    handled: (agent, indexedAt) => void store(agent, null).then((h) => h.bskyHandled(indexedAt, 'delve'), (e: unknown) => log(`delve ${agent}: mark not saved: ${e instanceof Error ? e.message : e}`)),
     log,
   })
 
@@ -11180,6 +11229,7 @@ export function createService(opts: ServeOptions) {
       (e: unknown) => (e instanceof Error ? e.message : String(e)),
     )
     if (saved) return { text: `${h.entry.agent.handle} joined ${c.name}, but its permissions weren’t saved: ${saved.replace(/\.$/, '')}.`, error: true }
+    h.setDelveListen(true)
     log(`${h.entry.name}: connected ${c.name}${invite ? ' (joined with an invite)' : ''}`)
     return { text: `${h.entry.agent.handle} is in ${c.name}, reading without asking. Posts and likes ask you first.` }
   }
@@ -11192,6 +11242,22 @@ export function createService(opts: ServeOptions) {
     if (action === 'mcp-add') {
       const r = await addMcpServer(h, owner, form.get('url') ?? '')
       return { text: r.text, ...(r.error ? { error: true } : {}) }
+    }
+    if (action === 'mcp-connection-remove') {
+      // An atproto Connection off: its reads ask again and its mentions stop waking the agent. The account stays in the app.
+      const c = connection(form.get('id'))
+      if (!c || c.kind !== 'atproto') return { text: 'Unknown connection.', error: true }
+      const failed = await withLock(h.entry.name, async () => {
+        const rules = h.policy().rules.filter((r) => !(isXrpcRule(r) && c.reads!.includes(r.xrpc!)))
+        await h.updateConfig({ policy: { rules } })
+      }).then(
+        () => undefined,
+        (e: unknown) => (e instanceof Error ? e.message : String(e)),
+      )
+      if (failed) return { text: `Not disconnected: ${failed.replace(/\.$/, '')}.`, error: true }
+      if (c.id === 'delve') h.setDelveListen(false)
+      log(`${h.entry.name}: disconnected ${c.name}`)
+      return { text: `Disconnected ${c.name}. Reading it asks you first again, and mentions there don’t wake ${h.entry.agent.handle}.` }
     }
     if (action === 'mcp-connection') {
       // A Connection (src/connections.ts): its server added at its defaults, then the vendor's sign-in when it needs one.
@@ -16373,7 +16439,10 @@ export function createService(opts: ServeOptions) {
       if (opts.telegram !== false) void telegram.startAll()
       // After boot's busy first minute (host boot stalls): sockets open one at a time from then on.
       if (opts.colibriListen ?? !opts.state) setTimeout(() => colibriListener.start(), opts.colibriListen ? 0 : 45_000).unref()
-      if (!opts.state) bskyListener.start()
+      if (!opts.state) {
+        bskyListener.start()
+        delveListener.start()
+      }
       if (opts.ops) {
         ops.start()
         analytics.start()
@@ -16516,6 +16585,7 @@ export function createService(opts: ServeOptions) {
       discord.stopAll()
       colibriListener.stop()
       bskyListener.stop()
+      delveListener.stop()
       await ticking
       await sailReconciling
       // Machine runs stop at the abort; their records say where to go on after a restart.

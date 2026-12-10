@@ -66,6 +66,8 @@ export interface AgentEntry {
    * conversation's root post to the thread it wakes the agent in (at most 300).
    */
   bsky?: { listen?: true; since?: string; routes?: Record<string, string> }
+  /** Delve wake-on-mention, as `bsky` (src/bsky-listen.ts): `listen` is on while Delve is connected (src/connections.ts). */
+  delve?: { listen?: true; since?: string; routes?: Record<string, string> }
   /** Its computer.node and computer.permissions records carry the service's proof (store.ts adoptUnsignedControl). */
   controlSigned?: boolean
   /** Its config, Machine and tool.approval records carry the service's proof (store.ts adoptUnsignedRecords). */

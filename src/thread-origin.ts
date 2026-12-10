@@ -8,7 +8,7 @@
  */
 
 /** Ways a turn reaches an agent from outside: chat-app bots, Bluesky, Colibri, groups, agent messaging. */
-export const OUTSIDE_VIAS: ReadonlySet<string> = new Set(['discord', 'telegram', 'bluesky', 'colibri', 'group', 'message', 'atproto'])
+export const OUTSIDE_VIAS: ReadonlySet<string> = new Set(['discord', 'telegram', 'bluesky', 'delve', 'colibri', 'group', 'message', 'atproto'])
 
 interface Turn {
   value: { thread: string; role: string; author: string; via?: string; guest?: string }

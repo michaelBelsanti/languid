@@ -90,7 +90,7 @@ export interface ReceiveContext<E> {
 
 export type Received = { taken: false; why: string } | { taken: true; sent: Started; overheard: boolean; place: Place }
 
-const APP_NAMES: Record<App, string> = { discord: 'Discord', telegram: 'Telegram', colibri: 'Colibri', bluesky: 'Bluesky' }
+const APP_NAMES: Record<App, string> = { discord: 'Discord', telegram: 'Telegram', colibri: 'Colibri', bluesky: 'Bluesky', delve: 'Delve' }
 
 /** Who a guest is, for their turn's record: "Wolf (@wolf) on Discord". */
 export const guestWords = (m: InboundMessage) => `${senderWords(m)} on ${APP_NAMES[m.app]}`.slice(0, 200)

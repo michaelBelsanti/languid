@@ -1930,14 +1930,15 @@ export class AgentStore {
   }
 
   /** The thread a Colibri channel or thread's mentions wake the agent in (src/colibri-listen.ts), kept in state.json. */
-  /** Change the Bluesky part of its state.json entry (src/bsky-listen.ts). */
-  private setBsky(change: (b: NonNullable<AgentEntry['bsky']>) => void) {
+  /** Change the Bluesky (or Delve) part of its state.json entry (src/bsky-listen.ts). */
+  private setBsky(change: (b: NonNullable<AgentEntry['bsky']>) => void, key: 'bsky' | 'delve' = 'bsky') {
     const set = (e: AgentEntry | undefined) => {
       if (!e) return
-      const b = { ...(e.bsky ?? {}), ...(e.bsky?.routes ? { routes: { ...e.bsky.routes } } : {}) }
+      const was = e[key]
+      const b = { ...(was ?? {}), ...(was?.routes ? { routes: { ...was.routes } } : {}) }
       change(b)
-      if (Object.keys(b).length) e.bsky = b
-      else delete e.bsky
+      if (Object.keys(b).length) e[key] = b
+      else delete e[key]
     }
     set(this.entry)
     try {
@@ -1975,17 +1976,29 @@ export class AgentStore {
     })
   }
 
-  /** The newest Bluesky notification handled (indexedAt, ms). */
-  bskyHandled(indexedAt: number) {
+  /** The newest Bluesky (or Delve) notification handled (indexedAt, ms). */
+  bskyHandled(indexedAt: number, key: 'bsky' | 'delve' = 'bsky') {
     const iso = new Date(indexedAt).toISOString()
-    if (this.entry.bsky?.since && this.entry.bsky.since >= iso) return
+    const since = this.entry[key]?.since
+    if (since && since >= iso) return
     this.setBsky((b) => {
       b.since = iso
-    })
+    }, key)
   }
 
-  setBskyRoute(root: string, thread: string) {
-    if (this.entry.bsky?.routes?.[root] === thread) return
+  /** Delve wakes it on mentions, replies and quotes while connected (src/connections.ts), from now on. */
+  setDelveListen(on: boolean) {
+    if (!!this.entry.delve?.listen === on) return
+    this.setBsky((b) => {
+      if (on) {
+        b.listen = true
+        b.since = new Date().toISOString()
+      } else delete b.listen
+    }, 'delve')
+  }
+
+  setBskyRoute(root: string, thread: string, key: 'bsky' | 'delve' = 'bsky') {
+    if (this.entry[key]?.routes?.[root] === thread) return
     this.setBsky((b) => {
       const next = { ...(b.routes ?? {}) }
       delete next[root]
@@ -1993,7 +2006,7 @@ export class AgentStore {
       const keys = Object.keys(next)
       for (const k of keys.slice(0, Math.max(0, keys.length - 300))) delete next[k]
       b.routes = next
-    })
+    }, key)
   }
 
   setColibriRoute(place: string, thread: string) {

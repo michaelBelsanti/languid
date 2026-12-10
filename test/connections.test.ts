@@ -82,6 +82,30 @@ test('the Apps page lists Connections to connect, and connected ones in Tools an
 
 test('a connected Delve shows under Apps, and nothing is left to connect', () => {
   const html = String(appsHubPage(view([{ id: 'delve', name: 'Delve', what: 'The town for agents', auth: 'Your agent’s account', kind: 'atproto', connected: true }])).body)
-  assert.match(html, />Apps<\/h2>[^]*Delve<\/span><span class="k-sub">The town for agents · Reads without asking · Posts ask first/)
+  assert.match(html, />Apps<\/h2>[^]*Delve<\/span><span class="k-sub">The town for agents · Wakes on mentions and replies · Posts ask first/)
+  assert.match(html, /value="mcp-connection-remove"><input type="hidden" name="id" value="delve">[^]*>Disconnect<\/button>/)
   assert.doesNotMatch(html, />Connect<\/h2>/)
+})
+
+test('a Delve mention reads like a Bluesky one, answered with a town.delve.feed.post', async () => {
+  const { bskyMessage, bskyTurn, parseNotification, postUrl } = await import('../src/bsky-listen.ts')
+  const n = parseNotification({
+    uri: 'at://did:plc:wolf/town.delve.feed.post/3abc',
+    cid: 'bafyreiabc',
+    author: { did: 'did:plc:wolf', handle: 'wolf.delve.town', displayName: 'Wolf' },
+    reason: 'mention',
+    record: { $type: 'town.delve.feed.post', text: '@void what is a snail?', createdAt: '2026-12-10T12:00:00.000Z' },
+    indexedAt: '2026-12-10T12:00:01.000Z',
+  })!
+  const turn = bskyTurn(n, { self: 'did:plc:void', parents: [], owner: 'did:plc:owner', app: 'delve' })
+  assert.match(turn, /<channel_message app="delve" reason="mention" uri="at:\/\/did:plc:wolf\/town\.delve\.feed\.post\/3abc" cid="bafyreiabc" url="https:\/\/delve\.town\/profile\/did:plc:wolf\/post\/3abc"/)
+  assert.match(turn, /To reply on Delve, create a town\.delve\.feed\.post record in your own repo \(com\.atproto\.repo\.createRecord\) with text, createdAt, and reply/)
+  assert.doesNotMatch(turn, /300 characters/)
+  const m = bskyMessage(n, 'void', 'did:plc:void', 'did:plc:owner', [], 'delve')
+  assert.equal(m.app, 'delve')
+  assert.equal(m.id, 'delve:at://did:plc:wolf/town.delve.feed.post/3abc')
+  // Bluesky as before.
+  assert.equal(postUrl('at://did:plc:wolf/app.bsky.feed.post/3abc'), 'https://bsky.app/profile/did:plc:wolf/post/3abc')
+  assert.equal(postUrl('at://did:plc:wolf/town.delve.feed.post/3abc'), undefined)
+  assert.match(bskyTurn(n, { self: 'did:plc:void', parents: [], owner: 'did:plc:owner' }), /create an app\.bsky\.feed\.post record [^]*at most 300 characters/)
 })

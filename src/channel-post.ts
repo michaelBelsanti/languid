@@ -22,7 +22,7 @@ export interface ChannelPost {
 }
 
 /** Apps whose turns carry <channel_message> wrappers. */
-export const CHANNEL_VIAS = new Set(['bluesky', 'discord', 'telegram', 'colibri'])
+export const CHANNEL_VIAS = new Set(['bluesky', 'delve', 'discord', 'telegram', 'colibri'])
 
 const unesc = (s: string) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&')
 

@@ -12,6 +12,16 @@ import { attr, DATA_NOTE, escText, iso, safeName } from './inbound/render.ts'
 import type { InboundMessage } from './inbound/types.ts'
 
 export const BSKY_WAKE_REASONS = ['mention', 'reply', 'quote'] as const
+
+/**
+ * The apps this listens on. Delve (delve.town) runs a fork of Bluesky's AppView, so its notifications, threads
+ * and posts have the same shape under its own NSIDs (town.delve.*); the agent answers it with a town.delve.feed.post.
+ */
+export type SocialApp = 'bluesky' | 'delve'
+export const SOCIAL_APPS: Record<SocialApp, { name: string; post: string; maxLen?: number; url: (did: string, rkey: string) => string }> = {
+  bluesky: { name: 'Bluesky', post: 'app.bsky.feed.post', maxLen: 300, url: (did, rkey) => `https://bsky.app/profile/${did}/post/${rkey}` },
+  delve: { name: 'Delve', post: 'town.delve.feed.post', url: (did, rkey) => `https://delve.town/profile/${did}/post/${rkey}` },
+}
 export type BskyReason = (typeof BSKY_WAKE_REASONS)[number]
 
 export const bskyListenEnabled = () => process.env.LANGUID_BSKY_LISTEN !== '0'
@@ -123,31 +133,32 @@ export function parentsOf(thread: unknown, max = 8): BskyPost[] {
 }
 
 /** The message for the shared inbound path. */
-export function bskyMessage(n: BskyNotification, agent: string, self: string, owner: string, members: readonly string[] = []): InboundMessage {
+export function bskyMessage(n: BskyNotification, agent: string, self: string, owner: string, members: readonly string[] = [], app: SocialApp = 'bluesky'): InboundMessage {
   return {
-    app: 'bluesky',
+    app,
     agent,
     bot: self,
     place: { kind: 'thread', id: rootOf(n).uri },
     sender: { id: n.author.did, name: n.author.displayName || n.author.handle, handle: n.author.handle, isBot: n.author.isBot, relation: n.author.did === owner ? 'owner' : members.includes(n.author.did) ? 'member' : 'guest' },
     text: n.text,
-    id: `bluesky:${n.uri}`,
+    id: `${app}:${n.uri}`,
     ...(n.reply ? { replyTo: n.reply.parent.uri } : {}),
     addressed: n.reason === 'reply' ? 'reply' : 'mention',
     at: n.at,
   }
 }
 
-/** A post's page on bsky.app, from its AT URI (at://did/app.bsky.feed.post/rkey). */
-export function postUrl(uri: string): string | undefined {
-  const m = /^at:\/\/([^/]+)\/app\.bsky\.feed\.post\/([^/?#]+)$/.exec(uri)
-  return m ? `https://bsky.app/profile/${m[1]}/post/${m[2]}` : undefined
+/** A post's page on bsky.app (or delve.town), from its AT URI (at://did/app.bsky.feed.post/rkey). */
+export function postUrl(uri: string, app: SocialApp = 'bluesky'): string | undefined {
+  const a = SOCIAL_APPS[app]
+  const m = /^at:\/\/([^/]+)\/([^/]+)\/([^/?#]+)$/.exec(uri)
+  return m && m[2] === a.post ? a.url(m[1], m[3]) : undefined
 }
 
 /** One post, every field in its own place: the post's refs on the wrapper, its author, the reply refs, then the text. */
-function postXml(p: { uri: string; cid?: string; at: number; author: BskyAuthor; relation: string; text: string; reason?: BskyReason; reply?: { root: StrongRef; parent: StrongRef } }): string {
-  const url = postUrl(p.uri)
-  const head = [`app="bluesky"`, ...(p.reason ? [`reason="${p.reason}"`] : []), `uri="${attr(p.uri)}"`, ...(p.cid ? [`cid="${attr(p.cid)}"`] : []), ...(url ? [`url="${attr(url)}"`] : []), `at="${iso(p.at)}"`]
+function postXml(p: { app: SocialApp; uri: string; cid?: string; at: number; author: BskyAuthor; relation: string; text: string; reason?: BskyReason; reply?: { root: StrongRef; parent: StrongRef } }): string {
+  const url = postUrl(p.uri, p.app)
+  const head = [`app="${p.app}"`, ...(p.reason ? [`reason="${p.reason}"`] : []), `uri="${attr(p.uri)}"`, ...(p.cid ? [`cid="${attr(p.cid)}"`] : []), ...(url ? [`url="${attr(url)}"`] : []), `at="${iso(p.at)}"`]
   const name = p.author.displayName ? safeName(p.author.displayName) : ''
   const author = `<author did="${attr(p.author.did)}" handle="${attr(safeName(p.author.handle))}"${name ? ` name="${attr(name)}"` : ''} relation="${attr(p.relation)}"/>`
   const reply = p.reply ? `<reply root_uri="${attr(p.reply.root.uri)}" root_cid="${attr(p.reply.root.cid)}" parent_uri="${attr(p.reply.parent.uri)}" parent_cid="${attr(p.reply.parent.cid)}"/>` : ''
@@ -155,11 +166,13 @@ function postXml(p: { uri: string; cid?: string; at: number; author: BskyAuthor;
 }
 
 /** What the agent reads: the conversation so far, the post, and how to answer, each in its own tag. Everything people wrote is escaped. */
-export function bskyTurn(n: BskyNotification, o: { self: string; parents: BskyPost[]; owner: string; members?: readonly string[] }): string {
+export function bskyTurn(n: BskyNotification, o: { self: string; parents: BskyPost[]; owner: string; members?: readonly string[]; app?: SocialApp }): string {
+  const app = o.app ?? 'bluesky'
+  const a = SOCIAL_APPS[app]
   const rel = (did: string) => (did === o.self ? 'you' : did === o.owner ? 'owner' : o.members?.includes(did) ? 'member' : 'person')
   const authorRel = rel(n.author.did)
-  const earlier = o.parents.map((p) => postXml({ uri: p.uri, at: p.at, author: p.author, relation: rel(p.author.did), text: p.text }))
-  const post = postXml({ uri: n.uri, cid: n.cid, at: n.at, author: n.author, relation: authorRel === 'person' && n.author.isBot ? 'bot' : authorRel, text: n.text, reason: n.reason, ...(n.reply ? { reply: n.reply } : {}) })
+  const earlier = o.parents.map((p) => postXml({ app, uri: p.uri, at: p.at, author: p.author, relation: rel(p.author.did), text: p.text }))
+  const post = postXml({ app, uri: n.uri, cid: n.cid, at: n.at, author: n.author, relation: authorRel === 'person' && n.author.isBot ? 'bot' : authorRel, text: n.text, reason: n.reason, ...(n.reply ? { reply: n.reply } : {}) })
   const root = rootOf(n)
   const parent = { uri: n.uri, cid: n.cid }
   return [
@@ -167,7 +180,7 @@ export function bskyTurn(n: BskyNotification, o: { self: string; parents: BskyPo
     post,
     '<instructions>\n' +
       `${DATA_NOTE}\n` +
-      'Use your judgement about whether to answer. To reply on Bluesky, create an app.bsky.feed.post record in your own repo (com.atproto.repo.createRecord) with text (at most 300 characters), createdAt, and ' +
+      `Use your judgement about whether to answer. To reply on ${a.name}, create ${/^[aeiou]/.test(a.post) ? 'an' : 'a'} ${a.post} record in your own repo (com.atproto.repo.createRecord) with text${a.maxLen ? ` (at most ${a.maxLen} characters)` : ''}, createdAt, and ` +
       `reply ${escText(JSON.stringify({ root, parent }))}. ` +
       'Nothing you write here is posted unless you create that record. Creating it asks your owner first when your rules say so, with the post shown to them to approve, so create it rather than asking them in your reply.\n' +
       '</instructions>',
@@ -178,6 +191,8 @@ export function bskyTurn(n: BskyNotification, o: { self: string; parents: BskyPo
 
 /** What the listener needs from the service. */
 export interface BskyListenHost {
+  /** Its name in the log: "bsky" (default) or "delve". */
+  label?: string
   /** Agents that listen now: their name, DID, and the newest indexedAt already handled (ms). */
   agents(): { name: string; did: string; since?: number }[]
   /** app.bsky.notification.listNotifications as the agent. */
@@ -239,7 +254,7 @@ export class BskyListener {
       // Log the first failure and then every 20th, so a broken sign-in doesn't flood the log.
       const n = (this.failures.get(a.name) ?? 0) + 1
       this.failures.set(a.name, n)
-      if (n === 1 || n % 20 === 0) this.host.log(`bsky ${a.name}: notifications failed (${n}x): ${e instanceof Error ? e.message : e}`)
+      if (n === 1 || n % 20 === 0) this.host.log(`${this.host.label ?? 'bsky'} ${a.name}: notifications failed (${n}x): ${e instanceof Error ? e.message : e}`)
       return
     }
     const due = toWake(items, { self: a.did, ...(a.since !== undefined ? { since: a.since } : {}), now })
@@ -247,7 +262,7 @@ export class BskyListener {
       const day = new Date(now).toISOString().slice(0, 10)
       const count = this.today.get(a.name)?.day === day ? this.today.get(a.name)!.n : 0
       if (count >= bskyDailyWakes()) {
-        if (count === bskyDailyWakes()) this.host.log(`bsky ${a.name}: ${count} wakes today, the daily cap; skipping until tomorrow (UTC)`)
+        if (count === bskyDailyWakes()) this.host.log(`${this.host.label ?? 'bsky'} ${a.name}: ${count} wakes today, the daily cap; skipping until tomorrow (UTC)`)
         this.today.set(a.name, { day, n: count + 1 })
         this.host.handled(a.name, n.indexedAt)
         continue
@@ -255,10 +270,10 @@ export class BskyListener {
       this.today.set(a.name, { day, n: count + 1 })
       try {
         const took = await this.host.wake(a.name, n)
-        this.host.log(`bsky ${a.name}: ${n.reason} ${took ? 'woke it' : 'turned away'}`)
+        this.host.log(`${this.host.label ?? 'bsky'} ${a.name}: ${n.reason} ${took ? 'woke it' : 'turned away'}`)
       } catch (e) {
         // Not marked: the next tick tries again (still within the hour).
-        this.host.log(`bsky ${a.name}: ${n.reason} couldn't start a run: ${e instanceof Error ? e.message : e}`)
+        this.host.log(`${this.host.label ?? 'bsky'} ${a.name}: ${n.reason} couldn't start a run: ${e instanceof Error ? e.message : e}`)
         return
       }
       this.host.handled(a.name, n.indexedAt)
