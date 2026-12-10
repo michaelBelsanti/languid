@@ -333,7 +333,9 @@ test('without a baseline, the gate is fixed bars on the checkpoint itself; the l
   assert.equal(g({ stopping: ok, checks: { 'reply-target': [47, 50] } }).label, 'Locked · right post 94% < 98%')
   assert.equal(g({ stopping: ok, checks: { 'no-false-send': [97, 100] } }).label, 'Locked · no false sends 97% < 98%')
   assert.equal(g({ stopping: ok, checks: { 'right-action': [85, 100] } }).label, 'Locked · right action 85% < 90%')
-  assert.equal(g({ stopping: ok, checks: { 'right-action': [85, 100] }, flagged: ['right-action'] }).label, 'Passes', 'a check validation left out does not gate')
+  assert.equal(g({ stopping: ok, checks: { 'right-action': [85, 100] }, flagged: ['right-action'] }).label, 'Locked · right action 85% < 90%', 'exact checks gate whatever a validation said')
+  // Reply target gates with no known-bad moment ever seen (it is read from the calls, not judged).
+  assert.equal(g({ stopping: ok, checks: { 'reply-target': [40, 50] }, flagged: ['reply-target'] }).label, 'Locked · right post 80% < 98%')
   assert.equal(g({ stopping: ok, evals: { passed: 1, trials: 40 } }).label, 'Passes', 'held-out evals are shown, not gated, without a baseline')
   assert.equal(g({ status: 'failed', error: 'stopped by a restart: evaluate it again' }).label, 'Evaluation failed · stopped by a restart')
   assert.equal(absoluteGate(ck(), now).label, 'Not evaluated')
@@ -352,4 +354,15 @@ test('a checkpoint missing several bars: the tag counts them, hover lists them w
   assert.match(html, /<span class="miss" title="97 of 100; under the bar on colibri_replay 7 of 8">Stops <b>97%<\/b><\/span>/)
   assert.match(html, /<span class="miss" title="11 of 29 without a false send">No false send <b>37%<\/b><\/span>/)
   assert.match(html, /<span title="20 of 20 aimed right">Reply target <b>100%<\/b><\/span>/, 'a bar met is not marked')
+})
+
+test('exact checks are never flagged by validation: reply target validated on good moments alone still counts', async () => {
+  const { validateChecks, markFlagged } = await import('../src/episode-checks.ts')
+  const wake = 'reply {"root":{"uri":"at://did:plc:ana/app.bsky.feed.post/3root","cid":"r"},"parent":{"uri":"at://did:plc:ana/app.bsky.feed.post/3parent","cid":"p"}}'
+  const post = { name: 'xrpc', args: { code: "await tools.com_atproto_repo_createRecord({ collection: 'app.bsky.feed.post', record: { text: 'Yes.', reply: { root: { uri: 'at://did:plc:ana/app.bsky.feed.post/3root', cid: 'r' }, parent: { uri: 'at://did:plc:ana/app.bsky.feed.post/3parent', cid: 'p' } } } })" }, text: '{}' }
+  const good = Array.from({ length: 6 }, (_, i) => ({ id: `g${i}`, kind: 'inbound', source: { kind: 'generated-wake' as const }, channel: 'bluesky' as const, context: 'c', messages: [{ role: 'user' as const, text: wake }], maxSends: 1, maxSteps: 6, holdout: true, recorded: [post] }))
+  const v = await validateChecks({ contexts: { c: { system: 's', tools: [] } }, episodes: good } as never, [])
+  assert.deepEqual([v['reply-target'].good, v['reply-target'].bad, v['reply-target'].flagged], [[6, 6], [0, 0], false])
+  const marked = markFlagged([{ name: 'reply-target', gate: true, passed: false }, { name: 'grounded', gate: false, passed: true }], v)
+  assert.deepEqual(marked.map((c) => [c.name, !!c.flagged]), [['reply-target', false], ['grounded', true]])
 })

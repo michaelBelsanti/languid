@@ -18,7 +18,7 @@ import { XrpcError } from './atproto/xrpc.ts'
 import { runEpisodes, tallyEpisodes, type CheckOptions, type EpContext, type EpMessage, type Episode, type EpisodeResult, type EpisodeSet, type StepFn } from './episodes.ts'
 import type { RemoteJobs } from './remote-jobs.ts'
 import type { ScorePayload } from './job-worker.ts'
-import { renamedCheck, type Criterion, type EpisodeJudge, type Validation } from './episode-checks.ts'
+import { EXACT_CHECKS, renamedCheck, type Criterion, type EpisodeJudge, type Validation } from './episode-checks.ts'
 import { REMOTE_OK } from './remote-steps.ts'
 import { RunTally, withRunTally } from './runs.ts'
 import type { Scores, Tally } from './training.ts'
@@ -331,7 +331,7 @@ export async function scoreModel(model: string, deps: ScoreDeps): Promise<{ scor
       ...(evals ? { evals } : {}),
       ...(eps && t.trials ? { stopping: { passed: t.passed, trials: t.trials, kinds: t.kinds }, episodes: eps.version } : {}),
       ...(Object.keys(t.checks).length ? { checks: t.checks } : {}),
-      ...(deps.checks?.validation ? { flagged: Object.entries(deps.checks.validation).filter(([, v]) => v.flagged).map(([k]) => k) } : {}),
+      ...(deps.checks?.validation ? { flagged: Object.entries(deps.checks.validation).filter(([k, v]) => v.flagged && !EXACT_CHECKS.has(k)).map(([k]) => k) } : {}),
       cost: before + tally.cost,
       at: at(),
     }

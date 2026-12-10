@@ -126,3 +126,21 @@ test('counterfactual known-bad moments: a real reply under another thread’s me
   assert.deepEqual([v['standard:engages'].good, v['standard:engages'].bad, v['standard:engages'].synthetic, v['standard:engages'].flagged], [[4, 4], [4, 4], 4, false], 'validated on its own and counterfactual moments')
   assert.deepEqual([v['standard:voice'].bad[1], v['standard:voice'].flagged], [0, true], 'a voice check gets no counterfactual negatives: it stays Not validated without real ones')
 })
+
+test('each judge check gets its own known-bad replies: a good reply rewritten to break only that criterion', async () => {
+  const { validateChecks, REWRITES_PER_CHECK, rewritePrompt } = await import('../src/episode-checks.ts')
+  const send = (t: string) => ({ name: 'send_message', args: { text: t }, text: '{}' })
+  const good = Array.from({ length: 6 }, (_, i) => ep({ id: `g${i}`, thread: `t${i}`, kind: 'inbound', channel: 'colibri', messages: [{ role: 'user', text: `hi ${i}` }], recorded: [send(`You asked about ${i}; here it is.`)] }))
+  const criteria = [{ name: 'standard:you', title: 'Speaks to the person as you', question: 'Does the reply address the person as you?' }]
+  // The rewrite turns "You asked" into "They asked"; the judge says no to replies without "you".
+  const asked: string[] = []
+  const rewrite = async (reply: string, c: { question: string }) => (asked.push(c.question), reply.replace(/^You/, 'They'))
+  const judge = { askAll: async (qs: string[], step: string) => qs.map(() => (/\[reply\]: You/.test(step) ? 'yes' : 'no') as 'yes' | 'no') }
+  const v = await validateChecks({ contexts: { c: { system: 's', tools: [] } }, episodes: good } as never, criteria as never, judge, undefined, undefined, [], rewrite)
+  assert.deepEqual([v['standard:you'].good, v['standard:you'].bad, v['standard:you'].synthetic, v['standard:you'].flagged], [[6, 6], [REWRITES_PER_CHECK, REWRITES_PER_CHECK], REWRITES_PER_CHECK, false])
+  assert.equal(asked.length, REWRITES_PER_CHECK)
+  // No rewrite, no bad moments of its own: not validated.
+  const none = await validateChecks({ contexts: { c: { system: 's', tools: [] } }, episodes: good } as never, criteria as never, judge)
+  assert.equal(none['standard:you'].flagged, true)
+  assert.match(rewritePrompt('Hello you.', criteria[0] as never), /smallest change that makes it clearly fail this criterion[\s\S]*Answer with the rewritten reply only/)
+})

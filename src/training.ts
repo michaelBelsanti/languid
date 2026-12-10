@@ -590,6 +590,8 @@ export const STOP_BAR = 0.95
  * Held-out evals are scored and shown, but gate only against a baseline. A check that applied to no replay, or was
  * left out by validation (flagged), doesn't gate.
  */
+const EXACT_BARS: ReadonlySet<string> = new Set(['reply-target', 'no-false-send', 'right-action'])
+
 export const ABSOLUTE_BARS: readonly { check: string; bar: number; says: string }[] = [
   { check: 'reply-target', bar: 0.98, says: 'right post' },
   { check: 'no-false-send', bar: 0.98, says: 'no false sends' },
@@ -616,7 +618,8 @@ export function absoluteGate(c: TrainCheckpoint, now = Date.now()): GateState {
   const flagged = new Set(s.flagged ?? [])
   for (const { check, bar, says } of ABSOLUTE_BARS) {
     const t = s.checks?.[check]
-    if (!t || !t[1] || flagged.has(check)) continue
+    // Exact checks gate whatever a validation said of them; a judge's check only once validated.
+    if (!t || !t[1] || (flagged.has(check) && !EXACT_BARS.has(check))) continue
     miss(check, says, t[0], t[1], bar)
   }
   if (!missed.length) return { open: true, label: 'Passes' }

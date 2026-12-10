@@ -112,7 +112,7 @@ test('validation: every check needs known-good moments it passes and at least 3 
   assert.equal(knownBad(again), 'sent again')
   assert.equal(knownBad(self), 'answered itself')
   assert.deepEqual(v['right-action'].bad, [2, 2], 'a second send and answering itself break the label')
-  assert.equal(v['right-action'].flagged, true, 'fewer than 3 known-bad: not validated')
+  assert.equal(v['right-action'].flagged, false, 'exact: counts with however many known-bad moments')
   // A correction is tested on its own reply.
   assert.deepEqual(v['correction:1'].bad, [1, 1])
   assert.equal(v['correction:1'].flagged, false)
@@ -267,4 +267,12 @@ test('a judge check never validated on the agent’s own moments is left out of 
     { name: 'standard:voice', gate: false, passed: false },
   ]
   assert.deepEqual(markFlagged(checks, undefined).filter((c) => c.flagged).map((c) => c.name), ['grounded', 'standard:voice'])
+})
+
+test('a judge check is validated only at 90% on known-good AND 90% caught on known-bad, each on its own', async () => {
+  const { verdict } = await import('../src/episode-checks.ts')
+  assert.equal(verdict([30, 30], [1, 3]).flagged, true, 'every good reply passes, 1 of 3 bad caught (94% overall): not validated')
+  assert.equal(verdict([12, 12], [0, 7]).flagged, true, 'like "speaks to the person as you": 12/12 good, 0/7 bad')
+  assert.equal(verdict([4, 10], [7, 7]).flagged, true, 'catches every bad one but fails good replies (voice)')
+  assert.equal(verdict([19, 20], [9, 10]).flagged, false)
 })

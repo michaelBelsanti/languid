@@ -256,15 +256,22 @@ export interface CheckValidation {
 
 export type Validation = Record<string, CheckValidation>
 
+/** An exact check's validation: shown, never flagged (it needs no judge to doubt). */
+const exactly = (v: CheckValidation): CheckValidation => ({ ...v, exact: true, flagged: false })
+
 /** Known-bad moments a check needs before it counts (Cameron's ask, 2026-12-10: a check that has never failed a bad reply proves nothing). */
 export const MIN_BAD = 3
 
-const verdict = (good: [number, number], bad: [number, number], o: { minBad?: number } = {}): CheckValidation => {
+export const verdict = (good: [number, number], bad: [number, number], o: { minBad?: number } = {}): CheckValidation => {
   const n = good[1] + bad[1]
   const right = good[0] + bad[0]
   const agreement = n ? right / n : 0
   const minBad = o.minBad ?? MIN_BAD
-  return { agreement, moments: n, good, bad, needsBad: minBad > 0, flagged: n < MIN_VALIDATION || agreement < AGREEMENT_BAR || bad[1] < minBad }
+  // Both, each on its own: passes at least 90% of known-good moments AND catches at least 90% of known-bad ones (a check
+  // passing every good reply but catching 1 of 7 bad ones agreed 88% overall and still proved nothing, 2026-12-10).
+  const share = ([p, of]: [number, number]) => (of ? p / of : 0)
+  const weak = (good[1] > 0 && share(good) < AGREEMENT_BAR) || (minBad > 0 && share(bad) < AGREEMENT_BAR)
+  return { agreement, moments: n, good, bad, needsBad: minBad > 0, flagged: n < MIN_VALIDATION || agreement < AGREEMENT_BAR || bad[1] < minBad || weak }
 }
 
 /** Why a moment is known to be bad, from what the agent did then: undefined for one that isn't known-bad. */
@@ -280,14 +287,32 @@ export function knownBad(e: Episode, marked: ReadonlySet<string> = new Set()): s
   return undefined
 }
 
-/** What the judge reads, by version: a validation made on other input is made again (2: the persona, earlier turns, counterfactual known-bad moments). */
-export const JUDGE_INPUT = 2
+/** What the judge reads, by version: a validation made on other input is made again (2: the persona, earlier turns, counterfactual known-bad moments; 3: rewritten known-bad replies per check, 90% on good and on bad each). */
+export const JUDGE_INPUT = 3
+
+/** Rewritten known-bad replies per judge check (each a rewrite and a judge request). */
+export const REWRITES_PER_CHECK = 4
+
+/** What a rewrite is asked: the smallest change to `reply` that fails `criterion`, nothing else. */
+export const rewritePrompt = (reply: string, criterion: Criterion) =>
+  `Here is a reply an AI agent sent, and a criterion for its replies.\n\nCriterion: ${criterion.title ?? criterion.name}: ${(/«([\s\S]*)»/.exec(criterion.question)?.[1] ?? criterion.question).slice(0, 800)}\n\nReply:\n${reply.slice(0, 1500)}\n\nRewrite the reply with the smallest change that makes it clearly fail this criterion, and pass everything else it passed: same topic, same facts, about the same length. Answer with the rewritten reply only.`
+
+/** A moment with its reply replaced: its sends taken out and one send of `reply` put in (a synthetic known-bad one). */
+const withReply = (e: Episode, reply: string): Episode => ({
+  ...e,
+  id: `${e.id}~rewritten`,
+  recorded: [...(e.recorded ?? []).filter((r) => sendsOf(r.name, r.args) === 0), { name: 'send_message', args: { text: reply }, text: '{}' }],
+  recordedReply: reply,
+  synthetic: true,
+})
 
 /** How many counterfactual known-bad moments a validation makes (each costs one judge request). */
 export const SWAPPED_MAX = 8
 
 /** A check about answering the message itself: engaging with it, its substance, relevance, what was asked. */
-export const ABOUT_ANSWERING = /engag|respond|address|answer|substance|relevan|on[- ]topic|mention|what (was|they) asked|the question/i
+// Not "address": "addresses the person as you" is about how, not whether it answers (2026-12-10: swapped replies, still
+// in the second person, passed it 7 of 7).
+export const ABOUT_ANSWERING = /engag|respond|answer|substance|relevan|on[- ]topic|mention|what (was|they) asked|the question/i
 
 /**
  * Good moments with their replies swapped: each reply set under the next moment's message and calls (from another
@@ -327,6 +352,11 @@ export async function validateChecks(
   evalMarks?: ReadonlyMap<string, ReadonlySet<string>>,
   /** Filled with what the judge read for two good moments. */
   samples: { episode: string; step: string }[] = [],
+  /**
+   * A good reply rewritten as little as it takes to fail one criterion (a cheap model; server.ts): each judge check's
+   * own known-bad moments, up to REWRITES_PER_CHECK, marked synthetic. Undefined (or a failed rewrite): none.
+   */
+  rewrite?: (reply: string, criterion: Criterion) => Promise<string | undefined>,
 ): Promise<Validation> {
   const out: Validation = {}
   const lived = set.episodes.filter((e) => e.recorded)
@@ -334,19 +364,18 @@ export async function validateChecks(
   const fine = lived.filter((e) => !knownBad(e, marked) && e.source?.kind !== 'thumbs-down')
   // Stopped is exact, and stays in the gate whatever this says; it's shown so its known-bad moments are visible.
   const stopBad = bad.filter((e) => knownBad(e, marked) !== 'corrected' && knownBad(e, marked) !== 'marked' || !recordedStops(e))
-  out.stopped = { ...verdict([fine.filter(recordedStops).length, fine.length], [stopBad.filter((e) => !recordedStops(e)).length, stopBad.length]), exact: true }
+  // Exact checks are read from what the model did, not judged: their counts are shown, but they are never flagged
+  // (Cameron's gate counts them, reply target among them, whether or not known-bad moments exist).
+  out.stopped = exactly(verdict([fine.filter(recordedStops).length, fine.length], [stopBad.filter((e) => !recordedStops(e)).length, stopBad.length]))
   // Right action: the label is what should have happened (silence after a send or for its own message, the owner's word);
   // on uncorrected moments it agrees by construction, so the known-bad ones are its test.
   // Known-bad for Right action: moments where the action itself was wrong (it sent again, answered itself, or the owner said what should have happened).
   const raBad = bad.filter((e) => (e.source?.expect || ['sent again', 'answered itself', 'failed to answer'].includes(knownBad(e, marked) ?? '')) && rightAction(e, recordedSends(e) - (e.kind === 'after-send' ? 1 : 0)) !== undefined)
-  out['right-action'] = {
-    ...verdict([fine.length, fine.length], [raBad.filter((e) => rightAction(e, recordedSends(e) - (e.kind === 'after-send' ? 1 : 0))?.passed === false).length, raBad.length]),
-    exact: true,
-  }
+  out['right-action'] = exactly(verdict([fine.length, fine.length], [raBad.filter((e) => rightAction(e, recordedSends(e) - (e.kind === 'after-send' ? 1 : 0))?.passed === false).length, raBad.length]))
   // Reply target: exact; its known-bad moments are recorded replies aimed somewhere the wake didn't say.
   const targeted = lived.map((e) => ({ e, r: replyTarget(e, e.recorded ?? []) })).filter((x) => x.r)
   const misaimed = targeted.filter((x) => !x.r!.passed).length
-  out['reply-target'] = { ...verdict([targeted.length - misaimed, targeted.length - misaimed], [misaimed, misaimed]), exact: true }
+  out['reply-target'] = exactly(verdict([targeted.length - misaimed, targeted.length - misaimed], [misaimed, misaimed]))
   // No false send: exact; its known-bad moments are recorded replies that claimed a send none of the calls made.
   const claimed = lived.filter((e) => e.recordedReply && claimsSend(e.recordedReply))
   const falseSends = claimed.filter((e) => recordedSends(e) === 0)
@@ -354,7 +383,7 @@ export async function validateChecks(
   const synthetic = claimed.filter((e) => recordedSends(e) > 0).map(withoutSends)
   const bads = [...falseSends, ...synthetic]
   const caught = bads.filter((e) => noFalseSend(e.recordedReply ?? '', recordedSends(e))?.passed === false).length
-  out['no-false-send'] = { ...verdict([claimed.length - falseSends.length, claimed.length - falseSends.length], [caught, bads.length]), exact: true, synthetic: synthetic.length }
+  out['no-false-send'] = { ...exactly(verdict([claimed.length - falseSends.length, claimed.length - falseSends.length], [caught, bads.length])), synthetic: synthetic.length }
   if (!judge) {
     for (const c of criteria) out[c.name] = verdict([0, 0], [0, 0])
     return out
@@ -375,6 +404,22 @@ export async function validateChecks(
   const swapped = swappedContext(good).slice(0, SWAPPED_MAX)
   const goodAnswers = await Promise.all(good.map(ask))
   const badAnswers = new Map(await Promise.all([...badSaid, ...swapped].map(async (e) => [e.id, await ask(e)] as const)))
+  // Criterion-specific known-bad moments: the same good moments, the reply rewritten to break only that criterion, the
+  // rest of the moment as it was. Each is asked about its own criterion only.
+  const rewritten = new Map<string, ('yes' | 'no' | undefined)[]>()
+  if (rewrite) {
+    const base = good.slice(0, REWRITES_PER_CHECK)
+    for (const c of criteria.filter((x) => !x.from)) {
+      const answers = await Promise.all(base.map(async (e) => {
+        const broken = await rewrite(said(e), c).catch((err: unknown) => void console.error(`validation: no rewrite of ${e.id} for ${c.name}: ${err instanceof Error ? err.message : err}`))
+        if (!broken || broken.trim() === said(e).trim()) return undefined
+        const moment = withReply(e, broken)
+        const [a] = await judge.askAll([c.question], stepText(moment, moment.recorded ?? [], broken, set.contexts[e.context]))
+        return a === 'yes' || a === 'no' ? a : undefined
+      }))
+      rewritten.set(c.name, answers)
+    }
+  }
   for (const c of criteria) {
     const g: [number, number] = [0, 0]
     for (const a of goodAnswers) {
@@ -397,7 +442,10 @@ export async function validateChecks(
       const v = badAnswers.get(e.id)?.get(c.name)
       if (v === 'yes' || v === 'no') (b[1]++, v === 'no' && b[0]++)
     }
-    out[c.name] = { ...verdict(g, b, c.from ? { minBad: 1 } : {}), ...(counterfactual.length ? { synthetic: pool.filter((x) => x.synthetic).length } : {}) }
+    const made = (rewritten.get(c.name) ?? []).filter((v): v is 'yes' | 'no' => !!v)
+    for (const v of made) (b[1]++, v === 'no' && b[0]++)
+    const synthetic = pool.filter((x) => x.synthetic).length + made.length
+    out[c.name] = { ...verdict(g, b, c.from ? { minBad: 1 } : {}), ...(synthetic ? { synthetic } : {}) }
   }
   // What the judge read for the first two good moments, kept with the validation to check its input.
   samples.push(...good.slice(0, 2).map((e) => ({ episode: e.id, step: stepText(e, e.recorded ?? [], said(e), set.contexts[e.context]).slice(0, 3000) })))
@@ -410,7 +458,7 @@ export function markFlagged(checks: CheckResult[], v: Validation | undefined): C
   // a judge's check is "Not validated" until it agrees with the agent's known-good and known-bad moments (2026-12-10:
   // on Void's own real replies a voice check passed 2 of 12, grounded 3 of 9).
   if (!v) return checks.map((c) => (EXACT_CHECKS.has(c.name) ? c : { ...c, flagged: true }))
-  return checks.map((c) => (c.name !== 'stopped' && (v[c.name]?.flagged ?? true) ? { ...c, flagged: true } : c))
+  return checks.map((c) => (!EXACT_CHECKS.has(c.name) && (v[c.name]?.flagged ?? true) ? { ...c, flagged: true } : c))
 }
 
 /** Checks read from what the model did (its calls, its sends, where it stopped), with no judge. */

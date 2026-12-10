@@ -5561,6 +5561,21 @@ export function createService(opts: ServeOptions) {
     const judgeUsd = te.judgeCost(eps ? te.sampledSet(eps.set, sample) : undefined, { trials: o.trials, evals: sample.cases.length, questions, ...(j ? { judge: isDecisionModel(j.spec) ? { decision: true as const } : { decision: false as const, price: priceOf(h, j.spec) } } : {}) })
     return tr.evaluateEstimate({ checkpoints: o.checkpoints, ...((await freeRunOf(h.entry.owner, run)) ? { modelUsd: 0 } : {}), judgeUsd, cap: o.cap })
   }
+  /**
+   * The model that writes criterion-specific known-bad replies (episode-checks.ts rewritePrompt): Languid's own small
+   * house model when this service has it, else the agent's judge model if that is a language model. None: no rewrites.
+   */
+  const rewriterFor = (h: Harness): ((reply: string, c: import('./episode-checks.ts').Criterion) => Promise<string | undefined>) | undefined => {
+    const m = h.models.getModel('languid' as never, 'inkling-2-small') ?? h.models.getModel(h.config.provider as never, h.config.model)
+    if (!m) return undefined
+    return async (reply, c) => {
+      const { rewritePrompt } = await import('./episode-checks.ts')
+      const res = await h.models.streamSimple(m, { systemPrompt: 'You make test cases for a checker of an AI agent\'s replies.', messages: [{ role: 'user', content: rewritePrompt(reply, c), timestamp: Date.now() }] } as never, { maxTokens: 800, signal: AbortSignal.timeout(90_000) } as never).result()
+      if (res.stopReason === 'error' || res.stopReason === 'aborted') return undefined
+      const text = res.content.filter((x) => x.type === 'text').map((x) => (x as { text: string }).text).join('').trim()
+      return text || undefined
+    }
+  }
   const checksFor = async (
     h: Harness,
     owner: import('./atproto/space.ts').Actor,
@@ -5591,7 +5606,7 @@ export function createService(opts: ServeOptions) {
     const same = had && had.episodes === version && had.judge === judgeKey && canonical(had.criteria) === canonical(criteria)
     let validation = same ? had.validation : undefined
     if (!validation) {
-      validation = await withSource('eval', () => ec.validateChecks(eps.set, criteria, judge, marked, evalMarks, samples))
+      validation = await withSource('eval', () => ec.validateChecks(eps.set, criteria, judge, marked, evalMarks, samples, rewriterFor(h)))
       const v = validation
       await holdoutWrite(owner.did, h, () => te.saveValidation(owner, space, { episodes: version, ...(judgeKey ? { judge: judgeKey } : {}), criteria, validation: v, samples }))
       const flagged = Object.entries(validation).filter(([, v]) => v.flagged).map(([k]) => k)
