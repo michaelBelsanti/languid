@@ -115,10 +115,10 @@ test('trainer logs: the batch size, probes are no checkpoints, checkpoints can b
   assert.deepEqual(parseReport({ lossBatch: 16, removeCheckpoints: [50, 'x', 100] }), { lossBatch: 16, removeCheckpoints: [50, 100] })
 })
 
-test('the run page shows a batch-summed loss per token', async () => {
+test('the run page shows a batch-summed loss as the mean per example', async () => {
   const { runPage } = await import('../src/training-page.ts')
   const run = { owner: 'o', agent: 'fern', name: 'fern-v2', base: 'thinkingmachines/Inkling-2-Mini:peft:65536:free', method: 'sft' as const, data: {}, settings: { rank: 0, batch: 0, learningRate: 0, epochs: 0 }, checkEvery: 0, status: 'done' as const, lossBatch: 16, createdAt: '2026-12-10T00:00:00Z', updatedAt: '2026-12-10T00:00:00Z' }
   const html = String(runPage({ view: { key: 'aaaaaaaaaaaaa', space: 's', run, loss: [[1, 48], [2, 3.2]], series: { loss: [[1, 48], [2, 3.2]] }, checkpoints: [] } }).body)
-  assert.match(html, /<h2>Loss per token<\/h2>/)
-  assert.match(html, /aria-label="Loss per token from 3\.00 at step 1 to 0\.200 at step 2"/)
+  assert.match(html, /<h2>Mean loss per example<\/h2>/)
+  assert.match(html, /aria-label="Mean loss per example from 3\.00 at step 1 to 0\.200 at step 2"/)
 })

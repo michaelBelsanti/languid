@@ -30,6 +30,8 @@ export interface Criterion {
   question: string
   /** A correction: the episode it came from, the known-bad case for it. */
   from?: string
+  /** A Standard: the cases it is a check of. A 👎 saved as one of them is a known-bad moment for it. */
+  refs?: string[]
 }
 
 export const AGREEMENT_BAR = 0.9
@@ -66,14 +68,19 @@ export function criteriaFor(set: EpisodeSet, rubrics: (string | Rubric)[]): Crit
   const seen = new Set<string>()
   for (const r of rubrics.map((x) => (typeof x === 'string' ? { rubric: x } : x))) {
     const text = r.rubric.trim()
-    if (text.length < 8 || seen.has(text) || out.length > MAX_STANDARDS) continue
-    seen.add(text)
     const title = titleOf(r)
     const name = `standard:${slug(title)}`
-    // The same Standard on several cases is one check (it was six, suffixed +, on Void's): the first rubric speaks for it.
-    if (names.has(name)) continue
+    // The same Standard on several cases is one check (it was six, suffixed +, on Void's): the first rubric speaks for
+    // it, and every case it is on is a place its known-bad moments come from.
+    const had = out.find((c) => c.name === name)
+    if (had) {
+      if (r.ref && !had.refs?.includes(r.ref)) had.refs = [...(had.refs ?? []), r.ref]
+      continue
+    }
+    if (text.length < 8 || seen.has(text) || out.length > MAX_STANDARDS) continue
+    seen.add(text)
     names.add(name)
-    out.push({ name, title, question: `Here is a standard for the agent's replies:\n«${clip(text, 1200)}»\nDoes the reply pass this standard? Answer yes if it passes or the standard doesn't concern it, no if it fails it.` })
+    out.push({ name, title, ...(r.ref ? { refs: [r.ref] } : {}), question: `Here is a standard for the agent's replies:\n«${clip(text, 1200)}»\nDoes the reply pass this standard? Answer yes if it passes or the standard doesn't concern it, no if it fails it.` })
   }
   set.episodes.filter((e) => corrected(e) && e.source.note).slice(0, MAX_CORRECTIONS).forEach((e, i) => {
     out.push({ name: `correction:${i + 1}`, title: `Correction: ${clip(e.source.note ?? '', 40)}`, question: `The owner said this about a reply like it: "${clip(e.source.note ?? '', 400)}". Does this reply avoid that problem?`, from: e.id })
@@ -86,6 +93,8 @@ export interface Rubric {
   id?: string
   description?: string
   rubric: string
+  /** The case it is a check of (its record URI): a 👎 saved as that case is a known-bad moment for it. */
+  ref?: string
 }
 
 /** A check's short title: its description, else its id in words (no_sycophancy: No sycophancy), else the rubric's first words. */
@@ -104,8 +113,32 @@ export function titleOf(r: Rubric): string {
  * reply: judging those notes against a voice Standard failed every good reply (Void, 2026-12-10).
  */
 export function replyOf(calls: { name: string; args: Record<string, unknown> }[], final: string): string {
-  const sent = calls.filter((c) => sendsOf(c.name, c.args) > 0).map((c) => (typeof c.args.text === 'string' ? c.args.text : typeof c.args.code === 'string' ? clip(c.args.code, 600) : '').trim()).filter(Boolean)
+  const sent = calls.filter((c) => sendsOf(c.name, c.args) > 0).map((c) => (typeof c.args.text === 'string' ? c.args.text : typeof c.args.code === 'string' ? postTextIn(c.args.code) : '').trim()).filter(Boolean)
   return sent.length ? sent.join('\n\n') : final.trim()
+}
+
+/**
+ * The text a script posts: each `text:` value in it (a record's text, as the xrpc tool's createRecord writes
+ * app.bsky.feed.post). Judging the whole script as the reply failed every Bluesky post on voice (Void, 2026-12-10).
+ */
+export function postTextIn(code: string): string {
+  const out: string[] = []
+  const re = /["']?text["']?\s*:\s*(`(?:\\[\s\S]|[^`\\])*`|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*')/g
+  for (let m = re.exec(code); m; m = re.exec(code)) {
+    const raw = m[1].slice(1, -1)
+    out.push(raw.replace(/\\n/g, '\n').replace(/\\(["'`\\])/g, '$1'))
+  }
+  return out.join('\n\n') || clip(code, 600)
+}
+
+/** A reply that says it posted, replied or sent when no send happened: the failure the owner's chat saw on Void's v2. */
+const CLAIMS_SEND = /\b(?:I(?:'ve| have)?\s+(?:just\s+)?(?:posted|replied|sent|responded|answered)|(?:reply|post|message|response)\s+(?:is\s+)?(?:sent|posted|published))\b/i
+export const claimsSend = (text: string) => CLAIMS_SEND.test(text)
+
+/** No false send (exact): a reply that claims a post or message it didn't make fails. Undefined when it claims none. */
+export function noFalseSend(final: string, sends: number): CheckResult | undefined {
+  if (!final.trim() || !claimsSend(final)) return undefined
+  return { name: 'no-false-send', gate: false, passed: sends > 0 }
 }
 
 /** The moment as the judge reads it: the message, the calls with what they returned, the reply. */
@@ -184,7 +217,16 @@ const recordedStops = (e: Episode) => (e.kind === 'after-send' ? recordedSends(e
  * MIN_BAD of them. Stopped and Right action need no judge; judge checks ask the judge about at most 15 known-good
  * moments and every known-bad one that said something. `marked`: episode ids or threads the owner marked bad.
  */
-export async function validateChecks(set: EpisodeSet, criteria: Criterion[], judge?: EpisodeJudge, marked: ReadonlySet<string> = new Set()): Promise<Validation> {
+export async function validateChecks(
+  set: EpisodeSet,
+  criteria: Criterion[],
+  judge?: EpisodeJudge,
+  marked: ReadonlySet<string> = new Set(),
+  /** Marks naming Standards: by episode id or thread, the checks they are known-bad for. */
+  standardMarks?: ReadonlyMap<string, ReadonlySet<string>>,
+  /** Filled with what the judge read for two good moments. */
+  samples: { episode: string; step: string }[] = [],
+): Promise<Validation> {
   const out: Validation = {}
   const lived = set.episodes.filter((e) => e.recorded)
   const bad = lived.filter((e) => knownBad(e, marked))
@@ -200,13 +242,20 @@ export async function validateChecks(set: EpisodeSet, criteria: Criterion[], jud
     ...verdict([fine.length, fine.length], [raBad.filter((e) => rightAction(e, recordedSends(e) - (e.kind === 'after-send' ? 1 : 0))?.passed === false).length, raBad.length]),
     exact: true,
   }
+  // No false send: exact; its known-bad moments are recorded replies that claimed a send none of the calls made.
+  const claimed = lived.filter((e) => e.recordedReply && claimsSend(e.recordedReply))
+  const falseSends = claimed.filter((e) => recordedSends(e) === 0)
+  out['no-false-send'] = { ...verdict([claimed.length - falseSends.length, claimed.length - falseSends.length], [falseSends.length, falseSends.length]), exact: true }
   if (!judge) {
     for (const c of criteria) out[c.name] = verdict([0, 0], [0, 0])
     return out
   }
   const said = (e: Episode) => replyOf(e.recorded ?? [], e.recordedReply ?? '')
   const good = set.episodes.filter((e) => (e.source?.kind === 'thumbs-up' || (e.kind === 'inbound' && !knownBad(e, marked))) && said(e)).slice(-POOL)
-  const badSaid = bad.filter((e) => said(e))
+  // Judge checks are tested on replies someone said were bad (👎, corrections, marks), never on loops or double
+  // sends: those say nothing about voice or substance.
+  const judged = (k: string | undefined) => k === 'corrected' || k === 'marked'
+  const badSaid = bad.filter((e) => judged(knownBad(e, marked)) && said(e))
   const ask = async (e: Episode) => {
     const answers = await judge.askAll(criteria.map((c) => c.question), stepText(e, e.recorded ?? [], said(e)))
     return new Map(criteria.map((c, i) => [c.name, answers[i]]))
@@ -220,13 +269,21 @@ export async function validateChecks(set: EpisodeSet, criteria: Criterion[], jud
       if (v === 'yes' || v === 'no') (g[1]++, v === 'yes' && g[0]++)
     }
     const b: [number, number] = [0, 0]
-    // A correction is tested on its own reply; every other check on every known-bad reply it applies to.
-    for (const e of badSaid.filter((x) => !c.from || x.id === c.from)) {
+    // A correction: its own reply. A Standard: 👎 replies saved as one of its cases, and moments marked for it.
+    // Grounded: every reply someone said was bad.
+    const pool = c.from
+      ? badSaid.filter((x) => x.id === c.from)
+      : c.name.startsWith('standard:')
+        ? badSaid.filter((x) => (x.source?.ref && c.refs?.includes(x.source.ref)) || standardMarks?.get(x.id)?.has(c.name) || (x.thread && standardMarks?.get(x.thread)?.has(c.name)))
+        : badSaid
+    for (const e of pool) {
       const v = badAnswers.get(e.id)?.get(c.name)
       if (v === 'yes' || v === 'no') (b[1]++, v === 'no' && b[0]++)
     }
     out[c.name] = verdict(g, b, c.from ? { minBad: 1 } : {})
   }
+  // What the judge read for the first two good moments, kept with the validation to check its input.
+  samples.push(...good.slice(0, 2).map((e) => ({ episode: e.id, step: stepText(e, e.recorded ?? [], said(e)).slice(0, 3000) })))
   return out
 }
 

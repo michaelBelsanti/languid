@@ -597,12 +597,29 @@ export class LanguidClient {
 
   /** Make episodes for an agent: cut from its threads (generate), or hand-made cases under an ATIF file's prompt and tools (import). */
   async trainPutEpisodes(input: { agent: string; mode: 'generate'; channels?: string[] } | { agent: string; mode: 'import'; cases: string; context: unknown; label?: string; maxSteps?: number }) {
-    return this.post<{ count: number; holdout: number; kinds: Record<string, number> }>('ai.languid.train.putEpisodes', input)
+    return this.post<{ job?: string; count?: number; holdout?: number; kinds?: Record<string, number> }>('ai.languid.train.putEpisodes', input)
   }
 
   /** Validate the agent's episode checks again now: each check's agreement on what the agent really did, and whether it is flagged. */
   async trainValidateChecks(agent: string) {
-    return this.post<{ checks: { name: string; question?: string; agreement: number; good: [number, number]; bad: [number, number]; flagged: boolean }[] }>('ai.languid.train.validateChecks', { agent })
+    return this.post<{ job: string }>('ai.languid.train.validateChecks', { agent })
+  }
+
+  /** A long Training call's job (generating episodes, validating checks): how it's going, and its result once done. */
+  async trainGetJob(job: string) {
+    return this.get<{ id: string; kind: string; agent: string; status: 'running' | 'done' | 'failed'; progress?: string; result?: unknown; error?: string; startedAt: string; endedAt?: string }>('ai.languid.train.getJob', { job })
+  }
+
+  /** Follow a job to its end, calling `seen` with each new progress line. */
+  async trainWaitJob(job: string, seen: (progress: string) => void) {
+    let last = ''
+    for (;;) {
+      const j = await this.trainGetJob(job)
+      if (j.progress && j.progress !== last) seen((last = j.progress))
+      if (j.status === 'done') return j.result
+      if (j.status === 'failed') throw new Error(j.error ?? 'the job failed')
+      await new Promise((ok) => setTimeout(ok, 3000))
+    }
   }
 
   /** A trainer's reward for one rollout on a training episode: the checks and the reward, flagged checks left out. */
@@ -611,7 +628,7 @@ export class LanguidClient {
   }
 
   /** Mark a moment bad for validating the agent's checks: a thread key, or an episode id. */
-  async trainMarkBad(input: { agent: string; ref: string; note?: string; kind?: 'bad' | 'silent' }) {
+  async trainMarkBad(input: { agent: string; ref: string; note?: string; kind?: 'bad' | 'silent'; standard?: string }) {
     return this.post<{ marks: number }>('ai.languid.train.markBad', input)
   }
 

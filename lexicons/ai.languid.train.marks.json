@@ -19,6 +19,7 @@
               "properties": {
                 "ref": { "type": "string", "maxLength": 300, "description": "A thread key, an episode id or a wake's record." },
                 "kind": { "type": "string", "knownValues": ["bad", "silent"], "description": "bad (the default): a known-bad moment; silent: silence was right there." },
+                "standard": { "type": "string", "maxLength": 130, "description": "A Standard's check (standard:<name>) the moment is known-bad for." },
                 "note": { "type": "string", "maxLength": 500 },
                 "at": { "type": "string", "format": "datetime" }
               }

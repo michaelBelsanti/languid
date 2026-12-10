@@ -1654,6 +1654,7 @@ const CLI_OPTIONS = {
   current: { type: 'boolean', default: false },
   force: { type: 'boolean', default: false },
   'max-cost': { type: 'string' },
+  standard: { type: 'string' },
   'batch-size': { type: 'string' },
   'remove-checkpoint': { type: 'string', multiple: true },
   'max-tokens': { type: 'string' },
@@ -2380,8 +2381,12 @@ async function main() {
       }
       if (rest[0] === 'log') {
         // Any trainer's metrics and checkpoints into a run on the Training page (src/train-log.ts parses the files).
-        const [agent, runRef] = rest.slice(1)
-        if (!agent || !runRef) throw new UsageError('use train log <agent> <run> [--metrics file] [--checkpoint name=tinker://…@step]… [--cost usd] [--status running|done|failed] [--base id --method sft|rl]', cmd)
+        // `train log <agent> <run>`, or `train log <run key>`: the key says whose run it is.
+        const [first, second] = rest.slice(1)
+        const keyOnly = !!first && !second && /^[a-z2-7]{13}$/.test(first)
+        const agent = keyOnly ? '' : first
+        const runRef = keyOnly ? first : second
+        if (!runRef) throw new UsageError('use train log <agent> <run name or key> (or train log <run key>) [--metrics file] [--checkpoint name=tinker://…@step]… [--cost usd] [--status running|done|failed] [--base id --method sft|rl]', cmd)
         const { parseMetrics, parseCheckpointFlag, parseBatchSize } = await import('./train-log.ts')
         const logText = values.metrics ? fs.readFileSync(values.metrics, 'utf8') : ''
         const points = logText ? parseMetrics(logText) : []
@@ -2395,7 +2400,7 @@ async function main() {
         if (values.status && !status) throw new UsageError('--status is running, done or failed', cmd)
         const cost = values.cost !== undefined ? Number(values.cost) : undefined
         if (cost !== undefined && !(cost >= 0)) throw new UsageError('--cost is dollars, like 1.25', cmd)
-        const c2 = clientFromState(state, agent)
+        const c2 = clientFromState(state, agent || (state.defaultAgent ?? Object.keys(state.agents)[0] ?? ''))
         // Points go in batches, so a long run's file fits the service's request limit.
         let out = await c2.trainLog({ agent, run: runRef, ...(values.base ? { base: values.base } : {}), ...(values.method ? { method: values.method } : {}), ...(batch ? { lossBatch: batch } : {}), ...(remove.length ? { removeCheckpoints: remove } : {}), points: points.slice(0, 2000), checkpoints, ...(cost !== undefined ? { cost } : {}), ...(points.length <= 2000 && status ? { status } : {}) })
         for (let i = 2000; i < points.length; i += 2000) out = await c2.trainLog({ agent, run: out.key, points: points.slice(i, i + 2000), ...(i + 2000 >= points.length && status ? { status } : {}) })
@@ -2431,7 +2436,10 @@ async function main() {
         // The episode checks (src/episode-checks.ts), validated again now on what the agent really did.
         const agent = rest[1]
         if (!agent) throw new UsageError('use train checks <agent>', cmd)
-        const r = await clientFromState(state, agent).trainValidateChecks(agent)
+        const cv = clientFromState(state, agent)
+        const { job } = await cv.trainValidateChecks(agent)
+        const r = (await cv.trainWaitJob(job, (p) => console.error(c.dim(p)))) as { checks: { name: string; agreement: number; good: [number, number]; bad: [number, number]; flagged: boolean }[]; samples?: { episode: string; step: string }[] }
+        if (values.json) return console.log(JSON.stringify(r, null, 2))
         for (const k of r.checks) console.log(`${k.flagged ? c.red('flagged') : 'ok     '}  ${String(Math.round(k.agreement * 100)).padStart(3)}%  ${k.name}  ${c.dim(`good ${k.good[0]}/${k.good[1]}, bad caught ${k.bad[0]}/${k.bad[1]}`)}`)
         return
       }
@@ -2443,17 +2451,19 @@ async function main() {
         if (sub === 'mark-bad' || sub === 'mark-silent') {
           const ref = rest[3]
           if (!ref) throw new UsageError(`use train episodes ${sub} <agent> <thread | wake> [--note "…"]`, cmd)
-          const r = await c2.trainMarkBad({ agent, ref, ...(values.note ? { note: values.note } : {}), ...(sub === 'mark-silent' ? { kind: 'silent' as const } : {}) })
+          const r = await c2.trainMarkBad({ agent, ref, ...(values.note ? { note: values.note } : {}), ...(sub === 'mark-silent' ? { kind: 'silent' as const } : {}), ...(values.standard ? { standard: values.standard } : {}) })
           return console.log(sub === 'mark-silent' ? `marked ${ref}: silence was right there (${r.marks} marked); languid train episodes generate ${agent} uses it` : `marked ${ref} bad (${r.marks} marked); languid train checks ${agent} validates again`)
         }
         if (sub === 'generate') {
-          const r = await c2.trainPutEpisodes({ agent, mode: 'generate', ...(values.channel?.length ? { channels: values.channel } : {}) })
-          return console.log(r.count ? `${r.count} episodes, ${r.holdout} held out: ${Object.entries(r.kinds).map(([k, n]) => `${n} ${k}`).join(', ')}` : 'no episodes: no wakes with a reply in its threads')
+          const started = await c2.trainPutEpisodes({ agent, mode: 'generate', ...(values.channel?.length ? { channels: values.channel } : {}) })
+          // A job: progress as it reads the threads, then the counts.
+          const r = (started.job ? await c2.trainWaitJob(started.job, (p) => console.error(c.dim(`reading ${p}`))) : started) as { count?: number; holdout?: number; kinds?: Record<string, number>; channels?: Record<string, number> }
+          return console.log(r.count ? `${r.count} episodes, ${r.holdout} held out: ${Object.entries(r.kinds ?? {}).map(([k, n]) => `${n} ${k}`).join(', ')}${r.channels ? ` (${Object.entries(r.channels).map(([k, n]) => `${n} ${k}`).join(', ')})` : ''}` : 'no episodes: no wakes in its threads')
         }
         if (sub === 'import') {
           if (!values.cases || !values.context) throw new UsageError('use train episodes import <agent> --cases cases.jsonl --context context.atif.json', cmd)
           const r = await c2.trainPutEpisodes({ agent, mode: 'import', cases: fs.readFileSync(values.cases, 'utf8'), context: JSON.parse(fs.readFileSync(values.context, 'utf8')), label: path.basename(values.cases) })
-          return console.log(`${r.count} episodes, all held out: ${Object.entries(r.kinds).map(([k, n]) => `${n} ${k}`).join(', ')}`)
+          return console.log(`${r.count} episodes, all held out: ${Object.entries(r.kinds ?? {}).map(([k, n]) => `${n} ${k}`).join(', ')}`)
         }
         if (sub === 'export') {
           const r = await c2.trainGetEpisodes(agent, 'train')

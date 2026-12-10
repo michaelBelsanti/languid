@@ -22,7 +22,7 @@ export interface TrainingDeps {
   /** What each agent with a run is scored on: episodes by source, held-out Standards. */
   cases?: (did: string, agents: string[]) => Promise<import('../training-page.ts').AgentCases[]>
   /** Each checkpoint's gate, and the agent's model now by name. */
-  gates?: (did: string, view: RunView) => Promise<{ gates: Record<number, GateState>; currentName?: string; currentIsNow?: boolean }>
+  gates?: (did: string, view: RunView) => Promise<{ gates: Record<number, GateState>; currentName?: string; currentIsNow?: boolean; live?: boolean }>
 }
 
 export function trainingRoutes(ctx: PageCtx, deps: TrainingDeps): Route[] {
@@ -125,7 +125,7 @@ export function trainingRoutes(ctx: PageCtx, deps: TrainingDeps): Route[] {
           return undefined
         })
       : undefined
-    return writePage(req, res, runPage({ view, agentHandle: ctx.handleOf(view.run.agent) ?? view.run.agent, notice: noticeFor(path), ...(g ? { gates: g.gates, currentName: g.currentName, currentIsNow: g.currentIsNow } : {}), ...(est ? { currentCost: est } : {}) }))
+    return writePage(req, res, runPage({ view, agentHandle: ctx.handleOf(view.run.agent) ?? view.run.agent, notice: noticeFor(path), ...(g ? { gates: g.gates, currentName: g.currentName, currentIsNow: g.currentIsNow, live: g.live } : {}), ...(est ? { currentCost: est } : {}) }))
   }
 
   return [{ match: (url) => url.pathname === TRAINING_PATH || url.pathname.startsWith(`${TRAINING_PATH}/`), handle: request }]

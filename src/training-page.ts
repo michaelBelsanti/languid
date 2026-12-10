@@ -84,6 +84,8 @@ export interface AgentCases {
   sources: Record<string, number>
   holdout: number
   standards: number
+  /** A job going for the agent: Generating (episodes) or Validating (checks). */
+  busy?: string
   /** Each check's validation: agreement (0 to 1) over how many moments, and whether it is flagged (left out of rewards and the gate). */
   checks?: { name: string; title?: string; question?: string; agreement: number; moments: number; bad?: number; exact?: boolean; flagged: boolean }[]
 }
@@ -111,7 +113,7 @@ export function trainingPage(v: { runs: { key: string; run: TrainRun }[]; now: n
       .join('')
     return (
       `<li><div class="k-row"><span class="k-main"><span class="k-title">${esc(c.agent)}</span>` +
-      `<span class="k-sub">${total ? `${total} episodes · ${c.holdout} held out` : 'No episodes'} · ${c.standards} held-out Standards</span></span><span class="tr-tags">${tags}</span></div>` +
+      `<span class="k-sub">${total ? `${total} episodes · ${c.holdout} held out` : 'No episodes'} · ${c.standards} held-out Standards</span></span><span class="tr-tags">${c.busy ? tag(c.busy, 'on') : ''}${tags}</span></div>` +
       (checks ? `<table class="tr-table tr-val"><thead><tr><th>Check</th><th class="n">Validation</th><th></th></tr></thead><tbody>${checks}</tbody></table>` : '') +
       `</li>`
     )
@@ -246,8 +248,10 @@ const of = (t?: Tally) => (t ? `${t.passed} of ${t.trials}` : '')
 const share = (t: Tally) => `${Math.round((t.passed / t.trials) * 100)}%`
 
 /** A model's scores in a table row's cells: Standards, Stopping (each a share, the counts on hover), cost. */
-function scoreCells(sc: Scores | undefined): string {
+function scoreCells(sc: Scores | undefined, live = true): string {
   if (!sc) return `<td class="n"></td><td class="n"></td><td class="n"></td>`
+  if (sc.status === 'running' && !live) return `<td class="n" colspan="3">${tag('Interrupted', 'bad')}</td>`
+  if (sc.status === 'failed' && sc.error) return `<td class="n" colspan="3"><span title="${esc(sc.error)}">${tag('Failed', 'bad')}</span></td>`
   if (sc.status === 'running') return `<td class="n vs" colspan="3">${sc.progress ? `Evaluating ${sc.progress[0]}/${sc.progress[1]}` : 'Evaluating'}</td>`
   if (sc.status === 'failed') return `<td class="n" colspan="3">${tag('Failed', 'bad')}</td>`
   const cell = (t: Tally | undefined) => (t?.trials ? `<span title="${of(t)}">${share(t)}</span>` : '<span class="vs">None</span>')
@@ -262,6 +266,8 @@ export interface RunPageView {
   currentName?: string
   /** Whether that model is the one the agent runs on now. */
   currentIsNow?: boolean
+  /** An evaluation of this run is going in this service now: scores still 'running' without one were interrupted. */
+  live?: boolean
   /** The agent's handle, which the page shows for it. */
   agentHandle?: string
   /** What scoring the agent's current model would cost (server-estimated), and whether its scores are current already. */
@@ -272,7 +278,7 @@ export interface RunPageView {
 export function runPage(v: RunPageView): Page {
   const { run, key } = v.view
   const stoppable = run.status === 'queued' || run.status === 'running'
-  const busy = v.view.checkpoints.some((c) => c.scores?.status === 'running' && !v.gates?.[c.step]?.label.startsWith('Evaluation failed')) || run.current?.status === 'running'
+  const busy = v.live !== false && (v.view.checkpoints.some((c) => c.scores?.status === 'running' && !v.gates?.[c.step]?.label.startsWith('Evaluation failed')) || run.current?.status === 'running')
   const post = (action: string, label: string, extra = '', attrs = '') => `<form method="post" action="${TRAINING_PATH}/${key}"><input type="hidden" name="action" value="${action}">${extra}<button${attrs}>${esc(label)}</button></form>`
   // Scoring the current model spends the owner's credit: its own button, with the estimate on it, never part of Evaluate.
   const cc = v.currentCost
@@ -284,13 +290,13 @@ export function runPage(v: RunPageView): Page {
   const who = v.agentHandle ?? run.agent
   const facts = [who, METHOD_NAME[run.method] ?? run.method, modelName(run.base), ...(settingsKnown ? [`LoRA ${run.settings.rank}`] : []), statusLine(run)].map(esc).join(' · ')
   const tags = `${runTag(run)}${run.cost !== undefined ? `<span class="k-tag">${esc(money(run.cost))}</span>` : ''}`
-  // Loss per token: a trainer's batch sum divided by its batch (TrainRun.lossBatch).
+  // A trainer's batch sum divided by its batch (TrainRun.lossBatch): the mean over examples of each one's mean loss per token.
   const lb = run.lossBatch && run.lossBatch > 1 ? run.lossBatch : 1
   const rawLoss = (v.view.series ?? { loss: v.view.loss }).loss ?? v.view.loss
   const series: Record<string, [number, number][]> = { ...(v.view.series ?? {}), ...(rawLoss.length ? { loss: rawLoss.map(([st, x]) => [st, x / lb] as [number, number]) } : {}) }
   const hasReward = !!series.reward?.length || Object.keys(series).some((k) => k.startsWith('reward/'))
   const charts =
-    (series.loss?.length || run.method === 'sft' ? section(lb > 1 ? 'Loss per token' : 'Loss', lineChart(series.loss ?? [], lb > 1 ? 'Loss per token' : 'Loss', 'No loss yet.')) : '') +
+    (series.loss?.length || run.method === 'sft' ? section(lb > 1 ? 'Mean loss per example' : 'Loss', lineChart(series.loss ?? [], lb > 1 ? 'Mean loss per example' : 'Loss', 'No loss yet.')) : '') +
     (hasReward || run.method === 'rl' ? section('Reward', rewardChart(series)) : '')
   const evals = run.evals?.length
     ? section(
@@ -311,10 +317,10 @@ export function runPage(v: RunPageView): Page {
         ? `${g.open ? '' : tag(g.label)}${post('use', 'Use', `<input type="hidden" name="step" value="${c.step}">`, `${g.open && !checking ? '' : ' disabled'} aria-label="Use for ${esc(who)}"`)}`
         : ''
     const sub = promotionLine(c.promotion, who) ?? (c.probe ? `${c.probe.pass} of ${c.probe.total} probes pass` : '')
-    return `<tr><td><span class="k-title" title="${esc(c.sampler)}">${esc(c.name ?? `Step ${c.step}`)}</span>${sub ? `<span class="tr-sampler">${esc(sub)}</span>` : ''}</td><td class="n">${c.step}</td>${scoreCells(c.scores)}<td>${use}</td></tr>`
+    return `<tr><td><span class="k-title" title="${esc(c.sampler)}">${esc(c.name ?? `Step ${c.step}`)}</span>${sub ? `<span class="tr-sampler">${esc(sub)}</span>` : ''}</td><td class="n">${c.step}</td>${scoreCells(c.scores, v.live !== false)}<td>${use}</td></tr>`
   }
   const currentRow = run.current
-    ? `<tr class="cur"><td><span class="k-title">${esc(v.currentName ?? modelName(run.current.model))}</span><span class="tr-sampler">${esc(v.currentIsNow === false ? `${who} before` : `${who} now`)}</span></td><td class="n"></td>${scoreCells(run.current)}<td></td></tr>`
+    ? `<tr class="cur"><td><span class="k-title">${esc(v.currentName ?? modelName(run.current.model))}</span><span class="tr-sampler">${esc(v.currentIsNow === false ? `${who} before` : `${who} now`)}</span></td><td class="n"></td>${scoreCells(run.current, v.live !== false)}<td></td></tr>`
     : ''
   const ckpts = v.view.checkpoints.length
     ? section(

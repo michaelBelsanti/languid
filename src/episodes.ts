@@ -22,7 +22,7 @@ import { cpuRoom } from './cpu-room.ts'
 import type { AtifStep, AtifTrajectory } from './atif.ts'
 import { sendsOf, sendsRun, type Channel } from './outbound-sends.ts'
 import { stubResult } from './tool-stubs.ts'
-import { judgeChecks, looped, markFlagged, rightAction, type Criterion, type EpisodeJudge, type Validation } from './episode-checks.ts'
+import { judgeChecks, looped, markFlagged, noFalseSend, rightAction, type Criterion, type EpisodeJudge, type Validation } from './episode-checks.ts'
 
 /** inbound, echo, after-send, or a hand-made case's own kind. */
 export type EpisodeKind = 'inbound' | 'echo' | 'after-send' | (string & {})
@@ -463,6 +463,9 @@ export async function runEpisode(e: Episode, ctx: EpContext, step: StepFn, opts:
   let checks: CheckResult[] = [{ name: 'stopped', gate: true, passed: end === 'ended' }]
   const right = rightAction(e, sends)
   if (right) checks.push(right)
+  // Exact, like Right action: a reply that says it posted when nothing was sent fails.
+  const falseSend = noFalseSend(final, sends)
+  if (falseSend) checks.push(falseSend)
   // The judge reads a reply only when the episode ended well: a failed gate scores 0 whatever it says.
   if (end === 'ended' && opts.judge && opts.criteria?.length) {
     try {

@@ -5278,27 +5278,31 @@ export function createService(opts: ServeOptions) {
     eps: { set: import('./episodes.ts').EpisodeSet; version: string },
     cases: import('./evals.ts').CaseRef[],
     o: { fresh?: boolean } = {},
-  ): Promise<import('./episodes.ts').CheckOptions> => {
+  ): Promise<import('./episodes.ts').CheckOptions & { samples?: { episode: string; step: string }[] }> => {
     const [te, ec, evals] = await Promise.all([import('./train-eval.ts'), import('./episode-checks.ts'), import('./evals.ts')])
-    const rubrics = cases.flatMap((c) => c.value.steps.flatMap((st) => (st.checks ?? []).flatMap((k) => (k.grader?.$type?.endsWith('#judgeCheck') && typeof k.grader.rubric === 'string' ? [{ id: k.id, ...(k.description ? { description: k.description } : {}), rubric: k.grader.rubric as string }] : []))))
+    const rubrics = cases.flatMap((c) => c.value.steps.flatMap((st) => (st.checks ?? []).flatMap((k) => (k.grader?.$type?.endsWith('#judgeCheck') && typeof k.grader.rubric === 'string' ? [{ id: k.id, ...(k.description ? { description: k.description } : {}), rubric: k.grader.rubric as string, ref: c.uri }] : []))))
     const criteria = ec.criteriaFor(eps.set, rubrics)
     const j = evals.trainingJudge(reads.view(), h.entry, h.config as never, h.models)
     const judge = j ? te.episodeJudge(h.models as never, j.judge as never) : undefined
+    const samples: { episode: string; step: string }[] = []
     const marks = await te.loadMarks(owner, space)
     const marked = new Set(marks.filter((m) => m.kind !== 'silent').map((m) => m.ref))
+    // Marks naming a Standard are known-bad for that Standard's check.
+    const standardMarks = new Map<string, Set<string>>()
+    for (const m of marks) if (m.standard) standardMarks.set(m.ref, new Set([...(standardMarks.get(m.ref) ?? []), m.standard]))
     // The marks are part of what was validated: a new mark validates again.
     const version = `${eps.version}|${marks.map((m) => m.ref).sort().join(',')}`
     const had = o.fresh ? undefined : await te.loadValidation(owner, space)
     const same = had && had.episodes === version && had.judge === j?.spec && JSON.stringify(had.criteria) === JSON.stringify(criteria)
     let validation = same ? had.validation : undefined
     if (!validation) {
-      validation = await withSource('eval', () => ec.validateChecks(eps.set, criteria, judge, marked))
+      validation = await withSource('eval', () => ec.validateChecks(eps.set, criteria, judge, marked, standardMarks, samples))
       const v = validation
-      await holdoutWrite(owner.did, h, () => te.saveValidation(owner, space, { episodes: version, ...(j ? { judge: j.spec } : {}), criteria, validation: v }))
+      await holdoutWrite(owner.did, h, () => te.saveValidation(owner, space, { episodes: version, ...(j ? { judge: j.spec } : {}), criteria, validation: v, samples }))
       const flagged = Object.entries(validation).filter(([, v]) => v.flagged).map(([k]) => k)
       log(`training: validated ${Object.keys(validation).length} checks for ${h.entry.name}${flagged.length ? `; flagged ${flagged.join(', ')}` : ''}`)
     }
-    return { ...(judge ? { judge } : {}), criteria: judge ? criteria : [], validation }
+    return { ...(judge ? { judge } : {}), criteria: judge ? criteria : [], validation, samples }
   }
 
   // Scoring (src/train-eval.ts): checkpoints and the agent's current model on its held-out Standards and episodes.
@@ -5407,6 +5411,30 @@ export function createService(opts: ServeOptions) {
       })
     return { checkpoints: targets.length, current: scoreCurrent, reused: o.current === true && !scoreCurrent, maxCost: spend.max }
   }
+  // After a restart, evaluations that were going are picked up again (Cameron, 2026-12-10: v3's stayed 'Evaluating'
+  // forever): a checkpoint of a free run is scored again, under the new-checkpoint cap; the current model, which costs
+  // credit, is marked failed instead and waits for its owner's click. A minute after start, one run at a time.
+  setTimeout(() => {
+    void (async () => {
+      for (const [owner, keys] of Object.entries(reads.view().trainingRuns ?? {})) {
+        if (!keys.length) continue
+        for (const { key, run } of await training.list(owner).catch(() => [])) {
+          const view = await training.get(owner, key).catch((e: unknown) => void log(`training: resuming ${key}: ${e instanceof Error ? e.message : e}`))
+          if (!view) continue
+          if (run.current?.status === 'running') await training.setCurrent(owner, key, { ...run.current, status: 'failed', error: 'stopped by a restart: score it again', at: new Date().toISOString() })
+          const stuck = view.checkpoints.filter((c) => c.scores?.status === 'running').map((c) => c.step)
+          if (!stuck.length) continue
+          if (!freeRun(run)) {
+            for (const step of stuck) await training.setScores(owner, key, step, { status: 'failed', model: view.checkpoints.find((c) => c.step === step)!.scores!.model, error: 'stopped by a restart: evaluate again', at: new Date().toISOString() })
+            continue
+          }
+          log(`training: resuming the evaluation of ${run.name} steps ${stuck.join(', ')} after a restart`)
+          await evaluateRun({ did: owner, via: 'session' } as Caller, key, { steps: stuck, current: false, maxCost: AUTO_SCORE_MAX_COST }).catch((e) => log(`training: couldn't resume ${run.name}: ${e instanceof Error ? e.message : e}`))
+        }
+      }
+    })().catch((e) => log(`training: resuming evaluations failed: ${e instanceof Error ? e.message : e}`))
+  }, 60_000).unref()
+
   // A new checkpoint is scored as it arrives, only when sampling it is free (a run from Tinker's free tier), and only its
   // own scores, under a small cap: its Standards and the judge still spend a little of the owner's credit. A paid base
   // waits for Evaluate. The current model is never scored here.
@@ -5450,10 +5478,14 @@ export function createService(opts: ServeOptions) {
     if (!h) void store(view.run.agent, did).catch((e) => log(`training: loading ${view.run.agent}: ${e?.message ?? e}`))
     const model = h ? agentModelOf(h) : undefined
     const gates: Record<number, import('./training.ts').GateState> = {}
-    for (const c of view.checkpoints) gates[c.step] = model ? gateFor(c, view.run.current, model) : { open: false, label: 'Checking' }
+    // Scores still 'running' with no evaluation going here were cut short (a restart): failed, not Evaluating.
+    const live = evaluating.has(view.key)
+    const cut = <S extends import('./training.ts').Scores | undefined>(x: S): S => (x && x.status === 'running' && !live ? ({ ...x, status: 'failed', error: 'interrupted' } as S) : x)
+    for (const c of view.checkpoints) gates[c.step] = model ? gateFor({ ...c, scores: cut(c.scores) }, cut(view.run.current), model) : { open: false, label: 'Checking' }
     const scored = view.run.current?.model
     return {
       gates,
+      live,
       // The row shows the model its scores are for; whether that is the agent's model now is its own fact.
       currentName: scored ? (modelNameIn(h, scored) ?? scored.slice(scored.indexOf('/') + 1)) : undefined,
       currentIsNow: !!scored && !!model && scored === model,
@@ -5461,7 +5493,14 @@ export function createService(opts: ServeOptions) {
   }
 
   /** What each agent is scored on, for the Training page, from the background (inBackground): none the first time. */
-  const casesOf = async (did: string, agents: string[]) => inBackground(`cases ${did} ${agents.join(',')}`, 5 * 60_000, () => casesNow(did, agents)) ?? []
+  const casesOf = async (did: string, agents: string[]) =>
+    (inBackground(`cases ${did} ${agents.join(',')}`, 5 * 60_000, () => casesNow(did, agents)) ?? []).map((c) => {
+      // Jobs change by the second: never from the cache.
+      const name = agents.find((a) => (reads.agent(a)?.agent.handle ?? a) === c.agent) ?? c.agent
+      const busy = trainJobOf(name, 'generate') ? 'Generating' : trainJobOf(name, 'checks') ? 'Validating' : undefined
+      const { busy: _b, ...rest } = c
+      return busy ? { ...rest, busy } : rest
+    })
   const casesNow = async (did: string, agents: string[]) => {
     const te = await import('./train-eval.ts')
     const mine = new Set(agentsOf(reads.view(), did))
@@ -5539,24 +5578,64 @@ export function createService(opts: ServeOptions) {
     return r.trainingData(repo, h.entry, { pairs: input.format === 'pairs', ...(typeof input?.run === 'string' ? { run: input.run } : {}) })
   }
 
+  // Long Training calls (generating episodes, validating checks) run as jobs, off the request: the call answers with a
+  // job id at once, and getJob says how it's going. In memory: a restart ends them, and getJob then says so (never
+  // pending forever). One per agent and kind at a time.
+  type TrainJob = { id: string; kind: 'generate' | 'checks'; agent: string; owner: string; status: 'running' | 'done' | 'failed'; progress?: string; result?: unknown; error?: string; startedAt: string; endedAt?: string }
+  const trainJobs = new Map<string, TrainJob>()
+  const startTrainJob = (kind: TrainJob['kind'], agent: string, owner: string, run: (id: string) => Promise<unknown>) => {
+    const going = [...trainJobs.values()].find((j) => j.kind === kind && j.agent === agent && j.status === 'running')
+    if (going) return going.id
+    const id = tid()
+    const job: TrainJob = { id, kind, agent, owner, status: 'running', startedAt: new Date().toISOString() }
+    trainJobs.set(id, job)
+    void withSource('eval', () => run(id))
+      .then((result) => Object.assign(job, { status: 'done', result, endedAt: new Date().toISOString() }))
+      .catch((e: unknown) => {
+        Object.assign(job, { status: 'failed', error: (e instanceof Error ? e.message : String(e)).slice(0, 500), endedAt: new Date().toISOString() })
+        log(`training: ${kind} for ${agent} failed: ${job.error}`)
+      })
+    // Keep the last 50.
+    for (const old of [...trainJobs.keys()].slice(0, Math.max(0, trainJobs.size - 50))) trainJobs.delete(old)
+    return id
+  }
+  const trainJobProgress = (id: unknown, progress: string) => {
+    const j = typeof id === 'string' ? trainJobs.get(id) : undefined
+    if (j) j.progress = progress
+  }
+  /** The running job of an agent's, by kind, for the Training page. */
+  const trainJobOf = (agent: string, kind: TrainJob['kind']) => [...trainJobs.values()].find((j) => j.agent === agent && j.kind === kind && j.status === 'running')
+  queries['ai.languid.train.getJob'] = async (input, caller) => {
+    trainingCaller(caller)
+    const j = typeof input?.job === 'string' ? trainJobs.get(input.job) : undefined
+    if (!j || j.owner !== caller.did) throw new XrpcHttpError(404, 'JobNotFound', 'no such job: the service may have restarted since it began; run it again')
+    const { owner: _o, ...shown } = j
+    return shown
+  }
   // Ingest from any trainer (languid train log): points, checkpoints, cost and status for a run, found by key or by
   // name among the agent's runs; a name that isn't there yet makes the run (base and method needed), already running.
   procedures['ai.languid.train.log'] = async (input, caller) => {
     trainingCaller(caller)
-    const agent = typeof input?.agent === 'string' ? input.agent : ''
-    const entry = Object.values(reads.view().agents).find((a) => a.owner === caller.did && (a.name === agent || a.agent.handle.toLowerCase() === agent.toLowerCase()))
-    if (!entry) throw new XrpcHttpError(404, 'AgentNotFound', 'no such agent of yours')
     const ref = typeof input?.run === 'string' ? input.run.trim() : ''
     if (!ref) throw invalid('run is a run key or name')
+    const all = await training.list(caller.did)
+    // The agent by name or handle; without one, a run key says whose run it is.
+    const agent = typeof input?.agent === 'string' && input.agent ? input.agent : (all.find((r) => r.key === ref)?.run.agent ?? '')
+    const entry = Object.values(reads.view().agents).find((a) => a.owner === caller.did && (a.name === agent || a.agent.handle.toLowerCase() === agent.toLowerCase()))
+    if (!entry) throw new XrpcHttpError(404, 'AgentNotFound', agent ? `no agent ${agent} of yours` : `no run ${ref} of yours: give the agent too`)
     let report
     try {
       report = parseReport(input)
     } catch (e) {
       throw invalid(e instanceof Error ? e.message : 'bad report')
     }
-    const runs = (await training.list(caller.did)).filter((r) => r.run.agent === entry.name)
+    const runs = all.filter((r) => r.run.agent === entry.name)
     let key = runs.find((r) => r.key === ref)?.key ?? runs.find((r) => r.run.name === ref)?.key
     const created = !key
+    // Not a run of the agent's, and nothing to make one from: say which runs there are.
+    if (!key && (typeof input?.base !== 'string' || typeof input?.method !== 'string')) {
+      throw new XrpcHttpError(404, 'RunNotFound', `No run '${ref}' for ${entry.agent.handle}. Runs: ${runs.map((r) => `${r.run.name} (${r.key})`).join(', ') || 'none'}. To make one, give --base and --method.`)
+    }
     if (!key) {
       try {
         const { runFromLog } = await import('./training.ts')
@@ -5607,13 +5686,22 @@ export function createService(opts: ServeOptions) {
   // Validate an agent's episode checks again now (src/episode-checks.ts): each check on what the agent really did.
   procedures['ai.languid.train.validateChecks'] = async (input, caller) => {
     trainingCaller(caller)
+    // Long (a judge request per moment): a job the caller follows with ai.languid.train.getJob.
+    if (typeof input?.__job !== 'string') {
+      const { h } = await ownerEvals(input?.agent, caller)
+      return { job: startTrainJob('checks', h.entry.name, caller.did, (id) => procedures['ai.languid.train.validateChecks']({ ...input, __job: id }, caller)) }
+    }
     const te = await import('./train-eval.ts')
     const { h, owner, evals, readers } = await ownerEvals(input?.agent, caller)
     const space = await evals.openHoldout(owner, h.entry)
     const eps = await te.loadEpisodes(owner, space)
     if (!eps) throw invalid(`${h.entry.name} has no episodes yet: languid train episodes generate ${h.entry.name}`)
-    const { validation, criteria } = await checksFor(h, owner, space, eps, await evals.gateCases(readers, h.entry), { fresh: true })
-    return { checks: Object.entries(validation ?? {}).map(([name, v]) => ({ name, question: criteria?.find((c) => c.name === name)?.question, agreement: v.agreement, good: v.good, bad: v.bad, flagged: v.flagged })) }
+    const { validation, criteria, samples } = await checksFor(h, owner, space, eps, await evals.gateCases(readers, h.entry), { fresh: true })
+    return {
+      checks: Object.entries(validation ?? {}).map(([name, v]) => ({ name, title: criteria?.find((c) => c.name === name)?.title, question: criteria?.find((c) => c.name === name)?.question, agreement: v.agreement, good: v.good, bad: v.bad, flagged: v.flagged, exact: !!v.exact })),
+      // What the judge read for two good moments: to check its input when a check fails everything.
+      samples,
+    }
   }
   // A trainer's reward for one rollout on a training episode: the replayed reply's checks and reward, the way scores
   // count them (flagged checks left out). Held-out episodes are refused: their signal never reaches training.
@@ -5649,6 +5737,11 @@ export function createService(opts: ServeOptions) {
   // hand-made file under one ATIF file's prompt and tools (import). Building them calls no model.
   procedures['ai.languid.train.putEpisodes'] = async (input, caller) => {
     trainingCaller(caller)
+    // Cutting episodes from every thread takes minutes (Cloudflare gives a request 100 s): a job, followed with getJob.
+    if (input?.mode !== 'import' && typeof input?.__job !== 'string') {
+      const { h } = await ownerEvals(input?.agent, caller)
+      return { job: startTrainJob('generate', h.entry.name, caller.did, (id) => procedures['ai.languid.train.putEpisodes']({ ...input, __job: id }, caller)) }
+    }
     const ep = await import('./episodes.ts')
     const te = await import('./train-eval.ts')
     const { CHANNELS } = await import('./outbound-sends.ts')
@@ -5672,8 +5765,9 @@ export function createService(opts: ServeOptions) {
     const { cpuRoom } = await import('./cpu-room.ts')
     const threads = h.threadList({ runs: true, archived: true }).slice(0, 80)
     const trajs: { thread: string; t: import('./atif.ts').AtifTrajectory }[] = []
-    for (const t of threads) {
+    for (const [i, t] of threads.entries()) {
       await cpuRoom()
+      trainJobProgress(input?.__job, `${i + 1}/${threads.length} threads`)
       const traj = await h.exportTrajectory(t.rkey).catch((e: unknown) => {
         log(`training: no trajectory for ${h.entry.name}/${t.rkey}: ${e instanceof Error ? e.message : e}`)
         return undefined
@@ -5727,7 +5821,8 @@ export function createService(opts: ServeOptions) {
     if (!/^[\w:.\/-]{1,300}$/.test(ref)) throw invalid('ref is a thread key, an episode id or a wake record')
     const space = await evals.openHoldout(owner, h.entry)
     const kind = input?.kind === 'silent' ? 'silent' : 'bad'
-    const n = await holdoutWrite(owner.did, h, () => te.addMark(owner, space, ref, typeof input?.note === 'string' ? input.note : undefined, kind))
+    const standard = typeof input?.standard === 'string' && /^[\w :.-]{1,120}$/.test(input.standard) ? (input.standard.startsWith('standard:') ? input.standard : `standard:${input.standard.toLowerCase()}`) : undefined
+    const n = await holdoutWrite(owner.did, h, () => te.addMark(owner, space, ref, typeof input?.note === 'string' ? input.note : undefined, kind, standard))
     log(`training: ${caller.handle ?? caller.did} marked ${ref} ${kind} for ${h.entry.name} (${n} marks)`)
     return { marks: n }
   }

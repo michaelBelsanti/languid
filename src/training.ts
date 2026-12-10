@@ -76,7 +76,7 @@ export interface TrainRun {
   cost?: number
   /**
    * The trainer's loss is a sum over a batch of this many examples (Tinker's loss:sum is the sum of each example's mean
-   * per token): the page divides by it, to show loss per token. Absent: the loss is per token already.
+   * per token): the page divides by it, to show the mean loss per example (each example's mean per token). Absent: shown as reported.
    */
   lossBatch?: number
   /** The agent's current model, scored the way checkpoints are (Evaluate): what a checkpoint must match. */
@@ -470,6 +470,7 @@ export function checkName(name: string): string {
   if (name === 'right-action') return 'Right action'
   if (name === 'grounded') return 'Grounded'
   if (name === 'stopped') return 'Stopped'
+  if (name === 'no-false-send') return 'No false send'
   if (name.startsWith('standard:')) return name.charAt('standard:'.length).toUpperCase() + name.slice('standard:'.length + 1)
   if (name.startsWith('correction:')) return `Correction ${name.slice('correction:'.length)}`
   return name

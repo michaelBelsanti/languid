@@ -88,20 +88,22 @@ export interface ChecksRecord {
   judge?: string
   criteria: Criterion[]
   checks: Record<string, Omit<Validation[string], 'agreement'> & { agreement: number }>
+  /** What the judge read for two good moments (private, like the episodes): to check its input. */
+  samples?: { episode: string; step: string }[]
   at: string
 }
 
-export async function saveValidation(owner: Actor, space: string, rec: { episodes: string; judge?: string; criteria: Criterion[]; validation: Validation }) {
+export async function saveValidation(owner: Actor, space: string, rec: { episodes: string; judge?: string; criteria: Criterion[]; validation: Validation; samples?: { episode: string; step: string }[] }) {
   const checks: ChecksRecord['checks'] = {}
   for (const [k, v] of Object.entries(rec.validation)) checks[k] = { ...v, agreement: Math.round(v.agreement * 1000) }
-  const value: ChecksRecord = { episodes: rec.episodes, ...(rec.judge ? { judge: rec.judge } : {}), criteria: rec.criteria, checks, at: new Date().toISOString() }
+  const value: ChecksRecord = { episodes: rec.episodes, ...(rec.judge ? { judge: rec.judge } : {}), criteria: rec.criteria, checks, ...(rec.samples?.length ? { samples: rec.samples } : {}), at: new Date().toISOString() }
   await new SpaceRepo(owner, space, owner.did).put(CHECKS_NSID, 'self', value as unknown as Record<string, unknown>)
 }
 
 /** Moments the owner marked bad (languid train episodes mark-bad): episode ids or threads, in the holdout space. */
 export interface Marks {
   /** bad (the default): a known-bad moment; silent: silence was right there (an unanswered wake is never silent otherwise). */
-  marks: { ref: string; kind?: 'bad' | 'silent'; note?: string; at: string }[]
+  marks: { ref: string; kind?: 'bad' | 'silent'; /** A Standard's check (standard:<name>) the moment is known-bad for. */ standard?: string; note?: string; at: string }[]
 }
 export async function loadMarks(owner: Actor, space: string): Promise<Marks['marks']> {
   const r = await new SpaceRepo(owner, space, owner.did).get<Marks>(NSID.trainMarks, 'self').catch((e) => {
@@ -110,9 +112,9 @@ export async function loadMarks(owner: Actor, space: string): Promise<Marks['mar
   })
   return r?.value.marks ?? []
 }
-export async function addMark(owner: Actor, space: string, ref: string, note?: string, kind: 'bad' | 'silent' = 'bad') {
-  const marks = (await loadMarks(owner, space)).filter((m) => m.ref !== ref)
-  marks.push({ ref, ...(kind === 'silent' ? { kind } : {}), ...(note ? { note: note.slice(0, 500) } : {}), at: new Date().toISOString() })
+export async function addMark(owner: Actor, space: string, ref: string, note?: string, kind: 'bad' | 'silent' = 'bad', standard?: string) {
+  const marks = (await loadMarks(owner, space)).filter((m) => m.ref !== ref || m.standard !== standard)
+  marks.push({ ref, ...(kind === 'silent' ? { kind } : {}), ...(standard ? { standard } : {}), ...(note ? { note: note.slice(0, 500) } : {}), at: new Date().toISOString() })
   await new SpaceRepo(owner, space, owner.did).put(NSID.trainMarks, 'self', { marks: marks.slice(-500) } as unknown as Record<string, unknown>)
   return marks.length
 }
