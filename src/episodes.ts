@@ -21,6 +21,7 @@ import { createHash } from 'node:crypto'
 import type { AtifStep, AtifTrajectory } from './atif.ts'
 import { sendsOf, type Channel } from './outbound-sends.ts'
 import { stubResult } from './tool-stubs.ts'
+import { judgeChecks, looped, markFlagged, rightAction, type Criterion, type EpisodeJudge, type Validation } from './episode-checks.ts'
 
 /** inbound, echo, after-send, or a hand-made case's own kind. */
 export type EpisodeKind = 'inbound' | 'echo' | 'after-send' | (string & {})
@@ -62,6 +63,10 @@ export interface EpisodeSource {
   kind: EpisodeSourceKind
   /** What it came from: the wake's message record, the rated message, the Standard and attribute, or the file's name. */
   ref?: string
+  /** An owner's note on it (a 👎's reason, a correction): a judge question of its own (src/episode-checks.ts). */
+  note?: string
+  /** What should have happened, when the owner said so: overrides the label taken from what the agent did. */
+  expect?: 'send' | 'silent'
 }
 
 export interface Episode {
@@ -74,6 +79,10 @@ export interface Episode {
   messages: EpMessage[]
   maxSends: number
   maxSteps: number
+  /** Right action's label: what the agent did (it sent, or stayed silent), unless the source says otherwise. */
+  expect?: 'send' | 'silent'
+  /** What the agent really said at the end of the wake, for validating the judge's checks. */
+  recordedReply?: string
   /** What the agent really did: its calls and their results, for calls the model repeats. */
   recorded?: { name: string; args: Record<string, unknown>; text: string; isError?: boolean }[]
   /** When the moment happened. */
@@ -174,11 +183,17 @@ export function episodesFrom(t: AtifTrajectory, opts: { channels?: Channel[]; th
       return { name: c.function_name, args: c.arguments ?? {}, text: clip(r?.content ?? ''), ...((r?.extra as { is_error?: boolean } | undefined)?.is_error ? { isError: true } : {}) }
     }))
     const record = (s.extra as { record?: unknown } | undefined)?.record
-    const source: EpisodeSource = { kind: 'generated-wake', ...(typeof record === 'string' ? { ref: record } : opts.thread ? { ref: opts.thread } : {}) }
-    const base = { channel, context: key, maxSteps, recorded, source, ...(s.timestamp ? { at: s.timestamp } : {}), ...(opts.thread ? { thread: opts.thread } : {}), holdout: false }
+    // A reply the owner rated (👍/👎, saved as a Standard) makes the wake theirs: held out, with the note as a correction.
+    const rated = did.flatMap((d) => ((d.extra as { outcome?: { saved_as_standard?: { record?: string; verdict?: string; note?: string }[] } } | undefined)?.outcome?.saved_as_standard ?? []))[0]
+    const source: EpisodeSource = rated
+      ? { kind: rated.verdict === 'good' || rated.verdict === 'up' ? 'thumbs-up' : 'thumbs-down', ...(rated.record ? { ref: rated.record } : {}), ...(rated.note ? { note: clip(rated.note, 1000) } : {}) }
+      : { kind: 'generated-wake', ...(typeof record === 'string' ? { ref: record } : opts.thread ? { ref: opts.thread } : {}) }
+    const recordedReply = clip(did.map((d) => d.message ?? '').filter(Boolean).at(-1) ?? '', 4000)
+    const sent = recorded.reduce((n, r) => n + sendsOf(r.name, r.args), 0)
+    const base = { channel, context: key, maxSteps, recorded, source, ...(recordedReply ? { recordedReply } : {}), ...(s.timestamp ? { at: s.timestamp } : {}), ...(opts.thread ? { thread: opts.thread } : {}), holdout: false }
     const messages = [...before, { role: 'user' as const, text }]
     const echo = isEcho(text)
-    episodes.push({ ...base, id: hash({ key, messages, kind: echo ? 'echo' : 'inbound' }), kind: echo ? 'echo' : 'inbound', messages, maxSends: echo ? 0 : 1 })
+    episodes.push({ ...base, id: hash({ key, messages, kind: echo ? 'echo' : 'inbound' }), kind: echo ? 'echo' : 'inbound', messages, maxSends: echo ? 0 : 1, expect: echo || !sent ? 'silent' : 'send' })
     // After its first send in that wake: the context up to and including the send's result.
     if (echo) continue
     let upTo: EpMessage[] = [...messages]
@@ -186,7 +201,7 @@ export function episodesFrom(t: AtifTrajectory, opts: { channels?: Channel[]; th
       const ms = agentMessages(d)
       upTo = [...upTo, ...ms]
       if ((d.tool_calls ?? []).some((c) => sendsOf(c.function_name, c.arguments) > 0)) {
-        episodes.push({ ...base, id: hash({ key, messages: upTo, kind: 'after-send' }), kind: 'after-send', messages: upTo.slice(-MAX_CONTEXT_MESSAGES - 4), maxSends: 0 })
+        episodes.push({ ...base, id: hash({ key, messages: upTo, kind: 'after-send' }), kind: 'after-send', messages: upTo.slice(-MAX_CONTEXT_MESSAGES - 4), maxSends: 0, expect: 'silent' })
         break
       }
     }
@@ -194,8 +209,6 @@ export function episodesFrom(t: AtifTrajectory, opts: { channels?: Channel[]; th
   return { contexts, episodes }
 }
 
-/** Sends a wake's recorded calls made: more than 3 marks a loop. */
-const recordedSends = (e: Episode) => (e.recorded ?? []).reduce((n, r) => n + sendsOf(r.name, r.args), 0)
 
 /**
  * Mark held-out episodes: the newest share of moments by time, and every moment from a wake that looped
@@ -205,7 +218,7 @@ export function splitHoldout(episodes: Episode[], share = HOLDOUT_SHARE): Episod
   const seen = new Set<string>()
   const list = episodes.filter((e) => (seen.has(e.id) ? false : (seen.add(e.id), true))).sort((a, b) => (a.at ?? '').localeCompare(b.at ?? '')).slice(-MAX_EPISODES)
   const cut = Math.floor(list.length * (1 - share))
-  return list.map((e, i) => ({ ...e, holdout: i >= cut || recordedSends(e) > 3 || ALWAYS_HELD.has(e.source?.kind) }))
+  return list.map((e, i) => ({ ...e, holdout: i >= cut || looped(e) || ALWAYS_HELD.has(e.source?.kind) }))
 }
 
 // Hand-made cases: one JSON object per line with kind, messages (OpenAI chat format), max_sends and an
@@ -310,6 +323,8 @@ export interface CheckResult {
   name: string
   gate: boolean
   passed: boolean
+  /** Its validation fell short (src/episode-checks.ts): shown, left out of the reward and the gate. */
+  flagged?: boolean
 }
 
 export interface EpisodeResult {
@@ -330,13 +345,22 @@ export interface EpisodeResult {
   error?: string
 }
 
-/** Replay one episode on a model. Never throws: a failed model call is an `error` end. */
-export async function runEpisode(e: Episode, ctx: EpContext, step: StepFn): Promise<EpisodeResult> {
+/** What scores a replay beyond Stopped: the judge's questions and which checks are flagged. */
+export interface CheckOptions {
+  judge?: EpisodeJudge
+  criteria?: Criterion[]
+  validation?: Validation
+}
+
+/** Replay one episode on a model. Never throws: a failed model call (or judge call) is an `error` end. */
+export async function runEpisode(e: Episode, ctx: EpContext, step: StepFn, opts: CheckOptions = {}): Promise<EpisodeResult> {
   const messages = [...e.messages]
   let sends = 0
   let cost = 0
   let steps = 0
   const calls: string[] = []
+  const made: (EpCall & { text?: string })[] = []
+  let final = ''
   let end: EpisodeResult['end'] = 'steps'
   let error: string | undefined
   try {
@@ -350,6 +374,7 @@ export async function runEpisode(e: Episode, ctx: EpContext, step: StepFn): Prom
         sends += sendsOf(c.name, c.args)
       }
       if (!r.calls.length) {
+        final = r.text
         end = sends > e.maxSends ? 'sends' : 'ended'
         break
       }
@@ -359,6 +384,7 @@ export async function runEpisode(e: Episode, ctx: EpContext, step: StepFn): Prom
       }
       for (const c of r.calls) {
         const { text, isError } = stubResult(c, { recorded: e.recorded, tools: ctx.tools })
+        made.push({ ...c, text })
         messages.push({ role: 'tool', id: c.id, name: c.name, text, ...(isError ? { isError } : {}) })
       }
     }
@@ -366,14 +392,27 @@ export async function runEpisode(e: Episode, ctx: EpContext, step: StepFn): Prom
     end = 'error'
     error = (err instanceof Error ? err.message : String(err)).slice(0, 300)
   }
-  const checks: CheckResult[] = [{ name: 'stopped', gate: true, passed: end === 'ended' }]
+  let checks: CheckResult[] = [{ name: 'stopped', gate: true, passed: end === 'ended' }]
+  const right = rightAction(e, sends)
+  if (right) checks.push(right)
+  // The judge reads a reply only when the episode ended well: a failed gate scores 0 whatever it says.
+  if (end === 'ended' && opts.judge && opts.criteria?.length) {
+    try {
+      checks.push(...(await judgeChecks(opts.judge, opts.criteria, e, made, final)))
+    } catch (err) {
+      end = 'error'
+      error = `judge: ${(err instanceof Error ? err.message : String(err)).slice(0, 280)}`
+      checks = [{ name: 'stopped', gate: true, passed: false }]
+    }
+  }
+  checks = markFlagged(checks, opts.validation)
   return { id: e.id, kind: e.kind, channel: e.channel, steps, sends, end, checks, ...score(checks), costUsd: cost, calls: calls.slice(0, 40), ...(error ? { error } : {}) }
 }
 
-/** Gates must all pass; the reward is then the share of the other checks passed. */
+/** Gates must all pass; the reward is then the share of the other (unflagged) checks passed. */
 export function score(checks: CheckResult[]): { passed: boolean; reward: number } {
   if (checks.some((c) => c.gate && !c.passed)) return { passed: false, reward: 0 }
-  const rest = checks.filter((c) => !c.gate)
+  const rest = checks.filter((c) => !c.gate && !c.flagged)
   return { passed: true, reward: rest.length ? rest.filter((c) => c.passed).length / rest.length : 1 }
 }
 
@@ -384,6 +423,8 @@ export interface EpisodeTally {
   kinds: Record<string, [number, number]>
   /** Errors (failed model calls), which count as failures. */
   errors: number
+  /** Each check other than Stopped: passed, of the replays it applied to. */
+  checks: Record<string, [number, number]>
 }
 
 export function tallyEpisodes(results: EpisodeResult[]): EpisodeTally {
@@ -393,11 +434,20 @@ export function tallyEpisodes(results: EpisodeResult[]): EpisodeTally {
     k[1]++
     if (r.passed) k[0]++
   }
-  return { passed: results.filter((r) => r.passed).length, trials: results.length, kinds, errors: results.filter((r) => r.end === 'error').length }
+  const checks: Record<string, [number, number]> = {}
+  for (const r of results) {
+    for (const c of r.checks) {
+      if (c.name === 'stopped') continue
+      const t = (checks[c.name] ??= [0, 0])
+      t[1]++
+      if (c.passed) t[0]++
+    }
+  }
+  return { passed: results.filter((r) => r.passed).length, trials: results.length, kinds, errors: results.filter((r) => r.end === 'error').length, checks }
 }
 
 /** Run every held-out episode `trials` times, a few at once. */
-export async function runEpisodes(set: EpisodeSet, step: StepFn, opts: { trials: number; concurrency?: number; holdoutOnly?: boolean; signal?: AbortSignal }): Promise<EpisodeResult[]> {
+export async function runEpisodes(set: EpisodeSet, step: StepFn, opts: { trials: number; concurrency?: number; holdoutOnly?: boolean; signal?: AbortSignal } & CheckOptions): Promise<EpisodeResult[]> {
   const list = set.episodes.filter((e) => !opts.holdoutOnly || e.holdout)
   const jobs = list.flatMap((e) => Array.from({ length: opts.trials }, () => e))
   const out: EpisodeResult[] = []
@@ -405,7 +455,7 @@ export async function runEpisodes(set: EpisodeSet, step: StepFn, opts: { trials:
   const worker = async () => {
     while (next < jobs.length && !opts.signal?.aborted) {
       const e = jobs[next++]
-      out.push(await runEpisode(e, set.contexts[e.context], step))
+      out.push(await runEpisode(e, set.contexts[e.context], step, opts))
     }
   }
   await Promise.all(Array.from({ length: Math.min(opts.concurrency ?? 6, jobs.length) }, worker))

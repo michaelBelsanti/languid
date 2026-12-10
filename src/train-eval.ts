@@ -9,12 +9,14 @@
 import type { Actor } from './atproto/space.ts'
 import { SpaceRepo } from './atproto/space.ts'
 import { tid } from './atproto/tid.ts'
+import { NSID } from './records.ts'
 import { XrpcError } from './atproto/xrpc.ts'
-import { runEpisodes, tallyEpisodes, type EpContext, type EpMessage, type EpisodeResult, type EpisodeSet, type StepFn } from './episodes.ts'
+import { runEpisodes, tallyEpisodes, type CheckOptions, type EpContext, type EpMessage, type EpisodeResult, type EpisodeSet, type StepFn } from './episodes.ts'
+import type { Criterion, EpisodeJudge, Validation } from './episode-checks.ts'
 import { RunTally, withRunTally } from './runs.ts'
 import type { Scores, Tally } from './training.ts'
 
-export const EPISODES_NSID = 'ai.languid.train.episodes'
+export const EPISODES_NSID = NSID.trainEpisodes
 
 /** An agent's episodes by source, and how many are held out, from its sets' records (no blobs read). */
 export async function episodeCounts(owner: Actor, space: string): Promise<{ sources: Record<string, number>; count: number; holdout: number }> {
@@ -69,6 +71,36 @@ export async function saveEpisodes(owner: Actor, space: string, rkey: string, se
 }
 
 export const importKey = () => `import-${tid()}`
+
+export const CHECKS_NSID = NSID.trainChecks
+
+/** An agent's checks and how each did in validation, on one version of its episodes (records hold no floats: agreement in thousandths). */
+export interface ChecksRecord {
+  episodes: string
+  judge?: string
+  criteria: Criterion[]
+  checks: Record<string, Omit<Validation[string], 'agreement'> & { agreement: number }>
+  at: string
+}
+
+export async function saveValidation(owner: Actor, space: string, rec: { episodes: string; judge?: string; criteria: Criterion[]; validation: Validation }) {
+  const checks: ChecksRecord['checks'] = {}
+  for (const [k, v] of Object.entries(rec.validation)) checks[k] = { ...v, agreement: Math.round(v.agreement * 1000) }
+  const value: ChecksRecord = { episodes: rec.episodes, ...(rec.judge ? { judge: rec.judge } : {}), criteria: rec.criteria, checks, at: new Date().toISOString() }
+  await new SpaceRepo(owner, space, owner.did).put(CHECKS_NSID, 'self', value as unknown as Record<string, unknown>)
+}
+
+/** The agent's last validation: its questions and each check's verdict. */
+export async function loadValidation(owner: Actor, space: string): Promise<{ episodes: string; judge?: string; criteria: Criterion[]; validation: Validation; at: string } | undefined> {
+  const r = await new SpaceRepo(owner, space, owner.did).get<ChecksRecord>(CHECKS_NSID, 'self').catch((e) => {
+    if (e instanceof XrpcError && (e.error === 'SpaceNotFound' || e.error === 'RecordNotFound')) return null
+    throw e
+  })
+  if (!r) return undefined
+  const validation: Validation = {}
+  for (const [k, v] of Object.entries(r.value.checks)) validation[k] = { ...v, agreement: v.agreement / 1000 }
+  return { episodes: r.value.episodes, ...(r.value.judge ? { judge: r.value.judge } : {}), criteria: r.value.criteria, validation, at: r.value.at }
+}
 
 /** Every episode set of the agent's, merged, and a version naming exactly which sets (by CID). Undefined when there are none. */
 export async function loadEpisodes(owner: Actor, space: string): Promise<{ set: EpisodeSet; version: string; records: { rkey: string; value: EpisodesRecord }[] } | undefined> {
@@ -150,6 +182,8 @@ export interface ScoreDeps {
   step: (model: string) => StepFn
   record: (s: Scores) => Promise<void>
   trials: number
+  /** The judge, its questions and the checks' validation (src/episode-checks.ts). */
+  checks?: CheckOptions
   now?: () => string
 }
 
@@ -167,7 +201,7 @@ export async function scoreModel(model: string, deps: ScoreDeps): Promise<{ scor
     const { standards, eps } = await withRunTally(tally, async () => {
       const standards = await deps.standards(model)
       const eps = await deps.episodes()
-      if (eps) results = await runEpisodes(eps.set, deps.step(model), { trials: deps.trials, holdoutOnly: true })
+      if (eps) results = await runEpisodes(eps.set, deps.step(model), { trials: deps.trials, holdoutOnly: true, ...deps.checks })
       return { standards, eps }
     })
     const t = tallyEpisodes(results)
@@ -176,6 +210,8 @@ export async function scoreModel(model: string, deps: ScoreDeps): Promise<{ scor
       model,
       ...(standards ? { standards } : {}),
       ...(eps && t.trials ? { stopping: { passed: t.passed, trials: t.trials, kinds: t.kinds }, episodes: eps.version } : {}),
+      ...(Object.keys(t.checks).length ? { checks: t.checks } : {}),
+      ...(deps.checks?.validation ? { flagged: Object.entries(deps.checks.validation).filter(([, v]) => v.flagged).map(([k]) => k) } : {}),
       cost: tally.cost,
       at: at(),
     }
@@ -186,4 +222,30 @@ export async function scoreModel(model: string, deps: ScoreDeps): Promise<{ scor
   }
   await deps.record(scores)
   return { scores, results }
+}
+
+/** A judge for episode checks: a decision model as it is, or a language model asked for one answer per question. */
+export function episodeJudge(models: ModelsLike, judge: { askAll: EpisodeJudge['askAll'] } | PiModel): EpisodeJudge {
+  if ('askAll' in judge) return judge
+  return {
+    askAll: async (questions, step) => {
+      const prompt = `${step}\n\nAnswer each question about the reply above with yes, no or unclear (unclear: it doesn't apply). Reply with only a JSON array of the answers, in order.\n${questions.map((q, i) => `${i + 1}. ${q}`).join('\n')}`
+      const res = await models
+        .streamSimple(judge as never, { systemPrompt: 'You check an AI agent’s replies against questions. Be strict and literal.', messages: [{ role: 'user', content: prompt, timestamp: Date.now() }] } as never, { maxTokens: 600 } as never)
+        .result()
+      if (res.stopReason === 'error' || res.stopReason === 'aborted') throw new Error(res.errorMessage ?? res.stopReason)
+      const text = res.content.filter((c) => c.type === 'text').map((c) => c.text ?? '').join('')
+      let list: unknown
+      try {
+        list = JSON.parse(text.match(/\[[\s\S]*\]/)?.[0] ?? '[]')
+      } catch {
+        list = []
+      }
+      const arr = Array.isArray(list) ? list : []
+      return questions.map((_, i) => {
+        const a = String(arr[i] ?? '').toLowerCase()
+        return a === 'yes' || a === 'no' ? a : 'unclear'
+      })
+    },
+  }
 }

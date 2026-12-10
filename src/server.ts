@@ -5094,6 +5094,35 @@ export function createService(opts: ServeOptions) {
   /** The agent's model now, as provider/model. */
   const agentModelOf = (h: Harness) => `${h.config.provider}/${h.config.model}`
 
+  /**
+   * An agent's episode checks (src/episode-checks.ts): its judge, the questions (grounded, each rubric item of its
+   * Standards, each owner correction) and each check's validation, made again when the episodes or questions change.
+   */
+  const checksFor = async (
+    h: Harness,
+    owner: import('./atproto/space.ts').Actor,
+    space: string,
+    eps: { set: import('./episodes.ts').EpisodeSet; version: string },
+    cases: import('./evals.ts').CaseRef[],
+    o: { fresh?: boolean } = {},
+  ): Promise<import('./episodes.ts').CheckOptions> => {
+    const [te, ec, evals] = await Promise.all([import('./train-eval.ts'), import('./episode-checks.ts'), import('./evals.ts')])
+    const rubrics = cases.flatMap((c) => c.value.steps.flatMap((st) => (st.checks ?? []).flatMap((k) => (k.grader?.$type?.endsWith('#judgeCheck') && typeof k.grader.rubric === 'string' ? [k.grader.rubric as string] : []))))
+    const criteria = ec.criteriaFor(eps.set, rubrics)
+    const j = evals.trainingJudge(readState(), h.entry, h.config as never, h.models)
+    const judge = j ? te.episodeJudge(h.models as never, j.judge as never) : undefined
+    const had = o.fresh ? undefined : await te.loadValidation(owner, space)
+    const same = had && had.episodes === eps.version && had.judge === j?.spec && JSON.stringify(had.criteria) === JSON.stringify(criteria)
+    let validation = same ? had.validation : undefined
+    if (!validation) {
+      validation = await withSource('eval', () => ec.validateChecks(eps.set, criteria, judge))
+      await te.saveValidation(owner, space, { episodes: eps.version, ...(j ? { judge: j.spec } : {}), criteria, validation })
+      const flagged = Object.entries(validation).filter(([, v]) => v.flagged).map(([k]) => k)
+      log(`training: validated ${Object.keys(validation).length} checks for ${h.entry.name}${flagged.length ? `; flagged ${flagged.join(', ')}` : ''}`)
+    }
+    return { ...(judge ? { judge } : {}), criteria: judge ? criteria : [], validation }
+  }
+
   // Scoring (src/train-eval.ts): checkpoints and the agent's current model on its held-out Standards and episodes.
   // One evaluation per run at a time, in the background; scores go on the checkpoint and the run.
   const evaluating = new Set<string>()
@@ -5114,9 +5143,11 @@ export function createService(opts: ServeOptions) {
     // The current model is scored when asked, or when its scores are missing or for another model or other episodes.
     const had = view.run.current
     const scoreCurrent = o.current === true || (o.current !== false && (!had || had.status !== 'done' || had.model !== current || (!!eps && had.episodes !== eps.version)))
+    const checks = eps ? await checksFor(h, owner, space, eps, cases) : undefined
     const deps = (record: (s: import('./training.ts').Scores) => Promise<void>) => ({
       trials,
       record,
+      ...(checks ? { checks } : {}),
       episodes: async () => (eps ? { set: eps.set, version: eps.version } : undefined),
       step: (model: string) => te.stepOn(h.models as never, model),
       standards: async (model: string) => {
@@ -5178,8 +5209,10 @@ export function createService(opts: ServeOptions) {
     const out: import('./training-page.ts').AgentCases[] = []
     for (const name of agents.filter((a) => mine.has(a))) {
       const { h, owner, evals, readers } = await ownerEvals(name, { did, via: 'session' } as Caller)
-      const [counts, standards] = await Promise.all([te.episodeCounts(owner, evals.holdoutSpace(h.entry)), evals.gateCases(readers, h.entry)])
-      out.push({ agent: h.entry.agent.handle ?? name, sources: counts.sources, holdout: counts.holdout, standards: standards.length })
+      const space = evals.holdoutSpace(h.entry)
+      const [counts, standards, checked] = await Promise.all([te.episodeCounts(owner, space), evals.gateCases(readers, h.entry), te.loadValidation(owner, space)])
+      const checks = Object.entries(checked?.validation ?? {}).map(([n, v]) => ({ name: n, agreement: v.agreement, flagged: v.flagged }))
+      out.push({ agent: h.entry.agent.handle ?? name, sources: counts.sources, holdout: counts.holdout, standards: standards.length, ...(checks.length ? { checks } : {}) })
     }
     return out
   }
@@ -5289,6 +5322,47 @@ export function createService(opts: ServeOptions) {
       if (e instanceof XrpcHttpError) throw e
       throw invalid(e instanceof Error ? e.message : 'evaluation failed to start')
     }
+  }
+  // Validate an agent's episode checks again now (src/episode-checks.ts): each check on what the agent really did.
+  procedures['ai.languid.train.validateChecks'] = async (input, caller) => {
+    trainingCaller(caller)
+    const te = await import('./train-eval.ts')
+    const { h, owner, evals, readers } = await ownerEvals(input?.agent, caller)
+    const space = await evals.openHoldout(owner, h.entry)
+    const eps = await te.loadEpisodes(owner, space)
+    if (!eps) throw invalid(`${h.entry.name} has no episodes yet: languid train episodes generate ${h.entry.name}`)
+    const { validation, criteria } = await checksFor(h, owner, space, eps, await evals.gateCases(readers, h.entry), { fresh: true })
+    return { checks: Object.entries(validation ?? {}).map(([name, v]) => ({ name, question: criteria?.find((c) => c.name === name)?.question, agreement: v.agreement, good: v.good, bad: v.bad, flagged: v.flagged })) }
+  }
+  // A trainer's reward for one rollout on a training episode: the replayed reply's checks and reward, the way scores
+  // count them (flagged checks left out). Held-out episodes are refused: their signal never reaches training.
+  procedures['ai.languid.train.scoreReply'] = async (input, caller) => {
+    trainingCaller(caller)
+    const [te, ep] = await Promise.all([import('./train-eval.ts'), import('./episodes.ts')])
+    const { h, owner, evals, readers } = await ownerEvals(input?.agent, caller)
+    const space = evals.holdoutSpace(h.entry)
+    const eps = await te.loadEpisodes(owner, space)
+    const e = eps?.set.episodes.find((x) => x.id === input?.episode)
+    if (!eps || !e) throw new XrpcHttpError(404, 'EpisodeNotFound', 'no such episode')
+    if (e.holdout) throw invalid('held-out episodes are never scored for training')
+    const raw = Array.isArray(input?.steps) ? (input.steps as unknown[]).slice(0, 20) : []
+    if (!raw.length) throw invalid('steps is the rollout: [{ text, calls: [{ name, args }] }], one per model call')
+    const steps = raw.map((s, i) => {
+      const o = (s && typeof s === 'object' ? s : {}) as { text?: unknown; calls?: unknown }
+      const calls = (Array.isArray(o.calls) ? o.calls : []).slice(0, 20).map((c, n) => {
+        const k = (c && typeof c === 'object' ? c : {}) as { id?: unknown; name?: unknown; args?: unknown }
+        return { id: typeof k.id === 'string' ? k.id : `c${i}-${n}`, name: String(k.name ?? ''), args: k.args && typeof k.args === 'object' ? (k.args as Record<string, unknown>) : {} }
+      })
+      return { text: typeof o.text === 'string' ? o.text.slice(0, 20_000) : '', calls }
+    })
+    let i = 0
+    const replay: import('./episodes.ts').StepFn = async () => {
+      if (i >= steps.length) throw new Error('the rollout ended before a reply without calls')
+      return steps[i++]
+    }
+    const checks = await checksFor(h, owner, space, eps, await evals.gateCases(readers, h.entry))
+    const r = await withSource('eval', () => ep.runEpisode(e, eps.set.contexts[e.context], replay, checks))
+    return { passed: r.passed, reward: r.reward, end: r.end, sends: r.sends, checks: r.checks, ...(r.error ? { error: r.error } : {}) }
   }
   // Episodes (src/episodes.ts), kept private in the agent's holdout space: cut from its own threads (generate), or a
   // hand-made file under one ATIF file's prompt and tools (import). Building them calls no model.

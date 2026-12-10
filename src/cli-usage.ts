@@ -126,6 +126,7 @@ export const COMMANDS: Record<string, string[]> = {
     'languid train evaluate <run> [--current] [--trials 4]  score its checkpoints and the agent\'s model on held-out Standards and episodes',
     'languid train episodes generate|list|export <agent> [--channel colibri]…  episodes from the agent\'s own threads (export: the training split)',
     'languid train episodes import <agent> --cases cases.jsonl --context context.atif.json  hand-made episodes, all held out',
+    'languid train checks <agent>  validate its episode checks on what it really did; under 90% agreement is flagged',
   'languid eval judge <handle> [provider/model]  show or set the agent\'s judge model (--default: for every agent)',
     'languid eval export <handle> [--run <key>] [--since date] [--pairs] [--holdout]  trials as JSONL, for training',
     'languid eval holdout add <handle> <case.json | dir>…  held-out cases the agent can\'t read',
@@ -198,6 +199,7 @@ export const COMMANDS: Record<string, string[]> = {
     'languid admin migrate-authority <handle> [--apply]  move an agent\'s space under the owner\'s own DID (dry run without --apply)',
     'languid admin publish-lexicon  publish the agent space type from the owner\'s account (sign-in needs it resolvable)',
     'languid admin publish-lexicon eval  publish the eval lexicons (ai.languid.eval.*) from the owner\'s account',
+    'languid admin publish-lexicon train  publish the training lexicons (ai.languid.train.*) from the owner\'s account',
   ],
 }
 

@@ -595,6 +595,16 @@ export class LanguidClient {
     return this.post<{ count: number; holdout: number; kinds: Record<string, number> }>('ai.languid.train.putEpisodes', input)
   }
 
+  /** Validate the agent's episode checks again now: each check's agreement on what the agent really did, and whether it is flagged. */
+  async trainValidateChecks(agent: string) {
+    return this.post<{ checks: { name: string; question?: string; agreement: number; good: [number, number]; bad: [number, number]; flagged: boolean }[] }>('ai.languid.train.validateChecks', { agent })
+  }
+
+  /** A trainer's reward for one rollout on a training episode: the checks and the reward, flagged checks left out. */
+  async trainScoreReply(input: { agent: string; episode: string; steps: { text: string; calls: { name: string; args: Record<string, unknown> }[] }[] }) {
+    return this.post<{ passed: boolean; reward: number; end: string; sends: number; checks: { name: string; gate: boolean; passed: boolean; flagged?: boolean }[]; error?: string }>('ai.languid.train.scoreReply', input)
+  }
+
   /** The agent's episode sets; with format train, the episodes a trainer may learn from. */
   async trainGetEpisodes(agent: string, format?: 'train') {
     return this.get<{ sets: { key: string; source: string; label: string; count: number; holdout: number; kinds: Record<string, number>; createdAt: string }[]; contexts?: Record<string, unknown>; episodes?: unknown[] }>('ai.languid.train.getEpisodes', { agent, ...(format ? { format } : {}) })

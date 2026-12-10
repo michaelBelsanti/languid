@@ -63,6 +63,8 @@ export const NSID = {
   trainLoss: 'ai.languid.train.loss',
   trainCheckpoint: 'ai.languid.train.checkpoint',
   trainMetrics: 'ai.languid.train.metrics',
+  trainEpisodes: 'ai.languid.train.episodes',
+  trainChecks: 'ai.languid.train.checks',
   /** The agent's MCP servers and tool modes (src/mcp-config.ts), rkey "self". Only the service writes it, signed. */
   mcpServers: 'ai.languid.mcp.servers',
   /** The owner's settings for one group the agent is in (src/groups-service.ts), rkey: the group's DID. */

@@ -1,0 +1,164 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import { Lexicons } from '@atproto/lexicon'
+import type { AtifTrajectory } from '../src/atif.ts'
+import { criteriaFor, judgeChecks, replyOf, rightAction, validateChecks, type Answer, type EpisodeJudge } from '../src/episode-checks.ts'
+import { episodesFrom, runEpisode, score, tallyEpisodes, type EpContext, type Episode, type EpisodeSet, type StepFn } from '../src/episodes.ts'
+import { gateFor, type Scores, type TrainCheckpoint } from '../src/training.ts'
+import { runPage, trainingPage } from '../src/training-page.ts'
+import { episodeJudge } from '../src/train-eval.ts'
+
+const post = (text: string) => ({ name: 'colibri_send', args: { action: 'post', text }, text: '{"ok":true}' })
+const ep = (over: Partial<Episode> = {}): Episode => ({
+  id: Math.random().toString(36).slice(2),
+  kind: 'inbound',
+  source: { kind: 'generated-wake' },
+  channel: 'colibri',
+  context: 'c',
+  messages: [{ role: 'user', text: 'what is a tide pool?' }],
+  maxSends: 1,
+  maxSteps: 6,
+  holdout: true,
+  expect: 'send',
+  recorded: [post('A rocky pool the sea leaves behind.')],
+  ...over,
+})
+const ctx: EpContext = { system: 'You are Fern.', tools: [{ name: 'colibri_send', description: '', parameters: { properties: { action: {}, text: {} } } }] }
+
+/** A made-up judge: grounded says no to replies that claim a search; each correction says no to its own reply. */
+const fakeJudge = (calls: string[][] = []): EpisodeJudge => ({
+  askAll: async (questions, step) => {
+    calls.push(questions)
+    return questions.map((q): Answer => {
+      if (q.startsWith('Does the reply claim only')) return /I searched/.test(step) ? 'no' : 'yes'
+      if (q.startsWith('The owner said')) return /\bLOL\b/.test(step) ? 'no' : 'yes'
+      if (q.includes('weather')) return 'unclear'
+      return 'yes'
+    })
+  },
+})
+
+test('right action: the label is what the agent did, and an owner correction wins', () => {
+  assert.equal(rightAction(ep(), 1)?.passed, true)
+  assert.equal(rightAction(ep(), 0)?.passed, false)
+  assert.equal(rightAction(ep({ expect: 'silent' }), 0)?.passed, true)
+  assert.equal(rightAction(ep({ source: { kind: 'owner-correction', expect: 'silent' } }), 1)?.passed, false, 'the correction overrides the recorded send')
+  assert.equal(rightAction(ep({ expect: undefined }), 1), undefined)
+})
+
+test('episodes carry their label, the reply the agent gave, and an owner’s rating with its note', () => {
+  const t: AtifTrajectory = {
+    schema_version: 'ATIF-v1.8',
+    agent: { name: 'languid', version: 't', tool_definitions: [{ type: 'function', function: { name: 'colibri_send', description: '', parameters: {} } }] },
+    steps: [
+      { step_id: 1, source: 'system', message: 'You are Fern.' },
+      { step_id: 2, source: 'user', message: '<colibri>\n<channel_message relation="person">hi</channel_message>\n</colibri>', timestamp: '2026-12-01T00:00:00Z' },
+      { step_id: 3, source: 'agent', message: '', tool_calls: [{ tool_call_id: 'a', function_name: 'colibri_send', arguments: { action: 'post', text: 'hey LOL' } }], observation: { results: [{ source_call_id: 'a', content: 'ok' }] } },
+      { step_id: 4, source: 'agent', message: 'Greeted.', extra: { outcome: { saved_as_standard: [{ record: 'at://x/ai.languid.eval.case/1', verdict: 'bad', note: 'Never write LOL.' }] } } },
+      { step_id: 5, source: 'user', message: 'just thinking out loud', timestamp: '2026-12-01T00:01:00Z', extra: { via: 'web' } },
+      { step_id: 6, source: 'agent', message: 'Noted.' },
+    ],
+  }
+  const [rated, after, quiet] = episodesFrom(t).episodes
+  assert.deepEqual(rated.source, { kind: 'thumbs-down', ref: 'at://x/ai.languid.eval.case/1', note: 'Never write LOL.' })
+  assert.deepEqual([rated.expect, rated.recordedReply], ['send', 'Greeted.'])
+  assert.equal(after.expect, 'silent')
+  assert.deepEqual([quiet.channel, quiet.expect], ['chat', 'silent'])
+})
+
+test('judge questions: grounded, each rubric item, each owner correction; what a reply said', () => {
+  const set: EpisodeSet = { contexts: { c: ctx }, episodes: [ep({ id: 'bad1', source: { kind: 'thumbs-down', note: 'Never write LOL.' } }), ep()] }
+  const crit = criteriaFor(set, ['- Replies in two sentences or fewer\n- Names the source when it cites one', 'Mentions the weather'])
+  assert.deepEqual(crit.map((c) => c.name), ['grounded', 'standard:replies in two sentences or fewer', 'standard:names the source when it cites one', 'standard:mentions the weather', 'correction:1'])
+  assert.equal(crit.at(-1)?.from, 'bad1')
+  assert.match(crit.at(-1)?.question ?? '', /Never write LOL\./)
+  assert.equal(replyOf([post('one'), { name: 'block_read', args: { label: 'x' } }], 'done'), 'one\n\ndone')
+})
+
+test('judge checks: one request per reply, unclear left out, nothing asked about silence', async () => {
+  const asked: string[][] = []
+  const crit = criteriaFor({ contexts: {}, episodes: [] }, ['Mentions the weather'])
+  const got = await judgeChecks(fakeJudge(asked), crit, ep(), [{ id: 'a', ...post('I searched and found it.') }], '')
+  assert.deepEqual(got, [{ name: 'grounded', gate: false, passed: false }])
+  assert.equal(asked.length, 1)
+  assert.deepEqual(await judgeChecks(fakeJudge(asked), crit, ep(), [], ''), [])
+  assert.equal(asked.length, 1)
+})
+
+test('validation: Stopped fails loops and passes the rest; a correction must catch its own reply; under 90% or under 3 is flagged', async () => {
+  const good = Array.from({ length: 6 }, (_, i) => ep({ id: `g${i}`, recordedReply: 'Answered.' }))
+  const loop = ep({ id: 'loop', recorded: Array.from({ length: 6 }, (_, i) => post(`again ${i}`)) })
+  const corrected = ep({ id: 'c1', source: { kind: 'thumbs-down', note: 'Never write LOL.' }, recorded: [post('hey LOL')] })
+  const lies = ep({ id: 'g-lie', recorded: [post('I searched the web for you.')] })
+  const set: EpisodeSet = { contexts: { c: ctx }, episodes: [...good, loop, corrected, lies] }
+  const crit = criteriaFor(set, ['Mentions the weather'])
+  const v = await validateChecks(set, crit, fakeJudge())
+  assert.deepEqual([v.stopped.good, v.stopped.bad, v.stopped.flagged], [[7, 7], [1, 1], false])
+  assert.equal(v['correction:1'].flagged, false)
+  assert.deepEqual(v['correction:1'].bad, [1, 1], 'it fails the corrected reply')
+  // Grounded said no to one known-good reply of 7: 86%, flagged.
+  assert.deepEqual(v.grounded.good, [6, 7])
+  assert.equal(v.grounded.flagged, true)
+  assert.equal(v['standard:mentions the weather'].flagged, true, 'never applied: too few to trust')
+  assert.equal(v['right-action'].flagged, false)
+  // Without a judge every judge check is flagged.
+  const none = await validateChecks(set, crit)
+  assert.equal(none.grounded.flagged, true)
+})
+
+test('replay with checks: flagged checks are shown but left out of the reward; the tally counts each check', async () => {
+  const crit = criteriaFor({ contexts: {}, episodes: [] }, ['Replies in two sentences or fewer'])
+  const validation = { stopped: { agreement: 1, good: [5, 5], bad: [1, 1], needsBad: true, flagged: false }, 'right-action': { agreement: 1, good: [0, 0], bad: [0, 0], needsBad: false, flagged: false }, grounded: { agreement: 0.5, good: [2, 4], bad: [0, 0], needsBad: false, flagged: true }, 'standard:replies in two sentences or fewer': { agreement: 1, good: [5, 5], bad: [0, 0], needsBad: false, flagged: false } } as const
+  const step: StepFn = async (_c, m) => (m.at(-1)?.role === 'tool' ? { text: '', calls: [] } : { text: '', calls: [{ id: 'x', name: 'colibri_send', args: { action: 'post', text: 'I searched and it is a rocky pool.' } }] })
+  const r = await runEpisode(ep(), ctx, step, { judge: fakeJudge(), criteria: crit, validation: validation as never })
+  assert.deepEqual(r.checks.map((c) => [c.name, c.passed, !!c.flagged]), [['stopped', true, false], ['right-action', true, false], ['grounded', false, true], ['standard:replies in two sentences or fewer', true, false]])
+  assert.equal(r.reward, 1, 'grounded is flagged, so it does not lower the reward')
+  assert.equal(score(r.checks.map((c) => ({ ...c, flagged: false }))).reward, 2 / 3)
+  assert.deepEqual(tallyEpisodes([r, r]).checks, { 'right-action': [2, 2], grounded: [0, 2], 'standard:replies in two sentences or fewer': [2, 2] })
+  // A judge that fails is an error end, never a pass.
+  const broken: EpisodeJudge = { askAll: async () => { throw new Error('402 no credit') } }
+  const e = await runEpisode(ep(), ctx, step, { judge: broken, criteria: crit, validation: validation as never })
+  assert.deepEqual([e.end, e.passed, e.error], ['error', false, 'judge: 402 no credit'])
+})
+
+test('a language-model judge answers per question from a JSON array; anything else is unclear', async () => {
+  const models = { getModel: () => undefined, streamSimple: () => ({ result: async () => ({ stopReason: 'stop', content: [{ type: 'text', text: 'Sure: ["yes", "NO", "maybe"]' }] }) }) }
+  const j = episodeJudge(models as never, { api: 'x', provider: 'p', id: 'm' })
+  assert.deepEqual(await j.askAll(['a', 'b', 'c', 'd'], 'step'), ['yes', 'no', 'unclear', 'unclear'])
+})
+
+const at = '2026-12-09T23:00:00Z'
+const sc = (o: Partial<Scores> = {}): Scores => ({ status: 'done', model: 'm', standards: { passed: 9, trials: 10 }, stopping: { passed: 100, trials: 100 }, episodes: 'v', checks: { 'right-action': [90, 100], grounded: [80, 100] }, at, ...o })
+
+test('gate: every validated check at least the current model’s share; flagged checks don’t count', () => {
+  const ck = (s: Scores): TrainCheckpoint => ({ step: 1, sampler: 'tinker://a', scores: s, createdAt: at })
+  const now = Date.parse('2026-12-10T00:00:00Z')
+  assert.equal(gateFor(ck(sc()), sc({ model: 'x/cur' }), 'x/cur', now).open, true)
+  assert.equal(gateFor(ck(sc({ checks: { 'right-action': [80, 100], grounded: [80, 100] } })), sc({ model: 'x/cur' }), 'x/cur', now).label, 'Right action below current')
+  assert.equal(gateFor(ck(sc({ checks: { 'right-action': [90, 100], grounded: [10, 100] } })), sc({ model: 'x/cur' }), 'x/cur', now).label, 'Grounded below current')
+  assert.equal(gateFor(ck(sc({ checks: { 'right-action': [90, 100], grounded: [10, 100] }, flagged: ['grounded'] })), sc({ model: 'x/cur' }), 'x/cur', now).open, true)
+})
+
+test('pages: each check’s agreement on the Training page, a Checks table on the run page', () => {
+  const list = String(trainingPage({ runs: [], now: 0, cases: [{ agent: 'fern.example.com', sources: { 'generated-wake': 3 }, holdout: 1, standards: 2, checks: [{ name: 'grounded', agreement: 0.95, flagged: false }, { name: 'correction:1', agreement: 0.5, flagged: true }] }] }).body)
+  assert.match(list, /Grounded 95%/)
+  assert.match(list, /k-tag bad[^>]*><i aria-hidden="true"><\/i>Correction 1 50%/)
+  const run = { owner: 'o', agent: 'fern', name: 'fern-rl1', base: 'tinker://v1', method: 'rl' as const, data: {}, settings: { rank: 0, batch: 0, learningRate: 0, epochs: 0 }, checkEvery: 0, status: 'done' as const, current: sc({ model: 'x/cur' }), createdAt: at, updatedAt: at }
+  const html = String(runPage({ view: { key: 'aaaaaaaaaaaaa', space: 's', run, loss: [], series: {}, checkpoints: [{ step: 10, sampler: 'tinker://a', name: 'rl1-step10', scores: sc({ checks: { 'right-action': [95, 100], grounded: [70, 100] }, flagged: ['grounded'] }), createdAt: at }] }, currentName: 'Grok 4.7' }).body)
+  assert.match(html, /<h2>Checks<\/h2>/)
+  assert.match(html, /<th class="n">Grok 4\.7<\/th><th class="n">rl1-step10<\/th>/)
+  assert.match(html, /<td>Right action<\/td><td class="n"><span title="90 of 100">90%<\/span><\/td><td class="n"><span title="95 of 100">95%<\/span><\/td>/)
+  assert.match(html, /<td>Grounded <span class="k-tag bad">/)
+})
+
+test('the training lexicons are valid and the records the service writes fit them', () => {
+  const root = path.resolve(import.meta.dirname, '..')
+  const files = fs.readdirSync(path.join(root, 'lexicons')).filter((f) => f.startsWith('ai.languid.train.'))
+  assert.deepEqual(files.sort(), ['ai.languid.train.checks.json', 'ai.languid.train.episodes.json', 'ai.languid.train.metrics.json'])
+  const lex = new Lexicons(files.map((f) => JSON.parse(fs.readFileSync(path.join(root, 'lexicons', f), 'utf8'))))
+  lex.assertValidRecord('ai.languid.train.metrics', { $type: 'ai.languid.train.metrics', scale: 10000, series: [{ name: 'reward/stopped', points: [[1, 5000], [2, 7500]] }] })
+  lex.assertValidRecord('ai.languid.train.checks', { $type: 'ai.languid.train.checks', episodes: 'bafy', criteria: [{ name: 'grounded', question: 'q?' }], checks: { grounded: { agreement: 950 } }, at })
+  assert.throws(() => lex.assertValidRecord('ai.languid.train.metrics', { $type: 'ai.languid.train.metrics', scale: 10000, series: [{ name: 'loss', points: [[1, 0.5]] }] }))
+})

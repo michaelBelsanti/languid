@@ -1063,6 +1063,29 @@ export function resolveJudge(
   return undefined
 }
 
+/**
+ * The judge for an agent's training checks (src/episode-checks.ts), chosen as an eval run's is (resolveJudge: the
+ * agent's, the installation's, Auto's decision model, the agent's own model), and only one this service can call
+ * on the owner's credit. Undefined when there is none.
+ */
+export function trainingJudge(state: State, entry: AgentEntry, config: JudgeConfig, models: Harness['models']): { spec: string; judge: NonNullable<ReturnType<Harness['models']['getModel']>> | DecisionJudge } | undefined {
+  const usable = (spec: string) => {
+    if (isDecisionModel(spec)) return decisionUsable(state, entry.owner)
+    const j = splitModel(spec)
+    const m = models.getModel(j.provider as never, j.model)
+    return !!m && !budgetRefusal(state, entry.owner, m)
+  }
+  const r = resolveJudge(state, config, { usable })
+  if (!r) return undefined
+  if (isDecisionModel(r.spec)) {
+    const d = decisionJudge(entry.owner, entry.name)
+    return d ? { spec: r.spec, judge: d } : undefined
+  }
+  const j = splitModel(r.spec)
+  const m = models.getModel(j.provider as never, j.model)
+  return m ? { spec: r.spec, judge: m } : undefined
+}
+
 /** The judge's spec, explicit or the installation's: what the examiner and sleep use (they fall back to the agent's model themselves, or skip judging). */
 export function judgeFor(state: StateView, config: any, wanted?: string): string | undefined {
   return wanted ?? config?.evals?.judge ?? hostJudge(state)

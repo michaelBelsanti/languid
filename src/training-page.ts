@@ -1,7 +1,7 @@
 // The Training pages (src/training.ts): every run of the owner's agents, a new run, and one run.
 // Mockup Cameron picked on 2026-12-09 (its own rail item).
 
-import { BASES, METHODS, READY_METHODS, TRAINING_PATH, type GateState, type Promotion, type RunView, type Scores, type Tally, type TrainCheckpoint, type TrainRun } from './training.ts'
+import { BASES, checkName, METHODS, READY_METHODS, TRAINING_PATH, type GateState, type Promotion, type RunView, type Scores, type Tally, type TrainCheckpoint, type TrainRun } from './training.ts'
 import { CHEVRON, KIT_CSS, kv, notice, section, tag } from './ui-kit.ts'
 import { ago, esc, toast, page, type Page } from './web.ts'
 
@@ -39,6 +39,7 @@ const CSS =
   '.tr-part svg{display:block;width:100%;height:3rem;color:var(--fg)}' +
   '.tr-scroll{max-width:46rem;overflow-x:auto}.tr-ck td,.tr-ck th{white-space:nowrap;vertical-align:middle}.tr-ck td.n{text-align:right}.tr-ck th.n{text-align:right}.tr-ck td:last-child{text-align:right;padding-right:0}' +
   '.tr-ck .k-title{display:block}.tr-ck .vs{color:var(--muted)}.tr-ck td:nth-child(n+2){width:1%}.tr-ck td:last-child .k-tag{margin-right:var(--s-2)}.tr-ck form{display:inline}.tr-ck button{height:var(--control-sm);padding:0 var(--s-3);font-size:var(--t-xs)}' +
+  '.tr-checks{display:flex;gap:var(--s-3);align-items:baseline;padding:0 var(--s-2) var(--s-3)}.tr-checks .u{font-size:var(--t-xs);color:var(--muted);flex:none}.tr-checks .tr-tags{justify-content:flex-start}.tr-cks td.n,.tr-cks th.n{text-align:right;white-space:nowrap}.tr-cks td:first-child{white-space:nowrap}' +
   '.k-head .k-acts{align-items:center}.tr-tags{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:var(--s-1)}' +
   // A phone: Model, Standards and Stopping in a row, the gate and Use on a line under it; no Step or Cost.
   '@media (max-width:40rem){.tr-ck,.tr-ck thead,.tr-ck tbody{display:block}.tr-ck tr{display:grid;grid-template-columns:minmax(0,1fr) 5.5rem 5.5rem;align-items:center;border-bottom:var(--hairline) solid var(--hair)}' +
@@ -82,6 +83,8 @@ export interface AgentCases {
   sources: Record<string, number>
   holdout: number
   standards: number
+  /** Each check's agreement in validation (0 to 1), and whether it is flagged (left out of rewards and the gate). */
+  checks?: { name: string; agreement: number; flagged: boolean }[]
 }
 
 export function trainingPage(v: { runs: { key: string; run: TrainRun }[]; now: number; cases?: AgentCases[]; notice?: { text: string; error?: boolean } }): Page {
@@ -99,9 +102,13 @@ export function trainingPage(v: { runs: { key: string; run: TrainRun }[]; now: n
   const caseRow = (c: AgentCases) => {
     const tags = Object.entries(c.sources).filter(([, n]) => n > 0).map(([k, n]) => tag(`${n} ${SOURCE_NAME[k] ?? k}`)).join(' ')
     const total = Object.values(c.sources).reduce((a, n) => a + n, 0)
+    // Each check's agreement with what the owner and the agent's history say; a flagged one (left out of the gate) is marked.
+    const checks = (c.checks ?? []).map((k) => tag(`${checkName(k.name)} ${Math.round(k.agreement * 100)}%`, k.flagged ? 'bad' : 'off')).join(' ')
     return (
       `<li><div class="k-row"><span class="k-main"><span class="k-title">${esc(c.agent)}</span>` +
-      `<span class="k-sub">${total ? `${total} episodes · ${c.holdout} held out` : 'No episodes'} · ${c.standards} held-out Standards</span></span><span class="tr-tags">${tags}</span></div></li>`
+      `<span class="k-sub">${total ? `${total} episodes · ${c.holdout} held out` : 'No episodes'} · ${c.standards} held-out Standards</span></span><span class="tr-tags">${tags}</span></div>` +
+      (checks ? `<div class="tr-checks"><span class="u">Checks</span><span class="tr-tags">${checks}</span></div>` : '') +
+      `</li>`
     )
   }
   const body = !v.runs.length
@@ -300,6 +307,20 @@ export function runPage(v: RunPageView): Page {
           `</tbody></table></div>`,
       )
     : ''
+  // Each check other than Stopped, as a share, for the current model and the newest checkpoints; flagged ones marked.
+  const scored = [...(run.current?.status === 'done' ? [{ label: v.currentName ?? modelName(run.current.model), s: run.current }] : []), ...v.view.checkpoints.filter((c) => c.scores?.status === 'done').slice(-4).map((c) => ({ label: c.name ?? `Step ${c.step}`, s: c.scores! }))]
+  const names = [...new Set(scored.flatMap((x) => Object.keys(x.s.checks ?? {})))].sort((a, b) => (a === 'right-action' ? -1 : b === 'right-action' ? 1 : a === 'grounded' ? -1 : b === 'grounded' ? 1 : a.localeCompare(b)))
+  const flaggedAny = new Set(scored.flatMap((x) => x.s.flagged ?? []))
+  const checksTable = names.length
+    ? section(
+        'Checks',
+        `<div class="tr-scroll"><table class="tr-table tr-cks"><thead><tr><th>Check</th>${scored.map((x) => `<th class="n">${esc(x.label)}</th>`).join('')}</tr></thead><tbody>` +
+          names
+            .map((n) => `<tr><td>${esc(checkName(n))}${flaggedAny.has(n) ? ` ${tag('Flagged', 'bad')}` : ''}</td>${scored.map((x) => { const t = x.s.checks?.[n]; return `<td class="n">${t?.[1] ? `<span title="${t[0]} of ${t[1]}">${Math.round((t[0] / t[1]) * 100)}%</span>` : ''}</td>` }).join('')}</tr>`)
+            .join('') +
+          `</tbody></table></div>`,
+      )
+    : ''
   const settings = section('Settings', kv([
     ...(run.data.file ? [['Training file', esc(run.data.file)] as [string, string]] : []),
     ...(settingsKnown
@@ -317,7 +338,7 @@ export function runPage(v: RunPageView): Page {
   return page(
     200,
     `${run.name} · Training · Languid`,
-    `${KIT_CSS}${CSS}<p class="k-crumb"><a href="${TRAINING_PATH}">Training</a></p><div class="k-head"><div><h1>${esc(run.name)}</h1><p>${facts}</p></div><div class="k-acts">${tags}${acts}</div></div>${toast(v.notice)}${err}${charts}${ckpts}${evals}${settings}`,
+    `${KIT_CSS}${CSS}<p class="k-crumb"><a href="${TRAINING_PATH}">Training</a></p><div class="k-head"><div><h1>${esc(run.name)}</h1><p>${facts}</p></div><div class="k-acts">${tags}${acts}</div></div>${toast(v.notice)}${err}${charts}${ckpts}${checksTable}${evals}${settings}`,
     { path: TRAINING_PATH, app: true },
   )
 }

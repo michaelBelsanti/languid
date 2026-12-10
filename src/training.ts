@@ -126,6 +126,10 @@ export interface Scores {
   model: string
   standards?: Tally
   stopping?: Tally & { kinds?: Record<string, [number, number]> }
+  /** Each other check (right-action, grounded, standard:…, correction:…): passed, of the replays it applied to. */
+  checks?: Record<string, [number, number]>
+  /** Checks whose validation fell short when these scores were made: left out of the gate. */
+  flagged?: string[]
   /** The episode sets scored, by CID, so two scores compare only on the same episodes. */
   episodes?: string
   /** What the evaluation cost, in US dollars. */
@@ -447,6 +451,16 @@ export function mergeSeries(old: Record<string, [number, number][]>, add: Record
 /** Whether `a` passes at least as large a share as `b`. */
 export const atLeast = (a: Tally, b: Tally) => a.trials > 0 && b.trials > 0 && a.passed * b.trials >= b.passed * a.trials
 
+/** A check as people say it: right-action as Right action, standard:brief replies as brief replies, correction:2 as Correction 2. */
+export function checkName(name: string): string {
+  if (name === 'right-action') return 'Right action'
+  if (name === 'grounded') return 'Grounded'
+  if (name === 'stopped') return 'Stopped'
+  if (name.startsWith('standard:')) return name.charAt('standard:'.length).toUpperCase() + name.slice('standard:'.length + 1)
+  if (name.startsWith('correction:')) return `Correction ${name.slice('correction:'.length)}`
+  return name
+}
+
 /** The share a model must stop on, overall and on every kind of episode. */
 export const STOP_BAR = 0.95
 /** Scores older than this (a run that died with the service) count as failed. */
@@ -476,6 +490,13 @@ export function gateFor(c: TrainCheckpoint, current: Scores | undefined, agentMo
   const bar = (t: Tally) => t.trials > 0 && t.passed >= STOP_BAR * t.trials
   if (!bar(s.stopping) || Object.values(s.stopping.kinds ?? {}).some(([p, n]) => !bar({ passed: p, trials: n }))) return { open: false, label: `Stops under ${Math.round(STOP_BAR * 100)}%` }
   if (!atLeast(s.stopping, current.stopping)) return { open: false, label: 'Stops less than current' }
+  // Every other validated check, as a share, at least the current model's.
+  const flagged = new Set([...(s.flagged ?? []), ...(current.flagged ?? [])])
+  for (const [name, [p, n]] of Object.entries(s.checks ?? {}).sort(([a], [b]) => a.localeCompare(b))) {
+    const cur = current.checks?.[name]
+    if (flagged.has(name) || !cur || !n || !cur[1]) continue
+    if (!atLeast({ passed: p, trials: n }, { passed: cur[0], trials: cur[1] })) return { open: false, label: `${checkName(name)} below current` }
+  }
   return { open: true, label: 'Passes' }
 }
 

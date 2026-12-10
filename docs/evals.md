@@ -248,9 +248,22 @@ languid train episodes list|export <agent>                       # export: the t
 
 A hand-made file has one case per line, `{ "kind", "messages" (OpenAI chat format), "max_sends", "at"? }`, all under the context file's `steps[0].message` and `agent.tool_definitions`. Imported cases are all held out.
 
+**Checks** (`src/episode-checks.ts`). Beyond Stopped, each replay is scored on:
+
+| check | how |
+|---|---|
+| Right action | exact: it sent, or stayed silent, as the agent did then; an owner correction's label wins |
+| Grounded | judge: the reply claims only what the calls and the conversation support |
+| one per rubric item of the agent's Standards | judge, yes or no |
+| one per owner correction (a 👎 with a note) | judge: the reply avoids what the owner said was wrong |
+
+The judge is the agent's eval judge (`resolveJudge`: Auto's decision model by default), one request per reply, with "unclear" left out. Every check is validated on what the agent really did before it counts: it must pass known-good moments (👍, and replies nobody corrected) and, for Stopped and each correction, fail the known-bad ones (looped wakes, the corrected reply). Under 90% agreement, or fewer than 3 moments, it is **flagged**: shown, but left out of rewards and the gate. `languid train checks <agent>` validates again now; the Training page shows each check's agreement. Validations are kept in `ai.languid.train.checks` beside the episodes.
+
+**Rewards for a trainer.** `ai.languid.train.scoreReply` takes `{ agent, episode, steps: [{ text, calls: [{ name, args }] }] }` (one entry per model call of a rollout on a training episode) and answers `{ passed, reward, end, sends, checks }`, scored as above: 0 when Stopped fails, else the share of the unflagged checks passed. Held-out episodes are refused.
+
 **Scores.** `languid train evaluate <run> [--current]` (or **Evaluate** on the run's page) scores each checkpoint, and the agent's current model when its scores are missing or stale, on the [held-out Standards](#the-holdout-and-the-gate) (once each) and the held-out episodes (4 trials each). A new checkpoint is scored as it arrives; the current model's scores wait for Evaluate, since they cost the owner's credit. Each episode's checks are kept so more can join: Stopped is a gate, and an episode's reward is 0 when a gate fails, else the share of its other checks passed.
 
-**The gate.** **Use** on a checkpoint is open only when its scores and the current model's are done, on the same episodes, for the model the agent runs on now, and the checkpoint passes at least as large a share of held-out Standards, stops on at least 95% of every kind of episode, and stops at least as often as the current model. The service checks again on the click, then switches the agent's model.
+**The gate.** **Use** on a checkpoint is open only when its scores and the current model's are done, on the same episodes, for the model the agent runs on now, and the checkpoint passes at least as large a share of held-out Standards, stops on at least 95% of every kind of episode, stops at least as often as the current model, and passes at least the current model's share of every unflagged check. The service checks again on the click, then switches the agent's model.
 
 **Logging from a trainer.** `ai.languid.train.log` takes `{ agent, run (key or name), base?, method? (sft, dpo, rl: needed to make a new run), status?, cost? (dollars), points?: [{ step, values: { loss | reward | reward/<part> | … } }], checkpoints?: [{ step, sampler: "tinker://…", name? }] }` and answers `{ key, status, created }`. `languid train log <agent> <run> --metrics <log> --checkpoint name=tinker://…@step` reads text lines (`step 12 loss 1.23`) and JSON lines (`{"step": 12, "reward": 0.6, "components": {"stopped": 1}}`; parts become `reward/<part>`). The run page draws loss, the reward and each part of it.
 

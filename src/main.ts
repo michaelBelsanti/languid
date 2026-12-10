@@ -2266,7 +2266,7 @@ async function main() {
           const where = state.login ? `you're signed in as ${state.login.handle}, but ` : ''
           throw new Error(`${where}publish-lexicon runs where the installation owner is, on the service's host (e.g. fly ssh console -a <service-app> -C "languid admin publish-lexicon"); the service also publishes it itself when it starts`)
         }
-        if (rest[1] === 'eval' || rest[1] === 'conversation' || rest[1] === 'tool') {
+        if (rest[1] === 'eval' || rest[1] === 'conversation' || rest[1] === 'tool' || rest[1] === 'train') {
           // A group of lexicons from lexicons/ai.languid.<group>.*.json: the eval ones (before any case goes in a
           // public repo), or the conversation and tool records, for other apps to read an agent's chats.
           const group = rest[1]
@@ -2388,6 +2388,14 @@ async function main() {
         if (!key) throw new UsageError('use train evaluate <run> [--current] [--trials 4]', cmd)
         const r = await client.trainEvaluate({ key, ...(values.current ? { current: true } : {}), ...(values.trials ? { trials: Number(values.trials) } : {}) })
         return console.log(`scoring ${r.checkpoints} checkpoint${r.checkpoints === 1 ? '' : 's'}${r.current ? ' and the agent\'s current model' : ''}; the run's page shows the scores`)
+      }
+      if (rest[0] === 'checks') {
+        // The episode checks (src/episode-checks.ts), validated again now on what the agent really did.
+        const agent = rest[1]
+        if (!agent) throw new UsageError('use train checks <agent>', cmd)
+        const r = await clientFromState(state, agent).trainValidateChecks(agent)
+        for (const k of r.checks) console.log(`${k.flagged ? c.red('flagged') : 'ok     '}  ${String(Math.round(k.agreement * 100)).padStart(3)}%  ${k.name}  ${c.dim(`good ${k.good[0]}/${k.good[1]}, bad caught ${k.bad[0]}/${k.bad[1]}`)}`)
+        return
       }
       if (rest[0] === 'episodes' || rest[0] === 'cases') {
         // Episodes (src/episodes.ts): generate from the agent's threads, import hand-made cases, list, or export the training split.
