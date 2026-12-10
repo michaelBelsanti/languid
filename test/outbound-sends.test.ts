@@ -25,10 +25,12 @@ test('sends: an xrpc script counts each write of an outbound collection', () => 
   assert.equal(sendsOf('xrpc', {}), 0)
 })
 
-test('sends: chat apps relay the final reply; the registry names send tools', () => {
-  assert.ok(REPLY_IS_SEND.has('discord') && REPLY_IS_SEND.has('telegram'))
-  assert.ok(!REPLY_IS_SEND.has('colibri') && !REPLY_IS_SEND.has('chat'))
-  assert.deepEqual(sendTools(['block_read', 'colibri_send', 'xrpc', 'web_search']), ['colibri_send', 'xrpc'])
+test('sends: Discord and Telegram answers go through send_message; the final text reaches no one outside', () => {
+  assert.equal(sendsOf('send_message', { text: 'hi' }), 1)
+  assert.equal(sendsOf('send_message', { text: '', attachments: [{ ref: 'a' }] }), 1)
+  assert.equal(sendsOf('dismiss', {}), 0)
+  assert.equal(REPLY_IS_SEND.size, 0, 'plain text on Discord or Telegram is private notes (src/inbound/follow.ts)')
+  assert.deepEqual(sendTools(['block_read', 'colibri_send', 'send_message', 'xrpc', 'web_search']), ['colibri_send', 'send_message', 'xrpc'])
 })
 
 test('stubs: a repeated call gets the recorded result, whatever the key order', () => {

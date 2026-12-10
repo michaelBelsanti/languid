@@ -3,15 +3,16 @@
 // used to count a run's sends (runs.ts, an ops event when a run sends a lot) and to score training
 // episodes (src/episodes.ts, src/tool-stubs.ts: did the agent stop after saying its piece?).
 //
-// A channel either takes posts through tools (Colibri, Bluesky, groups), or relays the run's final text
-// reply (Discord, Telegram): there the reply itself is the send.
+// Every channel takes its sends through tools: Colibri and Bluesky posts, group posts, send_message on
+// Discord and Telegram (src/inbound/follow.ts: only send_message reaches the app; the agent's plain text
+// there is private notes). A run's final text reply reaches only the owner's own chat.
 
 /** Where an agent's turn came from, and so where its sends go. */
 export type Channel = 'colibri' | 'bluesky' | 'discord' | 'telegram' | 'group' | 'chat' | 'other'
 export const CHANNELS: Channel[] = ['colibri', 'bluesky', 'discord', 'telegram', 'group', 'chat', 'other']
 
-/** Channels whose final text reply is passed on to people outside Languid. */
-export const REPLY_IS_SEND: ReadonlySet<Channel> = new Set(['discord', 'telegram'])
+/** Channels whose final text reply is passed on to people outside Languid: none today (see above). */
+export const REPLY_IS_SEND: ReadonlySet<Channel> = new Set()
 
 /** Record collections that publish to people when created (through the xrpc tool or any other). */
 export const OUTBOUND_COLLECTIONS: { collection: RegExp; channel: Channel }[] = [
@@ -22,6 +23,8 @@ export const OUTBOUND_COLLECTIONS: { collection: RegExp; channel: Channel }[] = 
 /** Tools whose call sends, and how many sends a call is. */
 const SEND_TOOLS: Record<string, { channel: Channel; sends: (args: Record<string, unknown>) => number }> = {
   colibri_send: { channel: 'colibri', sends: (a) => (a.action === 'post' || a.action === 'thread' ? 1 : 0) },
+  // Discord or Telegram, by where it answers; text-less calls with images still post.
+  send_message: { channel: 'discord', sends: () => 1 },
   group_post: { channel: 'group', sends: () => 1 },
   message_agent: { channel: 'other', sends: () => 1 },
 }
