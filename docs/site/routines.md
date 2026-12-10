@@ -19,7 +19,7 @@ Then choose **Add routine**.
 ## When a routine runs
 
 - **Schedule:** once, or every so many minutes, hours, days or weeks, at a time and from a date in your time zone.
-- **Change:** a new item your agent can read arrives, such as a new [standard](standards.md) saved or a standards run finished. For Languid's own maintainer agents, new shared feedback and new errors also count.
+- **Change:** a new item your agent can read arrives, such as a new [eval](evals.md) saved or an eval run finished. For Languid's own maintainer agents, new shared feedback and new errors also count.
 - **Link:** another service, such as GitHub or a script of yours, sends a request to the routine's own link. See [Start a routine from a link](#start-a-routine-from-a-link).
 
 Each routine runs at most 50 times a day by default. Your agent can change this when they set one up.

@@ -2457,7 +2457,7 @@ export function createService(opts: ServeOptions) {
     await withLock(h.entry.name, () => h.updateConfig({ evals: { ...rest, ...(on ? { grade: true } : {}), gradeAsked: true } }))
     gradeQuestionsCache.delete(h.entry.name)
   }
-  /** The Standards page's grading: the switch, the one-time question once there are Standards, and the summary. */
+  /** The Evals page's grading: the switch, the one-time question once there are Standards, and the summary. */
   const gradingView = async (h: Harness, cases: import('./evals.ts').CaseRef[]): Promise<import('./eval-page.ts').GradingView> => {
     const g = await import('./grading.ts')
     const on = !!h.config.evals?.grade
@@ -2522,7 +2522,7 @@ export function createService(opts: ServeOptions) {
       createdAt: new Date().toISOString(),
     }
     await new SpaceRepo(h.session, h.entry.space).create(NSID.evalGrade, { $type: NSID.evalGrade, ...grade } as unknown as Record<string, unknown>)
-    log(`grading: ${job.name}'s reply in ${job.thread}: ${grade.passed} of ${results.length} Standards`)
+    log(`grading: ${job.name}'s reply in ${job.thread}: ${grade.passed} of ${results.length} evals`)
   }
 
   function writeRunRecord(h: Harness, rec: RunRecord, tally?: RunTally) {
@@ -5465,7 +5465,7 @@ export function createService(opts: ServeOptions) {
     const space = await evals.openHoldout(owner, h.entry)
     const cases = await evals.gateCases(readers, h.entry)
     const eps = await te.loadEpisodes(owner, space)
-    if (!cases.length && !eps) throw new Error(`${view.run.agent} has no held-out Standards or episodes to score against. Add some first.`)
+    if (!cases.length && !eps) throw new Error(`${view.run.agent} has no held-out evals or episodes to score against. Add some first.`)
     const trials = o.trials ?? 4
     const current = agentModelOf(h)
     const targets = view.checkpoints.filter((c) => (o.steps ? o.steps.includes(c.step) : true))
@@ -5488,13 +5488,13 @@ export function createService(opts: ServeOptions) {
         if (!cases.length) return undefined
         const out = await evals.evalAgent(readState(), h.entry, cases, { authority: owner, agent: h.session, writer: owner }, { models: h.models, trials: 1, model, gate: true, concurrency: 1 }) // one trial at a time: the host has one shared CPU (src/cpu-room.ts)
         invalidateWatch(h.entry.name, NSID.evalRun)
-        if (out.run.status !== 'completed') throw new Error(`the Standards run didn't finish: ${out.run.error ?? out.run.status}`)
+        if (out.run.status !== 'completed') throw new Error(`the eval run didn't finish: ${out.run.error ?? out.run.status}`)
         const { tally } = await import('./train-promote.ts')
         return tally(out.results)
       },
     })
     const line = (s: import('./training.ts').Scores) =>
-      `${s.status}: Standards ${s.standards ? `${s.standards.passed}/${s.standards.trials}` : '-'}, stopping ${s.stopping ? `${s.stopping.passed}/${s.stopping.trials}` : '-'}, $${(s.cost ?? 0).toFixed(3)}${s.error ? ` (${s.error})` : ''}`
+      `${s.status}: evals ${s.standards ? `${s.standards.passed}/${s.standards.trials}` : '-'}, stopping ${s.stopping ? `${s.stopping.passed}/${s.stopping.trials}` : '-'}, $${(s.cost ?? 0).toFixed(3)}${s.error ? ` (${s.error})` : ''}`
     evaluating.add(key)
     void withSource('eval', async () => {
       if (scoreCurrent) {
@@ -6576,9 +6576,9 @@ export function createService(opts: ServeOptions) {
 
   /** Passes that failed since the service started, by key, for getSleep. */
   const sleepFailures = new Map<string, string>()
-  /** Passes started from the Standards page and still going, by agent. */
+  /** Passes started from the Evals page and still going, by agent. */
   const sleepRunning = new Map<string, string>()
-  /** Why the latest pass started from the Standards page failed, by agent, until another starts. */
+  /** Why the latest pass started from the Evals page failed, by agent, until another starts. */
   const sleepFailedFor = new Map<string, string>()
 
   // A sleep-time pass's record (or every pass, newest first, without `pass`). Owner only.
@@ -10616,7 +10616,7 @@ export function createService(opts: ServeOptions) {
       const evals = await import('./evals.ts')
       const cases = await evals.gateCases({ owner: await ownerActor(who.did), agent: h.session }, h.entry)
       const section = change.kind === 'model' ? 'model' : 'instructions'
-      if (!cases.length) return back({ text: 'There are no standards to check against yet.', error: true }, section)
+      if (!cases.length) return back({ text: 'There are no evals to check against yet.', error: true }, section)
       const available = await (await ownerModels(who.did)).getAvailable()
       const tested = change.kind === 'model' ? canonicalModelId(change.value) : `${h.config.provider}/${h.config.model}`
       const m = available.find((x) => `${x.provider}/${x.id}` === tested)
@@ -11155,11 +11155,11 @@ export function createService(opts: ServeOptions) {
           const evals = await import('./evals.ts')
           const readers = { owner: await ownerActor(who.did), agent: h.session }
           const cases = await evals.gateCases(readers, h.entry)
-          if (!cases.length) return back({ text: 'There are no standards to check against yet.', error: true }, section)
+          if (!cases.length) return back({ text: 'There are no evals to check against yet.', error: true }, section)
           const budget = h.config.evals?.dailyTrials ?? evals.DEFAULT_DAILY_TRIALS
           const used = await evals.trialsToday(h.session, h.entry)
           const wanted = cases.length * CHECK_TRIALS
-          if (used + wanted > budget) return back({ text: `That's ${wanted} trials, and ${used} of today's ${budget} are used. Raise the limit on the Standards page, or check tomorrow.`, error: true }, section)
+          if (used + wanted > budget) return back({ text: `That's ${wanted} trials, and ${used} of today's ${budget} are used. Raise the limit on the Evals page, or check tomorrow.`, error: true }, section)
           let started!: (uri: string) => void
           let failed!: (e: unknown) => void
           const uri = new Promise<string>((ok, no) => ((started = ok), (failed = no)))
@@ -11174,7 +11174,7 @@ export function createService(opts: ServeOptions) {
             }))
             .catch((e) => {
               failed(e)
-              log(`standards check for ${name} failed: ${e?.message ?? e}`)
+              log(`eval check for ${name} failed: ${e?.message ?? e}`)
             })
           let run: string
           try {
@@ -11182,7 +11182,7 @@ export function createService(opts: ServeOptions) {
           } catch (e: any) {
             return back({ text: sentence(e?.message ?? 'The check could not start.'), error: true }, section)
           }
-          log(`${who.handle} checked ${name} against ${cases.length} standard(s) with ${change.model ? `model ${change.model}` : 'new instructions'} (${run})`)
+          log(`${who.handle} checked ${name} against ${cases.length} eval(s) with ${change.model ? `model ${change.model}` : 'new instructions'} (${run})`)
           const reasoning = form.get('reasoning')
           return seeOther(res, `${settingsPath()}?${new URLSearchParams({ check: run, ...(reasoning ? { reasoning } : {}) })}`)
         }
@@ -11196,7 +11196,7 @@ export function createService(opts: ServeOptions) {
           const prompt = r.value.changes?.systemPrompt
           if (typeof prompt === 'string') {
             await withLock(h.entry.name, () => h.updateConfig({ systemPrompt: prompt }))
-            log(`${who.handle} changed ${name}'s system prompt after a standards check (${rkey})`)
+            log(`${who.handle} changed ${name}'s system prompt after an eval check (${rkey})`)
             return back({ text: 'Saved the instructions. They apply from the next turn.' }, 'instructions')
           }
           const value = canonicalModelId(String(r.value.target?.model ?? ''))
@@ -11207,7 +11207,7 @@ export function createService(opts: ServeOptions) {
           const reasoning = reasoningOf(form.get('reasoning') ?? undefined)
           await withLock(h.entry.name, () => h.setModel(value.slice(0, at), value.slice(at + 1)))
           if (reasoning !== undefined) await withLock(h.entry.name, () => h.setReasoning(reasoning))
-          log(`${who.handle} set ${name}'s model to ${value} after a standards check (${rkey})`)
+          log(`${who.handle} set ${name}'s model to ${value} after an eval check (${rkey})`)
           noteRecentModel(who.did, value)
           return back({ text: `Saved: ${displayNameOf(h.entry)} now uses ${m.name}.` }, 'model')
         }
@@ -12122,7 +12122,7 @@ export function createService(opts: ServeOptions) {
   }
 
   /**
-   * `/agents/<name>/standards` (evals in the code): the agent's cases and runs, one run trial by trial, its eval settings,
+   * `/agents/<name>/evals`: the agent's cases and runs, one run trial by trial, its eval settings,
    * and starting a run or the gate. Runs go in the background, written as the owner.
    */
   async function evalsRequest(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string, caseKey?: string) {
@@ -12130,7 +12130,7 @@ export function createService(opts: ServeOptions) {
     if (!who) return
     const known = reads.agent(name)
     if (!known || known.owner !== who.did) return writePage(req, res, notFoundPage(url.pathname))
-    const path = `${agentBase(name)}/standards`
+    const path = `${agentBase(name)}/evals`
     let backTo = path
     const back = (notice: { text: string; error?: boolean }, extra: Record<string, string> = {}) => {
       issueNotice(who.did, backTo, notice.error ? 'error' : 'done', notice.text)
@@ -15021,13 +15021,13 @@ export function createService(opts: ServeOptions) {
       } catch {}
       return recordsRequest(name, (recordsOf[2] ?? '').replace(/\/+$/, ''), url, req, res, ip)
     }
-    // Evals are Standards to owners: the old /evals pages (not /evals/save, the chat's API) move to /standards.
-    const oldEvals = /^(\/agents\/[^/]+\/)evals((?:\/cases\/[^/]+)?)$/.exec(url.pathname)
-    if (oldEvals) {
-      res.writeHead(308, { location: `${oldEvals[1]}standards${oldEvals[2]}${url.search}`, 'cache-control': 'no-store' })
+    // Standards are Evals again (Cameron, 2026-12-10): the old /standards pages move to /evals.
+    const oldStandards = /^(\/agents\/[^/]+\/)standards((?:\/cases\/[^/]+)?)\/?$/.exec(url.pathname)
+    if (oldStandards) {
+      res.writeHead(308, { location: `${oldStandards[1]}evals${oldStandards[2]}${url.search}`, 'cache-control': 'no-store' })
       return res.end()
     }
-    const evalsOf = /^\/agents\/([^/]+)\/standards(?:\/cases\/([^/]+))?$/.exec(url.pathname)
+    const evalsOf = /^\/agents\/([^/]+)\/evals(?:\/cases\/([^/]+))?$/.exec(url.pathname)
     if (evalsOf) {
       let name = ''
       let rkey: string | undefined

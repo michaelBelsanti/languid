@@ -37,7 +37,7 @@ export const DOC_PAGES: DocPage[] = [
   { slug: 'agents', title: 'Agents and memory', section: 'Your agent', file: 'docs/site/agents.md', description: 'What an agent is: threads, memory blocks, pinning, and instructions.' },
   { slug: 'models', title: 'Models', section: 'Your agent', file: 'docs/site/models.md', description: "Choose an agent's model: Languid's hosted models on your credit, or your own ChatGPT or Grok plan, Anthropic key or OpenRouter account." },
   { slug: 'routines', title: 'Routines', section: 'Your agent', file: 'docs/site/routines.md', description: 'Your agent wakes up on its own: at a time you pick or when something changes, with a message to work on. Asking your agent to set one up.' },
-  { slug: 'standards', title: 'Standards', section: 'Your agent', file: 'docs/site/standards.md', description: 'Save what good looks like from a conversation, and check your agent against it before you change anything.' },
+  { slug: 'evals', title: 'Evals', section: 'Your agent', file: 'docs/site/evals.md', description: 'Save what good looks like from a conversation, and check your agent against it before you change anything.' },
   { slug: 'notifications', title: 'Notifications', section: 'Your agent', file: 'docs/site/notifications.md', description: 'Let your agents reach you on Discord, Telegram, by email or in your browser, from a chat or a routine.' },
   { slug: 'import-letta', title: 'Bring an agent from Letta', section: 'Your agent', file: 'docs/site/import-letta.md', description: 'Move a Letta agent to Languid with one command: conversations, tool calls and results, core memory and archival memory.' },
   { slug: 'computers', title: 'Computers', section: 'Computers and tools', file: 'docs/site/computers.md', description: 'Let your agents read files and run commands on your computers, and choose what they may do without asking.' },
@@ -69,7 +69,7 @@ export const DOC_PAGES: DocPage[] = [
   { slug: 'turn', title: 'A turn, step by step', section: 'Developers', file: 'docs/site/turn.md', description: 'What happens between Send and the answer: which machine does each part, what is written where, and what has to stay running.' },
   { slug: 'records', title: 'Records', section: 'Developers', file: 'docs/site/records.md', description: "The ai.languid.* records that hold an agent's state, and where each one lives." },
   { slug: 'trajectories', title: 'Export trajectories (ATIF)', section: 'Developers', file: 'docs/site/trajectories.md', description: "Download your agent's threads as ATIF trajectories for Harbor and training tools: each step's prompt, tools, answers, results, cost and who allowed each action." },
-  { slug: 'evals', title: 'Evals', section: 'Developers', file: 'docs/evals.md', description: 'How standards work underneath: the case format, graders, runs, the gate, and every trial kept as training data.' },
+  { slug: 'evals-format', title: 'Evals for developers', section: 'Developers', file: 'docs/evals.md', description: 'How evals work underneath: the case format, graders, runs, the gate, and every trial kept as training data.' },
   { slug: 'self-host', title: 'Self-host', section: 'Developers', file: 'docs/self-hosting.md', description: 'Run Languid on your own computer or server, against a PDS you already run.' },
   { slug: 'self-host-fly', title: 'Host on Fly.io', section: 'Developers', file: 'docs/hosting.md', description: 'The setup languid.ai runs: the PDS, the service and runners on Fly.io, with Tailscale.' },
   { slug: 'server-commands', title: 'Server commands', section: 'Developers', file: 'docs/site/server-commands.md', description: 'The languid commands for running a Languid server: setup, owner invites, feedback, agents\' data, evals and repairs.' },
@@ -89,8 +89,8 @@ const href = (p: DocPage) => (p.slug ? `/docs/${p.slug}` : '/docs')
 const mdHref = (p: DocPage) => `/docs/${p.slug || 'index'}.md`
 
 /** The page at a path under /docs (`/docs`, `/docs/computers`), and whether it asks for the Markdown. */
-/** Docs pages that moved: old slug → new (Machines became Wake-ups on 2026-12-01, and Wake-ups became Routines on 2026-12-02; Editors became ACP on 2026-12-04; analytics-examples became analytics/examples on 2026-12-09). /docs/<old> redirects, its .md and card too. */
-export const DOC_REDIRECTS: Record<string, string> = { machines: 'routines', wakeups: 'routines', editors: 'acp', 'analytics-examples': 'analytics/examples' }
+/** Docs pages that moved: old slug → new (Machines became Wake-ups on 2026-12-01, and Wake-ups became Routines on 2026-12-02; Editors became ACP on 2026-12-04; analytics-examples became analytics/examples on 2026-12-09; Standards became Evals on 2026-12-10). /docs/<old> redirects, its .md and card too. */
+export const DOC_REDIRECTS: Record<string, string> = { machines: 'routines', wakeups: 'routines', editors: 'acp', 'analytics-examples': 'analytics/examples', standards: 'evals' }
 
 /** Where an old docs address now lives (`/docs/machines` → `/docs/routines`), keeping .md, .png and the rest. */
 export function docRedirect(pathname: string): string | undefined {

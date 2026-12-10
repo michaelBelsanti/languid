@@ -3,7 +3,7 @@
 // finishes, on any channel, is read after the run by a decision-model judge: one yes or no per Standard (each judge
 // check of the owner's and held-out cases), never the agent's own model again. Grades go in the agent's space
 // (ai.languid.eval.grade), linked to the reply; a failing one is marked for the sleep-time pass (src/sleep.ts) to
-// pick up. The Standards page shows how the agent is doing: each Standard's pass rate over 7 and 30 days, a trend,
+// pick up. The Evals page shows how the agent is doing: each Standard's pass rate over 7 and 30 days, a trend,
 // and the latest failing replies.
 //
 // Pure: the service (server.ts) finds the turn, asks the judge and writes the record.

@@ -27,7 +27,7 @@ export const TRAINING_PATH = '/training'
 export const METHODS = [
   ['sft', 'Copy good replies', 'Learns to write like the replies it is given.'],
   ['dpo', 'Prefer better replies', 'Learns from pairs: a reply that passed, and one that failed.'],
-  ['rl', 'Learn from scores', 'Answers Standards in a copy of the agent, with real tools, and learns from the scores.'],
+  ['rl', 'Learn from scores', 'Answers evals in a copy of the agent, with real tools, and learns from the scores.'],
 ] as const
 export type Method = (typeof METHODS)[number][0]
 /** The methods a worker can run today; the others show, but can't be picked. */
@@ -62,7 +62,7 @@ export interface TrainRun {
     dataset?: DatasetRef
   }
   settings: { rank: number; batch: number; learningRate: number; epochs: number }
-  /** Probe the Standards every this many steps (0: only at the end). */
+  /** Probe the evals every this many steps (0: only at the end). */
   checkEvery: number
   status: RunStatus
   step?: number
@@ -74,7 +74,7 @@ export interface TrainRun {
   error?: string
   /** Eval runs of this run's model, with their pass rate (0 to 1) by set. */
   evals?: { label: string; pass: number; cases?: number; run?: string }[]
-  /** The base model's pass rate on the same Standards, for comparison. */
+  /** The base model's pass rate on the same evals, for comparison. */
   basePass?: number
   /** What training cost so far, in US dollars, as the trainer reports it. */
   cost?: number
@@ -109,7 +109,7 @@ export interface TrainCheckpoint {
   sampler: string
   /** The trainer's name for it (void-tools-v1). */
   name?: string
-  /** Its scores on the agent's held-out Standards and episodes (Evaluate). */
+  /** Its scores on the agent's held-out evals and episodes (Evaluate). */
   scores?: Scores
   /** Probes that passed every check, of how many. */
   probe?: { pass: number; total: number }
@@ -141,7 +141,7 @@ export interface Promotion {
 export type Tally = { passed: number; trials: number }
 
 /**
- * One model's scores (a checkpoint's, or the agent's current model's): the agent's held-out Standards
+ * One model's scores (a checkpoint's, or the agent's current model's): the agent's held-out evals
  * (evals.ts gateCases) and its held-out episodes (src/episodes.ts: did it act and then stop?), by kind.
  */
 export interface Scores {
@@ -222,7 +222,7 @@ const MAX_POINTS = 2000
 
 /**
  * A run's step series (ai.languid.train.metrics, rkey self): `loss` for supervised runs; `reward` (the mean
- * per step) for reinforcement runs, with each part of the reward as `reward/<part>` (one per Standard, rubric
+ * per step) for reinforcement runs, with each part of the reward as `reward/<part>` (one per eval, rubric
  * item or correction the reward is built from); anything else a trainer reports under its own name. Values
  * are integers in 1/SCALE units (records hold no floats).
  */
@@ -554,7 +554,7 @@ export type GateState = { open: boolean; label: string }
 /**
  * Whether a checkpoint may be used for its agent: its latest scores and the current model's are done, on
  * the same episodes, the current model's are for the model the agent runs on now, and the checkpoint
- * passes at least as many held-out Standards as that model, stops on at least STOP_BAR of every kind of
+ * passes at least as many held-out evals as that model, stops on at least STOP_BAR of every kind of
  * held-out episode, and stops at least as often as that model. The server decides; the page shows it.
  */
 /**
@@ -572,7 +572,7 @@ export function failReason(s: Scores | undefined, now = Date.now()): string {
   if (/credit|balance|402\b|payment/i.test(e)) return 'out of credit'
   if (/\b(401|403)\b|unauthori[sz]ed|forbidden|api key|sign in/i.test(e)) return 'model sign-in failed'
   if (/model calls failed|sampler|tinker|\b(429|5\d\d)\b|rate limit|overloaded|fetch failed|ECONN/i.test(e)) return 'model calls failed'
-  if (/no (held-out )?standards|no episodes/i.test(e)) return e.replace(/\.$/, '').slice(0, 40).toLowerCase()
+  if (/no (held-out )?(standards|evals)|no episodes/i.test(e)) return e.replace(/\.$/, '').slice(0, 40).toLowerCase()
   return e ? (e.length > 40 ? `${e.slice(0, 39)}…` : e) : 'no reason saved'
 }
 
@@ -585,10 +585,10 @@ export function gateFor(c: TrainCheckpoint, current: Scores | undefined, agentMo
   if (!current || current.model !== agentModel) return { open: false, label: 'Current model not scored' }
   if (current.status === 'running' && !stale(current)) return { open: false, label: 'Evaluating' }
   if (current.status !== 'done') return { open: false, label: `Current model's evaluation failed · ${failReason(current, now)}` }
-  if (!s.standards?.trials || !current.standards?.trials) return { open: false, label: 'No held-out Standards' }
+  if (!s.standards?.trials || !current.standards?.trials) return { open: false, label: 'No held-out evals' }
   if (!s.stopping?.trials || !current.stopping?.trials) return { open: false, label: 'No episodes' }
   if (s.episodes !== current.episodes) return { open: false, label: 'Scored on other episodes' }
-  if (!atLeast(s.standards, current.standards)) return { open: false, label: 'Standards below current' }
+  if (!atLeast(s.standards, current.standards)) return { open: false, label: 'Evals below current' }
   const bar = (t: Tally) => t.trials > 0 && t.passed >= STOP_BAR * t.trials
   if (!bar(s.stopping) || Object.values(s.stopping.kinds ?? {}).some(([p, n]) => !bar({ passed: p, trials: n }))) return { open: false, label: `Stops under ${Math.round(STOP_BAR * 100)}%` }
   if (!atLeast(s.stopping, current.stopping)) return { open: false, label: 'Stops less than current' }

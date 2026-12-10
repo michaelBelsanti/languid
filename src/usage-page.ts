@@ -30,7 +30,7 @@ export const SOURCE_LABELS: Record<UsageSource, string> = {
   voice: 'Voice messages',
   search: 'Web search',
   api: 'Apps',
-  eval: 'Standards checks',
+  eval: 'Eval checks',
   other: 'Older requests, reason unknown',
 }
 
@@ -53,7 +53,7 @@ export const SOURCE_HELP: Record<UsageSource, string> = {
   voice: 'Turning your voice messages into text.',
   search: 'Web searches made outside a chat.',
   api: 'Apps using Languid’s models through your account.',
-  eval: 'Checking your agent against their standards.',
+  eval: 'Checking your agent against their evals.',
   other: 'Requests Languid couldn’t give a reason. This should stay empty; if it isn’t, send feedback.',
 }
 

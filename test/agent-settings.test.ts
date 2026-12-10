@@ -169,11 +169,11 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
     const [k] = evals.readCaseFiles([path.join(import.meta.dirname, '..', 'evals', 'cases', 'pin-block.json')])
     await new SpaceRepo(owner, entry.space).put('ai.languid.eval.case', k.rkey, k.value)
   }
-  assert.doesNotMatch(await tabView(), /Check against standards/)
+  assert.doesNotMatch(await tabView(), /Check against evals/)
   const confirm = await post({ action: 'prompt', systemPrompt: 'You are a checked agent.', check: '1' })
   assert.equal(confirm.status, 200)
   const confirmHtml = await confirm.text()
-  assert.match(confirmHtml, /against 1 standard\?/)
+  assert.match(confirmHtml, /against 1 eval\?/)
   assert.match(confirmHtml, /name="action" value="check-start"><input type="hidden" name="kind" value="prompt"><input type="hidden" name="systemPrompt" value="You are a checked agent\.">/)
   assert.match(await fresh(), /You are a test agent.\nBe brief.<\/textarea>/, 'nothing changes before the check')
   r = await post({ action: 'check-start', kind: 'prompt', systemPrompt: 'You are a checked agent.' })
@@ -188,7 +188,7 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
     if (!/Reload to see how it went/.test(checked)) break
     await new Promise((res) => setTimeout(res, 250))
   }
-  const outcome = /Passes ([01]) of 1 standard<\/b> on the new instructions\./.exec(checked)
+  const outcome = /Passes ([01]) of 1 eval<\/b> on the new instructions\./.exec(checked)
   assert.ok(outcome, checked.match(/<section class="card">.*?<\/section>/s)?.[0] ?? checked.slice(0, 500))
   if (outcome[1] === '0') assert.match(checked, /Failed:<\/p><ul class="failing"><li>Pin a block<\/li>/)
   assert.match(checked, new RegExp(`name="run" value="${checkKey}"><button class="small fill">${outcome[1] === '1' ? 'Switch' : 'Switch anyway'}</button>`))

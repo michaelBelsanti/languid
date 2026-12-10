@@ -6,7 +6,7 @@ import type { PageCtx, Route } from './ctx.ts'
 
 const getOrHead = (req: http.IncomingMessage) => req.method === 'GET' || req.method === 'HEAD'
 /** The agent pages the docs link to as /agent/<page>. */
-const AGENT_PAGE = /^\/agent(?:\/(settings|memory|apps|routines|wakeups|machines|activity|records|standards))?\/?$/
+const AGENT_PAGE = /^\/agent(?:\/(settings|memory|apps|routines|wakeups|machines|activity|records|evals|standards))?\/?$/
 
 export function shortcutRoutes(ctx: PageCtx, deps: { currentAgent: (names: string[], cookies: string | undefined) => string | undefined }): Route[] {
   const { signIn, reads, pageLimit, tooMany, seeOther, webSession } = ctx
@@ -38,8 +38,8 @@ export function shortcutRoutes(ctx: PageCtx, deps: { currentAgent: (names: strin
       match: (url, req) => AGENT_PAGE.test(url.pathname) && getOrHead(req),
       handle: (url, req, res, ip) => {
         const m = AGENT_PAGE.exec(url.pathname)
-        // Machines, then Wake-ups, became Routines.
-        const page = m?.[1] === 'machines' || m?.[1] === 'wakeups' ? 'routines' : m?.[1]
+        // Machines, then Wake-ups, became Routines; Standards became Evals.
+        const page = m?.[1] === 'machines' || m?.[1] === 'wakeups' ? 'routines' : m?.[1] === 'standards' ? 'evals' : m?.[1]
         return toCurrentAgent(req, res, ip, `${page ? `/${page}` : ''}${url.search}`)
       },
     },

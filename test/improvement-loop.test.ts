@@ -96,7 +96,7 @@ test('changeCard and Inbox render service-verified proof without Allow all', () 
   assert.match(html, /✓ Gate passed/)
   assert.match(html, /5 of 5 passed every trial/)
   assert.match(html, /2 of 2 held-out passed/)
-  assert.match(html, /\/agents\/scout\.languid\.ai\/standards\?run=3run1/)
+  assert.match(html, /\/agents\/scout\.languid\.ai\/evals\?run=3run1/)
   assert.match(html, /Apply change/)
   assert.doesNotMatch(html, /Allow all/)
 
@@ -150,7 +150,7 @@ test('a routine on failing standards runs fires only on baseline failures, and e
 
   // The New routine form offers the standards changes under When something changes.
   const page = machinesPage({ agent: 'scout.languid.ai', handle: 'scout.languid.ai', machines: [], agentModel: 'Inkling 2 Small', models: [], zone: 'UTC', now: nowMs, creating: true })
-  assert.match(page.body, /<option value="standards-fail">A standards run fails<\/option>/)
+  assert.match(page.body, /<option value="standards-fail">An eval run fails<\/option>/)
   assert.doesNotMatch(page.body, /Case writer|Gatekeeper|Model scout|name="runEvals"/)
 })
 

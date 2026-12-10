@@ -22,10 +22,10 @@ test('gate: open only with done scores for the agent’s model now, on the same 
   assert.equal(g(ck(scores()), current({ status: 'failed', error: 'stopped by a restart: evaluate it again' })).label, "Current model's evaluation failed · stopped by a restart")
   assert.equal(g(ck(scores()), undefined).label, 'Current model not scored')
   assert.equal(g(ck(scores()), current(), 'anthropic/claude').label, 'Current model not scored', 'the agent changed model since')
-  assert.equal(g(ck(scores({ standards: undefined })), current()).label, 'No held-out Standards')
+  assert.equal(g(ck(scores({ standards: undefined })), current()).label, 'No held-out evals')
   assert.equal(g(ck(scores({ stopping: undefined })), current()).label, 'No episodes')
   assert.equal(g(ck(scores({ episodes: 'v2' })), current()).label, 'Scored on other episodes')
-  assert.equal(g(ck(scores({ standards: { passed: 7, trials: 10 } })), current()).label, 'Standards below current')
+  assert.equal(g(ck(scores({ standards: { passed: 7, trials: 10 } })), current()).label, 'Evals below current')
   assert.equal(g(ck(scores({ stopping: { passed: 94, trials: 100 } })), current()).label, 'Stops under 95%')
   assert.equal(g(ck(scores({ stopping: { passed: 99, trials: 100, kinds: { echo: [9, 10], inbound: [90, 90] } } })), current()).label, 'Stops under 95%', 'every kind, not only overall')
   assert.equal(g(ck(scores({ stopping: { passed: 96, trials: 100 } })), current({ stopping: { passed: 99, trials: 100 } })).label, 'Stops less than current')
@@ -147,7 +147,7 @@ test('the run page: status, cost, reward and its parts, checkpoints with scores 
     series: { reward: [[0, 0.2], [1, 0.4], [2, 0.5]] as [number, number][], 'reward/stopped': [[0, 0.5], [2, 0.9]] as [number, number][], 'reward/grounded': [[0, 0.1], [2, 0.3]] as [number, number][] },
     checkpoints: [ck(scores()), { ...ck(scores({ standards: { passed: 5, trials: 10 } })), step: 20, name: 'rl1-step20' }],
   }
-  const html = String(runPage({ view, gates: { 10: { open: true, label: 'Passes' }, 20: { open: false, label: 'Standards below current' } }, currentName: 'Grok 4.7' }).body)
+  const html = String(runPage({ view, gates: { 10: { open: true, label: 'Passes' }, 20: { open: false, label: 'Evals below current' } }, currentName: 'Grok 4.7' }).body)
   assert.match(html, /<h1[^>]*>fern-rl1<\/h1>/)
   assert.match(html, /Done/)
   assert.match(html, /\$3\.50/)
@@ -162,7 +162,7 @@ test('the run page: status, cost, reward and its parts, checkpoints with scores 
   assert.match(html, /\$1\.20/)
   const row = (name: string) => html.split('<tr>').find((r) => r.includes(`>${name}</span>`)) ?? ''
   assert.match(row('rl1-step10'), /<button aria-label="Use for fern">Use<\/button>/)
-  assert.match(row('rl1-step20'), /Standards below current[\s\S]*<button disabled aria-label="Use for fern">Use<\/button>/)
+  assert.match(row('rl1-step20'), /Evals below current[\s\S]*<button disabled aria-label="Use for fern">Use<\/button>/)
   assert.match(html, /<button>Evaluate<\/button>/)
   assert.doesNotMatch(html, /\b(PDS|DID|lexicon|record)s?\b/)
   assert.doesNotMatch(html, /Loss/, 'no loss section for an RL run with no loss')
@@ -173,7 +173,7 @@ test('the Training page counts each agent’s cases by source', async () => {
   const { trainingPage } = await import('../src/training-page.ts')
   const html = String(trainingPage({ runs: [], now, cases: [{ agent: 'fern.example.com', sources: { 'generated-wake': 40, imported: 54, 'thumbs-down': 3 }, holdout: 69, standards: 12 }] }).body)
   assert.match(html, /<h2>Cases<\/h2>/)
-  assert.match(html, /97 episodes · 69 held out · 12 held-out Standards/)
+  assert.match(html, /97 episodes · 69 held out · 12 held-out evals/)
   assert.match(html, /40 from threads[\s\S]*54 imported[\s\S]*3 bad replies/)
 })
 

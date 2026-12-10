@@ -50,7 +50,7 @@ written. It has no permission checkboxes and no daily-limit field.
   occurrence already run (by source URI and time, including the schedule it was made from) isn't
   run again after an edit; a one-off fires once.
 - **recordWritten** ("When something changes"): a new record of `collection` lands in a space the
-  agent can read: its own space (for example a new standard, or a finished standards run), and for
+  agent can read: its own space (for example a new eval, or a finished eval run), and for
   the installation owner's agents also the ops space (`ai.languid.ops.*`) and the feedback shared
   with Languid (`ai.languid.telemetry.feedback`, read across every sharing agent's telemetry
   space). `match` (up to 4 top-level fields) keeps only records whose fields equal the given text,

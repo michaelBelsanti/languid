@@ -103,8 +103,8 @@ function fixBody(p: ChangeProposalArgs & { fix: NonNullable<ChangeProposalArgs['
       h('dl', { class: 'cc-facts' },
         fact('Held-out', h('span', { class: 'cc-meta' }, `${pct(before.heldout)} → `), h('strong', {}, pct(after.heldout)), h('span', { class: 'cc-meta' }, `${of} tests`)),
         fact('Regression', h('span', { class: 'cc-meta' }, `${before.regression.passed} → `), h('strong', {}, String(after.regression.passed)), h('span', { class: 'cc-meta' }, `of ${after.regression.trials}`)),
-        fact('Test run', h('a', { href: `${base}/standards?run=${encodeURIComponent(p.evidence.runKey)}` }, p.evidence.runKey)),
-        fact('Standards', h('a', { href: `${base}/standards` }, 'Open Standards')),
+        fact('Test run', h('a', { href: `${base}/evals?run=${encodeURIComponent(p.evidence.runKey)}` }, p.evidence.runKey)),
+        fact('Evals', h('a', { href: `${base}/evals` }, 'Open Evals')),
       ),
     ),
   ].filter(Boolean) as CardNode[]
@@ -114,12 +114,12 @@ function fixBody(p: ChangeProposalArgs & { fix: NonNullable<ChangeProposalArgs['
 function proposalBody(p: ChangeProposalArgs, base: string, agentName?: string): CardNode[] {
   if (p.fix) return fixBody(p as ChangeProposalArgs & { fix: NonNullable<ChangeProposalArgs['fix']> }, base, agentName)
   const ev = p.evidence
-  const runHref = `${base}/standards?run=${encodeURIComponent(ev.runKey)}`
+  const runHref = `${base}/evals?run=${encodeURIComponent(ev.runKey)}`
   const s = ev.summary
   const held = ev.holdout
   const gateBadge = ev.gate
     ? h('span', { class: ev.gatePassed ? 'badge cc-ok' : 'badge cc-warn' }, ev.gatePassed ? '✓ Gate passed' : '✗ Gate failed')
-    : h('span', { class: 'badge' }, 'Standards run')
+    : h('span', { class: 'badge' }, 'Eval run')
   const visibleText = s ? `${s.passedCases} of ${s.cases} passed every trial (${ev.trials} trial${ev.trials === 1 ? '' : 's'} each)` : 'Completed'
   const heldText = held ? `${held.passedCases} of ${held.cases} held-out passed` : undefined
   const fact = (dt: string, ...dd: (CardNode | false | undefined | null)[]) => h('div', {}, h('dt', {}, dt), h('dd', {}, ...dd))
@@ -168,7 +168,7 @@ function proposalBody(p: ChangeProposalArgs, base: string, agentName?: string): 
       fact('Model tested', ev.model),
       fact('Run', h('a', { href: runHref }, `Inspect run ${ev.runKey}`)),
     ),
-    ev.configDrifted ? h('p', { class: 'cc-drift' }, 'Settings changed since this run finished. Re-run standards before applying if you edited them recently.') : false,
+    ev.configDrifted ? h('p', { class: 'cc-drift' }, 'Settings changed since this run finished. Re-run evals before applying if you edited them recently.') : false,
     previews.length ? h('div', { class: 'cc-previews' }, ...previews) : false,
   ].filter(Boolean) as CardNode[]
 }

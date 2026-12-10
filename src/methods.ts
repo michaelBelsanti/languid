@@ -991,7 +991,7 @@ const triggerSchema: Schema = {
   description:
     'When it wakes you. { type: "schedule", startsAt, intervalSeconds? } once at startsAt (ISO time with a timezone), or every intervalSeconds (60 or more) from it; ' +
     '{ type: "recordWritten", collection, match? } once for each new record of that collection in your space (made after the routine), optionally only those whose top-level text fields equal match, ' +
-    'for example ai.languid.eval.case (a standard is saved) or ai.languid.eval.run with match { status: "completed" }; { type: "recordWritten", collection, match?, quietMinutes } instead runs once for a burst of them, after quietMinutes (1-1440) with none new; ' +
+    'for example ai.languid.eval.case (an eval is saved) or ai.languid.eval.run with match { status: "completed" }; { type: "recordWritten", collection, match?, quietMinutes } instead runs once for a burst of them, after quietMinutes (1-1440) with none new; ' +
     '{ type: "webhook" } when another service calls its secret link (a GitHub webhook, a form, a script): you get the request body after the message. Your owner copies the link from the routine\'s page.',
   properties: {
     type: { type: 'string', enum: ['schedule', 'recordWritten', 'webhook'] },
@@ -1041,7 +1041,7 @@ const createMachine: Method = {
   kind: 'procedure',
   description:
     'Set up a routine: when it fires, its message arrives in a thread of its own and you work on it as in any conversation. Your owner is asked first and sees it on your Routines page. ' +
-    'Use one for work that should keep happening without your owner asking: a morning brief, a weekly check on a project, a look at each new standard. ' +
+    'Use one for work that should keep happening without your owner asking: a morning brief, a weekly check on a project, a look at each new eval. ' +
     'Runs cost what a conversation of yours would.',
   input: obj(machineFields, ['name', 'goal', 'trigger']),
   output: machineOut,

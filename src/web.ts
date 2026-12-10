@@ -2409,7 +2409,7 @@ export const AGENT_TABS = [
   ['apps', 'Apps'],
   ['routines', 'Routines'],
   ['activity', 'Activity'],
-  ['standards', 'Standards'],
+  ['evals', 'Evals'],
   ['records', 'Records'],
   ['settings', 'Settings'],
 ] as const
@@ -4727,7 +4727,7 @@ const resumeHtml = (agent: string, pending: boolean) =>
 const THUMB_UP = 'M7 11v9H4v-9zM7 11l4-8a2 2 0 0 1 3 2l-1 5h6a2 2 0 0 1 2 2.3l-1.3 6A2 2 0 0 1 17.7 20H7'
 const THUMB_DOWN = 'M7 13V4H4v9zM7 13l4 8a2 2 0 0 0 3-2l-1-5h6a2 2 0 0 0 2-2.3l-1.3-6A2 2 0 0 0 17.7 4H7'
 
-/** 👍/👎 under a reply: either one saves this moment as a standard, an eval case (docs/evals.md). Then copy, for the reply's text. chat.js makes the same for live replies. */
+/** 👍/👎 under a reply: either one saves this moment as an eval case (docs/evals.md). Then copy, for the reply's text. chat.js makes the same for live replies. */
 export function feedbackHtml(rkey: string): string {
   return (
     `<div class="feedback" data-message="${esc(rkey)}">` +
@@ -6010,7 +6010,7 @@ ${ATTACHMENTS_JS}
         undo.type = 'button'
         said.append(' · ')
         const view = said.appendChild(el('a', '', 'View'))
-        view.href = base + '/standards/cases/' + encodeURIComponent(r.case) + (r.holdout ? '?by=holdout' : '')
+        view.href = base + '/evals/cases/' + encodeURIComponent(r.case) + (r.holdout ? '?by=holdout' : '')
         undo.addEventListener('click', async () => {
           undo.disabled = true
           try {

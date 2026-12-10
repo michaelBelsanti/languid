@@ -1,4 +1,4 @@
-// An agent's Standards page (`/agents/<name>/standards`, evals in the code, docs/evals.md): the
+// An agent's Evals page (`/agents/<name>/evals`, docs/evals.md): the
 // cases it's held to (the owner's, its own, and how many are held out), its recent runs with pass^k, one run trial by
 // trial, and its eval settings. Plain forms, no script, like the settings page.
 
@@ -77,15 +77,15 @@ export interface EvalsView {
   models: { value: string; name: string }[]
   /** Learning from conversations (the sleep-time pass): whether it runs nightly, and the latest pass. */
   learn?: LearnView
-  /** Grading replies against Standards (src/grading.ts). */
+  /** Grading replies against evals (src/grading.ts). */
   grading?: GradingView
   notice?: Notice
 }
 
-/** The Standards page's view of grading: the switch, the one-time question, and how the agent is doing. */
+/** The Evals page's view of grading: the switch, the one-time question, and how the agent is doing. */
 export interface GradingView {
   on: boolean
-  /** Ask the owner once (they have Standards and never answered): with what it should cost a day. */
+  /** Ask the owner once (they have evals and never answered): with what it should cost a day. */
   ask?: { costPerDay: number }
   /** What grading may spend a day, in dollars. */
   capPerDay: number
@@ -94,7 +94,7 @@ export interface GradingView {
   threadHref: (thread: string) => string
 }
 
-/** The Standards page's view of the sleep-time pass (src/sleep.ts). */
+/** The Evals page's view of the sleep-time pass (src/sleep.ts). */
 export interface LearnView {
   nightly: boolean
   /** A pass started from the page is still going. */
@@ -210,7 +210,7 @@ const SP_CSS =
 
 export function evalsPage(v: EvalsView): Page {
   const base = agentBase(v.agent)
-  const action = `${base}/standards`
+  const action = `${base}/evals`
   const who = v.displayName || v.handle
   const form = (act: string, body: string, attrs = '') => `<form method="post" action="${action}"${attrs}>${hidden('action', act)}${body}</form>`
   const modelName = (m: string) => v.models.find((x) => x.value === m)?.name.replace(/ \([^)]*\)$/, '') ?? (m.split('/').pop() || m)
@@ -339,10 +339,10 @@ export function evalsPage(v: EvalsView): Page {
   // ---- learning from conversations: the nightly switch, Run now, and what the latest pass kept.
   const learnSec = v.learn ? learnSection(v.learn, form, who) : ''
 
-  // ---- how the agent is doing: each reply graded against the Standards, the one-time question first.
+  // ---- how the agent is doing: each reply graded against the evals, the one-time question first.
   const gradeSec = v.grading ? gradingSection(v.grading, form, who) : ''
   const gradeAsk = v.grading?.ask
-    ? `<section class="sp-ask" role="dialog" aria-labelledby="sp-ask-t"><p class="cc-head" id="sp-ask-t">Grade ${esc(who)} against its Standards?</p>` +
+    ? `<section class="sp-ask" role="dialog" aria-labelledby="sp-ask-t"><p class="cc-head" id="sp-ask-t">Grade ${esc(who)} against its evals?</p>` +
       `<p class="sp-sub">About ${v.grading.ask.costPerDay < 0.01 ? 'a cent' : `$${v.grading.ask.costPerDay.toFixed(2)}`} a day, at most $${v.grading.capPerDay.toFixed(2)}</p>` +
       form('grade-ask', `${hidden('value', 'on')}<button class="k-primary">Start grading</button>`, ' class="sp-ask-go"') +
       form('grade-ask', `${hidden('value', 'off')}<button>Not now</button>`, ' class="sp-ask-go"') +
@@ -369,13 +369,13 @@ export function evalsPage(v: EvalsView): Page {
 
   return page(
     200,
-    `Standards · Languid`,
+    `Evals · Languid`,
     KIT_CSS +
       CSS +
       CASE_CSS +
       SP_CSS +
       GRADE_CSS +
-      AGENT_HEAD('standards') +
+      AGENT_HEAD('evals') +
       toast(v.notice) +
       gradeAsk +
       top +
@@ -385,7 +385,7 @@ export function evalsPage(v: EvalsView): Page {
       testsSec +
       past +
       dev,
-    { path: `${base}/standards`, app: true },
+    { path: `${base}/evals`, app: true },
   )
 }
 
@@ -401,13 +401,13 @@ function trendLine(days: [number, number][]): string {
 function gradingSection(g: GradingView, form: (act: string, body: string, attrs?: string) => string, who: string): string {
   const sw = form(
     'grade',
-    `${hidden('value', g.on ? 'off' : 'on')}<button type="submit" class="k-sw" role="switch" aria-checked="${g.on}" aria-label="Grade ${esc(who)}’s replies against its Standards"><span class="lbl">${g.on ? 'On' : 'Off'}</span><span class="track" aria-hidden="true"></span></button>`,
+    `${hidden('value', g.on ? 'off' : 'on')}<button type="submit" class="k-sw" role="switch" aria-checked="${g.on}" aria-label="Grade ${esc(who)}’s replies against its evals"><span class="lbl">${g.on ? 'On' : 'Off'}</span><span class="track" aria-hidden="true"></span></button>`,
   )
   const head = `<li><div class="k-row"><span class="k-main"><span class="k-title">Grade every reply</span><span class="k-sub">Up to $${g.capPerDay.toFixed(2)} of credit a day</span></span><span class="k-do">${sw}</span></div></li>`
   const s = g.summary
   const share = (t: [number, number]) => (t[1] ? `<span title="${t[0]} of ${t[1]}">${Math.round((t[0] / t[1]) * 100)}%</span>` : '<span class="muted">–</span>')
   const table = s?.standards.length
-    ? `<table class="sp-grades"><thead><tr><th>Standard</th><th class="n">7 days</th><th class="n">30 days</th><th>Trend</th></tr></thead><tbody>` +
+    ? `<table class="sp-grades"><thead><tr><th>Eval</th><th class="n">7 days</th><th class="n">30 days</th><th>Trend</th></tr></thead><tbody>` +
       s.standards.map((t) => `<tr><td>${esc(t.title)}</td><td class="n">${share(t.week)}</td><td class="n">${share(t.month)}</td><td class="t">${trendLine(t.days)}</td></tr>`).join('') +
       `</tbody></table>`
     : ''
@@ -451,7 +451,7 @@ function learnSection(l: LearnView, form: (act: string, body: string, attrs?: st
   return section('Learn from your corrections', `<div class="sp-learn"><ul class="k-list">${rows}</ul>${lessons}</div>`)
 }
 
-// ---- one case: /agents/<name>/standards/cases/<rkey> ---------------------------------
+// ---- one case: /agents/<name>/evals/cases/<rkey> ---------------------------------
 
 export interface CaseCheckView {
   id: string
@@ -541,14 +541,14 @@ function transcriptHtml(t: CaseTrialView['transcript']): string {
     .join('')
 }
 
-/** Trials a Check now runs: the same as the Standards page's default. */
+/** Trials a Check now runs: the same as the Evals page's default. */
 const CHECK_NOW_TRIALS = 3
 
 const day = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
 
 export function casePage(v: CaseView): Page {
   const base = agentBase(v.agent)
-  const evalsHref = `${base}/standards`
+  const evalsHref = `${base}/evals`
   const who = v.displayName || v.agent
   const passed = v.trials.filter((t) => t.passed).length
   const mine = v.author !== 'agent'
@@ -654,7 +654,7 @@ export function casePage(v: CaseView): Page {
     KIT_CSS +
       CSS +
       CASE_CSS +
-      AGENT_HEAD('standards') +
+      AGENT_HEAD('evals') +
       `<p class="sub-crumbs"><a href="${evalsHref}">Feedback</a> /</p><h2 class="cp-title">${verdict ? `<span class="sp-glyph" role="img" aria-label="${verdict === 'good' ? 'Liked' : 'Flagged'}">${VERDICT_ICONS[verdict]}</span>` : ''}${esc(title)}</h2>` +
       meta +
       toast(v.notice) +
@@ -663,6 +663,6 @@ export function casePage(v: CaseView): Page {
       acts +
       trials +
       dev,
-    { path: `${base}/standards/cases/${encodeURIComponent(v.rkey)}`, app: true },
+    { path: `${base}/evals/cases/${encodeURIComponent(v.rkey)}`, app: true },
   )
 }

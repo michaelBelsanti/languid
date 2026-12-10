@@ -89,7 +89,7 @@ test('the Inbox card for a fix: a headline, the habits, one figure, Details; App
   assert.match(html, /<details class="cc-more"><summary>Details<\/summary>/)
   assert.match(html, /<dt>Held-out<\/dt><dd><span class="cc-meta">15% → <\/span><strong>80%<\/strong><span class="cc-meta">40 tests<\/span>/)
   assert.match(html, /<dt>Regression<\/dt><dd><span class="cc-meta">29 → <\/span><strong>31<\/strong><span class="cc-meta">of 32<\/span>/)
-  assert.match(html, /href="\/agents\/blip\/standards\?run=3run"/)
+  assert.match(html, /href="\/agents\/blip\/evals\?run=3run"/)
   assert.doesNotMatch(html, /badge|<pre|record/i)
   const revert = changeEvidenceHtml(tool, proposal('revert'), '/agents/blip', 'Blip')!
   assert.match(revert, /Remove two habits from Blip/)

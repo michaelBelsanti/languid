@@ -68,7 +68,7 @@ const parts = (t: number, zone: string) =>
   ) as Record<string, string>
 const clock = (p: Record<string, string>) => `${Number(p.hour)}:${p.minute}`
 
-/** When a routine runs, in the owner's time: "Mondays at 9:00", "Every day at 8:00", "When a standard is saved". */
+/** When a routine runs, in the owner's time: "Mondays at 9:00", "Every day at 8:00", "When an eval is saved". */
 export function machineWhen(t: MachineTrigger | undefined, zone: string): string {
   if (!t) return 'Never: it has no trigger'
   if (t.type === 'recordWritten') {

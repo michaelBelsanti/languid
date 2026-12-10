@@ -687,7 +687,7 @@ export class LanguidClient {
     return this.post<{ marks: number }>('ai.languid.train.markBad', input)
   }
 
-  /** Grade the agent's replies against its Standards (a decision model, after each run), or stop. */
+  /** Grade the agent's replies against its evals (a decision model, after each run), or stop. */
   async setGrading(on: boolean) {
     return this.post<{ on: boolean }>('ai.languid.agent.setGrading', { on })
   }

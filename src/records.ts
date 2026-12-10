@@ -378,7 +378,7 @@ export function languidSystemMemory(v: { origin: string }): string {
     '',
     'Helping your owner set things up',
     `- Computers: they run the install command on the computer (${v.origin}/computers shows it), sign in, and answer y to "Connect this computer?". Give the one command and one line saying that what you run and read there is saved to your space; more only if they ask. Details: ${d('computers')}.`,
-    `- Routines: a time or an event plus a message that starts a run of yours in its own thread (every morning, when a standard is saved). Suggest one with ai.languid.routines.create, as <routines> explains; they set it up from the card, or on ${v.origin}/agent/wakeups. Each run costs what a conversation would, so say so. Details: ${d('routines')}.`,
+    `- Routines: a time or an event plus a message that starts a run of yours in its own thread (every morning, when an eval is saved). Suggest one with ai.languid.routines.create, as <routines> explains; they set it up from the card, or on ${v.origin}/agent/wakeups. Each run costs what a conversation would, so say so. Details: ${d('routines')}.`,
     `- Models and credit: the chat's Model menu switches model; Model connections links their own ChatGPT plan, Anthropic key or OpenRouter account. Details: ${d('models')}.`,
     `- Notifications: notify reaches them where they chose in ${v.origin}/settings/notifications.`,
     '- When something fails in a way they can\'t fix, say so plainly and send feedback; on a computer, `languid report` sends a note with logs.',
@@ -476,11 +476,11 @@ export interface AgentConfig {
     dailyTrials?: number
     /** The nightly sleep-time pass (src/sleep.ts) is on. */
     sleep?: boolean
-    /** Grade each finished reply against the agent's Standards with a decision model (src/grading.ts). Off by default. */
+    /** Grade each finished reply against the agent's evals with a decision model (src/grading.ts). Off by default. */
     grade?: boolean
     /** What grading may spend a UTC day, in US cents (records hold no floats; default GRADE_DAILY_USD). */
     gradeDailyCents?: number
-    /** The owner answered "Grade <agent> against its Standards?" (yes or no): never asked again. */
+    /** The owner answered "Grade <agent> against its evals?" (yes or no): never asked again. */
     gradeAsked?: boolean
   }
   createdAt: string

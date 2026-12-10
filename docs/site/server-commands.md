@@ -56,9 +56,9 @@ These read the agent's data straight from the PDS, so they run only on the compu
 | `languid blocks <agent>` | The agent's memory blocks, with their size and limit |
 | `languid admin summaries` | When and why Languid summarized threads across agents, and the tokens each summary used, with no text. `--since <date>`, `--trigger idle`, `--json` |
 
-## Check agents against standards
+## Check agents against evals
 
-`languid eval` runs [Standards](standards.md) from a terminal, on the computer with the service's state, for agents of the server's owner. [Evals](../evals.md) explains the case format.
+`languid eval` runs [evals](evals.md) from a terminal, on the computer with the service's state, for agents of the server's owner. [Evals for developers](../evals.md) explains the case format.
 
 | command | what it does |
 |---|---|

@@ -54,7 +54,7 @@ test('how the agent is doing: each Standard over 7 and 30 days, a daily trend, t
 test('the Standards page: grading off asks once with a cost, on shows how the agent is doing', () => {
   const base = { agent: 'fern', handle: 'fern.example.com', cases: [], runs: [], dailyTrials: 50, usedToday: 0, models: [] }
   const ask = String(evalsPage({ ...base, grading: { on: false, ask: { costPerDay: 0.004 }, capPerDay: 0.1, threadHref: (t) => `/a?thread=${t}` } }).body)
-  assert.match(ask, /role="dialog"[^>]*><p class="cc-head" id="sp-ask-t">Grade fern\.example\.com against its Standards\?<\/p><p class="sp-sub">About a cent a day, at most \$0\.10<\/p>/)
+  assert.match(ask, /role="dialog"[^>]*><p class="cc-head" id="sp-ask-t">Grade fern\.example\.com against its evals\?<\/p><p class="sp-sub">About a cent a day, at most \$0\.10<\/p>/)
   assert.match(ask, /Start grading[\s\S]*Not now/)
   const now = Date.now()
   const summary = summarize([{ message: 'm', thread: 't1', results: [{ check: 'standard:voice', title: 'Voice', passed: false }], passed: 0, failed: 1, judge: 'x', createdAt: new Date(now - 3_600_000).toISOString() }], now)

@@ -5,7 +5,7 @@
     "main": {
       "type": "record",
       "key": "tid",
-      "description": "One of the agent's real replies, graded after its run against the agent's Standards by a decision model (yes or no per Standard). Written only while the owner has grading on. A failing reply is marked graded-reply for the sleep-time pass.",
+      "description": "One of the agent's real replies, graded after its run against the agent's evals by a decision model (yes or no per eval). Written only while the owner has grading on. A failing reply is marked graded-reply for the sleep-time pass.",
       "record": {
         "type": "object",
         "required": ["message", "thread", "results", "passed", "failed", "judge", "createdAt"],

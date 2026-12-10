@@ -1785,12 +1785,12 @@ async function main() {
 
     case 'agent': {
       if (rest[0] === 'grading') {
-        // Grade the agent's replies against its Standards (src/grading.ts): a decision model after each run.
+        // Grade the agent's replies against its evals (src/grading.ts): a decision model after each run.
         const [name, onOff] = rest.slice(1)
         if (!name || (onOff !== 'on' && onOff !== 'off')) throw new UsageError('use agent grading <handle> on|off', 'agent')
         if (!(await serviceUp(state))) throw new UsageError('agent grading needs a running languid service', 'agent')
         await clientFromState(state, name).setGrading(onOff === 'on')
-        return console.log(onOff === 'on' ? `${name}'s replies are graded against its Standards after each run (a decision model, at most $0.10 a day). See them on its Standards page.` : `${name}'s replies aren't graded.`)
+        return console.log(onOff === 'on' ? `${name}'s replies are graded against its evals after each run (a decision model, at most $0.10 a day). See them on its Evals page.` : `${name}'s replies aren't graded.`)
       }
       if (rest[0] === 'instructions') {
         // An agent's instructions: show, set, append lines, or undo the last change. Through the service, as the owner.
@@ -2420,7 +2420,7 @@ async function main() {
           if (est.current.reusable && !values.force) console.log(c.dim(`${est.modelName} has scores for these episodes already; they're reused (--force to score it again)`))
           else {
             const cap = maxCost ?? 2
-            console.log(`Scoring ${est.modelName}: ${est.replays} replays (${est.trials} each of the held-out episodes) and ${est.standards} held-out Standards, about $${est.current.usd.toFixed(2)} of your credit. It stops at $${cap.toFixed(2)}${est.current.usd > cap ? ' (under the estimate: raise it with --max-cost)' : ''}.`)
+            console.log(`Scoring ${est.modelName}: ${est.replays} replays (${est.trials} each of the held-out episodes) and ${est.standards} held-out evals, about $${est.current.usd.toFixed(2)} of your credit. It stops at $${cap.toFixed(2)}${est.current.usd > cap ? ' (under the estimate: raise it with --max-cost)' : ''}.`)
             if (!values.yes) {
               if (!process.stdin.isTTY) throw new UsageError('scoring the current model spends credit: run it in a terminal, or pass --yes', cmd)
               const rl = readline.createInterface({ input: process.stdin, output: process.stdout })

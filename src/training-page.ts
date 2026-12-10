@@ -43,7 +43,7 @@ const CSS =
   '.tr-ck .k-title{display:block}.tr-ck .vs{color:var(--muted)}.tr-ck td:nth-child(n+2){width:1%}.tr-ck td:last-child .k-tag{margin-right:var(--s-2)}.tr-ck form{display:inline}.tr-ck button{height:var(--control-sm);padding:0 var(--s-3);font-size:var(--t-xs)}' +
   '.tr-val{margin:0 0 var(--s-3);padding:0 var(--s-2)}.tr-val td.n,.tr-val th.n{text-align:right;white-space:nowrap}.tr-val td:last-child{text-align:right;width:1%;white-space:nowrap}.tr-cks td.n,.tr-cks th.n{text-align:right;white-space:nowrap}.tr-cks td:first-child{white-space:nowrap}' +
   '.k-head .k-acts{align-items:center}.tr-tags{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:var(--s-1)}' +
-  // A phone: Model, Standards and Stopping in a row, the gate and Use on a line under it; no Step or Cost.
+  // A phone: Model, Evals and Stopping in a row, the gate and Use on a line under it; no Step or Cost.
   '@media (max-width:40rem){.tr-ck,.tr-ck thead,.tr-ck tbody{display:block}.tr-ck tr{display:grid;grid-template-columns:minmax(0,1fr) 5.5rem 5.5rem;align-items:center;border-bottom:var(--hairline) solid var(--hair)}' +
   '.tr-ck th,.tr-ck td{border-bottom:0}.tr-ck tr>:nth-child(2),.tr-ck tr>:nth-child(5),.tr-ck th:last-child{display:none}.tr-ck td:last-child{grid-column:1/-1;text-align:left;padding-top:0}.tr-ck td:last-child:empty{display:none}}' +
   '</style>'
@@ -73,13 +73,13 @@ const fmt = (v: number) => {
 const SOURCE_NAME: Record<string, string> = {
   'generated-wake': 'from threads',
   imported: 'imported',
-  'standard-attribute': 'from Standards',
+  'standard-attribute': 'from Evals',
   'thumbs-up': 'good replies',
   'thumbs-down': 'bad replies',
   'owner-correction': 'corrections',
 }
 
-/** What an agent is scored on: its episodes by source and its held-out Standards. */
+/** What an agent is scored on: its episodes by source and its held-out evals. */
 export interface AgentCases {
   agent: string
   sources: Record<string, number>
@@ -114,7 +114,7 @@ export function trainingPage(v: { runs: { key: string; run: TrainRun }[]; now: n
       .join('')
     return (
       `<li><div class="k-row"><span class="k-main"><span class="k-title">${esc(c.agent)}</span>` +
-      `<span class="k-sub">${total ? `${total} episodes · ${c.holdout} held out` : 'No episodes'} · ${c.standards} held-out Standards</span></span><span class="tr-tags">${c.busy ? tag(c.busy, 'on') : ''}${tags}</span></div>` +
+      `<span class="k-sub">${total ? `${total} episodes · ${c.holdout} held out` : 'No episodes'} · ${c.standards} held-out evals</span></span><span class="tr-tags">${c.busy ? tag(c.busy, 'on') : ''}${tags}</span></div>` +
       (checks ? `<table class="tr-table tr-val"><thead><tr><th>Check</th><th class="n">Validation</th><th></th></tr></thead><tbody>${checks}</tbody></table>` : '') +
       `</li>`
     )
@@ -252,7 +252,7 @@ export function promotionLine(p: Promotion | undefined, agent: string): string |
 const of = (t?: Tally) => (t ? `${t.passed} of ${t.trials}` : '')
 const share = (t: Tally) => `${Math.round((t.passed / t.trials) * 100)}%`
 
-/** A model's scores in a table row's cells: Standards, Stopping (each a share, the counts on hover), cost. */
+/** A model's scores in a table row's cells: Evals, Stopping (each a share, the counts on hover), cost. */
 function scoreCells(sc: Scores | undefined, live = true): string {
   if (!sc) return `<td class="n"></td><td class="n"></td><td class="n"></td>`
   if (sc.status === 'running' && !live) return `<td class="n" colspan="3">${tag('Interrupted', 'bad')}</td>`
@@ -319,7 +319,7 @@ export function runPage(v: RunPageView): Page {
     (hasReward || run.method === 'rl' ? section('Reward', rewardChart(series)) : '')
   const evals = run.evals?.length
     ? section(
-        'Standards',
+        'Evals',
         `<table class="tr-table"><thead><tr><th>Set</th><th>Cases</th><th>This run</th></tr></thead><tbody>` +
           run.evals.map((e) => `<tr><td>${esc(e.label)}</td><td>${e.cases ?? ''}</td><td>${pct(e.pass)}</td></tr>`).join('') +
           (run.basePass !== undefined ? `<tr><td>Base model</td><td></td><td>${pct(run.basePass)}</td></tr>` : '') +
@@ -344,7 +344,7 @@ export function runPage(v: RunPageView): Page {
   const ckpts = v.view.checkpoints.length
     ? section(
         'Checkpoints',
-        `<div class="tr-scroll"><table class="tr-table tr-ck"><thead><tr><th>Model</th><th class="n">Step</th><th class="n">Standards</th><th class="n">Stopping</th><th class="n">Cost</th><th></th></tr></thead><tbody>` +
+        `<div class="tr-scroll"><table class="tr-table tr-ck"><thead><tr><th>Model</th><th class="n">Step</th><th class="n">Evals</th><th class="n">Stopping</th><th class="n">Cost</th><th></th></tr></thead><tbody>` +
           currentRow +
           v.view.checkpoints.map(row).join('') +
           `</tbody></table></div>`,

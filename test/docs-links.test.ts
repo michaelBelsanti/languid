@@ -14,7 +14,7 @@ const ORIGIN = 'https://languid.test'
 const APP_PAGES = new Set([
   '/', '/home', '/profile', '/about', '/settings', '/settings/apps', '/settings/apps/bluesky', '/settings/api-keys', '/feedback', '/inbox', '/computers', '/billing', '/usage', '/settings/apps/discord', '/settings/apps/telegram', '/notifications', '/whats-new', '/signup', '/install', '/android/languid.apk', '/llms.txt', '/mcp', '/what-we-collect', '/analytics',
   '/settings/models', '/settings/credits', '/settings/notifications', '/settings/groups', '/settings/chatgpt', '/settings/tools',
-  '/agent', '/agent/settings', '/agent/memory', '/agent/apps', '/agent/routines', '/agent/wakeups', '/agent/machines', '/agent/activity', '/agent/records', '/agent/standards',
+  '/agent', '/agent/settings', '/agent/memory', '/agent/apps', '/agent/routines', '/agent/wakeups', '/agent/machines', '/agent/activity', '/agent/records', '/agent/evals', '/agent/standards',
 ])
 
 const ids = new Map<string, Set<string>>()

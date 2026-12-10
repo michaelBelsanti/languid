@@ -98,7 +98,7 @@ test('Routines pages render source thread, changed blocks, No changes, and closi
   assert.match(newHtml, /<input type="time" name="time" value="\d\d:00" aria-label="Time">/)
   assert.match(newHtml, /<input type="date" name="date" value="\d{4}-\d\d-\d\d" aria-label="Date" data-next-hour>/)
   assert.match(newHtml, /<select name="zone" aria-label="Time zone" data-zone-guess>/)
-  assert.match(newHtml, /<option value="standard">A standard is saved<\/option>/)
+  assert.match(newHtml, /<option value="standard">An eval is saved<\/option>/)
   assert.doesNotMatch(newHtml, /Shared feedback arrives/, 'the ops space only for the maintainer')
   assert.match(machinesPage({ ...common, machines: [], creating: true, maintainer: true }).body, /<option value="feedback">Shared feedback arrives<\/option>/)
   assert.match(newHtml, /<input type="checkbox" role="switch" name="enabled" id="m-on" form="m-form" checked>/)
@@ -294,7 +294,7 @@ test('owners manage routines on the Routines page', { skip: skipWithoutStack(up)
 
   ;({ html } = await view())
   assert.match(html, /Every 2 hours/)
-  assert.match(html, /When a standard is saved/)
+  assert.match(html, /When an eval is saved/)
   assert.match(html, /<span class="k-meta">Off<\/span>/)
 
   // The schedule one runs on the next sweep; its run links to its thread.

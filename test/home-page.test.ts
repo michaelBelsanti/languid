@@ -220,7 +220,7 @@ test('with a log, Home reads down: the greeting and its facts, the box, what nee
     waiting: 2,
     needs: [
       { uris: ['at://x/req/1', 'at://x/req/2'], agent: 'scout', title: 'Push the docs fix', sub: 'Scout · Docs', href: '/agents/scout?thread=d', simple: true },
-      { uris: ['at://x/req/3'], agent: 'scout', title: 'A change to Scout’s instructions', sub: 'Scout · Standards', href: '/agents/scout?thread=e', simple: false },
+      { uris: ['at://x/req/3'], agent: 'scout', title: 'A change to Scout’s instructions', sub: 'Scout · Evals', href: '/agents/scout?thread=e', simple: false },
     ],
   }), opts)
   assert.match(html, /<div class="home lived">/)

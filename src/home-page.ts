@@ -302,7 +302,7 @@ export interface HomeLog {
 /** Where a run came from, in words. Unknown clients read as Languid. */
 const WHERE: Record<string, string> = {
   web: 'Languid', app: 'Languid', api: 'Languid', session: 'Languid', token: 'Languid', discord: 'Discord', telegram: 'Telegram', bluesky: 'Bluesky',
-  colibri: 'Colibri', group: 'Group', message: 'Message', agent: 'Another agent', mcp: 'MCP', cli: 'Command line', memory: 'Memory', standards: 'Standards',
+  colibri: 'Colibri', group: 'Group', message: 'Message', agent: 'Another agent', mcp: 'MCP', cli: 'Command line', memory: 'Memory', standards: 'Evals',
 }
 const RUN_STATE: Record<string, AgentState> = { done: 'done', error: 'failed', waiting: 'waiting', stopped: 'idle' }
 

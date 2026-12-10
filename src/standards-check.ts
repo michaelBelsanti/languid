@@ -1,7 +1,7 @@
-// Checking a model or instructions change against the agent's standards (its gate cases, evals in
+// Checking a model or instructions change against the agent's evals (its gate cases, in
 // the code: docs/evals.md) before it's made. Settings starts a gate run with the new model or
 // prompt on scratch copies of the agent, then shows how it went with Switch anyway or Keep current.
-// The run is an ordinary eval run, so the Standards page lists it too.
+// The run is an ordinary eval run, so the Evals page lists it too.
 
 import { usd, TYPICAL_RUN } from './machine-card.ts'
 import { esc, page, plainCaseName, type Page } from './web.ts'
@@ -103,7 +103,7 @@ export function standardsCheckPage(v: CheckView): Page {
   const action = `${base}/settings`
   const back = `${base}/settings#${v.change.kind === 'model' ? 'model' : 'instructions'}`
   const what = v.change.kind === 'model' ? `${esc(v.change.name)}` : 'the new instructions'
-  const count = `${v.standards} standard${v.standards === 1 ? '' : 's'}`
+  const count = `${v.standards} eval${v.standards === 1 ? '' : 's'}`
   const carry =
     v.change.kind === 'model'
       ? hidden('model', v.change.value) + (v.change.reasoning ? hidden('reasoning', v.change.reasoning) : '')
@@ -112,7 +112,7 @@ export function standardsCheckPage(v: CheckView): Page {
   if (v.state === 'confirm') {
     body =
       `<p class="headline">Check ${esc(v.agent)} on ${what} against ${count}?</p>` +
-      `<p class="muted">Each standard runs once on a copy of ${esc(v.agent)}, so nothing changes until you choose.${v.change.kind === 'model' ? ` ${esc(v.agent)} keeps ${esc(v.currentModel)} meanwhile.` : ''}</p>` +
+      `<p class="muted">Each eval runs once on a copy of ${esc(v.agent)}, so nothing changes until you choose.${v.change.kind === 'model' ? ` ${esc(v.agent)} keeps ${esc(v.currentModel)} meanwhile.` : ''}</p>` +
       (v.costUsd !== undefined ? `<p>About ${esc(usd(v.costUsd))} of your credit.</p>` : '') +
       `<div class="actions"><form method="post" action="${action}">${hidden('action', 'check-start')}${hidden('kind', v.change.kind)}${carry}<button class="small fill">Check</button></form>` +
       `<a href="${back}">Cancel</a></div>`
@@ -123,21 +123,21 @@ export function standardsCheckPage(v: CheckView): Page {
   } else {
     const o = v.outcome!
     const all = o.passed === o.total
-    const failing = [...o.failing.map((n) => `<li>${esc(n)}</li>`), ...(o.failingHeld ? [`<li class="muted">${o.failingHeld} held-out standard${o.failingHeld === 1 ? '' : 's'}</li>`] : [])]
+    const failing = [...o.failing.map((n) => `<li>${esc(n)}</li>`), ...(o.failingHeld ? [`<li class="muted">${o.failingHeld} held-out eval${o.failingHeld === 1 ? '' : 's'}</li>`] : [])]
     body =
-      `<p class="headline"><b class="${all ? 'pass' : 'fail'}">Passes ${o.passed} of ${o.total} standard${o.total === 1 ? '' : 's'}</b> on ${what}.</p>` +
+      `<p class="headline"><b class="${all ? 'pass' : 'fail'}">Passes ${o.passed} of ${o.total} eval${o.total === 1 ? '' : 's'}</b> on ${what}.</p>` +
       (failing.length ? `<p>Failed:</p><ul class="failing">${failing.join('')}</ul>` : '') +
       `<div class="actions"><form method="post" action="${action}">${hidden('action', 'check-apply')}${hidden('run', v.run ?? '')}${v.change.kind === 'model' && v.change.reasoning ? hidden('reasoning', v.change.reasoning) : ''}<button class="small fill">${all ? 'Switch' : 'Switch anyway'}</button></form>` +
       `<a href="${back}">Keep current</a>` +
-      (v.run ? ` <a class="muted" href="${base}/standards?run=${encodeURIComponent(v.run)}">See every check</a>` : '') +
+      (v.run ? ` <a class="muted" href="${base}/evals?run=${encodeURIComponent(v.run)}">See every check</a>` : '') +
       `</div>`
   }
   return page(
     200,
-    `Check against standards · ${v.handle} · Languid`,
+    `Check against evals · ${v.handle} · Languid`,
     CSS +
       `<p class="crumbs"><a href="${base}">${esc(v.handle)}</a> / <a href="${base}/settings">Settings</a> /</p>` +
-      `<h1>Check against standards</h1>` +
+      `<h1>Check against evals</h1>` +
       `<section class="card">${body}</section>`,
     { path: `${base}/settings`, app: true },
   )

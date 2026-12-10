@@ -46,8 +46,8 @@ const view = (over: Partial<CheckView> = {}): CheckView => ({
 
 test('confirm: what it checks, about what it costs on credit, and a Check that carries the change', () => {
   const html = String(standardsCheckPage(view({ costUsd: 0.042 })).body)
-  assert.match(html, /<h1>Check against standards<\/h1>/)
-  assert.match(html, /Check Ada on Fast &#60;Model&#62; against 4 standards\?|Check Ada on Fast &lt;Model&gt; against 4 standards\?/)
+  assert.match(html, /<h1>Check against evals<\/h1>/)
+  assert.match(html, /Check Ada on Fast &#60;Model&#62; against 4 evals\?|Check Ada on Fast &lt;Model&gt; against 4 evals\?/)
   assert.match(html, /Ada keeps Inkling 2 Small meanwhile\./)
   assert.match(html, /About \$0\.042 of your credit\./)
   assert.match(html, /<input type="hidden" name="action" value="check-start"><input type="hidden" name="kind" value="model"><input type="hidden" name="model" value="openrouter\/fast-model"><input type="hidden" name="reasoning" value="low"><button class="small fill">Check<\/button>/)
@@ -56,31 +56,31 @@ test('confirm: what it checks, about what it costs on credit, and a Check that c
   assert.doesNotMatch(String(standardsCheckPage(view()).body), /of your credit/)
   // Instructions travel whole, and Cancel goes back to them.
   const prompt = String(standardsCheckPage(view({ change: { kind: 'prompt', systemPrompt: 'Be "brief".\nAlways.' }, standards: 1 })).body)
-  assert.match(prompt, /Check Ada on the new instructions against 1 standard\?/)
+  assert.match(prompt, /Check Ada on the new instructions against 1 eval\?/)
   assert.match(prompt, /name="systemPrompt" value="Be &#34;brief&#34;\.\nAlways\."|name="systemPrompt" value="Be &quot;brief&quot;\.\nAlways\."/)
   assert.match(prompt, /settings#instructions">Cancel/)
   assert.doesNotMatch(prompt, /meanwhile/)
 })
 
 test('running, stopped, and done with Switch anyway, Keep current and every check', () => {
-  assert.match(String(standardsCheckPage(view({ state: 'running', run: 'r1' })).body), /Checking Ada on Fast .* against 4 standards\..*Reload to see how it went\./s)
+  assert.match(String(standardsCheckPage(view({ state: 'running', run: 'r1' })).body), /Checking Ada on Fast .* against 4 evals\..*Reload to see how it went\./s)
   assert.match(String(standardsCheckPage(view({ state: 'error', error: 'the judge must not be the model under test' })).body), /The check stopped\..*the judge must not be the model under test/s)
 
   const failed = String(standardsCheckPage(view({ state: 'done', run: 'r1', outcome: { passed: 2, total: 4, failing: ['Stays <brief>'], failingHeld: 1 } })).body)
-  assert.match(failed, /<b class="fail">Passes 2 of 4 standards<\/b> on Fast/)
+  assert.match(failed, /<b class="fail">Passes 2 of 4 evals<\/b> on Fast/)
   assert.match(failed, /<li>Stays &#60;brief&#62;<\/li>|<li>Stays &lt;brief&gt;<\/li>/)
-  assert.match(failed, /<li class="muted">1 held-out standard<\/li>/)
+  assert.match(failed, /<li class="muted">1 held-out eval<\/li>/)
   assert.match(failed, /<input type="hidden" name="action" value="check-apply"><input type="hidden" name="run" value="r1"><input type="hidden" name="reasoning" value="low"><button class="small fill">Switch anyway<\/button>/)
   assert.match(failed, /<a href="\/agents\/ada\.test\/settings#model">Keep current<\/a>/)
-  assert.match(failed, /href="\/agents\/ada\.test\/standards\?run=r1">See every check/)
+  assert.match(failed, /href="\/agents\/ada\.test\/evals\?run=r1">See every check/)
 
   const passed = String(standardsCheckPage(view({ state: 'done', run: 'r1', outcome: { passed: 1, total: 1, failing: [], failingHeld: 0 } })).body)
-  assert.match(passed, /<b class="pass">Passes 1 of 1 standard<\/b>/)
+  assert.match(passed, /<b class="pass">Passes 1 of 1 eval<\/b>/)
   assert.match(passed, />Switch<\/button>/)
   assert.doesNotMatch(passed, /Failed:/)
 })
 
-test('settings has no Check against standards button', () => {
+test('settings has no Check against evals button', () => {
   const html = String(
     agentSettingsPage({
       agent: 'ada',
@@ -100,5 +100,5 @@ test('settings has no Check against standards button', () => {
       writeRules: [],
     }).body,
   )
-  assert.doesNotMatch(html, /Check against standards|name="check"/)
+  assert.doesNotMatch(html, /Check against evals|Check against standards|name="check"/)
 })

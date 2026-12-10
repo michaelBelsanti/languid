@@ -222,7 +222,7 @@ Besides the ones above, all optional, in `selfhost/languid.env`:
 | Setting | What it does |
 |---|---|
 | `LANGUID_HOUSE_MODELS` | The only models other people can run on your keys, as `provider/model` separated by commas. They're listed first in model pickers. |
-| `LANGUID_EVAL_JUDGE` | The model that grades [Standards](site/standards.md) for agents without a judge of their own. |
+| `LANGUID_EVAL_JUDGE` | The model that grades [evals](site/evals.md) for agents without a judge of their own. |
 | `LANGUID_INVITES_FROM` | A Bluesky handle the sign-in page sends people to for an invite. |
 | `LANGUID_OAUTH_KEYS` | Keys that keep sign-ins working for longer than about two weeks on an HTTPS address. A new HTTPS install gets them from the installer; to add one, run `node scripts/oauth-key.ts`. |
 | `LANGUID_CLIENT_IP_HEADER` | The header your proxy puts the visitor's address in, such as `x-forwarded-for`. The installer sets it for HTTPS addresses. |

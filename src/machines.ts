@@ -109,9 +109,9 @@ export const listedWakeup = (m: Pick<Machine, 'name' | 'trigger'>) => !!m.trigge
 
 /** "When something changes", as the form offers it: what arrives, in words, and the trigger it makes. Maintainer-only ones read the ops space and shared feedback. */
 export const CHANGE_OPTIONS: { key: string; label: string; maintainer?: boolean; trigger: Extract<MachineTrigger, { type: 'recordWritten' }> }[] = [
-  { key: 'standard', label: 'A standard is saved', trigger: { type: 'recordWritten', collection: 'ai.languid.eval.case' } },
-  { key: 'standards-run', label: 'A standards run finishes', trigger: { type: 'recordWritten', collection: 'ai.languid.eval.run', match: { status: 'completed' } } },
-  { key: 'standards-fail', label: 'A standards run fails', trigger: { type: 'recordWritten', collection: 'ai.languid.eval.run', match: { status: 'completed', verdict: 'fail' } } },
+  { key: 'standard', label: 'An eval is saved', trigger: { type: 'recordWritten', collection: 'ai.languid.eval.case' } },
+  { key: 'standards-run', label: 'An eval run finishes', trigger: { type: 'recordWritten', collection: 'ai.languid.eval.run', match: { status: 'completed' } } },
+  { key: 'standards-fail', label: 'An eval run fails', trigger: { type: 'recordWritten', collection: 'ai.languid.eval.run', match: { status: 'completed', verdict: 'fail' } } },
   { key: 'feedback', label: 'Shared feedback arrives', maintainer: true, trigger: { type: 'recordWritten', collection: 'ai.languid.telemetry.feedback' } },
   { key: 'error-report', label: 'A shared error report arrives', maintainer: true, trigger: { type: 'recordWritten', collection: 'ai.languid.telemetry.error' } },
   { key: 'ops-errors', label: 'Errors land in the ops log', maintainer: true, trigger: { type: 'recordWritten', collection: 'ai.languid.ops.event', match: { level: 'error' }, quietMinutes: 10 } },
@@ -436,8 +436,8 @@ const WATCHED: Record<string, string> = {
   'ai.languid.telemetry.error': 'a new shared error report',
   'ai.languid.ops.event': 'a new ops event',
   'ai.languid.ops.issue': 'a new issue',
-  'ai.languid.eval.case': 'a new standard',
-  'ai.languid.eval.run': 'a completed standards run',
+  'ai.languid.eval.case': 'a new eval',
+  'ai.languid.eval.run': 'a completed eval run',
 }
 export const watchedWords = (t: Extract<MachineTrigger, { type: 'recordWritten' }>) =>
   `When ${WATCHED[t.collection] ?? `a new ${t.collection}`}${t.match ? ` with ${Object.entries(t.match).map(([k, v]) => `${k} ${v}`).join(', ')}` : ''} arrives`
@@ -468,7 +468,7 @@ export function permissionWords(p: Machine['permissions']): { may: string; rules
     ...(may.readRecords ? ['read records'] : []),
     ...(may.searchWeb ? ['search the web'] : []),
     ...(may.notify ? ['notify you'] : []),
-    ...(may.runEvals ? ['run standards'] : []),
+    ...(may.runEvals ? ['run evals'] : []),
     ...(may.proposeChanges ? ['propose verified changes (asks you first)'] : []),
   ]
   return { may: words.join(', ') || 'only the rules below', ...(may.other ? { rules: p.rules } : {}) }

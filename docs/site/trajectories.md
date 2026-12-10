@@ -41,7 +41,7 @@ Languid adds what ATIF has no field for under `extra`:
 - **Who allowed each action.** `tool_calls[].extra.decision` says whether you answered, the Auto check approved it, one of your rules decided, or the run allowed everything. Auto's own verdict is kept even when you then answered.
 - **What the model saw.** `system_sha256`, `tools_sha256` and `permissions_sha256` on each agent step identify the prompt, tool list and permissions of that call. `extra.permission_snapshots` at the top holds each permissions version: the approval mode, the script rules, each computer's rules and each MCP tool's setting.
 - **Where it ran.** `extra.env` names the Languid version, the app the message came from, the computer and folder, the routine and the model asked for. `extra.run` names the run the step belongs to and how it ended.
-- **How it went.** `extra.outcome` marks a reply you stopped, one that failed, and one you saved as a [standard](standards.md), with your note.
+- **How it went.** `extra.outcome` marks a reply you stopped, one that failed, and one you saved as an [eval](evals.md), with your note.
 - **Cost and timing.** `metrics.cost_usd` is the model's list price for the call, `metrics.extra.charged_usd` what your credit paid, and `extra.latency_ms` how long the model took to answer.
 
 ## How summaries show up
@@ -54,6 +54,6 @@ Languid started keeping each call's system prompt, tools and permissions on Nove
 
 Replies written by languid chat running a model on your own computer are reported by that computer, and don't include the system prompt or tools.
 
-## Standards runs
+## Eval runs
 
-Each trial of a [standards](standards.md) check keeps its whole run as a trajectory, in the `trajectory` file of its result. The messages a case starts from are marked `is_copied_context`, since the trial didn't write them.
+Each trial of an [eval](evals.md) check keeps its whole run as a trajectory, in the `trajectory` file of its result. The messages a case starts from are marked `is_copied_context`, since the trial didn't write them.
