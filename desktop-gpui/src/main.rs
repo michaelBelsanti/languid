@@ -1206,7 +1206,7 @@ impl Languid {
             ));
         }
         titlebar(div().id("rail"))
-            .w(px(64.))
+            .w(px(RAIL_W))
             .h_full()
             .flex_none()
             .flex()
@@ -2024,6 +2024,10 @@ fn pick(a: gpui::WindowAppearance) -> Theme {
 /// On a Mac the window buttons sit at the top of the rail, over the snail.
 const RAIL_TOP_MAC: f32 = 44.;
 
+/// The rail's width: 64px, as on the web; on a Mac a little wider, so the window's three buttons
+/// (about 58px across) sit inside it rather than across its edge into the Threads list.
+const RAIL_W: f32 = if cfg!(target_os = "macos") { 76. } else { 64. };
+
 /// The paper runs under a transparent title bar, so a top row of the app stands in for it:
 /// drag the window by it, and double-click to zoom, as the system's own would.
 fn titlebar(d: gpui::Stateful<gpui::Div>) -> gpui::Stateful<gpui::Div> {
@@ -2134,7 +2138,7 @@ fn main() {
                     titlebar: Some(gpui::TitlebarOptions {
                         title: Some("Languid".into()),
                         appears_transparent: cfg!(target_os = "macos"),
-                        traffic_light_position: Some(gpui::point(px(10.), px(16.))),
+                        traffic_light_position: Some(gpui::point(px(9.), px(16.))),
                     }),
                     ..Default::default()
                 },
