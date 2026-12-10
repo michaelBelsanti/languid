@@ -21,6 +21,26 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { JoseKey, NodeOAuthClient, type NodeSavedSession, type NodeSavedState } from '@atproto/oauth-client-node'
+
+/**
+ * Each OAuth request signs a DPoP proof with the session's key, and the client makes that key anew from its stored
+ * JWK every time, importing it again: createPrivateKey took 1.7 s of each busy minute in the host's profiles
+ * (2026-12-10). The imported key is kept per JWK (by its hash) and algorithm, in this process only.
+ */
+const keyObjs = new Map<string, Promise<unknown>>()
+const joseProto = JoseKey.prototype as unknown as { getKeyObj(this: { jwk: unknown }, alg: string): Promise<unknown> }
+const importKey = joseProto.getKeyObj
+joseProto.getKeyObj = function (alg: string) {
+  const id = `${alg}:${crypto.createHash('sha256').update(JSON.stringify(this.jwk)).digest('base64url')}`
+  let got = keyObjs.get(id)
+  if (!got) {
+    if (keyObjs.size >= 2000) keyObjs.clear()
+    got = importKey.call(this, alg)
+    keyObjs.set(id, got)
+    got.catch(() => keyObjs.delete(id))
+  }
+  return got
+}
 import { XrpcError, type AgentSession, type PdsCall } from './atproto/xrpc.ts'
 import { verifiedHandle } from './atproto/identity.ts'
 import { NSID } from './records.ts'

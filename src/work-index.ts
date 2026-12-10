@@ -17,7 +17,11 @@ export interface IndexedThread {
   updatedAt: number
 }
 
+// WAL, without an fsync per commit: the index is derived and rebuilt from the PDS, so a power cut may lose its last
+// writes and nothing else, and each tick's writes stop costing the host a disk flush.
 const SCHEMA = `
+PRAGMA journal_mode = WAL;
+PRAGMA synchronous = NORMAL;
 CREATE TABLE IF NOT EXISTS repos (space TEXT NOT NULL, repo TEXT NOT NULL, rev TEXT NOT NULL, checked_at INTEGER NOT NULL, PRIMARY KEY (space, repo));
 CREATE TABLE IF NOT EXISTS threads (space TEXT NOT NULL, thread TEXT NOT NULL, kind TEXT NOT NULL, head TEXT NOT NULL, latency TEXT NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (space, thread));
 CREATE TABLE IF NOT EXISTS sweeps (space TEXT PRIMARY KEY, next_at INTEGER NOT NULL, always INTEGER NOT NULL, updated_at INTEGER NOT NULL);
@@ -25,6 +29,8 @@ CREATE TABLE IF NOT EXISTS sweeps (space TEXT PRIMARY KEY, next_at INTEGER NOT N
 
 export class WorkIndex {
   private db: DatabaseSync
+  /** The sweep time last written per space (setSweep). */
+  private sweeps = new Map<string, string>()
 
   /** A file path, or ':memory:'. A file that won't open as this index is deleted and made again. */
   constructor(file: string) {
@@ -89,6 +95,10 @@ export class WorkIndex {
 
   /** When the wakeup sweep must next look at a space whose agent isn't loaded (src/wakeups.ts nextSweepAt). Times and a flag only. */
   setSweep(space: string, next: { at: number; always: boolean }, at = Date.now()) {
+    // Every tick asks for every agent; a write only when the answer changed (each was a commit: 2026-12-10 profiles).
+    const key = `${Math.round(next.at)}:${next.always ? 1 : 0}`
+    if (this.sweeps.get(space) === key) return
+    this.sweeps.set(space, key)
     this.db.prepare('INSERT INTO sweeps (space, next_at, always, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT (space) DO UPDATE SET next_at = excluded.next_at, always = excluded.always, updated_at = excluded.updated_at').run(space, Math.round(next.at), next.always ? 1 : 0, at)
   }
 
@@ -115,6 +125,7 @@ export class WorkIndex {
 
   /** Forget a space: its agent was deleted, or the space is gone. */
   purge(space: string) {
+    this.sweeps.delete(space)
     this.db.prepare('DELETE FROM repos WHERE space = ?').run(space)
     this.db.prepare('DELETE FROM threads WHERE space = ?').run(space)
     this.db.prepare('DELETE FROM sweeps WHERE space = ?').run(space)
