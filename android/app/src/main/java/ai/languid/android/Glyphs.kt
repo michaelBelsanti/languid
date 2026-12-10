@@ -76,12 +76,18 @@ fun ThreadsGlyph(color: Color, size: Dp = 20.dp) {
 /** A run in progress: the spiral drawing outward, the one loop in the interface. */
 @Composable
 fun Running(color: Color, size: Dp = 16.dp) {
-    val path = remember { parse(SPIRAL) }
-    val length = remember(path) { PathMeasure().apply { setPath(path, false) }.length }
     val t by rememberInfiniteTransition(label = "run").animateFloat(
         initialValue = 0.36f, targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(1600), RepeatMode.Reverse), label = "draw",
     )
+    Spiral(color, size, t)
+}
+
+/** The spiral drawn to `t` of its length (0 to 1). */
+@Composable
+fun Spiral(color: Color, size: Dp, t: Float) {
+    val path = remember { parse(SPIRAL) }
+    val length = remember(path) { PathMeasure().apply { setPath(path, false) }.length }
     Canvas(Modifier.size(size)) {
         val k = this.size.height / 37f
         translate(-8f * k + (this.size.width - 31f * k) / 2f, -19f * k) {

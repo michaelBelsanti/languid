@@ -16,7 +16,11 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.*
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -203,6 +207,7 @@ fun AgentHeader(m: AppModel, sub: String = "", onBack: (() -> Unit)? = null) {
 fun HomeScreen(m: AppModel) {
     Column(Modifier.fillMaxSize()) {
     AgentHeader(m)
+    Refreshable(m) {
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
         if (m.approvals.isNotEmpty()) {
             item {
@@ -217,6 +222,7 @@ fun HomeScreen(m: AppModel) {
         items(m.threads.take(6), key = { "t" + it.rkey }) { ThreadRow(m, it) }
     }
     }
+    }
 }
 
 @Composable
@@ -224,12 +230,35 @@ fun InboxScreen(m: AppModel) {
     LaunchedEffect(Unit) { m.refreshInbox() }
     Column(Modifier.fillMaxSize()) {
     AgentHeader(m)
+    Refreshable(m) {
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
         item { Label("Inbox", Modifier.padding(top = 6.dp, bottom = 4.dp)) }
         if (m.approvals.isEmpty()) item { Empty("Nothing waiting") }
         items(m.approvals, key = { it.uri }) { ApprovalRow(m, it, compact = false) }
     }
     }
+    }
+}
+
+/** Pull down to read the page again; the indicator is the shell's spiral, drawn as you pull. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun Refreshable(m: AppModel, content: @Composable BoxScope.() -> Unit) {
+    val c = T.c
+    val state = rememberPullToRefreshState()
+    PullToRefreshBox(
+        isRefreshing = m.refreshing, onRefresh = m::refresh, modifier = Modifier.fillMaxSize(), state = state,
+        indicator = {
+            val f = if (m.refreshing) 1f else state.distanceFraction.coerceIn(0f, 1f)
+            if (f > 0f) Box(
+                Modifier.align(Alignment.TopCenter)
+                    .graphicsLayer { translationY = f * 64.dp.toPx() - 36.dp.toPx(); alpha = f }
+                    .size(36.dp).clip(CircleShape).background(c.bg).border(1.dp, c.line, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) { if (m.refreshing) Running(c.fg, 18.dp) else Spiral(c.fg, 18.dp, 0.36f + 0.64f * f) }
+        },
+        content = content,
+    )
 }
 
 @Composable
@@ -262,10 +291,12 @@ fun ApprovalRow(m: AppModel, a: Approval, compact: Boolean) {
 fun ThreadsScreen(m: AppModel) {
     Column(Modifier.fillMaxSize()) {
     AgentHeader(m)
+    Refreshable(m) {
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
         item { Label("Threads", Modifier.padding(top = 6.dp, bottom = 4.dp)) }
         if (m.threads.isEmpty()) item { Empty("No threads") }
         items(m.threads, key = { it.rkey }) { ThreadRow(m, it) }
+    }
     }
     }
 }

@@ -11,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -41,6 +42,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var error by mutableStateOf<String?>(null)
     var offline by mutableStateOf(false); private set
     var draft by mutableStateOf("")
+    var refreshing by mutableStateOf(false); private set
 
     private var runJob: Job? = null
     private var signInJob: Job? = null
@@ -125,21 +127,31 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         loadThreads()
     }
 
-    fun loadThreads() {
-        val a = agent ?: return
-        call {
+    fun loadThreads(): Job? {
+        val a = agent ?: return null
+        return call {
             val list = io { client!!.threads(a) }
             threads.clear(); threads.addAll(list)
         }
     }
 
-    fun refreshInbox() {
-        val c = client ?: return
-        val agents = session?.agents ?: return
-        call {
+    fun refreshInbox(): Job? {
+        val c = client ?: return null
+        val agents = session?.agents ?: return null
+        return call {
             val all = io { agents.flatMap { c.approvals(it) } }
             approvals.clear(); approvals.addAll(all)
             Notifier.approvals(ctx, all, ::label)
+        }
+    }
+
+    /** Pulled down on Home, Inbox or Threads: read threads and every agent's approvals again. */
+    fun refresh() {
+        if (refreshing) return
+        refreshing = true
+        viewModelScope.launch {
+            listOfNotNull(loadThreads(), refreshInbox()).joinAll()
+            refreshing = false
         }
     }
 
