@@ -19,7 +19,7 @@ if [ -n "$publish" ]; then
 fi
 
 export JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk@17}"
-sdk="${ANDROID_HOME:-$(sed -n 's/^sdk\.dir=//p' android/local.properties 2>/dev/null)}"
+sdk="${ANDROID_HOME:-$(sed -n 's/^sdk\.dir=//p' android/local.properties 2>/dev/null || true)}"
 [ -n "$sdk" ] || sdk=/opt/homebrew/share/android-commandlinetools
 [ -d "$sdk" ] || die "no Android SDK at $sdk (set ANDROID_HOME or sdk.dir in android/local.properties)"
 export ANDROID_HOME="$sdk"
