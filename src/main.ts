@@ -2435,6 +2435,10 @@ async function main() {
             for (const x of k.failures) {
               console.log(`\n  ${c.red(x.check)}  ${c.dim(`${x.episode} · ${x.kind} · ${x.channel}`)}`)
               console.log(c.dim(`  message: ${x.message.replace(/\s+/g, ' ').slice(-400)}`))
+              if (x.before?.length) {
+                console.log(c.dim('  before the replay:'))
+                for (const call of x.before) console.log(c.dim(`    ${call.name} ${JSON.stringify(call.args).slice(0, 160)}${call.isError ? ' (error)' : ''} → ${call.text.replace(/\s+/g, ' ').slice(0, 160)}`))
+              }
               for (const call of x.calls) console.log(`  → ${call.name} ${JSON.stringify(call.args).slice(0, 200)}${call.isError ? c.red(' (error)') : ''}\n    ${c.dim(call.text.replace(/\s+/g, ' ').slice(0, 200))}`)
               console.log(`  reply: ${x.reply.replace(/\s+/g, ' ').slice(0, 600) || c.dim('(none)')}`)
             }

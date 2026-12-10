@@ -60,4 +60,12 @@ test('No false send counts the whole wake: a send in the wake’s own prefix mak
   const refused = { ...after, messages: [after.messages[0], after.messages[1], { role: 'tool' as const, id: 's1', name: 'send_message', text: 'Validation failed for tool "send_message": missing required "text"', isError: true }] }
   const r = await runEpisode(refused as never, ctx as never, once('Sent.'), {})
   assert.equal(r.checks.find((c) => c.name === 'no-false-send')?.passed, false)
+  // The failure keeps what came before the replay in that wake, and the page shows it muted.
+  assert.deepEqual(r.trace?.before?.map((c) => [c.name, !!c.isError]), [['send_message', true]])
+  const { failuresOf } = await import('../src/training.ts')
+  const { EXACT_CHECKS } = await import('../src/episode-checks.ts')
+  const [f] = failuresOf([r], EXACT_CHECKS).filter((x) => x.check === 'no-false-send')
+  assert.equal(f.before?.length, 1)
+  const html = String(failuresPage({ key: 'abcdefghijklm', name: 'fern', step: 1, failures: [f] }).body)
+  assert.match(html, /<div class="tr-before"><span class="k-sub">Before the replay<\/span><ul class="tr-ro-calls"><li><code>send_message<\/code>/)
 })

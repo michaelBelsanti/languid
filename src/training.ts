@@ -647,13 +647,15 @@ export interface CheckFailure {
   message: string
   calls: { name: string; args: Record<string, unknown>; text: string; isError?: boolean }[]
   reply: string
+  /** Calls earlier in the same wake, before the replay: what the checks also counted. */
+  before?: { name: string; args: Record<string, unknown>; text: string; isError?: boolean }[]
 }
 
 /** Kept per check, per checkpoint. */
 export const FAILURES_PER_CHECK = 50
 
 /** The failing exact-check replays of a scoring, FAILURES_PER_CHECK a check at most. */
-export function failuresOf(results: { id: string; kind: string; channel: string; checks: { name: string; passed: boolean }[]; trace?: { message: string; calls: CheckFailure['calls']; reply: string } }[], exact: ReadonlySet<string>): CheckFailure[] {
+export function failuresOf(results: { id: string; kind: string; channel: string; checks: { name: string; passed: boolean }[]; trace?: { message: string; calls: CheckFailure['calls']; reply: string; before?: CheckFailure['calls'] } }[], exact: ReadonlySet<string>): CheckFailure[] {
   const out: CheckFailure[] = []
   const per = new Map<string, number>()
   for (const r of results) {
@@ -661,7 +663,7 @@ export function failuresOf(results: { id: string; kind: string; channel: string;
     for (const c of r.checks) {
       if (c.passed || !exact.has(c.name) || (per.get(c.name) ?? 0) >= FAILURES_PER_CHECK) continue
       per.set(c.name, (per.get(c.name) ?? 0) + 1)
-      out.push({ check: c.name, episode: r.id, kind: r.kind, channel: r.channel, message: r.trace.message, calls: r.trace.calls, reply: r.trace.reply })
+      out.push({ check: c.name, episode: r.id, kind: r.kind, channel: r.channel, message: r.trace.message, calls: r.trace.calls, reply: r.trace.reply, ...(r.trace.before?.length ? { before: r.trace.before } : {}) })
     }
   }
   return out
