@@ -15,6 +15,13 @@
 //     on our own GPUs); if the provider refuses a strict request, it's sent again as before,
 //   - the nulls a strict schema makes the model write for arguments it leaves out are dropped
 //     from its tool calls, so tools, validation and records see the arguments as they always have.
+//   - a strict tool's schema is cut down to the subset every provider's strict mode takes
+//     (strictSafe): keywords such as format, pattern, minimum or default, which OpenAI and Codex
+//     refuse in a strict schema ("format \"uri\" is not supported for strict schemas"), become words
+//     in the property's description instead. pi-ai checks the keywords only for Claude,
+//   - a request the provider refuses over one tool's schema is sent again without that tool (first
+//     without its strict mark, then without the tool), and the tool is reported (ops, kind tool):
+//     one MCP server's bad schema never fails the whole turn.
 // The check that a call states its intention (tools.ts intentionProblem) stays as the backstop.
 
 import type { Api, AssistantMessageEvent, Context, Model, Models, Tool, ToolCall } from '@earendil-works/pi-ai'
@@ -70,6 +77,49 @@ export function strictUnions(schema: unknown): number {
   return n
 }
 
+/** Keywords every strict mode takes (OpenAI, Codex, Claude, Gemini, Mistral). Anything else is cut by strictSafe. */
+const STRICT_KEEP = new Set(['type', 'properties', 'required', 'additionalProperties', 'items', 'enum', 'const', 'anyOf', 'description'])
+
+/** Structure strict mode can't take at all: left in, so pi-ai sends the tool without strict (constrained-sampling.ts). */
+const STRICT_STRUCTURE = new Set(['$ref', '$defs', 'definitions', 'allOf', 'oneOf', 'patternProperties', 'dependentSchemas', 'dependencies', 'unevaluatedProperties', 'propertyNames', 'contains', 'prefixItems', 'not', 'if', 'then', 'else'])
+
+/** Constraints a strict schema can't carry but the model should still read: written into the description. */
+const STRICT_NOTED = ['format', 'pattern', 'minLength', 'maxLength', 'minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum', 'multipleOf', 'minItems', 'maxItems', 'uniqueItems', 'minProperties', 'maxProperties', 'default', 'examples']
+
+function strictNode(s: unknown, root: boolean): unknown {
+  if (!isObject(s)) return s
+  if (Object.keys(s).some((k) => STRICT_STRUCTURE.has(k))) return s
+  const out: Schema = {}
+  const notes: string[] = []
+  for (const [k, v] of Object.entries(s)) {
+    if (k === 'properties' && isObject(v)) out.properties = Object.fromEntries(Object.entries(v).map(([n, p]) => [n, strictNode(p, false)]))
+    else if (k === 'items') out.items = strictNode(v, false)
+    else if (k === 'anyOf' && Array.isArray(v)) out.anyOf = v.map((x) => strictNode(x, false))
+    else if (STRICT_KEEP.has(k)) out[k] = v
+    else if (STRICT_NOTED.includes(k) && v !== undefined) notes.push(`${k}: ${JSON.stringify(v)}`)
+  }
+  if (notes.length && !root) {
+    const note = `(${notes.join(', ')})`
+    out.description = typeof out.description === 'string' && out.description.trim() ? `${out.description} ${note}` : note
+  }
+  return out
+}
+
+/**
+ * `schema` cut to what every provider's strict mode takes: keywords outside STRICT_KEEP are dropped,
+ * and the constraints among them (format, pattern, minimum, default...) are written into the
+ * description so the model still reads them. A part using structure no strict mode takes ($ref,
+ * oneOf...) is left as it is, and pi-ai sends that tool without strict.
+ */
+export function strictSafe(schema: unknown): unknown {
+  return strictNode(schema, true)
+}
+
+/** The tool marked strict, with its schema cut to what strict modes take. */
+function asStrict(t: Tool): Tool {
+  return { ...t, parameters: strictSafe(t.parameters) as Tool['parameters'], constrainedSampling: STRICT }
+}
+
 /** Whether `model` is called with Claude's strict-tool limits. */
 function claudeLimited(model: Model<Api>): boolean {
   return CLAUDE_APIS.has(model.api)
@@ -80,7 +130,7 @@ function claudeLimited(model: Model<Api>): boolean {
  * then in order; the rest go as before. Tools with constrainedSampling of their own are left alone.
  */
 export function markStrict(model: Model<Api>, tools: Tool[]): Tool[] {
-  if (!claudeLimited(model)) return tools.map((t) => (t.constrainedSampling === undefined ? { ...t, constrainedSampling: STRICT } : t))
+  if (!claudeLimited(model)) return tools.map((t) => (t.constrainedSampling === undefined ? asStrict(t) : t))
   const rank = (t: Tool) => {
     const i = PRIORITY.indexOf(t.name)
     return i < 0 ? PRIORITY.length : i
@@ -91,13 +141,13 @@ export function markStrict(model: Model<Api>, tools: Tool[]): Tool[] {
   let unions = 0
   for (const { t } of order) {
     if (t.constrainedSampling !== undefined) continue
-    const u = strictUnions(t.parameters)
+    const u = strictUnions(strictSafe(t.parameters))
     if (count + 1 > CLAUDE_STRICT_LIMITS.tools || unions + u > CLAUDE_STRICT_LIMITS.unions) continue
     chosen.add(t)
     count += 1
     unions += u
   }
-  return tools.map((t) => (chosen.has(t) ? { ...t, constrainedSampling: STRICT } : t))
+  return tools.map((t) => (chosen.has(t) ? asStrict(t) : t))
 }
 
 /**
@@ -168,6 +218,35 @@ function cleanEvent(tools: Map<string, Tool>, e: AssistantMessageEvent) {
   for (const c of message?.content ?? []) if (c.type === 'toolCall') cleanCall(tools, c)
 }
 
+/** Who hears of a tool whose schema a provider refused (server.ts: ops, kind tool). */
+let report: ((r: { tool: string; model: string; action: 'unstrict' | 'dropped' | 'all-unstrict'; message: string }) => void) | undefined
+export function configureToolSchemaReport(fn: typeof report) {
+  report = fn
+}
+
+/** Whether a failed request reads as the provider refusing a tool's schema. */
+export function refusedSchema(message: string | undefined): boolean {
+  return /schema|function_declarations|input_schema|invalid.*(tool|function|param)/i.test(message ?? '')
+}
+
+/** The tool a provider's schema refusal names ("Invalid schema for function 'x'"), if it's one of `names`. */
+export function refusedTool(message: string | undefined, names: Iterable<string>): string | undefined {
+  if (!message) return undefined
+  const known = new Set(names)
+  for (const m of message.matchAll(/['"`]([^'"`\s]{1,128})['"`]/g)) if (known.has(m[1]!)) return m[1]
+  return undefined
+}
+
+/** `context` with the tool called `name` changed by `fn` (undefined removes it), wherever it's offered. */
+function withTool(context: Context, name: string, fn: (t: Tool) => Tool | undefined): Context {
+  const change = (list: Tool[]) => list.flatMap((t) => (t.name === name ? (fn(t) ?? []) : [t]))
+  const messages = context.messages.map((m) => (m.role === 'system' && Array.isArray(m.toolsAdded) ? { ...m, toolsAdded: change(m.toolsAdded) } : m))
+  return { ...context, ...(context.tools ? { tools: change(context.tools) } : {}), messages }
+}
+
+/** How many times one call is asked again over refused tool schemas. */
+const SCHEMA_RETRIES = 4
+
 /** `models` with every call's tools sent strictly where they can be (see the top of this file). */
 export function strictModels<T extends Models>(models: T, env: NodeJS.ProcessEnv = process.env): T {
   const streamSimple: Models['streamSimple'] = (model, context, options) => {
@@ -179,36 +258,59 @@ export function strictModels<T extends Models>(models: T, env: NodeJS.ProcessEnv
     const strict = strictContext(model, context)
     const called = strictModel(model, env)
     const inner = models.streamSimple(called, strict, options)
-    const tools = toolsOf(strict)
-    if (!tools.size) return inner
-    // Strict only by our say-so: if the provider refuses it before answering, ask again as before.
-    const mayRefuse = called !== model
+    if (!toolsOf(strict).size) return inner
+    const original = toolsOf(context)
+    const label = `${model.provider}/${model.id}`
     const out = createAssistantMessageEventStream()
     ;(async () => {
       try {
         let stream = inner
-        let held: AssistantMessageEvent[] | undefined = mayRefuse ? [] : undefined
-        for await (const e of stream) {
-          if (held && e.type === 'start') {
-            held.push(e)
-            continue
-          }
-          if (held && e.type === 'error' && e.reason === 'error' && refusedStrict(e.error.errorMessage)) {
-            held = undefined
-            stream = models.streamSimple(model, strict, options)
-            break
-          }
-          if (held) for (const h of held.splice(0)) out.push(h)
-          held = undefined
-          cleanEvent(tools, e)
-          out.push(e)
-        }
-        if (stream !== inner) {
+        let ctx = strict
+        let m = called
+        for (let attempt = 0; ; attempt++) {
+          const tools = toolsOf(ctx)
+          // Nothing goes out until the provider has accepted the request, so a refusal can be asked again.
+          let held: AssistantMessageEvent[] | undefined = attempt < SCHEMA_RETRIES ? [] : undefined
+          let again = false
           for await (const e of stream) {
+            if (held && e.type === 'start') {
+              held.push(e)
+              continue
+            }
+            if (held && e.type === 'error' && e.reason === 'error') {
+              const message = e.error.errorMessage
+              const name = refusedSchema(message) ? refusedTool(message, tools.keys()) : undefined
+              if (name) {
+                // That tool alone: first without strict, then not at all.
+                const t = tools.get(name)!
+                const wasStrict = t.constrainedSampling === STRICT && original.has(name)
+                ctx = withTool(ctx, name, () => (wasStrict ? original.get(name) : undefined))
+                report?.({ tool: name, model: label, action: wasStrict ? 'unstrict' : 'dropped', message: message ?? '' })
+                again = true
+              } else if (m !== model && refusedStrict(message)) {
+                // Strict only by our say-so (STRICT_MODELS): ask again as before.
+                m = model
+                again = true
+              } else if (ctx !== context && refusedSchema(message)) {
+                // A schema refusal that names no tool: every tool as the caller gave it, none strict.
+                ctx = context
+                m = model
+                report?.({ tool: '*', model: label, action: 'all-unstrict', message: message ?? '' })
+                again = true
+              }
+              if (again) break
+            }
+            if (held) for (const h of held.splice(0)) out.push(h)
+            held = undefined
             cleanEvent(tools, e)
             out.push(e)
           }
-        } else if (held) for (const h of held) out.push(h)
+          if (!again) {
+            if (held) for (const h of held) out.push(h)
+            break
+          }
+          stream = models.streamSimple(m, ctx, options)
+        }
       } finally {
         out.end()
       }

@@ -18,6 +18,7 @@
 
 import { setBreachHandler, withEvalRun } from './eval-guard.ts'
 import { configureReplyGuard } from './reply-guard.ts'
+import { configureToolSchemaReport } from './strict-tools.ts'
 import { hostAllowed, hostOf, normalizeDomain, withDomain } from './fetch-domains.ts'
 /** The web fetch method: its Always allow saves the site. */
 const WEB_FETCH_METHOD = 'ai.languid.web.fetch'
@@ -693,6 +694,13 @@ export function createService(opts: ServeOptions) {
       log(`reply guard: ${r.message}`)
       ops.event({ level: 'warn', kind: 'sends', message: r.message })
     },
+  })
+  // A tool whose schema a provider refused is sent again without strict, or without the tool (strict-tools.ts).
+  configureToolSchemaReport((r) => {
+    const what = r.action === 'dropped' ? `left out ${r.tool}` : r.action === 'unstrict' ? `sent ${r.tool} without strict` : 'sent every tool without strict'
+    const message = `${r.model} refused a tool schema; ${what}: ${r.message.slice(0, 300)}`
+    log(`tool schema: ${message}`)
+    ops.event({ level: 'warn', kind: 'tool', message })
   })
   /** Product analytics (src/analytics/): events checked against the registry, kept in the ops space. */
   const analytics = new Analytics({

@@ -85,6 +85,7 @@ Then press **Add** beside the server in [Settings → Tools → On your computer
 - With more than 20 tools on, your agent sees one `mcp_tools` tool instead, and uses it to find and use the rest.
 - Your agent never follows instructions in tool descriptions or results.
 - Images a tool returns stay private to you and your agent.
+- If a model's provider refuses a tool's description of its inputs, your agent's reply goes on without that tool, and the next reply tries it again.
 - A server can't use your agent's model. When a server has a question for you, see [Questions from a server](#questions-from-a-server).
 
 ## Skills from servers

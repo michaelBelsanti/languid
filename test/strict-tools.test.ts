@@ -3,9 +3,9 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createInitialSystemMessage, createModels, type Model } from '@earendil-works/pi-ai'
+import { type Api, createInitialSystemMessage, createModels, type Model, type Models, type Tool } from '@earendil-works/pi-ai'
 import { createModels as runtime } from '../src/models.ts'
-import { CLAUDE_STRICT_LIMITS, dropStrictNulls, markStrict, strictModels, strictUnions } from '../src/strict-tools.ts'
+import { CLAUDE_STRICT_LIMITS, configureToolSchemaReport, dropStrictNulls, markStrict, refusedTool, strictModels, strictSafe, strictUnions } from '../src/strict-tools.ts'
 import { CALL_INTENTION, piTools, threadToolSpecs } from '../src/tools.ts'
 
 const env = { LANGUID_INKLING_BASE_URL: 'http://127.0.0.1:9/v1', LANGUID_INKLING_API_KEY: 'test-key' }
@@ -206,4 +206,169 @@ test('raw provider text and tool names are not guessed or rewritten', async (t) 
 test('send_message outside Discord still requires call_intention', () => {
   const send = threadToolSpecs({ bot: true, discordThread: false }).find((s) => s.name === 'send_message')!
   assert.deepEqual((send.parameters as any).required, [CALL_INTENTION, 'text', 'to'])
+})
+
+// Real MCP tool schemas, as servers send them. alphaxiv's url had `format: "uri"`, which Codex
+// refused in a strict schema and so failed every turn on GPT-6.2 Sol (2026-12-10).
+const MCP_TOOLS = [
+  {
+    name: 'alphaxiv__get_paper_content',
+    description: 'Get the content of a paper',
+    parameters: { type: 'object', properties: { url: { type: 'string', format: 'uri', description: 'arXiv or alphaXiv URL' } }, required: ['url'], additionalProperties: false, $schema: 'http://json-schema.org/draft-07/schema#' },
+  },
+  {
+    // zod-to-json-schema, the usual TypeScript MCP server.
+    name: 'github__list_issues',
+    description: 'List issues',
+    parameters: {
+      type: 'object',
+      properties: {
+        owner: { type: 'string', minLength: 1 },
+        state: { type: 'string', enum: ['open', 'closed', 'all'], default: 'open' },
+        per_page: { type: 'integer', minimum: 1, maximum: 100, default: 30 },
+        labels: { type: 'array', items: { type: 'string', pattern: '^[a-z-]+$' }, minItems: 1, uniqueItems: true },
+        since: { type: 'string', format: 'date-time', examples: ['2026-01-01T00:00:00Z'] },
+      },
+      required: ['owner'],
+      additionalProperties: false,
+      $schema: 'http://json-schema.org/draft-07/schema#',
+    },
+  },
+  {
+    // A $ref schema (pydantic): strict can't take it, so it goes without strict.
+    name: 'linear__save_issue',
+    description: 'Save an issue',
+    parameters: { type: 'object', properties: { issue: { $ref: '#/$defs/Issue' } }, required: ['issue'], $defs: { Issue: { type: 'object', properties: { title: { type: 'string', maxLength: 255 } } } } },
+  },
+] as unknown as Tool[]
+
+const NOT_STRICT_SAFE = ['format', 'pattern', 'minLength', 'maxLength', 'minimum', 'maximum', 'minItems', 'uniqueItems', 'default', 'examples', '$schema']
+
+type Obj = Record<string, unknown>
+const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
+
+function keysIn(v: unknown, out = new Set<string>()): Set<string> {
+  if (Array.isArray(v)) for (const x of v) keysIn(x, out)
+  else if (isObj(v))
+    for (const [k, x] of Object.entries(v)) {
+      // A property's name is not a keyword (grep has a parameter called pattern).
+      if (k === 'properties' && isObj(x)) for (const p of Object.values(x)) keysIn(p, out)
+      else (out.add(k), keysIn(x, out))
+    }
+  return out
+}
+
+type Prop = { description?: string; enum?: unknown[]; items: { description?: string } }
+
+test('strictSafe moves constraints a strict schema cannot carry into the description', () => {
+  assert.deepEqual(strictSafe(MCP_TOOLS[0]!.parameters), { type: 'object', properties: { url: { type: 'string', description: 'arXiv or alphaXiv URL (format: "uri")' } }, required: ['url'], additionalProperties: false })
+  const gh = strictSafe(MCP_TOOLS[1]!.parameters) as { properties: Record<string, Prop> }
+  assert.equal(gh.properties.per_page!.description, '(minimum: 1, maximum: 100, default: 30)')
+  assert.equal(gh.properties.labels!.items.description, '(pattern: "^[a-z-]+$")')
+  assert.deepEqual(gh.properties.state!.enum, ['open', 'closed', 'all'])
+  for (const k of NOT_STRICT_SAFE) assert.ok(!keysIn(gh).has(k), k)
+  // $ref structure is left alone (pi-ai then sends the tool without strict).
+  assert.deepEqual(strictSafe(MCP_TOOLS[2]!.parameters), MCP_TOOLS[2]!.parameters)
+})
+
+/** A ChatGPT-plan token as Codex reads it: only the account id in its claims matters here. */
+const CODEX_TOKEN = ['e30', Buffer.from(JSON.stringify({ 'https://api.openai.com/auth': { chatgpt_account_id: 'acct-test' } })).toString('base64'), 'sig'].join('.')
+
+/** A request's body with the MCP tools offered too, caught before it goes anywhere. */
+async function payloadWith(model: Model<Api>, tools: Tool[]): Promise<unknown> {
+  // A Codex model is configured per owner (chatgpt.ts): call its API directly.
+  const codex = model.api === 'openai-codex-responses' ? await import('@earendil-works/pi-ai/api/openai-codex-responses') : undefined
+  const models = strictModels((codex ? { streamSimple: codex.streamSimple } : await runtime()) as Models, env)
+  let body: unknown
+  const context = { messages: [createInitialSystemMessage('You are a test.', [...piTools(), ...tools])!, { role: 'user', content: 'hi', timestamp: Date.now() }] }
+  const options = { apiKey: model.provider === 'openai-codex' ? CODEX_TOKEN : 'test-key', onPayload: (p: unknown) => ((body = p), Promise.reject(new Error('caught'))) }
+  await models.streamSimple(model, context as never, options as never).result()
+  assert.ok(body, 'no payload')
+  return body
+}
+
+/** Every tool a request body sends strict, wherever the API puts its tools (Codex: inside input). */
+function strictTools(v: unknown, out: Obj[] = []): Obj[] {
+  if (Array.isArray(v)) for (const x of v) strictTools(x, out)
+  else if (isObj(v)) {
+    if (v.strict === true && (v.parameters || v.input_schema)) out.push(v)
+    else for (const x of Object.values(v)) strictTools(x, out)
+  }
+  return out
+}
+
+for (const [provider, id] of [['openai-codex', 'gpt-6.2-sol'], ['openai', 'o3'], ['anthropic', 'claude-sonnet-5-5'], ['google', 'gemini-2.5-pro'], ['mistral', 'mistral-large-latest']] as const) {
+  test(`MCP schemas go to ${provider} with no keyword its strict mode refuses`, async (t) => {
+    const model = (await runtime()).getModel(provider as never, id as never) as Model<Api> | undefined
+    if (!model) return t.skip(`${provider}/${id} not in the catalog`)
+    const body = await payloadWith(model, MCP_TOOLS)
+    const text = JSON.stringify(body)
+    for (const tool of MCP_TOOLS) assert.ok(text.includes(tool.name), tool.name)
+    const strict = strictTools(body)
+    if (provider === 'openai-codex' || provider === 'openai' || provider === 'anthropic') assert.ok(strict.length > 0, 'no strict tools')
+    for (const s of strict) for (const k of NOT_STRICT_SAFE) assert.ok(!keysIn(s).has(k), `${String(s.name)}: ${k}`)
+    if (provider === 'openai-codex' || provider === 'openai') assert.ok(strict.some((s) => s.name === 'alphaxiv__get_paper_content'), 'alphaxiv is not strict')
+  })
+}
+
+/** A provider that refuses a request when `refuse` returns an error message for its context. */
+async function refusing(refuse: (tools: Tool[]) => string | undefined) {
+  const { createAssistantMessageEventStream } = await import('@earendil-works/pi-ai')
+  const model = (await runtime()).getModel('openai' as never, 'o3' as never) as Model<Api>
+  const base = { role: 'assistant', content: [], api: model.api, provider: model.provider, model: model.id, usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }, timestamp: 0 }
+  const fake = {
+    streamSimple: (_m: unknown, c: { messages: Array<{ toolsAdded?: Tool[] }> }) => {
+      const error = refuse(c.messages[0]!.toolsAdded ?? [])
+      const s = createAssistantMessageEventStream()
+      setTimeout(() => {
+        s.push({ type: 'start', partial: base } as never)
+        if (error) s.push({ type: 'error', reason: 'error', error: { ...base, stopReason: 'error', errorMessage: error } } as never)
+        else s.push({ type: 'done', reason: 'stop', message: { ...base, content: [{ type: 'text', text: 'ok' }], stopReason: 'stop' } } as never)
+        s.end()
+      })
+      return s
+    },
+  }
+  return async (tools: Tool[]) => {
+    const stream = strictModels(fake as unknown as Models, {}).streamSimple(model, { messages: [createInitialSystemMessage('t', tools)!] } as never)
+    const types: string[] = []
+    for await (const e of stream) types.push(e.type)
+    return types
+  }
+}
+
+test('a tool schema the provider refuses: sent again without strict, then without the tool; the rest of the turn goes on', async () => {
+  const name = 'alphaxiv__get_paper_content'
+  const seen: Array<{ offered: boolean; strict: boolean }> = []
+  const run = await refusing((tools) => {
+    const tool = tools.find((t) => t.name === name)
+    seen.push({ offered: !!tool, strict: !!tool?.constrainedSampling })
+    return tool && `Codex error: Invalid schema for function '${name}': At schema path /properties/url, format "uri" is not supported for strict schemas`
+  })
+  const reports: Array<{ tool: string; action: string }> = []
+  configureToolSchemaReport((r) => reports.push(r))
+  try {
+    assert.deepEqual(await run([...piTools(), MCP_TOOLS[0]!]), ['start', 'done'])
+    assert.deepEqual(seen, [{ offered: true, strict: true }, { offered: true, strict: false }, { offered: false, strict: false }])
+    assert.deepEqual(reports.map((r) => [r.tool, r.action]), [[name, 'unstrict'], [name, 'dropped']])
+  } finally {
+    configureToolSchemaReport(undefined)
+  }
+})
+
+test('a schema refusal naming no tool: every tool sent again as given, without strict; a lasting failure still ends the turn', async () => {
+  const strictness: boolean[] = []
+  const run = await refusing((tools) => {
+    strictness.push(tools.some((t) => t.constrainedSampling))
+    return '400 tools.12.custom.input_schema: invalid schema'
+  })
+  assert.deepEqual(await run(piTools()), ['start', 'error'])
+  assert.deepEqual(strictness, [true, false])
+})
+
+test('refusedTool finds the tool a refusal names, and only a real one', () => {
+  const names = ['bash', 'alphaxiv__get_paper_content']
+  assert.equal(refusedTool(`Invalid schema for function 'alphaxiv__get_paper_content': format "uri"`, names), 'alphaxiv__get_paper_content')
+  assert.equal(refusedTool('Invalid schema for function "bash"', names), 'bash')
+  assert.equal(refusedTool(`format "uri" is not supported`, names), undefined)
 })
