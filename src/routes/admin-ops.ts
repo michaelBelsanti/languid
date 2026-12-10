@@ -1,11 +1,11 @@
-// The installation owner's ops pages: /admin/logs, /admin/feedback, /admin/messages and /admin/system.
+// The installation owner's ops pages: /admin/logs, /admin/feedback, /admin/messages, /admin/system and /errors.
 import type http from 'node:http'
 import { adminFeedbackPage, adminLogsPage, adminMessagesPage, adminSystemPage } from '../admin.ts'
 import { type feedbackInbox, type SharedAgent, triageFilter } from '../feedback-triage.ts'
 import { opsAuthority } from '../manager.ts'
 import { KINDS, LEVELS, type OpsLog } from '../ops.ts'
 import { TELEMETRY_RECIPIENT } from '../telemetry.ts'
-import { notFoundPage, sentence, simplePage } from '../web.ts'
+import { esc, notFoundPage, page, sentence, simplePage } from '../web.ts'
 import type { OpsMessages } from '../messages.ts'
 import type { SystemNote } from '../system-note.ts'
 import type { PageCtx, Route } from './ctx.ts'
@@ -28,7 +28,7 @@ export interface AdminOpsDeps {
 }
 
 export function adminOpsRoutes(ctx: PageCtx, deps: AdminOpsDeps): Route[] {
-  const { readState, reads, log, webSession, pageLimit, tooMany, readText, writePage, seeOther, issueNotice, takeNotice } = ctx
+  const { readState, reads, log, webSession, signedInPage, pageLimit, tooMany, readText, writePage, seeOther, issueNotice, takeNotice } = ctx
   const { ops, opsMessages, systemNote, pushSystemNote, feedbackItems, triageFeedback, maintainerDids, sharedWith } = deps
 
   /** `/admin/logs`: the ops events, for the installation owner only (everyone else gets not-found). */
@@ -164,7 +164,51 @@ export function adminOpsRoutes(ctx: PageCtx, deps: AdminOpsDeps): Route[] {
     })
   }
 
+  /** `/errors`: the error reports and feedback owners shared with the maintainer. */
+  async function sharedErrorsRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
+    const who = signedInPage(req, res, ip)
+    if (!who) return
+    // The maintainer's page: everyone else gets not-found, as on /admin.
+    const owner = reads.installOwner()
+    if (!owner || who.did !== owner) return writePage(req, res, notFoundPage(url.pathname))
+    if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>This page only shows reports.</p>'))
+    const agents = await sharedWith(maintainerDids(), 100)
+    const all = agents.flatMap((a) => a.reports.map((r) => ({ ...r, handle: a.handle }))).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
+    const rows = all.length
+      ? `<ul class="rows">` +
+        all
+          .map(
+            (r) =>
+              `<li><span class="what"><code>${esc(r.name)}</code> <span class="tag">${esc(r.source)}</span> ${esc(r.message)}` +
+              `<small>${esc(r.handle)} · ${esc(r.createdAt.replace('T', ' ').slice(0, 16))} UTC${r.method ? ` · ${esc(r.method)}` : ''}${r.provider ? ` · ${esc(r.provider)}/${esc(r.model ?? '')}` : ''}${r.version ? ` · ${esc(r.version)}` : ''}${r.platform ? ` · ${esc(r.platform)}` : ''}</small></span>` +
+              (r.stack ? `<details><summary>Stack</summary><pre>${esc(r.stack)}</pre></details>` : '') +
+              `</li>`,
+          )
+          .join('') +
+        `</ul>`
+      : '<p>None yet.</p>'
+    const css =
+      '<style>.rows{list-style:none;padding:0}.rows li{padding:.5rem 0;border-bottom:1px solid var(--line)}.rows li::before{content:none}' +
+      '.rows small{display:block;color:var(--muted);font-size:.85rem}.rows pre{white-space:pre-wrap;word-break:break-word;font-size:.8rem;max-height:20rem;overflow:auto}' +
+      '.tag{font-size:.75rem;padding:0 .4rem;border-radius:6px;border:1px solid var(--line);color:var(--muted)}</style>'
+    const feedback = agents.flatMap((a) => a.feedback.map((f) => ({ ...f, handle: a.handle }))).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
+    const feedbackRows = feedback.length
+      ? `<h2>Feedback</h2><ul class="rows">` +
+        feedback
+          .map(
+            (f) =>
+              `<li><span class="tag">${esc(f.kind)}</span> <span style="white-space:pre-wrap">${esc(f.text)}</span>` +
+              `<small>${esc(f.handle)} · ${esc(f.createdAt.replace('T', ' ').slice(0, 16))} UTC${f.provider ? ` · ${esc(f.provider)}/${esc(f.model ?? '')}` : ''}${f.version ? ` · ${esc(f.version)}` : ''}</small></li>`,
+          )
+          .join('') +
+        `</ul>`
+      : ''
+    const intro = `<p>${all.length} report${all.length === 1 ? '' : 's'} and ${feedback.length} feedback from ${agents.length} agent${agents.length === 1 ? '' : 's'}, shared with you.</p>`
+    return writePage(req, res, page(200, 'Error reports · Languid', `${css}<h1>Error reports</h1>${intro}${feedbackRows}${feedback.length ? '<h2>Errors</h2>' : ''}${rows}`, { app: true, path: '/errors' }))
+  }
+
   return [
+    { match: (url) => url.pathname === '/errors', handle: sharedErrorsRequest },
     { match: (url) => url.pathname === '/admin/system', handle: adminSystemRequest },
     { match: (url) => url.pathname === '/admin/logs', handle: adminLogsRequest },
     { match: (url) => url.pathname === '/admin/feedback', handle: adminFeedbackRequest },

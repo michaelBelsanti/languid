@@ -12309,54 +12309,6 @@ export function createService(opts: ServeOptions) {
 
 
   /**
-   * `/admin`: owners' model budgets and new invites, for the installation owner only. Anyone else,
-   * signed in or not, gets the not-found page, so the page doesn't say it exists. Changes are
-   * same-origin form posts, like the other pages.
-   */
-  /** /errors: the error reports owners shared with whoever is signed in. */
-  async function sharedErrorsRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
-    const who = signedInPage(req, res, ip)
-    if (!who) return
-    // The maintainer's page: everyone else gets not-found, as on /admin.
-    const owner = reads.installOwner()
-    if (!owner || who.did !== owner) return writePage(req, res, notFoundPage(url.pathname))
-    if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>This page only shows reports.</p>'))
-    const agents = await sharedWith(readsAs(who.did), 100)
-    const all = agents.flatMap((a) => a.reports.map((r) => ({ ...r, handle: a.handle }))).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
-    const rows = all.length
-      ? `<ul class="rows">` +
-        all
-          .map(
-            (r) =>
-              `<li><span class="what"><code>${esc(r.name)}</code> <span class="tag">${esc(r.source)}</span> ${esc(r.message)}` +
-              `<small>${esc(r.handle)} · ${esc(r.createdAt.replace('T', ' ').slice(0, 16))} UTC${r.method ? ` · ${esc(r.method)}` : ''}${r.provider ? ` · ${esc(r.provider)}/${esc(r.model ?? '')}` : ''}${r.version ? ` · ${esc(r.version)}` : ''}${r.platform ? ` · ${esc(r.platform)}` : ''}</small></span>` +
-              (r.stack ? `<details><summary>Stack</summary><pre>${esc(r.stack)}</pre></details>` : '') +
-              `</li>`,
-          )
-          .join('') +
-        `</ul>`
-      : '<p>None yet.</p>'
-    const css =
-      '<style>.rows{list-style:none;padding:0}.rows li{padding:.5rem 0;border-bottom:1px solid var(--line)}.rows li::before{content:none}' +
-      '.rows small{display:block;color:var(--muted);font-size:.85rem}.rows pre{white-space:pre-wrap;word-break:break-word;font-size:.8rem;max-height:20rem;overflow:auto}' +
-      '.tag{font-size:.75rem;padding:0 .4rem;border-radius:6px;border:1px solid var(--line);color:var(--muted)}</style>'
-    const feedback = agents.flatMap((a) => a.feedback.map((f) => ({ ...f, handle: a.handle }))).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
-    const feedbackRows = feedback.length
-      ? `<h2>Feedback</h2><ul class="rows">` +
-        feedback
-          .map(
-            (f) =>
-              `<li><span class="tag">${esc(f.kind)}</span> <span style="white-space:pre-wrap">${esc(f.text)}</span>` +
-              `<small>${esc(f.handle)} · ${esc(f.createdAt.replace('T', ' ').slice(0, 16))} UTC${f.provider ? ` · ${esc(f.provider)}/${esc(f.model ?? '')}` : ''}${f.version ? ` · ${esc(f.version)}` : ''}</small></li>`,
-          )
-          .join('') +
-        `</ul>`
-      : ''
-    const intro = `<p>${all.length} report${all.length === 1 ? '' : 's'} and ${feedback.length} feedback from ${agents.length} agent${agents.length === 1 ? '' : 's'}, shared with you.</p>`
-    return writePage(req, res, page(200, 'Error reports · Languid', `${css}<h1>Error reports</h1>${intro}${feedbackRows}${feedback.length ? '<h2>Errors</h2>' : ''}${rows}`, { app: true, path: '/errors' }))
-  }
-
-  /**
    * Delete every test owner (/admin's Test onboarding) for good: their agents' accounts and their
    * own account on this PDS, then everything state keeps by their DID. Only owners marked `test`.
    */
@@ -14806,7 +14758,6 @@ export function createService(opts: ServeOptions) {
     }
     const hookId = hookIdOf(url.pathname)
     if (hookId) return hookRequest(hookId, req, res, ip)
-    if (url.pathname === '/errors') return sharedErrorsRequest(url, req, res, ip)
     // Agent pages live at /agents/<handle>/...; the routes below go by name, so a handle is swapped for its agent's name
     // here. An older /agents/<name>/... link, opened by its owner, is sent to the handle form; other methods (the chat's
     // calls from a page loaded before) are served at either.
