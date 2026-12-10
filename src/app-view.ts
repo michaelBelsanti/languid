@@ -6,7 +6,7 @@ import type { MachineTrigger } from './records.ts'
 import { triggerWords } from './machines.ts'
 import { recordQuestion } from './record-card.ts'
 import { cadence } from './schedules-page.ts'
-import { callIntention, lowerFirst, TOOL_LABEL } from './web.ts'
+import { callIntention, callSummary, lowerFirst, TOOL_LABEL } from './web.ts'
 import { XRPC_CALL, xrpcCallView } from './xrpc-view.ts'
 
 /** A waiting action in words: the question ("Scout would like to reply on Bluesky"), where and with what, and Always allow's label. */
@@ -84,5 +84,28 @@ export type AppItem =
   | { kind: 'you'; text: string; at: string; from?: string }
   | { kind: 'routine'; name: string; goal: string; at: string }
   | { kind: 'task'; title: string; outcome: string; reply: string; at: string }
-  /** What the agent said, and how many steps (tool calls) it took since the last thing it said. */
-  | { kind: 'reply'; text: string; at: string; steps: number; error?: string }
+  /** What the agent said, and the steps (tool calls) it took since the last thing it said, folded as the web chat folds them. */
+  | { kind: 'reply'; text: string; at: string; steps: number; calls: AppStep[]; error?: string }
+
+/** One step as the chat's fold line says it: what it did in words, the call itself, where, and how it went. */
+export interface AppStep {
+  /** The agent's reason, or what the call does ("Read the ops log"). */
+  what: string
+  /** The call itself, shown in monospace (`rm drafts/*.md`, a path, a URL). */
+  call: string
+  /** The tool in words (Web page, Memory, bash) and the computer it ran on. */
+  where: string
+  /** done, failed, or running (no result yet). */
+  status: 'done' | 'failed' | 'running'
+  /** Its output, cut short. */
+  output?: string
+}
+
+export function appStep(tool: string, argumentsJson: string, computer: string | undefined, result: { output: string; isError: boolean } | undefined): AppStep {
+  const call = callSummary(tool, argumentsJson)
+  const what = callIntention(argumentsJson) ?? call
+  const where = `${TOOL_LABEL[tool] ?? tool}${computer ? ` on ${computer}` : ''}`
+  const status = !result ? 'running' : result.isError ? 'failed' : 'done'
+  const output = result?.output ? (result.output.length > 2000 ? `${result.output.slice(0, 2000)}…` : result.output) : undefined
+  return { what, call, where, status, ...(output ? { output } : {}) }
+}

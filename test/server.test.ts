@@ -272,6 +272,8 @@ test('service records turns, compiles context, and runs tools', { skip: skipWith
   // Apps read the thread as items: the two tool calls fold into a count on the reply after them (src/app-view.ts).
   const items = (await client.threadItems(thread)).items
   assert.deepEqual(items.slice(-2).map((i) => (i.kind === 'reply' ? [i.kind, i.text, i.steps] : [i.kind])), [['reply', 'Checking.', 0], ['reply', 'There is one file.', 2]])
+  const last = items.at(-1)
+  assert.ok(last?.kind === 'reply' && last.calls.map((c) => [c.what, c.status].join(' ')).join(', ') === 'Test the tool done, Test the tool failed', 'each step in words, with how it went')
   // Home for apps: a greeting, three ideas, the agent and its state; threads carry no state once their runs are done.
   const picker = await client.modelPicker()
   assert.equal(picker.current.id, faux.getModel().id, 'the agent is on the model the test set')

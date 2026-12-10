@@ -236,7 +236,7 @@ import type { AgentActivity } from './signups.ts'
 import { describeRequest, describeScope, needsSignIn, onlySpaces, REQUEST_SCOPES, requestsOf, requestText, type ScopeChange } from './scope-change.ts'
 import { checkScopeChange, lexiconDoc, lexiconPublished } from './scope-check.ts'
 import { ACCOUNT_WRITE_TOOLS, learnLexicon, postsToRead, recordCard, recordWrite } from './record-card.ts'
-import { approvalWords, routineWhen, type AppItem } from './app-view.ts'
+import { appStep, approvalWords, routineWhen, type AppItem, type AppStep } from './app-view.ts'
 import type { CardNode } from './machine-card.ts'
 import { outsideApproval, outsideThread } from './thread-origin.ts'
 import { sweepTempFiles } from './durable.ts'
@@ -9205,12 +9205,22 @@ export function createService(opts: ServeOptions) {
    * not the prompt the agent got; the agent's tool calls fold into a count on the reply that follows them.
    */
   function appItems(h: Harness, thread: string, viewer: string): { items: AppItem[]; hidden: number } {
-    const calls = new Map<string, number>()
-    for (const c of h.calls) calls.set(c.value.message, (calls.get(c.value.message) ?? 0) + 1)
+    // This thread's calls by message, each with its result: one pass over each.
+    const mine = new Set<string>()
+    for (const m of h.messages) if (m.value.thread === thread && m.value.role !== 'user') mine.add(m.rkey)
+    const calls = new Map<string, AppStep[]>()
+    const resultOf = new Map<string, Harness['results'][number]>()
+    for (const r of h.results) if (!resultOf.has(r.value.call)) resultOf.set(r.value.call, r)
+    for (const c of [...h.calls].filter((c) => mine.has(c.value.message)).sort((a, b) => a.value.index - b.value.index)) {
+      const r = resultOf.get(c.rkey)
+      const list = calls.get(c.value.message) ?? []
+      list.push(appStep(c.value.tool, c.value.argumentsJson, r?.value.computer ?? c.value.assignedComputer, r ? { output: r.value.output, isError: r.value.isError } : undefined))
+      calls.set(c.value.message, list)
+    }
     const wakeups = new Map(h.recordsOf<Wakeup>(NSID.wakeup).map((w) => [w.uri, w]))
     const machines = new Map(h.recordsOf<Machine>(NSID.machine).map((m) => [m.uri, m]))
     const all: AppItem[] = []
-    let steps = 0
+    let steps: AppStep[] = []
     let last = ''
     for (const m of h.messages) {
       if (m.value.thread !== thread) continue
@@ -9225,19 +9235,19 @@ export function createService(opts: ServeOptions) {
           const t = taskResult(h, m.value.task, text)
           all.push({ kind: 'task', title: t.title, outcome: t.outcome, reply: t.reply, at })
         } else all.push({ kind: 'you', text, at, ...(m.value.author === viewer ? {} : { from: h.handles.get(m.value.author) ?? m.value.author }) })
-        steps = 0
+        steps = []
         continue
       }
       // A message's words come before its own tool calls, so those count toward what it says next.
       const error = m.value.stopReason === 'aborted' ? 'stopped' : m.value.stopReason === 'error' ? (m.value.errorMessage ?? 'the model call failed') : undefined
       if (text || error) {
-        all.push({ kind: 'reply', text, at, steps, ...(error ? { error } : {}) })
-        steps = 0
+        all.push({ kind: 'reply', text, at, steps: steps.length, calls: steps, ...(error ? { error } : {}) })
+        steps = []
       }
-      steps += calls.get(m.rkey) ?? 0
+      steps.push(...(calls.get(m.rkey) ?? []))
     }
     // Steps after the last thing it said (a run that ended on a tool call): a reply with no words.
-    if (steps) all.push({ kind: 'reply', text: '', at: last, steps })
+    if (steps.length) all.push({ kind: 'reply', text: '', at: last, steps: steps.length, calls: steps })
     const hidden = Math.max(0, all.length - CHAT_ITEMS_SHOWN)
     return { items: all.slice(hidden), hidden }
   }
