@@ -7131,7 +7131,26 @@ export const CHAT_JS = String.raw`(() => {
   // thread up, which asks again for whatever was waiting. The service resumes it too; whichever
   // asks first starts it and the other follows the same run.
   function lost() {
-    for (const box of log.querySelectorAll('.approval .buttons')) box.replaceWith(el('div', 'answer', 'Not answered before the restart'))
+    // An open question outlives a restart: the service keeps it waiting under the run it picks up. The page reloads
+    // to show it bound to that run, buttons and all (the draft is kept), rather than calling it unanswered
+    // (Cameron, 2026-12-09: "Approvals should have absolutely nothing to do with restarts").
+    if (log.querySelector('.approval .buttons')) {
+      // Once a minute at most: if the reloaded page still can't find the run, the buttons stay and a press says so.
+      let last = 0
+      try { last = Number(sessionStorage.getItem('languid:lost-reload')) || 0 } catch {}
+      if (!pending.length && Date.now() - last > 60000) {
+        try { sessionStorage.setItem('languid:lost-reload', String(Date.now())) } catch {}
+        return location.reload()
+      }
+      for (const box of log.querySelectorAll('.approval .buttons')) {
+        const again = el('button', '', 'Show it again')
+        again.type = 'button'
+        again.addEventListener('click', () => location.reload())
+        const row = el('div', 'buttons')
+        row.appendChild(again)
+        box.replaceWith(row)
+      }
+    }
     finish({ status: 'done' })
     if (log.querySelector('.resume')) return
     pickUp(add(resumeNode(true)))

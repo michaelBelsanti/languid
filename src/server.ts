@@ -3517,6 +3517,16 @@ export function createService(opts: ServeOptions) {
   }
 
   /** A run of the caller's, by id; someone else's is not found. */
+  /** The caller's live run of `agent` that waits on the call the approve body names (peeked, so the route reads it again). */
+  async function runWaitingOn(req: http.IncomingMessage, agent: string, caller: { did: string }): Promise<Run> {
+    const body = await readJson(req, MAX_BODY.register)
+    ;(req as { languidBody?: unknown }).languidBody = body
+    const id = typeof body?.id === 'string' ? body.id : ''
+    const r = runs.list().find((x) => x.owner === caller.did && x.agent === agent && x.status === 'running' && runs.controls(x.id)?.approvals.has(id))
+    if (!r) throw new XrpcHttpError(404, 'RunNotFound', 'that question is no longer waiting')
+    return r
+  }
+
   function ownRun(id: unknown, caller: { did: string }) {
     const r = typeof id === 'string' ? runs.get(id) : undefined
     if (!r || r.owner !== caller.did) throw new XrpcHttpError(404, 'RunNotFound', `no run ${id}`)
@@ -8494,7 +8504,10 @@ export function createService(opts: ServeOptions) {
       }
       if (rest[0] === 'runs' && rest.length >= 2) {
         own()
-        const r = ownRun(rest[1], caller)
+        // An answer for a run a restart replaced: the question waits on under the run that picked it up, so it goes there
+        // (Cameron, 2026-12-09: "Approvals should have absolutely nothing to do with restarts").
+        const answering = req.method === 'POST' && rest.length === 3 && rest[2] === 'approve'
+        const r = answering && !runs.get(String(rest[1])) ? await runWaitingOn(req, name, caller) : ownRun(rest[1], caller)
         if (r.agent !== name) throw new XrpcHttpError(404, 'RunNotFound', `no run ${rest[1]}`)
         if (req.method === 'GET' && rest.length === 2) {
           // The page draws calls that change a file as a diff, worked out here.
@@ -8521,7 +8534,7 @@ export function createService(opts: ServeOptions) {
           return send(200, { ...st, events: shown, ...(thread?.value.named ? { title: thread.value.title } : {}) })
         }
         if (req.method === 'POST' && rest.length === 3 && rest[2] === 'approve') {
-          const { id, approved, always, edits, notNow } = await readJson(req, MAX_BODY.register)
+          const { id, approved, always, edits, notNow } = ((req as { languidBody?: unknown }).languidBody as Awaited<ReturnType<typeof readJson>> | undefined) ?? (await readJson(req, MAX_BODY.register))
           const asked = r.events.findLast((e) => e.type === 'approval' && e.id === id) as Extract<RunEvent, { type: 'approval' }> | undefined
           const hh = await store(name, caller.did)
           const { rule } = await answerCall(hh, r, id, approved === true, always === true, { by: caller.did, via: 'web' }, { edits, notNow: notNow === true })
