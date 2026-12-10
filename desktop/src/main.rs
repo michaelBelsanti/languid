@@ -1371,6 +1371,9 @@ impl Languid {
                         .border_color(t.line)
                         .font_family(DISPLAY)
                         .text_size(px(T_XS))
+                        // Comfortaa sits low in its line: a line as tall as the letter, lifted a pixel, centres it.
+                        .line_height(px(T_XS))
+                        .pb(px(1.))
                         .text_color(t.fg)
                         .child(initial),
                 )
