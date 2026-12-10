@@ -653,8 +653,8 @@ export class LanguidClient {
    * reward/<part>, …), checkpoints, cost in dollars and status. `run` is a key or a name; a new name makes the run
    * (with base and method).
    */
-  async trainLog(input: { agent: string; run: string; base?: string; method?: string; status?: 'running' | 'done' | 'failed'; cost?: number; lossBatch?: number; removeCheckpoints?: number[]; step?: number; steps?: number; points?: { step: number; values: Record<string, number> }[]; checkpoints?: { step: number; sampler: string; name?: string }[] }) {
-    return this.post<{ key: string; status: string; created: boolean }>('ai.languid.train.log', input)
+  async trainLog(input: { agent: string; run: string; base?: string; method?: string; status?: 'running' | 'done' | 'failed'; cost?: number; lossBatch?: number; removeCheckpoints?: number[]; step?: number; steps?: number; points?: { step: number; values: Record<string, number> }[]; checkpoints?: { step: number; sampler: string; name?: string }[]; rollouts?: unknown[] }) {
+    return this.post<{ key: string; status: string; created: boolean; rollouts?: number }>('ai.languid.train.log', input)
   }
 
   /** Score a run's checkpoints and, when missing or stale, the agent's current model, in the background. */
@@ -754,6 +754,11 @@ export class LanguidClient {
   /** Stretches of the agent's history never trained on: add one (from, to, why), clear them, or read them. */
   async trainExcluded(input: { agent: string; from?: string; to?: string; why?: string; clear?: boolean }) {
     return this.post<{ agent: string; excluded: { from: string; to: string; why?: string }[]; says: string }>('ai.languid.train.setExcluded', input)
+  }
+
+  /** One step's rollouts on a run (src/rollouts.ts): its numbers and each rollout. */
+  async trainRollouts(key: string, step: number) {
+    return this.get<{ step: number; stats: Record<string, unknown>; rollouts: import('./rollouts.ts').Rollout[] }>('ai.languid.train.getRollouts', { key, step })
   }
 
   /** Mark a moment bad for validating the agent's checks: a thread key, or an episode id. */

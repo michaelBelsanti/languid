@@ -2,6 +2,7 @@
 // Mockup Cameron picked on 2026-12-09 (its own rail item).
 
 import { validationLine } from './episode-checks.ts'
+import { rolloutsLine, type Rollout } from './rollouts.ts'
 import { ABSOLUTE_BARS, BASES, checkName, STOP_BAR, lastPointStep, METHODS, runStatusLine, READY_METHODS, TRAINING_PATH, type GateState, type Promotion, type RunView, type TrainCheckpoint, type TrainRun } from './training.ts'
 import { CHEVRON, KIT_CSS, notice, section, tag } from './ui-kit.ts'
 import { ago, esc, toast, page, type Page } from './web.ts'
@@ -50,6 +51,8 @@ const CSS =
   '.tr-confirm-box{position:absolute;right:0;top:calc(100% + var(--s-2));z-index:2;width:16rem;padding:var(--s-3);background:var(--bg);border:var(--hairline) solid var(--muted);border-radius:var(--r-block)}' +
   '.tr-confirm-box p{margin:0 0 var(--s-3);font-size:var(--t-sm)}.tr-confirm-box form{display:flex;justify-content:flex-end}' +
   '.tr-era{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2);margin:0 0 var(--s-3);padding:0 var(--s-2)}.tr-era-label{font-size:var(--t-sm);font-weight:600}.tr-era label{display:inline-flex;align-items:center;gap:var(--s-1);font-size:var(--t-sm);color:var(--muted)}.tr-era input{height:var(--control);font:inherit;font-size:var(--t-sm)}.tr-era button{height:var(--control)}.tr-era .k-sub{flex-basis:100%;font-size:var(--t-sm);color:var(--muted)}' +
+  '.tr-sort{display:flex;gap:var(--s-4);margin:0 0 var(--s-3);font-size:var(--t-sm)}.tr-sort a{color:var(--muted);text-decoration:none}.tr-sort a[aria-current]{color:var(--fg);font-weight:var(--w-medium);text-decoration:underline;text-underline-offset:.3em}.tr-stepnav{display:flex;gap:var(--s-2)}' +
+  '.tr-ros>li.tr-ro{display:grid;gap:var(--s-2);padding:var(--s-3) var(--s-2)}.tr-ro-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--s-2) var(--s-4)}.tr-reward{font-size:var(--t-md);font-weight:var(--w-medium);font-variant-numeric:tabular-nums}.tr-ro .tr-tags{display:flex;flex-wrap:wrap;gap:var(--s-1)}.tr-ro-prompt{margin:0;font-size:var(--t-sm);color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere}.tr-ro-reply{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}.tr-ro-calls{list-style:none;margin:0;padding:0;font-size:var(--t-sm)}.tr-ro-calls li{margin:0;padding:0;text-indent:0;overflow-wrap:anywhere}.tr-ro-calls li::before{content:none}.tr-args{color:var(--muted)}' +
   '.tr-base{display:block;font-size:var(--t-sm);color:var(--muted);padding-top:var(--s-1)}' +
   '.tr-disp{padding:0 var(--s-2) var(--s-3)}.tr-disp ul{list-style:none;margin:0;padding:0;display:grid;gap:var(--s-3)}.tr-disp li{margin:0;padding:var(--s-3);border:var(--hairline) solid var(--hair);border-radius:var(--r-block)}.tr-disp li::before{content:none}' +
   '.tr-disp blockquote{margin:0 0 var(--s-2);padding-left:var(--s-3);border-left:2px solid var(--hair);color:var(--muted);font-size:var(--t-sm);white-space:pre-wrap}.tr-disp p{margin:0;white-space:pre-wrap}' +
@@ -397,6 +400,49 @@ export interface RunPageView {
 }
 
 
+/**
+ * One step of a run, inside (Cameron, 2026-12-10: "Can I see examples of what's happening inside the run?"): its
+ * numbers (rollouts, groups, flat groups, reward), then each rollout as a row: reward, its parts, the checks it
+ * passed and failed, what it answered (muted), what it said and the calls it made. Best, Worst or All.
+ */
+export function stepPage(v: { key: string; name: string; step: { step: number; count: number; groups: number; flat: number; mean: string; best: string; worst: string }; steps: number[]; rollouts: Rollout[]; sort: 'all' | 'best' | 'worst' }): Page {
+  const s = v.step
+  const list = v.sort === 'best' ? [...v.rollouts].sort((a, b) => b.reward - a.reward) : v.sort === 'worst' ? [...v.rollouts].sort((a, b) => a.reward - b.reward) : [...v.rollouts].sort((a, b) => (a.group ?? '').localeCompare(b.group ?? ''))
+  // Flat groups: every rollout of the case got the same reward, so it taught nothing.
+  const by = new Map<string, number[]>()
+  for (const r of v.rollouts) if (r.group) by.set(r.group, [...(by.get(r.group) ?? []), r.reward])
+  const flat = new Set([...by].filter(([, g]) => g.length >= 2 && Math.max(...g) - Math.min(...g) < 1e-9).map(([k]) => k))
+  const href = (sort: string) => `${TRAINING_PATH}/${v.key}/steps/${s.step}${sort === 'all' ? '' : `?sort=${sort}`}`
+  const tabs = `<nav class="tr-sort" aria-label="Order">${(['all', 'best', 'worst'] as const).map((k) => `<a href="${href(k)}"${v.sort === k ? ' aria-current="page"' : ''}>${k === 'all' ? 'All' : k === 'best' ? 'Best' : 'Worst'}</a>`).join('')}</nav>`
+  const at = v.steps.indexOf(s.step)
+  const prev = at > 0 ? v.steps[at - 1] : undefined
+  const next = at >= 0 && at < v.steps.length - 1 ? v.steps[at + 1] : undefined
+  const nav = `<span class="tr-stepnav">${prev !== undefined ? `<a class="k-btn" href="${TRAINING_PATH}/${v.key}/steps/${prev}">Step ${prev}</a>` : ''}${next !== undefined ? `<a class="k-btn" href="${TRAINING_PATH}/${v.key}/steps/${next}">Step ${next}</a>` : ''}</span>`
+  const row = (r: Rollout) => {
+    const parts = Object.entries(r.components ?? {}).map(([k, x]) => `<span>${esc(k)} <b>${esc(x.toFixed(2))}</b></span>`).join('')
+    const checks = (r.checks ?? []).map((c) => tag(checkName(c.name), c.passed ? 'on' : c.flagged ? undefined : 'bad')).join('')
+    const calls = (r.calls ?? []).map((c) => `<li><code>${esc(c.name)}</code>${c.args !== undefined ? ` <span class="tr-args">${esc(clipText(JSON.stringify(c.args), 300))}</span>` : ''}${c.isError ? ` ${tag('error', 'bad')}` : ''}</li>`).join('')
+    return (
+      `<li class="tr-ro"><div class="tr-ro-head"><span class="tr-reward">${esc(r.reward.toFixed(2))}</span>${parts ? `<span class="tr-nums">${parts}</span>` : ''}` +
+      `${r.group ? `<span class="k-sub" title="${esc(r.group)}">group ${esc(clipText(r.group, 24))}${flat.has(r.group) ? ' · flat' : ''}</span>` : ''}</div>` +
+      (checks ? `<div class="tr-tags">${checks}</div>` : '') +
+      (r.prompt ? `<p class="tr-ro-prompt">${esc(clipText(r.prompt, 600))}</p>` : '') +
+      (calls ? `<ul class="tr-ro-calls">${calls}</ul>` : '') +
+      `<p class="tr-ro-reply">${r.reply ? esc(r.reply) : '<span class="k-sub">No reply</span>'}</p></li>`
+    )
+  }
+  const meta = [`${s.count} rollouts`, s.groups ? `${s.groups} groups` : '', s.groups ? `${s.flat} flat` : '', `reward ${Number(s.mean).toFixed(2)} (${Number(s.worst).toFixed(2)} to ${Number(s.best).toFixed(2)})`].filter(Boolean).join(' · ')
+  return page(
+    200,
+    `Step ${s.step} · ${v.name} · Training · Languid`,
+    `${KIT_CSS}${CSS}<p class="k-crumb"><a href="${TRAINING_PATH}">Training</a> / <a href="${TRAINING_PATH}/${v.key}">${esc(v.name)}</a></p><div class="k-head"><div><h1>Step ${s.step}</h1><p>${esc(meta)}</p></div><div class="k-acts">${nav}</div></div>` +
+      section('Rollouts', `${tabs}<ul class="k-list tr-ros">${list.map(row).join('')}</ul>`),
+    { path: TRAINING_PATH, app: true },
+  )
+}
+
+const clipText = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1)}…` : t)
+
 export function runPage(v: RunPageView): Page {
   // One purpose (Cameron, 2026-12-10: "can we improve the simplicity and functionality of this page"): does this run
   // make a checkpoint that passes the gate, and use it. The run and where it came from, its curve, then one row per
@@ -477,11 +523,21 @@ export function runPage(v: RunPageView): Page {
     'Checkpoints',
     v.view.checkpoints.length ? `<ul class="k-list">${[...v.view.checkpoints].sort((p, q) => q.step - p.step).map(row).join('')}</ul><p class="k-tip">${esc(bars)}</p>` : `<p class="k-empty">No checkpoints yet.</p>`,
   )
+  // What happened inside it: each step's rollouts, newest first, each opening its own page.
+  const steps = [...(run.rollouts ?? [])].sort((p, q) => q.step - p.step)
+  const per = rolloutsLine(steps)
+  const stepRow = (s: NonNullable<TrainRun['rollouts']>[number]) =>
+    `<li><a class="k-row" href="${TRAINING_PATH}/${key}/steps/${s.step}"><span class="k-main"><span class="k-title">Step ${s.step}</span>` +
+    `<span class="k-sub">${s.count} rollouts${s.groups ? ` · ${s.groups} groups${s.flat ? ` · ${s.flat} flat` : ''}` : ''}</span></span>` +
+    `<span class="k-meta">reward ${esc(Number(s.mean).toFixed(2))}</span>${CHEVRON}</a></li>`
+  const inside = steps.length
+    ? section('Rollouts', `<ul class="k-list">${steps.slice(0, 30).map(stepRow).join('')}</ul>${steps.length > 30 ? `<p class="k-tip">The newest 30 of ${steps.length} steps.</p>` : ''}`)
+    : ''
   const err = run.status === 'failed' && run.error ? notice({ text: run.error, error: true }) : ''
   return page(
     200,
     `${run.name} · Training · Languid`,
-    `${KIT_CSS}${CSS}<p class="k-crumb"><a href="${TRAINING_PATH}">Training</a></p><div class="k-head"><div><h1>${esc(run.name)} ${state}</h1><p>${meta}</p></div><div class="k-acts">${acts}</div></div>${toast(v.notice)}${err}${chart}${ckpts}`,
+    `${KIT_CSS}${CSS}<p class="k-crumb"><a href="${TRAINING_PATH}">Training</a></p><div class="k-head"><div><h1>${esc(run.name)} ${state}</h1><p>${meta}${per ? ` · ${esc(per)}` : ''}</p></div><div class="k-acts">${acts}</div></div>${toast(v.notice)}${err}${chart}${ckpts}${inside}`,
     { path: TRAINING_PATH, app: true },
   )
 }

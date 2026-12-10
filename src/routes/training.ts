@@ -1,6 +1,6 @@
 // /training: the owner's training runs (src/training.ts). Gated to LANGUID_TRAINING_HANDLES.
 import type http from 'node:http'
-import { newRunPage, runPage, trainingPage } from '../training-page.ts'
+import { newRunPage, runPage, stepPage, trainingPage } from '../training-page.ts'
 import { runFromForm, Training, TRAINING_PATH, type GateState, type RunView } from '../training.ts'
 import { notFoundPage, sentence, simplePage } from '../web.ts'
 import type { PageCtx, Route } from './ctx.ts'
@@ -125,6 +125,15 @@ export function trainingRoutes(ctx: PageCtx, deps: TrainingDeps): Route[] {
       if (!v) return writePage(req, res, notFoundPage(url.pathname))
       const { checkPage } = await import('../training-page.ts')
       return writePage(req, res, checkPage({ ...v, notice: noticeFor(path) }))
+    }
+    // One step's rollouts: /training/<key>/steps/<n>.
+    const st = /^\/training\/([a-z2-7]{13})\/steps\/(\d{1,7})$/.exec(path)
+    if (st) {
+      const got = await training.rollouts(who.did, st[1], Number(st[2])).catch((e: unknown) => void log(`training: rollouts ${st[1]}/${st[2]}: ${e instanceof Error ? e.message : e}`))
+      const v = got ? await training.get(who.did, st[1]) : undefined
+      if (!got || !v) return writePage(req, res, notFoundPage(url.pathname))
+      const sort = url.searchParams.get('sort')
+      return writePage(req, res, stepPage({ key: st[1], name: v.run.name, step: got.step, steps: (v.run.rollouts ?? []).map((s) => s.step), rollouts: got.rollouts, sort: sort === 'best' || sort === 'worst' ? sort : 'all' }))
     }
     const key = /^\/training\/([a-z2-7]{13})$/.exec(path)?.[1]
     const view = key ? await training.get(who.did, key) : undefined

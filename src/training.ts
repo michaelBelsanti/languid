@@ -46,7 +46,21 @@ export const BASES = [
 export type RunStatus = 'queued' | 'running' | 'done' | 'failed' | 'stopped'
 
 /** ai.languid.train.run, rkey self. */
+/** One step's rollouts on the run record: their numbers (as text: records hold no floats) and the blob that holds them (src/rollouts.ts). */
+export interface RolloutStep {
+  step: number
+  count: number
+  groups: number
+  flat: number
+  mean: string
+  best: string
+  worst: string
+  blob: unknown
+}
+
 export interface TrainRun {
+  /** Each step's rollouts, newest ROLLOUT_STEPS (src/rollouts.ts). */
+  rollouts?: RolloutStep[]
   owner: string
   /** The agent the run is for, by name, and its DID. */
   agent: string
@@ -384,8 +398,71 @@ export class Training {
     return { key: next.key, run }
   }
 
+  /** One write at a time to a run's record (a report and its rollouts arrive together). */
+  private writes = new Map<string, Promise<unknown>>()
+  private serial<T>(key: string, fn: () => Promise<T>): Promise<T> {
+    const next = (this.writes.get(key) ?? Promise.resolve()).then(fn, fn)
+    // The caller sees the failure through `next`; the chain only waits for it to settle.
+    const done = next.then(
+      () => undefined,
+      () => undefined,
+    )
+    this.writes.set(key, done)
+    void done.then(() => this.writes.get(key) === done && this.writes.delete(key))
+    return next
+  }
+
+  /**
+   * Keep rollouts (src/rollouts.ts): per step, merged with what the step had, as a private blob in the run's space,
+   * its numbers on the run record. Only on a run of this owner's.
+   */
+  async addRollouts(owner: string, key: string, rollouts: import('./rollouts.ts').Rollout[]): Promise<RolloutStep[]> {
+    if (!rollouts.length) return []
+    const { mergeRollouts, stepStats, ROLLOUT_STEPS } = await import('./rollouts.ts')
+    return this.serial(key, async () => {
+      const view = await this.get(owner, key)
+      if (!view) throw new Error('no such run')
+      const a = await this.authority()
+      const steps = new Map((view.run.rollouts ?? []).map((s) => [s.step, s]))
+      const added: RolloutStep[] = []
+      for (const step of [...new Set(rollouts.map((r) => r.step))]) {
+        const had = steps.get(step) ? await this.readRollouts(view.space, steps.get(step)!.blob) : []
+        const all = mergeRollouts(had, rollouts.filter((r) => r.step === step))
+        const blob = (await a.call<{ blob: unknown }>('com.atproto.repo.uploadBlob', { body: { rollouts: all } })).blob
+        const st = stepStats(step, all)
+        const s: RolloutStep = { step, count: st.count, groups: st.groups, flat: st.flat, mean: st.mean.toFixed(4), best: st.best.toFixed(4), worst: st.worst.toFixed(4), blob }
+        steps.set(step, s)
+        added.push(s)
+      }
+      const list = [...steps.values()].sort((x, y) => x.step - y.step).slice(-ROLLOUT_STEPS)
+      await (await this.repo(key)).put(NSID.trainRun, 'self', encodeRun({ ...view.run, rollouts: list, updatedAt: now() }))
+      return added
+    })
+  }
+
+  private async readRollouts(space: string, blob: unknown): Promise<import('./rollouts.ts').Rollout[]> {
+    const ref = (blob as { ref?: { $link?: string } | string } | undefined)?.ref
+    const cid = typeof ref === 'string' ? ref : ref?.$link
+    if (!cid) return []
+    const a = await this.authority()
+    const got = (await a.call('com.atproto.space.getBlob', { params: { space, repo: a.did, cid } })) as { rollouts?: import('./rollouts.ts').Rollout[] }
+    return got.rollouts ?? []
+  }
+
+  /** One step's rollouts. Only on a run of this owner's; undefined when the step has none. */
+  async rollouts(owner: string, key: string, step: number): Promise<{ step: RolloutStep; rollouts: import('./rollouts.ts').Rollout[] } | undefined> {
+    const view = await this.get(owner, key)
+    const s = view?.run.rollouts?.find((x) => x.step === step)
+    if (!view || !s) return undefined
+    return { step: s, rollouts: await this.readRollouts(view.space, s.blob) }
+  }
+
   /** What a worker reports: progress, loss points, a checkpoint, the end. Only on a run of this owner's. */
   async report(owner: string, key: string, r: Report): Promise<TrainRun> {
+    return this.serial(key, () => this.reportNow(owner, key, r))
+  }
+
+  private async reportNow(owner: string, key: string, r: Report): Promise<TrainRun> {
     const view = await this.get(owner, key)
     if (!view) throw new Error('no such run')
     const repo = await this.repo(key)
@@ -443,6 +520,10 @@ export class Training {
 
   /** Record the agent's current model's scores on the run. */
   async setCurrent(owner: string, key: string, current: Scores) {
+    return this.serial(key, () => this.setCurrentNow(owner, key, current))
+  }
+
+  private async setCurrentNow(owner: string, key: string, current: Scores) {
     const view = await this.get(owner, key)
     if (!view) throw new Error('no such run')
     const { currentAttempt: _was, ...run } = view.run
@@ -460,6 +541,10 @@ export class Training {
 
   /** Keep a history run's built examples in its space, a blob per part under `partChars`, and their counts on the run. */
   async setDataset(owner: string, key: string, examples: unknown[], counts: Omit<DatasetRef, 'blobs' | 'builtAt'>, partChars = 8_000_000) {
+    return this.serial(key, () => this.setDatasetNow(owner, key, examples, counts, partChars))
+  }
+
+  private async setDatasetNow(owner: string, key: string, examples: unknown[], counts: Omit<DatasetRef, 'blobs' | 'builtAt'>, partChars: number) {
     const view = await this.get(owner, key)
     if (!view) throw new Error('no such run')
     const a = await this.authority()
@@ -507,10 +592,14 @@ export class Training {
 
   /** Stop a queued or running run (the worker sees it on its next report). */
   async stop(owner: string, key: string) {
+    return this.serial(key, () => this.stopNow(owner, key))
+  }
+
+  private async stopNow(owner: string, key: string) {
     const view = await this.get(owner, key)
     if (!view) throw new Error('no such run')
     if (view.run.status !== 'queued' && view.run.status !== 'running') return view.run
-    return this.report(owner, key, { status: 'stopped' })
+    return this.reportNow(owner, key, { status: 'stopped' })
   }
 }
 
@@ -578,6 +667,8 @@ export function checkName(name: string): string {
   if (name === 'stopped') return 'Stopped'
   if (name === 'no-false-send') return 'No false send'
   if (name === 'reply-target') return 'Reply target'
+  if (name === 'says-what-it-did') return 'Says what it did'
+  if (name === 'in-scope') return 'In scope'
   if (name.startsWith('eval:')) return name.charAt('eval:'.length).toUpperCase() + name.slice('eval:'.length + 1)
   if (name.startsWith('correction:')) return `Correction ${name.slice('correction:'.length)}`
   return name

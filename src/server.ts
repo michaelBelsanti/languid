@@ -6575,9 +6575,30 @@ export function createService(opts: ServeOptions) {
       // Never queued: a computer running `languid train work` must not pick up a run another trainer runs.
       report.status ??= 'running'
     }
+    // Rollouts (src/rollouts.ts): what each step did, kept private in the run's space; checked before anything is written.
+    let rollouts: import('./rollouts.ts').Rollout[] = []
+    if (input?.rollouts !== undefined) {
+      try {
+        rollouts = (await import('./rollouts.ts')).parseRollouts(input.rollouts)
+      } catch (e) {
+        throw invalid(e instanceof Error ? e.message : 'bad rollouts')
+      }
+    }
     const run = await training.report(caller.did, key, report)
-    log(`training: ${caller.handle ?? caller.did} logged ${report.points?.length ?? 0} points, ${(report.checkpoints?.length ?? 0) + (report.checkpoint ? 1 : 0)} checkpoints to ${entry.name}'s ${run.name}${created ? ' (new)' : ''}`)
-    return { key, status: run.status, created }
+    if (rollouts.length) await training.addRollouts(caller.did, key, rollouts)
+    log(`training: ${caller.handle ?? caller.did} logged ${report.points?.length ?? 0} points, ${(report.checkpoints?.length ?? 0) + (report.checkpoint ? 1 : 0)} checkpoints${rollouts.length ? `, ${rollouts.length} rollouts` : ''} to ${entry.name}'s ${run.name}${created ? ' (new)' : ''}`)
+    return { key, status: run.status, created, ...(rollouts.length ? { rollouts: rollouts.length } : {}) }
+  }
+  // One step's rollouts on a run (src/rollouts.ts), for clients: its numbers and each rollout.
+  queries['ai.languid.train.getRollouts'] = async (input, caller) => {
+    trainingCaller(caller)
+    const key = typeof input?.key === 'string' ? input.key : ''
+    const step = Number(input?.step)
+    if (!Number.isInteger(step)) throw invalid('step is a whole number')
+    const got = await training.rollouts(caller.did, key, step)
+    if (!got) throw new XrpcHttpError(404, 'NotFound', `no rollouts at step ${step} of that run`)
+    const { blob: _b, ...stats } = got.step
+    return { step, stats, rollouts: got.rollouts }
   }
   // Score a run's checkpoints (all, or `steps`) and the agent's current model when its scores are missing or stale (or `current`).
   procedures['ai.languid.train.evaluate'] = async (input, caller) => {
@@ -6786,7 +6807,44 @@ export function createService(opts: ServeOptions) {
       }
       r = await withSource('eval', () => ep.runEpisode(e, eps.set.contexts[e.context], replay, ctx.checks))
     }
+    // Tagged with a run and step (and a group), the rollout is kept for the run's page with no trainer change.
+    if (input?.run !== undefined && Number.isInteger(input?.step)) keepScoredRollout(caller.did, input, e, steps, r)
     return { passed: r.passed, reward: r.reward, end: r.end, sends: r.sends, checks: r.checks, ...(r.error ? { error: r.error } : {}) }
+  }
+  /**
+   * Rollouts scored here (scoreReply with run and step), gathered a few seconds per run and kept together: a
+   * trainer scoring a step's group at once writes one blob, not one per rollout.
+   */
+  const scoredRollouts = new Map<string, { owner: string; run: string; list: import('./rollouts.ts').Rollout[]; timer?: NodeJS.Timeout }>()
+  const keepScoredRollout = (owner: string, input: Record<string, unknown>, e: import('./episodes.ts').Episode, steps: { text: string; calls: { name: string; args: Record<string, unknown> }[] }[], r: import('./episodes.ts').EpisodeResult) => {
+    const ref = String(input.run).slice(0, 100)
+    const k = `${owner} ${ref}`
+    const b = scoredRollouts.get(k) ?? { owner, run: ref, list: [] }
+    const last = [...e.messages].reverse().find((m) => m.role === 'user')
+    b.list.push({
+      id: typeof input.rollout === 'string' ? input.rollout.slice(0, 100) : crypto.randomUUID(),
+      step: Number(input.step),
+      group: typeof input.group === 'string' ? input.group.slice(0, 200) : e.id,
+      case: e.id,
+      ...(last ? { prompt: last.text.slice(0, 4000) } : {}),
+      reply: steps.at(-1)?.text.slice(0, 8000) ?? '',
+      calls: steps.flatMap((s) => s.calls).slice(0, 40).map((c) => ({ name: c.name, args: c.args })),
+      reward: r.reward,
+      checks: r.checks.map((c) => ({ name: c.name, passed: c.passed, ...(c.flagged ? { flagged: true } : {}) })),
+    })
+    scoredRollouts.set(k, b)
+    if (b.timer) clearTimeout(b.timer)
+    const flush = () => {
+      scoredRollouts.delete(k)
+      void (async () => {
+        const all = await training.list(owner)
+        const key = all.find((x) => x.key === ref)?.key ?? all.find((x) => x.run.name === ref)?.key
+        if (!key) return log(`training: rollouts for ${ref}: no such run of ${owner}'s`)
+        await training.addRollouts(owner, key, b.list)
+      })().catch((err: unknown) => log(`training: rollouts for ${ref} not kept: ${err instanceof Error ? err.message : err}`))
+    }
+    b.timer = b.list.length >= 64 ? (flush(), undefined) : setTimeout(flush, 5_000)
+    b.timer?.unref()
   }
   // Episodes (src/episodes.ts), kept private in the agent's holdout space: cut from its own threads (generate), or a
   // hand-made file under one ATIF file's prompt and tools (import). Building them calls no model.

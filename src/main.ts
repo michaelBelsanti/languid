@@ -1647,6 +1647,7 @@ const CLI_OPTIONS = {
   'new-key': { type: 'boolean', default: false },
   context: { type: 'string' },
   metrics: { type: 'string' },
+  rollouts: { type: 'string' },
   checkpoint: { type: 'string', multiple: true },
   channel: { type: 'string', multiple: true },
   cases: { type: 'string' },
@@ -2390,7 +2391,7 @@ async function main() {
         const keyOnly = !!first && !second && /^[a-z2-7]{13}$/.test(first)
         const agent = keyOnly ? '' : first
         const runRef = keyOnly ? first : second
-        if (!runRef) throw new UsageError('use train log <agent> <run name or key> (or train log <run key>) [--metrics file] [--checkpoint name=tinker://…@step]… [--cost usd] [--status running|done|failed] [--base id --method sft|rl]', cmd)
+        if (!runRef) throw new UsageError('use train log <agent> <run name or key> (or train log <run key>) [--metrics file] [--rollouts file.jsonl] [--checkpoint name=tinker://…@step]… [--cost usd] [--status running|done|failed] [--base id --method sft|rl]', cmd)
         const { parseMetrics, parseCheckpointFlag, parseBatchSize } = await import('./train-log.ts')
         const logText = values.metrics ? fs.readFileSync(values.metrics, 'utf8') : ''
         const points = logText ? parseMetrics(logText) : []
@@ -2408,7 +2409,10 @@ async function main() {
         // Points go in batches, so a long run's file fits the service's request limit.
         let out = await c2.trainLog({ agent, run: runRef, ...(values.base ? { base: values.base } : {}), ...(values.method ? { method: values.method } : {}), ...(batch ? { lossBatch: batch } : {}), ...(remove.length ? { removeCheckpoints: remove } : {}), points: points.slice(0, 2000), checkpoints, ...(cost !== undefined ? { cost } : {}), ...(points.length <= 2000 && status ? { status } : {}) })
         for (let i = 2000; i < points.length; i += 2000) out = await c2.trainLog({ agent, run: out.key, points: points.slice(i, i + 2000), ...(i + 2000 >= points.length && status ? { status } : {}) })
-        console.log(`${out.created ? 'made' : 'logged to'} ${runRef} (${out.key}): ${points.length} steps, ${checkpoints.length} checkpoints, ${out.status}`)
+        // Rollouts (one JSON object per line: step, group, case, prompt, reply, calls, reward, components, checks), 200 at a time.
+        const rollouts = values.rollouts ? fs.readFileSync(values.rollouts, 'utf8').split('\n').filter((l) => l.trim()).map((l, i) => { try { return JSON.parse(l) as unknown } catch { throw new UsageError(`--rollouts line ${i + 1} is not JSON`, cmd) } }) : []
+        for (let i = 0; i < rollouts.length; i += 200) await c2.trainLog({ agent, run: out.key, rollouts: rollouts.slice(i, i + 200) })
+        console.log(`${out.created ? 'made' : 'logged to'} ${runRef} (${out.key}): ${points.length} steps, ${checkpoints.length} checkpoints${rollouts.length ? `, ${rollouts.length} rollouts` : ''}, ${out.status}`)
         return console.log(c.dim(`  ${activeServer(state).url ?? ''}/training/${out.key}`))
       }
       if (rest[0] === 'show') {

@@ -134,7 +134,7 @@ export const COMMANDS: Record<string, string[]> = {
     'languid train work [once]                      train the runs you queue on the Training page, on Tinker (TINKER_API_KEY)',
     'languid train sample <run> <case>… [--trials 4] [--model provider/model]  rollouts: trials in scratch copies, kept in the run\'s space',
     'languid train data <run> [--sft | --pairs]  the run\'s rollouts, or its training data as JSONL',
-    'languid train log <handle> <run> [--metrics log] [--checkpoint name=tinker://…@step]… [--cost usd] [--status done] [--base id --method sft|rl]',
+    'languid train log <handle> <run> [--metrics log] [--rollouts file.jsonl] [--checkpoint name=tinker://…@step]… [--cost usd] [--status done] [--base id --method sft|rl]',
     '    [--batch-size 16]  the loss is a sum over the batch: shown as the mean per example   [--remove-checkpoint <step>]…  take out a checkpoint logged by mistake',
     '    log any trainer\'s steps (loss, reward, reward parts) and checkpoints to a run on the Training page',
     'languid train show <handle | run> [--json]  a run\'s checkpoints and scores (a handle: its newest run), from any signed-in computer',

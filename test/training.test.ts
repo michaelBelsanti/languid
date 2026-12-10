@@ -185,4 +185,18 @@ test('Training: create, list, claim, report, stop, on a fake space', async () =>
   await assert.rejects(t.dataset('did:plc:someone-else', hk), /no such run/)
   assert.equal(await t.claim('did:plc:owner', 'old-mac'), undefined, 'a worker that only trains on files')
   assert.equal((await t.claim('did:plc:owner', 'mac', true))?.key, hk)
+
+  // Rollouts (src/rollouts.ts): a blob per step in the run's space, numbers on the run as text (no floats); a report
+  // and rollouts at once both land; a resend of the same step merges.
+  const { parseRollouts } = await import('../src/rollouts.ts')
+  const rk = await t.create({ ...input, name: 'rl' })
+  const ro = (id: string, reward: number) => ({ id, step: 1, group: 'g', reply: id, reward })
+  await Promise.all([t.report('did:plc:owner', rk, { step: 1, points: [{ step: 1, values: { reward: 1.5 } }] }), t.addRollouts('did:plc:owner', rk, parseRollouts([ro('a', 1), ro('b', 2)]))])
+  await t.addRollouts('did:plc:owner', rk, parseRollouts([ro('c', 1.5)]))
+  const rv = await t.get('did:plc:owner', rk)
+  assert.equal(rv?.run.step, 1, 'the report kept')
+  assert.deepEqual(rv?.run.rollouts?.map((s) => [s.step, s.count, s.groups, s.flat, s.mean]), [[1, 3, 1, 0, '1.5000']])
+  assert.deepEqual((await t.rollouts('did:plc:owner', rk, 1))?.rollouts.map((r) => r.id), ['a', 'b', 'c'])
+  assert.equal(await t.rollouts('did:plc:someone-else', rk, 1), undefined)
+  assert.equal(await t.rollouts('did:plc:owner', rk, 2), undefined)
 })

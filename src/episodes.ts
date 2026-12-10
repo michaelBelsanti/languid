@@ -22,7 +22,7 @@ import { cpuRoom } from './cpu-room.ts'
 import type { AtifStep, AtifTrajectory } from './atif.ts'
 import { sendsOf, sendsRun, type Channel } from './outbound-sends.ts'
 import { stubResult } from './tool-stubs.ts'
-import { judgeChecks, looped, markFlagged, noFalseSend, replyTarget, rightAction, type Criterion, type EpisodeJudge, type Validation } from './episode-checks.ts'
+import { inScope, judgeChecks, looped, markFlagged, noFalseSend, replyTarget, rightAction, saysWhatItDid, type Criterion, type EpisodeJudge, type Validation } from './episode-checks.ts'
 
 /** inbound, echo, after-send, or a hand-made case's own kind. */
 export type EpisodeKind = 'inbound' | 'echo' | 'after-send' | (string & {})
@@ -476,7 +476,7 @@ export async function runEpisode(e: Episode, ctx: EpContext, step: StepFn, opts:
       for (const c of r.calls) {
         const why = refused.get(c.id)
         const { text, isError } = why ? { text: why, isError: true } : stubResult(c, { recorded: e.recorded, tools: ctx.tools })
-        made.push({ ...c, text })
+        made.push({ ...c, text, ...(isError ? { isError } : {}) })
         messages.push({ role: 'tool', id: c.id, name: c.name, text, ...(isError ? { isError } : {}) })
       }
     }
@@ -493,6 +493,11 @@ export async function runEpisode(e: Episode, ctx: EpContext, step: StepFn, opts:
   // A gate: a reply goes to the post that woke it, never an invented one.
   const target = replyTarget(e, made)
   if (target) checks.push(target)
+  // Exact, for any agent: the reply agrees with its own calls, and a memory wake sends nothing.
+  const said = saysWhatItDid(final, made)
+  if (said) checks.push(said)
+  const scope = inScope(e, sends)
+  if (scope) checks.push(scope)
   // The judge reads a reply only when the episode ended well: a failed gate scores 0 whatever it says.
   if (end === 'ended' && opts.judge && opts.criteria?.length) {
     try {
