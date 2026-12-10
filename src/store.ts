@@ -69,7 +69,7 @@ import {
 } from './records.ts'
 import { resolveRepo, verifiedHandle } from './atproto/identity.ts'
 import { estimateContext, PRESSURE_NOTE, summaryMessage, type CompactionSettings } from './compaction.ts'
-import { CONTEXT_UPDATE_NOTE, PromptContexts, renderSections, type PromptSection } from './prompt-context.ts'
+import { CONTEXT_UPDATE_NOTE, PromptContexts, renderSections, type PromptRequest, type PromptSection } from './prompt-context.ts'
 import { labelText } from './enroll.ts'
 import { noRunners, type RunnerPool } from './hub.ts'
 import { loadImage, IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from './images.ts'
@@ -3387,13 +3387,18 @@ export class AgentStore {
   /** Each thread's system prompt as first sent, and the context updates after it (src/prompt-context.ts). */
   readonly promptContexts = new PromptContexts()
 
-  /**
-   * The full transcript for the next model request: the thread's system prompt as first sent, the
-   * thread from records with each context update where it was told, and an update for what changed
-   * since, last. Near the compaction threshold, the agent is warned to save to its blocks.
-   * A request that sends it calls commitPrompt, so the update stays where it was told.
-   */
+  /** The full transcript for the next model request (compileRequest's messages). */
   compileTranscript(thread: string, tools = piTools(), session: SessionOptions = {}): (SystemMessage | PiMessage)[] {
+    return this.compileRequest(thread, tools, session).messages
+  }
+
+  /**
+   * The next model request: the thread's system prompt as first sent, the thread from records with
+   * each context update where it was told, and an update for what changed since, last
+   * (src/prompt-context.ts). Near the compaction threshold, the agent is warned to save to its blocks.
+   * Once the request is answered, prompt.commit keeps its update where it was told.
+   */
+  compileRequest(thread: string, tools = piTools(), session: SessionOptions = {}): { messages: (SystemMessage | PiMessage)[]; prompt: PromptRequest } {
     // Without its Colibri tools, the agent still knows how it gets them (src/colibri.ts).
     const sections = this.systemSections(session, thread)
     if (colibriEnabled() && !tools.some((tool) => tool.name === 'colibri')) sections.push({ key: 'colibri_hint', text: COLIBRI_HINT })
@@ -3405,15 +3410,31 @@ export class AgentStore {
     }
     const live = this.liveMessages(thread).map((m) => m.rkey)
     const held = this.promptContexts.compile(thread, sections, tools, { live, summary: this.latestSummary(thread)?.rkey, notices: session.notices, renderNotices })
-    const messages = this.compileMessages(thread, attachmentRefs, held.after)
-    const system = createInitialSystemMessage(held.system, held.tools)!
-    if (!held.pending) return [system, ...messages]
-    return [system, ...messages, { role: 'user', content: held.pending, timestamp: Date.now() }]
+    const messages: (SystemMessage | PiMessage)[] = [createInitialSystemMessage(held.system, held.tools)!, ...this.compileMessages(thread, attachmentRefs, held.after)]
+    if (held.pending) messages.push({ role: 'user', content: held.pending, timestamp: Date.now() })
+    return { messages, prompt: held.request }
   }
 
-  /** The latest compiled request for `thread` went out, its context reaching record `after`: its update stays there. */
-  commitPrompt(thread: string, after: string | undefined) {
-    this.promptContexts.commit(thread, after)
+  /**
+   * Take up the thread's held prompt from its replies' records, if this process hasn't one (after a
+   * restart): the base system prompt the latest new base sent, the updates after it each before the
+   * reply that told it, and the section hashes the latest reply kept. Without them, the next request
+   * renders a new base (one cache miss).
+   */
+  async restorePrompt(thread: string): Promise<void> {
+    if (this.promptContexts.has(thread)) return
+    const live = this.liveMessages(thread)
+    const replies = live.map((m, i) => ({ m, i })).filter(({ m }) => m.value.role === 'assistant' && m.value.context?.prompt)
+    const last = replies.at(-1)
+    if (!last) return
+    const baseAt = replies.findLastIndex(({ m }) => m.value.context!.prompt!.base)
+    if (baseAt < 0) return
+    const base = replies[baseAt].m.value.context
+    const [system, tools] = await Promise.all([base?.system ? this.readSnapshot(base.system.blob.ref.$link) : undefined, last.m.value.context?.tools ? this.readSnapshot(last.m.value.context.tools.blob.ref.$link) : undefined])
+    if (typeof system?.value !== 'string' || !Array.isArray(tools?.value)) return
+    if (this.promptContexts.has(thread)) return
+    const updates = replies.slice(baseAt).flatMap(({ m, i }) => (m.value.context?.update ? [{ after: i > 0 ? live[i - 1].rkey : '', text: m.value.context.update }] : []))
+    this.promptContexts.restore(thread, { base: system.value, tools: tools.value as { name: string; description: string; parameters: unknown }[], updates, sections: last.m.value.context!.prompt!.sections, summary: this.latestSummary(thread)?.rkey })
   }
 
   latestSummary(thread: string): Rec<Summary> | undefined {

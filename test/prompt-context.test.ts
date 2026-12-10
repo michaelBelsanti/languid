@@ -1,6 +1,19 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { PromptContexts, renderSections, type PromptSection } from '../src/prompt-context.ts'
+import { PromptContexts as Held, renderSections, type PromptSection, type PromptRequest } from '../src/prompt-context.ts'
+
+/** The held prompts, committing the latest compile's request by thread, as a turn does once answered. */
+class PromptContexts extends Held {
+  last = new Map<string, PromptRequest>()
+  override compile<T extends { name: string; description: string; parameters: unknown }>(thread: string, sections: PromptSection[], tools: T[], opts: Parameters<Held['compile']>[3]) {
+    const r = super.compile(thread, sections, tools, opts)
+    this.last.set(thread, r.request)
+    return r
+  }
+  commit(thread: string, after: string | undefined) {
+    this.last.get(thread)?.commit(after)
+  }
+}
 
 const tool = (name: string, description = name) => ({ name, description, parameters: { type: 'object' } })
 const base = (persona = 'I help.', running?: string): PromptSection[] => [
@@ -102,4 +115,38 @@ test('a new base after a compaction, when an update\'s record is gone, or when u
   const rebased = p.compile('t', base('x'.repeat(200) + 5), [], { live, summary: 's1' })
   assert.doesNotMatch(rebased.system, /Edited\./)
   assert.ok(rebased.after.size <= 1)
+})
+
+test('a request kept for later restores as it was: same prompt, same updates in place, nothing new to tell', () => {
+  const p = new PromptContexts()
+  const first = p.compile('t', base(), [tool('a')], { live: ['m1'] })
+  assert.equal(first.request.base, true)
+  p.commit('t', 'm1')
+  const second = p.compile('t', base('Edited.'), [tool('a'), tool('b')], { live: ['m1', 'm2'] })
+  assert.equal(second.request.base, false)
+  p.commit('t', 'm2')
+  const before = p.compile('t', base('Edited.'), [tool('a'), tool('b')], { live: ['m1', 'm2', 'm3'] })
+
+  // What the reply records kept: the base, the update before the reply that told it, the latest tools and hashes.
+  const q = new PromptContexts()
+  q.restore('t', { base: first.system, tools: [tool('a'), tool('b')], updates: [{ after: 'm2', text: second.pending! }], sections: second.request.sections })
+  const after = q.compile('t', base('Edited.'), [tool('a'), tool('b')], { live: ['m1', 'm2', 'm3'] })
+  assert.equal(after.system, before.system)
+  assert.deepEqual([...after.after], [...before.after])
+  assert.deepEqual(after.tools.map((t) => t.name), before.tools.map((t) => t.name))
+  assert.equal(after.pending, undefined)
+})
+
+test('a compile whose thread moved on meanwhile keeps nothing when committed', () => {
+  const p = new Held()
+  const a = p.compile('t', base(), [], { live: [] })
+  a.request.commit(undefined)
+  const stale = p.compile('t', base('One.'), [], { live: ['m1'] })
+  const fresh = p.compile('t', base('Two.'), [], { live: ['m1'] })
+  fresh.request.commit('m1')
+  stale.request.commit('m1')
+  const now = p.compile('t', base('Two.'), [], { live: ['m1', 'm2'] })
+  assert.equal(now.pending, undefined)
+  assert.equal(now.after.get('m1')!.length, 1)
+  assert.match(now.after.get('m1')![0], /Two\./)
 })

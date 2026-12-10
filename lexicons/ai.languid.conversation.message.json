@@ -200,6 +200,34 @@
         "env": {
           "type": "ref",
           "ref": "#stepEnv"
+        },
+        "update": {
+          "type": "string",
+          "maxLength": 200000,
+          "description": "The context update the request sent last, right before this reply: a user turn from languid saying what changed in the system prompt since it was first sent."
+        },
+        "prompt": {
+          "type": "object",
+          "description": "The thread's held system prompt after the request, so a restart carries on with it.",
+          "required": [
+            "base",
+            "sections"
+          ],
+          "properties": {
+            "base": {
+              "type": "boolean",
+              "description": "The request started a new base: its system prompt is the one later requests send."
+            },
+            "sections": {
+              "type": "array",
+              "maxLength": 1000,
+              "items": {
+                "type": "string",
+                "maxLength": 600
+              },
+              "description": "Each prompt section's key and a hash of its text, as key=hash."
+            }
+          }
         }
       }
     },

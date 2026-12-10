@@ -25,9 +25,9 @@ for (const reach of [{ bot: false, discordThread: false }, { bot: true, discordT
       entry: { name: 'scout' }, messenger: { reach: () => reach },
     }) as Harness
     let offered: any[] = []
-    t.mock.method(AgentStore.prototype, 'compileTranscript', (_thread: string, tools: any[]) => {
+    t.mock.method(AgentStore.prototype, 'compileRequest', (_thread: string, tools: any[]) => {
       offered = tools
-      return []
+      return { messages: [], prompt: { base: true, sections: [], commit: () => undefined } }
     })
     const runtime = h.agentTools('thread')
     h.compileTranscript('thread')

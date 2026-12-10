@@ -255,9 +255,13 @@ export class Harness extends AgentStore {
   }
 
   /** Use the same thread-specific tool catalog for the model prompt and runtime validation. */
-  override compileTranscript(thread: string, tools: Tool[] = this.agentTools(thread), session: SessionOptions = {}) {
+  override compileRequest(thread: string, tools: Tool[] = this.agentTools(thread), session: SessionOptions = {}) {
     // AgentTool also carries execute callbacks: only the serializable definition belongs in context.
-    return super.compileTranscript(thread, tools.map(({ name, description, parameters }) => ({ name, description, parameters })), session)
+    return super.compileRequest(thread, tools.map(({ name, description, parameters }) => ({ name, description, parameters })), session)
+  }
+
+  override compileTranscript(thread: string, tools: Tool[] = this.agentTools(thread), session: SessionOptions = {}) {
+    return this.compileRequest(thread, tools, session).messages
   }
 
   /**
@@ -700,6 +704,8 @@ export class ThreadTurn {
     try {
       // Its records (and a Machine's source conversation) whole again if they were stubs.
       await this.h.prepareThread(this.thread)
+      // After a restart, the prompt the thread's requests have been sending, from its records.
+      await this.h.restorePrompt(this.thread).catch((e) => console.error(`restoring the prompt of ${this.thread} failed: ${e?.message ?? e}`))
       // Which tools apply can change between turns (a Discord channel starts talking in this thread).
       await this.h.prepareMcp()
       await this.h.prepareColibri()
@@ -826,9 +832,9 @@ export class ThreadTurn {
         this.contextEnd = live.reduce<string | undefined>((max, m) => (max === undefined || m.rkey > max ? m.rkey : max), undefined)
         model = h.model(this.thread)
         const level = h.reasoning(this.thread)
-        const messages = h.compileTranscript(this.thread, this.tools, this.options).filter((m: any) => LLM_ROLES.has(m.role))
-        // This request tells the model what changed in its context: later requests repeat it in the same place.
-        h.commitPrompt(this.thread, live.at(-1)?.rkey)
+        const compiled = h.compileRequest(this.thread, this.tools, this.options)
+        const messages = compiled.messages.filter((m: any) => LLM_ROLES.has(m.role))
+        const prompt = compiled.prompt
         const hooks = () => h.hooksFor(this.thread) as HarnessHooks
         let message: AssistantMessage
         let lane: string | undefined
@@ -869,12 +875,17 @@ export class ThreadTurn {
           ...(lane ? { lane } : {}),
           ...(message.provider && message.model && `${message.provider}/${message.model}` !== requested ? { requested } : {}),
         })
+        // The update this request told, and the held prompt after it: a restart carries on from them, and exports show them.
+        if (prompt.update) context.update = prompt.update
+        if (prompt.update || prompt.base) context.prompt = { base: prompt.base, sections: prompt.sections }
         this.lastAssistant = message
         const calls = message.content.filter((c): c is ToolCall => c.type === 'toolCall')
         const failed = message.stopReason === 'error' || message.stopReason === 'aborted'
         // The reply that calls nothing completes a Machine run: it names the wakeup.
         await h.persistAssistant(this.thread, message, this.options, { contextEnd: this.contextEnd, context, requestAt: this.requestAt, latencyMs, ...(m && !failed && !calls.length ? { wakeup: ref(m.wakeup) } : {}) })
         if (failed) return
+        // Answered: later requests repeat its update in the same place.
+        prompt.commit(live.at(-1)?.rkey)
         if (calls.length) await this.runCalls(message, calls, signal)
         // One call failed the same way REPEAT_STOP times: end the run rather than ask again.
         if (this.loop) throw this.loop

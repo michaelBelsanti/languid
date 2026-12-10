@@ -6359,8 +6359,11 @@ export function createService(opts: ServeOptions) {
         tools = offered.filter((t) => !POST_1_1_0_TOOLS.has(t.name))
       }
       const notices = await s.turnNotices(thread)
-      messages = s.compileTranscript(thread, tools, { ...sessionOf(s, input), ...(notices.length ? { notices } : {}) })
-      s.commitPrompt(thread, s.liveMessages(thread).at(-1)?.rkey)
+      await s.restorePrompt(thread).catch((e) => log(`restoring the prompt of ${thread} failed: ${e?.message ?? e}`))
+      const compiled = s.compileRequest(thread, tools, { ...sessionOf(s, input), ...(notices.length ? { notices } : {}) })
+      messages = compiled.messages
+      // The app runs this turn and reports the reply itself, so nothing records the update: kept from now on, in memory.
+      compiled.prompt.commit(s.liveMessages(thread).at(-1)?.rkey)
       const [m, msgs] = [model, messages]
       stream = withSource('pi', () => s.models.streamSimple(m, { messages: msgs } as any, {
         signal: abort.signal,

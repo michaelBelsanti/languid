@@ -293,6 +293,9 @@ function build(src: AtifSource, thread: string, seen: Set<string>): AtifTrajecto
     if (m.value.role === 'assistant') {
       systemStep(m, m.value.requestStartedAt ?? m.value.createdAt)
       noteTools(m)
+      // The context update its request sent last (src/prompt-context.ts): a user turn from languid, right before the reply.
+      const update = m.value.context?.update
+      if (update && src.copied?.has(m.rkey) !== true) push(prune({ source: 'user' as const, message: update, timestamp: m.value.requestStartedAt ?? m.value.createdAt, extra: { context_update: true, automated: true } }))
     }
     const step = push(stepFor(m, src.copied?.has(m.rkey) === true))
     emitted.set(m.rkey, step)

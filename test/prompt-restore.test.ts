@@ -1,0 +1,80 @@
+// A thread's held prompt and its context updates survive a restart (src/prompt-context.ts), and
+// trajectory exports show the updates where the model saw them. Against the local dev stack.
+
+import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { test } from 'node:test'
+import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from '@earendil-works/pi-ai'
+import { skipWithoutStack } from './stack.ts'
+import { isContextUpdate } from '../src/prompt-context.ts'
+
+const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
+const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
+
+test('after a restart, a thread sends the same prompt and updates it sent before, and exports show them', { skip: skipWithoutStack(up) }, async (t) => {
+  process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-prompt-restore-'))
+  const { loadState } = await import('../src/state.ts')
+  const { createAgent, ensureOwner, agentSession, deleteAccount } = await import('../src/manager.ts')
+  const { Harness } = await import('../src/harness.ts')
+
+  const sfx = crypto.randomBytes(3).toString('hex')
+  const state = loadState()
+  await ensureOwner(state, `pro${sfx}.test`)
+  const faux = fauxProvider()
+  const model = faux.getModel()
+  const entry = await createAgent(state, `pr${sfx}`, { model: { provider: model.provider, model: model.id } })
+  t.after(async () => {
+    for (const did of [entry.agent.did, ...Object.values(state.authorities ?? {}).map((a) => a.did), state.owner!.did]) await deleteAccount(pds, did).catch((e) => console.error(e))
+    fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
+  })
+
+  // The agent edits a block mid-run: the next step's request carries a context update for it.
+  const seen: { messages: { role: string; content?: unknown }[] }[] = []
+  const record = (reply: ReturnType<typeof fauxAssistantMessage>) => (ctx: { messages: { role: string; content?: unknown }[] }) => {
+    seen.push(structuredClone(ctx))
+    return reply
+  }
+  faux.setResponses([
+    record(fauxAssistantMessage([fauxToolCall('block_create', { call_intention: 'Keep a note', label: 'plans', description: 'Plans', value: 'Ship the cache fix.', pinned: true })], { stopReason: 'toolUse' })),
+    record(fauxAssistantMessage([fauxText('Noted.')])),
+  ])
+  const models = createModels()
+  models.setProvider(faux.provider)
+  const session = await agentSession(state, entry)
+  const h = new Harness(state, entry, session, models)
+  await h.load()
+  const thread = (await h.newThread('test')).rkey
+  await h.prompt(thread, 'remember the plan')
+  assert.equal(seen.length, 2)
+  const sent = seen[1].messages
+  assert.ok(isContextUpdate(sent.at(-1)!), 'the second request ends with an update')
+  assert.match(String(sent.at(-1)!.content), /plans/)
+  assert.equal(JSON.stringify(sent[0]), JSON.stringify(seen[0].messages[0]), 'the system prompt held')
+
+  // A restart: a new process reads the thread back and sends what was sent, the update in place, nothing new.
+  const fresh = new Harness(state, entry, session, models)
+  await fresh.load()
+  await fresh.prepareThread(thread)
+  await fresh.restorePrompt(thread)
+  const again = fresh.compileTranscript(thread, fresh.agentTools(thread)) as { role: string; content?: unknown }[]
+  // (The request adds sampling hints to each tool on its way out, so compare what the transcript decides.)
+  const sys = (m: { content?: unknown; toolsAdded?: { name: string }[] }) => ({ content: m.content, tools: m.toolsAdded?.map((x) => x.name) })
+  assert.deepEqual(sys(again[0] as never), sys(sent[0] as never), 'same system prompt and tools')
+  const updates = again.filter(isContextUpdate)
+  assert.equal(updates.length, 1)
+  assert.equal(updates[0].content, sent.at(-1)!.content)
+  assert.equal(again.indexOf(updates[0]), sent.length - 1, 'in the same place')
+  assert.equal(again.length, sent.length + 1, 'then the reply, and no new update')
+
+  // The export shows it as a user turn right before the reply that followed it.
+  const atif = await fresh.exportTrajectory(thread)
+  const at = atif.steps.findIndex((s) => (s.extra as { context_update?: boolean } | undefined)?.context_update)
+  assert.ok(at > 0, 'an update step')
+  assert.equal(atif.steps[at].source, 'user')
+  assert.equal(atif.steps[at].message, sent.at(-1)!.content)
+  assert.equal(atif.steps[at + 1].source, 'agent')
+  assert.equal(atif.steps[at + 1].message, 'Noted.')
+})

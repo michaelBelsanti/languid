@@ -40,6 +40,10 @@ export interface StepContext {
   tools?: Snapshot
   permissions?: Snapshot
   env?: StepEnv
+  /** The context update the request sent last, right before this reply (src/prompt-context.ts). */
+  update?: string
+  /** The held prompt after the request: whether it started a new base, and each section's key=hash. */
+  prompt?: { base: boolean; sections: string[] }
 }
 
 /** Who decided whether a tool call ran, and how. */

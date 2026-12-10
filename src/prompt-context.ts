@@ -13,6 +13,10 @@
 // when a tool goes away, after a compaction, after a restart, or once the updates add up to half the base.
 //
 // Cameron, 2026-12-10: "we can just append diffs or something for block changes, tool attachments, etc."
+// Each reply's record keeps the update its request told and the section hashes after it, so a
+// restart rebuilds the held prompt from records (restore) and trajectory exports show the updates.
+
+import { createHash } from 'node:crypto'
 
 /** One part of the system prompt. Sections in a group render inside that group's tag. */
 export interface PromptSection {
@@ -37,7 +41,7 @@ interface Update {
 /** A thread's base prompt and the updates committed after it. */
 interface ThreadPrompt {
   base: string
-  /** Each section's text as the model last saw it (base plus updates). */
+  /** A hash of each section's text as the model last saw it (base plus updates). */
   seen: Map<string, string>
   tools: ToolDef[]
   updates: Update[]
@@ -45,17 +49,32 @@ interface ThreadPrompt {
   summary?: string
   /** The notices the latest update delivered: a run's notices are told once. */
   notices?: readonly string[]
+  /** Counts commits, so a request built on an older state keeps nothing. */
+  rev: number
 }
 
-/** What a compile adds after the transcript, and how to commit it once a request sends it. */
-interface Pending {
-  /** The thread's prompt the compile built on: the one held, or a new base. */
-  held: ThreadPrompt
-  text?: string
-  seen: Map<string, string>
-  tools: ToolDef[]
-  notices?: readonly string[]
+/** What a request built on the held prompt, to keep once it's answered (commit). */
+export interface PromptRequest {
+  /** It started a new base: the system prompt it sent is the one later requests send. */
+  base: boolean
+  /** The context update it sent last, if any. */
+  update?: string
+  /** Each section's key and hash after it, as `key=hash`, so a restart can carry on (restore). */
+  sections: string[]
+  /** Keep what the request told: its update follows record `after` (its last) from now on. */
+  commit(after: string | undefined): void
 }
+
+/** What a reply's records keep of its request, for restore. */
+export interface StoredPrompt {
+  base: string
+  tools: ToolDef[]
+  updates: Update[]
+  sections: string[]
+  summary?: string
+}
+
+const hash = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 16)
 
 /** Updates past this share of the base text, and the next compile renders a new base. */
 const REBASE_RATIO = 0.5
@@ -91,28 +110,37 @@ export const CONTEXT_UPDATE_NOTE =
 
 const sameTool = (a: ToolDef, b: ToolDef) => a.name === b.name && a.description === b.description && JSON.stringify(a.parameters) === JSON.stringify(b.parameters)
 
-/** Every thread's held prompt, for one agent. In memory: a restart renders new bases (one miss each). */
+/** Every thread's held prompt, for one agent. Rebuilt from records after a restart (restore). */
 export class PromptContexts {
   private threads = new Map<string, ThreadPrompt>()
-  private pending = new Map<string, Pending>()
 
   /** Forget a thread's prompt: its next compile renders a new base. */
   reset(thread: string) {
     this.threads.delete(thread)
-    this.pending.delete(thread)
+  }
+
+  has(thread: string) {
+    return this.threads.has(thread)
+  }
+
+  /** Take up a thread's prompt as its records kept it (after a restart). */
+  restore(thread: string, p: StoredPrompt) {
+    const seen = new Map(p.sections.map((x) => [x.slice(0, x.lastIndexOf('=')), x.slice(x.lastIndexOf('=') + 1)]))
+    this.threads.set(thread, { base: p.base, seen, tools: p.tools, updates: p.updates, summary: p.summary, rev: 0 })
   }
 
   /**
    * The system prompt text and tools to send for `thread`, the updates to put after the records they
    * follow, and the update for what changed since (to put last), from the sections and tools as they
    * are now. `live` is the record keys in the transcript, in order; `summary` is its latest summary.
+   * Nothing is kept until the request is answered (request.commit): a compile for an estimate changes nothing.
    */
   compile<T extends ToolDef>(
     thread: string,
     sections: PromptSection[],
     tools: T[],
     opts: { live: string[]; summary?: string; notices?: readonly string[]; renderNotices?: (n: readonly string[]) => string },
-  ): { system: string; tools: T[]; after: Map<string, string[]>; pending?: string } {
+  ): { system: string; tools: T[]; after: Map<string, string[]>; pending?: string; request: PromptRequest } {
     const current = this.threads.get(thread)
     const live = new Set(opts.live)
     const have = new Set(tools.map((x) => x.name))
@@ -124,10 +152,10 @@ export class PromptContexts {
       current.updates.some((u) => u.after !== '' && !live.has(u.after)) ||
       current.updates.length >= MAX_UPDATES ||
       current.updates.reduce((n, u) => n + u.text.length, 0) > current.base.length * REBASE_RATIO
-    // Nothing is kept until a request sends it (commit): a compile for an estimate changes nothing.
     const held: ThreadPrompt = stale
-      ? { base: renderSections(sections), seen: new Map(sections.map((s) => [s.key, s.text])), tools: tools.map(({ name, description, parameters }) => ({ name, description, parameters })), updates: [], summary: opts.summary }
+      ? { base: renderSections(sections), seen: new Map(sections.map((s) => [s.key, hash(s.text)])), tools: tools.map(({ name, description, parameters }) => ({ name, description, parameters })), updates: [], summary: opts.summary, rev: current?.rev ?? 0 }
       : current!
+    const rev = current?.rev
     // Tools: the declared list only grows, new ones at the end. A changed definition is replaced in place (a miss, rarely).
     const declared = [...held.tools]
     for (const tool of tools) {
@@ -136,7 +164,7 @@ export class PromptContexts {
       if (at < 0) declared.push(def)
       else if (!sameTool(declared[at], def)) declared[at] = def
     }
-    const changed = sections.filter((s) => held.seen.get(s.key) !== s.text)
+    const changed = sections.filter((s) => held.seen.get(s.key) !== hash(s.text))
     const keys = new Set(sections.map((s) => s.key))
     const removed = [...held.seen.keys()].filter((k) => !keys.has(k))
     const named = removed.filter((k) => !k.endsWith(':none'))
@@ -152,27 +180,25 @@ export class PromptContexts {
     const byName = new Map(tools.map((x) => [x.name, x]))
     const sentTools = declared.map((d) => byName.get(d.name)!)
     const seen = new Map(held.seen)
-    for (const s of changed) seen.set(s.key, s.text)
+    for (const s of changed) seen.set(s.key, hash(s.text))
     for (const k of removed) seen.delete(k)
     const text = parts.length ? `<context_update>\n${CONTEXT_UPDATE_INTRO}\n${parts.join('\n')}\n</context_update>` : undefined
-    this.pending.set(thread, { held, seen, tools: declared, ...(text ? { text } : {}), ...(notices ? { notices } : {}) })
-    return { system: held.base, tools: sentTools, after, ...(text ? { pending: text } : {}) }
-  }
-
-  /**
-   * The request the latest compile built went out: its update now follows `after` (the newest record
-   * key in its context) in every later request.
-   */
-  commit(thread: string, after: string | undefined) {
-    const p = this.pending.get(thread)
-    if (!p) return
-    this.pending.delete(thread)
-    const t = p.held
-    this.threads.set(thread, t)
-    if (p.text) t.updates.push({ after: after ?? '', text: p.text })
-    t.seen = p.seen
-    t.tools = p.tools
-    if (p.notices) t.notices = p.notices
+    const request: PromptRequest = {
+      base: stale,
+      ...(text ? { update: text } : {}),
+      sections: [...seen].map(([k, h]) => `${k}=${h}`),
+      commit: (at) => {
+        // A thread whose prompt moved on meanwhile (another request, a reset) keeps that one.
+        if (this.threads.get(thread)?.rev !== rev) return
+        held.rev = (rev ?? 0) + 1
+        this.threads.set(thread, held)
+        if (text) held.updates.push({ after: at ?? '', text })
+        held.seen = seen
+        held.tools = declared
+        if (notices) held.notices = notices
+      },
+    }
+    return { system: held.base, tools: sentTools, after, ...(text ? { pending: text } : {}), request }
   }
 }
 
