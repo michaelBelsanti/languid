@@ -51,11 +51,17 @@ pub struct TextInput {
     scroll_y: Pixels,
     last_bounds: Option<Bounds<Pixels>>,
     is_selecting: bool,
+    /// One line only (the palette's search): Up, Down and Shift+Enter go to the parent.
+    single_line: bool,
 }
 
 /// Enter in the field: the parent reads and clears it.
 pub struct Submitted;
 impl gpui::EventEmitter<Submitted> for TextInput {}
+
+/// The text changed.
+pub struct Changed;
+impl gpui::EventEmitter<Changed> for TextInput {}
 
 impl TextInput {
     pub fn new(placeholder: impl Into<SharedString>, cx: &mut Context<Self>) -> Self {
@@ -70,19 +76,31 @@ impl TextInput {
             last_bounds: None,
             scroll_y: px(0.),
             is_selecting: false,
+            single_line: false,
         }
     }
 
+    /// A one-line field whose Up and Down go to its parent (a list it filters).
+    pub fn single_line(mut self) -> Self {
+        self.single_line = true;
+        self
+    }
+
     /// Text in, then the cursor after it.
+    #[allow(dead_code)]
     pub fn set_text(&mut self, text: &str, window: &Window, cx: &mut Context<Self>) {
         self.content = text.to_string().into();
         self.selected_range = text.len()..text.len();
         self.marked_range = None;
         window.notify_text_input_changed(&self.focus_handle);
+        cx.emit(Changed);
         cx.notify();
     }
 
     fn newline(&mut self, _: &Newline, window: &mut Window, cx: &mut Context<Self>) {
+        if self.single_line {
+            return cx.propagate();
+        }
         self.replace_text_in_range(None, "\n", window, cx);
     }
 
@@ -101,12 +119,18 @@ impl TextInput {
     }
 
     fn up(&mut self, _: &Up, window: &mut Window, cx: &mut Context<Self>) {
+        if self.single_line {
+            return cx.propagate();
+        }
         if let Some(i) = self.vertical(-1.) {
             self.move_to(i, window, cx);
         }
     }
 
     fn down(&mut self, _: &Down, window: &mut Window, cx: &mut Context<Self>) {
+        if self.single_line {
+            return cx.propagate();
+        }
         if let Some(i) = self.vertical(1.) {
             self.move_to(i, window, cx);
         }
@@ -370,6 +394,7 @@ impl TextInput {
         self.scroll_y = px(0.);
         self.is_selecting = false;
         window.notify_text_input_changed(&self.focus_handle);
+        cx.emit(Changed);
         cx.notify();
     }
 }
@@ -432,6 +457,7 @@ impl EntityInputHandler for TextInput {
     fn unmark_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.marked_range = None;
         window.notify_text_input_changed(&self.focus_handle);
+        cx.emit(Changed);
         cx.notify();
     }
 
@@ -455,6 +481,7 @@ impl EntityInputHandler for TextInput {
         self.selection_reversed = false;
         self.marked_range.take();
         window.notify_text_input_changed(&self.focus_handle);
+        cx.emit(Changed);
         cx.notify();
     }
 
@@ -493,6 +520,7 @@ impl EntityInputHandler for TextInput {
         self.selection_reversed = false;
 
         window.notify_text_input_changed(&self.focus_handle);
+        cx.emit(Changed);
         cx.notify();
     }
 

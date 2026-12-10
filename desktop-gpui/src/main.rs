@@ -22,7 +22,16 @@ use std::borrow::Cow;
 use std::time::Duration;
 use theme::*;
 
-actions!(languid, [Quit, NewThread, Stop]);
+actions!(languid, [Quit, NewThread, Stop, Palette, ClosePalette, Agent1, Agent2, Agent3, Agent4, Agent5, Agent6, Agent7, Agent8, Agent9]);
+
+/// Something the palette can do.
+#[derive(Clone)]
+enum PaletteItem {
+    Page(View, &'static str),
+    NewThread,
+    Agent(String),
+    Thread(String, String),
+}
 
 struct Assets;
 
@@ -41,6 +50,7 @@ impl AssetSource for Assets {
             "settings.svg" => Some(include_bytes!("../assets/settings.svg").as_slice().into()),
             "copy.svg" => Some(include_bytes!("../assets/copy.svg").as_slice().into()),
             "copied.svg" => Some(include_bytes!("../assets/copied.svg").as_slice().into()),
+            "search.svg" => Some(include_bytes!("../assets/search.svg").as_slice().into()),
             "asking.svg" => Some(include_bytes!("../assets/asking.svg").as_slice().into()),
             _ => None,
         })
@@ -79,6 +89,9 @@ struct Live {
 }
 
 struct Languid {
+    /// The command palette (Cmd+K): its search field and the row picked.
+    palette: Option<Entity<TextInput>>,
+    palette_ix: usize,
     service: String,
     client: Option<Client>,
     sign_in: SignIn,
@@ -125,6 +138,8 @@ impl Languid {
             .detach();
         let service = std::env::var("LANGUID_URL").unwrap_or_else(|_| api::DEFAULT_SERVICE.to_string());
         let mut this = Self {
+            palette: None,
+            palette_ix: 0,
             service,
             client: None,
             sign_in: SignIn::default(),
@@ -707,6 +722,193 @@ impl Languid {
             }
         })
         .detach();
+    }
+
+    fn open_palette(&mut self, _: &Palette, window: &mut Window, cx: &mut Context<Self>) {
+        if self.client.is_none() {
+            return;
+        }
+        if self.palette.is_some() {
+            return self.close_palette(&ClosePalette, window, cx);
+        }
+        let field = cx.new(|cx| TextInput::new("Go to a thread, an agent or a page", cx).single_line());
+        cx.subscribe_in(&field, window, |this, _, _: &input::Submitted, window, cx| this.palette_choose(window, cx)).detach();
+        cx.subscribe(&field, |this, _, _: &input::Changed, cx| {
+            this.palette_ix = 0;
+            cx.notify();
+        })
+        .detach();
+        window.focus(&field.focus_handle(cx), cx);
+        self.palette = Some(field);
+        self.palette_ix = 0;
+        cx.notify();
+    }
+
+    fn close_palette(&mut self, _: &ClosePalette, window: &mut Window, cx: &mut Context<Self>) {
+        self.palette = None;
+        window.focus(&self.composer.focus_handle(cx), cx);
+        cx.notify();
+    }
+
+    /// The palette's rows for what's typed: pages and agents, then the agent's threads; with
+    /// nothing typed, the most recent threads.
+    fn palette_items(&self, cx: &App) -> Vec<PaletteItem> {
+        let q = self.palette.as_ref().map(|p| p.read(cx).text().to_lowercase()).unwrap_or_default();
+        let q = q.trim();
+        let hit = |s: &str| q.is_empty() || s.to_lowercase().contains(q);
+        let mut out = vec![];
+        let pages = [(View::Home, "Home"), (View::Inbox, "Inbox"), (View::Memory, "Memory"), (View::Routines, "Routines")];
+        if hit("New thread") {
+            out.push(PaletteItem::NewThread);
+        }
+        for (v, name) in pages {
+            if hit(name) {
+                out.push(PaletteItem::Page(v, name));
+            }
+        }
+        for a in &self.agents {
+            if self.agent.as_ref() != Some(a) && (hit(&self.label(a)) || hit(a)) {
+                out.push(PaletteItem::Agent(a.clone()));
+            }
+        }
+        let threads = self.threads.iter().filter(|t| hit(&t.name)).take(if q.is_empty() { 6 } else { 20 });
+        out.extend(threads.map(|t| PaletteItem::Thread(t.rkey.clone(), t.name.clone())));
+        out
+    }
+
+    fn palette_move(&mut self, by: isize, cx: &mut Context<Self>) {
+        let n = self.palette_items(cx).len();
+        if n > 0 {
+            self.palette_ix = (self.palette_ix as isize + by).rem_euclid(n as isize) as usize;
+        }
+        cx.notify();
+    }
+
+    fn palette_choose(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let items = self.palette_items(cx);
+        let Some(item) = items.get(self.palette_ix).cloned() else { return };
+        self.palette_run(item, window, cx);
+    }
+
+    fn palette_run(&mut self, item: PaletteItem, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_palette(&ClosePalette, window, cx);
+        match item {
+            PaletteItem::Page(v, _) => self.show(v, cx),
+            PaletteItem::NewThread => {
+                self.view = View::Chat;
+                self.new_thread(&NewThread, window, cx);
+            }
+            PaletteItem::Agent(a) => {
+                self.choose_agent(a, cx);
+                if !matches!(self.view, View::Memory | View::Routines) {
+                    self.view = View::Chat;
+                }
+            }
+            PaletteItem::Thread(rkey, _) => {
+                self.view = View::Chat;
+                self.open_thread(rkey, cx);
+            }
+        }
+    }
+
+    /// Cmd+1 … Cmd+9: the nth agent.
+    fn agent_n(&mut self, n: usize, cx: &mut Context<Self>) {
+        if let Some(a) = self.agents.get(n).cloned() {
+            self.choose_agent(a, cx);
+        }
+    }
+
+    fn render_palette(&mut self, t: Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        let field = self.palette.clone().unwrap();
+        let items = self.palette_items(cx);
+        let ix = self.palette_ix.min(items.len().saturating_sub(1));
+        let mut list = div().flex().flex_col().p(px(6.)).gap(px(2.));
+        if items.is_empty() {
+            list = list.child(div().px(px(S3)).py(px(S2)).text_size(px(T_SM)).text_color(t.muted).child("Nothing matches."));
+        }
+        for (n, item) in items.into_iter().enumerate() {
+            let (icon, text, hint): (&str, String, String) = match &item {
+                PaletteItem::Page(_, name) => (
+                    match *name {
+                        "Home" => "home.svg",
+                        "Inbox" => "inbox.svg",
+                        "Memory" => "memory.svg",
+                        _ => "routines.svg",
+                    },
+                    name.to_string(),
+                    "Page".into(),
+                ),
+                PaletteItem::NewThread => ("threads.svg", "New thread".into(), shortcut("N")),
+                PaletteItem::Agent(a) => (
+                    "shell.svg",
+                    format!("Switch to {}", self.label(a)),
+                    self.agents.iter().position(|x| x == a).filter(|i| *i < 9).map(|i| shortcut(&(i + 1).to_string())).unwrap_or_default(),
+                ),
+                PaletteItem::Thread(_, name) => ("threads.svg", if name.is_empty() { "Untitled".into() } else { name.clone() }, "Thread".into()),
+            };
+            let on = n == ix;
+            list = list.child(
+                div()
+                    .id(SharedString::from(format!("pal-{n}")))
+                    .flex()
+                    .items_center()
+                    .gap(px(S3))
+                    .px(px(S3))
+                    .py(px(S2))
+                    .rounded(px(10.))
+                    .when(on, |d| d.bg(t.tint2))
+                    .hover(move |s| s.bg(t.tint2))
+                    .cursor_pointer()
+                    .child(svg().path(icon).size(px(16.)).flex_none().text_color(if on { t.fg } else { t.muted }))
+                    .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(px(T_SM)).text_color(t.fg).child(text))
+                    .child(div().flex_none().text_size(px(T_XS)).text_color(t.muted).child(hint))
+                    .on_click(cx.listener(move |this, _, window, cx| this.palette_run(item.clone(), window, cx))),
+            );
+        }
+        deferred(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .flex()
+                .justify_center()
+                .pt(px(96.))
+                .child(
+                    div()
+                        .id("palette")
+                        .key_context("Palette")
+                        .on_action(cx.listener(|this, _: &input::Up, _, cx| this.palette_move(-1, cx)))
+                        .on_action(cx.listener(|this, _: &input::Down, _, cx| this.palette_move(1, cx)))
+                        .on_action(cx.listener(Self::close_palette))
+                        .w(px(560.))
+                        .max_h(px(460.))
+                        .flex()
+                        .flex_col()
+                        .bg(t.bg)
+                        .border_1()
+                        .border_color(t.line)
+                        .rounded(px(R_PANEL))
+                        .overflow_hidden()
+                        .on_mouse_down_out(cx.listener(|this, _, window, cx| this.close_palette(&ClosePalette, window, cx)))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(S3))
+                                .px(px(S4))
+                                .py(px(S3))
+                                .border_b_1()
+                                .border_color(t.hair)
+                                .text_size(px(T_MD))
+                                .line_height(px(22.))
+                                .child(svg().path("search.svg").size(px(18.)).flex_none().text_color(t.muted))
+                                .child(div().flex_1().child(field)),
+                        )
+                        .child(div().id("palette-list").overflow_y_scroll().child(list)),
+                ),
+        )
+        .with_priority(2)
     }
 
     /// What to call an agent: its handle when it's your own account, else its display name or
@@ -1686,6 +1888,11 @@ impl Languid {
     }
 }
 
+/// A shortcut as the system writes it: ⌘N on a Mac, Ctrl+N elsewhere.
+fn shortcut(key: &str) -> String {
+    if cfg!(target_os = "macos") { format!("⌘{key}") } else { format!("Ctrl+{key}") }
+}
+
 /// A switch: a thin pill with a round knob (Foot and shell).
 fn switch(id: SharedString, on: bool, t: Theme) -> gpui::Stateful<gpui::Div> {
     div()
@@ -1758,6 +1965,16 @@ impl Render for Languid {
             .track_focus(&self.focus)
             .on_action(cx.listener(Self::new_thread))
             .on_action(cx.listener(Self::stop))
+            .on_action(cx.listener(Self::open_palette))
+            .on_action(cx.listener(|this, _: &Agent1, _, cx| this.agent_n(0, cx)))
+            .on_action(cx.listener(|this, _: &Agent2, _, cx| this.agent_n(1, cx)))
+            .on_action(cx.listener(|this, _: &Agent3, _, cx| this.agent_n(2, cx)))
+            .on_action(cx.listener(|this, _: &Agent4, _, cx| this.agent_n(3, cx)))
+            .on_action(cx.listener(|this, _: &Agent5, _, cx| this.agent_n(4, cx)))
+            .on_action(cx.listener(|this, _: &Agent6, _, cx| this.agent_n(5, cx)))
+            .on_action(cx.listener(|this, _: &Agent7, _, cx| this.agent_n(6, cx)))
+            .on_action(cx.listener(|this, _: &Agent8, _, cx| this.agent_n(7, cx)))
+            .on_action(cx.listener(|this, _: &Agent9, _, cx| this.agent_n(8, cx)))
             .size_full()
             .bg(t.bg)
             .text_color(t.fg)
@@ -1768,7 +1985,9 @@ impl Render for Languid {
             return root.child(self.render_sign_in(t, cx)).into_any_element();
         }
         let threads = self.threads_open && self.agent.is_some() && self.view == View::Chat;
+        let palette = self.palette.is_some();
         root.flex()
+            .relative()
             .child(self.render_rail(t, cx))
             .when(threads, |d| d.child(self.render_sidebar(t, cx)))
             .child(
@@ -1784,6 +2003,7 @@ impl Render for Languid {
                     .when(self.view == View::Memory, |d| d.child(self.render_header(Some("Memory"), t, cx)).child(self.render_memory(t, cx)))
                     .when(self.view == View::Routines, |d| d.child(self.render_header(Some("Routines"), t, cx)).child(self.render_routines(t, cx))),
             )
+            .when(palette, |d| d.child(self.render_palette(t, cx)))
             .into_any_element()
     }
 }
@@ -1799,6 +2019,17 @@ fn main() {
                 KeyBinding::new(crate::primary_key!("q"), Quit, None),
                 KeyBinding::new(crate::primary_key!("n"), NewThread, None),
                 KeyBinding::new("escape", Stop, None),
+                KeyBinding::new(crate::primary_key!("k"), Palette, None),
+                KeyBinding::new("escape", ClosePalette, Some("Palette")),
+                KeyBinding::new(crate::primary_key!("1"), Agent1, None),
+                KeyBinding::new(crate::primary_key!("2"), Agent2, None),
+                KeyBinding::new(crate::primary_key!("3"), Agent3, None),
+                KeyBinding::new(crate::primary_key!("4"), Agent4, None),
+                KeyBinding::new(crate::primary_key!("5"), Agent5, None),
+                KeyBinding::new(crate::primary_key!("6"), Agent6, None),
+                KeyBinding::new(crate::primary_key!("7"), Agent7, None),
+                KeyBinding::new(crate::primary_key!("8"), Agent8, None),
+                KeyBinding::new(crate::primary_key!("9"), Agent9, None),
             ]);
             cx.on_action(|_: &Quit, cx| cx.quit());
             cx.set_global(pick(cx.window_appearance()));
