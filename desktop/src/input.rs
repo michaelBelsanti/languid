@@ -86,8 +86,13 @@ impl TextInput {
         self
     }
 
+    pub fn set_placeholder(&mut self, p: String) {
+        if self.placeholder.as_ref() != p {
+            self.placeholder = p.into();
+        }
+    }
+
     /// Text in, then the cursor after it.
-    #[allow(dead_code)]
     pub fn set_text(&mut self, text: &str, window: &Window, cx: &mut Context<Self>) {
         self.content = text.to_string().into();
         self.selected_range = text.len()..text.len();

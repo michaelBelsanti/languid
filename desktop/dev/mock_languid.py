@@ -50,6 +50,8 @@ THREADS = {
 }
 
 MODES = {"scout": "auto", "void": "ask"}
+MODEL = {"scout": ["languid", "glm-5.4", "high"], "void": ["openrouter", "anthropic/claude-sonnet", "medium"]}
+CATALOG = [("languid", "glm-5.4", "GLM 5.4", ["low", "high", "max"]), ("languid", "inkling-2-small", "Inkling 2 Small", []), ("openrouter", "anthropic/claude-sonnet", "Claude Sonnet", ["low", "medium", "high"]), ("openai", "gpt-5", "GPT-5", ["minimal", "low", "medium", "high"])]
 APPROVALS = [
     {"uri": "at://did:plc:mock/ai.languid.approval.request/3maaa", "agent": "scout", "thread": "3mnames", "tool": "bash", "computer": "cumulus",
      "arguments": json.dumps({"call_intention": "Delete the old drafts so the folder only has this week's", "command": "rm drafts/2026-11-*.md"}),
@@ -180,7 +182,23 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, {"did": "did:plc:mock", "handle": "cameron.example", "via": "session", "agents": list(THREADS), "agentHandles": {"scout": "scout.languid.ai", "void": "void.comind.network"}, "agentLabels": {"scout": "Scout", "void": "void"}})
             if m == "ai.languid.thread.list":
                 ts = sorted(THREADS.get(q.get("agent"), []), key=lambda t: t["updatedAt"], reverse=True)
-                return self.send(200, {"threads": [{k: t[k] for k in ("rkey", "name", "updatedAt")} for t in ts]})
+                def state(t):
+                    if any(a["thread"] == t["rkey"] for a in APPROVALS):
+                        return {"state": "waiting"}
+                    if any(r["thread"] == t["rkey"] and not r.get("recorded") and not r.get("stopped") for r in RUNS.values()):
+                        return {"state": "running"}
+                    return {"state": "failed"} if t["rkey"] == "3mold27" else {}
+                return self.send(200, {"threads": [{**{k: t[k] for k in ("rkey", "name", "updatedAt")}, **state(t)} for t in ts]})
+            if m == "ai.languid.model.picker":
+                p, i, r = MODEL[q.get("agent")]
+                item = lambda c: {"provider": c[0], "id": c[1], "name": c[2], **({"levels": c[3]} if c[3] else {})}
+                cur = next(c for c in CATALOG if c[0] == p and c[1] == i)
+                return self.send(200, {"current": {**item(cur), "reasoning": r}, "groups": [{"label": "Languid", "models": [item(c) for c in CATALOG if c[0] == "languid"]}, {"label": "All models", "models": [item(c) for c in CATALOG if c[0] != "languid"]}]})
+            if m == "ai.languid.home.get":
+                hour = time.localtime().tm_hour
+                part = "Morning" if 4 <= hour < 12 else "Afternoon" if hour < 18 else "Evening"
+                return self.send(200, {"greeting": f"{part}, Cameron", "agents": [{"name": "scout", "state": "running" if any(not r.get("recorded") and not r.get("stopped") for r in RUNS.values()) else "done"}, {"name": "void", "state": "waiting"}],
+                                       "ideas": [{"text": "Pick up “Why the build fails on CI”", "sub": "From 4 h ago", "thread": "3mbuild"}, {"text": "Every morning, sum up what happened overnight", "sub": "A routine"}, {"text": "Here’s a project I’m working on…", "sub": "Tell Scout what you’re up to"}]})
             if m == "ai.languid.thread.getItems":
                 t = next((t for t in THREADS.get(q.get("agent"), []) if t["rkey"] == q.get("thread")), None)
                 return self.send(200, {"items": items(t["turns"]), "hidden": 0}) if t else self.send(404, {"error": "ThreadNotFound", "message": "no such thread"})
@@ -215,6 +233,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, {"status": "done", "did": "did:plc:mock", "handle": "cameron.example", "token": TOKEN, "expiresAt": "2027-12-09T00:00:00Z"})
             if not self.authed():
                 return
+            if u.path == "/xrpc/ai.languid.agent.setModel":
+                cur = MODEL[b["agent"]]
+                if "model" in b:
+                    cur[0], cur[1] = b["provider"], b["model"]
+                if "reasoning" in b:
+                    cur[2] = b["reasoning"]
+                return self.send(200, {})
             if u.path == "/xrpc/ai.languid.agent.setApproval":
                 MODES[b["agent"]] = b["approval"]
                 return self.send(200, {"approval": b["approval"]})

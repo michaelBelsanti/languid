@@ -52,6 +52,8 @@ impl AssetSource for Assets {
             "copied.svg" => Some(include_bytes!("../assets/copied.svg").as_slice().into()),
             "shield.svg" => Some(include_bytes!("../assets/shield.svg").as_slice().into()),
             "search.svg" => Some(include_bytes!("../assets/search.svg").as_slice().into()),
+            "x.svg" => Some(include_bytes!("../assets/x.svg").as_slice().into()),
+            "chat.svg" => Some(include_bytes!("../assets/chat.svg").as_slice().into()),
             "asking.svg" => Some(include_bytes!("../assets/asking.svg").as_slice().into()),
             _ => None,
         })
@@ -95,6 +97,9 @@ struct Languid {
     /// Each agent's Permissions setting as the service has it, for the pill.
     modes: std::collections::HashMap<String, String>,
     mode_menu: bool,
+    /// The open agent's model menu, from the service, and whether it's open.
+    picker: Option<api::Picker>,
+    model_menu: bool,
     /// Languid didn't answer the last call: say so quietly and keep trying.
     offline: bool,
     /// What we've seen, to show at once when you go back to it (then refreshed).
@@ -138,7 +143,9 @@ struct Languid {
     /// The open agent's memory blocks and routines, once loaded; Home's agents and their latest threads.
     memory: Option<Vec<MemoryBlock>>,
     routines: Option<Vec<Routine>>,
-    home: Option<Vec<(String, Vec<ThreadInfo>)>>,
+    home: Option<api::Home>,
+    /// Each agent's state as the service says it (running, waiting, done, failed, idle).
+    agent_states: std::collections::HashMap<String, String>,
     /// The Copy button just used, which says Copied for a moment.
     copied: Option<String>,
     copied_reset: Option<Task<()>>,
@@ -156,6 +163,8 @@ impl Languid {
             palette: None,
             modes: Default::default(),
             mode_menu: false,
+            picker: None,
+            model_menu: false,
             offline: false,
             turn_cache: Default::default(),
             thread_cache: Default::default(),
@@ -193,6 +202,7 @@ impl Languid {
             memory: None,
             routines: None,
             home: None,
+            agent_states: Default::default(),
             copied_reset: None,
         };
         if let Some(login) = api::Login::saved() {
@@ -314,6 +324,7 @@ impl Languid {
                     this.agent_labels = s.agent_labels;
                     this.watch_approvals(cx);
                     this.load_modes(cx);
+                    this.load_picker(cx);
                     this.loading = false;
                     this.load_threads(true, cx);
                 }
@@ -377,6 +388,7 @@ impl Languid {
         self.live = None;
         self.poller = None;
         self.load_threads(true, cx);
+        self.load_picker(cx);
         // An agent's page follows the switch.
         if matches!(self.view, View::Memory | View::Routines) {
             self.show(self.view, cx);
@@ -423,16 +435,7 @@ impl Languid {
                 .detach();
             }
             View::Home => {
-                let agents = self.agents.clone();
-                let task = cx.background_executor().spawn(async move {
-                    let mut out = vec![];
-                    for a in agents {
-                        let mut t = client.threads(&a)?;
-                        t.truncate(3);
-                        out.push((a, t));
-                    }
-                    anyhow::Ok(out)
-                });
+                let task = cx.background_executor().spawn(async move { client.home(&agent) });
                 cx.spawn(async move |this, cx| {
                     let r = task.await;
                     let _ = this.update(cx, |this, cx| match r {
@@ -539,6 +542,11 @@ impl Languid {
 
     fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.composer.read(cx).text();
+        // From Home, a message starts a new thread.
+        if self.view == View::Home && !text.trim().is_empty() {
+            self.new_thread(&NewThread, window, cx);
+            self.view = View::Chat;
+        }
         let (Some(client), Some(agent)) = (self.client.clone(), self.agent.clone()) else { return };
         if text.trim().is_empty() {
             return;
@@ -687,11 +695,39 @@ impl Languid {
     /// Keep the Inbox current: now, then every 20 seconds while signed in.
     fn watch_approvals(&mut self, cx: &mut Context<Self>) {
         self.approvals_poll = Some(cx.spawn(async move |this, cx| loop {
-            if this.update(cx, |this, cx| this.refresh_approvals(cx)).is_err() {
+            if this
+                .update(cx, |this, cx| {
+                    this.refresh_approvals(cx);
+                    this.refresh_states(cx);
+                })
+                .is_err()
+            {
                 return;
             }
             cx.background_executor().timer(Duration::from_secs(20)).await;
         }));
+    }
+
+    /// Every agent's state and the threads' (the shells), from the service.
+    fn refresh_states(&mut self, cx: &mut Context<Self>) {
+        let (Some(client), Some(agent)) = (self.client.clone(), self.agent.clone()) else { return };
+        let task = cx.background_executor().spawn(async move { anyhow::Ok((client.home(&agent)?, client.threads(&agent)?, agent)) });
+        cx.spawn(async move |this, cx| {
+            if let Ok((home, threads, agent)) = task.await {
+                let _ = this.update(cx, |this, cx| {
+                    this.agent_states = home.agents.iter().map(|a| (a.name.clone(), a.state.clone())).collect();
+                    if this.agent.as_ref() == Some(&agent) {
+                        this.thread_cache.insert(agent, threads.clone());
+                        this.threads = threads;
+                        if this.view == View::Home {
+                            this.home = Some(home);
+                        }
+                    }
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
     }
 
     fn refresh_approvals(&mut self, cx: &mut Context<Self>) {
@@ -1100,6 +1136,149 @@ impl Languid {
         .detach();
     }
 
+    /// The model menu for the open agent.
+    fn load_picker(&mut self, cx: &mut Context<Self>) {
+        let (Some(client), Some(agent)) = (self.client.clone(), self.agent.clone()) else { return };
+        let task = cx.background_executor().spawn({
+            let agent = agent.clone();
+            async move { client.model_picker(&agent) }
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok(p) = task.await {
+                let _ = this.update(cx, |this, cx| {
+                    if this.agent.as_ref() == Some(&agent) {
+                        this.picker = Some(p);
+                        cx.notify();
+                    }
+                });
+            }
+        })
+        .detach();
+    }
+
+    /// Put the open agent on a model, or change its reasoning; then read the menu again.
+    fn set_model(&mut self, model: Option<(String, String)>, reasoning: Option<String>, cx: &mut Context<Self>) {
+        self.model_menu = model.is_none() && self.model_menu;
+        let (Some(client), Some(agent)) = (self.client.clone(), self.agent.clone()) else { return };
+        let task = cx.background_executor().spawn(async move {
+            client.set_model(&agent, model.as_ref().map(|(p, i)| (p.as_str(), i.as_str())), reasoning.as_deref())
+        });
+        cx.spawn(async move |this, cx| {
+            let r = task.await;
+            let _ = this.update(cx, |this, cx| match r {
+                Ok(()) => this.load_picker(cx),
+                Err(e) => this.fail(e, cx),
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// The composer's model pill: the agent's model, and a menu of the ones the service offers.
+    fn model_pill(&mut self, t: Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        let Some(p) = self.picker.clone() else { return div().into_any_element() };
+        let cur = p.current.clone();
+        let mut wrap = div().relative().flex_none().child(
+            div()
+                .id("model")
+                .h(px(CONTROL))
+                .px(px(S3))
+                .flex()
+                .items_center()
+                .rounded_full()
+                .text_size(px(T_SM))
+                .text_color(t.muted)
+                .cursor_pointer()
+                .hover(move |s| s.text_color(t.fg).bg(t.tint))
+                .max_w(px(180.))
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .child(if cur.name.is_empty() { cur.id.clone() } else { cur.name.clone() })
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.model_menu = !this.model_menu;
+                    this.mode_menu = false;
+                    cx.notify();
+                })),
+        );
+        if self.model_menu {
+            let mut menu = div()
+                .id("model-menu")
+                .absolute()
+                .bottom(px(CONTROL + 8.))
+                .right(px(0.))
+                .w(px(300.))
+                .max_h(px(420.))
+                .overflow_y_scroll()
+                .p(px(6.))
+                .bg(t.bg)
+                .border_1()
+                .border_color(t.line)
+                .rounded(px(R_PANEL))
+                .flex()
+                .flex_col();
+            // The current model's reasoning, when it takes one.
+            if !cur.levels.is_empty() {
+                let now = cur.reasoning.clone().unwrap_or_default();
+                let mut chips = div().flex().flex_wrap().gap(px(S1)).px(px(S2)).pb(px(S2));
+                for (n, lv) in cur.levels.iter().enumerate() {
+                    let on = *lv == now;
+                    let level = lv.clone();
+                    chips = chips.child(
+                        div()
+                            .id(SharedString::from(format!("lvl-{n}")))
+                            .h(px(26.))
+                            .px(px(S2))
+                            .flex()
+                            .items_center()
+                            .rounded_full()
+                            .border_1()
+                            .border_color(if on { t.fg } else { t.line })
+                            .text_size(px(T_XS))
+                            .text_color(if on { t.fg } else { t.muted })
+                            .cursor_pointer()
+                            .child(lv.clone())
+                            .on_click(cx.listener(move |this, _, _, cx| this.set_model(None, Some(level.clone()), cx))),
+                    );
+                }
+                menu = menu.child(div().px(px(S2)).pt(px(S1)).pb(px(S1)).child(label("Reasoning", t))).child(chips);
+            }
+            for g in &p.groups {
+                menu = menu.child(div().px(px(S2)).pt(px(S2)).pb(px(S1)).child(label(g.label.clone(), t)));
+                for m in &g.models {
+                    let on = m.provider == cur.provider && m.id == cur.id;
+                    let pick = (m.provider.clone(), m.id.clone());
+                    menu = menu.child(
+                        div()
+                            .id(SharedString::from(format!("m-{}-{}-{}", g.label, m.provider, m.id)))
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .px(px(S2))
+                            .py(px(6.))
+                            .rounded(px(10.))
+                            .text_size(px(T_SM))
+                            .text_color(t.fg)
+                            .when(on, |d| d.bg(t.tint2))
+                            .hover(move |s| s.bg(t.tint2))
+                            .cursor_pointer()
+                            .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(if m.name.is_empty() { m.id.clone() } else { m.name.clone() }))
+                            .when(on, |d| d.child(svg().path("copied.svg").size(px(14.)).flex_none().text_color(t.fg)))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.model_menu = false;
+                                this.set_model(Some(pick.clone()), None, cx)
+                            })),
+                    );
+                }
+            }
+            wrap = wrap.child(deferred(menu.on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                this.model_menu = false;
+                cx.notify();
+            }))));
+        }
+        wrap.into_any_element()
+    }
+
     /// Save a new permissions mode for the open agent, as the web chat's Permissions menu does.
     fn set_mode(&mut self, mode: &'static str, cx: &mut Context<Self>) {
         self.mode_menu = false;
@@ -1251,6 +1430,39 @@ fn primary(id: &'static str, label: &'static str, t: Theme) -> gpui::Stateful<gp
         .child(label)
 }
 
+/// The filled pill, with an id made at run time.
+fn primary_id(id: SharedString, label: &'static str, t: Theme) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .h(px(CONTROL))
+        .px(px(S4))
+        .flex()
+        .items_center()
+        .rounded_full()
+        .bg(t.fg)
+        .text_color(t.bg)
+        .text_size(px(T_SM))
+        .font_weight(FontWeight::MEDIUM)
+        .cursor_pointer()
+        .hover(|s| s.opacity(0.86))
+        .child(label)
+}
+
+/// A quiet text action beside the filled one.
+fn quiet_id(id: SharedString, label: &'static str, t: Theme) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .h(px(CONTROL))
+        .px(px(S3))
+        .flex()
+        .items_center()
+        .text_size(px(T_SM))
+        .text_color(t.muted)
+        .cursor_pointer()
+        .hover(move |s| s.text_color(t.fg))
+        .child(label)
+}
+
 /// A secondary action: an outlined pill, ink on hover.
 fn outline(id: &'static str, label: &'static str, t: Theme) -> gpui::Stateful<gpui::Div> {
     div()
@@ -1269,7 +1481,8 @@ fn outline(id: &'static str, label: &'static str, t: Theme) -> gpui::Stateful<gp
         .child(label)
 }
 
-fn label(text: &'static str, t: Theme) -> gpui::Div {
+fn label(text: impl Into<String>, t: Theme) -> gpui::Div {
+    let text: String = text.into();
     div()
         .text_size(px(T_XS))
         .font_weight(FontWeight::MEDIUM)
@@ -1531,10 +1744,12 @@ impl Languid {
                 .when(on, |d| d.bg(t.tint2))
                 .hover(move |s| s.bg(t.tint2))
                 .cursor_pointer()
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .text_ellipsis()
-                .child(name)
+                .flex()
+                .items_center()
+                .gap(px(S2))
+                .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(name))
+                // The shell says its state: turning while it runs, asking while it waits on you, X when it failed.
+                .when_some(th.state.clone(), |d, s| d.child(shell_state(&s, t)))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.view = View::Chat;
                     this.open_thread(rkey.clone(), cx)
@@ -1700,92 +1915,114 @@ impl Languid {
         div().flex().items_center().gap(px(S2)).text_size(px(T_SM)).text_color(t.muted).child(running(t)).child("Loading")
     }
 
-    /// Home: a greeting, what waits on you, and each agent's latest threads.
+    /// Home (direction B): the greeting, what needs you with Allow and Deny on each, the day's
+    /// ideas, and the message box, which starts a new thread. All of it from the service.
     fn render_home(&mut self, t: Theme, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut body = div().flex().flex_col().gap(px(S6));
-        let waiting = self.approvals.len();
-        if waiting > 0 {
+        let home = self.home.clone();
+        let mut body = div().flex().flex_col().gap(px(S2));
+        body = body.child(display(home.as_ref().map(|h| h.greeting.clone()).unwrap_or_default(), 36.).text_color(t.fg).mb(px(S5)));
+        let needs = self.approvals.clone();
+        if !needs.is_empty() {
             body = body.child(
                 div()
-                    .id("home-inbox")
                     .flex()
                     .items_center()
-                    .gap(px(S2))
-                    .cursor_pointer()
-                    .text_color(t.fg)
-                    .child(svg().path("asking.svg").size(px(20.)).text_color(t.fg))
-                    .child(format!("{waiting} {} for you in the Inbox", if waiting == 1 { "thing waits" } else { "things wait" }))
-                    .on_click(cx.listener(|this, _, _, cx| this.show(View::Inbox, cx))),
+                    .justify_between()
+                    .child(label(format!("Needs you · {}", needs.len()), t))
+                    .child(outline("open-inbox", "Open Inbox", t).on_click(cx.listener(|this, _, _, cx| this.show(View::Inbox, cx)))),
             );
-        }
-        match &self.home {
-            None => body = body.child(Self::loading_note(t)),
-            Some(list) => {
-                for (agent, threads) in list.clone() {
-                    let mut block = div().flex().flex_col().child(
-                        div()
-                            .id(SharedString::from(format!("home-{agent}")))
-                            .pb(px(S2))
-                            .font_family(DISPLAY)
-                            .text_size(px(D_SM))
-                            .text_color(t.fg)
-                            .cursor_pointer()
-                            .child(self.label(&agent))
-                            .on_click({
-                                let agent = agent.clone();
-                                cx.listener(move |this, _, _, cx| {
-                                    this.choose_agent(agent.clone(), cx);
-                                    this.show(View::Chat, cx);
-                                })
-                            }),
-                    );
-                    if threads.is_empty() {
-                        block = block.child(div().py(px(S3)).text_size(px(T_SM)).text_color(t.muted).child("No threads yet."));
-                    }
-                    for th in threads {
-                        let (agent, rkey) = (agent.clone(), th.rkey.clone());
-                        block = block.child(
+            for a in needs.iter().take(4) {
+                let busy = self.answering.contains(&a.uri);
+                let (yes, no, open) = (a.clone(), a.clone(), a.clone());
+                let id = |k: &str| SharedString::from(format!("home-{k}-{}", a.uri));
+                body = body.child(
+                    div()
+                        .flex()
+                        .items_start()
+                        .gap(px(S3))
+                        .py(px(S3))
+                        .border_b_1()
+                        .border_color(t.hair)
+                        .child(svg().path("asking.svg").size(px(20.)).flex_none().text_color(t.fg))
+                        .child(
                             div()
-                                .id(SharedString::from(format!("home-{agent}-{}", th.rkey)))
+                                .flex_1()
+                                .min_w_0()
                                 .flex()
-                                .items_center()
-                                .justify_between()
-                                .gap(px(S3))
-                                .py(px(S3))
-                                .border_b_1()
-                                .border_color(t.hair)
-                                .cursor_pointer()
-                                .hover(move |s| s.bg(t.tint))
-                                .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(t.fg).child(if th.name.is_empty() { "Untitled".to_string() } else { th.name.clone() }))
-                                .child(div().flex_none().text_size(px(T_SM)).text_color(t.muted).child(api::ago(&th.updated_at)))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    if this.agent.as_deref() != Some(agent.as_str()) {
-                                        this.agent = Some(agent.clone());
-                                        this.threads.clear();
-                                        this.live = None;
-                                        this.poller = None;
-                                        this.load_threads(false, cx);
-                                    }
-                                    this.view = View::Chat;
-                                    this.open_thread(rkey.clone(), cx);
-                                })),
-                        );
-                    }
-                    body = body.child(block);
-                }
+                                .flex_col()
+                                .gap(px(S2))
+                                .child(
+                                    div()
+                                        .id(id("q"))
+                                        .text_color(t.fg)
+                                        .cursor_pointer()
+                                        .child(a.question.clone())
+                                        .on_click(cx.listener(move |this, _, _, cx| this.open_approval_thread(&open, cx))),
+                                )
+                                .child(div().text_size(px(T_SM)).text_color(t.muted).child(a.sub.clone()))
+                                .child(
+                                    div()
+                                        .flex()
+                                        .gap(px(S2))
+                                        .child(primary_id(id("allow"), "Allow", t).when(busy, |d| d.opacity(0.4)).on_click(cx.listener(move |this, _, _, cx| this.answer(yes.clone(), true, false, cx))))
+                                        .child(quiet_id(id("deny"), "Deny", t).on_click(cx.listener(move |this, _, _, cx| this.answer(no.clone(), false, false, cx)))),
+                                ),
+                        ),
+                );
             }
         }
-        let hello = match self.handle.split('.').next() {
-            Some(h) if !h.is_empty() => format!("Hello, {h}"),
-            _ => "Hello".into(),
-        };
+        match &home {
+            None => body = body.child(Self::loading_note(t)),
+            Some(h) if !h.ideas.is_empty() => {
+                body = body.child(div().mt(px(S5)).child(label("Ideas", t)));
+                for (n, idea) in h.ideas.iter().enumerate() {
+                    let idea = idea.clone();
+                    body = body.child(
+                        div()
+                            .id(SharedString::from(format!("idea-{n}")))
+                            .flex()
+                            .items_start()
+                            .gap(px(S3))
+                            .py(px(S3))
+                            .border_b_1()
+                            .border_color(t.hair)
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(t.tint))
+                            .child(svg().path("chat.svg").size(px(16.)).mt(px(3.)).flex_none().text_color(t.muted))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .child(div().text_color(t.ink2).child(idea.text.clone()))
+                                    .when(!idea.sub.is_empty(), |d| d.child(div().text_size(px(T_SM)).text_color(t.muted).child(idea.sub.clone()))),
+                            )
+                            .on_click(cx.listener(move |this, _, window, cx| this.use_idea(&idea, window, cx))),
+                    );
+                }
+            }
+            Some(_) => {}
+        }
+        let to = self.agent.as_deref().map(|a| self.label(a)).unwrap_or_default();
         div()
             .flex_1()
             .min_h_0()
             .flex()
             .flex_col()
             .child(titlebar(div().id("home-top")).h(px(64.)).flex_none().px(px(S5)).flex().items_center().child(display("Home", D_SM).text_color(t.fg)))
-            .child(Self::page_body("home", div().flex().flex_col().gap(px(S5)).child(display(hello, 36.).text_color(t.fg)).child(body)))
+            .child(Self::page_body("home", body))
+            .child(self.composer_box(&format!("Message {to}"), t, cx))
+    }
+
+    /// An idea: a thread to pick up opens; words go in the message box, ready to send.
+    fn use_idea(&mut self, idea: &api::Idea, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(t) = idea.thread.clone() {
+            self.view = View::Chat;
+            self.open_thread(t, cx);
+            return;
+        }
+        let text = idea.text.clone();
+        self.composer.update(cx, |c, cx| c.set_text(&text, window, cx));
+        window.focus(&self.composer.focus_handle(cx), cx);
     }
 
     /// Memory: the agent's blocks, each with its size against its limit.
@@ -1964,7 +2201,12 @@ impl Languid {
                     .when(on, |d| d.bg(t.tint2))
                     .hover(move |s| s.bg(t.tint2))
                     .cursor_pointer()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(S3))
                     .child(self.label(a))
+                    .when_some(self.agent_states.get(a).cloned(), |d, s| d.child(shell_state(&s, t)))
                     .on_click(cx.listener(move |this, _, _, cx| this.choose_agent(name.clone(), cx)))
             });
             switcher = switcher.child(deferred(
@@ -2196,9 +2438,7 @@ impl Languid {
             log = log.child(div().text_size(px(T_SM)).text_color(t.red).child(e.clone()));
         }
 
-        let empty = self.composer.read(cx).text().trim().is_empty();
-        let running = self.live.is_some();
-        let can_send = self.agent.is_some() && !empty && (!running || self.live.as_ref().is_some_and(|l| !l.run.is_empty()));
+        let to = self.agent.as_deref().map(|a| self.label(a)).unwrap_or_default();
         div()
             .flex_1()
             .min_h_0()
@@ -2212,34 +2452,43 @@ impl Languid {
                     .track_scroll(&self.scroll)
                     .child(div().w_full().flex().justify_center().px(px(S5)).child(div().w_full().max_w(px(640.)).child(log))),
             )
-            .child(
-                div().w_full().flex().justify_center().px(px(S5)).pt(px(S3)).pb(px(S5)).child(
-                    div()
-                        .w_full()
-                        .max_w(px(640.))
-                        .p(px(S1))
-                        .pl(px(S4))
-                        .flex()
-                        .items_end()
-                        .gap(px(S2))
-                        .rounded(px(R_PANEL))
-                        .border_1()
-                        .border_color(t.muted)
-                        .text_size(px(T_MD))
-                        .text_color(t.fg)
-                        .line_height(px(22.))
-                        .child(div().flex_1().py(px(5.)).child(self.composer.clone()))
-                        .child(self.permissions_pill(t, cx))
-                        .child(if running && empty {
-                            // The one filled pill becomes Stop while the agent works.
-                            primary("stop", "Stop", t).on_click(cx.listener(|this, _, window, cx| this.stop(&Stop, window, cx)))
-                        } else {
-                            primary("send", "Send", t)
-                                .when(!can_send, |d| d.opacity(0.4).cursor_default())
-                                .on_click(cx.listener(|this, _, window, cx| this.send(window, cx)))
-                        }),
-                ),
-            )
+            .child(self.composer_box(&format!("Message {to}"), t, cx))
+    }
+
+    /// The message box, as the chat and Home both have it: the field, Permissions, and Send (or Stop).
+    fn composer_box(&mut self, placeholder: &str, t: Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        let placeholder = placeholder.to_string();
+        self.composer.update(cx, |c, _| c.set_placeholder(placeholder));
+        let empty = self.composer.read(cx).text().trim().is_empty();
+        let running = self.live.is_some() && self.view == View::Chat;
+        let can_send = self.agent.is_some() && !empty && (!running || self.live.as_ref().is_some_and(|l| !l.run.is_empty()));
+        div().w_full().flex().justify_center().px(px(S5)).pt(px(S3)).pb(px(S5)).child(
+            div()
+                .w_full()
+                .max_w(px(640.))
+                .p(px(S1))
+                .pl(px(S4))
+                .flex()
+                .items_end()
+                .gap(px(S2))
+                .rounded(px(R_PANEL))
+                .border_1()
+                .border_color(t.muted)
+                .text_size(px(T_MD))
+                .text_color(t.fg)
+                .line_height(px(22.))
+                .child(div().flex_1().py(px(5.)).child(self.composer.clone()))
+                .child(self.model_pill(t, cx))
+                .child(self.permissions_pill(t, cx))
+                .child(if running && empty {
+                    // The one filled pill becomes Stop while the agent works.
+                    primary("stop", "Stop", t).on_click(cx.listener(|this, _, window, cx| this.stop(&Stop, window, cx)))
+                } else {
+                    primary("send", "Send", t)
+                        .when(!can_send, |d| d.opacity(0.4).cursor_default())
+                        .on_click(cx.listener(|this, _, window, cx| this.send(window, cx)))
+                }),
+        )
     }
 }
 
@@ -2293,6 +2542,17 @@ fn arrive(key: String, fresh: bool, ms: u64, el: gpui::Div) -> gpui::AnyElement 
             |el, d| el.top(px(4. * (1. - d))).opacity(d),
         )
         .into_any_element()
+}
+
+/// A state's glyph (Foot and shell rule 1): the spiral turning while it runs, the asking icon
+/// while it waits on you, an X when it failed; nothing when idle or done.
+fn shell_state(state: &str, t: Theme) -> gpui::AnyElement {
+    match state {
+        "running" => running(t).into_any_element(),
+        "waiting" => svg().path("asking.svg").size(px(16.)).flex_none().text_color(t.fg).into_any_element(),
+        "failed" => svg().path("x.svg").size(px(12.)).flex_none().text_color(t.muted).into_any_element(),
+        _ => div().into_any_element(),
+    }
 }
 
 /// A shortcut as the system writes it: ⌘N on a Mac, Ctrl+N elsewhere.

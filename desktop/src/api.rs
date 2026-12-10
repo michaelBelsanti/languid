@@ -170,8 +170,67 @@ pub struct ThreadInfo {
     pub rkey: String,
     #[serde(default)]
     pub name: String,
-    #[serde(default, rename = "updatedAt")]
-    pub updated_at: String,
+    /// running, waiting or failed, as the service says (none when idle).
+    #[serde(default)]
+    pub state: Option<String>,
+}
+
+/// Home, as the service lays it out (`ai.languid.home.get`).
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct Home {
+    #[serde(default)]
+    pub greeting: String,
+    #[serde(default)]
+    pub ideas: Vec<Idea>,
+    #[serde(default)]
+    pub agents: Vec<AgentState>,
+}
+
+/// The model menu, as the service groups it (`ai.languid.model.picker`).
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct Picker {
+    pub current: PickerModel,
+    #[serde(default)]
+    pub groups: Vec<PickerGroup>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct PickerModel {
+    #[serde(default)]
+    pub provider: String,
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    /// The current model's reasoning level.
+    #[serde(default)]
+    pub reasoning: Option<String>,
+    /// The reasoning levels this model takes.
+    #[serde(default)]
+    pub levels: Vec<String>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct PickerGroup {
+    pub label: String,
+    pub models: Vec<PickerModel>,
+}
+
+/// One of Home's ideas: words for the message box, or a thread to pick up.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Idea {
+    pub text: String,
+    #[serde(default)]
+    pub sub: String,
+    #[serde(default)]
+    pub thread: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct AgentState {
+    pub name: String,
+    #[serde(default)]
+    pub state: String,
 }
 
 /// One entry of a thread, as the service gives it (`ai.languid.thread.getItems`): the app only
@@ -396,6 +455,31 @@ impl Client {
             body["thread"] = json!(t);
         }
         Ok(serde_json::from_value(self.post("ai.languid.agent.run", body)?)?)
+    }
+
+    /// Home for this agent, in this computer's time zone.
+    pub fn home(&self, agent: &str) -> Result<Home> {
+        let zone = iana_time_zone::get_timezone().unwrap_or_else(|_| "UTC".into());
+        Ok(serde_json::from_value(self.get("ai.languid.home.get", &[("agent", agent), ("zone", &zone)])?)?)
+    }
+
+    /// The model menu for this agent.
+    pub fn model_picker(&self, agent: &str) -> Result<Picker> {
+        Ok(serde_json::from_value(self.get("ai.languid.model.picker", &[("agent", agent)])?)?)
+    }
+
+    /// Put the agent on a model, or (no model) change only its reasoning.
+    pub fn set_model(&self, agent: &str, model: Option<(&str, &str)>, reasoning: Option<&str>) -> Result<()> {
+        let mut body = json!({ "agent": agent });
+        if let Some((p, id)) = model {
+            body["provider"] = json!(p);
+            body["model"] = json!(id);
+        }
+        if let Some(r) = reasoning {
+            body["reasoning"] = json!(r);
+        }
+        self.post("ai.languid.agent.setModel", body)?;
+        Ok(())
     }
 
     /// The agent's memory blocks.
