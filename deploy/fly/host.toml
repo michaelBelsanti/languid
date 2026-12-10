@@ -91,5 +91,7 @@ kill_timeout = "45s"
   # Turns mostly wait on model APIs: over Nov 16-19 it peaked at 453 MB and 16% of one core.
   # shared-cpu-1x with 1 GB is about $6/mo (a dedicated core was $32). 2 GB since 2026-11-30 (Cameron),
   # after a heap abort: every agent's store stays loaded until the state-on-demand rework lands.
-  size = "shared-cpu-1x"
+  # shared-cpu-2x since 2026-12-10 (Cameron): deploy churn used up shared-cpu-1x's burst allowance
+  # and the host ran at 70-83% CPU steal, so pages were slow.
+  size = "shared-cpu-2x"
   memory = "2gb"
