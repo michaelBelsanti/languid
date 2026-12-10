@@ -58,7 +58,7 @@ test('a thread keeps its first system prompt; what changes is told once, after t
   assert.match(fourth.pending!, /Removed: <running>\./)
 })
 
-test('the tool list only grows, new tools at the end; a tool that goes away renders a new base', () => {
+test('append-only tools: new ones at the end, one that goes away stays declared and is named unavailable', () => {
   const p = new PromptContexts()
   p.compile('t', base(), [tool('a'), tool('b')], { live: [] })
   p.commit('t', undefined)
@@ -66,12 +66,14 @@ test('the tool list only grows, new tools at the end; a tool that goes away rend
   assert.deepEqual(more.tools.map((t) => t.name), ['a', 'b', 'c'])
   assert.match(more.pending!, /New tools you can call now: c\./)
   p.commit('t', 'm1')
-  const again = p.compile('t', base(), [tool('c'), tool('a'), tool('b')], { live: ['m1'] })
-  assert.deepEqual(again.tools.map((t) => t.name), ['a', 'b', 'c'])
-  assert.equal(again.pending, undefined)
-  const fewer = p.compile('t', base(), [tool('c'), tool('a')], { live: ['m1'] })
-  assert.deepEqual(fewer.tools.map((t) => t.name), ['c', 'a'])
-  assert.equal(fewer.after.size, 0)
+  const fewer = p.compile('t', base(), [tool('c'), tool('a')], { live: ['m1', 'm2'] })
+  assert.deepEqual(fewer.tools.map((t) => t.name), ['a', 'b', 'c'])
+  assert.equal(fewer.after.size, 1, 'the earlier update holds: no new base')
+  assert.match(fewer.pending!, /<unavailable_tools>\nNot available now, so calling them fails: b\./)
+  p.commit('t', 'm2')
+  const back = p.compile('t', base(), [tool('a'), tool('b'), tool('c')], { live: ['m1', 'm2', 'm3'] })
+  assert.deepEqual(back.tools.map((t) => t.name), ['a', 'b', 'c'])
+  assert.match(back.pending!, /Removed: <unavailable_tools>\./)
 })
 
 test('a compile that no request sends keeps nothing', () => {
@@ -93,7 +95,7 @@ test('a run\'s notices are told once', () => {
   assert.equal(p.compile('t', base(), [], { live: ['m1', 'm2'], notices }).pending, undefined)
 })
 
-test('a new base after a compaction, when an update\'s record is gone, or when updates outgrow the base', () => {
+test('a new base only after a compaction; updates never outgrow into one', () => {
   const p = new PromptContexts()
   p.compile('t', base(), [], { live: ['m1'] })
   p.commit('t', 'm1')
@@ -105,16 +107,17 @@ test('a new base after a compaction, when an update\'s record is gone, or when u
   assert.equal(after.after.size, 0)
   assert.equal(after.pending, undefined)
 
-  // Many big edits: past half the base, the next compile starts over.
+  p.commit('t', 'm5')
+  // Many big edits: still appended, never a new base.
   let live = ['m5']
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 60; i++) {
     p.compile('t', base('x'.repeat(200) + i), [], { live, summary: 's1' })
     p.commit('t', live.at(-1))
     live = [...live, `n${i}`]
   }
-  const rebased = p.compile('t', base('x'.repeat(200) + 5), [], { live, summary: 's1' })
-  assert.doesNotMatch(rebased.system, /Edited\./)
-  assert.ok(rebased.after.size <= 1)
+  const held = p.compile('t', base('x'.repeat(200) + 59), [], { live, summary: 's1' })
+  assert.equal(held.system, after.system)
+  assert.equal([...held.after.values()].flat().length, 60)
 })
 
 test('a request kept for later restores as it was: same prompt, same updates in place, nothing new to tell', () => {

@@ -9,8 +9,10 @@
 // appended where it changed: a <context_update> user turn after the newest message the request saw,
 // carrying only the sections that changed, whole, and the names of those that went away. Later
 // requests send the same updates at the same places, so the prefix holds. Tools work the same way:
-// the declared list only grows (new tools at the end). The base is rendered afresh (one cache miss)
-// when a tool goes away, after a compaction, after a restart, or once the updates add up to half the base.
+// the declared list only grows (new tools at the end), and a tool that goes away stays declared and is
+// named in <unavailable_tools>. Always append-only (Cameron, 2026-12-10): the base is rendered again
+// only when a compaction replaces the history anyway. A tool whose definition changes is replaced in
+// place, the one edit (it would otherwise be called with a schema that no longer runs).
 //
 // Cameron, 2026-12-10: "we can just append diffs or something for block changes, tool attachments, etc."
 // Each reply's record keeps the update its request told and the section hashes after it, so a
@@ -76,9 +78,12 @@ export interface StoredPrompt {
 
 const hash = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 16)
 
-/** Updates past this share of the base text, and the next compile renders a new base. */
-const REBASE_RATIO = 0.5
-const MAX_UPDATES = 40
+/** The section naming declared tools that can't be called now, if any. */
+function unavailableSection(declared: { name: string }[], have: Set<string>): PromptSection | undefined {
+  const gone = declared.filter((t) => !have.has(t.name)).map((t) => t.name)
+  if (!gone.length) return undefined
+  return { key: 'unavailable_tools', text: `<unavailable_tools>\nNot available now, so calling them fails: ${gone.join(', ')}.\n</unavailable_tools>` }
+}
 
 /** The sections as prompt text: in order, a group's run of sections inside its tag. */
 export function renderSections(sections: PromptSection[]): string {
@@ -144,14 +149,8 @@ export class PromptContexts {
     const current = this.threads.get(thread)
     const live = new Set(opts.live)
     const have = new Set(tools.map((x) => x.name))
-    const stale =
-      !current ||
-      current.summary !== opts.summary ||
-      // A tool that went away: the model is never offered a tool it can't call.
-      current.tools.some((d) => !have.has(d.name)) ||
-      current.updates.some((u) => u.after !== '' && !live.has(u.after)) ||
-      current.updates.length >= MAX_UPDATES ||
-      current.updates.reduce((n, u) => n + u.text.length, 0) > current.base.length * REBASE_RATIO
+    // A new base only where the history itself was replaced: a compaction, or an update's record gone.
+    const stale = !current || current.summary !== opts.summary || current.updates.some((u) => u.after !== '' && !live.has(u.after))
     const held: ThreadPrompt = stale
       ? { base: renderSections(sections), seen: new Map(sections.map((s) => [s.key, hash(s.text)])), tools: tools.map(({ name, description, parameters }) => ({ name, description, parameters })), updates: [], summary: opts.summary, rev: current?.rev ?? 0 }
       : current!
@@ -164,8 +163,10 @@ export class PromptContexts {
       if (at < 0) declared.push(def)
       else if (!sameTool(declared[at], def)) declared[at] = def
     }
-    const changed = sections.filter((s) => held.seen.get(s.key) !== hash(s.text))
-    const keys = new Set(sections.map((s) => s.key))
+    const unavailable = unavailableSection(declared, have)
+    const now = unavailable ? [...sections, unavailable] : sections
+    const changed = now.filter((s) => held.seen.get(s.key) !== hash(s.text))
+    const keys = new Set(now.map((s) => s.key))
     const removed = [...held.seen.keys()].filter((k) => !keys.has(k))
     const named = removed.filter((k) => !k.endsWith(':none'))
     const newTools = declared.filter((d) => !held.tools.some((h) => h.name === d.name))
@@ -178,7 +179,8 @@ export class PromptContexts {
     const after = new Map<string, string[]>()
     for (const u of held.updates) after.set(u.after, [...(after.get(u.after) ?? []), u.text])
     const byName = new Map(tools.map((x) => [x.name, x]))
-    const sentTools = declared.map((d) => byName.get(d.name)!)
+    // A tool that went away is sent as last declared.
+    const sentTools = declared.map((d) => byName.get(d.name) ?? (d as T))
     const seen = new Map(held.seen)
     for (const s of changed) seen.set(s.key, hash(s.text))
     for (const k of removed) seen.delete(k)
