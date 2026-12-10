@@ -246,7 +246,7 @@ test('owners chat with their agents in the browser', { skip: skipWithoutStack(up
   assert.match(
     reloaded,
     new RegExp(
-      `<div class="approval" data-id="${ask.id}" data-run="${run}"><p class="need"><svg[^]*?</svg>Needs you</p><p class="q">${entry.name} would like to make &#60;the&#62; file</p><p class="sub">bash on box</p><pre>touch [^<]*approved</pre>` +
+      `<div class="approval" data-id="${ask.id}" data-run="${run}"><p class="need"><svg[^]*?</svg>Approval request</p><p class="q">${entry.name} would like to make &#60;the&#62; file</p><p class="sub">bash on box</p><pre>touch [^<]*approved</pre>` +
         `<div class="buttons"><button type="button" class="yes" data-approve="yes">Allow</button><button type="button" data-approve="always" title="[^"]+">Always allow <code>touch</code></button><button type="button" data-approve="no">Deny</button></div>`,
     ),
   )

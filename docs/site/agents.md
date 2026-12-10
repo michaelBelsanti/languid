@@ -150,7 +150,7 @@ A thread is one conversation with your agent. Each pi session, browser chat, and
 - **See every thread.** The **Threads** page (`/agents/<handle>/threads`) lists them all, with a search box and **Archived**.
 - **Find any thread.** **Threads** in the rail opens a page with every thread, newest first, a search box and Active or Archived. `⌘K` (`Ctrl+K`), or the search button in the chat's header, searches the names and messages of your agent's threads, archived ones too, without leaving the page. If nothing matches, Enter starts a new thread with what you typed.
 - **Archive.** In the `⌘K` palette, the archive button on a thread's row (or `⌘⌫` on the one picked) hides it from the list; so does the archive button on a row of the **Threads** page, and **Archive** in the menu under the thread's name in the chat. **Undo** stays until you use it or leave the page. A new message in it brings it back. Restore or delete archived threads under [Settings → Archived threads](/agent/settings?tab=threads#archived). Deleting a thread can't be undone. Your agent's memory blocks keep what they learned from it.
-- **Waiting on your answer.** When your agent's reply asks you something it can't go on without, your agent's memory update after conversations, and Machines that run after a conversation goes quiet, leave that thread alone until you write in it again. **Needs you** shows only when something waits on your decision in your [Inbox](/inbox).
+- **Waiting on your answer.** When your agent's reply asks you something it can't go on without, your agent's memory update after conversations, and Machines that run after a conversation goes quiet, leave that thread alone until you write in it again. **Waiting for approval** shows only when something waits on your decision in your [Inbox](/inbox).
 - **Pick up anywhere.** In pi, `/threads` lists every thread, from any computer or the browser; `/threads new` starts one.
 
 Your agent's [memory blocks](#memory-blocks) carry across all threads.
@@ -162,7 +162,7 @@ Your agent's [memory blocks](#memory-blocks) carry across all threads.
 - **Bluesky posts:** a Bluesky post link on a line of its own in a reply shows as the post, with its author, text, images and counts. Its time opens the post on Bluesky.
 - **Scrolling:** a message you send moves to the top, with its reply coming in under it. Scroll up to read back and nothing moves you; the round arrow over the message box takes you to the latest.
 - **Drafts:** what you type and don't send stays in that thread's message box, in this browser, until you send it.
-- **Background tabs:** the tab's title says **Done**, **Needs you**, **Stopped** or **Failed** when something happens while you're looking elsewhere.
+- **Background tabs:** the tab's title says **Done**, **Waiting for approval**, **Stopped** or **Failed** when something happens while you're looking elsewhere.
 - **Keyboard:** `/` goes to the message box, `⌘K` (`Ctrl+K`) searches threads, `⌘⇧O` (`Ctrl+Shift+O`) starts a new thread, `Enter` sends and `Shift+Enter` adds a line. On a question, `⌘Enter` (`Ctrl+Enter`) allows and `Esc` denies.
 
 ## Send images to your agent

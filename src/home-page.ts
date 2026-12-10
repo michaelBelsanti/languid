@@ -409,7 +409,7 @@ export function homeMain(v: HomeView, o: { agent: string; name: string; notice?:
   // One line of facts under the greeting: what needs you, what's going on, how much happened today.
   const facts = lived
     ? [
-        v.waiting ? `<span>${asking()}${count(v.waiting, 'needs you', 'need you')}</span>` : '',
+        v.waiting ? `<span>${asking()}${count(v.waiting, 'approval request', 'approval requests')}</span>` : '',
         v.log!.running ? `<span>${shellGlyph('running')}${count(v.log!.running, 'running', 'running')}</span>` : '',
         v.log!.today ? `<span>${count(v.log!.today, 'thread today', 'threads today')}</span>` : '',
       ].filter(Boolean)
@@ -423,7 +423,7 @@ export function homeMain(v: HomeView, o: { agent: string; name: string; notice?:
   const more = (v.needs?.length ?? 0) > shownNeeds.length ? `All ${v.waiting || v.needs!.length}` : 'Inbox'
   // What waits on you, with Allow and Deny on each plain call; anything else opens the Inbox.
   const needs = shownNeeds.length
-    ? `<section class="hs need" aria-label="Needs you"><h2><span>Needs you</span><a href="/inbox">${more}</a></h2><ul>` +
+    ? `<section class="hs need" aria-label="Approvals"><h2><span>Approvals</span><a href="/inbox">${more}</a></h2><ul>` +
       shownNeeds
         .map(
           (n) =>

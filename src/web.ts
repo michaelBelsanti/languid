@@ -2083,7 +2083,7 @@ export function agentState(active: { thread: string; approvals: number }[], last
   const state: AgentState = !last || !(ended > now - 3600_000) ? 'idle' : last.status === 'error' && !last.stopped ? 'failed' : last.status === 'done' ? 'done' : 'idle'
   return { state }
 }
-const STATE_LABEL: Record<AgentState, string> = { idle: 'Idle', running: 'Running', done: 'Done', waiting: 'Needs you', failed: 'Failed' }
+const STATE_LABEL: Record<AgentState, string> = { idle: 'Idle', running: 'Running', done: 'Done', waiting: 'Waiting for approval', failed: 'Failed' }
 const SPIRAL_D = SNAIL.match(/d="([^"]+)"/)![1]
 
 /**
@@ -2502,7 +2502,7 @@ const currentOf = (v: RailView) => v.agents.find((a) => v.path === agentBase(a.n
 /**
  * The agent switcher, in an agent page's header (Cameron, 2026-12-08: "let's put the switcher in the header, but let's drop the
  * like FV like little avatar image"): the agent's name and a caret, then a slash before the page's own name. It opens the
- * owner's agents, Needs you on one that waits, then New agent. No script: a details element (NAV_JS closes it on a click elsewhere).
+ * owner's agents, Waiting for approval on one that waits, then New agent. No script: a details element (NAV_JS closes it on a click elsewhere).
  */
 export function agentSwitch(v: RailView): string {
   const cur = currentOf(v)
@@ -2511,7 +2511,7 @@ export function agentSwitch(v: RailView): string {
   return (
     `<details class="switch agent-switch" id="agent-switch"><summary title="Switch agent" data-nav="switch-agent"><span class="name">${esc(shown(cur))}</span>${ICON_CARET.replace('<svg ', '<svg class="caret" ')}</summary>` +
     `<div class="menu">` +
-    v.agents.map((a) => `<a class="acct agent ${a.state ?? 'idle'}" href="${agentBase(a.name)}" title="${esc(a.handle)}"${a === cur ? ' aria-current="true"' : ''}><span class="name">${esc(shown(a))}</span>${a.state === 'waiting' ? '<span class="state">Needs you</span>' : ''}${a === cur ? NAV_CHECK : ''}</a>`).join('') +
+    v.agents.map((a) => `<a class="acct agent ${a.state ?? 'idle'}" href="${agentBase(a.name)}" title="${esc(a.handle)}"${a === cur ? ' aria-current="true"' : ''}><span class="name">${esc(shown(a))}</span>${a.state === 'waiting' ? '<span class="state">Waiting for approval</span>' : ''}${a === cur ? NAV_CHECK : ''}</a>`).join('') +
     `<hr><a class="act" href="${agentBase(cur.name)}/settings" data-nav="agent-settings">${NAV_GEAR}Settings</a><a class="act" href="/agents/new">${NAV_PLUS}New agent</a></div></details>` +
     `<span class="crumb-sep" aria-hidden="true">/</span>`
   )
@@ -4701,7 +4701,7 @@ export function approvalHtml(run: string, agent: string, a: { id: string; tool: 
   const xrpc = a.tool === XRPC_CALL ? xrpcCallView(a.arguments) : undefined
   const scopes = a.record ? toHtml(a.record) : a.tool === REQUEST_SCOPES ? scopeQuestionHtml(agent, a.arguments) : undefined
   return (
-    `<div class="approval" data-id="${esc(a.id)}" data-run="${esc(run)}"><p class="need">${ICON_NEEDS_YOU}Needs you</p>` +
+    `<div class="approval" data-id="${esc(a.id)}" data-run="${esc(run)}"><p class="need">${ICON_NEEDS_YOU}Approval request</p>` +
     (scopes ??
       (xrpc
       ? xrpcQuestionHtml(agent, xrpc)
@@ -6293,7 +6293,7 @@ ${ATTACHMENTS_JS}
     const box = el('div', 'approval')
     box.dataset.id = e.id
     box.dataset.run = run
-    const need = el('p', 'need', 'Needs you')
+    const need = el('p', 'need', 'Approval request')
     need.insertAdjacentHTML('afterbegin', ${JSON.stringify(ICON_NEEDS_YOU)})
     box.appendChild(need)
     const said = intention(e.arguments)
@@ -6537,7 +6537,7 @@ ${ATTACHMENTS_JS}
       endCall(d, e.isError ? 'failed' : 'done')
       if (e.tool === 'send_message' && !e.isError) addSent(d, e.output)
     } else if (e.type === 'approval') {
-      if (!byId('.approval', e.id)) { add(approvalNode(e)); attention('Needs you') }
+      if (!byId('.approval', e.id)) { add(approvalNode(e)); attention('Waiting for approval') }
     } else if (e.type === 'decision') {
       const box = byId('.approval', e.id)
       if (box) settleApproval(box, e.approved, e.reason)

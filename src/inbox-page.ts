@@ -146,7 +146,7 @@ export function approvalsList(items: PendingApproval[], o: { action: string; now
           : `<form class="ask-form" method="post" action="/inbox">${head}${formHtml(fields, id)}<div class="buttons">${answer('accept', 'Send', 'yes')}${answer('decline', 'Decline', '', true)}${answer('cancel', 'Dismiss', '', true)}</div></form>`
     }
     return (
-      `<li><div class="approval"><p class="need">${ICON_NEEDS_YOU}Needs you</p>` +
+      `<li><div class="approval"><p class="need">${ICON_NEEDS_YOU}Approval request</p>` +
       whereLine([threadLink(a, `${agentBase(a.agent)}?thread=${encodeURIComponent(a.thread)}`)], a.createdAt) +
       `<p class="q">${esc(server)} asks you, for ${esc(a.agentName)}’s call to ${esc(a.mcp?.tool ?? a.tool)}:</p>` +
       `<p class="said">${esc(e.message)}</p>` +
@@ -175,7 +175,7 @@ export function approvalsList(items: PendingApproval[], o: { action: string; now
       const who = m.handle && m.handle !== m.from ? `@${m.handle}` : (m.from ?? 'Someone')
       const text = typeof m.text === 'string' ? (m.text.length > 600 ? `${m.text.slice(0, 599)}…` : m.text) : ''
       return (
-        `<li><div class="approval"><p class="need">${ICON_NEEDS_YOU}Needs you</p>` +
+        `<li><div class="approval"><p class="need">${ICON_NEEDS_YOU}Approval request</p>` +
         whereLine([esc(a.askName ?? a.agentName)], a.createdAt) +
         `<p class="q">${esc(who)} wants to talk to ${esc(a.askName ?? a.agentName)}</p>` +
         (text ? `<p class="said">${esc(text)}</p>` : '') +
@@ -203,7 +203,7 @@ export function approvalsList(items: PendingApproval[], o: { action: string; now
     const xrpc = a.tool === XRPC_CALL ? xrpcCallView(a.arguments) : undefined
     const always = a.always?.xrpc ? form(a, 'always', `Always allow <code>${esc(a.always.xrpc)}</code>`) : a.always?.service ? form(a, 'always', `Always allow <code>${esc(serviceDisplay(a.always.service))}</code>`) : a.always?.domain ? form(a, 'always', `Always allow <code>${esc(a.always.domain)}</code>`) : a.always?.mcp ? form(a, 'always', 'Always allow') : ''
     return (
-      `<li><div class="approval"><p class="need">${ICON_NEEDS_YOU}Needs you${many}</p>` +
+      `<li><div class="approval"><p class="need">${ICON_NEEDS_YOU}Approval request${many}</p>` +
       whereLine(where, a.createdAt) +
       ((a.record ? toHtml(a.record) : undefined) ??
       (a.tool === REQUEST_SCOPES ? scopeQuestionHtml(a.askName ?? a.agentName, a.arguments) : undefined) ??
@@ -240,7 +240,7 @@ function signInCards(list: PendingSignIn[]): string {
     list
       .map(
         (p) =>
-          `<li class="approval"><p class="need">${ICON_NEEDS_YOU}Needs you</p>` +
+          `<li class="approval"><p class="need">${ICON_NEEDS_YOU}Approval request</p>` +
           `<p class="q">${esc(p.askName)} is waiting for you to sign in</p>` +
           `<pre>${esc(p.lines.join('\n'))}</pre>` +
           `<div class="buttons"><form method="post" action="${esc(agentBase(p.agent))}/access/sign-in"><button class="yes">Sign in to allow</button></form></div></li>`,
@@ -260,7 +260,7 @@ function pairingCards(list: PairingRow[]): string {
       .map((p) => {
         const fields = `<input type="hidden" name="app" value="${esc(p.app)}"><input type="hidden" name="bot" value="${esc(p.bot)}"><input type="hidden" name="code" value="${esc(p.code)}">`
         return (
-          `<li class="approval"><p class="need">${ICON_NEEDS_YOU}Needs you</p>` +
+          `<li class="approval"><p class="need">${ICON_NEEDS_YOU}Approval request</p>` +
           `<p class="q">${esc(p.name)}${p.handle ? ` (@${esc(p.handle)})` : ''} wants to message ${esc(p.botName)} on ${app(p.app)}</p>` +
           `<pre>Code ${esc(p.code)}</pre>` +
           `<div class="buttons"><form method="post" action="/inbox">${fields}<button name="action" value="pair-approve" class="yes">Approve</button></form>` +

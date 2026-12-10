@@ -32,18 +32,18 @@ test('wait_for_owner is a harness tool that tasks do not get', () => {
   assert.ok(HELPER_EXCLUDED.has('wait_for_owner'))
 })
 
-test('an agent with an open approval says Needs you; one whose last reply ends in a question does not', () => {
+test('an agent with an open approval says Waiting for approval; one whose last reply ends in a question does not', () => {
   const now = Date.parse('2026-12-03T07:00:00.000Z')
   // The header's agent switcher marks it.
   const nav = (state: AgentState) => agentSwitch({ handle: 'me.test', agents: [{ name: 'blip', handle: 'blip.test', state }], path: '/agents/blip' })
   // The welcome thread: the run finished with "…which one would you like to start with?" and nothing to approve.
   const asked = agentState([], { status: 'done', finishedAt: '2026-12-03T06:55:00.000Z' }, now)
   assert.deepEqual(asked, { state: 'done' })
-  assert.doesNotMatch(nav(asked.state), /Needs you/)
+  assert.doesNotMatch(nav(asked.state), /Waiting for approval/)
   assert.deepEqual(agentState([], { status: 'done', finishedAt: '2026-12-02T06:55:00.000Z' }, now), { state: 'idle' })
   // A run held on an approval.
   const held = agentState([{ thread: 't1', approvals: 0 }, { thread: 't2', approvals: 1 }], undefined, now)
   assert.deepEqual(held, { state: 'waiting', thread: 't2' })
-  assert.match(nav(held.state), /<span class="state">Needs you<\/span>/)
+  assert.match(nav(held.state), /<span class="state">Waiting for approval<\/span>/)
   assert.deepEqual(agentState([{ thread: 't1', approvals: 0 }], undefined, now), { state: 'running', thread: 't1' })
 })

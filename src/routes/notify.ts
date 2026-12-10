@@ -178,9 +178,9 @@ export function notifyRoutes(ctx: PageCtx, deps: NotifyDeps): Route[] {
             const to = emailOf(settingsOf(deps.state, who.did))!
             const held = testEmails.take(who.did)
             if (held) return back({ text: held, error: true })
-            const sent = await sendAccountEmail({ ...accountMail, shared: true }, 'confirm', to, { subject: 'Languid can reach you here', text: 'When something needs you, your agents will email this address.\n\nLanguid' })
+            const sent = await sendAccountEmail({ ...accountMail, shared: true }, 'confirm', to, { subject: 'Languid can reach you here', text: 'When something needs your approval, your agents will email this address.\n\nLanguid' })
             if (sent.error) return back({ text: sendFailed(sent, 'test email'), error: true })
-          } else if (ch === 'push') await channel.send(deps, notice(agent, name, '', 'When something needs you, your agents will reach you here.', settingsUrl))
+          } else if (ch === 'push') await channel.send(deps, notice(agent, name, '', 'When something needs your approval, your agents will reach you here.', settingsUrl))
           else await channel.send(deps, notice(agent, name, 'Test notification from Languid', 'Notifications from your agents arrive here.', settingsUrl))
           return back({ text: `Test sent. Check ${ch === 'email' ? 'your inbox' : ch === 'push' ? 'this device' : channel.name}.` })
         }

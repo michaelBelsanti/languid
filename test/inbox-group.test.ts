@@ -21,7 +21,7 @@ test('identical asks from one Machine are one card that answers them all', () =>
   assert.deepEqual(groups[0].uris, [items[0].uri, items[1].uri, items[2].uri])
   const html = approvalsList(items, { action: '/inbox', now: Date.parse('2026-11-27T04:00:00Z') })
   assert.equal(html.match(/<li>/g)?.length, 2)
-  assert.match(html, /Needs you · 3 runs are waiting on this/)
+  assert.match(html, /Approval request · 3 runs are waiting on this/)
   // Each Allow and Deny form carries all three requests.
   const allow = html.match(/<form [^>]*>(?:<input [^>]*>)*<button class="yes">Allow/)![0]
   assert.equal(allow.match(/name="request"/g)?.length, 3)

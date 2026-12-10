@@ -224,8 +224,8 @@ test('with a log, Home reads down: the greeting and its facts, the box, what nee
     ],
   }), opts)
   assert.match(html, /<div class="home lived">/)
-  assert.match(html, /<p class="facts"><span><svg class="asking"[^]*?2 need you<\/span><span>1 thread today<\/span><\/p><form class="ask"/)
-  assert.match(html, /<h2><span>Needs you<\/span><a href="\/inbox">Inbox<\/a><\/h2>/)
+  assert.match(html, /<p class="facts"><span><svg class="asking"[^]*?2 approval requests<\/span><span>1 thread today<\/span><\/p><form class="ask"/)
+  assert.match(html, /<h2><span>Approvals<\/span><a href="\/inbox">Inbox<\/a><\/h2>/)
   assert.match(html, /<form method="post" action="\/inbox"><input type="hidden" name="request" value="at:\/\/x\/req\/1"><input type="hidden" name="request" value="at:\/\/x\/req\/2"><input type="hidden" name="agent" value="scout"><input type="hidden" name="action" value="deny"><input type="hidden" name="back" value="\/"><button class="no">Deny<\/button><\/form><form[^]*?value="allow"[^]*?<button class="yes">Allow<\/button>/)
   assert.match(html, /A change to Scout’s instructions[^]*?<a class="yes" href="\/inbox">Open<\/a>/)
   assert.match(html, /<h2><span>Today<\/span><a href="\/agents\/scout\/activity">All activity<\/a><\/h2><ul><li><a class="row" href="\/agents\/scout\?thread=b"><time class="time" datetime="2026-11-20T11:00:00Z">11:00 AM<\/time><span class="g"><svg class="shell done"[^]*?<b>Fly bill<\/b><small>Languid<\/small>/)

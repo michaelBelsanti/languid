@@ -148,11 +148,11 @@ test('every app page has the rail, and the rail marks the page it is on', () => 
   assert.deepEqual(marked('/agents/scout/activity'), [])
   for (const path of ['/settings/models', '/profile', '/usage', '/billing', '/computers', '/discord/123', '/whats-new', '/settings/apps']) assert.deepEqual(marked(path), ['Settings'], path)
   // Elsewhere the rail's links go to the remembered agent; an agent's page names that agent in the header's switcher, which
-  // lists every agent, Needs you on one that waits. No agent circle in the rail (Cameron, 2026-12-08).
+  // lists every agent, Waiting for approval on one that waits. No agent circle in the rail (Cameron, 2026-12-08).
   assert.match(appRail({ handle: 'me.test', agents, path: '/', agent: 'other' }), /href="\/agents\/other\/memory"/)
   assert.doesNotMatch(appRail({ handle: 'me.test', agents, path: '/', agent: 'other' }), /agent-switch|rail-av/)
   assert.match(agentSwitch({ handle: 'me.test', agents, path: '/agents/scout/memory', agent: 'other' }), /<summary title="Switch agent" data-nav="switch-agent"><span class="name">scout<\/span><svg class="caret"/)
-  assert.match(agentSwitch({ handle: 'me.test', agents, path: '/' }), /<a class="acct agent waiting" href="\/agents\/other" title="other\.test"><span class="name">other<\/span><span class="state">Needs you<\/span><\/a>/)
+  assert.match(agentSwitch({ handle: 'me.test', agents, path: '/' }), /<a class="acct agent waiting" href="\/agents\/other" title="other\.test"><span class="name">other<\/span><span class="state">Waiting for approval<\/span><\/a>/)
   assert.equal(agentSwitch({ handle: 'me.test', agents: [], path: '/' }), '')
   // With no agent, the circle is New agent, and there are no agent pages to go to.
   const none = appRail({ handle: 'me.test', agents: [], path: '/' })
