@@ -1,4 +1,6 @@
-// Home (`/`) for an owner with agents, about one agent: the one the sidebar shows. A greeting and one big box in the middle
+// Home (`/`) for an owner with agents, about one agent: the one the sidebar shows. Once the agent has done something: the
+// greeting and a line of facts, the box, what needs you (Allow and Deny on each row) and a log of what the agent did today and
+// the day before (homeLog). Before that: a greeting and one big box in the middle
 // ("What should scout work on?"); a quiet line when decisions wait on the owner (the Inbox has them); three suggestions from
 // what the agent knows, one of them a Machine; and, until setup is done, a faint line at the foot that opens into the two
 // steps. Plain forms; /home.js sends on Enter, fills the box from a suggestion and sends images, and /docs.js reveals the
@@ -8,7 +10,7 @@ import crypto from 'node:crypto'
 import type { Suggestion } from './home-suggest.ts'
 import { ATTACH_FILE, ATTACH_TRAY, ATTACHMENTS_JS } from './attachments.ts'
 import { MODEL_PICKER_JS } from './model-picker.ts'
-import { agentBase, COPY_INNER, esc, ICON_NEEDS_YOU, type ModelPickerView, modelPickerHtml, riskNotice, toast } from './web.ts'
+import { agentBase, type AgentState, COPY_INNER, esc, ICON_NEEDS_YOU, type ModelPickerView, modelPickerHtml, riskNotice, shellGlyph, toast } from './web.ts'
 
 export type HomeOs = 'mac' | 'linux' | 'windows'
 
@@ -59,6 +61,10 @@ export interface HomeView {
   tools: { mcp: boolean; discord: boolean; telegram: boolean; models: string[] }
   /** How many decisions wait on the owner: approvals from every agent and routine. */
   waiting: number
+  /** What waits on the owner, grouped as the Inbox groups it, newest first (all of them; Home shows the first three). */
+  needs?: HomeNeed[]
+  /** What the agent did lately (homeLog): today and the day before it had any. Empty: the suggestions show instead. */
+  log?: HomeLog
   /** "Evening, Cameron". */
   greeting: string
   /** Three, one of them a routine (src/home-suggest.ts). */
@@ -150,11 +156,33 @@ export const HOME_STYLE =
   '.tool h3{display:flex;align-items:baseline;gap:var(--s-2);margin:0;font-family:inherit;font-size:var(--t-sm);font-weight:var(--w-medium)}' +
   '.tool h3 .on{font-weight:400;font-size:var(--t-xs);color:var(--muted)}.tool h3 a{margin-left:auto;font-weight:400}' +
   '.tool p{margin:var(--s-1) 0 0;font-size:var(--t-sm);color:var(--muted)}' +
+  // With a log (an agent that has done things): the page starts at the top, the greeting on the left, and reads down
+  // through what needs you and what the agent did (Cameron, 2026-12-10, direction A "Since this morning").
+  '.home.lived{justify-content:flex-start;max-width:40rem;min-height:0;padding-top:var(--s-6)}' +
+  '.home.lived .greet{justify-content:flex-start;margin:0 0 var(--s-2)}.app-body>main .home.lived .greet h1{text-align:left}' +
+  '.home .facts{display:flex;flex-wrap:wrap;gap:var(--s-1) var(--s-4);margin:0 0 var(--s-5);font-size:var(--t-sm);color:var(--muted)}' +
+  '.home .facts span{display:inline-flex;align-items:center;gap:var(--s-2)}.home .facts .asking{width:16px;height:16px;color:var(--fg)}.home .facts .shell{height:13px}' +
+  '.home .hs{margin:var(--s-6) 0 0}' +
+  '.home .hs>h2{display:flex;align-items:baseline;justify-content:space-between;gap:var(--s-3);margin:0 0 var(--s-1);font-family:inherit;font-size:var(--t-xs);font-weight:var(--w-medium);line-height:1.5;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}' +
+  '.home .hs>h2 a{font-weight:var(--w-regular);letter-spacing:0;text-transform:none;color:var(--muted);text-decoration:none}.home .hs>h2 a:hover{color:var(--fg)}' +
+  '.home .hs ul{list-style:none;margin:0;padding:0}.home .hs li{padding:0;text-indent:0;border-top:1px solid var(--hair)}.home .hs li::before{content:none}.home .hs li:first-child{border-top:0}' +
+  '.home .hs .row{display:flex;align-items:flex-start;gap:var(--s-4);min-width:0;padding:var(--s-3) var(--s-2);margin:0 calc(var(--s-2) * -1);border-radius:10px;color:var(--fg);text-decoration:none}' +
+  '.home .log a.row:hover{background:var(--tint)}' +
+  '.home .hs .t{flex:1;min-width:0;color:var(--fg);text-decoration:none}.home .hs .t b{display:block;font-weight:var(--w-regular);overflow-wrap:anywhere}.home .hs .t small{display:block;font-size:var(--t-sm);color:var(--muted)}' +
+  '.home .log .time{width:4.5rem;flex:none;padding-top:1px;white-space:nowrap;font-size:var(--t-sm);color:var(--muted);font-variant-numeric:tabular-nums}.home .log .time.now{color:var(--fg)}' +
+  '.home .log .g{display:flex;justify-content:center;width:18px;flex:none;padding-top:4px}' +
+  '.home .need .row{align-items:center}.home .need .asking{width:20px;height:20px;flex:none;color:var(--fg)}.home .need a.t:hover b{text-decoration:underline;text-underline-offset:3px}' +
+  '.home .need .do{display:flex;align-items:center;gap:var(--s-3);flex:none}.home .need .do form{margin:0}' +
+  // Deny is quiet text, Allow an outlined pill: the box's Send stays the page's one filled button.
+  '.home .need .do .no:not([data-control]):not([data-control]){all:unset;cursor:pointer;font-size:var(--t-sm);color:var(--muted)}.home .need .do .no:hover{color:var(--fg)}' +
+  '.home .need .do .yes:not([data-control]):not([data-control]){display:inline-flex;align-items:center;height:var(--control-sm);margin:0;padding:0 var(--s-4);border:1px solid var(--muted);border-radius:var(--r-pill);background:transparent;color:var(--fg);font:inherit;font-size:var(--t-sm);text-decoration:none;cursor:pointer}.home .need .do .yes:hover{border-color:var(--fg)}' +
   '@media (max-width:47.99rem){' +
     '.home{--icon-x:calc(1px + var(--s-1) + 1.25rem);justify-content:flex-start;min-height:0;padding-top:var(--s-6)}' +
     '.app-body>main .home .greet h1{font-size:2rem;text-align:left}.home .greet{justify-content:flex-start}' +
     '.home .ask .ask-box .go:not([data-control]):not([data-control]){width:2.5rem;height:2.5rem}.home .ask .plus{width:2.5rem;height:2.5rem}' +
     '.step .body{padding-left:var(--s-4)}' +
+    '.home.lived{padding-top:var(--s-5)}.home .log .time{width:4.25rem}' +
+    '.home .need .row{flex-wrap:wrap}.home .need .do{width:100%;justify-content:flex-end}' +
   '}' +
   '</style>'
 
@@ -218,6 +246,133 @@ export function machineHref(agent: string, m: NonNullable<Suggestion['machine']>
   return `${agentBase(agent)}/routines?${q}#new`
 }
 
+/** One thing waiting on the owner, as Home's row shows it: what, whose and where, and the requests Allow and Deny answer. */
+export interface HomeNeed {
+  /** Every request this row stands for (the Inbox's grouping): answering it answers them all. */
+  uris: string[]
+  agent: string
+  /** "Run git push origin main", in the agent's words when the call said why. */
+  title: string
+  /** "Scout · Fix the docs". */
+  sub: string
+  /** The thread (or routine) it came from. */
+  href: string
+  /** A plain call: Allow and Deny on the row. Anything else (a question, a proposed change, a message request) opens the Inbox. */
+  simple: boolean
+}
+
+/** One run, as homeLog reads it from the agent's run records. */
+export interface HomeRunIn {
+  thread: string
+  kind: string
+  via?: string
+  status: string
+  startedAt: string
+  /** A routine's run: the routine's record key. */
+  machine?: string
+}
+
+export interface HomeEntry {
+  /** "3:40 PM", or "Now" for a run going on. */
+  time: string
+  at: string
+  title: string
+  /** Where it happened: "Discord", "Routine", "Languid". */
+  where: string
+  href: string
+  state: AgentState
+}
+
+export interface HomeLog {
+  days: { label: string; entries: HomeEntry[] }[]
+  /** Threads the agent worked in today, the ones going on included. */
+  today: number
+  running: number
+}
+
+/** Where a run came from, in words. Unknown clients read as Languid. */
+const WHERE: Record<string, string> = {
+  web: 'Languid', app: 'Languid', api: 'Languid', session: 'Languid', token: 'Languid', discord: 'Discord', telegram: 'Telegram', bluesky: 'Bluesky',
+  colibri: 'Colibri', group: 'Group', message: 'Message', agent: 'Another agent', mcp: 'MCP', cli: 'Command line', memory: 'Memory', standards: 'Standards',
+}
+const RUN_STATE: Record<string, AgentState> = { done: 'done', error: 'failed', waiting: 'waiting', stopped: 'idle' }
+
+/** Day keys and labels in a zone, made once per zone (Intl formatters cost more than the rest of the log). */
+const dayFormats = new Map<string, { key: Intl.DateTimeFormat; time: Intl.DateTimeFormat; weekday: Intl.DateTimeFormat }>()
+function dayFormat(zone: string) {
+  let f = dayFormats.get(zone)
+  if (!f) {
+    let z = zone
+    try {
+      new Intl.DateTimeFormat('en-CA', { timeZone: z })
+    } catch {
+      z = 'UTC'
+    }
+    f = {
+      key: new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: z }),
+      time: new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', timeZone: z }),
+      weekday: new Intl.DateTimeFormat('en-US', { weekday: 'long', timeZone: z }),
+    }
+    if (dayFormats.size >= 500) dayFormats.clear()
+    dayFormats.set(zone, f)
+  }
+  return f
+}
+
+/**
+ * Home's log: what the agent did lately, one line per thread per day (its newest run), newest first. Runs going on come
+ * first, as Now. Only today and the latest earlier day with anything in the past week show, at most `limit` lines.
+ */
+export function homeLog(
+  runs: HomeRunIn[],
+  o: { agent: string; active: string[]; title: (thread: string) => string | undefined; routine: (rkey: string) => string | undefined; zone: string; now: number; limit?: number },
+): HomeLog {
+  const f = dayFormat(o.zone)
+  const day = (t: number) => f.key.format(new Date(t))
+  const today = day(o.now)
+  const yesterday = day(o.now - 86_400_000)
+  const since = o.now - 7 * 86_400_000
+  const href = (thread: string) => `${agentBase(o.agent)}?thread=${encodeURIComponent(thread)}`
+  const whereOf = (r: HomeRunIn) => (r.kind === 'machine' || r.kind === 'wakeup' ? 'Routine' : r.kind === 'helper' ? 'Task' : (WHERE[r.via ?? ''] ?? 'Languid'))
+  const titleOf = (r: HomeRunIn) => (r.machine && (r.kind === 'machine' || r.kind === 'wakeup') ? o.routine(r.machine) : undefined) ?? o.title(r.thread)
+  const active = new Set(o.active)
+  const byDay = new Map<string, HomeEntry[]>()
+  const seen = new Set<string>()
+  const latest = new Map<string, HomeRunIn>()
+  for (const r of runs) if (!latest.has(r.thread)) latest.set(r.thread, r)
+  const now: HomeEntry[] = []
+  for (const thread of active) {
+    const r = latest.get(thread)
+    const title = (r && titleOf(r)) ?? o.title(thread)
+    if (!title) continue
+    now.push({ time: 'Now', at: new Date(o.now).toISOString(), title, where: r ? whereOf(r) : 'Languid', href: href(thread), state: 'running' })
+  }
+  for (const r of runs) {
+    const at = Date.parse(r.startedAt)
+    if (!(at >= since) || active.has(r.thread)) continue
+    const d = day(at)
+    if (seen.has(`${d}\0${r.thread}`)) continue
+    seen.add(`${d}\0${r.thread}`)
+    const title = titleOf(r)
+    if (!title) continue
+    const list = byDay.get(d) ?? []
+    list.push({ time: f.time.format(new Date(at)), at: r.startedAt, title, where: whereOf(r), href: href(r.thread), state: RUN_STATE[r.status] ?? 'idle' })
+    byDay.set(d, list)
+  }
+  const limit = o.limit ?? 12
+  const days: HomeLog['days'] = []
+  let left = limit
+  const todays = [...now, ...(byDay.get(today) ?? [])]
+  if (todays.length) days.push({ label: 'Today', entries: todays.slice(0, left) }), (left -= days[0].entries.length)
+  // The newest earlier day with anything in it.
+  const earlier = [...byDay.keys()].filter((d) => d < today).sort().at(-1)
+  if (earlier && left > 0) {
+    const first = byDay.get(earlier)!
+    days.push({ label: earlier === yesterday ? 'Yesterday' : f.weekday.format(new Date(Date.parse(first[0].at))), entries: first.slice(0, left) })
+  }
+  return { days, today: todays.length, running: now.length }
+}
+
 /** Home's main column, about `agent` (the one the sidebar shows), called `name` (empty: the owner's own unnamed account). `draft` fills the box (a suggestion's link). */
 export function homeMain(v: HomeView, o: { agent: string; name: string; notice?: string; error?: string; sendError?: string; showSetup?: boolean; draft?: string }): string {
   const base = agentBase(o.agent)
@@ -240,8 +395,54 @@ export function homeMain(v: HomeView, o: { agent: string; name: string; notice?:
     (o.sendError ? `<p class="error" role="alert">${esc(o.sendError)}</p>` : '') +
     `</form>`
 
-  const needs = v.waiting
-    ? `<p class="needs">${asking()}<span>${v.waiting === 1 ? '1 approval waiting' : `${v.waiting} approvals waiting`}</span><a class="open-inbox" href="/inbox">Open Inbox</a></p>`
+  const lived = !!v.log?.days.length
+  const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+  // One line of facts under the greeting: what needs you, what's going on, how much happened today.
+  const facts = lived
+    ? [
+        v.waiting ? `<span>${asking()}${count(v.waiting, 'needs you', 'need you')}</span>` : '',
+        v.log!.running ? `<span>${shellGlyph('running')}${count(v.log!.running, 'running', 'running')}</span>` : '',
+        v.log!.today ? `<span>${count(v.log!.today, 'thread today', 'threads today')}</span>` : '',
+      ].filter(Boolean)
+    : []
+  const factLine = facts.length ? `<p class="facts">${facts.join('')}</p>` : ''
+
+  const hidden = (n: string, val: string) => `<input type="hidden" name="${n}" value="${esc(val)}">`
+  const answer = (n: HomeNeed, act: 'allow' | 'deny', label: string, cls: string) =>
+    `<form method="post" action="/inbox">${n.uris.map((u) => hidden('request', u)).join('')}${hidden('agent', n.agent)}${hidden('action', act)}${hidden('back', '/')}<button class="${cls}">${label}</button></form>`
+  const shownNeeds = (v.needs ?? []).slice(0, 3)
+  const more = (v.needs?.length ?? 0) > shownNeeds.length ? `All ${v.waiting || v.needs!.length}` : 'Inbox'
+  // What waits on you, with Allow and Deny on each plain call; anything else opens the Inbox.
+  const needs = shownNeeds.length
+    ? `<section class="hs need" aria-label="Needs you"><h2><span>Needs you</span><a href="/inbox">${more}</a></h2><ul>` +
+      shownNeeds
+        .map(
+          (n) =>
+            `<li><div class="row">${asking()}<a class="t" href="${esc(n.href)}"><b>${esc(n.title)}</b><small>${esc(n.sub)}</small></a>` +
+            `<div class="do">${n.simple ? answer(n, 'deny', 'Deny', 'no') + answer(n, 'allow', 'Allow', 'yes') : `<a class="yes" href="/inbox">Open</a>`}</div></div></li>`,
+        )
+        .join('') +
+      `</ul></section>`
+    : v.waiting
+      ? `<p class="needs">${asking()}<span>${v.waiting === 1 ? '1 approval waiting' : `${v.waiting} approvals waiting`}</span><a class="open-inbox" href="/inbox">Open Inbox</a></p>`
+      : ''
+
+  // What the agent did: the time, the shell, then the thread and where.
+  const log = lived
+    ? v.log!.days
+        .map(
+          (d, i) =>
+            `<section class="hs log" aria-label="${esc(d.label)}"><h2><span>${esc(d.label)}</span>${i === 0 ? `<a href="${esc(base)}/activity">All activity</a>` : ''}</h2><ul>` +
+            d.entries
+              .map(
+                (e) =>
+                  `<li><a class="row" href="${esc(e.href)}">${e.time === 'Now' ? `<span class="time now">Now</span>` : `<time class="time" datetime="${esc(e.at)}">${esc(e.time)}</time>`}` +
+                  `<span class="g">${shellGlyph(e.state)}</span><span class="t"><b>${esc(e.title)}</b><small>${esc(e.where)}</small></span></a></li>`,
+              )
+              .join('') +
+            `</ul></section>`,
+        )
+        .join('')
     : ''
 
   const row = (s: Suggestion) =>
@@ -250,7 +451,7 @@ export function homeMain(v: HomeView, o: { agent: string; name: string; notice?:
       : s.thread
         ? `<li><a href="${esc(`${base}?thread=${encodeURIComponent(s.thread)}`)}">${ARROW}<span class="t">${esc(s.text)}${s.sub ? `<small>${esc(s.sub)}</small>` : ''}</span></a></li>`
         : `<li><a href="/?${new URLSearchParams({ draft: s.text })}" data-draft="${esc(s.text)}">${ARROW}<span class="t">${esc(s.text)}${s.sub ? `<small>${esc(s.sub)}</small>` : ''}</span></a></li>`
-  const suggestions = v.suggestions.length ? `<ul class="sugg" aria-label="Suggestions">${v.suggestions.map(row).join('')}</ul>` : ''
+  const suggestions = !lived && v.suggestions.length ? `<ul class="sugg" aria-label="Suggestions">${v.suggestions.map(row).join('')}</ul>` : ''
 
   const steps = setupSteps(v)
   const doneCount = Number(steps.computer) + Number(steps.tools)
@@ -270,13 +471,15 @@ export function homeMain(v: HomeView, o: { agent: string; name: string; notice?:
 
   return (
     HOME_STYLE +
-    `<div class="home">` +
+    `<div class="home${lived ? ' lived' : ''}">` +
     toast(o.notice ? { text: o.notice } : undefined) +
     toast(o.error ? { text: o.error, error: true } : undefined) +
     // The snail is the rail's alone (Cameron, 2026-12-07: once, at the top left).
     `<div class="greet"><h1 data-greet>${esc(v.greeting)}</h1></div>` +
+    factLine +
     ask +
     needs +
+    log +
     suggestions +
     setup +
     `</div>`

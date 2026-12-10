@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 347, date: '2026-12-10', title: 'Home shows what your agent did', body: 'Home now reads down from the box: what needs you, with Allow and Deny right on each row, then what your agent worked on today and the day before, each with the time, where it happened and how it went. A line under the greeting counts what needs you, what\u2019s running and today\u2019s threads. A new agent with nothing done yet still gets the three ideas.', href: '/home' },
   { n: 346, date: '2026-12-10', title: 'Each model\u2019s own context window', body: 'Languid now reads each model\u2019s window from the server that runs it, so a Tinker checkpoint gets its base model\u2019s size: 64K on the free tier, more on paid ones. A model that turns a request down as too long teaches Languid its real limit. Servers you add start at 128K unless they say otherwise.', href: '/docs/models#run-a-fine-tuned-model-from-tinker' },
   { n: 345, date: '2026-12-10', title: 'Threads has a spool', body: 'The Threads button in the rail is now a spool of thread instead of three lines, and the same spool marks threads in the search menu.', href: '/home' },
   { n: 344, date: '2026-12-10', title: 'Paste images on Home', body: 'Home\u2019s box now takes images the way a thread does: paste one, drop it in, or pick it with +. Each shows as a thumbnail you can remove before sending, and big ones are made smaller first.', href: '/docs/agents#send-images-to-your-agent' },

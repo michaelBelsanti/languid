@@ -37,7 +37,7 @@ import { Session, XrpcError, type AgentSession, type PdsCall } from './atproto/x
 import { cleanImportWrite, IMPORT_BATCH, ImportInputError, type ImportWrite } from './letta-import.ts'
 import { canonicalModelId, canonicalModelIds, canonicalModelRef, createModels, flatRate, INKLING, UPSTREAM_INKLING } from './models.ts'
 import { CHECK_TRIALS, checkCostUsd, checkOutcome, standardsCheckPage, type CheckChange } from './standards-check.ts'
-import { CHANGE_CARD_TOOLS, changeCard } from './change-card.ts'
+import { CHANGE_CARD_TOOLS, changeCard, isFixProposal } from './change-card.ts'
 import { MACHINE_CARD_TOOLS, machineCard, typicalRunCost, type MachineCardContext, type MachineLine } from './machine-card.ts'
 import { canInfer, chargeInference, DEFAULT_MAX_OUTPUT_TOKENS, estimateReservationUsd, inferenceRefusal, MAX_PENDING_COMPLETIONS, newCompletionId, pendingCompletions, pruneCompletions, Sail, SAIL_MODELS, SailError, SPEEDS, type Completion as SailCompletion, type Speed as SailSpeed } from './sail.ts'
 import { backfillCandidates, suggestTitle } from './auto-title.ts'
@@ -67,7 +67,7 @@ import { API_KEYS_JS, API_KEYS_JS_HREF, apiKeyName, apiKeysPage, createApiKey, l
 import { correctionPrompt, MEMORY_JS, memoryPage } from './memory-page.ts'
 import { UNITS, validZone, zonedToIso } from './schedules-page.ts'
 import { formProblem, listWhen, machinePage, machinesPage, nextScheduledRun } from './machines-page.ts'
-import { HOME_JS, osOf, ownerName, partOfDay, type HomeView } from './home-page.ts'
+import { HOME_JS, homeLog, osOf, ownerName, partOfDay, type HomeNeed, type HomeView } from './home-page.ts'
 import { settle, staticSuggestions, writeSuggestions, type Suggestion } from './home-suggest.ts'
 import { ACTIVITY_PAGE_SIZE, activityPage, matches, parseFilter } from './activity-page.ts'
 import { backlinksOf, collectionPage, navHref, recordPage, recordsIndexPage, refTarget, repoOf, repoPage, uriHref, type Listing, type Members, type RecordRow, type RepoRef, type Where } from './records-page.ts'
@@ -99,7 +99,7 @@ import { observeRest } from './discord/gateway.ts'
 import { CLIENT_HEADER, parseClient, parseRetried, RETRIED_HEADER } from './client-retry.ts'
 import { OpsMessages } from './messages.ts'
 import { SystemNote } from './system-note.ts'
-import { type PendingApproval } from './inbox-page.ts'
+import { groupApprovals, type PendingApproval } from './inbox-page.ts'
 import { AgentMcp, McpCredentials, McpHost, type McpCallInfo } from './mcp-host.ts'
 import { checkMcpUrl, guardedMcpFetch } from './mcp-net.ts'
 import { appsHubPage } from './apps-page.ts'
@@ -127,7 +127,7 @@ import { SEARCH_ACTIONS } from './search-settings.ts'
 import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_HEARD_SECONDS, MAX_SECONDS, transcribe, transcribeRefusal, type Heard, type Transcribed } from './transcribe.ts'
 import { publishedClientRelease } from './client-release.ts'
 import { aboutYouPage } from './about-you-page.ts'
-import { ago, agentAskLabel, agentState, isOwnAccountAgent, setHandleExample, accountPage, FIRST_TASK_MAX, firstJobFromText, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, WELCOME_JS, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, type CreditConnecting, isAgentHome, AGENT_COOKIE, agentBase, setAgentHandles, APP_RAIL, APP_AGENT, agentSwitch, appRail, page, callChange, CHAT_JS, chatPage, modelMenuRest, DOCS_JS, esc, NAV_JS, FORMS_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, flowPage, APP_ICON, appManifest, COLOR_SCHEME_HINT, suggestedAgentBase, type ChatCall, type ChatItem, installCommandWindows, newAgentPage, SETTINGS_NAV, settingsNav, agentHead, type AgentTab, type ModelPickerView, aboutFlowPage, aboutStateFrom, ABOUT_STEPS, type AboutState, type AboutStep, spaceRequestPage } from './web.ts'
+import { ago, agentAskLabel, callIntention, agentState, isOwnAccountAgent, setHandleExample, accountPage, FIRST_TASK_MAX, firstJobFromText, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, WELCOME_JS, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, type CreditConnecting, isAgentHome, AGENT_COOKIE, agentBase, setAgentHandles, APP_RAIL, APP_AGENT, agentSwitch, appRail, page, callChange, CHAT_JS, chatPage, modelMenuRest, DOCS_JS, esc, NAV_JS, FORMS_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, flowPage, APP_ICON, appManifest, COLOR_SCHEME_HINT, suggestedAgentBase, type ChatCall, type ChatItem, installCommandWindows, newAgentPage, SETTINGS_NAV, settingsNav, agentHead, type AgentTab, type ModelPickerView, aboutFlowPage, aboutStateFrom, ABOUT_STEPS, type AboutState, type AboutStep, spaceRequestPage } from './web.ts'
 import { budgetLeft, budgetRefusal, BudgetError, managedPrice, onLanguidKeys, MAX_INVITE_USES, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, installDefaultModel, houseModels, findOwnerDid, findOwnerInvite, HANDLE_LABEL, inviteRef, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { chatAdmissionKey, chatProof, chatProofSecret, validChatProof } from './chat-proof.ts'
@@ -7943,9 +7943,28 @@ export function createService(opts: ServeOptions) {
     let suggestions: Suggestion[] = []
     let picker: ModelPickerView | undefined
     let approval: HomeView['approval']
+    let activity: HomeView['log']
     try {
       const h = await store(agent, did)
       suggestions = homeSuggestions(h, did, zone, now)
+      // What the agent did lately: the threads they worked in, by their run records, and the runs going on now.
+      try {
+        const placeholder = /^(run|thread|chat) \d{4}-\d\d-\d\dT/
+        const routines = new Map(h.recordsOf<Machine>(NSID.machine).map((m) => [m.rkey, m.value.name]))
+        activity = homeLog(h.runRecords().slice(0, 400).map((r) => r.value), {
+          agent,
+          active: runs.active(agent).map((c) => c.thread),
+          title: (thread) => {
+            const name = h.threadName(thread)
+            return name && !placeholder.test(name) ? name : undefined
+          },
+          routine: (rkey) => routines.get(rkey),
+          zone,
+          now,
+        })
+      } catch (e) {
+        log(`home: ${agent}'s log not read: ${e instanceof Error ? e.message : e}`)
+      }
       // The picker under Home's box is the chat's: the same models (tuned ones too) and the same choices around them.
       const available = await offeredTo(did, agent, await keepRunnable(h, did).catch(() => []))
       let reasoning: ModelPickerView['reasoning']
@@ -7972,6 +7991,7 @@ export function createService(opts: ServeOptions) {
       .sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name))
     const models = [chatgpt.has(did, CODEX) ? 'ChatGPT plan' : '', chatgpt.has(did, XAI) ? 'Grok plan' : '', claude.has(did) ? 'Claude' : '', openrouter.has(did) ? 'OpenRouter' : '', gemini.has(did) ? 'Gemini' : '', vertex.has(did) ? 'Vertex AI' : '', ...customEndpoints.list(did).map((e) => e.name)].filter(Boolean)
     const mcp = Object.values(state.sessions ?? {}).some((x) => x.did === did && (x.kind === 'mcp' || x.kind === 'mcp-refresh'))
+    const pending = await ownerApprovals(did)
     return {
       order,
       agent,
@@ -7981,7 +8001,34 @@ export function createService(opts: ServeOptions) {
         mcpUrl: `${origin}/mcp`,
         computers,
         tools: { mcp, discord: discord.list(did).length > 0, telegram: telegram.list(did).some((b) => b.linked), models },
-        waiting: (await ownerApprovals(did)).length,
+        waiting: pending.length,
+        needs: groupApprovals(pending).map(({ item: a, uris }): HomeNeed => {
+          const who = a.askName ?? a.agentName
+          let title = callIntention(a.arguments) ?? `${who} would like to run ${a.mcp?.tool ?? a.tool}`
+          let simple = true
+          if (a.elicitation) (title = `${a.mcp?.where ?? a.tool} has a question`), (simple = false)
+          else if (a.tool === MESSAGE_METHOD) {
+            let m: { from?: string; handle?: string } = {}
+            try {
+              m = JSON.parse(a.arguments)
+            } catch {
+              // Not JSON: Someone.
+            }
+            title = `${m.handle ? `@${m.handle}` : (m.from ?? 'Someone')} wants to talk to ${who}`
+            simple = false
+          } else if (isFixProposal(a.tool, a.arguments)) (title = `A change to ${a.agentName}’s instructions`), (simple = false)
+          else if (a.tool === REQUEST_SCOPES || CHANGE_CARD_TOOLS.has(a.tool)) simple = false
+          const base = agentBase(a.agent)
+          return {
+            uris,
+            agent: a.agent,
+            title,
+            sub: a.machine ? `${a.agentName} · ${a.machine.name || 'Routine'}` : `${a.agentName} · ${a.threadTitle || 'Untitled thread'}`,
+            href: a.machine ? `${base}/routines/${encodeURIComponent(a.machine.rkey)}` : `${base}?thread=${encodeURIComponent(a.thread)}`,
+            simple,
+          }
+        }),
+        ...(activity ? { log: activity } : {}),
         greeting: `${partOfDay(now, zone)}, ${ownerName(handle)}`,
         suggestions,
         ...(picker ? { picker } : {}),

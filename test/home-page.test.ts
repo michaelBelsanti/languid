@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { homeMain, machineHref, osOf, ownerName, partOfDay, type HomeView } from '../src/home-page.ts'
+import { homeLog, homeMain, machineHref, osOf, ownerName, partOfDay, type HomeView } from '../src/home-page.ts'
 import { parseSuggestions, settle, staticSuggestions, writeSuggestions } from '../src/home-suggest.ts'
 import { suggestedMachine } from '../src/machines.ts'
 import { RISK_TITLE } from '../src/computer-risk.ts'
@@ -180,4 +180,57 @@ test("the owner's own account goes unnamed on Home: never the key made from its 
   assert.equal(displayNameOf({ name: 'scout', agent: { handle: 'scout.languid.ai' } }), 'scout')
   assert.doesNotMatch(personaMemory('cameron-stream', true), /cameron-stream/)
   assert.match("I'm cameron-stream, my owner's agent. I run on their own account, so anything I post or write to its public repo appears as them.", OLD_SELF_PERSONA)
+})
+
+test('the log: what the agent did today and on the day before, one line per thread, runs going on first', () => {
+  const now = Date.parse('2026-12-10T22:00:00Z')
+  const titles: Record<string, string> = { a: 'Summarize feedback', b: 'Unexpected things you can ask', c: 'Fly bill', d: 'Old thread', r: 'run 2026-12-10T07:00' }
+  const log = homeLog(
+    [
+      { thread: 'b', kind: 'chat', via: 'web', status: 'done', startedAt: '2026-12-10T21:40:00Z' },
+      { thread: 'b', kind: 'chat', via: 'web', status: 'done', startedAt: '2026-12-10T20:00:00Z' },
+      { thread: 'a', kind: 'chat', via: 'discord', status: 'done', startedAt: '2026-12-10T19:00:00Z' },
+      { thread: 'r', kind: 'machine', machine: 'm1', status: 'error', startedAt: '2026-12-10T07:00:00Z' },
+      { thread: 'c', kind: 'chat', via: 'telegram', status: 'done', startedAt: '2026-12-08T18:00:00Z' },
+      { thread: 'd', kind: 'chat', via: 'web', status: 'done', startedAt: '2026-12-07T18:00:00Z' },
+      { thread: 'x', kind: 'helper', status: 'done', startedAt: '2026-12-10T18:00:00Z' },
+    ],
+    { agent: 'scout', active: ['a'], title: (t) => (titles[t]?.startsWith('run ') ? undefined : titles[t]), routine: (k) => (k === 'm1' ? 'Overnight report' : undefined), zone: 'UTC', now },
+  )
+  assert.deepEqual(log.days.map((d) => d.label), ['Today', 'Tuesday'])
+  assert.deepEqual(log.days[0].entries.map((e) => [e.time, e.title, e.where, e.state]), [
+    ['Now', 'Summarize feedback', 'Discord', 'running'],
+    ['9:40 PM', 'Unexpected things you can ask', 'Languid', 'done'],
+    ['7:00 AM', 'Overnight report', 'Routine', 'failed'],
+  ])
+  assert.equal(log.days[0].entries[0].href, '/agents/scout?thread=a')
+  assert.deepEqual(log.days[1].entries.map((e) => e.title), ['Fly bill'])
+  assert.equal(log.today, 3)
+  assert.equal(log.running, 1)
+  // In the owner's zone: 7:00 UTC is still the day before in Los Angeles.
+  const la = homeLog([{ thread: 'b', kind: 'chat', status: 'done', startedAt: '2026-12-10T07:00:00Z' }], { agent: 'scout', active: [], title: (t) => titles[t], routine: () => undefined, zone: 'America/Los_Angeles', now })
+  assert.deepEqual(la.days.map((d) => [d.label, d.entries[0].time]), [['Yesterday', '11:00 PM']])
+  assert.deepEqual(homeLog([], { agent: 'scout', active: [], title: () => 'x', routine: () => undefined, zone: 'UTC', now }).days, [])
+})
+
+test('with a log, Home reads down: the greeting and its facts, the box, what needs you with Allow and Deny, then the log', () => {
+  const log = homeLog([{ thread: 'b', kind: 'chat', via: 'web', status: 'done', startedAt: '2026-11-20T11:00:00Z' }], { agent: 'scout', active: [], title: () => 'Fly bill', routine: () => undefined, zone: 'UTC', now: Date.parse('2026-11-20T12:00:00Z') })
+  const html = homeMain(view({
+    log,
+    waiting: 2,
+    needs: [
+      { uris: ['at://x/req/1', 'at://x/req/2'], agent: 'scout', title: 'Push the docs fix', sub: 'Scout · Docs', href: '/agents/scout?thread=d', simple: true },
+      { uris: ['at://x/req/3'], agent: 'scout', title: 'A change to Scout’s instructions', sub: 'Scout · Standards', href: '/agents/scout?thread=e', simple: false },
+    ],
+  }), opts)
+  assert.match(html, /<div class="home lived">/)
+  assert.match(html, /<p class="facts"><span><svg class="asking"[^]*?2 need you<\/span><span>1 thread today<\/span><\/p><form class="ask"/)
+  assert.match(html, /<h2><span>Needs you<\/span><a href="\/inbox">Inbox<\/a><\/h2>/)
+  assert.match(html, /<form method="post" action="\/inbox"><input type="hidden" name="request" value="at:\/\/x\/req\/1"><input type="hidden" name="request" value="at:\/\/x\/req\/2"><input type="hidden" name="agent" value="scout"><input type="hidden" name="action" value="deny"><input type="hidden" name="back" value="\/"><button class="no">Deny<\/button><\/form><form[^]*?value="allow"[^]*?<button class="yes">Allow<\/button>/)
+  assert.match(html, /A change to Scout’s instructions[^]*?<a class="yes" href="\/inbox">Open<\/a>/)
+  assert.match(html, /<h2><span>Today<\/span><a href="\/agents\/scout\/activity">All activity<\/a><\/h2><ul><li><a class="row" href="\/agents\/scout\?thread=b"><time class="time" datetime="2026-11-20T11:00:00Z">11:00 AM<\/time><span class="g"><svg class="shell done"[^]*?<b>Fly bill<\/b><small>Languid<\/small>/)
+  // The log replaces the suggestions and the one-line approvals note.
+  assert.doesNotMatch(html, /class="sugg"|class="needs"/)
+  // A new agent with nothing done yet keeps the centered page and its suggestions.
+  assert.doesNotMatch(homeMain(view(), opts), /home lived|class="facts"/)
 })
