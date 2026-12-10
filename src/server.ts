@@ -60,8 +60,7 @@ import { bashCommand, parseCommands, RULE_TOOLS, suggestCommand, toolMode, type 
 import { ABILITIES, abilityChoice, COMPUTER_ROWS, ruleOf, setAbility, type Choice } from './abilities.ts'
 import { hashToken, RunnerHub } from './hub.ts'
 import { ACCOUNTS_COOKIE, atprotoProtocol, CLIENT_SCOPE, cookie, EXTRA_SCOPES, extraScope, grantedExtras, SELF_AGENT_SCOPE, grantsSelfAgent, grantsTelemetry, LoginError, Logins, oauthKeysFromEnv, oauthOrigin, returnPath, SESSION_COOKIE, type AgentSetup, type OAuthProtocol, type Page, type SpaceGrant } from './oauth.ts'
-import { computerPage, computersPage, type ComputerRow, type Invite, reusableCodePage } from './computers.ts'
-import { freeName, inviteId, inviteOpen, MAX_TTL_MINUTES, newJoinCode, parseLabels, parseTtl, parseUses, spendInvite, type InviteEntry, type JoinToken, type Labels } from './enroll.ts'
+import { freeName, inviteId, inviteOpen, MAX_TTL_MINUTES, newJoinCode, parseLabels, parseUses, spendInvite, type InviteEntry, type JoinToken, type Labels } from './enroll.ts'
 import { agentSettingsPage, SETTINGS_LIMITS, tabOf } from './agent-settings.ts'
 import { apiKeyName, apiKeysPage, createApiKey, listApiKeys, revokeApiKey, API_KEY_NAME_MAX } from './api-keys.ts'
 import { correctionPrompt, memoryPage } from './memory-page.ts'
@@ -112,7 +111,7 @@ import { recordUsage, runSource, withSource } from './usage.ts'
 import { FairUseError, measureRecords, meterRun, meterSandbox, meterStorage, STEP_OPTION, storageDue, storageLocation } from './meter.ts'
 import { requestMemo, serverTiming, timeRequest } from './request-timing.ts'
 import { STYLE_PATH, styleResponse } from './static-css.ts'
-import { applyStripeEvent, applySubscription, createSubscriptionCheckout, customerOf, isActive, PLANS, setSeats, stripeConfig, stripeWebhookSigner, subscriptionEventOwner, supportAgentAccounts, type BillingEntry } from './billing.ts'
+import { applyStripeEvent, applySubscription, createSubscriptionCheckout, customerOf, isActive, PLANS, setSeats, stripeConfig, supportAgentAccounts, type BillingEntry } from './billing.ts'
 import { POLL_MS, RemoteSteps, spawnModalStepWorker, workerAuthorized } from './remote-steps.ts'
 import { JOB_METHODS, jobRequest, RemoteJobs, setRemoteJobs, spawnModalJobWorker } from './remote-jobs.ts'
 import { INCLUDED_HOURS, ModalSandboxes, modalConfigured, SANDBOX_COMPUTER, type SandboxProvider } from './sandboxes.ts'
@@ -125,9 +124,9 @@ import { CHANNELS, comailConfig, deliver, isOn, notice, NotifyLimiter, PendingNo
 import { checkCredit, confirmLinkEmail, sendAccountEmail, type MailDeps } from './account-email.ts'
 import { SEARCH_ACTIONS } from './search-settings.ts'
 import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_HEARD_SECONDS, MAX_SECONDS, transcribe, transcribeRefusal, type Heard, type Transcribed } from './transcribe.ts'
-import { publishedClientRelease } from './client-release.ts'
 import { aboutYouPage } from './about-you-page.ts'
-import { ago, agentAskLabel, callIntention, agentState, isOwnAccountAgent, setHandleExample, accountPage, FIRST_TASK_MAX, firstJobFromText, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, type CreditConnecting, isAgentHome, AGENT_COOKIE, agentBase, setAgentHandles, APP_RAIL, APP_AGENT, agentSwitch, appRail, page, callChange, chatPage, modelMenuRest, esc, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, flowPage, appManifest, COLOR_SCHEME_HINT, suggestedAgentBase, type ChatCall, type ChatItem, installCommandWindows, newAgentPage, SETTINGS_NAV, settingsNav, agentHead, type AgentTab, type ModelPickerView, aboutFlowPage, aboutStateFrom, ABOUT_STEPS, type AboutState, type AboutStep, spaceRequestPage } from './web.ts'
+import { ago, agentAskLabel, callIntention, agentState, isOwnAccountAgent, setHandleExample, accountPage, FIRST_TASK_MAX, firstJobFromText, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, type CreditConnecting, isAgentHome, AGENT_COOKIE, agentBase, setAgentHandles, APP_RAIL, APP_AGENT, agentSwitch, appRail, page, callChange, chatPage, modelMenuRest, esc, FONT_FILES, installCommand, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, flowPage, appManifest, COLOR_SCHEME_HINT, suggestedAgentBase, type ChatCall, type ChatItem, installCommandWindows, newAgentPage, SETTINGS_NAV, settingsNav, agentHead, type AgentTab, type ModelPickerView, spaceRequestPage } from './web.ts'
+import { aboutFlowPage, aboutStateFrom, ABOUT_STEPS, type AboutState, type AboutStep } from './about-page.ts'
 import { budgetLeft, budgetRefusal, BudgetError, managedPrice, onLanguidKeys, MAX_INVITE_USES, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, installDefaultModel, houseModels, findOwnerDid, findOwnerInvite, HANDLE_LABEL, inviteRef, meteredModels, flushMeterWrites, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { chatAdmissionKey, chatProof, chatProofSecret, validChatProof } from './chat-proof.ts'
@@ -216,6 +215,8 @@ import { discordRoutes } from './routes/discord.ts'
 import { telegramRoutes } from './routes/telegram.ts'
 import { serveStaticFile } from './routes/static-files.ts'
 import { docsRoutes } from './routes/docs.ts'
+import { computersRoutes } from './routes/computers.ts'
+import { installRoutes } from './routes/install.ts'
 import { edgeCached, signedOut } from './edge-cache.ts'
 import { isSpaceUri, parseSpaceUri } from './space-uri.ts'
 import { accessWords, addMember, COLIBRI_MOD_SCOPE, lacksManage, parseRequestPath, requestKey, requestPath, spaceHostOf, spaceWords, type AccessDecision, type AccessRequest, type SpaceAccessArgs, type SpaceAccessOutcome } from './space-access.ts'
@@ -9522,144 +9523,6 @@ export function createService(opts: ServeOptions) {
   }
 
   /**
-   * `/computers`: the owner's computers, which agents each works for, and adding or removing one.
-   * Plain forms from this service's own page (the Origin header), each answered with a redirect
-   * back, except a new join code, which is shown once on the page the POST returns.
-   */
-  async function computersRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
-    const who = signedInPage(req, res, ip)
-    if (!who) return
-    // `/computers/<name>`: one computer's page. Its forms post to /computers like the list's, with back=computer.
-    let detail: string | undefined
-    try {
-      detail = url.pathname.startsWith('/computers/') ? decodeURIComponent(url.pathname.slice('/computers/'.length)) || undefined : undefined
-    } catch {
-      return writePage(req, res, notFoundPage(url.pathname))
-    }
-    const nameOf = (agent: string) => {
-      const e = reads.agent(agent)
-      return (e && displayNameOf(e)) || agent
-    }
-    const back = (notice?: { text: string; error?: boolean }, to = '/computers') => {
-      if (notice) seeOtherWithNotice(res, who.did, to, notice)
-      else seeOther(res, to)
-    }
-    let invite: Invite | undefined
-    if (req.method === 'POST') {
-      if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
-      if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))
-      const form = new URLSearchParams(await readText(req, MAX_BODY.register))
-      const action = form.get('action')
-      const name = form.get('name') ?? ''
-      try {
-        if (action === 'assign') {
-          const wanted = new Set(form.getAll('agent'))
-          const mine = reads.agentNamesOf(who.did)
-          const add = mine.filter((a) => wanted.has(a))
-          const drop = mine.filter((a) => !wanted.has(a))
-          const added = add.length ? (await attachComputer(who.did, name, add)).attachedTo : 0
-          const dropped = drop.length ? (await detachComputer(who.did, name, drop)).detachedFrom : 0
-          log(`${who.handle} assigned ${name} to ${add.join(', ') || 'no agents'}`)
-          const to = form.get('back') === 'computer' ? `/computers/${encodeURIComponent(name)}` : '/computers'
-          return back({ text: added || dropped ? `Saved: ${name} works for ${add.map(nameOf).join(', ') || 'no agents'}.` : `No change to ${name}.` }, to)
-        }
-        if (action === 'remove') {
-          const r = await removeComputer(who.did, name)
-          log(`${who.handle} removed computer ${name}`)
-          return back({ text: r.hadRunner || r.removedFrom ? `Removed ${name}.` : `There was no computer named ${name}.` })
-        }
-        if (action === 'revoke') {
-          const r = revokeJoinToken(who.did, form.get('id') ?? '')
-          log(`${who.handle} revoked join code ${r.id}`)
-          return back({ text: 'Revoked. Computers can no longer join with that code.' })
-        }
-        if (action === 'invite') {
-          const url = process.env.LANGUID_COMPUTERS_URL ? computersOrigin() : (opts.url ?? (signIn as { origin: string }).origin)
-          if (form.get('reusable')) {
-            let more: { reusable: true; uses?: number; labels: Labels }
-            const minutes = parseTtl(form.get('ttl') ?? '7d')
-            try {
-              const uses = (form.get('uses') ?? '').trim()
-              more = { reusable: true, uses: uses ? parseUses(uses) : undefined, labels: parseLabels(form.get('labels') ?? '') }
-            } catch (e: any) {
-              // Back to the reusable code's page, with what was wrong.
-              return seeOtherWithNotice(res, who.did, '/computers', { text: sentence(e.message), error: true }, '&add=reusable')
-            }
-            invite = { ...inviteComputer(who.did, [], minutes, more), url }
-            log(`${who.handle} made a reusable computer join code ${(invite as { id?: string }).id} from the web`)
-          } else {
-            invite = { ...inviteComputer(who.did, [], 15), url }
-            log(`${who.handle} made a computer join code from the web`)
-          }
-        } else return back({ text: 'Unknown action.', error: true })
-      } catch (e: any) {
-        if (!(e instanceof XrpcHttpError)) log(`/computers ${action} failed: ${e?.stack ?? e}`)
-        return back({ text: e instanceof XrpcHttpError ? sentence(e.message) : 'That failed. Try again.', error: true })
-      }
-    } else if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the forms on the page.</p>'))
-
-    const state = reads.view()
-    const agents = agentsOf(state, who.did)
-    const rows = new Map<string, ComputerRow>()
-    for (const [key, r] of Object.entries(state.runners)) {
-      if (runnerOwner(state, key) !== who.did) continue
-      rows.set(r.name, {
-        name: r.name,
-        online: hub.online(key),
-        lastSeenAt: hub.lastSeen(key),
-        registeredAt: r.registeredAt,
-        registered: true,
-        ...(r.tokenHash ? {} : { legacy: true }),
-        ...(r.labels ? { labels: r.labels } : {}),
-        agents: [],
-      })
-    }
-    for (const agent of agents) {
-      const s = await store(agent, who.did)
-      await s.refreshComputers()
-      for (const [m, rec] of s.computers) {
-        const row = rows.get(m) ?? { name: m, online: false, registered: false, agents: [] }
-        row.agents.push(agent)
-        if (!row.os && rec.value.os && rec.value.os !== 'unknown') row.os = rec.value.os
-        if (!row.hostname && rec.value.hostname) row.hostname = rec.value.hostname
-        rows.set(m, row)
-      }
-    }
-    const consume = req.method === 'GET'
-    const here = detail ? `/computers/${encodeURIComponent(detail)}` : '/computers'
-    const done = takeNotice(who.did, here, 'done', url.searchParams.get('done'), consume)
-    const error = takeNotice(who.did, here, 'error', url.searchParams.get('error'), consume)
-    const names = Object.fromEntries(agents.map((n) => [n, nameOf(n)]))
-    const handles = Object.fromEntries(agents.map((n) => [n, state.agents[n].agent.handle]))
-    if (!detail && !invite && url.searchParams.get('add') === 'reusable') return writePage(req, res, reusableCodePage(error ? { notice: { text: error, error: true } } : {}))
-    if (detail) {
-      const computer = rows.get(detail)
-      if (!computer) return writePage(req, res, notFoundPage(url.pathname))
-      const notice = error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}
-      return writePage(req, res, computerPage({ computer, agents, handles, names, zone: zoneOf(req), ...notice }))
-    }
-    const p = computersPage({
-      computers: [...rows.values()].sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name)),
-      agents,
-      handles,
-      names,
-      zone: zoneOf(req),
-      ...(invite ? { invite } : {}),
-      tokens: joinTokens(who.did),
-      ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
-      ...(sandboxes
-        ? (() => {
-            const cloudKey = runnerKey(state, who.did, SANDBOX_COMPUTER)
-            const sbx = state.billing?.[who.did]?.sandbox
-            const st = sandboxStarting.has(who.did) ? ('starting' as const) : cloudKey && hub.online(cloudKey) ? ('running' as const) : ('asleep' as const)
-            return { cloud: { active: isActive(sbx), state: st, usd: PLANS.sandbox.usd, hours: INCLUDED_HOURS, used: sandboxHours(state.billing?.[who.did]) } }
-          })()
-        : {}),
-    })
-    return writePage(req, res, p)
-  }
-
-  /**
    * Chat apps (src/inbound/): a message from Discord or Telegram is a run, as a web chat message is,
    * sent as the owner who pays, in the place's own thread. A guest's turn (anyone but the owner, under
    * an "Anyone" switch) names the guest on its record and is capped by the shared guest limits, not
@@ -12570,48 +12433,6 @@ export function createService(opts: ServeOptions) {
     seeOther(res, agent ? `${agentBase(agent)}/settings?tab=tools#mcp` : '/')
   }
 
-  /** Stripe's webhook: verified by its signature over the raw body, then applied to the credit ledger. */
-  async function stripeWebhook(req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
-    const send = (status: number, body: unknown) => {
-      if (res.headersSent || res.destroyed) return
-      res.writeHead(status, { 'content-type': 'application/json', 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' })
-      res.end(JSON.stringify(body))
-    }
-    const retry = limit('oauth', ip)
-    if (retry) return tooMany(res, retry)
-    const stripe = stripeConfig()
-    if (!stripe) return send(404, { error: 'NotFound' })
-    if (req.method !== 'POST') return send(405, { error: 'MethodNotAllowed' })
-    const raw = await readText(req, 512 * 1024)
-    const signer = stripeWebhookSigner(raw, req.headers['stripe-signature'] as string | undefined, stripe)
-    if (!signer) {
-      log(`stripe webhook: bad signature from ${ip}`)
-      return send(400, { error: 'BadSignature' })
-    }
-    let event: any
-    try {
-      event = JSON.parse(raw)
-    } catch {
-      return send(400, { error: 'BadJson' })
-    }
-    // The sandbox's endpoint: acknowledge so Stripe stops retrying, but never credit or bill from it.
-    if (signer === 'test') {
-      log(`stripe ${event?.type} ${event?.id}: ignored (sandbox)`)
-      return send(200, { received: true, ignored: 'sandbox' })
-    }
-    // One at a time, so two deliveries of one event can't both grant.
-    const outcome = await withLock('credits', async () => {
-      const state = readState()
-      const what = applyStripeEvent(state, event)
-      if (!what.startsWith('ignored') && !what.startsWith('nothing') && !what.startsWith('waiting')) saveState(state)
-      return what
-    })
-    log(`stripe ${event?.type} ${event?.id}: ${outcome}`)
-    const subscriber = subscriptionEventOwner(event)
-    if (subscriber) await afterBilling(subscriber.did).catch((e) => log(`after billing for ${subscriber.did}: ${e?.message ?? e}`))
-    return send(200, { received: true })
-  }
-
   /**
    * Model connections: the owner's own ChatGPT plan, SuperGrok / X plan, Claude (Anthropic API) key and OpenRouter account,
    * and Web search: which search service their agents use, and their own search keys.
@@ -14556,7 +14377,29 @@ export function createService(opts: ServeOptions) {
   /** Pages served by modules in src/routes/, tried in order before the if-chain in dispatch. */
   const routes: Route[] = [
     ...docsRoutes(pageCtx, { openSignup: OPEN_SIGNIN }),
-    ...billingRoutes(pageCtx, { sandboxes, sandboxStarting, sandboxHours, runnerKey, hub, creditReturn, followCreditReturn, pausedOf: (did) => pausedOf(did) }),
+    ...installRoutes(pageCtx, { computersOrigin }),
+    ...computersRoutes(pageCtx, {
+      hub,
+      agentsOf,
+      runnerOwner,
+      runnerKey,
+      agentComputers: async (agent, did) => {
+        const s = await store(agent, did)
+        await s.refreshComputers()
+        return s.computers
+      },
+      attachComputer,
+      detachComputer,
+      removeComputer,
+      inviteComputer,
+      joinTokens,
+      revokeJoinToken,
+      computersOrigin,
+      sandboxes,
+      sandboxStarting,
+      sandboxHours,
+    }),
+    ...billingRoutes(pageCtx, { sandboxes, sandboxStarting, sandboxHours, runnerKey, hub, creditReturn, followCreditReturn, pausedOf: (did) => pausedOf(did), withLock, afterBilling }),
     ...discordRoutes(pageCtx, { discord, agentComputers, attachComputer, detachComputer, currentAgent }),
     ...telegramRoutes(pageCtx, telegram),
     ...notifyRoutes(pageCtx, { pendingNotices, discord, telegram, channelDeps, serviceOrigin, agentsOf, accountMail: accountMailDeps }),
@@ -14890,22 +14733,6 @@ export function createService(opts: ServeOptions) {
         return writePage(req, res, simplePage(e?.status ?? 500, 'Sign-up failed', `<p>Something broke on the service. Try again shortly.</p>`))
       }
     }
-    if (url.pathname === '/client-release.json' && (req.method === 'GET' || req.method === 'HEAD')) {
-      const retry = limit('pages', ip)
-      if (retry) return tooMany(res, retry)
-      const release = publishedClientRelease()
-      if (!release) return send(503, { error: 'ReleaseUnavailable', message: 'no client release has been published' })
-      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=300', 'x-content-type-options': 'nosniff' })
-      return res.end(req.method === 'HEAD' ? undefined : JSON.stringify(release))
-    }
-    if ((url.pathname === '/install' || url.pathname === '/install.sh' || url.pathname === '/install.ps1') && (req.method === 'GET' || req.method === 'HEAD')) {
-      const retry = limit('pages', ip)
-      if (retry) return tooMany(res, retry)
-      const script = installScript(computersOrigin(), url.pathname === '/install.ps1' ? 'ps1' : 'sh')
-      if (!script) return send(404, { error: 'NotFound', message: 'this service has no install script' })
-      res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' })
-      return res.end(req.method === 'HEAD' ? undefined : script)
-    }
     if (url.pathname === CLIENT_ERRORS_PATH && req.method === 'POST' && logins) return clientErrorsRequest(req, res)
     if (url.pathname === '/nav-click' && req.method === 'POST' && logins) return navClickRequest(req, res)
     if (url.pathname === '/settings' || url.pathname === '/settings/') {
@@ -14932,7 +14759,6 @@ export function createService(opts: ServeOptions) {
       res.writeHead(301, { location: '/settings/models' + url.search })
       return res.end()
     }
-    if (url.pathname === '/computers' || url.pathname.startsWith('/computers/')) return computersRequest(url, req, res, ip)
     if (url.pathname === '/settings/credits') {
       return seeOther(res, `/billing${url.search}`)
     }
@@ -14955,7 +14781,6 @@ export function createService(opts: ServeOptions) {
       p.headers = { ...p.headers, 'set-cookie': `${NEWS_COOKIE}=${LATEST_NEWS}; Path=/; Max-Age=${365 * 86400}; HttpOnly; SameSite=Lax${isHttps ? '; Secure' : ''}` }
       return writePage(req, res, p)
     }
-    if (url.pathname === '/stripe/webhook') return stripeWebhook(req, res, ip)
     const hookId = hookIdOf(url.pathname)
     if (hookId) return hookRequest(hookId, req, res, ip)
     if (url.pathname === '/errors') return sharedErrorsRequest(url, req, res, ip)

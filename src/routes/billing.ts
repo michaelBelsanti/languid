@@ -1,6 +1,6 @@
 // /billing: model credit and the monthly plans (cloud sandbox, volume), bought through Stripe.
 import type http from 'node:http'
-import { createCreditCheckout, createPortalSession, createSubscriptionCheckout, creditAmount, CREDIT_MAX, CREDIT_MIN, customerOf, grantsOf, isActive, isComp, isPlan, INCLUDED, isSupportTier, PLANS, supportAgentAccounts, setCancelAtPeriodEnd, setSeats, setSupportTier, stripeConfig, applySubscription, type BillingEntry } from '../billing.ts'
+import { applyStripeEvent, createCreditCheckout, createPortalSession, createSubscriptionCheckout, creditAmount, CREDIT_MAX, CREDIT_MIN, customerOf, grantsOf, isActive, isComp, isPlan, INCLUDED, isSupportTier, PLANS, supportAgentAccounts, setCancelAtPeriodEnd, setSeats, setSupportTier, stripeConfig, stripeWebhookSigner, subscriptionEventOwner, applySubscription, type BillingEntry } from '../billing.ts'
 import { hostedAgentsOf } from '../agent-tier.ts'
 import { billingPage } from '../billing-page.ts'
 import { plansPage } from '../plans-page.ts'
@@ -28,10 +28,14 @@ export interface BillingDeps {
   creditReturn: (req: http.IncomingMessage, url: URL, did: string) => Promise<{ location?: string; cookie?: string; waiting?: boolean }>
   /** Sends the owner on when creditReturn says to (true), else adds its cookie to the page. */
   followCreditReturn: (res: http.ServerResponse, r: { location?: string; cookie?: string }, p?: Page) => boolean
+  /** Runs fn holding the named lock (server.ts's withLock). */
+  withLock: <T>(name: string, fn: () => Promise<T>) => Promise<T>
+  /** What follows a plan change for an owner: paused or resumed agents, seats. */
+  afterBilling: (did: string) => Promise<unknown>
 }
 
 export function billingRoutes(ctx: PageCtx, deps: BillingDeps): Route[] {
-  const { opts, readState, reads, log, signIn, signedInPage, seeOther, seeOtherWithNotice, writePage, readText, takeNotice, zoneOf } = ctx
+  const { opts, readState, reads, log, signIn, signedInPage, seeOther, seeOtherWithNotice, writePage, readText, takeNotice, zoneOf, limit, tooMany } = ctx
   const MAX_BODY = ctx.maxBody
   const { sandboxes, sandboxStarting, sandboxHours, runnerKey, hub, creditReturn, followCreditReturn } = deps
 
@@ -241,8 +245,51 @@ export function billingRoutes(ctx: PageCtx, deps: BillingDeps): Route[] {
     }))
   }
 
+  /** Stripe's webhook: verified by its signature over the raw body, then applied to the credit ledger. */
+  async function stripeWebhook(_url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
+    const send = (status: number, body: unknown) => {
+      if (res.headersSent || res.destroyed) return
+      res.writeHead(status, { 'content-type': 'application/json', 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' })
+      res.end(JSON.stringify(body))
+    }
+    const retry = limit('oauth', ip)
+    if (retry) return tooMany(res, retry)
+    const stripe = stripeConfig()
+    if (!stripe) return send(404, { error: 'NotFound' })
+    if (req.method !== 'POST') return send(405, { error: 'MethodNotAllowed' })
+    const raw = await readText(req, 512 * 1024)
+    const signer = stripeWebhookSigner(raw, req.headers['stripe-signature'] as string | undefined, stripe)
+    if (!signer) {
+      log(`stripe webhook: bad signature from ${ip}`)
+      return send(400, { error: 'BadSignature' })
+    }
+    let event: { type?: unknown; id?: unknown }
+    try {
+      event = JSON.parse(raw)
+    } catch {
+      return send(400, { error: 'BadJson' })
+    }
+    // The sandbox's endpoint: acknowledge so Stripe stops retrying, but never credit or bill from it.
+    if (signer === 'test') {
+      log(`stripe ${event?.type} ${event?.id}: ignored (sandbox)`)
+      return send(200, { received: true, ignored: 'sandbox' })
+    }
+    // One at a time, so two deliveries of one event can't both grant.
+    const outcome = await deps.withLock('credits', async () => {
+      const state = readState()
+      const what = applyStripeEvent(state, event)
+      if (!what.startsWith('ignored') && !what.startsWith('nothing') && !what.startsWith('waiting')) saveState(state)
+      return what
+    })
+    log(`stripe ${event?.type} ${event?.id}: ${outcome}`)
+    const subscriber = subscriptionEventOwner(event)
+    if (subscriber) await deps.afterBilling(subscriber.did).catch((e) => log(`after billing for ${subscriber.did}: ${e?.message ?? e}`))
+    return send(200, { received: true })
+  }
+
   return [
     { match: (url) => url.pathname === '/billing', handle: billingRequest },
+    { match: (url) => url.pathname === '/stripe/webhook', handle: stripeWebhook },
     { match: (url) => url.pathname === '/plans', handle: plansRequest },
   ]
 }

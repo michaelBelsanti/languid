@@ -10,7 +10,8 @@ import { decide, DEFAULT_POLICY, parsePolicy } from '../src/policy.ts'
 import { aboutAnswers, aboutSettled, PACE_APPROVAL, ownerProfileMemory, ownerProfileSummary, parseOwnerProfile, withOwnerAnswers } from '../src/records.ts'
 import { staticSuggestions } from '../src/home-suggest.ts'
 import { aboutYouPage } from '../src/about-you-page.ts'
-import { aboutFlowPage, aboutStateFrom, signupPage, type AboutState, type AboutStep } from '../src/web.ts'
+import { signupPage } from '../src/web.ts'
+import { aboutFlowPage, aboutStateFrom, type AboutState, type AboutStep } from '../src/about-page.ts'
 
 const t = '2026-11-18T21:00:00.000Z'
 

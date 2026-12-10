@@ -3,7 +3,7 @@
     "correctness/noUnusedVariables": 2,
     "languid/silentCatch": 131,
     "suspicious/noEmptyBlockStatements": 251,
-    "suspicious/noExplicitAny": 1433
+    "suspicious/noExplicitAny": 1430
   },
   "files": {
     "packages/pi-languid/index.ts": {
@@ -46,6 +46,9 @@
     },
     "src/atproto/xrpc.ts": {
       "suspicious/noExplicitAny": 7
+    },
+    "src/attachments.ts": {
+      "languid/silentCatch": 1
     },
     "src/auto-approve.ts": {
       "suspicious/noExplicitAny": 2
@@ -329,7 +332,7 @@
     "src/server.ts": {
       "languid/silentCatch": 38,
       "suspicious/noEmptyBlockStatements": 31,
-      "suspicious/noExplicitAny": 181
+      "suspicious/noExplicitAny": 178
     },
     "src/service-auth.ts": {
       "suspicious/noExplicitAny": 3
@@ -402,7 +405,7 @@
       "suspicious/noExplicitAny": 10
     },
     "src/web.ts": {
-      "languid/silentCatch": 2
+      "languid/silentCatch": 1
     },
     "src/work-index.ts": {
       "suspicious/noExplicitAny": 1
@@ -420,7 +423,7 @@
     "test/agents.test.ts": {
       "correctness/noUnusedVariables": 1,
       "suspicious/noEmptyBlockStatements": 4,
-      "suspicious/noExplicitAny": 30
+      "suspicious/noExplicitAny": 31
     },
     "test/anthropic.test.ts": {
       "suspicious/noEmptyBlockStatements": 6,
@@ -684,7 +687,7 @@
     },
     "test/telemetry.test.ts": {
       "suspicious/noEmptyBlockStatements": 2,
-      "suspicious/noExplicitAny": 7
+      "suspicious/noExplicitAny": 6
     },
     "test/terminal-login.test.ts": {
       "suspicious/noEmptyBlockStatements": 1,
