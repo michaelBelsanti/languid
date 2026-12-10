@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Run the Languid service with Docker against a PDS you already run (one with Spaces). Run it again any
-# time: it keeps its settings and data, rebuilds and restarts.
+# time: it keeps its settings and data, updates and restarts. It runs the published image,
+# atcr.io/languid.ai/languid, once you `docker login atcr.io` with your handle and an app password;
+# otherwise it builds the image from this checkout.
 #
 #   ./selfhost/install.sh                       asks for your PDS, its admin password, an address and a model
 #   ./selfhost/install.sh --pds https://pds.example.com --existing --owner you.example.com \
@@ -8,7 +10,8 @@
 #   ./selfhost/install.sh --openai-url http://host.docker.internal:11434/v1 --openai-models qwen3:8b
 #   ./selfhost/install.sh --listen 0.0.0.0      take connections from other computers too (default 127.0.0.1)
 #   ./selfhost/install.sh --host-network        share this computer's network (a PDS on localhost here)
-#   ./selfhost/install.sh --image <ref>         run a published image instead of building one
+#   ./selfhost/install.sh --image <ref>         run that image (pulled) instead
+#   ./selfhost/install.sh --build               always build from this checkout (remembered; --pull undoes it)
 #
 # --existing makes an account you already have on the PDS the owner (asks for its password, or reads
 # LANGUID_OWNER_PASSWORD); --new-owner makes a new account instead; with neither, it asks. The PDS
@@ -18,7 +21,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-pds="" url="" owner="" yes=0 model_key="" openai_url="" openai_models="" default_model="" agent="scout" host_network=0 listen="" image="${LANGUID_IMAGE:-}" existing=""
+pds="" url="" owner="" yes=0 model_key="" openai_url="" openai_models="" default_model="" agent="scout" host_network=0 listen="" image="${LANGUID_IMAGE:-}" existing="" build=""
 usage() { awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$(basename "$0")"; exit "${1:-0}"; }
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -33,6 +36,8 @@ while [ $# -gt 0 ]; do
     --host-network) host_network=1 ;;
     --listen) listen=${2:?}; shift ;;
     --image) image=${2:?}; shift ;;
+    --build) build=1 ;;
+    --pull) build=0 ;;
     --existing) existing=1 ;;
     --new-owner) existing=0 ;;
     --yes|-y) yes=1 ;;
@@ -154,15 +159,20 @@ elif [ -z "$(setting LANGUID_LISTEN_HOST)" ]; then remember LANGUID_LISTEN_HOST 
 fi
 listen=$(setting LANGUID_LISTEN_HOST)
 if [ -n "$image" ]; then remember LANGUID_IMAGE "$image"; else image=$(setting LANGUID_IMAGE); fi
+if [ -n "$build" ]; then remember LANGUID_BUILD "$build"; fi
 url=$(sed -n 's/^LANGUID_URL=//p' languid.env | tail -1)
 port=2590
 case "$url" in http://127.0.0.1:*|http://localhost:*) port=${url##*:} ;; esac
 
 # ---- start ----------------------------------------------------------------------------------------
+published=atcr.io/languid.ai/languid:latest
 if [ -n "$image" ]; then
   say "Pulling $image"
   docker pull -q "$image" >/dev/null 2>&1 || docker image inspect "$image" >/dev/null 2>&1 || die "couldn't pull $image"
+elif [ "$(setting LANGUID_BUILD)" != 1 ] && say "Pulling $published" && docker pull -q "$published" >/dev/null 2>&1; then
+  image=$published
 else
+  [ "$(setting LANGUID_BUILD)" = 1 ] || say "Couldn't pull it (docker login atcr.io with your handle and an app password to use it); building from this checkout instead"
   image=languid:selfhost
   say "Building the image (the first build takes a few minutes)"
   docker build -q -f ../deploy/selfhost/Dockerfile --build-arg LANGUID_COMMIT="$(git rev-parse --short=12 HEAD 2>/dev/null || true)" -t "$image" .. >/dev/null
