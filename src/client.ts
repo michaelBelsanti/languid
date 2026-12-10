@@ -200,6 +200,8 @@ export interface ThreadInfo {
   messages: number
   /** Start of the first user message. */
   preview: string
+  /** A run going on there, waiting on the owner, or one that failed in the last hour (the shell's states). */
+  state?: 'running' | 'waiting' | 'failed'
 }
 
 /** Where a client works: the computer its computer tools default to, and its working directory there. */
@@ -529,6 +531,11 @@ export class LanguidClient {
   /** A thread as apps draw it (src/app-view.ts): your messages, routine starts, task results, replies with their steps. */
   async threadItems(thread: string) {
     return this.get<{ items: import('./app-view.ts').AppItem[]; hidden: number }>('ai.languid.thread.getItems', { thread })
+  }
+
+  /** Home for apps: the greeting in `zone`, the day's ideas for this agent, and every agent with its state. */
+  async home(zone?: string) {
+    return this.get<{ greeting: string; ideas: { text: string; sub: string; thread?: string }[]; agents: { name: string; state: string; thread?: string }[] }>('ai.languid.home.get', zone ? { zone } : {})
   }
 
   /** The agent's threads, most recently active first. */

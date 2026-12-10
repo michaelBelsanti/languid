@@ -3880,7 +3880,24 @@ export function createService(opts: ServeOptions) {
       return appItems(h, thread, caller.did)
     },
     // The agent's threads, most recently active first (pi's /threads).
-    'ai.languid.thread.list': async ({ agent }, caller) => ({ threads: (await store(agent, caller.did)).threadList({ runs: true }) }),
+    // Each with its state as the shell draws it (running, waiting on you, failed), for apps (thin clients).
+    'ai.languid.thread.list': async ({ agent }, caller) => {
+      const h = await store(agent, caller.did)
+      return { threads: h.threadList({ runs: true }).map((t) => ({ ...t, ...threadShell(h.entry.name, t.rkey) })) }
+    },
+    // Home for apps: the greeting, the day's ideas for this agent, and every agent with its state (src/home-page.ts says it the same).
+    'ai.languid.home.get': async ({ agent, zone }, caller) => {
+      const h = await store(agent, caller.did)
+      const tz = typeof zone === 'string' && zone ? zone : 'UTC'
+      const now = Date.now()
+      const names = agentsOf(reads.view(), caller.did)
+      const states = agentStates(names)
+      return {
+        greeting: `${partOfDay(now, tz)}, ${ownerName(caller.handle ?? '')}`,
+        ideas: homeSuggestions(h, caller.did, tz, now),
+        agents: names.map((n) => ({ name: n, state: states[n].state, ...(states[n].thread ? { thread: states[n].thread } : {}) })),
+      }
+    },
     // A thread as an ATIF trajectory (src/atif.ts), its task threads embedded: the owner's only, like every private read.
     'ai.languid.conversation.exportTrajectory': async ({ agent, thread, format }, caller) => {
       if (format !== undefined && format !== 'atif') throw invalid('format must be atif')
@@ -7612,6 +7629,14 @@ export function createService(opts: ServeOptions) {
   volumeSweep?.unref()
 
   /** What each agent is doing, for the shell beside it: waiting on its owner, running, or how its last run ended in the past hour. */
+  /** A thread's state as the shell draws it: a run going on there, waiting on the owner, or one that failed in the last hour. */
+  function threadShell(agent: string, thread: string): { state?: 'running' | 'waiting' | 'failed' } {
+    const active = runs.activeFor(agent, thread)
+    if (active) return { state: runs.approvalsWaiting(active.id) > 0 ? 'waiting' : 'running' }
+    const { state } = agentState([], runs.list().findLast((r) => r.agent === agent && r.thread === thread))
+    return state === 'failed' ? { state } : {}
+  }
+
   function agentStates(names: string[]): Record<string, { state: AgentState; thread?: string }> {
     const out: Record<string, { state: AgentState; thread?: string }> = {}
     for (const name of names) {

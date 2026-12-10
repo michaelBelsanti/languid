@@ -272,6 +272,12 @@ test('service records turns, compiles context, and runs tools', { skip: skipWith
   // Apps read the thread as items: the two tool calls fold into a count on the reply after them (src/app-view.ts).
   const items = (await client.threadItems(thread)).items
   assert.deepEqual(items.slice(-2).map((i) => (i.kind === 'reply' ? [i.kind, i.text, i.steps] : [i.kind])), [['reply', 'Checking.', 0], ['reply', 'There is one file.', 2]])
+  // Home for apps: a greeting, three ideas, the agent and its state; threads carry no state once their runs are done.
+  const home = await client.home('UTC')
+  assert.match(home.greeting, /^(Morning|Afternoon|Evening), /)
+  assert.equal(home.ideas.length, 3)
+  assert.ok(home.agents.some((a) => a.state === 'done' || a.state === 'idle'))
+  assert.equal((await client.listThreads()).find((t) => t.rkey === thread)?.state, undefined)
   const later = await client.getRun(started.run, 3)
   assert.equal(later.events[0].seq, 3, 'since skips seen events')
   // The run's turns are in the records: same thread, after the earlier turns.
