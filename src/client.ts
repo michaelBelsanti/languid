@@ -613,6 +613,11 @@ export class LanguidClient {
     return this.post<{ checkpoints: number; current: boolean; reused?: boolean; maxCost?: number; estimate?: string }>('ai.languid.train.evaluate', input)
   }
 
+  /** A run and its scores: each checkpoint's newest complete scores, an attempt after them, why one failed, its gate. */
+  async trainGetRun(input: { run?: string; agent?: string }) {
+    return this.get<TrainRunShow>('ai.languid.train.getRun', input)
+  }
+
   /** What scoring a run's current model would cost, before it runs, and whether its scores can be reused. */
   async trainEstimate(key: string, trials?: number) {
     return this.get<{ model: string; modelName: string; trials: number; evals: number; standards?: number; replays: number; current: { usd: number; reusable: boolean }; checkpoints: { step: number; usd?: number }[] }>('ai.languid.train.estimate', { key, ...(trials ? { trials } : {}) })
@@ -679,7 +684,7 @@ export class LanguidClient {
 
   /** The agent's eval results between two times, each with what its trial tried to send. */
   async evalListResults(input: { since?: string; until?: string; space?: 'main' | 'holdout' | 'all' }) {
-    return this.get<{ results: { uri: string; createdAt: string; run: string; trial?: number; case?: string; model?: string; ranOn: string; status?: string; passed?: boolean; sends: { tool: string; at?: string; collection?: string; text?: string; reply?: { root?: string; parent?: string } }[] }[] }>('ai.languid.eval.listResults', input)
+    return this.get<{ results: { uri: string; createdAt: string; run: string; trial?: number; case?: string; model?: string; ranOn: string; status?: string; passed?: boolean; sends: { tool: string; at?: string; collection?: string; text?: string; reply?: { root?: string; parent?: string } }[] }[]; unread?: { space: string; repo: string; reason: string }[] }>('ai.languid.eval.listResults', input)
   }
 
   /** Mark a moment bad for validating the agent's checks: a thread key, or an episode id. */
@@ -1052,3 +1057,34 @@ export class LanguidClient {
 
 /** An error worth trying again: a timeout, a dropped connection, or the service (or Cloudflare in front of it) failing for now. */
 export const transient = (msg: string) => /timeout|timed out|UND_ERR|ECONNRESET|ECONNREFUSED|EPIPE|socket hang up|fetch failed|other side closed|\b5\d\d\b|\b52[0-9]\b/i.test(msg)
+
+/** One model's scores as ai.languid.train.getRun gives them. */
+export interface TrainScoresShow {
+  state: 'running' | 'done' | 'failed' | 'stopped at cap'
+  model: string
+  reason?: string
+  error?: string
+  evals?: { passed: number; trials: number }
+  stopping?: { passed: number; trials: number; kinds?: Record<string, [number, number]> }
+  checks?: Record<string, [number, number]>
+  flagged?: string[]
+  cost?: number
+  progress?: [number, number]
+  episodes?: string
+  at: string
+}
+
+/** A training run as ai.languid.train.getRun gives it. */
+export interface TrainRunShow {
+  key: string
+  name: string
+  agent: string
+  status: string
+  base: string
+  method: string
+  cost?: number
+  current?: TrainScoresShow
+  currentAttempt?: TrainScoresShow
+  evaluating: boolean
+  checkpoints: { step: number; name?: string; sampler: string; scores?: TrainScoresShow; attempt?: TrainScoresShow; gate?: { open: boolean; label: string }; promotion?: unknown }[]
+}

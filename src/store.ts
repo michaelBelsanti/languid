@@ -468,7 +468,12 @@ export function approverRecords<T>(records: Rec<T>[], did: string): Rec<T>[] {
   return records.filter((r) => parseSpaceUri(r.uri)?.authorDid === did)
 }
 
+/** A PDS refusal for a scope the sign-in lacks. */
+const isScopeMissing = (e: unknown) => e instanceof XrpcError && e.status === 403 && (e.error === 'ScopeMissingError' || /missing required scope/i.test(e.detail ?? e.message))
+
 export class AgentStore {
+  /** Told when an agent's sign-in doesn't reach memory files (server.ts: keep the scope, and the Inbox asks to sign in). */
+  static onFilesRefused?: (entry: AgentEntry) => void
   state: State
   entry: AgentEntry
   session: AgentSession
@@ -1134,6 +1139,7 @@ export class AgentStore {
       // Most often the sign-in this agent writes with was granted before files existed (an agent on its owner's own
       // account): until it covers ai.languid.file, changes keep going to the blocks (putFile).
       this.filesRefused = true
+      if (isScopeMissing(e)) AgentStore.onFilesRefused?.(this.entry)
       for (const p of planned) this.files.set(p.value.path, { uri: p.block.uri, cid: p.block.cid, collection: NSID.block, rkey: p.block.rkey, value: p.value })
     }
   }

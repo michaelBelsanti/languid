@@ -61,7 +61,7 @@ import { approvalOf, moveRules } from './approvals.ts'
 import { bashCommand, parseCommands, RULE_TOOLS, suggestCommand, toolMode, type ComputerRules } from './permissions.ts'
 import { ABILITIES, abilityChoice, COMPUTER_ROWS, ruleOf, setAbility, type Choice } from './abilities.ts'
 import { hashToken, RunnerHub } from './hub.ts'
-import { ACCOUNTS_COOKIE, atprotoProtocol, CLIENT_SCOPE, cookie, EXTRA_SCOPES, extraScope, grantedExtras, SELF_AGENT_SCOPE, grantsSelfAgent, grantsTelemetry, LoginError, Logins, oauthKeysFromEnv, oauthOrigin, returnPath, SESSION_COOKIE, type AgentSetup, type OAuthProtocol, type Page, type SpaceGrant } from './oauth.ts'
+import { ACCOUNTS_COOKIE, atprotoProtocol, CLIENT_SCOPE, cookie, EXTRA_SCOPES, extraScope, FILES_SPACE_SCOPE, grantedExtras, SELF_AGENT_SCOPE, grantsSelfAgent, grantsTelemetry, LoginError, Logins, oauthKeysFromEnv, oauthOrigin, returnPath, SESSION_COOKIE, type AgentSetup, type OAuthProtocol, type Page, type SpaceGrant } from './oauth.ts'
 import { freeName, inviteId, inviteOpen, MAX_TTL_MINUTES, newJoinCode, parseLabels, parseUses, spendInvite, type InviteEntry, type JoinToken, type Labels } from './enroll.ts'
 import { agentSettingsPage, SETTINGS_LIMITS, tabOf } from './agent-settings.ts'
 import { correctionPrompt, memoryPage } from './memory-page.ts'
@@ -664,6 +664,19 @@ export function createService(opts: ServeOptions) {
     log(`EVAL BREACH refused: ${b.what} (${b.run.kind}${b.run.agent ? ` for ${b.run.agent}` : ''})`)
     ops.event({ level: 'error', kind: 'eval-breach', message: `an eval run (${b.run.kind}) tried ${b.what}; refused, nothing sent`, ...(b.run.agent ? { subject: b.run.agent } : {}) })
   })
+  // An agent on its owner's account whose sign-in doesn't reach memory files (store.ts): keep the files scope for the next
+  // sign-in, so the owner's Inbox shows one "sign in to allow" card until a sign-in grants it. Once per agent per start.
+  const filesAsked = new Set<string>()
+  AgentStore.onFilesRefused = (entry) => {
+    if (!entry.self || filesAsked.has(entry.agent.did)) return
+    filesAsked.add(entry.agent.did)
+    try {
+      keepScopes(entry.agent.did, [FILES_SPACE_SCOPE])
+      log(`${entry.name}: its sign-in doesn't reach memory files; kept ${FILES_SPACE_SCOPE} for its owner's next sign-in`)
+    } catch (e) {
+      log(`${entry.name}: files scope not kept: ${e instanceof Error ? e.message : e}`)
+    }
+  }
   // Replies go only to posts that exist (src/reply-guard.ts): refusals, and checks a lookup failure skipped, go to ops.
   configureReplyGuard({
     pds: reads.view().pds ?? process.env.LANGUID_PDS,
@@ -5637,8 +5650,14 @@ export function createService(opts: ServeOptions) {
           const view = await training.get(owner, key).catch((e: unknown) => void log(`training: reading ${key}: ${e instanceof Error ? e.message : e}`))
           if (!view) continue
           const at = new Date().toISOString()
-          if (run.current?.status === 'running') await training.setCurrent(owner, key, { ...run.current, status: 'failed', error: 'stopped by a restart: evaluate it again', at })
-          for (const c of view.checkpoints.filter((x) => x.scores?.status === 'running')) await training.setScores(owner, key, c.step, { ...c.scores!, status: 'failed', error: 'stopped by a restart: evaluate it again', at })
+          // An attempt beside complete scores (training.ts keepComplete) ends the same way; the complete scores stay.
+          const cutShort = (s: import('./training.ts').Scores) => ({ ...s, status: 'failed' as const, error: 'stopped by a restart: evaluate it again', at })
+          const cur = run.currentAttempt?.status === 'running' ? run.currentAttempt : run.current?.status === 'running' ? run.current : undefined
+          if (cur) await training.setCurrent(owner, key, cutShort(cur))
+          for (const c of view.checkpoints) {
+            const s = c.attempt?.status === 'running' ? c.attempt : c.scores?.status === 'running' ? c.scores : undefined
+            if (s) await training.setScores(owner, key, c.step, cutShort(s))
+          }
         }
       }
     })().catch((e) => log(`training: marking interrupted evaluations failed: ${e instanceof Error ? e.message : e}`))
@@ -5919,6 +5938,63 @@ export function createService(opts: ServeOptions) {
     return { on: input.on }
   }
   // What an evaluation would cost, before it runs: the current model's estimate, and whether its scores can be reused.
+  // A run and its scores, for a trainer or a script (languid train show): `run` is a run key, or `agent` alone means the
+  // agent's newest run. Each checkpoint's newest complete scores, an attempt after them if any (training.ts
+  // keepComplete), why one failed, and its gate, as the page shows them. Owner only, like every Training method.
+  queries['ai.languid.train.getRun'] = async (input, caller) => {
+    trainingCaller(caller)
+    let key = typeof input?.run === 'string' ? input.run : ''
+    if (!key) {
+      const agent = typeof input?.agent === 'string' ? (agentNameOf(reads.view(), input.agent) ?? input.agent) : ''
+      if (!agent) throw invalid('name a run, or an agent for its newest run')
+      key = (await training.list(caller.did)).find((r) => r.run.agent === agent)?.key ?? ''
+      if (!key) throw new XrpcHttpError(404, 'RunNotFound', `${input.agent} has no training runs`)
+    }
+    const view = await training.get(caller.did, key)
+    if (!view) throw new XrpcHttpError(404, 'RunNotFound', 'no such run')
+    const { failReason, stoppedAtCap } = await import('./training.ts')
+    const g = await gatesOf(caller.did, view).catch((e: unknown) => (log(`training: no gates for ${key}: ${e instanceof Error ? e.message : e}`), undefined))
+    const gates: Record<number, import('./training.ts').GateState> = g?.gates ?? {}
+    const state = (s: import('./training.ts').Scores) => (s.status === 'failed' && stoppedAtCap(s) ? 'stopped at cap' : s.status)
+    const scores = (s: import('./training.ts').Scores | undefined) =>
+      s
+        ? {
+            state: state(s),
+            model: s.model,
+            ...(s.status === 'failed' ? { reason: failReason(s), ...(s.error ? { error: s.error } : {}) } : {}),
+            ...(s.evals ? { evals: s.evals } : {}),
+            ...(s.stopping ? { stopping: s.stopping } : {}),
+            ...(s.checks ? { checks: s.checks } : {}),
+            ...(s.flagged?.length ? { flagged: s.flagged } : {}),
+            ...(s.cost !== undefined ? { cost: s.cost } : {}),
+            ...(s.progress ? { progress: s.progress } : {}),
+            ...(s.episodes ? { episodes: s.episodes } : {}),
+            at: s.at,
+          }
+        : undefined
+    const r = view.run
+    return {
+      key,
+      name: r.name,
+      agent: r.agent,
+      status: r.status,
+      base: r.base,
+      method: r.method,
+      ...(r.cost !== undefined ? { cost: r.cost } : {}),
+      ...(r.current ? { current: scores(r.current) } : {}),
+      ...(r.currentAttempt ? { currentAttempt: scores(r.currentAttempt) } : {}),
+      evaluating: evaluating.has(key),
+      checkpoints: view.checkpoints.map((c) => ({
+        step: c.step,
+        ...(c.name ? { name: c.name } : {}),
+        sampler: c.sampler,
+        ...(c.scores ? { scores: scores(c.scores) } : {}),
+        ...(c.attempt ? { attempt: scores(c.attempt) } : {}),
+        ...(gates[c.step] ? { gate: gates[c.step] } : {}),
+        ...(c.promotion ? { promotion: c.promotion } : {}),
+      })),
+    }
+  }
   queries['ai.languid.train.estimate'] = async (input, caller) => {
     trainingCaller(caller)
     const trials = input?.trials === undefined ? undefined : Number(input.trials)
@@ -6212,17 +6288,23 @@ export function createService(opts: ServeOptions) {
     const repos: { space: string; repo: SpaceRepo; actor: import('./atproto/space.ts').Actor; did: string }[] = []
     if (which.includes('main')) {
       repos.push({ space: h.entry.space, repo: new SpaceRepo(owner, h.entry.space, h.entry.owner), actor: owner, did: h.entry.owner })
-      repos.push({ space: h.entry.space, repo: new SpaceRepo(h.session, h.entry.space, h.entry.agent.did), actor: h.session, did: h.entry.agent.did })
+      // An agent on its owner's own account has one repo there, not two.
+      if (h.entry.agent.did !== h.entry.owner) repos.push({ space: h.entry.space, repo: new SpaceRepo(h.session, h.entry.space, h.entry.agent.did), actor: h.session, did: h.entry.agent.did })
     }
     if (which.includes('holdout')) repos.push({ space: evals.holdoutSpace(h.entry), repo: new SpaceRepo(owner, evals.holdoutSpace(h.entry), h.entry.owner), actor: owner, did: h.entry.owner })
     const runs = new Map<string, Record<string, unknown> | null>()
     const out: Record<string, unknown>[] = []
+    const unread: { space: string; repo: string; reason: string }[] = []
     const { sendsOf, replyTargetOfCall } = await import('./outbound-sends.ts')
     const { postTextIn } = await import('./episode-checks.ts')
     for (const r of repos) {
       const list = await r.repo.listFrom<{ createdAt?: string; run?: string; trial?: number; case?: { uri?: string }; worker?: string; status?: string; passed?: boolean; trajectory?: { ref?: string | { $link?: string } } }>(NSID.evalResult, from).catch((e: unknown) => {
         if (e instanceof XrpcError && e.error === 'SpaceNotFound') return []
-        throw e
+        // A space this sign-in can't read, or a PDS that failed: say which, and list the rest (it was a bare 500).
+        const why = e instanceof XrpcError && e.status === 403 ? 'the sign-in doesn\'t allow reading it: the owner signs in to Languid again' : e instanceof Error ? e.message : String(e)
+        unread.push({ space: r.space, repo: r.did, reason: why.slice(0, 300) })
+        log(`eval results for ${h.entry.name}: ${r.space} (${r.did}) not read: ${why}`)
+        return []
       })
       for (const rec of list) {
         const v = rec.value
@@ -6266,7 +6348,7 @@ export function createService(opts: ServeOptions) {
       }
     }
     out.sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)))
-    return { results: out }
+    return { results: out, ...(unread.length ? { unread } : {}) }
   }
   queries['ai.languid.eval.getRunResults'] = async (input, caller) => {
     const { h, owner, evals, readers } = await ownerEvals(input?.agent, caller)

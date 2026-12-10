@@ -2,7 +2,7 @@
 // Mockup Cameron picked on 2026-12-09 (its own rail item).
 
 import { MIN_BAD } from './episode-checks.ts'
-import { BASES, checkName, failReason, METHODS, READY_METHODS, TRAINING_PATH, type GateState, type Promotion, type RunView, type Scores, type Tally, type TrainCheckpoint, type TrainRun } from './training.ts'
+import { BASES, checkName, failReason, METHODS, stoppedAtCap, READY_METHODS, TRAINING_PATH, type GateState, type Promotion, type RunView, type Scores, type Tally, type TrainCheckpoint, type TrainRun } from './training.ts'
 import { CHEVRON, KIT_CSS, kv, notice, section, tag } from './ui-kit.ts'
 import { ago, esc, toast, page, type Page } from './web.ts'
 
@@ -252,12 +252,27 @@ export function promotionLine(p: Promotion | undefined, agent: string): string |
 const of = (t?: Tally) => (t ? `${t.passed} of ${t.trials}` : '')
 const share = (t: Tally) => `${Math.round((t.passed / t.trials) * 100)}%`
 
+/** A failed evaluation's tag: stopped at its cap, or failed with the reason. */
+const failedTag = (sc: Scores) => tag(stoppedAtCap(sc) ? 'Stopped at cap' : `Failed · ${failReason(sc)}`, 'bad')
+
+/**
+ * An evaluation after the complete scores a row shows (training.ts keepComplete): running, or ended without a score.
+ * Beside the name, so the scores stay the last complete ones.
+ */
+function attemptTag(a: Scores | undefined, live: boolean): string {
+  if (!a) return ''
+  const note = 'Not a score: the row shows the last complete evaluation.'
+  if (a.status === 'running' && live) return ` <span title="${esc(note)}">${tag(a.progress ? `Evaluating ${a.progress[0]}/${a.progress[1]}` : 'Evaluating', 'on')}</span>`
+  if (a.status === 'running') return ` <span title="${esc(note)}">${tag('Interrupted', 'bad')}</span>`
+  return ` <span title="${esc(`${a.error ?? ''} ${note}`.trim())}">${failedTag(a)}</span>`
+}
+
 /** A model's scores in a table row's cells: Evals, Stopping (each a share, the counts on hover), cost. */
 function scoreCells(sc: Scores | undefined, live = true): string {
   if (!sc) return `<td class="n"></td><td class="n"></td><td class="n"></td>`
   if (sc.status === 'running' && !live) return `<td class="n" colspan="3">${tag('Interrupted', 'bad')}</td>`
   // The reason on the tag itself, the full error on hover.
-  if (sc.status === 'failed') return `<td class="n" colspan="3"><span${sc.error ? ` title="${esc(sc.error)}"` : ''}>${tag(`Failed · ${failReason(sc)}`, 'bad')}</span></td>`
+  if (sc.status === 'failed') return `<td class="n" colspan="3"><span${sc.error ? ` title="${esc(sc.error)}"` : ''}>${failedTag(sc)}</span></td>`
   if (sc.status === 'running') return `<td class="n vs" colspan="3">${sc.progress ? `Evaluating ${sc.progress[0]}/${sc.progress[1]}` : 'Evaluating'}</td>`
   const cell = (t: Tally | undefined) => (t?.trials ? `<span title="${of(t)}">${share(t)}</span>` : '<span class="vs">None</span>')
   return `<td class="n">${cell(sc.evals)}</td><td class="n">${cell(sc.stopping)}</td><td class="n">${sc.cost !== undefined ? money(sc.cost) : ''}</td>`
@@ -295,10 +310,10 @@ function dataRows(run: TrainRun): [string, string][] {
 export function runPage(v: RunPageView): Page {
   const { run, key } = v.view
   const stoppable = run.status === 'queued' || run.status === 'running'
-  const busy = v.live !== false && (v.view.checkpoints.some((c) => c.scores?.status === 'running' && !v.gates?.[c.step]?.label.startsWith('Evaluation failed')) || run.current?.status === 'running')
+  const busy = v.live !== false && (v.view.checkpoints.some((c) => (c.scores?.status === 'running' && !v.gates?.[c.step]?.label.startsWith('Evaluation failed')) || c.attempt?.status === 'running') || run.current?.status === 'running' || run.currentAttempt?.status === 'running')
   const post = (action: string, label: string, extra = '', attrs = '') => `<form method="post" action="${TRAINING_PATH}/${key}"><input type="hidden" name="action" value="${action}">${extra}<button${attrs}>${esc(label)}</button></form>`
   // After a failed evaluation the button says so: the way to retry is the same button.
-  const failedOnce = v.view.checkpoints.some((c) => c.scores?.status === 'failed' || v.gates?.[c.step]?.label.startsWith('Evaluation failed'))
+  const failedOnce = v.view.checkpoints.some((c) => c.scores?.status === 'failed' || c.attempt?.status === 'failed' || v.gates?.[c.step]?.label.startsWith('Evaluation failed'))
   // Scoring the current model spends the owner's credit: its own button, with the estimate on it, never part of Evaluate.
   const cc = v.currentCost
   const acts =
@@ -336,10 +351,10 @@ export function runPage(v: RunPageView): Page {
         ? `${g.open ? '' : tag(g.label)}${post('use', 'Use', `<input type="hidden" name="step" value="${c.step}">`, `${g.open && !checking ? '' : ' disabled'} aria-label="Use for ${esc(who)}"`)}`
         : ''
     const sub = promotionLine(c.promotion, who) ?? (c.probe ? `${c.probe.pass} of ${c.probe.total} probes pass` : '')
-    return `<tr><td><span class="k-title" title="${esc(c.sampler)}">${esc(c.name ?? `Step ${c.step}`)}</span>${sub ? `<span class="tr-sampler">${esc(sub)}</span>` : ''}</td><td class="n">${c.step}</td>${scoreCells(c.scores, v.live !== false)}<td>${use}</td></tr>`
+    return `<tr><td><span class="k-title" title="${esc(c.sampler)}">${esc(c.name ?? `Step ${c.step}`)}</span>${attemptTag(c.attempt, v.live !== false)}${sub ? `<span class="tr-sampler">${esc(sub)}</span>` : ''}</td><td class="n">${c.step}</td>${scoreCells(c.scores, v.live !== false)}<td>${use}</td></tr>`
   }
   const currentRow = run.current
-    ? `<tr class="cur"><td><span class="k-title">${esc(v.currentName ?? modelName(run.current.model))}</span><span class="tr-sampler">${esc(v.currentIsNow === false ? `${who} before` : `${who} now`)}</span></td><td class="n"></td>${scoreCells(run.current, v.live !== false)}<td></td></tr>`
+    ? `<tr class="cur"><td><span class="k-title">${esc(v.currentName ?? modelName(run.current.model))}</span>${attemptTag(run.currentAttempt, v.live !== false)}<span class="tr-sampler">${esc(v.currentIsNow === false ? `${who} before` : `${who} now`)}</span></td><td class="n"></td>${scoreCells(run.current, v.live !== false)}<td></td></tr>`
     : ''
   const ckpts = v.view.checkpoints.length
     ? section(

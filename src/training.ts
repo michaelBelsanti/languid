@@ -86,6 +86,8 @@ export interface TrainRun {
   lossBatch?: number
   /** The agent's current model, scored the way checkpoints are (Evaluate): what a checkpoint must match. */
   current?: Scores
+  /** An evaluation of the current model after its complete `current` that did not finish (training.ts keepComplete). */
+  currentAttempt?: Scores
   createdAt: string
   updatedAt: string
 }
@@ -110,8 +112,10 @@ export interface TrainCheckpoint {
   sampler: string
   /** The trainer's name for it (void-tools-v1). */
   name?: string
-  /** Its scores on the agent's held-out evals and episodes (Evaluate). */
+  /** Its scores on the agent's held-out evals and episodes (Evaluate): the newest complete one, once there is one. */
   scores?: Scores
+  /** An evaluation after the complete `scores` that hasn't finished, failed or stopped at its cap: shown, never a score. */
+  attempt?: Scores
   /** Probes that passed every check, of how many. */
   probe?: { pass: number; total: number }
   /** The owner asked to use it for the agent (src/train-promote.ts): the holdout gate's answer. */
@@ -170,14 +174,15 @@ export interface Scores {
 const LOSS_SCALE = 10_000
 type StoredLoss = { scale: number; points: [number, number][] }
 type StoredScores = Omit<Scores, 'cost'> & { cost?: string }
-type StoredRun = Omit<TrainRun, 'settings' | 'evals' | 'basePass' | 'cost' | 'current'> & {
+type StoredRun = Omit<TrainRun, 'settings' | 'evals' | 'basePass' | 'cost' | 'current' | 'currentAttempt'> & {
   settings: Omit<TrainRun['settings'], 'learningRate'> & { learningRate: string }
   evals?: (Omit<NonNullable<TrainRun['evals']>[number], 'pass'> & { pass: string })[]
   basePass?: string
   cost?: string
   current?: StoredScores
+  currentAttempt?: StoredScores
 }
-type StoredCheckpoint = Omit<TrainCheckpoint, 'scores'> & { scores?: StoredScores }
+type StoredCheckpoint = Omit<TrainCheckpoint, 'scores' | 'attempt'> & { scores?: StoredScores; attempt?: StoredScores }
 const usd = (n: number) => n.toFixed(6).replace(/\.?0+$/, '')
 export const encodeScores = (s: Scores): StoredScores => {
   const { cost, ...rest } = s
@@ -196,30 +201,45 @@ export const decodeScores = (s: StoredScores): Scores => {
   }
 }
 const encodeCheckpoint = (c: TrainCheckpoint): Record<string, unknown> => {
-  const { scores, ...rest } = c
-  return { ...rest, ...(scores ? { scores: encodeScores(scores) } : {}) }
+  const { scores, attempt, ...rest } = c
+  return { ...rest, ...(scores ? { scores: encodeScores(scores) } : {}), ...(attempt ? { attempt: encodeScores(attempt) } : {}) }
 }
 const decodeCheckpoint = (c: StoredCheckpoint): TrainCheckpoint => {
-  const { scores, ...rest } = c
-  return { ...rest, ...(scores ? { scores: decodeScores(scores) } : {}) }
+  const { scores, attempt, ...rest } = c
+  return { ...rest, ...(scores ? { scores: decodeScores(scores) } : {}), ...(attempt ? { attempt: decodeScores(attempt) } : {}) }
 }
+
+/**
+ * A new evaluation's scores beside what a checkpoint (or the current model) had: a complete one replaces the old, and
+ * anything else (running, failed, stopped at its cap) is kept as an attempt beside the newest complete scores, never
+ * over them (2026-12-10: an evaluate started with a $0.01 cap would have replaced v6's scores with nothing).
+ */
+export function keepComplete(had: Scores | undefined, next: Scores): { scores: Scores; attempt?: Scores } {
+  if (next.status === 'done' || had?.status !== 'done') return { scores: next }
+  return { scores: had, attempt: next }
+}
+
+/** Whether scores stopped at an evaluation's spending cap (train-eval.ts capped). */
+export const stoppedAtCap = (s: Scores | undefined) => s?.status === 'failed' && /spending cap/.test(s.error ?? '')
 function encodeRun(run: TrainRun): Record<string, unknown> {
-  const { basePass, evals, cost, current, ...rest } = run
+  const { basePass, evals, cost, current, currentAttempt, ...rest } = run
   const out: StoredRun = { ...rest, settings: { ...run.settings, learningRate: String(run.settings.learningRate) } }
   if (evals) out.evals = evals.map((e) => ({ ...e, pass: String(e.pass) }))
   if (basePass !== undefined) out.basePass = String(basePass)
   if (cost !== undefined) out.cost = usd(cost)
   if (current) out.current = encodeScores(current)
+  if (currentAttempt) out.currentAttempt = encodeScores(currentAttempt)
   return out as unknown as Record<string, unknown>
 }
 function decodeRun<T extends { value: StoredRun } | null | undefined>(rec: T): T extends null | undefined ? T : { value: TrainRun } {
   if (!rec) return rec as never
-  const { basePass, evals, cost, current, ...rest } = rec.value
+  const { basePass, evals, cost, current, currentAttempt, ...rest } = rec.value
   const run: TrainRun = { ...rest, settings: { ...rest.settings, learningRate: Number(rest.settings.learningRate) } }
   if (evals) run.evals = evals.map((e) => ({ ...e, pass: Number(e.pass) }))
   if (basePass !== undefined) run.basePass = Number(basePass)
   if (cost !== undefined) run.cost = Number(cost)
   if (current) run.current = decodeScores(current)
+  if (currentAttempt) run.currentAttempt = decodeScores(currentAttempt)
   return { ...rec, value: run } as never
 }
 
@@ -410,14 +430,17 @@ export class Training {
     const view = await this.get(owner, key)
     const c = view?.checkpoints.find((x) => x.step === step)
     if (!view || !c) throw new Error('no such checkpoint')
-    await (await this.repo(key)).put(NSID.trainCheckpoint, `step-${step}`, encodeCheckpoint({ ...c, scores }))
+    const { attempt: _was, ...rest } = c
+    await (await this.repo(key)).put(NSID.trainCheckpoint, `step-${step}`, encodeCheckpoint({ ...rest, ...keepComplete(c.scores, scores) }))
   }
 
   /** Record the agent's current model's scores on the run. */
   async setCurrent(owner: string, key: string, current: Scores) {
     const view = await this.get(owner, key)
     if (!view) throw new Error('no such run')
-    await (await this.repo(key)).put(NSID.trainRun, 'self', encodeRun({ ...view.run, current, updatedAt: now() }))
+    const { currentAttempt: _was, ...run } = view.run
+    const kept = keepComplete(view.run.current, current)
+    await (await this.repo(key)).put(NSID.trainRun, 'self', encodeRun({ ...run, current: kept.scores, ...(kept.attempt ? { currentAttempt: kept.attempt } : {}), updatedAt: now() }))
   }
 
   /** Record a checkpoint's promotion (src/train-promote.ts). Only on a run of this owner's. */
@@ -591,7 +614,7 @@ export function failReason(s: Scores | undefined, now = Date.now()): string {
   if (s.status === 'running' && now - Date.parse(s.at) > SCORES_STALE_MS) return 'stopped by a restart'
   if (/Trials are paused/i.test(e)) return 'trials paused'
   if (/restart|interrupted/i.test(e)) return 'stopped by a restart'
-  if (/cap|max.?cost|spend/i.test(e)) return 'hit the spending cap'
+  if (/cap|max.?cost|spend/i.test(e)) return 'stopped at cap'
   if (/timed? ?out|timeout|aborted/i.test(e)) return 'timed out'
   if (/credit|balance|402\b|payment/i.test(e)) return 'out of credit'
   if (/\b(401|403)\b|unauthori[sz]ed|forbidden|api key|sign in/i.test(e)) return 'model sign-in failed'

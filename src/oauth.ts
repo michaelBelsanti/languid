@@ -83,6 +83,13 @@ export const OAUTH_SCOPE = [
  */
 export const TRAINING_SPACE_SCOPE = `space:${NSID.spaceAgent}?collection=${NSID.trainEpisodes}&collection=${NSID.trainChecks}&collection=${NSID.trainMarks}&action=read_self&action=create&action=update&action=delete`
 
+/**
+ * Memory files (ai.languid.file) in an agent space. A grant from before files were in the agent space type doesn't reach
+ * them (ScopeMissingError, 2026-12-10: Void's blocks couldn't move), so the first refused move keeps this for the
+ * owner's next sign-in (store.ts migrateToFiles, server.ts), and the owner's Inbox asks for it until a sign-in grants it.
+ */
+export const FILES_SPACE_SCOPE = `space:${NSID.spaceAgent}?collection=${NSID.file}&action=read_self&action=create&action=update&action=delete`
+
 /** The `space:` grant that lets the service write as the account itself in its agent spaces: everything an agent writes there. */
 export const SELF_AGENT_SPACE_SCOPE = `space:${NSID.spaceAgent}?action=read_self&action=create&action=update&action=delete`
 

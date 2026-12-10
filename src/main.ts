@@ -2410,6 +2410,28 @@ async function main() {
         console.log(`${out.created ? 'made' : 'logged to'} ${runRef} (${out.key}): ${points.length} steps, ${checkpoints.length} checkpoints, ${out.status}`)
         return console.log(c.dim(`  ${activeServer(state).url ?? ''}/training/${out.key}`))
       }
+      if (rest[0] === 'show') {
+        // A run's scores, from any signed-in computer: the service decides every word but the layout.
+        const ref = rest[1]
+        if (!ref) throw new UsageError('use train show <handle | run> [--json]', cmd)
+        const run = await client.trainGetRun(/^[a-z2-7]{13}$/.test(ref) ? { run: ref } : { agent: ref })
+        if (values.json) return console.log(JSON.stringify(run, null, 2))
+        const pct = (t?: { passed: number; trials: number }) => (t?.trials ? `${t.passed}/${t.trials}` : '-')
+        const line = (s?: import('./client.ts').TrainScoresShow) => {
+          if (!s) return 'not evaluated'
+          if (s.state === 'running') return `evaluating${s.progress ? ` ${s.progress[0]}/${s.progress[1]}` : ''}`
+          if (s.state !== 'done') return `${s.state}${s.reason && s.state === 'failed' ? `: ${s.reason}` : ''}`
+          const kinds = Object.entries(s.stopping?.kinds ?? {}).map(([k, [p, n]]) => `${k} ${p}/${n}`).join(', ')
+          return `evals ${pct(s.evals)} · stopping ${pct(s.stopping)}${kinds ? ` (${kinds})` : ''}${s.cost !== undefined ? ` · $${s.cost.toFixed(3)}` : ''}`
+        }
+        console.log(`${run.name} (${run.key}) · ${run.agent} · ${run.status}${run.cost !== undefined ? ` · $${run.cost.toFixed(2)}` : ''}${run.evaluating ? ' · evaluating now' : ''}`)
+        if (run.current) console.log(`  current ${run.current.model}: ${line(run.current)}${run.currentAttempt ? c.dim(`  (then ${line(run.currentAttempt)})`) : ''}`)
+        for (const k of run.checkpoints) {
+          console.log(`  ${k.name ?? `step ${k.step}`}: ${line(k.scores)}${k.attempt ? c.dim(`  (then ${line(k.attempt)})`) : ''}${k.gate ? `  → ${k.gate.label}` : ''}`)
+          for (const [name, [p, n]] of Object.entries(k.scores?.checks ?? {})) console.log(c.dim(`      ${name} ${p}/${n}${k.scores?.flagged?.includes(name) ? ' (flagged)' : ''}`))
+        }
+        return
+      }
       if (rest[0] === 'evaluate') {
         const key = rest[1]
         if (!key) throw new UsageError('use train evaluate <run> [--current [--force]] [--trials 4] [--max-cost 2] [--yes]', cmd)
@@ -2578,6 +2600,7 @@ async function main() {
           console.log(`${x.createdAt.slice(0, 19)}  ${x.ranOn}  ${x.model ?? ''}  trial ${x.trial ?? ''}  ${c.dim(x.run)}`)
           for (const s of x.sends) console.log(`    ${s.tool}${s.collection ? ` ${s.collection}` : ''}${s.reply?.parent ? ` → ${s.reply.parent}` : ''}: ${(s.text ?? '').replace(/\s+/g, ' ').slice(0, 100)}`)
         }
+        for (const u of r.unread ?? []) console.log(c.yellow(`not read: ${u.space} (${u.repo}): ${u.reason}`))
         return console.log(c.dim(`${r.results.length} results, ${r.results.reduce((n, x) => n + x.sends.length, 0)} sends tried`))
       }
       if (sub === 'examine' || sub === 'results') {

@@ -114,6 +114,15 @@ test('Training: series, named checkpoints, cost and scores round-trip with no fl
   // Reporting the same checkpoint again keeps its scores.
   await t.report('did:plc:o', key, { checkpoints: [{ step: 10, sampler: 'tinker://a10' }] })
   assert.equal((await t.get('did:plc:o', key))?.checkpoints[0].scores?.status, 'done')
+  // An evaluation stopped at its cap after a complete one: kept beside it, never over it; the current model's too.
+  await t.setScores('did:plc:o', key, 10, { status: 'failed', model: 'm', error: 'stopped at the $0.01 spending cap', cost: 0.01, at })
+  await t.setCurrent('did:plc:o', key, { status: 'running', model: 'xai/grok-4.7', at })
+  const w = await t.get('did:plc:o', key)
+  assert.deepEqual([w?.checkpoints[0].scores?.status, w?.checkpoints[0].scores?.cost, w?.checkpoints[0].attempt?.status, w?.checkpoints[0].attempt?.cost], ['done', 0.0123, 'failed', 0.01])
+  assert.deepEqual([w?.run.current?.status, w?.run.currentAttempt?.status], ['done', 'running'])
+  await t.setScores('did:plc:o', key, 10, scores({ cost: 0.02 }))
+  const x = await t.get('did:plc:o', key)
+  assert.deepEqual([x?.checkpoints[0].scores?.cost, x?.checkpoints[0].attempt], [0.02, undefined], 'a new complete score replaces both')
 })
 
 test('scoring a model: running first, then Standards and stopping; all model calls failing is a failed evaluation', async () => {
@@ -211,4 +220,16 @@ test('scores and grades saved before Standards became Evals read with the new na
   const { summarize } = await import('../src/grading.ts')
   const s = summarize([{ message: 'm', thread: 't', results: [{ check: 'standard:voice', title: 'Voice', passed: true }], passed: 1, failed: 0, judge: 'x', createdAt: new Date().toISOString() }])
   assert.deepEqual(s.evals.map((e) => e.check), ['eval:voice'])
+})
+
+test('a capped, failed or running evaluation never replaces a complete score; a new complete one does', async () => {
+  const { keepComplete, stoppedAtCap, failReason } = await import('../src/training.ts')
+  const done = { status: 'done' as const, model: 'm', evals: { passed: 3, trials: 4 }, at: '2026-12-10T01:00:00Z' }
+  const capped = { status: 'failed' as const, model: 'm', error: 'stopped at the $0.01 spending cap', at: '2026-12-10T02:00:00Z' }
+  assert.deepEqual(keepComplete(done, capped), { scores: done, attempt: capped })
+  assert.deepEqual(keepComplete(done, { status: 'running', model: 'm', at: 'x' }), { scores: done, attempt: { status: 'running', model: 'm', at: 'x' } })
+  assert.deepEqual(keepComplete(capped, done), { scores: done }, 'a complete score clears the attempt')
+  assert.deepEqual(keepComplete(undefined, capped), { scores: capped }, 'nothing complete yet: the attempt is what there is')
+  assert.equal(stoppedAtCap(capped), true)
+  assert.equal(failReason(capped), 'stopped at cap')
 })

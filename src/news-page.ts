@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 374, date: '2026-12-10', title: 'A stopped evaluation keeps the last scores', body: 'On a training run\u2019s page, an evaluation that stops at its spending cap, fails or is cut short no longer replaces a checkpoint\u2019s last complete scores. The scores stay, and a tag beside the name says what happened, like \u201cStopped at cap\u201d. `languid train show` prints a run\u2019s checkpoints and scores from any signed-in computer.', href: '/training' },
   { n: 373, date: '2026-12-10', title: 'Memory is files now', body: 'Your agent\u2019s memory is now a set of files, like notes.md and people/alice.bsky.social.md, in folders it makes as it goes. Each change keeps the text before it, so it can be undone. Your existing memory moved over as it was, pinned files still pinned.', href: '/docs/agents#memory-files' },
   { n: 372, date: '2026-12-10', title: 'Evaluate shows what it will cost', body: 'On a training run\u2019s page, the Evaluate button and `languid train evaluate` now show an estimate before you start, like \u201cEstimated $0.01 (judge only) \u00b7 cap $2.00\u201d. Checkpoints on Tinker\u2019s free tier cost nothing to sample, so only the judge is counted. On a paid base, the estimate says Tinker sampling comes on top.', href: '/training' },
   { n: 371, date: '2026-12-10', title: 'A bolder garden on the home page', body: 'The garden behind the home page heading is drawn in strong ink now, and the snail sits on the ground in plain view.', href: '/docs' },
