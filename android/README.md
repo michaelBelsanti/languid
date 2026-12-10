@@ -4,18 +4,24 @@ A native Android client for Languid in Kotlin and Jetpack Compose, in the Foot a
 
 A thin client: it calls the same XRPC methods as the desktop app (`desktop/src/api.rs`) and holds no policy of its own. Messages carry no permissions mode; the service applies the agent's saved setting. Always allow is saved by the service.
 
-What works:
+What works (0.3.0, the redesign):
 
-- **Sign in** through the browser, as `languid login` does: the app shows a code and opens the sign-in page.
-- **Home**: what waits on you, and the agent's latest threads.
-- **Inbox**: every agent's waiting actions, with Allow, Always allow (when the service offers it) and Deny.
-- **Agent switcher**: the agent's name in the page header. The dock holds Home, Inbox, Threads and New thread.
-- **Threads** and **Chat**: a thread's history, new messages with the reply as it's written, Stop.
+- **Sign in** through the browser, as `languid login` does: the app shows a code and opens the sign-in page. **Self-hosting?** signs in at another Languid's address.
+- **Header**: the agent's name opens the switcher (agents, then New agent and the agent's settings on the web); the account's letter opens Settings.
+- **Dock**: one pill with Home, Inbox, Threads and New; the current one shows its name, Inbox its count.
+- **Home**: approval requests with Allow and Deny, then the three latest threads.
+- **Inbox**: Approvals (every agent's, with Allow, Always allow when the service offers it, and Deny) and Done (answered from this phone).
+- **Threads**: Active and All, a search by title, each row with its state, first line and age.
+- **New**: Home's greeting and ideas from the service, and the composer.
+- **Thread**: back, title, agent and state; ⋯ to rename or stop. While a run goes: Working · N steps with the steps as the agent states them, the approval request inline, and messages typed meanwhile join the run (the service queues them).
+- **Composer**: + for Camera, Photos (up to 4 pictures) and the thread's computer; voice through `voice.transcribe`; Send, or Stop while a run goes.
 - **Markdown** in replies: headings, bold, italic, strikethrough, inline code, links (open in the browser), bullet and numbered lists, blockquotes, rules and fenced code. Selectable.
-- **Notifications** (one channel, Needs you): a new approval on any agent, and a run you started finishing, while the app isn't on screen. WorkManager polls `ai.languid.approval.list` every 15 minutes (and the open app every 20 seconds); each approval is notified once. The title is the agent's label, the text the service's question as given; tapping opens the thread, or the Inbox. Notification permission is asked once, after sign-in. There's no push: that would need a server endpoint for FCM tokens.
+- **Notifications** (one channel, Approval requests, with the snail mark): a new approval on any agent, with Allow and Deny on the notification, and a run you started finishing, while the app isn't on screen. Each can be turned off in Settings. WorkManager polls `ai.languid.approval.list` every 15 minutes (and the open app every 20 seconds); each approval is notified once. Notification permission is asked once, after sign-in; camera and microphone only when used. There's no push: that would need a server endpoint for FCM tokens.
 - **Share**: text or a link shared from another app opens a new thread with it in the composer, for the selected agent.
 - **Pull to refresh** on Home, Inbox and Threads.
-- **Light and dark**, following the system.
+- **Settings**: notifications, theme (System, Light, Dark), Models and keys and Languid on the web, Sign out.
+
+Not here, because the service has no owner method the app could call yet: making a thread a routine, adding to memory, and files other than pictures.
 
 ## Build
 
