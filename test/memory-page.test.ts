@@ -24,7 +24,7 @@ const blocks = [
 
 test('memory page: a summary line, two kit sections and one closed row per block', () => {
   const html = memoryPage({ agent: 'scout', handle: 'scout.test', blocks }).body
-  assert.match(html, /<p class="mem-sum"><span class="k-dots"><span><span>4 blocks<\/span><span>3,037 characters every turn<\/span>/)
+  assert.match(html, /<p class="mem-sum"><span class="k-dots"><span><span>4 files<\/span><span>3,037 characters every turn<\/span>/)
   assert.doesNotMatch(html, /characters in front of|<h2>Pinned<\/h2><ul class="blocks"|Read it/)
   // Pinned first, sorted by label; the section's aside is the pinned total.
   assert.match(html, /<section class="k-sec" id="pinned"><header><h2>Pinned<\/h2><span>3,037<\/span><\/header><ul class="k-list"><li data-label="languid-system">[^]*<li data-label="persona">/)
@@ -34,11 +34,11 @@ test('memory page: a summary line, two kit sections and one closed row per block
   assert.doesNotMatch(html, /<details id="block-[^"]+"[^>]* open/)
   assert.match(
     html,
-    /<li data-label="persona"><details id="block-persona" data-label="persona"><summary class="k-row"><span class="glyph"><svg[^]*?<\/svg><\/span><span class="k-main"><span class="k-title"><span class="name">persona<\/span><\/span><span class="k-sub">Who I am and how I work<\/span><\/span><span class="k-meta">11<span class="meter" role="img" aria-label="0% full"><i style="width:0%"><\/i><\/span><\/span><svg class="k-chev"/,
+    /<li data-label="persona"><details id="block-persona" data-label="persona"><summary class="k-row"><span class="glyph"><svg[^]*?<\/svg><\/span><span class="k-main"><span class="k-title"><span class="name">persona\.md<\/span><\/span><span class="k-sub">Who I am and how I work<\/span><\/span><span class="k-meta">11<span class="meter" role="img" aria-label="0% full"><i style="width:0%"><\/i><\/span><\/span><svg class="k-chev"/,
   )
   // Languid's block: a lock tag, its own description (no owner prose), no Correct.
   const system = html.slice(html.indexOf('<li data-label="languid-system">'), html.indexOf('<li data-label="persona">'))
-  assert.match(system, /<span class="k-tag" title="Languid writes this block"><svg[^]*?<\/svg>Languid<\/span>/)
+  assert.match(system, /<span class="k-tag" title="Languid writes this file"><svg[^]*?<\/svg>Languid<\/span>/)
   assert.match(system, /<span class="k-sub">Notes from Languid<\/span>/)
   assert.doesNotMatch(html, /Notes from Languid for the agent/)
   assert.doesNotMatch(html, /the same for every agent|Setup steps scout walks you through/)
@@ -60,12 +60,12 @@ test('memory page: a summary line, two kit sections and one closed row per block
 test('memory page: empty states and the notice', () => {
   const none = memoryPage({ agent: 'scout', handle: 'scout.test', blocks: [] }).body
   assert.match(none, /<p class="k-empty">Nothing pinned\.<\/p>/)
-  assert.match(none, /<p class="k-empty">No blocks yet\.<\/p>/)
+  assert.match(none, /<p class="k-empty">No files yet\.<\/p>/)
   assert.doesNotMatch(none, /class="mem-sum"/)
   const all = memoryPage({ agent: 'scout', handle: 'scout.test', blocks: blocks.slice(0, 2), notice: { text: 'Pinned.' } }).body
-  assert.match(all, /<p class="k-empty">Every block is pinned\.<\/p>/)
+  assert.match(all, /<p class="k-empty">Every file is pinned\.<\/p>/)
   assert.match(all, /<p class="notice toast" role="status" data-toast>Pinned\.<\/p>/)
-  assert.match(all, /2 blocks/)
+  assert.match(all, /2 files/)
 })
 
 test('memory.js opens the row a link points at, and finds the selected block by its li', () => {

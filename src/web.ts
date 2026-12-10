@@ -4585,7 +4585,7 @@ const shownOutput = (tool: string, output: string | undefined, isError?: boolean
 /** Tools whose names mean nothing to a person, in plain words; any other tool shows its own name. chat.js has the same. */
 export const TOOL_LABEL: Record<string, string> = {
   xrpc: 'ATProto', web_fetch: 'Web page', web_search: 'Web search', send_message: 'Message', notify: 'Notification', task: 'Task',
-  block_read: 'Memory', block_append: 'Memory', block_replace: 'Memory', block_rewrite: 'Memory', block_create: 'Memory', block_pin: 'Memory',
+  memory: 'Memory', block_read: 'Memory', block_append: 'Memory', block_replace: 'Memory', block_rewrite: 'Memory', block_create: 'Memory', block_pin: 'Memory',
   account_apps: 'Apps', account_records: 'Apps', account_record: 'Apps', account_write: 'Apps', account_undo: 'Apps',
 }
 const toolLabel = (tool: string) => (TOOL_LABEL[tool] ? esc(TOOL_LABEL[tool]) : `<code>${esc(tool)}</code>`)
@@ -5143,7 +5143,7 @@ export function chatPage(v: ChatView): Page {
   // Thread details, at the right when the header's toggle is pressed (chat.js remembers it): rows and labels, no sentences.
   const row = (label: string, value: string, attr = '') => `<div class="kv"><dt>${esc(label)}</dt><dd${attr}>${value}</dd></div>`
   const reasoningShown = byValue.get(current)?.levels && v.reasoning && v.reasoning !== 'off' ? ` · ${esc(REASONING_LABEL[v.reasoning] ?? '')}` : ''
-  const memory = [...new Set(v.items.flatMap((i) => (i.role === 'assistant' ? i.calls : [])).filter((c) => c.tool.startsWith('block_')).map((c) => parseArgs(c.arguments)?.label).filter((l): l is string => typeof l === 'string' && !!l.trim()))].slice(0, 12)
+  const memory = [...new Set(v.items.flatMap((i) => (i.role === 'assistant' ? i.calls : [])).filter((c) => c.tool === 'memory' || c.tool.startsWith('block_')).map((c) => { const a = parseArgs(c.arguments) as Record<string, unknown> | undefined; const p = a?.path ?? a?.new_path; return c.tool === 'memory' ? (typeof p === 'string' ? p.replace(/^\/?ai\.languid\.file\//, '') : undefined) : a?.label }).filter((l): l is string => typeof l === 'string' && !!l.trim()))].slice(0, 12)
   const tools = v.tools ?? []
   const details =
     `<aside class="rt-details" id="details" aria-label="Thread details" hidden>` +

@@ -6,6 +6,7 @@
 
 import crypto from 'node:crypto'
 import { ONBOARDING_LABEL, SYSTEM_LABEL, type Block } from './records.ts'
+import { pathOfLabel, shown } from './files.ts'
 import { CHEVRON, dots, KIT_CSS, section } from './ui-kit.ts'
 import { AGENT_HEAD, agentBase, esc, toast, page, type Page } from './web.ts'
 
@@ -63,17 +64,20 @@ const ICON_BOOK = ICON('<path d="M5 4.5h10a2 2 0 0 1 2 2V20H7a2 2 0 0 1-2-2z"/><
 const ICON_LOCK = ICON('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>')
 const ICON_PEN = ICON('<path d="M4 20l1-4.5L15.5 5a2.1 2.1 0 013 3L8 18.5 4 20zM13.5 7l3 3"/>')
 
+/** A block label's file, as the agent sees its path. */
+const fileOf = (label: string) => shown(pathOfLabel(label))
+
 /** What the agent is sent: firm, since the owner has already decided. */
 export function correctionPrompt(label: string, selection: string, correction: string): string {
   return [
-    `Your owner has requested a correction to your memory block "${label}". This is a direct instruction, not a suggestion.`,
-    ...(selection ? ['', `<selected_text block="${label}">`, selection, '</selected_text>'] : []),
+    `Your owner has requested a correction to your memory file ${fileOf(label)}. This is a direct instruction, not a suggestion.`,
+    ...(selection ? ['', `<selected_text file="${fileOf(label)}">`, selection, '</selected_text>'] : []),
     '',
     '<correction>',
     correction,
     '</correction>',
     '',
-    `Update your memory now: change "${label}" with block_replace or block_rewrite so it says what your owner says. If another block repeats the same wrong information, fix it there too. Don't ask questions, argue or add caveats. Once the edit is made, reply in one or two sentences saying what you changed. This thread is deleted when you finish; only your memory keeps the correction.`,
+    `Update your memory now: change ${fileOf(label)} with the memory tool (str_replace, or create to rewrite it) so it says what your owner says. If another file repeats the same wrong information, fix it there too. Don't ask questions, argue or add caveats. Once the edit is made, reply in one or two sentences saying what you changed. This thread is deleted when you finish; only your memory keeps the correction.`,
   ].join('\n')
 }
 
@@ -221,8 +225,8 @@ export function memoryPage(v: MemoryView): Page {
     return (
       `<li data-label="${esc(b.label)}"><details id="block-${esc(b.label)}" data-label="${esc(b.label)}">` +
       `<summary class="k-row"><span class="glyph">${b.pinned ? ICON_PIN : ICON_BOOK}</span>` +
-      `<span class="k-main"><span class="k-title"><span class="name">${esc(b.label)}</span>` +
-      (b.readOnly ? `<span class="k-tag" title="Languid writes this block">${ICON_LOCK}Languid</span>` : '') +
+      `<span class="k-main"><span class="k-title"><span class="name">${esc(pathOfLabel(b.label))}</span>` +
+      (b.readOnly ? `<span class="k-tag" title="Languid writes this file">${ICON_LOCK}Languid</span>` : '') +
       `</span>` +
       (sub ? `<span class="k-sub">${esc(sub)}</span>` : '') +
       `</span>` +
@@ -232,7 +236,7 @@ export function memoryPage(v: MemoryView): Page {
       `<div class="acts">` +
       `<form method="post" action="${action}">${hidden('action', 'pin')}${hidden('label', b.label)}${hidden('pinned', b.pinned ? 'off' : 'on')}` +
       (b.pinned
-        ? `<button title="${esc(v.agent)} stops seeing ${esc(b.label)} every turn, and reads the block when needed">${ICON_UNPIN}Unpin</button>`
+        ? `<button title="${esc(v.agent)} stops seeing ${esc(b.label)} every turn, and reads the file when needed">${ICON_UNPIN}Unpin</button>`
         : `<button title="${esc(v.agent)} sees ${esc(b.label)} in full at the start of every turn">${ICON_PIN}Pin</button>`) +
       `</form>` +
       `<span class="facts">${dots([`${n(b.value.length)} of ${n(b.limit)}`, updated ? `Updated ${esc(updated)}` : ''])}</span>` +
@@ -242,14 +246,14 @@ export function memoryPage(v: MemoryView): Page {
   }
 
   const summary = v.blocks.length
-    ? `<p class="mem-sum">${dots([`${n(v.blocks.length)} block${v.blocks.length === 1 ? '' : 's'}`, `${n(pinnedChars)} characters every turn`])}</p>`
+    ? `<p class="mem-sum">${dots([`${n(v.blocks.length)} file${v.blocks.length === 1 ? '' : 's'}`, `${n(pinnedChars)} characters every turn`])}</p>`
     : ''
   const list = (blocks: Block[], empty: string) => (blocks.length ? `<ul class="k-list">${blocks.map(row).join('')}</ul>` : `<p class="k-empty">${empty}</p>`)
 
   const body =
     `<div class="mem">` +
     section('Pinned', list(pinned, 'Nothing pinned.'), `<span>${n(pinnedChars)}</span>`).replace('<section class="k-sec">', '<section class="k-sec" id="pinned">') +
-    section('Not pinned', list(rest, v.blocks.length ? 'Every block is pinned.' : 'No blocks yet.')).replace('<section class="k-sec">', '<section class="k-sec" id="unpinned">') +
+    section('Not pinned', list(rest, v.blocks.length ? 'Every file is pinned.' : 'No files yet.')).replace('<section class="k-sec">', '<section class="k-sec" id="unpinned">') +
     `</div>`
 
   return page(

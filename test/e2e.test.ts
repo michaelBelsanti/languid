@@ -74,7 +74,7 @@ test('agent turn loop writes its trajectory as space records', { skip: skipWitho
   // Compiled context round-trips: assistant tool calls are followed by their results.
   const ctx = fresh.compileMessages(thread.rkey)
   assert.deepEqual(ctx.map((m) => m.role), ['user', 'assistant', 'toolResult', 'assistant', 'toolResult', 'assistant'])
-  assert.match(fresh.renderSystemPrompt(), /<unpinned_blocks>[\s\S]*notes/)
+  assert.match(fresh.renderSystemPrompt(), /<files>[\s\S]*ai\.languid\.file\/notes\.md/)
   assert.equal(msgs[0].value.author, state.owner!.did)
   assert.equal(msgs[0].value.via, 'cli')
   // The model sees who sent each user turn, with the owner's verified handle.
@@ -92,24 +92,26 @@ test('agent turn loop writes its trajectory as space records', { skip: skipWitho
   assert.equal(fresh.blocks.get('owner')!.value.subject, owner.did)
   assert.equal(fresh.blocks.get('owner')!.value.value, '')
   assert.equal(fresh.blocks.get('persona')!.value.subject, entry.agent.did)
-  assert.ok(system.includes(`<block label="owner" description="What you know about your owner: preferences, projects, context." subject="${owner.did}" handle="${owner.handle}" relation="owner" chars=`))
+  assert.ok(system.includes(`<file path="ai.languid.file/owner.md" description="What you know about your owner: preferences, projects, context." subject="${owner.did}" handle="${owner.handle}" relation="owner" chars=`))
   await fresh.createBlock('about-me', 'test', 'x', false, owner.handle)
   assert.equal(fresh.blocks.get('about-me')!.value.subject, owner.did)
-  assert.ok(fresh.renderSystemPrompt().includes(`- about-me (1 chars, about ${owner.handle} (owner)): test`))
-  // An older agent's owner block, with a stale handle copy, is tied to the owner's DID and the copy dropped.
+  assert.ok(fresh.renderSystemPrompt().includes(`ai.languid.file/about-me.md (1 chars, about ${owner.handle} (owner)): test`))
+  // An older agent's owner block (from before files), with a stale handle copy: it becomes owner.md, tied to the owner's DID, the copy dropped.
+  const dropFile = async (p: string) => repo.delete(NSID.file, fresh.files.get(p)!.rkey)
+  await dropFile('owner.md')
   await repo.put(NSID.block, 'owner', { ...fresh.blocks.get('owner')!.value, subject: undefined, value: "My owner's handle is old.pds.example.\nLikes tea." })
   const migrated = new Harness(state, entry, session, models)
   await migrated.load()
   assert.equal(migrated.blocks.get('owner')!.value.value, 'Likes tea.')
   assert.equal(migrated.blocks.get('owner')!.value.subject, owner.did)
-  // Blocks from before the rename carry inContext; loading turns it into pinned and drops it.
+  assert.equal(migrated.files.get('owner.md')!.value.block, 'owner')
+  // Blocks from before the rename carry inContext; the file made from one is pinned.
+  await dropFile('notes.md')
   await repo.put(NSID.block, 'notes', (({ pinned, ...b }) => ({ ...b, inContext: true }))(migrated.blocks.get('notes')!.value as any))
   const renamed = new Harness(state, entry, session, models)
   await renamed.load()
-  const stored = (await repo.get(NSID.block, 'notes'))!.value as any
-  assert.equal(stored.pinned, true)
-  assert.equal('inContext' in stored, false)
-  assert.equal(renamed.blocks.get('notes')!.value.pinned, true)
+  assert.equal(renamed.files.get('notes.md')!.value.pinned, true)
+  assert.equal(renamed.blocks.get('notes')!.value.value, 'saw hello.txt')
   assert.equal(fresh.compileTranscript(thread.rkey)[0].role, 'system')
 
   // Steering, a denied shell call, and a call pinned to a computer that doesn't exist.

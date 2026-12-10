@@ -30,6 +30,7 @@ import { HOURLY_LIMIT, MAX_TEXT, MAX_TITLE } from './notify.ts'
 import { sameUrlKey, urlsIn } from './web-search.ts'
 import { hostAllowed, hostOf } from './fetch-domains.ts'
 import type { AgentStore } from './store.ts'
+import { FILE_ROOT, limitOf as fileLimit, normalizePath, shown } from './files.ts'
 
 type Schema = Record<string, unknown>
 
@@ -87,7 +88,8 @@ export interface Method {
 /** What each collection in an agent's space holds, for the agent's context. */
 export const SPACE_COLLECTIONS: Record<string, string> = {
   [NSID.agentConfig]: 'your model, system prompt and policy (rkey "self")',
-  [NSID.block]: 'your blocks, keyed by label',
+  [NSID.file]: `your memory files; \`path\` is where each is under ${FILE_ROOT}/. Change them with the memory tool or ai.languid.file.*, not putRecord`,
+  [NSID.block]: 'your memory blocks, as files (label: the path without .md); read and change the files instead',
   [NSID.thread]: 'conversation threads',
   [NSID.message]: 'messages; `thread` is the thread rkey, `parts` the text and thinking',
   [NSID.summary]: 'summaries standing in for older messages of a thread',
@@ -316,6 +318,8 @@ function blockMethod(name: string, description: string, input: Schema, run: (s: 
     nsid: `ai.languid.memory.${name}`,
     kind: 'procedure',
     description,
+    // Blocks are files now (ai.languid.file.*); the old names work for a while.
+    alias: true,
     input,
     output: obj({ label: str('Block label'), chars: { type: 'integer' }, limit: { type: 'integer' } }, ['label', 'chars', 'limit']),
     target: blockTarget,
@@ -372,6 +376,133 @@ const blockMethods: Method[] = [
     await s.rewriteBlock(need(a, 'label'), a.value)
     return a.label
   }),
+]
+
+const fileTarget = (write: boolean) => () => ({ repo: 'self' as const, collection: NSID.file, write })
+const FILE_SHAPE = { collection: true, repos: ['self' as const] }
+const pathParam = str(`A file under ${FILE_ROOT}/, e.g. ${FILE_ROOT}/notes.md`)
+const fileOut = obj({ path: str('Where the file is now'), uri: str('Its record URI'), cid: str('Its record CID'), chars: { type: 'integer' }, limit: { type: 'integer' } }, ['path', 'uri', 'cid'])
+const fileResult = (r: { uri: string; cid: string; value: { path: string; text?: string; limit?: number } }) => ({ path: shown(r.value.path), uri: r.uri, cid: r.cid, chars: (r.value.text ?? '').length, limit: fileLimit(r.value) })
+
+/** The memory files: the same operations as the memory tool, for scripts (the agent's own space only). */
+export const FILE_METHODS: Method[] = [
+  {
+    nsid: 'ai.languid.file.list',
+    kind: 'query',
+    description: `Your memory files under a folder (default all of ${FILE_ROOT}/): path, description, pinned, characters and frontmatter keys.`,
+    input: obj({ path: str(`A folder, e.g. ${FILE_ROOT}/people. Omit for every file.`) }),
+    output: obj({ files: { type: 'array', items: { type: 'object' } } }, ['files']),
+    target: fileTarget(false),
+    shape: FILE_SHAPE,
+    async run(args, ctx) {
+      const dir = normalizePath(args?.path ?? FILE_ROOT, { folder: true })
+      const prefix = dir ? `${dir}/` : ''
+      const files = ctx.store.fileEntries().filter((f) => !dir || f.path === dir || f.path.startsWith(prefix)).sort((a, b) => (a.path < b.path ? -1 : 1))
+      return { files: files.map((f) => ({ ...f, path: shown(f.path) })) }
+    },
+  },
+  {
+    nsid: 'ai.languid.file.read',
+    kind: 'query',
+    description: 'One memory file: its text with frontmatter first, as the memory tool shows it (without line numbers), and its record.',
+    input: obj({ path: pathParam }, ['path']),
+    output: obj({ path: str('The file'), text: str('Frontmatter, then the text'), uri: str('Record URI'), cid: str('Record CID') }, ['path', 'text']),
+    target: fileTarget(false),
+    shape: FILE_SHAPE,
+    async run(args, ctx) {
+      const p = normalizePath(need(args, 'path'))
+      const r = ctx.store.files.get(p)
+      if (!r) throw new Error(`no file ${shown(p)}`)
+      return { path: shown(p), text: r.value.blob ? '' : ctx.store.documentOf(r.value), uri: r.uri, cid: r.cid, ...(r.value.blob ? { mimeType: r.value.blob.mimeType, size: r.value.blob.size } : {}) }
+    },
+  },
+  {
+    nsid: 'ai.languid.file.write',
+    kind: 'procedure',
+    description: 'Create a memory file, or replace one, from its whole text (frontmatter optional: description, pinned, subject and your own keys).',
+    input: obj({ path: pathParam, text: str('The whole file') }, ['path', 'text']),
+    output: fileOut,
+    target: fileTarget(true),
+    shape: FILE_SHAPE,
+    async run(args, ctx) {
+      const text = args?.text
+      if (typeof text !== 'string') throw new Error('text is required (a string)')
+      const { rec } = await ctx.store.exclusive(() => ctx.store.writeFile(need(args, 'path'), text))
+      return fileResult(rec)
+    },
+  },
+  {
+    nsid: 'ai.languid.file.edit',
+    kind: 'procedure',
+    description: 'Change a memory file: replace oldText (which must occur exactly once, or set replaceAll) with newText, or insert text after line insertLine (0 for the top). Lines count the frontmatter.',
+    input: obj({ path: pathParam, oldText: str('Exact text to replace'), newText: str('Replacement'), replaceAll: { type: 'boolean' }, insertLine: int('Insert after this line', 0, 1_000_000), text: str('Text to insert') }, ['path']),
+    output: fileOut,
+    target: fileTarget(true),
+    shape: FILE_SHAPE,
+    async run(args, ctx) {
+      const path = need(args, 'path')
+      if (args?.insertLine !== undefined) {
+        await ctx.store.exclusive(() => ctx.store.memoryTool({ command: 'insert', path, insert_line: args.insertLine, insert_text: need(args, 'text') }))
+      } else {
+        const oldText = need(args, 'oldText')
+        const newText = typeof args?.newText === 'string' ? args.newText : ''
+        if (args?.replaceAll === true) await ctx.store.exclusive(() => ctx.store.editDocument(path, (doc) => {
+          if (!doc.includes(oldText)) throw new Error(`oldText doesn't occur in ${shown(normalizePath(path))}`)
+          return doc.split(oldText).join(newText)
+        }))
+        else await ctx.store.exclusive(() => ctx.store.memoryTool({ command: 'str_replace', path, old_str: oldText, new_str: newText }))
+      }
+      return fileResult(ctx.store.files.get(normalizePath(path))!)
+    },
+  },
+  {
+    nsid: 'ai.languid.file.move',
+    kind: 'procedure',
+    description: 'Move or rename a memory file, or a folder and everything in it.',
+    input: obj({ from: pathParam, to: pathParam }, ['from', 'to']),
+    output: obj({ moved: { type: 'integer' } }, ['moved']),
+    target: fileTarget(true),
+    shape: FILE_SHAPE,
+    async run(args, ctx) {
+      return { moved: await ctx.store.exclusive(() => ctx.store.renameFiles(need(args, 'from'), need(args, 'to'))) }
+    },
+  },
+  {
+    nsid: 'ai.languid.file.delete',
+    kind: 'procedure',
+    description: 'Delete a memory file, or a folder and everything in it. Each file\'s last text is kept as a revision, so restoreRevision brings it back.',
+    input: obj({ path: pathParam }, ['path']),
+    output: obj({ deleted: { type: 'integer' } }, ['deleted']),
+    target: fileTarget(true),
+    shape: FILE_SHAPE,
+    async run(args, ctx) {
+      return { deleted: await ctx.store.exclusive(() => ctx.store.deleteFiles(need(args, 'path'))) }
+    },
+  },
+  {
+    nsid: 'ai.languid.file.listRevisions',
+    kind: 'query',
+    description: "A memory file's earlier versions, newest first (also a deleted file's, by its path): each one's key, who changed it and how, and when.",
+    input: obj({ path: pathParam }, ['path']),
+    output: obj({ revisions: { type: 'array', items: { type: 'object' } } }, ['revisions']),
+    target: fileTarget(false),
+    shape: FILE_SHAPE,
+    async run(args, ctx) {
+      return { revisions: (await ctx.store.listRevisions(need(args, 'path'))).map((r) => ({ ...r, path: shown(r.path) })) }
+    },
+  },
+  {
+    nsid: 'ai.languid.file.restoreRevision',
+    kind: 'procedure',
+    description: 'Put a memory file back as one revision kept it (its key from listRevisions). The text it replaces becomes a revision too.',
+    input: obj({ rkey: str('The revision key') }, ['rkey']),
+    output: fileOut,
+    target: fileTarget(true),
+    shape: FILE_SHAPE,
+    async run(args, ctx) {
+      return fileResult(await ctx.store.exclusive(() => ctx.store.restoreRevision(need(args, 'rkey'))))
+    },
+  },
 ]
 
 const renameThread: Method = {
@@ -814,7 +945,12 @@ const startRun: Method = {
         blocks: {
           type: 'array',
           items: obj({ label: str('Block label'), value: str('Value to try'), description: str('Description when creating a new block'), pinned: { type: 'boolean', description: 'Whether the block is pinned' } }, ['label', 'value']),
-          description: 'Block values to edit or create on the scratch copies',
+          description: 'Block values to edit or create on the scratch copies (old name of files: a block is its file without .md)',
+        },
+        files: {
+          type: 'array',
+          items: obj({ path: str(`A memory file, e.g. ${FILE_ROOT}/notes.md`), text: str('Its text to try (without frontmatter)'), description: str('Description when creating a new file'), pinned: { type: 'boolean', description: 'Whether the file is pinned' } }, ['path', 'text']),
+          description: 'Memory files to edit or create on the scratch copies',
         },
         machines: {
           type: 'array',
@@ -851,7 +987,7 @@ const startRun: Method = {
     const used = await evals.trialsToday(store.session, store.entry)
     const wanted = cases.length * trials
     if (used + wanted > budget) throw new Error(`that's ${wanted} trial(s), and you've used ${used} of today's ${budget}; ask your owner to run it, or to raise your budget`)
-    const changes = args.changes && typeof args.changes === 'object' ? args.changes : undefined
+    const changes = args.changes && typeof args.changes === 'object' ? evals.withFileChanges(args.changes) : undefined
     let started!: (uri: string) => void
     let failed!: (e: unknown) => void
     const uri = new Promise<string>((res, rej) => ((started = res), (failed = rej)))
@@ -1771,5 +1907,5 @@ export const ACCOUNT_METHODS: Method[] = [listAppsMethod, listAccountRecords, ge
 
 export const OUTSIDE_METHODS: Method[] = [webSearchMethod, webFetchMethod, notifyMethod, xrpcCallMethod, notificationsMethod, requestScopesMethod]
 
-export const METHODS: Method[] = [describeRepo, listRecords, getRecord, createRecord, putRecord, deleteRecord, uploadBlob, searchRecords, ...blockMethods, renameThread, ...SITE_METHODS, ...MACHINE_METHODS, ...EVAL_METHODS, ...OUTSIDE_METHODS, ...ACCOUNT_METHODS]
+export const METHODS: Method[] = [describeRepo, listRecords, getRecord, createRecord, putRecord, deleteRecord, uploadBlob, searchRecords, ...FILE_METHODS, ...blockMethods, renameThread, ...SITE_METHODS, ...MACHINE_METHODS, ...EVAL_METHODS, ...OUTSIDE_METHODS, ...ACCOUNT_METHODS]
 export const methodByNsid = new Map(METHODS.map((m) => [m.nsid, m]))

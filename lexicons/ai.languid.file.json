@@ -1,0 +1,31 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.file",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "tid",
+      "description": "One file of an agent's memory, in its private space. Folders come from paths: a file at people/alice.md is in the people folder, and nothing stores the folder. Agents see the path rooted at this collection (ai.languid.file/people/alice.md). A file holds markdown text or a blob, not both. Paths are unique per space; the service keeps them so.",
+      "record": {
+        "type": "object",
+        "required": ["path", "mimeType", "createdAt", "updatedAt"],
+        "properties": {
+          "path": { "type": "string", "maxLength": 512, "description": "Where the file is, without a leading slash: notes.md, people/alice.bsky.social.md." },
+          "description": { "type": "string", "maxLength": 2000, "description": "One line on what belongs in the file, shown where the file is listed." },
+          "text": { "type": "string", "maxLength": 400000, "maxGraphemes": 100000, "description": "The file's markdown, without its frontmatter." },
+          "blob": { "type": "blob", "description": "The file's bytes, for a file that isn't text." },
+          "mimeType": { "type": "string", "description": "text/markdown for text files." },
+          "props": { "type": "unknown", "description": "Frontmatter: an object of keys (letters, digits, _ and -) to a string, an integer, a boolean or a list of strings. Folders of files with the same keys work as tables." },
+          "pinned": { "type": "boolean", "description": "Shown in full in the agent's context every turn. Other files are listed by path." },
+          "limit": { "type": "integer", "minimum": 0, "maximum": 100000, "description": "Most characters in text. Absent: 5000." },
+          "readOnly": { "type": "boolean", "description": "The agent can't change it (Languid's own notes, imported prompts)." },
+          "subject": { "type": "string", "format": "did", "description": "The account the file is about. The agent sees its current handle." },
+          "block": { "type": "string", "description": "The label of the ai.languid.memory.block this file was made from." },
+          "imported": { "type": "unknown", "description": "Where an imported file came from: { source, agent, id? }." },
+          "createdAt": { "type": "string", "format": "datetime" },
+          "updatedAt": { "type": "string", "format": "datetime" }
+        }
+      }
+    }
+  }
+}

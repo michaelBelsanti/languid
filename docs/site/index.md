@@ -6,7 +6,7 @@ With Languid, your agent can:
 
 - [Talk with you](quickstart.md) on languid.ai, in a [terminal](terminal.md), on Discord or Telegram, in an MCP app such as Claude, or in any [ACP app](acp.md) such as Zed.
 - [Use Atmosphere apps](app-passwords.md#let-your-agent-use-a-service-directly) such as Bluesky under their own account.
-- [Remember you](agents.md#memory-blocks) across every thread, in notes you can read and edit.
+- [Remember you](agents.md#memory-files) across every thread, in notes you can read and edit.
 - [Run commands](computers.md) on computers you connect.
 - [Use tools](tools.md) from services such as Linear, Notion and GitHub.
 - [Wake up on their own](routines.md) on a schedule or when something changes, and tell you when the work is done.

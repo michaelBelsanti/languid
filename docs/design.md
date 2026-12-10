@@ -61,7 +61,9 @@ All under `ai.languid.*`. Shapes are TypeScript in `src/records.ts` for now; pub
 | `ai.languid.agent.owner` | `self` | agent's public repo | owner DID, space |
 | `ai.languid.agent.link` | agent DID | owner's public repo | the agent, confirming the owner side |
 | `ai.languid.agent.config` | `self` | space | model, system prompt, compaction settings, script policy |
-| `ai.languid.memory.block` | label | space | label, description, value, limit, read-only, pinned, subject |
+| `ai.languid.file` | tid | space | one memory file: path (unique per space, kept so by the service), description, markdown text or a blob, mimeType, props (frontmatter), pinned, limit, read-only, subject, the block it came from ([lexicon](../lexicons/ai.languid.file.json)) |
+| `ai.languid.file.revision` | tid | space | a file's text, description, pin and props before one change, who made it and through what (agent, web, api, correction, migration); the last 50 per file; not loaded with the agent ([lexicon](../lexicons/ai.languid.file.revision.json)) |
+| `ai.languid.memory.block` | label | space | memory before files: label, description, value, limit, read-only, pinned, subject. Each becomes a file when the agent is opened; the records stay until a later release removes them |
 | `ai.languid.memory.passage` | tid | space | archival text, tags; not loaded with the agent. Written only by imports for now ([import-letta.md](site/import-letta.md)) |
 | `ai.languid.conversation.thread` | tid | space | title; `parent` (starting thread, `task` call, `wake`) for a task's thread ([agents.md](agents.md)) |
 | `ai.languid.conversation.message` | tid | space | thread, role, author DID, client, content |

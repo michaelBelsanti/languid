@@ -189,6 +189,17 @@ import { productAnalyticsRoutes } from './routes/product-analytics.ts'
 import { analyticsReport, Projects } from './analytics-projects.ts'
 import { feedbackInbox, FeedbackTriageJournal, triageFilter } from './feedback-triage.ts'
 import { invalid, notWaiting, XrpcHttpError } from './xrpc-error.ts'
+import { FILE_ROOT, limitOf, normalizePath, shown } from './files.ts'
+
+/** A file method's work, with the store's refusals (a missing file, a taken path, a limit) as InvalidRequest. */
+async function fileCall<T>(fn: () => T | Promise<T>): Promise<T> {
+  try {
+    return await fn()
+  } catch (e) {
+    if (e instanceof XrpcHttpError) throw e
+    throw invalid(e instanceof Error ? e.message : String(e))
+  }
+}
 import type { PageCtx, Route } from './routes/ctx.ts'
 import type { ApprovalAnswerInput, ApprovalListParams, GetCompletionParams, VoiceTranscribeInput, WebFetchParams, WebSearchParams } from './lexicon-input.ts'
 import { adminRoutes } from './routes/admin.ts'
@@ -3922,7 +3933,9 @@ export function createService(opts: ServeOptions) {
         handle: s.entry.agent.handle,
         space: s.entry.space,
         model: { provider: s.config.provider, id: s.config.model, reasoning: s.config.reasoning ?? DEFAULT_REASONING },
+        // Memory is files now; `blocks` is the same files as blocks, for apps from before.
         blocks: [...s.blocks.values()].map((b) => b.value),
+        files: s.fileEntries().sort((a, b) => (a.path < b.path ? -1 : 1)),
         usage: s.usageTotals(),
         computers: [...s.computers.keys()],
         machines: [...s.computers.keys()], // for clients from before the rename
@@ -3930,6 +3943,63 @@ export function createService(opts: ServeOptions) {
         // The permissions mode saved on the agent (the chat's Permissions menu, pi's /permissions).
         approval: permissionsOf(s),
       }
+    },
+    // The agent's memory files, for its owner (src/files.ts). Every rule (paths, limits, read-only, revisions) is the store's.
+    'ai.languid.file.list': async ({ agent, path }, caller) => {
+      const s = await store(agent, caller.did)
+      return fileCall(() => {
+        const dir = normalizePath(typeof path === 'string' ? path : FILE_ROOT, { folder: true })
+        const files = s.fileEntries().filter((f) => !dir || f.path === dir || f.path.startsWith(`${dir}/`)).sort((a, b) => (a.path < b.path ? -1 : 1))
+        return { files: files.map((f) => ({ ...f, path: shown(f.path) })) }
+      })
+    },
+    'ai.languid.file.read': async ({ agent, path }, caller) => {
+      const s = await store(agent, caller.did)
+      return fileCall(() => {
+        const p = normalizePath(path)
+        const r = s.files.get(p)
+        if (!r) throw new Error(`no file ${shown(p)}`)
+        const v = r.value
+        return { path: shown(p), text: v.blob ? '' : s.documentOf(v), body: v.text ?? '', description: v.description ?? '', pinned: v.pinned === true, readOnly: v.readOnly === true, chars: (v.text ?? '').length, limit: limitOf(v), ...(v.props ? { props: v.props } : {}), ...(v.subject ? { subject: v.subject } : {}), updatedAt: v.updatedAt, uri: r.uri, cid: r.cid }
+      })
+    },
+    'ai.languid.file.write': async ({ agent, path, text }, caller) => {
+      const s = await store(agent, caller.did)
+      if (typeof text !== 'string') throw invalid('text is required (a string)')
+      return fileCall(async () => {
+        const { rec, created } = await withLock(s.entry.name, () => s.exclusive(() => s.writeFile(path, text, { by: caller.did, via: 'api' })))
+        return { path: shown(rec.value.path), created, uri: rec.uri, cid: rec.cid }
+      })
+    },
+    'ai.languid.file.edit': async ({ agent, path, oldText, newText, insertLine, text }, caller) => {
+      const s = await store(agent, caller.did)
+      return fileCall(async () => {
+        const how = { by: caller.did, via: 'api' as const }
+        const args = insertLine !== undefined ? { command: 'insert', path, insert_line: insertLine, insert_text: text } : { command: 'str_replace', path, old_str: oldText, new_str: typeof newText === 'string' ? newText : '' }
+        await withLock(s.entry.name, () => s.exclusive(() => s.memoryTool(args, how)))
+        const r = s.files.get(normalizePath(path))!
+        return { path: shown(r.value.path), uri: r.uri, cid: r.cid }
+      })
+    },
+    'ai.languid.file.move': async ({ agent, from, to }, caller) => {
+      const s = await store(agent, caller.did)
+      return fileCall(async () => ({ moved: await withLock(s.entry.name, () => s.exclusive(() => s.renameFiles(from, to, { by: caller.did, via: 'api' }))) }))
+    },
+    'ai.languid.file.delete': async ({ agent, path }, caller) => {
+      const s = await store(agent, caller.did)
+      return fileCall(async () => ({ deleted: await withLock(s.entry.name, () => s.exclusive(() => s.deleteFiles(path, { by: caller.did, via: 'api' }))) }))
+    },
+    'ai.languid.file.listRevisions': async ({ agent, path }, caller) => {
+      const s = await store(agent, caller.did)
+      return fileCall(async () => ({ revisions: (await s.listRevisions(path)).map((r) => ({ ...r, path: shown(r.path) })) }))
+    },
+    'ai.languid.file.restoreRevision': async ({ agent, rkey }, caller) => {
+      const s = await store(agent, caller.did)
+      if (typeof rkey !== 'string' || !rkey) throw invalid('rkey is required')
+      return fileCall(async () => {
+        const r = await withLock(s.entry.name, () => s.exclusive(() => s.restoreRevision(rkey, { by: caller.did, via: 'api' })))
+        return { path: shown(r.value.path), uri: r.uri, cid: r.cid }
+      })
     },
     // A thread as apps draw it: the owner's messages, routine starts, task results, and replies with their steps.
     'ai.languid.thread.getItems': async ({ agent, thread }, caller) => {

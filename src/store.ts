@@ -30,9 +30,10 @@ import { parseSpaceUri } from './space-uri.ts'
 import type { Models } from '@earendil-works/pi-ai'
 import { XrpcError, type AgentSession } from './atproto/xrpc.ts'
 import { tid } from './atproto/tid.ts'
+import { entryOf, FILE_ROOT, fileOfBlock, fileTree, labelOf, limitOf, listing, normalizePath, numbered, parseDocument, pathOfLabel, renderDocument, renderProps, REVISIONS_KEPT, safeSegment, shown, snippet, type FileEntry, type FileRecord, type FileRevision, type RevisionVia } from './files.ts'
 import {
   NSID,
-  SYSTEM_LABEL,
+  SYSTEM_PATH,
   ONBOARDING_LABEL,
   OLD_ONBOARDING_MODEL_STEP,
   ONBOARDING_MODEL_STEP,
@@ -303,8 +304,8 @@ Each user turn arrives in a <message> envelope: from (the sender's handle, when 
 When the task tool is offered, you can spawn background subagents (separate child threads of yourself with your memory and tools); tasks themselves cannot spawn nested tasks.
 via="agent" with relation "self" marks a task one of your threads gave you: your final reply goes back to it as the result.
 via="task" with relation "self" is a task's result, woken into the thread that started it (task): it says how the task ended and what it replied.
-A block with a subject is about that account: its tag carries the subject's DID, current handle and relation, set the same way. Handles change, so don't write them into blocks; tie the block to the account instead (block_create's subject).
-Your owner can read everything in your space, including this prompt, your blocks and your tool definitions. Show them any of it when they ask.
+A file with a subject is about that account: its tag carries the subject's DID, current handle and relation, set the same way. Handles change, so don't rely on them alone in a file; tie the file to the account instead (subject in its frontmatter).
+Your owner can read everything in your space, including this prompt, your memory files and your tool definitions. Show them any of it when they ask.
 Your reply text is your answer: write it as plain text. Call only the tools you are given; there is no messaging tool for answering, except send_message for messages that came through Discord.
 </messages>`
 
@@ -367,10 +368,17 @@ export function stubMessage(v: Message, head = false): Message {
 }
 /** How much of a head message's text a stub keeps: its thread's first message and first reply, and a Machine run's reply (threadList's preview reads 4000). */
 const STUB_HEAD_CHARS = 4000
-/** A call without its arguments; a memory block call keeps its label and pin (the Machines page lists what a run changed). */
+/** A call without its arguments; a memory call keeps its paths and command, a block call its label and pin (the Machines page lists what a run changed). */
 export function stubCall(v: ToolCall): ToolCall {
   let argumentsJson = ''
-  if (v.tool.startsWith('block_')) {
+  if (v.tool === 'memory') {
+    try {
+      const a = JSON.parse(v.argumentsJson)
+      argumentsJson = JSON.stringify({ command: a?.command, path: a?.path, ...(a?.old_path ? { old_path: a.old_path, new_path: a.new_path } : {}) })
+    } catch {
+      // Unreadable arguments: nothing to keep.
+    }
+  } else if (v.tool.startsWith('block_')) {
     try {
       const a = JSON.parse(v.argumentsJson)
       argumentsJson = JSON.stringify({ label: a?.label, ...(typeof a?.pinned === 'boolean' ? { pinned: a.pinned } : {}) })
@@ -539,7 +547,10 @@ export class AgentStore {
   config!: AgentConfig
   /** The config record exactly as stored, for its proof. */
   private storedConfig!: AgentConfig
-  blocks = new Map<string, Rec<Block>>()
+  /** The agent's memory files, by path (src/files.ts). */
+  files = new Map<string, Rec<FileRecord>>()
+  /** Memory blocks as loaded: each becomes a file when the agent is opened (migrateToFiles). The records stay for now. */
+  private legacyBlocks: Rec<Block>[] = []
   computers = new Map<string, Rec<ComputerNode>>()
   /** What runs without asking, by computer name (ai.languid.computer.permissions). */
   permissions = new Map<string, Rec<ComputerPermissions>>()
@@ -1005,10 +1016,11 @@ export class AgentStore {
 
   async load() {
     // Passages (archival memory) aren't loaded at all: there can be tens of thousands, and nothing reads them whole.
-    const bodyCollections = new Set<string>([NSID.message, NSID.toolCall, NSID.toolResult, NSID.passage])
+    // File revisions aren't either: they're read when a file's history is (revisionIndex).
+    const bodyCollections = new Set<string>([NSID.message, NSID.toolCall, NSID.toolResult, NSID.passage, NSID.fileRevision])
     const quietMs = this.stubQuietOnLoad
     let all: SpaceRecord[]
-    if (quietMs === undefined) all = (await this.repo.list()).filter((r) => r.collection !== NSID.passage)
+    if (quietMs === undefined) all = (await this.repo.list()).filter((r) => r.collection !== NSID.passage && r.collection !== NSID.fileRevision)
     else {
       // Everything but the bodies' collections, each listed whole: they are small. The collections are the
       // ones the space type declares (the PDS takes no others), not a scan of every key, whose cost grows
@@ -1022,7 +1034,15 @@ export class AgentStore {
     this.storedConfig = cfg.value
     this.config = withCanonicalModel(cfg.value)
     this.configRef = { uri: cfg.uri, cid: cfg.cid }
-    this.blocks = new Map(of<Block>(NSID.block).map((r) => [r.rkey, r]))
+    this.legacyBlocks = of<Block>(NSID.block)
+    this.files = new Map()
+    for (const r of of<FileRecord>(NSID.file).sort((a, b) => (a.value.updatedAt < b.value.updatedAt ? 1 : -1))) {
+      if (typeof r.value?.path !== 'string') continue
+      // Paths are unique; should two records share one, the newest is the file.
+      if (this.files.has(r.value.path)) console.error(`${this.entry.name}: two files at ${r.value.path}; using the newer`)
+      else this.files.set(r.value.path, r)
+    }
+    this.revIndex = undefined
     this.computers = new Map(of<ComputerNode>(NSID.computer).map((r) => [r.rkey, r]))
     this.permissions = new Map(of<ComputerPermissions>(NSID.computerPermissions).map((r) => [r.rkey, r]))
     const byRkey = <T>(xs: Rec<T>[]) => xs.sort((a, b) => (a.rkey < b.rkey ? -1 : a.rkey > b.rkey ? 1 : 0))
@@ -1042,7 +1062,7 @@ export class AgentStore {
     this.summaries = byRkey(of<Summary>(NSID.summary))
     this.jobs = new Map(of<ToolJob>(NSID.toolJob).map((r) => [r.rkey, { ...r, value: upgradeToolJob(r.value) }]))
     this.callsById = new Map(this.calls.map((c) => [c.value.callId, c]))
-    const tracked = new Set<string>([NSID.agentConfig, NSID.block, NSID.computer, NSID.legacyMachine, NSID.computerPermissions, NSID.thread, NSID.message, NSID.toolCall, NSID.toolResult, NSID.summary])
+    const tracked = new Set<string>([NSID.agentConfig, NSID.block, NSID.file, NSID.fileRevision, NSID.computer, NSID.legacyMachine, NSID.computerPermissions, NSID.thread, NSID.message, NSID.toolCall, NSID.toolResult, NSID.summary])
     this.otherRecords = new Map()
     for (const r of all) {
       if (tracked.has(r.collection)) continue
@@ -1063,13 +1083,55 @@ export class AgentStore {
     }
     await this.trustConfig()
     await this.migrateConfig()
-    await this.migrateBlocks()
-    await this.syncSystemBlock()
     await this.migrateComputers(of<ComputerNode>(NSID.legacyMachine))
     await this.trustControlRecords()
     await this.trustSignedRecords()
-    const dids = [this.entry.owner, ...this.messages.map((m) => m.value.author), ...[...this.blocks.values()].flatMap((b) => b.value.subject ?? [])]
+    const dids = [this.entry.owner, ...this.messages.map((m) => m.value.author), ...this.legacyBlocks.flatMap((b) => b.value.subject ?? []), ...[...this.files.values()].flatMap((f) => f.value.subject ?? [])]
     await Promise.all([...new Set(dids)].map((did) => this.learnHandle(did)))
+    await this.migrateToFiles()
+    await this.migrateBlocks()
+    await this.syncSystemBlock()
+  }
+
+  /**
+   * Each memory block becomes a file the first time the agent is opened after files shipped: `<label>.md`, or
+   * `people/<handle>.md` for a block about someone else, with the same text, pin, limit and subject. The block
+   * records are left where they are (they go in a later release). If the files can't be written (a space
+   * declaration not yet republished, say), the blocks stand in as files until a later open moves them.
+   */
+  private async migrateToFiles() {
+    const moved = new Set([...this.files.values()].flatMap((r) => r.value.block ?? []))
+    // An imported block (a Letta import into a new agent) takes the place of a starting file of the same name, which no block made.
+    const replaces = (b: Rec<Block>) => {
+      const f = this.files.get(pathOfLabel(b.rkey))
+      return f && b.value.imported && !f.value.block ? f : undefined
+    }
+    const todo = this.legacyBlocks.filter((b) => !moved.has(b.rkey) && (!this.files.has(pathOfLabel(b.rkey)) || replaces(b)))
+    if (!todo.length) return
+    const taken = new Set(this.files.keys())
+    const t = now()
+    const planned = todo.map((b) => {
+      const { inContext, ...v } = b.value as Block & { inContext?: boolean }
+      const over = replaces(b)
+      const other = v.subject && this.relationOf(v.subject) === 'other'
+      const base = other ? `people/${safeSegment(this.handles.get(v.subject!) ?? v.subject!)}` : safeSegment(b.rkey)
+      let path = over ? over.value.path : `${base}.md`
+      if (!over) for (let i = 2; taken.has(path); i++) path = `${base}-${i}.md`
+      taken.add(path)
+      const value = fileOfBlock({ ...v, label: b.rkey, pinned: v.pinned ?? inContext === true }, path, t)
+      return { rkey: over?.rkey ?? tid(), op: over ? ('update' as const) : ('create' as const), value, block: b }
+    })
+    try {
+      const done = await this.repo.applyWritesChunked(planned.map((p) => ({ op: p.op, collection: NSID.file, rkey: p.rkey, value: { $type: NSID.file, ...p.value } as Record<string, unknown> })))
+      for (const [i, p] of planned.entries()) {
+        const cid = done[i]?.cid ?? (await this.repo.get(NSID.file, p.rkey))?.cid ?? ''
+        this.files.set(p.value.path, { uri: done[i]?.uri ?? '', cid, collection: NSID.file, rkey: p.rkey, value: { $type: NSID.file, ...p.value } as FileRecord })
+      }
+      console.error(`${this.entry.name}: moved ${planned.length} memory block${planned.length === 1 ? '' : 's'} to files`)
+    } catch (e) {
+      console.error(`${this.entry.name}: blocks not moved to files yet (${e instanceof Error ? e.message : String(e)}); they stand in until the next open`)
+      for (const p of planned) this.files.set(p.value.path, { uri: p.block.uri, cid: p.block.cid, collection: NSID.block, rkey: p.block.rkey, value: p.value })
+    }
   }
 
   /**
@@ -1077,28 +1139,22 @@ export class AgentStore {
    * moved. Tie the block to the owner's DID instead (the handle is rendered from it) and drop the copy.
    */
   private async migrateBlocks() {
-    // `inContext` was renamed `pinned`: "in context" read as reading a block, not pinning it.
-    for (const old of [...this.blocks.values()]) {
-      const { inContext, ...rest } = old.value as Block & { inContext?: boolean }
-      if (inContext === undefined && typeof rest.pinned === 'boolean') continue
-      await this.exclusive(() => this.writeBlock({ ...rest, pinned: rest.pinned ?? inContext === true }))
-    }
     // The starting persona and the onboarding block's model step said things that weren't true (2026-12-08): "an agent
     // hosted by languid", and Inkling 2 Small on Languid credit. Rewritten only while the agent hasn't changed them.
     const persona = this.blocks.get('persona')?.value
     if (persona && (OLD_PERSONA.test(persona.value) || (this.entry.agent.did === this.entry.owner && OLD_SELF_PERSONA.test(persona.value)))) {
       const value = personaMemory(this.entry.name, this.entry.agent.did === this.entry.owner)
-      await this.exclusive(() => this.writeBlock({ ...persona, value, updatedAt: now() }))
+      await this.exclusive(() => this.writeBlock({ ...persona, value, updatedAt: now() }, { via: 'migration' }))
     }
     const setup = this.blocks.get(ONBOARDING_LABEL)?.value
     if (setup?.value.includes(OLD_ONBOARDING_MODEL_STEP)) {
       const value = setup.value.replace(OLD_ONBOARDING_MODEL_STEP, () => ONBOARDING_MODEL_STEP)
-      await this.exclusive(() => this.writeBlock({ ...setup, value, updatedAt: now() }))
+      await this.exclusive(() => this.writeBlock({ ...setup, value, updatedAt: now() }, { via: 'migration' }))
     }
     const rec = this.blocks.get('owner')
     if (!rec || rec.value.subject) return
     const value = rec.value.value.replace(/^My owner's handle is \S+?\.(?:\s+|$)/, '')
-    await this.exclusive(() => this.writeBlock({ ...rec.value, value, subject: this.entry.owner }))
+    await this.exclusive(() => this.writeBlock({ ...rec.value, value, subject: this.entry.owner }, { via: 'migration' }))
   }
 
   /**
@@ -1109,12 +1165,17 @@ export class AgentStore {
   async syncSystemBlock() {
     const sys = this.system
     if (!sys) return
-    const rec = this.blocks.get(SYSTEM_LABEL)
+    const rec = this.files.get(SYSTEM_PATH)
     const limit = Math.max(5000, sys.value.length)
     const v = rec?.value
-    if (v && v.value === sys.value && v.description === sys.description && v.readOnly && v.limit === limit && !v.subject) return
+    if (v && rec.collection === NSID.file && v.text === sys.value && v.description === sys.description && v.readOnly && v.limit === limit && !v.subject) return
+    const t = now()
     await this.exclusive(() =>
-      this.writeBlock({ label: SYSTEM_LABEL, description: sys.description, value: sys.value, limit, readOnly: true, pinned: this.blocks.get(SYSTEM_LABEL)?.value.pinned ?? true, updatedAt: now() }),
+      this.putFile(
+        { path: SYSTEM_PATH, description: sys.description, text: sys.value, mimeType: 'text/markdown', limit, readOnly: true, pinned: v?.pinned ?? true, ...(v?.block ? { block: v.block } : {}), createdAt: v?.createdAt ?? t, updatedAt: t },
+        rec,
+        { revision: false },
+      ),
     )
   }
 
@@ -1267,7 +1328,7 @@ export class AgentStore {
     return did
   }
 
-  private subjectAttrs(b: Block): string {
+  private subjectAttrs(b: { subject?: string }): string {
     if (!b.subject) return ''
     const handle = this.handles.get(b.subject)
     return ` subject="${attr(b.subject)}"${handle ? ` handle="${attr(handle)}"` : ''} relation="${this.relationOf(b.subject)}"`
@@ -1335,6 +1396,7 @@ export class AgentStore {
   spaceRecords(): Map<string, Rec<unknown>[]> {
     const out = new Map<string, Rec<unknown>[]>()
     if (this.configRef) out.set(NSID.agentConfig, [{ ...this.configRef, collection: NSID.agentConfig, rkey: 'self', value: this.storedConfig }])
+    out.set(NSID.file, [...this.files.values()])
     out.set(NSID.block, [...this.blocks.values()])
     out.set(NSID.computer, [...this.computers.values()])
     out.set(NSID.computerPermissions, [...this.permissions.values()])
@@ -1464,7 +1526,7 @@ export class AgentStore {
    * out (one small record). A stubbed thread's records are here without their bodies: see stubbedThreads().
    */
   *allRecords(): Iterable<{ value: unknown }> {
-    for (const m of [this.blocks, this.computers, this.permissions, this.jobs]) yield* m.values()
+    for (const m of [this.files, this.computers, this.permissions, this.jobs]) yield* m.values()
     for (const l of [this.threads, this.messages, this.calls, this.results, this.summaries]) yield* l as Iterable<{ value: unknown }>
     for (const l of this.otherRecords.values()) yield* l
   }
@@ -2186,6 +2248,8 @@ export class AgentStore {
     const visiting = this.callsById.get(toolCallId)?.value.thread
     if (visiting && this.visitorOf(visiting)) {
       if (!VISITOR_TOOLS.has(name)) return { text: `${name} isn't available in this thread.`, isError: true }
+      // Memory reads only: what someone else says doesn't go into memory without the owner.
+      if (name === 'memory' && params?.command !== 'view') return { text: `memory's ${String(params?.command ?? '')} command isn't available in this thread: you can only view files here.`, isError: true }
       policy = { ...(policy ?? this.policy()), visitor: true }
     }
     if (!specByName.has(name) && this.mcp?.has(name)) return this.runMcpTool(name, toolCallId, params, signal)
@@ -3446,11 +3510,11 @@ export class AgentStore {
    * Notices aren't a section: they're told once, in the turn's context update.
    */
   systemSections(session: SessionOptions = {}, thread?: string): PromptSection[] {
-    const blocks = [...this.blocks.values()].map((r) => r.value)
+    const files = [...this.files.values()].map((r) => r.value).sort((a, b) => (a.path < b.path ? -1 : 1))
     // A Machine run works on its goal, not with the owner: Languid's notes stay listed, not shown in full.
-    const shown = (b: Block) => b.pinned && !(session.machine && b.label === SYSTEM_LABEL)
-    const pinned = blocks.filter(shown)
-    const unpinned = blocks.filter((b) => !shown(b))
+    const inFull = (f: FileRecord) => f.pinned === true && !f.blob && !(session.machine && f.path === SYSTEM_PATH)
+    const pinned = files.filter(inFull)
+    const listed = files.filter((f) => !inFull(f))
     const esc = (s: string) => s.replace(/"/g, '&quot;')
     const visitor = thread ? this.threads?.find((x) => x.rkey === thread)?.value.visitor : undefined
     const out: PromptSection[] = [
@@ -3463,18 +3527,22 @@ export class AgentStore {
       if (machines) out.push({ key: 'machines', text: machines })
     }
     out.push({ key: 'context_updates', text: CONTEXT_UPDATE_NOTE })
-    if (!pinned.length) out.push({ key: 'pinned:none', text: '', group: 'pinned_blocks' })
-    for (const b of pinned) {
+    if (!pinned.length) out.push({ key: 'pinned_files:none', text: '', group: 'pinned_files' })
+    for (const f of pinned) {
+      const text = f.text ?? ''
       out.push({
-        key: `block:${b.label}`,
-        group: 'pinned_blocks',
-        text: `<block label="${esc(b.label)}" description="${esc(b.description)}"${this.subjectAttrs(b)} chars="${b.value.length}/${b.limit}"${b.readOnly ? ' read_only="true"' : ''}>\n${b.value}\n</block>`,
+        key: `file:${f.path}`,
+        group: 'pinned_files',
+        text: `<file path="${esc(shown(f.path))}"${f.description ? ` description="${esc(f.description)}"` : ''}${this.subjectAttrs(f)} chars="${text.length}/${limitOf(f)}"${f.readOnly ? ' read_only="true"' : ''}>\n${renderProps(f.props)}${text}\n</file>`,
       })
     }
-    for (const b of unpinned) {
-      const about = b.subject ? `, about ${this.handles.get(b.subject) ?? b.subject} (${this.relationOf(b.subject)})` : ''
-      out.push({ key: `unpinned:${b.label}`, group: 'unpinned_blocks', text: `- ${b.label} (${b.value.length} chars${about}): ${b.description}` })
+    const about = (e: FileEntry) => {
+      const subject = this.files.get(e.path)?.value.subject
+      return subject ? `about ${this.handles.get(subject) ?? subject} (${this.relationOf(subject)})` : ''
     }
+    const tree = fileTree(listed.map(entryOf), about)
+    if (!tree.length) out.push({ key: 'files:none', text: '', group: 'files' })
+    for (const line of tree) out.push({ ...line, group: 'files' })
     if (session.machine) {
       out.push({ key: 'environment', text: `<environment>\nyou: ${this.entry.name} (${this.entry.agent.handle}, ${this.entry.agent.did})\nyour owner: ${this.handles.get(this.entry.owner) ?? this.entry.owner}\ncurrent date: ${new Date().toDateString()}\n</environment>` })
       if (visitor) out.push({ key: 'visitor', text: visitorNote(visitor, this.handles?.get(this.entry.owner) ?? this.entry.owner) })
@@ -3768,55 +3836,377 @@ export class AgentStore {
     return out
   }
 
-  // ---- block tools ---------------------------------------------------------
+  // ---- memory files (src/files.ts) ------------------------------------------
   // The edits below don't take the write lock themselves: callers run them inside exclusive().
 
-  private async writeBlock(b: Block) {
-    if (b.value.length > b.limit) throw new Error(`block ${b.label} would be ${b.value.length} chars; limit is ${b.limit}`)
-    b.updatedAt = now()
-    // Cache what the space stores ($type included), so a script's getRecord sees the stored record.
-    const value = { $type: NSID.block, ...b } as Block
-    const { uri, cid } = await this.repo.put(NSID.block, b.label, { ...value })
-    this.blocks.set(b.label, { uri, cid, collection: NSID.block, rkey: b.label, value })
+  /** The file at a path (stored form), or the file a block label names (`notes` is notes.md). */
+  fileByLabel(label: string): Rec<FileRecord> | undefined {
+    return this.files.get(pathOfLabel(label)) ?? this.files.get(label) ?? [...this.files.values()].find((r) => r.value.block === label)
+  }
+
+  /** Every file, as listings show them. */
+  fileEntries(): FileEntry[] {
+    return [...this.files.values()].map((r) => entryOf(r.value))
+  }
+
+  /** Whether a folder (stored form) has files under it. */
+  private isFolder(path: string): boolean {
+    const prefix = `${path}/`
+    for (const p of this.files.keys()) if (p.startsWith(prefix)) return true
+    return false
+  }
+
+  /** Refuse a path that is taken: by a file, a folder, or a file where one of its folders would be. */
+  private assertFree(path: string) {
+    if (this.files.has(path)) throw new Error(`${shown(path)} already exists`)
+    if (this.isFolder(path)) throw new Error(`${shown(path)} is a folder`)
+    const parts = path.split('/')
+    for (let i = 1; i < parts.length; i++) {
+      const up = parts.slice(0, i).join('/')
+      if (this.files.has(up)) throw new Error(`${shown(up)} is a file, so it can't hold ${shown(path)}`)
+    }
+  }
+
+  /** Write a file: a new record, or `prev` changed. Saves `prev`'s text as a revision first when the text or frontmatter changed. */
+  private async putFile(next: FileRecord, prev: Rec<FileRecord> | undefined, how: FileChange = {}): Promise<Rec<FileRecord>> {
+    if (!next.blob) {
+      const len = (next.text ?? '').length
+      const limit = limitOf(next)
+      if (len > limit) throw new Error(`${shown(next.path)} would be ${len} characters; its limit is ${limit}. Shorten it, or split it into more files.`)
+    }
+    const value = { $type: NSID.file, ...next, updatedAt: now() } as FileRecord
+    // A file still standing in for a block (its move failed) gets a record of its own on its first write.
+    const rkey = prev && prev.collection === NSID.file ? prev.rkey : tid()
+    if (prev && how.revision !== false && contentChanged(prev.value, value)) await this.saveRevision(prev, how)
+    const { uri, cid } = await this.repo.put(NSID.file, rkey, { ...value })
+    if (prev && prev.value.path !== value.path) this.files.delete(prev.value.path)
+    const rec = { uri, cid, collection: NSID.file, rkey, value }
+    this.files.set(value.path, rec)
+    return rec
+  }
+
+  /** Revisions by file URI, oldest first, without their text: read from the space once, then kept up to date. */
+  private revIndex?: Map<string, RevisionEntry[]>
+  private async revisionIndex(): Promise<Map<string, RevisionEntry[]>> {
+    if (this.revIndex) return this.revIndex
+    const m = new Map<string, RevisionEntry[]>()
+    const all = (await this.repo.list<FileRevision>(NSID.fileRevision)).sort((a, b) => (a.rkey < b.rkey ? -1 : 1))
+    for (const r of all) {
+      const v = r.value
+      const list = m.get(v.file) ?? []
+      list.push({ rkey: r.rkey, file: v.file, path: v.path, chars: (v.text ?? '').length, by: v.by, via: v.via, createdAt: v.createdAt, ...(v.undoneAt ? { undoneAt: v.undoneAt } : {}), ...(v.deleted ? { deleted: true } : {}) })
+      m.set(v.file, list)
+    }
+    this.revIndex = m
+    return m
+  }
+
+  private async saveRevision(prev: Rec<FileRecord>, how: FileChange, deleted = false) {
+    if (prev.value.blob) return
+    const p = prev.value
+    const rev: FileRevision = {
+      file: prev.uri,
+      path: p.path,
+      text: p.text ?? '',
+      ...(p.description ? { description: p.description } : {}),
+      ...(p.pinned ? { pinned: true } : {}),
+      ...(p.props && Object.keys(p.props).length ? { props: p.props } : {}),
+      ...(deleted ? { deleted: true } : {}),
+      by: how.by ?? this.entry.agent.did,
+      via: how.via ?? 'agent',
+      createdAt: now(),
+    }
+    const index = await this.revisionIndex()
+    const rkey = tid()
+    await this.repo.put(NSID.fileRevision, rkey, { $type: NSID.fileRevision, ...rev })
+    const list = index.get(prev.uri) ?? []
+    list.push({ rkey, file: rev.file, path: rev.path, chars: rev.text.length, by: rev.by, via: rev.via, createdAt: rev.createdAt, ...(deleted ? { deleted: true } : {}) })
+    index.set(prev.uri, list)
+    while (list.length > REVISIONS_KEPT) {
+      const old = list.shift()!
+      try {
+        await this.repo.delete(NSID.fileRevision, old.rkey)
+      } catch (e) {
+        console.error(`${this.entry.name}: couldn't delete old revision ${old.rkey}: ${e instanceof Error ? e.message : String(e)}`)
+      }
+    }
+  }
+
+  /** A file's revisions (and a deleted file's, by its last path), newest first. */
+  async listRevisions(path: string): Promise<RevisionEntry[]> {
+    const p = normalizePath(path)
+    const index = await this.revisionIndex()
+    const uri = this.files.get(p)?.uri
+    const out = [...index.values()].flat().filter((r) => (uri ? r.file === uri : r.path === p))
+    return out.sort((a, b) => (a.rkey < b.rkey ? 1 : -1))
+  }
+
+  /**
+   * Put a file back as a revision kept it. The current text becomes a revision of its own, so a restore can be
+   * undone too. A deleted file comes back at its old path, if nothing has taken it.
+   */
+  async restoreRevision(rkey: string, how: FileChange = {}): Promise<Rec<FileRecord>> {
+    const rev = await this.repo.get<FileRevision>(NSID.fileRevision, rkey)
+    if (!rev) throw new Error(`no revision ${rkey}`)
+    const v = rev.value
+    const current = [...this.files.values()].find((r) => r.uri === v.file)
+    const fields = { text: v.text, description: v.description, pinned: v.pinned === true, props: v.props }
+    let rec: Rec<FileRecord>
+    if (current) {
+      if (current.value.readOnly) throw new Error(`${shown(current.value.path)} is read-only`)
+      rec = await this.putFile(clean({ ...current.value, ...fields }), current, how)
+    } else {
+      this.assertFree(v.path)
+      rec = await this.putFile(clean({ path: v.path, mimeType: 'text/markdown', ...fields, createdAt: now(), updatedAt: now() }), undefined, how)
+    }
+    const undoneAt = now()
+    await this.repo.put(NSID.fileRevision, rkey, { ...(rev.value as unknown as Record<string, unknown>), $type: NSID.fileRevision, undoneAt })
+    const entry = (await this.revisionIndex()).get(v.file)?.find((r) => r.rkey === rkey)
+    if (entry) entry.undoneAt = undoneAt
+    return rec
+  }
+
+  /** Text the agent or owner wrote (frontmatter and body) applied to a file: frontmatter, when there is one, sets description, pin, subject and props. */
+  private async fromDocument(base: FileRecord, doc: string): Promise<FileRecord> {
+    const { front, body } = parseDocument(doc)
+    if (!front) return { ...base, text: body }
+    let subject: string | undefined
+    if (front.subject) subject = front.subject === base.subject ? base.subject : await this.resolveSubject(front.subject)
+    return clean({ ...base, text: body, description: front.description, pinned: front.pinned === true, props: front.props, subject })
+  }
+
+  /** Refuse a change to a read-only file, unless only its pin changed. */
+  private checkWritable(prev: FileRecord, next: FileRecord) {
+    if (!prev.readOnly) return
+    const same = prev.text === next.text && (prev.description ?? '') === (next.description ?? '') && JSON.stringify(prev.props ?? {}) === JSON.stringify(next.props ?? {}) && prev.subject === next.subject
+    if (!same) throw new Error(`${shown(prev.path)} is read-only; you can change only its pinned line`)
+  }
+
+  /** Create a file, or replace one, from its text (frontmatter optional). */
+  async writeFile(path: string, doc: string, how: FileChange = {}, init: Partial<FileRecord> = {}): Promise<{ rec: Rec<FileRecord>; created: boolean }> {
+    const p = normalizePath(path)
+    const prev = this.files.get(p)
+    if (prev) {
+      if (prev.value.blob) throw new Error(`${shown(p)} isn't a text file`)
+      const next = await this.fromDocument(prev.value, doc)
+      this.checkWritable(prev.value, next)
+      return { rec: await this.putFile(next, prev, how), created: false }
+    }
+    this.assertFree(p)
+    const t = now()
+    const next = await this.fromDocument(clean({ path: p, mimeType: 'text/markdown', pinned: false, ...init, createdAt: t, updatedAt: t }), doc)
+    return { rec: await this.putFile(next, undefined, how), created: true }
+  }
+
+  /** Change a file's text as the agent sees it (frontmatter included). */
+  async editDocument(path: string, edit: (doc: string) => string, how: FileChange = {}): Promise<Rec<FileRecord>> {
+    const p = normalizePath(path)
+    const prev = this.files.get(p)
+    if (!prev) throw new Error(this.missing(p))
+    if (prev.value.blob) throw new Error(`${shown(p)} isn't a text file`)
+    const doc = this.documentOf(prev.value)
+    const changed = edit(doc)
+    if (parseDocument(doc).front && !parseDocument(changed).front && /^---\s*$/m.test(changed))
+      throw new Error(`that edit would break ${shown(p)}'s frontmatter (the lines between the --- lines at the top); keep it first in the file`)
+    const next = await this.fromDocument(prev.value, changed)
+    this.checkWritable(prev.value, next)
+    return this.putFile(next, prev, how)
+  }
+
+  /** Delete a file, or a folder and everything in it. Each file's last text is kept as a revision, for undo. */
+  async deleteFiles(path: string, how: FileChange = {}): Promise<number> {
+    const p = normalizePath(path)
+    const recs = this.files.has(p) ? [this.files.get(p)!] : [...this.files.values()].filter((r) => r.value.path.startsWith(`${p}/`))
+    if (!recs.length) throw new Error(this.missing(p))
+    const fixed = recs.find((r) => r.value.readOnly)
+    if (fixed) throw new Error(`${shown(fixed.value.path)} is read-only, so it can't be deleted`)
+    for (const r of recs) {
+      await this.saveRevision(r, how, true)
+      if (r.collection === NSID.file) await this.repo.delete(NSID.file, r.rkey)
+      this.files.delete(r.value.path)
+    }
+    return recs.length
+  }
+
+  /** Move a file, or a folder and everything in it. */
+  async renameFiles(from: string, to: string, how: FileChange = {}): Promise<number> {
+    const a = normalizePath(from)
+    const b = normalizePath(to)
+    if (a === b) throw new Error('old_path and new_path are the same')
+    const single = this.files.get(a)
+    const recs = single ? [single] : [...this.files.values()].filter((r) => r.value.path.startsWith(`${a}/`))
+    if (!recs.length) throw new Error(this.missing(a))
+    if (!single && b.startsWith(`${a}/`)) throw new Error(`can't move ${shown(a)}/ into itself`)
+    const fixed = recs.find((r) => r.value.readOnly)
+    if (fixed) throw new Error(`${shown(fixed.value.path)} is read-only, so it can't be moved`)
+    const moves = recs.map((r) => ({ r, path: single ? b : `${b}/${r.value.path.slice(a.length + 1)}` }))
+    // Check every destination first, as if the moved files were already gone.
+    const moving = new Set(recs.map((r) => r.value.path))
+    for (const m of moves) {
+      normalizePath(m.path)
+      if (this.files.has(m.path) && !moving.has(m.path)) throw new Error(`${shown(m.path)} already exists`)
+      const parts = m.path.split('/')
+      for (let i = 1; i < parts.length; i++) {
+        const up = parts.slice(0, i).join('/')
+        if (this.files.has(up) && !moving.has(up)) throw new Error(`${shown(up)} is a file, so it can't hold ${shown(m.path)}`)
+      }
+      if (!single) continue
+      if (this.isFolder(m.path)) throw new Error(`${shown(m.path)} is a folder`)
+    }
+    for (const m of moves) await this.putFile({ ...m.r.value, path: m.path }, m.r, { ...how, revision: false })
+    return moves.length
+  }
+
+  /** A file as the agent reads it: frontmatter, then its text. */
+  documentOf(f: FileRecord): string {
+    return renderDocument(f, f.subject ? this.handles.get(f.subject) : undefined)
+  }
+
+  private missing(p: string): string {
+    return `The path ${shown(p)} does not exist. View ${FILE_ROOT}/ to list your files.`
+  }
+
+  /** Read a path: a file's text with line numbers, or a folder's listing. */
+  viewPath(path: unknown, range?: unknown): string {
+    const p = normalizePath(path ?? FILE_ROOT, { folder: true })
+    const f = this.files.get(p)
+    if (f) {
+      if (f.value.blob) return `${shown(p)} is a ${f.value.blob.mimeType} file of ${f.value.blob.size} bytes, with no text to show.`
+      const v = f.value
+      const flags = [`${(v.text ?? '').length}/${limitOf(v)} characters`, v.readOnly ? 'read-only: only its pinned line can change' : ''].filter(Boolean).join('; ')
+      return `${numbered(p, this.documentOf(v), range)}\n(${flags})`
+    }
+    if (p === '' || this.isFolder(p)) return listing(p, this.fileEntries())
+    throw new Error(this.missing(p))
+  }
+
+  /** The memory tool: view, create, str_replace, insert, delete, rename. */
+  async memoryTool(args: Record<string, unknown> | undefined, how: FileChange = {}): Promise<string> {
+    const size = (r: Rec<FileRecord>) => `${(r.value.text ?? '').length}/${limitOf(r.value)} characters`
+    const pinNote = (before: boolean | undefined, r: Rec<FileRecord>) =>
+      !!before === !!r.value.pinned ? '' : r.value.pinned ? ' Pinned: shown in full every turn from your next turn.' : ' Unpinned: listed by path from your next turn.'
+    const str = (k: string, required = true): string => {
+      const v = args?.[k]
+      if (typeof v === 'string') return v
+      if (!required && v === undefined) return ''
+      throw new Error(`${k} is required (a string)`)
+    }
+    switch (args?.command) {
+      case 'view':
+        return this.viewPath(args?.path, args?.view_range)
+      case 'create': {
+        const before = this.files.get(normalizePath(str('path')))?.value.pinned
+        const { rec, created } = await this.writeFile(str('path'), str('file_text'), how)
+        return `${created ? `File created successfully at: ${shown(rec.value.path)}` : `File ${shown(rec.value.path)} has been overwritten.`} (${size(rec)}).${pinNote(before, rec)}`
+      }
+      case 'str_replace': {
+        const p = normalizePath(str('path'))
+        const oldStr = str('old_str')
+        const newStr = str('new_str', false)
+        if (!oldStr) throw new Error('old_str is empty; give the exact text to replace')
+        const before = this.files.get(p)?.value.pinned
+        let line = 1
+        const rec = await this.editDocument(p, (doc) => {
+          const at = doc.indexOf(oldStr)
+          if (at < 0) throw new Error(`No replacement was performed, old_str \`${oldStr}\` did not appear verbatim in ${shown(p)}.`)
+          if (doc.indexOf(oldStr, at + 1) >= 0) {
+            const lines: number[] = []
+            for (let i = doc.indexOf(oldStr); i >= 0; i = doc.indexOf(oldStr, i + 1)) lines.push(doc.slice(0, i).split('\n').length)
+            throw new Error(`No replacement was performed. Multiple occurrences of old_str \`${oldStr}\` in lines: ${lines.join(', ')}. Include more of the text around it so it occurs once.`)
+          }
+          line = doc.slice(0, at).split('\n').length
+          return doc.slice(0, at) + newStr + doc.slice(at + oldStr.length)
+        }, how)
+        return `${snippet(p, this.documentOf(rec.value), line)}\n(${size(rec)}).${pinNote(before, rec)}`
+      }
+      case 'insert': {
+        const p = normalizePath(str('path'))
+        const text = str('insert_text')
+        const n = args?.insert_line
+        if (typeof n !== 'number' || !Number.isInteger(n) || n < 0) throw new Error('insert_line is the line to insert after: 0 for the top, up to the last line')
+        const before = this.files.get(p)?.value.pinned
+        const rec = await this.editDocument(p, (doc) => {
+          const lines = doc.split('\n')
+          if (n > lines.length) throw new Error(`insert_line is ${n}; ${shown(p)} has ${lines.length} lines`)
+          const front = parseDocument(doc).front ? lines.findIndex((l, i) => i > 0 && l.trimEnd() === '---') + 1 : 0
+          if (front && n < front && n === 0) throw new Error(`line 0 is above the frontmatter; insert after line ${front} to add to the top of the text`)
+          return [...lines.slice(0, n), ...text.replace(/\n$/, '').split('\n'), ...lines.slice(n)].join('\n')
+        }, how)
+        return `${snippet(p, this.documentOf(rec.value), n + 1)}\n(${size(rec)}).${pinNote(before, rec)}`
+      }
+      case 'delete': {
+        const p = normalizePath(str('path'))
+        const n = await this.deleteFiles(p, how)
+        return `Successfully deleted ${shown(p)}${n > 1 ? ` (${n} files)` : ''}. Its last text is kept as a revision.`
+      }
+      case 'rename': {
+        const a = normalizePath(str('old_path'))
+        const b = normalizePath(str('new_path'))
+        const n = await this.renameFiles(a, b, how)
+        return `Successfully renamed ${shown(a)} to ${shown(b)}${n > 1 ? ` (${n} files)` : ''}.`
+      }
+    }
+    throw new Error('command is one of view, create, str_replace, insert, delete, rename')
+  }
+
+  // ---- blocks, as files ------------------------------------------------------
+  // A block is a file's compatibility view: its label is the file's path without .md. The block_* tools, the
+  // ai.languid.memory.*Block methods and older clients read and write files through it, for one more release.
+
+  /** The files as blocks, by label: made on each read (no copy to go stale), so changes go through the files. */
+  get blocks(): Map<string, Rec<Block>> {
+    const out = new Map<string, Rec<Block>>()
+    for (const r of [...this.files.values()].sort((a, b) => (a.value.path < b.value.path ? -1 : 1))) {
+      if (r.value.blob) continue
+      const label = labelOf(r.value.path)
+      if (!out.has(label)) out.set(label, { uri: r.uri, cid: r.cid, collection: NSID.block, rkey: label, value: { $type: NSID.block, ...blockOf(r.value) } as Block })
+    }
+    return out
+  }
+
+  private writeBlock(b: Block, how: FileChange = {}) {
+    const rec = this.fileByLabel(b.label)
+    if (!rec) throw new Error(`no block "${b.label}"`)
+    return this.putFile(clean({ ...rec.value, text: b.value, description: b.description, pinned: b.pinned, limit: b.limit, readOnly: b.readOnly || undefined, subject: b.subject }), rec, how)
   }
 
   private editable(label: string): Block {
-    const rec = this.blocks.get(label)
-    if (!rec) throw new Error(`no block "${label}"; existing: ${[...this.blocks.keys()].join(', ')}`)
+    const rec = this.blocks.get(label) ?? (this.fileByLabel(label) ? this.blocks.get(labelOf(this.fileByLabel(label)!.value.path)) : undefined)
+    if (!rec) throw new Error(`no block "${label}"; existing: ${[...this.blocks.keys()].slice(0, 50).join(', ')}`)
     if (rec.value.readOnly) throw new Error(`block "${label}" is read-only`)
     return { ...rec.value }
   }
 
-  async appendBlock(label: string, text: string): Promise<Block> {
+  async appendBlock(label: string, text: string, how: FileChange = {}): Promise<Block> {
     const b = this.editable(label)
     b.value = b.value ? `${b.value}\n${text}` : text
-    await this.writeBlock(b)
+    await this.writeBlock(b, how)
     return b
   }
 
-  async replaceBlock(label: string, oldText: string, newText: string): Promise<Block> {
+  async replaceBlock(label: string, oldText: string, newText: string, how: FileChange = {}): Promise<Block> {
     const b = this.editable(label)
     const n = b.value.split(oldText).length - 1
     if (n !== 1) throw new Error(`the text to replace occurs ${n} times in ${b.label}; it must occur exactly once`)
     b.value = b.value.replace(oldText, () => newText)
-    await this.writeBlock(b)
+    await this.writeBlock(b, how)
     return b
   }
 
-  async rewriteBlock(label: string, value: string): Promise<Block> {
+  async rewriteBlock(label: string, value: string, how: FileChange = {}): Promise<Block> {
     const b = this.editable(label)
     b.value = value
-    await this.writeBlock(b)
+    await this.writeBlock(b, how)
     return b
   }
 
-  async createBlock(label: string, description: string, value: string, pinned: boolean, subject?: string): Promise<Block> {
+  async createBlock(label: string, description: string, value: string, pinned: boolean, subject?: string, how: FileChange = {}): Promise<Block> {
     if (!/^[A-Za-z0-9_-]{1,64}$/.test(label)) throw new Error('label: 1-64 letters, digits, dashes, underscores')
-    if (this.blocks.has(label)) throw new Error(`block "${label}" already exists`)
+    if (this.fileByLabel(label)) throw new Error(`block "${label}" already exists`)
     const did = subject ? await this.resolveSubject(subject) : undefined
-    const b: Block = { label, description, value, limit: 5000, readOnly: false, pinned, ...(did ? { subject: did } : {}), updatedAt: now() }
-    await this.writeBlock(b)
-    return b
+    const t = now()
+    const rec = await this.putFile(clean({ path: pathOfLabel(label), description, text: value, mimeType: 'text/markdown', pinned, subject: did, createdAt: t, updatedAt: t }), undefined, how)
+    return blockOf(rec.value)
   }
 
   /**
@@ -3824,23 +4214,25 @@ export class AgentStore {
    * works on read-only blocks too; pinning is about what the agent sees, not what the block says.
    * Returns whether anything changed.
    */
-  async pinBlock(label: string, pinned: boolean): Promise<boolean> {
+  async pinBlock(label: string, pinned: boolean, how: FileChange = {}): Promise<boolean> {
     if (typeof pinned !== 'boolean') throw new Error('pinned is required (true or false)')
-    const rec = this.blocks.get(label)
-    if (!rec) throw new Error(`no block "${label}"; existing: ${[...this.blocks.keys()].join(', ')}`)
-    if (rec.value.pinned === pinned) return false
-    await this.writeBlock({ ...rec.value, pinned })
+    const rec = this.fileByLabel(label)
+    if (!rec) throw new Error(`no block "${label}"; existing: ${[...this.blocks.keys()].slice(0, 50).join(', ')}`)
+    if (!!rec.value.pinned === pinned) return false
+    await this.putFile({ ...rec.value, pinned }, rec, { ...how, revision: false })
     return true
   }
 
   protected async runHarnessTool(tool: string, args: any): Promise<string> {
     const size = (b: Block) => `${b.value.length}/${b.limit} chars`
     switch (tool) {
+      case 'memory':
+        return this.memoryTool(args)
       case 'block_read': {
         if (typeof args?.label !== 'string' || !args.label) throw new Error('label is required')
-        const rec = this.blocks.get(args.label)
-        if (!rec) throw new Error(`no block "${args.label}"; existing: ${[...this.blocks.keys()].join(', ')}`)
-        const b = rec.value
+        const rec = this.fileByLabel(args.label)
+        if (!rec) throw new Error(`no block "${args.label}"; existing: ${[...this.blocks.keys()].slice(0, 50).join(', ')}`)
+        const b = blockOf(rec.value)
         const about = b.subject ? `, about ${this.handles.get(b.subject) ?? b.subject} (${this.relationOf(b.subject)})` : ''
         return `${b.label} (${b.pinned ? 'pinned' : 'unpinned'}, ${size(b)}${b.readOnly ? ', read-only' : ''}${about})\ndescription: ${b.description}\n\n${b.value}`
       }
@@ -3862,12 +4254,62 @@ export class AgentStore {
       }
       case 'block_pin': {
         const changed = await this.pinBlock(args.label, args.pinned)
-        const b = this.blocks.get(args.label)!.value
+        const b = blockOf(this.fileByLabel(args.label)!.value)
         const what = b.pinned ? `pinned ${b.label}: shown in full every turn from your next turn (${size(b)})` : `unpinned ${b.label}: listed by label only; read it with block_read`
         return changed ? what : `${b.label} was already ${b.pinned ? 'pinned' : 'unpinned'}; nothing changed`
       }
     }
     throw new Error(`unknown harness tool ${tool}`)
+  }
+}
+
+/** Who changed a file and through what; `revision: false` saves no revision (a pin, a move, Languid's own notes). */
+export interface FileChange {
+  by?: string
+  via?: RevisionVia
+  revision?: boolean
+}
+
+/** A revision as listed: everything but its text. */
+export interface RevisionEntry {
+  rkey: string
+  file: string
+  path: string
+  chars: number
+  by: string
+  via: RevisionVia
+  createdAt: string
+  undoneAt?: string
+  deleted?: boolean
+}
+
+/** A file without empty optional fields, so records stay small and compare equal. */
+function clean(f: FileRecord): FileRecord {
+  const out = { ...f } as Record<string, unknown>
+  for (const k of ['description', 'subject', 'props', 'readOnly', 'limit', 'block', 'imported']) {
+    const v = out[k]
+    if (v === undefined || v === '' || v === false || (k === 'props' && (!v || !Object.keys(v as object).length))) delete out[k]
+  }
+  return out as unknown as FileRecord
+}
+
+/** Whether a change touches what a revision keeps (text, description, pin, props). */
+function contentChanged(a: FileRecord, b: FileRecord): boolean {
+  return (a.text ?? '') !== (b.text ?? '') || (a.description ?? '') !== (b.description ?? '') || !!a.pinned !== !!b.pinned || JSON.stringify(a.props ?? {}) !== JSON.stringify(b.props ?? {})
+}
+
+/** A file as a block: its label is its path without .md. */
+export function blockOf(f: FileRecord): Block {
+  return {
+    label: labelOf(f.path),
+    description: f.description ?? '',
+    value: f.text ?? '',
+    limit: limitOf(f),
+    readOnly: f.readOnly === true,
+    pinned: f.pinned === true,
+    ...(f.subject ? { subject: f.subject } : {}),
+    ...(f.imported ? { imported: f.imported } : {}),
+    updatedAt: f.updatedAt,
   }
 }
 

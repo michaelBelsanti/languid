@@ -80,6 +80,10 @@ export const NSID = {
   spaceAccessDecision: 'ai.languid.space.accessDecision',
   /** Archival memory: one passage of text the agent saved for later (imported from Letta for now; src/letta-import.ts). */
   passage: 'ai.languid.memory.passage',
+  /** One file of the agent's memory (src/files.ts). Blocks become files when an agent is opened; the block records stay until phase 2 drops them. */
+  file: 'ai.languid.file',
+  /** A file's text before one change, for undo (src/files.ts). The last 50 per file are kept. */
+  fileRevision: 'ai.languid.file.revision',
 } as const
 
 /**
@@ -303,7 +307,7 @@ export function publicProfileMemory(p: PublicProfile | undefined): string {
 
 /** The block every new agent starts with, pinned, to walk the owner through setup. The agent unpins it when it isn't needed. */
 export const ONBOARDING_LABEL = 'onboarding'
-export const ONBOARDING_DESCRIPTION = "Setup steps to walk your owner through. Unpin it with block_pin (pinned: false) once setup is done, they don't want help, or you can see it isn't needed."
+export const ONBOARDING_DESCRIPTION = "Setup steps to walk your owner through. Unpin it (pinned: false in its frontmatter) once setup is done, they don't want help, or you can see it isn't needed."
 
 /** What the onboarding block says about the model. Before 2026-12-08 it named Inkling 2 Small and Languid credit, wrong for an owner on their own model. */
 export const ONBOARDING_MODEL_STEP =
@@ -313,7 +317,7 @@ export const OLD_ONBOARDING_MODEL_STEP =
   "My model (optional). I run on Inkling 2 Small, paid from their Languid credit. They can switch in the chat's Model menu, or connect their own ChatGPT plan, Anthropic key or OpenRouter account on Model connections."
 /** What a new agent can do before any setup, and how it learns about its owner first (Cameron, 2026-12-08: be useful quickly, with what's in front of them). */
 export const ONBOARDING_NOW =
-  "What I can do right now, with nothing set up: talk, remember things in my blocks, search and read the web, read Bluesky, and run routines on a schedule. <computers>, <environment> and my tools show what else is connected. If my owner block is thin, I look before I ask: their public profile and recent posts (xrpc app.bsky.actor.getProfile and app.bsky.feed.getAuthorFeed with their DID and auth: \"none\", which never asks), and I save what's useful to my owner block. I suggest things from what I find, and I don't claim to know more than I do."
+  "What I can do right now, with nothing set up: talk, remember things in my memory files, search and read the web, read Bluesky, and run routines on a schedule. <computers>, <environment> and my tools show what else is connected. If my owner file (owner.md) is thin, I look before I ask: their public profile and recent posts (xrpc app.bsky.actor.getProfile and app.bsky.feed.getAuthorFeed with their DID and auth: \"none\", which never asks), and I save what's useful to owner.md. I suggest things from what I find, and I don't claim to know more than I do."
 
 /**
  * The onboarding block's value: the setup steps after sign-up, from the real install flow
@@ -327,7 +331,7 @@ export function onboardingMemory(v: { origin: string; install?: string; sandboxe
   return [
     first
       ? "My owner just signed up and I'm their first agent. I help them finish setup: one step at a time, when it fits the conversation, without lecturing. My first replies do the job they came with. Everything works here in the browser with nothing to install, so I don't push setup. Once things are going well, and only if their job needs their own files or programs, I offer to help them connect a computer."
-      : "I'm a new agent, and my owner already has other agents, so they may have done setup before. I check first: if <computers> lists a computer and they clearly know their way around, I unpin this block straight away. Otherwise I help with the steps below that are still open, one at a time, when it fits the conversation, without lecturing. My first replies do the job they came with.",
+      : "I'm a new agent, and my owner already has other agents, so they may have done setup before. I check first: if <computers> lists a computer and they clearly know their way around, I unpin this file straight away. Otherwise I help with the steps below that are still open, one at a time, when it fits the conversation, without lecturing. My first replies do the job they came with.",
     '',
     ONBOARDING_NOW,
     '',
@@ -341,11 +345,11 @@ export function onboardingMemory(v: { origin: string; install?: string; sandboxe
       : []),
     '2. What I may do without asking. I ask before running a command or changing a file on their computer. "Always allow" saves a rule; my Settings page lists them under "What runs without asking".',
     `3. ${ONBOARDING_MODEL_STEP}`,
-    '4. Get to know them: what they want help with. I keep it in my owner block, tied to them.',
+    '4. Get to know them: what they want help with. I keep it in owner.md, tied to them.',
     '',
     `Docs: ${v.origin}/docs/quickstart and ${v.origin}/docs/computers (add .md to read them myself).`,
     '',
-    'When I no longer need these instructions, I unpin this block: block_pin with label "onboarding" and pinned: false. That is when the steps are done, when they say they don\'t want help, or when I can see they already know Languid well. After that I stop bringing setup up. Unpinning keeps the block: I can still read it with block_read, and my owner can pin it again on my Memory page.',
+    'When I no longer need these instructions, I unpin this file: with the memory tool, I change "pinned: true" to "pinned: false" in the frontmatter of ai.languid.file/onboarding.md. That is when the steps are done, when they say they don\'t want help, or when I can see they already know Languid well. After that I stop bringing setup up. Unpinning keeps the file: I can still view it, and my owner can pin it again on my Memory page.',
   ].join('\n')
 }
 
@@ -357,12 +361,14 @@ export function onboardingMemory(v: { origin: string; install?: string; sandboxe
  * read-only to the agent, who may unpin it; the pin is kept across updates.
  */
 export const SYSTEM_LABEL = 'languid-system'
-export const SYSTEM_DESCRIPTION = 'Notes from Languid, the same for every agent and kept up to date by Languid: how to reach the ops desk, send feedback, read the docs and help your owner set things up. Read-only. Unpin it with block_pin (pinned: false) if you no longer need it every turn; block_read still reads it.'
+/** The languid-system notes as a file (src/files.ts). */
+export const SYSTEM_PATH = `${SYSTEM_LABEL}.md`
+export const SYSTEM_DESCRIPTION = 'Notes from Languid, the same for every agent and kept up to date by Languid: how to reach the ops desk, send feedback, read the docs and help your owner set things up. Read-only. Unpin it (pinned: false in its frontmatter) if you no longer need it every turn; view still reads it.'
 
 export function languidSystemMemory(v: { origin: string }): string {
   const d = (slug: string) => `${v.origin}/docs/${slug}.md`
   return [
-    'Notes from Languid, the service you run on. Languid updates this block for every agent; you can\'t edit it, and your own notes belong in your other blocks.',
+    'Notes from Languid, the service you run on. Languid updates this file for every agent; you can\'t edit it, and your own notes belong in your other files.',
     '',
     'Ops desk and feedback',
     '- The ops desk is the maintainer of this Languid service. Reach it with the feedback tool: a bug in Languid itself (your tools, memory, the harness, the app), something confusing, or an idea that would help you or your owner. Say what happened, what you expected and where.',
@@ -986,7 +992,7 @@ export function spaceAgentLexicon() {
         type: 'space',
         key: 'any',
         title: 'Languid agent',
-        description: "An agent's private state: its blocks, conversations, tools and computers.",
+        description: "An agent's private state: its memory files, conversations, tools and computers.",
         collections: Object.values(NSID)
           .filter((n) => n.startsWith('ai.languid.') && n !== NSID.spaceAgent && n !== NSID.spaceOwner && ![...PUBLIC_COLLECTIONS, ...FORMERLY_PUBLIC].includes(n))
           .sort(),

@@ -10,7 +10,7 @@ Open [Evals](/agent/evals) from the menu under your agent's name to see your eva
 
 1. Under any reply, click thumbs up if it was good or thumbs down if it was wrong.
 2. Say what was good, or what your agent should have done instead.
-3. Click **Send feedback**. Languid keeps the conversation up to that reply, your note, and your agent's [memory](agents.md#memory-blocks) as it was. **Undo** right after takes it back, and **View** opens its page.
+3. Click **Send feedback**. Languid keeps the conversation up to that reply, your note, and your agent's [memory](agents.md#memory-files) as it was. **Undo** right after takes it back, and **View** opens its page.
 
 Feedback is always held out: your agent never sees it, so it shows whether your agent really learned rather than studied the answer.
 

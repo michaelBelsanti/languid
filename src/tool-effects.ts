@@ -25,6 +25,7 @@ export const TOOL_EFFECTS: Readonly<Record<string, SideEffects>> = {
   // Scripts: queries run; in an eval run every write but the agent's own records answers as if done (codemode.ts evalWriteAllowed).
   xrpc: 'scratch',
   // The agent's own memory and tasks: in a trial, its scratch copy.
+  memory: 'scratch',
   block_append: 'scratch',
   block_replace: 'scratch',
   block_rewrite: 'scratch',

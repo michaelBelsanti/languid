@@ -27,8 +27,10 @@ const ref = (r: { uri: string; cid: string }): StrongRef => ({ uri: r.uri, cid: 
 
 // ---- permissions ------------------------------------------------------------------------------
 
-/** "Edit memory": the block methods, and with them the block_* tools. */
-export const EDIT_MEMORY = 'ai.languid.memory.*Block'
+/** "Edit memory": the file methods, and with them the memory tool's changes. */
+export const EDIT_MEMORY = 'ai.languid.file.*'
+/** "Edit memory" in routines saved before memory was files: the block methods. It still lets the memory tool write. */
+export const LEGACY_EDIT_MEMORY = 'ai.languid.memory.*Block'
 /** "Read records": reads of the agent's space and the network. */
 export const READ_RECORDS = ['com.atproto.repo.getRecord', 'com.atproto.repo.listRecords', 'com.atproto.repo.describeRepo', 'ai.languid.memory.searchRecords']
 
@@ -56,7 +58,7 @@ export function permissionsFrom(may: { editMemory?: boolean; askMemory?: boolean
 /** The checkboxes a Machine's rules amount to, for the form. `other`: rules the form doesn't make (set over XRPC). */
 export function mayOf(m: Pick<Machine, 'permissions'>) {
   const rules = m.permissions?.rules ?? []
-  const memory = rules.find((r) => r.method === EDIT_MEMORY && !r.collection && !r.rkey && !r.repo)
+  const memory = rules.find((r) => (r.method === EDIT_MEMORY || r.method === LEGACY_EDIT_MEMORY) && !r.collection && !r.rkey && !r.repo)
   const reads = READ_RECORDS.every((method) => rules.some((r) => r.method === method && r.effect === 'allow' && !r.collection && !r.rkey && !r.repo))
   const plain = (r: PolicyRule, method: string) => r.method === method && r.effect === 'allow' && !r.collection && !r.rkey && !r.repo
   const web = rules.find((r) => plain(r, SEARCH_WEB))
@@ -154,7 +156,20 @@ const evalProposeRequest = { method: EVAL_PROPOSE_METHOD, repo: 'self' as const,
 
 const blockRequest = (method: string) => ({ method, repo: 'self' as const, collection: NSID.block, write: true })
 const blockReadRequest = { method: 'com.atproto.repo.getRecord', repo: 'self' as const, collection: NSID.block, write: false }
-const BLOCK_SHAPE = { collection: true, repos: ['self' as const] }
+const fileRequest = (method: string, write: boolean) => ({ method, repo: 'self' as const, collection: NSID.file, write })
+/** The file method each memory tool command is decided by. */
+const MEMORY_COMMANDS: Record<string, string> = { view: 'ai.languid.file.read', create: 'ai.languid.file.write', str_replace: 'ai.languid.file.edit', insert: 'ai.languid.file.edit', delete: 'ai.languid.file.delete', rename: 'ai.languid.file.move' }
+/** The more permissive effect: either the file rules or the block rules a routine was saved with may allow it. */
+const RANK: Record<Effect, number> = { deny: 0, approve: 1, allow: 2 }
+const either = (a: Effect, b: Effect): Effect => (RANK[a] >= RANK[b] ? a : b)
+/** What a memory tool call's command may do under `policy`. A block rule from before files counts too. */
+export function memoryEffect(policy: Policy, command: unknown): Effect {
+  const method = typeof command === 'string' ? MEMORY_COMMANDS[command] : undefined
+  if (!method) return 'deny'
+  if (command === 'view') return either(decide(policy, fileRequest(method, false)).effect, decide(policy, blockReadRequest).effect)
+  return either(decide(policy, fileRequest(method, true)).effect, decide(policy, blockRequest('ai.languid.memory.editBlock')).effect)
+}
+const memoryVisible = (policy: Policy) => Object.keys(MEMORY_COMMANDS).some((c) => memoryEffect(policy, c) !== 'deny')
 
 /** Whether the agent can send feedback, and read the maintainer's inbox and ops log (the harness's FeedbackSink, src/store.ts). */
 export type MachineFeedback = { inbox?: unknown; opsLog?: unknown; issues?: unknown } | undefined
@@ -170,10 +185,10 @@ export type MachineFeedback = { inbox?: unknown; opsLog?: unknown; issues?: unkn
  * Never feedback_share: that needs the owner in conversation.
  */
 export function machineToolNames(policy: Policy, feedback?: MachineFeedback): string[] {
-  const out = Object.entries(BLOCK_TOOLS).filter(([, method]) => visible(policy, method, BLOCK_SHAPE)).map(([name]) => name)
-  if (decide(policy, blockReadRequest).effect !== 'deny') out.push('block_read')
+  const out: string[] = memoryVisible(policy) ? ['memory'] : []
   const blockMethods = new Set(Object.values(BLOCK_TOOLS))
-  if (visibleMethods(policy).some((m) => !blockMethods.has(m.nsid) && m.nsid !== EVAL_PROPOSE_METHOD)) out.push('xrpc')
+  // The file methods are the memory tool's; they don't bring xrpc on their own.
+  if (visibleMethods(policy).some((m) => !blockMethods.has(m.nsid) && !m.nsid.startsWith('ai.languid.file.') && m.nsid !== EVAL_PROPOSE_METHOD)) out.push('xrpc')
   for (const [tool, nsid] of Object.entries(METHOD_TOOLS)) {
     if (tool === 'eval_propose') {
       if (decide(policy, evalProposeRequest).effect !== 'deny') out.push(tool)
@@ -192,8 +207,9 @@ export function machineTools(policy: Policy, feedback?: MachineFeedback): Tool[]
 }
 
 /** What happens to a call of `tool` under `policy`. xrpc scripts are checked per method as they run. */
-export function toolEffect(policy: Policy, tool: string, feedback?: MachineFeedback): Effect {
-  if (tool === 'block_read') return decide(policy, blockReadRequest).effect
+export function toolEffect(policy: Policy, tool: string, feedback?: MachineFeedback, args?: unknown): Effect {
+  if (tool === 'memory') return memoryEffect(policy, (args as { command?: unknown } | undefined)?.command)
+  if (tool === 'block_read') return memoryEffect(policy, 'view')
   if (tool === 'xrpc') return machineToolNames(policy).includes('xrpc') ? 'allow' : 'deny'
   // Proposing a change from an eval run always asks the owner, never auto-applies in a Machine run.
   if (tool === 'eval_propose') return decide(policy, evalProposeRequest).effect === 'deny' ? 'deny' : 'approve'
@@ -201,7 +217,7 @@ export function toolEffect(policy: Policy, tool: string, feedback?: MachineFeedb
   if (tool === 'feedback' || tool === 'feedback_inbox' || tool === 'ops_log') return machineToolNames(policy, feedback).includes(tool) ? 'allow' : 'deny'
   if (tool === 'ops_issue') return machineToolNames(policy, feedback).includes(tool) ? machineRulesEffect(policy, opsIssueRequest) : 'deny'
   const method = BLOCK_TOOLS[tool]
-  return method ? decide(policy, blockRequest(method)).effect : 'deny'
+  return method ? either(decide(policy, blockRequest(method)).effect, decide(policy, fileRequest('ai.languid.file.write', true)).effect) : 'deny'
 }
 
 // ---- validation -------------------------------------------------------------------------------
@@ -209,14 +225,14 @@ export function toolEffect(policy: Policy, tool: string, feedback?: MachineFeedb
 export const MEMORY_MACHINE = {
   name: 'Memory',
   goal:
-    'A conversation just went quiet. Review the new messages and update your blocks with durable facts worth keeping: ' +
+    'A conversation just went quiet. Review the new messages and update your memory files with durable facts worth keeping: ' +
     'facts about your owner and their work, decisions, preferences, commitments, and anything you were asked to remember.\n\n' +
     'Rules:\n' +
-    '- Fix or replace facts that are now wrong; prefer block_replace or block_append over block_rewrite.\n' +
-    '- Check relevant unpinned blocks with block_read before creating a new block so you do not duplicate topics.\n' +
-    '- Keep pinned blocks short and well below their character limits; put detailed or topic-specific notes in unpinned blocks.\n' +
+    '- Fix or replace facts that are now wrong; prefer str_replace or insert over rewriting a whole file with create.\n' +
+    '- View files whose path or description fits before creating a new one, so you do not duplicate topics.\n' +
+    '- Keep pinned files short and well below their character limits; put detailed or topic-specific notes in files that are not pinned.\n' +
     '- Date time-sensitive facts (YYYY-MM-DD) so later runs know what supersedes what.\n' +
-    '- Skip chatter, ephemeral task output, and facts already in your blocks. If nothing is worth keeping, change nothing.',
+    '- Skip chatter, ephemeral task output, and facts already in your files. If nothing is worth keeping, change nothing.',
   trigger: { type: 'threadSettled', quietMinutes: DEFAULT_QUIET_MINUTES } as MachineTrigger,
   permissions: permissionsFrom({ editMemory: true, readRecords: true }),
 }
@@ -224,13 +240,13 @@ export const MEMORY_MACHINE = {
 export const MEMORY_CONSOLIDATOR = {
   name: 'Memory consolidator',
   goal:
-    'Periodic memory hygiene. Review your blocks—both pinned and unpinned (read unpinned blocks with block_read)—and clean them up across threads.\n\n' +
+    'Periodic memory hygiene. Review your memory files, pinned and not (view the ones listed in <files>), and clean them up across threads.\n\n' +
     'Rules:\n' +
-    '- Merge duplicate facts across blocks and resolve contradictions (newer dated facts win).\n' +
-    '- Tighten verbose blocks and anything nearing its character limit; move detailed reference material out of pinned blocks into unpinned topic blocks.\n' +
-    '- Unpin blocks that no longer need to be in every turn, and pin anything genuinely needed every turn.\n' +
-    '- Never drop facts that are still current, and never edit read-only blocks.\n' +
-    '- If your blocks are already clean and well within their limits, change nothing.',
+    '- Merge duplicate facts across files and resolve contradictions (newer dated facts win).\n' +
+    '- Tighten verbose files and anything nearing its character limit; move detailed reference material out of pinned files into topic files that are not pinned.\n' +
+    '- Unpin files that no longer need to be in every turn, and pin anything genuinely needed every turn.\n' +
+    '- Never drop facts that are still current, and never edit read-only files.\n' +
+    '- If your files are already clean and well within their limits, change nothing.',
   dailyRuns: 5,
   permissions: permissionsFrom({ editMemory: true, readRecords: true }),
 }
@@ -992,7 +1008,22 @@ export function blockChanges(
   const ok = new Set(results.filter((r) => !r.value.isError).map((r) => r.value.call))
   const byLabel = new Map<string, BlockChange['action']>()
   for (const c of calls) {
-    if (c.value.thread !== thread || !(c.value.tool in BLOCK_TOOLS) || !ok.has(c.rkey)) continue
+    if (c.value.thread !== thread || !ok.has(c.rkey)) continue
+    if (c.value.tool === 'memory') {
+      let a: { command?: string; path?: unknown; new_path?: unknown } | undefined
+      try {
+        a = JSON.parse(c.value.argumentsJson)
+      } catch {
+        continue
+      }
+      const what: BlockChange['action'] | undefined = a?.command === 'create' ? 'created' : ['str_replace', 'insert', 'rename', 'delete'].includes(a?.command ?? '') ? 'updated' : undefined
+      const p = typeof (a?.path ?? a?.new_path) === 'string' ? String(a?.path ?? a?.new_path).replace(/^\/?ai\.languid\.file\//, '') : ''
+      if (!what || !p) continue
+      const prev = byLabel.get(p)
+      if (!prev || CHANGE_RANK[what] >= CHANGE_RANK[prev]) byLabel.set(p, what)
+      continue
+    }
+    if (!(c.value.tool in BLOCK_TOOLS)) continue
     let args: any
     try {
       args = JSON.parse(c.value.argumentsJson)

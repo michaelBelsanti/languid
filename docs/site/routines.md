@@ -78,7 +78,7 @@ A routine uses your agent's model unless you pick another. [Credit](/settings/cr
 
 ## Memory after conversations
 
-Your agent saves what's worth remembering to their [memory](agents.md#memory-blocks) after a conversation goes quiet for 30 minutes. This is the setting **Update memory after conversations** in your agent's [Settings](/agent/settings), under **Threads**, and it's on by default. It no longer appears in the list of routines.
+Your agent saves what's worth remembering to their [memory](agents.md#memory-files) after a conversation goes quiet for 30 minutes. This is the setting **Update memory after conversations** in your agent's [Settings](/agent/settings), under **Threads**, and it's on by default. It no longer appears in the list of routines.
 
 ## Machines and Wake-ups are now Routines
 

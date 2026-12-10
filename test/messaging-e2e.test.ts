@@ -108,7 +108,7 @@ test('people other than the owner message an agent through the owner’s list', 
   // The sender's thread is a visitor's: no computers, no memory writes, and the agent knows who it talks to.
   const system = seen.messages[0]
   const names = (system.toolsAdded ?? []).map((x: Json) => x.name)
-  assert.ok(names.includes('block_read'), names.join(','))
+  assert.ok(names.includes('memory'), names.join(','))
   for (const gone of ['block_replace', 'bash', 'task', 'send_message']) assert.ok(!names.includes(gone), `${gone} in ${names.join(',')}`)
   const prompt = typeof system.content === 'string' ? system.content : JSON.stringify(system.content)
   assert.match(prompt, /<visitor>[^]*not with your owner/)

@@ -149,11 +149,11 @@ A thread is one conversation with your agent. Each pi session, browser chat, and
 - **Named for you.** Languid titles each new chat from its first message. The title is written by Inkling 2 Small and costs a little [credit](models.md#pay-with-languid-credit). Turn off **Auto-title chats** in [Settings → Models](/settings/models#background) to keep the first message as its name, and use `/rename` to name one yourself.
 - **See every thread.** The **Threads** page (`/agents/<handle>/threads`) lists them all, with a search box and **Archived**.
 - **Find any thread.** **Threads** in the rail opens a page with every thread, newest first, a search box and Active or Archived. `⌘K` (`Ctrl+K`), or the search button in the chat's header, searches the names and messages of your agent's threads, archived ones too, without leaving the page. If nothing matches, Enter starts a new thread with what you typed.
-- **Archive.** In the `⌘K` palette, the archive button on a thread's row (or `⌘⌫` on the one picked) hides it from the list; so does the archive button on a row of the **Threads** page, and **Archive** in the menu under the thread's name in the chat. **Undo** stays until you use it or leave the page. A new message in it brings it back. Restore or delete archived threads under [Settings → Archived threads](/agent/settings?tab=threads#archived). Deleting a thread can't be undone. Your agent's memory blocks keep what they learned from it.
+- **Archive.** In the `⌘K` palette, the archive button on a thread's row (or `⌘⌫` on the one picked) hides it from the list; so does the archive button on a row of the **Threads** page, and **Archive** in the menu under the thread's name in the chat. **Undo** stays until you use it or leave the page. A new message in it brings it back. Restore or delete archived threads under [Settings → Archived threads](/agent/settings?tab=threads#archived). Deleting a thread can't be undone. Your agent's memory files keep what they learned from it.
 - **Waiting on your answer.** When your agent's reply asks you something it can't go on without, your agent's memory update after conversations, and Machines that run after a conversation goes quiet, leave that thread alone until you write in it again. **Waiting for approval** shows only when something waits on your decision in your [Inbox](/inbox).
 - **Pick up anywhere.** In pi, `/threads` lists every thread, from any computer or the browser; `/threads new` starts one.
 
-Your agent's [memory blocks](#memory-blocks) carry across all threads.
+Your agent's [memory files](#memory-files) carry across all threads.
 
 ## Use the browser chat
 
@@ -174,38 +174,41 @@ Your agent's [memory blocks](#memory-blocks) carry across all threads.
 
 Your agent sees images only on a [model](models.md) that reads them; otherwise the chat says so.
 
-## Memory blocks
+## Memory files
 
-A memory block is a labelled piece of text that your agent reads and edits, such as notes about you. A new agent has these:
+Your agent's memory is a set of files in your agent's private space, under `ai.languid.file`. Your agent reads and changes them with the memory tool. Folders come from paths, like `people/alice.bsky.social.md`.
 
-| block | what it's for | pinned |
+<!-- memory-map -->
+
+A new agent starts with these files:
+
+| file | what it's for | pinned |
 |---|---|---|
-| `persona` | who your agent is and how they work | yes |
-| `owner` | notes about you | yes |
-| `notes` | longer-lived facts not needed every turn | no |
+| `persona.md` | who your agent is and how they work | yes |
+| `owner.md` | notes about you | yes |
+| `notes.md` | longer-lived facts not needed every turn | no |
+| `onboarding.md` | the setup steps, starting with connecting a [computer](computers.md) | yes, until setup is done |
+| `languid-system.md` | notes from Languid on feedback, these docs and setting up [routines](routines.md); read only | yes |
 
-Two more start pinned:
+- **Pinned:** your agent sees the whole file every turn, in every thread.
+- **Not pinned:** your agent sees the path and description, and opens the file when needed.
+- **Frontmatter:** the lines at the top of each file hold its description, whether it's pinned, who it's about, and any keys your agent adds. Files in one folder with the same keys work as a table.
+- **History:** each change keeps the text before it, the last 50 per file, so a change can be undone.
 
-- `onboarding`: the setup steps, starting with connecting a [computer](computers.md). Your agent unpins it when you finish or skip setup, or right away when you've set up Languid with another agent.
-- `languid-system`: notes from Languid on reaching the Languid maintainer, sending feedback, reading these docs and helping you set up computers and [routines](routines.md). Languid keeps it up to date for every agent, and your agent can't edit it. Your agent can unpin it to save context.
+What you wrote in [About you](/profile), or your answers in Getting to know you before you write there, starts `owner.md` for every agent you have. When you save About you, it changes there too; your agent's own notes after it stay.
 
-- **Pinned:** your agent sees the whole block every turn, in every thread.
-- **Unpinned:** your agent sees only the label and description, and reads the whole block when needed. This keeps each turn's prompt shorter.
-
-What you wrote in [About you](/profile), or your answers in Getting to know you before you write there, starts the `owner` block of every agent you have. When you save About you, it changes there too; your agent's own notes after it stay.
-
-To add something, tell your agent: "Remember that I deploy from a worktree." To read blocks, or pin and unpin them, open [Memory](/agent/memory).
+To add something, tell your agent: "Remember that I deploy from a worktree." To read files, pin or unpin them, or correct one, open [Memory](/agent/memory).
 
 ## Write your agent's instructions
 
-Instructions are your agent's system prompt: text the model reads at the start of every turn, before the pinned blocks. Edit them under [Settings → Instructions](/agent/settings?tab=general#instructions).
+Instructions are your agent's system prompt: text the model reads at the start of every turn, before the pinned files. Edit them under [Settings → Instructions](/agent/settings?tab=general#instructions).
 
 - **Instructions** say how your agent behaves.
-- **Memory blocks** hold facts and notes. Your agent updates them.
+- **Memory files** hold facts and notes. Your agent updates them.
 
 ## What happens when a thread gets long
 
-Every model can read only so much text at once (its context window). When a thread nears that limit, Languid writes a summary of the older messages and sends the model the summary in their place. You still see every message in the thread. Before summarizing, Languid warns your agent so they can save anything important to their memory blocks. If a model still turns a request down as too long, Languid summarizes to the size it names and tries once more.
+Every model can read only so much text at once (its context window). When a thread nears that limit, Languid writes a summary of the older messages and sends the model the summary in their place. You still see every message in the thread. Before summarizing, Languid warns your agent so they can save anything important to their memory files. If a model still turns a request down as too long, Languid summarizes to the size it names and tries once more.
 
 - **Summarize now:** type `/compact` in pi.
 - **Tune when:** [Settings → Long threads](/agent/settings?tab=threads#long-threads).

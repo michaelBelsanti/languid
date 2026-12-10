@@ -1,0 +1,28 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.file.revision",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "tid",
+      "description": "A file's text before one change, in the agent's private space, so the change can be undone. The last 50 are kept per file.",
+      "record": {
+        "type": "object",
+        "required": ["file", "path", "text", "by", "via", "createdAt"],
+        "properties": {
+          "file": { "type": "string", "format": "at-uri", "description": "The ai.languid.file record." },
+          "path": { "type": "string", "maxLength": 512, "description": "The file's path when it changed." },
+          "text": { "type": "string", "maxLength": 400000, "description": "The text before the change." },
+          "description": { "type": "string", "maxLength": 2000 },
+          "pinned": { "type": "boolean" },
+          "props": { "type": "unknown" },
+          "deleted": { "type": "boolean", "description": "The change deleted the file." },
+          "by": { "type": "string", "format": "did", "description": "Who made the change." },
+          "via": { "type": "string", "knownValues": ["agent", "web", "api", "correction", "migration"] },
+          "undoneAt": { "type": "string", "format": "datetime", "description": "When this revision was restored." },
+          "createdAt": { "type": "string", "format": "datetime" }
+        }
+      }
+    }
+  }
+}

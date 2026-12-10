@@ -53,7 +53,7 @@ test('every agent gets the languid-system block on load, and keeps their pin whe
   assert.equal(b.value, v1)
   assert.equal(b.pinned, true)
   assert.equal(b.readOnly, true)
-  assert.match(h.renderSystemPrompt(), /<block label="languid-system"[^>]*read_only="true">/)
+  assert.match(h.renderSystemPrompt(), /<file path="ai\.languid\.file\/languid-system\.md"[^>]*read_only="true">/)
   await assert.rejects(h.rewriteBlock(SYSTEM_LABEL, 'mine now'), /read-only/)
   const cid = h.blocks.get(SYSTEM_LABEL)!.cid
 
@@ -62,8 +62,8 @@ test('every agent gets the languid-system block on load, and keeps their pin whe
   assert.equal(again.blocks.get(SYSTEM_LABEL)!.cid, cid)
 
   // A Machine run lists it instead of showing it in full.
-  assert.doesNotMatch(again.renderSystemPrompt({ machine: { policy: again.policy() } }), /<block label="languid-system"/)
-  assert.match(again.renderSystemPrompt({ machine: { policy: again.policy() } }), /- languid-system \(/)
+  assert.doesNotMatch(again.renderSystemPrompt({ machine: { policy: again.policy() } }), /<file path="ai\.languid\.file\/languid-system\.md"/)
+  assert.match(again.renderSystemPrompt({ machine: { policy: again.policy() } }), /ai\.languid\.file\/languid-system\.md \(/)
 
   // The agent unpins it; Languid's next text reaches them and the block stays unpinned.
   await again.pinBlock(SYSTEM_LABEL, false)
@@ -71,7 +71,7 @@ test('every agent gets the languid-system block on load, and keeps their pin whe
   const updated = await open(v2)
   assert.equal(updated.blocks.get(SYSTEM_LABEL)!.value.value, v2)
   assert.equal(updated.blocks.get(SYSTEM_LABEL)!.value.pinned, false)
-  assert.doesNotMatch(updated.renderSystemPrompt(), /<block label="languid-system"/)
+  assert.doesNotMatch(updated.renderSystemPrompt(), /<file path="ai\.languid\.file\/languid-system\.md"/)
 
   // web_fetch reads Languid's own docs without asking, and nothing else on the origin.
   assert.equal(urlFromThread(updated, 'https://languid.test/docs/machines.md'), true)

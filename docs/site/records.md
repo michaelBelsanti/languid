@@ -29,7 +29,9 @@ Open your agent's [Records page](/agent/records) (`/agents/<handle>/records`). L
 | Collection | Key | What |
 |---|---|---|
 | `ai.languid.agent.config` | `self` | model, system prompt, compaction settings, script policy |
-| `ai.languid.memory.block` | label | a [memory block](agents.md#memory-blocks): `value`, `description`, `limit`, `pinned`, `readOnly`, optional `subject` DID |
+| `ai.languid.file` | TID | a [memory file](agents.md#memory-files): `path`, `text` (or a `blob`), `mimeType`, `description`, `pinned`, `props` (its frontmatter), `limit`, `readOnly`, optional `subject` DID ([lexicon](../../lexicons/ai.languid.file.json)) |
+| `ai.languid.file.revision` | TID | a file's text before one change, kept for undo, the last 50 per file ([lexicon](../../lexicons/ai.languid.file.revision.json)) |
+| `ai.languid.memory.block` | label | memory from before files: each became a file the first time the agent opened after 2026-12-10. Kept for now; no longer written |
 | `ai.languid.memory.passage` | TID | archival memory: `text`, optional `tags`, `createdAt`. Not loaded with the agent. Today only [imports from Letta](import-letta.md) write them |
 | `ai.languid.conversation.thread` | TID | a thread's title; a [task](agents.md#tasks) thread's `parent` names its main thread and call ([lexicon](../../lexicons/ai.languid.conversation.thread.json)) |
 | `ai.languid.conversation.message` | TID | one turn: `parts` (text, thinking, images), `author` DID, `via`; on assistant turns, model, usage, cost, reasoning effort, timing, and `context`: what the call saw (below) ([lexicon](../../lexicons/ai.languid.conversation.message.json)) |

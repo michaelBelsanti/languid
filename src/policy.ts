@@ -119,6 +119,7 @@ export const DEFAULT_POLICY: Policy = {
     { method: 'com.atproto.repo.getRecord', effect: 'allow' },
     { method: 'com.atproto.repo.listRecords', effect: 'allow' },
     { method: 'ai.languid.memory.*', effect: 'allow' },
+    { method: 'ai.languid.file.*', repo: 'self', effect: 'allow' },
     { method: 'ai.languid.thread.rename', repo: 'self', collection: 'ai.languid.conversation.thread', effect: 'allow' },
     { method: 'ai.languid.eval.proposeChange', repo: 'self', effect: 'approve' },
     { method: 'ai.languid.eval.*', repo: 'self', effect: 'allow' },

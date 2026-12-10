@@ -184,7 +184,7 @@ test('tasks return at once, run on child threads, wake their thread with the res
   assert.match(taskSaw, /You are working on a task for your thread/)
   assert.match(taskSaw, /Find the answer to the question\./)
   for (const name of ['task', 'send_message', 'dismiss', 'discord_channels']) assert.ok(!taskTools.includes(name), `a task has no ${name}`)
-  assert.ok(taskTools.includes('block_append'), 'a task keeps its other tools: ' + taskTools.join(','))
+  assert.ok(taskTools.includes('memory'), 'a task keeps its other tools: ' + taskTools.join(','))
   const childRec = h1.threads.find((x) => x.rkey === child)!
   assert.equal(childRec.value.parent?.thread, run1.thread)
   assert.equal(childRec.value.parent?.wake, true)

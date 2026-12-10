@@ -130,23 +130,23 @@ test('owners browse an agent\'s records', { skip: skipWithoutStack(up) }, async 
   // The index: the agent's space has its memory, its public repo its profile.
   const index = await (await get(base)).text()
   const agentDid = encodeURIComponent(entry.agent.did)
-  assert.match(index, new RegExp(`href="${base}/space/${agentDid}/ai\\.languid\\.memory\\.block"`))
+  assert.match(index, new RegExp(`href="${base}/space/${agentDid}/ai\\.languid\\.file"`))
   assert.match(index, new RegExp(`href="${base}/repo/${agentDid}/ai\\.languid\\.agent\\.owner"`))
 
   // A collection, a record with its JSON, and the raw JSON.
-  const blocks = await (await get(`${base}/space/${agentDid}/ai.languid.memory.block`)).text()
-  const rkey = /records\/space\/[^/]+\/ai\.languid\.memory\.block\/([^"]+)"/.exec(blocks)![1]
-  const rec = await get(`${base}/space/${agentDid}/ai.languid.memory.block/${rkey}`)
+  const blocks = await (await get(`${base}/space/${agentDid}/ai.languid.file`)).text()
+  const rkey = /records\/space\/[^/]+\/ai\.languid\.file\/([^"]+)"/.exec(blocks)![1]
+  const rec = await get(`${base}/space/${agentDid}/ai.languid.file/${rkey}`)
   assert.equal(rec.status, 200)
   assert.match(await rec.text(), /<pre class="json">/)
-  const raw = await (await get(`${base}/space/${agentDid}/ai.languid.memory.block/${rkey}?format=json`)).json()
-  assert.equal(raw.uri, `${entry.space}/${entry.agent.did}/ai.languid.memory.block/${decodeURIComponent(rkey)}`)
+  const raw = await (await get(`${base}/space/${agentDid}/ai.languid.file/${rkey}?format=json`)).json()
+  assert.equal(raw.uri, `${entry.space}/${entry.agent.did}/ai.languid.file/${decodeURIComponent(rkey)}`)
 
   // Public records, and jumping by AT URI.
   assert.equal((await get(`${base}/repo/${agentDid}/ai.languid.agent.owner/self`)).status, 200)
   const jump = await get(`${base}?uri=${encodeURIComponent(raw.uri)}`)
   assert.equal(jump.status, 303)
-  assert.equal(jump.headers.get('location'), `${base}/space/${agentDid}/ai.languid.memory.block/${rkey}`)
+  assert.equal(jump.headers.get('location'), `${base}/space/${agentDid}/ai.languid.file/${rkey}`)
   assert.match(await (await get(`${base}?uri=at%3A%2F%2Fdid%3Aplc%3Anobody%2Fx%2Fy`)).text(), /isn&#39;t one of/)
   assert.equal((await get(`${base}/space/did%3Aplc%3Astranger`)).status, 404)
 })

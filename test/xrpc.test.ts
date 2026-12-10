@@ -21,7 +21,7 @@ test('xrpc scripts read records and edit blocks under the agent policy', { skip:
   const { SpaceRepo } = await import('../src/atproto/space.ts')
   const { runScript } = await import('../src/codemode.ts')
   const { NSID } = await import('../src/records.ts')
-  const { BLOCK_READ_HINT, BLOCKS_INTRO, PROMPT_MIGRATIONS } = await import('../src/tools.ts')
+  const { BLOCK_READ_HINT, BLOCKS_INTRO, FILES_INTRO, FILES_READ_HINT, PROMPT_MIGRATIONS } = await import('../src/tools.ts')
 
   const sfx = crypto.randomBytes(3).toString('hex')
   const state = loadState()
@@ -85,7 +85,7 @@ test('xrpc scripts read records and edit blocks under the agent policy', { skip:
   ])
   assert.ok(result.value.nestedCalls!.every((c) => Number.isInteger(c.durationMs)))
   const prompt = fresh.renderSystemPrompt()
-  assert.match(prompt, /<xrpc>[\s\S]*com\.atproto\.repo\.getRecord[\s\S]*ai\.languid\.memory\.block: your blocks/)
+  assert.match(prompt, /<xrpc>[\s\S]*com\.atproto\.repo\.getRecord[\s\S]*ai\.languid\.file: your memory files/)
   assert.doesNotMatch(prompt, /block_load/)
 
   const run = async (code: string) => {
@@ -130,7 +130,7 @@ test('xrpc scripts read records and edit blocks under the agent policy', { skip:
   // Pinning flips one flag and nothing else, from a script or the block_pin tool.
   const notesBefore = fresh.blocks.get('notes')!.value
   assert.equal(notesBefore.pinned, false)
-  assert.match(fresh.renderSystemPrompt(), /<unpinned_blocks>[\s\S]*- notes \(/)
+  assert.match(fresh.renderSystemPrompt(), /<files>[\s\S]*ai\.languid\.file\/notes\.md \(/)
   const pinned = await run(`return await tools.ai_languid_memory_pinBlock({ label: 'notes', pinned: true })`)
   assert.equal(pinned.isError, false, pinned.text)
   const notesAfter = fresh.blocks.get('notes')!.value
@@ -140,7 +140,7 @@ test('xrpc scripts read records and edit blocks under the agent policy', { skip:
     (({ pinned, updatedAt, ...rest }) => rest)(notesBefore),
     'only pinned changed',
   )
-  assert.match(fresh.renderSystemPrompt(), /<pinned_blocks>[\s\S]*<block label="notes"[^>]*>\n[^<]*zebra crossing/)
+  assert.match(fresh.renderSystemPrompt(), /<pinned_files>[\s\S]*<file path="ai\.languid\.file\/notes\.md"[^>]*>\n[^<]*zebra crossing/)
   const viaRecord = await run(`return await tools.com_atproto_repo_getRecord({ collection: '${NSID.block}', rkey: 'notes' })`)
   assert.equal(viaRecord.value.value.$type, NSID.block, 'the cached copy keeps $type, as the stored record does')
   const harnessTool = (tool: string, args: object) => (fresh as any).runHarnessTool(tool, args) as Promise<string>
@@ -157,8 +157,8 @@ test('xrpc scripts read records and edit blocks under the agent policy', { skip:
   await assert.rejects(harnessTool('block_pin', { label: 'nope', pinned: true }), /no block "nope"/)
   await assert.rejects(harnessTool('block_pin', { label: 'notes' }), /pinned is required/)
   // Pinning is about what the agent sees, so read-only blocks can be pinned and unpinned.
-  const persona = fresh.blocks.get('persona')!
-  fresh.blocks.set('persona', { ...persona, value: { ...persona.value, readOnly: true } })
+  const persona = fresh.files.get('persona.md')!
+  fresh.files.set('persona.md', { ...persona, value: { ...persona.value, readOnly: true } })
   assert.match(await harnessTool('block_pin', { label: 'persona', pinned: false }), /unpinned persona/)
   assert.equal(fresh.blocks.get('persona')!.value.readOnly, true)
   assert.match(await harnessTool('block_pin', { label: 'persona', pinned: true }), /pinned persona/)
@@ -198,7 +198,7 @@ test('xrpc scripts read records and edit blocks under the agent policy', { skip:
   const noWrite = await run(`return await tools.ai_languid_memory_appendBlock({ label: 'notes', text: 'x' })`)
   assert.equal(noWrite.isError, true)
   assert.match(noWrite.text, /does not exist/)
-  assert.doesNotMatch(fresh.renderSystemPrompt(), /ai\.languid\.memory\.block: your blocks/)
+  assert.doesNotMatch(fresh.renderSystemPrompt(), /ai\.languid\.file: your memory files/)
   // Search with no collection named keeps only the collections the policy allows.
   fresh.config = { ...fresh.config, policy: { rules: [{ method: 'ai.languid.memory.searchRecords', collection: NSID.block, effect: 'allow' }] } }
   const blocksOnly = await run(`return await tools.ai_languid_memory_searchRecords({ text: 'zebra' })`)
@@ -311,13 +311,14 @@ test('xrpc scripts read records and edit blocks under the agent policy', { skip:
   const repo = new SpaceRepo(session, entry.space)
   const cfg = (await repo.get(NSID.agentConfig, 'self'))!.value
   // Each earlier wording migrates, the block_load hint and the <blocks> intro alike.
-  for (const [from, to] of PROMPT_MIGRATIONS) {
-    await repo.put(NSID.agentConfig, 'self', { ...cfg, systemPrompt: cfg.systemPrompt.replace(to, from) })
+  // Each ends at today's wording: the block sentences arrive at the files ones (2026-12-10).
+  for (const [from] of PROMPT_MIGRATIONS) {
+    await repo.put(NSID.agentConfig, 'self', { ...cfg, systemPrompt: `${cfg.systemPrompt}\n\n${from}` })
     const old = new Harness(state, entry, session, models)
     await old.load()
-    assert.ok(old.config.systemPrompt.includes(to))
+    assert.ok(!old.config.systemPrompt.includes(from), from)
     const stored = (await repo.get(NSID.agentConfig, 'self'))!.value
-    assert.ok(stored.systemPrompt.includes(BLOCK_READ_HINT) && stored.systemPrompt.includes(BLOCKS_INTRO))
-    assert.ok(!stored.systemPrompt.includes('block_load') && !stored.systemPrompt.includes('<available_blocks>') && !stored.systemPrompt.includes('in <blocks>'))
+    assert.ok(stored.systemPrompt.includes(FILES_READ_HINT) && stored.systemPrompt.includes(FILES_INTRO))
+    assert.ok(![BLOCK_READ_HINT, BLOCKS_INTRO, 'block_load', '<available_blocks>', 'in <blocks>', '<unpinned_blocks>'].some((x) => stored.systemPrompt.includes(x)))
   }
 })

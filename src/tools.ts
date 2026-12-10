@@ -21,6 +21,7 @@ import {
   createWriteToolDefinition,
 } from '@earendil-works/pi-coding-agent'
 import { DESKTOP_SPECS } from './desktop.ts'
+import { FILE_ROOT } from './files.ts'
 import { now, type ToolDefinition } from './records.ts'
 import { KINDS } from './ops.ts'
 import { ISSUE_AREAS, ISSUE_SEVERITIES, ISSUE_STATUSES } from './ops-issues.ts'
@@ -98,6 +99,8 @@ interface Spec {
   locks?: boolean
   /** A pack the tool comes in (TOOL_PACKS): offered only in threads that loaded it (load_tools, or calling the tool by name). */
   pack?: PackId
+  /** An old name kept working for a while (the block_* tools, now files): runs when called, never offered. */
+  alias?: boolean
 }
 
 /**
@@ -116,8 +119,12 @@ export const isPack = (x: unknown): x is PackId => typeof x === 'string' && Obje
 /** Whether a tool runs under the agent's write lock. */
 export const takesLock = (spec: Spec) => spec.executor === 'harness' && spec.locks !== false
 
-/** How the default system prompt tells the agent to read a block that isn't loaded. */
-/** The system prompt's sentences about blocks. Older config records are brought up to date on load (PROMPT_MIGRATIONS). */
+/** The system prompt's sentences about memory files. Older config records are brought up to date on load (PROMPT_MIGRATIONS). */
+export const FILES_INTRO =
+  `Your memory is files under ${FILE_ROOT}/, kept in your private space. Pinned files appear below in <pinned_files>, in full; they are recompiled every turn, so they always show the current text, including edits you made earlier in this conversation. Keep them current: record what you learn about your owner, yourself, and ongoing work with the memory tool.`
+export const FILES_READ_HINT =
+  "Other files are listed in <files> by path and description. A path or description that fits the question means the note exists: view that file before you answer, and before you say you don't know. Pin a file (pinned: true in its frontmatter) only if you need it every turn. Everything else in your space (threads, messages, tool results) can be looked up with xrpc; see <xrpc>."
+/** The sentences about blocks, from before memory was files (2026-12-10). */
 export const BLOCKS_INTRO =
   'Your pinned blocks appear below in <pinned_blocks>, in full. They are recompiled every turn, so they always show the current value, including edits you made earlier in this conversation. Keep them current: record what you learn about your owner, yourself, and ongoing work using the block tools.'
 export const BLOCK_READ_HINT =
@@ -128,12 +135,24 @@ export const COMPUTERS_INTRO = "You can act on your owner's computers (listed in
 export const DESKTOP_INTRO =
   'Computers with the desktop capability let you see the screen and use apps with the desktop_ tools. Look first with desktop_screenshot, act, then take another screenshot to check the result. ' +
   'Prefer shell and file tools when they can do the job; use the desktop for apps that have no other way in. Your owner may be using that computer: say what you are about to do, and never type passwords or approve payments.'
+/** What the memory tool says it does. */
+export const MEMORY_TOOL_DESCRIPTION =
+  `Your memory: files under ${FILE_ROOT}/ in your private space, kept across threads. ` +
+  'view: a file with line numbers, or a folder\'s files with sizes and descriptions. create: write a whole file, replacing it if it exists. ' +
+  'str_replace: replace text that occurs exactly once. insert: add text after a line. delete: a file or folder (its last text is kept for undo). rename: move a file or folder. ' +
+  'Each file starts with frontmatter between --- lines: description (one line, shown where the file is listed), pinned (true: shown in full every turn), subject (the account it is about: a handle, a DID, "owner" or "self") and any keys of your own (text, whole numbers, true/false, or [a, b] lists). ' +
+  'Edit it like the rest of the file; files in one folder with the same keys work as a table. Name files by topic, like people/<handle>.md or projects/<name>.md.'
+
+/** Where the agent's state is, in the system prompt. */
+export const STATE_SENTENCE = 'Your state (memory files, messages, tool calls and results) is stored as records in your private space, so it persists across sessions and hosts.'
+const OLD_STATE_SENTENCE = 'Your state (blocks, messages, tool calls and results) is stored as records in your private space, so it persists across sessions and hosts.'
+
 /** Who the agent is, in the system prompt: true of a self agent (on the owner's account) and of one with its own account (2026-12-08). */
 export const IDENTITY_INTRO = "You are your owner's agent, on the atproto account shown in <environment>."
 /** New agents' instructions (AgentConfig.systemPrompt) before the style rule (2026-12-03). */
-export const DEFAULT_PROMPT_BEFORE_STYLE = `${IDENTITY_INTRO} Your state (blocks, messages, tool calls and results) is stored as records in your private space, so it persists across sessions and hosts.
+export const DEFAULT_PROMPT_BEFORE_STYLE = `${IDENTITY_INTRO} ${STATE_SENTENCE}
 
-${BLOCKS_INTRO} ${BLOCK_READ_HINT}
+${FILES_INTRO} ${FILES_READ_HINT}
 
 ${COMPUTERS_INTRO} Prefer reading and listing before changing anything, keep shell commands non-interactive, and say what you are about to do before doing anything destructive.`
 /**
@@ -182,6 +201,10 @@ export const PROMPT_MIGRATIONS: [string, string][] = [
   ],
   // The default prompt's last paragraph, from before "machine" became "computer" (Nov 15).
   ['You can act on your owner\'s machines (listed in <machines>) with the machine tools.', COMPUTERS_INTRO],
+  // Memory became files (2026-12-10). Last, so the block sentences above arrive at their final wording first.
+  [OLD_STATE_SENTENCE, STATE_SENTENCE],
+  [BLOCKS_INTRO, FILES_INTRO],
+  [BLOCK_READ_HINT, FILES_READ_HINT],
 ]
 
 /** pi's built-in tools, by name, and whether each only reads. */
@@ -238,7 +261,28 @@ function desktopSpecs(): Spec[] {
 
 export const TOOL_SPECS: Spec[] = [
   {
+    name: 'memory',
+    executor: 'harness',
+    description: MEMORY_TOOL_DESCRIPTION,
+    parameters: obj(
+      {
+        command: { type: 'string', enum: ['view', 'create', 'str_replace', 'insert', 'delete', 'rename'], description: 'view, create, str_replace, insert, delete or rename' },
+        path: str(`The file or folder, under ${FILE_ROOT}/, e.g. ${FILE_ROOT}/notes.md. view, create, str_replace, insert and delete.`),
+        view_range: { type: 'array', items: { type: 'integer' }, minItems: 2, maxItems: 2, description: 'view: [start_line, end_line] of a file, 1-based; -1 ends at the last line.' },
+        file_text: str('create: the whole file, frontmatter included.'),
+        old_str: str('str_replace: text that occurs exactly once in the file, as view shows it (without line numbers).'),
+        new_str: str('str_replace: what replaces it; empty to delete it.'),
+        insert_line: { type: 'integer', minimum: 0, description: 'insert: the line to insert after (0 for the top).' },
+        insert_text: str('insert: the text to insert.'),
+        old_path: str('rename: the file or folder to move.'),
+        new_path: str('rename: where it goes.'),
+      },
+      ['command'],
+    ),
+  },
+  {
     name: 'block_read',
+    alias: true,
     executor: 'harness',
     locks: false,
     description: 'Read a block by label (including unpinned blocks), returning its description, value, pin state and character usage.',
@@ -246,12 +290,14 @@ export const TOOL_SPECS: Spec[] = [
   },
   {
     name: 'block_append',
+    alias: true,
     executor: 'harness',
     description: 'Append text to the end of a block (a newline is inserted).',
     parameters: obj({ label: str('Block label'), text: str('Text to append') }, ['label', 'text']),
   },
   {
     name: 'block_replace',
+    alias: true,
     executor: 'harness',
     description: 'Replace an exact substring in a block. old_text must occur exactly once.',
     parameters: obj(
@@ -261,12 +307,14 @@ export const TOOL_SPECS: Spec[] = [
   },
   {
     name: 'block_rewrite',
+    alias: true,
     executor: 'harness',
     description: "Replace a block's entire value.",
     parameters: obj({ label: str('Block label'), value: str('New value') }, ['label', 'value']),
   },
   {
     name: 'block_create',
+    alias: true,
     executor: 'harness',
     description: 'Create a new block.',
     parameters: obj(
@@ -282,6 +330,7 @@ export const TOOL_SPECS: Spec[] = [
   },
   {
     name: 'block_pin',
+    alias: true,
     executor: 'harness',
     description:
       'Pin a block, so it is shown in full every turn (pinned: true), or unpin it, so it is listed by label only (pinned: false). Changes nothing else in the block. To look at an unpinned block once, call block_read instead.',
@@ -829,13 +878,16 @@ export function threadToolSpecs(reach: { bot: boolean; discordThread: boolean })
   )
 }
 
+/** The tools offered: every spec but the old names kept as aliases. */
+export const OFFERED_SPECS: Spec[] = TOOL_SPECS.filter((s) => !s.alias)
+
 export function piTools(): Tool[] {
-  return TOOL_SPECS.map((s) => ({ name: s.name, description: s.description, parameters: s.parameters as any }))
+  return OFFERED_SPECS.map((s) => ({ name: s.name, description: s.description, parameters: s.parameters as any }))
 }
 
 export function toolDefinitionRecords(): ToolDefinition[] {
   const t = now()
-  return TOOL_SPECS.map((s) => ({
+  return OFFERED_SPECS.map((s) => ({
     name: s.name,
     description: s.description,
     parametersJson: JSON.stringify(s.parameters),

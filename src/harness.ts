@@ -302,8 +302,16 @@ export class Harness extends AgentStore {
   async checkMachineCall(toolCallId: string, toolName: string, policy: Policy): Promise<string | undefined> {
     const blocked = this.callProblem(toolCallId, toolName)
     if (blocked) return blocked
-    const effect = toolEffect(policy, toolName, this.feedback)
-    if (effect === 'deny') return `Not run: this routine may not use ${toolName}.`
+    let args: unknown
+    if (toolName === 'memory') {
+      try {
+        args = JSON.parse(this.getCall(toolCallId)?.value.argumentsJson ?? '{}')
+      } catch {
+        args = {}
+      }
+    }
+    const effect = toolEffect(policy, toolName, this.feedback, args)
+    if (effect === 'deny') return `Not run: this routine may not ${toolName === 'memory' ? `use memory's ${String((args as { command?: unknown } | undefined)?.command ?? '')} command` : `use ${toolName}`}.`
     // Method tools (eval_propose, web_*, notify) ask through their method, as in any conversation,
     // so the owner sees the method's own card (an eval proposal's evidence, say).
     if (effect !== 'approve' || METHOD_TOOLS[toolName]) return undefined
@@ -319,10 +327,11 @@ export class Harness extends AgentStore {
   }
 
   /** The tools a turn in `thread` is offered; without a thread, every tool. Discord tools only where they apply (threadToolSpecs). */
-  agentTools(thread?: string): AgentTool<any>[] {
+  agentTools(thread?: string, aliases = false): AgentTool<any>[] {
     const all = thread === undefined ? TOOL_SPECS : threadToolSpecs(this.messenger?.reach?.(this.entry.name, thread) ?? { bot: false, discordThread: false })
     // The feedback inbox and ops log only for the maintainer's own agents (the service gives their harness them).
-    let specs = all.filter((s) => !MAINTAINER_TOOLS.has(s.name) || (s.name === 'ops_log' ? !!this.feedback?.opsLog : s.name === 'ops_issue' ? !!this.feedback?.issues : !!this.feedback?.inbox))
+    // Old names (the block_* tools) aren't offered; a call to one finds it here (prepare's fallback).
+    let specs = all.filter((s) => aliases || !s.alias).filter((s) => !MAINTAINER_TOOLS.has(s.name) || (s.name === 'ops_log' ? !!this.feedback?.opsLog : s.name === 'ops_issue' ? !!this.feedback?.issues : !!this.feedback?.inbox))
     // Product analytics while the owner has a project.
     if (!this.feedback?.analytics?.available()) specs = specs.filter((s) => s.name !== 'product_analytics')
     // Group tools while the agent is in a group.
@@ -967,6 +976,10 @@ export class ThreadTurn {
         await this.h.loadPack(this.thread, pack)
         this.tools = this.h.agentTools(this.thread)
         tool = this.tools.find((t) => t.name === call.name)
+      }
+      // An old tool name (block_read and the other block tools, now the memory tool): still runs, for a while.
+      if (!tool && specByName.get(call.name)?.alias && !this.h.excludedTools(this.thread)?.has(call.name)) {
+        tool = this.h.agentTools(this.thread, true).find((t) => t.name === call.name)
       }
       if (!tool) return fail(call, `Tool ${call.name} not found. Call only the tools you are given.`, 'unknown-tool')
       let args: any

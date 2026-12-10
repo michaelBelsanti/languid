@@ -107,7 +107,9 @@ test('agents get spaces under their owner\'s own DID; old-layout agents migrate'
   assert.equal(dry.authority.did, owner.did)
   assert.equal(dry.repos.length, 1, 'only the agent has records')
   assert.equal(dry.repos[0].counts[NSID.message], beforeMessages.length)
-  assert.deepEqual(dry.rewritten, [`agent ${NSID.block}/notes`])
+  // The notes block, and the file it became when the agent opened.
+  const notesFile = before.find((x) => x.collection === NSID.file && (x.value as { block?: string }).block === 'notes')!
+  assert.deepEqual([...dry.rewritten].sort(), [`agent ${NSID.block}/notes`, `agent ${NSID.file}/${notesFile.rkey}`].sort())
   assert.deepEqual(dry.publicRewritten, [`${NSID.agentOwner}/self`])
   assert.equal(loadState().agents[name].space, oldSpace)
 
@@ -128,6 +130,7 @@ test('agents get spaces under their owner\'s own DID; old-layout agents migrate'
   const byKey = (rs: typeof before) => new Map(rs.map((x) => [`${x.collection}/${x.rkey}`, x.value]))
   const want = byKey(before)
   want.get(`${NSID.block}/notes`)!.value = `my space is ${newSpace}`
+  want.get(`${NSID.file}/${notesFile.rkey}`)!.text = `my space is ${newSpace}`
   assert.deepEqual(byKey(after), want)
   assert.equal((await oldRepo.list()).length, before.length)
   const pub2 = await agentSession.call('com.atproto.repo.getRecord', { params: { repo: agent.did, collection: NSID.agentOwner, rkey: 'self' } })

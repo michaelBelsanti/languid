@@ -16,6 +16,7 @@ import { Lexicons } from '@atproto/lexicon'
 import { guardedFetch, resolveRepo, xrpcUrl } from './atproto/identity.ts'
 import { SpaceRepo, type Actor, type SpaceRecord } from './atproto/space.ts'
 import { tid } from './atproto/tid.ts'
+import { labelOf, normalizePath, pathOfLabel } from './files.ts'
 import { XrpcError, type PdsCall, type AgentSession } from './atproto/xrpc.ts'
 import { runScript } from './codemode.ts'
 import { Harness } from './harness.ts'
@@ -759,8 +760,19 @@ export function summarize(byCase: boolean[][], trials: number) {
   }
 }
 
-/** What a trial starts from: the agent as it is (config, blocks, tools, Machines), without its conversations, results or computers. */
-export const FORKED: string[] = [NSID.agentConfig, NSID.block, NSID.toolDefinition, NSID.machine]
+/** What a trial starts from: the agent as it is (config, memory files and blocks, tools, Machines), without its conversations, results or computers. */
+export const FORKED: string[] = [NSID.agentConfig, NSID.block, NSID.file, NSID.toolDefinition, NSID.machine]
+
+/** Changes with `files` (path and text) folded into `blocks`, which name a file by its path without .md. */
+export function withFileChanges<T extends { blocks?: BlockForkChange[]; files?: unknown }>(changes: T): Omit<T, 'files'> {
+  const { files, ...rest } = changes
+  if (!Array.isArray(files) || !files.length) return rest
+  const more: BlockForkChange[] = files.map((f: { path?: unknown; text?: unknown; description?: unknown; pinned?: unknown }) => {
+    if (typeof f?.path !== 'string' || typeof f?.text !== 'string') throw new Error('each file change needs path and text')
+    return { label: labelOf(normalizePath(f.path)), value: f.text, ...(typeof f.description === 'string' ? { description: f.description } : {}), ...(typeof f.pinned === 'boolean' ? { pinned: f.pinned } : {}) }
+  })
+  return { ...rest, blocks: [...(rest.blocks ?? []), ...more] }
+}
 
 /** What deleting a scratch space needs from its authority's sign-in (OAUTH_SCOPE asks for it since 2026-12-10). */
 export const TRIAL_DELETE_SCOPE = `space:${NSID.spaceAgent}?action=read_self&manage=delete`
@@ -990,6 +1002,19 @@ export function forkRecords(listed: { collection: string; rkey: string; value: u
           ...(b.pinned !== undefined ? { pinned: b.pinned } : {}),
         }
       }
+    } else if (c === NSID.file) {
+      const label = typeof value.path === 'string' ? labelOf(value.path) : ''
+      copiedBlocks.add(label)
+      const b = changes.blocks?.find((x) => x.label === label)
+      if (b) {
+        value = {
+          ...value,
+          text: b.value,
+          limit: Math.max(Number(value.limit) || 5000, b.value.length),
+          ...(b.description !== undefined ? { description: b.description } : {}),
+          ...(b.pinned !== undefined ? { pinned: b.pinned } : {}),
+        }
+      }
     } else if (c === NSID.machine) {
       copiedMachines.add(r.rkey)
       // Rewrite local inheritance URIs so child Machines still find their parent in the scratch space.
@@ -1006,13 +1031,14 @@ export function forkRecords(listed: { collection: string; rkey: string; value: u
     }
     out.push({ collection: c, rkey: r.rkey, value: { ...value, $type: c } })
   }
-  // New blocks in changes.blocks are created on the fork so agents can test adding a block too.
+  // New files in changes.blocks are created on the fork so agents can test adding one too.
   for (const b of changes.blocks ?? []) {
     if (copiedBlocks.has(b.label)) continue
+    const t = now()
     out.push({
-      collection: NSID.block,
-      rkey: b.label,
-      value: { $type: NSID.block, label: b.label, description: b.description ?? b.label, value: b.value, limit: Math.max(5000, b.value.length), readOnly: false, pinned: b.pinned ?? false, updatedAt: now() },
+      collection: NSID.file,
+      rkey: tid(),
+      value: { $type: NSID.file, path: pathOfLabel(b.label), description: b.description ?? b.label, text: b.value, mimeType: 'text/markdown', limit: Math.max(5000, b.value.length), pinned: b.pinned ?? false, createdAt: t, updatedAt: t },
     })
   }
   for (const m of changes.machines ?? []) {

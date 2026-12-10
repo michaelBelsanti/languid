@@ -3,6 +3,7 @@
 // complained of ~50k on a first turn; this fails long before Languid gets there.
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { fileOfBlock, pathOfLabel } from '../src/files.ts'
 import { AgentStore } from '../src/store.ts'
 import { DEFAULT_SYSTEM_PROMPT, initialBlocks } from '../src/manager.ts'
 import { languidSystemMemory, onboardingMemory, SYSTEM_DESCRIPTION, SYSTEM_LABEL, type Block } from '../src/records.ts'
@@ -20,7 +21,7 @@ test('a new agent’s first-turn prompt stays under 15k tokens', () => {
   // Only what renderSystemPrompt reads, as a new agent with no computers, jobs or Machines has it.
   const store = {
     systemSections: AgentStore.prototype.systemSections,
-    blocks: new Map(blocks.map((b) => [b.label, { value: b }])),
+    files: new Map(blocks.map((b) => [pathOfLabel(b.label), { value: fileOfBlock(b, pathOfLabel(b.label), '') }])),
     config: { systemPrompt: DEFAULT_SYSTEM_PROMPT, provider: 'together', model: 'thinkingmachines/Inkling-2-Small' },
     policy: () => DEFAULT_POLICY,
     recordsOf: () => [],
@@ -36,11 +37,11 @@ test('a new agent’s first-turn prompt stays under 15k tokens', () => {
     state: { pds: 'https://pds.languid.ai' },
   }
   const prompt: string = AgentStore.prototype.renderSystemPrompt.call(store as unknown as AgentStore, {}, 'thread')
-  assert.match(prompt, /<block label="onboarding"/)
-  assert.match(prompt, /<block label="languid-system"/)
+  assert.match(prompt, /<file path="ai\.languid\.file\/onboarding\.md"/)
+  assert.match(prompt, /<file path="ai\.languid\.file\/languid-system\.md"/)
   const tools = threadToolSpecs({ bot: false, discordThread: false })
     // Tool packs (TOOL_PACKS) aren't offered until a thread loads them.
-    .filter((s) => !s.desktop && !MAINTAINER_TOOLS.has(s.name) && !s.pack)
+    .filter((s) => !s.desktop && !MAINTAINER_TOOLS.has(s.name) && !s.pack && !s.alias)
     .map(({ name, description, parameters }) => ({ name, description, parameters }))
   const total = tokens(prompt) + tokens(JSON.stringify(tools))
   assert.ok(total < 15_000, `first-turn prompt is ~${total} tokens (system ${tokens(prompt)}, tools ${tokens(JSON.stringify(tools))})`)

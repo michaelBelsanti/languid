@@ -227,23 +227,32 @@ test('validation: goal bytes, triggers, permissions parse strictly', () => {
 test("permissions only narrow the agent's policy, and agent scripts can't make Machines", () => {
   const keeper = { permissions: permissionsFrom({ editMemory: true, readRecords: true }) }
   const p = machinePolicy(DEFAULT_POLICY, keeper)
-  assert.deepEqual(machineToolNames(p), ['block_append', 'block_replace', 'block_rewrite', 'block_create', 'block_pin', 'block_read', 'xrpc'])
+  assert.deepEqual(machineToolNames(p), ['memory', 'xrpc'])
   assert.deepEqual(mayOf(keeper), { editMemory: true, askMemory: false, readRecords: true, searchWeb: false, notify: false, runEvals: false, proposeChanges: false, other: false })
   // Nothing granted: no tools at all, as schedules had.
   assert.deepEqual(machineToolNames(machinePolicy(DEFAULT_POLICY, {})), [])
-  // Edit memory only: block mutation tools, no block_read or scripts.
-  assert.deepEqual(machineToolNames(machinePolicy(DEFAULT_POLICY, { permissions: permissionsFrom({ editMemory: true }) })), ['block_append', 'block_replace', 'block_rewrite', 'block_create', 'block_pin'])
+  // Edit memory only: the memory tool, no scripts.
+  assert.deepEqual(machineToolNames(machinePolicy(DEFAULT_POLICY, { permissions: permissionsFrom({ editMemory: true }) })), ['memory'])
+  // A routine saved before files, with the block rule, still edits memory.
+  const legacy = machinePolicy(DEFAULT_POLICY, { permissions: { rules: [{ method: 'ai.languid.memory.*Block', effect: 'allow' }] } })
+  assert.deepEqual(machineToolNames(legacy), ['memory'])
+  assert.equal(toolEffect(legacy, 'memory', undefined, { command: 'str_replace' }), 'allow')
+  assert.equal(mayOf({ permissions: { rules: [{ method: 'ai.languid.memory.*Block', effect: 'allow' }] } }).editMemory, true)
   // A Machine can't grant what the agent's policy doesn't: here the agent may not edit memory.
   const strict = { rules: [{ method: 'com.atproto.repo.getRecord', effect: 'allow' as const }] }
-  assert.deepEqual(machineToolNames(machinePolicy(strict, keeper)), ['block_read', 'xrpc'])
+  assert.deepEqual(machineToolNames(machinePolicy(strict, keeper)), ['memory', 'xrpc'])
   assert.equal(toolEffect(machinePolicy(strict, keeper), 'block_append'), 'deny')
   assert.equal(toolEffect(machinePolicy(strict, keeper), 'block_read'), 'allow')
+  assert.equal(toolEffect(machinePolicy(strict, keeper), 'memory', undefined, { command: 'view' }), 'allow')
+  assert.equal(toolEffect(machinePolicy(strict, keeper), 'memory', undefined, { command: 'create' }), 'deny')
   // Asking wins over allowing, from either side; block_read stays allowed when readRecords is on; generic writes stay refused by the floor.
   const askKeeper = machinePolicy(DEFAULT_POLICY, { permissions: permissionsFrom({ editMemory: true, askMemory: true, readRecords: true }) })
   assert.equal(toolEffect(askKeeper, 'block_append'), 'approve')
   assert.equal(toolEffect(askKeeper, 'block_read'), 'allow')
-  const asksAgent = { rules: [{ method: 'ai.languid.memory.*', effect: 'approve' as const }] }
+  assert.equal(toolEffect(askKeeper, 'memory', undefined, { command: 'insert' }), 'approve')
+  const asksAgent = { rules: [{ method: 'ai.languid.file.*', effect: 'approve' as const }] }
   assert.equal(toolEffect(machinePolicy(asksAgent, keeper), 'block_rewrite'), 'approve')
+  assert.equal(toolEffect(machinePolicy(asksAgent, keeper), 'memory', undefined, { command: 'delete' }), 'approve')
   const wide = narrow(DEFAULT_POLICY, [{ method: '*', effect: 'allow' }])
   assert.equal(decide(wide, { method: 'com.atproto.repo.createRecord', repo: 'self', collection: 'app.bsky.feed.post', write: true }).effect, 'approve', 'the agent asks first, so the Machine does too')
   assert.equal(decide(wide, { method: 'com.atproto.repo.putRecord', repo: 'self', collection: NSID.machine, write: true }).effect, 'deny')
@@ -260,13 +269,13 @@ test('memoryConsolidator produces a valid daily schedule Machine with memory rea
   assert.equal((valid.trigger as any).intervalSeconds, 86_400)
   assert.equal(valid.dailyRuns, 5)
   const p = machinePolicy(DEFAULT_POLICY, valid)
-  assert.ok(machineToolNames(p).includes('block_read'))
-  assert.ok(machineToolNames(p).includes('block_replace'))
+  assert.ok(machineToolNames(p).includes('memory'))
+  assert.equal(toolEffect(p, 'memory', undefined, { command: 'str_replace' }), 'allow')
 })
 
 test('Machines with tools may send feedback, the maintainer\'s may read the inbox, and none may share', () => {
   const memory = machinePolicy(DEFAULT_POLICY, { permissions: permissionsFrom({ editMemory: true }) })
-  const blocks = ['block_append', 'block_replace', 'block_rewrite', 'block_create', 'block_pin']
+  const blocks = ['memory']
   const sink = {}
   const maintainer = { inbox: async () => '' }
   assert.deepEqual(machineToolNames(memory, sink), [...blocks, 'feedback'])
@@ -415,15 +424,15 @@ test('block_read returns metadata and value for unpinned blocks without mutating
   const h = Object.create(AgentStore.prototype) as any
   h.handles = new Map([[OWNER, 'cameron.test']])
   h.entry = { owner: OWNER, agent: { did: 'did:plc:agent' } }
-  h.blocks = new Map([
+  h.files = new Map([
     [
-      'projects',
+      'projects.md',
       {
-        uri: 'at://space/ai.languid.memory.block/projects',
+        uri: 'at://space/ai.languid.file/3abc',
         cid: 'c1',
-        rkey: 'projects',
-        collection: NSID.block,
-        value: { label: 'projects', description: 'Active projects', value: 'Heron on Fly.io', limit: 10000, readOnly: false, pinned: false, subject: OWNER, updatedAt: iso(T0) },
+        rkey: '3abc',
+        collection: NSID.file,
+        value: { path: 'projects.md', description: 'Active projects', text: 'Heron on Fly.io', mimeType: 'text/markdown', limit: 10000, pinned: false, subject: OWNER, createdAt: iso(T0), updatedAt: iso(T0) },
       },
     ],
   ])

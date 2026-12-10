@@ -17,6 +17,8 @@ import fs from 'node:fs'
 import { Session, XrpcError, xrpc, type AgentSession, type PdsCall } from './atproto/xrpc.ts'
 import { SpaceRepo } from './atproto/space.ts'
 import { NSID, now, ONBOARDING_DESCRIPTION, ONBOARDING_LABEL, personaMemory, type AgentConfig, type Block } from './records.ts'
+import { fileOfBlock, pathOfLabel, type FileRecord } from './files.ts'
+import { tid } from './atproto/tid.ts'
 import { type Account, type AgentEntry, type State, saveState, updateState } from './state.ts'
 import { DEFAULT_SYSTEM_PROMPT, toolDefinitionRecords } from './tools.ts'
 import type { AgentView, StateView } from './state-access.ts'
@@ -294,6 +296,12 @@ export function isAppPasswordSession(session: Session): boolean {
 
 export { DEFAULT_SYSTEM_PROMPT } from './tools.ts'
 
+/** A new agent's starting block as the file it starts with (src/files.ts). */
+export function newFileOf(b: Block): FileRecord {
+  const { block: _b, ...f } = fileOfBlock(b, pathOfLabel(b.label), b.updatedAt)
+  return f
+}
+
 export function initialBlocks(name: string, agentDid: string, ownerDid: string, ownerAbout = '', onboarding?: string): Block[] {
   const t = now()
   const setup: Block[] = onboarding
@@ -534,7 +542,7 @@ export async function createAgent(
   const create = (collection: string, rkey: string, value: object) => ({ op: 'create' as const, collection, rkey, value: { $type: collection, ...value } })
   const writes = [
     create(NSID.agentConfig, 'self', config),
-    ...initialBlocks(name, agent.did, owner.did, opts.ownerAbout, opts.onboarding).map((b) => create(NSID.block, b.label, b)),
+    ...initialBlocks(name, agent.did, owner.did, opts.ownerAbout, opts.onboarding).map((b) => create(NSID.file, tid(), newFileOf(b))),
     ...toolDefinitionRecords().map((d) => create(NSID.toolDefinition, d.name, d)),
   ]
   for (let i = 0; i < writes.length; i += 100) await repo.applyWrites(writes.slice(i, i + 100))
@@ -622,7 +630,7 @@ export async function adoptOpsAgent(state: State, opts: { model: { provider: str
     const create = (collection: string, rkey: string, value: object) => ({ op: 'create' as const, collection, rkey, value: { $type: collection, ...value } })
     const writes = [
       create(NSID.agentConfig, 'self', config),
-      ...blocks.map((b) => create(NSID.block, b.label, b)),
+      ...blocks.map((b) => create(NSID.file, tid(), newFileOf(b))),
       ...toolDefinitionRecords().map((d) => create(NSID.toolDefinition, d.name, d)),
     ]
     for (let i = 0; i < writes.length; i += 100) await repo.applyWrites(writes.slice(i, i + 100))
@@ -682,7 +690,7 @@ export async function createLinkedAgent(
     const create = (collection: string, rkey: string, value: object) => ({ op: 'create' as const, collection, rkey, value: { $type: collection, ...value } })
     const writes = [
       create(NSID.agentConfig, 'self', config),
-      ...initialBlocks(agent.handle, agent.did, owner.did, opts.ownerAbout, opts.onboarding).map((b) => create(NSID.block, b.label, b)),
+      ...initialBlocks(agent.handle, agent.did, owner.did, opts.ownerAbout, opts.onboarding).map((b) => create(NSID.file, tid(), newFileOf(b))),
       ...toolDefinitionRecords().map((d) => create(NSID.toolDefinition, d.name, d)),
     ]
     for (let i = 0; i < writes.length; i += 100) await repo.applyWrites(writes.slice(i, i + 100))
@@ -754,7 +762,7 @@ export async function createSelfAgent(
     const create = (collection: string, rkey: string, value: object) => ({ op: 'create' as const, collection, rkey, value: { $type: collection, ...value } })
     const writes = [
       create(NSID.agentConfig, 'self', config),
-      ...initialBlocks(name, owner.did, owner.did, opts.ownerAbout, opts.onboarding).map((b) => create(NSID.block, b.label, b)),
+      ...initialBlocks(name, owner.did, owner.did, opts.ownerAbout, opts.onboarding).map((b) => create(NSID.file, tid(), newFileOf(b))),
       ...toolDefinitionRecords().map((d) => create(NSID.toolDefinition, d.name, d)),
     ]
     for (let i = 0; i < writes.length; i += 100) await repo.applyWrites(writes.slice(i, i + 100))

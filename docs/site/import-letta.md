@@ -34,7 +34,7 @@ languid agent import <name> <folder>
 | The agent's history | One thread per day, named by its date. Each Letta conversation gets threads of its own |
 | Each step: reasoning, reply and tool calls | One reply from your agent, with its tool calls and their results |
 | Replies sent with `send_message` | The reply's text, as well as the tool call |
-| Core memory blocks | [Memory blocks](agents.md#memory-blocks). The first 30 are pinned; the rest come over unpinned, so a turn doesn't show thousands of them |
+| Core memory blocks | [Memory files](agents.md#memory-files), one per block. The first 30 are pinned; the rest come over unpinned, so a turn doesn't show thousands of them |
 | Archival memory | Archival passages, kept with your agent |
 | The system prompt | A read-only, unpinned block named `letta_system_prompt`. Your agent keeps Languid's instructions, since Letta's describe Letta's own tools |
 
