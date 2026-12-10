@@ -47,7 +47,7 @@ const CSS =
   '.k-head .k-acts{align-items:center}.tr-tags{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:var(--s-1)}' +
   // The cost beside Evaluate: a plain tag, the details on hover. Stop run asks first, in a small box under the button.
   '.tr-cost{cursor:help}.tr-confirm{position:relative}.tr-confirm>summary{list-style:none;cursor:pointer;display:inline-flex;align-items:center;height:var(--control);padding:0 var(--s-4);border:var(--hairline) solid var(--muted);border-radius:var(--r-pill);font-size:var(--t-sm);line-height:1;color:var(--fg);white-space:nowrap}.tr-confirm>summary:hover,.tr-confirm[open]>summary{border-color:var(--fg);background:var(--tint2)}.tr-confirm>summary::-webkit-details-marker{display:none}' +
-  '.tr-confirm-box{position:absolute;right:0;top:calc(100% + var(--s-2));z-index:2;width:16rem;padding:var(--s-3);background:var(--bg);border:var(--hairline) solid var(--muted);border-radius:var(--r-2,8px);box-shadow:0 4px 16px rgba(0,0,0,.12)}' +
+  '.tr-confirm-box{position:absolute;right:0;top:calc(100% + var(--s-2));z-index:2;width:16rem;padding:var(--s-3);background:var(--bg);border:var(--hairline) solid var(--muted);border-radius:var(--r-block)}' +
   '.tr-confirm-box p{margin:0 0 var(--s-3);font-size:var(--t-sm)}.tr-confirm-box form{display:flex;justify-content:flex-end}' +
   '.tr-base{display:block;font-size:var(--t-sm);color:var(--muted);padding-top:var(--s-1)}' +
   '.k-head h1 .k-tag{vertical-align:middle;margin-left:var(--s-2)}.tr-ckrow{align-items:center}.tr-step{font-size:var(--t-sm);color:var(--muted)}' +

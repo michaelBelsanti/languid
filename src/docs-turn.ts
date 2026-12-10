@@ -34,7 +34,7 @@ const STYLE = [
   '.turn-map .region-label{font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;fill:var(--muted);font-weight:500}',
   '.turn-map [data-node] rect{fill:var(--bg);stroke:var(--line);stroke-width:1}',
   '.turn-map .edge{stroke:var(--line);stroke-width:1.5;fill:none}.turn-map .edge-label{font-size:10.5px;fill:var(--muted)}',
-  '.turn-map [data-node],.turn-map .edge,.turn-map .edge-label{transition:opacity 160ms ease}',
+  '.turn-map [data-node],.turn-map .edge,.turn-map .edge-label{transition:opacity var(--fast)}',
   '.turn-map.stepping :is([data-node],.edge,.edge-label){opacity:.32}',
   '.turn-map.stepping :is([data-node],.edge,.edge-label).on{opacity:1}',
   '.turn-map [data-node].on rect{stroke:var(--fg);stroke-width:1.5;fill:var(--tint2)}',

@@ -116,7 +116,7 @@ const CSS =
   '.usage .muted{color:var(--muted)}.usage .when{white-space:nowrap;color:var(--muted)}' +
   '.usage .model{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:14rem}' +
   '.usage .tag{margin-left:var(--s-2)}' +
-  '.usage .alone{margin:var(--s-5) 0 0;padding:var(--s-3) var(--s-4);border:var(--hairline) solid var(--hair);border-radius:var(--r-md);font-size:var(--t-sm);line-height:1.5}' +
+  '.usage .alone{margin:var(--s-5) 0 0;padding:var(--s-3) var(--s-4);border:var(--hairline) solid var(--hair);border-radius:var(--r-block);font-size:var(--t-sm);line-height:1.5}' +
   '.usage .alone b{font-weight:var(--w-medium)}.usage .alone p{margin:0}.usage .alone p+p{margin-top:var(--s-2)}.usage .alone a{color:var(--fg)}' +
   '.usage .note{margin:var(--s-3) 0 0;font-size:var(--t-xs);color:var(--muted)}.usage .note a{color:var(--fg)}' +
   '.usage td.name small{display:block;color:var(--muted);font-size:var(--t-xs)}' +

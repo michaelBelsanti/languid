@@ -39,9 +39,9 @@ val Light = Tokens(
 )
 
 val Dark = Tokens(
-    bg = Color(0xFF131210), fg = Color(0xFFD3CEC5), ink2 = Color(0xFFB5AFA5), muted = Color(0xFF8A847B),
+    bg = Color(0xFF131210), fg = Color(0xFFECE8E1), ink2 = Color(0xFFECE8E1), muted = Color(0xFFABA59B),
     faint = Color(0xFF706B64), line = Color(0xFF3A3631), hair = Color(0xFF2A2724), code = Color(0xFF1D1B18),
-    tint = Color(0x0DD3CEC5), tint2 = Color(0x17D3CEC5), red = Color(0xFFD98B7A), strong = FontWeight.Medium, dark = true,
+    tint = Color(0x0DECE8E1), tint2 = Color(0x17ECE8E1), red = Color(0xFFD98B7A), strong = FontWeight.Medium, dark = true,
 )
 
 val Display = FontFamily(Font(R.font.comfortaa, FontWeight.Normal))

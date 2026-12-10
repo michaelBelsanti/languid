@@ -822,7 +822,7 @@ const STYLE = [
   '.app-body>main h1{margin-top:.25rem}',
   // The home page: the agents as tiles, then the rest as cards.
   '.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(15rem,1fr));gap:1rem;margin:1rem 0 2rem}',
-  '.tile{display:flex;flex-direction:column;gap:.15rem;padding:1rem 1.1rem;border:1px solid var(--hr);border-radius:12px;text-decoration:none;color:var(--fg);transition:background .15s}',
+  '.tile{display:flex;flex-direction:column;gap:.15rem;padding:1rem 1.1rem;border:1px solid var(--hr);border-radius:12px;text-decoration:none;color:var(--fg);transition:background var(--fast)}',
   '.tile:hover{background:var(--tint);color:var(--fg)}.tile b{font-weight:550}.tile span{font-size:.85rem;color:var(--muted)}',
   '.tile .links{margin-top:.6rem;font-size:.85rem}.tile .links a{color:var(--muted)}',
   '.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(18rem,1fr));gap:1rem;margin:1rem 0 2rem}',
@@ -1030,7 +1030,7 @@ const STYLE = [
   'details.calls>summary .count{font-size:.76rem;color:var(--faint);white-space:nowrap;margin-left:.15rem}',
   'details.calls>summary .count::before{content:"· "}details.calls[open]>summary .count::before{content:none}',
   'details.calls>summary .fails{color:var(--red)}',
-  'details.calls>summary .count::after{content:"";display:inline-block;width:.38em;height:.38em;margin-left:.45em;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-.2em) rotate(45deg);transition:transform .2s ease}',
+  'details.calls>summary .count::after{content:"";display:inline-block;width:.38em;height:.38em;margin-left:.45em;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-.2em) rotate(45deg);transition:transform var(--fast)}',
   'details.calls[open]>summary .latest{display:none}',
   'details.calls[open]>summary{padding-left:0}',
   'details.calls[open]>summary .count{margin-left:0}',
@@ -1045,7 +1045,7 @@ const STYLE = [
   'details.tool pre.args:has(+pre.out:empty){border-bottom:0}',
   // The question before a call that changes things: a glass card with the agent's own words, then the command.
   '.approval{position:relative;border-radius:22px;padding:1rem 1rem .9rem;background:var(--glass);backdrop-filter:blur(20px) saturate(140%);-webkit-backdrop-filter:blur(20px) saturate(140%);' +
-    'border:1px solid rgb(var(--amber-rgb)/.35);box-shadow:inset 0 1px 0 var(--hi),0 0 40px rgb(var(--amber-rgb)/.08);transition:border-color .6s ease}',
+    'border:1px solid rgb(var(--amber-rgb)/.35);box-shadow:inset 0 1px 0 var(--hi),0 0 40px rgb(var(--amber-rgb)/.08);transition:border-color var(--fast)}',
   '.approval .q{margin:0;font-weight:550}',
   '.approval .sub{margin:.1rem 0 0;font-size:var(--t-sm);color:var(--muted)}',
   '.approval .scopes{margin-top:.5rem;overflow-wrap:anywhere}.approval .scopes code{font-size:var(--t-xs)}',
@@ -1069,7 +1069,7 @@ const STYLE = [
   '.dl.del{background:rgb(var(--red-rgb)/.11)}.dl.del .dg{color:var(--red)}',
   '.dl mark{color:inherit;border-radius:3px;padding:.05em 0}.dl.add mark{background:rgb(var(--green-rgb)/.32)}.dl.del mark{background:rgb(var(--red-rgb)/.3)}',
   `.dl.fold .dt{font-family:${SANS};font-size:.9em;color:var(--faint);padding:.1rem 0}`,
-  '.approval .buttons button{height:2.25rem;margin:0;padding:0 1rem;border-radius:12px;border:1px solid var(--hair);background:var(--tint);color:var(--fg);font-size:.9rem;transition:background .3s ease}',
+  '.approval .buttons button{height:2.25rem;margin:0;padding:0 1rem;border-radius:12px;border:1px solid var(--hair);background:var(--tint);color:var(--fg);font-size:.9rem;transition:background var(--fast)}',
   '.approval .buttons button:hover{background:var(--hair);color:var(--fg);border-color:var(--hair)}',
   '.approval .buttons .yes,.approval .buttons .yes:hover{background:var(--fg);color:var(--bg);border-color:transparent}',
   '.approval .answer{margin-top:.6rem;font-size:.85rem;color:var(--muted)}',
@@ -1105,7 +1105,7 @@ const STYLE = [
   'form.composer .pill svg{width:13px;height:13px;flex:none;color:var(--muted)}',
   'form.composer .pill span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;max-width:14rem}',
   'form.composer .send{margin:0 0 0 auto;flex:none;width:2.4rem;height:2.4rem;padding:0;border:0;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;' +
-    'background:var(--fg);color:var(--bg);transition:background .2s ease,color .2s ease}',
+    'background:var(--fg);color:var(--bg);transition:background var(--fast) ease-out,color var(--fast) ease-out}',
   'form.composer .send:hover{background:var(--green);color:var(--on-green);border:0}',
   'form.composer .send:disabled{opacity:1;cursor:default;background:var(--tint);color:var(--faint);box-shadow:none}',
   'form.composer .send.stop,form.composer .send.stop:hover{background:var(--fg);color:var(--bg);box-shadow:none}',
@@ -1260,7 +1260,7 @@ const STYLE = [
     ':is(form.composer,form.ask) .menu,form.composer .plus-menu{left:0;right:0;width:auto;max-height:min(26rem,55dvh)}' +
     'form.composer :is(.row,.opt){min-height:2.75rem}' +
     ':is(form.composer,form.ask) .menu-search{font-size:1rem;height:2.5rem}' +
-    'body .approval .buttons{gap:var(--s-2)}body .approval .buttons button:not([data-control]):not([data-control]){height:2.25rem;padding:0 var(--s-4);font-size:var(--t-sm)}' +
+    'body .approval .buttons{gap:var(--s-2)}body .approval .buttons button:not([data-control]):not([data-control]){height:var(--control);padding:0 var(--s-4);font-size:var(--t-sm)}' +
     '.approval .buttons .yes::after,.approval .buttons [data-approve=no]::after{display:none}' +
     '.feedback>button{width:max(2.25rem,var(--control-sm));height:max(2.25rem,var(--control-sm))}' +
     'body :is(input:is([type=text],[type=number],[type=url],[type=password],[type=search],[type=email],[type=tel],[type=date],[type=time],[type=datetime-local],:not([type])),select,textarea){font-size:1rem}' +

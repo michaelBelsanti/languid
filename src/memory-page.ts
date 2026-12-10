@@ -30,7 +30,7 @@ const CSS =
   '.mem .k-tag svg{width:11px;height:11px;flex:none}' +
   '.mem .k-row .k-meta{display:flex;align-items:center;gap:var(--s-2)}' +
   '.mem .meter{display:inline-block;width:3rem;height:2px;background:var(--hair);position:relative}.mem .meter i{position:absolute;inset:0 auto 0 0;background:var(--fg)}' +
-  '.mem .k-row .k-chev{transition:transform .15s}.mem details[open]>summary .k-chev{transform:rotate(90deg)}' +
+  '.mem .k-row .k-chev{transition:transform var(--fast)}.mem details[open]>summary .k-chev{transform:rotate(90deg)}' +
   // The opened block, indented to line up with its name.
   '.mem .body{padding:var(--s-2) var(--s-2) var(--s-5) calc(var(--s-2) + 1rem + var(--s-3))}' +
   '.mem .text{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.95rem;line-height:1.65;color:var(--fg);max-width:42rem;max-height:18rem;overflow:auto;padding-right:var(--s-2)}' +
@@ -52,7 +52,7 @@ const CSS =
   '.mem :is(.correct,.edit) .status{font-size:var(--t-sm);color:var(--muted)}.mem :is(.correct,.edit) .status.error{color:var(--red)}' +
   '.mem .body p.k-notice{margin:var(--s-4) 0 0}' +
   '@media(max-width:47.99rem){.mem .meter{display:none}.mem .body{padding-left:calc(var(--s-1) + 1rem + var(--s-3));padding-right:var(--s-1)}.mem .acts>.facts{float:left;width:100%;margin:var(--s-2) 0 0;min-height:0}}' +
-  '.sel-correct{position:absolute;z-index:20;display:inline-flex;align-items:center;gap:var(--s-2);height:var(--control);padding:0 var(--s-4);font-size:var(--t-sm);background:var(--bg);box-shadow:0 2px 10px rgba(0,0,0,.15)}' +
+  '.sel-correct{position:absolute;z-index:20;display:inline-flex;align-items:center;gap:var(--s-2);height:var(--control);padding:0 var(--s-4);font-size:var(--t-sm);background:var(--bg);border:var(--hairline) solid var(--muted)}' +
   '.sel-correct svg{width:14px;height:14px}.sel-correct[hidden]{display:none}' +
   '</style>'
 
