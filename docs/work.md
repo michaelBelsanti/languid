@@ -54,8 +54,8 @@ Tool calls stay at-most-once.
 
 `src/remote-steps.ts` lets the service hand a step's model call to a worker on Modal instead of making
 it in its own process. Every agent step goes: chat turns, task threads and subagents (latency `now`),
-Routine runs and schedule wakeups (`soon`), and compaction and thread titles. The inference API and
-judge calls in evals stay in-process. Everything around the call stays on the service: it compiles the
+Routine runs and schedule wakeups (`soon`), and compaction and thread titles, and the model calls of
+evals and episode scoring (replays and judges). The inference API stays in-process. Everything around the call stays on the service: it compiles the
 transcript, resolves the provider's auth for that one request (an owner's key or ChatGPT sign-in
 leaves only as that request's credentials), runs every wrapper of the call (metering, strict tools)
 and writes the reply. Tool calls never go to these workers.
@@ -79,6 +79,34 @@ and writes the reply. Tool calls never go to these workers.
   in-process for five minutes without waiting.
 - **Switch.** Off unless `LANGUID_REMOTE_STEPS=modal`, `LANGUID_STEP_SECRET` and the Modal token are set
   on the host. Unset `LANGUID_REMOTE_STEPS` to go back to in-process steps.
+
+## Remote jobs
+
+`src/remote-jobs.ts` moves eval trials and episode replays off the service, which used to run them in its own
+process against a scratch space on the PDS (2026-12-10: three Standards trials took 92% of the host's shared CPU).
+
+- **Kinds.** `trial` is one eval case (`runTrial`), `score` one replay of one episode (`runEpisode`). Model steps keep
+  their own queue above.
+- **In memory.** The worker (`src/job-worker.ts`) runs the service's own Harness on `MemorySpace`
+  (`src/memory-space.ts`): the agent's config, blocks, tool definitions and Machines as the fork would have them,
+  and everything the trial writes. Nothing reaches a PDS: no scratch space is made. It answers the
+  `com.atproto.space.*` methods for the trial's own space only; any other procedure (a post, a write to another
+  repo or space) is refused, and any other query goes back to the service.
+- **Leases.** `ai.languid.job.claim` leases the oldest job of the kinds asked for and returns a token: an HMAC over
+  the job id, agent, space and expiry, keyed by `LANGUID_STEP_SECRET`. It dies with the lease (finished, failed or
+  lapsed after 30 minutes). Queue rows are pointers and the job's payload; no credentials and no password.
+- **Calls back.** `ai.languid.job.call` with the token: `model` (one model call through the service's own Models,
+  looked up by provider and id, so auth, credit checks, metering and remote steps apply as they do in-process; the
+  worker's endpoint, keys and headers are dropped), `judge` (a decision judge's answers), `read` (a query the
+  agent could make, never a space or a service method), `retry` (a rate limit, which slows the run's other
+  trials). A call not done in 20 seconds answers `{ pending }`, and the worker asks again with `wait`.
+- **Results.** `ai.languid.job.complete` posts the trial outcome (checks, transcript, trajectory) or the replay
+  result. The service checks its shape and writes the eval result and its trajectory blob, as before.
+- **Fallback.** A job no worker claims in 3 minutes, whose worker lapsed or failed, runs in-process after
+  `cpuRoom()`. A failed worker start sends jobs in-process for five minutes.
+- **Switch.** On with remote steps (`LANGUID_REMOTE_STEPS=modal`); `LANGUID_REMOTE_JOBS=off` keeps them in-process.
+  Workers: `infra/modal/jobs.py` (app `languid-jobs`, 0.5 CPU, 1 GiB, at most 3 containers, one minute idle),
+  `modal deploy infra/modal/jobs.py`, smoke with `modal run infra/modal/jobs.py::smoke`.
 
 ## Index
 

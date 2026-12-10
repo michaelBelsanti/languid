@@ -13,7 +13,7 @@ import path from 'node:path'
 import type { Model } from '@earendil-works/pi-ai'
 import { Lexicons } from '@atproto/lexicon'
 import { guardedFetch, resolveRepo, xrpcUrl } from './atproto/identity.ts'
-import { SpaceRepo, type Actor, type SpaceRecord, type SpaceWrite } from './atproto/space.ts'
+import { SpaceRepo, type Actor, type SpaceRecord } from './atproto/space.ts'
 import { tid } from './atproto/tid.ts'
 import { XrpcError, type PdsCall, type AgentSession } from './atproto/xrpc.ts'
 import { runScript } from './codemode.ts'
@@ -22,6 +22,9 @@ import { jobPrompt, MAX_STEPS, machinePolicy, recordPrompt } from './machines.ts
 import { isRateLimit, Limiter, runPool } from './pool.ts'
 import { REMOTE_OK } from './remote-steps.ts'
 import { agentSpaceRef, openAgentSpace } from './manager.ts'
+import { remoteJobs, type RemoteJobs } from './remote-jobs.ts'
+import type { TrialPayload } from './job-worker.ts'
+import { cpuRoom } from './cpu-room.ts'
 import { METHODS } from './methods.ts'
 import { parsePolicy, type Policy, type PolicyRule } from './policy.ts'
 import { NSID, now, type Machine, type Message, type StrongRef, type Thread, type Wakeup } from './records.ts'
@@ -861,72 +864,80 @@ export async function openTrial(authority: Actor, entry: AgentEntry, session: Ag
     }
   }
   try {
-    const from = new SpaceRepo(session, entry.space)
-    const to = new SpaceRepo(session, space)
-    const copiedBlocks = new Set<string>()
-    const copiedMachines = new Set<string>()
-    const oldSpacePrefix = `${entry.space}/`
+    const records = forkRecords(await forkedOf(session, entry), entry.space, space, changes)
     // Every record goes in as one applyWrites per APPLY_WRITES_CHUNK, not one putRecord each: a
     // put is a signed commit on the PDS, and an agent with 300 blocks and Machines made a trial open
     // with 300 of them (CPU on the host and the PDS, 2026-12-10).
-    const writes: SpaceWrite[] = []
-    for (const c of FORKED) {
-      for (const r of await from.list(c)) {
-        let value = { ...(r.value as Record<string, unknown>) }
-        if (c === NSID.agentConfig) {
-          if (changes.systemPrompt !== undefined) value = { ...value, systemPrompt: changes.systemPrompt }
-          if (changes.reasoning !== undefined) value = { ...value, reasoning: changes.reasoning }
-        } else if (c === NSID.block) {
-          copiedBlocks.add(r.rkey)
-          const b = changes.blocks?.find((x) => x.label === r.rkey)
-          if (b) {
-            value = {
-              ...value,
-              value: b.value,
-              ...(b.description !== undefined ? { description: b.description } : {}),
-              ...(b.pinned !== undefined ? { pinned: b.pinned } : {}),
-            }
-          }
-        } else if (c === NSID.machine) {
-          copiedMachines.add(r.rkey)
-          // Rewrite local inheritance URIs so child Machines still find their parent in the scratch space.
-          const ext = value.extends as { uri?: string; cid?: string } | undefined
-          if (ext?.uri?.startsWith(oldSpacePrefix)) value = { ...value, extends: { ...ext, uri: `${space}/${ext.uri.slice(oldSpacePrefix.length)}` } }
-          const m = changes.machines?.find((x) => x.rkey === r.rkey)
-          if (m) {
-            if (m.goal !== undefined) value.goal = m.goal
-            if (m.permissions === null) delete value.permissions
-            else if (m.permissions !== undefined) value.permissions = { rules: parsePolicy(m.permissions).rules }
-            if (m.model === null) delete value.model
-            else if (m.model !== undefined) value.model = m.model
-          }
-        }
-        writes.push({ op: 'create', collection: c, rkey: r.rkey, value: { ...value, $type: c } })
-      }
-    }
-    // New blocks in changes.blocks are created on the fork so agents can test adding a block too.
-    for (const b of changes.blocks ?? []) {
-      if (copiedBlocks.has(b.label)) continue
-      writes.push({ op: 'create', collection: NSID.block, rkey: b.label, value: {
-        $type: NSID.block,
-        label: b.label,
-        description: b.description ?? b.label,
-        value: b.value,
-        limit: Math.max(5000, b.value.length),
-        readOnly: false,
-        pinned: b.pinned ?? false,
-        updatedAt: now(),
-      } })
-    }
-    for (const m of changes.machines ?? []) {
-      if (!copiedMachines.has(m.rkey)) throw new Error(`no routine "${m.rkey}" to change`)
-    }
-    await to.applyWritesChunked(writes)
+    await new SpaceRepo(session, space).applyWritesChunked(records.map((r) => ({ op: 'create' as const, ...r })))
   } catch (e) {
     await close().catch(() => {})
     throw e
   }
   return { entry: { ...entry, space }, session, close }
+}
+
+/** The agent's records a trial starts from (FORKED), as they are now. */
+export async function forkedOf(session: AgentSession, entry: AgentEntry): Promise<SpaceRecord[]> {
+  const from = new SpaceRepo(session, entry.space)
+  return (await Promise.all(FORKED.map((c) => from.list(c)))).flat()
+}
+
+/**
+ * The fork's records: `listed` (FORKED records of the agent's space `oldSpace`) with `changes` applied, Machine
+ * inheritance pointed at `space`, and new blocks added. Throws for a change to a Machine the agent doesn't have.
+ */
+export function forkRecords(listed: { collection: string; rkey: string; value: unknown }[], oldSpace: string, space: string, changes: ForkChanges = {}): { collection: string; rkey: string; value: Record<string, unknown> }[] {
+  const out: { collection: string; rkey: string; value: Record<string, unknown> }[] = []
+  const copiedBlocks = new Set<string>()
+  const copiedMachines = new Set<string>()
+  const oldSpacePrefix = `${oldSpace}/`
+  for (const r of listed) {
+    const c = r.collection
+    if (!FORKED.includes(c)) continue
+    let value = { ...(r.value as Record<string, unknown>) }
+    if (c === NSID.agentConfig) {
+      if (changes.systemPrompt !== undefined) value = { ...value, systemPrompt: changes.systemPrompt }
+      if (changes.reasoning !== undefined) value = { ...value, reasoning: changes.reasoning }
+    } else if (c === NSID.block) {
+      copiedBlocks.add(r.rkey)
+      const b = changes.blocks?.find((x) => x.label === r.rkey)
+      if (b) {
+        value = {
+          ...value,
+          value: b.value,
+          ...(b.description !== undefined ? { description: b.description } : {}),
+          ...(b.pinned !== undefined ? { pinned: b.pinned } : {}),
+        }
+      }
+    } else if (c === NSID.machine) {
+      copiedMachines.add(r.rkey)
+      // Rewrite local inheritance URIs so child Machines still find their parent in the scratch space.
+      const ext = value.extends as { uri?: string; cid?: string } | undefined
+      if (ext?.uri?.startsWith(oldSpacePrefix)) value = { ...value, extends: { ...ext, uri: `${space}/${ext.uri.slice(oldSpacePrefix.length)}` } }
+      const m = changes.machines?.find((x) => x.rkey === r.rkey)
+      if (m) {
+        if (m.goal !== undefined) value.goal = m.goal
+        if (m.permissions === null) delete value.permissions
+        else if (m.permissions !== undefined) value.permissions = { rules: parsePolicy(m.permissions).rules }
+        if (m.model === null) delete value.model
+        else if (m.model !== undefined) value.model = m.model
+      }
+    }
+    out.push({ collection: c, rkey: r.rkey, value: { ...value, $type: c } })
+  }
+  // New blocks in changes.blocks are created on the fork so agents can test adding a block too.
+  for (const b of changes.blocks ?? []) {
+    if (copiedBlocks.has(b.label)) continue
+    out.push({
+      collection: NSID.block,
+      rkey: b.label,
+      value: { $type: NSID.block, label: b.label, description: b.description ?? b.label, value: b.value, limit: Math.max(5000, b.value.length), readOnly: false, pinned: b.pinned ?? false, updatedAt: now() },
+    })
+  }
+  for (const m of changes.machines ?? []) {
+    if (!copiedMachines.has(m.rkey)) throw new Error(`no routine "${m.rkey}" to change`)
+  }
+  return out
 }
 
 /**
@@ -1100,6 +1111,88 @@ export interface EvalOptions {
    * Held-out cases are refused, so holdout data never reaches a training space.
    */
   sink?: SpaceRepo
+  /** Where trials run: job workers (the service's queue when unset), or false for this process only. */
+  jobs?: RemoteJobs | false
+}
+
+/** What a remote trial needs from evalAgent. */
+interface RemoteTrialInput {
+  state: State
+  entry: AgentEntry
+  key: string
+  listed: SpaceRecord[]
+  changes?: ForkChanges
+  c: EvalCase
+  models: Harness['models']
+  model: string
+  ownModel: string
+  judge?: Model<any> | DecisionJudge
+  judgeSpec?: string
+  untrustedScripts: boolean
+  overrideModel: boolean
+  agent: AgentSession
+  slowDown: (why: string) => void
+}
+
+/**
+ * One trial on a job worker, on an in-memory fork of the agent: no scratch space, nothing written to the PDS. The
+ * worker gets the forked records, the case and the models it may call; its model calls, judge questions and reads
+ * come back here under the job's lease. Undefined when no worker took it (run it here).
+ */
+export async function remoteTrial(jobs: RemoteJobs, i: RemoteTrialInput): Promise<TrialOutcome | undefined> {
+  const space = agentSpaceRef(i.entry.owner, `${i.entry.name}.eval.${i.key}`)
+  const records = forkRecords(i.listed, i.entry.space, space, i.changes)
+  // The agent as the trial sees it: its own account's DID and handle, never its password or another account.
+  const { authority: _authority, ...rest } = i.entry
+  const entry: AgentEntry = { ...rest, space, agent: { did: i.entry.agent.did, handle: i.entry.agent.handle, password: '' } }
+  // The models it may call beyond pi's catalog: its own, the run's, its Machines' and the judge.
+  const specs = new Set<string>([i.ownModel, i.model])
+  for (const r of records) {
+    const m = r.collection === NSID.machine ? (r.value.model as { provider?: string; id?: string } | undefined) : undefined
+    if (m?.provider && m.id) specs.add(`${m.provider}/${m.id}`)
+  }
+  if (i.judge && !('askAll' in i.judge)) specs.add(`${i.judge.provider}/${i.judge.id}`)
+  const models: Model<any>[] = []
+  for (const spec of specs) {
+    const { provider, model } = splitModel(spec)
+    const m = i.models.getModel(provider as never, model as never)
+    if (m) models.push(JSON.parse(JSON.stringify(m)))
+  }
+  const run = i.model !== i.ownModel ? splitModel(i.model) : undefined
+  const payload: TrialPayload = {
+    entry,
+    pds: i.state.pds,
+    records,
+    case: i.c,
+    ...(run ? { model: { provider: run.provider, id: run.model } } : {}),
+    overrideModel: i.overrideModel,
+    untrustedScripts: i.untrustedScripts,
+    ...(i.judge ? { judge: 'askAll' in i.judge ? { decision: i.judgeSpec ?? i.judge.spec } : { model: { provider: i.judge.provider, id: i.judge.id } } } : {}),
+    models,
+  }
+  const judge = i.judge
+  const result = await jobs.submit('trial', payload, {
+    agent: i.entry.name,
+    space,
+    models: i.models,
+    ...(judge && 'askAll' in judge ? { askAll: (q: string[], step: string) => judge.askAll(q, step) } : {}),
+    read: (nsid, params) => i.agent.call(nsid, { params }),
+    onRetry: (error) => {
+      if (isRateLimit(error)) i.slowDown(error)
+    },
+  })
+  if (result === undefined) return undefined
+  return trialOutcomeOf(result)
+}
+
+/** A worker's trial outcome, checked for the fields the run relies on. Anything else is an error outcome. */
+export function trialOutcomeOf(v: unknown): TrialOutcome {
+  const o = v as Partial<TrialOutcome> | null
+  const statuses = new Set(['completed', 'error', 'timeout'])
+  if (!o || typeof o !== 'object' || !statuses.has(String(o.status)) || typeof o.passed !== 'boolean' || !Array.isArray(o.checks) || !o.usage || typeof o.usage !== 'object') {
+    return { status: 'error', error: 'the job worker returned something other than a trial outcome', passed: false, checks: [], usage: { inputTokens: 0, outputTokens: 0, toolCalls: 0, durationMs: 0 } }
+  }
+  return o as TrialOutcome
 }
 
 /**
@@ -1276,20 +1369,38 @@ export async function evalAgent(state: State, entry: AgentEntry, cases: CaseRef[
   // Every trial of every case, run as many at once as the limiter allows (src/pool.ts).
   for (const c of cases) verdicts.set(c, [])
   const jobs = cases.flatMap((c) => Array.from({ length: opts.trials }, (_, i) => ({ c, trial: i + 1 })))
+  /** The agent's FORKED records, read once for every remote trial of the run. */
+  let forked: Promise<SpaceRecord[]> | undefined
   try {
     await runPool(jobs, async ({ c, trial }, slowDown) => {
-      let outcome: TrialOutcome
+      let outcome: TrialOutcome | undefined
       let t: Trial | undefined
-      try {
-        t = await openTrial(actors.authority, entry, actors.agent, `${runKey}-${trial}-${crypto.createHash('sha256').update(c.uri).digest('hex').slice(0, 8)}`, opts.changes, state)
-        const h = new Harness(state, t.entry, actors.agent, opts.models, { approve: async () => false, onRetry: (_n, error) => isRateLimit(error) && slowDown(error) })
-        await h.load()
-        if (model !== ownModel) await h.setModel(provider, id)
-        outcome = await runTrial(h, c.value, { judge, untrustedScripts: opts.untrustedScripts === true || (c.author === 'public' && opts.trustSuite !== true), overrideModel: opts.model !== undefined })
-      } catch (e: any) {
-        outcome = { status: 'error', error: show(e?.message ?? String(e), 4000), passed: false, checks: [], usage: { inputTokens: 0, outputTokens: 0, toolCalls: 0, durationMs: 0 } }
-      } finally {
-        await t?.close().catch((e) => console.error(`couldn't delete the trial space ${t!.entry.space}: ${e?.message ?? e}`))
+      const trialKey = `${runKey}-${trial}-${crypto.createHash('sha256').update(c.uri).digest('hex').slice(0, 8)}`
+      const untrustedScripts = opts.untrustedScripts === true || (c.author === 'public' && opts.trustSuite !== true)
+      // On a job worker when the service has them (src/remote-jobs.ts): the trial runs there on an in-memory fork.
+      const jobs = opts.jobs === undefined ? remoteJobs() : opts.jobs || undefined
+      if (jobs?.available()) {
+        try {
+          forked ??= forkedOf(actors.agent, entry)
+          outcome = await remoteTrial(jobs, { state, entry, key: trialKey, listed: await forked, changes: opts.changes, c: c.value, models: opts.models, model, ownModel, judge, judgeSpec, untrustedScripts, overrideModel: opts.model !== undefined, agent: actors.agent, slowDown })
+        } catch (e: any) {
+          outcome = { status: 'error', error: show(e?.message ?? String(e), 4000), passed: false, checks: [], usage: { inputTokens: 0, outputTokens: 0, toolCalls: 0, durationMs: 0 } }
+        }
+        // Undefined: no worker took it. It runs here, once the host has CPU to spare.
+        if (!outcome) await cpuRoom()
+      }
+      if (!outcome) {
+        try {
+          t = await openTrial(actors.authority, entry, actors.agent, trialKey, opts.changes, state)
+          const h = new Harness(state, t.entry, actors.agent, opts.models, { approve: async () => false, onRetry: (_n, error) => isRateLimit(error) && slowDown(error) })
+          await h.load()
+          if (model !== ownModel) await h.setModel(provider, id)
+          outcome = await runTrial(h, c.value, { judge, untrustedScripts, overrideModel: opts.model !== undefined })
+        } catch (e: any) {
+          outcome = { status: 'error', error: show(e?.message ?? String(e), 4000), passed: false, checks: [], usage: { inputTokens: 0, outputTokens: 0, toolCalls: 0, durationMs: 0 } }
+        } finally {
+          await t?.close().catch((e) => console.error(`couldn't delete the trial space ${t!.entry.space}: ${e?.message ?? e}`))
+        }
       }
       verdicts.get(c)![trial - 1] = outcome.passed
       const { trajectory: atif, ...rest } = outcome

@@ -115,6 +115,7 @@ import { requestMemo, serverTiming, timeRequest } from './request-timing.ts'
 import { STYLE_PATH, styleResponse } from './static-css.ts'
 import { applyStripeEvent, applySubscription, createSubscriptionCheckout, customerOf, isActive, PLANS, setSeats, stripeConfig, stripeWebhookSigner, subscriptionEventOwner, supportAgentAccounts, type BillingEntry } from './billing.ts'
 import { POLL_MS, RemoteSteps, spawnModalStepWorker, workerAuthorized } from './remote-steps.ts'
+import { JOB_METHODS, jobRequest, RemoteJobs, setRemoteJobs, spawnModalJobWorker } from './remote-jobs.ts'
 import { INCLUDED_HOURS, ModalSandboxes, modalConfigured, SANDBOX_COMPUTER, type SandboxProvider } from './sandboxes.ts'
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from './images.ts'
 import { AUTO_MODEL, autoRefusal, chargeCheck, opsMessage as autoOpsMessage, review as autoApprove, type AutoVerdict } from './auto-approve.ts'
@@ -422,6 +423,8 @@ export interface ServeOptions {
   sandboxes?: SandboxProvider
   /** Model steps on remote workers (remote-steps.ts). Defaults to Modal when LANGUID_REMOTE_STEPS=modal and LANGUID_STEP_SECRET are set. */
   remoteSteps?: RemoteSteps
+  /** Eval trials and episode replays on job workers (remote-jobs.ts). Defaults to Modal along with remote steps. */
+  remoteJobs?: RemoteJobs
   /** The secret remote step workers present. Defaults to LANGUID_STEP_SECRET. */
   stepSecret?: string
   /** How long a run waits for the owner's answer. Unset (the default): until they answer, as every run does. Tests set it. */
@@ -793,6 +796,14 @@ export function createService(opts: ServeOptions) {
   const remoteSteps: RemoteSteps | undefined =
     opts.remoteSteps ?? (process.env.LANGUID_REMOTE_STEPS === 'modal' && stepSecret && modalConfigured() ? new RemoteSteps({ spawn: spawnModalStepWorker(), log }) : undefined)
   if (remoteSteps) log('remote steps: on (Modal)')
+  // Remote jobs (remote-jobs.ts): eval trials and episode replays on Modal job workers, on in-memory copies of the
+  // agent. On with remote steps; LANGUID_REMOTE_JOBS=off keeps them here. They run here when no worker takes them.
+  const remoteJobsQueue: RemoteJobs | undefined =
+    opts.remoteJobs ?? (remoteSteps && stepSecret && process.env.LANGUID_REMOTE_JOBS !== 'off' && modalConfigured() ? new RemoteJobs({ spawn: spawnModalJobWorker(), secret: stepSecret, log }) : undefined)
+  if (remoteJobsQueue) {
+    setRemoteJobs(remoteJobsQueue)
+    log('remote jobs: on (Modal)')
+  }
   const remote = <T extends Models>(m: T): T => (remoteSteps ? remoteSteps.wrap(m) : m)
   const chatgpt = opts.chatgpt ?? new ChatGPTConnections()
   const claude = opts.claude ?? new ClaudeConnections()
@@ -5375,6 +5386,7 @@ export function createService(opts: ServeOptions) {
       ...(checks ? { checks } : {}),
       episodes: async () => (eps ? { set: eps.set, version: eps.version } : undefined),
       step: (model: string) => te.stepOn(h.models as never, model),
+      remote: (model: string) => te.remoteEpisodes(remoteJobsQueue, { agent: h.entry.name, space: h.entry.space, models: h.models as never, spec: model, ...(checks ? { checks } : {}) }),
       standards: async (model: string) => {
         if (!cases.length) return undefined
         const out = await evals.evalAgent(readState(), h.entry, cases, { authority: owner, agent: h.session, writer: owner }, { models: h.models, trials: 1, model, gate: true, concurrency: 1 }) // one trial at a time: the host has one shared CPU (src/cpu-room.ts)
@@ -6869,6 +6881,32 @@ export function createService(opts: ServeOptions) {
     }
     const ok = hub.result(key, String(input.id ?? ''), input)
     return ok ? send(200, {}) : send(404, { error: 'JobNotFound', message: 'no such job (it may have timed out)' })
+  }
+
+  const JOB_PATHS = new Set(JOB_METHODS.map((m) => `/xrpc/ai.languid.job.${m}`))
+  /** Job workers (remote-jobs.ts, job-worker.ts): claim a trial or a replay, call back under its lease, post the result. */
+  async function jobWorkerRequest(method: string, req: http.IncomingMessage, send: (status: number, body: unknown) => void, ip: string) {
+    if (!remoteJobsQueue || !workerAuthorized(req.headers.authorization, stepSecret)) {
+      if (req.headers.authorization) limit('authFailures', ip)
+      return send(401, { error: 'AuthRequired', message: 'unknown worker secret' })
+    }
+    let input: Record<string, unknown> | undefined
+    try {
+      input = await readJson(req, method === 'claim' ? 4 * 1024 : 16 * 1024 * 1024)
+    } catch (e) {
+      const err = e as { status?: number; error?: string; message?: string }
+      return send(err.status ?? 400, { error: err.error ?? 'InvalidRequest', message: err.message })
+    }
+    if (!input || typeof input !== 'object' || Array.isArray(input)) return send(400, { error: 'InvalidRequest', message: 'expected a JSON object' })
+    const closed = new AbortController()
+    const onClose = () => closed.abort()
+    req.socket.once('close', onClose)
+    try {
+      const [status, body] = await jobRequest(remoteJobsQueue, method, input, closed.signal)
+      return send(status, body)
+    } finally {
+      req.socket.off('close', onClose)
+    }
   }
 
   const STEP_METHODS = new Set(['claim', 'events', 'complete'].map((m) => `/xrpc/ai.languid.step.${m}`))
@@ -14760,6 +14798,7 @@ export function createService(opts: ServeOptions) {
       return send(200, { id })
     }
     if (STEP_METHODS.has(url.pathname) && req.method === 'POST') return stepWorkerRequest(url.pathname.slice(6), req, send, ip)
+    if (JOB_PATHS.has(url.pathname) && req.method === 'POST') return jobWorkerRequest(url.pathname.slice('/xrpc/ai.languid.job.'.length), req, send, ip)
     if (RUNNER_METHODS.has(url.pathname) && req.method === 'POST') {
       return runnerRequest(url.pathname.slice(6), req, res, send, ip)
     }

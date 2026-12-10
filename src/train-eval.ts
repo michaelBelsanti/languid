@@ -11,7 +11,9 @@ import { SpaceRepo } from './atproto/space.ts'
 import { tid } from './atproto/tid.ts'
 import { NSID } from './records.ts'
 import { XrpcError } from './atproto/xrpc.ts'
-import { runEpisodes, tallyEpisodes, type CheckOptions, type EpContext, type EpMessage, type EpisodeResult, type EpisodeSet, type StepFn } from './episodes.ts'
+import { runEpisodes, tallyEpisodes, type CheckOptions, type EpContext, type EpMessage, type Episode, type EpisodeResult, type EpisodeSet, type StepFn } from './episodes.ts'
+import type { RemoteJobs } from './remote-jobs.ts'
+import type { ScorePayload } from './job-worker.ts'
 import type { Criterion, EpisodeJudge, Validation } from './episode-checks.ts'
 import { REMOTE_OK } from './remote-steps.ts'
 import { RunTally, withRunTally } from './runs.ts'
@@ -215,6 +217,8 @@ export interface ScoreDeps {
   checks?: CheckOptions
   /** What this evaluation may still spend, shared by every model it scores: no new replay starts once it is spent. */
   spend?: Spend
+  /** Replays of `model` on a job worker (remoteEpisodes), when the service has them. */
+  remote?: (model: string) => ((e: Episode, ctx: EpContext) => Promise<EpisodeResult | undefined>) | undefined
   now?: () => string
 }
 
@@ -241,7 +245,7 @@ export async function scoreModel(model: string, deps: ScoreDeps): Promise<{ scor
       const onResult = (done: number, of: number) => {
         if (done % 10 === 0 && done < of) deps.record({ status: 'running', model, progress: [done, of], at: at() }).catch((e: unknown) => console.error(`training: progress for ${model} not saved: ${e instanceof Error ? e.message : e}`))
       }
-      if (eps && !over()) results = await runEpisodes(eps.set, deps.step(model), { trials: deps.trials, holdoutOnly: true, ...deps.checks, stop: over, onResult })
+      if (eps && !over()) results = await runEpisodes(eps.set, deps.step(model), { trials: deps.trials, holdoutOnly: true, ...deps.checks, stop: over, onResult, remote: deps.remote?.(model) })
       return { standards, eps }
     })
     // Stopped at the cap: what ran isn't a score to compare.
@@ -334,4 +338,45 @@ export function episodeJudge(models: ModelsLike, judge: { askAll: EpisodeJudge['
       })
     },
   }
+}
+
+/**
+ * Episode replays of `spec` on job workers (src/remote-jobs.ts): the episode, its context, the model and the checks
+ * go to the worker; its model calls and the judge's questions come back here, under the job's lease, so credit,
+ * metering and the run's spending cap work as before. Undefined without a queue; a replay no worker takes is
+ * undefined too, and runs here.
+ */
+export function remoteEpisodes(jobs: RemoteJobs | undefined, o: { agent: string; space: string; models: ModelsLike; spec: string; checks?: CheckOptions }) {
+  if (!jobs) return undefined
+  const i = o.spec.indexOf('/')
+  const m = o.models.getModel(o.spec.slice(0, i) as never, o.spec.slice(i + 1)) as PiModel | undefined
+  const models = m ? [JSON.parse(JSON.stringify(m))] : []
+  const judge = o.checks?.judge
+  return async (e: Episode, ctx: EpContext): Promise<EpisodeResult | undefined> => {
+    if (!jobs.available()) return undefined
+    const payload: ScorePayload = {
+      episode: e,
+      context: ctx,
+      model: o.spec,
+      ...(o.checks?.criteria ? { criteria: o.checks.criteria } : {}),
+      ...(o.checks?.validation ? { validation: o.checks.validation } : {}),
+      ...(judge ? { judge: true } : {}),
+      models,
+    }
+    const r = await jobs.submit('score', payload, {
+      agent: o.agent,
+      space: o.space,
+      models: o.models as never,
+      ...(judge ? { askAll: (q: string[], step: string) => judge.askAll(q, step) } : {}),
+    })
+    return r === undefined ? undefined : episodeResultOf(r, e)
+  }
+}
+
+/** A worker's replay result, checked for what the tally relies on; anything else is an error replay. */
+export function episodeResultOf(v: unknown, e: Episode): EpisodeResult {
+  const r = v as Partial<EpisodeResult> | null
+  const ends = new Set(['ended', 'steps', 'sends', 'error'])
+  if (r && typeof r === 'object' && typeof r.passed === 'boolean' && Array.isArray(r.checks) && ends.has(String(r.end)) && typeof r.reward === 'number') return { ...(r as EpisodeResult), id: e.id, kind: e.kind, channel: e.channel }
+  return { id: e.id, kind: e.kind, channel: e.channel, steps: 0, sends: 0, end: 'error', checks: [], passed: false, reward: 0, costUsd: 0, calls: [], error: 'the job worker returned something other than a replay result' }
 }

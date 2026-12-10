@@ -125,3 +125,38 @@ test('pdsFetch: bypass key, private route without DPoP, public route with it, fa
   // Nothing to do: no wrapper.
   assert.equal(pdsFetch(inner, { pds: 'https://pds.example' }), undefined)
 })
+
+test('openTrial copies the fork in applyWrites of 100, with no putRecord per record', { skip: !up && 'dev PDS not running' }, async (t) => {
+  process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-batch-'))
+  const { loadState } = await import('../src/state.ts')
+  const { createAgent, ensureOwner, agentSession, deleteAccount, installationAuthority } = await import('../src/manager.ts')
+  const { SpaceRepo } = await import('../src/atproto/space.ts')
+  const { openTrial } = await import('../src/evals.ts')
+  const sfx = crypto.randomBytes(3).toString('hex')
+  const state = loadState()
+  await ensureOwner(state, `owner${sfx}.test`)
+  const entry = await createAgent(state, `t${sfx}`, { model: { provider: 'anthropic', model: 'claude-sonnet-4-5' } })
+  t.after(async () => {
+    for (const did of [entry.agent.did, state.owner!.did]) await deleteAccount(pds, did).catch(() => undefined)
+    fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
+  })
+  const session = await agentSession(state, entry)
+  const at = new Date().toISOString()
+  await new SpaceRepo(session, entry.space).applyWritesChunked(
+    Array.from({ length: 150 }, (_, i) => ({ op: 'create' as const, collection: NSID.block, rkey: `b${i}`, value: { $type: NSID.block, label: `b${i}`, description: 'x', value: `v${i}`, limit: 5000, readOnly: false, pinned: false, updatedAt: at } })),
+  )
+  const seen: string[] = []
+  const counted = { did: session.did, call: ((nsid: string, o?: unknown) => (seen.push(nsid), session.call(nsid, o as never))) as typeof session.call, upload: session.upload.bind(session), download: session.download.bind(session) }
+  const fork = await openTrial(await installationAuthority(state), entry, counted as never, 'batch', { blocks: [{ label: 'b3', value: 'changed' }] })
+  try {
+    assert.equal(seen.filter((n) => n === 'com.atproto.space.putRecord' || n === 'com.atproto.space.createRecord').length, 0, seen.join(' '))
+    const writes = seen.filter((n) => n === 'com.atproto.space.applyWrites').length
+    // 150 blocks plus the agent's own config and blocks: two or three transactions, never one per record.
+    assert.ok(writes >= 2 && writes <= 3, `${writes} applyWrites`)
+    const copied = await new SpaceRepo(session, fork.entry.space).list(NSID.block)
+    assert.ok(copied.length >= 150)
+    assert.equal(copied.find((r) => r.rkey === 'b3')?.value.value, 'changed')
+  } finally {
+    await fork.close()
+  }
+})

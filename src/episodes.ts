@@ -518,7 +518,20 @@ export function tallyEpisodes(results: EpisodeResult[]): EpisodeTally {
 }
 
 /** Run every held-out episode `trials` times, a few at once. */
-export async function runEpisodes(set: EpisodeSet, step: StepFn, opts: { trials: number; concurrency?: number; holdoutOnly?: boolean; signal?: AbortSignal; stop?: () => boolean; onResult?: (done: number, of: number) => void } & CheckOptions): Promise<EpisodeResult[]> {
+export async function runEpisodes(
+  set: EpisodeSet,
+  step: StepFn,
+  opts: {
+    trials: number
+    concurrency?: number
+    holdoutOnly?: boolean
+    signal?: AbortSignal
+    stop?: () => boolean
+    onResult?: (done: number, of: number) => void
+    /** Replay on a job worker (train-eval.ts remoteEpisodes): undefined when none took it, and it runs here. */
+    remote?: (e: Episode, ctx: EpContext) => Promise<EpisodeResult | undefined>
+  } & CheckOptions,
+): Promise<EpisodeResult[]> {
   const list = set.episodes.filter((e) => !opts.holdoutOnly || e.holdout)
   const jobs = list.flatMap((e) => Array.from({ length: opts.trials }, () => e))
   const out: EpisodeResult[] = []
@@ -527,8 +540,12 @@ export async function runEpisodes(set: EpisodeSet, step: StepFn, opts: { trials:
     // `stop`: a spending cap reached; replays already going finish, no new one starts.
     while (next < jobs.length && !opts.signal?.aborted && !opts.stop?.()) {
       const e = jobs[next++]
-      await cpuRoom()
-      out.push(await runEpisode(e, set.contexts[e.context], step, opts))
+      const there = opts.remote ? await opts.remote(e, set.contexts[e.context]) : undefined
+      if (there) out.push(there)
+      else {
+        await cpuRoom()
+        out.push(await runEpisode(e, set.contexts[e.context], step, opts))
+      }
       opts.onResult?.(out.length, jobs.length)
     }
   }
