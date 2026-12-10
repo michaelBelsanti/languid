@@ -2425,7 +2425,7 @@ async function main() {
           const kinds = Object.entries(s.stopping?.kinds ?? {}).map(([k, [p, n]]) => `${k} ${p}/${n}`).join(', ')
           return `evals ${pct(s.evals)} · stopping ${pct(s.stopping)}${kinds ? ` (${kinds})` : ''}${s.cost !== undefined ? ` · $${s.cost.toFixed(3)}` : ''}`
         }
-        console.log(`${run.name} (${run.key}) · ${run.agent} · ${run.status}${run.cost !== undefined ? ` · $${run.cost.toFixed(2)}` : ''}${run.evaluating ? ' · evaluating now' : ''}`)
+        console.log(`${run.name} (${run.key}) · ${run.agent} · ${run.statusLine ?? run.status}${run.cost !== undefined ? ` · $${run.cost.toFixed(2)}` : ''}${run.evaluating ? ' · evaluating now' : ''}`)
         if (run.current) console.log(`  current ${run.current.model}: ${line(run.current)}${run.currentAttempt ? c.dim(`  (then ${line(run.currentAttempt)})`) : ''}`)
         for (const k of run.checkpoints) {
           console.log(`  ${k.name ?? `step ${k.step}`}: ${line(k.scores)}${k.attempt ? c.dim(`  (then ${line(k.attempt)})`) : ''}${k.gate ? `  → ${k.gate.label}` : ''}`)

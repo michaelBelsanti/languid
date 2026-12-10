@@ -6006,7 +6006,7 @@ export function createService(opts: ServeOptions) {
     }
     const view = await training.get(caller.did, key)
     if (!view) throw new XrpcHttpError(404, 'RunNotFound', 'no such run')
-    const { failReason, stoppedAtCap } = await import('./training.ts')
+    const { failReason, lastPointStep, runStatusLine, stoppedAtCap } = await import('./training.ts')
     const g = await gatesOf(caller.did, view).catch((e: unknown) => (log(`training: no gates for ${key}: ${e instanceof Error ? e.message : e}`), undefined))
     const gates: Record<number, import('./training.ts').GateState> = g?.gates ?? {}
     const state = (s: import('./training.ts').Scores) => (s.status === 'failed' && stoppedAtCap(s) ? 'stopped at cap' : s.status === 'running' && s.waiting ? 'waiting on provider' : s.status)
@@ -6033,6 +6033,7 @@ export function createService(opts: ServeOptions) {
       name: r.name,
       agent: r.agent,
       status: r.status,
+      statusLine: runStatusLine(r, lastPointStep(view)),
       base: r.base,
       method: r.method,
       ...(r.cost !== undefined ? { cost: r.cost } : {}),

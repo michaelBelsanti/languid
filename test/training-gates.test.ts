@@ -69,7 +69,8 @@ test('trainer logs: SFT text lines and RL JSON lines, reward parts by name', () 
   assert.throws(() => parseCheckpointFlag('tinker://abc/final'), /its step/)
 })
 
-test('Training: series, named checkpoints, cost and scores round-trip with no floats; new checkpoints are announced once', async () => {
+/** A Training on an in-memory space (no floats allowed in records). */
+function memTraining() {
   const records = new Map<string, unknown>()
   const actor = {
     did: 'did:plc:training',
@@ -96,6 +97,11 @@ test('Training: series, named checkpoints, cost and scores round-trip with no fl
   }
   const keys: string[] = []
   const t = new Training(async () => actor as unknown as import('../src/atproto/space.ts').Actor, { keys: () => [...keys].reverse(), add: (_o, k) => keys.push(k), remove: () => undefined })
+  return t
+}
+
+test('Training: series, named checkpoints, cost and scores round-trip with no floats; new checkpoints are announced once', async () => {
+  const t = memTraining()
   const announced: number[][] = []
   t.onCheckpoint = (_o, _k, added) => announced.push(added.map((c) => c.step))
   const key = await t.create(runFromLog({ owner: 'did:plc:o', agent: 'fern', name: 'fern-rl1', base: 'tinker://v1', method: 'rl' }))
@@ -232,4 +238,21 @@ test('a capped, failed or running evaluation never replaces a complete score; a 
   assert.deepEqual(keepComplete(undefined, capped), { scores: capped }, 'nothing complete yet: the attempt is what there is')
   assert.equal(stoppedAtCap(capped), true)
   assert.equal(failReason(capped), 'stopped at cap')
+})
+
+test('a run’s status line is the same everywhere: a logged run with points or a running status is never Starting', async () => {
+  const { runStatusLine, lastPointStep } = await import('../src/training.ts')
+  const logged = { ...runFromLog({ owner: 'did:plc:o', agent: 'void', name: 'rl2', base: 'tinker://v1', method: 'rl' }), status: 'running' as const, createdAt: at, updatedAt: at }
+  assert.equal(runStatusLine(logged), 'Running', 'logged with --status running and no points yet')
+  const view = { loss: [] as [number, number][], series: { reward: [[1, 0.1], [5, 0.3]] as [number, number][] } }
+  assert.equal(lastPointStep(view), 5)
+  assert.equal(runStatusLine(logged, lastPointStep(view)), 'Step 5')
+  assert.equal(runStatusLine({ ...logged, steps: 40 }, 5), 'Step 5 of 40')
+  const started = { ...logged, data: { source: 'history' as const, dataset: {} as never } }
+  assert.equal(runStatusLine(started), 'Starting', 'a run started in Languid with nothing yet')
+  // Points logged without a step move the run's own step, so the list page says it too.
+  const t = memTraining()
+  const key = await t.create(runFromLog({ owner: 'did:plc:o', agent: 'void', name: 'rl2', base: 'tinker://v1', method: 'rl' }))
+  await t.report('did:plc:o', key, { status: 'running', points: [{ step: 3, values: { reward: 0.2 } }, { step: 5, values: { reward: 0.4 } }] })
+  assert.equal((await t.get('did:plc:o', key))?.run.step, 5)
 })

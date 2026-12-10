@@ -1082,6 +1082,8 @@ export interface TrainRunShow {
   name: string
   agent: string
   status: string
+  /** The status in words, as the Training page says it. */
+  statusLine?: string
   base: string
   method: string
   cost?: number

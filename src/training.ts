@@ -405,9 +405,11 @@ export class Training {
       if (!old || old.sampler !== k.sampler) added.push(c)
     }
     const last = [...(r.checkpoint ? [r.checkpoint] : []), ...(r.checkpoints ?? [])].sort((x, y) => x.step - y.step).at(-1)
+    // A trainer that logs points but no step (languid train log): its newest point is how far it is.
+    const pointStep = Math.max(view.run.step ?? 0, ...(r.points ?? []).map((p) => p.step), ...(r.loss ?? []).map(([s]) => s))
     const run: TrainRun = {
       ...view.run,
-      ...(r.step !== undefined ? { step: r.step } : {}),
+      ...(r.step !== undefined ? { step: r.step } : pointStep > 0 ? { step: pointStep } : {}),
       ...(r.steps !== undefined ? { steps: r.steps } : {}),
       ...(last && last.step >= Math.max(0, ...view.checkpoints.map((c) => c.step)) ? { sampler: last.sampler } : {}),
       ...(r.cost !== undefined ? { cost: r.cost } : {}),
@@ -591,6 +593,24 @@ export type GateState = { open: boolean; label: string }
  * passes at least as many held-out evals as that model, stops on at least STOP_BAR of every kind of
  * held-out episode, and stops at least as often as that model. The server decides; the page shows it.
  */
+/** The newest step a run has a metric point for (any series), or 0. */
+export const lastPointStep = (view: Pick<RunView, 'loss' | 'series'>) =>
+  Math.max(0, ...Object.values(view.series ?? { loss: view.loss }).flatMap((pts) => (pts ?? []).map(([s]) => s)), ...view.loss.map(([s]) => s))
+
+/**
+ * A run's status in words, the one the Training pages, `languid train show` and getRun all use. A running run is at its
+ * reported step, or at its newest metric point when the trainer logs points without a step (languid train log): only
+ * a run started in Languid with neither is Starting.
+ */
+export function runStatusLine(r: TrainRun, lastStep = 0): string {
+  const step = Math.max(r.step ?? 0, lastStep)
+  if (r.status === 'queued') return r.data.source === 'history' && !r.data.dataset ? 'Building training data' : 'Waiting for a computer'
+  // A run logged from outside (runFromLog: no data source) is running when its trainer says so, step or no step.
+  if (r.status === 'running') return r.steps ? `Step ${step} of ${r.steps}` : step ? `Step ${step}` : r.data.source ? 'Starting' : 'Running'
+  if (r.status === 'done') return `Finished ${r.updatedAt.slice(0, 10)}`
+  return r.status === 'stopped' ? 'Stopped' : 'Failed'
+}
+
 /**
  * What an evaluation of checkpoints will cost, in words the CLI and the Evaluate button both show (the service decides):
  * sampling a checkpoint costs nothing on a free Tinker base and is unknown on a paid one (the owner's Tinker server

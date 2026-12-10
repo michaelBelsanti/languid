@@ -2,7 +2,7 @@
 // Mockup Cameron picked on 2026-12-09 (its own rail item).
 
 import { MIN_BAD } from './episode-checks.ts'
-import { BASES, checkName, failReason, METHODS, stoppedAtCap, READY_METHODS, TRAINING_PATH, type GateState, type Promotion, type RunView, type Scores, type Tally, type TrainCheckpoint, type TrainRun } from './training.ts'
+import { BASES, checkName, failReason, lastPointStep, METHODS, runStatusLine, stoppedAtCap, READY_METHODS, TRAINING_PATH, type GateState, type Promotion, type RunView, type Scores, type Tally, type TrainCheckpoint, type TrainRun } from './training.ts'
 import { CHEVRON, KIT_CSS, kv, notice, section, tag } from './ui-kit.ts'
 import { ago, esc, toast, page, type Page } from './web.ts'
 
@@ -48,11 +48,8 @@ const CSS =
   '.tr-ck th,.tr-ck td{border-bottom:0}.tr-ck tr>:nth-child(2),.tr-ck tr>:nth-child(5),.tr-ck th:last-child{display:none}.tr-ck td:last-child{grid-column:1/-1;text-align:left;padding-top:0}.tr-ck td:last-child:empty{display:none}}' +
   '</style>'
 
-const statusLine = (r: TrainRun) =>
-  r.status === 'queued' ? (r.data.source === 'history' && !r.data.dataset ? 'Building training data' : 'Waiting for a computer') :
-  r.status === 'running' ? (r.steps ? `Step ${r.step ?? 0} of ${r.steps}` : r.step ? `Step ${r.step}` : 'Starting') :
-  r.status === 'done' ? `Finished ${r.updatedAt.slice(0, 10)}` :
-  r.status === 'stopped' ? 'Stopped' : 'Failed'
+// The service's words for a run's status (training.ts runStatusLine): the same in getRun and languid train show.
+const statusLine = (r: TrainRun, lastStep = 0) => runStatusLine(r, lastStep)
 
 const statusTag = (r: TrainRun) => (r.status === 'failed' ? tag('Failed', 'bad') : r.status === 'running' ? tag('Running', 'on') : r.status === 'queued' ? tag('Queued') : '')
 /** The run page's tag: every status, done and stopped included. */
@@ -324,7 +321,7 @@ export function runPage(v: RunPageView): Page {
     (stoppable ? post('stop', 'Stop') : '')
   const settingsKnown = run.settings.rank > 0
   const who = v.agentHandle ?? run.agent
-  const facts = [who, METHOD_NAME[run.method] ?? run.method, modelName(run.base), ...(settingsKnown ? [`LoRA ${run.settings.rank}`] : []), statusLine(run)].map(esc).join(' · ')
+  const facts = [who, METHOD_NAME[run.method] ?? run.method, modelName(run.base), ...(settingsKnown ? [`LoRA ${run.settings.rank}`] : []), statusLine(run, lastPointStep(v.view))].map(esc).join(' · ')
   const tags = `${runTag(run)}${run.cost !== undefined ? `<span class="k-tag">${esc(money(run.cost))}</span>` : ''}`
   // A trainer's batch sum divided by its batch (TrainRun.lossBatch): the mean over examples of each one's mean loss per token.
   const lb = run.lossBatch && run.lossBatch > 1 ? run.lossBatch : 1
