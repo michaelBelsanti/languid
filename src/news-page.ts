@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 388, date: '2026-12-10', title: 'The home page keeps its light top in dark mode', body: 'In dark mode, the home page now has the same bands as in light mode: the garden and sign-in on a light background, then a dark band below the ground. The moon still rises in dark mode.', href: '/docs' },
   { n: 387, date: '2026-12-10', title: 'Plainer access requests', body: 'When your agent asks for access, the card now asks one plain question, like \u201cLet cameron.stream read Deep space?\u201d, says what happens after Allow, and keeps the technical details and your agent\u2019s reason under Details. An agent that is your own account asking to read a group you\u2019re in now asks for read access only, instead of asking to join.', href: '/docs/agents#let-your-agent-read-a-space' },
   { n: 386, date: '2026-12-10', title: 'Light and dark bands on the home page', body: 'The home page now alternates: the garden and sign-in on a light background, then a dark band from the ground line down, and back again.', href: '/docs' },
   { n: 385, date: '2026-12-10', title: 'Steadier controls', body: 'On a phone, Allow and Deny on an approval request are as tall as every other control. Switches, folds and the Send button respond as quickly as everything else, and the last few floating boxes lost their shadows. In the Android app, text in dark mode is as bright as on the web.', href: '/inbox' },

@@ -2987,9 +2987,11 @@ const LANDING_STYLE = [
   '@media (max-width:40rem){body.landing{padding:1rem 1rem 2rem}.points{gap:var(--s-6);grid-template-columns:1fr}.point svg{width:48px;height:48px}}',
   // Bands: the page alternates contrast. Under the hero, an ink block whose top edge is the garden's ground (the bed's
   // ground sits max(20px, 1vw) above the hero's foot); the eight points on paper; the terminal and footer on ink again.
-  // A band takes the other scheme's tokens, so everything in it (lines, text, code, links) flips with it.
-  `.band{position:relative;isolation:isolate;color:var(--fg);padding:clamp(3rem,7vw,5rem) 0;${TOKENS_DARK}}`,
-  `@media (prefers-color-scheme:dark){.band{${TOKENS_LIGHT}}}`,
+  // The same order in both schemes (Cameron, 2026-12-10, after seeing dark mode inverted: "light on top, dark below"):
+  // the page is paper, and a band takes the ink tokens, so everything in it (lines, text, code, links) flips with it.
+  // The garden still shows the moon in dark mode.
+  `html:has(body.landing){color-scheme:light;${TOKENS_LIGHT}}`,
+  `.band{position:relative;isolation:isolate;color:var(--fg);color-scheme:dark;padding:clamp(3rem,7vw,5rem) 0;${TOKENS_DARK}}`,
   '.band::before{content:"";position:absolute;z-index:-1;inset:0 auto;left:50%;width:100vw;margin-left:-50vw;background:var(--bg)}',
   '.hero+.band{margin-top:calc(-1 * max(20px,1vw))}.band .units{margin-top:0}',
   '.band+.points{margin-top:0;padding:clamp(3rem,7vw,5rem) 0;border-top:0}',
