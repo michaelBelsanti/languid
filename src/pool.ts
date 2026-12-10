@@ -6,6 +6,7 @@
 // up to the machine's ceiling.
 
 import os from 'node:os'
+import { cpuRoom } from './cpu-room.ts'
 
 /**
  * The most trials this machine should run at once. A trial is mostly waiting on the model; what it
@@ -46,6 +47,8 @@ export class Limiter {
   }
 
   async acquire(): Promise<void> {
+    // On the hosted service a trial waits while pages need the CPU (src/cpu-room.ts).
+    await cpuRoom()
     while (this.running >= this.limit) await new Promise<void>((r) => this.waiting.push(r))
     this.running++
   }

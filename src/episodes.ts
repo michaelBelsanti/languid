@@ -18,6 +18,7 @@
 // the share of the other applicable checks passed (1 when there are none).
 
 import { createHash } from 'node:crypto'
+import { cpuRoom } from './cpu-room.ts'
 import type { AtifStep, AtifTrajectory } from './atif.ts'
 import { sendsOf, sendsRun, type Channel } from './outbound-sends.ts'
 import { stubResult } from './tool-stubs.ts'
@@ -466,6 +467,7 @@ export async function runEpisodes(set: EpisodeSet, step: StepFn, opts: { trials:
     // `stop`: a spending cap reached; replays already going finish, no new one starts.
     while (next < jobs.length && !opts.signal?.aborted && !opts.stop?.()) {
       const e = jobs[next++]
+      await cpuRoom()
       out.push(await runEpisode(e, set.contexts[e.context], step, opts))
       opts.onResult?.(out.length, jobs.length)
     }

@@ -5247,7 +5247,7 @@ export function createService(opts: ServeOptions) {
       step: (model: string) => te.stepOn(h.models as never, model),
       standards: async (model: string) => {
         if (!cases.length) return undefined
-        const out = await evals.evalAgent(readState(), h.entry, cases, { authority: owner, agent: h.session, writer: owner }, { models: h.models, trials: 1, model, gate: true })
+        const out = await evals.evalAgent(readState(), h.entry, cases, { authority: owner, agent: h.session, writer: owner }, { models: h.models, trials: 1, model, gate: true, concurrency: 1 }) // one trial at a time: the host has one shared CPU (src/cpu-room.ts)
         invalidateWatch(h.entry.name, NSID.evalRun)
         if (out.run.status !== 'completed') throw new Error(`the Standards run didn't finish: ${out.run.error ?? out.run.status}`)
         const { tally } = await import('./train-promote.ts')
