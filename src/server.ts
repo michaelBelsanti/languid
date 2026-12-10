@@ -5365,8 +5365,6 @@ export function createService(opts: ServeOptions) {
       checkpoints: view.checkpoints.filter((c) => (o.steps ? o.steps.includes(c.step) : true)).map((c) => ({ step: c.step, usd: freeRun(view.run) ? 0 : undefined })),
     }
   }
-  /** What scoring a new checkpoint on its own may spend (its Standards and the judge): never the current model. */
-  const AUTO_SCORE_MAX_COST = 0.5
   /** Whether a run's checkpoints cost nothing to sample: it started from Tinker's free tier. */
   const freeRun = (run: import('./training.ts').TrainRun) => /:free$/.test(run.base)
 
@@ -5435,43 +5433,24 @@ export function createService(opts: ServeOptions) {
       })
     return { checkpoints: targets.length, current: scoreCurrent, reused: o.current === true && !scoreCurrent, maxCost: spend.max }
   }
-  // After a restart, evaluations that were going are picked up again (Cameron, 2026-12-10: v3's stayed 'Evaluating'
-  // forever): a checkpoint of a free run is scored again, under the new-checkpoint cap; the current model, which costs
-  // credit, is marked failed instead and waits for its owner's click. A minute after start, one run at a time.
+  // No evaluation ever starts on its own (Cameron, 2026-12-10: "if we're eval-ing something, it cannot go public";
+  // the post-boot re-score of interrupted runs restarted Void's evaluations at 05:17). After a restart, scores left
+  // running are marked failed with the reason, once, and wait for their owner's Evaluate; new checkpoints aren't scored.
   setTimeout(() => {
     void (async () => {
-      // Not while trials are paused (evals.ts trialsPaused): scoring a checkpoint runs its held-out Standards as trials.
-      if ((await import('./evals.ts')).trialsPaused()) return log('training: not resuming evaluations: trials are paused')
       for (const [owner, keys] of Object.entries(reads.view().trainingRuns ?? {})) {
         if (!keys.length) continue
-        for (const { key, run } of await training.list(owner).catch(() => [])) {
-          const view = await training.get(owner, key).catch((e: unknown) => void log(`training: resuming ${key}: ${e instanceof Error ? e.message : e}`))
+        for (const { key, run } of await training.list(owner).catch((e: unknown) => (log(`training: listing ${owner}'s runs: ${e instanceof Error ? e.message : e}`), []))) {
+          const view = await training.get(owner, key).catch((e: unknown) => void log(`training: reading ${key}: ${e instanceof Error ? e.message : e}`))
           if (!view) continue
-          if (run.current?.status === 'running') await training.setCurrent(owner, key, { ...run.current, status: 'failed', error: 'stopped by a restart: score it again', at: new Date().toISOString() })
-          const stuck = view.checkpoints.filter((c) => c.scores?.status === 'running').map((c) => c.step)
-          if (!stuck.length) continue
-          if (!freeRun(run)) {
-            for (const step of stuck) await training.setScores(owner, key, step, { status: 'failed', model: view.checkpoints.find((c) => c.step === step)!.scores!.model, error: 'stopped by a restart: evaluate again', at: new Date().toISOString() })
-            continue
-          }
-          log(`training: resuming the evaluation of ${run.name} steps ${stuck.join(', ')} after a restart`)
-          await evaluateRun({ did: owner, via: 'session' } as Caller, key, { steps: stuck, current: false, maxCost: AUTO_SCORE_MAX_COST }).catch((e) => log(`training: couldn't resume ${run.name}: ${e instanceof Error ? e.message : e}`))
+          const at = new Date().toISOString()
+          if (run.current?.status === 'running') await training.setCurrent(owner, key, { ...run.current, status: 'failed', error: 'stopped by a restart: evaluate it again', at })
+          for (const c of view.checkpoints.filter((x) => x.scores?.status === 'running')) await training.setScores(owner, key, c.step, { ...c.scores!, status: 'failed', error: 'stopped by a restart: evaluate it again', at })
         }
       }
-    })().catch((e) => log(`training: resuming evaluations failed: ${e instanceof Error ? e.message : e}`))
+    })().catch((e) => log(`training: marking interrupted evaluations failed: ${e instanceof Error ? e.message : e}`))
   }, 60_000).unref()
-
-  // A new checkpoint is scored as it arrives, only when sampling it is free (a run from Tinker's free tier), and only its
-  // own scores, under a small cap: its Standards and the judge still spend a little of the owner's credit. A paid base
-  // waits for Evaluate. The current model is never scored here.
-  training.onCheckpoint = (owner, key, added) => {
-    if (process.env.FLY_APP_NAME && process.env.LANGUID_TRIALS !== 'on') return log(`training: not scoring new checkpoints of ${key}: trials are paused`)
-    void (async () => {
-      const view = await training.get(owner, key)
-      if (!view || !freeRun(view.run)) return log(`training: not scoring new checkpoints of ${key} on their own: ${view?.run.base ?? 'the run'} isn't free to sample`)
-      await evaluateRun({ did: owner, via: 'session' } as Caller, key, { steps: added.map((c) => c.step), current: false, maxCost: AUTO_SCORE_MAX_COST })
-    })().catch((e) => log(`training: not scoring new checkpoints of ${key}: ${e instanceof Error ? e.message : e}`))
-  }
+  training.onCheckpoint = (_owner, key, added) => log(`training: ${added.length} new checkpoint${added.length === 1 ? '' : 's'} on ${key}; scored when its owner asks (Evaluate)`)
 
   /** Each checkpoint's gate (training.ts gateFor), against the agent's model now. */
   // The Training pages never wait on loading an agent, its episodes or a PDS fan-out (Cameron, 2026-12-10: "very slow"):
