@@ -9,6 +9,7 @@
 // One writer per agent at a time: the Spaces alpha has no compare-and-swap,
 // so concurrent writers to the same block would silently overwrite each other.
 
+import { readableModelError } from './model-errors.ts'
 import type { SpaceAccessHost } from './space-access.ts'
 import type { RunRecord } from './runs.ts'
 import { validChatProof, type ChatProof } from './chat-proof.ts'
@@ -3135,7 +3136,7 @@ export class AgentStore {
       message.latencyMs = Math.max(0, Math.round(extra.latencyMs ?? Date.now() - extra.requestAt))
     }
     if (this.blocks.size) message.blocks = [...this.blocks.values()].map((b) => ({ label: b.rkey, cid: b.cid })).sort((a, b) => (a.label < b.label ? -1 : 1))
-    if (msg.errorMessage) message.errorMessage = msg.errorMessage
+    if (msg.errorMessage) message.errorMessage = readableModelError(msg.errorMessage)
     const toolCalls = msg.stopReason === 'error' || msg.stopReason === 'aborted' ? [] : msg.content.filter((b): b is PiToolCall => b.type === 'toolCall')
     const messageKey = session.durableChat && toolCalls.length ? tid() : undefined
     const callValues = (key: string) => toolCalls.map((tc, index): ToolCall => {

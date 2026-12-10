@@ -358,9 +358,22 @@ function positiveInt(raw: string | number | undefined, fallback: number, label: 
   return n
 }
 
-/** pi's model entry for one of the server's models. */
 /** A Tinker checkpoint: a model fine-tuned for one agent (src/training.ts). */
 export const isTuned = (id: string) => id.startsWith('tinker://')
+
+/** The window Tinker serves every checkpoint trained so far with: Inkling 2 Mini's free id (`…:peft:65536:free`). */
+export const TINKER_CHECKPOINT_WINDOW = 65_536
+
+/**
+ * A model's own context window, when its id says it: a Tinker base id names it (`…:peft:65536:free`), and a
+ * checkpoint gets Tinker's window. The server's setting (200K unless set) only applies where the id says nothing:
+ * a tuned Mini under the default would never compact before Tinker refused the prompt (2026-12-10: 79K > 65,536).
+ */
+export function windowOf(id: string, server: number): number {
+  const named = /^thinkingmachines\/[^:]+:(?:[^:]*:)*?(\d{4,8})(?::|$)/.exec(id)
+  const own = named ? Number(named[1]) : isTuned(id) ? TINKER_CHECKPOINT_WINDOW : undefined
+  return own ? Math.min(own, server) : server
+}
 
 /**
  * A readable name for a model id the server didn't name: a Tinker checkpoint by its run and step
@@ -400,7 +413,7 @@ export function modelConfig(e: Stored, m: EndpointModel) {
     reasoning: e.reasoning,
     input: (e.images ? ['text', 'image'] : ['text']) as ('text' | 'image')[],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    contextWindow: e.contextWindow,
+    contextWindow: windowOf(m.id, e.contextWindow),
     maxTokens: e.maxTokens,
     // Anthropic-only extras off: other servers reject eager tool streaming, threads, strict tools and the 1h cache.
     compat: {

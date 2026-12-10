@@ -68,6 +68,30 @@ export function isTransientModelError(message: string | undefined): boolean {
   return /overload|rate.?limit|too many requests|\b429\b|\b5\d\d\b|server error|internal error|bad gateway|service unavailable|temporarily|try again|timed? ?out|ECONNRESET|ETIMEDOUT|ECONNREFUSED|EAI_AGAIN|socket hang up|network|fetch failed/i.test(message ?? '')
 }
 
+/** The model refused the prompt as longer than its window ("prompt is too long: 79075 tokens > 65536 maximum"). */
+export function isContextOverflow(message: string | undefined): boolean {
+  return /prompt is too long|too long for (?:this|the) model|context.?(?:length|window) (?:exceeded|is|of)|maximum context length|exceeds? the (?:model'?s? )?(?:context|maximum)|too many (?:input )?tokens/i.test(message ?? '')
+}
+
+/** The window a refusal names ("> 65536 maximum", "maximum context length is 65536"), when it names one. */
+export function overflowWindow(message: string | undefined): number | undefined {
+  const m = /(\d[\d,]{3,})\s*(?:tokens?\s*)?maximum|maximum context length (?:is|of)\s*(\d[\d,]{3,})|limit (?:is|of)\s*(\d[\d,]{3,})/i.exec(message ?? '')
+  const n = m ? Number((m[1] ?? m[2] ?? m[3]).replace(/,/g, '')) : Number.NaN
+  return Number.isFinite(n) && n > 0 ? n : undefined
+}
+
+/**
+ * A tool result's text, cut to a tenth of the model's window (about 4 characters a token): one result can't fill a
+ * small model's context by itself (a tuned Mini has 64K; 13 calls of 30K characters each made a 79K prompt).
+ */
+export function clipToolContent<T extends { type?: string; text?: unknown }>(content: T[], window: number): T[] {
+  const max = Math.max(4000, Math.floor(window * 0.1) * 4)
+  return content.map((c) => {
+    if (c?.type !== 'text' || typeof c.text !== 'string' || c.text.length <= max) return c
+    return { ...c, text: `${c.text.slice(0, max)}\n… [${c.text.length - max} more characters cut to fit your context; ask for less, or page through it]` }
+  })
+}
+
 export interface CompactOptions {
   /** Compact even below the threshold (manual), keeping only the latest turn. */
   force?: boolean
@@ -658,6 +682,7 @@ export class ThreadTurn {
     this.loop = undefined
     this.system = undefined
     let failures = 0
+    let overflowed = false
     this.h.threadHooks.set(this.thread, this.hooks)
     try {
       // Its records (and a Machine's source conversation) whole again if they were stubs.
@@ -687,6 +712,14 @@ export class ThreadTurn {
           for (const until = Date.now() + wait; Date.now() < until && !this.aborted; ) await new Promise((r) => setTimeout(r, Math.min(250, until - Date.now())))
           if (this.aborted) throw new Error('model aborted: the run was stopped')
           continue
+        }
+        // The prompt didn't fit the model's window (one it didn't know, or a big tool result): summarize the
+        // thread to fit the window the refusal names, once a run, and ask again. The failed reply isn't kept.
+        if (last?.stopReason === 'error' && !this.aborted && !this.loop && !overflowed && isContextOverflow(last.errorMessage)) {
+          overflowed = true
+          const window = overflowWindow(last.errorMessage)
+          const r = await this.h.compact(this.thread, { trigger: 'overflow', signal: this.controller.signal, ...(window ? { contextWindow: window } : {}) }).catch((e: unknown) => ({ compacted: false, reason: e instanceof Error ? e.message : String(e) }))
+          if (r.compacted) continue
         }
         if (last?.stopReason !== 'error') failures = 0
         if (last && (last.stopReason === 'error' || last.stopReason === 'aborted')) {
@@ -862,11 +895,12 @@ export class ThreadTurn {
    * placement, the owner's approval); a blocked or failed call gets an error result.
    */
   private async runCalls(message: AssistantMessage, calls: ToolCall[], signal: AbortSignal) {
+    const window = this.h.model(this.thread).contextWindow || 128_000
     const results = (r: { content?: any[]; details?: any; isError?: boolean }, call: ToolCall, durationMs?: number): ToolResultMessage => ({
       role: 'toolResult',
       toolCallId: call.id,
       toolName: call.name,
-      content: r.content ?? [],
+      content: clipToolContent(r.content ?? [], window),
       details: r.details,
       isError: r.isError === true,
       ...(durationMs === undefined ? {} : { durationMs }),
