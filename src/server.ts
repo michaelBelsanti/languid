@@ -63,12 +63,11 @@ import { ACCOUNTS_COOKIE, atprotoProtocol, CLIENT_SCOPE, cookie, EXTRA_SCOPES, e
 import { computerPage, computersPage, type ComputerRow, type Invite, reusableCodePage } from './computers.ts'
 import { freeName, inviteId, inviteOpen, MAX_TTL_MINUTES, newJoinCode, parseLabels, parseTtl, parseUses, spendInvite, type InviteEntry, type JoinToken, type Labels } from './enroll.ts'
 import { agentSettingsPage, SETTINGS_LIMITS, tabOf } from './agent-settings.ts'
-import { APP_PASSWORD_JS, APP_PASSWORD_JS_HREF } from './agent-password-page.ts'
-import { API_KEYS_JS, API_KEYS_JS_HREF, apiKeyName, apiKeysPage, createApiKey, listApiKeys, revokeApiKey, API_KEY_NAME_MAX } from './api-keys.ts'
-import { correctionPrompt, MEMORY_JS, memoryPage } from './memory-page.ts'
+import { apiKeyName, apiKeysPage, createApiKey, listApiKeys, revokeApiKey, API_KEY_NAME_MAX } from './api-keys.ts'
+import { correctionPrompt, memoryPage } from './memory-page.ts'
 import { UNITS, validZone, zonedToIso } from './schedules-page.ts'
 import { formProblem, listWhen, machinePage, machinesPage, nextScheduledRun } from './machines-page.ts'
-import { HOME_JS, homeLog, nextSetupStep, osOf, ownerName, partOfDay, setupSteps, type HomeNeed, type HomeView, type SetupStep } from './home-page.ts'
+import { homeLog, nextSetupStep, osOf, ownerName, partOfDay, setupSteps, type HomeNeed, type HomeView, type SetupStep } from './home-page.ts'
 import { settle, staticSuggestions, writeSuggestions, type Suggestion } from './home-suggest.ts'
 import { ACTIVITY_PAGE_SIZE, activityPage, matches, parseFilter } from './activity-page.ts'
 import { backlinksOf, collectionPage, navHref, recordPage, recordsIndexPage, refTarget, repoOf, repoPage, uriHref, type Listing, type Members, type RecordRow, type RepoRef, type Where } from './records-page.ts'
@@ -124,12 +123,11 @@ import { chargeSearch, checkSearchKey, languidSearch, SEARCH_PROVIDERS, FETCH_MA
 import { servicesSummary } from './services-summary.ts'
 import { CHANNELS, comailConfig, deliver, isOn, notice, NotifyLimiter, PendingNotices, removePushDevice, settingsOf, startEmailLink, validEmail, type ChannelDeps } from './notify.ts'
 import { checkCredit, confirmLinkEmail, sendAccountEmail, type MailDeps } from './account-email.ts'
-import { NOTIFY_JS, SW_JS } from './notify-page.ts'
 import { SEARCH_ACTIONS } from './search-settings.ts'
 import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_HEARD_SECONDS, MAX_SECONDS, transcribe, transcribeRefusal, type Heard, type Transcribed } from './transcribe.ts'
 import { publishedClientRelease } from './client-release.ts'
 import { aboutYouPage } from './about-you-page.ts'
-import { ago, agentAskLabel, callIntention, agentState, isOwnAccountAgent, setHandleExample, accountPage, FIRST_TASK_MAX, firstJobFromText, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, WELCOME_JS, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, type CreditConnecting, isAgentHome, AGENT_COOKIE, agentBase, setAgentHandles, APP_RAIL, APP_AGENT, agentSwitch, appRail, page, callChange, CHAT_JS, chatPage, modelMenuRest, DOCS_JS, esc, NAV_JS, FORMS_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, flowPage, APP_ICON, appManifest, COLOR_SCHEME_HINT, suggestedAgentBase, type ChatCall, type ChatItem, installCommandWindows, newAgentPage, SETTINGS_NAV, settingsNav, agentHead, type AgentTab, type ModelPickerView, aboutFlowPage, aboutStateFrom, ABOUT_STEPS, type AboutState, type AboutStep, spaceRequestPage } from './web.ts'
+import { ago, agentAskLabel, callIntention, agentState, isOwnAccountAgent, setHandleExample, accountPage, FIRST_TASK_MAX, firstJobFromText, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, type CreditConnecting, isAgentHome, AGENT_COOKIE, agentBase, setAgentHandles, APP_RAIL, APP_AGENT, agentSwitch, appRail, page, callChange, chatPage, modelMenuRest, esc, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, flowPage, appManifest, COLOR_SCHEME_HINT, suggestedAgentBase, type ChatCall, type ChatItem, installCommandWindows, newAgentPage, SETTINGS_NAV, settingsNav, agentHead, type AgentTab, type ModelPickerView, aboutFlowPage, aboutStateFrom, ABOUT_STEPS, type AboutState, type AboutStep, spaceRequestPage } from './web.ts'
 import { budgetLeft, budgetRefusal, BudgetError, managedPrice, onLanguidKeys, MAX_INVITE_USES, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, installDefaultModel, houseModels, findOwnerDid, findOwnerInvite, HANDLE_LABEL, inviteRef, meteredModels, flushMeterWrites, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { chatAdmissionKey, chatProof, chatProofSecret, validChatProof } from './chat-proof.ts'
@@ -180,7 +178,7 @@ import { ThreadState } from './thread-state.ts'
 import { McpTaskWatch, type ParkedMcpTask } from './mcp-tasks.ts'
 import type { ElicitAction } from './mcp-elicit.ts'
 import { tid } from './atproto/tid.ts'
-import { CLIENT_ERRORS_JS, CLIENT_ERRORS_PATH, clientErrorEvent } from './client-errors.ts'
+import { CLIENT_ERRORS_PATH, clientErrorEvent } from './client-errors.ts'
 import { routeTemplate, Visits } from './visits.ts'
 import { failedSignups, firstSessionOf, Funnel, signupOwner, type FunnelEvent, type FunnelStep } from './funnel.ts'
 import { computerEvent, errorEvent, OpsLog, opsLogText, OpsSpace, reportEvent } from './ops.ts'
@@ -216,6 +214,9 @@ import { passwordResetRoutes } from './routes/password-reset.ts'
 import { billingRoutes } from './routes/billing.ts'
 import { discordRoutes } from './routes/discord.ts'
 import { telegramRoutes } from './routes/telegram.ts'
+import { serveStaticFile } from './routes/static-files.ts'
+import { docsRoutes } from './routes/docs.ts'
+import { edgeCached, signedOut } from './edge-cache.ts'
 import { isSpaceUri, parseSpaceUri } from './space-uri.ts'
 import { accessWords, addMember, COLIBRI_MOD_SCOPE, lacksManage, parseRequestPath, requestKey, requestPath, spaceHostOf, spaceWords, type AccessDecision, type AccessRequest, type SpaceAccessArgs, type SpaceAccessOutcome } from './space-access.ts'
 import { appViewCall, changeColibriSettings, COLIBRI, colibriEnabled, colibriAppView, colibriHooks, colibriLevel, readLevel, spaceSettings, spaceSwitch, type AppViewCall, type ColibriAgent } from './colibri.ts'
@@ -358,12 +359,6 @@ const MAX_OTHER_ACCOUNTS = 5
 const MAX_AGENTS_PER_OWNER = Number(process.env.LANGUID_MAX_AGENTS_PER_OWNER ?? 5)
 /** Anyone with an atproto account on a PDS with Spaces may sign in and become an owner, with starting credit. Off: invite-only. */
 const OPEN_SIGNIN = process.env.LANGUID_OPEN_SIGNIN === '1'
-/**
- * Signed-out docs pages: browsers revalidate each time (a 304 by ETag), an edge cache keeps them 10
- * minutes, and serves them stale for a day while revalidating and for a week while the service is down
- * (a deploy restarts its one machine: 2026-12-09, a docs tab hung for 35 s on a 503).
- */
-const DOCS_CACHE = 'public, max-age=0, must-revalidate, s-maxage=600, stale-while-revalidate=86400, stale-if-error=604800, no-transform'
 /**
  * What an owner who comes in without an invite may spend to start, in US dollars: none (Cameron, 2026-12-07: open it up
  * "but not give anyone credit"), so they buy credit or connect a model before their first agent (needsCreditOrModel).
@@ -9006,15 +9001,7 @@ export function createService(opts: ServeOptions) {
     const page = landingPage(signIn, { ...(note ? { note } : {}), ...(next?.startsWith('/plans') ? { next } : {}) })
     // Signed out, the front page is the same for everyone at one URL: cacheable at the edge like the docs (a Cloudflare
     // cache rule for / without any languid_ cookie), and revalidated by ETag.
-    if (req.method === 'GET' && !(req.headers.cookie ?? '').includes(`${SESSION_COOKIE}=`) && !req.headers.authorization && page.status === 200) {
-      const etag = `"${crypto.createHash('sha256').update(page.body).digest('base64url').slice(0, 22)}"`
-      const cache = { 'cache-control': DOCS_CACHE, etag, vary: 'Cookie' }
-      if (String(req.headers['if-none-match'] ?? '').split(',').some((t) => t.trim().replace(/^W\//, '') === etag)) {
-        res.writeHead(304, cache)
-        return res.end()
-      }
-      page.headers = { ...page.headers, ...cache }
-    }
+    if (req.method === 'GET' && signedOut(req) && !req.headers.authorization && edgeCached(req, res, page)) return
     writePage(req, res, page)
   }
 
@@ -14568,6 +14555,7 @@ export function createService(opts: ServeOptions) {
   }
   /** Pages served by modules in src/routes/, tried in order before the if-chain in dispatch. */
   const routes: Route[] = [
+    ...docsRoutes(pageCtx, { openSignup: OPEN_SIGNIN }),
     ...billingRoutes(pageCtx, { sandboxes, sandboxStarting, sandboxHours, runnerKey, hub, creditReturn, followCreditReturn, pausedOf: (did) => pausedOf(did) }),
     ...discordRoutes(pageCtx, { discord, agentComputers, attachComputer, detachComputer, currentAgent }),
     ...telegramRoutes(pageCtx, telegram),
@@ -14690,24 +14678,12 @@ export function createService(opts: ServeOptions) {
     for (const r of routes) if (r.match(url)) return r.handle(url, req, res, ip)
     // Files held in memory (the icon, the font, the page scripts) cost nothing to send and aren't limited:
     // every page loads them, and in a room on one address they'd use up its page budget.
-    if (url.pathname === '/favicon.svg' && (req.method === 'GET' || req.method === 'HEAD')) {
-      res.writeHead(200, {
-        'content-type': 'image/svg+xml',
-        'cache-control': 'public, max-age=86400',
-        'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'",
-        'x-content-type-options': 'nosniff',
-      })
-      return res.end(req.method === 'HEAD' ? undefined : FAVICON)
-    }
+    if (serveStaticFile(url, req, res)) return
     // Add to Home Screen: the app's name, colours and icon, so it opens on its own like an app.
     if (url.pathname === '/manifest.webmanifest' && (req.method === 'GET' || req.method === 'HEAD')) {
       const dark = req.headers[COLOR_SCHEME_HINT.toLowerCase()] === '"dark"'
       res.writeHead(200, { 'content-type': 'application/manifest+json', 'cache-control': 'public, max-age=86400', vary: COLOR_SCHEME_HINT, 'x-content-type-options': 'nosniff' })
       return res.end(req.method === 'HEAD' ? undefined : appManifest(dark))
-    }
-    if (url.pathname === '/icon.png' && (req.method === 'GET' || req.method === 'HEAD')) {
-      res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400', 'x-content-type-options': 'nosniff' })
-      return res.end(req.method === 'HEAD' ? undefined : APP_ICON)
     }
     // The stylesheet every page links (src/static-css.ts): at an address that carries its hash, cached for good.
     if (STYLE_PATH.test(url.pathname) && (req.method === 'GET' || req.method === 'HEAD')) {
@@ -14906,62 +14882,6 @@ export function createService(opts: ServeOptions) {
       return send(200, serviceDidDocument(appDid, where.origin))
     }
     if (MCP_PATHS.has(url.pathname)) return mcpRequest(url, req, res, ip)
-    // Where developers look for prices first.
-    if (url.pathname === '/pricing' && (req.method === 'GET' || req.method === 'HEAD')) return seeOther(res, '/docs/models#pay-with-languid-credit')
-    if ((url.pathname === '/robots.txt' || url.pathname === '/sitemap.xml') && (req.method === 'GET' || req.method === 'HEAD')) {
-      const origin = 'origin' in signIn ? signIn.origin : opts.url ?? DEFAULT_SERVICE
-      const { robotsTxt, sitemapXml } = await import('./docs.ts')
-      const robots = url.pathname === '/robots.txt'
-      res.writeHead(200, { 'content-type': robots ? 'text/plain; charset=utf-8' : 'application/xml; charset=utf-8', 'cache-control': 'public, max-age=3600', 'x-content-type-options': 'nosniff' })
-      return res.end(req.method === 'HEAD' ? undefined : robots ? robotsTxt(origin) : sitemapXml(origin))
-    }
-    if ((url.pathname === '/docs' || url.pathname.startsWith('/docs/') || url.pathname === '/llms.txt') && (req.method === 'GET' || req.method === 'HEAD')) {
-      const retry = limit('pages', ip)
-      if (retry) return tooMany(res, retry)
-      const origin = 'origin' in signIn ? signIn.origin : opts.url ?? DEFAULT_SERVICE
-      // Loaded on the first docs request, so the CLI (which imports this file) never loads marked.
-      const { docAt, docCard, docCardAt, docMarkdown, docRedirect, docsPage, docsSearchJson, llmsTxt } = await import('./docs.ts')
-      const moved = docRedirect(url.pathname)
-      if (moved) {
-        res.writeHead(301, { location: `${moved}${url.search}`, 'cache-control': 'public, max-age=86400' })
-        return res.end()
-      }
-      const card = docCardAt(url.pathname)
-      if (card) {
-        const png = await docCard(card, origin)
-        res.writeHead(200, { 'content-type': 'image/png', 'content-length': png.length, 'cache-control': 'public, max-age=86400', 'x-content-type-options': 'nosniff' })
-        return res.end(req.method === 'HEAD' ? undefined : png)
-      }
-      if (url.pathname === '/docs/search.json') {
-        const json = docsSearchJson(origin)
-        res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=3600', 'x-content-type-options': 'nosniff' })
-        return res.end(req.method === 'HEAD' ? undefined : json)
-      }
-      const found = docAt(url.pathname)
-      if (url.pathname === '/llms.txt' || found?.markdown) {
-        res.writeHead(200, { 'content-type': 'text/markdown; charset=utf-8', 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' })
-        return res.end(req.method === 'HEAD' ? undefined : found ? docMarkdown(found.doc, origin) : llmsTxt(origin))
-      }
-      if (found) {
-        // Without a session cookie a docs page is the same for everyone: cacheable at the edge (a Cloudflare
-        // cache rule for /docs without the cookie), served stale while the service restarts for a deploy,
-        // and revalidated by ETag. With one it shows "Open app" (and errors.js), so it stays no-store.
-        const anonymous = !(req.headers.cookie ?? '').includes(`${SESSION_COOKIE}=`)
-        const page = docsPage(found.doc, origin, { signedIn: !anonymous && !!(logins && 'origin' in signIn && webSession(req.headers.cookie)), openSignup: OPEN_SIGNIN })
-        if (anonymous && page.status === 200) {
-          const etag = `"${crypto.createHash('sha256').update(page.body).digest('base64url').slice(0, 22)}"`
-          const cache = { 'cache-control': DOCS_CACHE, etag, vary: 'Cookie' }
-          // Cloudflare compresses the page and weakens the tag (W/"…"), so compare without that, as RFC 9110 does for If-None-Match.
-          if (String(req.headers['if-none-match'] ?? '').split(',').some((t) => t.trim().replace(/^W\//, '') === etag)) {
-            res.writeHead(304, cache)
-            return res.end()
-          }
-          page.headers = { ...page.headers, ...cache }
-        }
-        return writePage(req, res, page)
-      }
-      return writePage(req, res, notFoundPage(url.pathname))
-    }
     if (url.pathname === '/signup') {
       try {
         return await signupRequest(url, req, res, ip)
@@ -14986,84 +14906,8 @@ export function createService(opts: ServeOptions) {
       res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' })
       return res.end(req.method === 'HEAD' ? undefined : script)
     }
-    if (url.pathname === '/chat.js' && (req.method === 'GET' || req.method === 'HEAD')) {
-      res.writeHead(200, {
-        'content-type': 'text/javascript; charset=utf-8',
-        'cache-control': 'public, max-age=86400',
-        'x-content-type-options': 'nosniff',
-      })
-      return res.end(req.method === 'HEAD' ? undefined : CHAT_JS)
-    }
-    if (url.pathname === '/errors.js' && (req.method === 'GET' || req.method === 'HEAD')) {
-      res.writeHead(200, {
-        'content-type': 'text/javascript; charset=utf-8',
-        'cache-control': 'public, max-age=86400',
-        'x-content-type-options': 'nosniff',
-      })
-      return res.end(req.method === 'HEAD' ? undefined : CLIENT_ERRORS_JS)
-    }
     if (url.pathname === CLIENT_ERRORS_PATH && req.method === 'POST' && logins) return clientErrorsRequest(req, res)
     if (url.pathname === '/nav-click' && req.method === 'POST' && logins) return navClickRequest(req, res)
-    if (url.pathname === '/forms.js' && (req.method === 'GET' || req.method === 'HEAD')) {
-      res.writeHead(200, {
-        'content-type': 'text/javascript; charset=utf-8',
-        'cache-control': 'public, max-age=86400',
-        'x-content-type-options': 'nosniff',
-      })
-      return res.end(req.method === 'HEAD' ? undefined : FORMS_JS)
-    }
-    if (url.pathname === '/nav.js' && (req.method === 'GET' || req.method === 'HEAD')) {
-      res.writeHead(200, {
-        'content-type': 'text/javascript; charset=utf-8',
-        'cache-control': 'public, max-age=86400',
-        'x-content-type-options': 'nosniff',
-      })
-      return res.end(req.method === 'HEAD' ? undefined : NAV_JS)
-    }
-    if (url.pathname === '/welcome.js' && (req.method === 'GET' || req.method === 'HEAD')) {
-      res.writeHead(200, {
-        'content-type': 'text/javascript; charset=utf-8',
-        'cache-control': 'public, max-age=86400',
-        'x-content-type-options': 'nosniff',
-      })
-      return res.end(req.method === 'HEAD' ? undefined : WELCOME_JS)
-    }
-    if (url.pathname === API_KEYS_JS_HREF && (req.method === 'GET' || req.method === 'HEAD')) {
-      res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'public, max-age=300', 'x-content-type-options': 'nosniff' })
-      return res.end(req.method === 'HEAD' ? undefined : API_KEYS_JS)
-    }
-    if (url.pathname === APP_PASSWORD_JS_HREF && (req.method === 'GET' || req.method === 'HEAD')) {
-      res.writeHead(200, {
-        'content-type': 'text/javascript; charset=utf-8',
-        'cache-control': 'public, max-age=300',
-        'x-content-type-options': 'nosniff',
-      })
-      return res.end(req.method === 'HEAD' ? undefined : APP_PASSWORD_JS)
-    }
-    if (url.pathname === '/memory.js' && (req.method === 'GET' || req.method === 'HEAD')) {
-      res.writeHead(200, {
-        'content-type': 'text/javascript; charset=utf-8',
-        'cache-control': 'public, max-age=86400',
-        'x-content-type-options': 'nosniff',
-      })
-      return res.end(req.method === 'HEAD' ? undefined : MEMORY_JS)
-    }
-    if (url.pathname === '/home.js' && (req.method === 'GET' || req.method === 'HEAD')) {
-      res.writeHead(200, {
-        'content-type': 'text/javascript; charset=utf-8',
-        'cache-control': 'public, max-age=86400',
-        'x-content-type-options': 'nosniff',
-      })
-      return res.end(req.method === 'HEAD' ? undefined : HOME_JS)
-    }
-    if (url.pathname === '/docs.js' && (req.method === 'GET' || req.method === 'HEAD')) {
-      res.writeHead(200, {
-        'content-type': 'text/javascript; charset=utf-8',
-        'cache-control': 'public, max-age=86400',
-        'x-content-type-options': 'nosniff',
-      })
-      return res.end(req.method === 'HEAD' ? undefined : DOCS_JS)
-    }
     if (url.pathname === '/settings' || url.pathname === '/settings/') {
       // The sidebar's Settings row opens on Models, the first Connections section.
       return seeOther(res, '/settings/models')
@@ -15087,15 +14931,6 @@ export function createService(opts: ServeOptions) {
       // The page's old address, from when it was only ChatGPT.
       res.writeHead(301, { location: '/settings/models' + url.search })
       return res.end()
-    }
-    if ((url.pathname === '/notify.js' || url.pathname === '/sw.js') && (req.method === 'GET' || req.method === 'HEAD')) {
-      res.writeHead(200, {
-        'content-type': 'text/javascript; charset=utf-8',
-        'cache-control': url.pathname === '/sw.js' ? 'no-cache' : 'public, max-age=3600',
-        'x-content-type-options': 'nosniff',
-        ...(url.pathname === '/sw.js' ? { 'service-worker-allowed': '/' } : {}),
-      })
-      return res.end(req.method === 'HEAD' ? undefined : url.pathname === '/sw.js' ? SW_JS : NOTIFY_JS)
     }
     if (url.pathname === '/computers' || url.pathname.startsWith('/computers/')) return computersRequest(url, req, res, ip)
     if (url.pathname === '/settings/credits') {
