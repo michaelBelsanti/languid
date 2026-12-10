@@ -12,6 +12,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from '@earendil-works/pi-ai'
 import { skipWithoutStack } from './stack.ts'
+import { isContextUpdate } from '../src/prompt-context.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
@@ -45,9 +46,11 @@ const system = (ctx: any) => {
   const m = ctx.messages.find((x: any) => x.role === 'system')
   return typeof m?.content === 'string' ? m.content : JSON.stringify(m?.content ?? '')
 }
+/** A context's last message, past any context update after it. */
+const lastMessage = (ctx: { messages: { role: string; content?: unknown }[] }) => ctx.messages.findLast((m) => !isContextUpdate(m)) as any
 /** The text of a context's last message. */
 const lastText = (ctx: any) => {
-  const m = ctx.messages.at(-1)
+  const m = lastMessage(ctx)
   return typeof m?.content === 'string' ? m.content : (m?.content ?? []).map((c: any) => c.text ?? '').join('\n')
 }
 const lastToolResult = (ctx: any) => {
@@ -124,7 +127,7 @@ test('tasks return at once, run on child threads, wake their thread with the res
       return fauxAssistantMessage([fauxText(job ? `Did ${job}.` : 'The answer is 42.')])
     }
     const last = lastText(ctx)
-    if (ctx.messages.at(-1)?.role === 'toolResult') return fauxAssistantMessage([fauxText(/Task [a-z0-9]+ started/.test(last) ? 'Started.' : 'no task started')])
+    if (lastMessage(ctx)?.role === 'toolResult') return fauxAssistantMessage([fauxText(/Task [a-z0-9]+ started/.test(last) ? 'Started.' : 'no task started')])
     if (/Task [a-z0-9]+ \("[^"]*"\) finished/.test(last)) return fauxAssistantMessage([fauxText(/The answer is 42/.test(last) ? 'It is 42.' : `Noted ${/Did (\d)/.exec(last)?.[1]}.`)])
     if (all.includes('do six jobs')) return fauxAssistantMessage([1, 2, 3, 4, 5, 6].map((i) => fauxToolCall('task', { call_intention: `Job ${i}`, prompt: `Do job ${i}.` })), { stopReason: 'toolUse' })
     return fauxAssistantMessage([fauxToolCall('task', { call_intention: 'Look it up', prompt: 'Find the answer to the question.', title: 'Find the answer' })], { stopReason: 'toolUse' })
@@ -331,7 +334,7 @@ test('with one run slot, tasks wait in line, show in <running>, and every result
       running ||= /<running>[\s\S]*?<\/running>/.exec(system(ctx))?.[0] ?? ''
       return fauxAssistantMessage([fauxText(`Did ${job}.`)])
     }
-    if (ctx.messages.at(-1)?.role === 'toolResult') {
+    if (lastMessage(ctx)?.role === 'toolResult') {
       // The run keeps the system prompt its first step had, so the provider's cached prefix holds.
       held = system(ctx) === firstSystem
       return fauxAssistantMessage([fauxText('Started three.')])

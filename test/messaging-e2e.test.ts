@@ -149,7 +149,7 @@ test('people other than the owner message an agent through the owner’s list', 
   faux.setResponses([
     fauxAssistantMessage([fauxToolCall('message_agent', { call_intention: 'Say hi', to: 'nobody-here.test', text: 'hi' })], { stopReason: 'toolUse' }),
     (ctx: Json) => {
-      result = JSON.stringify(ctx.messages.at(-1))
+      result = JSON.stringify(ctx.messages.findLast((m: Json) => m.role === 'toolResult'))
       return fauxAssistantMessage([fauxText('Done.')])
     },
   ])

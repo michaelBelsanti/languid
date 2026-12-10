@@ -69,6 +69,7 @@ import {
 } from './records.ts'
 import { resolveRepo, verifiedHandle } from './atproto/identity.ts'
 import { estimateContext, PRESSURE_NOTE, summaryMessage, type CompactionSettings } from './compaction.ts'
+import { CONTEXT_UPDATE_NOTE, PromptContexts, renderSections, type PromptSection } from './prompt-context.ts'
 import { labelText } from './enroll.ts'
 import { noRunners, type RunnerPool } from './hub.ts'
 import { loadImage, IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from './images.ts'
@@ -275,7 +276,7 @@ const attr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').rep
 export type Relation = 'self' | 'owner' | 'member' | 'other'
 
 export function renderEnvelope(text: string, e: { did: string; handle?: string; relation: Relation; via?: string; place?: string; guest?: string; at: string; uri: string; cid: string }): string {
-  const body = text.replace(/<(\/?)(message)(?=[\s>/]|$)/gi, '&lt;$1$2')
+  const body = text.replace(/<(\/?)(message|context_update)(?=[\s>/]|$)/gi, '&lt;$1$2')
   // A guest's turn came through the owner's bot: never "owner", and not under the owner's handle.
   const relation: Relation = e.guest ? 'other' : e.relation
   const from = e.guest ? ` guest="${attr(e.guest)}"` : e.handle ? ` from="${attr(e.handle)}"` : ''
@@ -3290,109 +3291,129 @@ export class AgentStore {
       })
   }
 
+  /** The system prompt as it is now (its notices last). A thread's requests hold theirs still: see compileTranscript. */
   renderSystemPrompt(session: SessionOptions = {}, thread?: string): string {
+    const text = renderSections(this.systemSections(session, thread))
+    return session.notices?.length ? `${text}\n${renderNotices(session.notices)}` : text
+  }
+
+  /**
+   * The system prompt's sections, most stable first: the instructions and fixed notes, then memory
+   * (one section per block), then what changes on its own (computers, jobs, running work, the date).
+   * Notices aren't a section: they're told once, in the turn's context update.
+   */
+  systemSections(session: SessionOptions = {}, thread?: string): PromptSection[] {
     const blocks = [...this.blocks.values()].map((r) => r.value)
     // A Machine run works on its goal, not with the owner: Languid's notes stay listed, not shown in full.
     const shown = (b: Block) => b.pinned && !(session.machine && b.label === SYSTEM_LABEL)
     const pinned = blocks.filter(shown)
     const unpinned = blocks.filter((b) => !shown(b))
     const esc = (s: string) => s.replace(/"/g, '&quot;')
-    // Most stable first, so a change late in the prompt leaves the provider's cached prefix before it:
-    // the instructions and fixed notes, then memory (changes when the agent edits a block), then what
-    // changes on its own (computers going on and offline, jobs, running work, the date).
-    // Told once, so last: the cached prefix before it holds for the turns after.
     const visitor = thread ? this.threads?.find((x) => x.rkey === thread)?.value.visitor : undefined
-    const notices = [
-      ...(visitor ? [visitorNote(visitor, this.handles?.get(this.entry.owner) ?? this.entry.owner)] : []),
-      ...(session.notices?.length ? ['<notices>', 'Told once, for this turn only.', ...session.notices.map((n) => `- ${n}`), '</notices>'] : []),
+    const out: PromptSection[] = [
+      { key: 'instructions', text: this.config.systemPrompt },
+      { key: 'xrpc', text: renderXrpcContext(session.machine?.policy ?? this.policy(), SPACE_COLLECTIONS) },
     ]
-    const parts = [this.config.systemPrompt, renderXrpcContext(session.machine?.policy ?? this.policy(), SPACE_COLLECTIONS)]
     if (!session.machine) {
-      parts.push(MESSAGES_NOTE)
+      out.push({ key: 'messages', text: MESSAGES_NOTE })
       const machines = machinesContext(this.policy(), this.recordsOf<Machine>(NSID.machine).map((m) => m.value))
-      if (machines) parts.push(machines)
+      if (machines) out.push({ key: 'machines', text: machines })
     }
-    parts.push('<pinned_blocks>')
+    out.push({ key: 'context_updates', text: CONTEXT_UPDATE_NOTE })
+    if (!pinned.length) out.push({ key: 'pinned:none', text: '', group: 'pinned_blocks' })
     for (const b of pinned) {
-      parts.push(
-        `<block label="${esc(b.label)}" description="${esc(b.description)}"${this.subjectAttrs(b)} chars="${b.value.length}/${b.limit}"${b.readOnly ? ' read_only="true"' : ''}>\n${b.value}\n</block>`,
-      )
+      out.push({
+        key: `block:${b.label}`,
+        group: 'pinned_blocks',
+        text: `<block label="${esc(b.label)}" description="${esc(b.description)}"${this.subjectAttrs(b)} chars="${b.value.length}/${b.limit}"${b.readOnly ? ' read_only="true"' : ''}>\n${b.value}\n</block>`,
+      })
     }
-    parts.push('</pinned_blocks>')
-    if (unpinned.length) {
-      parts.push('<unpinned_blocks>')
-      for (const b of unpinned) {
-        const about = b.subject ? `, about ${this.handles.get(b.subject) ?? b.subject} (${this.relationOf(b.subject)})` : ''
-        parts.push(`- ${b.label} (${b.value.length} chars${about}): ${b.description}`)
-      }
-      parts.push('</unpinned_blocks>')
+    for (const b of unpinned) {
+      const about = b.subject ? `, about ${this.handles.get(b.subject) ?? b.subject} (${this.relationOf(b.subject)})` : ''
+      out.push({ key: `unpinned:${b.label}`, group: 'unpinned_blocks', text: `- ${b.label} (${b.value.length} chars${about}): ${b.description}` })
     }
     if (session.machine) {
-      parts.push(`<environment>\nyou: ${this.entry.name} (${this.entry.agent.handle}, ${this.entry.agent.did})\nyour owner: ${this.handles.get(this.entry.owner) ?? this.entry.owner}\ncurrent date: ${new Date().toDateString()}\n</environment>`)
-      parts.push(...notices)
-      return parts.join('\n')
+      out.push({ key: 'environment', text: `<environment>\nyou: ${this.entry.name} (${this.entry.agent.handle}, ${this.entry.agent.did})\nyour owner: ${this.handles.get(this.entry.owner) ?? this.entry.owner}\ncurrent date: ${new Date().toDateString()}\n</environment>` })
+      if (visitor) out.push({ key: 'visitor', text: visitorNote(visitor, this.handles?.get(this.entry.owner) ?? this.entry.owner) })
+      return out
     }
-    parts.push('<computers>')
-    if (this.computers.size === 0) parts.push('None connected yet, so you have no file or shell tools. Your owner can connect a computer on the Computers page (/computers).')
+    const computers = ['<computers>']
+    if (this.computers.size === 0) computers.push('None connected yet, so you have no file or shell tools. Your owner can connect a computer on the Computers page (/computers).')
     for (const [key, m] of this.computers) {
       const status = this.runners.online(key) ? '' : ' [offline]'
       const caps = this.runners.desktop?.(key) ? [...m.value.capabilities, 'desktop'] : m.value.capabilities
       const labels = labelText(m.value.labels)
-      parts.push(`- ${key}${status}: ${tagSafe(m.value.hostname)} (${tagSafe(m.value.os)}), capabilities: ${tagSafe(caps.join(', '))}${labels ? `, labels: ${tagSafe(labels)}` : ''}`)
+      computers.push(`- ${key}${status}: ${tagSafe(m.value.hostname)} (${tagSafe(m.value.os)}), capabilities: ${tagSafe(caps.join(', '))}${labels ? `, labels: ${tagSafe(labels)}` : ''}`)
     }
-    parts.push('</computers>')
-    if (this.hasDesktop()) parts.push(`<desktop>\n${DESKTOP_INTRO}\n</desktop>`)
+    computers.push('</computers>')
+    out.push({ key: 'computers', text: computers.join('\n') })
+    if (this.hasDesktop()) out.push({ key: 'desktop', text: `<desktop>\n${DESKTOP_INTRO}\n</desktop>` })
     const skills = skillsContext(this.computers.keys(), (computer) => this.runners.skills?.(computer) ?? [])
-    if (skills) parts.push(skills)
+    if (skills) out.push({ key: 'available_skills', text: skills })
     const mcp = this.mcp?.prompt()
-    if (mcp) parts.push(mcp)
+    if (mcp) out.push({ key: 'mcp', text: mcp })
     const jobs = this.visibleJobs()
-    if (jobs.length) {
-      parts.push('<jobs>')
-      for (const j of jobs) parts.push(jobLine(j.rkey, j.value))
-      parts.push('</jobs>')
-    }
+    if (jobs.length) out.push({ key: 'jobs', text: ['<jobs>', ...jobs.map((j) => jobLine(j.rkey, j.value)), '</jobs>'].join('\n') })
     const running = this.runningLines(thread)
-    if (running.length) parts.push('<running>', 'Your work going on now. Each task wakes the thread that started it with its result when it ends, so there is no need to check on it.', ...running, '</running>')
+    if (running.length) out.push({ key: 'running', text: ['<running>', 'Your work going on now. Each task wakes the thread that started it with its result when it ends, so there is no need to check on it.', ...running, '</running>'].join('\n') })
     if (session.computer) {
       const where = session.cwd ? `, in ${session.cwd}` : ''
-      parts.push(
-        `<computer>\nYou are working on ${session.computer}${where} in this session: computer tools run there unless you pass another computer. ` +
+      out.push({
+        key: 'computer',
+        text:
+          `<computer>\nYou are working on ${session.computer}${where} in this session: computer tools run there unless you pass another computer. ` +
           `Other computers start in their home directory. Calls to different computers run at the same time.\n</computer>`,
-      )
+      })
     }
     // Whose account the agent is on, said plainly: a self agent is its owner's account, and what it posts appears as them.
     // A self agent's name is a key made from its handle (cameron-stream), so it goes by the handle (2026-12-09).
     const account = this.entry.agent.did === this.entry.owner ? ", on your owner's own account: what you post or write to its public repo appears as them" : ', an account of your own'
-    parts.push(
-      `<environment>\nyou: ${this.entry.self ? `${this.entry.agent.handle} (${this.entry.agent.did})` : `${this.entry.name} (${this.entry.agent.handle}, ${this.entry.agent.did})`}${account}\n` +
+    out.push({
+      key: 'environment',
+      text:
+        `<environment>\nyou: ${this.entry.self ? `${this.entry.agent.handle} (${this.entry.agent.did})` : `${this.entry.name} (${this.entry.agent.handle}, ${this.entry.agent.did})`}${account}\n` +
         `your owner: ${this.handles.has(this.entry.owner) ? `${this.handles.get(this.entry.owner)} (${this.entry.owner})` : this.entry.owner}\n` +
         `your PDS: ${this.entry.pds ?? this.state.pds}\nyour model: ${this.config.provider}/${this.config.model}\ncurrent date: ${new Date().toDateString()}\n</environment>`,
-    )
-    parts.push(...notices)
-    return parts.join('\n')
+    })
+    if (visitor) out.push({ key: 'visitor', text: visitorNote(visitor, this.handles?.get(this.entry.owner) ?? this.entry.owner) })
+    return out
   }
 
-  /**
-   * The full transcript for the next request: a system message (rendered prompt plus tool
-   * declarations), then the thread from records.
-   */
   /** Context limits for the agent's model; the Harness knows the model, a bare store doesn't. */
   compactionSettings(_contextWindow?: number, _thread?: string): CompactionSettings | undefined {
     return undefined
   }
 
-  /** The full transcript for the next model request. Near the compaction threshold, the agent is warned to save to its blocks. */
+  /** Each thread's system prompt as first sent, and the context updates after it (src/prompt-context.ts). */
+  readonly promptContexts = new PromptContexts()
+
+  /**
+   * The full transcript for the next model request: the thread's system prompt as first sent, the
+   * thread from records with each context update where it was told, and an update for what changed
+   * since, last. Near the compaction threshold, the agent is warned to save to its blocks.
+   * A request that sends it calls commitPrompt, so the update stays where it was told.
+   */
   compileTranscript(thread: string, tools = piTools(), session: SessionOptions = {}): (SystemMessage | PiMessage)[] {
-    const messages = this.compileMessages(thread, tools.some((tool) => tool.name === 'send_message'))
     // Without its Colibri tools, the agent still knows how it gets them (src/colibri.ts).
-    const colibri = colibriEnabled() && !tools.some((tool) => tool.name === 'colibri') ? `\n${COLIBRI_HINT}` : ''
-    const system = createInitialSystemMessage(`${this.renderSystemPrompt(session, thread)}${colibri}`, tools)!
+    const sections = this.systemSections(session, thread)
+    if (colibriEnabled() && !tools.some((tool) => tool.name === 'colibri')) sections.push({ key: 'colibri_hint', text: COLIBRI_HINT })
+    const attachmentRefs = tools.some((tool) => tool.name === 'send_message')
     const limits = this.compactionSettings(session.contextWindow, thread)
-    if (limits && estimateContext([system, ...messages]) > limits.pressure) {
-      return [createInitialSystemMessage(`${this.renderSystemPrompt(session, thread)}${colibri}\n${PRESSURE_NOTE}`, tools)!, ...messages]
+    if (limits) {
+      const now = createInitialSystemMessage(renderSections(sections), tools)!
+      if (estimateContext([now, ...this.compileMessages(thread, attachmentRefs)]) > limits.pressure) sections.push({ key: 'memory_pressure', text: PRESSURE_NOTE })
     }
-    return [system, ...messages]
+    const live = this.liveMessages(thread).map((m) => m.rkey)
+    const held = this.promptContexts.compile(thread, sections, tools, { live, summary: this.latestSummary(thread)?.rkey, notices: session.notices, renderNotices })
+    const messages = this.compileMessages(thread, attachmentRefs, held.after)
+    const system = createInitialSystemMessage(held.system, held.tools)!
+    if (!held.pending) return [system, ...messages]
+    return [system, ...messages, { role: 'user', content: held.pending, timestamp: Date.now() }]
+  }
+
+  /** The latest compiled request for `thread` went out, its context reaching record `after`: its update stays there. */
+  commitPrompt(thread: string, after: string | undefined) {
+    this.promptContexts.commit(thread, after)
   }
 
   latestSummary(thread: string): Rec<Summary> | undefined {
@@ -3466,7 +3487,7 @@ export class AgentStore {
   }
 
   /** The thread as model messages: its latest summary (if any), then the messages after it. */
-  compileMessages(thread: string, attachmentRefs = false): PiMessage[] {
+  compileMessages(thread: string, attachmentRefs = false, updates?: Map<string, string[]>): PiMessage[] {
     // A model call must never see a thread whose bodies are stubs: it would read as empty turns.
     for (const t of [thread, ...(this.stubbed.size || this.cutAt.size ? this.reviewedThreads(thread) : [])]) {
       // A reviewed conversation is read whole; the thread itself from its latest summary on.
@@ -3492,7 +3513,15 @@ export class AgentStore {
         out.push({ role: 'user', content: `Automated wakeup (not an owner message). No tools or new permissions are granted.\n${JSON.stringify({ kind: w.kind, source: w.source, scheduledFor: w.scheduledFor, prompt: w.prompt })}`, timestamp: Date.parse(w.createdAt) })
       }
     }
-    for (const m of this.liveMessages(thread)) out.push(...this.compileRecord(m, attachmentRefs))
+    // Context updates (src/prompt-context.ts) go after the record they followed when they were told.
+    const told = (after: string) => {
+      for (const text of updates?.get(after) ?? []) out.push({ role: 'user', content: text, timestamp: 0 })
+    }
+    told('')
+    for (const m of this.liveMessages(thread)) {
+      out.push(...this.compileRecord(m, attachmentRefs))
+      told(m.rkey)
+    }
     return out
   }
 
@@ -3686,6 +3715,9 @@ const at = (iso: string) => {
   const t = Date.parse(iso)
   return Number.isNaN(t) ? 'at an unknown time' : `at ${new Date(t).toISOString().slice(0, 16).replace('T', ' ')} UTC`
 }
+
+/** A turn's notices, told once. */
+const renderNotices = (notices: readonly string[]) => ['<notices>', 'Told once, for this turn only.', ...notices.map((n) => `- ${n}`), '</notices>'].join('\n')
 
 /** One line of <jobs>. */
 function jobLine(id: string, j: ToolJob) {

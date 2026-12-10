@@ -149,7 +149,8 @@ test('long threads are compacted into summary records', { skip: skipWithoutStack
       summaryPrompts.push(prompt)
       return fauxAssistantMessage([fauxText(`SUMMARY ${summaryPrompts.length}: the user sent numbered essays.`)])
     }
-    if (/<memory_pressure>/.test(systemText)) pressureSeen = true
+    // Told in the system prompt, or in a context update after it.
+    if (/<memory_pressure>/.test(JSON.stringify(context.messages))) pressureSeen = true
     return fauxAssistantMessage([fauxText(`noted ${++turn}`)])
   }
   faux.setResponses(Array.from({ length: 60 }, () => respond))

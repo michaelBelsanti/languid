@@ -31,7 +31,6 @@ import {
   findCut,
   messageOpening,
   serializeChunks,
-  PRESSURE_NOTE,
   SUMMARY_SYSTEM_PROMPT,
   SUMMARY_TOKENS,
   summaryMaxTokens,
@@ -643,8 +642,6 @@ export class ThreadTurn {
   requestAt?: number
   /** The rkey of the newest message record in the latest request's context. */
   private contextEnd?: string
-  /** This run's system message, and what it was rendered for (see keepSystem). */
-  private system?: { key: string; message: unknown }
   /** Writes into this thread that the next model request must see. */
   private writes = new Set<Promise<unknown>>()
   private active = false
@@ -697,7 +694,6 @@ export class ThreadTurn {
     this.aborted = false
     this.failed = new FailureTally()
     this.loop = undefined
-    this.system = undefined
     let failures = 0
     let overflowed = false
     this.h.threadHooks.set(this.thread, this.hooks)
@@ -793,24 +789,6 @@ export class ThreadTurn {
     return !last || last.value.role !== 'assistant' || last.value.stopReason !== 'toolUse' || this.h.canContinue(this.thread)
   }
 
-  /**
-   * The run's first system message, for every step of the run. The provider caches a request's prompt
-   * as a prefix, and the system message comes first: a memory edit, a job's "running for 3m" or a task
-   * finishing changed it between steps, and each step then read the whole thread again at full price
-   * (measured 2026-12-09: 9% of the prefix cached after such a change, 97% when it held). The agent
-   * sees what it changed in its tool results, and the next run renders the prompt afresh. It is
-   * rendered again when the tools change (a pack loaded), after a compaction, or for the pressure note.
-   */
-  private keepSystem<T extends { role: string }>(messages: T[]): T[] {
-    const first = messages[0] as (T & { content?: unknown; toolsAdded?: unknown }) | undefined
-    if (first?.role !== 'system') return messages
-    const text = typeof first.content === 'string' ? first.content : ''
-    const key = JSON.stringify([this.h.latestSummary(this.thread)?.rkey ?? '', text.endsWith(PRESSURE_NOTE), first.toolsAdded ?? []])
-    if (this.system?.key === key) return [this.system.message as T, ...messages.slice(1)]
-    this.system = { key, message: first }
-    return messages
-  }
-
   private async settle() {
     while (this.writes.size) await Promise.all([...this.writes])
   }
@@ -848,7 +826,9 @@ export class ThreadTurn {
         this.contextEnd = live.reduce<string | undefined>((max, m) => (max === undefined || m.rkey > max ? m.rkey : max), undefined)
         model = h.model(this.thread)
         const level = h.reasoning(this.thread)
-        const messages = this.keepSystem(h.compileTranscript(this.thread, this.tools, this.options).filter((m: any) => LLM_ROLES.has(m.role)))
+        const messages = h.compileTranscript(this.thread, this.tools, this.options).filter((m: any) => LLM_ROLES.has(m.role))
+        // This request tells the model what changed in its context: later requests repeat it in the same place.
+        h.commitPrompt(this.thread, live.at(-1)?.rkey)
         const hooks = () => h.hooksFor(this.thread) as HarnessHooks
         let message: AssistantMessage
         let lane: string | undefined

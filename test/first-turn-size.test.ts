@@ -19,6 +19,7 @@ test('a new agent’s first-turn prompt stays under 15k tokens', () => {
   blocks.push({ label: SYSTEM_LABEL, description: SYSTEM_DESCRIPTION, value: languidSystemMemory({ origin }), limit: 5000, readOnly: true, pinned: true, updatedAt: '' } satisfies Block)
   // Only what renderSystemPrompt reads, as a new agent with no computers, jobs or Machines has it.
   const store = {
+    systemSections: AgentStore.prototype.systemSections,
     blocks: new Map(blocks.map((b) => [b.label, { value: b }])),
     config: { systemPrompt: DEFAULT_SYSTEM_PROMPT, provider: 'together', model: 'thinkingmachines/Inkling-2-Small' },
     policy: () => DEFAULT_POLICY,

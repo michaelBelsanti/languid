@@ -352,12 +352,14 @@ test('the maintainer replies to shared feedback from the CLI, and the agent is t
   const notes = await h.turnNotices(thread)
   assert.deepEqual(notes, ['The Languid maintainer replied to your feedback "block_replace fails on emoji": fixed (v196). Fixed: emoji count as one character now.'])
   assert.deepEqual(await h.turnNotices(thread), notes, 'the same for every request of that turn')
-  const system = h.compileTranscript(thread, [], { notices: notes })[0] as any
-  assert.match(JSON.stringify(system), /<notices>.*replied to your feedback/)
+  // Told in the turn's context update, after the thread, not in the system prompt.
+  const told = h.compileTranscript(thread, [], { notices: notes })
+  assert.doesNotMatch(JSON.stringify(told[0]), /<notices>/)
+  assert.match(JSON.stringify(told.at(-1)), /<context_update>.*<notices>.*replied to your feedback/)
   assert.equal((await owner.telemetryStatus()).feedback![0].reply?.delivered, true)
   await h.persistUser(thread, { role: 'user', content: 'again', timestamp: Date.now() })
   assert.deepEqual(await h.turnNotices(thread), [], 'told once: the next turn has nothing')
-  assert.doesNotMatch(JSON.stringify(h.compileTranscript(thread, [], {})[0]), /<notices>/)
+  assert.doesNotMatch(JSON.stringify(h.compileTranscript(thread, [], {})), /<notices>/)
 
   // A local CLI run takes them through the service, also once.
   await owner.replyFeedback({ ...reply, status: 'noted', text: 'One more thing.', version: undefined })

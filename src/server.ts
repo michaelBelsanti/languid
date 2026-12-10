@@ -6360,11 +6360,13 @@ export function createService(opts: ServeOptions) {
       }
       const notices = await s.turnNotices(thread)
       messages = s.compileTranscript(thread, tools, { ...sessionOf(s, input), ...(notices.length ? { notices } : {}) })
+      s.commitPrompt(thread, s.liveMessages(thread).at(-1)?.rkey)
       const [m, msgs] = [model, messages]
       stream = withSource('pi', () => s.models.streamSimple(m, { messages: msgs } as any, {
         signal: abort.signal,
         reasoning: typeof input.reasoning === 'string' ? input.reasoning : undefined,
         identity: input.identity,
+        ...s.cacheSession(thread, m),
         // A client's turn (pi in a terminal) steps here instead of through advance(): a step all the same (meter.ts).
         [STEP_OPTION]: true,
       } as any))
