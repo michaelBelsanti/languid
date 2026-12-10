@@ -133,6 +133,10 @@ read-feedback *args:
 secrets *args:
     @deploy/secrets.sh "$@"
 
+# The signed Android app, checked with apksigner; --publish (clean origin/main only) serves it at https://languid.ai/android/languid.apk
+android-release *args:
+    @scripts/android-release.sh {{args}}
+
 # Open a laptop's ~/.languid/state.json that a command run with the service's sealing key sealed
 unseal-local-state:
     @LANGUID_SECRETS_SEAL_KEY=1 deploy/secrets.sh run -- node scripts/unseal-local-state.ts
