@@ -3,7 +3,7 @@
 
 import { validationLine } from './episode-checks.ts'
 import { rolloutsLine, type Rollout } from './rollouts.ts'
-import { ABSOLUTE_BARS, BASES, checkName, STOP_BAR, lastPointStep, METHODS, runStatusLine, READY_METHODS, TRAINING_PATH, type GateState, type Promotion, type RunView, type TrainCheckpoint, type TrainRun } from './training.ts'
+import { ABSOLUTE_BARS, BASES, checkName, STOP_BAR, lastPointStep, METHODS, runStatusLine, READY_METHODS, TRAINING_PATH, type CheckFailure, type GateState, type Promotion, type RunView, type TrainCheckpoint, type TrainRun } from './training.ts'
 import { CHEVRON, KIT_CSS, notice, section, segmented, tag } from './ui-kit.ts'
 import { ago, esc, toast, page, type Page } from './web.ts'
 
@@ -437,6 +437,30 @@ export function stepPage(v: { key: string; name: string; step: { step: number; c
   )
 }
 
+/**
+ * A checkpoint's failing exact-check replays (kept from its newest scoring): per check, each replay's wake (muted),
+ * the calls it made with what they returned, and its reply. To tell a real failure from the check's mistake.
+ */
+export function failuresPage(v: { key: string; name: string; step: number; checkpoint?: string; failures: CheckFailure[]; check?: string }): Page {
+  const counts = new Map<string, number>()
+  for (const f of v.failures) counts.set(f.check, (counts.get(f.check) ?? 0) + 1)
+  const shown = v.check ? v.failures.filter((f) => f.check === v.check) : v.failures
+  const href = (check?: string) => `${TRAINING_PATH}/${v.key}/checkpoints/${v.step}${check ? `?check=${encodeURIComponent(check)}` : ''}`
+  const tabs = `<nav class="tr-sort" aria-label="Check"><a href="${href()}"${v.check ? '' : ' aria-current="page"'}>All</a>${[...counts].map(([k, n]) => `<a href="${href(k)}"${v.check === k ? ' aria-current="page"' : ''}>${esc(checkName(k))} ${n}</a>`).join('')}</nav>`
+  const row = (f: CheckFailure) =>
+    `<li class="tr-ro"><div class="tr-ro-head">${tag(checkName(f.check), 'bad')}<span class="k-sub">${esc(f.kind)} · ${esc(f.channel)} · <span title="${esc(f.episode)}">${esc(clipText(f.episode, 16))}</span></span></div>` +
+    `<p class="tr-ro-prompt">${esc(clipText(f.message, 1200))}</p>` +
+    (f.calls.length ? `<ul class="tr-ro-calls">${f.calls.map((c) => `<li><code>${esc(c.name)}</code> <span class="tr-args">${esc(clipText(JSON.stringify(c.args), 300))}</span>${c.isError ? ` ${tag('error', 'bad')}` : ''}<br><span class="tr-args">→ ${esc(clipText(c.text, 400))}</span></li>`).join('')}</ul>` : '') +
+    `<p class="tr-ro-reply">${f.reply ? esc(f.reply) : '<span class="k-sub">No reply</span>'}</p></li>`
+  return page(
+    200,
+    `${v.checkpoint ?? `Step ${v.step}`} failures · Training · Languid`,
+    `${KIT_CSS}${CSS}<p class="k-crumb"><a href="${TRAINING_PATH}">Training</a> / <a href="${TRAINING_PATH}/${v.key}">${esc(v.name)}</a></p><div class="k-head"><div><h1>${esc(v.checkpoint ?? `Step ${v.step}`)}</h1><p>Replays that failed an exact check, from its newest evaluation</p></div></div>` +
+      section('Failures', v.failures.length ? `${tabs}<ul class="k-list tr-ros">${shown.map(row).join('')}</ul>` : `<p class="k-empty">None failed.</p>`),
+    { path: TRAINING_PATH, app: true },
+  )
+}
+
 const clipText = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1)}…` : t)
 
 export function runPage(v: RunPageView): Page {
@@ -509,9 +533,12 @@ export function runPage(v: RunPageView): Page {
     const used = c.promotion?.status === 'used'
     const use = used ? tag(`${who} uses it`, 'on') : g?.open && !checking ? post('use', `Use for ${who}`, `<input type="hidden" name="step" value="${c.step}">`, ' class="k-primary"') : ''
     const note = promotionLine(c.promotion, who) ?? (c.probe ? `${c.probe.pass} of ${c.probe.total} probes pass` : undefined)
+    // Its failing exact-check replays, when kept: a link to look at them.
+    const failed = Object.values(c.failures?.counts ?? {}).reduce((a, n) => a + n, 0)
+    const fails = failed ? `<a class="k-sub tr-fails" href="${TRAINING_PATH}/${key}/checkpoints/${c.step}">${failed} failed ${failed === 1 ? 'replay' : 'replays'} to look at</a>` : ''
     return (
       `<li><div class="k-row tr-ckrow"><span class="k-main"><span class="k-title" title="${esc(c.sampler)}">${esc(c.name ?? `Step ${c.step}`)}${c.name && !new RegExp(`step[-_ ]?0*${c.step}$`, 'i').test(c.name) ? ` <span class="tr-step">step ${c.step}</span>` : ''}</span>` +
-      `${nums(c)}${note ? `<span class="k-sub">${esc(note)}</span>` : ''}</span><span class="tr-state">${stateOf(c)}</span>${use ? `<span class="k-do">${use}</span>` : ''}</div></li>`
+      `${nums(c)}${note ? `<span class="k-sub">${esc(note)}</span>` : ''}${fails}</span><span class="tr-state">${stateOf(c)}</span>${use ? `<span class="k-do">${use}</span>` : ''}</div></li>`
     )
   }
   const bars = `Passes at stops ≥${Math.round(STOP_BAR * 100)}% on every kind · ${ABSOLUTE_BARS.map((b) => `${checkName(b.check)} ≥${Math.round(b.bar * 100)}%`).join(' · ')}`

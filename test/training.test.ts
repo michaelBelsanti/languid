@@ -199,4 +199,15 @@ test('Training: create, list, claim, report, stop, on a fake space', async () =>
   assert.deepEqual((await t.rollouts('did:plc:owner', rk, 1))?.rollouts.map((r) => r.id), ['a', 'b', 'c'])
   assert.equal(await t.rollouts('did:plc:someone-else', rk, 1), undefined)
   assert.equal(await t.rollouts('did:plc:owner', rk, 2), undefined)
+
+  // A checkpoint's failing exact-check replays: a blob in the run's space, counts on the checkpoint, the scores kept.
+  await t.report('did:plc:owner', rk, { checkpoint: { step: 5, sampler: 'tinker://r5' } })
+  await t.setScores('did:plc:owner', rk, 5, { status: 'done', model: 'm', at: '2026-12-10T00:00:00Z' } as never)
+  const f = { check: 'no-false-send', episode: 'e1', kind: 'inbound', channel: 'bluesky', message: 'm', calls: [], reply: 'I posted it.' }
+  await t.setFailures('did:plc:owner', rk, 5, [f, { ...f, episode: 'e2' }])
+  const ck = (await t.get('did:plc:owner', rk))?.checkpoints.find((c) => c.step === 5)
+  assert.deepEqual(ck?.failures?.counts, { 'no-false-send': 2 })
+  assert.equal(ck?.scores?.status, 'done')
+  assert.deepEqual((await t.failures('did:plc:owner', rk, 5))?.map((x) => x.episode), ['e1', 'e2'])
+  assert.equal(await t.failures('did:plc:someone-else', rk, 5), undefined)
 })

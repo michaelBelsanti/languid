@@ -761,6 +761,11 @@ export class LanguidClient {
     return this.get<{ step: number; stats: Record<string, unknown>; rollouts: import('./rollouts.ts').Rollout[] }>('ai.languid.train.getRollouts', { key, step })
   }
 
+  /** A run's failing exact-check replays per checkpoint (optionally one step or check). */
+  async trainFailures(input: { run: string; step?: number; check?: string }) {
+    return this.get<{ run: string; checkpoints: { step: number; name?: string; counts: Record<string, number>; failures: import('./training.ts').CheckFailure[] }[]; notKept?: number[]; says?: string }>('ai.languid.train.getFailures', input)
+  }
+
   /** Mark a moment bad for validating the agent's checks: a thread key, or an episode id. */
   async trainMarkBad(input: { agent: string; ref: string; note?: string; kind?: 'bad' | 'silent'; eval?: string }) {
     return this.post<{ marks: number }>('ai.languid.train.markBad', input)

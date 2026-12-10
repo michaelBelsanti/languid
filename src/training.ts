@@ -135,6 +135,11 @@ export interface TrainCheckpoint {
   attempt?: Scores
   /** Probes that passed every check, of how many. */
   probe?: { pass: number; total: number }
+  /**
+   * Replays that failed an exact check in its newest complete scoring, kept to look at (FAILURES_PER_CHECK a check):
+   * how many per check, and the blob in the run's space that holds them (src/training.ts failures).
+   */
+  failures?: { counts: Record<string, number>; blob: unknown; at: string }
   /** The owner asked to use it for the agent (src/train-promote.ts): the holdout gate's answer. */
   promotion?: Promotion
   createdAt: string
@@ -509,6 +514,36 @@ export class Training {
   /** Called with checkpoints a report added (the service scores them). */
   onCheckpoint?: (owner: string, key: string, added: TrainCheckpoint[]) => void
 
+  /**
+   * Keep a checkpoint's failing exact-check replays (from its newest complete scoring): up to FAILURES_PER_CHECK a
+   * check, as a private blob in the run's space. Replaces what it had.
+   */
+  async setFailures(owner: string, key: string, step: number, failures: CheckFailure[]) {
+    return this.serial(key, async () => {
+      const view = await this.get(owner, key)
+      const c = view?.checkpoints.find((x) => x.step === step)
+      if (!view || !c) throw new Error('no such checkpoint')
+      const counts: Record<string, number> = {}
+      for (const f of failures) counts[f.check] = (counts[f.check] ?? 0) + 1
+      const a = await this.authority()
+      const blob = (await a.call<{ blob: unknown }>('com.atproto.repo.uploadBlob', { body: { failures } })).blob
+      await (await this.repo(key)).put(NSID.trainCheckpoint, `step-${step}`, encodeCheckpoint({ ...c, failures: { counts, blob, at: now() } }))
+    })
+  }
+
+  /** A checkpoint's kept failures, or undefined when it has none kept. Only on a run of this owner's. */
+  async failures(owner: string, key: string, step: number): Promise<CheckFailure[] | undefined> {
+    const view = await this.get(owner, key)
+    const c = view?.checkpoints.find((x) => x.step === step)
+    if (!view || !c?.failures) return undefined
+    const ref = (c.failures.blob as { ref?: { $link?: string } | string } | undefined)?.ref
+    const cid = typeof ref === 'string' ? ref : ref?.$link
+    if (!cid) return undefined
+    const a = await this.authority()
+    const got = (await a.call('com.atproto.space.getBlob', { params: { space: view.space, repo: a.did, cid } })) as { failures?: CheckFailure[] }
+    return got.failures ?? []
+  }
+
   /** Record a checkpoint's scores. Only on a run of this owner's. */
   async setScores(owner: string, key: string, step: number, scores: Scores) {
     const view = await this.get(owner, key)
@@ -601,6 +636,35 @@ export class Training {
     if (view.run.status !== 'queued' && view.run.status !== 'running') return view.run
     return this.reportNow(owner, key, { status: 'stopped' })
   }
+}
+
+/** One replay that failed an exact check: what woke it, what it did, what it said. */
+export interface CheckFailure {
+  check: string
+  episode: string
+  kind: string
+  channel: string
+  message: string
+  calls: { name: string; args: Record<string, unknown>; text: string; isError?: boolean }[]
+  reply: string
+}
+
+/** Kept per check, per checkpoint. */
+export const FAILURES_PER_CHECK = 50
+
+/** The failing exact-check replays of a scoring, FAILURES_PER_CHECK a check at most. */
+export function failuresOf(results: { id: string; kind: string; channel: string; checks: { name: string; passed: boolean }[]; trace?: { message: string; calls: CheckFailure['calls']; reply: string } }[], exact: ReadonlySet<string>): CheckFailure[] {
+  const out: CheckFailure[] = []
+  const per = new Map<string, number>()
+  for (const r of results) {
+    if (!r.trace) continue
+    for (const c of r.checks) {
+      if (c.passed || !exact.has(c.name) || (per.get(c.name) ?? 0) >= FAILURES_PER_CHECK) continue
+      per.set(c.name, (per.get(c.name) ?? 0) + 1)
+      out.push({ check: c.name, episode: r.id, kind: r.kind, channel: r.channel, message: r.trace.message, calls: r.trace.calls, reply: r.trace.reply })
+    }
+  }
+  return out
 }
 
 export type CheckpointReport = { step: number; sampler: string; name?: string; probe?: { pass: number; total: number } }

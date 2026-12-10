@@ -1,6 +1,6 @@
 // /training: the owner's training runs (src/training.ts). Gated to LANGUID_TRAINING_HANDLES.
 import type http from 'node:http'
-import { newRunPage, runPage, stepPage, trainingPage } from '../training-page.ts'
+import { failuresPage, newRunPage, runPage, stepPage, trainingPage } from '../training-page.ts'
 import { runFromForm, Training, TRAINING_PATH, type GateState, type RunView } from '../training.ts'
 import { notFoundPage, sentence, simplePage } from '../web.ts'
 import type { PageCtx, Route } from './ctx.ts'
@@ -125,6 +125,15 @@ export function trainingRoutes(ctx: PageCtx, deps: TrainingDeps): Route[] {
       if (!v) return writePage(req, res, notFoundPage(url.pathname))
       const { checkPage } = await import('../training-page.ts')
       return writePage(req, res, checkPage({ ...v, notice: noticeFor(path) }))
+    }
+    // A checkpoint's failing exact-check replays: /training/<key>/checkpoints/<step>.
+    const fp = /^\/training\/([a-z2-7]{13})\/checkpoints\/(\d{1,7})$/.exec(path)
+    if (fp) {
+      const v = await training.get(who.did, fp[1])
+      const c = v?.checkpoints.find((x) => x.step === Number(fp[2]))
+      const got = v && c ? await training.failures(who.did, fp[1], c.step).catch((e: unknown) => void log(`training: failures ${fp[1]}/${fp[2]}: ${e instanceof Error ? e.message : e}`)) : undefined
+      if (!v || !c || !got) return writePage(req, res, notFoundPage(url.pathname))
+      return writePage(req, res, failuresPage({ key: fp[1], name: v.run.name, step: c.step, ...(c.name ? { checkpoint: c.name } : {}), failures: got, ...(url.searchParams.get('check') ? { check: url.searchParams.get('check')! } : {}) }))
     }
     // One step's rollouts: /training/<key>/steps/<n>.
     const st = /^\/training\/([a-z2-7]{13})\/steps\/(\d{1,7})$/.exec(path)

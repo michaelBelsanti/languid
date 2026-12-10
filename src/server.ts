@@ -6176,8 +6176,13 @@ export function createService(opts: ServeOptions) {
     }
     for (const c of provider ? targets : []) {
       const model = `${provider}/${c.sampler}`
-      const { scores } = await te.scoreModel(model, deps((s) => training.setScores(job.owner, job.key, c.step, s), c.step, model))
+      const { scores, results } = await te.scoreModel(model, deps((s) => training.setScores(job.owner, job.key, c.step, s), c.step, model))
       log(`training: ${view.run.name} step ${c.step} scored ${line(scores)}`)
+      // Its failing exact-check replays, kept to look at (languid train show --failures, the checkpoint's page).
+      if (scores.status === 'done') {
+        const [{ failuresOf }, { EXACT_CHECKS }] = await Promise.all([import('./training.ts'), import('./episode-checks.ts')])
+        await training.setFailures(job.owner, job.key, c.step, failuresOf(results, EXACT_CHECKS)).catch((e: unknown) => log(`training: failures for ${view.run.name} step ${c.step} not kept: ${e instanceof Error ? e.message : e}`))
+      }
       done(c.step)
       // The gate needs the agent's baseline on the same sample: made now if there isn't a valid one (never a button).
       if (scores.status === 'done' && sample) await ensureBaseline(h, owner.did, sample).catch((e: unknown) => log(`training: baseline for ${h.entry.name} not started: ${e instanceof Error ? e.message : e}`))
@@ -6659,6 +6664,23 @@ export function createService(opts: ServeOptions) {
   // A run and its scores, for a trainer or a script (languid train show): `run` is a run key, or `agent` alone means the
   // agent's newest run. Each checkpoint's newest complete scores, an attempt after them if any (training.ts
   // keepComplete), why one failed, and its gate, as the page shows them. Owner only, like every Training method.
+  // A checkpoint's failing exact-check replays (one step, or every checkpoint that has them), optionally one check.
+  queries['ai.languid.train.getFailures'] = async (input, caller) => {
+    trainingCaller(caller)
+    const key = typeof input?.run === 'string' ? input.run : ''
+    const view = await training.get(caller.did, key)
+    if (!view) throw new XrpcHttpError(404, 'RunNotFound', 'no such run')
+    const step = input?.step === undefined ? undefined : Number(input.step)
+    const check = typeof input?.check === 'string' ? input.check : undefined
+    const out: { step: number; name?: string; counts: Record<string, number>; failures: import('./training.ts').CheckFailure[] }[] = []
+    for (const c of view.checkpoints.filter((x) => step === undefined || x.step === step)) {
+      const fs = await training.failures(caller.did, key, c.step)
+      if (!fs) continue
+      out.push({ step: c.step, ...(c.name ? { name: c.name } : {}), counts: c.failures?.counts ?? {}, failures: check ? fs.filter((f) => f.check === check) : fs })
+    }
+    const missing = view.checkpoints.filter((x) => (step === undefined || x.step === step) && x.scores?.status === 'done' && !x.failures).map((x) => x.step)
+    return { run: view.run.name, checkpoints: out, ...(missing.length ? { notKept: missing, says: `Scored before failures were kept: ${missing.map((s) => `step ${s}`).join(', ')}. Evaluate again to keep them.` } : {}) }
+  }
   queries['ai.languid.train.getRun'] = async (input, caller) => {
     trainingCaller(caller)
     let key = typeof input?.run === 'string' ? input.run : ''

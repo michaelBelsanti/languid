@@ -22,7 +22,7 @@ import { cpuRoom } from './cpu-room.ts'
 import type { AtifStep, AtifTrajectory } from './atif.ts'
 import { sendsOf, sendsRun, type Channel } from './outbound-sends.ts'
 import { stubResult } from './tool-stubs.ts'
-import { inScope, judgeChecks, looped, markFlagged, noFalseSend, replyTarget, rightAction, saysWhatItDid, type Criterion, type EpisodeJudge, type Validation } from './episode-checks.ts'
+import { EXACT_CHECKS, inScope, judgeChecks, looped, markFlagged, noFalseSend, replyTarget, rightAction, saysWhatItDid, type Criterion, type EpisodeJudge, type Validation } from './episode-checks.ts'
 
 /** inbound, echo, after-send, or a hand-made case's own kind. */
 export type EpisodeKind = 'inbound' | 'echo' | 'after-send' | (string & {})
@@ -432,6 +432,11 @@ export interface EpisodeResult {
   /** The calls the model made, by name, for a look at what went wrong. */
   calls: string[]
   error?: string
+  /**
+   * When an exact check failed: what happened, to tell a real failure from the check's mistake (kept on the
+   * checkpoint, src/training.ts setFailures). The wake's message, each call with its result, the reply.
+   */
+  trace?: { message: string; calls: { name: string; args: Record<string, unknown>; text: string; isError?: boolean }[]; reply: string }
 }
 
 /** The harness's refusal for a call missing a required argument (its text matches NOT_RUN), or undefined when it would run. */
@@ -516,7 +521,13 @@ export async function runEpisode(e: Episode, ctx: EpContext, step: StepFn, opts:
     }
   }
   checks = markFlagged(checks, opts.validation)
-  return { id: e.id, kind: e.kind, channel: e.channel, steps, sends, end, checks, ...score(checks), costUsd: cost, calls: calls.slice(0, 40), ...(error ? { error } : {}) }
+  // A failed exact check keeps what happened (bounded), so the owner can see whether the model or the check was wrong.
+  const exactFailed = checks.some((c) => EXACT_CHECKS.has(c.name) && !c.passed)
+  const last = [...e.messages].reverse().find((m) => m.role === 'user')
+  const trace = exactFailed
+    ? { message: (last?.text ?? '').slice(-3000), calls: made.slice(0, 20).map((c) => ({ name: c.name, args: JSON.stringify(c.args).length > 2000 ? { clipped: JSON.stringify(c.args).slice(0, 2000) } : c.args, text: (c.text ?? '').slice(0, 1500), ...((c as { isError?: boolean }).isError ? { isError: true } : {}) })), reply: final.slice(0, 4000) }
+    : undefined
+  return { id: e.id, kind: e.kind, channel: e.channel, steps, sends, end, checks, ...score(checks), costUsd: cost, calls: calls.slice(0, 40), ...(error ? { error } : {}), ...(trace ? { trace } : {}) }
 }
 
 /** Gates must all pass; the reward is then the share of the other (unflagged) checks passed. */

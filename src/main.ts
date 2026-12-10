@@ -1628,6 +1628,9 @@ const CLI_OPTIONS = {
   until: { type: 'string' },
   from: { type: 'string' },
   clear: { type: 'boolean' },
+  failures: { type: 'boolean' },
+  step: { type: 'string' },
+  check: { type: 'string' },
   to: { type: 'string' },
   'service-usd': { type: 'string' },
   'pds-usd': { type: 'string' },
@@ -2418,8 +2421,27 @@ async function main() {
       if (rest[0] === 'show') {
         // A run's scores, from any signed-in computer: the service decides every word but the layout.
         const ref = rest[1]
-        if (!ref) throw new UsageError('use train show <handle | run> [--json]', cmd)
+        if (!ref) throw new UsageError('use train show <handle | run> [--failures [--step N] [--check name]] [--json]', cmd)
         const run = await client.trainGetRun(/^[a-z2-7]{13}$/.test(ref) ? { run: ref } : { agent: ref })
+        if (values.failures) {
+          // Replays that failed an exact check, as the service kept them: the wake, the calls with results, the reply.
+          const step = values.step !== undefined ? Number(values.step) : undefined
+          if (step !== undefined && !Number.isInteger(step)) throw new UsageError('--step is a whole number', cmd)
+          const check = typeof values.check === 'string' ? values.check : undefined
+          const f = await client.trainFailures({ run: run.key, ...(step !== undefined ? { step } : {}), ...(check ? { check } : {}) })
+          if (values.json) return console.log(JSON.stringify(f, null, 2))
+          for (const k of f.checkpoints) {
+            console.log(`${k.name ?? `step ${k.step}`}: ${Object.entries(k.counts).map(([n, x]) => `${n} ${x}`).join(', ') || 'no failures'}`)
+            for (const x of k.failures) {
+              console.log(`\n  ${c.red(x.check)}  ${c.dim(`${x.episode} · ${x.kind} · ${x.channel}`)}`)
+              console.log(c.dim(`  message: ${x.message.replace(/\s+/g, ' ').slice(-400)}`))
+              for (const call of x.calls) console.log(`  → ${call.name} ${JSON.stringify(call.args).slice(0, 200)}${call.isError ? c.red(' (error)') : ''}\n    ${c.dim(call.text.replace(/\s+/g, ' ').slice(0, 200))}`)
+              console.log(`  reply: ${x.reply.replace(/\s+/g, ' ').slice(0, 600) || c.dim('(none)')}`)
+            }
+          }
+          if (f.says) console.log(c.dim(f.says))
+          return
+        }
         if (values.json) return console.log(JSON.stringify(run, null, 2))
         const pct = (t?: { passed: number; trials: number }) => (t?.trials ? `${t.passed}/${t.trials}` : '-')
         const line = (s?: import('./client.ts').TrainScoresShow) => {
