@@ -1,0 +1,24 @@
+# Languid for Android (experimental)
+
+A native Android client for Languid in Kotlin and Jetpack Compose, in the Foot and shell design system (`docs/design-system.md`). It isn't released and isn't in `just check` or CI.
+
+A thin client: it calls the same XRPC methods as the desktop app (`desktop/src/api.rs`) and holds no policy of its own. Messages carry no permissions mode; the service applies the agent's saved setting. Always allow is saved by the service.
+
+What works:
+
+- **Sign in** through the browser, as `languid login` does: the app shows a code and opens the sign-in page.
+- **Home**: what waits on you, and the agent's latest threads.
+- **Inbox**: every agent's waiting actions, with Allow, Always allow (when the service offers it) and Deny.
+- **Agent switcher**: the middle of the dock.
+- **Threads** and **Chat**: a thread's history, new messages with the reply as it's written, Stop.
+- **Light and dark**, following the system.
+
+## Build
+
+Needs JDK 17+ and the Android SDK (platform 35). With Android Studio, open this folder. From a shell:
+
+```sh
+cd android
+./gradlew assembleDebug
+adb install app/build/outputs/apk/debug/app-debug.apk
+```
