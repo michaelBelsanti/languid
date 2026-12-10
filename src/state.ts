@@ -378,14 +378,35 @@ export function keepUsageOutOfState(on: boolean) {
   usageElsewhere = on
 }
 
+let sealsAsService = false
+/**
+ * The service seals the secrets in its own state.json (createService calls this). Nothing else seals a file that
+ * isn't sealed already, whatever LANGUID_SECRET_KEY says: a test or a CLI command run with a key in its environment
+ * sealed computers' own state with a key their CLI didn't have (cumulus 2026-12-09 and 12-10, clipper 12-10:
+ * "state.json holds sealed secrets").
+ */
+export function sealStateAsService(on: boolean) {
+  sealsAsService = on
+}
+
+/** Whether the file on disk holds sealed secrets already: a write keeps it that way. */
+function sealedOnDisk(target: string): boolean {
+  try {
+    return fs.readFileSync(target, 'utf8').includes('"enc:v1:')
+  } catch (e) {
+    if ((e as { code?: string }).code === 'ENOENT') return false
+    throw e
+  }
+}
+
 export function saveState(state: State) {
-  // A test that forgets LANGUID_HOME would rewrite this computer's own state.json, sealed with a test's
-  // key when it sets one (2026-12-09: the CLI then failed with "state.json holds sealed secrets").
-  if (process.env.NODE_TEST_CONTEXT && !process.env.LANGUID_HOME) throw new Error('tests must set LANGUID_HOME before saving state')
+  // A test never writes this computer's own state.json: not when it forgets LANGUID_HOME, and not when the shell that
+  // ran it exports LANGUID_HOME as the real one (2026-12-10: a test's key sealed cumulus's state that way).
+  if (process.env.NODE_TEST_CONTEXT && (!process.env.LANGUID_HOME || path.resolve(home()) === path.resolve(os.homedir(), '.languid'))) throw new Error('tests must set LANGUID_HOME to a directory of their own before saving state')
   fs.mkdirSync(home(), { recursive: true, mode: 0o700 })
   fs.chmodSync(home(), 0o700)
   const target = file()
-  const sealed = mapSecrets(state, seal)
+  const sealed = sealsAsService || sealedOnDisk(target) ? mapSecrets(state, seal) : { ...state }
   if (usageElsewhere) delete sealed.usage
   writeFileAtomic(target, JSON.stringify(sealed, null, 2))
   checked = undefined

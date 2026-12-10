@@ -10,7 +10,9 @@ import { test } from 'node:test'
 
 test('state.json seals secrets with LANGUID_SECRET_KEY and opens them again', async () => {
   process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-secrets-'))
-  const { loadState, saveState } = await import('../src/state.ts')
+  const { loadState, saveState, sealStateAsService } = await import('../src/state.ts')
+  // The service seals its state (createService); a CLI or test with a key in its env doesn't (src/state.ts).
+  sealStateAsService(true)
   const plain = {
     pds: 'http://pds',
     serviceToken: 'install-token',

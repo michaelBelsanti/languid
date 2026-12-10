@@ -57,7 +57,7 @@ import { ChatGPTConnections, CODEX, renewingChatGPT, withOwnerChatGPT, XAI, type
 import { codexSpeeds } from './codex-speeds.ts'
 import { type Connection, naturalDesc, newestModel, pushRecent } from './model-groups.ts'
 import { isVia, now, NSID, onboardingMemory, languidSystemMemory, SYSTEM_DESCRIPTION, aboutAnswers, ABOUT_LIMITS, PACE_APPROVAL, ownerProfileMemory, publicProfileMemory, parseOwnerProfile, withOwnerAnswers, type OwnerProfile, type ApprovalRequest, type ToolApproval, type ChatIntent, type ComputerNode, type MessagePart, type Schedule, type ToolCall, type Wakeup, type Machine } from './records.ts'
-import { DEFAULT_SERVICE, displayNameOf, getAgent, home, keepUsageOutOfState, loadState, peekState as peekStateOnDisk, saveState, updateState, type AgentEntry, type PendingTask, type State } from './state.ts'
+import { DEFAULT_SERVICE, displayNameOf, getAgent, home, keepUsageOutOfState, loadState, sealStateAsService, peekState as peekStateOnDisk, saveState, updateState, type AgentEntry, type PendingTask, type State } from './state.ts'
 import { stateReader, type StateView } from './state-access.ts'
 import { agentRefusal, FREE_HOSTED_AGENTS, grandfatherFamiliars, hostedAgentsOf, hostedHere, pausedFamiliars, sameHost } from './agent-tier.ts'
 import { approvalOf, moveRules } from './approvals.ts'
@@ -629,6 +629,8 @@ export function localClientUrl(url: string, host: string, port: number, tailnetN
 }
 
 export function createService(opts: ServeOptions) {
+  // The service, and only it, seals its state.json's secrets (src/state.ts).
+  sealStateAsService(true)
   /** A fresh, private copy of the state, for read-modify-write paths only: reads go through `reads` below (src/state-access.ts). */
   const readState = opts.state ?? loadState
   /** The state for reading only, parsed once per change on disk (src/state.ts): for hot paths that never write. */
