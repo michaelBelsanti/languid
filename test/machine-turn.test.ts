@@ -77,7 +77,7 @@ test('a Machine run is a conversation in the turn loop: its tools, the same asks
       fauxAssistantMessage([fauxText('Noted.')]),
     ])
     assert.equal(await h.turn(thread).run({}, { machine: { wakeup, policy: asks, maxSteps: MAX_STEPS } }), true)
-    assert.deepEqual(tools, ['memory'], 'only what the Machine may use (block_append still runs, as an old name)')
+    assert.deepEqual(tools, ['memory', 'memory_query', 'memory_search'], 'only what the Machine may use (block_append still runs, as an old name)')
     assert.deepEqual(asked.map((a) => a.tool), ['block_append'])
     assert.match(h.blocks.get('notes')!.value.value, /xa/)
     const bash = h.results.find((r) => r.value.thread === thread && r.value.output.includes('bash'))

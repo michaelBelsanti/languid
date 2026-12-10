@@ -140,6 +140,9 @@ import {
   headerMismatch,
   httpStatusFor,
   INSTRUCTIONS,
+  FILES_INSTRUCTIONS,
+  FILES_SCOPE,
+  scopesOf,
   mcpTaskId,
   mcpTaskRef,
   type McpTasks,
@@ -170,6 +173,7 @@ import { fireNow, FULL_LIST_MS, listWakeupInputs, nextSweepAt, pendingWakeups, p
 import { issueAction } from './ops-issues.ts'
 import { deliveryOf, hookFor, hookHash, hookIdOf, newHookId, openHookId, sealHookId, WEBHOOK_MAX_BODY, webhookPrompt } from './webhooks.ts'
 import { indexAgent, WorkIndex } from './work-index.ts'
+import { FileIndex, PassageIndexer } from './file-index.ts'
 import { AGENT_OWN, blockChanges, CHANGE_OPTIONS, flattenInherited, isMemoryMachine, suggestedMachine, maintainerMachines, ERROR_TRIAGE_DAILY_RUNS, ERROR_TRIAGE_TRIGGER, type WatchedRecord, JOB_REVIEW_GOAL, machineEdits, MEMORY_MACHINE, mayOf, machinePolicy, migrateLegacy, MAX_STEPS, NEVER_EXPIRES, askingThreads, parked, parkedView, runNote, runsToday, validateMachine, type MachineCardFields } from './machines.ts'
 import { forgetUsage, machineUsage, UsageBook, usageBook, USAGE_DAYS, useUsageBook } from './usage.ts'
 import { chatKind, RUN_TRIM_AFTER_MS, runKey, Runs, RunTally, trimRunEvents, runRecord, runTotals, withRunTally, type RunOutcome, type RunRecord } from './runs.ts'
@@ -190,6 +194,7 @@ import { analyticsReport, Projects } from './analytics-projects.ts'
 import { feedbackInbox, FeedbackTriageJournal, triageFilter } from './feedback-triage.ts'
 import { invalid, notWaiting, XrpcHttpError } from './xrpc-error.ts'
 import { FILE_ROOT, limitOf, normalizePath, shown } from './files.ts'
+import type { Where as FileWhere } from './file-index.ts'
 
 /** A file method's work, with the store's refusals (a missing file, a taken path, a limit) as InvalidRequest. */
 async function fileCall<T>(fn: () => T | Promise<T>): Promise<T> {
@@ -336,6 +341,8 @@ interface Caller {
   session?: string
   /** A named key from Settings → API keys: it can't make credentials that outlive it, or act as an admin. */
   apiKey?: true
+  /** An MCP app's token: the scopes it was granted (mcp.ts MCP_SCOPES), space-separated. */
+  scope?: string
 }
 
 const browserSessionRequired = (what: string) =>
@@ -732,6 +739,9 @@ export function createService(opts: ServeOptions) {
   }
   // Which threads have work left, and how far each space's op log was read: pointers only (docs/work.md#index).
   const workIndex = new WorkIndex(path.join(home(), 'work-index.sqlite'))
+  // Memory search (src/file-index.ts): one index for every agent, passages read in the background.
+  AgentStore.memoryIndex = new FileIndex(path.join(home(), 'file-index.sqlite'))
+  AgentStore.passageIndexer = new PassageIndexer(AgentStore.memoryIndex, { log: (line) => log(line) })
   const opLogFor = (name: string): OpLog => ({
     index: workIndex,
     onFallback: (reason, { ops: n }) => ops.event({ level: 'info', kind: 'work-index', message: `op log check fell back to a full listing (${reason}, ${n} ops)`, subject: name }),
@@ -4002,6 +4012,25 @@ export function createService(opts: ServeOptions) {
       const s = await store(agent, caller.did)
       return fileCall(async () => ({ deleted: await withLock(s.entry.name, () => s.exclusive(() => s.deleteFiles(path, { by: caller.did, via: 'api' }))) }))
     },
+    'ai.languid.file.search': async ({ agent, query, path, limit }, caller) => {
+      const s = await store(agent, caller.did)
+      return fileCall(() => {
+        const r = s.searchMemory(query, { path, limit: typeof limit === 'number' ? limit : undefined })
+        return { hits: r.hits.map((h) => ({ ...h, path: shown(h.path) })), indexing: r.indexing }
+      })
+    },
+    'ai.languid.file.grep': async ({ agent, pattern, path, ignoreCase, limit }, caller) => {
+      const s = await store(agent, caller.did)
+      return fileCall(() => ({ matches: s.grepMemory(pattern, { path, ignoreCase: ignoreCase === true, limit: typeof limit === 'number' ? limit : undefined }).map((m) => ({ ...m, path: shown(m.path) })) }))
+    },
+    'ai.languid.file.query': async ({ agent, path, where, sort, limit, cursor }, caller) => {
+      const s = await store(agent, caller.did)
+      return fileCall(() => {
+        const key = typeof sort === 'string' ? sort : undefined
+        const r = s.queryMemory(path, { ...(where !== undefined ? { where } : {}), ...(key ? { sort: key.replace(/^-/, ''), desc: key.startsWith('-') } : {}), ...(typeof limit === 'number' ? { limit } : {}), ...(typeof cursor === 'string' ? { cursor } : {}) })
+        return { files: r.rows.map((f) => ({ ...f, path: shown(f.path) })), ...(r.cursor ? { cursor: r.cursor } : {}) }
+      })
+    },
     'ai.languid.file.listRevisions': async ({ agent, path }, caller) => {
       const s = await store(agent, caller.did)
       return fileCall(async () => ({ revisions: (await s.listRevisions(path)).map((r) => ({ ...r, path: shown(r.path) })) }))
@@ -5138,6 +5167,8 @@ export function createService(opts: ServeOptions) {
         })
       }
       if (finish === true) {
+        // The import may have added passages: read them again.
+        AgentStore.memoryIndex?.resetPassages(h.entry.space)
         stores.delete(h.entry.name)
         loadedStores.delete(h.entry.name)
         log(`${h.entry.name}: import finished by ${caller.did}`)
@@ -12112,16 +12143,27 @@ export function createService(opts: ServeOptions) {
     if (req.method === 'POST') {
       if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
       if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))
-      const form = new URLSearchParams(await readText(req, 16 * 1024))
+      const form = new URLSearchParams(await readText(req, 512 * 1024))
       const action = form.get('action') ?? ''
       try {
         if (action === 'pin') {
           const label = form.get('label') ?? ''
           const pinned = form.get('pinned') === 'on'
           if (!h.blocks.has(label)) return back({ text: `There's no block named ${label}.`, error: true })
-          await withLock(h.entry.name, () => h.pinBlock(label, pinned))
+          await withLock(h.entry.name, () => h.exclusive(() => h.pinBlock(label, pinned, { by: who.did, via: 'web' })))
           log(`${who.handle} ${pinned ? 'pinned' : 'unpinned'} ${name}'s block ${label}`)
           return back({ text: pinned ? `Pinned ${label}: it sees it in full every turn.` : `Unpinned ${label}: it reads it when it needs it.` }, label)
+        }
+        if (action === 'edit') {
+          // The owner's own edit: written as them, with the text before kept as a revision (via web).
+          const label = form.get('label') ?? ''
+          const text = (form.get('text') ?? '').replace(/\r\n/g, '\n')
+          const rec = h.fileByLabel(label)
+          if (!rec) return back({ text: `There's no file named ${label}.`, error: true })
+          if (rec.value.readOnly) return back({ text: `${name} can't change ${label}: it's read-only.`, error: true }, label)
+          if (text !== (rec.value.text ?? '')) await withLock(h.entry.name, () => h.exclusive(() => h.rewriteBlock(label, text, { by: who.did, via: 'web' })))
+          log(`${who.handle} edited ${name}'s file ${rec.value.path}`)
+          return back({ text: `Saved ${rec.value.path}.` }, label)
         }
         if (action === 'correct') {
           // The owner's correction goes to the agent in a thread of its own that is never listed and
@@ -14357,7 +14399,125 @@ export function createService(opts: ServeOptions) {
         }
       },
     },
+    ...mcpFileTools(),
   ]
+
+  /**
+   * The memory-file tools (the files scope): the agent's own memory tool, search and query, and revisions, run as
+   * the owner. Changes keep a revision with via "api", like the owner's other API calls.
+   */
+  function mcpFileTools(): McpTool<McpCtx>[] {
+    const fileAgent = { type: 'string', description: 'The agent whose files: its name, handle or DID from list_agents. Leave it out when you have one agent.' } as const
+    const ownStore = async (args: Record<string, unknown>, caller: Caller) => {
+      let ref = args.agent
+      if (ref === undefined || ref === '') {
+        const mine = agentsOf(reads.view(), caller.did)
+        if (mine.length !== 1) throw new McpToolError(mine.length ? `you have ${mine.length} agents: name one in agent (${mine.slice(0, 10).join(', ')})` : 'you have no agents yet')
+        ref = mine[0]
+      }
+      const entry = mcpAgent(ref, caller)
+      return store(entry.name, caller.did)
+    }
+    const how = (caller: Caller) => ({ by: caller.did, via: 'api' as const })
+    const wrap = async <T,>(fn: () => Promise<T> | T): Promise<T> => {
+      try {
+        return await fn()
+      } catch (e) {
+        if (e instanceof McpToolError) throw e
+        throw new McpToolError(e instanceof Error ? e.message : String(e))
+      }
+    }
+    return [
+      {
+        name: 'memory',
+        scope: 'files',
+        title: 'Memory files',
+        description: `An agent's memory files, under ${FILE_ROOT}/. view: a file with line numbers, or a folder. create: write a whole file (replaces one that exists). str_replace: replace text that occurs once. insert: add text after a line (0 is the top). delete: a file or folder. rename: move one. Each file starts with frontmatter between --- lines (description, pinned, subject, your own keys). Every change keeps the text before it.`,
+        inputSchema: {
+          type: 'object',
+          properties: {
+            agent: fileAgent,
+            command: { type: 'string', enum: ['view', 'create', 'str_replace', 'insert', 'delete', 'rename'] },
+            path: { type: 'string', description: `A file or folder, e.g. ${FILE_ROOT}/notes.md` },
+            view_range: { type: 'array', items: { type: 'integer' }, minItems: 2, maxItems: 2, description: 'view: [first line, last line]; -1 is the end' },
+            file_text: { type: 'string', description: 'create: the whole file' },
+            old_str: { type: 'string', description: 'str_replace: text that occurs exactly once' },
+            new_str: { type: 'string', description: 'str_replace: what replaces it' },
+            insert_line: { type: 'integer', minimum: 0, description: 'insert: the line to insert after' },
+            insert_text: { type: 'string', description: 'insert: the text' },
+            old_path: { type: 'string', description: 'rename: from' },
+            new_path: { type: 'string', description: 'rename: to' },
+          },
+          required: ['command'],
+        },
+        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+        run: async (args, { caller }) => {
+          const h = await ownStore(args, caller)
+          const { agent: _a, ...rest } = args
+          return wrap(async () => ({ agent: h.entry.name, result: args.command === 'view' ? await h.memoryTool(rest) : await withLock(h.entry.name, () => h.exclusive(() => h.memoryTool(rest, how(caller)))) }))
+        },
+      },
+      {
+        name: 'memory_search',
+        scope: 'files',
+        title: 'Search memory',
+        description: "Search an agent's memory files and archived passages by words, best first, with the lines around them.",
+        inputSchema: { type: 'object', properties: { agent: fileAgent, query: { type: 'string', description: 'Words to look for' }, path: { type: 'string', description: 'Optional: only this folder' }, limit: { type: 'integer', minimum: 1, maximum: 50 } }, required: ['query'] },
+        annotations: readOnly,
+        run: async (args, { caller }) => {
+          const h = await ownStore(args, caller)
+          return wrap(() => {
+            const r = h.searchMemory(args.query as string, { path: args.path, limit: typeof args.limit === 'number' ? args.limit : undefined })
+            return { agent: h.entry.name, hits: r.hits.map((x) => ({ ...x, path: shown(x.path) })), ...(r.indexing ? { indexing: true } : {}) }
+          })
+        },
+      },
+      {
+        name: 'memory_query',
+        scope: 'files',
+        title: 'Query memory',
+        description: 'Files in a folder whose frontmatter matches, with their frontmatter, like rows of a table. where: { key: value } or { key: { gt, gte, lt, lte, ne, contains } }; sort: a key, "-key" or "path".',
+        inputSchema: { type: 'object', properties: { agent: fileAgent, path: { type: 'string', description: 'The folder' }, where: { type: 'object' }, sort: { type: 'string' }, limit: { type: 'integer', minimum: 1, maximum: 200 }, cursor: { type: 'string' } }, required: ['path'] },
+        annotations: readOnly,
+        run: async (args, { caller }) => {
+          const h = await ownStore(args, caller)
+          return wrap(() => {
+            const key = typeof args.sort === 'string' ? args.sort : undefined
+            const r = h.queryMemory(args.path, { ...(args.where !== undefined ? { where: args.where as FileWhere } : {}), ...(key ? { sort: key.replace(/^-/, ''), desc: key.startsWith('-') } : {}), ...(typeof args.limit === 'number' ? { limit: args.limit } : {}), ...(typeof args.cursor === 'string' ? { cursor: args.cursor } : {}) })
+            return { agent: h.entry.name, files: r.rows.map((f) => ({ ...f, path: shown(f.path) })), ...(r.cursor ? { next_cursor: r.cursor } : {}) }
+          })
+        },
+      },
+      {
+        name: 'list_revisions',
+        scope: 'files',
+        title: 'File history',
+        description: "A memory file's earlier versions, newest first (a deleted file's too, by its path): key, who changed it, how, when.",
+        inputSchema: { type: 'object', properties: { agent: fileAgent, path: { type: 'string' } }, required: ['path'] },
+        annotations: readOnly,
+        run: async (args, { caller }) => {
+          const h = await ownStore(args, caller)
+          return wrap(async () => ({ agent: h.entry.name, revisions: (await h.listRevisions(args.path as string)).map((r) => ({ ...r, path: shown(r.path) })) }))
+        },
+      },
+      {
+        name: 'restore_revision',
+        scope: 'files',
+        title: 'Undo a change',
+        description: 'Put a memory file back as one revision kept it (rkey from list_revisions). The text it replaces is kept as a revision too.',
+        inputSchema: { type: 'object', properties: { agent: fileAgent, rkey: { type: 'string' } }, required: ['rkey'] },
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+        run: async (args, { caller }) => {
+          const h = await ownStore(args, caller)
+          if (typeof args.rkey !== 'string' || !args.rkey) throw new McpToolError('rkey is required')
+          return wrap(async () => {
+            const r = await withLock(h.entry.name, () => h.exclusive(() => h.restoreRevision(args.rkey as string, how(caller))))
+            return { agent: h.entry.name, path: shown(r.value.path) }
+          })
+        },
+      },
+    ]
+  }
 
   /** CORS for the MCP endpoint and the OAuth metadata: tokens are bearer tokens, never cookies, so any origin may call. */
   const MCP_CORS = {
@@ -14369,6 +14529,8 @@ export function createService(opts: ServeOptions) {
   }
   const MCP_PATHS = new Set([
     '/mcp',
+    '/mcp/files',
+    '/.well-known/oauth-protected-resource/mcp/files',
     MCP_JS_PATH,
     '/mcp/register',
     '/mcp/token',
@@ -14380,7 +14542,7 @@ export function createService(opts: ServeOptions) {
   ])
 
   /** Mint an MCP access token and its refresh token, for one app. */
-  function mintMcpTokens(did: string, handle: string, client: string) {
+  function mintMcpTokens(did: string, handle: string, client: string, scope: string = MCP_SCOPE) {
     const access = `lgs_${crypto.randomBytes(32).toString('base64url')}`
     const refresh = `lgs_${crypto.randomBytes(32).toString('base64url')}`
     const st = readState()
@@ -14389,11 +14551,11 @@ export function createService(opts: ServeOptions) {
     const created = new Date(now).toISOString()
     st.sessions = {
       ...live,
-      [hashToken(access)]: { did, handle, createdAt: created, expiresAt: new Date(now + ACCESS_TTL_MS).toISOString(), kind: 'mcp', client },
-      [hashToken(refresh)]: { did, handle, createdAt: created, expiresAt: new Date(now + REFRESH_TTL_MS).toISOString(), kind: 'mcp-refresh', client },
+      [hashToken(access)]: { did, handle, createdAt: created, expiresAt: new Date(now + ACCESS_TTL_MS).toISOString(), kind: 'mcp', client, scope },
+      [hashToken(refresh)]: { did, handle, createdAt: created, expiresAt: new Date(now + REFRESH_TTL_MS).toISOString(), kind: 'mcp-refresh', client, scope },
     }
     saveState(st)
-    return { access_token: access, token_type: 'Bearer', expires_in: Math.floor(ACCESS_TTL_MS / 1000), refresh_token: refresh, scope: MCP_SCOPE }
+    return { access_token: access, token_type: 'Bearer', expires_in: Math.floor(ACCESS_TTL_MS / 1000), refresh_token: refresh, scope }
   }
 
   /** `/mcp` and the OAuth pieces MCP apps sign in with. */
@@ -14419,11 +14581,12 @@ export function createService(opts: ServeOptions) {
     if (p.startsWith('/.well-known/')) {
       if (req.method !== 'GET') return json(405, { error: 'method_not_allowed' })
       if (!origin) return json(404, { error: 'not_found', error_description: 'sign-in is off on this service; use a bearer token' })
-      return json(200, p === '/.well-known/oauth-authorization-server' ? authorizationServerMetadata(origin) : protectedResourceMetadata(origin))
+      return json(200, p === '/.well-known/oauth-authorization-server' ? authorizationServerMetadata(origin) : protectedResourceMetadata(origin, p.endsWith('/mcp/files')))
     }
 
-    if (p === '/mcp') {
-      const resourceMetadata = origin ? `${origin}/.well-known/oauth-protected-resource/mcp` : undefined
+    if (p === '/mcp' || p === '/mcp/files') {
+      // /mcp/files is the same server; its sign-in asks for the files scope by default (mcp.ts defaultScope).
+      const resourceMetadata = origin ? `${origin}/.well-known/oauth-protected-resource${p}` : undefined
       const challenge = { 'www-authenticate': `Bearer${resourceMetadata ? ` resource_metadata="${resourceMetadata}"` : ''}` }
       if (req.method !== 'POST') {
         // Stateless: no server-sent stream to open (GET) and no session to end (DELETE).
@@ -14449,7 +14612,11 @@ export function createService(opts: ServeOptions) {
         return Array.isArray(v) ? v[0] : v
       })
       if (mismatch) return json(400, { jsonrpc: '2.0', id: (body as { id?: unknown })?.id ?? null, error: { code: -32020, message: mismatch } })
-      const answer = await answerRpc(body, mcpTools, { caller, signal: abort.signal }, log, { instructions: INSTRUCTIONS, tasks: mcpTasks })
+      // A token sees the tools its scopes cover; a CLI token or API key, all of them.
+      const scopes = caller.scope === undefined ? undefined : scopesOf(caller.scope)
+      const tools = scopes ? mcpTools.filter((t) => scopes.has(t.scope ?? MCP_SCOPE)) : mcpTools
+      const instructions = scopes && !scopes.has(MCP_SCOPE) ? FILES_INSTRUCTIONS : scopes && !scopes.has(FILES_SCOPE) ? INSTRUCTIONS : `${INSTRUCTIONS} ${FILES_INSTRUCTIONS}`
+      const answer = await answerRpc(body, tools, { caller, signal: abort.signal }, log, { instructions, tasks: mcpTasks })
       if (answer === undefined) {
         res.writeHead(202, MCP_CORS)
         return res.end()
@@ -14490,7 +14657,7 @@ export function createService(opts: ServeOptions) {
           const mcpClients = reads.view().mcpClients
           if (!mcpClients || !Object.hasOwn(mcpClients, got.clientId)) throw new OAuthError(400, 'invalid_client', 'unknown client')
           log(`mcp sign-in: ${got.handle} (${got.did}) for ${mcpClients[got.clientId].name}`)
-          return json(200, mintMcpTokens(got.did, got.handle, got.clientId))
+          return json(200, mintMcpTokens(got.did, got.handle, got.clientId, got.scope))
         }
         if (form.grant_type === 'refresh_token') {
           const key = typeof form.refresh_token === 'string' ? hashToken(form.refresh_token) : ''
@@ -14502,7 +14669,7 @@ export function createService(opts: ServeOptions) {
           // Refresh tokens are used once: each refresh replaces it.
           delete st.sessions![key]
           saveState(st)
-          return json(200, mintMcpTokens(s.did, s.handle, s.client!))
+          return json(200, mintMcpTokens(s.did, s.handle, s.client!, s.scope))
         }
         throw new OAuthError(400, 'unsupported_grant_type', 'grant_type must be authorization_code or refresh_token')
       }
@@ -14725,7 +14892,7 @@ export function createService(opts: ServeOptions) {
     const usable = session && (session.kind === undefined || (route === 'mcp' && session.kind === 'mcp'))
     if (!session || !usable || Date.parse(session.expiresAt) <= Date.now()) return undefined
     sawOwner(session.did)
-    return { did: session.did, handle: session.handle, via: 'session', session: key, ...(session.name !== undefined && session.kind === undefined ? { apiKey: true as const } : {}) }
+    return { did: session.did, handle: session.handle, via: 'session', session: key, ...(session.name !== undefined && session.kind === undefined ? { apiKey: true as const } : {}), ...(session.kind === 'mcp' ? { scope: session.scope ?? MCP_SCOPE } : {}) }
   }
 
   /** Model calls and runs spend the service's model credentials: a tighter limit, and a cap on concurrent streams. */

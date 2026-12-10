@@ -274,10 +274,22 @@ function decideRules(policy: Policy, req: PolicyRequest): Decision {
     ? `${req.xrpc ? `${req.xrpc} on ` : ''}${req.service}`
     : `${req.repo === 'self' ? 'your space' : 'the network'}${req.collection ? `, ${req.collection}` : ''}${req.rkey ? `/${req.rkey}` : ''}`
   for (const rule of policy.rules) {
-    if (!matches(rule, req)) continue
+    if (!matches(rule, req) && !blockRuleCovers(rule, req)) continue
     return { effect: rule.effect, reason: `${req.method} on ${where}: ${rule.effect} (rule ${JSON.stringify(rule)})` }
   }
   return { effect: 'deny', reason: `${req.method} on ${where}: no policy rule allows it` }
+}
+
+/**
+ * A rule for memory blocks (ai.languid.memory.*, written before memory was files, 2026-12-10) decides the same
+ * call on memory files: an owner who set memory edits to ask, say, still gets asked.
+ */
+function blockRuleCovers(rule: PolicyRule, req: PolicyRequest): boolean {
+  if (!req.method.startsWith('ai.languid.file.') || !rule.method.startsWith('ai.languid.memory.')) return false
+  if (!glob(rule.method, 'ai.languid.memory.editBlock')) return false
+  if (rule.collection && rule.collection !== 'ai.languid.memory.block') return false
+  if (rule.rkey) return false
+  return matches({ ...rule, method: req.method, collection: undefined }, req)
 }
 
 /** What a method's requests can carry: whether they name a collection or remote service, and which repos they reach. */

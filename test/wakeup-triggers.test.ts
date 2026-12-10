@@ -252,7 +252,7 @@ test('flattenInherited writes what each routine inherited into it, then deletes 
   assert.equal(triage.dailyRuns, 30)
   assert.deepEqual(triage.model, { provider: 'languid', id: 'inkling' })
   assert.equal(triage.enabled, false, 'on or off stays as it was')
-  assert.deepEqual(machineToolNames(machinePolicy(DEFAULT_POLICY, triage)).sort(), ['memory', 'notify', 'xrpc'])
+  assert.deepEqual(machineToolNames(machinePolicy(DEFAULT_POLICY, triage)).sort(), ['memory', 'memory_query', 'memory_search', 'notify', 'xrpc'])
 
   const narrow = get('Narrow')
   assert.deepEqual(narrow.permissions, { rules: [notify], within: [{ rules: [read, notify] }] })

@@ -227,20 +227,20 @@ test('validation: goal bytes, triggers, permissions parse strictly', () => {
 test("permissions only narrow the agent's policy, and agent scripts can't make Machines", () => {
   const keeper = { permissions: permissionsFrom({ editMemory: true, readRecords: true }) }
   const p = machinePolicy(DEFAULT_POLICY, keeper)
-  assert.deepEqual(machineToolNames(p), ['memory', 'xrpc'])
+  assert.deepEqual(machineToolNames(p), ['memory', 'memory_search', 'memory_query', 'xrpc'])
   assert.deepEqual(mayOf(keeper), { editMemory: true, askMemory: false, readRecords: true, searchWeb: false, notify: false, runEvals: false, proposeChanges: false, other: false })
   // Nothing granted: no tools at all, as schedules had.
   assert.deepEqual(machineToolNames(machinePolicy(DEFAULT_POLICY, {})), [])
   // Edit memory only: the memory tool, no scripts.
-  assert.deepEqual(machineToolNames(machinePolicy(DEFAULT_POLICY, { permissions: permissionsFrom({ editMemory: true }) })), ['memory'])
+  assert.deepEqual(machineToolNames(machinePolicy(DEFAULT_POLICY, { permissions: permissionsFrom({ editMemory: true }) })), ['memory', 'memory_search', 'memory_query'])
   // A routine saved before files, with the block rule, still edits memory.
   const legacy = machinePolicy(DEFAULT_POLICY, { permissions: { rules: [{ method: 'ai.languid.memory.*Block', effect: 'allow' }] } })
-  assert.deepEqual(machineToolNames(legacy), ['memory'])
+  assert.deepEqual(machineToolNames(legacy), ['memory', 'memory_search', 'memory_query'])
   assert.equal(toolEffect(legacy, 'memory', undefined, { command: 'str_replace' }), 'allow')
   assert.equal(mayOf({ permissions: { rules: [{ method: 'ai.languid.memory.*Block', effect: 'allow' }] } }).editMemory, true)
   // A Machine can't grant what the agent's policy doesn't: here the agent may not edit memory.
   const strict = { rules: [{ method: 'com.atproto.repo.getRecord', effect: 'allow' as const }] }
-  assert.deepEqual(machineToolNames(machinePolicy(strict, keeper)), ['memory', 'xrpc'])
+  assert.deepEqual(machineToolNames(machinePolicy(strict, keeper)), ['memory', 'memory_search', 'memory_query', 'xrpc'])
   assert.equal(toolEffect(machinePolicy(strict, keeper), 'block_append'), 'deny')
   assert.equal(toolEffect(machinePolicy(strict, keeper), 'block_read'), 'allow')
   assert.equal(toolEffect(machinePolicy(strict, keeper), 'memory', undefined, { command: 'view' }), 'allow')
@@ -275,7 +275,7 @@ test('memoryConsolidator produces a valid daily schedule Machine with memory rea
 
 test('Machines with tools may send feedback, the maintainer\'s may read the inbox, and none may share', () => {
   const memory = machinePolicy(DEFAULT_POLICY, { permissions: permissionsFrom({ editMemory: true }) })
-  const blocks = ['memory']
+  const blocks = ['memory', 'memory_search', 'memory_query']
   const sink = {}
   const maintainer = { inbox: async () => '' }
   assert.deepEqual(machineToolNames(memory, sink), [...blocks, 'feedback'])

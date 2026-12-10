@@ -11,6 +11,8 @@ import { test } from 'node:test'
 import { createModels, fauxProvider } from '@earendil-works/pi-ai'
 import { skipWithoutStack } from './stack.ts'
 import { fileTree, labelOf, listing, normalizePath, parseDocument, pathOfLabel, renderDocument, shown } from '../src/files.ts'
+import { FileIndex, ftsQuery, PassageIndexer, passageDoc } from '../src/file-index.ts'
+import { decide, DEFAULT_POLICY } from '../src/policy.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
@@ -63,6 +65,57 @@ test('listings and the <files> tree: sizes, descriptions, and big folders as one
   assert.match(view, /^Here're the files and folders up to 2 levels deep in ai\.languid\.file\/:/)
   assert.match(view, /ai\.languid\.file\/people\/ \(25 files\)\n\t {2}\.\.\. view ai\.languid\.file\/people to list them/)
   assert.match(view, /1\.2K\tai\.languid\.file\/notes\.md: Notes/)
+})
+
+test('the index: search ranks and snippets, frontmatter queries, passages read a page at a time', async () => {
+  const ix = new FileIndex(':memory:')
+  const at = '2026-12-01T00:00:00.000Z'
+  const file = (path: string, text: string, props?: Record<string, string | number | boolean | string[]>) => ({ cid: `c-${path}-${text.length}`, rkey: path, value: { path, text, mimeType: 'text/markdown', ...(props ? { props } : {}), createdAt: at, updatedAt: at } })
+  ix.syncFiles('s1', [file('notes.md', 'The heron nests by the river.'), file('people/ann.md', 'Ann likes herons too.', { handle: 'ann.test', seen: 20261201, tags: ['bird', 'friend'] }), file('people/bob.md', 'Bob.', { handle: 'bob.test', seen: 20251101, tags: ['work'] })])
+  ix.syncFiles('s2', [file('notes.md', 'heron elsewhere')])
+  assert.deepEqual(ix.search('s1', 'heron').map((h) => h.path).sort(), ['notes.md', 'people/ann.md'])
+  assert.match(ix.search('s1', 'river')[0].snippet, /«river»/)
+  assert.deepEqual(ix.search('s1', 'heron', { prefix: 'people' }).map((h) => h.path), ['people/ann.md'])
+  assert.deepEqual(ix.search('s1', '"; DROP TABLE docs; --'), [])
+  assert.equal(ftsQuery('a-b "c"'), '"a"* "b"* "c"*')
+  assert.deepEqual(ix.query('s1', 'people', { where: { tags: 'bird' } }).rows.map((r) => r.path), ['people/ann.md'])
+  assert.deepEqual(ix.query('s1', 'people', { where: { seen: { gte: 20260101 } } }).rows.map((r) => r.path), ['people/ann.md'])
+  assert.deepEqual(ix.query('s1', 'people', { sort: 'seen', desc: true }).rows.map((r) => r.path), ['people/ann.md', 'people/bob.md'])
+  assert.deepEqual(ix.query('s1', 'people', { where: { handle: { contains: 'bob' } } }).rows[0].props, { handle: 'bob.test', seen: 20251101, tags: 'work' })
+  const page = ix.query('s1', '', { limit: 2 })
+  assert.equal(page.more, true)
+  // A file that changed or went is changed or dropped; another space's rows stay.
+  ix.syncFiles('s1', [file('notes.md', 'Now about otters.')])
+  assert.deepEqual(ix.search('s1', 'heron'), [])
+  assert.equal(ix.search('s2', 'heron').length, 1)
+  // Passages: three pages, a pause between them, the archive by month.
+  const pages: Record<string, { records: { rkey: string; cid: string; value: unknown }[]; cursor?: string }> = {
+    '': { records: [{ rkey: '3k1', cid: 'p1', value: { text: 'The kestrel hovered.', tags: ['bird'], createdAt: '2025-03-02T00:00:00Z' } }], cursor: 'a' },
+    a: { records: [{ rkey: '3k2', cid: 'p2', value: { text: 'Otters at dusk.', createdAt: '2025-04-01T00:00:00Z' } }], cursor: 'b' },
+    b: { records: [], cursor: undefined },
+  }
+  const indexer = new PassageIndexer(ix, { pauseMs: 0 })
+  indexer.request('s1', async (cursor) => pages[cursor ?? ''])
+  for (let i = 0; i < 50 && indexer.pending('s1'); i++) await new Promise((ok) => setTimeout(ok, 10))
+  assert.deepEqual(ix.passageState('s1'), { count: 2, done: true })
+  assert.deepEqual(ix.archiveMonths('s1'), [{ month: '2025-03', count: 1 }, { month: '2025-04', count: 1 }])
+  assert.deepEqual(ix.search('s1', 'kestrel').map((h) => [h.path, h.kind]), [['archive/2025-03/3k1.md', 'passage']])
+  assert.deepEqual(ix.query('s1', 'archive', { where: { tags: 'bird' } }).rows.map((r) => r.path), ['archive/2025-03/3k1.md'])
+  assert.equal(passageDoc({ rkey: 'x', cid: 'c', value: { text: 't' } }).path, 'archive/undated/x.md')
+  // Done is remembered: asking again reads nothing.
+  indexer.request('s1', async () => {
+    throw new Error('should not read')
+  })
+  assert.equal(indexer.pending('s1'), false)
+  ix.resetPassages('s1')
+  assert.equal(ix.passageState('s1'), undefined)
+})
+
+test('old block rules decide memory file calls too', () => {
+  const asks = { rules: [{ method: 'ai.languid.memory.*', effect: 'approve' as const }] }
+  assert.equal(decide(asks, { method: 'ai.languid.file.write', repo: 'self', collection: 'ai.languid.file', write: true }).effect, 'approve')
+  assert.equal(decide({ rules: [{ method: 'ai.languid.memory.searchRecords', effect: 'allow' as const }] }, { method: 'ai.languid.file.write', repo: 'self', collection: 'ai.languid.file', write: true }).effect, 'deny')
+  assert.equal(decide(DEFAULT_POLICY, { method: 'ai.languid.file.search', repo: 'self', collection: 'ai.languid.file', write: false }).effect, 'allow')
 })
 
 test('blocks become files once, the memory tool works on them, and every change can be undone', { skip: skipWithoutStack(up) }, async (t) => {
@@ -177,6 +230,22 @@ test('blocks become files once, the memory tool works on them, and every change 
   const reread = await open()
   assert.equal(reread.files.get('contacts/bob.md')!.value.text, 'Met at the conference.')
   assert.equal(reread.files.get('ideas.md')!.value.description, 'Ideas')
+
+  // Search and query through the store; the archive over passages, read only.
+  assert.match(reread.memorySearchTool({ query: 'conference' }), /ai\.languid\.file\/contacts\/bob\.md/)
+  await reread.exclusive(() => reread.memoryTool({ command: 'create', path: 'people/cy.md', file_text: '---\nrank: 7\n---\nCy.' }))
+  assert.match(reread.memoryQueryTool({ path: 'people', where: { rank: { gt: 5 } } }), /people\/cy\.md \| rank: 7/)
+  assert.match(reread.memorySearchTool({ query: 'Cy' }), /people\/cy\.md/, 'a write after the first search is in the index')
+  await repo.put(NSID.passage, '3jzzzzzzzzz22', { text: 'An old note about kestrels.', tags: ['bird'], createdAt: '2025-03-02T10:00:00.000Z' })
+  reread.reindexPassages()
+  for (let i = 0; i < 100 && reread.passagesPending(); i++) await new Promise((ok) => setTimeout(ok, 20))
+  assert.match(reread.memorySearchTool({ query: 'kestrels' }), /ai\.languid\.file\/archive\/2025-03\/3jzzzzzzzzz22\.md \(archive, read only\)/)
+  const mem2 = (args: Record<string, unknown>) => reread.exclusive(() => reread.memoryTool(args))
+  assert.match(await mem2({ command: 'view', path: 'archive' }), /ai\.languid\.file\/archive\/2025-03\/ \(1 passage\)/)
+  assert.match(await mem2({ command: 'view', path: 'archive/2025-03/3jzzzzzzzzz22.md' }), /tags: \["bird"\][\s\S]*An old note about kestrels\.[\s\S]*read only/)
+  await assert.rejects(mem2({ command: 'create', path: 'archive/x.md', file_text: 'x' }), /read only/)
+  assert.match(reread.renderSystemPrompt(), /ai\.languid\.file\/archive\/ \(1 passages, read only\)/)
+  assert.deepEqual(reread.grepMemory('conf.rence').map((m) => m.path), ['contacts/bob.md'])
 
   // A space that refuses files (an owner's sign-in from before them): the blocks stand in, and changes go to them.
   const old = await createAgent(state, `g${sfx}`, { model: { provider: model.provider, model: model.id } })

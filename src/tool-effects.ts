@@ -26,6 +26,8 @@ export const TOOL_EFFECTS: Readonly<Record<string, SideEffects>> = {
   xrpc: 'scratch',
   // The agent's own memory and tasks: in a trial, its scratch copy.
   memory: 'scratch',
+  memory_search: 'none',
+  memory_query: 'none',
   block_append: 'scratch',
   block_replace: 'scratch',
   block_rewrite: 'scratch',

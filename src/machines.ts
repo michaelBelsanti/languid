@@ -186,6 +186,7 @@ export type MachineFeedback = { inbox?: unknown; opsLog?: unknown; issues?: unkn
  */
 export function machineToolNames(policy: Policy, feedback?: MachineFeedback): string[] {
   const out: string[] = memoryVisible(policy) ? ['memory'] : []
+  if (memoryEffect(policy, 'view') !== 'deny') out.push('memory_search', 'memory_query')
   const blockMethods = new Set(Object.values(BLOCK_TOOLS))
   // The file methods are the memory tool's; they don't bring xrpc on their own.
   if (visibleMethods(policy).some((m) => !blockMethods.has(m.nsid) && !m.nsid.startsWith('ai.languid.file.') && m.nsid !== EVAL_PROPOSE_METHOD)) out.push('xrpc')
@@ -209,7 +210,7 @@ export function machineTools(policy: Policy, feedback?: MachineFeedback): Tool[]
 /** What happens to a call of `tool` under `policy`. xrpc scripts are checked per method as they run. */
 export function toolEffect(policy: Policy, tool: string, feedback?: MachineFeedback, args?: unknown): Effect {
   if (tool === 'memory') return memoryEffect(policy, (args as { command?: unknown } | undefined)?.command)
-  if (tool === 'block_read') return memoryEffect(policy, 'view')
+  if (tool === 'block_read' || tool === 'memory_search' || tool === 'memory_query') return memoryEffect(policy, 'view')
   if (tool === 'xrpc') return machineToolNames(policy).includes('xrpc') ? 'allow' : 'deny'
   // Proposing a change from an eval run always asks the owner, never auto-applies in a Machine run.
   if (tool === 'eval_propose') return decide(policy, evalProposeRequest).effect === 'deny' ? 'deny' : 'approve'

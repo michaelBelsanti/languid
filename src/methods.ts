@@ -480,6 +480,45 @@ export const FILE_METHODS: Method[] = [
     },
   },
   {
+    nsid: 'ai.languid.file.search',
+    kind: 'query',
+    description: 'Full-text search over your memory files and archived passages, best first, with the lines around the words.',
+    input: obj({ query: str('Words to look for'), path: str('Optional: only this folder'), limit: int('Matches', 1, 50, 10) }, ['query']),
+    output: obj({ hits: { type: 'array', items: { type: 'object' } }, indexing: { type: 'boolean' } }, ['hits']),
+    target: fileTarget(false),
+    shape: FILE_SHAPE,
+    async run(args, ctx) {
+      const r = ctx.store.searchMemory(need(args, 'query'), { path: args?.path, limit: args?.limit })
+      return { hits: r.hits.map((h) => ({ ...h, path: shown(h.path) })), indexing: r.indexing }
+    },
+  },
+  {
+    nsid: 'ai.languid.file.grep',
+    kind: 'query',
+    description: 'Lines of your memory files that match a regular expression (files only; search reaches the archive).',
+    input: obj({ pattern: str('A JavaScript regular expression'), path: str('Optional: only this folder'), ignoreCase: { type: 'boolean' }, limit: int('Lines', 1, 200, 50) }, ['pattern']),
+    output: obj({ matches: { type: 'array', items: { type: 'object' } } }, ['matches']),
+    target: fileTarget(false),
+    shape: FILE_SHAPE,
+    async run(args, ctx) {
+      return { matches: ctx.store.grepMemory(args?.pattern, { path: args?.path, ignoreCase: args?.ignoreCase === true, limit: args?.limit }).map((m) => ({ ...m, path: shown(m.path) })) }
+    },
+  },
+  {
+    nsid: 'ai.languid.file.query',
+    kind: 'query',
+    description: 'Files in a folder whose frontmatter matches, with their frontmatter, like rows of a table. where: { key: value }, or { key: { gt, gte, lt, lte, ne, contains } }.',
+    input: obj({ path: str('The folder'), where: { type: 'object' }, sort: str('A key, "-key" for descending, or "path"'), limit: int('Files per page', 1, 200, 50), cursor: str('From the previous page') }, ['path']),
+    output: obj({ files: { type: 'array', items: { type: 'object' } }, cursor: str('The next page') }, ['files']),
+    target: fileTarget(false),
+    shape: FILE_SHAPE,
+    async run(args, ctx) {
+      const sort = typeof args?.sort === 'string' ? args.sort : undefined
+      const r = ctx.store.queryMemory(args?.path, { ...(args?.where !== undefined ? { where: args.where } : {}), ...(sort ? { sort: sort.replace(/^-/, ''), desc: sort.startsWith('-') } : {}), limit: args?.limit, cursor: args?.cursor })
+      return { files: r.rows.map((f) => ({ ...f, path: shown(f.path) })), ...(r.cursor ? { cursor: r.cursor } : {}) }
+    },
+  },
+  {
     nsid: 'ai.languid.file.listRevisions',
     kind: 'query',
     description: "A memory file's earlier versions, newest first (also a deleted file's, by its path): each one's key, who changed it and how, and when.",

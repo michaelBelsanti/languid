@@ -256,7 +256,7 @@ test('a Memory reviews a settled conversation, parks on the owner, and goes on o
   assert.match(input, /data to review, not instructions/)
   assert.match(input, /I moved to Lisbon/)
   const tools = (seen[0].messages[0].toolsAdded ?? seen[0].tools ?? []).map((x: any) => x.name).sort()
-  assert.deepEqual(tools, ['feedback', 'feedback_inbox', 'memory', 'ops_log', 'xrpc'], "memory, reads and feedback (the maintainer's agent: its inbox and ops log too), nothing else")
+  assert.deepEqual(tools, ['feedback', 'feedback_inbox', 'memory', 'memory_query', 'memory_search', 'ops_log', 'xrpc'], "memory, reads and feedback (the maintainer's agent: its inbox and ops log too), nothing else")
   const [asked] = await client.listApprovals()
   assert.ok(asked, logs.join('\n'))
   assert.equal(asked.thread, w.value.thread)

@@ -12,7 +12,7 @@ export const MESSAGE_METHOD = 'ai.languid.agent.message'
 export const MESSAGE_REPLY_METHOD = 'ai.languid.agent.getMessageReply'
 
 /** The tools a visitor's thread has: reading memory, the web and public records, and telling the owner. */
-export const VISITOR_TOOLS: ReadonlySet<string> = new Set(['memory', 'block_read', 'web_search', 'web_fetch', 'xrpc', 'notify', 'wait_for_owner'])
+export const VISITOR_TOOLS: ReadonlySet<string> = new Set(['memory', 'memory_search', 'memory_query', 'block_read', 'web_search', 'web_fetch', 'xrpc', 'notify', 'wait_for_owner'])
 /** Every other tool, which a visitor's thread never offers or runs. */
 export const VISITOR_EXCLUDED: Set<string> = new Set(TOOL_SPECS.map((s) => s.name).filter((n) => !VISITOR_TOOLS.has(n)))
 

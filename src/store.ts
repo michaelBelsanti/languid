@@ -30,6 +30,7 @@ import { parseSpaceUri } from './space-uri.ts'
 import type { Models } from '@earendil-works/pi-ai'
 import { XrpcError, type AgentSession } from './atproto/xrpc.ts'
 import { tid } from './atproto/tid.ts'
+import { ARCHIVE, FileIndex, fileDoc, PassageIndexer, type QueryRow, type SearchHit, type Where } from './file-index.ts'
 import { entryOf, FILE_ROOT, fileOfBlock, fileTree, labelOf, limitOf, listing, normalizePath, numbered, parseDocument, pathOfLabel, renderDocument, renderProps, REVISIONS_KEPT, safeSegment, shown, snippet, type FileEntry, type FileRecord, type FileRevision, type RevisionVia } from './files.ts'
 import {
   NSID,
@@ -1097,7 +1098,191 @@ export class AgentStore {
     await this.migrateToFiles()
     await this.migrateBlocks()
     await this.syncSystemBlock()
+    this.indexSynced = false
+    // The service's shared index reads this agent's passages in the background, if it hasn't yet (src/file-index.ts).
+    if (AgentStore.memoryIndex) this.requestPassages()
   }
+
+  // ---- the memory index (src/file-index.ts) ------------------------------------
+
+  /** The service's index, shared by every agent (set at startup). Without it (the CLI, tests) each store keeps one in memory. */
+  static memoryIndex?: FileIndex
+  static passageIndexer?: PassageIndexer
+  private ownIndex?: FileIndex
+  private ownIndexer?: PassageIndexer
+  /** This store's files are in the index, and each write since has been applied to it. */
+  private indexSynced = false
+
+  private get index(): FileIndex {
+    if (AgentStore.memoryIndex) return AgentStore.memoryIndex
+    this.ownIndex ??= new FileIndex(':memory:')
+    return this.ownIndex
+  }
+
+  private get indexer(): PassageIndexer {
+    if (AgentStore.passageIndexer) return AgentStore.passageIndexer
+    this.ownIndexer ??= new PassageIndexer(this.index, { pauseMs: 0 })
+    return this.ownIndexer
+  }
+
+  /** Ask for this agent's passages to be read into the index. Returns at once. */
+  requestPassages() {
+    const space = this.entry.space
+    const repo = this.repo
+    this.indexer.request(space, async (cursor) => {
+      try {
+        return await repo.session.call('com.atproto.space.listRecords', { params: { space, repo: repo.repo, collection: NSID.passage, cursor, limit: 100 } })
+      } catch (e) {
+        if (e instanceof XrpcError && e.error === 'RepoNotFound') return { records: [] }
+        throw e
+      }
+    })
+  }
+
+  /** Read this agent's passages into the index again (an import added some). */
+  reindexPassages() {
+    this.index.resetPassages(this.entry.space)
+    this.requestPassages()
+  }
+
+  /** Whether this agent's passages are still being read into the index. */
+  passagesPending(): boolean {
+    return this.indexer.pending(this.entry.space)
+  }
+
+  /** Bring the index to this store's files, once; later writes keep it current (indexFile, unindexFile). */
+  private syncIndex() {
+    if (this.indexSynced) return
+    this.index.syncFiles(this.entry.space, [...this.files.values()])
+    this.indexSynced = true
+  }
+
+  private indexFile(rec: Rec<FileRecord>, oldPath?: string) {
+    if (!this.indexSynced) return
+    try {
+      if (oldPath && oldPath !== rec.value.path) this.index.remove(this.entry.space, oldPath)
+      this.index.put(this.entry.space, fileDoc(rec))
+    } catch (e) {
+      // Derived data: the next search syncs again.
+      this.indexSynced = false
+      console.error(`${this.entry.name}: memory index not updated: ${e instanceof Error ? e.message : String(e)}`)
+    }
+  }
+
+  private unindexFile(path: string) {
+    if (!this.indexSynced) return
+    try {
+      this.index.remove(this.entry.space, path)
+    } catch (e) {
+      this.indexSynced = false
+      console.error(`${this.entry.name}: memory index not updated: ${e instanceof Error ? e.message : String(e)}`)
+    }
+  }
+
+  /** The archive's passage count, once they're in the index. */
+  archiveCount(): number {
+    try {
+      return this.index.passageState(this.entry.space)?.count ?? 0
+    } catch {
+      return 0
+    }
+  }
+
+  /** Full-text search over files and the archive. `path` limits it to a folder. */
+  searchMemory(query: string, opts: { path?: unknown; limit?: number } = {}): { hits: SearchHit[]; indexing: boolean } {
+    if (typeof query !== 'string' || !query.trim()) throw new Error('query is required: words to look for')
+    this.syncIndex()
+    if (!AgentStore.memoryIndex && !this.index.passageState(this.entry.space)) this.requestPassages()
+    const prefix = opts.path === undefined ? '' : normalizePath(opts.path, { folder: true })
+    return { hits: this.index.search(this.entry.space, query, { ...(prefix ? { prefix } : {}), limit: opts.limit }), indexing: this.passagesPending() }
+  }
+
+  /** Files under a folder by their frontmatter. */
+  queryMemory(path: unknown, opts: { where?: Where; sort?: string; desc?: boolean; limit?: number; cursor?: string } = {}): { rows: QueryRow[]; cursor?: string } {
+    this.syncIndex()
+    const prefix = normalizePath(path ?? FILE_ROOT, { folder: true })
+    if (opts.where !== undefined && (typeof opts.where !== 'object' || opts.where === null || Array.isArray(opts.where))) throw new Error('where is an object of frontmatter keys and the values they must have')
+    const offset = opts.cursor ? Number(opts.cursor) : 0
+    if (!Number.isInteger(offset) || offset < 0) throw new Error('cursor is from the last page')
+    const { rows, more } = this.index.query(this.entry.space, prefix, { ...opts, offset })
+    return { rows, ...(more ? { cursor: String(offset + rows.length) } : {}) }
+  }
+
+  /** Lines of files matching a regular expression (files only; search reaches the archive). */
+  grepMemory(pattern: unknown, opts: { path?: unknown; ignoreCase?: boolean; limit?: number } = {}): { path: string; line: number; text: string }[] {
+    if (typeof pattern !== 'string' || !pattern) throw new Error('pattern is required: a regular expression')
+    if (pattern.length > 500) throw new Error('pattern is longer than 500 characters')
+    let re: RegExp
+    try {
+      re = new RegExp(pattern, opts.ignoreCase ? 'i' : '')
+    } catch (e) {
+      throw new Error(`pattern isn't a regular expression: ${e instanceof Error ? e.message : String(e)}`)
+    }
+    const prefix = opts.path === undefined ? '' : normalizePath(opts.path, { folder: true })
+    const limit = Math.min(Math.max(opts.limit ?? 50, 1), 200)
+    const out: { path: string; line: number; text: string }[] = []
+    for (const r of [...this.files.values()].sort((a, b) => (a.value.path < b.value.path ? -1 : 1))) {
+      if (prefix && r.value.path !== prefix && !r.value.path.startsWith(`${prefix}/`)) continue
+      if (r.value.blob) continue
+      const lines = this.documentOf(r.value).split('\n')
+      for (const [i, l] of lines.entries()) {
+        if (!re.test(l)) continue
+        out.push({ path: r.value.path, line: i + 1, text: l.length > 300 ? `${l.slice(0, 300)}…` : l })
+        if (out.length >= limit) return out
+      }
+    }
+    return out
+  }
+
+  /** What memory_search returns to the agent. */
+  memorySearchTool(args: Record<string, unknown> | undefined): string {
+    const limit = typeof args?.limit === 'number' ? args.limit : undefined
+    const { hits, indexing } = this.searchMemory(args?.query as string, { path: args?.path, limit })
+    const tail = indexing ? `\n(Your archive is still being indexed: ${this.archiveCount()} passages so far. Search again in a few minutes for the rest.)` : ''
+    if (!hits.length) return `Nothing in your memory matches "${String(args?.query)}".${tail}`
+    const lines = hits.map((h) => `${shown(h.path)}${h.kind === 'passage' ? ' (archive, read only)' : ''}${h.description ? `: ${h.description}` : ''}\n  ${h.snippet.replace(/\s+/g, ' ')}`)
+    return `${hits.length} match${hits.length === 1 ? '' : 'es'}, best first (view a file to read it whole):\n${lines.join('\n')}${tail}`
+  }
+
+  /** What memory_query returns to the agent. */
+  memoryQueryTool(args: Record<string, unknown> | undefined): string {
+    const { rows, cursor } = this.queryMemory(args?.path, {
+      ...(args?.where !== undefined ? { where: args.where as Where } : {}),
+      ...(typeof args?.sort === 'string' ? { sort: args.sort.replace(/^-/, ''), desc: args.sort.startsWith('-') } : {}),
+      ...(typeof args?.limit === 'number' ? { limit: args.limit } : {}),
+      ...(typeof args?.cursor === 'string' ? { cursor: args.cursor } : {}),
+    })
+    if (!rows.length) return 'No files match.'
+    const fmt = (v: unknown) => (Array.isArray(v) ? `[${v.join(', ')}]` : String(v))
+    const lines = rows.map((r) => `${shown(r.path)}${Object.keys(r.props).length ? ` | ${Object.entries(r.props).map(([k, v]) => `${k}: ${fmt(v)}`).join(' | ')}` : ''}`)
+    return `${lines.join('\n')}${cursor ? `\n(more: pass cursor "${cursor}")` : ''}`
+  }
+
+  /** A view of the archive: its months, one month's passages, or one passage (read from the PDS). */
+  private async viewArchive(p: string, range?: unknown): Promise<string> {
+    this.requestPassages()
+    const count = this.archiveCount()
+    const pending = this.passagesPending() ? ` (still being indexed: ${count} so far)` : ''
+    if (p === ARCHIVE) {
+      const months = this.index.archiveMonths(this.entry.space)
+      if (!months.length) return `${shown(ARCHIVE)}/ is empty${pending}.`
+      return `Here're the folders in ${shown(ARCHIVE)}/, read only${pending}:\n${months.map((m) => `${shown(`${ARCHIVE}/${m.month}`)}/ (${m.count} passage${m.count === 1 ? '' : 's'})`).join('\n')}\nmemory_search finds passages by their words.`
+    }
+    const parts = p.split('/')
+    if (parts.length === 2) {
+      const list = this.index.archiveList(this.entry.space, `${p}/`)
+      if (!list.length) throw new Error(this.missing(p))
+      return `Here're the passages in ${shown(p)}/, newest first, read only:\n${list.map((r) => `${r.chars}\t${shown(r.path)}`).join('\n')}`
+    }
+    const row = this.index.passageAt(this.entry.space, p)
+    if (!row) throw new Error(this.missing(p))
+    const rec = await this.repo.get<{ text?: string; tags?: string[]; createdAt?: string }>(NSID.passage, row.rkey)
+    if (!rec) throw new Error(this.missing(p))
+    const v = rec.value
+    const front = ['---', 'description: "An archived passage"', 'pinned: false', ...(v.createdAt ? [`createdAt: ${JSON.stringify(v.createdAt)}`] : []), ...(v.tags?.length ? [`tags: [${v.tags.map((t) => JSON.stringify(t)).join(', ')}]`] : []), '---']
+    return `${numbered(p, `${front.join('\n')}\n${v.text ?? ''}`, range)}\n(read only: the archive)`
+  }
+
 
   /**
    * Each memory block becomes a file the first time the agent is opened after files shipped: `<label>.md`, or
@@ -3551,8 +3736,11 @@ export class AgentStore {
       return subject ? `about ${this.handles.get(subject) ?? subject} (${this.relationOf(subject)})` : ''
     }
     const tree = fileTree(listed.map(entryOf), about)
+    const archived = this.archiveCount()
+    if (archived) tree.push({ key: `files:${ARCHIVE}/`, text: `${shown(ARCHIVE)}/ (${archived} passages, read only)` })
     if (!tree.length) out.push({ key: 'files:none', text: '', group: 'files' })
     for (const line of tree) out.push({ ...line, group: 'files' })
+    out.push({ key: 'files:hint', group: 'files', text: FILES_HINT })
     if (session.machine) {
       out.push({ key: 'environment', text: `<environment>\nyou: ${this.entry.name} (${this.entry.agent.handle}, ${this.entry.agent.did})\nyour owner: ${this.handles.get(this.entry.owner) ?? this.entry.owner}\ncurrent date: ${new Date().toDateString()}\n</environment>` })
       if (visitor) out.push({ key: 'visitor', text: visitorNote(visitor, this.handles?.get(this.entry.owner) ?? this.entry.owner) })
@@ -3868,6 +4056,7 @@ export class AgentStore {
 
   /** Refuse a path that is taken: by a file, a folder, or a file where one of its folders would be. */
   private assertFree(path: string) {
+    if (path === ARCHIVE || path.startsWith(`${ARCHIVE}/`)) throw new Error(`${shown(ARCHIVE)}/ is your archive, read only; put new files somewhere else`)
     if (this.files.has(path)) throw new Error(`${shown(path)} already exists`)
     if (this.isFolder(path)) throw new Error(`${shown(path)} is a folder`)
     const parts = path.split('/')
@@ -3896,6 +4085,7 @@ export class AgentStore {
     if (prev && prev.value.path !== value.path) this.files.delete(prev.value.path)
     const rec = { uri, cid, collection: NSID.file, rkey, value }
     this.files.set(value.path, rec)
+    this.indexFile(rec, prev?.value.path)
     return rec
   }
 
@@ -3926,6 +4116,7 @@ export class AgentStore {
     if (prev && prev.value.path !== next.path) this.files.delete(prev.value.path)
     const rec = { uri, cid, collection: NSID.block, rkey: label, value: { ...next, block: label, updatedAt: block.updatedAt } }
     this.files.set(next.path, rec)
+    this.indexFile(rec, prev?.value.path)
     return rec
   }
 
@@ -4068,6 +4259,7 @@ export class AgentStore {
       await this.saveRevision(r, how, true)
       await this.repo.delete(r.collection === NSID.block ? NSID.block : NSID.file, r.rkey)
       this.files.delete(r.value.path)
+      this.unindexFile(r.value.path)
     }
     return recs.length
   }
@@ -4111,8 +4303,9 @@ export class AgentStore {
   }
 
   /** Read a path: a file's text with line numbers, or a folder's listing. */
-  viewPath(path: unknown, range?: unknown): string {
+  async viewPath(path: unknown, range?: unknown): Promise<string> {
     const p = normalizePath(path ?? FILE_ROOT, { folder: true })
+    if ((p === ARCHIVE || p.startsWith(`${ARCHIVE}/`)) && !this.files.has(p) && !this.isFolder(p)) return this.viewArchive(p, range)
     const f = this.files.get(p)
     if (f) {
       if (f.value.blob) return `${shown(p)} is a ${f.value.blob.mimeType} file of ${f.value.blob.size} bytes, with no text to show.`
@@ -4120,7 +4313,11 @@ export class AgentStore {
       const flags = [`${(v.text ?? '').length}/${limitOf(v)} characters`, v.readOnly ? 'read-only: only its pinned line can change' : ''].filter(Boolean).join('; ')
       return `${numbered(p, this.documentOf(v), range)}\n(${flags})`
     }
-    if (p === '' || this.isFolder(p)) return listing(p, this.fileEntries())
+    if (p === '') {
+      const n = this.archiveCount()
+      return `${listing(p, this.fileEntries())}${n ? `\n${shown(ARCHIVE)}/ (${n} passages, read only)` : ''}`
+    }
+    if (this.isFolder(p)) return listing(p, this.fileEntries())
     throw new Error(this.missing(p))
   }
 
@@ -4272,6 +4469,10 @@ export class AgentStore {
     switch (tool) {
       case 'memory':
         return this.memoryTool(args)
+      case 'memory_search':
+        return this.memorySearchTool(args)
+      case 'memory_query':
+        return this.memoryQueryTool(args)
       case 'block_read': {
         if (typeof args?.label !== 'string' || !args.label) throw new Error('label is required')
         const rec = this.fileByLabel(args.label)
@@ -4306,6 +4507,9 @@ export class AgentStore {
     throw new Error(`unknown harness tool ${tool}`)
   }
 }
+
+/** The last line of <files>: how to find what isn't listed in full. */
+const FILES_HINT = 'Find more: memory_search (words), memory_query (frontmatter).'
 
 /** Who changed a file and through what; `revision: false` saves no revision (a pin, a move, Languid's own notes). */
 export interface FileChange {

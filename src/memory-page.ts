@@ -40,16 +40,16 @@ const CSS =
   '.mem .acts{display:flow-root;margin:var(--s-4) 0 0}' +
   '.mem .acts>form{float:left;margin:0 var(--s-3) 0 0}' +
   '.mem .acts>.facts{float:right;display:flex;align-items:center;min-height:var(--control);margin-left:var(--s-3);font-size:var(--t-sm);color:var(--muted);font-variant-numeric:tabular-nums}' +
-  '.mem .acts button svg,.mem .correct>summary svg{width:14px;height:14px;flex:none}' +
-  '.mem .correct>summary{display:inline-flex;align-items:center;gap:var(--s-2);height:var(--control);padding:0 var(--s-4);box-sizing:border-box;border:var(--hairline) solid var(--muted);border-radius:var(--r-pill);font-size:var(--t-sm);line-height:1;color:var(--fg);cursor:pointer;list-style:none;vertical-align:top}' +
-  '.mem .correct>summary::-webkit-details-marker{display:none}.mem .correct>summary:hover,.mem .correct[open]>summary{border-color:var(--fg);background:var(--tint2)}' +
-  '.mem .correct form{clear:both;display:grid;gap:var(--s-2);max-width:42rem;margin:0;padding:var(--s-4) 0 0}' +
-  '.mem .correct label{font-size:var(--t-sm);color:var(--muted)}' +
-  '.mem .correct textarea{width:100%;box-sizing:border-box;resize:vertical}' +
-  '.mem .correct .quoted{margin:0;padding:var(--s-1) var(--s-3);border-left:2px solid var(--fg);background:var(--tint);font-size:var(--t-sm);white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink2)}' +
-  '.mem .correct .quoted[hidden]{display:none}' +
-  '.mem .correct .go{display:flex;align-items:center;gap:var(--s-3);flex-wrap:wrap;margin:0}' +
-  '.mem .correct .status{font-size:var(--t-sm);color:var(--muted)}.mem .correct .status.error{color:var(--red)}' +
+  '.mem .acts button svg,.mem :is(.correct,.edit)>summary svg{width:14px;height:14px;flex:none}' +
+  '.mem :is(.correct,.edit)>summary{display:inline-flex;align-items:center;gap:var(--s-2);height:var(--control);padding:0 var(--s-4);box-sizing:border-box;border:var(--hairline) solid var(--muted);border-radius:var(--r-pill);font-size:var(--t-sm);line-height:1;color:var(--fg);cursor:pointer;list-style:none;vertical-align:top}' +
+  '.mem :is(.correct,.edit)>summary::-webkit-details-marker{display:none}.mem :is(.correct,.edit)>summary:hover,.mem :is(.correct,.edit)[open]>summary{border-color:var(--fg);background:var(--tint2)}' +
+  '.mem :is(.correct,.edit) form{clear:both;display:grid;gap:var(--s-2);max-width:42rem;margin:0;padding:var(--s-4) 0 0}' +
+  '.mem :is(.correct,.edit) label{font-size:var(--t-sm);color:var(--muted)}' +
+  '.mem :is(.correct,.edit) textarea{width:100%;box-sizing:border-box;resize:vertical}' +
+  '.mem :is(.correct,.edit) .quoted{margin:0;padding:var(--s-1) var(--s-3);border-left:2px solid var(--fg);background:var(--tint);font-size:var(--t-sm);white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink2)}' +
+  '.mem :is(.correct,.edit) .quoted[hidden]{display:none}' +
+  '.mem :is(.correct,.edit) .go{display:flex;align-items:center;gap:var(--s-3);flex-wrap:wrap;margin:0}' +
+  '.mem :is(.correct,.edit) .status{font-size:var(--t-sm);color:var(--muted)}.mem :is(.correct,.edit) .status.error{color:var(--red)}' +
   '.mem .body p.k-notice{margin:var(--s-4) 0 0}' +
   '@media(max-width:47.99rem){.mem .meter{display:none}.mem .body{padding-left:calc(var(--s-1) + 1rem + var(--s-3));padding-right:var(--s-1)}.mem .acts>.facts{float:left;width:100%;margin:var(--s-2) 0 0;min-height:0}}' +
   '.sel-correct{position:absolute;z-index:20;display:inline-flex;align-items:center;gap:var(--s-2);height:var(--control);padding:0 var(--s-4);font-size:var(--t-sm);background:var(--bg);box-shadow:0 2px 10px rgba(0,0,0,.15)}' +
@@ -213,6 +213,15 @@ export function memoryPage(v: MemoryView): Page {
     `<p class="go"><button class="k-primary">Send correction</button><span class="status" role="status"></span></p>` +
     `</form></details>`
 
+  // Edit: the owner changes the text directly; the file keeps the text before as a revision (via web).
+  const edit = (b: Block) =>
+    `<details class="edit"><summary>${ICON_PEN}Edit</summary>` +
+    `<form method="post" action="${action}">${hidden('action', 'edit')}${hidden('label', b.label)}` +
+    `<label for="edit-${esc(b.label)}">${esc(pathOfLabel(b.label))}</label>` +
+    `<textarea id="edit-${esc(b.label)}" name="text" rows="${Math.min(24, Math.max(6, b.value.split('\n').length + 2))}" maxlength="${b.limit}">${esc(b.value)}</textarea>` +
+    `<p class="go"><button>Save</button></p>` +
+    `</form></details>`
+
   // Languid's own blocks carry descriptions written for the agent; the owner sees a short line instead.
   const OWNER_SUBS: Record<string, string> = { [SYSTEM_LABEL]: 'Notes from Languid', [ONBOARDING_LABEL]: 'Setup steps' }
   const row = (b: Block) => {
@@ -240,7 +249,7 @@ export function memoryPage(v: MemoryView): Page {
         : `<button title="${esc(v.agent)} sees ${esc(b.label)} in full at the start of every turn">${ICON_PIN}Pin</button>`) +
       `</form>` +
       `<span class="facts">${dots([`${n(b.value.length)} of ${n(b.limit)}`, updated ? `Updated ${esc(updated)}` : ''])}</span>` +
-      (b.readOnly ? '' : correct(b)) +
+      (b.readOnly ? '' : edit(b) + correct(b)) +
       `</div></div></details></li>`
     )
   }

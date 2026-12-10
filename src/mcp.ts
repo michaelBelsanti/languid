@@ -10,7 +10,7 @@ import crypto from 'node:crypto'
 import { esc, page, shellGlyph } from './web.ts'
 import type { Page } from './oauth.ts'
 import type { DeepReadonly } from './state-access.ts'
-import { LANGUID_SKILL, languidSkillEntry, SKILLS_EXT } from './mcp-languid-skill.ts'
+import { LANGUID_SKILL, MCP_SKILLS, SKILLS_EXT } from './mcp-languid-skill.ts'
 
 /**
  * What every client is told in initialize and server/discover: the short version of the
@@ -20,6 +20,10 @@ export const INSTRUCTIONS =
   'Talk to Languid agents: list_agents, then send_message. If the reply is not done, call get_reply with its message_id; a wait running out never ' +
   'cancels a send, so never send the same text again to retry. Reuse client_message_id only for an identical send. ' +
   `The ${LANGUID_SKILL.name} skill (${LANGUID_SKILL.uri}) has the details.`
+
+/** What a client with the files scope is told: the short version of the languid-files skill. */
+export const FILES_INSTRUCTIONS =
+  "Read and change your agents' memory files (ai.languid.file/...): memory to view and edit, memory_search to find words, memory_query to list a folder by frontmatter, list_revisions and restore_revision to undo. The languid-files skill (skill://languid-files/SKILL.md) has the details."
 
 /** Protocol versions this server answers with the 2025 initialize handshake, newest first. */
 export const MCP_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05']
@@ -34,6 +38,8 @@ const SERVER_INFO = { name: 'languid', title: 'Languid', version: '1.0.0' }
 
 export interface McpTool<C> {
   name: string
+  /** The scope a token needs to see and call it (default agents). */
+  scope?: 'agents' | 'files'
   title?: string
   description: string
   inputSchema: Record<string, unknown>
@@ -253,17 +259,21 @@ async function answerOne<C>(msg: unknown, tools: McpTool<C>[], ctx: C, log: (s: 
     }
     // The Skills extension: one skill, the same for everyone. Its fields are sent to 2025 clients too.
     case 'skills/list':
-      return { jsonrpc: '2.0', id, result: { resultType: 'complete', skills: [languidSkillEntry()], ttlMs: 300_000, cacheScope: 'public' } }
-    case 'skills/get':
-      if (m.params?.uri !== LANGUID_SKILL.uri) return error(-32602, `no skill ${String(m.params?.uri).slice(0, 200)}`)
-      return { jsonrpc: '2.0', id, result: { resultType: 'complete', skill: languidSkillEntry(), ttlMs: 300_000, cacheScope: 'public' } }
-    case 'resources/read':
-      if (m.params?.uri !== LANGUID_SKILL.uri) return error(-32602, `no resource ${String(m.params?.uri).slice(0, 200)}`)
+      return { jsonrpc: '2.0', id, result: { resultType: 'complete', skills: MCP_SKILLS.map((s) => s.entry()), ttlMs: 300_000, cacheScope: 'public' } }
+    case 'skills/get': {
+      const sk = MCP_SKILLS.find((s) => s.uri === m.params?.uri)
+      if (!sk) return error(-32602, `no skill ${String(m.params?.uri).slice(0, 200)}`)
+      return { jsonrpc: '2.0', id, result: { resultType: 'complete', skill: sk.entry(), ttlMs: 300_000, cacheScope: 'public' } }
+    }
+    case 'resources/read': {
+      const sk = MCP_SKILLS.find((s) => s.uri === m.params?.uri)
+      if (!sk) return error(-32602, `no resource ${String(m.params?.uri).slice(0, 200)}`)
       return {
         jsonrpc: '2.0',
         id,
-        result: { resultType: 'complete', contents: [{ uri: LANGUID_SKILL.uri, mimeType: 'text/markdown', text: LANGUID_SKILL.text }], ttlMs: 300_000, cacheScope: 'public' },
+        result: { resultType: 'complete', contents: [{ uri: sk.uri, mimeType: 'text/markdown', text: sk.text }], ttlMs: 300_000, cacheScope: 'public' },
       }
+    }
     case 'resources/list':
       return cacheable({ resources: [] })
     case 'prompts/list':
@@ -324,18 +334,25 @@ export interface McpClient {
   createdAt: string
 }
 
-/** Scope MCP tokens carry. One for now: talk to your own agents. */
+/** Scope MCP tokens carry by default: talk to your own agents. */
 export const MCP_SCOPE = 'agents'
+/** Read and change your agents' memory files (the memory tools). */
+export const FILES_SCOPE = 'files'
+export const MCP_SCOPES = [MCP_SCOPE, FILES_SCOPE]
+/** The scopes a token was granted, from its session (tokens from before scopes are agents only). */
+export const scopesOf = (scope: string | undefined) => new Set((scope ?? MCP_SCOPE).split(' ').filter((s) => MCP_SCOPES.includes(s)))
+/** The default scope for a resource: /mcp/files is the memory-files server. */
+export const defaultScope = (resource: string | undefined) => (resource && /\/mcp\/files\/?$/.test(resource) ? FILES_SCOPE : MCP_SCOPE)
 
 export const ACCESS_TTL_MS = 24 * 60 * 60_000
 export const REFRESH_TTL_MS = 90 * 24 * 60 * 60_000
 const CODE_TTL_MS = 10 * 60_000
 export const MAX_MCP_CLIENTS = 2000
 
-export const protectedResourceMetadata = (origin: string) => ({
-  resource: `${origin}/mcp`,
+export const protectedResourceMetadata = (origin: string, files = false) => ({
+  resource: `${origin}/mcp${files ? '/files' : ''}`,
   authorization_servers: [origin],
-  scopes_supported: [MCP_SCOPE],
+  scopes_supported: files ? [FILES_SCOPE] : MCP_SCOPES,
   bearer_methods_supported: ['header'],
   resource_name: 'Languid',
 })
@@ -350,7 +367,7 @@ export const authorizationServerMetadata = (origin: string) => ({
   grant_types_supported: ['authorization_code', 'refresh_token'],
   code_challenge_methods_supported: ['S256'],
   token_endpoint_auth_methods_supported: ['none'],
-  scopes_supported: [MCP_SCOPE],
+  scopes_supported: MCP_SCOPES,
 })
 
 /** The OAuth error shape (RFC 6749 §5.2), with a status. */
@@ -423,9 +440,10 @@ export function parseAuthRequest(params: URLSearchParams, clients: Readonly<Reco
     return back('invalid_request', 'PKCE with code_challenge_method=S256 is required')
   }
   const scope = params.get('scope')
-  if (scope && !scope.split(' ').every((s) => s === MCP_SCOPE || s === '')) return back('invalid_scope', `the only scope is "${MCP_SCOPE}"`)
+  const asked = (scope ?? '').split(' ').filter(Boolean)
+  if (!asked.every((s) => MCP_SCOPES.includes(s))) return back('invalid_scope', `the scopes are ${MCP_SCOPES.map((s) => `"${s}"`).join(' and ')}`)
   const resource = params.get('resource') ?? undefined
-  return { ok: { clientId, redirectUri, state, codeChallenge, scope: MCP_SCOPE, ...(resource ? { resource } : {}) } }
+  return { ok: { clientId, redirectUri, state, codeChallenge, scope: asked.length ? [...new Set(asked)].join(' ') : defaultScope(resource), ...(resource ? { resource } : {}) } }
 }
 
 /** Where an approved or denied request goes back to. */
@@ -455,7 +473,7 @@ export class AuthCodes {
   }
 
   /** Exchange a code: it works once, for the client and redirect URI it was issued to, with the matching PKCE verifier. */
-  redeem(code: unknown, clientId: unknown, redirectUri: unknown, verifier: unknown): { did: string; handle: string; clientId: string } {
+  redeem(code: unknown, clientId: unknown, redirectUri: unknown, verifier: unknown): { did: string; handle: string; clientId: string; scope: string } {
     const c = typeof code === 'string' ? this.codes.get(code) : undefined
     if (typeof code === 'string') this.codes.delete(code)
     if (!c || c.expiresAt <= Date.now()) throw new OAuthError(400, 'invalid_grant', 'the authorization code is unknown, used or expired')
@@ -464,7 +482,7 @@ export class AuthCodes {
     if (typeof verifier !== 'string' || !/^[A-Za-z0-9._~-]{43,128}$/.test(verifier)) throw new OAuthError(400, 'invalid_grant', 'code_verifier is missing or malformed')
     const challenge = crypto.createHash('sha256').update(verifier).digest('base64url')
     if (challenge !== c.codeChallenge) throw new OAuthError(400, 'invalid_grant', 'code_verifier does not match the code challenge')
-    return { did: c.did, handle: c.handle, clientId: c.clientId }
+    return { did: c.did, handle: c.handle, clientId: c.clientId, scope: c.scope }
   }
 }
 
@@ -487,6 +505,19 @@ export function mcpSignInPage(client: DeepReadonly<McpClient>, next: string, ori
   )
 }
 
+/** What the consent page says the app may do, by the scopes it asked for. */
+function consentLines(name: string, scopes: Set<string>, handle: string, host: string): string {
+  const can = [
+    ...(scopes.has(MCP_SCOPE) ? ['message your agents: send them messages, read their replies and see their threads'] : []),
+    ...(scopes.has(FILES_SCOPE) ? ["read and change your agents' memory files"] : []),
+  ]
+  const cannot = scopes.has(FILES_SCOPE) ? "It can't change their settings" : "It can't change their settings or memory"
+  return (
+    `<p><b>${esc(name)}</b> wants to ${can.join(', and ')} as <b>${esc(handle)}</b>.</p>` +
+    `<p class="muted">${cannot}, and commands on your computers that would ask you first don't run. It sends you back to ${esc(host)}.</p>`
+  )
+}
+
 /** Approve or deny an app, as the signed-in owner. The form posts the request back with the decision. */
 export function mcpConsentPage(client: DeepReadonly<McpClient>, req: AuthRequest, who: { handle: string }): Page {
   const hidden = (name: string, value: string | undefined) => (value === undefined ? '' : `<input type="hidden" name="${name}" value="${esc(value)}">`)
@@ -495,8 +526,7 @@ export function mcpConsentPage(client: DeepReadonly<McpClient>, req: AuthRequest
     200,
     'Languid',
     `<h2>Connect ${esc(client.name)}</h2>` +
-      `<p><b>${esc(client.name)}</b> wants to message your agents as <b>${esc(who.handle)}</b>: send them messages, read their replies and see their threads.</p>` +
-      `<p class="muted">It can't change their settings or memory, and commands on your computers that would ask you first don't run. It sends you back to ${esc(redirectHost)}.</p>` +
+      consentLines(client.name, scopesOf(req.scope), who.handle, redirectHost) +
       `<form method="post" action="/mcp/authorize" data-no-busy>` +
       hidden('client_id', req.clientId) +
       hidden('redirect_uri', req.redirectUri) +

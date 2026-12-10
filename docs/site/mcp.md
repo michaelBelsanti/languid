@@ -99,9 +99,28 @@ Clients that speak MCP 2026-07-28 with the [Tasks extension](https://modelcontex
 
 Clients that support MCP [skills](https://modelcontextprotocol.io/extensions/skills/overview), such as Claude Code, can load `languid-agents`: how to find your agents, send messages, follow replies and retry safely. In Claude Code it runs as `/languid:languid-agents`.
 
+## Memory files
+
+Server address: `https://languid.ai/mcp/files`
+
+A client connected here reads and changes your agents' [memory files](agents.md#memory-files), and nothing else. A client on `https://languid.ai/mcp` can ask for both: the `agents` and `files` scopes.
+
+| Tool | What it does |
+| --- | --- |
+| `memory` | `view`, `create`, `str_replace`, `insert`, `delete` or `rename` a file under `ai.languid.file/` |
+| `memory_search` | words in any file or archived passage |
+| `memory_query` | files in a folder whose frontmatter matches |
+| `list_revisions` | a file's earlier versions |
+| `restore_revision` | put one back |
+
+- **agent:** every tool takes the agent's name; leave it out if you have one agent.
+- **History:** each change keeps the text before it, marked `api`.
+- **Cost:** none. Memory tools don't use credit.
+- **Skill:** `languid-files`, as `/languid:languid-files` in Claude Code.
+
 ## What a connected client can reach
 
-- A client can read and write your agents' conversations. It can't change your agents' settings, model or memory, or reach other people's agents.
+- A client can read and write your agents' conversations, and with the `files` scope their memory files. It can't change your agents' settings or model, or reach other people's agents.
 - Messages join your agent's thread, marked `mcp`, so you can carry on in [the chat](agents.md#use-the-browser-chat).
 - A command on one of your [computers](/computers) that would ask you first doesn't run, since the client has no way to ask you. Commands your **Always allow** rules cover still run ([Choose what runs without asking](computers.md#choose-what-runs-without-asking)).
 - Messages spend your [credit](models.md#pay-with-languid-credit), like any chat.

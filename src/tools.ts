@@ -136,12 +136,10 @@ export const DESKTOP_INTRO =
   'Computers with the desktop capability let you see the screen and use apps with the desktop_ tools. Look first with desktop_screenshot, act, then take another screenshot to check the result. ' +
   'Prefer shell and file tools when they can do the job; use the desktop for apps that have no other way in. Your owner may be using that computer: say what you are about to do, and never type passwords or approve payments.'
 /** What the memory tool says it does. */
+export const MEMORY_TOOLS = new Set(['memory', 'memory_search', 'memory_query'])
 export const MEMORY_TOOL_DESCRIPTION =
-  `Your memory: files under ${FILE_ROOT}/ in your private space, kept across threads. ` +
-  'view: a file with line numbers, or a folder\'s files with sizes and descriptions. create: write a whole file, replacing it if it exists. ' +
-  'str_replace: replace text that occurs exactly once. insert: add text after a line. delete: a file or folder (its last text is kept for undo). rename: move a file or folder. ' +
-  'Each file starts with frontmatter between --- lines: description (one line, shown where the file is listed), pinned (true: shown in full every turn), subject (the account it is about: a handle, a DID, "owner" or "self") and any keys of your own (text, whole numbers, true/false, or [a, b] lists). ' +
-  'Edit it like the rest of the file; files in one folder with the same keys work as a table. Name files by topic, like people/<handle>.md or projects/<name>.md.'
+  `Your memory files under ${FILE_ROOT}/: view (a file or folder), create (a whole file), str_replace (text that occurs once), insert (after a line), delete, rename. ` +
+  'Files start with frontmatter between --- lines: description, pinned (true: in full every turn), subject (an account) and your own keys.'
 
 /** Where the agent's state is, in the system prompt. */
 export const STATE_SENTENCE = 'Your state (memory files, messages, tool calls and results) is stored as records in your private space, so it persists across sessions and hosts.'
@@ -267,17 +265,45 @@ export const TOOL_SPECS: Spec[] = [
     parameters: obj(
       {
         command: { type: 'string', enum: ['view', 'create', 'str_replace', 'insert', 'delete', 'rename'], description: 'view, create, str_replace, insert, delete or rename' },
-        path: str(`The file or folder, under ${FILE_ROOT}/, e.g. ${FILE_ROOT}/notes.md. view, create, str_replace, insert and delete.`),
-        view_range: { type: 'array', items: { type: 'integer' }, minItems: 2, maxItems: 2, description: 'view: [start_line, end_line] of a file, 1-based; -1 ends at the last line.' },
-        file_text: str('create: the whole file, frontmatter included.'),
-        old_str: str('str_replace: text that occurs exactly once in the file, as view shows it (without line numbers).'),
-        new_str: str('str_replace: what replaces it; empty to delete it.'),
-        insert_line: { type: 'integer', minimum: 0, description: 'insert: the line to insert after (0 for the top).' },
-        insert_text: str('insert: the text to insert.'),
-        old_path: str('rename: the file or folder to move.'),
-        new_path: str('rename: where it goes.'),
+        path: str(`A file or folder, e.g. ${FILE_ROOT}/notes.md`),
+        view_range: { type: 'array', items: { type: 'integer' }, minItems: 2, maxItems: 2, description: 'view: [first, last] line; -1 is the end' },
+        file_text: str('create: the whole file'),
+        old_str: str('str_replace: exact text, without line numbers'),
+        new_str: str('str_replace: its replacement'),
+        insert_line: { type: 'integer', minimum: 0, description: 'insert: after this line (0: top)' },
+        insert_text: str('insert: the text'),
+        old_path: str('rename: from'),
+        new_path: str('rename: to'),
       },
       ['command'],
+    ),
+  },
+  {
+    name: 'memory_search',
+    executor: 'harness',
+    locks: false,
+    description: 'Search your memory files and archive by words.',
+    parameters: obj(
+      {
+        query: str('Words to look for'),
+        path: str('Optional folder'),
+      },
+      ['query'],
+    ),
+  },
+  {
+    name: 'memory_query',
+    executor: 'harness',
+    locks: false,
+    description: 'Files in a folder whose frontmatter matches, as table rows.',
+    parameters: obj(
+      {
+        path: str('The folder'),
+        where: { type: 'object', description: '{ key: value } or { key: { gt, lt, ne, contains } }' },
+        sort: str('A key, or "-key" for descending'),
+        cursor: str('From the previous page'),
+      },
+      ['path'],
     ),
   },
   {

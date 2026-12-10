@@ -26,6 +26,7 @@ test('a new agent’s first-turn prompt stays under 15k tokens', () => {
     policy: () => DEFAULT_POLICY,
     recordsOf: () => [],
     subjectAttrs: () => '',
+    archiveCount: () => 0,
     handles: new Map(),
     relationOf: () => 'owner',
     computers: new Map(),

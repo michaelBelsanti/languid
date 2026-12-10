@@ -4585,7 +4585,7 @@ const shownOutput = (tool: string, output: string | undefined, isError?: boolean
 /** Tools whose names mean nothing to a person, in plain words; any other tool shows its own name. chat.js has the same. */
 export const TOOL_LABEL: Record<string, string> = {
   xrpc: 'ATProto', web_fetch: 'Web page', web_search: 'Web search', send_message: 'Message', notify: 'Notification', task: 'Task',
-  memory: 'Memory', block_read: 'Memory', block_append: 'Memory', block_replace: 'Memory', block_rewrite: 'Memory', block_create: 'Memory', block_pin: 'Memory',
+  memory: 'Memory', memory_search: 'Memory', memory_query: 'Memory', block_read: 'Memory', block_append: 'Memory', block_replace: 'Memory', block_rewrite: 'Memory', block_create: 'Memory', block_pin: 'Memory',
   account_apps: 'Apps', account_records: 'Apps', account_record: 'Apps', account_write: 'Apps', account_undo: 'Apps',
 }
 const toolLabel = (tool: string) => (TOOL_LABEL[tool] ? esc(TOOL_LABEL[tool]) : `<code>${esc(tool)}</code>`)

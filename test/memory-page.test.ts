@@ -57,6 +57,13 @@ test('memory page: a summary line, two kit sections and one closed row per block
   assert.match(rest, /<li data-label="projects">[^]*?name="pinned" value="on">[^]*?Pin<\/button>/)
 })
 
+test('memory page: an Edit form with the text, on every file but read-only ones', () => {
+  const html = memoryPage({ agent: 'scout', handle: 'scout.test', blocks }).body
+  assert.match(html, /<details class="edit"><summary><svg[^]*?<\/svg>Edit<\/summary><form method="post" action="\/agents\/scout\/memory"><input type="hidden" name="action" value="edit"><input type="hidden" name="label" value="projects"><label for="edit-projects">projects\.md<\/label><textarea id="edit-projects" name="text"[^>]*>Launch\.\nWebsite\.<\/textarea>/)
+  const system = html.slice(html.indexOf('<li data-label="languid-system">'), html.indexOf('<li data-label="persona">'))
+  assert.doesNotMatch(system, /class="edit"/)
+})
+
 test('memory page: empty states and the notice', () => {
   const none = memoryPage({ agent: 'scout', handle: 'scout.test', blocks: [] }).body
   assert.match(none, /<p class="k-empty">Nothing pinned\.<\/p>/)

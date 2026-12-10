@@ -186,7 +186,21 @@ test('outside agents talk to an owner’s agents over MCP', { skip: skipWithoutS
   const note = await fetch(`${url}/mcp`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: '{"jsonrpc":"2.0","method":"notifications/initialized"}' })
   assert.equal(note.status, 202)
   const names = (await rpc(token, 'tools/list')).body.result.tools.map((x: any) => x.name).sort()
-  assert.deepEqual(names, ['find_agent', 'get_reply', 'list_agents', 'list_threads', 'read_thread', 'send_message', 'start_thread', 'whoami'])
+  assert.deepEqual(names, ['find_agent', 'get_reply', 'list_agents', 'list_revisions', 'list_threads', 'memory', 'memory_query', 'memory_search', 'read_thread', 'restore_revision', 'send_message', 'start_thread', 'whoami'])
+  // The memory files, as the owner: view, change, search, query, undo.
+  assert.match((await call(token, 'memory', { agent: entry.name, command: 'view' })).structuredContent.result, /ai\.languid\.file\/notes\.md/)
+  const made = await call(token, 'memory', { agent: entry.name, command: 'create', path: 'ai.languid.file/people/zed.md', file_text: '---\nhandle: zed.test\nrank: 3\n---\nPlays the oboe.' })
+  assert.equal(made.isError, false, JSON.stringify(made))
+  const found = (await call(token, 'memory_search', { agent: entry.name, query: 'oboe' })).structuredContent
+  assert.deepEqual(found.hits.map((x: { path: string }) => x.path), ['ai.languid.file/people/zed.md'])
+  const rows = (await call(token, 'memory_query', { agent: entry.name, path: 'people', where: { rank: { gte: 2 } } })).structuredContent
+  assert.deepEqual(rows.files.map((x: { props: unknown }) => x.props), [{ handle: 'zed.test', rank: 3 }])
+  await call(token, 'memory', { agent: entry.name, command: 'str_replace', path: 'people/zed.md', old_str: 'oboe', new_str: 'tuba' })
+  const revs = (await call(token, 'list_revisions', { agent: entry.name, path: 'people/zed.md' })).structuredContent.revisions
+  assert.equal(revs[0].via, 'api')
+  await call(token, 'restore_revision', { agent: entry.name, rkey: revs[0].rkey })
+  assert.match((await call(token, 'memory', { agent: entry.name, command: 'view', path: 'people/zed.md' })).structuredContent.result, /Plays the oboe\./)
+  assert.equal((await call(token, 'memory', { agent: entry.name, command: 'view', path: 'nope.md' })).isError, true)
   assert.equal((await rpc(token, 'nope')).body.error.code, -32601)
 
   assert.equal((await call(token, 'whoami')).structuredContent.did, alice.did)
@@ -341,6 +355,8 @@ test('outside agents talk to an owner’s agents over MCP', { skip: skipWithoutS
   assert.equal(tok.status, 200)
   const tokens = (await tok.json()) as any
   assert.equal(tokens.token_type, 'Bearer')
+  assert.equal(tokens.scope, 'agents')
+  assert.ok(!(await rpc(tokens.access_token, 'tools/list')).body.result.tools.some((x: { name: string }) => x.name === 'memory'), 'the agents scope has no memory tools')
 
   // The app's token works at /mcp, and nowhere else.
   assert.equal((await call(tokens.access_token, 'whoami')).structuredContent.did, alice.did)
@@ -357,6 +373,15 @@ test('outside agents talk to an owner’s agents over MCP', { skip: skipWithoutS
   // Revoking ends the app's sign-in.
   await fetch(`${url}/mcp/revoke`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token: fresh.refresh_token }) })
   assert.equal((await rpc(fresh.access_token, 'tools/list')).status, 401)
+
+  // The files scope: the memory tools only.
+  form.set('scope', 'files')
+  const filesAllowed = await fetch(`${url}/mcp/authorize`, { method: 'POST', redirect: 'manual', headers: { cookie, origin: url, 'content-type': 'application/x-www-form-urlencoded' }, body: form })
+  const code3 = new URL(filesAllowed.headers.get('location')!).searchParams.get('code')!
+  const ftok = (await (await exchange({ grant_type: 'authorization_code', code: code3, client_id, redirect_uri: redirect, code_verifier: verifier })).json()) as { scope: string; access_token: string }
+  assert.equal(ftok.scope, 'files')
+  assert.deepEqual((await rpc(ftok.access_token, 'tools/list')).body.result.tools.map((x: { name: string }) => x.name).sort(), ['list_revisions', 'memory', 'memory_query', 'memory_search', 'restore_revision'])
+  assert.deepEqual(((await (await fetch(`${url}/.well-known/oauth-protected-resource/mcp/files`)).json()) as { scopes_supported: string[] }).scopes_supported, ['files'])
 
   // Deny goes back to the app as access_denied.
   form.set('decision', 'deny')
