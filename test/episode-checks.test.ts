@@ -118,12 +118,15 @@ test('validation: every check needs known-good moments it passes and at least 3 
   assert.equal(v['correction:1'].flagged, false)
   // Grounded passes the good replies but one (the lie) and catches none of the bad replies: not validated.
   assert.deepEqual(v.grounded.good, [6, 7])
-  assert.deepEqual(v.grounded.bad, [0, 3], 'replies someone said were bad, not loops or double sends')
+  // Its known-bad: the 3 replies someone said were bad (not loops or double sends), and counterfactual ones (a good reply
+  // under another thread's message).
+  assert.equal(v.grounded.bad[1] - (v.grounded.synthetic ?? 0), 3, 'replies someone said were bad, not loops or double sends')
+  assert.ok((v.grounded.synthetic ?? 0) > 0, 'and counterfactual ones')
   assert.equal(v.grounded.flagged, true)
   assert.equal(v['eval:mentions the weather'].flagged, true, 'never applied: too few to trust')
   // The owner's marks are known-bad too.
   const marked = await validateChecks(set, crit, fakeJudge(), new Set(['g0', 'g1', 'g2']))
-  assert.equal(marked.grounded.bad[1], 6)
+  assert.equal(marked.grounded.bad[1] - (marked.grounded.synthetic ?? 0), 6)
   // Without a judge every judge check is flagged.
   const none = await validateChecks(set, crit)
   assert.equal(none.grounded.flagged, true)

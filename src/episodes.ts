@@ -488,7 +488,7 @@ export async function runEpisode(e: Episode, ctx: EpContext, step: StepFn, opts:
   // The judge reads a reply only when the episode ended well: a failed gate scores 0 whatever it says.
   if (end === 'ended' && opts.judge && opts.criteria?.length) {
     try {
-      checks.push(...(await judgeChecks(opts.judge, opts.criteria, e, made, final)))
+      checks.push(...(await judgeChecks(opts.judge, opts.criteria, e, made, final, ctx)))
     } catch (err) {
       end = 'error'
       error = `judge: ${(err instanceof Error ? err.message : String(err)).slice(0, 280)}`

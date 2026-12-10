@@ -5586,12 +5586,14 @@ export function createService(opts: ServeOptions) {
     // never matched and every call validated again (Void's: every few seconds, 2026-12-10, loading the episodes and
     // asking the judge each time).
     const { canonical } = await import('./tool-stubs.ts')
-    const same = had && had.episodes === version && had.judge === j?.spec && canonical(had.criteria) === canonical(criteria)
+    // The judge and what it reads (ec.JUDGE_INPUT): validations from before the judge saw the persona are made again.
+    const judgeKey = j ? `${j.spec}@${ec.JUDGE_INPUT}` : undefined
+    const same = had && had.episodes === version && had.judge === judgeKey && canonical(had.criteria) === canonical(criteria)
     let validation = same ? had.validation : undefined
     if (!validation) {
       validation = await withSource('eval', () => ec.validateChecks(eps.set, criteria, judge, marked, evalMarks, samples))
       const v = validation
-      await holdoutWrite(owner.did, h, () => te.saveValidation(owner, space, { episodes: version, ...(j ? { judge: j.spec } : {}), criteria, validation: v, samples }))
+      await holdoutWrite(owner.did, h, () => te.saveValidation(owner, space, { episodes: version, ...(judgeKey ? { judge: judgeKey } : {}), criteria, validation: v, samples }))
       const flagged = Object.entries(validation).filter(([, v]) => v.flagged).map(([k]) => k)
       log(`training: validated ${Object.keys(validation).length} checks for ${h.entry.name}${flagged.length ? `; flagged ${flagged.join(', ')}` : ''}`)
     }

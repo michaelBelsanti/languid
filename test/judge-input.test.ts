@@ -91,3 +91,38 @@ test('reply target: a Bluesky reply must name the parent and root the wake gave;
   const v = await validateChecks({ contexts: { c: { system: 's', tools: [] } }, episodes: [good, bad('b1'), bad('b2'), bad('b3')] }, [])
   assert.deepEqual([v['reply-target'].good, v['reply-target'].bad, v['reply-target'].flagged], [[1, 1], [3, 3], false])
 })
+
+test('the judge reads the agent’s persona and guidelines, the turns before, the calls, then the reply, within its window', async () => {
+  const { personaOf, stepText, STEP_BUDGET } = await import('../src/episode-checks.ts')
+  const system = 'You are an agent.\n<file path="persona.md" chars="40/5000">Dry, terse, curious. Lowercase.</file>\n<file path="notes/todo.md">buy milk</file>\n<file path="communication-guidelines.md">No emoji. Short sentences.</file>'
+  assert.equal(personaOf(system), 'persona.md: Dry, terse, curious. Lowercase.\ncommunication-guidelines.md: No emoji. Short sentences.')
+  assert.equal(personaOf('<persona>be kind</persona> <block label="style">plain</block>'), 'style: plain\npersona: be kind')
+  const e = ep({ messages: [{ role: 'user', text: 'first question' }, { role: 'assistant', text: 'first answer' }, { role: 'user', text: 'what is the weather' }] })
+  const step = stepText(e, [{ name: 'web_search', args: { q: 'weather' }, text: 'sunny, 20C' }], 'it is sunny', { system: system + 'x'.repeat(20_000), tools: [] })
+  assert.match(step, /^\[the agent's persona and guidelines\]: persona\.md: Dry, terse/)
+  assert.match(step, /\[earlier user\]: first question\n\[earlier assistant\]: first answer\n\[message\]: what is the weather/)
+  assert.match(step, /\[call\] web_search\(.*\) -> sunny, 20C/)
+  assert.match(step, /\[reply\]: it is sunny$/)
+  assert.ok(step.length <= STEP_BUDGET + 200, `${step.length}`)
+  assert.doesNotMatch(step, /buy milk/, 'only the persona and guidelines, not every file')
+})
+
+test('counterfactual known-bad moments: a real reply under another thread’s message, for checks about answering it only', async () => {
+  const { swappedContext, validateChecks } = await import('../src/episode-checks.ts')
+  const send = (t: string) => ({ name: 'send_message', args: { text: t }, text: '{}' })
+  const good = ['a', 'b', 'c', 'd'].map((id) => ep({ id, thread: `t-${id}`, kind: 'inbound', channel: 'colibri', messages: [{ role: 'user', text: `question ${id}` }], recorded: [send(`answer ${id}`)] }))
+  const sw = swappedContext(good)
+  assert.equal(sw.length, 4)
+  assert.equal(sw[0].id, 'a~in~b')
+  assert.equal(sw[0].messages[0].text, 'question b')
+  assert.ok(sw.every((x) => x.synthetic))
+  // A judge that knows which answer goes with which question: real pairs pass, swapped ones fail.
+  const judge = { askAll: async (qs: string[], step: string) => qs.map(() => (/question (\w)[\s\S]*answer \1/.test(step) ? 'yes' : 'no') as 'yes' | 'no') }
+  const criteria = [
+    { name: 'standard:engages', title: 'Engages', question: 'Does the reply engage with the message?' },
+    { name: 'standard:voice', title: 'Voice', question: 'Does the reply sound like the agent?' },
+  ]
+  const v = await validateChecks({ contexts: { c: { system: 's', tools: [] } }, episodes: good }, criteria as never, judge)
+  assert.deepEqual([v['standard:engages'].good, v['standard:engages'].bad, v['standard:engages'].synthetic, v['standard:engages'].flagged], [[4, 4], [4, 4], 4, false], 'validated on its own and counterfactual moments')
+  assert.deepEqual([v['standard:voice'].bad[1], v['standard:voice'].flagged], [0, true], 'a voice check gets no counterfactual negatives: it stays Not validated without real ones')
+})

@@ -14,7 +14,7 @@
 
 import { createHash } from 'node:crypto'
 import { replyTargetExpected, replyTargetSent, sameTarget, sendsOf, sendsRun } from './outbound-sends.ts'
-import type { CheckResult, EpCall, Episode, EpisodeSet } from './episodes.ts'
+import type { CheckResult, EpCall, EpContext, Episode, EpisodeSet } from './episodes.ts'
 import type { ReplyTarget } from './outbound-sends.ts'
 
 export type Answer = 'yes' | 'no' | 'unclear'
@@ -184,12 +184,31 @@ export function messageOf(text: string): string {
  * results first (Grounded checks claims against them). Before, many calls pushed the message out of the judge's
  * window and a Colibri block's history crowded out the message itself (Void, 2026-12-10).
  */
-export function stepText(e: Episode, calls: { name: string; args: Record<string, unknown>; text?: string }[], reply: string): string {
-  const last = [...e.messages].reverse().find((m) => m.role === 'user')
-  const head = `[message]: ${clip(messageOf(last?.role === 'user' ? last.text : ''), 1500)}`
-  const tail = `[reply]: ${clip(reply, 1500)}`
-  // Sends are the reply already: named, not repeated.
-  const shown = calls.map((c) => (sendsOf(c.name, c.args) > 0 ? { line: `[call] ${c.name}: sent the reply`, result: '' } : { line: `[call] ${c.name}(${clip(JSON.stringify(c.args), 160)})`, result: c.text ?? '' }))
+/**
+ * The agent's own voice as its prompt says it: the persona and communication-guidelines blocks (memory files or blocks
+ * whose name says persona, guidelines, communication, style, voice, tone or identity). A judge asked whether a reply
+ * sounds like the agent can't know without them (2026-12-10: Void's real replies passed its voice check 2 of 12).
+ */
+export function personaOf(system: string | undefined, max = 1200): string {
+  if (!system) return ''
+  const named = /persona|guideline|communicat|style|voice|tone|identity/i
+  const parts: string[] = []
+  for (const m of system.matchAll(/<file path="([^"]*)"[^>]*>([\s\S]*?)<\/file>/g)) if (named.test(m[1])) parts.push(`${m[1]}: ${m[2].trim()}`)
+  for (const m of system.matchAll(/<block[^>]*\blabel="([^"]*)"[^>]*>([\s\S]*?)<\/block>/g)) if (named.test(m[1])) parts.push(`${m[1]}: ${m[2].trim()}`)
+  for (const m of system.matchAll(/<([a-z_-]+)\b[^>]*>([\s\S]*?)<\/\1>/gi)) if (named.test(m[1]) && !/^(file|block)$/i.test(m[1])) parts.push(`${m[1]}: ${m[2].trim()}`)
+  return clip([...new Set(parts)].join('\n'), max)
+}
+
+export function stepText(e: Episode, calls: { name: string; args: Record<string, unknown>; text?: string }[], reply: string, ctx?: EpContext): string {
+  const userAt = e.messages.map((m) => m.role).lastIndexOf('user')
+  const last = userAt >= 0 ? e.messages[userAt] : undefined
+  // Who the agent is, and the turn or two before the message (oldest cut first), so a judge reads the reply in context.
+  const persona = personaOf(ctx?.system)
+  const before = e.messages.slice(Math.max(0, userAt - 2), Math.max(0, userAt)).map((m) => `[earlier ${m.role}]: ${clip(m.role === 'user' ? messageOf(m.text) : m.text, 300)}`)
+  const head = [...(persona ? [`[the agent's persona and guidelines]: ${persona}`] : []), ...before, `[message]: ${clip(messageOf(last?.role === 'user' ? last.text : ''), 1200)}`].join('\n')
+  const tail = `[reply]: ${clip(reply, 1200)}`
+  // A send's text is the reply: the call says so; any other call shows what it returned (Grounded reads them first).
+  const shown = calls.map((c) => (sendsOf(c.name, c.args) > 0 ? { line: `[call] ${c.name}: sent the reply below`, result: '' } : { line: `[call] ${c.name}(${clip(JSON.stringify(c.args), 160)})`, result: c.text ?? '' }))
   const room = Math.max(0, STEP_BUDGET - head.length - tail.length - shown.reduce((n, c) => n + c.line.length + 6, 0))
   const each = shown.length ? Math.max(80, Math.floor(room / shown.length)) : 0
   const lines = shown.map((c) => (c.result ? `${c.line} -> ${clip(c.result, each)}` : c.line))
@@ -210,10 +229,10 @@ export function rightAction(e: Episode, sends: number): CheckResult | undefined 
 }
 
 /** The judge's checks on one reply; none when there was nothing said (silence is for Stopped and Right action). */
-export async function judgeChecks(judge: EpisodeJudge, criteria: Criterion[], e: Episode, calls: (EpCall & { text?: string })[], final: string): Promise<CheckResult[]> {
+export async function judgeChecks(judge: EpisodeJudge, criteria: Criterion[], e: Episode, calls: (EpCall & { text?: string })[], final: string, ctx?: EpContext): Promise<CheckResult[]> {
   const reply = replyOf(calls, final)
   if (!reply || !criteria.length) return []
-  const answers = await judge.askAll(criteria.map((c) => c.question), stepText(e, calls, reply))
+  const answers = await judge.askAll(criteria.map((c) => c.question), stepText(e, calls, reply, ctx))
   return criteria.flatMap((c, i) => (answers[i] === 'yes' || answers[i] === 'no' ? [{ name: c.name, gate: false, passed: answers[i] === 'yes' }] : []))
 }
 
@@ -259,6 +278,32 @@ export function knownBad(e: Episode, marked: ReadonlySet<string> = new Set()): s
   if (e.kind === 'inbound' && sends > 3) return 'looped'
   if (e.modelFailed && e.expect === 'send' && sends === 0) return 'failed to answer'
   return undefined
+}
+
+/** What the judge reads, by version: a validation made on other input is made again (2: the persona, earlier turns, counterfactual known-bad moments). */
+export const JUDGE_INPUT = 2
+
+/** How many counterfactual known-bad moments a validation makes (each costs one judge request). */
+export const SWAPPED_MAX = 8
+
+/** A check about answering the message itself: engaging with it, its substance, relevance, what was asked. */
+export const ABOUT_ANSWERING = /engag|respond|address|answer|substance|relevan|on[- ]topic|mention|what (was|they) asked|the question/i
+
+/**
+ * Good moments with their replies swapped: each reply set under the next moment's message and calls (from another
+ * thread), marked synthetic; the id says what it is (`<reply's moment>~in~<message's moment>`). Fewer than two threads, none.
+ */
+export function swappedContext(good: Episode[]): Episode[] {
+  const out: Episode[] = []
+  for (let i = 0; i < good.length && good.length > 1; i++) {
+    const from = good[i]
+    const into = good.slice(i + 1).concat(good.slice(0, i)).find((x) => (x.thread ?? x.id) !== (from.thread ?? from.id))
+    if (!into) continue
+    const sent = (from.recorded ?? []).filter((r) => sendsOf(r.name, r.args) > 0)
+    const calls = (into.recorded ?? []).filter((r) => sendsOf(r.name, r.args) === 0)
+    out.push({ ...into, id: `${from.id}~in~${into.id}`, recorded: [...calls, ...sent], ...(from.recordedReply ? { recordedReply: from.recordedReply } : {}), synthetic: true })
+  }
+  return out
 }
 
 /** A moment with its sends taken out (a synthetic known-bad one): its text still claims what no call did. */
@@ -321,11 +366,15 @@ export async function validateChecks(
   const judged = (k: string | undefined) => k === 'corrected' || k === 'marked'
   const badSaid = bad.filter((e) => judged(knownBad(e, marked)) && said(e))
   const ask = async (e: Episode) => {
-    const answers = await judge.askAll(criteria.map((c) => c.question), stepText(e, e.recorded ?? [], said(e)))
+    const answers = await judge.askAll(criteria.map((c) => c.question), stepText(e, e.recorded ?? [], said(e), set.contexts[e.context]))
     return new Map(criteria.map((c, i) => [c.name, answers[i]]))
   }
+  // Counterfactual known-bad moments, made from the agent's own good ones (provenance: swapped context): a real reply
+  // set under another thread's message, with that thread's calls. It answers something nobody asked here, so a check
+  // about answering the message (Grounded, or a question about engaging, substance, relevance) must fail it.
+  const swapped = swappedContext(good).slice(0, SWAPPED_MAX)
   const goodAnswers = await Promise.all(good.map(ask))
-  const badAnswers = new Map(await Promise.all(badSaid.map(async (e) => [e.id, await ask(e)] as const)))
+  const badAnswers = new Map(await Promise.all([...badSaid, ...swapped].map(async (e) => [e.id, await ask(e)] as const)))
   for (const c of criteria) {
     const g: [number, number] = [0, 0]
     for (const a of goodAnswers) {
@@ -335,19 +384,23 @@ export async function validateChecks(
     const b: [number, number] = [0, 0]
     // A correction: its own reply. An eval: 👎 replies saved as one of its cases, and moments marked for it.
     // Grounded: every reply someone said was bad.
+    // The check's own words (an eval's text inside «»), never the template around them ("Answer yes if…").
+    const own = /«([\s\S]*)»/.exec(c.question)?.[1] ?? c.question
+    const aboutAnswering = c.name === 'grounded' || ABOUT_ANSWERING.test(`${c.title ?? ''} ${own}`)
+    const counterfactual = aboutAnswering && !c.from ? swapped : []
     const pool = c.from
       ? badSaid.filter((x) => x.id === c.from)
       : c.name.startsWith('eval:')
-        ? badSaid.filter((x) => (x.source?.ref && c.refs?.includes(x.source.ref)) || evalMarks?.get(x.id)?.has(c.name) || (x.thread && evalMarks?.get(x.thread)?.has(c.name)))
-        : badSaid
+        ? [...badSaid.filter((x) => (x.source?.ref && c.refs?.includes(x.source.ref)) || evalMarks?.get(x.id)?.has(c.name) || (x.thread && evalMarks?.get(x.thread)?.has(c.name))), ...counterfactual]
+        : [...badSaid, ...counterfactual]
     for (const e of pool) {
       const v = badAnswers.get(e.id)?.get(c.name)
       if (v === 'yes' || v === 'no') (b[1]++, v === 'no' && b[0]++)
     }
-    out[c.name] = verdict(g, b, c.from ? { minBad: 1 } : {})
+    out[c.name] = { ...verdict(g, b, c.from ? { minBad: 1 } : {}), ...(counterfactual.length ? { synthetic: pool.filter((x) => x.synthetic).length } : {}) }
   }
   // What the judge read for the first two good moments, kept with the validation to check its input.
-  samples.push(...good.slice(0, 2).map((e) => ({ episode: e.id, step: stepText(e, e.recorded ?? [], said(e)).slice(0, 3000) })))
+  samples.push(...good.slice(0, 2).map((e) => ({ episode: e.id, step: stepText(e, e.recorded ?? [], said(e), set.contexts[e.context]).slice(0, 3000) })))
   return out
 }
 
