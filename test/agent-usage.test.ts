@@ -33,3 +33,38 @@ test('usage totals reflect the retained snapshot rather than caching or summing 
   h.messages.pop()
   assert.equal(h.usageTotals().totalTokens, 10)
 })
+
+test('meter writes wait for their flush when LANGUID_METER_FLUSH_MS is set, then go in one write', async () => {
+  const { meteredModels, flushMeterWrites } = await import('../src/owners.ts')
+  const { createAssistantMessageEventStream } = await import('@earendil-works/pi-ai')
+  const saved = process.env.LANGUID_METER_FLUSH_MS
+  process.env.LANGUID_METER_FLUSH_MS = '60000'
+  try {
+    type Disk = { owners: Record<string, { spentUsd: number }> } & Record<string, unknown>
+    let disk: Disk = { pds: 'x', agents: {}, runners: {}, owners: { 'did:plc:o': { handle: 'o', createdAt: '', budgetUsd: 10, spentUsd: 0 } as { spentUsd: number } } }
+    let saves = 0
+    const read = () => JSON.parse(JSON.stringify(disk))
+    const save = (s: unknown) => ((disk = JSON.parse(JSON.stringify(s))), saves++)
+    const model = { provider: 'languid', id: 'inkling-2-small', api: 'openai-completions', cost: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 } }
+    const inner = {
+      streamSimple: () => {
+        const s = createAssistantMessageEventStream()
+        const message = { role: 'assistant', content: [], stopReason: 'stop', usage: { input: 1000, output: 100, cacheRead: 0, cost: { total: 0.01 } }, timestamp: 0 }
+        queueMicrotask(() => (s.push({ type: 'done', reason: 'stop', message } as never), s.end()))
+        return s
+      },
+    }
+    const m = meteredModels(inner as never, 'did:plc:o', read as never, save, () => undefined, () => false, 'a')
+    const first = (await m.streamSimple(model as never, { messages: [] } as never, {} as never).result()) as unknown as { languidCharge: { charged: number } }
+    await m.streamSimple(model as never, { messages: [] } as never, {} as never).result()
+    await new Promise((r) => setImmediate(r))
+    assert.ok(first.languidCharge?.charged > 0, 'the reply carries its charge at once')
+    assert.equal(saves, 0, 'nothing written yet')
+    flushMeterWrites()
+    assert.equal(saves, 1, 'both calls in one write')
+    assert.ok(disk.owners['did:plc:o'].spentUsd > first.languidCharge.charged * 1.5)
+  } finally {
+    if (saved === undefined) delete process.env.LANGUID_METER_FLUSH_MS
+    else process.env.LANGUID_METER_FLUSH_MS = saved
+  }
+})

@@ -179,6 +179,54 @@ export function budgetRefusal(state: StateView, did: string, model: { provider?:
 }
 
 /**
+ * How long meter writes wait to go to state.json together (LANGUID_METER_FLUSH_MS): every model call's charge was its
+ * own read, write and fsync of the whole file, the top host CPU cost left in the 2026-12-10 profiles. On the hosted
+ * service a second; elsewhere (tests, laptops) 0, written at once as before. The service flushes on stop.
+ */
+const meterFlushMs = () => Number(process.env.LANGUID_METER_FLUSH_MS ?? (process.env.FLY_APP_NAME ? 1000 : 0)) || 0
+const meterQueues = new Map<(s: State) => void, { read: () => State; changes: ((s: State) => void)[]; timer?: NodeJS.Timeout }>()
+
+/** Write every meter change waiting for its flush (on stop, and in tests). */
+export function flushMeterWrites() {
+  for (const [save, q] of meterQueues) {
+    clearTimeout(q.timer)
+    q.timer = undefined
+    const changes = q.changes.splice(0)
+    if (!changes.length) continue
+    const state = q.read()
+    for (const fn of changes) {
+      try {
+        fn(state)
+      } catch (e) {
+        console.error(`a meter change failed: ${e instanceof Error ? e.message : e}`)
+      }
+    }
+    save(state)
+  }
+}
+
+/** Apply `fn` to the state on disk and save it: at once, or with the others in this window. */
+function meterUpdate(read: () => State, save: (s: State) => void, fn: (s: State) => void) {
+  const ms = meterFlushMs()
+  if (!ms) {
+    const state = read()
+    fn(state)
+    save(state)
+    return
+  }
+  let q = meterQueues.get(save)
+  if (!q) meterQueues.set(save, (q = { read, changes: [] }))
+  q.changes.push(fn)
+  q.timer ??= setTimeout(() => {
+    try {
+      flushMeterWrites()
+    } catch (e) {
+      console.error(`meter writes failed: ${e instanceof Error ? e.message : e}`)
+    }
+  }, ms)
+}
+
+/**
  * The service's models, metered for one owner: calls are refused once their budget is spent, and
  * each call's cost is added to what they've spent when it ends (also when it fails or is stopped).
  * Every call, on the owner's own key too, is added to their usage (usage.ts) under `agent`.
@@ -213,12 +261,8 @@ export function meteredModels(models: Models, did: string, readState: () => Stat
     const stream = models.streamSimple(model, context, options)
     const done: Promise<any> | undefined = typeof (stream as any)?.result === 'function' ? stream.result() : undefined
     let counted = false
-    /** Change the state and save it: one read and one write for the meter and usage together. */
-    const update = (fn: (state: State) => void) => {
-      const state = readState()
-      fn(state)
-      saveState(state)
-    }
+    /** Change the state and save it: one read and one write for the meter and usage together (batched: meterUpdate). */
+    const update = (fn: (state: State) => void) => meterUpdate(readState, saveState, fn)
     done
       ?.then((message) => {
         const usage = message?.usage
@@ -227,6 +271,10 @@ export function meteredModels(models: Models, did: string, readState: () => Stat
         let charged = ownKey ? 0 : managedPrice(cost)
         const used = !!usage && !!(cost || toks.input || toks.output)
         if (!step && !used) return
+        // The charge goes on the reply now (src/store.ts persistAssistant writes it next); the state may follow a moment later.
+        const seen = peek().owners?.[did]
+        if (seen?.noMarkup && !ownKey) charged = managedPrice(cost, seen)
+        if (used) Object.assign(message, { languidCharge: { cost, charged: seen ? charged : 0 } })
         update((state) => {
           if (step) {
             meterStep(state, did, agent, { ...toks, failed: message?.stopReason === 'error' || message?.stopReason === 'aborted' })
@@ -234,9 +282,6 @@ export function meteredModels(models: Models, did: string, readState: () => Stat
           } else meterCall(state, did, agent, toks)
           if (!used) return
           const o = state.owners?.[did]
-          if (o?.noMarkup && !ownKey) charged = managedPrice(cost, o)
-          // Kept on the reply's record (src/store.ts persistAssistant), which is written after this runs.
-          Object.assign(message, { languidCharge: { cost, charged: o ? charged : 0 } })
           if (o && charged) {
             o.spentUsd = (o.spentUsd ?? 0) + charged
             o.providerCostUsd = (o.providerCostUsd ?? 0) + cost
