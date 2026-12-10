@@ -55,7 +55,7 @@ impl AssetSource for Assets {
             "image.svg" => Some(include_bytes!("../assets/image.svg").as_slice().into()),
             "x.svg" => Some(include_bytes!("../assets/x.svg").as_slice().into()),
             "chat.svg" => Some(include_bytes!("../assets/chat.svg").as_slice().into()),
-            "asking.svg" => Some(include_bytes!("../assets/asking.svg").as_slice().into()),
+            "shell-up.svg" => Some(include_bytes!("../assets/shell-up.svg").as_slice().into()),
             _ => None,
         })
     }
@@ -1793,7 +1793,7 @@ impl Languid {
                 .items_center()
                 .gap(px(S2))
                 .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(name))
-                // The shell says its state: turning while it runs, asking while it waits on you, X when it failed.
+                // The shell says its state: turning while it runs, the Inbox icon while it waits on you, X when it failed.
                 .when_some(th.state.clone(), |d, s| d.child(shell_state(&s, t)))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.view = View::Chat;
@@ -1857,7 +1857,7 @@ impl Languid {
                     .gap(px(S2))
                     .text_size(px(T_SM))
                     .text_color(t.muted)
-                    .child(svg().path("asking.svg").size(px(16.)).text_color(t.fg))
+                    .child(svg().path("inbox.svg").size(px(16.)).text_color(t.fg))
                     .when(inbox, |d| d.child(div().font_family(DISPLAY).text_color(t.fg).child(self.label(&a.agent))).child("·"))
                     .child(what),
             )
@@ -1988,7 +1988,7 @@ impl Languid {
                         .py(px(S3))
                         .border_b_1()
                         .border_color(t.hair)
-                        .child(svg().path("asking.svg").size(px(20.)).flex_none().text_color(t.fg))
+                        .child(svg().path("inbox.svg").size(px(20.)).flex_none().text_color(t.fg))
                         .child(
                             div()
                                 .flex_1()
@@ -2251,7 +2251,10 @@ impl Languid {
                     .justify_between()
                     .gap(px(S3))
                     .child(self.label(a))
-                    .when_some(self.agent_states.get(a).cloned(), |d, s| d.child(shell_state(&s, t)))
+                    // In a list of agents, the one waiting shows its shell with the head up.
+                    .when_some(self.agent_states.get(a).cloned(), |d, s| {
+                        d.child(if s == "waiting" { svg().path("shell-up.svg").w(px(26.)).h(px(19.)).flex_none().text_color(t.fg).into_any_element() } else { shell_state(&s, t) })
+                    })
                     .on_click(cx.listener(move |this, _, _, cx| this.choose_agent(name.clone(), cx)))
             });
             switcher = switcher.child(deferred(
@@ -2545,8 +2548,8 @@ impl Languid {
                     .gap(px(S2))
                     .text_size(px(T_SM))
                     .text_color(t.muted)
-                    // A question means you: the asking icon while an action waits, else the turning shell.
-                    .when(live.waiting.is_some(), |d| d.text_color(t.fg).child(svg().path("asking.svg").size(px(18.)).text_color(t.fg)))
+                    // The Inbox means you: its icon while an action waits, else the turning shell.
+                    .when(live.waiting.is_some(), |d| d.text_color(t.fg).child(svg().path("inbox.svg").size(px(18.)).text_color(t.fg)))
                     .when(live.waiting.is_none(), |d| d.child(running(t)))
                     .child(doing),
             );
@@ -2728,12 +2731,12 @@ fn arrive(key: String, fresh: bool, ms: u64, el: gpui::Div) -> gpui::AnyElement 
         .into_any_element()
 }
 
-/// A state's glyph (Foot and shell rule 1): the spiral turning while it runs, the asking icon
-/// while it waits on you, an X when it failed; nothing when idle or done.
+/// A state's glyph (Foot and shell rules 1 and 2): the spiral turning while it runs, the Inbox
+/// icon while it waits on you, an X when it failed; nothing when idle or done.
 fn shell_state(state: &str, t: Theme) -> gpui::AnyElement {
     match state {
         "running" => running(t).into_any_element(),
-        "waiting" => svg().path("asking.svg").size(px(16.)).flex_none().text_color(t.fg).into_any_element(),
+        "waiting" => svg().path("inbox.svg").size(px(16.)).flex_none().text_color(t.fg).into_any_element(),
         "failed" => svg().path("x.svg").size(px(12.)).flex_none().text_color(t.muted).into_any_element(),
         _ => div().into_any_element(),
     }
