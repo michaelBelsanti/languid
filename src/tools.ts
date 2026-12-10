@@ -111,8 +111,7 @@ export const TOOL_PACKS = {
   feedback: { tools: ['feedback', 'feedback_share'], what: 'tell the Languid maintainer about a bug or idea; ask your owner to share your error reports' },
   evals: { tools: ['eval_propose'], what: 'propose changes to yourself that an eval run verified' },
   messaging: { tools: ['message_agent'], what: "message another Languid agent and get its reply" },
-  apps: { tools: ['account_apps', 'account_records', 'account_record', 'account_write', 'account_undo'], what: "your account's data in each app: read, change, undo" },
-  tiles: { tools: ['tile_publish'], what: 'answer with a small interactive web app (a Web Tile: a chart, a calculator, a game, an explainer), published to your account and run in the chat' },
+  apps: { tools: ['account_apps', 'account_records', 'account_record', 'account_write', 'account_undo', 'tile_publish'], what: "your account's data in each app: read, change, undo; tiles" },
 } as const
 export type PackId = keyof typeof TOOL_PACKS
 export const isPack = (x: unknown): x is PackId => typeof x === 'string' && Object.hasOwn(TOOL_PACKS, x)
@@ -477,7 +476,7 @@ export const TOOL_SPECS: Spec[] = [
     name: 'tile_publish',
     executor: 'harness',
     locks: false,
-    pack: 'tiles',
+    pack: 'apps',
     description:
       'Publish a Web Tile (https://webtil.es/llms.txt) to your own account as an ing.dasl.masl record: a small web app that carries all its files and runs cut off from the network. ' +
       'index.html is what runs; declare its charset and a <title>. Any HTML, CSS and JS works, loading only the tile\'s own files by path (/app.js): no CDN, remote font, image or fetch to anywhere else, and no localStorage that lasts. ' +
@@ -715,7 +714,7 @@ export const TOOL_SPECS: Spec[] = [
     name: 'load_tools',
     executor: 'harness',
     locks: false,
-    description: `Load a pack of tools into this thread. Packs: ${Object.entries(TOOL_PACKS).map(([id, p]) => `${id} (${p.tools.join(', ')}): ${p.what}`).join('; ')}.`,
+    description: `Load a tool pack into this thread: ${Object.entries(TOOL_PACKS).map(([id, p]) => `${id} (${p.tools.join(', ')}): ${p.what}`).join('; ')}.`,
     parameters: obj({ pack: { type: 'string', enum: Object.keys(TOOL_PACKS), description: 'The pack' } }, ['pack']),
   },
   {
