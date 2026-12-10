@@ -38,7 +38,7 @@ export const isCustomProvider = (provider: string | undefined) => !!provider?.st
 
 export type AuthStyle = 'x-api-key' | 'bearer'
 export const ANTHROPIC_VERSION = '2023-06-01'
-export const DEFAULT_CONTEXT = 200_000
+export const DEFAULT_CONTEXT = 128_000
 export const DEFAULT_MAX_TOKENS = 8_192
 const MAX_ENDPOINTS = 10
 const MAX_MODELS = 50
@@ -48,6 +48,18 @@ export const MAX_RESPONSE_BYTES = 64 * 1024 * 1024
 export interface EndpointModel {
   id: string
   name: string
+  /** The model's window as the server lists it (context_length, max_model_len, a Tinker base id's size), when it does. */
+  contextWindow?: number
+}
+
+/** A model's window from a /v1/models entry: the field vLLM, OpenRouter, LiteLLM or Tinker (its base_model id) fills. */
+export function listedWindow(m: Record<string, unknown>): number | undefined {
+  for (const k of ['context_length', 'max_model_len', 'context_window', 'max_input_tokens', 'max_context_length', 'input_token_limit']) {
+    const v = m[k]
+    if (typeof v === 'number' && Number.isInteger(v) && v >= 1024) return v
+  }
+  if (typeof m.base_model === 'string') return idWindow(m.base_model)
+  return undefined
 }
 
 interface Stored {
@@ -295,11 +307,20 @@ export async function discoverModels(root: string, style: AuthStyle, key: string
     const models = data
       .filter((m): m is { id: string; display_name?: unknown } => typeof (m as { id?: unknown } | null)?.id === 'string' && validModelId((m as { id: string }).id))
       .slice(0, MAX_MODELS)
-      .map((m) => ({ id: m.id, name: typeof m.display_name === 'string' && m.display_name.trim() ? m.display_name.trim().slice(0, 100) : m.id }))
+      .map((m) => {
+        const w = listedWindow(m as Record<string, unknown>)
+        return { id: m.id, name: typeof m.display_name === 'string' && m.display_name.trim() ? m.display_name.trim().slice(0, 100) : m.id, ...(w ? { contextWindow: w } : {}) }
+      })
     return models.length ? models : undefined
   } catch {
     return undefined
   }
+}
+
+/** The models a server lists; Tinker lists its own (with each checkpoint's base model) on its OpenAI path only. */
+export async function listModels(root: string, style: AuthStyle, key: string, f: FetchLike): Promise<EndpointModel[] | undefined> {
+  const tinker = /\/anthropic\/api$/.test(root) ? await discoverModels(root.replace(/\/anthropic\/api$/, '/oai/api'), 'bearer', key, f) : undefined
+  return tinker ?? (await discoverModels(root, style, key, f))
 }
 
 /** How long the test message may take: a fine-tuned checkpoint (Tinker's tinker://… sampler paths) loads on its first call, which takes longer than 30 seconds. */
@@ -361,17 +382,20 @@ function positiveInt(raw: string | number | undefined, fallback: number, label: 
 /** A Tinker checkpoint: a model fine-tuned for one agent (src/training.ts). */
 export const isTuned = (id: string) => id.startsWith('tinker://')
 
-/** The window Tinker serves every checkpoint trained so far with: Inkling 2 Mini's free id (`…:peft:65536:free`). */
-export const TINKER_CHECKPOINT_WINDOW = 65_536
+/** The window a Tinker base id names (`thinkingmachines/Inkling-2-Mini:peft:65536:free` → 65536). */
+export function idWindow(id: string): number | undefined {
+  const named = /^thinkingmachines\/[^:]+:(?:[^:]*:)*?(\d{4,8})(?::|$)/.exec(id)
+  return named ? Number(named[1]) : undefined
+}
 
 /**
- * A model's own context window, when its id says it: a Tinker base id names it (`…:peft:65536:free`), and a
- * checkpoint gets Tinker's window. The server's setting (200K unless set) only applies where the id says nothing:
- * a tuned Mini under the default would never compact before Tinker refused the prompt (2026-12-10: 79K > 65,536).
+ * A model's context window, best source first: what the server lists for it (a Tinker checkpoint's base model and
+ * tier: 64K free, more on paid ones), what its id names, else the server's setting. Never more than the setting, so an
+ * owner can always shrink it. (2026-12-10: under the 200K default, a tuned Mini never compacted before Tinker refused
+ * a 79K prompt.) A refusal that names a smaller window still wins at run time (src/model-windows.ts).
  */
-export function windowOf(id: string, server: number): number {
-  const named = /^thinkingmachines\/[^:]+:(?:[^:]*:)*?(\d{4,8})(?::|$)/.exec(id)
-  const own = named ? Number(named[1]) : isTuned(id) ? TINKER_CHECKPOINT_WINDOW : undefined
+export function modelWindow(m: EndpointModel, server: number): number {
+  const own = m.contextWindow ?? idWindow(m.id)
   return own ? Math.min(own, server) : server
 }
 
@@ -413,7 +437,7 @@ export function modelConfig(e: Stored, m: EndpointModel) {
     reasoning: e.reasoning,
     input: (e.images ? ['text', 'image'] : ['text']) as ('text' | 'image')[],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    contextWindow: windowOf(m.id, e.contextWindow),
+    contextWindow: modelWindow(m, e.contextWindow),
     maxTokens: e.maxTokens,
     // Anthropic-only extras off: other servers reject eager tool streaming, threads, strict tools and the 1h cache.
     compat: {
@@ -519,6 +543,8 @@ export class CustomEndpoints {
   private cache = new Map<string, Stored[]>()
   /** What each runtime was last given, so a changed list is registered again. */
   private applied = new WeakMap<object, string>()
+  /** When each server last had its model windows read (refreshWindows). */
+  private refreshed = new Map<string, number>()
   private dir: (did: string) => string
   /** Whether http:// and private-network servers may be added (self-hosting only). */
   readonly allowLocal: boolean
@@ -600,8 +626,38 @@ export class CustomEndpoints {
     for (const e of list) {
       this.register(runtime, e)
       await runtime.setRuntimeApiKey(CUSTOM_PREFIX + e.id, unseal(e.key))
+      if (e.models.some((m) => !m.contextWindow && !idWindow(m.id))) void this.refreshWindows(did, e.id)
     }
     this.applied.set(runtime, version)
+  }
+
+  /**
+   * Fill in the windows a server lists for its models, for a server saved before Languid read them (or a checkpoint
+   * trained since). Once a day at most per server; a change is saved and picked up by the next apply.
+   */
+  private async refreshWindows(did: string, id: string) {
+    const k = `${did}/${id}`
+    const last = this.refreshed.get(k)
+    if (last && Date.now() - last < 86_400_000) return
+    this.refreshed.set(k, Date.now())
+    try {
+      const e = this.read(did).find((x) => x.id === id)
+      if (!e) return
+      const found = await listModels(e.baseUrl, e.auth, unseal(e.key), this.f)
+      if (!found) return
+      let changed = false
+      const models = e.models.map((m) => {
+        const w = found.find((x) => x.id === m.id)?.contextWindow
+        if (!w || w === m.contextWindow) return m
+        changed = true
+        return { ...m, contextWindow: w }
+      })
+      if (!changed) return
+      const list = this.read(did)
+      this.write(did, list.map((x) => (x.id === id ? { ...x, models, updatedAt: new Date().toISOString() } : x)))
+    } catch (err) {
+      console.warn(`custom endpoint ${id}: reading model windows failed: ${err instanceof Error ? err.message : String(err)}`)
+    }
   }
 
   private async forget(runtime: ModelRuntime, provider: string) {
@@ -645,8 +701,13 @@ export class CustomEndpoints {
     const contextWindow = positiveInt(input.contextWindow, DEFAULT_CONTEXT, 'Context window', 10_000_000)
     const maxTokens = positiveInt(input.maxTokens, DEFAULT_MAX_TOKENS, 'Max output tokens', 1_000_000)
     if (!canSeal()) throw new EndpointError('This Languid server has no encryption key set, so it won’t store API keys.')
-    const found = await discoverModels(baseUrl, auth, key, this.f)
-    const models: EndpointModel[] = typed.length ? typed.map((id) => ({ id, name: found?.find((m) => m.id === id)?.name ?? id })) : (found ?? [])
+    const found = await listModels(baseUrl, auth, key, this.f)
+    const models: EndpointModel[] = typed.length
+      ? typed.map((id) => {
+          const f = found?.find((m) => m.id === id)
+          return { id, name: f?.name ?? id, ...(f?.contextWindow ? { contextWindow: f.contextWindow } : {}) }
+        })
+      : (found ?? [])
     if (!models.length) throw new EndpointError('The server doesn’t list its models at /v1/models. Type the model ids in Models.')
     const problem = await testCall(baseUrl, auth, key, models[0].id, this.f)
     if (problem) throw new EndpointError(`A test message to ${models[0].id} failed: ${problem}`)

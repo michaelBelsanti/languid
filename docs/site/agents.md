@@ -205,7 +205,7 @@ Instructions are your agent's system prompt: text the model reads at the start o
 
 ## What happens when a thread gets long
 
-Every model can read only so much text at once (its context window). When a thread nears that limit, Languid writes a summary of the older messages and sends the model the summary in their place. You still see every message in the thread. Before summarizing, Languid warns your agent so they can save anything important to their memory blocks.
+Every model can read only so much text at once (its context window). When a thread nears that limit, Languid writes a summary of the older messages and sends the model the summary in their place. You still see every message in the thread. Before summarizing, Languid warns your agent so they can save anything important to their memory blocks. If a model still turns a request down as too long, Languid summarizes to the size it names and tries once more.
 
 - **Summarize now:** type `/compact` in pi.
 - **Tune when:** [Settings → Long threads](/agent/settings?tab=threads#long-threads).

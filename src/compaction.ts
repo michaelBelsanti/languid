@@ -12,6 +12,7 @@
 //   - a summary in the first person with "lookup hints" for evicted details, and a
 //     memory-pressure warning so the agent saves what matters to its blocks before eviction.
 
+import { windowOf } from './model-windows.ts'
 import type { Message as PiMessage, Model, SystemMessage } from '@earendil-works/pi-ai'
 import type { AgentConfig } from './records.ts'
 
@@ -44,10 +45,11 @@ export interface CompactionSettings {
  * so compaction keeps the context inside it; a client can only shrink the window, never grow it.
  */
 export function compactionSettings(config: AgentConfig, model: Model<any>, clientWindow?: number): CompactionSettings {
-  const own = model.contextWindow || 128_000
+  const own = windowOf(model)
   const window = clientWindow && clientWindow > 0 ? Math.min(own, clientWindow) : own
   // Small windows: don't reserve or keep more than a fraction of the window.
-  const reserve = Math.min(config.compaction?.reserveTokens ?? DEFAULT_RESERVE_TOKENS, Math.floor(window * 0.25))
+  // Room for the reply: the model's own output limit when that's more, up to a third of the window.
+  const reserve = Math.min(Math.max(config.compaction?.reserveTokens ?? DEFAULT_RESERVE_TOKENS, model.maxTokens || 0), Math.floor(window * (model.maxTokens ? 0.33 : 0.25)))
   const keepRecent = Math.min(config.compaction?.keepRecentTokens ?? DEFAULT_KEEP_RECENT_TOKENS, Math.floor(window * 0.3))
   const threshold = window - reserve
   return { contextWindow: window, threshold, pressure: Math.floor(threshold * PRESSURE_SHARE), keepRecent }
@@ -196,7 +198,7 @@ export function serializeChunks(groups: PiMessage[][], budget: number): string[]
 
 /** Tokens a summarization request may spend on transcript, for a given summarizer model. */
 export function chunkBudget(model: Model<any>): number {
-  const window = model.contextWindow || 128_000
+  const window = windowOf(model)
   const output = Math.min(model.maxTokens || SUMMARY_MAX_TOKENS, SUMMARY_MAX_TOKENS)
   // Leave room for the instructions, the previous summary and the output.
   return Math.max(4_000, Math.floor((window - output - 4_000) * 0.8))

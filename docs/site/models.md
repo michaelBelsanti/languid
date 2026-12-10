@@ -146,7 +146,7 @@ Use this for a model you host yourself, or a gateway such as LiteLLM, that accep
    - **API key:** the key your server checks.
    - **Send the key as:** the `x-api-key` header, as Anthropic does, or an `Authorization: Bearer` header. Pick the one your server reads.
    - **Model ids:** the ids your server accepts, separated by commas. Leave it empty if the server lists its models at `GET /v1/models`.
-   - **Context window** and **Longest reply:** in tokens. They start at 200,000 and 8,192.
+   - **Context window** and **Longest reply:** in tokens. They start at 128,000 and 8,192. A model your server lists with its own window (`context_length` or `max_model_len` in `GET /v1/models`) uses that, up to this setting.
    - **The models can think before they answer:** turn this on only if the server accepts Anthropic's `thinking` setting.
    - **The models can read images:** turn this on if the models take images.
 3. Choose **Add server**. Languid sends a short test message to the first model, and saves the server only if the server answers. If the test fails, the page shows the error your server sent.
@@ -171,8 +171,8 @@ Inkling 2 Mini is free on Tinker: its id `thinkingmachines/Inkling-2-Mini:peft:6
 
 - **Server address:** `https://tinker.thinkingmachines.dev/services/tinker-prod/anthropic/api`
 - **API key:** your Tinker key, sent as `x-api-key`.
-- **Model ids:** each checkpoint's sampler path, such as `tinker://…:train:0/sampler_weights/000080`, or a base model such as `thinkingmachines/Inkling-2-Mini:peft:65536:free`. Tinker doesn't list models, so type them.
-- **Context window:** 65,536 for Inkling 2 Mini's free id and checkpoints trained on it.
+- **Model ids:** each checkpoint's sampler path, such as `tinker://…:train:0/sampler_weights/000080`, or a base model such as `thinkingmachines/Inkling-2-Mini:peft:65536:free`. Leave it empty to add every checkpoint you have.
+- **Context window:** each model's own, read from Tinker: the size its base model names (65,536 for Inkling 2 Mini's free id and its checkpoints; more on paid ones). Checkpoints trained after you add the server get theirs within a day.
 
 The Model menu lists checkpoints under **Tuned models**, by run and step (`void-neutral-v0 · step 150`), and offers each only to the agent it was trained for: the agent its training run names, or the agent whose name starts the checkpoint's name (`void-…` is for void). A checkpoint that names no agent is offered to all of them. Base models show by name, such as Inkling 2 Mini (free).
 

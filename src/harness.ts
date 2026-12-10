@@ -12,6 +12,7 @@
 //   - each reply is written (plus one tool.call record per call) before its calls run, and each
 //     tool result once its call ends. Nothing is held in memory between steps but the records.
 
+import { learnWindow, windowOf } from './model-windows.ts'
 import { createHash } from 'node:crypto'
 import type { AgentTool, ThinkingLevel } from '@earendil-works/pi-agent-core'
 import { clampThinkingLevel, createInitialSystemMessage, normalizeContext, PI_ATTRIBUTION, validateToolArguments, type AssistantMessage, type Model, type Models, type Tool, type ToolCall, type ToolResultMessage } from '@earendil-works/pi-ai'
@@ -70,14 +71,30 @@ export function isTransientModelError(message: string | undefined): boolean {
 
 /** The model refused the prompt as longer than its window ("prompt is too long: 79075 tokens > 65536 maximum"). */
 export function isContextOverflow(message: string | undefined): boolean {
-  return /prompt is too long|too long for (?:this|the) model|context.?(?:length|window) (?:exceeded|is|of)|maximum context length|exceeds? the (?:model'?s? )?(?:context|maximum)|too many (?:input )?tokens/i.test(message ?? '')
+  // Anthropic ("prompt is too long"), OpenAI and vLLM/OpenRouter ("maximum context length is", context_length_exceeded),
+  // Gemini ("input token count … exceeds the maximum"), Mistral ("too large for model with … maximum context length"),
+  // Bedrock ("input is too long"), llama.cpp ("exceeds the available context size"), and the plainer ones.
+  return /prompt is too long|input is too long|too long for (?:this|the) model|context_length_exceeded|maximum context length|context.?(?:length|window) (?:exceeded|of)|exceeds? (?:the )?(?:model'?s? )?(?:available )?(?:context|maximum)|too large for (?:the )?model|too many (?:input |prompt )?tokens|reduce the length of the (?:messages|prompt)/i.test(message ?? '')
 }
 
-/** The window a refusal names ("> 65536 maximum", "maximum context length is 65536"), when it names one. */
+/** The window a refusal names ("> 65536 maximum", "maximum context length is 65536", "(65536)"), when it names one. */
 export function overflowWindow(message: string | undefined): number | undefined {
-  const m = /(\d[\d,]{3,})\s*(?:tokens?\s*)?maximum|maximum context length (?:is|of)\s*(\d[\d,]{3,})|limit (?:is|of)\s*(\d[\d,]{3,})/i.exec(message ?? '')
-  const n = m ? Number((m[1] ?? m[2] ?? m[3]).replace(/,/g, '')) : Number.NaN
-  return Number.isFinite(n) && n > 0 ? n : undefined
+  const text = message ?? ''
+  const patterns = [
+    />\s*(\d[\d,]{3,})\s*(?:tokens?\s*)?maximum/i,
+    /maximum context length (?:is|of)\s*(\d[\d,]{3,})/i,
+    /(\d[\d,]{3,})\s*(?:tokens?\s*)?maximum context length/i,
+    /maximum number of tokens allowed\s*\(?\s*(\d[\d,]{3,})/i,
+    /available context size\s*\(?\s*(\d[\d,]{3,})/i,
+    /context (?:window|length|limit) (?:is|of)\s*(\d[\d,]{3,})/i,
+    /limit (?:is|of)\s*(\d[\d,]{3,})/i,
+  ]
+  for (const p of patterns) {
+    const m = p.exec(text)
+    const n = m ? Number(m[1].replace(/,/g, '')) : Number.NaN
+    if (Number.isFinite(n) && n > 0) return n
+  }
+  return undefined
 }
 
 /**
@@ -440,7 +457,7 @@ export class Harness extends AgentStore {
     // a client runs the turns on its own model (a different cache entirely).
     let summary: string | undefined
     let via: CompactResult['via'] = 'transcript'
-    const window = model.contextWindow || 128_000
+    const window = windowOf(model)
     if (opts.trigger !== 'overflow' && !opts.contextWindow && tokensBefore + summaryMaxTokens(model) + SUMMARY_REQUEST_TOKENS <= window) {
       const first = live[cut]
       const said = first.value.parts.filter((p) => p.type === 'text').map((p: any) => p.text).join('\n').trim()
@@ -718,6 +735,8 @@ export class ThreadTurn {
         if (last?.stopReason === 'error' && !this.aborted && !this.loop && !overflowed && isContextOverflow(last.errorMessage)) {
           overflowed = true
           const window = overflowWindow(last.errorMessage)
+          const m = this.h.model(this.thread)
+          if (window) learnWindow(m.provider, m.id, window)
           const r = await this.h.compact(this.thread, { trigger: 'overflow', signal: this.controller.signal, ...(window ? { contextWindow: window } : {}) }).catch((e: unknown) => ({ compacted: false, reason: e instanceof Error ? e.message : String(e) }))
           if (r.compacted) continue
         }
@@ -895,7 +914,7 @@ export class ThreadTurn {
    * placement, the owner's approval); a blocked or failed call gets an error result.
    */
   private async runCalls(message: AssistantMessage, calls: ToolCall[], signal: AbortSignal) {
-    const window = this.h.model(this.thread).contextWindow || 128_000
+    const window = windowOf(this.h.model(this.thread))
     const results = (r: { content?: any[]; details?: any; isError?: boolean }, call: ToolCall, durationMs?: number): ToolResultMessage => ({
       role: 'toolResult',
       toolCallId: call.id,

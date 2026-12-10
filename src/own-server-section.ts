@@ -43,7 +43,7 @@ function serverForm(v: Values, o: { allowLocal: boolean; id?: string; hint?: str
     `<label for="${p}-auth">Send the key as</label><select id="${p}-auth" name="auth"><option value="x-api-key"${bearer ? '' : ' selected'}>x-api-key header (Anthropic’s way)</option><option value="bearer"${bearer ? ' selected' : ''}>Authorization: Bearer header</option></select>` +
     `<label for="${p}-models">Model ids</label><input id="${p}-models" name="models" spellcheck="false" placeholder="Every model at /v1/models" value="${esc(v.models)}">` +
     `<div class="pair">` +
-    field('context', 'Context window (tokens)', `<input id="${p}-context" name="contextWindow" inputmode="numeric" placeholder="200000" value="${esc(v.contextWindow)}">`) +
+    field('context', 'Context window (tokens)', `<input id="${p}-context" name="contextWindow" inputmode="numeric" placeholder="128000" value="${esc(v.contextWindow)}">`) +
     field('max', 'Longest reply (tokens)', `<input id="${p}-max" name="maxTokens" inputmode="numeric" placeholder="8192" value="${esc(v.maxTokens)}">`) +
     `</div>` +
     `<label class="check"><input type="checkbox" name="reasoning"${v.reasoning ? ' checked' : ''}> The models can think before they answer</label>` +
