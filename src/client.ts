@@ -526,6 +526,11 @@ export class LanguidClient {
     return (await this.get<{ messages: (SystemMessage | Message)[] }>('ai.languid.agent.getContext', { thread, ...session })).messages
   }
 
+  /** A thread as apps draw it (src/app-view.ts): your messages, routine starts, task results, replies with their steps. */
+  async threadItems(thread: string) {
+    return this.get<{ items: import('./app-view.ts').AppItem[]; hidden: number }>('ai.languid.thread.getItems', { thread })
+  }
+
   /** The agent's threads, most recently active first. */
   async listThreads() {
     return (await this.get<{ threads: ThreadInfo[] }>('ai.languid.thread.list', {})).threads

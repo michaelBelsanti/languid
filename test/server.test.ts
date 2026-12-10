@@ -269,6 +269,9 @@ test('service records turns, compiles context, and runs tools', { skip: skipWith
   const shellResult = st.events.find((e) => e.type === 'tool_result' && e.tool === 'bash') as any
   assert.equal(shellResult.isError, true, 'writes are denied with approveWrites: false')
   assert.equal(fs.existsSync(marker2), false)
+  // Apps read the thread as items: the two tool calls fold into a count on the reply after them (src/app-view.ts).
+  const items = (await client.threadItems(thread)).items
+  assert.deepEqual(items.slice(-2).map((i) => (i.kind === 'reply' ? [i.kind, i.text, i.steps] : [i.kind])), [['reply', 'Checking.', 0], ['reply', 'There is one file.', 2]])
   const later = await client.getRun(started.run, 3)
   assert.equal(later.events[0].seq, 3, 'since skips seen events')
   // The run's turns are in the records: same thread, after the earlier turns.

@@ -226,6 +226,7 @@ import type { AgentActivity } from './signups.ts'
 import { describeRequest, describeScope, needsSignIn, onlySpaces, REQUEST_SCOPES, requestsOf, requestText, type ScopeChange } from './scope-change.ts'
 import { checkScopeChange, lexiconDoc, lexiconPublished } from './scope-check.ts'
 import { learnLexicon, postsToRead, recordCard, recordWrite } from './record-card.ts'
+import { approvalWords, routineWhen, type AppItem } from './app-view.ts'
 import type { CardNode } from './machine-card.ts'
 import { outsideApproval, outsideThread } from './thread-origin.ts'
 import { sweepTempFiles } from './durable.ts'
@@ -3728,6 +3729,13 @@ export function createService(opts: ServeOptions) {
         approval: permissionsOf(s),
       }
     },
+    // A thread as apps draw it: the owner's messages, routine starts, task results, and replies with their steps.
+    'ai.languid.thread.getItems': async ({ agent, thread }, caller) => {
+      const h = await store(agent, caller.did)
+      if (typeof thread !== 'string') throw invalid('thread must be a thread record key')
+      requireThread(h, thread)
+      return appItems(h, thread, caller.did)
+    },
     // The agent's threads, most recently active first (pi's /threads).
     'ai.languid.thread.list': async ({ agent }, caller) => ({ threads: (await store(agent, caller.did)).threadList({ runs: true }) }),
     // A thread as an ATIF trajectory (src/atif.ts), its task threads embedded: the owner's only, like every private read.
@@ -3784,9 +3792,13 @@ export function createService(opts: ServeOptions) {
     'ai.languid.approval.list': async ({ agent, thread }: ApprovalListParams, caller) => {
       const h = await store(agent, caller.did)
       if (thread !== undefined && typeof thread !== 'string') throw invalid('thread must be a thread record key')
+      // Who asks, as the web's cards say it: the handle for the owner's own account, else its name.
+      const who = isOwnAccountAgent(h.entry.agent.did, caller.did) ? h.entry.agent.handle : displayNameOf(h.entry)
       const approvals = pendingRequests(h, thread as string | undefined)
         .filter((r) => caller.via !== 'app' || !approvalWaiters.stream(r.uri))
         .map((r) => ({
+          // The card in words, so apps draw it and decide nothing (src/app-view.ts).
+          ...approvalWords(who, r.value),
           uri: r.uri,
           cid: r.cid,
           thread: r.value.thread,
@@ -8393,6 +8405,48 @@ export function createService(opts: ServeOptions) {
   }
 
   /** A thread's messages as the chat page shows them, with each assistant turn's tool calls and results. */
+  /**
+   * A thread as apps draw it (ai.languid.thread.getItems, src/app-view.ts): a routine's start is its name and goal,
+   * not the prompt the agent got; the agent's tool calls fold into a count on the reply that follows them.
+   */
+  function appItems(h: Harness, thread: string, viewer: string): { items: AppItem[]; hidden: number } {
+    const calls = new Map<string, number>()
+    for (const c of h.calls) calls.set(c.value.message, (calls.get(c.value.message) ?? 0) + 1)
+    const wakeups = new Map(h.recordsOf<Wakeup>(NSID.wakeup).map((w) => [w.uri, w]))
+    const machines = new Map(h.recordsOf<Machine>(NSID.machine).map((m) => [m.uri, m]))
+    const all: AppItem[] = []
+    let steps = 0
+    let last = ''
+    for (const m of h.messages) {
+      if (m.value.thread !== thread) continue
+      const text = m.value.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n').trim()
+      const at = m.value.createdAt
+      last = at
+      if (m.value.role === 'user') {
+        const w = m.value.wakeup ? wakeups.get(m.value.wakeup.uri) : undefined
+        const machine = w ? machines.get(w.value.source.uri) : undefined
+        if (w) all.push({ kind: 'routine', name: machine?.value.name || 'Routine', goal: w.value.prompt, at })
+        else if (m.value.task) {
+          const t = taskResult(h, m.value.task, text)
+          all.push({ kind: 'task', title: t.title, outcome: t.outcome, reply: t.reply, at })
+        } else all.push({ kind: 'you', text, at, ...(m.value.author === viewer ? {} : { from: h.handles.get(m.value.author) ?? m.value.author }) })
+        steps = 0
+        continue
+      }
+      // A message's words come before its own tool calls, so those count toward what it says next.
+      const error = m.value.stopReason === 'aborted' ? 'stopped' : m.value.stopReason === 'error' ? (m.value.errorMessage ?? 'the model call failed') : undefined
+      if (text || error) {
+        all.push({ kind: 'reply', text, at, steps, ...(error ? { error } : {}) })
+        steps = 0
+      }
+      steps += calls.get(m.rkey) ?? 0
+    }
+    // Steps after the last thing it said (a run that ended on a tool call): a reply with no words.
+    if (steps) all.push({ kind: 'reply', text: '', at: last, steps })
+    const hidden = Math.max(0, all.length - CHAT_ITEMS_SHOWN)
+    return { items: all.slice(hidden), hidden }
+  }
+
   function chatItems(h: Harness, thread: string, viewer: string): { items: ChatItem[]; hidden: number } {
     const all: ChatItem[] = []
     // This thread's calls by message, and their results by call: one pass over each, not one per message and call.
@@ -10832,7 +10886,8 @@ export function createService(opts: ServeOptions) {
   async function listWakeups(agent: string, did: string) {
     const machines = await machinesOf(await store(agent, did))
     return {
-      machines: machines.map(({ runs: _r, last, ...m }) => ({ ...m, ...(last ? { lastRun: { uri: last.wakeup.uri, thread: last.wakeup.value.thread, createdAt: last.wakeup.value.createdAt, status: last.status } } : {}) })),
+      // when: the trigger in words, for apps to show as it is (src/app-view.ts).
+      machines: machines.map(({ runs: _r, last, ...m }) => ({ ...m, when: routineWhen(m.value.trigger), ...(last ? { lastRun: { uri: last.wakeup.uri, thread: last.wakeup.value.thread, createdAt: last.wakeup.value.createdAt, status: last.status } } : {}) })),
     }
   }
   /** A Machine as an old schedule record, for ai.languid.run.list. */

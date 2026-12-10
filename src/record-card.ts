@@ -100,6 +100,12 @@ export async function learnLexicon(nsid: string, read: (nsid: string) => Promise
 
 // ---- the card ----
 
+/** What a record write would do, in words after "… would like to" ("reply on Bluesky"), for apps (src/app-view.ts). */
+export function recordQuestion(tool: string, argumentsJson: string): { verb: string; sub?: string } | undefined {
+  const w = recordWrite(tool, argumentsJson)
+  return w ? question(w) : undefined
+}
+
 /** Bluesky records with words of their own: what the agent would do, by method. */
 const KNOWN = new Set(['app.bsky.feed.post', 'app.bsky.feed.like', 'app.bsky.feed.repost', 'app.bsky.graph.follow', 'app.bsky.graph.block', 'app.bsky.actor.profile', 'app.bsky.feed.threadgate', 'app.bsky.feed.postgate'])
 
