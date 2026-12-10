@@ -2,6 +2,7 @@
 // (src/training.ts). Two line formats, mixed freely, one step per line:
 //
 //   step 12 loss 1.234                     text: "step N" then name/value pairs
+//   epoch 1 step 12/447 loss 3.21 (40s)    Tinker's: the step before the slash; times left out
 //   {"step": 12, "reward": 0.61, "components": {"stopped": 1, "grounded": 0.5}}
 //
 // In JSON, numbers become series by their key (mean_reward and the like become `reward`), and the parts of
@@ -11,7 +12,7 @@
 export type Point = { step: number; values: Record<string, number> }
 
 const STEP_KEYS = ['step', 'iteration', 'iter', 'global_step']
-const SKIP = new Set([...STEP_KEYS, 'time', 'timestamp', 'elapsed', 'wall_time', 'epoch_time', 'ts'])
+const SKIP = new Set([...STEP_KEYS, 'epoch', 'time', 'timestamp', 'elapsed', 'wall_time', 'epoch_time', 'ts'])
 const REWARD_ALIASES = new Set(['reward', 'mean_reward', 'reward_mean', 'avg_reward', 'rewards_mean'])
 const PART_KEYS = new Set(['components', 'reward_components', 'rewards', 'parts', 'reward_parts'])
 const NAME = /^[A-Za-z0-9][\w.:/ -]{0,63}$/
@@ -39,7 +40,8 @@ function fromJson(o: Record<string, unknown>): Point | undefined {
 function fromText(line: string): Point | undefined {
   const words = line.replace(/[,:=|]/g, ' ').split(/\s+/).filter(Boolean)
   const at = words.findIndex((w) => STEP_KEYS.includes(w.toLowerCase()))
-  const step = at >= 0 ? num(words[at + 1]) : undefined
+  // "12/447": the step, of how many.
+  const step = at >= 0 ? num(/^(\d+)(?:\/\d+)?$/.exec(words[at + 1] ?? '')?.[1]) : undefined
   if (step === undefined || !Number.isInteger(step) || step < 0) return undefined
   const values: Record<string, number> = {}
   for (let i = 0; i < words.length - 1; i++) {
@@ -51,7 +53,7 @@ function fromText(line: string): Point | undefined {
   return Object.keys(values).length ? { step, values } : undefined
 }
 
-/** Every step point in a trainer's log; lines that hold none (headers, warnings) are skipped. */
+/** Every step point in a trainer's log; lines that hold none (headers, warnings) are skipped. Throws when a non-empty log holds no points at all. */
 export function parseMetrics(text: string): Point[] {
   const out: Point[] = []
   for (const raw of text.split('\n')) {
@@ -66,6 +68,10 @@ export function parseMetrics(text: string): Point[] {
       }
     } else p = fromText(line)
     if (p) out.push(p)
+  }
+  if (!out.length && text.trim()) {
+    const sample = text.trim().split('\n')[0].slice(0, 120)
+    throw new Error(`no steps in that log: each line needs "step N" and a value, like "step 12 loss 1.23", "epoch 1 step 12/447 loss 3.21" or {"step": 12, "loss": 1.23}. Its first line: ${sample}`)
   }
   return out
 }

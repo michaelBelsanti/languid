@@ -4905,7 +4905,8 @@ export function createService(opts: ServeOptions) {
   type EvalAuthor = 'owner' | 'agent' | 'holdout'
   const evalAuthor = (v: unknown, fallback: EvalAuthor): EvalAuthor => (v === 'owner' || v === 'agent' || v === 'holdout' ? v : fallback)
   async function ownerEvals(agent: unknown, caller: Caller) {
-    const h = await store(agent, caller.did)
+    // The agent by its name or its handle (languid train and eval take either).
+    const h = await store(typeof agent === 'string' ? (agentNameOf(reads.view(), agent) ?? agent) : agent, caller.did)
     const owner = await ownerActor(caller.did)
     const evals = await import('./evals.ts')
     const readers = { owner, agent: h.session }
@@ -5095,6 +5096,24 @@ export function createService(opts: ServeOptions) {
   const agentModelOf = (h: Harness) => `${h.config.provider}/${h.config.model}`
 
   /**
+   * A write into an agent's holdout space for Training, as its owner. A sign-in from before the training collections
+   * were declared is refused (ScopeMissingError): the scope is kept for the owner's next sign-in, and the caller gets
+   * a clean 403 with where to sign in, never a 500.
+   */
+  const holdoutWrite = async <T>(ownerDid: string, h: Harness, fn: () => Promise<T>): Promise<T> => {
+    try {
+      return await fn()
+    } catch (e) {
+      if (!(e instanceof XrpcError && (e.error === 'ScopeMissingError' || /missing required scope/i.test(e.detail ?? e.message)))) throw e
+      const { TRAINING_SPACE_SCOPE } = await import('./oauth.ts')
+      keepScopes(ownerDid, [TRAINING_SPACE_SCOPE, 'blob:*/*'])
+      const link = h.entry.self && h.entry.agent.did === ownerDid ? scopeSignInUrl(h.entry.name) : `${serviceOrigin()}/`
+      log(`training: ${h.entry.name}'s owner's sign-in doesn't reach the training records; kept ${TRAINING_SPACE_SCOPE} for the next sign-in`)
+      throw new XrpcHttpError(403, 'SignInNeeded', `Your sign-in doesn't let Languid keep training records in ${h.entry.name}'s private space yet. Sign in again at ${link}, then run this again. A permission Languid has just added can take up to 11 minutes to be accepted.`)
+    }
+  }
+
+  /**
    * An agent's episode checks (src/episode-checks.ts): its judge, the questions (grounded, each rubric item of its
    * Standards, each owner correction) and each check's validation, made again when the episodes or questions change.
    */
@@ -5116,7 +5135,8 @@ export function createService(opts: ServeOptions) {
     let validation = same ? had.validation : undefined
     if (!validation) {
       validation = await withSource('eval', () => ec.validateChecks(eps.set, criteria, judge))
-      await te.saveValidation(owner, space, { episodes: eps.version, ...(j ? { judge: j.spec } : {}), criteria, validation })
+      const v = validation
+      await holdoutWrite(owner.did, h, () => te.saveValidation(owner, space, { episodes: eps.version, ...(j ? { judge: j.spec } : {}), criteria, validation: v }))
       const flagged = Object.entries(validation).filter(([, v]) => v.flagged).map(([k]) => k)
       log(`training: validated ${Object.keys(validation).length} checks for ${h.entry.name}${flagged.length ? `; flagged ${flagged.join(', ')}` : ''}`)
     }
@@ -5383,7 +5403,7 @@ export function createService(opts: ServeOptions) {
         throw invalid(e instanceof Error ? e.message : 'bad cases')
       }
       const label = typeof input?.label === 'string' ? input.label.slice(0, 80) : 'cases'
-      const rec = await te.saveEpisodes(owner, space, te.importKey(), set, { source: 'import', label })
+      const rec = await holdoutWrite(owner.did, h, () => te.saveEpisodes(owner, space, te.importKey(), set, { source: 'import', label }))
       log(`training: ${caller.handle ?? caller.did} imported ${rec.count} episodes for ${h.entry.name}`)
       return { count: rec.count, holdout: rec.holdout, kinds: rec.kinds }
     }
@@ -5405,7 +5425,7 @@ export function createService(opts: ServeOptions) {
     for (const k of Object.keys(all.contexts)) if (!used.has(k)) delete all.contexts[k]
     if (!all.episodes.length) return { count: 0, holdout: 0, kinds: {} }
     const rkey = `generated${channels?.length ? `-${[...channels].sort().join('-')}` : ''}`
-    const rec = await te.saveEpisodes(owner, space, rkey, all, { source: 'generated', label: channels?.length ? channels.join(', ') : 'all channels' })
+    const rec = await holdoutWrite(owner.did, h, () => te.saveEpisodes(owner, space, rkey, all, { source: 'generated', label: channels?.length ? channels.join(', ') : 'all channels' }))
     log(`training: ${caller.handle ?? caller.did} cut ${rec.count} episodes (${rec.holdout} held out) from ${threads.length} of ${h.entry.name}'s threads`)
     return { count: rec.count, holdout: rec.holdout, kinds: rec.kinds }
   }

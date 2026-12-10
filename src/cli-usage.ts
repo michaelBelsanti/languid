@@ -118,16 +118,7 @@ export const COMMANDS: Record<string, string[]> = {
     'languid eval gate <handle> [--trials 3]  your gated cases and the holdout; fails unless all pass',
     'languid eval list <handle>  the agent\'s cases and recent runs',
     'languid eval show <handle> <run>  one run, trial by trial',
-    'languid train work [once]                      train the runs you queue on the Training page, on Tinker (TINKER_API_KEY)',
-    'languid train sample <run> <case>… [--trials 4] [--model provider/model]  rollouts: trials in scratch copies, kept in the run\'s space',
-    'languid train data <run> [--sft | --pairs]  the run\'s rollouts, or its training data as JSONL',
-    'languid train log <agent> <run> [--metrics log] [--checkpoint name=tinker://…@step]… [--cost usd] [--status done] [--base id --method sft|rl]',
-    '    log any trainer\'s steps (loss, reward, reward parts) and checkpoints to a run on the Training page',
-    'languid train evaluate <run> [--current] [--trials 4]  score its checkpoints and the agent\'s model on held-out Standards and episodes',
-    'languid train episodes generate|list|export <agent> [--channel colibri]…  episodes from the agent\'s own threads (export: the training split)',
-    'languid train episodes import <agent> --cases cases.jsonl --context context.atif.json  hand-made episodes, all held out',
-    'languid train checks <agent>  validate its episode checks on what it really did; under 90% agreement is flagged',
-  'languid eval judge <handle> [provider/model]  show or set the agent\'s judge model (--default: for every agent)',
+    'languid eval judge <handle> [provider/model]  show or set the agent\'s judge model (--default: for every agent)',
     'languid eval export <handle> [--run <key>] [--since date] [--pairs] [--holdout]  trials as JSONL, for training',
     'languid eval holdout add <handle> <case.json | dir>…  held-out cases the agent can\'t read',
     'languid eval examine <handle> <case> [--by holdout|owner] [--practice 20] [--baseline <trials>]',
@@ -136,6 +127,17 @@ export const COMMANDS: Record<string, string[]> = {
     'languid eval fix <handle> <case>… [--budget 2] [--revert]  draft an instruction edit for the cases\' checks, test it, and propose it in the Inbox',
     '    every correction becomes a test: turn the last day of conversations into checks and practice',
     'languid eval results <handle> <run>  an eval run\'s pass rates, by case and check (from any signed-in computer)',
+  ],
+  train: [
+    'languid train work [once]                      train the runs you queue on the Training page, on Tinker (TINKER_API_KEY)',
+    'languid train sample <run> <case>… [--trials 4] [--model provider/model]  rollouts: trials in scratch copies, kept in the run\'s space',
+    'languid train data <run> [--sft | --pairs]  the run\'s rollouts, or its training data as JSONL',
+    'languid train log <handle> <run> [--metrics log] [--checkpoint name=tinker://…@step]… [--cost usd] [--status done] [--base id --method sft|rl]',
+    '    log any trainer\'s steps (loss, reward, reward parts) and checkpoints to a run on the Training page',
+    'languid train evaluate <run> [--current] [--trials 4]  score its checkpoints and the agent\'s model on held-out Standards and episodes',
+    'languid train episodes generate|list|export <handle> [--channel colibri]…  episodes from the agent\'s own threads (export: the training split)',
+    'languid train episodes import <handle> --cases cases.jsonl --context context.atif.json  hand-made episodes, all held out',
+    'languid train checks <handle>  validate its episode checks on what it really did; under 90% agreement is flagged',
   ],
   blocks: ['languid blocks <handle> [--json]  the agent\'s memory blocks'],
   records: ['languid records <handle> [collection] [--json] [--public]  what\'s stored in the agent\'s space (for developers)'],
@@ -213,7 +215,7 @@ const SECTIONS: [string, string[]][] = [
 ]
 
 /** Commands handled under another command's help. */
-const HELP_ALIASES: Record<string, string> = { logout: 'login', whoami: 'login', disconnect: 'connect', telemetry: 'errors', machine: 'computer', wakeups: 'routines', switch: 'account', use: 'account' }
+const HELP_ALIASES: Record<string, string> = { training: 'train', logout: 'login', whoami: 'login', disconnect: 'connect', telemetry: 'errors', machine: 'computer', wakeups: 'routines', switch: 'account', use: 'account' }
 
 /** Every word src/main.ts takes as a command, aliases included. */
 export const COMMAND_NAMES: ReadonlySet<string> = new Set([...Object.keys(COMMANDS), ...Object.keys(HELP_ALIASES)])

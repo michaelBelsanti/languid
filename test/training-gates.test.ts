@@ -174,3 +174,19 @@ test('the Training page counts each agent’s cases by source', async () => {
   assert.match(html, /97 episodes · 69 held out · 12 held-out Standards/)
   assert.match(html, /40 from threads[\s\S]*54 imported[\s\S]*3 bad replies/)
 })
+
+test('trainer logs: Tinker’s "epoch 1 step 12/447 loss 3.21 (40s)", and a log with no steps fails loudly', () => {
+  const tinker = ['Loading data…', 'epoch 1 step 12/447 loss 3.21 (40s)', 'epoch 1 step 13/447 loss 3.05 (41s)'].join('\n')
+  assert.deepEqual(parseMetrics(tinker), [{ step: 12, values: { loss: 3.21 } }, { step: 13, values: { loss: 3.05 } }])
+  assert.throws(() => parseMetrics('Loading data…\nall done'), /no steps in that log[\s\S]*Loading data/)
+  assert.deepEqual(parseMetrics('\n\n'), [])
+})
+
+test('the command line knows train and training, with their own help', async () => {
+  const usage = await import('../src/cli-usage.ts')
+  assert.ok(usage.COMMAND_NAMES.has('train'))
+  assert.ok(usage.COMMAND_NAMES.has('training'))
+  assert.equal(usage.helpTopic('training'), 'train')
+  assert.match(usage.commandHelp('train'), /languid train episodes import <handle>/)
+  assert.doesNotMatch(usage.commandHelp('eval'), /languid train/)
+})
