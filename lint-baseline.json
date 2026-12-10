@@ -3,7 +3,7 @@
     "correctness/noUnusedVariables": 2,
     "languid/silentCatch": 131,
     "suspicious/noEmptyBlockStatements": 251,
-    "suspicious/noExplicitAny": 1429
+    "suspicious/noExplicitAny": 1428
   },
   "files": {
     "packages/pi-languid/index.ts": {
@@ -517,7 +517,7 @@
       "suspicious/noExplicitAny": 13
     },
     "test/e2e.test.ts": {
-      "suspicious/noExplicitAny": 2
+      "suspicious/noExplicitAny": 1
     },
     "test/eval-lexicons.test.ts": {
       "suspicious/noExplicitAny": 2
