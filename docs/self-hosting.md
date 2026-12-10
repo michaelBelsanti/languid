@@ -17,7 +17,7 @@ docker login atcr.io    # your handle, and an app password from your PDS's setti
 ./selfhost/install.sh
 ```
 
-The installer runs the published image, `atcr.io/languid.ai/languid`, from ATCR, the atproto container registry, which needs that sign-in. Without it, the installer builds the image from your checkout instead, which takes a few minutes. `--build` always builds; `--pull` goes back to the published image.
+The installer runs the published image, `atcr.io/languid.ai/languid`, from ATCR, the atproto container registry, which needs that sign-in. Each Languid release updates it. Without it, the installer builds the image from your checkout instead, which takes a few minutes. `--build` always builds; `--pull` goes back to the published image.
 
 The installer asks five things: your PDS's address, its admin password, the address you'll open Languid at, a model, and which account owns this Languid. Then it starts Languid in a Docker container named `languid`, and makes you a first agent, `scout`.
 

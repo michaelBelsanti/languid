@@ -81,19 +81,12 @@ deploy: _clean check deploy-host restart-local-runner
 # Waits its turn behind another deploy; if origin/main moved meanwhile, deploys that (deploy/fly/locked.sh)
 deploy-host: _clean _preflight
     DEPLOY_RECIPE=deploy-host DEPLOY_APP={{host_app}} deploy/fly/locked.sh sh -c 'fly deploy . -a {{host_app}} --config deploy/fly/host.toml --image-label {{label}} --depot=true && node scripts/smoke.ts https://languid.ai --version {{trim_start_match(label, "git-")}}'
+    @# The self-host image, from the same commit, in the background: never fails or slows the deploy.
+    -deploy/publish-image.sh {{label}} --background
 
 # Build and push the self-host image from origin/main to ATCR (atproto's container registry), as the Languid account: <image>:git-<commit> and :latest. Needs ATCR_APP_PASSWORD in the secrets source (an app password of LANGUID_BRAND_HANDLE's account)
 publish-image: _clean
-    #!/usr/bin/env sh
-    set -eu
-    image="{{selfhost_image}}"
-    user=$(deploy/secrets.sh get LANGUID_BRAND_HANDLE 2>/dev/null) || { echo "no LANGUID_BRAND_HANDLE in the secrets source" >&2; exit 1; }
-    token=$(deploy/secrets.sh get ATCR_APP_PASSWORD 2>/dev/null) || { echo "no ATCR_APP_PASSWORD in the secrets source: make an app password for $user (Settings → Privacy and security → App passwords), then: just secrets set ATCR_APP_PASSWORD" >&2; exit 1; }
-    printf '%s' "$token" | docker login "${image%%/*}" -u "$user" --password-stdin >/dev/null
-    docker build -f deploy/selfhost/Dockerfile --build-arg LANGUID_COMMIT="$(git rev-parse --short=12 HEAD)" -t "$image:{{label}}" -t "$image:latest" .
-    docker push "$image:{{label}}"
-    docker push "$image:latest"
-    echo "published $image:{{label}} and :latest"
+    LANGUID_IMAGE={{selfhost_image}} deploy/publish-image.sh {{label}}
 
 # Deploy the PDS (rarely needed: it doesn't run languid code)
 deploy-pds: _clean
