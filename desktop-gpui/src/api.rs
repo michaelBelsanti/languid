@@ -147,6 +147,9 @@ pub struct Session {
     /// Each agent's handle by name, for its pages' addresses.
     #[serde(default, rename = "agentHandles")]
     pub agent_handles: std::collections::HashMap<String, String>,
+    /// What to call each agent (the web's switcher label). Older services leave it out.
+    #[serde(default, rename = "agentLabels")]
+    pub agent_labels: std::collections::HashMap<String, String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -368,6 +371,9 @@ pub struct RunStatus {
     pub partial: Option<String>,
     #[serde(default)]
     pub error: Option<String>,
+    /// Stopped by the owner (Stop), not failed.
+    #[serde(default)]
+    pub stopped: bool,
 }
 
 #[derive(Clone)]
@@ -462,6 +468,12 @@ impl Client {
     /// Allow or deny one waiting action.
     pub fn answer(&self, agent: &str, request: &str, approved: bool) -> Result<()> {
         self.post("ai.languid.approval.answer", json!({ "agent": agent, "request": request, "approved": approved, "via": "desktop" }))?;
+        Ok(())
+    }
+
+    /// Stop a run, as Stop does in the chat.
+    pub fn stop(&self, run: &str) -> Result<()> {
+        self.post("ai.languid.agent.stopRun", json!({ "run": run }))?;
         Ok(())
     }
 

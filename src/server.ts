@@ -3819,8 +3819,12 @@ export function createService(opts: ServeOptions) {
     const o = state.owners?.[caller.did]
     const budget = o?.budgetUsd !== undefined ? { budgetUsd: o.budgetUsd, spentUsd: Number((o.spentUsd ?? 0).toFixed(4)) } : {}
     // agentHandles: each agent's handle by name, so `languid chat <handle>` needs no describe per agent.
-    const agentHandles = Object.fromEntries(Object.values(state.agents).filter((a) => a.owner === caller.did).map((a) => [a.name, a.agent.handle]))
-    return { did: caller.did, handle: caller.handle, via: caller.via, agents: agentsOf(state, caller.did), agentHandles, ...budget }
+    const mine = Object.values(state.agents).filter((a) => a.owner === caller.did)
+    const agentHandles = Object.fromEntries(mine.map((a) => [a.name, a.agent.handle]))
+    // agentLabels: what an app calls each agent, as the web's switcher does: the handle for one on the owner's own
+    // account, else its display name or name. A self agent's name (cameron-stream) is a key, never shown (Cameron, 2026-12-09).
+    const agentLabels = Object.fromEntries(mine.map((a) => [a.name, isOwnAccountAgent(a.agent.did, caller.did) ? a.agent.handle : displayNameOf(a)]))
+    return { did: caller.did, handle: caller.handle, via: caller.via, agents: agentsOf(state, caller.did), agentHandles, agentLabels, ...budget }
   }
 
   // The owner's model connections, as Model connections (/settings/models) shows them, for

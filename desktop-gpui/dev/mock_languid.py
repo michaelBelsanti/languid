@@ -83,6 +83,8 @@ REPLY = "Here's a short plan.\n\nMonday, finish the desktop app's chat view. Tue
 
 
 def run_status(run: dict, since: int) -> dict:
+    if run.get("stopped"):
+        return {"run": run["id"], "thread": run["thread"], "status": "error", "error": "stopped", "stopped": True, "events": [], "next": since}
     elapsed = time.time() - run["started"]
     events = [{"seq": 0, "type": "tool_call", "tool": "read"}] if elapsed > 0.6 else []
     words = REPLY.split(" ")
@@ -130,7 +132,7 @@ class Handler(BaseHTTPRequestHandler):
         m = u.path.removeprefix("/xrpc/")
         with LOCK:
             if m == "ai.languid.session.get":
-                return self.send(200, {"did": "did:plc:mock", "handle": "cameron.example", "via": "session", "agents": list(THREADS)})
+                return self.send(200, {"did": "did:plc:mock", "handle": "cameron.example", "via": "session", "agents": list(THREADS), "agentHandles": {"scout": "scout.languid.ai", "void": "void.comind.network"}, "agentLabels": {"scout": "Scout", "void": "void"}})
             if m == "ai.languid.thread.list":
                 ts = sorted(THREADS.get(q.get("agent"), []), key=lambda t: t["updatedAt"], reverse=True)
                 return self.send(200, {"threads": [{k: t[k] for k in ("rkey", "name", "updatedAt")} for t in ts]})
@@ -164,6 +166,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, {"status": "done", "did": "did:plc:mock", "handle": "cameron.example", "token": TOKEN, "expiresAt": "2027-12-09T00:00:00Z"})
             if not self.authed():
                 return
+            if u.path == "/xrpc/ai.languid.agent.stopRun":
+                run = RUNS.get(b.get("run"))
+                if run:
+                    run["stopped"] = True
+                return self.send(200, {"stopped": bool(run)})
             if u.path == "/xrpc/ai.languid.routines.update":
                 for mm in MACHINES.get(b["agent"], []):
                     if mm["rkey"] == b["rkey"] and "enabled" in b:

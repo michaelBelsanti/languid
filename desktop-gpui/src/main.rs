@@ -22,7 +22,7 @@ use std::borrow::Cow;
 use std::time::Duration;
 use theme::*;
 
-actions!(languid, [Quit, NewThread]);
+actions!(languid, [Quit, NewThread, Stop]);
 
 struct Assets;
 
@@ -90,6 +90,7 @@ struct Languid {
     threads_open: bool,
     account_open: bool,
     agent_handles: std::collections::HashMap<String, String>,
+    agent_labels: std::collections::HashMap<String, String>,
     threads: Vec<ThreadInfo>,
     thread: Option<String>,
     turns: Vec<Turn>,
@@ -134,6 +135,7 @@ impl Languid {
             threads_open: true,
             account_open: false,
             agent_handles: Default::default(),
+            agent_labels: Default::default(),
             threads: vec![],
             thread: None,
             turns: vec![],
@@ -268,6 +270,7 @@ impl Languid {
                     this.agent = wanted.filter(|a| s.agents.contains(a)).or_else(|| s.agents.first().cloned());
                     this.agents = s.agents;
                     this.agent_handles = s.agent_handles;
+                    this.agent_labels = s.agent_labels;
                     this.watch_approvals(cx);
                     this.loading = false;
                     this.load_threads(true, cx);
@@ -451,7 +454,26 @@ impl Languid {
     fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.composer.read(cx).text();
         let (Some(client), Some(agent)) = (self.client.clone(), self.agent.clone()) else { return };
-        if text.trim().is_empty() || self.live.is_some() {
+        if text.trim().is_empty() {
+            return;
+        }
+        // While the agent works, a message joins the run in progress (the service queues it).
+        if self.live.as_ref().is_some_and(|l| !l.run.is_empty()) {
+            self.composer.update(cx, |c, cx| c.clear(window, cx));
+            self.turns.push(Turn::User(text.clone()));
+            self.scroll.scroll_to_bottom();
+            cx.notify();
+            let thread = self.thread.clone();
+            let task = cx.background_executor().spawn(async move { client.send(&agent, thread.as_deref(), &text) });
+            cx.spawn(async move |this, cx| {
+                if let Err(e) = task.await {
+                    let _ = this.update(cx, |this, cx| this.fail(e, cx));
+                }
+            })
+            .detach();
+            return;
+        }
+        if self.live.is_some() {
             return;
         }
         self.composer.update(cx, |c, cx| c.clear(window, cx));
@@ -547,7 +569,7 @@ impl Languid {
                         let done = status.status != "running";
                         if done {
                             this.live = None;
-                            if status.status == "error" {
+                            if status.status == "error" && !status.stopped && status.error.as_deref() != Some("stopped") {
                                 this.error = Some(status.error.unwrap_or_else(|| "The run failed.".into()));
                             }
                             this.load_threads(false, cx);
@@ -669,6 +691,28 @@ impl Languid {
                 });
             }),
         }
+    }
+
+    /// Stop the run in this thread (Stop, or Escape).
+    fn stop(&mut self, _: &Stop, _: &mut Window, cx: &mut Context<Self>) {
+        let (Some(client), Some(live)) = (self.client.clone(), self.live.as_ref()) else { return };
+        if live.run.is_empty() {
+            return;
+        }
+        let run = live.run.clone();
+        let task = cx.background_executor().spawn(async move { client.stop(&run) });
+        cx.spawn(async move |this, cx| {
+            if let Err(e) = task.await {
+                let _ = this.update(cx, |this, cx| this.fail(e, cx));
+            }
+        })
+        .detach();
+    }
+
+    /// What to call an agent: its handle when it's your own account, else its display name or
+    /// name, as the web says it. A self agent's name (cameron-stream) is a key, never shown.
+    fn label(&self, agent: &str) -> String {
+        self.agent_labels.get(agent).cloned().unwrap_or_else(|| agent.to_string())
     }
 
     fn thread_name(&self) -> String {
@@ -1041,7 +1085,7 @@ impl Languid {
             Some(c) => format!("{} on {c}", a.tool),
             None => a.tool.clone(),
         };
-        let sentence = a.intention.clone().filter(|s| !s.trim().is_empty()).unwrap_or_else(|| format!("{} would like to use {}", a.agent, a.tool));
+        let sentence = a.intention.clone().filter(|s| !s.trim().is_empty()).unwrap_or_else(|| format!("{} would like to use {}", self.label(&a.agent), a.tool));
         let details = a.details();
         let id = |k: &str| SharedString::from(format!("{k}-{}", a.uri));
         let (yes, no, open) = (a.clone(), a.clone(), a.clone());
@@ -1061,7 +1105,7 @@ impl Languid {
                     .text_size(px(T_SM))
                     .text_color(t.muted)
                     .child(svg().path("asking.svg").size(px(16.)).text_color(t.fg))
-                    .when(inbox, |d| d.child(div().font_family(DISPLAY).text_color(t.fg).child(a.agent.clone())).child("·"))
+                    .when(inbox, |d| d.child(div().font_family(DISPLAY).text_color(t.fg).child(self.label(&a.agent))).child("·"))
                     .child(what),
             )
             .child(div().text_color(t.fg).child(sentence))
@@ -1176,7 +1220,7 @@ impl Languid {
                             .text_size(px(D_SM))
                             .text_color(t.fg)
                             .cursor_pointer()
-                            .child(agent.clone())
+                            .child(self.label(&agent))
                             .on_click({
                                 let agent = agent.clone();
                                 cx.listener(move |this, _, _, cx| {
@@ -1377,7 +1421,7 @@ impl Languid {
 
     /// The header: the agent switcher, a slash, then the thread (or the agent page's name).
     fn render_header(&mut self, page: Option<&'static str>, t: Theme, cx: &mut Context<Self>) -> impl IntoElement {
-        let agent = self.agent.clone().unwrap_or_else(|| "No agent".into());
+        let agent = self.agent.as_deref().map(|a| self.label(a)).unwrap_or_else(|| "No agent".into());
         let mut switcher = div()
             .relative()
             .child(
@@ -1410,7 +1454,7 @@ impl Languid {
                     .when(on, |d| d.bg(t.tint2))
                     .hover(move |s| s.bg(t.tint2))
                     .cursor_pointer()
-                    .child(a.clone())
+                    .child(self.label(a))
                     .on_click(cx.listener(move |this, _, _, cx| this.choose_agent(name.clone(), cx)))
             });
             switcher = switcher.child(deferred(
@@ -1474,7 +1518,7 @@ impl Languid {
                     .gap(px(S3))
                     .child(svg().path("shell.svg").size(px(24.)).text_color(t.faint))
                     .child(div().text_color(t.muted).text_size(px(T_MD)).child(match &self.agent {
-                        Some(a) => format!("Write to {a} to start a thread."),
+                        Some(a) => format!("Write to {} to start a thread.", self.label(a)),
                         None => "You have no agents yet. Make one on languid.ai.".into(),
                     })),
             );
@@ -1596,7 +1640,9 @@ impl Languid {
             log = log.child(div().text_size(px(T_SM)).text_color(t.red).child(e.clone()));
         }
 
-        let can_send = self.live.is_none() && self.agent.is_some();
+        let empty = self.composer.read(cx).text().trim().is_empty();
+        let running = self.live.is_some();
+        let can_send = self.agent.is_some() && !empty && (!running || self.live.as_ref().is_some_and(|l| !l.run.is_empty()));
         div()
             .flex_1()
             .min_h_0()
@@ -1618,7 +1664,7 @@ impl Languid {
                         .p(px(S1))
                         .pl(px(S4))
                         .flex()
-                        .items_center()
+                        .items_end()
                         .gap(px(S2))
                         .rounded(px(R_PANEL))
                         .border_1()
@@ -1626,12 +1672,15 @@ impl Languid {
                         .text_size(px(T_MD))
                         .text_color(t.fg)
                         .line_height(px(22.))
-                        .child(div().flex_1().child(self.composer.clone()))
-                        .child(
+                        .child(div().flex_1().py(px(5.)).child(self.composer.clone()))
+                        .child(if running && empty {
+                            // The one filled pill becomes Stop while the agent works.
+                            primary("stop", "Stop", t).on_click(cx.listener(|this, _, window, cx| this.stop(&Stop, window, cx)))
+                        } else {
                             primary("send", "Send", t)
                                 .when(!can_send, |d| d.opacity(0.4).cursor_default())
-                                .on_click(cx.listener(|this, _, window, cx| this.send(window, cx))),
-                        ),
+                                .on_click(cx.listener(|this, _, window, cx| this.send(window, cx)))
+                        }),
                 ),
             )
     }
@@ -1708,6 +1757,7 @@ impl Render for Languid {
             .key_context("Languid")
             .track_focus(&self.focus)
             .on_action(cx.listener(Self::new_thread))
+            .on_action(cx.listener(Self::stop))
             .size_full()
             .bg(t.bg)
             .text_color(t.fg)
@@ -1748,6 +1798,7 @@ fn main() {
             cx.bind_keys([
                 KeyBinding::new(crate::primary_key!("q"), Quit, None),
                 KeyBinding::new(crate::primary_key!("n"), NewThread, None),
+                KeyBinding::new("escape", Stop, None),
             ]);
             cx.on_action(|_: &Quit, cx| cx.quit());
             cx.set_global(pick(cx.window_appearance()));
