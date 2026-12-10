@@ -76,7 +76,7 @@ The response is `{ run, thread, accepted, since, message }`. `accepted` is `"sta
 | `"auto"` | Run when a small AI model judges them reversible and covered by your latest message; otherwise wait for you ([Auto](computers.md#let-a-model-approve-safe-actions-auto)). MCP tools always wait. |
 | `"deny"` | Don't run. Your agent sees "no one was asked: this run was started with changes denied". |
 
-With no `approval`, `approveWrites: true` means `"allow"`, and anything else `"deny"`. A queued message goes by its run's mode.
+With no `approval`, the run uses your agent's own Permissions setting (the one in the chat's Permissions menu); from an app, a setting past Ask first runs as `"ask"`. `approveWrites: true` means `"allow"` and `approveWrites: false` means `"deny"`. A queued message goes by its run's mode.
 
 ## Follow the run
 

@@ -95,7 +95,7 @@ Languid answers as soon as it has the message, before your agent replies:
 | `prompt` | Your message. |
 | `clientMessageId` | A new message key for each message. A random UUID works. |
 | `thread` | The `thread` from an earlier answer, to continue that conversation. Leave it out to start a new thread. |
-| `approval` | What happens when your agent wants to do something that needs your OK: `"ask"` waits for you, `"deny"` doesn't run it. See [Approvals for apps](approvals.md#start-a-run-that-asks) for `"allow"` and `"auto"`. |
+| `approval` | What happens when your agent wants to do something that needs your OK: `"ask"` waits for you, `"deny"` doesn't run it. Leave it out to use your agent's own Permissions setting. See [Approvals for apps](approvals.md#start-a-run-that-asks) for `"allow"` and `"auto"`. |
 | `via` | Your script's name, shown with the message in Languid. |
 
 Keep `run` to read the reply, and `thread` to send a follow-up.

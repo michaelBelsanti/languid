@@ -4695,7 +4695,12 @@ export function createService(opts: ServeOptions) {
         throw new XrpcHttpError(403, 'OwnerSessionRequired', 'apps can start runs with approval "ask" or "deny" only')
       }
       if (caller.via === 'app' && computer !== undefined) throw new XrpcHttpError(403, 'OwnerSessionRequired', "apps can't start runs on the owner's computers")
-      return startRun(caller, { agent, prompt, thread, continue: latest, computer, cwd, via, clientMessageId, images }, approval ?? (approveWrites === true ? 'allow' : 'deny'))
+      // Neither field: the agent's own Permissions setting, as the web chat and every client see it, so no client
+      // has to know it or can quietly force Ask (Cameron, 2026-12-10: "This should be managed by the server").
+      // approveWrites (the CLI's --yes) and an explicit approval still win; an app's run never goes past Ask.
+      const saved = approval === undefined && approveWrites === undefined && typeof agent === 'string' ? permissionsOf(await store(agent, caller.did)) : undefined
+      const mode = approval ?? (approveWrites === true ? 'allow' : approveWrites === false ? 'deny' : caller.via === 'app' && saved !== 'ask' ? 'ask' : (saved ?? 'deny'))
+      return startRun(caller, { agent, prompt, thread, continue: latest, computer, cwd, via, clientMessageId, images }, mode)
     },
     // The owner answers a call waiting for their yes: writes their ai.languid.tool.approval and
     // wakes the run. 409 NotWaiting when it was answered, expired, or nothing waits on it.

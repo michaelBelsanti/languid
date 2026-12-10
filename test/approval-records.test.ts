@@ -210,6 +210,15 @@ test('approvals are records, answered over XRPC, and outlive a restart', { skip:
   assert.match(refusedResult.output, /no one was asked: this run was started with changes denied/)
   assert.doesNotMatch(refusedResult.output, /owner denied/)
 
+  // Neither field: the agent's own Permissions setting decides (here Ask first), not a client (Cameron, 2026-12-10).
+  await client.setApproval('ask')
+  faux.setResponses([script('saved-mode'), fauxAssistantMessage([fauxText('Asked.')])])
+  const bySetting = await client.run('save one more')
+  const askedBySetting = (await until(bySetting.run, (st) => st.events.some((e: any) => e.type === 'approval'))).events.find((e: any) => e.type === 'approval')
+  assert.ok(askedBySetting, 'it asks, as the saved setting says')
+  await client.stopRun(bySetting.run)
+  await until(bySetting.run, (st) => st.status !== 'running')
+
   await t.test('Pi asks per recorded method invocation and headless tool execution still fails closed', async () => {
     client.via = 'pi'
     const thread = await client.createThread('Pi approval')
