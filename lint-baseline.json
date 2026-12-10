@@ -2,8 +2,8 @@
   "rules": {
     "correctness/noUnusedVariables": 2,
     "languid/silentCatch": 130,
-    "suspicious/noEmptyBlockStatements": 251,
-    "suspicious/noExplicitAny": 1428
+    "suspicious/noEmptyBlockStatements": 220,
+    "suspicious/noExplicitAny": 1251
   },
   "files": {
     "packages/pi-languid/index.ts": {
@@ -85,7 +85,7 @@
     },
     "src/client.ts": {
       "languid/silentCatch": 1,
-      "suspicious/noExplicitAny": 7
+      "suspicious/noExplicitAny": 8
     },
     "src/codemode.ts": {
       "languid/silentCatch": 1,
@@ -330,9 +330,7 @@
       "suspicious/noExplicitAny": 1
     },
     "src/server.ts": {
-      "languid/silentCatch": 38,
-      "suspicious/noEmptyBlockStatements": 31,
-      "suspicious/noExplicitAny": 178
+      "languid/silentCatch": 38
     },
     "src/service-auth.ts": {
       "suspicious/noExplicitAny": 3
