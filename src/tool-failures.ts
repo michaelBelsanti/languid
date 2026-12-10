@@ -1,5 +1,7 @@
+import { createHash } from 'node:crypto'
+
 // Failed tool calls in one run: what went wrong, said so the model can fix it; a tally that warns
-// the model on the second identical failure and stops the run on the third, so a model that keeps
+// the model on the second identical failure (same tool, same arguments, same error) and stops the run on the third, so a model that keeps
 // making the same bad call doesn't spend the owner's credit until the step limit. Ops hear of each
 // failure by tool and kind only (no arguments, no content).
 
@@ -163,17 +165,35 @@ export function toolLoopNote(v: ToolLoopNoteInput): { title: string; body: strin
   return { title: `${v.agent}: ${v.tool} failed ${v.count} times, run stopped`, body: lines.join('\n') }
 }
 
-/** One run's failed calls, by tool and error. A call that succeeds clears its tool's tally. */
+/**
+ * The fingerprint of a call's arguments: a sha256 of their canonical JSON (keys sorted at every
+ * level), so the same arguments in another key order match and no value is kept. call_intention is
+ * left out: it is only what the owner is shown, not what the tool runs.
+ */
+export function argsKey(args: unknown): string {
+  const canon = (v: unknown): unknown =>
+    Array.isArray(v) ? v.map(canon) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canon((v as Record<string, unknown>)[k])])) : v
+  const a = args && typeof args === 'object' && !Array.isArray(args) ? Object.fromEntries(Object.entries(args).filter(([k]) => k !== 'call_intention')) : args
+  return createHash('sha256').update(JSON.stringify(canon(a ?? null)) ?? 'null').digest('base64url')
+}
+
+/**
+ * One run's failed calls. A streak is one tool called with exactly the same arguments failing with
+ * the same error, call after call: a call to that tool with other arguments, another error, or a
+ * success ends it. Other tools' calls in between don't (parallel calls interleave).
+ */
 export class FailureTally {
   private counts = new Map<string, number>()
-  /** Notes a call's outcome; returns how many times in a row it has failed this way (0 for a success). */
-  note(tool: string, isError: boolean, error = ''): number {
+  /** Notes a call's outcome; returns how many times in a row this call has failed this way (0 for a success). */
+  note(tool: string, isError: boolean, error = '', args?: unknown): number {
+    const prefix = `${tool}\n`
     if (!isError) {
-      for (const k of [...this.counts.keys()]) if (k.startsWith(`${tool}\n`)) this.counts.delete(k)
+      for (const k of [...this.counts.keys()]) if (k.startsWith(prefix)) this.counts.delete(k)
       return 0
     }
-    const key = `${tool}\n${errorHead(error).slice(0, 500)}`
+    const key = `${prefix}${argsKey(args)}\n${errorHead(error).slice(0, 500)}`
     const n = (this.counts.get(key) ?? 0) + 1
+    for (const k of [...this.counts.keys()]) if (k.startsWith(prefix)) this.counts.delete(k)
     this.counts.set(key, n)
     return n
   }

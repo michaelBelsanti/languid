@@ -212,6 +212,10 @@ Every model can read only so much text at once (its context window). When a thre
 
 **Compact quiet conversations:** when a thread passes 100,000 tokens (roughly 75,000 words) and has been quiet for 3 minutes, Languid summarizes it while the provider still has it cached, which costs less. This is on by default for models paid with Languid [credit](models.md#pay-with-languid-credit) and off for your own connections. Change it under [Long threads](/agent/settings?tab=threads#long-threads).
 
+## When a tool call keeps failing
+
+If your agent makes exactly the same tool call (same tool, same arguments) and gets the same error 3 times in a row, Languid stops the turn so it doesn't spend your credit on it, and tells you in the thread. After the second, your agent is warned. Calls with different arguments don't count, so an agent trying other commands against a computer that's offline keeps going.
+
 ## Tasks
 
 A task is a long or separate job your agent runs in a background thread while your conversation carries on.

@@ -1,19 +1,40 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { errorCause, explainToolError, FailureTally, invalidFields, loopStopText, REPEAT_STOP, REPEAT_WARN, repeatWarning, scrubText, toolLoopNote } from '../src/tool-failures.ts'
+import { argsKey, errorCause, explainToolError, FailureTally, invalidFields, loopStopText, REPEAT_STOP, REPEAT_WARN, repeatWarning, scrubText, toolLoopNote } from '../src/tool-failures.ts'
 import { threadToolSpecs } from '../src/tools.ts'
 
 const VALIDATION = 'Validation failed for tool "send_message":\n  - to: missing\n\nReceived arguments:\n{\n  "text": "a private reply"\n}'
 
-test('the same failure twice warns, three times stops; a success clears it', () => {
+test('the same call failing the same way twice warns, three times stops; a success clears it', () => {
   const t = new FailureTally()
-  assert.equal(t.note('send_message', true, VALIDATION), 1)
-  assert.equal(t.note('send_message', true, VALIDATION.replace('a private reply', 'another try')), REPEAT_WARN, 'different arguments, same error')
-  assert.equal(t.note('read', true, 'ENOENT'), 1, 'other tools keep their own tally')
-  assert.equal(t.note('send_message', true, VALIDATION), REPEAT_STOP)
+  const args = { text: 'a private reply' }
+  assert.equal(t.note('send_message', true, VALIDATION, args), 1)
+  assert.equal(t.note('send_message', true, VALIDATION, { ...args }), REPEAT_WARN)
+  assert.equal(t.note('read', true, 'ENOENT', { path: 'x' }), 1, 'other tools keep their own tally')
+  assert.equal(t.note('send_message', true, VALIDATION, args), REPEAT_STOP, "another tool's call in between doesn't break the streak")
   assert.equal(t.note('send_message', false), 0)
-  assert.equal(t.note('send_message', true, VALIDATION), 1, 'a success starts the count again')
-  assert.equal(t.note('send_message', true, 'Tool send_message not found'), 1, 'a different error counts on its own')
+  assert.equal(t.note('send_message', true, VALIDATION, args), 1, 'a success starts the count again')
+  assert.equal(t.note('send_message', true, 'Tool send_message not found', args), 1, 'a different error counts on its own')
+})
+
+test('different arguments with the same error never stop the run', () => {
+  const t = new FailureTally()
+  const offline = 'The computer "mac" is offline.'
+  for (const command of ['ls', 'ls -la', 'ls ~/code', 'ls /tmp', 'ls ~']) assert.equal(t.note('bash', true, offline, { command }), 1, command)
+  assert.equal(t.note('bash', true, offline, { command: 'ls ~' }), REPEAT_WARN, 'the same command again counts')
+  assert.equal(t.note('bash', true, offline, { command: 'ls' }), 1, 'other arguments end the streak')
+  assert.equal(t.note('bash', true, offline, { command: 'ls ~' }), 1, 'and it starts over')
+})
+
+test('identical arguments in another key order, or with another call_intention, are the same call', () => {
+  const t = new FailureTally()
+  const err = 'ENOENT: no such file'
+  assert.equal(t.note('read', true, err, { call_intention: 'Read a', path: '/a', opts: { b: 1, a: [1, { y: 2, x: 1 }] } }), 1)
+  assert.equal(t.note('read', true, err, { opts: { a: [1, { x: 1, y: 2 }], b: 1 }, path: '/a', call_intention: 'Read a again' }), REPEAT_WARN)
+  assert.equal(t.note('read', true, err, { path: '/a', opts: { b: 1, a: [1, { x: 1, y: 2 }] } }), REPEAT_STOP)
+  assert.notEqual(argsKey({ path: '/a' }), argsKey({ path: '/b' }))
+  assert.equal(argsKey({ b: 1, a: 2 }), argsKey({ a: 2, b: 1 }))
+  assert.doesNotMatch(argsKey({ path: '/secret' }), /secret/)
 })
 
 test('a validation error says what each missing argument is for, and never echoes the arguments', () => {

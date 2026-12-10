@@ -939,7 +939,7 @@ export class ThreadTurn {
     const persist = async (r: ToolResultMessage) => {
       if (r.isError) {
         const text = (r.content ?? []).map((c: any) => (c.type === 'text' ? c.text : '')).join('\n')
-        const n = this.failed.note(r.toolName, true, text)
+        const n = this.failed.note(r.toolName, true, text, calls.find((c) => c.id === r.toolCallId)?.arguments)
         const k = kinds.get(r.toolCallId) ?? { kind: 'error' as const }
         const model = this.lastAssistant
         const cause = k.kind === 'error' ? errorCause(text) : undefined
