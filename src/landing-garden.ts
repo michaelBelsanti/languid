@@ -5,7 +5,8 @@
  * Cameron, 2026-12-09, over four rounds: "I really like the lush, night garden design ... day and night modes ... with
  * some super gentle motion"; "far too busy looking"; "far too small. It should feel nestled in the garden"; then
  * "Bigger, lusher, fewer. It's too tendril-y." So: three big plants at each edge of the window (broad leaves, a large
- * flower, tall blades), and only a slow half-degree sway. Bold, high-contrast ink in a woodcut look, leaves filled with
+ * flower, tall blades), and only a slow half-degree sway. Bold, high-contrast ink in a woodcut look, no opacity anywhere (Cameron, 2026-12-10: "no opacity please"): depth comes
+ * from overlap, every leaf filled with
  * the page colour (Cameron, 2026-12-10: "we lost a lot of the contrast that I was expecting"; Marshell must show). Placed by
  * hand. Nothing moves under prefers-reduced-motion.
  */
@@ -149,7 +150,7 @@ export const LANDING_GARDEN_STYLE = [
   '.garden :is(path,circle){stroke-width:2.2px;vector-effect:non-scaling-stroke}',
   // Woodcut: leaves and petals are filled with the page colour, so the nearer ones cover the ones behind.
   '.garden .lf{fill:var(--bg)}',
-  '.garden .orb{top:clamp(.5rem,3vw,2rem);right:max(1.25rem,calc(50% - 30rem));width:52px;height:52px;opacity:.85}',
+  '.garden .orb{top:clamp(.5rem,3vw,2rem);right:max(1.25rem,calc(50% - 30rem));width:52px;height:52px}',
   // The bed's ground sits 20px above the layer's foot (104 of 120 units, at 150px); the side clusters stand on it.
   '.garden .bed{left:0;right:0;bottom:0;width:100%;height:150px}',
   // Each side cluster stays at least 2.5rem clear of the sign-in column (22rem wide, centred): 520/420 turns that width into height.
@@ -157,12 +158,11 @@ export const LANDING_GARDEN_STYLE = [
   '.garden .left{left:0}.garden .right{right:0}',
   '.garden .snail path{stroke-width:2.6px}.garden .halo path{stroke:var(--bg);stroke-width:12px}',
   '.garden .ground{display:none}',
-  '.garden .plants{opacity:.85}',
   '.garden .sw{transform-box:fill-box;transform-origin:50% 100%;animation:garden-sway var(--d) ease-in-out infinite alternate}',
   '@keyframes garden-sway{from{transform:rotate(calc(var(--a) * -1))}to{transform:rotate(var(--a))}}',
   // Day in light mode, night in dark mode.
   '.garden .night{display:none}',
-  '@media (prefers-color-scheme:dark){.garden .day{display:none}.garden .night{display:inline}.garden .plants{opacity:.8}}',
+  '@media (prefers-color-scheme:dark){.garden .day{display:none}.garden .night{display:inline}}',
   '@media (prefers-reduced-motion:reduce){.garden .sw{animation:none}}',
   // On a phone there is no room beside the heading: the clusters stay low, in the corners by the sign-in.
   '@media (max-width:40rem){.garden .side{height:8.5rem}.garden .orb{width:40px;height:40px}.hero{padding-bottom:11rem}}',
