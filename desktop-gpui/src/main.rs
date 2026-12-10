@@ -91,6 +91,9 @@ struct Live {
 struct Languid {
     /// The command palette (Cmd+K): its search field and the row picked.
     palette: Option<Entity<TextInput>>,
+    /// Turns from here on arrived while you watched: they rise into place.
+    fresh_from: usize,
+    fresh_gen: u64,
     /// Approvals already announced with a system notification (None until the first load, which
     /// announces nothing: those were waiting before the app opened).
     announced: Option<std::collections::HashSet<String>>,
@@ -142,6 +145,8 @@ impl Languid {
         let service = std::env::var("LANGUID_URL").unwrap_or_else(|_| api::DEFAULT_SERVICE.to_string());
         let mut this = Self {
             palette: None,
+            fresh_from: 0,
+            fresh_gen: 0,
             announced: None,
             palette_ix: 0,
             service,
@@ -450,6 +455,9 @@ impl Languid {
                 match r {
                     Ok(turns) => {
                         this.turns = turns;
+                        // History on load stays still.
+                        this.fresh_from = this.turns.len();
+                        this.fresh_gen += 1;
                         this.scroll.scroll_to_bottom();
                         cx.notify();
                     }
@@ -461,6 +469,8 @@ impl Languid {
     }
 
     fn new_thread(&mut self, _: &NewThread, window: &mut Window, cx: &mut Context<Self>) {
+        self.fresh_from = 0;
+        self.fresh_gen += 1;
         self.thread = None;
         self.turns.clear();
         self.live = None;
@@ -1771,10 +1781,17 @@ impl Languid {
         }
         let copier = self.copier(cx);
         let mut last_user = false;
+        // Keyed by when the thread was opened, so a new thread getting its key doesn't replay them.
+        let thread_key = self.fresh_gen;
+        let fresh_from = self.fresh_from;
         for (n, turn) in self.turns.iter().enumerate() {
+            let fresh = n >= fresh_from;
             match turn {
                 Turn::User(text) => {
-                    log = log.child(
+                    log = log.child(arrive(
+                        format!("{thread_key}.{n}"),
+                        fresh,
+                        120,
                         div().flex().justify_end().when(!last_user, |d| d.mt(px(S2))).child(
                             div()
                                 .max_w(relative_85())
@@ -1788,7 +1805,7 @@ impl Languid {
                                 .text_color(t.fg)
                                 .child(markdown::selectable(format!("u{n}"), text, t, &copier)),
                         ),
-                    );
+                    ));
                     last_user = true;
                 }
                 Turn::Routine { name, goal } => {
@@ -1842,11 +1859,14 @@ impl Languid {
                         );
                     }
                     // The reply: full ink, and the only thing with Copy.
-                    log = log.child(
+                    log = log.child(arrive(
+                        format!("{thread_key}.{n}"),
+                        fresh,
+                        200,
                         reply
                             .child(markdown::render(&markdown::parse(text), t, &format!("t{n}"), &copier).text_color(t.fg))
                             .child(div().flex().ml(px(-S2)).child(copier.button(format!("reply-{n}"), text.clone(), t))),
-                    );
+                    ));
                     last_user = false;
                 }
             }
@@ -1932,6 +1952,21 @@ impl Languid {
                 ),
             )
     }
+}
+
+/// What arrives in a chat while you watch rises 4px into place and fades in (200ms, 120ms for your
+/// own message, ease-out); history on load stays still (Foot and shell, rule 4).
+fn arrive(key: String, fresh: bool, ms: u64, el: gpui::Div) -> gpui::AnyElement {
+    if !fresh {
+        return el.into_any_element();
+    }
+    el.relative()
+        .with_animation(
+            SharedString::from(format!("arrive-{key}")),
+            Animation::new(Duration::from_millis(ms)).with_easing(gpui::ease_out_quint()),
+            |el, d| el.top(px(4. * (1. - d))).opacity(d),
+        )
+        .into_any_element()
 }
 
 /// A shortcut as the system writes it: ⌘N on a Mac, Ctrl+N elsewhere.
