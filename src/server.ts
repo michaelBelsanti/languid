@@ -1941,6 +1941,18 @@ export function createService(opts: ServeOptions) {
       }
     }
   }
+  /**
+   * Whether `msg` is already the thread's record: a reply with tool calls whose calls are all recorded in
+   * the thread, or a reply without any that is the very reply the thread ends with (a retried record).
+   */
+  const recordedReply = (s: Harness, thread: string, msg: AssistantMessage) => {
+    const ids = msg.content.flatMap((b) => (b.type === 'toolCall' ? [b.id] : []))
+    if (ids.length) return ids.every((id) => s.getCall(id)?.value.thread === thread)
+    const last = s.liveMessages(thread).at(-1)
+    if (!last || last.value.role !== 'assistant' || last.value.stopReason === 'toolUse') return false
+    const text = (parts: { type: string; text?: string }[]) => parts.flatMap((p) => (p.type === 'text' && p.text ? [p.text] : [])).join('\n')
+    return text(last.value.parts) === text(msg.content) && (last.value.stopReason ?? 'stop') === msg.stopReason
+  }
   const busyThread = (s: Harness, thread: string) => {
     const id = runs.activeId(s.entry.name, thread)
     if (id) throw new XrpcHttpError(409, 'ThreadBusy', `a service-side run (${id}) is active on thread ${thread}`)
@@ -5040,7 +5052,13 @@ export function createService(opts: ServeOptions) {
     // `approval` is the client's permissions mode for this session (pi's /permissions): with "auto"
     // the service runs Auto's check on each call that would ask, after recording; with "allow" none
     // ask. Absent (older clients), or from an app, calls ask as they always have.
-    'ai.languid.message.record': async ({ agent, thread, message, computer, cwd, via, approval }, caller) => {
+    // The same message sent again (a retry after a deploy's restart cut the answer off) is recorded once: a
+    // user message by its clientMessageId, a tool result by its call, a reply by its tool calls, or as the
+    // reply the thread already ends with.
+    'ai.languid.message.record': async ({ agent, thread, message, computer, cwd, via, approval, clientMessageId }, caller) => {
+      if (clientMessageId !== undefined && (typeof clientMessageId !== 'string' || !clientMessageId || clientMessageId.length > 128)) {
+        throw invalid('clientMessageId must be a string of 1 to 128 characters')
+      }
       if (approval !== undefined && approval !== 'ask' && approval !== 'allow' && approval !== 'auto') throw invalid('approval must be "ask", "allow" or "auto"')
       if (caller.via === 'app' && (approval === 'allow' || approval === 'auto')) {
         throw new XrpcHttpError(403, 'OwnerSessionRequired', 'apps record with approval "ask" only')
@@ -5058,14 +5076,18 @@ export function createService(opts: ServeOptions) {
           if (Array.isArray(message.content)) {
             validateImages(message.content.filter((c: any) => c?.type === 'image'))
           }
-          await s.persistUser(th, message as UserMessage, sender)
-        } else if (message.role === 'toolResult') await s.persistToolResult(th, message as ToolResultMessage)
-        else if (message.role === 'assistant') {
+          if (!(clientMessageId && s.findClientMessage(sender.did, clientMessageId))) await s.persistUser(th, message as UserMessage, sender, clientMessageId)
+        } else if (message.role === 'toolResult') {
+          const r = message as ToolResultMessage
+          if (!s.results.some((x) => x.value.thread === th && x.value.callId === r.toolCallId)) await s.persistToolResult(th, r)
+        } else if (message.role === 'assistant') {
           await refreshRunners(s)
-          // A reply to a call this service made for the client (ai.languid.model.stream): its record keeps what the call was sent.
-          const held = s.takeStepContext(th, (message as AssistantMessage).timestamp)
-          await s.persistAssistant(th, message as AssistantMessage, sessionOf(s, { computer, cwd }), held ?? {})
           const calls = (message as AssistantMessage).content.filter((b) => b.type === 'toolCall')
+          if (!recordedReply(s, th, message as AssistantMessage)) {
+            // A reply to a call this service made for the client (ai.languid.model.stream): its record keeps what the call was sent.
+            const held = s.takeStepContext(th, (message as AssistantMessage).timestamp)
+            await s.persistAssistant(th, message as AssistantMessage, sessionOf(s, { computer, cwd }), held ?? {})
+          }
           return {
             calls: calls.map((tc) => {
               const recorded = s.getCall(tc.id)

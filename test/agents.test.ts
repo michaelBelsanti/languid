@@ -323,9 +323,14 @@ test("a task's result waits for a client's turn in its thread to end, and never 
   // pi's turn, recorded by pi itself: the user's message, then a reply that starts a task.
   const result = (toolCallId: string, toolName: string, text: string): ToolResultMessage => ({ role: 'toolResult', toolCallId, toolName, content: [{ type: 'text', text }], isError: false, timestamp: Date.now() })
   const thread = await client.createThread('pi session')
-  await client.recordMessage(thread, { role: 'user', content: 'look it up', timestamp: Date.now() })
+  const asked = { role: 'user' as const, content: 'look it up', timestamp: Date.now() }
+  await client.recordMessage(thread, asked)
   const args = { call_intention: 'Look it up', prompt: 'Find the answer.' }
-  await client.recordMessage(thread, reply([{ type: 'toolCall', id: 'c1', name: 'task', arguments: args }], 'toolUse'))
+  const first = reply([{ type: 'toolCall', id: 'c1', name: 'task', arguments: args }], 'toolUse')
+  const recorded = await client.recordMessage(thread, first)
+  // A record sent again (a retry after a restart cut its answer off) is recorded once, with the same answer.
+  await client.recordMessage(thread, asked)
+  assert.deepEqual(await client.recordMessage(thread, first), recorded)
   const started = await client.executeTool('c1', 'task', args, true)
   assert.equal(started.isError, false, started.output)
   await client.recordMessage(thread, result('c1', 'task', started.output))
@@ -338,9 +343,16 @@ test("a task's result waits for a client's turn in its thread to end, and never 
   // pi goes on writing (another tool round), and nothing is refused.
   await client.recordMessage(thread, reply([{ type: 'toolCall', id: 'c2', name: 'read', arguments: { path: 'x' } }], 'toolUse'))
   await client.recordMessage(thread, result('c2', 'read', 'x'))
+  await client.recordMessage(thread, result('c2', 'read', 'x'))
   assert.equal((await client.threadActivity(thread)).run, '')
+  const items = await client.getContext(thread)
+  assert.equal(items.filter((m) => m.role === 'user' && JSON.stringify(m.content).includes('look it up')).length, 1, 'the user message once')
+  assert.equal(items.filter((m) => m.role === 'toolResult').length, 2, 'each tool result once')
+  assert.equal(items.filter((m) => m.role === 'assistant').length, 2, 'each reply once')
   // pi's turn ends: now the result wakes the thread.
-  await client.recordMessage(thread, reply([{ type: 'text', text: 'Started a task.' }], 'stop'))
+  const last = reply([{ type: 'text', text: 'Started a task.' }], 'stop')
+  await client.recordMessage(thread, last)
+  await client.recordMessage(thread, last)
   const woke = await eventually('the woken run', async () => {
     const a = await client.threadActivity(thread)
     return a.run || a.last ? a : undefined

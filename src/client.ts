@@ -245,6 +245,27 @@ export type OwnerSummary = { did: string; handle: string; createdAt: string; bud
 const ANSWER_RETRY_MS = [500, 1500, 2500, 3000]
 /** Waits between tries of a tool stream the service didn't answer (a deploy's restart takes up to ~30 s). */
 const STREAM_RETRY_MS = [1000, 2000, 4000, 8000, 15000]
+/** Waits between tries of a call a deploy's restart left unanswered: about a minute in all, twice what a restart takes. */
+/** Statuses the proxy answers when no machine took the call: the service never saw it. */
+const RESTART_REFUSED = new Set([502, 503])
+export const RESTART_RETRY_MS = [1000, 2000, 4000, 8000, 15000, 15000, 15000]
+/**
+ * Call until the service answers, through a deploy's restart (RESTART_RETRY_MS). Only for calls safe to send
+ * again: idempotent ones, or (with `statuses` 502/503 and `dropped` false) ones the proxy refused before the
+ * service saw them.
+ */
+export async function untilAnswered<T>(call: (attempt: number) => Promise<T>, o: { statuses?: Set<number>; dropped?: boolean; signal?: AbortSignal; waits?: number[] } = {}): Promise<T> {
+  const waits = o.waits ?? RESTART_RETRY_MS
+  for (let i = 0; ; i++) {
+    try {
+      return await call(i)
+    } catch (e) {
+      if (o.signal?.aborted || i >= waits.length) throw e
+      if (!(e instanceof XrpcError ? (o.statuses ?? UNANSWERED).has(e.status) : o.dropped !== false && e instanceof TypeError)) throw e
+      await sleep(waits[i], o.signal)
+    }
+  }
+}
 const sleep = (ms: number, signal?: AbortSignal) =>
   new Promise<void>((resolve, reject) => {
     if (signal?.aborted) return reject(signal.reason)
@@ -459,7 +480,9 @@ export class LanguidClient {
       }
       stream.push({ type: 'error', reason, error })
     }
-    ;(async () => {
+    // Pushed anything yet: until then, a restart's 502 or a stream cut off before its first event is tried again.
+    let pushed = false
+    const attempt = async (): Promise<'retry' | void> => {
       let res: Response
       try {
         res = await tracked(
@@ -483,9 +506,11 @@ export class LanguidClient {
           (r) => r.status,
         )
       } catch (e: any) {
+        if (!opts.signal?.aborted && e instanceof TypeError) return 'retry'
         return fail(opts.signal?.aborted ? 'aborted' : `languid service unreachable: ${e.message}`, opts.signal?.aborted ? 'aborted' : 'error')
       }
       if (!res.ok || !res.body) {
+        if (UNANSWERED.has(res.status)) return 'retry'
         const body: any = await res.json().catch(() => ({}))
         return fail(`languid service: ${body.error ?? res.status}${body.message ? `: ${body.message}` : ''}`)
       }
@@ -503,6 +528,7 @@ export class LanguidClient {
           ;(event as any).partial = partial
         }
         if (event.type === 'done' || event.type === 'error') ended = true
+        pushed = true
         stream.push(event)
       }
       try {
@@ -516,16 +542,36 @@ export class LanguidClient {
           }
         }
         handle(buffer)
+        if (!ended && !pushed && !opts.signal?.aborted) return 'retry'
         if (!ended) fail('languid service closed the stream early')
       } catch (e: any) {
+        if (!ended && !pushed && !opts.signal?.aborted) return 'retry'
         if (!ended) fail(opts.signal?.aborted ? 'aborted' : `languid stream failed: ${e.message}`, opts.signal?.aborted ? 'aborted' : 'error')
+      }
+    }
+    ;(async () => {
+      // A deploy's restart: wait it out (about a minute), then say the service is unreachable.
+      for (let i = 0; ; i++) {
+        let next: 'retry' | void
+        try {
+          next = await attempt()
+        } catch (e: any) {
+          return fail(`languid stream failed: ${e?.message ?? e}`)
+        }
+        if (next !== 'retry') return
+        if (i >= RESTART_RETRY_MS.length) return fail('languid service unreachable: it did not answer for about a minute (restarting?)')
+        try {
+          await sleep(RESTART_RETRY_MS[i], opts.signal)
+        } catch {
+          return fail('aborted', 'aborted')
+        }
       }
     })()
     return stream
   }
 
   async getContext(thread: string, session: Session = {}) {
-    return (await this.get<{ messages: (SystemMessage | Message)[] }>('ai.languid.agent.getContext', { thread, ...session })).messages
+    return (await untilAnswered(() => this.get<{ messages: (SystemMessage | Message)[] }>('ai.languid.agent.getContext', { thread, ...session }))).messages
   }
 
   /** A thread as apps draw it (src/app-view.ts): your messages, routine starts, task results, replies with their steps. */
@@ -764,17 +810,26 @@ export class LanguidClient {
     return this.post<{ thread: string; title: string }>('ai.languid.thread.rename', { thread, title })
   }
 
+  /**
+   * Record one message. A deploy's restart doesn't lose it: tried again until the service answers, and recorded
+   * once (a user message by its own key, made from its thread and time; the service knows the rest by their calls).
+   */
   async recordMessage(thread: string, message: UserMessage | AssistantMessage | ToolResultMessage, session: Session = {}, approval?: ApprovalMode) {
-    return this.post<{ calls?: RecordedCall[] }>('ai.languid.message.record', { thread, message, via: this.via, ...session, ...(approval ? { approval } : {}) })
+    const key = message.role === 'user' ? { clientMessageId: `rec:${thread}:${message.timestamp}`.slice(0, 128) } : {}
+    return untilAnswered(() => this.post<{ calls?: RecordedCall[] }>('ai.languid.message.record', { thread, message, via: this.via, ...session, ...key, ...(approval ? { approval } : {}) }))
   }
 
-  executeTool(callId: string, tool: string, args: unknown, approved = false) {
-    return this.post<ToolExecutionResult>('ai.languid.tool.execute', {
-      callId,
-      tool,
-      args,
-      approved,
-    })
+  /**
+   * Run a recorded tool call. A proxy's 502/503 (a deploy's restart; the service never saw the call) is tried
+   * again until the service answers. A call never runs twice: if it ran after all, its output was lost.
+   */
+  async executeTool(callId: string, tool: string, args: unknown, approved = false) {
+    try {
+      return await untilAnswered(() => this.post<ToolExecutionResult>('ai.languid.tool.execute', { callId, tool, args, approved }), { statuses: RESTART_REFUSED, dropped: false })
+    } catch (e) {
+      if (e instanceof XrpcError && e.error === 'ToolAlreadyRan') return { output: `${tool} ran, but its output was lost when Languid restarted. Check what it did before running it again.`, isError: true }
+      throw e
+    }
   }
 
   /** Run an already recorded tool call, asking about each method separately on the live stream. */
