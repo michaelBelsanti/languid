@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 345, date: '2026-12-10', title: 'Threads has a spool', body: 'The Threads button in the rail is now a spool of thread instead of three lines, and the same spool marks threads in the search menu.', href: '/home' },
   { n: 344, date: '2026-12-10', title: 'Paste images on Home', body: 'Home\u2019s box now takes images the way a thread does: paste one, drop it in, or pick it with +. Each shows as a thumbnail you can remove before sending, and big ones are made smaller first.', href: '/docs/agents#send-images-to-your-agent' },
   { n: 343, date: '2026-12-10', title: 'Tuned models fit their window', body: 'A model you fine-tuned on Tinker now knows it reads at most 64K tokens, so long threads are summarized before they reach that, and one big tool result can no longer fill it. If a model still refuses a prompt as too long, the thread is summarized to fit and the step tries again, and the error reads in words.', href: '/docs/agents#what-happens-when-a-thread-gets-long' },
   { n: 342, date: '2026-12-10', title: 'Results show in the corner', body: 'When you save, delete or clear something, what happened now shows in a small note in the corner (at the bottom on a phone) instead of above the page, so the page no longer jumps down. A success goes away on its own after a few seconds; an error stays until you close it.', href: '/home' },
