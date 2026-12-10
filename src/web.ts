@@ -25,6 +25,7 @@ import { REQUEST_SCOPES, scopeChangeView, scopeQuestion } from './scope-change.t
 import { LANGS_JSON, RULES_JS, SCAN_JS } from './highlight.ts'
 import { LANDING_VIGNETTES } from './landing-vignettes.ts'
 import { LANDING_GARDEN_STYLE, landingGarden } from './landing-garden.ts'
+import { MODEL_PICKER_JS } from './model-picker.ts'
 
 export interface Page {
   status: number
@@ -277,12 +278,12 @@ const FOOT_AND_SHELL = [
   'form.composer .pill{border-radius:999px}form.composer .pill:hover,form.composer .pill[aria-expanded=true]{background:var(--tint2);border-color:transparent}',
   'form.composer #approval[data-value=allow],form.composer #approval[data-value=allow] svg{color:var(--fg)}',
   'form.composer .send:hover{background:var(--fg);color:var(--bg);opacity:.86}',
-  'form.composer .menu{backdrop-filter:none;-webkit-backdrop-filter:none;background:var(--bg);box-shadow:none;animation:none}',
+  ':is(form.composer,form.ask) .menu{backdrop-filter:none;-webkit-backdrop-filter:none;background:var(--bg);box-shadow:none;animation:none}',
   // It opens out of its pill: from the pill's corner, quickly.
-  'form.composer .menu[data-side=above]{transform-origin:bottom left;animation:grow .12s ease-out}form.composer .menu[data-side=below]{transform-origin:top left;animation:grow .12s ease-out}',
+  ':is(form.composer,form.ask) .menu[data-side=above]{transform-origin:bottom left;animation:grow .12s ease-out}:is(form.composer,form.ask) .menu[data-side=below]{transform-origin:top left;animation:grow .12s ease-out}',
   '@keyframes grow{from{opacity:0;transform:scale(.94)}}',
-  '@media(prefers-reduced-motion:reduce){form.composer .menu[data-side]{animation:none}}',
-  'form.composer .opt svg{color:var(--fg)}form.composer .model-favorite[aria-pressed=true]{color:var(--fg)}',
+  '@media(prefers-reduced-motion:reduce){:is(form.composer,form.ask) .menu[data-side]{animation:none}}',
+  ':is(form.composer,form.ask) .opt svg{color:var(--fg)}:is(form.composer,form.ask) .model-favorite[aria-pressed=true]{color:var(--fg)}',
   // Pasted or dropped images wait above the text as thumbnails; hovering one shows its ×.
   'form.composer .tray{display:flex;flex-wrap:wrap;gap:.5rem;margin:0 0 .85rem}form.composer .tray[hidden]{display:none}',
   'form.composer .thumb{position:relative;width:64px;height:64px;flex:none;border:1px solid var(--hair);border-radius:12px;overflow:hidden;background:var(--tint)}',
@@ -299,7 +300,7 @@ const FOOT_AND_SHELL = [
   '#log>.pics img{display:block;width:96px;height:96px;object-fit:cover;border:1px solid var(--hair);border-radius:12px;background:var(--tint)}',
   'article.docs .note{border-color:var(--hair)}.cmd .copy.done{color:var(--fg)}',
   // Fast: no settling, fades or slow colour changes, and hovers are instant and never change size.
-  'a,button,.app-nav a.item,.app-nav .gear,form.composer .pill,form.composer .send,form.composer .opt,.feedback,.feedback>button,.threads .rename,.threads .archive,.tile{transition:none!important}',
+  'a,button,.app-nav a.item,.app-nav .gear,form.composer .pill,form.composer .send,:is(form.composer,form.ask) .opt,.feedback,.feedback>button,.threads .rename,.threads .archive,.tile{transition:none!important}',
   'button:hover,button:active{border-width:1px}',
   '#log>*,details[open].tool .io,details[open].calls>.list{animation:none}',
   // The one fade (Cameron, 2026-12-05): what arrives in a chat while you watch rises 4px into place; your own message
@@ -550,10 +551,10 @@ const CHAT = [
   'form.composer .mic{border:0}',
   // The line under the box: the model and the computer as quiet text buttons, each opening its menu.
   'form.composer .ctx{display:flex;align-items:center;gap:var(--s-1);min-width:0;margin:var(--s-1) 0 0}form.composer .ctx:empty{display:none}',
-  'form.composer .ctx-btn{display:inline-flex;align-items:center;gap:var(--s-1);min-width:0;height:24px;margin:0;padding:0 var(--s-2);border:0;border-radius:var(--r-pill);background:transparent;color:var(--muted);font:inherit;font-size:var(--t-xs);white-space:nowrap;cursor:pointer}',
-  'form.composer .ctx-btn:hover,form.composer .ctx-btn[aria-expanded=true]{background:var(--tint2);color:var(--fg)}form.composer .ctx-btn:disabled{opacity:.5;cursor:default}',
-  'form.composer .ctx-btn svg{width:14px;height:14px;flex:none}form.composer .ctx-btn>svg:last-child{width:10px;height:10px;transform:rotate(90deg)}',
-  'form.composer .ctx-btn span{min-width:0;overflow:hidden;text-overflow:ellipsis}form.composer .ctx-btn .pill-note{flex:none}form.composer .ctx-btn .pill-note::before{content:"· "}',
+  ':is(form.composer,form.ask) .ctx-btn{display:inline-flex;align-items:center;gap:var(--s-1);min-width:0;height:24px;margin:0;padding:0 var(--s-2);border:0;border-radius:var(--r-pill);background:transparent;color:var(--muted);font:inherit;font-size:var(--t-xs);white-space:nowrap;cursor:pointer}',
+  ':is(form.composer,form.ask) .ctx-btn:hover,:is(form.composer,form.ask) .ctx-btn[aria-expanded=true]{background:var(--tint2);color:var(--fg)}:is(form.composer,form.ask) .ctx-btn:disabled{opacity:.5;cursor:default}',
+  ':is(form.composer,form.ask) .ctx-btn svg{width:14px;height:14px;flex:none}:is(form.composer,form.ask) .ctx-btn>svg:last-child{width:10px;height:10px;transform:rotate(90deg)}',
+  ':is(form.composer,form.ask) .ctx-btn span{min-width:0;overflow:hidden;text-overflow:ellipsis}:is(form.composer,form.ask) .ctx-btn .pill-note{flex:none}:is(form.composer,form.ask) .ctx-btn .pill-note::before{content:"· "}',
   ].join('')
 
 /**
@@ -602,8 +603,8 @@ const SYSTEM = [
   '.tbl{border:var(--hairline) solid var(--hair);border-radius:var(--r-block)}.tbl :is(th,td){padding-left:var(--s-4)!important}',
   // Radii: pills for controls and nav, blocks for code, panels for floating and typed-into surfaces.
   ':is(pre,.md pre,.md .code-block,.cmd,details.tool .io,.approval pre,.approval .diff,article.docs>pre){border-radius:var(--r-block)}',
-  ':is(.msg.user,form.composer .card,form.composer .menu){border-radius:var(--r-panel)}',
-  ':is(.app-nav a.item,.threads a,.thread-panel .threads a,form.composer .opt,.md .code-copy,.cmd .copy){border-radius:var(--r-pill)}',
+  ':is(.msg.user,form.composer .card,:is(form.composer,form.ask) .menu){border-radius:var(--r-panel)}',
+  ':is(.app-nav a.item,.threads a,.thread-panel .threads a,:is(form.composer,form.ask) .opt,.md .code-copy,.cmd .copy){border-radius:var(--r-pill)}',
   ':not(pre)>code,.md code,article.docs :not(pre)>code{border-radius:6px}',
   // A long URL or identifier in running text breaks rather than widening a phone's page.
   ':is(p,li,dd,blockquote)>code{overflow-wrap:break-word}',
@@ -1097,46 +1098,46 @@ const STYLE = [
   '#queued .q-bar button{padding:0;border:0;border-radius:0;background:none;color:var(--muted);font-size:var(--t-xs);cursor:pointer}#queued .q-bar button:hover{background:none;color:var(--fg);text-decoration:underline;text-underline-offset:.2em}',
   '#queued textarea{width:100%;min-height:3.2rem;resize:vertical;border:0;padding:0;background:transparent;color:var(--fg);font:inherit;line-height:inherit;outline:0}',
   // The menus a pill opens, above the card.
-  'form.composer .menu{position:absolute;left:.5rem;bottom:calc(100% + .6rem);z-index:3;width:min(23rem,calc(100% - 1rem));max-height:min(26rem,55vh);overflow-y:auto;padding:.4rem;' +
+  ':is(form.composer,form.ask) .menu{position:absolute;left:.5rem;bottom:calc(100% + .6rem);z-index:3;width:min(23rem,calc(100% - 1rem));max-height:min(26rem,55vh);overflow-y:auto;padding:.4rem;' +
     'background:var(--glass);backdrop-filter:blur(24px) saturate(150%);-webkit-backdrop-filter:blur(24px) saturate(150%);border:1px solid var(--hair);border-radius:20px;' +
     'box-shadow:inset 0 1px 0 var(--hi),var(--shadow);cursor:default;animation:settle .45s cubic-bezier(.2,.7,.2,1)}',
-  'form.composer .menu-head{display:flex;justify-content:space-between;align-items:baseline;gap:1rem;padding:.45rem .65rem .25rem;font-size:.78rem;color:var(--muted)}',
-  'form.composer .menu-head b{font-weight:600;color:var(--fg)}',
-  'form.composer .menu-label{padding:.55rem .65rem .2rem;font-size:.74rem;color:var(--muted)}',
-  'form.composer .house{border-bottom:1px solid var(--line);margin-bottom:.25rem;padding-bottom:.25rem}form.composer .house .menu-label{color:var(--fg);font-weight:500}form.composer .menu-note{margin:0;padding:0 .65rem .3rem;font-size:.74rem;color:var(--muted)}',
-  'form.composer .menu-search{display:block;box-sizing:border-box;width:calc(100% - 1.3rem);margin:.4rem .65rem;padding:.55rem .65rem;font:inherit}',
-  'form.composer .menu-reasoning{display:flex;align-items:center;gap:.6rem;padding:0 .65rem .45rem;font-size:.78rem;color:var(--muted)}',
-  'form.composer .menu-reasoning[hidden]{display:none}',
-  'form.composer .menu-reasoning .levels{display:flex;flex-wrap:wrap;gap:.25rem;margin-left:auto}',
-  'form.composer .level{margin:0;padding:.2rem .55rem;border:1px solid var(--hair);border-radius:999px;background:transparent;color:var(--muted);font:inherit;font-size:.78rem;cursor:pointer}',
-  'form.composer .level:hover,form.composer .level:focus-visible{color:var(--fg);border-color:var(--fg);outline:0}',
-  'form.composer .level[aria-pressed=true]{background:var(--fg);border-color:var(--fg);color:var(--bg)}',
+  ':is(form.composer,form.ask) .menu-head{display:flex;justify-content:space-between;align-items:baseline;gap:1rem;padding:.45rem .65rem .25rem;font-size:.78rem;color:var(--muted)}',
+  ':is(form.composer,form.ask) .menu-head b{font-weight:600;color:var(--fg)}',
+  ':is(form.composer,form.ask) .menu-label{padding:.55rem .65rem .2rem;font-size:.74rem;color:var(--muted)}',
+  ':is(form.composer,form.ask) .house{border-bottom:1px solid var(--line);margin-bottom:.25rem;padding-bottom:.25rem}:is(form.composer,form.ask) .house .menu-label{color:var(--fg);font-weight:500}:is(form.composer,form.ask) .menu-note{margin:0;padding:0 .65rem .3rem;font-size:.74rem;color:var(--muted)}',
+  ':is(form.composer,form.ask) .menu-search{display:block;box-sizing:border-box;width:calc(100% - 1.3rem);margin:.4rem .65rem;padding:.55rem .65rem;font:inherit}',
+  ':is(form.composer,form.ask) .menu-reasoning{display:flex;align-items:center;gap:.6rem;padding:0 .65rem .45rem;font-size:.78rem;color:var(--muted)}',
+  ':is(form.composer,form.ask) .menu-reasoning[hidden]{display:none}',
+  ':is(form.composer,form.ask) .menu-reasoning .levels{display:flex;flex-wrap:wrap;gap:.25rem;margin-left:auto}',
+  ':is(form.composer,form.ask) .level{margin:0;padding:.2rem .55rem;border:1px solid var(--hair);border-radius:999px;background:transparent;color:var(--muted);font:inherit;font-size:.78rem;cursor:pointer}',
+  ':is(form.composer,form.ask) .level:hover,:is(form.composer,form.ask) .level:focus-visible{color:var(--fg);border-color:var(--fg);outline:0}',
+  ':is(form.composer,form.ask) .level[aria-pressed=true]{background:var(--fg);border-color:var(--fg);color:var(--bg)}',
   'form.composer .pill .pill-note{color:var(--muted)}',
-  'form.composer .menu-more{display:block;width:100%;margin:0;padding:.45rem .65rem;border:0;border-radius:12px;background:transparent;color:var(--muted);font:inherit;font-size:.82rem;text-align:left;cursor:pointer}',
-  'form.composer .menu-more:hover,form.composer .menu-more:focus-visible{background:var(--tint);color:var(--fg);outline:0}',
-  'form.composer .menu-connect{display:block;margin:.3rem 0 0;padding:.5rem .65rem;border-top:1px solid var(--hair);color:var(--muted);font-size:.82rem;text-decoration:none}form.composer .menu-connect:hover,form.composer .menu-connect:focus-visible{color:var(--fg);background:var(--tint);outline:0}',
-  'form.composer .menu-empty{padding:.6rem .65rem;color:var(--muted);font-size:.9rem}',
-  'form.composer .menu [hidden]{display:none}',
-  'form.composer .model-row{display:flex;align-items:center}',
-  'form.composer .model-row .opt{flex:1;min-width:0;width:auto}',
-  'form.composer .model-favorite{flex:none;margin:0;padding:.45rem;border:0;border-radius:8px;background:transparent;color:var(--muted);font-size:1.2rem;cursor:pointer}',
-  'form.composer .model-favorite:hover,form.composer .model-favorite:focus-visible{background:var(--tint);color:var(--fg)}',
-  'form.composer .model-favorite[aria-pressed=true]{color:var(--green)}',
+  ':is(form.composer,form.ask) .menu-more{display:block;width:100%;margin:0;padding:.45rem .65rem;border:0;border-radius:12px;background:transparent;color:var(--muted);font:inherit;font-size:.82rem;text-align:left;cursor:pointer}',
+  ':is(form.composer,form.ask) .menu-more:hover,:is(form.composer,form.ask) .menu-more:focus-visible{background:var(--tint);color:var(--fg);outline:0}',
+  ':is(form.composer,form.ask) .menu-connect{display:block;margin:.3rem 0 0;padding:.5rem .65rem;border-top:1px solid var(--hair);color:var(--muted);font-size:.82rem;text-decoration:none}:is(form.composer,form.ask) .menu-connect:hover,:is(form.composer,form.ask) .menu-connect:focus-visible{color:var(--fg);background:var(--tint);outline:0}',
+  ':is(form.composer,form.ask) .menu-empty{padding:.6rem .65rem;color:var(--muted);font-size:.9rem}',
+  ':is(form.composer,form.ask) .menu [hidden]{display:none}',
+  ':is(form.composer,form.ask) .model-row{display:flex;align-items:center}',
+  ':is(form.composer,form.ask) .model-row .opt{flex:1;min-width:0;width:auto}',
+  ':is(form.composer,form.ask) .model-favorite{flex:none;margin:0;padding:.45rem;border:0;border-radius:8px;background:transparent;color:var(--muted);font-size:1.2rem;cursor:pointer}',
+  ':is(form.composer,form.ask) .model-favorite:hover,:is(form.composer,form.ask) .model-favorite:focus-visible{background:var(--tint);color:var(--fg)}',
+  ':is(form.composer,form.ask) .model-favorite[aria-pressed=true]{color:var(--green)}',
   // Saved "always allow" rules under the permissions choices, each with a button to ask again.
   'form.composer .rule{display:flex;align-items:center;gap:.65rem;padding:.2rem .2rem .2rem .65rem;font-size:.88rem}',
   'form.composer .rule span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
   'form.composer .rule-remove{flex:none;margin:0;padding:.3rem .55rem;border:0;border-radius:8px;background:transparent;color:var(--muted);font:inherit;font-size:.8rem;cursor:pointer}',
   'form.composer .rule-remove:hover,form.composer .rule-remove:focus-visible{background:var(--tint);color:var(--fg)}',
-  'form.composer .opt{display:flex;align-items:center;gap:.65rem;width:100%;margin:0;padding:.6rem .65rem;border:0;border-radius:12px;background:transparent;color:var(--fg);font:inherit;font-size:.92rem;text-align:left;cursor:pointer}',
-  'form.composer .opt:hover,form.composer .opt:focus-visible{background:var(--tint);color:var(--fg);border:0;outline:0}',
-  'form.composer .opt-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
-  'form.composer .opt-note{color:var(--muted);font-size:.8rem;white-space:nowrap;font-variant-numeric:tabular-nums}',
-  'form.composer .opt svg{width:16px;height:16px;flex:none;color:var(--green);visibility:hidden}',
-  'form.composer .opt[aria-selected=true] svg{visibility:visible}',
+  ':is(form.composer,form.ask) .opt{display:flex;align-items:center;gap:.65rem;width:100%;margin:0;padding:.6rem .65rem;border:0;border-radius:12px;background:transparent;color:var(--fg);font:inherit;font-size:.92rem;text-align:left;cursor:pointer}',
+  ':is(form.composer,form.ask) .opt:hover,:is(form.composer,form.ask) .opt:focus-visible{background:var(--tint);color:var(--fg);border:0;outline:0}',
+  ':is(form.composer,form.ask) .opt-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+  ':is(form.composer,form.ask) .opt-note{color:var(--muted);font-size:.8rem;white-space:nowrap;font-variant-numeric:tabular-nums}',
+  ':is(form.composer,form.ask) .opt svg{width:16px;height:16px;flex:none;color:var(--green);visibility:hidden}',
+  ':is(form.composer,form.ask) .opt[aria-selected=true] svg{visibility:visible}',
   'form.composer .mdot{width:7px;height:7px;border-radius:50%;flex:none;background:var(--faint)}',
   'form.composer .mdot.on{background:var(--green)}',
   // Motion is ambient, never needed: with reduced motion the states are the same, just still.
-  '@media (prefers-reduced-motion:reduce){#log>*,details[open].tool .io,details[open].calls>.list,form.composer .menu,:is(details.tool,details.calls,details.work).live>summary .dot,details.calls>summary .count::after,.msg.working .pip{animation:none}form.composer *{transition:none}}',
+  '@media (prefers-reduced-motion:reduce){#log>*,details[open].tool .io,details[open].calls>.list,:is(form.composer,form.ask) .menu,:is(details.tool,details.calls,details.work).live>summary .dot,details.calls>summary .count::after,.msg.working .pip{animation:none}form.composer *{transition:none}}',
   'article.docs :not(pre)>code{padding:.08em .35em;border-radius:5px;background:var(--code);font-size:.88em}',
   'article.docs .note{max-width:44rem;margin:1rem 0;padding:.7rem 1.1rem;border:1px solid rgb(var(--amber-rgb)/.35);border-radius:14px;font-size:.9rem;color:var(--muted)}',
   'article.docs .note>:first-child{margin-top:0}article.docs .note>:last-child{margin-bottom:0}',
@@ -1226,9 +1227,9 @@ const STYLE = [
     'form.composer{margin:0 calc(max(var(--s-4),env(safe-area-inset-left)) * -1);padding:.5rem max(var(--s-3),env(safe-area-inset-right)) calc(.75rem + env(safe-area-inset-bottom)) max(var(--s-3),env(safe-area-inset-left));background:var(--bg)}' +
     'form.composer .plus,form.composer :is(.send,.mic){width:2.5rem;height:2.5rem}' +
     'form.composer textarea{min-height:2.5rem;height:2.5rem;padding:.5rem .25rem .5rem .35rem;font-size:1rem}' +
-    'form.composer .menu,form.composer .plus-menu{left:0;right:0;width:auto;max-height:min(26rem,55dvh)}' +
+    ':is(form.composer,form.ask) .menu,form.composer .plus-menu{left:0;right:0;width:auto;max-height:min(26rem,55dvh)}' +
     'form.composer :is(.row,.opt){min-height:2.75rem}' +
-    'form.composer .menu-search{font-size:1rem;height:2.5rem}' +
+    ':is(form.composer,form.ask) .menu-search{font-size:1rem;height:2.5rem}' +
     'body .approval .buttons{gap:var(--s-2)}body .approval .buttons button:not([data-control]):not([data-control]){height:2.25rem;padding:0 var(--s-4);font-size:var(--t-sm)}' +
     '.approval .buttons .yes::after,.approval .buttons [data-approve=no]::after{display:none}' +
     '.feedback>button{width:max(2.25rem,var(--control-sm));height:max(2.25rem,var(--control-sm))}' +
@@ -1251,7 +1252,7 @@ const STYLE = [
   '@media(pointer:coarse){input:not([type=checkbox],[type=radio],[type=range],[type=file],[type=hidden]),select,textarea{font-size:max(1rem,1em)!important}' +
     'body.landing header nav a{display:inline-flex;align-items:center;min-height:2.75rem}' +
     // The composer's model and computer pills look the same but take a finger-sized tap (text buttons and switches: KIT_CSS).
-    'form.composer .ctx-btn{position:relative}form.composer .ctx-btn::after{content:"";position:absolute;inset:-.5rem 0 -.6rem}' +
+    ':is(form.composer,form.ask) .ctx-btn{position:relative}:is(form.composer,form.ask) .ctx-btn::after{content:"";position:absolute;inset:-.5rem 0 -.6rem}' +
     // At 44px the top bar's buttons need no extra ring of space.
     'body .thread-bar .nav-toggle,body .chat-meta summary{width:var(--control);height:var(--control)}}',
   '@media(hover:none){.approval .buttons .yes::after,.approval .buttons [data-approve=no]::after{display:none}}',
@@ -5055,37 +5056,27 @@ export function modelMenuRest(v: Pick<ChatView, 'models' | 'model' | 'houseModel
   return out
 }
 
-/** The chat page: an agent's threads, the one being shown, and a box to talk in. */
-export function chatPage(v: ChatView): Page {
-  const shown = v.displayName || v.agent
-  const base = agentBase(v.agent)
-  // The rail (appRail), which the server fills in; the threads are a palette away (⌘K), not a list down the side.
-  const panel = `<aside class="app-nav rail" aria-label="Languid">${APP_RAIL}</aside>`
-  const threadName = v.threads.find((t) => t.rkey === v.thread)?.name ?? (v.thread ? 'Thread' : 'New thread')
-  // A thread with nothing in it yet opens on a greeting that says who it is and what it can reach,
-  // in place of the agent heading, so the name and the memory line aren't said twice.
-  const fresh = !v.items.length && !v.hidden && !v.run
-  // A new thread is just who you're talking to: the box and its pills say the rest.
-  const welcome = `<section class="empty" aria-label="New thread"><h2>${esc(shown)}</h2><p class="handle">${esc(v.handle)}</p></section>`
-  const log =
-    (v.hidden ? `<p class="muted">${v.hidden} earlier messages aren't shown.</p>` : '') +
-    (fresh ? welcome : itemsHtml(v.items, v.run?.calls, (call) => (v.machineLines ?? []).filter((m) => m.call === call).map((m) => machineLineHtml(m, base, v.machineCard?.zone ?? 'UTC', v.machineCard?.now ?? Date.now())).join(''), workingLabel(shown, v.you), !!v.run)) +
-    (v.run ? v.run.approvals.map((a) => approvalHtml(v.run!.id, agentAskLabel({ name: shown, handle: v.handle, you: v.you }), a, v.machineCard, base)).join('') : '') +
-    (v.interrupted ? resumeHtml(shown, v.interrupted === 'pending') : '')
+/** What the model picker shows: the models this owner can pick for this agent, and the choices around them. */
+export type ModelPickerView = Pick<ChatView, 'models' | 'model' | 'houseModels' | 'favoriteModels' | 'recentModels' | 'reasoning'>
+
+/**
+ * The model picker: its pill and its menu, the same on the chat and on Home (setupModelMenu in model-picker.ts runs it).
+ * `base` is the agent's address, for the rows behind Show all.
+ */
+export function modelPickerHtml(v: ModelPickerView, base: string, o: { title?: string } = {}) {
   // The agent's model. The menu opens short: Languid's picks, recent choices and favorites, then the
   // first few models of each account the owner connected. Everything else (all of Languid's catalog)
-  // is a search away, or a "Show all" under its group. Choosing one saves the agent's config (chat.js posts it).
+  // is a search away, or a "Show all" under its group. The page script saves a choice (setupModelMenu).
   // The current model is listed even if the service can no longer call it, so the pill shows the truth.
   const current = v.model
   const { options, byValue, few, house, cap, inConnection } = modelMenuModels(v)
   const valueOf = menuValue
   const currentName = byValue.get(current)?.name ?? current
-  const option = menuOption
   // The model, computer and permissions are rows in the + menu, each opening its own menu. A row's first
   // span is its current choice (chat.js's setChoice writes it).
   const modelPill =
     `<button type="button" class="ctx-btn" id="model" aria-haspopup="listbox" aria-expanded="false" aria-controls="model-menu" data-value="${esc(current)}"${byValue.get(current)?.image ? ' data-image' : ''} ` +
-    `data-reasoning="${esc(v.reasoning ?? 'off')}" title="Model">${ICON_MODEL}<span>${esc(currentName)}</span>` +
+    `data-reasoning="${esc(v.reasoning ?? 'off')}" title="${esc(o.title ?? 'Model')}">${ICON_MODEL}<span>${esc(currentName)}</span>` +
     `<span class="pill-note"${byValue.get(current)?.levels && v.reasoning && v.reasoning !== 'off' ? '' : ' hidden'}>${esc(REASONING_LABEL[v.reasoning ?? 'off'] ?? '')}</span>${ICON_CHEVRON}</button>`
   const favorites = new Set(v.favoriteModels ?? [])
   const modelRow = (m: MenuModel) => modelRowHtml(m, current, favorites)
@@ -5131,6 +5122,29 @@ export function chatPage(v: ChatView): Page {
     // Last, quietly: where plans and keys are connected for more models.
     `<a class="menu-connect" href="/settings/models">Connect models</a>` +
     `</div>`
+  return { pill: modelPill, menu: modelMenu, currentName, byValue }
+}
+
+/** The chat page: an agent's threads, the one being shown, and a box to talk in. */
+export function chatPage(v: ChatView): Page {
+  const shown = v.displayName || v.agent
+  const base = agentBase(v.agent)
+  // The rail (appRail), which the server fills in; the threads are a palette away (⌘K), not a list down the side.
+  const panel = `<aside class="app-nav rail" aria-label="Languid">${APP_RAIL}</aside>`
+  const threadName = v.threads.find((t) => t.rkey === v.thread)?.name ?? (v.thread ? 'Thread' : 'New thread')
+  // A thread with nothing in it yet opens on a greeting that says who it is and what it can reach,
+  // in place of the agent heading, so the name and the memory line aren't said twice.
+  const fresh = !v.items.length && !v.hidden && !v.run
+  // A new thread is just who you're talking to: the box and its pills say the rest.
+  const welcome = `<section class="empty" aria-label="New thread"><h2>${esc(shown)}</h2><p class="handle">${esc(v.handle)}</p></section>`
+  const log =
+    (v.hidden ? `<p class="muted">${v.hidden} earlier messages aren't shown.</p>` : '') +
+    (fresh ? welcome : itemsHtml(v.items, v.run?.calls, (call) => (v.machineLines ?? []).filter((m) => m.call === call).map((m) => machineLineHtml(m, base, v.machineCard?.zone ?? 'UTC', v.machineCard?.now ?? Date.now())).join(''), workingLabel(shown, v.you), !!v.run)) +
+    (v.run ? v.run.approvals.map((a) => approvalHtml(v.run!.id, agentAskLabel({ name: shown, handle: v.handle, you: v.you }), a, v.machineCard, base)).join('') : '') +
+    (v.interrupted ? resumeHtml(shown, v.interrupted === 'pending') : '')
+  const current = v.model
+  const { pill: modelPill, menu: modelMenu, currentName, byValue } = modelPickerHtml(v, base)
+  const option = menuOption
   // Where computer tools run: "any" lets the service place each call; chat.js remembers the choice per agent.
   const computerPill = v.computers.length
     ? `<button type="button" class="ctx-btn" id="computer" aria-haspopup="listbox" aria-expanded="false" aria-controls="computer-menu" data-value="" ` +
@@ -5671,138 +5685,7 @@ export const CHAT_JS = String.raw`(() => {
     return node
   }
   const byId = (sel, id) => [...log.querySelectorAll(sel)].find((n) => n.dataset.id === id)
-  // The pills open menus of options. Arrow keys move through them, Escape or a click elsewhere closes.
-  const menus = []
-  function menu(pill, list, choose) {
-    if (!pill || !list) return
-    const search = list.querySelector('input[type=search]')
-    const options = () => [...list.querySelectorAll('[role=option]')].filter((o) => !o.hidden)
-    const filter = () => {
-      const terms = search.value.toLowerCase().trim().split(/\s+/)
-      // Searching looks through every model, each once; otherwise the short list shows, groups as opened.
-      const narrowed = search.value.trim() !== ''
-      for (const o of list.querySelectorAll('[role=option]')) {
-        const row = o.parentElement?.classList.contains('model-row') ? o.parentElement : null
-        const text = (o.dataset.label + ' ' + o.dataset.value + ' ' + (row?.dataset.maker ?? '')).toLowerCase()
-        o.hidden = !terms.every((term) => text.includes(term)) || (narrowed && !!o.closest('[data-top]')) ||
-          (!narrowed && !!row?.hasAttribute('data-extra') && !row.closest('[data-expanded]'))
-        if (row) row.hidden = o.hidden
-      }
-      for (const more of list.querySelectorAll('.menu-more')) more.hidden = narrowed || more.closest('[role=group]').hasAttribute('data-expanded')
-      // The model groups only: the reasoning levels are a group of buttons, not options.
-      for (const group of list.querySelectorAll('[role=group]:not(.levels)')) {
-        group.hidden = ![...group.querySelectorAll('[role=option], .menu-more')].some((o) => !o.hidden)
-      }
-      list.querySelector('.menu-empty').hidden = options().length > 0
-    }
-    search?.addEventListener('input', filter)
-    // A row of the + menu opens its menu from the + button, which gets the focus back when it closes.
-    const anchor = (pill.closest?.('[role=menu]') && document.getElementById('plus')) || pill
-    const close = (refocus) => {
-      if (list.hidden) return
-      list.hidden = true
-      pill.setAttribute('aria-expanded', 'false')
-      if (refocus) anchor.focus()
-    }
-    // A menu grows out of its button: the same left edge, just below it when there's room,
-    // otherwise just above it (over the text box), as if the button opened up.
-    const place = () => {
-      const box = list.offsetParent?.getBoundingClientRect()
-      if (!box) return
-      const p = anchor.getBoundingClientRect()
-      const left = Math.max(8, Math.min(p.left - box.left, box.width - list.offsetWidth - 8))
-      const below = window.innerHeight - p.bottom - 16
-      const above = p.top - 16
-      const tallest = Math.min(416, window.innerHeight * 0.6)
-      list.style.left = left + 'px'
-      if (below >= Math.min(tallest, 300) || below > above) {
-        list.style.top = (p.bottom - box.top + 6) + 'px'
-        list.style.bottom = 'auto'
-        list.style.maxHeight = Math.min(tallest, below) + 'px'
-        list.dataset.side = 'below'
-      } else {
-        list.style.top = 'auto'
-        list.style.bottom = (box.bottom - p.top + 6) + 'px'
-        list.style.maxHeight = Math.min(tallest, above) + 'px'
-        list.dataset.side = 'above'
-      }
-    }
-    globalThis.addEventListener?.('resize', () => { if (!list.hidden) place() })
-    const open = () => {
-      for (const m of menus) m.close(false)
-      list.hidden = false
-      place()
-      pill.setAttribute('aria-expanded', 'true')
-      if (search) {
-        search.value = ''
-        for (const g of list.querySelectorAll('[data-expanded]')) g.removeAttribute('data-expanded')
-        filter()
-      }
-      // On a touch screen, focusing the search box would raise the keyboard over the list: focus the choice instead
-      // and let them tap the box to search.
-      if (search && !globalThis.matchMedia?.('(pointer:coarse)').matches) search.focus()
-      else (options().find((o) => o.getAttribute('aria-selected') === 'true') || options()[0])?.focus()
-    }
-    pill.addEventListener('click', () => (list.hidden ? open() : close(true)))
-    // Safari (and some Chromium builds) don't focus a button on click: pressing one sends focus to
-    // the body, the focusout below closes the menu, and the click lands on nothing. Keep focus put.
-    list.addEventListener('mousedown', (ev) => {
-      if (ev.target.closest('button')) ev.preventDefault()
-    })
-    list.addEventListener('click', (ev) => {
-      // "Show all" under a group lists the rest of it.
-      const more = ev.target.closest('.menu-more')
-      if (more) {
-        const group = more.closest('[role=group]')
-        group.setAttribute('data-expanded', '')
-        filter()
-        group.querySelector('[role=option]:not([hidden])')?.focus()
-        return
-      }
-      const o = ev.target.closest('[role=option]')
-      if (!o) return
-      close(true)
-      choose(o)
-    })
-    list.addEventListener('keydown', (ev) => {
-      const all = options()
-      const i = all.indexOf(document.activeElement)
-      const inSearch = document.activeElement === search
-      const to = inSearch
-        ? { ArrowDown: 0, ArrowUp: all.length - 1 }[ev.key]
-        : { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: all.length - 1 }[ev.key]
-      if (ev.key === 'Enter' && inSearch) {
-        ev.preventDefault()
-        all[0]?.click()
-      } else if (to !== undefined) {
-        ev.preventDefault()
-        all[(to + all.length) % all.length]?.focus()
-      } else if (ev.key === 'Escape') {
-        ev.preventDefault()
-        close(true)
-      }
-    })
-    list.addEventListener('focusout', () => {
-      queueMicrotask(() => {
-        if (!list.contains(document.activeElement)) close(false)
-      })
-    })
-    document.addEventListener('click', (ev) => {
-      if (!list.contains(ev.target) && !pill.contains(ev.target) && !anchor.contains(ev.target)) close(false)
-    })
-    menus.push({ close })
-  }
-  /** Show value as the pill's choice: its label, and the check in its menu. */
-  function setChoice(pill, list, value) {
-    const o = [...list.querySelectorAll('[role=option]')].find((x) => x.dataset.value === value)
-    if (!o) return false
-    pill.dataset.value = value
-    pill.querySelector('span').textContent = o.dataset.label
-    for (const x of list.querySelectorAll('[role=option]')) x.setAttribute('aria-selected', String(x.dataset.value === value))
-    if (pill.id === 'approval') flagAllow(value)
-    return true
-  }
-
+${MODEL_PICKER_JS}
   // The + button opens one menu: Add image, and a row that opens the permissions menu.
   // Arrow keys move through it, Enter picks, Escape or a click elsewhere closes it.
   const plus = document.getElementById('plus')
@@ -5940,142 +5823,24 @@ export const CHAT_JS = String.raw`(() => {
     }
   })
 
-  // The model: saved to the agent as soon as it's chosen; a refusal puts the old one back.
-  const modelPicker = document.getElementById('model')
-  const modelMenu = document.getElementById('model-menu')
-  // The rows behind each Show all come from the service the first time the menu opens (or is about to),
-  // so the page doesn't carry hundreds of models nobody looks at.
-  let restLoad
-  const loadRest = () => {
-    const url = modelMenu?.dataset.rest
-    if (!url || restLoad) return
-    restLoad = fetch(url + '?model=' + encodeURIComponent(modelPicker.dataset.value || ''), { headers: { accept: 'application/json' } })
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status))))
-      .then((j) => {
-        for (const [connection, rows] of Object.entries(j.groups || {})) {
-          const group = modelMenu.querySelector('[data-connection="' + CSS.escape(connection) + '"]')
-          if (!group) continue
-          const more = group.querySelector('.menu-more')
-          if (more) more.insertAdjacentHTML('beforebegin', rows)
-          else group.insertAdjacentHTML('beforeend', rows)
-        }
-        delete modelMenu.dataset.rest
-        if (!modelMenu.hidden) modelMenu.querySelector('input[type=search]')?.dispatchEvent(new Event('input'))
-      })
-      .catch(() => { restLoad = undefined })
-  }
-  modelPicker?.addEventListener('pointerenter', loadRest)
-  modelPicker?.addEventListener('focus', loadRest)
-  modelPicker?.addEventListener('click', loadRest)
-  modelMenu?.addEventListener('click', async (ev) => {
-    const star = ev.target.closest('.model-favorite')
-    if (!star || star.getAttribute('aria-disabled') === 'true') return
-    const favorite = star.getAttribute('aria-pressed') !== 'true'
-    star.setAttribute('aria-disabled', 'true')
-    try {
-      await api('/model-favorite', { value: star.dataset.value, favorite })
-      const label = star.previousElementSibling.dataset.label
-      const stars = [...modelMenu.querySelectorAll('.model-favorite')].filter((x) => x.dataset.value === star.dataset.value)
-      for (const x of stars) {
-        x.setAttribute('aria-pressed', String(favorite))
-        x.setAttribute('aria-label', (favorite ? 'Remove ' : 'Add ') + label + (favorite ? ' from' : ' to') + ' favorites')
-        x.title = (favorite ? 'Remove from' : 'Add to') + ' favorites'
-        x.textContent = favorite ? '★' : '☆'
-      }
-      const group = modelMenu.querySelector('[data-favorites]')
-      const kept = stars.find((x) => group.contains(x))
-      if (favorite && !kept) {
-        const copy = star.parentElement.cloneNode(true)
-        copy.removeAttribute('data-extra')
-        group.appendChild(copy)
-      }
-      else if (!favorite && kept) kept.parentElement.remove()
-      modelMenu.querySelector('input[type=search]').dispatchEvent(new Event('input'))
-      status.textContent = favorite ? 'Model added to favorites' : 'Model removed from favorites'
-    } catch (err) {
-      status.textContent = err.message
-    } finally {
-      star.removeAttribute('aria-disabled')
-      if (!modelMenu.hidden) star.focus()
-    }
-  })
-  // The model is this thread's: saved on the thread, or, before a new thread's first message, sent
-  // with it. The agent's own model (its settings) is what threads start with. It can change mid-run:
-  // the run picks it up at its next step.
+  // The model: this thread's, saved on the thread, or, before a new thread's first message, sent with it. The agent's
+  // own model (its settings) is what threads start with. It can change mid-run: the run picks it up at its next step.
   let pickedModel = ''
-  // How hard the model reasons, for models that can: saved with the thread's model. A model that
-  // can't do the level asked for gets the nearest it can, as the service does (clampThinkingLevel).
-  const LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
-  let reasoning = modelPicker?.dataset.reasoning || 'off'
   let pickedReasoning = ''
-  const levelsOf = (value) => {
-    const o = modelMenu && [...modelMenu.querySelectorAll('[role=option]')].find((x) => x.dataset.value === value)
-    const levels = o?.parentElement?.dataset.levels
-    return levels ? levels.split(' ') : []
-  }
-  const clampLevel = (levels, level) => {
-    if (!levels.length) return 'off'
-    if (levels.includes(level)) return level
-    const at = LEVELS.indexOf(level)
-    return LEVELS.slice(at).find((l) => levels.includes(l)) || LEVELS.slice(0, at).reverse().find((l) => levels.includes(l)) || 'off'
-  }
-  const showReasoning = () => {
-    if (!modelPicker || !modelMenu) return
-    const levels = levelsOf(modelPicker.dataset.value)
-    const level = clampLevel(levels, reasoning)
-    const box = modelMenu.querySelector('.menu-reasoning')
-    if (box) box.hidden = !levels.length
-    for (const b of modelMenu.querySelectorAll('.level')) {
-      b.hidden = !levels.includes(b.dataset.level)
-      b.setAttribute('aria-pressed', String(b.dataset.level === level))
-    }
-    const note = modelPicker.querySelector('.pill-note')
-    if (note) {
-      note.hidden = !levels.length || level === 'off'
-      note.textContent = modelMenu.querySelector('.level[data-level="' + level + '"]')?.textContent || ''
-    }
-  }
-  // Save this thread's model and level; before a new thread's first message, they go with it.
-  const saveModel = async (value, before, beforeReasoning) => {
-    if (!thread) {
-      pickedModel = value
-      pickedReasoning = reasoning
-      status.textContent = 'Set for this thread'
-      return
-    }
-    modelPicker.disabled = true
-    const slash = value.indexOf('/')
-    try {
+  setupModelMenu(document.getElementById('model'), document.getElementById('model-menu'), {
+    api,
+    say: (text) => { status.textContent = text },
+    changed: () => renderTray(),
+    save: async (value, reasoning) => {
+      if (!thread) {
+        pickedModel = value
+        pickedReasoning = reasoning
+        return 'Set for this thread'
+      }
+      const slash = value.indexOf('/')
       await api('/model', { provider: value.slice(0, slash), model: value.slice(slash + 1), thread, reasoning })
-      status.textContent = 'Set for this thread'
-    } catch (err) {
-      setChoice(modelPicker, modelMenu, before)
-      reasoning = beforeReasoning
-      showReasoning()
-      renderTray()
-      status.textContent = err.message
-    } finally {
-      modelPicker.disabled = false
-      // Disabling it while saving dropped the focus it had; give it back.
-      if (document.activeElement === document.body) modelPicker.focus()
-    }
-  }
-  modelMenu?.querySelector('.levels')?.addEventListener('click', (ev) => {
-    const b = ev.target.closest('.level')
-    if (!b || b.getAttribute('aria-pressed') === 'true') return
-    const before = reasoning
-    reasoning = b.dataset.level
-    showReasoning()
-    saveModel(modelPicker.dataset.value, modelPicker.dataset.value, before)
-  })
-  menu(modelPicker, modelMenu, async (o) => {
-    const before = modelPicker.dataset.value
-    const value = o.dataset.value
-    if (value === before) return
-    setChoice(modelPicker, modelMenu, value)
-    showReasoning()
-    renderTray()
-    await saveModel(value, before, reasoning)
+      return 'Set for this thread'
+    },
   })
 
   // Images pasted or dropped into the composer wait above the text as thumbnails until they're sent.

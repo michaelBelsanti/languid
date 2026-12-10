@@ -6,7 +6,8 @@
 
 import crypto from 'node:crypto'
 import type { Suggestion } from './home-suggest.ts'
-import { agentBase, COPY_INNER, esc, ICON_NEEDS_YOU, riskNotice } from './web.ts'
+import { MODEL_PICKER_JS } from './model-picker.ts'
+import { agentBase, COPY_INNER, esc, ICON_NEEDS_YOU, type ModelPickerView, modelPickerHtml, riskNotice } from './web.ts'
 
 export type HomeOs = 'mac' | 'linux' | 'windows'
 
@@ -61,11 +62,8 @@ export interface HomeView {
   greeting: string
   /** Three, one of them a routine (src/home-suggest.ts). */
   suggestions: Suggestion[]
-  /** The agent's model, as the line under the box names it. */
-  model?: string
-  /** Its provider/id, and the short list its menu offers (the current model first). */
-  modelValue?: string
-  modelChoices?: { value: string; name: string }[]
+  /** The model picker under the box: the chat's own (web.ts modelPickerHtml), with the agent's model chosen. */
+  picker?: ModelPickerView
   /** The agent's Permissions mode, for images sent from the box. */
   approval?: 'ask' | 'allow' | 'auto'
   /** They asked for plain words (Getting to know you): setup leads with the steps that need no terminal. */
@@ -104,17 +102,9 @@ export const HOME_STYLE =
   '.home .ask .bar{display:flex;align-items:center;gap:var(--s-2);padding:0 0 0 calc(var(--icon-x) - 7px - var(--s-2))}' +
   '.home .ask .plus{flex:none;margin:0;display:grid;place-items:center;width:var(--control);height:var(--control);border:0;border-radius:50%;color:var(--muted);cursor:pointer}.home .ask .plus:hover{background:var(--tint2);color:var(--fg)}.home .ask .plus svg{width:16px;height:16px}' +
   '.home .ask .plus input{display:none}' +
-  // The model as the chat shows it under its box: quiet text that lights up on hover.
-  '.home .ask .bar{position:relative}' +
-  '.home .ask .model:not([data-control]):not([data-control]){display:inline-flex;align-items:center;gap:var(--s-2);height:24px;margin:var(--s-1) 0 0;padding:0 var(--s-2);border:0;border-radius:var(--r-pill);background:transparent;font:inherit;font-size:var(--t-xs);color:var(--muted);white-space:nowrap;max-width:16rem;cursor:pointer}' +
-  '.home .ask .model:hover,.home .ask .model[aria-expanded=true]{background:var(--tint2);color:var(--fg)}.home .ask .model span{overflow:hidden;text-overflow:ellipsis}' +
-  '.home .ask .model svg{width:14px;height:14px;flex:none}.home .ask .model .chev{width:10px;height:10px;transform:rotate(90deg)}' +
-  '.home .ask .model-menu{position:absolute;top:calc(100% + 6px);left:0;z-index:5;min-width:15rem;max-width:calc(100vw - 2rem);padding:var(--s-1);border:1px solid var(--line);border-radius:var(--r-panel);background:var(--bg);animation:grow .12s ease-out;transform-origin:top left}' +
-  '.home .ask .model-menu[hidden]{display:none}' +
-  '.home .ask .model-menu .opt:not([data-control]):not([data-control]){display:flex;align-items:center;gap:var(--s-2);width:100%;height:auto;min-height:var(--control);margin:0;padding:0 var(--s-3);border:0;border-radius:var(--r-pill);background:transparent;color:var(--fg);font:inherit;font-size:var(--t-sm);text-align:left;cursor:pointer}' +
-  '.home .ask .model-menu .opt:is(:hover,:focus-visible){background:var(--tint);outline:0}.home .ask .model-menu .check{width:14px;height:14px;margin-left:auto;visibility:hidden}.home .ask .model-menu .opt[aria-selected=true] .check{visibility:visible}' +
-  '.home .ask .model-menu .all{display:block;margin:var(--s-1) 0 0;padding:var(--s-2) var(--s-3) var(--s-1);border-top:1px solid var(--hair);font-size:var(--t-xs);color:var(--muted);text-decoration:none}.home .ask .model-menu .all:hover{color:var(--fg)}' +
-  '@media (prefers-reduced-motion:reduce){.home .ask .model-menu{animation:none}}' +
+  // The model picker is the chat's (web.ts styles it for form.ask too); its menu places itself from the bar.
+  '.home .ask .bar{position:relative}.home .ask .bar .ctx-btn{margin:var(--s-1) 0 0;max-width:16rem}' +
+  '.home .ask .model-status{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}' +
   '.home .ask .ask-box .go:not([data-control]):not([data-control]){flex:none;margin-left:auto;display:grid;place-items:center;width:var(--control);height:var(--control);padding:0;border:0;border-radius:50%;background:var(--fg);color:var(--bg)}.home .ask .ask-box .go:hover{opacity:.86}.home .ask .go svg{width:16px;height:16px}' +
   // Empty: Send waits, faint, as in the chat.
   '.home .ask .ask-box:has(textarea:placeholder-shown):not(:has(.tray:not([hidden]))) .go:not([data-control]):not([data-control]){background:var(--tint);color:var(--faint)}' +
@@ -214,9 +204,6 @@ function toolsStep(v: HomeView, open: boolean, done: boolean): string {
 const ARROW = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h13M13 7l5 5-5 5"/></svg>'
 const CLOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="7.5"/><path d="M12 8v4l2.5 2"/></svg>'
 const PLUS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5.5v13M5.5 12h13"/></svg>'
-const SPARK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4.5c.6 3.6 2.4 5.4 6 6-3.6.6-5.4 2.4-6 6-.6-3.6-2.4-5.4-6-6 3.6-.6 5.4-2.4 6-6z"/></svg>'
-const CHEV = '<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 7l5 5-5 5"/></svg>'
-const PICKED = '<svg class="check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>'
 const UP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 18.5v-13M6.5 11 12 5.5 17.5 11"/></svg>'
 /**
  * Something waits on you: the asking icon, as the Inbox count and approval cards show it (docs/design-system.md, rule 2).
@@ -241,11 +228,11 @@ export function homeMain(v: HomeView, o: { agent: string; name: string; notice?:
     `<label class="plus" title="Add an image" hidden>${PLUS}<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple aria-label="Add an image"></label>` +
     `<textarea name="text" rows="1" aria-label="Message" placeholder="${o.name ? `What should ${esc(o.name)} work on?` : 'What should we work on?'}" required maxlength="20000"${o.draft ? ' autofocus' : ''}>${esc(o.draft ?? '')}</textarea>` +
     `<button class="go" aria-label="Send" title="Send">${UP}</button></div>` +
-    (v.model
-      ? `<div class="bar"><button type="button" class="model" aria-haspopup="listbox" aria-expanded="false" aria-controls="home-models" data-value="${esc(v.modelValue ?? '')}" title="${o.name ? `${esc(o.name)}’s model` : 'Model'} for new threads">${SPARK}<span>${esc(v.model)}</span>${CHEV}</button>` +
-        `<div class="model-menu" id="home-models" role="listbox" aria-label="Model" hidden>` +
-        (v.modelChoices ?? []).map((m) => `<button type="button" role="option" class="opt" data-value="${esc(m.value)}" data-label="${esc(m.name)}" aria-selected="${m.value === v.modelValue}"><span>${esc(m.name)}</span>${PICKED}</button>`).join('') +
-        `<a class="all" href="${base}/settings#model">All models and reasoning</a></div></div>`
+    (v.picker
+      ? (() => {
+          const p = modelPickerHtml(v.picker, base, { title: `${o.name ? `${o.name}’s model` : 'Model'} for new threads` })
+          return `<div class="bar">${p.pill}${p.menu}<span class="model-status" role="status"></span></div>`
+        })()
       : '') +
     (o.sendError ? `<p class="error" role="alert">${esc(o.sendError)}</p>` : '') +
     `</form>`
@@ -310,64 +297,31 @@ export const HOME_JS = String.raw`(() => {
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
     if (tz && !/(?:^|;\s*)languid_tz=/.test(document.cookie)) document.cookie = 'languid_tz=' + encodeURIComponent(tz) + '; Path=/; Max-Age=31536000; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : '')
   } catch {}
-  // The model under the box opens a short menu; a pick sets the agent's model for new threads, in place.
-  const pick = document.querySelector('.home form.ask .model')
-  const menu = pick && document.getElementById('home-models')
-  if (pick && menu) {
-    const opts = () => [...menu.querySelectorAll('[role=option]')]
-    const close = (refocus) => {
-      if (menu.hidden) return
-      menu.hidden = true
-      pick.setAttribute('aria-expanded', 'false')
-      if (refocus) pick.focus()
-    }
-    const open = () => {
-      menu.hidden = false
-      pick.setAttribute('aria-expanded', 'true')
-      ;(opts().find((o) => o.getAttribute('aria-selected') === 'true') || opts()[0])?.focus()
-    }
-    pick.addEventListener('click', () => (menu.hidden ? open() : close(true)))
-    menu.addEventListener('mousedown', (ev) => { if (ev.target.closest('button')) ev.preventDefault() })
-    menu.addEventListener('keydown', (ev) => {
-      const all = opts()
-      const i = all.indexOf(document.activeElement)
-      const to = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: all.length - 1 }[ev.key]
-      if (to !== undefined) { ev.preventDefault(); all[(to + all.length) % all.length]?.focus() }
-      else if (ev.key === 'Escape') { ev.preventDefault(); close(true) }
-      else if (ev.key === 'Tab') close(false)
-    })
-    document.addEventListener('click', (ev) => { if (!menu.contains(ev.target) && !pick.contains(ev.target)) close(false) })
-    menu.addEventListener('click', async (ev) => {
-      const o = ev.target.closest('[role=option]')
-      if (!o) return
-      close(true)
-      const value = o.dataset.value
-      const before = pick.dataset.value
-      if (value === before) return
-      const label = pick.querySelector('span')
-      const was = label.textContent
-      const choose = (v, text) => {
-        pick.dataset.value = v
-        label.textContent = text
-        for (const x of opts()) x.setAttribute('aria-selected', String(x.dataset.value === v))
-      }
-      choose(value, o.dataset.label)
-      const slash = value.indexOf('/')
-      const host = pick.closest('form')
-      try {
-        const r = await fetch(host.dataset.base + '/model', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify({ provider: value.slice(0, slash), model: value.slice(slash + 1) }) })
-        if (!r.ok) {
-          const j = await r.json().catch(() => ({}))
-          throw new Error(j.message || 'request failed (' + r.status + ')')
-        }
-      } catch (err) {
-        choose(before, was)
-        let p = host.querySelector('.error')
-        if (!p) { p = document.createElement('p'); p.className = 'error'; p.setAttribute('role', 'alert'); host.append(p) }
-        p.textContent = err.message.charAt(0).toUpperCase() + err.message.slice(1)
-      }
-    })
+  // The model under the box: the chat's picker (model-picker.ts). A pick sets the agent's model for new threads, in place.
+${MODEL_PICKER_JS}
+  const host = document.querySelector('.home form.ask')
+  const ask = async (path, body) => {
+    const r = await fetch(host.dataset.base + path, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify(body) })
+    const j = await r.json().catch(() => ({}))
+    const message = j.message || 'request failed (' + r.status + ')'
+    if (!r.ok) throw new Error(message.charAt(0).toUpperCase() + message.slice(1))
+    return j
   }
+  if (host) setupModelMenu(document.getElementById('model'), document.getElementById('model-menu'), {
+    api: ask,
+    say: (text, error) => {
+      host.querySelector('.model-status').textContent = error ? '' : text
+      let p = host.querySelector('.error')
+      if (!error) return p?.remove()
+      if (!p) { p = document.createElement('p'); p.className = 'error'; p.setAttribute('role', 'alert'); host.append(p) }
+      p.textContent = text
+    },
+    save: async (value, reasoning) => {
+      const slash = value.indexOf('/')
+      await ask('/model', { provider: value.slice(0, slash), model: value.slice(slash + 1), reasoning })
+      return 'Model set for new threads'
+    },
+  })
   const form = document.querySelector('.home form.ask')
   if (!form) return
   const box = form.querySelector('textarea')

@@ -127,7 +127,7 @@ import { SEARCH_ACTIONS } from './search-settings.ts'
 import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_HEARD_SECONDS, MAX_SECONDS, transcribe, transcribeRefusal, type Heard, type Transcribed } from './transcribe.ts'
 import { publishedClientRelease } from './client-release.ts'
 import { aboutYouPage } from './about-you-page.ts'
-import { ago, agentAskLabel, agentState, isOwnAccountAgent, setHandleExample, accountPage, FIRST_TASK_MAX, firstJobFromText, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, WELCOME_JS, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, type CreditConnecting, isAgentHome, AGENT_COOKIE, agentBase, setAgentHandles, APP_RAIL, APP_AGENT, agentSwitch, appRail, page, callChange, CHAT_JS, chatPage, modelMenuRest, DOCS_JS, esc, NAV_JS, FORMS_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, flowPage, APP_ICON, appManifest, COLOR_SCHEME_HINT, suggestedAgentBase, type ChatCall, type ChatItem, installCommandWindows, newAgentPage, SETTINGS_NAV, settingsNav, agentHead, type AgentTab, aboutFlowPage, aboutStateFrom, ABOUT_STEPS, type AboutState, type AboutStep, spaceRequestPage } from './web.ts'
+import { ago, agentAskLabel, agentState, isOwnAccountAgent, setHandleExample, accountPage, FIRST_TASK_MAX, firstJobFromText, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, WELCOME_JS, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, type CreditConnecting, isAgentHome, AGENT_COOKIE, agentBase, setAgentHandles, APP_RAIL, APP_AGENT, agentSwitch, appRail, page, callChange, CHAT_JS, chatPage, modelMenuRest, DOCS_JS, esc, NAV_JS, FORMS_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, flowPage, APP_ICON, appManifest, COLOR_SCHEME_HINT, suggestedAgentBase, type ChatCall, type ChatItem, installCommandWindows, newAgentPage, SETTINGS_NAV, settingsNav, agentHead, type AgentTab, type ModelPickerView, aboutFlowPage, aboutStateFrom, ABOUT_STEPS, type AboutState, type AboutStep, spaceRequestPage } from './web.ts'
 import { budgetLeft, budgetRefusal, BudgetError, managedPrice, onLanguidKeys, MAX_INVITE_USES, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, installDefaultModel, houseModels, findOwnerDid, findOwnerInvite, HANDLE_LABEL, inviteRef, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { chatAdmissionKey, chatProof, chatProofSecret, validChatProof } from './chat-proof.ts'
@@ -6936,6 +6936,13 @@ export function createService(opts: ServeOptions) {
       (available[0] ? { provider: available[0].provider, model: available[0].id } : undefined)
   }
 
+  /** A model as the model picker lists it (web.ts modelPickerHtml), on the chat and on Home alike. */
+  const pickerModel = (did: string) => (m: Parameters<typeof getSupportedThinkingLevels>[0]) => ({
+    provider: m.provider, id: m.id, name: m.name, cost: m.cost, connection: connectionOf(did, m),
+    ...(m.input?.includes('image') ? { image: true } : {}),
+    ...(m.reasoning ? { levels: getSupportedThinkingLevels(m) } : {}),
+  })
+
   /**
    * An agent on a model its owner can't run (a key removed, a model gone from the catalog) moves to
    * the default a new agent would get, so no page ever offers a dead model. Returns the models it checked.
@@ -7934,20 +7941,27 @@ export function createService(opts: ServeOptions) {
     let zone = 'UTC'
     try { if (cookieZone && validZone(decodeURIComponent(cookieZone))) zone = decodeURIComponent(cookieZone) } catch {}
     let suggestions: Suggestion[] = []
-    let model: string | undefined
-    let modelValue: string | undefined
-    let modelChoices: { value: string; name: string }[] = []
+    let picker: ModelPickerView | undefined
     let approval: HomeView['approval']
     try {
       const h = await store(agent, did)
       suggestions = homeSuggestions(h, did, zone, now)
-      const runnable = await keepRunnable(h, did).catch(() => [])
-      model = runnable.find((m) => m.provider === h.config.provider && m.id === h.config.model)?.name ?? h.config.model
-      modelValue = `${h.config.provider}/${h.config.model}`
-      // The menu under Home's box: the current model, Languid's picks and recent choices, as the chat's menu opens short.
-      const named = new Map(runnable.map((m) => [`${m.provider}/${m.id}`, m.name]))
-      const values = [...new Set([modelValue, ...houseModels(), ...canonicalModelIds(state.preferences?.[did]?.recentModels)])]
-      modelChoices = values.filter((x) => x === modelValue || named.has(x)).slice(0, 8).map((x) => ({ value: x, name: x === modelValue ? model! : named.get(x)! }))
+      // The picker under Home's box is the chat's: the same models (tuned ones too) and the same choices around them.
+      const available = await offeredTo(did, agent, await keepRunnable(h, did).catch(() => []))
+      let reasoning: ModelPickerView['reasoning']
+      try {
+        reasoning = h.reasoning()
+      } catch {
+        reasoning = 'off'
+      }
+      picker = {
+        model: `${h.config.provider}/${h.config.model}`,
+        reasoning,
+        models: available.map(pickerModel(did)),
+        favoriteModels: canonicalModelIds(state.preferences?.[did]?.favoriteModels),
+        recentModels: canonicalModelIds(state.preferences?.[did]?.recentModels),
+        houseModels: houseModels(),
+      }
       approval = permissionsOf(h)
     } catch (e: any) {
       log(`home: ${agent} not read: ${e?.message ?? e}`)
@@ -7970,8 +7984,7 @@ export function createService(opts: ServeOptions) {
         waiting: (await ownerApprovals(did)).length,
         greeting: `${partOfDay(now, zone)}, ${ownerName(handle)}`,
         suggestions,
-        ...(model ? { model } : {}),
-        ...(modelValue ? { modelValue, modelChoices } : {}),
+        ...(picker ? { picker } : {}),
         ...(approval ? { approval } : {}),
         ...(aboutAnswers(ownerProfiles.get(did))?.tech === 'plain' ? { plain: true } : {}),
         setupHidden: cookie(req.headers.cookie, SETUP_HIDDEN_COOKIE) !== undefined,
@@ -8269,11 +8282,7 @@ export function createService(opts: ServeOptions) {
         return send(200, {
           groups: modelMenuRest({
             model: asked.includes('/') ? asked : `${h.config.provider}/${h.config.model}`,
-            models: available.map((m) => ({
-              provider: m.provider, id: m.id, name: m.name, cost: m.cost, connection: connectionOf(caller.did, m),
-              ...(m.input?.includes('image') ? { image: true } : {}),
-              ...(m.reasoning ? { levels: getSupportedThinkingLevels(m) } : {}),
-            })),
+            models: available.map(pickerModel(caller.did)),
             favoriteModels: canonicalModelIds(prefs?.favoriteModels),
             houseModels: houseModels(),
           }),
@@ -12020,11 +12029,7 @@ export function createService(opts: ServeOptions) {
           return 'off'
         }
       })(),
-      models: available.map((m) => ({
-        provider: m.provider, id: m.id, name: m.name, cost: m.cost, connection: connectionOf(caller.did, m),
-        ...(m.input?.includes('image') ? { image: true } : {}),
-        ...(m.reasoning ? { levels: getSupportedThinkingLevels(m) } : {}),
-      })),
+      models: available.map(pickerModel(caller.did)),
       favoriteModels: canonicalModelIds(state.preferences?.[caller.did]?.favoriteModels),
       recentModels: canonicalModelIds(state.preferences?.[caller.did]?.recentModels),
       houseModels: houseModels(),

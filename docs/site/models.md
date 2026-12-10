@@ -25,12 +25,12 @@ Your agent works from the first message with nothing to set up: new agents run o
 
 Your agent's model applies to every chat: the browser, pi, [Discord](discord.md), [Telegram](telegram.md) and `languid run`. Change it in any of these places:
 
-- **Browser chat:** open **Model**.
+- **Browser chat:** open **Model** under the message box, on Home or in a thread. On Home it sets the model new threads start with; in a thread, that thread's model.
 - **pi:** type `/model`.
 - **Settings:** [Settings → General → Model](/agent/settings?tab=general#model), which also shows each model's context window.
 - **Terminal:** `languid agent model scout anthropic/claude-sonnet-5-5`. Leave off the model to see the current one. See [Commands](commands.md#manage-agents).
 
-How hard the model thinks (its reasoning level) is saved with it. In the browser chat, pick it under **Reasoning** in the Model menu. In pi, the thinking level shows beside the model; changing it there saves it for the browser chat too.
+How hard the model thinks (its reasoning level) is saved with it. In the browser, pick it under **Reasoning** in the Model menu. In pi, the thinking level shows beside the model; changing it there saves it for the browser chat too.
 
 The pickers group models by who pays, show each price, and list only models you can run. If your agent's model stops being available, for example because you removed its key, your agent moves to Inkling 2 Small.
 

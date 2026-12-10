@@ -8,7 +8,8 @@ import { test } from 'node:test'
 import vm from 'node:vm'
 import { createModels, fauxProvider } from '@earendil-works/pi-ai'
 import { hashToken } from '../src/hub.ts'
-import { CHAT_JS, chatPage, modelMenuRest, type ChatView } from '../src/web.ts'
+import { MODEL_PICKER_JS } from '../src/model-picker.ts'
+import { chatPage, modelMenuRest, type ChatView } from '../src/web.ts'
 import { loadState, saveState, type State } from '../src/state.ts'
 
 const view: ChatView = {
@@ -122,8 +123,9 @@ test('starring a model adds it to Favorites without choosing it, and failed save
     calls.push([route, body])
     if (fail) throw new Error('Could not save')
   }
-  const source = CHAT_JS.slice(CHAT_JS.indexOf("  modelMenu?.addEventListener('click'"), CHAT_JS.indexOf('  menu(modelPicker, modelMenu,'))
-  vm.runInNewContext(source, { modelMenu, api, status, Event, modelPicker: undefined })
+  // The star's handler in the picker's script, shared by the chat and Home.
+  const source = MODEL_PICKER_JS.slice(MODEL_PICKER_JS.indexOf("    modelMenu.addEventListener('click'"), MODEL_PICKER_JS.indexOf('    // How hard the model reasons'))
+  vm.runInNewContext(source, { modelMenu, o: { api, say: (text: string) => { status.textContent = text } }, Event })
   const event = { target: { closest: () => star } }
   await handler!(event)
   assert.deepEqual(calls.map((c) => JSON.parse(JSON.stringify(c))), [['/model-favorite', { value: 'faux/two', favorite: true }]])

@@ -218,7 +218,7 @@ test('mobile app shell uses a single-row bar and slide-over drawer across Home a
             {
               os: 'mac', install: {}, mcpUrl: 'https://languid.test/mcp',
               computers: [{ name: 'clipper', online: true }], tools: { mcp: true, discord: false, telegram: false, models: [] },
-              waiting: 1, greeting: 'Evening, Cameron', model: 'Inkling 2 Small',
+              waiting: 1, greeting: 'Evening, Cameron', picker: { model: 'languid/inkling', models: [{ provider: 'languid', id: 'inkling', name: 'Inkling 2 Small' }] },
               suggestions: [
                 { text: 'Pick up “Clean up old checkpoints in ~/runs”', sub: 'From 2h ago' },
                 { text: 'Every morning, tell me what you did overnight', sub: 'Set up as a Machine', machine: { name: 'Morning note', goal: 'Write a note.', every: 'day', hour: 8 } },
