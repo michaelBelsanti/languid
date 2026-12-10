@@ -22,7 +22,7 @@ use std::borrow::Cow;
 use std::time::Duration;
 use theme::*;
 
-actions!(languid, [Quit, NewThread, Stop, CopySelection, Palette, ClosePalette, Agent1, Agent2, Agent3, Agent4, Agent5, Agent6, Agent7, Agent8, Agent9]);
+actions!(languid, [Quit, NewThread, Stop, CopySelection, GoHome, GoInbox, GoThreads, GoMemory, GoRoutines, OpenSettings, Palette, ClosePalette, Agent1, Agent2, Agent3, Agent4, Agent5, Agent6, Agent7, Agent8, Agent9]);
 
 /// Something the palette can do.
 #[derive(Clone)]
@@ -863,6 +863,18 @@ impl Languid {
                 self.open_thread(rkey, cx);
             }
         }
+    }
+
+    /// The quick-ask shortcut, from anywhere: Languid comes forward on a new thread, ready to type.
+    fn quick_ask(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        cx.activate(true);
+        window.activate_window();
+        if self.client.is_none() {
+            return;
+        }
+        self.palette = None;
+        self.view = View::Chat;
+        self.new_thread(&NewThread, window, cx);
     }
 
     /// Cmd+1 … Cmd+9: the nth agent.
@@ -1954,6 +1966,43 @@ impl Languid {
     }
 }
 
+/// Register the quick-ask shortcut with the system. Kept alive by its caller; None where the
+/// system won't take one (Wayland, or another app has it).
+fn quick_ask_hotkey() -> Option<global_hotkey::GlobalHotKeyManager> {
+    use global_hotkey::hotkey::{Code, HotKey, Modifiers};
+    let manager = global_hotkey::GlobalHotKeyManager::new().map_err(|e| eprintln!("languid-desktop: no global shortcut: {e}")).ok()?;
+    let mods = if cfg!(target_os = "macos") { Modifiers::META | Modifiers::SHIFT } else { Modifiers::CONTROL | Modifiers::SHIFT };
+    manager.register(HotKey::new(Some(mods), Code::Space)).map_err(|e| eprintln!("languid-desktop: quick ask shortcut taken: {e}")).ok()?;
+    Some(manager)
+}
+
+/// The menu bar (macOS): the app, File, Edit, View and Window.
+fn menus() -> Vec<gpui::Menu> {
+    use gpui::{Menu, MenuItem, OsAction};
+    vec![
+        Menu::new("Languid").items([
+            MenuItem::action("Settings…", OpenSettings),
+            MenuItem::separator(),
+            MenuItem::action("Quit Languid", Quit),
+        ]),
+        Menu::new("File").items([MenuItem::action("New Thread", NewThread), MenuItem::action("Go to…", Palette)]),
+        Menu::new("Edit").items([
+            MenuItem::os_action("Cut", input::Cut, OsAction::Cut),
+            MenuItem::os_action("Copy", input::Copy, OsAction::Copy),
+            MenuItem::os_action("Paste", input::Paste, OsAction::Paste),
+            MenuItem::os_action("Select All", input::SelectAll, OsAction::SelectAll),
+        ]),
+        Menu::new("View").items([
+            MenuItem::action("Home", GoHome),
+            MenuItem::action("Inbox", GoInbox),
+            MenuItem::action("Threads", GoThreads),
+            MenuItem::action("Memory", GoMemory),
+            MenuItem::action("Routines", GoRoutines),
+        ]),
+        Menu::new("Agent").items([MenuItem::action("Stop", Stop)]),
+    ]
+}
+
 /// What arrives in a chat while you watch rises 4px into place and fades in (200ms, 120ms for your
 /// own message, ease-out); history on load stays still (Foot and shell, rule 4).
 fn arrive(key: String, fresh: bool, ms: u64, el: gpui::Div) -> gpui::AnyElement {
@@ -2051,6 +2100,21 @@ impl Render for Languid {
             .on_action(cx.listener(Self::new_thread))
             .on_action(cx.listener(Self::stop))
             .on_action(cx.listener(Self::open_palette))
+            .on_action(cx.listener(|this, _: &GoHome, _, cx| this.show(View::Home, cx)))
+            .on_action(cx.listener(|this, _: &GoInbox, _, cx| this.show(View::Inbox, cx)))
+            .on_action(cx.listener(|this, _: &GoThreads, _, cx| {
+                this.threads_open = true;
+                this.show(View::Chat, cx)
+            }))
+            .on_action(cx.listener(|this, _: &GoMemory, _, cx| this.show(View::Memory, cx)))
+            .on_action(cx.listener(|this, _: &GoRoutines, _, cx| this.show(View::Routines, cx)))
+            .on_action(cx.listener(|this, _: &OpenSettings, _, _| this.open_web("/settings")))
+            // The Edit menu's Copy when no field has focus: the text selected in a reply.
+            .on_action(cx.listener(|_, _: &input::Copy, _, cx| {
+                if let Some(text) = cx.global::<markdown::Selection>().selected() {
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+                }
+            }))
             .on_action(cx.listener(|_, _: &CopySelection, _, cx| {
                 if let Some(text) = cx.global::<markdown::Selection>().selected() {
                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
@@ -2128,6 +2192,7 @@ fn main() {
                 KeyBinding::new(crate::primary_key!("9"), Agent9, None),
             ]);
             cx.on_action(|_: &Quit, cx| cx.quit());
+            cx.set_menus(menus());
             cx.set_global(pick(cx.window_appearance()));
             let bounds = Bounds::centered(None, size(px(1100.), px(760.)), cx);
             let opening = cx.open_window(
@@ -2163,8 +2228,20 @@ fn main() {
                 },
             );
             cx.spawn(async move |cx| {
-                let _ = opening.await;
+                let Ok(window) = opening.await else { return };
                 cx.update(|cx| cx.activate(true));
+                // Quick ask: a shortcut that works from any app (Cmd+Shift+Space, Ctrl+Shift+Space elsewhere).
+                let Some(hotkeys) = quick_ask_hotkey() else { return };
+                let rx = global_hotkey::GlobalHotKeyEvent::receiver();
+                loop {
+                    cx.background_executor().timer(Duration::from_millis(80)).await;
+                    while let Ok(e) = rx.try_recv() {
+                        if e.state == global_hotkey::HotKeyState::Pressed {
+                            let _ = window.update(cx, |view, window, cx| view.quick_ask(window, cx));
+                        }
+                    }
+                    let _ = &hotkeys;
+                }
             })
             .detach();
         });

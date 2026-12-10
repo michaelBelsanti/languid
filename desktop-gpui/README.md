@@ -39,7 +39,19 @@ On macOS you need Xcode's command line tools (`xcode-select --install`). The Met
 | `LANGUID_AGENT` | The agent to open first. |
 | `LANGUID_THEME` | `light` or `dark`, instead of following the system. |
 
-Shortcuts: Enter sends, Ctrl+N (Cmd+N on a Mac) starts a new thread, Ctrl+Q (Cmd+Q) quits.
+Shortcuts (Cmd on a Mac, Ctrl elsewhere):
+
+| Keys | What it does |
+| --- | --- |
+| Enter, Shift+Enter | Send; a new line in the message |
+| Escape | Stop the agent's run |
+| Cmd+K | Go to a thread, an agent or a page |
+| Cmd+1 … Cmd+9 | Switch to that agent |
+| Cmd+N | New thread |
+| Cmd+Shift+Space | Quick ask, from any app: Languid comes forward on a new thread |
+| Cmd+C | Copy the text you selected in a reply |
+
+Notifications: each new approval posts a system notification with Allow and Deny on it. macOS delivers them only from an app bundle: build one with `scripts/bundle-mac.sh`, then `open "target/Languid Desktop.app"` (unsigned, so the first open is right-click, Open).
 
 ## Work on it without an account
 
