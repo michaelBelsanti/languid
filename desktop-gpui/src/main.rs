@@ -91,6 +91,9 @@ struct Live {
 struct Languid {
     /// The command palette (Cmd+K): its search field and the row picked.
     palette: Option<Entity<TextInput>>,
+    /// Approvals already announced with a system notification (None until the first load, which
+    /// announces nothing: those were waiting before the app opened).
+    announced: Option<std::collections::HashSet<String>>,
     palette_ix: usize,
     service: String,
     client: Option<Client>,
@@ -139,6 +142,7 @@ impl Languid {
         let service = std::env::var("LANGUID_URL").unwrap_or_else(|_| api::DEFAULT_SERVICE.to_string());
         let mut this = Self {
             palette: None,
+            announced: None,
             palette_ix: 0,
             service,
             client: None,
@@ -625,6 +629,7 @@ impl Languid {
             let r = task.await;
             let _ = this.update(cx, |this, cx| match r {
                 Ok(all) => {
+                    this.announce(&all, cx);
                     this.approvals = all;
                     cx.notify();
                 }
@@ -633,6 +638,43 @@ impl Languid {
             });
         })
         .detach();
+    }
+
+    /// A system notification for each approval that's new since the last look, with Allow and
+    /// Deny on it; answered ones are taken down.
+    fn announce(&mut self, all: &[Approval], cx: &mut Context<Self>) {
+        let now: std::collections::HashSet<String> = all.iter().map(|a| a.uri.clone()).collect();
+        if let Some(seen) = &self.announced {
+            for a in all.iter().filter(|a| !seen.contains(&a.uri)) {
+                let who = self.label(&a.agent);
+                cx.show_system_notification(gpui::SystemNotification {
+                    tag: a.uri.clone().into(),
+                    title: format!("{who} would like to use {}", a.tool).into(),
+                    body: a.intention.clone().unwrap_or_else(|| a.details()).into(),
+                    actions: vec![
+                        gpui::SystemNotificationAction { id: "allow".into(), label: "Allow".into() },
+                        gpui::SystemNotificationAction { id: "deny".into(), label: "Deny".into() },
+                    ],
+                });
+            }
+            for gone in seen.difference(&now) {
+                cx.dismiss_system_notification(gone).detach();
+            }
+        }
+        self.announced = Some(now);
+    }
+
+    /// A press on an approval's notification: Allow, Deny, or (its body) open its thread.
+    fn notification_response(&mut self, r: gpui::SystemNotificationResponse, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(a) = self.approvals.iter().find(|a| a.uri.as_str() == r.tag.as_ref()).cloned() else { return };
+        match r.action_id.as_deref() {
+            Some("allow") => self.answer(a, true, cx),
+            Some("deny") => self.answer(a, false, cx),
+            _ => {
+                window.activate_window();
+                self.open_approval_thread(&a, cx);
+            }
+        }
     }
 
     fn answer(&mut self, a: Approval, approved: bool, cx: &mut Context<Self>) {
@@ -1823,7 +1865,9 @@ impl Languid {
                     .gap(px(S2))
                     .text_size(px(T_SM))
                     .text_color(t.muted)
-                    .child(running(t))
+                    // A question means you: the asking icon while an action waits, else the turning shell.
+                    .when(live.waiting.is_some(), |d| d.text_color(t.fg).child(svg().path("asking.svg").size(px(18.)).text_color(t.fg)))
+                    .when(live.waiting.is_none(), |d| d.child(running(t)))
                     .child(doing),
             );
             if !live.partial.is_empty() {
@@ -2022,6 +2066,8 @@ fn main() {
         .with_assets(Assets)
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(|cx: &mut App| {
+            // Who posts notifications (macOS delivers them only from an app bundle).
+            cx.set_app_identity("ai.languid.desktop", "Languid");
             load_fonts(cx);
             input::bind_keys(cx);
             cx.set_global(markdown::Selection::default());
@@ -2059,6 +2105,13 @@ fn main() {
                 },
                 move |window, cx| {
                     let view = cx.new(|cx| Languid::new(window, cx));
+                    let handle = window.window_handle();
+                    cx.on_system_notification_response({
+                        let view = view.clone();
+                        move |r, cx| {
+                            let _ = handle.update(cx, |_, window, cx| view.update(cx, |this, cx| this.notification_response(r, window, cx)));
+                        }
+                    });
                     window
                         .observe_window_appearance(move |window, cx| {
                             cx.set_global(pick(window.appearance()));

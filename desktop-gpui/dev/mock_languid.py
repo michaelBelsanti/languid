@@ -87,6 +87,13 @@ def run_status(run: dict, since: int) -> dict:
         return {"run": run["id"], "thread": run["thread"], "status": "error", "error": "stopped", "stopped": True, "events": [], "next": since}
     elapsed = time.time() - run["started"]
     events = [{"seq": 0, "type": "tool_call", "tool": "read"}] if elapsed > 0.6 else []
+    # A run in "Plan for next week" asks first, as an agent would for a command.
+    if run["thread"] == "3mweek" and elapsed > 0.8 and not run.get("asked"):
+        run["asked"] = True
+        APPROVALS.append({"uri": f"at://did:plc:mock/ai.languid.approval.request/{run['id'][:8]}", "agent": "scout", "thread": "3mweek", "tool": "bash", "computer": "cumulus",
+                          "arguments": json.dumps({"call_intention": "Check the calendar for next week", "command": "gcal list --week next"}), "intention": "Check the calendar for next week"})
+    if run.get("asked"):
+        events.append({"seq": len(events), "type": "approval", "tool": "bash"})
     words = REPLY.split(" ")
     shown = max(0, int((elapsed - 1.0) * 12))
     partial = " ".join(words[:shown]) if 0 < shown < len(words) else None
