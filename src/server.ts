@@ -45,7 +45,8 @@ import { ClaudeConnections } from './anthropic.ts'
 import { GeminiConnections, VertexConnections } from './google.ts'
 import { KeyError, OpenRouterConnections } from './model-keys.ts'
 import { CustomEndpoints, EndpointError, type EndpointView, isCustomProvider, isTuned, localCustomCalls, tunedFor } from './custom-endpoints.ts'
-import { type KeyStatus, modelsPage } from './models-page.ts'
+import { KEY_CONNECTIONS, type KeyConnection, type KeyStatus, keyPage, modelsPage } from './models-page.ts'
+import { addServerPage, editServerPage } from './own-server-section.ts'
 import { AuthStreaks } from './auth-streaks.ts'
 import { ChatGPTConnections, CODEX, renewingChatGPT, withOwnerChatGPT, XAI, type Connection as SubscriptionConnection } from './chatgpt.ts'
 import { codexSpeeds } from './codex-speeds.ts'
@@ -59,7 +60,7 @@ import { bashCommand, parseCommands, RULE_TOOLS, suggestCommand, toolMode, type 
 import { ABILITIES, abilityChoice, COMPUTER_ROWS, ruleOf, setAbility, type Choice } from './abilities.ts'
 import { hashToken, RunnerHub } from './hub.ts'
 import { ACCOUNTS_COOKIE, atprotoProtocol, CLIENT_SCOPE, cookie, EXTRA_SCOPES, extraScope, grantedExtras, SELF_AGENT_SCOPE, grantsSelfAgent, grantsTelemetry, LoginError, Logins, oauthKeysFromEnv, oauthOrigin, returnPath, SESSION_COOKIE, type AgentSetup, type OAuthProtocol, type Page, type SpaceGrant } from './oauth.ts'
-import { computerPage, computersPage, type ComputerRow, type Invite } from './computers.ts'
+import { computerPage, computersPage, type ComputerRow, type Invite, reusableCodePage } from './computers.ts'
 import { freeName, inviteId, inviteOpen, MAX_TTL_MINUTES, newJoinCode, parseLabels, parseTtl, parseUses, spendInvite, type InviteEntry, type JoinToken, type Labels } from './enroll.ts'
 import { agentSettingsPage, SETTINGS_LIMITS, tabOf } from './agent-settings.ts'
 import { APP_PASSWORD_JS, APP_PASSWORD_JS_HREF } from './agent-password-page.ts'
@@ -8714,7 +8715,8 @@ export function createService(opts: ServeOptions) {
               const uses = (form.get('uses') ?? '').trim()
               more = { reusable: true, uses: uses ? parseUses(uses) : undefined, labels: parseLabels(form.get('labels') ?? '') }
             } catch (e: any) {
-              return back({ text: sentence(e.message), error: true })
+              // Back to the reusable code's page, with what was wrong.
+              return seeOtherWithNotice(res, who.did, '/computers', { text: sentence(e.message), error: true }, '&add=reusable')
             }
             invite = { ...inviteComputer(who.did, [], minutes, more), url }
             log(`${who.handle} made a reusable computer join code ${(invite as { id?: string }).id} from the web`)
@@ -8762,6 +8764,7 @@ export function createService(opts: ServeOptions) {
     const error = takeNotice(who.did, here, 'error', url.searchParams.get('error'), consume)
     const names = Object.fromEntries(agents.map((n) => [n, nameOf(n)]))
     const handles = Object.fromEntries(agents.map((n) => [n, state.agents[n].agent.handle]))
+    if (!detail && !invite && url.searchParams.get('add') === 'reusable') return writePage(req, res, reusableCodePage(error ? { notice: { text: error, error: true } } : {}))
     if (detail) {
       const computer = rows.get(detail)
       if (!computer) return writePage(req, res, notFoundPage(url.pathname))
@@ -11742,7 +11745,7 @@ export function createService(opts: ServeOptions) {
   async function modelConnectionsRequest(req: http.IncomingMessage, res: http.ServerResponse, ip: string, url: URL) {
     const who = signedInPage(req, res, ip)
     if (!who) return
-    const view = async (status = 200, claudeError?: string, openrouterError?: string, pasted = false, own?: { error: string; input: URLSearchParams }, returnCookie?: string, googleError?: { id: 'gemini' | 'vertex'; error: string }) => {
+    const view = async (status = 200, returnCookie?: string) => {
       // A plan's status opens the owner's runtime; if that fails, show the plan as failed rather than losing the whole page.
       const planStatus = (provider?: typeof XAI) =>
         chatgpt.status(who.did, provider).catch((e: unknown) => {
@@ -11765,15 +11768,7 @@ export function createService(opts: ServeOptions) {
         openrouter: keyOf(openrouter.status(who.did)),
         gemini: keyOf(gemini.status(who.did)),
         vertex: keyOf(vertex.status(who.did)),
-        ...(googleError?.id === 'gemini' ? { geminiError: googleError.error } : {}),
-        ...(googleError?.id === 'vertex' ? { vertexError: googleError.error } : {}),
-        ...(claudeError ? { claudeError } : {}),
-        claudeOpen: url.searchParams.get('open') === 'claude',
-        ...(openrouterError ? { openrouterError } : {}),
-        pasted,
         servers: customEndpoints.list(who.did),
-        allowLocal: customEndpoints.allowLocal,
-        ...(own ? { serverError: own } : {}),
         search: {
           providers: providersFor(state, who.did).map((p) => ({ id: p.id, name: p.name, blurb: p.blurb, priceUsd: managedPrice(p.priceUsd) })),
           selected: searchProviderFor(state, who.did)?.id,
@@ -11794,6 +11789,17 @@ export function createService(opts: ServeOptions) {
       if (returnCookie) followCreditReturn(res, { cookie: returnCookie }, shown)
       return writePage(req, res, shown)
     }
+    // One connection's own page (/settings/models/<id>): a key, OpenRouter's sign-in, or an own server's add or edit form
+    // (Cameron, 2026-12-10: "This should not open an accordion, it should be a separate page. Progressive disclosure!").
+    const rest = url.pathname.slice('/settings/models'.length)
+    const keyId = Object.hasOwn(KEY_CONNECTIONS, rest.slice(1)) ? (rest.slice(1) as KeyConnection) : undefined
+    const serverId = rest.startsWith('/own-server/') ? decodeURIComponent(rest.slice('/own-server/'.length)) : undefined
+    const editing = serverId === undefined ? undefined : customEndpoints.list(who.did).find((e) => e.id === serverId)
+    const subpage = (status: number, title: string, main: string) => writePage(req, res, page(status, `${title} · Languid`, main, { app: true, settings: true }))
+    const keyView = (id: KeyConnection, status = 200, error?: string) => subpage(status, KEY_CONNECTIONS[id].name, keyPage(id, error))
+    const serverView = (status = 200, own?: { error: string; input: URLSearchParams }) =>
+      editing ? subpage(status, editing.name, editServerPage(editing, own ?? {})) : subpage(status, 'Your own server', addServerPage(own ?? {}))
+    const known = rest === '' || keyId !== undefined || rest === '/own-server' || editing !== undefined
     /** The Web search section's forms. Each answers with a notice above the section. */
     const searchSettings = async (action: string, form: URLSearchParams) => {
       const back = (notice: { text: string; error?: boolean }) => {
@@ -11845,6 +11851,8 @@ export function createService(opts: ServeOptions) {
       if (req.method === 'POST') {
         if (!logins!.sameOrigin(req.headers.origin)) throw new XrpcHttpError(403, 'Forbidden', 'This request must come from Languid.')
         if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) throw invalid('send a form')
+        // A removed server's page may still post (its Remove, from an old tab), so any server's address is fine here.
+        if (!known && serverId === undefined) return writePage(req, res, simplePage(404, 'Not found', '<p><a href="/settings/models">Back to Model connections</a></p>'))
         const form = new URLSearchParams(await readText(req, MAX_BODY.register))
         const action = form.get('action')
         // The welcome page's Credit step posts here with next=/ (its quick buttons): back to this page with next, so
@@ -11881,7 +11889,7 @@ export function createService(opts: ServeOptions) {
             await claude.save(who.did, form.get('key') ?? '', await chatgpt.runtime(who.did))
           } catch (e) {
             if (e instanceof KeyError && welcome) return seeOtherWithNotice(res, who.did, '/', { text: e.message, error: true }, '&connect=claude')
-            if (e instanceof KeyError) return view(400, e.message)
+            if (e instanceof KeyError) return keyView('claude', 400, e.message)
             throw e
           }
         } else if (action === 'claude-remove') await claude.remove(who.did, await chatgpt.runtime(who.did))
@@ -11891,7 +11899,7 @@ export function createService(opts: ServeOptions) {
           try {
             await openrouter.save(who.did, form.get('key') ?? '', await chatgpt.runtime(who.did))
           } catch (e) {
-            if (e instanceof KeyError) return view(400, undefined, e.message, true)
+            if (e instanceof KeyError) return keyView('openrouter', 400, e.message)
             throw e
           }
         } else if (action === 'openrouter-connect') {
@@ -11911,7 +11919,7 @@ export function createService(opts: ServeOptions) {
           try {
             await keyById[id].save(who.did, form.get('key') ?? '', await chatgpt.runtime(who.did))
           } catch (e) {
-            if (e instanceof KeyError) return view(400, undefined, undefined, false, undefined, undefined, { id, error: e.message })
+            if (e instanceof KeyError) return keyView(id, 400, e.message)
             throw e
           }
         } else if (action === 'gemini-remove') await gemini.remove(who.did, await chatgpt.runtime(who.did))
@@ -11934,37 +11942,44 @@ export function createService(opts: ServeOptions) {
             }, await chatgpt.runtime(who.did), editing)
             log(`${who.handle} ${editing === undefined ? 'added' : 'changed'} their own model server ${saved.provider} (${saved.models.length} models)`)
           } catch (e) {
-            if (e instanceof EndpointError) return view(400, undefined, undefined, false, { error: e.message, input: form })
+            if (e instanceof EndpointError) return serverView(400, { error: e.message, input: form })
             throw e
           }
-          return seeOther(res, '/settings/models#own-server')
+          return seeOther(res, '/settings/models')
         } else if (action === 'custom-remove') {
           if (await customEndpoints.remove(who.did, form.get('id') ?? '', await chatgpt.runtime(who.did))) log(`${who.handle} removed one of their own model servers`)
-          return seeOther(res, '/settings/models#own-server')
+          return seeOther(res, '/settings/models')
         } else throw invalid('unknown action')
         if (welcome) return seeOther(res, '/')
         return seeOther(res, next ? `/settings/models?next=${encodeURIComponent(next)}` : '/settings/models')
       }
       if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the connection form.</p>'))
-      if (url.pathname === OPENROUTER_CALLBACK) {
+      // OpenRouter's page and its sign-in's way back share an address: the way back always carries a query.
+      if (url.pathname === OPENROUTER_CALLBACK && (url.searchParams.has('code') || url.searchParams.has('state') || url.searchParams.has('error'))) {
         // Back from OpenRouter. Only a code with a matching state nonce and cookie turns into a key.
         const code = url.searchParams.get('code')
         const state = url.searchParams.get('state')
         const cookieState = cookie(req.headers.cookie, OPENROUTER_STATE_COOKIE)
-        if (!code || code.length > 512) return view(400, undefined, 'OpenRouter didn’t connect. Try again.')
+        if (!code || code.length > 512) return keyView('openrouter', 400, 'OpenRouter didn’t connect. Try again.')
         try {
           await openrouter.finish(who.did, code, await chatgpt.runtime(who.did), state, cookieState)
         } catch (e) {
-          if (e instanceof KeyError) return view(400, undefined, e.message)
+          if (e instanceof KeyError) return keyView('openrouter', 400, e.message)
           throw e
         }
         const clearState = `${OPENROUTER_STATE_COOKIE}=; Path=${OPENROUTER_CALLBACK}; Max-Age=0; HttpOnly; SameSite=Lax${isHttps ? '; Secure' : ''}`
         res.writeHead(303, { location: '/settings/models', 'set-cookie': clearState, 'cache-control': 'no-store' })
         return res.end()
       }
+      if (!known) return writePage(req, res, simplePage(404, 'Not found', '<p><a href="/settings/models">Back to Model connections</a></p>'))
+      // The welcome page's old Claude button.
+      if (rest === '' && url.searchParams.get('open') === 'claude') return seeOther(res, '/settings/models/claude')
+      // A key that's already connected has nothing to set up: its row has Remove.
+      if (keyId) return keyById[keyId].status(who.did).status === 'connected' ? seeOther(res, '/settings/models') : keyView(keyId)
+      if (rest !== '') return serverView()
       const back = await creditReturn(req, url, who.did)
       if (followCreditReturn(res, back)) return
-      return await view(200, undefined, undefined, false, undefined, back.cookie)
+      return await view(200, back.cookie)
     } catch (e: any) {
       // Deliberately do not expose OAuth provider responses or credentials, to the page or the log (failureText scrubs).
       const status = e instanceof XrpcHttpError ? e.status : 500
@@ -14157,7 +14172,7 @@ export function createService(opts: ServeOptions) {
       return writePage(req, res, apiKeysPage(origin))
     }
     if (url.pathname === '/api/keys') return apiKeysRequest(req, res, ip, send)
-    if (url.pathname === '/settings/models' || url.pathname === OPENROUTER_CALLBACK) return modelConnectionsRequest(req, res, ip, url)
+    if (url.pathname === '/settings/models' || url.pathname.startsWith('/settings/models/')) return modelConnectionsRequest(req, res, ip, url)
     if (url.pathname === '/settings/chatgpt') {
       // The page's old address, from when it was only ChatGPT.
       res.writeHead(301, { location: '/settings/models' + url.search })

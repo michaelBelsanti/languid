@@ -135,22 +135,31 @@ test('the Model connections page saves and removes a Claude key without ever sho
   t.after(() => service.close())
   const url = `http://127.0.0.1:${(server.address() as any).port}/settings/models`
   const cookie = `languid_session=${token}`
-  const post = (origin: string, body: Record<string, string>) => fetch(url, {
+  const post = (origin: string, body: Record<string, string>, sub = '') => fetch(url + sub, {
     method: 'POST', redirect: 'manual', headers: { cookie, origin, 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams(body),
   })
   let html = await (await fetch(url, { headers: { cookie } })).text()
   assert.match(html, /<span class=\"k-title\">Claude<\/span>/)
-  assert.match(html, /value="claude-save">/)
+  assert.match(html, /<a class="k-btn" href="\/settings\/models\/claude">Connect<\/a>/)
+  // The key's own page: the form posts back to it, and a refused key stays there with the error.
+  const claudePage = await fetch(`${url}/claude`, { headers: { cookie } })
+  assert.equal(claudePage.status, 200)
+  assert.match(await claudePage.text(), /<h1[^>]*>Claude<\/h1>[^]*action="\/settings\/models\/claude" class="k-form"><input type="hidden" name="action" value="claude-save">/)
   assert.equal((await post('https://evil.test', { action: 'claude-save', key: KEY })).status, 403)
   assert.equal(claude.has('alice'), false)
   const bad = 'sk-ant-api03-' + 'Q'.repeat(40)
-  const refused = await post('http://127.0.0.1:2590', { action: 'claude-save', key: bad })
+  const refused = await post('http://127.0.0.1:2590', { action: 'claude-save', key: bad }, '/claude')
   assert.equal(refused.status, 400)
   html = await refused.text()
+  assert.match(html, /<h1[^>]*>Claude<\/h1>/)
   assert.match(html, /didn’t accept/)
   assert.doesNotMatch(html, /QQQQ/)
-  assert.equal((await post('http://127.0.0.1:2590', { action: 'claude-save', key: KEY })).status, 303)
+  const saved = await post('http://127.0.0.1:2590', { action: 'claude-save', key: KEY }, '/claude')
+  assert.equal(saved.status, 303)
+  assert.equal(saved.headers.get('location'), '/settings/models')
+  // Connected: its page has nothing to set up, so it goes back to the list.
+  assert.equal((await fetch(`${url}/claude`, { redirect: 'manual', headers: { cookie } })).headers.get('location'), '/settings/models')
   const response = await fetch(url, { headers: { cookie } })
   html = await response.text()
   assert.match(html, /Key ending <code>WXYZ<\/code>/)
@@ -197,8 +206,13 @@ test('OpenRouter connects through its own sign-in (PKCE); the old page address r
   const old = await get('/settings/chatgpt')
   assert.equal(old.status, 301)
   assert.equal(old.headers.get('location'), '/settings/models')
-  const html = await (await get('/settings/models')).text()
-  assert.match(html, /value="openrouter-connect"><button>Sign in with OpenRouter<\/button>/)
+  assert.match(await (await get('/settings/models')).text(), /<a class="k-btn" href="\/settings\/models\/openrouter">Connect<\/a>/)
+  // OpenRouter's own page shares the sign-in's way back; with no query it's the page.
+  const orPage = await get('/settings/models/openrouter')
+  assert.equal(orPage.status, 200)
+  const html = await orPage.text()
+  assert.match(html, /<h1[^>]*>OpenRouter<\/h1>/)
+  assert.match(html, /value="openrouter-connect"><button class="k-primary">Sign in with OpenRouter<\/button>/)
   assert.match(html, /value="openrouter-save">/)
 
   // A code with no sign-in started here is refused, and nothing is asked of OpenRouter.

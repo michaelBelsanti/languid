@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { type ModelsView, modelsPage } from '../src/models-page.ts'
+import { keyPage, type ModelsView, modelsPage } from '../src/models-page.ts'
+import { addServerPage, editServerPage } from '../src/own-server-section.ts'
 
 const base: ModelsView = {
   chatgpt: { status: 'disconnected' },
@@ -8,7 +9,6 @@ const base: ModelsView = {
   claude: { status: 'disconnected' },
   openrouter: { status: 'disconnected' },
   servers: [],
-  allowLocal: false,
   search: { providers: [], all: [], own: {} },
   background: { autoTitle: true, idleSummaries: true, homeIdeas: false },
   summary: { house: 'Inkling 2 Small', creditLeft: 3.2 },
@@ -21,10 +21,10 @@ test('Model connections is one list: Languid first, then one row per connection,
   assert.match(empty, /<span class="k-title">Languid<\/span><span class="k-sub">Inkling 2 Small<\/span><\/span><span class="k-meta">\$3\.20 left<\/span><a class="k-btn" href="\/billing">Billing<\/a>/)
   // Every connection that isn't set up has a Connect pill (or Add, for a server).
   assert.equal(empty.match(/<button>Connect<\/button><\/form><\/div><\/li>/g)?.length, 2)
-  assert.equal(empty.match(/<span class="m-btn">Connect<\/span>/g)?.length, 4)
-  assert.match(empty, /<span class="m-btn">Add<\/span>/)
-  // Setup folds away: no open forms on a fresh page.
-  assert.doesNotMatch(empty, /<details[^>]* open/)
+  // Key connections and servers open their own page: no folded forms on the list.
+  for (const id of ['claude', 'openrouter', 'gemini', 'vertex']) assert.match(empty, new RegExp(`<a class="k-btn" href="/settings/models/${id}">Connect</a>`))
+  assert.match(empty, /<a class="k-btn" href="\/settings\/models\/own-server">Add<\/a>/)
+  assert.doesNotMatch(empty, /<details|<summary|name="key"/)
   assert.doesNotMatch(empty, /k-tag on/)
 
   const full = modelsPage({
@@ -45,31 +45,41 @@ test('Model connections is one list: Languid first, then one row per connection,
   assert.match(full, /value="grok-disconnect"><button class="k-quiet">Cancel<\/button>/)
   assert.match(full, /<input type="checkbox" name="homeIdeas">/)
 
-  const expired = modelsPage({ ...base, chatgpt: { status: 'expired' }, claudeError: 'Anthropic didn’t accept that key.' })
+  const expired = modelsPage({ ...base, chatgpt: { status: 'expired' } })
   assert.match(expired, /k-tag bad/)
   assert.match(expired, /Connect again/)
-  assert.match(expired, /<li id="claude"><details class="m-fold" open><summary class="k-row"><span class="k-main"><span class="k-title">Claude/)
-  assert.match(expired, /role="alert">Anthropic didn’t accept that key\./)
 })
 
-test('OpenRouter folds a sign-in button and a key form under one Connect', () => {
-  const html = modelsPage(base)
-  assert.match(html, /<li id="openrouter"><details class="m-fold"><summary class="k-row">/)
-  assert.match(html, /value="openrouter-connect"><button>Sign in with OpenRouter<\/button>/)
-  assert.match(html, /value="openrouter-save">/)
-  assert.match(modelsPage({ ...base, pasted: true }), /<li id="openrouter"><details class="m-fold" open>/)
-  assert.match(modelsPage({ ...base, openrouterError: 'OpenRouter said no.' }), /<li id="openrouter"><details class="m-fold" open>[^]*role="alert">OpenRouter said no\./)
+test('A key connection has its own page: back to the list, the key, Connect and Cancel, and an error above them', () => {
+  const html = keyPage('claude', 'Anthropic didn’t accept that key.')
+  assert.match(html, /<p class="k-crumb"><a href="\/settings\/models">Model connections<\/a><\/p><div class="k-head"><div><h1[^>]*>Claude<\/h1>/)
+  assert.match(html, /href="https:\/\/console\.anthropic\.com\/settings\/keys"[^>]*>Get a key/)
+  assert.match(html, /<form method="post" action="\/settings\/models\/claude" class="k-form"><input type="hidden" name="action" value="claude-save">/)
+  assert.match(html, /<button class="k-primary">Connect<\/button><a href="\/settings\/models">Cancel<\/a>/)
+  assert.match(html, /role="alert">Anthropic didn’t accept that key\./)
+  assert.doesNotMatch(keyPage('gemini'), /role="alert"/)
+  assert.match(keyPage('vertex'), /<h1>Vertex AI<\/h1>/)
+  // OpenRouter: sign in there (the page's one filled button), or paste a key.
+  const or = keyPage('openrouter')
+  assert.match(or, /action="\/settings\/models\/openrouter"><input type="hidden" name="action" value="openrouter-connect"><button class="k-primary">Sign in with OpenRouter<\/button>/)
+  assert.match(or, /value="openrouter-save">/)
+  assert.equal(or.match(/class="k-primary"/g)?.length, 1)
 })
 
-test('Model connections takes a Gemini or Vertex AI key, folded away until needed', () => {
-  const empty = modelsPage(base)
-  assert.match(empty, /<li id="gemini"><details class="m-fold"><summary class="k-row"><span class="k-main"><span class="k-title">Gemini<\/span><span class="k-sub">API key<\/span>/)
-  assert.match(empty, /<li id="vertex"><details class="m-fold">/)
-  assert.match(empty, /value="gemini-save">/)
-  assert.match(empty, /href="https:\/\/aistudio\.google\.com\/apikey"/)
-  const full = modelsPage({ ...base, gemini: { status: 'connected', hint: 'Q9zX' }, vertexError: 'Vertex AI didn’t accept that key. Check that it is active and try again.' })
-  assert.match(full, /Key ending <code>Q9zX<\/code>/)
-  assert.match(full, /value="gemini-remove"><button class="k-quiet">Remove<\/button>/)
-  assert.match(full, /<li id="vertex"><details class="m-fold" open>/)
-  assert.match(full, /role="alert">Vertex AI didn’t accept that key\./)
+test('Your own server has an add page and an edit page per server, with no helper sentences', () => {
+  const add = addServerPage()
+  assert.match(add, /<h1[^>]*>Your own server<\/h1>/)
+  assert.match(add, /action="\/settings\/models\/own-server" class="k-form"><input type="hidden" name="action" value="custom-save">/)
+  assert.doesNotMatch(add, /Before \/v1\/messages|Public https|class="help"/)
+  const failed = addServerPage({ error: 'The address must start with https://.', input: new URLSearchParams({ name: 'Box', baseUrl: 'ftp://x' }) })
+  assert.match(failed, /role="alert">The address must start with https/)
+  assert.match(failed, /value="Box"/)
+  const server = { id: 's1', provider: 'own-s1', name: 'Home GPU', baseUrl: 'https://gpu.example.com', auth: 'x-api-key', hint: 'z9z9', models: [{ id: 'm1' }], contextWindow: 200000, maxTokens: 8192, reasoning: false, images: false } as unknown as Parameters<typeof editServerPage>[0]
+  const edit = editServerPage(server)
+  assert.match(edit, /<h1[^>]*>Home GPU<\/h1>/)
+  assert.match(edit, /action="\/settings\/models\/own-server\/s1" class="k-form"><input type="hidden" name="action" value="custom-edit">/)
+  assert.match(edit, /placeholder="Ends z9z9"/)
+  assert.match(edit, /value="custom-remove">[^]*Remove Home GPU/)
+  const listed = modelsPage({ ...base, servers: [server] })
+  assert.match(listed, /<a class="k-quiet" href="\/settings\/models\/own-server\/s1">Edit<\/a><span class="k-tag on">/)
 })

@@ -4,7 +4,7 @@
 
 import { COPY_INNER, DOCS_JS_HREF, esc, toast, page, type Page } from './web.ts'
 import { RISK_DOCS, RISK_LINES, RISK_TITLE } from './computer-risk.ts'
-import { CHEVRON, dots, KIT_CSS, kv, section, tag } from './ui-kit.ts'
+import { CHEVRON, dots, KIT_CSS, kv, notice, section, tag } from './ui-kit.ts'
 import { shortWhen } from './activity-page.ts'
 import { installCommand, labelText, type JoinToken, type Labels } from './enroll.ts'
 
@@ -88,11 +88,9 @@ const CSS =
   '.cm-or{margin:var(--s-5) 0 var(--s-2);font-size:var(--t-xs);font-weight:var(--w-medium);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}' +
   '.cm-ways form{margin:0}' +
   '.app-body>main button.cm-way{all:unset;box-sizing:border-box;width:100%;cursor:pointer}' +
-  '.app-body>main :is(button,summary).cm-way{display:flex;align-items:center;gap:var(--s-3);min-height:3.5rem;padding:var(--s-2);color:var(--fg)}' +
+  '.app-body>main :is(button,a).cm-way{display:flex;align-items:center;gap:var(--s-3);min-height:3.5rem;padding:var(--s-2);color:var(--fg);text-decoration:none}' +
   '.cm-way:hover{background:var(--tint)}.cm-way:focus-visible{outline:1.5px solid var(--fg);outline-offset:-1.5px}' +
-  'summary.cm-way{list-style:none;cursor:pointer}summary.cm-way::-webkit-details-marker{display:none}' +
-  '.cm-reuse[open] .k-chev{transform:rotate(90deg)}.cm-reuse .k-chev{transition:transform .15s}' +
-  '.cm-reuse form.k-form{max-width:24rem;margin:0;padding:var(--s-1) var(--s-2) var(--s-4)}' +
+  'form.cm-reuse{max-width:28rem;margin:0}.cm-acts{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-4);margin:var(--s-3) 0 0}.cm-acts a{font-size:var(--t-sm);color:var(--muted)}.app-body>main .k-form .cm-acts button{margin:0}' +
   '.cm-invite{margin:var(--s-5) 0 0}' +
   '.app-body>main .cm-invite h3{margin:0 0 var(--s-2);font-size:var(--t-md);font-weight:var(--w-medium)}' +
   '.cm-invite p{margin:var(--s-3) 0 0;font-size:var(--t-sm);color:var(--muted)}.cm-invite .cmd{max-width:none;margin:var(--s-2) 0 0}' +
@@ -168,13 +166,29 @@ function otherWays(): string {
   return (
     `<ul class="k-list cm-ways">` +
     `<li><form method="post" action="/computers">${hidden('action', 'invite')}<button class="k-row cm-way"><span class="k-main"><span class="k-title">Get a join code</span><span class="k-sub">For a computer where you won’t sign in</span></span>${CHEVRON}</button></form></li>` +
-    `<li><details class="cm-reuse"><summary class="k-row cm-way"><span class="k-main"><span class="k-title">A reusable code for many computers</span><span class="k-sub">Up to 30 days, with labels for each computer that joins</span></span>${CHEVRON}</summary>` +
-    `<form method="post" action="/computers" class="k-form">${hidden('action', 'invite')}${hidden('reusable', '1')}` +
-    `<label for="cm-uses">How many computers</label><input id="cm-uses" name="uses" type="number" min="1" max="100000" inputmode="numeric" placeholder="Any number">` +
-    `<label for="cm-ttl">Works for</label><select id="cm-ttl" name="ttl"><option value="1d">1 day</option><option value="7d" selected>7 days</option><option value="30d">30 days</option></select>` +
-    `<label for="cm-labels">Labels</label><input id="cm-labels" name="labels" type="text" autocomplete="off" spellcheck="false" placeholder="env=prod role=db">` +
-    `<button class="small">Get a reusable code</button></form></details></li>` +
+    `<li><a class="k-row cm-way" href="${REUSABLE_PATH}"><span class="k-main"><span class="k-title">A reusable code for many computers</span><span class="k-sub">Up to 30 days, with labels for each computer that joins</span></span>${CHEVRON}</a></li>` +
     `</ul>`
+  )
+}
+
+/** The reusable code's own page (Cameron, 2026-12-10: "Progressive disclosure!"): the form, then Computers shows the code once. */
+export const REUSABLE_PATH = '/computers?add=reusable'
+
+export function reusableCodePage(v: { notice?: { text: string; error?: boolean } } = {}): Page {
+  return page(
+    200,
+    'Reusable code · Languid',
+    KIT_CSS +
+      CSS +
+      `<p class="k-crumb"><a href="/computers">Computers</a> /</p>` +
+      `<div class="k-head"><div><h1>Reusable code</h1></div></div>` +
+      notice(v.notice) +
+      `<form method="post" action="/computers" class="k-form cm-reuse">${hidden('action', 'invite')}${hidden('reusable', '1')}` +
+      `<label for="cm-uses">How many computers</label><input id="cm-uses" name="uses" type="number" min="1" max="100000" inputmode="numeric" placeholder="Any number" autofocus>` +
+      `<label for="cm-ttl">Works for</label><select id="cm-ttl" name="ttl"><option value="1d">1 day</option><option value="7d" selected>7 days</option><option value="30d">30 days</option></select>` +
+      `<label for="cm-labels">Labels</label><input id="cm-labels" name="labels" type="text" autocomplete="off" spellcheck="false" placeholder="env=prod role=db">` +
+      `<p class="cm-acts"><button class="k-primary">Get a reusable code</button><a href="/computers">Cancel</a></p></form>`,
+    { path: '/computers', app: true, settings: true },
   )
 }
 

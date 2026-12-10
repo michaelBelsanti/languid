@@ -350,31 +350,47 @@ test('the Model connections page and the CLI methods add, change and remove a se
   t.after(() => service.close())
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   const cookie = `languid_session=${web}`
-  const post = (body: Record<string, string>) => fetch(`${base}/settings/models`, {
+  const post = (body: Record<string, string>, path = '/settings/models/own-server') => fetch(`${base}${path}`, {
     method: 'POST', redirect: 'manual', headers: { cookie, origin: 'http://127.0.0.1:2590', 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body),
   })
-  const page = async () => (await fetch(`${base}/settings/models`, { headers: { cookie } })).text()
+  const get = (path: string) => fetch(`${base}${path}`, { redirect: 'manual', headers: { cookie } })
+  const page = async (path = '/settings/models') => (await get(path)).text()
 
   let html = await page()
-  // The last row of the one list, folded until it's needed, also with no servers yet.
-  assert.match(html, /<li id="own-server"><details class="m-fold"><summary class="k-row"><span class="k-main"><span class="k-title">Your own server<\/span>/)
-  assert.equal((await post({ action: 'custom-save', name: 'Home GPU', baseUrl: `${srv.url}/v1`, key: KEY, auth: 'x-api-key' })).status, 303)
+  // The last row of the one list, with Add opening its own page, also with no servers yet.
+  assert.match(html, /<li id="own-server"><div class="k-row"><span class="k-main"><span class="k-title">Your own server<\/span>[^]*?<a class="k-btn" href="\/settings\/models\/own-server">Add<\/a>/)
+  const addPage = await get('/settings/models/own-server')
+  assert.equal(addPage.status, 200)
+  assert.match(await addPage.text(), /<h1[^>]*>Your own server<\/h1>[^]*value="custom-save"/)
+  assert.equal((await get('/settings/models/own-server/nope')).status, 404)
+  assert.equal((await get('/settings/models/nope')).status, 404)
+  // A failed add stays on the add page, with the error and what was typed.
+  const badAdd = await post({ action: 'custom-save', name: 'Box', baseUrl: 'ftp://nope', key: KEY })
+  assert.equal(badAdd.status, 400)
+  const badAddHtml = await badAdd.text()
+  assert.match(badAddHtml, /<h1[^>]*>Your own server<\/h1>[^]*role="alert">The address must start with https[^]*value="Box"/)
+  const added = await post({ action: 'custom-save', name: 'Home GPU', baseUrl: `${srv.url}/v1`, key: KEY, auth: 'x-api-key' })
+  assert.equal(added.status, 303)
+  assert.equal(added.headers.get('location'), '/settings/models')
   const saved = customEndpoints.list('alice')[0]
   html = await page()
-  assert.match(html, /key ending <code>z9z9<\/code>/)
   assert.doesNotMatch(html, new RegExp(KEY))
+  assert.match(html, new RegExp(`<span class="k-title">Home GPU</span><span class="k-sub">127\\.0\\.0\\.1:\\d+ · inkling-custom</span></span><span class="k-do"><a class="k-quiet" href="/settings/models/own-server/${saved.id}">Edit</a>`))
+  html = await page(`/settings/models/own-server/${saved.id}`)
+  assert.match(html, /<h1[^>]*>Home GPU<\/h1>/)
+  assert.match(html, /key ending <code>z9z9<\/code>/)
   assert.ok(html.includes(`<code>${saved.provider}/inkling-custom</code>`))
-  assert.match(html, /<span class=\"k-title\">Home GPU<\/span><span class=\"k-sub\">127\.0\.0\.1:\d+ · inkling-custom<\/span><\/span><span class=\"k-do\"><span class=\"m-quiet\">Edit<\/span>/)
   assert.match(html, /placeholder="Ends z9z9"/)
+  assert.doesNotMatch(html, new RegExp(KEY))
 
-  // A failed edit opens that server's form with the error and what was typed.
-  const failed = await post({ action: 'custom-edit', id: saved.id, name: 'Renamed', baseUrl: 'ftp://nope', key: '' })
+  // A failed edit stays on that server's page with the error and what was typed.
+  const editAt = `/settings/models/own-server/${saved.id}`
+  const failed = await post({ action: 'custom-edit', id: saved.id, name: 'Renamed', baseUrl: 'ftp://nope', key: '' }, editAt)
   assert.equal(failed.status, 400)
   html = await failed.text()
-  assert.match(html, /<details class="m-fold" open><summary class="k-row"><span class="k-main"><span class="k-title">Home GPU<\/span>[^]*?role="alert">The address must start with https/)
+  assert.match(html, /<h1[^>]*>Home GPU<\/h1>[^]*?role="alert">The address must start with https/)
   assert.match(html, /value="Renamed"/)
-  assert.match(html, /<li id="own-server"><details class=\"m-fold\"><summary class=\"k-row\"><span class=\"k-main\"><span class=\"k-title\">Your own server/)
-  assert.equal((await post({ action: 'custom-edit', id: saved.id, name: 'Renamed', baseUrl: srv.url, key: '', auth: 'bearer', models: 'inkling-custom' })).status, 303)
+  assert.equal((await post({ action: 'custom-edit', id: saved.id, name: 'Renamed', baseUrl: srv.url, key: '', auth: 'bearer', models: 'inkling-custom' }, editAt)).status, 303)
   assert.equal(customEndpoints.list('alice')[0].name, 'Renamed')
   assert.equal(customEndpoints.list('alice')[0].provider, saved.provider)
 

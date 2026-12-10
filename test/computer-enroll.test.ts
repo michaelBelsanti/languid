@@ -7,7 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { freeName, joinCodeArgv, newJoinCode, parseLabels, parseTtl, parseUses, spendInvite } from '../src/enroll.ts'
-import { computersPage } from '../src/computers.ts'
+import { computersPage, reusableCodePage } from '../src/computers.ts'
 import { hashToken, RunnerHub } from '../src/hub.ts'
 import { Harness } from '../src/harness.ts'
 import { createModels } from '../src/models.ts'
@@ -199,10 +199,15 @@ test('the Computers page shows labels, the one-line install for a reusable code,
   assert.match(html, /Reusable join codes/)
   assert.match(html, /name="id" value="0123456789ab"/)
   assert.match(html, /2 joined, 8 left/)
-  // Without a fresh code: the reusable form.
-  const form = computersPage({ computers: [], agents: [] }).body
+  // Without a fresh code: a row to the reusable code's own page, which has the form.
+  const list = computersPage({ computers: [], agents: [] }).body
+  assert.match(list, /<a class="k-row cm-way" href="\/computers\?add=reusable">/)
+  assert.doesNotMatch(list, /name="reusable"|<details class="cm-reuse"/)
+  const form = reusableCodePage({ notice: { text: 'Labels look like key=value.', error: true } }).body
+  assert.match(form, /<h1[^>]*>Reusable code<\/h1>/)
+  assert.match(form, /Labels look like key=value\./)
   assert.match(form, /name="reusable"/)
-  assert.match(form, /Get a reusable code/)
+  assert.match(form, /<button class="k-primary">Get a reusable code<\/button><a href="\/computers">Cancel<\/a>/)
 })
 
 test("labels reach the agent's <computers> context", async (t) => {

@@ -255,7 +255,9 @@ test('owner invites, sign-up, and budgets', async (t) => {
     // Spent again, then a model connected (their own OpenRouter key): the agent step too.
     credit(0)
     assert.ok((await (await fetch(`${url}/`, { headers: wrenCookie })).text()).includes(creditStep))
-    assert.match(await (await get('/settings/models?open=claude')).text(), /<li id="claude"><details class="m-fold" open>/)
+    const openClaude = await get('/settings/models?open=claude')
+    assert.equal(openClaude.headers.get('location'), '/settings/models/claude')
+    assert.match(await (await get('/settings/models/claude')).text(), /<h1[^>]*>Claude<\/h1>[^]*value="claude-save"/)
     // Connecting happens in the welcome card, never on Model connections.
     const post = (body: Record<string, string>) => fetch(`${url}/settings/models`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded', origin: url, cookie: `languid_session=${wrenWeb}` }, body: new URLSearchParams(body) })
     const claudeCard = await (await fetch(`${url}/?connect=claude`, { headers: wrenCookie })).text()

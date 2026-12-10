@@ -1,9 +1,9 @@
 // Model connections (/settings/models): one list of what the owner's agents can run on, every row the
 // same shape (name, one muted line, Connect or Connected): Languid's credit, plans (ChatGPT, Grok), API
 // keys (Claude, OpenRouter, Gemini, Vertex AI) and the owner's own servers. Then web search and the small
-// requests Languid makes on its own. Setup folds away under each row until it's needed; no helper
-// sentences (Cameron, 2026-12-09: "make this simpler and cleaner"). Plain forms posting to
-// /settings/models; pages carry only a key's last four characters.
+// requests Languid makes on its own. Each setup form is its own page, /settings/models/<id> (Cameron,
+// 2026-12-10: "it should be a separate page. Progressive disclosure!"); no helper sentences (2026-12-09:
+// "make this simpler and cleaner"). Plain forms; pages carry only a key's last four characters.
 
 import { ownServerRows } from './own-server-section.ts'
 import type { EndpointView } from './custom-endpoints.ts'
@@ -22,18 +22,7 @@ export interface ModelsView {
   /** Gemini API and Vertex AI keys; disconnected when left out. */
   gemini?: KeyStatus
   vertex?: KeyStatus
-  geminiError?: string
-  vertexError?: string
-  /** Errors from saving a key, shown on that key's row with its form open. */
-  claudeError?: string
-  /** Open the Claude key form (the welcome page's Claude button). */
-  claudeOpen?: boolean
-  openrouterError?: string
-  /** The OpenRouter paste form was used: keep it open. */
-  pasted?: boolean
   servers: EndpointView[]
-  allowLocal: boolean
-  serverError?: { error: string; input: URLSearchParams }
   search: SearchSettingsView
   background: { autoTitle: boolean; idleSummaries: boolean; homeIdeas: boolean }
   /** Languid's own row, first in the list. */
@@ -47,7 +36,7 @@ export interface ModelsView {
 
 const ACTION = '/settings/models'
 const hidden = (name: string, value: string) => `<input type="hidden" name="${esc(name)}" value="${esc(value)}">`
-const button = (action: string, label: string, cls = '') => `<form method="post" action="${ACTION}">${hidden('action', action)}<button${cls ? ` class="${cls}"` : ''}>${esc(label)}</button></form>`
+const button = (action: string, label: string, cls = '', to = ACTION) => `<form method="post" action="${to}">${hidden('action', action)}<button${cls ? ` class="${cls}"` : ''}>${esc(label)}</button></form>`
 const ext = (href: string, text: string) => `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(text)}</a>`
 
 export const MODELS_CSS =
@@ -58,30 +47,24 @@ export const MODELS_CSS =
   '.m-page .k-sub code.m-code{font-size:var(--t-lg);letter-spacing:.06em;white-space:nowrap;user-select:all}' +
   '@media(max-width:47.99rem){.m-page .k-row.m-pending{flex-wrap:wrap}.m-page .k-row.m-pending .k-do{width:100%;justify-content:flex-end}}' +
   '.m-page .k-sub.err{color:var(--red);white-space:normal}' +
-  // A row whose setup folds away under it: the summary is the row, the form opens below.
-  '.m-fold>summary{list-style:none;cursor:pointer}.m-fold>summary::-webkit-details-marker{display:none}' +
-  '.m-fold>summary:hover{background:var(--tint)}.m-fold>summary:focus-visible{outline:1.5px solid var(--fg);outline-offset:-1.5px}' +
-  // The fold's Connect: the same pill as a button, and inked while its form is open.
-  '.m-btn{flex:none;display:inline-flex;align-items:center;height:var(--control);padding:0 var(--s-4);border:var(--hairline) solid var(--muted);border-radius:var(--r-pill);font-size:var(--t-sm);line-height:1;white-space:nowrap}' +
-  '.m-fold>summary:hover .m-btn,.m-fold[open]>summary .m-btn{border-color:var(--fg);background:var(--tint2)}' +
-  '.m-body .m-signin{margin:0 0 var(--s-5)}' +
-  // A fold opened by a text action (a server's Edit), drawn like the quiet buttons beside Connected.
-  '.m-quiet{font-size:var(--t-sm);color:var(--muted);text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:.2em}.m-fold>summary:hover .m-quiet{color:var(--fg)}' +
-  '.m-fold>.m-body{padding:0 var(--s-2) var(--s-4)}' +
-  '.m-body .k-form{max-width:28rem;margin:0}' +
-  '.m-body .k-form .help{margin:calc(var(--s-1) * -1) 0 var(--s-1);font-size:var(--t-xs);color:var(--muted)}' +
-  '.m-page .m-body .k-form label.check{display:flex;align-items:center;justify-content:flex-start;gap:var(--s-2);color:var(--fg)}.m-page .m-body .k-form label.check input[type=checkbox]{flex:0 0 auto;width:1rem;min-width:0;height:1rem;margin:0}' +
-  '.m-body .pair{display:grid;grid-template-columns:1fr 1fr;gap:var(--s-2) var(--s-3)}.m-body .pair>div{display:grid;gap:var(--s-2);min-width:0}' +
-  '.m-body .acts{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-4);max-width:28rem;margin:var(--s-1) 0 0}.m-body .acts a{font-size:var(--t-sm);color:var(--muted)}.m-body .acts form{margin:0}.m-body .k-form .acts button{margin:0}' +
-  '.m-body .models{margin:0 0 var(--s-3);font-size:var(--t-sm);color:var(--muted)}.m-body .models code{font-size:var(--t-xs)}' +
-  '.m-body .alert{margin:0 0 var(--s-3);font-size:var(--t-sm);color:var(--red)}' +
+  // A server row's Edit: a link drawn like the quiet buttons beside Connected.
+  '.m-page a.k-quiet{font-size:var(--t-sm);color:var(--muted);text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:.2em}.m-page a.k-quiet:hover{color:var(--fg)}' +
+  // A connection's own page (/settings/models/<id>): one form, its buttons at the foot.
+  '.m-page .k-form{max-width:28rem;margin:0}' +
+  '.m-page .k-form label.check{display:flex;align-items:center;justify-content:flex-start;gap:var(--s-2);color:var(--fg)}.m-page .k-form label.check input[type=checkbox]{flex:0 0 auto;width:1rem;min-width:0;height:1rem;margin:0}' +
+  '.m-page .pair{display:grid;grid-template-columns:1fr 1fr;gap:var(--s-2) var(--s-3)}.m-page .pair>div{display:grid;gap:var(--s-2);min-width:0}' +
+  '.m-page .acts{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-4);max-width:28rem;margin:var(--s-3) 0 0}.m-page .acts a{font-size:var(--t-sm);color:var(--muted)}.m-page .acts form{margin:0}.m-page .k-form .acts button{margin:0}' +
+  '.m-page .m-or{margin:var(--s-6) 0 var(--s-3)}' +
+  '.m-page .models{margin:0 0 var(--s-4);font-size:var(--t-sm);color:var(--muted)}.m-page .models code{font-size:var(--t-xs)}' +
+  '.m-page .alert{margin:0 0 var(--s-4);font-size:var(--t-sm);color:var(--red)}' +
+  '.m-page .m-remove{margin:var(--s-6) 0 0;padding-top:var(--s-4);border-top:var(--hairline) solid var(--hair);max-width:28rem}' +
   // Checkbox rows: the whole row is the label.
   '.m-page .k-list label.k-row{cursor:pointer;margin:0;align-items:flex-start;padding-top:var(--s-3);padding-bottom:var(--s-3)}.m-page .k-list label.k-row input{flex:none;width:auto;margin:.2rem 0 0}' +
   '.m-page .k-list label.k-row .k-sub{white-space:normal}' +
   '.m-save{margin:var(--s-3) 0 0}' +
   '.m-page .k-list label.k-row.off{cursor:default;color:var(--muted)}.m-page .k-list label.k-row .k-meta{margin-top:.1rem}' +
   '.m-addkey{margin:var(--s-3) 0 0}.m-addkey select{flex:0 1 10rem;min-width:0}' +
-  '@media(max-width:47.99rem){.m-page .k-row .k-sub{white-space:normal}.m-page .k-row{align-items:flex-start}.m-page .k-row .k-do,.m-page .k-row>form{margin-top:.15rem}.m-body .pair{grid-template-columns:1fr}.m-fold>.m-body{padding-left:var(--s-1);padding-right:var(--s-1)}}' +
+  '@media(max-width:47.99rem){.m-page .k-row .k-sub{white-space:normal}.m-page .k-row{align-items:flex-start}.m-page .k-row .k-do,.m-page .k-row>form,.m-page .k-row>.k-btn{margin-top:.15rem}.m-page .pair{grid-template-columns:1fr}}' +
   '</style>'
 
 /** One connection's row: its name, one muted line, and its actions at the right end. */
@@ -89,15 +72,11 @@ function row(o: { id?: string; title: string; sub: string; side: string; cls?: s
   return `<li${o.id ? ` id="${o.id}"` : ''}><div class="k-row${o.cls ? ` ${o.cls}` : ''}"><span class="k-main"><span class="k-title">${esc(o.title)}</span>${o.sub}</span>${o.side}</div></li>`
 }
 
-/** A row whose setup folds away under it: the row is the summary, its Connect pill opens the form. */
-function foldRow(o: { id?: string; title: string; sub: string; open?: boolean; opener?: string; body: string }): string {
-  return `<li${o.id ? ` id="${o.id}"` : ''}><details class="m-fold"${o.open ? ' open' : ''}><summary class="k-row"><span class="k-main"><span class="k-title">${esc(o.title)}</span>${o.sub}</span>` +
-    `<span class="m-btn">${esc(o.opener ?? 'Connect')}</span></summary><div class="m-body">${o.body}</div></details></li>`
-}
-
 const sub = (text: string) => `<span class="k-sub">${text}</span>`
 const connected = (action: string, label: string) => `<span class="k-do">${button(action, label, 'k-quiet')}${tag('Connected', 'on')}</span>`
 const alert = (error?: string) => (error ? `<p class="alert" role="alert">${esc(error)}</p>` : '')
+/** A row's way into its own page (progressive disclosure, Cameron 2026-12-10: "This should not open an accordion, it should be a separate page"). */
+const opens = (id: string, label = 'Connect') => `<a class="k-btn" href="${ACTION}/${id}">${esc(label)}</a>`
 
 function planRow(name: string, c: PlanStatus, o: { connect: string; disconnect: string; site: string; failed: string }): string {
   if (c.status === 'connected') return row({ title: name, sub: sub('Plan'), side: connected(o.disconnect, 'Disconnect') })
@@ -116,28 +95,38 @@ function planRow(name: string, c: PlanStatus, o: { connect: string; disconnect: 
   return row({ title: name, sub: sub('Plan'), side: button(o.connect, 'Connect') })
 }
 
-/** The form under a key row: the key, then Connect and where to get one. */
-function keyForm(action: string, id: string, placeholder: string, get: string): string {
-  return `<form method="post" action="${ACTION}" class="k-form">${hidden('action', action)}` +
-    `<label for="${id}">API key</label><input id="${id}" type="password" name="key" autocomplete="off" spellcheck="false" placeholder="${esc(placeholder)}" required>` +
-    `<div class="acts"><button>Connect</button>${ext(get, 'Get a key')}</div></form>`
+/** The connections whose setup is a pasted key, each with its own page at /settings/models/<id>. */
+export const KEY_CONNECTIONS = {
+  claude: { name: 'Claude', placeholder: 'sk-ant-…', get: 'https://console.anthropic.com/settings/keys' },
+  openrouter: { name: 'OpenRouter', placeholder: 'sk-or-…', get: 'https://openrouter.ai/settings/keys' },
+  gemini: { name: 'Gemini', placeholder: 'AIza…', get: 'https://aistudio.google.com/apikey' },
+  vertex: { name: 'Vertex AI', placeholder: 'Key from Google Cloud', get: 'https://console.cloud.google.com/apis/credentials' },
+} as const
+export type KeyConnection = keyof typeof KEY_CONNECTIONS
+
+/** A key connection's row: Connected with Remove, or Connect to its page. */
+function keyRow(id: KeyConnection, k: KeyStatus, line: string): string {
+  const name = KEY_CONNECTIONS[id].name
+  if (k.status === 'connected') return row({ id, title: name, sub: sub(`Key ending <code>${esc(k.hint)}</code>`), side: connected(`${id}-remove`, 'Remove') })
+  return row({ id, title: name, sub: sub(line), side: opens(id) })
 }
 
-/** A connection whose setup is one pasted key: Claude, Gemini, Vertex AI. */
-function keyRow(o: { id: string; name: string; k: KeyStatus; error?: string; open?: boolean; placeholder: string; get: string }): string {
-  if (o.k.status === 'connected') return row({ id: o.id, title: o.name, sub: sub(`Key ending <code>${esc(o.k.hint)}</code>`), side: connected(`${o.id}-remove`, 'Remove') })
-  return foldRow({ id: o.id, title: o.name, sub: sub('API key'), open: !!o.error || o.open, body: alert(o.error) + keyForm(`${o.id}-save`, `${o.id}-key`, o.placeholder, o.get) })
+/** A connection's own page: where it came from, its name, and the page's action at the right. */
+export function connectionHead(title: string, side = ''): string {
+  return `<p class="k-crumb"><a href="${ACTION}">Model connections</a></p><div class="k-head"><div><h1>${esc(title)}</h1></div>${side ? `<div class="k-acts">${side}</div>` : ''}</div>`
 }
 
-/** OpenRouter: sign in there (it makes a key for Languid), or paste a key. */
-function openrouterRow(v: ModelsView): string {
-  const k = v.openrouter
-  if (k.status === 'connected') return row({ id: 'openrouter', title: 'OpenRouter', sub: sub(`Key ending <code>${esc(k.hint)}</code>`), side: connected('openrouter-remove', 'Remove') })
-  return foldRow({
-    id: 'openrouter', title: 'OpenRouter', sub: sub('Account or API key'), open: !!v.openrouterError || v.pasted,
-    body: alert(v.openrouterError) + `<div class="acts m-signin">${button('openrouter-connect', 'Sign in with OpenRouter')}</div>` +
-      keyForm('openrouter-save', 'openrouter-key', 'sk-or-…', 'https://openrouter.ai/settings/keys'),
-  })
+/** A key connection's page: the key, Connect and Cancel. OpenRouter also signs in there first. */
+export function keyPage(id: KeyConnection, error?: string): string {
+  const c = KEY_CONNECTIONS[id]
+  // OpenRouter's sign-in is the main way in (it makes a key for Languid); a pasted key is the other.
+  const signIn = id === 'openrouter'
+    ? `<div class="acts">${button('openrouter-connect', 'Sign in with OpenRouter', 'k-primary', `${ACTION}/${id}`)}</div>`
+    : ''
+  const form = `<form method="post" action="${ACTION}/${id}" class="k-form${signIn ? ' m-or' : ''}">${hidden('action', `${id}-save`)}` +
+    `<label for="${id}-key">API key</label><input id="${id}-key" type="password" name="key" autocomplete="off" spellcheck="false" placeholder="${esc(c.placeholder)}" required${signIn ? '' : ' autofocus'}>` +
+    `<div class="acts"><button${signIn ? '' : ' class="k-primary"'}>Connect</button><a href="${ACTION}">Cancel</a></div></form>`
+  return KIT_CSS + MODELS_CSS + `<div class="m-page">` + connectionHead(c.name, ext(c.get, 'Get a key')) + alert(error) + signIn + form + `</div>`
 }
 
 function backgroundSection(b: ModelsView['background']): string {
@@ -167,11 +156,11 @@ export function modelsPage(v: ModelsView): string {
     houseRow(v.summary) +
     planRow('ChatGPT', v.chatgpt, { connect: 'connect', disconnect: 'disconnect', site: 'OpenAI', failed: 'Couldn’t connect. The code may have expired, or device-code sign-in is off in ChatGPT’s security settings.' }) +
     planRow('Grok', v.grok, { connect: 'grok-connect', disconnect: 'grok-disconnect', site: 'xAI', failed: 'Couldn’t connect. The code may have expired, or the sign-in was declined.' }) +
-    keyRow({ id: 'claude', name: 'Claude', k: v.claude, ...(v.claudeError ? { error: v.claudeError } : {}), ...(v.claudeOpen ? { open: true } : {}), placeholder: 'sk-ant-…', get: 'https://console.anthropic.com/settings/keys' }) +
-    openrouterRow(v) +
-    keyRow({ id: 'gemini', name: 'Gemini', k: v.gemini ?? { status: 'disconnected' }, ...(v.geminiError ? { error: v.geminiError } : {}), placeholder: 'AIza…', get: 'https://aistudio.google.com/apikey' }) +
-    keyRow({ id: 'vertex', name: 'Vertex AI', k: v.vertex ?? { status: 'disconnected' }, ...(v.vertexError ? { error: v.vertexError } : {}), placeholder: 'Key from Google Cloud', get: 'https://console.cloud.google.com/apis/credentials' }) +
-    ownServerRows({ servers: v.servers, allowLocal: v.allowLocal, ...(v.serverError ? { error: v.serverError.error, input: v.serverError.input } : {}) }) +
+    keyRow('claude', v.claude, 'API key') +
+    keyRow('openrouter', v.openrouter, 'Account or API key') +
+    keyRow('gemini', v.gemini ?? { status: 'disconnected' }, 'API key') +
+    keyRow('vertex', v.vertex ?? { status: 'disconnected' }, 'API key') +
+    ownServerRows(v.servers) +
     `</ul>`
   return KIT_CSS + MODELS_CSS +
     `<div class="m-page">` +
