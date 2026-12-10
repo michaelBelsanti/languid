@@ -191,6 +191,15 @@ export function setupSteps(v: Pick<HomeView, 'computers' | 'tools'>) {
   return { computer: v.computers.length > 0, tools: v.tools.mcp || v.tools.discord || v.tools.telegram || v.tools.models.length > 0 }
 }
 
+export type SetupStep = 'computer' | 'tools'
+export const SETUP_STEP_LABEL: Record<SetupStep, string> = { computer: 'Connect this computer', tools: 'Connect your tools' }
+
+/** The setup step to do next, or none when both are done: what Home's setup card opens and the Settings sub-nav links to. */
+export function nextSetupStep(steps: ReturnType<typeof setupSteps>, plain?: boolean): SetupStep | undefined {
+  if (steps.computer && steps.tools) return undefined
+  return plain ? (!steps.tools ? 'tools' : 'computer') : !steps.computer ? 'computer' : 'tools'
+}
+
 function computerStep(v: HomeView, open: boolean, done: boolean): string {
   const on = (os: HomeOs) => (v.os === os ? ' checked' : '')
   const sh = v.install.sh
@@ -455,9 +464,9 @@ export function homeMain(v: HomeView, o: { agent: string; name: string; notice?:
 
   const steps = setupSteps(v)
   const doneCount = Number(steps.computer) + Number(steps.tools)
-  const showSetup = doneCount < 2 && (!v.setupHidden || o.showSetup)
-  const openStep = v.plain ? (!steps.tools ? 'tools' : 'computer') : !steps.computer ? 'computer' : 'tools'
-  const next = openStep === 'computer' ? 'Connect this computer' : 'Connect your tools'
+  const openStep = nextSetupStep(steps, v.plain)
+  const showSetup = openStep !== undefined && (!v.setupHidden || o.showSetup)
+  const next = openStep ? SETUP_STEP_LABEL[openStep] : ''
   const setup = showSetup
     ? `<details class="setup"${o.showSetup ? ' open' : ''}><summary aria-label="Set up Languid">` +
       `<span class="meter" aria-hidden="true">${[0, 1].map((i) => `<i${i < doneCount ? ' class="f"' : ''}></i>`).join('')}</span>` +

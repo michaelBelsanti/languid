@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { homeLog, homeMain, machineHref, osOf, ownerName, partOfDay, type HomeView } from '../src/home-page.ts'
+import { homeLog, homeMain, machineHref, nextSetupStep, osOf, ownerName, partOfDay, setupSteps, type HomeView } from '../src/home-page.ts'
 import { parseSuggestions, settle, staticSuggestions, writeSuggestions } from '../src/home-suggest.ts'
 import { suggestedMachine } from '../src/machines.ts'
 import { RISK_TITLE } from '../src/computer-risk.ts'
@@ -233,4 +233,14 @@ test('with a log, Home reads down: the greeting and its facts, the box, what nee
   assert.doesNotMatch(html, /class="sugg"|class="needs"/)
   // A new agent with nothing done yet keeps the centered page and its suggestions.
   assert.doesNotMatch(homeMain(view(), opts), /home lived|class="facts"/)
+})
+
+test('setup has one next step, shared by Home and the Settings sub-nav: none once a computer and a tool are connected, with no routine needed', () => {
+  const none = { mcp: false, discord: false, telegram: false, models: [] as string[] }
+  const pc = [{ name: 'mac', online: true }]
+  assert.equal(nextSetupStep(setupSteps({ computers: [], tools: none })), 'computer')
+  assert.equal(nextSetupStep(setupSteps({ computers: [], tools: none }), true), 'tools')
+  assert.equal(nextSetupStep(setupSteps({ computers: pc, tools: none })), 'tools')
+  assert.equal(nextSetupStep(setupSteps({ computers: [], tools: { ...none, mcp: true } }), true), 'computer')
+  assert.equal(nextSetupStep(setupSteps({ computers: pc, tools: { ...none, mcp: true } })), undefined)
 })

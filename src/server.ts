@@ -68,7 +68,7 @@ import { API_KEYS_JS, API_KEYS_JS_HREF, apiKeyName, apiKeysPage, createApiKey, l
 import { correctionPrompt, MEMORY_JS, memoryPage } from './memory-page.ts'
 import { UNITS, validZone, zonedToIso } from './schedules-page.ts'
 import { formProblem, listWhen, machinePage, machinesPage, nextScheduledRun } from './machines-page.ts'
-import { HOME_JS, homeLog, osOf, ownerName, partOfDay, type HomeNeed, type HomeView } from './home-page.ts'
+import { HOME_JS, homeLog, nextSetupStep, osOf, ownerName, partOfDay, setupSteps, type HomeNeed, type HomeView, type SetupStep } from './home-page.ts'
 import { settle, staticSuggestions, writeSuggestions, type Suggestion } from './home-suggest.ts'
 import { ACTIVITY_PAGE_SIZE, activityPage, matches, parseFilter } from './activity-page.ts'
 import { backlinksOf, collectionPage, navHref, recordPage, recordsIndexPage, refTarget, repoOf, repoPage, uriHref, type Listing, type Members, type RecordRow, type RepoRef, type Where } from './records-page.ts'
@@ -7210,9 +7210,9 @@ export function createService(opts: ServeOptions) {
           const prev = headers['set-cookie']
           headers = { ...headers, 'set-cookie': prev === undefined ? set : [...(Array.isArray(prev) ? prev : [prev]), set] }
         }
-        // An account Settings page gets its sub-nav, with Admin for admins and Finish setup while setup isn't done.
+        // An account Settings page gets its sub-nav, with Admin for admins and the next setup step while setup isn't done.
         if (body.includes(SETTINGS_NAV)) {
-          const setup = !setupDone(state, who.did, names)
+          const setup = sidebarSetupStep(state, who.did, req.headers.cookie)
           body = body.replace(SETTINGS_NAV, () => settingsNav(path, { admin: isAdmin(who.did, installOwner(state)), news, setup }))
         }
         // The current agent's groups (src/groups-service.ts), from the pointer index: no reads from any group.
@@ -8304,21 +8304,30 @@ export function createService(opts: ServeOptions) {
 
   const SETUP_HIDDEN_COOKIE = 'languid_setup_hidden'
 
-  /** Whether the owner did all three setup steps (src/home-page.ts setupSteps), from what is in memory. */
-  function setupDone(state: StateView, did: string, names: string[]): boolean {
-    try {
-      return setupDoneNow(state, did, names)
-    } catch {
-      return true
-    }
+  /** The owner's computers, online first: Home lists them, and one is setup's first step. */
+  function ownerComputers(state: StateView, did: string): HomeView['computers'] {
+    return Object.entries(state.runners)
+      .filter(([key]) => runnerOwner(state, key) === did)
+      .map(([key, r]) => ({ name: r.name, online: hub.online(key) }))
+      .sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name))
   }
-  function setupDoneNow(state: StateView, did: string, names: string[]): boolean {
-    const computer = Object.keys(state.runners).some((key) => runnerOwner(state, key) === did)
-    const tools =
-      Object.values(state.sessions ?? {}).some((x) => x.did === did && (x.kind === 'mcp' || x.kind === 'mcp-refresh')) ||
-      discord.list(did).length > 0 || telegram.list(did).some((b) => b.linked) || chatgpt.has(did, CODEX) || chatgpt.has(did, XAI) || keyConnections.some((k) => k.has(did)) || customEndpoints.providers(did).length > 0
-    const job = names.some((n) => loadedStores.get(n)?.recordsOf<Machine>(NSID.machine).some((m) => m.value.name !== MEMORY_MACHINE.name && m.value.name !== 'Memory keeper'))
-    return computer && tools && !!job
+  /** The owner's connected tools: Home lists them, and any one is setup's second step. */
+  function ownerTools(state: StateView, did: string): HomeView['tools'] {
+    const models = [chatgpt.has(did, CODEX) ? 'ChatGPT plan' : '', chatgpt.has(did, XAI) ? 'Grok plan' : '', claude.has(did) ? 'Claude' : '', openrouter.has(did) ? 'OpenRouter' : '', gemini.has(did) ? 'Gemini' : '', vertex.has(did) ? 'Vertex AI' : '', ...customEndpoints.list(did).map((e) => e.name)].filter(Boolean)
+    const mcp = Object.values(state.sessions ?? {}).some((x) => x.did === did && (x.kind === 'mcp' || x.kind === 'mcp-refresh'))
+    return { mcp, discord: discord.list(did).length > 0, telegram: telegram.list(did).some((b) => b.linked), models }
+  }
+  /**
+   * The setup step the Settings sub-nav links to: Home's next step (src/home-page.ts nextSetupStep), from the same facts, so
+   * the two can't disagree. None once both are done, or once the owner hid setup on Home.
+   */
+  function sidebarSetupStep(state: StateView, did: string, cookies: string | undefined): SetupStep | undefined {
+    if (cookie(cookies, SETUP_HIDDEN_COOKIE) !== undefined) return undefined
+    try {
+      return nextSetupStep(setupSteps({ computers: ownerComputers(state, did), tools: ownerTools(state, did) }), aboutAnswers(ownerProfiles.get(did))?.tech === 'plain')
+    } catch {
+      return undefined
+    }
   }
 
   /**
@@ -8426,12 +8435,7 @@ export function createService(opts: ServeOptions) {
     } catch (e: any) {
       log(`home: ${agent} not read: ${e?.message ?? e}`)
     }
-    const computers = Object.entries(state.runners)
-      .filter(([key]) => runnerOwner(state, key) === did)
-      .map(([key, r]) => ({ name: r.name, online: hub.online(key) }))
-      .sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name))
-    const models = [chatgpt.has(did, CODEX) ? 'ChatGPT plan' : '', chatgpt.has(did, XAI) ? 'Grok plan' : '', claude.has(did) ? 'Claude' : '', openrouter.has(did) ? 'OpenRouter' : '', gemini.has(did) ? 'Gemini' : '', vertex.has(did) ? 'Vertex AI' : '', ...customEndpoints.list(did).map((e) => e.name)].filter(Boolean)
-    const mcp = Object.values(state.sessions ?? {}).some((x) => x.did === did && (x.kind === 'mcp' || x.kind === 'mcp-refresh'))
+    const computers = ownerComputers(state, did)
     const pending = await ownerApprovals(did)
     return {
       order,
@@ -8441,7 +8445,7 @@ export function createService(opts: ServeOptions) {
         install: { sh: installCommand(computersOrigin()), ps1: installCommandWindows(computersOrigin()) },
         mcpUrl: `${origin}/mcp`,
         computers,
-        tools: { mcp, discord: discord.list(did).length > 0, telegram: telegram.list(did).some((b) => b.linked), models },
+        tools: ownerTools(state, did),
         waiting: pending.length,
         needs: groupApprovals(pending).map(({ item: a, uris }): HomeNeed => {
           const who = a.askName ?? a.agentName

@@ -5,7 +5,7 @@
 // The look follows the first languid.ai (2024): lowercase, `# headings`, dashed rules, green on
 // hover, and the snail. The text is Inter, served from src/fonts; code stays monospace.
 
-import { HOME_JS_HREF, homeMain, type HomeView } from './home-page.ts'
+import { HOME_JS_HREF, homeMain, SETUP_STEP_LABEL, type HomeView, type SetupStep } from './home-page.ts'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import { publishedClientRelease, renderClientInstaller } from './client-release.ts'
@@ -666,7 +666,7 @@ const SYSTEM = [
   '.set-nav a{display:flex;align-items:center;gap:.4rem;padding:.3rem .6rem;border-radius:var(--r-pill);color:var(--ink2);text-decoration:none;white-space:nowrap}',
   '.set-nav a:hover{background:var(--tint);color:var(--fg)}.set-nav a[aria-current]{background:var(--tint2);color:var(--fg)}',
   '.set-nav a .dot{width:6px;height:6px;border-radius:50%;background:var(--fg);margin-left:auto}.set-nav a svg.ext{margin-left:.2rem}',
-  // Finish setup, while setup isn't done: a row like the others, marked with the same dot as What's new.
+  // The next setup step, while setup isn't done: a row like the others, marked with the same dot as What's new.
   '.set-nav a.finish{margin:0 0 var(--s-1);color:var(--fg)}.set-nav a.finish::after{content:"";width:6px;height:6px;border-radius:50%;background:var(--fg);margin-left:auto}',
   '.set-pane{min-width:0}.app-body>main .set-pane>h1:first-child{margin-top:0;font-size:var(--d-lg)}',
   // Page titles on a phone: about 32px, so a title doesn't take a sixth of the screen.
@@ -2542,9 +2542,9 @@ function settingsLinks(path: string, o: { admin?: boolean; news?: boolean }, cls
   return settingsGroups(o).map(([g, links]) => `<h2>${g}</h2>${links.map(link).join('')}`).join('')
 }
 
-/** The account Settings sub-nav, in groups; the page this is marked. Finish setup while setup isn't done. A column left of the page on a computer, a row over it on a phone. */
-export function settingsNav(path: string, o: { admin?: boolean; news?: boolean; setup?: boolean } = {}): string {
-  return `<nav class="set-nav" aria-label="Settings">${o.setup ? `<a class="finish" href="/?setup=show">Finish setup</a>` : ''}${settingsLinks(path, o)}</nav>`
+/** The account Settings sub-nav, in groups; the page this is marked. The next setup step, named, while setup isn't done. A column left of the page on a computer, a row over it on a phone. */
+export function settingsNav(path: string, o: { admin?: boolean; news?: boolean; setup?: SetupStep } = {}): string {
+  return `<nav class="set-nav" aria-label="Settings">${o.setup ? `<a class="finish" href="/?setup=show">${SETUP_STEP_LABEL[o.setup]}</a>` : ''}${settingsLinks(path, o)}</nav>`
 }
 
 /**
