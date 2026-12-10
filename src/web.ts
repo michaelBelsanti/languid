@@ -2934,16 +2934,18 @@ const LANDING_STYLE = [
   'body.landing header nav a{color:var(--muted);text-decoration:none}body.landing header nav a:hover{color:var(--fg)}',
   'body.landing a{transition:none}',
   // Centered (Cameron, 2026-12-09: "could we center this stuff"): kicker, heading and the sign-in column on the page's axis.
-  '.hero{display:grid;justify-items:center;text-align:center;gap:var(--s-5);margin:clamp(3rem,10vw,7rem) 0 0}',
+  '.hero{display:grid;justify-items:center;text-align:center;gap:var(--s-5);margin:clamp(2rem,min(10vw,9vh),7rem) 0 0}',
   '.hero .lede{margin:0 0 calc(var(--s-3) - var(--s-5));font-size:var(--t-lg);color:var(--ink2)}',
-  `.hero h1{margin:0;font-family:${DISPLAY};font-weight:var(--w-regular);font-size:clamp(2.5rem,7vw,5.25rem);line-height:1.04;letter-spacing:-.01em;max-width:15ch;text-wrap:balance}`,
+  `.hero h1{margin:0;font-family:${DISPLAY};font-weight:var(--w-regular);font-size:clamp(2.5rem,min(7vw,11vh),5.25rem);line-height:1.04;letter-spacing:-.01em;max-width:15ch;text-wrap:balance}`,
   // The sign-in block is one column: the field, Sign in (the one filled pill), Create an account (outline), all one width,
   // --s-2 apart; Forgot password? centered under them. A form's error or note sits at the top of the column.
   '.hero .auth{display:grid;gap:var(--s-2);width:100%;max-width:22rem;margin-top:var(--s-4);text-align:left}',
   '.hero .auth form{margin:0}.hero .auth form.signin{display:grid;gap:var(--s-2)}',
   '.hero .auth form.signin input{height:var(--control);font-size:var(--t-sm)}',
   '.hero .auth button{width:100%;justify-content:center}',
-  '.hero form.create button{border-color:var(--line)}.hero form.create button:hover{background:var(--tint)}',
+  // The controls stand on the garden: solid page colour behind each, so no line shows through.
+  '.hero .auth form.signin input{background:var(--bg)}',
+  '.hero form.create button{border-color:var(--muted);background:var(--bg)}.hero form.create button:hover{border-color:var(--fg);background:linear-gradient(var(--tint),var(--tint)) var(--bg)}',,
   '.hero .auth :is(.error,.notice){margin:0 0 var(--s-2);justify-self:center}',
   '.hero .forgot{margin:var(--s-2) 0 0;text-align:center;font-size:var(--t-sm)}.hero .forgot a{color:var(--muted);text-decoration:none}.hero .forgot a:hover{color:var(--fg)}',
   '.hero .invite{margin:0;font-size:var(--t-sm);color:var(--muted)}',

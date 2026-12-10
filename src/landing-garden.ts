@@ -143,7 +143,7 @@ export const LANDING_GARDEN_STYLE = [
   // The layer is 100vw wide; clip the page sideways so a classic scrollbar can't make it scroll.
   'body.landing{overflow-x:clip}',
   '.hero{position:relative;isolation:isolate;padding-bottom:clamp(7rem,9vw,8rem)}',
-  '.garden{position:absolute;z-index:-1;left:50%;width:100vw;margin-left:-50vw;top:calc(-1 * clamp(3rem,10vw,7rem));bottom:0;pointer-events:none;color:var(--fg)}',
+  '.garden{position:absolute;z-index:-1;left:50%;width:100vw;margin-left:-50vw;top:calc(-1 * clamp(2rem,min(10vw,9vh),7rem));bottom:0;pointer-events:none;color:var(--fg)}',
   '.garden svg{position:absolute;display:block;overflow:visible}',
   '.garden :is(path,circle){stroke-width:2.2px;vector-effect:non-scaling-stroke}',
   // Woodcut: leaves and petals are filled with the page colour, so the nearer ones cover the ones behind.
@@ -151,7 +151,8 @@ export const LANDING_GARDEN_STYLE = [
   '.garden .orb{top:clamp(.5rem,3vw,2rem);right:max(1.25rem,calc(50% - 30rem));width:52px;height:52px;opacity:.85}',
   // The bed's ground sits 20px above the layer's foot (104 of 120 units, at 150px); the side clusters stand on it.
   '.garden .bed{left:0;right:0;bottom:0;width:100%;height:150px}',
-  '.garden .side{bottom:20px;height:min(33rem,calc(100% - 2rem));aspect-ratio:420/520;width:auto}',
+  // Each side cluster stays at least 2.5rem clear of the sign-in column (22rem wide, centred): 520/420 turns that width into height.
+  '.garden .side{bottom:20px;height:min(33rem,calc(100% - 2rem),calc((50vw - 13.5rem) * 1.238));aspect-ratio:420/520;width:auto}',
   '.garden .left{left:0}.garden .right{right:0}',
   '.garden .snail path{stroke-width:2.6px}.garden .halo path{stroke:var(--bg);stroke-width:12px}',
   '.garden .ground{opacity:.9}',
@@ -163,5 +164,5 @@ export const LANDING_GARDEN_STYLE = [
   '@media (prefers-color-scheme:dark){.garden .day{display:none}.garden .night{display:inline}.garden .plants{opacity:.8}}',
   '@media (prefers-reduced-motion:reduce){.garden .sw{animation:none}}',
   // On a phone there is no room beside the heading: the clusters stay low, in the corners by the sign-in.
-  '@media (max-width:40rem){.garden .side{height:11rem}.garden .orb{width:40px;height:40px}.hero{padding-bottom:9.5rem}}',
+  '@media (max-width:40rem){.garden .side{height:8.5rem}.garden .orb{width:40px;height:40px}.hero{padding-bottom:11rem}}',
 ].join('')
