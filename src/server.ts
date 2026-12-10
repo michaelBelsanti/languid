@@ -5644,24 +5644,33 @@ export function createService(opts: ServeOptions) {
    * v6's state, v6 from Inkling 2 Mini on the free tier). The path itself when nothing of the owner's wrote it.
    */
   const rootBaseOf = async (did: string, base: string): Promise<string> => {
-    const session = (p: string) => /^tinker:\/\/([^/]+)\//.exec(p)?.[1]
     let at = base
     for (let hop = 0; hop < 8 && at.startsWith('tinker://'); hop++) {
-      const s = session(at)
-      if (!s) break
-      let parent: import('./training.ts').TrainRun | undefined
-      for (const { key, run } of await training.list(did)) {
-        if (run.base === at) continue
-        const v = run.sampler && session(run.sampler) === s ? undefined : await training.get(did, key).catch((e: unknown) => void log(`training: reading ${key}: ${e instanceof Error ? e.message : e}`))
-        if ((run.sampler && session(run.sampler) === s) || v?.checkpoints.some((c) => session(c.sampler) === s)) {
-          parent = run
-          break
-        }
-      }
-      if (!parent) break
-      at = parent.base
+      const parent = await parentRunOf(did, at)
+      if (!parent || parent.run.base === at) break
+      at = parent.run.base
     }
     return at
+  }
+  /**
+   * The owner's run a tinker:// path came from: one that wrote under the same Tinker session (a checkpoint, or its
+   * sampler), else the run its last part names (`weights/void-tools-v6-state` → void-tools-v6: a run's saved state),
+   * with the checkpoint's step when the path is one.
+   */
+  const parentRunOf = async (did: string, path: string): Promise<{ run: import('./training.ts').TrainRun; step?: number; state?: boolean } | undefined> => {
+    const session = (p: string) => /^tinker:\/\/([^/]+)\//.exec(p)?.[1]
+    const s = session(path)
+    const runs = await training.list(did)
+    for (const { key, run } of runs) {
+      if (run.base === path) continue
+      const v = await training.get(did, key).catch((e: unknown) => void log(`training: reading ${key}: ${e instanceof Error ? e.message : e}`))
+      const exact = v?.checkpoints.find((c) => c.sampler === path)
+      if (exact) return { run, step: exact.step }
+      if (s && (session(run.sampler ?? '') === s || v?.checkpoints.some((c) => session(c.sampler) === s))) return { run, state: true }
+    }
+    const last = path.slice(path.lastIndexOf('/') + 1).replace(/[-_](state|final|weights)$/i, '')
+    const named = runs.find(({ run }) => run.name === last && run.base !== path)
+    return named ? { run: named.run, state: true } : undefined
   }
   /** Whether a run's checkpoints are on Tinker's free tier, through the runs it started from. */
   const freeRunOf = async (did: string, run: import('./training.ts').TrainRun) => freeRun(run) || freeRun({ ...run, base: await rootBaseOf(did, run.base) })
@@ -5713,7 +5722,29 @@ export function createService(opts: ServeOptions) {
     evaluating.add(job.key)
     void withSource('eval', () => runEvalJob(job, resumed))
       .catch((e) => log(`training: evaluation ${job.id} stopped: ${e?.message ?? e}; it resumes at the next start`))
-      .finally(() => evaluating.delete(job.key))
+      .finally(async () => {
+        evaluating.delete(job.key)
+        // The next job waiting on this run (checkpoints that came while it ran), if any.
+        const ej = await import('./eval-jobs.ts')
+        const next = ej.unfinishedJobs().find((j) => j.key === job.key && j.id !== job.id)
+        if (next && !evaluating.has(next.key)) startEvalJob(next)
+      })
+  }
+
+  /**
+   * Checkpoints of a free-tier run are evaluated as they come (Cameron, 2026-12-10: the run page's one purpose is a
+   * checkpoint that passes): a durable job each time, capped at $0.50 (only the judge costs anything), queued behind
+   * any evaluation of the run already going. A paid base waits for its owner's Evaluate.
+   */
+  const AUTO_EVAL_CAP = 0.5
+  const autoEvaluate = async (owner: string, key: string, steps: number[]) => {
+    const view = await training.get(owner, key)
+    if (!view || !steps.length || !(await freeRunOf(owner, view.run))) return
+    const ej = await import('./eval-jobs.ts')
+    const job = ej.newJob({ id: `${key}-${Date.now().toString(36)}`, owner, key, agent: view.run.agent, request: { steps, current: false, trials: 4, maxCost: AUTO_EVAL_CAP }, steps, scoreCurrent: false })
+    ej.saveJob(job)
+    log(`training: ${view.run.name}: step ${steps.join(', ')} queued for evaluation (free tier, cap $${AUTO_EVAL_CAP.toFixed(2)})`)
+    if (!evaluating.has(key)) startEvalJob(job)
   }
 
   /**
@@ -5946,6 +5977,16 @@ export function createService(opts: ServeOptions) {
         log(`training: resuming evaluation ${j.id} of ${j.key}: ${j.queue.join(', ')} left, $${j.spent.toFixed(3)} spent${j.progress ? `, ${j.progress.results.length} replays of ${j.progress.target} kept` : ''}`)
         startEvalJob(j, true)
       }
+      // Free-tier checkpoints never evaluated (from before they were queued on their own) are queued now.
+      for (const [owner, keys] of Object.entries(reads.view().trainingRuns ?? {})) {
+        if (!keys.length) continue
+        for (const { key } of await training.list(owner).catch((e: unknown) => (log(`training: listing ${owner}'s runs: ${e instanceof Error ? e.message : e}`), []))) {
+          if (evaluating.has(key) || ej.unfinishedJobs().some((j) => j.key === key)) continue
+          const view = await training.get(owner, key).catch((e: unknown) => void log(`training: reading ${key}: ${e instanceof Error ? e.message : e}`))
+          const steps = view?.checkpoints.filter((c) => !c.scores && !c.attempt).map((c) => c.step) ?? []
+          if (steps.length) await autoEvaluate(owner, key, steps).catch((e: unknown) => log(`training: ${key} not queued: ${e instanceof Error ? e.message : e}`))
+        }
+      }
       const since = Date.now() - 6 * 3600_000
       // Failed because of the service, not the model: a restart, or its sampler lost from the model list by two
       // evaluations saving it at once ("unknown model", fixed 2026-12-10). Either is the service's to finish.
@@ -5967,7 +6008,10 @@ export function createService(opts: ServeOptions) {
       }
     })().catch((e) => log(`training: resuming evaluations: ${e instanceof Error ? e.message : e}`))
   }, 20_000).unref()
-  training.onCheckpoint = (_owner, key, added) => log(`training: ${added.length} new checkpoint${added.length === 1 ? '' : 's'} on ${key}; scored when its owner asks (Evaluate)`)
+  training.onCheckpoint = (owner, key, added) => {
+    log(`training: ${added.length} new checkpoint${added.length === 1 ? '' : 's'} on ${key}`)
+    void autoEvaluate(owner, key, added.map((c) => c.step)).catch((e: unknown) => log(`training: ${key} not queued for evaluation: ${e instanceof Error ? e.message : e}`))
+  }
 
   /** Each checkpoint's gate (training.ts gateFor), against the agent's model now. */
   // The Training pages never wait on loading an agent, its episodes or a PDS fan-out (Cameron, 2026-12-10: "very slow"):
@@ -6021,9 +6065,13 @@ export function createService(opts: ServeOptions) {
       else gates[c.step] = gateFor({ ...c, scores: s }, against, model)
     }
     const scored = (against ?? view.run.current)?.model
+    const ej = await import('./eval-jobs.ts')
+    const queued = [...new Set(ej.unfinishedJobs().filter((j) => j.key === view.key).flatMap((j) => j.queue.filter((t): t is number => typeof t === 'number')))]
     return {
       gates,
       live,
+      queued,
+      autoEval: await freeRunOf(did, view.run).catch(() => false),
       // The row the page compares with: the agent's baseline when it has one.
       ...(base && on ? { baseline: { scores: base.scores, attempt: base.attempt, running: base.status === 'running', model: base.model } } : {}),
       // The row shows the model its scores are for; whether that is the agent's model now is its own fact.
@@ -15354,11 +15402,12 @@ export function createService(opts: ServeOptions) {
     }, buildData: async (who, key) => {
       await procedures['ai.languid.train.buildDataset']({ key }, who as Caller)
     }, gates: gatesOf, cases: casesOf, baseName: async (did, base) => {
-      const names = await checkpointNames(did)
-      const exact = names.get(base)
+      const exact = (await checkpointNames(did)).get(base)
       if (exact) return exact
-      const s = /^tinker:\/\/([^/]+)\//.exec(base)?.[1]
-      return s ? names.get(`session:${s}`) : undefined
+      if (!base.startsWith('tinker://')) return undefined
+      // A run's saved state (`weights/void-tools-v6-state`) or another path under its session: the run, by name.
+      const parent = await parentRunOf(did, base).catch((e: unknown) => void log(`training: no parent for ${base}: ${e instanceof Error ? e.message : e}`))
+      return parent ? `from ${parent.run.name}${parent.step !== undefined ? ` · step ${parent.step}` : ' · final state'}` : undefined
     }, agentsOf: (did) => Object.values(reads.view().agents).filter((a) => a.owner === did).map((a) => ({ name: a.name, did: a.agent.did })) }),
     ...inboxRoutes(pageCtx, {
       store,

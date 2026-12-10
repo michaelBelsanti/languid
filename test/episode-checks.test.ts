@@ -178,10 +178,9 @@ test('pages: each check’s agreement on the Training page, a Checks table on th
   assert.doesNotMatch(list, /\b0%/)
   const run = { owner: 'o', agent: 'fern', name: 'fern-rl1', base: 'tinker://v1', method: 'rl' as const, data: {}, settings: { rank: 0, batch: 0, learningRate: 0, epochs: 0 }, checkEvery: 0, status: 'done' as const, current: sc({ model: 'x/cur' }), createdAt: at, updatedAt: at }
   const html = String(runPage({ view: { key: 'aaaaaaaaaaaaa', space: 's', run, loss: [], series: {}, checkpoints: [{ step: 10, sampler: 'tinker://a', name: 'rl1-step10', scores: sc({ checks: { 'right-action': [95, 100], grounded: [70, 100] }, flagged: ['grounded'] }), createdAt: at }] }, currentName: 'Grok 4.7' }).body)
-  assert.match(html, /<h2>Checks<\/h2>/)
-  assert.match(html, /<th class="n">Grok 4\.7<\/th><th class="n">rl1-step10<\/th>/)
-  assert.match(html, /<td>Right action<\/td><td class="n"><span title="90 of 100">90%<\/span><\/td><td class="n"><span title="95 of 100">95%<\/span><\/td>/)
-  assert.match(html, /<td>Grounded <span class="k-tag bad">/)
+  // The run page shows the checks the gate reads, on the checkpoint's own line.
+  assert.match(html, /<span title="95 of 100">Right action <b>95%<\/b><\/span>/)
+  assert.doesNotMatch(html, /Grounded/, 'a check the gate does not read is not on the run page')
 })
 
 test('the training lexicons are valid and the records the service writes fit them', () => {

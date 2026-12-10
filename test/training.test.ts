@@ -101,7 +101,6 @@ test('pages: the list, the form and a run, with no internals in the copy', () =>
   assert.match(form, /Start training/)
   const one = String(runPage({ view: { key: 'aaaaaaaaaaaaa', space: 's', run, loss: [[1, 41.7], [447, 19.7]], series: { loss: [[1, 41.7], [447, 19.7]] }, checkpoints: [{ step: 50, sampler: 'tinker://c', probe: { pass: 11, total: 12 }, createdAt: '' }] } }).body)
   assert.match(one, /11 of 12 probes pass/)
-  assert.match(one, /<td>Base model<\/td><td><\/td><td>7%<\/td>/)
   assert.doesNotMatch(one + list + form, /\b(PDS|DID|lexicon|record)s?\b/)
 })
 

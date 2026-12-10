@@ -26,7 +26,7 @@ export interface TrainingDeps {
   /** Build a history run's training data in the background (server.ts buildDataset); one build per run at a time. */
   buildData?: (who: { did: string; handle?: string; via: 'session' }, key: string) => Promise<void>
   /** Each checkpoint's gate, and the agent's model now by name. */
-  gates?: (did: string, view: RunView) => Promise<{ gates: Record<number, GateState>; currentName?: string; currentIsNow?: boolean; live?: boolean; baseline?: { scores?: import('../training.ts').Scores; attempt?: import('../training.ts').Scores; running: boolean; model?: string } }>
+  gates?: (did: string, view: RunView) => Promise<{ gates: Record<number, GateState>; currentName?: string; currentIsNow?: boolean; live?: boolean; queued?: number[]; autoEval?: boolean; baseline?: { scores?: import('../training.ts').Scores; attempt?: import('../training.ts').Scores; running: boolean; model?: string } }>
 }
 
 export function trainingRoutes(ctx: PageCtx, deps: TrainingDeps): Route[] {
@@ -140,7 +140,7 @@ export function trainingRoutes(ctx: PageCtx, deps: TrainingDeps): Route[] {
     const from = baseName ? await baseName(who.did, view.run.base).catch((e: unknown) => void log(`training: no name for ${view.run.base}: ${e instanceof Error ? e.message : e}`)) : undefined
     // The row checkpoints are compared with: the agent's baseline when it has one (its scores, or none yet while it is made).
     const shown = g?.baseline ? { ...view, run: { ...view.run, current: g.baseline.scores ?? (g.baseline.running ? { status: 'running' as const, model: g.baseline.model ?? '', at: new Date().toISOString() } : undefined), currentAttempt: g.baseline.attempt } } : view
-    return writePage(req, res, runPage({ view: shown, agentHandle: ctx.handleOf(view.run.agent) ?? view.run.agent, notice: noticeFor(path), ...(g ? { gates: g.gates, currentName: g.currentName, currentIsNow: g.currentIsNow, live: g.live, baseline: !!g.baseline } : {}), ...(est ? { currentCost: est } : {}), ...(from ? { baseName: from } : {}) }))
+    return writePage(req, res, runPage({ view: shown, agentHandle: ctx.handleOf(view.run.agent) ?? view.run.agent, notice: noticeFor(path), ...(g ? { gates: g.gates, currentName: g.currentName, currentIsNow: g.currentIsNow, live: g.live, baseline: !!g.baseline, queued: g.queued ?? [], autoEval: !!g.autoEval } : {}), ...(est ? { currentCost: est } : {}), ...(from ? { baseName: from } : {}) }))
   }
 
   return [{ match: (url) => url.pathname === TRAINING_PATH || url.pathname.startsWith(`${TRAINING_PATH}/`), handle: request }]

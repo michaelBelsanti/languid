@@ -2,8 +2,8 @@
 // Mockup Cameron picked on 2026-12-09 (its own rail item).
 
 import { MIN_BAD } from './episode-checks.ts'
-import { BASES, checkName, failReason, lastPointStep, METHODS, runStatusLine, stoppedAtCap, READY_METHODS, TRAINING_PATH, type GateState, type Promotion, type RunView, type Scores, type Tally, type TrainCheckpoint, type TrainRun } from './training.ts'
-import { CHEVRON, KIT_CSS, kv, notice, section, tag } from './ui-kit.ts'
+import { ABSOLUTE_BARS, BASES, checkName, STOP_BAR, lastPointStep, METHODS, runStatusLine, READY_METHODS, TRAINING_PATH, type GateState, type Promotion, type RunView, type TrainCheckpoint, type TrainRun } from './training.ts'
+import { CHEVRON, KIT_CSS, notice, section, tag } from './ui-kit.ts'
 import { ago, esc, toast, page, type Page } from './web.ts'
 
 const METHOD_NAME = Object.fromEntries(METHODS.map(([k, name]) => [k, name])) as Record<string, string>
@@ -50,6 +50,10 @@ const CSS =
   '.tr-confirm-box{position:absolute;right:0;top:calc(100% + var(--s-2));z-index:2;width:16rem;padding:var(--s-3);background:var(--bg);border:var(--hairline) solid var(--muted);border-radius:var(--r-2,8px);box-shadow:0 4px 16px rgba(0,0,0,.12)}' +
   '.tr-confirm-box p{margin:0 0 var(--s-3);font-size:var(--t-sm)}.tr-confirm-box form{display:flex;justify-content:flex-end}' +
   '.tr-base{display:block;font-size:var(--t-sm);color:var(--muted);padding-top:var(--s-1)}' +
+  '.k-head h1 .k-tag{vertical-align:middle;margin-left:var(--s-2)}.tr-ckrow{align-items:center}.tr-step{font-size:var(--t-sm);color:var(--muted)}' +
+  '.tr-nums{display:flex;flex-wrap:wrap;gap:var(--s-1) var(--s-4);font-size:var(--t-sm);color:var(--muted);font-variant-numeric:tabular-nums;padding-top:var(--s-1)}.tr-nums b{font-weight:var(--w-medium);color:var(--fg)}' +
+  '.tr-state{flex:none}.tr-ckrow .k-do button{height:var(--control)}' +
+  '@media (max-width:40rem){.tr-ckrow{flex-wrap:wrap}.tr-ckrow .k-main{flex-basis:100%}}' +
   // A phone: Model, Evals and Stopping in a row, the gate and Use on a line under it; no Step or Cost.
   '@media (max-width:40rem){.tr-ck,.tr-ck thead,.tr-ck tbody{display:block}.tr-ck tr{display:grid;grid-template-columns:minmax(0,1fr) 5.5rem 5.5rem;align-items:center;border-bottom:var(--hairline) solid var(--hair)}' +
   '.tr-ck th,.tr-ck td{border-bottom:0}.tr-ck tr>:nth-child(2),.tr-ck tr>:nth-child(5),.tr-ck th:last-child{display:none}.tr-ck td:last-child{grid-column:1/-1;text-align:left;padding-top:0}.tr-ck td:last-child:empty{display:none}}' +
@@ -59,8 +63,6 @@ const CSS =
 const statusLine = (r: TrainRun, lastStep = 0) => runStatusLine(r, lastStep)
 
 const statusTag = (r: TrainRun) => (r.status === 'failed' ? tag('Failed', 'bad') : r.status === 'running' ? tag('Running', 'on') : r.status === 'queued' ? tag('Queued') : '')
-/** The run page's tag: every status, done and stopped included. */
-const runTag = (r: TrainRun) => (r.status === 'done' ? tag('Done') : r.status === 'stopped' ? tag('Stopped') : statusTag(r))
 
 /** Dollars, to the cent. */
 export const money = (usd: number) => (usd >= 0.01 || usd === 0 ? `$${usd.toFixed(2)}` : '<$0.01')
@@ -190,7 +192,7 @@ const smooth = (raw: [number, number][]): [number, number][] =>
  * A step series as a line over hairlines (inline SVG, ink on paper, no animation): the value axis on the
  * left with its top, middle and bottom, the steps underneath. `name` is the series as people say it.
  */
-export function lineChart(input: [number, number][], name: string, empty: string, o: { zero?: boolean } = {}): string {
+export function lineChart(input: [number, number][], name: string, empty: string, o: { zero?: boolean; marks?: number[] } = {}): string {
   // In step order, one value per step (the last reported): a series logged in parts, or again after a restart, is
   // never drawn out of order (2026-12-10: rl1's reward ran off the top of its chart, with a gap in the middle).
   const byStep = new Map<number, number>()
@@ -239,6 +241,8 @@ export function lineChart(input: [number, number][], name: string, empty: string
     `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" overflow="visible" role="img" aria-label="${esc(name)} from ${fmt(first[1])} at step ${first[0]} to ${fmt(last[1])} at step ${last[0]}">` +
     `<path d="M0 1H${W}M0 ${H / 2}H${W}M0 ${H - 1}H${W}" stroke="var(--hair)" stroke-width="1" vector-effect="non-scaling-stroke"/>` +
     (bridges.length ? `<path class="gap" d="${bridges.join('')}" fill="none" stroke="currentColor" stroke-width="1.25" stroke-dasharray="3 4" opacity=".55" vector-effect="non-scaling-stroke"/>` : '') +
+    // Each checkpoint as a short tick on the bottom line, where its step falls.
+    (o.marks ?? []).filter((st) => st >= s0 && st <= s1).map((st) => `<path class="mark" d="M${x(st).toFixed(1)} ${H - 1}V${H - 11}" stroke="currentColor" stroke-width="1.5" opacity=".5" vector-effect="non-scaling-stroke"/>`).join('') +
     runs.map(line).join('') +
     `</svg>` +
     `<span></span><div class="ax"><span>Step ${first[0]}</span><span>${esc(name)} ${fmt(last[1])} at step ${last[0]}</span></div></div></div>`
@@ -269,10 +273,10 @@ function partChart(name: string, raw: [number, number][]): string {
 }
 
 /** The reward: its mean per step, then each part of it, small and side by side. */
-export function rewardChart(series: Record<string, [number, number][]>): string {
+export function rewardChart(series: Record<string, [number, number][]>, marks: number[] = []): string {
   const parts = Object.entries(series).filter(([k, v]) => k.startsWith('reward/') && v.length).sort(([a], [b]) => a.localeCompare(b))
   const mean = series.reward ?? []
-  return lineChart(mean, 'Reward', 'No reward yet.', { zero: true }) + (parts.length ? `<div class="tr-parts">${parts.map(([k, v]) => partChart(k.slice('reward/'.length), v)).join('')}</div>` : '')
+  return lineChart(mean, 'Reward', 'No reward yet.', { zero: true, marks }) + (parts.length ? `<div class="tr-parts">${parts.map(([k, v]) => partChart(k.slice('reward/'.length), v)).join('')}</div>` : '')
 }
 
 /** What the holdout gate said about a checkpoint, in a line; undefined when nobody asked. */
@@ -285,36 +289,9 @@ export function promotionLine(p: Promotion | undefined, agent: string): string |
   return `The check failed: ${p.error ?? 'try again'}`
 }
 
-const of = (t?: Tally) => (t ? `${t.passed} of ${t.trials}` : '')
-const share = (t: Tally) => `${Math.round((t.passed / t.trials) * 100)}%`
 
-/** A failed evaluation's tag: stopped at its cap, or failed with the reason. */
-const failedTag = (sc: Scores) => tag(stoppedAtCap(sc) ? 'Stopped at cap' : `Failed · ${failReason(sc)}`, 'bad')
 
-/**
- * An evaluation after the complete scores a row shows (training.ts keepComplete): running, or ended without a score.
- * Beside the name, so the scores stay the last complete ones.
- */
-function attemptTag(a: Scores | undefined, live: boolean): string {
-  if (!a) return ''
-  const note = 'Not a score: the row shows the last complete evaluation.'
-  if (a.status === 'running' && live && a.waiting) return ` <span title="${esc(`${a.waiting}. ${note}`)}">${tag('Waiting on provider', 'on')}</span>`
-  if (a.status === 'running' && live) return ` <span title="${esc(note)}">${tag(a.progress ? `Evaluating ${a.progress[0]}/${a.progress[1]}` : 'Evaluating', 'on')}</span>`
-  if (a.status === 'running') return ` <span title="${esc(note)}">${tag('Interrupted', 'bad')}</span>`
-  return ` <span title="${esc(`${a.error ?? ''} ${note}`.trim())}">${failedTag(a)}</span>`
-}
 
-/** A model's scores in a table row's cells: Evals, Stopping (each a share, the counts on hover), cost. */
-function scoreCells(sc: Scores | undefined, live = true): string {
-  if (!sc) return `<td class="n"></td><td class="n"></td><td class="n"></td>`
-  if (sc.status === 'running' && !live) return `<td class="n" colspan="3">${tag('Interrupted', 'bad')}</td>`
-  // The reason on the tag itself, the full error on hover.
-  if (sc.status === 'failed') return `<td class="n" colspan="3"><span${sc.error ? ` title="${esc(sc.error)}"` : ''}>${failedTag(sc)}</span></td>`
-  if (sc.status === 'running' && sc.waiting) return `<td class="n" colspan="3"><span title="${esc(sc.waiting)}">${tag('Waiting on provider', 'on')}</span></td>`
-  if (sc.status === 'running') return `<td class="n vs" colspan="3">${sc.progress ? `Evaluating ${sc.progress[0]}/${sc.progress[1]}` : 'Evaluating'}</td>`
-  const cell = (t: Tally | undefined) => (t?.trials ? `<span title="${of(t)}">${share(t)}</span>` : '<span class="vs">None</span>')
-  return `<td class="n">${cell(sc.evals)}</td><td class="n">${cell(sc.stopping)}</td><td class="n">${sc.cost !== undefined ? money(sc.cost) : ''}</td>`
-}
 
 export interface RunPageView {
   view: RunView
@@ -334,119 +311,94 @@ export interface RunPageView {
   baseName?: string
   /** The row the checkpoints are compared with is the agent's baseline (training.ts Baseline), not this run's own. */
   baseline?: boolean
+  /** Checkpoints waiting in an evaluation job, not yet being scored (server.ts eval jobs): shown as Queued. */
+  queued?: number[]
+  /** Its checkpoints are evaluated on their own as they come (a free Tinker base): no Evaluate unless one failed. */
+  autoEval?: boolean
   notice?: { text: string; error?: boolean }
 }
 
-const n = (x: number) => x.toLocaleString('en-US')
-/** A history run's data: how many examples and threads, about how many tokens, and how many turns were held out. */
-function dataRows(run: TrainRun): [string, string][] {
-  const d = run.data.dataset
-  if (!d) return [['Training data', 'History']]
-  const tokens = d.tokens >= 1e6 ? `${(d.tokens / 1e6).toFixed(1)}M` : d.tokens >= 1e3 ? `${Math.round(d.tokens / 1e3)}K` : String(d.tokens)
-  return [
-    ['Training data', `History · ${n(d.examples)} examples from ${n(d.threads)} threads · about ${tokens} tokens`],
-    ['Held out', `${n(d.heldOut)} turns`],
-  ]
-}
 
 export function runPage(v: RunPageView): Page {
+  // One purpose (Cameron, 2026-12-10: "can we improve the simplicity and functionality of this page"): does this run
+  // make a checkpoint that passes the gate, and use it. The run and where it came from, its curve, then one row per
+  // checkpoint with its state and, only when it passes, Use.
   const { run, key } = v.view
+  const live = v.live !== false
   const stoppable = run.status === 'queued' || run.status === 'running'
-  const busy = v.live !== false && (v.view.checkpoints.some((c) => (c.scores?.status === 'running' && !v.gates?.[c.step]?.label.startsWith('Evaluation failed')) || c.attempt?.status === 'running') || run.current?.status === 'running' || run.currentAttempt?.status === 'running')
   const post = (action: string, label: string, extra = '', attrs = '') => `<form method="post" action="${TRAINING_PATH}/${key}"><input type="hidden" name="action" value="${action}">${extra}<button${attrs}>${esc(label)}</button></form>`
-  // After a failed evaluation the button says so: the way to retry is the same button.
-  const failedOnce = v.view.checkpoints.some((c) => c.scores?.status === 'failed' || c.attempt?.status === 'failed' || v.gates?.[c.step]?.label.startsWith('Evaluation failed'))
-  // Buttons say only what they do (Cameron, 2026-12-10: "what do these buttons mean"). While the run trains: Stop run,
-  // asked twice. Once it has ended: Evaluate, its cost in a tag beside it, the cap and how sampling is billed on hover.
-  // No baseline button: the agent's baseline is made on its own when the gate first needs it.
-  const cc = v.currentCost
-  const costTag = cc?.evaluateTag && !busy ? `<span class="k-tag tr-cost" title="${esc(cc.evaluateTitle ?? '')}">${esc(cc.evaluateTag)}</span>` : ''
-  const stop = `<details class="tr-confirm"><summary class="k-btn">Stop run</summary><div class="tr-confirm-box"><p>Stop training ${esc(run.name)}? Checkpoints so far stay.</p>${post('stop', 'Stop run')}</div></details>`
-  const acts = stoppable
-    ? stop
-    : v.view.checkpoints.length
-      ? `${post('evaluate', busy ? 'Evaluating' : failedOnce ? 'Evaluate again' : 'Evaluate', '', busy ? ' disabled' : '')}${costTag}`
-      : ''
-  const settingsKnown = run.settings.rank > 0
   const who = v.agentHandle ?? run.agent
-  const base = v.baseName ? `<span title="${esc(run.base)}">${esc(v.baseName)}</span>` : `<span title="${esc(run.base)}">${esc(modelName(run.base))}</span>`
-  const facts = [esc(who), esc(METHOD_NAME[run.method] ?? run.method), base, ...(settingsKnown ? [esc(`LoRA ${run.settings.rank}`)] : []), esc(statusLine(run, lastPointStep(v.view)))].join(' · ')
-  const tags = `${runTag(run)}${run.cost !== undefined ? `<span class="k-tag">${esc(money(run.cost))}</span>` : ''}`
-  // A trainer's batch sum divided by its batch (TrainRun.lossBatch): the mean over examples of each one's mean loss per token.
+  const queued = new Set(v.queued ?? [])
+  const running = (c: TrainCheckpoint) => live && (c.attempt?.status === 'running' || c.scores?.status === 'running')
+  const busy = v.view.checkpoints.some((c) => running(c) || queued.has(c.step))
+  // Header: the name, its state in one tag, Stop run while it trains.
+  const line = statusLine(run, lastPointStep(v.view))
+  const state = run.status === 'running' ? tag(`Running · ${line.replace(/^Step/, 'step')}`, 'on') : run.status === 'queued' ? tag(line) : run.status === 'failed' ? tag('Failed', 'bad') : run.status === 'stopped' ? tag('Stopped') : tag('Done')
+  const stop = `<details class="tr-confirm"><summary class="k-btn">Stop run</summary><div class="tr-confirm-box"><p>Stop training ${esc(run.name)}? Checkpoints so far stay.</p>${post('stop', 'Stop run')}</div></details>`
+  const base = `<span title="${esc(run.base)}">${esc(v.baseName ?? `from ${modelName(run.base)}`)}</span>`
+  const meta = [esc(who), esc(METHOD_NAME[run.method] ?? run.method), base].join(' · ')
+  // Evaluate: for a paid base always (its cost beside it), for a free one only to try again after a failure.
+  const failed = v.view.checkpoints.some((c) => (c.attempt ?? c.scores)?.status === 'failed' || v.gates?.[c.step]?.label.startsWith('Evaluation failed'))
+  const unscored = v.view.checkpoints.some((c) => !c.scores && !queued.has(c.step))
+  const cc = v.currentCost
+  const costTag = cc?.evaluateTag ? `<span class="k-tag tr-cost" title="${esc(cc.evaluateTitle ?? '')}">${esc(cc.evaluateTag)}</span>` : ''
+  const evaluate = !stoppable && v.view.checkpoints.length && !busy && (!v.autoEval || failed || unscored) ? `${post('evaluate', failed ? 'Evaluate again' : 'Evaluate')}${costTag}` : ''
+  const acts = stoppable ? stop : evaluate
+  // The curve: loss for learning from examples, reward for learning from scores, a tick at each checkpoint.
   const lb = run.lossBatch && run.lossBatch > 1 ? run.lossBatch : 1
   const rawLoss = (v.view.series ?? { loss: v.view.loss }).loss ?? v.view.loss
   const series: Record<string, [number, number][]> = { ...(v.view.series ?? {}), ...(rawLoss.length ? { loss: rawLoss.map(([st, x]) => [st, x / lb] as [number, number]) } : {}) }
+  const marks = v.view.checkpoints.map((c) => c.step)
   const hasReward = !!series.reward?.length || Object.keys(series).some((k) => k.startsWith('reward/'))
-  const charts =
-    (series.loss?.length || run.method === 'sft' ? section(lb > 1 ? 'Mean loss per example' : 'Loss', lineChart(series.loss ?? [], lb > 1 ? 'Mean loss per example' : 'Loss', 'No loss yet.')) : '') +
-    (hasReward || run.method === 'rl' ? section('Reward', rewardChart(series)) : '')
-  const evals = run.evals?.length
-    ? section(
-        'Evals',
-        `<table class="tr-table"><thead><tr><th>Set</th><th>Cases</th><th>This run</th></tr></thead><tbody>` +
-          run.evals.map((e) => `<tr><td>${esc(e.label)}</td><td>${e.cases ?? ''}</td><td>${pct(e.pass)}</td></tr>`).join('') +
-          (run.basePass !== undefined ? `<tr><td>Base model</td><td></td><td>${pct(run.basePass)}</td></tr>` : '') +
-          `</tbody></table>`,
-      )
-    : ''
+  const chart = hasReward || run.method === 'rl'
+    ? section('Reward', rewardChart(series, marks))
+    : series.loss?.length || run.method === 'sft' ? section(lb > 1 ? 'Mean loss per example' : 'Loss', lineChart(series.loss ?? [], lb > 1 ? 'Mean loss per example' : 'Loss', 'No loss yet.', { marks })) : ''
+  // A checkpoint's state, in one tag.
+  const stateOf = (c: TrainCheckpoint): string => {
+    const s = c.attempt?.status === 'running' ? c.attempt : c.scores
+    if (live && s?.status === 'running') return s.waiting ? `<span title="${esc(s.waiting)}">${tag('Waiting on provider', 'on')}</span>` : tag(s.progress ? `Evaluating ${s.progress[0]}/${s.progress[1]}` : 'Evaluating', 'on')
+    if (queued.has(c.step)) return tag('Queued')
+    const g = v.gates?.[c.step]
+    if (!g) return ''
+    const e = (c.attempt ?? c.scores)?.error
+    return g.open ? tag('Passes', 'on') : `<span${e ? ` title="${esc(e)}"` : ''}>${tag(g.label, /^Evaluation failed|^Locked/.test(g.label) ? 'bad' : undefined)}</span>`
+  }
+  // Its numbers: what the gate reads, each only when there is one.
+  const pctOf = (t?: [number, number]) => (t?.[1] ? `${Math.floor((100 * t[0]) / t[1])}%` : undefined)
+  const nums = (c: TrainCheckpoint) => {
+    const s = c.scores?.status === 'done' ? c.scores : undefined
+    if (!s) return ''
+    const parts: [string, string | undefined, string][] = [
+      ['Stops', s.stopping?.trials ? pctOf([s.stopping.passed, s.stopping.trials]) : undefined, s.stopping ? `${s.stopping.passed} of ${s.stopping.trials}` : ''],
+      ['Reply target', pctOf(s.checks?.['reply-target']), s.checks?.['reply-target'] ? `${s.checks['reply-target'][0]} of ${s.checks['reply-target'][1]}` : ''],
+      ['No false send', pctOf(s.checks?.['no-false-send']), s.checks?.['no-false-send'] ? `${s.checks['no-false-send'][0]} of ${s.checks['no-false-send'][1]}` : ''],
+      ['Right action', pctOf(s.checks?.['right-action']), s.checks?.['right-action'] ? `${s.checks['right-action'][0]} of ${s.checks['right-action'][1]}` : ''],
+    ]
+    const shown = parts.filter(([, val]) => val).map(([label, val, title]) => `<span title="${esc(title)}">${esc(label)} <b>${esc(val!)}</b></span>`)
+    if (s.cost !== undefined && s.cost > 0) shown.push(`<span>${esc(money(s.cost))}</span>`)
+    return shown.length ? `<span class="tr-nums">${shown.join('')}</span>` : ''
+  }
   const checking = v.view.checkpoints.some((x) => x.promotion?.status === 'checking')
   const row = (c: TrainCheckpoint) => {
     const g = v.gates?.[c.step]
     const used = c.promotion?.status === 'used'
-    const use = used
-      ? tag(`${who} uses it`, 'on')
-      : g
-        ? `${g.open ? '' : tag(g.label)}${post('use', 'Use', `<input type="hidden" name="step" value="${c.step}">`, `${g.open && !checking ? '' : ' disabled'} aria-label="Use for ${esc(who)}"`)}`
-        : ''
-    const sub = promotionLine(c.promotion, who) ?? (c.probe ? `${c.probe.pass} of ${c.probe.total} probes pass` : '')
-    return `<tr><td><span class="k-title" title="${esc(c.sampler)}">${esc(c.name ?? `Step ${c.step}`)}</span>${attemptTag(c.attempt, v.live !== false)}${sub ? `<span class="tr-sampler">${esc(sub)}</span>` : ''}</td><td class="n">${c.step}</td>${scoreCells(c.scores, v.live !== false)}<td>${use}</td></tr>`
+    const use = used ? tag(`${who} uses it`, 'on') : g?.open && !checking ? post('use', `Use for ${who}`, `<input type="hidden" name="step" value="${c.step}">`, ' class="k-primary"') : ''
+    const note = promotionLine(c.promotion, who) ?? (c.probe ? `${c.probe.pass} of ${c.probe.total} probes pass` : undefined)
+    return (
+      `<li><div class="k-row tr-ckrow"><span class="k-main"><span class="k-title" title="${esc(c.sampler)}">${esc(c.name ?? `Step ${c.step}`)}${c.name && !new RegExp(`step[-_ ]?0*${c.step}$`, 'i').test(c.name) ? ` <span class="tr-step">step ${c.step}</span>` : ''}</span>` +
+      `${nums(c)}${note ? `<span class="k-sub">${esc(note)}</span>` : ''}</span><span class="tr-state">${stateOf(c)}</span>${use ? `<span class="k-do">${use}</span>` : ''}</div></li>`
+    )
   }
-  const currentRow = run.current
-    ? `<tr class="cur"><td><span class="k-title">${esc(v.currentName ?? modelName(run.current.model))}</span>${attemptTag(run.currentAttempt, v.live !== false)}<span class="tr-sampler">${esc(v.baseline ? `${who}'s baseline` : v.currentIsNow === false ? `${who} before` : `${who} now`)}</span></td><td class="n"></td>${scoreCells(run.current, v.live !== false)}<td></td></tr>`
-    : ''
-  const ckpts = v.view.checkpoints.length
-    ? section(
-        'Checkpoints',
-        `<div class="tr-scroll"><table class="tr-table tr-ck"><thead><tr><th>Model</th><th class="n">Step</th><th class="n">Evals</th><th class="n">Stopping</th><th class="n">Cost</th><th></th></tr></thead><tbody>` +
-          currentRow +
-          v.view.checkpoints.map(row).join('') +
-          `</tbody></table></div>`,
-      )
-    : ''
-  // Each check other than Stopped, as a share, for the current model and the newest checkpoints; flagged ones marked.
-  const scored = [...(run.current?.status === 'done' ? [{ label: v.currentName ?? modelName(run.current.model), s: run.current }] : []), ...v.view.checkpoints.filter((c) => c.scores?.status === 'done').slice(-4).map((c) => ({ label: c.name ?? `Step ${c.step}`, s: c.scores! }))]
-  const names = [...new Set(scored.flatMap((x) => Object.keys(x.s.checks ?? {})))].sort((a, b) => (a === 'right-action' ? -1 : b === 'right-action' ? 1 : a === 'grounded' ? -1 : b === 'grounded' ? 1 : a.localeCompare(b)))
-  const flaggedAny = new Set(scored.flatMap((x) => x.s.flagged ?? []))
-  const checksTable = names.length
-    ? section(
-        'Checks',
-        `<div class="tr-scroll"><table class="tr-table tr-cks"><thead><tr><th>Check</th>${scored.map((x) => `<th class="n">${esc(x.label)}</th>`).join('')}</tr></thead><tbody>` +
-          names
-            .map((n) => `<tr><td>${esc(checkName(n))}${flaggedAny.has(n) ? ` ${tag('Flagged', 'bad')}` : ''}</td>${scored.map((x) => { const t = x.s.checks?.[n]; return `<td class="n">${t?.[1] ? `<span title="${t[0]} of ${t[1]}">${Math.round((t[0] / t[1]) * 100)}%</span>` : ''}</td>` }).join('')}</tr>`)
-            .join('') +
-          `</tbody></table></div>`,
-      )
-    : ''
-  const settings = section('Settings', kv([
-    ...(run.data.file ? [['Training file', esc(run.data.file)] as [string, string]] : []),
-    ...(run.data.source === 'history' ? dataRows(run) : []),
-    ...(settingsKnown
-      ? ([
-          ['Batch', String(run.settings.batch)],
-          ['Learning rate', String(run.settings.learningRate)],
-          ['Epochs', String(run.settings.epochs)],
-          ['Checks', run.checkEvery ? `Every ${run.checkEvery} steps, and at the end` : 'At the end'],
-        ] as [string, string][])
-      : []),
-    // The run it started from by name ("void-tools-v6 · step 150"), the Tinker path on hover, as in the subtitle.
-    ['Started from', `<span title="${esc(run.base)}">${esc(v.baseName ? v.baseName.replace(/^from /, '') : modelName(run.base))}</span>`],
-    ...(run.worker ? [['Computer', esc(run.worker)] as [string, string]] : []),
-  ]))
+  const bars = `Passes at stops ≥${Math.round(STOP_BAR * 100)}% on every kind · ${ABSOLUTE_BARS.map((b) => `${checkName(b.check)} ≥${Math.round(b.bar * 100)}%`).join(' · ')}`
+  const ckpts = section(
+    'Checkpoints',
+    v.view.checkpoints.length ? `<ul class="k-list">${[...v.view.checkpoints].sort((p, q) => q.step - p.step).map(row).join('')}</ul><p class="k-tip">${esc(bars)}</p>` : `<p class="k-empty">No checkpoints yet.</p>`,
+  )
   const err = run.status === 'failed' && run.error ? notice({ text: run.error, error: true }) : ''
   return page(
     200,
     `${run.name} · Training · Languid`,
-    `${KIT_CSS}${CSS}<p class="k-crumb"><a href="${TRAINING_PATH}">Training</a></p><div class="k-head"><div><h1>${esc(run.name)}</h1><p>${facts}</p></div><div class="k-acts">${tags}${acts}</div></div>${toast(v.notice)}${err}${charts}${ckpts}${checksTable}${evals}${settings}`,
+    `${KIT_CSS}${CSS}<p class="k-crumb"><a href="${TRAINING_PATH}">Training</a></p><div class="k-head"><div><h1>${esc(run.name)} ${state}</h1><p>${meta}</p></div><div class="k-acts">${acts}</div></div>${toast(v.notice)}${err}${chart}${ckpts}`,
     { path: TRAINING_PATH, app: true },
   )
 }

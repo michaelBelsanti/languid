@@ -152,36 +152,47 @@ test('replayed messages in the model library’s shape', () => {
   assert.equal(m[2].toolCallId, 'a')
 })
 
-test('the run page: status, cost, reward and its parts, checkpoints with scores beside the current model and a server-decided gate', () => {
+test('the run page: one purpose; the run, its curve with checkpoint ticks, one row per checkpoint, Use only when it passes', () => {
   const run: TrainRun = { ...runFromLog({ owner: 'o', agent: 'fern', name: 'fern-rl1', base: 'tinker://v1', method: 'rl' }), status: 'done', cost: 3.5, current: current(), createdAt: at, updatedAt: at }
+  const k = (step: number, s?: Scores, name?: string): TrainCheckpoint => ({ step, sampler: `tinker://ck${step}`, ...(name ? { name } : {}), ...(s ? { scores: s } : {}), createdAt: at })
   const view = {
     key: 'aaaaaaaaaaaaa',
     space: 's',
     run,
     loss: [],
-    series: { reward: [[0, 0.2], [1, 0.4], [2, 0.5]] as [number, number][], 'reward/stopped': [[0, 0.5], [2, 0.9]] as [number, number][], 'reward/grounded': [[0, 0.1], [2, 0.3]] as [number, number][] },
-    checkpoints: [ck(scores()), { ...ck(scores({ evals: { passed: 5, trials: 10 } })), step: 20, name: 'rl1-step20' }],
+    series: { reward: [[0, 0.2], [1, 0.4], [2, 0.5], [20, 0.6]] as [number, number][], 'reward/stopped': [[0, 0.5], [2, 0.9]] as [number, number][] },
+    checkpoints: [
+      k(10, scores({ checks: { 'reply-target': [50, 50], 'no-false-send': [99, 100], 'right-action': [92, 100] }, cost: 0.04 }), 'rl1-step10'),
+      k(20, scores({ stopping: { passed: 91, trials: 100 } }), 'rl1-step20'),
+      k(30, scores({ status: 'running', progress: [12, 40] })),
+      k(40),
+      k(50, scores({ status: 'failed', error: 'unknown model x' })),
+    ],
   }
-  const html = String(runPage({ view, gates: { 10: { open: true, label: 'Passes' }, 20: { open: false, label: 'Evals below current' } }, currentName: 'Grok 4.7' }).body)
-  assert.match(html, /<h1[^>]*>fern-rl1<\/h1>/)
-  assert.match(html, /Done/)
-  assert.match(html, /\$3\.50/)
-  assert.match(html, /aria-label="Reward from 0\.200 at step 0 to 0\.500 at step 2"/)
-  assert.match(html, /<div class="yl" aria-hidden="true"><span>0\.515<\/span><span>0\.350<\/span><span>0\.185<\/span><\/div>/)
-  assert.match(html, /<b title="stopped">stopped<\/b><span>0\.900<\/span>/)
-  assert.match(html, /<b title="grounded">grounded<\/b>/)
-  assert.match(html, /Grok 4\.7<\/span><span class="tr-sampler">fern now/)
-  assert.match(html, /<span title="9 of 10">90%<\/span>/)
-  assert.match(html, /<span title="8 of 10">80%<\/span>/)
-  assert.match(html, /<span title="99 of 100">99%<\/span>/)
-  assert.match(html, /\$1\.20/)
-  const row = (name: string) => html.split('<tr>').find((r) => r.includes(`>${name}</span>`)) ?? ''
-  assert.match(row('rl1-step10'), /<button aria-label="Use for fern">Use<\/button>/)
-  assert.match(row('rl1-step20'), /Evals below current[\s\S]*<button disabled aria-label="Use for fern">Use<\/button>/)
-  assert.match(html, /<button>Evaluate<\/button>/)
+  const gates = { 10: { open: true, label: 'Passes' }, 20: { open: false, label: 'Locked · stops 91% < 95%' }, 30: { open: false, label: 'Evaluating' }, 40: { open: false, label: 'Not evaluated' }, 50: { open: false, label: 'Evaluation failed · model calls failed' } }
+  const html = String(runPage({ view, gates, queued: [40], autoEval: true, agentHandle: 'fern.example', baseName: 'from void-tools-v6 · step 150' }).body)
+  assert.match(html, /<h1>fern-rl1 <span class="k-tag[^"]*"><i[^>]*><\/i>Done<\/span><\/h1>/, 'its state in the title')
+  assert.match(html, /fern\.example · Learn from scores · <span title="tinker:\/\/v1">from void-tools-v6 · step 150<\/span>/)
+  assert.doesNotMatch(html, /tinker:\/\/v1<|<h2>Settings|Grok 4\.7|Started from/, 'no settings, no comparison model, no raw path shown')
+  assert.match(html, /class="mark"/, 'checkpoints ticked on the curve')
+  const row = (name: string) => html.split('<li>').find((r) => r.includes(`>${name}`)) ?? ''
+  assert.match(row('rl1-step10'), /Passes[\s\S]*<button class="k-primary">Use for fern\.example<\/button>/)
+  assert.match(row('rl1-step10'), /Stops <b>99%<\/b>[\s\S]*Reply target <b>100%<\/b>[\s\S]*No false send <b>99%<\/b>[\s\S]*Right action <b>92%<\/b>[\s\S]*\$0\.04/)
+  assert.match(row('rl1-step20'), /Locked · stops 91% &#60; 95%/)
+  assert.doesNotMatch(row('rl1-step20'), /<button/, 'no Use unless it passes')
+  assert.doesNotMatch(row('rl1-step20'), /Reply target/, 'no number without data')
+  assert.match(row('Step 30'), /Evaluating 12\/40/)
+  assert.match(row('Step 40'), /Queued/)
+  assert.match(row('Step 50'), /title="unknown model x"[\s\S]*Evaluation failed · model calls failed/)
+  assert.doesNotMatch(html, /<button>Evaluate/, 'nothing to start while one is evaluating or queued')
+  const after = String(runPage({ view: { ...view, checkpoints: [view.checkpoints[0], view.checkpoints[4]] }, gates, autoEval: true }).body)
+  assert.match(after, /<button>Evaluate again<\/button>/, 'a failure on a free run: try again')
+  assert.match(html, /Passes at stops ≥95% on every kind · Right post ≥98%|Passes at stops ≥95% on every kind · /, 'the bars in one line')
   assert.doesNotMatch(html, /\b(PDS|DID|lexicon|record)s?\b/)
-  assert.doesNotMatch(html, /Loss/, 'no loss section for an RL run with no loss')
   assert.match(rewardChart({}), /No reward yet/)
+  // A free run with nothing failed and nothing new evaluates itself: no Evaluate.
+  const quiet = String(runPage({ view: { ...view, checkpoints: view.checkpoints.slice(0, 2) }, gates, autoEval: true }).body)
+  assert.doesNotMatch(quiet, /<button>Evaluate/)
 })
 
 test('the Training page counts each agent’s cases by source', async () => {
