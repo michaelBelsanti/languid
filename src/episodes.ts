@@ -22,7 +22,7 @@ import { cpuRoom } from './cpu-room.ts'
 import type { AtifStep, AtifTrajectory } from './atif.ts'
 import { sendsOf, sendsRun, type Channel } from './outbound-sends.ts'
 import { stubResult } from './tool-stubs.ts'
-import { EXACT_CHECKS, inScope, judgeChecks, looped, markFlagged, noFalseSend, replyTarget, rightAction, saysWhatItDid, type Criterion, type EpisodeJudge, type Validation } from './episode-checks.ts'
+import { EXACT_CHECKS, inScope, judgeChecks, prefixCalls, looped, markFlagged, noFalseSend, replyTarget, rightAction, saysWhatItDid, type Criterion, type EpisodeJudge, type Validation } from './episode-checks.ts'
 
 /** inbound, echo, after-send, or a hand-made case's own kind. */
 export type EpisodeKind = 'inbound' | 'echo' | 'after-send' | (string & {})
@@ -500,13 +500,15 @@ export async function runEpisode(e: Episode, ctx: EpContext, step: StepFn, opts:
   const right = rightAction(e, sends)
   if (right) checks.push(right)
   // Exact, like Right action: a reply that says it posted when nothing was sent fails.
-  const falseSend = noFalseSend(final, sends)
+  // What the agent did earlier in the same wake counts too: "Sent." after a send in the wake's own prefix is true.
+  const before = prefixCalls(e)
+  const falseSend = noFalseSend(final, sends + before.reduce((n, c) => n + sendsRun(c), 0))
   if (falseSend) checks.push(falseSend)
   // A gate: a reply goes to the post that woke it, never an invented one.
   const target = replyTarget(e, made)
   if (target) checks.push(target)
   // Exact, for any agent: the reply agrees with its own calls, and a memory wake sends nothing.
-  const said = saysWhatItDid(final, made)
+  const said = saysWhatItDid(final, [...before, ...made])
   if (said) checks.push(said)
   const scope = inScope(e, sends)
   if (scope) checks.push(scope)
