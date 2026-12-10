@@ -25,6 +25,7 @@ import { REQUEST_SCOPES, scopeChangeView, scopeQuestion } from './scope-change.t
 import { LANGS_JSON, RULES_JS, SCAN_JS } from './highlight.ts'
 import { LANDING_VIGNETTES } from './landing-vignettes.ts'
 import { LANDING_GARDEN_STYLE, landingGarden } from './landing-garden.ts'
+import { ATTACH_FILE, ATTACH_TRAY, ATTACHMENTS_JS } from './attachments.ts'
 import { MODEL_PICKER_JS } from './model-picker.ts'
 
 export interface Page {
@@ -285,15 +286,15 @@ const FOOT_AND_SHELL = [
   '@media(prefers-reduced-motion:reduce){:is(form.composer,form.ask) .menu[data-side]{animation:none}}',
   ':is(form.composer,form.ask) .opt svg{color:var(--fg)}:is(form.composer,form.ask) .model-favorite[aria-pressed=true]{color:var(--fg)}',
   // Pasted or dropped images wait above the text as thumbnails; hovering one shows its ×.
-  'form.composer .tray{display:flex;flex-wrap:wrap;gap:.5rem;margin:0 0 .85rem}form.composer .tray[hidden]{display:none}',
-  'form.composer .thumb{position:relative;width:64px;height:64px;flex:none;border:1px solid var(--hair);border-radius:12px;overflow:hidden;background:var(--tint)}',
-  'form.composer .thumb img{display:block;width:100%;height:100%;object-fit:cover}form.composer .thumb.loading img{opacity:.35}',
-  'form.composer .thumb .x{position:absolute;top:4px;right:4px;width:20px;height:20px;padding:0;border:0;border-radius:50%;display:none;align-items:center;justify-content:center;background:var(--fg);color:var(--bg);cursor:pointer}',
-  'form.composer .thumb .x svg{width:11px;height:11px}form.composer .thumb:is(:hover,:focus-within) .x{display:inline-flex}form.composer .thumb .x:hover{background:var(--fg);color:var(--bg)}',
-  '@media (hover:none){form.composer .thumb .x{display:inline-flex}}',
-  'form.composer .tray-note{flex-basis:100%;margin:.15rem 0 0;font-size:.78rem;color:var(--muted)}',
-  'form.composer .tray-note button{padding:0;border:0;border-radius:0;background:none;color:var(--fg);font:inherit;text-decoration:underline;text-decoration-color:color-mix(in srgb,currentColor 35%,transparent);text-underline-offset:.2em;cursor:pointer}',
-  'form.composer .tray-note button:hover{background:none;text-decoration-color:currentColor}',
+  ':is(form.composer,form.ask) .tray{display:flex;flex-wrap:wrap;gap:.5rem;margin:0 0 .85rem}:is(form.composer,form.ask) .tray[hidden]{display:none}',
+  ':is(form.composer,form.ask) .thumb{position:relative;width:64px;height:64px;flex:none;border:1px solid var(--hair);border-radius:12px;overflow:hidden;background:var(--tint)}',
+  ':is(form.composer,form.ask) .thumb img{display:block;width:100%;height:100%;object-fit:cover}:is(form.composer,form.ask) .thumb.loading img{opacity:.35}',
+  ':is(form.composer,form.ask) .thumb .x{position:absolute;top:4px;right:4px;width:20px;height:20px;padding:0;border:0;border-radius:50%;display:none;align-items:center;justify-content:center;background:var(--fg);color:var(--bg);cursor:pointer}',
+  ':is(form.composer,form.ask) .thumb .x svg{width:11px;height:11px}:is(form.composer,form.ask) .thumb:is(:hover,:focus-within) .x{display:inline-flex}:is(form.composer,form.ask) .thumb .x:hover{background:var(--fg);color:var(--bg)}',
+  '@media (hover:none){:is(form.composer,form.ask) .thumb .x{display:inline-flex}}',
+  ':is(form.composer,form.ask) .tray-note{flex-basis:100%;margin:.15rem 0 0;font-size:.78rem;color:var(--muted)}',
+  ':is(form.composer,form.ask) .tray-note button{padding:0;border:0;border-radius:0;background:none;color:var(--fg);font:inherit;text-decoration:underline;text-decoration-color:color-mix(in srgb,currentColor 35%,transparent);text-underline-offset:.2em;cursor:pointer}',
+  ':is(form.composer,form.ask) .tray-note button:hover{background:none;text-decoration-color:currentColor}',
   'form.composer.dropping .card{border-color:var(--fg)}',
   // Images sent with a message sit over its bubble.
   '#log>.pics{align-self:flex-end;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:.4rem;max-width:85%;margin-top:.75rem}#log>.pics+.msg.user{margin-top:.4rem}',
@@ -1465,7 +1466,7 @@ function headers(formAction = "'self'", script: boolean | 'only' | 'signin' = fa
   // which fetches from this service too (the feedback box, the thread switcher, sidebar clicks for owners who share usage).
   // The sign-in pages also ask the service for handle suggestions, which show Bluesky CDN avatars ('signin').
   const scripts = script === 'only' ? "; script-src 'self'; connect-src 'self'" : script ? "; script-src 'self'; connect-src 'self'" : ''
-  // The chat composer previews pasted images from blob: URLs before they're sent.
+  // The chat's and Home's composers preview pasted images from blob: URLs before they're sent.
   // App pages (script true or 'only') show Bluesky avatars in the sidebar.
   // data: carries the notice check and cross (NOTICE_CHECK, masks count as images): without it every notice lost its glyph.
   const images = script === true ? "'self' data: blob: https://cdn.bsky.app" : script === 'signin' || script === 'only' ? "'self' data: https://cdn.bsky.app" : "'self' data:"
@@ -3014,7 +3015,8 @@ export function accountPage(who: {
     'Home · Languid',
     homeMain(who.home, { agent, name: nameOf(agent), notice: who.notice, error: who.error, sendError: who.sendError, showSetup: who.showSetup, ...(who.draft ? { draft: who.draft } : {}) }) +
       `<script src="${DOCS_JS_HREF}" defer></script><script src="${HOME_JS_HREF}" defer></script>`,
-    { app: true, script: 'only' },
+    // script: true, as the chat: the box previews pasted images from blob: URLs.
+    { app: true, script: true },
   )
 }
 
@@ -5336,10 +5338,10 @@ export function chatPage(v: ChatView): Page {
       `><div id="log">${log}</div><div id="queued" aria-label="Queued messages" hidden></div>` +
       `<form class="composer" id="composer"><div class="activity"><span id="status" role="status"></span></div>` +
       `<div class="wrap">` +
-      `<div class="card" id="card"><div class="tray" id="tray" hidden></div>` +
+      `<div class="card" id="card">${ATTACH_TRAY}` +
       `<textarea name="text" rows="1" aria-label="Message" placeholder="Message ${esc(who)}" required></textarea>` +
       `<div class="bar">` +
-      `<button type="button" class="plus" id="plus" aria-haspopup="menu" aria-expanded="false" aria-controls="plus-menu" aria-label="Add an image${v.computers.length ? ', or set permissions' : ''}" title="${PLUS_TITLE}">${ICON_PLUS}</button><input type="file" id="attach-file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden>` +
+      `<button type="button" class="plus" id="plus" aria-haspopup="menu" aria-expanded="false" aria-controls="plus-menu" aria-label="Add an image${v.computers.length ? ', or set permissions' : ''}" title="${PLUS_TITLE}">${ICON_PLUS}</button>${ATTACH_FILE}` +
       // The model and the computer where tools run, each a tinted pill opening its own menu.
       `<div class="ctx">${modelPill}${computerPill}</div>` +
       (v.voice ? `<button type="button" id="mic" class="mic" aria-label="Speak" aria-pressed="false" title="Speak, then click again to turn it into text" hidden>${ICON_MIC}${ICON_STOP}</button>` : '') +
@@ -5938,164 +5940,7 @@ ${MODEL_PICKER_JS}
     },
   })
 
-  // Images pasted or dropped into the composer wait above the text as thumbnails until they're sent.
-  // Big ones are scaled down here first, so a phone photo or a retina screenshot fits the 5 MB limit.
-  const tray = document.getElementById('tray')
-  const MAX_IMAGES = 4
-  const MAX_IMAGE_BYTES = 5 * 1024 * 1024
-  const MAX_SIDE = 2048
-  const SMALL_ENOUGH = 1.5 * 1024 * 1024
-  let pending = []
-  const readBase64 = (blob) => new Promise((ok, fail) => {
-    const r = new FileReader()
-    r.onload = () => ok(String(r.result).slice(String(r.result).indexOf(',') + 1))
-    r.onerror = () => fail(r.error)
-    r.readAsDataURL(blob)
-  })
-  const encode = (canvas, type, quality) => new Promise((ok) => canvas.toBlob(ok, type, quality))
-  async function shrink(file) {
-    // A GIF may move, so it goes as it is.
-    if (file.type === 'image/gif') return file
-    const bitmap = await createImageBitmap(file).catch(() => null)
-    if (!bitmap) return file
-    const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height))
-    if (scale === 1 && file.size <= SMALL_ENOUGH) {
-      bitmap.close()
-      return file
-    }
-    const canvas = document.createElement('canvas')
-    canvas.width = Math.max(1, Math.round(bitmap.width * scale))
-    canvas.height = Math.max(1, Math.round(bitmap.height * scale))
-    const ctx = canvas.getContext('2d')
-    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
-    bitmap.close()
-    let out = await encode(canvas, file.type === 'image/png' ? 'image/png' : 'image/jpeg', 0.88)
-    if (!out || out.size > SMALL_ENOUGH) {
-      // JPEG has no transparency: paper behind it, not black.
-      ctx.globalCompositeOperation = 'destination-over'
-      ctx.fillStyle = '#fff'
-      ctx.fillRect(0, 0, canvas.width, canvas.height)
-      out = await encode(canvas, 'image/jpeg', 0.85)
-    }
-    return out && out.size < file.size ? out : file
-  }
-  const removeIcon = () => {
-    const ns = 'http://www.w3.org/2000/svg'
-    const svg = document.createElementNS(ns, 'svg')
-    for (const [k, v] of Object.entries({ viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'aria-hidden': 'true' })) svg.setAttribute(k, v)
-    const path = document.createElementNS(ns, 'path')
-    path.setAttribute('d', 'M7 7l10 10M17 7 7 17')
-    svg.appendChild(path)
-    return svg
-  }
-  // Whether the agent's model can see images, by the model menu's own option for it.
-  const modelSees = () => {
-    const picker = document.getElementById('model')
-    const list = document.getElementById('model-menu')
-    if (!picker || !list) return true
-    const o = [...list.querySelectorAll('[role=option]')].find((x) => x.dataset.value === picker.dataset.value)
-    return !o || 'image' in o.dataset
-  }
-  function renderTray() {
-    if (!tray) return
-    tray.replaceChildren(...pending.map((p) => p.el))
-    tray.hidden = !pending.length
-    input.required = !pending.length
-    if (pending.length && !modelSees()) {
-      const picker = document.getElementById('model')
-      const note = tray.appendChild(el('p', 'tray-note', picker.querySelector('span').textContent + " can't see images. "))
-      const pick = note.appendChild(el('button', '', 'Use a model that can'))
-      pick.type = 'button'
-      pick.addEventListener('click', () => picker.click())
-    }
-    canSend()
-  }
-  const drop = (p) => {
-    pending = pending.filter((q) => q !== p)
-    URL.revokeObjectURL(p.url)
-    renderTray()
-  }
-  function addImages(files) {
-    if (!tray) return
-    for (const file of files) {
-      if (!/^image\/(png|jpeg|gif|webp)$/.test(file.type)) {
-        status.textContent = 'Images must be PNG, JPEG, GIF or WebP'
-        continue
-      }
-      if (pending.length >= MAX_IMAGES) {
-        status.textContent = 'A message takes at most ' + MAX_IMAGES + ' images'
-        break
-      }
-      const p = { url: URL.createObjectURL(file), mimeType: file.type, data: null }
-      p.el = el('div', 'thumb loading')
-      const img = p.el.appendChild(el('img'))
-      img.src = p.url
-      img.alt = 'Pasted image'
-      const x = p.el.appendChild(el('button', 'x'))
-      x.type = 'button'
-      x.title = 'Remove'
-      x.setAttribute('aria-label', 'Remove image')
-      x.appendChild(removeIcon())
-      x.addEventListener('click', () => {
-        drop(p)
-        input.focus()
-      })
-      p.ready = shrink(file)
-        .then(async (blob) => {
-          if (blob.size > MAX_IMAGE_BYTES) throw new Error('That image is over 5 MB')
-          p.mimeType = blob.type || file.type
-          p.data = await readBase64(blob)
-          p.el.classList.remove('loading')
-        })
-        .catch((err) => {
-          drop(p)
-          status.textContent = upper(err.message || 'That image could not be read')
-        })
-      pending.push(p)
-    }
-    renderTray()
-  }
-  const attach = document.getElementById('attach')
-  const attachFile = document.getElementById('attach-file')
-  if (attach && attachFile) {
-    attach.addEventListener('click', () => attachFile.click())
-    attachFile.addEventListener('change', () => {
-      addImages([...attachFile.files])
-      attachFile.value = ''
-      input.focus()
-    })
-  }
-  input.addEventListener('paste', (ev) => {
-    const clipboard = ev.clipboardData
-    if (!clipboard) return
-    // Some clipboard sources expose images as items rather than in the file list. Prefer the
-    // file list when present: browsers commonly expose the same image through both APIs.
-    let files = [...(clipboard.files || [])].filter((f) => f.type.startsWith('image/'))
-    if (!files.length) files = [...(clipboard.items || [])]
-      .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
-      .map((item) => item.getAsFile()).filter(Boolean)
-    if (!files.length) return
-    // An image copied with text beside it (from a page, say) pastes both.
-    if (![...(clipboard.types || [])].includes('text/plain')) ev.preventDefault()
-    addImages(files)
-  })
-  const carriesFiles = (ev) => [...(ev.dataTransfer?.types || [])].includes('Files')
-  form.addEventListener('dragover', (ev) => {
-    if (!carriesFiles(ev) || !tray) return
-    ev.preventDefault()
-    form.classList.add('dropping')
-  })
-  form.addEventListener('dragleave', (ev) => {
-    if (!form.contains(ev.relatedTarget)) form.classList.remove('dropping')
-  })
-  form.addEventListener('drop', (ev) => {
-    form.classList.remove('dropping')
-    if (!carriesFiles(ev) || !tray) return
-    ev.preventDefault()
-    addImages([...ev.dataTransfer.files])
-    input.focus()
-  })
-
+${ATTACHMENTS_JS}
   // Mic and Send sit side by side: the mic whenever voice works here, Send faint until there's text or an
   // image. While a run goes, Stop takes Send's place until there's something to queue.
   const mic = document.getElementById('mic')

@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import vm from 'node:vm'
-import { CHAT_JS } from '../src/web.ts'
+import { ATTACHMENTS_JS } from '../src/attachments.ts'
+import { HOME_JS, homeMain, type HomeView } from '../src/home-page.ts'
+import { chromium } from 'playwright-core'
+import { accountPage, CHAT_JS, STYLE_CSS } from '../src/web.ts'
 
 class Element {
   children: Element[] = []
@@ -31,7 +34,7 @@ function harness() {
   const attachFile = new Element()
   const revoked: string[] = []
   let nextUrl = 0
-  const source = CHAT_JS.slice(CHAT_JS.indexOf('  // Images pasted or dropped'), CHAT_JS.indexOf('  // Mic and Send sit side by side'))
+  const source = ATTACHMENTS_JS
   const api = vm.runInNewContext(source + '\n;({ pending: () => pending })', {
     input, form, status, canSend() {}, upper: (s: string) => s,
     el: (_tag: string, cls = '', text = '') => Object.assign(new Element(), { className: cls, textContent: text }),
@@ -117,4 +120,70 @@ test('clipboard images use the same MIME, count and size limits as selected file
   assert.equal(huge.pending().length, 0)
   assert.match(huge.status.textContent, /over 5 MB/)
   assert.deepEqual(huge.revoked, ['blob:1'])
+})
+
+test('the chat and Home run the same image code', () => {
+  assert.ok(CHAT_JS.includes(ATTACHMENTS_JS))
+  assert.ok(HOME_JS.includes(ATTACHMENTS_JS))
+})
+
+test("Home's box has the elements the image code binds to", () => {
+  const v = { approval: 'ask', waiting: 0, suggestions: [], computers: [], tools: { mcp: false, discord: false, telegram: false, models: [] }, setupHidden: true, greeting: 'Morning', install: {}, mcpUrl: '', os: 'mac' } as unknown as HomeView
+  const html = homeMain(v, { agent: 'scout.test', name: 'Scout' })
+  const form = html.slice(html.indexOf('<form class="ask"'), html.indexOf('</form>'))
+  for (const id of ['tray', 'attach', 'attach-file']) assert.match(form, new RegExp(`id="${id}"`))
+  assert.match(form, /role="status"/)
+})
+
+// In a real browser: an image pasted into Home's box shows as a thumbnail, and Send carries it to the agent's send
+// endpoint, then opens the new thread. Run with CHROME=/path/to/chromium.
+test('Home: a pasted image previews, sends with the message and opens its thread', { skip: !process.env.CHROME }, async (t) => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROME })
+  t.after(() => browser.close())
+  const v = {
+    os: 'mac', install: {}, mcpUrl: '', computers: [], tools: { mcp: false, discord: false, telegram: false, models: [] }, waiting: 0,
+    greeting: 'Evening, Cameron', suggestions: [], setupHidden: true, now: 0,
+    picker: { model: 'languid/inkling', models: [{ provider: 'languid', id: 'inkling', name: 'Inkling 2 Small', image: true }] },
+  } as unknown as HomeView
+  const page = await browser.newPage({ viewport: { width: 900, height: 800 } })
+  const pageErrors: Error[] = []
+  page.on('pageerror', (err) => pageErrors.push(err))
+  let sent: { text: string; images: { data: string; mimeType: string }[] } = { text: '', images: [] }
+  await page.route('http://home.test/**', async (route) => {
+    const url = new URL(route.request().url())
+    if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: `<!doctype html><link rel="stylesheet" href="/app.css"><body class="app"><main>${homeMain(v, { agent: 'scout', name: 'Scout' })}<script src="/home.js"></script></main>` })
+    if (url.pathname === '/app.css') return route.fulfill({ contentType: 'text/css', body: STYLE_CSS })
+    if (url.pathname === '/home.js') return route.fulfill({ contentType: 'text/javascript', body: HOME_JS })
+    if (url.pathname === '/agents/scout/send') {
+      sent = route.request().postDataJSON()
+      return route.fulfill({ json: { thread: 't1', run: 'r1' } })
+    }
+    if (url.pathname === '/agents/scout') return route.fulfill({ contentType: 'text/html', body: 'thread page' })
+    return route.fulfill({ status: 404 })
+  })
+  await page.goto('http://home.test/')
+  assert.equal(await page.locator('#attach').isVisible(), true, '+ shows once the script runs')
+  await page.locator('textarea').fill('What is in this picture?')
+  // A 1×1 PNG, pasted as a browser does: a ClipboardEvent whose DataTransfer holds the file.
+  await page.locator('textarea').evaluate((box) => {
+    const bytes = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0))
+    const data = new DataTransfer()
+    data.items.add(new File([bytes], 'shot.png', { type: 'image/png' }))
+    box.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+  })
+  await page.locator('#tray .thumb:not(.loading) img').waitFor()
+  assert.equal(await page.locator('#tray').isVisible(), true)
+  await page.locator('textarea').press('Enter')
+  await page.waitForURL('http://home.test/agents/scout?thread=t1')
+  assert.equal(sent.text, 'What is in this picture?')
+  assert.equal(sent.images.length, 1)
+  assert.equal(sent.images[0].mimeType, 'image/png')
+  assert.ok(sent.images[0].data.length > 20)
+  assert.deepEqual(pageErrors, [])
+})
+
+test("Home's page lets the box preview pasted images (blob: in img-src), as the chat does", () => {
+  const home = { os: 'mac', install: {}, mcpUrl: '', computers: [], tools: { mcp: false, discord: false, telegram: false, models: [] }, waiting: 0, greeting: 'Hi', suggestions: [], setupHidden: true, now: 0 } as unknown as HomeView
+  const p = accountPage({ handle: 'a.test', did: 'did:plc:a', agents: ['scout'], home } as Parameters<typeof accountPage>[0])
+  assert.match(String(p.headers['content-security-policy']), /img-src [^;]*blob:/)
 })

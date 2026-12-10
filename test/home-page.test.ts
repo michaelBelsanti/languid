@@ -28,8 +28,8 @@ const opts = { agent: 'scout', name: 'Scout' }
 test('Home greets the owner by the time of day, over one big box for the agent the rail shows', () => {
   const html = homeMain(view(), opts)
   assert.match(html, /<div class="greet"><h1 data-greet>Evening, Cameron<\/h1><\/div><form class="ask" method="post" action="\/home" data-base="\/agents\/scout" data-approval="ask">/)
-  assert.match(html, /<input type="hidden" name="agent" value="scout"><div class="ask-box"><div class="tray" hidden><\/div><label class="plus"[^]*?<\/label><textarea name="text" rows="1" aria-label="Message" placeholder="What should Scout work on\?" required/)
-  assert.match(html, /<button class="go" aria-label="Send"[^]*?<\/button><\/div><div class="bar"><button type="button" class="ctx-btn" id="model" aria-haspopup="listbox"[^>]*title="Scout’s model for new threads">[^]*?<span>Inkling 2 Small<\/span>/)
+  assert.match(html, /<input type="hidden" name="agent" value="scout"><div class="ask-box"><div class="tray" id="tray" hidden><\/div><button type="button" class="plus" id="attach"[^]*?<\/button><input type="file" id="attach-file"[^>]*><textarea name="text" rows="1" aria-label="Message" placeholder="What should Scout work on\?" required/)
+  assert.match(html, /<button class="go" aria-label="Send"[^]*?<\/button><\/div><p class="attach-status" role="status"><\/p><div class="bar"><button type="button" class="ctx-btn" id="model" aria-haspopup="listbox"[^>]*title="Scout’s model for new threads">[^]*?<span>Inkling 2 Small<\/span>/)
   // The menu is the chat's own, from the same list: tuned models for this agent, connected plans, Languid's picks, reasoning.
   const picked = homeMain(view({
     picker: {

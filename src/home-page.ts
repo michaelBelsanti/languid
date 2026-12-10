@@ -6,6 +6,7 @@
 
 import crypto from 'node:crypto'
 import type { Suggestion } from './home-suggest.ts'
+import { ATTACH_FILE, ATTACH_TRAY, ATTACHMENTS_JS } from './attachments.ts'
 import { MODEL_PICKER_JS } from './model-picker.ts'
 import { agentBase, COPY_INNER, esc, ICON_NEEDS_YOU, type ModelPickerView, modelPickerHtml, riskNotice, toast } from './web.ts'
 
@@ -98,10 +99,10 @@ export const HOME_STYLE =
   // Empty, it stays one row: a long question trails off instead of wrapping.
   '.home .ask textarea:placeholder-shown{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
   '.home .ask .ask-box.multi textarea{order:-1;flex-basis:100%}.home .ask .ask-box.multi .tray{order:-2}' +
-  '.home .ask .tray{flex-basis:100%;display:flex;flex-wrap:wrap;gap:var(--s-2);margin:var(--s-1) var(--s-1) var(--s-2)}.home .ask .tray[hidden]{display:none}.home .ask .tray span{display:inline-flex;align-items:center;height:var(--control-sm);padding:0 var(--s-3);border:1px solid var(--line);border-radius:var(--r-pill);font-size:var(--t-xs);color:var(--ink2)}' +
+  '.home .ask .tray{flex-basis:100%;display:flex;flex-wrap:wrap;gap:var(--s-2);margin:var(--s-1) var(--s-1) var(--s-2)}.home .ask .tray[hidden]{display:none}.home form.ask.dropping .ask-box{border-color:var(--fg)}' +
   '.home .ask .bar{display:flex;align-items:center;gap:var(--s-2);padding:0 0 0 calc(var(--icon-x) - 7px - var(--s-2))}' +
-  '.home .ask .plus{flex:none;margin:0;display:grid;place-items:center;width:var(--control);height:var(--control);border:0;border-radius:50%;color:var(--muted);cursor:pointer}.home .ask .plus:hover{background:var(--tint2);color:var(--fg)}.home .ask .plus svg{width:16px;height:16px}' +
-  '.home .ask .plus input{display:none}' +
+  '.home .ask .plus{flex:none;margin:0;display:grid;place-items:center;width:var(--control);height:var(--control);padding:0;border:0;border-radius:50%;background:none;color:var(--muted);cursor:pointer}.home .ask .plus[hidden]{display:none}.home .ask .plus:hover{background:var(--tint2);color:var(--fg)}.home .ask .plus svg{width:16px;height:16px}' +
+  '.home .ask .attach-status:empty{display:none}.home .ask .attach-status{margin:0;font-size:var(--t-sm);color:var(--ink2)}' +
   // The model picker is the chat's (web.ts styles it for form.ask too); its menu places itself from the bar.
   '.home .ask .bar{position:relative}.home .ask .bar .ctx-btn{margin:var(--s-1) 0 0;max-width:16rem}' +
   '.home .ask .model-status{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}' +
@@ -224,10 +225,12 @@ export function homeMain(v: HomeView, o: { agent: string; name: string; notice?:
     `<form class="ask" method="post" action="/home" data-base="${esc(base)}" data-approval="${v.approval ?? 'ask'}">` +
     `<input type="hidden" name="action" value="send"><input type="hidden" name="agent" value="${esc(o.agent)}">` +
     // The chat's box: one row that grows, + at the left, Send at the right (filled once there's text); the model under it.
-    `<div class="ask-box"><div class="tray" hidden></div>` +
-    `<label class="plus" title="Add an image" hidden>${PLUS}<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple aria-label="Add an image"></label>` +
+    // Images: the chat's tray, file input and script (attachments.ts), so paste, drop and + work as they do there.
+    `<div class="ask-box">${ATTACH_TRAY}` +
+    `<button type="button" class="plus" id="attach" aria-label="Add an image" title="Add an image. You can also paste or drop one." hidden>${PLUS}</button>${ATTACH_FILE}` +
     `<textarea name="text" rows="1" aria-label="Message" placeholder="${o.name ? `What should ${esc(o.name)} work on?` : 'What should we work on?'}" required maxlength="20000"${o.draft ? ' autofocus' : ''}>${esc(o.draft ?? '')}</textarea>` +
     `<button class="go" aria-label="Send" title="Send">${UP}</button></div>` +
+    `<p class="attach-status" role="status"></p>` +
     (v.picker
       ? (() => {
           const p = modelPickerHtml(v.picker, base, { title: `${o.name ? `${o.name}’s model` : 'Model'} for new threads` })
@@ -281,8 +284,8 @@ export function homeMain(v: HomeView, o: { agent: string; name: string; notice?:
 }
 
 /**
- * Home's script: Enter (without Shift) sends; a suggestion fills the box instead of reloading; + adds images, which go
- * through the agent's send endpoint (the plain form can't carry them) before opening the new thread.
+ * Home's script: Enter (without Shift) sends; a suggestion fills the box instead of reloading; images pasted, dropped or
+ * added with + (the chat's code, attachments.ts) go through the agent's send endpoint (the plain form can't carry them) before opening the new thread.
  */
 export const HOME_JS = String.raw`(() => {
   // The greeting by this browser's clock: the server only knows the owner's zone once a page has told it (the languid_tz
@@ -325,10 +328,21 @@ ${MODEL_PICKER_JS}
   const form = document.querySelector('.home form.ask')
   if (!form) return
   const box = form.querySelector('textarea')
-  const tray = form.querySelector('.tray')
-  const plus = form.querySelector('.plus')
-  const files = plus && plus.querySelector('input')
-  let picked = []
+  // Names the shared image code (attachments.ts) expects, as the chat has them.
+  const input = box
+  const status = form.querySelector('.attach-status')
+  const upper = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s)
+  const el = (tag, cls, text) => {
+    const e = document.createElement(tag)
+    if (cls) e.className = cls
+    if (text !== undefined && text !== null) e.textContent = text
+    return e
+  }
+  // The box grows to hold the tray, as it does for a long message.
+  const canSend = () => fit()
+${ATTACHMENTS_JS}
+  const attachButton = document.getElementById('attach')
+  if (attachButton) attachButton.hidden = false
   // As in the chat: text past one row takes the width, and the pill squares up once it's taller than a row.
   const card = form.querySelector('.ask-box')
   const fit = () => {
@@ -343,7 +357,7 @@ ${MODEL_PICKER_JS}
   box.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
       e.preventDefault()
-      if (box.value.trim()) form.requestSubmit()
+      if (box.value.trim() || pending.length) form.requestSubmit()
     }
   })
   for (const a of document.querySelectorAll('.home .sugg a[data-draft]')) {
@@ -355,38 +369,29 @@ ${MODEL_PICKER_JS}
       box.setSelectionRange(box.value.length, box.value.length)
     })
   }
-  if (plus && files) {
-    plus.hidden = false
-    files.addEventListener('change', () => {
-      picked = [...files.files].slice(0, 8)
-      tray.replaceChildren(...picked.map((f) => { const s = document.createElement('span'); s.textContent = f.name; return s }))
-      tray.hidden = !picked.length
-    })
-    const read = (f) => new Promise((resolve, reject) => {
-      const r = new FileReader()
-      r.onload = () => resolve(String(r.result).split(',')[1])
-      r.onerror = reject
-      r.readAsDataURL(f)
-    })
-    form.addEventListener('submit', async (e) => {
-      if (!picked.length) return
-      e.preventDefault()
-      const button = form.querySelector('.go')
-      button.disabled = true
-      try {
-        const images = await Promise.all(picked.map(async (f) => ({ data: await read(f), mimeType: f.type })))
-        const res = await fetch(form.dataset.base + '/send', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: box.value, images, approval: form.dataset.approval }) })
-        const j = await res.json().catch(() => ({}))
-        if (!res.ok) throw new Error(j.message || 'That didn’t send. Try again.')
-        location.href = form.dataset.base + '?thread=' + encodeURIComponent(j.thread)
-      } catch (err) {
-        button.disabled = false
-        let p = form.querySelector('.error')
-        if (!p) { p = document.createElement('p'); p.className = 'error'; p.setAttribute('role', 'alert'); form.append(p) }
-        p.textContent = err.message
-      }
-    })
-  }
+  // The plain form can't carry images: with any, the message goes through the agent's send endpoint, then the new thread opens.
+  form.addEventListener('submit', async (e) => {
+    if (!pending.length) return
+    e.preventDefault()
+    const button = form.querySelector('.go')
+    if (button.disabled) return
+    button.disabled = true
+    status.textContent = ''
+    try {
+      await Promise.all(pending.map((p) => p.ready))
+      const images = pending.filter((p) => p.data).map((p) => ({ data: p.data, mimeType: p.mimeType }))
+      if (!images.length && !box.value.trim()) throw new Error(status.textContent || 'Add a message or an image')
+      const res = await fetch(form.dataset.base + '/send', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify({ text: box.value.trim(), images, approval: form.dataset.approval }) })
+      const j = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(upper(j.message) || 'That didn’t send. Try again.')
+      location.href = form.dataset.base + '?thread=' + encodeURIComponent(j.thread)
+    } catch (err) {
+      button.disabled = false
+      let p = form.querySelector('.error')
+      if (!p) { p = document.createElement('p'); p.className = 'error'; p.setAttribute('role', 'alert'); form.append(p) }
+      p.textContent = err.message
+    }
+  })
 })()`
 
 /** Home's script, by its hash so a new one is fetched when it changes. */
