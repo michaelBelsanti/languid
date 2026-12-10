@@ -3,8 +3,8 @@
 // Brave Search, Exa, Tavily or Parallel keys. Plain forms posting to
 // /settings/models. Pages carry only a key's last four characters.
 
-import { notice, section } from './ui-kit.ts'
-import { esc } from './web.ts'
+import { section } from './ui-kit.ts'
+import { esc, toast } from './web.ts'
 
 export interface SearchSettingsView {
   providers: { id: string; name: string; blurb: string; priceUsd: number }[]
@@ -59,6 +59,6 @@ export function webSearchSection(s: SearchSettingsView): string {
   const credit = s.creditOut
     ? `<p class="k-notice error" role="alert">Your Languid credit has run out, so your agents can't search. <a href="/billing">Add credit on Billing</a>, or add your own key below.</p>`
     : ''
-  return `<div id="search">${section('Web search', notice(s.notice) + credit + picker)}</div>` +
+  return `<div id="search">${section('Web search', toast(s.notice) + credit + picker)}</div>` +
     `<div id="search-keys">${section('Search keys', (keyRows ? `<ul class="k-list">${keyRows}</ul>` : '') + add)}</div>`
 }

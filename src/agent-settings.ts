@@ -15,7 +15,7 @@ import { WHO_LABEL } from './messaging.ts'
 import type { Block } from './records.ts'
 import type { TelemetryStatus } from './telemetry.ts'
 import { CONNECTIONS, type Connection, HOUSE_LABEL, makerOf, RECENT_SHOWN } from './model-groups.ts'
-import { AGENT_HEAD, agentBase, esc, page, type Page } from './web.ts'
+import { AGENT_HEAD, agentBase, esc, toast, page, type Page } from './web.ts'
 import { CHEVRON, KIT_CSS, tag } from './ui-kit.ts'
 import { DELETE_GRACE_DAYS } from './manager.ts'
 import { appPasswordsCard } from './agent-password-page.ts'
@@ -296,7 +296,6 @@ const LOCAL_COMMANDS: [string, string][] = [
 const SAVED = ' <span class="saved" data-saved role="status" aria-live="polite"></span>'
 const hidden = (name: string, value: string) => `<input type="hidden" name="${esc(name)}" value="${esc(value)}">`
 const n = (x: number) => x.toLocaleString('en-US')
-const noticeHtml = (v?: Notice) => (v ? `<p class="notice${v.error ? ' error' : ''}" role="${v.error ? 'alert' : 'status'}">${esc(v.text)}</p>` : '')
 
 export function agentSettingsPage(v: SettingsView): Page {
   const base = agentBase(v.agent)
@@ -938,7 +937,7 @@ export function agentSettingsPage(v: SettingsView): Page {
       AGENT_HEAD('settings') +
       // On a phone the agent's tab rail is the one row of tabs; the groups are a menu under it that jumps to one.
       `<details class="tabs-pick" data-spy-pick><summary aria-label="Settings section: ${at.label}"><span>${at.label}</span>${CHEVRON}</summary><nav aria-label="Settings sections" data-spy>${links()}</nav></details>` +
-      noticeHtml(v.notice) +
+      toast(v.notice) +
       `<div class="set-one"${tab ? ` data-start="g-${tab.id}"` : ''}><nav class="set-idx" aria-label="Settings sections" data-spy>${links()}</nav><div class="set-body">${groups.map((x) => x.body).join('')}</div></div>`,
     // Allow under Access goes on to a sign-in at the account's host: forms may lead there.
     { path: `${base}/settings`, app: true, script: true, formAction: "'self' https:" },

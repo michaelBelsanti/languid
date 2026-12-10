@@ -3,7 +3,7 @@
 // says what it costs and the model credit it brings each month. Plain forms, no script.
 
 import { isActive, supportCredit, SUPPORT_AGENT_ACCOUNTS, SUPPORT_EARLY_FROM, SUPPORT_NO_MARKUP_FROM, SUPPORT_SANDBOX_FROM, SUPPORT_TIERS, SUPPORT_TRAINING_FROM, type Subscription } from './billing.ts'
-import { esc, page, type Page } from './web.ts'
+import { esc, toast, page, type Page } from './web.ts'
 
 export interface PlansView {
   /** Stripe is configured: plans can be bought. */
@@ -148,7 +148,7 @@ export function plansPage(v: PlansView): Page {
     v.signedIn && v.stripe && v.pick && !live
       ? `<div class="pl-next"><p>${dollars(v.pick)} a month, with ${dollars(supportCredit(v.pick))} of model credit each month</p>${choose(v.pick, 'Continue to checkout', 'k-primary')}</div>`
       : ''
-  const notice = v.notice ? `<p class="${v.notice.error ? 'error' : 'notice'}" role="${v.notice.error ? 'alert' : 'status'}">${esc(v.notice.text)}</p>` : ''
+  const notice = toast(v.notice)
 
   return page(
     200,

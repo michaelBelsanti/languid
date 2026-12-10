@@ -2,8 +2,8 @@
 // cases it's held to (the owner's, its own, and how many are held out), its recent runs with pass^k, one run trial by
 // trial, and its eval settings. Plain forms, no script, like the settings page.
 
-import { CHEVRON, KIT_CSS, emptyState, notice, section } from './ui-kit.ts'
-import { AGENT_HEAD, VERDICT_ICONS, agentBase, esc, page, plainCaseName, type Page } from './web.ts'
+import { CHEVRON, KIT_CSS, emptyState, section } from './ui-kit.ts'
+import { AGENT_HEAD, VERDICT_ICONS, agentBase, esc, toast, page, plainCaseName, type Page } from './web.ts'
 
 type Notice = { text: string; error?: boolean }
 
@@ -137,7 +137,6 @@ const CSS =
 
 const pct = (n: number) => `${Math.round(n / 10)}%`
 const hidden = (name: string, value: string) => `<input type="hidden" name="${esc(name)}" value="${esc(value)}">`
-const noticeHtml = (v?: Notice) => (v ? `<p class="notice${v.error ? ' error' : ''}" role="${v.error ? 'alert' : 'status'}">${esc(v.text)}</p>` : '')
 const when = (iso: string) => iso.slice(0, 16).replace('T', ' ')
 
 const COUNT_WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten']
@@ -343,7 +342,7 @@ export function evalsPage(v: EvalsView): Page {
       CASE_CSS +
       SP_CSS +
       AGENT_HEAD('standards') +
-      notice(v.notice) +
+      toast(v.notice) +
       top +
       runCard +
       learnSec +
@@ -591,7 +590,7 @@ export function casePage(v: CaseView): Page {
       AGENT_HEAD('standards') +
       `<p class="sub-crumbs"><a href="${evalsHref}">Feedback</a> /</p><h2 class="cp-title">${verdict ? `<span class="sp-glyph" role="img" aria-label="${verdict === 'good' ? 'Liked' : 'Flagged'}">${VERDICT_ICONS[verdict]}</span>` : ''}${esc(title)}</h2>` +
       meta +
-      noticeHtml(v.notice) +
+      toast(v.notice) +
       reply +
       how +
       acts +

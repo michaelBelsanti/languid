@@ -7,7 +7,7 @@
 import crypto from 'node:crypto'
 import type { Suggestion } from './home-suggest.ts'
 import { MODEL_PICKER_JS } from './model-picker.ts'
-import { agentBase, COPY_INNER, esc, ICON_NEEDS_YOU, type ModelPickerView, modelPickerHtml, riskNotice } from './web.ts'
+import { agentBase, COPY_INNER, esc, ICON_NEEDS_YOU, type ModelPickerView, modelPickerHtml, riskNotice, toast } from './web.ts'
 
 export type HomeOs = 'mac' | 'linux' | 'windows'
 
@@ -268,8 +268,8 @@ export function homeMain(v: HomeView, o: { agent: string; name: string; notice?:
   return (
     HOME_STYLE +
     `<div class="home">` +
-    (o.notice ? `<p class="notice" role="status">${esc(o.notice)}</p>` : '') +
-    (o.error ? `<p class="notice error" role="alert">${esc(o.error)}</p>` : '') +
+    toast(o.notice ? { text: o.notice } : undefined) +
+    toast(o.error ? { text: o.error, error: true } : undefined) +
     // The snail is the rail's alone (Cameron, 2026-12-07: once, at the top left).
     `<div class="greet"><h1 data-greet>${esc(v.greeting)}</h1></div>` +
     ask +

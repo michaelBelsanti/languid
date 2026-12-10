@@ -4,8 +4,8 @@
 
 import { INCLUDED, CREDIT_MAX, CREDIT_MIN, CREDIT_PACKS, FAMILIAR_CREDIT_USD, isActive, isComp, PLANS, supportCredit, type CreditGrant, type Plan, type Subscription } from './billing.ts'
 import { shortWhen } from './activity-page.ts'
-import { KIT_CSS, kv, notice, section, tag } from './ui-kit.ts'
-import { esc, page, type Page } from './web.ts'
+import { KIT_CSS, kv, section, tag } from './ui-kit.ts'
+import { esc, toast, page, type Page } from './web.ts'
 
 export interface BillingView {
   notice?: { text: string; error?: boolean }
@@ -190,7 +190,7 @@ export function billingPage(v: BillingView): Page {
     KIT_CSS +
       CSS +
       `<div class="k-head"><div><h1>Billing</h1></div></div>` +
-      notice(v.notice) +
+      toast(v.notice) +
       next +
       section('Model credit', credit, `<span>Provider price + ${v.markupPct}%</span>`) +
       (support ? section('Supporter plan', support) : v.stripe ? section('Supporter plan', `<p class="k-empty">Support Languid from $5 a month, with half back as credit. <a href="/plans">See plans</a></p>`) : '') +

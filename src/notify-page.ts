@@ -3,7 +3,7 @@
 // the one thing a form can't do: subscribe this browser to push. Also /sw.js, the service worker that
 // shows a push. Web search settings live on Model connections (src/search-settings.ts).
 
-import { esc, page, type Page } from './web.ts'
+import { esc, toast, page, type Page } from './web.ts'
 import { KIT_CSS, kv, notice, section, tag } from './ui-kit.ts'
 import { shortWhen } from './activity-page.ts'
 
@@ -160,7 +160,7 @@ export function notifyPage(v: NotifyView): Page {
     KIT_CSS +
       CSS +
       `<div class="k-head"><div><h1>Notifications</h1></div></div>` +
-      notice(v.notice ?? (err && !errShown ? { text: err, error: true } : undefined)) +
+      toast(v.notice) + notice(err && !errShown ? { text: err, error: true } : undefined) +
       (e.configured ? section('Account email', account) : '') +
       section('Channels', channels) +
       devices +

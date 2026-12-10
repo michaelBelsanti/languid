@@ -36,6 +36,9 @@ test('a submitted form says what it is doing, once, and the back button restores
     HTMLFormElement: FakeForm,
     HTMLButtonElement: FakeButton,
     setTimeout: (f: () => void) => timers.push(f),
+    URL,
+    location: { href: 'https://languid.test/settings' },
+    history: { replaceState: () => undefined },
   })
   const form = new FakeForm()
   forms.push(form)

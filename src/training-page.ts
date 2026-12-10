@@ -3,7 +3,7 @@
 
 import { BASES, METHODS, READY_METHODS, TRAINING_PATH, type Promotion, type RunView, type TrainRun } from './training.ts'
 import { CHEVRON, KIT_CSS, kv, notice, section, tag } from './ui-kit.ts'
-import { ago, esc, page, type Page } from './web.ts'
+import { ago, esc, toast, page, type Page } from './web.ts'
 
 const METHOD_NAME = Object.fromEntries(METHODS.map(([k, name]) => [k, name])) as Record<string, string>
 
@@ -61,7 +61,7 @@ export function trainingPage(v: { runs: { key: string; run: TrainRun }[]; now: n
   return page(
     200,
     'Training · Languid',
-    `${KIT_CSS}${CSS}<div class="k-head"><div><h1>Training</h1>${v.runs.length ? `<p>${v.runs.length} run${v.runs.length === 1 ? '' : 's'}</p>` : ''}</div><div class="k-acts"><a class="k-btn k-primary" href="${TRAINING_PATH}/new">New run</a></div></div>${notice(v.notice)}${body}`,
+    `${KIT_CSS}${CSS}<div class="k-head"><div><h1>Training</h1>${v.runs.length ? `<p>${v.runs.length} run${v.runs.length === 1 ? '' : 's'}</p>` : ''}</div><div class="k-acts"><a class="k-btn k-primary" href="${TRAINING_PATH}/new">New run</a></div></div>${toast(v.notice)}${body}`,
     { path: TRAINING_PATH, app: true },
   )
 }
@@ -101,7 +101,7 @@ export function newRunPage(v: { agents: { name: string; handle?: string }[]; age
   return page(
     200,
     'New run · Training · Languid',
-    `${KIT_CSS}${CSS}<p class="k-crumb"><a href="${TRAINING_PATH}">Training</a></p><div class="k-head"><div><h1>New run</h1></div></div>${notice(v.notice)}${form}`,
+    `${KIT_CSS}${CSS}<p class="k-crumb"><a href="${TRAINING_PATH}">Training</a></p><div class="k-head"><div><h1>New run</h1></div></div>${toast(v.notice)}${form}`,
     { path: TRAINING_PATH, app: true },
   )
 }
@@ -180,7 +180,7 @@ export function runPage(v: { view: RunView; notice?: { text: string; error?: boo
   return page(
     200,
     `${run.name} · Training · Languid`,
-    `${KIT_CSS}${CSS}<p class="k-crumb"><a href="${TRAINING_PATH}">Training</a></p><div class="k-head"><div><h1>${esc(run.name)}</h1><p>${facts}</p></div><div class="k-acts">${acts}</div></div>${notice(v.notice)}${err}${loss}${evals}${ckpts}${settings}`,
+    `${KIT_CSS}${CSS}<p class="k-crumb"><a href="${TRAINING_PATH}">Training</a></p><div class="k-head"><div><h1>${esc(run.name)}</h1><p>${facts}</p></div><div class="k-acts">${acts}</div></div>${toast(v.notice)}${err}${loss}${evals}${ckpts}${settings}`,
     { path: TRAINING_PATH, app: true },
   )
 }

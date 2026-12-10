@@ -64,7 +64,7 @@ test('memory page: empty states and the notice', () => {
   assert.doesNotMatch(none, /class="mem-sum"/)
   const all = memoryPage({ agent: 'scout', handle: 'scout.test', blocks: blocks.slice(0, 2), notice: { text: 'Pinned.' } }).body
   assert.match(all, /<p class="k-empty">Every block is pinned\.<\/p>/)
-  assert.match(all, /<p class="k-notice" role="status">Pinned\.<\/p>/)
+  assert.match(all, /<p class="notice toast" role="status" data-toast>Pinned\.<\/p>/)
   assert.match(all, /2 blocks/)
 })
 

@@ -11,8 +11,8 @@ import type { Machine, MachineTrigger, Wakeup } from './records.ts'
 import { canonicalModelId } from './model-aliases.ts'
 import { cadence, UNITS, when, zones } from './schedules-page.ts'
 import { shortWhen } from './activity-page.ts'
-import { CHEVRON, emptyState, KIT_CSS, kv, notice, section, tag } from './ui-kit.ts'
-import { AGENT_HEAD, agentBase, esc, page, type Page } from './web.ts'
+import { CHEVRON, emptyState, KIT_CSS, kv, section, tag } from './ui-kit.ts'
+import { AGENT_HEAD, agentBase, esc, toast, page, type Page } from './web.ts'
 
 type Notice = { text: string; error?: boolean }
 type Row<T> = { rkey: string; uri: string; value: T }
@@ -373,7 +373,7 @@ export function machinesPage(v: MachinesView): Page {
     KIT_CSS +
       CSS +
       AGENT_HEAD('routines') +
-      notice(v.notice) +
+      toast(v.notice) +
       (v.creating
         ? `<section class="k-sec" id="new"><p class="k-crumb"><a href="${list}">Routines</a></p><div class="k-head m-new-head"><div><h2>New routine</h2></div><div class="k-acts">${newSwitch('m-form', template.enabled !== false)}</div></div>` +
           machineForm(v, list, template, 'Add routine', v.formError) +
@@ -459,7 +459,7 @@ export function machinePage(v: MachineView): Page {
       CSS +
       AGENT_HEAD('routines') +
       head +
-      notice(v.notice) +
+      toast(v.notice) +
       (about.length
         ? section('Details', kv(about))
         : '') +

@@ -6,8 +6,8 @@
 
 import crypto from 'node:crypto'
 import { ONBOARDING_LABEL, SYSTEM_LABEL, type Block } from './records.ts'
-import { CHEVRON, dots, KIT_CSS, notice, section } from './ui-kit.ts'
-import { AGENT_HEAD, agentBase, esc, page, type Page } from './web.ts'
+import { CHEVRON, dots, KIT_CSS, section } from './ui-kit.ts'
+import { AGENT_HEAD, agentBase, esc, toast, page, type Page } from './web.ts'
 
 type Notice = { text: string; error?: boolean }
 
@@ -259,7 +259,7 @@ export function memoryPage(v: MemoryView): Page {
       CSS +
       AGENT_HEAD('memory') +
       summary +
-      notice(v.notice) +
+      toast(v.notice) +
       body +
       `<template data-pen>${ICON_PEN}</template><script src="${MEMORY_JS_HREF}" defer></script>`,
     { path: `${base}/memory`, app: true, script: true },

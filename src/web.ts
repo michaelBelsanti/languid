@@ -694,7 +694,28 @@ const SYSTEM = [
   `:is(p.notice,p.error,p.k-notice)::before{content:"";position:absolute;left:var(--s-3);top:calc(var(--s-2) + .1rem);width:1.125rem;height:1.125rem;background:currentColor;-webkit-mask:${NOTICE_CHECK} center/contain no-repeat;mask:${NOTICE_CHECK} center/contain no-repeat}`,
   `:is(p.error,p.notice.error,p.k-notice.error){color:var(--red);border-color:currentColor}:is(p.error,p.notice.error,p.k-notice.error)::before{-webkit-mask-image:${NOTICE_CROSS};mask-image:${NOTICE_CROSS}}`,
   'section.notice{width:auto;padding:var(--s-4) var(--s-5);border-radius:var(--r-block)}section.notice>:first-child{margin-top:0}section.notice>:last-child{margin-bottom:0}',
+  // Toasts (Cameron, 2026-12-09): an action's result floats in the bottom right corner, bottom centre on a phone, above a
+  // docked composer (forms.js sets --toast-lift), instead of pushing the page down. The same chip, on paper, with a close
+  // button. It rises 4px in 120ms; with reduced motion it just appears. No countdown bar: no time pressure.
+  '.toasts{position:fixed;z-index:60;right:var(--s-5);bottom:calc(var(--s-5) + var(--toast-lift,0px) + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;align-items:flex-end;gap:var(--s-2);width:min(26rem,calc(100vw - 2 * var(--s-5)));pointer-events:none}',
+  'p.notice.toast{margin:0;max-width:100%;padding-right:calc(var(--s-2) + 1.75rem);background:var(--bg);pointer-events:auto;animation:toast-in .12s ease-out}',
+  // Without scripts the toast still sits in the corner, alone.
+  'body>p.notice.toast,main p.notice.toast{position:fixed;z-index:60;right:var(--s-5);bottom:var(--s-5);max-width:min(26rem,calc(100vw - 2 * var(--s-5)))}.toasts p.notice.toast{position:relative;right:auto;bottom:auto}',
+  'p.notice.toast.out{opacity:0;transform:translateY(4px);transition:opacity .12s ease-out,transform .12s ease-out}',
+  '.toast-x{position:absolute;top:calc(var(--s-2) - 1px - .2rem);right:var(--s-1);display:grid;place-items:center;width:1.75rem;height:1.75rem;padding:0;border:0;border-radius:var(--r-pill,999px);background:none;color:var(--muted);cursor:pointer}',
+  '.toast-x:hover{background:var(--tint2);color:var(--fg)}.toast-x:focus-visible{outline:1.5px solid currentColor;outline-offset:1px}.toast-x svg{width:1rem;height:1rem}',
+  '@keyframes toast-in{from{opacity:0;transform:translateY(4px)}}',
+  '@media(max-width:47.99rem){.toasts{right:50%;transform:translateX(50%);align-items:center;width:calc(100vw - 2 * var(--s-4))}body>p.notice.toast,main p.notice.toast{right:var(--s-4);left:var(--s-4);margin:0 auto}}',
+  '@media(prefers-reduced-motion:reduce){p.notice.toast{animation:none}p.notice.toast.out{transition:none}}',
 ].join('')
+
+/**
+ * The result of an action, shown as a toast (the ?done=, ?error= and ?deleted= notices a redirect carries). forms.js
+ * stacks it in the corner with a close button and lets a success go after a few seconds; an error, or one with a button
+ * in it, stays until closed. `extra` is HTML after the text (an Undo form).
+ */
+export const toast = (n?: { text: string; error?: boolean }, extra = '') =>
+  n ? `<p class="notice toast${n.error ? ' error' : ''}" role="${n.error ? 'alert' : 'status'}" data-toast>${esc(n.text)}${extra}</p>` : ''
 
 const STYLE = [
   // Ink and paper (the Foot and shell design): the same tokens on every page, the chat's included.
@@ -2081,6 +2102,64 @@ export function shellGlyph(state: AgentState): string {
  * Coming back with the back button puts the buttons back.
  */
 export const FORMS_JS = String.raw`(() => {
+  // Toasts (web.ts, toast()): stack them in the corner, above a composer docked at the bottom, each with a close button.
+  // A success goes after 6 seconds, held while the pointer or focus is on it; an error, or one with a control in it,
+  // stays until closed. The ?done=, ?error= and ?deleted= that carried them leave the address, so a reload doesn't repeat them.
+  {
+    const items = [...document.querySelectorAll('p[data-toast]')]
+    if (items.length) {
+      const stack = document.createElement('div')
+      stack.className = 'toasts'
+      document.body.append(stack)
+      const lift = () => {
+        const c = document.querySelector('form.composer')
+        const r = c && c.getBoundingClientRect()
+        const docked = r && r.height && r.bottom >= innerHeight - 40 && r.top > innerHeight / 2
+        stack.style.setProperty('--toast-lift', docked ? Math.round(innerHeight - r.top) + 'px' : '0px')
+      }
+      lift()
+      addEventListener('resize', lift)
+      const still = matchMedia('(prefers-reduced-motion: reduce)')
+      for (const t of items) {
+        const x = document.createElement('button')
+        x.type = 'button'
+        x.className = 'toast-x'
+        x.setAttribute('aria-label', 'Dismiss')
+        x.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg>'
+        let timer = 0
+        const go = () => {
+          clearTimeout(timer)
+          if (t.classList.contains('out')) return
+          t.classList.add('out')
+          setTimeout(() => {
+            t.remove()
+            if (!stack.children.length) stack.remove()
+          }, still.matches ? 0 : 120)
+        }
+        x.addEventListener('click', go)
+        t.append(x)
+        stack.append(t)
+        const stays = t.classList.contains('error') || t.querySelector('a,button:not(.toast-x),input,select,textarea')
+        if (stays) continue
+        const arm = () => {
+          clearTimeout(timer)
+          timer = setTimeout(go, 6000)
+        }
+        const hold = () => clearTimeout(timer)
+        t.addEventListener('pointerenter', hold)
+        t.addEventListener('pointerleave', arm)
+        t.addEventListener('focusin', hold)
+        t.addEventListener('focusout', arm)
+        arm()
+      }
+    }
+    const u = new URL(location.href)
+    const flash = ['done', 'error', 'deleted'].filter((k) => u.searchParams.has(k))
+    if (flash.length) {
+      for (const k of flash) u.searchParams.delete(k)
+      history.replaceState(history.state, '', u.pathname + u.search + u.hash)
+    }
+  }
   const SPIRAL = ${JSON.stringify(shellGlyph('running').replace(/ role="img" aria-label="[^"]*"/, ' aria-hidden="true"'))}
   const VERBS = { add: 'Adding', save: 'Saving', remove: 'Removing', delete: 'Deleting', unlink: 'Unlinking', link: 'Linking', connect: 'Connecting', disconnect: 'Disconnecting', send: 'Sending', open: 'Opening', create: 'Creating', update: 'Updating', buy: 'Opening checkout', subscribe: 'Opening checkout', pay: 'Opening checkout', cancel: 'Cancelling', invite: 'Inviting', allow: 'Allowing', deny: 'Denying', start: 'Starting', stop: 'Stopping', restore: 'Restoring', rename: 'Renaming', test: 'Testing', check: 'Checking', import: 'Importing', upload: 'Uploading', reply: 'Sending', approve: 'Approving', revoke: 'Revoking', turn: 'Saving', change: 'Saving', set: 'Saving', sign: 'Signing in', continue: 'Continuing', join: 'Joining', make: 'Making', mark: 'Saving', retry: 'Retrying', run: 'Starting', reset: 'Resetting', clear: 'Clearing', archive: 'Archiving' }
   const reset = (form) => {

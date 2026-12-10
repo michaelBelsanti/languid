@@ -3,11 +3,11 @@
 // it may join Spaces from invite links or leave them. The settings decide; nobody is asked (src/colibri.ts colibriCheck).
 // Each control is a form of its own: a press saves. No helper sentences (Cameron's copy rule): labels and tags only.
 
-import { CHEVRON, KIT_CSS, notice, section } from './ui-kit.ts'
+import { CHEVRON, KIT_CSS, section } from './ui-kit.ts'
 import { MAX_INSTRUCTIONS } from './colibri.ts'
 import { quietControl } from './inbound/debounce.ts'
 import type { ColibriLevel } from './records.ts'
-import { esc, page, type Page } from './web.ts'
+import { esc, toast, page, type Page } from './web.ts'
 
 export const LEVEL_WORD: Record<ColibriLevel, string> = { off: 'Off', mentions: 'Mentions', all: 'All' }
 
@@ -121,7 +121,7 @@ export function colibriSettingsPage(v: ColibriPageView): Page {
       CSS +
       `<p class="k-crumb"><a href="${esc(v.base)}/settings?tab=permissions">Settings</a></p>` +
       `<div class="k-head"><div><h1>Colibri</h1></div></div>` +
-      notice(v.notice) +
+      toast(v.notice) +
       access +
       empty +
       spaces +
@@ -163,7 +163,7 @@ export function colibriSpacePage(v: { agent: string; base: string; space: Colibr
       CSS +
       `<p class="k-crumb"><a href="${esc(v.base)}/settings?tab=permissions">Settings</a> / <a href="${esc(action)}">Colibri</a></p>` +
       `<div class="k-head"><div><h1>${esc(sp.name)}</h1></div></div>` +
-      notice(v.notice) +
+      toast(v.notice) +
       channels +
       work,
     { path: action, app: true },

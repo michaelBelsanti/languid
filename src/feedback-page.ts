@@ -2,8 +2,8 @@
 // in src/web.ts). One box and Send; it goes with the agent the page they came from is about, else
 // their first, the way an agent's own feedback goes (src/telemetry.ts).
 
-import { KIT_CSS, notice } from './ui-kit.ts'
-import { esc, page, type Page } from './web.ts'
+import { KIT_CSS } from './ui-kit.ts'
+import { esc, toast, page, type Page } from './web.ts'
 
 export interface FeedbackView {
   /** The agent it goes with, and whether that agent's feedback is shared yet. */
@@ -33,5 +33,5 @@ export function feedbackPage(v: FeedbackView): Page {
       (v.agent.shared ? '' : `<p class="k-tip">${esc(shareLine(v.agent.displayName))}</p>`) +
       `<div class="acts"><button class="k-primary">Send</button>${back}</div></form>`
     : `<div class="k-next"><p><b>Make an agent first</b></p><a class="k-btn k-primary" href="/agents/new">New agent</a></div>`
-  return page(200, 'Send feedback · Languid', KIT_CSS + CSS + head + notice(v.notice) + body, { path: '/feedback', app: true })
+  return page(200, 'Send feedback · Languid', KIT_CSS + CSS + head + toast(v.notice) + body, { path: '/feedback', app: true })
 }

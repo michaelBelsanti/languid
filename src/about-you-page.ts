@@ -2,9 +2,9 @@
 // agents read as written (OwnerProfile.note). It starts with their Getting to know you answers in their own voice.
 // Share usage with Languid is a switch that saves on its own.
 
-import { esc, page, toPds, type Page } from './web.ts'
+import { esc, toast, page, toPds, type Page } from './web.ts'
 import { ABOUT_LIMITS, ownerProfileVoice, type OwnerProfile } from './records.ts'
-import { KIT_CSS, kv, notice } from './ui-kit.ts'
+import { KIT_CSS, kv } from './ui-kit.ts'
 
 const CSS =
   '<style>' +
@@ -39,7 +39,7 @@ export function aboutYouPage(v: { current?: OwnerProfile; notice?: string; error
     ]),
   )
   const shown = v.error ? { text: v.error, error: true } : v.notice ? { text: v.notice } : undefined
-  return page(200, 'About you · Languid', `${KIT_CSS}${CSS}<div class="k-head"><div><h1>About you</h1></div></div>${notice(shown)}${about}${sharing}`, {
+  return page(200, 'About you · Languid', `${KIT_CSS}${CSS}<div class="k-head"><div><h1>About you</h1></div></div>${toast(shown)}${about}${sharing}`, {
     app: true,
     settings: true,
     ...(v.origin ? { formAction: toPds(v.origin) } : {}),

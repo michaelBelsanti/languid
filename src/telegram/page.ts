@@ -5,8 +5,8 @@
 import { dmControl, pairingSection } from '../inbound/pairing-ui.ts'
 import { quietControl } from '../inbound/debounce.ts'
 import type { DmPolicy, PairedSender, PairingRow } from '../inbound/pairing.ts'
-import { agentBase, ago, esc, page, type Page } from '../web.ts'
-import { CHEVRON, KIT_CSS, kv, notice, section, tag } from '../ui-kit.ts'
+import { agentBase, ago, esc, toast, page, type Page } from '../web.ts'
+import { CHEVRON, KIT_CSS, kv, section, tag } from '../ui-kit.ts'
 import { shortWhen } from '../activity-page.ts'
 import type { Activity, PlaceRow, TelegramRow } from './bots.ts'
 
@@ -124,7 +124,7 @@ export function telegramPage(v: TelegramView): Page {
     'Telegram · Languid',
     KIT_CSS +
       `<div class="k-head"><div><h1>Telegram</h1></div><div class="k-acts">${add}</div></div>` +
-      notice(v.notice) +
+      toast(v.notice) +
       section('Connected', rows || `<p class="k-empty">Nothing connected yet.</p>`, rows && v.shared ? '<span>Send /agent in Telegram to switch</span>' : '') +
       shared,
     { path: '/settings/apps/telegram', app: true, settings: true, formAction: "'self' https://t.me" },
@@ -156,7 +156,7 @@ export function telegramNewPage(v: TelegramNewView): Page {
       SETUP_CSS +
       `<p class="k-crumb"><a href="/telegram">Telegram</a> /</p>` +
       `<div class="k-head"><div><h1>Add a bot</h1></div></div>` +
-      notice(v.notice) +
+      toast(v.notice) +
       body,
     { path: '/settings/apps/telegram', app: true, settings: true },
   )
@@ -238,7 +238,7 @@ export function telegramBotPage(v: TelegramBotView): Page {
       `<p class="k-crumb"><a href="/telegram">Telegram</a> /</p>` +
       `<div class="k-head"><div><h1>${esc(b.shared ? agent : bot)}</h1><p>${b.shared ? `Through Languid’s bot, ${esc(bot)}` : `${esc(agent)} on Telegram`} ${statusTag(b)}</p></div>` +
       `<div class="k-acts"><a class="k-btn" href="https://t.me/${esc(b.username)}" target="_blank" rel="noopener">Open in Telegram</a></div></div>` +
-      notice(v.notice) +
+      toast(v.notice) +
       next +
       section('Details', about) +
       (b.shared ? '' : pairingSection(action, { pairing: v.pairing ?? [], paired: v.paired ?? [] })) +

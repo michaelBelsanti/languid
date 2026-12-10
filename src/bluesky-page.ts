@@ -6,8 +6,8 @@
 
 import type { Choice } from './abilities.ts'
 import type { BskyReason } from './bsky-listen.ts'
-import { KIT_CSS, notice, section } from './ui-kit.ts'
-import { esc, page, type Page } from './web.ts'
+import { KIT_CSS, section } from './ui-kit.ts'
+import { esc, toast, page, type Page } from './web.ts'
 
 export const BLUESKY_PATH = '/settings/apps/bluesky'
 
@@ -73,7 +73,7 @@ export function blueskyPage(v: { agents: BlueskyAgentView[]; notice?: { text: st
     section('Can', `<ul class="k-list">${a.abilities.map((x) => row(x.label, menu(a.name, x.id, x.choice, `${a.handle}: ${x.label}`))).join('')}</ul>`) +
     `</div>`
   const body = v.agents.length ? v.agents.map(one).join('') : `<p class="muted">No agents yet. <a href="/agents/new">New agent</a></p>`
-  return page(200, 'Bluesky · Languid', `${KIT_CSS}${CSS}<p class="k-crumb"><a href="/settings/apps">Apps</a></p><div class="k-head"><div><h1>Bluesky</h1></div></div>${notice(v.notice)}${body}`, {
+  return page(200, 'Bluesky · Languid', `${KIT_CSS}${CSS}<p class="k-crumb"><a href="/settings/apps">Apps</a></p><div class="k-head"><div><h1>Bluesky</h1></div></div>${toast(v.notice)}${body}`, {
     app: true,
     settings: true,
   })

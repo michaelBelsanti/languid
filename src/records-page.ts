@@ -4,7 +4,7 @@
 // URIs, member DIDs and rkey references (`thread`, `message`, `call`, …) are links, and the records
 // that point back at it are listed under it. Read-only, no script.
 
-import { AGENT_HEAD, agentBase, esc, page, type Page } from './web.ts'
+import { AGENT_HEAD, agentBase, esc, toast, page, type Page } from './web.ts'
 import { inSpace, parseSpaceUri } from './space-uri.ts'
 
 /** Where a repo lives: in the agent's space, or a member's public repo. */
@@ -96,9 +96,6 @@ function crumbTrail(b: Base, r?: RepoRef, collection?: string, rkey?: string): s
   return parts.join(' / ')
 }
 
-const notice = (v?: { text: string; error?: boolean }) =>
-  v ? `<p class="notice${v.error ? ' error' : ''}" role="${v.error ? 'alert' : 'status'}">${esc(v.text)}</p>` : ''
-
 export interface IndexView extends Base {
   repos: { repo: RepoRef; collections: { nsid: string; count?: number }[]; error?: string }[]
   notice?: { text: string; error?: boolean }
@@ -124,7 +121,7 @@ export function recordsIndexPage(v: IndexView): Page {
     'Records',
     '',
       `<form class="find" method="get" action="${base}/records"><input name="uri" placeholder="at://…" aria-label="Go to an AT URI" autocomplete="off" spellcheck="false"><button>Go</button></form>` +
-      notice(v.notice) +
+      toast(v.notice) +
       `<div class="repos">${repos}</div>`,
   )
 }

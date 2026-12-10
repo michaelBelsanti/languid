@@ -5,8 +5,8 @@
 
 import type { GroupSettings } from './groups-service.ts'
 import { sortCards, type CardPointer, type CardState, type GroupPointer, type GroupSpace } from './groups.ts'
-import { CHEVRON, KIT_CSS, notice, section } from './ui-kit.ts'
-import { esc, ICON_GROUP, ICON_NEEDS_YOU, page, shellGlyph, type Page } from './web.ts'
+import { CHEVRON, KIT_CSS, section } from './ui-kit.ts'
+import { esc, toast, ICON_GROUP, ICON_NEEDS_YOU, page, shellGlyph, type Page } from './web.ts'
 
 type Notice = { text: string; error?: boolean }
 type AgentRef = { name: string; did: string; handle: string; displayName?: string }
@@ -101,7 +101,7 @@ export function groupsPage(v: { agents: AgentRef[]; rows: GroupRow[]; enabled?: 
     KIT_CSS +
       CSS +
       `<div class="k-head"><div><h1>Groups</h1></div></div>` +
-      notice(v.notice) +
+      toast(v.notice) +
       join +
       section('Member of', member.length ? `<ul class="k-list">${member.map(row).join('')}</ul>` : `<p class="k-empty">No groups yet.</p>`) +
       (pending.length ? section('Waiting', `<ul class="k-list">${pending.map(pendingRow).join('')}</ul>`) : ''),
@@ -173,7 +173,7 @@ export function groupPage(v: { agent: AgentRef; group: GroupPointer | undefined;
       CSS +
       `<p class="k-crumb"><a href="/settings/groups">Groups</a></p>` +
       `<div class="k-head"><div><h1>${esc(label(g))}</h1><p>${esc(name)}${esc(joined)} as${roleBadge}</p></div></div>` +
-      notice(v.notice) +
+      toast(v.notice) +
       section('Spaces', spaces) +
       section('Threads', `<ul class="k-list"><li><a class="k-row g-row" href="${esc(threadsPath(v.agent.handle, g.group))}"><span class="k-av">${ICON_GROUP}</span><span class="k-main"><span class="k-title">Threads for this group</span><span class="k-sub">${esc(threadCount(v.threads ?? []))}</span></span>${CHEVRON}</a></li></ul>`) +
       section('Settings', `${everything}${form}<p class="k-tip">Group threads use your credit.</p>`) +

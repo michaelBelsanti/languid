@@ -8,7 +8,7 @@ import { CHANGE_CARD_CSS, changeEvidenceHtml, isFixProposal } from './change-car
 import { dots, DOTS_CSS, emptyState } from './ui-kit.ts'
 import { inviteCards, type InviteCard } from './groups-page.ts'
 import { formFields, formHtml } from './mcp-elicit.ts'
-import { agentBase, argsHtml, callIntention, esc, ICON_NEEDS_YOU, lowerFirst, mcpSub, page, scopeQuestionHtml, xrpcQuestionHtml, type Page } from './web.ts'
+import { agentBase, argsHtml, callIntention, esc, ICON_NEEDS_YOU, lowerFirst, mcpSub, page, scopeQuestionHtml, toast, xrpcQuestionHtml, type Page } from './web.ts'
 import { REQUEST_SCOPES } from './scope-change.ts'
 import { toHtml, type CardNode } from './machine-card.ts'
 import { MESSAGE_METHOD } from './messaging.ts'
@@ -72,7 +72,7 @@ const CSS =
   '.inbox .ask-form input[type=number]{max-width:10rem}' +
   '.inbox .ask-form .buttons{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.5rem}' +
   '.inbox .link-out{overflow-wrap:anywhere}' +
-  '.notice .inline-undo{display:inline;margin:0}.notice .inline-undo button.link{all:unset;cursor:pointer;text-decoration:underline;text-underline-offset:3px;color:inherit}' +
+  '.notice.toast button.link{all:unset;cursor:pointer;text-decoration:underline;text-underline-offset:3px;color:inherit}' +
   CHANGE_CARD_CSS +
   '.inbox .approval.cfix .need{font-size:var(--t-xs);font-weight:var(--w-regular);letter-spacing:0;text-transform:none;color:var(--muted);margin:0 0 var(--s-1)}.inbox .approval.cfix .need svg{color:var(--fg)}' +
   '.inbox .approval.cfix .ccard-inbox{margin:0 0 var(--s-4)}' +
@@ -280,11 +280,11 @@ export function inboxPage(v: { items: PendingApproval[]; invites?: InviteCard[];
     200,
     'Inbox · Languid',
     `<h1>Inbox</h1>` +
-      (v.notice
-        ? `<p class="notice${v.notice.error ? ' error' : ''}" role="${v.notice.error ? 'alert' : 'status'}">${esc(v.notice.text)}${
-            v.undo && !v.notice.error ? ` · <form class="inline-undo" method="post" action="/inbox"><input type="hidden" name="agent" value="${esc(v.undo)}"><button name="action" value="undo-instructions" class="link">Undo</button></form>` : ''
-          }</p>`
-        : '') +
+      // Undo's form sits outside the toast (a form can't go inside a <p>); its button points at it.
+      (v.notice && v.undo && !v.notice.error
+        ? `<form id="inbox-undo" method="post" action="/inbox" hidden><input type="hidden" name="agent" value="${esc(v.undo)}"></form>` +
+          toast(v.notice, ` · <button form="inbox-undo" name="action" value="undo-instructions" class="link">Undo</button>`)
+        : toast(v.notice)) +
       inviteCards(invites, { now: v.now }) +
       signInCards(signIns) +
       pairingCards(pairs) +

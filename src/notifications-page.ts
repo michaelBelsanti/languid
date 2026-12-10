@@ -6,7 +6,7 @@
 import { renderDoc } from './docs.ts'
 import type { InboxMessage } from './messages.ts'
 import { plainText } from './plain-text.ts'
-import { ago, esc, page, type Page } from './web.ts'
+import { ago, esc, toast, page, type Page } from './web.ts'
 
 export const NOTIFICATIONS_PATH = '/notifications'
 
@@ -84,7 +84,7 @@ export function notificationsPage(v: { messages: InboxMessage[]; read: (rkey: st
   return page(
     200,
     `${v.archived ? 'Archived' : 'Notifications'} · Languid`,
-    STYLE + `<div class="nt">${head}${v.notice ? `<p class="notice" role="status">${esc(v.notice)}</p>` : ''}${body}</div>`,
+    STYLE + `<div class="nt">${head}${toast(v.notice ? { text: v.notice } : undefined)}${body}</div>`,
     { path: NOTIFICATIONS_PATH, app: true },
   )
 }

@@ -14,7 +14,7 @@ import type { CreditGrant } from './billing.ts'
 import type { FeedbackItem } from './telemetry.ts'
 import type { UsageSummary } from './usage.ts'
 import type { Visit } from './visits.ts'
-import { esc, page, type Page } from './web.ts'
+import { esc, toast, page, type Page } from './web.ts'
 
 /** A QR code of `url`: SVG markup to show on the page, and a 1024px PNG as a data URL to download. */
 export async function inviteQr(url: string) {
@@ -199,7 +199,7 @@ function row(o: AdminOwner, sandboxes = false): string {
 }
 
 export function adminPage(v: AdminView): Page {
-  const notice = v.notice ? `<p class="notice${v.notice.error ? ' error' : ''}" role="${v.notice.error ? 'alert' : 'status'}">${esc(v.notice.text)}</p>` : ''
+  const notice = toast(v.notice)
   const invite = v.invite
     ? `<section class="notice" role="status"><p><b>New invite</b> (${v.invite.budgetUsd === undefined ? 'unlimited' : `${money(v.invite.budgetUsd)} budget`}, ` +
       `expires ${esc(v.invite.expiresAt.slice(0, 10))}). Shown once, works ${(v.invite.uses ?? 1) > 1 ? `for ${v.invite.uses} people` : 'once'}:</p><p class="link"><code>${esc(v.invite.url)}</code></p>${v.invite.emailed ? `<p>${esc(v.invite.emailed)}</p>` : ''}${v.invite.qr ? qrFigure(v.invite.qr) : ''}</section>`
@@ -470,7 +470,7 @@ export function adminFeedbackPage(v: AdminFeedbackView): Page {
     ADMIN_CSS +
       '<style>.filters{margin:.25rem 0}.filters a,.filters b{margin-right:.5rem}.logs .text{white-space:pre-wrap;word-break:break-word}</style>' +
       `<h1>Feedback</h1>` +
-      (v.notice ? `<p class="notice${v.notice.error ? ' error' : ''}" role="status">${esc(v.notice.text)}</p>` : '') +
+      toast(v.notice) +
       '<p class="muted">Triage notes are private to the maintainer, and resolving does not send a message. To answer an agent, run <code>languid feedback reply</code>; the agent sees the answer on the next turn.</p>' +
       `<p class="muted">From ${v.sharing} agent${v.sharing === 1 ? '' : 's'} whose owners share with ${esc(v.destination)}. ${v.notSharing} don't share yet. Error reports are on <a href="/errors">Error reports</a>.</p>` +
       filter +
@@ -493,7 +493,7 @@ export interface AdminMessagesView {
 /** `/admin/messages`: write a message to every owner's Inbox or to one owner's, and see what went out. */
 export function adminMessagesPage(v: AdminMessagesView): Page {
   const handleOf = new Map(v.owners.map((o) => [o.did, o.handle]))
-  const notice = v.notice ? `<p class="notice${v.notice.error ? ' error' : ''}" role="${v.notice.error ? 'alert' : 'status'}">${esc(v.notice.text)}</p>` : ''
+  const notice = toast(v.notice)
   const options = [`<option value="">Everyone</option>`, ...v.owners.map((o) => `<option value="${esc(o.did)}">${esc(o.handle)}</option>`)].join('')
   const sent = v.messages.length
     ? `<ul class="sent">` +
@@ -539,7 +539,7 @@ export interface AdminSystemView {
 
 /** `/admin/system`: the languid-system block every agent carries, its versions, and going back to one. */
 export function adminSystemPage(v: AdminSystemView): Page {
-  const notice = v.notice ? `<p class="notice${v.notice.error ? ' error' : ''}" role="${v.notice.error ? 'alert' : 'status'}">${esc(v.notice.text)}</p>` : ''
+  const notice = toast(v.notice)
   const when = (iso: string) => `${esc(iso.replace('T', ' ').slice(0, 16))} UTC`
   const versions = v.history.length
     ? `<ul class="sent">` +
@@ -594,7 +594,7 @@ export interface AdminEmailView {
 
 /** `/admin/email`: what account email goes out, the warm-up counts, and the one-time alpha notice (preview, test, send). */
 export function adminEmailPage(v: AdminEmailView): Page {
-  const notice = v.notice ? `<p class="notice${v.notice.error ? ' error' : ''}" role="${v.notice.error ? 'alert' : 'status'}">${esc(v.notice.text)}</p>` : ''
+  const notice = toast(v.notice)
   const a = v.alpha
   return page(
     200,

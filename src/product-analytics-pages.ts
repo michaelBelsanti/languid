@@ -6,7 +6,7 @@ import type { EventType, PropType, Series } from './analytics/index.ts'
 import type { Project, RecentEvent, SeenEvent } from './analytics-projects.ts'
 import type { Page } from './oauth.ts'
 import { CHEVRON, KIT_CSS, notice, section, tag } from './ui-kit.ts'
-import { COPY_INNER, DOCS_JS_HREF, esc, page } from './web.ts'
+import { COPY_INNER, DOCS_JS_HREF, esc, toast, page } from './web.ts'
 
 const STYLE =
   '<style>' +
@@ -59,7 +59,7 @@ export function projectsPage(v: { projects: Project[]; notice?: { text: string; 
     'Languid Analytics · Languid',
     KIT_CSS + STYLE +
       head('Languid Analytics', 'Count what people do in your own app or site. <a href="/docs/analytics-quickstart" target="_blank" rel="noopener">Quick start</a>') +
-      notice(v.notice) +
+      toast(v.notice) +
       section('Projects', list) +
       section('New project', make + '<p class="k-tip">Each project has its own key and its own private space for its events.</p>'),
     { app: true, settings: true, script: 'only' },
@@ -172,7 +172,7 @@ export function projectPage(v: ProjectView): Page {
     `${p.name} · Languid`,
     KIT_CSS + STYLE +
       head(p.name, `Project key <code>${esc(p.key)}</code>`, '<a href="/analytics">Languid Analytics</a>') +
-      notice(v.readError ? { text: v.readError, error: true } : v.notice) +
+      (v.readError ? notice({ text: v.readError, error: true }) : '') + toast(v.notice) +
       section('Add to your site', setup) +
       section('Latest events', recent, `<a href="${base}">Reload</a>`) +
       seen +

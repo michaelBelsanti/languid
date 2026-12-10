@@ -4,8 +4,8 @@
 // Forms post to the agent's own settings handlers with `to`, which sends the owner back here.
 
 import type { Choice } from './abilities.ts'
-import { CHEVRON, KIT_CSS, notice, section, tag } from './ui-kit.ts'
-import { esc, page, type Page } from './web.ts'
+import { CHEVRON, KIT_CSS, section, tag } from './ui-kit.ts'
+import { esc, toast, page, type Page } from './web.ts'
 
 export interface AppsAgent {
   name: string
@@ -136,5 +136,5 @@ export function appsHubPage(v: AppsView): Page {
     `<a href="/docs/mcp" target="_blank" rel="noopener">How it works</a>`,
   )
   // Connect for an agent on its owner's own account redirects to the app's sign-in page on another site: form-action must allow it.
-  return page(200, 'Apps · Languid', KIT_CSS + CSS + head + notice(v.notice) + apps + tools + from, { path: '/settings/apps', app: true, settings: true, formAction: "'self' https:" })
+  return page(200, 'Apps · Languid', KIT_CSS + CSS + head + toast(v.notice) + apps + tools + from, { path: '/settings/apps', app: true, settings: true, formAction: "'self' https:" })
 }

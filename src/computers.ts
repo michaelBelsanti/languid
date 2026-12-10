@@ -2,9 +2,9 @@
 // only when one needs the owner), how to add one, and the cloud sandbox; `/computers/<name>` is one
 // computer: details, the agents it works for, and Disconnect last. Built on the page kit (src/ui-kit.ts).
 
-import { COPY_INNER, DOCS_JS_HREF, esc, page, type Page } from './web.ts'
+import { COPY_INNER, DOCS_JS_HREF, esc, toast, page, type Page } from './web.ts'
 import { RISK_DOCS, RISK_LINES, RISK_TITLE } from './computer-risk.ts'
-import { CHEVRON, dots, KIT_CSS, kv, notice, section, tag } from './ui-kit.ts'
+import { CHEVRON, dots, KIT_CSS, kv, section, tag } from './ui-kit.ts'
 import { shortWhen } from './activity-page.ts'
 import { installCommand, labelText, type JoinToken, type Labels } from './enroll.ts'
 
@@ -236,7 +236,7 @@ export function computersPage(v: ComputersView): Page {
     KIT_CSS +
       CSS +
       `<div class="k-head"><div><h1>Computers</h1></div><div class="k-acts"><a class="cm-docs" href="/docs/computers">Docs</a></div></div>` +
-      notice(v.notice) +
+      toast(v.notice) +
       (none ? section('Add a computer', add) : section('Your computers', list) + section('Add a computer', add)) +
       tokensSection(v.tokens ?? [], zone) +
       cloud +
@@ -276,7 +276,7 @@ export function computerPage(v: ComputerView): Page {
       CSS +
       `<p class="k-crumb"><a href="/computers">Computers</a> /</p>` +
       `<div class="k-head"><div><h1>${esc(c.name)}</h1><p>${esc([osLabel(c.os), worksFor(c, names)].filter(Boolean).join(' · '))} ${stateTag(c)}</p></div></div>` +
-      notice(v.notice) +
+      toast(v.notice) +
       section('Details', kv(rows)) +
       section('Works for', agents) +
       `<div class="k-danger"><form method="post" action="/computers">${hidden('action', 'remove')}${hidden('name', c.name)}` +

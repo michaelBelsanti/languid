@@ -5,7 +5,7 @@
 import { ADMIN_CSS } from './admin.ts'
 import type { EventType, FunnelCohort, Series } from './analytics/index.ts'
 import type { Page } from './oauth.ts'
-import { esc, page } from './web.ts'
+import { esc, toast, page } from './web.ts'
 
 const STYLE =
   '<style>' +
@@ -26,7 +26,7 @@ const nav = (current: 'explorer' | 'funnel') =>
   `${current === 'funnel' ? '<b>Funnel</b>' : '<a href="/admin/analytics/funnel">Funnel</a>'}` +
   `<a href="/what-we-collect">What we collect</a><a href="/admin">Admin</a></p>`
 
-const notice = (n?: { text: string; error?: boolean }) => (n ? `<p class="notice${n.error ? ' error' : ''}" role="${n.error ? 'alert' : 'status'}">${esc(n.text)}</p>` : '')
+const notice = toast
 const num = (n: number) => `<span class="num">${n.toLocaleString('en-US')}</span>`
 const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : '–')
 

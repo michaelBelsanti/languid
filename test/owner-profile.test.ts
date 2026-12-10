@@ -148,7 +148,7 @@ test('Settings, About you is one text box agents read as written, and Share usag
   assert.match(html, /<input type="hidden" name="telemetry" value="off"><button class="k-sw" role="switch" aria-checked="true" aria-label="Share usage with Languid">/)
   assert.match(String(aboutYouPage({}).body), /<input type="hidden" name="telemetry" value="on"><button class="k-sw" role="switch" aria-checked="false"/)
   // A save that failed keeps what they typed.
-  assert.match(String(aboutYouPage({ current: answered, draft: 'draft text', error: 'That didn’t save.' }).body), /role="alert">That didn’t save\.<\/p>[^]*>draft text<\/textarea>/)
+  assert.match(String(aboutYouPage({ current: answered, draft: 'draft text', error: 'That didn’t save.' }).body), /role="alert" data-toast>That didn’t save\.<\/p>[^]*>draft text<\/textarea>/)
   const reauth = aboutYouPage({ origin: 'https://languid.ai' })
   assert.match(String(reauth.headers['content-security-policy']), /form-action 'self' https:/)
   const signup = signupPage('code', '.languid.ai', 'https://languid.ai')
