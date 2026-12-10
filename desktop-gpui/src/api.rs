@@ -154,6 +154,8 @@ pub struct ThreadInfo {
     pub rkey: String,
     #[serde(default)]
     pub name: String,
+    #[serde(default, rename = "updatedAt")]
+    pub updated_at: String,
 }
 
 /// One turn of a thread, as the chat draws it.
@@ -180,6 +182,115 @@ pub fn routine_of(text: &str) -> Option<Turn> {
         .map(|(_, g)| g.split("\n\n").next().unwrap_or("").trim().to_string())
         .unwrap_or_default();
     Some(Turn::Routine { name, goal })
+}
+
+/// A memory block (`ai.languid.agent.describe`).
+#[derive(Clone, Debug, Deserialize)]
+pub struct MemoryBlock {
+    pub label: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub value: String,
+    #[serde(default)]
+    pub limit: usize,
+    #[serde(default, rename = "readOnly")]
+    pub read_only: bool,
+    #[serde(default)]
+    pub pinned: bool,
+}
+
+/// A routine (`ai.languid.routines.list`): a Machine record and its last run.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Routine {
+    pub rkey: String,
+    pub value: RoutineValue,
+    #[serde(default, rename = "lastRun")]
+    pub last_run: Option<LastRun>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct RoutineValue {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub goal: String,
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub trigger: Option<Value>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct LastRun {
+    #[serde(default)]
+    pub thread: String,
+    #[serde(default, rename = "createdAt")]
+    pub created_at: String,
+    #[serde(default)]
+    pub status: String,
+}
+
+impl Routine {
+    /// When it runs, in words (as the Routines page says it).
+    pub fn when(&self) -> String {
+        let t = self.value.trigger.as_ref();
+        match t.and_then(|t| t["type"].as_str()) {
+            Some("threadSettled") => {
+                let m = t.and_then(|t| t["quietMinutes"].as_u64()).unwrap_or(0);
+                format!("After a conversation goes quiet for {}", minutes(m))
+            }
+            Some("schedule") => match t.and_then(|t| t["intervalSeconds"].as_u64()) {
+                Some(s) => cadence(s),
+                None => "Once".into(),
+            },
+            Some("jobEnd") => "When a background job ends".into(),
+            Some("recordWritten") => format!("When a new {} record lands", t.and_then(|t| t["collection"].as_str()).unwrap_or("matching")),
+            Some("webhook") => "When its link is called".into(),
+            _ => "Never".into(),
+        }
+    }
+}
+
+fn minutes(m: u64) -> String {
+    if m == 1 { "1 minute".into() } else { format!("{m} minutes") }
+}
+
+/// Seconds since 1970 for an ISO time like 2026-12-09T21:00:00.000Z (UTC).
+fn unix(iso: &str) -> Option<i64> {
+    let n = |r: std::ops::Range<usize>| iso.get(r)?.parse::<i64>().ok();
+    let (y, m, d, hh, mm, ss) = (n(0..4)?, n(5..7)?, n(8..10)?, n(11..13)?, n(14..16)?, n(17..19).unwrap_or(0));
+    // Days from civil (Howard Hinnant's algorithm).
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    Some((era * 146097 + doe - 719468) * 86400 + hh * 3600 + mm * 60 + ss)
+}
+
+/// How long ago, in a few words: "just now", "5 min ago", "3 h ago", "2 days ago".
+pub fn ago(iso: &str) -> String {
+    let Some(t) = unix(iso) else { return String::new() };
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(t);
+    match (now - t).max(0) {
+        s if s < 60 => "just now".into(),
+        s if s < 3600 => format!("{} min ago", s / 60),
+        s if s < 86400 => format!("{} h ago", s / 3600),
+        s if s < 2 * 86400 => "yesterday".into(),
+        s => format!("{} days ago", s / 86400),
+    }
+}
+
+/// "Every day", "Every 2 hours" (cadence in src/schedules-page.ts).
+pub fn cadence(seconds: u64) -> String {
+    for (unit, size) in [("weeks", 604800), ("days", 86400), ("hours", 3600), ("minutes", 60), ("seconds", 1)] {
+        if seconds % size == 0 {
+            let k = seconds / size;
+            return if k == 1 { format!("Every {}", &unit[..unit.len() - 1]) } else { format!("Every {k} {unit}") };
+        }
+    }
+    format!("Every {seconds} seconds")
 }
 
 /// An action an agent waits on the owner's OK for (`ai.languid.approval.list`).
@@ -318,6 +429,26 @@ impl Client {
         Ok(serde_json::from_value(self.post("ai.languid.agent.run", body)?)?)
     }
 
+    /// The agent's memory blocks.
+    pub fn memory(&self, agent: &str) -> Result<Vec<MemoryBlock>> {
+        let v = self.get("ai.languid.agent.describe", &[("agent", agent)])?;
+        Ok(serde_json::from_value(v["blocks"].clone())?)
+    }
+
+    /// The agent's routines.
+    pub fn routines(&self, agent: &str) -> Result<Vec<Routine>> {
+        let v = self.get("ai.languid.routines.list", &[("agent", agent)])?;
+        let list: Vec<Value> = serde_json::from_value(v["machines"].clone()).unwrap_or_default();
+        // Old templates have no trigger: the Routines page doesn't list them.
+        Ok(list.into_iter().filter_map(|m| serde_json::from_value::<Routine>(m).ok()).filter(|r| r.value.trigger.is_some()).collect())
+    }
+
+    /// Turn a routine on or off.
+    pub fn set_routine_enabled(&self, agent: &str, rkey: &str, enabled: bool) -> Result<()> {
+        self.post("ai.languid.routines.update", json!({ "agent": agent, "rkey": rkey, "enabled": enabled }))?;
+        Ok(())
+    }
+
     /// What the agent waits on the owner for, all threads.
     pub fn approvals(&self, agent: &str) -> Result<Vec<Approval>> {
         let v = self.get("ai.languid.approval.list", &[("agent", agent)])?;
@@ -401,6 +532,20 @@ mod tests {
         let t = parse_turns(&v);
         assert_eq!(t.len(), 2);
         assert!(matches!(&t[1], Turn::Agent { text, steps: 1 } if text == "Done."));
+    }
+
+    #[test]
+    fn times() {
+        assert_eq!(unix("1970-01-02T00:00:00Z"), Some(86400));
+        assert_eq!(unix("2026-12-09T21:00:00.000Z"), Some(1796850000));
+    }
+
+    #[test]
+    fn routine_triggers_in_words() {
+        assert_eq!(cadence(86400), "Every day");
+        assert_eq!(cadence(7200), "Every 2 hours");
+        let r: Routine = serde_json::from_value(json!({ "rkey": "a", "value": { "name": "Keeper", "trigger": { "type": "threadSettled", "quietMinutes": 30 } } })).unwrap();
+        assert_eq!(r.when(), "After a conversation goes quiet for 30 minutes");
     }
 
     #[test]

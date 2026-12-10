@@ -111,6 +111,7 @@ pub const S2: f32 = 8.;
 pub const S3: f32 = 12.;
 pub const S4: f32 = 16.;
 pub const S5: f32 = 24.;
+pub const S6: f32 = 32.;
 
 pub const CONTROL: f32 = 32.;
 pub const R_PANEL: f32 = 18.;

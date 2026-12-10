@@ -5,10 +5,14 @@ A native desktop client for Languid, built on [GPUI](https://github.com/zed-indu
 What works so far:
 
 - **Sign in** through your browser, the same way `languid login` does: the app shows a code, opens the sign-in page, and waits for you to approve. The sign-in is kept in the system keychain (Keychain on macOS, Secret Service on Linux, Credential Manager on Windows). Without a keychain it lasts until you quit.
-- **The rail**, as on the web: the snail, Home, Inbox, Threads, Memory and Routines, then Settings and your account at the foot. Threads shows the list beside it; the others open that page on the web for now.
+- **The rail**, as on the web: the snail, Home, Inbox, Threads, Memory and Routines, then Settings and your account at the foot. Settings opens on the web; the rest are in the app.
+- **Inbox**: what waits on you from every agent, with a count on the rail. Allow or deny each action there, or in the chat under the thread it came from.
+- **Home**: what waits on you, and each agent's latest threads.
+- **Memory**: the agent's blocks, with their size against the limit.
+- **Routines**: when each runs, its last run, and a switch to turn it on or off.
 - **Agent switcher**: your agents, from the header.
 - **Threads**: the agent's threads, most recent first.
-- **Chat**: a thread's history, and new messages with the reply appearing as it's written, the turning shell while the agent works and the step count when it's done. An action that needs your OK says so; answer it in Languid's Inbox for now.
+- **Chat**: a thread's history in markdown, and new messages with the reply appearing as it's written, the turning shell while the agent works and the step count when it's done. A routine's run shows as one line that opens to its goal. Copy sits under each reply and on each code block.
 - **Light and dark**, following the system, in the Foot and shell design system (`docs/design-system.md`).
 
 ## Run it

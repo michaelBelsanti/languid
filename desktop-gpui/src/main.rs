@@ -9,7 +9,7 @@ mod input;
 mod markdown;
 mod theme;
 
-use api::{Approval, Client, LoginPoll, LoginStart, ThreadInfo, Turn};
+use api::{Approval, Client, LoginPoll, LoginStart, MemoryBlock, Routine, ThreadInfo, Turn};
 use gpui::{
     Animation, AnimationExt, App, AssetSource, Bounds, Context, Entity, FocusHandle, Focusable,
     FontWeight, KeyBinding, QuitMode, ScrollHandle, SharedString, Task,
@@ -61,8 +61,11 @@ struct SignIn {
 /// What the main column shows: the chat, or one of the rail's pages.
 #[derive(Clone, Copy, PartialEq)]
 enum View {
+    Home,
     Chat,
     Inbox,
+    Memory,
+    Routines,
 }
 
 /// The run the agent is working on in the open thread.
@@ -103,6 +106,10 @@ struct Languid {
     /// Approvals being answered: their buttons wait.
     answering: std::collections::HashSet<String>,
     approvals_poll: Option<Task<()>>,
+    /// The open agent's memory blocks and routines, once loaded; Home's agents and their latest threads.
+    memory: Option<Vec<MemoryBlock>>,
+    routines: Option<Vec<Routine>>,
+    home: Option<Vec<(String, Vec<ThreadInfo>)>>,
     /// The Copy button just used, which says Copied for a moment.
     copied: Option<String>,
     copied_reset: Option<Task<()>>,
@@ -143,6 +150,9 @@ impl Languid {
             approvals_poll: None,
             opened: Default::default(),
             copied: None,
+            memory: None,
+            routines: None,
+            home: None,
             copied_reset: None,
         };
         if let Some(login) = api::Login::saved() {
@@ -308,6 +318,94 @@ impl Languid {
         self.live = None;
         self.poller = None;
         self.load_threads(true, cx);
+        // An agent's page follows the switch.
+        if matches!(self.view, View::Memory | View::Routines) {
+            self.show(self.view, cx);
+        }
+    }
+
+    /// Go to one of the rail's pages, loading what it shows.
+    fn show(&mut self, view: View, cx: &mut Context<Self>) {
+        self.view = view;
+        self.account_open = false;
+        let Some(client) = self.client.clone() else { return };
+        let agent = self.agent.clone().unwrap_or_default();
+        match view {
+            View::Chat => {}
+            View::Inbox => self.refresh_approvals(cx),
+            View::Memory => {
+                self.memory = None;
+                let task = cx.background_executor().spawn(async move { client.memory(&agent) });
+                cx.spawn(async move |this, cx| {
+                    let r = task.await;
+                    let _ = this.update(cx, |this, cx| match r {
+                        Ok(b) => {
+                            this.memory = Some(b);
+                            cx.notify()
+                        }
+                        Err(e) => this.fail(e, cx),
+                    });
+                })
+                .detach();
+            }
+            View::Routines => {
+                self.routines = None;
+                let task = cx.background_executor().spawn(async move { client.routines(&agent) });
+                cx.spawn(async move |this, cx| {
+                    let r = task.await;
+                    let _ = this.update(cx, |this, cx| match r {
+                        Ok(list) => {
+                            this.routines = Some(list);
+                            cx.notify()
+                        }
+                        Err(e) => this.fail(e, cx),
+                    });
+                })
+                .detach();
+            }
+            View::Home => {
+                let agents = self.agents.clone();
+                let task = cx.background_executor().spawn(async move {
+                    let mut out = vec![];
+                    for a in agents {
+                        let mut t = client.threads(&a)?;
+                        t.truncate(3);
+                        out.push((a, t));
+                    }
+                    anyhow::Ok(out)
+                });
+                cx.spawn(async move |this, cx| {
+                    let r = task.await;
+                    let _ = this.update(cx, |this, cx| match r {
+                        Ok(h) => {
+                            this.home = Some(h);
+                            cx.notify()
+                        }
+                        Err(e) => this.fail(e, cx),
+                    });
+                })
+                .detach();
+            }
+        }
+        cx.notify();
+    }
+
+    fn set_routine_enabled(&mut self, rkey: String, enabled: bool, cx: &mut Context<Self>) {
+        let (Some(client), Some(agent)) = (self.client.clone(), self.agent.clone()) else { return };
+        if let Some(r) = self.routines.as_mut().and_then(|l| l.iter_mut().find(|r| r.rkey == rkey)) {
+            r.value.enabled = enabled;
+        }
+        cx.notify();
+        let task = cx.background_executor().spawn(async move { client.set_routine_enabled(&agent, &rkey, enabled) });
+        cx.spawn(async move |this, cx| {
+            if let Err(e) = task.await {
+                let _ = this.update(cx, |this, cx| {
+                    this.fail(e, cx);
+                    this.show(View::Routines, cx);
+                });
+            }
+        })
+        .detach();
     }
 
     fn open_thread(&mut self, rkey: String, cx: &mut Context<Self>) {
@@ -717,13 +815,6 @@ impl Languid {
         let _ = open::that_detached(format!("{}{}", self.service, path));
     }
 
-    /// The agent's pages on the web: /agents/<handle>.
-    fn agent_path(&self) -> String {
-        let a = self.agent.clone().unwrap_or_default();
-        let h = self.agent_handles.get(&a).cloned().unwrap_or(a);
-        format!("/agents/{h}")
-    }
-
     /// The rail (Foot and shell, "Rail + Trail"): a 64px column of 40px icon buttons. The snail at
     /// the top, then Home, Inbox, Threads, Memory and Routines; Settings and the account at the foot.
     /// Threads shows the list beside it; the rest open on the web for now.
@@ -744,12 +835,6 @@ impl Languid {
                 .child(svg().path(icon).size(px(20.)).text_color(if on { t.fg } else { t.muted }))
         };
         let web = |path: &'static str| cx.listener(move |this: &mut Self, _: &gpui::ClickEvent, _, _| this.open_web(path));
-        let agent_page = |sub: &'static str| {
-            cx.listener(move |this: &mut Self, _: &gpui::ClickEvent, _, _| {
-                let p = format!("{}{sub}", this.agent_path());
-                this.open_web(&p)
-            })
-        };
         let waiting = self.approvals.len();
         let initial = self.handle.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().to_string()).unwrap_or_else(|| "?".into());
         let mut account = div().relative().child(
@@ -840,14 +925,13 @@ impl Languid {
                     .child(svg().path("logo.svg").w(px(34.)).h(px(24.)).text_color(t.fg))
                     .on_click(web("/")),
             )
-            .child(button("rail-home", "home.svg", false).on_click(web("/")))
+            .child(button("rail-home", "home.svg", self.view == View::Home).on_click(cx.listener(|this, _, _, cx| this.show(View::Home, cx))))
             .child(
                 div()
                     .relative()
                     .child(button("rail-inbox", "inbox.svg", self.view == View::Inbox).on_click(cx.listener(|this, _, _, cx| {
-                        this.view = if this.view == View::Inbox { View::Chat } else { View::Inbox };
-                        this.refresh_approvals(cx);
-                        cx.notify();
+                        let to = if this.view == View::Inbox { View::Chat } else { View::Inbox };
+                        this.show(to, cx);
                     })))
                     // A count only while something waits on the owner.
                     .when(waiting > 0, |d| {
@@ -881,8 +965,8 @@ impl Languid {
                     }
                     cx.notify();
                 })))
-                .child(button("rail-memory", "memory.svg", false).on_click(agent_page("/memory")))
-                .child(button("rail-routines", "routines.svg", false).on_click(agent_page("/routines")))
+                .child(button("rail-memory", "memory.svg", self.view == View::Memory).on_click(cx.listener(|this, _, _, cx| this.show(View::Memory, cx))))
+                .child(button("rail-routines", "routines.svg", self.view == View::Routines).on_click(cx.listener(|this, _, _, cx| this.show(View::Routines, cx))))
             })
             .child(div().flex_1())
             .child(button("rail-settings", "settings.svg", false).on_click(web("/settings")))
@@ -1048,6 +1132,207 @@ impl Languid {
             )
     }
 
+    /// A page's scrolling column, 640px wide and centred, as the chat's.
+    fn page_body(id: &'static str, body: gpui::Div) -> impl IntoElement {
+        div()
+            .id(id)
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .child(div().w_full().flex().justify_center().px(px(S5)).child(div().w_full().max_w(px(640.)).py(px(S5)).child(body)))
+    }
+
+    fn loading_note(t: Theme) -> gpui::Div {
+        div().flex().items_center().gap(px(S2)).text_size(px(T_SM)).text_color(t.muted).child(running(t)).child("Loading")
+    }
+
+    /// Home: a greeting, what waits on you, and each agent's latest threads.
+    fn render_home(&mut self, t: Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut body = div().flex().flex_col().gap(px(S6));
+        let waiting = self.approvals.len();
+        if waiting > 0 {
+            body = body.child(
+                div()
+                    .id("home-inbox")
+                    .flex()
+                    .items_center()
+                    .gap(px(S2))
+                    .cursor_pointer()
+                    .text_color(t.fg)
+                    .child(svg().path("asking.svg").size(px(20.)).text_color(t.fg))
+                    .child(format!("{waiting} {} for you in the Inbox", if waiting == 1 { "thing waits" } else { "things wait" }))
+                    .on_click(cx.listener(|this, _, _, cx| this.show(View::Inbox, cx))),
+            );
+        }
+        match &self.home {
+            None => body = body.child(Self::loading_note(t)),
+            Some(list) => {
+                for (agent, threads) in list.clone() {
+                    let mut block = div().flex().flex_col().child(
+                        div()
+                            .id(SharedString::from(format!("home-{agent}")))
+                            .pb(px(S2))
+                            .font_family(DISPLAY)
+                            .text_size(px(D_SM))
+                            .text_color(t.fg)
+                            .cursor_pointer()
+                            .child(agent.clone())
+                            .on_click({
+                                let agent = agent.clone();
+                                cx.listener(move |this, _, _, cx| {
+                                    this.choose_agent(agent.clone(), cx);
+                                    this.show(View::Chat, cx);
+                                })
+                            }),
+                    );
+                    if threads.is_empty() {
+                        block = block.child(div().py(px(S3)).text_size(px(T_SM)).text_color(t.muted).child("No threads yet."));
+                    }
+                    for th in threads {
+                        let (agent, rkey) = (agent.clone(), th.rkey.clone());
+                        block = block.child(
+                            div()
+                                .id(SharedString::from(format!("home-{agent}-{}", th.rkey)))
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .gap(px(S3))
+                                .py(px(S3))
+                                .border_b_1()
+                                .border_color(t.hair)
+                                .cursor_pointer()
+                                .hover(move |s| s.bg(t.tint))
+                                .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(t.fg).child(if th.name.is_empty() { "Untitled".to_string() } else { th.name.clone() }))
+                                .child(div().flex_none().text_size(px(T_SM)).text_color(t.muted).child(api::ago(&th.updated_at)))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    if this.agent.as_deref() != Some(agent.as_str()) {
+                                        this.agent = Some(agent.clone());
+                                        this.threads.clear();
+                                        this.live = None;
+                                        this.poller = None;
+                                        this.load_threads(false, cx);
+                                    }
+                                    this.view = View::Chat;
+                                    this.open_thread(rkey.clone(), cx);
+                                })),
+                        );
+                    }
+                    body = body.child(block);
+                }
+            }
+        }
+        let hello = match self.handle.split('.').next() {
+            Some(h) if !h.is_empty() => format!("Hello, {h}"),
+            _ => "Hello".into(),
+        };
+        div()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .child(titlebar(div().id("home-top")).h(px(64.)).flex_none().px(px(S5)).flex().items_center().child(display("Home", D_SM).text_color(t.fg)))
+            .child(Self::page_body("home", div().flex().flex_col().gap(px(S5)).child(display(hello, 36.).text_color(t.fg)).child(body)))
+    }
+
+    /// Memory: the agent's blocks, each with its size against its limit.
+    fn render_memory(&mut self, t: Theme, _cx: &mut Context<Self>) -> impl IntoElement {
+        let mut body = div().flex().flex_col().gap(px(S6));
+        match &self.memory {
+            None => body = body.child(Self::loading_note(t)),
+            Some(blocks) if blocks.is_empty() => body = body.child(div().text_color(t.muted).child("No memory yet.")),
+            Some(blocks) => {
+                let mut blocks = blocks.clone();
+                // Pinned first, as the agent sees them.
+                blocks.sort_by_key(|b| !b.pinned);
+                for b in blocks {
+                    let size = b.value.chars().count();
+                    let mut meta = vec![if b.limit > 0 { format!("{} / {}", group(size), group(b.limit)) } else { group(size) }];
+                    if b.pinned {
+                        meta.push("Pinned".into());
+                    }
+                    if b.read_only {
+                        meta.push("Read-only".into());
+                    }
+                    body = body.child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(S2))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_baseline()
+                                    .justify_between()
+                                    .gap(px(S3))
+                                    .child(display(b.label.clone(), D_SM).text_color(t.fg))
+                                    .child(div().text_size(px(T_XS)).text_color(t.muted).child(meta.join(" · "))),
+                            )
+                            .when(!b.description.is_empty(), |d| d.child(div().text_size(px(T_SM)).text_color(t.muted).child(b.description.clone())))
+                            .child(div().pt(px(S1)).text_color(t.ink2).child(if b.value.trim().is_empty() { "Empty.".to_string() } else { b.value.clone() })),
+                    );
+                }
+            }
+        }
+        Self::page_body("memory", body)
+    }
+
+    /// Routines: what runs on its own, when, whether it's on, and its last run.
+    fn render_routines(&mut self, t: Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut body = div().flex().flex_col();
+        match &self.routines {
+            None => body = body.child(Self::loading_note(t)),
+            Some(list) if list.is_empty() => body = body.child(div().text_color(t.muted).child("No routines yet. Ask your agent to set one up, or add one on the web.")),
+            Some(list) => {
+                for r in list.clone() {
+                    let (rkey, on) = (r.rkey.clone(), r.value.enabled);
+                    let last = r.last_run.clone();
+                    let mut meta = div().flex().items_center().gap(px(S2)).text_size(px(T_SM)).text_color(t.muted).child(r.when());
+                    if let Some(l) = &last {
+                        let thread = l.thread.clone();
+                        meta = meta.child("·").child(
+                            div()
+                                .id(SharedString::from(format!("last-{rkey}")))
+                                .cursor_pointer()
+                                .hover(move |s| s.text_color(t.fg))
+                                .underline()
+                                .child(format!("Last ran {}", api::ago(&l.created_at)))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.view = View::Chat;
+                                    this.open_thread(thread.clone(), cx);
+                                })),
+                        );
+                        if l.status == "waiting" {
+                            meta = meta.child("·").child(div().text_color(t.fg).child("Waiting for you"));
+                        }
+                    }
+                    body = body.child(
+                        div()
+                            .flex()
+                            .items_start()
+                            .justify_between()
+                            .gap(px(S4))
+                            .py(px(S4))
+                            .border_b_1()
+                            .border_color(t.hair)
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(S1))
+                                    .child(div().font_family(DISPLAY).text_size(px(T_LG)).text_color(t.fg).child(if r.value.name.is_empty() { "Routine".to_string() } else { r.value.name.clone() }))
+                                    .child(meta)
+                                    .child(div().pt(px(S1)).text_size(px(T_SM)).text_color(t.ink2).child(first_line(&r.value.goal))),
+                            )
+                            .child(switch(SharedString::from(format!("on-{rkey}")), on, t).on_click(cx.listener(move |this, _, _, cx| this.set_routine_enabled(rkey.clone(), !on, cx)))),
+                    );
+                }
+            }
+        }
+        Self::page_body("routines", body)
+    }
+
     /// The Inbox: everything waiting on the owner, from every agent.
     fn render_inbox(&mut self, t: Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let list: Vec<Approval> = self.approvals.clone();
@@ -1090,7 +1375,8 @@ impl Languid {
             )
     }
 
-    fn render_header(&mut self, t: Theme, cx: &mut Context<Self>) -> impl IntoElement {
+    /// The header: the agent switcher, a slash, then the thread (or the agent page's name).
+    fn render_header(&mut self, page: Option<&'static str>, t: Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let agent = self.agent.clone().unwrap_or_else(|| "No agent".into());
         let mut switcher = div()
             .relative()
@@ -1170,10 +1456,10 @@ impl Languid {
                             .overflow_hidden()
                             .whitespace_nowrap()
                             .text_ellipsis()
-                            .child(self.thread_name()),
+                            .child(page.map(String::from).unwrap_or_else(|| self.thread_name())),
                     ),
             )
-            .child(outline("new-thread", "New thread", t).on_click(cx.listener(|this, _, window, cx| this.new_thread(&NewThread, window, cx))))
+            .when(page.is_none(), |d| d.child(outline("new-thread", "New thread", t).on_click(cx.listener(|this, _, window, cx| this.new_thread(&NewThread, window, cx)))))
     }
 
     fn render_chat(&mut self, t: Theme, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1351,6 +1637,44 @@ impl Languid {
     }
 }
 
+/// A switch: a thin pill with a round knob (Foot and shell).
+fn switch(id: SharedString, on: bool, t: Theme) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .flex_none()
+        .mt(px(4.))
+        .w(px(36.))
+        .h(px(20.))
+        .p(px(2.))
+        .rounded_full()
+        .border_1()
+        .border_color(if on { t.fg } else { t.muted })
+        .when(on, |d| d.bg(t.fg))
+        .flex()
+        .when(on, |d| d.justify_end())
+        .cursor_pointer()
+        .child(div().size(px(14.)).rounded_full().bg(if on { t.bg } else { t.muted }))
+}
+
+/// 19894 → "19,894".
+fn group(n: usize) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// A goal's first line, cut to a sentence or two.
+fn first_line(s: &str) -> String {
+    let line = s.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim();
+    if line.chars().count() > 160 { format!("{}…", line.chars().take(160).collect::<String>()) } else { line.to_string() }
+}
+
 /// The system's light or dark, unless LANGUID_THEME says which.
 fn pick(a: gpui::WindowAppearance) -> Theme {
     match std::env::var("LANGUID_THEME").as_deref() {
@@ -1404,8 +1728,11 @@ impl Render for Languid {
                     .h_full()
                     .flex()
                     .flex_col()
-                    .when(self.view == View::Chat, |d| d.child(self.render_header(t, cx)).child(self.render_chat(t, cx)))
-                    .when(self.view == View::Inbox, |d| d.child(self.render_inbox(t, cx))),
+                    .when(self.view == View::Chat, |d| d.child(self.render_header(None, t, cx)).child(self.render_chat(t, cx)))
+                    .when(self.view == View::Inbox, |d| d.child(self.render_inbox(t, cx)))
+                    .when(self.view == View::Home, |d| d.child(self.render_home(t, cx)))
+                    .when(self.view == View::Memory, |d| d.child(self.render_header(Some("Memory"), t, cx)).child(self.render_memory(t, cx)))
+                    .when(self.view == View::Routines, |d| d.child(self.render_header(Some("Routines"), t, cx)).child(self.render_routines(t, cx))),
             )
             .into_any_element()
     }

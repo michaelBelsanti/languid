@@ -64,6 +64,18 @@ THREADS["scout"].insert(0, {"rkey": "3mkeep", "name": "Memory keeper", "updatedA
     {"role": "assistant", "content": [{"type": "text", "text": "Done. I added the snail names to `notes`."}]},
 ]})
 
+BLOCKS = {"scout": [
+    {"label": "owner", "description": "Who Cameron is and how he likes to work.", "value": "Cameron maintains Languid. Prefers short, direct answers; ship fast; deploy from origin/main only.", "limit": 5000, "readOnly": False, "pinned": True},
+    {"label": "notes", "description": "Things worth remembering between conversations.", "value": "2026-12-09: Colibri tools are colibri (read) and colibri_send (asks first).\n2026-12-08: snail names: Marshell, Escargot Robbie.", "limit": 20000, "readOnly": False, "pinned": False},
+    {"label": "languid-system", "description": "How Languid works, kept by Languid.", "value": "You are an agent on Languid.", "limit": 8000, "readOnly": True, "pinned": True},
+], "void": []}
+
+MACHINES = {"scout": [
+    {"rkey": "3mkeepr", "value": {"name": "Memory keeper", "goal": "After a conversation settles, save what's worth keeping to memory.", "enabled": True, "trigger": {"type": "threadSettled", "quietMinutes": 30}},
+     "lastRun": {"thread": "3mkeep", "createdAt": "2026-12-09T21:00:00Z", "status": "done"}},
+    {"rkey": "3mdigest", "value": {"name": "Morning digest", "goal": "Every morning, sum up what happened overnight on Bluesky and in Colibri.", "enabled": False, "trigger": {"type": "schedule", "startsAt": "2026-12-01T15:00:00Z", "intervalSeconds": 86400}}},
+], "void": []}
+
 # Enough threads to scroll the list.
 THREADS["scout"] += [{"rkey": f"3mold{i:02}", "name": f"Older thread {i}", "updatedAt": f"2026-11-{i:02}T09:00:00Z", "turns": []} for i in range(1, 29)]
 
@@ -125,6 +137,10 @@ class Handler(BaseHTTPRequestHandler):
             if m == "ai.languid.agent.getContext":
                 t = next((t for t in THREADS.get(q.get("agent"), []) if t["rkey"] == q.get("thread")), None)
                 return self.send(200, {"messages": t["turns"]}) if t else self.send(404, {"error": "ThreadNotFound", "message": "no such thread"})
+            if m == "ai.languid.agent.describe":
+                return self.send(200, {"name": q.get("agent"), "blocks": BLOCKS.get(q.get("agent"), [])})
+            if m == "ai.languid.routines.list":
+                return self.send(200, {"machines": MACHINES.get(q.get("agent"), [])})
             if m == "ai.languid.approval.list":
                 return self.send(200, {"approvals": [{k: v for k, v in a.items() if k != "agent"} for a in APPROVALS if a["agent"] == q.get("agent")]})
             if m == "ai.languid.agent.getRun":
@@ -148,6 +164,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, {"status": "done", "did": "did:plc:mock", "handle": "cameron.example", "token": TOKEN, "expiresAt": "2027-12-09T00:00:00Z"})
             if not self.authed():
                 return
+            if u.path == "/xrpc/ai.languid.routines.update":
+                for mm in MACHINES.get(b["agent"], []):
+                    if mm["rkey"] == b["rkey"] and "enabled" in b:
+                        mm["value"]["enabled"] = b["enabled"]
+                return self.send(200, {})
             if u.path == "/xrpc/ai.languid.approval.answer":
                 before = len(APPROVALS)
                 APPROVALS[:] = [a for a in APPROVALS if a["uri"] != b.get("request")]
