@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 367, date: '2026-12-10', title: 'AI at a human pace', body: 'The home page now leads with “AI at a human pace”.', href: '/docs' },
   { n: 366, date: '2026-12-10', title: 'Standards are Evals', body: 'The Standards tab on your agent\u2019s page is now Evals, and so is everything that said standards: the Training page, Check now, routines that start when an eval is saved, and the docs. Your evals, grades and settings are as they were, and old links still open.', href: '/docs/evals' },
   { n: 365, date: '2026-12-10', title: 'Languid for Android', body: 'Install the Android app from languid.ai: your threads with each step as it happens, the Inbox with Allow and Deny, pictures and voice in the message box, and a notification when an agent asks for approval or a reply you started finishes. You can also share text or a link from any app into a new thread.', href: '/docs/android' },
   { n: 364, date: '2026-12-10', title: 'Approval requests', body: 'What used to say Needs you is now an approval request: Home lists them under Approvals, and an agent or thread waiting on one says Waiting for approval.', href: '/inbox' },

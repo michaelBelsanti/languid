@@ -1490,7 +1490,7 @@ function headers(formAction = "'self'", script: boolean | 'only' | 'signin' = fa
   }
 }
 
-const DESCRIPTION = 'Your agent for the Atmosphere. Every conversation is yours.'
+const DESCRIPTION = 'AI at a human pace. Every conversation is yours.'
 
 /**
  * The stylesheet every page shares, served as its own file (/static/app.<hash>.css, src/server.ts) so a browser
@@ -2848,7 +2848,7 @@ export function landingPage(
     attempt.status ?? 200,
     'Languid',
     `<section class="hero" id="sign-in">${LANDING_GARDEN}<p class="lede">Your agent, everywhere.</p>` +
-      `<h1>Your agent for the Atmosphere</h1>${form}` +
+      `<h1>AI at a human pace</h1>${form}` +
       // Without open sign-in (a self-hosted install), a new person gets in with an invite link (src/server.ts signupRequest).
       (process.env.LANGUID_OPEN_SIGNIN !== '1' && 'origin' in signIn
         ? `<p class="invite">New here? This Languid is invite-only. ${INVITES_FROM ? `Ask ${bluesky(INVITES_FROM)} for an invite link.` : 'Ask whoever runs it for an invite link.'}</p>`
