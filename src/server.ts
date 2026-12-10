@@ -31,7 +31,7 @@ import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
 import { getSupportedThinkingLevels, type AssistantMessage, type Model, type Models, type ToolResultMessage, type UserMessage } from '@earendil-works/pi-ai'
-import { DEFAULT_REASONING, Harness, type MachineRun } from './harness.ts'
+import { DEFAULT_REASONING, Harness, isConnectionError, runFailureText, type MachineRun } from './harness.ts'
 import { IDLE_LIMITS, idleCompactionDue, idleSettings } from './compaction.ts'
 import { APP_PASSWORD_NAME_HELP, APP_PASSWORD_NSIDS, APP_PASSWORD_OPERATIONS, appPasswordName, manageAppPasswords, type AppPasswordOperation } from './app-passwords.ts'
 import { accountOnPds, adoptOpsAgent, agentSession, checkHandle, createAccount, createAgent, createLinkedAgent, createSelfAgent, DELETE_GRACE_DAYS, deactivateAgent, deleteAccount, ensureBotLabel, hasBotLabel, handleDomain, installationAuthority, isOpsAgent, knownAccounts, moveHandle, normalizeAgentName, OPS_AGENT, OPS_AGENT_KEPT, opsAuthority, purgeDeletedAgents, trainingAuthority, resolveHandle, selfAgentName, setAccountPassword, setSelfAgentSessions } from './manager.ts'
@@ -518,6 +518,10 @@ interface Run {
   stopped?: boolean
   /** It went on from a reply a restart cut off. */
   resumed?: boolean
+  /** It failed with its thread still open (a message unanswered, results unseen): POST resume picks it up. */
+  retry?: boolean
+  /** The error as thrown, for logs; `error` is what the person reads. */
+  rawError?: string
   startedAt: string
   finishedAt?: string
   /** The client the run came from (`web`, `discord`, `api`…): tasks and MCP watches it starts carry it on. */
@@ -599,6 +603,8 @@ const MAX_RUNS_KEPT = 200
 const STUB_IDLE_MS = 30 * 60_000
 /** How long a run that ends before its new thread's name is written waits for it (src/auto-title.ts). */
 const TITLE_WAIT_MS = 5_000
+/** Waits before a run picks its thread up again after a connection dropped outside a model call: about four minutes in all. */
+const RUN_RETRY_WAITS_MS = [3_000, 15_000, 60_000, 180_000]
 
 /** ai.languid.computer.* methods by their names before "machine" became "computer" (Nov 15). */
 export const LEGACY_METHODS = {
@@ -2991,10 +2997,27 @@ export function createService(opts: ServeOptions) {
       try {
         let resume = !!o.resume
         let title = o.title
+        let dropped = 0
         for (;;) {
           // A Machine run works its wakeup until a reply names it; messages after that are a conversation.
           const machine = o.machine && pendingWakeups([o.machine.run.wakeup], h.liveMessages(th)).length ? o.machine.run : undefined
-          const answered = await turn.run({ ...runSession, durableChat: o.durable, approval }, { resume, machine })
+          let answered: boolean
+          try {
+            answered = await turn.run({ ...runSession, durableChat: o.durable, approval }, { resume, machine })
+          } catch (e: any) {
+            // A connection dropped outside the model call (the PDS, a deploy restarting something it
+            // called): everything up to the last saved step is kept, so wait and pick up from there.
+            // Model calls retry on their own in the turn (RETRY_WAITS_MS); those arrive here as "model error: …".
+            const msg = String(e?.message ?? e)
+            if (stopped || threadState.stopping || /^model (?:error|aborted):/.test(msg) || !isConnectionError(msg) || dropped >= RUN_RETRY_WAITS_MS.length || !(h.pending(th) || h.canContinue(th))) throw e
+            const wait = RUN_RETRY_WAITS_MS[dropped++]
+            tally.note('retry')
+            log(`run ${run.id}: ${msg}; picking up again in ${Math.round(wait / 1000)}s (try ${dropped + 1})`)
+            for (const until = Date.now() + wait; Date.now() < until && !stopped && !threadState.stopping; ) await new Promise((r) => setTimeout(r, Math.min(250, until - Date.now())))
+            if (stopped || threadState.stopping) throw e
+            resume = true
+            continue
+          }
           resume = false
           if (answered && !stopped && title && !h.pending(th) && !queues.count(key)) {
             await Promise.race([title, new Promise((r) => setTimeout(r, TITLE_WAIT_MS).unref?.())])
@@ -3018,7 +3041,12 @@ export function createService(opts: ServeOptions) {
           run.status = stopped ? 'done' : 'error'
         })
         if (!stopped) {
-          run.error = e?.message ?? String(e)
+          const raw = e?.message ?? String(e)
+          // Plain words for the person; the raw error stays in the log line and the run record.
+          run.error = runFailureText(raw)
+          run.rawError = raw
+          // A thread with a message still to answer, or tool results the model hasn't seen, can be picked up again.
+          if (h.pending(th) || h.canContinue(th)) run.retry = true
           // Its wakeup is still open, so the sweep would start it again on the next tick: back off,
           // and report only the first failure of a streak.
           const failures = o.machine ? backOffWakeups(name) : 1
@@ -3031,11 +3059,11 @@ export function createService(opts: ServeOptions) {
         run.finishedAt = new Date().toISOString()
         run.partial = undefined
         runs.dropControls(run.id)
-        log(`run ${run.id} ${stopped ? 'stopped' : run.status}${run.error ? `: ${run.error}` : ''}`)
+        log(`run ${run.id} ${stopped ? 'stopped' : run.status}${run.rawError ?? run.error ? `: ${run.rawError ?? run.error}` : ''}`)
         const outcome: RunOutcome = stopped ? 'stopped' : run.status === 'error' ? 'error' : tally.unanswered ? 'waiting' : 'done'
         // The share of failed runs, across every source: one ops event when it spikes (src/health.ts).
         health.run(o.machine ? 'machine' : typeof via === 'string' && via ? via : chatKind(via), outcome === 'error')
-        writeRunRecord(h, runRecord(tally, { kind: o.machine ? 'machine' : chatKind(via), ...(o.machine ? { machine: o.machine.key } : typeof via === 'string' && via ? { via } : {}), thread: th, model: `${model.provider}/${model.id}`, status: outcome, error: run.error, startedAt, finishedAt: run.finishedAt }), tally)
+        writeRunRecord(h, runRecord(tally, { kind: o.machine ? 'machine' : chatKind(via), ...(o.machine ? { machine: o.machine.key } : typeof via === 'string' && via ? { via } : {}), thread: th, model: `${model.provider}/${model.id}`, status: outcome, error: run.rawError ?? run.error, startedAt, finishedAt: run.finishedAt }), tally)
         // A task's run ended: its result wakes the thread that started it (deliverTask).
         if (taskEntry(name, th)) void deliverTask(name, th)
       }
@@ -3103,7 +3131,8 @@ export function createService(opts: ServeOptions) {
       return { run: live.id, thread: th, accepted: 'started' as const, since: 0 }
     }
     if (threadDriver(h, th) !== 'chat') throw recoveringThread(th)
-    const resumable = () => h.interruptedCalls(th, bootedAt).length
+    // Calls a restart cut off, or a run that failed with its thread still open (Retry after a dropped connection).
+    const resumable = () => h.interruptedCalls(th, bootedAt).length || h.pending(th) || h.canContinue(th)
     if (!resumable()) throw new XrpcHttpError(409, 'NothingToResume', 'this thread has nothing to pick up')
     const { model, auth, end } = await reserveModel(caller, h, th)
     const release = once(end)
@@ -10940,7 +10969,7 @@ export function createService(opts: ServeOptions) {
   /** A chat app's view of a run, with what it has cost so far. */
   const chatAppRun = (id: string) => {
     const r = runs.get(id)
-    return r ? { status: r.status, ...(r.error ? { error: r.error } : {}), events: r.events, ...(r.stopped ? { stopped: true } : {}), ...(r.usd ? { usd: r.usd() } : {}) } : undefined
+    return r ? { status: r.status, ...(r.error ? { error: r.rawError ?? r.error } : {}), events: r.events, ...(r.stopped ? { stopped: true } : {}), ...(r.usd ? { usd: r.usd() } : {}) } : undefined
   }
   /** Answer a call from a chat app's approval button. */
   const chatAppAnswer = (via: 'discord' | 'telegram') => async (run: string, callId: string, approved: boolean, always?: boolean) => {

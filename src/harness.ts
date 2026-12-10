@@ -63,12 +63,32 @@ export type HarnessHooks = StoreHooks & {
 
 const MAX_TURNS_PER_RUN = 40
 
-/** Waits before each retry of a model call that failed in passing: about a minute and a half in all. */
-export const RETRY_WAITS_MS = [2_000, 8_000, 20_000, 60_000]
+/** Waits before each retry of a model call that failed in passing: about seven and a half minutes in all. */
+export const RETRY_WAITS_MS = [2_000, 8_000, 20_000, 60_000, 120_000, 240_000]
+
+/**
+ * A dropped or refused connection: undici's socket errors (UND_ERR_SOCKET, "terminated", "other side
+ * closed"), a WebSocket that closed or errored mid-reply, a reset, a DNS blip, or a deploy restarting
+ * the other end. Always worth trying again.
+ */
+export function isConnectionError(message: string | undefined): boolean {
+  return /UND_ERR|\bterminated\b|other side closed|socket|websocket (?:error|closed)|ECONNRESET|ETIMEDOUT|ECONNREFUSED|ECONNABORTED|EPIPE|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|ENETDOWN|network|fetch failed|connection (?:error|reset|closed|lost|refused)/i.test(message ?? '')
+}
 
 /** Whether a model error is one that usually passes on its own, so the call is worth trying again. */
 export function isTransientModelError(message: string | undefined): boolean {
-  return /overload|rate.?limit|too many requests|\b429\b|\b5\d\d\b|server error|internal error|bad gateway|service unavailable|temporarily|try again|timed? ?out|ECONNRESET|ETIMEDOUT|ECONNREFUSED|EAI_AGAIN|socket hang up|network|fetch failed/i.test(message ?? '')
+  return isConnectionError(message) || /overload|rate.?limit|too many requests|\b429\b|\b5\d\d\b|server error|internal error|bad gateway|service unavailable|temporarily|try again|timed? ?out/i.test(message ?? '')
+}
+
+/**
+ * What a failed run says to the person: plain words for the failures that pass on their own (the run
+ * already tried again for minutes), the error itself otherwise. Raw codes such as UND_ERR_SOCKET stay in the logs.
+ */
+export function runFailureText(message: string | undefined): string {
+  const m = message ?? ''
+  if (isConnectionError(m)) return `${/^model error:/.test(m) ? 'The connection to the model' : 'A connection the run needed'} dropped and didn’t come back after several tries over a few minutes. Nothing was lost: Retry picks up where it stopped.`
+  if (isTransientModelError(m)) return 'The model provider stayed busy through several tries over a few minutes. Nothing was lost: Retry picks up where it stopped.'
+  return m || 'The run failed.'
 }
 
 /** The model refused the prompt as longer than its window ("prompt is too long: 79075 tokens > 65536 maximum"). */

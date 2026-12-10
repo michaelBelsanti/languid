@@ -9,7 +9,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { skipWithoutStack } from './stack.ts'
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText } from '@earendil-works/pi-ai'
-import { isTransientModelError } from '../src/harness.ts'
+import { isConnectionError, isTransientModelError, runFailureText } from '../src/harness.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
@@ -18,6 +18,21 @@ test('which model errors are worth trying again', () => {
   for (const m of ['Codex error: Our servers are currently overloaded', '429 Too Many Requests', 'rate limit exceeded', '503 Service Unavailable', 'fetch failed', 'Request timed out'])
     assert.ok(isTransientModelError(m), m)
   for (const m of ['invalid api key', 'context length exceeded', 'model not found', undefined]) assert.ok(!isTransientModelError(m), String(m))
+})
+
+test('a dropped connection is tried again, and a failure that outlasts the tries reads plainly', () => {
+  // 2026-12-10: a Codex reply over a WebSocket ended in "UND_ERR_SOCKET error", which no pattern matched, so the turn failed at once.
+  for (const m of ['UND_ERR_SOCKET error', 'model error: terminated: other side closed (UND_ERR_SOCKET)', 'WebSocket closed 1006', 'WebSocket error', 'read EPIPE', 'Connection error.']) {
+    assert.ok(isConnectionError(m), m)
+    assert.ok(isTransientModelError(m), m)
+  }
+  for (const m of ['invalid api key', 'Codex error: Our servers are currently overloaded']) assert.ok(!isConnectionError(m), m)
+  const said = runFailureText('model error: UND_ERR_SOCKET error')
+  assert.doesNotMatch(said, /UND_ERR/)
+  assert.match(said, /connection to the model dropped/)
+  assert.match(runFailureText('UND_ERR_SOCKET error'), /^A connection the run needed dropped/)
+  assert.match(runFailureText('model error: 503 Service Unavailable'), /stayed busy/)
+  assert.equal(runFailureText('model error: invalid api key'), 'model error: invalid api key')
 })
 
 test('an overloaded model is tried again, and the thread gets the answer', { skip: skipWithoutStack(up) }, async (t) => {

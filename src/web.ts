@@ -6771,7 +6771,18 @@ ${ATTACHMENTS_JS}
     setBusy(false)
     if (status.textContent === 'Reconnecting') status.textContent = ''
     if (st.stopped || unsent.length) status.textContent = (st.stopped ? 'Stopped' : '') + (unsent.length ? (st.stopped ? '. ' : '') + 'Your queued ' + (unsent.length === 1 ? 'message is' : 'messages are') + ' back in the box' : '')
-    if (st.status === 'error') add(el('p', 'error', upper(st.error || 'the run failed.')))
+    if (st.status === 'error') {
+      const failed = el('p', 'error', upper(st.error || 'the run failed.'))
+      // The service says whether the thread can be picked up (a message still unanswered): Retry resumes it.
+      if (st.retry) {
+        const box = el('div', 'resume failed')
+        box.appendChild(failed)
+        const b = box.appendChild(el('button', '', 'Retry'))
+        b.type = 'button'
+        b.dataset.resume = ''
+        add(box)
+      } else add(failed)
+    }
     attention(st.status === 'error' ? 'Failed' : st.stopped ? 'Stopped' : 'Done')
     input.focus()
     watchTasks()
