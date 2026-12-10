@@ -74,7 +74,6 @@ import { SpaceRepo, type SpaceRecord } from './atproto/space.ts'
 import { DELETE_PUBLIC_PROFILES, deletePublicProfile, moveOwnerProfile, readOwnerProfile, writeOwnerConsent, writeOwnerProfile } from './owner-space.ts'
 import { atprotoSigningKey, guardedFetch, resolveRepo, verifiedHandle, xrpcUrl } from './atproto/identity.ts'
 import { BSKY_APPVIEW, callAuthenticatedXrpc, parseServiceTarget, resolveService, serviceLabel } from './atproto/service-proxy.ts'
-import { BLUESKY_PATH, blueskyPage } from './bluesky-page.ts'
 import { channelPost } from './channel-post.ts'
 import { PostEmbeds, type PostEmbed } from './bsky-embed.ts'
 import { BSKY_WAKE_REASONS, BskyListener, bskyMessage, bskyTurn, parentsOf, rootOf, type BskyPost } from './bsky-listen.ts'
@@ -219,6 +218,7 @@ import { computersRoutes } from './routes/computers.ts'
 import { installRoutes } from './routes/install.ts'
 import { shortcutRoutes } from './routes/shortcuts.ts'
 import { apiKeysRoutes } from './routes/api-keys.ts'
+import { blueskyRoutes } from './routes/bluesky.ts'
 import { edgeCached, signedOut } from './edge-cache.ts'
 import { isSpaceUri, parseSpaceUri } from './space-uri.ts'
 import { accessWords, addMember, COLIBRI_MOD_SCOPE, lacksManage, parseRequestPath, requestKey, requestPath, spaceHostOf, spaceWords, type AccessDecision, type AccessRequest, type SpaceAccessArgs, type SpaceAccessOutcome } from './space-access.ts'
@@ -10392,63 +10392,6 @@ export function createService(opts: ServeOptions) {
     )
   }
 
-  /** Settings → Apps → Bluesky (src/bluesky-page.ts): each of the signed-in account's agents, what wakes it and what it may do there. */
-  async function blueskySettingsRequest(req: http.IncomingMessage, res: http.ServerResponse, ip: string, url: URL) {
-    const who = signedInPage(req, res, ip, true)
-    if (!who) return
-    const path = BLUESKY_PATH
-    const mine = reads.agentNamesOf(who.did).filter((n) => reads.agent(n)?.owner === who.did)
-    const bskyRows = ABILITIES.filter((a) => a.group === 'Bluesky')
-    if (req.method === 'POST') {
-      if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
-      const form = new URLSearchParams(await readText(req, 16 * 1024))
-      const name = form.get('agent') ?? ''
-      if (!mine.includes(name)) return writePage(req, res, notFoundPage(path))
-      const h = await store(name, who.did)
-      let said = ''
-      try {
-        const reason = form.get('wake')
-        const value = form.get('value')
-        const ability = bskyRows.find((a) => a.id === form.get('ability'))
-        const choice = form.get('choice')
-        if ((reason === 'mention' || reason === 'reply' || reason === 'quote') && (value === 'on' || value === 'off')) {
-          await withLock(name, () => h.setBskyWake(value === 'on', reason))
-          said = `Wakes on ${reason === 'mention' ? 'mentions' : reason === 'reply' ? 'replies' : 'quotes'}: ${value === 'on' ? 'On' : 'Off'}`
-        } else if (ability && (choice === 'always' || choice === 'ask' || choice === 'never')) {
-          await withLock(name, async () => {
-            const rules = [...h.policy().rules]
-            if (choice === abilityChoice(rules, ability)) return
-            const next = setAbility(rules, ability, choice)
-            if (next.length > SETTINGS_LIMITS.policyRules) throw new Error(`at most ${SETTINGS_LIMITS.policyRules} rules`)
-            const same = JSON.stringify({ rules: next }) === JSON.stringify(parsePolicy(DEFAULT_POLICY))
-            await h.updateConfig({ policy: same ? undefined : { rules: next } })
-          })
-          said = `${ability.label}: ${choice === 'always' ? 'Always' : choice === 'ask' ? 'Ask' : 'Never'}`
-        }
-      } catch (e: unknown) {
-        return seeOtherWithNotice(res, who.did, path, { text: `Not saved: ${(e instanceof Error ? e.message : String(e)).replace(/^./, (c) => c.toLowerCase())}.`, error: true })
-      }
-      if (said) log(`${who.handle} set ${name}'s Bluesky settings: ${said}`)
-      return seeOtherWithNotice(res, who.did, path, { text: said ? `Saved: ${said}.` : 'Nothing changed.' }, `#agent-${encodeURIComponent(name)}`)
-    }
-    const done = takeNotice(who.did, path, 'done', url.searchParams.get('done'))
-    const error = takeNotice(who.did, path, 'error', url.searchParams.get('error'))
-    const agents = await Promise.all(
-      mine.map(async (name) => {
-        const h = await store(name, who.did)
-        const wake = h.bskyWakeReasons()
-        const rules = h.policy().rules
-        return {
-          name,
-          handle: h.entry.agent.handle,
-          wake: { mention: wake.has('mention'), reply: wake.has('reply'), quote: wake.has('quote') },
-          abilities: bskyRows.map((a) => ({ id: a.id, label: a.label, choice: abilityChoice(rules, a) })),
-        }
-      }),
-    )
-    return writePage(req, res, blueskyPage({ agents, ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}) }))
-  }
-
   async function agentSettingsRequest(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = signedInPage(req, res, ip, true)
     if (!who) return
@@ -14384,6 +14327,7 @@ export function createService(opts: ServeOptions) {
     ...installRoutes(pageCtx, { computersOrigin }),
     ...shortcutRoutes(pageCtx, { currentAgent }),
     ...apiKeysRoutes(pageCtx),
+    ...blueskyRoutes(pageCtx, { store, withLock }),
     ...computersRoutes(pageCtx, {
       hub,
       agentsOf,
@@ -14741,7 +14685,6 @@ export function createService(opts: ServeOptions) {
     }
     if (url.pathname === CLIENT_ERRORS_PATH && req.method === 'POST' && logins) return clientErrorsRequest(req, res)
     if (url.pathname === '/nav-click' && req.method === 'POST' && logins) return navClickRequest(req, res)
-    if (url.pathname === '/settings/apps/bluesky') return blueskySettingsRequest(req, res, ip, url)
     if (url.pathname === '/settings/apps') {
       const who = signedInPage(req, res, ip)
       if (!who) return
