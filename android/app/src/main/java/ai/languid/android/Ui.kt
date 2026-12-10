@@ -362,7 +362,7 @@ fun ApprovalRow(m: AppModel, a: Approval, full: Boolean) {
     val c = T.c
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.padding(vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.padding(top = 2.dp)) { AskGlyph(c.fg, 20.dp) }
+            Box(Modifier.padding(top = 2.dp)) { Glyph(Icons.inbox, c.fg, 20.dp) }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Column(Modifier.clickable { m.openApprovalThread(a) }, verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     if (full) Text(m.label(a.agent), T.name.copy(color = c.fg, fontSize = 17.sp, lineHeight = 22.sp), maxLines = 1)
@@ -621,7 +621,7 @@ fun InlineApproval(m: AppModel, a: Approval) {
     val c = T.c
     Column(Modifier.fillMaxWidth().clip(Panel).border(1.dp, c.line, Panel).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(Modifier.padding(top = 1.dp)) { AskGlyph(c.fg, 18.dp) }
+            Box(Modifier.padding(top = 1.dp)) { Glyph(Icons.inbox, c.fg, 18.dp) }
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text("Approval request", T.label.copy(color = c.muted))
                 Text(a.question, T.md.copy(color = c.fg, fontSize = 15.sp, lineHeight = 21.sp))

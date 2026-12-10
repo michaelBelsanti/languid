@@ -29,10 +29,9 @@ import androidx.compose.ui.unit.dp
 object Icons {
     const val down = "M7 10l5 5 5-5" // ICON_CARET
     const val home = "M4.5 10.5 12 4.5l7.5 6V19a.5.5 0 0 1-.5.5h-4.5v-5h-5v5H5a.5.5 0 0 1-.5-.5z" // NAV_HOME
-    const val inbox = "M4.5 13.5 7 5.5h10l2.5 8V18a.5.5 0 0 1-.5.5H5a.5.5 0 0 1-.5-.5zM4.5 13.5H9l1 2h4l1-2h4.5" // NAV_INBOX
+    const val inbox = "M4.5 13.5 7 5.5h10l2.5 8V18a.5.5 0 0 1-.5.5H5a.5.5 0 0 1-.5-.5zM4.5 13.5H9l1 2h4l1-2h4.5" // ICON_INBOX: the Inbox, and anything waiting on the owner (docs/design-system.md)
     const val threads = "M5.5 4.5h13M5.5 19.5h13M8.5 4.5v15M15.5 4.5v15M8.5 10.5l7-3M8.5 14l7-3M8.5 17.5l7-3" // RAIL_THREADS
     const val new = "M12 5.5v13M5.5 12h13" // NAV_PLUS
-    const val ask = "M8.4 9a3.6 3.6 0 1 1 5.2 3.2c-.9.5-1.6 1.2-1.6 2.3v.6" // Android's approval icon
     const val send = "M12 19V5.5M6.5 11 12 5.5l5.5 5.5" // ICON_SEND
     const val done = "M5.5 12.5l4 4 9-9" // NAV_CHECK
     const val x = "M6.5 6.5 17.5 17.5M17.5 6.5 6.5 17.5" // NAV_CLOSE
@@ -66,13 +65,12 @@ const val SPIRAL = "M24.12 32.05 L23.68 32.12 L23.24 32.26 L22.80 32.46 L22.38 3
 private fun parse(d: String): Path = PathParser().parsePathString(d).toPath()
 
 @Composable
-fun Glyph(d: String, color: Color, size: Dp = 20.dp, modifier: Modifier = Modifier, dot: Offset? = null) {
+fun Glyph(d: String, color: Color, size: Dp = 20.dp, modifier: Modifier = Modifier) {
     val path = remember(d) { parse(d) }
     Canvas(modifier.size(size)) {
         val k = this.size.width / 24f
         scale(k, k, pivot = Offset.Zero) {
             drawPath(path, color, style = Stroke(width = 1.5f / k * density, cap = StrokeCap.Round, join = StrokeJoin.Round))
-            if (dot != null) drawCircle(color, radius = 0.95f, center = dot)
         }
     }
 }
@@ -98,21 +96,17 @@ fun Mark(color: Color, height: Dp) {
     }
 }
 
-/** A thread's state in a list: a still spiral while it runs, the approval icon while it waits, X when it failed. Nothing when done or idle. */
+/** A thread's state in a list: a still spiral while it runs, the Inbox icon while it waits for approval (never a question mark), X when it failed. Nothing when done or idle. */
 @Composable
 fun StateGlyph(state: String?, size: Dp = 16.dp) {
     val c = T.c
     when (state) {
         "running" -> Spiral(c.fg, size, 1f)
-        "waiting" -> AskGlyph(c.fg, size + 2.dp)
+        "waiting" -> Glyph(Icons.inbox, c.fg, size + 2.dp)
         "failed" -> Glyph(Icons.x, c.muted, size)
         else -> {}
     }
 }
-
-/** The asking icon on Android: a plain open question mark (Cameron, 2026-12-10; the web keeps ICON_NEEDS_YOU). Never red. */
-@Composable
-fun AskGlyph(color: Color, size: Dp = 20.dp) = Glyph(Icons.ask, color, size, dot = Offset(12f, 18.6f))
 
 /** A run in progress: the whole spiral drawn from nothing to complete, then again. Only on a thread's "Working" line. */
 @Composable
