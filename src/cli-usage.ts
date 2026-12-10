@@ -208,7 +208,7 @@ export const COMMANDS: Record<string, string[]> = {
 /** The full usage's sections, in order; `admin` is listed only by `languid admin --help`. */
 const SECTIONS: [string, string[]][] = [
   ['Start', ['chat', 'acp', 'login', 'account', 'update']],
-  ['Agents', ['agent', 'run', 'thread', 'models', 'connect', 'groups', 'routines', 'permissions', 'blocks', 'eval', 'records']],
+  ['Agents', ['agent', 'run', 'thread', 'models', 'connect', 'groups', 'routines', 'permissions', 'blocks', 'eval', 'train', 'records']],
   ['Computers and tools', ['computer', 'mcp']],
   ['Problems and feedback', ['report', 'errors', 'feedback']],
   ['Run your own Languid', ['init', 'serve']],

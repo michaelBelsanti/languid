@@ -2337,6 +2337,7 @@ async function main() {
       requireAgent(state, rest[0], cmd)
       throw new UsageError(`chat moved to pi. Run: bun run pi ${rest[0]}`, 'chat')
 
+    case 'training':
     case 'train': {
       // The computer that trains (src/train-worker.ts): claims the owner's queued runs and trains them on Tinker.
       const name = state.defaultAgent ?? Object.keys(state.agents)[0] ?? ''

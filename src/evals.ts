@@ -1068,7 +1068,7 @@ export function resolveJudge(
  * agent's, the installation's, Auto's decision model, the agent's own model), and only one this service can call
  * on the owner's credit. Undefined when there is none.
  */
-export function trainingJudge(state: State, entry: AgentEntry, config: JudgeConfig, models: Harness['models']): { spec: string; judge: NonNullable<ReturnType<Harness['models']['getModel']>> | DecisionJudge } | undefined {
+export function trainingJudge(state: StateView, entry: AgentEntry, config: JudgeConfig, models: Harness['models']): { spec: string; judge: NonNullable<ReturnType<Harness['models']['getModel']>> | DecisionJudge } | undefined {
   const usable = (spec: string) => {
     if (isDecisionModel(spec)) return decisionUsable(state, entry.owner)
     const j = splitModel(spec)

@@ -5128,7 +5128,7 @@ export function createService(opts: ServeOptions) {
     const [te, ec, evals] = await Promise.all([import('./train-eval.ts'), import('./episode-checks.ts'), import('./evals.ts')])
     const rubrics = cases.flatMap((c) => c.value.steps.flatMap((st) => (st.checks ?? []).flatMap((k) => (k.grader?.$type?.endsWith('#judgeCheck') && typeof k.grader.rubric === 'string' ? [k.grader.rubric as string] : []))))
     const criteria = ec.criteriaFor(eps.set, rubrics)
-    const j = evals.trainingJudge(readState(), h.entry, h.config as never, h.models)
+    const j = evals.trainingJudge(reads.view(), h.entry, h.config as never, h.models)
     const judge = j ? te.episodeJudge(h.models as never, j.judge as never) : undefined
     const had = o.fresh ? undefined : await te.loadValidation(owner, space)
     const same = had && had.episodes === eps.version && had.judge === j?.spec && JSON.stringify(had.criteria) === JSON.stringify(criteria)
