@@ -41,8 +41,15 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
-    /** A tapped notification opens its thread (or the Inbox). */
+    /** Text shared from another app starts a new thread with it in the composer; a tapped notification opens its thread (or the Inbox). */
     private fun handle(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_SEND) {
+            val text = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty().trim()
+            val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT).orEmpty().trim()
+            val shared = if (subject.isNotEmpty() && subject !in text) "$subject\n$text".trim() else text
+            if (shared.isNotEmpty()) model.share(shared)
+            return
+        }
         val agent = intent?.getStringExtra(Notifier.EXTRA_AGENT) ?: return
         model.openFrom(agent, intent.getStringExtra(Notifier.EXTRA_THREAD))
     }

@@ -167,6 +167,13 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         screen = Screen.Chat
     }
 
+    /** Shared from another app: a new thread for the selected agent, the text waiting in the composer. */
+    fun share(text: String) {
+        switcher = false
+        newThread()
+        draft = text
+    }
+
     fun openThread(t: ThreadInfo) {
         val a = agent ?: return
         thread = t.rkey
