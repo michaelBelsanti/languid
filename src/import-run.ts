@@ -11,7 +11,7 @@ import { XrpcError } from './atproto/xrpc.ts'
 import { parseTranscript } from './import/index.ts'
 import { isTranscriptSource, TranscriptError, type ImportedSession } from './import/types.ts'
 import { sessionWrites, type Write } from './import/write.ts'
-import { volumeBytes, addChunk, advanceTail, afterRestart, checkItems, dropChunks, dropChunksBefore, ERRORS_MAX, freeBytes, hasWhole, importLimits, JOB_MAX_BYTES, listImportJobs, loadImportJob, MAX_RESTARTS, mbText, newImportJob, saveImportJob, stagedBytes, STREAM_JOB_MAX_BYTES, streamWindow, sweepImports, SWEEP_MS, TRANSCRIPT_MAX_BYTES, transcriptsFrom, unreadBytes, type ImportJob } from './import-jobs.ts'
+import { ended, volumeBytes, addChunk, advanceTail, afterRestart, checkItems, dropChunks, dropChunksBefore, ERRORS_MAX, freeBytes, hasWhole, importLimits, JOB_MAX_BYTES, listImportJobs, loadImportJob, MAX_RESTARTS, mbText, newImportJob, saveImportJob, stagedBytes, STREAM_JOB_MAX_BYTES, streamWindow, sweepImports, SWEEP_MS, TRANSCRIPT_MAX_BYTES, transcriptsFrom, unreadBytes, type ImportJob } from './import-jobs.ts'
 import { canonical } from './trace.ts'
 import { importBudget, pointsOf, type ImportBudget } from './import-budget.ts'
 import { NSID, type ImportOrigin, type Thread, type ToolCall } from './records.ts'
@@ -58,6 +58,9 @@ export const rateLimited = (e: unknown) => e instanceof XrpcError && (e.status =
 /** Whether an agent's imports are paced: a self agent writes on the owner's own PDS; an agent account on this installation's, which takes the service's bypass key. */
 export const paced = (h: { entry: { self?: true } }) => !!h.entry.self || process.env.LANGUID_IMPORT_PACE_ALL === '1'
 
+/** Its owner cancelled it, or its upload was abandoned: the worker stops at the next step. */
+const stopped = (j: ImportJob) => j.status === 'cancelled' || j.status === 'abandoned'
+
 const stripType = (v: unknown) => {
   const { $type: _t, ...rest } = (v ?? {}) as Record<string, unknown>
   return rest
@@ -88,6 +91,13 @@ export function createImportRunner(host: ImportHost) {
   }
   const jobs = () => listImportJobs().map((d) => jobOf(d.id) ?? d)
 
+  /** Wait `ms`, in steps, ending early when the job is cancelled or abandoned meanwhile. */
+  async function waitUnless(ms: number, job: ImportJob) {
+    if (host.wait) return host.wait(ms)
+    const end = Date.now() + ms
+    while (!stopped(job) && Date.now() < end) await sleep(Math.min(5000, end - Date.now()))
+  }
+
   /** Write one session's records: new and changed ones only, in transactions, then into the live store. */
   async function writeSession(h: ImportStore, writes: Write[], job: ImportJob) {
     const todo: SpaceWrite[] = []
@@ -115,7 +125,8 @@ export function createImportRunner(host: ImportHost) {
         job.pausedUntil = new Date(Date.now() + wait).toISOString()
         saveImportJob(job)
         host.log(`import ${job.id}: within ${h.entry.name}'s PDS write budget, going on at ${job.pausedUntil}`)
-        await (host.wait ?? sleep)(wait)
+        await waitUnless(wait, job)
+        if (stopped(job)) return
         delete job.pausedUntil
         i -= APPLY_WRITES_CHUNK
         continue
@@ -133,7 +144,8 @@ export function createImportRunner(host: ImportHost) {
         job.pausedUntil = new Date(Date.now() + ms).toISOString()
         saveImportJob(job)
         host.log(`import ${job.id}: the PDS asked it to slow down; going on in ${Math.round(ms / 1000)}s`)
-        await (host.wait ?? sleep)(ms)
+        await waitUnless(ms, job)
+        if (stopped(job)) return
         waited = true
         i -= APPLY_WRITES_CHUNK
         continue
@@ -185,6 +197,7 @@ export function createImportRunner(host: ImportHost) {
     const did = h?.entry.agent.did ?? ''
     let saved = Date.now()
     for (const t of transcriptsFrom(job)) {
+      if (stopped(job)) return
       let sessions: ImportedSession[] = []
       try {
         if (t.tooBig) throw new TranscriptError(`over ${TRANSCRIPT_MAX_BYTES / 1024 / 1024} MB`)
@@ -207,6 +220,7 @@ export function createImportRunner(host: ImportHost) {
         job.counts.results += sw.counts.results
         job.counts.summaries += sw.counts.summaries
         if (h) await writeSession(h, sw.writes, job)
+        if (stopped(job)) return
       }
       job.cursor = t.next
       // Going on: earlier errors were passing ones, so they don't add up toward failing the job.
@@ -223,6 +237,7 @@ export function createImportRunner(host: ImportHost) {
       // Let requests in between transcripts.
       await new Promise((r) => setTimeout(r, 5))
     }
+    if (stopped(job)) return
     if (job.status === 'uploading') {
       // The rest hasn't come yet: the next upload call wakes the worker again.
       saveImportJob(job)
@@ -247,6 +262,7 @@ export function createImportRunner(host: ImportHost) {
           try {
             await run(job)
           } catch (e) {
+            if (stopped(job)) continue
             const msg = (e instanceof Error ? e.message : String(e)).slice(0, 500)
             // A rate limit that got this far still isn't the job's fault: it waits like any other write error.
             if (!rateLimited(e)) job.restarts = (job.restarts ?? 0) + 1
@@ -272,7 +288,7 @@ export function createImportRunner(host: ImportHost) {
 
   /** Drop uploads nobody finished and old jobs (sweepImports). */
   function sweep() {
-    const n = sweepImports()
+    const n = sweepImports(Date.now(), (id) => live.get(id))
     if (n) host.log(`imports: removed ${n} given-up upload(s) and old job(s)`)
   }
 
@@ -333,6 +349,7 @@ export function createImportRunner(host: ImportHost) {
       job = typeof input.job === 'string' ? jobOf(input.job) : undefined
       if (!job || job.owner !== caller.did) throw new XrpcHttpError(404, 'ImportNotFound', 'no such import')
     }
+    if (stopped(job)) throw new XrpcHttpError(409, 'ImportStopped', job.status === 'cancelled' ? 'this import was cancelled' : `this import was given up: ${job.error ?? 'its upload stopped'}; run it again to go on (what's saved stays)`)
     if (input?.items !== undefined) {
       if (job.status !== 'uploading') throw new XrpcHttpError(409, 'ImportStarted', 'this import has started: begin a new one to add more')
       let items
@@ -352,7 +369,8 @@ export function createImportRunner(host: ImportHost) {
           // The worker is behind: the CLI waits and sends this chunk again. The job counts as alive meanwhile.
           saveImportJob(job)
           kick()
-          throw Object.assign(new XrpcHttpError(429, 'ImportBusy', `writing what came so far (${mbText(unreadBytes(job.id, job.tail.chunk))} waiting); send this part again in a few seconds`), { retryAfter: 3 })
+          const paused = job.pausedUntil && Date.parse(job.pausedUntil) > Date.now() ? `; paused for the PDS rate limit until ${job.pausedUntil}` : ''
+          throw Object.assign(new XrpcHttpError(429, 'ImportBusy', `writing what came so far (${mbText(unreadBytes(job.id, job.tail.chunk))} waiting${paused}); send this part again in a few seconds`), { retryAfter: paused ? 30 : 3 })
         }
         // Measured as it will sit on disk, and checked and written with nothing in between (both synchronous), so
         // calls at once can't each find the same room.
@@ -383,6 +401,30 @@ export function createImportRunner(host: ImportHost) {
     return { job: job.id, status: job.status, chunks: job.chunks, ...(job.stream ? { stream: true } : {}) }
   }
 
+  /**
+   * ai.languid.agent.cancelImport: stop one of the caller's imports (`languid import cancel`). Its uploads go; what
+   * it wrote stays. Without `job`, the caller's one import going, when there is just one.
+   */
+  async function cancelImport(input: Record<string, unknown> | undefined, caller: { did: string }) {
+    let job: ImportJob | undefined
+    if (typeof input?.job === 'string') {
+      job = jobOf(input.job)
+      if (!job || job.owner !== caller.did) throw new XrpcHttpError(404, 'ImportNotFound', 'no such import')
+    } else {
+      const going = jobs().filter((j) => j.owner === caller.did && !ended(j))
+      if (!going.length) throw new XrpcHttpError(404, 'ImportNotFound', 'no import is going')
+      if (going.length > 1) throw new XrpcHttpError(409, 'WhichImport', `${going.length} imports are going: ${going.map((j) => j.id).join(', ')}; say which`)
+      job = going[0]
+    }
+    if (ended(job)) return { job: job.id, status: job.status }
+    Object.assign(job, { status: 'cancelled', endedAt: new Date().toISOString() })
+    delete job.pausedUntil
+    saveImportJob(job)
+    dropChunks(job.id)
+    host.log(`import ${job.id}: cancelled by its owner`)
+    return { job: job.id, status: job.status }
+  }
+
   /** ai.languid.agent.getImport: one of the caller's imports, or (no `job`) their latest ones. */
   async function getImport(input: Record<string, unknown> | undefined, caller: { did: string }) {
     if (typeof input?.job === 'string') {
@@ -393,7 +435,7 @@ export function createImportRunner(host: ImportHost) {
     return { imports: jobs().filter((j) => j.owner === caller.did).slice(-20).reverse().map(shownJob) }
   }
 
-  return { kick, resume, stop, sweep, importTranscripts, getImport }
+  return { kick, resume, stop, sweep, importTranscripts, getImport, cancelImport }
 }
 
 /**

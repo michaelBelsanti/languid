@@ -25,7 +25,7 @@ The command uploads the files, then follows the import and prints what came over
 | `codex` | A sessions folder or one `rollout-….jsonl` | `~/.codex/sessions` and `~/.codex/archived_sessions` |
 | `opencode` | A file from `opencode export <session>`, the storage folder or the database | `~/.local/share/opencode` |
 | `pi` | A sessions folder or one session file | `~/.pi/agent/sessions` |
-| `letta-code` | A conversations folder, one conversation's folder, or a `transcript.jsonl` | `~/.letta/lc-local-backend/conversations` |
+| `letta-code` | A conversations folder, one conversation's folder, or a `transcript.jsonl` | `~/.letta/lc-local-backend/conversations` and `~/.letta/transcripts` |
 | `letta` | A Letta agent's ID (`agent-…`) for the whole agent ([below](#import-a-letta-agent)), or a `messages.jsonl` of its messages | |
 | `atif` | An [ATIF trajectory](trajectories.md), or a file of them one per line | |
 
@@ -62,7 +62,9 @@ Tools, uploaded files and folders don't come over. Tool results Letta stored wit
 
 ## How much at once
 
-Languid writes your conversations while they upload and removes each uploaded part once it's written, so a history of any size goes as one import. When the upload gets ahead of the writing, the command waits for it and goes on by itself. If the service has no room for more right now, the command says so and nothing from that import is kept. An upload you started and stopped is removed after an hour.
+Languid writes your conversations while they upload and removes each uploaded part once it's written, so a history of any size goes as one import. When the upload gets ahead of the writing, the command waits for it and goes on by itself, however long that takes (see [Import speed](#import-speed)). If the service has no room for more right now, the command says so and nothing from that import is kept. An upload that stops for an hour is marked abandoned and its uploaded parts are removed; what it saved stays, and running it again goes on from there.
+
+Only what Languid reads is uploaded. For Claude Code, that leaves out pasted images (the message still says how many there were), the tool's own copies of results already in the conversation, and log lines such as API requests and attachments, often more than half of the folder. The command shows how much it sends of what's on disk.
 
 ## Run an import again
 
@@ -90,4 +92,8 @@ languid import status
 languid import status <job>
 ```
 
-The first lists your latest imports; the second shows one. A file the import couldn't read is listed with the reason, and the rest of the import goes on.
+The first lists your latest imports; the second shows one, with when it last moved and, while it waits for your account's write allowance, until when. A file the import couldn't read is listed with the reason, and the rest of the import goes on.
+
+To stop an import, `languid import cancel <job>` (or just `languid import cancel` when one is going). What it saved stays.
+
+Imported conversations show their tool in `languid thread list <handle>`; `--source claude-code` lists only those.

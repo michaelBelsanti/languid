@@ -2459,6 +2459,8 @@ export class AgentStore {
           ...(t.value.archivedAt ? { archivedAt: t.value.archivedAt } : {}),
           // The agent asked the owner something here and they haven't answered (wait_for_owner).
           ...(t.value.awaiting && awaitingOwner(t, msgs, this.entry.owner) ? { awaiting: true } : {}),
+          // Brought in from another tool (languid import): which one.
+          ...(t.value.imported?.source ? { imported: String(t.value.imported.source) } : {}),
         }
       })
       .filter((t) => o.archived || !t.archived)

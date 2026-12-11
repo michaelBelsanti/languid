@@ -43,6 +43,7 @@ import type { Actor } from './atproto/space.ts'
 import { Session, XrpcError, type AgentSession, type PdsCall } from './atproto/xrpc.ts'
 import { cleanImportWrite, IMPORT_BATCH, ImportInputError, type ImportWrite } from './letta-import.ts'
 import { createImportRunner, paced, writeImportRecords } from './import-run.ts'
+import { STRIP_RULES } from './import/strip.ts'
 import { importBudget } from './import-budget.ts'
 import { sourceName } from './import/types.ts'
 import { importLimits, mbText } from './import-jobs.ts'
@@ -5519,6 +5520,8 @@ export function createService(opts: ServeOptions) {
     // Transcripts from other tools into an agent's history (src/import-run.ts, `languid import`): chunks of the
     // owner's files, queued as a job when done. Answers at once; ai.languid.agent.getImport says how it goes.
     'ai.languid.agent.importTranscripts': async (input, caller) => imports.importTranscripts(input, caller),
+    // Stop an import (`languid import cancel`): its uploads go, what it wrote stays.
+    'ai.languid.agent.cancelImport': async (input, caller) => imports.cancelImport(input, caller),
     'ai.languid.agent.importRecords': async ({ agent, writes, finish }: { agent?: unknown; writes?: unknown; finish?: unknown }, caller) => {
       const h = await store(agent, caller.did)
       const own = h.threads.filter((t) => !t.value.imported)
@@ -6874,6 +6877,8 @@ export function createService(opts: ServeOptions) {
   /** The running job of an agent's, by kind, for the Training page. */
   const trainJobOf = (agent: string, kind: TrainJob['kind']) => [...trainJobs.values()].find((j) => j.agent === agent && j.kind === kind && j.status === 'running')
   queries['ai.languid.agent.getImport'] = async (input, caller) => imports.getImport(input, caller)
+  // What `languid import` may leave out before it uploads: only what the adapters never read (src/import/strip.ts).
+  queries['ai.languid.agent.importRules'] = async ({ source }) => (typeof source === 'string' && Object.hasOwn(STRIP_RULES, source) ? { rules: STRIP_RULES[source] } : {})
   queries['ai.languid.train.getJob'] = async (input, caller) => {
     const j = typeof input?.job === 'string' ? trainJobs.get(input.job) : undefined
     // Examining a case is any owner's; the other jobs are Training's.

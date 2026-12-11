@@ -86,7 +86,7 @@ export const COMMANDS: Record<string, string[]> = {
     '    commands and file changes don\'t run unless you add --yes (runs them all) or --auto (runs safe steps you asked for and sends the rest to your Inbox)',
   ],
   thread: [
-    'languid thread list <handle> [--limit 20] [--json]  the agent\'s conversations, most recent first, with the rkey --thread takes',
+    'languid thread list <handle> [--limit 20] [--source tool] [--json]  the agent\'s conversations, most recent first, with the rkey --thread takes; imported ones say their tool',
     'languid thread export <handle> <thread> [--format atif]  one conversation as an ATIF trajectory (JSON), its tasks embedded',
   ],
   import: [
@@ -96,6 +96,7 @@ export const COMMANDS: Record<string, string[]> = {
     'languid import letta <agent-…> --agent <name> [--restart] [--dry-run]  the whole Letta agent, pulled from Letta\'s API: every conversation, memory and archive (LETTA_API_KEY)',
     'languid import letta <messages.jsonl> <handle>  only message files you saved from Letta, as history',
     'languid import status [job]  how an import is going, or your latest imports',
+    'languid import cancel [job]  stop an import on Languid; what it saved stays',
   ],
   models: ['languid models [filter]  the models your agents can use, as provider/id'],
   routines: [

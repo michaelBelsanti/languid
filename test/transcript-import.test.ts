@@ -211,6 +211,86 @@ test('opencode: each step is a model call, the tool part holds call and result',
   assert.equal(r[1].text, 'Renamed.')
 })
 
+test('strip before upload: only what the adapter never reads goes, and the same history comes out', async () => {
+  const { STRIP_RULES, checkRules, stripText } = await import('../src/import/strip.ts')
+  const rules = checkRules(JSON.parse(JSON.stringify(STRIP_RULES['claude-code'])))!
+  const img = 'A'.repeat(50_000)
+  const lines = claudeMain.trim().split('\n').map((l) => JSON.parse(l))
+  // Log lines, an attachment on the chain, a pasted image and the tool's own copy of a result, as Claude Code writes them.
+  const extra = [
+    { type: 'api-request-blob', blob: 'x'.repeat(20_000) },
+    { type: 'api-request', requestId: 'r', body: 'y'.repeat(5_000) },
+    { type: 'queue-operation', operation: 'enqueue', content: 'z' },
+    { type: 'attachment', uuid: 'att-1', parentUuid: lines[0].uuid, sessionId: lines[0].sessionId, attachment: { content: 'w'.repeat(30_000) } },
+  ]
+  const withImage = lines.map((l) => (l.type === 'user' && Array.isArray(l.message?.content) && l.message.content.some((p: { type?: string }) => p.type === 'tool_result')
+    ? { ...l, toolUseResult: { stdout: 'v'.repeat(40_000), agentId: 'keep-me' }, message: { ...l.message, content: [...l.message.content, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: img } }] } }
+    : l))
+  const text = [...extra.slice(0, 3), ...withImage, extra[3]].map((l) => JSON.stringify(l)).join('\n') + '\n'
+  const stripped = stripText('sess-1.jsonl', text, rules)
+  assert.ok(stripped.length < text.length / 3, `${stripped.length} of ${text.length}`)
+  assert.ok(!stripped.includes('api-request') && !stripped.includes(img) && !stripped.includes('vvvv') && !stripped.includes('wwww'))
+  assert.match(stripped, /"agentId":"keep-me"/)
+  assert.match(stripped, /"uuid":"att-1"/, 'a line on the chain keeps its link')
+  const a = parse('claude-code', { 'sess-1.jsonl': text })
+  const b = parse('claude-code', { 'sess-1.jsonl': stripped })
+  assert.deepEqual(b, a)
+  // Other files and other sources go whole; a line that isn't JSON goes as it is.
+  assert.equal(stripText('notes.txt', text, rules), text)
+  assert.equal(stripText('a.jsonl', 'not json\n', rules), 'not json\n')
+  assert.equal(checkRules({ files: 'x' }), undefined)
+})
+
+test('opencode 2.x: session_v2 and session_message rows, parts inline or in session_part, markers left out', async () => {
+  const { DatabaseSync } = await import('node:sqlite')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-oc2-'))
+  const file = path.join(dir, 'opencode.db')
+  const db = new DatabaseSync(file)
+  db.exec(`create table session_v2 (id text primary key, project_id text, parent_id text, slug text, directory text, title text, version text, time_created integer, time_updated integer);
+    create table session_message (id text primary key, session_id text, type text, seq integer, time_created integer, time_updated integer, data text);
+    create table session_part (message_id text, session_id text, ordinal integer, type text, call_id text, time_created integer, time_updated integer, data text);`)
+  const ms = (sec: number) => Date.parse(T(sec))
+  db.prepare('insert into session_v2 values (?,?,?,?,?,?,?,?,?)').run('ses_2', 'p', null, 'slug', '/work/demo', 'Rename foo', '2.0.1', ms(0), ms(9))
+  const msg = db.prepare('insert into session_message values (?,?,?,?,?,?,?)')
+  const at = (sec: number, data: object) => JSON.stringify({ time: { created: ms(sec) }, ...data })
+  msg.run('m1', 'ses_2', 'system', 1, ms(0), ms(0), at(0, { text: 'Today is a day.', description: 'date' }))
+  msg.run('m2', 'ses_2', 'user', 2, ms(1), ms(1), at(1, { text: 'Rename foo to bar', files: [], agents: [] }))
+  msg.run('m3', 'ses_2', 'assistant', 3, ms(2), ms(3), at(2, {
+    model: { id: 'model-x', providerID: 'prov' },
+    content: [
+      { type: 'reasoning', text: 'Find it first.' },
+      { type: 'tool', id: 'call_a', name: 'shell', state: { status: 'completed', input: { command: 'grep -r foo' }, content: [{ type: 'text', text: 'x.ts:1' }] }, time: { completed: ms(3) } },
+      { type: 'tool', id: 'call_b', name: 'shell', state: { status: 'error', input: { command: 'false' }, error: { type: 'tool.execution', message: 'exit 1' } } },
+    ],
+    finish: 'tool-calls',
+    tokens: { input: 5, output: 4, reasoning: 1, cache: { read: 2, write: 0 } },
+  }))
+  msg.run('m4', 'ses_2', 'model-switched', 4, ms(4), ms(4), at(4, { model: { id: 'model-y' } }))
+  // Parts kept apart: the row has no content.
+  msg.run('m5', 'ses_2', 'assistant', 5, ms(5), ms(5), at(5, { model: { id: 'model-y', providerID: 'prov' }, finish: 'stop' }))
+  db.prepare('insert into session_part values (?,?,?,?,?,?,?,?)').run('m5', 'ses_2', 0, 'text', null, ms(5), ms(5), JSON.stringify({ text: 'Renamed.' }))
+  msg.run('m6', 'ses_2', 'synthetic', 6, ms(6), ms(6), at(6, { text: 'continue' }))
+  msg.run('m7', 'ses_2', 'idle', 7, ms(7), ms(7), at(7, { outcome: 'succeeded' }))
+  db.close()
+  const got: LocalTranscript[] = []
+  for await (const t of localTranscripts('opencode', file, {})) got.push(t)
+  fs.rmSync(dir, { recursive: true, force: true })
+  assert.equal(got.length, 1)
+  const files = Object.fromEntries(await Promise.all(got[0].files.map(async (f) => [f.name, typeof f.read === 'function' ? await f.read() : ''])))
+  const { sessions, skipped } = parse('opencode', files as Record<string, string>)
+  const s = sessions[0]
+  assert.equal(s.id, 'ses_2')
+  assert.equal(s.title, 'Rename foo')
+  assert.equal(s.cwd, '/work/demo')
+  assert.deepEqual(s.turns.map((t) => t.role), ['user', 'assistant', 'assistant'])
+  const r = replies(s)
+  assert.deepEqual(r[0].thinking, ['Find it first.'])
+  assert.deepEqual(r[0].calls.map((c) => [c.name, c.result?.output, c.result?.isError]), [['shell', 'x.ts:1', false], ['shell', 'exit 1', true]])
+  assert.deepEqual(r[0].usage, { input: 5, output: 5, cacheRead: 2, cacheWrite: 0 })
+  assert.equal(r[1].text, 'Renamed.')
+  assert.deepEqual(skipped, { 'system message': 1, 'synthetic message': 1 })
+})
+
 test('letta and letta-code: a local conversation with its prompt, and Letta rows with send_message shown as text', () => {
   const local = parse('letta-code', lettaLocal).sessions[0]
   assert.equal(local.id, 'conv-local-1')
@@ -438,6 +518,8 @@ test('service: an import is a job that writes private history, a rerun writes no
   assert.equal(threads.length, before + 1)
   const imported = threads.find((x) => x.rkey !== mine && x.title === 'Fix the tests')!
   assert.ok(imported, 'the imported thread is listed with its title')
+  assert.equal(imported.imported, 'claude-code', 'and says where it came from')
+  assert.equal(threads.find((x) => x.rkey === mine)?.imported, undefined)
   const traj = await client.exportTrajectory(imported.rkey)
   assert.equal((traj.extra as { imported?: { source?: string } }).imported?.source, 'claude-code')
   assert.ok(traj.steps.some((s) => s.source === 'agent' && s.tool_calls?.some((c) => c.function_name === 'Bash')))
@@ -502,7 +584,7 @@ test('a dry run reads on this computer with the service\'s adapters and uploads 
     child.on('close', (status) => resolve({ status, stdout, stderr }))
   })
   assert.equal(r.status, 0, r.stderr)
-  assert.match(r.stdout, /scout\.test would get 1 conversations: 4 messages, 2 tool calls/)
+  assert.match(r.stdout, /scout\.test would get 1 conversation from 1 file: 4 messages, 2 tool calls/)
   assert.ok(!seen.some((p) => p.includes('importTranscripts') || p.includes('getImport')), seen.join(' '))
 })
 

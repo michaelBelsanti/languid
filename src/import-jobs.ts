@@ -61,7 +61,8 @@ export interface ImportJob {
   /** The agent's name. */
   agent: string
   source: TranscriptSource
-  status: 'uploading' | 'queued' | 'running' | 'done' | 'failed'
+  /** cancelled: by its owner (languid import cancel). abandoned: its upload stopped, no call for STALE_UPLOAD_MS. */
+  status: 'uploading' | 'queued' | 'running' | 'done' | 'failed' | 'cancelled' | 'abandoned'
   /** Read and count only: nothing is written. */
   dryRun?: boolean
   chunks: number
@@ -292,12 +293,26 @@ export function freeBytes(): number {
 }
 
 /** Drop uploads nobody finished (STALE_UPLOAD_MS) and finished jobs past KEEP_MS. Returns how many went. */
-export function sweepImports(now = Date.now()): number {
+/** A job that ended, one way or another: its record stays KEEP_MS for getImport, its uploads are gone. */
+export const ended = (j: { status: string }) => j.status === 'done' || j.status === 'failed' || j.status === 'cancelled' || j.status === 'abandoned'
+
+/**
+ * Finished jobs past KEEP_MS go. An upload with no call for STALE_UPLOAD_MS (the CLI stopped or the computer went
+ * away) is marked abandoned and its uploads dropped; what it wrote stays, and running the import again goes on from
+ * there (records already saved are left alone). `live` hands back the object the worker shares, so the mark reaches it.
+ */
+export function sweepImports(now = Date.now(), live: (id: string) => ImportJob | undefined = () => undefined): number {
   let n = 0
-  for (const j of listImportJobs()) {
+  for (const d of listImportJobs()) {
+    const j = live(d.id) ?? d
     const age = now - Date.parse(j.updatedAt)
-    if (((j.status === 'done' || j.status === 'failed') && age > KEEP_MS) || (j.status === 'uploading' && age > STALE_UPLOAD_MS)) {
+    if (ended(j) && age > KEEP_MS) {
       removeImportJob(j.id)
+      n++
+    } else if (j.status === 'uploading' && age > STALE_UPLOAD_MS) {
+      Object.assign(j, { status: 'abandoned', error: `no upload for ${Math.round(STALE_UPLOAD_MS / 60_000)} minutes: the import stopped on the computer sending it`, endedAt: new Date(now).toISOString() })
+      saveImportJob(j)
+      dropChunks(j.id)
       n++
     }
   }

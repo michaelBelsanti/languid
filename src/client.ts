@@ -209,6 +209,8 @@ export interface ThreadInfo {
   preview: string
   /** A run going on there, waiting on the owner, or one that failed in the last hour (the shell's states). */
   state?: 'running' | 'waiting' | 'failed'
+  /** Brought in by languid import from this tool (claude-code, codex, letta, …). */
+  imported?: string
 }
 
 /** Where a client works: the computer its computer tools default to, and its working directory there. */
@@ -859,6 +861,15 @@ export class LanguidClient {
   }
 
   /** How an import is going. */
+  /** What may be left out of a source's files before upload (src/import/strip.ts). */
+  importRules(source: string) {
+    return this.get<{ rules?: unknown }>('ai.languid.agent.importRules', { source })
+  }
+
+  cancelImport(job?: string) {
+    return this.post<{ job: string; status: string }>('ai.languid.agent.cancelImport', job ? { job } : {})
+  }
+
   getImport(job: string) {
     return this.get<import('./import-cli.ts').ImportStatus>('ai.languid.agent.getImport', { job })
   }

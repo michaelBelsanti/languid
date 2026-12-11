@@ -10,10 +10,25 @@ import { createInterface } from 'node:readline'
 import { XrpcError } from './atproto/xrpc.ts'
 import { TRANSCRIPT_SOURCES, type TranscriptSource } from './import/types.ts'
 import { jsonListItems, zipEntries, zipStream } from './import-files.ts'
+import { checkRules, stripText, type StripRules } from './import/strip.ts'
 
 export interface ImportClient {
   importTranscripts(body: Record<string, unknown>): Promise<{ job: string; status: string; chunks: number; stream?: boolean }>
   getImport(job: string): Promise<ImportStatus>
+  /** What may be left out of a source's files before upload (src/import/strip.ts); none from an older service. */
+  importRules?(source: string): Promise<{ rules?: unknown }>
+}
+
+/** The service's rules for leaving out what it never reads; undefined (send everything) when it has none or is older. */
+export async function stripRulesFor(client: ImportClient, source: string): Promise<StripRules | undefined> {
+  if (!client.importRules) return undefined
+  try {
+    return checkRules((await client.importRules(source)).rules)
+  } catch (e) {
+    // An older service has no such method: everything is sent, as before.
+    if (e instanceof XrpcError && (e.status === 404 || e.status === 400 || e.status === 501)) return undefined
+    throw e
+  }
 }
 
 export interface ImportStatus {
@@ -61,7 +76,7 @@ export const DEFAULT_PATHS: Partial<Record<TranscriptSource, string[]>> = {
   codex: [path.join(process.env.CODEX_HOME ?? path.join(HOME, '.codex'), 'sessions'), path.join(process.env.CODEX_HOME ?? path.join(HOME, '.codex'), 'archived_sessions')],
   opencode: [path.join(process.env.XDG_DATA_HOME ?? path.join(HOME, '.local', 'share'), 'opencode')],
   pi: [path.join(HOME, '.pi', 'agent', 'sessions')],
-  'letta-code': [path.join(HOME, '.letta', 'lc-local-backend', 'conversations')],
+  'letta-code': [path.join(HOME, '.letta', 'lc-local-backend', 'conversations'), path.join(HOME, '.letta', 'transcripts')],
 }
 
 const exists = (p: string) => fs.existsSync(p)
@@ -145,14 +160,22 @@ async function* pi(root: string, f: Filters): AsyncGenerator<LocalTranscript> {
 
 const LETTA_FILES = ['messages.jsonl', 'conversation.json', 'system-prompt.json', 'manifest.json', 'transcript.jsonl']
 
-async function* lettaCode(root: string, f: Filters): AsyncGenerator<LocalTranscript> {
-  if (!isDir(root)) return yield { name: path.basename(root), files: [fileOf(root)] }
-  const dirs = new Set<string>()
-  for (const p of walk(root, (n) => n === 'messages.jsonl' || n === 'transcript.jsonl')) dirs.add(path.dirname(p))
-  for (const d of [...dirs].sort()) {
-    const files = LETTA_FILES.map((n) => path.join(d, n)).filter(exists)
-    if (!files.some((p) => sinceOk(f, p)) || !projectOk(f, d)) continue
-    yield { name: path.relative(root, d) || path.basename(d), files: files.map((p) => fileOf(p)) }
+/** Letta Code's conversations (lc-local-backend) and its transcripts (~/.letta/transcripts/<agent>/<conversation>), each folder one transcript. */
+async function* lettaCode(roots: string[], f: Filters): AsyncGenerator<LocalTranscript> {
+  for (const root of roots) {
+    if (!isDir(root)) {
+      yield { name: path.basename(root), files: [fileOf(root)] }
+      continue
+    }
+    // With both usual folders, names say which one: the same conversation id can be in each.
+    const prefix = roots.length > 1 ? `${path.basename(root)}/` : ''
+    const dirs = new Set<string>()
+    for (const p of walk(root, (n) => n === 'messages.jsonl' || n === 'transcript.jsonl')) dirs.add(path.dirname(p))
+    for (const d of [...dirs].sort()) {
+      const files = LETTA_FILES.map((n) => path.join(d, n)).filter(exists)
+      if (!files.some((p) => sinceOk(f, p)) || !projectOk(f, d)) continue
+      yield { name: prefix + (path.relative(root, d) || path.basename(d)), files: files.map((p) => fileOf(p)) }
+    }
   }
 }
 
@@ -269,6 +292,7 @@ async function* opencode(root: string, f: Filters): AsyncGenerator<LocalTranscri
     const db = new DatabaseSync(file, { readOnly: true })
     try {
       const tables = new Set((db.prepare(`select name from sqlite_master where type = 'table'`).all() as Row[]).map((r) => String(r.name)))
+      if (tables.has('session_v2') && tables.has('session_message')) yield* opencodeV2(db, tables, keep, one)
       if (!tables.has('session') || !tables.has('message') || !tables.has('part')) continue
       for (const s of db.prepare('select * from session order by time_created').all() as Row[]) {
         const info: Row = { id: s.id, title: s.title, version: s.version, directory: s.directory, parentID: s.parent_id ?? undefined, time: { created: s.time_created, updated: s.time_updated } }
@@ -282,6 +306,62 @@ async function* opencode(root: string, f: Filters): AsyncGenerator<LocalTranscri
   }
 }
 
+/**
+ * OpenCode 2.x's tables: session_v2, and session_message rows (seq order) whose `type` is user (data.text), assistant
+ * (one model call: data.content holds its reasoning, text and tool items inline, a tool's result in state.content or
+ * state.error), synthetic or system (text OpenCode added), or a marker (idle, model-switched, location-switched).
+ * Parts kept apart in session_part (by message, in ordinal order) are read when an assistant row has no content.
+ * Each session goes out in the shape `opencode export` writes, so the service's adapter reads it as any other.
+ */
+function* opencodeV2(db: import('node:sqlite').DatabaseSync, tables: Set<string>, keep: (info: Row) => boolean, one: (info: Row, messages: { info: Row; parts: Row[] }[]) => LocalTranscript): Generator<LocalTranscript> {
+  const MARKERS = new Set(['idle', 'model-switched', 'location-switched'])
+  const partsOf = tables.has('session_part') ? db.prepare('select type, call_id, data from session_part where message_id = ? order by ordinal') : undefined
+  const textOf = (c: unknown) => (Array.isArray(c) ? c.map((x: Row) => (x?.type === 'text' && typeof x.text === 'string' ? x.text : '')).filter(Boolean).join('\n') : typeof c === 'string' ? c : '')
+  const part = (c: Row, i: number, id: string): Row | undefined => {
+    if (c.type === 'reasoning') return { id: `${id}-${i}`, type: 'reasoning', text: c.text ?? '' }
+    if (c.type === 'text') return { id: `${id}-${i}`, type: 'text', text: c.text ?? '' }
+    if (c.type === 'tool') {
+      const st = (c.state ?? {}) as Row
+      const err = st.error as Row | string | undefined
+      return {
+        id: `${id}-${i}`,
+        type: 'tool',
+        callID: String(c.id ?? c.callID ?? c.call_id ?? `${id}-${i}`),
+        tool: c.name ?? c.tool,
+        state: { status: st.status, input: st.input ?? {}, output: st.output ?? textOf(st.content), ...(err ? { error: typeof err === 'string' ? err : (err.message ?? err.type) } : {}), ...(st.metadata ? { metadata: st.metadata } : {}), ...(c.time ? { time: { end: (c.time as Row).completed } } : {}) },
+      }
+    }
+    return undefined
+  }
+  for (const s of db.prepare('select * from session_v2 order by time_created').all() as Row[]) {
+    const info: Row = { id: s.id, title: s.title ?? undefined, version: s.version, directory: s.directory, parentID: s.parent_id ?? undefined, time: { created: s.time_created, updated: s.time_updated } }
+    if (!keep(info)) continue
+    const messages: { info: Row; parts: Row[] }[] = []
+    for (const m of db.prepare('select id, type, time_created, data from session_message where session_id = ? order by seq').all(String(s.id)) as Row[]) {
+      const type = String(m.type)
+      if (MARKERS.has(type)) continue
+      const d = parse(m.data)
+      const id = String(m.id)
+      const time = { created: (d.time as Row | undefined)?.created ?? m.time_created }
+      if (type === 'user') {
+        messages.push({ info: { id, role: 'user', time }, parts: [{ id: `${id}-0`, type: 'text', text: d.text ?? '' }] })
+      } else if (type === 'assistant') {
+        let content = Array.isArray(d.content) ? (d.content as Row[]) : []
+        if (!content.length && partsOf) content = (partsOf.all(id) as Row[]).map((p) => ({ type: p.type, ...(p.call_id ? { id: p.call_id } : {}), ...parse(p.data) }))
+        const model = (d.model ?? {}) as Row
+        const tokens = d.tokens as Row | undefined
+        const parts: Row[] = [{ id: `${id}-start`, type: 'step-start' }, ...content.map((c, i) => part(c, i, id)).filter((x): x is Row => !!x)]
+        if (tokens || d.finish) parts.push({ id: `${id}-finish`, type: 'step-finish', ...(tokens ? { tokens } : {}), ...(d.finish ? { reason: d.finish } : {}) })
+        messages.push({ info: { id, role: 'assistant', time, modelID: model.id, providerID: model.providerID, ...(d.error ? { error: d.error } : {}) }, parts })
+      } else {
+        // synthetic, system and anything newer: counted as left out by the adapter.
+        messages.push({ info: { id, role: type, time }, parts: [] })
+      }
+    }
+    yield one(info, messages)
+  }
+}
+
 /** The transcripts for a source at a path, or at the tool's usual place. */
 export async function* localTranscripts(source: TranscriptSource, given: string | undefined, f: Filters): AsyncGenerator<LocalTranscript> {
   const roots = given ? [path.resolve(given)] : (DEFAULT_PATHS[source] ?? []).filter(exists)
@@ -291,7 +371,7 @@ export async function* localTranscripts(source: TranscriptSource, given: string 
   if (source === 'claude-code') yield* claudeCode(root, f)
   else if (source === 'codex') yield* codex(roots, f)
   else if (source === 'pi') yield* pi(root, f)
-  else if (source === 'letta-code') yield* lettaCode(root, f)
+  else if (source === 'letta-code') yield* lettaCode(roots, f)
   else if (source === 'letta') yield* letta(root, f)
   else if (source === 'chatgpt') yield* chatgpt(root, f)
   else if (source === 'atif') yield* atif(root, f)
@@ -335,20 +415,22 @@ export const JOB_BYTES = 96 * 1024 * 1024
 /**
  * A service that writes an import as it arrives (`stream`, src/import-jobs.ts) holds only a window of it, so the
  * whole import goes as one job; an upload call it answers with 429 ImportBusy is sent again after BUSY_WAIT_MS,
- * for at most BUSY_MAX_MS. An older service ignores `stream` and the import goes in JOB_BYTES parts as before.
+ * for as long as the service asks. An older service ignores `stream` and the import goes in JOB_BYTES parts as before.
  */
 export const BUSY_WAIT_MS = 3000
-export const BUSY_MAX_MS = 3600_000
 const BUSY = Symbol('busy')
 
 type Item = { transcript: string; file: string; text: string }
 /** A transcript cut into upload items, and their size as the service stores them. */
-async function itemsOf(t: LocalTranscript): Promise<{ items: Item[]; json: number; chars: number }> {
+async function itemsOf(t: LocalTranscript, rules?: StripRules): Promise<{ items: Item[]; json: number; chars: number; raw: number }> {
   const items: Item[] = []
   let json = 0
   let chars = 0
+  let raw = 0
   for (const f of t.files) {
-    const text = await readAll(f.read())
+    const read = await readAll(f.read())
+    raw += read.length
+    const text = stripText(f.name, read, rules)
     chars += text.length
     for (let i = 0; i < Math.max(1, text.length); i += PIECE_CHARS) {
       const item = { transcript: t.name, file: f.name, text: text.slice(i, i + PIECE_CHARS) }
@@ -356,7 +438,7 @@ async function itemsOf(t: LocalTranscript): Promise<{ items: Item[]; json: numbe
       items.push(item)
     }
   }
-  return { items, json, chars }
+  return { items, json, chars, raw }
 }
 
 /**
@@ -368,8 +450,8 @@ export async function uploadTranscripts(
   client: ImportClient,
   source: TranscriptSource,
   list: AsyncIterable<LocalTranscript> | AsyncIterator<LocalTranscript>,
-  opts: { dryRun?: boolean; progress?: (transcripts: number, bytes: number) => void; maxBytes?: number; carry?: Awaited<ReturnType<typeof itemsOf>>; busy?: () => void; busyWaitMs?: number } = {},
-): Promise<{ job: string; transcripts: number; bytes: number; left?: Awaited<ReturnType<typeof itemsOf>>; done: boolean; stream?: boolean }> {
+  opts: { dryRun?: boolean; progress?: (transcripts: number, bytes: number, raw: number) => void; maxBytes?: number; carry?: Awaited<ReturnType<typeof itemsOf>>; busy?: (text: string) => void; busyWaitMs?: number; rules?: StripRules } = {},
+): Promise<{ job: string; transcripts: number; bytes: number; raw: number; left?: Awaited<ReturnType<typeof itemsOf>>; done: boolean; stream?: boolean }> {
   const it = Symbol.asyncIterator in list ? (list as AsyncIterable<LocalTranscript>)[Symbol.asyncIterator]() : (list as AsyncIterator<LocalTranscript>)
   let job: string | undefined
   let chunk = 0
@@ -377,11 +459,12 @@ export async function uploadTranscripts(
   let size = 0
   let transcripts = 0
   let bytes = 0
+  let raw = 0
   let held = 0
   let stream = false
   const send = async (done: boolean) => {
     const body = { ...(job ? { job } : { source, stream: true, ...(opts.dryRun ? { dryRun: true } : {}) }), ...(items.length ? { items, chunk } : {}), ...(done ? { done: true } : {}) }
-    const since = Date.now()
+    let busyText = ''
     let r: Awaited<ReturnType<ImportClient['importTranscripts']>> | typeof BUSY
     for (;;) {
       // The service is writing what came so far: send the same part again shortly.
@@ -390,12 +473,14 @@ export async function uploadTranscripts(
         client.importTranscripts(body).catch((e: unknown) => {
           if (!(e instanceof XrpcError && e.status === 429 && e.error === 'ImportBusy')) throw e
           asked = e.retryAfterMs
+          const until = /paused for the PDS rate limit until (\S+)/.exec(e.detail ?? '')?.[1]
+          busyText = until && Number.isFinite(Date.parse(until)) ? `paused for the PDS rate limit until ${hhmm(until)}` : 'waiting while Languid writes what came so far'
           return BUSY
         }),
       )
       if (r !== BUSY) break
-      if (Date.now() - since > BUSY_MAX_MS) throw new Error('Languid has been busy writing this import for an hour; run it again later to go on (what is saved stays)')
-      opts.busy?.()
+      // As long as it takes: a paced import can wait hours for the PDS's write budget. Stopping loses nothing.
+      opts.busy?.(busyText)
       await new Promise((res) => setTimeout(res, opts.busyWaitMs ?? asked ?? BUSY_WAIT_MS))
     }
     if (!job && r.stream) stream = true
@@ -411,12 +496,12 @@ export async function uploadTranscripts(
     if (!next) {
       const r = await it.next()
       if (r.done) break
-      next = await itemsOf(r.value)
+      next = await itemsOf(r.value, opts.rules)
     }
     // This one would take the job past its room: it starts the next job.
     if (opts.maxBytes && !stream && transcripts && held + next.json > opts.maxBytes) {
       await send(true)
-      return { job: job!, transcripts, bytes, left: next, done: false }
+      return { job: job!, transcripts, bytes, raw, left: next, done: false }
     }
     for (const item of next.items) {
       const n = Buffer.byteLength(JSON.stringify(item))
@@ -426,13 +511,14 @@ export async function uploadTranscripts(
     }
     held += next.json
     bytes += next.chars
+    raw += next.raw
     transcripts++
     next = undefined
-    opts.progress?.(transcripts, bytes)
+    opts.progress?.(transcripts, bytes, raw)
   }
   if (!transcripts) throw new Error('nothing to import there')
   await send(true)
-  return { job: job!, transcripts, bytes, done: true, stream }
+  return { job: job!, transcripts, bytes, raw, done: true, stream }
 }
 
 /**
@@ -443,21 +529,23 @@ export async function importInJobs(
   client: ImportClient,
   source: TranscriptSource,
   list: AsyncIterable<LocalTranscript>,
-  o: { progress?: (transcripts: number, bytes: number) => void; each?: (j: ImportStatus, before: { transcripts: number }) => void; maxBytes?: number; busy?: () => void } = {},
-): Promise<{ jobs: ImportStatus[]; transcripts: number; bytes: number }> {
+  o: { progress?: (transcripts: number, bytes: number, raw: number) => void; each?: (j: ImportStatus, before: { transcripts: number }) => void; maxBytes?: number; busy?: (text: string) => void; rules?: StripRules } = {},
+): Promise<{ jobs: ImportStatus[]; transcripts: number; bytes: number; raw: number }> {
   const it = list[Symbol.asyncIterator]()
   const jobs: ImportStatus[] = []
   let transcripts = 0
   let bytes = 0
+  let raw = 0
   let carry: Awaited<ReturnType<typeof itemsOf>> | undefined
   for (;;) {
     const before = { transcripts }
-    const up = await uploadTranscripts(client, source, it, { maxBytes: o.maxBytes ?? JOB_BYTES, ...(carry ? { carry } : {}), ...(o.busy ? { busy: o.busy } : {}), progress: (t, b) => o.progress?.(before.transcripts + t, bytes + b) })
+    const up = await uploadTranscripts(client, source, it, { maxBytes: o.maxBytes ?? JOB_BYTES, ...(carry ? { carry } : {}), ...(o.busy ? { busy: o.busy } : {}), ...(o.rules ? { rules: o.rules } : {}), progress: (t, b, r) => o.progress?.(before.transcripts + t, bytes + b, raw + r) })
     transcripts += up.transcripts
     bytes += up.bytes
+    raw += up.raw
     const j = await waitForImport(client, up.job, () => undefined, (st) => o.each?.(st, before))
     jobs.push(j)
-    if (j.status === 'failed' || up.done) return { jobs, transcripts, bytes }
+    if (j.status !== 'done' || up.done) return { jobs, transcripts, bytes, raw }
     carry = up.left
   }
 }
@@ -477,6 +565,20 @@ export function statusLine(j: ImportStatus): string {
   return `${j.status}${paused}${when}: ${p('transcripts', 'file')}, ${p('sessions', 'conversation')}, ${p('messages', 'message')}, ${p('calls', 'tool call')}${j.dryRun ? '' : `; ${(c.written ?? 0).toLocaleString('en-US')} saved, ${(c.unchanged ?? 0).toLocaleString('en-US')} already there`}${j.errors.length ? `; ${j.errors.length.toLocaleString('en-US')} couldn't be read` : ''}${j.status === 'failed' && j.error ? `; ${j.error}` : ''}`
 }
 
+/**
+ * "578 harness notes", "1 harness note", "2 sidechain lines in the main file": a count of what an adapter left out,
+ * its noun made plural (the word before " in ", " with ", " past " or " from ", else the last), unless it already is.
+ */
+export function leftOut(n: number, what: string): string {
+  const count = n.toLocaleString('en-US')
+  if (n === 1) return `${count} ${what}`
+  const m = /^(.*?)(\S+)((?: (?:in|with|past|from|of) .*)?)$/.exec(what)
+  if (!m) return `${count} ${what}`
+  const [, head, noun, tail] = m
+  const plural = /s$/.test(noun) ? noun : /(x|ch|sh)$/.test(noun) ? `${noun}es` : `${noun}s`
+  return `${count} ${head}${plural}${tail}`
+}
+
 /** A time on this computer's clock: HH:MM today, else the date too. */
 export function hhmm(iso: string): string {
   const d = new Date(iso)
@@ -487,7 +589,9 @@ export function hhmm(iso: string): string {
 /** What an import would bring, read on this computer with the same adapters the service uses: nothing is uploaded. */
 export interface DryRun {
   transcripts: number
+  /** Characters to send, and on disk before what the service never reads was left out. */
   bytes: number
+  raw: number
   sessions: number
   messages: number
   calls: number
@@ -495,15 +599,18 @@ export interface DryRun {
   errors: { transcript: string; error: string }[]
 }
 
-export async function dryRunTranscripts(source: TranscriptSource, list: AsyncIterable<LocalTranscript>, progress?: (r: DryRun) => void): Promise<DryRun> {
+export async function dryRunTranscripts(source: TranscriptSource, list: AsyncIterable<LocalTranscript>, progress?: (r: DryRun) => void, rules?: StripRules): Promise<DryRun> {
   const { parseTranscript } = await import('./import/index.ts')
   const { sessionWrites } = await import('./import/write.ts')
-  const r: DryRun = { transcripts: 0, bytes: 0, sessions: 0, messages: 0, calls: 0, skipped: {}, errors: [] }
+  const r: DryRun = { transcripts: 0, bytes: 0, raw: 0, sessions: 0, messages: 0, calls: 0, skipped: {}, errors: [] }
   for await (const t of list) {
     r.transcripts++
     const files = []
     for (const f of t.files) {
-      const text = await readAll(f.read())
+      // Read as it would be sent: what the service's rules leave out is left out here too.
+      const read = await readAll(f.read())
+      r.raw += read.length
+      const text = stripText(f.name, read, rules)
       r.bytes += text.length
       files.push({ name: f.name, text })
     }
