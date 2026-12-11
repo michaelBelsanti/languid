@@ -7901,18 +7901,16 @@ export function createService(opts: ServeOptions) {
     // Jev decides which moments were bad or good; Inkling only writes (the lesson, checks, rewrites, practice).
     const decideBy: import('./sleep.ts').Decide | undefined = decider ? (questions, step) => decider.askAll(questions, step) : undefined
     const done = await withSource('eval', () => sleep.sleepPass({ pass, owner: h.entry.owner, members: h.members(), messages: messages as never, calls, denied, feedback, existing, samples, ask, judge, replay, ...(decideBy ? { decide: decideBy } : {}), sftModels: (m) => !!m && (m === INKLING || canonicalModelId(m) === INKLING) }))
-    const agentRepo = new SpaceRepo(h.session, h.entry.space)
-    for (const c of [...done.practice, ...done.regressions]) {
-      evals.checkCase(c.value, `case ${c.rkey}`)
-      await agentRepo.put(NSID.evalCase, c.rkey, c.value)
+    // In one transaction per repo (a pass writes dozens of cases: one write each hit the PDS's rate limit, 2026-12-11).
+    // A case already there (a pass made again) is updated, a new one created.
+    const save = async (repo: SpaceRepo, list: { rkey: string; value: Record<string, unknown> }[]) => {
+      if (!list.length) return
+      const there = new Set((await repo.list(NSID.evalCase).catch((e: unknown) => (log(`sleep pass ${pass} for ${name}: cases not listed: ${e instanceof Error ? e.message : e}`), []))).map((r) => r.rkey))
+      await repo.applyWritesChunked(list.map((c) => (evals.checkCase(c.value, `case ${c.rkey}`), { op: there.has(c.rkey) ? ('update' as const) : ('create' as const), collection: NSID.evalCase, rkey: c.rkey, value: { $type: NSID.evalCase, ...c.value } })))
     }
-    if (done.tests.length) {
-      const holdout = new SpaceRepo(owner, await evals.openHoldout(owner, h.entry), h.entry.owner)
-      for (const c of done.tests) {
-        evals.checkCase(c.value, `case ${c.rkey}`)
-        await holdout.put(NSID.evalCase, c.rkey, c.value)
-      }
-    }
+    sleepProgress(pass, `Saving ${done.practice.length + done.regressions.length + done.tests.length} cases`)
+    await save(new SpaceRepo(h.session, h.entry.space), [...done.practice, ...done.regressions])
+    if (done.tests.length) await save(new SpaceRepo(owner, await evals.openHoldout(owner, h.entry), h.entry.owner), done.tests)
     invalidateWatch(h.entry.name, NSID.evalCase)
     // Training cases from what it found (src/feedback-cases.ts; Cameron, 2026-12-11: every night, cases built from the
     // conversations of owners who opted in, so a fine-tune has enough data): each kept item's moment is held out as the

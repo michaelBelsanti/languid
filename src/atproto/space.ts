@@ -47,6 +47,31 @@ export type SpaceWrite =
 /** Writes per applyWrites transaction when copying or clearing many records. */
 export const APPLY_WRITES_CHUNK = 100
 
+/** The longest a write waits out a PDS's rate limit (429) in all, before the 429 goes to the caller. */
+export const RATE_LIMIT_PATIENCE_MS = 5 * 60_000
+
+/**
+ * A write that waits out a PDS's rate limit (Cameron's examiner run, 2026-12-11: a pass's case writes hit 429 and the
+ * whole pass failed): on a 429 it waits as long as the PDS asked (Retry-After or RateLimit-Reset), else 2s doubling,
+ * and tries again, for up to RATE_LIMIT_PATIENCE_MS in all. Any other failure goes straight to the caller.
+ */
+export async function withRateLimitPatience<T>(fn: () => Promise<T>, o: { patienceMs?: number; sleep?: (ms: number) => Promise<void> } = {}): Promise<T> {
+  const patience = o.patienceMs ?? RATE_LIMIT_PATIENCE_MS
+  const sleep = o.sleep ?? ((ms: number) => new Promise<void>((ok) => setTimeout(ok, ms)))
+  let waited = 0
+  for (let n = 0; ; n++) {
+    try {
+      return await fn()
+    } catch (e) {
+      if (!(e instanceof XrpcError && e.status === 429)) throw e
+      const ms = Math.min(e.retryAfterMs ?? 2000 * 2 ** n, 60_000) + Math.floor(Math.random() * 250)
+      if (waited + ms > patience) throw e
+      waited += ms
+      await sleep(ms)
+    }
+  }
+}
+
 export class SpaceRepo {
   session: Actor
   space: string
@@ -59,15 +84,15 @@ export class SpaceRepo {
   }
 
   async create(collection: string, record: Record<string, unknown>, rkey?: string) {
-    return this.session.call<{ uri: string; cid: string }>('com.atproto.space.createRecord', {
+    return withRateLimitPatience(() => this.session.call<{ uri: string; cid: string }>('com.atproto.space.createRecord', {
       body: { space: this.space, repo: this.repo, collection, rkey, record: withType(collection, record) },
-    })
+    }))
   }
 
   async put(collection: string, rkey: string, record: Record<string, unknown>) {
-    return this.session.call<{ uri: string; cid: string }>('com.atproto.space.putRecord', {
+    return withRateLimitPatience(() => this.session.call<{ uri: string; cid: string }>('com.atproto.space.putRecord', {
       body: { space: this.space, repo: this.repo, collection, rkey, record: withType(collection, record) },
-    })
+    }))
   }
 
   /**
@@ -75,7 +100,7 @@ export class SpaceRepo {
    * Returns each write's uri and cid where the PDS says (a delete has no cid; an older PDS may say nothing).
    */
   async applyWrites(writes: SpaceWrite[]): Promise<{ uri: string; cid?: string }[]> {
-    const out = await this.session.call<{ results?: { cid?: string }[] } | undefined>('com.atproto.space.applyWrites', {
+    const out = await withRateLimitPatience(() => this.session.call<{ results?: { cid?: string }[] } | undefined>('com.atproto.space.applyWrites', {
       body: {
         space: this.space,
         repo: this.repo,
@@ -85,7 +110,7 @@ export class SpaceRepo {
             : { $type: `com.atproto.space.applyWrites#${w.op}`, collection: w.collection, rkey: w.rkey, value: w.value },
         ),
       },
-    })
+    }))
     const results = Array.isArray(out?.results) ? out.results : []
     return writes.map((w, i) => ({ uri: `${this.space}/${this.repo}/${w.collection}/${w.rkey}`, ...(typeof results[i]?.cid === 'string' ? { cid: results[i].cid } : {}) }))
   }
@@ -110,9 +135,9 @@ export class SpaceRepo {
   }
 
   async delete(collection: string, rkey: string) {
-    await this.session.call('com.atproto.space.deleteRecord', {
+    await withRateLimitPatience(() => this.session.call('com.atproto.space.deleteRecord', {
       body: { space: this.space, repo: this.repo, collection, rkey },
-    })
+    }))
   }
 
   /** The repo's latest commit in this space (com.atproto.space.getLatestCommit). */
